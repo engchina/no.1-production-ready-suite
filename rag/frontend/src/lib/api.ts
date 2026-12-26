@@ -4276,11 +4276,6 @@ export const api = {
       ...jsonBody({ draft, base_revision: baseRevision }),
       method: "PUT",
     }),
-  validateSupportGuide: (id: string, guideId: string) =>
-    request<SupportGuideValidationData>(
-      `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/validate`,
-      { method: "POST" },
-    ),
   publishSupportGuide: (id: string, guideId: string, baseRevision: number) =>
     request<SupportGuideDetail>(
       `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/publish`,
@@ -4301,16 +4296,7 @@ export const api = {
       `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/${archived ? "archive" : "restore"}`,
       { method: "POST" },
     ),
-  exportSupportGuides: (id: string) =>
-    request<SupportGuideExportData>(`${supportGuidesPath(id)}/export`),
-  previewSupportGuideImport: (id: string, guides: unknown[]) =>
-    request<SupportGuideImportPreviewData>(
-      `${supportGuidesPath(id)}/import/preview`,
-      jsonBody({ guides }),
-    ),
-  importSupportGuides: (id: string, guides: unknown[]) =>
-    request<SupportGuideImportData>(`${supportGuidesPath(id)}/import`, jsonBody({ guides })),
-  /** 回答の過程の Excel のシートと列。列を選べば、その列で行を読む（#2397）。 */
+  /** 手順を書いた Excel のシートと列。列を選べば、その列で行を読む（#2397）。 */
   readSupportGuideProcessWorkbook: (
     id: string,
     file: File,
@@ -4320,10 +4306,9 @@ export const api = {
     form.append("file", file);
     if (selection) {
       form.append("sheet", selection.sheet);
-      form.append("question_column", String(selection.question_column));
       form.append("process_column", String(selection.process_column));
-      if (selection.answer_column !== null) {
-        form.append("answer_column", String(selection.answer_column));
+      if (selection.question_column !== null) {
+        form.append("question_column", String(selection.question_column));
       }
       form.append("start_row", String(selection.start_row));
     }
@@ -4343,7 +4328,7 @@ export const api = {
   trySupportGuideDraft: (
     id: string,
     guideId: string,
-    body: { query: string; draft_revision: number; conditions: Record<string, string> },
+    body: { query: string; draft_revision: number },
   ) =>
     request<SupportGuideDraftTryData>(
       `${supportGuidesPath(id)}/${encodeURIComponent(guideId)}/try`,
@@ -4990,42 +4975,12 @@ export interface RuntimeKnowledgePreviewData {
 
 // --- 業務ガイド（SupportGuide。#1237）。型は backend の app/schemas/support_guide.py と同じ ---
 export type SupportGuideStatus = "active" | "archived";
-export type SupportGuideConditionType = "enum" | "text" | "boolean";
-export type SupportGuideConditionSource = "user" | "document" | "tool";
-export type SupportGuideUnknownHandling = "ask" | "branch" | "handoff";
-export type SupportGuideImpactScope = "individual" | "group" | "all";
-export type SupportGuideBranchOperator = "equals" | "in" | "unknown";
 
-export interface SupportGuideCondition {
+/** 利用者への確認（答えは選択肢から選ぶ）。 */
+export interface SupportGuideQuestion {
   id: string;
-  label: string;
-  type: SupportGuideConditionType;
-  allowed_values: string[];
-  required: boolean;
-  source: SupportGuideConditionSource;
-  unknown_handling: SupportGuideUnknownHandling;
   question: string;
-  /** 選択肢の言い換え（選択肢 → 質問に出る語）。質問にこの語が出れば聞き直さない。 */
-  value_aliases?: Record<string, string[]>;
-}
-
-export interface SupportGuideStep {
-  id: string;
-  title: string;
-  purpose: string;
-  depends_on: string[];
-  retrieval_hints: string[];
-  evidence_requirements: string[];
-  done_when: string;
-  /** この手順が参照する資料と頁（#2395。ガイドの references は全手順の共通）。 */
-  references: SupportGuideReference[];
-}
-
-export interface SupportGuideBranch {
-  id: string;
-  when: { condition_id: string; operator: SupportGuideBranchOperator; values: string[] };
-  goto_step: string;
-  note: string;
+  options: { id: string; label: string }[];
 }
 
 /** 参照する資料の頁の範囲（両端を含む。#2395）。 */
@@ -5034,67 +4989,39 @@ export interface SupportGuidePageRange {
   page_end: number;
 }
 
-/** 表計算の資料のシートと行の範囲（行が無ければシートの全体。頁とは別の位置。#2663）。 */
+/** 表計算の資料のシートと行の範囲（行が無ければシートの全体。#2663）。 */
 export interface SupportGuideSheetRange {
   sheet_name: string;
-  row_start?: number | null;
-  row_end?: number | null;
-  /** A1 形式のセルの範囲（例: B3:D10）。 */
-  cell_range?: string;
+  row_start: number | null;
+  row_end: number | null;
 }
 
+/** 手順が見る資料。頁もシートも空なら資料の全体。 */
 export interface SupportGuideReference {
   document_id: string;
   title: string;
-  section_path: string[];
-  version: string;
-  /** 根拠にする頁の範囲（空なら文書の全体。#2395）。 */
   page_ranges: SupportGuidePageRange[];
-  /** 表計算の資料の根拠にするシートの行の範囲（頁の範囲とは同時に書かない。#2663）。 */
-  sheet_ranges?: SupportGuideSheetRange[];
+  sheet_ranges: SupportGuideSheetRange[];
 }
 
-export interface SupportGuideCompletion {
+export interface SupportGuideStep {
   id: string;
-  description: string;
-  check_method: string;
+  instruction: string;
+  /** 空なら、プロファイルのナレッジベースのうち質問した人が見られる資料の全体。 */
+  references: SupportGuideReference[];
+  /** この場合だけ使う手順（空なら全場合）。 */
+  cases: { question_id: string; option_id: string }[];
 }
 
 /** 業務ガイドの内容（下書き・公開の版で同じ形）。 */
 export interface SupportGuideContent {
-  schema_version: 2;
+  schema_version: 3;
   title: string;
-  description: string;
-  goal: { expected_result: string; intent_examples: string[]; match_terms: string[] };
-  applicability: {
-    business_domains: string[];
-    object_types: string[];
-    versions: string[];
-    effective_from: string | null;
-    effective_to: string | null;
-  };
-  conditions: SupportGuideCondition[];
+  /** どんなときに使うか（使うガイドを AI が選ぶ手がかり。公開には必須）。 */
+  when_to_use: string;
+  questions: SupportGuideQuestion[];
   steps: SupportGuideStep[];
-  branches: SupportGuideBranch[];
-  references: SupportGuideReference[];
-  completion: SupportGuideCompletion[];
-  impact: {
-    scope: SupportGuideImpactScope;
-    approval_required: boolean;
-    approval_note: string;
-    /** 影響範囲と承認が係る手順の id（空なら業務ガイドのすべての場合に係る。#1320）。 */
-    steps: string[];
-  };
-  handoff: { conditions: string[]; contact: string };
-}
-
-/** 検証で見つけた問題。severity=error は公開できない。 */
-export interface SupportGuideIssue {
-  severity: "error" | "warning";
-  code: string;
-  /** 問題のある項目（例: steps[1].depends_on）。 */
-  path: string;
-  message: string;
+  handoff: string;
 }
 
 export interface SupportGuideRevisionSummary {
@@ -5125,61 +5052,9 @@ export interface SupportGuideSummary {
 
 export interface SupportGuideDetail extends SupportGuideSummary {
   draft: SupportGuideContent;
-  published: SupportGuideContent | null;
   revisions: SupportGuideRevisionSummary[];
   /** 公開の履歴に残す版の数（RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS。#2356）。 */
   max_published_revisions: number;
-  issues: SupportGuideIssue[];
-}
-
-export interface SupportGuideValidationData {
-  valid: boolean;
-  issues: SupportGuideIssue[];
-}
-
-/** 取込の差分（#1288）の節。basic = 題名・説明。 */
-export type SupportGuideDiffSection =
-  | "basic"
-  | "goal"
-  | "applicability"
-  | "conditions"
-  | "steps"
-  | "branches"
-  | "references"
-  | "completion"
-  | "impact"
-  | "handoff";
-export type SupportGuideChangeKind = "added" | "removed" | "changed";
-
-/** 既存のガイドと取り込むガイドの違い 1 つ。 */
-export interface SupportGuideChange {
-  section: SupportGuideDiffSection;
-  kind: SupportGuideChangeKind;
-  /** 行の id（資料は document_id）。行の無い節は空。 */
-  key: string;
-  label: string;
-  /** 変わった項目（changed のときだけ）。 */
-  fields: string[];
-}
-
-/** 取り込むガイドと同じ id・名前の既存のガイドとの差分（#1288）。 */
-export interface SupportGuideImportDiff {
-  guide_id: string;
-  title: string;
-  matched_by: "id" | "title";
-  /** 比べた既存の内容（公開の版があれば公開の版、無ければ下書き）。 */
-  base: "published" | "draft";
-  revision: number;
-  status: SupportGuideStatus;
-  changes: SupportGuideChange[];
-}
-
-export interface SupportGuideImportItem {
-  index: number;
-  title: string | null;
-  valid: boolean;
-  issues: SupportGuideIssue[];
-  existing?: SupportGuideImportDiff | null;
 }
 
 /** 業務ガイドで答えたときの要約（回答の診断の guide）。 */
@@ -5187,30 +5062,11 @@ export interface SupportGuideAnswerSummary {
   guide_id: string;
   revision: number;
   title: string;
-  decision: "answer" | "branch" | "clarify" | "handoff";
+  decision: "answer" | "branch" | "clarify";
   known_conditions: { id: string; label: string; value: string | null; source?: string | null }[];
-  unknown_conditions: { id: string; label: string; handling?: string; state?: string; candidates?: string[] }[];
+  unknown_conditions: { id: string; label: string }[];
   /** 下書きで試し、その下書きを使ったとき true。 */
   draft?: boolean;
-}
-
-/** 業務ガイドの手順の充足（#2491）。 */
-export type SupportGuideStepStatus =
-  | "explained"
-  | "partial"
-  | "unknown"
-  | "reference_only"
-  | "unused"
-  | "no_evidence"
-  | "not_searched";
-
-/** 下書きで試した回答の、業務ガイドの手順ごとの充足（#2686）。 */
-export interface SupportGuideDraftTryStep {
-  step_id: string;
-  title: string;
-  status: SupportGuideStepStatus;
-  /** 回答の充足で必須の手順か（条件が決まらない分岐の手順は false）。 */
-  required: boolean;
 }
 
 /** 下書きで試した回答（#1288）。利用者の回答の履歴・評価には入らない。 */
@@ -5227,31 +5083,14 @@ export interface SupportGuideDraftTryData {
   answer: string;
   citations: RetrievedChunk[];
   clarifications: { condition_id: string; label?: string; question?: string; options?: string[] }[];
-  /** この下書きの手順ごとの充足（#2686）。ガイドを使わなかった・手順で答えなかったときは空。 */
-  steps?: SupportGuideDraftTryStep[];
   elapsed_ms: number;
 }
 
-export interface SupportGuideImportPreviewData {
-  items: SupportGuideImportItem[];
-  importable_count: number;
-}
-
-export interface SupportGuideImportData {
-  created: SupportGuideSummary[];
-}
-
-export interface SupportGuideExportData {
-  schema_version: 2;
-  guides: SupportGuideContent[];
-}
-
-/** 回答の過程の表の 1 行（Excel の行か、貼り付けたテキスト。#2397）。 */
+/** 下書きにする文章（Excel の行か、貼り付けた文章。#2397）。 */
 export interface SupportGuideProcessRow {
   row: number;
   question: string;
   process: string;
-  standard_answer?: string;
 }
 
 export interface SupportGuideProcessSheet {
@@ -5274,40 +5113,21 @@ export interface SupportGuideProcessWorkbookData {
 
 export interface SupportGuideProcessWorkbookSelection {
   sheet: string;
-  question_column: number;
+  question_column: number | null;
   process_column: number;
-  answer_column: number | null;
   start_row: number;
-}
-
-export interface SupportGuideProcessReference {
-  name: string;
-  pages: string;
-  /** 回答の過程に書いた表計算のシート・行・セル（書いたまま。#2663）。 */
-  sheet_name?: string;
-  rows?: string;
-  cells?: string;
-  section: string;
-  /** この資料を根拠にする手順の id（空なら全手順に共通の資料。#2395）。 */
-  step_ids: string[];
-  status: "resolved" | "unresolved" | "ambiguous";
-  document_id: string | null;
-  file_name: string | null;
-  candidates: string[];
 }
 
 export interface SupportGuideProcessItem {
   row: number;
-  question: string;
-  valid: boolean;
+  /** 作れなければ null。 */
   content: SupportGuideContent | null;
-  issues: SupportGuideIssue[];
-  references: SupportGuideProcessReference[];
+  /** 作れなかった理由か、保存した後に直すところ。 */
+  notes: string[];
 }
 
 export interface SupportGuideProcessPreviewData {
   items: SupportGuideProcessItem[];
-  importable_count: number;
 }
 
 // --- 実行履歴（チャット・RAG 検索の実行。#1890） ---

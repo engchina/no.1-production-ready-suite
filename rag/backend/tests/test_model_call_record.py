@@ -87,13 +87,13 @@ def test_oversized_calls_drop_details_but_keep_the_call(monkeypatch: pytest.Monk
 async def test_deferred_calls_are_recorded_under_the_answer_root() -> None:
     reset_deferred_model_calls()
     with defer_model_calls():
-        _call("query.conditions")
+        _call("guide.select")
     with operation_trace("rag.answer", operation_id="synthetic") as summary:
         record_deferred_model_calls()
     root = next(span for span in summary.spans if span.operation_name == "rag.answer")
     [call] = [span for span in summary.spans if span.operation_name == "gen_ai.chat"]
     assert call.parent_span_id == root.span_id
-    assert call.attributes["pr.gen_ai.purpose"] == "query.conditions"
+    assert call.attributes["pr.gen_ai.purpose"] == "guide.select"
     assert call.display is not None and call.display.details is not None
     assert call.display.details.call is not None
     assert "合成の入力" in call.display.details.call.input.text

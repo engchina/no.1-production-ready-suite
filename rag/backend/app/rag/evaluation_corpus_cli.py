@@ -26,8 +26,10 @@
    （`{"documents": {"<ファイル名>": "<document_id>"}}`）を書く。製品横断の
    評価（`suite-evaluation run --document-map`）が評価セットの `file:` を解決する。
 8. `--guides` を渡したとき（#1289）は、そのナレッジベースを参照する検索・回答プロファイルを作り、
-   業務ガイド（`support-guides.json`。参照の `file:` も文書 ID に置き換える）を取り込んで公開し、
+   業務ガイド（`support-guides.json`。参照の `file:` も文書 ID に置き換える）を作って公開し、
    `search_answer_profile_id` を入れた評価セット（業務ガイドあり = C）を `--guided-output` に書く。
+   ケースの `conditions` のキー（業務ガイドの確認の id）は、作ったガイドの確認の id
+   （`guide:<業務ガイドの id>:<確認の id>`。#7229）に置き換える。
 
 書き出した評価セットは `python -m app.rag.evaluation_cli <output> --api-base-url …` で実行できる。
 
@@ -200,38 +202,52 @@ def with_entity_expansion(golden_set: Mapping[str, Any]) -> dict[str, Any]:
 def resolve_guides(
     guides: Sequence[Mapping[str, Any]], document_ids: Mapping[str, str]
 ) -> list[dict[str, Any]]:
-    """業務ガイドの参照（`references[].document_id`）の `file:` を文書 ID に置き換える（#1289）。"""
+    """手順の資料（`steps[].references`）の `file:` を文書 ID に置き換える（#1289）。"""
     resolved: list[dict[str, Any]] = json.loads(json.dumps(list(guides)))
-    for guide in resolved:
-        for reference in guide.get("references", []):
-            if isinstance(reference, dict) and "document_id" in reference:
-                reference["document_id"] = _resolve_reference(
-                    reference["document_id"], document_ids
-                )
+    for reference in _guide_references(resolved):
+        reference["document_id"] = _resolve_reference(reference["document_id"], document_ids)
     return resolved
+
+
+def _guide_references(guides: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        reference
+        for guide in guides
+        for step in guide.get("steps", [])
+        for reference in step.get("references", [])
+    ]
 
 
 def guide_referenced_files(guides: Sequence[Mapping[str, Any]]) -> list[str]:
     """業務ガイドが `file:` で参照するファイル名（出てきた順・重複なし）。"""
     names: list[str] = []
-    for guide in guides:
-        for reference in guide.get("references", []):
-            value = reference.get("document_id") if isinstance(reference, Mapping) else None
-            if isinstance(value, str) and value.startswith(FILE_REFERENCE_PREFIX):
-                name = value.removeprefix(FILE_REFERENCE_PREFIX)
-                if name and name not in names:
-                    names.append(name)
+    for reference in _guide_references(guides):
+        value = str(reference["document_id"])
+        name = value.removeprefix(FILE_REFERENCE_PREFIX)
+        if name != value and name and name not in names:
+            names.append(name)
     return names
 
 
-def guided_golden_set(resolved: Mapping[str, Any], search_answer_profile_id: str) -> dict[str, Any]:
+def guided_golden_set(
+    resolved: Mapping[str, Any],
+    search_answer_profile_id: str,
+    condition_ids: Mapping[str, str],
+) -> dict[str, Any]:
     """検索・回答プロファイル（参照 KB と業務ガイド）で評価する評価セット（C。#1249 / #1289）。
 
-    参照 KB はプロファイルが決めるため、`knowledge_base_ids` は外す。
+    参照 KB はプロファイルが決めるため、`knowledge_base_ids` は外す。``condition_ids`` は
+    評価セットの条件の id → 作った業務ガイドの確認の id（``publish_guides`` の戻り値）。
     """
     guided: dict[str, Any] = json.loads(json.dumps(dict(resolved)))
     guided.pop("knowledge_base_ids", None)
     guided["search_answer_profile_id"] = search_answer_profile_id
+    for case in guided["cases"]:
+        for item in [case, *(case.get("turns") or [])]:
+            if conditions := item.get("conditions"):
+                item["conditions"] = {
+                    condition_ids.get(key, key): value for key, value in conditions.items()
+                }
     return guided
 
 
@@ -295,26 +311,25 @@ class CorpusLoader:
         )
         return str(data["id"])
 
-    def import_guides(
+    def publish_guides(
         self, search_answer_profile_id: str, guides: Sequence[Mapping[str, Any]]
-    ) -> list[str]:
-        """業務ガイドを下書きとして取り込み、検証して公開する。公開した guide_id を返す。"""
+    ) -> dict[str, str]:
+        """業務ガイドを作って公開する。確認の id → 検索・回答で使う確認の id を返す。"""
         base = f"{self._api}/search-answer-profiles/{search_answer_profile_id}/support-guides"
-        created = self._data(
-            self._client.post(f"{base}/import", json={"guides": [dict(g) for g in guides]})
-        )
-        published: list[str] = []
-        for summary in created.get("created", []):
-            guide_id = str(summary["guide_id"])
+        condition_ids: dict[str, str] = {}
+        for guide in guides:
+            created = self._data(self._client.post(base, json={"draft": dict(guide)}))
+            guide_id = str(created["guide_id"])
             self._data(
                 self._client.post(
                     f"{base}/{guide_id}/publish",
-                    json={"base_revision": int(summary["draft_revision"])},
+                    json={"base_revision": int(created["draft_revision"])},
                 )
             )
-            self._log(f"published guide {summary.get('title') or guide_id}")
-            published.append(guide_id)
-        return published
+            self._log(f"published guide {created.get('title') or guide_id}")
+            for question in guide.get("questions", []):
+                condition_ids[question["id"]] = f"guide:{guide_id}:{question['id']}"
+        return condition_ids
 
     def ingest(self, path: Path, knowledge_base_id: str) -> str:
         """1 ファイルをアップロードして取込を始め、文書 ID を返す。"""
@@ -510,12 +525,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     loader.register_document_version(documents[old], documents[new])
                     print(f"superseded {old} by {new}")
             profile_id: str | None = None
+            condition_ids: dict[str, str] = {}
             if guides:
                 profile_id = loader.create_search_answer_profile(
                     args.search_answer_profile_name, knowledge_base_id
                 )
                 print(f"search answer profile {profile_id}")
-                loader.import_guides(profile_id, resolve_guides(guides, documents))
+                condition_ids = loader.publish_guides(profile_id, resolve_guides(guides, documents))
         resolved = resolve_golden_set(
             golden_set,
             documents,
@@ -528,7 +544,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.document_map_output:
             _write(args.document_map_output, {"documents": dict(documents)})
         if profile_id is not None:
-            _write(args.guided_output, guided_golden_set(resolved, profile_id))
+            _write(args.guided_output, guided_golden_set(resolved, profile_id, condition_ids))
         return 0
     except (CorpusError, OSError, json.JSONDecodeError, httpx.HTTPError) as error:
         print(f"error: {error}", file=sys.stderr)

@@ -632,3 +632,20 @@ def test_release_saved_before_fields_were_added_is_still_stripped() -> None:
     assert "field_id" not in saved["labels"]
     pack = stored_pack(saved)
     assert (release["content_hash"], release["ingest_hash"]) == (pack.hash, pack.ingest_hash)
+
+
+def test_support_guide_fields_are_removed_from_synthetic_rows() -> None:
+    """公開版・下書き・プロファイルの合成の行から、#7229 で廃止した項目を除く。"""
+    current = builtin_pack().to_dict()
+    assert "guide_import_cues" not in current
+    old = copy.deepcopy(current)
+    old["guide_import_cues"] = {"headings": ["合成語"]}
+    old["answer_labels"]["guide_approval_template"] = "合成の文"
+    profile = {"language_pack": {"answer_labels": {"guide_approval_template": "合成の文"}}}
+    db = _db(_release(old), draft=old, profile=profile)
+    remove_retired_language_pack_fields(db)
+    release = db.tables["RAG_LANGUAGE_PACK_RELEASES"][0]
+    assert release["effective_json"] == current
+    assert release["content_hash"] == build_pack(current).hash
+    assert db.tables["RAG_LANGUAGE_PACK_STATE"][0]["draft_effective_json"] == current
+    assert db.tables["RAG_SEARCH_ANSWER_PROFILES"][0]["profile_config"]["language_pack"] == {}

@@ -179,23 +179,19 @@ class RuntimeKnowledgeContext:
     guide_steps: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
     # 読み込みの失敗の例外（`RuntimeKnowledge.failure`。表示・payload には出さない）。
     failure: BaseException | None = field(default=None, repr=False, compare=False)
-    # 業務ガイドの手順のうち、回答の充足で必須に数えない手順の id(条件が決まらない分岐の行き先とその後続。#2491)。
+    # 業務ガイドの手順のうち、回答の充足で必須に数えない手順の id(どの場合か決まらない手順。#2491)。
     guide_optional_steps: tuple[str, ...] = ()
-    # 業務ガイドの手順ごとの検索の手がかり(手順 id, 手がかりの列)。共有の根拠の item を手順に対応付ける語(#2649)。
-    guide_step_terms: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # 業務ガイドの手順のうち、手順ごとの検索を期限・回数の上限で打ち切って検索しなかった手順の id(#2706)。
     guide_unsearched_steps: tuple[str, ...] = ()
     guide_step_contracts: tuple[dict[str, Any], ...] = ()
-    # 分岐を確定したガイドの回答範囲。検索の成否や引用の支持状態から推定しない。
+    # 業務ガイドで決まった回答範囲。検索の成否や引用の支持状態から推定しない。
     guide_task_scope: tuple[dict[str, Any], ...] = ()
     # 必須範囲の取得機会と原文候補。意味支持や全範囲の読了とは別の状態。
     guide_acquisition: tuple[dict[str, Any], ...] = ()
     guide_acquisition_notices: tuple[str, ...] = ()
-    # 業務ガイドの題名と案内の行（窓口・引き継ぐ条件・承認。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
+    # 業務ガイドの題名と案内の行（窓口・人へ引き継ぐ場合。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
     guide_title: str = ""
     guide_notices: tuple[str, ...] = ()
-    # guide_notices のうち、分かっている条件で選んだ分岐の補足（#3769）。あれば「業務ガイドの案内」の節を要約の直後に置く。
-    guide_condition_notices: tuple[str, ...] = ()
     # 確認の質問で利用者が選んだ条件のうち、検索文に足した語(with_scope)。出どころの表示に使う。
     scope_search_terms: tuple[str, ...] = ()
 

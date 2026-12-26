@@ -297,7 +297,10 @@ async def test_prepared_rewrite_reaches_send_side_for_progress_step(
         # モデルの呼び出しの記録は暗号化して渡す（system_admin だけが見る入力を平文で出さない）。
         assert "query.rewrite" not in token
 
+    just_answered: list[bool] = []
+
     async def resolve(request: Any, effective: Any, **kwargs: Any) -> Any:
+        just_answered.append(kwargs["guide_just_answered"])
         if (gate := kwargs.get("question_gate")) is not None:
             request = await gate(request, effective) or request
         return request, effective, None, None
@@ -328,6 +331,8 @@ async def test_prepared_rewrite_reaches_send_side_for_progress_step(
         oracle, "conversation-a", "profile-a", turn_request, settings
     )
     assert turn.history_question_prepared
+    # 確認に答えた直後だけ、その確認を出した業務ガイドを使い続ける（D-7229）。
+    assert just_answered == [case == "answered"]
     if case == "answered":
         assert turn.prepared_history_rewrite is None
         assert turn.request.query == query
@@ -377,10 +382,6 @@ async def test_clarification_api_matches_resolved_question(
     monkeypatch.setattr(route, "OracleClient", lambda: oracle)
     monkeypatch.setattr(route, "get_settings", lambda: settings)
 
-    async def empty(*args: Any) -> dict[str, Any]:
-        return {}
-
-    monkeypatch.setattr(route, "load_runtime_knowledge_payload", empty)
     result = await route.post_clarification_suggest(
         "profile-a",
         ClarificationSuggestRequest(
@@ -423,12 +424,13 @@ async def test_clarification_reuses_the_token_of_the_faq_suggestion(
     assert len(calls) == 1
 
 
-async def test_clarification_puts_the_condition_reading_into_the_token(
+async def test_clarification_puts_the_guide_selection_into_the_token(
     context_setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """確認の候補の条件の読み取りは、工程と呼び出しとして token に入れる（#5776）。"""
+    """確認の候補の業務ガイドの選択は、工程と呼び出しとして token に入れる（#5776）。"""
     from app.api.routes import search_answer_profile_knowledge as route
     from app.rag.chat_question_token import CLARIFICATION_CANDIDATES_STAGE, read_prepared_stages
+    from app.rag.support_guide_select import SelectedGuide
     from app.schemas.search_answer_profile_knowledge import ClarificationSuggestRequest
 
     oracle, settings, _calls = context_setup
@@ -438,27 +440,18 @@ async def test_clarification_puts_the_condition_reading_into_the_token(
     monkeypatch.setattr(route, "OracleClient", lambda: oracle)
     monkeypatch.setattr(route, "get_settings", lambda: settings)
 
-    async def empty(*args: Any, **kwargs: Any) -> Any:
-        return {}
+    async def guides(*args: Any) -> tuple[list[Any], bool]:
+        return [], False
 
-    async def guides(*args: Any) -> list[Any]:
-        return []
-
-    async def guide_query(*args: Any) -> str:
-        return str(args[4])
-
-    async def read_conditions(selected: Any, query: str, settings: Any) -> Any:
+    async def select(*args: Any) -> SelectedGuide:
         with observed_span(
-            "gen_ai.chat", kind="client", attributes={"pr.gen_ai.purpose": "query.conditions"}
+            "gen_ai.chat", kind="client", attributes={"pr.gen_ai.purpose": "guide.select"}
         ):
             pass
-        return None
+        return SelectedGuide()
 
-    monkeypatch.setattr(route, "load_runtime_knowledge_payload", empty)
-    monkeypatch.setattr(route, "_published_guides", guides)
-    monkeypatch.setattr(route, "build_guide_query", guide_query)
-    monkeypatch.setattr(route, "support_guide_context", empty)
-    monkeypatch.setattr(route, "resolve_text_conditions", read_conditions)
+    monkeypatch.setattr(route, "load_published_guides", guides)
+    monkeypatch.setattr(route, "select_guide", select)
 
     result = await route.post_clarification_suggest(
         "profile-a",
@@ -470,7 +463,7 @@ async def test_clarification_puts_the_condition_reading_into_the_token(
         settings.app_service_token_secret, result.data.question_context_token
     )
     assert stage.stage == CLARIFICATION_CANDIDATES_STAGE
-    assert [call.attributes["pr.gen_ai.purpose"] for call in stage.calls] == ["query.conditions"]
+    assert [call.attributes["pr.gen_ai.purpose"] for call in stage.calls] == ["guide.select"]
 
 
 async def test_blocked_confirmation_also_excludes_assistant_reply(
@@ -567,7 +560,7 @@ async def test_prepared_question_rejects_changed_global_language_pack(context_se
 async def test_small_talk_suggestion_skips_clarification_and_keeps_intent(
     context_setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """補完が挨拶と分けたら確認を出さず、条件の読み取りのモデルも呼ばない（#4787）。"""
+    """補完が挨拶と分けたら確認を出さず、業務ガイドも選ばない（#4787）。"""
     from app.api.routes import search_answer_profile_knowledge as route
     from app.rag.chat_question_token import read_history_intent
     from app.schemas.search_answer_profile_knowledge import ClarificationSuggestRequest
@@ -579,12 +572,12 @@ async def test_small_talk_suggestion_skips_clarification_and_keeps_intent(
         return ""
 
     async def forbidden(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("挨拶では条件の読み取りを呼ばない")
+        raise AssertionError("挨拶では業務ガイドを選ばない")
 
     monkeypatch.setattr(RagPipeline, "_safe_rewritten_query", greeting)
     monkeypatch.setattr(route, "OracleClient", lambda: oracle)
     monkeypatch.setattr(route, "get_settings", lambda: settings)
-    monkeypatch.setattr(route, "resolve_text_conditions", forbidden)
+    monkeypatch.setattr(route, "select_guide", forbidden)
     result = await route.post_clarification_suggest(
         "profile-a",
         ClarificationSuggestRequest(query="合成の挨拶", conversation_id="conversation-a"),

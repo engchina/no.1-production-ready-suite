@@ -347,12 +347,12 @@ def load_dataset(path: Path, *, documents: Mapping[str, str] | None = None) -> L
 
 
 def condition_labels(guides: Mapping[str, Any]) -> dict[str, str]:
-    """業務ガイド（`{"guides": [...]}`）の条件の id → 名前（既知の条件を質問の文に書くため）。"""
+    """業務ガイド（`{"guides": [...]}`）の確認の id → 質問（既知の条件を質問の文に書くため）。"""
     labels: dict[str, str] = {}
     for guide in guides.get("guides") or []:
         if not isinstance(guide, Mapping):
             continue
-        for condition in guide.get("conditions") or []:
-            if isinstance(condition, Mapping) and condition.get("id") and condition.get("label"):
-                labels[str(condition["id"])] = str(condition["label"])
+        for item in guide.get("questions") or []:
+            if isinstance(item, Mapping) and item.get("id") and item.get("question"):
+                labels[str(item["id"])] = f"「{item['question']}」"
     return labels

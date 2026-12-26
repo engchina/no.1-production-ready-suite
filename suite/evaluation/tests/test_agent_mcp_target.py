@@ -18,7 +18,7 @@ import pytest
 from baseline_support import check_arguments
 
 from pr_suite_evaluation.cli import DEFAULT_API_KEY_ENV, main
-from pr_suite_evaluation.dataset import Dataset, LoadedDataset
+from pr_suite_evaluation.dataset import Dataset, LoadedDataset, condition_labels
 from pr_suite_evaluation.experiment import ExperimentRecord, ScorerConfig, run_experiment
 from pr_suite_evaluation.mcp_client import MCP_PROTOCOL_VERSION, McpClient
 from pr_suite_evaluation.targets.agent_mcp import (
@@ -487,16 +487,19 @@ def test_known_conditions_are_added_to_the_first_question_with_guide_labels() ->
     case = {
         "id": "known",
         "query": "権限を付与したいです。どの画面で操作しますか？",
-        "conditions": {"target": "グループ"},
+        "conditions": {"guide:g1:target": "グループ"},
     }
     run = _run("run-1", answer="グループの詳細画面で付与します。")
     observation = _observation(
         "run-1", evidence=[_evidence("doc-manual", "c2", "承認を得てください")]
     )
     fake = FakeAgentMcp([([run], observation)])
-    record = _evaluate(fake, [case], labels={"target": "付与先"})
+    labels = condition_labels(
+        {"guides": [{"questions": [{"id": "target", "question": "付与先は？"}]}]}
+    )
+    record = _evaluate(fake, [case], labels=labels)
     chat = next(args for tool, args in fake.calls if tool == "agent_chat")
-    assert chat["question"].endswith("（既知の条件: 付与先は「グループ」）")
+    assert chat["question"].endswith("（既知の条件: 「付与先は？」は「グループ」）")
     assert known_conditions_text({"approved": "はい"}, {}) == "（既知の条件: approvedは「はい」）"
     # outcome の無い完了の Run は、既定では対応を推定しない。
     result = record.report.case_results[0]

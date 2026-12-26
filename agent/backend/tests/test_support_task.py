@@ -92,7 +92,7 @@ def _guided_search(argument: Any) -> dict[str, Any]:
     if "kind" not in conditions:
         guide.update(
             decision="clarify",
-            unknown_conditions=[{"id": "kind", "label": "契約の種類", "handling": "ask"}],
+            unknown_conditions=[{"id": "kind", "label": "契約の種類"}],
         )
         output.update(
             answer="契約の種類を確かめてください。",

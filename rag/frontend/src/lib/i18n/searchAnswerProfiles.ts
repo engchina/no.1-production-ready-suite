@@ -18,7 +18,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.languagePack.loadError": "言語資源の上書きの欄を読み込めませんでした。",
   "searchAnswerProfiles.field.guideEnabled": "業務ガイドを使用する",
   "searchAnswerProfiles.field.guideEnabledHelper":
-    "チャット・品質評価・MCP で質問に合う業務ガイドの条件と手順に沿って回答します。RAG 検索は対象外です。",
+    "チャット・品質評価・MCP で質問に合う業務ガイドの手順に沿って回答します。RAG 検索は対象外です。",
   "searchAnswerProfiles.field.graphSearch": "グラフ検索を使用する",
   "searchAnswerProfiles.field.graphSearchHelper": "原文に明記された参照を 2 段階までたどります。公開中の Graph があれば関連原文も根拠の候補に加えます。",
   "searchAnswerProfiles.field.wikiSearch": "Wiki を使用する",
@@ -211,7 +211,7 @@ export const searchAnswerProfilesJa = {
   // 回答の末尾の窓口の案内（#2400）
   "searchAnswerProfiles.contact.title": "回答の末尾の窓口の案内",
   "searchAnswerProfiles.contact.helper":
-    "回答の注意書き（システム設定）の窓口を、このプロファイルの回答だけ変えます（業務ガイドの「人への引き継ぎ」の窓口があれば、そちらを優先）。",
+    "回答の注意書き（システム設定）の窓口を、このプロファイルの回答だけ変えます。",
   "searchAnswerProfiles.contact.override": "窓口の上書き",
   "searchAnswerProfiles.contact.overrideHelper": "「解決しない場合は、〈窓口〉へお問い合わせください。」の〈窓口〉に入る名前と連絡の方法を書きます。",
   "searchAnswerProfiles.contact.effective": "有効な窓口: {contact}（{source}）",
@@ -235,7 +235,7 @@ export const searchAnswerProfilesJa = {
     "{label}は {max} 文字以内で入力してください（現在 {count} 文字）。",
   "searchAnswerProfiles.clarification.title": "回答前の確認",
   "searchAnswerProfiles.clarification.helper":
-    "チャットで曖昧な質問に回答する前に、業務ガイドの条件の確認事項を利用者に確かめるかを決めます。",
+    "チャットで曖昧な質問に回答する前に、業務ガイドの「利用者への確認」を出すかを決めます。",
   "searchAnswerProfiles.clarification.policy": "曖昧な質問の扱い",
   "searchAnswerProfiles.clarification.policy.confirm": "確認してから回答する",
   "searchAnswerProfiles.clarification.policy.assume": "前提を示して回答する",

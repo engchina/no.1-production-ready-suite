@@ -23,12 +23,5 @@ def authoritative_guide_inputs(
         selected_steps.append((identity, str(row.get("title") or ""), sources.get(identity, ())))
         if row.get("required") is not True:
             optional.append(identity)
-        contract = deepcopy(previous.get(identity, {}))
-        contract.update(
-            step_id=identity,
-            purpose=row.get("purpose", contract.get("purpose", "")),
-            requirements=deepcopy(row.get("requirements", contract.get("requirements", []))),
-            depends_on=deepcopy(row.get("depends_on", contract.get("depends_on", []))),
-        )
-        selected_contracts.append(contract)
+        selected_contracts.append({"step_id": identity, "requirements": deepcopy(previous.get(identity, {}).get("requirements", []))})
     return tuple(selected_steps), tuple(optional), tuple(selected_contracts)

@@ -19,29 +19,23 @@ VALUE = "担当A"
 QUESTION = "登録方法は?"
 
 
-def guide_settings(source: str, state: str) -> Settings:
+def guide_settings(source: str) -> Settings:
     return Settings(
         rag_support_guide_enabled=True,
         rag_support_guide={
-            "known_conditions": [{"label": LABEL, "value": VALUE, "source": source, "state": state}]
+            "known_conditions": [{"label": LABEL, "value": VALUE, "source": source}]
         },
         rag_section_expansion_enabled=False,
     )
 
 
 @pytest.mark.parametrize(
-    "source,state,expected",
-    [
-        ("user", "known", True),
-        ("question", "known", True),
-        ("assumption", "known", False),
-        ("user", "unknown", False),
-    ],
+    "source,expected", [("user", True), ("question", True), ("assumption", False)]
 )
 def test_settings_keep_confirmed_sources_and_preserve_them_for_model_purpose(
-    source: str, state: str, expected: bool, tmp_path: Path
+    source: str, expected: bool, tmp_path: Path
 ) -> None:
-    settings = build_engine_settings(guide_settings(source, state), output_dir=tmp_path)
+    settings = build_engine_settings(guide_settings(source), output_dir=tmp_path)
     assert settings.confirmed_premises == (((LABEL, VALUE),) if expected else ())
     assert settings.confirmed_premise_sources == (((LABEL, VALUE, source),) if expected else ())
     assert (
