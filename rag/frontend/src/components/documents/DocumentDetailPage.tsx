@@ -2,13 +2,16 @@ import { PageBody, PageHeader, Skeleton } from "@production-ready/ui";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { EditorTargetState } from "@/components/layout/EntityLayout";
+import { useAuth } from "@/components/security/AuthProvider";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { recipeQueueWait } from "@/lib/ingestion-queue";
 import { confirmPendingLeave } from "@/lib/leave-guard";
 import { useDocument, useDocumentRecipes } from "@/lib/queries";
+import { canUseDocumentWorkspace } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
+import { DocumentReadOnlyView } from "./DocumentReadOnlyView";
 import { DocumentWorkspace } from "./DocumentWorkspace";
 import { documentDisplayStatus, selectDocumentRecipe } from "./DocumentWorkspace.logic";
 
@@ -24,12 +27,14 @@ import { documentDisplayStatus, selectDocumentRecipe } from "./DocumentWorkspace
  *   順番待ちなら「〈工程〉の順番待ち」（#2026）。
  * - 「一覧へ戻る」は `navigate()` で移るため、抽出確認の未保存の編集があれば先に同じ確認を通す
  *   （パンくずのリンクは共有の離脱ガードが確認する）。
+ * - 「文書の閲覧」だけの利用者には、本文を読み取りだけの `DocumentReadOnlyView` にする（#7272）。
  */
 export function DocumentDetailPage({ documentId }: { documentId: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const query = useDocument(documentId);
   const recipesQuery = useDocumentRecipes(documentId);
+  const canEdit = canUseDocumentWorkspace(useAuth().hasPermission);
   const listLabel = t("nav.fileList");
   const backToList = async () => {
     if (await confirmPendingLeave()) navigate(APP_ROUTES.fileList);
@@ -84,7 +89,16 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
         }}
       />
       <PageBody wide>
-        <DocumentWorkspace documentId={documentId} showTitle={false} />
+        {canEdit ? (
+          <DocumentWorkspace documentId={documentId} showTitle={false} />
+        ) : (
+          <DocumentReadOnlyView
+            document={doc}
+            recipe={selectedRecipe}
+            recipesQuery={recipesQuery}
+            focusPage={Number(searchParams.get("page")) || null}
+          />
+        )}
       </PageBody>
     </div>
   );

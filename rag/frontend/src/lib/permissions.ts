@@ -54,6 +54,8 @@ export const MENU_PERMISSIONS = {
 } as const;
 
 export const CAPABILITY_PERMISSIONS = {
+  /** 文書の一覧・詳細・プレビュー・原本のダウンロードだけ（変更はできない。#7272）。 */
+  documentsView: "rag.documents.view",
   /** 検索・回答プロファイルの作成・アーカイブと、すべての検索・回答プロファイルの利用。 */
   searchAnswerProfilesManage: "rag.search_answer_profiles.manage",
   /** ナレッジベースの作成・アーカイブと、すべてのナレッジベースの利用。 */

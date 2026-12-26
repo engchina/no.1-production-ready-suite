@@ -68,6 +68,7 @@ import {
   firstAllowedRoute,
   settingsEntryRoute,
 } from "@/lib/route-permissions";
+import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { t } from "@/lib/i18n";
 
 /** 認証画面とルートの保護が使う URL（共通の RequireAuth へ渡す。#214）。 */
@@ -225,11 +226,18 @@ function AuthorizedLayout() {
   return <AppLayout key={user ? ragIdentityKey(user) : ""} />;
 }
 
+/** メニュー権限のほかに、画面を開ける権限（表示の記録に使う。#7272）。 */
+const VIEW_PERMISSIONS = [CAPABILITY_PERMISSIONS.documentsView];
+
 function AppLayout() {
   const { hasPermission } = useAuth();
   const location = useLocation();
   // 文書の詳細のように開く権限が複数ある画面は、持っている最後の権限（文書の一覧）の画面として記録する。
-  usePageViewRecorder(routeRequiredPermissions(location.pathname)?.filter(hasPermission).at(-1), recordPageView);
+  usePageViewRecorder(
+    routeRequiredPermissions(location.pathname)?.filter(hasPermission).at(-1),
+    recordPageView,
+    VIEW_PERMISSIONS,
+  );
   const navigationType = useNavigationType();
   // AppShell が出力する <main id="pr-main">（スキップリンクの移動先と同じ公開 ID）をスクロール復元に使う。
   const mainRef = useRef<HTMLElement | null>(null);

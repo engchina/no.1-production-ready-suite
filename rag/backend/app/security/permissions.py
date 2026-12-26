@@ -117,6 +117,8 @@ MENU_SECURITY_PERMISSIONS = "menu.security_permissions"
 
 # ---- capability ----
 
+# 文書の一覧・詳細・プレビュー・原本のダウンロードだけ（API は `DOCUMENT_VIEW_ROUTES`。#7272）。
+DOCUMENTS_VIEW = "rag.documents.view"
 SEARCH_ANSWER_PROFILES_MANAGE = "rag.search_answer_profiles.manage"
 KNOWLEDGE_BASES_MANAGE = "rag.knowledge_bases.manage"
 GRAPH_EDIT = "rag.graph.edit"
@@ -220,6 +222,12 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_MODEL, _GROUP_SETTINGS, "モデル"),
     _menu_permission(MENU_SETTINGS_DATABASE, _GROUP_SETTINGS, "データベース"),
     _menu_permission(MENU_SETTINGS_APPEARANCE, _GROUP_SETTINGS, "外観と証明書"),
+    _permission(
+        DOCUMENTS_VIEW,
+        _GROUP_MANAGE,
+        "文書の閲覧",
+        "「文書インデックス」の画面で、文書の一覧・詳細・プレビューと原本のダウンロードだけができます。",
+    ),
     _permission(
         SEARCH_ANSWER_PROFILES_MANAGE,
         _GROUP_MANAGE,
@@ -407,7 +415,8 @@ def _any(*codes: str) -> frozenset[str]:
 _DOCUMENT_WORKSPACE = _any(MENU_UPLOAD, MENU_FILE_LIST)
 # 文書の要約・レシピ・原本表示は、文書ワークスペースと引用カードのプレビュー（検索・チャット・
 # KB の詳細の Wiki の図）が使う。文書の詳細の画面はワークスペース専用の API も使うため、
-# frontend は `_DOCUMENT_WORKSPACE` の権限がある利用者にだけ詳細へのリンクを出す（#303）。
+# frontend は `_DOCUMENT_WORKSPACE` か「文書の閲覧」（読み取りだけの詳細。D-7272）の権限がある
+# 利用者にだけ詳細へのリンクを出す（#303）。
 _DOCUMENT_VIEW = _any(MENU_UPLOAD, MENU_FILE_LIST, MENU_SEARCH, MENU_CHAT, MENU_KNOWLEDGE_BASES)
 _KNOWLEDGE_BASE_READ = _any(
     MENU_UPLOAD,
@@ -428,6 +437,35 @@ _D = "/documents/{document_id}"
 _R = "/documents/{document_id}/recipes/{recipe_id}"
 _KB = "/knowledge-bases/{knowledge_base_id}"
 _BV = "/search-answer-profiles/{search_answer_profile_id}"
+
+# 「文書の閲覧」だけで使える API（D-7272）。読み取りと変更の区別はこの表だけで持つ。
+# ここに無い文書の API（変更の操作、処理の設定・工程・抽出の結果など）は 403 にする。
+DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/documents"),
+        # 一覧のナレッジベースの絞り込みの候補と件数。
+        ("GET", "/knowledge-bases"),
+        ("GET", "/knowledge-bases/count"),
+        ("GET", _D),
+        ("GET", f"{_D}/summary"),
+        # 変換したファイル（Office の PDF など）でプレビューを出すために、レシピを引く。
+        ("GET", f"{_D}/recipes"),
+        # 原本のダウンロードとプレビュー。レシピのある文書は、画面がレシピの側の入口を使う。
+        *(
+            (method, base + path)
+            for base in (_D, _R)
+            for method, path in (
+                ("GET", "/content"),
+                ("GET", "/preview-pages"),
+                ("GET", "/preview-pages/{page_number}"),
+                # 本文の範囲の読み取り（要素の ID が多いので、読み取りでも本文で受け取る）。
+                ("POST", "/text-window"),
+            )
+        ),
+        # 表を記録に変換した文書（Excel など）のプレビュー。
+        ("GET", f"{_R}/reader"),
+    }
+)
 
 # (METHOD, route template) → 許可する権限（いずれか）。`/api` は付けない。
 ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
@@ -468,6 +506,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         )
     },
     # ---- ナレッジ構築: 文書（アップロード・文書インデックス） ----
+    # 「文書の閲覧」で使えるものは、`DOCUMENT_VIEW_ROUTES` から足す（ここには書かない）。
     ("GET", "/documents/upload-policy"): _any(MENU_UPLOAD),
     ("POST", "/documents/upload"): _any(MENU_UPLOAD),
     ("POST", "/documents/batch-upload"): _any(MENU_UPLOAD),
@@ -912,6 +951,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/security/access-targets/knowledge-bases"): _any(MENU_SECURITY_PERMISSIONS),
     ("PUT", "/security/roles/{role_id}/access"): _any(MENU_SECURITY_PERMISSIONS),
 }
+for _route in DOCUMENT_VIEW_ROUTES:
+    ROUTE_PERMISSIONS[_route] |= _any(DOCUMENTS_VIEW)
 
 
 # 編集できるプロンプトの key → 変更に要る権限（#1010）。画面はそれぞれ 1 つのプロンプトだけを

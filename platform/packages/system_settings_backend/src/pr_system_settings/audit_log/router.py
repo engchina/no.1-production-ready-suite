@@ -90,10 +90,10 @@ class AuditLogDetail(AuditLogItem):
 
 
 class PageViewRequest(BaseModel):
-    """開いた画面。画面の名前は受け取らず、メニュー権限のコードから決める（偽れない）。"""
+    """開いた画面。画面の名前は受け取らず、画面を開く権限のコードから決める（偽れない）。"""
 
     model_config = ConfigDict(extra="forbid")
-    permission: str = Field(min_length=1, max_length=128, pattern=r"^menu\.[a-z0-9_]+$")
+    permission: str = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9_.]+$")
 
 
 def _csv_chunks(entries: Iterator[AuditLogEntry], timezone: ZoneInfo) -> Iterator[str]:
@@ -135,7 +135,7 @@ def build_audit_log_router(
     current_principal: Callable[[Request], Principal],
     menu_labels: Mapping[str, str],
 ) -> APIRouter:
-    """`menu_labels` は製品の権限カタログのメニュー権限（コード → 画面の名前）。"""
+    """`menu_labels` は画面を開く権限（権限カタログのメニュー権限など。コード → 画面の名前）。"""
     router = APIRouter(prefix="/audit-logs", tags=["audit-logs"])
 
     def query_from(

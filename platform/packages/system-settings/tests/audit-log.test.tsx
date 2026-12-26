@@ -191,13 +191,15 @@ it("日付はシステムの時間帯で数える", () => {
 
 it("画面を開いた記録は権限が変わったときだけ送り、失敗しても画面を止めない", async () => {
   const record = vi.fn(async (_permission: string) => Promise.reject(new Error("synthetic")));
+  // `menu.*` 以外は、画面を開く権限として渡したものだけを送る（#7272）。
+  const SCREENS = ["rag.documents.view"];
   function Probe({ permission }: { permission?: string }) {
-    usePageViewRecorder(permission, record);
+    usePageViewRecorder(permission, record, SCREENS);
     return <p>本文</p>;
   }
-  for (const permission of ["menu.chat", "menu.chat", undefined, "agent.admin", "menu.chat", "menu.history"]) {
+  for (const permission of ["menu.chat", "menu.chat", undefined, "agent.admin", "menu.chat", "menu.history", "rag.documents.view"]) {
     await render(<Probe permission={permission} />);
   }
-  expect(record.mock.calls.map(([permission]) => permission)).toEqual(["menu.chat", "menu.history"]);
+  expect(record.mock.calls.map(([permission]) => permission)).toEqual(["menu.chat", "menu.history", "rag.documents.view"]);
   expect(host.textContent).toBe("本文");
 });
