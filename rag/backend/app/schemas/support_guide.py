@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Literal
 
 from pr_backend_core.timezones import UtcDatetime
@@ -32,6 +33,15 @@ _TEXT = 2000
 SupportGuideStatus = Literal["active", "archived"]
 
 
+def same_text(left: str, right: str) -> bool:
+    """文字の形（NFKC・大小・空白）をそろえて同じか。"""
+
+    def key(value: str) -> str:
+        return "".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+    return key(left) == key(right)
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -52,7 +62,9 @@ class SupportGuideQuestion(_Strict):
 
     @model_validator(mode="after")
     def _unique_options(self) -> SupportGuideQuestion:
-        if len({option.label for option in self.options}) != len(self.options):
+        # 答えの照合（same_text）と同じ基準で、見分けられない選択肢を断る。
+        labels = [option.label for option in self.options]
+        if any(same_text(a, b) for i, a in enumerate(labels) for b in labels[:i]):
             raise ValueError(f"確認「{self.question}」に同じ選択肢があります。")
         return self
 

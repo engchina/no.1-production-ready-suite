@@ -13,7 +13,6 @@ runtime knowledge のルール（`pinned` で必ず使う）として渡し、�
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -44,15 +43,6 @@ _STEP_TITLE_CHARS = 200
 
 def condition_id(guide_id: str, question_id: str) -> str:
     return f"{GUIDE_CLARIFICATION_PREFIX}{guide_id}:{question_id}"
-
-
-def same_text(left: str, right: str) -> bool:
-    """文字の形（NFKC・大小・空白）をそろえて同じか。"""
-
-    def key(value: str) -> str:
-        return "".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-    return key(left) == key(right)
 
 
 @dataclass(frozen=True)

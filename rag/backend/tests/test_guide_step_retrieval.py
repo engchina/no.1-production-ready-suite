@@ -89,6 +89,20 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, oracle: GuideStepOracle, **se
     )
 
 
+async def test_step_without_references_stays_in_the_readable_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """資料が空の手順も、主の検索と同じ絞り込み（ナレッジベース・閲覧できる範囲）で探す。"""
+    guide = _guide()
+    guide["step_plan"][1]["references"] = []
+    oracle = GuideStepOracle()
+    await _answer(monkeypatch, oracle, rag_support_guide=guide)
+    assert any("画面 B で反映する" in query for query, _ in oracle.calls)
+    main = oracle.calls[0][1]
+    assert main["knowledge_base_id"] == "kb-1"
+    assert all(filters == main for _, filters in oracle.calls)
+
+
 async def test_guide_steps_skip_without_answer_decision_or_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

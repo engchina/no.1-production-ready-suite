@@ -177,16 +177,20 @@ function SupportGuideDraftSource({
     return found;
   };
 
-  const loadRows = async (): Promise<SupportGuideProcessRow[]> => {
-    if (source === "text" || !file) return [{ row: 1, question: "", process: text.trim() }];
+  /** 下書きにする行と、読めなかった行があるか。 */
+  const loadRows = async (): Promise<{ rows: SupportGuideProcessRow[]; partial: boolean }> => {
+    if (source === "text" || !file) {
+      return { rows: [{ row: 1, question: "", process: text.trim() }], partial: false };
+    }
     const data = await api.readSupportGuideProcessWorkbook(searchAnswerProfileId, file, {
       sheet,
       process_column: Number(processColumn),
       question_column: questionColumn ? Number(questionColumn) : null,
       start_row: Number(startRow),
     });
-    if (data.issues.length > 0 || data.truncated) setReadResult(data);
-    return data.rows;
+    const partial = data.issues.length > 0 || data.truncated;
+    if (partial) setReadResult(data);
+    return { rows: data.rows, partial };
   };
 
   const runDraft = async () => {
@@ -196,13 +200,14 @@ function SupportGuideDraftSource({
     clearResult();
     setBusy("drafting");
     try {
-      const rows = await loadRows();
+      const { rows, partial } = await loadRows();
       if (rows.length === 0) {
         setRequestError(t("supportGuides.create.noRows"));
         return;
       }
       const data = await api.previewSupportGuideProcessImport(searchAnswerProfileId, rows);
-      const only = data.items.length === 1 ? data.items[0] : null;
+      // 読めなかった行があるときは、その案内を残すために 1 件でも一覧に出す。
+      const only = data.items.length === 1 && !partial ? data.items[0] : null;
       if (only?.content) {
         onDraft({ content: only.content, notes: only.notes });
         return;

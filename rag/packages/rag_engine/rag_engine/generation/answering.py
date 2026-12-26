@@ -2803,11 +2803,13 @@ def _with_guide_acquisition_notices(response: AnswerResponse, knowledge: Runtime
     return replace(response, answer_text=rendered.text)
 
 
-def _guide_acquisition_notices(trace: dict[str, Any]) -> tuple[str, ...]:
+def _guide_acquisition_notices(trace: dict[str, Any], plan: GuidePlan) -> tuple[str, ...]:
     """取得の未完了を業務上の案内や意味支持の判定と分けて示す。"""
     from rag_engine.generation.guide_acquisition import acquisition_notices
 
-    return acquisition_notices((trace.get("required_acquisition") or {}).get("targets") or ())
+    return acquisition_notices(
+        (trace.get("required_acquisition") or {}).get("targets") or (), {step.step_id: step.title for step in plan.steps}
+    )
 
 
 # 手順ごとの検索をしなかった理由の表示名（#2395）。
@@ -3961,7 +3963,7 @@ def _expand_evidence(
             guide_optional_steps=guide_plan.optional_step_ids,
             guide_unsearched_steps=tuple(guide_step_trace.get("unsearched_step_ids") or ()),
             guide_acquisition=tuple((guide_step_trace.get("required_acquisition") or {}).get("targets") or ()),
-            guide_acquisition_notices=_guide_acquisition_notices(guide_step_trace),
+            guide_acquisition_notices=_guide_acquisition_notices(guide_step_trace, guide_plan),
         )
     if guide_plan is not None and runtime_knowledge is not None and runtime_knowledge.guide_steps:
         # 章節の拡張が child を parent に置き換えた後の ID も、参照の頁から手順に結び直す。

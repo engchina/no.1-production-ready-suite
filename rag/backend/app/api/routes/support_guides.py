@@ -218,11 +218,11 @@ async def try_support_guide_draft(
     権限は業務ガイドの管理と同じ（manifest）。検索・回答は通常の回答と同じ流れで、選択の時だけ
     このガイドの公開の版の代わりに下書きを使う。回答の記録には ``guide_preview`` を残し、利用者の
     回答の履歴・フィードバック・評価に混ぜない。読み込んだ下書きの版（``draft_revision``）が今の版と
-    違えば 409、下書きが構造の検証に通らなければ 422。
+    違えば 409、公開と同じ検証（内容と資料）に通らなければ 422。
     """
     enforce_rate_limit("search", http_request)
     oracle = OracleClient()
-    await _profile(oracle, search_answer_profile_id)
+    profile = await _profile(oracle, search_answer_profile_id)
     store = SupportGuideStore(oracle)
     try:
         summary, draft = await store.get_guide(search_answer_profile_id, guide_id)
@@ -232,7 +232,7 @@ async def try_support_guide_draft(
         raise HTTPException(status_code=409, detail="アーカイブした業務ガイドは試せません。")
     if summary.draft_revision != body.draft_revision:
         raise _conflict(SupportGuideConflictError(summary.draft_revision), "試")
-    issues = validate_content(draft)
+    issues = await _publish_issues(oracle, profile, draft)
     if issues:
         raise _refused("次を直してから試してください。", issues)
     preview = GuidePreview(

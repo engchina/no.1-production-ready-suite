@@ -71,6 +71,7 @@ import {
   guideFormErrors,
   guideFormFromContent,
   guideFormSnapshot,
+  withoutBlankRows,
   isSpreadsheet,
   MAX_OPTIONS,
   MAX_QUESTIONS,
@@ -308,6 +309,9 @@ function SupportGuideForm({
   });
   // AI の下書きは、保存するまで未保存の変更として扱う。
   const [baseline, setBaseline] = useState(() => guideFormSnapshot(detail ? form : emptyGuideForm()));
+  // この画面の内容の元にした下書きの版。再取得で `detail` が新しくなっても変えない（ほかの人の保存を
+  // 上書き・公開しないように、保存・公開・戻すの版の確認に使う）。
+  const [draftRevision, setDraftRevision] = useState(detail?.draft_revision ?? null);
   const [checked, setChecked] = useState<{ publish: boolean; ids: string[] } | null>(null);
   // 押したときに見つけた問題のうち、まだ直していないものだけを出す。
   const remaining = checked ? guideFormErrors(form, checked) : {};
@@ -362,6 +366,7 @@ function SupportGuideForm({
     setChecked({ ...options, ids });
     const [first] = ids;
     if (first) document.getElementById(first)?.focus();
+    else setForm(withoutBlankRows);
     return !first;
   };
 
@@ -370,9 +375,10 @@ function SupportGuideForm({
       const saved = await save.mutateAsync({
         guideId: detail?.guide_id ?? null,
         draft: guideContentFromForm(form),
-        baseRevision: detail?.draft_revision ?? null,
+        baseRevision: draftRevision,
       });
       setBaseline(guideFormSnapshot(form));
+      setDraftRevision(saved.draft_revision);
       onCreated(saved.guide_id);
       return saved;
     } catch (error) {
@@ -395,10 +401,14 @@ function SupportGuideForm({
       tone: "info",
     });
     if (!ok) return;
-    const saved = dirty || !detail ? await saveDraft() : detail;
+    const saved =
+      dirty || !detail || draftRevision === null
+        ? await saveDraft()
+        : { ...detail, draft_revision: draftRevision };
     if (!saved) return;
     try {
       const published = await publish.mutateAsync({ guideId: saved.guide_id, base: saved.draft_revision });
+      setDraftRevision(published.draft_revision);
       toast.success(t("supportGuides.published", { revision: published.published_revision ?? "" }));
     } catch (error) {
       fail("form", error, t("supportGuides.publishError"));
@@ -406,7 +416,7 @@ function SupportGuideForm({
   };
 
   const runRollback = async (revision: number, origin: "history-table" | "history-view") => {
-    if (!detail) return;
+    if (!detail || draftRevision === null) return;
     setFailure(null);
     setChecked(null);
     const ok = await confirm({
@@ -420,12 +430,13 @@ function SupportGuideForm({
     });
     if (!ok) return;
     rollback.mutate(
-      { guideId: detail.guide_id, revision, base: detail.draft_revision },
+      { guideId: detail.guide_id, revision, base: draftRevision },
       {
         onSuccess: (rolled) => {
           const next = guideFormFromContent(rolled.draft);
           setForm(next);
           setBaseline(guideFormSnapshot(next));
+          setDraftRevision(rolled.draft_revision);
           setViewRevision(null);
           toast.success(
             t("supportGuides.rolledBack", { from: revision, revision: rolled.published_revision ?? "" }),
@@ -875,7 +886,8 @@ function SupportGuideForm({
             <Disclosure summary={t("supportGuides.try.title")} data-testid="support-guide-try-panel">
               <SupportGuideDraftTry
                 searchAnswerProfileId={searchAnswerProfileId}
-                detail={detail}
+                guideId={detail.guide_id}
+                draftRevision={draftRevision ?? detail.draft_revision}
                 dirty={dirty}
                 disabled={busy}
               />

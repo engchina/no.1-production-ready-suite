@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from rag_parser_core.language import LanguagePack, builtin_pack, per_pack
 
 LEGACY_UNVERIFIED_SECTION = "回答に未反映の関連章節"
+LEGACY_GUIDE_HANDOFF = "次の場合は{contact}へお問い合わせください: {conditions}"
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,10 @@ def _build(pack: LanguagePack) -> AnswerLabels:
     # 保存済みの言語資源が旧既定の見出しを持つ場合も、新しい回答には補読の見出しを使う。
     if unverified == LEGACY_UNVERIFIED_SECTION:
         unverified = builtin_pack().text("answer_labels", "unverified_section")
+    # 旧既定の型は、「〜に引き継ぐ」のような自由文とつながらない（#7229）。変えた型はそのまま使う。
+    handoff = text("guide_handoff_template")
+    if handoff == LEGACY_GUIDE_HANDOFF:
+        handoff = builtin_pack().text("answer_labels", "guide_handoff_template")
     note = text("quote_only_note")
     note_sentences = tuple(sentence for sentence in re.split(r"(?<=。)", note) if sentence)
     page_head = re.escape(text("page_location").split("{", 1)[0])
@@ -154,7 +159,7 @@ def _build(pack: LanguagePack) -> AnswerLabels:
         subquestion_heading_template=text("subquestion_heading_template"),
         guide_notes_section=text("guide_notes_section"),
         guide_notes_note_template=text("guide_notes_note_template"),
-        guide_handoff_template=text("guide_handoff_template"),
+        guide_handoff_template=handoff,
         guide_acquisition_incomplete_template=text("guide_acquisition_incomplete_template"),
         table_source_column=text("table_source_column"),
         table_above_note=text("table_above_note"),

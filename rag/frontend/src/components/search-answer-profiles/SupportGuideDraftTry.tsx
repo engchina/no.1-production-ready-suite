@@ -15,7 +15,7 @@ import {
 
 import { CitationCard } from "@/components/search/CitationCard";
 import { AnswerText } from "@/components/search/AnswerText";
-import type { SupportGuideDetail, SupportGuideDraftTryData } from "@/lib/api";
+import type { SupportGuideDraftTryData } from "@/lib/api";
 import { citationCountLabel } from "@/lib/chunk-metadata";
 import { t } from "@/lib/i18n";
 import { useTrySupportGuideDraft } from "@/lib/queries";
@@ -28,12 +28,14 @@ import { useTrySupportGuideDraft } from "@/lib/queries";
  */
 export function SupportGuideDraftTry({
   searchAnswerProfileId,
-  detail,
+  guideId,
+  draftRevision,
   dirty,
   disabled,
 }: {
   searchAnswerProfileId: string;
-  detail: SupportGuideDetail;
+  guideId: string;
+  draftRevision: number;
   dirty: boolean;
   disabled: boolean;
 }) {
@@ -41,7 +43,7 @@ export function SupportGuideDraftTry({
   const [queryError, setQueryError] = useState<string | null>(null);
   const run = useTrySupportGuideDraft(searchAnswerProfileId);
   const result = run.data ?? null;
-  const inputId = `support-guide-try-query-${detail.guide_id}`;
+  const inputId = `support-guide-try-query-${guideId}`;
 
   const submit = () => {
     if (run.isPending || dirty || disabled) return;
@@ -52,9 +54,9 @@ export function SupportGuideDraftTry({
     }
     setQueryError(null);
     run.mutate({
-      guideId: detail.guide_id,
+      guideId,
       query: query.trim(),
-      draftRevision: detail.draft_revision,
+      draftRevision,
     });
   };
 
@@ -113,7 +115,7 @@ export function SupportGuideDraftTry({
           <ProcessingIndicator
             active
             label={t("supportGuides.try.running")}
-            operationKey={`support-guide-try-${detail.guide_id}`}
+            operationKey={`support-guide-try-${guideId}`}
             placement="action"
             activityIcon="none"
             testId="support-guide-try-processing"

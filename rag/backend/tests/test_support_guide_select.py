@@ -93,27 +93,52 @@ async def test_failure_continues_without_a_guide(
     assert QUESTION not in caplog.text
 
 
-async def test_answered_guide_is_kept_without_the_model(monkeypatch: MonkeyPatch) -> None:
+async def test_chat_answer_keeps_the_guide_without_the_model(monkeypatch: MonkeyPatch) -> None:
     model = install_model(monkeypatch, SelectionModel(2))
     # 全角・空白の違いは同じ選択肢とみなす。
-    selected = await select_guide(GUIDES, "別の話題", {TARGET: "個別の 利用者"}, get_settings())
+    selected = await select_guide(
+        GUIDES, "別の話題", {TARGET: "個別の 利用者"}, get_settings(), interactive=True
+    )
     assert _answers(selected) == {"q1": ("個別の利用者", "user")}
     assert model.contexts == []
 
 
-async def test_free_text_answer_is_read_for_the_same_guide(monkeypatch: MonkeyPatch) -> None:
+async def test_chat_free_text_answer_is_read_for_the_same_guide(monkeypatch: MonkeyPatch) -> None:
     # 確認を出したガイドだけを渡し、モデルが別の番号を返しても変えない。
     model = install_model(monkeypatch, SelectionModel(0, (1, 2)))
-    selected = await select_guide(GUIDES, QUESTION, {TARGET: "部署の全員です"}, get_settings())
+    provided = {TARGET: "部署の全員です"}
+    selected = await select_guide(GUIDES, QUESTION, provided, get_settings(), interactive=True)
     assert _answers(selected) == {"q1": ("グループ", "user")}
     assert model.contexts[0]["confirmations"] == [
-        {"question": GUIDES[0][2].questions[0].question, "answer": "部署の全員です"}
+        {
+            "guide_number": 1,
+            "question": GUIDES[0][2].questions[0].question,
+            "answer": "部署の全員です",
+        }
     ]
     assert [item["title"] for item in model.contexts[0]["guides"]] == [GUIDES[0][2].title]
 
     model.output = RuntimeError("synthetic")
-    failed = await select_guide(GUIDES, QUESTION, {TARGET: "部署の全員です"}, get_settings())
+    failed = await select_guide(GUIDES, QUESTION, provided, get_settings(), interactive=True)
     assert failed.failed is False and _answers(failed) == {}
+
+
+async def test_carried_answers_do_not_keep_the_previous_guide(monkeypatch: MonkeyPatch) -> None:
+    """MCP・Agent は前の質問で答えた条件も渡す。ガイドは今の質問で選び直す。"""
+    provided = {TARGET: "グループ"}
+    model = install_model(monkeypatch, SelectionModel(0))
+    assert (await select_guide(GUIDES, "別の話題", provided, get_settings())).match is None
+    assert len(model.contexts[0]["guides"]) == len(GUIDES)
+    assert model.contexts[0]["confirmations"][0]["guide_number"] == 1
+
+    install_model(monkeypatch, SelectionModel(2))
+    other = await select_guide(GUIDES, "別の話題", provided, get_settings())
+    assert other.match is not None and other.match.guide_id == GUIDES[1][0]
+
+    # 今の質問に当たれば、渡した答えをモデルの読み取りより優先する。
+    install_model(monkeypatch, SelectionModel(1, (1, 1)))
+    same = await select_guide(GUIDES, QUESTION, provided, get_settings())
+    assert _answers(same) == {"q1": ("グループ", "user")}
 
 
 # ---- 確認の前に選んだ結果を送信へ渡す ----------------------------------------------------------
@@ -139,6 +164,8 @@ async def test_selection_travels_in_the_token_and_expires_with_the_revision(
     # 確認への答えは、質問から読んだ値より優先する。
     answered = restore_guide(GUIDES, claims, {TARGET: "グループ"}, interactive=True)
     assert answered is not None and _answers(answered) == {"q1": ("グループ", "user")}
+    # 自由入力の答えは読み取りが要るので、選び直す。
+    assert restore_guide(GUIDES, claims, {TARGET: "部署の全員"}, interactive=True) is None
     # 合うガイドが無かった結果も引き継ぐ。
     assert restore_guide(GUIDES, SelectedGuide().claims(), {}, interactive=True) == SelectedGuide()
     # 公開の版が変わった・公開をやめたら選び直す。

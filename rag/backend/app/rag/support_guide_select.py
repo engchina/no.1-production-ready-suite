@@ -19,13 +19,12 @@ from rag_engine.resources.runtime import resolve_prompt
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.config import Settings
 from app.rag.support_guide_runtime import (
-    GUIDE_CLARIFICATION_PREFIX,
     GuideAnswer,
     GuideMatch,
     GuideTriple,
     condition_id,
-    same_text,
 )
+from app.schemas.support_guide import same_text
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +34,12 @@ GUIDE_SELECTION_SYSTEM_PROMPT = (
     "ガイドを guides から 1 件選びます。\n"
     "- 話題や語が同じだけで、知りたいことが違うガイドは選びません。\n"
     "- 複数が当たるときは、知りたいことを最も具体的に扱うガイドを選びます。\n"
+    "- confirmations は、利用者がそのガイドの確認に答えた文です。"
+    "前の別の質問への答えのこともあるので、いまの質問に当たらないガイドは選びません。\n"
     "- 当たるガイドが無ければ、選びません。\n\n"
     "## Step 2: 確認の答えを読む\n"
-    "選んだガイドの questions のうち、question か confirmations（利用者が確認に答えた文）に答えが"
-    "書かれているものだけに答えます。\n"
+    "選んだガイドの questions のうち、question か、そのガイドの confirmations に答えが書かれている"
+    "ものだけに答えます。\n"
     "- 言い換えや具体的な対象の指定も、選択肢の意味に当たれば、その選択肢とします。\n"
     "- 書かれていない、複数の選択肢に当たる、仮定や否定だけの場合は、推測せず未回答にします。\n"
 )
@@ -130,28 +131,18 @@ async def select_guide(
 ) -> SelectedGuide:
     """質問に使う業務ガイドを選ぶ。
 
-    ``provided``（確認の id → 答え）があれば、その確認を出したガイドを使い続ける。
+    ``provided`` は確認の id → 答え。チャット（``interactive``）では直前の確認への答えなので、
+    その確認を出したガイドを使い続ける。MCP などでは前の質問の答えの
+    こともあるので、ガイドは質問で選び直す。
     """
-    pinned = next(
-        (
-            guide
-            for guide in guides
-            if any(
-                key.startswith(f"{GUIDE_CLARIFICATION_PREFIX}{guide[0]}:") and value.strip()
-                for key, value in provided.items()
-            )
-        ),
-        None,
-    )
+    answered = {guide[0]: _provided(guide, provided) for guide in guides}
+    pinned = next((g for g in guides if interactive and any(answered[g[0]])), None)
     candidates = [pinned] if pinned is not None else list(guides)
     if not candidates:
         return SelectedGuide()
-    exact: dict[str, GuideAnswer] = {}
-    free: dict[str, str] = {}
     base: GuideMatch | None = None
     if pinned is not None:
-        exact, free = _provided(pinned, provided)
-        base = GuideMatch(*pinned, answers=exact, interactive=interactive)
+        base = GuideMatch(*pinned, answers=answered[pinned[0]][0], interactive=interactive)
         if not base.unknown:
             return SelectedGuide(base)
     # ponytail: 公開のガイドを全部 1 回の入力に並べる。数百件で入力が大きすぎるようになったら、
@@ -160,9 +151,14 @@ async def select_guide(
         {
             "question": text,
             "confirmations": [
-                {"question": question.question, "answer": free[question.id]}
-                for question in (pinned[2].questions if pinned is not None else [])
-                if question.id in free
+                {
+                    "guide_number": number,
+                    "question": question.question,
+                    "answer": provided[condition_id(guide_id, question.id)].strip(),
+                }
+                for number, (guide_id, _, content) in enumerate(candidates, start=1)
+                for question in content.questions
+                if any(question.id in answers for answers in answered[guide_id])
             ],
             "guides": [
                 _guide_payload(number, content)
@@ -191,6 +187,7 @@ async def select_guide(
     if pinned is None and not 1 <= output.guide_number <= len(candidates):
         return SelectedGuide()
     guide_id, revision, content = pinned or candidates[output.guide_number - 1]
+    exact, free = answered[guide_id]
     answers: dict[str, GuideAnswer] = {}
     for item in output.answers:
         if not 1 <= item.question_number <= len(content.questions):
@@ -211,7 +208,7 @@ def restore_guide(
 ) -> SelectedGuide | None:
     """確認の前に選んだ結果（``SelectedGuide.claims``）に、確認の答えを足す（モデルを呼び直さない）。
 
-    その後にガイドの公開の版が変わっていれば None（選び直す）。
+    その後にガイドの公開の版が変わった・答えが自由入力で読み取りが要るなら None（選び直す）。
     """
     guide_id = claims.get("guide_id")
     if not guide_id:
@@ -219,10 +216,13 @@ def restore_guide(
     guide = next((g for g in guides if g[0] == guide_id and g[1] == claims.get("revision")), None)
     if guide is None:
         return None
+    exact, free = _provided(guide, provided)
+    if free:
+        return None
     match = GuideMatch(*guide, interactive=interactive)
     options = {q.id: {o.id: o for o in q.options} for q in match.content.questions}
     answers = {
         key: GuideAnswer(options[key][option_id], source)
         for key, (option_id, source) in claims.get("answers", {}).items()
     }
-    return SelectedGuide(replace(match, answers={**answers, **_provided(guide, provided)[0]}))
+    return SelectedGuide(replace(match, answers={**answers, **exact}))

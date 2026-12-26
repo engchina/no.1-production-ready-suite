@@ -84,6 +84,8 @@ class SupportGuideApi {
   referenceBroken = false;
   /** 次の下書きの保存を 409 にする（ほかの人が先に保存した）。 */
   conflictNext = false;
+  /** Excel で読めなかった行の案内。あれば読めた行は 1 件だけにする。 */
+  workbookIssues: string[] = [];
   requests: { method: string; path: string; body: unknown }[] = [];
   /** 資料の選択が文書の一覧に渡したナレッジベース（#2749）。 */
   documentQueries: (string | null)[] = [];
@@ -193,8 +195,8 @@ class SupportGuideApi {
             },
           ],
           sheet: chosen ? "手順" : null,
-          rows,
-          issues: [],
+          rows: this.workbookIssues.length > 0 ? rows.slice(0, 1) : rows,
+          issues: this.workbookIssues,
           max_rows: 30,
           truncated: false,
           next_start_row: null,
@@ -653,6 +655,24 @@ test("Excel の行ごとに下書きを作り、選んだものだけ保存で�
   expect(api.guides.map((guide) => guide.draft.title)).toEqual(["下書き 2"]);
 });
 
+test("Excel の一部の行を読めなかったら、下書きが 1 件でも案内を残す", async ({ page }) => {
+  const api = await openSupportGuides(page);
+  api.workbookIssues = ["3 行目: 手順の文章が長すぎます。"];
+  await page.getByRole("button", { name: "新しい業務ガイド" }).click();
+  const create = page.getByTestId("support-guide-create");
+  await create.getByRole("button", { name: "Excel から作る" }).click();
+  await create.getByLabel("Excel ファイル（.xlsx）").setInputFiles({
+    name: "手順.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("synthetic"),
+  });
+  await create.getByRole("button", { name: /^手順の列/ }).click();
+  await page.getByRole("option", { name: "B: 手順の文章" }).click();
+  await create.getByRole("button", { name: "AI で下書きを作る" }).click();
+  await expect(create.getByText("3 行目: 手順の文章が長すぎます。")).toBeVisible();
+  await expect(create.getByRole("checkbox")).toHaveCount(1);
+});
+
 test("ほかの人が先に保存していたら、読み込み直しを案内し、最新の内容を読み込める", async ({ page }) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
   const editor = await openGuide(page, "パスワードの再設定（改訂）");
@@ -663,6 +683,14 @@ test("ほかの人が先に保存していたら、読み込み直しを案内�
   const result = page.getByTestId("support-guide-result");
   await expect(result.getByText("ほかの人が先に保存しました")).toBeVisible();
   await expect(result).toContainText("最新の内容（版 4）を読み込み直してから保存してください。");
+
+  // 画面へ戻って最新の版を取り直しても、読み込み直すまでは、ほかの人の保存を上書きしない。
+  const refetched = page.waitForResponse((response) => /\/support-guides\/[^/]+$/.test(new URL(response.url()).pathname));
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await refetched;
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(result.getByText("ほかの人が先に保存しました")).toBeVisible();
+  expect(api.guides[0].draft.title).toBe("別の人が直したタイトル");
 
   await result.getByRole("button", { name: "最新の内容を読み込む" }).click();
   const dialog = page.getByRole("alertdialog", { name: "保存していない変更を破棄しますか？" });

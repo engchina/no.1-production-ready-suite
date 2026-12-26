@@ -54,6 +54,22 @@ def test_guide_notes_are_rendered_from_the_guide_settings_without_a_document_cit
     assert grounded.guide_notice_lines("", "条件") == grounded.guide_notice_lines("窓口 X", " \n") == []
 
 
+def test_published_old_handoff_template_uses_the_new_default() -> None:
+    """公開済みの言語資源に残る旧既定の型は新しい既定に読み替え、利用者が変えた型は残す（#7229）。"""
+    from rag_parser_core.language import builtin_pack
+
+    from rag_engine.generation import answer_labels
+
+    pack = builtin_pack()
+
+    def template(value: str) -> str:
+        labels = {**pack.sections["answer_labels"], "guide_handoff_template": value}
+        return answer_labels._build(replace(pack, sections={**pack.sections, "answer_labels": labels})).guide_handoff_template
+
+    assert template(answer_labels.LEGACY_GUIDE_HANDOFF) == pack.text("answer_labels", "guide_handoff_template")
+    assert template("連絡先 {contact}: {conditions}") == "連絡先 {contact}: {conditions}"
+
+
 def test_plan_carries_the_guide_title_and_notices() -> None:
     plan = GuidePlan.from_payload(
         "guide",
