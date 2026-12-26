@@ -64,6 +64,8 @@ AUDIT_LOG_DDL: tuple[str, ...] = (
     "CONSTRAINT CK_PLATFORM_AUDIT_LOGS_DETAIL CHECK (DETAIL_JSON IS JSON))",
     "ALTER TABLE PLATFORM_AUDIT_LOGS ADD (RESTRICTED_JSON CLOB "
     "CONSTRAINT CK_PLATFORM_AUDIT_LOGS_RESTRICTED CHECK (RESTRICTED_JSON IS JSON))",
+    # その時点の所属（部門とグループ。#7233）。
+    "ALTER TABLE PLATFORM_AUDIT_LOGS ADD (USER_AFFILIATION VARCHAR2(1100))",
 )
 
 # 列の幅（bytes）。日本語は 1 文字 3 bytes（絵文字などは 4 bytes）なので bytes で切る。
@@ -75,6 +77,7 @@ _MAX_BYTES = {
     "user_uuid": 128,
     "login_user_id": 256,
     "user_name": 1000,
+    "user_affiliation": 1100,
     "api_key_name": 400,
     "client_ip": 128,
     "http_method": 8,
@@ -105,6 +108,7 @@ class AuditLogEntry:
     user_uuid: str = ""
     login_user_id: str = ""
     user_name: str = ""
+    user_affiliation: str = ""
     api_key_name: str = ""
     client_ip: str = ""
     request_id: str = ""
@@ -167,6 +171,7 @@ class AuditLogQuery:
 _SEARCH_COLUMNS = (
     "login_user_id",
     "user_name",
+    "user_affiliation",
     "screen",
     "operation",
     "target_id",

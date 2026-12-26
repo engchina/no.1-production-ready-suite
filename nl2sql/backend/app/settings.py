@@ -45,6 +45,7 @@ from pr_system_settings.audit_log.writer import (
     AUDIT_LOG_RETENTION_DAYS_LIMIT,
 )
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
+from pr_system_settings.auth.user_import import DEFAULT_USER_IMPORT_COLUMNS, UserImportColumns
 from pr_system_settings.chat_attachments.limits import (
     CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
     CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
@@ -196,6 +197,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     audit_log_retention_days: int = Field(
         default=AUDIT_LOG_DEFAULT_RETENTION_DAYS, ge=0, le=AUDIT_LOG_RETENTION_DAYS_LIMIT
     )
+    # CSV からユーザーを取り込むときの列名（共通の設定。#7233）。
+    user_import_columns: UserImportColumns = DEFAULT_USER_IMPORT_COLUMNS
     # 図に出すノードの数（共通の設定。#7176・#7178）。最初・1 回の展開で足す数・図の上限。
     graph_display_initial_nodes: int = Field(
         default=GRAPH_DISPLAY_DEFAULT_INITIAL_NODES,

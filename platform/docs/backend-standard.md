@@ -415,6 +415,17 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 - **画面を開いた記録**: frontend の `usePageViewRecorder` が、開く権限（`menu.*`）が変わったときに `POST /api/audit-logs/page-views` を送る。画面の名前は backend が権限カタログから決める。
 - **保存期間**: `PLATFORM_AUDIT_LOG_RETENTION_DAYS`（既定 400、0 は無期限）。書き手の thread が 1 日 1 回消す。システムテーブルの再作成では消さない。
 
+### ユーザーの CSV からの取り込み（#7233）
+
+決定は [D-7233](../../docs/decisions/D-7233-users-from-csv.md)。処理は `pr_system_settings.auth.user_import`（読み取りと差分）と `AuthService`（権限・反映）にあり、3 製品で同じ。
+
+- **2 段階**: `POST /api/security/users/import/preview` が誤りか変更の一覧と `digest` を返し、`POST /api/security/users/import` は、同じ CSV から計算し直した `digest` が一致するときだけ 1 つの transaction で反映する。確認の後にユーザーが変わっていれば 409 で、確認からやり直す。
+- **列**: `PLATFORM_USERS` の `DEPARTMENT`・`GROUP_NAME`・`REGISTRATION_SOURCE`（`MANUAL` / `CSV`）・`IMPORT_DISABLED_AT`。以前からいるユーザーは `MANUAL`。共通の表なので、どの製品の初期化でも足す。
+- **CSV の列名**: `PLATFORM_USER_IMPORT_COLUMNS`（職員番号・氏名・所属部門・所属グループの順に 4 つ）。職員番号がログイン ID になる。
+- **自動の削除**: 監査ログの書き手の thread が 1 日 1 回、CSV に無くて無効にしてから 30 日を過ぎたユーザーを消す。
+- **未発行のパスワード**: 取り込んだユーザーは hash の代わりに `!` を持ち、どのパスワードでもログインできない（応答と時間は、存在しないユーザーと同じ）。一括発行の API は 1 回 50 人まで（hash の計算に時間がかかる）で、画面が分けて送る。
+- **監査**: 取り込みは 1 人 1 行、発行は対象のログイン ID を残す。監査ログには、そのときの所属も残る。
+
 ### 軌跡の本文を記録するか（#3901）
 
 運用設定「軌跡の記録」は3製品で1つの値を共有する。`PLATFORM_TRACE_RECORDING_SETTINGS` の単一の行を使い、未設定・読み出し失敗は無効。短い cache で読み、新しい span の開始時に判断を固定する。span の開始（event loop の上）では DB を待たない: cache の値をすぐ返し、期限切れの読み直しは背景の thread で 1 本だけ行い、その間は最後に読めた値、プロセスでまだ一度も読めていない間は無効とする（#5140・#5181）。入力・出力・返却された思考・Schema と本文の診断詳細を対象とし、無効時はコピー・機密除去・serialize の前に止める。構造・時刻・状態・モデル・usage・内容を含まないエラー種別は記録する。通常の業務記録と既存の trace は削除しない。API / worker の tracing lifecycle に共通の provider を注入し、backend_core は system_settings_backend を import しない。

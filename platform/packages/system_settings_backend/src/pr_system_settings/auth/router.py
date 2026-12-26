@@ -9,17 +9,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from datetime import timedelta
 from enum import Enum
 from typing import Annotated, Any, Protocol
 
-from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi import APIRouter, File, Form, Header, Query, Request, Response, UploadFile
 from pr_backend_core import ApiResponse
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.timezones import DEFAULT_TIMEZONE, configured_timezone_name
 from pydantic import BaseModel, Field
 
+from ..audit_log.records import AuditLogEntry
 from ..users_roles import (
     AssignedRoleData,
+    IssuedPasswordData,
+    PasswordIssueData,
+    PasswordIssueRequest,
     PasswordResetData,
     PasswordResetRequest,
     RoleCreateRequest,
@@ -29,6 +34,11 @@ from ..users_roles import (
     UserCreateRequest,
     UserData,
     UserDeleteData,
+    UserImportChangeData,
+    UserImportPreviewData,
+    UserImportProblemData,
+    UserImportResultData,
+    UserImportSettingsData,
     UserUpdateRequest,
     VersionRequest,
 )
@@ -44,6 +54,16 @@ from .api_keys import (
 from .domain import LOCAL_DEBUG_USER_UUID, Principal, RoleRecord, UserRecord
 from .errors import LoginFailed, SecurityApiError
 from .service import AuthService
+from .user_import import (
+    USER_IMPORT_CONFIRMATION,
+    USER_IMPORT_DELETE_AFTER_DAYS,
+    USER_IMPORT_DISABLE_CONFIRM_PERCENT,
+    USER_IMPORT_MAX_BYTES,
+    UserImportKind,
+    UserImportPlan,
+    UserImportRejected,
+    import_summary,
+)
 
 
 class LoginRequest(BaseModel):
@@ -115,6 +135,12 @@ def user_data(
             for role_id in user.role_ids
         ],
         is_bootstrap_admin=user.is_bootstrap_admin,
+        department=user.department,
+        group_name=user.group_name,
+        registration_source=user.registration_source,
+        password_issued=user.password_issued,
+        delete_scheduled_at=user.import_disabled_at
+        and user.import_disabled_at + timedelta(days=USER_IMPORT_DELETE_AFTER_DAYS),
     )
 
 
@@ -126,6 +152,47 @@ def audit_user(user: UserRecord) -> None:
 def audit_role(role: RoleRecord) -> None:
     """監査ログの対象を、このロールにする（#7231）。"""
     set_audit_target(target_id=role.role_id, name=role.display_name)
+
+
+_USER_IMPORT_OPERATIONS: dict[UserImportKind, str] = {
+    "add": "CSV の取り込みで登録",
+    "update": "CSV の取り込みで更新",
+    "disable": "CSV の取り込みで無効化",
+    "enable": "CSV の取り込みで再有効化",
+}
+
+
+def record_user_import(service: AuthService, plan: UserImportPlan) -> None:
+    """だれを登録・無効にしたかを、1 人 1 行で監査ログに残す（件数の行は middleware が書く）。"""
+    # 監査の middleware は認証の dependency を読むので、循環しないようここで読む。
+    from ..audit_log.middleware import current_request_fields
+
+    request = current_request_fields()
+    service.audit_log.record(
+        *(
+            AuditLogEntry(
+                category="operation",
+                action="operation",
+                product=service.product_key,
+                screen="ユーザー管理",
+                operation=_USER_IMPORT_OPERATIONS[change.kind],
+                target_id=change.user_uuid,
+                target_name=f"{change.display_name}（{change.login_user_id}）",
+                result="success",
+                **request,
+            )
+            for change in plan.changes
+        )
+    )
+
+
+def read_user_csv(file: UploadFile) -> bytes:
+    content = file.file.read(USER_IMPORT_MAX_BYTES + 1)
+    if len(content) > USER_IMPORT_MAX_BYTES:
+        raise SecurityApiError(
+            413, f"CSV は {USER_IMPORT_MAX_BYTES // 1024 // 1024} MB 以内にしてください。"
+        )
+    return content
 
 
 def parse_if_match_version(if_match: str | None) -> int:
@@ -301,6 +368,102 @@ def build_auth_router(
         )
         return ApiResponse(
             data=UserCreateData(user=to_user_data(user), temporary_password=password)
+        )
+
+    @router.get("/security/users/import", response_model=ApiResponse[UserImportSettingsData])
+    def user_import_settings() -> ApiResponse[UserImportSettingsData]:
+        return ApiResponse(
+            data=UserImportSettingsData(
+                columns=list(get_service().user_import_columns()),
+                confirmation=USER_IMPORT_CONFIRMATION,
+                disable_confirm_percent=USER_IMPORT_DISABLE_CONFIRM_PERCENT,
+                delete_after_days=USER_IMPORT_DELETE_AFTER_DAYS,
+            )
+        )
+
+    @router.post(
+        "/security/users/import/preview", response_model=ApiResponse[UserImportPreviewData]
+    )
+    def preview_user_import(
+        request: Request, file: Annotated[UploadFile, File()], role_id: Annotated[str, Form()]
+    ) -> ApiResponse[UserImportPreviewData]:
+        try:
+            plan = get_service().preview_user_import(
+                read_user_csv(file), role_id=role_id, actor=current_principal(request)
+            )
+        except UserImportRejected as exc:
+            return ApiResponse(
+                data=UserImportPreviewData(
+                    problems=[UserImportProblemData.model_validate(item) for item in exc.problems]
+                )
+            )
+        return ApiResponse(
+            data=UserImportPreviewData(
+                changes=[UserImportChangeData.model_validate(change) for change in plan.changes],
+                unchanged=plan.unchanged,
+                active_imported=plan.active_imported,
+                confirmation_required=plan.confirmation_required,
+                digest=plan.digest(role_id),
+            )
+        )
+
+    @router.post("/security/users/import", response_model=ApiResponse[UserImportResultData])
+    def import_users(
+        request: Request,
+        file: Annotated[UploadFile, File()],
+        role_id: Annotated[str, Form()],
+        digest: Annotated[str, Form()],
+        confirmation: Annotated[str, Form()] = "",
+    ) -> ApiResponse[UserImportResultData]:
+        try:
+            service = get_service()
+            plan = service.import_users(
+                read_user_csv(file),
+                role_id=role_id,
+                digest=digest,
+                confirmation=confirmation,
+                actor=current_principal(request),
+            )
+        except UserImportRejected as exc:
+            raise SecurityApiError(
+                422,
+                "CSV に直す所があります。もう一度、内容を確認してください。",
+                code="SECURITY_USER_IMPORT_REJECTED",
+            ) from exc
+        record_user_import(service, plan)
+        set_audit_target(name=import_summary(plan))
+        return ApiResponse(
+            data=UserImportResultData(
+                added=plan.count("add"),
+                updated=plan.count("update"),
+                disabled=plan.count("disable"),
+                enabled=plan.count("enable"),
+            )
+        )
+
+    @router.post("/security/users/issue-passwords", response_model=ApiResponse[PasswordIssueData])
+    def issue_passwords(
+        payload: PasswordIssueRequest, request: Request, response: Response
+    ) -> ApiResponse[PasswordIssueData]:
+        issued = get_service().issue_passwords(payload.user_uuids, actor=current_principal(request))
+        # だれに発行したかを残す（パスワードは記録しない）。
+        names = "、".join(user.login_user_id for user, _ in issued)
+        set_audit_target(name=f"{len(issued)} 人（{names}）" if issued else "0 人")
+        response.headers["Cache-Control"] = "no-store"
+        return ApiResponse(
+            data=PasswordIssueData(
+                issued=[
+                    IssuedPasswordData(
+                        user_uuid=user.user_uuid,
+                        login_user_id=user.login_user_id,
+                        display_name=user.display_name,
+                        department=user.department,
+                        group_name=user.group_name,
+                        temporary_password=password,
+                    )
+                    for user, password in issued
+                ]
+            )
         )
 
     @router.get("/security/users/{user_uuid}", response_model=ApiResponse[UserData])

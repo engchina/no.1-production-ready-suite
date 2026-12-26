@@ -12,7 +12,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -31,29 +31,40 @@ QUEUE_SIZE: Final = 10_000
 BATCH_SIZE: Final = 200
 RETRY_SECONDS: Final = 300.0
 RETRY_INTERVAL_SECONDS: Final = 2.0
-PURGE_INTERVAL_SECONDS: Final = 86_400.0
+DAILY_INTERVAL_SECONDS: Final = 86_400.0
 
 
 class AuditLog:
-    def __init__(self, store: AuditLogStore, *, retention_days: Callable[[], int]) -> None:
+    def __init__(
+        self,
+        store: AuditLogStore,
+        *,
+        retention_days: Callable[[], int],
+        daily: Callable[[], None] = lambda: None,
+    ) -> None:
         self.store = store
         self._retention_days = retention_days
-        self._queue: queue.Queue[AuditLogEntry] = queue.Queue(maxsize=QUEUE_SIZE)
+        # 1 日 1 回、保存期間を過ぎた行を消すときに一緒に動かす処理（例外を出さないこと）。
+        self._daily = daily
+        # 1 回の操作の記録をひとまとまりで積む（人数の多い取り込みでも、途中の行だけがあふれない）。
+        self._queue: queue.Queue[Sequence[AuditLogEntry]] = queue.Queue(maxsize=QUEUE_SIZE)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stopping = threading.Event()
-        self._next_purge_at = 0.0
+        self._next_daily_at = 0.0
 
     # ---- 記録 ----
 
-    def record(self, entry: AuditLogEntry) -> None:
+    def record(self, *entries: AuditLogEntry) -> None:
+        if not entries:
+            return
         if isinstance(self.store, InMemoryAuditLogStore):
-            self.store.append([entry])
+            self.store.append(entries)
             return
         try:
-            self._queue.put_nowait(entry)
+            self._queue.put_nowait(entries)
         except queue.Full:
-            _log_lost(1, "queue_full")
+            _log_lost(len(entries), "queue_full")
             return
         self._ensure_started()
 
@@ -80,23 +91,24 @@ class AuditLog:
         if self._thread is not None:
             self._thread.join(timeout)
         if not self._queue.empty():
-            _log_lost(self._queue.qsize(), "shutdown")
+            _log_lost(sum(len(entries) for entries in list(self._queue.queue)), "shutdown")
 
     def _run(self) -> None:
         while True:
             try:
-                batch = [self._queue.get(timeout=0.5)]
+                batch = list(self._queue.get(timeout=0.5))
             except queue.Empty:
                 if self._stopping.is_set():
                     return
                 continue
             while len(batch) < BATCH_SIZE:
                 try:
-                    batch.append(self._queue.get_nowait())
+                    batch.extend(self._queue.get_nowait())
                 except queue.Empty:
                     break
-            self._write(batch)
-            self._purge_if_due()
+            for start in range(0, len(batch), BATCH_SIZE):
+                self._write(batch[start : start + BATCH_SIZE])
+            self._run_daily()
 
     def _write(self, batch: list[AuditLogEntry]) -> None:
         deadline = time.monotonic() + RETRY_SECONDS
@@ -116,12 +128,18 @@ class AuditLog:
                     self._write([entry])
                 return
 
-    def _purge_if_due(self) -> None:
+    def _run_daily(self) -> None:
         now = time.monotonic()
-        days = self._retention_days()
-        if days <= 0 or now < self._next_purge_at:
+        if now < self._next_daily_at:
             return
-        self._next_purge_at = now + PURGE_INTERVAL_SECONDS
+        self._next_daily_at = now + DAILY_INTERVAL_SECONDS
+        self._purge()
+        self._daily()
+
+    def _purge(self) -> None:
+        days = self._retention_days()
+        if days <= 0:
+            return
         try:
             deleted = self.store.purge(datetime.now(UTC) - timedelta(days=days))
         except Exception as exc:

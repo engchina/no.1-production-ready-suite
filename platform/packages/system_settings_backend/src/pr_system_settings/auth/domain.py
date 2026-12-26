@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 SYSTEM_ADMIN_ROLE_CODE = "SYSTEM_ADMIN"
 SYSTEM_ADMIN_ROLE_ID = "00000000-0000-0000-0000-000000000001"
@@ -37,11 +38,19 @@ class RoleRecord:
     version: int
 
 
+# ユーザーの登録元（#7233）。CSV で登録したユーザーの表示名と所属は CSV が正で、画面では変えない。
+REGISTRATION_SOURCE_MANUAL: Literal["MANUAL"] = "MANUAL"
+REGISTRATION_SOURCE_CSV: Literal["CSV"] = "CSV"
+# 一時パスワードをまだ発行していないユーザーの `PASSWORD_HASH`（どのパスワードとも一致しない）。
+UNISSUED_PASSWORD_HASH = "!"  # nosec B105 - パスワードではなく「未発行」の印
+
+
 @dataclass(slots=True)
 class UserIdentity:
     user_uuid: str
     login_user_id: str
     display_name: str
+    affiliation: str = ""
 
 
 @dataclass(slots=True)
@@ -57,6 +66,20 @@ class UserRecord:
     version: int
     role_ids: list[str] = field(default_factory=list)
     is_bootstrap_admin: bool = False
+    department: str = ""
+    group_name: str = ""
+    registration_source: Literal["MANUAL", "CSV"] = REGISTRATION_SOURCE_MANUAL
+    # CSV に無くて無効にした日時。管理者が画面で無効にしたユーザーは None。
+    import_disabled_at: datetime | None = None
+
+    @property
+    def password_issued(self) -> bool:
+        return self.password_hash != UNISSUED_PASSWORD_HASH
+
+    @property
+    def affiliation(self) -> str:
+        """監査ログに残す所属（部門とグループ）。"""
+        return " / ".join(filter(None, (self.department, self.group_name)))
 
 
 @dataclass(slots=True)
@@ -89,6 +112,8 @@ class Principal:
     role_ids: list[str] = field(default_factory=list)
     # 有効なロールの表示名（`role_codes` と同じ順）。画面のアカウント欄に出す（#1644）。
     role_display_names: list[str] = field(default_factory=list)
+    # 所属（監査ログに写す。#7233）。
+    affiliation: str = ""
 
     def role_names(self) -> list[str]:
         """画面に出すロールの名前（`role_codes` と同じ順）。

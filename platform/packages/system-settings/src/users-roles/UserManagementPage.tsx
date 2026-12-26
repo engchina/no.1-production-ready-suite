@@ -10,7 +10,9 @@ import {
   CardTitle,
   CopyButton,
   EmptyState,
+  FilterChipGroup,
   DataLoadFailureState,
+  displayDateTimeFormat,
   ErrorState,
   FormStatus,
   toast,
@@ -49,6 +51,7 @@ import {
   type FormEvent,
 } from "react";
 import {
+  FileUp,
   KeyRound,
   LockKeyholeOpen,
   Plus,
@@ -67,7 +70,9 @@ import { fieldActionRowWidthClasses } from "../oci/InputActionField";
 import { useRequestScope } from "../oci/useRequestScope";
 import { t } from "./messages";
 import { compareRoleDisplayNames, roleDisplayName } from "./RoleNameBadges";
-import { userDisplayName } from "./userDisplayName";
+import { PasswordIssueBar, canIssuePassword, usePasswordIssue } from "./PasswordIssueBar";
+import { UserImportView } from "./UserImportView";
+import { userAffiliation, userDisplayName } from "./userDisplayName";
 import {
   SECURITY_NEW_ENTITY_ID,
   SecurityDetailField,
@@ -110,7 +115,11 @@ export interface UserManagementPageProps {
 }
 
 /** 一覧（null）・新規作成・編集・URL の対象が無い（読み込み中を含む）。 */
-type UserView = "list" | "create" | "edit" | "missing";
+type UserView = "list" | "create" | "edit" | "missing" | "import";
+
+/** 対象のユーザーではなく、CSV の取り込みの画面を開く URL の値（`?user=import`。#7233）。 */
+const USER_IMPORT_TARGET = "import";
+const NON_USER_TARGETS: readonly string[] = [SECURITY_NEW_ENTITY_ID, USER_IMPORT_TARGET];
 
 interface ResetPasswordError {
   userUuid: string;
@@ -162,12 +171,27 @@ function userStatusLabel(user: SecurityUser) {
   return user.status === "ACTIVE" ? t("security.common.active") : t("security.common.disabled");
 }
 
+/** 一時パスワードの状態（未発行 / 変更待ち）。自分のパスワードに変えた後は空。 */
+function passwordStateLabel(user: SecurityUser) {
+  if (user.password_issued === false) return t("security.users.passwordNotIssued");
+  return user.force_password_change ? t("security.users.passwordChangePending") : "";
+}
+
+/** 一覧を一時パスワードの状態で絞り込む値（#7233）。 */
+type PasswordFilter = "all" | "notIssued" | "pending";
+
+const PASSWORD_FILTER_LABELS: Record<PasswordFilter, string> = {
+  all: t("security.userImport.kind.all"),
+  notIssued: t("security.users.passwordNotIssued"),
+  pending: t("security.users.passwordChangePending"),
+};
+
 /** 状態の文字（狭い画面の行の補足・検索に使う）。有効 / 無効と、ロック中・パスワード変更待ち。 */
 function userStatusSummary(user: SecurityUser) {
   return [
     userStatusLabel(user),
     user.locked_until ? t("security.users.locked") : "",
-    user.force_password_change ? t("security.users.passwordChangePending") : "",
+    passwordStateLabel(user),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -190,7 +214,8 @@ export function UserManagementPage({
   // 「最新情報を取得」を押した読み直しの間だけ、そのボタンを回す。初回の読込・エラーからの再試行は
   // 押していないので、一覧の読込表示がスピナーを出し、「最新情報を取得」は disabled だけにする（#819）。
   const [refreshRequested, setRefreshRequested] = useState(false);
-  const initialLoading = loading && !refreshRequested;
+  // 一括発行・取り込みの後の読み直しは、前の行を残す（#4649）。
+  const initialLoading = loading && !refreshRequested && users.length === 0 && roles.length === 0;
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
   // 対象への操作（有効化・無効化・ロック解除・パスワードのリセット・削除）の失敗。失敗した操作の文を見出しにして、
@@ -202,6 +227,7 @@ export function UserManagementPage({
   const selection = useSecurityEditorSelection("user");
   const target = selection.selectedId;
   const [search, setSearch] = useState("");
+  const [passwordFilter, setPasswordFilter] = useState<PasswordFilter>("all");
   const [sort, setSort] = useState<DataTableSort>({ key: "user", direction: "asc" });
   const [draft, setDraft] = useState<UserDraftState>(EMPTY_DRAFT);
   const [baseline, setBaseline] = useState<UserDraftState>(EMPTY_DRAFT);
@@ -229,7 +255,15 @@ export function UserManagementPage({
   const creating = target === SECURITY_NEW_ENTITY_ID && canManage;
   const editingUser =
     target && !creating ? (users.find((user) => user.user_uuid === target) ?? null) : null;
-  const view: UserView = !target ? "list" : creating ? "create" : editingUser ? "edit" : "missing";
+  const view: UserView = !target
+    ? "list"
+    : creating
+      ? "create"
+      : canManage && target === USER_IMPORT_TARGET
+        ? "import"
+        : editingUser
+          ? "edit"
+          : "missing";
   const draftKey = view === "create" ? SECURITY_NEW_ENTITY_ID : view === "edit" ? (editingUser?.user_uuid ?? null) : null;
 
   const roleById = useMemo(
@@ -275,7 +309,7 @@ export function UserManagementPage({
     setBaseline(nextDraft);
     resetFormMessages();
   }
-  if (target && target !== SECURITY_NEW_ENTITY_ID && target !== lastOpenedId) {
+  if (target && !NON_USER_TARGETS.includes(target) && target !== lastOpenedId) {
     setLastOpenedId(target);
   }
 
@@ -290,9 +324,12 @@ export function UserManagementPage({
   // 管理の権限が無い・無効なユーザーは、同じエディタを読み取り専用で出す。
   const disabledUser = view === "edit" && editingUser?.status !== "ACTIVE";
   const userFormReadOnly = !canManage || disabledUser;
+  // 名前と所属は CSV が正本なので、画面では変えない（#7233）。
+  const imported = view === "edit" && editingUser?.registration_source === "CSV";
   const canSubmitUserForm = !userFormReadOnly;
+  const passwordIssue = usePasswordIssue({ api: api.userImport, users, onIssued: () => void load() });
   const accountActionBusy =
-    resettingUserId !== null || statusChangingUserId !== null || deletingUserId !== null || unlockingUserId !== null;
+    passwordIssue.progress !== null || resettingUserId !== null || statusChangingUserId !== null || deletingUserId !== null || unlockingUserId !== null;
   const operationBusy = busy || accountActionBusy || loading;
   // 保存を試みた回数（保存の失敗の Banner を、同じ文言の失敗でも入れ直す。#585）。
   const [submitAttempt, setSubmitAttempt] = useState(0);
@@ -347,21 +384,26 @@ export function UserManagementPage({
     const q = search.trim().toLowerCase();
     return users
       .filter((user) => {
+        if (passwordFilter !== "all" && passwordStateLabel(user) !== PASSWORD_FILTER_LABELS[passwordFilter]) return false;
         if (!q) return true;
         return (
           user.display_name.toLowerCase().includes(q) ||
           user.login_user_id.toLowerCase().includes(q) ||
+          userAffiliation(user).toLowerCase().includes(q) ||
           userStatusSummary(user).toLowerCase().includes(q) ||
           roleSummary(user).toLowerCase().includes(q)
         );
       })
       .sort((left, right) => {
+        if (sort.key === "affiliation") {
+          return compareText(userAffiliation(left), userAffiliation(right), sort.direction);
+        }
         if (sort.key === "roles") return compareText(roleSummary(left), roleSummary(right), sort.direction);
         if (sort.key === "status") return compareText(userStatusLabel(left), userStatusLabel(right), sort.direction);
         // 1 列目は表示名を出すため、表示名で並べる（#1696）。
         return compareText(userDisplayName(left), userDisplayName(right), sort.direction);
       });
-  }, [roleSummary, search, sort, users]);
+  }, [passwordFilter, roleSummary, search, sort, users]);
 
   // 一覧は 100 件ずつのページ（表示件数は選べる）。検索語・並べ替えが変わったら 1 ページ目へ戻す（#1891）。
   // エディタから戻ったときは、開いていた行のあるページを出す。
@@ -371,10 +413,31 @@ export function UserManagementPage({
     selectedId: lastOpenedId,
     active: view === "list",
     ready: !loading,
-    resetKey: `${search}\u0000${sort.key}\u0000${sort.direction}`,
+    resetKey: `${search}\u0000${passwordFilter}\u0000${sort.key}\u0000${sort.direction}`,
     pagingKey: "users",
   });
-  const userListCount = securityListCount(users.length, filteredUsers.length, search);
+  const userListCount = securityListCount(users.length, filteredUsers.length, passwordFilter === "all" ? search : passwordFilter);
+  // 絞り込みを変えたら選択を外す（見えない行に発行しない。RAG の文書一覧と同じ）。
+  const changeFilters = (nextSearch: string, nextPassword: PasswordFilter) => {
+    setSearch(nextSearch);
+    setPasswordFilter(nextPassword);
+    passwordIssue.setSelected(new Set());
+  };
+  const filtered = Boolean(search) || passwordFilter !== "all";
+  const clearFilters = () => changeFilters("", "all");
+  // まとめて発行できる人がいるときだけ、選択の列と操作の行を出す（#7233）。
+  const canIssue = canManage && users.some(canIssuePassword);
+  const matchingIds = canIssue ? filteredUsers.filter(canIssuePassword).map((user) => user.user_uuid) : [];
+  const pageIds = canIssue ? userList.pageItems.filter(canIssuePassword).map((user) => user.user_uuid) : [];
+  const pageSelected = pageIds.length > 0 && pageIds.every((id) => passwordIssue.selected.has(id));
+  const toggleSelected = (ids: readonly string[], on: boolean) => {
+    const next = new Set(passwordIssue.selected);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    passwordIssue.setSelected(next);
+  };
   useReturnFocusToRow(view === "list", lastOpenedId);
 
   const load = async (announce = false) => {
@@ -463,17 +526,18 @@ export function UserManagementPage({
     });
   };
 
-  const openUser = (user: SecurityUser) => {
-    if (operationBusy) return;
+  const openUser = async (user: SecurityUser) => {
+    if (operationBusy || !(await passwordIssue.confirmDiscard())) return;
     setActionError(null);
     setIssuedPassword(null);
     selection.open(user.user_uuid);
   };
 
-  const startCreate = () => {
+  const openView = async (id: string) => {
+    if (!(await passwordIssue.confirmDiscard())) return;
     setActionError(null);
     setIssuedPassword(null);
-    selection.open(SECURITY_NEW_ENTITY_ID);
+    selection.open(id);
   };
 
   /** 一時パスワード（作成・リセットの結果）を持たせて、そのユーザーのエディタを開く。 */
@@ -772,6 +836,35 @@ export function UserManagementPage({
 
   // 全幅の表（#4635）。md 未満は先頭の列と行の操作だけを残し、割り当てロールと状態は名前の下の補足 1 行に畳む（横にスクロールさせない。#6297）。
   const userColumns: Array<DataTableColumn<SecurityUser>> = [
+    ...(canIssue
+      ? [
+          {
+            key: "select",
+            header: (
+              <input
+                type="checkbox"
+                checked={pageSelected}
+                disabled={operationBusy || pageIds.length === 0}
+                aria-label={t("security.passwordIssue.selectPage")}
+                className="cursor-pointer accent-accent-emphasis disabled:cursor-not-allowed"
+                onChange={() => toggleSelected(pageIds, !pageSelected)}
+              />
+            ),
+            headerClassName: "w-10",
+            className: "align-top",
+            render: (user: SecurityUser) => (
+              <input
+                type="checkbox"
+                checked={passwordIssue.selected.has(user.user_uuid)}
+                disabled={operationBusy || !canIssuePassword(user)}
+                aria-label={t("security.passwordIssue.selectRow", { name: userDisplayName(user) })}
+                className="cursor-pointer accent-accent-emphasis disabled:cursor-not-allowed"
+                onChange={(event) => toggleSelected([user.user_uuid], event.target.checked)}
+              />
+            ),
+          } satisfies DataTableColumn<SecurityUser>,
+        ]
+      : []),
     {
       key: "user",
       header: t("security.users.column.user"),
@@ -797,6 +890,20 @@ export function UserManagementPage({
         />
       ),
     },
+    // 所属は CSV で登録したユーザーだけが持つ。だれも持たなければ列を出さない（#7233）。
+    ...(users.some(userAffiliation)
+      ? [
+          {
+            key: "affiliation",
+            header: t("security.users.column.affiliation"),
+            sortable: true,
+            narrow: "summary",
+            className: "align-top",
+            render: (user: SecurityUser) => <span className="break-words text-sm">{userAffiliation(user)}</span>,
+            renderSummary: (user: SecurityUser) => userAffiliation(user),
+          } satisfies DataTableColumn<SecurityUser>,
+        ]
+      : []),
     {
       key: "roles",
       header: t("security.users.column.roles"),
@@ -828,6 +935,8 @@ export function UserManagementPage({
             render: (user: SecurityUser) => (
               <RowActionMenu
                 actions={accountActions(user)}
+                // 一括選択中と、発行した一時パスワードをダウンロードする前は止める（buttons.md §5.1）。
+                disabled={passwordIssue.targets.length > 0 || passwordIssue.issuedCount > 0}
                 ariaLabel={`${t("security.common.actions")}: ${userDisplayName(user)}`}
                 testId={`security-users-row-actions-${user.user_uuid}`}
               />
@@ -852,7 +961,8 @@ export function UserManagementPage({
   ) : undefined;
   const back = { label: t("security.common.backToList"), onClick: () => void returnToList(), disabled: operationBusy, testId: "security-users-back" };
 
-  if (view === "missing") {
+  const firstLoading = loading && users.length === 0 && roles.length === 0;
+  if (view === "missing" || (view === "import" && (firstLoading || initialLoadFailed))) {
     return (
       <>
         <PageHeader wide title={t("nav.securityUsers")} back={back} />
@@ -871,6 +981,20 @@ export function UserManagementPage({
           )}
         </PageBody>
       </>
+    );
+  }
+
+  if (view === "import") {
+    return (
+      <UserImportView
+        api={api.userImport}
+        roleOptions={roleOptions}
+        onBack={selection.close}
+        onImported={() => {
+          selection.close();
+          void load();
+        }}
+      />
     );
   }
 
@@ -941,13 +1065,32 @@ export function UserManagementPage({
                     ref={displayNameRef}
                     id="security-user-display-name"
                     label={t("security.users.displayName")}
-                    required={!userFormReadOnly}
+                    required={!userFormReadOnly && !imported}
+                    helper={imported && !userFormReadOnly ? t("security.users.importedReadonly") : undefined}
                     width="md"
-                    disabled={inputReadOnly}
+                    disabled={inputReadOnly || imported}
                     error={fieldErrors.displayName}
                     value={draft.displayName}
                     onValueChange={(value) => updateDraftField("displayName", value)}
                   />
+                  {imported ? (
+                    <>
+                      <TextField
+                        id="security-user-department"
+                        label={t("security.users.department")}
+                        width="md"
+                        disabled
+                        value={editingUser?.department ?? ""}
+                      />
+                      <TextField
+                        id="security-user-group-name"
+                        label={t("security.users.groupName")}
+                        width="md"
+                        disabled
+                        value={editingUser?.group_name ?? ""}
+                      />
+                    </>
+                  ) : null}
                   {view === "create" ? (
                     <TextField
                       ref={temporaryPasswordRef}
@@ -1082,6 +1225,11 @@ export function UserManagementPage({
                   <SecurityDetailField label={t("security.users.forceChange")}>
                     {editingUser.force_password_change ? t("security.common.yes") : t("security.common.no")}
                   </SecurityDetailField>
+                  {editingUser.delete_scheduled_at ? (
+                    <SecurityDetailField label={t("security.users.deleteScheduledAt")}>
+                      {displayDateTimeFormat({ dateStyle: "medium" }).format(new Date(editingUser.delete_scheduled_at))}
+                    </SecurityDetailField>
+                  ) : null}
                 </dl>
                 {issuedTemporaryPassword || temporaryPasswordActionError ? (
                   // 発行した一時パスワード（作成・リセットの直後だけ）とコピーの操作の行。
@@ -1147,7 +1295,15 @@ export function UserManagementPage({
                   label: t("security.common.create"),
                   icon: Plus,
                   disabled: operationBusy,
-                  onClick: startCreate,
+                  onClick: () => openView(SECURITY_NEW_ENTITY_ID),
+                },
+                {
+                  id: "import-users",
+                  kind: "secondary" as const,
+                  label: t("security.userImport.open"),
+                  icon: FileUp,
+                  disabled: operationBusy,
+                  onClick: () => openView(USER_IMPORT_TARGET),
                 },
               ]
             : []),
@@ -1183,11 +1339,36 @@ export function UserManagementPage({
                   testId="security-users-search"
                   disabled={operationBusy}
                   resultCountLabel={listCountText(userListCount)}
-                  onChange={setSearch}
+                  onChange={(next) => changeFilters(next, passwordFilter)}
                 />
               }
+              filters={
+                canIssue || passwordFilter !== "all" ? (
+                  <FilterChipGroup
+                    label={t("security.passwordIssue.state")}
+                    value={passwordFilter}
+                    options={(["all", "notIssued", "pending"] as const).map((value) => ({
+                      value,
+                      label: PASSWORD_FILTER_LABELS[value],
+                    }))}
+                    disabled={operationBusy}
+                    onValueChange={(next) => changeFilters(search, next)}
+                  />
+                ) : undefined
+              }
+              activeFilterCount={passwordFilter === "all" ? 0 : 1}
+              searchActive={Boolean(search)}
+              onClearFilters={clearFilters}
               count={{ ...userListCount, live: false, testId: "security-users-count" }}
             />
+            {canIssue || passwordIssue.issuedCount > 0 ? (
+              <PasswordIssueBar
+                issue={passwordIssue}
+                pageIds={pageIds}
+                matchingIds={matchingIds}
+                disabled={operationBusy}
+              />
+            ) : null}
             {/* 行のメニューの操作の失敗は、表の直上に出す（ページの先頭へ送らない。messaging.md §10.1。#6215）。 */}
             <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" />
             {/* 再読み込みは前の行を残し、ボタンの loading だけで示す。経過時間と Skeleton は最初の読み込みだけ（#4649）。 */}
@@ -1209,6 +1390,7 @@ export function UserManagementPage({
                 // 行の操作以外の領域のクリックでエディタを開く（page-archetypes.md §0-7）。キーボードは名前のリンク。
                 onRowClick={openUser}
                 getRowKey={(user) => user.user_uuid}
+                isRowSelected={canIssue ? (user) => passwordIssue.selected.has(user.user_uuid) : undefined}
                 rowProps={(user) => ({ className: INFORMATION_TABLE_ROW_CLASS, "data-testid": `security-users-row-${user.user_uuid}` })}
                 ariaLabel={t("security.users.list")}
                 testId="security-users-grid"
@@ -1218,7 +1400,7 @@ export function UserManagementPage({
                 stickyHeader
                 visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
                 growToViewport
-                empty={<EmptyState title={search ? t("security.users.noResultsTitle") : t("security.common.empty")} hint={search ? t("security.users.noResultsHint") : undefined} action={search ? <SecurityClearSearchAction onClear={() => setSearch("")} /> : undefined} />}
+                empty={<EmptyState title={filtered ? t("security.users.noResultsTitle") : t("security.common.empty")} hint={filtered ? t("security.users.noResultsHint") : undefined} action={search ? <SecurityClearSearchAction onClear={() => changeFilters("", passwordFilter)} /> : undefined} />}
                 columns={userColumns}
               />
               <SecurityListPagination
@@ -1244,9 +1426,7 @@ function UserStatusBadges({ user }: { user: SecurityUser }) {
         label={userStatusLabel(user)}
       />
       {user.locked_until ? <StatusBadge variant="warning" label={t("security.users.locked")} /> : null}
-      {user.force_password_change ? (
-        <StatusBadge variant="info" label={t("security.users.passwordChangePending")} />
-      ) : null}
+      {passwordStateLabel(user) ? <StatusBadge variant="info" label={passwordStateLabel(user)} /> : null}
     </div>
   );
 }
