@@ -1,4 +1,5 @@
 import { mockAuditLogs } from "../../../platform/packages/ui/e2e/audit-log-scenario";
+import { mockQuestionTemplates } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
 import { checkPageContract } from "../../../platform/packages/ui/e2e/page-contract";
 import { checkAccountTabs, checkFieldLayout, checkMedia, menuSurface } from "../../../platform/packages/ui/e2e/accessibility-contract";
@@ -221,6 +222,7 @@ async function mockSettingsAndFeedback(page: Page) {
   );
   await page.route("**/api/settings/database/system-tables", (route) => route.fulfill({ json: SYSTEM_TABLES_STATUS_OK }));
   await mockAuditLogs(page);
+  await mockQuestionTemplates(page);
   await page.route("**/api/settings/trace-recording", (route) =>
     route.fulfill({ json: apiEnvelope({ enabled: false, updated_at: null }) }),
   );
@@ -374,6 +376,7 @@ const SCREENS: Screen[] = [
   { path: "/search" },
   { path: "/wiki-search" },
   { path: "/graph-search" },
+  { path: "/question-templates" },
   { path: "/history" },
   { path: "/upload" },
   { path: "/file-list" },

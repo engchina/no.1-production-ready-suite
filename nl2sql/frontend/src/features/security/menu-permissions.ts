@@ -5,6 +5,7 @@ export const MENU_PERMISSIONS = {
   query: "menu.query",
   directSql: "menu.direct_sql",
   sqlToQuestion: "menu.sql_to_question",
+  questionTemplates: "menu.question_templates",
   history: "menu.history",
   // DB 管理チャット（#2264）。既定はどのロールにも付けない（system_admin だけ）。
   dbAdminChat: "menu.db_admin_chat",
@@ -57,6 +58,7 @@ export const CAPABILITY_PERMISSIONS = {
   selectAiAssetsManage: "nl2sql.select_ai_assets.manage",
   sampleDataManage: "nl2sql.sample_data.manage",
   learningMaterialManage: "nl2sql.learning_material.manage",
+  questionTemplatesManage: "nl2sql.question_templates.manage",
   systemStatusRead: "nl2sql.system_status.read",
   persistenceRecover: "nl2sql.persistence.recover",
 } as const;
@@ -67,17 +69,20 @@ export type CapabilityPermission =
 
 const PERMISSION_IMPLIES: Record<string, string[]> = {
   [MENU_PERMISSIONS.chat]: [
+    MENU_PERMISSIONS.questionTemplates,
     CAPABILITY_PERMISSIONS.queryGenerate,
     CAPABILITY_PERMISSIONS.profilesRead,
     CAPABILITY_PERMISSIONS.schemaRead,
   ],
   [MENU_PERMISSIONS.query]: [
+    MENU_PERMISSIONS.questionTemplates,
     CAPABILITY_PERMISSIONS.queryGenerate,
     CAPABILITY_PERMISSIONS.sqlExecute,
     CAPABILITY_PERMISSIONS.feedbackWrite,
     CAPABILITY_PERMISSIONS.profilesRead,
     CAPABILITY_PERMISSIONS.schemaRead,
   ],
+  [CAPABILITY_PERMISSIONS.questionTemplatesManage]: [MENU_PERMISSIONS.questionTemplates],
   [MENU_PERMISSIONS.directSql]: [
     CAPABILITY_PERMISSIONS.sqlExecute,
     CAPABILITY_PERMISSIONS.schemaRead,

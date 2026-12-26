@@ -1065,7 +1065,7 @@ def test_principal_scope_is_union_of_active_roles(auth: ProductionAuth) -> None:
 
     principal, _token, _csrf = auth.service.login("member", USER_PASSWORD)
     assert isinstance(principal, Principal)
-    assert principal.permissions == {"menu.search", "menu.chat"}
+    assert principal.permissions == {"menu.search", "menu.chat", "menu.question_templates"}
     assert principal.allowed_search_answer_profile_ids == frozenset({"bv-1", "bv-2"})
     assert principal.allowed_knowledge_base_ids == frozenset({"kb-1"})
 

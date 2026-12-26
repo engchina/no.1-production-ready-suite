@@ -68,6 +68,8 @@ import {
   formatDisplayDateTime,
 } from "@production-ready/ui";
 
+import { QuestionTemplatePicker } from "@production-ready/system-settings";
+import { questionTemplatesApi } from "@/lib/security-api";
 import {
   oldestCreated,
   ApiError,
@@ -908,7 +910,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 onStop={stop}
                 running={stoppable}
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
-                options={<ChatModelSelect selection={modelSelection} disabled={stoppable} />}
+                options={
+                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                    <QuestionTemplatePicker
+                      api={questionTemplatesApi}
+                      product="agent"
+                      value={draft}
+                      onInsert={setDraft}
+                      textareaRef={composerRef}
+                      disabled={agentsLoading}
+                    />
+                    <ChatModelSelect selection={modelSelection} disabled={stoppable} />
+                  </div>
+                }
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
                 placeholder={t("chat.composer.placeholder")}

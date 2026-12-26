@@ -36,6 +36,7 @@ from ..chat_attachments.settings import (
 )
 from ..chat_attachments.store import ChatAttachmentStore, InMemoryChatAttachmentStore
 from ..env_file import write_env_values
+from ..question_templates.records import InMemoryQuestionTemplateStore, QuestionTemplateStore
 from ..trace_recording import InMemoryTraceRecordingStore, TraceRecordingProvider
 from ..users_roles import PasswordPolicyError, generate_temporary_password, validate_password
 from .api_keys import (
@@ -267,6 +268,12 @@ class AuthService:
                 getattr(self.settings, "audit_log_retention_days", AUDIT_LOG_DEFAULT_RETENTION_DAYS)
             ),
             daily=self.delete_expired_import_users,
+        )
+        # 質問テンプレート（3 製品で共有。#7273）。
+        self.question_templates: QuestionTemplateStore = (
+            store.question_template_store()
+            if isinstance(store, OracleAuthStore)
+            else InMemoryQuestionTemplateStore()
         )
         # チャットの添付を使うか（製品ごと。既定は無効。#2517）。
         self.chat_attachment_settings = ChatAttachmentSettingsProvider(

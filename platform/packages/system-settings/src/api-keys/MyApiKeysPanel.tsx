@@ -54,7 +54,7 @@ type ExpiryOption = (typeof EXPIRY_OPTIONS)[number];
 const AGENT_SCOPE_MODES = ["all", "selected"] as const;
 type AgentScopeMode = (typeof AGENT_SCOPE_MODES)[number];
 // 製品の選択肢のチップ（checkbox をラベルで包む）。
-const CHOICE_CLASS =
+export const CHOICE_CLASS =
   "flex cursor-pointer items-center gap-2 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle";
 
 export interface MyApiKeysPanelProps {

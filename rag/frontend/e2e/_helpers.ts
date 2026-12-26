@@ -11,6 +11,7 @@ export const MENU_PERMISSION_CODES = [
   "menu.wiki_search",
   "menu.graph_search",
   "menu.chat",
+  "menu.question_templates",
   "menu.history",
   "menu.search_answer_profiles",
   "menu.evaluation",
@@ -51,6 +52,7 @@ export const CAPABILITY_PERMISSION_CODES = [
   "rag.knowledge_bases.manage",
   "rag.wiki.build",
   "rag.feedback.manage",
+  "rag.question_templates.manage",
   "rag.system_tables.manage",
 ] as const;
 

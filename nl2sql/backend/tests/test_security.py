@@ -2379,9 +2379,10 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
     # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
     # チャットで選べるモデル（#7234）は生成の権限。モデルを使っている所の一覧と切り替え（#7235）は
-    # menu.settings_model。
-    assert len(mounted) == 310
-    assert len(ROUTE_PERMISSIONS) == 297
+    # menu.settings_model。質問テンプレート（#7273）は menu.question_templates（共通の変更は
+    # router が管理の権限を確かめる）。
+    assert len(mounted) == 317
+    assert len(ROUTE_PERMISSIONS) == 304
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",
@@ -2783,6 +2784,7 @@ def test_sql_use_roles_can_read_profile_usage_context_without_profile_management
             assert current["role_codes"] == ["QUERY_ONLY"]
             assert set(current["permissions"]) == {  # type: ignore[call-overload]
                 "menu.query",
+                "menu.question_templates",
                 FEEDBACK_WRITE_PERMISSION,
                 PROFILE_READ_PERMISSION,
                 QUERY_GENERATE_PERMISSION,
@@ -4663,6 +4665,7 @@ def test_user_manager_can_assign_subset_role_and_runtime_access_matches(
             assert current["role_codes"] == ["QUERY_SUBSET"]
             assert set(current["permissions"]) == {  # type: ignore[call-overload]
                 "menu.query",
+                "menu.question_templates",
                 FEEDBACK_WRITE_PERMISSION,
                 PROFILE_READ_PERMISSION,
                 QUERY_GENERATE_PERMISSION,
@@ -5199,6 +5202,7 @@ def test_restore_role_reactivates_existing_session_and_assigned_role_metadata(
             assert after_me.json()["data"]["role_codes"] == ["RESTORE_RUNTIME_QUERY"]
             assert set(after_me.json()["data"]["permissions"]) == {
                 "menu.query",
+                "menu.question_templates",
                 FEEDBACK_WRITE_PERMISSION,
                 PROFILE_READ_PERMISSION,
                 QUERY_GENERATE_PERMISSION,

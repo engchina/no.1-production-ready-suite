@@ -5,6 +5,7 @@ import {
   CHAT_ATTACHMENT_SETTINGS_PATH,
   GUARDRAIL_SETTINGS_PATH,
   AUDIT_LOGS_PATH,
+  QUESTION_TEMPLATES_PATH,
   TRACE_RECORDING_SETTINGS_PATH,
   SYSTEM_SETTINGS_PATHS,
   USER_ROLE_PATHS,
@@ -22,6 +23,7 @@ export const APP_ROUTES = {
   // チャットの添付（設定は製品ごと。#2517）
   settingsChatAttachments: CHAT_ATTACHMENT_SETTINGS_PATH,
   settingsAuditLogs: AUDIT_LOGS_PATH,
+  questionTemplates: QUESTION_TEMPLATES_PATH,
   settingsTraceRecording: TRACE_RECORDING_SETTINGS_PATH,
   // `/` は画面を持たない入口（ナビの並び順で最初に開ける画面へ移す。ダッシュボードは廃止。#262）。
   home: "/",

@@ -11,6 +11,7 @@ type Json = Record<string, unknown>;
 
 export const MENU_PERMISSION_CODES = [
   "menu.chat",
+  "menu.question_templates",
   "menu.runs",
   "menu.approvals",
   "menu.agents",
@@ -44,6 +45,7 @@ export const CAPABILITY_PERMISSION_CODES = [
   "agent.runs.operate",
   "agent.approvals.decide",
   "agent.agents.build",
+  "agent.question_templates.manage",
   "agent.admin",
 ] as const;
 
@@ -77,6 +79,7 @@ const ADMIN_MENUS = [
 const MENU_LABELS: Record<(typeof MENU_PERMISSION_CODES)[number], [group: string, label: string]> = {
   "menu.chat": ["AI 活用", "チャット"],
   "menu.approvals": ["AI 活用", "承認"],
+  "menu.question_templates": ["AI 活用", "質問テンプレート"],
   "menu.runs": ["AI 活用", "実行履歴"],
   "menu.agents": ["Agent 構築", "業務 Agent"],
   "menu.skills": ["Agent 構築", "スキル"],
@@ -112,7 +115,7 @@ const MANAGE_GROUP = "管理権限";
 export const PERMISSION_CATALOG: Json[] = [
   ...MENU_PERMISSION_CODES.map((code) => {
     const [group, label] = MENU_LABELS[code];
-    return { code, group, label, description: `「${label}」の画面を表示し、関連操作を利用できます。`, implies: [] };
+    return { code, group, label, description: `「${label}」の画面を表示し、関連操作を利用できます。`, implies: code === "menu.chat" ? ["menu.question_templates"] : [] };
   }),
   {
     code: "agent.runs.view",
@@ -152,12 +155,20 @@ export const PERMISSION_CATALOG: Json[] = [
     implies: ["menu.agents", "menu.evaluation", "agent.runs.operate"],
   },
   {
+    code: "agent.question_templates.manage",
+    group: MANAGE_GROUP,
+    label: "共通の質問テンプレートの管理",
+    description:
+      "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます（個人用のテンプレートは、この権限が無くても作れます）。",
+    implies: ["menu.question_templates"],
+  },
+  {
     code: "agent.admin",
     group: MANAGE_GROUP,
     label: "Agent 管理",
     description:
       "業務 Agent・スキル・運用設定・システム設定の変更と、すべての操作ができます（業務 Agent の対象範囲の制限を受けません）。",
-    implies: ADMIN_MENUS,
+    implies: [...ADMIN_MENUS, "agent.question_templates.manage"],
   },
 ];
 

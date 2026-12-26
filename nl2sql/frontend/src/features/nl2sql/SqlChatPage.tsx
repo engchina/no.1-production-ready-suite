@@ -114,6 +114,7 @@ import {
   chatQueueProgressSteps,
   jobTracePath,
 } from "./chatProgress";
+import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
 import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
 import { useNl2SqlTraceProgress } from "./useTraceProgress";
 import type { ChatHistoryOffsetPage, JobCreateData, JobData, Nl2SqlEngine } from "./types";
@@ -889,8 +890,15 @@ export function SqlChatPage() {
                   options={
                     // 生成方法（#890）。RAG のチャットの「回答するモデル」と同じく、入力欄の直上の行に
                     // 「ラベル・説明のアイコン・選択」を並べる。ラベルは隣の文言で読めるので欄のラベルは読み上げだけにする。
+                    // 質問テンプレートはその前に置く（狭い画面で、生成方法と入力欄の間に入らない）。
                     // 選んだ生成方法の説明は常設せず、ラベルの横の info アイコンから出し、選択欄にも説明として結び付ける（#901）。
                     <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:flex-wrap sm:items-start">
+                      <Nl2SqlQuestionTemplatePicker
+                        value={draft}
+                        onInsert={setDraft}
+                        textareaRef={composerRef}
+                        disabled={profilesLoading}
+                      />
                       <ChatComposerOption
                         label={t("chat.engine")}
                         labelDecorative

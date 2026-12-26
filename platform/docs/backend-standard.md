@@ -158,7 +158,7 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 ## 「AI 活用」の下の機能のデータの見え方（#1889・#1954・#3244）
 
-3 製品のサイドナビの「AI 活用」の下の機能（RAG: チャット・RAG 検索・実行履歴、NL2SQL: チャット・SQL 生成・SQL 直接実行・SQL から質問・実行履歴、Agent: チャット・実行履歴と、ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
+3 製品のサイドナビの「AI 活用」の下の機能（3 製品共通の質問テンプレートの「個人」〔#7273〕、RAG: チャット・RAG 検索・実行履歴、NL2SQL: チャット・SQL 生成・SQL 直接実行・SQL から質問・実行履歴、Agent: チャット・実行履歴と、ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
 
 - system_admin は SYSTEM_ADMIN のロールを持つ利用者（構成管理者 `system_admin` と local のローカル利用者を含む）。`can_view_all_users_data(principal)` が判定する。製品の管理権限（`agent.admin`・`rag.feedback.manage` など）やメニュー権限は、全員を見る理由にしない。
 - 一覧は backend の SQL / store の条件で絞る（`owner_filter_user_uuid(principal)`。None は絞らない）。画面で隠すだけにしない。
@@ -425,6 +425,17 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 - **自動の削除**: 監査ログの書き手の thread が 1 日 1 回、CSV に無くて無効にしてから 30 日を過ぎたユーザーを消す。
 - **未発行のパスワード**: 取り込んだユーザーは hash の代わりに `!` を持ち、どのパスワードでもログインできない（応答と時間は、存在しないユーザーと同じ）。一括発行の API は 1 回 50 人まで（hash の計算に時間がかかる）で、画面が分けて送る。まとめての発行は、無効な人・自分のパスワードに変えた人・初期管理者・操作者が管理できない人を飛ばし、ほかの人への発行は止めない。
 - **監査**: 取り込みは 1 人 1 行、発行は対象のログイン ID を残す。監査ログには、そのときの所属も残る。
+
+### 質問テンプレート（#7273）
+
+決定は [D-7273](../../docs/decisions/D-7273-question-templates.md)。処理は `pr_system_settings.question_templates`（3 製品が `build_question_templates_router` で同じ API を持つ）、保存は共通の表 `PLATFORM_QUESTION_TEMPLATES`。
+
+- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は製品の `*.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
+- **選ぶための一覧**: `GET /api/question-templates?usable=true` は、system_admin にも「共通」と自分の「個人」だけを返す。管理の画面（`usable` なし）は見える範囲の全部を返す。並びは名前の順。
+- **変更の衝突**: 更新は本文の `version`、削除は `If-Match` で確かめ、違えば 409。
+- **出力**: `GET /api/question-templates/export`（絞り込みの全件）と `/{template_id}/export`。`format` は `docx` / `csv`。CSV は `pr_system_settings.csv_export`（監査ログの CSV と同じ BOM と式の無害化）。
+- **監査**: 登録・更新・削除・ダウンロードを残す。本文と、個人のテンプレートの名前は残さない。
+- 共通の表なので、どの製品の初期化でも作り、システムテーブルの再作成では消さない。
 
 ### 軌跡の本文を記録するか（#3901）
 
