@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 import skills_ref  # type: ignore[import-untyped]  # 型の情報（py.typed）が無い
 import yaml
+from pr_system_settings.chat_attachments.tools import CHAT_ATTACHMENT_TOOL_SPECS
 
 from app.features.agent.a2a import A2A_TOOL_INPUT_SCHEMA, A2A_TOOL_NAME, A2A_TOOL_OUTPUT_SCHEMA
 from app.features.agent.builtin_runtime import CONTROL_PLANE_SERVER_ID
@@ -74,7 +75,7 @@ def _tool_contracts(server: str) -> list[dict[str, object]]:
             }
         ]
     if server == CONTROL_PLANE_SERVER_ID:
-        return [
+        definitions: list[dict[str, object]] = [
             {
                 "name": definition.name,
                 "inputSchema": definition.input_schema,
@@ -82,6 +83,12 @@ def _tool_contracts(server: str) -> list[dict[str, object]]:
             }
             for definition in tool_registry.definitions()
         ]
+        # 会話の添付を読むツール（添付があるときに Runtime が渡す。#7265）。結果の項目は説明にある。
+        definitions.extend(
+            {"name": spec.name, "description": spec.description, "inputSchema": spec.input_schema}
+            for spec in CHAT_ATTACHMENT_TOOL_SPECS
+        )
+        return definitions
     contract = json.loads((CONTRACTS / f"{server}-tools.json").read_text(encoding="utf-8"))
     tools: list[dict[str, object]] = contract["tools"]
     return tools

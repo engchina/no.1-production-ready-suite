@@ -160,7 +160,7 @@ def _legacy_user_role_permission(method: str, route_path: str) -> frozenset[str]
 def test_user_role_routes_are_registered_per_operation() -> None:
     """共通のユーザー・ロール管理の API は (method, path) ごとに manifest に登録する（#503）。"""
     mounted = _mounted_user_role_operations()
-    assert len(mounted) == 16
+    assert len(mounted) == 20
     assert mounted <= set(ROUTE_PERMISSIONS)
 
 

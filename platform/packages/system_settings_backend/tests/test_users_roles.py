@@ -103,4 +103,5 @@ def test_temporary_password_satisfies_policy() -> None:
     for _ in range(20):
         password = generate_temporary_password()
         assert len(password) == 20
+        assert password[0].isalpha()  # CSV で数式として読まれない（#7233）。
         validate_password(password, login_user_id="alice", min_length=12, max_length=128)

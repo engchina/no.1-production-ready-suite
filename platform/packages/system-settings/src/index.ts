@@ -368,7 +368,12 @@ export {
   type RoleManagementApi,
   type SecurityRole,
   type SecurityUser,
+  type IssuedUserPassword,
   type UserDraft,
+  type UserImportApi,
+  type UserImportPreview,
+  type UserImportResult,
+  type UserImportSettings,
   type UserManagementApi,
   type UserWithTemporaryPassword,
 } from "./users-roles/types";

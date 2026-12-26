@@ -208,7 +208,7 @@ test("API キーの管理は専用権限で開け、削除を確定できる", {
 test("ユーザー・ロール・権限管理の一覧の検索欄は見えるラベルを出さず、読み上げの名前と placeholder を持つ（#6298）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   mockApi.setCurrentUser(SECURITY_ADMIN);
   for (const [kind, placeholder] of [
-    ["users", "名前・ID・ロールで絞り込み"],
+    ["users", "名前・ID・所属・ロールで絞り込み"],
     ["roles", "ロール名・説明で絞り込み"],
     ["permissions", "ロール・権限・対象で絞り込み"],
   ] as const) {

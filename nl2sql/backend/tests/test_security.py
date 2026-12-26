@@ -2285,7 +2285,7 @@ def test_user_role_routes_are_registered_per_operation() -> None:
     """
 
     mounted = _mounted_user_role_operations()
-    assert len(mounted) == 17
+    assert len(mounted) == 21
     assert set(SECURITY_USER_ROLE_ROUTE_PERMISSIONS) == mounted
     for permissions in SECURITY_USER_ROLE_ROUTE_PERMISSIONS.values():
         assert permissions
@@ -2379,8 +2379,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
     # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
     # チャットで選べるモデル（#7234）は生成の権限。
-    assert len(mounted) == 304
-    assert len(ROUTE_PERMISSIONS) == 291
+    assert len(mounted) == 308
+    assert len(ROUTE_PERMISSIONS) == 295
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",
