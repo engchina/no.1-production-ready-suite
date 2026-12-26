@@ -5,7 +5,7 @@ compatibility: "Production Ready Agent の業務 Agent（組み込みの実行�
 license: MIT
 metadata:
   production-ready-display-name: "資料レビュー"
-  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows"
+  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image"
   production-ready-tags: "review document"
 ---
 添付された資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
@@ -21,10 +21,10 @@ metadata:
 
 ## Step 2: 資料を初めから終わりまで読む
 
-- `chat_attachment_list` で添付の章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。続きがあると示されたら、続きも読む。質問で範囲が決まっていれば、その範囲だけでよい。
+- `chat_attachment_list` で添付の章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。一覧に、まだ読んでいない画像の頁・図（`unread_images`）があれば、それも `chat_attachment_read_section` で読む。画像のファイルは `chat_attachment_view_image` で読む。続きがあると示されたら、続きも読む。質問で範囲が決まっていれば、その範囲だけでよい。
 - 読みながら、指摘の候補と位置（頁・章節の見出し・シートと行）を控える。表の合計・割合・日付の前後は、書かれた値で計算して確かめる。
 - 離れた所にある同じ項目（金額・日付・名称・担当・手順の番号）は、互いに一致しているかを確かめる。
-- 読めなかった所（画像だけの頁・途中で切れた表・読み取りの警告）を控える。
+- 読めなかった所（読み取りに失敗した画像・上限で読めなかった画像・途中で切れた表・読み取りの警告）を控える。
 
 ## Step 3: 指摘を選ぶ
 
@@ -49,7 +49,7 @@ metadata:
 
 1. 全体の評価を 1〜3 文で書く。最も先に直すものを挙げる。
 2. 指摘の表を、重大度の高い順に書く。列は「番号」「重大度」「位置」「観点」「指摘」「理由」「改善案」。
-   - 位置には、読む人が開いて見つけられる頁・見出し・シートと行を書く。
+   - 位置には、読む人が開いて見つけられる頁・見出し・シートと行を書く。Excel の行は元のシートの行番号、CSV の行は「見出しを除いて何行目」と分かるように書く。
    - 改善案には、置き換える文・足す項目・直した値を、そのまま使える形で書く。直す値が資料から決まらないときは、何を確かめて決めるかを書く。
 3. 観点ごとの結果を 1 行ずつ書く（指摘の件数、または「指摘なし」「判断できない」）。
 4. 確認が要ること（あるときだけ）。
