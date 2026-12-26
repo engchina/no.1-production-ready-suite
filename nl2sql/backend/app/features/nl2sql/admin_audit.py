@@ -27,6 +27,7 @@ def admin_audit_entry(
     outcome: str,
     detail: Mapping[str, Any],
     restricted: Mapping[str, Any],
+    target_id: str = "",
 ) -> AuditLogEntry:
     fields = current_request_fields()
     event = AUDIT_EVENTS.get((fields["http_method"], fields["route"]))
@@ -40,6 +41,7 @@ def admin_audit_entry(
         product="nl2sql",
         screen=screen,
         operation=name,
+        target_id=target_id,
         target_name=target,
         result="success" if outcome == "success" else "failure",
         detail={key: value for key, value in detail.items() if value not in (None, [])},

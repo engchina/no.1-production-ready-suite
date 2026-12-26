@@ -7365,28 +7365,23 @@ class Nl2SqlService:
                 executed = any(item.status in _SAMPLE_EXECUTED_STATUSES for item in results)
                 has_successful_statement = any(item.status == "success" for item in results)
                 if executed:
-                    try:
-                        self._record_admin_audit(
-                            operation="sample_data_import",
-                            target=",".join(SAMPLE_DATASETS[dataset].objects),
-                            executed=True,
-                            reason=request.reason or "sql-assist-sample-import",
-                            detail={
-                                "step": step.value,
-                                "dataset": dataset.value,
-                                "statement_count": len(statements),
-                                "success_count": sum(
-                                    1
-                                    for item in results
-                                    if item.status in _SAMPLE_EXECUTED_STATUSES
-                                ),
-                            },
-                        )
-                    except (
-                        Nl2SqlPersistenceUnavailable,
-                        Nl2SqlRepositoryOperationFailed,
-                    ) as exc:
-                        warnings.append(f"Sample data import の監査保存に失敗しました: {exc}")
+                    self._record_admin_audit(
+                        operation="sample_data_import",
+                        target=",".join(SAMPLE_DATASETS[dataset].objects),
+                        executed=True,
+                        reason=request.reason or "sql-assist-sample-import",
+                        detail={
+                            "step": step.value,
+                            "dataset": dataset.value,
+                            "statement_count": len(statements),
+                            "success_count": sum(
+                                1 for item in results if item.status in _SAMPLE_EXECUTED_STATUSES
+                            ),
+                            "error_count": sum(1 for item in results if item.status == "error"),
+                        },
+                        error_message="\n".join(self._sample_statement_error_messages(results)),
+                        warnings=warnings,
+                    )
                 if has_successful_statement:
                     (
                         schema_refresh_job_id,
@@ -7499,29 +7494,24 @@ class Nl2SqlService:
                 )
                 if successful_drop:
                     # 表・ビューを DROP したので、取り込みと同じく実行の監査を残す（#948）。
-                    try:
-                        self._record_admin_audit(
-                            operation="sample_data_delete",
-                            target=",".join(SAMPLE_DATASETS[dataset].objects),
-                            executed=True,
-                            reason=request.reason or "sql-assist-sample-delete",
-                            detail={
-                                "step": SampleDataStep.ALL.value,
-                                "dataset": dataset.value,
-                                "statement_count": len(statements),
-                                "success_count": sum(
-                                    1 for item in results if item.status == "success"
-                                ),
-                                "skipped_count": sum(
-                                    1 for item in results if item.status == "skipped_missing_object"
-                                ),
-                            },
-                        )
-                    except (
-                        Nl2SqlPersistenceUnavailable,
-                        Nl2SqlRepositoryOperationFailed,
-                    ) as exc:
-                        warnings.append(f"Sample data delete の監査保存に失敗しました: {exc}")
+                    self._record_admin_audit(
+                        operation="sample_data_delete",
+                        target=",".join(SAMPLE_DATASETS[dataset].objects),
+                        executed=True,
+                        reason=request.reason or "sql-assist-sample-delete",
+                        detail={
+                            "step": SampleDataStep.ALL.value,
+                            "dataset": dataset.value,
+                            "statement_count": len(statements),
+                            "success_count": sum(1 for item in results if item.status == "success"),
+                            "skipped_count": sum(
+                                1 for item in results if item.status == "skipped_missing_object"
+                            ),
+                            "error_count": sum(1 for item in results if item.status == "error"),
+                        },
+                        error_message="\n".join(self._sample_statement_error_messages(results)),
+                        warnings=warnings,
+                    )
                     (
                         schema_refresh_job_id,
                         schema_refresh_required,
@@ -16222,24 +16212,30 @@ class Nl2SqlService:
                         )
                     statements = updated_statements
                     executed = bool(applied_sql)
+                    targets = _schema_refresh_targets_for_statements(
+                        [statement.sql for statement in statements],
+                        current_owner=self._current_schema_owner(),
+                    )
+                    self._record_admin_audit(
+                        operation="comments_apply",
+                        target=", ".join(dict.fromkeys(item.object_name for item in targets or [])),
+                        executed=executed,
+                        reason=request.reason,
+                        detail={
+                            "statement_count": len(statements),
+                            "success_count": len(applied_sql),
+                            "error_count": len(statements) - len(applied_sql),
+                        },
+                        sql_text="\n".join(statement.sql for statement in statements),
+                        statement_types=["COMMENT"],
+                        error_message="\n".join(
+                            statement.error_message
+                            for statement in statements
+                            if statement.error_message
+                        ),
+                        warnings=warnings,
+                    )
                     if applied_sql:
-                        try:
-                            self._record_admin_audit(
-                                operation="comments_apply",
-                                target="ADMIN_EXECUTE",
-                                executed=True,
-                                reason=request.reason,
-                                detail={
-                                    "statement_count": len(statements),
-                                    "success_count": len(applied_sql),
-                                    "error_count": len(statements) - len(applied_sql),
-                                },
-                            )
-                        except (
-                            Nl2SqlPersistenceUnavailable,
-                            Nl2SqlRepositoryOperationFailed,
-                        ) as exc:
-                            warnings.append(f"COMMENT 適用監査の保存に失敗しました: {exc}")
                         try:
                             sync = self._submit_schema_refresh_after_admin_mutation(
                                 target_objects=_schema_refresh_targets_for_statements(
@@ -16410,24 +16406,30 @@ class Nl2SqlService:
                         )
                     statements = updated_statements
                     executed = bool(applied_sql)
+                    targets = _schema_refresh_targets_for_statements(
+                        [statement.sql for statement in statements],
+                        current_owner=self._current_schema_owner(),
+                    )
+                    self._record_admin_audit(
+                        operation="annotations_apply",
+                        target=", ".join(dict.fromkeys(item.object_name for item in targets or [])),
+                        executed=executed,
+                        reason=request.reason,
+                        detail={
+                            "statement_count": len(statements),
+                            "success_count": len(applied_sql),
+                            "error_count": len(statements) - len(applied_sql),
+                        },
+                        sql_text="\n".join(statement.sql for statement in statements),
+                        statement_types=["ALTER"],
+                        error_message="\n".join(
+                            statement.error_message
+                            for statement in statements
+                            if statement.error_message
+                        ),
+                        warnings=warnings,
+                    )
                     if applied_sql:
-                        try:
-                            self._record_admin_audit(
-                                operation="annotations_apply",
-                                target="ADMIN_EXECUTE",
-                                executed=True,
-                                reason=request.reason,
-                                detail={
-                                    "statement_count": len(statements),
-                                    "success_count": len(applied_sql),
-                                    "error_count": len(statements) - len(applied_sql),
-                                },
-                            )
-                        except (
-                            Nl2SqlPersistenceUnavailable,
-                            Nl2SqlRepositoryOperationFailed,
-                        ) as exc:
-                            warnings.append(f"ANNOTATION 適用監査の保存に失敗しました: {exc}")
                         try:
                             sync = self._submit_schema_refresh_after_admin_mutation(
                                 target_objects=_schema_refresh_targets_for_statements(
@@ -16708,6 +16710,7 @@ class Nl2SqlService:
                             "profile_name": profile_name,
                             "row_count": row_count,
                         },
+                        warnings=warnings,
                     )
                 except OracleAdapterError as exc:
                     status = "error"
@@ -19853,6 +19856,8 @@ class Nl2SqlService:
                 executed=True,
                 reason=request.reason,
                 detail={"mode": mode, "row_count": len(rows), "filename": request.filename},
+                affected_rows=len(rows),
+                warnings=warnings,
             )
             if mode in {"create", "replace"}:
                 try:
@@ -20396,6 +20401,10 @@ class Nl2SqlService:
                         "error_count": error_count,
                         "filename": request.filename,
                     },
+                    affected_rows=success_count,
+                    rolled_back=error_count > 0 and success_count == 0,
+                    error_message="\n".join(row_errors),
+                    warnings=warnings,
                 )
         else:
             warnings.append("表形式アップロード実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")
@@ -20802,11 +20811,14 @@ class Nl2SqlService:
         error_message: str = "",
         statement_count: int | None = None,
         success_count: int | None = None,
+        target_id: str = "",
+        warnings: list[str] | None = None,
     ) -> None:
         """DB 管理の操作を、3 製品共通の監査ログに 1 行残す（#2264・#7232）。
 
         SQL の全文・理由・エラーの本文は業務データの値を含むことがあるので `restricted` に置く
-        （system_admin だけが読める）。書けなければ例外にする（操作の側がエラー・警告にする）。
+        （system_admin だけが読める）。結果は、渡さなければ `detail` の件数から決める。
+        書けないときは `warnings` に足す（実行した後は取り消せない）。渡さなければ例外にする。
         """
 
         raw_types = detail.get("types")
@@ -20815,13 +20827,21 @@ class Nl2SqlService:
             if statement_types is not None
             else ([str(item) for item in raw_types] if isinstance(raw_types, list) else [])
         )
-        outcome = outcome or ("success" if executed else "failure")
+        if outcome is None:
+            errors = int(detail.get("error_count") or 0)
+            if not executed or (errors and not detail.get("success_count")):
+                outcome = "failure"
+            else:
+                outcome = "partial" if errors else "success"
+        if committed is None:
+            committed = executed and outcome != "failure"
         try:
             self._admin_audit_log().record_now(
                 admin_audit_entry(
                     operation=operation,
                     # 確認語は対象ではないので、SQL が触る object の名前にする。
                     target=target if target != "ADMIN_EXECUTE" else _audit_target_names(sql_text),
+                    target_id=target_id,
                     outcome=outcome,
                     detail={
                         "statement_types": types,
@@ -20840,7 +20860,7 @@ class Nl2SqlService:
                         "outcome": outcome,
                         "executed": executed,
                         "confirmation_given": confirmation_given,
-                        "committed": executed if committed is None else committed,
+                        "committed": committed,
                         "rolled_back": rolled_back,
                     },
                     restricted={
@@ -20859,7 +20879,9 @@ class Nl2SqlService:
                 "nl2sql_admin_audit_write_failed",
                 extra={"operation": operation, "error_type": type(exc).__name__},
             )
-            raise Nl2SqlRepositoryOperationFailed("admin_audit_write_failed") from exc
+            if warnings is None:
+                raise Nl2SqlRepositoryOperationFailed("admin_audit_write_failed") from exc
+            warnings.append("操作は終わりましたが、監査ログに記録できませんでした。")
 
     def refresh_select_ai_profile(self, profile_id: str | None) -> AssetRefreshData:
         profile = self.get_profile(profile_id)
@@ -22205,6 +22227,7 @@ class Nl2SqlService:
                 profile_name=request.profile_name,
                 warnings=["Select AI feedback 削除には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.delete_select_ai_feedback(
                 profile_name=request.profile_name,
@@ -22216,8 +22239,10 @@ class Nl2SqlService:
                 executed=True,
                 reason="ui-select-ai-feedback-delete",
                 detail={"sql_text": request.sql_text},
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackMutationData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="deleted",
@@ -22283,6 +22308,7 @@ class Nl2SqlService:
                 plsql_preview=plsql_preview,
                 warnings=["Select AI feedback 追加には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.add_select_ai_feedback(
                 profile_name=profile_name,
@@ -22301,8 +22327,10 @@ class Nl2SqlService:
                     "feedback_type": stored_feedback_type,
                     "source_feedback_type": request.feedback_type,
                 },
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackAddData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="added",
@@ -22340,6 +22368,7 @@ class Nl2SqlService:
                     "NL2SQL_RUNTIME_MODE=oracle が必要です。"
                 ],
             )
+        audit_warnings: list[str] = []
         try:
             meta = self._oracle_adapter.update_select_ai_feedback_vector_index(
                 profile_name=request.profile_name,
@@ -22355,8 +22384,10 @@ class Nl2SqlService:
                     "similarity_threshold": request.similarity_threshold,
                     "match_limit": request.match_limit,
                 },
+                warnings=audit_warnings,
             )
             return SelectAiFeedbackMutationData(
+                warnings=audit_warnings,
                 runtime="oracle",
                 executed=True,
                 status="updated",
@@ -22474,6 +22505,7 @@ class Nl2SqlService:
                     "category": request.category,
                     "attributes": self._redact_select_ai_context_attributes(request.attributes),
                 },
+                warnings=warnings,
             )
             sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
                 target_profiles=self._select_ai_db_profile_upsert_refresh_targets(
@@ -22573,6 +22605,7 @@ class Nl2SqlService:
         elif not self._use_oracle_runtime():
             warning = "DBMS_CLOUD_AI profile drop には NL2SQL_RUNTIME_MODE=oracle が必要です。"
         else:
+            audit_warnings: list[str] = []
             try:
                 engine_meta.update(
                     self._oracle_adapter.drop_select_ai_profile(profile_name=profile_name)
@@ -22585,7 +22618,9 @@ class Nl2SqlService:
                     executed=True,
                     reason=reason,
                     detail={},
+                    warnings=audit_warnings,
                 )
+                warning = "\n".join(audit_warnings)
                 sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
                     target_profiles=[
                         target
@@ -22834,7 +22869,8 @@ class Nl2SqlService:
         if any(item.executed for item in cleaned):
             self._record_admin_audit(
                 operation="profile_delete_oracle_assets_cleanup",
-                target=profile.id,
+                target=profile.name,
+                target_id=profile.id,
                 executed=True,
                 reason="profile_delete",
                 detail={

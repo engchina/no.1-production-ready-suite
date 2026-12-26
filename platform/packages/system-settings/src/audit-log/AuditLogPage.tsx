@@ -184,7 +184,7 @@ const LIST_LABELS: Record<AuditLogCategory, string> = {
 
 /** ツールを使った実行の ID（Agent では実行履歴の詳細へ移れる）。 */
 function RunId({ item, runHref }: { item: AuditLogItem; runHref?: (runId: string) => string }) {
-  if (!runHref) return <IdentifierText value={item.target_id} className="font-mono text-xs text-fg-muted" />;
+  if (!runHref) return <IdentifierText value={item.target_id} inAccessibleName className="font-mono text-xs text-fg-muted" />;
   return (
     <Link
       to={runHref(item.target_id)}

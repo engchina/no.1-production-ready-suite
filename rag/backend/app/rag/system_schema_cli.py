@@ -107,6 +107,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "status":
             result = system_schema_manager.status()
         elif args.command == "initialize":
+            # データを消す migration の承認を待つ間も、共通の表の新しい列は要る（無いと、新しい版の
+            # 監査ログの行を書けない。#7232）。NL2SQL の app_security_migrate と同じく別に足す。
+            system_schema_manager.add_platform_objects()
             result = system_schema_manager.initialize(allow_destructive=args.allow_destructive)
         elif args.command == "delete-orphans":
             if args.expected_rows < 0:

@@ -706,6 +706,12 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         # RAG_SCHEMA_OPERATIONS の CHECK 制約は大文字（'INITIALIZE' / 'RECREATE'）。
         return "RECREATE" if recreate else "INITIALIZE"
 
+    def add_platform_objects(self) -> None:
+        """3 製品共通の表（ログイン・監査ログ）の足りない表と列を足す（冪等。データは消さない）。"""
+        with self._connection_factory() as connection:
+            self._configure_ddl_lock_timeout(connection)
+            self._apply_platform_auth_schema(connection)
+
     def _initialize_on(self, connection: Any, owner: str, *, recreate: bool) -> dict[str, Any]:
         dropped_count = 0
         applied_names: list[str] = []

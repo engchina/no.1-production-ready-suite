@@ -23,6 +23,7 @@ from app.features.nl2sql.models import (
     AllowedObjects,
     AnnotationApplyRequest,
     AssetRefreshData,
+    CommentApplyItem,
     CommentApplyRequest,
     CsvImportColumn,
     DbAdminAiAnalysisRequest,
@@ -4125,6 +4126,97 @@ def test_upload_csv_oracle_empty_unmatched_overrides_stale_catalog() -> None:
     assert adapter.calls[0]["table_name"] == "APP.TEST_TABLE"
     assert adapter.calls[0]["owner"] == "APP"
     assert [column.column_name for column in adapter.calls[0]["columns"]] == ["ID", "NAME"]
+
+
+@pytest.mark.parametrize(
+    ("success_count", "error_count", "outcome", "committed"),
+    [(2, 0, "success", True), (1, 1, "partial", True), (0, 2, "failure", False)],
+)
+def test_upload_csv_audit_keeps_what_really_happened(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+    success_count: int,
+    error_count: int,
+    outcome: str,
+    committed: bool,
+) -> None:
+    """行のエラーは例外にならないので、件数から結果を決める（rollback を成功と残さない）。"""
+    row_errors = ["行2: ORA-12899: value too large"] if error_count else []
+    adapter = _FakeCsvUploadAdapter(
+        {"success_count": success_count, "error_count": error_count, "row_errors": row_errors}
+    )
+    _OracleRuntimeService(adapter).upload_db_admin_csv(_csv_upload_request())
+
+    [entry] = admin_audits()
+    assert entry.result == ("success" if outcome == "success" else "failure")
+    assert entry.detail["outcome"] == outcome
+    assert entry.detail["committed"] is committed
+    assert entry.detail["rolled_back"] is not committed
+    assert entry.restricted.get("error_message", "") == "\n".join(row_errors)
+
+
+def test_upload_csv_returns_the_result_when_the_audit_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """取り込みは済んでいるので失敗にしない（やり直すと行が重なる）。警告で知らせる。"""
+    service = _OracleRuntimeService(
+        _FakeCsvUploadAdapter({"success_count": 2, "error_count": 0, "row_errors": []})
+    )
+
+    class _Unwritable:
+        def record_now(self, _entry: AuditLogEntry) -> None:
+            raise RuntimeError("DB に書けない")
+
+    monkeypatch.setattr(service, "_admin_audit_log", _Unwritable)
+    result = service.upload_db_admin_csv(_csv_upload_request())
+
+    assert result.executed is True
+    assert "操作は終わりましたが、監査ログに記録できませんでした。" in result.warnings
+
+
+def _csv_upload_request() -> DbAdminCsvUploadRequest:
+    return DbAdminCsvUploadRequest(
+        table_name="TEST_TABLE",
+        content_base64=base64.b64encode(b"ID,NAME\n1,a\n2,b\n").decode(),
+        filename="data.csv",
+        confirmation="TEST_TABLE",
+    )
+
+
+@pytest.mark.parametrize("failed", [1, 2])
+def test_comments_apply_audit_names_the_object_and_the_failures(
+    admin_audits: Callable[[], list[AuditLogEntry]], failed: int
+) -> None:
+    """一部・全部の失敗が「成功」にならず、対象の表と SQL が残る。"""
+    ok = {"index": 1, "statement_type": "COMMENT", "status": "success", "sql": "x"}
+    ng = {**ok, "index": 2, "status": "error", "error_message": "ORA-00904: invalid identifier"}
+    service = _OracleRuntimeService(_FakeStatementsAdapter([ng, ng] if failed == 2 else [ok, ng]))
+    service._catalog = SchemaCatalog(
+        refreshed_at="2026-07-11T00:00:00+00:00",
+        tables=[
+            SchemaTable(
+                table_name="DEMO_T",
+                logical_name="",
+                columns=[SchemaColumn(column_name="C1", logical_name="", data_type="NUMBER")],
+            )
+        ],
+    )
+    result = service.apply_comments(
+        CommentApplyRequest(
+            items=[
+                CommentApplyItem(object_name="DEMO_T", object_type="table", comment="表"),
+                CommentApplyItem(object_name="DEMO_T.C1", object_type="column", comment="列"),
+            ],
+            confirmation="ADMIN_EXECUTE",
+        )
+    )
+
+    assert result.executed is (failed == 1)
+    [entry] = admin_audits()
+    assert entry.result == "failure"
+    assert entry.detail["outcome"] == ("partial" if failed == 1 else "failure")
+    assert entry.target_name == "DEMO_T"
+    assert "COMMENT ON COLUMN" in entry.restricted["sql"]
+    assert "ORA-00904" in entry.restricted["error_message"]
 
 
 def test_upload_csv_oracle_keeps_actual_unmatched_file_columns() -> None:

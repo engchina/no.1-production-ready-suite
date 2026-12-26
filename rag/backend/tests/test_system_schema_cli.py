@@ -15,6 +15,29 @@ from app.rag.system_schema import (
 )
 
 
+@pytest.fixture(autouse=True)
+def platform_objects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        system_schema_manager, "add_platform_objects", lambda: calls.append("platform")
+    )
+    return calls
+
+
+def test_initialize_adds_platform_objects_even_when_approval_is_pending(
+    monkeypatch: pytest.MonkeyPatch, platform_objects: list[str]
+) -> None:
+    """承認を待つ間も、監査ログの新しい列は先に足す（無いと監査の行を書けない。#7232）。"""
+
+    def initialize(**_kwargs: Any) -> dict[str, Any]:
+        assert platform_objects == ["platform"]
+        raise SystemSchemaError(DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED, "承認が必要です。")
+
+    monkeypatch.setattr(system_schema_manager, "initialize", initialize)
+    assert system_schema_cli.main(["initialize"]) == 1
+    assert platform_objects == ["platform"]
+
+
 def test_delete_orphans_passes_confirmed_count(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
