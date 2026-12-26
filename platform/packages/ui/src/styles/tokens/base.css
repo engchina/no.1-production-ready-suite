@@ -94,6 +94,40 @@ body {
   font-feature-settings: "tnum";
 }
 
+/* 進み具合の棒。色を指定しないと、ブラウザの既定の濃い灰色の地と緑の塗りになり、0% でも全部塗られて見える（#7219）。
+ * 塗りと地の比は、明暗と prefers-contrast: more のどれでも 3:1 以上（地が背景に近い配色は枠で空と分かる）。
+ * 強制カラーではブラウザの表示に任せる。 */
+@media not (forced-colors: active) {
+  progress {
+    appearance: none;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-hover);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+
+  /* 割合が分からないときは、0% の空の棒と見分けられるよう斜線にする。 */
+  progress:indeterminate {
+    background: repeating-linear-gradient(135deg, var(--color-border-strong) 0 4px, var(--color-surface-hover) 4px 8px);
+  }
+
+  progress::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  progress::-webkit-progress-value {
+    background: var(--color-accent-fg);
+  }
+
+  progress:not(:indeterminate)::-moz-progress-bar {
+    background: var(--color-accent-fg);
+  }
+
+  progress:indeterminate::-moz-progress-bar {
+    background: transparent;
+  }
+}
+
 /* 一覧が増えてもページ全体を押し下げない、業務画面向けの内部スクロール領域。
  * overscroll-behavior: contain は付けない — スクロール余地がない(中身が少ない)ときも
  * wheel の scroll chaining を遮断し、カード上でページが動かなくなるため。
