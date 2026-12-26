@@ -82,6 +82,7 @@ _EVIDENCE_KEYS = (
     # 出典行の番号（確定の子）・候補の番号・番号の決め方（#1330・#2710）。
     "answer_citation_lines",
     "answer_citation_candidate_lines",
+    "answer_citation_candidate_open_lines",
     "answer_citation_provenance",
     "vector_rank",
     "keyword_rank",

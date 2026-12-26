@@ -1465,16 +1465,22 @@ def citation_line_ref(entries: Sequence[CheckedItem]) -> dict[str, Any]:
 
     同じ出典・頁の説明が続くと出典行は 1 行にまとめるので、まとめたすべての説明の根拠を持つ（#2710）。
     ``scope_source_ids`` は引用を支える子の chunk（確定）、``candidate_source_ids`` は位置が決まらなかった
-    説明の候補の子（確定の子を除く）。``evidence_id`` / ``source_id`` / ``page`` は最後の説明の根拠。
+    説明の候補の子（確定の子を除く）。``unresolved`` は位置が決まらなかった説明ごとの、根拠の親と候補の子で、まとめた
+    行からも根拠ごとに候補を開くために使う（#7260）。``evidence_id`` / ``source_id`` / ``page`` は最後の説明の根拠。
     """
     spans = [entry.span for entry in entries if entry.span]
     last = spans[-1] if spans else {}
     exact: list[str] = []
     candidates: list[str] = []
+    unresolved: list[dict[str, Any]] = []
     for entry in entries:
         ids, options = citation_children(entry.span, citation_resolution=entry.citation_resolution)
         exact.extend(ids)
         candidates.extend(options)
+        if not ids and entry.span:
+            group = {"source_id": str(entry.span.get("source_id") or ""), "candidate_source_ids": options}
+            if group not in unresolved:
+                unresolved.append(group)
     exact = list(dict.fromkeys(exact))
     return {
         "evidence_id": last.get("evidence_id", ""),
@@ -1483,6 +1489,7 @@ def citation_line_ref(entries: Sequence[CheckedItem]) -> dict[str, Any]:
         "source_ids": list(dict.fromkeys(str(span.get("source_id") or "") for span in spans if span.get("source_id"))),
         "scope_source_ids": exact,
         "candidate_source_ids": [item for item in dict.fromkeys(candidates) if item not in exact],
+        "unresolved": unresolved,
         "page": last.get("page"),
         "page_end": last.get("page_end"),
     }
