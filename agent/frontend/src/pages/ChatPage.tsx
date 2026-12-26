@@ -685,7 +685,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     )
       return;
     // 送れなかったやり直しの後に書いた質問は、やり直しと同じ所に付ける（元の続きを戻さない。#7236）。
-    const edit = retry.edit ?? (pending ? pendingRetry : null);
+    const failed = pending && pendingRetry?.conversationId === threadId ? pendingRetry : null;
+    const edit = retry.edit ?? failed;
     // 送った質問はすぐ会話の欄に出し、入力欄を空にする。回答の作成中も次の質問を書ける（#907）。
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。
     const sentAttachments = attachments.take();

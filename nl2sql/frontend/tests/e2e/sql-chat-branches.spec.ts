@@ -295,3 +295,27 @@ test("リンクで開いた分岐は、履歴から開き直すと最後に使�
   await expect(turns(page)).toHaveCount(1);
   await expect(turns(page)).toContainText("やり直した質問");
 });
+
+test("送れなかったやり直しの後にリンクで別の会話へ移ると、次の質問は移った先の会話に付く", async ({ page }) => {
+  const { calls, open } = await setup(page);
+  let fail = true;
+  await page.route("**/api/nl2sql/jobs", (route) =>
+    fail ? route.fulfill({ status: 503, json: { error_messages: ["送れませんでした。"] } }) : route.fallback(),
+  );
+  await open();
+  await edit(page, 1).click();
+  await send(page, "言い換えた質問");
+  await confirmChatRequirement(page);
+  await expect(page.getByRole("button", { name: "再送信" })).toBeEnabled();
+  // 画面を残したまま移る（ほかの画面へ行っても、チャットの画面は消えない）。
+  await page.evaluate(() => {
+    history.pushState({}, "", "/chat?profile_id=sales&conversation_id=conv-2");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(turns(page)).toContainText("別の会話の質問");
+  fail = false;
+  await send(page, "移った先の質問");
+  await confirmChatRequirement(page);
+  await expect.poll(() => calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({ question: "移った先の質問", previous_job_id: "other-1" });
+});

@@ -704,7 +704,8 @@ export function SqlChatPage() {
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。
     const sentAttachments = chatAttachments.take();
     // 送れなかったやり直しの後に書いた質問は、やり直しと同じ所に付ける（元の続きを戻さない。#7236）。
-    const edit = retry.edit ?? pendingSend?.retry;
+    const failed = pendingSend?.retry?.conversationId === conversationId ? pendingSend.retry : undefined;
+    const edit = retry.edit ?? failed;
     const parentId = edit ? edit.parentId : (latest?.job_id ?? null);
     const request: ChatJobRequest = {
       question,
