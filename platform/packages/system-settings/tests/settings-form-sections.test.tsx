@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADB_INFO_QUERY_KEY,
   AnswerNoticeSettingsPage,
+  ChatAttachmentSettingsPage,
   DATABASE_SETTINGS_QUERY_KEY,
   DatabaseSettingsPage,
   ModelSettingsPage,
@@ -150,6 +151,19 @@ describe("保存の後も押した保存にフォーカスが残る（#6313・bu
       () => formAction('[role="switch"]', "save"),
       '[role="switch"]',
       () => pending.resolve({ enabled: true }),
+    );
+  });
+
+  it("チャットの添付", async () => {
+    const data = { enabled: false, max_bytes: 50 * 1024 * 1024, max_files: 5, ttl_hours: 24 };
+    const pending = deferred<typeof data>();
+    await render(<ChatAttachmentSettingsPage api={{ get: async () => data, update: () => pending.promise }} />);
+    await act(async () => element<HTMLButtonElement>('[role="switch"]').click());
+
+    await expectSaveKeepsFocusThroughCompletion(
+      () => formAction('[role="switch"]', "save"),
+      '[role="switch"]',
+      () => pending.resolve({ ...data, enabled: true }),
     );
   });
 
