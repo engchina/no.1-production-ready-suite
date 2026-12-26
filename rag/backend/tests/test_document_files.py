@@ -70,6 +70,11 @@ class _Oracle:
     documents: dict[str, DocumentDetail] = {}
     unreadable: set[str] = set()
 
+    def _superseded(self, item: DocumentDetail) -> bool:
+        source = self.documents.get(item.duplicate_of_document_id or "")
+        reused = source if item.id in self.unreadable else None
+        return any(one and one.superseded_by_document_id for one in (item, reused))
+
     def _direct(self) -> set[str]:
         allowed = current_audit_request_context().allowed_knowledge_base_ids
         return {
@@ -91,7 +96,7 @@ class _Oracle:
                 item.file_name,
                 (item.id in self.unreadable and item.duplicate_of_document_id) or item.id,
                 item.content_sha256,
-                item.superseded_by_document_id is not None,
+                self._superseded(item),
                 item.id in self._direct(),
             )
             for item in sorted(self._visible(), key=lambda item: item.file_name)
@@ -314,15 +319,44 @@ def test_duplicates_are_returned_once_as_the_original_document(auth: ProductionA
     assert (found["document_id"], found["read_document_id"]) == ("d2", "d2")
 
 
-def test_current_duplicate_of_a_superseded_original_is_found(auth: ProductionAuth) -> None:
-    """旧版かは登録ごとに決める（検索と同じ。正本が旧版でも、旧版でない重複からは届く）。"""
+@pytest.mark.parametrize("kb", ["kb-1", "kb-2"])
+@pytest.mark.parametrize("data", [CSV, b"other"])
+def test_current_duplicate_of_a_superseded_original_is_superseded(
+    auth: ProductionAuth, kb: str, data: bytes
+) -> None:
+    """正本が旧版なら、正本の本文を使う重複も旧版として扱う（検索は旧版の正本を返さない）。"""
     _set_documents(
-        _document("d1", "売上.csv", superseded_by_document_id="d9"),
-        _document("d2", "売上の写し.csv", duplicate_of_document_id="d1"),
+        _document("d1", "売上.csv", kb=kb, superseded_by_document_id="d9"),
+        _document("d2", "売上.csv", data=data, duplicate_of_document_id="d1"),
     )
     _Oracle.unreadable = {"d2"}
-    [found] = _find("売上", _headers(_user(auth)))["documents"]
-    assert (found["document_id"], found["superseded"]) == ("d1", False)
+    user = _user(auth)
+    assert _find("売上", _headers(user))["documents"] == []
+    documents = _find("売上", _headers(user), include_superseded=True)["documents"]
+    assert documents and all(item["superseded"] for item in documents)
+    for item in documents:
+        file = _file(item["document_id"], _headers(user, APPROVED))
+        assert file["version"] == item["version"]
+    # 自前の索引がある重複は、自分の本文を使うので今の版。
+    _Oracle.unreadable = set()
+    [found] = _find("売上", _headers(user))["documents"]
+    assert (found["document_id"], found["superseded"]) == ("d2", False)
+
+
+def test_url_stops_when_the_original_of_the_duplicate_is_superseded(auth: ProductionAuth) -> None:
+    """URL を作った後に正本が旧版になると、重複が今の版のままでも取れない。"""
+    original = _document("d1", "売上.csv", kb="kb-2")
+    copy = _document("d2", "売上.csv", duplicate_of_document_id="d1")
+    _set_documents(original, copy)
+    _Oracle.unreadable = {"d2"}
+    path = _path(_file("d1", _headers(_user(auth), APPROVED)))
+    assert client.get(path).status_code == 200
+    _set_documents(original.model_copy(update={"superseded_by_document_id": "d9"}), copy)
+    _Oracle.unreadable = {"d2"}
+    assert client.get(path).status_code == 409
+
+
+def test_superseded_duplicate_is_not_found(auth: ProductionAuth) -> None:
     _set_documents(
         _document("d1", "売上.csv"),
         _document("d2", "写し.csv", duplicate_of_document_id="d1", superseded_by_document_id="d9"),
@@ -691,6 +725,13 @@ async def test_original_outside_the_scope_follows_the_search_rule_on_real_oracle
         assert await found("正本 索引なし") == [(original, original, False)]
         assert (await oracle.document_reading_index(original))[1] != []
         current = await file_version(original)
+        # 正本が旧版なら、重複が今の版でも旧版（検索と同じ）。
+        await oracle.set_document_superseded_by(original, own_original)
+        assert await found("正本 索引なし") == []
+        assert await found("写し 索引なし", include_superseded=True) == [(original, original, True)]
+        assert await file_version(original) not in (None, current)
+        await oracle.set_document_superseded_by(original, None)
+        assert await file_version(original) == current
         # 重複を旧版にすると、求めたときだけ旧版として返す。版も変わる。
         await oracle.set_document_superseded_by(copy, own_copy)
         assert await found("正本 索引なし") == []

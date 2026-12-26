@@ -315,6 +315,7 @@ class DocumentNameRow:
     # 本文を持つ文書(自前の索引が無い重複の登録では正本。検索と同じ規則)。
     source_document_id: str
     content_sha256: str | None
+    # 文書か、本文を持つ文書が旧版か(検索は、旧版の正本を今の版の重複からも返さない)。
     superseded: bool
     # 文書自身が、利用できるナレッジベースに属するか(重複を通してだけ見える正本は False)。
     direct: bool
@@ -6259,7 +6260,8 @@ class OracleClient:
         rows = await self._fetch_all(
             _render_sql(
                 """
-            SELECT document_id, file_name, content_sha256, superseded_by_document_id,
+            SELECT document_id, file_name, content_sha256,
+                   {superseded_sql} AS superseded,
                    {source_id_sql} AS source_document_id,
                    {direct_sql} AS direct
             FROM rag_documents
@@ -6269,6 +6271,7 @@ class OracleClient:
             """,
                 access_predicate=_oracle_access_predicate_sql(),
                 name_order_sql=_oracle_document_list_order_sql(),
+                superseded_sql=_superseded_source_sql("rag_documents"),
                 source_id_sql=_indexed_source_id_sql("rag_documents"),
                 direct_sql=_direct_membership_sql("rag_documents"),
                 filter_sql=filter_sql,
@@ -6281,7 +6284,7 @@ class OracleClient:
                 file_name=str(row["file_name"]),
                 source_document_id=str(row["source_document_id"]),
                 content_sha256=_optional_str(row.get("content_sha256")),
-                superseded=row.get("superseded_by_document_id") is not None,
+                superseded=row.get("superseded") == 1,
                 direct=row.get("direct") == 1,
             )
             for row in rows
@@ -15164,6 +15167,18 @@ def _indexed_source_id_sql(alias: str) -> str:
     return (
         f"CASE WHEN {alias}.duplicate_of_document_id IS NULL OR {own_index} "
         f"THEN {alias}.document_id ELSE {alias}.duplicate_of_document_id END"
+    )
+
+
+def _superseded_source_sql(alias: str) -> str:
+    """文書か、その本文を持つ正本(自前の索引が無い重複のとき)が旧版か(1 / 0。#7268)。"""
+    own_index = _DUPLICATE_HAS_OWN_INDEX_SQL.strip().replace("duplicate_d.", f"{alias}.")
+    return (
+        f"CASE WHEN {alias}.superseded_by_document_id IS NOT NULL THEN 1 "
+        "WHEN EXISTS (SELECT 1 FROM rag_documents source_d "
+        f"WHERE source_d.document_id = {alias}.duplicate_of_document_id "
+        f"AND source_d.superseded_by_document_id IS NOT NULL) AND NOT {own_index} "
+        "THEN 1 ELSE 0 END"
     )
 
 
