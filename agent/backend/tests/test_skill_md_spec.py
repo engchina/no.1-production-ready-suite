@@ -255,7 +255,8 @@ def test_skill_body_fields_exist_in_the_mcp_contracts(skill_dir: Path) -> None:
     """本文が書くツール・引数・結果のフィールドと値は、宣言した MCP サーバーの契約にある。
 
     外部の Agent にも配るので、MCP が実際に返すものだけを書く。組み込み Runtime だけが足す
-    フィールドは `RUNTIME_ONLY_FIELDS` に限り、「組み込みの Agent」の行にだけ書く。
+    フィールドは `RUNTIME_ONLY_FIELDS` に限り、「組み込みの Agent」の行にだけ書く。MCP サーバーも
+    使う（外部の Agent でも使える）スキルでは、Agent の中にだけあるツールの名前も同じ（#7266）。
     Control Plane のツールを宣言するスキルは、そのツールの定義（引数・結果の schema）のものだけ。
     """
     _, body = _frontmatter(skill_dir)
@@ -266,10 +267,10 @@ def test_skill_body_fields_exist_in_the_mcp_contracts(skill_dir: Path) -> None:
         {name for name in _identifiers(body) for part in name.split(".") if part not in allowed}
     )
     assert unknown == [], unknown
+    agent_only = set().union(*(_contract_tools(server) for server in AGENT_ONLY_SERVERS))
+    marked = RUNTIME_ONLY_FIELDS | (agent_only if servers - AGENT_ONLY_SERVERS else set())
     for line in body.splitlines():
-        runtime_only = RUNTIME_ONLY_FIELDS & {
-            part for name in _identifiers(line) for part in name.split(".")
-        }
+        runtime_only = marked & {part for name in _identifiers(line) for part in name.split(".")}
         assert not runtime_only or BUILTIN_AGENT_MARK in line, line
 
 

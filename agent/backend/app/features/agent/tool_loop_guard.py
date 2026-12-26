@@ -12,6 +12,8 @@
   結果は変わらない。
 - Control Plane が自分で呼んだ step（業務ガイドの照合。監査の `authorization` が
   `control_plane`）と、回答前の確認（`confirmation`）は数えない。
+- 作業ではない呼び出し（手順の一覧。`is_work_call`。#7266）は、間に作業の呼び出しを挟めば数え直す
+  （作業が進んでいる Run を終えない。挟まずに続けば、ほかのツールと同じ回数で終える）。
 - 承認待ち・承認が要るための未実行・ツール権限の拒否・予算の超過は数えない（それぞれの仕組みで
   止まる）。
 
@@ -41,6 +43,7 @@ from typing import Any, Literal
 
 from app.features.agent.data_scope import DATA_SCOPE_VIOLATION_CODE
 from app.features.agent.support_task import BUDGET_EXCEEDED_CODE
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tools import ToolPolicyDecision, ToolResult
 
@@ -71,6 +74,8 @@ _LIMITS: dict[LoopKind, int] = {
 }
 # 数える step の状態（結果が出たもの）。
 _FINISHED_STATUSES = frozenset({"completed", "failed"})
+# 始めた step の状態（作業の区切りに使う。取消・承認待ちは入れない）。
+_STARTED_STATUSES = _FINISHED_STATUSES | {"running"}
 # Control Plane が自分で呼んだ・確認の往復の step（監査の `authorization`）。
 _NOT_MODEL_CALLS = frozenset({"control_plane", "confirmation"})
 
@@ -160,7 +165,8 @@ class _ToolCounters:
 class _Scan:
     """step を順に見た結果（ツールごとの連続の数と、呼び出しごとの同じ結果の数）。"""
 
-    tools: dict[str, _ToolCounters]
+    # キーはツールの名前と区切り（作業ではない呼び出しだけ、作業を挟むたびに変わる）。
+    tools: dict[tuple[str, int], _ToolCounters]
     repeats: dict[str, tuple[str, int]]
     # step ID → その step で更新した数え方（モデルへの案内に使う）。
     by_step: dict[str, LoopFinding]
@@ -191,18 +197,26 @@ def _fingerprint(value: Any) -> str:
 
 def _scan(steps: Iterable[Any]) -> _Scan:
     scan = _Scan(tools={}, repeats={}, by_step={})
+    worked = 0
     for step in steps:
         call, result = getattr(step, "tool_call", None), getattr(step, "tool_result", None)
-        if call is None or result is None or str(step.status) not in _FINISHED_STATUSES:
+        status = str(step.status)
+        if call is None or status not in _STARTED_STATUSES:
             continue
-        if result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
+        if result is not None and result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
             continue
         name = call.name
-        counters = scan.tools.setdefault(name, _ToolCounters())
+        segment = worked
+        if is_work_call(call):
+            # 並行の一覧が先に終わっても判定が変わらないように、始めた時点で区切る。
+            worked, segment = worked + 1, 0
+        if result is None or status not in _FINISHED_STATUSES:
+            continue
+        counters = scan.tools.setdefault((name, segment), _ToolCounters())
         if result.success:
             counters.argument_errors = 0
             counters.failures = 0
-            key = _fingerprint([name, call.arguments])
+            key = _fingerprint([name, segment, call.arguments])
             output = _fingerprint(result.output)
             previous, count = scan.repeats.get(key, ("", 0))
             count = count + 1 if previous == output else 1
@@ -225,7 +239,7 @@ def _scan(steps: Iterable[Any]) -> _Scan:
 def stop_finding(steps: Iterable[Any]) -> LoopFinding | None:
     """上限に達した数え方（無ければ None）。最初に見つかった 1 つ。"""
     scan = _scan(steps)
-    for name, counters in scan.tools.items():
+    for (name, _), counters in scan.tools.items():
         if counters.argument_errors >= ARGUMENT_ERROR_LIMIT:
             return LoopFinding("repeated_argument_error", name, counters.argument_errors)
         if counters.failures >= FAILURE_LIMIT:

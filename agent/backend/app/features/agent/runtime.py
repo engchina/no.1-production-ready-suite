@@ -147,6 +147,7 @@ from app.features.agent.support_task import (
     abandoned_run_consumption,
     with_abandoned_consumption,
 )
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tool_grounding import POLICY_ANNOTATE, UngroundedAnswerPolicy
 from app.features.agent.tools import (
     ToolCall,
@@ -1393,7 +1394,7 @@ def run_history_turn(run: RunState, answer: str) -> ChatHistoryTurn:
     """
     tool_names: list[str] = []
     for step in run.steps:
-        name = step.tool_call.name if step.tool_call is not None else ""
+        name = step.tool_call.name if is_work_call(step.tool_call) else ""
         if name and name not in tool_names:
             tool_names.append(name)
     return ChatHistoryTurn.of(

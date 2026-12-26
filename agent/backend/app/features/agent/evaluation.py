@@ -112,6 +112,7 @@ from app.features.agent.runtime import (
     StepStatus,
     run_support_task,
 )
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tools import ToolPolicyDecision
 from app.settings import get_settings
 
@@ -2027,9 +2028,12 @@ def tool_selection_correct(case: EvaluationCase, tool_calls: list[str]) -> bool 
 
 
 def _tool_calls(*runs: RunState) -> list[str]:
-    """呼んだ（呼ぼうとした）ツール（問い返しの往復の Run を通して、最初に呼んだ順）。"""
+    """呼んだ（呼ぼうとした）ツール（問い返しの往復の Run を通して、最初に呼んだ順）。
+
+    手順の一覧（#7266）は作業ではないので入れない。
+    """
     names = [
-        step.tool_call.name for run in runs for step in run.steps if step.tool_call is not None
+        step.tool_call.name for run in runs for step in run.steps if is_work_call(step.tool_call)
     ]
     return list(dict.fromkeys(names))
 
@@ -2616,7 +2620,7 @@ async def _run_case(
             step.tool_call.name
             for item in runs
             for step in item.steps
-            if step.tool_call
+            if is_work_call(step.tool_call)
             and step.tool_result
             and step.tool_result.success
             and step.status == "completed"

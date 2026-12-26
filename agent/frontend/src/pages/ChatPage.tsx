@@ -111,6 +111,7 @@ import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { processFailureLabels, runFailure } from "@/lib/process-failure";
 import { useCapabilities } from "@/lib/permissions";
 import { answerNoticeText, runFileArtifacts } from "@/lib/run-artifacts";
+import { TaskSteps } from "@/components/chat/TaskSteps";
 import { toolProgressTable } from "@/components/chat/ToolProgressTable";
 import { runProgressSteps } from "@/lib/run-history";
 import { useRunTraceProgress } from "@/lib/run-trace-progress";
@@ -1281,6 +1282,7 @@ function RunChatTurn({
         <ConfirmationRecordBubble key={record.key} record={record} testId={`chat-confirmation-record-${record.key}`} />
       ))}
       <ChatAnswer live progress={<>
+        <TaskSteps run={run} active={stoppable} />
         {/*
           処理の段階（考えている・ツールの呼び出し・承認待ち・回答の作成。#1147）。共通のイベントの配信で更新し（#1359）、
           完了後は回答の上に「処理の経過（N ステップ・M 秒）」を閉じて出す（実行中は開く。#2096 / #2121 / #2265。共有の ChatProgress。
