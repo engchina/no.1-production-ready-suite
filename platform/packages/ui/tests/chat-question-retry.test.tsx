@@ -210,6 +210,34 @@ describe("過去の質問の編集", () => {
     expect(button("次の質問の表.csv を外す")).toBeTruthy();
   });
 
+  it("取っておく添付の ID は、画面を読み込み直した後の添付と重ならない", async () => {
+    const now = vi.spyOn(Date, "now");
+    const unsentAfterReload = async (time: number) => {
+      vi.resetModules();
+      now.mockReturnValue(time);
+      const { useChatAttachments } = await import("../src/components/chat/use-chat-attachments");
+      let ids: string[] = [];
+      function Picker() {
+        const { items, add } = useChatAttachments({
+          upload: () => new Promise(() => undefined),
+          remove: async () => undefined,
+          messages: { unsupported: "", tooLarge: () => "", tooMany: () => "", uploadFailed: () => "" },
+        });
+        ids = items.map((item) => item.id);
+        return <button onClick={() => add([new File(["a"], "表.csv")])}>足す</button>;
+      }
+      await render(<Picker key={time} />);
+      await click("足す");
+      return ids;
+    };
+    const before = await unsentAfterReload(1_000);
+    const after = await unsentAfterReload(2_000);
+    expect(before).toHaveLength(1);
+    expect(after).toHaveLength(1);
+    expect(after).not.toEqual(before);
+    now.mockRestore();
+  });
+
   it("やめると、編集の前の入力欄に戻る", async () => {
     await render(<Chat />);
     await click("編集してやり直す");
