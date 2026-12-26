@@ -17,7 +17,7 @@ Production Ready RAG・NL2SQL の MCP を使って調べるスキルと、Agent 
 | [`pdf-create`](./pdf-create/SKILL.md)（PDF 作成） | なし（Agent の業務 Agent のツール `docx_create`・`pptx_create`・`pdf_create`） | 利用者の依頼に応じて PDF のファイル（.pdf。A4 の文書か横長のスライド）を新しく作る。**Agent の業務 Agent だけで使える**（サーバーに LibreOffice と日本語の字体があるとき。#7197） |
 | [`pdf-edit`](./pdf-edit/SKILL.md)（PDF 編集） | なし（Agent の業務 Agent のツール `pdf_edit`） | 会話に添付された PDF か、同じ会話で作った PDF を、結合・分割・ページの抜き出し・削除・並べ替え・回転・文字の透かしで加工する。**Agent の業務 Agent だけで使える**（透かしは、サーバーに LibreOffice と日本語の字体があるとき。#7198） |
 | [`command-run`](./command-run/SKILL.md)（コマンドの実行） | なし（Agent の業務 Agent のツール `sandbox_run`） | 計算・集計・変換・添付ファイルの加工・コードの確認を、隔離された環境（OCI の Sandboxes）で実行する。**Agent の業務 Agent だけが使える**（管理者が「実行環境」で Sandbox をオンにしているとき） |
-| [`document-review`](./document-review/SKILL.md)（資料レビュー） | なし（Agent の業務 Agent が会話の添付を読むツール） | 添付の資料を観点に沿って読み、指摘と改善案を表で返す。**Agent の業務 Agent だけで使える**（#7265） |
+| [`document-review`](./document-review/SKILL.md)（資料レビュー） | 業務 Agent のツール `chat_attachment_list` など（会話の添付を読む） | 添付の資料を観点に沿って読み、指摘と改善案を表で返す。**Agent の業務 Agent だけで使える**（#7265） |
 | [`aidp-agent`](./aidp-agent/SKILL.md)（AI Data Platform の Agent） | なし（Agent の接続 `aidp` のツール `send_message`。A2A） | Oracle AI Data Platform に配備した Agent にテキストの依頼を送り、その応答で答える。**Agent の業務 Agent だけで使える**。Oracle AI Data Platform を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ登録され、接続 `aidp` に Agent の endpoint の URL を設定するまでは使えない（#5932） |
 
 RAG だけのスキル（`rag-chat`・`rag-search`）は metadata の `production-ready-final-answer-tools` に回答のツールを宣言し、組み込みの Agent はそのツールの回答（登録済み Q&A の候補・業務ガイドの確認を含む）をそのまま Run の回答にする（回答の書き方は RAG の検索・回答プロファイルで設定する）。

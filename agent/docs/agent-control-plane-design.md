@@ -167,7 +167,7 @@ Skill は AgentSkills 互換の指示本体であり、次の内部依存を持�
 | `pdf-edit` | PDF 編集 | Control Plane のツール `pdf_edit`（#7198。会話に添付された PDF か、同じ会話で作った PDF を加工して、新しい PDF を作る。サーバーに LibreOffice と字体が無いときは透かしだけ使えない。外部の Agent では使えない） |
 | `command-run` | コマンドの実行 | Control Plane のツール `sandbox_run`（#5128。OCI の Sandboxes でコマンドを実行する。会話の添付を渡し、作ったファイルを受け取れる〔#5130〕。管理者が「実行環境」で Sandbox をオンにしているときだけ渡る。外部の Agent では使えない） |
 | `deep-research` | 深い調査 | `rag_search`・`rag_grep`・`rag_read_section` と検索・回答プロファイルの推薦・一覧（#7265。問いを分けて繰り返し調べ、モデルが 1 つの回答にまとめる） |
-| `document-review` | 資料レビュー | 宣言するツールは無い（#7265。会話の添付を Runtime の添付のツールで読む。外部の Agent では使えない） |
+| `document-review` | 資料レビュー | 会話の添付を読むツール（`chat_attachment_list` など。#7265。添付があるときに Runtime が渡す。外部の Agent では使えない） |
 | `aidp-agent` | AI Data Platform の Agent | 接続 `aidp` の `send_message`（#5932。Oracle AI Data Platform に配備した Agent に依頼を送る。`PLATFORM_AIDP_OCID` がある構成にだけ登録し、組み込みの業務 Agent・業種テンプレートは使わない。[agent-mcp-design.md](./agent-mcp-design.md) §4.3） |
 
 `business-rag-research`・`rag-and-structured-data`・`article-catalog-lookup` は #5342 で消した（互換なし。選んでいた

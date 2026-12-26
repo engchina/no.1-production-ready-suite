@@ -53,7 +53,6 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.skills import (
     BUILTIN_SKILL_IDS,
-    DOCUMENT_REVIEW_SKILL_ID,
     AgentSkillDefinition,
     SkillMcpRequirement,
     skill_registry,
@@ -489,8 +488,7 @@ def test_builtin_skills_declare_explicit_tool_lists() -> None:
     for skill_id in BUILTIN_SKILL_IDS:
         skill = skill_registry.get(skill_id)
         assert skill is not None, skill_id
-        # 資料レビューは宣言するツールが無い（添付は Runtime のツールで読む。#7265）。
-        assert bool(skill.mcp_requirements) is (skill_id != DOCUMENT_REVIEW_SKILL_ID), skill_id
+        assert skill.mcp_requirements, skill_id
         for requirement in skill.mcp_requirements:
             assert requirement.tool_names, (skill_id, requirement.server_id)
 

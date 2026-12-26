@@ -5,7 +5,7 @@ compatibility: "Production Ready Agent の業務 Agent（組み込みの実行�
 license: MIT
 metadata:
   production-ready-display-name: "資料レビュー"
-  production-ready-mcp-tools: ""
+  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows"
   production-ready-tags: "review document"
 ---
 添付された資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
@@ -21,7 +21,7 @@ metadata:
 
 ## Step 2: 資料を初めから終わりまで読む
 
-- 添付を読むツールで、章節・シートの順に読む。続きがあると示されたら、続きも読む。質問で範囲が決まっていれば、その範囲だけでよい。
+- `chat_attachment_list` で添付の章節・シートを確かめ、`chat_attachment_read_section`（表の行は `chat_attachment_read_rows`）で順に読む。続きがあると示されたら、続きも読む。質問で範囲が決まっていれば、その範囲だけでよい。
 - 読みながら、指摘の候補と位置（頁・章節の見出し・シートと行）を控える。表の合計・割合・日付の前後は、書かれた値で計算して確かめる。
 - 離れた所にある同じ項目（金額・日付・名称・担当・手順の番号）は、互いに一致しているかを確かめる。
 - 読めなかった所（画像だけの頁・途中で切れた表・読み取りの警告）を控える。
