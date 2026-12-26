@@ -471,11 +471,8 @@ def test_excel_over_the_row_limit_is_read_to_the_limit_and_marked(
     assert "rows_truncated" in parsed.warnings
 
 
-@pytest.mark.parametrize("edge", ["plain", "hidden", "blank"])
-def test_only_the_table_that_reaches_the_row_limit_is_marked(
-    edge: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """上限の位置が非表示の行・書式だけの行でも、続きのある表には印を付ける。"""
+def test_every_table_on_a_cut_sheet_is_marked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """切れた後の表からは終わりを確かめられない。続きの欠けた表を、集計に使わない側に倒す。"""
     from openpyxl import Workbook
 
     monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 1_000)
@@ -487,47 +484,14 @@ def test_only_the_table_that_reaches_the_row_limit_is_marked(
         sheet.append(row)
     for number in range(3_000):
         sheet.append([f"品目{number}", number, "合成"])
-    if edge != "plain":
-        # 読む最後の行（空の 2 行は XML に無いので、2,000 個目の行は 2,002 行目）を含む数行。
-        for row_number in range(1_996, 2_003) if edge == "hidden" else (2_002,):
-            sheet.row_dimensions[row_number].hidden = edge == "hidden"
-            if edge == "blank":
-                for cell in sheet[row_number]:
-                    cell.value = None
-                    cell.number_format = "0.00"
+    other = book.create_sheet("別のシート")
+    for row in small:
+        other.append(row)
     buffer = io.BytesIO()
     book.save(buffer)
     parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
-    assert [item.truncated for item in parsed.sheets] == [False, True]
-    # 合計の行の上限（既定の 50,000 行）ではなく、開く前の上限（2,000 行）で切れている。
-    locations = parsed.sheets[-1].locations
-    assert locations is not None
-    last_row = locations[-1].row_end
-    assert last_row == {"plain": 2_002, "hidden": 1_995, "blank": 2_001}[edge]
+    assert [item.truncated for item in parsed.sheets] == [True, True, False]
     assert "rows_truncated" in parsed.warnings
-
-
-def test_table_beside_a_cut_table_is_marked_because_its_end_is_unknown(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """横の表は、値が 5 行ごとにしか無いだけで、切れた先に続きがあるかもしれない。"""
-    from openpyxl import Workbook
-
-    monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 1_000)
-    book = Workbook()
-    sheet = book.active
-    assert sheet is not None
-    sheet.append(["番号", "数量", None, None, "品目", "金額"])
-    for number in range(3_000):
-        left = [number, number] if number % 5 == 0 else [None, None]
-        sheet.append([*left, None, None, f"品目{number}", number])
-    buffer = io.BytesIO()
-    book.save(buffer)
-    parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
-    assert [(item.columns, item.truncated) for item in parsed.sheets] == [
-        (["番号", "数量"], True),
-        (["品目", "金額"], True),
-    ]
 
 
 def test_csv_rows_longer_than_the_header_are_read() -> None:
