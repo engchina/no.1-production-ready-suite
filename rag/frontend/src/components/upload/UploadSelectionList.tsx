@@ -1,4 +1,4 @@
-import { MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
+import { Banner, MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { FileText, Upload, X } from "lucide-react";
 
 import { t, type I18nKey } from "@/lib/i18n";
@@ -10,6 +10,9 @@ import {
 } from "@/lib/upload-selection";
 import { listScrollLabel } from "@/lib/pagination-labels";
 import { listCountProps } from "@/lib/list-paging";
+
+/** 上限を取得できないときの案内の id（開始のボタンが押せない理由。`UploadWorkspace` が出す）。 */
+export const UPLOAD_POLICY_ERROR_ID = "upload-policy-error";
 
 const PROBLEM_LABEL: Record<UploadFileProblem, I18nKey> = {
   unsupported: "upload.selection.problem.unsupported",
@@ -37,23 +40,33 @@ const FORMAT_GUIDE: Partial<Record<UploadFileProblem, I18nKey>> = {
 export function UploadSelectionList({
   allowedContentTypes,
   files,
-  maxUploadBytes,
+  limits,
   onRemove,
   onClear,
   onStart,
 }: {
   files: readonly File[];
-  maxUploadBytes: number;
+  /** 大きさと件数の上限（upload-policy）。取得できるまで送れない（#7275）。 */
+  limits?: { max_bytes: number; max_files: number };
   allowedContentTypes?: readonly string[];
   onRemove: (file: File) => void;
   onClear: () => void;
   onStart: (sendable: File[]) => void;
 }) {
   if (files.length === 0) return null;
+  const { max_bytes: maxUploadBytes, max_files: maxFiles } = limits ?? { max_bytes: Infinity, max_files: Infinity };
   const showConversionGuide = allowedContentTypes !== undefined && hasDefaultUploadTypes(allowedContentTypes);
   const rows = files.map((file) => ({ file, problem: uploadFileProblem(file, maxUploadBytes, allowedContentTypes) }));
   const sendable = rows.filter((row) => row.problem === null).map((row) => row.file);
   const blocked = rows.length - sendable.length;
+  const sendableBytes = totalUploadBytes(sendable);
+  // 一度に送る件数と合計の上限（合計は 1 ファイルの上限と同じ値。#7275）。
+  const overLimit =
+    sendable.length > maxFiles
+      ? t("upload.selection.tooManyFiles", { count: maxFiles })
+      : sendableBytes > maxUploadBytes
+        ? t("upload.selection.totalTooLarge", { size: formatByteSize(maxUploadBytes) })
+        : null;
   return (
     <section
       aria-labelledby="upload-selection-title"
@@ -68,7 +81,7 @@ export function UploadSelectionList({
           <p className="tnum mt-0.5 text-xs text-fg-muted" role="status">
             {t("upload.selection.summary", {
               sendable: sendable.length,
-              size: formatByteSize(totalUploadBytes(sendable)),
+              size: formatByteSize(sendableBytes),
             })}
             {blocked > 0 ? ` ${t("upload.selection.blocked", { count: blocked })}` : ""}
           </p>
@@ -125,12 +138,18 @@ export function UploadSelectionList({
         ))}
       </ul>
       </ListScrollRegion>
+      {overLimit ? (
+        <div id="upload-selection-over-limit">
+          <Banner severity="warning">{overLimit}</Banner>
+        </div>
+      ) : null}
       <div className="flex justify-end">
         <Button
           type="button"
           size="lg"
           icon={Upload}
-          disabled={sendable.length === 0}
+          disabled={!limits || sendable.length === 0 || overLimit !== null}
+          aria-describedby={overLimit ? "upload-selection-over-limit" : limits ? undefined : UPLOAD_POLICY_ERROR_ID}
           onClick={() => onStart(sendable)}
           className="w-full sm:w-auto"
         >

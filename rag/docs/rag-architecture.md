@@ -26,7 +26,7 @@ updated: 2026-12-26
 1. ドキュメントアップロード
    - API: `POST /api/documents/upload`
    - 原本は Object Storage 境界へ保存する。`PLATFORM_UPLOAD_STORAGE_BACKEND=local` では `local://...` として `PLATFORM_LOCAL_STORAGE_DIR` 配下に保存し、`PLATFORM_UPLOAD_STORAGE_BACKEND=oci` では Object Storage SDK で `oci://namespace/bucket/key` として保存する。
-   - `RAG_MAX_UPLOAD_BYTES` と `RAG_ALLOWED_UPLOAD_CONTENT_TYPES` でサイズ・MIME type を制限する。
+   - `RAG_MAX_UPLOAD_BYTES`・`RAG_MAX_UPLOAD_FILES` と `RAG_ALLOWED_UPLOAD_CONTENT_TYPES` でサイズ・件数・MIME type を制限する。
    - 原本 bytes から SHA-256 とサイズを計算し、`content_sha256` / `file_size_bytes` として文書行へ保存する。
    - 同一 `content_sha256` の既存文書がある場合は `duplicate_of_document_id` に最初の原本文書 ID を保存する。
    - 書式だけが違う同じ内容の文書（sha が違う）は、既定のレシピの抽出の後に判定する（#5313。`app/rag/extracted_text_duplicate.py`）。索引用の本文から空白を除いた本文の sha256 を `extracted_text_sha256` に記録し、初めて索引を作る取込で、同じナレッジベースに所属する先に登録された正本の文書（重複でも旧版でもない）に同じ値があれば `duplicate_of_document_id` を付け、job を `duplicate_content` の SKIPPED にする（抽出の保存・分割・索引へ進まない）。既に重複の文書・索引のある文書の再処理は判定しない。形式ごとの規則は持たない。

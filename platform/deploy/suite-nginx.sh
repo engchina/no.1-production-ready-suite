@@ -23,13 +23,13 @@ SUITE_AGENT_BACKEND_PORT="${SUITE_AGENT_BACKEND_PORT:-8020}"
 SUITE_PRODUCTS_ORDER=(rag nl2sql agent)
 
 # 製品の API の本文の上限（client_max_body_size）。各製品の backend の <製品>_MAX_UPLOAD_BYTES の既定値
-# （RAG・NL2SQL 200 MiB、Agent 100 MiB）+ multipart の余白 10 MiB（#306・#1597）。suite-init.sh が
+# （NL2SQL 200 MiB、RAG・Agent 100 MiB）+ multipart の余白 10 MiB（#306・#1597）。suite-init.sh が
 # backend/.env の値から作り直して渡す。verify_stack_contract.py が backend の既定値と照合する。
 #   RAG: 文書のアップロード（1 ファイル。複数のファイルは画面が 1 要求の合計を上限以内に分けて送る。#280）
 #   NL2SQL: オントロジーの構築の資料（1 要求の合計）
 #   Agent: 共通のアップロードの上限（Wallet の zip 20 MiB・評価セットの Excel 2 MiB と、上限の無い
 #   スナップショットの import・MCP の本文の受け口）
-SUITE_RAG_CLIENT_MAX_BODY_SIZE="${SUITE_RAG_CLIENT_MAX_BODY_SIZE:-210M}"
+SUITE_RAG_CLIENT_MAX_BODY_SIZE="${SUITE_RAG_CLIENT_MAX_BODY_SIZE:-110M}"
 SUITE_NL2SQL_CLIENT_MAX_BODY_SIZE="${SUITE_NL2SQL_CLIENT_MAX_BODY_SIZE:-210M}"
 SUITE_AGENT_CLIENT_MAX_BODY_SIZE="${SUITE_AGENT_CLIENT_MAX_BODY_SIZE:-110M}"
 
