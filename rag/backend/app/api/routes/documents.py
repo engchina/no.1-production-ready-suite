@@ -371,6 +371,7 @@ def get_upload_policy() -> ApiResponse[UploadPolicy]:
     return ApiResponse(
         data=UploadPolicy(
             allowed_content_types=sorted(_allowed_upload_types(settings)),
+            max_bytes=settings.max_upload_bytes,
             max_files=settings.max_upload_files,
         )
     )

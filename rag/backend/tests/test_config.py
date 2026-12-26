@@ -1104,6 +1104,28 @@ def test_get_settings_picks_up_shared_settings_saved_by_another_product(
     app_config.reset_settings_cache()
 
 
+def test_upload_limits_follow_the_env_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """アップロードの上限は `.env` の書き換えに、再起動なしで追従する（#7275）。"""
+    import os
+
+    from app import config as app_config
+
+    monkeypatch.delenv("RAG_MAX_UPLOAD_BYTES", raising=False)
+    monkeypatch.delenv("RAG_MAX_UPLOAD_FILES", raising=False)
+    env = app_config.BACKEND_ENV_FILE
+    env.write_text("RAG_MAX_UPLOAD_BYTES=2048\nRAG_MAX_UPLOAD_FILES=7\n", encoding="utf-8")
+    app_config.reset_settings_cache()
+    settings = app_config.get_settings()
+    assert (settings.max_upload_bytes, settings.max_upload_files) == (2048, 7)
+
+    env.write_text("RAG_MAX_UPLOAD_BYTES=4096\nRAG_MAX_UPLOAD_FILES=9\n", encoding="utf-8")
+    stat = env.stat()
+    os.utime(env, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    settings = app_config.get_settings()
+    assert (settings.max_upload_bytes, settings.max_upload_files) == (4096, 9)
+    app_config.reset_settings_cache()
+
+
 def test_get_settings_keeps_running_when_the_reloaded_env_is_invalid() -> None:
     """読み直した .env が不正でも例外にせず、今の値のまま動く（#465）。"""
     import os

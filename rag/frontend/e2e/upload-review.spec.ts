@@ -74,12 +74,14 @@ async function mockUploadPage(
   page: Page,
   {
     maxUploadBytes = 100 * 1024 * 1024,
+    maxUploadFiles = 100,
     knowledgeBaseCount = 1,
     allowedContentTypes,
     knowledgeBases,
     ingestionJobs,
   }: {
     maxUploadBytes?: number;
+    maxUploadFiles?: number;
     knowledgeBaseCount?: number;
     allowedContentTypes?: string[];
     knowledgeBases?: (route: Route) => Promise<void>;
@@ -87,7 +89,7 @@ async function mockUploadPage(
   } = {}
 ) {
   await mockDatabaseReady(page);
-  await mockUploadPolicy(page, allowedContentTypes);
+  await mockUploadPolicy(page, allowedContentTypes, { maxBytes: maxUploadBytes, maxFiles: maxUploadFiles });
   await page.route("**/api/settings/upload-storage", (route) =>
     route.fulfill({
       json: apiEnvelope({
@@ -203,13 +205,13 @@ test("一括アップロードは合計が上限を超えると送れず、上�
 
 test("一度に送る件数の上限を超えると、理由を示して送れない（#7275）", async ({ page }) => {
   await mockLocalAuth(page);
-  await mockUploadPage(page);
+  await mockUploadPage(page, { maxUploadFiles: 3 });
   await page.goto("/upload");
-  const files = Array.from({ length: 101 }, (_, index) => textFile(`file-${index}.txt`, 8));
+  const files = Array.from({ length: 4 }, (_, index) => textFile(`file-${index}.txt`, 8));
   await page.locator('input[type="file"]').setInputFiles(files);
   const selection = page.getByTestId("upload-selection");
   const start = page.getByRole("button", { name: /^アップロードを開始/ });
-  await expect(selection.getByText("一度に送れるのは 100 件までです。")).toBeVisible();
+  await expect(selection.getByText("一度に送れるのは 3 件までです。")).toBeVisible();
   await expect(start).toBeDisabled();
   await selection.getByRole("button", { name: "file-0.txt を外す" }).click();
   await expect(start).toBeEnabled();
@@ -398,13 +400,16 @@ test("受け付ける形式の設定を読み込めないときは、その場�
           status: 503,
           json: { data: null, error_messages: ["一時的なエラー"], warning_messages: [] },
         })
-      : route.fulfill({ json: apiEnvelope({ allowed_content_types: ["application/pdf"], max_files: 100 }) }),
+      : route.fulfill({ json: apiEnvelope({ allowed_content_types: ["application/pdf"], max_bytes: 5 * 1024 * 1024, max_files: 7 }) }),
   );
 
   await page.goto("/upload");
   // TanStack Query の既定の再試行を終えてから失敗を表示する。既定の拡張子の案内だけにしない。
   const failure = page.getByTestId("upload-policy-load-failed");
   await expect(failure.getByRole("alert")).toHaveText("受け付ける形式の設定を読み込めませんでした。", { timeout: 15_000 });
+  // 上限を取得できない間は、数を案内しない（#7275）。
+  await expect(page.getByText("複数選択できます。", { exact: true })).toBeVisible();
+  await expect(page.getByText("件まで選べます", { exact: false })).toHaveCount(0);
   await expectNoPageOverflow(page);
   if (process.env.RAG_E2E_SCREENSHOT_DIR)
     await page.screenshot({ path: process.env.RAG_E2E_SCREENSHOT_DIR + "/upload-policy-failed-" + testInfo.project.name + ".png" });
@@ -412,6 +417,8 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await failure.getByRole("button", { name: "再試行" }).click();
   await expect(failure).toHaveCount(0);
   await expect(page.getByText("この環境で許可されている MIME タイプ: application/pdf")).toBeVisible();
+  // 件数と大きさは設定の値に追従する（#7275）。
+  await expect(page.getByText("一度に 7 件まで選べます（1 ファイル・合計とも最大 5 MB）。")).toBeVisible();
 });
 
 test("アップロードだけを許可された利用者には、設定とナレッジベース管理への導線を出さない", async ({ page }) => {

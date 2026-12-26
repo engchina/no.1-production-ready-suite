@@ -93,7 +93,6 @@ import {
 } from "./api";
 import { t } from "./i18n";
 import {
-  DEFAULT_MAX_UPLOAD_BYTES,
   failedUploadItem,
   formatByteSize,
   mergeBatchUploadResults,
@@ -1115,15 +1114,15 @@ export function useBatchUploadDocuments() {
       files,
       knowledgeBaseIds = [],
       classification,
-      maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
+      maxUploadBytes,
       onProgress,
     }: {
       files: File[];
       knowledgeBaseIds?: string[];
       /** すべてのファイルに設定する分類と有効期間（未選択なら設定しない。#5464）。 */
       classification?: DocumentClassification | null;
-      /** 1 ファイルの上限（upload-storage 設定の `max_upload_bytes`）。 */
-      maxUploadBytes?: number;
+      /** 1 ファイルの上限（upload-policy の `max_bytes`）。 */
+      maxUploadBytes: number;
       /** 送信の進み具合（送信済み / 合計のバイト数。#306）。 */
       onProgress?: (progress: UploadProgress) => void;
     }): Promise<BatchUploadResult> => {

@@ -3,17 +3,12 @@ import type { BatchUploadFailedItem, BatchUploadResult, UploadTransferProgress }
 /**
  * 文書アップロードの送信計画（#280）。
  *
- * 上限（`RAG_MAX_UPLOAD_BYTES`、既定 100 MiB）は「1 ファイル」と「一度に送る合計」の両方に効く（#7275）。
+ * 上限（`RAG_MAX_UPLOAD_BYTES`）は「1 ファイル」と「一度に送る合計」の両方に効く（#7275）。値は
+ * `GET /documents/upload-policy` から受け取り、画面には書かない（取得できない間は無限大として backend に任せる）。
  * 合計を超える選択は画面が送る前に止め、backend も 413 にする。前段の Nginx の `client_max_body_size` は
  * 同じ値 + multipart の余白（#306）。上限を超えるファイルは送る前に失敗として扱い（最後まで送ってから
  * 拒否されるのを避ける）、残りは 1 リクエストの件数の上限で分けて送る。
  */
-
-/** upload-storage 設定を取得できないときの上限（backend の既定値と同じ）。 */
-export const DEFAULT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
-
-/** 受け付けの設定を取得できないときの、一度に送るファイル数の上限（backend の既定値と同じ。#7275）。 */
-export const DEFAULT_MAX_UPLOAD_FILES = 100;
 
 /** 1 リクエストに含めるファイル数の上限（multipart の解析上限 1000 より十分小さくする）。 */
 export const MAX_FILES_PER_UPLOAD_REQUEST = 50;
@@ -42,19 +37,18 @@ export function planUploadRequests<T extends SizedFile>(
   maxBytes: number,
   maxFilesPerRequest: number = MAX_FILES_PER_UPLOAD_REQUEST,
 ): { groups: T[][]; oversized: T[] } {
-  const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : DEFAULT_MAX_UPLOAD_BYTES;
   const groups: T[][] = [];
   const oversized: T[] = [];
   let current: T[] = [];
   let currentBytes = 0;
   for (const file of files) {
-    if (file.size > limit) {
+    if (file.size > maxBytes) {
       oversized.push(file);
       continue;
     }
     if (
       current.length > 0 &&
-      (currentBytes + file.size > limit || current.length >= maxFilesPerRequest)
+      (currentBytes + file.size > maxBytes || current.length >= maxFilesPerRequest)
     ) {
       groups.push(current);
       current = [];
