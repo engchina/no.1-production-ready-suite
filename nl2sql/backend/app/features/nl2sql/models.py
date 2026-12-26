@@ -21,7 +21,7 @@ from pr_backend_core.observability.model_usage import (
     UsageMeasurement,
     parse_run_usage,
 )
-from pr_system_settings.chat_attachments import ChatAttachmentReference
+from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -2096,6 +2096,8 @@ class JobData(BaseModel):
     business_release_id: str = ""
     # チャットの質問に添付したファイル（#2517。名前・種類・大きさ）。
     attachments: list[ChatAttachmentReference] = Field(default_factory=list)
+    # 使わなかった・一部だけ使った添付（#7123）。
+    attachment_notices: list[AttachmentNotice] = Field(default_factory=list)
     job_id: str
     status: JobStatus
     # 実行に使った業務プロファイル（未指定のジョブは "default"）。MCP の結果に載せる（#231）。

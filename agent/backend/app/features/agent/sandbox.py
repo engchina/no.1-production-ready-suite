@@ -503,7 +503,7 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             "sandbox.run_required", "Sandbox は業務 Agent の実行の中だけで使えます。"
         )
     run = running_run(context.run_id)
-    inputs = input_files(arguments, run.thread_id)
+    inputs = input_files(arguments, run)
     outputs = output_names(arguments, run)
     timeout_seconds = int(arguments.get("timeout_seconds") or DEFAULT_COMMAND_TIMEOUT_SECONDS)
     outcome = "error"

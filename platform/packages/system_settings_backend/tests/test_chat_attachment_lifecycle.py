@@ -95,17 +95,18 @@ def _service(
 ) -> ChatAttachmentService:
     model = [vision_model]
 
-    async def reader(data: bytes, media_type: str) -> str:
+    async def reader(data: bytes, media_type: str, prompt: str) -> str:
         calls.vision.append(model[0] or "")
         return vision_text
 
     service = ChatAttachmentService(
         store or InMemoryChatAttachmentStore(),
         product="agent",
-        settings=lambda: SimpleNamespace(),
-        image_reader=lambda: reader if model[0] else None,
+        settings=lambda: SimpleNamespace(chat_attachment_max_files=50),
+        image_reader=reader,
         image_model_id=lambda: model[0],
         clock=clock or _Clock(),
+        parse=lambda name, data, kind, _control: parsing.parse_document(name, data, kind),
         **kwargs,
     )
     service._test_model = model  # type: ignore[attr-defined]
@@ -262,7 +263,7 @@ def test_index_shows_kind_and_parse_state_before_reading(calls: _Calls) -> None:
     listed = toolset.list_attachments()["attachments"][0]
     assert listed["parse_status"] == "ready" and listed["sheets"][0]["row_count"] == 1
     assert toolset.index_lines() == [
-        f"- a.csv（attachment_id={attachment_id}、種類=csv、シート「a」1 行）"
+        f"- a.csv（attachment_id={attachment_id}、種類=csv、シート 1）"
     ]
 
 
@@ -410,11 +411,11 @@ def test_transient_failures_retry_with_limits(
     _send(service, attachment_id)
     attempts: list[int] = []
 
-    async def flaky(data: bytes, media_type: str) -> str:
+    async def flaky(data: bytes, media_type: str, prompt: str) -> str:
         attempts.append(1)
         raise TimeoutError("temporary")
 
-    monkeypatch.setattr(service, "_image_reader", lambda: flaky)
+    monkeypatch.setattr(service, "_image_reader", flaky)
     first = service.ensure_parsed(attachment_id)
     assert (first.status, first.error_code) == ("failed", PARSE_FAILED_CODE)
     # 再試行の時刻までは試さない。

@@ -4,7 +4,8 @@
 
 - `PLATFORM_CHAT_ATTACHMENT_TTL_HOURS`（`chat_attachment_ttl_hours`）: 最後に使ってから
   消すまでの時間。
-- `PLATFORM_CHAT_ATTACHMENT_MAX_BYTES`（`chat_attachment_max_bytes`）: 1 つのファイルの上限。
+- `PLATFORM_CHAT_ATTACHMENT_MAX_BYTES`（`chat_attachment_max_bytes`）: 1 つのファイルの上限
+  （この値未満を受け付ける。#7123）。
 - `PLATFORM_CHAT_ATTACHMENT_MAX_FILES`（`chat_attachment_max_files`）: 1 つの会話（と送る前の
   1 回）の件数。
 
@@ -22,11 +23,11 @@ from .errors import ChatAttachmentError
 CHAT_ATTACHMENT_DEFAULT_TTL_HOURS: Final = 24
 CHAT_ATTACHMENT_TTL_HOURS_MIN: Final = 1
 CHAT_ATTACHMENT_TTL_HOURS_MAX: Final = 720
-CHAT_ATTACHMENT_DEFAULT_MAX_BYTES: Final = 20 * 1024 * 1024
+CHAT_ATTACHMENT_DEFAULT_MAX_BYTES: Final = 50 * 1024 * 1024
 CHAT_ATTACHMENT_MAX_BYTES_MIN: Final = 1024 * 1024
 # Nginx の client_max_body_size（Agent 110M・RAG / NL2SQL 210M）に収まる値。
 CHAT_ATTACHMENT_MAX_BYTES_MAX: Final = 100 * 1024 * 1024
-CHAT_ATTACHMENT_DEFAULT_MAX_FILES: Final = 10
+CHAT_ATTACHMENT_DEFAULT_MAX_FILES: Final = 5
 CHAT_ATTACHMENT_MAX_FILES_MIN: Final = 1
 CHAT_ATTACHMENT_MAX_FILES_MAX: Final = 50
 
@@ -41,6 +42,17 @@ MAX_SLIDES: Final = 1_000
 MAX_ZIP_UNCOMPRESSED_BYTES: Final = 300 * 1024 * 1024
 MAX_ZIP_MEMBER_BYTES: Final = 100 * 1024 * 1024
 MAX_ZIP_ENTRIES: Final = 20_000
+# 画像の画素数（幅 × 高さ）の上限。圧縮した大きさが小さくても、開くとメモリを使い切る画像を断る。
+MAX_IMAGE_PIXELS: Final = 64_000_000
+# 解析の別 process（`isolation`）の上限: 時間（秒）・メモリ・結果の大きさ・同時に動かす数。
+# 実測: 50,000 行の Excel で 10 列は 22 秒、20 列（55 MB）は 52 秒。
+# 数式のある Excel は 2 回開くので、さらにかかる。
+PARSE_TIMEOUT_SECONDS: Final = 120.0
+PARSE_MEMORY_BYTES: Final = 2 * 1024 * 1024 * 1024
+MAX_PARSED_JSON_BYTES: Final = 128 * 1024 * 1024
+MAX_PARSE_PROCESSES: Final = 4
+# 1 回の質問でモデルへ渡す添付の文の合計（見積もりの token。超えたら関係する箇所を選ぶ。#7123）。
+MODEL_TEXT_TOKENS: Final = 12_000
 # 見出しの無いテキストを区切る大きさ（文字）。
 TEXT_SECTION_CHARACTERS: Final = 4_000
 # 期限の切れた行を 1 回の操作で消す件数。
@@ -93,13 +105,13 @@ def chat_attachment_limits(settings: object) -> ChatAttachmentLimits:
 def file_too_large(max_bytes: int) -> ChatAttachmentError:
     return ChatAttachmentError(
         413,
-        f"添付できるファイルは 1 つ {format_bytes(max_bytes)} までです。",
+        f"添付できるファイルは 1 つ {format_bytes(max_bytes)} 未満です。",
         code="CHAT_ATTACHMENT_TOO_LARGE",
     )
 
 
 def format_bytes(value: int) -> str:
-    """画面と同じ「20 MB」の形（1024 の倍数）。"""
+    """画面と同じ「50 MB」の形（1024 の倍数）。"""
     if value >= 1024 * 1024:
         size = value / (1024 * 1024)
         return f"{size:.0f} MB" if size >= 10 or size.is_integer() else f"{size:.1f} MB"

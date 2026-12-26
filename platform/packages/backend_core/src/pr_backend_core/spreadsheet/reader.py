@@ -85,6 +85,7 @@ from .models import (
     column_display_name,
     parse_excel_range,
 )
+from .rows import has_formulas, limit_sheet_rows
 from .shapes import SheetShapes, xls_shape_text_counts, xlsx_sheet_shapes
 
 # xlsx は ZIP(PK\x03\x04)、xls は OLE2 複合ドキュメント(D0CF11E0...)。
@@ -239,6 +240,8 @@ class ExcelReadResult:
     document: SheetRecordsDocument | None
     warnings: tuple[str, ...] = ()
     failure: str | None = None
+    # `max_rows` を超えた値のある行を読まなかったシート（元のシート名）。
+    truncated_sheets: frozenset[str] = frozenset()
 
 
 def _is_xlsx(source_bytes: bytes, extension: str | None) -> bool:
@@ -254,11 +257,13 @@ def read_excel(
     *,
     extension: str | None = None,
     options: ExcelOptions | Mapping[str, Any] | None = None,
+    max_rows: int | None = None,
 ) -> ExcelReadResult:
     """Excel（.xlsx / .xlsm / .xls）の原本を行の記録（`SheetRecordsDocument`）にする。
 
     前処理のサービスに依存しない（原本の bytes と選択肢だけで呼べる）。形式は magic bytes で決め、
     分からなければ ``extension`` を使う。選択肢が不正なら ``ValidationError`` を送出する。
+    ``max_rows`` は `.xlsx` の 1 シートから読む行の上限（`.xls` は形式の上限が 65,536 行）。
     """
     if not isinstance(options, ExcelOptions):
         options = ExcelOptions.model_validate(dict(options or {}))
@@ -266,6 +271,9 @@ def read_excel(
         return ExcelReadResult(None, failure="excel_empty")
     is_xlsx = _is_xlsx(source_bytes, extension)
     include_hidden = options.include_hidden_cells
+    truncated_sheets: frozenset[str] = frozenset()
+    if is_xlsx and max_rows is not None and openpyxl_available():
+        source_bytes, truncated_sheets = limit_sheet_rows(source_bytes, max_rows)
     grids, failure = (
         _read_xlsx(source_bytes, include_hidden=include_hidden)
         if is_xlsx
@@ -323,7 +331,7 @@ def read_excel(
     document = SheetRecordsDocument(
         source_format="xlsx" if is_xlsx else "xls", sheets=sheets, skipped_sheets=skipped
     )
-    return ExcelReadResult(document, warnings=tuple(warnings))
+    return ExcelReadResult(document, warnings=tuple(warnings), truncated_sheets=truncated_sheets)
 
 
 # warning に載せるキャッシュ値の無い数式のセルの位置の数(件数は全体を載せる)。
@@ -352,7 +360,12 @@ def _read_xlsx(
         return None, "openpyxl_unavailable"
     try:
         values_book = openpyxl.load_workbook(io.BytesIO(source_bytes), data_only=True)
-        formula_book = openpyxl.load_workbook(io.BytesIO(source_bytes), data_only=False)
+        # 数式が無ければ値のブックと同じ内容なので、2 回読まない（時間が約半分になる）。
+        formula_book = (
+            openpyxl.load_workbook(io.BytesIO(source_bytes), data_only=False)
+            if has_formulas(source_bytes)
+            else values_book
+        )
     except Exception:
         return None, "excel_open_failed"
     grids: list[Grid] = []

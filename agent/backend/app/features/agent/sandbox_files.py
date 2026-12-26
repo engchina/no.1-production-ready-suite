@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from pr_backend_core.logging import safe_exception_fields
-from pr_system_settings.chat_attachments import ChatAttachmentToolError
+from pr_system_settings.chat_attachments import ChatAttachmentToolError, is_safety_notice
 
 from app.features.agent.artifact_file_store import (
     FILE_ARTIFACT_EXTENSIONS,
@@ -61,16 +61,24 @@ def _name(value: Any) -> str:
     return unicodedata.normalize("NFC", str(value or ""))
 
 
-def input_files(arguments: dict[str, Any], thread_id: str | None) -> list[tuple[str, bytes]]:
-    """渡す添付の、名前と中身（この会話に無い・名前が違うものは `ExternalToolError`）。"""
+def input_files(arguments: dict[str, Any], run: Any) -> list[tuple[str, bytes]]:
+    """渡す添付の、名前と中身（この会話に無い・名前が違うものは `ExternalToolError`）。
+
+    この Run で安全チェックにより外した添付は、ファイルのままでも渡さない（#7123）。
+    """
     requested = arguments.get("input_files") or []
     if not requested:
         return []
-    toolset = thread_attachment_toolset(thread_id)
+    toolset = thread_attachment_toolset(run.thread_id)
+    blocked = {item.attachment_id for item in run.attachment_notices if is_safety_notice(item)}
     if toolset is None:
         raise ExternalToolError("sandbox.input_file", "この会話には、渡せる添付がありません。")
     files: dict[str, bytes] = {}
     for item in requested:
+        if item["attachment_id"] in blocked:
+            raise ExternalToolError(
+                "sandbox.input_file", "安全チェックを通っていない添付は渡せません。"
+            )
         try:
             record, data = toolset.original(str(item["attachment_id"]))
         except ChatAttachmentToolError as exc:

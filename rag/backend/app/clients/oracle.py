@@ -96,7 +96,11 @@ from app.rag.search_answer_profile_config import (
 )
 from app.rag.section_revisions import SectionExtractionBase
 from app.rag.source_profile import build_source_profile
-from app.rag.stored_answer import answer_format_record, other_response_models
+from app.rag.stored_answer import (
+    answer_format_record,
+    attachment_notices_record,
+    other_response_models,
+)
 from app.rag.support_guide_runtime import GUIDE_PREVIEW_TRACE_PREFIX
 from app.rag.trace_bodies import (
     confirm_trace_body_saved,
@@ -410,6 +414,8 @@ class StoredMessage:
     file_scope: dict[str, Any] | None = None
     # 生成時の節・引用の表示形式。回答の記録から読む（メッセージの列は増やさない）。
     answer_format: dict[str, str] | None = None
+    # 使わなかった・一部だけ使った添付（ASSISTANT の回答だけ。回答の記録の診断。#7123）。
+    attachment_notices: list[dict[str, Any]] = field(default_factory=list)
     # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
     # ``models.attached_images``。#3444）。画像を添付しなかった回答・記録の無い回答は 0。
     answer_attached_images: int = 0
@@ -5305,6 +5311,8 @@ class OracleClient:
                 m.created_at,
                 JSON_QUERY(r.diagnostics_json, '$.answer_format' RETURNING CLOB)
                     AS answer_format_json,
+                JSON_QUERY(r.diagnostics_json, '$.attachment_notices' RETURNING CLOB)
+                    AS attachment_notices_json,
                 JSON_VALUE(r.diagnostics_json, '$.models.attached_images' RETURNING NUMBER)
                     AS answer_attached_images,
                 JSON_QUERY(r.diagnostics_json, '$.models.llm' RETURNING CLOB) AS answer_llm_json,
@@ -16814,6 +16822,9 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
             else None
         ),
         answer_format=answer_format_record(_json_loads(row.get("answer_format_json"))),
+        attachment_notices=attachment_notices_record(
+            _json_object_list(row.get("attachment_notices_json"))
+        ),
         answer_attached_images=max(0, _optional_int(row.get("answer_attached_images")) or 0),
         answer_other_response_models=other_response_models(_json_loads(row.get("answer_llm_json"))),
         approved_faq_answer=row.get("answer_source") == "approved_faq",

@@ -32,6 +32,7 @@ from pr_backend_core.observability.tracing import (
     observed_span,
     operation_trace,
 )
+from pr_system_settings.chat_attachments import AttachmentNotice
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from pydantic import ValidationError
 from rag_engine.generation.answer_models import with_question_suffix
@@ -773,6 +774,7 @@ class RagPipeline:
         skips_search = faq_outcome is not None or small_talk_outcome is not None
         guide = dict(self._settings.rag_support_guide or {})
         attachment_chunks = []
+        attachment_notices: list[AttachmentNotice] = []
         if not skips_search and self._attachment_conversation_id:
             from app.rag.chat_attachments import attachment_evidence, chat_attachment_service
 
@@ -801,6 +803,7 @@ class RagPipeline:
                     ),
                     rerank=self._genai.rerank if self._settings.rag_rerank_enabled else None,
                     report_degraded=degraded.record_degraded,
+                    report_notices=attachment_notices.extend,
                 ),
                 progress_callback=stage_callback,
                 request_snapshot=lambda: {
@@ -812,6 +815,7 @@ class RagPipeline:
                 result_snapshot=lambda chunks: {
                     "返却した根拠": _trace_chunks(chunks),
                     "返却件数": len(chunks),
+                    "添付の知らせ": [item.model_dump() for item in attachment_notices],
                     "縮退の記録（累計）": degraded.steps(),
                 },
                 result_outcome=lambda _result: (
@@ -924,6 +928,11 @@ class RagPipeline:
             outcome.diagnostics.setdefault("provenance", {})["search_answer_profile"] = dict(
                 profile_revision
             )
+        if attachment_notices:
+            # 使わなかった・一部だけ使った添付（#7123）。画面は回答の下に出す。
+            outcome.diagnostics["attachment_notices"] = [
+                item.model_dump(mode="json") for item in attachment_notices
+            ]
         guide_preview = self._settings.rag_guide_preview
         if guide_preview:
             # 業務ガイドの下書きで試した回答（#1288）。回答の記録に残し、履歴・評価から外す。

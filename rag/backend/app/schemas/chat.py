@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Literal
 
 from pr_backend_core.timezones import UtcDatetime
-from pr_system_settings.chat_attachments import ChatAttachmentReference
+from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.search import SEARCH_TOP_K_MAX, RetrievedChunk
@@ -138,6 +138,8 @@ class ChatMessage(BaseModel):
     sender_display_name: str = ""
     # 質問に添付したファイル（#2517。名前・種類・大きさ）。添付の無い質問・回答は空。
     attachments: list[ChatAttachmentReference] = Field(default_factory=list)
+    # 使わなかった・一部だけ使った添付（ASSISTANT の終わった回答だけ。#7123）。
+    attachment_notices: list[AttachmentNotice] = Field(default_factory=list)
     # 生成時の表示形式。古い回答・未完了の回答では None。
     answer_format: dict[str, str] | None = None
     # 回答のモデル（``model``）へ添付した根拠の画像の件数（ASSISTANT の終わった回答だけ。回答の

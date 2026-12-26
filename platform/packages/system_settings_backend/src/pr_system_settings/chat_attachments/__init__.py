@@ -4,8 +4,15 @@
 送信した後に文字と節・表へ解析して（#2652）、モデルには索引だけを渡し、必要な部分をツールで
 読ませる。
 
-- `parsing`: 入力の検査（種類・magic・zip の構造）と解析（PDF・Word・PowerPoint・Excel・CSV・
-  テキスト・画像）
+検査・解析・画像の読み取り・安全チェック・質問に渡す文の選び方・知らせは、3 製品で同じコードを使う。
+製品が持つのは、会話の持ち主の判定、モデルの呼び出し口、結果をその製品の形にするところだけ（#7123）。
+
+- `parsing`: 入力の検査（種類・magic・zip の構造・画素数）と解析（PDF・Word・PowerPoint・
+  Excel・CSV・テキスト・画像）
+- `isolation`: 解析を時間とメモリの上限を付けた別の process で行う
+- `guard`: モデルに渡す文の安全チェック
+- `reading`: 質問に使う文を選ぶ（RAG・NL2SQL）
+- `provider`: 製品が使うサービスの入口
 - `store`: 保存（Oracle / メモリ）
 - `service`: 受け付け・見え方・会話への結び付け・期限・送信した後の解析と再利用
 - `tools`: 読むツールの中核（`chat_attachment_list` / `_read_section` / `_read_rows` / `_find`）
@@ -13,6 +20,7 @@
 """
 
 from .errors import ChatAttachmentError
+from .isolation import ReadControl
 from .limits import (
     CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
     CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
@@ -27,6 +35,7 @@ from .limits import (
     chat_attachment_limits,
 )
 from .models import (
+    AttachmentNotice,
     AttachmentParseState,
     AttachmentReadResult,
     ChatAttachmentData,
@@ -34,8 +43,12 @@ from .models import (
     ChatAttachmentRecord,
     ChatAttachmentReference,
     ParsedAttachment,
+    attachments_unavailable,
+    is_safety_notice,
 )
-from .parsing import IMAGE_READING_PROMPT, ImageReader, inspect_attachment, parse_document
+from .parsing import ImageReader, inspect_attachment, parse_document
+from .provider import ChatAttachmentServiceProvider, vision_model_id
+from .reading import AttachmentReading, AttachmentUnit, read_attachments, run_coroutine
 from .router import build_chat_attachment_router
 from .service import ChatAttachmentService
 from .settings import (
@@ -65,8 +78,11 @@ from .tools import (
 __all__ = [
     "VIEW_IMAGE_TOOL_NAME",
     "AttachmentImage",
+    "AttachmentNotice",
     "AttachmentParseState",
     "AttachmentReadResult",
+    "AttachmentReading",
+    "AttachmentUnit",
     "CHAT_ATTACHMENT_SETTINGS_TABLE",
     "ChatAttachmentSettingsProvider",
     "ChatAttachmentSettingsRecord",
@@ -92,17 +108,23 @@ __all__ = [
     "ChatAttachmentRecord",
     "ChatAttachmentReference",
     "ChatAttachmentService",
+    "ChatAttachmentServiceProvider",
     "ChatAttachmentStore",
     "ChatAttachmentToolError",
     "ChatAttachmentToolSpec",
     "ChatAttachmentToolset",
-    "IMAGE_READING_PROMPT",
     "ImageReader",
     "InMemoryChatAttachmentStore",
     "OracleChatAttachmentStore",
     "ParsedAttachment",
+    "ReadControl",
     "build_chat_attachment_router",
     "chat_attachment_limits",
     "inspect_attachment",
+    "attachments_unavailable",
     "parse_document",
+    "read_attachments",
+    "is_safety_notice",
+    "run_coroutine",
+    "vision_model_id",
 ]

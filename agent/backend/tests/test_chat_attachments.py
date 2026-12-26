@@ -14,23 +14,26 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import io
 import json
-import struct
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from clock_support import RuntimeClock
+from PIL import Image
 from pr_system_settings.chat_attachments import (
     ChatAttachmentService,
+    ChatAttachmentToolset,
     InMemoryChatAttachmentStore,
+    parsing,
 )
 from pytest import MonkeyPatch
 from security_support import client, enable_production_auth, login
@@ -86,7 +89,10 @@ def setup(monkeypatch: MonkeyPatch) -> Iterator[Setup]:
     alice = auth.user_with_permissions(f"alice-{suffix}", permissions, agent_ids=[agent_id])
     bob = auth.user_with_permissions(f"bob-{suffix}", permissions, agent_ids=[agent_id])
     service = ChatAttachmentService(
-        InMemoryChatAttachmentStore(), product="agent", settings=lambda: SimpleNamespace()
+        InMemoryChatAttachmentStore(),
+        product="agent",
+        settings=lambda: SimpleNamespace(),
+        parse=lambda name, data, kind, _control: parsing.parse_document(name, data, kind),
     )
     set_chat_attachment_service(service)
     monkeypatch.setattr(router, "_schedule_builtin_run", _complete)
@@ -397,8 +403,6 @@ def test_run_parses_sent_attachment_on_first_read_and_reuses(
     setup: Setup, monkeypatch: MonkeyPatch
 ) -> None:
     """アップロードでは解析せず、Run のツールが初めて読むときに 1 回だけ解析する（#2652）。"""
-    from pr_system_settings.chat_attachments import parsing
-
     parsed: list[str] = []
     original = parsing._parse_csv
 
@@ -438,6 +442,48 @@ def test_run_parses_sent_attachment_on_first_read_and_reuses(
     # 同じ会話の後続の質問では、保存した結果を再利用する。
     assert setup.service.ensure_parsed(attachment_id).reused is True
     assert parsed == ["a.csv"]
+
+
+def test_notices_are_kept_on_the_run_and_blocked_file_is_not_given_to_the_sandbox(
+    setup: Setup, monkeypatch: MonkeyPatch
+) -> None:
+    """安全チェックで外した添付は、モデルに文を返さず、Run に知らせを残す（#7123）。"""
+    from pr_system_settings.chat_attachments.guard import AttachmentGuard
+    from pr_system_settings.guardrails import GuardrailInspection
+
+    from app.features.agent.sandbox_files import input_files
+    from app.features.agent.tools import ExternalToolError
+
+    settings = SimpleNamespace(guardrails_input_enabled=True)
+    inspector = SimpleNamespace(
+        inspect_text=lambda text: GuardrailInspection(prompt_injection="品目乙" in text)
+    )
+    monkeypatch.setattr(
+        setup.service, "_guard", AttachmentGuard(lambda: settings, client=lambda _s: inspector)
+    )
+    run_id, attachment_id = _run_with_attachment(setup)
+    model = _script(
+        monkeypatch,
+        [
+            function_call(
+                "chat_attachment_read_rows",
+                {"attachment_id": attachment_id, "sheet": "a", "start_row": 1, "limit": 10},
+                call_id="call-1",
+            )
+        ],
+        [assistant_message("a.csv は使えませんでした。")],
+    )
+
+    anyio.run(builtin_runtime.execute_run, run_id)
+
+    output = str(_function_output(model.calls[1].input, "call-1"))
+    assert "品目乙" not in output and "安全チェック" in output
+    run = runtime_repository.get_run(run_id)
+    assert [(item.attachment_id, item.code) for item in run.attachment_notices] == [
+        (attachment_id, "safety_blocked")
+    ]
+    with pytest.raises(ExternalToolError, match="安全チェック"):
+        input_files({"input_files": [{"attachment_id": attachment_id, "file_name": "a.csv"}]}, run)
 
 
 def test_tools_and_index_only_for_runs_with_attachments(
@@ -486,7 +532,7 @@ def test_settings_default_disabled_and_admin_enables(monkeypatch: MonkeyPatch) -
     try:
         admin = login_configured_admin()
         settings = client.get("/api/settings/chat-attachments", headers=admin).json()["data"]
-        assert (settings["enabled"], settings["max_files"]) == (False, 10)
+        assert (settings["enabled"], settings["max_files"]) == (False, 5)
         limits = client.get("/api/chat-attachments", headers=admin).json()["data"]["limits"]
         assert limits["enabled"] is False
         refused = _upload(admin)
@@ -507,8 +553,15 @@ def test_settings_default_disabled_and_admin_enables(monkeypatch: MonkeyPatch) -
 
 # ---- 画像の原本（#2652。ツールの結果の画像は #2650 の仕組みでモデルへ渡す） ----
 
-# 4 × 3 px の PNG のヘッダー（中身は合成。モデルへは原本のバイト列をそのまま渡す）。
-PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 4, 3) + b"\x08\x02\x00\x00\x00"
+
+def _png() -> bytes:
+    """4 × 3 px の PNG（合成。モデルへは原本のバイト列をそのまま渡す）。"""
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 3), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+PNG = _png()
 
 
 def _function_output(model_input: Any, call_id: str) -> Any:
@@ -531,9 +584,9 @@ def test_image_model_receives_the_original_for_each_question(
     setup: Setup, monkeypatch: MonkeyPatch
 ) -> None:
     """画像に対応するモデルには、観点ごとに原画像そのものを渡す（前の解釈を使い回さない）。"""
-    vision_calls: list[str] = []
+    vision_calls: list[bytes] = []
     monkeypatch.setattr(
-        attachment_module, "_image_reader", lambda prompt="": vision_calls.append(prompt)
+        setup.service, "_describe_image", lambda *args: vision_calls.append(args[0])
     )
     run_id, attachment_id = _run_with_attachment(setup, "a.png", PNG)
     model = _script(
@@ -573,16 +626,13 @@ def test_non_image_model_reads_with_default_vision_model_and_focus(
     """Run のモデルが画像に対応しなければ、観点を添えて既定の Vision モデルで読み、由来を残す。"""
     prompts: list[str] = []
 
-    def reader(prompt: str = "") -> Any:
-        async def read(data: bytes, media_type: str) -> str:
-            prompts.append(prompt)
-            assert data == PNG and media_type == "image/png"
-            return "左上の数値は 42"
+    async def read(data: bytes, media_type: str, prompt: str) -> str:
+        prompts.append(prompt)
+        assert data == PNG and media_type == "image/png"
+        return "左上の数値は 42"
 
-        return read
-
-    monkeypatch.setattr(attachment_module, "_image_model_id", lambda: "vision-model-a")
-    monkeypatch.setattr(attachment_module, "_image_reader", reader)
+    monkeypatch.setattr(setup.service, "_image_model_id", lambda: "vision-model-a")
+    monkeypatch.setattr(setup.service, "_image_reader", read)
     run_id, attachment_id = _run_with_attachment(setup, "a.png", PNG)
     model = _script(
         monkeypatch,
@@ -606,7 +656,6 @@ def test_non_image_model_reads_with_default_vision_model_and_focus(
 def test_image_without_any_image_model_is_reported_as_not_read(
     setup: Setup, monkeypatch: MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(attachment_module, "_image_model_id", lambda: None)
     run_id, attachment_id = _run_with_attachment(setup, "a.png", PNG)
     model = _script(
         monkeypatch,
@@ -649,7 +698,9 @@ async def test_image_reader_records_document_read_purpose_and_respects_content_p
         )
 
     monkeypatch.setattr(attachment_module, "get_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(attachment_module, "_image_model_id", lambda: "vision-model-a")
+    monkeypatch.setattr(
+        attachment_module, "enterprise_ai_vision_model_id", lambda *_: "vision-model-a"
+    )
     monkeypatch.setattr(
         attachment_module,
         "enterprise_ai_connection_for_model",
@@ -666,17 +717,18 @@ async def test_image_reader_records_document_read_purpose_and_respects_content_p
     monkeypatch.setattr(
         openai, "AsyncOpenAI", lambda **_: SimpleNamespace(responses=SimpleNamespace(create=create))
     )
-    reader = attachment_module._image_reader("合成の指示")
-    assert reader is not None
     with (
         call_content_policy(lambda: enabled),
         operation_trace("agent.execute", operation_id="synthetic-document-read") as summary,
     ):
         if failed:
             with pytest.raises(RuntimeError, match="synthetic"):
-                await reader(b"synthetic-image", "image/png")
+                await attachment_module._read_image(b"synthetic-image", "image/png", "合成の指示")
         else:
-            assert await reader(b"synthetic-image", "image/png") == "合成の読み取り結果"
+            assert (
+                await attachment_module._read_image(b"synthetic-image", "image/png", "合成の指示")
+                == "合成の読み取り結果"
+            )
     chat = next(span for span in summary.spans if span.operation_name == "gen_ai.chat")
     assert chat.attributes["pr.gen_ai.purpose"] == "document.read"
     assert chat.attributes["gen_ai.request.model"] == "vision-model-a"
@@ -694,3 +746,12 @@ async def test_image_reader_records_document_read_purpose_and_respects_content_p
     assert "synthetic-image" not in summary.model_dump_json()
     assert base64.b64encode(b"synthetic-image").decode() not in summary.model_dump_json()
     assert "合成の指示" not in json.dumps(chat.attributes)
+
+
+def test_tools_wait_long_enough_to_parse_a_large_attachment() -> None:
+    """初めて読む添付はツールの中で解析する。解析の上限より先に、ツールを打ち切らない（#7123）。"""
+    from pr_system_settings.chat_attachments.limits import PARSE_TIMEOUT_SECONDS
+
+    entries = attachment_module.attachment_tools(ChatAttachmentToolset([], cast(Any, None)))
+    assert entries
+    assert all(tool.timeout_seconds >= PARSE_TIMEOUT_SECONDS for tool, _handler in entries)

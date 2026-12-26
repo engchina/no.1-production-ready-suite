@@ -25,7 +25,11 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
 from typing import Any
+
+from pr_system_settings.chat_attachments import AttachmentNotice
+from pydantic import ValidationError
 
 from app.schemas.search import RetrievedChunk
 
@@ -210,6 +214,15 @@ def answer_format_record(value: object) -> dict[str, str] | None:
         key: item for key, item in value.items() if isinstance(key, str) and isinstance(item, str)
     }
     return entries or None
+
+
+def attachment_notices_record(value: object) -> list[dict[str, Any]]:
+    """回答の診断の ``attachment_notices``（添付の知らせ。#7123）。形の違う要素は捨てる。"""
+    notices: list[dict[str, Any]] = []
+    for item in value if isinstance(value, list) else []:
+        with suppress(ValidationError):
+            notices.append(AttachmentNotice.model_validate(item).model_dump(mode="json"))
+    return notices
 
 
 def other_response_models(llm: object) -> list[str]:
