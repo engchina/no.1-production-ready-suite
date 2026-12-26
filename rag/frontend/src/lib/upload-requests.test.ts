@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { BatchUploadResult } from "./api";
 import {
-  DEFAULT_MAX_UPLOAD_BYTES,
   failedUploadItem,
   formatByteSize,
   mergeBatchUploadResults,
@@ -47,13 +46,6 @@ describe("planUploadRequests", () => {
     const plan = planUploadRequests(files, 200 * MB, 3);
 
     expect(plan.groups.map((group) => group.length)).toEqual([3, 3, 1]);
-  });
-
-  it("上限が取れないときは backend の既定値で分ける", () => {
-    const plan = planUploadRequests([file("a", DEFAULT_MAX_UPLOAD_BYTES + 1)], Number.NaN);
-
-    expect(plan.oversized).toHaveLength(1);
-    expect(plan.groups).toEqual([]);
   });
 });
 

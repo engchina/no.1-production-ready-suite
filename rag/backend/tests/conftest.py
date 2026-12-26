@@ -353,7 +353,7 @@ def _reset_runtime_settings(settings: Settings, tmp_path: Path) -> None:
     settings.oracle_adb_ocid = ""
     settings.oracle_adb_region = ""
     settings.local_storage_dir = str(tmp_path / "storage")
-    settings.max_upload_bytes = 200 * 1024 * 1024
+    settings.max_upload_bytes = 100 * 1024 * 1024
     settings.rate_limit_enabled = True
     settings.auth_mode = "local"
     settings.app_admin_login_user_id = ""
