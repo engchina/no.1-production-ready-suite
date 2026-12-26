@@ -1039,7 +1039,7 @@ def _relevant_tables(
 ) -> dict[str, TableInfo]:
     """Schema が大きいときは、質問との関連で上位の表に絞る（範囲の外の表は元から入れない）。
 
-    利用者が添付した表は、名前が質問に出なくても残す（#7123）。
+    利用者が添付した表は業務の表と別に数え、名前が質問に出なくても残す（#7237）。
     """
 
     if len(tables) <= _MAX_CONTEXT_TABLES:
@@ -1062,10 +1062,11 @@ def _relevant_tables(
                 value += 2
         return value
 
-    ranked = sorted(
-        tables.values(), key=lambda info: (info.table_type != "ATTACHMENT", -score(info), info.key)
-    )
-    return {info.key: info for info in ranked[:_MAX_CONTEXT_TABLES]}
+    ranked = sorted(tables.values(), key=lambda info: (-score(info), info.key))
+    attached = [info for info in ranked if info.table_type == "ATTACHMENT"]
+    business = [info for info in ranked if info.table_type != "ATTACHMENT"]
+    selected = [*attached[:_MAX_CONTEXT_TABLES], *business[:_MAX_CONTEXT_TABLES]]
+    return {info.key: info for info in selected}
 
 
 _FISCAL_PATTERNS = (

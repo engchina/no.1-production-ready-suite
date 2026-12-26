@@ -3668,14 +3668,18 @@ def test_attachment_tables_stay_when_schema_is_narrowed() -> None:
             key=name, owner="", name=name, logical_name="", comment="", table_type=kind
         )
 
-    names = [f"A{number:02}" for number in range(_MAX_CONTEXT_TABLES + 1)]
-    tables = {name: info(name, "TABLE") for name in names}
-    tables["ATTACHMENT_1"] = info("ATTACHMENT_1", "ATTACHMENT")
+    count = _MAX_CONTEXT_TABLES + 1
+    tables = {f"A{number:02}": info(f"A{number:02}", "TABLE") for number in range(count)}
+    attached = {f"ATTACHMENT_{number:02}" for number in range(count)}
 
-    selected = _relevant_tables(tables, " ".join(names), [])
+    one = _relevant_tables(tables | {"ATTACHMENT_00": info("ATTACHMENT_00", "ATTACHMENT")}, "", [])
+    assert "ATTACHMENT_00" in one and len(one) == count
 
-    assert len(selected) == _MAX_CONTEXT_TABLES
-    assert "ATTACHMENT_1" in selected
+    # 添付の表が多くても、質問に出た業務の表は落とさない。
+    many = _relevant_tables(
+        tables | {name: info(name, "ATTACHMENT") for name in attached}, "A16 と添付を照合", []
+    )
+    assert "A16" in many and len(attached & set(many)) == _MAX_CONTEXT_TABLES
 
 
 def test_query_structure_artifact_fills_required_columns() -> None:
