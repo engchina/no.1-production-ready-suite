@@ -392,6 +392,19 @@ describe("resolveCitationLine", () => {
     });
   });
 
+  it("1 行にまとめた根拠は、位置が未確定のものも根拠ごとに 1 つ開く", () => {
+    const candidate = (id: string, open: boolean) => located(id, {
+      answer_citation_candidate_lines: [1],
+      ...(open ? { answer_citation_candidate_open_lines: [1] } : {}),
+    });
+    const unresolved = [candidate("b1", true), candidate("b2", false), candidate("c1", true)];
+    const exact = located("a", { answer_citation_lines: [1], answer_citation_provenance: "child" });
+    const opened = (citations: RetrievedChunk[]) =>
+      resolveCitationLineTargets(1, ref, citations).map((target) => [citations[target.index].chunk_id, target.position.kind]);
+    expect(opened(unresolved)).toEqual([["b1", "unresolved"], ["c1", "unresolved"]]);
+    expect(opened([...unresolved, exact])).toEqual([["a", "exact"], ["b1", "unresolved"], ["c1", "unresolved"]]);
+  });
+
   it("候補が 1 件でも、親の範囲の参照なので位置は未確定のままにする", () => {
     const citations = [located("only", { answer_citation_candidate_lines: [1] }), located("other", {})];
     expect(resolveCitationLineTargets(1, ref, citations)).toEqual([

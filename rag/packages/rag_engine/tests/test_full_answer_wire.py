@@ -11,7 +11,7 @@ from rag_engine.generation.full_answer_wire import (
     full_answer_model,
     render_full_answer,
 )
-from rag_engine.models.llm import GroundedDraft
+from rag_engine.models.llm import GroundedDraft, GroundedItem
 from rag_engine.resources.structured_output_retry import FINAL_ATTEMPT_CONTEXT_KEY
 
 # 再試行の後の最後の試行の検証（引用の印の欠落では不合格にしない。#5391）。
@@ -245,7 +245,7 @@ def test_replayed_output_that_cites_the_evidence_labels_adopts_the_selected_unit
         assert dropped == []
         assert "[E2" not in rendered.text and "[E3" not in rendered.text
         assert rendered.text.startswith("1. 合成の手順の一つ目です。\n2. 合成の手順の二つ目です。\n根拠：")
-        assert len(rendered.citation_lines) == 2
+        assert [line["scope_source_ids"] for line in rendered.citation_lines] == [["synthetic-1", "synthetic-2"]]
 
 
 def test_full_width_brackets_are_read_as_the_same_label_marks() -> None:
@@ -260,7 +260,7 @@ def test_full_width_brackets_are_read_as_the_same_label_marks() -> None:
         rendered = render_full_answer(draft, checked)
         assert dropped == []
         assert not any(mark in rendered.text for mark in ("E2", "E3", "【", "［"))
-        assert len(rendered.citation_lines) == 2
+        assert [line["scope_source_ids"] for line in rendered.citation_lines] == [["synthetic-1", "synthetic-2"]]
 
 
 def test_unit_labels_are_named_by_the_block_and_do_not_reuse_document_numbers() -> None:
@@ -319,7 +319,7 @@ def test_marks_with_spaces_or_format_characters_inside_brackets_bind_the_same_un
     assert dropped == []
     assert not any(mark in rendered.text for mark in ("E2", "E3", "[", "【", "［", "​", "﻿", "⁠"))
     assert rendered.text.startswith("1. 合成の手順の一つ目です。\n2. 合成の手順の二つ目です。\n根拠：")
-    assert len(rendered.citation_lines) == 2
+    assert [line["scope_source_ids"] for line in rendered.citation_lines] == [["synthetic-1", "synthetic-2"]]
 
 
 def test_padded_marks_of_units_not_sent_are_not_citations_and_labels_not_sent_stay_as_text() -> None:
@@ -570,6 +570,60 @@ def test_same_reference_is_displayed_once_per_passage_and_retained_in_next_passa
     rendered = render_full_answer(draft, checked)
     assert len(rendered.citation_lines) == 2
     assert all(line["scope_source_ids"] == ["child-a"] for line in rendered.citation_lines)
+
+
+def test_different_evidence_of_one_page_shares_one_source_line_and_other_pages_do_not() -> None:
+    """同じ段落・表で文字が同じ出典行は 1 行にまとめ、すべての根拠を結ぶ。別の頁・別の段落はまとめない（#7260）。"""
+    spans = [
+        {"text": "合成の説明A", "page": 1, "scope_source_ids": ["same-chunk"]},
+        {"text": "合成の要約A", "page": 1, "scope_source_ids": ["same-chunk"]},
+        {"text": "合成の説明B", "page": 1, "scope_source_ids": ["other-chunk"]},
+        {"text": "合成の説明C", "page": 2, "scope_source_ids": ["next-page"]},
+    ]
+    units = SentUnitCatalog(
+        [
+            EvidenceUnitSnapshot.create(
+                {**span, "label": f"E{i}", "evidence_id": f"e{i}", "source_id": f"e{i}", "source": "synthetic.pdf"},
+                [(0, len(str(span["text"])))],
+                "synthetic",
+            )
+            for i, span in enumerate(spans, 1)
+        ]
+    )
+    _, rendered = _render(units, "一段落目[E1][E2]。\n二段落目[E1][E3][E4]。\n| 列 |\n| --- |\n| 値[E2] |\n| 値[E3] |")
+    prefix = grounded.answer_labels().citation_prefix
+    sources = [line for line in rendered.text.split("\n") if line.startswith(prefix)]
+    assert sources == [f"{prefix}synthetic.pdf p.{page}" for page in (1, 1, 2, 1)]
+    assert [line["scope_source_ids"] for line in rendered.citation_lines] == [
+        ["same-chunk"],
+        ["same-chunk", "other-chunk"],
+        ["next-page"],
+        ["same-chunk", "other-chunk"],
+    ]
+    assert rendered.citation_lines[0]["evidence_ids"] == ["e1", "e2"]
+
+
+def test_one_source_line_keeps_each_evidence_whose_position_is_not_settled() -> None:
+    """1 行にまとめても、位置の決まらない根拠は、同じ親のものでも根拠ごとに候補の子を残す（#7260）。"""
+
+    def entry(evidence_id: str, *children: str, scope: tuple[str, ...] = ()) -> grounded.CheckedItem:
+        span = {
+            "evidence_id": evidence_id,
+            "source_id": "parent",
+            "scope_source_ids": list(scope),
+            "child_ranges": [{"id": child, "start": i, "end": i + 1} for i, child in enumerate(children)],
+        }
+        return grounded.CheckedItem(GroundedItem(kind="rule", text="合成の説明"), span)
+
+    ref = grounded.citation_line_ref(
+        [entry("e1", scope=("a",)), entry("e2", "b", "c"), entry("e3", "c", "d"), entry("e4", "b", "c"), entry("e5")]
+    )
+    assert ref["scope_source_ids"] == ["a"]
+    assert ref["unresolved"] == [
+        {"source_id": "parent", "candidate_source_ids": ["b", "c"]},
+        {"source_id": "parent", "candidate_source_ids": ["c", "d"]},
+        {"source_id": "parent", "candidate_source_ids": []},
+    ]
 
 
 def test_a_damaged_paragraph_with_only_an_unknown_mark_is_sent_to_the_paragraph_repair() -> None:

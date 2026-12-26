@@ -5871,6 +5871,8 @@ ANSWER_CITATION_PAGE_RANGES_KEY = "answer_citation_page_ranges"
 # 出典行の主張を支える子が決まらなかったときの、候補の chunk の出典行の番号（#2710）。
 # 画面はどれか 1 つを正しい位置として強調せず、「位置未確定」として候補を示す。
 ANSWER_CITATION_CANDIDATE_LINES_KEY = "answer_citation_candidate_lines"
+# 候補のうち、その出典行から開く chunk の出典行の番号（位置が決まらない根拠ごとに 1 つ。#7260）。
+ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY = "answer_citation_candidate_open_lines"
 # 出典行の番号をどう決めたか（#2710）。``child`` は主張を支える子と確定した番号。この印の無い番号は
 # 以前の回答の記録（同じ親・頁の子から並びで選んだ番号）で、画面は位置を確定したものとして扱わない。
 ANSWER_CITATION_PROVENANCE_KEY = "answer_citation_provenance"
@@ -5889,7 +5891,8 @@ def _with_citation_lines(
     出典行の主張を支える子が決まっていれば（``scope_source_ids``）その子に番号を付ける。
     決まっていなければ、どの子も確定の位置にしない（引用一覧の並び・回答に使った印・頁の
     一致で 1 つを選ばない。#2710）。候補（rag_engine の ``candidate_source_ids``。無ければ
-    その親の子のうち出典行の頁に重なるもの）に候補の番号を付ける。
+    その親の子のうち出典行の頁に重なるもの）に候補の番号を付ける。1 行にまとめた根拠のうち
+    位置が決まらなかったもの（``unresolved``）は、根拠ごとに候補を 1 つ開けるようにする。
     親へ昇格していない原文は、木の唯一の子と出典の ID が同じ場合に直接結ぶ。
     """
     if not isinstance(refs, list) or not refs or not citations:
@@ -5910,6 +5913,7 @@ def _with_citation_lines(
     lines: dict[str, list[int]] = {}
     line_pages: dict[str, list[dict[str, int]]] = {}
     candidate_lines: dict[str, list[int]] = {}
+    open_lines: dict[str, list[int]] = {}
     for ordinal, ref in enumerate(refs, 1):
         if not isinstance(ref, Mapping):
             continue
@@ -5939,15 +5943,27 @@ def _with_citation_lines(
                     line_pages.setdefault(chunk_id, []).append(
                         {"line": ordinal, "page_start": start, "page_end": end}
                     )
-        candidates = [
-            chunk_id
-            for chunk_id in _known_ids(ref.get("candidate_source_ids"), pages)
-            if chunk_id not in exact
-        ]
-        if not exact and not candidates:
-            candidates = _page_candidates(ref, children_by_parent, pages)
-        for chunk_id in candidates:
-            candidate_lines.setdefault(chunk_id, []).append(ordinal)
+        # まとめた根拠ごとの候補。``unresolved`` の無い以前の記録は、行の候補を 1 つの根拠とみなす。
+        unresolved = ref.get("unresolved")
+        if not isinstance(unresolved, list) or not (unresolved or exact):
+            unresolved = [ref] if ref.get("candidate_source_ids") or not exact else []
+        for evidence in unresolved:
+            group = _known_ids(evidence.get("candidate_source_ids"), pages) or _page_candidates(
+                {**ref, "source_ids": [evidence.get("source_id")]} if evidence is not ref else ref,
+                children_by_parent,
+                pages,
+            )
+            # 引用の並びの順に候補の番号を付け、その根拠の先頭の候補を開く。先頭が確定の子なら
+            # もう開けるので、引用した証拠の無い兄弟の子は足さない。
+            members = [item for item in pages if item in group]
+            if members and members[0] in exact:
+                continue
+            members = [item for item in members if item not in exact]
+            for key_lines, ids in ((candidate_lines, members), (open_lines, members[:1])):
+                for chunk_id in ids:
+                    numbers = key_lines.setdefault(chunk_id, [])
+                    if ordinal not in numbers:
+                        numbers.append(ordinal)
     if not lines and not candidate_lines:
         return citations
     result: list[RetrievedChunk] = []
@@ -5960,6 +5976,8 @@ def _with_citation_lines(
             update[ANSWER_CITATION_PAGE_RANGES_KEY] = line_pages[chunk.chunk_id]
         if chunk.chunk_id in candidate_lines:
             update[ANSWER_CITATION_CANDIDATE_LINES_KEY] = candidate_lines[chunk.chunk_id]
+        if chunk.chunk_id in open_lines:
+            update[ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY] = open_lines[chunk.chunk_id]
         result.append(
             chunk.model_copy(update={"metadata": {**chunk.metadata, **update}}) if update else chunk
         )

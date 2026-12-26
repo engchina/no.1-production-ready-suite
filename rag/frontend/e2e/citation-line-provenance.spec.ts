@@ -202,6 +202,28 @@ test.describe("本文の根拠の行と根拠の一覧の対応（issue 2710）"
     await page.screenshot({ path: testInfo.outputPath(`citation-line-unresolved-${testInfo.project.name}.png`) });
   });
 
+  test("1 行にまとめた根拠は、位置が未確定のものも含めて全部を本文の行から開ける（#7260）", async ({ page }, testInfo) => {
+    const candidate = { answer_citation_candidate_lines: [1], answer_citation_candidate_open_lines: [1] };
+    const answer = await ask(page, [
+      citation("doc-a:c-h", HEADING, candidate),
+      citation("doc-a:c-o", OPERATION, candidate),
+      citation("doc-a:c-f", FIGURE, { answer_citation_lines: [1], answer_citation_provenance: "child" }),
+    ], undefined, {
+      text: ["## 資料により確認できた事項", "", "左の枠に値 B を入れると、右の枠に結果 C が出ます。", "根拠：文書 A.pdf p.3"].join("\n"),
+    });
+    for (const [label, excerpt] of [
+      ["箇所 1/1", FIGURE],
+      ["位置未確定の候補 1/2", HEADING],
+      ["位置未確定の候補 2/2", OPERATION],
+    ]) {
+      await answer.getByRole("button", { name: `${label}：根拠：文書 A.pdf p.3 の原文を開く` }).click();
+      expect((await openedSheet(page)).excerpt).toBe(excerpt);
+      await closeSheet(page);
+    }
+    await expectNoPageOverflow(page);
+    await answer.screenshot({ path: testInfo.outputPath(`citation-line-merged-${testInfo.project.name}.png`) });
+  });
+
   test("候補が 1 件の根拠の行は、引用元を開き追加の案内を出さない", async ({ page }, testInfo) => {
     const answer = await ask(page, SINGLE_CANDIDATE);
     await answer.getByRole("button", { name: "根拠：文書 A.pdf p.3 の原文を開く" }).nth(1).click();
