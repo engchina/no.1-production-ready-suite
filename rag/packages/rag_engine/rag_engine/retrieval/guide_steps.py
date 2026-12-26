@@ -86,6 +86,8 @@ class GuideStep:
     required: bool = True
     # 手順の内容の全文（title と同じなら空）。
     purpose: str = ""
+    # どの場合の手順か（決まらない手順だけ。例: 「Q」が「A」のとき）。
+    case: str = ""
 
     @property
     def requirements(self) -> list[dict[str, str]]:
@@ -145,6 +147,13 @@ class GuidePlan:
         )
 
     @property
+    def step_notes(self) -> tuple[tuple[str, str], ...]:
+        """手順ごとの案内の行（手順 id, 行。#7256）。改行を残すと箇条が割れるので 1 行にする。"""
+        return tuple(
+            (step.step_id, (f"{step.case}: " if step.case else "") + " ".join((step.purpose or step.title).split())) for step in self.steps
+        )
+
+    @property
     def step_contracts(self) -> tuple[dict[str, Any], ...]:
         """手順の内容と回答に必要な要件を生成へ渡す。"""
         return tuple({"step_id": step.step_id, "requirements": step.requirements} for step in self.steps)
@@ -153,7 +162,7 @@ class GuidePlan:
     def from_payload(
         cls, guide_id: str, revision: int, steps: Iterable[Mapping[str, Any]], *, title: str = "", notices: Mapping[str, Any] | None = None
     ) -> GuidePlan | None:
-        """呼び出し側の手順の一覧（id・title・purpose・required・references）から作る。手順が無ければ None。
+        """呼び出し側の手順の一覧（id・title・purpose・required・case・references）から作る。手順が無ければ None。
 
         ``notices`` は業務ガイドの窓口（contact）・人へ引き継ぐ場合（handoff）。
         """
@@ -190,6 +199,7 @@ class GuidePlan:
                     references=references,
                     required=raw.get("required") is not False,
                     purpose=str(raw.get("purpose") or ""),
+                    case=str(raw.get("case") or ""),
                 )
             )
         notices = notices or {}

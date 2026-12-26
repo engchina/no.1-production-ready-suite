@@ -192,6 +192,8 @@ class RuntimeKnowledgeContext:
     # 業務ガイドの題名と案内の行（窓口・人へ引き継ぐ場合。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
     guide_title: str = ""
     guide_notices: tuple[str, ...] = ()
+    # 業務ガイドの手順の案内の行（手順 id, 行。#7256）。資料に無い手順だけを、同じ節に出す。
+    guide_step_notes: tuple[tuple[str, str], ...] = ()
     # 確認の質問で利用者が選んだ条件のうち、検索文に足した語(with_scope)。出どころの表示に使う。
     scope_search_terms: tuple[str, ...] = ()
 

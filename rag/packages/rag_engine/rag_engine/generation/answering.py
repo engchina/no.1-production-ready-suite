@@ -1888,7 +1888,7 @@ def synthesize_grounded_answer(
     input_diagnostic: dict[str, Any] = {}
     if not context.records:
         return GroundedAnswer(
-            _with_guide_acquisition_notices(_no_candidates_response(context), runtime_knowledge),
+            _with_guide_notices(_no_candidates_response(context), runtime_knowledge),
             context,
             tuple(image_evidence),
             image_prompt_mode,
@@ -1943,7 +1943,7 @@ def synthesize_grounded_answer(
                 answer_text="\n".join([empty.answer_text, *notices_missing]),
                 generation_trace={**(empty.generation_trace or {}), "document_background": document_background_reader.rounds},
             )
-            return GroundedAnswer(response, context, images, mode)
+            return GroundedAnswer(_with_guide_notices(response, runtime_knowledge), context, images, mode)
 
     def read_plan(system: str, prompt: str) -> BatchPlan | None:
         try:
@@ -2153,8 +2153,7 @@ def synthesize_grounded_answer(
     ]
     if extra_round:
         rounds.append(extra_round.trace())
-    guide_notices = runtime_knowledge.guide_notices if runtime_knowledge is not None else ()
-    guide_notes = (runtime_knowledge.guide_title, guide_notices) if runtime_knowledge is not None and guide_notices else None
+    guide_notes = _guide_notes(runtime_knowledge, (current.draft._full_answer or {}).get("guide_only_steps", ()))
     published = [entry for entry in current.checked if entry.span and entry.published]
     if extra_answer and extra_round:
         published.extend(entry for entry in extra_round.checked if entry.span and entry.published)
@@ -2796,13 +2795,22 @@ def _finish_guide_steps(
     return trace, step_sources
 
 
-def _with_guide_acquisition_notices(response: AnswerResponse, knowledge: RuntimeKnowledgeContext | None) -> AnswerResponse:
-    """生成前の終了でも、取得処理の未完了を資料不足と区別して残す。"""
-    if knowledge is None or not knowledge.guide_acquisition_notices:
+def _guide_notes(knowledge: RuntimeKnowledgeContext | None, step_ids: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """「業務ガイドの案内」の節の（題名, 行）。資料に無い手順（``step_ids``）を手順の順に、窓口の前に置く（#7256）。"""
+    if knowledge is None:
+        return None
+    lines = (*(line for step_id, line in knowledge.guide_step_notes if step_id in step_ids), *knowledge.guide_notices)
+    return (knowledge.guide_title, lines) if lines else None
+
+
+def _with_guide_notices(response: AnswerResponse, knowledge: RuntimeKnowledgeContext | None) -> AnswerResponse:
+    """根拠が無く生成せずに終わる回答に、業務ガイドのすべての手順と窓口を出し、取得の未完了を資料不足と区別して残す。"""
+    guide_notes = _guide_notes(knowledge, [step_id for step_id, _line in knowledge.guide_step_notes] if knowledge else ())
+    if knowledge is None or not (knowledge.guide_acquisition_notices or guide_notes):
         return response
     from rag_engine.generation.grounded import render_answer
 
-    rendered = render_answer(response.answer_text, (), unverified=knowledge.guide_acquisition_notices)
+    rendered = render_answer(response.answer_text, (), unverified=knowledge.guide_acquisition_notices, guide_notes=guide_notes)
     return replace(response, answer_text=rendered.text)
 
 
@@ -3575,7 +3583,7 @@ def answer_question_result(
                 )
             )
         if guide_plan is not None:
-            # 業務ガイドの案内（窓口・人へ引き継ぐ場合。#2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
+            # 業務ガイドの案内（資料に無い手順 #7256・窓口・人へ引き継ぐ場合 #2792）。本文の「業務ガイドの案内」の節に資料とは分けて出す。
             from rag_engine.generation.grounded import guide_notice_lines
 
             runtime_knowledge = replace(
@@ -3584,6 +3592,7 @@ def answer_question_result(
                 guide_task_scope=guide_plan.task_scope,
                 guide_step_contracts=guide_plan.step_contracts,
                 guide_notices=tuple(guide_notice_lines(guide_plan.contact, guide_plan.handoff)),
+                guide_step_notes=guide_plan.step_notes,
             )
         # ⑦ 根拠の拡張は Chat の経路だけ（RAG 検索の経路は主の検索の根拠で答える）。
         expanded = (
@@ -3639,7 +3648,7 @@ def answer_question_result(
                 needs_human_review=True,
                 generation_trace=zero_trace,
             )
-            response = _with_guide_acquisition_notices(response, runtime_knowledge)
+            response = _with_guide_notices(response, runtime_knowledge)
             if legacy_notice:
                 response = replace(response, answer_text=f"{response.answer_text}\n\n{legacy_notice}")
             return record_flow_result(

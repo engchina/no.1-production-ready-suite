@@ -184,7 +184,8 @@ EVIDENCE_READING_PROMPT = (
 GUIDE_RULES_PROMPT = (
     "### 業務ガイドの扱い\n"
     "- guide_task_scope: 業務ガイドと確認済み条件で決まった本問の要求範囲。required=true の手順に沿って要点を作り、原質問に語がない理由で対象外にしない。"
-    "required=false はどの場合に当たるか決まらない手順で、勝手に選ばない。利用者が自分で行えない必須手順も省かず、資料で裏付けられない要件は、資料から確認できない点として本文に書く。\n"
+    "required=false はどの場合に当たるか決まらない手順で、勝手に選ばない。利用者が自分で行えない必須手順も省かない。\n"
+    "- guide_only_steps: 資料の原文で裏付けられない内容を含む手順は、step_id をここに挙げる。その内容は、本文の後に業務ガイドの案内として別に示されるので、本文には書かず、資料に無い・確認できないとも書かない。同じ手順のうち資料が裏付ける内容は本文に書く。\n"
     "- 業務ガイド: 本問の業務範囲を定める管理された指示で、資料の事実根拠とは別である。回答の文には引用した原文が裏付ける内容だけを書き、業務ガイドの文（確認先・方針）を写さない。\n"
 )
 
@@ -244,7 +245,7 @@ def generation_output_model(question: str, *, guided: bool = False, unit_catalog
     """完成した本文と、今回提示した原文だけを選べる引用の契約。"""
     from rag_engine.generation.full_answer_wire import full_answer_model
 
-    return full_answer_model(unit_catalog or SentUnitCatalog(()), question=question)
+    return full_answer_model(unit_catalog or SentUnitCatalog(()), question=question, guided=guided)
 
 
 def final_answer_model(question: str, *, guided: bool, unit_catalog: SentUnitCatalog) -> type[BaseModel]:
@@ -2512,7 +2513,7 @@ def evidence_subset_reading_rule(shown: int, candidates: int) -> str:
 
 def guide_rules_context(*, scope: bool) -> str:
     """業務ガイドの部品があるときに渡す扱い。無い部品の説明は渡さない。"""
-    keys = {"業務ガイド", *(["guide_task_scope"] if scope else ())}
+    keys = {"業務ガイド", "guide_only_steps", *(["guide_task_scope"] if scope else ())}
     return _reading_block(GUIDE_RULES_PROMPT, keys)
 
 
