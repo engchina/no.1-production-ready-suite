@@ -2192,7 +2192,7 @@ for (const viewport of [
       .click();
     await expect.poll(() => streamBodies.length).toBe(2);
     expect(clarifyQueries).toEqual([
-      { query: "交通費は？", conversation_id: expect.any(String), question_context_token: "faq-token" },
+      { query: "交通費は？", conversation_id: expect.any(String), parent_message_id: "u1", question_context_token: "faq-token" },
     ]);
     expect(streamBodies[1]).toMatchObject({ content: "交通費は？", question_context_token: "faq-token" });
     expect(streamBodies[1]).not.toHaveProperty("approved_faq_id");
@@ -2323,7 +2323,7 @@ test("選んだ登録済み Q&A の回答は、案内と Q&A の段を出す（#
   const choice = page.getByTestId("chat-approved-faq-choice");
   await expect(choice.getByRole("button", { name: "この Q&A で回答する" })).toHaveCount(1);
   expect(streamBodies).toEqual([]);
-  expect(suggestQueries).toEqual([{ query: "合成の設定 A はどこ？", conversation_id: expect.any(String) }]);
+  expect(suggestQueries).toEqual([{ query: "合成の設定 A はどこ？", conversation_id: expect.any(String), parent_message_id: "u1" }]);
   await choice.getByRole("button", { name: "この Q&A で回答する" }).click();
   await expect.poll(() => streamBodies.length).toBe(1);
   await expect(choice).toHaveCount(0);
