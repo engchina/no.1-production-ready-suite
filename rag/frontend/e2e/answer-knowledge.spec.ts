@@ -101,39 +101,6 @@ async function mockSearchAnswerProfileApi(
   });
 }
 
-test("用語の照合テストは長い質問を3行で編集し、Enterで送らず内部改行を保持する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockCommon(page);
-  await mockSearchAnswerProfileApi(page);
-  const labels = { insufficient_evidence_summary: "合成の根拠不足案内。", empty_search_guidance: "合成の確認案内。" };
-  const effective = { answer_labels: labels };
-  await page.route("**/api/settings/language-pack", route => route.fulfill({ json: envelope({ fields: Object.keys(labels).map(key => ({ section: "answer_labels", key, kind: "text", multiline: true, choices: [], ingest: false, max_chars: 200 })), builtin: effective, effective, overrides: {}, hash: "synthetic-language-pack" }) }));
-  const requests: Record<string, unknown>[] = [];
-  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/preview", route => {
-    const body = route.request().postDataJSON() as { question: string };
-    requests.push(body);
-    return route.fulfill({ json: envelope({ matched_terms: [], expanded_question: body.question }) });
-  });
-  await page.goto("/search-answer-profiles?id=bv-1");
-  await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
-  const input = page.locator("#runtime-knowledge-question");
-  await expect(input).toHaveJSProperty("tagName", "TEXTAREA");
-  await expect(input).toHaveAttribute("rows", "3");
-  const first = "合成の対象と関連する確認条件について説明してください。".repeat(6);
-  await input.fill(first);
-  await input.press("End");
-  await input.press("Enter");
-  await input.pressSequentially("合成の末尾。");
-  const question = first + "\n合成の末尾。";
-  await expect(input).toHaveValue(question);
-  expect(requests).toEqual([]);
-  await input.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  await expectNoPageOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("runtime-long-question.png") });
-  await page.getByRole("button", { name: "照合する", exact: true }).click();
-  await expect.poll(() => requests.length).toBe(1);
-  expect(requests[0]).toEqual({ question });
-});
-
 for (const viewport of [
   { name: "desktop", width: 1280, height: 800 },
   { name: "mobile", width: 375, height: 812 },
@@ -167,7 +134,8 @@ for (const viewport of [
 
     await page.getByRole("tab", { name: "用語・同義語" }).click();
     await expect(page.getByRole("rowheader", { name: "受注" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "照合テスト" })).toBeVisible();
+    // 照合テストは無い（#7252）。
+    await expect(page.getByRole("heading", { name: "照合テスト" })).toHaveCount(0);
     // 種類の選択欄は無く、タブの種類だけを扱う（#682）。
     await expect(page.getByRole("button", { name: "用語・同義語を追加", exact: true })).toBeVisible();
     await expect(page.locator("#runtime-knowledge-kind")).toHaveCount(0);
@@ -504,13 +472,12 @@ const failed = (status: number, messages: string[] = []) => ({
   json: { data: null, error_messages: messages, warning_messages: [] },
 });
 
-test("用語・同義語の保存・削除・照合の失敗は、押したボタンの直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
+test("用語・同義語の保存・削除の失敗は、押したボタンの直下に、失敗した操作の文で出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
   await mockCommon(page);
   await mockSearchAnswerProfileApi(page);
   await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/edit", (route) =>
     route.fulfill(failed(409, ["合成の拒否の理由。"])),
   );
-  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/preview", (route) => route.fulfill(failed(500)));
   await page.goto("/search-answer-profiles?id=bv-1");
   await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "用語・同義語" });
@@ -518,7 +485,7 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   const sheet = page.getByRole("dialog", { name: "編集中: 受注" });
   await expect(sheet).toBeVisible();
 
-  // 保存: 保存のボタンの行の直下に 1 か所だけ。隣の「照合テスト」の区画・Toast には出さない。
+  // 保存: 保存のボタンの行の直下に 1 か所だけ。Toast には出さない。
   const save = sheet.getByRole("button", { name: "保存", exact: true });
   await save.click();
   const saveError = sheet.getByTestId("runtime-knowledge-save-error");
@@ -528,8 +495,6 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await expectBelowOrigin(saveError, save);
   await expect(page.getByText("用語・同義語を保存できませんでした。")).toHaveCount(1);
   await expect(page.getByText("合成の拒否の理由。")).toHaveCount(1);
-  const previewSection = panel.locator("section").filter({ has: page.getByRole("heading", { name: "照合テスト" }) });
-  await expect(previewSection.getByRole("alert")).toHaveCount(0);
 
   // 削除: 同じ場所に、削除の文で出す（保存の文にしない）。
   await sheet.getByRole("button", { name: "その他の操作" }).click();
@@ -545,15 +510,6 @@ test("用語・同義語の保存・削除・照合の失敗は、押したボ�
   await sheet.getByRole("button", { name: "キャンセル" }).click();
   await expect(sheet).toBeHidden();
 
-  // 照合: 「照合する」の直下に出す。
-  await page.locator("#runtime-knowledge-question").fill("合成の質問");
-  const run = panel.getByRole("button", { name: "照合する", exact: true });
-  await run.click();
-  const previewError = panel.getByTestId("runtime-knowledge-preview-error");
-  await expect(previewError.getByRole("alert")).toContainText("照合できませんでした。");
-  await expect(previewError.locator("details")).toContainText("500");
-  await expectBelowOrigin(previewError, run);
-  await expect(page.getByText("照合できませんでした。")).toHaveCount(1);
   await expectNoPageOverflow(page);
 });
 

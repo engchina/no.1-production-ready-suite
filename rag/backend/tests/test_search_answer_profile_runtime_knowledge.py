@@ -25,7 +25,7 @@ def fake_oracle(monkeypatch: pytest.MonkeyPatch) -> FakeKnowledgeOracle:
     return fake
 
 
-def test_edit_terms_and_preview(fake_oracle: FakeKnowledgeOracle) -> None:
+def test_edit_terms(fake_oracle: FakeKnowledgeOracle) -> None:
     assert client.get(BASE).json()["data"] == {"search_answer_profile_id": "bv-1", "terms": []}
 
     term = client.post(
@@ -35,10 +35,9 @@ def test_edit_terms_and_preview(fake_oracle: FakeKnowledgeOracle) -> None:
     assert term.status_code == 200
     assert term.json()["data"]["terms"][0]["aliases"] == ["オーダー", "注文"]
 
+    # 照合テストの API は無い（#7252）。
     preview = client.post(f"{BASE}/preview", json={"question": "オーダーを取消したい"})
-    data = preview.json()["data"]
-    assert data == {"expanded_question": data["expanded_question"], "matched_terms": ["受注"]}
-    assert "受注" in data["expanded_question"]
+    assert preview.status_code in {404, 405}
 
     duplicate = client.post(f"{BASE}/edit", json={"name": "受注"})
     assert duplicate.status_code == 422
@@ -63,8 +62,6 @@ def test_registered_rules_are_not_editable_or_returned(fake_oracle: FakeKnowledg
     }
     data = client.get(BASE).json()["data"]
     assert data == {"search_answer_profile_id": "bv-1", "terms": [{"term": "用語 A"}]}
-    preview = client.post(f"{BASE}/preview", json={"question": "用語 A について"}).json()["data"]
-    assert "matched_rules" not in preview
     removed = client.put(f"{BASE}/rules/R1/clarification", json={"clarification": None})
     assert removed.status_code in {404, 405}
 

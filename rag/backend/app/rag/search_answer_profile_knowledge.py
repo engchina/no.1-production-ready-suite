@@ -38,10 +38,6 @@ from rag_engine.knowledge.approved_faq import (
     load_approved_faq_semantic_index,
     suggest_approved_faq_questions,
 )
-from rag_engine.knowledge.runtime_knowledge import (
-    RuntimeKnowledgeContext,
-    build_runtime_knowledge_context,
-)
 from rag_engine.knowledge.runtime_knowledge_management import (
     edit_knowledge,
     load_knowledge_snapshot,
@@ -411,20 +407,6 @@ async def edit_runtime_knowledge(
         search_answer_profile_id, RUNTIME_KNOWLEDGE_KIND, dict(updated.payload)
     )
     return dict(updated.payload)
-
-
-def preview_runtime_knowledge(
-    payload: Mapping[str, object], question: str
-) -> RuntimeKnowledgeContext:
-    """質問に一致する用語・同義語と拡張後の検索文を返す(保存しない)。"""
-    with _runtime_knowledge_dir(payload) as (work_dir, path):
-        return build_runtime_knowledge_context(
-            question,
-            work_dir,
-            path,
-            terms_search_enabled=True,
-            terms_answer_enabled=True,
-        )
 
 
 @contextmanager

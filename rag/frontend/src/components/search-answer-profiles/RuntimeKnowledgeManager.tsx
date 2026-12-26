@@ -1,4 +1,4 @@
-import { Plus, Save, Search, Trash2 } from "lucide-react";
+import { Plus, Save, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
@@ -7,6 +7,7 @@ import {
   FormActionBar,
   FormGrid,
   ListToolbar,
+  MessageText,
   PAGE_SIZE_OPTIONS,
   ProcessingIndicator,
   RowTitleButton,
@@ -22,12 +23,7 @@ import {
   PagedDataTable,
 } from "@production-ready/ui";
 
-import {
-  api,
-  ApiError,
-  type JsonValue,
-  type RuntimeKnowledgePreviewData,
-} from "@/lib/api";
+import { ApiError, type JsonValue } from "@/lib/api";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
@@ -139,13 +135,6 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   const requestClose = async () => {
     if (await confirmDiscard()) close(baseline);
   };
-  const [question, setQuestion] = useState("");
-  const [preview, setPreview] = useState<RuntimeKnowledgePreviewData | null>(
-    null,
-  );
-  const [previewing, setPreviewing] = useState(false);
-  // 照合の失敗は「照合する」のボタンの直下に出す（Toast に重ねない。messaging.md §3.3。#6212）。
-  const [previewError, setPreviewError] = useState<unknown>(null);
   const [errors, setErrors] = useState<RequiredErrors>({});
   const update = (patch: Partial<FormState>) => {
     setForm((current) => ({ ...current, ...patch }));
@@ -207,20 +196,6 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
       dismissOnOverlay: false,
     });
     if (ok) submit(true);
-  };
-
-  const runPreview = async () => {
-    setPreviewing(true);
-    setPreviewError(null);
-    try {
-      setPreview(
-        await api.previewRuntimeKnowledge(searchAnswerProfileId, question.trim()),
-      );
-    } catch (error) {
-      setPreviewError(error);
-    } finally {
-      setPreviewing(false);
-    }
   };
 
   const rows = query.data?.terms ?? [];
@@ -300,7 +275,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   return (
     <div className="space-y-5">
       <p className="text-xs leading-relaxed text-fg-muted">
-        {t("searchAnswerProfiles.runtime.terms.hint")}
+        <MessageText text={t("searchAnswerProfiles.runtime.terms.hint")} />
       </p>
       {/* 件数と一覧への操作は一覧の上の右（#1891）。追加・編集のフォームは常に出さず、右から出すシートで開く（#7066）。 */}
       <ListToolbar
@@ -320,59 +295,6 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         testId="runtime-knowledge-terms-toolbar"
       />
       {table}
-
-      <section className="min-w-0 space-y-3">
-        <h4 className="text-sm font-semibold text-fg">
-          {t("searchAnswerProfiles.runtime.previewTitle")}
-        </h4>
-        <p className="text-xs leading-relaxed text-fg-muted">
-          {t("searchAnswerProfiles.runtime.previewHelp.terms")}
-        </p>
-        <FormGrid columns={1}>
-          <TextareaField
-            id="runtime-knowledge-question"
-            rows={3}
-            // 質問の文は文章（全幅。#1891）。
-            width="full"
-            label={t("searchAnswerProfiles.runtime.previewQuestion")}
-            value={question}
-            maxLength={2000}
-            onChange={(event) => setQuestion(event.target.value)}
-            required
-          />
-        </FormGrid>
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={Search}
-          loading={previewing}
-          disabled={!question.trim()}
-          onClick={() => void runPreview()}
-        >
-          {t("searchAnswerProfiles.runtime.previewRun")}
-        </Button>
-        <OperationErrorBanner
-          error={previewError}
-          operation={t("searchAnswerProfiles.runtime.previewError")}
-          testId="runtime-knowledge-preview-error"
-        />
-        {preview ? (
-          <dl className="space-y-1 text-xs">
-            <div>
-              <dt className="font-medium text-fg">{t("searchAnswerProfiles.runtime.matchedTerms")}</dt>
-              <dd className="break-words text-fg-muted">{preview.matched_terms.join("、") || "—"}</dd>
-            </div>
-            <div>
-              <dt className="font-medium text-fg">
-                {t("searchAnswerProfiles.runtime.expanded")}
-              </dt>
-              <dd className="break-words text-fg-muted">
-                {preview.expanded_question}
-              </dd>
-            </div>
-          </dl>
-        ) : null}
-      </section>
 
       <SideSheet
         id="runtime-knowledge-sheet"
