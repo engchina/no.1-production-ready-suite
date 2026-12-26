@@ -978,20 +978,32 @@ def _open_pdf(file_name: str, data: bytes) -> Any:
     pdfium = import_module("pypdfium2")  # 型の無い library
     try:
         document = pdfium.PdfDocument(data)
+        # 入力欄の値も描く。
+        document.init_forms()
     except pdfium.PdfiumError as exc:
         raise _unreadable(
             file_name, "パスワードが付いているか、壊れている可能性があります。"
         ) from exc
-    # 入力欄の値も描く。
-    document.init_forms()
     return document
 
 
+# 大きさを読めない（壊れた）頁の、仮の大きさ（A4。pt）。
+_UNKNOWN_PAGE_SIZE: Final = (595.0, 842.0)
+
+
 def pdf_page_sizes(file_name: str, data: bytes) -> list[tuple[float, float]]:
-    """PDF の頁の大きさ（pt。上限より 1 頁多くまで。多いことを呼び出し側が分かるように）。"""
+    """PDF の頁の大きさ（pt。上限より 1 頁多くまで。多いことを呼び出し側が分かるように）。
+
+    壊れた頁は仮の大きさにする（ほかの頁を開けるように。壊れた頁の失敗は、描くときに返す）。
+    """
     document = _open_pdf(file_name, data)
-    count = min(len(document), MAX_PDF_PAGES + 1)
-    return [document.get_page_size(index) for index in range(count)]
+    sizes: list[tuple[float, float]] = []
+    for index in range(min(len(document), MAX_PDF_PAGES + 1)):
+        try:
+            sizes.append(document.get_page_size(index))
+        except _BROKEN_IMAGE_ERRORS:
+            sizes.append(_UNKNOWN_PAGE_SIZE)
+    return sizes
 
 
 def pdf_page_image(file_name: str, data: bytes, page_number: int, dpi: int) -> str:

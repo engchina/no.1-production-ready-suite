@@ -179,6 +179,11 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     const turn = page.getByTestId("sql-chat-requirement-turn");
     await expect(turn.getByRole("list", { name: "添付ファイル" })).toContainText("照合表.csv");
     await expect(turn).toContainText("添付ファイルの画像を読み取っています 3 / 20 か所");
+    // 再読込した後も、添付と読んだ数を出す。確認に使う添付なので、ここでは外せない。
+    await page.reload();
+    await expect(turn.getByRole("button", { name: "照合表.csv", exact: true })).toBeVisible();
+    await expect(turn.getByRole("button", { name: "照合表.csv を外す" })).toHaveCount(0);
+    await expect(turn).toContainText("添付ファイルの画像を読み取っています 3 / 20 か所");
     await confirmChatRequirement(page);
     await expect.poll(() => state.requests.length).toBe(1);
   });

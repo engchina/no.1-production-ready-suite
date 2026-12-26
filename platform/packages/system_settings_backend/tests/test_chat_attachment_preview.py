@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import threading
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from test_chat_attachments import ADMIN, ALICE, BOB, _client, _service, _upload
 
+from pr_system_settings.chat_attachments import isolation, preview
 from pr_system_settings.chat_attachments.preview import TEXT_PAGE_CHARACTERS
 
 
@@ -47,6 +49,32 @@ def test_broken_pdf_tells_the_reason() -> None:
     client, base = _open("a.pdf", b"%PDF-1.4 broken")
     response = client.get(f"{base}/preview")
     assert (response.status_code, response.json()["code"]) == (422, "CHAT_ATTACHMENT_UNREADABLE")
+
+
+def test_broken_page_does_not_hide_the_other_pages() -> None:
+    data = pdf_bytes(["Page one", "Page two"]).replace(b"[3 0 R 5 0 R]", b"[3 0 R 9 0 R]")
+    client, base = _open("a.pdf", data)
+    assert len(client.get(f"{base}/preview").json()["data"]["pages"]) == 2
+    assert client.get(f"{base}/pages/1").status_code == 200
+    broken = client.get(f"{base}/pages/2")
+    assert (broken.status_code, broken.json()["code"]) == (422, "CHAT_ATTACHMENT_UNREADABLE")
+
+
+@pytest.mark.parametrize(
+    ("name", "data"), [("a.pdf", pdf_bytes(["One"])), ("a.docx", docx_bytes())]
+)
+def test_no_free_process_asks_to_try_again(
+    monkeypatch: pytest.MonkeyPatch, name: str, data: bytes
+) -> None:
+    client, base = _open(name, data)
+    with monkeypatch.context() as patch:
+        patch.setattr(isolation, "_SLOTS", threading.BoundedSemaphore(1))
+        patch.setattr(preview, "PREVIEW_WAIT_SECONDS", 0.2)
+        with isolation._SLOTS:
+            response = client.get(f"{base}/preview")
+    assert (response.status_code, response.json()["code"]) == (503, "CHAT_ATTACHMENT_PREVIEW_BUSY")
+    assert "質問" not in response.json()["message"]
+    assert client.get(f"{base}/preview").status_code == 200
 
 
 def test_image_and_text_show_the_original() -> None:

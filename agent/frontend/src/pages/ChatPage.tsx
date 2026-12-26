@@ -17,7 +17,7 @@ import {
   CombinedBanner,
   ExcludedSources,
   fileScopeLabel,
-  ProcessFailureNotice,
+  processFailureBannerItem,
   Button,
   Card,
   CardContent,
@@ -1160,6 +1160,10 @@ function RunChatTurn({
   // ツールが作ったファイル（#5837）。
   const files = useMemo(() => runFileArtifacts(run.artifacts), [run.artifacts]);
   const pendingApprovals = run.approvals.filter((approval) => approval.status === "pending");
+  // 添付を使わなかった・一部だけ使ったこと（3 製品で同じ知らせ。#7123）。同じ回答の案内の枠を増やさないよう、
+  // 失敗・出力の欠落・待ちの案内があればその枠の項目にし、無ければ承認の枠の場所に出す（messaging.md §3.4.3）。
+  const attachmentNotice = chatAttachmentNoticeItem(run.attachment_notices);
+  const missingOutput = !outputTable && outputMissing(run);
   // 回答の確認事項（回答の対応のバッジと、確かめた条件・確認待ちの質問・業務ガイド。#1286・#2361）。作成中は出さない。
   const review = ACTIVE_STATUSES.has(run.status) ? null : answerReview(run.artifacts);
   // 回答の本文の節（要約 →「資料により確認できた事項」と根拠の行 →「資料から確認できなかった事項」。RAG のチャットと
@@ -1292,7 +1296,16 @@ function RunChatTurn({
         {failure ? (
           // 失敗は 3 製品共通の失敗のカード（止まった段・原因・次の操作・「詳細」。#2342）。進めない理由を先に
           // 読めるよう、処理の経過の直下（回答・結果の上）に 1 つだけ出す。
-          <ProcessFailureNotice failure={failure} labels={processFailureLabels()} testId={`chat-failure-${run.id}`} />
+          <CombinedBanner
+            items={[
+              processFailureBannerItem({
+                failure,
+                labels: processFailureLabels(),
+                testId: `chat-failure-${run.id}`,
+              }),
+              attachmentNotice,
+            ]}
+          />
         ) : null}
         {/*
           使ったツールは処理の経過のツールの段（表示名・状態、開くと内部名・引数・結果・データの範囲。#2294）で見る。
@@ -1305,9 +1318,14 @@ function RunChatTurn({
         <RunFileArtifacts runId={run.id} files={files} testId={`chat-files-${run.id}`} />
         {outputTable ? (
           <OutputResultTable data={outputTable} testId={`chat-output-${run.id}`} />
-        ) : outputMissing(run) ? (
+        ) : missingOutput ? (
           <div data-testid={`chat-output-missing-${run.id}`}>
-            <Banner severity="warning">{t("chat.output.missing")}</Banner>
+            <CombinedBanner
+              items={[
+                { id: "output-missing", severity: "warning", children: t("chat.output.missing") },
+                failure ? null : attachmentNotice,
+              ]}
+            />
           </div>
         ) : null}
         {toolTables.map((table) => (
@@ -1360,38 +1378,42 @@ function RunChatTurn({
         {waitingFor !== undefined ? (
           // 自分では操作できない待ち（#1954）。操作のボタンは出さず、待っている相手を出す（messaging.md §10。info の Banner）。
           <div className="space-y-2" data-testid={`chat-waiting-for-executor-${run.id}`}>
-            <Banner
-              severity="info"
-              title={t("run.waitingForExecutor", { name: waitingFor })}
-              action={
-                onReask ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={RotateCcw}
-                    loading={reaskBusy}
-                    disabled={reaskDisabled && !reaskBusy}
-                    onClick={onReask}
-                    data-testid={`chat-reask-${run.id}`}
-                  >
-                    {t("chat.reaskAsSelf")}
-                  </Button>
-                ) : undefined
-              }
-            >
-              {t("chat.waitingForExecutorHint")}
-            </Banner>
+            <CombinedBanner
+              items={[
+                {
+                  id: "waiting-for-executor",
+                  severity: "info",
+                  title: t("run.waitingForExecutor", { name: waitingFor }),
+                  action: onReask ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={RotateCcw}
+                      loading={reaskBusy}
+                      disabled={reaskDisabled && !reaskBusy}
+                      onClick={onReask}
+                      data-testid={`chat-reask-${run.id}`}
+                    >
+                      {t("chat.reaskAsSelf")}
+                    </Button>
+                  ) : undefined,
+                  children: t("chat.waitingForExecutorHint"),
+                },
+                attachmentNotice,
+              ]}
+            />
             {reaskError ? (
               <ApiErrorBanner error={reaskError} fallback={t("chat.reaskFailed")} testId={`chat-reask-error-${run.id}`} />
             ) : null}
           </div>
         ) : null}
 
-        {/* 承認待ちのツールの呼び出しは、回答の中の 1 つの枠に並べる（同じ回答の案内の枠は 1 つ。messaging.md §3.4.3。#5183）。 */}
+        {/* 承認待ちのツールの呼び出しは、回答の中の 1 つの枠に並べる（同じ回答の案内の枠は 1 つ。messaging.md §3.4.3。#5183）。添付の知らせも同じ枠に入れる（#7123）。 */}
         <CombinedBanner
           testId={`chat-approvals-${run.id}`}
-          items={(waitingFor !== undefined ? [] : pendingApprovals).map((approval, index) => ({
+          items={[
+            ...(waitingFor !== undefined ? [] : pendingApprovals).map((approval, index) => ({
             id: approval.id,
             severity: "warning" as const,
             // 見出しは枠の先頭に 1 回だけ（項目ごとに同じ見出しを繰り返さない）。
@@ -1422,7 +1444,9 @@ function RunChatTurn({
                 )}
               </div>
             ),
-          }))}
+            })),
+            failure || missingOutput || waitingFor !== undefined ? null : attachmentNotice,
+          ]}
         />
         {/*
           承認・却下を送れなかった失敗は、押したボタンのある承認の枠の直下に出す（確認への回答の失敗と同じ
@@ -1454,9 +1478,6 @@ function RunChatTurn({
             testId={`chat-review-${run.id}`}
           />
         ) : null}
-
-        {/* 添付を使わなかった・一部だけ使ったこと（3 製品で同じ知らせ。#7123）。 */}
-        <CombinedBanner testId={`chat-notices-${run.id}`} items={[chatAttachmentNoticeItem(run.attachment_notices)]} />
 
         {/*
           回答のカードの末尾は RAG のチャットと同じ共通の並び（#2707）: 回答の注意書き（#2405）→ 回答の根拠

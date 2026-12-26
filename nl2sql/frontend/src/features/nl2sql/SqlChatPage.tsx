@@ -276,8 +276,6 @@ export function SqlChatPage() {
   // ジョブの作成の時刻から数え直さない）。画面を開き直したときはジョブの作成の時刻から数える。
   const [sentAtByJob, setSentAtByJob] = useState<Record<string, number>>({});
   const pending = pendingSend?.message ?? null;
-  // 送信の確認（回答前の確認）の間も、送った質問の添付を持つ（client_job_id ごと）。
-  const [attachmentsByJob, setAttachmentsByJob] = useState<Record<string, ChatAttachmentItem[]>>({});
   // 送った質問の要件の検査・確認（#1442）。SQL を作る前に自動で行い、確認が要るときは会話の中で 1 問ずつ聞く。
   // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
   // 作業状態は既定値と同じ型の値だけを戻すので、JSON の文字列で持つ（空は確認なし）。
@@ -484,7 +482,7 @@ export function SqlChatPage() {
     // 生成の経過は投入の時刻から数える（確認に答えていた時間を生成の時間に含めない）。
     const message = createOptimisticChatMessage(request.question);
     setSentAtByJob((current) => ({ ...current, [request.client_job_id]: message.sentAtMs }));
-    setPendingSend({ message, request, attachments: attachmentsByJob[request.client_job_id] ?? [] });
+    setPendingSend({ message, request, attachments: check.attachments ?? [] });
     autoScroll.scrollToLatest();
     send.mutate(request);
     // 確認のカードの「この内容で SQL を生成して実行」で投入したときは、押したボタンが消えてフォーカスが
@@ -519,7 +517,7 @@ export function SqlChatPage() {
           "blocked",
         ),
         request: check.request,
-        attachments: attachmentsByJob[check.request.client_job_id] ?? [],
+        attachments: check.attachments ?? [],
         error: cause,
       });
       restoreDraft(check.request.question);
@@ -580,14 +578,11 @@ export function SqlChatPage() {
       client_job_id: randomUuid(),
       ...(sentAttachments.ids.length ? { attachment_ids: sentAttachments.ids } : {}),
     };
-    if (sentAttachments.items.length) {
-      setAttachmentsByJob((current) => ({ ...current, [request.client_job_id]: sentAttachments.items }));
-    }
     // 送った質問はすぐ会話の欄に出し、入力欄を空にする（#907）。SQL を作る前に、要件の検査を自動で行う
     // （#1442。確認が要らなければそのまま SQL を作り、要れば会話の中で 1 問ずつ聞く）。
     sendingRef.current = false;
     const sent = createOptimisticChatMessage(question);
-    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "" };
+    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "", attachments: sentAttachments.items };
     setDraft("");
     // 業務プロファイルの方針が「前提を示して SQL を生成する」なら確認事項を聞かずに作る（#1839）。
     if (detail.data?.profile.clarification_policy === "assume") {
@@ -982,7 +977,6 @@ export function SqlChatPage() {
             <ChatRequirementTurn
               flow={requirementFlow}
               canExecuteSql={canExecuteSql}
-              attachments={attachmentsByJob[requirementCheck.request.client_job_id]}
               readsAttachments={hasSentAttachments}
             />
           ) : null}

@@ -85,16 +85,19 @@ function fakeApi(overrides: Record<string, (path: string) => unknown> = {}) {
 function Conversation({
   api,
   sent = SENT,
+  shown = sent,
   readOnly = false,
 }: {
   api: ChatComposerAttachmentsApi;
   sent?: ChatAttachmentApiReference[];
+  /** 画面に出す質問の添付（既定は会話に残っている添付）。 */
+  shown?: ChatAttachmentApiReference[];
   readOnly?: boolean;
 }) {
   const { conversation } = useChatComposerAttachments(api, texts, { id: "c1", attachments: sent, readOnly });
   return (
     <ChatAttachmentProvider attachments={conversation}>
-      <ChatUserMessage attachments={chatAttachmentItems(sent)} attachmentsLabel="添付ファイル">
+      <ChatUserMessage attachments={chatAttachmentItems(shown)} attachmentsLabel="添付ファイル">
         質問
       </ChatUserMessage>
     </ChatAttachmentProvider>
@@ -161,6 +164,14 @@ describe("送った添付", () => {
     await render(<Conversation key="other" api={fakeApi().api} readOnly />);
     expect(button("残っている表.csv")).toBeDefined();
     expect(button("残っている表.csv を外す")).toBeUndefined();
+  });
+
+  it("会話に残っていない質問（送信中・確認中・送信の失敗）の添付は、開けるが外せない", async () => {
+    const pending = { attachment_id: "p1", file_name: "送信中.csv", kind: "csv" as const, size_bytes: 10 };
+    await render(<Conversation api={fakeApi().api} shown={[...SENT, pending]} />);
+    expect(button("送信中.csv")).toBeDefined();
+    expect(button("送信中.csv を外す")).toBeUndefined();
+    expect(button("残っている表.csv を外す")).toBeDefined();
   });
 
   it("もう無い添付（404）は外せたものとして扱い、ほかの失敗は残す", async () => {

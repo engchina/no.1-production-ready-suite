@@ -4,7 +4,7 @@ import {
   checkSentChatAttachment,
   mockSentChatAttachments,
 } from "../../../platform/packages/ui/e2e/chat-attachment-scenario";
-import { expect, test } from "./fixtures/mock-api";
+import { expect, MOCK_NOW, test } from "./fixtures/mock-api";
 
 // #2517: チャットの添付（会話の期間だけ使う作業ファイル）。運用設定で有効な製品だけ入力欄に添付の操作を出し、
 // 添付して送ると、送った質問の下に添付の名前を出す。
@@ -108,6 +108,63 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await page.getByRole("button", { name: "c.csv を外す" }).click();
     await expect(chips).toHaveCount(2);
   });
+
+  for (const [name, run, label] of [
+    [
+      "失敗",
+      {
+        status: "failed",
+        events: [
+          {
+            id: "e1",
+            type: "run.failed",
+            message: "モデルの呼び出しに失敗しました。",
+            payload: { error_code: "runtime.model_failed" },
+            created_at: MOCK_NOW,
+          },
+        ],
+      },
+      "モデルの呼び出しに失敗しました。",
+    ],
+    [
+      "承認待ち",
+      {
+        status: "waiting_approval",
+        approvals: [
+          { id: "ap1", status: "pending", tool_call: { id: "c1", name: "合成のツール", arguments: {} }, created_at: MOCK_NOW },
+        ],
+      },
+      "合成のツール",
+    ],
+  ] as const) {
+    test(`${name}の案内と添付の知らせを、1 つの枠にまとめる (#7123)`, async ({ page, mockApi }) => {
+      await mockAttachments(page, { enabled: true });
+      const threadId = `thread_${"7".repeat(32)}`;
+      mockApi.state.runs.push({
+        id: "run-notice",
+        goal: "添付の表の件数は？",
+        agent_id: "default",
+        runtime_id: "builtin",
+        steps: [],
+        events: [],
+        approvals: [],
+        artifacts: [],
+        pending_tool_calls: [],
+        metadata: {},
+        created_by_user_uuid: "local",
+        thread_id: threadId,
+        attachment_notices: [{ attachment_id: "att-1", file_name: "売上表.csv", code: "partial", pages: [] }],
+        created_at: MOCK_NOW,
+        updated_at: MOCK_NOW,
+        ...run,
+      });
+      await page.goto(`/chat?agent_id=default&thread_id=${threadId}`);
+      const frame = page.getByTestId("chat-turn-run-notice").locator(".pr-message-text[data-surface-tint]");
+      await expect(frame).toHaveCount(1);
+      await expect(frame).toContainText(label);
+      await expect(frame).toContainText("売上表.csv: 質問に関係する箇所だけを使いました。");
+    });
+  }
 
   test("運用設定で無効な製品は添付の操作を出さない", async ({ page }) => {
     await mockAttachments(page, { enabled: false });

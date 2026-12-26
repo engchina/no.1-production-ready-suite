@@ -10,17 +10,21 @@ export interface ChatConversationAttachments {
   api: ChatAttachmentPreviewApi;
   /** もう使えない（外した・期限切れ）添付の ID。 */
   unavailableIds: ReadonlySet<string>;
-  /** 送った添付を外せるか（自分の会話だけ）。 */
-  canRemove: boolean;
+  /**
+   * 外せる添付の ID（自分の会話に残っている質問の添付）。送信中・確認中・送れなかった質問の添付は、送り直す要求が
+   * 使うので外せない。
+   */
+  removableIds: ReadonlySet<string>;
   /** 送った添付を外す（外し終わったら `unavailableIds` に入る）。 */
   remove: (attachmentId: string) => Promise<void>;
 }
 
 interface ChatAttachmentActions {
   open: (attachmentId: string, fileName: string) => void;
-  /** 確認してから外す。外したら true。 */
-  remove?: (attachmentId: string, fileName: string) => Promise<boolean>;
+  /** 確認してから外す（`removableIds` にあるものだけ）。外したら true。 */
+  remove: (attachmentId: string, fileName: string) => Promise<boolean>;
   unavailableIds: ReadonlySet<string>;
+  removableIds: ReadonlySet<string>;
 }
 
 const ChatAttachmentContext = createContext<ChatAttachmentActions | null>(null);
@@ -41,7 +45,7 @@ export function ChatAttachmentProvider({
   attachments: ChatConversationAttachments;
   children: ReactNode;
 }) {
-  const { api, unavailableIds, canRemove, remove: removeAttachment } = attachments;
+  const { api, unavailableIds, removableIds, remove: removeAttachment } = attachments;
   const confirm = useConfirm();
   // 閉じた後も前の添付を覚え、パネルが滑って消える間も中身を出す（フォーカスは開いた操作へ戻る）。
   const [shown, setShown] = useState<{ attachmentId: string; fileName: string } | null>(null);
@@ -70,8 +74,8 @@ export function ChatAttachmentProvider({
     [confirm, removeAttachment]
   );
   const actions = useMemo<ChatAttachmentActions>(
-    () => ({ open, remove: canRemove ? remove : undefined, unavailableIds }),
-    [open, canRemove, remove, unavailableIds]
+    () => ({ open, remove, unavailableIds, removableIds }),
+    [open, remove, unavailableIds, removableIds]
   );
   return (
     <ChatAttachmentContext.Provider value={actions}>

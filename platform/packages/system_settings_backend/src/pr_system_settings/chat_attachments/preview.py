@@ -22,13 +22,16 @@ from .isolation import (
     page_sizes_isolated,
     render_page_isolated,
 )
-from .limits import MAX_PDF_PAGES, PARSE_TIMEOUT_SECONDS
+from .limits import MAX_PDF_PAGES, PARSE_TIMEOUT_SECONDS, VISUAL_TIMEOUT_SECONDS
 from .models import CellValue, ChatAttachmentKind, ChatAttachmentRecord, ParsedAttachment
 from .parsing import decode_text
 from .service import AttachmentPrincipal, ChatAttachmentService
 
 # 1 回に返す本文の文字数（共通の `DocumentPreview` の 1 頁）。
 TEXT_PAGE_CHARACTERS: Final = 8_192
+# 1 回の表示で待つ時間（秒）。空きを待つ時間を足し、解析そのものの時間切れ（失敗の回数に数え、理由を
+# 出す）が先に来るようにする。
+PREVIEW_WAIT_SECONDS: Final = PARSE_TIMEOUT_SECONDS + VISUAL_TIMEOUT_SECONDS
 
 PreviewView = Literal["pages", "image", "text", "table"]
 _VIEWS: Final[dict[ChatAttachmentKind, PreviewView]] = {
@@ -86,6 +89,15 @@ class AttachmentTableRows(BaseModel):
     rows: list[list[CellValue]]
     offset: int
     total: int
+
+
+def _busy() -> ChatAttachmentError:
+    return ChatAttachmentError(
+        503,
+        "添付ファイルを表示できませんでした。しばらくしてからもう一度お試しください。",
+        code="CHAT_ATTACHMENT_PREVIEW_BUSY",
+        retryable=True,
+    )
 
 
 class ChatAttachmentPreviewer:
@@ -198,25 +210,20 @@ class ChatAttachmentPreviewer:
             return result.parsed.readable()
         if result.status == "missing":
             raise attachment_not_found()
-        busy = result.status == "parsing"
+        if result.status == "parsing":  # 質問・別の表示が読み取り中か、空きを待ち切れなかった
+            raise _busy()
         raise ChatAttachmentError(
-            503 if busy else 422,
+            422,
             result.message or "添付ファイルを読み取れません。",
             code=result.error_code or "CHAT_ATTACHMENT_PREVIEW_UNAVAILABLE",
-            retryable=busy,
         )
 
     @staticmethod
     def _isolated[T](run: Callable[[ReadControl], T]) -> T:
         """別 process の処理を、待つ時間の上限を付けて行う。"""
         try:
-            return run(ReadControl(deadline=time.monotonic() + PARSE_TIMEOUT_SECONDS))
+            return run(ReadControl(deadline=time.monotonic() + PREVIEW_WAIT_SECONDS))
         except ChatAttachmentError:
             raise
         except (AttachmentReadStopped, RuntimeError) as exc:  # 待つ時間切れ・外からの停止
-            raise ChatAttachmentError(
-                503,
-                "添付ファイルを表示できませんでした。しばらくしてからもう一度お試しください。",
-                code="CHAT_ATTACHMENT_PREVIEW_BUSY",
-                retryable=True,
-            ) from exc
+            raise _busy() from exc

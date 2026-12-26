@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { ChatAnswer, ChatTurn, type ChatAttachmentItem } from "@production-ready/ui";
+import { ChatAnswer, ChatTurn } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
@@ -244,20 +244,17 @@ export function useChatRequirementFlow({
 export function ChatRequirementTurn({
   flow,
   canExecuteSql,
-  attachments,
   readsAttachments,
 }: {
   flow: ChatRequirementFlow;
   canExecuteSql: boolean;
-  /** この質問に添付したファイル。 */
-  attachments?: ChatAttachmentItem[];
   /** 会話の前の質問に添付がある（確認の前に続けて読む）。 */
   readsAttachments?: boolean;
 }) {
   const { check } = flow;
   const jobId = check?.request.client_job_id ?? "";
   // 添付の画像を読む間は、読めた数を出す（#7123。確認の応答の前なので、質問の ID の処理の経過を読む）。
-  const reading = Boolean(flow.running && jobId && !check?.sessionId && (readsAttachments || attachments?.length));
+  const reading = Boolean(flow.running && jobId && !check?.sessionId && (readsAttachments || check?.request.attachment_ids?.length));
   const progress = useNl2SqlTraceProgress({
     targetId: jobId,
     path: reading ? querySessionProgressPath(jobId) : null,
@@ -271,7 +268,7 @@ export function ChatRequirementTurn({
   return (
     <ChatTurn
       question={check.request.question}
-      questionAttachments={attachments}
+      questionAttachments={check.attachments}
       attachmentsLabel={t("chat.attachments.list")}
       testId="sql-chat-requirement-turn"
     >

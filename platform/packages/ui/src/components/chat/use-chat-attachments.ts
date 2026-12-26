@@ -299,6 +299,7 @@ export function useChatComposerAttachments(
   // 会話の添付が残っているか（ID ごと。確かめていないものは入れない）。
   const [available, setAvailable] = useState<ReadonlyMap<string, boolean>>(new Map());
   const sentIds = [...new Set(sent.map((reference) => reference.attachment_id))];
+  const savedIds = readOnly ? "" : sentIds.join(",");
   const unchecked = sentIds.filter((id) => !available.has(id)).join(",");
   useEffect(() => {
     if (!conversationId || !unchecked) return;
@@ -323,13 +324,13 @@ export function useChatComposerAttachments(
     () => ({
       api,
       unavailableIds,
-      canRemove: !readOnly,
+      removableIds: new Set(savedIds.split(",")),
       remove: async (attachmentId) => {
         await removeAttachment(attachmentId);
         setAvailable((current) => new Map(current).set(attachmentId, false));
       },
     }),
-    [api, unavailableIds, readOnly, removeAttachment]
+    [api, unavailableIds, savedIds, removeAttachment]
   );
 
   const textsRef = useRef(texts);

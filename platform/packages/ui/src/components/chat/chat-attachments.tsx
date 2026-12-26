@@ -100,7 +100,6 @@ export function ChatAttachmentList({
   const actions = useChatAttachmentActions();
   const listRef = useRef<HTMLUListElement>(null);
   if (items.length === 0) return null;
-  const removeSent = actions?.remove;
   return (
     <ul
       ref={listRef}
@@ -118,9 +117,9 @@ export function ChatAttachmentList({
         const canOpen = Boolean(actions && attachmentId && !unavailable);
         const removeItem = onRemove
           ? () => onRemove(item.id)
-          : removeSent && attachmentId && canOpen
+          : actions && attachmentId && canOpen && actions.removableIds.has(attachmentId)
             ? () =>
-                void removeSent(attachmentId, item.fileName).then((removed) => {
+                void actions.remove(attachmentId, item.fileName).then((removed) => {
                   if (removed) listRef.current?.focus();
                 })
             : undefined;

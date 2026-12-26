@@ -6,6 +6,8 @@
 // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
+import type { ChatAttachmentItem } from "@production-ready/ui";
+
 import type { QuerySessionCreateRequest } from "./ontology/types";
 import type { Nl2SqlEngine } from "./types";
 
@@ -32,6 +34,8 @@ export interface ChatRequirementCheck {
   sentAtMs: number;
   /** 作った回答前の確認の session（作成の応答の前は空）。 */
   sessionId: string;
+  /** 質問に添付したファイルの表示（再読込・もう一度確認の後も出す。送る ID は `request.attachment_ids`）。 */
+  attachments?: ChatAttachmentItem[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,6 +43,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const ENGINES: readonly Nl2SqlEngine[] = ["select_ai", "select_ai_agent", "enterprise_ai_direct"];
+
+function isAttachmentItem(value: unknown): value is ChatAttachmentItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.fileName === "string" &&
+    typeof value.sizeBytes === "number"
+  );
+}
 
 /** 作業状態から戻した値を検査する（古い形・壊れた値は捨てる）。 */
 export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck | null {
@@ -71,6 +84,9 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
     },
     sentAtMs: value.sentAtMs,
     sessionId: value.sessionId,
+    ...(Array.isArray(value.attachments) && value.attachments.every(isAttachmentItem)
+      ? { attachments: value.attachments }
+      : {}),
   };
 }
 
