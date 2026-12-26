@@ -31,7 +31,7 @@ import {
   Disclosure,
   EmptyState,
   MessageText,
-  ProcessFailureNotice,
+  processFailureBannerItem,
   SearchableSelectField,
   SelectField,
   SqlSafetyBadge,
@@ -48,6 +48,7 @@ import {
   type ChatAttachmentItem,
   type OptimisticChatMessage,
   CombinedBanner,
+  type CombinedBannerItem,
 } from "@production-ready/ui";
 import {
   useWorkspaceActive,
@@ -1074,11 +1075,22 @@ function SqlChatTurn({
       result.generated_sql.trim(),
   );
   const executed = Boolean(execution.data || turn.last_execution);
+  // 失敗は 3 製品共通の失敗のカード（止まった段・原因・次の操作・「詳細」。#2342）。
+  const endNotice: CombinedBannerItem | null = !turn.error_message
+    ? null
+    : turn.error_code === "JOB_CANCELLED"
+      ? { id: "cancelled", severity: "info", children: t("chat.cancelled") }
+      : processFailureBannerItem({
+          failure: chatJobFailure(turn, progressSteps),
+          labels: processFailureLabels(),
+          testId: "sql-chat-turn-failure",
+        });
   // 同じ回答の案内は 1 つの枠にまとめる（messaging.md §3.4.3。#5192）。
   const answerNotices = (
     <CombinedBanner
       testId="sql-chat-turn-notice"
       items={[
+        endNotice,
         result?.guardrail_warnings?.length
           ? {
               id: "guardrail",
@@ -1149,17 +1161,8 @@ function SqlChatTurn({
             />
           )}
       </>}>
-          {turn.error_message && turn.error_code === "JOB_CANCELLED" ? (
-            <Banner severity="info">{t("chat.cancelled")}</Banner>
-          ) : turn.error_message ? (
-            // 失敗は 3 製品共通の失敗のカード（止まった段・原因・次の操作・「詳細」。#2342）。進めない理由を先に
-            // 読めるよう、処理の経過の直下（SQL・説明・結果の上）に 1 つだけ出す。
-            <ProcessFailureNotice
-              failure={chatJobFailure(turn, progressSteps)}
-              labels={processFailureLabels()}
-              testId="sql-chat-turn-failure"
-            />
-          ) : null}
+          {/* 失敗・停止は進めない理由を先に読めるよう、処理の経過の直下（SQL・説明・結果の上）に出す。 */}
+          {endNotice ? answerNotices : null}
           {turn.requirement_question ? (
             // 回答前の確認で確かめた質問の文（#1442）。生成はこの文と構造化した要件で行った（回答の根拠なので SQL の前）。
             <Disclosure
@@ -1224,13 +1227,13 @@ function SqlChatTurn({
                 />
               ) : null}
               {/* 回答の案内（安全チェックの注意・回答の警告・コピーの失敗）は回答の 1 つの枠で、SQL と結果の後・回答の注意書きの前。 */}
-              {answerNotices}
+              {endNotice ? null : answerNotices}
               {/* 回答の注意書きは SQL と結果の後（3 製品共通の AnswerNotice。#2405）。 */}
               {turn.status === "done" ? (
                 <AnswerNotice notice={result.notice} label={t("answer.notice.label")} />
               ) : null}
             </>
-          ) : (
+          ) : endNotice ? null : (
             answerNotices
           )}
       </ChatAnswer>

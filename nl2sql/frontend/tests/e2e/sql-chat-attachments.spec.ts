@@ -31,7 +31,10 @@ const LIMITS = {
 };
 const attachmentRef = { attachment_id: "att-1", file_name: "照合表.csv", kind: "csv", size_bytes: 40 };
 
-async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean; createDelayMs?: number }) {
+async function setup(
+  page: Page,
+  { enabled, createDelayMs, failed }: { enabled: boolean; createDelayMs?: number; failed?: boolean },
+) {
   await mockDatabaseGateReady(page);
   const requirement = await mockChatRequirement(page, { createDelayMs });
   const requests: Record<string, unknown>[] = [];
@@ -84,7 +87,8 @@ async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean;
       job_id: `chat-${requests.length}`,
       question: body.question,
       engine: body.engine,
-      status: "done",
+      status: failed ? "error" : "done",
+      ...(failed ? { error_code: "NL2SQL_FAILED", error_message: "SQL を作れませんでした。" } : {}),
       created_at: now,
       steps: [],
       // backend は送った attachment_ids から、添付の名前を残す。
@@ -92,7 +96,7 @@ async function setup(page: Page, { enabled, createDelayMs }: { enabled: boolean;
       attachment_notices: Array.isArray(body.attachment_ids)
         ? [{ attachment_id: "att-1", file_name: attachmentRef.file_name, code: "partial", pages: [] }]
         : [],
-      result: {
+      result: failed ? null : {
         generated_sql: 'SELECT s.ID FROM APP.SALES s JOIN ATTACHMENT_1 a ON a."注文 ID" = s.ID',
         original_question: body.question,
         explanation: "添付の表と売上を照合します。",
@@ -186,6 +190,24 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     await expect(turn).toContainText("添付ファイルの画像を読み取っています 3 / 20 か所");
     await confirmChatRequirement(page);
     await expect.poll(() => state.requests.length).toBe(1);
+  });
+
+  test("失敗の案内と添付の知らせを、1 つの枠にまとめる (#7123)", async ({ page }) => {
+    await setup(page, { enabled: true, failed: true });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await chooseSelectFieldOption(
+      page.getByRole("combobox", { name: "生成方法", exact: true }),
+      "enterprise_ai_direct",
+    );
+    await page.getByRole("textbox", { name: "質問", exact: true }).fill("添付の注文が売上にあるか照合して");
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    const frame = page.getByTestId("sql-chat-turn").locator(".pr-message-text[data-surface-tint]");
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toContainText("SQL を作れませんでした。");
+    await expect(frame).toContainText("照合表.csv: 質問に関係する箇所だけを使いました。");
   });
 
   test("確認の途中で進むと要求を切断し、サーバーの添付の読み取りを止める (#7123)", async ({ page }) => {
