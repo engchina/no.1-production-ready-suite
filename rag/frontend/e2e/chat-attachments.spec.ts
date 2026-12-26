@@ -218,20 +218,28 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     ]);
   });
 
-  test("質問の保存の前に停止すると、添付を入力欄に戻す (#7241)", async ({ page }) => {
+  for (const { when, path, putBack } of [
+    { when: "送る前に停止すると、添付を入力欄に戻す", path: "**/api/chat/conversations", putBack: true },
+    { when: "送った後に停止すると、添付は会話に残る", path: "**/api/chat/conversations/*/messages/stream", putBack: false },
+  ]) test(`回答の要求を${when} (#7241)`, async ({ page }) => {
     await mockChatWithAttachments(page, { enabled: true });
     // 応答を返さず、送信の途中のままにする。
-    await page.route("**/api/chat/conversations/*/messages/stream", () => undefined);
+    let waiting = false;
+    await page.route(path, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      waiting = true;
+    });
     await page.goto("/chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await page.getByRole("textbox", { name: "質問" }).fill(userMessage.content);
     await page.getByTestId("chat-run-stop").click();
+    await expect.poll(() => waiting).toBe(true);
     await expect(page.getByTestId("chat-attachments-list")).toHaveCount(0);
     await page.getByRole("button", { name: "停止", exact: true }).click();
     await expect(page.getByTestId("chat-stopped")).toBeVisible();
-    await expect(page.getByTestId("chat-attachments-list")).toContainText("売上表.csv");
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(putBack ? 1 : 0);
   });
 
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {
