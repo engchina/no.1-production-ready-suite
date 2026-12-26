@@ -11,7 +11,8 @@
   承認待ち）と、取消・未実行の step は数えない。並列の呼び出しも始めた順で数えるので、完了の順で
   結果は変わらない。
 - Control Plane が自分で呼んだ step（業務ガイドの照合。監査の `authorization` が
-  `control_plane`）と、回答前の確認（`confirmation`）は数えない。
+  `control_plane`）と、回答前の確認（`confirmation`）は数えない。作業ではない呼び出し（手順の
+  一覧。`is_work_call`。#7266）も数えない（それだけを続ける Run はモデルの呼び出しの上限で止まる）。
 - 承認待ち・承認が要るための未実行・ツール権限の拒否・予算の超過は数えない（それぞれの仕組みで
   止まる）。
 
@@ -41,6 +42,7 @@ from typing import Any, Literal
 
 from app.features.agent.data_scope import DATA_SCOPE_VIOLATION_CODE
 from app.features.agent.support_task import BUDGET_EXCEEDED_CODE
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tools import ToolPolicyDecision, ToolResult
 
@@ -193,7 +195,9 @@ def _scan(steps: Iterable[Any]) -> _Scan:
     scan = _Scan(tools={}, repeats={}, by_step={})
     for step in steps:
         call, result = getattr(step, "tool_call", None), getattr(step, "tool_result", None)
-        if call is None or result is None or str(step.status) not in _FINISHED_STATUSES:
+        if not is_work_call(call) or result is None:
+            continue
+        if str(step.status) not in _FINISHED_STATUSES:
             continue
         if result.audit_metadata.get("authorization") in _NOT_MODEL_CALLS:
             continue

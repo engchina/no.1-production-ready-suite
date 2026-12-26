@@ -3,7 +3,7 @@
 - 手順の名前の並びだけを受け取り、状態は受け取らない。件数・文字数は引数の誤りにする。
 - 宣言したスキルを持つ業務 Agent の Run にだけ渡る。
 - 作業として数えない: 処理の経過の行・予算・回答の経路・根拠の判定・ツールの失敗・会話の履歴・
-  MCP の `tools_used`・品質評価・同じ応答の後ろの呼び出しの実行。
+  MCP の `tools_used`・品質評価・進展の無い呼び出しの判定・同じ応答の後ろの呼び出しの実行。
 
 モデルは SDK の `ScriptedModel`、保存先は memory。値は合成。外部への通信はしない。
 """
@@ -61,6 +61,7 @@ from app.features.agent.task_steps import (
 )
 from app.features.agent.tool_arguments import INVALID_ARGUMENTS_CODE
 from app.features.agent.tool_grounding import grounding_attempted, grounding_tools
+from app.features.agent.tool_loop_guard import ARGUMENT_ERROR_LIMIT, REPEAT_LIMIT
 from app.features.agent.tools import (
     ToolCall,
     ToolDefinition,
@@ -71,6 +72,7 @@ from app.features.agent.tools import (
     ToolResult,
     tool_registry,
 )
+from app.settings import get_settings
 
 READ = "test7266_read"
 SKILL_ID = "test7266-skill"
@@ -219,6 +221,11 @@ def _progress(run: RunState) -> str:
     return json.dumps([(step.kind, step.params) for step in steps], ensure_ascii=False)
 
 
+def _failure_code(run: RunState) -> str | None:
+    failed = [event for event in run.events if event.type == "runtime.failed"]
+    return str(failed[-1].payload.get("error_code")) if failed else None
+
+
 @pytest.mark.usefixtures("agent")
 def test_the_list_stays_on_the_run_and_is_not_work(monkeypatch: MonkeyPatch) -> None:
     """記録は step の引数だけ。"""
@@ -302,6 +309,32 @@ def test_evaluation_does_not_count_the_list(monkeypatch: MonkeyPatch) -> None:
 
     [result] = evaluation_store.get(job.id).results
     assert (result.tool_calls, result.executed_tool_calls) == ([READ], [READ])
+
+
+@pytest.mark.usefixtures("agent")
+@pytest.mark.parametrize(
+    ("count", "times"),
+    [(2, REPEAT_LIMIT), (1, ARGUMENT_ERROR_LIMIT)],
+    ids=["same-list", "rejected"],
+)
+def test_rewriting_the_list_does_not_end_a_run_that_works(
+    monkeypatch: MonkeyPatch, count: int, times: int
+) -> None:
+    """間に作業が進んでいれば、同じ一覧・拒否された一覧が続いても Run を失敗にしない。"""
+    turns = [[_write(f"plan-{n}", count), _read(f"read-{n}", n)] for n in range(times)]
+    run = _run(monkeypatch, *turns, [assistant_message("合成の回答です。")])
+
+    assert run.status == RunStatus.COMPLETED, _failure_code(run)
+
+
+@pytest.mark.usefixtures("agent")
+def test_only_writing_the_list_stops_at_the_turn_limit(monkeypatch: MonkeyPatch) -> None:
+    """一覧だけを書き続ける Run は、モデルの呼び出しの回数の上限で終わる。"""
+    monkeypatch.setattr(get_settings(), "agent_max_tool_calls_per_run", REPEAT_LIMIT + 2)
+    run = _run(monkeypatch, *[[_write(f"plan-{n}")] for n in range(REPEAT_LIMIT + 10)])
+
+    assert (run.status, _failure_code(run)) == (RunStatus.FAILED, "runtime.max_turns_exceeded")
+    assert len(run.steps) == REPEAT_LIMIT + 3
 
 
 # ---- 数えない（step からの判定） -------------------------------------------------------------
