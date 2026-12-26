@@ -62,21 +62,53 @@ async function renderPage(api: ChatAttachmentSettingsApi) {
 const toggle = () => host.querySelector<HTMLButtonElement>('[data-testid="chat-attachments-enabled"]')!;
 
 describe("ChatAttachmentSettingsPage", () => {
-  it("準備中（#5103）は保存済みの値に関わらず OFF のまま操作させず、保存を出さない", async () => {
+  it("既定の無効と上限を出し、有効にして保存する", async () => {
     const update = vi.fn(async ({ enabled }: { enabled: boolean }) => settings({ enabled }));
-    await renderPage({ get: async () => settings({ enabled: true }), update });
+    await renderPage({ get: async () => settings(), update });
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(toggle().disabled).toBe(true);
-    expect(host.querySelector("[data-roadmap-badge]")?.textContent).toContain("準備中（ロードマップ）");
-    expect(host.textContent).toContain("準備中のため、有効にできません。");
-    expect(host.querySelector('button[type="submit"]')).toBeNull();
     const limits = host.querySelector('[data-testid="chat-attachments-limits"]')!.textContent ?? "";
     expect(limits).toContain("50 MB");
     expect(limits).toContain("5 件");
     expect(limits).toContain("最後に使ってから 24 時間");
     await act(async () => toggle().click());
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(update).toHaveBeenCalledWith({ enabled: true });
+  });
+
+  it("保存済みの有効は ON で出し、OFF にして保存できる。変更を破棄すると保存済みに戻す", async () => {
+    const update = vi.fn(async ({ enabled }: { enabled: boolean }) => settings({ enabled }));
+    await renderPage({ get: async () => settings({ enabled: true }), update });
+    const button = (name: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === name)!;
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(button("保存").getAttribute("aria-disabled") === "true" || button("保存").disabled).toBe(true);
+    await act(async () => toggle().click());
+    await act(async () => button("変更を破棄").click());
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle().click());
+    await act(async () => button("保存").click());
+    await flush();
+    expect(update).toHaveBeenCalledWith({ enabled: false });
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("保存に失敗したら文を出し、選んだ値を残す", async () => {
+    await renderPage({
+      get: async () => settings(),
+      update: async () => {
+        throw new Error("x");
+      },
+    });
+    await act(async () => toggle().click());
+    await act(async () => {
+      host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(host.textContent).toContain("チャットの添付の設定の保存に失敗しました。");
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 
   it("ナビの項目は運用設定の Paperclip", () => {
