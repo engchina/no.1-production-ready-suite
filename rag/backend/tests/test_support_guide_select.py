@@ -217,9 +217,9 @@ async def test_send_uses_the_selection_and_reselects_when_the_guide_changed(
         interactive=True,
         guide_selection=selection,
     )
-    assert settings.rag_support_guide["guide_id"] == "g-grant"
-    assert settings.rag_support_guide["decision"] == "answer"
-    assert [step["id"] for step in settings.rag_support_guide["step_plan"]] == ["s1", "s2", "s3"]
+    used: Any = settings.rag_support_guide
+    assert (used["guide_id"], used["decision"]) == ("g-grant", "answer")
+    assert [step["id"] for step in used["step_plan"]] == ["s1", "s2", "s3"]
     assert model.contexts == []
 
     _, settings, _, _ = await search_route._resolve_query_context(

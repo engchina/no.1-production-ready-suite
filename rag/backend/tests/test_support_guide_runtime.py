@@ -110,7 +110,7 @@ def _two_questions() -> SupportGuideContent:
 def test_same_question_is_or_and_different_questions_are_and(
     answers: dict[str, str], applies: bool | None
 ) -> None:
-    match = _match(_two_questions(), **answers)
+    match = _match(_two_questions(), interactive=False, **answers)
     assert match.applies(match.content.steps[0]) is True
     assert match.applies(match.content.steps[1]) is applies
     assert [step.id for step, _ in match.steps] == (
