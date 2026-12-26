@@ -506,11 +506,12 @@ def test_ingestion_job_overall_timeout_allows_up_to_seven_days() -> None:
 
 
 def test_parser_adapter_default_is_docling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既定 backend は Docling(#286)。既定エンジンの flag だけ有効で、他の adapter は無効。"""
+    """既定 backend は Docling(#286)。Excel・CSV の既定が使う構造化レコード JSONL も有効(#7269)。"""
     for key in (
         "RAG_PARSER_ADAPTER_BACKEND",
         "RAG_PARSER_DOCLING_ENABLED",
         "RAG_PARSER_UNSTRUCTURED_ENABLED",
+        "RAG_PARSER_STRUCTURED_RECORDS_JSONL_ENABLED",
         "RAG_PARSER_DOTS_OCR_ENABLED",
     ):
         monkeypatch.delenv(key, raising=False)
@@ -520,6 +521,7 @@ def test_parser_adapter_default_is_docling(monkeypatch: pytest.MonkeyPatch) -> N
     assert settings.rag_parser_adapter_backend == "docling"
     assert settings.rag_parser_docling_enabled is True
     assert settings.rag_parser_unstructured_enabled is False
+    assert settings.rag_parser_structured_records_jsonl_enabled is True
     assert settings.rag_parser_dots_ocr_enabled is False
     # auto(旧既定)は既定 docling へ。local_partition は baseline 値 local へ。
     # local は正規化せず baseline 値として残す(runtime は ingestion で既定エンジンへマップ)。
