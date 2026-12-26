@@ -245,7 +245,9 @@ async def test_personal_knowledge_base_is_added_last(
 
 @pytest.mark.usefixtures("_real_usage")
 @pytest.mark.parametrize(
-    "personal", [NO_PERSONAL_SCOPE, PersonalScope(all_owners=True)], ids=["評価など", "閲覧の範囲"]
+    "personal",
+    [NO_PERSONAL_SCOPE, PersonalScope(all_owners=True)],
+    ids=["評価などの CLI", "取り込みと system_admin の閲覧"],
 )
 async def test_routes_without_an_owner_do_not_add_personal_documents(
     personal: PersonalScope,
@@ -268,10 +270,10 @@ async def test_answer_from_personal_documents_is_not_copied_to_shared_data(
     class Oracle:
         used = True
 
-        async def get_answer_record(self, _trace_id: str) -> dict[str, Any]:
-            return {"diagnostics_json": {"personal_documents": self.used}}
+        async def feedback_used_personal_documents(self, _feedback_id: str) -> bool:
+            return self.used
 
-    detail = type("Detail", (), {"target_type": "answer", "trace_id": "t"})()
+    detail = type("Detail", (), {"target_type": "answer", "feedback_id": "f"})()
 
     async def scoped(*_: object) -> Any:
         return detail

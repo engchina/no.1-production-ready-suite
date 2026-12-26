@@ -444,6 +444,7 @@ class RagPipeline:
         answer_notice: AnswerNoticeSource | None = None,
         attachment_conversation_id: str | None = None,
         history_question_prepared: bool = False,
+        history_used_personal_documents: bool = False,
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
         flow: AnswerFlow = BASIC_FLOW,
@@ -472,6 +473,8 @@ class RagPipeline:
         # チャットの会話（#2517）。会話の添付の節・行を、質問の根拠の候補として検索の結果に足す。
         self._attachment_conversation_id = attachment_conversation_id
         self._history_question_prepared = history_question_prepared
+        # 会話の前の往復が、個人用の資料も検索したか（#7274）。
+        self._history_used_personal_documents = history_used_personal_documents
         self._prepared_history_rewrite = (
             prepared_history_rewrite if history_question_prepared else None
         )
@@ -927,8 +930,9 @@ class RagPipeline:
             if guide and request.generate_answer:
                 apply_guide_to_diagnostics(outcome.diagnostics, guide)
         outcome = replace(outcome, citations=await self._mark_personal(outcome.citations))
-        if personal_documents_in_scope():
-            # 本人の個人用の資料も検索した回答（#7274）。回答の記録の見え方にも使う。
+        if personal_documents_in_scope() or self._history_used_personal_documents:
+            # 個人用の資料の内容が入り得る回答（#7274）。今回は検索しなくても、会話の履歴を通して
+            # 質問の補完と回答に入る。回答の記録の見え方と、共通の資料への反映を止める判定に使う。
             outcome.diagnostics[PERSONAL_DOCUMENTS_KEY] = True
         profile_revision = self._settings.rag_search_answer_profile_revision
         if profile_revision:

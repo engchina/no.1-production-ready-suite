@@ -338,6 +338,61 @@ UNSCOPED_SQL = [
     "clients/section_revision_store.py:_lock_document",
     "clients/wiki_graph_index.py:index_document",
     "clients/wiki_reference_index.py:index_references",
+    "clients/chunk_carryover_store.py:chunk_set_diff",
+    "clients/chunk_set_retention_store.py:_derived_paths",
+    "clients/chunk_set_version_store.py:_ACTIVE_JOB_SQL",
+    "clients/chunk_set_version_store.py:_held_candidate",
+    "clients/chunk_set_version_store.py:_point_recipe_at",
+    "clients/chunk_set_version_store.py:_remove_candidate",
+    "clients/chunk_set_version_store.py:_restore_switch",
+    "clients/chunk_set_version_store.py:_write_metrics",
+    "clients/chunk_set_version_store.py:activate_version",
+    "clients/chunk_set_version_store.py:hold_candidate",
+    "clients/chunk_set_version_store.py:remove_discarded",
+    "clients/document_summary_store.py:targets",
+    "clients/extraction_revision_store.py:SERVED_EXTRACTIONS_OF_RECIPE_SQL",
+    "clients/extraction_revision_store.py:_used_extraction_ids",
+    "clients/extraction_revision_store.py:commit_extraction_revision",
+    "clients/oracle.py:_create_ingestion_job_with_oracle",
+    "clients/oracle.py:_delete_chunk_set_outputs",
+    "clients/oracle.py:_delete_unpublished_chunk_sets",
+    "clients/oracle.py:_lock_recipe_at_base",
+    "clients/oracle.py:_lock_recipe_for_review_change",
+    "clients/oracle.py:_reset_document_chunk_outputs_with_oracle",
+    "clients/oracle.py:_reset_document_index_outputs_with_oracle",
+    "clients/oracle.py:_reset_document_ingestion_outputs_with_oracle",
+    "clients/oracle.py:_update_document_status_with_oracle",
+    "clients/oracle.py:activate_recipe_chunk_set",
+    "clients/oracle.py:change_document_categories",
+    "clients/oracle.py:chunk_set_extraction_recipe_ids",
+    "clients/oracle.py:chunk_set_source_derivation",
+    "clients/oracle.py:clone_recipe_chunk_set_chunks",
+    "clients/oracle.py:create_document_recipe",
+    "clients/oracle.py:delete_document_rows",
+    "clients/oracle.py:discard_recipe_candidate_chunk_set",
+    "clients/oracle.py:document_extraction_recipe_subset",
+    "clients/oracle.py:document_has_served_output",
+    "clients/oracle.py:extraction_source_derivation",
+    "clients/oracle.py:get_chunk_set",
+    "clients/oracle.py:get_document_extraction_artifact",
+    "clients/oracle.py:get_document_sections",
+    "clients/oracle.py:get_latest_recipe_chunk_set",
+    "clients/oracle.py:list_chunk_set_chunk_window",
+    "clients/oracle.py:list_document_chunk_sets",
+    "clients/oracle.py:mark_chunk_set_chunked",
+    "clients/oracle.py:mark_chunk_set_indexed",
+    "clients/oracle.py:recipe_version_exists",
+    "clients/oracle.py:record_ingestion_startup_failure",
+    "clients/oracle.py:served_extraction_ids",
+    "clients/oracle.py:update_document_recipe_config",
+    "clients/oracle.py:update_document_recipe_status",
+    "clients/oracle_bulk_ingestion_store.py:_insert_queued_jobs",
+    "clients/oracle_bulk_ingestion_store.py:_job_state_query",
+    "clients/recipe_version_log.py:INSERT_RECIPE_VERSION_LOG_SQL",
+    "clients/section_revision_store.py:_current_row",
+    "clients/section_revision_store.py:_write_current_row",
+    "clients/section_revision_store.py:commit_section_reset",
+    "clients/wiki_store.py:enqueue",
     # 検索の条件（`where_sql`。共通の条件を含む）を引数で受け取るか、結果を範囲で確かめる
     "clients/entity_store.py:_attribute_hop_links",
     "clients/entity_store.py:_label_evidence",
@@ -346,6 +401,26 @@ UNSCOPED_SQL = [
     "clients/oracle.py:_keyword_search_sql",
     "clients/oracle.py:_native_exact_vector_statement",
     "clients/oracle.py:_oracle_document_knowledge_base_scope_predicates",
+    "clients/entity_store.py:_visible_document_ids",
+    "clients/oracle.py:_ACTIVE_CHUNK_PREFILTER_SQL",
+    "clients/oracle.py:_DOCUMENT_LIST_COLUMNS_SQL",
+    "clients/oracle.py:_DOCUMENT_LIST_QUEUED_PHASE_SQL",
+    "clients/oracle.py:_DOCUMENT_LIST_STATUS_SQL",
+    "clients/oracle.py:_DOCUMENT_LIST_UPDATED_AT_SQL",
+    "clients/oracle.py:_DUPLICATE_HAS_OWN_INDEX_SQL",
+    "clients/oracle.py:_NATIVE_SCOPE_JOINS",
+    "clients/oracle.py:_extraction_field_where",
+    "clients/oracle.py:_language_pack_status_sql",
+    "clients/oracle.py:_oracle_membership_access_predicate_sql",
+    "clients/oracle.py:_oracle_retrieval_clauses",
+    "clients/oracle.py:_oracle_retrieval_where",
+    "clients/oracle.py:_read_native_scope",
+    "clients/oracle.py:_vector_search_sql",
+    "clients/oracle.py:chunk_set_first_page_contexts",
+    "clients/oracle.py:document_reading_index",
+    "clients/oracle.py:evaluation_corpus_rows",
+    "clients/section_map_store.py:chunk_set_ids_with_prefix",
+    "clients/section_map_store.py:readable_chunk_set",
     # 共通の条件を含む `wiki_scope` / `graph_scope` を使うか、その結果の中だけを読む
     "clients/wiki_graph_store.py:_document_scope",
     "clients/wiki_graph_store.py:_reference_targets",
@@ -356,27 +431,53 @@ UNSCOPED_SQL = [
     "clients/wiki_store.py:read_sources",
     "clients/wiki_store.py:revision_fingerprint",
     "clients/wiki_store.py:source_units",
+    "clients/wiki_store.py:WIKI_PAGE_FROM",
+    "clients/wiki_store.py:WIKI_SCOPED_FROM",
+    "clients/wiki_store.py:_CURRENT_SETS_SQL",
+    "clients/wiki_store.py:wiki_scope",
     # 範囲の中のナレッジベースのグラフだけを扱う（個人用のナレッジベースにはグラフが無い）
     "clients/graph_delete.py:delete_graph",
     "clients/graph_expiration.py:expire",
     "clients/graph_expiration.py:pending",
     "clients/graph_limits.py:inputs",
     "clients/graph_publication.py:_review_scope",
+    "clients/graph_build_inputs.py:load_graph_inputs",
+    "clients/graph_retention.py:_TABLES",
     # 分類の改名・削除（個人用の資料に分類は無い）
     "clients/document_category_store.py:delete",
     "clients/document_category_store.py:rename",
+    # 取り込みの worker が、個人用を含む全部の job・保持期限の切れた版を扱う（内容を返さない）
+    "clients/chunk_set_retention_store.py:due_recipe_ids",
+    "clients/oracle.py:_claim_ingestion_job_with_oracle",
+    "clients/oracle.py:_heartbeat_ingestion_jobs_with_oracle",
+    "clients/oracle.py:_raise_if_job_fence_lost",
+    "clients/oracle.py:_update_ingestion_job_progress_with_oracle",
+    "clients/oracle.py:ingestion_dispatch_key_sql",
+    "clients/oracle.py:pin_ingestion_job_language_pack",
+    "clients/oracle.py:save_ingestion_attempt_receipt",
+    # 回答の記録（書き込み・持ち主の hash だけの照合・保持期限の削除・見える範囲を確かめた後の更新）
+    "clients/oracle.py:_write_answer_record",
+    "clients/oracle.py:answer_owner_for_feedback",
+    "clients/oracle.py:purge_answer_records",
+    "clients/oracle.py:save_answer_evaluation",
     # schema の DDL・起動時の処理・運用の CLI（利用者の要求では動かない）
     "clients/entity_store.py:list_rebuild_targets",
+    "clients/entity_store.py:extraction_title_texts",
     "clients/native_hybrid_schema.py:chunk_embedding_trigger_sql",
+    "clients/native_hybrid_schema.py:_NATIVE_SCOPE_TRIGGER_SQL",
     "clients/native_hybrid_schema.py:native_hybrid_migration_sql",
     "clients/native_hybrid_schema.py:native_hybrid_missing_scope_migration_sql",
     "clients/native_hybrid_schema.py:native_hybrid_scope_migration_sql",
     "clients/oracle.py:_ensure_default_knowledge_base",
     "clients/oracle.py:list_document_classifications_for_normalization",
     "clients/oracle.py:update_document_classification_for_normalization",
+    "clients/section_map_store.py:indexed_document_ids",
     "rag/oracle_schema.py:chunk_embeddings_migration_sql",
+    "rag/oracle_schema.py:cited_evidence_migration_sql",
     "rag/oracle_schema.py:remove_raptor_sql",
     "rag/oracle_schema.py:restore_document_classification_migration_sql",
+    "rag/search_answer_profile_migration.py:rename_sql",
+    "rag/system_schema.py:_assert_no_active_jobs",
     "rag/variant_backfill_cli.py:variant_backfill_checks",
     "rag/vector_recall_cli.py:cleanup",
     "rag/vector_recall_cli.py:foreign_documents",
@@ -546,25 +647,60 @@ def test_business_agent_scope_drops_personal_documents() -> None:
 
 # ---- 範囲の条件を呼ばない SQL ----
 
+# 資料の内容か名前を持つ表。回答の記録は `_answer_record_scope_sql` が見え方を決める。
 _TABLES = re.compile(
     r"\b(?:FROM|JOIN|UPDATE)\s+"
-    r"(?:rag_documents|rag_knowledge_bases|rag_document_knowledge_bases|rag_chunks)\b",
+    r"(?:rag_documents|rag_knowledge_bases|rag_document_knowledge_bases|rag_chunks"
+    r"|rag_document_recipes|rag_chunk_sets|rag_document_extractions|rag_document_sections"
+    r"|rag_ingestion_jobs|rag_answer_records)\b",
     re.IGNORECASE,
 )
 _PREDICATE = re.compile(
     r"_oracle_(?:access_predicate|knowledge_base_access|membership_access|personal_predicate"
     r"|document_where|knowledge_base_where|retrieval_where|retrieval_clauses)"
-    r"|_version_read_where|access_predicate|owner_user_uuid"
+    r"|_answer_record_(?:scope|list_where)|_version_read_where|access_predicate|owner_user_uuid"
 )
+# 関数の中で先に組み立てた条件を差し込む所（`{where_sql}` など）。
+_INSERTED = re.compile(r"\{\w*(?:access|scope|where|predicate|clauses)\w*\}")
 _APP = Path(__file__).resolve().parents[1] / "app"
 
 
-def _functions(tree: ast.Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+def _definitions(tree: ast.Module) -> Iterator[tuple[str, ast.stmt]]:
+    """module と class の直下の、関数と SQL の定数。"""
     for node in tree.body:
-        members = node.body if isinstance(node, ast.ClassDef) else [node]
-        for member in members:
+        for member in node.body if isinstance(node, ast.ClassDef) else [node]:
             if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef):
-                yield member
+                yield member.name, member
+            elif isinstance(member, ast.Assign | ast.AnnAssign):
+                target = member.targets[0] if isinstance(member, ast.Assign) else member.target
+                yield ast.unparse(target), member
+
+
+def _reads_tables(node: ast.AST) -> bool:
+    return any(
+        isinstance(item, ast.Constant)
+        and isinstance(item.value, str)
+        and _TABLES.search(item.value) is not None
+        for item in ast.walk(node)
+    )
+
+
+def _is_unscoped(source: str, node: ast.stmt) -> bool:
+    """条件をどこにも書いていないか、条件の無い SQL の文が 1 つでもある。"""
+    if not _reads_tables(node):
+        return False
+    if not _PREDICATE.search(ast.get_source_segment(source, node) or ""):
+        return True
+    for statement in ast.walk(node):
+        if (
+            isinstance(statement, ast.stmt)
+            and not any(isinstance(item, ast.stmt) for item in ast.iter_child_nodes(statement))
+            and _reads_tables(statement)
+        ):
+            text = ast.get_source_segment(source, statement) or ""
+            if not _PREDICATE.search(text) and not _INSERTED.search(text):
+                return True
+    return False
 
 
 def _unscoped_sql() -> set[str]:
@@ -573,16 +709,9 @@ def _unscoped_sql() -> set[str]:
         source = path.read_text()
         if "rag_" not in source:
             continue
-        for function in _functions(ast.parse(source)):
-            texts = [
-                node.value
-                for node in ast.walk(function)
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)
-            ]
-            if not any(_TABLES.search(text) for text in texts):
-                continue
-            if not _PREDICATE.search(ast.get_source_segment(source, function) or ""):
-                found.add(f"{path.relative_to(_APP)}:{function.name}")
+        for name, node in _definitions(ast.parse(source)):
+            if _is_unscoped(source, node):
+                found.add(f"{path.relative_to(_APP)}:{name}")
     return found
 
 

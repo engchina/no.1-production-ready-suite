@@ -232,7 +232,7 @@
     },
     {
       "name": "citation_feedback",
-      "sha256": "9893d4830e8aa37604b77abbefb4b29401c7583b103f4f813f446b8f31c58da8",
+      "sha256": "080fe7a1281d9f4b66260e9b5d33292ff338cfd689c5f77024d5bb268ff5e4d3",
       "statement_count": 5,
       "table_name": "rag_citation_feedback"
     },
@@ -279,7 +279,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "c1d2859fc4b45dc4c4cd6130cf7da351a2455da40bfad9228abc2627e44f7503",
+  "sha256": "d1a9986080116842cbb11e60de54fea9db506da204810ad66843c0c627dabc07",
   "statement_count": 170,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

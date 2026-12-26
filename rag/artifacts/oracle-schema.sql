@@ -1390,6 +1390,7 @@ CREATE TABLE rag_citation_feedback (
     reason            VARCHAR2(64),
     comment_hash      CHAR(64),
     comment_chars     NUMBER(10) DEFAULT 0 NOT NULL,
+    personal_documents NUMBER(1),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_citation_feedback_rating_ck
         CHECK (rating IN ('helpful', 'not_helpful')),

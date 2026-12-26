@@ -302,7 +302,7 @@ class _EnteredSystemAccess(Exception):
 
 
 @contextmanager
-def _record_system_access() -> Iterator[None]:
+def _record_system_access(**_: object) -> Iterator[None]:
     raise _EnteredSystemAccess
     yield  # pragma: no cover - 入った時点で止める
 
@@ -470,3 +470,5 @@ async def test_section_rule_refresh_runs_under_system_access(
     assert context.allowed_knowledge_base_ids is None
     assert context.allowed_search_answer_profile_ids is None
     assert context.user_id_hash is None
+    # 個人用の資料の章節も、同じ規則で作り直す（#7274）。
+    assert context.personal.all_owners

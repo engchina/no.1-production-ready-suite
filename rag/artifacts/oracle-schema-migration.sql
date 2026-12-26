@@ -5766,5 +5766,11 @@ BEGIN
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE 'CREATE INDEX rag_documents_owner_idx ON rag_documents (owner_user_uuid)';
     END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'PERSONAL_DOCUMENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (personal_documents NUMBER(1))';
+    END IF;
 END;
 /

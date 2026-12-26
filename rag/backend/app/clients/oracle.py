@@ -7057,6 +7057,7 @@ class OracleClient:
         binds = _citation_feedback_binds(feedback, feedback_id=feedback_id)
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            binds.update(_feedback_personal_binds(connection, str(binds["trace_id"])))
             _execute(
                 connection,
                 """
@@ -7064,15 +7065,19 @@ class OracleClient:
                 ON (f.feedback_id=s.id)
                 WHEN MATCHED THEN UPDATE SET f.rating=:rating, f.reason=:reason,
                     f.comment_hash=:comment_hash, f.comment_chars=:comment_chars,
+                    f.personal_documents=COALESCE(
+                        TO_NUMBER(:personal_documents), f.personal_documents,
+                        :personal_documents_unknown),
                     f.created_at=SYSTIMESTAMP
                 WHEN NOT MATCHED THEN INSERT (
                     feedback_id,trace_id,search_answer_profile_id,target_type,source_surface,
                     document_id,chunk_id,tenant_id_hash,user_id_hash,rating,reason,
-                    comment_hash,comment_chars
+                    comment_hash,comment_chars,personal_documents
                 ) VALUES (:feedback_id,:trace_id,:search_answer_profile_id,
                     :target_type,:source_surface,
                     :document_id,:chunk_id,:tenant_id_hash,:user_id_hash,:rating,:reason,
-                    :comment_hash,:comment_chars)
+                    :comment_hash,:comment_chars,
+                    COALESCE(TO_NUMBER(:personal_documents), :personal_documents_unknown))
             """,
                 binds,
             )
@@ -7108,6 +7113,17 @@ class OracleClient:
             # 同時に届いた最初の票をもう一度 MERGE して既存の行を更新する。
             await self._run_transaction(operation)
         return feedback_id
+
+    async def feedback_used_personal_documents(self, feedback_id: str) -> bool:
+        """評価した回答に、個人用の資料の内容が入り得るか（#7274）。
+
+        列を足す前の評価は NULL（個人用の資料がまだ無い）。
+        """
+        row = await self._fetch_one(
+            "SELECT personal_documents FROM rag_citation_feedback WHERE feedback_id = :feedback_id",
+            {"feedback_id": feedback_id},
+        )
+        return row is not None and _int_value(row.get("personal_documents")) == 1
 
     async def list_current_feedback(self, trace_id: str) -> list[dict[str, object]]:
         """現在の利用者・trace について対象ごとの最新 feedback を返す。"""
@@ -13516,6 +13532,45 @@ def _delete_chunk_set_outputs(
         )
 
 
+def _feedback_personal_binds(
+    connection: OracleConnectionProtocol, trace_id: str
+) -> dict[str, object]:
+    """評価と一緒に残す、回答に個人用の資料の内容が入り得るかの印（#7274）。
+
+    回答の記録・会話・RAG 検索の実行履歴のうち、残っているものから決める。どれも残っていなければ、
+    個人用の資料を登録したことのある人の分だけを「入り得る」にする（登録したことの無い人の
+    回答には入らない）。
+    """
+    row = (
+        _fetch_one(
+            connection,
+            """
+            SELECT
+                (SELECT NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false')
+                 FROM rag_answer_records WHERE trace_id = :trace_id) AS answer_mark,
+                (SELECT MAX(NVL(JSON_VALUE(q.file_scope_json, '$.personal_documents'), 'false'))
+                 FROM rag_messages m
+                 JOIN rag_messages q ON q.conversation_id = m.conversation_id
+                 WHERE m.trace_id = :trace_id AND q.role = 'USER'
+                   AND q.created_at <= m.created_at) AS chat_mark,
+                (SELECT NVL(JSON_VALUE(stages_json, '$.personal_documents'), 'false')
+                 FROM rag_run_history
+                 WHERE run_id = :trace_id AND surface = 'search') AS search_mark,
+                (SELECT COUNT(*) FROM rag_knowledge_bases
+                 WHERE owner_user_uuid = :user_uuid) AS registered
+            FROM dual
+            """,
+            {"trace_id": trace_id, "user_uuid": current_audit_request_context().user_uuid},
+        )
+        or {}
+    )
+    marks = {row.get(name) for name in ("answer_mark", "chat_mark", "search_mark")} - {None}
+    return {
+        "personal_documents": int("true" in marks) if marks else None,
+        "personal_documents_unknown": int(bool(_int_value(row.get("registered")))),
+    }
+
+
 def _citation_feedback_binds(
     feedback: Mapping[str, object],
     *,
@@ -18743,6 +18798,7 @@ CREATE TABLE {table_name} (
     reason            VARCHAR2(64),
     comment_hash      CHAR(64),
     comment_chars     NUMBER(10) DEFAULT 0 NOT NULL,
+    personal_documents NUMBER(1),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_rating_ck
         CHECK (rating IN ('helpful', 'not_helpful')),

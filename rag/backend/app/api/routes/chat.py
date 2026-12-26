@@ -959,6 +959,17 @@ class PreparedChatTurn:
     history_question_prepared: bool = False
     # 送信の前（確認の提案）に済ませた履歴による補完。処理の経過に同じ段として残す（#4794）。
     prepared_history_rewrite: PreparedHistoryRewrite | None = None
+    # この会話の前の質問が、個人用の資料も検索したか（#7274）。
+    history_used_personal_documents: bool = False
+
+
+def _used_personal_documents(messages: list[StoredMessage]) -> bool:
+    """会話の中に、個人用の資料も検索した質問があるか（#7274）。
+
+    前の回答の内容は、履歴・質問の補完・確認の回答・資料を選んだ再検索を通して、後の回答へ何度でも
+    渡る。経路ごとに追わず、会話で一度使ったら、その後の回答をすべて同じに扱う。
+    """
+    return any((item.file_scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True for item in messages)
 
 
 async def _prepare_chat_turn(
@@ -1203,7 +1214,7 @@ async def _prepare_chat_turn(
         question_gate=gate,
     )
     if personal_documents_in_scope():
-        # 使った範囲を質問の記録に残す（#7274）。
+        # 使った範囲を質問の記録に残す（#7274）。画面は、この質問で検索した範囲だけを出す。
         file_scope_record = {**(file_scope_record or {}), PERSONAL_DOCUMENTS_KEY: True}
     if file_scope is None and excluded:
         # 新しく打った質問は通常の入口（登録済みQ&A・業務ガイドを含む）を通し、検索の範囲から
@@ -1272,6 +1283,7 @@ async def _prepare_chat_turn(
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
+        history_used_personal_documents=_used_personal_documents(prior_messages),
         scope=scope,
     )
 
@@ -1336,6 +1348,7 @@ async def _generate_chat_answer(
             attachment_conversation_id=turn.conversation_id,
             history_question_prepared=turn.history_question_prepared,
             prepared_history_rewrite=turn.prepared_history_rewrite,
+            history_used_personal_documents=turn.history_used_personal_documents,
             flow=EXPANDED_FLOW,
         )
         result = await run_answer_with_timeout(

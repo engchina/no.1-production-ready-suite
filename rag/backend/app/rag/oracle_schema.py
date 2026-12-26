@@ -2893,9 +2893,10 @@ END;
 
 
 def personal_documents_migration_sql() -> str:
-    """個人用の資料の持ち主の列と索引を無ければ足す（#7274）。
+    """個人用の資料の持ち主の列と索引、評価した回答の印の列を無ければ足す（#7274）。
 
     列と索引を足すだけでデータは変えない。既存の文書・ナレッジベースは NULL（共通の資料）のまま。
+    既存の評価の印も NULL（個人用の資料がまだ無いときの回答）のまま。
     一意の索引は NULL の行を含まないので、共通のナレッジベースには効かない。
     """
     columns = "\n".join(
@@ -2918,7 +2919,13 @@ def personal_documents_migration_sql() -> str:
     return f"""DECLARE
     v_count NUMBER;
 BEGIN
-{columns}END;
+{columns}    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'PERSONAL_DOCUMENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (personal_documents NUMBER(1))';
+    END IF;
+END;
 /"""
 
 

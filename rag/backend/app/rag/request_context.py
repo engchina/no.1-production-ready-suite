@@ -38,7 +38,7 @@ class PersonalScope:
 
     # この持ち主の個人用を足す（None は足さない）。
     owner_user_uuid: str | None = field(default=None, repr=False)
-    # 全員の個人用を足す（system_admin の閲覧と削除・取り込みの worker）。
+    # 全員の個人用を足す（system_admin の閲覧と削除・取り込みの worker・章節の対応の作り直し）。
     all_owners: bool = False
     # 個人用だけを見る（共通の資料を含めない）。
     only: bool = False
@@ -241,15 +241,17 @@ def unrestricted_access_scope() -> Iterator[None]:
 
 
 @contextmanager
-def system_access_context() -> Iterator[None]:
+def system_access_context(*, personal: PersonalScope = NO_PERSONAL_SCOPE) -> Iterator[None]:
     """利用者の要求の外の信頼した処理（取込の worker・CLI）を、範囲の制限なしで動かす（#3250）。
 
     文脈の無い処理は何も使えない（`NO_ACCESS_AUDIT_REQUEST_CONTEXT`）ので、tenant 内の全件を
     扱う process の入口（`main`・worker の loop）だけがこれで明示する。利用者は分からないので、
-    利用者の物（会話・保存済みの回答・フィードバック・実行履歴）は見えない。個人用の資料は、
-    取り込みと後始末の対象なので含める（#7274）。
+    利用者の物（会話・保存済みの回答・フィードバック・実行履歴）は見えない。
+
+    個人用の資料（#7274）も既定では入らない（評価・確認の CLI が検索しないように）。全員の分を
+    処理する入口（取り込みの worker と job・章節の対応の作り直し）だけが ``personal`` で足す。
     """
-    token = set_audit_request_context(AuditRequestContext(personal=PersonalScope(all_owners=True)))
+    token = set_audit_request_context(AuditRequestContext(personal=personal))
     try:
         yield
     finally:

@@ -14,7 +14,6 @@ from pr_system_settings.auth.visibility import (
 
 from app.clients.oracle import OracleClient
 from app.rag.evaluation_excel import XLSX_MEDIA_TYPE, evaluation_cases_xlsx, evidence_line
-from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import caller_owns, current_audit_request_context
 from app.rag.search_answer_profile_knowledge import import_approved_faq
@@ -273,10 +272,9 @@ async def _promotable_feedback(oracle: OracleClient, feedback_id: str) -> Feedba
     detail = await _scoped_feedback_detail(oracle, feedback_id)
     if detail.target_type != FeedbackTargetType.ANSWER:
         raise HTTPException(status_code=409, detail="回答のフィードバックだけを昇格できます。")
-    record = await oracle.get_answer_record(detail.trace_id)
-    diagnostics = record.get("diagnostics_json") if record else None
-    if isinstance(diagnostics, Mapping) and diagnostics.get(PERSONAL_DOCUMENTS_KEY) is True:
-        # 登録済みQ&A と評価のケースは共通の資料。個人用の資料の内容を写さない（#7274）。
+    if await oracle.feedback_used_personal_documents(detail.feedback_id):
+        # 登録済みQ&A と評価のケースは共通の資料。個人用の資料の内容を写さない（#7274）。印は
+        # フィードバックと一緒に残す（回答の記録は保持期間で消える）。
         raise HTTPException(
             status_code=409, detail="個人用の資料も検索した回答は、共通の資料に反映できません。"
         )
