@@ -31,11 +31,13 @@ function Harness({
   remove,
   onSubmit,
   exposeIds,
+  expose,
 }: {
   upload: Upload;
   remove: (id: string) => Promise<unknown>;
   onSubmit: () => void;
   exposeIds?: (ids: string[]) => void;
+  expose?: (attachments: ReturnType<typeof useChatAttachments>) => void;
 }) {
   const [value, setValue] = useState("質問");
   const attachments = useChatAttachments({
@@ -48,6 +50,7 @@ function Harness({
     formatSize: formatAttachmentSize,
   });
   exposeIds?.(attachments.readyIds);
+  expose?.(attachments);
   return (
     <ChatComposer
       id="composer"
@@ -134,6 +137,29 @@ describe("ChatComposer の添付", () => {
     expect(chips()[0]?.dataset.status).toBe("ready");
     expect(ids).toEqual(["att-1"]);
     expect(send().disabled).toBe(false);
+  });
+
+  it("送るのをやめた質問の添付を入力欄に戻し、次に選んだ添付は残す", async () => {
+    let attachments!: ReturnType<typeof useChatAttachments>;
+    const upload = vi.fn<Upload>(async (picked) => ({
+      attachmentId: `id-${picked.name}`,
+      fileName: picked.name,
+      sizeBytes: 10,
+    }));
+    act(() =>
+      root.render(
+        <Harness upload={upload} remove={vi.fn()} onSubmit={vi.fn()} expose={(value) => (attachments = value)} />
+      )
+    );
+    choose([file("a.pdf")]);
+    await act(async () => undefined);
+    const sent = attachments.readyItems;
+    act(() => attachments.clear());
+    choose([file("b.pdf")]);
+    await act(async () => undefined);
+    act(() => attachments.putBack(sent));
+    act(() => attachments.putBack(sent)); // 2 回戻しても二重にしない。
+    expect(attachments.readyIds).toEqual(["id-a.pdf", "id-b.pdf"]);
   });
 
   it("種類・大きさ・件数の上限は送る前に失敗にし、理由を出す", async () => {
