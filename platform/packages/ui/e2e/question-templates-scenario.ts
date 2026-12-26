@@ -17,6 +17,7 @@ interface Element<L> {
   getByTestId(id: string): L;
 }
 interface ChatPage<L> {
+  locator(selector: string): L;
   getByTestId(id: string): L;
   getByRole(role: "textbox" | "alertdialog", options?: { name?: string; exact?: boolean }): L;
   keyboard: { type(text: string): Promise<void> };
@@ -157,6 +158,9 @@ export async function chooseAndEditQuestionTemplate<L extends Element<L>>(
     await picker.getByTestId(`question-template-choice-${id}`).click();
     await expect(picker).toBeHidden();
   };
+
+  // ボタンは、3 製品とも入力欄の上の設定の行の先頭に置く。
+  await expect(page.locator('[data-testid="question-template-open"]:first-child')).toBeVisible();
 
   // 空の入力欄には、そのまま入る。穴埋めの本文は 1 行目の末尾から書ける。
   await page.getByTestId("question-template-open").click();
