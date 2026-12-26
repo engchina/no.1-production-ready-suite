@@ -35,7 +35,6 @@ from app.rag.search_answer_profile_knowledge import (
     import_approved_faq,
     load_approved_faq,
     load_runtime_knowledge_payload,
-    preview_runtime_knowledge,
     read_approved_faq_excel,
     save_approved_faq_settings,
 )
@@ -61,8 +60,6 @@ from app.schemas.search_answer_profile_knowledge import (
     ClarificationSuggestRequest,
     RuntimeKnowledgeData,
     RuntimeKnowledgeEditRequest,
-    RuntimeKnowledgePreviewData,
-    RuntimeKnowledgePreviewRequest,
 )
 
 router = APIRouter()
@@ -342,26 +339,6 @@ async def post_runtime_knowledge_edit(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ApiResponse(data=_runtime_knowledge_data(search_answer_profile_id, payload))
-
-
-@router.post(
-    "/{search_answer_profile_id}/runtime-knowledge/preview",
-    response_model=ApiResponse[RuntimeKnowledgePreviewData],
-)
-async def post_runtime_knowledge_preview(
-    search_answer_profile_id: str, request: RuntimeKnowledgePreviewRequest
-) -> ApiResponse[RuntimeKnowledgePreviewData]:
-    """照合テスト: 質問に一致する用語・同義語と拡張後の検索文を返す(保存しない)。"""
-    oracle = OracleClient()
-    await _require_search_answer_profile(oracle, search_answer_profile_id)
-    payload = await load_runtime_knowledge_payload(oracle, search_answer_profile_id)
-    context = await asyncio.to_thread(preview_runtime_knowledge, payload, request.question)
-    return ApiResponse(
-        data=RuntimeKnowledgePreviewData(
-            expanded_question=context.expanded_question,
-            matched_terms=[term.term for term in context.matched_terms],
-        )
-    )
 
 
 @router.post(
