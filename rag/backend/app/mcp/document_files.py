@@ -109,7 +109,7 @@ class FoundDocument(BaseModel):
     )
     other_names: list[str] = Field(
         default_factory=list,
-        description="同じファイルで別の名前の登録のうち、探した語に当たった名前。",
+        description="同じ内容で別の名前の登録のうち、探した語に当たった名前。",
     )
     knowledge_bases: list[str] = Field(
         default_factory=list, description="文書が入っているナレッジベースの名前。"
@@ -170,11 +170,42 @@ def fold_name(text: str) -> str:
     return fold_width(unicodedata.normalize("NFC", text)).casefold()
 
 
-def document_version(document: DocumentSummary) -> str:
-    """版の印。内容の hash と、置き換えた新しい版の有無から作る（内容の hash は返さない）。"""
+def document_version(document: DocumentSummary, *, superseded: bool) -> str:
+    """版の印。内容の hash と、旧版かから作る（内容の hash は返さない）。"""
     content = document.content_sha256 or f"{document.id}:{document.file_size_bytes}"
-    source = f"{content}:{document.superseded_by_document_id or ''}"
-    return hashlib.sha256(source.encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{content}:{superseded}".encode()).hexdigest()[:16]
+
+
+def _same_file(row: DocumentNameRow, other: DocumentNameRow | None) -> bool:
+    return (
+        other is not None
+        and row.content_sha256 is not None
+        and row.content_sha256 == other.content_sha256
+    )
+
+
+def _file_registrations(rows: list[DocumentNameRow], document_id: str) -> list[DocumentNameRow]:
+    """文書のファイルを利用者に見せている登録。無ければ、渡さない。
+
+    利用できるナレッジベースに文書自身が属さない正本には、本文に正本を使う（自前の索引が無い）
+    同じファイルの重複からだけ届く。自前の索引がある重複からは、検索と同じく届かない。
+    """
+    own = next((row for row in rows if row.document_id == document_id), None)
+    if own is None or own.direct:
+        return [own] if own else []
+    return [
+        row
+        for row in rows
+        if row.direct and row.source_document_id == document_id and _same_file(row, own)
+    ]
+
+
+async def document_file_version(oracle: OracleClient, document: DocumentSummary) -> str:
+    """渡せる原本の版。利用者の登録から届かない文書は、無い文書と同じ失敗にする。"""
+    registrations = _file_registrations(await oracle.list_document_names(document.id), document.id)
+    if not registrations:
+        raise McpToolError(SOURCE_NOT_FOUND_CODE, DOCUMENT_NOT_FOUND_MESSAGE, status=404)
+    return document_version(document, superseded=all(row.superseded for row in registrations))
 
 
 def _is_table_file(file_name: str) -> bool:
@@ -187,36 +218,43 @@ def _max_bytes() -> int:
 
 def _matched(
     rows: list[DocumentNameRow], name: str, *, include_superseded: bool
-) -> dict[str, list[DocumentNameRow]]:
-    """名前の当たった文書の ID → 当たった登録（名前の順）。
+) -> dict[str, list[tuple[DocumentNameRow, str]]]:
+    """名前の当たった文書の ID → 当たった登録と、当たった名前（名前の順）。
 
     重複の登録は、本文に正本を使い（自前の索引が無い）、ファイルも正本と同じ（内容の hash が
     同じ）ときだけ正本にまとめる。自前の索引がある重複は、検索の結果にも会話で外す資料にも自分の
-    ID で出るので、別の文書として返す。旧版かは、当たった登録ごとに判定する。
+    ID で出るので、別の文書として返す。
+
+    利用できるナレッジベースに文書自身が属さない正本の名前に当たったときは、正本を使う重複の登録に
+    当たったとみなす（正本を単独では返さない）。旧版かは、当たった登録ごとに判定する。
     """
     terms = fold_name(name).split()
-    hashes = {row.document_id: row.content_sha256 for row in rows}
-    found: dict[str, list[DocumentNameRow]] = {}
+    by_id = {row.document_id: row for row in rows}
+    by_source: dict[str, list[DocumentNameRow]] = {}
     for row in rows:
-        folded = fold_name(row.file_name)
-        if (row.superseded and not include_superseded) or not all(term in folded for term in terms):
+        if row.direct:
+            by_source.setdefault(row.source_document_id, []).append(row)
+    found: dict[str, list[tuple[DocumentNameRow, str]]] = {}
+    for matched in rows:
+        folded = fold_name(matched.file_name)
+        if not all(term in folded for term in terms):
             continue
-        source = row.source_document_id
-        same = row.content_sha256 is not None and hashes.get(source) == row.content_sha256
-        found.setdefault(source if same else row.document_id, []).append(row)
+        for row in [matched] if matched.direct else by_source.get(matched.document_id, []):
+            if row.superseded and not include_superseded:
+                continue
+            source = row.source_document_id
+            key = source if _same_file(row, by_id.get(source)) else row.document_id
+            found.setdefault(key, []).append((row, matched.file_name))
     return found
 
 
 async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
     oracle = OracleClient()
     # ponytail: 見られる文書の名前を全部読んで比べる。10 万件を超えて遅くなったら SQL で絞る。
-    found = _matched(
-        await oracle.list_document_names(),
-        arguments.name,
-        include_superseded=arguments.include_superseded,
-    )
+    names = await oracle.list_document_names()
+    found = _matched(names, arguments.name, include_superseded=arguments.include_superseded)
     ids = list(found)[: arguments.limit]
-    rows = [row for key in ids for row in found[key]]
+    rows = [row for key in ids for row, _name in found[key]]
     related = [key for row in rows for key in (row.document_id, row.source_document_id)]
     details = {
         item.summary.id: item for item in await oracle.list_named_documents([*ids, *related])
@@ -226,29 +264,33 @@ async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
         if (item := details.get(document_id)) is None:
             continue
         summary = item.summary
+        hits = [row for row, _name in found[document_id]]
         # まとめた登録の本文の ID はどれも同じ。
-        body = details.get(found[document_id][0].source_document_id, item)
+        body = details.get(hits[0].source_document_id, item)
+        registrations = _file_registrations(names, document_id)
         documents.append(
             FoundDocument(
                 document_id=summary.id,
                 file_name=summary.file_name,
                 read_document_id=body.summary.id,
                 other_names=sorted(
-                    {row.file_name for row in found[document_id]} - {summary.file_name}
+                    {file_name for _row, file_name in found[document_id]} - {summary.file_name}
                 ),
                 # 正本が利用者の範囲の外のナレッジベースにだけあるときも、当たった登録の所属を出す。
                 knowledge_bases=list(
                     dict.fromkeys(
                         ref.name
-                        for key in [document_id, *(row.document_id for row in found[document_id])]
+                        for key in [document_id, *(row.document_id for row in hits)]
                         if key in details
                         for ref in details[key].summary.knowledge_bases
                     )
                 ),
                 uploaded_at=summary.uploaded_at,
                 file_size_bytes=summary.file_size_bytes,
-                version=document_version(summary),
-                superseded=all(row.superseded for row in found[document_id]),
+                version=document_version(
+                    summary, superseded=all(row.superseded for row in registrations)
+                ),
+                superseded=all(row.superseded for row in hits),
                 readable=body.readable,
                 file_available=(
                     _is_table_file(summary.file_name)
@@ -317,10 +359,9 @@ def document_file_tools(request: Request) -> list[McpTool]:
     async def file(arguments: DocumentFileInput) -> DocumentFileOutput:
         enforce_rate_limit("search", request)
         subject, key_id = _check_caller(request)
-        document = check_document_file(
-            await OracleClient().get_document_summary(arguments.document_id)
-        )
-        version = document_version(document)
+        oracle = OracleClient()
+        document = check_document_file(await oracle.get_document_summary(arguments.document_id))
+        version = await document_file_version(oracle, document)
         settings = get_settings()
         try:
             token, expires_at = issue_document_file_token(

@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.mcp import McpToolError
 from pr_system_settings.auth.api_keys import GATEWAY_MCP_URL_HEADER
 from pr_system_settings.auth.service_token import issue_service_token
 from pytest import MonkeyPatch
@@ -37,6 +38,7 @@ from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.security.permissions import permission_for_route
 from tests.security_support import ProductionAuth, enable_production_auth, login
 from tests.support import AsgiTestClient
+from tests.test_answer_scope_oracle import _chunk, _indexed_document
 from tests.test_security_scope import ScopedViewOracle
 
 client = AsgiTestClient(app)
@@ -68,18 +70,21 @@ class _Oracle:
     documents: dict[str, DocumentDetail] = {}
     unreadable: set[str] = set()
 
-    def _visible(self) -> list[DocumentDetail]:
+    def _direct(self) -> set[str]:
         allowed = current_audit_request_context().allowed_knowledge_base_ids
-        kept = {
+        return {
             item.id
             for item in self.documents.values()
             if allowed is None or any(ref.id in allowed for ref in item.knowledge_bases)
         }
+
+    def _visible(self) -> list[DocumentDetail]:
+        kept = self._direct()
         # 重複の登録が見えれば、正本も見える（`_oracle_document_knowledge_base_scope_predicates`）。
         kept |= {self.documents[key].duplicate_of_document_id or key for key in kept}
         return [item for item in self.documents.values() if item.id in kept]
 
-    async def list_document_names(self) -> list[DocumentNameRow]:
+    async def list_document_names(self, document_id: str | None = None) -> list[DocumentNameRow]:
         return [
             DocumentNameRow(
                 item.id,
@@ -87,13 +92,27 @@ class _Oracle:
                 (item.id in self.unreadable and item.duplicate_of_document_id) or item.id,
                 item.content_sha256,
                 item.superseded_by_document_id is not None,
+                item.id in self._direct(),
             )
             for item in sorted(self._visible(), key=lambda item: item.file_name)
+            if document_id in (None, item.id, item.duplicate_of_document_id)
         ]
 
     async def list_named_documents(self, document_ids: Sequence[str]) -> list[NamedDocument]:
+        allowed = current_audit_request_context().allowed_knowledge_base_ids
         return [
-            NamedDocument(summary=item, readable=item.id not in self.unreadable)
+            NamedDocument(
+                summary=item.model_copy(
+                    update={
+                        "knowledge_bases": [
+                            ref
+                            for ref in item.knowledge_bases
+                            if allowed is None or ref.id in allowed
+                        ]
+                    }
+                ),
+                readable=item.id not in self.unreadable,
+            )
             for item in self._visible()
             if item.id in document_ids
         ]
@@ -311,6 +330,76 @@ def test_current_duplicate_of_a_superseded_original_is_found(auth: ProductionAut
     assert _find("写し", _headers(_user(auth)))["documents"] == []
 
 
+@pytest.mark.parametrize("own_index", [False, True])
+@pytest.mark.parametrize("superseded", [False, True])
+def test_original_outside_the_scope_is_reached_only_through_its_duplicate(
+    auth: ProductionAuth, own_index: bool, superseded: bool
+) -> None:
+    """正本が範囲の外のナレッジベースにだけあるとき、検索と同じ条件でだけ正本を返す・渡す。
+
+    検索が正本に届くのは、自前の索引が無い重複からだけ。旧版かは、その重複の登録で決まる。
+    """
+    newer: dict[str, Any] = {"superseded_by_document_id": "d9"} if superseded else {}
+    _set_documents(
+        _document("d1", "売上.csv", kb="kb-2"),
+        _document("d2", "写し.csv", duplicate_of_document_id="d1", **newer),
+    )
+    _Oracle.unreadable = set() if own_index else {"d2"}
+    user = _user(auth)
+    # 正本の名前で探す（正本そのものは、利用者のナレッジベースに無い）。
+    current = _find("売上", _headers(user))["documents"]
+    every = _find("売上", _headers(user), include_superseded=True)["documents"]
+    file = _file("d1", _headers(user, APPROVED))
+    if own_index:
+        assert current == every == []
+        assert file["error_code"] == "source_not_found"
+        copies = _find("写し", _headers(user), include_superseded=True)["documents"]
+        assert [item["document_id"] for item in copies] == ["d2"]
+        return
+    assert [item["document_id"] for item in current] == ([] if superseded else ["d1"])
+    [found] = every
+    assert (found["document_id"], found["superseded"]) == ("d1", superseded)
+    assert found["knowledge_bases"] == ["ナレッジベース kb-1"]
+    assert found["version"] == file["version"]
+    assert client.get(_path(file)).content == CSV
+
+
+def test_url_stops_when_the_duplicate_no_longer_reaches_the_original(
+    auth: ProductionAuth,
+) -> None:
+    """URL を作った後に、重複が自前の索引を持つ・旧版になると、正本は取れない。"""
+    original = _document("d1", "売上.csv", kb="kb-2")
+    copy = _document("d2", "写し.csv", duplicate_of_document_id="d1")
+    _set_documents(original, copy)
+    _Oracle.unreadable = {"d2"}
+    path = _path(_file("d1", _headers(_user(auth), APPROVED)))
+    assert client.get(path).status_code == 200
+    _Oracle.unreadable = set()
+    assert client.get(path).status_code == 404
+    _set_documents(original, copy.model_copy(update={"superseded_by_document_id": "d9"}))
+    _Oracle.unreadable = {"d2"}
+    assert client.get(path).status_code == 409
+
+
+def test_original_with_another_file_is_replaced_by_the_registration_of_the_user(
+    auth: ProductionAuth,
+) -> None:
+    """正本が範囲の外でファイルも違えば、正本の名前で探しても、利用者の側の登録を返す。"""
+    _set_documents(
+        _document("d1", "売上.csv", kb="kb-2"),
+        _document("d2", "写し.csv", data=b"other", duplicate_of_document_id="d1"),
+    )
+    _Oracle.unreadable = {"d2"}
+    user = _user(auth)
+    [found] = _find("売上", _headers(user))["documents"]
+    assert (found["document_id"], found["read_document_id"], found["other_names"]) == (
+        "d2",
+        "d1",
+        ["売上.csv"],
+    )
+    assert _file("d1", _headers(user, APPROVED))["error_code"] == "source_not_found"
+
+
 def test_duplicate_with_another_file_keeps_its_own_original(auth: ProductionAuth) -> None:
     """本文は同じでもファイルが違う重複は、正本のファイルに置き換えない（本文は正本で読む）。"""
     _set_documents(
@@ -526,3 +615,88 @@ async def test_names_and_details_follow_the_viewer_scope_on_real_oracle() -> Non
     assert [ref.name for ref in by_id[in_a].knowledge_bases] == [f"名前 A {token}"]
     # 正本だけがある B のナレッジベースの名前は、利用者に見えない。
     assert by_id[original].knowledge_bases == []
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_original_outside_the_scope_follows_the_search_rule_on_real_oracle() -> None:
+    """範囲の外の正本には、名前・本文・原本のどれも、検索と同じ条件でだけ届く。"""
+    from dataclasses import replace
+
+    from app.rag.request_context import reset_audit_request_context, set_audit_request_context
+
+    oracle = OracleClient()
+    token = uuid4().hex[:12]
+    inside = await oracle.create_knowledge_base(name=f"範囲の中 {token}")
+    outside = await oracle.create_knowledge_base(name=f"範囲の外 {token}")
+
+    async def pair(name: str, *, own_index: bool) -> tuple[str, str]:
+        digest = hashlib.sha256(f"{name}{token}".encode()).hexdigest()
+        original = await _indexed_document(
+            oracle,
+            file_name=f"正本 {name} {token}.csv",
+            chunks=[_chunk(0, "本文")],
+            knowledge_base_ids=[outside.id],
+            content_sha256=digest,
+        )
+        if own_index:
+            return original, await _indexed_document(
+                oracle,
+                file_name=f"写し {name} {token}.csv",
+                chunks=[_chunk(0, "本文")],
+                duplicate_of_document_id=original,
+                knowledge_base_ids=[inside.id],
+                content_sha256=digest,
+            )
+        copy = await oracle.create_document(
+            file_name=f"写し {name} {token}.csv",
+            object_storage_path=f"local://{name}-{token}.csv",
+            content_type="text/csv",
+            duplicate_of_document_id=original,
+            knowledge_base_ids=[inside.id],
+            content_sha256=digest,
+        )
+        return original, str(copy.id)
+
+    own_original, own_copy = await pair("索引あり", own_index=True)
+    original, copy = await pair("索引なし", own_index=False)
+
+    async def found(name: str, **values: Any) -> list[tuple[str, str, bool]]:
+        arguments = document_files.FindDocumentsInput(name=f"{name} {token}", **values)
+        output = await document_files.find_documents(arguments)
+        assert all(item.knowledge_bases for item in output.documents)
+        return [
+            (item.document_id, item.read_document_id, item.superseded) for item in output.documents
+        ]
+
+    async def file_version(document_id: str) -> str | None:
+        document = await oracle.get_document_summary(document_id)
+        assert document is not None
+        try:
+            return await document_files.document_file_version(oracle, document)
+        except McpToolError:
+            return None
+
+    scoped = set_audit_request_context(
+        replace(current_audit_request_context(), allowed_knowledge_base_ids=frozenset({inside.id}))
+    )
+    try:
+        # 自前の索引がある重複からは、正本に届かない。
+        assert await found("正本 索引あり") == []
+        assert await found("写し 索引あり") == [(own_copy, own_copy, False)]
+        assert await file_version(own_original) is None
+        assert await file_version(own_copy) is not None
+        assert (await oracle.document_reading_index(own_original))[1] == []
+        assert (await oracle.document_reading_index(own_copy))[1] != []
+        # 自前の索引が無い重複からは、正本に届く。
+        assert await found("正本 索引なし") == [(original, original, False)]
+        assert (await oracle.document_reading_index(original))[1] != []
+        current = await file_version(original)
+        # 重複を旧版にすると、求めたときだけ旧版として返す。版も変わる。
+        await oracle.set_document_superseded_by(copy, own_copy)
+        assert await found("正本 索引なし") == []
+        assert await found("正本 索引なし", include_superseded=True) == [(original, original, True)]
+        assert await file_version(original) not in (None, current)
+    finally:
+        reset_audit_request_context(scoped)
+    # 範囲の制限が無い利用者には、正本も重複も自分の登録として見える。
+    assert len(await found("索引あり")) == 2

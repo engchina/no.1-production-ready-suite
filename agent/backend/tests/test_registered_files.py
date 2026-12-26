@@ -363,6 +363,17 @@ def test_document_excluded_from_the_conversation_is_not_passed(
     assert runtime_repository.get_run(_start({FILE_SCOPE_METADATA_KEY: only})).approvals == []
 
 
+def test_original_of_an_excluded_copy_cannot_be_named_directly(
+    rag: FakeProductMcp, api: FakeSandboxApi, monkeypatch: MonkeyPatch
+) -> None:
+    """RAG が返した重複を外していると、結果に無い正本の ID をモデルが書いても渡さない。"""
+    excluded = [{"document_id": DOCUMENT_ID, "file_name": FILE_NAME}]
+    _script(monkeypatch, [FIND], [_run_command(document_id="doc-original")], DONE)
+    run = runtime_repository.get_run(_start({FILE_SCOPE_METADATA_KEY: {"excluded": excluded}}))
+    assert run.approvals == [] and api.commands == []
+    assert rag.calls_of("rag_get_document_file") == [] and rag.downloads == []
+
+
 def test_document_excluded_while_waiting_for_approval_is_not_passed(
     rag: FakeProductMcp, api: FakeSandboxApi, monkeypatch: MonkeyPatch
 ) -> None:

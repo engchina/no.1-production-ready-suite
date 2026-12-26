@@ -316,6 +316,8 @@ class DocumentNameRow:
     source_document_id: str
     content_sha256: str | None
     superseded: bool
+    # 文書自身が、利用できるナレッジベースに属するか(重複を通してだけ見える正本は False)。
+    direct: bool
 
 
 @dataclass(frozen=True)
@@ -6241,22 +6243,37 @@ class OracleClient:
             current_release_id=current_release_id,
         )
 
-    async def list_document_names(self) -> list[DocumentNameRow]:
-        """利用者が見られる文書の名前を、名前の自然順で返す(名前で探す。#7268)。"""
+    async def list_document_names(self, document_id: str | None = None) -> list[DocumentNameRow]:
+        """利用者が見られる文書の名前を、名前の自然順で返す(名前で探す。#7268)。
+
+        ``document_id`` があれば、その文書と、その重複の登録だけを返す。
+        """
+        binds: dict[str, object] = {}
+        filter_sql = ""
+        if document_id is not None:
+            binds["name_document_id"] = document_id
+            filter_sql = (
+                "AND (document_id = :name_document_id"
+                " OR duplicate_of_document_id = :name_document_id)"
+            )
         rows = await self._fetch_all(
             _render_sql(
                 """
             SELECT document_id, file_name, content_sha256, superseded_by_document_id,
-                   {source_id_sql} AS source_document_id
+                   {source_id_sql} AS source_document_id,
+                   {direct_sql} AS direct
             FROM rag_documents
             WHERE {access_predicate}
+              {filter_sql}
             ORDER BY {name_order_sql}
             """,
                 access_predicate=_oracle_access_predicate_sql(),
                 name_order_sql=_oracle_document_list_order_sql(),
                 source_id_sql=_indexed_source_id_sql("rag_documents"),
+                direct_sql=_direct_membership_sql("rag_documents"),
+                filter_sql=filter_sql,
             ),
-            _with_tenant_bind({}),
+            _with_tenant_bind(binds),
         )
         return [
             DocumentNameRow(
@@ -6265,6 +6282,7 @@ class OracleClient:
                 source_document_id=str(row["source_document_id"]),
                 content_sha256=_optional_str(row.get("content_sha256")),
                 superseded=row.get("superseded_by_document_id") is not None,
+                direct=row.get("direct") == 1,
             )
             for row in rows
         ]
@@ -16084,6 +16102,21 @@ def _oracle_document_knowledge_base_scope_predicates(*, alias: str | None = None
         )
         """
     ]
+
+
+def _direct_membership_sql(alias: str) -> str:
+    """文書自身が、利用できるナレッジベースに属するか(1 / 0。制限が無ければ常に 1。#7268)。"""
+    allowed = access_scope_context("knowledge_base_scope").allowed_knowledge_base_ids
+    if allowed is None:
+        return "1"
+    if not allowed:
+        return "0"
+    placeholders = ", ".join(f":access_knowledge_base_id_{index}" for index in range(len(allowed)))
+    return (
+        "CASE WHEN EXISTS (SELECT 1 FROM rag_document_knowledge_bases direct_dkb "
+        f"WHERE direct_dkb.document_id = {alias}.document_id "
+        f"AND direct_dkb.knowledge_base_id IN ({placeholders})) THEN 1 ELSE 0 END"
+    )
 
 
 def _oracle_search_answer_profile_access_predicates(*, alias: str | None = None) -> list[str]:

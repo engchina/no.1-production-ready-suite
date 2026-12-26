@@ -40,7 +40,7 @@ from app.mcp.document_files import (
     READ_PERMISSIONS,
     check_document_file,
     check_file_size,
-    document_version,
+    document_file_version,
 )
 from app.mcp.profile_scope import resolve_profile_scope, scoped_access
 from app.mcp.tools import build_rag_mcp_server
@@ -167,13 +167,14 @@ async def download_document_file(request: Request) -> Response:
             request.state.service_token_claims = {PROFILE_SCOPE_CLAIM: list(claims.profile_ids)}
         set_audit_target(target_id=claims.document_id)
         with scoped_access(await resolve_profile_scope(request)):
-            detail = await OracleClient().get_document(claims.document_id)
-        try:
-            check_document_file(detail)
-        except McpToolError as exc:
-            raise signed_error(exc.status or 400, exc.message) from None
+            oracle = OracleClient()
+            detail = await oracle.get_document(claims.document_id)
+            try:
+                version = await document_file_version(oracle, check_document_file(detail))
+            except McpToolError as exc:
+                raise signed_error(exc.status or 400, exc.message) from None
         assert detail is not None  # nosec B101 - check_document_file が None を断っている
-        if document_version(detail) != claims.version:
+        if version != claims.version:
             raise signed_stale_error(_FILE_STALE_MESSAGE)
         try:
             response = await document_content_response(

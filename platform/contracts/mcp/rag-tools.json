@@ -1727,7 +1727,7 @@
                 "type": "string"
               },
               "other_names": {
-                "description": "同じファイルで別の名前の登録のうち、探した語に当たった名前。",
+                "description": "同じ内容で別の名前の登録のうち、探した語に当たった名前。",
                 "items": {
                   "type": "string"
                 },
