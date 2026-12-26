@@ -125,6 +125,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.skill_export import export_skill
 from app.features.agent.skills import skill_registry
+from app.features.agent.task_steps import is_work_call
 from app.security.dependencies import local_debug_principal
 from app.security.domain import Principal
 from app.security.permissions import ADMIN, RUNS_OPERATE, RUNS_VIEW
@@ -1096,7 +1097,7 @@ def run_output(
     tools_used: list[str] = []
     skipped: list[str] = []
     for step in run.steps:
-        if step.tool_call is None:
+        if not is_work_call(step.tool_call):
             continue
         name = step.tool_call.name
         result = step.tool_result

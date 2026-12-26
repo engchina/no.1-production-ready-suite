@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from importlib import import_module
 from threading import Lock
 from typing import Any, Literal
+from uuid import uuid4
 
 from pr_backend_core.logging import safe_exception_fields
 from pr_system_settings.oci_auth import load_oci_config_without_prompt
@@ -425,11 +426,16 @@ def _retried(call: Any, *args: Any) -> Any:
 def _execute(
     api: Any, sandbox_id: str, command: str, timeout_seconds: int, outputs: Sequence[str] = ()
 ) -> dict[str, Any]:
+    # OCI は `command` を 4,000 文字までしか受け付けない（超えると 400。#7292）。長さに関係なく、
+    # 包んだコマンドをファイルに置いて実行する。shell が開いた後なので、最初の文で消す。
+    script = f"/workspace/.agent-cmd-{uuid4().hex}"
+    # `$0` は使わない（別の形で流すと、shell 自身を指して消してしまう）。
+    body = f"rm -f {script}; {_wrapped(command, timeout_seconds, outputs)}"
+    _retried(api.write_file, sandbox_id, script, body.encode())
+    _raise_if_aborted()
     started = time.monotonic()
     command_id = api.start_command(
-        sandbox_id,
-        _wrapped(command, timeout_seconds, outputs),
-        timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS,
+        sandbox_id, f"/bin/sh {script}", timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS
     )
     deadline = started + timeout_seconds + _OUTER_TIMEOUT_MARGIN_SECONDS * 2
     while True:
@@ -555,11 +561,11 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             outcome = "cancelled"
         raise
     except Exception as exc:  # OCI の誤りの本文（OCID を含む）を外へ出さない
+        status = getattr(exc, "status", None)
         logger.warning(
             "agent_sandbox_command_failed",
-            extra={"run_id": context.run_id, **safe_exception_fields(exc)},
+            extra={"run_id": context.run_id, "status": status, **safe_exception_fields(exc)},
         )
-        status = getattr(exc, "status", None)
         raise ExternalToolError(
             "sandbox.request_failed",
             _REASON_MESSAGES["forbidden"]

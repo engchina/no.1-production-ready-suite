@@ -184,6 +184,7 @@ from app.features.agent.chat_progress import (
     EXECUTE_TOOL_SPAN,
     KIND_APPROVAL,
     KIND_CONFIRMATION,
+    UNTRACED_TOOLS,
     approval_rounds,
     approval_wait_display,
     confirmation_wait_display,
@@ -348,6 +349,7 @@ from app.features.agent.support_task import (
     unresolved_hops,
     unresolved_hops_message,
 )
+from app.features.agent.task_steps import TASK_STEPS_TOOL, task_steps_tool
 from app.features.agent.tool_arguments import (
     INVALID_ARGUMENTS_CODE,
     ArgumentError,
@@ -411,6 +413,7 @@ tool_registry.register(*markdown_create_tool())
 tool_registry.register(*pdf_create_tool())
 tool_registry.register(*pdf_edit_tool())
 tool_registry.register(*sandbox.sandbox_run_tool())
+tool_registry.register(*task_steps_tool())
 # 業務データを含む trace を外部（OpenAI）へ送らない。
 set_tracing_disabled(True)
 # モデルの入力の上限に収まらない失敗の code（#2383）。
@@ -2100,7 +2103,11 @@ class _ToolRecorder:
         entry = self.entries.get(name)
         contract = entry.definition if entry and entry.handler else tool_registry.get(name)
         async with self.barrier.enter(contract, call_id) as ready:
-            return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            result = await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            if name == TASK_STEPS_TOOL:
+                # 手順の一覧は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
+                self.barrier.succeeded(call_id)
+            return result
 
     async def _invoke_after_wait(
         self, name: str, arguments: str, call_id: str, *, ready: bool
@@ -2607,13 +2614,13 @@ class _ToolRecorder:
             )
         if authorization.approval_id and not context.approval_id:
             context = context.model_copy(update={"approval_id": authorization.approval_id})
-        # ツールの呼び出しの span（処理の経過のツールの行。#3226）。回答前の確認のツールは
-        # 利用者の答えを返すだけなので span にしない（待ちの区間の span が表す）。実行中も
-        # 呼んだ引数を開いて見られる。
+        # ツールの呼び出しの span（処理の経過のツールの行。#3226）。回答前の確認（待ちの区間の
+        # span が表す）と手順の一覧（一覧の表示が表す。#7266）は span にしない。実行中も呼んだ
+        # 引数を開いて見られる。
         titles = runtime_repository.builtin_tool_titles(self.run_id)
         scope: AbstractContextManager[ObservedSpan | None] = (
             nullcontext(None)
-            if call.name == CONFIRMATION_TOOL
+            if call.name in UNTRACED_TOOLS
             else observed_span(
                 EXECUTE_TOOL_SPAN,
                 attributes=tool_attributes(call.name, call.trace_id),
@@ -4458,11 +4465,12 @@ def record_skipped_tool(
     finished_at: datetime | None = None,
 ) -> None:
     """実行しなかったツールの呼び出し（却下・方針で拒否・上限・引数の誤り）を、`skipped` の
-    ツールの span として残す（#3226。処理の経過のツールの行）。回答前の確認のツールは残さない。
+    ツールの span として残す（#3226。処理の経過のツールの行）。span にしないツール
+    （`UNTRACED_TOOLS`）は残さない。
     """
     from app.features.agent.runtime import runtime_repository
 
-    if call.name == CONFIRMATION_TOOL:
+    if call.name in UNTRACED_TOOLS:
         return
     now = datetime.now(UTC)
     record_span(

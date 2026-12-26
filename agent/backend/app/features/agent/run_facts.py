@@ -25,6 +25,7 @@ from app.features.agent.runtime import (
     StepStatus,
     run_answer_text,
 )
+from app.features.agent.task_steps import is_work_call
 
 # 画面で選べる集計の期間（日）。90 日を超える期間は保存した事実（Oracle）で集計する。
 REPORT_PERIOD_DAYS: tuple[int, ...] = (7, 30, 90, 180, 365)
@@ -145,13 +146,22 @@ def run_answer_basis(run: RunState) -> str | None:
 
 
 def run_tool_failures(run: RunState) -> int:
-    """失敗した呼出しと、呼出し前に停止した必須 MCP 接続の取得失敗。"""
+    """失敗した呼出しと、呼出し前に停止した必須 MCP 接続の取得失敗。
+
+    手順の一覧（#7266）の引数の誤りは、回答の質に関わらないので数えない。
+    """
     discovery_failed = any(
         event.type == RunEventType.RUNTIME_FAILED
         and event.payload.get("error_code") == "runtime.mcp_unavailable"
         for event in run.events
     )
-    return sum(1 for step in run.steps if step.status == StepStatus.FAILED) + int(discovery_failed)
+    failed = sum(
+        1
+        for step in run.steps
+        if step.status == StepStatus.FAILED
+        and (step.tool_call is None or is_work_call(step.tool_call))
+    )
+    return failed + int(discovery_failed)
 
 
 def run_approvals_rejected(run: RunState) -> int:

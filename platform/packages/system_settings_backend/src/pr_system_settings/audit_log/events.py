@@ -108,6 +108,7 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ("POST", "/settings/upload-storage/test"): operation(_STORAGE, "保存先を確認"),
     ("PATCH", "/settings/model"): operation(_MODEL, "設定を保存"),
     ("POST", "/settings/model/test"): operation(_MODEL, "モデルの接続を確認"),
+    ("POST", "/settings/model/usages/switch"): operation(_MODEL, "後継のモデルに切り替え"),
     ("PATCH", "/settings/database"): operation(_DATABASE, "設定を保存"),
     ("POST", "/settings/database/test"): operation(_DATABASE, "接続を確認"),
     ("POST", "/settings/database/wallet"): operation(_DATABASE, "Wallet を登録"),

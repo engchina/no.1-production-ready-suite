@@ -34,6 +34,8 @@
   画像を添付する呼び出しの入力の上限の判定は、画像を base64 の文字ではなく、枚数 × この値で数える
   （値の解釈は `enterprise_ai_image_input_tokens`、画像の部品を除く見積もりは
   `pr_backend_core.token_estimate.without_image_inputs`）
+- 登録モデルごとにサポートの終了日 `end_of_support_date` を持つ（#7235。任意）。画面が 90 日前から
+  警告し、モデルを使っている所の一覧と後継への切り替えは `pr_system_settings.model_usage` が扱う
 - model-settings.json はモデルの設定だけを持ち、製品固有の設定は置かない（他製品の保存で欠けると
   その製品が読めなくなるため。RAG の文書解析の設定は RAG の parser-settings.json。#1701）
 - モデル単位の接続テスト。実際の呼び出しは製品が `run_model_test` で渡す（クォータナリ接続のモデルは
@@ -54,7 +56,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 from uuid import uuid4
@@ -74,6 +76,7 @@ from pr_backend_core.oci_genai_regions import (
     GenAiRegion,
 )
 from pr_backend_core.schemas import ApiResponse
+from pr_backend_core.timezones import local_today
 
 # 入力 token の見積もりは backend_core の 1 つ（検索の結果の本文の予算と共有する。#3321）。
 from pr_backend_core.token_estimate import (
@@ -250,6 +253,9 @@ class EnterpriseAiConfiguredModel(BaseModel):
         ge=ENTERPRISE_AI_IMAGE_INPUT_TOKENS_MIN,
         le=ENTERPRISE_AI_IMAGE_INPUT_TOKENS_MAX,
     )
+    # 提供元が決めたサポートの終了日（#7235。その日までは使える）。未指定（#7235 より前の設定も）は
+    # None。画面の警告だけに使い、過ぎても呼び出しは止めない。
+    end_of_support_date: date | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -282,6 +288,12 @@ class EnterpriseAiConfiguredModel(BaseModel):
     def strip_text(cls, value: str) -> str:
         """前後空白を設定値へ混入させない。"""
         return value.strip()
+
+    @field_validator("end_of_support_date", mode="before")
+    @classmethod
+    def blank_date_is_unset(cls, value: object) -> object:
+        """空の日付欄は未指定にする。"""
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("reasoning_effort", mode="before")
     @classmethod
@@ -537,6 +549,8 @@ class ModelSettingsData(BaseModel):
     default_image_input_tokens_source_url: str = DEFAULT_IMAGE_INPUT_TOKENS_SOURCE_URL
     # クォータナリ接続（Messages API。#5546）の Endpoint URL が空のときに使う URL。画面に示す。
     default_anthropic_endpoint: str = ANTHROPIC_MESSAGES_DEFAULT_ENDPOINT
+    # 共通の時間帯（`PLATFORM_TIMEZONE`）の今日（#7235）。画面がサポート終了日までの日数を数える。
+    today: date
 
 
 class ModelSettingsTestRequest(BaseModel):
@@ -1496,6 +1510,7 @@ def model_settings_data(settings: Any) -> ModelSettingsData:
         secret_source=settings.model_secret_source,
         legacy_secret_detected=settings.legacy_model_secret_detected,
         revision=_payload_revision(payload),
+        today=local_today(settings),
     )
 
 
@@ -1968,7 +1983,9 @@ def _model_settings_document(payload: ModelSettingsPayload) -> dict[str, Any]:
                         "max_input_tokens",
                         "max_output_tokens",
                         "image_input_tokens",
-                    }
+                        "end_of_support_date",
+                    },
+                    mode="json",
                 )
                 for model in enterprise.models
                 if model.model_id

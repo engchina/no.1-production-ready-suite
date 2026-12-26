@@ -131,7 +131,12 @@ class FakeSandboxApi:
         del self.sandboxes[sandbox_id]
 
     def start_command(self, _sandbox_id: str, command: str, _timeout: int) -> str:
-        self.commands.append(command)
+        # 本物は 4,000 文字を超える command を 400 で断る（#7292）。中身はファイルから読む。
+        assert len(command) <= 4000
+        shell, path = command.split(" ")
+        body = self.files.pop(path).decode()
+        assert shell == "/bin/sh" and body.startswith(f"rm -f {path}; ")
+        self.commands.append(body)
         return f"cmd-{len(self.commands)}"
 
     def get_command(self, _sandbox_id: str, _command_id: str) -> Any:
@@ -293,6 +298,12 @@ def test_output_is_clipped_masked_and_exit_code_is_not_a_failure(api: FakeSandbo
 def test_command_is_quoted_as_one_argument(api: FakeSandboxApi) -> None:
     _invoke(_run_id(), "echo 'a' ) ; rm x", timeout_seconds=7)
     assert "timeout -k 2 7 /bin/sh -c 'echo '\"'\"'a'\"'\"' ) ; rm x' >" in api.commands[0]
+
+
+def test_long_command_is_run_from_a_file(api: FakeSandboxApi) -> None:
+    command = "echo " + "あ" * (sandbox.MAX_COMMAND_CHARS - 5)
+    assert _invoke(_run_id(), command).success
+    assert command in api.commands[0]
 
 
 @pytest.mark.parametrize("read_fails", [False, True])
