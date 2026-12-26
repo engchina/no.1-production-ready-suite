@@ -5945,7 +5945,7 @@ def _with_citation_lines(
                     )
         # まとめた根拠ごとの候補。``unresolved`` の無い以前の記録は、行の候補を 1 つの根拠とみなす。
         unresolved = ref.get("unresolved")
-        if not isinstance(unresolved, list):
+        if not isinstance(unresolved, list) or not (unresolved or exact):
             unresolved = [ref] if ref.get("candidate_source_ids") or not exact else []
         for evidence in unresolved:
             group = _known_ids(evidence.get("candidate_source_ids"), pages) or _page_candidates(
@@ -5953,8 +5953,12 @@ def _with_citation_lines(
                 children_by_parent,
                 pages,
             )
-            # 引用の並びの順に候補の番号を付け、その根拠の先頭の候補を開く。
-            members = [item for item in pages if item in group and item not in exact]
+            # 引用の並びの順に候補の番号を付け、その根拠の先頭の候補を開く。先頭が確定の子なら
+            # もう開けるので、引用した証拠の無い兄弟の子は足さない。
+            members = [item for item in pages if item in group]
+            if members and members[0] in exact:
+                continue
+            members = [item for item in members if item not in exact]
             for key_lines, ids in ((candidate_lines, members), (open_lines, members[:1])):
                 for chunk_id in ids:
                     numbers = key_lines.setdefault(chunk_id, [])

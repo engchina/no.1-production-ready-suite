@@ -143,6 +143,24 @@ def test_one_line_opens_every_evidence_even_when_some_positions_are_unresolved()
     ]
 
 
+def test_unresolved_evidence_does_not_add_an_uncited_sibling_of_the_exact_child() -> None:
+    """確定の子と同じ親を指すだけの根拠は、引用していない兄弟の子を候補にしない（#7260）。"""
+    citations = [_chunk("a1", 1), _chunk("a2", 1)]
+    parents = [_parent("pa", ("a1", True), ("a2", False))]
+    unresolved = [{"source_id": "pa", "candidate_source_ids": []}]
+    refs = [
+        {"source_ids": ["pa"], "scope_source_ids": ["a1"], "page": 1, "unresolved": unresolved},
+        # 確定の子が引用の一覧に無ければ、親の子を候補に残す（別の子を確定にしない）。
+        {"source_ids": ["pa"], "scope_source_ids": ["gone"], "page": 1, "unresolved": []},
+    ]
+
+    result = _with_citation_lines(citations, parents, refs)
+
+    assert _lines(result) == {"a1": [1]}
+    assert _lines(result, ANSWER_CITATION_CANDIDATE_LINES_KEY) == {"a1": [2], "a2": [2]}
+    assert _lines(result, ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY) == {"a1": [2]}
+
+
 def test_unknown_parent_or_missing_refs_leave_citations_unchanged() -> None:
     citations = [_chunk("c1", 1)]
 
