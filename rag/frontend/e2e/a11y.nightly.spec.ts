@@ -12,6 +12,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type TestInfo } from "./fixtures/test";
 import { apiEnvelope, expandSidebarSections, mockLocalAuth, openSidebarNav, SYSTEM_TABLES_STATUS_OK } from "./_helpers";
 import { expectMainActionsClearOfToast } from "./_toast-placement";
+import { mockUploadPolicy } from "./_upload-policy";
 
 /**
  * 画面の axe（a11y）の確認（#1595・#1671）。nightly（e2e-nightly.yml）だけで実行し、PR の e2e では実行しない
@@ -102,6 +103,7 @@ async function mockMainScreens(page: Page) {
     }
     await route.fulfill({ json: apiEnvelope([]) });
   });
+  await mockUploadPolicy(page);
   await page.route("**/api/search-answer-profiles**", async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.pathname === "/api/search-answer-profiles") {

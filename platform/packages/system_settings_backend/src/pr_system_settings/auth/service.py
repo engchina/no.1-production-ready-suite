@@ -644,8 +644,10 @@ class AuthService:
         self._assert_actor_can_assign_roles(
             actor, normalized_role_ids, existing_role_ids=current.role_ids
         )
+        # すでに無効な管理者は有効な管理者の数に入らないので、変えてよい（#7279）。
         if (
             is_admin
+            and current.status == "ACTIVE"
             and (status != "ACTIVE" or not remains_admin)
             and self.store.count_active_system_admins() <= 1
         ):

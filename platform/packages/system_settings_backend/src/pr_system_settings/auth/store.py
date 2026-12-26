@@ -319,6 +319,8 @@ class InMemoryAuthStore:
                 user.import_disabled_at = None
             user.status = status
             user.role_ids = list(dict.fromkeys(role_ids))
+            # Oracle の store と同じく、ロールを外せば一般のユーザーになる（#7259）。
+            user.is_bootstrap_admin &= SYSTEM_ADMIN_ROLE_ID in user.role_ids
             user.version += 1
             return copy.deepcopy(user)
 
@@ -857,7 +859,7 @@ class OracleAuthStore:
             "CASE WHEN USER_UUID = ("
             "  SELECT MIN(USER_UUID) KEEP (DENSE_RANK FIRST ORDER BY CREATED_AT, USER_UUID) "
             "  FROM PLATFORM_USERS WHERE REGISTRATION_SOURCE = 'MANUAL'"
-            ") THEN 1 ELSE 0 END AS IS_BOOTSTRAP_ADMIN, "
+            ") THEN 1 ELSE 0 END AS IS_FIRST_MANUAL_USER, "
             "DEPARTMENT, GROUP_NAME, REGISTRATION_SOURCE, IMPORT_DISABLED_AT "
             "FROM PLATFORM_USERS"
         )
@@ -906,7 +908,10 @@ class OracleAuthStore:
             locked_until=row[7],
             version=int(row[8]),
             role_ids=role_ids,
-            is_bootstrap_admin=bool(row[9]),
+            # 以前の版が DB に作った初期管理者（画面で登録した最初の人）は、SYSTEM_ADMIN を
+            # 持つ間だけ守る。今の管理者は構成管理者（`.env`。#1792）で、最初に登録した一般の
+            # ユーザーは当たらない（#7259）。
+            is_bootstrap_admin=bool(row[9]) and SYSTEM_ADMIN_ROLE_ID in role_ids,
             department=str(row[10] or ""),
             group_name=str(row[11] or ""),
             registration_source="CSV" if row[12] == REGISTRATION_SOURCE_CSV else "MANUAL",
@@ -977,11 +982,11 @@ class OracleAuthStore:
             )
             current_role_ids = {str(item[0]) for item in cursor.fetchall()}
             self._assert_role_ids(cursor, role_ids, allow_inactive_role_ids=current_role_ids)
-            is_admin = SYSTEM_ADMIN_ROLE_ID in current_role_ids
-            removes_admin = is_admin and (
-                status != "ACTIVE" or SYSTEM_ADMIN_ROLE_ID not in role_ids
+            # すでに無効な管理者は有効な管理者の数に入らないので、変えてよい（#7279）。
+            is_active_admin = (
+                str(current_row[0]) == "ACTIVE" and SYSTEM_ADMIN_ROLE_ID in current_role_ids
             )
-            if removes_admin:
+            if is_active_admin and (status != "ACTIVE" or SYSTEM_ADMIN_ROLE_ID not in role_ids):
                 cursor.execute(
                     """
                     SELECT COUNT(*)
@@ -1040,13 +1045,22 @@ class OracleAuthStore:
                     "ユーザーを先に無効化してから削除してください。",
                     code="SECURITY_USER_DELETE_REQUIRES_DISABLED",
                 )
-            cursor.execute("""
-                SELECT MIN(USER_UUID) KEEP (DENSE_RANK FIRST ORDER BY CREATED_AT, USER_UUID)
-                  FROM PLATFORM_USERS
-                 WHERE REGISTRATION_SOURCE = 'MANUAL'
-                """)
-            bootstrap_user_uuid = cursor.fetchone()[0]
-            if bootstrap_user_uuid is not None and str(bootstrap_user_uuid) == user_uuid:
+            # `_user_record` の `is_bootstrap_admin` と同じ判定。
+            cursor.execute(
+                """
+                SELECT 1
+                  FROM PLATFORM_USER_ROLES
+                 WHERE USER_UUID = :user_uuid
+                   AND ROLE_ID = :role_id
+                   AND USER_UUID = (
+                         SELECT MIN(USER_UUID)
+                                KEEP (DENSE_RANK FIRST ORDER BY CREATED_AT, USER_UUID)
+                           FROM PLATFORM_USERS
+                          WHERE REGISTRATION_SOURCE = 'MANUAL')
+                """,
+                {"user_uuid": user_uuid, "role_id": SYSTEM_ADMIN_ROLE_ID},
+            )
+            if cursor.fetchone() is not None:
                 raise SecurityConflict(
                     "初期システム管理者は削除できません。",
                     code="SECURITY_USER_DELETE_PROTECTED",
