@@ -25,7 +25,7 @@ from pr_system_settings.chat_attachments.models import (
     SourceLocation,
 )
 from pr_system_settings.chat_attachments.parsing import FORM_COLUMNS, parse_document
-from pr_system_settings.chat_attachments.reading import _cell_bounds, attachment_units
+from pr_system_settings.chat_attachments.reading import attachment_units
 from pr_system_settings.chat_attachments.service import WARNING_EXCEL_REPARSE_FAILED
 
 
@@ -128,12 +128,8 @@ def test_row_units_point_to_the_original_cells() -> None:
     assert "（全 2 行のうち 1〜2 行目）" in first.text
 
     # 帳票は項目ごとに列の位置・幅と縦の結合が違うので、全部の項目を囲む範囲にする。
-    places = [
-        SourceLocation(row_start=1, row_end=1, cell_range="C1:E1"),
-        SourceLocation(row_start=2, row_end=9, cell_range="F2:AB9"),
-        SourceLocation(row_start=8, row_end=8, cell_range="B8:C8"),
-    ]
-    assert _cell_bounds(places) == (1, 9, "B1:AB9")
+    place = SourceLocation.enclosing(["C1:E1", "F2:AB9", "B8:C8"])
+    assert (place.row_start, place.row_end, place.cell_range) == (1, 9, "B1:AB9")
 
     [row] = attachment_units(record, parse_document("a.csv", b"v\n1\n", "csv"))
     assert (row.row_start, row.row_end, row.cell_range) == (1, 1, None)
@@ -277,3 +273,21 @@ def test_reparse_failure_keeps_old_result_with_warning() -> None:
     # 2 回目も同じ（入力のせいの失敗は同じ原本と版では試し直さない）。
     again = service.toolset("c1").parsed(attachment_id)
     assert WARNING_EXCEL_REPARSE_FAILED in again.warnings
+
+
+def test_notes_around_a_table_cover_every_cell() -> None:
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    for cell, value in {"D1": "表題", "A2": "説明の文", "D9": "※1 注記", "A10": "※2 注記"}.items():
+        worksheet[cell] = value
+    for number, row in enumerate(
+        [["番号", "品名", "数量", "金額"], *[[i, "品", i, i] for i in range(4)]]
+    ):
+        for column, value in enumerate(row, start=1):
+            worksheet.cell(row=number + 3, column=column, value=value)
+
+    parsed = parse_document("a.xlsx", _bytes(workbook), "excel")
+
+    places = [section.location for section in parsed.sections if section.location]
+    assert [place.cell_range for place in places] == ["A1:D2", "A9:D10"]

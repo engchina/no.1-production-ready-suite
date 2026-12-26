@@ -141,23 +141,6 @@ def _row_groups(sheet: ParsedSheet) -> Iterator[tuple[int, int, str]]:
         yield start, len(sheet.rows), "\n".join(lines)
 
 
-def _cell_bounds(locations: Sequence[SourceLocation]) -> tuple[int, int, str] | None:
-    """全部の行（帳票は項目）を囲む、元のシートの最初の行・最後の行・セルの範囲。"""
-    if not locations:
-        return None
-    from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
-
-    corners = [
-        coordinate_to_tuple(corner)
-        for location in locations
-        for corner in location.cell_range.split(":")
-    ]
-    rows, columns = [row for row, _ in corners], [column for _, column in corners]
-    top, bottom = min(rows), max(rows)
-    left, right = get_column_letter(min(columns)), get_column_letter(max(columns))
-    return top, bottom, f"{left}{top}:{right}{bottom}"
-
-
 def attachment_units(
     record: ChatAttachmentRecord, content: ParsedAttachment, *, with_sheets: bool = True
 ) -> list[AttachmentUnit]:
@@ -178,16 +161,17 @@ def attachment_units(
         total = "" if sheet.truncated else f"全 {len(sheet.rows)} 行のうち "
         for index, (start, end, text) in enumerate(_row_groups(sheet), start=1):
             # Excel は元のシートの行とセルの範囲で示す（文の中の「行 N」は、表の中の番号）。
-            located = _cell_bounds((sheet.locations or [])[start - 1 : end])
+            places = (sheet.locations or [])[start - 1 : end]
+            place = SourceLocation.enclosing(item.cell_range for item in places) if places else None
             units.append(
                 AttachmentUnit(
                     record=record,
                     unit_id=f"t{sheet_index}.{index}",
                     text=f"シート「{sheet.sheet}」（{total}{start}〜{end} 行目）\n{text}",
                     sheet_name=sheet.sheet,
-                    row_start=located[0] if located else start,
-                    row_end=located[1] if located else end,
-                    cell_range=located[2] if located else None,
+                    row_start=place.row_start if place else start,
+                    row_end=place.row_end if place else end,
+                    cell_range=place.cell_range if place else None,
                 )
             )
     return units
