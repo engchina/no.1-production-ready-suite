@@ -24,6 +24,7 @@ from app.clients.oracle import (
     _int_value,
     _oracle_retrieval_where,
 )
+from app.clients.oracle_read_stats import read_rows_per_round_trip
 from app.rag.graph_search import item_key
 
 # チャット・画面・MCP で同じ件数にする。件数を渡さないと、関数は関係を返さない（実機で確認）。
@@ -266,6 +267,7 @@ def source_key(head: GraphHead, source: GraphSource) -> str:
     )
 
 
+@read_rows_per_round_trip(1000)
 def walk(
     connection: OracleConnectionProtocol,
     head: GraphHead,
@@ -363,7 +365,8 @@ def walk(
             yield path
             return
         for number in sorted(links.get(path[-1], set()) & within[left - 1]):
-            if number not in path:
+            # 終点を途中で通ると着けない。両端に共通の隣が多いと、その枝だけで 2 乗に増える。
+            if number not in path and (left == 1 or number not in ends):
                 yield from paths((*path, number), left - 1)
 
     found = set(starts)
