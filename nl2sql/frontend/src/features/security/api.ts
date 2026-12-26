@@ -1,6 +1,6 @@
 import { normalizeExpression } from "./scope-expression";
 import { formatDbObjectPart } from "@/features/nl2sql/dbObjectIdentity";
-import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, type ApiRequestOptions } from "@/lib/api";
+import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPostForm, apiPut, type ApiRequestOptions } from "@/lib/api";
 import {
   rolePermissionTargetSearchParams,
   type AuditLogApi,
@@ -14,7 +14,11 @@ import {
   type MyApiKeysList,
   type RoleDraft,
   type RolePermissionTargetQuery,
+  type IssuedUserPassword,
   type UserDraft,
+  type UserImportPreview,
+  type UserImportResult,
+  type UserImportSettings,
 } from "@production-ready/system-settings";
 
 import type {
@@ -128,6 +132,18 @@ export const securityApi = {
       `/api/security/users/${user.user_uuid}/${enabled ? "enable" : "disable"}`,
       { version: user.version }
     ),
+  /** CSV からの取り込みと一時パスワードの一括発行（#7233）。 */
+  userImport: {
+    settings: (options: ApiRequestOptions = {}) =>
+      apiGet<UserImportSettings>("/api/security/users/import", options),
+    preview: (form: FormData) =>
+      apiPostForm<UserImportPreview>("/api/security/users/import/preview", form),
+    apply: (form: FormData) => apiPostForm<UserImportResult>("/api/security/users/import", form),
+    issuePasswords: (userUuids: string[]) =>
+      apiPost<{ issued: IssuedUserPassword[] }>("/api/security/users/issue-passwords", {
+        user_uuids: userUuids,
+      }),
+  },
   roles: (includeArchived = false, options: ApiRequestOptions = {}) =>
     apiGet<SecurityRole[]>(
       `/api/security/roles?include_archived=${String(includeArchived)}`,

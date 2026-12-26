@@ -199,7 +199,9 @@ Agent では、モデルが回答を書く（#5867）。
   読まれなかった。#1846）。
 - 仕様の検証は公式の `skills-ref`（`tests/test_skill_md_spec.py`）。`metadata` のツールが RAG / NL2SQL の MCP の契約
   （`platform/contracts/mcp/`）にあることも確かめる。Control Plane のツールを宣言するスキル（`control-plane:<ツール>`。
-  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit`・`command-run`）は、ツールが `tool_registry` に登録済みで、本文の `code` の識別子がそのツールの定義（引数・結果の
+  `xlsx-create`・`docx-create`・`pptx-create`・`markdown-create`・`pdf-create`・`pdf-edit`・`command-run`・
+  `document-review`）は、ツールが `tool_registry` に登録済み（会話の添付を読むツールは `CHAT_ATTACHMENT_TOOL_SPECS` に
+  あること。#7265）で、本文の `code` の識別子がそのツールの定義（引数・結果の
   schema）にあることを確かめる。`description` に MCP サーバーの名前は要らず、`compatibility` に業務 Agent 専用であることを
   書く。第三者の資料を元にするスキルは、許諾の全文（`LICENSE.txt`）と出典・変更点（`NOTICE`）をフォルダに置く
   （読み込みは無視し、書き出しの zip には入れる）。

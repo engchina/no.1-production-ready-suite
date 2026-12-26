@@ -494,7 +494,7 @@ test("ユーザー・ロール・権限管理の一覧の検索欄は見える�
   await page.route("**/api/security/users", (route) => fulfill(route, []));
   await page.route("**/api/security/permissions", (route) => fulfill(route, []));
   for (const [kind, placeholder] of [
-    ["users", "名前・ID・ロールで絞り込み"],
+    ["users", "名前・ID・所属・ロールで絞り込み"],
     ["roles", "ロール名・説明で絞り込み"],
     // NL2SQL の権限管理は製品の画面で、絞り込む対象が共通の画面と違う。
     ["permissions", "ロール名・権限で検索"],

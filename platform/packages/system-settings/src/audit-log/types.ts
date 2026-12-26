@@ -39,6 +39,8 @@ export interface AuditLogItem {
   /** その時点の写し（利用者を後で削除・改名しても変わらない）。 */
   login_user_id: string;
   user_name: string;
+  /** そのときの所属（CSV で登録したユーザーだけ。#7233）。 */
+  user_affiliation?: string;
   api_key_name: string;
   client_ip: string;
   request_id: string;

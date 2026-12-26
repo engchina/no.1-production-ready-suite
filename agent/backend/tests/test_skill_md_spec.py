@@ -75,18 +75,20 @@ def _tool_contracts(server: str) -> list[dict[str, object]]:
             }
         ]
     if server == CONTROL_PLANE_SERVER_ID:
-        return [
+        definitions: list[dict[str, object]] = [
             {
                 "name": definition.name,
                 "inputSchema": definition.input_schema,
                 "outputSchema": definition.output_schema,
             }
             for definition in tool_registry.definitions()
-        ] + [
-            # 会話の添付を読むツール（添付があるときに Runtime が渡す。#7265）。
-            {"name": spec.name, "inputSchema": spec.input_schema, "outputSchema": {}}
-            for spec in CHAT_ATTACHMENT_TOOL_SPECS
         ]
+        # 会話の添付を読むツール（添付があるときに Runtime が渡す。#7265）。結果の項目は説明にある。
+        definitions.extend(
+            {"name": spec.name, "description": spec.description, "inputSchema": spec.input_schema}
+            for spec in CHAT_ATTACHMENT_TOOL_SPECS
+        )
+        return definitions
     contract = json.loads((CONTRACTS / f"{server}-tools.json").read_text(encoding="utf-8"))
     tools: list[dict[str, object]] = contract["tools"]
     return tools

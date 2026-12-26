@@ -304,7 +304,7 @@ test("一覧の「最新情報を取得」は前の行を残し、ボタンの l
       await expect(refresh).toHaveAttribute("aria-busy", "true");
     } else {
       // 狭い幅は PageHeader のその他の操作のメニューに入る。
-      await actions.getByRole("button").last().click();
+      await actions.getByRole("button", { name: /^その他の操作/ }).click();
       await page.getByRole("menuitem", { name: "最新情報を取得" }).click();
     }
     // 行は Skeleton に置き換えず残し、領域の経過時間の表示も出さない。
