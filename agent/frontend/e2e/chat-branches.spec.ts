@@ -8,6 +8,7 @@ import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile-375 で実行する。 */
 const THREAD_ID = `thread_${"d".repeat(32)}`;
+const OTHER_THREAD_ID = `thread_${"e".repeat(32)}`;
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
 
 async function setup(
@@ -36,7 +37,10 @@ async function setup(
     ...(turn.id === server.turns.at(-1)?.id ? last : {}),
   });
   // 会話の履歴に出す分（会話の内容は下の route が返す）。
-  mockApi.state.runs.push(run(server.turns[0]));
+  mockApi.state.runs.push(run(server.turns[0]), {
+    ...run({ id: "other-1", parentId: null, question: "別の会話の質問" }),
+    thread_id: OTHER_THREAD_ID,
+  });
   const thread = (id?: string) => {
     const path = server.path(id);
     const links = path.flatMap((turn) => {
@@ -304,4 +308,34 @@ test("編集中に入れた質問テンプレートは、編集した質問と�
   await expect.poll(() => calls.sends).toHaveLength(1);
   expect(calls.sends[0]).toMatchObject({ goal: body, parent_run_id: "root", model_id: "model-b" });
   await expect(turns(page)).toHaveCount(1);
+});
+
+test("編集中にリンクで別の会話を開くと、書きかけの質問に戻る", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  await expect(composer(page)).toHaveValue("1 つ目の質問");
+  await page.goto(`/chat?agent_id=default&thread_id=${OTHER_THREAD_ID}&run_id=other-1`);
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(page.getByTestId("chat-question-edit")).toHaveCount(0);
+});
+
+test("リンクで開いた分岐は、履歴から開き直すと最後に使った分岐に戻る", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { server } = await setup(page, mockApi);
+  server.add("やり直した質問", "root");
+  await page.goto(`/chat?agent_id=default&thread_id=${THREAD_ID}&run_id=q-2`);
+  await expect(turns(page)).toHaveCount(3);
+  const reopen = async (title: RegExp) => {
+    const toggle = page.getByTestId("chat-history-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await page.getByTestId("chat-history").getByRole("button", { name: title }).click();
+  };
+  await reopen(/^別の会話の質問/);
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await reopen(/^1 つ目の質問/);
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("やり直した質問");
 });

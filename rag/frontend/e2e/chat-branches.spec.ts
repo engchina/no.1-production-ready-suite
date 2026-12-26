@@ -1,7 +1,7 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
-import { chooseCategories, expectNoPageOverflow, mockCategories, mockLocalAuth } from "./_helpers";
+import { chooseCategories, expectNoPageOverflow, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
@@ -27,6 +27,9 @@ async function setup(
     created_at: time,
     updated_at: time,
   };
+  const other = { ...conversation, id: "conv-2", title: "別の会話", message_count: 2 };
+  // 分岐の末端ごとに外している資料（続きの質問は、前の質問から引き継ぐ）。
+  const excluded = new Map<string, object[]>();
   const base = { conversation_id: "conv-1", citations: [], guardrail_warnings: [], status: "COMPLETE", created_at: time };
   const question = (turn: BranchTurn) => {
     const [previous_branch_id, next_branch_id] = server.neighbours(turn.id);
@@ -58,15 +61,16 @@ async function setup(
   const detail = (id?: string) =>
     envelope({
       ...conversation,
-      excluded_documents: [],
+      excluded_documents: excluded.get(server.path(id).at(-1)?.id ?? "") ?? [],
       messages: server.path(id).flatMap((turn) => [question(turn), answer(turn)]),
     });
   await page.route("**/api/chat/models", (route) => route.fulfill({ json: envelope([]) }));
   await page.route("**/api/search-answer-profiles**", (route) =>
     route.fulfill({
       json: envelope({
-        items: [{ id: "bv-1", name: "プロファイル A", description: "", status: "ACTIVE", knowledge_base_count: 1, created_at: time, updated_at: time }],
-        total: 1,
+        items: [["bv-1", "プロファイル A"], ["bv-2", "プロファイル B"]].map(([id, name]) => (
+          { id, name, description: "", status: "ACTIVE", knowledge_base_count: 1, created_at: time, updated_at: time })),
+        total: 2,
         limit: 50,
         offset: 0,
         has_next: false,
@@ -82,11 +86,12 @@ async function setup(
   await page.route("**/api/chat/conversations**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/chat/conversations")
-      return route.fulfill({ json: envelope({ items: [conversation], total: 1, limit: 25, offset: 0, has_next: false }) });
+      return route.fulfill({ json: envelope({ items: [conversation, other], total: 2, limit: 25, offset: 0, has_next: false }) });
     if (url.pathname.endsWith("/messages/stream")) {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       calls.sends.push(body);
       const turn = server.add(String(body.content), String(body.parent_message_id));
+      excluded.set(turn.id, excluded.get(String(body.parent_message_id)) ?? []);
       const events: [string, unknown][] = [
         ["start", { conversation_id: "conv-1", user_message: question(turn), columns: [{ model_id: "m1", label: "MODEL 1" }] }],
         ["delta", { model_id: "m1", text: `「${turn.question}」の回答` }],
@@ -104,12 +109,21 @@ async function setup(
       server.select(id);
       return route.fulfill({ json: detail() });
     }
+    if (url.pathname.endsWith("/excluded-documents/restore")) {
+      excluded.set((route.request().postDataJSON() as { message_id: string }).message_id, []);
+      return route.fulfill({ json: envelope([]) });
+    }
+    if (url.pathname.endsWith("/cancel")) return route.fulfill({ json: envelope(null) });
+    if (url.pathname === "/api/chat/conversations/conv-2") {
+      const turn = { id: "other-1", parentId: null, question: "別の会話の質問" };
+      return route.fulfill({ json: envelope({ ...other, excluded_documents: [], messages: [question(turn), answer(turn)] }) });
+    }
     if (url.pathname !== "/api/chat/conversations/conv-1") return route.fallback();
     const id = url.searchParams.get("message_id")?.replace("-answer", "");
     calls.reads.push(id ?? null);
     return route.fulfill({ json: detail(id) });
   });
-  return { server, calls, open: () => page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1") };
+  return { server, calls, excluded, open: () => page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1") };
 }
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
@@ -355,4 +369,95 @@ test("安全チェックで止めた質問は、保存用の文しか無いの�
   await expect(turns(page)).toHaveCount(3);
   await expect(edit(page, 1)).toBeVisible();
   await expect(edit(page, 2)).toHaveCount(0);
+});
+
+/** 回答の配信を、質問を受け付けた所（`start`）で止める。 */
+async function holdAnswers(page: Page) {
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes("/messages/stream")) return original(input, init);
+      const start = (await (await original(input, init)).text()).split("\n\n")[0] + "\n\n";
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(start));
+          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    };
+  });
+}
+
+for (const stopped of [true, false]) {
+  test(`${stopped ? "停止した質問" : "回答の作成中"}で資料を戻すと、次の質問の検索に使う`, async ({ page }) => {
+    await holdAnswers(page);
+    const { calls, excluded, open } = await setup(page);
+    excluded.set("q-3", [{ document_id: "doc-b", file_name: "合成の一覧.txt" }]);
+    await open();
+    const notice = page.getByTestId("chat-excluded-sources");
+    await expect(notice).toBeVisible();
+    await send(page, "止める質問");
+    await expect(turns(page)).toHaveCount(4);
+    // 質問が会話に入った（編集できる）。
+    await expect(turns(page).last()).toContainText("止める質問");
+    await expect.poll(() => calls.sends).toHaveLength(1);
+    const stop = page.getByRole("button", { name: "停止", exact: true });
+    await page.waitForTimeout(300);
+    if (stopped) await stop.click();
+    await notice.getByRole("button", { name: "一覧を開く", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "戻す", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    if (!stopped) await stop.click();
+    await send(page, "次の質問");
+    await expect.poll(() => calls.sends).toHaveLength(2);
+    expect(calls.sends[1]).toMatchObject({ parent_message_id: "q-4" });
+    expect(excluded.get("q-5")).toEqual([]);
+  });
+}
+
+test("編集中にリンクで別の会話を開くと、書きかけの質問と分類に戻る", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  await mockCategories(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理");
+  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");
+  await expect(page.getByTestId("chat-question-edit")).toHaveCount(0);
+});
+
+test("編集中に検索・回答プロファイルを変えると、書きかけの質問に戻り、前のプロファイルの分類は残さない", async ({ page }) => {
+  const { open } = await setup(page);
+  await mockCategories(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const category = page.getByTestId("chat-category-button");
+  await category.click();
+  const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
+  await chooseCategories(sheet, "大分類", "総務");
+  await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  await selectSearchAnswerProfile(page, "プロファイル B");
+  await expect(turns(page)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(category).toHaveText("分類: すべて");
+});
+
+test("リンクで開いた分岐は、履歴から開き直すと最後に使った分岐に戻る", { tag: "@responsive" }, async ({ page }) => {
+  const { server } = await setup(page);
+  server.add("やり直した質問", "root");
+  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
+  await expect(turns(page)).toHaveCount(3);
+  await (await openChatHistory(page)).getByRole("button", { name: /^別の会話/ }).click();
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await (await openChatHistory(page)).getByRole("button", { name: /^合成の会話/ }).click();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("やり直した質問");
 });

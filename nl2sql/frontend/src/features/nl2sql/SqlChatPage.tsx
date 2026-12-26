@@ -61,6 +61,7 @@ import {
 } from "@production-ready/ui";
 import {
   useWorkspaceActive,
+  useWorkspaceDraftWriter,
   useWorkspaceIdentity,
   useWorkspaceState,
 } from "@/components/WorkspaceState";
@@ -235,6 +236,13 @@ const CHAT_ENGINES: ReadonlyArray<{
     description: t("chat.engine.enterprise.desc"),
   },
 ];
+
+/** 質問の編集を始める前の、業務プロファイルと生成方法（#7236）。 */
+interface EditExtras {
+  profileId: string;
+  engine: Nl2SqlEngine;
+}
+const previousExtras = (edit: ChatQuestionEdit) => edit.previousExtras as EditExtras | undefined;
 
 /**
  * 1 往復を永続ジョブにし、前文はサーバーで復元する。SQL 生成の画面と同じく、送信のジョブが生成・安全性の
@@ -435,20 +443,26 @@ export function SqlChatPage() {
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に残す（JSON の文字列）。
   const [storedEdit, setStoredEdit] = useWorkspaceState("questionEdit", "");
   const questionEdit = useMemo(() => decodeQuestionEdit(storedEdit), [storedEdit]);
+  const writeWorkspaceDraft = useWorkspaceDraftWriter();
   const retry = useChatQuestionRetry({
     edit: questionEdit,
     setEdit: (edit) => setStoredEdit(edit ? JSON.stringify(edit) : ""),
     conversationId: conversationId || null,
     draft,
-    setDraft,
+    // 下書きは会話ごとなので、会話を移った後は元の会話の下書きに戻す。
+    setDraft: (value, left) => {
+      if (left) writeWorkspaceDraft(`draft:${previousExtras(left)?.profileId}:${left.conversationId}`, value);
+      else setDraft(value);
+    },
     modelChoice,
     setModelChoice,
     attachments: chatAttachments.sent,
     composerRef,
     // 生成方法も編集の前に戻す。
     onCancel: (edit) => {
-      const previous = CHAT_ENGINES.find((option) => option.value === edit.previousExtras);
-      if (previous) setEngine(previous.value);
+      const previous = previousExtras(edit);
+      if (previous?.profileId === selectedProfileId) setEngine(previous.engine);
+      else if (previous) writeWorkspaceDraft(`engine:${previous.profileId}`, previous.engine);
       setPendingSend((current) => (current?.retry && current.message.status === "blocked" ? null : current));
     },
   });
@@ -745,7 +759,7 @@ export function SqlChatPage() {
       question: turn.question || turn.result?.original_question || "",
       attachments: turn.attachments,
       modelId: turn.model_id,
-      previousExtras: engine,
+      previousExtras: { profileId: selectedProfileId, engine } satisfies EditExtras,
     });
   }
   function switchBranch(jobId: string) {
@@ -759,7 +773,6 @@ export function SqlChatPage() {
   function resetConversation() {
     if (busy) return;
     requirementFlow.discard();
-    retry.leave();
     setConversationId("");
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPendingSend(null);
@@ -770,6 +783,8 @@ export function SqlChatPage() {
     if (busy) return;
     requirementFlow.discard();
     retry.leave();
+    // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
+    queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
     setProfileId(item.profile_id);
     setConversationId(item.id);
     setModelChoice(NO_CHAT_MODEL_CHOICE);

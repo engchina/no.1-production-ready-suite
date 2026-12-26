@@ -131,6 +131,23 @@ test("下書きで試した会話は、チャットの会話の履歴に出な�
   expect(mockApi.lastRequest("GET", "/api/threads")?.searchParams.get("draft")).toBeNull();
 });
 
+test("過去の質問の編集の途中で別の業務 Agent を試すと、書きかけの質問も編集していた質問も持ち越さない（#7236）", async ({ page, mockApi }) => {
+  seedAgent(mockApi);
+  seedAgent(mockApi, { id: "agent-7236", name: "Agent B" });
+  await openTryTab(page);
+  const composer = page.getByRole("textbox", { name: "質問" });
+  await composer.fill("最初の質問");
+  await page.getByTestId("chat-send").click();
+  await expect(page.getByText("「最初の質問」への回答です。")).toBeVisible();
+  await composer.fill("書きかけの質問");
+  await page.getByRole("button", { name: "編集してやり直す" }).click();
+  await expect(composer).toHaveValue("最初の質問");
+  await page.goto("/agents?id=agent-7236");
+  await page.getByRole("tab", { name: "試す" }).click();
+  await expect(page.getByText("質問を入力して、保存した下書きを試します")).toBeVisible();
+  await expect(composer).toHaveValue("");
+});
+
 test("変更の権限が無い利用者には「試す」のタブを出さない", async ({ page, mockApi }) => {
   seedAgent(mockApi);
   mockApi.setCurrentUser(

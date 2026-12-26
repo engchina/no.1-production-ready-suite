@@ -844,6 +844,34 @@ test("Graph で選んだファイルを新しいチャットに持ち込み、�
   await expect(selected).toHaveCount(0);
 });
 
+test("過去の質問の編集の途中でも、書きかけの質問と選んだファイルで新しいチャットを始める（#7236）", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.sourceName = "合成資料.md";
+  await page.route("**/api/chat/conversations**", (route) => route.fulfill({
+    json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }),
+  }));
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  // チャットで過去の質問を編集している途中で、この画面に来ている。
+  await page.evaluate(() => {
+    const save = (field: string, value: unknown) =>
+      sessionStorage.setItem(`production-ready-rag.workspace.v1:${field}`, JSON.stringify({ value, savedAt: Date.now() }));
+    save("chat.composer", "編集中の質問");
+    save("chat.questionEdit", {
+      conversationId: "conv-1", turnId: "q-1", parentId: null, attachments: [], previousDraft: "書きかけの質問",
+      previousAttachments: [], previousModel: { conversationId: "", modelId: "", carried: false }, notes: [],
+      previousExtras: { profileId: "p-A", files: [], filters: {} },
+    });
+  });
+  await page.locator("#file-scope").click();
+  await page.getByRole("listbox", { name: "ファイル" }).getByRole("option", { name: /合成の手引き\.md/ }).click();
+  await page.getByRole("button", { name: "完了", exact: true }).click();
+  await page.getByRole("button", { name: "チャットで質問する" }).click();
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue("書きかけの質問");
+  await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveText(["合成の手引き.md"]);
+});
+
 test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.many = true;

@@ -55,13 +55,14 @@ const api: ChatComposerAttachmentsApi = {
 };
 
 const send = vi.fn();
+const cancelled = vi.fn();
 
 function Chat({
   conversationId = "c1",
   initial = null,
   running = false,
 }: {
-  conversationId?: string;
+  conversationId?: string | null;
   initial?: ChatQuestionEdit | null;
   running?: boolean;
 }) {
@@ -81,6 +82,7 @@ function Chat({
     setModelChoice: setModel,
     attachments: attachments.sent,
     composerRef,
+    onCancel: cancelled,
   });
   return (
     <>
@@ -143,6 +145,7 @@ beforeEach(() => {
   calls.length = 0;
   unsent = [];
   send.mockClear();
+  cancelled.mockClear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -270,6 +273,29 @@ describe("過去の質問の編集", () => {
     await render(<Chat initial={edit} conversationId="c2" />);
     expect(notice()).toBeNull();
     expect(button("残っている表.csv を外す")).toBeUndefined();
+    // 開いた時点で別の会話でも、編集していた質問を残さない。
+    await render(<Chat key="link" initial={{ ...edit, previousDraft: "書きかけ" }} conversationId="c2" />);
+    expect(value()).toBe("書きかけ");
+  });
+
+  it.each(["c2", null])("どの入口から会話を移っても（%s）、書きかけの質問に 1 回だけ戻す", async (next) => {
+    await render(<Chat />);
+    await click("編集してやり直す");
+    await render(<Chat conversationId={next} />);
+    expect(notice()).toBeNull();
+    expect(value()).toBe("書きかけ");
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    // 移った先で書いた質問を、元の会話の編集で上書きしない。
+    await act(async () => {
+      const composer = host.querySelector("textarea")!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "移った先の質問");
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await render(<Chat conversationId="c3" />);
+    await render(<Chat />);
+    expect(value()).toBe("移った先の質問");
+    expect(notice()).toBeNull();
+    expect(cancelled).toHaveBeenCalledTimes(1);
   });
 });
 

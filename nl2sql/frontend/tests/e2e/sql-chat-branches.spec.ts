@@ -28,6 +28,7 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
   const server = new MockChatBranches(["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"]);
   const calls = { reads: [] as (string | null)[], selects: [] as string[], sends: [] as Record<string, unknown>[] };
   const conversation = { id: "conv-1", title: "合成の会話", profile_id: "sales", created_at: now, owned };
+  const other = { ...conversation, id: "conv-2", title: "別の会話" };
   const job = (turn: BranchTurn) => {
     const [previous_branch_id, next_branch_id] = server.neighbours(turn.id);
     const active = running && turn.id === server.turns.at(-1)?.id;
@@ -59,12 +60,16 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
   await page.route("**/api/nl2sql/chats**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/nl2sql/chats")
-      return route.fulfill({ json: { data: { items: [conversation], next_cursor: null, total: 1, limit: 25 } } });
+      return route.fulfill({ json: { data: { items: [conversation, other], next_cursor: null, total: 2, limit: 25 } } });
     if (url.pathname.endsWith("/branch")) {
       const { job_id: id } = route.request().postDataJSON() as { job_id: string };
       calls.selects.push(id);
       server.select(id);
       return route.fulfill({ json: detail() });
+    }
+    if (url.pathname.endsWith("/conv-2")) {
+      const turn = { id: "other-1", parentId: null, question: "別の会話の質問" };
+      return route.fulfill({ json: { data: { conversation: other, turns: [job(turn)] } } });
     }
     const id = url.searchParams.get("job_id");
     calls.reads.push(id);
@@ -249,4 +254,44 @@ test("編集中に入れた質問テンプレートは、編集した質問と�
   await expect.poll(() => calls.sends).toHaveLength(1);
   expect(calls.sends[0]).toMatchObject({ question: body, retry_conversation_id: expect.any(String) });
   await expect(turns(page)).toHaveCount(1);
+});
+
+test("編集中にリンクで別の会話を開くと、元の会話は書きかけの質問に戻り、移った先の下書きは変えない", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const link = (id: string) => page.goto(`/chat?profile_id=sales&conversation_id=${id}`);
+  await link("conv-2");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await composer(page).fill("別の会話の下書き");
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const engine = page.getByRole("combobox", { name: "生成方法" });
+  const before = await engine.textContent();
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  await expect(engine).not.toHaveText(before ?? "");
+  await link("conv-2");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(composer(page)).toHaveValue("別の会話の下書き");
+  await expect(engine).toHaveText(before ?? "");
+  await link("conv-1");
+  await expect(turns(page)).toHaveCount(3);
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(page.getByTestId("chat-question-edit")).toHaveCount(0);
+});
+
+test("リンクで開いた分岐は、履歴から開き直すと最後に使った分岐に戻る", { tag: "@responsive" }, async ({ page }) => {
+  const { server } = await setup(page);
+  server.add("やり直した質問", "root");
+  await page.goto("/chat?profile_id=sales&conversation_id=conv-1&job_id=q-2");
+  await expect(turns(page)).toHaveCount(3);
+  const reopen = async (title: string) => {
+    const toggle = page.getByTestId("sql-chat-history-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await page.getByTestId("sql-chat-history").getByText(title, { exact: true }).click();
+  };
+  await reopen("別の会話");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await reopen("合成の会話");
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("やり直した質問");
 });

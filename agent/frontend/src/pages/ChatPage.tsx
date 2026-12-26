@@ -204,6 +204,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   );
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
   const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
+  // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
+  const [questionEdit, setQuestionEdit] = useWorkspaceState<typeof scope, ChatQuestionEdit | null>(
+    scope,
+    "questionEdit",
+    null,
+    isChatQuestionEdit
+  );
   // 実行の詳細の「会話を開く」（`?agent_id=&thread_id=&run_id=`。#2343）から開いた会話。URL の会話を一度だけ選び（作業状態に
   // 残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -273,6 +280,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setAgentId(tryTarget.agent.id);
     setThreadId(null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
+    setQuestionEdit(null);
     setDraft("");
   }
   const tryBlocked = Boolean(tryTarget?.blocked);
@@ -355,13 +363,6 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     attachments: threadRuns.flatMap((run) => run.attachments ?? []),
     readOnly: !viewingOwnThread,
   });
-  // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
-  const [questionEdit, setQuestionEdit] = useWorkspaceState<typeof scope, ChatQuestionEdit | null>(
-    scope,
-    "questionEdit",
-    null,
-    isChatQuestionEdit
-  );
   const retry = useChatQuestionRetry({
     edit: questionEdit,
     setEdit: setQuestionEdit,
@@ -805,6 +806,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     // lg 未満のシートは、会話を選んだら閉じる（SideSheet が開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
     leaveThread();
+    // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
+    queryClient.removeQueries({ queryKey: ["thread", item.thread_id], type: "inactive" });
     setThreadId(item.thread_id);
   }
 

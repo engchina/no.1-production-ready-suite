@@ -223,6 +223,7 @@ type ColumnFailureDetail = Pick<ChatAnswerFailureInfo, "errorType" | "errorCode"
 
 /** 質問の編集を始める前に選んでいた検索の範囲（#7236）。 */
 interface SearchScope {
+  profileId: string | null;
   files: ReturnType<typeof useFileScope>["files"];
   filters: ActiveCategoryFilters;
 }
@@ -896,7 +897,6 @@ export function ChatClient() {
       setLiveTurn(null);
       setCreateError(null);
       leaveConversation();
-      retry.leave();
       setActiveId(null);
     },
     errorMessage: (error, fallback) =>
@@ -975,10 +975,10 @@ export function ChatClient() {
     setModelChoice,
     attachments: chatAttachments.sent,
     composerRef,
-    // 「選んだファイル」も編集の前に戻す。
+    // 「選んだファイル」と分類も編集の前に戻す（プロファイルを変えたら外れるので戻さない。D-7188）。
     onCancel: (edit) => {
       const previous = previousScope(edit);
-      if (!previous) return;
+      if (previous?.profileId !== searchAnswerProfileId) return;
       selectedFiles.set(previous.files);
       categories.set({ ...NO_CATEGORY_FILTERS, ...previous.filters });
     },
@@ -1029,10 +1029,9 @@ export function ChatClient() {
     setLiveTurn(null);
     setFaqChoice(null);
     setClarifyChoice(null);
-    setQuestionEdit(null);
     setCreateError(null);
     cancelRename();
-  }, [searchAnswerProfileId, setActiveId, setModelChoice, setFaqChoice, setClarifyChoice, setQuestionEdit, cancelRename]);
+  }, [searchAnswerProfileId, setActiveId, setModelChoice, setFaqChoice, setClarifyChoice, cancelRename]);
 
   // 会話の欄の自動スクロール（3 製品共通の useChatAutoScroll。#1161）。末尾を見ている間は新しいメッセージ・受信中の回答に
   // 合わせて末尾へ追い、上を読んでいる間は引き戻さず「最新へ」を出す。会話を開いたら末尾から読み始める。
@@ -1179,6 +1178,8 @@ export function ChatClient() {
     [persistedMessages, liveUserMessageId, retryPoint?.turnId]
   );
   const lastTurnId = turns.length ? turns[turns.length - 1].user.message_id : null;
+  /** 画面に出している最後の質問（作成中・止めた質問を含む）。続きの質問を付け、外した資料を戻す所。 */
+  const lastQuestionId = liveTurn?.user?.message_id ?? lastTurnId ?? undefined;
 
   /** 次に送る質問を付ける所（編集した質問の前か、画面に出している最後の質問の後。#7236）。 */
   function branchPoint(): Pick<DeliverRequest, "parentMessageId" | "retry"> {
@@ -1190,7 +1191,7 @@ export function ChatClient() {
         retry: { turnId: point.turnId, parentId: point.parentId },
       };
     }
-    return { parentMessageId: liveTurn?.user?.message_id ?? lastTurnId ?? undefined };
+    return { parentMessageId: lastQuestionId };
   }
 
   /** 質問（`turnId`）を通る分岐を出す。持ち主が切り替えたときだけ、会話で最後に使った分岐として残す。 */
@@ -1269,7 +1270,6 @@ export function ChatClient() {
     setLiveTurn(null);
     setCreateError(null);
     leaveConversation();
-    retry.leave();
     setActiveId(id);
   }
 
@@ -1298,7 +1298,6 @@ export function ChatClient() {
       }
       // 開いている会話が空（質問をまだ送っていない）なら、同じ会話を初めの状態に戻す。
       leaveConversation();
-      retry.leave();
       selectConversation(emptyConversation.id);
       focusComposer();
       return;
@@ -1317,7 +1316,6 @@ export function ChatClient() {
       setConversationOffset(0);
       activeIdRef.current = created.id;
       leaveConversation();
-      retry.leave();
       setActiveId(created.id);
       focusComposer();
     } catch (error) {
@@ -1616,7 +1614,7 @@ export function ChatClient() {
       content,
       fileScope,
       ...(fileScope.method === "only" ? {} : { filters }),
-      parentMessageId: liveTurn?.user?.message_id ?? lastTurnId ?? undefined,
+      parentMessageId: lastQuestionId,
     };
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();
@@ -1626,7 +1624,7 @@ export function ChatClient() {
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
   async function restoreExcluded(documentIds: string[]) {
     if (!activeId) return {};
-    const remaining = await api.restoreExcludedDocuments(activeId, documentIds, lastTurnId ?? undefined);
+    const remaining = await api.restoreExcludedDocuments(activeId, documentIds, lastQuestionId);
     queryClient.setQueryData<ConversationDetail>(queryKeys.conversation(activeId), (current) =>
       current ? { ...current, excluded_documents: remaining } : current
     );
@@ -1647,7 +1645,7 @@ export function ChatClient() {
       modelId: user.model,
       // 今は見られない資料の名前は出さない。
       notes: scope && !scope.length ? [t("chat.retry.filesUnavailable")] : [],
-      previousExtras: { files: selectedFiles.files, filters: categories.active } satisfies SearchScope,
+      previousExtras: { profileId: searchAnswerProfileId, files: selectedFiles.files, filters: categories.active } satisfies SearchScope,
     });
     selectedFiles.set(files.map((file) => ({ id: file.document_id, name: file.file_name || null })));
     categories.set({ ...NO_CATEGORY_FILTERS, ...user.filters });
@@ -2003,7 +2001,11 @@ export function ChatClient() {
             }),
       }))}
       currentId={activeId}
-      onSelect={(item) => selectConversation(item.id)}
+      onSelect={(item) => {
+        // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
+        queryClient.removeQueries({ queryKey: queryKeys.conversation(item.id), type: "inactive" });
+        selectConversation(item.id);
+      }}
       // 検索・回答プロファイルの読み込み中は会話の一覧をまだ取得できない。「まだ会話がありません」と出さず、
       // 一覧の形だけを出す（経過時間は上のカードが出しているので重ねない。#1153）。
       waiting={searchAnswerProfileLoading}

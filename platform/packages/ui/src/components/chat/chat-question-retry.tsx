@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -168,9 +169,11 @@ export interface ChatQuestionRetryOptions {
   /** 作業状態の編集（`isChatQuestionEdit` で確かめて読む）。 */
   edit: ChatQuestionEdit | null;
   setEdit: (edit: ChatQuestionEdit | null) => void;
+  /** 開いている会話（新しい会話は null）。編集した会話から変わると、編集を終える。 */
   conversationId: string | null;
   draft: string;
-  setDraft: (draft: string) => void;
+  /** `left` は、もう開いていない会話の編集を終えるときの編集（下書きを会話ごとに持つ製品は、その会話の下書きに戻す）。 */
+  setDraft: (draft: string, left?: ChatQuestionEdit) => void;
   modelChoice: ChatModelChoice;
   setModelChoice: (choice: ChatModelChoice) => void;
   /** 入力欄の添付（`useChatComposerAttachments` の `sent`）。 */
@@ -192,7 +195,7 @@ export interface ChatRetryQuestion extends ChatRetryPoint {
 
 /**
  * 過去の質問の編集（3 製品共通。#7236）。質問・添付・回答のモデルを入力欄に戻し、送るときに新しい質問を付ける
- * 往復（`edit.parentId`）を渡す。別の会話の編集は無いものとして扱う。
+ * 往復（`edit.parentId`）を渡す。会話を移ると、どの入口からでも編集を終えて編集の前の入力欄に戻す。
  */
 export function useChatQuestionRetry({
   edit: stored,
@@ -266,18 +269,26 @@ export function useChatQuestionRetry({
 
   /** 受け付けられなかったやり直し（安全チェック・確認の中止）を、編集に戻す。書き始めた次の質問は残す。 */
   function resume(previous: ChatQuestionEdit, question: string) {
+    if (previous.conversationId !== conversationId) return;
     setEdit({ ...previous, previousDraft: draft, previousAttachments: attachments.unsent() });
     setDraft(question);
   }
 
-  /** 会話を移る。編集していた質問を、次の会話の質問として残さない。 */
+  /** 同じ会話の別の分岐に移る（会話を移るときは下の effect が呼ぶ）。編集していた質問を、移った先に残さない。 */
   function leave() {
     if (!stored) return;
     setEdit(null);
-    setDraft(stored.previousDraft);
+    setDraft(stored.previousDraft, edit ? undefined : stored);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     onCancel?.(stored);
   }
+
+  // 履歴・リンク・プロファイルの切り替えなど、入口に関わらず会話が変わった描画で終える。画面に出る前に戻すので、
+  // 移った先で書いた質問を後から上書きしない。
+  const left = stored !== null && !edit;
+  useLayoutEffect(() => {
+    if (left) leave();
+  }, [left]);
 
   const missing = edit ? attachments.missing(edit.attachments) : [];
   const notes = [...(missing.length ? [LABELS.missingAttachments(missing.join("、"))] : []), ...(edit?.notes ?? [])];
