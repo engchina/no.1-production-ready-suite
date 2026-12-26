@@ -47,7 +47,9 @@ class _Recorder(_FakePipeline):
     async def run(self, *args: Any, **kwargs: Any) -> Any:
         questions = [turn.content for turn in kwargs["history"] if turn.role == "USER"]
         _Recorder.calls.append((questions, self._attachments))
-        return await super().run(*args, **kwargs)
+        # 基底の代役の run には型の注記が無い。
+        base: Any = super()
+        return await base.run(*args, **kwargs)
 
 
 @pytest.fixture
