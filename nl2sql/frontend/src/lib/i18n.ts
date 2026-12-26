@@ -2148,7 +2148,6 @@ const nl2sqlJa = {
   "profiles.message.savedOracleSyncing": "Oracle Profile の反映はバックグラウンドで続きます。",
   "profiles.message.deleted": "「{name}」を削除しました。",
   "profiles.message.deletedWithOracleCleanup": "「{name}」と Oracle 資産を削除しました。",
-  "profiles.message.oracleCleanupWarning": "Oracle 資産の削除結果に警告があります。{count} 件を確認してください。",
   "profiles.message.assetRefreshed": "{engine} の資産を更新しました。",
   "profiles.error.load": "プロファイルの読込に失敗しました。",
   "profiles.error.notFound": "指定された業務プロファイルが見つかりません。",

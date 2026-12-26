@@ -625,6 +625,10 @@ def test_assets_cleanup_audits_a_partial_failure(
     assert cleaned[0].executed is True
     assert "監査ログに記録できませんでした" in cleaned[0].warning
 
+    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter())
+    deleted = service.delete_profile_with_oracle_cleanup("default")
+    assert "監査ログに記録できませんでした" in deleted.oracle_cleanup[0].warning
+
 
 def _assert_partial_cleanup_audit(
     admin_audits: Callable[[], list[AuditLogEntry]], service: Nl2SqlService

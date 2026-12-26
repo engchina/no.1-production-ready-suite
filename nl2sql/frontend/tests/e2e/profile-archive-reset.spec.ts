@@ -719,9 +719,8 @@ test("プロファイル削除時に Oracle 資産 cleanup の警告を表示す
     .click();
 
   await expect(page.getByText("「営業プロファイル」を削除しました。")).toBeVisible();
-  await expect(
-    page.getByText("Oracle 資産の削除結果に警告があります。1 件を確認してください。")
-  ).toBeVisible();
+  // 何が起きたか（監査ログに書けなかったなど）が分かるよう、応答の文をそのまま出す。
+  await expect(page.getByText("cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")).toBeVisible();
 });
 
 test("プロファイルの削除の失敗は、編集画面の「削除」の操作の直下に固定で出し、Toast だけで終わらせない（#6213）", async ({ page }, testInfo) => {
