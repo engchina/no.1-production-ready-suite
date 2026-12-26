@@ -32,6 +32,7 @@ from pr_system_settings.chat_attachments import (
     parsing,
 )
 from pr_system_settings.chat_attachments.guard import AttachmentGuard
+from pr_system_settings.chat_attachments.reading import AttachmentUnit
 from pr_system_settings.guardrails import GuardrailInspection
 from pytest import MonkeyPatch
 
@@ -40,9 +41,11 @@ from app.clients.oracle import StoredConversation, StoredMessage
 from app.config import Settings, get_settings
 from app.main import app
 from app.rag import chat_attachments
+from app.rag.answer_engine import _stored_child
 from app.rag.answer_threads import answer_deadline
 from app.rag.chat_attachments import (
     ATTACHMENT_METADATA_KEY,
+    attachment_chunk,
     attachment_evidence,
 )
 from app.rag.stored_answer import stored_citation
@@ -112,6 +115,29 @@ def test_attachment_chunk_is_a_citable_evidence(service: ChatAttachmentService) 
     assert chunk.metadata["section_title"] == "第二章"
     # 保存した引用（会話を開き直したとき）にも添付の印が残る。
     assert stored_citation(chunk).metadata[ATTACHMENT_METADATA_KEY] == attachment_id
+
+
+def test_table_evidence_keeps_the_original_cells(service: ChatAttachmentService) -> None:
+    """引用の場所は元のシートのセルの範囲（#7123）。CSV にはセルの範囲が無い。"""
+    _upload(service, "a.csv", "番号,金額\n1,100\n", "conv-1")
+    assert "cell_range" not in _evidence("質問", "conv-1")[0].metadata
+    [record] = service.conversation_records("conv-1")
+    unit = AttachmentUnit(
+        record=record,
+        unit_id="t1.1",
+        text="行 1",
+        sheet_name="明細",
+        row_start=4,
+        row_end=5,
+        cell_range="A4:C5",
+    )
+    child = _stored_child(attachment_chunk(unit, 1.0), rrf_score=0.0, retrieval_channels=set())
+    assert child.metadata["sheet_location"] == {
+        "sheet_name": "明細",
+        "row_start": 4,
+        "row_end": 5,
+        "cell_range": "A4:C5",
+    }
 
 
 # ---- 回答の検索 ----

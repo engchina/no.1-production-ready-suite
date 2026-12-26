@@ -19,10 +19,14 @@ from openpyxl.worksheet.worksheet import Worksheet
 from pr_system_settings.chat_attachments import ChatAttachmentService, InMemoryChatAttachmentStore
 from pr_system_settings.chat_attachments.models import (
     EXCEL_PARSER_VERSION,
+    AttachmentOutline,
+    ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
+    SourceLocation,
 )
 from pr_system_settings.chat_attachments.parsing import FORM_COLUMNS, parse_document
+from pr_system_settings.chat_attachments.reading import attachment_units
 from pr_system_settings.chat_attachments.service import WARNING_EXCEL_REPARSE_FAILED
 
 
@@ -114,6 +118,36 @@ def test_title_rows_and_multiple_tables_are_separated() -> None:
     assert "表の説明の行" in section.text
     assert section.sheet == first.sheet
     assert section.location is not None and section.location.row_start == 1
+
+
+def test_row_units_point_to_the_original_cells() -> None:
+    """根拠の場所は、表の中の番号ではなく元のシートの行とセルの範囲（#7123）。"""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    record = ChatAttachmentRecord(
+        attachment_id="a",
+        product="rag",
+        owner_user_uuid="u",
+        uploaded_by_user_uuid="u",
+        file_name="tables.xlsx",
+        media_type="application/octet-stream",
+        kind="excel",
+        size_bytes=1,
+        content_sha256="0" * 64,
+        outline=AttachmentOutline(),
+        created_at=now,
+        expires_at=now,
+    )
+    units = attachment_units(record, parse_document("tables.xlsx", _titled_tables_bytes(), "excel"))
+    [first, _second] = [unit for unit in units if unit.sheet_name]
+    assert (first.row_start, first.row_end, first.cell_range) == (4, 5, "A4:C5")
+    assert "（全 2 行のうち 1〜2 行目）" in first.text
+
+    # 帳票は項目ごとに列の位置・幅と縦の結合が違うので、全部の項目を囲む範囲にする。
+    place = SourceLocation.enclosing(["C1:E1", "F2:AB9", "B8:C8"])
+    assert (place.row_start, place.row_end, place.cell_range) == (1, 9, "B1:AB9")
+
+    [row] = attachment_units(record, parse_document("a.csv", b"v\n1\n", "csv"))
+    assert (row.row_start, row.row_end, row.cell_range) == (1, 1, None)
 
 
 def test_note_rows_below_a_table_are_a_section_not_a_table() -> None:
@@ -254,3 +288,20 @@ def test_reparse_failure_keeps_old_result_with_warning() -> None:
     # 2 回目も同じ（入力のせいの失敗は同じ原本と版では試し直さない）。
     again = service.toolset("c1").parsed(attachment_id)
     assert WARNING_EXCEL_REPARSE_FAILED in again.warnings
+
+
+def test_notes_around_a_table_cover_every_cell() -> None:
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    for cell, value in {"D1": "表題", "A2": "説明の文", "D9": "※1 注記", "A10": "※2 注記"}.items():
+        worksheet[cell] = value
+    for column, name in enumerate(("番号", "品名", "数量", "金額"), start=1):
+        worksheet.cell(row=3, column=column, value=name)
+        for row in range(4, 8):
+            worksheet.cell(row=row, column=column, value=f"{name}{row}")
+
+    parsed = parse_document("a.xlsx", _bytes(workbook), "excel")
+
+    places = [section.location for section in parsed.sections if section.location]
+    assert [place.cell_range for place in places] == ["A1:D2", "A9:D10"]
