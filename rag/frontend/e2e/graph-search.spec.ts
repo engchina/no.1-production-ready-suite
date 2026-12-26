@@ -1840,7 +1840,7 @@ test("全画面の間に対象が範囲から外れたら、理由と選び直�
   await expect(page.getByText("質問を入力して「検索」を押してください。")).toHaveCount(0);
 });
 
-test("分類で絞ると検索と図に効き、分類の外の隣のファイルは見分けられる（#7271）", { tag: "@responsive" }, async ({ page }) => {
+test("分類で絞ると検索と図に効き、分類の外の隣のファイルは見分けられる（D-7271）", { tag: "@responsive" }, async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
   await mockCategories(page);
   await page.route("**/api/document-categories/outside", (route) => route.fulfill({ json: apiEnvelope({ document_ids: ["doc-B"] }) }));

@@ -3,7 +3,7 @@ import {
   apiEnvelope, chooseCategories, expectNoPageOverflow, mockCategories, mockDatabaseReady, mockLocalAuth, selectSearchAnswerProfile,
 } from "./_helpers";
 
-// #7271: 文書の一覧の並べ替え・「分類」「更新日時」の列・分類の一括の変更と、RAG 検索の分類の複数選択。
+// #7271: 文書の一覧の並べ替え・「分類」「更新日時」の列・分類の一括の変更と、RAG 検索の分類の複数選択（D-7271）。
 
 type Row = { id: string; file_name: string; classification: Record<string, string> | null; updated_at: string };
 const row = (id: string, name: string, large: string | null, middle: string | null, day: number): Row & Record<string, unknown> => ({

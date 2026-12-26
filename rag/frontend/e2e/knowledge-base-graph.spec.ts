@@ -1812,7 +1812,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
   }
 });
 
-test("Wiki で選んだ分類は検索とチャットの質問に効き、質問の記録に残る (#7271)", { tag: "@responsive" }, async ({ page }) => {
+test("Wiki で選んだ分類は検索とチャットの質問に効き、質問の記録に残る (D-7271)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
   await mockChatSend(page);
   await mockCategories(page);

@@ -1029,7 +1029,7 @@ def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
 
 
 def test_categories_limit_the_question_and_stay_in_the_record(monkeypatch: MonkeyPatch) -> None:
-    """分類は質問ごとに効き、開き直しても質問に残る。選んだファイルと一緒でも効く（#7271）。"""
+    """分類は質問ごとに効き、開き直しても質問に残る。選んだファイルと一緒でも効く（D-7271）。"""
     fake = FakeChatOracle()
     _chat_conversation(fake, "conv-category")
     _stub_stream(monkeypatch, fake, ["m1"])

@@ -386,7 +386,7 @@ async def test_every_sort_holds_across_pages_on_real_oracle() -> None:
             file_name=f"{name}_{token}.txt",
             object_storage_path=f"local://sort/{token}/{name}.txt",
             content_type="text/plain",
-            **({} if size is None else {"file_size_bytes": size}),
+            file_size_bytes=size,
         )
         marks[document.id] = name
         if large:
