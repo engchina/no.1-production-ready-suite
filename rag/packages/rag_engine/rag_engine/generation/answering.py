@@ -2153,7 +2153,10 @@ def synthesize_grounded_answer(
     ]
     if extra_round:
         rounds.append(extra_round.trace())
-    guide_notes = _guide_notes(runtime_knowledge, (current.draft._full_answer or {}).get("guide_only_steps", ()))
+    # 生成に失敗したら、どの手順が資料に無いか分からないので、根拠 0 件と同じくすべて出す（#7256）。
+    guide_notes = _guide_notes(
+        runtime_knowledge, None if generation_failure else (current.draft._full_answer or {}).get("guide_only_steps", ())
+    )
     published = [entry for entry in current.checked if entry.span and entry.published]
     if extra_answer and extra_round:
         published.extend(entry for entry in extra_round.checked if entry.span and entry.published)
@@ -2795,17 +2798,17 @@ def _finish_guide_steps(
     return trace, step_sources
 
 
-def _guide_notes(knowledge: RuntimeKnowledgeContext | None, step_ids: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
-    """「業務ガイドの案内」の節の（題名, 行）。資料に無い手順（``step_ids``）を手順の順に、窓口の前に置く（#7256）。"""
+def _guide_notes(knowledge: RuntimeKnowledgeContext | None, step_ids: Sequence[str] | None) -> tuple[str, tuple[str, ...]] | None:
+    """「業務ガイドの案内」の節の（題名, 行）。資料に無い手順（``step_ids``。None ならすべて）を手順の順に、窓口の前に置く（#7256）。"""
     if knowledge is None:
         return None
-    lines = (*(line for step_id, line in knowledge.guide_step_notes if step_id in step_ids), *knowledge.guide_notices)
+    lines = (*(line for step_id, line in knowledge.guide_step_notes if step_ids is None or step_id in step_ids), *knowledge.guide_notices)
     return (knowledge.guide_title, lines) if lines else None
 
 
 def _with_guide_notices(response: AnswerResponse, knowledge: RuntimeKnowledgeContext | None) -> AnswerResponse:
     """根拠が無く生成せずに終わる回答に、業務ガイドのすべての手順と窓口を出し、取得の未完了を資料不足と区別して残す。"""
-    guide_notes = _guide_notes(knowledge, [step_id for step_id, _line in knowledge.guide_step_notes] if knowledge else ())
+    guide_notes = _guide_notes(knowledge, None)
     if knowledge is None or not (knowledge.guide_acquisition_notices or guide_notes):
         return response
     from rag_engine.generation.grounded import render_answer

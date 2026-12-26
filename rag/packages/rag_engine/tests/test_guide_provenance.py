@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from rag_engine.generation import grounded
 from rag_engine.generation.answer_models import AnswerRecord, AnswerResponse
@@ -141,7 +142,7 @@ GUIDE_ONLY_PLAN = GuidePlan.from_payload(
 )
 
 
-def _guide_only_answer(guide_only_steps: list[str], *records: AnswerRecord) -> tuple[AnswerResponse, list[str]]:
+def _guide_only_answer(guide_only_steps: Any, *records: AnswerRecord) -> tuple[AnswerResponse, list[str]]:
     assert GUIDE_ONLY_PLAN is not None
     knowledge = replace(
         _knowledge(GUIDE),
@@ -185,6 +186,14 @@ def test_without_any_evidence_every_step_is_shown_as_a_guide_note() -> None:
     response, prompts = _guide_only_answer([])
     notes = response.answer_text.split(grounded.answer_labels().guide_notes_section, 1)[1]
     assert prompts == []
+    assert "設定 A を入力する" in notes and "窓口に電話する 受付番号を控える" in notes
+
+
+def test_when_generation_fails_every_step_is_shown_as_a_guide_note() -> None:
+    # 一覧でない値は形式の不合格。再試行も同じなので生成に失敗し、どの手順が資料に無いか分からない。
+    response, prompts = _guide_only_answer("s2", record(0, STEP_A, "設定画面"))
+    notes = response.answer_text.split(grounded.answer_labels().guide_notes_section, 1)[1]
+    assert len(prompts) > 1 and response.generation_trace["generation_failure"]
     assert "設定 A を入力する" in notes and "窓口に電話する 受付番号を控える" in notes
 
 
