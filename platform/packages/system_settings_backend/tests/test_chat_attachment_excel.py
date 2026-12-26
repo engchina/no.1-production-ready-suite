@@ -19,6 +19,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from pr_system_settings.chat_attachments import ChatAttachmentService, InMemoryChatAttachmentStore
 from pr_system_settings.chat_attachments.models import (
     EXCEL_PARSER_VERSION,
+    AttachmentOutline,
     ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
@@ -121,7 +122,21 @@ def test_title_rows_and_multiple_tables_are_separated() -> None:
 
 def test_row_units_point_to_the_original_cells() -> None:
     """根拠の場所は、表の中の番号ではなく元のシートの行とセルの範囲（#7123）。"""
-    record = ChatAttachmentRecord.model_construct(attachment_id="a", file_name="tables.xlsx")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    record = ChatAttachmentRecord(
+        attachment_id="a",
+        product="rag",
+        owner_user_uuid="u",
+        uploaded_by_user_uuid="u",
+        file_name="tables.xlsx",
+        media_type="application/octet-stream",
+        kind="excel",
+        size_bytes=1,
+        content_sha256="0" * 64,
+        outline=AttachmentOutline(),
+        created_at=now,
+        expires_at=now,
+    )
     units = attachment_units(record, parse_document("tables.xlsx", _titled_tables_bytes(), "excel"))
     [first, _second] = [unit for unit in units if unit.sheet_name]
     assert (first.row_start, first.row_end, first.cell_range) == (4, 5, "A4:C5")
@@ -281,11 +296,10 @@ def test_notes_around_a_table_cover_every_cell() -> None:
     assert worksheet is not None
     for cell, value in {"D1": "表題", "A2": "説明の文", "D9": "※1 注記", "A10": "※2 注記"}.items():
         worksheet[cell] = value
-    for number, row in enumerate(
-        [["番号", "品名", "数量", "金額"], *[[i, "品", i, i] for i in range(4)]]
-    ):
-        for column, value in enumerate(row, start=1):
-            worksheet.cell(row=number + 3, column=column, value=value)
+    for column, name in enumerate(("番号", "品名", "数量", "金額"), start=1):
+        worksheet.cell(row=3, column=column, value=name)
+        for row in range(4, 8):
+            worksheet.cell(row=row, column=column, value=f"{name}{row}")
 
     parsed = parse_document("a.xlsx", _bytes(workbook), "excel")
 
