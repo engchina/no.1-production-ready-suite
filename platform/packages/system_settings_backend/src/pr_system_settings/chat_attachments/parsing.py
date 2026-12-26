@@ -933,22 +933,16 @@ def _image_size(office: _OfficeZip, part: str) -> tuple[int, int] | None:
 
 
 def _ground(rgba: Image.Image, alpha: Image.Image) -> int:
-    """透過の画像を重ねる地の明るさ。
+    """透過の画像を重ねる地の明るさ（白・灰・黒のうち、地に溶ける画素が最も少ないもの）。
 
-    描かれた画素を地との差の順に並べ、溶けやすい側の 1 割の位置の差が最も大きい地を選ぶ（白い文字と
-    黒い文字が混ざる画像では、平均で選ぶと片方が消える）。
+    画素の数で比べるので、大きな白い塗りと細い黒い線が混ざる画像でも、線が消える地を選ばない。
     """
     counts = rgba.convert("L").histogram(alpha)
-
-    def contrast(ground: int) -> int:
-        seen = 0
-        for value, count in sorted(enumerate(counts), key=lambda item: abs(item[0] - ground)):
-            seen += count
-            if seen * 10 >= sum(counts):
-                return abs(value - ground)
-        return 0
-
-    return max((255, 128, 0), key=contrast)
+    # 明るさの差が 64 未満なら溶けるとみなす（1 色の画像は、どの色でも溶けない地が必ずある）。
+    return min(
+        (255, 128, 0),
+        key=lambda ground: sum(n for value, n in enumerate(counts) if abs(value - ground) < 64),
+    )
 
 
 def _visual_bytes(image: Image.Image) -> str:

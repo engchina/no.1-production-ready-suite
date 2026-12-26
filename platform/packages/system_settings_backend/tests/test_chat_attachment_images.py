@@ -266,13 +266,21 @@ def test_every_picture_mode_becomes_a_jpeg_within_the_size_limit(mode: str) -> N
 
 
 @pytest.mark.parametrize(
-    "inks", [["white"], ["black"], ["#808080"], ["#a6a6a6"], ["#404040"], ["white", "black"]]
+    ("inks", "width"),
+    [
+        *(([ink], 60) for ink in ("white", "#cccccc", "#a6a6a6", "#808080", "#404040", "black")),
+        (["white", "black"], 60),
+        (["white", "black"], 2),  # 大きな塗りと、その外の細い線
+        (["black", "white"], 2),
+    ],
 )
-def test_transparent_picture_keeps_ink_of_any_brightness(inks: list[str]) -> None:
+def test_transparent_picture_keeps_ink_of_any_brightness(inks: list[str], width: int) -> None:
     """透過の画像の文字・線は、どの明るさでも地と区別できる（消えた画像を「空」にしない）。"""
     image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
-    for number, ink in enumerate(inks):
-        ImageDraw.Draw(image).rectangle((20 + number * 90, 20, 80 + number * 90, 80), fill=ink)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((20, 20, 80, 80), fill=inks[0])
+    if len(inks) > 1:
+        draw.rectangle((120, 20, 119 + width, 80), fill=inks[1])
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     data = _zip({"word/media/a.png": buffer.getvalue()})
@@ -280,12 +288,11 @@ def test_transparent_picture_keeps_ink_of_any_brightness(inks: list[str]) -> Non
     found = extract_isolated("a.docx", data, [place], ReadControl())
     with Image.open(io.BytesIO(found["i1"])) as result:
         ground = result.crop((0, 0, 10, 10))
-        for number in range(len(inks)):
-            drawn = result.crop((40 + number * 90, 40, 50 + number * 90, 50))
-            pair = Image.new("RGB", (20, 10))
+        for left in (40, 120)[: len(inks)]:
+            pair = Image.new("RGB", (12, 10))
             pair.paste(ground, (0, 0))
-            pair.paste(drawn, (10, 0))
-            assert _contrast(pair) > 100
+            pair.paste(result.crop((left, 40, left + 2, 50)), (10, 0))
+            assert _contrast(pair) > 60
 
 
 def test_broken_picture_does_not_hide_the_text_or_the_other_pictures() -> None:
