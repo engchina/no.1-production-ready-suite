@@ -225,6 +225,8 @@ describe("CSV からの取り込み（#7233）", () => {
 
 const selectPageAndIssue = async () => {
   await click(document.querySelector<HTMLElement>('input[aria-label="このページをすべて選択"]'));
+  // 実際のブラウザと同じく、押したボタンにフォーカスを置く。
+  byId("password-issue-submit")?.focus();
   await click(byId("password-issue-submit"));
   await click(document.querySelector<HTMLElement>('[role="alertdialog"] button:last-of-type, [role="dialog"] button:last-of-type'));
 };
@@ -262,9 +264,7 @@ describe("一時パスワードの一括発行（#7233）", () => {
     });
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 
-    await click(document.querySelector<HTMLElement>('input[aria-label="このページをすべて選択"]'));
-    await click(byId("password-issue-submit"));
-    await click(document.querySelector<HTMLElement>('[role="alertdialog"] button:last-of-type, [role="dialog"] button:last-of-type'));
+    await selectPageAndIssue();
     expect(calls.map((ids) => ids.length)).toEqual([50, 10]);
     expect(byId("password-issue-error")?.textContent).toContain("10 人に発行できませんでした。");
     expect(byId("password-issue-result")?.textContent).toContain("50 人に発行しました");
@@ -272,8 +272,8 @@ describe("一時パスワードの一括発行（#7233）", () => {
     expect(host.textContent).not.toContain("Pw-u-1");
     // 自分のパスワードに変えた人・無効な人・初期管理者は選べない。
     expect([...document.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:disabled")]).toHaveLength(3);
-    // 消えたボタンの代わりに、次の操作へフォーカスを移す。
-    expect(document.activeElement).toBe(byId("password-issue-download"));
+    // 続きを発行できるので、フォーカスはボタンのまま。
+    expect(document.activeElement).toBe(byId("password-issue-submit"));
 
     // ダウンロードする前にほかの画面を開こうとすると止める。
     await click(document.querySelector('[data-testid="security-users-actions"] button:last-of-type'));
@@ -304,6 +304,8 @@ describe("一時パスワードの一括発行（#7233）", () => {
     );
     await selectPageAndIssue();
     expect(byId("password-issue-result")).not.toBeNull();
+    // 全員に発行してボタンが消えたら、次の操作へフォーカスを移す。
+    expect(document.activeElement).toBe(byId("password-issue-download"));
     await selectPageAndIssue();
     expect(calls).toBe(2);
     expect(byId("password-issue-error")).not.toBeNull();
@@ -328,6 +330,24 @@ describe("一時パスワードの一括発行（#7233）", () => {
     expect(byId("password-issue-bar")?.textContent).toBe("");
   });
 
+  it("処理中に利用者がほかへ移したフォーカスは、終わっても動かさない", async () => {
+    let finish = () => {};
+    await open(null, {
+      issuePasswords: (ids) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ issued: ids.map(issuedRow) });
+        }),
+    });
+    await selectPageAndIssue();
+    const sort = host.querySelector<HTMLElement>("thead button:enabled");
+    sort?.focus();
+    expect(document.activeElement).toBe(sort);
+    finish();
+    await flush();
+    expect(byId("password-issue-result")).not.toBeNull();
+    expect(document.activeElement).toBe(sort);
+  });
+
   it("画面が外れたら、受け取れない人へ発行を続けない", async () => {
     const calls: string[][] = [];
     let finish = () => {};
@@ -344,6 +364,7 @@ describe("一時パスワードの一括発行（#7233）", () => {
       Array.from({ length: 60 }, (_, index) => user(index)),
     );
     await selectPageAndIssue();
+    expect(calls).toHaveLength(1);
     act(() => root.unmount());
     root = createRoot(host);
     finish();
