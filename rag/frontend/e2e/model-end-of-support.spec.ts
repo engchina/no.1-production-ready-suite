@@ -50,3 +50,78 @@ test("サポート終了日を保存し、使っている検索・回答プロ�
     items: [{ kind: "search_answer_profile", id: "p1", model_id: "model-a" }],
   });
 });
+
+test("開いたことのあるプロファイルも、切り替えの後に開き直すと後継のモデルで、保存しても旧モデルに戻さない (#7235)", { tag: "@responsive" }, async ({ page }) => {
+  const received = await mockModelEndOfSupport(page, {
+    usages: [
+      {
+        kind: "search_answer_profile",
+        kind_label: "検索・回答プロファイル",
+        id: "p1",
+        name: "プロファイル A",
+        model_id: "model-a",
+        registered: true,
+        blocked_reason: "",
+        switch_note: "",
+      },
+    ],
+  });
+  const profile = {
+    id: "p1",
+    name: "プロファイル A",
+    description: "合成の設定",
+    status: "ACTIVE",
+    knowledge_base_count: 1,
+    knowledge_bases: [{ id: "kb-1", name: "ナレッジベース A" }],
+    created_at: "2026-06-19T00:00:00Z",
+    updated_at: "2026-06-19T00:00:00Z",
+    archived_at: null,
+  };
+  const saved: { config: { answer_model_id?: string } }[] = [];
+  const release: (() => void)[] = [];
+  await page.route("**/api/search-answer-profiles**", async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const json = (data: unknown) => route.fulfill({ json: { data, error_messages: [], warning_messages: [] } });
+    if (pathname.endsWith("/answer-models")) {
+      return json(["a", "b", "c"].map((id) => ({ model_id: `model-${id}`, display_name: `モデル ${id.toUpperCase()}`, kind: "text" })));
+    }
+    if (pathname.endsWith("/p1")) {
+      if (request.method() === "PATCH") saved.push(request.postDataJSON());
+      // 切り替えの後の取得は、応答を待たせて、その間に前の値で開かないことを確かめる。
+      else if (received.switches.length > 0 && saved.length === 0) await new Promise<void>((resolve) => release.push(resolve));
+      const model = received.switches.length > 0 ? "model-c" : "model-a";
+      return json({ ...profile, config: { version: 1, knowledge_base_ids: ["kb-1"], query: {}, answer_model_id: model } });
+    }
+    return json(pathname.endsWith("/search-answer-profiles") ? { items: [profile], total: 1, limit: 100, offset: 0 } : {});
+  });
+  // 再読込せずに画面を移る（React Query の cache を残す）。
+  const openPath = (path: string) =>
+    page.evaluate((next) => {
+      window.history.pushState(null, "", next);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, path);
+  const model = page.locator("#search-answer-profile-answer-model");
+
+  await page.goto("/search-answer-profiles?id=p1");
+  await expect(model).toContainText("モデル A");
+  await openPath("/settings/model");
+  await page.getByRole("button", { name: "モデル A を使っている所" }).click();
+  const sheet = page.getByRole("dialog", { name: "モデル A を使っている所" });
+  await sheet.getByRole("combobox", { name: "後継のモデル" }).click();
+  await page.getByRole("option", { name: "モデル C" }).click();
+  await sheet.getByTestId("model-usage-submit").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "切り替え" }).click();
+  await expect(sheet.getByRole("row", { name: /プロファイル A/ })).toContainText("切り替え済み");
+
+  await openPath("/search-answer-profiles?id=p1");
+  await expect.poll(() => release.length).toBe(1);
+  await expect(page.getByTestId("search-answer-profile-detail-loading")).toBeVisible();
+  await expect(model).toHaveCount(0);
+  release[0]();
+  await expect(model).toContainText("モデル C");
+  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定（変更）");
+  await page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].config.answer_model_id).toBe("model-c");
+});

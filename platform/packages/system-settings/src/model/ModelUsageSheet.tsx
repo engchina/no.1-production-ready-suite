@@ -6,6 +6,7 @@ import {
   FormStatus,
   IdentifierText,
   ListToolbar,
+  MessageText,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
   SelectField,
@@ -117,12 +118,17 @@ export function ModelUsageSheet({
     if (mutation.isSuccess && selectable.length === 0) statusRef.current?.focus();
   }, [mutation.isSuccess, selectable.length]);
 
+  const visionOf = (id: string) => models.find((model) => model.model_id === id)?.vision_enabled ?? false;
   const nameOf = (id: string) => models.find((model) => model.model_id === id)?.display_name.trim() || id;
 
   const submit = async () => {
     const ok = await confirm({
       title: t("settings.model.usage.confirmTitle", { count: selected.length, model: nameOf(successor) }),
-      description: [...new Set(selected.map((row) => row.switch_note).filter(Boolean))].join(""),
+      description: [
+        ...new Set(selected.map((row) => row.switch_note)),
+        // 選んだモデルだけで答えるので、画像対応でなければ根拠の画像も渡らない（#3444）。
+        visionOf(modelId) && !visionOf(successor) ? t("settings.model.usage.confirmNoVision") : "",
+      ].join(""),
       confirmLabel: t("settings.model.usage.confirmAction"),
       tone: "warning",
     });
@@ -219,13 +225,22 @@ export function ModelUsageSheet({
                   placeholder={t("settings.model.usage.successorPlaceholder")}
                   options={models
                     .filter((model) => model.model_id && model.model_id !== modelId)
-                    .map((model) => ({
-                      value: model.model_id,
-                      label:
-                        endOfSupportStatus(model.end_of_support_date, today)?.variant === "danger"
-                          ? t("settings.model.usage.successorExpired", { model: nameOf(model.model_id) })
-                          : nameOf(model.model_id),
-                    }))}
+                    .map((model) => {
+                      const label = t(
+                        model.vision_enabled
+                          ? "settings.model.usage.successorVision"
+                          : "settings.model.usage.successorText",
+                        { model: nameOf(model.model_id) },
+                      );
+                      return {
+                        value: model.model_id,
+                        label:
+                          endOfSupportStatus(model.end_of_support_date, today)?.variant === "danger"
+                            ? t("settings.model.usage.successorExpired", { model: label })
+                            : label,
+                        description: model.model_id,
+                      };
+                    })}
                   disabled={mutation.isPending}
                   onValueChange={setSuccessor}
                 />
@@ -247,10 +262,14 @@ export function ModelUsageSheet({
     >
       <div className="space-y-4 text-sm">
         <p className="text-fg-muted">
-          {t("settings.model.usage.otherProducts")}
-          {query.data?.restricted_labels.length
-            ? t("settings.model.usage.restricted", { kinds: query.data.restricted_labels.join("・") })
-            : null}
+          <MessageText
+            text={
+              t("settings.model.usage.otherProducts") +
+              (query.data?.restricted_labels.length
+                ? t("settings.model.usage.restricted", { kinds: query.data.restricted_labels.join("・") })
+                : "")
+            }
+          />
         </p>
         {query.data ? (
           rows.length === 0 ? (
@@ -296,7 +315,11 @@ function UsageState({ row }: { row: UsageRow }) {
       {!result && row.blocked_reason ? (
         <StatusBadge variant="neutral" label={t("settings.model.usage.manual")} />
       ) : null}
-      {reason ? <p className="text-xs text-fg-muted">{reason}</p> : null}
+      {reason ? (
+        <p className="text-xs text-fg-muted">
+          <MessageText text={reason} />
+        </p>
+      ) : null}
       {row.registered ? null : (
         <div className="space-y-1">
           <StatusBadge variant="danger" label={t("settings.model.usage.unregistered")} />

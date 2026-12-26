@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,8 @@ class _Product:
         self.blocked = {"p4": "手で直してください。"}
         self.broken: set[str] = set()
         self.visible = True
+        # 切り替えの途中に入る、別の人の保存。
+        self.during_switch: Callable[[], None] = lambda: None
 
     async def list_usages(self, request: Request) -> Sequence[ModelUsage] | None:
         del request
@@ -63,6 +65,7 @@ class _Product:
         if self.models[usage.id] != usage.model_id:
             raise ModelSwitchError("変更されています。")
         self.models[usage.id] = successor
+        self.during_switch()
 
 
 @pytest.fixture
@@ -280,6 +283,69 @@ def test_switch_reports_each_failure_and_continues(
     product.broken.clear()
     retried = _switch(client, [{"kind": "profile", "id": "p1", "model_id": OLD}])
     assert retried.json()["data"]["results"][0]["status"] == "switched"
+
+
+_DEFAULTS_AND_P1 = [
+    {"kind": "default_model", "id": "default_text_model_id", "model_id": OLD},
+    {"kind": "default_model", "id": "default_judge_model_id", "model_id": OLD},
+    {"kind": "profile", "id": "p1", "model_id": OLD},
+]
+
+
+def _save_elsewhere(tmp_path: Path, **changes: object) -> Callable[[], None]:
+    """別のプロセス（別の Settings と store）で、モデル設定の一部を変えて保存する。"""
+
+    def save() -> None:
+        other, store = _Settings(), make_store(tmp_path)
+        store.load(other, refresh_secret=True)
+        admin = make_client(other, store)
+        payload = admin.get("/api/settings/model").json()["data"]["settings"]
+        payload["enterprise_ai"].update(changes)
+        saved = admin.patch("/api/settings/model", json=payload)
+        assert saved.status_code == 200, saved.text
+
+    return save
+
+
+def test_switch_keeps_a_default_that_someone_changed_meanwhile(
+    client: TestClient, settings: _Settings, product: _Product, tmp_path: Path
+) -> None:
+    """製品の切り替えの間に保存された既定は上書きせず、変わっていない欄だけを切り替える。"""
+    product.during_switch = _save_elsewhere(tmp_path, default_text_model_id=VISION)
+
+    results = _switch(client, _DEFAULTS_AND_P1).json()["data"]["results"]
+
+    assert [(item["status"], item["message"]) for item in results] == [
+        ("failed", "ほかの操作で変更されています。"),
+        ("switched", ""),
+        ("switched", ""),
+    ]
+    assert settings.oci_enterprise_ai_default_text_model == VISION
+    assert settings.oci_enterprise_ai_default_judge_model == NEW
+
+
+def test_switch_reports_a_successor_removed_meanwhile(
+    client: TestClient, settings: _Settings, product: _Product, tmp_path: Path
+) -> None:
+    """途中で後継の登録が消えたら、500 にせず、既定の欄ごとの失敗にして監査に残す。"""
+    models = [
+        {"model_id": OLD, "display_name": "旧"},
+        {"model_id": VISION, "display_name": "画像", "vision_enabled": True},
+    ]
+    product.during_switch = _save_elsewhere(tmp_path, models=models)
+    target = AuditTarget()
+    token = audit_target_var.set(target)
+    try:
+        response = _switch(client, _DEFAULTS_AND_P1)
+    finally:
+        audit_target_var.reset(token)
+
+    assert response.status_code == 200, response.text
+    results = response.json()["data"]["results"]
+    assert [item["status"] for item in results] == ["failed", "failed", "switched"]
+    assert results[0]["message"] == "後継のモデルは登録モデルにありません。"
+    assert target.failed is True
+    assert settings.oci_enterprise_ai_default_text_model == OLD
 
 
 @pytest.mark.parametrize("successor", [OLD, REMOVED])

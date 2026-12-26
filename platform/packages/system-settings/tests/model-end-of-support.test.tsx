@@ -47,10 +47,10 @@ afterEach(() => {
 });
 
 function data(text: string): ModelSettingsData {
-  const model = (id: string, end: string | null = null) => ({
+  const model = (id: string, end: string | null = null, vision = true) => ({
     model_id: id,
     display_name: `モデル ${id}`,
-    vision_enabled: true,
+    vision_enabled: vision,
     end_of_support_date: end,
   });
   return {
@@ -59,7 +59,7 @@ function data(text: string): ModelSettingsData {
         connections: [
           { connection_id: "primary", endpoint: "https://primary.example", project_ocid: "", api_key: "", has_api_key: true, clear_api_key: false },
         ],
-        models: [model("a", "2026-12-31"), model("b")],
+        models: [model("a", "2026-12-31"), model("b"), model("c", "2026-12-31", false)],
         default_text_model_id: text,
         default_vision_model_id: "b",
         api_path: "/responses",
@@ -175,7 +175,7 @@ describe("使っている所と後継への切り替え", () => {
     expect(submit.disabled).toBe(true); // 後継を選ぶまで
 
     await click(sheet.querySelector<HTMLElement>("#model-usage-successor")!);
-    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "モデル b")!);
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.includes("モデル b（画像対応）"))!);
     await click(submit);
     await click(button("切り替え"));
 
@@ -202,6 +202,31 @@ describe("使っている所と後継への切り替え", () => {
     expect(switchModelUsages.mock.calls[1]?.[0].items).toEqual([{ kind: "profile", id: "2", model_id: "a" }]);
     expect(sheet.textContent).toContain("1 件を切り替えました。");
     expect(sheet.querySelector('[data-testid="model-usage-submit"]')).toBeNull();
+  });
+
+  it("後継の選択肢は呼び名とモデル ID を出し、画像を読めなくなる切り替えは確認で知らせる", async () => {
+    await render({
+      getModelSettings: vi.fn(async () => data("a")),
+      listModelUsages: vi.fn(async () => ({
+        items: [usage("1", { switch_note: "新しい版として公開します。" })],
+        restricted_labels: [],
+      })),
+    });
+    await click(button("モデル a を使っている所"));
+    const sheet = document.querySelector<HTMLElement>('[data-testid="model-usage-sheet"]')!;
+    const confirmText = async (label: string) => {
+      await click(sheet.querySelector<HTMLElement>("#model-usage-successor")!);
+      const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+      expect(options.map((item) => item.textContent)).toEqual(["モデル b（画像対応）b", "モデル c（テキスト）・期限切れc"]);
+      await click(options.find((item) => item.textContent?.startsWith(label))!);
+      await click(sheet.querySelector<HTMLElement>('[data-testid="model-usage-submit"]')!);
+      const text = document.querySelector('[role="alertdialog"]')?.textContent;
+      await click(button("キャンセル"));
+      return text;
+    };
+
+    expect(await confirmText("モデル b")).not.toContain("画像を読まなく");
+    expect(await confirmText("モデル c")).toContain("新しい版として公開します。回答で画像を読まなくなります。");
   });
 
   it("未保存の変更があるときは切り替えない", async () => {

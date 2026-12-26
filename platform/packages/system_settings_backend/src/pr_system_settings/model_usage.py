@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
@@ -25,7 +25,7 @@ from .model import (
     ModelSettingsStore,
     enterprise_ai_model_catalog,
     model_payload,
-    model_settings_revision,
+    model_settings_data,
     save_model_settings,
 )
 
@@ -40,6 +40,7 @@ _DEFAULT_MODEL_NAMES: Final[dict[str, str]] = {
     "default_judge_model_id": "既定の判定モデル",
 }
 _NOT_FOUND_MESSAGE: Final = "この場所では、もうこのモデルを使っていません。"
+_SUCCESSOR_MISSING_MESSAGE: Final = "後継のモデルは登録モデルにありません。"
 _FAILED_MESSAGE: Final = "切り替えられませんでした。もう一度お試しください。"
 
 
@@ -135,33 +136,38 @@ def _default_model_usages(settings: Any) -> list[ModelUsage]:
 
 
 def _switch_default_models(
-    settings: Any, store: ModelSettingsStore, fields: Sequence[str], successor_model_id: str
+    settings: Any, store: ModelSettingsStore, targets: Mapping[str, str], successor_model_id: str
 ) -> dict[str, str]:
-    """選んだ既定のモデルを 1 回の保存で切り替え、失敗した欄の理由を返す。
+    """選んだ既定のモデル（欄 → 今のモデル）を 1 回の保存で切り替え、失敗した欄の理由を返す。
 
     既定のモデルは保存のたびに全部を検証するので、1 つずつ保存すると、2 つとも登録に無いときに
-    直せない。
+    直せない。製品の切り替えの間に別の人が保存していることがあるので、最新の値を読み直して比べ、
+    変わった欄は上書きしない。
     """
-    failures: dict[str, str] = {}
+    store.reload_if_changed(settings)
+    # 値と版は同じ 1 回の読み取りから作る（間に保存されたら、保存のときの版の検査で止まる）。
+    current = model_settings_data(settings)
+    enterprise = current.settings.enterprise_ai
     successor = next(
-        model
-        for model in enterprise_ai_model_catalog(settings)
-        if model.model_id == successor_model_id
+        (model for model in enterprise.models if model.model_id == successor_model_id), None
     )
-    if _VISION_FIELD in fields and not successor.vision_enabled:
-        failures[_VISION_FIELD] = "後継のモデルは画像入力に対応していません。"
-    targets = [field for field in fields if field not in failures]
-    if not targets:
+    if successor is None:
+        return dict.fromkeys(targets, _SUCCESSOR_MISSING_MESSAGE)
+    failures: dict[str, str] = {}
+    for field, model_id in targets.items():
+        if getattr(enterprise, field) != model_id:
+            failures[field] = "ほかの操作で変更されています。"
+        elif field == _VISION_FIELD and not successor.vision_enabled:
+            failures[field] = "後継のモデルは画像入力に対応していません。"
+        else:
+            setattr(enterprise, field, successor_model_id)
+    changed = [field for field in targets if field not in failures]
+    if not changed:
         return failures
-    payload = model_payload(settings)
-    for field in targets:
-        setattr(payload.enterprise_ai, field, successor_model_id)
     try:
-        save_model_settings(
-            settings, store, payload, base_revision=model_settings_revision(settings)
-        )
+        save_model_settings(settings, store, current.settings, base_revision=current.revision)
     except HTTPException as exc:
-        failures.update(dict.fromkeys(targets, str(exc.detail)))
+        failures.update(dict.fromkeys(changed, str(exc.detail)))
     return failures
 
 
@@ -245,7 +251,7 @@ def build_model_usage_router(
         if successor == payload.model_id:
             raise HTTPException(status_code=422, detail="後継には別のモデルを選んでください。")
         if all(model.model_id != successor for model in enterprise_ai_model_catalog(settings)):
-            raise HTTPException(status_code=422, detail="後継のモデルは登録モデルにありません。")
+            raise HTTPException(status_code=422, detail=_SUCCESSOR_MISSING_MESSAGE)
         usages, _ = await usages_for(request, settings, payload.model_id)
         keys: list[_UsageKey] = list(
             dict.fromkeys((item.kind, item.id, item.model_id) for item in payload.items)
@@ -266,7 +272,11 @@ def build_model_usage_router(
                     failures[key] = message
         if defaults:
             failed_fields = await run_in_threadpool(
-                _switch_default_models, settings, store, [key[1] for key in defaults], successor
+                _switch_default_models,
+                settings,
+                store,
+                {field: model_id for _, field, model_id in defaults},
+                successor,
             )
             failures.update(
                 {key: failed_fields[key[1]] for key in defaults if key[1] in failed_fields}

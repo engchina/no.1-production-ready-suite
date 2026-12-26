@@ -69,6 +69,7 @@ import {
 import {
   readEditorDraft,
   useEntityEditorDraft,
+  useFreshEditorTarget,
 } from "@/components/layout/use-entity-editor-draft";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -648,11 +649,12 @@ function SearchAnswerProfileEditRoute({
   onArchived: () => void;
 }) {
   const detail = useSearchAnswerProfile(id);
+  const initial = useFreshEditorTarget(detail);
 
-  if (detail.data) {
+  if (initial) {
     return (
       <SearchAnswerProfileEditor
-        initial={detail.data}
+        initial={initial}
         onBack={onBack}
         onSaved={() => undefined}
         onArchived={onArchived}

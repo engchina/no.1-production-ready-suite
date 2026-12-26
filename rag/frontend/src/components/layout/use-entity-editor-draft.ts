@@ -46,6 +46,21 @@ export interface EntityEditorDraft<T> {
   confirmLeave: () => Promise<boolean>;
 }
 
+/**
+ * エディタの初期値に使う詳細。開いた後に取得した値だけを返す（取得し終わるまでは undefined）。
+ *
+ * エディタは開いたときの値を下書きと基準にして全体を保存するので、cache の古い値で開くと、ほかの画面・
+ * ほかの人が変えた項目を保存で元に戻してしまう（モデルの切り替えの後の回答モデルなど。#7235）。
+ * 対象ごとに `key` を付けて使う。
+ */
+export function useFreshEditorTarget<T>(detail: {
+  data: T | undefined;
+  dataUpdatedAt: number;
+}): T | undefined {
+  const [openedAt] = useState(() => Date.now());
+  return detail.dataUpdatedAt >= openedAt ? detail.data : undefined;
+}
+
 /** 保存している下書きを読む（一覧の「下書きを開く」の判定にも使う）。 */
 export function readEditorDraft<T>(
   field: WorkspaceField,
