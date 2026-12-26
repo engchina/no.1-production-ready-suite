@@ -1043,6 +1043,26 @@ def test_expired_reference_cannot_be_renewed_by_late_send_or_followup() -> None:
     assert not service.conversation_records("c1")
 
 
+def test_followup_question_extends_expiry_of_attachments_it_reads() -> None:
+    """保存は「最後に使ってから」。新しい添付の無い続きの質問でも期限を延ばす（#7123）。"""
+    clock = _Clock()
+    service = _service(clock=clock)
+    sent = _upload(service, ALICE, "a.txt", b"first")
+    service.attach_to_conversation(
+        ALICE, [sent.attachment_id], conversation_id="c1", owner_user_uuid=ALICE.user_uuid
+    )
+    clock.now += timedelta(hours=23)
+    service.list_items(ALICE, conversation_id="c1")
+    [listed] = service.conversation_records("c1")
+    assert listed.expires_at == sent.expires_at  # 見るだけでは延びない。
+    assert service.toolset("c1")
+
+    clock.now += timedelta(hours=23)
+    assert service.toolset("c1")
+    clock.now += timedelta(hours=24)
+    assert not service.toolset("c1")  # 期限の切れた添付は戻らない。
+
+
 def test_prepared_reference_cannot_move_attachment_to_second_conversation() -> None:
     service = _service()
     pending = _upload(service, ALICE, "a.txt", b"first")

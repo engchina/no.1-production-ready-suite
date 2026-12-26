@@ -520,7 +520,9 @@ class ChatAttachmentService:
         on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
         question_id: str = "",
     ) -> ChatAttachmentToolset:
-        """会話の添付を読むツール。既存の工程で計測する呼び出しは span を重ねない。
+        """質問に答えるために会話の添付を読むツール。使った添付の期限を延ばす（#7123）。
+
+        既存の工程で計測する呼び出しは span を重ねない。
 
         `question_id` は、1 つの質問を分けて処理する製品（NL2SQL の確認と生成）が、画像を読む数の
         上限を質問の合計で守るために渡す。
@@ -537,6 +539,11 @@ class ChatAttachmentService:
             failure = self._settings_failure() if status == "failed" and records else None
             if failure is not None:
                 raise failure
+            if records:
+                now = self._clock()
+                self.store.touch_conversation(
+                    self.product, conversation_id, now=now, expires_at=self._expires_at(now)
+                )
             return self._toolset(records, control, on_notices, question_id)
 
     def preparation_toolset(
