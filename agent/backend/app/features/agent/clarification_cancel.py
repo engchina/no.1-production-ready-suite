@@ -21,7 +21,7 @@ Agent のチャットで、確かめ中の確認を利用者がいつでも取�
   `nl2sql_cancel_requirement` を呼ぶ。step に残し、予算には数えない）。
 
 記録（同じ形）: Run の metadata `clarification_cancel`（取り消しの一覧）とイベント、支援タスクの
-状態の `clarification_cancellations`（会話の通し）。1 件は
+状態の `clarification_cancellations`（分岐の通し）。1 件は
 `{kind, trigger, run_id, at, questions, requirement_sessions}`。
 """
 

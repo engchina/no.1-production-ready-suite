@@ -11,11 +11,11 @@
 - 状態は Run の step（ツールの引数と結果）から作る。承認待ちから再開しても、同じ Run の step を
   数え直すので消費は 0 に戻らない。
 - 予算: Run ごとの RAG の呼び出し（`agent_max_rag_calls_per_run`）・NL2SQL の問い合わせ
-  （`agent_max_nl2sql_calls_per_run`）と、同じ会話の通しのツールの呼び出し
+  （`agent_max_nl2sql_calls_per_run`）と、同じ分岐（#7236）の通しのツールの呼び出し
   （`agent_max_tool_calls_per_task`）。超える呼び出しは実行せず、ツールの結果
   （`budget_exceeded`）でモデルに知らせる（Run は失敗にしない）。
 - ツールは MCP 接続の名前（`<接続>__<ツール>`）のツールの部分で判定する（接続の名前に依らない）。
-- 失敗・取消の Run（#1277）は状態を残さないが、消費は次の Run の会話の通しの予算に数える
+- 失敗・取消の Run（#1277）は状態を残さないが、消費は次の Run の分岐の通しの予算に数える
   （`with_abandoned_consumption`。失敗する Run を繰り返して上限を超えさせない）。
 
 回答の経路（#1283。handoff §5）: 固定の RAG（`rag_search`）が回答を確定できないと対応
@@ -1753,13 +1753,13 @@ def run_consumption(steps: list[RunStep]) -> JsonObject:
     return consumed
 
 
-# 会話の通しの消費に積む項目（回数と時間）。
+# 分岐の通しの消費に積む項目（回数と時間）。
 _TASK_COUNTS = ("tool_calls", *(f"{kind}_calls" for kind in RUN_BUDGET_TOOLS))
 _TASK_SECONDS = ("tool_seconds", *(f"{kind}_seconds" for kind in RUN_BUDGET_TOOLS))
 
 
 def _add_consumption(before: JsonObject, runs: int, added: list[JsonObject]) -> JsonObject:
-    """前までの会話の通しの消費に、Run の消費を足す。"""
+    """前までの分岐の通しの消費に、Run の消費を足す。"""
     task: JsonObject = {"runs": before["runs"] + runs}
     for key in _TASK_COUNTS:
         task[key] = before[key] + sum(item[key] for item in added)
@@ -2204,11 +2204,11 @@ def build_support_task(
         "outcome": builder.outcome,
         "gaps": builder.gaps,
         "evidence": builder.evidence,
-        # 利用者が取り消した確認（#1441・#1445。会話の通し、新しいものが後ろ）。
+        # 利用者が取り消した確認（#1441・#1445。分岐の通し、新しいものが後ろ）。
         "clarification_cancellations": builder.cancellations,
         # 前の Run までに使ったプロファイル（#1880。MCP 接続 → 種類・id・ツール。最後の値）。
         "profiles": builder.profiles,
-        # この Run の経路と理由（会話の通しではなく Run ごと。#1283）。
+        # この Run の経路と理由（分岐の通しではなく Run ごと。#1283）。
         "route": run_route(steps),
         "budget": {
             "run": run,
