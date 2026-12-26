@@ -99,7 +99,7 @@ export interface ChatLayoutProps {
  * - 会話の履歴: lg 以上は会話の左に `<aside>`（開くと 20rem の列、閉じている間も描いて `aria-controls` の先を保つ）、
  *   lg 未満はモーダルの `SideSheet`（会話を選ぶ・Escape・scrim・閉じるボタンで閉じ、開閉ボタンへフォーカスを戻す）。
  * - 会話の領域: 上端の行（履歴の開閉・今の会話の名前・「新しい会話」）、`role="log"` の会話の欄（中だけスクロール）、
- *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem）にし、長い会話でページを伸ばさない。lg 以上は残りの高さ
+ *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem。入力欄が高いときだけ伸びる）にし、長い会話でページを伸ばさない。lg 以上は残りの高さ
  *   （`embedded` はどの幅でも 70dvh）。拡大・低いウィンドウでも最小 28rem を保ち、足りない分はページでスクロールする。
  * - 文言は翻訳済みを受け、業務の語彙を持たない。往復の表示・入力欄・履歴の中身は製品が渡す。
  */
@@ -196,7 +196,7 @@ export function ChatLayout({
         data-testid={ids.panel}
         className={cn(
           "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
-          embedded ? "min-h-0" : "h-[70dvh] min-h-[28rem] lg:h-auto lg:min-h-0"
+          embedded ? "min-h-0" : "min-h-[max(28rem,70dvh)] lg:min-h-0"
         )}
       >
         {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・新しい会話（右端）。履歴を閉じていても使える。 */}
@@ -242,7 +242,8 @@ export function ChatLayout({
         ) : null}
 
         {/* 会話の欄。新しいメッセージを role="log" で知らせる（messaging.md §11.4）。 */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* lg 未満は、入力欄が案内・添付で高くなっても会話の欄を 10rem 残し、足りない分だけ領域を伸ばす（#7236）。 */}
+        <div className={cn("relative flex min-h-0 flex-1 flex-col", !embedded && "max-lg:min-h-40 max-lg:basis-0")}>
           <div
             ref={logRef}
             role="log"

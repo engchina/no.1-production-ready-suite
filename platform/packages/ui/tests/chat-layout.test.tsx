@@ -107,7 +107,7 @@ describe("ChatLayout", () => {
     expect(log.textContent).toBe("質問と回答");
     expect(section.querySelector('[data-testid="chat-composer-region"] textarea')).not.toBeNull();
     // lg 未満は高さを制限して、長い会話でページを伸ばさない。
-    expect(section.className).toContain("h-[70dvh]");
+    expect(section.className).toContain("min-h-[max(28rem,70dvh)]");
   });
 
   it("期間の補足: lg 以上は見出しの行、lg 未満はシートの本文の先頭に出し、パネルの説明にする（#2340）", () => {

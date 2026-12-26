@@ -1,7 +1,7 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { expectNoPageOverflow, mockLocalAuth } from "./_helpers";
-import { expect, type Page, test } from "./fixtures/test";
+import { expect, type Locator, type Page, test } from "./fixtures/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -128,6 +128,13 @@ test("1 つ目の質問をやり直しても元のやり取りが残り、最後
   await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("モデル B");
   await expect(page.getByTestId("chat-question-edit")).toContainText("添付（期限切れ.csv）は期限切れなどで戻せません");
   await expectNoPageOverflow(page);
+  // 案内と添付で入力欄が高くなっても、会話の欄が残って入力欄に重ならず、送信のボタンが切れない（375px）。
+  const box = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+  const panel = page.getByRole("region", { name: "チャット", exact: true });
+  const log = await box(panel.getByRole("log"));
+  expect(log.height).toBeGreaterThan(100);
+  expect((await box(page.getByTestId("chat-question-edit"))).top).toBeGreaterThanOrEqual(log.bottom);
+  expect((await box(panel.getByRole("button", { name: "送信", exact: true }))).bottom).toBeLessThanOrEqual((await box(panel)).bottom);
   await send(page, "言い換えた質問");
   await expect(turns(page)).toHaveCount(1);
   await expect(turns(page)).toContainText("言い換えた質問");

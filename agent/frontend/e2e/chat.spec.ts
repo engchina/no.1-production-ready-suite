@@ -1031,7 +1031,7 @@ for (const tool of ["rag_chat", "rag_search"]) {
     await expect(turns.nth(0)).toContainText(firstAnswer);
     await expect(turns.nth(0).getByTestId("chat-file-scope")).toHaveCount(0);
 
-    // 外した資料は会話の全体に効く。入力欄の上の案内から戻せる。
+    // 外した資料はこの後の質問にも効く。入力欄の上の案内から戻せる。
     const notice = page.getByTestId("chat-excluded-sources");
     await expect(notice).toContainText("この会話では 1 件の資料を外しています");
     await expectNoPageHorizontalOverflow(page);
@@ -1042,6 +1042,8 @@ for (const tool of ["rag_chat", "rag_search"]) {
     await list.getByRole("button", { name: "戻す", exact: true }).click();
     await expect.poll(() => mockApi.lastRequest("POST", `/api/threads/${THREAD_ID}/excluded-documents/restore`)?.body).toEqual({
       document_ids: ["doc-b"],
+      // 戻すのは、出している分岐（送り直した質問まで）の除外（#7236）。
+      run_id: "run-chat-2",
     });
     await expect(notice).toHaveCount(0);
   });
