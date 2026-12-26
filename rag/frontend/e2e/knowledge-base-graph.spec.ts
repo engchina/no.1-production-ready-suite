@@ -1817,7 +1817,11 @@ test("Wiki で選んだ分類は検索とチャットの質問に効き、質問
   await mockChatSend(page);
   await mockCategories(page);
   const bodies: Record<string, unknown>[] = [];
-  page.on("request", (request) => { if (/\/search\/stream/.test(request.url())) bodies.push(request.postDataJSON() as Record<string, unknown>); });
+  const suggested: string[] = [];
+  page.on("request", (request) => {
+    if (/\/search\/stream/.test(request.url())) bodies.push(request.postDataJSON() as Record<string, unknown>);
+    if (/\/(approved-faq|clarifications)\/suggest/.test(request.url())) suggested.push(request.url());
+  });
   await search(page, async () => {
     await page.getByTestId("wiki-category-button").click();
     const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
@@ -1839,6 +1843,8 @@ test("Wiki で選んだ分類は検索とチャットの質問に効き、質問
   const body = (await sent).postDataJSON() as Record<string, unknown>;
   expect(body.filters).toEqual(filters);
   expect(body).not.toHaveProperty("file_scope");
+  // ファイルを選んだ質問と同じく、登録済み Q&A の候補も業務ガイドの確認も聞かない。
+  expect(suggested).toEqual([]);
   // プロファイルを変えると外れる（選んだファイルと同じ。D-7188）。
   await selectSearchAnswerProfile(page, profiles[1].name);
   await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");

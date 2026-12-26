@@ -65,7 +65,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
 import { CategoryFilterButton } from "@/components/search/CategoryFilter";
-import { categoryFiltersText, useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
+import { categoryFiltersText, NO_CATEGORY_FILTERS, useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
 import { ExcludedSources, MessageText, SelectedSources, fileScopeLabel } from "@production-ready/ui";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
@@ -900,6 +900,8 @@ export function ChatClient() {
   const fileLimits = useQuery(fileScopeLimitsQuery);
   const selectedFiles = useFileScope(searchAnswerProfileId ?? "", fileLimits.data?.selection_limit);
   const categories = useCategoryScope(searchAnswerProfileId ?? "");
+  // ファイルか分類で範囲を絞っている質問は、登録済み Q&A と業務ガイドを使わない（D-7188・D-7271）。
+  const narrowed = selectedFiles.files.length > 0 || Object.keys(categories.active).length > 0;
   // 回答の前に選ぶ類似の登録済みQ&A（選ぶまで送らない。#684）。選ぶ前に画面を離れても、戻ったとき・
   // 再読込で同じ質問と候補を出す（作業状態。#702）。検索・回答プロファイルを変えたら消す。
   const [faqChoice, setFaqChoice] = useWorkspaceState<FaqChoice | null>(
@@ -1288,8 +1290,8 @@ export function ChatClient() {
     // Q&A の照会は会話の履歴で補完した質問で行うので、先に会話を確定する（#5107）。
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    // ファイルを選んだ質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
-    if (selectedFiles.files.length) {
+    // ファイルか分類で絞った質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
+    if (narrowed) {
       await clarifyOrDeliver(content, controller);
       return;
     }
@@ -1374,8 +1376,8 @@ export function ChatClient() {
     if (!searchAnswerProfileId) return;
     const conversationId = await ensureConversation(controller);
     if (!conversationId || controller.signal.aborted) return;
-    if (selectedFiles.files.length) {
-      // ファイルを選んだ質問には業務ガイドを当てないので、確認の質問も出さない（D-7188）。
+    if (narrowed) {
+      // ファイルか分類で絞った質問には業務ガイドを当てないので、確認の質問も出さない（D-7188・D-7271）。
       await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken }, controller);
       return;
     }
@@ -1429,6 +1431,7 @@ export function ChatClient() {
   /**
    * 資料を選んで、同じ質問を送り直す（#6053）。通常の送信と同じ経路で会話の末尾に出し、検索の範囲だけを変える。
    * 選んだ資料は次の質問にも使う。ほかの資料も探す指定では、選択を外して次の質問を全体から探す（D-7188）。
+   * 「選んだ資料だけ」では分類の選択を外し、「ほかの資料も探す」では残す（選んだ資料は分類の外でも根拠に渡る）。
    * 類似問・確認は聞き直さない。送れないときは理由を throw する（面の外に出る）。
    */
   function resendWithScope(question: string, fileScope: FileScopeBody) {
@@ -1454,7 +1457,8 @@ export function ChatClient() {
     setSending(true);
     setCreateError(null);
     outgoingAttachmentsRef.current = { ids: [], items: [] };
-    // 選んだ資料だけで答える指定では、分類で狭めない。
+    // 選んだ資料だけで答える指定では分類で狭めない。次の質問が「選んだ資料かつ別の分類」で 0 件にならないよう、分類の選択も外す。
+    if (fileScope.method === "only") categories.set(NO_CATEGORY_FILTERS);
     const request: DeliverRequest = { content, fileScope, ...(fileScope.method === "only" ? {} : { filters: categories.active }) };
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();

@@ -6593,7 +6593,8 @@ class OracleClient:
                 connection,
                 """
                 UPDATE rag_documents
-                SET classification = :classification
+                SET classification = :classification,
+                    info_updated_at = SYSTIMESTAMP
                 WHERE document_id = :document_id
                 """,
                 {

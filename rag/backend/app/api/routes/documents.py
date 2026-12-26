@@ -373,8 +373,13 @@ DOCUMENT_PROCESSING_OUTPUT_GROUPS: dict[str, tuple[str, ...]] = {
 
 @router.get("/upload-policy", response_model=ApiResponse[UploadPolicy])
 def get_upload_policy() -> ApiResponse[UploadPolicy]:
+    settings = get_settings()
     return ApiResponse(
-        data=UploadPolicy(allowed_content_types=sorted(_allowed_upload_types(get_settings())))
+        data=UploadPolicy(
+            allowed_content_types=sorted(_allowed_upload_types(settings)),
+            max_bytes=settings.max_upload_bytes,
+            max_files=settings.max_upload_files,
+        )
     )
 
 
@@ -411,6 +416,15 @@ async def batch_upload_documents(
     enforce_rate_limit("upload", http_request)
     if not files:
         raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
+    settings = get_settings()
+    if len(files) > settings.max_upload_files:
+        raise HTTPException(
+            status_code=413,
+            detail=f"一度に送れるファイルは {settings.max_upload_files} 件までです。",
+        )
+    # 1 ファイルの上限と同じ値を、一度に送る合計にも使う（#7275）。
+    if sum(_upload_file_size_hint(file) or 0 for file in files) > settings.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="ファイルの合計サイズが上限を超えています。")
     set_audit_target(
         name=f"{len(files)} 件: "
         + "、".join(_safe_display_filename(file.filename) for file in files)
@@ -4402,7 +4416,8 @@ async def change_document_classifications(
     """
     document_ids = list(dict.fromkeys(request.document_ids))
     path = [getattr(request, key) for key in CLASSIFICATION_CATEGORY_KEYS]
-    set_audit_target(name=" > ".join(filter(None, path)) or "分類なし")
+    label = " > ".join(filter(None, path)) or "分類なし"
+    set_audit_target(name=f"{label}（{len(document_ids)} 件）")
     if await DocumentCategoryStore().path_exists(path):
         updated = await OracleClient().change_document_categories(
             document_ids, dict(zip(CLASSIFICATION_CATEGORY_KEYS, path, strict=True))
@@ -4413,6 +4428,8 @@ async def change_document_classifications(
         updated = set()
         reason = "category_not_found"
         message = "選んだ分類が分類の一覧にありません。"
+    if not updated:
+        set_audit_target(failed=True)
     items = [
         BulkClassificationItem(document_id=document_id, updated=True)
         if document_id in updated

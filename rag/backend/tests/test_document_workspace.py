@@ -1229,8 +1229,13 @@ def test_upload_policy_preflight_and_batch_honor_explicit_mime_restrictions(
     monkeypatch.setattr(
         get_settings(), "allowed_upload_content_types", ["TEXT/PLAIN; charset=utf-8"]
     )
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 2048)
+    monkeypatch.setattr(get_settings(), "max_upload_files", 7)
     policy = client.get("/api/documents/upload-policy")
     assert policy.status_code == 200
+    # 画面の案内と検査は、設定の今の値を使う（#7275）。
+    assert policy.json()["data"]["max_bytes"] == 2048
+    assert policy.json()["data"]["max_files"] == 7
     assert policy.json()["data"]["allowed_content_types"] == ["text/plain"]
     rejected = ("sample.json", b"{}", "application/json")
     message = "このファイルの MIME タイプは、この環境のアップロード設定で許可されていません。"

@@ -890,8 +890,8 @@ export interface DocumentCategory {
   name: string;
   level: number;
   parent_id: string | null;
-  /** この分類（とその下の分類）を使っている文書の数。 */
-  document_count: number;
+  /** この分類（とその下の分類）を使っている文書の数。「文書の分類」の画面の権限が無ければ null。 */
+  document_count: number | null;
   children: DocumentCategory[];
 }
 
@@ -3780,7 +3780,7 @@ export const api = {
       },
     ),
   getUploadPolicy: (options: { signal?: AbortSignal } = {}) =>
-    request<{ allowed_content_types: string[] }>("/api/documents/upload-policy", {
+    request<{ allowed_content_types: string[]; max_bytes: number; max_files: number }>("/api/documents/upload-policy", {
       signal: options.signal,
     }),
   uploadDocument: (

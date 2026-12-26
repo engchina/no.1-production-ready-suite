@@ -1,6 +1,6 @@
 ---
 title: "RAG アーキテクチャ"
-version: 1.6.0
+version: 1.6.1
 status: approved
 owner: rag
 created: 2026-06-14
@@ -26,7 +26,7 @@ updated: 2026-12-26
 1. ドキュメントアップロード
    - API: `POST /api/documents/upload`
    - 原本は Object Storage 境界へ保存する。`PLATFORM_UPLOAD_STORAGE_BACKEND=local` では `local://...` として `PLATFORM_LOCAL_STORAGE_DIR` 配下に保存し、`PLATFORM_UPLOAD_STORAGE_BACKEND=oci` では Object Storage SDK で `oci://namespace/bucket/key` として保存する。
-   - `RAG_MAX_UPLOAD_BYTES` と `RAG_ALLOWED_UPLOAD_CONTENT_TYPES` でサイズ・MIME type を制限する。
+   - `RAG_MAX_UPLOAD_BYTES`・`RAG_MAX_UPLOAD_FILES` と `RAG_ALLOWED_UPLOAD_CONTENT_TYPES` でサイズ・件数・MIME type を制限する。
    - 原本 bytes から SHA-256 とサイズを計算し、`content_sha256` / `file_size_bytes` として文書行へ保存する。
    - 同一 `content_sha256` の既存文書がある場合は `duplicate_of_document_id` に最初の原本文書 ID を保存する。
    - 書式だけが違う同じ内容の文書（sha が違う）は、既定のレシピの抽出の後に判定する（#5313。`app/rag/extracted_text_duplicate.py`）。索引用の本文から空白を除いた本文の sha256 を `extracted_text_sha256` に記録し、初めて索引を作る取込で、同じナレッジベースに所属する先に登録された正本の文書（重複でも旧版でもない）に同じ値があれば `duplicate_of_document_id` を付け、job を `duplicate_content` の SKIPPED にする（抽出の保存・分割・索引へ進まない）。既に重複の文書・索引のある文書の再処理は判定しない。形式ごとの規則は持たない。
@@ -117,7 +117,7 @@ updated: 2026-12-26
 
 10. 回答生成
    - **入口の処理の順（#5099・#5100）**: 検索・検索の stream・チャットの送信・MCP（`rag_search` / `rag_chat`）は同じ `_resolve_query_context`（`app/api/routes/search.py`）を通り、(1) 基準日（`as_of`。1 回の回答で 1 回だけ決め、`Settings.rag_answer_as_of` で回答エンジンへ渡す）→ (2) 検索・回答プロファイルの解決（権限・参照 KB の展開・用語・同義語。質問の文を使わない）→ (3) 質問の文を使う最初の処理（`question_gate`。入力の安全チェック、チャットは続けて質問の補完）→ (4) 利用者が選んだ登録済みQ&Aの引き直し（`approved_faq_id`。あれば回答の工程が FAQ の回答を原文のまま返し、業務ガイド以降を通さない。#5107）→ (5) 業務ガイドの選択（下）、の順に動く。安全チェックで止めた質問は業務ガイドを選ばず、回答の工程が止めた応答を作る。通った質問は伏せた後の文だけを後へ渡し、回答の工程は入口の結果を使って質問を検査し直さない（原文は回答の工程でも検査する）。チャットは token の有無にかかわらず送信の準備で 1 回だけ補完し、回答の工程では補完し直さない。FAQ の候補（チャットは安全チェックの後に補完した質問で照合する）・確認の候補も、プロファイルを読んだ後・質問の文を使う処理の前に安全チェックを行う（`app/rag/input_guardrail.py`・`app/rag/approved_faq_answer.py::approved_faq_candidates`）。
-   - **業務ガイドの選択（#7229。`app/rag/support_guide_select.py`・`support_guide_runtime.py`）**: 公開した業務ガイドの題名・「どんなときに使うか」・確認を並べてモデルを 1 回呼び、使うガイド（多くて 1 件）と、質問に書かれている確認の答えを同時に決める（用途 `guide.select`）。語の一致・埋め込み・閾値では選ばない。モデルは番号だけを返し、コードは番号のガイドと選択肢があることを確かめる。公開したガイドが無い・使わない設定・ファイルを選んだ質問（D-7188）では呼ばない。チャットで確認に答えた直後だけ、その確認を出したガイドを使い続ける（答えが選択肢そのものなら呼ばない）。MCP・Agent が渡す答えは前の質問のもののこともあるので、今の質問で選び直し、合うときだけ答えを使う。呼び出しに失敗したら、ガイドを使わずに答え、診断に `guide_load_failed` を残す。
+   - **業務ガイドの選択（#7229。`app/rag/support_guide_select.py`・`support_guide_runtime.py`）**: 公開した業務ガイドの題名・「どんなときに使うか」・確認を並べてモデルを 1 回呼び、使うガイド（多くて 1 件）と、質問に書かれている確認の答えを同時に決める（用途 `guide.select`）。語の一致・埋め込み・閾値では選ばない。モデルは番号だけを返し、コードは番号のガイドと選択肢があることを確かめる。公開したガイドが無い・使わない設定・ファイルか分類で絞った質問（D-7188・D-7271）では呼ばない。チャットで確認に答えた直後だけ、その確認を出したガイドを使い続ける（答えが選択肢そのものなら呼ばない）。MCP・Agent が渡す答えは前の質問のもののこともあるので、今の質問で選び直し、合うときだけ答えを使う。呼び出しに失敗したら、ガイドを使わずに答え、診断に `guide_load_failed` を残す。
      手順は「この場合だけ」（`cases`）で決める。同じ確認の選択肢はどれか、違う確認はすべてに合う手順を使い、答えと合わない手順は外し、答えが分からない手順は場合を示して残す。分からない確認が残れば、回答の前に尋ねる（`clarify`）。利用者が確認を飛ばしたら、場合ごとに分けて答える（`branch`）。
    - **検索・回答プロファイルの追加の指示（#5848）**: 入口はプロファイルの「質問に足す文」「回答の指示に足す文」を要求ごとの `Settings`（`rag_question_suffix` / `rag_answer_instruction`）に解決するだけで、質問は変えない（安全チェック・履歴による補完・雑談の判定・業務ガイドと登録済みQ&Aの照合は利用者の質問）。回答エンジンが用語・同義語の照合の後に質問の末尾へ足し、その後の検索と回答の生成に使う。回答の指示に足す文は、回答の生成の system の役割の文の後・固定の部分の前にだけ足す。検索しない回答（雑談への応答・確認の質問・選んだ登録済みQ&A）には足さない。返す・保存する質問は利用者の質問のまま。
    - LLM は「モデル設定」に登録したモデル（既定の接続は **OCI Enterprise AI**。OpenAI 互換・Anthropic Claude の接続は登録モデルごとの任意。[tech-stack.md](../../docs/agents/tech-stack.md)）。回答フローが、文脈の補完で復元した根拠の文脈を回答生成のプロンプト（取込・検索・回答設定 > 回答プロンプト。`rag_answer_prompts`）で渡して回答を生成する。

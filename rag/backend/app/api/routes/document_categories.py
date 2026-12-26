@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.document_category_store import (
@@ -28,6 +28,8 @@ from app.schemas.document_category import (
     DocumentCategoryRenamed,
     DocumentCategoryUpdate,
 )
+from app.security.dependencies import current_principal
+from app.security.permissions import MENU_DOCUMENT_CATEGORIES
 
 router = APIRouter()
 
@@ -38,19 +40,20 @@ CONFLICT_MESSAGE = "同じ分類の下に同じ名前の分類があります。
 DEPTH_MESSAGE = "小分類の下には分類を作れません。"
 
 
-def _category(node: CategoryNode) -> DocumentCategory:
+def _category(node: CategoryNode, *, counts: bool) -> DocumentCategory:
     return DocumentCategory(
         id=node.id,
         name=node.name,
         level=node.level,
         parent_id=node.parent_id,
-        document_count=node.document_count,
-        children=[_category(child) for child in node.children],
+        document_count=node.document_count if counts else None,
+        children=[_category(child, counts=counts) for child in node.children],
     )
 
 
-async def _tree() -> list[DocumentCategory]:
-    return [_category(node) for node in await DocumentCategoryStore().list_tree()]
+async def _tree(*, counts: bool = True) -> list[DocumentCategory]:
+    nodes = await DocumentCategoryStore().list_tree(counts=counts)
+    return [_category(node, counts=counts) for node in nodes]
 
 
 def _http_error(exc: Exception) -> HTTPException:
@@ -77,9 +80,16 @@ def _http_error(exc: Exception) -> HTTPException:
 
 
 @router.get("", response_model=ApiResponse[list[DocumentCategory]])
-async def list_document_categories() -> ApiResponse[list[DocumentCategory]]:
-    """分類の一覧を、並び順の木で返す（文書の数つき）。"""
-    return ApiResponse(data=await _tree())
+async def list_document_categories(
+    http_request: Request,
+) -> ApiResponse[list[DocumentCategory]]:
+    """分類の一覧を、並び順の木で返す。
+
+    文書の数はナレッジベースの範囲に絞らない全体の数なので、「文書の分類」の画面の権限がある
+    ときだけ数える（絞り込みの選択肢に使う画面には返さない）。
+    """
+    principal = current_principal(http_request)
+    return ApiResponse(data=await _tree(counts=principal.has_permission(MENU_DOCUMENT_CATEGORIES)))
 
 
 @router.post("", status_code=201, response_model=ApiResponse[list[DocumentCategory]])

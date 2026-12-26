@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.observability.audit_target import AuditTarget
 from pydantic import ValidationError
 
 from app.api.routes import document_categories as categories_route
@@ -195,8 +196,21 @@ def _bulk(monkeypatch: pytest.MonkeyPatch, *, exists: bool, updated: set[str]) -
     return change
 
 
+def _audited(monkeypatch: pytest.MonkeyPatch) -> AuditTarget:
+    """一括の変更が監査ログに渡した対象と結果を写す。"""
+    target = AuditTarget()
+
+    def record(*, name: str | None = None, failed: bool | None = None) -> None:
+        target.target_name = target.target_name if name is None else name
+        target.failed = target.failed if failed is None else failed
+
+    monkeypatch.setattr(documents_route, "set_audit_target", record)
+    return target
+
+
 def test_bulk_change_returns_the_result_of_each_document(monkeypatch: pytest.MonkeyPatch) -> None:
     change = _bulk(monkeypatch, exists=True, updated={"a"})
+    audited = _audited(monkeypatch)
     body = {"document_ids": ["a", "hidden", "a"], "large_category": " 経理 ", "middle_category": ""}
     data = client.post("/api/documents/classifications/bulk", json=body).json()["data"]
     assert (data["updated_count"], data["rejected_count"]) == (1, 1)
@@ -212,18 +226,26 @@ def test_bulk_change_returns_the_result_of_each_document(monkeypatch: pytest.Mon
         ["a", "hidden"],
         {"large_category": "経理", "middle_category": None, "small_category": None},
     )
+    # 監査には分類と件数を残す。1 件でも変えたら成功。
+    assert (audited.target_name, audited.failed) == ("経理（2 件）", False)
+    # どの文書も変えられなければ失敗にする。
+    _bulk(monkeypatch, exists=True, updated=set())
+    client.post("/api/documents/classifications/bulk", json=body)
+    assert audited.failed
 
 
 def test_bulk_change_to_an_unknown_category_changes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     change = _bulk(monkeypatch, exists=False, updated=set())
+    audited = _audited(monkeypatch)
     body = {"document_ids": ["a", "b"], "large_category": "一覧に無い分類"}
     data = client.post("/api/documents/classifications/bulk", json=body).json()["data"]
     assert (data["updated_count"], data["rejected_count"]) == (0, 2)
     assert {item["reason"] for item in data["items"]} == {"category_not_found"}
     assert {item["message"] for item in data["items"]} == {"選んだ分類が分類の一覧にありません。"}
     change.assert_not_awaited()
+    assert (audited.target_name, audited.failed) == ("一覧に無い分類（2 件）", True)
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +388,12 @@ async def test_bulk_change_keeps_the_period_and_skips_unreadable_documents_on_re
     after = {item.id: item for item in await oracle.list_documents(query=token, limit=10)}
     assert after[changed].classification == DocumentClassification(**period)
     assert after[same].classification is None
+    # 表記をそろえる CLI の書き込みも、更新日時を進める。
+    old = after[same].updated_at
+    await oracle.update_document_classification_for_normalization(same, {"large_category": "経理"})
+    after = {item.id: item for item in await oracle.list_documents(query=token, limit=10)}
+    new = after[same].updated_at
+    assert old and new and new > old
 
 
 @pytest.mark.usefixtures("oracle_db")

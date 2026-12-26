@@ -815,9 +815,9 @@ def test_local_storage_dir_defaults_to_u01_persistent_path() -> None:
     assert DEFAULT_LOCAL_STORAGE_DIR == "/u01/data/production-ready-rag"
 
 
-def test_max_upload_bytes_defaults_to_200_mib_and_is_positive() -> None:
-    """アップロードサイズ上限は既定 200 MiB、正の値に制限する。"""
-    assert Settings().max_upload_bytes == 200 * 1024 * 1024
+def test_max_upload_bytes_defaults_to_100_mib_and_is_positive() -> None:
+    """アップロードサイズ上限は既定 100 MiB、正の値に制限する。"""
+    assert Settings().max_upload_bytes == 100 * 1024 * 1024
 
     with pytest.raises(ValidationError):
         Settings(max_upload_bytes=0)
@@ -1103,6 +1103,28 @@ def test_get_settings_picks_up_shared_settings_saved_by_another_product(
     assert reloaded.oci_region == "region-b"
     assert (reloaded.oracle_dsn, reloaded.oracle_user) == ("db-b_high", "APP_B")
     assert reloaded.app_auth_idle_timeout_minutes == 17
+    app_config.reset_settings_cache()
+
+
+def test_upload_limits_follow_the_env_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """アップロードの上限は `.env` の書き換えに、再起動なしで追従する（#7275）。"""
+    import os
+
+    from app import config as app_config
+
+    monkeypatch.delenv("RAG_MAX_UPLOAD_BYTES", raising=False)
+    monkeypatch.delenv("RAG_MAX_UPLOAD_FILES", raising=False)
+    env = app_config.BACKEND_ENV_FILE
+    env.write_text("RAG_MAX_UPLOAD_BYTES=2048\nRAG_MAX_UPLOAD_FILES=7\n", encoding="utf-8")
+    app_config.reset_settings_cache()
+    settings = app_config.get_settings()
+    assert (settings.max_upload_bytes, settings.max_upload_files) == (2048, 7)
+
+    env.write_text("RAG_MAX_UPLOAD_BYTES=4096\nRAG_MAX_UPLOAD_FILES=9\n", encoding="utf-8")
+    stat = env.stat()
+    os.utime(env, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    settings = app_config.get_settings()
+    assert (settings.max_upload_bytes, settings.max_upload_files) == (4096, 9)
     app_config.reset_settings_cache()
 
 
