@@ -82,6 +82,10 @@ for (const viewport of VIEWPORTS) {
     expect(heights[2] / heights[1]).toBeCloseTo(5564992 / 7273080, 3);
     await expect(column.locator("title").last()).toHaveText("新規開拓を担当する法人向けの窓口\n売上（円）: 値なし");
 
+    // 縦棒の値は丸めない。全部が入る幅でだけ出す。
+    await expect(column.getByText("7,980,592", { exact: true })).toHaveCount(viewport.width >= 1024 ? 1 : 0);
+    await expect(column.getByText("798.1万", { exact: true })).toHaveCount(0);
+
     await expect(page.getByRole("img", { name: /横棒グラフ/ }).getByText("7,980,592", { exact: true })).toBeVisible();
     // 系列が 2 つなら凡例を出し、空の値で線を切る。
     const line = page.getByRole("img", { name: /^月ごとの件数・平均の対応時間（分）の折れ線グラフ/ });
