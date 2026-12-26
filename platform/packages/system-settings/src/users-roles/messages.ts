@@ -233,7 +233,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.passwordIssue.issueError": "{count} 人に発行できませんでした。",
   "security.passwordIssue.ready": "{count} 人に発行しました",
   "security.passwordIssue.readyHint": "一覧は 1 回だけダウンロードできます。",
-  "security.passwordIssue.skipped": "{count} 人は状態が変わったため、発行しませんでした。",
+  "security.passwordIssue.skipped": "{count} 人は、状態が変わったか管理する権限がないため、発行しませんでした。",
   "security.passwordIssue.download": "一覧をダウンロード",
   "security.passwordIssue.leaveTitle": "一覧をダウンロードせずに移動しますか",
   "security.passwordIssue.leaveHint": "移動すると、発行した一時パスワードはもう取得できません。",

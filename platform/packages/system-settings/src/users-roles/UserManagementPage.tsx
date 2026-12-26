@@ -1361,7 +1361,7 @@ export function UserManagementPage({
               onClearFilters={clearFilters}
               count={{ ...userListCount, live: false, testId: "security-users-count" }}
             />
-            {canIssue || passwordIssue.issuedCount > 0 ? (
+            {canIssue || passwordIssue.issuedCount > 0 || passwordIssue.skipped > 0 ? (
               <PasswordIssueBar
                 issue={passwordIssue}
                 pageIds={pageIds}

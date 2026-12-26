@@ -383,6 +383,38 @@ def test_passwords_are_not_issued_to_users_who_already_chose_one() -> None:
     assert _user(store, "S00000").password_hash == "own"
 
 
+def test_unmanageable_users_are_skipped_without_blocking_the_others() -> None:
+    service, store, admin = _setup()
+    _import(service, admin, _csv(*_people(range(4))))
+    strong = "role-strong"
+    store.roles[strong] = RoleRecord(strong, "STRONG", "強い", "", False, False, 1)
+    _grant(store, "rag", strong, "menu.security_users", "menu.search")
+    _grant(store, "rag", ROLE_ID, "menu.security_users")
+    store.users[_user(store, "S00000").user_uuid].role_ids = [strong]
+    store.users[_user(store, "S00001").user_uuid].is_bootstrap_admin = True
+    actor = _user(store, "S00003")
+    principal = Principal(
+        actor.user_uuid,
+        actor.login_user_id,
+        actor.display_name,
+        "ACTIVE",
+        False,
+        ["STAFF"],
+        {"menu.security_users"},
+        "session",
+        "",
+        role_ids=[ROLE_ID],
+    )
+    before = {number: _user(store, f"S0000{number}").password_hash for number in (0, 1)}
+
+    issued = service.issue_passwords(
+        [_user(store, f"S0000{number}").user_uuid for number in range(3)], actor=principal
+    )
+
+    assert [user.login_user_id for user, _ in issued] == ["S00002"]
+    assert {number: _user(store, f"S0000{number}").password_hash for number in before} == before
+
+
 # ---- 自動の削除 ----
 
 

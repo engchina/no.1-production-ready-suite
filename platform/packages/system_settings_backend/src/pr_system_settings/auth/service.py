@@ -767,20 +767,22 @@ class AuthService:
     ) -> list[tuple[UserRecord, str]]:
         """一時パスワードをまとめて発行する。
 
-        無効なユーザーと、もう自分のパスワードに変えたユーザーには発行しない（結果に入れない）。
+        無効なユーザー・もう自分のパスワードに変えたユーザー・初期管理者・操作者が管理できない
+        ユーザーには発行しない（結果に入れない）。1 人のために、ほかの人への発行を止めない。
         """
         wanted = set(user_uuids)
         users = [
             user
             for user in self.list_users()
-            if user.user_uuid in wanted and user.status == "ACTIVE" and user.force_password_change
+            if user.user_uuid in wanted
+            and user.status == "ACTIVE"
+            and user.force_password_change
+            and not user.is_bootstrap_admin
         ]
         role_ids = list(dict.fromkeys(role_id for user in users for role_id in user.role_ids))
         roles = [role for role in self.get_roles(role_ids) if not role.archived]
-        if {role.role_id for role in roles} - self._assignable_role_ids(actor, roles):
-            raise SecurityApiError(
-                403, "選んだユーザーに、管理する権限がないユーザーが含まれています。"
-            )
+        denied = {role.role_id for role in roles} - self._assignable_role_ids(actor, roles)
+        users = [user for user in users if denied.isdisjoint(user.role_ids)]
         passwords = {user.user_uuid: generate_temporary_password() for user in users}
         for user in users:
             self._validate_new_password(passwords[user.user_uuid], user.login_user_id)

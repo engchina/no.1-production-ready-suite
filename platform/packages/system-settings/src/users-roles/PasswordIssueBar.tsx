@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckSquare, Download, KeyRound, X } from "lucide-react";
 import {
   Banner,
@@ -22,9 +22,9 @@ import type { IssuedUserPassword, SecurityUser, UserImportApi } from "./types";
 /** 1 回の API で発行できる人数（backend の `PasswordIssueRequest` の上限）。 */
 const ISSUE_CHUNK_SIZE = 50;
 
-/** まとめて発行できるか。自分のパスワードに変えた人・無効な人には発行しない。 */
+/** まとめて発行できるか。自分のパスワードに変えた人・無効な人・初期管理者には発行しない。 */
 export function canIssuePassword(user: SecurityUser) {
-  return user.status === "ACTIVE" && user.force_password_change;
+  return user.status === "ACTIVE" && user.force_password_change && !user.is_bootstrap_admin;
 }
 
 /** 一時パスワードの一括発行（#7233）。発行した値はこの hook だけが持ち、1 回のダウンロードで消す。 */
@@ -44,6 +44,14 @@ export function usePasswordIssue({
   const [skipped, setSkipped] = useState(0);
   const [error, setError] = useState<SecurityActionError | null>(null);
   const holding = issued.size > 0;
+  // DB の不通などで画面が外れたら、受け取れない人へ発行を続けない。
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const targets = users
     .filter((user) => selected.has(user.user_uuid) && canIssuePassword(user))
     .map((user) => user.user_uuid);
@@ -76,7 +84,7 @@ export function usePasswordIssue({
     let done = 0;
     let missing = 0;
     try {
-      while (done < targets.length) {
+      while (mounted.current && done < targets.length) {
         setProgress({ done, total: targets.length });
         const chunk = targets.slice(done, done + ISSUE_CHUNK_SIZE);
         // 応答だけを失うと、前の一時パスワードはもう使えない。古い値を一覧に残さない。
@@ -99,7 +107,7 @@ export function usePasswordIssue({
     } finally {
       setProgress(null);
       setSkipped(missing);
-      onIssued();
+      if (mounted.current) onIssued();
     }
   };
 
@@ -140,6 +148,15 @@ export function PasswordIssueBar({
   disabled: boolean;
 }) {
   const { selected, setSelected, targets, progress } = issue;
+  // 発行・ダウンロードのボタンは押した後に消えるので、フォーカスを次の操作へ移す（buttons.md §8）。
+  const barRef = useRef<HTMLDivElement>(null);
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const issuing = progress !== null;
+  const wasIssuing = useRef(false);
+  useEffect(() => {
+    if (wasIssuing.current && !issuing) (downloadRef.current ?? barRef.current)?.focus();
+    wasIssuing.current = issuing;
+  }, [issuing]);
   const canSelectAllMatching =
     matchingIds.length > pageIds.length &&
     pageIds.every((id) => selected.has(id)) &&
@@ -147,7 +164,12 @@ export function PasswordIssueBar({
   return (
     <>
       {targets.length > 0 || progress ? (
-        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="password-issue-bar">
+        <div
+          ref={barRef}
+          tabIndex={-1}
+          className="flex flex-wrap items-center justify-between gap-2"
+          data-testid="password-issue-bar"
+        >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-sm font-medium text-fg" role="status">
               {t("security.passwordIssue.selected", { count: auditCount(targets.length) })}
@@ -190,6 +212,8 @@ export function PasswordIssueBar({
       ) : (
         // 行を選んでも表の位置が動かないよう、操作のボタンの 1 行と同じ高さにする。
         <div
+          ref={barRef}
+          tabIndex={-1}
           className="flex min-h-[var(--button-height-sm)] min-w-0 items-center"
           data-testid="password-issue-bar"
         >
@@ -228,8 +252,12 @@ export function PasswordIssueBar({
               size="sm"
               variant="secondary"
               icon={Download}
+              ref={downloadRef}
               data-testid="password-issue-download"
-              onClick={issue.download}
+              onClick={() => {
+                issue.download();
+                barRef.current?.focus();
+              }}
             >
               {t("security.passwordIssue.download")}
             </Button>

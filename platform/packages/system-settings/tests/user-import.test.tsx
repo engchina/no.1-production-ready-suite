@@ -223,6 +223,12 @@ describe("CSV からの取り込み（#7233）", () => {
   });
 });
 
+const selectPageAndIssue = async () => {
+  await click(document.querySelector<HTMLElement>('input[aria-label="このページをすべて選択"]'));
+  await click(byId("password-issue-submit"));
+  await click(document.querySelector<HTMLElement>('[role="alertdialog"] button:last-of-type, [role="dialog"] button:last-of-type'));
+};
+
 describe("一時パスワードの一括発行（#7233）", () => {
   const issuedRow = (userUuid: string) => ({
     user_uuid: userUuid,
@@ -236,7 +242,7 @@ describe("一時パスワードの一括発行（#7233）", () => {
   it("50 人ずつ送り、途中で失敗しても発行した分を 1 回だけダウンロードできる", async () => {
     const calls: string[][] = [];
     const users = Array.from({ length: 60 }, (_, index) => user(index));
-    users.push(user(100, { force_password_change: false, password_issued: true }), user(101, { status: "DISABLED" }));
+    users.push(user(100, { force_password_change: false, password_issued: true }), user(101, { status: "DISABLED" }), user(102, { is_bootstrap_admin: true }));
     await open(
       null,
       {
@@ -264,8 +270,10 @@ describe("一時パスワードの一括発行（#7233）", () => {
     expect(byId("password-issue-result")?.textContent).toContain("50 人に発行しました");
     // パスワードは画面に出さない。
     expect(host.textContent).not.toContain("Pw-u-1");
-    // 自分のパスワードに変えた人・無効な人は選べない。
-    expect([...document.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:disabled")]).toHaveLength(2);
+    // 自分のパスワードに変えた人・無効な人・初期管理者は選べない。
+    expect([...document.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:disabled")]).toHaveLength(3);
+    // 消えたボタンの代わりに、次の操作へフォーカスを移す。
+    expect(document.activeElement).toBe(byId("password-issue-download"));
 
     // ダウンロードする前にほかの画面を開こうとすると止める。
     await click(document.querySelector('[data-testid="security-users-actions"] button:last-of-type'));
@@ -277,6 +285,7 @@ describe("一時パスワードの一括発行（#7233）", () => {
     const text = await blobs[0]?.text();
     expect(text).toContain('"u-1","\'=1+1","部門 A","","Pw-u-1"');
     expect(byId("password-issue-result")).toBeNull();
+    expect(document.activeElement).toBe(byId("password-issue-bar"));
   });
 
   it("発行し直しの応答を失ったら、使えなくなった前のパスワードを一覧に残さない", async () => {
@@ -293,22 +302,57 @@ describe("一時パスワードの一括発行（#7233）", () => {
       },
       [user(1)],
     );
-    const issue = async () => {
-      await click(document.querySelector<HTMLElement>('input[aria-label="このページをすべて選択"]'));
-      await click(byId("password-issue-submit"));
-      await click(document.querySelector<HTMLElement>('[role="alertdialog"] button:last-of-type, [role="dialog"] button:last-of-type'));
-    };
-    await issue();
+    await selectPageAndIssue();
     expect(byId("password-issue-result")).not.toBeNull();
-    await issue();
+    await selectPageAndIssue();
     expect(calls).toBe(2);
     expect(byId("password-issue-error")).not.toBeNull();
     expect(byId("password-issue-result")).toBeNull();
   });
+
+  it("発行しなかった人数の警告は、選べる人が居なくなっても残す", async () => {
+    const users = [user(1)];
+    await open(
+      null,
+      {
+        issuePasswords: () => {
+          users.splice(0, 1, user(1, { force_password_change: false }));
+          return Promise.resolve({ issued: [] });
+        },
+      },
+      users,
+    );
+    await selectPageAndIssue();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(host.textContent).toContain("1 人は、状態が変わったか管理する権限がないため、発行しませんでした。");
+  });
+
+  it("画面が外れたら、受け取れない人へ発行を続けない", async () => {
+    const calls: string[][] = [];
+    let finish = () => {};
+    await open(
+      null,
+      {
+        issuePasswords: (ids) => {
+          calls.push(ids);
+          return new Promise((resolve) => {
+            finish = () => resolve({ issued: ids.map(issuedRow) });
+          });
+        },
+      },
+      Array.from({ length: 60 }, (_, index) => user(index)),
+    );
+    await selectPageAndIssue();
+    act(() => root.unmount());
+    root = createRoot(host);
+    finish();
+    await flush();
+    expect(calls.map((ids) => ids.length)).toEqual([50]);
+  });
 });
 
-it("CSV は BOM つきで、数式として読まれる値と引用符を無害にする", async () => {
-  const bytes = new Uint8Array(await csvBlob([['=A1', 'a"b']]).arrayBuffer());
+it("CSV は BOM つきで、数式として読まれる値と引用符を無害にし、番号の先頭の 0 を残す", async () => {
+  const bytes = new Uint8Array(await csvBlob([['=A1', 'a"b', "000123"]]).arrayBuffer());
   expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-  expect(new TextDecoder().decode(bytes)).toBe('"\'=A1","a""b"\r\n');
+  expect(new TextDecoder().decode(bytes)).toBe('"\'=A1","a""b","=""000123"""\r\n');
 });
