@@ -745,7 +745,7 @@ const agentJa = {
   "chat.chart.kind.line": "折れ線グラフ",
   "chat.chart.kind.pie": "円グラフ",
   "chat.chart.caption": "{category}ごとの{series}",
-  "chat.chart.label": "{category}ごとの{series}の{kind}。値はすぐ下の表にあります。",
+  "chat.chart.label": "{category}ごとの{series}の{kind}。値は、続く表にあります。",
   "chat.chart.separator": "・",
   "chat.chart.noValue": "値なし",
   "chat.output.noValue": "記録なし",

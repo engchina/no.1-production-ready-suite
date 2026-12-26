@@ -72,7 +72,7 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
     await openThread(page);
 
-    const column = page.getByRole("img", { name: "部門ごとの売上（円）の縦棒グラフ。値はすぐ下の表にあります。" });
+    const column = page.getByRole("img", { name: "部門ごとの売上（円）の縦棒グラフ。値は、続く表にあります。" });
     await expect(column).toBeVisible();
     // 空の値は棒にしない。棒の高さは値に比例する（0 から始める）。
     const bars = column.locator("rect:not([fill=transparent])");
