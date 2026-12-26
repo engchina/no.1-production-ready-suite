@@ -45,14 +45,19 @@ from app.features.agent.file_tool_support import (
 from app.features.agent.sandbox_files import (
     INPUT_DIR,
     LIBRARY_PATH,
+    MAX_ANSWER_TABLES,
     MAX_INPUT_FILES,
+    MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS,
     OUTPUT_DIR,
     OUTPUT_EXTENSIONS,
     SandboxFileTooLarge,
     input_files,
     output_names,
     python_library,
+    read_table,
     save_outputs,
+    table_names,
 )
 from app.features.agent.tools import (
     ExternalToolError,
@@ -495,6 +500,21 @@ def _put_input(api: Any, sandbox_id: str, path: str, data: bytes) -> None:
         raise ExternalToolError("sandbox.input_file", "添付を Sandbox に置けませんでした。")
 
 
+def _answer_tables(names: Sequence[str], contents: dict[str, bytes]) -> dict[str, Any]:
+    """回答から値を参照する表（読めた CSV）と、表にできなかった理由。"""
+    tables: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for name in names:
+        data = contents.get(f"{OUTPUT_DIR}/{name}")
+        if data is None:
+            continue  # 受け取れなかった理由は file_errors にある
+        try:
+            tables.append(read_table(name, data))
+        except ValueError as exc:
+            errors.append({"file_name": name, "message": str(exc)})
+    return {"tables": tables, **({"table_errors": errors} if errors else {})}
+
+
 def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> dict[str, Any]:
     if reason := unavailable_reason():
         raise ExternalToolError("sandbox.unavailable", reason)
@@ -505,6 +525,7 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
     run = running_run(context.run_id)
     inputs = input_files(arguments, run)
     outputs = output_names(arguments, run)
+    tables = table_names(arguments, outputs)
     timeout_seconds = int(arguments.get("timeout_seconds") or DEFAULT_COMMAND_TIMEOUT_SECONDS)
     outcome = "error"
     try:
@@ -514,14 +535,18 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
             _put_input(api, sandbox_id, f"{INPUT_DIR}/{name}", data)
         result = _execute(api, sandbox_id, str(arguments["command"]), timeout_seconds, outputs)
         if outputs and result["exit_code"] == 0:
+            contents: dict[str, bytes] = {}
 
             def read(path: str, limit: int) -> bytes:
                 _raise_if_aborted()
-                return bytes(_retried(api.read_file, sandbox_id, path, limit))
+                contents[path] = bytes(_retried(api.read_file, sandbox_id, path, limit))
+                return contents[path]
 
             result["files"], file_errors = save_outputs(context.run_id, outputs, read)
             if file_errors:
                 result["file_errors"] = file_errors
+            if tables:
+                result.update(_answer_tables(tables, contents))
         outcome = (
             "timeout" if result["timed_out"] else "ok" if result["exit_code"] == 0 else "nonzero"
         )
@@ -565,6 +590,14 @@ def _run_command(arguments: dict[str, Any], context: ToolInvocationContext) -> d
     return result
 
 
+_FILE_ERRORS_SCHEMA: dict[str, Any] = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {"file_name": {"type": "string"}, "message": {"type": "string"}},
+    },
+}
+
 SANDBOX_RUN_DEFINITION = ToolDefinition(
     name=SANDBOX_RUN_TOOL,
     title="コマンドの実行",
@@ -579,7 +612,9 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
         "利用者が添付したファイルを使うときは input_files に書く。"
         f"{INPUT_DIR}/<file_name> に置かれる。利用者に渡すファイルは {OUTPUT_DIR}/ に作り、"
         "その名前を output_files に書く。exit_code が 0 のときだけ保存し、保存したものを files、"
-        "保存できなかったものと理由を file_errors で返す。\n\n"
+        "保存できなかったものと理由を file_errors で返す。"
+        "計算した値を回答の表・グラフ・Excel に使うときは、結果を CSV にして answer_tables に書く。"
+        "値を参照できる表を tables、表にできなかった理由を table_errors で返す。\n\n"
         "## Step 3: 結果を確かめる\n"
         "exit_code が 0 以外なら失敗。stderr を見て直す。timed_out が true なら時間切れ。"
         "truncated が true なら、stdout・stderr はそれぞれ "
@@ -629,6 +664,17 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
                 ),
                 "items": {"type": "string", "maxLength": 120},
             },
+            "answer_tables": {
+                "type": "array",
+                "maxItems": MAX_ANSWER_TABLES,
+                "uniqueItems": True,
+                "description": (
+                    "output_files のうち、回答から値を参照する集計結果の CSV の名前。"
+                    "1 行目は列の名前、数値は桁区切り・単位・% を付けずに書く。"
+                    f"{MAX_TABLE_ROWS} 行・{MAX_TABLE_COLUMNS} 列まで"
+                ),
+                "items": {"type": "string", "maxLength": 120},
+            },
         },
         "required": ["command"],
         "additionalProperties": False,
@@ -645,16 +691,21 @@ SANDBOX_RUN_DEFINITION = ToolDefinition(
             "sandbox_id": {"type": "string"},
             "notice": {"type": "string"},
             "files": {"type": "array", "items": FILE_OUTPUT_SCHEMA},
-            "file_errors": {
+            "file_errors": _FILE_ERRORS_SCHEMA,
+            "tables": {
                 "type": "array",
+                "description": "answer_tables の CSV の値",
                 "items": {
                     "type": "object",
                     "properties": {
                         "file_name": {"type": "string"},
-                        "message": {"type": "string"},
+                        "status": {"type": "string"},
+                        "columns": {"type": "array", "items": {"type": "string"}},
+                        "rows": {"type": "array", "items": {"type": "object"}},
                     },
                 },
             },
+            "table_errors": _FILE_ERRORS_SCHEMA,
         },
     },
     permission_level=ToolPermissionLevel.SENSITIVE,

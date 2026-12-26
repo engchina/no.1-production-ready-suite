@@ -225,3 +225,23 @@ def test_long_japanese_upload_is_saved_with_truncated_name(
     saved_name = response.json()["data"]["file_name"]
     assert saved_name.endswith(".txt")
     assert len(saved_name.encode("utf-8")) <= 512
+
+
+def test_batch_upload_over_limit_keeps_audit_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """件数・合計の上限で断った要求も、監査ログの対象にファイル名を残す（#7288）。"""
+    names: list[str | None] = []
+    monkeypatch.setattr(
+        documents_route, "set_audit_target", lambda **kwargs: names.append(kwargs["name"])
+    )
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 10)
+
+    def send() -> int:
+        return client.post(
+            "/api/documents/batch-upload",
+            files=[("files", (name, b"123456", "text/plain")) for name in ("a.txt", "b.txt")],
+        ).status_code
+
+    assert send() == 413  # 合計
+    monkeypatch.setattr(get_settings(), "max_upload_files", 1)
+    assert send() == 413  # 件数
+    assert names == ["2 件: a.txt、b.txt"] * 2

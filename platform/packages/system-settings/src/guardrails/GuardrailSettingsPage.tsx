@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
 import { SYSTEM_SETTINGS_PATHS } from "../paths";
@@ -124,7 +125,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
           {warning ? (
             <Banner
               severity="warning"
-              action={<ButtonLink to={SYSTEM_SETTINGS_PATHS.oci} variant="secondary" size="sm">{m.ociSettingsLink}</ButtonLink>}
+              action={<ButtonLink to={SYSTEM_SETTINGS_PATHS.oci} linkComponent={Link} variant="secondary" size="sm">{m.ociSettingsLink}</ButtonLink>}
             >
               {warning}
             </Banner>
