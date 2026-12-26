@@ -17,6 +17,7 @@ from pr_backend_core.api.validation import (
     validation_error_messages,
 )
 from pr_backend_core.observability.tracing import tracing_lifecycle
+from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
@@ -50,6 +51,7 @@ from app.features.nl2sql.synthetic_service import worker_loop
 from app.features.nl2sql.trace_spans import start_trace_span_store, stop_trace_span_store
 from app.features.settings.errors import DatabaseWalletOperationError
 from app.readiness import readiness_checks
+from app.security.audit_events import AUDIT_EVENTS
 from app.security.permissions import UNCLASSIFIED_PERMISSION, permission_for_route
 from app.security.service import SecurityApiError, get_security_service
 from app.security.store import SecurityMigrationRequired
@@ -114,6 +116,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             await run_in_threadpool(nl2sql_service.shutdown_select_ai_db_profile_refresh_jobs)
             # 待っている span を書いてから pool を閉じる。
             await run_in_threadpool(stop_trace_span_store)
+            await run_in_threadpool(get_security_service().audit_log.close)
             close_oracle_pools()
 
 
@@ -141,6 +144,13 @@ app = create_app(
     readiness_checks_getter=_runtime_readiness_checks,
     lifespan=lifespan,
     enable_metrics=settings.enable_metrics,
+)
+# アクセスログ・操作ログ（3 製品共通。#7231）。
+app.add_middleware(
+    AuditLogMiddleware,
+    product="nl2sql",
+    events=AUDIT_EVENTS,
+    audit_log=lambda: get_security_service().audit_log,
 )
 _assert_route_manifest(app)
 

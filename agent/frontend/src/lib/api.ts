@@ -2095,7 +2095,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** ファイルの応答（CSV など）を Blob で受け取る。エラー時は ApiError を投げる。 */
-async function requestBlob(path: string): Promise<Blob> {
+export async function requestBlob(path: string): Promise<Blob> {
   const response = await fetchWithSession(path);
   if (!response.ok) {
     throw await apiErrorFrom(response);

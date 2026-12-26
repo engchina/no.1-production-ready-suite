@@ -1923,7 +1923,7 @@ def test_active_language_pack_missing_new_field_reads_builtin_value(
 
 
 def test_chat_stream_reports_inner_ai_network_failure(
-    monkeypatch: MonkeyPatch, trace_db: FakeTraceDb
+    monkeypatch: MonkeyPatch, trace_db: FakeTraceDb, audit_results: list[tuple[str, str]]
 ) -> None:
     import errno
 
@@ -1944,6 +1944,7 @@ def test_chat_stream_reports_inner_ai_network_failure(
         "/api/chat/conversations/conv-network/messages/stream", json={"content": "合成の質問"}
     )
     [event] = _sse_events(response.text, "error")
+    assert audit_results == [("質問を送信", "failure")]
     assert event["error_type"] == "APIConnectionError"
     assert event["network_failure_cause"] == "refused"
     assert "管理者" in str(event["message"])

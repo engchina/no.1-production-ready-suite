@@ -27,6 +27,8 @@ from uuid import uuid4
 from dotenv import dotenv_values
 
 from ..answer_notice import AnswerNoticeProvider, AnswerNoticeRecord, InMemoryAnswerNoticeStore
+from ..audit_log.records import InMemoryAuditLogStore
+from ..audit_log.writer import AUDIT_LOG_DEFAULT_RETENTION_DAYS, AuditLog
 from ..chat_attachments.settings import (
     ChatAttachmentSettingsProvider,
     InMemoryChatAttachmentSettingsStore,
@@ -139,6 +141,12 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _identity(user: UserRecord | None) -> UserIdentity | None:
+    if user is None:
+        return None
+    return UserIdentity(user.user_uuid, user.login_user_id, user.display_name)
+
+
 def _aware(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
@@ -236,6 +244,16 @@ class AuthService:
             if isinstance(store, OracleAuthStore)
             else InMemoryTraceRecordingStore()
         )
+        # 監査ログ（3 製品で共有。#7231）。製品の middleware が記録し、lifespan の終わりに
+        # `close()` する。
+        self.audit_log = AuditLog(
+            store.audit_log_store()
+            if isinstance(store, OracleAuthStore)
+            else InMemoryAuditLogStore(),
+            retention_days=lambda: int(
+                getattr(self.settings, "audit_log_retention_days", AUDIT_LOG_DEFAULT_RETENTION_DAYS)
+            ),
+        )
         # チャットの添付を使うか（製品ごと。既定は無効。#2517）。
         self.chat_attachment_settings = ChatAttachmentSettingsProvider(
             store.chat_attachment_settings_store(self.product_key)
@@ -315,7 +333,7 @@ class AuthService:
             _, configured_password = self._ensure_configured_system_admin_ready()
             if constant_time_equal(password, configured_password):
                 return self._create_configured_system_admin_session()
-            raise LoginFailed()
+            raise LoginFailed(self._configured_admin_identity())
         if normalized_login_user_id.casefold() == FIXED_ADMIN_LOGIN_USER_ID:
             raise LoginFailed()
         try:
@@ -332,7 +350,7 @@ class AuthService:
             # 存在しない・無効・ロック中でも同じ重さの照合をしてから同じ 401 を返し、
             # 応答時間でユーザーの有無・状態を分からなくする（OWASP。#1105）。
             self._verify_dummy_password(password)
-            raise LoginFailed()
+            raise LoginFailed(_identity(user))
         verified, updated_hash = self._verify_password(password, user.password_hash)
         if not verified:
             failed_count = user.failed_login_count + 1
@@ -343,7 +361,7 @@ class AuthService:
             self.store.record_login_failure(
                 user.user_uuid, failed_count=failed_count, locked_until=locked_until
             )
-            raise LoginFailed()
+            raise LoginFailed(_identity(user))
         self.store.record_login_success(user.user_uuid, password_hash=updated_hash)
         token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)

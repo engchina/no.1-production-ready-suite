@@ -41,6 +41,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pr_backend_core.observability.audit_target import set_audit_target
+
 if TYPE_CHECKING:
     from app.clients.oracle import StoredMessage
 
@@ -487,6 +489,8 @@ class ChatAnswerRunService:
                             ),
                         )
                     )
+                if not stopped:
+                    set_audit_target(failed=True)
                 run.publish(
                     "error",
                     {

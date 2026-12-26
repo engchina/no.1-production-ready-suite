@@ -30,6 +30,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from pr_system_settings.audit_log.records import AUDIT_LOG_TABLES
 from pr_system_settings.auth.migrations import (
     TRACE_BODY_TABLES,
     TRACE_SPAN_TABLES,
@@ -889,6 +890,7 @@ DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}
 PRESERVED_TABLES: tuple[str, ...] = (
     *PLATFORM_AUTH_TABLES,
     "PLATFORM_TRACE_RECORDING_SETTINGS",
+    *AUDIT_LOG_TABLES,
     *CHAT_ATTACHMENT_TABLES,
     *TRACE_SPAN_TABLES,
     *TRACE_BODY_TABLES,

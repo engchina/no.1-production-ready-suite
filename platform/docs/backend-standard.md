@@ -399,6 +399,19 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 
 チャット添付の初期配備は 3 製品とも無効です。製品ごとに設定 API で有効化した保存値は再配備でも維持します。`.env` に有効化の既定値は置きません。
 
+### 監査ログ（#7231）
+
+3 製品のアクセスと操作を、共通の表 `PLATFORM_AUDIT_LOGS` に 1 件ずつ記録する（決定は [D-7231](../../docs/decisions/D-7231-one-audit-log.md)）。
+
+- **記録する場所は 1 つ**: `AuditLogMiddleware` が応答の終わりに、route・利用者・対象・結果から 1 件を作る。各 API では記録しない。対象の名前だけを `pr_backend_core.observability.audit_target.set_audit_target(name=...)` で渡す（本文は渡さない）。
+- **操作の名前**: 共通の API は `COMMON_AUDIT_EVENTS`、製品の API は `app/security/audit_events.py`。更新系の API に名前が無いと、製品の `test_audit_events.py` が失敗する。読み取りのように記録しない POST は `NOT_RECORDED`。
+- **ダウンロード**: 添付（`Content-Disposition: attachment`）で返した応答は、表に名前が無くても「ファイルをダウンロード」で必ず記録する。分かる名前にするため、ファイルを返す GET も表に載せる。画面の表示にも使う GET は `download(画面, 操作)` にし、添付で返したときだけ記録する。ブラウザ側でファイルを作る JSON の GET は `operation(...)` で載せる。
+- **HTTP 200 の後の失敗**: 応答の途中の例外は、middleware が失敗にする。SSE の `error` イベントのように例外を外へ出さない処理は `set_audit_target(failed=True)` を呼ぶ。
+- **書き込みは背景の thread**: 操作の応答は DB を待たない。DB の接続の障害は 300 秒まで再送し、それ以外の失敗は 1 件ずつ書き直して書けない行だけを捨てる。書けなかった件数と理由を `audit_log_lost` に出す（記録の中身は出さない）。プロセスの異常終了では、書く前の記録を失う。
+- **製品の終了**: lifespan の終わりに、接続 pool を閉じる前に `audit_log.close()` を呼ぶ。
+- **画面を開いた記録**: frontend の `usePageViewRecorder` が、開く権限（`menu.*`）が変わったときに `POST /api/audit-logs/page-views` を送る。画面の名前は backend が権限カタログから決める。
+- **保存期間**: `PLATFORM_AUDIT_LOG_RETENTION_DAYS`（既定 400、0 は無期限）。書き手の thread が 1 日 1 回消す。システムテーブルの再作成では消さない。
+
 ### 軌跡の本文を記録するか（#3901）
 
 運用設定「軌跡の記録」は3製品で1つの値を共有する。`PLATFORM_TRACE_RECORDING_SETTINGS` の単一の行を使い、未設定・読み出し失敗は無効。短い cache で読み、新しい span の開始時に判断を固定する。span の開始（event loop の上）では DB を待たない: cache の値をすぐ返し、期限切れの読み直しは背景の thread で 1 本だけ行い、その間は最後に読めた値、プロセスでまだ一度も読めていない間は無効とする（#5140・#5181）。入力・出力・返却された思考・Schema と本文の診断詳細を対象とし、無効時はコピー・機密除去・serialize の前に止める。構造・時刻・状態・モデル・usage・内容を含まないエラー種別は記録する。通常の業務記録と既存の trace は削除しない。API / worker の tracing lifecycle に共通の provider を注入し、backend_core は system_settings_backend を import しない。

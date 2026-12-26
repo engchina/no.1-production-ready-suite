@@ -100,6 +100,20 @@ def _install_test_threadpool_for_asgi_tests() -> None:
 _install_test_threadpool_for_asgi_tests()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _in_memory_audit_log() -> Iterator[None]:
+    """監査ログ（#7231）を DB へ書かない。
+
+    書き手の thread が DB へつなごうとし、設定をテストの差し替えと同時に読むと、結果が順序で変わる。
+    """
+    from pr_system_settings.audit_log.records import InMemoryAuditLogStore
+    from pr_system_settings.auth.store import OracleAuthStore
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(OracleAuthStore, "audit_log_store", lambda _self: InMemoryAuditLogStore())
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _restore_settings_singleton() -> Iterator[None]:
     """Settings の singleton の値を、テストの後にテストの前の値へ戻す。

@@ -28,13 +28,14 @@ updated: 2026-12-07
 
 | セクション | メニュー | 画面 URL | 確かめるテスト |
 | --- | --- | --- | --- |
+| 運用設定 | 監査ログ | `/settings/audit-logs` | `frontend/tests/e2e/audit-log.spec.ts`、共通の `platform/packages/system_settings_backend/tests/test_audit_log.py` |
 | 運用設定 | 軌跡の記録 | `/settings/trace-recording` | `frontend/tests/e2e/trace-recording-settings.spec.ts`、`backend/tests/test_trace_body_api.py` |
 | 運用設定 | チャットの添付 | `/settings/chat-attachments` | `frontend/tests/e2e/sql-chat-attachments.spec.ts`、`backend/tests/test_chat_attachments.py` |
 | 運用設定 | 回答の注意書き | `/settings/answer-notice` | `backend/tests/test_answer_notice.py`（回答への表示は `frontend/tests/e2e/db-admin-chat.spec.ts`） |
 | 運用設定 | Select AI Credential | `/settings/select-ai-credential` | `frontend/tests/e2e/nl2sql-system-settings.spec.ts`（Credential の作成）、`backend/tests/test_nl2sql_select_ai_credential_ops.py` |
 | ユーザーとロール | API キー | `/settings/security/api-keys` | `frontend/tests/e2e/api-keys.spec.ts` |
 
-対象外にする理由: この 5 画面は「システム設定」のセクションの外にあり（軌跡の記録・チャットの添付・回答の注意書き・API キーは 3 製品で共有する部品）、この文書の fixture（`docs/test-data/nl2sql-system-settings/`）はその API の応答を持たない。fixture の directory は `.gitleaksignore` が path で指すので動かさず、足りない画面は自動テストに任せる。
+対象外にする理由: この 6 画面は「システム設定」のセクションの外にあり（監査ログ・軌跡の記録・チャットの添付・回答の注意書き・API キーは 3 製品で共有する部品）、この文書の fixture（`docs/test-data/nl2sql-system-settings/`）はその API の応答を持たない。fixture の directory は `.gitleaksignore` が path で指すので動かさず、足りない画面は自動テストに任せる。
 
 **確かめた範囲（2026-12-07、#6192）**: 3 章以降の全項目（SYS-COM・OCI・UPL・MOD・DB・ST・APP）の手順・期待結果を、今のコードと 1 件ずつ突き合わせた。突き合わせた先は、画面の部品（`platform/packages/system-settings/src/` の各画面と `nl2sql/frontend/src/components/settings/`）、画面の文言の辞書（共有の画面の `messages.ts` と `frontend/src/lib/i18n.ts`）、backend の API（`platform/packages/system_settings_backend/src/pr_system_settings/`・`app/security/permissions.py`）。表の「」で囲んだ画面の文言は、辞書の値と script で照らした（辞書に無い backend の文は `` ` `` で囲む）。画面を実際に操作してはいない。e2e の spec（`frontend/tests/e2e/` の下）が同じことを確かめる項目は、期待結果の末尾に spec の名前を書いた。
 

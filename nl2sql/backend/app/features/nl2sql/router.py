@@ -32,6 +32,7 @@ from pr_backend_core.api import (
     offset_params,
 )
 from pr_backend_core.chat_history_window import chat_history_days
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.model_usage import run_usage_summary_fields
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
@@ -1261,6 +1262,7 @@ def create_profile(req: ProfileUpsertRequest, response: Response) -> ApiResponse
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if stored.etag:
         response.headers["ETag"] = f'"{stored.etag}"'
+    set_audit_target(target_id=stored.id, name=stored.name)
     return ApiResponse(data=stored)
 
 
@@ -1326,6 +1328,7 @@ def update_profile(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if updated.etag:
         response.headers["ETag"] = f'"{updated.etag}"'
+    set_audit_target(name=updated.name)
     return ApiResponse(data=updated)
 
 
@@ -1365,6 +1368,7 @@ def delete_profile(
                     exc_info=True,
                     extra={"profile_id": profile_id, "cleanup": cleanup.__name__},
                 )
+        set_audit_target(name=deleted.profile.name)
         return ApiResponse(data=deleted)
     except ProfileOracleCleanupFailed as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -1508,7 +1512,9 @@ def archive_profile(profile_id: str, request: Request) -> ApiResponse[Nl2SqlProf
     """NL2SQL profile を archive する。"""
     _assert_profile_access(request, profile_id)
     try:
-        return ApiResponse(data=nl2sql_service.archive_profile(profile_id))
+        archived = nl2sql_service.archive_profile(profile_id)
+        set_audit_target(name=archived.name)
+        return ApiResponse(data=archived)
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -1522,7 +1528,9 @@ def restore_profile(profile_id: str, request: Request) -> ApiResponse[Nl2SqlProf
     """archive 済みの NL2SQL profile を復元する。"""
     _assert_profile_access(request, profile_id)
     try:
-        return ApiResponse(data=nl2sql_service.restore_profile(profile_id))
+        restored = nl2sql_service.restore_profile(profile_id)
+        set_audit_target(name=restored.name)
+        return ApiResponse(data=restored)
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -3211,6 +3219,7 @@ def db_admin_view_detail(
 @router.post("/db-admin/drop-table", response_model=ApiResponse[DbAdminExecuteData])
 def db_admin_drop_table(req: DbAdminDropTableRequest) -> ApiResponse[DbAdminExecuteData]:
     """DB admin DROP TABLE execution。"""
+    set_audit_target(name=req.table_name)
     try:
         return ApiResponse(data=nl2sql_service.drop_db_admin_table(req))
     except ValueError as exc:
@@ -3220,6 +3229,7 @@ def db_admin_drop_table(req: DbAdminDropTableRequest) -> ApiResponse[DbAdminExec
 @router.post("/db-admin/truncate-table", response_model=ApiResponse[DbAdminExecuteData])
 def db_admin_truncate_table(req: DbAdminTruncateTableRequest) -> ApiResponse[DbAdminExecuteData]:
     """DB admin TRUNCATE TABLE execution。"""
+    set_audit_target(name=req.table_name)
     try:
         return ApiResponse(data=nl2sql_service.truncate_db_admin_table(req))
     except ValueError as exc:
@@ -3241,6 +3251,7 @@ def db_admin_statements(req: DbAdminStatementsRequest) -> ApiResponse[DbAdminExe
 @router.post("/db-admin/drop-view", response_model=ApiResponse[DbAdminExecuteData])
 def db_admin_drop_view(req: DbAdminDropViewRequest) -> ApiResponse[DbAdminExecuteData]:
     """DB admin DROP VIEW execution。"""
+    set_audit_target(name=req.view_name)
     try:
         return ApiResponse(data=nl2sql_service.drop_db_admin_view(req))
     except ValueError as exc:
@@ -3261,6 +3272,7 @@ def db_admin_preview_data(
 @router.post("/db-admin/preview-data/export.xlsx")
 def db_admin_export_preview_xlsx(req: DbAdminDataPreviewRequest) -> Response:
     """テーブル/ビューの表示結果を Excel workbook として出力する。"""
+    set_audit_target(name=req.object_name)
     try:
         filename, content = nl2sql_service.export_db_admin_preview_xlsx(req)
     except ValueError as exc:
@@ -3277,6 +3289,7 @@ def db_admin_upload_csv(
     req: DbAdminCsvUploadRequest,
 ) -> ApiResponse[DbAdminCsvUploadData]:
     """既存テーブルへの CSV アップロード(INSERT / TRUNCATE&INSERT)。"""
+    set_audit_target(name=req.table_name)
     try:
         return ApiResponse(data=nl2sql_service.upload_db_admin_csv(req))
     except TabularImportValidationError as exc:
@@ -3601,6 +3614,7 @@ def db_admin_import_tabular(
     req: DbAdminImportTabularRequest,
 ) -> ApiResponse[DbAdminImportTabularData]:
     """CSV/XLSX/XLS tabular data を DB admin tool から import する。"""
+    set_audit_target(name=req.table_name)
     try:
         return ApiResponse(data=nl2sql_service.import_db_admin_tabular(req))
     except TabularImportValidationError as exc:

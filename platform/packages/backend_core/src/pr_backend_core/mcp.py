@@ -36,6 +36,7 @@ from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from .api.validation import validation_tool_errors
+from .observability.audit_target import set_audit_target
 from .observability.tracing import observed_span
 
 logger = logging.getLogger(__name__)
@@ -246,6 +247,9 @@ class McpServer:
         self, request_id: Any, params: Mapping[str, Any], has_any_permission: HasAnyPermission
     ) -> dict[str, Any]:
         tool = self.tools.get(str(params.get("name", "")))
+        # 監査ログ（#7231）。HTTP は 200 で返るので、成功を確かめるまで失敗として扱う。
+        # 未知のツールの名前は入力値なので残さない。
+        set_audit_target(name=tool.name if tool else "（未知のツール）", failed=True)
         if tool is None:
             return _error(request_id, INVALID_PARAMS, f"未知のツールです: {params.get('name')}")
         arguments = params.get("arguments") or {}
@@ -285,6 +289,7 @@ class McpServer:
                 logger.exception("mcp tool failed", extra={"tool": tool.name})
                 converted = tool_error(TOOL_INTERNAL_ERROR_CODE, "ツールの実行に失敗しました。")
             return _result(request_id, converted)
+        set_audit_target(failed=False)
         return _result(request_id, tool_result(output))
 
 

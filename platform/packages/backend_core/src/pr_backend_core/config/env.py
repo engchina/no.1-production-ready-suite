@@ -178,6 +178,8 @@ PLATFORM_SETTING_FIELDS = frozenset(
         # 安全チェック（OCI Guardrails）の入力・出力の検査（3 製品で同じ値。#5061）
         "guardrails_input_enabled",
         "guardrails_output_enabled",
+        # 監査ログを残す日数（3 製品で同じ値。#7231）
+        "audit_log_retention_days",
         # 信頼する CA 証明書の保存の場所（3 製品で共有。#6469）
         "trusted_ca_dir",
     }

@@ -26,6 +26,7 @@ from pr_backend_core.chat_history_window import (
     chat_history_days,
 )
 from pr_backend_core.logging import safe_exception_fields
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.observability.tracing import SpanUpdate
@@ -1558,6 +1559,7 @@ async def _answer_turn(
             run.mark_closed(message_id)
             # SSE では例外を error event へ落とす（処理の経過の終端はメッセージの状態で出す）。
             failure = describe_answer_failure(exc, STREAM_ERROR_MESSAGE)
+            set_audit_target(failed=True)
             run.publish(
                 "error",
                 {

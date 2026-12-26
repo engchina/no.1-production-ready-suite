@@ -315,6 +315,7 @@ const nl2sqlJa = {
   "nav.settingsDatabase": "データベース",
   "nav.settingsAppearance": "外観と証明書",
   "nav.settingsAnswerNotice": "回答の注意書き",
+  "nav.settingsAuditLogs": "監査ログ",
   "nav.settingsTraceRecording": "軌跡の記録",
   "chat.guardrail": "安全チェック",
   "nav.settingsChatAttachments": "チャットの添付",

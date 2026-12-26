@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
-import { RequireAuth, useForbiddenRedirect } from "@production-ready/system-settings";
+import { AuditLogPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
 
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
@@ -10,8 +10,9 @@ import { agentIdentityKey, useAuth } from "@/components/security/AuthProvider";
 import { CapabilityGate } from "@/components/security/CapabilityGate";
 import { DatabaseGate } from "@/components/system/DatabaseGate";
 import { useCapabilities, type AgentCapabilities } from "@/lib/permissions";
-import { canOpenRoute, defaultEntryRoute, firstAllowedRoute } from "@/lib/route-permissions";
+import { canOpenRoute, defaultEntryRoute, firstAllowedRoute, routeRequiredPermissions } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
+import { auditLogApi, recordPageView } from "@/lib/security-api";
 import { t, type I18nKey } from "@/lib/i18n";
 
 // 画面は route ごとに分けて読む（NL2SQL と同じ。#818）。最初に開いた画面のコードだけを読み、残りは移動したときに読む。
@@ -188,6 +189,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsToolPolicy} element={<ToolPolicySettingsPage />} />
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
+        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -239,8 +241,9 @@ function RoutePermissionGuard({ children }: { children: ReactNode }) {
 }
 
 function AuthorizedLayout() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { pathname } = useLocation();
+  usePageViewRecorder(routeRequiredPermissions(pathname)?.find(hasPermission), recordPageView);
   // 利用者や権限・対象範囲が変わったら、画面の state ごと作り直す（cache は AuthProvider が破棄する）。
   return (
     <AppShell

@@ -670,6 +670,7 @@ const agentJa = {
   "settings.answerNotice.subtitle": "回答の末尾に添える注意書きを設定します。",
   "settings.answerNotice.description": "確認の質問・エラー・停止には出しません。",
   "nav.settingsGuardrail": "安全チェック",
+  "nav.settingsAuditLogs": "監査ログ",
   "nav.settingsTraceRecording": "軌跡の記録",
   "nav.settingsChatAttachments": "チャットの添付",
   "settings.chatAttachments.subtitle": "チャットでのファイル添付を許可するか選びます。",
@@ -1025,7 +1026,7 @@ const agentJa = {
   "nav.runtimes": "実行環境",
   "nav.runs": "実行履歴",
   "nav.approvals": "承認",
-  "nav.audit": "監査ログ",
+  "nav.audit": "ツール実行の記録",
   "nav.tools": "ツール",
   "nav.settingsMcpConnections": "外部接続",
   // 閲覧者の範囲外か削除済みで、名前を取れない業務 Agent（ID だけでは何か分からないため）。
@@ -1042,10 +1043,10 @@ const agentJa = {
   "capability.required.description":
     "{requirement}が必要です。システム管理者に、権限管理でロールへ付与するよう依頼してください。",
   "capability.viewRuns":
-    "実行履歴の参照・業務 Agent の実行・承認の判断・監査ログの参照・Agent 管理のいずれかの権限",
+    "実行履歴の参照・業務 Agent の実行・承認の判断・ツール実行の記録の参照・Agent 管理のいずれかの権限",
   "capability.operateRuns": "業務 Agent の実行の権限",
   "capability.decideApprovals": "承認の判断の権限",
-  "capability.viewAudit": "監査ログの参照の権限",
+  "capability.viewAudit": "ツール実行の記録の参照の権限",
   "capability.admin": "Agent 管理の権限",
   "capability.buildAgents": "自分の業務 Agent の作成の権限",
   "security.permissions.subtitle": "ロールごとに画面と業務 Agent の利用権限を設定します。",

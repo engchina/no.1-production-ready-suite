@@ -89,6 +89,8 @@ MENU_SETTINGS_UPLOAD_STORAGE = "menu.settings_upload_storage"
 MENU_SETTINGS_MODEL = "menu.settings_model"
 MENU_SETTINGS_DATABASE = "menu.settings_database"
 MENU_SETTINGS_APPEARANCE = "menu.settings_appearance"
+# アクセスログ・操作ログ（3 製品で共有。#7231）。
+MENU_AUDIT_LOGS = "menu.audit_logs"
 # チャットの添付を使うか（設定は製品ごと。運用設定のシステムテーブルの下。#2517・#2546）。
 MENU_SETTINGS_TRACE_RECORDING = "menu.settings_trace_recording"
 MENU_SETTINGS_CHAT_ATTACHMENTS = "menu.settings_chat_attachments"
@@ -194,6 +196,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "できます。",
     ),
     _menu_permission(MENU_SETTINGS_SYSTEM_TABLES, _GROUP_OPERATIONS, "システムテーブル"),
+    _menu_permission(MENU_AUDIT_LOGS, _GROUP_OPERATIONS, "監査ログ"),
     _menu_permission(MENU_SETTINGS_TRACE_RECORDING, _GROUP_OPERATIONS, "軌跡の記録"),
     _menu_permission(MENU_SETTINGS_CHAT_ATTACHMENTS, _GROUP_OPERATIONS, "チャットの添付"),
     _menu_permission(MENU_SETTINGS_ANSWER_NOTICE, _GROUP_OPERATIONS, "回答の注意書き"),
@@ -340,7 +343,9 @@ SERVICE_TOKEN_API_PATHS = frozenset({"/mcp"})
 API_KEY_API_PATHS = frozenset({"/mcp"})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・失効（#1805）。
 # 公開 path ではないのでログインは要り、初回パスワード変更が済むまでは使えない。
-LOGIN_ONLY_API_PATHS = frozenset({"/account/api-keys", "/account/api-keys/{key_id}"})
+LOGIN_ONLY_API_PATHS = frozenset(
+    {"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"}
+)
 # 上の 4 つ（権限なしで通す path）の method × path。実行時の判定（platform の共通認証）は
 # path 単位のため、同じ path に method を足したときに黙って公開されないよう、
 # 完全性テストでこの一覧と照合する（#476）。
@@ -360,6 +365,8 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/account/api-keys"),
         ("POST", "/account/api-keys"),
         ("DELETE", "/account/api-keys/{key_id}"),
+        # 画面を開いた記録（監査ログ。自分の分だけ。#7231）。
+        ("POST", "/audit-logs/page-views"),
     }
 )
 SERVICE_TOKEN_AUDIENCE = "rag"  # nosec B105 - token の audience（呼び先の製品名）で秘密ではない
@@ -713,6 +720,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     ("PUT", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     # チャットの添付を使うか（設定は製品ごと。#2517）。
+    ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
+    ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     ("PUT", "/settings/trace-recording"): _any(MENU_SETTINGS_TRACE_RECORDING),
     # 信頼する CA 証明書（外観と証明書の画面。API は system_admin だけ。#6469）。

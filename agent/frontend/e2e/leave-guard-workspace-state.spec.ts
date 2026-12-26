@@ -159,7 +159,7 @@ for (const viewport of VIEWPORTS) {
 
     test("監査の絞り込み条件は移動して戻っても、再読込しても残る", async ({ page, mockApi }) => {
       await page.goto("/audit");
-      await expect(page.getByRole("heading", { name: "監査ログ", level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "ツール実行の記録", level: 1 })).toBeVisible();
       await page.locator("#audit-run-id").fill("run-e2e-1");
       await chooseSelectFieldOption(page.locator("#audit-tool-name"), "echo");
       await chooseSelectFieldOption(page.locator("#audit-warning-filter"), "true");

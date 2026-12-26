@@ -58,6 +58,7 @@ const SCREENS: Screen[] = [
   { path: "/settings/security/roles" },
   { path: "/settings/security/api-keys", setup: seedApiKeys },
   { path: "/settings/system-tables" },
+  { path: "/settings/audit-logs" },
   { path: "/settings/trace-recording" },
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },

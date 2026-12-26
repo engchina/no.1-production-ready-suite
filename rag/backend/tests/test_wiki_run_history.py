@@ -15,7 +15,8 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 from pytest import MonkeyPatch
 
 from app.api.routes import wiki_search as wiki_route
@@ -175,6 +176,22 @@ def test_failed_search_records_an_error_run(store: RecordingStore) -> None:
     assert record["surface"] == "wiki" and record["status"] == "error"
     assert record["error_type"] == "RuntimeError"
     assert record["run_id"] == run["trace_id"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("合成の失敗"), HTTPException(409, "合成の失敗")])
+def test_failed_stream_is_a_failure_in_the_audit_log(
+    store: RecordingStore, error: Exception
+) -> None:
+    """HTTP 200 の配信の中の失敗も、監査ログでは失敗にする（#7231）。"""
+    target = AuditTarget()
+    token = audit_target_var.set(target)
+    try:
+        _app(_scope(search=AsyncMock(side_effect=error))).post(
+            "/wiki/search/stream", json={"question": "合成の質問"}
+        )
+    finally:
+        audit_target_var.reset(token)
+    assert target.failed
 
 
 def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: MonkeyPatch) -> None:

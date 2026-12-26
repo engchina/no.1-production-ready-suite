@@ -55,7 +55,7 @@ def test_search_api_returns_504_when_pipeline_times_out(
 
 
 def test_stream_search_api_emits_error_event_when_pipeline_times_out(
-    monkeypatch: MonkeyPatch, trace_db: FakeTraceDb
+    monkeypatch: MonkeyPatch, trace_db: FakeTraceDb, audit_results: list[tuple[str, str]]
 ) -> None:
     """SSE 検索は stream 開始後の timeout を error event として返す。"""
     _force_search_timeout(monkeypatch)
@@ -66,6 +66,7 @@ def test_stream_search_api_emits_error_event_when_pipeline_times_out(
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "event: error" in response.text
     assert answer_timeout_message("answer", 0.05) in response.text
+    assert audit_results == [("検索を実行", "failure")]
     # 最初に実行の id を送り、処理の経過は配信では送らない（共通の span の表に書く。#3226）。
     assert response.text.startswith("event: run\n")
     (run,) = _sse_payloads(response.text, "run")
@@ -271,6 +272,7 @@ def test_search_request_top_k_defaults_to_50_and_caps_at_100() -> None:
 def test_stream_unexpected_failure_logs_traceback_and_hides_detail(
     monkeypatch: MonkeyPatch,
     caplog: LogCaptureFixture,
+    audit_results: list[tuple[str, str]],
 ) -> None:
     """stream 中の予期しない失敗は traceback をログに残し、利用者へは定型文だけを返す（#285）。"""
 
@@ -290,6 +292,7 @@ def test_stream_unexpected_failure_logs_traceback_and_hides_detail(
     assert "event: error" in response.text
     assert search_route.STREAM_ERROR_MESSAGE in response.text
     assert "secret-host" not in response.text
+    assert audit_results == [("検索を実行", "failure")]
     records = [r for r in caplog.records if r.getMessage() == "rag_search_stream_failed"]
     assert len(records) == 1
     assert records[0].exc_info is not None

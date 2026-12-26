@@ -13,7 +13,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "@production-ready/ui";
 export const LIST_PAGING_NAMESPACE = "production-ready-platform.list-paging.v1:";
 
 /** 作業状態に残す一覧の名前。 */
-export type ListPagingKey = "users" | "roles" | "permissionRoles" | "apiKeysAdmin" | "myApiKeys";
+export type ListPagingKey = "users" | "roles" | "permissionRoles" | "apiKeysAdmin" | "myApiKeys" | "auditLogs";
 
 interface StoredPaging {
   page: number;

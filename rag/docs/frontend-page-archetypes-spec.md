@@ -10,7 +10,7 @@ updated: 2026-12-26
 # ページの型の割り当て（RAG の差分）
 
 > ページの型（A〜D）と共有プリミティブの共通規約は platform の [UX 契約 page-archetypes.md](../../platform/docs/ux-contracts/page-archetypes.md)、対象の操作の置き場所は [buttons.md §5.1](../../platform/docs/ux-contracts/buttons.md#51-オブジェクト操作一覧行--詳細)が正本。RAG の離脱ガードと作業状態の保持の割り当ては [frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md) に書く。
-> 本書には RAG の各ページがどの型に属するかと、RAG 固有の補足・例外だけを書く（Issue #131）。共有パッケージ（`@production-ready/system-settings`）の画面（OCI 認証 / アップロード保存先 / モデル / データベース / システムテーブル管理 / 外観と証明書 / 安全チェック（#5061）/ 回答の注意書き / チャットの添付 / 軌跡の記録 / ユーザー管理・ロール管理・API キー）は、RAG は包むだけなので対象外（§4 に開き方だけを書く）。
+> 本書には RAG の各ページがどの型に属するかと、RAG 固有の補足・例外だけを書く（Issue #131）。共有パッケージ（`@production-ready/system-settings`）の画面（OCI 認証 / アップロード保存先 / モデル / データベース / システムテーブル管理 / 外観と証明書 / 安全チェック（#5061）/ 回答の注意書き / チャットの添付 / 軌跡の記録 / 監査ログ / ユーザー管理・ロール管理・API キー）は、RAG は包むだけなので対象外（§4 に開き方だけを書く）。
 
 ## 1. 割り当て
 

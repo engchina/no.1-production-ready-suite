@@ -2377,8 +2377,9 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
     # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
-    assert len(mounted) == 299
-    assert len(ROUTE_PERMISSIONS) == 287
+    # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
+    assert len(mounted) == 302
+    assert len(ROUTE_PERMISSIONS) == 289
     for path in (
         "/chat-attachments/{attachment_id}/preview",
         "/chat-attachments/{attachment_id}/image",

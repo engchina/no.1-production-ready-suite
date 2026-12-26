@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from pr_backend_core import ApiResponse, configure_logging, create_app
 from pr_backend_core.observability.tracing import tracing_lifecycle
+from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
@@ -30,6 +31,7 @@ from app.observability import (
     stop_trace_export_retry_worker,
 )
 from app.readiness import readiness_checks
+from app.security.audit_events import AUDIT_EVENTS
 from app.security.service import get_security_service
 from app.settings import get_settings
 
@@ -103,6 +105,7 @@ async def _application_lifespan(_: FastAPI) -> AsyncIterator[None]:
             await stop_trace_export_retry_worker()
             # 待っている span を書いてから終える（書けなければ書き手がログに残す）。
             await asyncio.to_thread(trace_spans.stop)
+            await asyncio.to_thread(get_security_service().audit_log.close)
             # まだ書いていない Run・業務 Agent の変更を書いてから終える（#1939。event loop の上の
             # 変更はバックグラウンドで書くため）。書けなければログに残す。
             await _flush_runtime_writes()
@@ -139,6 +142,13 @@ app = create_app(
     api_router=api_router,
     readiness_checks_getter=lambda: readiness_checks(get_settings()),
     lifespan=lifespan,
+)
+# アクセスログ・操作ログ（3 製品共通。#7231）。
+app.add_middleware(
+    AuditLogMiddleware,
+    product="agent",
+    events=AUDIT_EVENTS,
+    audit_log=lambda: get_security_service().audit_log,
 )
 
 

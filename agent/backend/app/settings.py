@@ -29,6 +29,10 @@ from pr_backend_core.config import (
 )
 from pr_backend_core.oci_genai_regions import DEFAULT_GENAI_REGION, GenAiRegion
 from pr_backend_core.output_budget import DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
+from pr_system_settings.audit_log.writer import (
+    AUDIT_LOG_DEFAULT_RETENTION_DAYS,
+    AUDIT_LOG_RETENTION_DAYS_LIMIT,
+)
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
 from pr_system_settings.chat_attachments.limits import (
     CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
@@ -167,6 +171,10 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 解釈は pr_backend_core.chat_history_window（最後の更新が直近 N 日の会話だけを一覧に出す）。
     chat_history_days: int = Field(
         default=CHAT_HISTORY_DEFAULT_DAYS, ge=0, le=CHAT_HISTORY_DAYS_LIMIT
+    )
+    # 監査ログを残す日数（共通の設定。#7231）。0 は無期限。
+    audit_log_retention_days: int = Field(
+        default=AUDIT_LOG_DEFAULT_RETENTION_DAYS, ge=0, le=AUDIT_LOG_RETENTION_DAYS_LIMIT
     )
     # 会話の添付（共通の設定。#2517）。解釈は pr_system_settings.chat_attachments.limits。
     chat_attachment_ttl_hours: int = Field(

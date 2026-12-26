@@ -49,6 +49,10 @@ export const test = withNameTextCheck(
     async ({ context, page }, use) => {
       resetMockTraces();
       await routeMockTraces(context);
+      // 画面の表示の記録（監査ログ。#7231）。どの画面でも送るので、mock の無い spec に 404 のエラーを出さない。
+      await context.route("**/api/audit-logs/page-views", (route) =>
+        route.fulfill({ json: { data: { recorded: true } } }),
+      );
       // spec の広い pattern の mock（`history**`・`**/api/**` など）が処理の経過の API に答えないよう、page の route は
       // 処理の経過の要求を context の mock の span の表へ回す（page の route は context の route より先に当たる）。
       const route = page.route.bind(page);

@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from ..answer_notice import ANSWER_NOTICE_TABLE, OracleAnswerNoticeStore, answer_notice_setting_key
+from ..audit_log.records import OracleAuditLogStore
 from ..chat_attachments.settings import (
     OracleChatAttachmentSettingsStore,
     chat_attachment_setting_key,
@@ -531,6 +532,10 @@ class OracleAuthStore:
     def api_key_store(self) -> OracleApiKeyStore:
         """API キー（`PLATFORM_API_KEYS`。3 製品で共有。#1805）。"""
         return OracleApiKeyStore(self._connection_factory)
+
+    def audit_log_store(self) -> OracleAuditLogStore:
+        """監査ログ（`PLATFORM_AUDIT_LOGS`。3 製品で共有。#7231）。"""
+        return OracleAuditLogStore(self._connection_factory)
 
     def trace_recording_store(self) -> OracleTraceRecordingStore:
         return OracleTraceRecordingStore(self._connection_factory)

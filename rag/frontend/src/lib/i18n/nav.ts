@@ -23,6 +23,7 @@ export const navJa = {
   "nav.settingsAppearance": "外観と証明書",
   "nav.settingsAnswerNotice": "回答の注意書き",
   "nav.settingsGraphCredential": "Graph Credential",
+  "nav.settingsAuditLogs": "監査ログ",
   "nav.settingsTraceRecording": "軌跡の記録",
   "nav.settingsChatAttachments": "チャットの添付",
   "nav.upload": "文書アップロード",

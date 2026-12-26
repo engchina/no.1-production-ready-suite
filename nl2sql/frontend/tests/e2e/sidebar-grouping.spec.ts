@@ -119,8 +119,8 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   );
   // AI 活用の先頭にチャットを足した（#871）。ユーザーとロールの末尾の API キー（#1805）、データ準備の
   // DB 管理チャット（#2264）、運用設定の回答の注意書き（#2405・#2449）とチャットの添付（#2517）と軌跡の記録（#3901）、
-  // セキュリティ設定の安全チェック（#5063）を足して 37 項目。
-  expect(menuIconSignatures).toHaveLength(37);
+  // セキュリティ設定の安全チェック（#5063）、運用設定の監査ログ（#7231）を足して 38 項目。
+  expect(menuIconSignatures).toHaveLength(38);
   expect(new Set(menuIconSignatures).size).toBe(menuIconSignatures.length);
 
   for (const section of ["データ準備", "AI 活用", "改善・運用", "セキュリティ設定", "ユーザーとロール", "運用設定", "システム設定"]) {
@@ -199,16 +199,18 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   for (const label of ["OCI 認証", "アップロード保存先", "モデル", "データベース"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
-  // 運用設定は「システムテーブル → 軌跡の記録 → チャットの添付 → 回答の注意書き → Select AI Credential」（#658・#2449・#2517・#2546）。
+  // 運用設定は「システムテーブル → 監査ログ → 軌跡の記録 → チャットの添付 → 回答の注意書き → Select AI Credential」（#658・#2449・#2517・#2546）。
   const systemTablesBox = await sidebar.getByText("システムテーブル", { exact: true }).boundingBox();
+  const auditLogsBox = await sidebar.getByText("監査ログ", { exact: true }).boundingBox();
   const traceRecordingBox = await sidebar.getByText("軌跡の記録", { exact: true }).boundingBox();
   const answerNoticeBox = await sidebar.getByText("回答の注意書き", { exact: true }).boundingBox();
   const attachmentsBox = await sidebar.getByText("チャットの添付", { exact: true }).boundingBox();
   const credentialBox = await sidebar.getByText("Select AI Credential", { exact: true }).boundingBox();
-  if (!systemTablesBox || !traceRecordingBox || !answerNoticeBox || !attachmentsBox || !credentialBox) {
+  if (!systemTablesBox || !auditLogsBox || !traceRecordingBox || !answerNoticeBox || !attachmentsBox || !credentialBox) {
     throw new Error("運用設定のメニュー位置を取得できませんでした。");
   }
-  expect(systemTablesBox.y).toBeLessThan(traceRecordingBox.y);
+  expect(systemTablesBox.y).toBeLessThan(auditLogsBox.y);
+  expect(auditLogsBox.y).toBeLessThan(traceRecordingBox.y);
   expect(traceRecordingBox.y).toBeLessThan(attachmentsBox.y);
   expect(attachmentsBox.y).toBeLessThan(answerNoticeBox.y);
   expect(answerNoticeBox.y).toBeLessThan(credentialBox.y);
@@ -230,7 +232,6 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   for (let index = 1; index < securityItemBoxes.length; index += 1) {
     expect(securityItemBoxes[index - 1]!.y).toBeLessThan(securityItemBoxes[index]!.y);
   }
-  await expect(sidebar.getByRole("link", { name: "監査ログ" })).toHaveCount(0);
 });
 
 test("削除済みの安全境界 URL は専用 API を呼ばず、既存の全体 fallback へ移動する", { tag: "@responsive" }, async ({ page }) => {
@@ -258,7 +259,6 @@ test("削除済みの監査ログ URL は専用 API を呼ばず、既存の全�
   await page.goto("/settings/security/audit");
 
   await expect(page).toHaveURL(/\/query$/);
-  await expect(page.getByRole("link", { name: "監査ログ" })).toHaveCount(0);
   expect(auditRequests).toBe(0);
 });
 
@@ -426,7 +426,6 @@ test("セクション見出しはキーボードで開閉できる", { tag: "@re
   await toggle.press("Enter");
 
   await expect(sidebar.getByText("権限管理", { exact: true })).toBeVisible();
-  await expect(sidebar.getByText("監査ログ", { exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "セキュリティ設定 を折りたたむ" })).toHaveAttribute(
     "aria-expanded",
     "true"
@@ -436,7 +435,6 @@ test("セクション見出しはキーボードで開閉できる", { tag: "@re
 
   await expandedToggle.press(" ");
   await expect(sidebar.getByText("権限管理", { exact: true })).toBeHidden();
-  await expect(sidebar.getByText("監査ログ", { exact: true })).toHaveCount(0);
   await expect.poll(() => toggle.locator("svg").evaluate((icon) => getComputedStyle(icon).rotate)).toBe("-90deg");
 });
 
@@ -541,7 +539,7 @@ test("375px 幅ではナビがドロワーになり、開くと主要リンク�
   await expect(sidebar.getByRole("link", { name: "ロール管理" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "権限管理" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "Deep Data Security" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "監査ログ" })).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "監査ログ" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "データベース設定" })).toBeVisible();
   expect(
     await page.evaluate(

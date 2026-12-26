@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.oracle import OracleClient
 from app.config import get_settings
@@ -136,6 +137,7 @@ async def create_knowledge_base(
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    set_audit_target(target_id=detail.id, name=detail.name)
     return ApiResponse(data=detail)
 
 
@@ -176,6 +178,7 @@ async def update_knowledge_base(
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    set_audit_target(target_id=detail.id, name=detail.name)
     return await _refreshed_detail_response(oracle, detail)
 
 
@@ -259,6 +262,7 @@ async def archive_knowledge_base(
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    set_audit_target(target_id=detail.id, name=detail.name)
     return await _refreshed_detail_response(oracle, detail)
 
 

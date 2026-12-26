@@ -66,6 +66,8 @@ producer は business payload / prompt / SQL / 質問 / 回答 / 文書本文 / 
 
 ## 閲覧・export・運用
 
+利用者の操作の証跡は、アプリのログではなく監査ログ（`PLATFORM_AUDIT_LOGS`。[backend-standard.md](./backend-standard.md)「監査ログ」）で見る。両方を `request_id` でつなぐ。
+
 各製品の `scripts/tail-logs.sh` は `platform/scripts/tail-logs.sh` を使う。service を変更する操作はしない。
 
 ```bash

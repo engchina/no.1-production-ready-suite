@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
+from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.document_category_store import (
     CategoryConflictError,
@@ -83,6 +84,7 @@ async def create_document_category(
     request: DocumentCategoryCreate,
 ) -> ApiResponse[list[DocumentCategory]]:
     """分類を作る（親の下の最後に並べる）。作った後の一覧を返す。"""
+    set_audit_target(name=request.name)
     try:
         await DocumentCategoryStore().create(parent_id=request.parent_id, name=request.name)
     except (CategoryNotFoundError, CategoryConflictError, CategoryDepthError, ValueError) as exc:
@@ -95,6 +97,7 @@ async def rename_document_category(
     category_id: str, request: DocumentCategoryUpdate
 ) -> ApiResponse[DocumentCategoryRenamed]:
     """名前を変え、その分類を使っている文書の分類の値も変える。"""
+    set_audit_target(name=request.name)
     try:
         count = await DocumentCategoryStore().rename(category_id, request.name)
     except (CategoryNotFoundError, CategoryConflictError, ValueError) as exc:

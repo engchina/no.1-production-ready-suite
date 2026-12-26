@@ -69,7 +69,7 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 | グループ | capability | 名前（権限管理） | 従来のロール | 内容 | 暗黙に含むメニュー |
 |---|---|---|---|---|---|
 | 参照権限 | `agent.runs.view` | 実行履歴の参照 | viewer | 利用できる範囲の Run・イベント・成果物の閲覧 | 実行履歴 |
-| 参照権限 | `agent.audit.view` | 監査ログの参照 | auditor | Run の監査・ツール呼出し履歴・trace event（閲覧を含む） | 監査ログ |
+| 参照権限 | `agent.audit.view` | ツール実行の記録の参照 | auditor | Run の監査・ツール呼出し履歴・trace event（閲覧を含む） | ツール実行の記録 |
 | 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | チャットと、Run の作成・取消・再開・再実行（閲覧を含む） | 実行履歴・チャット |
 | 実行権限 | `agent.approvals.decide` | 承認の判断 | approver | 自分の Run の承認・却下（閲覧を含む。ほかの利用者の Run の承認は system_admin だけ。#1889・#1928） | 承認 |
 | 管理権限 | `agent.agents.build` | 自分の業務 Agent の作成 | （なし） | 自分の業務 Agent（個人の業務 Agent）の作成・編集・下書きで実行・評価・公開・削除と、共有の申請（#2523）。ほかの業務 Agent・スキル・設定は変えられない。持ち主の判定は router | 業務 Agent・品質評価（と、業務 Agent の実行） |
@@ -83,10 +83,10 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 |---|---|
 | AI 活用 | `menu.chat`（チャット。`agent.runs.operate` が含む。#768）/ `menu.runs`（実行履歴）/ `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） |
 | Agent 構築 | `menu.agents`（業務 Agent）/ `menu.skills`（スキル）/ `menu.automations`（自動実行。#784） |
-| 改善・運用 | `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）/ `menu.audit`（監査ログ） |
+| 改善・運用 | `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）/ `menu.audit`（ツール実行の記録） |
 | セキュリティ設定 | `menu.security_permissions`（権限管理）/ `menu.settings_guardrail`（安全チェック。3 製品で共通の設定。#5062） |
 | ユーザーとロール（3 製品共通） | `menu.security_users`（ユーザー管理）/ `menu.security_roles`（ロール管理）/ `menu.security_api_keys`（API キー。全員の API キーの一覧と削除。#1874） |
-| 運用設定 | `menu.settings_system_tables`（システムテーブル）/ `menu.settings_trace_recording`（軌跡の記録）/ `menu.settings_chat_attachments`（チャットの添付。#2517・#2546）/ `menu.settings_answer_notice`（回答の注意書き。#2405・#2449・#2546）/ `menu.runtimes`（実行環境）/ `menu.settings_external_mcp`（外部接続。MCP と A2A の接続。#757・#5932。画面の名前を変えても権限コードは変えない） |
+| 運用設定 | `menu.settings_system_tables`（システムテーブル）/ `menu.audit_logs`（監査ログ。3 製品で共通。#7231）/ `menu.settings_trace_recording`（軌跡の記録）/ `menu.settings_chat_attachments`（チャットの添付。#2517・#2546）/ `menu.settings_answer_notice`（回答の注意書き。#2405・#2449・#2546）/ `menu.runtimes`（実行環境）/ `menu.settings_external_mcp`（外部接続。MCP と A2A の接続。#757・#5932。画面の名前を変えても権限コードは変えない） |
 | システム設定（3 製品共通） | `menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database` / `menu.settings_appearance` |
 
 権限コードは保存値なので、ナビの名前・グループを変えてもコードは変えません（#791 で「Control Plane」グループを分けたときも同じ）。
@@ -172,7 +172,7 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
   - 会話の添付（`/api/chat-attachments`。platform の共通の API）: 会話の添付の一覧とプレビューは閲覧なので返し、会話への添付（`POST` の `conversation_id`）は内容を足す操作なので 403（持ち主の分からない会話も 403）。
   - 外部の MCP（API キー）も同じ: キーの持ち主が system_admin なら他の利用者の Run を読め（`agent_get_run`・`agent_get_run_observation`）、止められる（`agent_cancel_run`。運用の操作。#3240）が、会話の続き（`agent_chat` の `thread_id`）と確認への答え（`agent_answer_confirmation`）は 403 の `OTHERS_CONTENT_FORBIDDEN`。キーの業務 Agent の範囲（`resource_scopes["agent"]`）と回数の上限はそのままかかる。
 - チャット: 一般の利用者は自分の会話だけを見て続ける（他人の会話の詳細・送信・操作は 404）。system_admin の会話の一覧は利用者の表示名・`owned` を返す。
-- 規則の外（「改善・運用」）: フィードバック（`GET /feedback*`・管理者の評価 `PUT /runs/{id}/admin-review`）・品質評価のケースへの追加（`GET /runs/{id}/evaluation-case`）・利用状況・監査ログ（`GET /audit/tool-calls*`・`/observability/events`）は、従来どおり権限と業務 Agent の範囲で判定する。
+- 規則の外（「改善・運用」）: フィードバック（`GET /feedback*`・管理者の評価 `PUT /runs/{id}/admin-review`）・品質評価のケースへの追加（`GET /runs/{id}/evaluation-case`）・利用状況・ツール実行の記録（`GET /audit/tool-calls*`・`/observability/events`）は、従来どおり権限と業務 Agent の範囲で判定する。
 
 ### 4.2 保存した根拠の再表示（#3252）
 

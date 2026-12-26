@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pr_backend_core.graph_display import GRAPH_DISPLAY_NODES_LIMIT
+from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.tracing import operation_trace
 
 from app.clients.oracle import OracleClient
@@ -217,6 +218,7 @@ async def _search_events(
     try:
         hits = await _recorded_search(scope, question, offset, limit, run_id, documents)
     except HTTPException as exc:
+        set_audit_target(failed=True)
         yield _sse_event(
             "error",
             {"trace_id": run_id, "message": str(exc.detail), "status": exc.status_code},
@@ -229,6 +231,7 @@ async def _search_events(
             extra={"trace_id": run_id, "exception_type": type(exc).__name__},
         )
         failure = describe_answer_failure(exc, STREAM_ERROR_MESSAGE)
+        set_audit_target(failed=True)
         yield _sse_event("error", {"trace_id": run_id, **failure.event_fields()})
         return
     yield _sse_event("result", hits.model_dump(mode="json"))

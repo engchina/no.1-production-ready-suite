@@ -1,8 +1,10 @@
 import { normalizeExpression } from "./scope-expression";
 import { formatDbObjectPart } from "@/features/nl2sql/dbObjectIdentity";
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, type ApiRequestOptions } from "@/lib/api";
+import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPut, type ApiRequestOptions } from "@/lib/api";
 import {
   rolePermissionTargetSearchParams,
+  type AuditLogApi,
+  type AuditLogPageData,
   type ApiKeyCreated,
   type ApiKeyCreateRequest,
   type ApiKeysAdminApi,
@@ -263,3 +265,13 @@ export const apiKeysAdminApi: ApiKeysAdminApi = {
   list: () => apiGet<ApiKeysList>("/api/security/api-keys"),
   revoke: (keyId: string) => apiDelete<unknown>(`/api/security/api-keys/${encodeURIComponent(keyId)}`),
 };
+
+/** 監査ログ（3 製品で 1 つの記録。#7231）。 */
+export const auditLogApi: AuditLogApi = {
+  list: (path, options) => apiGet<AuditLogPageData>(path, options),
+  exportCsv: apiGetBlob,
+};
+
+/** 画面を開いた記録（ログインだけで送れる。#7231）。 */
+export const recordPageView = (permission: string) =>
+  apiPost<unknown>("/api/audit-logs/page-views", { permission });

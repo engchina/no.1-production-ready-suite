@@ -1,3 +1,4 @@
+import { mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
 import { inspectButtonContract } from "../../../../platform/packages/ui/e2e/button-contract";
 import { checkPageContract } from "../../../../platform/packages/ui/e2e/page-contract";
 import { checkAccountTabs, checkFieldLayout, checkMedia, menuSurface } from "../../../../platform/packages/ui/e2e/accessibility-contract";
@@ -102,6 +103,7 @@ async function mockFallbackApi(page: Page) {
 /** 主要な画面の取得を数件ずつ返す（読み込んだ後の画面を確かめる）。 */
 async function mockMainScreens(page: Page) {
   await mockDatabaseGateReady(page);
+  await mockAuditLogs(page);
   await page.route("**/api/settings/trace-recording", (route) =>
     route.fulfill({ json: { data: { enabled: false, updated_at: null }, error_messages: [], warning_messages: [] } }),
   );
@@ -193,6 +195,7 @@ const SCREENS: Screen[] = [
       ).toBeVisible();
     },
   },
+  { path: "/settings/audit-logs" },
   { path: "/settings/trace-recording" },
   { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },

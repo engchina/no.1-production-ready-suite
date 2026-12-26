@@ -23,6 +23,8 @@ from pr_backend_core.api import (
     paginate_slice,
 )
 from pr_backend_core.name_order import natural_name_key
+from pr_backend_core.observability.audit_target import set_audit_target
+from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
 from pr_system_settings.auth.router import build_auth_router
@@ -71,6 +73,17 @@ auth_router = build_auth_router(
     public_base_url=lambda: app_settings.get_settings().app_public_base_url,
 )
 router.include_router(auth_router)
+# 監査ログの検索・CSV・画面を開いた記録（3 製品共通。#7231）。
+router.include_router(
+    build_audit_log_router(
+        audit_log=lambda: get_security_service().audit_log,
+        get_settings=lambda: app_settings.get_settings(),
+        current_principal=current_principal,
+        menu_labels={
+            item.code: item.label for item in PERMISSION_CATALOG if item.code.startswith("menu.")
+        },
+    )
+)
 
 
 @router.get("/security/permissions", response_model=ApiResponse[list[PermissionData]])
@@ -165,5 +178,6 @@ async def update_role_access(
             client_ip=client_ip,
         )
     )
+    set_audit_target(name=role.display_name)
     response.headers["ETag"] = f'"{role.version}"'
     return ApiResponse(data=RoleData.from_record(role))

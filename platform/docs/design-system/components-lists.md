@@ -566,6 +566,16 @@ const activeFilterCount = [isFilterActive(kind, "all"), isFilterActive(status, "
 | `size` | `ControlSize` | 既定 md（検索欄と同じ） |
 | `disabled` / `data-testid` / `className` | | |
 
+### DateRangeFilter（#7231）
+
+期間の `FilterSelect` で「期間を指定」を選んだときだけ、その右に出す開始日と終了日（ネイティブの `type="date"`）。決まった日付を調べる一覧（監査ログ）だけで使う。
+
+| prop | 型 | 説明 |
+|---|---|---|
+| `idPrefix` / `fromLabel` / `toLabel` | `string` | 欄の `id`（`<idPrefix>-from` / `-to`）と読み上げ名 |
+| `from` / `to` | `YYYY-MM-DD` | 出したときの最初の値。空は端を限らない |
+| `onChange` | `({ from?, to? }) => void` | 日付が決まったら呼ぶ（年を入力している途中では呼ばない）。前後の逆転は呼び出し側が確かめる |
+
 ### ListToolbar の追加の props（#1933）
 
 | prop | 型 | 説明 |

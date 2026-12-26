@@ -33,6 +33,7 @@ import {
 import {
   ANSWER_NOTICE_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
+  AUDIT_LOGS_NAV_ITEM,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -294,6 +295,13 @@ export const NAV_SECTIONS: NavSection[] = [
         sidebarLabelKey: "nav.settingsSystemTables.sidebar",
         icon: TableProperties,
         permission: MENU_PERMISSIONS.settingsSystemTables,
+      },
+      // 監査ログ（3 製品で 1 つの記録。どの製品でも同じ位置。#7231）。
+      {
+        href: AUDIT_LOGS_NAV_ITEM.href,
+        labelKey: "nav.settingsAuditLogs",
+        icon: AUDIT_LOGS_NAV_ITEM.icon as LucideIcon,
+        permission: MENU_PERMISSIONS.settingsAuditLogs,
       },
       // チャットの添付（設定は製品ごと。3 製品で同じ位置。回答の注意書きの上。#2517・#2546）。
       {
