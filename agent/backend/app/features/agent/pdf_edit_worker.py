@@ -261,20 +261,21 @@ def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | No
     writer = PdfWriter()
     start = 0
     while start < len(steps):
-        source, _, rotate, _ = steps[start]
+        source = steps[start][0]
         pages: list[int] = []
-        # 続くページをまとめて写す（同じページの 2 回目は、別のページとして写す）。
-        for other, page, angle, _ in steps[start:]:
-            if (other, angle) != (source, rotate) or page in pages:
+        # 同じファイルの続くページはまとめて写す（分けて写すと、文書の中のリンクが切れる）。
+        # 同じページの 2 回目は、別のページとして写す。
+        for other, page, _, _ in steps[start:]:
+            if other != source or page in pages:
                 break
             pages.append(page)
         with _reading(source):
             writer.append(sources.readers[source], pages=pages)
-            if rotate:
-                for index in range(start, start + len(pages)):
+            for index in range(start, start + len(pages)):
+                if rotate := steps[index][2]:
                     written = writer.pages[index]
                     written[NameObject("/Rotate")] = NumberObject((written.rotation + rotate) % 360)
-            start += len(pages)
+        start += len(pages)
     for source in dict.fromkeys(step[0] for step in steps):
         with _reading(source):
             _copy_layers(writer, sources.readers[source])

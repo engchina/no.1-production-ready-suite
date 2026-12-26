@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import Link
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
@@ -124,6 +125,24 @@ def test_rotation_adds_to_the_current_direction_only_on_the_chosen_pages() -> No
     edited = _edit([save(writer)], _file(_part(0, [[1, 1]]), _part(0, [[2, 3]], 180)))
 
     assert _pages(edited.files[0].data) == [(1, 0), (2, 90), (3, 180)]
+
+
+def test_links_survive_when_a_part_of_the_pages_is_rotated() -> None:
+    """目次から後ろのページへのリンクが、途中のページを回しても残る。"""
+    writer = numbered_pdf(4)
+    for target in (2, 3):
+        writer.add_annotation(0, Link(rect=(10, 10, 50, 50), target_page_index=target))
+
+    edited = _edit(
+        [save(writer)],
+        _file(_part(0, [[1, 1]]), _part(0, [[4, 4]], 90), _part(0, [[3, 3]])),
+    )
+
+    reader = PdfReader(io.BytesIO(edited.files[0].data))
+    links: Any = reader.pages[0]["/Annots"]
+    targets = [link.get_object()["/Dest"][0].get_object() for link in links]
+    assert [round(float(page["/MediaBox"][2])) - 100 for page in targets] == [3, 4]
+    assert _pages(edited.files[0].data) == [(1, 0), (4, 90), (3, 0)]
 
 
 def test_fields_with_the_same_name_keep_their_values() -> None:
