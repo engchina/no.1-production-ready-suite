@@ -41,6 +41,7 @@ export function UploadSelectionList({
   allowedContentTypes,
   files,
   limits,
+  remaining,
   onRemove,
   onClear,
   onStart,
@@ -48,6 +49,8 @@ export function UploadSelectionList({
   files: readonly File[];
   /** 大きさと件数の上限（upload-policy）。取得できるまで送れない（#7275）。 */
   limits?: { max_bytes: number; max_files: number };
+  /** 個人用の資料に登録できる残り（#7274）。共通の文書は渡さない。 */
+  remaining?: { files: number; bytes: number };
   allowedContentTypes?: readonly string[];
   onRemove: (file: File) => void;
   onClear: () => void;
@@ -66,7 +69,9 @@ export function UploadSelectionList({
       ? t("upload.selection.tooManyFiles", { count: maxFiles })
       : sendableBytes > maxUploadBytes
         ? t("upload.selection.totalTooLarge", { size: formatByteSize(maxUploadBytes) })
-        : null;
+        : remaining && (sendable.length > remaining.files || sendableBytes > remaining.bytes)
+          ? t("personalDocuments.limit.selection", { files: remaining.files, size: formatByteSize(remaining.bytes) })
+          : null;
   return (
     <section
       aria-labelledby="upload-selection-title"

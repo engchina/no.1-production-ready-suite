@@ -3,6 +3,7 @@ import {
   BriefcaseBusiness,
   ClipboardCheck,
   FileCog,
+  FileLock2,
   FileSliders,
   FileSearch,
   FileStack,
@@ -103,6 +104,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
       { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
       { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+      // 自分だけの資料（#7274）。
+      { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
       // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
       {
         href: QUESTION_TEMPLATES_NAV_ITEM.href,

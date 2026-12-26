@@ -5740,3 +5740,37 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261227_7274_personal_documents
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_KNOWLEDGE_BASES' AND column_name = 'OWNER_USER_UUID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_knowledge_bases ADD (owner_user_uuid VARCHAR2(64))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'RAG_KNOWLEDGE_BASES_OWNER_UIDX';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX rag_knowledge_bases_owner_uidx ON rag_knowledge_bases (owner_user_uuid)';
+    END IF;
+
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_DOCUMENTS' AND column_name = 'OWNER_USER_UUID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_documents ADD (owner_user_uuid VARCHAR2(64))';
+    END IF;
+    SELECT COUNT(*) INTO v_count FROM user_indexes WHERE index_name = 'RAG_DOCUMENTS_OWNER_IDX';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE INDEX rag_documents_owner_idx ON rag_documents (owner_user_uuid)';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'PERSONAL_DOCUMENTS';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (personal_documents NUMBER(1))';
+    END IF;
+END;
+/

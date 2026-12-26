@@ -123,6 +123,9 @@ class _Catalog(ScopedViewSearchOracle):
     async def _fetch_one(self, statement: str, binds: object = None) -> None:
         """清掃で消した版の hash の記録（#4169）は無い。"""
 
+    async def has_registered_personal_documents(self) -> bool:
+        return False
+
     async def accessible_document_exists(self, document_id: str) -> bool:
         return self._visible(document_id) is not None
 

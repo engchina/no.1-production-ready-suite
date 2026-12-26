@@ -157,6 +157,11 @@ from app.rag.layer_fingerprint import (
 from app.rag.navigation import build_navigation_tree
 from app.rag.office_template import office_template_format, office_template_upload_problem
 from app.rag.parser_source_guard import check_parser_source, settings_convert_source
+from app.rag.personal_documents import (
+    PERSONAL_DOCUMENT_LABEL,
+    PersonalDocumentLimits,
+    personal_storage_key,
+)
 from app.rag.published_language import initialized_release_store
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.request_context import current_audit_request_context
@@ -414,13 +419,23 @@ async def batch_upload_documents(
     ``classification`` はすべてのファイルに同じ値を設定する(#5464)。
     """
     enforce_rate_limit("upload", http_request)
-    if not files:
-        raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
-    # 上限で断る要求も、何を送ろうとしたかを監査ログに残す（#7288）。
+    # 上限で断る要求も、何を送ろうとしたかを監査ログに残す（#7288）。個人用の資料の登録は
+    # ファイル名を残さないので、共通の `ensure_upload_batch_within_limits` では書かない（#7274）。
     set_audit_target(
         name=f"{len(files)} 件: "
         + "、".join(_safe_display_filename(file.filename) for file in files)
     )
+    ensure_upload_batch_within_limits(files)
+    parsed_classification = _parse_upload_classification(classification)
+    return ApiResponse(
+        data=await store_upload_batch(files, knowledge_base_ids, parsed_classification)
+    )
+
+
+def ensure_upload_batch_within_limits(files: list[UploadFile]) -> None:
+    """一度に送れる件数と合計の大きさ（#7275。個人用の資料の登録も同じ上限）。"""
+    if not files:
+        raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
     settings = get_settings()
     if len(files) > settings.max_upload_files:
         raise HTTPException(
@@ -430,12 +445,23 @@ async def batch_upload_documents(
     # 1 ファイルの上限と同じ値を、一度に送る合計にも使う（#7275）。
     if sum(_upload_file_size_hint(file) or 0 for file in files) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="ファイルの合計サイズが上限を超えています。")
-    parsed_classification = _parse_upload_classification(classification)
+
+
+async def store_upload_batch(
+    files: list[UploadFile],
+    knowledge_base_ids: list[str] | None = None,
+    classification: DocumentClassification | None = None,
+    *,
+    personal_limits: PersonalDocumentLimits | None = None,
+) -> BatchUploadResult:
+    """ファイルを 1 件ずつ保存し、失敗した分を理由つきで返す。"""
     items: list[UploadResult] = []
     failed_items: list[BatchUploadFailedItem] = []
     for file in files:
         try:
-            result = await _store_uploaded_document(file, knowledge_base_ids, parsed_classification)
+            result = await _store_uploaded_document(
+                file, knowledge_base_ids, classification, personal_limits=personal_limits
+            )
             items.append(result)
         except HTTPException as exc:
             source_profile = await _failed_upload_source_profile(file)
@@ -450,7 +476,13 @@ async def batch_upload_documents(
         except Exception:
             logger.exception(
                 "batch_upload_item_failed",
-                extra={"file_name": _safe_display_filename(file.filename)},
+                extra={
+                    "file_name": (
+                        _safe_display_filename(file.filename)
+                        if personal_limits is None
+                        else PERSONAL_DOCUMENT_LABEL
+                    )
+                },
             )
             source_profile = await _failed_upload_source_profile(file)
             failed_items.append(
@@ -461,14 +493,12 @@ async def batch_upload_documents(
                     source_profile=source_profile,
                 )
             )
-    return ApiResponse(
-        data=BatchUploadResult(
-            items=items,
-            failed_items=failed_items,
-            total_count=len(files),
-            uploaded_count=len(items),
-            failed_count=len(failed_items),
-        )
+    return BatchUploadResult(
+        items=items,
+        failed_items=failed_items,
+        total_count=len(files),
+        uploaded_count=len(items),
+        failed_count=len(failed_items),
     )
 
 
@@ -563,12 +593,19 @@ async def _store_uploaded_document(
     file: UploadFile,
     knowledge_base_ids: list[str] | None,
     classification: DocumentClassification | None = None,
+    *,
+    personal_limits: PersonalDocumentLimits | None = None,
 ) -> UploadResult:
-    """単一 UploadFile を保存し、取込前の upload result を返す。"""
+    """単一 UploadFile を保存し、取込前の upload result を返す。
+
+    ``personal_limits`` を渡すと、今の利用者の個人用の資料として登録する（#7274）。ファイル名は
+    本人の画面だけに出し、保存先のキーとログに残さない。
+    """
     settings = get_settings()
     selected_knowledge_base_ids = _normalize_upload_knowledge_base_ids(knowledge_base_ids)
     if (
-        not selected_knowledge_base_ids
+        personal_limits is None
+        and not selected_knowledge_base_ids
         and current_audit_request_context().allowed_knowledge_base_ids is not None
     ):
         # 利用できる KB が制限された利用者は、KB を指定しないと DEFAULT KB に入り、
@@ -632,7 +669,11 @@ async def _store_uploaded_document(
         duplicate_of_document_id=duplicate.id if duplicate is not None else None,
         data=data,
     )
-    key = f"uploaded/{uuid4().hex}/{file_name}"
+    key = (
+        f"uploaded/{uuid4().hex}/{file_name}"
+        if personal_limits is None
+        else personal_storage_key(file_name)
+    )
     try:
         object_path = await storage.put(
             key=key,
@@ -643,7 +684,10 @@ async def _store_uploaded_document(
         # 保存先の未設定・認証切れ・容量不足などは、原因の分かる 503 にする（#280）。
         logger.exception(
             "upload_storage_put_failed",
-            extra={"file_name": file_name, "exception_type": type(exc).__name__},
+            extra={
+                "file_name": file_name if personal_limits is None else PERSONAL_DOCUMENT_LABEL,
+                "exception_type": type(exc).__name__,
+            },
         )
         # OCI の bucket が無い・権限が無い・届かないときは、直す場所の分かる文言にする（#2093）。
         message = describe_upload_storage_error(exc) or UPLOAD_STORAGE_FAILED_MESSAGE
@@ -658,6 +702,7 @@ async def _store_uploaded_document(
             duplicate_of_document_id=duplicate.id if duplicate is not None else None,
             knowledge_base_ids=selected_knowledge_base_ids or None,
             classification=classification,
+            **({} if personal_limits is None else {"personal_limits": personal_limits}),
         )
     except Exception as exc:
         # 文書行を作れなかった原本は、どの文書からも参照されず保存先に残り続ける。
@@ -3330,6 +3375,15 @@ async def _materialize_experiment_candidate(
         candidate_config, file_type=_document_file_type(detail)
     )
     candidate_settings = apply_staging_runtime(candidate_settings, job.settings_overrides or {})
+    if detail.personal:
+        # 個人用の資料には工程を進める画面が無いので、確認で止めずに検索できるまで進める（#7274）。
+        candidate_settings = candidate_settings.model_copy(
+            update={
+                "rag_auto_parse_after_preprocess_enabled": True,
+                "rag_auto_chunk_after_extract_enabled": True,
+                "rag_auto_index_after_chunk_enabled": True,
+            }
+        )
     base_chunk_set_id = compute_chunk_set_id(detail.content_sha256, candidate_settings)
     candidate_chunk_set_id = hashlib.sha256(
         # 試行も材料にする。切替の後の再投入が active の chunk_set を置き換えないように（#4115）。
@@ -4281,7 +4335,7 @@ async def delete_document(document_id: str) -> ApiResponse[DocumentDeleteResult]
     detail = await oracle.get_document(document_id)
     if detail is None:
         return await _retry_document_cleanup(cleanup_store, document_id)
-    set_audit_target(name=detail.file_name)
+    set_audit_target(name=detail.audit_name)
     blocking_jobs = await _list_delete_blocking_ingestion_jobs(oracle, document_id)
     if blocking_jobs:
         raise HTTPException(
@@ -4302,7 +4356,7 @@ async def delete_document(document_id: str) -> ApiResponse[DocumentDeleteResult]
 
     try:
         task = await cleanup_store.delete_document_with_cleanup(
-            document_id, detail.file_name, targets
+            document_id, detail.audit_name, targets
         )
     except DocumentDeleteBlockedByRunningIngestionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -6905,7 +6959,7 @@ async def document_content_response(
     data, file_name, content_type = await load_document_content(
         detail, variant=variant, preprocess_artifact=preprocess_artifact
     )
-    set_audit_target(name=file_name)
+    set_audit_target(name=PERSONAL_DOCUMENT_LABEL if detail.personal else file_name)
     media_type = _content_type_header(content_type, data)
     headers = {
         # 非 ASCII ファイル名は RFC 5987 でエンコードする

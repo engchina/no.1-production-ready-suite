@@ -131,6 +131,8 @@ class ChatMessage(BaseModel):
     file_scope: ChatFileScopeRecord | None = None
     # 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。
     filters: dict[str, str] = Field(default_factory=dict)
+    # 本人の個人用の資料も検索した質問か（USER のメッセージだけ。#7274）。
+    personal_documents: bool = False
     # 回答前に確認した内容（USER のメッセージだけ。確認しなかった質問は None。#1839）。
     clarification: ChatClarificationRecord | None = None
     # 会話の持ち主が送った質問か。#3244 より前に system_admin が他の利用者の会話で送った質問は
@@ -249,6 +251,8 @@ class ChatMessageRequest(BaseModel):
     file_scope: ChatFileScope | None = None
     # 検索を絞る文書の分類（RAG 検索の ``filters`` と同じ形。#7271）。
     filters: CategoryFilters = Field(default_factory=dict)
+    # 本人の個人用の資料も検索するか（#7274。個人用の資料が無ければ何も変わらない）。
+    include_personal_documents: bool = True
     question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
     # 利用者がチャットで選んだモデル(画面は 1 つだけ送る)。空ならプロファイルか既定のモデル。
     # 「チャットで選べる」がオフのモデルがあれば 422(落として既定のモデルで答えない。#7234)。

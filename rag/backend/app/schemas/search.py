@@ -247,7 +247,15 @@ class SearchRequest(BaseModel):
         json_schema_extra=search_top_k_schema,
     )
     filters: SearchFilters = Field(default_factory=dict)
-    knowledge_base_ids: list[str] = Field(default_factory=list, max_length=200)
+    # プロファイルの参照先（上限 200 件）に、本人の個人用のナレッジベースを足せる（#7274）。
+    knowledge_base_ids: list[str] = Field(default_factory=list, max_length=201)
+    include_personal_documents: bool = Field(
+        default=True,
+        description=(
+            "本人の個人用の資料も検索するか(#7274)。個人用の資料が無い・権限が無い・"
+            "ナレッジベースを指定した検索では、入れても使わない。"
+        ),
+    )
     search_answer_profile_id: str | None = Field(
         default=None,
         max_length=128,

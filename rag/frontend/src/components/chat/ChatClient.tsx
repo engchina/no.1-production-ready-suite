@@ -45,6 +45,7 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 import {
+  FileLock2,
   FileSearch,
   RotateCcw,
   Square,
@@ -66,6 +67,7 @@ import { QuestionTemplatePicker } from "@production-ready/system-settings";
 import { questionTemplatesApi } from "@/lib/security-api";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
+import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { CategoryFilterButton } from "@/components/search/CategoryFilter";
 import { categoryFiltersText, NO_CATEGORY_FILTERS, useCategoryScope, type ActiveCategoryFilters } from "@/components/search/category-filter";
 import { pickedFileName, useFileScope } from "@/components/search/file-scope";
@@ -615,7 +617,7 @@ function MessageTurn({
   testId,
 }: {
   user: Pick<ChatMessage, "content" | "guardrail_warnings" | "clarification"> &
-    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters">>;
+    Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters" | "personal_documents">>;
   /** 送る前（`start` の前）の質問の添付（#2517）。保存した質問は `user.attachments`。 */
   liveAttachments?: ChatAttachmentItem[];
   /** 質問の状態（送信中・失敗・停止。#907）。保存済みの質問は `sent`。 */
@@ -693,6 +695,13 @@ function MessageTurn({
         <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted" data-testid="chat-category-scope">
           <Tags size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{t("categoryFilter.record", { value: categoryFiltersText(user.filters) })}</span>
+        </p>
+      ) : null}
+      {/* 自分の個人用の資料も検索した質問（#7274）。 */}
+      {user.personal_documents ? (
+        <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted" data-testid="chat-personal-documents">
+          <FileLock2 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{t("personalDocuments.record")}</span>
         </p>
       ) : null}
       {/* 回答前に確認した内容（#1839）。利用者の答え・飛ばしたことを、利用者の発言として質問の下に残す。 */}
@@ -902,6 +911,7 @@ export function ChatClient() {
   const fileLimits = useQuery(fileScopeLimitsQuery);
   const selectedFiles = useFileScope(searchAnswerProfileId ?? "", fileLimits.data?.selection_limit);
   const categories = useCategoryScope(searchAnswerProfileId ?? "");
+  const [includePersonal, setIncludePersonal] = useWorkspaceState("chat.includePersonalDocuments", true);
   // ファイルか分類で範囲を絞っている質問は、登録済み Q&A と業務ガイドを使わない（D-7188・D-7271）。
   const narrowed = selectedFiles.files.length > 0 || Object.keys(categories.active).length > 0;
   // 回答の前に選ぶ類似の登録済みQ&A（選ぶまで送らない。#684）。選ぶ前に画面を離れても、戻ったとき・
@@ -1637,6 +1647,8 @@ export function ChatClient() {
         client_message_id: clientMessageId,
         ...(fileScope ? { file_scope: fileScope } : {}),
         ...(filters && Object.keys(filters).length ? { filters } : {}),
+        // いま入力欄の上に出ている切り替えで送る（既定はオン。#7274）。
+        ...(includePersonal ? {} : { include_personal_documents: false }),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
         ...(clarification ? { clarification } : {}),
@@ -2000,7 +2012,7 @@ export function ChatClient() {
                   }
                   options={
                     <>
-                      {/* 質問を書き始める入口 → 検索の範囲 → 回答するモデル（選べるときだけ出る）。先頭は 3 製品で同じ。 */}
+                      {/* 質問を書き始める入口 → 検索の範囲 → 回答するモデル（選べるときだけ出る）→ 個人用の資料。先頭は 3 製品で同じ。 */}
                       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
                         <QuestionTemplatePicker
                           api={questionTemplatesApi}
@@ -2014,6 +2026,9 @@ export function ChatClient() {
                           <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
                         ) : null}
                         <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
+                        {searchAnswerProfileId ? (
+                          <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={answerInProgress || sending} testId="chat-personal-documents-switch" />
+                        ) : null}
                       </div>
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">

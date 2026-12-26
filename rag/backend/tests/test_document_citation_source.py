@@ -67,4 +67,7 @@ def test_source_requires_same_document_view_permission() -> None:
     # 閲覧の画面は引用の chunk を使わないので、「文書の閲覧」だけでは使えない（D-7272）。
     assert ROUTE_PERMISSIONS[
         ("GET", "/documents/{document_id}/chunks/{chunk_id}")
-    ] == ROUTE_PERMISSIONS[("GET", "/documents/{document_id}")] - {"rag.documents.view"}
+    ] == ROUTE_PERMISSIONS[("GET", "/documents/{document_id}")] - {
+        "rag.documents.view",
+        "menu.personal_documents",
+    }

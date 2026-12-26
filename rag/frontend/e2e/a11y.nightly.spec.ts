@@ -104,6 +104,11 @@ async function mockMainScreens(page: Page) {
     await route.fulfill({ json: apiEnvelope([]) });
   });
   await mockUploadPolicy(page);
+  await page.route("**/api/personal-documents**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const usage = { files: 4, total_bytes: 512, searchable_files: 0, max_files: 200, max_bytes: 2 * 1024 ** 3 };
+    await route.fulfill({ json: pathname.endsWith("/usage") ? apiEnvelope(usage) : listPage(documents.map((item) => ({ ...item, owned: true }))) });
+  });
   await page.route("**/api/search-answer-profiles**", async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.pathname === "/api/search-answer-profiles") {
@@ -376,6 +381,7 @@ const SCREENS: Screen[] = [
   { path: "/search" },
   { path: "/wiki-search" },
   { path: "/graph-search" },
+  { path: "/personal-documents" },
   { path: "/question-templates" },
   { path: "/history" },
   { path: "/upload" },

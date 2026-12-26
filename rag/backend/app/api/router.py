@@ -29,6 +29,7 @@ from app.api.routes import (
     language_pack,
     language_pack_reprocessing,
     mcp,
+    personal_documents,
     search,
     search_answer_profile_knowledge,
     search_answer_profiles,
@@ -65,6 +66,12 @@ api_router.include_router(
     dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
     prefix="/documents",
     tags=["documents"],
+)
+api_router.include_router(
+    personal_documents.router,
+    dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
+    prefix="/personal-documents",
+    tags=["personal-documents"],
 )
 api_router.include_router(
     knowledge_bases.router,

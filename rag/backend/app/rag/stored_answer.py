@@ -106,6 +106,8 @@ _EVIDENCE_KEYS = (
     "chat_attachment_id",
 )
 _PREVIEW_KEYS = (
+    # 本人の個人用の資料の根拠（画面の「個人用」の印。#7274）。
+    "personal",
     # 根拠のプレビューで開く要素・表のセル。
     "element_ids",
     "table_id",

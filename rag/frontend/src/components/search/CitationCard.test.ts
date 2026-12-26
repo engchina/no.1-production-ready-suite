@@ -17,6 +17,12 @@ describe("variantIdFromChunkId", () => {
 });
 
 describe("citationEvidenceItem", () => {
+  it("個人用の資料の印を、原文のパネルでも畳まれない文書名の横に出す", () => {
+    const chunk = { document_id: "d", chunk_id: "d:0", text: "根拠", score: 0.9, rerank_score: null, file_name: "a.txt", category_name: null, metadata: {} } satisfies RetrievedChunk;
+    expect(citationEvidenceItem({ ...chunk, metadata: { personal: true } }).routeBadges).toEqual(["個人用"]);
+    expect(citationEvidenceItem(chunk).routeBadges).toEqual([]);
+  });
+
   // 共通の根拠のカード（#2328）に渡すデータの契約。見た目は platform の EvidenceCard のテストで確かめる。
   it("引用の印・経路・頁のチップ・レシピ・分類・原典を写す", () => {
     const item = citationEvidenceItem({

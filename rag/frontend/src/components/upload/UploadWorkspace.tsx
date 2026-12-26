@@ -369,7 +369,7 @@ function BatchUploadSummary({
   );
 }
 
-function BatchUploadFailureList({
+export function BatchUploadFailureList({
   failedItems,
   allFailed = false,
 }: {

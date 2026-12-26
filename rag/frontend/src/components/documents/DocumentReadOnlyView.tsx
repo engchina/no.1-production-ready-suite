@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn, InfoChip, Skeleton, SourceDownloadLink, TimedLoadingState } from "@production-ready/ui";
 
 import { ApiErrorState } from "@/components/StateViews";
-import { api, type DocumentDetail, type DocumentRecipeView } from "@/lib/api";
+import { api, type DocumentSummary, type DocumentRecipeView } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import type { useDocumentRecipes } from "@/lib/queries";
 import { classificationSummary } from "./DocumentClassificationFields";
@@ -21,7 +21,7 @@ export function DocumentReadOnlyView({
   recipesQuery,
   focusPage,
 }: {
-  document: DocumentDetail;
+  document: DocumentSummary;
   /** 変換したファイル（Office の PDF など）を出すためのレシピ。 */
   recipe: DocumentRecipeView | null;
   /** 読めるまでは変換したファイルの有無が分からないので、プレビューの代わりに読み込み中か失敗を出す。 */
@@ -34,30 +34,34 @@ export function DocumentReadOnlyView({
   const options = { disposition: "attachment" } as const;
   return (
     <div className="space-y-5" data-testid="document-read-only">
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Fact label={t("documents.knowledgeBases.title")}>
-          {document.knowledge_bases.length ? (
-            <span className="flex flex-wrap gap-1.5">
-              {document.knowledge_bases.map((base) => (
-                <InfoChip key={base.id} size="sm" className="font-medium text-fg">{base.name}</InfoChip>
-              ))}
-            </span>
-          ) : "—"}
-        </Fact>
-        <Fact label={t("documents.classification.title")}>
-          {document.classification ? classificationSummary(document.classification) : t("documents.classification.unset")}
-        </Fact>
-        {document.superseded_by_document_id ? (
-          <Fact label={t("documents.version.title")}>
-            {t("documents.version.replaced", {
-              name: document.superseded_by_file_name || t("documents.version.hidden"),
-            })}
+      {/* 個人用の資料には、所属も分類も無い（#7274）。 */}
+      {document.personal ? null : (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+          <Fact label={t("documents.knowledgeBases.title")}>
+            {document.knowledge_bases.length ? (
+              <span className="flex flex-wrap gap-1.5">
+                {document.knowledge_bases.map((base) => (
+                  <InfoChip key={base.id} size="sm" className="font-medium text-fg">{base.name}</InfoChip>
+                ))}
+              </span>
+            ) : "—"}
           </Fact>
-        ) : null}
-      </dl>
+          <Fact label={t("documents.classification.title")}>
+            {document.classification ? classificationSummary(document.classification) : t("documents.classification.unset")}
+          </Fact>
+          {document.superseded_by_document_id ? (
+            <Fact label={t("documents.version.title")}>
+              {t("documents.version.replaced", {
+                name: document.superseded_by_file_name || t("documents.version.hidden"),
+              })}
+            </Fact>
+          ) : null}
+        </dl>
+      )}
       <div
         className={cn(
-          "grid grid-cols-1 items-start gap-5 border-t border-border pt-4",
+          "grid grid-cols-1 items-start gap-5",
+          !document.personal && "border-t border-border pt-4",
           showSummary && "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
         )}
       >

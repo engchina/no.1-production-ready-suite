@@ -21,7 +21,7 @@ from pr_system_settings.guardrails import GuardrailResult
 from starlette.concurrency import run_in_threadpool
 
 from app.api.errors import AnswerModelNotRegisteredError, DocumentReprocessRequiredError
-from app.clients.oracle import OracleClient
+from app.clients.oracle import OracleClient, personal_knowledge_base_id
 from app.clients.oracle_run_history import RunHistoryStore
 from app.clients.support_guide_store import SupportGuideStore
 from app.config import (
@@ -74,7 +74,11 @@ from app.rag.pipeline import (
 )
 from app.rag.profile_language import profile_language_scope
 from app.rag.rate_limit import enforce_rate_limit
-from app.rag.request_context import current_audit_request_context
+from app.rag.request_context import (
+    NO_PERSONAL_SCOPE,
+    current_audit_request_context,
+    set_personal_scope,
+)
 from app.rag.run_history import RunRecorder, search_run_conditions
 from app.rag.saved_evidence import withhold_saved_answer
 from app.rag.search_answer_profile_config import (
@@ -434,6 +438,10 @@ async def _resolve_query_context(
         effective_request = _scope_request_knowledge_bases(
             effective_request, from_search_answer_profile=not request.knowledge_base_ids
         )
+        # プロファイルの範囲と権限の積を取った後に、本人の個人用の資料を足す（D-7274）。
+        effective_request = await _with_personal_documents(
+            oracle, effective_request, explicit_knowledge_bases=_kb_scoped_by_caller(request)
+        )
         profile_config = view.config
         if explicit_model:
             # 利用者がモデルを明示した実行（RAG 検索のモデルの選択・チャットのモデル）。
@@ -578,7 +586,11 @@ async def _resolve_query_context(
                 settings = settings.model_copy(update={"rag_runtime_knowledge": runtime_knowledge})
             return effective_request, settings, None, applied_view
 
-    request = _scope_request_knowledge_bases(request)
+    request = await _with_personal_documents(
+        oracle,
+        _scope_request_knowledge_bases(request),
+        explicit_knowledge_bases=_kb_scoped_by_caller(request),
+    )
     if question_gate is not None:
         gated = await question_gate(request, settings)
         if gated is None:
@@ -588,6 +600,47 @@ async def _resolve_query_context(
         # 登録済みQ&Aは検索・回答プロファイルごと。プロファイルの無い検索では選べない。
         raise HTTPException(status_code=422, detail=APPROVED_FAQ_NOT_FOUND_MESSAGE)
     return request, settings, None, None
+
+
+def _kb_scoped_by_caller(request: SearchRequest) -> bool:
+    """呼び出し元がナレッジベースを指定した検索か（資料を選んだ再検索は、元の範囲なので除く）。"""
+    return bool(request.knowledge_base_ids) and not (
+        "exclude_document_ids" in request.filters
+        or "include_document_ids" in request.filters
+        or request.required_document_ids
+    )
+
+
+async def _has_searchable_personal_documents(oracle: OracleClient) -> bool:
+    """本人の、取り込みが済んだ個人用の資料があるか。"""
+    return bool((await oracle.personal_document_usage()).searchable_files)
+
+
+async def _with_personal_documents(
+    oracle: OracleClient, request: SearchRequest, *, explicit_knowledge_bases: bool
+) -> SearchRequest:
+    """本人の個人用の資料を検索の範囲に足す（#7274）。
+
+    足さない検索（切り替えがオフ・検索できる資料が無い・ナレッジベースの指定）では、context からも
+    外し、この要求の後の読み取り（章節・引用・参照先）にも出さない。個人用の範囲の無い経路
+    （評価・下書きの試答・データの範囲を決めた業務 Agent）は何もしない。
+    """
+    owner = current_audit_request_context().personal.owner_user_uuid
+    if owner is None:
+        return request
+    if (
+        not request.include_personal_documents
+        or explicit_knowledge_bases
+        or not await _has_searchable_personal_documents(oracle)
+    ):
+        set_personal_scope(NO_PERSONAL_SCOPE)
+        return request
+    if not request.knowledge_base_ids:
+        # ナレッジベースを絞らない検索は、範囲の条件（context）だけで本人の資料が入る。
+        return request
+    return _with_knowledge_base_ids(
+        request, [*request.knowledge_base_ids, personal_knowledge_base_id(owner)]
+    )
 
 
 def _narrowed_by_category(request: SearchRequest) -> bool:
@@ -810,6 +863,7 @@ async def _run_search_with_timeout(
     scope: AnswerScope | None = None,
     deadline: float | None = None,
     attachment_conversation_id: str | None = None,
+    history_used_personal_documents: bool = False,
 ) -> SearchResponse:
     """検索・回答の pipeline を回答生成の上限（`rag_answer_timeout_seconds`。#375）付きで実行する。
 
@@ -821,6 +875,7 @@ async def _run_search_with_timeout(
 
     HTTP の要求に依らない実行の入口（画面の RAG 検索・MCP・業務ガイドの下書きの試答が呼ぶ）。
     ``flow`` は回答の経路（#5332。``AnswerFlow``）で、入口の解決と pipeline に同じ値を渡す。
+    ``history_used_personal_documents`` は、質問に個人用の資料の内容が入り得るか（MCP。#7274）。
     ``interactive`` は業務ガイドの残った不明の条件を分岐で答えるか（既定は確認の質問を返す）。
     工程の開始を MCP の進み具合で知らせ、呼び出し元の取消は監査に残して送り直す。
     ``deadline`` は呼び出し元の通しの期限（event loop の時刻。MCP の rag_search・rag_chat は
@@ -859,6 +914,7 @@ async def _run_search_with_timeout(
                 attachment_conversation_id=attachment_conversation_id,
                 answer_notice=current_answer_notice,
                 flow=flow,
+                history_used_personal_documents=history_used_personal_documents,
             ).run(
                 request,
                 trace_id=trace_id,

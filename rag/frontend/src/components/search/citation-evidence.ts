@@ -76,6 +76,8 @@ function citationRetrievalBadges(chunk: RetrievedChunk): string[] {
   const wikiOrigin = chunk.metadata.wiki_origin;
   const wikiRank = integerMetadataValue(chunk.metadata.wiki_rank);
   const badges: string[] = [];
+  // 自分の個人用の資料の印（#7274）。タグは原文のパネルで畳まれるので、文書名と並ぶここに出す。
+  if (chunk.metadata.personal === true) badges.push(t("personalDocuments.badge"));
   if (vectorRank != null) badges.push(t("search.citation.badge.vector", { rank: vectorRank }));
   if (keywordRank != null) badges.push(t("search.citation.badge.keyword", { rank: keywordRank }));
   if (wikiOrigin === "root" && wikiRank != null) badges.push(t("search.citation.badge.wiki", { rank: wikiRank }));

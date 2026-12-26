@@ -4012,6 +4012,10 @@ def _within_answer_deadline[A, R](
     return wrapped
 
 
+async def _caller_registered_personal_documents() -> bool:
+    return await OracleClient().has_registered_personal_documents()
+
+
 async def _run_search(
     request: SearchRequest, *, flow: AnswerFlow, **options: Any
 ) -> SearchResponse:
@@ -4021,10 +4025,18 @@ async def _run_search(
     汎用の内部エラー（`MCP_TOOL_INTERNAL_ERROR`）にすると、呼び出し元（業務 Agent）が検索の失敗を
     「資料に根拠が無い」と区別できない。エラーには種類・HTTP status・工程・例外の型だけを入れ、
     質問・文書・呼び先の応答の本文は入れない（ログも同じ項目だけ）。
+
+    呼び出し元（業務 Agent・外部のクライアント）の会話は、RAG からは見えない。モデルが前の回答の
+    内容を質問に補うので、個人用の資料を登録したことのある人の回答は、今回の範囲に関係なく本人
+    だけのものにする（#7274。画面のチャットは会話の記録で決める）。
     """
     try:
         return await search_route._run_search_with_timeout(
-            request, flow=flow, deadline=_ANSWER_DEADLINE.get(), **options
+            request,
+            flow=flow,
+            deadline=_ANSWER_DEADLINE.get(),
+            history_used_personal_documents=await _caller_registered_personal_documents(),
+            **options,
         )
     except ProfileAnswerModelUnavailableError as exc:
         # 回答のモデルが未登録の設定の誤り。REST の 422（main.py の handler）と同じ理由の文で返す
