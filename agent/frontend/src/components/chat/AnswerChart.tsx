@@ -1,5 +1,8 @@
+import { Banner, Button, displayFileTimestamp } from "@production-ready/ui";
+import { Download } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
+import { downloadBlob } from "@/components/evaluation/EvaluationSetEditor";
 import {
   axisTicks,
   fitText,
@@ -9,12 +12,14 @@ import {
   tickLabels,
   type ChartData,
 } from "@/lib/answer-chart";
+import { chartPng } from "@/lib/chart-image";
 import { t } from "@/lib/i18n";
 
 /**
  * 回答のグラフ（縦棒・横棒・折れ線・円。#7267）。すぐ下の表の値を SVG で描く（外部の部品を使わない）。色は
  * `--color-chart-*` をこの順に使い、色だけで区別しない: 棒は模様、折れ線は印の形と線の種類、円は番号を併せる
  * （1.4.1・1.4.11）。値の読み上げとコピーは表が持つので、グラフは 1 つの画像として名前だけを伝える（1.1.1）。
+ * 見出しの行の右の操作で、見出し・凡例とグラフを PNG で保存できる（#7298。形は結果の表の CSV と同じ）。
  */
 
 const PLOT_HEIGHT = 220;
@@ -45,6 +50,9 @@ function useWidth() {
 
 export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: string }) {
   const { ref, width } = useWidth();
+  const captionRef = useRef<HTMLElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const id = useId();
   const { kind, series } = chart;
   const label = t("chat.chart.label", {
@@ -53,9 +61,23 @@ export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: stri
     kind: t(`chat.chart.kind.${kind}`),
   });
   const fills = series.map((_item, index) => (index ? `url(#${id}-${index})` : COLORS[0]));
+  const save = async () => {
+    if (!captionRef.current || !ref.current) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const png = await chartPng([captionRef.current, ref.current], width);
+      downloadBlob(png, `agent-chart-${displayFileTimestamp()}.png`);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <figure className="min-w-0 space-y-2" data-testid={testId}>
-      <figcaption className="text-xs text-fg-muted">
+    // figcaption は figure の直下に置く（HTML の決まり）ので、見出しの行とグラフを 1 つの折り返す並びにする。
+    <figure className="flex min-w-0 flex-wrap items-center gap-2" data-testid={testId}>
+      <figcaption ref={captionRef} className="min-w-0 flex-1 basis-48 text-xs text-fg-muted">
         {series.length === 1 ? (
           t("chat.chart.caption", { series: series[0].name, category: chart.category })
         ) : (
@@ -75,7 +97,26 @@ export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: stri
           </ul>
         )}
       </figcaption>
-      <div ref={ref} className="min-w-0">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        icon={Download}
+        loading={saving}
+        onClick={() => void save()}
+        className="shrink-0"
+        data-testid={testId ? `${testId}-download` : undefined}
+      >
+        {t("chat.chart.download")}
+      </Button>
+      {failed ? (
+        <div className="w-full" data-testid={testId ? `${testId}-error` : undefined}>
+          <Banner severity="danger" title={t("chat.chart.downloadFailed")}>
+            {t("chat.chart.downloadFailedReason")}
+          </Banner>
+        </div>
+      ) : null}
+      <div ref={ref} className="w-full min-w-0">
         {width > 0 ? (
           kind === "pie" ? (
             <Pie chart={chart} label={label} />

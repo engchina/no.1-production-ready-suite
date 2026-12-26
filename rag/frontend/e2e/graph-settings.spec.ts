@@ -607,7 +607,7 @@ for (const role of ["manager", "edit", "display", "build", "publish"]) {
   test("Graph 担当ごとの操作と読み出しを分ける " + role, async ({ page }) => {
     const paths: string[] = [];
     page.on("request", (req) => {
-      if (req.url().includes("/graph/")) paths.push(new URL(req.url()).pathname.split("/graph/")[1]);
+      if (/\/api\/.*\/graph\//.test(req.url())) paths.push(new URL(req.url()).pathname.split("/graph/")[1]);
     });
     const { root, changes } = await setupGraph(page, { role });
     await root.locator("summary").first().click();

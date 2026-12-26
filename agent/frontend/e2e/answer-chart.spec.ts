@@ -1,10 +1,13 @@
-import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+import type { Locator, Page } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
 // #7267: 回答の表の直前の印（`<!-- chart:… -->`）を、その表の値のグラフ（SVG）にして表と並べる。
 // 値は表だけが持つ。描けない印は文字として見せず、表と本文は残す。
+// #7298: グラフは、見出し・凡例・値の入った PNG（画面の配色に関わらず、白い地に明るい配色）で保存できる。
 
 const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 900 },
@@ -156,4 +159,112 @@ test("描けないグラフは、印を見せずに表と理由だけを出す",
   await expect(page.getByRole("table")).toHaveCount(2);
   await expect(page.locator("figure")).toHaveCount(0);
   await expect(page.getByText("<!--")).toHaveCount(0);
+});
+
+/** 保存した PNG の大きさ・名前と、決めた位置（画面の px）の色。 */
+async function savePng(page: Page, button: Locator, points: readonly { x: number; y: number }[] = []) {
+  const downloading = page.waitForEvent("download");
+  await button.click();
+  const download = await downloading;
+  const data = (await readFile(await download.path())).toString("base64");
+  const image = await page.evaluate(
+    async ({ source, at }) => {
+      const picture = new Image();
+      picture.src = source;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const color = (x: number, y: number) => Array.from(context.getImageData(x, y, 1, 1).data).slice(0, 3).join(",");
+      return { width: picture.width, corner: color(2, 2), colors: at.map(({ x, y }) => color(Math.round(x * 2), Math.round(y * 2))) };
+    },
+    { source: `data:image/png;base64,${data}`, at: points }
+  );
+  return { ...image, name: download.suggestedFilename() };
+}
+
+for (const viewport of VIEWPORTS) {
+  test(`暗い配色の画面から、4 種のグラフを見出し・凡例・値の入った明るい画像で保存する (${viewport.name})`, { tag: "@responsive" }, async ({ page, mockApi }) => {
+    // 画像に描いた文字を控える（文字は canvas に直接描く）。
+    await page.addInitScript(() => {
+      window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
+      const drawn: { text: string; color: string }[] = [];
+      Object.assign(window, { drawnTexts: drawn });
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+        drawn.push({ text, color: String(this.fillStyle) });
+        return fillText.call(this, text, ...rest);
+      };
+    });
+    const takeTexts = () =>
+      page.evaluate(() => (window as unknown as { drawnTexts: { text: string; color: string }[] }).drawnTexts.splice(0));
+    seedRun(
+      mockApi,
+      [`<!-- chart:column -->\n${SALES}`, `<!-- chart:bar -->\n${SALES}`, `<!-- chart:line -->\n${MONTHS}`, `<!-- chart:pie -->\n${SHARE}`].join("\n\n")
+    );
+    await page.setViewportSize(viewport);
+    await openThread(page);
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+
+    const expected = [
+      ["部門ごとの売上（円）", "800万", "第三営業部", ...(viewport.width >= 1024 ? ["7,980,592"] : [])],
+      ["部門ごとの売上（円）", "800万", "新規開拓を担当する法人向けの窓口", "7,980,592"],
+      ["件数", "平均の対応時間（分）", "200", "2026/01"],
+      ["分類ごとの売上（円）", "1", "保守", "60.0%", "3", "部品", "10.0%"],
+    ];
+    const figures = page.locator("figure");
+    await expect(figures).toHaveCount(4);
+    for (const [index, texts] of expected.entries()) {
+      const figure = figures.nth(index);
+      const image = await savePng(page, figure.getByRole("button", { name: "画像をダウンロード" }));
+      expect(image.name).toMatch(/^agent-chart-\d{8}-\d{6}\.png$/);
+      expect(image.corner).toBe("255,255,255");
+      // 画面の 2 倍の大きさ（左右に余白が付く）。円は中身の幅まで。
+      if (index < 3) expect(image.width).toBeGreaterThan((await figure.evaluate((item) => item.clientWidth)) * 2);
+      const drawn = await takeTexts();
+      expect(drawn.map((item) => item.text)).toEqual(expect.arrayContaining(texts));
+      // 文字は濃い色（暗い配色の明るい字のままにしない）。
+      for (const { color } of drawn) expect(Number.parseInt(color.slice(1, 3), 16)).toBeLessThan(0x80);
+      // 見えない写しは残さない。
+      await expect(page.locator("figcaption")).toHaveCount(4);
+    }
+
+    // 凡例の印は、画面と同じ並びの位置に、明るい配色の系列の色で入る。
+    const line = figures.nth(2);
+    const marks = await line.locator("figcaption").evaluate((caption) => {
+      const base = caption.getBoundingClientRect();
+      const padding = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return Array.from(caption.querySelectorAll("svg")).map((mark) => {
+        const box = mark.getBoundingClientRect();
+        return { x: padding + box.left - base.left + box.width / 2, y: padding + box.top - base.top + box.height / 2 };
+      });
+    });
+    expect((await savePng(page, line.getByRole("button", { name: "画像をダウンロード" }), marks)).colors).toEqual(["37,125,224", "212,86,15"]);
+    await expectNoPageHorizontalOverflow(page);
+  });
+}
+
+test("画像にできないときは理由を出し、キーボードでやり直せる", async ({ page, mockApi }) => {
+  seedRun(mockApi, `<!-- chart:column -->\n${SALES}`);
+  await openThread(page);
+  await page.evaluate(() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback) {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      callback(null);
+    };
+  });
+  const figure = page.locator("figure");
+  const button = figure.getByRole("button", { name: "画像をダウンロード" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(figure.getByRole("alert")).toContainText("画像をダウンロードできませんでした。");
+  await expect(figure.getByRole("alert")).toContainText("もう一度ダウンロードしてください。");
+  await expect(button).toBeFocused();
+  const downloading = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  await downloading;
+  await expect(figure.getByRole("alert")).toHaveCount(0);
 });

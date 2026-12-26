@@ -26,7 +26,7 @@ async function setupGraphSearch(page: Page) {
     if (path.endsWith("/extraction-fields")) return route.fulfill({ json: apiEnvelope({ fields: [], inherits_default: true }) });
     return route.fulfill({ json: apiEnvelope(kb) });
   });
-  await page.route("**/graph/**", (route) => {
+  await page.route("**/api/**/graph/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
@@ -1356,6 +1356,7 @@ test("一覧の補足と検索した原文はポインターを重ねても読�
 });
 
 test("Graph 検索で対象を一つに絞っても、配置は公開済み Graph と利用者ごとに分かれる", async ({ page }) => {
+  test.setTimeout(90_000); // 画面を 6 回開く。
   const { calls } = await setupGraphSearch(page);
   const layout = page.getByTestId("semantic-graph-layout");
   const show = async (inKb: boolean, expected: string) => {
