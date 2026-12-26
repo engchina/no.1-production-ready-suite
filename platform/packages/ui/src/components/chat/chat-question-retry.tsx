@@ -8,6 +8,7 @@ import {
 
 import { Button } from "../ui/button";
 import type { CombinedBannerItem } from "../ui/banner";
+import { MessageText } from "../ui/message-text";
 import { NO_CHAT_MODEL_CHOICE, type ChatModelChoice } from "./chat-model-select";
 import type { ChatAttachmentApiReference, ChatSentAttachments } from "./use-chat-attachments";
 
@@ -18,9 +19,9 @@ const LABELS = {
   previous: "前の質問を表示",
   next: "次の質問を表示",
   editing: "過去の質問を編集しています",
-  editingHelp: "送ると、この質問からやり直します。元のやり取りは残ります。",
+  editingHelp: "元のやり取りは残ります。",
   cancel: "編集をやめる",
-  missingAttachments: (names: string) => `添付（${names}）は期限切れなどで戻せません。必要なら添付し直してください。`,
+  missingAttachments: (names: string) => `添付（${names}）は期限切れなどで戻せません。`,
 };
 
 export interface ChatQuestionActionsProps {
@@ -57,6 +58,11 @@ export function ChatQuestionActions({
 }: ChatQuestionActionsProps) {
   const branched = Boolean(previousId || nextId);
   if (!onEdit && !branched) return null;
+  const switchTo = (id: string | null | undefined, direction: "previous" | "next") => {
+    if (!id) return;
+    pressedDirection = direction;
+    onSwitch(id);
+  };
   return (
     <>
       <div className="flex max-w-full flex-wrap items-center justify-end gap-1" data-chat-question-actions="">
@@ -74,8 +80,9 @@ export function ChatQuestionActions({
               iconOnly
               icon={ChevronLeft}
               aria-label={LABELS.previous}
+              data-chat-branch="previous"
               disabled={switchDisabled || !previousId}
-              onClick={() => previousId && onSwitch(previousId)}
+              onClick={() => switchTo(previousId, "previous")}
             />
             <Button
               type="button"
@@ -84,8 +91,9 @@ export function ChatQuestionActions({
               iconOnly
               icon={ChevronRight}
               aria-label={LABELS.next}
+              data-chat-branch="next"
               disabled={switchDisabled || !nextId}
-              onClick={() => nextId && onSwitch(nextId)}
+              onClick={() => switchTo(nextId, "next")}
             />
           </div>
         ) : null}
@@ -100,13 +108,18 @@ export function ChatQuestionActions({
   );
 }
 
-/** 切り替えた後、切り替えた先の質問の同じ操作へフォーカスを戻す（切り替える前の往復は画面から消える）。 */
+/** 最後に押した切り替えの向き。同じ向きに続けて進めるよう、切り替えた先でも同じボタンへ戻す。 */
+let pressedDirection: "previous" | "next" = "previous";
+
+/** 切り替えた後、切り替えた先の質問の同じボタン（端なら反対）へフォーカスを戻す（切り替える前の往復は消える）。 */
 export function focusChatBranchSwitch(turnId: string) {
-  requestAnimationFrame(() =>
-    document
-      .querySelector<HTMLButtonElement>(`[data-chat-branch-turn="${CSS.escape(turnId)}"] button:not(:disabled)`)
-      ?.focus()
-  );
+  requestAnimationFrame(() => {
+    const switcher = document.querySelector(`[data-chat-branch-turn="${CSS.escape(turnId)}"]`);
+    const target =
+      switcher?.querySelector<HTMLButtonElement>(`[data-chat-branch="${pressedDirection}"]:not(:disabled)`) ??
+      switcher?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    target?.focus();
+  });
 }
 
 /** 送り直しの対象（編集した質問と、新しい質問を付ける 1 つ前の往復）。 */
@@ -119,9 +132,11 @@ export interface ChatRetryPoint {
 /** 編集している過去の質問。各製品の作業状態（下書きと同じ所）に置く（離れて戻っても、続きの質問として送らない）。 */
 export interface ChatQuestionEdit extends ChatRetryPoint {
   conversationId: string;
+  /** 元の質問の添付（入力欄で外したものは除く）。 */
   attachments: ChatAttachmentApiReference[];
   /** 編集を始める前に入力欄にあったもの（やめる・送ると戻す）。 */
   previousDraft: string;
+  previousAttachments: string[];
   previousModel: ChatModelChoice;
   /** 戻せなかったもの（翻訳済み。添付は `ChatSentAttachments` が決める）。 */
   notes: string[];
@@ -138,6 +153,7 @@ export function isChatQuestionEdit(value: unknown): value is ChatQuestionEdit | 
     typeof edit.turnId === "string" &&
     (edit.parentId === null || typeof edit.parentId === "string") &&
     Array.isArray(edit.attachments) &&
+    Array.isArray(edit.previousAttachments) &&
     Array.isArray(edit.notes) &&
     typeof edit.previousDraft === "string" &&
     typeof edit.previousModel === "object"
@@ -187,13 +203,18 @@ export function useChatQuestionRetry({
   onCancel,
 }: ChatQuestionRetryOptions) {
   const edit = stored && stored.conversationId === conversationId ? stored : null;
-  const { put } = attachments;
-  const turnId = edit?.turnId;
-  const references = edit?.attachments;
-  // 編集を始めた・終えたときに添付を入れ替える（開き直したときも、編集している質問の添付を入力欄に戻す）。
+  const { edit: showAttachments } = attachments;
+  // 編集を始めた・終えたときに入力欄の添付を入れ替える（開き直したときも、編集の途中の添付に戻す）。
   useEffect(() => {
-    put(references ?? []);
-  }, [put, turnId]);
+    showAttachments(
+      edit && {
+        references: edit.attachments,
+        held: edit.previousAttachments,
+        onRemove: (id) =>
+          setEdit({ ...edit, attachments: edit.attachments.filter((item) => item.attachment_id !== id) }),
+      }
+    );
+  }, [showAttachments, edit]);
 
   const focus = useCallback(() => requestAnimationFrame(() => composerRef.current?.focus()), [composerRef]);
 
@@ -207,6 +228,7 @@ export function useChatQuestionRetry({
       attachments: sent,
       // 編集の途中で別の質問を編集し始めても、書きかけだった次の質問を残す。
       previousDraft: edit ? edit.previousDraft : draft,
+      previousAttachments: edit ? edit.previousAttachments : attachments.unsent(),
       previousModel: edit ? edit.previousModel : modelChoice,
       notes,
       previousExtras: edit ? edit.previousExtras : previousExtras,
@@ -235,7 +257,7 @@ export function useChatQuestionRetry({
 
   /** 受け付けられなかったやり直し（安全チェック・確認の中止）を、編集に戻す。書き始めた次の質問は残す。 */
   function resume(previous: ChatQuestionEdit, question: string) {
-    setEdit({ ...previous, previousDraft: draft });
+    setEdit({ ...previous, previousDraft: draft, previousAttachments: attachments.unsent() });
     setDraft(question);
   }
 
@@ -259,9 +281,10 @@ export function useChatQuestionRetry({
         testId: "chat-question-edit",
         children: (
           <>
-            <p>{LABELS.editingHelp}</p>
-            {notes.map((note) => (
-              <p key={note}>{note}</p>
+            {[LABELS.editingHelp, ...notes].map((note) => (
+              <p key={note}>
+                <MessageText text={note} />
+              </p>
             ))}
           </>
         ),

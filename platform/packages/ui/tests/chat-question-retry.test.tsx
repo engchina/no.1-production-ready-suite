@@ -9,11 +9,13 @@ import {
   ChatTurn,
   CombinedBanner,
   NO_CHAT_MODEL_CHOICE,
+  focusChatBranchSwitch,
   isChatQuestionEdit,
   turnsBeforeRetry,
   useChatComposerAttachments,
   useChatQuestionRetry,
   type ChatAttachmentApiReference,
+  type ChatAttachmentItem,
   type ChatComposerAttachmentsApi,
   type ChatQuestionEdit,
 } from "../src";
@@ -42,17 +44,28 @@ const texts = {
 };
 
 const calls: string[] = [];
+let unsent: ChatAttachmentApiReference[] = [];
 const api: ChatComposerAttachmentsApi = {
   request: async <T,>(path: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? "GET"} ${path}`);
-    return { items: path.includes("conversation_id") ? [SENT[0]] : [], limits: LIMITS } as T;
+    const items = path.includes("conversation_id") ? [SENT[0]] : unsent;
+    return { items, limits: LIMITS } as T;
   },
   url: (path) => path,
 };
 
 const send = vi.fn();
 
-function Chat({ conversationId = "c1", initial = null }: { conversationId?: string; initial?: ChatQuestionEdit | null }) {
+function Chat({
+  conversationId = "c1",
+  initial = null,
+  running = false,
+}: {
+  conversationId?: string;
+  initial?: ChatQuestionEdit | null;
+  running?: boolean;
+}) {
+  const sent = useRef<{ items: ChatAttachmentItem[]; edit: ChatQuestionEdit | null }>({ items: [], edit: null });
   const [draft, setDraft] = useState(initial ? "編集中の質問" : "書きかけ");
   const [model, setModel] = useState(NO_CHAT_MODEL_CHOICE);
   const [edit, setEdit] = useState<ChatQuestionEdit | null>(initial);
@@ -89,12 +102,18 @@ function Chat({ conversationId = "c1", initial = null }: { conversationId?: stri
         value={draft}
         onValueChange={setDraft}
         onSubmit={() => {
-          send({ draft, parent: retry.edit?.parentId, ids: attachments.take().ids, model: model.modelId });
+          const taken = attachments.take();
+          sent.current = { items: taken.items, edit: retry.edit };
+          send({ draft, parent: retry.edit?.parentId, ids: taken.ids, model: model.modelId });
           setDraft("");
           retry.sent();
         }}
-        onStop={vi.fn()}
-        running={false}
+        onStop={() => {
+          // 送った質問が受け付けられなかった。
+          attachments.putBack(sent.current.items);
+          if (sent.current.edit) retry.resume(sent.current.edit, "送った質問");
+        }}
+        running={running}
         label="質問"
         sendLabel="送信"
         sendTestId="send"
@@ -122,6 +141,7 @@ const notice = () => host.querySelector('[data-testid="chat-question-edit"]')?.t
 
 beforeEach(() => {
   calls.length = 0;
+  unsent = [];
   send.mockClear();
   host = document.createElement("div");
   document.body.append(host);
@@ -161,6 +181,35 @@ describe("過去の質問の編集", () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ ids: [] }));
   });
 
+  it("書きかけの質問の添付は、やり直す質問に付けずに取っておく", async () => {
+    unsent = [{ attachment_id: "n1", file_name: "次の質問の表.csv", kind: "csv", size_bytes: 10 }];
+    await render(<Chat />);
+    expect(button("次の質問の表.csv を外す")).toBeTruthy();
+    await click("編集してやり直す");
+    expect(button("次の質問の表.csv を外す")).toBeUndefined();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="send"]')?.click());
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ ids: ["a1"] }));
+    expect(button("次の質問の表.csv を外す")).toBeTruthy();
+    expect(button("残っている表.csv を外す")).toBeUndefined();
+  });
+
+  it("受け付けられなかったやり直しは、外した添付を除いて編集に戻す", async () => {
+    unsent = [{ attachment_id: "n1", file_name: "次の質問の表.csv", kind: "csv", size_bytes: 10 }];
+    await render(<Chat />);
+    await click("編集してやり直す");
+    await click("残っている表.csv を外す");
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="send"]')?.click());
+    await render(<Chat running />);
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="send"]')?.click());
+    expect(value()).toBe("送った質問");
+    expect(notice()).toContain("過去の質問を編集しています");
+    expect(button("残っている表.csv を外す")).toBeUndefined();
+    expect(button("次の質問の表.csv を外す")).toBeUndefined();
+    await click("編集をやめる");
+    expect(value()).toBe("書きかけ");
+    expect(button("次の質問の表.csv を外す")).toBeTruthy();
+  });
+
   it("やめると、編集の前の入力欄に戻る", async () => {
     await render(<Chat />);
     await click("編集してやり直す");
@@ -177,6 +226,7 @@ describe("過去の質問の編集", () => {
       parentId: null,
       attachments: SENT,
       previousDraft: "",
+      previousAttachments: [],
       notes: ["選んだファイルは戻していません。"],
       previousModel: NO_CHAT_MODEL_CHOICE,
     };
@@ -204,6 +254,25 @@ describe("分岐の切り替え", () => {
     expect(button("編集してやり直す")?.disabled).toBe(true);
     await click("前の質問を表示");
     expect(onSwitch).toHaveBeenCalledWith("t0");
+  });
+
+  it("切り替えた後は、押した向きのボタンにフォーカスを戻す", async () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => (run(0), 0));
+    const show = (turnId: string, previousId?: string, nextId?: string) =>
+      render(
+        <ChatQuestionActions key={turnId} turnId={turnId} onSwitch={vi.fn()} previousId={previousId} nextId={nextId} />
+      );
+    await show("t1", undefined, "t2");
+    await click("次の質問を表示");
+    await show("t2", "t1", "t3");
+    focusChatBranchSwitch("t2");
+    expect(document.activeElement).toBe(button("次の質問を表示"));
+    await click("次の質問を表示");
+    // 端では反対のボタンへ。
+    await show("t3", "t2");
+    focusChatBranchSwitch("t3");
+    expect(document.activeElement).toBe(button("前の質問を表示"));
+    frame.mockRestore();
   });
 
   it("送っている間は、編集した質問とその後を外す", () => {
