@@ -61,7 +61,7 @@ def test_every_api_that_can_return_200_without_execution_is_audited() -> None:
         # 202 は受け付けただけの応答（結果は job の状態で見る）。
         if not isinstance(route, APIRoute) or route.status_code == 202:
             continue
-        paths = [(method, route.path.removeprefix("/api")) for method in route.methods]
+        paths = [(method, route.path.removeprefix("/api")) for method in route.methods or ()]
         if not any(AUDIT_EVENTS.get(path) for path in paths):
             continue
         data = route.response_model and route.response_model.model_fields["data"].annotation
