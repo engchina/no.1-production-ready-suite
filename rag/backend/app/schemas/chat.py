@@ -11,6 +11,7 @@ from pr_backend_core.timezones import UtcDatetime
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.common import ChatBranchRequest
 from app.schemas.search import SEARCH_TOP_K_MAX, RetrievedChunk
 from app.schemas.search_answer_profile_knowledge import GuideConditionAnswer
 from app.search_defaults import search_top_k_default, search_top_k_schema
@@ -106,6 +107,8 @@ class ChatFileScopeRecord(BaseModel):
     selected: list[str] = Field(default_factory=list)
     # この送り直しで新しく外した資料の数。
     excluded_count: int = 0
+    # 選んだ資料のうち、見る人が今見られるもの（応答だけ。質問をやり直すときに選び直す。#7236）。
+    selected_documents: list[ChatFileScopeDocument] = Field(default_factory=list)
 
 
 class ChatMessage(BaseModel):
@@ -157,6 +160,9 @@ class ChatMessage(BaseModel):
     # 資料で答えた本文に引用を対応付けられなかった回答か（ASSISTANT の終わった回答だけ。回答の記録の
     # 診断の ``citation_missing``。#5391）。true なら、回答の下に根拠の一覧で確かめる案内を出す。
     answer_citation_missing: bool = False
+    # 同じ所から分かれた前と後の質問の id（USER のメッセージだけ。分岐が無ければ None。#7236）。
+    previous_branch_id: str | None = None
+    next_branch_id: str | None = None
 
 
 class ChatAnswerCancelResult(BaseModel):
@@ -184,7 +190,10 @@ class ConversationSummary(BaseModel):
 
 
 class ConversationDetail(ConversationSummary):
-    """会話詳細。メッセージ列を同梱する。"""
+    """会話詳細。メッセージ列を同梱する。
+
+    分岐のある会話は、選んでいる分岐のメッセージだけを返す（#7236）。
+    """
 
     messages: list[ChatMessage] = Field(default_factory=list)
     # この会話で検索から外している資料（#6053）。送り直しにも新しい質問にも使わない。
@@ -237,9 +246,17 @@ class ExcludedDocumentsRestoreRequest(BaseModel):
     """会話で外している資料を戻す要求（#6053）。``document_ids`` が無ければすべて戻す。"""
 
     document_ids: list[str] | None = Field(default=None, max_length=10000)
+    # 画面に出している分岐の末端の質問（無ければ会話で最後に使った分岐。#7236）。
+    message_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
-class ChatMessageRequest(BaseModel):
+class ConversationBranchRequest(BaseModel):
+    """表示する分岐を選ぶ要求（#7236）。``message_id`` は分かれた所の質問の id。"""
+
+    message_id: str = Field(min_length=1, max_length=64)
+
+
+class ChatMessageRequest(ChatBranchRequest):
     """会話へのメッセージ送信リクエスト。"""
 
     content: str = Field(..., min_length=1, max_length=8000)

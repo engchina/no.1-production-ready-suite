@@ -219,6 +219,9 @@ class FakeChatOracle:
             heartbeat_at=datetime.now(UTC) if message.lease_owner else None,
             clarification=message.clarification,
             file_scope=message.file_scope,
+            attachments=message.attachments,
+            parent_message_id=message.parent_message_id,
+            excluded_documents=message.excluded_documents,
         )
         self.messages.setdefault(stored.conversation_id, []).append(stored)
         if stored.conversation_id in self.conversations:
@@ -231,6 +234,8 @@ class FakeChatOracle:
                 ]
                 if not previous_users:
                     conversation.title = _conversation_title_from_message(stored.content)
+            if stored.role == "USER":
+                conversation.active_message_id = stored.id
             conversation.message_count += 1
         return stored
 
@@ -243,10 +248,14 @@ class FakeChatOracle:
     async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
         return dict(self.excluded_documents.get(conversation_id, {}))
 
-    async def set_conversation_excluded_documents(
-        self, conversation_id: str, documents: Mapping[str, str]
+    async def set_message_excluded_documents(
+        self, conversation_id: str, message_id: str, documents: Mapping[str, str]
     ) -> None:
-        self.excluded_documents[conversation_id] = dict(documents)
+        message = next(item for item in self.messages[conversation_id] if item.id == message_id)
+        message.excluded_documents = dict(documents)
+
+    async def set_active_message(self, conversation_id: str, message_id: str) -> None:
+        self.conversations[conversation_id].active_message_id = message_id
 
     async def get_chat_message(self, conversation_id: str, message_id: str) -> StoredMessage | None:
         self.message_reads += 1
@@ -864,6 +873,15 @@ def _doc(document_id: str) -> dict[str, str]:
     return {"document_id": document_id, "file_name": f"合成 {document_id}.md"}
 
 
+def _scope_mark(method: str, *selected: str, excluded_count: int) -> dict[str, object]:
+    return {
+        "method": method,
+        "selected": [_doc(key)["file_name"] for key in selected],
+        "excluded_count": excluded_count,
+        "selected_documents": [_doc(key) for key in selected],
+    }
+
+
 def test_resend_rechecks_uncited_selection_and_exclusions(monkeypatch: MonkeyPatch) -> None:
     fake = FakeChatOracle()
     _chat_conversation(fake, "conv-recheck")
@@ -886,6 +904,8 @@ def test_resend_rechecks_uncited_selection_and_exclusions(monkeypatch: MonkeyPat
     assert client.get(stream, headers={"Last-Event-ID": "1"}).status_code == 404
     detail = client.get(url).json()["data"]
     assert detail["messages"][0]["file_scope"]["selected"] == ["合成 B.md"]
+    # 質問をやり直すときに選び直す資料も、今見られるものだけ（#7236）。
+    assert detail["messages"][0]["file_scope"]["selected_documents"] == [_doc("B")]
     assert detail["excluded_documents"] == [_doc("D")]
     restore = url + "/excluded-documents/restore"
     assert client.post(restore, json={"document_ids": ["C"]}).json()["data"] == [_doc("D")]
@@ -899,7 +919,12 @@ def test_resend_rechecks_uncited_selection_and_exclusions(monkeypatch: MonkeyPat
     assert user.file_scope
     user.file_scope.pop("selected_document_ids")
     legacy = client.get(url).json()["data"]["messages"][0]["file_scope"]
-    assert legacy == {"method": "mix", "selected": [], "excluded_count": 2}
+    assert legacy == {
+        "method": "mix",
+        "selected": [],
+        "excluded_count": 2,
+        "selected_documents": [],
+    }
 
 
 def _scopes_sent(monkeypatch: MonkeyPatch) -> tuple[list[dict[str, str]], list[list[str]]]:
@@ -968,10 +993,10 @@ def test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conver
     # 送り直した質問だけに、検索の範囲の印が付く（送った時点の写し。新しく外した数）。
     assert [m["file_scope"] for m in detail["messages"] if m["role"] == "USER"] == [
         None,
-        {"method": "only", "selected": ["合成 A.md"], "excluded_count": 2},
+        _scope_mark("only", "A", excluded_count=2),
         None,
-        {"method": "mix", "selected": ["合成 D.md"], "excluded_count": 1},
-        {"method": "mix", "selected": [], "excluded_count": 1},
+        _scope_mark("mix", "D", excluded_count=1),
+        _scope_mark("mix", excluded_count=1),
     ]
 
     # 戻した資料は、次に送る質問から使う。
@@ -1024,7 +1049,9 @@ def test_selected_files_limit_every_question_and_unreadable_files_are_not_used(
     sent = len(filters)
     refused = send("B", excluded="C")
     assert refused.status_code == 422 and "ファイルを選び直す" in refused.text
-    assert len(filters) == sent and not fake.excluded_documents.get("conv-files")
+    assert len(filters) == sent and not any(
+        m.excluded_documents for m in fake.messages["conv-files"]
+    )
     assert "合成 B.md" not in refused.text
 
 
@@ -1102,11 +1129,18 @@ def test_resend_checks_the_selection_before_searching(monkeypatch: MonkeyPatch) 
     assert resend(overlap).status_code == 422
     # すでに会話で外している資料だけを選んだ「選んだ資料だけで回答」は、絞る資料が無い。
     fake.excluded_documents["conv-limit"] = {"A": "合成 A.md"}
+    earlier = StoredMessage(
+        id="earlier",
+        conversation_id="conv-limit",
+        role="USER",
+        content="前の合成の質問",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    fake.messages["conv-limit"].append(earlier)
     stale = resend({"method": "only", "selected": [_doc("A")], "excluded": []})
     assert stale.status_code == 422 and "この会話で外しています" in stale.text
-    assert filters == [] and fake.messages["conv-limit"] == []
     # 上限を超えた要求は、外す資料も会話に足さない。
-    assert fake.excluded_documents["conv-limit"] == {"A": "合成 A.md"}
+    assert filters == [] and fake.messages["conv-limit"] == [earlier]
 
 
 def test_stream_message_searches_with_the_search_top_k_default(monkeypatch: MonkeyPatch) -> None:

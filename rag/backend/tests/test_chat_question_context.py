@@ -224,8 +224,7 @@ async def test_prepared_query_reaches_search_while_original_is_saved(
     monkeypatch.setattr(oracle, "append_message", append, raising=False)
     turn = await chat._prepare_chat_turn(
         oracle,
-        "conversation-a",
-        "profile-a",
+        oracle.conversation,
         ChatMessageRequest(content=query, question_context_token=token),
         settings,
     )
@@ -259,7 +258,7 @@ async def test_send_without_token_rewrites_once_before_the_guide(
     monkeypatch.setattr(chat, "_resolve_query_context", resolve)
     monkeypatch.setattr(oracle, "append_message", append, raising=False)
     turn = await chat._prepare_chat_turn(
-        oracle, "conversation-a", "profile-a", ChatMessageRequest(content=query), settings
+        oracle, oracle.conversation, ChatMessageRequest(content=query), settings
     )
     assert calls == [query]
     assert captured[0].query != query
@@ -327,9 +326,7 @@ async def test_prepared_rewrite_reaches_send_side_for_progress_step(
                 )
             }
         )
-    turn = await chat._prepare_chat_turn(
-        oracle, "conversation-a", "profile-a", turn_request, settings
-    )
+    turn = await chat._prepare_chat_turn(oracle, oracle.conversation, turn_request, settings)
     assert turn.history_question_prepared
     # 確認に答えた直後だけ、その確認を出した業務ガイドを使い続ける（D-7229）。
     assert just_answered == [case == "answered"]

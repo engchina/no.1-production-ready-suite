@@ -52,6 +52,7 @@ export const chatJa = {
   "chat.messages.sender": "{name} が送信",
   "chat.messages.emptyHint": "同じ会話の中では、前の質問と回答を踏まえて答えます。",
   "chat.messages.error": "会話を読み込めませんでした。",
+  "chat.retry.filesUnavailable": "元の質問で選んだファイルは今は見られないため、戻していません。",
   "chat.composer.label": "質問",
   "chat.composer.placeholder": "質問を入力（Enter で送信、Shift+Enter で改行）",
   "chat.composer.send": "送信",

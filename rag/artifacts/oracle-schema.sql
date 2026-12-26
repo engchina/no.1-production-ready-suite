@@ -431,6 +431,7 @@ CREATE TABLE rag_conversations (
     status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
     excluded_documents_json CLOB,
+    active_message_id  VARCHAR2(64),
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_conversations_status_ck
@@ -469,6 +470,8 @@ CREATE TABLE rag_messages (
     answer_notice        CLOB,
     attachments_json     CLOB,
     file_scope_json      CLOB,
+    parent_message_id    VARCHAR2(64),
+    excluded_documents_json CLOB,
     created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_messages_role_ck
         CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),

@@ -58,6 +58,7 @@ import {
   type SearchAnswerProfileStatus,
   type SearchAnswerProfileUpdateRequest,
   type ConversationCreateBody,
+  type ConversationDetail,
   type ConversationUpdateBody,
   type ParserAdapterSettingsUpdate,
   type ParserAdapterSettingsData,
@@ -1863,9 +1864,16 @@ export const CONVERSATION_STREAMING_POLL_MS = 2_000;
  */
 export function useConversation(id: string | null, options: { pollStreaming?: boolean } = {}) {
   const pollStreaming = options.pollStreaming ?? false;
+  const qc = useQueryClient();
   return useQuery({
     queryKey: queryKeys.conversation(id ?? ""),
-    queryFn: () => api.getConversation(id as string),
+    // 取り直しは今出している分岐のまま（別のタブで分岐を切り替えても、読んでいる会話を入れ替えない。#7236）。
+    queryFn: () =>
+      api.getConversation(
+        id as string,
+        qc.getQueryData<ConversationDetail>(queryKeys.conversation(id as string))
+          ?.messages.findLast((message) => message.role === "USER")?.message_id,
+      ),
     enabled: id != null,
     refetchInterval: (query) =>
       pollStreaming && query.state.data?.messages.some((message) => message.status === "STREAMING")

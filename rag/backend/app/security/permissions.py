@@ -608,6 +608,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("DELETE", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): _any(MENU_CHAT),
+    ("POST", "/chat/conversations/{conversation_id}/branch"): _any(MENU_CHAT),
     # 作成中の回答の再購読と停止（#1175）。
     ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): _any(MENU_CHAT),

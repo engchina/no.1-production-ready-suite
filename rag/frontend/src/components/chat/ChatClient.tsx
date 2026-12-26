@@ -3,6 +3,13 @@ import {
   ApiErrorBanner,
   ChatComposer,
   ChatModelSelect,
+  ChatQuestionActions,
+  focusChatBranchSwitch,
+  isChatQuestionEdit,
+  turnsBeforeRetry,
+  useChatQuestionRetry,
+  type ChatQuestionEdit,
+  type ChatRetryPoint,
   NO_CHAT_MODEL_CHOICE,
   isChatModelChoice,
   useChatModelSelection,
@@ -121,7 +128,7 @@ import {
   useDeleteConversation,
   queryKeys,
 } from "@/lib/queries";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -220,6 +227,10 @@ interface DeliverRequest {
   skippedGuideConditionId?: string;
   /** 資料を選んで送り直す質問の検索の範囲（#6053）。通常の質問は付けない。 */
   fileScope?: FileScopeBody;
+  /** 質問を付ける 1 つ前の質問（`root` は会話の最初。新しい会話は無し。#7236）。 */
+  parentMessageId?: string;
+  /** 過去の質問をやり直しているとき、画面から外す質問（#7236）。 */
+  retry?: ChatRetryPoint;
 }
 
 /**
@@ -604,6 +615,7 @@ function MessageTurn({
   onRetry,
   footer,
   liveAttachments,
+  questionActions,
   readOnly = false,
   testId,
 }: {
@@ -611,6 +623,8 @@ function MessageTurn({
     Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope">>;
   /** 送る前（`start` の前）の質問の添付（#2517）。保存した質問は `user.attachments`。 */
   liveAttachments?: ChatAttachmentItem[];
+  /** 質問の下の操作（編集してやり直す・分岐の切り替え。#7236）。 */
+  questionActions?: ReactNode;
   /** 質問の状態（送信中・失敗・停止。#907）。保存済みの質問は `sent`。 */
   userStatus?: ChatUserMessageStatus;
   /** 回答の後に出す送信の失敗・停止の表示（#907）。 */
@@ -660,6 +674,7 @@ function MessageTurn({
       }
       questionAttachments={user.attachments?.length ? chatAttachmentItems(user.attachments) : liveAttachments}
       attachmentsLabel={t("chat.attachments.list")}
+      questionActions={questionActions}
       testId={testId}
     >
       {/* ファイルを選んだ質問と、資料を選んで送り直した質問の検索の範囲（D-7188・#6053）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
@@ -859,6 +874,7 @@ export function ChatClient() {
       setLiveTurn(null);
       setCreateError(null);
       leaveConversation();
+      retry.leave();
       setActiveId(null);
     },
     errorMessage: (error, fallback) =>
@@ -917,6 +933,28 @@ export function ChatClient() {
     attachments: conversationQuery.data?.messages.flatMap((message) => message.attachments ?? []) ?? [],
     readOnly: conversationQuery.data?.owned === false,
   });
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
+  const [questionEdit, setQuestionEdit] = useWorkspaceState<ChatQuestionEdit | null>(
+    "chat.questionEdit",
+    null,
+    isChatQuestionEdit
+  );
+  const retry = useChatQuestionRetry({
+    edit: questionEdit,
+    setEdit: setQuestionEdit,
+    conversationId: activeId,
+    draft: composer,
+    setDraft: setComposer,
+    modelChoice,
+    setModelChoice,
+    attachments: chatAttachments.sent,
+    composerRef,
+    // 「選んだファイル」も編集の前に戻す。
+    onCancel: (edit) => {
+      if (Array.isArray(edit.previousExtras)) selectedFiles.set(edit.previousExtras as typeof selectedFiles.files);
+    },
+  });
   const outgoingAttachmentsRef = useRef<{ ids: string[]; items: ChatAttachmentItem[] }>({ ids: [], items: [] });
   // 配信で受け取った失敗の「詳細」と保存できなかった記録（回答のメッセージごと）。取り直した会話（保存済みの回答）
   // には無いので、この画面の間は同じ回答に引き継ぐ（#2342）。
@@ -948,7 +986,6 @@ export function ChatClient() {
   const abortRef = useRef<AbortController | null>(null);
   const previousSearchAnswerProfileIdRef = useRef(searchAnswerProfileId);
   const conversationSelectionVersionRef = useRef(0);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   // 検索・回答プロファイルを切り替えたら会話選択と進行中ストリームをリセットする。
   useEffect(() => {
@@ -964,9 +1001,10 @@ export function ChatClient() {
     setLiveTurn(null);
     setFaqChoice(null);
     setClarifyChoice(null);
+    setQuestionEdit(null);
     setCreateError(null);
     cancelRename();
-  }, [searchAnswerProfileId, setActiveId, setModelChoice, setFaqChoice, setClarifyChoice, cancelRename]);
+  }, [searchAnswerProfileId, setActiveId, setModelChoice, setFaqChoice, setClarifyChoice, setQuestionEdit, cancelRename]);
 
   // 会話の欄の自動スクロール（3 製品共通の useChatAutoScroll。#1161）。末尾を見ている間は新しいメッセージ・受信中の回答に
   // 合わせて末尾へ追い、上を読んでいる間は引き戻さず「最新へ」を出す。会話を開いたら末尾から読み始める。
@@ -1048,7 +1086,7 @@ export function ChatClient() {
     try {
       // 取り直せなかったときに会話の欄を「読み込めませんでした」にしない（下の理由と「再送信」を出す）よう、
       // キャッシュの取得ではなく直接取り、取れたときだけキャッシュに入れる。
-      const detail = await api.getConversation(conversationId);
+      const detail = await api.getConversation(conversationId, userMessageId);
       queryClient.setQueryData(queryKeys.conversation(conversationId), detail);
       saved = detail.messages.some((message) => message.message_id === userMessageId);
     } catch {
@@ -1076,13 +1114,67 @@ export function ChatClient() {
 
   // 送信中・停止した質問は、保存済みの会話の同じ質問を出さない（画面が決めた id で `start` の前から除く。#1175）。
   const liveUserMessageId = liveTurn ? (liveTurn.user?.message_id ?? liveTurn.clientMessageId) : undefined;
+  // 過去の質問をやり直している間は、その質問とその後の往復を外す（#7236）。
+  const retryPoint = (liveTurn?.request ?? faqChoice ?? clarifyChoice)?.retry;
   const turns = useMemo(
     () =>
-      buildTurns(persistedMessages).filter(
-        (turn) => turn.user.message_id !== liveUserMessageId
-      ),
-    [persistedMessages, liveUserMessageId]
+      turnsBeforeRetry(
+        buildTurns(persistedMessages),
+        retryPoint?.turnId,
+        (turn) => turn.user.message_id
+      ).filter((turn) => turn.user.message_id !== liveUserMessageId),
+    [persistedMessages, liveUserMessageId, retryPoint?.turnId]
   );
+  const lastTurnId = turns.length ? turns[turns.length - 1].user.message_id : null;
+
+  /** 次に送る質問を付ける所（編集した質問の前か、画面に出している最後の質問の後。#7236）。 */
+  function branchPoint(): Pick<DeliverRequest, "parentMessageId" | "retry"> {
+    // 保存されなかったやり直しの後に書いた質問は、やり直しと同じ所に付ける（元の続きを戻さない）。
+    const point = retry.edit ?? (liveTurn?.user ? undefined : liveTurn?.request.retry);
+    if (point) {
+      return {
+        parentMessageId: point.parentId ?? "root",
+        retry: { turnId: point.turnId, parentId: point.parentId },
+      };
+    }
+    return { parentMessageId: liveTurn?.user?.message_id ?? lastTurnId ?? undefined };
+  }
+
+  /** 質問（`turnId`）を通る分岐を出す。持ち主が切り替えたときだけ、会話で最後に使った分岐として残す。 */
+  const branchSwitch = useMutation({
+    mutationFn: ({ conversationId, turnId, save }: { conversationId: string; turnId: string; save: boolean }) =>
+      save
+        ? api.selectConversationBranch(conversationId, turnId)
+        : api.getConversation(conversationId, turnId),
+    onSuccess: async (detail, { conversationId, turnId, save }) => {
+      // 前の分岐の取り直しの応答で、切り替えた表示を戻さない。
+      await queryClient.cancelQueries({ queryKey: queryKeys.conversation(conversationId) });
+      queryClient.setQueryData(queryKeys.conversation(conversationId), detail);
+      if (save) focusChatBranchSwitch(turnId);
+    },
+  });
+
+  function switchBranch(turnId: string) {
+    if (!activeId || branchSwitch.isPending) return;
+    // 会話の切り替えと同じ扱い（作成中の回答は、サーバー側で最後まで作る）。
+    cancelSending();
+    setLiveTurn(null);
+    leaveConversation();
+    retry.leave();
+    branchSwitch.mutate({ conversationId: activeId, turnId, save: !readOnly });
+  }
+
+  // フィードバックなどから開いた回答が、今の分岐に無ければ、その回答の分岐を出す（#7236）。
+  const linkedMessageId = location.hash.startsWith("#message-") ? decodeURIComponent(location.hash.slice(9)) : "";
+  const openedLinkRef = useRef("");
+  const showBranch = branchSwitch.mutate;
+  useEffect(() => {
+    if (!activeId || !linkedMessageId || !persistedMessages.length) return;
+    if (activeId !== urlConversationId || openedLinkRef.current === linkedMessageId) return;
+    openedLinkRef.current = linkedMessageId;
+    if (persistedMessages.some((message) => message.message_id === linkedMessageId)) return;
+    showBranch({ conversationId: activeId, turnId: linkedMessageId, save: false });
+  }, [activeId, urlConversationId, linkedMessageId, persistedMessages, showBranch]);
   // 保存済みの作成中の回答がある質問（再読込の後・配信を購読し直せなかったとき。#1175）。完了まで送信を止め、
   // 送信のボタンは「停止」（取消の API）にする。
   const savedStreamingUserId =
@@ -1124,6 +1216,7 @@ export function ChatClient() {
     setLiveTurn(null);
     setCreateError(null);
     leaveConversation();
+    retry.leave();
     setActiveId(id);
   }
 
@@ -1152,6 +1245,7 @@ export function ChatClient() {
       }
       // 開いている会話が空（質問をまだ送っていない）なら、同じ会話を初めの状態に戻す。
       leaveConversation();
+      retry.leave();
       selectConversation(emptyConversation.id);
       focusComposer();
       return;
@@ -1170,6 +1264,7 @@ export function ChatClient() {
       setConversationOffset(0);
       activeIdRef.current = created.id;
       leaveConversation();
+      retry.leave();
       setActiveId(created.id);
       focusComposer();
     } catch (error) {
@@ -1268,8 +1363,10 @@ export function ChatClient() {
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。同じ質問の送り直しは添付を付けない。
     outgoingAttachmentsRef.current =
       retryContent === undefined ? chatAttachments.take() : { ids: [], items: [] };
+    const branch = branchPoint();
     if (retryContent === undefined) setComposer("");
-    setLiveTurn(newLiveTurn(withSelectedFiles(content)));
+    retry.sent();
+    setLiveTurn(newLiveTurn({ ...withSelectedFiles(content), ...branch }));
     // 送った質問は会話の欄の末尾に出す。上を読んでいても末尾へ戻る（messaging.md §11.1）。
     autoScroll.scrollToLatest();
     // Q&A の照会は会話の履歴で補完した質問で行うので、先に会話を確定する（#5107）。
@@ -1277,13 +1374,19 @@ export function ChatClient() {
     if (!conversationId || controller.signal.aborted) return;
     // ファイルを選んだ質問は、その中の原文から答える（登録済み Q&A の候補を出さない）。
     if (selectedFiles.files.length) {
-      await clarifyOrDeliver(content, controller);
+      await clarifyOrDeliver(content, controller, branch);
       return;
     }
     let suggestions: ApprovedFaqSuggestionData[] = [];
     let questionContextToken: string | undefined;
     try {
-      const found = await api.suggestApprovedFaq(searchAnswerProfileId, content, conversationId);
+      const found = await api.suggestApprovedFaq(
+        searchAnswerProfileId,
+        content,
+        conversationId,
+        undefined,
+        branch.parentMessageId
+      );
       suggestions = found.suggestions ?? [];
       questionContextToken = found.question_context_token ?? undefined;
     } catch {
@@ -1293,29 +1396,30 @@ export function ChatClient() {
     if (suggestions.length > 0) {
       // 選ぶまで送らない。質問は Q&A の選択と一緒に同じ位置へ出す。
       setLiveTurn(null);
-      setFaqChoice({ content, retryContent, suggestions, questionContextToken });
+      setFaqChoice({ content, retryContent, suggestions, questionContextToken, ...branch });
       releaseController(controller);
       return;
     }
-    await clarifyOrDeliver(content, controller, undefined, questionContextToken);
+    await clarifyOrDeliver(content, controller, branch, undefined, questionContextToken);
   }
 
   /** Q&A の選択を確定して送る（`faqId` が無ければ「どれでもない」）。 */
   function chooseFaq(faqId?: string) {
     if (!faqChoice) return;
-    const { content, retryContent, questionContextToken } = faqChoice;
+    const { content, retryContent, questionContextToken, parentMessageId, retry: retryFrom } = faqChoice;
+    const branch = { parentMessageId, retry: retryFrom };
     setFaqChoice(null);
     setSending(true);
     // Q&A を選ぶと backend は Q&A の回答をそのまま返す（資料を検索しない）ので、確認の質問は「どれでもない」の
     // ときだけ出す（#717・#5107）。
     if (faqId) {
-      void deliver({ content, approvedFaqId: faqId, questionContextToken });
+      void deliver({ content, approvedFaqId: faqId, questionContextToken, ...branch });
       return;
     }
     const controller = new AbortController();
     abortRef.current = controller;
-    setLiveTurn(newLiveTurn(withSelectedFiles(content)));
-    void clarifyOrDeliver(content, controller, retryContent, questionContextToken);
+    setLiveTurn(newLiveTurn({ ...withSelectedFiles(content), ...branch }));
+    void clarifyOrDeliver(content, controller, branch, retryContent, questionContextToken);
   }
 
   /** 会話を確定する。作れなかったときは送った質問を失敗にして null（#907）。 */
@@ -1355,6 +1459,7 @@ export function ChatClient() {
   async function clarifyOrDeliver(
     content: string,
     controller: AbortController,
+    branch: Pick<DeliverRequest, "parentMessageId" | "retry">,
     retryContent?: string,
     preparedToken?: string,
   ) {
@@ -1363,7 +1468,7 @@ export function ChatClient() {
     if (!conversationId || controller.signal.aborted) return;
     if (selectedFiles.files.length) {
       // ファイルを選んだ質問には業務ガイドを当てないので、確認の質問も出さない（D-7188）。
-      await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken }, controller);
+      await deliver({ ...withSelectedFiles(content), questionContextToken: preparedToken, ...branch }, controller);
       return;
     }
     let suggestion: ClarificationSuggestionData | null = null;
@@ -1374,6 +1479,7 @@ export function ChatClient() {
         content,
         conversationId,
         preparedToken,
+        branch.parentMessageId,
       );
       suggestion = prepared.suggestion ?? null;
       questionContextToken = prepared.question_context_token ?? preparedToken;
@@ -1383,23 +1489,24 @@ export function ChatClient() {
     if (controller.signal.aborted) return;
     if (suggestion) {
       setLiveTurn(null);
-      setClarifyChoice({ content, retryContent, suggestion, questionContextToken });
+      setClarifyChoice({ content, retryContent, suggestion, questionContextToken, ...branch });
       releaseController(controller);
       return;
     }
-    await deliver({ ...withSelectedFiles(content), questionContextToken }, controller);
+    await deliver({ ...withSelectedFiles(content), questionContextToken, ...branch }, controller);
   }
 
   /** 確認の答えを確定して送る（`answer` が無ければ「確認せずに回答」。前提を示して回答する。#1839）。 */
   function chooseClarification(answer?: GuideConditionAnswer) {
     if (!clarifyChoice) return;
-    const { content, suggestion, questionContextToken } = clarifyChoice;
+    const { content, suggestion, questionContextToken, parentMessageId, retry: retryFrom } = clarifyChoice;
+    const request = { ...withSelectedFiles(content), questionContextToken, parentMessageId, retry: retryFrom };
     setClarifyChoice(null);
     setSending(true);
     void deliver(
       answer
-        ? { ...withSelectedFiles(content), clarification: answer, questionContextToken }
-        : { ...withSelectedFiles(content), skippedGuideConditionId: suggestion.guide_condition_id, questionContextToken }
+        ? { ...request, clarification: answer }
+        : { ...request, skippedGuideConditionId: suggestion.guide_condition_id }
     );
   }
 
@@ -1437,7 +1544,13 @@ export function ChatClient() {
     setSending(true);
     setCreateError(null);
     outgoingAttachmentsRef.current = { ids: [], items: [] };
-    const request: DeliverRequest = { content, fileScope };
+    // 資料を選んだ送り直しは、編集の途中でも、画面に出している会話の末尾に足す（D-6053）。
+    const request: DeliverRequest = {
+      content,
+      fileScope,
+      parentMessageId: liveTurn?.user?.message_id ?? lastTurnId ?? undefined,
+    };
+    retry.leave();
     setLiveTurn(newLiveTurn(request));
     autoScroll.scrollToLatest();
     void deliver(request, controller);
@@ -1446,11 +1559,30 @@ export function ChatClient() {
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
   async function restoreExcluded(documentIds: string[]) {
     if (!activeId) return {};
-    const remaining = await api.restoreExcludedDocuments(activeId, documentIds);
+    const remaining = await api.restoreExcludedDocuments(activeId, documentIds, lastTurnId ?? undefined);
     queryClient.setQueryData<ConversationDetail>(queryKeys.conversation(activeId), (current) =>
       current ? { ...current, excluded_documents: remaining } : current
     );
     return Object.fromEntries(remaining.map((item) => [item.document_id, item.file_name]));
+  }
+
+  /** 過去の質問を入力欄に戻す。選んだファイルも元の質問のものにする（#7236）。 */
+  function editQuestion(user: ChatMessage) {
+    const index = turns.findIndex((turn) => turn.user.message_id === user.message_id);
+    const scope = user.file_scope?.method === "only" ? (user.file_scope.selected_documents ?? []) : null;
+    // 会話の添付は検索の画面で選べないので、共有の選択には入れない。
+    const files = (scope ?? []).filter((file) => !file.document_id.startsWith("attachment:"));
+    retry.start({
+      turnId: user.message_id,
+      parentId: index > 0 ? turns[index - 1].user.message_id : null,
+      question: user.content,
+      attachments: user.attachments,
+      modelId: user.model,
+      // 今は見られない資料の名前は出さない。
+      notes: scope && !scope.length ? [t("chat.retry.filesUnavailable")] : [],
+      previousExtras: selectedFiles.files,
+    });
+    selectedFiles.set(files.map((file) => ({ id: file.document_id, name: file.file_name || null })));
   }
 
   /** 送信できなかった質問を、もう一度送る（類似問・確認は聞き直さない。#907）。 */
@@ -1463,8 +1595,12 @@ export function ChatClient() {
     // 「選んだファイル」は、いま入力欄の上に出ている選択で送る（見られなくなったファイルを外して送り直せる）。
     // 回答の下で資料を選んだ送り直しは、その範囲のまま。
     const { fileScope, ...rest } = liveTurn.request;
-    const request = fileScope && !fileScope.source_trace_id
-      ? { ...rest, ...withSelectedFiles(rest.content) } : liveTurn.request;
+    const request: DeliverRequest = {
+      ...(fileScope && !fileScope.source_trace_id
+        ? { ...rest, ...withSelectedFiles(rest.content) } : liveTurn.request),
+      // 質問が保存された後の失敗は、その質問の後に続ける（失敗した往復も会話に残す）。
+      ...(liveTurn.user ? { parentMessageId: liveTurn.user.message_id, retry: undefined } : {}),
+    };
     setLiveTurn({
       ...liveTurn,
       request,
@@ -1485,6 +1621,7 @@ export function ChatClient() {
       skippedGuideConditionId,
       questionContextToken,
       fileScope,
+      parentMessageId,
     } = request;
     const controller = existingController ?? new AbortController();
     abortRef.current = controller;
@@ -1511,6 +1648,17 @@ export function ChatClient() {
         outgoingAttachmentsRef.current = { ids: [], items: [] };
         // 送った会話は一覧の先頭へ移るので、1 ページ目に戻して選択中の行を見せる（#403）。
         setConversationOffset(0);
+        // 取り直しで、やり直す前の分岐に戻さない。やり直した質問とその後を外し、保存した質問で終わる会話にする（#7236）。
+        queryClient.setQueryData<ConversationDetail>(
+          queryKeys.conversation(user_message.conversation_id),
+          (current) => {
+            if (!current) return current;
+            const retried = request.retry?.turnId;
+            const index = retried ? current.messages.findIndex((message) => message.message_id === retried) : -1;
+            const kept = index < 0 ? current.messages : current.messages.slice(0, index);
+            return { ...current, messages: [...kept, user_message] };
+          }
+        );
         void queryClient.invalidateQueries({ queryKey: ["conversations"] });
         // 仮の質問を保存済みの質問に置き換える（取り直した会話の同じ質問は turns から除く）。
         // 経過時間は送信した時刻から数え続ける。
@@ -1611,6 +1759,7 @@ export function ChatClient() {
         model_ids: modelSelection.modelId ? [modelSelection.modelId] : [],
         client_message_id: clientMessageId,
         ...(fileScope ? { file_scope: fileScope } : {}),
+        ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
         ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         ...(approvedFaqId ? { approved_faq_id: approvedFaqId } : {}),
         ...(clarification ? { clarification } : {}),
@@ -1749,7 +1898,6 @@ export function ChatClient() {
         },
       }))
     : [];
-  const lastTurnId = turns.length ? turns[turns.length - 1].user.message_id : null;
 
   // 会話の履歴に出す期間（最後の更新が直近 N 日。3 製品共通の文言。#2340）。
   const historyWindow = chatHistoryWindowLabels(conversationsData?.history_days);
@@ -1950,8 +2098,11 @@ export function ChatClient() {
                   id="chat-composer"
                   // 会話で外している資料（#6053）。新しく打つ質問にも使わないので、送る前に分かる場所に出す。
                   notices={
+                    <>
+                    <CombinedBanner items={[retry.notice]} />
                     <ExcludedSources
-                      items={excludedDocuments.map((item) => ({ id: item.document_id, name: item.file_name }))}
+                      // 編集している間は、編集する質問より後で外した資料を出さない（送ると、その分岐の値が出る。#7236）。
+                      items={(retry.edit ? [] : excludedDocuments).map((item) => ({ id: item.document_id, name: item.file_name }))}
                       labels={{
                         notice: t("fileReview.excludedNotice", { count: excludedDocuments.length }),
                         open: t("fileReview.excludedOpen"),
@@ -1971,6 +2122,7 @@ export function ChatClient() {
                       }}
                       testId="chat-excluded-sources"
                     />
+                    </>
                   }
                   options={
                     <>
@@ -2080,6 +2232,25 @@ export function ChatClient() {
                     user={turn.user}
                     searchAnswerProfileId={searchAnswerProfileId ?? ""}
                     readOnly={readOnly}
+                    questionActions={
+                      <ChatQuestionActions
+                        turnId={turn.user.message_id}
+                        onEdit={readOnly ? undefined : () => editQuestion(turn.user)}
+                        editDisabled={answerInProgress || pendingChoice || branchSwitch.isPending}
+                        previousId={turn.user.previous_branch_id}
+                        nextId={turn.user.next_branch_id}
+                        onSwitch={switchBranch}
+                        switchDisabled={branchSwitch.isPending}
+                        error={
+                          branchSwitch.error &&
+                          [turn.user.previous_branch_id, turn.user.next_branch_id].includes(
+                            branchSwitch.variables?.turnId
+                          ) ? (
+                            <ApiErrorBanner error={branchSwitch.error} fallback={t("chat.messages.error")} />
+                          ) : null
+                        }
+                      />
+                    }
                     onRetry={
                       // 最新の質問の失敗（時間切れなど）だけ、同じ質問をもう一度送れる（#375）。他の利用者の会話では出さない。
                       !readOnly &&
@@ -2222,7 +2393,7 @@ export function ChatClient() {
   );
 }
 
-interface FaqChoice {
+interface FaqChoice extends Pick<DeliverRequest, "parentMessageId" | "retry"> {
   content: string;
   retryContent?: string;
   suggestions: ApprovedFaqSuggestionData[];
@@ -2252,7 +2423,7 @@ function isFaqChoice(value: unknown): value is FaqChoice | null {
   );
 }
 
-interface ClarifyChoice {
+interface ClarifyChoice extends Pick<DeliverRequest, "parentMessageId" | "retry"> {
   content: string;
   questionContextToken?: string;
   retryContent?: string;

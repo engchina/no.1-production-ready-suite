@@ -391,8 +391,7 @@ async def test_off_ignores_a_previous_guide_confirmation(
     )
     prepared = await chat_route._prepare_chat_turn(
         cast(Any, oracle),
-        conversation.id,
-        "bv-1",
+        conversation,
         ChatMessageRequest.model_validate({"content": "合成の質問", **answer}),
         get_settings().model_copy(update={"rag_history_rewrite_enabled": False}),
     )

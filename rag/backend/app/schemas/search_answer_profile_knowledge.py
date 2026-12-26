@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-from app.schemas.common import JsonValue
+from app.schemas.common import ChatBranchRequest, JsonValue
 
 
 class ApprovedFaqRecordData(BaseModel):
@@ -67,7 +67,7 @@ class ApprovedFaqImportPreviewData(BaseModel):
     rows: list[ApprovedFaqImportRowData] = Field(default_factory=list)
 
 
-class ApprovedFaqSuggestRequest(BaseModel):
+class ApprovedFaqSuggestRequest(ChatBranchRequest):
     query: str = Field(min_length=1, max_length=8000)
     # チャットの会話(#5107)。渡すと、質問を会話の履歴で補完してから照合し、補完の token を返す。
     conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -162,7 +162,7 @@ class GuideConditionClarification(BaseModel):
         return self
 
 
-class ClarificationSuggestRequest(BaseModel):
+class ClarificationSuggestRequest(ChatBranchRequest):
     query: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
     # FAQ の候補の照会が返した補完の token(#5107)。渡すと補完を呼び直さない。

@@ -1657,6 +1657,13 @@ END;
             ),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261226_7236_chat_branches",
+            table_name="rag_messages",
+            sql=chat_branches_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2548,6 +2555,31 @@ BEGIN
     END IF;
 END;
 /"""
+
+
+def chat_branches_migration_sql() -> str:
+    """チャットの質問のやり直しの分岐の列を無ければ足す（#7236）。
+
+    質問の親（rag_messages.parent_message_id）・質問の後に外している資料
+    （rag_messages.excluded_documents_json）・会話で最後に使った分岐の末端
+    （rag_conversations.active_message_id）。列を足すだけでデータは変えない。この機能より前の会話は
+    すべて NULL で、1 本の並びとして読む。JSON の文字列を CLOB で持つ（#1193）。
+    """
+    columns = (
+        ("RAG_MESSAGES", "PARENT_MESSAGE_ID", "VARCHAR2(64)"),
+        ("RAG_MESSAGES", "EXCLUDED_DOCUMENTS_JSON", "CLOB"),
+        ("RAG_CONVERSATIONS", "ACTIVE_MESSAGE_ID", "VARCHAR2(64)"),
+    )
+    steps = "\n".join(
+        f"""    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = '{table}' AND column_name = '{column}';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE {table.lower()} ADD ({column.lower()} {data_type})';
+    END IF;"""
+        for table, column, data_type in columns
+    )
+    return f"DECLARE\n    v_count NUMBER;\nBEGIN\n{steps}\nEND;\n/"
 
 
 def drop_answer_review_state_migration_sql() -> str:

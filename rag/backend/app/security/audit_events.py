@@ -51,6 +51,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): operation(
         _CHAT, "外した資料を戻す"
     ),
+    # 表示する分岐を選ぶだけ（質問・回答は変えない）。
+    ("POST", "/chat/conversations/{conversation_id}/branch"): NOT_RECORDED,
     ("POST", "/chat/conversations/{conversation_id}/messages/stream"): operation(
         _CHAT, "質問を送信"
     ),

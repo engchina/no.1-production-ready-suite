@@ -453,7 +453,8 @@ function RunDetailView({ run }: { run: RunDetail }) {
       ? `${APP_ROUTES.chat}?${new URLSearchParams({
           search_answer_profile_id: run.search_answer_profile_id,
           conversation_id: run.conversation_id,
-        }).toString()}`
+          // やり直した質問の実行は、その質問の分岐を開く（#7236）。
+        }).toString()}${run.message_id ? `#message-${encodeURIComponent(run.message_id)}` : ""}`
       : null;
   // 「RAG 検索で開く」（#3309）: 本人の RAG 検索の実行を、質問と条件を入れて RAG 検索の画面に開く（検索はしない）。
   const searchHref = runSearchHref(run, { canOpenSearch: hasPermission(MENU_PERMISSIONS.search) });

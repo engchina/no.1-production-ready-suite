@@ -517,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 219
+    assert len(statements) == 220
     assert all(
         statement.startswith(
             (
@@ -717,6 +717,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261226_7229_simple_support_guides",
         "20261226_7253_unpublish_archived_guides",
         "20261226_7232_retire_rag_audit_tables",
+        "20261226_7236_chat_branches",
     ]
 
 

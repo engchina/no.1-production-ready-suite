@@ -268,6 +268,7 @@ async def suggest_search_answer_profile_approved_faq(
                     search_answer_profile_id,
                     question,
                     profile_settings,
+                    parent_message_id=request.parent_message_id,
                     force_token=True,
                     prechecked=checked,
                 )
@@ -367,6 +368,7 @@ async def post_clarification_suggest(
             search_answer_profile_id,
             checked.sanitized_text,
             settings,
+            parent_message_id=request.parent_message_id,
             token=request.question_context_token,
             force_token=True,
             prechecked=checked,
