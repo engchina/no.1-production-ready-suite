@@ -416,6 +416,11 @@ async def batch_upload_documents(
     enforce_rate_limit("upload", http_request)
     if not files:
         raise HTTPException(status_code=400, detail="アップロード対象ファイルを選択してください。")
+    # 上限で断る要求も、何を送ろうとしたかを監査ログに残す（#7288）。
+    set_audit_target(
+        name=f"{len(files)} 件: "
+        + "、".join(_safe_display_filename(file.filename) for file in files)
+    )
     settings = get_settings()
     if len(files) > settings.max_upload_files:
         raise HTTPException(
@@ -425,10 +430,6 @@ async def batch_upload_documents(
     # 1 ファイルの上限と同じ値を、一度に送る合計にも使う（#7275）。
     if sum(_upload_file_size_hint(file) or 0 for file in files) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="ファイルの合計サイズが上限を超えています。")
-    set_audit_target(
-        name=f"{len(files)} 件: "
-        + "、".join(_safe_display_filename(file.filename) for file in files)
-    )
     parsed_classification = _parse_upload_classification(classification)
     items: list[UploadResult] = []
     failed_items: list[BatchUploadFailedItem] = []

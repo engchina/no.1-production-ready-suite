@@ -45,6 +45,8 @@
     --color-accent-subtle:    Canvas;
 
     --color-focus-ring: CanvasText;
+    /* グラフは模様・印・番号で見分ける（colors-graph.css。#7267）。 */
+    --color-chart-1: CanvasText; --color-chart-2: CanvasText; --color-chart-3: CanvasText; --color-chart-4: CanvasText; --color-chart-5: CanvasText; --color-chart-6: CanvasText; --color-chart-7: CanvasText; --color-chart-8: CanvasText;
     --scrim: Canvas;
     /* 透過色は使えない。アーク（CanvasText / LinkText）と区別できるシステム色にする。 */
     --color-spinner-track: GrayText;

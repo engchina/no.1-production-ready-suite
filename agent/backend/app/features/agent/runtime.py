@@ -122,6 +122,7 @@ from app.features.agent.run_budget import RUN_BUDGET_METADATA_KEY
 from app.features.agent.run_claim import RunClaim
 from app.features.agent.skills import (
     COMMAND_RUN_SKILL_ID,
+    DATA_ANALYSIS_SKILL_ID,
     DEEP_RESEARCH_SKILL_ID,
     DOCUMENT_REVIEW_SKILL_ID,
     DOCX_CREATE_SKILL_ID,
@@ -140,6 +141,7 @@ from app.features.agent.skills import (
     skill_registry,
 )
 from app.features.agent.support_task import (
+    SANDBOX_RUN,
     SUPPORT_TASK_KIND,
     SUPPORT_TASK_NAME,
     abandoned_run_consumption,
@@ -3709,10 +3711,10 @@ class AgentRuntimeRepository:
                 )
             if result.success:
                 step.status = StepStatus.COMPLETED
-                if mcp_base_tool_name(call_name) in {
-                    "nl2sql_query",
-                    "nl2sql_get_job",
-                } and isinstance(result.output, dict):
+                if (
+                    mcp_base_tool_name(call_name) in {"nl2sql_query", "nl2sql_get_job"}
+                    or call_name == SANDBOX_RUN
+                ) and isinstance(result.output, dict):
                     register_data_result(run.metadata, step.id, result.output)
                 profile = self._agents.get(run.agent_id)
                 if (
@@ -6890,8 +6892,8 @@ def _builtin_agents() -> list[AgentProfile]:
     RAG だけの Agent は RAG の回答をそのまま返し（スキルの宣言）、データつきの Agent はモデルが
     RAG の回答と業務データの値を合わせる。回答の書き方は RAG の検索・回答プロファイルが決める。
     ファイル作成アシスタント（#5837・#5867）はファイルを作るスキルだけを持つ（内容は会話と添付から。
-    MCP 接続を使わない）。調査・分析アシスタント（#7265）は、資料の調査・添付のレビュー・計算・
-    ファイルの作成を 1 つの依頼で続けられるように、そのスキルをまとめて持つ。
+    MCP 接続を使わない）。調査・分析アシスタント（#7265・#7267）は、資料の調査・添付のレビュー・
+    集計・ファイルの作成を 1 つの依頼で続けられるように、そのスキルをまとめて持つ。
     データの範囲はどれも空（利用者が使えるすべてのプロファイルから選ぶ）。
     """
     return [
@@ -6972,14 +6974,16 @@ def _builtin_agents() -> list[AgentProfile]:
             name="調査・分析アシスタント",
             description=(
                 "社内の資料を問いに分けて繰り返し調べ、添付した資料を観点に沿ってレビューし、"
-                "結果を Word・Excel などのファイルにもする業務 Agent。業務データの照会はしない。"
+                "添付の Excel・CSV を集計して表とグラフで示し、結果を Word・Excel などのファイルに"
+                "もする業務 Agent。業務データの照会はしない。"
             ),
             instructions=(
                 "## Step 1: 依頼に合う手順を選ぶ\n"
                 "依頼を読み、使うスキルの手順を決める。\n"
                 "- 社内の資料を調べる依頼は、深い調査の手順で答える。\n"
                 "- 添付した資料の誤り・抜け・改善案を求める依頼は、資料レビューの手順で答える。\n"
-                "- 計算・集計は、コマンドの実行で求める。\n"
+                "- 添付した Excel・CSV の集計・分析は、データ分析の手順で答える。\n"
+                "- ほかの計算は、コマンドの実行で求める。\n"
                 "- 1 つの依頼に複数の作業があれば、前の結果を使う順に進め、最後に 1 つの回答に"
                 "まとめる。\n"
                 "- ファイルは、利用者が求めたときだけ作る。"
@@ -6987,6 +6991,7 @@ def _builtin_agents() -> list[AgentProfile]:
             skill_ids=[
                 DEEP_RESEARCH_SKILL_ID,
                 DOCUMENT_REVIEW_SKILL_ID,
+                DATA_ANALYSIS_SKILL_ID,
                 COMMAND_RUN_SKILL_ID,
                 *_FILE_CREATE_SKILL_IDS,
             ],
