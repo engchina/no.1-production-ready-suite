@@ -161,7 +161,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
     _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
-    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _permission(
         MENU_PERSONAL_DOCUMENTS,
         _GROUP_USE,
@@ -170,6 +169,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "自分のチャットと RAG 検索で使えます（共通の資料は変えられません。他の利用者の資料は"
         "見られず、すべての利用者の分の表示と削除ができるのは SYSTEM_ADMIN だけ）。",
     ),
+    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _permission(
         MENU_HISTORY,
         _GROUP_USE,
@@ -494,8 +494,10 @@ PERSONAL_DOCUMENT_USE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/search/stream"),
         ("POST", "/chat/conversations/{conversation_id}/messages/stream"),
         ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"),
-        # 業務 Agent と外部のクライアント（データの範囲を決めた業務 Agent では使わない）。
+        # 業務 Agent と外部のクライアント（データの範囲を決めた業務 Agent では使わない）。`GET` は
+        # `rag_get_document_file` の URL（署名の利用者の範囲で、原本を渡す。#7268）。
         ("POST", "/mcp"),
+        ("GET", "/mcp"),
     }
 )
 # 2. 見る: 1 件の文書・保存した回答の根拠。本人の資料と、system_admin には全員の資料。

@@ -53,6 +53,7 @@ _OPENAPI_GROUP = pytest.mark.xdist_group("rag-openapi")
 USED = [
     "POST /chat/conversations/{conversation_id}/excluded-documents/restore",
     "POST /chat/conversations/{conversation_id}/messages/stream",
+    "GET /mcp",
     "POST /mcp",
     "POST /personal-documents",
     "GET /personal-documents/usage",
@@ -408,6 +409,8 @@ UNSCOPED_SQL = [
     "clients/oracle.py:_DOCUMENT_LIST_STATUS_SQL",
     "clients/oracle.py:_DOCUMENT_LIST_UPDATED_AT_SQL",
     "clients/oracle.py:_DUPLICATE_HAS_OWN_INDEX_SQL",
+    "clients/oracle.py:_direct_membership_sql",
+    "clients/oracle.py:_superseded_source_sql",
     "clients/oracle.py:_NATIVE_SCOPE_JOINS",
     "clients/oracle.py:_extraction_field_where",
     "clients/oracle.py:_language_pack_status_sql",
@@ -516,7 +519,7 @@ def test_every_route_that_reads_documents_is_classified() -> None:
         for path, methods in app.openapi()["paths"].items()
         if path.startswith("/api")
         for method in methods
-    } | {"POST /mcp"}
+    } | {"GET /mcp", "POST /mcp"}
     reading = {item for item in routes if _READS_DOCUMENTS.search(item.split(" ", 1)[1])}
     listed = [*USED, *VIEWED, *HIDDEN]
     assert len(listed) == len(set(listed))

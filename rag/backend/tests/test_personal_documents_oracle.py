@@ -16,6 +16,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pr_system_settings.audit_log.records import AuditLogEntry
+from pr_system_settings.audit_log.writer import AuditLog
 from pr_system_settings.auth.service_token import issue_service_token
 
 from app.api.routes import search as search_routes
@@ -30,6 +32,8 @@ from app.main import app
 from app.mcp import tools as mcp_tools
 from app.mcp.tools import _caller_registered_personal_documents
 from app.rag import evaluation_run_cli
+from app.rag.document_file_url import issue_document_file_token
+from app.rag.personal_documents import PERSONAL_DOCUMENT_LABEL
 from app.rag.request_context import (
     NO_PERSONAL_SCOPE,
     AuditRequestContext,
@@ -41,8 +45,12 @@ from app.rag.request_context import (
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.document import IngestionJob, IngestionJobPhase, IngestionJobStatus
 from app.security import dependencies as security_dependencies
-from app.security.permissions import ALL_PERMISSION_CODES
-from tests.security_support import enable_production_auth, login
+from app.security.permissions import (
+    ALL_PERMISSION_CODES,
+    MENU_CHAT,
+    MENU_PERSONAL_DOCUMENTS,
+)
+from tests.security_support import ProductionAuth, enable_production_auth, login
 from tests.support import AsgiTestClient
 from tests.test_answer_scope_oracle import _chunk, _index_document, _indexed_document
 from tests.test_mcp_api import SECRET
@@ -66,6 +74,7 @@ class World:
     personal: str
     recipe: str
     chunk: str
+    auth: ProductionAuth
 
     @property
     def name(self) -> str:
@@ -163,7 +172,7 @@ def world(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         uuids[who], headers[who] = user.user_uuid, login(client, who)
     admin = auth.create_user("admin", system_admin=True)
     uuids["admin"], headers["admin"] = admin.user_uuid, login(client, "admin")
-    made = World(token, headers, uuids, base, profile, shared, "", "", "")
+    made = World(token, headers, uuids, base, profile, shared, "", "", "", auth)
     response = _upload(headers["owner"], made.name, made.body)
     assert response.status_code == 200, response.text
     data = response.json()["data"]
@@ -332,13 +341,14 @@ def _mcp(
     name: str,
     arguments: dict[str, Any],
     profile_ids: list[str] | None = None,
+    claims: dict[str, str] | None = None,
 ) -> str:
     token = issue_service_token(
         SECRET,
         subject=world.uuids[who],
         audience="rag",
         issuer="agent",
-        claims={"run_id": "r", "agent_id": "a"},
+        claims={"run_id": "r", "agent_id": "a", **(claims or {})},
         profile_ids=profile_ids,
     )
     headers = {"Authorization": f"Bearer {token}"}
@@ -390,6 +400,112 @@ def test_mcp_uses_only_the_callers_personal_documents(world: World) -> None:
     assert not world.leaked(scoped)
     assert world.body not in _mcp(world, "owner", "rag_read_source", source, [scope])
     assert world.leaked(_mcp(world, "owner", "rag_search", question))
+
+
+def _tool(
+    world: World,
+    who: str,
+    name: str,
+    arguments: dict[str, Any],
+    profile_ids: list[str] | None = None,
+    claims: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    text = _mcp(world, who, name, arguments, profile_ids, claims)
+    content: dict[str, Any] = json.loads(text)["result"]["structuredContent"]
+    return content
+
+
+def test_named_search_and_original_file_are_only_for_the_owner(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """名前で探す・Excel や CSV の原本を取る（#7268）。Agent が Sandbox に渡す経路。"""
+    entries: list[AuditLogEntry] = []
+    monkeypatch.setattr(AuditLog, "record", lambda _self, entry: entries.append(entry))
+    # 共通のナレッジベースを 1 つだけ使える利用者（`owner` は全部のナレッジベースを使える）。
+    limited = world.auth.user_with_permissions(
+        "limited",
+        [MENU_CHAT, MENU_PERSONAL_DOCUMENTS],
+        knowledge_base_ids=[world.base],
+        search_answer_profile_ids=[world.profile],
+    )
+    world.uuids["limited"], world.headers["limited"] = limited.user_uuid, login(client, "limited")
+    files: dict[str, str] = {}
+    for who in ("owner", "limited"):
+        name = f"table-{who}-{world.token}.csv"
+        sent = _upload(world.headers[who], name, f"部門,売上\n{who},1\n")
+        assert sent.status_code == 200, sent.text
+        files[who] = sent.json()["data"]["items"][0]["id"]
+
+    def found(who: str, scope: list[str] | None = None, **values: Any) -> dict[str, Any]:
+        return _tool(world, who, "rag_find_documents", {"name": world.token, **values}, scope)
+
+    def ids(result: dict[str, Any]) -> set[str]:
+        return {item["document_id"] for item in result["documents"]}
+
+    # 本人だけが、自分の資料を名前で見つける。印で共通の資料と見分けられる。
+    assert ids(found("owner")) == {world.shared, world.personal, files["owner"]}
+    assert ids(found("limited")) == {world.shared, files["limited"]}
+    bases = {item["document_id"]: item["knowledge_bases"] for item in found("limited")["documents"]}
+    assert bases[files["limited"]] == [PERSONAL_DOCUMENT_LABEL]
+    assert bases[world.shared] == [f"共通 {world.token}"]
+    # ほかの利用者・system_admin・データの範囲を決めた業務 Agent には、名前も件数も出ない。
+    for who, scope in (("other", None), ("admin", None), ("owner", [world.profile])):
+        result = found(who, scope, limit=1)
+        assert ids(result) == {world.shared}, who
+        assert result["truncated"] is False, who
+
+    def file(
+        who: str, document_id: str, scope: list[str] | None = None, *, approved: bool = True
+    ) -> dict[str, Any]:
+        arguments = {"document_id": document_id}
+        claims = {"purpose": "document_file"} if approved else {}
+        return _tool(world, who, "rag_get_document_file", arguments, scope, claims)
+
+    # 承認の前（モデルの呼び出し）には、本人の資料でも URL を作らない。
+    assert "download_url" not in file("owner", files["owner"], approved=False)
+    for who, scope in (("other", None), ("admin", None), ("owner", [world.profile])):
+        missing = file(who, "missing", scope)
+        assert "download_url" not in missing
+        assert file(who, files["owner"], scope) == missing, who
+
+    def download(url: str) -> httpx.Response:
+        return client.get("/api/mcp?" + url.split("?", 1)[1])
+
+    urls = {}
+    for who in ("owner", "limited"):
+        made = file(who, files[who])
+        urls[who] = made["download_url"]
+        entries.clear()
+        response = download(urls[who])
+        assert response.status_code == 200, response.text
+        assert who in response.text
+        # 監査に残すのは、ID と「個人用の資料」だけ。
+        assert [(entry.target_id, entry.target_name) for entry in entries] == [
+            (files[who], PERSONAL_DOCUMENT_LABEL)
+        ]
+        assert world.token not in repr(entries)
+        # 署名の正しい URL でも、本人でなければ、無い資料と同じ。
+        secret = get_settings().app_service_token_secret
+        for subject in ("other", "admin"):
+            answers = [
+                download(
+                    "?file="
+                    + issue_document_file_token(
+                        secret,
+                        subject=world.uuids[subject],
+                        document_id=document_id,
+                        version=made["version"],
+                    )[0]
+                )
+                for document_id in (files[who], "missing")
+            ]
+            assert [item.status_code for item in answers] == [404, 404], subject
+            assert answers[0].json()["error_messages"] == answers[1].json()["error_messages"]
+    # 権限を外すと、作った後の URL でも取れない。
+    monkeypatch.setattr(
+        security_dependencies, "personal_scope_for_route", lambda *_a, **_k: NO_PERSONAL_SCOPE
+    )
+    assert download(urls["owner"]).status_code == 404
 
 
 def test_chat_uses_only_the_senders_personal_documents(world: World) -> None:
