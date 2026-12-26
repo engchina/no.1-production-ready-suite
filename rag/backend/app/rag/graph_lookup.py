@@ -54,7 +54,8 @@ class Found:
     relations: dict[tuple[str, str, int], str] = field(default_factory=dict)
     # KB ごとに読み直すノードの番号。
     only: dict[str, set[int]] = field(default_factory=dict)
-    searched: int = 0
+    # 関数を呼んだ回数。質問の埋め込みも同じ回数だけ呼ばれる。
+    calls: int = 0
     # ファイルで絞る前に見つかった原文（ファイルの候補に使う）。
     everywhere: list[GraphSource] = field(default_factory=list)
     # 選んだファイルに根拠があるノード。絞ったときだけ入り、相手のノードより先に並べる。
@@ -154,7 +155,7 @@ def find(
     *,
     limit: int,
     filters: Mapping[str, str],
-    entity_filters: Mapping[str, str] | None = None,
+    entity_filters: Mapping[str, str],
     documents: AbstractSet[str] = frozenset(),
 ) -> Found:
     """質問で KB ごとの Graph を探し、順位で合わせる。Graph の無い KB は飛ばす。
@@ -174,7 +175,9 @@ def find(
             # 文書ごとの上限で減る分を見込んで、多めに取る。
             depth = limit * CANDIDATE_FETCH_FACTOR
             hits = query_graph(conn, head, question, limit=depth)
-            ok = usable(conn, head, filters, entity_filters or {})
+            result.calls += 1
+            # 別の KB に残っていても、この KB から外したファイルは、この Graph では使わない。
+            ok = usable(conn, head, {**filters, "knowledge_base_id": kb}, entity_filters)
             kept = ok.keep(hits)
             rest = None
             # 件数を変えると後ろの並びも変わる（実機で確認）。除くものが無ければ、受け取り直さない。
@@ -182,6 +185,7 @@ def find(
                 rest = ok.keep(
                     query_graph(conn, head, question, limit=WIDE, topk=dict.fromkeys(TOPK, WIDE))
                 )
+                result.calls += 1
                 hits = _refill(hits, kept, rest)
             # 候補は、選ばないときと同じ結果で求める。
             result.everywhere += hits.sources
@@ -199,7 +203,6 @@ def find(
             )
             result.error = exc
             continue
-        result.searched += 1
         # Graph ごとの点数は比べられないので、順位で合わせる。
         for rank, hit in enumerate(hits.sources, 1):
             sources[hit] += 1 / (_RRF_K + rank)
@@ -327,7 +330,7 @@ def reach(
     direction: Direction,
     hops: int,
     end: str | None = None,
-    filters: Mapping[str, str] | None = None,
+    filters: Mapping[str, str],
 ) -> tuple[dict[str, set[int]], bool]:
     """起点の隣、または 2 点間の経路に入るノードの番号と、読み切れなかったか。
 

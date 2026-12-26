@@ -95,7 +95,9 @@ def _read(
     filters = {**request.filters, "knowledge_base_id": ",".join(sorted(kbs))}
 
     def search() -> tuple[Found, AuthorizedGraph]:
-        found = find(conn, sorted(kbs), request.query, limit=depth, filters=filters)
+        found = find(
+            conn, sorted(kbs), request.query, limit=depth, filters=filters, entity_filters={}
+        )
         if not found.relations:
             return found, AuthorizedGraph((), (), False)
         return found, load_authorized_graph(

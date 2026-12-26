@@ -220,6 +220,7 @@ def _readable_sql(filters: Mapping[str, str]) -> tuple[str, dict[str, object]]:
     )
 
 
+@read_rows_per_round_trip(1000)
 def readable_items(
     connection: OracleConnectionProtocol,
     kb: str,
@@ -227,16 +228,20 @@ def readable_items(
     filters: Mapping[str, str],
     kind: Literal["node", "edge"],
     *,
-    hidden: bool = False,
+    missing_from: str = "",
 ) -> list[int]:
-    """今読めるノードか関係の番号（`hidden` なら読めないもの）。`_rows` と同じ条件で分ける。"""
+    """今読めるノードか関係の番号。`_rows` と同じ条件で、根拠を全部読める項目だけを返す。
+
+    `missing_from` に全部の番号を返す固定の SQL を渡すと、そのうち読めないものを返す。
+    """
     ctes, binds = _readable_sql(filters)
     rows = _fetch_all(
         connection,
-        f"""WITH {ctes} SELECT g.{kind}_id AS id FROM rag_kb_graph_{kind}s g
+        f"""WITH {ctes}, ok AS (SELECT g.{kind}_id AS id FROM rag_kb_graph_{kind}s g
         {_EVIDENCE_JOIN.format(kind=kind)}
         WHERE g.knowledge_base_id=:kb AND g.build_id=:job
-        GROUP BY g.{kind}_id HAVING COUNT(*){">" if hidden else "="}COUNT(r.chunk_id)""",
+        GROUP BY g.{kind}_id HAVING COUNT(*)=COUNT(r.chunk_id))
+        {f"{missing_from} MINUS" if missing_from else ""} SELECT id FROM ok""",
         _with_tenant_bind({**binds, "kb": kb, "job": build}),
     )
     return [_int_value(row["id"]) for row in rows]

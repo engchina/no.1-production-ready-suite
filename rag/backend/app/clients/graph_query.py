@@ -7,7 +7,8 @@
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -30,7 +31,7 @@ TOPK = {"topk_entities": 10, "topk_relationships": 20}
 # 読めないものを除いた分を補うときと、ファイルで絞るときに受け取る数。Graph の全部が入り、
 # 多くしても速さは変わらない（実機で確認）。
 WIDE = 100_000
-# 隣と経路で返すエンティティの数。今読めるものだけを、近い順に数える。
+# 隣で返すエンティティの数と、経路の段数ごとに読む経路の数。今読めるものだけを数える。
 _MAX_REACHED = 2000
 
 Direction = Literal["both", "out", "in"]
@@ -273,14 +274,16 @@ def walk(
     direction: Direction,
     hops: int,
     ends: set[int] | None = None,
-    filters: Mapping[str, str] | None = None,
+    filters: Mapping[str, str],
 ) -> tuple[set[int], bool]:
     """起点から `hops` 段までのエンティティと、読み切れなかったか。
 
-    `ends` があれば、そこまで `hops` 段以内でつながる経路に入り得るものだけにする。経路そのものは、
-    呼び出し側が読み直した図で求める。1 段ずつ `GRAPH_TABLE` で広げ、今読めないエンティティと関係を
-    `WHERE` で除いてから数える（#7221）。何段もの経路を 1 文で並べると、除くものが多いときに数で
-    早く止まれず、合成の 2,000 ノードの Graph でも 3 段で 12 秒を超えた。
+    `ends` があれば、同じ所へ戻らずに `hops` 段以内でそこへ着く経路に載るものだけにする。
+    余分なものを返すと、読み直した図で経路を探すときの上限を使ってしまう。
+
+    1 段ずつ `GRAPH_TABLE` で広げ、今読めないエンティティと関係を `WHERE` で除いてから数える
+    （#7221）。何段もの経路を 1 文で並べると、除くものが多いときに数で早く止まれず、合成の
+    2,000 ノードの Graph でも 3 段で 12 秒を超えた。
     """
     if type(hops) is not int or not 1 <= hops <= 4:
         raise ValueError("たどる段数を確認できません。")
@@ -292,22 +295,42 @@ def walk(
     ):
         raise GraphRebuildRequired
     kb, build = head.knowledge_base_id, head.build_id
-    nodes = set(readable_items(connection, kb, build, filters or {}, "node", hidden=True))
-    edges = readable_items(connection, kb, build, filters or {}, "edge", hidden=True)
-    hidden = {"nodes": json.dumps(sorted(nodes)), "edges": json.dumps(sorted(edges))}
+    # 型の一覧に無いために公開しなかったものも、Oracle の表には残っている。表の全部から
+    # 読めるものを引く（読める方を `IN` で渡すと、開発の ADB では 1 段でも数秒かかった）。
+    nodes = readable_items(
+        connection,
+        kb,
+        build,
+        filters,
+        "node",
+        missing_from=f'SELECT entity_id AS id FROM "AI$GRAPH$ENT_{head.name}"',
+    )
+    edges = readable_items(
+        connection,
+        kb,
+        build,
+        filters,
+        "edge",
+        missing_from=f'SELECT relationship_id AS id FROM "AI$GRAPH$REL_{head.name}"',
+    )
+    hidden = {"nodes": json.dumps(nodes), "edges": json.dumps(edges)}
     ids = "SELECT id FROM JSON_TABLE(:{},'$[*]' COLUMNS (id NUMBER PATH '$'))"
 
-    def depths(origins: set[int], direction: Direction) -> dict[int, int]:
+    def spread(
+        origins: set[int], direction: Direction, last: int, back: Mapping[int, int] | None = None
+    ) -> tuple[dict[int, int], dict[int, set[int]]]:
+        """起点からの距離と、たどった隣。`back` があれば、終点まで段数に収まるものだけ。"""
         left, right = {"out": ("-", "->"), "in": ("<-", "-"), "both": ("-", "-")}[direction]
-        frontier = origins - nodes
+        frontier = origins.difference(nodes)
         depth = dict.fromkeys(frontier, 0)
-        for length in range(1, hops + 1):
+        links: dict[int, set[int]] = defaultdict(set)
+        for length in range(1, last + 1):
             # 隣は、返す数を超えたらそれより遠くを読まない。
             if not frontier or (ends is None and len(depth) > _MAX_REACHED):
                 break
             rows = _fetch_all(
                 connection,
-                f"""SELECT DISTINCT target AS id FROM GRAPH_TABLE ("{name}"
+                f"""SELECT DISTINCT origin,target FROM GRAPH_TABLE ("{name}"
                 MATCH (a IS entity){left}[r IS relation]{right}(b IS entity)
                 COLUMNS (a.entity_id AS origin,r.relationship_id AS relation,
                     b.entity_id AS target))
@@ -316,18 +339,41 @@ def walk(
                     AND relation NOT IN ({ids.format("edges")})""",
                 {"origins": json.dumps(sorted(frontier)), **hidden},
             )
-            frontier = {_int_value(row["id"]) for row in rows} - depth.keys()
+            for row in rows:
+                target = _int_value(row["target"])
+                if back is None or back.get(target, hops) + length <= hops:
+                    links[_int_value(row["origin"])].add(target)
+            frontier = set().union(*(links[number] for number in frontier)) - depth.keys()
             depth.update(dict.fromkeys(frontier, length))
-        return depth
+        return depth, links
 
-    distance = depths(starts, direction)
-    if ends is not None:
-        opposite: dict[Direction, Direction] = {"out": "in", "in": "out", "both": "both"}
-        back = depths(ends, opposite[direction])
-        distance = {
-            number: distance[number] + back[number]
-            for number in distance.keys() & back.keys()
-            if distance[number] + back[number] <= hops
-        }
-    near = sorted(distance, key=lambda number: (distance[number], number))
-    return starts | set(near[:_MAX_REACHED]), len(near) > _MAX_REACHED
+    if ends is None:
+        distance, _ = spread(starts, direction, hops)
+        near = sorted(distance, key=lambda number: (distance[number], number))
+        return starts | set(near[:_MAX_REACHED]), len(near) > _MAX_REACHED
+
+    opposite: dict[Direction, Direction] = {"out": "in", "in": "out", "both": "both"}
+    back, _ = spread(ends, opposite[direction], hops - 1)
+    _, links = spread(starts, direction, hops, back)
+    within = [{number for number, far in back.items() if far <= left} for left in range(hops)]
+
+    def paths(path: tuple[int, ...], left: int) -> Iterator[tuple[int, ...]]:
+        """同じ所へ戻らず、ちょうど `left` 段で終点に着く経路。"""
+        if not left:
+            yield path
+            return
+        for number in sorted(links.get(path[-1], set()) & within[left - 1]):
+            if number not in path:
+                yield from paths((*path, number), left - 1)
+
+    found = set(starts)
+    truncated = False
+    for length in range(1, hops + 1):
+        for count, path in enumerate(
+            path for start in sorted(starts) for path in paths((start,), length)
+        ):
+            if count >= _MAX_REACHED:
+                truncated = True
+                break
+            found.update(path)
+    return found, truncated

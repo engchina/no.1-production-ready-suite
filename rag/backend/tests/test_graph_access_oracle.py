@@ -477,13 +477,27 @@ async def test_a_removed_file_does_not_use_up_the_counts(
                 (relationship_id,source_entity_id,target_entity_id) VALUES(:id,1,:id)""",
                 {"id": number},
             )
+        # 型の一覧に無いために公開しなかったもの。Oracle の表にだけある。
+        _execute(
+            conn,
+            f'INSERT INTO "AI$GRAPH$ENT_{head.name}"(entity_id,entity_title) VALUES(5,:t)',
+            {"t": "公開しなかった合成名"},
+        )
+        _execute(
+            conn,
+            f"""INSERT INTO "AI$GRAPH$REL_{head.name}"
+            (relationship_id,source_entity_id,target_entity_id) VALUES(5,1,5)""",
+            {},
+        )
         return head
 
     head = await db._run_transaction(extend)
 
     async def read(**args: Any) -> tuple[set[int], bool]:
         return await db._run_transaction(
-            lambda conn: graph_query.walk(conn, head, {1}, direction="both", hops=2, **args)
+            lambda conn: graph_query.walk(
+                conn, head, {1}, direction="both", hops=2, **{"filters": {}, **args}
+            )
         )
 
     async def usable(**filters: str) -> graph_query.Usable:
@@ -500,7 +514,7 @@ async def test_a_removed_file_does_not_use_up_the_counts(
     assert await read(filters={"exclude_document_ids": json.dumps([other])}) == ({1, 2, 16}, False)
     # チャットの検索条件で狭めると、根拠の一部しか入らない関係は使わない。
     assert (await usable(document_id=graph.doc)).relations == {1, 16}
-    assert await read(ends={16}, filters={}) == ({1, 16}, False)
+    assert await read(ends={16}) == ({1, 16}, False)
 
     await db.remove_document_from_knowledge_base(graph.a, other)
     monkeypatch.setattr(graph_query, "_MAX_REACHED", 3)

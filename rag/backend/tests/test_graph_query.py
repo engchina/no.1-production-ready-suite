@@ -1,6 +1,8 @@
 """公式の関数と GRAPH_TABLE の呼び方、KB ごとの候補の合わせ方（D-7164）。"""
 
 import json
+import random
+from itertools import pairwise, permutations
 from typing import Any
 from unittest.mock import MagicMock, Mock
 
@@ -17,7 +19,8 @@ from app.clients.graph_authorized import (
 )
 from app.clients.graph_query import GraphHead, GraphHits, GraphSource
 from app.rag import graph_lookup as lookup
-from app.rag.graph_search import item_key
+from app.rag.graph_search import item_key, search_graph
+from app.schemas.graph_search import GraphSearchRequest
 
 NAME = "RAG_G_" + "A" * 20
 HEAD = GraphHead("kb", "build", NAME)
@@ -88,19 +91,26 @@ def test_walk_widens_one_step_at_a_time_from_both_ends(
 ) -> None:
     """1 → 2 → 3 の経路。5 は 1 の隣だが、3 まで 2 段では届かないので入れない。"""
     monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
-    items = {"node": [4], "edge": [7, 8]}
-    monkeypatch.setattr(query, "readable_items", lambda *args, hidden: items[args[-1]])
-    steps = [[2, 5], [3], [2], [1]]
-    fetch = Mock(side_effect=[[{"id": number} for number in step] for step in steps])
-    monkeypatch.setattr(query, "_fetch_all", fetch)
-    assert query.walk(Mock(), HEAD, {1}, direction=direction, hops=2, ends={3}) == (
-        {1, 2, 3},
-        False,
+    # 4 と 7・8 は Oracle の表にだけある（読めない、または型の一覧に無い）。
+    hidden = Mock(side_effect=[[4], [7, 8]])
+    monkeypatch.setattr(query, "readable_items", hidden)
+    fetch = Mock(
+        side_effect=[
+            [{"origin": 3, "target": 2}],
+            [{"origin": 1, "target": 2}, {"origin": 1, "target": 5}],
+            [{"origin": 2, "target": 3}],
+        ]
     )
+    monkeypatch.setattr(query, "_fetch_all", fetch)
+    assert query.walk(
+        Mock(), HEAD, {1}, direction=direction, hops=2, ends={3}, filters={"key": "値"}
+    ) == ({1, 2, 3}, False)
+    for part, call in zip(("ENT", "REL"), hidden.call_args_list, strict=True):
+        assert f'"AI$GRAPH${part}_{NAME}"' in call.kwargs["missing_from"]
+        assert call.args[3] == {"key": "値"}
     calls = [call.args for call in fetch.call_args_list]
-    assert [pattern in sql for _, sql, _ in calls[:2]] == [True, True]
-    assert [back in sql for _, sql, _ in calls[2:]] == [True, True]
-    assert [binds["origins"] for _, _, binds in calls] == ["[1]", "[2, 5]", "[3]", "[2]"]
+    assert back in calls[0][1] and pattern in calls[1][1] and pattern in calls[2][1]
+    assert [binds["origins"] for _, _, binds in calls] == ["[3]", "[1]", "[2]"]
     for _, sql, binds in calls:
         assert f'GRAPH_TABLE ("{NAME}_P"' in sql
         # 番号は bind で渡し、今読めないエンティティと関係は `WHERE` で除く（#7221）。
@@ -109,23 +119,106 @@ def test_walk_widens_one_step_at_a_time_from_both_ends(
             assert sql.index("GRAPH_TABLE") < sql.index(part)
 
 
+def _adjacent(monkeypatch: pytest.MonkeyPatch, edges: list[tuple[int, int]]) -> None:
+    """`GRAPH_TABLE` の代わりに、合成の関係から隣を返す。"""
+
+    def fetch(_conn: object, sql: str, binds: dict[str, str]) -> list[dict[str, object]]:
+        pairs = set()
+        if "<-[" not in sql:
+            pairs |= set(edges)
+        if "]->" not in sql:
+            pairs |= {(target, source) for source, target in edges}
+        origins = json.loads(binds["origins"])
+        return [{"origin": a, "target": b} for a, b in sorted(pairs) if a in origins]
+
+    monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
+    monkeypatch.setattr(query, "readable_items", Mock(return_value=[]))
+    monkeypatch.setattr(query, "_fetch_all", fetch)
+
+
+@pytest.mark.parametrize("direction", ["both", "out", "in"])
+def test_paths_contain_only_what_lies_on_a_path_without_return(
+    monkeypatch: pytest.MonkeyPatch, direction: Any
+) -> None:
+    """合成の図で、全部の並びを試した結果と同じになる。"""
+    rnd = random.Random(7)
+    for _ in range(40):
+        edges = [(rnd.randint(1, 7), rnd.randint(1, 7)) for _ in range(9)]
+        _adjacent(monkeypatch, edges)
+        steps = {
+            "both": {*edges, *((b, a) for a, b in edges)},
+            "out": set(edges),
+            "in": {(b, a) for a, b in edges},
+        }[direction]
+        for hops in range(1, 5):
+            expected = {1}
+            for length in range(hops):
+                for middle in permutations(range(3, 8), length):
+                    path = (1, *middle, 2)
+                    if steps.issuperset(pairwise(path)):
+                        expected.update(path)
+            found = query.walk(
+                Mock(), HEAD, {1}, direction=direction, hops=hops, ends={2}, filters={}
+            )
+            assert found == (expected, False)
+
+
+@pytest.mark.parametrize(
+    ("edges", "hops", "nodes"), [([(1, 2), (2, 3)], 4, {1, 2, 3}), ([(1, 3)], 3, {1, 3})]
+)
+def test_leaves_of_a_hub_do_not_hide_the_path(
+    monkeypatch: pytest.MonkeyPatch, edges: list[tuple[int, int]], hops: int, nodes: set[int]
+) -> None:
+    """ハブに葉が多くても、MCP の上限（1 つにつき 50 本）の中で経路が見つかる。"""
+    hub = edges[0][1] if len(edges) == 2 else 1
+    edges = [*edges, *((hub, leaf) for leaf in range(100, 160))]
+    _adjacent(monkeypatch, edges)
+    found, truncated = query.walk(
+        Mock(), HEAD, {1}, direction="both", hops=hops, ends={3}, filters={}
+    )
+    assert found == nodes and not truncated
+    refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
+    graph = AuthorizedGraph(
+        tuple(
+            AuthorizedNode("A", "A", "b", n, None, None, refs, f"名前{n}", "primary") for n in found
+        ),
+        tuple(
+            AuthorizedEdge("A", "A", "b", i, None, None, refs, *ends)
+            for i, ends in enumerate(edges)
+            if found.issuperset(ends)
+        ),
+        False,
+    )
+    request = GraphSearchRequest(
+        profile_id="p",
+        kb_ids=["A"],
+        source_id=item_key("A", "b", "n", 1),
+        target_id=item_key("A", "b", "n", 3),
+        max_hops=hops,
+    )
+    assert len(search_graph(graph, request, operation="paths").paths) == 1
+
+
 def test_walk_does_not_start_from_an_unreadable_item(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
     monkeypatch.setattr(query, "readable_items", Mock(return_value=[1]))
     fetch = Mock()
     monkeypatch.setattr(query, "_fetch_all", fetch)
-    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=4) == ({1}, False)
+    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=4, filters={}) == ({1}, False)
     fetch.assert_not_called()
 
 
 def test_walk_keeps_the_nearest_and_reports_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(query, "_fetch_one", Mock(return_value={"found": 1}))
     monkeypatch.setattr(query, "_MAX_REACHED", 3)
-    monkeypatch.setattr(query, "readable_items", Mock(return_value=[]))
-    steps = Mock(side_effect=[[{"id": 9}], [{"id": 2}, {"id": 3}]])
-    monkeypatch.setattr(query, "_fetch_all", steps)
-    # 番号の小さい 2 より、近い 9 を先に残す。数を超えた後の 3 段目は読まない。
-    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=3) == ({1, 9, 2}, True)
+    # 番号の小さい 2 より、近い 9 を先に残す。
+    _adjacent(monkeypatch, [(1, 9), (9, 2), (9, 3)])
+    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=3, filters={}) == ({1, 9, 2}, True)
+    # 経路は、段数ごとに数える。2 段が 4 通りあり、3 通りまで読む。
+    _adjacent(monkeypatch, [(1, n) for n in (3, 4, 5, 6)] + [(n, 2) for n in (3, 4, 5, 6)])
+    assert query.walk(Mock(), HEAD, {1}, direction="both", hops=2, ends={2}, filters={}) == (
+        {1, 2, 3, 4, 5},
+        True,
+    )
 
 
 def test_walk_needs_the_property_graph_and_a_bounded_length(
@@ -133,10 +226,10 @@ def test_walk_needs_the_property_graph_and_a_bounded_length(
 ) -> None:
     monkeypatch.setattr(query, "_fetch_one", Mock(return_value=None))
     with pytest.raises(query.GraphRebuildRequired):
-        query.walk(Mock(), HEAD, {1}, direction="both", hops=1)
+        query.walk(Mock(), HEAD, {1}, direction="both", hops=1, filters={})
     for hops in (0, 5):
         with pytest.raises(ValueError):
-            query.walk(Mock(), HEAD, {1}, direction="both", hops=hops)
+            query.walk(Mock(), HEAD, {1}, direction="both", hops=hops, filters={})
 
 
 @pytest.fixture
@@ -163,8 +256,9 @@ def _all_usable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _find(keys: list[str], limit: int = 5, **args: Any) -> lookup.Found:
+    args.setdefault("entity_filters", {})
     return lookup.find(
-        Mock(), keys, "質問", limit=limit, filters={"knowledge_base_id": "x"}, **args
+        Mock(), keys, "質問", limit=limit, filters={"knowledge_base_id": "A,B"}, **args
     )
 
 
@@ -194,8 +288,10 @@ def test_unreadable_hits_do_not_use_up_the_counts(monkeypatch: pytest.MonkeyPatc
     usable = Mock(return_value=ok)
     monkeypatch.setattr(lookup, "usable", usable)
     found = _find(["A"], entity_filters={"exclude_document_ids": "[]"})
+    assert found.calls == 2
+    # 別の KB に残っていても、この KB から外したファイルは使わない。
     assert usable.call_args.args[2:] == (
-        {"knowledge_base_id": "x"},
+        {"knowledge_base_id": "A"},
         {"exclude_document_ids": "[]"},
     )
     # 残った 4 が先頭のまま、減った分だけを足し、件数は除く前と同じになる。
@@ -231,7 +327,7 @@ def test_graphs_are_merged_by_rank_and_failures_are_kept(graphs: dict[str, Any])
     graphs["B"] = GraphHits([b], [1, 3], {})
     graphs["C"] = RuntimeError("合成の失敗")
     found = _find(["C", "B", "A", "none"])
-    assert list(found.sources) == [b, a] and found.searched == 2
+    assert list(found.sources) == [b, a] and found.calls == 2
     assert found.only == {"A": {1, 2, 7, 8}, "B": {1, 3}}
     # 同じ番号でも KB と版が違えば別のノード・関係として扱う。
     refs = (Evidence("d", "v", "c", "原文", (), 1, 1),)
@@ -261,17 +357,24 @@ def test_two_points_in_different_graphs_are_never_connected(
     walk = Mock(return_value=({1, 2}, True))
     monkeypatch.setattr(lookup, "walk", walk)
     conn = Mock()
-    assert lookup.reach(conn, ["A", "B"], keys["A"], direction="both", hops=2, end=keys["B"]) == (
+    assert lookup.reach(
+        conn, ["A", "B"], keys["A"], direction="both", hops=2, end=keys["B"], filters={"key": "値"}
+    ) == (
         {},
         False,
     )
     # 範囲の外の KB の ID を渡しても、起点は見つからない。
-    assert lookup.reach(conn, ["B"], keys["A"], direction="both", hops=1) == ({}, False)
+    assert lookup.reach(
+        conn, ["B"], keys["A"], direction="both", hops=1, filters={"key": "値"}
+    ) == ({}, False)
     walk.assert_not_called()
-    assert lookup.reach(conn, ["A"], keys["A"], direction="both", hops=1) == (
+    assert lookup.reach(
+        conn, ["A"], keys["A"], direction="both", hops=1, filters={"key": "値"}
+    ) == (
         {"A": {1, 2}},
         True,
     )
+    assert walk.call_args.kwargs["filters"] == {"key": "値"}
     assert lookup.selected(conn, ["A", "B"], [keys["B"]]) == {"B": {1}}
 
 
