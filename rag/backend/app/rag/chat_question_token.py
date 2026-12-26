@@ -10,7 +10,12 @@ from pr_backend_core.observability.tracing import SpanUpdate
 
 from app.rag.history_question import HistoryIntent
 from app.rag.model_call_record import PreparedStage, open_model_calls, seal_model_calls
-from app.rag.signed_url import issue_signed_token, signing_key, verify_signed_token
+from app.rag.signed_url import (
+    SignedUrlUnavailableError,
+    issue_signed_token,
+    signing_key,
+    verify_signed_token,
+)
 
 _VERSION = "chat-question-v1"
 # 送信の前に済ませ、送信の回答の記録に工程として残すもの（#5776）。
@@ -99,6 +104,36 @@ def read_history_intent(secret: str, token: str) -> HistoryIntent:
     return value if value in ("greeting", "small_talk") else "search"
 
 
+def add_guide_selection(secret: str, token: str, selection: Mapping[str, Any]) -> str:
+    """確認の前に選んだ業務ガイドを足した token（送信でモデルに選び直させない。#7229）。"""
+    return _with_claims(secret, token, {"guide_selection": dict(selection)})
+
+
+def read_guide_selection(secret: str, token: str) -> dict[str, Any] | None:
+    """確認の前に選んだ業務ガイド（選んでいなければ None）。
+
+    読めない token も None にする（期限・束縛の検証と利用者への案内は、質問の補完の側で行う）。
+    """
+    try:
+        value = verify_signed_token(_key(secret), token, version=_VERSION).get("guide_selection")
+    except (ValueError, SignedUrlUnavailableError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _with_claims(secret: str, token: str, added: Mapping[str, Any]) -> str:
+    """token に項目を足した token（期限・束縛はそのまま）。"""
+    payload = verify_signed_token(_key(secret), token, version=_VERSION)
+    claims = {key: value for key, value in payload.items() if key not in ("iat", "exp")}
+    remaining = int(payload["exp"]) - int(time.time())
+    return issue_signed_token(
+        _key(secret),
+        version=_VERSION,
+        claims={**claims, **added},
+        ttl_seconds=max(1, remaining),
+    )[0]
+
+
 def add_prepared_stage(
     secret: str,
     token: str,
@@ -111,7 +146,6 @@ def add_prepared_stage(
     呼び出しは token の上限に収まる分だけ入れる（入らなければ工程の時刻だけ残す）。
     """
     payload = verify_signed_token(_key(secret), token, version=_VERSION)
-    claims = {key: value for key, value in payload.items() if key not in ("iat", "exp")}
     entry: dict[str, Any] = {"stage": stage, "window": list(window)}
     # 暗号文は JSON に入れた後に base64 で 4/3 倍になる。
     sealed = seal_model_calls(
@@ -119,11 +153,9 @@ def add_prepared_stage(
     )
     if sealed:
         entry["calls"] = sealed
-    claims["prepared_stages"] = [*claims.get("prepared_stages", []), entry]
-    remaining = int(payload["exp"]) - int(time.time())
-    return issue_signed_token(
-        _key(secret), version=_VERSION, claims=claims, ttl_seconds=max(1, remaining)
-    )[0]
+    return _with_claims(
+        secret, token, {"prepared_stages": [*payload.get("prepared_stages", []), entry]}
+    )
 
 
 def read_prepared_stages(secret: str, token: str) -> tuple[PreparedStage, ...]:

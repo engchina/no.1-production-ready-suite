@@ -86,11 +86,10 @@ SEARCH = {
             {
                 "id": "building",
                 "label": "対象の棟",
-                "state": "known",
                 "value": "A棟",
                 "source": "user",
             },
-            {"id": "season", "label": "時期", "state": "unknown", "handling": "ask"},
+            {"id": "season", "label": "時期"},
         ],
     },
     "evidence": [
@@ -146,16 +145,13 @@ CHECKS: dict[str, tuple[dict[str, Any], Check]] = {
     "分かった条件の値と出典": (
         SEARCH,
         lambda d: (
-            {"id": "building", "state": "known", "value": "A棟", "source": "user"}.items()
+            {"id": "building", "value": "A棟", "source": "user"}.items()
             <= d["guide"]["conditions"][0].items()
         ),
     ),
-    "不明な条件と扱い": (
+    "不明な条件": (
         SEARCH,
-        lambda d: (
-            {"id": "season", "label": "時期", "state": "unknown", "handling": "ask"}.items()
-            <= d["guide"]["conditions"][1].items()
-        ),
+        lambda d: {"id": "season", "label": "時期"}.items() <= d["guide"]["conditions"][1].items(),
     ),
     "確かめる問いの条件": (
         SEARCH,

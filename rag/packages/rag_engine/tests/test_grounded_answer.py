@@ -371,7 +371,6 @@ class GroundedAnswerTest(unittest.TestCase):
             | {"bbox", "context_bbox", "target_highlight", "asset_kind"}
             | set(_answer_image_metadata([]))
             | {"guide_task_scope"}  # 生成入力で読む、出力欄ではないガイドの確定範囲。
-            | {"guide_condition_notices"}  # 生成入力で読む、確定した条件で選んだ分岐の補足。
         )
         generated_schema = grounded.generation_output_model(QUESTION).model_json_schema()
         known.update(generated_schema["properties"])

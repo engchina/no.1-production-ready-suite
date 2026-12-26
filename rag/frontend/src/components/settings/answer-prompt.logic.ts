@@ -46,7 +46,7 @@ export function groupStagesByPhase<T extends { phase: string }>(stages: readonly
 /** 検索方法に配置する、質問の解釈と検索の区分。 */
 export function isRetrievalPromptStage(stage: { id?: string; phase: string }): boolean {
   // 条件認識だけは回答前の確認の指示として「回答プロンプト」に置く。
-  return stage.id !== "support_guide_conditions" && ["question", "retrieval"].includes(stage.phase);
+  return stage.id !== "support_guide_select" && ["question", "retrieval"].includes(stage.phase);
 }
 
 /** 段の部品（backend の `readonly_prompt_stages` の 1 件）。 */

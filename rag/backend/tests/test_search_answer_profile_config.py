@@ -145,30 +145,20 @@ def test_parse_tolerates_broken_payload() -> None:
     assert restored.query == KnowledgeBaseQueryConfig()
 
 
-def test_support_guide_switch_is_per_profile_and_matching_follows_global_settings() -> None:
-    """業務ガイドの使用はプロファイルごと。照合の方法(意味の照合・聞き返し)は全体の設定だけ(#4784)。"""
-    for matching in (True, False):
-        settings = get_settings().model_copy(
-            update={
-                "rag_support_guide_enabled": True,
-                "rag_support_guide_semantic_match_enabled": matching,
-                "rag_support_guide_close_match_clarification_enabled": matching,
-            }
-        )
-        for enabled in [None, False, True]:
-            config = parse_search_answer_profile_config(
-                {"query": {"support_guide_enabled": enabled}}
-            )
-            reloaded = parse_search_answer_profile_config(dump_search_answer_profile_config(config))
-            resolved, _ = resolve_search_answer_profile_settings(settings, reloaded)
-            assert resolved.rag_support_guide_enabled is (enabled is True)
-            assert resolved.rag_support_guide_semantic_match_enabled is matching
-            assert resolved.rag_support_guide_close_match_clarification_enabled is matching
-        missing, _ = resolve_search_answer_profile_settings(
-            settings, parse_search_answer_profile_config({})
-        )
-        assert missing.rag_support_guide_enabled is False
-        assert settings.rag_support_guide_enabled is True
+def test_support_guide_switch_is_per_profile() -> None:
+    """業務ガイドの使用はプロファイルごと。明示したときだけ使う（既定 OFF）。"""
+    settings = get_settings().model_copy(update={"rag_support_guide_enabled": True})
+    for query, used in [
+        ({}, False),
+        ({"support_guide_enabled": None}, False),
+        ({"support_guide_enabled": False}, False),
+        ({"support_guide_enabled": True}, True),
+    ]:
+        config = parse_search_answer_profile_config({"query": query})
+        reloaded = parse_search_answer_profile_config(dump_search_answer_profile_config(config))
+        resolved, _ = resolve_search_answer_profile_settings(settings, reloaded)
+        assert resolved.rag_support_guide_enabled is used
+    assert settings.rag_support_guide_enabled is True
 
 
 def test_wiki_search_is_off_unless_the_profile_turns_it_on() -> None:

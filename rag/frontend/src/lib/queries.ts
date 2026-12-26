@@ -1653,14 +1653,6 @@ export function useSaveSupportGuide(searchAnswerProfileId: string) {
   );
 }
 
-/** 保存した下書きを公開の前と同じ規則で検証する（参照する資料も確かめる）。 */
-export function useValidateSupportGuide(searchAnswerProfileId: string) {
-  return useMutation({
-    mutationFn: (guideId: string) => api.validateSupportGuide(searchAnswerProfileId, guideId),
-  });
-}
-
-/** 取り込み（検証を通ったガイドを下書きとして作る）。 */
 /**
  * 保存した下書きで試しに答える（#1288）。公開の版・一覧は変わらないので、キャッシュは無効にしない。
  */
@@ -1670,23 +1662,33 @@ export function useTrySupportGuideDraft(searchAnswerProfileId: string) {
       guideId: string;
       query: string;
       draftRevision: number;
-      conditions: Record<string, string>;
     }) =>
       api.trySupportGuideDraft(searchAnswerProfileId, args.guideId, {
         query: args.query,
         draft_revision: args.draftRevision,
-        conditions: args.conditions,
       }),
   });
 }
 
-export function useImportSupportGuides(searchAnswerProfileId: string) {
+/** AI が作った下書きを、選んだ順に業務ガイドの下書きとして作る。作れた数を返す。 */
+export function useCreateSupportGuides(searchAnswerProfileId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (guides: unknown[]) => api.importSupportGuides(searchAnswerProfileId, guides),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [...supportGuideKeys(searchAnswerProfileId).root, "list"] });
+    mutationFn: async (drafts: { row: number; content: SupportGuideContent }[]) => {
+      const created: number[] = [];
+      try {
+        for (const draft of drafts) {
+          await api.createSupportGuide(searchAnswerProfileId, draft.content);
+          created.push(draft.row);
+        }
+        return { created, error: null };
+      } catch (error) {
+        // 途中で止まっても、作れた分は二重に作らないように返す。
+        return { created, error };
+      }
     },
+    onSettled: () =>
+      void qc.invalidateQueries({ queryKey: [...supportGuideKeys(searchAnswerProfileId).root, "list"] }),
   });
 }
 

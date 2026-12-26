@@ -5695,3 +5695,19 @@ BEGIN
     NULL;
 END;
 /
+
+-- migration: 20261226_7229_simple_support_guides
+DECLARE
+    v_count NUMBER;
+BEGIN
+    -- guide_approval_template,guide_import_cues
+    SELECT COUNT(*) INTO v_count FROM user_tables
+    WHERE table_name = 'RAG_SUPPORT_GUIDE_EMBEDDINGS';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'DROP TABLE rag_support_guide_embeddings PURGE';
+    END IF;
+    DELETE FROM rag_support_guides
+    WHERE NVL(JSON_VALUE(draft_json, '$.schema_version' RETURNING NUMBER), 0) < 3;
+    COMMIT;
+END;
+/

@@ -87,12 +87,6 @@
       "table_name": "rag_support_guide_revisions"
     },
     {
-      "name": "support_guide_embeddings",
-      "sha256": "72d22a4e305ffce4f9dbff6e9d2ba3d1a303c0f5fbc05f94ecfa00a1302e2d16",
-      "statement_count": 1,
-      "table_name": "rag_support_guide_embeddings"
-    },
-    {
       "name": "document_sections",
       "sha256": "42051197d12b18c1328995cfd6e5b616e076bf2ca151cc67aac0a12fc9c6b20f",
       "statement_count": 1,
@@ -297,8 +291,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "ddbf1e0d2e4cb054a2e4675df6db01e0bba7177a3dfefb2145d2ee27c304b452",
-  "statement_count": 181,
+  "sha256": "951e720fa5b6a725af0d2cfe0466a18ad377fcf228becd348f14e63a2f92e5b6",
+  "statement_count": 180,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from rag_parser_core.language import LanguagePack, builtin_pack, per_pack
 
 LEGACY_UNVERIFIED_SECTION = "回答に未反映の関連章節"
+LEGACY_GUIDE_HANDOFF = "次の場合は{contact}へお問い合わせください: {conditions}"
 
 
 @dataclass(frozen=True)
@@ -42,11 +43,10 @@ class AnswerLabels:
     quote_template: str
     # 小問ごとの見出しの型（{label} に小問の印、{text} に小問の文。#2399）。
     subquestion_heading_template: str
-    # 設定の窓口・引き継ぐ条件・承認。{title} に業務ガイドの題名、{contact} に窓口、{conditions} に条件、{note} に承認の補足）。
+    # 窓口・人へ引き継ぐ場合。{title} に業務ガイドの題名、{contact} に窓口、{conditions} に引き継ぐ場合。
     guide_notes_section: str
     guide_notes_note_template: str
     guide_handoff_template: str
-    guide_approval_template: str
     guide_acquisition_incomplete_template: str
     # 冒頭の回答の表の右端の出典の列名と、「資料をもとに導いた結論」で表の題の下に出す案内（#4812）。
     table_source_column: str
@@ -92,9 +92,6 @@ class AnswerLabels:
     def guide_handoff(self, contact: str, conditions: str) -> str:
         return self.guide_handoff_template.format(contact=contact, conditions=conditions)
 
-    def guide_approval(self, note: str) -> str:
-        return self.guide_approval_template.format(note=note).strip()
-
 
 def _build(pack: LanguagePack) -> AnswerLabels:
     def text(key: str) -> str:
@@ -104,6 +101,10 @@ def _build(pack: LanguagePack) -> AnswerLabels:
     # 保存済みの言語資源が旧既定の見出しを持つ場合も、新しい回答には補読の見出しを使う。
     if unverified == LEGACY_UNVERIFIED_SECTION:
         unverified = builtin_pack().text("answer_labels", "unverified_section")
+    # 旧既定の型は、「〜に引き継ぐ」のような自由文とつながらない（#7229）。変えた型はそのまま使う。
+    handoff = text("guide_handoff_template")
+    if handoff == LEGACY_GUIDE_HANDOFF:
+        handoff = builtin_pack().text("answer_labels", "guide_handoff_template")
     note = text("quote_only_note")
     note_sentences = tuple(sentence for sentence in re.split(r"(?<=。)", note) if sentence)
     page_head = re.escape(text("page_location").split("{", 1)[0])
@@ -158,8 +159,7 @@ def _build(pack: LanguagePack) -> AnswerLabels:
         subquestion_heading_template=text("subquestion_heading_template"),
         guide_notes_section=text("guide_notes_section"),
         guide_notes_note_template=text("guide_notes_note_template"),
-        guide_handoff_template=text("guide_handoff_template"),
-        guide_approval_template=text("guide_approval_template"),
+        guide_handoff_template=handoff,
         guide_acquisition_incomplete_template=text("guide_acquisition_incomplete_template"),
         table_source_column=text("table_source_column"),
         table_above_note=text("table_above_note"),

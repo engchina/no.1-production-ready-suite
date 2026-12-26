@@ -391,20 +391,6 @@ CREATE TABLE rag_support_guide_revisions (
         REFERENCES rag_support_guides (guide_id) ON DELETE CASCADE
 );
 
--- section: support_guide_embeddings
-CREATE TABLE rag_support_guide_embeddings (
-    guide_id         VARCHAR2(64) NOT NULL,
-    revision         NUMBER(19) NOT NULL,
-    model_id         VARCHAR2(256) NOT NULL,
-    dimension        NUMBER(10) NOT NULL,
-    examples_sha256  CHAR(64) NOT NULL,
-    vectors_json     CLOB NOT NULL,
-    created_at       TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_support_guide_embeddings_pk PRIMARY KEY (guide_id, revision),
-    CONSTRAINT rag_support_guide_embeddings_rev_fk FOREIGN KEY (guide_id, revision)
-        REFERENCES rag_support_guide_revisions (guide_id, revision) ON DELETE CASCADE
-);
-
 -- section: document_sections
 CREATE TABLE rag_document_sections (
     document_id    VARCHAR2(64) NOT NULL,

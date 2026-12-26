@@ -80,7 +80,7 @@ _ITEM_OVERHEAD_TOKENS = 8
 FALLBACK_PROVIDER_SCALE = 1.5
 _ID_KEY = re.compile(r"(?:^|_)id$")
 # どの段階でも元のまま残す作業の状態の項目（短い値だけ。#2598）。続きの位置・読み終えたか・状態と
-# 結論・条件（名前・値・出典・不明の扱い）・除外や不足の理由・版と置き換え。
+# 結論・条件（名前・値・出典）・除外や不足の理由・版と置き換え。
 STATE_KEYS = frozenset(
     {
         "citation",
@@ -92,7 +92,6 @@ STATE_KEYS = frozenset(
         "state",
         "outcome",
         "error_code",
-        "handling",
         "label",
         "value",
         "source",

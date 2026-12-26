@@ -108,7 +108,7 @@ class SearchAnswerProfileConfig(BaseModel):
     # （PROFILE_LANGUAGE_PACK_SECTIONS）の、検索・回答の項目（ingest=False）だけを持てる。
     language_pack: dict[str, dict[str, object]] = Field(default_factory=dict)
     # 回答の注意書きの窓口の上書き（#2400。業務ごとに窓口が違うとき。窓口の名前・連絡の方法の
-    # 1 行）。空ならシステム設定の窓口。業務ガイドの人への引き継ぎの窓口（handoff.contact）が優先。
+    # 1 行）。空ならシステム設定の窓口。
     contact_override: str = Field(default="", max_length=CONTACT_OVERRIDE_MAX_CHARS * 2)
 
     @field_validator("contact_override")

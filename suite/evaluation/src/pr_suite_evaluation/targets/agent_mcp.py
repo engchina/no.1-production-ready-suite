@@ -208,8 +208,14 @@ class AgentMcp:
 
 
 def known_conditions_text(conditions: Mapping[str, str], labels: Mapping[str, str]) -> str:
-    """ケースの既知の条件を、質問に足す文にする（Agent には構造化して渡す口が無い）。"""
-    parts = [f"{labels.get(key, key)}は「{value}」" for key, value in conditions.items()]
+    """ケースの既知の条件を、質問に足す文にする（Agent には構造化して渡す口が無い）。
+
+    条件の id は `guide:<業務ガイドの id>:<確認の id>`。`labels` は確認の id で引く。
+    """
+    parts = [
+        f"{labels.get(key.rsplit(':', 1)[-1], key)}は「{value}」"
+        for key, value in conditions.items()
+    ]
     return f"（既知の条件: {'、'.join(parts)}）" if parts else ""
 
 

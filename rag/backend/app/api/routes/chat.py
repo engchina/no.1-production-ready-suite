@@ -82,6 +82,7 @@ from app.rag.chat_attachments import (
 from app.rag.chat_question_token import (
     context_digest,
     issue_question_token,
+    read_guide_selection,
     read_history_intent,
     read_history_rewrite,
     read_prepared_stages,
@@ -1177,6 +1178,13 @@ async def _prepare_chat_turn(
         if settings.rag_history_rewrite_enabled
         else _guide_user_context(prior_messages),
         interactive=True,
+        guide_just_answered=request.clarification is not None,
+        # 送信の前の確認で選んだガイドを使う（#7229）。質問の補完と同じ token で受け取る。
+        guide_selection=read_guide_selection(
+            settings.app_service_token_secret, request.question_context_token
+        )
+        if request.question_context_token
+        else None,
         question_gate=gate,
     )
     if file_scope is None and excluded:

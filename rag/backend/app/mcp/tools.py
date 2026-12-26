@@ -317,6 +317,9 @@ MCP_SERVER_NAME = "production-ready-rag"
 #     画面と同じ経路）にし、入力の conditions・approved_faq_id・skip_approved_faq・
 #     original_question と、出力の status・approved_faq_candidates・approved_faq・clarifications・
 #     guide を外した（rag_chat だけが持つ。#5352）。
+# 51: 業務ガイドの条件（guide.known_conditions・unknown_conditions）の state・handling・candidates、
+#     guide.applicability、guide.decision の handoff を削除した。条件の id は
+#     guide:<業務ガイドの id>:<確認の id> になる（#7229）。
 # （版を変えない追加）根拠の場所の source_line_start・source_line_end を、頁の無いテキストの原本
 #     （テキスト・Markdown など）の根拠にも入れた。出力の形は変えない（#5536）。
 # Graph の読み取り専用ツールの追加は既存の応答を変えない。
@@ -1661,26 +1664,9 @@ class GuideClarification(BaseModel):
 class GuideCondition(BaseModel):
     id: str
     label: str
-    state: Literal["known", "unknown", "conflicting"] = Field(
-        default="unknown",
-        description=(
-            "条件の状態（known=分かっている / unknown=分からない / conflicting=質問に複数の値が"
-            "出ていて決められない。値は candidates）。"
-        ),
-    )
-    value: str | None = None
+    value: str | None = Field(default=None, description="分かっている答え。")
     source: str | None = Field(
-        default=None,
-        description=(
-            "user=利用者が答えた / question=質問の文から読んだ / document=回答の根拠の画面の図から"
-            "決めた。"
-        ),
-    )
-    handling: str | None = Field(
-        default=None, description="不明のときの扱い（ask=確かめる / branch=分岐 / handoff=人へ）。"
-    )
-    candidates: list[str] = Field(
-        default_factory=list, description="state=conflicting のとき、質問に出た値。"
+        default=None, description="user=利用者が答えた / question=質問の文から読んだ。"
     )
 
 
@@ -1688,23 +1674,11 @@ class GuideRef(BaseModel):
     guide_id: str
     revision: int = Field(description="使った公開の版。")
     title: str
-    decision: Literal["answer", "branch", "clarify", "handoff"] = Field(
-        description=(
-            "answer=条件がそろった / branch=分岐で答えた / clarify=確かめる / handoff=人へ。"
-        )
+    decision: Literal["answer", "branch", "clarify"] = Field(
+        description="answer=条件がそろった / branch=場合ごとに分けて答えた / clarify=確かめる。"
     )
     known_conditions: list[GuideCondition] = Field(default_factory=list)
-    unknown_conditions: list[GuideCondition] = Field(
-        default_factory=list, description="確かめる・分岐する・引き継ぐ条件（不明・矛盾）。"
-    )
-    applicability: dict[str, Literal["matched", "unverified"]] = Field(
-        default_factory=dict,
-        description=(
-            "値のある適用範囲の項目（business_domains / object_types / versions）ごとの状態。"
-            "matched=質問・絞り込みの手がかりと合った / unverified=手がかりが無く確かめていない。"
-            "空の項目は制限なし（出さない）。手がかりと合わないガイドは返さない。"
-        ),
-    )
+    unknown_conditions: list[GuideCondition] = Field(default_factory=list)
 
 
 class AnswerProvenance(BaseModel):
@@ -2734,9 +2708,6 @@ def _guide_ref(value: object) -> dict[str, Any] | None:
         "decision": value.get("decision") or "answer",
         "known_conditions": _guide_conditions(value.get("known_conditions")),
         "unknown_conditions": _guide_conditions(value.get("unknown_conditions")),
-        "applicability": (
-            dict(value["applicability"]) if isinstance(value.get("applicability"), dict) else {}
-        ),
     }
 
 

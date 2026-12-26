@@ -22,6 +22,7 @@ from app.rag.evaluation_corpus_cli import (
     resolve_guides,
     with_entity_expansion,
 )
+from app.rag.support_guide_runtime import condition_id
 
 GOLDEN_SET: dict[str, Any] = {
     "cases": [
@@ -193,9 +194,10 @@ def test_required_evidence_file_references_are_collected_and_resolved() -> None:
 GUIDES: list[dict[str, Any]] = [
     {
         "title": "権限の付与",
-        "references": [
-            {"document_id": "file:manual.pdf", "title": "手順書"},
-            {"document_id": "doc-fixed"},
+        "questions": [{"id": "target"}],
+        "steps": [
+            {"references": [{"document_id": "file:manual.pdf"}, {"document_id": "doc-fixed"}]},
+            {"references": [{"document_id": "file:manual.pdf"}]},
         ],
     }
 ]
@@ -204,22 +206,32 @@ GUIDES: list[dict[str, Any]] = [
 def test_guide_references_are_collected_and_resolved() -> None:
     assert guide_referenced_files(GUIDES) == ["manual.pdf"]
     resolved = resolve_guides(GUIDES, {"manual.pdf": "d1"})
-    assert [ref["document_id"] for ref in resolved[0]["references"]] == ["d1", "doc-fixed"]
+    assert [
+        [reference["document_id"] for reference in step["references"]]
+        for step in resolved[0]["steps"]
+    ] == [["d1", "doc-fixed"], ["d1"]]
     # 元のガイドは変えない。
-    assert GUIDES[0]["references"][0]["document_id"] == "file:manual.pdf"
+    assert GUIDES[0]["steps"][0]["references"][0]["document_id"] == "file:manual.pdf"
     with pytest.raises(CorpusError):
         resolve_guides(GUIDES, {})
 
 
 def test_guided_golden_set_uses_profile_instead_of_knowledge_bases() -> None:
     resolved = resolve_golden_set(GOLDEN_SET, {"manual.pdf": "d1", "params.xlsx": "d2"}, "kb-1")
-    guided = guided_golden_set(resolved, "sap-1")
+    resolved["cases"][0].update(
+        conditions={"target": "個別"}, turns=[{"conditions": {"x": "はい"}}]
+    )
+    guided = guided_golden_set(resolved, "sap-1", {"target": "guide:g1:target"})
     assert guided["search_answer_profile_id"] == "sap-1"
     assert "knowledge_base_ids" not in guided
+    # 確認の id は、作った業務ガイドの id に置き換える（元の評価セットは変えない）。
+    assert guided["cases"][0]["conditions"] == {"guide:g1:target": "個別"}
+    assert guided["cases"][0]["turns"][0]["conditions"] == {"x": "はい"}
+    assert resolved["cases"][0]["conditions"] == {"target": "個別"}
     assert resolved["knowledge_base_ids"] == ["kb-1"]
 
 
-def test_loader_creates_profile_imports_and_publishes_guides() -> None:
+def test_loader_creates_profile_and_publishes_guides() -> None:
     calls: list[tuple[str, str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -228,29 +240,25 @@ def test_loader_creates_profile_imports_and_publishes_guides() -> None:
         calls.append((request.method, path, body))
         if path == "/search-answer-profiles":
             return httpx.Response(200, json={"data": {"id": "sap-1"}})
-        if path.endswith("/support-guides/import"):
-            created = [
-                {"guide_id": f"g{index}", "title": guide["title"], "draft_revision": 1}
-                for index, guide in enumerate(body["guides"])
-            ]
-            return httpx.Response(200, json={"data": {"created": created}})
+        if path.endswith("/support-guides"):
+            return httpx.Response(200, json={"data": {"guide_id": "g1", "draft_revision": 1}})
         return httpx.Response(200, json={"data": {}})
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://test")
     loader = CorpusLoader(client, "http://test", log=lambda _: None)
     profile_id = loader.create_search_answer_profile("評価", "kb-1")
-    published = loader.import_guides(profile_id, resolve_guides(GUIDES, {"manual.pdf": "d1"}))
+    published = loader.publish_guides(profile_id, resolve_guides(GUIDES, {"manual.pdf": "d1"}))
 
     assert profile_id == "sap-1"
-    assert published == ["g0"]
+    assert published == {"target": condition_id("g1", "target")}
     assert calls[0][2]["config"] == {
         "knowledge_base_ids": ["kb-1"],
         "query": {"support_guide_enabled": True},
     }
-    assert calls[1][2]["guides"][0]["references"][0]["document_id"] == "d1"
+    assert calls[1][2]["draft"]["steps"][0]["references"][0]["document_id"] == "d1"
     assert calls[2] == (
         "POST",
-        "/search-answer-profiles/sap-1/support-guides/g0/publish",
+        "/search-answer-profiles/sap-1/support-guides/g1/publish",
         {"base_revision": 1},
     )
 

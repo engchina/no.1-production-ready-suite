@@ -146,11 +146,11 @@ def test_without_suffix_the_flow_is_unchanged(tmp_path: Path) -> None:
 
 
 def test_guide_step_search_uses_the_question_with_the_suffix() -> None:
-    """業務ガイドの手順ごとの検索の主の検索文は「質問 + 手順の手がかり」。質問に足す文もここに入る。"""
-    step = GuideStep(step_id="s1", title="合成の手順", retrieval_hints=("合成の手がかり",))
+    """業務ガイドの手順ごとの検索の主の検索文は「質問 + 手順の題名」。質問に足す文もここに入る。"""
+    step = GuideStep(step_id="s1", title="合成の手順")
     text, queries = step_queries(with_question_suffix(QUESTION, SUFFIX), step)
-    assert SUFFIX in text and "合成の手がかり" in text
-    # 手がかりだけの検索文には質問も足す文も入らない。
+    assert SUFFIX in text and "合成の手順" in text
+    # 題名だけの検索文には質問も足す文も入らない。
     assert any(SUFFIX not in query for query in queries)
 
 

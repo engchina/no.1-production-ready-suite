@@ -90,8 +90,11 @@ from app.clients.oracle_run_history import oracle_run_history_schema_sql
 from app.clients.recipe_version_log import recipe_version_log_schema_sql
 from app.clients.section_map_store import oracle_section_map_schema_sql
 from app.clients.section_revision_store import oracle_section_revision_schema_sql
+from app.clients.support_guide_retired_schema import (
+    RETIRED_SUPPORT_GUIDE_EMBEDDING_SCHEMA,
+    retire_support_guide_v2_sql,
+)
 from app.clients.support_guide_store import (
-    oracle_support_guide_embedding_schema_sql,
     oracle_support_guide_revision_schema_sql,
     oracle_support_guide_schema_sql,
 )
@@ -107,6 +110,7 @@ from app.rag.ingestion_language import language_pack_artifact_statements
 from app.rag.language_pack_retired_fields import (
     RETIRED_4784_FIELDS,
     RETIRED_5515_LABEL_FIELDS,
+    RETIRED_7229_FIELDS,
     RETIRED_ANSWER_CHECK_CUE_FIELDS,
     RETIRED_ANSWER_LABEL_FIELDS,
     RETIRED_CRAG_ANSWER_LABEL_FIELDS,
@@ -321,12 +325,6 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="support_guide_revisions",
             table_name="rag_support_guide_revisions",
             sql=oracle_support_guide_revision_schema_sql(),
-        ),
-        # 業務ガイドの公開の版の質問の例の埋め込み（意味の照合。#2398）。
-        OracleSchemaSection(
-            name="support_guide_embeddings",
-            table_name="rag_support_guide_embeddings",
-            sql=oracle_support_guide_embedding_schema_sql(),
         ),
         OracleSchemaSection(
             name="document_sections",
@@ -1627,6 +1625,25 @@ END;
             data_step=remove_retired_graph_config_fields,
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261226_7229_simple_support_guides",
+            table_name="rag_support_guides",
+            # 言語資源の項目は data_step で消す。項目の一覧を書くので、変えると checksum も変わる。
+            sql=retire_support_guide_v2_sql(",".join(sorted(RETIRED_7229_FIELDS))),
+            data_step=remove_retired_language_pack_fields,
+            destructive_note=(
+                "業務ガイドの入力を作り直したため、今の業務ガイドをすべて（下書き・公開の版・"
+                "公開の履歴とも。RAG_SUPPORT_GUIDES・RAG_SUPPORT_GUIDE_REVISIONS の行）削除し、"
+                "質問の例の埋め込みの表（RAG_SUPPORT_GUIDE_EMBEDDINGS）を削除します。"
+                "新しい形へは写しません。この版には書き出しの機能がありません。控えが要るときは、"
+                "適用せずに旧版へ戻し、旧版の画面の「書き出し」で保存してから更新してください。言語資源の公開版・下書き・検索・回答"
+                "プロファイルの上書きからは、読まれなくなった guide_import_cues と "
+                "guide_approval_template の値を削除します。登録済み Q&A・用語・同義語・"
+                "回答の記録は変えません。削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -2466,11 +2483,10 @@ END;
 def support_guide_embeddings_migration_sql() -> str:
     """業務ガイドの質問の例の埋め込みの表（rag_support_guide_embeddings）を無ければ作る（#2398）。
 
-    表を足すだけでデータは変えない。DDL は正本（``oracle_support_guide_embedding_schema_sql``）から
-    作る。埋め込みは意味の照合を使うときに作るので、既存の公開の版の行は足さない。
+    表を足すだけでデータは変えない。この表は #7229 の migration が消す。
     """
     return _create_missing_objects_sql(
-        oracle_support_guide_embedding_schema_sql(), "業務ガイドの埋め込み"
+        RETIRED_SUPPORT_GUIDE_EMBEDDING_SCHEMA, "業務ガイドの埋め込み"
     )
 
 

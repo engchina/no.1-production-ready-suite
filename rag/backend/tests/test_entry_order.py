@@ -1,5 +1,5 @@
 """RAG の入口の処理の順（#5099・#5100）: 基準日 → プロファイルの解決 → 質問の文を使う最初の処理
-（入力の安全チェック・チャットの補完）→ 業務ガイドの照合。合成の質問と fake の DB で確かめる。"""
+（入力の安全チェック・チャットの補完）→ 業務ガイドの選択。合成の質問と fake の DB で確かめる。"""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from app.api.routes import search as search_route
 from app.config import get_settings
 from app.rag.answer_engine import AS_OF_FILTER_KEY, _with_effective_as_of
 from app.rag.pipeline import EXPANDED_FLOW
-from app.rag.support_guide_query import build_guide_query
+from app.rag.support_guide_select import SelectedGuide
 from app.schemas.search import SearchRequest
 from tests.search_answer_profile_support import FakeKnowledgeOracle
-from tests.test_support_guide_runtime import GUIDES
+from tests.support_guide_support import GUIDES
 
 pytestmark = pytest.mark.usefixtures("system_access")
 
@@ -35,11 +35,12 @@ def _install(monkeypatch: MonkeyPatch, order: list[str]) -> None:
     monkeypatch.setattr(search_route, "OracleClient", lambda: fake)
     monkeypatch.setattr(search_route, "SupportGuideStore", _Store)
 
-    async def spy_build(*args: Any, **kwargs: Any) -> Any:
-        order.append(f"guide:{args[4].splitlines()[-1]}")
-        return await build_guide_query(*args, **kwargs)
+    async def select(guides: Any, text: str, *_args: Any, **_kwargs: Any) -> SelectedGuide:
+        assert guides == GUIDES
+        order.append(f"guide:{text.splitlines()[-1]}")
+        return SelectedGuide()
 
-    monkeypatch.setattr(search_route, "build_guide_query", spy_build)
+    monkeypatch.setattr(search_route, "select_guide", select)
 
 
 async def test_gate_runs_after_the_profile_and_the_guide_uses_the_gated_question(

@@ -24,7 +24,7 @@ MODEL_CALL_PURPOSES = frozenset(
         "evidence.repair_batch_range",
         "query.route",
         "query.rewrite",
-        "query.conditions",
+        "guide.select",
         "query.subjects",
         "query.subject_roles",
         "query.embed",

@@ -6,12 +6,12 @@ from typing import Any
 from rag_engine.generation.answer_labels import answer_labels
 
 
-def acquisition_notices(rows: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
-    """候補本文を保持できない対象だけを、意味支持とは別の未完了として示す。"""
+def acquisition_notices(rows: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> tuple[str, ...]:
+    """候補本文を保持できない対象だけを、意味支持とは別の未完了として示す。手順は id ではなく題名で示す。"""
     steps = list(dict.fromkeys(step for row in rows if not row.get("retained_source_ids") for step in row.get("step_ids", ())))
     if not steps:
         return ()
-    return (answer_labels().guide_acquisition_incomplete_template.format(steps="、".join(steps)),)
+    return (answer_labels().guide_acquisition_incomplete_template.format(steps="、".join(titles.get(step) or step for step in steps)),)
 
 
 def prompt_acquisition_summary(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

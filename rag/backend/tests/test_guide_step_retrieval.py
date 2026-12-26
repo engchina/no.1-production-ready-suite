@@ -9,21 +9,13 @@ import pytest
 
 from app.config import Settings
 from app.rag.answer_engine import AnswerEngine
-from app.rag.answer_engine import guide_step_plan as engine_guide_step_plan
-from app.rag.support_guide import reference_issues
-from app.rag.support_guide_runtime import (
-    apply_guide_to_diagnostics,
-    guide_notices,
-    guide_step_plan,
-    match_guide,
-)
+from app.rag.support_guide_runtime import apply_guide_to_diagnostics
 from app.schemas.search import RetrievedChunk, SearchMode, SearchRequest
-from app.schemas.support_guide import SupportGuideContent
 from tests.test_answer_engine import FakeGenAi, FakeOracle, _doc_chunk, _evidence_ids, _fake_llm
 
 
 class GuideStepOracle(FakeOracle):
-    """質問の文では手順 A の資料だけを、手順 B の手がかり・参照の頁でだけ手順 B の資料を返す。"""
+    """質問の文では手順 A の資料だけを、手順 B の題名・参照の頁でだけ手順 B の資料を返す。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -64,11 +56,10 @@ def _guide(decision: str = "answer") -> dict[str, Any]:
         "revision": 2,
         "decision": decision,
         "step_plan": [
-            {"id": "s1", "title": "画面 A で変える", "retrieval_hints": [], "references": []},
+            {"id": "s1", "title": "画面 A で変える", "references": []},
             {
                 "id": "s2",
                 "title": "画面 B で反映する",
-                "retrieval_hints": ["画面 B 反映"],
                 "references": [
                     {
                         "document_id": "doc-c",
@@ -98,10 +89,24 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, oracle: GuideStepOracle, **se
     )
 
 
+async def test_step_without_references_stays_in_the_readable_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """資料が空の手順も、主の検索と同じ絞り込み（ナレッジベース・閲覧できる範囲）で探す。"""
+    guide = _guide()
+    guide["step_plan"][1]["references"] = []
+    oracle = GuideStepOracle()
+    await _answer(monkeypatch, oracle, rag_support_guide=guide)
+    assert any("画面 B で反映する" in query for query, _ in oracle.calls)
+    main = oracle.calls[0][1]
+    assert main["knowledge_base_id"] == "kb-1"
+    assert all(filters == main for _, filters in oracle.calls)
+
+
 async def test_guide_steps_skip_without_answer_decision_or_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """確認・引き継ぎのガイド、設定で無効なときは手順ごとに検索しない。"""
+    """確認のガイド、設定で無効なときは手順ごとに検索しない。"""
     oracle = GuideStepOracle()
     outcome = await _answer(monkeypatch, oracle, rag_support_guide=_guide(decision="clarify"))
     assert "guide_step_retrieval" not in outcome.diagnostics
@@ -232,154 +237,6 @@ def test_build_engine_settings_passes_guide_step_settings(tmp_path: Any) -> None
     assert custom.extra_retrieval_max_queries == 5
 
 
-def _content(**changes: Any) -> SupportGuideContent:
-    base: dict[str, Any] = {
-        "title": "設定の変更",
-        "goal": {"expected_result": "設定が変わる", "match_terms": ["設定 A"]},
-        "conditions": [
-            {
-                "id": "kind",
-                "label": "種類",
-                "allowed_values": ["甲", "乙"],
-                "question": "種類は？",
-            }
-        ],
-        "steps": [
-            {"id": "s1", "title": "画面 A で変える", "retrieval_hints": ["画面 A"]},
-            {
-                "id": "s2",
-                "title": "画面 B で反映する",
-                "depends_on": ["s1"],
-                "references": [
-                    {"document_id": "doc-b", "page_ranges": [{"page_start": 4, "page_end": 6}]}
-                ],
-            },
-            {
-                "id": "s3",
-                "title": "乙の場合の手順",
-                "references": [{"document_id": "doc-c", "page_ranges": [{"page_start": 7}]}],
-            },
-        ],
-        "branches": [
-            {"id": "b1", "when": {"condition_id": "kind", "values": ["乙"]}, "goto_step": "s3"}
-        ],
-    }
-    base.update(changes)
-    return SupportGuideContent.model_validate(base)
-
-
-def test_schema_v2_page_ranges_and_step_references() -> None:
-    content = _content()
-
-    assert content.schema_version == 2
-    # 終わりの頁を省けば 1 頁。
-    assert content.steps[2].references[0].page_ranges[0].page_end == 7
-    with pytest.raises(ValueError, match="頁の範囲の終わり"):
-        _content(
-            references=[{"document_id": "d", "page_ranges": [{"page_start": 5, "page_end": 2}]}]
-        )
-    with pytest.raises(ValueError):
-        SupportGuideContent.model_validate({**content.model_dump(), "schema_version": 1})
-
-
-def test_guide_step_plan_excludes_steps_of_branches_that_do_not_apply() -> None:
-    """分かっている条件で外れた分岐の手順は、手順ごとの検索に渡さない。"""
-    match = match_guide([("g", 1, _content())], "設定 A を変えたい", {"kind": "甲"})
-    assert match is not None
-
-    plan = guide_step_plan(match)
-
-    assert [step["id"] for step in plan] == ["s1", "s2"]
-    assert plan[1]["references"] == [
-        {
-            "document_id": "doc-b",
-            "title": "",
-            "page_ranges": [{"page_start": 4, "page_end": 6}],
-            "sheet_ranges": [],
-        }
-    ]
-    applies = match_guide([("g", 1, _content())], "設定 A を変えたい", {"kind": "乙"})
-    assert applies is not None
-    assert [step["id"] for step in guide_step_plan(applies)] == ["s1", "s2", "s3"]
-
-
-def test_guide_step_plan_marks_steps_of_undecided_branches_optional() -> None:
-    """条件が決まらない分岐の行き先とその後続は、回答の充足で必須の手順に数えない(#2491)。"""
-    content = _content(
-        steps=[
-            *_content().model_dump()["steps"],
-            {"id": "s4", "title": "乙の後の確認", "depends_on": ["s3"]},
-        ]
-    )
-    undecided = match_guide([("g", 1, content)], "設定 A を変えたい", {})
-    assert undecided is not None
-
-    plan = guide_step_plan(undecided)
-
-    assert [(step["id"], step["required"]) for step in plan] == [
-        ("s1", True),
-        ("s2", True),
-        ("s3", False),
-        ("s4", False),
-    ]
-    decided = match_guide([("g", 1, content)], "設定 A を変えたい", {"kind": "乙"})
-    assert decided is not None
-    assert all(step["required"] for step in guide_step_plan(decided))
-    plan_object = engine_guide_step_plan(
-        {"decision": "branch", "guide_id": "g", "revision": 1, "step_plan": plan}
-    )
-    assert plan_object is not None
-    assert plan_object.optional_step_ids == ("s3", "s4")
-
-
-def test_guide_notices_reach_the_answer_plan_apart_from_the_documents() -> None:
-    """業務ガイドの窓口・引き継ぐ条件・承認は、資料と分けて回答の案内の材料にする(#2792)。"""
-    content = _content(
-        handoff={"conditions": ["種類が分からない場合"], "contact": "窓口 X"},
-        impact={"approval_required": True, "approval_note": "担当者の承認", "steps": ["s3"]},
-    )
-    undecided = match_guide([("g", 1, content)], "設定 A を変えたい", {})
-    assert undecided is not None
-    notices = guide_notices(undecided)
-    assert notices == {
-        "contact": "窓口 X",
-        "handoff_conditions": ["種類が分からない場合"],
-        "approval_required": True,
-        "approval_note": "担当者の承認",
-        "branch_notes": [],
-    }
-    # 承認が係る手順（s3）が分かっている条件で外れれば、承認は案内しない。
-    excluded = match_guide([("g", 1, content)], "設定 A を変えたい", {"kind": "甲"})
-    assert excluded is not None
-    assert guide_notices(excluded)["approval_required"] is False
-
-    plan = engine_guide_step_plan(
-        {
-            "decision": "answer",
-            "guide_id": "g",
-            "revision": 1,
-            "title": content.title,
-            "step_plan": guide_step_plan(undecided),
-            "notices": notices,
-        }
-    )
-    assert plan is not None
-    assert (plan.title, plan.contact, plan.handoff_conditions) == (
-        content.title,
-        "窓口 X",
-        ("種類が分からない場合",),
-    )
-
-
-async def test_reference_issues_check_step_references() -> None:
-    async def lookup(document_id: str) -> str | None:
-        return "見つかりません" if document_id == "doc-c" else None
-
-    issues = await reference_issues(_content(), lookup)
-
-    assert [issue.path for issue in issues] == ["steps[2].references[0]"]
-
-
 def test_step_retrieval_record_goes_to_guide_diagnostics_not_envelope() -> None:
     diagnostics: dict[str, Any] = {
         "envelope": {"outcome": "answered"},
@@ -391,25 +248,6 @@ def test_step_retrieval_record_goes_to_guide_diagnostics_not_envelope() -> None:
     assert diagnostics["guide"]["step_retrieval"]["steps"][0]["id"] == "s2"
     assert "step_retrieval" not in diagnostics["envelope"]["guide"]
     assert "guide_step_retrieval" not in diagnostics
-
-
-def test_step_coverage_and_embedding_go_to_guide_diagnostics() -> None:
-    """手順の充足と embedding の呼び出しを業務ガイドの記録に移す（#2686。envelope は除く）。"""
-    diagnostics: dict[str, Any] = {
-        "envelope": {"outcome": "conditional"},
-        "guide_step_coverage": [{"step_id": "s1", "status": "unused", "required": True}],
-        "guide_step_embedding": {"calls": 1, "texts": 4, "elapsed_ms": 30, "failed": False},
-    }
-
-    apply_guide_to_diagnostics(diagnostics, {"guide_id": "g-1", "revision": 2})
-
-    assert diagnostics["guide"]["step_coverage"] == [
-        {"step_id": "s1", "status": "unused", "required": True}
-    ]
-    assert diagnostics["guide"]["step_embedding"]["calls"] == 1
-    assert "step_retrieval" not in diagnostics["guide"]
-    assert {"step_coverage", "step_embedding"}.isdisjoint(diagnostics["envelope"]["guide"])
-    assert {"guide_step_coverage", "guide_step_embedding"}.isdisjoint(diagnostics)
 
 
 async def test_master_off_discards_stale_guide_and_does_not_run_step_retrieval(

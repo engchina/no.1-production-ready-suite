@@ -31,14 +31,11 @@ def _guide_first_turn() -> str:
 @pytest.mark.parametrize(
     "rule",
     [
-        "s1・s2… の順の番号",
-        "c1・c2… の順の番号",
-        "先に済ませる手順の id",
-        "資料を検索する語（画面名・機能名）",
-        "補足のうち手順に係るもの",
-        "資料の名前（回答の過程に書いたまま）",
-        "全手順に共通の資料なら空",
-        "利用者がしたいことを表す短い名前",
+        "資料の名前（文章に書いたまま）",
+        "その確認の options の 1 つ（同じ文字）",
+        "1 行目に何をするかを短く",
+        "答えによって使う手順が変わる確認",
+        "人へ引き継ぐ場合とその窓口",
     ],
 )
 def test_guide_draft_field_rules_are_sent_once_from_the_schema(rule: str) -> None:
@@ -48,12 +45,11 @@ def test_guide_draft_field_rules_are_sent_once_from_the_schema(rule: str) -> Non
     assert _guide_first_turn().count(rule) == 1
 
 
-def test_guide_draft_instruction_keeps_only_the_mapping_and_cross_field_decisions() -> None:
-    # 入力の節を項目へ振り分けることと、項目をまたぐ判断（分岐・引き継ぎ）だけが本文に残る。
-    for field in ("document_name", "depends_on", "step_ids", "expected_result", "note "):
+def test_guide_draft_instruction_keeps_only_the_cross_field_decision() -> None:
+    # 項目をまたぐ判断（場合分けを確認と手順に対応付ける）だけが本文に残る。
+    for field in ("document_name", "pages", "when_to_use", "handoff"):
         assert field not in GUIDE_DRAFT_PROMPT, field
-    for decision in ("type=enum", "goto_step を分け", "handling=handoff", "match_terms と"):
-        assert decision in GUIDE_DRAFT_PROMPT, decision
+    assert "場合ごとに別の手順に分けて cases に入れてください" in GUIDE_DRAFT_PROMPT
 
 
 def test_document_summary_rules_follow_the_editable_instruction() -> None:
