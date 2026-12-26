@@ -1,0 +1,224 @@
+import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
+import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
+import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
+import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { withJobProgress } from "./_helpers/job-progress";
+import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
+import { expect, test, type Page } from "./_helpers/test";
+
+/** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
+const now = "2026-01-01T00:00:00Z";
+const profile = {
+  id: "sales",
+  name: "プロファイル A",
+  description: "",
+  archived: false,
+  allowed_tables: ["APP.ITEMS"],
+  allowed_views: [],
+  allowed_table_count: 1,
+  allowed_view_count: 0,
+  version: 1,
+};
+
+async function setup(page: Page, { owned = true, running = false, checkMs = 0 }: { owned?: boolean; running?: boolean; checkMs?: number } = {}) {
+  await mockDatabaseGateReady(page);
+  await mockChatModels(page);
+  const requirement = await mockChatRequirement(page, { createDelayMs: checkMs });
+  const server = new MockChatBranches(["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"]);
+  const calls = { reads: [] as (string | null)[], selects: [] as string[], sends: [] as Record<string, unknown>[] };
+  const conversation = { id: "conv-1", title: "合成の会話", profile_id: "sales", created_at: now, owned };
+  const job = (turn: BranchTurn) => {
+    const [previous_branch_id, next_branch_id] = server.neighbours(turn.id);
+    const active = running && turn.id === server.turns.at(-1)?.id;
+    return withJobProgress({
+      job_id: turn.id,
+      question: turn.question,
+      engine: turn.id === "q-1" ? "enterprise_ai_direct" : "select_ai",
+      model_id: turn.id === "q-1" ? "model-b" : "",
+      status: active ? "running" : "done",
+      created_at: now,
+      steps: [],
+      previous_branch_id,
+      next_branch_id,
+      result: active
+        ? null
+        : {
+            generated_sql: "SELECT NAME FROM APP.ITEMS",
+            original_question: turn.question,
+            explanation: "合成の説明です。",
+            safety: { is_safe: true, safety_checked: true },
+          },
+    });
+  };
+  const detail = (id?: string) => ({ data: { conversation, turns: server.path(id).map(job) } });
+  await page.route("**/api/nl2sql/profiles/search**", (route) =>
+    route.fulfill({ json: { data: { items: [profile], total: 1, next_cursor: null } } }),
+  );
+  await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => route.fulfill({ json: { data: profile } }));
+  await page.route("**/api/nl2sql/chats**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/nl2sql/chats")
+      return route.fulfill({ json: { data: { items: [conversation], next_cursor: null, total: 1, limit: 25 } } });
+    if (url.pathname.endsWith("/branch")) {
+      const { job_id: id } = route.request().postDataJSON() as { job_id: string };
+      calls.selects.push(id);
+      server.select(id);
+      return route.fulfill({ json: detail() });
+    }
+    const id = url.searchParams.get("job_id");
+    calls.reads.push(id);
+    return route.fulfill({ json: detail(id ?? undefined) });
+  });
+  await page.route("**/api/nl2sql/jobs", (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    calls.sends.push(body);
+    const parent = body.previous_job_id ?? (body.retry_conversation_id ? "root" : null);
+    if (!parent) return route.fulfill({ status: 422, json: { error: "会話の続きではありません。" } });
+    const turn = server.add(String(body.question), String(parent));
+    return route.fulfill({ json: { data: { job_id: turn.id, status: "done", created_at: now, steps: [] } } });
+  });
+  return { server, calls, requirement, open: () => page.goto("/chat?profile_id=sales&conversation_id=conv-1") };
+}
+
+const composer = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
+const turns = (page: Page) => page.getByTestId("sql-chat-turn");
+const edit = (page: Page, index: number) =>
+  turns(page).nth(index).getByRole("button", { name: "編集してやり直す" });
+
+async function send(page: Page, question: string) {
+  await composer(page).fill(question);
+  await page.getByTestId("sql-chat-send").click();
+}
+
+test("1 つ目の質問をやり直しても元のやり取りが残り、最後に使った分岐を開き直す", { tag: "@responsive" }, async ({ page }) => {
+  const { calls, requirement, open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  // 質問・生成方法・モデルが入力欄に戻る。
+  await expect(composer(page)).toHaveValue("1 つ目の質問");
+  await expect(composer(page)).toBeFocused();
+  await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("モデル B");
+  await expect(page.getByTestId("chat-question-edit")).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+  await send(page, "言い換えた質問");
+  // 回答前の確認の間も、やり直した質問とその後は出さない。
+  await expect(page.getByTestId("sql-chat-requirement-turn")).toBeVisible();
+  await expect(turns(page)).toHaveCount(0);
+  await confirmChatRequirement(page);
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("言い換えた質問");
+  for (const body of [requirement.creates[0], calls.sends[0]])
+    expect(body).toMatchObject({ previous_job_id: null, retry_conversation_id: "conv-1" });
+  expect(calls.sends[0]).toMatchObject({ engine: "enterprise_ai_direct", model_id: "model-b" });
+  // 編集の前に書いていた質問は戻る。
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(page.getByTestId("chat-question-edit")).toHaveCount(0);
+
+  await page.reload();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("言い換えた質問");
+  const switcher = page.getByRole("group", { name: "やり直した質問の切り替え" });
+  await expect(switcher).toHaveText("");
+  await expect(switcher.getByRole("button", { name: "次の質問を表示" })).toBeDisabled();
+  await switcher.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(switcher.getByRole("button", { name: "次の質問を表示" })).toBeFocused();
+  expect(calls.selects).toEqual(["q-1"]);
+
+  // 元の分岐の続きは、その分岐の末端に付く。
+  await send(page, "続きの質問");
+  await confirmChatRequirement(page);
+  await expect(turns(page)).toHaveCount(4);
+  expect(calls.sends[1]).toMatchObject({ previous_job_id: "q-3" });
+  expect(calls.sends[1].retry_conversation_id).toBeUndefined();
+  await page.reload();
+  await expect(turns(page)).toHaveCount(4);
+});
+
+test("要件の検査を止めると、編集に戻る", async ({ page }) => {
+  const { calls, open } = await setup(page, { checkMs: 2_000 });
+  await open();
+  await edit(page, 1).click();
+  await send(page, "言い換えた質問");
+  await expect(page.getByTestId("sql-chat-requirement-turn")).toBeVisible();
+  // 再読込しても、同じやり直しの確認を続ける。
+  await page.reload();
+  await expect(page.getByTestId("sql-chat-requirement-turn")).toBeVisible();
+  await expect(turns(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(composer(page)).toHaveValue("言い換えた質問");
+  await expect(page.getByTestId("chat-question-edit")).toBeVisible();
+  await page.getByTestId("sql-chat-send").click();
+  await confirmChatRequirement(page);
+  await expect(turns(page)).toHaveCount(2);
+  expect(calls.sends[0]).toMatchObject({ question: "言い換えた質問", previous_job_id: "q-1" });
+});
+
+test("編集をやめると、入力欄と生成方法を編集の前に戻す", async ({ page }) => {
+  const { calls, open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const engine = page.getByRole("combobox", { name: "生成方法" });
+  const before = await engine.textContent();
+  await composer(page).fill("書きかけの質問");
+  await edit(page, 0).click();
+  await expect(engine).not.toHaveText(before ?? "");
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(composer(page)).toHaveValue("書きかけの質問");
+  await expect(engine).toHaveText(before ?? "");
+  await page.getByTestId("sql-chat-send").click();
+  await confirmChatRequirement(page);
+  await expect(turns(page)).toHaveCount(4);
+  expect(calls.sends[0]).toMatchObject({ previous_job_id: "q-3" });
+});
+
+test("別のタブで分岐を変えても、出している分岐のまま続ける", async ({ page }) => {
+  const { server, calls, open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  server.add("別のタブのやり直し", "root");
+  await send(page, "続きの質問");
+  await confirmChatRequirement(page);
+  await expect(turns(page)).toHaveCount(4);
+  expect(calls.sends[0]).toMatchObject({ previous_job_id: "q-3" });
+  await expect.poll(() => calls.reads.at(-1)).toBe("q-5");
+  await expect(turns(page).last()).toContainText("続きの質問");
+});
+
+test("SQL の生成中でも、別の分岐へ切り替えられる", async ({ page }) => {
+  const { server, open } = await setup(page, { running: true });
+  server.add("やり直した質問", "root");
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  // 生成中は編集を始められない。
+  await expect(edit(page, 0)).toBeDisabled();
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(3);
+  // 生成中の取り直しで、前の分岐に戻らない。
+  await page.waitForTimeout(2_000);
+  await expect(turns(page)).toHaveCount(3);
+});
+
+test("他の利用者の会話は編集できず、切り替えても会話の分岐を変えない", async ({ page }) => {
+  const { server, calls, open } = await setup(page, { owned: false });
+  server.add("やり直した質問", "root");
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(edit(page, 0)).toHaveCount(0);
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(turns(page)).toHaveCount(3);
+  expect(calls.selects).toEqual([]);
+  expect(calls.reads.at(-1)).toBe("q-1");
+});
+
+test("実行の詳細から、その実行の分岐を開く", async ({ page }) => {
+  const { server, calls } = await setup(page);
+  server.add("やり直した質問", "root");
+  await page.goto("/chat?profile_id=sales&conversation_id=conv-1&job_id=q-2");
+  await expect(turns(page)).toHaveCount(3);
+  expect(calls.selects).toEqual([]);
+  await expect(page).toHaveURL(/\/chat$/);
+});

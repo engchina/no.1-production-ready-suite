@@ -210,6 +210,7 @@ from .models import (
     SelectAiProfilesImportRequest,
     SimilarHistoryData,
     SimilarHistoryRequest,
+    SqlChatBranchRequest,
     SqlChatData,
     SqlChatExecuteData,
     SqlChatPage,
@@ -705,6 +706,7 @@ def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequ
             question=req.question,
             chat=req.is_chat_turn,
             previous_job_id=req.previous_job_id,
+            retry_conversation_id=req.retry_conversation_id,
         )
     except OntologyNotFoundError as exc:
         raise HTTPException(status_code=404, detail=exc.message_ja) from exc
@@ -907,18 +909,32 @@ def list_sql_chats(
 
 
 @router.get("/chats/{conversation_id}", response_model=ApiResponse[SqlChatData])
-def get_sql_chat(conversation_id: str, request: Request) -> ApiResponse[SqlChatData]:
-    """会話の内容。system_admin は全員の会話、それ以外は本人の会話だけ（他人は 404。#1889）。"""
+def get_sql_chat(
+    conversation_id: str,
+    request: Request,
+    job_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+) -> ApiResponse[SqlChatData]:
+    """会話の内容。system_admin は全員の会話、それ以外は本人の会話だけ（他人は 404。#1889）。
+
+    最後に使った分岐を返す。`job_id` を渡すと、そのターンを含む分岐を返す（最後に使った分岐は
+    変えない。他の利用者の会話の閲覧で使う。#7236）。
+    """
     principal = getattr(request.state, "principal", None)
     actor = str(getattr(principal, "user_uuid", ""))
     all_users = _chat_all_users(request)
     try:
-        data = nl2sql_service.get_sql_chat(conversation_id, actor=actor, all_users=all_users)
+        data = nl2sql_service.get_sql_chat(
+            conversation_id, actor=actor, all_users=all_users, job_id=job_id
+        )
     except PermissionError as exc:
         raise _chat_not_found() from exc
     if data is None:
         raise _chat_not_found()
     _assert_profile_access(request, data.conversation.profile_id)
+    return _chat_response(data, actor=actor, all_users=all_users)
+
+
+def _chat_response(data: SqlChatData, *, actor: str, all_users: bool) -> ApiResponse[SqlChatData]:
     return ApiResponse(
         data=_with_turn_senders(data).model_copy(
             update={
@@ -928,6 +944,34 @@ def get_sql_chat(conversation_id: str, request: Request) -> ApiResponse[SqlChatD
             }
         )
     )
+
+
+@router.post("/chats/{conversation_id}/branch", response_model=ApiResponse[SqlChatData])
+def select_sql_chat_branch(
+    conversation_id: str, payload: SqlChatBranchRequest, request: Request
+) -> ApiResponse[SqlChatData]:
+    """表示する分岐を選び、最後に使った分岐として残す（#7236）。
+
+    会話の持ち主だけ（system_admin が他の利用者の会話で選ぶのは 403、見えない会話は 404。#3244）。
+    """
+    principal = getattr(request.state, "principal", None)
+    actor = str(getattr(principal, "user_uuid", ""))
+    all_users = _chat_all_users(request)
+    try:
+        current = nl2sql_service.get_sql_chat(conversation_id, actor=actor, all_users=all_users)
+        if current is None:
+            raise LookupError(conversation_id)
+        _assert_profile_access(request, current.conversation.profile_id)
+        data = nl2sql_service.select_sql_chat_branch(
+            conversation_id, payload.job_id, actor=actor, all_users=all_users
+        )
+    except OthersContentForbiddenError as exc:
+        raise _others_content_forbidden() from exc
+    except PermissionError as exc:
+        raise _chat_not_found() from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=_CHAT_NOT_FOUND_DETAIL) from exc
+    return _chat_response(data, actor=actor, all_users=all_users)
 
 
 @router.patch("/chats/{conversation_id}", response_model=ApiResponse[SqlChatSummary])

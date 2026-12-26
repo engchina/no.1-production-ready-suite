@@ -75,7 +75,9 @@ updated: 2026-10-25
 - `POST /api/nl2sql/jobs`: `chat: true`（#1176。それより前のチャットは `generation_only: true`）と質問・業務プロファイル・生成方法を渡す。実行の権限が無い利用者は、route が `generation_only: true`（生成だけ）にする。継続時は直前の `previous_job_id` を渡す。クライアントから会話本文や SQL を信頼して受け取らない。
 - オントロジー: チャットは `use_ontology_context: true`（SQL の生成の prompt に業務プロファイルの公開版のオントロジーの文脈を入れる）と `include_ontology_grounding: false`（生成後の接地確認をしない）を送る。チャットの画面は接地確認のグラフを表示しないため、結果の整形の段階でグラフを読まない（解釈の artifact `interpretation` も作らない。段階のログ `nl2sql_job_stage_step_finished` の `format_results` / `ontology_graph` は `skipped: true`・`skip_reason: "grounding_not_requested"`）。経路は SQL 生成と同じ `_run_job` で、要求の項目で接地確認を省くだけ（#1172）。`include_ontology_grounding` の未指定（SQL 生成の画面・MCP・API の既定）は `use_ontology_context` に従い、今までどおり公開版があれば接地確認する。接地確認は公開版の確定が前提のため、`use_ontology_context: false` なら指定にかかわらず行わない。
 - `GET /api/nl2sql/chats?limit=&offset=`: 本人の会話（system_admin は全員の会話。#1889）の先頭ジョブを、現在利用可能な業務プロファイルで絞って新しい順に返す。任意のページへ移る offset 型（`limit` は 1〜100・既定 100（#7208）。応答は共通の `Page` の `items` / `total` / `limit` / `offset` / `has_next`。#1891）。
-- `GET /api/nl2sql/chats/{conversation_id}`: 本人の会話と各ターンの永続ジョブを返す。ID は先頭のジョブ ID。
+- `GET /api/nl2sql/chats/{conversation_id}`: 本人の会話と、最後に使った分岐の各ターンの永続ジョブを返す。ID は先頭のジョブ ID。`job_id` を付けると、そのターンを含む分岐を返す（#7236）。
+- `POST /api/nl2sql/chats/{conversation_id}/branch`（`{"job_id"}`）: 最後に使った分岐を変える。会話の持ち主だけ（#7236）。
+- 質問のやり直し（#7236。D-7236）: ジョブの作成と回答前の確認の作成に、やり直す質問の 1 つ前のジョブを `previous_job_id` で渡す。会話の最初の質問のやり直しは `previous_job_id` の代わりに `retry_conversation_id`（会話の ID）を渡す。1 つの分岐は 50 ターン、会話の全体は 100 ターンまで。DB 管理チャットには無い（実行した変更は分岐を変えても戻らない）。
 - `PATCH /api/nl2sql/chats/{conversation_id}`（`{"title"}`。前後の空白を除いて 1〜80 文字）: 本人の会話の名前を変える（#1817）。名前は先頭のジョブの `chat_title` に置く（無ければ先頭の質問）。先頭のジョブの生成中は 409。
 - `DELETE /api/nl2sql/chats/{conversation_id}`: 本人の会話を消す（#1817）。ジョブは監査・フィードバック・実行履歴の元なので消さず、会話の全ジョブに `chat_deleted` の印を付けて会話の一覧・詳細・続きから外す。SQL の生成中のターンがあれば 409。他の利用者の会話は一般の利用者には 404、system_admin は削除できる（運用の操作。#3244）。
 - 停止は既存の `POST /api/nl2sql/jobs/{job_id}/cancel`。既存の worker・lease・fence・再起動時の復旧を使う。

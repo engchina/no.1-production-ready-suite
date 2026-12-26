@@ -1370,6 +1370,8 @@ class QuerySession(OntologyContract):
     # SQL 生成の画面にだけ使う。
     chat: bool = False
     chat_previous_job_id: str | None = None
+    # 会話の最初の質問をやり直すときの会話の ID（#7236）。
+    chat_retry_conversation_id: str | None = None
     conversation_history: list[RequirementConversationTurn] = Field(default_factory=list)
     proposal_ids: list[str] = Field(default_factory=list)
     actor_user_uuid: str = ""
@@ -1401,6 +1403,8 @@ class QuerySessionCreate(OntologyContract):
     actor_is_system_admin: bool = False
     chat: bool = False
     chat_previous_job_id: str | None = None
+    # 会話の最初の質問をやり直すときの会話の ID（#7236）。
+    chat_retry_conversation_id: str | None = None
     conversation_history: list[RequirementConversationTurn] = Field(default_factory=list)
 
 

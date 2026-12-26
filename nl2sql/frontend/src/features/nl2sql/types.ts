@@ -694,6 +694,9 @@ export interface JobData {
   job_id: string;
   /** チャットの質問に添付したファイル（#2517）。 */
   attachments?: ChatAttachmentApiReference[];
+  /** 同じ所から分かれた、チャットの前と後の質問（分岐が無ければ null / 未指定。#7236）。 */
+  previous_branch_id?: string | null;
+  next_branch_id?: string | null;
   /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
   attachment_notices?: ChatAttachmentApiNotice[];
   question?: string;

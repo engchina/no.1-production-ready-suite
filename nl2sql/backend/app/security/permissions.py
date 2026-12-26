@@ -833,6 +833,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
     # 会話の名前の変更・削除（#1817）。本人の会話だけ（handler が利用者で絞る）。
     ("PATCH", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
+    ("POST", "/nl2sql/chats/{conversation_id}/branch"): _QUERY_GENERATE,
     ("DELETE", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
     ("GET", "/nl2sql/jobs/{job_id}"): _QUERY_HISTORY_READ,
     # 処理の段階のイベント（polling・SSE。#1359）。ジョブの取得と同じ権限。

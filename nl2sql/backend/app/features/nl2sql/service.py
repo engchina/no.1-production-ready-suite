@@ -42,6 +42,7 @@ from pr_backend_core.api import (
     paginate,
     paginate_slice,
 )
+from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT, ChatBranches
 from pr_backend_core.chat_history import (
     CHAT_HISTORY_UNTRUSTED_NOTE,
     ChatHistoryBudget,
@@ -3239,24 +3240,28 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _ordered_chat_turns(jobs: Sequence[StoredJob]) -> list[StoredJob]:
-    """会話のターンを、前のターン（`previous_job_id`）の連なりの順に並べる（#6045）。
+def _chat_tree(jobs: Sequence[StoredJob]) -> ChatBranches:
+    """会話のターンの木（親は `previous_job_id`。無いターンは会話の最初。#7236）。
 
-    時計（`created_at`）は戻ることがある（NTP の補正・WSL の時刻の同期）ので、並びの正本にしない。
-    同じ深さのターン（同時に送った枝）と、前のターンが読めない（壊れた）記録の中だけ時刻で並べる。
+    つながりは親で決め、時計（`created_at`）は兄弟の並びと新しさにだけ使う（時計は戻ることがある。
+    #6045）。
     """
-    by_id = {job.job_id: job for job in jobs}
-    depth: dict[str, int] = {}
-    for job in jobs:
-        path: list[str] = []
-        current: StoredJob | None = job
-        while current is not None and current.job_id not in depth and current.job_id not in path:
-            path.append(current.job_id)
-            current = by_id.get(current.request.previous_job_id or "")
-        base = depth.get(current.job_id, -1) if current is not None else -1
-        for offset, job_id in enumerate(reversed(path), start=1):
-            depth[job_id] = base + offset
-    return sorted(jobs, key=lambda job: (depth[job.job_id], job.created_at, job.job_id))
+    ordered = sorted(jobs, key=lambda job: (job.created_at, job.job_id))
+    return ChatBranches(
+        (job.job_id, job.request.previous_job_id or CHAT_BRANCH_ROOT) for job in ordered
+    )
+
+
+def _selected_chat_leaf(tree: ChatBranches, root: StoredJob) -> str | None:
+    """会話で最後に使った分岐の末端（#7236）。
+
+    最後に送ったターンの分岐か、その後に利用者が選んだ分岐。選んだ後に新しいターンが足されたら、
+    選択は使わない（送信のたびに会話の最初のジョブを書き直さない）。
+    """
+    selection = root.chat_selection
+    return tree.leaf(
+        selection.get("job_id") if selection.get("newest_job_id") == tree.newest else None
+    )
 
 
 def _elapsed_ms(started: float) -> int:
@@ -4084,6 +4089,8 @@ class OthersContentForbiddenError(Exception):
         super().__init__(OTHERS_CONTENT_FORBIDDEN_MESSAGE)
 
 
+# 1 つの会話のターンの上限（すべての分岐の合計。会話を 1 回の問い合わせで読める数。#7236）。
+CHAT_CONVERSATION_MAX_TURNS = 100
 # 会話の名前の上限（RAG・Agent の会話名と同じ。#1817）。
 SQL_CHAT_TITLE_MAX_LENGTH = 80
 # 添付の解析の途中で、別の worker が受けた停止の要求を読む間隔（秒）。
@@ -4132,6 +4139,9 @@ class StoredJob:
     last_execution: SqlChatExecutionSummary | None = None
     # 会話の名前（利用者が変えたもの。会話の最初のジョブにだけ置く。#1817）。空なら最初の質問。
     chat_title: str = ""
+    # 利用者が選んだ分岐（`job_id` は末端、`newest_job_id` は選んだときの最も新しいターン。会話の
+    # 最初のジョブにだけ置く。#7236）。空なら最後に送ったターンの分岐。
+    chat_selection: dict[str, str] = field(default_factory=dict)
     # 利用者が消した会話のジョブ（#1817）。ジョブは監査・フィードバック・実行履歴のために残し、
     # 会話の一覧・詳細・続きから外す。
     chat_deleted: bool = False
@@ -4157,6 +4167,11 @@ class StoredJob:
     requirement_result: dict[str, Any] | None = None
     # 使わなかった・一部だけ使った添付（3 製品で同じ形。#7123）。
     attachment_notices: list[AttachmentNotice] = field(default_factory=list)
+
+    @property
+    def is_chat_root(self) -> bool:
+        """会話の最初のターンか（会話の ID は最初のターンのジョブ ID）。"""
+        return self.request.is_chat_turn and self.conversation_id == self.job_id
 
 
 @dataclass(frozen=True)
@@ -6144,10 +6159,9 @@ class Nl2SqlService:
             "trace_dropped_spans": job.trace_dropped_spans,
             "span_details": job.span_details,
             "conversation_id": job.conversation_id,
-            "chat_root": "1"
-            if job.request.is_chat_turn and not job.request.previous_job_id and not job.chat_deleted
-            else "",
+            "chat_root": "1" if job.is_chat_root and not job.chat_deleted else "",
             "chat_title": job.chat_title,
+            "chat_selection": job.chat_selection,
             "chat_deleted": job.chat_deleted,
             "profile_id": job.request.profile_id or "default",
             "request": job.request.model_dump(mode="json"),
@@ -6340,6 +6354,7 @@ class Nl2SqlService:
                 else None
             ),
             chat_title=str(data.get("chat_title") or ""),
+            chat_selection=dict(data.get("chat_selection") or {}),
             chat_deleted=_coerce_bool(data.get("chat_deleted", False)),
             conversation_owner_user_uuid=str(data.get("conversation_owner_user_uuid") or ""),
             origin=JobOrigin.from_snapshot(data),
@@ -9149,20 +9164,21 @@ class Nl2SqlService:
             # 会話を続けられるのは持ち主だけ（#3244）。system_admin は他の利用者の会話を見られるが、
             # 続きは 403（`OthersContentForbiddenError`）。ジョブの actor・権限・業務プロファイル・
             # SQL の実行の接続（#904）は送った人で決める。
-            parent = self._chat_parent(request, actor_user_uuid, all_users=actor_is_system_admin)
+            parent = self._chat_anchor(request, actor_user_uuid, all_users=actor_is_system_admin)
             known: dict[str, StoredJob] = {}
             if parent:
                 self._assert_chat_owner_adds(
                     parent, actor_user_uuid, can_view_all=actor_is_system_admin
                 )
                 # 会話のジョブは 1 回の問い合わせでまとめて読み、ターンごとに読み直さない（#904）。
-                turn_ids, known = self._chat_conversation_turns(
-                    parent.conversation_id, actor_user_uuid
-                )
-                if turn_ids is not None and len(turn_ids) >= 50:
+                known = {
+                    job.job_id: job for job in self._chat_conversation_jobs(parent.conversation_id)
+                }
+                # 続けるターンに既に続きがあれば、新しいターンはその横の分岐になる（#7236）。1 つの
+                # 分岐は 50 ターン、会話の全体は 1 回に読める 100 ターンまで。
+                branch = _chat_tree(list(known.values())).path(request.previous_job_id)
+                if len(branch) >= 50 or len(known) >= CHAT_CONVERSATION_MAX_TURNS:
                     raise ValueError("会話が長すぎます。新しい会話を始めてください。")
-                if turn_ids and turn_ids[-1] != parent.job_id:
-                    raise ValueError("会話が更新されています。再読み込みしてから送信してください。")
             self._chat_generation_question(
                 request, actor_user_uuid, known=known, all_users=actor_is_system_admin
             )
@@ -9293,6 +9309,7 @@ class Nl2SqlService:
             and previous.generation_only == request.generation_only
             and previous.chat == request.chat
             and previous.previous_job_id == request.previous_job_id
+            and previous.retry_conversation_id == request.retry_conversation_id
             and previous.model_id == request.model_id
         )
         if not same_request:
@@ -9379,7 +9396,7 @@ class Nl2SqlService:
         if job.conversation_id == job.job_id:
             return job.actor_user_uuid or ""
         root = (known or {}).get(job.conversation_id) or self._load_job_record(job.conversation_id)
-        if root is None or not root.request.is_chat_turn or root.request.previous_job_id:
+        if root is None or not root.is_chat_root:
             return ""
         return root.actor_user_uuid or ""
 
@@ -9831,31 +9848,8 @@ class Nl2SqlService:
                 last_execution=job.last_execution,
             )
 
-    def _chat_conversation_turns(
-        self, conversation_id: str, actor: str
-    ) -> tuple[list[str] | None, dict[str, StoredJob]]:
-        """会話のターン（ジョブ ID、作成順）と、読んだジョブを返す（#904）。
-
-        `get_sql_chat` と同じ範囲（会話のすべての送り手のジョブ、会話の root がチャットの最初の
-        ターン）を、ターンごとに読み直さず 1 回の問い合わせで読む。root が会話でなければターンは
-        None（`get_sql_chat` が None を返すときと同じく、ターン数の確認をしない）。会話を扱えるかは
-        呼び出し側（`_chat_parent`）が確かめる。
-        """
-        jobs = self._chat_conversation_jobs(conversation_id)
-        by_id = {job.job_id: job for job in jobs}
-        root = by_id.get(conversation_id)
-        if root is None:
-            # 読んだ範囲に root が無いときは今までどおり確かめる（会話を扱えるかは確かめ済み）。
-            conversation = self.get_sql_chat(conversation_id, actor=actor, all_users=True)
-            if conversation is None:
-                return None, by_id
-            return [turn.job_id for turn in conversation.turns], by_id
-        if not root.request.is_chat_turn or root.request.previous_job_id:
-            return None, by_id
-        return [job.job_id for job in _ordered_chat_turns(jobs)], by_id
-
     def _chat_conversation_jobs(self, conversation_id: str) -> list[StoredJob]:
-        """会話のジョブを 1 回の問い合わせで読む（`get_sql_chat` と同じ上限 100 件）。
+        """会話のジョブ（すべての分岐）を 1 回の問い合わせで読む（`get_sql_chat` と同じ上限）。
 
         持ち主と、持ち主の会話に送った system_admin（#1928）のターンをすべて読む。会話を扱えるかは
         呼び出し側が確かめる（会話の ID は最初のターンのジョブ ID で、続きは `_chat_parent` を
@@ -9872,7 +9866,7 @@ class Nl2SqlService:
         try:
             documents = repository.list_documents(
                 "jobs",
-                limit=100,
+                limit=CHAT_CONVERSATION_MAX_TURNS,
                 payload_filters={"conversation_id": conversation_id},
             )
         except Exception as exc:
@@ -9899,9 +9893,37 @@ class Nl2SqlService:
         """
         if not request.previous_job_id:
             return None
-        parent = (known or {}).get(request.previous_job_id) or self._load_job_record(
-            request.previous_job_id
+        return self._chat_turn_to_follow(
+            request.previous_job_id, request, actor, known=known, all_users=all_users
         )
+
+    def _chat_anchor(
+        self, request: JobCreateRequest, actor: str, *, all_users: bool = False
+    ) -> StoredJob | None:
+        """新しいターンを足す会話のターン。続きは前のターン、最初の質問のやり直しは最初のターン。
+
+        新しい会話は None。文脈（履歴・添付）に入れるのは `_chat_parent` の祖先だけで、やり直しの
+        ときの最初のターンは、会話・持ち主・業務プロファイルを確かめるためにだけ使う（#7236）。
+        """
+        if not request.retry_conversation_id:
+            return self._chat_parent(request, actor, all_users=all_users)
+        root = self._chat_turn_to_follow(
+            request.retry_conversation_id, request, actor, all_users=all_users
+        )
+        if not root.is_chat_root:
+            raise ValueError("前の会話が見つかりません。新しい会話を始めてください。")
+        return root
+
+    def _chat_turn_to_follow(
+        self,
+        job_id: str,
+        request: JobCreateRequest,
+        actor: str,
+        *,
+        known: Mapping[str, StoredJob] | None = None,
+        all_users: bool = False,
+    ) -> StoredJob:
+        parent = (known or {}).get(job_id) or self._load_job_record(job_id)
         if parent is None:
             raise ValueError("前の会話が見つかりません。新しい会話を始めてください。")
         if not actor:
@@ -9983,19 +10005,22 @@ class Nl2SqlService:
         """確認段階の添付を、生成と同じ会話の権限で読む。会話への確定は行わない。"""
         from .chat_attachments import attachment_owner_principal, chat_attachment_service
 
-        parent = self._chat_parent(request, actor_user_uuid, all_users=actor_is_system_admin)
+        parent = self._chat_anchor(request, actor_user_uuid, all_users=actor_is_system_admin)
         if parent is not None:
             # 確認は会話の続きの一部なので、続けられる持ち主だけ（#3244）。
             self._assert_chat_owner_adds(
                 parent, actor_user_uuid, can_view_all=actor_is_system_admin
             )
         conversation_id = parent.conversation_id if parent else None
+        # 選んでいる分岐の祖先に付けた添付だけを読む（#7236）。
+        branch_attachments = self._chat_branch_attachment_ids(request, conversation_id or "")
         # 確認を飛ばした後のジョブ（同じ ID）と、画像を読む数の上限を合わせて数える。
         question_id = str(request.client_job_id or "")
         if not request.attachment_ids:
             return attachment_context(
                 conversation_id,
                 request.question,
+                only=branch_attachments,
                 control=control,
                 read_images=read_images,
                 question_id=question_id,
@@ -10004,12 +10029,26 @@ class Nl2SqlService:
             attachment_owner_principal(actor_user_uuid, actor_is_system_admin),
             request.attachment_ids,
             conversation_id=conversation_id,
+            only=branch_attachments,
             control=control,
             question_id=question_id,
         )
         return attachment_context(
             conversation_id, request.question, prepared_toolset=toolset, read_images=read_images
         )
+
+    def _chat_branch_attachment_ids(
+        self, request: JobCreateRequest, conversation_id: str
+    ) -> set[str]:
+        """この質問と、その分岐の祖先のターンに付けた添付（#7236）。"""
+        attached = {item.attachment_id for item in request.attachments}
+        if not request.previous_job_id:
+            return attached
+        jobs = {job.job_id: job for job in self._chat_conversation_jobs(conversation_id)}
+        for job_id in _chat_tree(list(jobs.values())).path(request.previous_job_id):
+            if job_id in jobs:
+                attached |= {item.attachment_id for item in jobs[job_id].request.attachments}
+        return attached
 
     def chat_requirement_history(
         self,
@@ -10148,8 +10187,7 @@ class Nl2SqlService:
                         job
                         for job in self._jobs.values()
                         if (all_users or job.actor_user_uuid == actor)
-                        and job.request.is_chat_turn
-                        and not job.request.previous_job_id
+                        and job.is_chat_root
                         and not job.chat_deleted
                         and (
                             profile_ids is None
@@ -10187,12 +10225,7 @@ class Nl2SqlService:
         他の利用者の会話は `PermissionError`（`all_users`〔system_admin。#1889〕なら扱える）。
         """
         root = self._load_job_record(conversation_id)
-        if (
-            root is None
-            or not root.request.is_chat_turn
-            or root.request.previous_job_id
-            or root.chat_deleted
-        ):
+        if root is None or not root.is_chat_root or root.chat_deleted:
             return None
         if not actor:
             raise PermissionError("会話には認証済みの利用者が必要です。")
@@ -10256,10 +10289,48 @@ class Nl2SqlService:
             extra={"conversation_id": conversation_id, "turns": len(documents)},
         )
 
+    def select_sql_chat_branch(
+        self, conversation_id: str, job_id: str, *, actor: str, all_users: bool = False
+    ) -> SqlChatData:
+        """表示する分岐を選び、最後に使った分岐として会話の最初のジョブに残す（#7236）。
+
+        選んだターンを通る分岐のうち、最も新しいものを開く。会話の持ち主だけ（#3244）。
+        - 会話・ターンが無い: `LookupError`、見えない他の利用者の会話: `PermissionError`
+        - 見えるが持ち主でない（system_admin）: `OthersContentForbiddenError`
+        """
+        root = self._sql_chat_root(conversation_id, actor=actor, all_users=all_users)
+        if root is None:
+            raise LookupError(conversation_id)
+        if root.actor_user_uuid != actor:
+            raise OthersContentForbiddenError()
+        tree = _chat_tree(self._chat_conversation_jobs(conversation_id))
+        if job_id not in tree:
+            raise LookupError(job_id)
+        leaf = tree.latest_leaf(job_id)
+        # 分岐ができるのは最初のターンが終わった後なので、生成中の記録は書き換えない。
+        if root.status not in {JobStatus.PENDING, JobStatus.RUNNING}:
+            with self._lock:
+                stored = self._jobs.get(root.job_id) or root
+                stored.chat_selection = {"job_id": leaf, "newest_job_id": tree.newest or ""}
+                self._jobs[root.job_id] = stored
+                snapshot = self._job_to_snapshot(stored)
+            self._persist_entities([("jobs", root.job_id, snapshot)])
+        data = self.get_sql_chat(conversation_id, actor=actor, job_id=leaf)
+        if data is None:
+            raise LookupError(conversation_id)
+        return data
+
     def get_sql_chat(
-        self, conversation_id: str, *, actor: str, all_users: bool = False
+        self,
+        conversation_id: str,
+        *,
+        actor: str,
+        all_users: bool = False,
+        job_id: str | None = None,
     ) -> SqlChatData | None:
         """会話の内容。本人の会話だけ。`all_users`（system_admin。#1889）なら全員の会話。
+
+        ターンは最後に使った分岐だけ。`job_id` があれば、それを含む分岐（#7236）。
 
         会話の持ち主は最初のターンの actor（会話を始めた利用者）。ターンは持ち主と、持ち主の会話に
         送った system_admin のジョブのすべて（#1928）で、持ち主以外が送ったターンには送り手
@@ -10275,7 +10346,7 @@ class Nl2SqlService:
                 documents, _, _ = repository.list_documents_page(
                     "jobs",
                     cursor=None,
-                    limit=100,
+                    limit=CHAT_CONVERSATION_MAX_TURNS,
                     payload_filters={"conversation_id": conversation_id},
                 )
             except Exception as exc:
@@ -10289,18 +10360,23 @@ class Nl2SqlService:
             # 1 回の取得が数秒になる）。
             jobs: list[StoredJob] = []
             for document in documents:
-                job_id = str(document.get("job_id") or "")
-                if not job_id:
+                turn_id = str(document.get("job_id") or "")
+                if not turn_id:
                     continue
                 with self._lock:
-                    local = self._jobs.get(job_id)
-                jobs.append(self._job_record_from_document(job_id, document, local=local))
+                    local = self._jobs.get(turn_id)
+                jobs.append(self._job_record_from_document(turn_id, document, local=local))
         else:
             with self._lock:
                 jobs = [
                     job for job in self._jobs.values() if job.conversation_id == conversation_id
                 ]
-        jobs = _ordered_chat_turns(jobs)
+        tree = _chat_tree(jobs)
+        leaf = _selected_chat_leaf(tree, root)
+        if job_id and job_id in tree and job_id not in tree.path(leaf):
+            leaf = tree.latest_leaf(job_id)
+        by_id = {job.job_id: job for job in jobs}
+        jobs = [by_id[turn_id] for turn_id in tree.path(leaf)]
         # 会話を扱えるかは `_sql_chat_root` で確かめた（ターンごとに判定し直さない）。
         turns = [
             self._job_data_for_actor(job, actor_user_uuid=owner, actor_can_manage=True).model_copy(
@@ -10309,7 +10385,14 @@ class Nl2SqlService:
                         None
                         if (job.actor_user_uuid or "") == owner
                         else (job.actor_user_uuid or "")
-                    )
+                    ),
+                    **dict(
+                        zip(
+                            ("previous_branch_id", "next_branch_id"),
+                            tree.neighbours(job.job_id),
+                            strict=True,
+                        )
+                    ),
                 }
             )
             for job in jobs
@@ -23990,6 +24073,7 @@ class Nl2SqlService:
                     return
                 actor_user_uuid = pending.actor_user_uuid
                 actor_is_system_admin = pending.actor_is_system_admin
+                request = pending.request
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
@@ -24006,6 +24090,7 @@ class Nl2SqlService:
                     attachment_context(
                         conversation_id,
                         question,
+                        only=self._chat_branch_attachment_ids(request, conversation_id),
                         control=ReadControl(cancelled=self._job_stop_probe(job_id)),
                         read_images=not confirmed,
                         question_id=job_id,

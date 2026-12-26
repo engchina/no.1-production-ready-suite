@@ -242,7 +242,7 @@ export function historyConversationHref(
 ): string | null {
   if (!canOpenChat || historyKind(item) !== "chat" || !item.session_id) return null;
   if (!seesAllUsers && item.owned_by_me !== true) return null;
-  return `${APP_ROUTES.chat}?${new URLSearchParams({ profile_id: item.profile_id, conversation_id: item.session_id }).toString()}`;
+  return `${APP_ROUTES.chat}?${new URLSearchParams({ profile_id: item.profile_id, conversation_id: item.session_id, job_id: item.id }).toString()}`;
 }
 
 /**
