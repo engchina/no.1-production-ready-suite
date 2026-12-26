@@ -4339,6 +4339,18 @@ class OracleClient:
             await self._fetch_one(_PERSONAL_USAGE_SQL, {"personal_owner_user_uuid": owner})
         )
 
+    async def has_registered_personal_documents(self) -> bool:
+        """今の利用者が、個人用の資料を登録したことがあるか（資料を全部消した後も真。#7274）。
+
+        回答に個人用の資料の内容が入り得るかを、ほかに確かめられないときの判定。今の要求の範囲と
+        権限には依らない（範囲を外した後も、前に読んだ内容が入り得る）。
+        """
+        row = await self._fetch_one(
+            f"SELECT ({_PERSONAL_REGISTERED_SQL}) AS registered FROM dual",
+            {"user_uuid": current_audit_request_context().user_uuid},
+        )
+        return row is not None and bool(_int_value(row.get("registered")))
+
     async def personal_document_owners(self) -> list[str]:
         """見てよい個人用の資料の持ち主（system_admin の一覧の利用者の列と絞り込み。#7274）。"""
         rows = await self._fetch_all(
@@ -13544,7 +13556,7 @@ def _feedback_personal_binds(
     row = (
         _fetch_one(
             connection,
-            """
+            f"""
             SELECT
                 (SELECT NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false')
                  FROM rag_answer_records WHERE trace_id = :trace_id) AS answer_mark,
@@ -13556,8 +13568,7 @@ def _feedback_personal_binds(
                 (SELECT NVL(JSON_VALUE(stages_json, '$.personal_documents'), 'false')
                  FROM rag_run_history
                  WHERE run_id = :trace_id AND surface = 'search') AS search_mark,
-                (SELECT COUNT(*) FROM rag_knowledge_bases
-                 WHERE owner_user_uuid = :user_uuid) AS registered
+                ({_PERSONAL_REGISTERED_SQL}) AS registered
             FROM dual
             """,
             {"trace_id": trace_id, "user_uuid": current_audit_request_context().user_uuid},
@@ -14698,6 +14709,12 @@ def _personal_document_usage(
 ) -> PersonalDocumentUsage:
     row = _fetch_one(connection, _PERSONAL_USAGE_SQL, {"personal_owner_user_uuid": owner_user_uuid})
     return PersonalDocumentUsage.from_row(row)
+
+
+# 個人用の資料を登録したことがあるか。個人用のナレッジベースは、資料を全部消しても残る。
+_PERSONAL_REGISTERED_SQL = (
+    "SELECT COUNT(*) FROM rag_knowledge_bases WHERE owner_user_uuid = :user_uuid"
+)
 
 
 _PERSONAL_USAGE_SQL = """

@@ -473,7 +473,7 @@ class RagPipeline:
         # チャットの会話（#2517）。会話の添付の節・行を、質問の根拠の候補として検索の結果に足す。
         self._attachment_conversation_id = attachment_conversation_id
         self._history_question_prepared = history_question_prepared
-        # 会話の前の往復が、個人用の資料も検索したか（#7274）。
+        # 会話の前の往復が、個人用の資料も検索したか（MCP は、検索した可能性があるか。#7274）。
         self._history_used_personal_documents = history_used_personal_documents
         self._prepared_history_rewrite = (
             prepared_history_rewrite if history_question_prepared else None

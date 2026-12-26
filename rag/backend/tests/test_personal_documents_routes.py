@@ -455,7 +455,9 @@ UNSCOPED_SQL = [
     "clients/oracle.py:ingestion_dispatch_key_sql",
     "clients/oracle.py:pin_ingestion_job_language_pack",
     "clients/oracle.py:save_ingestion_attempt_receipt",
-    # 回答の記録（書き込み・持ち主の hash だけの照合・保持期限の削除・見える範囲を確かめた後の更新）
+    # 回答の記録（書き込み・印だけの読み取り・持ち主の hash だけの照合・保持期限の削除・
+    # 見える範囲を確かめた後の更新）
+    "clients/oracle.py:_feedback_personal_binds",
     "clients/oracle.py:_write_answer_record",
     "clients/oracle.py:answer_owner_for_feedback",
     "clients/oracle.py:purge_answer_records",

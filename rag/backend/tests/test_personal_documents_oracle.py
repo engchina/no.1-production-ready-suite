@@ -27,8 +27,11 @@ from app.clients.oracle import (
 )
 from app.config import get_settings
 from app.main import app
+from app.mcp import tools as mcp_tools
+from app.mcp.tools import _caller_registered_personal_documents
 from app.rag import evaluation_run_cli
 from app.rag.request_context import (
+    NO_PERSONAL_SCOPE,
     AuditRequestContext,
     PersonalScope,
     current_audit_request_context,
@@ -37,6 +40,7 @@ from app.rag.request_context import (
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.document import IngestionJob, IngestionJobPhase, IngestionJobStatus
+from app.security import dependencies as security_dependencies
 from app.security.permissions import ALL_PERMISSION_CODES
 from tests.security_support import enable_production_auth, login
 from tests.support import AsgiTestClient
@@ -122,6 +126,9 @@ async def _publish(document_id: str, text: str) -> tuple[str, str]:
 def world(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     monkeypatch.setattr(
         search_routes, "_has_searchable_personal_documents", _has_searchable_personal_documents
+    )
+    monkeypatch.setattr(
+        mcp_tools, "_caller_registered_personal_documents", _caller_registered_personal_documents
     )
     monkeypatch.setattr(get_settings(), "app_service_token_secret", SECRET)
     token = uuid4().hex[:12]
@@ -521,6 +528,58 @@ def _promoted(world: World, feedback_id: str) -> bool:
     return response.status_code == 200
 
 
+@pytest.mark.parametrize("left_out", ["KB の指定", "権限なし", "削除の後", "データの範囲"])
+def test_mcp_answers_stay_with_a_caller_who_registered_documents(
+    world: World, monkeypatch: pytest.MonkeyPatch, left_out: str
+) -> None:
+    """MCP からは呼び出し元の会話が見えない。モデルが前の回答の内容を質問に補うことがある。"""
+    arguments: dict[str, dict[str, Any]] = {
+        "rag_search": {"knowledge_base_ids": [world.base]},
+        "rag_chat": {"search_answer_profile_id": world.profile},
+    }
+    scope = None
+    if left_out == "KB の指定":
+        # rag_chat は KB を指定できない。
+        del arguments["rag_chat"]
+    elif left_out == "権限なし":
+        monkeypatch.setattr(
+            security_dependencies, "personal_scope_for_route", lambda *_a, **_k: NO_PERSONAL_SCOPE
+        )
+    elif left_out == "削除の後":
+        removed = client.delete(
+            f"/api/personal-documents/{world.personal}", headers=world.headers["owner"]
+        )
+        assert removed.status_code == 200, removed.text
+    else:
+        scope = [world.profile]
+        arguments["rag_search"]["search_answer_profile_id"] = world.profile
+
+    def answer(who: str, tool: str, values: dict[str, Any]) -> str:
+        question = {"query": f"合成の本文 {world.token}", **values}
+        reply = _mcp(world, who, tool, question, scope)
+        assert world.shared in reply and not world.leaked(reply), reply
+        [trace] = set(re.findall(r'"trace_id":\s*"([^"]+)"', reply))
+        return str(trace)
+
+    def readable(who: str, trace: str) -> bool:
+        found = client.get(f"/api/search/answers/{trace}", headers=world.headers[who])
+        assert found.status_code in {200, 403, 404}, found.text
+        return found.status_code == 200
+
+    for tool, values in arguments.items():
+        trace = answer("owner", tool, values)
+        assert readable("owner", trace) and readable("admin", trace), tool
+        assert not readable("other", trace), tool
+        saved = _feedback(world, trace, source_surface="search")
+        assert not _promoted(world, saved), tool
+        # 個人用の資料を登録したことの無い人の回答は、今までどおり。
+        assert readable("owner", answer("other", tool, values)), tool
+
+    # 画面の RAG 検索は会話を持たず、質問は利用者が書くので、範囲の外なら印を付けない。
+    shown = world.search("owner", knowledge_base_ids=[world.base])["trace_id"]
+    assert readable("other", shown)
+
+
 @pytest.mark.parametrize("deleted", ["保存の前", "保存の後"])
 @pytest.mark.parametrize("personal", [True, False], ids=["個人用", "共通だけ"])
 def test_feedback_remembers_that_personal_documents_were_used(
@@ -598,7 +657,12 @@ def _guide_statements() -> dict[str, list[str]]:
     return {
         name: [
             statement.strip()
-            for statement in re.sub(r"^\s*--.*$", "", block, flags=re.MULTILINE).split(";")
+            for statement in re.findall(
+                r"\s*DECLARE\b.*?\bEND;|[^;]+",
+                # コメントと、SQL*Plus だけの行（失敗したら止める・PL/SQL の終わり）を除く。
+                re.sub(r"^\s*(--.*|WHENEVER .*|/)$", "", block, flags=re.MULTILINE),
+                re.DOTALL,
+            )
             if statement.strip()
         ]
         for name, block in zip(names, blocks, strict=True)
@@ -625,6 +689,10 @@ def test_rollback_guide_leaves_nothing_an_older_version_would_show(world: World)
         with closing(connection.cursor()) as cursor:
             assert all(rows(cursor, guide["counts"][0])[0])
             assert any(row[1] == world.name for row in rows(cursor, guide["originals"][0]))
+            # 会話を片付ける文が失敗したまま進むと、印を消す前の確かめで止まる。
+            [still_open] = [item for item in guide["records"] if item.startswith("DECLARE")]
+            with pytest.raises(Exception, match="ORA-20001"):
+                cursor.execute(still_open)
             # 画面が起動しないときの順（資料 → 記録）。画面で消したときは、記録だけを流す。
             for statement in [*guide["documents"], *guide["records"]]:
                 if statement != "COMMIT":
