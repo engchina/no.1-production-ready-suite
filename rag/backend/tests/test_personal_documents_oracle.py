@@ -617,10 +617,12 @@ def test_answers_in_another_branch_stay_with_the_owner(world: World) -> None:
     shown, trace, _message = chat.ask(include_personal_documents=False, parent_message_id="root")
     assert shown is False
     assert chat.readable_by("owner", trace) and not chat.readable_by("other", trace)
-    assert not _promoted(world, _feedback(world, trace))
+    assert not _promoted(world, _feedback(world, trace, source_surface="chat"))
     # 回答の記録が消えた後の評価も、会話から同じに判定する。
     _delete_answer_record(trace)
-    assert not _promoted(world, _feedback(world, trace, rating="not_helpful"))
+    assert not _promoted(
+        world, _feedback(world, trace, source_surface="chat", rating="not_helpful")
+    )
     # 元の分岐へ戻すと、本人には個人用の根拠が出る。印は使った質問にだけ付く。
     assert not world.leaked(client.get(chat.path, headers=chat.headers).text)
     back = client.post(f"{chat.path}/branch", headers=chat.headers, json={"message_id": used})
