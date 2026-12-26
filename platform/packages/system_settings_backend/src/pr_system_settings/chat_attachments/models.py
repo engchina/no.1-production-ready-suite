@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -31,7 +31,8 @@ CellValue = str | int | float | bool | None
 # 解析した Excel の添付は、使うときに原本から解析し直す（DB の列は足さない）。
 # 3: 表の下の注記の行を表にせず「注記」の節にした（#3566）。
 # 4: 途中で切れた表の印を足し、行の上限で読むのをやめる（#7123）。
-EXCEL_PARSER_VERSION = 4
+# 5: 説明・注記のセルの範囲を、全部の行を囲む範囲にした（#7123）。
+EXCEL_PARSER_VERSION = 5
 
 
 class SourceLocation(BaseModel):
@@ -43,6 +44,17 @@ class SourceLocation(BaseModel):
     # 帳票の項目のラベルと値のセル（帳票だけ）。
     label_cell: str | None = None
     value_cell: str | None = None
+
+    @classmethod
+    def enclosing(cls, cell_ranges: Iterable[str]) -> SourceLocation:
+        """全部の範囲を囲む場所。行や項目ごとに列の位置と幅が違っても、端が欠けない。"""
+        from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
+
+        corners = [coordinate_to_tuple(cell) for item in cell_ranges for cell in item.split(":")]
+        rows, columns = [row for row, _ in corners], [column for _, column in corners]
+        top, bottom = min(rows), max(rows)
+        left, right = get_column_letter(min(columns)), get_column_letter(max(columns))
+        return cls(row_start=top, row_end=bottom, cell_range=f"{left}{top}:{right}{bottom}")
 
 
 class ParsedSection(BaseModel):

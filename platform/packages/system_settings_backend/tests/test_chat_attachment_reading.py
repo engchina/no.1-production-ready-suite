@@ -233,6 +233,8 @@ def test_truncated_table_is_not_used_for_calculation(monkeypatch: pytest.MonkeyP
     toolset, _, _ = _toolset({"big.csv": files["big.csv"]})
     reading = _read(toolset)
     assert "v: 2" in reading.units[0][0].text and _codes(reading) == {"big.csv": ["rows_truncated"]}
+    # 途中までの行数を、表の全体の行数として示さない。
+    assert "（1〜2 行目）" in reading.units[0][0].text
 
 
 def _budget_of(rows: int) -> Any:

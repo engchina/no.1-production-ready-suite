@@ -3626,6 +3626,73 @@ def test_requirement_context_includes_authorized_attachment_tables() -> None:
     assert "sample_values" not in table["columns"][0]
 
 
+def test_attachment_documents_reach_requirement_check_as_value_evidence() -> None:
+    """添付の文書の値を条件に使える（#7237）。文書が無ければ入力は変わらない。"""
+    from app.features.nl2sql.chat_attachments import AttachmentContext
+    from app.features.nl2sql.sql_requirement import context_payload
+
+    def payload(attachments: AttachmentContext) -> tuple[dict[str, Any], str]:
+        context = build_requirement_context(
+            question="添付の記録にある区分の受注",
+            profile=_LegacyService().profile,
+            catalog_tables=_catalog().tables,
+            allowed=AllowedObjects(),
+            ontology=None,
+            view=None,
+            today=TODAY,
+            attachments=attachments,
+        )
+        return context_payload(context, mode="review"), context.evidence_corpus
+
+    documents = (("記録.docx", "区分は ZX-9 とする"), ("空.txt", " "))
+    with_documents, corpus = payload(AttachmentContext(documents=documents))
+    without, _corpus = payload(AttachmentContext())
+
+    assert with_documents.pop("attachment_documents") == [
+        {"file_name": "記録.docx", "content": "区分は ZX-9 とする"}
+    ]
+    assert with_documents == without
+    assert "zx-9" in corpus
+
+
+def test_attachment_tables_stay_when_schema_is_narrowed() -> None:
+    """業務の表が多くて絞るときも、添付の表は質問に名前が出なくても残す（#7237）。"""
+    from app.features.nl2sql.sql_requirement import (
+        _MAX_CONTEXT_TABLES,
+        TableInfo,
+        _relevant_tables,
+    )
+
+    def info(name: str, kind: str) -> TableInfo:
+        return TableInfo(
+            key=name, owner="", name=name, logical_name="", comment="", table_type=kind
+        )
+
+    count = _MAX_CONTEXT_TABLES + 1
+    tables = {f"A{number:02}": info(f"A{number:02}", "TABLE") for number in range(count)}
+    attached = {f"ATTACHMENT_{number:02}" for number in range(count)}
+
+    one = _relevant_tables(tables | {"ATTACHMENT_00": info("ATTACHMENT_00", "ATTACHMENT")}, "", [])
+    assert "ATTACHMENT_00" in one and len(one) == count
+
+    # 添付の表が多くても、質問に出た業務の表は落とさない。
+    many = _relevant_tables(
+        tables | {name: info(name, "ATTACHMENT") for name in attached}, "A16 と添付を照合", []
+    )
+    assert "A16" in many and len(attached & set(many)) == _MAX_CONTEXT_TABLES
+
+
+def test_query_structure_artifact_fills_required_columns() -> None:
+    """業務定義の公開版が無いプロファイルの構造を、Oracle の必須の列を埋めて保存する。"""
+    from app.features.nl2sql.ontology_store import _SPECS
+
+    store = InMemoryOntologyStore()
+    OntologyApiRuntime(legacy_service=_LegacyService(), store=store)._runtime_structure_graph()
+
+    [artifact] = store.list_documents("artifacts", {"artifact_type": "ontology_query_structure"})
+    assert all(artifact.get(field) for field in _SPECS["artifacts"].scalar_columns)
+
+
 def test_requirement_today_uses_common_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
     """相対的な期間の基準日は共通の設定の時間帯（PLATFORM_TIMEZONE。#3255）の今日。"""
     calls: list[object] = []

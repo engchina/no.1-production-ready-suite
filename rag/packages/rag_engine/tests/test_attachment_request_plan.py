@@ -117,3 +117,23 @@ def test_plan_selection_does_not_exclude_cited_source() -> None:
     assert len([schema for schema, _prompt in model.prompts if schema == "FullAnswerWire"]) == 1
     assert ROWS_ITEM in result.answer_text
     assert RULE_ITEM in result.answer_text
+
+
+def test_attachments_stay_when_only_stored_documents_have_a_head_to_read() -> None:
+    """先頭の chunk を読む部品があっても、保存した文書ではない添付は根拠から外さない（#7123）。"""
+    from rag_engine.generation.answering import _grounded_spans
+
+    ctx = context(_attachment(1, ROWS))
+    label = next(span["evidence_id"] for span in _grounded_spans(QUESTION, ctx, (), None) if span["text"] == ROWS)
+    draft = _draft({RULE: label, ROWS: label}, [{"evidence_id": label, "target": "作業表", "relation": "direct", "link_quote": ""}])
+    draft["items"] = draft["items"][1:]
+    model = FakeModel([draft], [])
+
+    def unused(*args: object, **kwargs: object) -> Never:
+        raise AssertionError("外部呼び出しは不要")
+
+    with bind_dependencies(AnswerDependencies(unused, unused, model, unused, unused, document_background=lambda **_kw: [])):
+        result = synthesize_grounded_answer(QUESTION, ctx, replace(get_settings()), image_prompt_mode="text_only").response
+
+    assert ROWS_ITEM in result.answer_text
+    assert "先頭チャンク" not in result.answer_text

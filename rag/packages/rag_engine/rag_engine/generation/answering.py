@@ -1927,11 +1927,14 @@ def synthesize_grounded_answer(
         background_step.field("選択した文書数", background_detail["selected_documents"])
 
     # 保存文書では、現在の閲覧範囲内で取得できた同じ版の先頭だけを使う。
+    # 会話の添付は保存した文書ではなく、読む先頭の chunk が無いので掛けない（#7123）。
     available = {tuple(value["document_scope"]) for value in spans if value.get(FIRST_CHUNK)}
     missing = {
         tuple(value["document_scope"])
         for value in spans
-        if (background_detail["reader_available"] or value["document_scope"][-1]) and tuple(value["document_scope"]) not in available
+        if not value.get("conversation_attachment")
+        and (background_detail["reader_available"] or value["document_scope"][-1])
+        and tuple(value["document_scope"]) not in available
     }
     notices_missing = []
     if missing:
