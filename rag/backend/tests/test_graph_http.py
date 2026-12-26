@@ -58,8 +58,18 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         return AuthorizedGraph(tuple(_node(key) for key in keys), (), False)
 
     def find(
-        conn: object, keys: list[str], question: str, *, limit: int, documents: set[str]
+        conn: object,
+        keys: list[str],
+        question: str,
+        *,
+        limit: int,
+        filters: dict[str, str],
+        entity_filters: dict[str, str],
+        documents: set[str],
     ) -> Found:
+        # 件数で切る前に、原文を読み直すときと同じ範囲で除く（#7221）。
+        assert not entity_filters
+        assert set(keys) <= set(filters["knowledge_base_id"].split(","))
         return Found(
             sources={
                 GraphSource(
@@ -69,7 +79,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             },
             candidates={key: [(_id(_node(key), "n", 1), None)] for key in keys},
             only={key: {1} for key in keys},
-            searched=len(keys),
+            calls=len(keys),
         )
 
     def located(conn: object, keys: list[str], items: Any, **kw: Any) -> dict[str, set[int]]:

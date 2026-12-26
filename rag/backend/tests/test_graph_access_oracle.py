@@ -17,6 +17,7 @@ import uvicorn
 from fastapi import Depends, FastAPI
 
 from app.api.routes.graph_search import kb_router, router
+from app.clients import graph_query
 from app.clients.graph_candidate import create_property_graph
 from app.clients.graph_candidate_cleanup import property_graph
 from app.clients.oracle import (
@@ -130,8 +131,8 @@ def _drop_graphs(conn: OracleConnectionProtocol, kbs: dict[str, str]) -> None:
     ):
         name = str(row["graph_name"])
         _execute(conn, f'DROP PROPERTY GRAPH IF EXISTS "{property_graph(name)}"', {})
-        for part in ("REL", "ENT"):
-            _execute(conn, f'DROP TABLE IF EXISTS "AI$GRAPH${part}_{name}" PURGE', {})
+        for table in (f'"AI$GRAPH$REL_{name}"', f'"AI$GRAPH$ENT_{name}"', f"{name}_S"):
+            _execute(conn, f"DROP TABLE IF EXISTS {table} PURGE", {})
 
 
 @dataclass
@@ -408,3 +409,122 @@ async def test_superseded_document_drops_nodes_without_kb_revocation(graph: Grap
     empty = await graph.read(kb_ids=[graph.b])
     assert not empty["nodes"] and not empty["edges"] and not empty["evidence"]
     assert graph.hidden not in json.dumps(empty)
+
+
+async def test_a_removed_file_does_not_use_up_the_counts(
+    graph: Graph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """KB から外したファイルの関係は、数で切る前に `WHERE` で除く（#7221）。再構築は要らない。"""
+    db = OracleClient()
+    other = await _indexed_document(
+        db, file_name="外す.pdf", chunks=[_chunk(0, "外す原文")], knowledge_base_ids=[graph.a]
+    )
+
+    def extend(conn: OracleConnectionProtocol) -> graph_query.GraphHead:
+        """エンティティ 1 から、後で外すファイルのエンティティ 5 つと、残る 1 つへつなぐ。"""
+        head = graph_query.graph_head(conn, graph.a)
+        assert head
+        keys = {"kb": graph.a, "job": head.build_id}
+        rows = _fetch_all(
+            conn,
+            """SELECT document_id,chunk_set_id,chunk_id FROM rag_chunks
+            WHERE document_id IN (:a,:b) ORDER BY DECODE(document_id,:a,1,2)""",
+            {"a": graph.doc, "b": other},
+        )
+        _execute(
+            conn,
+            f"""CREATE TABLE {head.name}_S (id NUMBER PRIMARY KEY,document_id VARCHAR2(256),
+            chunk_set_id VARCHAR2(256),chunk_id VARCHAR2(256),text_sha256 CHAR(64))""",
+            {},
+        )
+        proofs = []
+        for number, row in enumerate(rows, 1):
+            proof = {**row, "text_sha256": "0" * 64}
+            _execute(
+                conn,
+                f"""INSERT INTO {head.name}_S
+                VALUES (:id,:document_id,:chunk_set_id,:chunk_id,:text_sha256)""",
+                {"id": number, **proof},
+            )
+            proofs.append({**proof, "row_id": number, "chunk_pk": number, "element_ids": []})
+        # 16 は残すファイルのエンティティ。番号は、外すファイルのものより後。
+        for number in range(11, 17):
+            only = proofs[:1] if number == 16 else proofs[1:]
+            node = json.dumps({"title": f"合成-{number}", "evidence": only})
+            # 関係 11 は、残すファイルにも根拠がある。相手を読めないので、外した後は出さない。
+            edge = json.dumps({"evidence": proofs if number == 11 else only})
+            _execute(
+                conn,
+                "INSERT INTO rag_kb_graph_nodes(knowledge_base_id,build_id,node_id,node_json) "
+                "VALUES(:kb,:job,:id,JSON(:payload))",
+                {**keys, "id": number, "payload": node},
+            )
+            _execute(
+                conn,
+                """INSERT INTO rag_kb_graph_edges
+                (knowledge_base_id,build_id,edge_id,source_id,target_id,edge_json)
+                VALUES(:kb,:job,:id,1,:id,JSON(:payload))""",
+                {**keys, "id": number, "payload": edge},
+            )
+            _execute(
+                conn,
+                f'INSERT INTO "AI$GRAPH$ENT_{head.name}"(entity_id,entity_title) VALUES(:id,:id)',
+                {"id": number},
+            )
+            _execute(
+                conn,
+                f"""INSERT INTO "AI$GRAPH$REL_{head.name}"
+                (relationship_id,source_entity_id,target_entity_id) VALUES(:id,1,:id)""",
+                {"id": number},
+            )
+        # 型の一覧に無いために公開しなかったもの。Oracle の表にだけある。
+        _execute(
+            conn,
+            f'INSERT INTO "AI$GRAPH$ENT_{head.name}"(entity_id,entity_title) VALUES(5,:t)',
+            {"t": "公開しなかった合成名"},
+        )
+        _execute(
+            conn,
+            f"""INSERT INTO "AI$GRAPH$REL_{head.name}"
+            (relationship_id,source_entity_id,target_entity_id) VALUES(5,1,5)""",
+            {},
+        )
+        return head
+
+    head = await db._run_transaction(extend)
+
+    async def read(**args: Any) -> tuple[set[int], bool]:
+        return await db._run_transaction(
+            lambda conn: graph_query.walk(
+                conn, head, {1}, direction="both", hops=2, **{"filters": {}, **args}
+            )
+        )
+
+    async def usable(**filters: str) -> graph_query.Usable:
+        scope = {"knowledge_base_id": graph.a, **filters}
+        return await db._run_transaction(lambda conn: graph_query.usable(conn, head, scope, {}))
+
+    everything = {1, 2, *range(11, 17)}
+    assert await read() == (everything, False)
+    before = await usable()
+    assert {hit.document_id for hit in before.sources} == {graph.doc, other}
+    assert before.entities == {1, 2, 3, 4, *range(11, 17)}
+    assert before.relations == {1, *range(11, 17)}
+    # MCP で資料を外したときも、同じ所で除く。
+    assert await read(filters={"exclude_document_ids": json.dumps([other])}) == ({1, 2, 16}, False)
+    # チャットの検索条件で狭めると、根拠の一部しか入らない関係は使わない。
+    assert (await usable(document_id=graph.doc)).relations == {1, 16}
+    assert await read(ends={16}) == ({1, 16}, False)
+
+    await db.remove_document_from_knowledge_base(graph.a, other)
+    monkeypatch.setattr(graph_query, "_MAX_REACHED", 3)
+    # 外したファイルの 5 つが枠（起点を含めて 3 つ）を使うと、16 が見つからない。
+    assert await read() == ({1, 2, 16}, False)
+    after = await usable()
+    assert {hit.document_id for hit in after.sources} == {graph.doc}
+    assert after.entities == {1, 2, 3, 4, 16} and after.relations == {1, 16}
+    monkeypatch.undo()
+
+    # 戻すと、再構築しなくてもまた使う。
+    await db.assign_documents_to_knowledge_base(graph.a, [other])
+    assert await read() == (everything, False)

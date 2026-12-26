@@ -45,7 +45,10 @@ def test_read_and_recheck_use_identical_selection(
     hit = GraphSource("doc-b", "v", "c", "hash")
     found = Found({hit: GraphHead("kb", "job", "G")}, only={"kb": {1}})
     monkeypatch.setattr(graph_lookup, "graph_head", lambda *_: None)
-    monkeypatch.setattr(tools, "find", Mock(return_value=found))
+    find = Mock(return_value=found)
+    monkeypatch.setattr(tools, "find", find)
+    reach = Mock(return_value=({"kb": {1}}, False))
+    monkeypatch.setattr(tools, "reach", reach)
     current = Mock(return_value={})
     monkeypatch.setattr(tools, "_current", current)
     selected = (
@@ -61,6 +64,18 @@ def test_read_and_recheck_use_identical_selection(
     assert load.call_count == 2
     current.assert_called_once()
     originals = current.call_args.args[2]
+    # 件数で切る前に除く条件も、読み直しと同じ選択にする（#7221）。
+    narrowed = {k: v for k, v in originals.items() if k != "knowledge_base_id"}
+    assert find.call_args.kwargs["filters"] == originals
+    assert find.call_args.kwargs["entity_filters"] == narrowed
+    for request in (
+        tools.Neighbors(search_answer_profile_id="p", node_id="a", file_selection=selected),
+        tools.Paths(
+            search_answer_profile_id="p", source_id="a", target_id="b", file_selection=selected
+        ),
+    ):
+        tools._read(Mock(), request)
+        assert reach.call_args.kwargs["filters"] == narrowed
     assert originals.pop("knowledge_base_id") == "kb"
     for call in load.call_args_list:
         assert call.kwargs["knowledge_base_ids"] == ["kb"]

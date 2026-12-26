@@ -187,7 +187,9 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
         query, limit = args.query, args.limit
 
         def search() -> tuple[Found, AuthorizedGraph]:
-            found = find(conn, keys, query, limit=limit)
+            found = find(
+                conn, keys, query, limit=limit, filters=current_filters, entity_filters=filters
+            )
             return found, load(found.only)
 
         found, graph = same_build(conn, keys, search)
@@ -222,7 +224,13 @@ def _read(conn: OracleConnectionProtocol, args: Scope) -> Result:
 
         def explore() -> tuple[dict[str, set[int]], bool, AuthorizedGraph]:
             only, truncated = reach(
-                conn, keys, start, direction=request.direction, hops=request.max_hops, end=end
+                conn,
+                keys,
+                start,
+                direction=request.direction,
+                hops=request.max_hops,
+                end=end,
+                filters=filters,
             )
             return only, truncated, load(only)
 

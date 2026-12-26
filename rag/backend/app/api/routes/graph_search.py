@@ -354,6 +354,7 @@ def _browse(
                 direction=request.direction,
                 hops=request.max_hops,
                 end=request.target_id if operation == "paths" else None,
+                filters={},
             )
         graph = load_authorized_graph(conn, knowledge_base_ids=keys, only=only)
         return only, whole, truncated, graph
@@ -404,9 +405,11 @@ async def _execute_search(
                 keys,
                 request.question,
                 limit=min(sources, _MAX_SOURCES),
+                filters={"knowledge_base_id": ",".join(keys)},
+                entity_filters={},
                 documents=set(request.document_ids),
             )
-            calls += found.searched
+            calls += found.calls
             return found, load_authorized_graph(conn, knowledge_base_ids=keys, only=found.only)
 
         found, graph = same_build(conn, keys, read)
