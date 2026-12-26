@@ -37,21 +37,21 @@ const FORMAT_GUIDE: Partial<Record<UploadFileProblem, I18nKey>> = {
 export function UploadSelectionList({
   allowedContentTypes,
   files,
-  maxUploadBytes,
-  maxFiles,
+  limits,
   onRemove,
   onClear,
   onStart,
 }: {
   files: readonly File[];
-  maxUploadBytes: number;
-  maxFiles: number;
+  /** 大きさと件数の上限（upload-policy）。取得できるまで送れない（#7275）。 */
+  limits?: { max_bytes: number; max_files: number };
   allowedContentTypes?: readonly string[];
   onRemove: (file: File) => void;
   onClear: () => void;
   onStart: (sendable: File[]) => void;
 }) {
   if (files.length === 0) return null;
+  const { max_bytes: maxUploadBytes, max_files: maxFiles } = limits ?? { max_bytes: Infinity, max_files: Infinity };
   const showConversionGuide = allowedContentTypes !== undefined && hasDefaultUploadTypes(allowedContentTypes);
   const rows = files.map((file) => ({ file, problem: uploadFileProblem(file, maxUploadBytes, allowedContentTypes) }));
   const sendable = rows.filter((row) => row.problem === null).map((row) => row.file);
@@ -145,7 +145,7 @@ export function UploadSelectionList({
           type="button"
           size="lg"
           icon={Upload}
-          disabled={sendable.length === 0 || overLimit !== null}
+          disabled={!limits || sendable.length === 0 || overLimit !== null}
           aria-describedby={overLimit ? "upload-selection-over-limit" : undefined}
           onClick={() => onStart(sendable)}
           className="w-full sm:w-auto"

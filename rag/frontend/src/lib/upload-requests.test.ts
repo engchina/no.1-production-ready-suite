@@ -47,13 +47,6 @@ describe("planUploadRequests", () => {
 
     expect(plan.groups.map((group) => group.length)).toEqual([3, 3, 1]);
   });
-
-  it("上限が取れない間は大きさで止めず、backend の検査に任せる", () => {
-    const plan = planUploadRequests([file("a", 10 ** 12)], Number.POSITIVE_INFINITY);
-
-    expect(plan.oversized).toEqual([]);
-    expect(plan.groups).toHaveLength(1);
-  });
 });
 
 describe("mergeBatchUploadResults", () => {

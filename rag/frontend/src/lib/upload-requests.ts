@@ -4,7 +4,7 @@ import type { BatchUploadFailedItem, BatchUploadResult, UploadTransferProgress }
  * 文書アップロードの送信計画（#280）。
  *
  * 上限（`RAG_MAX_UPLOAD_BYTES`）は「1 ファイル」と「一度に送る合計」の両方に効く（#7275）。値は
- * `GET /documents/upload-policy` から受け取り、画面には書かない（取得できない間は無限大として backend に任せる）。
+ * `GET /documents/upload-policy` から受け取り、画面には書かない（取得できるまで送れない）。
  * 合計を超える選択は画面が送る前に止め、backend も 413 にする。前段の Nginx の `client_max_body_size` は
  * 同じ値 + multipart の余白（#306）。上限を超えるファイルは送る前に失敗として扱い（最後まで送ってから
  * 拒否されるのを避ける）、残りは 1 リクエストの件数の上限で分けて送る。

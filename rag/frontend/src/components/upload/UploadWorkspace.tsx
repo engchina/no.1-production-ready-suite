@@ -102,9 +102,8 @@ export function UploadWorkspace() {
   const batchUpload = useBatchUploadDocuments();
   const policy = useUploadPolicy();
   const allowedContentTypes = policy.data?.allowed_content_types;
-  // 1 ファイルと合計の上限（#280）・件数の上限（#7275）。取得できない間は画面で止めず、backend の検査に任せる。
+  // 1 ファイルと合計の上限（#280）。取得できるまで「アップロードを開始」は押せない（#7275）。
   const maxUploadBytes = policy.data?.max_bytes ?? Number.POSITIVE_INFINITY;
-  const maxFiles = policy.data?.max_files ?? Number.POSITIVE_INFINITY;
   const isBusy = upload.isPending || batchUpload.isPending;
   const mutationError = upload.error ?? batchUpload.error;
 
@@ -233,8 +232,7 @@ export function UploadWorkspace() {
               <UploadSelectionList
                 allowedContentTypes={allowedContentTypes}
                 files={selectedFiles}
-                maxUploadBytes={maxUploadBytes}
-                maxFiles={maxFiles}
+                limits={policy.data}
                 onRemove={(file) =>
                   setSelectedFiles((current) => current.filter((item) => item !== file))
                 }

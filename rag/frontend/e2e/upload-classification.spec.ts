@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./fixtures/test";
+import { mockUploadPolicy } from "./_upload-policy";
 
 import { apiEnvelope, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
@@ -12,6 +13,7 @@ function category(id: string, name: string, level: number, parent: string | null
 async function mockUploadPage(page: Page) {
   const bodies: string[] = [];
   await mockDatabaseReady(page);
+  await mockUploadPolicy(page);
   await mockLocalAuth(page);
   await page.route("**/api/settings/upload-storage", (route) =>
     route.fulfill({

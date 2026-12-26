@@ -410,6 +410,10 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   // 上限を取得できない間は、数を案内しない（#7275）。
   await expect(page.getByText("複数選択できます。", { exact: true })).toBeVisible();
   await expect(page.getByText("件まで選べます", { exact: false })).toHaveCount(0);
+  // 選べるが、取得できるまで送れない。
+  await page.locator('input[type="file"]').setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-") });
+  const start = page.getByRole("button", { name: "アップロードを開始（1 件）" });
+  await expect(start).toBeDisabled();
   await expectNoPageOverflow(page);
   if (process.env.RAG_E2E_SCREENSHOT_DIR)
     await page.screenshot({ path: process.env.RAG_E2E_SCREENSHOT_DIR + "/upload-policy-failed-" + testInfo.project.name + ".png" });
@@ -419,6 +423,7 @@ test("受け付ける形式の設定を読み込めないときは、その場�
   await expect(page.getByText("この環境で許可されている MIME タイプ: application/pdf")).toBeVisible();
   // 件数と大きさは設定の値に追従する（#7275）。
   await expect(page.getByText("一度に 7 件まで選べます（1 ファイル・合計とも最大 5 MB）。")).toBeVisible();
+  await expect(start).toBeEnabled();
 });
 
 test("アップロードだけを許可された利用者には、設定とナレッジベース管理への導線を出さない", async ({ page }) => {
