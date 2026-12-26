@@ -17,12 +17,27 @@ from .answer_data_tables import (
     data_detection_text,
     render_reference_tables,
 )
+from .chart_spec import (
+    CHART_TYPES,
+    MAX_CHART_CATEGORIES,
+    MAX_CHART_LABEL_CHARS,
+    MAX_CHART_SERIES,
+    MAX_PIE_CATEGORIES,
+    PIE,
+    ChartSpec,
+    chart_data,
+    chart_data_issues,
+    chart_issues,
+)
+from .table_text import Column, column_values
 
 _REFERENCE = re.compile(
     r"\[\[(cell|quantity|table):((?:[a-f0-9]{24}|T[1-9]\d*)"
     r"(?::R[1-9]\d*:C[1-9]\d*|:rows=[^:\]\r\n]*:cols=[^:\]\r\n]*"
-    r"(?::layout=[^:\]\r\n]*)?)?)\]\]"
+    r"(?::(?:layout|chart)=[^:\]\r\n]*)?)?)\]\]"
 )
+# 展開した表の直前に置く、グラフの種類の印（#7267）。値は持たない（画面は直後の表の値で描く）。
+_CHART_MARK = re.compile(r"<!--\s*chart:[^\r\n]*?-->[ \t]*\n?")
 REGISTRY_KEY = "_answer_data_references"
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z")
 _NUMBER = re.compile(r"(?<![\w])[-+]?\d+(?:[.,]\d+)*(?![\w])")
@@ -40,6 +55,19 @@ DATA_INSTRUCTIONS = (
     "\n- 値・見出し・項目名を手書きせず表の参照を優先してください。\n\n"
     "## Step 2: 本文の値を参照する\n"
     "cellsの [[cell:T1:R2:C3]] を使って値を表示します。"
+)
+
+
+CHART_INSTRUCTIONS = (
+    "\n\n## Step 3: 表をグラフで見せる\n"
+    "- 投影参照の終わりに chart を付けると、グラフと、同じ値の表が並んで表示されます。"
+    "単独行に [[table:T1:rows=1-8:cols=1,2:chart=column]] と置きます。"
+    "表も出るので、同じ範囲の表の参照を別に置きません。"
+    "\n- colsの1つ目の列が項目の名前、2つ目からの列が系列（数値だけの列）になります。"
+    "\n- 種類は " + " / ".join(f"{name}（{label}）" for name, label in CHART_TYPES.items()) + "。"
+    f"\n- 項目（行）は {MAX_CHART_CATEGORIES} 個まで（{PIE} は {MAX_PIE_CATEGORIES} 個まで）、"
+    f"系列は {MAX_CHART_SERIES} 個まで（{PIE} は 1 個）、項目と系列の名前は "
+    f"{MAX_CHART_LABEL_CHARS} 文字までです。"
 )
 
 
@@ -111,22 +139,55 @@ def _quantity_value(value: Any) -> bool:
     )
 
 
+def data_results(step_id: str, output: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]]:
+    """1 つの step の結果にある表と、その表の ID。
+
+    結果そのものが表（NL2SQL）なら step の ID。`tables` に複数の表を持つ結果（`sandbox_run` の
+    集計結果の CSV。#7267）は、表ごとに番号を付ける。
+    """
+    results = [(step_id, output)] if _is_result(output) else []
+    tables = output.get("tables")
+    if isinstance(tables, list):
+        results += [
+            (f"{step_id}#{number}", table)
+            for number, table in enumerate(tables, start=1)
+            if isinstance(table, dict) and _is_result(table)
+        ]
+    return results
+
+
 def register_data_result(metadata: dict[str, Any], step_id: str, output: Mapping[str, Any]) -> None:
     """実行の保存 lock 内で登録する。圧縮したメッセージから番号を作り直さない。"""
-    if not _is_result(output):
-        return
-    entries = metadata.setdefault(REGISTRY_KEY, [])
-    if not isinstance(entries, list):
-        raise DataReferenceError("保存したデータ参照の対応表が不正です。")
-    if any(entry["step_id"] == step_id for entry in entries):
-        return
-    entries.append(
-        {
-            "step_id": step_id,
-            "key": _result_key(step_id, output),
-            "number": max((entry["number"] for entry in entries), default=0) + 1,
-        }
-    )
+    for result_id, result in data_results(step_id, output):
+        entries = metadata.setdefault(REGISTRY_KEY, [])
+        if not isinstance(entries, list):
+            raise DataReferenceError("保存したデータ参照の対応表が不正です。")
+        if any(entry["step_id"] == result_id for entry in entries):
+            continue
+        entries.append(
+            {
+                "step_id": result_id,
+                "key": _result_key(result_id, result),
+                "number": max((entry["number"] for entry in entries), default=0) + 1,
+            }
+        )
+
+
+def with_table_references(
+    step_id: str, output: Mapping[str, Any], *, metadata: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`tables` の表ごとに、モデルが回答で使う参照（`answer_data`）を付けた結果。"""
+    references = {
+        id(table): model_data_references(result_id, table, metadata=metadata)
+        for result_id, table in data_results(step_id, output)
+    }
+    return {
+        **output,
+        "tables": [
+            {**table, "answer_data": references[id(table)]} if id(table) in references else table
+            for table in output.get("tables") or []
+        ],
+    }
 
 
 def model_data_references(
@@ -249,6 +310,40 @@ def _render_chars(columns: list[str], rows: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+# グラフにできない理由（`chart_spec` の誤りの種類 → 利用者が読む文）。
+_CHART_PROBLEMS = {
+    "enum": "対応していない種類です",
+    "count": f"値の列は {MAX_CHART_SERIES} 個まで、円は 1 個です",
+    "not_number": "数値でない値が含まれています",
+    "required": "項目の無い行があるか、行がありません",
+    "too_many": f"項目は {MAX_CHART_CATEGORIES} 個まで、円は {MAX_PIE_CATEGORIES} 個までです",
+    "too_long": f"項目と列の名前は {MAX_CHART_LABEL_CHARS} 文字までです",
+    "empty": "値がすべて空の列があります",
+    "pie_values": "円は、空の値・負の値があるか、合計が 0 だと描けません",
+}
+
+
+def _chart_problem(kind: str, columns: list[str], rows: list[dict[str, Any]]) -> str | None:
+    """この表をグラフにできない理由（できるなら None）。1 つ目の列が項目、残りが系列。"""
+    values: list[Sequence[Any]] = []
+    types: list[str] = []
+    for column in columns:
+        cells = [None if row.get(column) == "" else row.get(column) for row in rows]
+        numbers = column_values("", Column(header=column, type="number"), cells, [])
+        types.append("text" if numbers is None else "number")
+        values.append(cells if numbers is None else numbers)
+    spec = ChartSpec(type=kind, category_column=1, series_columns=range(2, len(columns) + 1))
+    issues = chart_issues("chart", spec, types, len(rows), rows_at="rows")
+    if not issues:
+        texts = [
+            ["" if row.get(column) is None else _display(row[column]) for row in rows]
+            for column in columns
+        ]
+        data = chart_data(spec, columns, [None] * len(columns), texts, values)
+        issues = chart_data_issues(spec, data, columns_at="columns")
+    return _CHART_PROBLEMS.get(issues[0].code, "指定に合う列がありません") if issues else None
+
+
 @dataclass(frozen=True)
 class DataIndex:
     cells: dict[str, Any]
@@ -259,6 +354,9 @@ class DataIndex:
     units: dict[str, str] = field(default_factory=dict)
     positions: dict[str, tuple[str, int, str]] = field(default_factory=dict)
     trusted_sources: frozenset[str] = field(default_factory=frozenset)
+    # 業務データ（NL2SQL）の結果があるか。あれば、数値を手で書いた表も差し戻す。`sandbox_run` の
+    # 集計だけの Run は差し戻さない（同じ回答に、資料のレビューの指摘の表などが並ぶ。#7267）。
+    checks_written_tables: bool = True
 
     def _cell(self, marker: re.Match[str]) -> tuple[str, Any]:
         kind, alias = marker.groups()
@@ -293,6 +391,7 @@ class DataIndex:
         if selectors.count(":cols=") != 1:
             raise DataReferenceError("表の投影はrowsとcolsを指定してください。")
         row_spec, column_spec = selectors.split(":cols=")
+        column_spec, with_chart, chart = column_spec.partition(":chart=")
         column_spec, explicit_layout, layout = column_spec.partition(":layout=")
         if not explicit_layout:
             layout = "horizontal"
@@ -325,13 +424,21 @@ class DataIndex:
                 if len(selected_rows) == 1
                 else ["項目", *(f"R{row + 1}" for row in selected_rows)],
             )
-        return _table(
-            [columns[index] for index in selected_columns],
-            [rows[index] for index in selected_rows],
-            headers=[headers[index] for index in selected_columns],
-        )
+        chosen = [columns[index] for index in selected_columns]
+        chosen_rows = [rows[index] for index in selected_rows]
+        table = _table(chosen, chosen_rows)
+        if not with_chart:
+            return table
+        # グラフにできない指定でも、値の表は出し、描かなかった理由を添える（Run は失敗にしない）。
+        kind = chart.strip()
+        problem = _chart_problem(kind, chosen, chosen_rows)
+        if problem is not None:
+            return f"{table}\n\nグラフは表示していません（{problem}）。"
+        return f"<!-- chart:{kind} -->\n{table}"
 
     def render(self, answer: str) -> str:
+        # グラフの印は表の参照の展開だけが付ける。モデルが書いた印で、手書きの表を描かない。
+        answer = _CHART_MARK.sub("", answer)
         remainder = _REFERENCE.sub("", answer)
         if any(prefix in remainder for prefix in ("[[cell:", "[[quantity:", "[[table:")):
             raise DataReferenceError(
@@ -360,8 +467,11 @@ class DataIndex:
                 render_scalar=lambda text: _REFERENCE.sub(replace, text),
                 markdown=_markdown,
                 is_reference_data=lambda text: bool(
-                    _NUMBER.search(data_detection_text(text, trusted_sources=self.trusted_sources))
-                    or _REFERENCE.search(text)
+                    _REFERENCE.search(text)
+                    or self.checks_written_tables
+                    and _NUMBER.search(
+                        data_detection_text(text, trusted_sources=self.trusted_sources)
+                    )
                 ),
             )
         except ReferenceTableError as exc:
@@ -379,6 +489,7 @@ def data_index(
     *,
     trusted_sources: Collection[str] = (),
 ) -> DataIndex:
+    checks_written_tables = False
     cells: dict[str, Any] = {}
     tables: dict[str, tuple[list[str], list[dict[str, Any]]]] = {}
     aliases: dict[str, str] = {}
@@ -388,45 +499,43 @@ def data_index(
         result = step.tool_result
         if step.status != "completed" or result is None or not result.success:
             continue
-        output = result.output
-        if not isinstance(output, dict):
+        if not isinstance(result.output, dict):
             continue
-        if (
-            output.get("status") != "done"
-            or output.get("error_code")
-            or not isinstance(output.get("rows"), list)
-        ):
-            continue
-        rows = _rows(output)
-        columns = _column_order(output, rows)
-        table_key = _result_key(step.id, output)
-        column_units = _column_units(output, columns)
-        tables[table_key] = (columns, rows)
-        number = next(
-            (
-                entry["number"]
-                for entry in (metadata or {}).get(REGISTRY_KEY, [])
-                if entry["step_id"] == step.id and entry["key"] == table_key
-            ),
-            None,
-        )
-        if number is not None:
-            aliases[f"T{number}"] = table_key
-        for index, row in enumerate(rows):
-            for column, value in row.items():
-                cell_key = _cell_key(
-                    step.id,
-                    index,
-                    column,
-                    value,
-                    table_key if output.get("column_metadata") else None,
-                )
-                cells[cell_key] = value
-                positions[cell_key] = (table_key, index, column)
-                if column in column_units:
-                    units[cell_key] = column_units[column]
-                if number is not None:
-                    aliases[f"T{number}:R{index + 1}:C{columns.index(column) + 1}"] = cell_key
+        for result_id, output in data_results(step.id, result.output):
+            rows = _rows(output)
+            columns = _column_order(output, rows)
+            table_key = _result_key(result_id, output)
+            number = next(
+                (
+                    entry["number"]
+                    for entry in (metadata or {}).get(REGISTRY_KEY, [])
+                    if entry["step_id"] == result_id and entry["key"] == table_key
+                ),
+                None,
+            )
+            if number is None and result_id != step.id:
+                # `tables` は、登録したもの（`sandbox_run` の結果）だけを参照の対象にする。
+                continue
+            checks_written_tables = checks_written_tables or result_id == step.id
+            column_units = _column_units(output, columns)
+            tables[table_key] = (columns, rows)
+            if number is not None:
+                aliases[f"T{number}"] = table_key
+            for index, row in enumerate(rows):
+                for column, value in row.items():
+                    cell_key = _cell_key(
+                        result_id,
+                        index,
+                        column,
+                        value,
+                        table_key if output.get("column_metadata") else None,
+                    )
+                    cells[cell_key] = value
+                    positions[cell_key] = (table_key, index, column)
+                    if column in column_units:
+                        units[cell_key] = column_units[column]
+                    if number is not None:
+                        aliases[f"T{number}:R{index + 1}:C{columns.index(column) + 1}"] = cell_key
     return DataIndex(
         cells=cells,
         tables=tables,
@@ -434,4 +543,5 @@ def data_index(
         units=units,
         positions=positions,
         trusted_sources=frozenset(trusted_sources),
+        checks_written_tables=checks_written_tables,
     )

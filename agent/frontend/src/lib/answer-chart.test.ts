@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+
+import { answerCharts, axisTicks, fitText, textWidth } from "./answer-chart";
+
+const TABLE = "| 部門 | 売上（円） | 件数 |\n|---|---|---|\n| 甲 | 1200.5 | 3 |\n| 乙 | NULL | -2 |";
+
+describe("answerCharts（回答のグラフの値。Issue 7267）", () => {
+  it("値を、印の直後の表のセルから読む", () => {
+    const { text, charts } = answerCharts(`結果です。\n\n<!-- chart:column -->\n${TABLE}`);
+    expect(text).toContain("<!-- chart#0 -->");
+    expect(charts).toEqual([
+      {
+        kind: "column",
+        category: "部門",
+        categories: ["甲", "乙"],
+        series: [
+          { name: "売上（円）", values: [1200.5, null] },
+          { name: "件数", values: [3, -2] },
+        ],
+      },
+    ]);
+  });
+
+  it("同じ本文の 2 つの表を取り違えない", () => {
+    const pie = "| 分類 | 割合 |\n|---|---|\n| A | 40 |\n| B | 60 |";
+    const { charts } = answerCharts(`<!-- chart:bar -->\n${TABLE}\n\n<!-- chart:pie -->\n${pie}`);
+    expect(charts.map((chart) => [chart?.kind, chart?.categories])).toEqual([
+      ["bar", ["甲", "乙"]],
+      ["pie", ["A", "B"]],
+    ]);
+  });
+
+  it.each([
+    ["数値でない値", `<!-- chart:bar -->\n${TABLE.replace("1200.5", "[伏せ字]")}`],
+    ["表の無い印", "<!-- chart:bar -->\n本文"],
+    ["表から離れた印", `<!-- chart:bar -->\n本文\n\n${TABLE}`],
+  ])("描けないものは null（%s）", (_name, text) => {
+    expect(answerCharts(text).charts).toEqual([null]);
+  });
+
+  it("印の無い本文は変えない", () => {
+    expect(answerCharts(TABLE)).toEqual({ text: TABLE, charts: [] });
+  });
+});
+
+describe("axisTicks", () => {
+  it.each([
+    [[3, 97], true, [0, 25, 50, 75, 100]],
+    [[-5, 10], true, [-5, 0, 5, 10]],
+    [[0, 0], true, [0, 0.25, 0.5, 0.75, 1]],
+    [[58.3, 67.3], false, [57.5, 60, 62.5, 65, 67.5]],
+    [[10, 90], false, [0, 25, 50, 75, 100]],
+  ])("%j", (values, fromZero, expected) => {
+    expect(axisTicks(values, fromZero)).toEqual(expected);
+  });
+});
+
+it("fitText は幅に入るまで切る", () => {
+  expect(fitText("部門A", 100)).toBe("部門A");
+  const cut = fitText("とても長い部門の名前", 60);
+  expect(cut.endsWith("…")).toBe(true);
+  expect(textWidth(cut)).toBeLessThanOrEqual(60);
+});

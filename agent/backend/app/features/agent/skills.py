@@ -288,8 +288,10 @@ PDF_CREATE_SKILL_ID = "pdf-create"
 PDF_EDIT_SKILL_ID = "pdf-edit"
 COMMAND_RUN_SKILL_ID = "command-run"
 # 深い調査（問いを分けて RAG で繰り返し調べる）と資料レビュー（会話の添付を読む）。#7265。
+# データ分析（添付の Excel・CSV を Sandbox で集計する）。#7267。
 DEEP_RESEARCH_SKILL_ID = "deep-research"
 DOCUMENT_REVIEW_SKILL_ID = "document-review"
+DATA_ANALYSIS_SKILL_ID = "data-analysis"
 BUILTIN_SKILL_IDS: tuple[str, ...] = (
     RAG_CHAT_SKILL_ID,
     RAG_SEARCH_SKILL_ID,
@@ -305,6 +307,7 @@ BUILTIN_SKILL_IDS: tuple[str, ...] = (
     COMMAND_RUN_SKILL_ID,
     DEEP_RESEARCH_SKILL_ID,
     DOCUMENT_REVIEW_SKILL_ID,
+    DATA_ANALYSIS_SKILL_ID,
 )
 # AIDP を配備した構成（`PLATFORM_AIDP_OCID` がある）にだけ出す組み込みのスキル（#5932）。組み込みの
 # 接続 `aidp`（AI Data Platform の Agent）のツールを宣言する。業務 Agent には自動で付けない
