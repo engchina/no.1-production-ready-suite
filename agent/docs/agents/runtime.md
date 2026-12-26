@@ -74,7 +74,7 @@ updated: 2026-12-07
     - 体裁は元のファイルと同じ。字体だけは、プロファイルの置き換えの表で `PDF_FONT_NAME` にして埋め込む（元の字体 `游ゴシック` は Linux に無く、任せると中国語の字体などが混ざる）。渡す前に、開けること・ページがあること・字体が埋め込まれていることを確かめる。発表者ノートは入らない。パスワード・透かし・電子署名・PDF/A には対応しない。既存の PDF の加工は `pdf_edit`。
     - 結果は成果物の参照（`file`）・ページの数（`page_count`）・元のファイルを残したか（`source_kept`）だけ。
   - 既存の PDF を加工するツール `pdf_edit`（#7198。`pdf_edit_tool.py`・本体は `pdf_edit.py` と子の process の `pdf_edit_worker.py`。依存は `pypdf`、透かしだけ `pdf_convert` の変換）: スキルが `control-plane:pdf_edit` を宣言した業務 Agent の Run にだけ渡る（組み込みのスキル `pdf-edit`）。既定は承認なし（副作用なしの宣言）。
-    - 使える PDF は、その会話の期限内の添付と、同じ会話で作った PDF（この Run と、完了して利用者に渡した前の Run の成果物。取り下げた Run は除く）だけ。前の Run の分は、`pdf_edit` を渡す Run の指示に、ファイル名と `artifact_id` の索引を足す（`created_pdf_instructions`。新しい順に 30 件まで）。
+    - 使える PDF は、選んでいる分岐（#7236）の期限内の添付と、同じ分岐で作った PDF（この Run と、完了して利用者に渡した前の Run の成果物。取り下げた Run は除く）だけ。前の Run の分は、`pdf_edit` を渡す Run の指示に、ファイル名と `artifact_id` の索引を足す（`created_pdf_instructions`。新しい順に 30 件まで）。
     - 引数は、作る PDF ごとに、どの PDF のどのページをどの順・どの向きで並べるか（`files[].parts`）。結合・抜き出し・削除・並べ替え・回転はこの並べ方で表す。`split_every` は並べ終えた PDF を決まったページ数で分け、`watermark` は分ける前のページに文字を重ねる。ページは先頭を 1 と数えた番号で、範囲の外は `tool.invalid_arguments`（ページの数を返す）。
     - 元の PDF は変えない。この Run で作った PDF を材料にしたときは、`keep_sources` が false なら、できた PDF を保存した後に外す（`pdf_create` の `keep_source` と同じ考え方）。
     - 1 つの Run のファイルの数（`MAX_FILES_PER_RUN`）の残りに収まらないときは、ZIP 1 つにまとめる。保存の前に全部の形式・大きさを確かめ、断るときはファイルを残さない。
