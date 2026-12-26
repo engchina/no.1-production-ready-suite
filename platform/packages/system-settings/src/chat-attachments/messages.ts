@@ -10,7 +10,6 @@ export const CHAT_ATTACHMENT_SETTINGS_MESSAGES = {
   settingsDescription: "この製品のチャットで、利用者がファイルを添付して質問できるようにします。",
   enabledLabel: "チャットでファイルを添付できるようにする",
   enabledHint: "無効にすると、会話に残っている添付も回答に使いません。",
-  roadmapHint: "準備中のため、有効にできません。",
   limitsTitle: "上限",
   limitsDescription: "上限は platform/.env で決まり、この画面では変えません。",
   maxBytes: "1 つのファイルの大きさ",

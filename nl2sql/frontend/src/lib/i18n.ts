@@ -319,7 +319,7 @@ const nl2sqlJa = {
   "chat.guardrail": "安全チェック",
   "nav.settingsChatAttachments": "チャットの添付",
   "settings.chatAttachments.subtitle": "チャットでのファイル添付を許可するか選びます。",
-  "settings.chatAttachments.description": "添付した表（Excel・CSV）は会話の期間だけ保存し、期限を過ぎると自動で消します。",
+  "settings.chatAttachments.description": "添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
   // チャットの添付（#2517。3 製品で同じ文）。
   "chat.attachments.add": "ファイルを添付",
   "chat.attachments.drop": "ここにドロップして添付",
