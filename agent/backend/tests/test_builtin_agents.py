@@ -250,6 +250,10 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
             "rag_list_search_answer_profiles",
             "rag_grep",
             "rag_read_section",
+            # 登録済みの資料を名前で探して読む（#7268）。
+            "rag_find_documents",
+            "rag_outline",
+            "rag_read_document",
         }
     }
 

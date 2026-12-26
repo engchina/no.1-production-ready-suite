@@ -15,6 +15,7 @@ DOCUMENT_FILE_MISSING_CODE = "RAG_DOCUMENT_FILE_MISSING"
 # 文書は見られるが、指定の根拠の版が今は無い（再索引で chunk が作り直された。古い chunk_set・
 # cursor を含む）。MCP の `rag_read_source` と同じ code。画面はエラーではなく案内を出す（#4092）。
 SOURCE_STALE_CODE = "source_stale"
+SOURCE_NOT_FOUND_CODE = "source_not_found"
 # DB の読み取りの失敗（#4217）。画面は「0 件」ではなく失敗として出し、code で原因の文を分ける。
 # 値は 3 製品で共通（`@production-ready/ui` の `dataLoadFailureKind`）。
 DATABASE_READ_TIMEOUT_CODE = "database_read_timeout"

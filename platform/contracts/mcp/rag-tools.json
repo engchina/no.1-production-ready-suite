@@ -1670,6 +1670,243 @@
       }
     },
     {
+      "name": "rag_find_documents",
+      "title": "登録済みの文書を名前で探す",
+      "description": "登録済みの文書を名前（ファイル名）で探し、document_id・ナレッジベース・版を返します。利用者が文書を名前で指定したときに使います。内容から探すときは rag_search を使います。同じ名前の文書が複数当たったら、どれを使うかを利用者に確かめてください。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "登録済みの文書を名前で探す条件。",
+        "properties": {
+          "name": {
+            "description": "文書の名前（ファイル名）か、その一部。空白で区切ると、すべての語を名前に含む文書を探す。英字の大文字・小文字と全角・半角の違いは同じとみなし、記号は字のとおりに探す。",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "返す文書の数の上限。",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FindDocumentsInput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "$defs": {
+          "FoundDocument": {
+            "description": "名前の当たった、利用者が見られる文書。",
+            "properties": {
+              "document_id": {
+                "title": "Document Id",
+                "type": "string"
+              },
+              "file_name": {
+                "title": "File Name",
+                "type": "string"
+              },
+              "other_names": {
+                "description": "同じ内容で別の名前の登録のうち、探した語に当たった名前。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Other Names",
+                "type": "array"
+              },
+              "knowledge_bases": {
+                "description": "文書が入っているナレッジベースの名前。",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Knowledge Bases",
+                "type": "array"
+              },
+              "uploaded_at": {
+                "format": "date-time",
+                "title": "Uploaded At",
+                "type": "string"
+              },
+              "file_size_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "File Size Bytes"
+              },
+              "version": {
+                "description": "文書の版の印（内容が変わるか、新しい版が登録されると変わる）。",
+                "title": "Version",
+                "type": "string"
+              },
+              "superseded": {
+                "description": "新しい版に置き換えられた旧版か。",
+                "title": "Superseded",
+                "type": "boolean"
+              },
+              "readable": {
+                "description": "本文を rag_outline・rag_read_document で読めるか（取り込みが済んでいるか）。",
+                "title": "Readable",
+                "type": "boolean"
+              },
+              "file_available": {
+                "description": "Excel・CSV の原本を渡せるか（形式と大きさが合うか）。",
+                "title": "File Available",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "document_id",
+              "file_name",
+              "uploaded_at",
+              "version",
+              "superseded",
+              "readable",
+              "file_available"
+            ],
+            "title": "FoundDocument",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "default": 51,
+            "description": "出力の形の版（変わったら上がる）。",
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "documents": {
+            "description": "名前の順。",
+            "items": {
+              "$ref": "#/$defs/FoundDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "description": "limit を超える文書が当たったか。",
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "次にすること。",
+            "title": "Next Step"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "FindDocumentsOutput",
+        "type": "object"
+      }
+    },
+    {
+      "name": "rag_get_document_file",
+      "title": "Excel・CSV の原本の取得",
+      "description": "登録済みの Excel・CSV の原本を取る、短い期限の URL を返します（中身は返しません）。全部の行をプログラムで集計するときに使います。本文を読むだけなら rag_read_document を使います。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "原本を取る文書。",
+        "properties": {
+          "document_id": {
+            "description": "rag_find_documents が返した文書の id。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "title": "DocumentFileInput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "description": "原本を取る URL と、渡すファイルの情報（中身は入れない）。",
+        "properties": {
+          "schema_version": {
+            "default": 51,
+            "description": "出力の形の版（変わったら上がる）。",
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "file_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "File Size Bytes"
+          },
+          "version": {
+            "description": "文書の版の印（rag_find_documents の version と同じ）。",
+            "title": "Version",
+            "type": "string"
+          },
+          "download_url": {
+            "description": "原本を取る URL（GET。認証の header は要らない）。取るたびに権限と版を確かめ直す。",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "URL の期限（UTC）。",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "file_name",
+          "version",
+          "download_url",
+          "expires_at"
+        ],
+        "title": "DocumentFileOutput",
+        "type": "object"
+      }
+    },
+    {
       "name": "rag_graph_find_paths",
       "description": "二つの実体を結ぶ経路と関係を調べます。",
       "inputSchema": {
@@ -7887,6 +8124,22 @@
     {
       "code": "cursor_invalid",
       "description": "続きの位置（next_cursor）の形が違う（message に直し方）。"
+    },
+    {
+      "code": "document_file_not_allowed",
+      "description": "文書の原本の URL をこの呼び出しでは作れない（業務 Agent のモデルの呼び出し）。"
+    },
+    {
+      "code": "document_file_too_large",
+      "description": "文書の原本が、渡せる大きさの上限を超える。"
+    },
+    {
+      "code": "document_file_unavailable",
+      "description": "文書の原本の URL を今は作れない（署名の鍵が無い）。"
+    },
+    {
+      "code": "document_file_unsupported",
+      "description": "原本を渡せない形式の文書（Excel・CSV でない）。"
     },
     {
       "code": "image_not_available",

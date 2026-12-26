@@ -238,12 +238,14 @@ export function progressRunSteps(events: readonly ChatProgressEvent[], steps: re
   return pairs;
 }
 
-/** `sandbox_run` に渡す添付と、受け取るファイルの名前（承認する人が見て判断する。#5130）。 */
-export function sandboxFileNames(args: Record<string, unknown> | null | undefined): { input: string[]; output: string[] } {
+/** `sandbox_run` に渡す添付・登録済みの資料と、受け取るファイルの名前（承認する人が見て判断する。#5130・#7268）。 */
+export function sandboxFileNames(args: Record<string, unknown> | null | undefined): { input: string[]; registered: string[]; output: string[] } {
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   const names = (values: unknown[]) => values.filter((value): value is string => typeof value === "string");
+  const fileNames = (value: unknown) => names(list(value).map((item) => (item as { file_name?: unknown } | null)?.file_name));
   return {
-    input: names(list(args?.input_files).map((item) => (item as { file_name?: unknown } | null)?.file_name)),
+    input: fileNames(args?.input_files),
+    registered: fileNames(args?.registered_files),
     output: names(list(args?.output_files)),
   };
 }
@@ -257,6 +259,7 @@ function sandboxStepDetails(step: RunStep): { fields: RunStepDetailField[]; code
   const files = sandboxFileNames(step.tool_call?.arguments);
   const fields: RunStepDetailField[] = [
     { label: t("approval.inputFiles"), value: files.input.join("、") },
+    { label: t("approval.registeredFiles"), value: files.registered.join("、") },
     { label: t("approval.outputFiles"), value: files.output.join("、") },
   ].filter((field) => field.value);
   if (output) {

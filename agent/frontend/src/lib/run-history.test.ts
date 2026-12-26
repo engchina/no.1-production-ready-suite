@@ -283,6 +283,7 @@ describe("処理の経過（span の木。Issue 3226）", () => {
           arguments: {
             command: "echo 1\nexit 3",
             input_files: [{ attachment_id: "x", file_name: "a.csv" }],
+            registered_files: [{ document_id: "y", file_name: "d.xlsx" }],
             output_files: ["b.csv", "c.csv"],
           },
         },
@@ -300,6 +301,7 @@ describe("処理の経過（span の木。Issue 3226）", () => {
     expect(details?.fields?.map((field) => [field.label, field.value])).toEqual([
       ["ツール", "sandbox_run"],
       ["渡すファイル", "a.csv"],
+      ["渡す登録済みの資料", "d.xlsx"],
       ["受け取るファイル", "b.csv、c.csv"],
       ["終了コード", "3（失敗）"],
       ["実行の時間", "1.5 秒"],

@@ -320,6 +320,8 @@ def grants_all_knowledge_bases(codes: Iterable[str]) -> bool:
 # `/figures/{token}`（#1311）と `/source-previews/{token}/…`（#2389）は Cookie を使わず、
 # path の署名つきのトークンで route が認証し、トークンの利用者の今の権限・対象範囲で確かめ直す
 # （`app.api.routes.figures`・`app.api.routes.source_previews`）。
+# `/mcp` が公開なのは `GET` だけ（下の `OPEN_API_OPERATIONS`）。`GET /mcp?file=…` は、MCP の応答が
+# 返した署名つきの URL で文書の原本を取り、同じように route が確かめ直す（#7268）。
 SOURCE_PREVIEW_PAGE_PATH = "/source-previews/{token}/pages/{page_number}"
 SOURCE_PREVIEW_CONTENT_PATH = "/source-previews/{token}/content"
 PUBLIC_API_PATHS = frozenset(
@@ -331,6 +333,7 @@ PUBLIC_API_PATHS = frozenset(
         "/figures/{token}",
         SOURCE_PREVIEW_PAGE_PATH,
         SOURCE_PREVIEW_CONTENT_PATH,
+        "/mcp",
     }
 )
 AUTHENTICATED_WITHOUT_PERMISSION = frozenset({"/auth/me", "/auth/logout", "/auth/password/change"})
@@ -341,6 +344,9 @@ SERVICE_TOKEN_API_PATHS = frozenset({"/mcp"})
 # MCP の入口だけ。ほかの API にキーを付けたら 401（画面用の Cookie / CSRF の API を機械から
 # 呼ばせない）。
 API_KEY_API_PATHS = frozenset({"/mcp"})
+# サービストークンか API キーで認証し、権限はツールごとに判定する操作（認証は飛ばさない）。
+# `/mcp` は `GET` だけが公開なので、公開の操作（`OPEN_API_OPERATIONS`）には入れない（#7268）。
+MCP_API_OPERATIONS = frozenset({("POST", "/mcp")})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・失効（#1805）。
 # 公開 path ではないのでログインは要り、初回パスワード変更が済むまでは使えない。
 LOGIN_ONLY_API_PATHS = frozenset(
@@ -358,10 +364,10 @@ OPEN_API_OPERATIONS = frozenset(
         ("GET", "/auth/me"),
         ("POST", "/auth/logout"),
         ("POST", "/auth/password/change"),
-        ("POST", "/mcp"),
         ("GET", "/figures/{token}"),
         ("GET", SOURCE_PREVIEW_PAGE_PATH),
         ("GET", SOURCE_PREVIEW_CONTENT_PATH),
+        ("GET", "/mcp"),
         ("GET", "/account/api-keys"),
         ("POST", "/account/api-keys"),
         ("DELETE", "/account/api-keys/{key_id}"),
@@ -898,7 +904,7 @@ def permission_for_route(method: str, route_path: str) -> frozenset[str] | None:
     登録外は `UNCLASSIFIED_PERMISSION`（拒否）。
     """
     method = method.upper()
-    if (method, route_path) in OPEN_API_OPERATIONS:
+    if (method, route_path) in OPEN_API_OPERATIONS | MCP_API_OPERATIONS:
         return None
     exact = ROUTE_PERMISSIONS.get((method, route_path))
     if exact is not None:

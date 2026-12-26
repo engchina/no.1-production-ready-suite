@@ -71,12 +71,13 @@ export function ToolCallArguments({ name, value }: { name: string; value: Record
         ) : null}
       </p>
       <CommandFiles label={t("approval.inputFiles")} names={files.input} />
+      <CommandFiles label={t("approval.registeredFiles")} names={files.registered} />
       <CommandFiles label={t("approval.outputFiles")} names={files.output} />
     </div>
   );
 }
 
-/** コマンドに渡す・コマンドから受け取るファイルの名前（#5130）。無ければ何も出さない。 */
+/** コマンドに渡す・コマンドから受け取るファイルの名前（#5130・#7268）。無ければ何も出さない。 */
 function CommandFiles({ label, names }: { label: string; names: string[] }) {
   if (!names.length) return null;
   return (

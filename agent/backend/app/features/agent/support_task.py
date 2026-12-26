@@ -69,6 +69,8 @@ NON_GROUNDING_TOOLS = frozenset(
     {
         "rag_list_search_answer_profiles",
         "rag_recommend_search_answer_profile",
+        # 名前で探すだけで、中身を読まない（#7268）。
+        "rag_find_documents",
         "nl2sql_list_profiles",
         "nl2sql_recommend_profile",
         "nl2sql_cancel_requirement",

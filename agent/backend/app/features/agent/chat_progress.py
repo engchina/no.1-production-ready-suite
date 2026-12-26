@@ -279,6 +279,7 @@ def _sandbox_details(
         (label, "、".join(names))
         for label, names in (
             ("渡すファイル", _file_names(call.arguments.get("input_files"))),
+            ("渡す登録済みの資料", _file_names(call.arguments.get("registered_files"))),
             ("受け取るファイル", _file_names(call.arguments.get("output_files"))),
         )
         if names

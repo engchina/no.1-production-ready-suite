@@ -92,6 +92,16 @@ class RagReadSourceIn(_ContractInput):
     include_preview: bool = False
 
 
+class RagFindDocumentsIn(_ContractInput):
+    # 登録済みの文書を名前で探す・Excel と CSV の原本の URL を取る（#7268）。
+    name: str = Field(min_length=1, max_length=200)
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class RagGetDocumentFileIn(_ContractInput):
+    document_id: str = Field(min_length=1, max_length=128)
+
+
 class RagOutlineIn(_ContractInput):
     document_id: str = Field(min_length=1, max_length=128)
 
@@ -461,6 +471,9 @@ class FakeProductMcp:
     other_calls: list[dict[str, Any]] = field(default_factory=list)
     # `rag_readable_documents` が見られないと答える文書（保存した根拠の確かめ直し。#3252）。
     unreadable_documents: set[str] = field(default_factory=set)
+    # 原本の取得（`GET /api/mcp?file=`。#7268）の応答と、受け取った要求。
+    document_file: httpx.Response = field(default_factory=lambda: httpx.Response(404))
+    downloads: list[httpx.Request] = field(default_factory=list)
     _session_counter: int = 0
 
     def __post_init__(self) -> None:
@@ -477,6 +490,8 @@ class FakeProductMcp:
                     self._tool("rag_chat", RagChatIn),
                     self._tool("rag_read_source", RagReadSourceIn),
                     self._tool("rag_outline", RagOutlineIn),
+                    self._tool("rag_find_documents", RagFindDocumentsIn),
+                    self._tool("rag_get_document_file", RagGetDocumentFileIn),
                     self._tool("rag_read_document", RagReadDocumentIn),
                     self._tool("rag_read_section", RagReadSectionIn),
                     McpTool(
@@ -549,6 +564,9 @@ class FakeProductMcp:
                 }
             )
             return httpx.Response(200, json=self.other_responses[url])
+        if request.method == "GET":
+            self.downloads.append(request)
+            return self.document_file
         claims: dict[str, Any] | None = None
         authorization = request.headers.get("authorization", "")
         try:

@@ -75,6 +75,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("GET", f"{_RECIPE}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
     # Agent の画面の、根拠の原文のダウンロード（署名つき URL）。
     ("GET", "/source-previews/{token}/content"): download(_DOCUMENTS, "文書のファイルを取得"),
+    # 業務 Agent・外部の MCP クライアントの、文書の原本の取得（署名つき URL。#7268）。
+    ("GET", "/mcp"): download(_DOCUMENTS, "文書のファイルを取得"),
     ("GET", f"{_RECIPE}/extraction-export"): download(_DOCUMENTS, "抽出の結果を出力"),
     ("DELETE", _DOCUMENT): operation(_DOCUMENTS, "文書を削除"),
     ("PUT", f"{_DOCUMENT}/classification"): operation(_DOCUMENTS, "分類と有効期間を保存"),

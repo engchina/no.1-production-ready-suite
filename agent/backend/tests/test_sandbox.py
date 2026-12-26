@@ -563,7 +563,7 @@ def test_changing_the_project_stops_sandboxes_left_in_the_old_one(api: FakeSandb
     assert list(api.sandboxes) == [other.id]
 
 
-# ---- ファイルの受け渡し（#5130。D-5130） ----
+# ---- ファイルの受け渡し（#5130。D-7268） ----
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ import anyio
 import pytest
 import test_sandbox
 from agents.testing import assistant_message, function_call
+from mcp_support import fake_product_mcp
 from pytest import MonkeyPatch
 from test_sandbox import (
     AGENT_ID,
@@ -84,6 +85,7 @@ def test_run_shows_the_csv_values_as_a_chart_table_and_excel(
     monkeypatch: MonkeyPatch,
 ) -> None:
     """集計の CSV → 回答の表とグラフ・Excel のグラフの値が一致する。モデルは値を書かない。"""
+    fake_product_mcp(monkeypatch)
     runtime_repository.delete_agent(AGENT_ID)
     runtime_repository.create_agent(
         AgentProfile(

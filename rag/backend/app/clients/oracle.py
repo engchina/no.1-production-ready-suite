@@ -307,6 +307,23 @@ class StoredDocument:
 
 
 @dataclass(frozen=True)
+class DocumentNameRow:
+    """名前で探すときに読む文書の行(#7268)。"""
+
+    document_id: str
+    file_name: str
+    duplicate_of_document_id: str | None
+
+
+@dataclass(frozen=True)
+class NamedDocument:
+    """名前で当たった文書と、本文を読めるか(検索できる chunk があるか)(#7268)。"""
+
+    summary: DocumentSummary
+    readable: bool
+
+
+@dataclass(frozen=True)
 class OlderDocumentVersion:
     """検索で当たった文書を置き換えた旧版(#1405)。"""
 
@@ -6220,6 +6237,62 @@ class OracleClient:
             language_pack_status=language_pack_status,
             current_release_id=current_release_id,
         )
+
+    async def list_document_names(self) -> list[DocumentNameRow]:
+        """利用者が見られる文書の名前を、名前の自然順で返す(名前で探す。#7268)。"""
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT document_id, file_name, duplicate_of_document_id
+            FROM rag_documents
+            WHERE {access_predicate}
+            ORDER BY {name_order_sql}
+            """,
+                access_predicate=_oracle_access_predicate_sql(),
+                name_order_sql=_oracle_document_list_order_sql(),
+            ),
+            _with_tenant_bind({}),
+        )
+        return [
+            DocumentNameRow(
+                document_id=str(row["document_id"]),
+                file_name=str(row["file_name"]),
+                duplicate_of_document_id=_optional_str(row.get("duplicate_of_document_id")),
+            )
+            for row in rows
+        ]
+
+    async def list_named_documents(self, document_ids: Sequence[str]) -> list[NamedDocument]:
+        """``document_ids`` のうち利用者が見られる文書の情報(所属 KB と本文の有無つき。#7268)。"""
+        ids = _unique_optional_sequence(document_ids)
+        if not ids:
+            return []
+        in_sql, binds = _oracle_in_predicate("document_id", "named_document", ids)
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT
+                {columns},
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM rag_chunk_sets cs
+                    WHERE cs.document_id = rag_documents.document_id
+                      AND cs.is_active = 1 AND cs.status = 'INDEXED'
+                ) THEN 1 ELSE 0 END AS readable
+            FROM rag_documents
+            WHERE {in_sql}
+              AND {access_predicate}
+            """,
+                columns=_DOCUMENT_STATE_COLUMNS_SQL.strip(),
+                in_sql=in_sql,
+                access_predicate=_oracle_access_predicate_sql(),
+            ),
+            _with_tenant_bind(binds),
+        )
+        readable = {str(row["document_id"]) for row in rows if row.get("readable") == 1}
+        summaries = await self._attach_knowledge_base_refs_to_documents(
+            [_to_document_summary(_stored_document_from_row(row)) for row in rows]
+        )
+        return [NamedDocument(summary=item, readable=item.id in readable) for item in summaries]
 
     async def list_document_ids(
         self,

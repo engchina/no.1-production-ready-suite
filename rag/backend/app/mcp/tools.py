@@ -25,6 +25,8 @@
 - `rag_grep`（`menu.search`）: 文書の本文から語を字のとおりに探し、一致した行と前後の行を、文書と
   所有の章節（`rag_read_section` の section_id）つきで返す（ripgrep の代わり。外部のソフトは使わず、
   文書を読むツールと同じ見え方の条件の SQL で候補を読む。#5293）
+- `rag_find_documents` / `rag_get_document_file`（`menu.search` か `menu.chat`）: 登録済みの文書を
+  名前で探し、Excel・CSV の原本を取る短命の URL を返す（`app.mcp.document_files`。#7268）
 
 RAG のチャットは画面の機能で、MCP では提供しない（#787）。MCP で提供するのは検索と根拠の
 読み取りだけにする。
@@ -100,6 +102,7 @@ from rag_parser_core.sheet_records import (
 )
 from rag_parser_core.xml_tree_json import xml_tree_citation_key
 
+from app.api.errors import SOURCE_NOT_FOUND_CODE as SOURCE_NOT_FOUND_CODE
 from app.api.errors import SOURCE_STALE_CODE as SOURCE_STALE_CODE
 from app.api.errors import DocumentFileMissingError
 from app.api.routes import documents as documents_route
@@ -111,6 +114,13 @@ from app.clients.oracle import OracleClient
 from app.clients.section_map_store import GrepChunkRow, SectionChunkRow, SectionMapStore
 from app.config import get_settings
 from app.mcp import MCP_OUTPUT_SCHEMA_VERSION as MCP_OUTPUT_SCHEMA_VERSION
+from app.mcp.document_files import (
+    DOCUMENT_FILE_NOT_ALLOWED_CODE,
+    DOCUMENT_FILE_TOO_LARGE_CODE,
+    DOCUMENT_FILE_UNAVAILABLE_CODE,
+    DOCUMENT_FILE_UNSUPPORTED_CODE,
+    document_file_tools,
+)
 from app.mcp.file_selection import FileSelection as FileSelection
 from app.mcp.graph_tools import graph_tools
 from app.mcp.profile_scope import (
@@ -380,7 +390,6 @@ CURSOR_INVALID_CODE = "cursor_invalid"
 CURSOR_CHUNK_SET_CHARS = 12
 CURSOR_MAX_LENGTH = 256
 SECTION_NOT_FOUND_CODE = "section_not_found"
-SOURCE_NOT_FOUND_CODE = "source_not_found"
 # 見つからない・使えない検索・回答プロファイルの id（#2355）。message に次の手を書く。
 SEARCH_ANSWER_PROFILE_NOT_FOUND_CODE = "search_answer_profile_not_found"
 # 図の元の画像（rag_read_source の include_image。#1282）。長い辺は VLM が縮めずに読める大きさ、
@@ -432,6 +441,12 @@ MCP_ERROR_CODES: dict[str, str] = {
     PREVIEW_NOT_ALLOWED_CODE: "原文のプレビューをこの呼び出しでは作れない（画面の操作だけ）。",
     PREVIEW_UNAVAILABLE_CODE: "原文のプレビューを今は作れない（一時的）。",
     PREVIEW_FILE_MISSING_CODE: "原文のプレビューのファイルが保存先に無い。",
+    DOCUMENT_FILE_NOT_ALLOWED_CODE: (
+        "文書の原本の URL をこの呼び出しでは作れない（業務 Agent のモデルの呼び出し）。"
+    ),
+    DOCUMENT_FILE_UNSUPPORTED_CODE: "原本を渡せない形式の文書（Excel・CSV でない）。",
+    DOCUMENT_FILE_TOO_LARGE_CODE: "文書の原本が、渡せる大きさの上限を超える。",
+    DOCUMENT_FILE_UNAVAILABLE_CODE: "文書の原本の URL を今は作れない（署名の鍵が無い）。",
     CHAT_DISABLED_CODE: "RAG のチャットが無効に設定されている（rag_chat は使えない）。",
     ANSWER_MODEL_UNAVAILABLE_CODE: (
         "検索・回答プロファイルの回答のモデルが登録されていない（設定の誤り。message に直し方）。"
@@ -4526,6 +4541,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 output_model=GrepOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
             ),
+            *document_file_tools(http_request),
             wiki_search_tool(http_request),
             *graph_tools(http_request),
         ],

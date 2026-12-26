@@ -13,8 +13,10 @@ from ..chat_progress import CALL_CONTENT_MAX, CallContent, CallDetails, redact_c
 from .call_body_capture import current_body_capture
 from .trace_bodies import BodyVisibility, prepare_body
 
+# `download_url` は、URL そのものがファイルを読む資格になる短命の URL（MCP のツールの結果。#7268）。
 _SECRET = re.compile(
-    r"password|passwd|secret|token$|api[_-]?key|authorization|cookie|credential", re.I
+    r"password|passwd|secret|token$|api[_-]?key|authorization|cookie|credential|^download_url$",
+    re.I,
 )
 _MEDIA = {"image_url", "image_bytes", "audio", "file_data", "b64_json"}
 

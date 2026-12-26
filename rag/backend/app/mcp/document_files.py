@@ -1,0 +1,335 @@
+"""登録済みの文書を名前で探し、Excel・CSV の原本を渡す MCP のツール（#7268）。
+
+- ``rag_find_documents``: 見られる文書を名前で探す。見え方は文書を読むツールと同じ条件
+  （``_oracle_access_predicates``）で、見られない文書は存在も示さない。
+- ``rag_get_document_file``: Excel・CSV の原本を取る短命の URL を返す。中身は結果に入れない。
+  サービストークン（業務 Agent）では、claim ``purpose`` = ``document_file`` の呼び出しでだけ
+  作る（利用者の承認の後に Agent の backend が呼ぶ。モデルの呼び出しでは作らない）。
+
+取得（``GET /api/mcp?file=…``）は ``app.api.routes.mcp``。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import unicodedata
+from datetime import UTC, datetime
+from pathlib import PurePath
+
+from fastapi import Request
+from pr_backend_core.mcp import McpTool, McpToolError
+from pr_system_settings.auth.api_keys import mcp_public_url
+from pr_system_settings.auth.dependencies import service_token_profile_scope
+from pr_system_settings.chat_attachments.limits import chat_attachment_limits, format_bytes
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from rag_engine.retrieval.character_forms import fold_width
+
+from app.api.errors import SOURCE_NOT_FOUND_CODE
+from app.clients.oracle import DocumentNameRow, OracleClient
+from app.config import get_settings
+from app.db_read_failures import read_or_raise
+from app.mcp import MCP_OUTPUT_SCHEMA_VERSION
+from app.mcp.profile_scope import within_profile_scope
+from app.rag.document_file_url import issue_document_file_token
+from app.rag.rate_limit import enforce_rate_limit
+from app.rag.signed_url import SignedUrlUnavailableError
+from app.schemas.document import DocumentSummary
+from app.security.permissions import MENU_CHAT, MENU_SEARCH
+
+DOCUMENT_FILE_NOT_ALLOWED_CODE = "document_file_not_allowed"
+DOCUMENT_FILE_UNSUPPORTED_CODE = "document_file_unsupported"
+DOCUMENT_FILE_TOO_LARGE_CODE = "document_file_too_large"
+DOCUMENT_FILE_UNAVAILABLE_CODE = "document_file_unavailable"
+# サービストークンの claim `purpose`（platform/docs/backend-standard.md）。
+DOCUMENT_FILE_PURPOSE = "document_file"
+# 原本を取る URL の query（`GET /api/mcp?file=`。Agent の成果物の URL と同じ形）。
+DOCUMENT_FILE_QUERY = "file"
+# 原本を渡す形式（会話の添付が表として読む形式と同じ）。
+FILE_EXTENSIONS = frozenset({".xlsx", ".xlsm", ".xls", ".csv"})
+FIND_DOCUMENTS_DEFAULT = 20
+FIND_DOCUMENTS_MAX = 50
+READ_PERMISSIONS = frozenset({MENU_SEARCH, MENU_CHAT})
+DOCUMENT_NOT_FOUND_MESSAGE = "文書が見つかりません。削除されたか、利用できる範囲の外です。"
+NOT_MATCHED_NEXT_STEP = (
+    "## Step 1: 語を減らして探し直す\n"
+    "名前に当たる文書が見つかりません。名前の一部の短い語だけにして、もう一度だけ探してください。"
+    "それでも無ければ、見つからないことを利用者に伝えてください。"
+)
+TRUNCATED_NEXT_STEP = (
+    "## Step 1: 名前で絞る\nほかにも当たる文書があります。名前の語を足して絞ってください。"
+)
+
+
+class FindDocumentsInput(BaseModel):
+    """登録済みの文書を名前で探す条件。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description=(
+            "文書の名前（ファイル名）か、その一部。空白で区切ると、すべての語を名前に含む文書を"
+            "探す。英字の大文字・小文字と全角・半角の違いは同じとみなし、記号は字のとおりに探す。"
+        ),
+    )
+    limit: int = Field(
+        default=FIND_DOCUMENTS_DEFAULT,
+        ge=1,
+        le=FIND_DOCUMENTS_MAX,
+        description="返す文書の数の上限。",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name が空白だけです。文書の名前を渡してください。")
+        return value
+
+
+class FoundDocument(BaseModel):
+    """名前の当たった、利用者が見られる文書。"""
+
+    document_id: str
+    file_name: str
+    other_names: list[str] = Field(
+        default_factory=list,
+        description="同じ内容で別の名前の登録のうち、探した語に当たった名前。",
+    )
+    knowledge_bases: list[str] = Field(
+        default_factory=list, description="文書が入っているナレッジベースの名前。"
+    )
+    uploaded_at: datetime
+    file_size_bytes: int | None = None
+    version: str = Field(
+        description="文書の版の印（内容が変わるか、新しい版が登録されると変わる）。"
+    )
+    superseded: bool = Field(description="新しい版に置き換えられた旧版か。")
+    readable: bool = Field(
+        description="本文を rag_outline・rag_read_document で読めるか（取り込みが済んでいるか）。"
+    )
+    file_available: bool = Field(
+        description="Excel・CSV の原本を渡せるか（形式と大きさが合うか）。"
+    )
+
+
+class FindDocumentsOutput(BaseModel):
+    schema_version: int = Field(
+        default=MCP_OUTPUT_SCHEMA_VERSION, description="出力の形の版（変わったら上がる）。"
+    )
+    documents: list[FoundDocument] = Field(description="名前の順。")
+    truncated: bool = Field(default=False, description="limit を超える文書が当たったか。")
+    next_step: str | None = Field(default=None, description="次にすること。")
+
+
+class DocumentFileInput(BaseModel):
+    """原本を取る文書。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str = Field(
+        ..., min_length=1, max_length=128, description="rag_find_documents が返した文書の id。"
+    )
+
+
+class DocumentFileOutput(BaseModel):
+    """原本を取る URL と、渡すファイルの情報（中身は入れない）。"""
+
+    schema_version: int = Field(
+        default=MCP_OUTPUT_SCHEMA_VERSION, description="出力の形の版（変わったら上がる）。"
+    )
+    document_id: str
+    file_name: str
+    file_size_bytes: int | None = None
+    version: str = Field(description="文書の版の印（rag_find_documents の version と同じ）。")
+    download_url: str = Field(
+        description=(
+            "原本を取る URL（GET。認証の header は要らない）。取るたびに権限と版を確かめ直す。"
+        )
+    )
+    expires_at: datetime = Field(description="URL の期限（UTC）。")
+
+
+def fold_name(text: str) -> str:
+    """名前を比べる形（濁点の分かれ・全角と半角・英字の大文字と小文字をそろえる）。"""
+    return fold_width(unicodedata.normalize("NFC", text)).casefold()
+
+
+def document_version(document: DocumentSummary) -> str:
+    """版の印。内容の hash と、置き換えた新しい版の有無から作る（内容の hash は返さない）。"""
+    content = document.content_sha256 or f"{document.id}:{document.file_size_bytes}"
+    source = f"{content}:{document.superseded_by_document_id or ''}"
+    return hashlib.sha256(source.encode()).hexdigest()[:16]
+
+
+def _is_table_file(file_name: str) -> bool:
+    return PurePath(file_name).suffix.lower() in FILE_EXTENSIONS
+
+
+def _max_bytes() -> int:
+    return chat_attachment_limits(get_settings()).max_bytes
+
+
+def _matched(rows: list[DocumentNameRow], name: str) -> dict[str, list[str]]:
+    """名前の当たった文書の ID → 当たった名前（名前の順）。
+
+    同じ内容の重複の登録は正本の文書にまとめる（本文と、会話で外した資料は正本の ID を使う）。
+    """
+    terms = fold_name(name).split()
+    found: dict[str, list[str]] = {}
+    for row in rows:
+        folded = fold_name(row.file_name)
+        if all(term in folded for term in terms):
+            found.setdefault(row.duplicate_of_document_id or row.document_id, []).append(
+                row.file_name
+            )
+    return found
+
+
+async def find_documents(arguments: FindDocumentsInput) -> FindDocumentsOutput:
+    oracle = OracleClient()
+    # ponytail: 見られる文書の名前を全部読んで比べる。10 万件を超えて遅くなったら SQL で絞る。
+    found = _matched(await oracle.list_document_names(), arguments.name)
+    ids = list(found)[: arguments.limit]
+    details = {item.summary.id: item for item in await oracle.list_named_documents(ids)}
+    documents = []
+    for document_id in ids:
+        if (item := details.get(document_id)) is None:
+            continue
+        summary = item.summary
+        documents.append(
+            FoundDocument(
+                document_id=summary.id,
+                file_name=summary.file_name,
+                other_names=sorted(set(found[document_id]) - {summary.file_name}),
+                knowledge_bases=[ref.name for ref in summary.knowledge_bases],
+                uploaded_at=summary.uploaded_at,
+                file_size_bytes=summary.file_size_bytes,
+                version=document_version(summary),
+                superseded=summary.superseded_by_document_id is not None,
+                readable=item.readable,
+                file_available=(
+                    _is_table_file(summary.file_name)
+                    and (summary.file_size_bytes or 0) < _max_bytes()
+                ),
+            )
+        )
+    truncated = len(found) > len(ids)
+    next_step = TRUNCATED_NEXT_STEP if truncated else None if documents else NOT_MATCHED_NEXT_STEP
+    return FindDocumentsOutput(documents=documents, truncated=truncated, next_step=next_step)
+
+
+def check_document_file(document: DocumentSummary | None) -> DocumentSummary:
+    """原本を渡せる文書か（見えない文書と無い文書は、同じ失敗にする）。"""
+    if document is None:
+        raise McpToolError(SOURCE_NOT_FOUND_CODE, DOCUMENT_NOT_FOUND_MESSAGE, status=404)
+    if not _is_table_file(document.file_name):
+        raise McpToolError(
+            DOCUMENT_FILE_UNSUPPORTED_CODE,
+            "原本を渡せるのは Excel・CSV だけです。ほかの形式は rag_read_document で本文を読んで"
+            "ください。",
+            status=422,
+        )
+    check_file_size(document.file_size_bytes or 0)
+    return document
+
+
+def check_file_size(size: int) -> None:
+    """渡せる大きさか（上限は会話の添付と同じ）。"""
+    if size >= (limit := _max_bytes()):
+        raise McpToolError(
+            DOCUMENT_FILE_TOO_LARGE_CODE,
+            f"原本を渡せるのは、1 つ {format_bytes(limit)} 未満のファイルです。",
+            status=422,
+        )
+
+
+def _check_caller(request: Request) -> tuple[str, str | None]:
+    """URL を作ってよい呼び出しの、利用者と API キーの ID。"""
+    subject = getattr(getattr(request.state, "principal", None), "user_uuid", None)
+    key = getattr(request.state, "api_key", None)
+    claims = getattr(request.state, "service_token_claims", None)
+    allowed = (
+        key is not None
+        or get_settings().local_debug_enabled
+        or (isinstance(claims, dict) and claims.get("purpose") == DOCUMENT_FILE_PURPOSE)
+    )
+    if not isinstance(subject, str) or not subject or not allowed:
+        raise McpToolError(
+            DOCUMENT_FILE_NOT_ALLOWED_CODE,
+            "この呼び出しでは、原本の URL を作れません（利用者が承認した操作でだけ作ります）。",
+            status=403,
+        )
+    return subject, getattr(key, "key_id", None)
+
+
+def document_file_tools(request: Request) -> list[McpTool]:
+    async def find(arguments: FindDocumentsInput) -> FindDocumentsOutput:
+        enforce_rate_limit("search", request)
+        return await read_or_raise(
+            lambda: find_documents(arguments),
+            timeout_seconds=get_settings().db_read_timeout_seconds,
+            log_label="mcp_find_documents",
+        )
+
+    async def file(arguments: DocumentFileInput) -> DocumentFileOutput:
+        enforce_rate_limit("search", request)
+        subject, key_id = _check_caller(request)
+        document = check_document_file(
+            await OracleClient().get_document_summary(arguments.document_id)
+        )
+        version = document_version(document)
+        settings = get_settings()
+        try:
+            token, expires_at = issue_document_file_token(
+                settings.app_service_token_secret,
+                subject=subject,
+                document_id=document.id,
+                version=version,
+                api_key_id=key_id,
+                profile_ids=service_token_profile_scope(request),
+            )
+        except SignedUrlUnavailableError as exc:
+            raise McpToolError(DOCUMENT_FILE_UNAVAILABLE_CODE, str(exc), status=503) from None
+        base = mcp_public_url(request, "rag", settings.app_public_base_url)
+        return DocumentFileOutput(
+            document_id=document.id,
+            file_name=document.file_name,
+            file_size_bytes=document.file_size_bytes,
+            version=version,
+            download_url=f"{base}?{DOCUMENT_FILE_QUERY}={token}",
+            expires_at=datetime.fromtimestamp(expires_at, UTC),
+        )
+
+    return [
+        McpTool(
+            name="rag_find_documents",
+            title="登録済みの文書を名前で探す",
+            description=(
+                "登録済みの文書を名前（ファイル名）で探し、document_id・ナレッジベース・版を"
+                "返します。利用者が文書を名前で指定したときに使います。内容から探すときは"
+                " rag_search を使います。同じ名前の文書が複数当たったら、どれを使うかを利用者に"
+                "確かめてください。"
+            ),
+            input_model=FindDocumentsInput,
+            handler=within_profile_scope(request, find),
+            output_model=FindDocumentsOutput,
+            permissions=(READ_PERMISSIONS,),
+        ),
+        McpTool(
+            name="rag_get_document_file",
+            title="Excel・CSV の原本の取得",
+            description=(
+                "登録済みの Excel・CSV の原本を取る、短い期限の URL を返します"
+                "（中身は返しません）。"
+                "全部の行をプログラムで集計するときに使います。本文を読むだけなら"
+                " rag_read_document を使います。"
+            ),
+            input_model=DocumentFileInput,
+            handler=within_profile_scope(request, file),
+            output_model=DocumentFileOutput,
+            permissions=(READ_PERMISSIONS,),
+        ),
+    ]

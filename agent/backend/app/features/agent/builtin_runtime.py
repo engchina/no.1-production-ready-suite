@@ -136,6 +136,7 @@ from app.features.agent import (
     external_writes,
     file_scope,
     pdf_convert,
+    registered_files,
     report_fields,
     report_runtime,
     run_budget,
@@ -1981,7 +1982,21 @@ class _ToolRecorder:
                 extra={"run_id": self.run_id, "tool_name": name, "reason": checked.reason},
             )
             return _PreparedArguments(arguments, adjusted_limits, [], checked.reason)
+        if not checked and name == sandbox.SANDBOX_RUN_TOOL:
+            checked = self._registered_file_errors(arguments)
         return _PreparedArguments(arguments, adjusted_limits, checked, None)
+
+    def _registered_file_errors(self, arguments: dict[str, Any]) -> list[ArgumentError]:
+        """渡せない登録済みの資料を指した呼び出し（#7268。承認を求める前に断る）。"""
+        from app.features.agent.runtime import runtime_repository
+
+        if not arguments.get("registered_files"):
+            return []
+        try:
+            registered_files.requested_files(arguments, runtime_repository.get_run(self.run_id))
+        except ExternalToolError as exc:
+            return [ArgumentError("registered_files", exc.code, exc.message)]
+        return []
 
     def needs_approval(self, name: str, parsed: Mapping[str, Any]) -> bool:
         """実行の直前の最新のツール権限で、この呼び出しに承認が要るか（#2610。SDK の

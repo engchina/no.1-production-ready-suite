@@ -624,6 +624,36 @@
       ],
       "next_offset": null,
       "truncated": false
+    },
+    "rag_find_documents": {
+      "schema_version": 51,
+      "documents": [
+        {
+          "document_id": "doc-sales",
+          "file_name": "売上明細.xlsx",
+          "other_names": [],
+          "knowledge_bases": [
+            "ナレッジベース A"
+          ],
+          "uploaded_at": "2026-04-01T00:00:00Z",
+          "file_size_bytes": 2048,
+          "version": "0123456789abcdef",
+          "superseded": false,
+          "readable": true,
+          "file_available": true
+        }
+      ],
+      "truncated": false,
+      "next_step": null
+    },
+    "rag_get_document_file": {
+      "schema_version": 51,
+      "document_id": "doc-sales",
+      "file_name": "売上明細.xlsx",
+      "file_size_bytes": 2048,
+      "version": "0123456789abcdef",
+      "download_url": "http://rag.test/api/mcp?file=d1.example.token",
+      "expires_at": "2026-04-01T00:05:00Z"
     }
   }
 }
