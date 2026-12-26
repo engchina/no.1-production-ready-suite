@@ -301,7 +301,7 @@ function usePersonalDocumentActions() {
     ingest: (doc: PersonalDocument) => ingest.mutate(doc.id, {
       onSuccess: () => toast.info(t("personalDocuments.ingest.started", { name: doc.file_name })),
       onError: (error) => toast.error(t("personalDocuments.ingest.failed", { name: doc.file_name }), {
-        description: error instanceof ApiError ? error.message : undefined,
+        description: error instanceof ApiError ? `${error.message} ${t("personalDocuments.ingest.askAdmin")}` : undefined,
       }),
     }),
     remove: async (doc: PersonalDocument) => {

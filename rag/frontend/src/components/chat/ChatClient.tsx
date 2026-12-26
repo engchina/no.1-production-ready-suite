@@ -2012,9 +2012,11 @@ export function ChatClient() {
                     <>
                       <ChatModelSelect selection={modelSelection} disabled={answerInProgress || sending} />
                       {searchAnswerProfileId ? (
-                        <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                          <CategoryFilterButton idPrefix="chat" filters={categories.filters} onChange={categories.set} disabled={answerInProgress || sending} />
+                          <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={answerInProgress || sending} testId="chat-personal-documents-switch" />
+                        </div>
                       ) : null}
-                      <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={answerInProgress || sending} testId="chat-personal-documents-switch" />
                       {selectedFiles.files.length ? (
                         <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
                           <SelectedSources

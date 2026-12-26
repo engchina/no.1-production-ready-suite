@@ -57,7 +57,7 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
       />
       <PageBody wide>
         {doc.status === "ERROR" && doc.error_message ? (
-          <Banner severity="danger" title={t("personalDocuments.detail.failed")}>{doc.error_message}</Banner>
+          <Banner severity="danger" title={t("personalDocuments.detail.failed")}>{doc.error_message}{doc.owned ? ` ${t("personalDocuments.ingest.askAdmin")}` : ""}</Banner>
         ) : null}
         <DocumentReadOnlyView
           document={doc}

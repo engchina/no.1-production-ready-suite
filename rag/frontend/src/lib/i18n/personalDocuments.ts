@@ -25,6 +25,7 @@ export const personalDocumentsJa = {
   "personalDocuments.action.retry": "もう一度取り込む",
   "personalDocuments.ingest.started": "「{name}」の取り込みを始めました。",
   "personalDocuments.ingest.failed": "「{name}」の取り込みを始められませんでした。",
+  "personalDocuments.ingest.askAdmin": "処理の設定の変更は、管理者に依頼してください。",
   "personalDocuments.delete.title": "この資料を削除しますか？",
   "personalDocuments.delete.description": "「{name}」の原本と検索の索引を削除します。元に戻せません。",
   "personalDocuments.delete.done": "「{name}」を削除しました。",

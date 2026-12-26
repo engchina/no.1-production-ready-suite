@@ -32,7 +32,7 @@ export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?
     if (request.method() !== "GET") calls.push(`${request.method()} ${path}`);
     if (path === "/usage") {
       const usage = {
-        files: rows.length, total_bytes: rows.reduce((sum, item) => sum + Number(item.file_size_bytes), 0),
+        files: rows.filter((item) => item.owned).length, total_bytes: rows.filter((item) => item.owned).reduce((sum, item) => sum + Number(item.file_size_bytes), 0),
         searchable_files: options.searchable ?? rows.filter((item) => item.status === "INDEXED").length,
         max_files: options.maxFiles ?? 200, max_bytes: options.maxBytes ?? 2 * 1024 ** 3,
       };
@@ -142,7 +142,7 @@ test("取り込めなかった資料は、詳細に理由を出す", { tag: "@re
   await mockPersonal(page, [personalRow(1, "ERROR")]);
   await page.route("**/api/documents/p-1/**", (route) => route.fulfill({ json: apiEnvelope([]) }));
   await page.goto("/personal-documents/p-1");
-  await expect(page.getByText("ファイルを読み取れませんでした。")).toBeVisible();
+  await expect(page.getByText("ファイルを読み取れませんでした。 処理の設定の変更は、管理者に依頼してください。")).toBeVisible();
   await expect(page.getByTestId("document-read-only")).not.toContainText("ナレッジベース");
   await expectNoPageOverflow(page);
 });
@@ -196,10 +196,17 @@ test("チャットは既定で個人用の資料も使い、切り替えで外�
   await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   // 使った質問の記録と、根拠の印（共通の資料には付かない）。
   await expect(page.getByTestId("chat-personal-documents")).toHaveText(LABEL);
+  await page.locator("summary").filter({ hasText: "AI に渡した 2 件" }).click();
   await expect(page.getByText("個人用", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("個人用", { exact: true })).toBeVisible();
   const toggle = page.getByRole("switch", { name: LABEL });
   await expect(toggle).toBeChecked();
   await expectNoPageOverflow(page);
+  // 広い画面では「分類」のボタンと同じ行に並ぶ（375px では下の行に折り返す）。
+  if (page.viewportSize()!.width >= 1024) {
+    const [category, control] = await Promise.all([page.getByTestId("chat-category-button").boundingBox(), toggle.boundingBox()]);
+    expect(Math.abs(category!.y + category!.height / 2 - control!.y - control!.height / 2)).toBeLessThan(2);
+  }
   const ask = async () => {
     await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
     const count = bodies.length;

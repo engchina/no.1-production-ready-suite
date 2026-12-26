@@ -624,7 +624,7 @@ export function SearchClient() {
                       {t("search.generateAnswer.label")}
                     </label>
                   </div>
-                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" />
+                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" className="sm:ml-3" />
                 </div>
                 <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
                   {t("search.generateAnswer.help")}
