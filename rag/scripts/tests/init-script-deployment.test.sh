@@ -756,9 +756,9 @@ fi
 grep -Fq 'sync_uv_venv "${BACKEND_DIR}" "sync --locked --no-dev --python ${RAG_PYTHON_VERSION}"' "${init_script}" \
   || fail "backend の venv を Python 3.12 の lock どおりに作っていない"
 # Nginx の既定の上限の元（suite-init.sh の既定値）は backend の max_upload_bytes の既定値と同じ（#1316）。
-grep -Fq 'RAG_DEFAULT_MAX_UPLOAD_BYTES=209715200' "${REPO_DIR}/../platform/deploy/suite-init.sh" \
+grep -Fq 'RAG_DEFAULT_MAX_UPLOAD_BYTES=104857600' "${REPO_DIR}/../platform/deploy/suite-init.sh" \
   || fail "RAG_MAX_UPLOAD_BYTES の既定値が変わった"
-grep -Fq 'max_upload_bytes: int = Field(default=200 * 1024 * 1024' "${REPO_DIR}/backend/app/config.py" \
+grep -Fq 'max_upload_bytes: int = Field(default=100 * 1024 * 1024' "${REPO_DIR}/backend/app/config.py" \
   || fail "backend の RAG_MAX_UPLOAD_BYTES の既定値が suite-init.sh と合っていない"
 
 # --- 既定は停止のサービス（#2453）: XML ツリー JSON だけ。開発の install も初回は起動しない ---

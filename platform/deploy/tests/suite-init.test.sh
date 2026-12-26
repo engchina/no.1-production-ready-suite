@@ -115,15 +115,15 @@ prepare_case() {
   grep -qF 'include /etc/nginx/conf.d/*.conf;' "${NGINX_MAIN_CONF}" || fail "nginx.conf が conf.d を読まない"
   if grep -Eq '^\s*(server|listen)\b' "${NGINX_MAIN_CONF}"; then fail "nginx.conf に既定の server が残っている"; fi
   grep -q 'listen 443 ssl http2 default_server;' "${site}" || fail "HTTPS の site ではない"
-  grep -q 'client_max_body_size 210M;' "${site}" || fail "RAG の既定の上限（200 MiB + 10 MiB）"
-  grep -q 'client_max_body_size 110M;' "${site}" || fail "Agent の既定の上限（100 MiB + 10 MiB）"
+  grep -q 'client_max_body_size 110M;' "${site}" || fail "RAG・Agent の既定の上限（100 MiB + 10 MiB）"
+  if grep -q 'client_max_body_size 210M;' "${site}"; then fail "RAG・Agent の上限が 200 MiB のまま"; fi
   grep -q 'return 302 /agent/;' "${site}" || fail "/ は /agent/"
   if grep -q '/nl2sql/' "${site}"; then fail "配備しない NL2SQL の location を書いた"; fi
   [ -f "${NGINX_CONF_DIR}/production-ready-logging.conf" ] || fail "logging.conf を置かない"
   [ -f "${NGINX_CONF_DIR}/production-ready-login-rate-limit.conf" ] || fail "login-rate-limit.conf を置かない"
   grep -qx 'nginx -t' "${case_dir}/commands.log" || fail "nginx -t を実行しない"
-  printf 'RAG_MAX_UPLOAD_BYTES=104857600\n' > "${case_dir}/app/no.1-production-ready-suite/rag/backend/.env"
-  [ "$(product_client_max_body_size rag)" = "110M" ] || fail "RAG_MAX_UPLOAD_BYTES から上限を作る"
+  printf 'RAG_MAX_UPLOAD_BYTES=157286400\n' > "${case_dir}/app/no.1-production-ready-suite/rag/backend/.env"
+  [ "$(product_client_max_body_size rag)" = "160M" ] || fail "RAG_MAX_UPLOAD_BYTES から上限を作る"
   # MiB へ切り上げ、引用符を扱う。不正な値なら失敗する（#306）。
   printf "RAG_MAX_UPLOAD_BYTES='1000000'\n" > "${case_dir}/app/no.1-production-ready-suite/rag/backend/.env"
   [ "$(product_client_max_body_size rag)" = "11M" ] || fail "RAG_MAX_UPLOAD_BYTES を MiB へ切り上げていない"

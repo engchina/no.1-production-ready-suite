@@ -8,14 +8,15 @@ export const uploadJa = {
   "upload.dropzone":
     "PDF・Office・テキスト・HTML・画像をここにドラッグ＆ドロップ",
   "upload.dropzoneHint":
-    "複数選択できます（最大 {size} / ファイル）。",
+    "一度に {count} 件まで選べます（1 ファイル・合計とも最大 {size}）。",
+  "upload.dropzoneMultiple": "複数選択できます。",
   "upload.dropzoneFiles": "ファイルをここにドラッグ＆ドロップ",
   "upload.dropzoneExtensions": "対応拡張子: {formats}",
   "upload.dropzoneContentTypes": "この環境で許可されている MIME タイプ: {formats}",
   "upload.dropzoneNoContentTypes": "この環境で許可されている MIME タイプはありません。",
   "upload.selection.problem.mimeNotAllowed":
     "この形式（MIME タイプ）はアップロードできません。管理者に確認してください。",
-  "upload.policy.loadError": "受け付ける形式の設定を読み込めませんでした。",
+  "upload.policy.loadError": "アップロードの設定を読み込めないため、送信できません。",
   "upload.dropzoneFormats": "対応形式: {formats}",
   "upload.dropzoneUnsupported":
     "HEIC / HEIF・EPUB・音声・動画は対応していません。JPEG / PNG・PDF・書き起こしたテキストに変換してください。",
@@ -38,6 +39,10 @@ export const uploadJa = {
   "upload.error.failed": "アップロードできませんでした。しばらくしてから再試行してください。",
   "upload.error.fileTooLarge":
     "1 ファイルの上限（{size}）を超えたため送信しませんでした。",
+  "upload.selection.tooManyFiles":
+    "一度に送れるのは {count} 件までです。ファイルを外すか、分けて送ってください。",
+  "upload.selection.totalTooLarge":
+    "合計が上限（{size}）を超えています。ファイルを外すか、分けて送ってください。",
   "upload.error.requestTooLarge":
     "送信サイズが上限を超えました。ファイルを分けるか、管理者に上限を確認してください。",
   "upload.duplicate": "同一内容のドキュメントが既に登録されています（重複の可能性）。",
