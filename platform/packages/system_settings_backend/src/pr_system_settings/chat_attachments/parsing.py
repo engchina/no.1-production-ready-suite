@@ -676,36 +676,21 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
         truncated = records.name in result.truncated_sheets
         budget.rows_truncated = budget.rows_truncated or truncated
         if records.preamble:
-            first, last = records.preamble[0], records.preamble[-1]
-            start_cell = first.cell_range.split(":")[0]
-            end_cell = last.cell_range.split(":")[-1]
             section_items.append(
                 (
                     f"{name} の説明",
                     "\n".join(row.text for row in records.preamble),
-                    SourceLocation(
-                        row_start=first.row_number,
-                        row_end=last.row_number,
-                        cell_range=f"{start_cell}:{end_cell}",
-                    ),
+                    SourceLocation.enclosing(row.cell_range for row in records.preamble),
                     name,
                 )
             )
         if records.notes:
             # 表の下の注記の行（#3566）。表の行にしない。
-            first_note, last_note = records.notes[0], records.notes[-1]
             section_items.append(
                 (
                     f"{name} の注記",
                     "\n".join(row.text for row in records.notes),
-                    SourceLocation(
-                        row_start=first_note.row_number,
-                        row_end=last_note.row_number,
-                        cell_range=(
-                            f"{first_note.cell_range.split(':')[0]}:"
-                            f"{last_note.cell_range.split(':')[-1]}"
-                        ),
-                    ),
+                    SourceLocation.enclosing(row.cell_range for row in records.notes),
                     name,
                 )
             )

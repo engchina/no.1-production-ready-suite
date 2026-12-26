@@ -1881,12 +1881,14 @@ class OntologyApiRuntime:
         except OntologyNotFoundError:
             self.sessions.register_revision(graph.revision, nodes=graph.nodes, edges=graph.edges)
         if self.store.get_artifact(revision_id) is None:
+            content = graph.model_dump_json()
             self.store.save_artifact(
                 {
                     "artifact_id": revision_id,
                     "session_id": revision_id,
                     "artifact_type": "ontology_query_structure",
-                    "content": graph.model_dump_json(),
+                    "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                    "content": content,
                 }
             )
         self._query_structure_signature = signature
