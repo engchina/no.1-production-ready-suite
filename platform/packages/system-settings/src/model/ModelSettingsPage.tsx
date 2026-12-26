@@ -463,6 +463,7 @@ export function ModelSettingsPage({
                   model_id: "",
                   display_name: "",
                   vision_enabled: false,
+                  chat_selectable: false,
                   connection_id: PRIMARY_CONNECTION_ID,
                   reasoning_effort: DEFAULT_ENTERPRISE_AI_REASONING_EFFORT,
                   max_input_tokens: DEFAULT_ENTERPRISE_AI_MAX_INPUT_TOKENS,
@@ -1497,6 +1498,7 @@ function ModelCatalogEditor({
           <span>{t("settings.model.enterprise.maxOutputTokens")}</span>
           <span>{t("settings.model.enterprise.imageInputTokens")}</span>
           <span>{t("settings.model.enterprise.vision")}</span>
+          <span>{t("settings.model.enterprise.chatSelectable")}</span>
           <span>{t("settings.model.test.action")}</span>
           <span aria-hidden />
         </div>
@@ -1657,6 +1659,19 @@ function ModelCatalogEditor({
                   }
                 />
               </div>
+              <div className="flex min-h-[var(--control-height-md)] items-center justify-between gap-3 text-sm text-fg md:col-span-2 md:justify-start 2xl:col-span-1 2xl:self-start">
+                <span className="2xl:sr-only">
+                  {t("settings.model.enterprise.chatSelectable")}
+                </span>
+                <Switch
+                  checked={model.chat_selectable ?? false}
+                  aria-label={`${t("settings.model.enterprise.chatSelectable")} ${modelNumber}`}
+                  aria-describedby={CHAT_SELECTABLE_HELP_ID}
+                  onCheckedChange={(checked) =>
+                    onModelChange(index, { chat_selectable: checked })
+                  }
+                />
+              </div>
               <div className="flex min-h-[var(--control-height-md)] items-center">
                 {/* 375px でラベルが「テス / ト」と折り返さないよう、ボタンに幅を譲らせる。 */}
                 <span className="mr-2 shrink-0 whitespace-nowrap text-xs font-medium text-fg-muted 2xl:sr-only">
@@ -1690,7 +1705,7 @@ function ModelCatalogEditor({
                 result={testResults[testKey]}
                 testing={testingKey === testKey}
                 model={trimmedModelId || `${t("settings.model.enterprise.modelId")} ${modelNumber}`}
-                className="md:col-span-2 2xl:col-span-10"
+                className="md:col-span-2 2xl:col-span-11"
               />
             </div>
           );
@@ -1718,6 +1733,9 @@ function ModelCatalogEditor({
             : t("settings.model.enterprise.imageInputTokensDefaultHelp", {
                 value: defaultImageInputTokens,
               })}
+        </p>
+        <p id={CHAT_SELECTABLE_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
+          <MessageText text={t("settings.model.enterprise.chatSelectableHelp")} />
         </p>
         <div className="flex flex-wrap gap-3 text-xs">
           <a href="https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm" target="_blank" rel="noopener noreferrer" className="text-accent-fg underline underline-offset-2">
@@ -1816,6 +1834,7 @@ function validateMaxOutputTokens(
 
 /** 画像 1 枚の入力の説明の要素の id（#5316）。 */
 const IMAGE_INPUT_TOKENS_HELP_ID = "enterprise-model-image-input-tokens-help";
+const CHAT_SELECTABLE_HELP_ID = "model-chat-selectable-help";
 
 function modelImageInputTokensFieldId(index: number): string {
   return `enterprise-model-image-input-tokens-${index}`;
@@ -1871,7 +1890,7 @@ function modelReasoningEffortFieldId(index: number): string {
  * 収まる幅にし、残りをモデル ID・表示名・接続に回す。
  */
 const CATALOG_COLUMNS =
-  "2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1fr)_13.5rem_8.5rem_8.5rem_10.5rem_6.5rem_7rem_3.25rem]";
+  "2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1fr)_13.5rem_8.5rem_8.5rem_10.5rem_6.5rem_7.5rem_7rem_3.25rem]";
 
 /**
  * 既定のモデル（#499）。登録モデルの一覧の下に置き、登録モデルの節と一緒に保存する。

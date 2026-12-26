@@ -114,7 +114,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -4247,11 +4247,6 @@ export const api = {
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge/edit`,
       jsonBody(body),
     ),
-  previewRuntimeKnowledge: (id: string, question: string) =>
-    request<RuntimeKnowledgePreviewData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge/preview`,
-      jsonBody({ question }),
-    ),
   // 業務ガイド（#1237）。下書きの保存は base_revision で照合し、違えば 409。
   listSupportGuides: (id: string, includeArchived: boolean) =>
     request<SupportGuideSummary[]>(
@@ -4394,6 +4389,8 @@ export const api = {
   getSearchRunTrace: (runId: string, signal?: AbortSignal) =>
     request<TraceSnapshotData>(`/api/search/runs/${encodeURIComponent(runId)}/trace`, { signal }),
   listCompareModels: () => request<CompareModel[]>("/api/chat/models"),
+  /** 利用者がチャットで選べるモデル（3 製品共通。#7234）。 */
+  listChatModels: () => request<ChatModelOption[]>("/api/chat-models"),
   listEvaluationModels: () => request<CompareModel[]>("/api/evaluation/models"),
   listSearchAnswerModels: () => request<CompareModel[]>("/api/search/models"),
   listProfileAnswerModels: () => request<CompareModel[]>("/api/search-answer-profiles/answer-models"),
@@ -4961,11 +4958,6 @@ export interface RuntimeKnowledgeEditRequest {
   source?: string;
   enabled?: boolean;
   delete?: boolean;
-}
-
-export interface RuntimeKnowledgePreviewData {
-  expanded_question: string;
-  matched_terms: string[];
 }
 
 // --- 業務ガイド（SupportGuide。#1237）。型は backend の app/schemas/support_guide.py と同じ ---

@@ -112,7 +112,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -1401,6 +1401,8 @@ export interface CreateRunPayload {
   goal: string;
   agent_id?: string;
   metadata?: Record<string, unknown>;
+  /** 利用者がチャットで選んだモデル（#7234）。省略すると業務 Agent のモデル。 */
+  model_id?: string;
   /** 公開前の下書きで実行する（Agent 管理の権限が要る。#770）。 */
   draft?: boolean;
   /** 続ける会話（#768）。省略すると新しい会話を始める。 */
@@ -2239,6 +2241,8 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  /** 利用者がチャットで選べるモデル（3 製品共通。#7234）。 */
+  listChatModels: () => request<ChatModelOption[]>("/api/chat-models"),
   getRun: (runId: string) => requestRun(`/api/runs/${runId}`),
   /** Run の処理の経過（共通の span の表の snapshot。実行中は画面が読み直す。#3226 の案 A）。 */
   getRunTraceBody: (runId: string, body: CallBodyRequest) =>

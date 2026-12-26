@@ -165,6 +165,9 @@ test("取り消し・期限切れ・反映済みを見分ける", () => {
 test("作業状態から戻した値は形を検査し、古い・壊れた値は捨てる", () => {
   const stored = { request, sentAtMs: 1, sessionId: "query_session_1" };
   assert.deepEqual(parseChatRequirementCheck(stored), stored);
+  // 選んだモデル（#7234）は確認の後のジョブに渡す。
+  const withModel = { ...stored, request: { ...request, model_id: "model-b" } };
+  assert.deepEqual(parseChatRequirementCheck(withModel), withModel);
   assert.deepEqual(
     parseChatRequirementCheck({ ...stored, request: { ...request, previous_job_id: null } })?.request
       .previous_job_id,

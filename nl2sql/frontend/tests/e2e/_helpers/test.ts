@@ -49,6 +49,8 @@ export const test = withNameTextCheck(
     async ({ context, page }, use) => {
       resetMockTraces();
       await routeMockTraces(context);
+      // チャットで選べるモデル（#7234）。既定は無し（選択を出さない）。
+      await context.route("**/api/chat-models", (route) => route.fulfill({ json: { data: [] } }));
       // 画面の表示の記録（監査ログ。#7231）。どの画面でも送るので、mock の無い spec に 404 のエラーを出さない。
       await context.route("**/api/audit-logs/page-views", (route) =>
         route.fulfill({ json: { data: { recorded: true } } }),

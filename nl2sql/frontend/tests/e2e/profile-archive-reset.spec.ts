@@ -285,20 +285,19 @@ async function mockProfileManagement(
       return;
     }
     profiles = profiles.filter((item) => item.id !== profileId);
+    // 資産は消えたが、監査ログに書けなかったとき（同じ警告が 2 件でも 1 回だけ出す）。
     const oracleCleanup = options.oracleCleanupWarning
-      ? [
-          {
-            engine: "select_ai",
-            executed: false,
-            status: "skipped",
-            cleaned_at: "2026-07-11T00:00:00Z",
-            profile_name: target.select_ai_config.profile_name,
-            team_name: "",
-            warning: "cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。",
-            asset_names: { profile: target.select_ai_config.profile_name },
-            engine_meta: { runtime: "deterministic" },
-          },
-        ]
+      ? ["select_ai_agent", "select_ai"].map((engine) => ({
+          engine,
+          executed: true,
+          status: "cleaned",
+          cleaned_at: "2026-07-11T00:00:00Z",
+          profile_name: target.select_ai_config.profile_name,
+          team_name: "",
+          warning: "操作は終わりましたが、監査ログに記録できませんでした。",
+          asset_names: { profile: target.select_ai_config.profile_name },
+          engine_meta: { runtime: "oracle" },
+        }))
       : [];
     await fulfillJson(route, { profile: target, oracle_cleanup: oracleCleanup });
   });
@@ -718,9 +717,8 @@ test("プロファイル削除時に Oracle 資産 cleanup の警告を表示す
     .getByRole("button", { name: "削除", exact: true })
     .click();
 
-  await expect(page.getByText("「営業プロファイル」を削除しました。")).toBeVisible();
-  // 何が起きたか（監査ログに書けなかったなど）が分かるよう、応答の文をそのまま出す。
-  await expect(page.getByText("cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")).toBeVisible();
+  await expect(page.getByText("「営業プロファイル」と Oracle 資産を削除しました。")).toBeVisible();
+  await expect(page.getByText("操作は終わりましたが、監査ログに記録できませんでした。")).toHaveCount(1);
 });
 
 test("プロファイルの削除の失敗は、編集画面の「削除」の操作の直下に固定で出し、Toast だけで終わらせない（#6213）", async ({ page }, testInfo) => {

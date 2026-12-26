@@ -817,6 +817,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/engines"): _allowed(PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION),
     ("GET", "/nl2sql/chats"): _QUERY_GENERATE,
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
+    ("GET", "/chat-models"): _QUERY_GENERATE,
     ("POST", "/chat-attachments"): _QUERY_GENERATE,
     ("GET", "/chat-attachments"): _QUERY_GENERATE,
     ("DELETE", "/chat-attachments/{attachment_id}"): _QUERY_GENERATE,

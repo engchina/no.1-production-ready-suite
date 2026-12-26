@@ -75,6 +75,7 @@ from pr_system_settings.chat_attachments import (
     build_chat_attachment_router,
     build_chat_attachment_settings_router,
 )
+from pr_system_settings.chat_model import build_chat_model_router, ensure_chat_model_selectable
 from pr_system_settings.database import build_database_router
 from pr_system_settings.database_status import (
     DatabaseSchemaProbeResult,
@@ -707,6 +708,8 @@ def _thread_attachment_owner(principal: Principal, thread_id: str) -> str:
     return thread.owner_user_uuid or ""
 
 
+# チャットで選べるモデル（3 製品共通。#7234）。
+router.include_router(build_chat_model_router(get_settings=lambda: get_settings()))
 # チャットの添付（会話の期間だけ使う作業ファイル。3 製品共通の実装。#2517）。
 router.include_router(
     build_chat_attachment_router(
@@ -2140,6 +2143,7 @@ async def create_run(
             _may_continue_thread, request, run_request.thread_id
         ):
             _raise_others_content_forbidden()
+        ensure_chat_model_selectable(get_settings(), run_request.model_id)
         if run_request.file_scope is not None:
             await _check_file_scope(request, run_request)
         # 添付（#2517）は Run を作る前に確かめ（見えない添付は 404・別の会話の添付は 409）、会話が

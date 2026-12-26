@@ -18,10 +18,10 @@ const MAX_VALUE_CHARS = 20_000;
  * A 型（一覧 → 全画面エディタ）の編集対象は URL の `?id=` が唯一の情報源なので、ここには置かない（#137）。
  */
 export const WORKSPACE_FIELDS = {
-  // チャット（#768）: 選んだ Agent・会話と、送る前の下書き。会話の履歴のページ（Agent と offset。#1265）。
-  chat: ["agentId", "threadId", "draft", "historyOpen", "historyPage"],
+  // チャット（#768）: 選んだ Agent・会話と、送る前の下書き・選んだモデル。会話の履歴のページ（Agent と offset。#1265）。
+  chat: ["agentId", "threadId", "draft", "modelChoice", "historyOpen", "historyPage"],
   // 業務 Agent の編集画面の「試す」（#2515）: チャットと同じ field を、下書きの会話の分として別に持つ。
-  agentTry: ["agentId", "threadId", "draft", "historyOpen", "historyPage"],
+  agentTry: ["agentId", "threadId", "draft", "modelChoice", "historyOpen", "historyPage"],
   runs: ["selectedRunId", "goal"],
   // 承認の一覧で選んだ承認（#808）。判断は確認し直すので残さない。
   approvals: ["selectedId"],

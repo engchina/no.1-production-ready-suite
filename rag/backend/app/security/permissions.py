@@ -584,7 +584,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_BV}/approved-faq/settings"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/runtime-knowledge"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/runtime-knowledge/edit"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    ("POST", f"{_BV}/runtime-knowledge/preview"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイドの条件の確認。確認の判定はチャットが送信のたびに使う。
     ("POST", f"{_BV}/clarifications/suggest"): _any(MENU_CHAT, MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイド（#1237）。他の知識と同じく、プロファイルの管理の画面の権限で扱う。
@@ -732,6 +731,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     ("PUT", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
+    ("GET", "/chat-models"): _any(MENU_CHAT),
     ("POST", "/chat-attachments"): _any(MENU_CHAT),
     ("GET", "/chat-attachments"): _any(MENU_CHAT),
     ("DELETE", "/chat-attachments/{attachment_id}"): _any(MENU_CHAT),

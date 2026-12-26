@@ -102,7 +102,7 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.modelsSaved": "登録モデルを保存しました。",
   "settings.model.enterprise.project": "Project OCID",
   "settings.model.enterprise.projectHelpTertiary": "OCI Enterprise AI を使うときだけ入力します。",
-  "settings.model.enterprise.parameterHelp": "推論の量・入力と出力の上限・画像 1 枚の入力について",
+  "settings.model.enterprise.parameterHelp": "推論の量・入力と出力の上限・画像 1 枚の入力・チャットで選べるモデルについて",
   "settings.model.enterprise.modelDocs": "Oracle 公式: モデルの仕様",
   "settings.model.enterprise.apiDocs": "Oracle 公式: API の仕様",
   "settings.model.enterprise.reasoningEffort": "推論の量",
@@ -143,6 +143,9 @@ export const MODEL_MESSAGES = {
     "OCI Enterprise AI 接続設定を保存しました。",
   "settings.model.enterprise.title": "OCI Enterprise AI",
   "settings.model.enterprise.vision": "画像入力に対応",
+  "settings.model.enterprise.chatSelectable": "チャットで選べる",
+  "settings.model.enterprise.chatSelectableHelp":
+    "「チャットで選べる」がオンのモデルが 2 つ以上あると、利用者がチャットで回答するモデルを選べます。",
   "settings.model.genai.description":
     "埋め込みとリランクのみ Generative AI の Cohere モデルを使います。",
   "settings.model.genai.embeddingDim": "Embedding 次元",

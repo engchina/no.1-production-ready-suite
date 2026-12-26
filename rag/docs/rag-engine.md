@@ -535,7 +535,7 @@ ai-foundations-lab の検証との照合（#512）:
 
 ## モデルの比較・検索だけの経路・全体設定の画面・進捗
 
-- **チャットのモデル比較**: チャットは比較の列ごとのモデルを `RagPipeline(answer_model_id=...)` で渡し、`AnswerEngine` → `build_engine_settings(answer_model_id=...)` がそのモデル（とその接続）で回答する。Vision のモデルは比較の対象ではなく、常に既定の Vision モデルを使う。
+- **チャットで選んだモデル**（#7234。[D-7234](../../docs/decisions/D-7234-chat-model-choice.md)）: チャットは利用者が選んだモデルを `RagPipeline(answer_model_id=...)` で渡し（選ばなければ検索・回答プロファイル / 既定）、`AnswerEngine` → `build_engine_settings(answer_model_id=...)` がそのモデル（とその接続）で回答する。画像の読み取りは、選んだモデルに関係なく既定の Vision モデルを使う。
 - **検索だけの経路**: `SearchRequest.retrieval_only`（既定 `false`）が `true` のとき、`AnswerEngine.retrieve` が RAG 検索の基本の経路の回答と同じ流れ（`generate_answer=false`。主の検索 → rerank → 切る → 文脈の補完。#5173・#5332）で根拠を集め、引用として返す（回答は空）。回答の生成はせず、回答の LLM を呼ばない。図の画像は切り出さない。回答の記録・質問履歴も保存しない（検索の監査は残す）。進捗は `retrieval` の 1 工程。レシピの検索比較が使う。レシピの比較の `filters.chunk_set_id` は Oracle の検索条件（`_oracle_retrieval_where`）でそのまま効く。
 - **全体設定の画面**: 回答の検索と生成の全体設定（上の「3 層モデルでの責務」の行）は、取込・検索・回答設定 > 検索方法「回答の検索と生成」で変える（`GET` / `PATCH /api/settings/answering`。権限は `menu.settings_retrieval`）。回答の記録の保存期間と質問履歴のカードも同じ画面にあり、API の権限も `menu.settings_retrieval`。
 - **回答フローの進捗**: 回答フローの各工程（`rag_engine.generation.execution_record._execution_step`。文書検索・Rerank・文脈の補完など）は工程の観測（`observe_call("stage", 工程名)`）の span で、開始で種類 `answer_step` と工程名、終わりで LLM の回数・結果の説明・工程の詳細を観測の `display` に渡す（画面の処理の経過は trace の投影。#3226）。開始と終了は `answer` の中の入れ子の工程の知らせ（`answer_step:<工程名>`。`ANSWER_STEP_STAGE_PREFIX`）にもし、時間切れの文言・MCP の進み具合に使う。
