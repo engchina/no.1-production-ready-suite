@@ -333,13 +333,12 @@ export function parseLocation(
 
 // ---- 表示 --------------------------------------------------------------------------------
 
-export type SupportGuideState = "published" | "unpublished" | "draftOnly" | "archived";
+export type SupportGuideState = "published" | "unpublished" | "draftOnly";
 
-/** 一覧・見出しの状態（アーカイブ > 未公開 > 未公開の変更あり > 公開中）。 */
+/** 一覧・見出しの状態（未公開 > 未公開の変更あり > 公開中）。 */
 export function supportGuideState(
-  summary: Pick<SupportGuideSummary, "status" | "published_revision" | "has_unpublished_changes">,
+  summary: Pick<SupportGuideSummary, "published_revision" | "has_unpublished_changes">,
 ): SupportGuideState {
-  if (summary.status === "archived") return "archived";
   if (summary.published_revision == null) return "draftOnly";
   return summary.has_unpublished_changes ? "unpublished" : "published";
 }
@@ -348,5 +347,4 @@ export const SUPPORT_GUIDE_STATE_VARIANT = {
   published: "success",
   unpublished: "warning",
   draftOnly: "info",
-  archived: "neutral",
 } as const satisfies Record<SupportGuideState, string>;

@@ -35,7 +35,6 @@ from app.api.routes import (
     services,
     settings,
     source_previews,
-    support_guide_process_import,
     support_guides,
     wiki,
     wiki_graph,
@@ -109,12 +108,6 @@ api_router.include_router(
 )
 api_router.include_router(
     support_guides.router,
-    dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
-    prefix="/search-answer-profiles",
-    tags=["search-answer-profiles"],
-)
-api_router.include_router(
-    support_guide_process_import.router,
     dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
     prefix="/search-answer-profiles",
     tags=["search-answer-profiles"],
