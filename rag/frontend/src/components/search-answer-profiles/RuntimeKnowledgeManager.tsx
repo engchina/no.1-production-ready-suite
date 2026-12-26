@@ -7,7 +7,6 @@ import {
   FormActionBar,
   FormGrid,
   ListToolbar,
-  MessageText,
   PAGE_SIZE_OPTIONS,
   ProcessingIndicator,
   RowTitleButton,
@@ -275,7 +274,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   return (
     <div className="space-y-5">
       <p className="text-xs leading-relaxed text-fg-muted">
-        <MessageText text={t("searchAnswerProfiles.runtime.terms.hint")} />
+        {t("searchAnswerProfiles.runtime.terms.hint")}
       </p>
       {/* 件数と一覧への操作は一覧の上の右（#1891）。追加・編集のフォームは常に出さず、右から出すシートで開く（#7066）。 */}
       <ListToolbar

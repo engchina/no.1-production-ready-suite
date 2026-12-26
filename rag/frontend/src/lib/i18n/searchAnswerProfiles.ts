@@ -80,7 +80,7 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.importing": "Q&A を取り込んでいます",
   "searchAnswerProfiles.faq.imported": "取込みました（追加 {inserted} 件 / 置換で削除 {deleted} 件）",
   "searchAnswerProfiles.runtime.kind.terms": "用語・同義語",
-  "searchAnswerProfiles.runtime.terms.hint": "質問に含まれる用語・同義語を、検索と回答に使います。使うかどうかは、検索と回答の設定で切り替えます。",
+  "searchAnswerProfiles.runtime.terms.hint": "質問に含まれる用語・同義語を検索と回答に使うかは、「検索方法」「回答プロンプト」の画面で切り替えます。",
   "searchAnswerProfiles.runtime.term": "用語",
   "searchAnswerProfiles.runtime.aliases": "同義語",
   "searchAnswerProfiles.runtime.aliasesInput": "同義語（1 行に 1 つ）",
