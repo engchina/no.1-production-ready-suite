@@ -198,6 +198,50 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     expect(sent.deleted).toEqual(["att-1"]);
   });
 
+  test("送信に失敗した質問の再送信は、同じ添付を送る (#7241)", async ({ page }) => {
+    const streamBodies = await mockChatWithAttachments(page, { enabled: true });
+    let attempts = 0;
+    await page.route("**/api/chat/conversations/*/messages/stream", async (route) => {
+      attempts += 1;
+      if (attempts > 1) return route.fallback();
+      await route.fulfill({ status: 503, json: { data: null, error_messages: ["混み合っています。"], warning_messages: [] } });
+    });
+    await page.goto("/chat");
+    await selectSearchAnswerProfile(page, "経理アシスタント");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await page.getByRole("textbox", { name: "質問" }).fill(userMessage.content);
+    await page.getByTestId("chat-run-stop").click();
+    await page.getByTestId("chat-send-failure").getByRole("button", { name: "再送信" }).click();
+    await expect.poll(() => (streamBodies[0] as { attachment_ids?: string[] } | undefined)?.attachment_ids).toEqual([
+      "att-1",
+    ]);
+  });
+
+  for (const { when, path, putBack } of [
+    { when: "送る前に停止すると、添付を入力欄に戻す", path: "**/api/chat/conversations", putBack: true },
+    { when: "送った後に停止すると、添付は会話に残る", path: "**/api/chat/conversations/*/messages/stream", putBack: false },
+  ]) test(`回答の要求を${when} (#7241)`, async ({ page }) => {
+    await mockChatWithAttachments(page, { enabled: true });
+    // 応答を返さず、送信の途中のままにする。
+    let waiting = false;
+    await page.route(path, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      waiting = true;
+    });
+    await page.goto("/chat");
+    await selectSearchAnswerProfile(page, "経理アシスタント");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await page.getByRole("textbox", { name: "質問" }).fill(userMessage.content);
+    await page.getByTestId("chat-run-stop").click();
+    await expect.poll(() => waiting).toBe(true);
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(0);
+    await page.getByRole("button", { name: "停止", exact: true }).click();
+    await expect(page.getByTestId("chat-stopped")).toBeVisible();
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(putBack ? 1 : 0);
+  });
+
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {
     await mockChatWithAttachments(page, { enabled: false });
     await page.goto("/chat");

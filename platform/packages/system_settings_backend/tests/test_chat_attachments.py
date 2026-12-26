@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Literal
+from unittest.mock import Mock
 
 import pytest
 from chat_attachment_fixtures import PNG_BYTES, docx_bytes, pdf_bytes, pptx_bytes, xlsx_bytes
@@ -1010,7 +1011,6 @@ def test_attachment_read_records_disabled_as_skipped(
         service = ChatAttachmentService(
             store, product=product, settings=lambda: SimpleNamespace(), enabled=lambda: enabled
         )
-        from unittest.mock import Mock
 
         read = Mock(wraps=service.conversation_records)
         monkeypatch.setattr(service, "conversation_records", read)
@@ -1041,6 +1041,36 @@ def test_expired_reference_cannot_be_renewed_by_late_send_or_followup() -> None:
         service.bind_references(refs, conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
     service.bind_references([], conversation_id="c1", owner_user_uuid=ALICE.user_uuid)
     assert not service.conversation_records("c1")
+
+
+def test_followup_question_extends_expiry_of_attachments_it_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """保存は「最後に使ってから」。新しい添付の無い続きの質問でも期限を延ばす（#7246）。"""
+    clock = _Clock()
+    service = _service(clock=clock)
+    sent = _upload(service, ALICE, "a.txt", b"first")
+    service.attach_to_conversation(
+        ALICE, [sent.attachment_id], conversation_id="c1", owner_user_uuid=ALICE.user_uuid
+    )
+    clock.now += timedelta(hours=23)
+    service.list_items(ALICE, conversation_id="c1")
+    [listed] = service.conversation_records("c1")
+    assert listed.expires_at == sent.expires_at  # 見るだけでは延びない。
+    assert service.toolset("c1")
+
+    # 新しい添付も付けた質問の確認（会話への結び付けは確定まで待つ）でも、会話の添付を使う。
+    clock.now += timedelta(hours=23)
+    added = _upload(service, ALICE, "b.txt", b"second")
+    assert service.preparation_toolset(ALICE, [added.attachment_id], conversation_id="c1")
+
+    # 期限を延ばせなくても、読めた添付で答える。
+    clock.now += timedelta(hours=23)
+    with monkeypatch.context() as patch:
+        patch.setattr(service.store, "touch_conversation", Mock(side_effect=RuntimeError))
+        assert service.toolset("c1")
+    clock.now += timedelta(hours=1)
+    assert not service.toolset("c1")  # 期限の切れた添付は戻らない。
 
 
 def test_prepared_reference_cannot_move_attachment_to_second_conversation() -> None:

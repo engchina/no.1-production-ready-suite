@@ -427,14 +427,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
       if (stopRequested) cancel.mutate(run.id);
     },
-    onError: (error, { generation, goal, clarificationCancel }) => {
+    onError: (error, { generation, goal, clarificationCancel, attachmentIds }) => {
       if (stopAfterCreateRef.current === generation) stopAfterCreateRef.current = null;
       if (generation !== viewGenerationRef.current) return;
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。確認の取り消しの定型の文は戻さない。
       // messaging.md §11.3。#5191）。
       if (isGuardrailBlockedError(error)) {
-        if (!clarificationCancel) setDraft((current) => (current.trim() ? current : goal));
+        if (!clarificationCancel) {
+          setDraft((current) => (current.trim() ? current : goal));
+          attachments.putBack(pendingAttachments.items.filter((item) => attachmentIds?.includes(item.attachmentId ?? "")));
+        }
         setPending((current) => (current ? withOptimisticChatStatus(current, "blocked") : current));
         return;
       }
