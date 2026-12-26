@@ -29,6 +29,7 @@ const baseline: ModelSettingsPayload = {
         max_input_tokens: 128000,
         max_output_tokens: 32768,
         image_input_tokens: null,
+        end_of_support_date: null,
       },
     ],
     default_text_model_id: "saved-llm",

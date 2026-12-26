@@ -44,13 +44,13 @@ updated: 2026-12-26
 | チャット | 選択中の検索・回答プロファイル、選択中の会話、入力中のメッセージ、会話の一覧のページ、lg 以上の会話の履歴のパネルの開閉（`chat.historyOpen`、既定は閉じる。#664）、回答の前に出した類似の登録済みQ&Aの候補（`chat.faqChoice`。#702）と確認の質問（`chat.clarifyChoice`。#717）、選んだファイル（`fileScope.selection`。Graph 検索・Wiki 検索と共有し、送った後も残す。#7188） | sessionStorage（URL の `search_answer_profile_id` / `conversation_id` を優先）。lg 未満の会話の履歴のシート（モーダル）の開閉は保存しない（戻ったとき・再読込で画面を塞がない） |
 | 検索・回答プロファイル | 絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 編集対象 | URL の `?id=`（なし / `new` / `<id>`。[frontend-page-archetypes-spec.md §1.1](./frontend-page-archetypes-spec.md)）。#132 の `searchAnswerProfiles.view.editingId` は使わず、保存値に残っていても読み捨てる |
-| 検索・回答プロファイル | 作成 / 編集の未保存の下書き | sessionStorage の `searchAnswerProfiles.draft:<?id= の値>`（`new` または検索・回答プロファイルの ID）。同じ対象のエディタを開き直すと復元する。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す |
+| 検索・回答プロファイル | 作成 / 編集の未保存の下書き | sessionStorage の `searchAnswerProfiles.draft:<?id= の値>`（`new` または検索・回答プロファイルの ID）。同じ対象のエディタを開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す |
 | 文書インデックス | 状態の絞り込み・KB の絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベース | 状態の絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベースの所属文書 | 検索・ページ（ナレッジベースごと）・表示件数（別のナレッジベースでも保つ。#1891）（`knowledgeBases.documentsPage`） | sessionStorage |
 | 検索・回答プロファイルの業務ガイド・用語 / ルール・登録済みQ&A、業務ガイドの公開の履歴、品質評価のケースごとの結果（クライアント側で全件を持つ一覧） | ページと表示件数（`supportGuides.listPaging` / `runtimeKnowledge.listPaging` / `approvedFaqs.listPaging` / `supportGuides.revisionsPaging` / `evaluation.casesPaging` / `evaluation.previewPaging`。対象（検索・回答プロファイル・絞り込み・評価の結果）が変わったら 1 ページ目から、表示件数は保つ。`lib/list-paging.ts` の `useClientListPaging`。#1891） | sessionStorage |
 | 文書の分類（#2141） | 選んだ大分類・中分類（URL の `?large=` / `?middle=`。共有・再読込で同じ位置を開く。一覧に無い ID は選んでいないものとして扱う）。検索語は残さない（消したとき、検索中に開いていた位置を URL に残す。#7065） | URL |
-| ナレッジベース | 作成 / 詳細の名前・説明の未保存の下書き | sessionStorage の `knowledgeBases.draft:<new または KB の ID>`。同じ対象を開き直すと復元する。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す（#555） |
+| ナレッジベース | 作成 / 詳細の名前・説明の未保存の下書き | sessionStorage の `knowledgeBases.draft:<new または KB の ID>`。同じ対象を開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す（#555） |
 | 品質評価 | 検索・回答プロファイル（`evaluation.profileId`）、比べるプロファイルの有無と対象（`evaluation.compareEnabled`・`evaluation.compareProfileId`）、回答のモデル（`evaluation.answerModelId`）と回答の方法（`evaluation.answerMode`。#5340）、実行時の主条件の名前（`evaluation.runProfileName`）、結果の出力に使う実行時の入力（`evaluation.runInput`。保存上限は取込と同じ）、検証した評価リクエストの Excel の結果（ケース・プレビュー・ファイル名。`evaluation.import`。200,000 文字を超えると保存しない。選んだファイルそのものはメモリだけ）、読み込んだケースのページ（`evaluation.previewPaging`）、評価の job id（`evaluation.runJobId`。戻ったらこの id でサーバーの状態を確かめる。#390）と、その評価のケースの見出し（質問・期待する根拠。`evaluation.runCaseLabels`。#2065）と、見出しを残した評価の job id（`evaluation.runLabelsJobId`。別の評価を開いたら見出しを使わない。#4811）、過去の評価の一覧のページと表示件数（`evaluation.historyPaging`。#4811）。表示する評価の正本は URL の `?job=<評価 ID>`（一覧で選ぶ・評価を実行すると変わる。共有・別のブラウザーで同じ評価を開く。#4811）で、`evaluation.runJobId` は URL に無いときの同じタブの続き | URL / sessionStorage |
 | 実行履歴（#1890・#1955） | 検索・状態・種類・期間・実行者の絞り込み・ページ・表示件数・最後に開いた行（`history.view`。#1891）。詳細はパスの `:runId` | sessionStorage |
 | フィードバック | 期間・絞り込み・検索・並べ替え・ページ・表示件数（`size`。10 / 25 / 50 / 100、既定 100。#1891・#7208）・選んだ行（`feedback`） | URL の検索パラメータ。サイドナビでパラメータなしの URL に戻ったときは `RememberedSearchParams` が直前の URL を復元 |
@@ -61,5 +61,6 @@ updated: 2026-12-26
 
 ## 検証
 
+- vitest：`src/components/layout/use-entity-editor-draft.test.ts`（復元の重ね合わせ）
 - Playwright：`e2e/workspace-state.spec.ts`（desktop / mobile-375）。離脱の確認とキャンセル・破棄、dirty でないときの自由な移動、`beforeunload`、保存後の基準更新、検索・回答プロファイルの新規の下書きの一覧からの再開（対象ごとの下書きと `?id=` の戻る / 進むは `e2e/search-answer-profiles.spec.ts`、ナレッジベースの作成・詳細の下書きは `e2e/knowledge-bases.spec.ts`）、検索・チャット・文書インデックスのページ往復と再読込、フィードバックの URL の復元
 - Vitest：`src/lib/workspace-state.test.ts`（期限・型不一致・上限・storage 無効・ユーザー切替・namespace 外を消さないこと）
