@@ -72,18 +72,21 @@ def _chunk(document_id: str, chunk_id: str, file_name: str, **metadata: Any) -> 
 def _documents() -> dict[str, Any]:
     return {
         "d1": SimpleNamespace(
+            personal=False,
             file_name="文書 A.pdf",
             content_type="application/pdf",
             object_storage_path=_PDF_PATH,
             preprocess_artifact=None,
         ),
         "d2": SimpleNamespace(
+            personal=False,
             file_name="文書 B.docx",
             content_type=None,
             object_storage_path="docs/d2/source.docx",
             preprocess_artifact=None,
         ),
         "d3": SimpleNamespace(
+            personal=False,
             file_name="文書 C.json",
             content_type="application/json",
             object_storage_path=_TEXT_PATH,

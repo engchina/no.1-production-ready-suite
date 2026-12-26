@@ -711,6 +711,8 @@ export interface DocumentSummary {
   /** 文書の分類と、文書の情報か取り込みが最後に変わった時刻（一覧だけが返す。#7271）。 */
   classification?: DocumentClassification | null;
   updated_at?: string | null;
+  /** 個人用の資料か（#7274）。 */
+  personal?: boolean;
 }
 
 /** 文書を置き換えた新しい版の設定・解除（#1248）。null で解除。 */
@@ -1174,6 +1176,41 @@ export interface BatchUploadResult {
   failed_count: number;
 }
 
+// --- 個人用の資料（#7274） ---
+export interface PersonalDocument extends DocumentSummary {
+  /** 自分の資料か。SYSTEM_ADMIN が見る他の利用者の資料は false（表示と削除だけ）。 */
+  owned: boolean;
+  owner_display_name: string;
+  owner_deleted: boolean;
+}
+
+export interface PersonalDocumentDetail extends PersonalDocument {
+  error_message: string | null;
+}
+
+/** 自分の個人用の資料の件数・大きさと上限。 */
+export interface PersonalDocumentUsage {
+  files: number;
+  total_bytes: number;
+  searchable_files: number;
+  max_files: number;
+  max_bytes: number;
+}
+
+export interface PersonalUploadResult extends BatchUploadResult {
+  not_started_count: number;
+}
+
+export interface PersonalDocumentListParams {
+  q?: string;
+  status?: FileStatus;
+  owner?: "all" | "deleted";
+  sort?: DocumentListSort;
+  order?: "asc" | "desc";
+  limit: number;
+  offset: number;
+}
+
 // --- ナレッジベース ---
 export interface KnowledgeBaseSummary extends KnowledgeBaseRef {
   description: string | null;
@@ -1618,6 +1655,7 @@ export interface SearchRequestBody {
   query: string;
   top_k?: number;
   filters?: Record<string, string>;
+  include_personal_documents?: boolean;
   knowledge_base_ids?: string[];
   /** 検索対象の検索・回答プロファイル（1 つ。#635）。 */
   search_answer_profile_id?: string | null;
@@ -1731,6 +1769,8 @@ export interface ChatMessage {
   file_scope?: ChatFileScopeRecord | null;
   /** 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。 */
   filters?: Record<string, string>;
+  /** 自分の個人用の資料も検索した質問か（USER のメッセージだけ。#7274）。 */
+  personal_documents?: boolean;
 }
 
 export interface ConversationSummary {
@@ -1766,6 +1806,8 @@ export interface ChatMessageRequestBody {
   content: string;
   question_context_token?: string;
   model_ids?: string[];
+  /** 自分の個人用の資料も検索するか（省略時は検索する。#7274）。 */
+  include_personal_documents?: boolean;
   top_k?: number;
   /** 利用者が選んだ登録済みQ&Aの id。検索も回答の生成もせず、Q&A の回答を原文のまま返す（#5107）。 */
   approved_faq_id?: string;
@@ -3814,6 +3856,22 @@ export const api = {
       onUploadProgress,
     );
   },
+  listPersonalDocuments: (params: PersonalDocumentListParams) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) if (value != null) search.set(key, String(value));
+    return request<Page<PersonalDocument>>(`/api/personal-documents?${search}`);
+  },
+  getPersonalDocument: (id: string) => request<PersonalDocumentDetail>(`/api/personal-documents/${encodeURIComponent(id)}`),
+  getPersonalDocumentUsage: () => request<PersonalDocumentUsage>("/api/personal-documents/usage"),
+  uploadPersonalDocuments: (files: File[], onUploadProgress?: (progress: UploadTransferProgress) => void) => {
+    const form = new FormData();
+    for (const file of files) form.append("files", file);
+    return requestUpload<PersonalUploadResult>("/api/personal-documents", form, onUploadProgress);
+  },
+  ingestPersonalDocument: (id: string) =>
+    request<IngestionJob>(`/api/personal-documents/${encodeURIComponent(id)}/ingestion`, { method: "POST" }),
+  deletePersonalDocument: (id: string) =>
+    requestDegradable<DocumentDeleteResult>(`/api/personal-documents/${encodeURIComponent(id)}`, { method: "DELETE" }, { timeoutMs: DOCUMENT_DELETE_TIMEOUT_MS }),
   enqueueDocumentIngestionJob: (
     id: string,
     force = false,
@@ -5183,6 +5241,8 @@ export interface RunDetail extends RunSummary {
   feedback: RunFeedback[];
   /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
+  /** 自分の個人用の資料も検索した実行か（#7274）。 */
+  personal_documents?: boolean;
   graph_proof_available?: boolean;
   graph_diagnostics?: {
     seeds: number | null; duplicate_refs: number;

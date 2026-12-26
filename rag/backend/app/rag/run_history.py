@@ -30,6 +30,8 @@ from pr_backend_core.observability.tracing import finish_operation_trace
 
 from app.config import Settings
 from app.rag.answer_failure import answer_error_identity, failed_stage
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
+from app.rag.request_context import personal_documents_in_scope
 from app.rag.stored_answer import stored_citations
 from app.schemas.search import (
     EXTRACTION_FIELD_FILTER_KEY,
@@ -192,6 +194,8 @@ class RunRecorder:
                 **({"trace": trace} if (trace := self._trace_record()) is not None else {}),
                 # 実行の条件（詳細の「RAG 検索で開く」が画面に戻す。#3309）。
                 **({"conditions": dict(self.conditions)} if self.conditions else {}),
+                # 本人の個人用の資料も検索した実行（#7274）。
+                **({PERSONAL_DOCUMENTS_KEY: True} if personal_documents_in_scope() else {}),
                 **({"graph_proof": dict(self.graph_proof)} if self.graph_proof else {}),
                 # モデルの呼び出しの回数と利用量（概要の「モデル」「token」「モデルの呼び出し」。
                 # #3419）。

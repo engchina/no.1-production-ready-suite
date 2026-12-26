@@ -485,7 +485,10 @@ def test_screen_figure_route_needs_document_view_permission() -> None:
     allowed = permission_for_route("GET", "/figures")
     # 閲覧の画面は図の API を使わないので、「文書の閲覧」だけでは使えない（D-7272）。
     preview = permission_for_route("GET", "/documents/{document_id}/preview-pages")
-    assert allowed == (preview or frozenset()) - {"rag.documents.view"}
+    assert allowed == (preview or frozenset()) - {
+        "rag.documents.view",
+        "menu.personal_documents",
+    }
 
 
 def test_screen_figure_returns_png_in_the_session_users_scope(

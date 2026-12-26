@@ -16,8 +16,8 @@
     },
     {
       "name": "documents",
-      "sha256": "090dc19a90d005fd8b37020224c45660a99c8b132ed97d6119e7813270cb01c6",
-      "statement_count": 6,
+      "sha256": "cacf67f3b2067c949f5aa2f6209286c29d7bb2296c0aca4c88668465c6358635",
+      "statement_count": 7,
       "table_name": "rag_documents"
     },
     {
@@ -28,8 +28,8 @@
     },
     {
       "name": "knowledge_bases",
-      "sha256": "5113991acac60821717a5eb3349ea4f8cb42672ee6f49099dfe254a43205e2c4",
-      "statement_count": 6,
+      "sha256": "1afa4bacfaf245fc52523e689967e0971b1bca7e2084cdf0c2a0425c3ef52ffc",
+      "statement_count": 7,
       "table_name": "rag_knowledge_bases"
     },
     {
@@ -232,7 +232,7 @@
     },
     {
       "name": "citation_feedback",
-      "sha256": "9893d4830e8aa37604b77abbefb4b29401c7583b103f4f813f446b8f31c58da8",
+      "sha256": "080fe7a1281d9f4b66260e9b5d33292ff338cfd689c5f77024d5bb268ff5e4d3",
       "statement_count": 5,
       "table_name": "rag_citation_feedback"
     },
@@ -279,8 +279,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "843650f20ffe777b84108e24fe2c7868efc9bc2d9aaf1d5345dcc8c496420f8c",
-  "statement_count": 168,
+  "sha256": "d1a9986080116842cbb11e60de54fea9db506da204810ad66843c0c627dabc07",
+  "statement_count": 170,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

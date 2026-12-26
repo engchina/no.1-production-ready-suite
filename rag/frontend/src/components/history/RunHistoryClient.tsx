@@ -474,6 +474,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
     ...(run.surface === "graph" && seesAllUsers && run.graph_diagnostics && !run.usage ? [] : [
       { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
     ]),
+    ...(run.personal_documents ? [{ id: "personalDocuments", label: t("personalDocuments.history"), value: t("personalDocuments.history.searched") }] : []),
     ...(modelTokens ? [{ id: "modelTokens", label: t("history.detail.modelTokens"), value: modelTokens, tabular: true }] : []),
     ...(run.surface === "graph" ? graphFacts(run, seesAllUsers) : run.surface === "wiki"
       ? wikiFacts(run)

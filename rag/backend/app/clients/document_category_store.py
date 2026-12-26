@@ -241,7 +241,7 @@ class DocumentCategoryStore:
                    JSON_VALUE(d.classification, '$.small_category') AS small_category,
                    COUNT(*) AS document_count
             FROM rag_documents d
-            WHERE d.classification IS NOT NULL
+            WHERE d.classification IS NOT NULL AND d.owner_user_uuid IS NULL
             GROUP BY JSON_VALUE(d.classification, '$.large_category'),
                      JSON_VALUE(d.classification, '$.middle_category'),
                      JSON_VALUE(d.classification, '$.small_category')

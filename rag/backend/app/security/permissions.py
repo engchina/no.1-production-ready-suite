@@ -12,12 +12,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
 
 from app.rag.answer_prompts import STAGE_PROMPT_REFS, stage_prompt_permission
+from app.rag.request_context import NO_PERSONAL_SCOPE, PersonalScope
 
 # 利用者の範囲（検索・回答プロファイル / ナレッジベース）外の対
 # 象を指定したときの 403 の error_code（#224）。
@@ -69,6 +70,8 @@ MENU_CHAT = "menu.chat"
 MENU_QUESTION_TEMPLATES = "menu.question_templates"
 # 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
 MENU_HISTORY = "menu.history"
+# 利用者が自分だけの資料を登録・削除する画面と、その資料の検索（#7274）。
+MENU_PERSONAL_DOCUMENTS = "menu.personal_documents"
 MENU_SEARCH_ANSWER_PROFILES = "menu.search_answer_profiles"
 MENU_EVALUATION = "menu.evaluation"
 MENU_FEEDBACK = "menu.feedback"
@@ -158,6 +161,14 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
     _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
     _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
+    _permission(
+        MENU_PERSONAL_DOCUMENTS,
+        _GROUP_USE,
+        "個人用の資料",
+        "「個人用の資料」の画面を表示し、自分だけの資料の登録・表示・削除ができます。登録した資料は、"
+        "自分のチャットと RAG 検索で使えます（共通の資料は変えられません。他の利用者の資料は"
+        "見られず、すべての利用者の分の表示と削除ができるのは SYSTEM_ADMIN だけ）。",
+    ),
     _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
     _permission(
         MENU_HISTORY,
@@ -464,6 +475,79 @@ DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ),
         # 表を記録に変換した文書（Excel など）のプレビュー。
         ("GET", f"{_R}/reader"),
+    }
+)
+
+_PERSONAL = "/personal-documents"
+
+# 個人用の資料が見える API（D-7274）。**ここに無い API では、個人用の資料は誰にも見えない**
+# （範囲の条件は `app.clients.oracle._with_personal_scope` の 1 か所。新しい API を足すとき、
+# `tests/test_personal_documents_routes.py` が、どちらの表に入れるか・入れないかの確認を求める）。
+#
+# 1. 使う: 検索・回答・登録。本人の資料だけ（system_admin でも他人の資料は使えない）。
+PERSONAL_DOCUMENT_USE_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", _PERSONAL),
+        ("POST", f"{_PERSONAL}/{{document_id}}/ingestion"),
+        ("GET", f"{_PERSONAL}/usage"),
+        ("POST", "/search"),
+        ("POST", "/search/stream"),
+        ("POST", "/chat/conversations/{conversation_id}/messages/stream"),
+        ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"),
+        # 業務 Agent と外部のクライアント（データの範囲を決めた業務 Agent では使わない）。`GET` は
+        # `rag_get_document_file` の URL（署名の利用者の範囲で、原本を渡す。#7268）。
+        ("POST", "/mcp"),
+        ("GET", "/mcp"),
+    }
+)
+# 2. 見る: 1 件の文書・保存した回答の根拠。本人の資料と、system_admin には全員の資料。
+#    個人用の資料の削除も、system_admin ができるのでここに入れる。
+PERSONAL_DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", _PERSONAL),
+        ("GET", f"{_PERSONAL}/{{document_id}}"),
+        ("DELETE", f"{_PERSONAL}/{{document_id}}"),
+        *(route for route in DOCUMENT_VIEW_ROUTES if route[1].startswith(_D)),
+        # 根拠の原文の表示（引用カード・署名つきの URL）。
+        ("GET", f"{_D}/chunks/{{chunk_id}}"),
+        ("GET", f"{_D}/reader"),
+        ("GET", f"{_D}/source-map"),
+        ("GET", f"{_R}/preview-source"),
+        ("GET", f"{_R}/crop"),
+        ("GET", "/figures"),
+        ("GET", "/figures/{token}"),
+        ("GET", SOURCE_PREVIEW_PAGE_PATH),
+        ("GET", SOURCE_PREVIEW_CONTENT_PATH),
+        # 保存した回答の根拠（見る人の今の範囲で確かめ直す。#3252）。
+        ("GET", "/chat/conversations/{conversation_id}"),
+        ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"),
+        ("GET", "/history/runs/{run_id}"),
+        ("GET", "/history/runs/{run_id}/trace"),
+        ("GET", "/history/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
+        ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"),
+        (
+            "GET",
+            "/chat/conversations/{conversation_id}/messages/{assistant_message_id}"
+            "/trace/spans/{span_id}/{slot}/body",
+        ),
+        ("GET", "/search/runs/{run_id}/trace"),
+        ("GET", "/search/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
+        ("GET", "/search/answers/{trace_id}"),
+        ("GET", "/search/answers/{trace_id}/trace"),
+        ("GET", "/search/answers/{trace_id}/trace/spans/{span_id}/{slot}/body"),
+    }
+)
+# 「個人用の資料」の権限だけで使える API（見えるのは個人用の資料だけ）。画面が使うものだけ。
+PERSONAL_DOCUMENT_ONLY_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        *(
+            route
+            for route in PERSONAL_DOCUMENT_USE_ROUTES | PERSONAL_DOCUMENT_VIEW_ROUTES
+            if route[1].startswith(_PERSONAL)
+        ),
+        *(route for route in DOCUMENT_VIEW_ROUTES if route[1].startswith(_D)),
+        # 登録できる形式と大きさ（資料は読まない）。
+        ("GET", "/documents/upload-policy"),
     }
 )
 
@@ -953,6 +1037,36 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
 }
 for _route in DOCUMENT_VIEW_ROUTES:
     ROUTE_PERMISSIONS[_route] |= _any(DOCUMENTS_VIEW)
+
+# 個人用の資料の権限を足す前の、共通の資料を見るための権限（`personal_scope_for_route`）。
+_SHARED_PERMISSIONS = {
+    route: ROUTE_PERMISSIONS.get(route, frozenset()) for route in PERSONAL_DOCUMENT_ONLY_ROUTES
+}
+for _route in PERSONAL_DOCUMENT_ONLY_ROUTES:
+    ROUTE_PERMISSIONS[_route] = _SHARED_PERMISSIONS[_route] | _any(MENU_PERSONAL_DOCUMENTS)
+
+
+def personal_scope_for_route(
+    method: str,
+    route_path: str,
+    *,
+    user_uuid: str,
+    permissions: Collection[str],
+    is_system_admin: bool,
+) -> PersonalScope:
+    """この API で足す、個人用の資料の範囲（D-7274）。表に無い API では足さない。"""
+    route = (method.upper(), route_path)
+    if route in PERSONAL_DOCUMENT_ONLY_ROUTES:
+        only = _SHARED_PERMISSIONS[route].isdisjoint(permissions)
+    else:
+        only = False
+    if route in PERSONAL_DOCUMENT_VIEW_ROUTES and is_system_admin:
+        return PersonalScope(all_owners=True, only=only)
+    if route not in PERSONAL_DOCUMENT_USE_ROUTES | PERSONAL_DOCUMENT_VIEW_ROUTES:
+        return NO_PERSONAL_SCOPE
+    if MENU_PERSONAL_DOCUMENTS not in permissions:
+        return NO_PERSONAL_SCOPE
+    return PersonalScope(owner_user_uuid=user_uuid, only=only)
 
 
 # 編集できるプロンプトの key → 変更に要る権限（#1010）。画面はそれぞれ 1 つのプロンプトだけを

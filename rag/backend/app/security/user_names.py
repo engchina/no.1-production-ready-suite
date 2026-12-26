@@ -26,6 +26,22 @@ logger = logging.getLogger(__name__)
 _CONFIGURED_ADMIN_NAME = "システム管理者"
 
 
+def existing_user_names(user_uuids: list[str]) -> dict[str, str]:
+    """今もいる利用者の UUID → 表示名。ここに無い利用者は削除済み（#7274）。
+
+    ``user_display_names`` と違い、認証テーブルを読めないときは例外のままにする（利用者がいるのに
+    「削除済み」と出して、資料を消させないため）。
+    """
+    names: dict[str, str] = {}
+    if LOCAL_DEBUG_USER_UUID in user_uuids:
+        names[LOCAL_DEBUG_USER_UUID] = local_debug_principal().display_name
+    remaining = [uuid for uuid in user_uuids if uuid and uuid not in names]
+    if remaining:
+        for uuid, identity in get_security_service().display_identities(remaining).items():
+            names[uuid] = identity.display_name or identity.login_user_id
+    return names
+
+
 def user_display_names(user_uuids: list[str]) -> dict[str, str]:
     """利用者の UUID → 表示名（ローカル利用者・構成のシステム管理者を含む）。引けない人は省く。"""
     names: dict[str, str] = {}

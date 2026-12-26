@@ -1541,6 +1541,7 @@ async def test_oracle_client_claims_ingestion_job_with_lease() -> None:
         execute_results=[
             [{"document_id": "doc-1"}],
             [{"document_id": "doc-1"}],
+            [],  # 個人用の資料の持ち主のナレッジベース（共通の資料には無い。#7274）
             [_oracle_ingestion_job_row()],
         ]
     )
@@ -1551,7 +1552,7 @@ async def test_oracle_client_claims_ingestion_job_with_lease() -> None:
     )
 
     assert claimed is not None
-    update_call = pool.connection.calls[3]
+    update_call = pool.connection.calls[4]
     assert "lease_owner = :lease_owner" in update_call.statement
     assert "heartbeat_at = SYSTIMESTAMP" in update_call.statement
     assert update_call.parameters["lease_owner"] == "host:1:worker"
@@ -1753,7 +1754,10 @@ async def test_oracle_client_lists_dispatchable_ingestion_jobs() -> None:
     assert "NOT (j.job_id IN (:exclude_job_id_0, :exclude_job_id_1))" in call.statement
     # 取る順番は文書の取込の最初の段の投入の古い順(続きの段を先に。#2027)。
     assert "SELECT MAX(start_job.queued_at)" in call.statement
-    assert "END DESC, j.queued_at ASC, j.job_id ASC FETCH FIRST :limit ROWS ONLY" in call.statement
+    assert "END DESC, j.queued_at ASC, j.job_id ASC" in call.statement
+    # 個人用の資料は、持ち主ごとに先頭の 1 件だけを候補にする（#7274）。
+    assert "PARTITION BY COALESCE(d.owner_user_uuid" in call.statement
+    assert "FETCH FIRST :limit ROWS ONLY" in call.statement
     assert call.parameters["dispatch_priority_window_seconds"] == 3600
     assert "exclude_phase" not in call.statement
     assert call.parameters["exclude_job_id_0"] == "job-1"
@@ -1777,6 +1781,7 @@ async def test_oracle_client_claims_ingestion_job_with_row_lock() -> None:
         execute_results=[
             [{"document_id": "doc-1"}],
             [{"document_id": "doc-1"}],
+            [],  # 個人用の資料の持ち主のナレッジベース（共通の資料には無い。#7274）
             [_oracle_ingestion_job_row()],
         ]
     )
@@ -1789,8 +1794,11 @@ async def test_oracle_client_claims_ingestion_job_with_row_lock() -> None:
     assert claimed.attempt_count == 1
     assert claimed.started_at == started_at
     parent_lock_call = pool.connection.calls[1]
-    select_call = pool.connection.calls[2]
-    update_call = pool.connection.calls[3]
+    owner_lock_call = pool.connection.calls[2]
+    select_call = pool.connection.calls[3]
+    update_call = pool.connection.calls[4]
+    assert "FROM rag_knowledge_bases" in owner_lock_call.statement
+    assert "FOR UPDATE" in owner_lock_call.statement
     assert "FROM rag_documents" in parent_lock_call.statement
     assert "FOR UPDATE" in parent_lock_call.statement
     assert "FOR UPDATE SKIP LOCKED" in select_call.statement
@@ -3213,6 +3221,7 @@ async def test_feedback_upserts_one_vote_per_answer_and_user() -> None:
     created_at = datetime(2026, 7, 1, tzinfo=UTC)
     pool = FakeOraclePool(
         execute_results=[
+            [],
             [
                 {
                     "feedback_id": "feedback-2",
@@ -3228,7 +3237,7 @@ async def test_feedback_upserts_one_vote_per_answer_and_user() -> None:
                     "created_at": created_at,
                     "feedback_rank": 1,
                 }
-            ]
+            ],
         ]
     )
     client = OracleClient(
@@ -3252,8 +3261,9 @@ async def test_feedback_upserts_one_vote_per_answer_and_user() -> None:
     finally:
         reset_audit_request_context(token)
 
-    insert = pool.connection.calls[0]
-    select = pool.connection.calls[1]
+    # 1 つ目は、個人用の資料の印を決める読み取り（#7274）。
+    insert = pool.connection.calls[1]
+    select = pool.connection.calls[2]
     assert feedback_id == insert.parameters["feedback_id"]
     assert "MERGE INTO rag_citation_feedback" in insert.statement
     assert insert.parameters["target_type"] == "answer"
@@ -3324,10 +3334,10 @@ async def test_feedback_details_are_committed_with_the_vote() -> None:
     finally:
         reset_audit_request_context(token)
 
-    assert len(pool.connection.calls) == 2
-    assert "MERGE INTO rag_citation_feedback" in pool.connection.calls[0].statement
-    assert "MERGE INTO rag_feedback_details" in pool.connection.calls[1].statement
-    assert pool.connection.calls[1].parameters["search_text"] == "質問\n回答\n古い回答です。"
+    assert len(pool.connection.calls) == 3
+    assert "MERGE INTO rag_citation_feedback" in pool.connection.calls[1].statement
+    assert "MERGE INTO rag_feedback_details" in pool.connection.calls[2].statement
+    assert pool.connection.calls[2].parameters["search_text"] == "質問\n回答\n古い回答です。"
     assert pool.connection.commits == 1
     assert pool.connection.rollbacks == 0
 

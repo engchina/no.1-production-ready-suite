@@ -169,6 +169,8 @@ class RunDetail(RunSummary):
     feedback: list[RunFeedback] = Field(default_factory=list)
     # RAG 検索の実行の条件（#3309）。チャットの実行と、この機能より前の記録は None。
     search_conditions: RunSearchConditions | None = None
+    # 本人の個人用の資料も検索した実行か（#7274）。
+    personal_documents: bool = False
     graph_search: RunGraphSearch | None = None
     graph_proof_available: bool = False
     graph_diagnostics: GraphDiagnostics | None = None
