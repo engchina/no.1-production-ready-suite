@@ -65,6 +65,10 @@ class AttachmentUnit:
     row_start: int | None = None
     row_end: int | None = None
 
+    def shown(self) -> list[str]:
+        """モデルに渡り得る文（安全チェックの対象。見出し・シート名は出典の表示に使う）。"""
+        return [value for value in (self.section_title, self.sheet_name, self.text) if value]
+
 
 @dataclass(frozen=True)
 class AttachmentReading:
@@ -301,7 +305,7 @@ async def read_attachments(
         sheets = [item for item in sheets if not toolset.is_blocked(item[0].attachment_id)]
         texts: dict[str, list[str]] = {}
         for index in chosen:
-            texts.setdefault(units[index].record.attachment_id, []).append(units[index].text)
+            texts.setdefault(units[index].record.attachment_id, []).extend(units[index].shown())
         for record, _number, sheet in sheets:
             shown = [sheet.sheet, sheet.columns, sheet.rows[:TABLE_SAMPLE_ROWS]]
             texts.setdefault(record.attachment_id, []).append("\n".join(text_values(shown)))

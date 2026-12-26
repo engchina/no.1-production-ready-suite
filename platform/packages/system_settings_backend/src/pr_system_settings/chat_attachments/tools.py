@@ -425,10 +425,24 @@ class ChatAttachmentToolset:
         if name == LIST_TOOL_NAME:
             return {"attachments": self._usable(output["attachments"], keep=True)}
         if name == FIND_TOOL_NAME:
-            return {**output, "matches": self._usable(output["matches"], keep=False)}
+            return self._found(output, arguments.get("attachment_id"))
         self._usable([output], keep=False)
         self._require_usable(output["attachment_id"])
         return output
+
+    def _found(self, output: dict[str, Any], attachment_id: object) -> dict[str, Any]:
+        """検索の結果から使えない添付を除き、「一致なし」と区別できるように理由を添える。"""
+        before = set(self._blocked)
+        found = {**output, "matches": self._usable(output["matches"], keep=False)}
+        if "unreadable" in output:
+            found["unreadable"] = self._usable(output["unreadable"], keep=False)
+        self._require_usable(attachment_id)
+        blocked = [
+            {"attachment_id": key, "message": self._blocked_message(key)}
+            for key in self._order
+            if key in self._blocked and key not in before
+        ]
+        return {**found, "blocked": blocked} if blocked else found
 
     def _usable(self, items: list[dict[str, Any]], *, keep: bool) -> list[dict[str, Any]]:
         """添付ごとの結果から使えない添付を除く（`keep` は除かず、使えないことを示す）。"""
@@ -567,8 +581,9 @@ class ChatAttachmentToolset:
         parsed = self.parsed(attachment_id)
         sheet = next((item for item in parsed.sheets if item.sheet == sheet_name), None)
         if sheet is None:
-            names = "、".join(item.sheet for item in parsed.sheets)
-            raise ChatAttachmentToolError(f"この添付に無いシートです。シート: {names}")
+            raise ChatAttachmentToolError(
+                "この添付に無いシートです。chat_attachment_list の sheet を指定してください。"
+            )
         return sheet
 
     def read_rows(
@@ -603,7 +618,11 @@ class ChatAttachmentToolset:
 
     def find(self, text: str, *, attachment_id: str | None, limit: int) -> dict[str, Any]:
         needle = _normalized(text)
-        targets = [attachment_id] if attachment_id else list(self._order)
+        targets = (
+            [attachment_id]
+            if attachment_id
+            else [key for key in self._order if not self.is_blocked(key)]
+        )
         matches: list[dict[str, Any]] = []
         unreadable: list[dict[str, Any]] = []
         truncated = False

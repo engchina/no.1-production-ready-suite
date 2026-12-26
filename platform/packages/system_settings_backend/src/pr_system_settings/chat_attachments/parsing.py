@@ -102,7 +102,8 @@ DOCUMENT_PARSER_VERSIONS: Final[dict[str, int]] = {
     "word": 3,
     "powerpoint": 2,
     "excel": EXCEL_PARSER_VERSION,
-    "csv": 2,
+    # 3: 途中で切れた表の印を足した。列名の行より長いデータの行も読む（#7123）。
+    "csv": 3,
     "text": 2,
 }
 
@@ -543,7 +544,7 @@ def _sheet_from_rows(
     width = max([len(header), *(len(row) for row in body)])
     while (
         width > 0
-        and header[width - 1] is None
+        and (len(header) < width or header[width - 1] is None)
         and all(len(row) < width or row[width - 1] is None for row in body)
     ):
         width -= 1
@@ -630,7 +631,10 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
     if extension != "xls":
         with _open_office_zip(file_name, data, "excel") as (_archive, warnings):
             pass
-    result = read_excel(data, extension=extension, options=ExcelOptions())
+    # 表の上の説明・表頭・空の行の分だけ、表の行の上限より多く読む。
+    result = read_excel(
+        data, extension=extension, options=ExcelOptions(), max_rows=MAX_TABLE_ROWS + 1_000
+    )
     document = result.document
     if document is None:
         raise _unreadable(file_name, "Excel の表を読み取れませんでした。")
@@ -644,7 +648,8 @@ def _parse_xlsx(file_name: str, data: bytes) -> ParsedAttachment:
     section_items: list[tuple[str, str, SourceLocation, str]] = []
     for records in document.sheets:
         name = _unique_sheet_name(_excel_sheet_name(records, counts), used)
-        truncated = False
+        truncated = records.name in result.truncated_sheets
+        budget.rows_truncated = budget.rows_truncated or truncated
         if records.preamble:
             first, last = records.preamble[0], records.preamble[-1]
             start_cell = first.cell_range.split(":")[0]

@@ -38,7 +38,7 @@ from pr_backend_core.observability.tracing import observed_span
 from ..auth.visibility import can_access_user_data
 from .errors import ChatAttachmentError, attachment_not_found
 from .guard import AttachmentGuard
-from .isolation import AttachmentReadStopped, ReadControl, parse_isolated
+from .isolation import PARSE_TIMEOUT_CODE, AttachmentReadStopped, ReadControl, parse_isolated
 from .limits import PURGE_BATCH_SIZE, ChatAttachmentLimits, chat_attachment_limits, file_too_large
 from .models import (
     EXCEL_PARSER_VERSION,
@@ -81,6 +81,7 @@ MAX_PARSE_ATTEMPTS = 3
 PARSE_RETRY_SECONDS = 30
 # ほかの試行の解析を待つ時間と、状態を読み直す間隔。
 PARSE_WAIT_SECONDS = 30.0
+_LOCK_POLL_SECONDS = 0.1
 PARSE_POLL_SECONDS = 0.5
 # 一時的な失敗の code（入力のせいの失敗は `ChatAttachmentError` の code）。
 PARSE_FAILED_CODE = "CHAT_ATTACHMENT_PARSE_FAILED"
@@ -554,7 +555,7 @@ class ChatAttachmentService:
         """
         control = control or ReadControl()
         lock = self._parse_lock(attachment_id)
-        if not lock.acquire(timeout=self._parse_wait_seconds):
+        if not self._acquire(lock, control):
             return AttachmentReadResult(
                 attachment_id,
                 "parsing",
@@ -565,6 +566,14 @@ class ChatAttachmentService:
             return self._ensure_parsed_locked(attachment_id, control)
         finally:
             lock.release()
+
+    def _acquire(self, lock: threading.Lock, control: ReadControl) -> bool:
+        """同じ添付のほかの解析を待つ（取消しでは待つのをやめる）。"""
+        deadline = time.monotonic() + self._parse_wait_seconds
+        while not lock.acquire(timeout=min(self._parse_wait_seconds, _LOCK_POLL_SECONDS)):
+            if control.stopped or time.monotonic() >= deadline:
+                return False
+        return True
 
     def _ensure_parsed_locked(
         self, attachment_id: str, control: ReadControl
@@ -724,7 +733,10 @@ class ChatAttachmentService:
             return self._release(record, state, key)
         except ChatAttachmentError as exc:
             # 入力のせいの失敗（壊れた・暗号化・モデルが無い）。同じ原本と版では試し直さない。
+            # 時間切れだけは機械の負荷でも起きるので、回数を決めて試し直す。
             attempts += 1
+            if exc.code == PARSE_TIMEOUT_CODE and attempts < MAX_PARSE_ATTEMPTS:
+                retry_after = self._clock() + timedelta(seconds=PARSE_RETRY_SECONDS * attempts)
             error_code = exc.code or PARSE_FAILED_CODE
             error_message = exc.public_message
         except Exception as exc:  # noqa: BLE001 - 一時的な失敗は回数と間隔を決めて試し直す

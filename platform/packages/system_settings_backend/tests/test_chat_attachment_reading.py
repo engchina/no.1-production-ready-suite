@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import zipfile
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,7 +37,11 @@ from pr_system_settings.chat_attachments.guard import (
     AttachmentGuard,
     check_pieces,
 )
-from pr_system_settings.chat_attachments.isolation import AttachmentReadStopped, parse_isolated
+from pr_system_settings.chat_attachments.isolation import (
+    PARSE_TIMEOUT_CODE,
+    AttachmentReadStopped,
+    parse_isolated,
+)
 from pr_system_settings.guardrails import (
     GuardrailInspection,
     OciGuardrailsUnavailableError,
@@ -141,7 +146,7 @@ def test_large_table_does_not_block_the_event_loop() -> None:
     csv = "番号,記録\n" + "\n".join(f"{n},合成の記録 {n}" for n in range(3_000))
     toolset, _ids, _inspector = _toolset({"表.csv": csv.encode()})
     threads: set[int] = set()
-    original = reading_module.estimate_input_tokens
+    from pr_backend_core.token_estimate import estimate_input_tokens as original
 
     def counted(text: str) -> int:
         threads.add(threading.get_ident())
@@ -312,6 +317,51 @@ def test_tools_hide_a_blocked_attachment_from_the_model() -> None:
 # ---- 入力の検査と解析 ----
 
 
+def test_find_says_when_an_attachment_was_dropped() -> None:
+    """検索で初めて外れた添付は「一致なし」に見せない。外した添付の名前は、読めない一覧にも出さない。"""
+    files = {"良い.txt": "目印の説明".encode(), "悪い.txt": f"目印。{ATTACK}".encode()}
+    toolset, ids, _inspector = _toolset(files)
+    found = toolset.call(
+        "chat_attachment_find", {"text": "目印", "attachment_id": None, "limit": 5}
+    )
+    assert [item["file_name"] for item in found["matches"]] == ["良い.txt"]
+    assert [item["attachment_id"] for item in found["blocked"]] == [ids["悪い.txt"]]
+    assert "悪い.txt" not in str(found) and ATTACK not in str(found)
+
+    toolset, ids, _inspector = _toolset(files)
+    with pytest.raises(ChatAttachmentToolError, match="安全チェック"):
+        toolset.call(
+            "chat_attachment_find",
+            {"text": "目印", "attachment_id": ids["悪い.txt"], "limit": 5},
+        )
+
+    broken = f"{ATTACK}.pdf"
+    toolset, _ids, _inspector = _toolset({broken: b"%PDF-1.7 broken"})
+    toolset.index_lines()
+    found = toolset.call(
+        "chat_attachment_find", {"text": "目印", "attachment_id": None, "limit": 5}
+    )
+    assert ATTACK not in str(found)
+
+
+def test_wrong_sheet_message_does_not_show_unchecked_sheet_names() -> None:
+    toolset, ids, _inspector = _toolset({"表.csv": b"a,b\n1,2\n"})
+    with pytest.raises(ChatAttachmentToolError) as caught:
+        toolset.call(
+            "chat_attachment_read_rows",
+            {"attachment_id": ids["表.csv"], "sheet": "x", "start_row": 1, "limit": 5},
+        )
+    assert "表" not in str(caught.value).replace("この添付に無いシート", "")
+
+
+def test_heading_of_a_chosen_part_is_checked() -> None:
+    """選んだ箇所の本文に無い見出しも、出典としてモデルに渡るので検査する。"""
+    text = f"# {ATTACK}\n" + "前書き。" * 600 + "\n\n" + "目印の値は四十二。" * 60
+    toolset, _ids, _inspector = _toolset({"a.md": text.encode()})
+    reading = _read(toolset, "目印の値は四十二", max_tokens=1_700)
+    assert not reading.units and _codes(reading) == {"a.md": ["safety_blocked"]}
+
+
 def test_image_pixels_are_limited_and_gif_becomes_png() -> None:
     with pytest.raises(ChatAttachmentError, match="6,400 万画素"):
         parsing.inspect_attachment("a.png", png_header(20_000, 20_000))
@@ -384,20 +434,143 @@ def test_isolated_parse_receives_a_file_larger_than_the_pipe() -> None:
     assert len(parsed.sheets[0].rows) == rows
 
 
+def test_excel_over_the_row_limit_is_read_to_the_limit_and_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """上限を超える行は開く前に除き、途中までの表と分かる。別のシートには影響しない。"""
+    from openpyxl import Workbook
+
+    monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 2_000)
+    book = Workbook()
+    large, small = book.active, book.create_sheet("小さい表")
+    assert large is not None
+    large.title = "大きい表"
+    for sheet, rows in ((small, 3), (large, 4_000)):
+        sheet.append(["番号", "数量"])
+        for number in range(1, rows + 1):
+            sheet.append([number, number * 2])
+    buffer = io.BytesIO()
+    book.save(buffer)
+
+    opened: list[int] = []
+    from pr_backend_core.spreadsheet import reader
+
+    original = reader._read_xlsx
+
+    def counted(data: bytes, **kwargs: Any) -> Any:
+        opened.append(data.count(b"<row "))
+        return original(data, **kwargs)
+
+    monkeypatch.setattr(reader, "_read_xlsx", counted)
+    parsed = parsing.parse_document("a.xlsx", buffer.getvalue(), "excel")
+
+    # budget の既定は定義のときの上限（50,000 行）なので、開く前の上限（2,000 + 1,000 行）で切れる。
+    assert opened == [3_000 + 4]
+    found = {sheet.sheet: (len(sheet.rows), sheet.truncated) for sheet in parsed.sheets}
+    assert found == {"大きい表": (2_999, True), "小さい表": (3, False)}
+    assert "rows_truncated" in parsed.warnings
+
+
+def test_csv_rows_longer_than_the_header_are_read() -> None:
+    header = ",".join(f"c{n}" for n in range(20))
+    row = ",".join(str(n) for n in range(21))
+    parsed = parsing.parse_document("a.csv", f"{header}\n{row}\n".encode(), "csv")
+    assert parsed.sheets[0].columns[-1] == "列21" and parsed.sheets[0].rows[0][-1] == "20"
+
+
+def test_outside_stop_and_timeout_are_retried_but_broken_files_are_not() -> None:
+    """再起動での停止・時間切れは入力のせいにせず試し直す。壊れたファイルは試し直さない。"""
+    failures: list[Exception] = [
+        RuntimeError("signal"),
+        ChatAttachmentError(422, "時間切れ", code=PARSE_TIMEOUT_CODE),
+    ]
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+
+    def parse(name: str, data: bytes, kind: Any, _control: ReadControl) -> Any:
+        if failures:
+            raise failures.pop(0)
+        return parsing.parse_document(name, data, kind)
+
+    service = ChatAttachmentService(
+        InMemoryChatAttachmentStore(),
+        product="rag",
+        settings=SimpleNamespace,
+        parse=parse,
+        clock=lambda: now[0],
+    )
+    item = asyncio.run(service.upload(ALICE, file_name="a.txt", data="本文".encode()))
+    service.attach_to_conversation(
+        ALICE, [item.attachment_id], conversation_id="c1", owner_user_uuid="user-a"
+    )
+    statuses = []
+    for _ in range(3):
+        statuses.append(service.ensure_parsed(item.attachment_id).status)
+        now[0] += timedelta(minutes=5)
+    assert statuses == ["failed", "failed", "ready"]
+
+
+def test_killed_parser_is_not_reported_as_out_of_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = subprocess.Popen
+
+    def killed(_args: Any, **kwargs: Any) -> Any:
+        return original([sys.executable, "-c", "import os; os.kill(os.getpid(), 15)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", killed)
+    with pytest.raises(RuntimeError):
+        parse_isolated("a.txt", b"x", "text", ReadControl())
+
+
+def test_cancelled_question_does_not_wait_for_another_reader() -> None:
+    """同じ添付を別の質問が解析している間でも、取り消したらすぐ戻る。"""
+    started, finish = threading.Event(), threading.Event()
+
+    def parse(name: str, data: bytes, kind: Any, _control: ReadControl) -> Any:
+        started.set()
+        finish.wait(20)
+        return parsing.parse_document(name, data, kind)
+
+    service = ChatAttachmentService(
+        InMemoryChatAttachmentStore(), product="rag", settings=SimpleNamespace, parse=parse
+    )
+    item = asyncio.run(service.upload(ALICE, file_name="a.txt", data=b"x"))
+    service.attach_to_conversation(
+        ALICE, [item.attachment_id], conversation_id="c1", owner_user_uuid="user-a"
+    )
+    reader = threading.Thread(target=service.ensure_parsed, args=(item.attachment_id,))
+    reader.start()
+    try:
+        assert started.wait(10)
+        before = time.monotonic()
+        result = service.ensure_parsed(item.attachment_id, ReadControl(cancelled=lambda: True))
+        assert result.status == "parsing" and time.monotonic() - before < 5
+    finally:
+        finish.set()
+        reader.join(20)
+
+
 def test_isolated_parse_stops_on_time_memory_and_cancel(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ChatAttachmentError) as caught:
         parse_isolated("a.txt", b"x", "text", ReadControl(), timeout_seconds=0.0)
-    assert caught.value.code == "CHAT_ATTACHMENT_TOO_HEAVY"
+    assert caught.value.code == PARSE_TIMEOUT_CODE
     cancelled = threading.Event()
     threading.Timer(0.2, cancelled.set).start()
     started = time.monotonic()
     with pytest.raises(AttachmentReadStopped):
         parse_isolated("a.txt", b"x\n" * 5_000_000, "text", ReadControl(cancelled.is_set))
     assert time.monotonic() - started < 5
-    # 子が結果を返さずに終わる（メモリの上限）。
-    monkeypatch.setattr(sys, "executable", "/bin/false")
+    # メモリの上限（子の上限だけを小さくして、大きい入力を渡す）。
+    original = subprocess.Popen
+    child = (
+        "import sys; from pr_system_settings.chat_attachments import isolation; "
+        "isolation.PARSE_MEMORY_BYTES = 260 * 1024 * 1024; sys.exit(isolation._child())"
+    )
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda _args, **kwargs: original([sys.executable, "-c", child], **kwargs),
+    )
     with pytest.raises(ChatAttachmentError, match="メモリ"):
-        parse_isolated("a.txt", b"x", "text", ReadControl())
+        parse_isolated("a.txt", b"a" * 150_000_000, "text", ReadControl())
 
 
 def test_child_has_memory_limit_and_no_settings(
@@ -417,7 +590,7 @@ def test_child_has_memory_limit_and_no_settings(
     probe.chmod(0o755)
     monkeypatch.setenv("PLATFORM_ORACLE_PASSWORD", "secret")
     monkeypatch.setattr(sys, "executable", str(probe))
-    with pytest.raises(ChatAttachmentError):
+    with pytest.raises(RuntimeError):
         parse_isolated("a.txt", b"x", "text", ReadControl())
     assert "PLATFORM_" not in output.read_text() and "PATH=" in output.read_text()
 

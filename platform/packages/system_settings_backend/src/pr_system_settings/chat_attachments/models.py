@@ -29,7 +29,8 @@ CellValue = str | int | float | bool | None
 # Excel の読み方の版（#2544）。解析の結果（`PARSED_JSON` / `OUTLINE_JSON`）の中に置き、古い版で
 # 解析した Excel の添付は、使うときに原本から解析し直す（DB の列は足さない）。
 # 3: 表の下の注記の行を表にせず「注記」の節にした（#3566）。
-EXCEL_PARSER_VERSION = 3
+# 4: 途中で切れた表の印を足し、行の上限で読むのをやめる（#7123）。
+EXCEL_PARSER_VERSION = 4
 
 
 class SourceLocation(BaseModel):

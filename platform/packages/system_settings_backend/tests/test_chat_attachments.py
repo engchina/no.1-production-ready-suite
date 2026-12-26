@@ -520,7 +520,7 @@ def test_find_matches_sections_and_rows_case_and_width_insensitive() -> None:
         (
             "chat_attachment_read_rows",
             {"attachment_id": "SHEET", "sheet": "無い", "start_row": 1, "limit": 1},
-            "シート: 一覧",
+            "chat_attachment_list の sheet",
         ),
         (
             "chat_attachment_read_rows",

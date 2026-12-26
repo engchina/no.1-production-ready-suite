@@ -32,6 +32,10 @@ from .parsing import parse_document
 
 _POLL_SECONDS: Final = 0.1
 _CHILD_ENV_NAMES: Final = ("PATH", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV", "TMPDIR")
+# 子の終了コード（メモリの上限）。ほかの 0 以外の終了は、外からの停止・想定外の失敗。
+_OUT_OF_MEMORY: Final = 3
+# 時間切れの code（機械の負荷でも起きるので、サービスが回数を決めて試し直す）。
+PARSE_TIMEOUT_CODE: Final = "CHAT_ATTACHMENT_PARSE_TIMEOUT"
 _SLOTS = threading.BoundedSemaphore(MAX_PARSE_PROCESSES)
 
 
@@ -44,7 +48,8 @@ class ReadControl:
     """読み取りをやめる条件（質問の取消しと、この質問で待つ期限）。"""
 
     cancelled: Callable[[], bool] = lambda: False
-    # `time.monotonic()` の値（None は期限なし）。
+    # `time.monotonic()` の値（None は期限なし）。製品が渡すのは、頁と画像の読み取りを足してから
+    # （#7123）。
     deadline: float | None = None
 
     @property
@@ -56,11 +61,13 @@ class ReadControl:
             raise AttachmentReadStopped
 
 
-def _too_heavy(file_name: str, reason: str) -> ChatAttachmentError:
+def _too_heavy(
+    file_name: str, reason: str, *, code: str = "CHAT_ATTACHMENT_TOO_HEAVY"
+) -> ChatAttachmentError:
     return ChatAttachmentError(
         422,
         f"「{file_name}」を読み取れません。{reason}ファイルを分けて添付してください。",
-        code="CHAT_ATTACHMENT_TOO_HEAVY",
+        code=code,
     )
 
 
@@ -115,13 +122,17 @@ def _run(
                     raise AttachmentReadStopped from None
                 if time.monotonic() >= limit:
                     process.kill()
-                    raise _too_heavy(file_name, "読み取りに時間がかかりすぎます。") from None
+                    raise _too_heavy(
+                        file_name, "読み取りに時間がかかりすぎます。", code=PARSE_TIMEOUT_CODE
+                    ) from None
             except BaseException:
                 process.kill()
                 raise
-    if process.returncode != 0 or not output:
-        # メモリの上限か、parser の異常終了。
+    if process.returncode == _OUT_OF_MEMORY:
         raise _too_heavy(file_name, "読み取りに必要なメモリが上限を超えました。")
+    if process.returncode != 0 or not output:
+        # 製品の再起動・OOM killer などの外からの停止。入力のせいにせず、試し直せる失敗にする。
+        raise RuntimeError(f"attachment parser exited with {process.returncode}")
     body = output[1:]
     if output[:1] == b"E":
         error = json.loads(body)
@@ -155,7 +166,7 @@ def _child() -> int:
             ).encode()
         )
     except MemoryError:
-        return 1
+        return _OUT_OF_MEMORY
     sys.stdout.buffer.write(body)
     sys.stdout.buffer.flush()
     return 0

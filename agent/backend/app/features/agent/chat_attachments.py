@@ -36,6 +36,7 @@ from pr_system_settings.chat_attachments import (
     ReadControl,
     attachments_unavailable,
 )
+from pr_system_settings.chat_attachments.limits import PARSE_TIMEOUT_SECONDS
 from pr_system_settings.chat_attachments.tools import LIST_TOOL_NAME, VIEW_IMAGE_TOOL_NAME
 from pr_system_settings.model import (
     enterprise_ai_connection_for_model,
@@ -258,6 +259,8 @@ def attachment_tools(
                     input_schema=spec.input_schema,
                     output_schema={"type": "object"},
                     side_effects=False,
+                    # 初めて読む添付は、ここで解析する（既定の時間では大きい表を読み終えない）。
+                    timeout_seconds=PARSE_TIMEOUT_SECONDS,
                     audit_tags=["chat_attachment"],
                 ),
                 handler,

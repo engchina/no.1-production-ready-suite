@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import anyio
@@ -31,6 +31,7 @@ from clock_support import RuntimeClock
 from PIL import Image
 from pr_system_settings.chat_attachments import (
     ChatAttachmentService,
+    ChatAttachmentToolset,
     InMemoryChatAttachmentStore,
     parsing,
 )
@@ -745,3 +746,12 @@ async def test_image_reader_records_document_read_purpose_and_respects_content_p
     assert "synthetic-image" not in summary.model_dump_json()
     assert base64.b64encode(b"synthetic-image").decode() not in summary.model_dump_json()
     assert "合成の指示" not in json.dumps(chat.attributes)
+
+
+def test_tools_wait_long_enough_to_parse_a_large_attachment() -> None:
+    """初めて読む添付はツールの中で解析する。解析の上限より先に、ツールを打ち切らない（#7123）。"""
+    from pr_system_settings.chat_attachments.limits import PARSE_TIMEOUT_SECONDS
+
+    entries = attachment_module.attachment_tools(ChatAttachmentToolset([], cast(Any, None)))
+    assert entries
+    assert all(tool.timeout_seconds >= PARSE_TIMEOUT_SECONDS for tool, _handler in entries)

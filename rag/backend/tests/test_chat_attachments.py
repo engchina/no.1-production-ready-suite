@@ -385,7 +385,12 @@ def test_answer_of_the_stream_shows_the_notices(
     fake = _AttachmentOracle()
     _conversation(fake)
     _stub_stream(monkeypatch, fake, ["m1"])
-    notice = {"attachment_id": "x", "file_name": "a.pdf", "code": "partial", "pages": []}
+    notice: dict[str, Any] = {
+        "attachment_id": "x",
+        "file_name": "a.pdf",
+        "code": "partial",
+        "pages": [],
+    }
     original = _FakePipeline._response
 
     def respond(self: Any, request: Any, trace_id: str | None) -> Any:
@@ -420,7 +425,12 @@ def test_notices_are_saved_with_the_answer_and_shown_after_reload() -> None:
     """回答の診断に残した添付の知らせを、会話を開き直したときも返す（#7123）。"""
     from app.clients.oracle import _stored_message_from_row
 
-    notice = {"attachment_id": "x", "file_name": "a.pdf", "code": "partial", "pages": []}
+    notice: dict[str, Any] = {
+        "attachment_id": "x",
+        "file_name": "a.pdf",
+        "code": "partial",
+        "pages": [],
+    }
     row = {
         "message_id": "m-1",
         "conversation_id": "conv-1",

@@ -28,6 +28,7 @@ from pr_system_settings.chat_attachments import (
     parsing,
 )
 from pr_system_settings.chat_attachments.guard import AttachmentGuard
+from pr_system_settings.chat_attachments.models import ParsedAttachment, ParsedSheet
 from pr_system_settings.guardrails import GuardrailInspection
 from test_nl2sql_job_runtime import _FakeEnterpriseAiClient, _repository, _request, _worker
 
@@ -325,6 +326,25 @@ def test_dropped_attachment_is_saved_with_the_job_and_shown_after_reload(
         assert [(n.file_name, n.code) for n in job.attachment_notices] == [
             ("b.txt", "safety_blocked")
         ]
+
+
+def test_truncated_table_is_not_used_when_running_saved_sql(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """作成済みの SQL の実行でも、途中で切れた表は渡さない。残る表の名前は変わらない（D-7123）。"""
+    attachment_id = _upload(service)
+    service.attach_to_conversation(
+        _Principal("user-1", True), [attachment_id], conversation_id="c1", owner_user_uuid="user-1"
+    )
+    sheets = [
+        ParsedSheet(sheet="切れた表", columns=["値"], rows=[["1"]], truncated=True),
+        ParsedSheet(sheet="全部の表", columns=["値"], rows=[["2"]]),
+    ]
+    monkeypatch.setattr(service, "_parse", lambda *_args: ParsedAttachment(sheets=sheets))
+    second = _table_name(attachment_id, 2)
+    context = execution_context("c1", f"SELECT * FROM {_table_name(attachment_id)}, {second}")
+    assert [table.name for table in context.tables] == [second]
+    assert [table.name for table in attachment_context("c1", "値").tables] == [second]
 
 
 def test_saved_sql_says_why_the_attached_table_cannot_be_read(
