@@ -1,4 +1,4 @@
-"""組み込みの業務 Agent（6 個。#1573・#5342・#5837）と、組み込みのスキルの形。"""
+"""組み込みの業務 Agent（7 個。#1573・#5342・#5837・#7265）と、組み込みのスキルの形。"""
 
 from __future__ import annotations
 
@@ -28,7 +28,11 @@ from app.features.agent.runtime import (
     AgentVersion,
     RunCreateRequest,
 )
+from app.features.agent.sandbox import SANDBOX_RUN_TOOL
 from app.features.agent.skills import (
+    COMMAND_RUN_SKILL_ID,
+    DEEP_RESEARCH_SKILL_ID,
+    DOCUMENT_REVIEW_SKILL_ID,
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
@@ -154,10 +158,19 @@ ORIGINAL_BUILTIN: dict[str, dict[str, Any]] = {
         "skill_ids": [STRUCTURED_DATA_QUERY_SKILL_ID],
     },
 }
-# ファイルを作る 1 つ（#5837・#5867）。名前とスキルは決めたもの（説明・指示の文は固定しない）。
-# 調べるスキルとファイルを作るスキルの組み合わせは組み込みにしない（利用者がスキルを選ぶ）。
+# ファイルを作る 1 つ（#5837・#5867）と、調査・レビュー・計算・ファイルをまとめた 1 つ（#7265）。
+# 名前とスキルは決めたもの（説明・指示の文は固定しない）。
 FILE_BUILTIN: dict[str, tuple[str, list[str]]] = {
     "file-create": ("ファイル作成アシスタント", FILE_CREATE_SKILL_IDS),
+    "research-analysis": (
+        "調査・分析アシスタント",
+        [
+            DEEP_RESEARCH_SKILL_ID,
+            DOCUMENT_REVIEW_SKILL_ID,
+            COMMAND_RUN_SKILL_ID,
+            *FILE_CREATE_SKILL_IDS,
+        ],
+    ),
 }
 
 
@@ -170,7 +183,7 @@ def _content(agent: AgentProfile | AgentVersion) -> dict[str, Any]:
     }
 
 
-def test_new_environment_has_six_builtin_agents() -> None:
+def test_new_environment_has_the_builtin_agents() -> None:
     repository = AgentRuntimeRepository()
 
     agents = repository.list_agents()
@@ -220,17 +233,29 @@ def test_builtin_agents_use_mcp_connections_of_their_skills() -> None:
         assert set(combined) == {"rag", "nl2sql"}
         assert tool in (combined["rag"] or set())
         assert {"nl2sql_query", "nl2sql_get_job"} <= (combined["nl2sql"] or set())
-    # ファイルを作るツールは、ファイル作成アシスタントにだけ渡る（#5837・#5867）。
+    # ファイルを作るツールは、ファイルを作るスキルを持つ 2 つにだけ渡る（#5837・#5867・#7265）。
     for agent_id in ORIGINAL_BUILTIN:
         assert control_plane_tools(agent_id) == [], agent_id
     assert control_plane_tools("file-create") == FILE_CREATE_TOOLS
     # ファイル作成アシスタントは MCP 接続（RAG・NL2SQL）を使わない。
     assert requirements("file-create") == {}
+    # 調査・分析アシスタントは RAG だけに接続する（業務データの照会はしない。#7265）。
+    assert control_plane_tools("research-analysis") == [SANDBOX_RUN_TOOL, *FILE_CREATE_TOOLS]
+    assert requirements("research-analysis") == {
+        "rag": {
+            "rag_search",
+            "rag_recommend_search_answer_profile",
+            "rag_list_search_answer_profiles",
+            "rag_grep",
+            "rag_read_section",
+        }
+    }
 
 
-def test_file_builtin_agent_instructions_are_step_markdown() -> None:
-    """ファイル作成アシスタントの指示は Step 形式（#5837）。"""
-    instructions = _agent(AgentRuntimeRepository(), "file-create").instructions
+@pytest.mark.parametrize("agent_id", FILE_BUILTIN)
+def test_file_builtin_agent_instructions_are_step_markdown(agent_id: str) -> None:
+    """ファイルを作る組み込みの業務 Agent の指示は Step 形式（#5837・#7265）。"""
+    instructions = _agent(AgentRuntimeRepository(), agent_id).instructions
     found = re.findall(r"^## Step (\d+): (\S.*)$", instructions, re.M)
     headings = re.findall(r"^#+ .*$", instructions, re.M)
     assert len(found) == len(headings) == 1
@@ -242,7 +267,7 @@ def _saved_original_builtin() -> list[AgentProfile]:
 
 
 def test_environment_with_five_saved_builtin_agents_gets_the_missing_file_agent() -> None:
-    """前の 5 つだけを保存した環境の読み込みで、足りないファイル作成アシスタントが入る（#5837）。
+    """前の 5 つだけを保存した環境の読み込みで、足りない組み込みの分が入る（#5837・#7265）。
 
     保存済みの 5 つ（利用者が変えた内容・モデル・データの範囲）と、利用者が作った業務 Agent は
     変えない。
@@ -289,7 +314,7 @@ def test_environment_with_five_saved_builtin_agents_gets_the_missing_file_agent(
 def test_missing_builtin_agents_are_added_on_storage_load_and_keep_user_changes() -> None:
     """保存先（1 件 = 1 行）に前の 5 つだけがある環境の起動（#5837）。
 
-    起動は保存先を書き換えずに足りない 1 つをメモリに足し、利用者が変えたものだけを保存する。
+    起動は保存先を書き換えずに足りない分をメモリに足し、利用者が変えたものだけを保存する。
     次の起動は保存した内容を使う（組み込みの内容で上書きしない）。
     """
     custom = AgentProfile(id="agent_custom", name="利用者が作った業務 Agent")
@@ -334,6 +359,7 @@ def test_rag_only_skills_declare_the_final_answer_tool() -> None:
             RAG_CHAT_AND_DATA_SKILL_ID,
             RAG_SEARCH_AND_DATA_SKILL_ID,
             STRUCTURED_DATA_QUERY_SKILL_ID,
+            DEEP_RESEARCH_SKILL_ID,
             *FILE_CREATE_SKILL_IDS,
         )
     }
@@ -343,6 +369,8 @@ def test_rag_only_skills_declare_the_final_answer_tool() -> None:
         RAG_CHAT_AND_DATA_SKILL_ID: [],
         RAG_SEARCH_AND_DATA_SKILL_ID: [],
         STRUCTURED_DATA_QUERY_SKILL_ID: [],
+        # 深い調査は何度も検索し、モデルが 1 つの回答にまとめる（#7265）。
+        DEEP_RESEARCH_SKILL_ID: [],
         # ファイルを作るスキルと組み合わせても、回答はモデルが書く（#5837）。
         **{skill_id: [] for skill_id in FILE_CREATE_SKILL_IDS},
     }

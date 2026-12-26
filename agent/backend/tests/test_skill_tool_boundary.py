@@ -468,6 +468,7 @@ def test_builtin_skills_declare_only_registered_control_plane_tools() -> None:
     """組み込みのスキルが宣言した Control Plane のツールは、すべて登録されている（#5844）。
 
     登録の漏れは Run を `runtime.tool_unavailable` で失敗にするので、配備の前に CI で見つける。
+    会話の添付を読むツールは対象外（添付があるときに Runtime が渡す。#7265）。
     """
     from app.features.agent.skills import BUILTIN_SKILL_IDS
 
