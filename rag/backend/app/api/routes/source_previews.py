@@ -216,7 +216,8 @@ async def read_source_preview_content(
         try:
             response = await document_content_response(
                 detail,
-                variant=claims.variant,
+                # ダウンロードは、変換した PDF ではなく原本を渡す（#7271）。
+                variant="original" if disposition == "attachment" else claims.variant,
                 disposition=disposition,
                 preprocess_artifact=artifact,
             )

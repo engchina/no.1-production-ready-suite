@@ -540,6 +540,10 @@ for (const viewport of VIEWPORTS) {
     const preview = sheet.getByTestId("evidence-source-preview");
     const viewer = preview.getByTestId("preview-viewer");
     await expect(viewer).toBeVisible();
+    // 原本のダウンロードは、RAG と同じく形式によらず原文の上に 1 つだけ出す（#7271）。
+    const download = preview.getByRole("link", { name: "原本をダウンロード" });
+    await expect(download).toHaveCount(1);
+    await expect(download).toHaveAttribute("href", /\/content\?disposition=attachment$/);
     // RAG と同じツールバー（ページ送り・拡大縮小・幅に合わせる・全体表示・回転・強調の位置へ移動）。
     const toolbar = viewer.getByRole("toolbar", { name: "プレビューの操作" });
     for (const name of ["前のページ", "次のページ", "縮小", "拡大", "横幅に合わせる", "全体を表示", "左に回転", "右に回転", "強調した位置へ移動"]) {
@@ -641,6 +645,7 @@ test("引用の版が無い根拠は案内を出し、エラーと再試行を�
     await expect(preview.getByTestId("source-version-stale-notice")).toContainText("資料が再処理されたため、回答時点の引用の版は表示できません。");
     await expect(preview.getByRole("alert")).toHaveCount(0);
     await expect(preview.getByRole("button", { name: "再試行" })).toHaveCount(0);
+    await expect(preview.getByRole("link", { name: "原本をダウンロード" })).toHaveCount(0);
     await expect(sheet.getByTestId("evidence-source-summary")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-stale-citation-${index}-${testInfo.project.name}.png`) });
