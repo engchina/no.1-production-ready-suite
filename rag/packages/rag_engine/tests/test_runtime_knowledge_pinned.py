@@ -51,7 +51,7 @@ def test_support_guide_rule_is_not_cut_at_the_user_rule_limit() -> None:
     lines = [
         f"手順 {index}（s{index}）. 合成の手順 {index} の操作を行う。終わりの条件: 画面 {index} が表示される" for index in range(1, 40)
     ]
-    last = "資料で確かめられない手順・値は答えに含めず、確かめられない点として示す。"
+    last = "案内した操作が実際に終わったとは書かない。"
     guide_content = "\n".join([*lines, last])
     assert len(guide_content) > MAX_TEXT_CHARS
     payload = {

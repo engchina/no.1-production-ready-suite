@@ -594,7 +594,8 @@ class _WorkflowManager(SystemSchemaManager):
         if migration.version == MIGRATIONS[-1].version:
             self.ready = True
 
-    def _apply_platform_schema(self, connection: Any) -> None:
+    @staticmethod
+    def _apply_platform_schema(connection: Any) -> None:
         return None
 
     def _heartbeat(self, connection: Any, owner: str) -> None:

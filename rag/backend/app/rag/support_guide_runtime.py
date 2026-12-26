@@ -174,10 +174,7 @@ def guide_rule(match: GuideMatch) -> dict[str, Any]:
         lines.append(f"手順 {number}（{step.id}）{case}. {step.instruction}")
     if content.handoff:
         lines.append(f"人へ引き継ぐ場合: {content.handoff}")
-    lines.append(
-        "資料で確かめられない手順・値は答えに含めず、確かめられない点として示す。"
-        "案内した操作が実際に終わったとは書かない。"
-    )
+    lines.append("案内した操作が実際に終わったとは書かない。")
     return {
         "id": f"guide-{match.guide_id}",
         "title": content.title,
@@ -204,6 +201,7 @@ def guide_step_plan(match: GuideMatch) -> list[dict[str, Any]]:
                 "title": title,
                 "purpose": step.instruction if step.instruction != title else "",
                 "required": applies is True,
+                "case": f"{_case_text(match.content, step)}のとき" if applies is None else "",
                 "references": [
                     reference.model_dump(
                         include={"document_id", "title", "page_ranges", "sheet_ranges"}

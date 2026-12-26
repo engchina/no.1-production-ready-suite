@@ -20792,8 +20792,7 @@ class Nl2SqlService:
             return "実行には confirmation=ADMIN_EXECUTE が必要です。"
         return f"実行には confirmation={target} が必要です。(ADMIN_EXECUTE では代替できません)"
 
-    @staticmethod
-    def _admin_audit_log() -> AuditLog:
+    def _admin_audit_log(self) -> AuditLog:
         from app.security.service import get_security_service
 
         return get_security_service().audit_log

@@ -68,10 +68,9 @@ def validate_prompt(key: str, content: str) -> None:
         raise ValueError(f"必須の placeholder がありません: {', '.join(missing)}")
 
 
-# 設定の概要の順を土台に、独立した知識の準備と、検索・回答の実行順を区別する。
+# 画面に出す、処理の順の段階。
 PROMPT_PHASES = (
     "ingestion",
-    "knowledge",
     "question",
     "retrieval",
     "generation",
@@ -150,15 +149,6 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "wiki_build",
         "ingestion",
         (("instruction", "app.rag.wiki_compiler:WIKI_CONTEXT_PROMPT"),),
-    ),
-    # 文章・Excel から業務ガイドの下書きを作る(#2397。検索・回答プロファイルの知識の作成)。
-    PromptStage(
-        "support_guide_draft",
-        "knowledge",
-        (
-            ("system", "app.rag.support_guide_process_import:GUIDE_DRAFT_SYSTEM_PROMPT"),
-            ("instruction", "app.rag.support_guide_process_import:GUIDE_DRAFT_PROMPT"),
-        ),
     ),
     PromptStage(
         "support_guide_select",

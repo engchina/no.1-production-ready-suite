@@ -47,6 +47,9 @@ def test_migration_is_registered_as_destructive_and_removes_no_editable_key() ->
         # 業務ガイドの条件の認識は、ガイドの選択と 1 つの段にまとめた（#7229）。
         "support_guide_conditions.system",
         "support_guide_conditions.answerChoice",
+        # 業務ガイドの下書きを AI で作る段を廃止した（#7253）。
+        "support_guide_draft.system",
+        "support_guide_draft.instruction",
     }
 
 

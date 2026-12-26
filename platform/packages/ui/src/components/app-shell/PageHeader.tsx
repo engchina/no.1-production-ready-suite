@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, type LucideIcon } from "lucide-react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -12,6 +12,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import { Button, type ButtonVariantToneProps } from "../ui/button";
+import { BackButton } from "./BackButton";
 import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
 import { useDocumentTitle } from "./document-title";
 import { measureClass } from "./PageBody";
@@ -348,22 +349,15 @@ export function PageHeader({
         <div className="min-w-0 flex-auto basis-full md:min-w-[20rem] md:basis-0">
           {back ? (
             <div className="mb-1.5">
-              {/* 左の余白をボタンの内側の余白の分だけ戻し、矢印の左端をタイトルの左端にそろえる。 */}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                icon={ArrowLeft}
+              <BackButton
                 onClick={back.onClick}
                 disabled={back.disabled}
                 aria-label={back.ariaLabel}
-                tooltip={false}
                 data-testid={back.testId}
                 data-page-header-back=""
-                className="-ml-[var(--button-padding-sm)] text-fg-muted hover:enabled:text-fg"
               >
                 <span>{back.label}</span>
-              </Button>
+              </BackButton>
             </div>
           ) : null}
           {breadcrumbs ? <div className="mb-1.5">{breadcrumbs}</div> : null}

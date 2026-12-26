@@ -148,6 +148,8 @@ def test_rule_drops_other_cases_and_marks_undecided_steps() -> None:
     question = grant_guide().questions[0].question
     assert f"手順 2（s2）（「{question}」が「グループ」のときだけ）. 部門長の承認を得る" in unknown
     assert "人へ引き継ぐ場合: 承認者が不在のとき。" in unknown
+    # 資料に無い手順の扱いは、回答の生成の指示（guide_only_steps）だけに書く（D-7256）。
+    assert "資料で確かめられない" not in unknown
 
 
 def test_long_rule_reaches_the_generation_input_to_its_last_line(tmp_path: Path) -> None:
@@ -180,6 +182,9 @@ def test_step_plan_and_notices_reach_the_engine() -> None:
         ("s2", "部門長の承認を得る", False),
         ("s3", "権限を選んで付与する", True),
     ]
+    # 使うと決まらない手順だけ、どの場合かを渡す（「業務ガイドの案内」に出すときに添える。D-7256）。
+    question = grant_guide().questions[0].question
+    assert [step["case"] for step in plan] == ["", f"「{question}」が「グループ」のとき", ""]
     assert plan[0]["purpose"] == ""
     assert plan[1]["purpose"] == "部門長の承認を得る\n承認の前に付与しない。"
     # 資料の無い手順は絞り込まない（プロファイルのナレッジベースの、見られる資料の全体）。
