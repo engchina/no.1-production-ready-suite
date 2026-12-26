@@ -133,7 +133,10 @@ class FakeSandboxApi:
     def start_command(self, _sandbox_id: str, command: str, _timeout: int) -> str:
         # 本物は 4,000 文字を超える command を 400 で断る（#7292）。中身はファイルから読む。
         assert len(command) <= 4000
-        self.commands.append(self.files.pop(command.removeprefix("/bin/sh ")).decode())
+        shell, path = command.split(" ")
+        body = self.files.pop(path).decode()
+        assert shell == "/bin/sh" and body.startswith(f"rm -f {path}; ")
+        self.commands.append(body)
         return f"cmd-{len(self.commands)}"
 
     def get_command(self, _sandbox_id: str, _command_id: str) -> Any:
