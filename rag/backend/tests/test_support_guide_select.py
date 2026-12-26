@@ -228,6 +228,17 @@ async def test_send_uses_the_selection_and_reselects_when_the_guide_changed(
     assert settings.rag_support_guide["guide_id"] == "g-export"
     assert len(model.contexts) == 1
 
+    # 確認に答えた直後なら、版が変わっていてもその確認を出したガイドを使う。
+    _, settings, _, _ = await search_route._resolve_query_context(
+        _request(conditions={TARGET: "グループ"}),
+        get_settings(),
+        interactive=True,
+        guide_selection={**selection, "revision": 1},
+        guide_just_answered=True,
+    )
+    assert settings.rag_support_guide["guide_id"] == "g-grant"
+    assert len(model.contexts) == 1
+
 
 @pytest.mark.usefixtures("system_access", "oracle")
 @pytest.mark.parametrize("broken", ["store", "model"])

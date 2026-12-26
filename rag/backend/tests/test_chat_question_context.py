@@ -297,7 +297,10 @@ async def test_prepared_rewrite_reaches_send_side_for_progress_step(
         # モデルの呼び出しの記録は暗号化して渡す（system_admin だけが見る入力を平文で出さない）。
         assert "query.rewrite" not in token
 
+    just_answered: list[bool] = []
+
     async def resolve(request: Any, effective: Any, **kwargs: Any) -> Any:
+        just_answered.append(kwargs["guide_just_answered"])
         if (gate := kwargs.get("question_gate")) is not None:
             request = await gate(request, effective) or request
         return request, effective, None, None
@@ -328,6 +331,8 @@ async def test_prepared_rewrite_reaches_send_side_for_progress_step(
         oracle, "conversation-a", "profile-a", turn_request, settings
     )
     assert turn.history_question_prepared
+    # 確認に答えた直後だけ、その確認を出した業務ガイドを使い続ける（D-7229）。
+    assert just_answered == [case == "answered"]
     if case == "answered":
         assert turn.prepared_history_rewrite is None
         assert turn.request.query == query
