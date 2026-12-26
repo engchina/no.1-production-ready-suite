@@ -97,7 +97,12 @@ async def test_chat_answer_keeps_the_guide_without_the_model(monkeypatch: Monkey
     model = install_model(monkeypatch, SelectionModel(2))
     # 全角・空白の違いは同じ選択肢とみなす。
     selected = await select_guide(
-        GUIDES, "別の話題", {TARGET: "個別の 利用者"}, get_settings(), interactive=True
+        GUIDES,
+        "別の話題",
+        {TARGET: "個別の 利用者"},
+        get_settings(),
+        interactive=True,
+        just_answered=True,
     )
     assert _answers(selected) == {"q1": ("個別の利用者", "user")}
     assert model.contexts == []
@@ -107,7 +112,7 @@ async def test_chat_free_text_answer_is_read_for_the_same_guide(monkeypatch: Mon
     # 確認を出したガイドだけを渡し、モデルが別の番号を返しても変えない。
     model = install_model(monkeypatch, SelectionModel(0, (1, 2)))
     provided = {TARGET: "部署の全員です"}
-    selected = await select_guide(GUIDES, QUESTION, provided, get_settings(), interactive=True)
+    selected = await select_guide(GUIDES, QUESTION, provided, get_settings(), just_answered=True)
     assert _answers(selected) == {"q1": ("グループ", "user")}
     assert model.contexts[0]["confirmations"] == [
         {
@@ -119,25 +124,33 @@ async def test_chat_free_text_answer_is_read_for_the_same_guide(monkeypatch: Mon
     assert [item["title"] for item in model.contexts[0]["guides"]] == [GUIDES[0][2].title]
 
     model.output = RuntimeError("synthetic")
-    failed = await select_guide(GUIDES, QUESTION, provided, get_settings(), interactive=True)
+    failed = await select_guide(GUIDES, QUESTION, provided, get_settings(), just_answered=True)
     assert failed.failed is False and _answers(failed) == {}
 
 
-async def test_carried_answers_do_not_keep_the_previous_guide(monkeypatch: MonkeyPatch) -> None:
-    """MCP・Agent は前の質問で答えた条件も渡す。ガイドは今の質問で選び直す。"""
+@pytest.mark.parametrize("interactive", [False, True])
+async def test_carried_answers_do_not_keep_the_previous_guide(
+    monkeypatch: MonkeyPatch, interactive: bool
+) -> None:
+    """MCP・Agent は前の質問で答えた条件も渡す。ガイドは今の質問で選び直す（確認を
+    返させない MCP も同じ）。"""
+
+    async def select(text: str) -> SelectedGuide:
+        return await select_guide(GUIDES, text, provided, get_settings(), interactive=interactive)
+
     provided = {TARGET: "グループ"}
     model = install_model(monkeypatch, SelectionModel(0))
-    assert (await select_guide(GUIDES, "別の話題", provided, get_settings())).match is None
+    assert (await select("別の話題")).match is None
     assert len(model.contexts[0]["guides"]) == len(GUIDES)
     assert model.contexts[0]["confirmations"][0]["guide_number"] == 1
 
     install_model(monkeypatch, SelectionModel(2))
-    other = await select_guide(GUIDES, "別の話題", provided, get_settings())
+    other = await select("別の話題")
     assert other.match is not None and other.match.guide_id == GUIDES[1][0]
 
     # 今の質問に当たれば、渡した答えをモデルの読み取りより優先する。
     install_model(monkeypatch, SelectionModel(1, (1, 1)))
-    same = await select_guide(GUIDES, QUESTION, provided, get_settings())
+    same = await select(QUESTION)
     assert _answers(same) == {"q1": ("グループ", "user")}
 
 

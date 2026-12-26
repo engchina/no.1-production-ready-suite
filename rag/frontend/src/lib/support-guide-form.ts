@@ -114,12 +114,10 @@ const isBlankStep = (row: StepForm) => !row.instruction.trim() && row.references
 
 /** 保存で除く空の行を、画面からも外す（サーバーの「手順 N」を画面の番号と合わせる）。手順は 1 行残す。 */
 export function withoutBlankRows(form: GuideForm): GuideForm {
-  const steps = form.steps.filter((row) => !isBlankStep(row));
-  return {
-    ...form,
-    questions: form.questions.filter((row) => !isBlankQuestion(row)),
-    steps: steps.length > 0 ? steps : form.steps.slice(0, 1),
-  };
+  // 空の確認を使う「この場合だけ」も消す（残すと、同じ id で足した次の確認に付く）。
+  const kept = form.questions.filter(isBlankQuestion).reduce((next, row) => removeQuestion(next, row.id), form);
+  const steps = kept.steps.filter((row) => !isBlankStep(row));
+  return { ...kept, steps: steps.length > 0 ? steps : kept.steps.slice(0, 1) };
 }
 
 /** 「この場合だけ」で選べる確認（質問と、名前のある選択肢）。 */

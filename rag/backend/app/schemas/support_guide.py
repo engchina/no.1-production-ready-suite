@@ -33,13 +33,9 @@ _TEXT = 2000
 SupportGuideStatus = Literal["active", "archived"]
 
 
-def same_text(left: str, right: str) -> bool:
-    """文字の形（NFKC・大小・空白）をそろえて同じか。"""
-
-    def key(value: str) -> str:
-        return "".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-    return key(left) == key(right)
+def text_key(value: str) -> str:
+    """文字の形（NFKC・大小・空白）をそろえた値。選択肢の重複と、答えの照合に使う。"""
+    return "".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
 class _Strict(BaseModel):
@@ -62,9 +58,8 @@ class SupportGuideQuestion(_Strict):
 
     @model_validator(mode="after")
     def _unique_options(self) -> SupportGuideQuestion:
-        # 答えの照合（same_text）と同じ基準で、見分けられない選択肢を断る。
-        labels = [option.label for option in self.options]
-        if any(same_text(a, b) for i, a in enumerate(labels) for b in labels[:i]):
+        # 答えの照合と同じ基準で、見分けられない選択肢を断る。
+        if len({text_key(option.label) for option in self.options}) != len(self.options):
             raise ValueError(f"確認「{self.question}」に同じ選択肢があります。")
         return self
 

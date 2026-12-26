@@ -16,6 +16,7 @@ import {
   referenceLocation,
   removeOption,
   removeQuestion,
+  withoutBlankRows,
 } from "./support-guide-form";
 
 const CONTENT: SupportGuideContent = {
@@ -77,6 +78,17 @@ describe("業務ガイドのフォーム", () => {
     expect(removeOption(form, "q1", "o1").steps[0].cases).toEqual([]);
     expect(removeQuestion(form, "q1").steps[0].cases).toEqual([]);
     expect(caseQuestions(removeQuestion(form, "q1"))).toEqual([]);
+  });
+
+  it("保存で除く空の確認は、「この場合だけ」と一緒に外す", () => {
+    const form = guideFormFromContent(CONTENT);
+    form.questions[0].question = "";
+    form.questions[0].options.forEach((option) => (option.label = ""));
+    const tidy = withoutBlankRows({ ...form, steps: [...form.steps, newStep(form.steps)] });
+    expect(tidy.questions).toEqual([]);
+    expect(tidy.steps).toHaveLength(form.steps.length);
+    expect(tidy.steps[0].cases).toEqual([]);
+    expect(withoutBlankRows(emptyGuideForm()).steps).toHaveLength(1);
   });
 });
 

@@ -24,7 +24,7 @@ from app.rag.support_guide_runtime import (
     GuideTriple,
     condition_id,
 )
-from app.schemas.support_guide import same_text
+from app.schemas.support_guide import text_key
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,7 @@ def _provided(
         text = provided.get(condition_id(guide_id, question.id), "").strip()
         if not text:
             continue
-        option = next((o for o in question.options if same_text(o.label, text)), None)
+        option = next((o for o in question.options if text_key(o.label) == text_key(text)), None)
         if option is None:
             free[question.id] = text
         else:
@@ -128,15 +128,16 @@ async def select_guide(
     settings: Settings,
     *,
     interactive: bool = False,
+    just_answered: bool = False,
 ) -> SelectedGuide:
     """質問に使う業務ガイドを選ぶ。
 
-    ``provided`` は確認の id → 答え。チャット（``interactive``）では直前の確認への答えなので、
+    ``provided`` は確認の id → 答え。``just_answered``（チャットで確認に答えた直後）なら、
     その確認を出したガイドを使い続ける。MCP などでは前の質問の答えの
     こともあるので、ガイドは質問で選び直す。
     """
     answered = {guide[0]: _provided(guide, provided) for guide in guides}
-    pinned = next((g for g in guides if interactive and any(answered[g[0]])), None)
+    pinned = next((g for g in guides if just_answered and any(answered[g[0]])), None)
     candidates = [pinned] if pinned is not None else list(guides)
     if not candidates:
         return SelectedGuide()

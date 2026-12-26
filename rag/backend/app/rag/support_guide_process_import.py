@@ -52,6 +52,7 @@ from app.schemas.support_guide import (
     SupportGuideProcessSheet,
     SupportGuideProcessWorkbookData,
     SupportGuideSheetRange,
+    text_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -528,10 +529,14 @@ def build_item(
     """LLM の応答を業務ガイドの下書きにする（id はここで付ける）。"""
     notes: list[str] = []
     questions: list[dict[str, Any]] = []
-    # 確認の番号 → (確認の id, 選択肢の表示名 → 選択肢の id)。
+    # 確認の番号 → (確認の id, 選択肢の表示名（text_key）→ 選択肢の id)。
     choices: dict[int, tuple[str, dict[str, str]]] = {}
     for number, question in enumerate(output.questions, start=1):
-        labels = _unique(label.strip()[:80] for label in question.options)
+        # 文字の形だけが違う選択肢は 1 つにまとめる（保存の検証と同じ基準）。
+        labels: dict[str, str] = {}
+        for label in question.options:
+            if text := label.strip()[:80]:
+                labels.setdefault(text_key(text), text)
         if (
             not question.question
             or not MIN_QUESTION_OPTIONS <= len(labels) <= MAX_QUESTION_OPTIONS
@@ -540,14 +545,14 @@ def build_item(
             notes.append(f"確認「{question.question}」は、選択肢の数が合わないため外しました。")
             continue
         question_id = f"q{len(questions) + 1}"
-        options = {label: f"{question_id}o{i}" for i, label in enumerate(labels, start=1)}
+        options = {key: f"{question_id}o{i}" for i, key in enumerate(labels, start=1)}
         choices[number] = (question_id, options)
         questions.append(
             {
                 "id": question_id,
                 "question": question.question[:200],
                 "options": [
-                    {"id": option_id, "label": label} for label, option_id in options.items()
+                    {"id": option_id, "label": labels[key]} for key, option_id in options.items()
                 ],
             }
         )
@@ -556,7 +561,7 @@ def build_item(
         cases = []
         for case in step.cases:
             question_id, options = choices.get(case.question_number, ("", {}))
-            option_id = options.get(case.option.strip()[:80])
+            option_id = options.get(text_key(case.option.strip()[:80]))
             if option_id is None:
                 notes.append(
                     f"手順 {index} の「この場合だけ」を読めませんでした。編集画面で選んでください。"

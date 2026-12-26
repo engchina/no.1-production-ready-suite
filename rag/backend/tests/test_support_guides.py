@@ -501,7 +501,6 @@ def test_try_draft_answers_with_the_draft_and_leaves_published_unchanged(
         f"{BASE}/{guide_id}/try", json={"query": "別の質問", "draft_revision": 2}
     ).json()["data"]
     assert unused["guide_used"] is False
-    # 別のガイドの手順の充足は、この下書きの手順として返さない。
 
 
 def test_try_draft_refuses_stale_broken_or_archived_drafts(
@@ -523,6 +522,13 @@ def test_try_draft_refuses_stale_broken_or_archived_drafts(
     refused = client.post(f"{BASE}/{broken_id}/try", json={"query": "権限", "draft_revision": 1})
     assert refused.status_code == 422
     assert refused.json()["error_messages"][0] == "次を直してから試してください。"
+
+    # 資料も公開と同じように確かめる。
+    step = {"id": "s1", "instruction": "操作する", "references": [{"document_id": "missing"}]}
+    unknown_id = client.post(BASE, json={"draft": guide(steps=[step])}).json()["data"]["guide_id"]
+    refused = client.post(f"{BASE}/{unknown_id}/try", json={"query": "権限", "draft_revision": 1})
+    assert refused.status_code == 422
+    assert any("文書が見つかりません。" in text for text in refused.json()["error_messages"])
 
     client.post(f"{BASE}/{guide_id}/archive")
     archived = client.post(f"{BASE}/{guide_id}/try", json={"query": "権限", "draft_revision": 1})

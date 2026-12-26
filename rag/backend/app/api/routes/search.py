@@ -361,6 +361,7 @@ async def _resolve_query_context(
     guide_context: Sequence[str] = (),
     interactive: bool = False,
     guide_selection: Mapping[str, Any] | None = None,
+    guide_just_answered: bool = False,
     guide_preview: GuidePreview | None = None,
     question_gate: QuestionGate | None = None,
     flow: AnswerFlow = EXPANDED_FLOW,
@@ -379,6 +380,7 @@ async def _resolve_query_context(
     業務ガイド（#1238）は ``guide_context``（チャットの前の発話）と質問で選ぶ。``interactive``
     （チャット）は送信の前に確認の質問を出すので、残った確認は場合ごとに分けて答える。
     ``guide_selection`` は、その確認の前に選んだガイド（#7229。モデルに選び直させない）。
+    ``guide_just_answered`` は、``conditions`` が直前の確認への答えか（前の質問の答えと分ける）。
 
     ``guide_preview``（下書きで試す。#1288）は、そのガイドの公開の版の代わりに下書きを、この
     1 回の回答の照合にだけ使う（保存・公開の版は変えない）。回答の記録に印を残す。
@@ -529,6 +531,7 @@ async def _resolve_query_context(
                         request.conditions,
                         settings,
                         interactive=interactive,
+                        just_answered=guide_just_answered,
                     )
             if guides_failed or selected.failed:
                 # 使えなかったことを回答の診断に残す（ガイドを使わずに答える。#1278）。

@@ -67,6 +67,21 @@ def _build(**output: Any) -> SupportGuideProcessItem:
 # ---- 資料名の解決 ---------------------------------------------------------------------------
 
 
+def test_options_that_differ_only_in_form_become_one() -> None:
+    """文字の形だけが違う選択肢は 1 つにまとめ、「この場合だけ」もその選択肢に付ける。"""
+    recorded = json.loads(RECORDED)
+    question = recorded["questions"][0]
+    first = question["options"][0]
+    question["options"].append(f" {first} ")
+    question["options"] += ["ＰＣ", "pc"]
+    recorded["steps"][0]["cases"] = [{"question_number": 1, "option": "PC"}]
+    item = build_item(_row(), GuideDraftOutput.model_validate(recorded), DOCUMENTS)
+    assert item.content is not None
+    labels = {option.label: option.id for option in item.content.questions[0].options}
+    assert "ＰＣ" in labels and "pc" not in labels
+    assert [case.option_id for case in item.content.steps[0].cases] == [labels["ＰＣ"]]
+
+
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
