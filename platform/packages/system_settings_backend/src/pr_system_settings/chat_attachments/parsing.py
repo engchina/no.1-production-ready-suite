@@ -32,6 +32,7 @@ import csv
 import hashlib
 import io
 import lzma
+import math
 import posixpath
 import re
 import struct
@@ -54,6 +55,7 @@ from .limits import (
     MAX_CELL_CHARACTERS,
     MAX_IMAGE_PIXELS,
     MAX_PDF_PAGES,
+    MAX_PREVIEW_PIXELS,
     MAX_SLIDES,
     MAX_TABLE_COLUMNS,
     MAX_TABLE_ROWS,
@@ -431,7 +433,7 @@ def _numbered_sections(items: Iterable[tuple[str, int, int | None, str]]) -> lis
     return sections
 
 
-def _decode_text(data: bytes) -> str:
+def decode_text(data: bytes) -> str:
     if data.startswith(b"\xef\xbb\xbf"):
         return data[3:].decode("utf-8", errors="replace")
     try:
@@ -449,7 +451,7 @@ _MARKDOWN_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 
 
 def _parse_text(file_name: str, data: bytes) -> ParsedAttachment:
-    text = _clean(_decode_text(data))
+    text = _clean(decode_text(data))
     if not text:
         return ParsedAttachment()
     headings: list[tuple[str, int, list[str]]] = []
@@ -589,7 +591,7 @@ def _table_warnings(budget: _TableBudget) -> list[str]:
 
 
 def _parse_csv(file_name: str, data: bytes) -> ParsedAttachment:
-    text = _decode_text(data)
+    text = decode_text(data)
     delimiter = "\t" if file_name.lower().endswith(".tsv") else ","
     if delimiter == ",":
         try:
@@ -968,6 +970,44 @@ def _visual_bytes(image: Image.Image) -> str:
     flat.paste(rgba, mask=alpha)
     buffer = io.BytesIO()
     flat.save(buffer, format="JPEG", quality=90, subsampling=0)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _open_pdf(file_name: str, data: bytes) -> Any:
+    """描くために PDF を開く（暗号化・壊れた PDF は `ChatAttachmentError`）。"""
+    pdfium = import_module("pypdfium2")  # 型の無い library
+    try:
+        document = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as exc:
+        raise _unreadable(
+            file_name, "パスワードが付いているか、壊れている可能性があります。"
+        ) from exc
+    # 入力欄の値も描く。
+    document.init_forms()
+    return document
+
+
+def pdf_page_sizes(file_name: str, data: bytes) -> list[tuple[float, float]]:
+    """PDF の頁の大きさ（pt。上限より 1 頁多くまで。多いことを呼び出し側が分かるように）。"""
+    document = _open_pdf(file_name, data)
+    count = min(len(document), MAX_PDF_PAGES + 1)
+    return [document.get_page_size(index) for index in range(count)]
+
+
+def pdf_page_image(file_name: str, data: bytes, page_number: int, dpi: int) -> str:
+    """PDF の 1 頁の画像（PNG の base64）。無い頁・描けない頁は `ChatAttachmentError`。"""
+    document = _open_pdf(file_name, data)
+    if page_number > len(document):
+        raise _unreadable(file_name, "ページがありません。")
+    try:
+        page = document[page_number - 1]
+        # 大きな図面でもメモリを使い切らないよう、画素数の上限に収める。
+        width, height = page.get_size()
+        scale = min(dpi / 72, math.sqrt(MAX_PREVIEW_PIXELS / max(1.0, width * height)))
+        buffer = io.BytesIO()
+        page.render(scale=scale).to_pil().save(buffer, format="PNG")
+    except _BROKEN_IMAGE_ERRORS as exc:
+        raise _unreadable(file_name, "このページを表示できません。") from exc
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 

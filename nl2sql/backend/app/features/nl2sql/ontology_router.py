@@ -58,6 +58,7 @@ from .models import (
     QueryResults,
     SchemaCatalog,
     SqlRequirementSpec,
+    TraceProgressData,
 )
 from .object_identity import (
     catalog_match_key,
@@ -174,6 +175,11 @@ from .sql_requirement import (
     unresolved_items,
 )
 from .structured_outputs import format_schema, strict_schema
+from .trace_spans import (
+    TraceSpanReadError,
+    chat_requirement_trace,
+    read_chat_requirement_trace,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -6754,18 +6760,40 @@ def create_query_session(
     assert_profile_access(http_request, request.profile_id)
     try:
         actor_user_uuid, actor_is_system_admin = _query_session_actor(http_request)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.create_session_idempotent,
-                request,
-                idempotency_key=idempotency_key,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                cancelled=client_disconnect_probe(http_request),
+        with (
+            chat_requirement_trace(request.client_job_id, owner_user_uuid=actor_user_uuid)
+            if request.client_job_id is not None
+            else contextlib.nullcontext()
+        ):
+            return ApiResponse(
+                data=_run_runtime_sync(
+                    ontology_runtime.create_session_idempotent,
+                    request,
+                    idempotency_key=idempotency_key,
+                    actor_user_uuid=actor_user_uuid,
+                    actor_is_system_admin=actor_is_system_admin,
+                    cancelled=client_disconnect_probe(http_request),
+                )
             )
-        )
     except Exception as exc:
         _raise_domain_error(exc)
+
+
+@router.get(
+    "/query-sessions/{client_job_id}/progress",
+    response_model=ApiResponse[TraceProgressData],
+)
+def get_query_session_progress(
+    client_job_id: UUID, http_request: Request
+) -> ApiResponse[TraceProgressData]:
+    """作成の応答を待つ間の処理の経過（チャットの確認。ID は作成の要求の `client_job_id`）。"""
+    actor_user_uuid, _is_system_admin = _query_session_actor(http_request)
+    try:
+        return ApiResponse(
+            data=read_chat_requirement_trace(client_job_id, viewer_user_uuid=actor_user_uuid)
+        )
+    except TraceSpanReadError as exc:
+        raise HTTPException(status_code=503, detail="処理の経過を読み込めません。") from exc
 
 
 @router.get(

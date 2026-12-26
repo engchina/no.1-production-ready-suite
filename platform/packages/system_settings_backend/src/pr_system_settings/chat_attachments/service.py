@@ -269,7 +269,9 @@ class ChatAttachmentService:
 
     # ---- 見え方 ----
 
-    def _visible(self, principal: AttachmentPrincipal, attachment_id: str) -> ChatAttachmentRecord:
+    def visible_record(
+        self, principal: AttachmentPrincipal, attachment_id: str
+    ) -> ChatAttachmentRecord:
         record = self.store.get(attachment_id)
         if (
             record is None
@@ -374,7 +376,7 @@ class ChatAttachmentService:
         )
 
     def delete(self, principal: AttachmentPrincipal, attachment_id: str) -> None:
-        self._visible(principal, attachment_id)
+        self.visible_record(principal, attachment_id)
         self.store.delete(attachment_id)
 
     def delete_conversation(self, conversation_id: str) -> int:
@@ -400,7 +402,7 @@ class ChatAttachmentService:
         self._require_enabled()
         self.purge_expired()
         unique_ids = list(dict.fromkeys(attachment_ids))
-        records = [self._visible(principal, attachment_id) for attachment_id in unique_ids]
+        records = [self.visible_record(principal, attachment_id) for attachment_id in unique_ids]
         for record in records:
             if record.conversation_id and record.conversation_id != conversation_id:
                 raise ChatAttachmentError(
@@ -551,7 +553,7 @@ class ChatAttachmentService:
         records = self.conversation_records(conversation_id) if conversation_id else []
         known = {record.attachment_id for record in records}
         records.extend(
-            self._visible(principal, attachment_id)
+            self.visible_record(principal, attachment_id)
             for attachment_id in dict.fromkeys(attachment_ids)
             if attachment_id not in known
         )

@@ -39,6 +39,7 @@ from pr_system_settings.chat_attachments.guard import AttachmentGuard
 from pr_system_settings.chat_attachments.models import ParsedAttachment, ParsedSheet
 from pr_system_settings.guardrails import GuardrailInspection
 from test_nl2sql_job_runtime import _FakeEnterpriseAiClient, _repository, _request, _worker
+from trace_span_fake import FakeTraceSpanDb
 
 from app.features.nl2sql import chat_attachments
 from app.features.nl2sql import service as service_module
@@ -771,3 +772,63 @@ def test_attachment_router_returns_the_conversation_owner(
     with pytest.raises(HTTPException) as hidden:
         chat_attachments_router._conversation_owner(admin, "hidden")
     assert hidden.value.status_code == 404
+
+
+def test_confirmation_progress_is_readable_while_the_answer_is_pending(
+    service: ChatAttachmentService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回答前の確認の応答を待つ間に、画像を読んだ数を本人だけが読める（別の process からも）。"""
+    from app.features.nl2sql.ontology_models import ClarificationMode
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
+    from app.features.nl2sql.trace_spans import (
+        chat_requirement_trace,
+        install_trace_span_store,
+        read_chat_requirement_trace,
+        reset_trace_span_store,
+    )
+
+    spans = install_trace_span_store(FakeTraceSpanDb().connect, start=False)
+    question_id = uuid4()
+    seen: list[dict[str, Any]] = []
+
+    def reading(viewer: str) -> list[dict[str, Any]]:
+        spans.writer.flush()
+        progress = read_chat_requirement_trace(question_id, viewer_user_uuid=viewer)
+        events = [event.model_dump() for event in progress.events]
+        return [event for event in events if event.get("kind") == "attachment_images"]
+
+    async def read(_data: bytes, _media_type: str, _prompt: str) -> str:
+        seen.extend(reading("user-1"))
+        return "画像の頁の合成の文"
+
+    monkeypatch.setattr(service, "_image_reader", read)
+    monkeypatch.setattr(service, "_image_model_id", lambda: "vision-a")
+    item = asyncio.run(
+        service.upload(_Principal("user-1", True), file_name="a.pdf", data=_scanned_pdf(2))
+    )
+    runtime = OntologyApiRuntime(
+        legacy_service=_worker(_repository(), _Client("X")), store=InMemoryOntologyStore()
+    )
+    try:
+        with chat_requirement_trace(question_id, owner_user_uuid="user-1"):
+            runtime._requirement_attachments(
+                QuerySessionApiCreate(
+                    question="質問",
+                    profile_id="profile-a",
+                    chat=True,
+                    engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
+                    clarification_mode=ClarificationMode.GUIDED,
+                    attachment_ids=[item.attachment_id],
+                    client_job_id=question_id,
+                ),
+                actor_user_uuid="user-1",
+                actor_is_system_admin=True,
+            )
+        assert seen and all(event["status"] == "running" for event in seen)
+        assert seen[0]["params"]["total"] == 2
+        [finished] = reading("user-1")
+        assert (finished["status"], finished["params"]) == ("done", {"done": 2, "total": 2})
+        assert reading("user-2") == []
+    finally:
+        reset_trace_span_store()
