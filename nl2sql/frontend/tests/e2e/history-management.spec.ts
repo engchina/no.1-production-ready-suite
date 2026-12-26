@@ -416,7 +416,7 @@ test("実行の詳細はチャットの往復だけ「会話を開く」を出�
   await expect(openChat).toHaveText("会話を開く");
   // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
   await expect(openChat).toHaveAccessibleName("会話を開く（この実行のチャット）");
-  await expect(openChat).toHaveAttribute("href", /\/chat\?profile_id=finance&conversation_id=conversation-finance-1$/);
+  await expect(openChat).toHaveAttribute("href", /\/chat\?profile_id=finance&conversation_id=conversation-finance-1&job_id=history-new$/);
   await expect(page.getByRole("button", { name: "この質問で再実行" })).toHaveCount(0);
 
   // チャットの実行に「SQL 生成で開く」は出さない（どちらか 1 つ。#3309）。
