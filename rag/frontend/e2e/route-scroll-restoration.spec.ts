@@ -42,7 +42,7 @@ async function mockApi(page: Page) {
             object_storage_namespace: "mytenancynamespace",
             object_storage_bucket: "rag-originals",
             readiness: "ok",
-            max_upload_bytes: 209715200,
+            max_upload_bytes: 104857600,
             config_source: "runtime",
           },
           error_messages: [],

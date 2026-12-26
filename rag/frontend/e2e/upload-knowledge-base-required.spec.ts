@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./fixtures/test";
+import { mockUploadPolicy } from "./_upload-policy";
 
 import {
   apiEnvelope,
@@ -32,6 +33,7 @@ const KNOWLEDGE_BASES = [
 async function mockUploadPage(page: Page) {
   const uploads: { body: string; csrf: string | null }[] = [];
   await mockDatabaseReady(page);
+  await mockUploadPolicy(page);
   await page.route("**/api/settings/upload-storage", (route) =>
     route.fulfill({
       json: apiEnvelope({
@@ -42,7 +44,7 @@ async function mockUploadPage(page: Page) {
         object_storage_region: null,
         readiness: "ready",
         source: "runtime",
-        max_upload_bytes: 209715200,
+        max_upload_bytes: 104857600,
       }),
     })
   );

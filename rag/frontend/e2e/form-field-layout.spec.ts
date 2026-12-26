@@ -636,7 +636,7 @@ async function mockUpload(page: Page) {
         object_storage_region: null,
         readiness: "ready",
         source: "runtime",
-        max_upload_bytes: 200 * 1024 * 1024,
+        max_upload_bytes: 100 * 1024 * 1024,
       }),
     })
   );
