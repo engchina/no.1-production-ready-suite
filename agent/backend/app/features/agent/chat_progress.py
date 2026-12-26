@@ -26,7 +26,8 @@ process の書き手（`trace_spans`）が表に書く。Run には表に入れ�
   終わった区間として記録する（`record_span`）。待っている間は、見出しの状態と承認・確認の
   カードで示す。
 - 回答前の確認のツールの呼び出しそのものは span にしない（利用者の答えを返すだけ。待ちの span が
-  表す）。
+  表す）。手順の一覧のツール（`task_steps_write`。#7266）も、一覧そのものを処理の経過の上に出す
+  ので span にしない（`UNTRACED_TOOLS`）。
 """
 
 from __future__ import annotations
@@ -45,6 +46,8 @@ from pr_backend_core.observability.call_details import call_content, call_input
 from pr_backend_core.observability.call_policy import capture_call_content
 from pr_backend_core.observability.trace_store import StoredTraceSpan, trace_progress_events
 from pr_backend_core.observability.tracing import SpanDisplay, SpanUpdate
+
+from app.features.agent.task_steps import TASK_STEPS_TOOL
 
 # `sandbox_run`（`sandbox.SANDBOX_RUN_TOOL`。import すると循環するので名前だけを持つ）。
 SANDBOX_RUN = "sandbox_run"
@@ -67,6 +70,8 @@ CONFIRMATION_WAIT_SPAN = "agent.confirmation_wait"
 EXECUTE_TOOL_SPAN = "gen_ai.execute_tool"
 # 回答前の確認のツール（span にしない）。
 CONFIRMATION_TOOL = "ask_user_confirmation"
+# 処理の経過の行（span）にしないツール（それぞれ別の表示が表す）。
+UNTRACED_TOOLS = frozenset({CONFIRMATION_TOOL, TASK_STEPS_TOOL})
 # 承認を待つツール名をつなぐ記号（画面の補足にそのまま出す）。
 TOOL_NAME_SEPARATOR = "、"
 # Run に渡したツールの表示名（function tool の名前 → MCP の `title`）を残す metadata の key。
@@ -436,6 +441,7 @@ __all__ = [
     "KIND_TOOL",
     "RUN_STEP_PARAM",
     "TOOL_TITLES_METADATA_KEY",
+    "UNTRACED_TOOLS",
     "approval_rounds",
     "approval_wait_display",
     "confirmation_wait_display",

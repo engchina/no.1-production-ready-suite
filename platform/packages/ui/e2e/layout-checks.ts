@@ -1257,7 +1257,8 @@ export async function findNarrowTableViolations(page: EvaluatePage): Promise<Nar
     if (window.matchMedia("(min-width: 48rem)").matches) return [];
     const results: { table: string; problem: "overflow" | "cell-outside"; px: number }[] = [];
     for (const scroller of Array.from(document.querySelectorAll<HTMLElement>('[data-narrow-layout="collapse"]'))) {
-      if (!scroller.checkVisibility()) continue;
+      // 閉じた SideSheet は画面の外に残る（inert）。利用者に見えないので数えない（#7235）。
+      if (scroller.closest('[role="dialog"][inert]') || !scroller.checkVisibility()) continue;
       const table = scroller.querySelector("table");
       if (!table) continue;
       const name =

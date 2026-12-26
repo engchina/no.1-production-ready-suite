@@ -187,6 +187,9 @@ export {
   type ModelSettingsTestStatus,
   type ModelSettingsTestTargetType,
   type ModelSettingsUpdatePayload,
+  type ModelUsagesData,
+  type ModelUsageSwitchPayload,
+  type ModelUsageSwitchResult,
 } from "./model/types";
 
 // データベース設定（#108）

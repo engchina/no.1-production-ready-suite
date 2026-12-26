@@ -37,6 +37,7 @@ from app.features.agent.evaluation import (
 from app.features.agent.evaluation_aids import EVALUATION_AIDS
 from app.features.agent.run_budget import RUN_BUDGET_METADATA_KEY
 from app.features.agent.runtime import RunEventType, RunState
+from app.features.agent.task_steps import is_work_call
 from app.features.agent.tools import MCP_TOOL_SEPARATOR
 
 RAG_TOOL_NAMES = frozenset({"rag_search", "rag_chat"})
@@ -90,7 +91,9 @@ def _metrics(job: EvaluationJob, get_run: Callable[[str], RunState | None]) -> d
     runs = [run for run_id in _run_ids(job) if (run := get_run(run_id)) is not None]
     model_calls = [float(calls) for run in runs if (calls := _model_calls(run)) is not None]
     tokens = [float(run.usage.total_tokens) for run in runs if run.usage is not None]
-    tools = [[step.tool_call.name for step in run.steps if step.tool_call] for run in runs]
+    tools = [
+        [step.tool_call.name for step in run.steps if is_work_call(step.tool_call)] for run in runs
+    ]
     activity: Counter[str] = Counter()
     active_runs: Counter[str] = Counter()
     for run in runs:

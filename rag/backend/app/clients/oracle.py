@@ -4893,6 +4893,36 @@ class OracleClient:
             update_fields=update_fields,
         )
 
+    async def list_profile_answer_models(self) -> list[tuple[str, str, str]]:
+        """回答モデルを選んでいる検索・回答プロファイルの（ID・名前・モデル）。編集できるものだけ。"""
+        stored = await self._list_search_answer_profiles_with_oracle(
+            status=SearchAnswerProfileStatus.ACTIVE, query=None, limit=None, offset=0
+        )
+        return [
+            (view.id, view.name, model_id)
+            for view in stored
+            if (model_id := parse_search_answer_profile_config(view.profile_config).answer_model_id)
+        ]
+
+    async def switch_profile_answer_model(
+        self, search_answer_profile_id: str, *, from_model_id: str, to_model_id: str
+    ) -> SearchAnswerProfileDetail:
+        """回答モデルだけを切り替える（#7235）。同時に保存されたほかの設定は変えない。"""
+
+        def edit(config: SearchAnswerProfileConfig) -> SearchAnswerProfileConfig:
+            if config.answer_model_id != from_model_id:
+                raise ValueError("回答モデルは、ほかの操作で変更されています。")
+            return config.model_copy(update={"answer_model_id": to_model_id})
+
+        return await self._update_search_answer_profile_with_oracle(
+            search_answer_profile_id=search_answer_profile_id,
+            name=None,
+            description=None,
+            config=None,
+            update_fields={"config"},
+            edit_config=edit,
+        )
+
     async def archive_search_answer_profile(
         self, search_answer_profile_id: str
     ) -> SearchAnswerProfileDetail:
@@ -9384,8 +9414,12 @@ class OracleClient:
         description: str | None,
         config: SearchAnswerProfileConfig | None,
         update_fields: set[str] | None,
+        edit_config: Callable[[SearchAnswerProfileConfig], SearchAnswerProfileConfig] | None = None,
     ) -> SearchAnswerProfileDetail:
-        """Oracle search answer profile table を更新する。"""
+        """Oracle search answer profile table を更新する。
+
+        `edit_config` は、行の lock の中で読んだ今の設定から保存する設定を作る（一部だけの変更）。
+        """
         fields = update_fields or {
             field_name
             for field_name, value in {
@@ -9419,6 +9453,10 @@ class OracleClient:
             if existing.status != SearchAnswerProfileStatus.ACTIVE:
                 # アーカイブ済みは編集・保存しない（画面の読み取り専用と同じ。#961）。
                 raise ValueError(ARCHIVED_SEARCH_ANSWER_PROFILE_UPDATE_MESSAGE)
+            if edit_config is not None:
+                requested_config = edit_config(
+                    parse_search_answer_profile_config(existing.profile_config)
+                )
             is_default = existing.name.casefold() == DEFAULT_SEARCH_ANSWER_PROFILE_NAME.casefold()
             if is_default and "name" in fields:
                 raise ValueError("DEFAULT 検索・回答プロファイルの名前は変更できません。")

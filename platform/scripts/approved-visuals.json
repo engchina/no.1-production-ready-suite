@@ -76,11 +76,7 @@
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "c1b364f804e7e7d9437d42f1082931a81c9b51ffcaca24e23164148519349550",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "3b77c4476b0fa424cdde816036e182005cd574f9ae76699547bcd88c2ac381d4",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "117d70160985516e21e5106f25e658994ccade78b6dc07caabe256c26d777d3d",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "a3eb88a042e6233ac6515a7a09d8c342e8717cd029dfdef68f269b8fd81df4cf",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "e5ce1c7ad887b7accf07ff72224f4bb2d15ca9cb08d36ede528be3eecd5a65e0",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "8d9cb2fb3584e836e35592a1755f2c3fe90c207a322ccc7648010f00791e95ba",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "8f7179b25bb0db3b8f1f46cf423730269776b38425269198976cd600c574066d",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "0dbd75b9b0571f3c0b88e6722223130305f33e72023dc057802fae56108decc0"
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "a3eb88a042e6233ac6515a7a09d8c342e8717cd029dfdef68f269b8fd81df4cf"
     }
   },
   {
@@ -143,6 +139,17 @@
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "a5dbec45ea3ce70d5bf86977e3e4869aa59872f4756e7e90b34cc248ce42ba5b",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "af52faa453bfa79121d2d0d612697cd84c58a5fa031fba2f95c880d8f55791d8",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "d501e0cc930b572056ab344f091ec787f8e8b356c6b31cf57e34872b3fdb1a78"
+    }
+  },
+  {
+    "issue": 7271,
+    "date": "2026-12-27",
+    "scope": "RAG のチャットの入力欄の上に「分類」のボタンを足す（明暗。desktop・mobile）",
+    "files": {
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "692876112ea596576c8b660d93a8aca9e559caf75f8dcbce0e75f6c4e0874e34",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "961d6948962b5dbb4015af9977d93a1683b90a995fff21c998ddfc86049802b9",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "ae0e0796e5a8a9cd842318c2b105eddaf8b0305034088f88c6324e1ceead94d1",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "e649c0832ca0a0f3e64085cb35b0649231beceb8dea878af495ea77cb1a4c13e"
     }
   }
 ]

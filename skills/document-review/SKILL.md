@@ -5,7 +5,7 @@ compatibility: "Production Ready Agent の業務 Agent（組み込みの実行�
 license: MIT
 metadata:
   production-ready-display-name: "資料レビュー"
-  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image"
+  production-ready-mcp-tools: "control-plane:chat_attachment_list control-plane:chat_attachment_read_section control-plane:chat_attachment_read_rows control-plane:chat_attachment_view_image control-plane:task_steps_write"
   production-ready-tags: "review document"
 ---
 添付された資料を観点に沿って読み、直した方がよい所を、位置・理由・改善案つきで示す。
@@ -18,6 +18,7 @@ metadata:
   2. 添付されたチェックリスト・基準・手本。各項目を、1 つの観点にする。
   3. どちらも無ければ、次の 5 つ: 誤り（計算・名前・日付・参照先の間違い）、抜け（目的から見て要るのに書かれていない内容）、矛盾（資料の中で食い違う記述）、あいまいさ（読む人によって意味が変わる記述・担当や期限の無い指示）、分かりにくさ（構成・用語・長い文）。
 - 資料の目的と読む人を、資料の記述から読み取る。読み取れなければ、想定した目的を回答に書く。
+- `task_steps_write` の手順は、資料を読む、指摘を選んで確かめるなどに分ける。観点を 1 つに絞った短い確認では並べない。
 
 ## Step 2: 資料を初めから終わりまで読む
 

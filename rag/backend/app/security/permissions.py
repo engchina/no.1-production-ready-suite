@@ -727,6 +727,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/graph-policy"): _any(MENU_SETTINGS_GRAPH_BUILD),
     ("PATCH", "/settings/model"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
+    # 使っている所の名前と切り替えは、処理の中でプロファイルの管理の権限も確かめる（#7235）。
+    ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
+    ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("POST", "/settings/database/wallet"): _any(MENU_SETTINGS_DATABASE),
