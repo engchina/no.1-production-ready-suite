@@ -29,7 +29,7 @@ Blocked = Literal[
     "DOCUMENT_LIMIT",
     "CONCURRENCY_LIMIT",
 ]
-# 構築に足りないもの。運用設定の「Graph の構築」と同じ値を使う（#7223）。
+# 構築に足りないもの。設定画面の「Graph の構築」と同じ値を使う（#7223）。
 MissingRequirement = Literal[
     "DATABASE_UNAVAILABLE",
     "MISSING_PROPERTY_GRAPH_PRIVILEGE",

@@ -107,7 +107,7 @@ def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
 def missing(
     ready: Prerequisites, generation_model: str, embedding_model: str
 ) -> list[MissingRequirement]:
-    """構築に足りないもの。運用設定と、ナレッジベースの「構築」が同じ理由を出す（#7223）。"""
+    """構築に足りないもの。設定画面と、ナレッジベースの「構築」が同じ理由を出す（#7223）。"""
     reasons: list[MissingRequirement] = []
     if not ready.packages:
         reasons.append("DATABASE_UNAVAILABLE")

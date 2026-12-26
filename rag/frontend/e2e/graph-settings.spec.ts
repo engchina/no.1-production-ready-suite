@@ -91,13 +91,14 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
   // 対象の確認は「構築」のタブを開くたびに送るので、利用者の操作とは分けて数える。
   const estimates: unknown[] = [];
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { state, error: 0, reason: "", revision: 3, missing: [] as string[], estimate: {} as Record<string, unknown> };
+  const scenario = { state, error: 0, reason: "", revision: 3, missing: [] as string[], delay: 0, estimate: {} as Record<string, unknown> };
   await page.route("**/api/knowledge-bases/kb-a/graph/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/graph/")[1];
     const ok = (data: unknown) => route.fulfill({ json: apiEnvelope(data) });
     if (path === "estimates") estimates.push(req.postDataJSON());
     else if (req.method() === "POST") calls.push({ path, body: req.postDataJSON() });
+    if (path === "estimates" && scenario.delay) await new Promise((resolve) => setTimeout(resolve, scenario.delay));
     if (path === "estimates") return ok({
       document_count: scenario.reason === "DOCUMENT_LIMIT" ? 1001 : 3, max_documents: 1000,
       ready_count: scenario.reason === "INCOMPLETE" ? 2 : scenario.reason === "DOCUMENT_LIMIT" ? 1001 : 3, blocked_document_ids: [],
@@ -425,7 +426,6 @@ test("構築できないときは足りないものと直し方を分けて出�
   const { root, scenario, build, start } = await setupActions(page);
   Object.assign(scenario, { reason: "WORKER_UNAVAILABLE", missing: ["MISSING_CREDENTIAL"] });
   await build.click();
-  const refresh = root.getByRole("button", { name: "構築対象の最新情報を取得" });
   await expect(root.getByText("足りないものがあるため、Graph を構築できません。")).toBeVisible();
   await expect(root.getByText("運用設定の「Graph Credential」で認証情報を作成してください。")).toBeVisible();
   await expect(root.getByRole("link", { name: "Graph Credential を開く" })).toHaveAttribute("href", "/settings/graph-credential");
@@ -433,12 +433,18 @@ test("構築できないときは足りないものと直し方を分けて出�
   for (const text of ["model-extract-a", "model-embed-b", "12,345 文字"]) await expect(root.getByText(text, { exact: true })).toBeVisible();
   await expect(root.getByText("不明", { exact: true })).toHaveCount(0);
   await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription(/「Graph Credential」で認証情報を作成してください。/);
   await expectNoPageOverflow(page);
   // 設定が無いモデルだけを「未設定」とし、直す画面へ進める。
   Object.assign(scenario, { missing: ["MISSING_MODEL"], estimate: { extraction_model: null, embedding_model: null, input_characters: 0 } });
-  await refresh.click();
+  // 取り直しの間に回るのは、押した「再試行」だけ。
+  scenario.delay = 800;
+  await root.getByRole("button", { name: "再試行" }).click();
+  await expect(root.locator("svg.animate-spin:visible")).toHaveCount(1);
+  await expect(root.getByRole("button", { name: "構築対象の最新情報を取得" })).toBeDisabled();
   await expect(root.getByText("未設定", { exact: true })).toHaveCount(2);
   await expect(root.getByText("0 文字", { exact: true })).toBeVisible();
+  await expect(root.getByText("取込・検索・回答設定の「Graph の構築」で抽出モデルを設定してください。")).toBeVisible();
   await expect(root.getByRole("link", { name: "Graph の構築を開く" })).toHaveAttribute("href", "/settings/graph-build");
   await expect(root.getByRole("link", { name: "モデル設定を開く" })).toHaveAttribute("href", "/settings/model");
   await expectNoPageOverflow(page);
@@ -448,7 +454,8 @@ test("設定画面を開けない担当者には、足りないものの依頼�
   const { root, scenario, build } = await setupActions(page, "QUEUED", "build");
   Object.assign(scenario, { reason: "WORKER_UNAVAILABLE", missing: ["MISSING_CREDENTIAL", "MISSING_MODEL"], estimate: { extraction_model: null } });
   await build.click();
-  await expect(root.getByText(/^システム管理者に連絡して、/)).toHaveCount(2);
+  await expect(root.getByText(/^システム管理者に連絡して、運用設定の「Graph Credential」/)).toBeVisible();
+  await expect(root.getByText(/^システム管理者に連絡して、取込・検索・回答設定の「Graph の構築」/)).toBeVisible();
   await expect(root.getByRole("link", { name: /を開く$/ })).toHaveCount(0);
 });
 
