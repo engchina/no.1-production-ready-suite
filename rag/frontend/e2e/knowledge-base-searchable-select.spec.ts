@@ -11,6 +11,7 @@ import {
   openSearchableMultiSelect,
   searchableMultiSelectTrigger,
 } from "./_helpers";
+import { mockUploadPolicy } from "./_upload-policy";
 
 // ナレッジベースが数百件でも、検索して選べる（#578）。
 // - 200 件以下は全件を 1 回で読み、画面側で絞り込む。
@@ -485,6 +486,8 @@ async function mockDocuments(page: Page): Promise<string[]> {
 }
 
 async function mockUploadPage(page: Page) {
+  // mockDocuments の広い受け口が upload-policy にも一覧の形で答えるので、後から上書きする。
+  await mockUploadPolicy(page);
   await page.route("**/api/settings/upload-storage", (route) =>
     route.fulfill({
       json: apiEnvelope({
