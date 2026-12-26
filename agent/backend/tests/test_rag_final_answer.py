@@ -30,6 +30,7 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.features.agent.skills import (
+    DOCUMENT_REVIEW_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     AgentSkillDefinition,
     FinalAnswerTool,
@@ -86,6 +87,8 @@ def test_final_answer_tools_skip_when_another_skill_uses_tools(skills: None) -> 
     モデルが回答をほかのツールの結果と合わせる（調べた内容をファイルにする。#5867）。"""
     assert final_answer_tool_names([FINAL_SKILL, MARKDOWN_CREATE_SKILL_ID], ORIGINS) == frozenset()
     assert final_answer_tool_names([MARKDOWN_CREATE_SKILL_ID, FINAL_SKILL], ORIGINS) == frozenset()
+    # 添付を読んでモデルが指摘をまとめる資料レビューも同じ（#7265）。
+    assert final_answer_tool_names([FINAL_SKILL, DOCUMENT_REVIEW_SKILL_ID], ORIGINS) == frozenset()
     # ツールを使わないスキル（指示だけ）と、回答のツールを宣言したスキル同士はそのまま返す。
     skill_registry.upsert_custom(
         AgentSkillDefinition(id=TEXT_SKILL, name=TEXT_SKILL, instructions="丁寧に書く。")

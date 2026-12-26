@@ -121,6 +121,9 @@ from app.features.agent.report_preview import (
 from app.features.agent.run_budget import RUN_BUDGET_METADATA_KEY
 from app.features.agent.run_claim import RunClaim
 from app.features.agent.skills import (
+    COMMAND_RUN_SKILL_ID,
+    DEEP_RESEARCH_SKILL_ID,
+    DOCUMENT_REVIEW_SKILL_ID,
     DOCX_CREATE_SKILL_ID,
     MARKDOWN_CREATE_SKILL_ID,
     PDF_CREATE_SKILL_ID,
@@ -6762,9 +6765,11 @@ RAG_SEARCH_AGENT_ID = "rag-search"
 RAG_SEARCH_DATA_AGENT_ID = "rag-search-data"
 DATA_QUERY_AGENT_ID = "data-query"
 FILE_CREATE_AGENT_ID = "file-create"
-# 組み込みの業務 Agent（#1573・#5342・#5837）。削除できず、保存済みの snapshot に無ければ
+RESEARCH_ANALYSIS_AGENT_ID = "research-analysis"
+# 組み込みの業務 Agent（#1573・#5342・#5837・#7265）。削除できず、保存済みの snapshot に無ければ
 # 読み込みで足す。既定の Agent（default。RAG チャット＋データ）が先頭（一覧は作成日時の順）。
-# 調べるスキルとファイルを作るスキルの組み合わせは組み込みにせず、利用者がスキルを選んで作る。
+# 調べるスキルとファイルを作るスキルの組み合わせは「調査・分析アシスタント」だけを組み込みにし、
+# ほかは利用者がスキルを選んで作る。
 BUILTIN_AGENT_IDS: tuple[str, ...] = (
     DEFAULT_AGENT_ID,
     RAG_CHAT_AGENT_ID,
@@ -6772,6 +6777,7 @@ BUILTIN_AGENT_IDS: tuple[str, ...] = (
     RAG_SEARCH_DATA_AGENT_ID,
     DATA_QUERY_AGENT_ID,
     FILE_CREATE_AGENT_ID,
+    RESEARCH_ANALYSIS_AGENT_ID,
 )
 # ファイルを作るスキル（#5837・#5867・#7197・#7198。Excel・Word・PowerPoint・Markdown・PDF。
 # Control Plane のツールだけを使う）。どの形式で作るかはモデルが選ぶ（コードで振り分けない）。
@@ -6884,7 +6890,9 @@ def _builtin_agents() -> list[AgentProfile]:
     RAG だけの Agent は RAG の回答をそのまま返し（スキルの宣言）、データつきの Agent はモデルが
     RAG の回答と業務データの値を合わせる。回答の書き方は RAG の検索・回答プロファイルが決める。
     ファイル作成アシスタント（#5837・#5867）はファイルを作るスキルだけを持つ（内容は会話と添付から。
-    MCP 接続を使わない）。データの範囲はどれも空（利用者が使えるすべてのプロファイルから選ぶ）。
+    MCP 接続を使わない）。調査・分析アシスタント（#7265）は、資料の調査・添付のレビュー・計算・
+    ファイルの作成を 1 つの依頼で続けられるように、そのスキルをまとめて持つ。
+    データの範囲はどれも空（利用者が使えるすべてのプロファイルから選ぶ）。
     """
     return [
         AgentProfile(
@@ -6957,6 +6965,31 @@ def _builtin_agents() -> list[AgentProfile]:
                 "- ファイルにする内容が足りないときは、利用者に確かめる。"
             ),
             skill_ids=list(_FILE_CREATE_SKILL_IDS),
+            source="builtin",
+        ),
+        AgentProfile(
+            id=RESEARCH_ANALYSIS_AGENT_ID,
+            name="調査・分析アシスタント",
+            description=(
+                "社内の資料を問いに分けて繰り返し調べ、添付した資料を観点に沿ってレビューし、"
+                "結果を Word・Excel などのファイルにもする業務 Agent。業務データの照会はしない。"
+            ),
+            instructions=(
+                "## Step 1: 依頼に合う手順を選ぶ\n"
+                "依頼を読み、使うスキルの手順を決める。\n"
+                "- 社内の資料を調べる依頼は、深い調査の手順で答える。\n"
+                "- 添付した資料の誤り・抜け・改善案を求める依頼は、資料レビューの手順で答える。\n"
+                "- 計算・集計は、コマンドの実行で求める。\n"
+                "- 1 つの依頼に複数の作業があれば、前の結果を使う順に進め、最後に 1 つの回答に"
+                "まとめる。\n"
+                "- ファイルは、利用者が求めたときだけ作る。"
+            ),
+            skill_ids=[
+                DEEP_RESEARCH_SKILL_ID,
+                DOCUMENT_REVIEW_SKILL_ID,
+                COMMAND_RUN_SKILL_ID,
+                *_FILE_CREATE_SKILL_IDS,
+            ],
             source="builtin",
         ),
     ]
