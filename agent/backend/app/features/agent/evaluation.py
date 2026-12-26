@@ -2030,7 +2030,7 @@ def tool_selection_correct(case: EvaluationCase, tool_calls: list[str]) -> bool 
 def _tool_calls(*runs: RunState) -> list[str]:
     """呼んだ（呼ぼうとした）ツール（問い返しの往復の Run を通して、最初に呼んだ順）。
 
-    手順の一覧の更新（#7266）は作業ではないので入れない。
+    手順の一覧（#7266）は作業ではないので入れない。
     """
     names = [
         step.tool_call.name for run in runs for step in run.steps if is_work_call(step.tool_call)

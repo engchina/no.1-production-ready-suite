@@ -868,12 +868,6 @@ const agentJa = {
   "chat.progress.respond.idle": "回答の作成",
   // 業務 Agent が書いた手順の一覧（#7266）。
   "chat.taskSteps.label": "手順",
-  "chat.taskSteps.summary": "手順（{completed} / {total} 完了）",
-  "chat.taskSteps.status.pending": "未着手",
-  "chat.taskSteps.status.in_progress": "実行中",
-  "chat.taskSteps.status.completed": "完了",
-  "chat.taskSteps.status.cancelled": "取りやめ",
-  "chat.taskSteps.status.unfinished": "未完了",
   "chat.approval.title": "ツールの実行に承認が必要です",
   "chat.approval.message": "{tool} を実行します。内容を確かめて判断してください。",
   "chat.approval.approve": "承認して実行",

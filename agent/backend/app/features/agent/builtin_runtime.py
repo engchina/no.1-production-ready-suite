@@ -2103,7 +2103,7 @@ class _ToolRecorder:
         async with self.barrier.enter(contract, call_id) as ready:
             result = await self._invoke_after_wait(name, arguments, call_id, ready=ready)
             if name == TASK_STEPS_TOOL:
-                # 手順の一覧の更新は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
+                # 手順の一覧は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
                 self.barrier.succeeded(call_id)
             return result
 

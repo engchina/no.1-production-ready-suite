@@ -2968,7 +2968,7 @@ _SET_FULL_DETAIL = (
 def _run_tool_names(run: RunState) -> list[str]:
     """Run が呼んだ（呼ぼうとした）ツールの名前（重複を除いた呼んだ順。上限は評価ケースと同じ）。
 
-    手順の一覧の更新（#7266）は、期待するツールにしない。
+    手順の一覧（#7266）は、期待するツールにしない。
     """
     names = [step.tool_call.name for step in run.steps if is_work_call(step.tool_call)]
     return list(dict.fromkeys(names))[:EVALUATION_EXPECTED_TOOLS_MAX]

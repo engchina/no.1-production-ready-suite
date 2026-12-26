@@ -55,7 +55,7 @@ NL2SQL の SQL 生成）を、元の画面に質問と条件を入れて開く�
 
 回答カードの上に独立して置く、backend の処理の段階の表示。3 製品（RAG・NL2SQL・Agent）のチャット、検索・SQL 生成と実行履歴で、共有の `RunProgressCard` の枠・配色・余白を使う（#4884）。`ChatAnswer` の `progress` に渡すと、進度と回答は同じ往復の中で上下に並び、枠が入れ子にならない。見出しに状態・ステップ数・経過時間をまとめ、展開した時間線の上の行に、左に見出し「処理の段階」、右に「軌跡を調べる」を置く（軌跡の調査の見出しと「経過に戻る」と同じ形・位置。#5360）、「処理の詳細」は時間線の末尾に置く。ライト・ダークの配色は `Card` の共有トークンに従う。
 
-業務 Agent が書いた手順の一覧（Agent の `TaskSteps`。#7266）は、`ChatAnswer` の `progress` の中で `ChatProgress` の上に、実行の詳細では `RunTimelineSection` の上に置く。枠は `RunProgressCard`、開閉は `Disclosure`、行は `RunStepSummary`（この用途のために export。`spin={false}`・`showBars={false}`）を使い、独自の行・色・アイコンを作らない。開閉の既定は `ChatProgress` と同じ。実行が終わったのに終わっていない手順は「未完了」にする。
+業務 Agent が書いた手順の一覧（Agent の `TaskSteps`。#7266）は、`ChatAnswer` の `progress` の中で `ChatProgress` の上に、実行の詳細では `RunTimelineSection` の上に置く。枠は `RunProgressCard`、開閉は `Disclosure`、中身は番号つきの一覧（`ol`）で、字の大きさと行の間は `ChatProgress` の段とそろえる。開閉の既定は `ChatProgress` と同じ。手順の状態・件数・状態のアイコンは出さない（進みは `ChatProgress` が示す）。
 
 ### 段階の形（3 製品共通の契約）
 

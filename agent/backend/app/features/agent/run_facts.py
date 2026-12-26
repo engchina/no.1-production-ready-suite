@@ -148,7 +148,7 @@ def run_answer_basis(run: RunState) -> str | None:
 def run_tool_failures(run: RunState) -> int:
     """失敗した呼出しと、呼出し前に停止した必須 MCP 接続の取得失敗。
 
-    手順の一覧の更新（#7266）の引数の誤りは、回答の質に関わらないので数えない。
+    手順の一覧（#7266）の引数の誤りは、回答の質に関わらないので数えない。
     """
     discovery_failed = any(
         event.type == RunEventType.RUNTIME_FAILED

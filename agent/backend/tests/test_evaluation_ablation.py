@@ -328,10 +328,10 @@ def test_model_call_comparison_does_not_require_complete_token_usage(
         usage=RunUsage(requests=2, input_tokens=10, output_tokens=20, total_tokens=30)
         if legacy
         else None,
-        # 手順の一覧の更新は、ツールの呼び出しに数えない（#7266）。
+        # 手順の一覧は、ツールの呼び出しに数えない（#7266）。
         steps=[
             RunStep(run_id="run-known-calls", tool_call=ToolCall(name=name, arguments={}))
-            for name in ("task_steps_update", "rag__rag_search")
+            for name in ("task_steps_write", "rag__rag_search")
         ],
     )
     report = ablation_report(job, [], lambda _: run)
