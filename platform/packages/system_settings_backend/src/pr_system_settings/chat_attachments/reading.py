@@ -65,6 +65,8 @@ class AttachmentUnit:
     sheet_name: str | None = None
     row_start: int | None = None
     row_end: int | None = None
+    # Excel の元のセルの範囲（出典の表示に使う。CSV は None）。
+    cell_range: str | None = None
 
     def shown(self) -> list[str]:
         """モデルに渡り得る文（安全チェックの対象。見出し・シート名は出典の表示に使う）。"""
@@ -154,15 +156,25 @@ def attachment_units(
         for index, piece in enumerate(_split(section.text, UNIT_CHARACTERS), start=1)
     ]
     for sheet_index, sheet in enumerate(content.sheets if with_sheets else (), start=1):
+        # 表の全部を渡したかを、読む側が確かめられるようにする（途中で切れた表の全体の数は不明）。
+        total = "" if sheet.truncated else f"全 {len(sheet.rows)} 行のうち "
         for index, (start, end, text) in enumerate(_row_groups(sheet), start=1):
+            # Excel は元のシートの行とセルの範囲で示す（文の中の「行 N」は、表の中の番号）。
+            located = (sheet.locations or [])[start - 1 : end]
             units.append(
                 AttachmentUnit(
                     record=record,
                     unit_id=f"t{sheet_index}.{index}",
-                    text=f"シート「{sheet.sheet}」\n{text}",
+                    text=f"シート「{sheet.sheet}」（{total}{start}〜{end} 行目）\n{text}",
                     sheet_name=sheet.sheet,
-                    row_start=start,
-                    row_end=end,
+                    row_start=located[0].row_start if located else start,
+                    row_end=located[-1].row_end if located else end,
+                    cell_range=(
+                        f"{located[0].cell_range.split(':')[0]}"
+                        f":{located[-1].cell_range.split(':')[-1]}"
+                        if located
+                        else None
+                    ),
                 )
             )
     return units

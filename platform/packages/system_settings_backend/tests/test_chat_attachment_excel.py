@@ -19,10 +19,12 @@ from openpyxl.worksheet.worksheet import Worksheet
 from pr_system_settings.chat_attachments import ChatAttachmentService, InMemoryChatAttachmentStore
 from pr_system_settings.chat_attachments.models import (
     EXCEL_PARSER_VERSION,
+    ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
 )
 from pr_system_settings.chat_attachments.parsing import FORM_COLUMNS, parse_document
+from pr_system_settings.chat_attachments.reading import attachment_units
 from pr_system_settings.chat_attachments.service import WARNING_EXCEL_REPARSE_FAILED
 
 
@@ -114,6 +116,18 @@ def test_title_rows_and_multiple_tables_are_separated() -> None:
     assert "表の説明の行" in section.text
     assert section.sheet == first.sheet
     assert section.location is not None and section.location.row_start == 1
+
+
+def test_row_units_point_to_the_original_cells() -> None:
+    """根拠の場所は、表の中の番号ではなく元のシートの行とセルの範囲（#7123）。"""
+    record = ChatAttachmentRecord.model_construct(attachment_id="a", file_name="tables.xlsx")
+    units = attachment_units(record, parse_document("tables.xlsx", _titled_tables_bytes(), "excel"))
+    [first, _second] = [unit for unit in units if unit.sheet_name]
+    assert (first.row_start, first.row_end, first.cell_range) == (4, 5, "A4:C5")
+    assert "（全 2 行のうち 1〜2 行目）" in first.text
+
+    [row] = attachment_units(record, parse_document("a.csv", b"v\n1\n", "csv"))
+    assert (row.row_start, row.row_end, row.cell_range) == (1, 1, None)
 
 
 def test_note_rows_below_a_table_are_a_section_not_a_table() -> None:

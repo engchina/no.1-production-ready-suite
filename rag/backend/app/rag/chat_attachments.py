@@ -96,6 +96,8 @@ def attachment_chunk(unit: AttachmentUnit, score: float) -> RetrievedChunk:
         metadata["sheet_name"] = unit.sheet_name
         metadata["row_start"] = unit.row_start
         metadata["row_end"] = unit.row_end
+        if unit.cell_range:
+            metadata["cell_range"] = unit.cell_range
     return RetrievedChunk(
         document_id=f"{ATTACHMENT_DOCUMENT_PREFIX}{record.attachment_id}",
         chunk_id=f"{ATTACHMENT_DOCUMENT_PREFIX}{record.attachment_id}:{unit.unit_id}",
