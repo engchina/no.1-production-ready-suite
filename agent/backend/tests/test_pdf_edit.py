@@ -19,9 +19,12 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     FloatObject,
     NameObject,
+    NullObject,
+    NumberObject,
     StreamObject,
     TextStringObject,
 )
@@ -127,22 +130,171 @@ def test_rotation_adds_to_the_current_direction_only_on_the_chosen_pages() -> No
     assert _pages(edited.files[0].data) == [(1, 0), (2, 90), (3, 180)]
 
 
-def test_links_survive_when_a_part_of_the_pages_is_rotated() -> None:
-    """目次から後ろのページへのリンクが、途中のページを回しても残る。"""
-    writer = numbered_pdf(4)
-    for target in (2, 3):
-        writer.add_annotation(0, Link(rect=(10, 10, 50, 50), target_page_index=target))
+def _linked(start: int, *, named: str = "") -> bytes:
+    """目次（1 ページ目）から 3 ページ目へのリンクとしおり、4 ページ目から目次へのリンクがある PDF。
 
-    edited = _edit(
-        [save(writer)],
-        _file(_part(0, [[1, 1]]), _part(0, [[4, 4]], 90), _part(0, [[3, 3]])),
+    `named` があれば、3 ページ目への行き先をその名前で書く。
+    """
+    writer = numbered_pdf(4, start=start)
+    writer.add_annotation(0, Link(rect=(10, 10, 50, 50), url="https://example.com"))
+    writer.add_annotation(3, Link(rect=(10, 10, 50, 50), target_page_index=0))
+    target: Any = ArrayObject([writer.pages[2].indirect_reference, NameObject("/Fit")])
+    if named:
+        writer.add_named_destination(named, 2)
+        target = TextStringObject(named)
+    action = DictionaryObject({NameObject("/S"): NameObject("/GoTo"), NameObject("/D"): target})
+    link = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Link"),
+            NameObject("/Rect"): ArrayObject(FloatObject(v) for v in (10, 60, 50, 90)),
+            NameObject("/A"): action,
+        }
     )
+    annotations: Any = writer.pages[0]["/Annots"]
+    annotations.append(writer._add_object(link))
+    bookmark: Any = writer.add_outline_item(title="chapter", page_number=2).get_object()
+    bookmark.pop("/Dest", None)
+    bookmark[NameObject("/A")] = action
+    return save(writer)
 
-    reader = PdfReader(io.BytesIO(edited.files[0].data))
-    links: Any = reader.pages[0]["/Annots"]
-    targets = [link.get_object()["/Dest"][0].get_object() for link in links]
-    assert [round(float(page["/MediaBox"][2])) - 100 for page in targets] == [3, 4]
-    assert _pages(edited.files[0].data) == [(1, 0), (4, 90), (3, 0)]
+
+def _jumps(data: bytes) -> tuple[list[tuple[int, int]], list[int], int]:
+    """文書の中のリンク（出るページと行き先のページの位置）・しおりの行き先・Web のリンクの数。"""
+    reader = PdfReader(io.BytesIO(data))
+    places = {
+        page.indirect_reference.idnum: index
+        for index, page in enumerate(reader.pages)
+        if page.indirect_reference is not None
+    }
+    links, web = [], 0
+    for index, page in enumerate(reader.pages):
+        annotations: Any = page.get("/Annots", [])
+        for item in annotations:
+            annotation = item.get_object()
+            if "/Dest" in annotation:
+                links.append((index, places[annotation["/Dest"][0].idnum]))
+            else:
+                web += annotation["/A"]["/S"] == "/URI"
+    outline: Any = reader.outline
+    return links, [reader.get_destination_page_number(item) or 0 for item in outline], web
+
+
+@pytest.mark.parametrize("named", ["", "section.1"], ids=["page", "named"])
+@pytest.mark.parametrize(
+    ("parts", "links", "outline", "web"),
+    [
+        # 途中のページを回す。
+        (
+            [_part(0, [[1, 2]]), _part(0, [[3, 3]], 90), _part(0, [[4, 4]])],
+            [(0, 2), (3, 0)],
+            [2],
+            1,
+        ),
+        # 並べ替える。
+        ([_part(0, [[4, 4], [3, 3], [1, 1]])], [(0, 2), (2, 1)], [1], 1),
+        # 間に別のファイルを挟む。
+        ([_part(0, [[1, 2]]), _part(2), _part(0, [[3, 4]])], [(0, 3), (4, 0)], [3], 1),
+        # 同じファイルを 2 部。
+        ([_part(0), _part(0)], [(0, 2), (3, 0), (4, 6), (7, 4)], [2, 6], 2),
+        # 2 回目の回に行き先が無ければ、最初のページ。
+        ([_part(0, [[1, 1], [1, 3]])], [(0, 3), (1, 3)], [3], 2),
+        # 同じ名前の行き先を持つ、別のファイル。
+        ([_part(0), _part(1)], [(0, 2), (3, 0), (4, 6), (7, 4)], [2, 6], 2),
+        # 行き先のページが無い。
+        ([_part(0, [[1, 2]])], [], [], 1),
+    ],
+    ids=["rotated", "reordered", "between", "twice", "first-copy", "two-files", "no-target"],
+)
+def test_links_and_bookmarks_go_to_the_moved_page(
+    named: str,
+    parts: list[dict[str, Any]],
+    links: list[tuple[int, int]],
+    outline: list[int],
+    web: int,
+) -> None:
+    sources = [_linked(1, named=named), _linked(11, named=named), save(numbered_pdf(1, start=50))]
+    data = _edit(sources, _file(*parts)).files[0].data
+    assert _jumps(data) == (links, outline, web)
+
+
+@pytest.mark.parametrize(
+    ("target", "kept"),
+    [
+        (ArrayObject([NullObject(), NameObject("/Fit")]), False),
+        (ArrayObject([NumberObject(99), NameObject("/Fit")]), False),
+        (ArrayObject(), False),
+        (NullObject(), False),
+        (TextStringObject("missing"), False),
+        (ByteStringObject(b"\xe6\xa5\xad"), True),
+    ],
+    ids=["null-page", "no-page", "empty", "null", "missing-name", "byte-name"],
+)
+def test_broken_or_byte_destinations(target: Any, kept: bool) -> None:
+    """切れた行き先は、そのリンクとしおりだけを外す。バイト列の名前は、名前として引く。"""
+    writer = numbered_pdf(2)
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {
+            NameObject("/Dests"): DictionaryObject(
+                {
+                    NameObject("/Names"): ArrayObject(
+                        [
+                            ByteStringObject(b"\xe6\xa5\xad"),
+                            ArrayObject([writer.pages[1].indirect_reference, NameObject("/Fit")]),
+                        ]
+                    )
+                }
+            )
+        }
+    )
+    action = DictionaryObject({NameObject("/S"): NameObject("/GoTo"), NameObject("/D"): target})
+    annotations = ArrayObject()
+    for name, value in (("/Dest", target), ("/A", action)):
+        annotations.append(
+            writer._add_object(
+                DictionaryObject(
+                    {
+                        NameObject("/Subtype"): NameObject("/Link"),
+                        NameObject("/Rect"): ArrayObject(FloatObject(v) for v in (1, 1, 9, 9)),
+                        NameObject(name): value,
+                    }
+                )
+            )
+        )
+    writer.pages[0][NameObject("/Annots")] = annotations
+    bookmark: Any = writer.add_outline_item(title="chapter", page_number=1).get_object()
+    bookmark.pop("/A", None)
+    bookmark[NameObject("/Dest")] = target
+    data = _edit([save(writer)], _file(_part())).files[0].data
+    links, outline, _ = _jumps(data)
+    assert links == ([(0, 1), (0, 1)] if kept else [])
+    assert outline == ([1] if kept else [])
+
+
+def test_links_do_not_bring_removed_pages() -> None:
+    """リンクの注釈が取り除いたページを指していても、そのページの内容は入らない。"""
+    writer = PdfWriter(clone_from=io.BytesIO(_linked(1)))
+    secret = StreamObject()
+    secret.set_data(b"% removed-page-content")
+    writer.pages[1][NameObject("/Contents")] = writer._add_object(secret)
+    annotations: Any = writer.pages[0]["/Annots"]
+    annotations[-1].get_object()[NameObject("/Popup")] = writer._add_object(
+        DictionaryObject({NameObject("/P"): writer.pages[1].indirect_reference})
+    )
+    data = _edit([save(writer)], _file(_part(0, [[1, 1], [3, 3]]))).files[0].data
+    assert _jumps(data)[0] == [(0, 1)]
+    streams = [
+        item.get_data()
+        for item in PdfWriter(clone_from=io.BytesIO(data))._objects
+        if isinstance(item, StreamObject)
+    ]
+    assert not any(b"removed-page-content" in stream for stream in streams)
+
+
+def test_links_do_not_leak_between_split_files() -> None:
+    """分けたファイルごとに、その中に行き先があるリンクだけが残る。"""
+    edited = _edit([_linked(1)], _file(_part(0, [[1, 1], [3, 4], [1, 1]]), split_every=2))
+    assert [_jumps(file.data)[0] for file in edited.files] == [[(0, 1)], [(0, 1)]]
 
 
 def test_fields_with_the_same_name_keep_their_values() -> None:

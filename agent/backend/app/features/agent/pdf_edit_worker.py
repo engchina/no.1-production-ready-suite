@@ -31,6 +31,7 @@ from pypdf.generic import (
     DictionaryObject,
     FloatObject,
     NameObject,
+    NullObject,
     NumberObject,
     StreamObject,
 )
@@ -71,11 +72,116 @@ def _is_signed(reader: PdfReader) -> bool:
     )
 
 
+# 文書の中のリンク（注釈・行き先のページの番号・表示のしかた）。
+_Link = tuple[DictionaryObject, int, list[Any]]
+
+# リンクの注釈から写す項目。ほかは、ページやほかの注釈を指して、取り除いたページまで写しうる。
+_LINK_KEYS = [
+    "/Type",
+    "/Subtype",
+    "/Rect",
+    "/QuadPoints",
+    "/Border",
+    "/BS",
+    "/C",
+    "/H",
+    "/F",
+    "/Contents",
+    "/NM",
+    "/M",
+    "/AP",
+    "/AS",
+    "/OC",
+]
+
+
+class _Destinations:
+    """文書の中の行き先（リンクとしおり）を、名前ではなくページで読む。
+
+    `append` に任せると、一緒に写さなかったページへのリンクが消え、別のファイルに同じ名前の
+    行き先があるとそちらへ飛ぶ。
+    """
+
+    def __init__(self, reader: PdfReader) -> None:
+        self._reader = reader
+        self._named = reader.named_destinations
+        self._numbers = {
+            page.indirect_reference.idnum: number
+            for number, page in enumerate(reader.pages)
+            if page.indirect_reference is not None
+        }
+
+    @staticmethod
+    def _internal(node: DictionaryObject) -> Any:
+        """文書の中の行き先（書かれたまま）。Web などへのリンクは None。"""
+        if "/Dest" in node:
+            return node["/Dest"]
+        action = node.get("/A", NullObject()).get_object()
+        if isinstance(action, DictionaryObject) and action.get("/S") == "/GoTo":
+            return action["/D"] if "/D" in action else NullObject()
+        return None
+
+    def _resolve(self, value: Any) -> tuple[int, list[Any]] | None:
+        if isinstance(value, (str, bytes)):
+            named = self._named.get(str(value))
+            value = named.dest_array if named is not None else None
+        elif isinstance(value, DictionaryObject):
+            value = value.get("/D", NullObject()).get_object()
+        if not isinstance(value, ArrayObject) or not value:
+            return None
+        page = value[0]
+        if isinstance(page, int):
+            number = int(page) if 0 <= page < len(self._reader.pages) else None
+        else:
+            # ファイルに直接書かれた null などは、この属性を持たない。
+            reference = getattr(page, "indirect_reference", None)
+            number = self._numbers.get(reference.idnum) if reference is not None else None
+        return None if number is None else (number, list(value[1:]))
+
+    def take_links(self) -> dict[int, list[_Link]]:
+        """文書の中のリンクをページから外して返す（並べ終えてから `_add_links` が付ける）。"""
+        links: dict[int, list[_Link]] = {}
+        for number, page in enumerate(self._reader.pages):
+            annotations = page.get("/Annots", NullObject()).get_object()
+            if not isinstance(annotations, ArrayObject):
+                continue
+            rest = ArrayObject()
+            for item in annotations:
+                annotation = item.get_object()
+                target = None
+                if isinstance(annotation, DictionaryObject) and (
+                    annotation.get("/Subtype") == "/Link"
+                ):
+                    target = self._internal(annotation)
+                if target is None:
+                    rest.append(item)
+                elif (found := self._resolve(target)) is not None:
+                    links.setdefault(number, []).append((annotation, *found))
+            page[NameObject("/Annots")] = rest
+        return links
+
+    def fix_outline(self, items: Sequence[Any] | None = None) -> None:
+        """しおりの行き先を、名前ではなくページで書く。"""
+        for item in self._reader.outline if items is None else items:
+            if isinstance(item, list):
+                self.fix_outline(item)
+                continue
+            node = item.node
+            if node is None or (target := self._internal(node)) is None:
+                continue
+            for name in ("/A", "/Dest"):
+                node.pop(name, None)
+            if (found := self._resolve(target)) is not None:
+                page = self._reader.pages[found[0]].indirect_reference
+                node[NameObject("/Dest")] = ArrayObject([page, *found[1]])
+
+
 class _Sources:
     def __init__(self, paths: Sequence[Path]) -> None:
         self.readers: list[PdfReader] = []
         self.counts: list[int] = []
         self.signed: list[int] = []
+        self.links: list[dict[int, list[_Link]]] = []
         names: set[str] = set()
         for index, path in enumerate(paths):
             with _reading(index):
@@ -92,6 +198,9 @@ class _Sources:
                 if fields & names:
                     reader.add_form_topname(f"file{index + 1}")
                 names |= fields
+                destinations = _Destinations(reader)
+                self.links.append(destinations.take_links())
+                destinations.fix_outline()
             self.readers.append(reader)
             self.counts.append(count)
 
@@ -257,14 +366,47 @@ def _copy_layers(writer: PdfWriter, reader: PdfReader) -> None:
         merged["/D"].setdefault(NameObject(name), ArrayObject()).extend(values)
 
 
+def _add_links(writer: PdfWriter, steps: Sequence[_Step], sources: _Sources) -> None:
+    """文書の中のリンクを、できた PDF のページにつなぐ（行き先のページが無いものは付けない）。
+
+    同じページが何度も出るときは、同じ回のページへつなぐ（2 部目のリンクは 2 部目のページへ）。
+    """
+    places: dict[tuple[int, int], list[int]] = {}
+    turns: list[int] = []
+    for index, step in enumerate(steps):
+        same = places.setdefault(step[:2], [])
+        turns.append(len(same))
+        same.append(index)
+    for (source, number, _, _), turn, page in zip(steps, turns, writer.pages, strict=True):
+        for annotation, target, view in sources.links[source].get(number, ()):
+            found = places.get((source, target))
+            if found is None:
+                continue
+            place = found[turn] if turn < len(found) else found[0]
+            link = DictionaryObject(
+                {
+                    NameObject(name): value.clone(writer)
+                    for name, value in annotation.items()
+                    if name in _LINK_KEYS
+                }
+            )
+            link[NameObject("/P")] = page.indirect_reference
+            link[NameObject("/Dest")] = ArrayObject(
+                [writer.pages[place].indirect_reference, *(item.clone(writer) for item in view)]
+            )
+            if "/Annots" not in page:
+                page[NameObject("/Annots")] = ArrayObject()
+            annotations: Any = page["/Annots"]
+            annotations.append(writer._add_object(link))
+
+
 def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | None) -> PdfWriter:
     writer = PdfWriter()
     start = 0
     while start < len(steps):
         source = steps[start][0]
         pages: list[int] = []
-        # 同じファイルの続くページはまとめて写す（分けて写すと、文書の中のリンクが切れる）。
-        # 同じページの 2 回目は、別のページとして写す。
+        # 続くページをまとめて写す（同じページの 2 回目は、別のページとして写す）。
         for other, page, _, _ in steps[start:]:
             if other != source or page in pages:
                 break
@@ -276,6 +418,7 @@ def _build(steps: Sequence[_Step], sources: _Sources, watermark: _Watermark | No
                     written = writer.pages[index]
                     written[NameObject("/Rotate")] = NumberObject((written.rotation + rotate) % 360)
         start += len(pages)
+    _add_links(writer, steps, sources)
     for source in dict.fromkeys(step[0] for step in steps):
         with _reading(source):
             _copy_layers(writer, sources.readers[source])
