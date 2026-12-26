@@ -284,13 +284,8 @@ async function mockSettingsAndFeedback(page: Page) {
           ],
           execution: {
             outcome: "success",
-            search_mode: "hybrid",
             elapsed_ms: 842,
-            retrieved_count: 20,
-            reranked_count: 5,
             citation_count: 1,
-            guardrail_codes: [],
-            config_fingerprint: "9f3a57a3d91bdaf0",
           },
         }),
       });

@@ -85,28 +85,6 @@ function seedRuns(mockApi: MockApi, count: number) {
   }
 }
 
-function seedAuditRecords(mockApi: MockApi, count: number) {
-  for (let index = 1; index <= count; index += 1) {
-    mockApi.state.auditRecords.push({
-      run_id: `run-${index}`,
-      run_goal: `監査の対象 ${String(index).padStart(3, "0")}`,
-      run_status: "completed",
-      run_created_at: MOCK_NOW,
-      step_id: `step-${index}`,
-      tool_name: "echo",
-      status: "completed",
-      approval_status: null,
-      policy_decision: "allow",
-      permission_level: "read",
-      guardrail_warnings: [],
-      duration_ms: 10,
-      trace_id: `trace-${index}`,
-      artifact_ids: [],
-      error_code: null,
-    });
-  }
-}
-
 /** 表の中の縦スクロール領域が、表示行数ぶんの高さで止まり、中でスクロールできること。 */
 async function expectScrollsInsideTable(page: Page, regionName: string, visibleRows: number) {
   const region = page.getByRole("region", { name: regionName });
@@ -234,75 +212,6 @@ for (const viewport of VIEWPORTS) {
       await refetched;
       await expect(pager).toContainText("101–200 / 204 件");
       await expect(pager).toContainText("2 / 3 ページ");
-    });
-
-    test("監査: API の offset でページを送り、読み込み中は表の形の Skeleton を出す", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 205);
-      const release = await holdResponses(page, "**/api/audit/tool-calls?**");
-      await page.goto("/audit");
-      const loading = page.getByTestId("query-loading");
-      await expect(loading).toContainText("監査記録を読み込んでいます");
-      await expect(loading.locator('[data-skeleton="table"]')).toBeVisible();
-      release();
-
-      const pager = page.getByTestId("audit-pagination");
-      await expect(pager).toContainText("1–100 / 205 件");
-      await expect.poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("limit")).toBe("100");
-      await expectScrollsInsideTable(page, "監査レコード。スクロールできます。", viewport.visibleRows);
-
-      await pager.getByRole("button", { name: "次へ" }).click();
-      await expect(pager).toContainText("101–200 / 205 件");
-      await expect
-        .poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("offset"))
-        .toBe("100");
-      await expect(page.getByText("監査の対象 101")).toBeVisible();
-
-      // ページも作業状態に残る。
-      await page.reload();
-      await expect(pager).toContainText("101–200 / 205 件");
-      await expectNoHorizontalOverflow(page);
-    });
-
-    test("監査: 「フィルター適用」と「最新情報を取得」は押した側だけが回り、ページの切り替えではどちらも回さない（#819）", async ({ page, mockApi }) => {
-      seedAuditRecords(mockApi, 205);
-      await page.goto("/audit");
-      const pager = page.getByTestId("audit-pagination");
-      await expect(pager).toContainText("1–100 / 205 件");
-      const apply = page.getByRole("button", { name: "フィルター適用", exact: true });
-      const refresh = page.getByRole("button", { name: "最新情報を取得" });
-
-      // フィルター適用: フィルター適用だけが回り、最新情報を取得は押せないだけ。
-      let release = await holdResponses(page, "**/api/audit/tool-calls?**");
-      await apply.click();
-      await expect(apply).toHaveAttribute("aria-busy", "true");
-      await expect(refresh).toBeDisabled();
-      await expect(refresh).not.toHaveAttribute("aria-busy", /.*/);
-      release();
-      await expect(apply).not.toHaveAttribute("aria-busy", /.*/);
-
-      // ページの切り替え（前のページを出したままの取り直し）では、どちらも回さない。
-      release = await holdResponses(page, "**/api/audit/tool-calls?**");
-      const nextPageRequested = page.waitForRequest(
-        (request) =>
-          new URL(request.url()).pathname === "/api/audit/tool-calls" &&
-          new URL(request.url()).searchParams.get("offset") === "100"
-      );
-      await pager.getByRole("button", { name: "次へ" }).click();
-      await nextPageRequested;
-      await expect(apply).not.toHaveAttribute("aria-busy", /.*/);
-      await expect(refresh).not.toHaveAttribute("aria-busy", /.*/);
-      release();
-      await expect(pager).toContainText("101–200 / 205 件");
-
-      // 最新情報を取得: 最新情報を取得だけが回り、フィルター適用は押せないだけ。
-      release = await holdResponses(page, "**/api/audit/tool-calls?**");
-      await refresh.click();
-      await expect(refresh).toHaveAttribute("aria-busy", "true");
-      await expect(apply).toBeDisabled();
-      await expect(apply).not.toHaveAttribute("aria-busy", /.*/);
-      release();
-      await expect(refresh).not.toHaveAttribute("aria-busy", /.*/);
-      await expectNoHorizontalOverflow(page);
     });
   });
 }

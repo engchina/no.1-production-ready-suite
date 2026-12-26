@@ -779,13 +779,8 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
     [t("feedback.list.model"), detail.model ?? "—"],
     [t("feedback.list.trace"), detail.trace_id],
     [t("feedback.detail.outcome"), detail.execution.outcome ?? "—"],
-    [t("feedback.detail.searchMode"), detail.execution.search_mode ?? "—"],
     [t("feedback.detail.elapsed"), detail.execution.elapsed_ms == null ? "—" : t("feedback.detail.elapsedValue", { count: Math.round(detail.execution.elapsed_ms) })],
-    [t("feedback.detail.retrieved"), numberOrDash(detail.execution.retrieved_count)],
-    [t("feedback.detail.reranked"), numberOrDash(detail.execution.reranked_count)],
     [t("feedback.detail.citationCount"), numberOrDash(detail.execution.citation_count)],
-    [t("feedback.detail.guardrail"), detail.execution.guardrail_codes.join(" / ") || "—"],
-    [t("feedback.detail.fingerprint"), detail.execution.config_fingerprint ?? "—"],
   ];
   return (
     <div id="feedback-panel-execution" role="tabpanel" aria-labelledby="feedback-tab-execution" className="space-y-4">

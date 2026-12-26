@@ -74,7 +74,6 @@ from app.clients.oracle import (
     oracle_evaluation_job_schema_sql,
     oracle_feedback_details_schema_sql,
     oracle_feedback_schema_sql,
-    oracle_ingestion_audit_schema_sql,
     oracle_ingestion_job_schema_sql,
     oracle_ingestion_segment_schema_sql,
     oracle_knowledge_base_schema_sql,
@@ -82,7 +81,6 @@ from app.clients.oracle import (
     oracle_role_access_schema_sql,
     oracle_search_answer_profile_knowledge_schema_sql,
     oracle_search_answer_profile_schema_sql,
-    oracle_search_audit_schema_sql,
     oracle_vector_index_create_sql,
     oracle_vector_schema_sql,
 )
@@ -387,16 +385,6 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="native_search_scopes",
             table_name="rag_native_search_scopes",
             sql=native_hybrid_scope_objects_sql(),
-        ),
-        OracleSchemaSection(
-            name="search_audit",
-            table_name="rag_search_audit",
-            sql=oracle_search_audit_schema_sql(),
-        ),
-        OracleSchemaSection(
-            name="ingestion_audit",
-            table_name="rag_ingestion_audit",
-            sql=oracle_ingestion_audit_schema_sql(),
         ),
         OracleSchemaSection(
             name="document_extraction_revisions",
@@ -1652,6 +1640,23 @@ END;
             sql=unpublish_archived_guides_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261226_7232_retire_rag_audit_tables",
+            table_name="rag_search_audit",
+            sql=drop_tables_sql(RETIRED_AUDIT_TABLES),
+            destructive_note=(
+                "RAG だけの古い監査の表 2 つ（"
+                + "・".join(RETIRED_AUDIT_TABLES)
+                + "）を行ごと削除します。消えるのは、検索と取り込みの計測の記録（日時・結果・件数・"
+                "処理時間・エラーの種類など。質問や文書の本文は入っていません）です。"
+                "3 製品共通の「監査ログ」へは移しません。"
+                "計測値は今後もアプリケーションのログに出ます。"
+                "文書・会話・実行履歴・フィードバックは変えません。記録を残す必要があれば、適用前に"
+                "この 2 つの表を export してください。削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -1746,6 +1751,23 @@ RETIRED_STRUCTURE_INDEX_TABLES: tuple[str, ...] = (
 RETIRED_WIKI_LINK_TABLES: tuple[str, ...] = ("RAG_WIKI_LINKS", "RAG_WIKI_LINK_DOCUMENTS")
 
 
+# 検索・取込の監査の表（#7232 で廃止。計測は構造化ログだけに出す）。
+RETIRED_AUDIT_TABLES: tuple[str, ...] = ("RAG_SEARCH_AUDIT", "RAG_INGESTION_AUDIT")
+
+
+def drop_tables_sql(tables: Sequence[str]) -> str:
+    """廃止した表を索引・制約ごと消す。表が無い環境でも適用できる（冪等）。"""
+    names = ", ".join(f"'{name}'" for name in tables)
+    return f"""BEGIN
+    FOR retired IN (
+        SELECT table_name FROM user_tables WHERE table_name IN ({names})
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
+    END LOOP;
+END;
+/"""
+
+
 # Graph の型の提案と試し抽出の表（#6998 で廃止）。
 RETIRED_GRAPH_TRIAL_TABLES: tuple[str, ...] = (
     "RAG_KB_GRAPH_TRIAL_EVENTS",
@@ -1814,15 +1836,7 @@ END;
 
 def retire_wiki_links_sql() -> str:
     """文書をまたぐ関連の判定の表を消す（#5784）。表が無い環境でも適用できる（冪等）。"""
-    names = ", ".join(f"'{name}'" for name in RETIRED_WIKI_LINK_TABLES)
-    return f"""BEGIN
-    FOR retired IN (
-        SELECT table_name FROM user_tables WHERE table_name IN ({names})
-    ) LOOP
-        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
-    END LOOP;
-END;
-/"""
+    return drop_tables_sql(RETIRED_WIKI_LINK_TABLES)
 
 
 def retired_wiki_link_schema_sql(*, include_progress: bool = True) -> str:
@@ -1883,15 +1897,7 @@ CREATE INDEX rag_wiki_link_queue_idx ON rag_wiki_link_documents(status,lease_unt
 
 def retire_structure_index_sql() -> str:
     """文書構造索引の表を索引・制約ごと消す（#5511）。表が無い環境でも適用できる（冪等）。"""
-    names = ", ".join(f"'{name}'" for name in RETIRED_STRUCTURE_INDEX_TABLES)
-    return f"""BEGIN
-    FOR retired IN (
-        SELECT table_name FROM user_tables WHERE table_name IN ({names})
-    ) LOOP
-        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
-    END LOOP;
-END;
-/"""
+    return drop_tables_sql(RETIRED_STRUCTURE_INDEX_TABLES)
 
 
 def chunk_embeddings_migration_sql() -> str:

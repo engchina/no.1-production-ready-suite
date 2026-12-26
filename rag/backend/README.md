@@ -151,7 +151,7 @@ checks は `oci_common`、`enterprise_ai`、`genai`、`oracle`、`object_storage
 
 ## Oracle AI Database schema
 
-`app.rag.oracle_schema` は production 初期化用の DDL artifact と監査 manifest を生成します。`oracle_document_schema_sql()` は文書メタデータ、`oracle_vector_schema_sql()` は `VECTOR(1536, FLOAT32)` の chunk/vector table、`oracle_search_audit_schema_sql()` / `oracle_ingestion_audit_schema_sql()` は検索・取込の監査 table を生成します。
+`app.rag.oracle_schema` は production 初期化用の DDL artifact と監査 manifest を生成します。`oracle_document_schema_sql()` は文書メタデータ、`oracle_vector_schema_sql()` は `VECTOR(1536, FLOAT32)` の chunk/vector table を生成します。
 
 ```bash
 uv run python -m app.rag.oracle_schema \
@@ -176,8 +176,6 @@ uv run python -m app.rag.oracle_schema --migration \
 同じ定義の FK があっても、削除規則（`ON DELETE CASCADE` など）が正本と違うものは `mismatched_foreign_keys`、無効化（DISABLED）されているものは `disabled_foreign_keys` に出して `outdated` にします（#511）。「作成・更新」は、削除規則の違いを既存の FK の DROP と正本の定義での ADD で、無効化を ENABLE で直します（孤立した行があれば NOVALIDATE。既存の行は削除しません）。
 
 孤立した行の削除（#511）は、利用者が件数を確認してから明示的に実行する操作です。画面では「参照先のない行があります」の警告の各 FK の「参照先のない行を削除」から、確認ダイアログ（表・FK・件数）で承認して実行します。CLI は `uv run python -m app.rag.system_schema_cli delete-orphans --constraint <FK> --expected-rows <status で確認した件数>` です。権限は作成・更新と同じ `rag.system_tables.manage` です。実行時の件数が確認した件数より多いときは削除しません（409）。削除の後に FK を `VALIDATE`（検査済み）にします。削除規則が `ON DELETE CASCADE` の FK の先に行があれば、それらも一緒に削除されます。削除した行は復元できません。
-
-監査 table は query 本文や OCR 原文を保存せず、`query_hash`、`source_sha256`、件数、guardrail code、trace id、error type などの運用メタデータだけを永続化する設計です。
 
 ## アップロード制限
 
@@ -258,7 +256,7 @@ uv run python -m app.rag.staging_smoke --query "確認用キーワード {marker
 
 Prometheus metrics は `/metrics` で公開します。RAG 全体の latency は `rag_search_duration_seconds`、stage 別 latency（`history_rewrite`・`answer`・検索だけの経路の `retrieval`）は `rag_search_stage_duration_seconds{mode,stage,outcome}` で確認できます。回答フローの中の工程ごとの時間は `diagnostics.answer.execution_steps` に残ります。stage outcome は `success` / `error` / `cancelled` です。評価 case は `rag_evaluation_cases_total{mode,status}` と `rag_evaluation_case_duration_seconds{mode,status}` で記録します。guardrail finding は `rag_guardrail_findings_total{surface,code,severity,action}` で記録し、label に query 本文や回答本文は含めません。
 
-RAG 検索は `app.audit` logger に `rag_search_audit` を構造化ログとして出します。`trace_id`、`request_id`、`outcome`、guardrail code、filter key、検索件数・citation 件数、設定 fingerprint、引用 document id を含みます（旧 standard の検索・context の内訳の列は #595 以降は既定値。既存の監査の行を変えないため列は残す。#596）。`X-Tenant-ID` / `X-User-ID` がある場合は raw 値ではなく `tenant_id_hash` / `user_id_hash` として記録します。`RAG_AUDIT_CONTEXT_HASH_SALT` を `.env` から注入すると hash に salt を加えられます。`outcome=error` では `error_stage` と `error_type` だけを記録します。query/回答本文/例外 message は保存せず、query は SHA-256 hash と文字数だけを記録します。
+RAG 検索は `app.audit` logger に `rag_search_audit` を構造化ログとして出します。`trace_id`、`request_id`、`outcome`、guardrail code、filter key、検索件数・citation 件数、設定 fingerprint、引用 document id を含みます（旧 standard の検索・context の内訳の項目は #595 以降は既定値。DB には保存しません。#7232）。`X-Tenant-ID` / `X-User-ID` がある場合は raw 値ではなく `tenant_id_hash` / `user_id_hash` として記録します。`RAG_AUDIT_CONTEXT_HASH_SALT` を `.env` から注入すると hash に salt を加えられます。`outcome=error` では `error_stage` と `error_type` だけを記録します。query/回答本文/例外 message は保存せず、query は SHA-256 hash と文字数だけを記録します。
 
 取込は `rag_ingestion_audit` を出します。`trace_id`、`request_id`、`tenant_id_hash`、`user_id_hash`、`document_id`、outcome、原本 SHA-256、byte 数、document type、抽出 confidence、chunk/vector 件数、エラー種別を含みます。OCR 原文は保存しません。未知の内部/SDK エラーでは例外 message を保存せず、安全な固定メッセージだけを残します。
 

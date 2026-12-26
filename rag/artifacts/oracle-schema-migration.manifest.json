@@ -1072,10 +1072,17 @@
       "sha256": "f63ccbbdff12b1522cea9b3e7d2e42c60d7a9490b7aad7efe3a4b7036c3649be",
       "statement_count": 1,
       "table_name": "rag_support_guides"
+    },
+    {
+      "destructive": true,
+      "name": "20261226_7232_retire_rag_audit_tables",
+      "sha256": "f2030e8d8d69ec2813fef4705032ff35849aee78d9859474b3d2a94e13e3bf65",
+      "statement_count": 1,
+      "table_name": "rag_search_audit"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "3e035151638bc62653aa0c9e33c21f1f62debfce3b736b4443117848c66b0f0a",
-  "statement_count": 218
+  "sha256": "c9c6aa3afcf6bed7eab4d83a2811af2d13295b9b1a1218e43cf9eb348b1eabc6",
+  "statement_count": 219
 }

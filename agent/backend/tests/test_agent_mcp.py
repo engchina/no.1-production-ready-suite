@@ -14,11 +14,12 @@ from typing import Any
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from pr_backend_core.token_estimate import estimate_input_tokens
+from pr_system_settings.audit_log.records import AuditLogQuery
 from pr_system_settings.auth.api_keys import api_key_rate_limiter
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
-from app.features.agent import builtin_runtime, mcp_server
+from app.features.agent import builtin_runtime, mcp_server, tool_audit
 from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.confirmation import (
     CONFIRMATION_TOOL,
@@ -39,7 +40,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.tools import ToolCall, ToolResult
 from app.security.permissions import RUNS_OPERATE, RUNS_VIEW
-from app.security.service import set_security_service
+from app.security.service import get_security_service, set_security_service
 from app.settings import get_settings
 
 AGENT_ID = "mcp1874-agent"
@@ -507,8 +508,8 @@ def test_run_output_sources_list_one_document_at_a_time() -> None:
     ]
 
 
-def test_audit_shows_mcp_runs_with_the_key_name(agents: None) -> None:
-    """監査のツールの呼び出しに、Run のきっかけ「MCP（キーの名前）」を出す（#1874）。"""
+def test_audit_log_shows_mcp_runs_with_the_key_name(agents: None) -> None:
+    """監査ログのツールの実行に、MCP クライアントの API キーの名前を出す（#1874・#7232）。"""
     del agents
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="登録して", agent_id=AGENT_ID),
@@ -517,14 +518,10 @@ def test_audit_shows_mcp_runs_with_the_key_name(agents: None) -> None:
     runtime_repository.record_builtin_unattended_skips(
         run.id, [ToolCall(name="nl2sql__nl2sql_cancel_requirement", arguments={})], mcp=True
     )
-    audit = client.get(f"/api/audit/tool-calls?run_id={run.id}")
-    assert audit.status_code == 200, audit.text
-    [record] = audit.json()["data"]["items"]
-    assert (record["run_source"], record["api_key_name"]) == ("mcp", "経理")
-    assert record["error_code"] == "mcp.approval_required"
-    exported = client.get(f"/api/audit/tool-calls.csv?run_id={run.id}").text
-    assert "run_source,api_key_name" in exported
-    assert ",mcp,経理" in exported
+    tool_audit.flush()
+    [entry] = get_security_service().audit_log.iterate(AuditLogQuery(category="ai"))
+    assert (entry.target_id, entry.api_key_name, entry.result) == (run.id, "経理", "failure")
+    assert entry.detail["error_code"] == "mcp.approval_required"
 
 
 def _evidence_run(items: list[dict[str, Any]], *, outcome: object = None) -> RunState:

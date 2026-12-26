@@ -18,7 +18,6 @@ export const MENU_PERMISSIONS = {
   runs: "menu.runs",
   automations: "menu.automations",
   approvals: "menu.approvals",
-  audit: "menu.audit",
   evaluation: "menu.evaluation",
   feedback: "menu.feedback",
   usage: "menu.usage",
@@ -47,7 +46,7 @@ export const CAPABILITY_PERMISSIONS = {
   runsOperate: "agent.runs.operate",
   /** 承認・却下（approver）。 */
   approvalsDecide: "agent.approvals.decide",
-  /** 監査記録・ツール呼出し履歴の閲覧（auditor）。 */
+  /** 実行履歴の詳細の監査記録の閲覧（auditor）。 */
   auditView: "agent.audit.view",
   /** 自分の業務 Agent の作成（#2523。持ち主として自分の Agent だけを管理する）。 */
   buildAgents: "agent.agents.build",

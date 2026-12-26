@@ -407,6 +407,9 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 - **操作の名前**: 共通の API は `COMMON_AUDIT_EVENTS`、製品の API は `app/security/audit_events.py`。更新系の API に名前が無いと、製品の `test_audit_events.py` が失敗する。読み取りのように記録しない POST は `NOT_RECORDED`。
 - **ダウンロード**: 添付（`Content-Disposition: attachment`）で返した応答は、表に名前が無くても「ファイルをダウンロード」で必ず記録する。分かる名前にするため、ファイルを返す GET も表に載せる。画面の表示にも使う GET は `download(画面, 操作)` にし、添付で返したときだけ記録する。ブラウザ側でファイルを作る JSON の GET は `operation(...)` で載せる。
 - **HTTP 200 の後の失敗**: 応答の途中の例外は、middleware が失敗にする。SSE の `error` イベントのように例外を外へ出さない処理は `set_audit_target(failed=True)` を呼ぶ。
+- **詳しい行（#7232）**: 要求の 1 行で足りないもの（管理 SQL の文の種類・影響行数・全文、Agent のツールの実行）は、製品が `AuditLogEntry` を作って書く。書けなかったことを操作した人へ伝える操作は `audit_log.record_now(...)`（書けないと例外）、止めない処理は `audit_log.record(...)`（背景）を使う。同じ要求の中で `record_now` で書けば、middleware は同じ結果の要求の行を足さない（`record` では要求の行も残る）。
+  - `detail` は、監査ログを見られる人すべてに出す項目（種類・件数・時間だけ。本文を入れない）。`restricted` は SQL の全文のように**システム管理者だけが読める**内容で、一覧と CSV には出さず、`GET /api/audit-logs/{log_id}` が system_admin のときだけ返す。
+  - 種類 `ai` は AI のツールの実行。対象に業務 Agent の名前と実行の ID を入れ、引数と結果は入れない（詳細は実行履歴で見る）。
 - **書き込みは背景の thread**: 操作の応答は DB を待たない。DB の接続の障害は 300 秒まで再送し、それ以外の失敗は 1 件ずつ書き直して書けない行だけを捨てる。書けなかった件数と理由を `audit_log_lost` に出す（記録の中身は出さない）。プロセスの異常終了では、書く前の記録を失う。
 - **製品の終了**: lifespan の終わりに、接続 pool を閉じる前に `audit_log.close()` を呼ぶ。
 - **画面を開いた記録**: frontend の `usePageViewRecorder` が、開く権限（`menu.*`）が変わったときに `POST /api/audit-logs/page-views` を送る。画面の名前は backend が権限カタログから決める。

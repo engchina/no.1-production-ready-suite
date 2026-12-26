@@ -5716,3 +5716,13 @@ END;
 UPDATE rag_support_guides
 SET status = 'active', published_revision = NULL, published_sha256 = NULL
 WHERE status = 'archived';
+
+-- migration: 20261226_7232_retire_rag_audit_tables
+BEGIN
+    FOR retired IN (
+        SELECT table_name FROM user_tables WHERE table_name IN ('RAG_SEARCH_AUDIT', 'RAG_INGESTION_AUDIT')
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP TABLE ' || retired.table_name || ' CASCADE CONSTRAINTS PURGE';
+    END LOOP;
+END;
+/

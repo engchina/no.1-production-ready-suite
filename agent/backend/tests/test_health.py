@@ -1,7 +1,6 @@
 """health / Agent Runtime の疎通テスト（Oracle 不要）。"""
 
 import base64
-import csv
 import hashlib
 import io
 import json
@@ -184,7 +183,6 @@ class _FakeOracleStore:
         self.session_statements: list[str] = []
         self.executed_statements: list[str] = []
         self.input_sizes: list[dict[str, Any]] = []
-        self.artifact_event_reads: list[int] = []
 
     @property
     def snapshot_by_key(self) -> dict[str, Any]:
@@ -267,58 +265,6 @@ class _FakeOracleCursor:
                 checkpoint.rowcount,
             )
             return
-        if (
-            normalized.startswith(("SELECT PAYLOAD_JSON", "SELECT E.PAYLOAD_JSON"))
-            and "FROM AGENT_RUNTIME_EVENTS" in normalized
-        ):
-            event_type = str(params.get("event_type", ""))
-            self._rows = [
-                (row.get("payload_json"),)
-                for row in self._store.rows_by_table.get("AGENT_RUNTIME_EVENTS", [])
-                if row.get("event_type") == event_type
-            ]
-            if "audit_page" in params:
-                scope = {
-                    (item["run_id"], item["step_id"]) for item in json.loads(params["audit_page"])
-                }
-                self._rows = [
-                    (row.get("payload_json"),)
-                    for row in self._store.rows_by_table.get("AGENT_RUNTIME_EVENTS", [])
-                    if row.get("event_type") == event_type
-                    and (row["run_id"], json.loads(row["payload_json"]).get("step_id")) in scope
-                ]
-            self._store.artifact_event_reads.append(len(self._rows))
-            return
-        if (
-            normalized.startswith("SELECT DISTINCT S.TOOL_NAME")
-            and "FROM AGENT_RUNTIME_STEPS" in normalized
-        ):
-            run_ids = {
-                row["run_id"] for row in self._store.rows_by_table.get("AGENT_RUNTIME_RUNS", [])
-            }
-            self._rows = [
-                (name,)
-                for name in sorted(
-                    {
-                        row["tool_name"]
-                        for row in self._store.rows_by_table.get("AGENT_RUNTIME_STEPS", [])
-                        if row.get("tool_name") and row["run_id"] in run_ids
-                    }
-                )
-            ]
-            return
-        if normalized.startswith("SELECT COUNT(*)") and "FROM AGENT_RUNTIME_RUNS" in normalized:
-            self._row = (len(self._tool_call_audit_rows(_oracle_query_params(normalized, params))),)
-            return
-        if normalized.startswith("SELECT R.RUN_ID") and "FROM AGENT_RUNTIME_RUNS" in normalized:
-            effective_params = _oracle_query_params(normalized, params)
-            rows = self._tool_call_audit_rows(effective_params)
-            if "OFFSET" in normalized and "FETCH NEXT" in normalized:
-                offset = int(effective_params.get("offset", 0))
-                limit = int(effective_params.get("limit", len(rows)))
-                rows = rows[offset : offset + limit]
-            self._rows = rows
-            return
         if normalized.startswith("MERGE INTO AGENT_RUNTIME_"):
             table_name = normalized.split()[2]
             key_column = _merge_key_column(normalized)
@@ -359,94 +305,6 @@ class _FakeOracleCursor:
             self._store.session_statements.append(normalized)
             return
         raise AssertionError(f"unexpected statement: {statement}")
-
-    def _tool_call_audit_rows(self, params: dict[str, Any]) -> list[tuple[Any, ...]]:
-        runs = sorted(
-            self._store.rows_by_table.get("AGENT_RUNTIME_RUNS", []),
-            key=lambda row: row["created_at"],
-            reverse=True,
-        )
-        steps = self._store.rows_by_table.get("AGENT_RUNTIME_STEPS", [])
-        approvals = {
-            row["approval_id"]: row
-            for row in self._store.rows_by_table.get("AGENT_RUNTIME_APPROVALS", [])
-        }
-        rows: list[tuple[Any, ...]] = []
-        for run in runs:
-            if params.get("run_id") is not None and run["run_id"] != params["run_id"]:
-                continue
-            run_steps = sorted(
-                [step for step in steps if step["run_id"] == run["run_id"]],
-                key=lambda step: (step.get("started_at") or "", step["step_id"]),
-            )
-            for step in run_steps:
-                if (
-                    params.get("tool_name") is not None
-                    and step.get("tool_name") != params["tool_name"]
-                ):
-                    continue
-                if params.get("status") is not None and step.get("status") != params["status"]:
-                    continue
-                approval = approvals.get(step.get("approval_id"))
-                approval_status = approval.get("status") if approval else None
-                if (
-                    params.get("approval_status") is not None
-                    and approval_status != params["approval_status"]
-                ):
-                    continue
-                result_json = _json_object(step.get("tool_result_json"))
-                if (
-                    params.get("error_code") is not None
-                    and result_json.get("error_code") != params["error_code"]
-                ):
-                    continue
-                warnings = result_json.get("guardrail_warnings")
-                has_warnings = isinstance(warnings, list) and bool(warnings)
-                if (
-                    params.get("has_guardrail_warnings") is not None
-                    and has_warnings != params["has_guardrail_warnings"]
-                ):
-                    continue
-                rows.append(
-                    (
-                        run["run_id"],
-                        run["goal"],
-                        run["status"],
-                        run["agent_id"],
-                        run.get("metadata_json"),
-                        run["created_at"],
-                        run["updated_at"],
-                        step["step_id"],
-                        step["status"],
-                        step.get("tool_name"),
-                        step.get("approval_id"),
-                        step.get("tool_call_json"),
-                        step.get("tool_result_json"),
-                        step.get("started_at"),
-                        step.get("completed_at"),
-                        approval_status,
-                    )
-                )
-        return rows
-
-
-def _json_object(value: object) -> dict[str, Any]:
-    if not isinstance(value, str):
-        return {}
-    try:
-        loaded = json.loads(value)
-    except ValueError:
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def _oracle_query_params(normalized_statement: str, params: dict[str, Any]) -> dict[str, Any]:
-    effective = dict(params)
-    if "NOT JSON_EXISTS(S.TOOL_RESULT_JSON, '$.GUARDRAIL_WARNINGS[*]')" in normalized_statement:
-        effective["has_guardrail_warnings"] = False
-    elif "JSON_EXISTS(S.TOOL_RESULT_JSON, '$.GUARDRAIL_WARNINGS[*]')" in normalized_statement:
-        effective["has_guardrail_warnings"] = True
-    return effective
 
 
 def _merge_key_column(normalized_statement: str) -> str:
@@ -2461,104 +2319,6 @@ def test_runtime_repository_persists_normalized_oracle_projection() -> None:
     assert "default" in store.snapshot_by_key
 
 
-def test_runtime_repository_reads_tool_call_audit_from_oracle_projection() -> None:
-    store = _FakeOracleStore()
-
-    def connect() -> _FakeOracleConnection:
-        return _FakeOracleConnection(store)
-
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=connect,
-    )
-    run = _seed_run(
-        repository,
-        "Oracle projection audit を読む",
-        [
-            ToolCall(
-                name="echo",
-                arguments={"projection_audit": True, "search_answer_profile_id": "view-oracle"},
-                trace_id="trace-oracle-audit",
-            )
-        ],
-    )
-
-    data = repository.list_tool_call_audit_projection(
-        run_id=run.id,
-        tool_name="echo",
-        status="completed",
-        offset=0,
-        limit=10,
-    )
-
-    assert data.total == 1
-    record = data.items[0]
-    assert record.run_id == run.id
-    assert record.run_goal == "Oracle projection audit を読む"
-    assert record.tool_name == "echo"
-    assert record.status == "completed"
-    assert record.permission_level == "read"
-    assert record.side_effects is False
-    assert record.success is True
-    assert record.trace_id == "trace-oracle-audit"
-
-
-def test_oracle_projection_audit_uses_db_side_pagination() -> None:
-    store = _FakeOracleStore()
-
-    def connect() -> _FakeOracleConnection:
-        return _FakeOracleConnection(store)
-
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=connect,
-    )
-    for index in range(3):
-        _seed_run(
-            repository,
-            f"Oracle projection page {index}",
-            [ToolCall(name="echo", arguments={"index": index})],
-        )
-
-    data = repository.list_tool_call_audit_projection(
-        tool_name="echo",
-        status="completed",
-        offset=1,
-        limit=1,
-    )
-
-    assert data.total == 3
-    assert data.offset == 1
-    assert data.limit == 1
-    assert len(data.items) == 1
-    assert any("SELECT COUNT(*)" in statement for statement in store.executed_statements)
-    assert any(
-        "OFFSET :OFFSET ROWS FETCH NEXT :LIMIT ROWS ONLY" in statement
-        for statement in store.executed_statements
-    )
-
-
-def test_oracle_projection_audit_returns_recorded_tool_names() -> None:
-    """絞り込みに依らず、監査に記録されたツール名（MCP 接続のツールを含む）を返す（#983）。"""
-    store = _FakeOracleStore()
-
-    def connect() -> _FakeOracleConnection:
-        return _FakeOracleConnection(store)
-
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=connect,
-    )
-    _seed_run(repository, "Oracle projection tool names", [ToolCall(name="echo", arguments={})])
-    _seed_waiting_run(
-        repository,
-        "Oracle projection MCP tool names",
-        [ToolCall(name="nl2sql__nl2sql_query", arguments={"question": "tool names"})],
-    )
-
-    data = repository.list_tool_call_audit_projection(tool_name="echo", offset=0, limit=10)
-
-    assert data.total == 1
-    assert data.tool_names == ["echo", "nl2sql__nl2sql_query"]
-
-
 def test_oracle_projection_incremental_mode_upserts_without_full_delete() -> None:
     store = _FakeOracleStore()
 
@@ -2692,44 +2452,6 @@ def test_oracle_projection_keeps_old_rows_by_default() -> None:
         "NUMTODSINTERVAL(:RETENTION_DAYS, 'DAY')" in statement
         for statement in store.executed_statements
     )
-
-
-def test_global_tool_call_audit_uses_oracle_projection(monkeypatch: MonkeyPatch) -> None:
-    store = _FakeOracleStore()
-
-    def connect() -> _FakeOracleConnection:
-        return _FakeOracleConnection(store)
-
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=connect,
-    )
-    run = _seed_run(
-        repository,
-        "Oracle projection audit API",
-        [
-            ToolCall(
-                name="echo",
-                arguments={"projection_api": True, "search_answer_profile_id": "view-api"},
-                trace_id="trace-api-audit",
-            )
-        ],
-    )
-
-    import app.features.agent.router as agent_router
-
-    def fail_list_runs() -> list[Any]:
-        raise AssertionError("projection audit should not use runtime list_runs fallback")
-
-    monkeypatch.setattr(agent_router, "runtime_repository", repository)
-    monkeypatch.setattr(repository, "list_runs", fail_list_runs)
-
-    resp = client.get(f"/api/audit/tool-calls?run_id={run.id}&tool_name=echo")
-
-    assert resp.status_code == 200
-    data = resp.json()["data"]
-    assert data["total"] == 1
-    assert data["items"][0]["run_id"] == run.id
-    assert data["items"][0]["trace_id"] == "trace-api-audit"
 
 
 def test_agent_profile_crud() -> None:
@@ -3026,70 +2748,9 @@ def test_mcp_connection_list_tools_accepts_streamable_http_chunks(
     assert "Authorization" not in calls[-1]["headers"]
 
 
-def test_global_tool_call_audit_filters_and_exports_csv() -> None:
-    run = _seed_api_run("global audit export", [ToolCall(name="echo", arguments={"audit": True})])
-
-    audit = client.get(f"/api/audit/tool-calls?run_id={run['id']}&tool_name=echo&status=completed")
-
-    assert audit.status_code == 200
-    data = audit.json()["data"]
-    assert data["total"] == 1
-    assert data["filters"]["run_id"] == run["id"]
-    record = data["items"][0]
-    assert record["run_id"] == run["id"]
-    assert record["run_goal"] == "global audit export"
-    assert record["tool_name"] == "echo"
-    assert record["status"] == "completed"
-    assert record["permission_level"] == "read"
-    assert record["success"] is True
-
-    csv_resp = client.get(f"/api/audit/tool-calls.csv?run_id={run['id']}&tool_name=echo")
-
-    assert csv_resp.status_code == 200
-    assert csv_resp.headers["content-type"].startswith("text/csv")
-    assert "run_id,run_goal,run_status" in csv_resp.text
-    assert run["id"] in csv_resp.text
-    assert "global audit export" in csv_resp.text
-
-
-def test_global_tool_call_audit_lists_recorded_tool_names() -> None:
-    """MCP 接続のツールは `/api/tools` に出ないため、監査に記録されたツール名を返す（#983）。"""
-    _seed_api_run("audit tool names echo", [ToolCall(name="echo", arguments={})])
-    _seed_api_run(
-        "audit tool names mcp",
-        [ToolCall(name="nl2sql__nl2sql_query", arguments={"question": "tool names"})],
-        approval=True,
-    )
-
-    audit = client.get("/api/audit/tool-calls?tool_name=echo&limit=1")
-
-    assert audit.status_code == 200
-    data = audit.json()["data"]
-    assert {"echo", "nl2sql__nl2sql_query"} <= set(data["tool_names"])
-    assert data["tool_names"] == sorted(data["tool_names"])
-    assert all(record["tool_name"] == "echo" for record in data["items"])
-    tools = client.get("/api/tools").json()["data"]["tools"]
-    assert "nl2sql__nl2sql_query" not in {tool["name"] for tool in tools}
-
-
-def test_global_tool_call_audit_csv_is_excel_safe() -> None:
-    """CSV は BOM 付きで、数式として扱われる値は `'` で始める（#983）。"""
-    goal = '=HYPERLINK("https://example.invalid","監査")'
-    run = _seed_api_run(goal, [ToolCall(name="echo", arguments={})])
-
-    csv_resp = client.get(f"/api/audit/tool-calls.csv?run_id={run['id']}")
-
-    assert csv_resp.status_code == 200
-    assert csv_resp.content.startswith(b"\xef\xbb\xbf")
-    rows = list(csv.DictReader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
-    assert rows[0]["run_goal"] == f"'{goal}"
-    assert rows[0]["tool_name"] == "echo"
-    assert rows[0]["duration_ms"].isdigit()
-
-
-def test_global_tool_call_audit_filters_guardrail_warnings() -> None:
+def test_run_audit_shows_guardrail_warnings() -> None:
     run = _seed_api_run(
-        "global audit guardrail export",
+        "run audit guardrail",
         [
             ToolCall(
                 name="echo",
@@ -3101,13 +2762,10 @@ def test_global_tool_call_audit_filters_guardrail_warnings() -> None:
         ],
     )
 
-    audit = client.get(f"/api/audit/tool-calls?run_id={run['id']}&has_guardrail_warnings=true")
+    audit = client.get(f"/api/runs/{run['id']}/audit")
 
     assert audit.status_code == 200
-    data = audit.json()["data"]
-    assert data["total"] == 1
-    record = data["items"][0]
-    assert record["run_id"] == run["id"]
+    [record] = audit.json()["data"]["records"]
     # 語の言い回しでプロンプト攻撃を判定する正規表現は持たない（#5062）。形式によるマスクだけ残す。
     assert not any(code.startswith("prompt_injection.") for code in record["guardrail_warnings"])
     assert "sensitive_field_masked:api_key" in record["guardrail_warnings"]
@@ -3582,9 +3240,7 @@ def test_upload_storage_check_reports_stages_without_saving(
 
 
 @pytest.mark.parametrize("recorded", [True, False])
-def test_audit_uses_historical_attributes_in_memory_and_csv(
-    monkeypatch: MonkeyPatch, recorded: bool
-) -> None:
+def test_run_audit_uses_historical_attributes(monkeypatch: MonkeyPatch, recorded: bool) -> None:
     run = _seed_api_run("確認用の実行", [ToolCall(name="echo", arguments={})])
     repository: Any = runtime_module.runtime_repository
     with repository._lock:
@@ -3607,77 +3263,3 @@ def test_audit_uses_historical_attributes_in_memory_and_csv(
     assert (record["permission_level"], record["side_effects"]) == (
         ("read", False) if recorded else (None, None)
     )
-    exported = client.get(f"/api/audit/tool-calls.csv?run_id={run['id']}")
-    assert exported.status_code == 200
-    [row] = list(csv.DictReader(io.StringIO(exported.text.lstrip("\ufeff"))))
-    assert row["permission_level"] == ("read" if recorded else "")
-    assert row["side_effects"] == ("False" if recorded else "")
-
-
-@pytest.mark.parametrize("recorded", [True, False])
-def test_projection_audit_uses_historical_attributes(
-    monkeypatch: MonkeyPatch, recorded: bool
-) -> None:
-    store = _FakeOracleStore()
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=lambda: _FakeOracleConnection(store)
-    )
-    run = _seed_run(repository, "確認用の実行", [ToolCall(name="echo", arguments={})])
-    for row in store.rows_by_table["AGENT_RUNTIME_STEPS"]:
-        result = json.loads(row["tool_result_json"])
-        result["audit_metadata"] = (
-            {"permission_level": "read", "side_effects": False} if recorded else {}
-        )
-        row["tool_result_json"] = json.dumps(result)
-    original_get = tool_registry.get
-    definition = original_get("echo")
-    assert definition is not None
-    changed = definition.model_copy(
-        update={"permission_level": tools_module.ToolPermissionLevel.WRITE, "side_effects": True}
-    )
-    monkeypatch.setattr(
-        tool_registry, "get", lambda name: changed if name == "echo" else original_get(name)
-    )
-    [record] = repository.list_tool_call_audit_projection(run_id=run.id).items
-    assert (record.permission_level, record.side_effects) == (
-        ("read", False) if recorded else (None, None)
-    )
-
-
-@pytest.mark.parametrize("offset, expected_events", [(0, 2), (1, 2), (10, 0)])
-def test_projection_audit_reads_only_page_artifact_events(
-    offset: int, expected_events: int
-) -> None:
-    store = _FakeOracleStore()
-    repository = AgentRuntimeOracleNormalizedRepository(
-        connect_factory=lambda: _FakeOracleConnection(store)
-    )
-    runs = [
-        _seed_run(
-            repository, "確認用の実行", [ToolCall(name="echo", arguments={}) for _ in range(3)]
-        )
-        for _ in range(3)
-    ]
-    events = store.rows_by_table.setdefault("AGENT_RUNTIME_EVENTS", [])
-    expected = {}
-    for run in runs:
-        for step in run.steps:
-            ids = [f"{step.id}-{index}" for index in range(2)]
-            expected[step.id] = ids
-            for artifact_id in ids:
-                events.append(
-                    {
-                        "run_id": run.id,
-                        "event_type": "artifact.created",
-                        "payload_json": json.dumps(
-                            {"step_id": step.id, "artifact_id": artifact_id}
-                        ),
-                    }
-                )
-    store.artifact_event_reads.clear()
-    page = repository.list_tool_call_audit_projection(run_id=runs[0].id, offset=offset, limit=1)
-    assert sum(store.artifact_event_reads) == expected_events
-    if page.items:
-        assert set(page.items[0].artifact_ids) == set(expected[page.items[0].step_id])
-    else:
-        assert store.artifact_event_reads == []

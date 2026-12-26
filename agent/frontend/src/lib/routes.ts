@@ -33,7 +33,6 @@ export const APP_ROUTES = {
   // 業務 Agent の自動実行（スケジュール。#784）。
   automations: "/automations",
   approvals: "/approvals",
-  audit: "/audit",
   tools: "/tools",
   skills: "/skills",
   // 改善・運用（#776 / #774 / #772）。

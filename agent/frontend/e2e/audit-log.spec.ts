@@ -1,6 +1,6 @@
 import { mockAuditLogs } from "../../../platform/packages/ui/e2e/audit-log-scenario";
 
-import { expect, test } from "./fixtures/mock-api";
+import { expect, MOCK_NOW, test } from "./fixtures/mock-api";
 
 test("監査ログを種類と条件で絞り、CSV に出力する", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const received = await mockAuditLogs(page);
@@ -60,4 +60,24 @@ test("監査ログを種類と条件で絞り、CSV に出力する", { tag: "@r
   await toolbar.getByRole("button", { name: "条件をクリア" }).click();
   await expect(table.getByText("成功", { exact: true }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("「AI の実行」のツールの実行から、実行履歴の詳細へ移る", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  const received = await mockAuditLogs(page);
+  const runId = "run-synthetic-0";
+  mockApi.state.runs.push({
+    id: runId, goal: "合成の質問", agent_id: "default", runtime_id: "builtin", status: "completed",
+    steps: [], events: [], approvals: [], artifacts: [], pending_tool_calls: [], metadata: {},
+    created_at: MOCK_NOW, updated_at: MOCK_NOW,
+  });
+  await page.goto("/settings/audit-logs");
+  await page.getByRole("tab", { name: "AI の実行" }).click();
+  const row = page.getByTestId("audit-log-table").getByRole("row").nth(1);
+  await expect(row).toContainText("ナレッジベースの検索");
+  expect(received.lists.at(-1)?.get("category")).toBe("ai");
+  await page.screenshot({ path: testInfo.outputPath("audit-log-ai.png") });
+
+  await row.getByRole("link", { name: new RegExp(runId) }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs\\?id=${runId}$`));
+  await expect(page.getByTestId("run-summary")).toContainText("合成の質問");
 });

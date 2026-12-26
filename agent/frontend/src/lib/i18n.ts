@@ -1026,7 +1026,6 @@ const agentJa = {
   "nav.runtimes": "実行環境",
   "nav.runs": "実行履歴",
   "nav.approvals": "承認",
-  "nav.audit": "ツール実行の記録",
   "nav.tools": "ツール",
   "nav.settingsMcpConnections": "外部接続",
   // 閲覧者の範囲外か削除済みで、名前を取れない業務 Agent（ID だけでは何か分からないため）。
@@ -1043,10 +1042,10 @@ const agentJa = {
   "capability.required.description":
     "{requirement}が必要です。システム管理者に、権限管理でロールへ付与するよう依頼してください。",
   "capability.viewRuns":
-    "実行履歴の参照・業務 Agent の実行・承認の判断・ツール実行の記録の参照・Agent 管理のいずれかの権限",
+    "実行履歴の参照・業務 Agent の実行・承認の判断・実行の監査記録の参照・Agent 管理のいずれかの権限",
   "capability.operateRuns": "業務 Agent の実行の権限",
   "capability.decideApprovals": "承認の判断の権限",
-  "capability.viewAudit": "ツール実行の記録の参照の権限",
+  "capability.viewAudit": "実行の監査記録の参照の権限",
   "capability.admin": "Agent 管理の権限",
   "capability.buildAgents": "自分の業務 Agent の作成の権限",
   "security.permissions.subtitle": "ロールごとに画面と業務 Agent の利用権限を設定します。",
@@ -1166,7 +1165,6 @@ const agentJa = {
   "storage.fix.openDatabaseSettings": "データベースの設定を開く",
   "page.runs.subtitle": "質問や状態から回答と実行経過を探します。",
   "page.approvals.subtitle": "外部データの利用や変更を伴う操作を承認・却下します。",
-  "page.audit.subtitle": "ツールの実行、承認、警告を横断検索します。",
   "page.tools.subtitle": "登録済みツールの契約・権限・監査タグ",
   "page.settings.mcp.subtitle": "MCP と外部 Agent（A2A）の接続先と認証を管理します。",
   "page.settings.toolPolicy.subtitle": "ツールごとに自動実行・要承認・拒否を選びます。",
@@ -1399,30 +1397,14 @@ const agentJa = {
   "run.stream.stoppedTitle": "イベントの購読を停止しました",
   "run.stream.sseFailed": "接続が切れたため、イベントの自動更新を停止しました。権限とログイン状態を確かめてから再接続してください。",
   "run.stream.reconnect": "再接続",
-  "audit.csvFailed": "CSV をダウンロードできませんでした",
 
 
   // Runtime の状態（backend の RuntimeStatus）。バッジに英字の生の値を出さない（messaging.md §10。#725）。
   // 操作の結果は、その Runtime のカードの操作の直下に出す（messaging.md §10.1。#725）。
 
-  "audit.filters": "監査フィルター",
-  "audit.records": "監査レコード",
   "audit.runId": "実行 ID",
-  "audit.runGoal": "実行の目標",
   "audit.runStatus": "実行の状態",
-  "audit.toolName": "ツール名",
-  "audit.toolNameLoadError": "ツール名の候補を読み込めませんでした。",
-  "audit.stepStatus": "ステップの状態",
-  "audit.approvalStatus": "承認の状態",
   "audit.errorCode": "エラーコード",
-  "audit.guardrailWarnings": "安全警告",
-  "audit.hasWarnings": "警告あり",
-  "audit.noWarnings": "警告なし",
-  "audit.apply": "フィルター適用",
-  "audit.downloadCsv": "CSV ダウンロード",
-  "audit.csvDownloaded": "CSV ダウンロードを開始しました",
-  "audit.progress.downloadingCsv": "監査レコードの CSV を作成しています",
-  "audit.noRecords": "条件に一致する監査レコードはありません",
 
 
 
@@ -1731,15 +1713,12 @@ const agentJa = {
   "agent.modelLoadError": "モデルの候補を読み込めませんでした。",
   "loading.runs": "実行履歴を読み込んでいます",
   "loading.approvals": "承認を読み込んでいます",
-  "loading.audit": "監査記録を読み込んでいます",
   "loading.runAudit": "この実行の監査を読み込んでいます",
   "loading.tools": "ツールを読み込んでいます",
   "loading.toolPolicy": "ツール権限を読み込んでいます",
   "loading.mcpServers": "外部接続を読み込んでいます",
   "loading.a2aAgentCard": "Agent card を読み込んでいます",
   "loading.mcpTools": "MCP ツールを読み込んでいます",
-  "audit.pagerLabel": "監査記録のページ送り",
-  "audit.csvHint": "入力中の条件に合う記録をページに関係なく最大 1,000 件まで CSV に出力します。",
 
   // 状態のラベル・用語の統一と、操作の失敗の文言（#802）。
   "common.action.refreshed": "最新の状態に更新しました。",

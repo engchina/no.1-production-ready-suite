@@ -25,7 +25,6 @@ export const WORKSPACE_FIELDS = {
   runs: ["selectedRunId", "goal"],
   // 承認の一覧で選んだ承認（#808）。判断は確認し直すので残さない。
   approvals: ["selectedId"],
-  audit: ["filterForm", "appliedForm", "page"],
   // フィードバックの絞り込み（#774）と、見方のタブ・確かめるべき実行のシグナルの種類（#1822）。
   feedback: ["days", "agentId", "rating", "reason", "view", "signalKind"],
   // 品質評価の業務 Agent・表示している評価（#776）。評価ケースは評価セットとして保存する。
@@ -35,8 +34,8 @@ export const WORKSPACE_FIELDS = {
   usage: ["days", "view"],
   // 一覧のページ番号（#265）。一覧 → エディタ → 一覧の移動と再読込で同じページに戻す。
   lists: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage"],
-  // 一覧の表示件数（10 / 25 / 50 / 100。#1891）。ページ番号と同じ一覧の名前に、監査ログを足す。
-  listPageSize: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage", "audit"],
+  // 一覧の表示件数（10 / 25 / 50 / 100。#1891）。ページ番号と同じ一覧の名前。
+  listPageSize: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage"],
   // 一覧の絞り込みの検索語（SearchField が確定した値。#535 / #808）。
   listSearch: ["agents", "runs", "approvals", "tools", "mcpServers", "skills", "toolPolicy", "automations"],
   // 一覧の状態の絞り込み（実行履歴の状態・承認の保留中 / 判断済み。#808）と、実行履歴の実行者の絞り込み

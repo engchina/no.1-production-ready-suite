@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
 
 from app.api.router import api_router
-from app.features.agent import storage_bootstrap
+from app.features.agent import storage_bootstrap, tool_audit
 from app.features.agent.runtime import AgentRuntimeStorageUnavailableError
 from app.features.agent.storage_owner import (
     OWNER_MESSAGE,
@@ -105,7 +105,7 @@ async def _application_lifespan(_: FastAPI) -> AsyncIterator[None]:
             await stop_trace_export_retry_worker()
             # 待っている span を書いてから終える（書けなければ書き手がログに残す）。
             await asyncio.to_thread(trace_spans.stop)
-            await asyncio.to_thread(get_security_service().audit_log.close)
+            await asyncio.to_thread(tool_audit.close)
             # まだ書いていない Run・業務 Agent の変更を書いてから終える（#1939。event loop の上の
             # 変更はバックグラウンドで書くため）。書けなければログに残す。
             await _flush_runtime_writes()

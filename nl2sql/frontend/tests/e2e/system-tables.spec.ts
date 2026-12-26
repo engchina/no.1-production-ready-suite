@@ -476,6 +476,36 @@ test("システムテーブル管理権限だけの利用者は初期化を実�
   await expectNoPageHorizontalOverflow(page);
 });
 
+test("データを削除する未適用の migration は、確認ダイアログで承認したときだけ適用する（D-619）", { tag: "@responsive" }, async ({
+  page,
+}) => {
+  await mockDatabasePage(page);
+  const migration = { name: "031_synthetic_migration", description: "合成の表を行ごと削除します。" };
+  await page.route("**/api/settings/database/system-tables", (route) =>
+    fulfill(route, { ...systemTables("partial"), pending_destructive_migrations: [migration] })
+  );
+  const requests: unknown[] = [];
+  await page.route("**/api/settings/database/system-tables/initialize", (route) => {
+    requests.push(route.request().postDataJSON());
+    return fulfill(route, finishedSystemTables(8), 202);
+  });
+  await page.goto("/settings/system-tables");
+
+  const card = page.locator("#system-tables");
+  await expect(card.getByTestId("system-tables-destructive-migrations")).toContainText(migration.description);
+  const initialize = card.getByRole("button", { name: "作成・更新" });
+  const dialog = page.getByRole("alertdialog");
+  await initialize.click();
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toEqual([]);
+
+  await initialize.click();
+  await expect(dialog).toContainText(migration.name);
+  await dialog.getByRole("button", { name: "削除して更新" }).click();
+  await expect.poll(() => requests).toEqual([{ recreate: false, allow_destructive: true }]);
+});
+
 test("no-op Toast は文末で折り返し、通知領域・焦点・閉じる操作を統一する", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.route("**/api/settings/database/system-tables", (route) =>
     fulfill(route, systemTables("ready"))

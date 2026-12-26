@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Literal
 
 import pytest
 from pr_backend_core.chat_progress import fold_chat_progress_events
+from pr_system_settings.audit_log.records import AuditLogEntry
 from trace_span_fake import TraceTable, trace_table  # noqa: F401 - fixture
 
 from app.features.nl2sql.db_admin_chat import (
@@ -447,7 +448,9 @@ def test_execute_request_requires_a_target_for_each_mode() -> None:
         )
 
 
-def test_select_statement_executes_on_admin_connection_without_confirmation() -> None:
+def test_select_statement_executes_on_admin_connection_without_confirmation(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeAdapter()
     service = _Service(adapter)
     ids = _store_turn(service, "SELECT 1 AS N FROM DUAL; SELECT 2 AS N FROM DUAL")
@@ -461,19 +464,19 @@ def test_select_statement_executes_on_admin_connection_without_confirmation() ->
     # 結果の文の番号はターンの中の番号。
     assert outcome.result.statements[0].index == 2
     assert adapter.select_calls == [("SELECT 2 AS N FROM DUAL", 50, True)]
-    [audit] = service._admin_audit_store.list_recent()
-    assert audit.source == "db_admin_chat"
-    assert audit.operation == "db_admin_chat_execute"
-    assert audit.outcome == "success"
-    assert audit.statement_types == ["SELECT"]
-    assert audit.confirmation_given is False
-    assert audit.actor_user_uuid == "chat-user"
-    assert audit.sql_text == "SELECT 2 AS N FROM DUAL"
-    assert audit.detail["returned_rows"] == 1
-    assert audit.detail["batch_id"] == data.batch_id
-    assert audit.detail["batch_mode"] == "statement"
-    assert audit.detail["statement_index"] == 2
-    assert audit.detail["turn_id"] == ids[1]
+    [audit] = admin_audits()
+    assert audit.restricted["source"] == "db_admin_chat"
+    assert audit.restricted["operation"] == "db_admin_chat_execute"
+    assert audit.detail["outcome"] == "success"
+    assert audit.detail["statement_types"] == ["SELECT"]
+    assert audit.detail["confirmation_given"] is False
+    assert audit.user_uuid == "chat-user"
+    assert audit.restricted["sql"] == "SELECT 2 AS N FROM DUAL"
+    assert audit.restricted["detail"]["returned_rows"] == 1
+    assert audit.restricted["detail"]["batch_id"] == data.batch_id
+    assert audit.restricted["detail"]["batch_mode"] == "statement"
+    assert audit.restricted["detail"]["statement_index"] == 2
+    assert audit.restricted["detail"]["turn_id"] == ids[1]
     # 文ごとの最後の実行の要約（行は残さない）。
     [saved] = _saved(service, ids).statement_executions
     assert (saved.index, saved.status, saved.row_count, saved.outcome) == (
@@ -485,7 +488,9 @@ def test_select_statement_executes_on_admin_connection_without_confirmation() ->
     assert saved.result is not None and saved.result.select_result is None
 
 
-def test_changing_statement_requires_its_confirmation_phrase() -> None:
+def test_changing_statement_requires_its_confirmation_phrase(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeAdapter([{"index": 1, "statement_type": "DELETE", "status": "success"}])
     service = _Service(adapter)
     ids = _store_turn(service, "SELECT 1 FROM DUAL; DELETE FROM T1 WHERE C1 = 0")
@@ -495,16 +500,16 @@ def test_changing_statement_requires_its_confirmation_phrase() -> None:
     assert "confirmation=ADMIN_EXECUTE" in pending.warnings[0]
     assert adapter.statement_calls == []
     # 確認語の待ちは監査にも要約にも残さない。
-    assert service._admin_audit_store.list_recent() == []
+    assert admin_audits() == []
     assert _saved(service, ids).statement_executions == []
 
     done = _execute(service, ids, index=2, confirmation="ADMIN_EXECUTE")
     assert done.committed is True
     assert done.statements[0].status == "succeeded"
     assert adapter.statement_calls == [(["DELETE FROM T1 WHERE C1 = 0"], True)]
-    [audit] = service._admin_audit_store.list_recent()
-    assert audit.confirmation_given is True
-    assert audit.statement_types == ["DELETE"]
+    [audit] = admin_audits()
+    assert audit.detail["confirmation_given"] is True
+    assert audit.detail["statement_types"] == ["DELETE"]
     [saved] = _saved(service, ids).statement_executions
     assert saved.confirmation_given is True and saved.status == "succeeded"
 
@@ -531,7 +536,9 @@ def test_single_object_drop_requires_the_object_name(monkeypatch: pytest.MonkeyP
     "sql",
     ["ALTER SYSTEM SET OPEN_CURSORS = 300", "SELECT * FROM NL2SQL_PROFILES", "DROP USER U1"],
 )
-def test_blocked_statement_is_not_executed_and_is_audited(sql: str) -> None:
+def test_blocked_statement_is_not_executed_and_is_audited(
+    sql: str, admin_audits: Callable[[], list[AuditLogEntry]]
+) -> None:
     adapter = _FakeAdapter([{"index": 1, "statement_type": "ALTER", "status": "success"}])
     service = _Service(adapter)
     ids = _store_turn(service, sql)
@@ -539,9 +546,9 @@ def test_blocked_statement_is_not_executed_and_is_audited(sql: str) -> None:
     assert data.executed is False
     assert [item.status for item in data.statements] == ["blocked"]
     assert adapter.statement_calls == [] and adapter.select_calls == []
-    [audit] = service._admin_audit_store.list_recent()
-    assert audit.outcome == "blocked"
-    assert audit.executed is False
+    [audit] = admin_audits()
+    assert audit.detail["outcome"] == "blocked"
+    assert audit.detail["executed"] is False
 
 
 def test_forbidden_statement_does_not_stop_the_other_statements() -> None:
@@ -571,7 +578,9 @@ def test_statement_index_out_of_range_is_rejected() -> None:
         _execute(service, ids, index=2)
 
 
-def test_run_all_selects_without_confirmation_in_one_script() -> None:
+def test_run_all_selects_without_confirmation_in_one_script(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeAdapter()
     service = _Service(adapter)
     ids = _store_turn(service, "SELECT 1 AS N FROM DUAL;\nSELECT 2 AS N FROM DUAL;")
@@ -585,11 +594,11 @@ def test_run_all_selects_without_confirmation_in_one_script() -> None:
     assert adapter.script_calls == [
         (["SELECT 1 AS N FROM DUAL", "SELECT 2 AS N FROM DUAL"], frozenset({1, 2}), 50)
     ]
-    audits = service._admin_audit_store.list_recent()
+    audits = admin_audits()
     assert len(audits) == 2
-    assert {audit.detail["batch_id"] for audit in audits} == {data.batch_id}
-    assert sorted(audit.detail["statement_index"] for audit in audits) == [1, 2]
-    assert all(audit.confirmation_given is False for audit in audits)
+    assert {audit.restricted["detail"]["batch_id"] for audit in audits} == {data.batch_id}
+    assert sorted(audit.restricted["detail"]["statement_index"] for audit in audits) == [1, 2]
+    assert all(audit.detail["confirmation_given"] is False for audit in audits)
     turn = _saved(service, ids)
     assert [item.status for item in turn.statement_executions] == ["succeeded", "succeeded"]
     assert turn.last_run_all is not None
@@ -597,7 +606,9 @@ def test_run_all_selects_without_confirmation_in_one_script() -> None:
     assert (turn.last_run_all.statement_count, turn.last_run_all.succeeded_count) == (2, 2)
 
 
-def test_run_all_with_a_change_needs_the_confirmation_once() -> None:
+def test_run_all_with_a_change_needs_the_confirmation_once(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeAdapter()
     service = _Service(adapter)
     ids = _store_turn(
@@ -616,15 +627,19 @@ def test_run_all_with_a_change_needs_the_confirmation_once() -> None:
         True,
         False,
     ]
-    audits = sorted(
-        service._admin_audit_store.list_recent(), key=lambda audit: audit.detail["statement_index"]
-    )
-    assert [audit.statement_types for audit in audits] == [["SELECT"], ["INSERT"], ["SELECT"]]
-    assert [audit.confirmation_given for audit in audits] == [False, True, False]
-    assert all(audit.detail["batch_committed"] is True for audit in audits)
+    audits = sorted(admin_audits(), key=lambda audit: audit.restricted["detail"]["statement_index"])
+    assert [audit.detail["statement_types"] for audit in audits] == [
+        ["SELECT"],
+        ["INSERT"],
+        ["SELECT"],
+    ]
+    assert [audit.detail["confirmation_given"] for audit in audits] == [False, True, False]
+    assert all(audit.restricted["detail"]["batch_committed"] is True for audit in audits)
 
 
-def test_run_all_stops_at_the_first_error_and_rolls_back() -> None:
+def test_run_all_stops_at_the_first_error_and_rolls_back(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     adapter = _FakeAdapter(script_fail_at=2)
     service = _Service(adapter)
     ids = _store_turn(
@@ -638,8 +653,8 @@ def test_run_all_stops_at_the_first_error_and_rolls_back() -> None:
     assert data.statements[0].result.rolled_back is True
     assert data.statements[2].result is None
     # 実行しなかった文は監査に残さない。
-    audits = service._admin_audit_store.list_recent()
-    assert sorted(audit.outcome for audit in audits) == ["failure", "success"]
+    audits = admin_audits()
+    assert sorted(audit.detail["outcome"] for audit in audits) == ["failure", "success"]
     turn = _saved(service, ids)
     assert [item.status for item in turn.statement_executions] == [
         "succeeded",

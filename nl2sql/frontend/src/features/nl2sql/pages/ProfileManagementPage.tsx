@@ -2028,20 +2028,18 @@ export function ProfileManagementPage() {
       if (editTargetRef.current === profile.id) {
         setSearchParams({}, { replace: true });
       }
-      const cleanupWarnings = deleted.oracle_cleanup.filter((item) => item.warning.trim());
+      const cleanupWarnings = [...new Set(deleted.oracle_cleanup.map((item) => item.warning.trim()).filter(Boolean))];
       const cleanupExecuted = deleted.oracle_cleanup.some((item) => item.executed);
       toast.success(
         t(
-          cleanupExecuted && cleanupWarnings.length === 0
+          cleanupExecuted
             ? "profiles.message.deletedWithOracleCleanup"
             : "profiles.message.deleted",
           { name: deletedProfile.name }
         )
       );
       if (cleanupWarnings.length > 0) {
-        toast.warning(
-          t("profiles.message.oracleCleanupWarning", { count: cleanupWarnings.length })
-        );
+        toast.warning(cleanupWarnings.join("\n"));
       }
     } catch (err) {
       if (editTargetRef.current === profile.id) {

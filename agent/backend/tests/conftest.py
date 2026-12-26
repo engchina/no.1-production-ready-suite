@@ -35,6 +35,7 @@ from app.features.agent import (  # noqa: E402
     run_facts_store,
     storage_backend,
     storage_bootstrap,
+    tool_audit,
     tools,
 )
 from app.features.agent import runtime as agent_runtime  # noqa: E402
@@ -54,6 +55,8 @@ def _in_memory_security_service() -> Iterator[None]:
     store._ensure_system_admin_role()
     set_security_service(SecurityService(store, get_settings()))
     yield
+    # ツールの実行の監査（別の thread が書く。#7232）を、次のテストの保存先へ書かない。
+    tool_audit.flush()
     set_security_service(None)
 
 

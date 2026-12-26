@@ -334,13 +334,16 @@ The cloud-init bootstrap:
    `app_security_migrate --apply --skip-bootstrap` with retries.
 8. Builds the shared UI package and `frontend/dist`.
 9. Starts the backend service with systemd and starts external workers only
-   when both schema commands succeeded.
+   when both schema commands succeeded, or when only the approval of a
+   data-removing migration is pending (#7232).
 10. Leaves Nginx to `platform/deploy/suite-init.sh`, which serves the SPA at
     `/nl2sql/` and proxies `/nl2sql/api/` to the backend (#1316).
 
 再配備では、既存の外部 worker は enabled のものだけを明示的に再起動し、更新後のコードを読み込みます。
 disabled の worker は停止を保ち、新規の worker は DB の初期化が成功した場合にだけ有効化して起動します。
 DB の初期化に失敗した場合は、既存・新規の worker を停止・無効化します。
+ただし、データを消す migration の承認待ちだけで止まった場合は、worker を動かしたままにします（#7232）。
+承認は画面（運用設定 › システムテーブル）で行い、worker の起動し直しは要りません。
 
 This Resource Manager deployment is a direct systemd + Nginx installation.
 Docker is not installed or required on the Compute instance.
@@ -373,6 +376,12 @@ sudo systemctl enable --now production-ready-nl2sql-synthetic-worker
 sudo systemctl enable --now production-ready-nl2sql-quality-evaluation-worker
 sudo systemctl enable --now production-ready-nl2sql-ontology-worker
 ```
+
+If a pending migration removes data, `--initialize` stops with
+`SCHEMA_DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED` and applies nothing
+(D-619). `--check` lists the migration names. Until it is approved, the NL2SQL
+screens other than the settings stay blocked. Review the content and approve it in
+運用設定 › システムテーブル, or rerun the command with `--allow-destructive`.
 
 The security migration creates `NL2SQL_DEEPSEC_MIGRATIONS`, allowing the Deep
 Data Security page to show the pending V001 foundation plan. The bootstrap does

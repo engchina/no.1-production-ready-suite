@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pr_system_settings.auth.migrations import TRACE_BODY_TABLES
+from pr_system_settings.auth.migrations import TRACE_BODY_TABLES, apply_platform_auth_schema
 from pr_system_settings.system_schema import (
     IGNORED_APPLY_CODES,
     IGNORED_DROP_CODES,
@@ -61,6 +61,8 @@ class MigrationArtifact:
     version: int
     filename: str
     description: str
+    # データを消す migration の説明（空なら破壊的でない。checksum には含めない。#619・#7232）。
+    destructive_note: str = ""
 
     @property
     def path(self) -> Path:
@@ -153,6 +155,17 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     MigrationArtifact(
         30, "030_quality_evaluation_workbooks.sql", "uploaded workbooks of quality evaluation jobs"
     ),
+    MigrationArtifact(
+        31,
+        "031_move_admin_audit_log.sql",
+        "move DB admin audit to the shared audit log",
+        destructive_note=(
+            "DB 管理の操作の監査の行（SQL の全文を含む）を 3 製品共通の監査ログへ移し、"
+            "移った件数を確かめてから、古い表 NL2SQL_ADMIN_AUDIT_LOG を削除します。"
+            "移した行は「監査ログ」の「操作」で確認でき、共通の保存期間（既定 400 日）を過ぎると"
+            "自動で削除されます。それより前の記録が必要なら、更新の前に古い表を書き出してください。"
+        ),
+    ),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。
@@ -187,7 +200,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "NL2SQL_EVALUATION_WORKBOOKS",
     "NL2SQL_SYNTHETIC_LOCKS",
     "NL2SQL_SYNTHETIC_RUNS",
-    "NL2SQL_ADMIN_AUDIT_LOG",
     "NL2SQL_DB_ADMIN_CHATS",
     "NL2SQL_DB_ADMIN_CHAT_TURNS",
 )
@@ -218,8 +230,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "IX_NL2SQL_EVAL_JOB_LEASE",
     "UX_NL2SQL_PROFILES_NAME",
     "IX_NL2SQL_SYNTHETIC_STATE",
-    "IX_NL2SQL_ADMIN_AUDIT_TIME",
-    "IX_NL2SQL_ADMIN_AUDIT_ACTOR",
     "IX_NL2SQL_DB_ADMIN_CHAT_OWNER",
     "IX_NL2SQL_DB_ADMIN_CHAT_TIME",
     "IX_NL2SQL_DB_ADMIN_CHAT_TURN_CONV",
@@ -468,6 +478,8 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     managed_tables = MANAGED_TABLES
     managed_columns = MANAGED_COLUMNS
     managed_hnsw_indexes = HNSW_INDEX_SPECS
+    # データを消す未適用の migration は、承認が無ければ作成・更新で当てない（D-619）。
+    guards_destructive_migrations = True
     recreate_confirmation = RECREATE_CONFIRMATION
     log_prefix = "nl2sql"
     lock_timeout_guidance = (
@@ -530,6 +542,9 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             migrations_to_apply = list(MIGRATIONS)
         else:
             migrations_to_apply = self._plan_migrations(before)
+        if migrations_to_apply:
+            # 031 が監査の行を共通の監査ログへ移すので、共通の表と列を先にそろえる（冪等）。
+            self._apply_platform_schema(connection)
         for migration in migrations_to_apply:
             self._heartbeat(connection, owner)
             self._apply_migration(connection, migration)
@@ -566,6 +581,10 @@ class SystemSchemaManager(SystemSchemaManagerBase):
                 )
             ),
         }
+
+    @staticmethod
+    def _apply_platform_schema(connection: Any) -> None:
+        apply_platform_auth_schema(connection)
 
     def _purge_orphan_ontology_records(self, connection: Any) -> None:
         """存在しない業務プロファイルのオントロジーの成果物・終わったジョブの記録を消す（#1758）。
@@ -654,6 +673,14 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             "schema_head": MIGRATIONS[-1].version,
             "applied_versions": sorted(matching_versions),
             "pending_versions": pending_versions,
+            # 未初期化の DB では消える行が無い。
+            "pending_destructive_migrations": [
+                {"name": item.filename.removesuffix(".sql"), "description": item.destructive_note}
+                for item in MIGRATIONS
+                if item.destructive_note and item.version in pending_versions
+            ]
+            if status != "missing"
+            else [],
             "expected_object_count": len(expected),
             "existing_object_count": len(existing),
             "expected_table_count": len(MANAGED_TABLES),

@@ -124,9 +124,13 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   await expect(page.getByRole("link", { name: "引用元を開く" })).toHaveCount(0);
 
   await detail.getByRole("tab", { name: "実行情報" }).click();
-  await expect(
-    page.getByRole("tabpanel", { name: "実行情報" }).getByText("oci.generativeai.command-r-plus", { exact: true })
-  ).toBeVisible();
+  const execution = page.getByRole("tabpanel", { name: "実行情報" });
+  await expect(execution.getByText("oci.generativeai.command-r-plus", { exact: true })).toBeVisible();
+  // 実行履歴にある項目だけを出す（#7232）。
+  await expect(execution.getByRole("term")).toHaveText([
+    "検索・回答プロファイル", "モデル", "Trace ID", "実行結果", "処理時間", "AI に渡した件数",
+  ]);
+  await expect(execution.getByText("842 ms", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "会話を開く" })).toHaveAttribute(
     "href",
     "/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1"
@@ -724,13 +728,8 @@ function feedbackDetailEnvelope() {
       ],
       execution: {
         outcome: "success",
-        search_mode: "hybrid",
         elapsed_ms: 842,
-        retrieved_count: 20,
-        reranked_count: 5,
         citation_count: 1,
-        guardrail_codes: [],
-        config_fingerprint: "9f3a57a3d91bdaf0",
       },
     },
     error_messages: [],

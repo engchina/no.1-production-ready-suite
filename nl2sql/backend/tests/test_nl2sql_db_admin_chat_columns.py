@@ -7,7 +7,10 @@ object の列は合成の値（`_FakeDescriber`）、LLM（OCI Enterprise AI）�
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
+from pr_system_settings.audit_log.records import AuditLogEntry
 from test_nl2sql_db_admin_chat import (
     _catalog_service,
     _execute,
@@ -232,7 +235,9 @@ def test_unknown_columns_are_repaired_once_with_the_real_columns() -> None:
     assert adapter.select_calls == [] and adapter.statement_calls == []
 
 
-def test_statement_still_invalid_after_repair_is_kept_and_blocked() -> None:
+def test_statement_still_invalid_after_repair_is_kept_and_blocked(
+    admin_audits: Callable[[], list[AuditLogEntry]],
+) -> None:
     service, adapter, ai = _repair_service(
         [
             {"sql": "SELECT SID, LOCK_TYPE FROM V$LOCK; SELECT 1 FROM DUAL", "explanation": ""},
@@ -257,8 +262,8 @@ def test_statement_still_invalid_after_repair_is_kept_and_blocked() -> None:
     assert outcome.result is not None
     assert outcome.result.statements[0].error_message.startswith("列が存在しません")
     assert adapter.select_calls == []
-    [audit] = service._admin_audit_store.list_recent()
-    assert (audit.outcome, audit.executed) == ("blocked", False)
+    [audit] = admin_audits()
+    assert (audit.detail["outcome"], audit.detail["executed"]) == ("blocked", False)
     with pytest.raises(ValueError, match="すべて実行できません"):
         _execute(service, ids, mode="all")
     # ほかの文は 1 文ずつ実行できる。

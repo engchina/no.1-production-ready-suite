@@ -359,7 +359,8 @@ context へ設定した data pool で実行する。
 `ADMIN_EXECUTE` 確認語、RBAC、監査を通した上で application DB user の control pool から実行する。
 この経路は業務データ参照用の DeepSec data plane ではないため、通常の SELECT 実行と混同しない。
 確認不要の判定には通常の SELECT-only guard を再利用し、WITH で始まる更新文も管理 SQL として扱う。
-管理 SQL の実行（SELECT を含む）と止めた文は、表 `NL2SQL_ADMIN_AUDIT_LOG` に件数の上限なく残す（#2264）。
+管理 SQL の実行（SELECT を含む）と止めた文は、3 製品で共通の監査ログ
+（`PLATFORM_AUDIT_LOGS`）に残し、SQL の全文はシステム管理者だけが読める（#2264・#7232）。
 
 データ準備の `/db-admin-chat`（DB 管理チャット。#2264）は `menu.db_admin_chat` を持つ利用者（既定は
 system_admin だけ）の画面で、OCI Enterprise AI Direct で生成した SQL を、SELECT を含めて application DB

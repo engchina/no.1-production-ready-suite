@@ -28,7 +28,6 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from pr_backend_core import Page
-from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause, paginate
 from pr_backend_core.chat_history import ChatHistoryTurn
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressStepDetails
@@ -60,6 +59,7 @@ from app.features.agent import (
     run_claim,
     source_handles,
     storage_backend,
+    tool_audit,
 )
 from app.features.agent import runtime_checkpoint_store as checkpoint_store
 from app.features.agent.answer_data import DataReferenceError, register_data_result
@@ -1530,40 +1530,6 @@ class RuntimeStorageHealth(BaseModel):
     skipped_agents: int = 0
 
 
-class RuntimeToolCallAuditRecord(BaseModel):
-    run_id: str
-    run_goal: str
-    run_status: str
-    agent_id: str
-    step_id: str
-    tool_name: str
-    status: str
-    approval_id: str | None = None
-    approval_status: str | None = None
-    policy_decision: str | None = None
-    permission_level: str | None = None
-    side_effects: bool | None = None
-    started_at: str | None = None
-    completed_at: str | None = None
-    duration_ms: int | None = None
-    success: bool | None = None
-    error: str | None = None
-    error_code: str | None = None
-    guardrail_warnings: list[str] = Field(default_factory=list)
-    trace_id: str | None = None
-    artifact_ids: list[str] = Field(default_factory=list)
-    audit_metadata: JsonObject = Field(default_factory=dict)
-    run_created_at: str
-    run_updated_at: str
-
-
-class RuntimeToolCallAuditData(Page[RuntimeToolCallAuditRecord]):
-    """projection のツール監査の 1 ページ（共通の `Page`。#1266）。"""
-
-    # 監査に記録されたツール名（絞り込みの条件に依らない。画面のツール名の選択肢。#983）。
-    tool_names: list[str] = Field(default_factory=list)
-
-
 class AgentRuntimeRepositoryContract(Protocol):
     def trace_body_namespace(self) -> str | None: ...
     def claim_control_plane_run(self, worker_id: str, *, lease_seconds: int) -> RunState | None: ...
@@ -2510,6 +2476,11 @@ class AgentRuntimeRepository:
         """
         cancelled_approval_ids: list[str] = []
         in_flight_step_ids = [step.id for step in run.steps if step.status == StepStatus.RUNNING]
+        not_started = [
+            step
+            for step in run.steps
+            if step.status in {StepStatus.PENDING, StepStatus.WAITING_APPROVAL}
+        ]
         run.status = RunStatus.CANCELLED
         run.metadata.pop(_ATTACHMENT_BINDING, None)
         run.updated_at = _now()
@@ -2548,6 +2519,9 @@ class AgentRuntimeRepository:
                     **{key: value for key, value in (via or {}).items() if key in _CANCEL_VIA_KEYS},
                 },
             )
+            # 実行中の step は、結果が届いたときに `finish_builtin_tool_step` が残す。別のプロセスの
+            # 取消の反映（`stored_event`）では、取り消したプロセスが残している（#7232）。
+            self._audit_tool_steps_locked(run, not_started)
         call_abort.abort_run_calls(run.id, call_abort.REASON_RUN_CANCELLED)
 
     def decide_approval(
@@ -2631,25 +2605,37 @@ class AgentRuntimeRepository:
                     )
                     run.updated_at = _now()
                 self._persist_locked()
-                pending = approval_stack()
-                if pending is None:
-                    self._record_fact_locked(run)
-                else:
-                    pending.enter_context(self._approval_fact_on_commit(run))
+                self._record_decision_locked(run, None if request.approved else step)
                 return run.model_copy(deep=True)
             # 旧エンジンの Run（#756 で実行を削除）は再開しない。決定だけを記録し、step を閉じる。
             step.status = StepStatus.CANCELLED
             step.completed_at = _now()
             self._persist_locked()
+            self._record_decision_locked(run, step)
             return run.model_copy(deep=True)
 
         return self._thread_transition(decide, approval_id=approval_id)
 
+    def _record_decision_locked(self, run: RunState, closed: RunStep | None) -> None:
+        """承認の判断の後の、集計の事実と、判断で閉じた step の監査（保存の commit の後に残す）。"""
+
+        def record() -> None:
+            self._record_fact_locked(run)
+            if closed is not None:
+                self._audit_tool_steps_locked(run, [closed])
+
+        pending = approval_stack()
+        if pending is None:
+            record()
+        else:
+            pending.enter_context(self._on_commit(record))
+
+    @staticmethod
     @contextmanager
-    def _approval_fact_on_commit(self, run: RunState) -> Iterator[None]:
-        """失敗して取り消した判断は集計のキューに入れない。"""
+    def _on_commit(record: Callable[[], None]) -> Iterator[None]:
+        """失敗して取り消した判断は残さない。"""
         yield
-        self._record_fact_locked(run)
+        record()
 
     def decide_confirmation(
         self,
@@ -3789,6 +3775,7 @@ class AgentRuntimeRepository:
                 )
             run.updated_at = _now()
             self._persist_locked()
+            self._audit_tool_steps_locked(run, [step])
         if report_error is not None:
             raise report_error
 
@@ -3941,6 +3928,7 @@ class AgentRuntimeRepository:
 
     def _fail_interrupted_locked(self, run: RunState) -> None:
         now = _now()
+        closed: list[RunStep] = []
         previous_status = run.status.value
         for step in run.steps:
             if step.status in {StepStatus.PENDING, StepStatus.RUNNING}:
@@ -3954,6 +3942,7 @@ class AgentRuntimeRepository:
                     step.tool_result = external_writes.interrupted_result(step)
                 step.status = StepStatus.FAILED
                 step.completed_at = step.completed_at or now
+                closed.append(step)
         run.pending_tool_calls.clear()
         run.metadata.pop(run_claim.LEASE_METADATA_KEY, None)
         run.metadata.pop(_BUILTIN_STATE_KEY, None)
@@ -3970,6 +3959,7 @@ class AgentRuntimeRepository:
                 "source": "startup",
             },
         )
+        self._audit_tool_steps_locked(run, closed)
 
     def set_run_feedback(
         self, run_id: str, feedback: RunFeedback, *, admin: bool = False
@@ -4080,6 +4070,7 @@ class AgentRuntimeRepository:
         now = _now()
         with self._lock:
             run = self._require_run(run_id)
+            before = len(run.steps)
             for call in calls:
                 run.steps.append(
                     RunStep(
@@ -4104,6 +4095,7 @@ class AgentRuntimeRepository:
             run.updated_at = now
             self._mark_run_changed(run)
             self._persist_locked()
+            self._audit_tool_steps_locked(run, run.steps[before:])
 
     def run_statuses(self, run_ids: Collection[str]) -> dict[str, RunStatus]:
         """Run の状態をまとめて引く（自動実行の一覧の「前回」。#1812）。
@@ -4805,6 +4797,11 @@ class AgentRuntimeRepository:
             run_facts_store.record_run(run, agent_name=agent.name if agent is not None else "")
         except Exception:  # noqa: BLE001 - 集計用の事実で Run を止めない
             logger.warning("agent_run_fact_not_queued", extra={"run_id": run.id})
+
+    def _audit_tool_steps_locked(self, run: RunState, steps: Sequence[RunStep]) -> None:
+        """終わりの状態が決まった step を、共通の監査ログに 1 行ずつ残す（#7232。待たない）。"""
+        agent = self._agents.get(run.agent_id)
+        tool_audit.record_tool_steps(run, steps, agent_name=agent.name if agent is not None else "")
 
     def _sorted_runs_locked(self) -> list[RunState]:
         return sorted(self._runs.values(), key=lambda run: run.created_at, reverse=True)
@@ -5791,196 +5788,6 @@ class AgentRuntimeOracleNormalizedRepository(AgentRuntimeOracleCheckpointReposit
             self._insert_runs(cursor, runs)
         self._apply_projection_retention_cursor(cursor)
 
-    def list_tool_call_audit_projection(
-        self,
-        *,
-        run_id: str | None = None,
-        tool_name: str | None = None,
-        status: str | None = None,
-        approval_status: str | None = None,
-        error_code: str | None = None,
-        has_guardrail_warnings: bool | None = None,
-        offset: int = 0,
-        limit: int = 100,
-    ) -> RuntimeToolCallAuditData:
-        """正規化 projection tables からツール監査ログを読み出す。"""
-        with self._connect_oracle() as connection, connection.cursor() as cursor:
-            total = self._projection_tool_call_count(
-                cursor,
-                run_id=run_id,
-                tool_name=tool_name,
-                status=status,
-                approval_status=approval_status,
-                error_code=error_code,
-                has_guardrail_warnings=has_guardrail_warnings,
-            )
-            rows = self._projection_tool_call_rows(
-                cursor,
-                run_id=run_id,
-                tool_name=tool_name,
-                status=status,
-                approval_status=approval_status,
-                error_code=error_code,
-                has_guardrail_warnings=has_guardrail_warnings,
-                offset=offset,
-                limit=limit,
-            )
-            artifact_ids_by_step = self._projection_artifact_ids_by_step(
-                cursor, [(str(row[0]), str(row[7])) for row in rows]
-            )
-            # CLOB の列は接続を閉じる前に読む（閉じた後に読むと DPY-1001。#765）。
-            records: list[RuntimeToolCallAuditRecord] = []
-            for row in rows:
-                record = _runtime_audit_record_from_projection_row(
-                    row,
-                    artifact_ids_by_step=artifact_ids_by_step,
-                )
-                if record is None:
-                    continue
-                records.append(record)
-            tool_names = self._projection_tool_names(cursor)
-
-        return RuntimeToolCallAuditData(
-            **dict(paginate(records, total=total, limit=limit, offset=offset)),
-            tool_names=tool_names,
-        )
-
-    def _projection_tool_names(self, cursor: Any) -> list[str]:
-        """監査に記録されたツール名（一覧と同じく Run のある step だけ。#983）。"""
-        tables = self._oracle_projection_tables
-        cursor.execute(
-            f"""
-            SELECT DISTINCT s.tool_name
-            FROM {tables["steps"]} s
-            JOIN {tables["runs"]} r ON r.run_id = s.run_id
-            WHERE s.tool_name IS NOT NULL
-            ORDER BY s.tool_name
-            """
-        )
-        return [str(row[0]) for row in cursor.fetchall() if row[0]]
-
-    def _projection_tool_call_rows(
-        self,
-        cursor: Any,
-        *,
-        run_id: str | None,
-        tool_name: str | None,
-        status: str | None,
-        approval_status: str | None,
-        error_code: str | None,
-        has_guardrail_warnings: bool | None,
-        offset: int,
-        limit: int,
-    ) -> list[tuple[Any, ...]]:
-        tables = self._oracle_projection_tables
-        where_sql, params = _projection_tool_call_where(
-            run_id=run_id,
-            tool_name=tool_name,
-            status=status,
-            approval_status=approval_status,
-            error_code=error_code,
-            has_guardrail_warnings=has_guardrail_warnings,
-        )
-        params.update(offset_fetch_binds(offset=offset, limit=limit))
-        pagination_sql = offset_fetch_clause()
-        cursor.execute(
-            f"""
-            SELECT
-                r.run_id,
-                r.goal,
-                r.status,
-                r.agent_id,
-                r.metadata_json,
-                r.created_at,
-                r.updated_at,
-                s.step_id,
-                s.status,
-                s.tool_name,
-                s.approval_id,
-                s.tool_call_json,
-                s.tool_result_json,
-                s.started_at,
-                s.completed_at,
-                a.status AS approval_status
-            FROM {tables["runs"]} r
-            JOIN {tables["steps"]} s ON s.run_id = r.run_id
-            LEFT JOIN {tables["approvals"]} a ON a.approval_id = s.approval_id
-            {where_sql}
-            ORDER BY r.created_at DESC, s.started_at ASC, s.step_id ASC
-            {pagination_sql}
-            """,
-            **params,
-        )
-        return list(cursor.fetchall())
-
-    def _projection_tool_call_count(
-        self,
-        cursor: Any,
-        *,
-        run_id: str | None,
-        tool_name: str | None,
-        status: str | None,
-        approval_status: str | None,
-        error_code: str | None,
-        has_guardrail_warnings: bool | None,
-    ) -> int:
-        tables = self._oracle_projection_tables
-        where_sql, params = _projection_tool_call_where(
-            run_id=run_id,
-            tool_name=tool_name,
-            status=status,
-            approval_status=approval_status,
-            error_code=error_code,
-            has_guardrail_warnings=has_guardrail_warnings,
-        )
-        cursor.execute(
-            f"""
-            SELECT COUNT(*)
-            FROM {tables["runs"]} r
-            JOIN {tables["steps"]} s ON s.run_id = r.run_id
-            LEFT JOIN {tables["approvals"]} a ON a.approval_id = s.approval_id
-            {where_sql}
-            """,
-            **params,
-        )
-        row = cursor.fetchone()
-        return int(row[0]) if row is not None else 0
-
-    def _projection_artifact_ids_by_step(
-        self, cursor: Any, steps: Sequence[tuple[str, str]]
-    ) -> dict[str, list[str]]:
-        if not steps:
-            return {}
-        import oracledb
-
-        table = self._oracle_projection_tables["events"]
-        cursor.setinputsizes(audit_page=oracledb.DB_TYPE_CLOB)
-        cursor.execute(
-            f"""
-            SELECT e.payload_json
-            FROM {table} e
-            JOIN JSON_TABLE(:audit_page, '$[*]' COLUMNS (
-                run_id VARCHAR2(200) PATH '$.run_id',
-                step_id VARCHAR2(200) PATH '$.step_id'
-            )) p ON p.run_id = e.run_id
-            WHERE e.event_type = :event_type
-              AND JSON_VALUE(e.payload_json, '$.step_id' RETURNING VARCHAR2(200)) = p.step_id
-            ORDER BY e.created_at, e.event_id
-            """,
-            event_type=RunEventType.ARTIFACT_CREATED.value,
-            audit_page=_json_dump(
-                [{"run_id": run_id, "step_id": step_id} for run_id, step_id in sorted(set(steps))]
-            ),
-        )
-        artifact_ids_by_step: dict[str, list[str]] = {}
-        for (payload_json,) in cursor.fetchall():
-            payload = _json_load_object(payload_json)
-            step_id = payload.get("step_id")
-            artifact_id = payload.get("artifact_id")
-            if isinstance(step_id, str) and isinstance(artifact_id, str):
-                artifact_ids_by_step.setdefault(step_id, []).append(artifact_id)
-        return artifact_ids_by_step
-
     def _delete_projection_runs_cursor(self, cursor: Any, run_ids: list[str]) -> None:
         """Run の projection の行を消す（子の表から）。"""
         if not run_ids:
@@ -6459,53 +6266,12 @@ def _merge_projection_row(
     )
 
 
-def _projection_tool_call_where(
-    *,
-    run_id: str | None,
-    tool_name: str | None,
-    status: str | None,
-    approval_status: str | None,
-    error_code: str | None,
-    has_guardrail_warnings: bool | None,
-) -> tuple[str, JsonObject]:
-    clauses: list[str] = []
-    params: JsonObject = {}
-    if run_id is not None:
-        clauses.append("r.run_id = :run_id")
-        params["run_id"] = run_id
-    if tool_name is not None:
-        clauses.append("s.tool_name = :tool_name")
-        params["tool_name"] = tool_name
-    if status is not None:
-        clauses.append("s.status = :status")
-        params["status"] = status
-    if approval_status is not None:
-        clauses.append("a.status = :approval_status")
-        params["approval_status"] = approval_status
-    if error_code is not None:
-        clauses.append("JSON_VALUE(s.tool_result_json, '$.error_code') = :error_code")
-        params["error_code"] = error_code
-    if has_guardrail_warnings is True:
-        clauses.append("JSON_EXISTS(s.tool_result_json, '$.guardrail_warnings[*]')")
-    elif has_guardrail_warnings is False:
-        clauses.append("NOT JSON_EXISTS(s.tool_result_json, '$.guardrail_warnings[*]')")
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    return where_sql, params
-
-
 def _is_oracle_table_missing_error(exc: Exception) -> bool:
     text = str(exc)
     return "ORA-00942" in text or "table or view does not exist" in text
 
 
-def _oracle_lob_to_text(value: object) -> str:
-    read = getattr(value, "read", None)
-    if callable(read):
-        return str(read())
-    return str(value)
-
-
-def _json_dump(value: JsonObject | list[JsonObject]) -> str:
+def _json_dump(value: JsonObject) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
@@ -6656,131 +6422,12 @@ def _path_is_within(path: Path, parent: Path) -> bool:
     return True
 
 
-def _json_load_object(value: object | None) -> JsonObject:
-    if value is None:
-        return {}
-    try:
-        loaded = json.loads(_oracle_lob_to_text(value))
-    except (TypeError, ValueError):
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def _json_load_string_list(value: object | None) -> list[str]:
-    if value is None:
-        return []
-    try:
-        loaded = json.loads(_oracle_lob_to_text(value))
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(loaded, list):
-        return []
-    return [item for item in loaded if isinstance(item, str)]
-
-
 def _model_list_json(values: Sequence[BaseModel]) -> str:
     return json.dumps(
         [value.model_dump(mode="json") for value in values],
         ensure_ascii=False,
         separators=(",", ":"),
     )
-
-
-def _runtime_audit_record_from_projection_row(
-    row: tuple[Any, ...],
-    *,
-    artifact_ids_by_step: dict[str, list[str]],
-) -> RuntimeToolCallAuditRecord | None:
-    (
-        run_id,
-        run_goal,
-        run_status,
-        agent_id,
-        metadata_json,
-        run_created_at,
-        run_updated_at,
-        step_id,
-        step_status,
-        row_tool_name,
-        approval_id,
-        tool_call_json,
-        tool_result_json,
-        started_at,
-        completed_at,
-        row_approval_status,
-    ) = row
-    tool_call = _projection_tool_call(tool_call_json)
-    result = _projection_tool_result(tool_result_json)
-    tool_name = str(row_tool_name or (tool_call.name if tool_call is not None else "tool"))
-    audit_metadata = result.audit_metadata if result is not None else {}
-    permission_level = _audit_text(audit_metadata, "permission_level")
-    side_effects = _audit_bool(audit_metadata, "side_effects")
-
-    return RuntimeToolCallAuditRecord(
-        run_id=str(run_id),
-        run_goal=str(run_goal),
-        run_status=str(run_status),
-        agent_id=str(agent_id),
-        step_id=str(step_id),
-        tool_name=tool_name,
-        status=str(step_status),
-        approval_id=str(approval_id) if approval_id is not None else None,
-        approval_status=str(row_approval_status) if row_approval_status is not None else None,
-        policy_decision=result.policy_decision.value if result is not None else None,
-        permission_level=permission_level,
-        side_effects=side_effects,
-        started_at=_datetime_text(started_at),
-        completed_at=_datetime_text(completed_at),
-        duration_ms=result.duration_ms if result is not None else None,
-        success=result.success if result is not None else None,
-        error=result.error if result is not None else None,
-        error_code=result.error_code if result is not None else None,
-        guardrail_warnings=result.guardrail_warnings if result is not None else [],
-        trace_id=(
-            tool_call.trace_id if tool_call is not None else _audit_text(audit_metadata, "trace_id")
-        ),
-        artifact_ids=artifact_ids_by_step.get(str(step_id), []),
-        audit_metadata=audit_metadata,
-        run_created_at=_datetime_text(run_created_at) or "",
-        run_updated_at=_datetime_text(run_updated_at) or "",
-    )
-
-
-def _projection_tool_call(value: object | None) -> ToolCall | None:
-    if value is None:
-        return None
-    try:
-        return ToolCall.model_validate_json(_oracle_lob_to_text(value))
-    except ValueError:
-        return None
-
-
-def _projection_tool_result(value: object | None) -> ToolResult | None:
-    if value is None:
-        return None
-    try:
-        return ToolResult.model_validate_json(_oracle_lob_to_text(value))
-    except ValueError:
-        return None
-
-
-def _datetime_text(value: object | None) -> str | None:
-    if value is None:
-        return None
-    isoformat = getattr(value, "isoformat", None)
-    if callable(isoformat):
-        return str(isoformat())
-    return str(value)
-
-
-def _audit_text(metadata: JsonObject, key: str) -> str | None:
-    value = metadata.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _audit_bool(metadata: JsonObject, key: str) -> bool | None:
-    value = metadata.get(key)
-    return value if isinstance(value, bool) else None
 
 
 def _tool_call_signature(call: ToolCall) -> str:

@@ -28,11 +28,6 @@ function seed(mockApi: MockApi, count: number) {
       }],
       steps: [], events: [], artifacts: [], metadata: {}, pending_tool_calls: [], created_at: MOCK_NOW, updated_at: MOCK_NOW,
     });
-    mockApi.state.auditRecords.push({
-      run_id: `run-${n}`, run_goal: `合成の実行 ${n}`, run_status: "completed", run_created_at: MOCK_NOW, step_id: `step-${n}`,
-      tool_name: "echo", status: "completed", approval_status: null, policy_decision: "allow", permission_level: "read",
-      guardrail_warnings: [], duration_ms: 10, trace_id: `trace-${n}`, artifact_ids: [], error_code: null,
-    });
     mockApi.state.mcpConnections.connections.push({ ...connection, server_id: `sample-${n}`, name: `合成の接続 ${n}` });
   }
 }
@@ -60,11 +55,9 @@ async function expectShortList(page: Page) {
   expect(list.belowTable, "下に余白が残る").toBeGreaterThan(200);
 }
 
-// 監査ログは上に条件のフォームがあり行も高いので、伸びたことが分かる高さの画面で見る。
 const PAGES = [
   { path: "/automations", height: 1100 },
   { path: "/approvals", height: 1100 },
-  { path: "/audit", height: 1500 },
   { path: "/settings/mcp-connections", height: 1100 },
 ];
 

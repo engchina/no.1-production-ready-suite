@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 from fastapi import HTTPException, Request, Response
 from pr_backend_core.api import CursorParams
+from pr_system_settings.audit_log.records import AuditLogEntry
 from pydantic import ValidationError
 
 from app.features.nl2sql import ontology_router, profile_sync
@@ -588,6 +589,7 @@ def test_profile_delete_stale_etag_does_not_cleanup_oracle_assets(
 
 def test_profile_delete_oracle_cleanup_failure_keeps_profile(
     monkeypatch: pytest.MonkeyPatch,
+    admin_audits: Callable[[], list[AuditLogEntry]],
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     adapter = _FakeOracleCleanupAdapter(fail_agent=True)
@@ -599,6 +601,43 @@ def test_profile_delete_oracle_cleanup_failure_keeps_profile(
 
     assert [call[0] for call in adapter.calls] == ["agent", "profile"]
     assert service.get_profile("default").id == "default"
+    _assert_partial_cleanup_audit(admin_audits, service)
+
+
+def test_assets_cleanup_audits_a_partial_failure(
+    monkeypatch: pytest.MonkeyPatch, admin_audits: Callable[[], list[AuditLogEntry]]
+) -> None:
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
+    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter(fail_agent=True))
+    engines = [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT]
+
+    service.cleanup_select_ai_assets("default", engines, confirmation="ADMIN_EXECUTE")
+    _assert_partial_cleanup_audit(admin_audits, service)
+
+    # 資産はもう消えているので、監査を書けなくても失敗にせず、警告を添えて返す。
+    class _Unwritable:
+        def record_now(self, _entry: AuditLogEntry) -> None:
+            raise RuntimeError("DB に書けない")
+
+    monkeypatch.setattr(service, "_admin_audit_log", _Unwritable)
+    cleaned = service.cleanup_select_ai_assets("default", engines, confirmation="ADMIN_EXECUTE")
+    assert cleaned[0].executed is True
+    assert "監査ログに記録できませんでした" in cleaned[0].warning
+
+    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter())
+    deleted = service.delete_profile_with_oracle_cleanup("default")
+    assert "監査ログに記録できませんでした" in deleted.oracle_cleanup[0].warning
+
+
+def _assert_partial_cleanup_audit(
+    admin_audits: Callable[[], list[AuditLogEntry]], service: Nl2SqlService
+) -> None:
+    [entry] = admin_audits()
+    assert entry.result == "failure"
+    assert entry.detail["outcome"] == "partial"
+    assert (entry.target_id, entry.target_name) == ("default", service.get_profile("default").name)
+    assert "agent cleanup failed" in entry.restricted["error_message"]
 
 
 def test_profile_delete_oracle_cleanup_failure_returns_502(

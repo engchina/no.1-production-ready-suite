@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures/mock-api";
 import { closeSidebarNav, expandSidebarSections, openSidebarNav } from "./fixtures/nav";
-import { chooseSelectFieldOption, expectSelectFieldValue } from "./fixtures/select-field";
+import { chooseSelectFieldOption } from "./fixtures/select-field";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
 // 未保存変更の離脱ガードと、一覧の作業状態の保持（platform UX 契約 workspace-state.md。#87）。
@@ -155,40 +155,6 @@ for (const viewport of VIEWPORTS) {
   test.describe(`作業状態の保持 (${viewport.name})`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    });
-
-    test("監査の絞り込み条件は移動して戻っても、再読込しても残る", async ({ page, mockApi }) => {
-      await page.goto("/audit");
-      await expect(page.getByRole("heading", { name: "ツール実行の記録", level: 1 })).toBeVisible();
-      await page.locator("#audit-run-id").fill("run-e2e-1");
-      await chooseSelectFieldOption(page.locator("#audit-tool-name"), "echo");
-      await chooseSelectFieldOption(page.locator("#audit-warning-filter"), "true");
-      await page.getByRole("button", { name: "フィルター適用" }).click();
-      await expect
-        .poll(() => mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams.get("run_id"))
-        .toBe("run-e2e-1");
-      // 適用していない入力も下書きとして残す。
-      await page.locator("#audit-error-code").fill("E_DRAFT");
-
-      await (await sidebarLink(page, "/runs")).click();
-      await expect(page).toHaveURL(/\/runs$/);
-      await (await sidebarLink(page, "/audit")).click();
-      await expect(page.locator("#audit-run-id")).toHaveValue("run-e2e-1");
-      await expectSelectFieldValue(page.locator("#audit-tool-name"), "echo");
-      await expectSelectFieldValue(page.locator("#audit-warning-filter"), "true");
-      await expect(page.locator("#audit-error-code")).toHaveValue("E_DRAFT");
-
-      await page.reload();
-      await expect(page.locator("#audit-run-id")).toHaveValue("run-e2e-1");
-      await expect(page.locator("#audit-error-code")).toHaveValue("E_DRAFT");
-      // 再読込後の一覧は、適用済みの条件（run_id / tool_name / 警告あり）で取り直す。
-      await expect
-        .poll(() => {
-          const params = mockApi.lastRequest("GET", "/api/audit/tool-calls")?.searchParams;
-          return params ? `${params.get("run_id")}|${params.get("tool_name")}|${params.get("has_guardrail_warnings")}|${params.get("error_code")}` : null;
-        })
-        .toBe("run-e2e-1|echo|true|null");
-      await expectNoPageHorizontalOverflow(page);
     });
 
     test("Skill の編集対象は URL が唯一の情報源で、消えた対象は説明して一覧へ戻す", async ({ page }) => {

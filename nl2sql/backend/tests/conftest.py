@@ -19,6 +19,8 @@ import pytest
 from pr_backend_core.config import isolate_env_files_for_tests
 
 if TYPE_CHECKING:
+    from pr_system_settings.audit_log.records import AuditLogEntry
+
     from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 
 _LIVE_USER = os.getenv("PLATFORM_ORACLE_USER")
@@ -112,6 +114,19 @@ def _in_memory_audit_log() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(OracleAuthStore, "audit_log_store", lambda _self: InMemoryAuditLogStore())
         yield
+
+
+@pytest.fixture
+def admin_audits() -> Callable[[], list[AuditLogEntry]]:
+    """DB 管理の操作の監査（共通の監査ログの `admin_sql`）を新しい順に返す。"""
+    from pr_system_settings.audit_log.records import InMemoryAuditLogStore
+
+    from app.security.service import get_security_service
+
+    store = get_security_service().audit_log.store
+    assert isinstance(store, InMemoryAuditLogStore)
+    store.entries.clear()
+    return lambda: [entry for entry in reversed(store.entries) if entry.action == "admin_sql"]
 
 
 @pytest.fixture(autouse=True)

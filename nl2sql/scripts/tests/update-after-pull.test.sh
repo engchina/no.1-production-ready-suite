@@ -55,6 +55,10 @@ case "$*" in
     [ "${FAIL_STAGE:-}" != "backend-compile" ]
     ;;
   *"nl2sql_system_schema --initialize"*)
+    if [ "${FAIL_STAGE:-}" = "destructive-approval" ]; then
+      printf '%s\n' '{"error": {"code": "SCHEMA_DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED"}, "ok": false}'
+      exit 2
+    fi
     [ "${FAIL_STAGE:-}" != "system-migration" ]
     ;;
   *"app_security_migrate --apply --skip-bootstrap"*)
@@ -560,6 +564,16 @@ for failure_stage in system-migration security-migration backend-health worker-r
   assert_old_frontend "${failure_case}"
   assert_degraded "${failure_case}/commands.log"
 done
+
+# データを消す migration の承認待ち: 自動で承認せず、警告して更新を続ける（D-619）。
+approval_case="$(make_case destructive-approval)"
+approval_out="$(run_case "${approval_case}" "" destructive-approval 2>&1)" || \
+  fail_test "a pending destructive migration stopped the update"
+grep -Fq '承認が必要です' <<<"${approval_out}" || fail_test "the pending approval was not reported"
+grep -Fq 'app_security_migrate --apply --skip-bootstrap' "${approval_case}/commands.log"
+if grep -Fq -- '--allow-destructive' "${approval_case}/commands.log"; then
+  fail_test "the update approved a destructive migration by itself"
+fi
 
 public_health_case="$(make_case public-health)"
 if run_case "${public_health_case}" "" public-health; then

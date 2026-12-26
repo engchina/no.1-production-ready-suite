@@ -78,9 +78,9 @@ DDL の正本は `rag/artifacts/oracle-schema.sql` の `-- section: knowledge_ba
 | `rag_document_knowledge_bases` | `knowledge_base_id`・`document_id`（2 つで主キー）・`tenant_id_hash`・`assigned_at`・`assigned_by_user_id_hash`。索引は `(document_id, knowledge_base_id)` と `(tenant_id_hash, knowledge_base_id, assigned_at DESC)` |
 | `rag_role_knowledge_bases` | ロールが使えるナレッジベース（対象範囲。§7.1） |
 
-### 5.3 監査の列
+### 5.3 計測のログの項目
 
-`rag_documents` にナレッジベースの列は持たない（所属は関連表だけで表す）。`rag_search_audit` は `knowledge_base_ids`（JSON）を持ち、監査ログに名前・説明は保存しない（§7.3）。`rag_ingestion_audit` は文書単位の監査で、ナレッジベースの列を持たない。
+`rag_documents` にナレッジベースの列は持たない（所属は関連表だけで表す）。計測の構造化ログの `rag_search_audit` は `knowledge_base_ids`（ID の配列）を持ち、名前・説明は出さない（§7.3）。`rag_ingestion_audit` は文書単位の計測で、ナレッジベースの項目を持たない。
 
 ### 5.4 DEFAULT ナレッジベース
 
@@ -314,9 +314,9 @@ X-RAG-Allowed-Knowledge-Base-Ids: kb_1,kb_2
 
 ### 7.3 監査
 
-検索の監査に残す項目:
+検索の計測の構造化ログ（`rag_search_audit`）に残す項目:
 
-- `rag_search_audit.knowledge_base_ids`: 検索の範囲に使った ID の配列。
+- `knowledge_base_ids`: 検索の範囲に使った ID の配列。
 - `filter_keys`: `knowledge_base_ids` または `knowledge_base_id` を含める。
 - 範囲の件数は応答の `diagnostics.knowledge_base_count` に返す。
 

@@ -1,4 +1,4 @@
-import { mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
+import { AUDIT_SQL_TEXT, mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
 
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expect, test } from "./_helpers/test";
@@ -65,4 +65,25 @@ test("監査ログを種類と条件で絞り、CSV に出力する", { tag: "@r
   await toolbar.getByRole("button", { name: "条件をクリア" }).click();
   await expect(table.getByText("成功", { exact: true }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("管理 SQL の詳細を開き、SQL の全文を確かめる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockAuditLogs(page);
+  await page.goto("/settings/audit-logs?tab=operation");
+  const open = page.getByRole("button", { name: "管理 SQL を実行の詳細を開く" }).first();
+  await open.click();
+  const sheet = page.getByRole("dialog", { name: "操作の詳細" });
+  await expect(sheet.getByText("1,200 行")).toBeVisible();
+  await expect(sheet.getByTestId("audit-log-detail-sql")).toHaveText(AUDIT_SQL_TEXT);
+  await page.screenshot({ path: testInfo.outputPath("audit-log-sql-detail.png") });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(open).toBeFocused();
+
+  // AI の実行は NL2SQL から Agent へ移るリンクを作らない（実行の ID だけ）。
+  await page.getByRole("tab", { name: "AI の実行" }).click();
+  const table = page.getByTestId("audit-log-table");
+  // 折り返しの見た目と、読み上げ用の写しの 2 つがある。
+  await expect(table.getByText("run-synthetic-0").filter({ visible: true }).first()).toBeVisible();
+  await expect(table.getByRole("link")).toHaveCount(0);
 });
