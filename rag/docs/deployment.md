@@ -1,10 +1,10 @@
 ---
 title: "デプロイメント"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-18
+updated: 2026-12-26
 ---
 
 # デプロイメント
@@ -153,12 +153,14 @@ backend の URL 設定（`RAG_PARSER_*_SERVICE_URL` / `RAG_PREPROCESS_*_SERVICE_
 ### 既定の解析エンジン（Docling）で扱える形式と、それ以外の形式の取り込み方（#286）
 
 既定の文書解析エンジン **Docling**（`parser-docling`。見出し・表・図の領域を持つレイアウト解析）は **PDF と画像だけ**を解析する。
+Word・PowerPoint・Excel・CSV は、「形式別の既定」（#4732）が変換と解析エンジンを決めるので、何も選ばずに取り込める。
+下の表の「解析できない」は、形式別の既定を使わない（行を「全体の既定に従う」にした・使うエンジンを無効にした）ときの動き。
 
-| 形式 | 既定（Docling）のまま | 取り込み方 |
+| 形式 | 全体の既定（Docling）のまま | 取り込み方 |
 |---|---|---|
 | PDF（`.pdf`）・画像（`.png` / `.jpg` / `.jpeg`） | 解析できる | そのまま「処理を開始」 |
 | Word・PowerPoint（`.docx` / `.pptx`） | 解析できない | 処理レシピの「ファイル準備」で **Office→PDF** を選ぶ（PDF にしてから Docling で解析）か、「文書解析」で **Unstructured** を選ぶ |
-| Excel（`.xlsx`） | 解析できない | 処理レシピの「ファイル準備」で **Excel→JSONL** を選ぶ（文書解析は構造化レコード JSONL）か、「文書解析」で **Unstructured** を選ぶ。**Office→PDF は Excel を変換しない**（#2470） |
+| Excel（`.xlsx`） | 解析できない | 処理レシピの「ファイル準備」で **Excel→JSONL** を選ぶ（文書解析は構造化レコード JSONL）か、「文書解析」で **Unstructured** を選ぶ。**Office→PDF は Excel を変換しない**（#2470）。形式別の既定は Excel→JSONL と構造化レコード JSONL（#7269） |
 | 旧形式の Office（`.doc` / `.ppt` / `.xls`） | 原本のままでは解析しない | 処理レシピの「ファイル準備」で変換を選ぶ（Word・PowerPoint は **Office→PDF**、Word は **Word→JSONL** も可、Excel は **Excel→JSONL**）。マクロは実行しない（LibreOffice は変換ごとのプロファイルでマクロを無効にし、Excel→JSONL は VBA を読まない）。変換を選ばずに始めると、ファイル準備を飛ばして案内を出す（#2470） |
 | テキスト・Markdown・CSV・JSON・HTML（`.txt` / `.md` / `.markdown` / `.csv` / `.json` / `.html` / `.htm`） | 解析できない | 処理レシピの「文書解析」で **Unstructured** を選ぶ（XML ツリー JSON の形の `.json` は下の **XML ツリー JSON** を選ぶ） |
 | 上の表にない形式（GIF・WEBP・TIF / TIFF・RST・ORG・TSV・JSONL・NDJSON・XML・XHTML・EML・MSG・マクロ付きとテンプレートの Office・ODT・RTF など） | アップロードできない（画面の選択と API の 415 で、変換の方法を添えて止める。#4730） | 表のいずれかの形式に変換してからアップロードする |
@@ -187,7 +189,8 @@ backend の URL 設定（`RAG_PARSER_*_SERVICE_URL` / `RAG_PREPROCESS_*_SERVICE_
   上の表のとおり取込前に止まる。XML ツリー JSON を選んで対応しない形の JSON を渡すと、扱えない旨のエラーで止まる。
 - **構造化レコード JSONL**（ファイル準備の「CSV→JSON」「Excel→JSON」が作る構造化レコードの JSON Lines。
   `rag_parser_core.structured_records`）も同じ使用エンジンの 1 つ（`parser-structured-records-jsonl`。
-  `RAG_PARSER_ADAPTER_BACKEND=structured_records_jsonl`）。選んだときだけ使い、形式を見て自動では回さない（#2457）。
+  `RAG_PARSER_ADAPTER_BACKEND=structured_records_jsonl`）。Excel・CSV の形式別の既定が使い、ほかは選んだときだけ使う
+  （#2457・#7269。`RAG_PARSER_STRUCTURED_RECORDS_JSONL_ENABLED` は既定 `true`）。
   記録を 1 要素にし、検索用テキストの記録と記録の間に独立した行の `<<<JSONL_RECORD_BOUNDARY>>>` を置く（原文の同じ文字列は
   `<<<` + k 個の `\` + `JSONL_RECORD_BOUNDARY>>>` を k+1 個にする可逆のエスケープで区別する）。分割方式「固定分割」
   （`fixed_delimiter`）は、分割符の設定に関係なくこの境界で 1 記録 1 chunk にし（chunk size / overlap で再分割・結合しない）、
