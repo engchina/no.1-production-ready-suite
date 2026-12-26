@@ -73,14 +73,23 @@ export function axisTicks(values: readonly number[], fromZero: boolean): number[
 }
 
 const FULL = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 10 });
-const COMPACT = new Intl.NumberFormat("ja-JP", { notation: "compact", maximumFractionDigits: 1 });
+const COMPACT = [1, 2, 3].map(
+  (digits) => new Intl.NumberFormat("ja-JP", { notation: "compact", maximumFractionDigits: digits })
+);
+const UNITS = [1e12, 1e8, 1e4, 1];
 const SHARE = new Intl.NumberFormat("ja-JP", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export const fullNumber = (value: number): string => FULL.format(value);
-/** 軸の目盛り（1 万以上の軸は「120万」の形）。 */
-export const tickNumber = (value: number, largest: number): string =>
-  largest >= 10_000 ? COMPACT.format(value) : FULL.format(value);
-export const compactNumber = (value: number): string => COMPACT.format(value);
+/** 目盛りの文字。1 万以上の軸は「120万」の形にし、丸めで値が変わらない最も少ない桁を使う（無ければ全部の桁）。 */
+export function tickLabels(ticks: readonly number[]): string[] {
+  const exact = (value: number, digits: number) => {
+    const scaled = value / (UNITS.find((unit) => Math.abs(value) >= unit) ?? 1);
+    return Math.abs(Number(scaled.toFixed(digits)) - scaled) < 1e-9;
+  };
+  const large = ticks.some((tick) => Math.abs(tick) >= 10_000);
+  const format = large ? COMPACT.find((_format, index) => ticks.every((tick) => exact(tick, index + 1))) : undefined;
+  return ticks.map((tick) => (format ?? FULL).format(tick));
+}
 export const shareText = (value: number, total: number): string => SHARE.format(value / total);
 
 /** 文字の幅の目安（12px の字。半角 7px・全角 12px）。描く前に、入るかを確かめる。 */

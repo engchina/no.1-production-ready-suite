@@ -2,12 +2,11 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   axisTicks,
-  compactNumber,
   fitText,
   fullNumber,
   shareText,
   textWidth,
-  tickNumber,
+  tickLabels,
   type ChartData,
 } from "@/lib/answer-chart";
 import { t } from "@/lib/i18n";
@@ -128,8 +127,8 @@ function Plot({
     kind !== "line"
   );
   const [low, high] = [ticks[0], ticks[ticks.length - 1]];
-  const largest = Math.max(Math.abs(low), Math.abs(high));
-  const tickText = (value: number) => tickNumber(value, largest);
+  const labels = tickLabels(ticks);
+  const labelWidth = Math.max(...labels.map(textWidth));
   const nameWidth = Math.max(...categories.map(textWidth));
   const valueWidth = Math.max(...series.flatMap((item) => item.values.map((value) => (value === null ? 0 : textWidth(fullNumber(value))))));
 
@@ -137,13 +136,20 @@ function Plot({
   const above = flat && nameWidth > width * 0.35;
   const barSize = flat ? Math.min(MAX_BAR, Math.max(10, 28 / series.length)) : 0;
   const rowHeight = barSize * series.length + 12 + (above ? LINE_HEIGHT : 0);
-  const left = flat ? (above ? 1 : nameWidth + 8) : Math.max(...ticks.map((tick) => textWidth(tickText(tick)))) + 8;
   const right = flat ? valueWidth + 8 : 12;
+  const axis = flat ? (above ? 1 : nameWidth + 8) : labelWidth + 8;
+  const slanted = !flat && nameWidth + 6 > (width - axis - right) / categories.length;
+  const slantWidth = Math.min(nameWidth, 96);
+  // 斜めの名前は、項目の位置から左下へ伸びる。どの名前も左端で切れない所から描き始める。
+  const left = categories.reduce((edge, name, index) => {
+    if (!slanted) return edge;
+    const share = (index + 0.5) / categories.length;
+    const reach = (Math.min(textWidth(name), slantWidth) + LINE_HEIGHT) * Math.SQRT1_2;
+    return Math.max(edge, (reach - (width - right) * share) / (1 - share));
+  }, axis);
   const across = Math.max(40, width - left - right);
   const band = flat ? rowHeight : across / categories.length;
-  const slanted = !flat && nameWidth + 6 > band;
   const every = slanted ? Math.ceil(LINE_HEIGHT / band) : 1;
-  const slantWidth = Math.min(nameWidth, 96);
   const bottom = flat ? LINE_HEIGHT + 4 : slanted ? slantWidth * 0.71 + 18 : LINE_HEIGHT + 6;
   const top = flat ? 4 : LINE_HEIGHT + 4;
   const length = flat ? rowHeight * categories.length : PLOT_HEIGHT;
@@ -153,16 +159,11 @@ function Plot({
   const zero = scale(Math.max(low, Math.min(0, high)));
   const center = (index: number) => (flat ? top : left) + band * (index + 0.5);
   const thickness = flat ? barSize : Math.max(2, Math.min(MAX_BAR * 1.5, (band * 0.72) / series.length));
-  // 棒の値は、系列が 1 つで、全部の値が入るときだけ出す（ほかは表と目盛りで読む）。
-  const valueText =
-    series.length === 1
-      ? [fullNumber, compactNumber].find(
-          (format) => flat || series[0].values.every((value) => value === null || textWidth(format(value)) + 4 <= band)
-        )
-      : undefined;
+  // 棒の値は、系列が 1 つで、全部の値が丸めずに入るときだけ出す（ほかは表と目盛りで読む）。
+  const showValues = series.length === 1 && (flat || valueWidth + 4 <= band);
   // 横棒の目盛りは、重ならない間隔だけに名前を出す。
   const tickEvery = flat
-    ? Math.ceil((Math.max(...ticks.map((tick) => textWidth(tickText(tick)))) + 12) / (across / (ticks.length - 1)))
+    ? Math.ceil((labelWidth + 12) / (across / (ticks.length - 1)))
     : 1;
 
   return (
@@ -188,7 +189,7 @@ function Plot({
               textAnchor={flat ? (above && index === 0 ? "start" : "middle") : "end"}
               className="fill-fg-muted"
             >
-              {tickText(tick)}
+              {labels[index]}
             </text>
           ) : null}
         </g>
@@ -252,14 +253,14 @@ function Plot({
                     fill={fills[index]}
                   />
                   {/* 値は棒の先に置く。 */}
-                  {valueText ? (
+                  {showValues ? (
                     <text
                       x={flat ? Math.max(zero, end) + 6 : center(position)}
                       y={flat ? start + thickness / 2 + 4 : Math.min(zero, end) - 5}
                       textAnchor={flat ? "start" : "middle"}
                       className="fill-fg"
                     >
-                      {valueText(value)}
+                      {fullNumber(value)}
                     </text>
                   ) : null}
                 </g>

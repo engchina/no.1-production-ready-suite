@@ -82,6 +82,10 @@ for (const viewport of VIEWPORTS) {
     expect(heights[2] / heights[1]).toBeCloseTo(5564992 / 7273080, 3);
     await expect(column.locator("title").last()).toHaveText("新規開拓を担当する法人向けの窓口\n売上（円）: 値なし");
 
+    // 縦棒の値は丸めない。全部が入る幅でだけ出す。
+    await expect(column.getByText("7,980,592", { exact: true })).toHaveCount(viewport.width >= 1024 ? 1 : 0);
+    await expect(column.getByText("798.1万", { exact: true })).toHaveCount(0);
+
     await expect(page.getByRole("img", { name: /横棒グラフ/ }).getByText("7,980,592", { exact: true })).toBeVisible();
     // 系列が 2 つなら凡例を出し、空の値で線を切る。
     const line = page.getByRole("img", { name: /^月ごとの件数・平均の対応時間（分）の折れ線グラフ/ });
@@ -101,6 +105,41 @@ for (const viewport of VIEWPORTS) {
     expect(overflow.every((value) => value <= 1)).toBe(true);
   });
 }
+
+test("狭い画面で、斜めの項目名と目盛りがグラフの左右で切れない", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  // 名前は全角 8 文字。最も左の項目が、目盛りの字の短いグラフ（左の余白が狭い）で切れやすい。
+  const rows = (values: number[]) => values.map((value, index) => `| 第${"一二三四五六"[index]}営業推進本部 | ${value} |`).join("\n");
+  const table = (values: number[]) => `| 部門 | 件数 |\n|---|---|\n${rows(values)}`;
+  seedRun(
+    mockApi,
+    [
+      `<!-- chart:column -->\n${table([3, 5, 2, 4, 6, 1])}`,
+      `<!-- chart:column -->\n${table([3, 5])}`,
+      `<!-- chart:line -->\n${table([51_800, 52_300, 51_900, 52_100])}`,
+    ].join("\n\n")
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openThread(page);
+  const charts = page.locator("figure svg[role=img]");
+  await expect(charts).toHaveCount(3);
+  await expect(charts.first().locator("text[transform]")).toHaveCount(6);
+  const outside = await charts.evaluateAll((items) =>
+    items.flatMap((svg) => {
+      const frame = svg.getBoundingClientRect();
+      return Array.from(svg.querySelectorAll("text"))
+        .filter((text) => {
+          const box = text.getBoundingClientRect();
+          return box.left < frame.left || box.right > frame.right || box.bottom > frame.bottom;
+        })
+        .map((text) => text.textContent);
+    })
+  );
+  expect(outside).toEqual([]);
+  // 0 から始めない折れ線の目盛りは、丸めで同じ文字にならない。
+  for (const tick of ["5.18万", "5.2万", "5.22万", "5.24万"]) {
+    await expect(charts.last().getByText(tick, { exact: true })).toBeVisible();
+  }
+});
 
 test("描けないグラフは、印を見せずに表と理由だけを出す", async ({ page, mockApi }) => {
   seedRun(
