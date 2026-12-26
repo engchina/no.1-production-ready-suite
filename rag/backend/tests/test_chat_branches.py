@@ -144,6 +144,17 @@ def test_answer_without_a_question_stays_visible(fake: FakeChatOracle) -> None:
     assert [item["content"] for item in _detail()["messages"]] == ["回答だけ"]
 
 
+def test_turns_added_by_the_previous_version_are_not_hidden(fake: FakeChatOracle) -> None:
+    """前の版に戻していた間の往復（親も最後の分岐も書かない）を、会話から隠さない。"""
+    _send("質問 1")
+    _send("質問 1 の直し", "root")
+    fake.messages["conv-b"].append(
+        StoredMessage("old", "conv-b", "USER", "前の版の質問", created_at=datetime.now(UTC))
+    )
+    assert _questions(_detail()) == ["質問 1 の直し", "前の版の質問"]
+    assert _send("続き") == ["質問 1 の直し", "前の版の質問"]
+
+
 def test_opening_a_message_shows_its_branch_without_selecting_it(fake: FakeChatOracle) -> None:
     """評価などから回答を指して開くと、その回答の分岐を出す。最後に使った分岐は変えない。"""
     _send("質問 1")

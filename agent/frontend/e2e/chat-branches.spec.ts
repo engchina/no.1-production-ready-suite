@@ -182,6 +182,54 @@ test("送れなかったやり直しは、同じ所から再送信する", async
   expect(calls.sends[0]).toMatchObject({ goal: "言い換えた質問", parent_run_id: "q-1" });
 });
 
+test("編集中は、送れなかった質問を再送信できない", async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 503, json: { data: null, error_messages: ["送れませんでした。"], warning_messages: [] } })
+      : route.fallback()
+  );
+  await open();
+  await send(page, "続きの質問");
+  const resend = page.getByRole("button", { name: "再送信" });
+  await expect(resend).toBeEnabled();
+  await edit(page, 0).click();
+  await expect(resend).toBeDisabled();
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(resend).toBeEnabled();
+});
+
+test("分岐の切り替えが終わるまで、確認の取り消しも送らない", async ({ page, mockApi }) => {
+  const support = {
+    id: "support",
+    kind: "support_task",
+    name: "支援タスクの状態",
+    created_at: MOCK_NOW,
+    content: {
+      goal: "やり直した質問",
+      pending_clarifications: [
+        { kind: "nl2sql", connection: "nl2sql", condition_id: "period", label: "期間", question: "どの列で絞りますか？", options: ["A", "B"] },
+      ],
+    },
+  };
+  const { server, calls, open } = await setup(page, mockApi, { last: { artifacts: [support] } });
+  server.add("やり直した質問", "root");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/threads/${THREAD_ID}/branch`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open();
+  const cancel = page.getByRole("button", { name: "データベースの検索は不要" });
+  await expect(cancel).toBeEnabled();
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await expect(cancel).toBeDisabled();
+  release();
+  await expect(turns(page)).toHaveCount(3);
+  expect(calls.sends).toEqual([]);
+});
+
 test("他の利用者の会話は編集できず、切り替えても会話の分岐を変えない", async ({ page, mockApi }) => {
   const { server, calls, open } = await setup(page, mockApi, { owned: false });
   server.add("やり直した質問", "root");

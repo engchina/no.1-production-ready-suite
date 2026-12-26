@@ -2257,6 +2257,8 @@ class HistoryItem(BaseModel):
     trace_id: str = ""
     trace_dropped_spans: int = 0
     span_details: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # もう一度実行した行の、チャットの往復（`job_id` は処理の経過を読む鍵なので入れない。#7236）。
+    chat_job_id: str = ""
 
     business_release_id: str = ""
     id: str

@@ -646,7 +646,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   });
 
   function reaskAsSelf(run: RunState) {
-    if (reask.isPending || send.isPending || prerequisitesLoading || threadFailed || tryBlocked) return;
+    if (reask.isPending || send.isPending || branchSwitch.isPending || prerequisitesLoading || threadFailed || tryBlocked) return;
     reask.mutate({ run, generation: viewGenerationRef.current });
   }
 
@@ -656,7 +656,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     action: ConfirmationAction,
     answers?: ConfirmationAnswer[]
   ) {
-    if (decideConfirmation.isPending || send.isPending) return;
+    if (decideConfirmation.isPending || send.isPending || branchSwitch.isPending) return;
     decideConfirmation.mutate({ run, confirmation, action, answers, generation: viewGenerationRef.current });
   }
 
@@ -704,7 +704,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
    */
   function cancelClarification(kind: ClarificationKind) {
     const goal = t(`chat.clarificationCancel.${kind}`);
-    if (!selectedAgentId || tryBlocked || running || waitingApproval || send.isPending || prerequisitesLoading || threadFailed) return;
+    if (!selectedAgentId || composerBlocked || send.isPending || prerequisitesLoading || threadFailed) return;
     setPending(createOptimisticChatMessage(goal));
     setPendingRetry(null);
     autoScroll.scrollToLatest();
@@ -714,7 +714,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   /** 送れなかった質問を、そのままもう一度送る（#907）。資料を選んで送り直した質問は、同じ範囲で送る。 */
   function resend() {
-    if (!pending || !selectedAgentId || tryBlocked || running || waitingApproval || send.isPending) return;
+    if (!pending || !selectedAgentId || resendBlocked) return;
     setPending(withOptimisticChatStatus(pending, "sending"));
     cancel.reset();
     const scoped = pendingScopeRef.current?.localId === pending.localId ? pendingScopeRef.current.scope : undefined;
@@ -898,7 +898,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const readOnlyThread =
     conversationAgentUnavailable ||
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
-  const composerBlocked = running || waitingApproval || tryBlocked;
+  // 分岐の切り替えの間は送らない（切り替える前の分岐に付けない。#7236）。
+  const composerBlocked = running || waitingApproval || tryBlocked || branchSwitch.isPending;
+  // 編集中は入力欄のモデルが編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
+  const resendBlocked = composerBlocked || send.isPending || retry.edit !== null;
   const fileScope: FileScopeActions = {
     excluded: excludedDocuments,
     resend: resendWithScope,
@@ -1014,7 +1017,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 onSubmit={submit}
                 onStop={stop}
                 running={stoppable}
-                submitBlocked={composerBlocked || branchSwitch.isPending || threadLoading || threadFailed || modelSelection.unavailable}
+                submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
                 options={<ChatModelSelect selection={modelSelection} disabled={stoppable} />}
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
@@ -1125,7 +1128,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                       ? undefined
                       : () => editQuestion(run, index)
                   }
-                  editDisabled={composerBlocked || send.isPending || branchSwitch.isPending || threadLoading || threadFailed}
+                  editDisabled={composerBlocked || send.isPending || threadLoading || threadFailed}
                   previousId={thread.data?.branches?.[run.id]?.previous_run_id}
                   nextId={thread.data?.branches?.[run.id]?.next_run_id}
                   onSwitch={switchBranch}
@@ -1149,6 +1152,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               onCancelClarification={cancelClarification}
               confirmationDisabled={
                 send.isPending ||
+                branchSwitch.isPending ||
                 threadLoading ||
                 threadFailed ||
                 // Agent 自身の確認への答えは Run の利用者の権限で再開するので、自分の会話でも、ほかの利用者
@@ -1183,7 +1187,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               }
               onReask={capabilities.operateRuns && !readOnlyThread ? () => reaskAsSelf(run) : undefined}
               reaskBusy={reask.isPending && reask.variables?.run.id === run.id}
-              reaskDisabled={reask.isPending || send.isPending || threadLoading || threadFailed}
+              reaskDisabled={reask.isPending || send.isPending || branchSwitch.isPending || threadLoading || threadFailed}
               reaskError={reask.variables?.run.id === run.id ? reask.error : null}
               // 評価は会話の持ち主が付け、評価した人を残す（#774。system_admin も他の利用者の回答には付けない。#3244）。
               canRate={capabilities.operateRuns && !readOnlyThread}
@@ -1210,7 +1214,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             attachments={pendingAttachments.items}
             // 予備の文は送信の失敗の文（Run の失敗の文は、Run が失敗したときだけに使う。#6214）。
             errorMessage={send.error ? apiErrorMessage(send.error, t("chat.sendFailedHint")) : null}
-            resendDisabled={composerBlocked || send.isPending}
+            resendDisabled={resendBlocked}
             onResend={resend}
           />
         ) : null}

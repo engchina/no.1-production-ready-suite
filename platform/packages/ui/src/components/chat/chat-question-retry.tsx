@@ -111,14 +111,18 @@ export function ChatQuestionActions({
 /** 最後に押した切り替えの向き。同じ向きに続けて進めるよう、切り替えた先でも同じボタンへ戻す。 */
 let pressedDirection: "previous" | "next" = "previous";
 
-/** 切り替えた後、切り替えた先の質問の同じボタン（端なら反対）へフォーカスを戻す（切り替える前の往復は消える）。 */
-export function focusChatBranchSwitch(turnId: string) {
+/**
+ * 切り替えた後、切り替えた先の質問の同じボタン（端なら反対）へフォーカスを戻す（切り替える前の往復は消える）。
+ * 切り替えの完了が画面に出るまで両方のボタンが無効なので、押せるようになるまで待つ。
+ */
+export function focusChatBranchSwitch(turnId: string, frames = 30) {
   requestAnimationFrame(() => {
     const switcher = document.querySelector(`[data-chat-branch-turn="${CSS.escape(turnId)}"]`);
     const target =
       switcher?.querySelector<HTMLButtonElement>(`[data-chat-branch="${pressedDirection}"]:not(:disabled)`) ??
       switcher?.querySelector<HTMLButtonElement>("button:not(:disabled)");
-    target?.focus();
+    if (target) target.focus();
+    else if (frames > 1) focusChatBranchSwitch(turnId, frames - 1);
   });
 }
 

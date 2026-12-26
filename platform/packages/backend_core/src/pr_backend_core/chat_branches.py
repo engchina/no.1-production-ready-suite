@@ -40,8 +40,14 @@ class ChatBranches:
         return None if parent == CHAT_BRANCH_ROOT else parent
 
     def leaf(self, active_id: str | None) -> str | None:
-        """会話の今の末端。記録が無い・消えたときは最後の往復。往復が無ければ None。"""
-        return active_id if active_id in self._parents else self.newest
+        """会話の今の末端。記録が無い・消えたときは最後の往復。往復が無ければ None。
+
+        記録した往復に続きがあれば、その先まで進める（別のタブの送信と前後した・前の版が記録を
+        進めずに足した）。
+        """
+        if active_id is None or active_id not in self._parents:
+            return self.newest
+        return self.latest_leaf(active_id)
 
     @property
     def newest(self) -> str | None:

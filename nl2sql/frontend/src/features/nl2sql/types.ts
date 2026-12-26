@@ -788,6 +788,8 @@ export interface SqlChatExecuteData {
 export interface HistoryItem {
   /** 実行したジョブと処理の経過の trace id（#3226 の案 A。処理の経過は `GET /api/nl2sql/history/{id}/trace`）。 */
   job_id?: string;
+  /** もう一度実行した行の、チャットの往復（処理の経過は持たないので `job_id` は空。#7236）。 */
+  chat_job_id?: string;
   trace_id?: string;
   trace_dropped_spans?: number;
   generation_only?: boolean;

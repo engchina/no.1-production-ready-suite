@@ -10503,6 +10503,7 @@ class Nl2SqlService:
             result_row_count=data.results.total,
             result_columns=data.results.columns,
             actor_user_uuid=actor_user_uuid,
+            chat_job_id=job.job_id,
             session_id=job.conversation_id,
             # チャットの往復は会話の持ち主にも見せる（会話の無い実行は空。#1954）。
             conversation_owner_user_uuid=self._history_conversation_owner(job),

@@ -306,6 +306,22 @@ describe("分岐の切り替え", () => {
     frame.mockRestore();
   });
 
+  it("切り替えの完了が画面に出るまでボタンが無効でも、出た後にフォーカスを戻す", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+    const show = (switchDisabled: boolean) =>
+      render(<ChatQuestionActions turnId="t1" onSwitch={vi.fn()} nextId="t2" switchDisabled={switchDisabled} />);
+    await show(true);
+    focusChatBranchSwitch("t1");
+    frames.shift()!(0);
+    expect(document.activeElement).toBe(document.body);
+    await show(false);
+    frames.shift()!(0);
+    expect(document.activeElement).toBe(button("次の質問を表示"));
+    expect(frames).toEqual([]);
+    frame.mockRestore();
+  });
+
   it("送っている間は、編集した質問とその後を外す", () => {
     const id = (turn: string) => turn;
     expect(turnsBeforeRetry(["a", "b", "c"], "b", id)).toEqual(["a"]);

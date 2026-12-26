@@ -671,6 +671,8 @@ export function SqlChatPage() {
     selectAiCredentialBlocked ||
     attachmentEngineMismatch ||
     chatAttachments.uploading;
+  // 編集中は入力欄のモデルが編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
+  const resendBlocked = blocked || retry.edit !== null;
   /** 送った質問と添付を入力欄に戻す（質問は入力欄が空のときだけ。書き始めた次の質問は上書きしない）。 */
   function restoreDraft(question: string, attachments: ChatAttachmentItem[] = [], edit?: ChatQuestionEdit) {
     chatAttachments.putBack(attachments);
@@ -722,7 +724,7 @@ export function SqlChatPage() {
    * モデルだけは今の選択で送る（選んだモデルが使えなくなって失敗したら、選び直して送り直せる。#7234）。
    */
   function resend() {
-    if (!pendingSend || blocked || sendingRef.current) return;
+    if (!pendingSend || resendBlocked || sendingRef.current) return;
     sendingRef.current = true;
     setPendingSend({
       ...pendingSend,
@@ -1166,7 +1168,7 @@ export function SqlChatPage() {
               error={pendingSend?.error ?? (send.isError ? send.error : null)}
               fallback={t("chat.sendFailed")}
               onResend={resend}
-              resendDisabled={blocked}
+              resendDisabled={resendBlocked}
               testIdPrefix="sql-chat"
             />
           ) : null}

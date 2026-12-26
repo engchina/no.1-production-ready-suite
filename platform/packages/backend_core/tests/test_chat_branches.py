@@ -39,6 +39,22 @@ def test_continuing_the_original_branch_keeps_its_own_turns() -> None:
     assert branches.leaf("deleted") == "b3"
 
 
+def test_active_turn_with_a_continuation_opens_the_newest_one() -> None:
+    """最後に使った分岐の記録が古くても（別のタブの送信・前の版が足した往復）、続きを隠さない。"""
+    raced = ChatBranches([("a", CHAT_BRANCH_ROOT), ("b", "a"), ("a2", CHAT_BRANCH_ROOT)])
+    assert raced.leaf("a") == "b"
+    assert raced.leaf("a2") == "a2"
+
+    # 前の版は親を書かない（None）。並びの 1 つ前の続きになり、会話に残る。
+    restored = ChatBranches(
+        [("a", CHAT_BRANCH_ROOT), ("b", "a"), ("a2", CHAT_BRANCH_ROOT), ("c", None), ("d", None)]
+    )
+    assert restored.path(restored.leaf("a2")) == ["a2", "c", "d"]
+    # 別の分岐を選んでいたときも、切り替えて開ける。
+    assert restored.path(restored.leaf("b")) == ["a", "b"]
+    assert restored.latest_leaf(restored.neighbours("a")[1] or "") == "d"
+
+
 def test_unknown_parent_becomes_a_root() -> None:
     """親が見つからない・自分を指す記録は、ほかの分岐を混ぜず、循環もしない。"""
     branches = ChatBranches([("a", None), ("b", "missing"), ("c", "c"), ("d", "e"), ("e", "d")])

@@ -1023,18 +1023,43 @@ export function ChatClient() {
     empty: !searchAnswerProfileId || (persistedMessages.length === 0 && !liveTurn && !pendingChoice),
   });
 
+  // フィードバック・実行の詳細から開いた回答（`#message-…`）。一度だけ使い、URL からは外す（やり直した後の再読込で、
+  // リンクの分岐に戻さない。Agent・NL2SQL と同じ。#7236）。
+  const hashMessageId = location.hash.startsWith("#message-") ? decodeURIComponent(location.hash.slice(9)) : "";
+  const [linkedMessage, setLinkedMessage] = useState<{ id: string } | null>(null);
+  const [appliedHash, setAppliedHash] = useState("");
+  if (hashMessageId !== appliedHash) {
+    setAppliedHash(hashMessageId);
+    if (hashMessageId) setLinkedMessage({ id: hashMessageId });
+  }
   useEffect(() => {
-    const targetId = location.hash.slice(1);
-    if (!targetId || !persistedMessages.length) return;
-    const animationFrame = window.requestAnimationFrame(() => {
+    if (hashMessageId) navigate({ search: location.search }, { replace: true });
+  }, [hashMessageId, location.search, navigate]);
+
+  useEffect(() => {
+    // hash を外すとページの先頭へ戻る（App の scroll の復元）ので、外した後に出す。
+    if (hashMessageId || !linkedMessage || !persistedMessages.length) return;
+    let animationFrame = 0;
+    // 会話を開いた直後は末尾への自動スクロールが位置を戻すことがあるので、留まるまで動かし直す。
+    const show = (frames: number, previousTop?: number) => {
       const container = autoScroll.logElementRef.current;
-      const target = document.getElementById(targetId);
+      const target = document.getElementById(`message-${linkedMessage.id}`);
       if (!container || !target || !container.contains(target)) return;
+      // 出し終えた。続きを送ったときに、この回答へ引き戻さない。
+      if (container.scrollTop === previousTop || frames === 0) {
+        setLinkedMessage(null);
+        return;
+      }
       const offset = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
       container.scrollTo({ top: container.scrollTop + offset - (container.clientHeight - target.clientHeight) / 2 });
-    });
+      // 狭い画面では会話の欄がページの下にある。
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const top = container.scrollTop;
+      animationFrame = window.requestAnimationFrame(() => show(frames - 1, top));
+    };
+    animationFrame = window.requestAnimationFrame(() => show(10));
     return () => window.cancelAnimationFrame(animationFrame);
-  }, [location.hash, persistedMessages.length, autoScroll.logElementRef]);
+  }, [hashMessageId, linkedMessage, persistedMessages.length, autoScroll.logElementRef]);
 
   useEffect(() => () => {
     conversationSelectionVersionRef.current += 1;
@@ -1165,16 +1190,15 @@ export function ChatClient() {
   }
 
   // フィードバックなどから開いた回答が、今の分岐に無ければ、その回答の分岐を出す（#7236）。
-  const linkedMessageId = location.hash.startsWith("#message-") ? decodeURIComponent(location.hash.slice(9)) : "";
-  const openedLinkRef = useRef("");
+  const openedLinkRef = useRef<typeof linkedMessage>(null);
   const showBranch = branchSwitch.mutate;
   useEffect(() => {
-    if (!activeId || !linkedMessageId || !persistedMessages.length) return;
-    if (activeId !== urlConversationId || openedLinkRef.current === linkedMessageId) return;
-    openedLinkRef.current = linkedMessageId;
-    if (persistedMessages.some((message) => message.message_id === linkedMessageId)) return;
-    showBranch({ conversationId: activeId, turnId: linkedMessageId, save: false });
-  }, [activeId, urlConversationId, linkedMessageId, persistedMessages, showBranch]);
+    if (!activeId || !linkedMessage || !persistedMessages.length) return;
+    if (activeId !== urlConversationId || openedLinkRef.current === linkedMessage) return;
+    openedLinkRef.current = linkedMessage;
+    if (persistedMessages.some((message) => message.message_id === linkedMessage.id)) return;
+    showBranch({ conversationId: activeId, turnId: linkedMessage.id, save: false });
+  }, [activeId, urlConversationId, linkedMessage, persistedMessages, showBranch]);
   // 保存済みの作成中の回答がある質問（再読込の後・配信を購読し直せなかったとき。#1175）。完了まで送信を止め、
   // 送信のボタンは「停止」（取消の API）にする。
   const savedStreamingUserId =
@@ -1348,6 +1372,7 @@ export function ChatClient() {
       !searchAnswerProfileId ||
       answerInProgress ||
       createConversation.isPending ||
+      branchSwitch.isPending ||
       pendingChoice ||
       searchAnswerProfileWithoutKnowledgeBases ||
       prerequisitesLoading ||
@@ -1528,6 +1553,7 @@ export function ChatClient() {
       !searchAnswerProfileId ||
       answerInProgress ||
       createConversation.isPending ||
+      branchSwitch.isPending ||
       pendingChoice ||
       searchAnswerProfileWithoutKnowledgeBases ||
       prerequisitesLoading ||
@@ -1585,9 +1611,12 @@ export function ChatClient() {
     selectedFiles.set(files.map((file) => ({ id: file.document_id, name: file.file_name || null })));
   }
 
+  // 編集中は入力欄のモデルとファイルが編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
+  const resendBlocked = sending || pendingChoice || branchSwitch.isPending || retry.edit !== null;
+
   /** 送信できなかった質問を、もう一度送る（類似問・確認は聞き直さない。#907）。 */
   function resend() {
-    if (!liveTurn || sending || pendingChoice) return;
+    if (!liveTurn || resendBlocked) return;
     setSending(true);
     setCreateError(null);
     // 同じ質問（同じ localId）を送信中に戻す。経過時間は 0 から数え直す。
@@ -2164,6 +2193,7 @@ export function ChatClient() {
                     pendingChoice ||
                     modelSelection.unavailable ||
                     createConversation.isPending ||
+                    branchSwitch.isPending ||
                     conversationLoading ||
                     conversationFailed
                   }
@@ -2235,7 +2265,8 @@ export function ChatClient() {
                     questionActions={
                       <ChatQuestionActions
                         turnId={turn.user.message_id}
-                        onEdit={readOnly ? undefined : () => editQuestion(turn.user)}
+                        // 安全チェックで止めた質問は、元の文を保存していないので編集できない。
+                        onEdit={readOnly || turn.user.status === "ERROR" ? undefined : () => editQuestion(turn.user)}
                         editDisabled={answerInProgress || pendingChoice || branchSwitch.isPending}
                         previousId={turn.user.previous_branch_id}
                         nextId={turn.user.next_branch_id}
@@ -2252,8 +2283,10 @@ export function ChatClient() {
                       />
                     }
                     onRetry={
-                      // 最新の質問の失敗（時間切れなど）だけ、同じ質問をもう一度送れる（#375）。他の利用者の会話では出さない。
+                      // 最新の質問の失敗（時間切れなど）だけ、同じ質問をもう一度送れる（#375）。他の利用者の会話と、
+                      // 過去の質問の編集中（送る所・モデル・ファイルが編集する質問のもの。#7236）は出さない。
                       !readOnly &&
+                      !retry.edit &&
                       turn.user.message_id === lastTurnId &&
                       turn.user.status !== "ERROR" &&
                       !liveTurn &&
@@ -2337,7 +2370,7 @@ export function ChatClient() {
                                 variant="secondary"
                                 size="sm"
                                 icon={RotateCcw}
-                                disabled={sending || pendingChoice}
+                                disabled={resendBlocked}
                                 onClick={resend}
                               >
                                 {t("chat.send.retry")}

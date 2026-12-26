@@ -157,6 +157,20 @@ test("要件の検査を止めると、編集に戻る", async ({ page }) => {
   expect(calls.sends[0]).toMatchObject({ question: "言い換えた質問", previous_job_id: "q-1" });
 });
 
+test("編集中は、送れなかった質問を再送信できない", async ({ page }) => {
+  const { open } = await setup(page);
+  await page.route("**/api/nl2sql/jobs", (route) => route.fulfill({ status: 503, json: { error_messages: ["送れませんでした。"] } }));
+  await open();
+  await send(page, "続きの質問");
+  await confirmChatRequirement(page);
+  const resend = page.getByRole("button", { name: "再送信" });
+  await expect(resend).toBeEnabled();
+  await edit(page, 0).click();
+  await expect(resend).toBeDisabled();
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(resend).toBeEnabled();
+});
+
 test("編集をやめると、入力欄と生成方法を編集の前に戻す", async ({ page }) => {
   const { calls, open } = await setup(page);
   await open();

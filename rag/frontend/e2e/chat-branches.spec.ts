@@ -8,7 +8,10 @@ const envelope = (data: unknown) => ({ data, error_messages: [], warning_message
 const time = "2026-01-01T00:00:00Z";
 const attachment = (id: string, name: string) => ({ attachment_id: id, file_name: name, kind: "csv", size_bytes: 24 });
 
-async function setup(page: Page, { owned = true, running = false }: { owned?: boolean; running?: boolean } = {}) {
+async function setup(
+  page: Page,
+  { owned = true, running = false, failed = false, blocked = "" }: { owned?: boolean; running?: boolean; failed?: boolean; blocked?: string } = {},
+) {
   await mockLocalAuth(page);
   await mockChatModels(page);
   const server = new MockChatBranches(["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"]);
@@ -32,6 +35,7 @@ async function setup(page: Page, { owned = true, running = false }: { owned?: bo
       role: "USER",
       content: turn.question,
       model: turn.id === "q-1" ? "model-b" : null,
+      ...(turn.id === blocked ? { status: "ERROR", content: "安全チェックで止めました。" } : {}),
       previous_branch_id,
       next_branch_id,
       ...(turn.id === "q-1" ? { attachments: [attachment("att-1", "合成の表.csv"), attachment("att-2", "期限切れ.csv")] } : {}),
@@ -44,7 +48,7 @@ async function setup(page: Page, { owned = true, running = false }: { owned?: bo
       message_id: `${turn.id}-answer`,
       role: "ASSISTANT",
       content: active ? "" : `「${turn.question}」の回答`,
-      status: active ? "STREAMING" : "COMPLETE",
+      status: active ? "STREAMING" : failed && turn.id === server.turns.at(-1)?.id ? "ERROR" : "COMPLETE",
       model: null,
       reply_to_message_id: turn.id,
     };
@@ -223,10 +227,81 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
   expect(calls.reads.at(-1)).toBe("q-1");
 });
 
-test("実行の詳細やフィードバックから、その質問の分岐を開く", async ({ page }) => {
+test("実行の詳細やフィードバックから、その質問の分岐を開く。再読込では最後に使った分岐に戻る", async ({ page }) => {
   const { server, calls } = await setup(page);
   server.add("やり直した質問", "root");
   await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
   await expect(turns(page)).toHaveCount(3);
+  await expect(page.locator("#message-q-2-answer")).toBeInViewport();
   expect(calls.selects).toEqual([]);
+  // 一度開いたリンクは URL から外す（やり直した後の再読込で、リンクの分岐に戻さない）。
+  await expect(page).toHaveURL(/conversation_id=conv-1$/);
+  // 続きを送ると末尾を出し、リンクの回答へ引き戻さない。
+  await send(page, "続きの質問");
+  await expect(turns(page)).toHaveCount(4);
+  await expect(turns(page).last()).toContainText("「続きの質問」の回答");
+  await expect(turns(page).last().getByText("「続きの質問」の回答")).toBeInViewport();
+  await edit(page, 0).click();
+  await send(page, "言い換えた質問");
+  await expect(turns(page)).toHaveCount(1);
+  await page.reload();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("言い換えた質問");
+});
+
+test("分岐の切り替えが終わるまで、質問を送らない", async ({ page }) => {
+  const { server, calls, open } = await setup(page);
+  server.add("やり直した質問", "root");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/chat/conversations/conv-1/branch", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "前の質問を表示" }).click();
+  await composer(page).fill("続きの質問");
+  await composer(page).press("Enter");
+  await expect(page.getByRole("button", { name: "送信", exact: true })).toHaveAttribute("aria-disabled", "true");
+  expect(calls.sends).toEqual([]);
+  release();
+  await expect(turns(page)).toHaveCount(3);
+  await composer(page).press("Enter");
+  await expect.poll(() => calls.sends[0]).toMatchObject({ content: "続きの質問", parent_message_id: "q-3" });
+});
+
+test("編集中は、失敗した回答の質問をもう一度送れない", async ({ page }) => {
+  const { open } = await setup(page, { failed: true });
+  await open();
+  const retry = page.getByRole("button", { name: "もう一度送信" });
+  await expect(retry).toBeVisible();
+  await edit(page, 0).click();
+  await expect(composer(page)).toHaveValue("1 つ目の質問");
+  await expect(retry).toHaveCount(0);
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(retry).toBeVisible();
+});
+
+test("編集中は、送れなかった質問を再送信できない", async ({ page }) => {
+  const { open } = await setup(page);
+  await page.route("**/messages/stream", (route) =>
+    route.fulfill({ status: 503, json: { data: null, error_messages: ["送れませんでした。"], warning_messages: [] } }),
+  );
+  await open();
+  await send(page, "続きの質問");
+  const resend = page.getByTestId("chat-send-failure").getByRole("button");
+  await expect(resend).toBeEnabled();
+  await edit(page, 0).click();
+  await expect(resend).toBeDisabled();
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(resend).toBeEnabled();
+});
+
+test("安全チェックで止めた質問は、保存用の文しか無いので編集できない", async ({ page }) => {
+  const { open } = await setup(page, { blocked: "q-3" });
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(edit(page, 1)).toBeVisible();
+  await expect(edit(page, 2)).toHaveCount(0);
 });
