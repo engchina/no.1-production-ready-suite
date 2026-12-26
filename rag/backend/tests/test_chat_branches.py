@@ -16,6 +16,7 @@ from pr_system_settings.auth.visibility import OTHERS_CONTENT_FORBIDDEN_MESSAGE
 from pytest import MonkeyPatch
 
 from app.api.routes import chat as chat_route
+from app.api.routes import search as search_route
 from app.clients.oracle import StoredMessage
 from app.config import get_settings
 from app.main import app
@@ -62,6 +63,7 @@ def fake(monkeypatch: MonkeyPatch) -> FakeChatOracle:
     monkeypatch.setattr(chat_route, "RagPipeline", _Recorder)
     monkeypatch.setattr(get_settings(), "rag_history_rewrite_enabled", False)
     monkeypatch.setattr(_Recorder, "calls", [])
+    monkeypatch.setattr(_Recorder, "personal", [])
     return oracle
 
 
@@ -204,18 +206,34 @@ def test_exclusions_and_attachments_do_not_leak_between_branches(fake: FakeChatO
     assert _detail(message_id=original)["excluded_documents"] == []
 
 
-def test_personal_documents_used_in_another_branch_mark_the_answer(fake: FakeChatOracle) -> None:
+def test_personal_documents_used_in_another_branch_mark_the_answer(
+    fake: FakeChatOracle, monkeypatch: MonkeyPatch
+) -> None:
     """別の分岐でだけ個人用の資料を使っても、同じ会話の回答は共通の資料へ反映させない（D-7274）。"""
-    _send("質問 1")
-    assert _Recorder.personal[-1] is False
-    _send("質問 2")
-    fake.messages["conv-b"][-2].file_scope = {"personal_documents": True}
+    # 代役は範囲の解決を丸ごと置き換えるので、個人用の資料の範囲を決める処理だけは本物を通す。
+    stub: Any = vars(chat_route)["_resolve_query_context"]
 
-    assert _send("質問 1 の直し", "root") == []
+    async def searchable(_oracle: object) -> bool:
+        return True
+
+    async def resolve(request: Any, settings: Any, **kwargs: Any) -> Any:
+        oracle: Any = fake
+        request = await search_route._with_personal_documents(
+            oracle, request, explicit_knowledge_bases=False
+        )
+        return await stub(request, settings, **kwargs)
+
+    monkeypatch.setattr(search_route, "_has_searchable_personal_documents", searchable)
+    monkeypatch.setattr(chat_route, "_resolve_query_context", resolve)
+
+    _send("質問 1", include_personal_documents=False)
+    _send("質問 2")
+    assert _Recorder.personal == [False, False]
+
+    assert _send("質問 1 の直し", "root", include_personal_documents=False) == []
     assert _Recorder.personal[-1] is True
     # 画面の印は、その質問で検索した範囲だけを示す。
-    marks = [item["personal_documents"] for item in _detail()["messages"]]
-    assert marks == [False, False]
+    assert [item["personal_documents"] for item in _detail()["messages"]] == [False, False]
     original = _detail(message_id=_id(fake, "質問 2"))["messages"]
     assert [item["content"] for item in original if item["personal_documents"]] == ["質問 2"]
 
