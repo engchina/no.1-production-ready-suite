@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiErrorBanner,
-  ProcessFailureNotice,
+  CombinedBanner,
+  type CombinedBannerItem,
+  processFailureBannerItem,
   ChatResultTable,
   ProcessingIndicator,
   TableSkeleton,
@@ -206,6 +208,11 @@ function directSqlLink(sql: string): ButtonLinkComponent {
   };
 }
 
+/** SQL の実行が失敗し、失敗の案内を結果の位置に出しているか。 */
+export function executionFailed({ data, error }: Pick<ChatSqlExecution, "data" | "error">): boolean {
+  return data?.status === "error" && !error;
+}
+
 /**
  * チャットの回答の吹き出しの中の実行結果（SQL の下）。実行中は経過時間、失敗は danger の Banner
  * （技術的な詳細は「詳細」）、成功は共通の `ChatResultTable`（要約・先頭の行のプレビュー・打ち切りの明示・
@@ -216,12 +223,15 @@ export function ChatSqlExecutionResult({
   execution,
   canOpenDirectSql,
   readOnly,
+  notices,
 }: {
   turn: JobData;
   execution: ChatSqlExecution;
   canOpenDirectSql: boolean;
   /** 他の利用者の会話を見ている（system_admin。実行は持ち主だけ。#3244）。 */
   readOnly?: boolean;
+  /** この回答の案内。SQL の実行が失敗したときは、失敗と同じ枠に入れる（`executionFailed` のときだけ使う）。 */
+  notices: readonly (CombinedBannerItem | null)[];
 }) {
   const { data, running, receiving, error } = execution;
   const sql = turn.result?.generated_sql ?? "";
@@ -264,12 +274,17 @@ export function ChatSqlExecutionResult({
           testId="sql-chat-execution-request-error"
         />
       ) : null}
-      {data?.status === "error" && !error ? (
+      {data && executionFailed(execution) ? (
         // 実行した後の失敗は結果の位置に、結果の代わりに出す（3 製品共通の失敗のカード。#2342）。
-        <ProcessFailureNotice
-          failure={executionFailure(data)}
-          labels={processFailureLabels()}
-          testId="sql-chat-execution-error"
+        <CombinedBanner
+          items={[
+            processFailureBannerItem({
+              failure: executionFailure(data),
+              labels: processFailureLabels(),
+              testId: "sql-chat-execution-error",
+            }),
+            ...notices,
+          ]}
         />
       ) : null}
       {data?.status === "done" && !error ? (

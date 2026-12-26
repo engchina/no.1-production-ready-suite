@@ -55,13 +55,6 @@ def _no_debug_principal() -> Principal:
     raise AssertionError("認証を省く経路は使わない")
 
 
-class _Service(AuthService):
-    """製品の権限カタログの代わり。ロールがあれば監査ログと品目の画面を使える。"""
-
-    def _role_permissions(self, roles: Sequence[RoleRecord]) -> set[str]:
-        return {"menu.audit_logs", "menu.items"} if roles else set()
-
-
 PASSWORD = "Synthetic!12345"  # nosec B105 - 合成
 MENUS = {"menu.audit_logs": "監査ログ", "menu.items": "品目", "menu.hidden": "権限の無い画面"}
 EVENTS = audit_events(
@@ -79,6 +72,9 @@ class _Service(AuthService):
 
     def all_permissions(self) -> set[str]:
         return set(MENUS) | {"items.delete"}
+
+    def _role_permissions(self, roles: Sequence[RoleRecord]) -> set[str]:
+        return {"menu.audit_logs", "menu.items"} if roles else set()
 
 
 def _settings() -> Any:
@@ -473,7 +469,10 @@ def test_csv_has_every_row_and_no_formula(harness: _Harness) -> None:
 
 
 def test_unnamed_routes_reports_missing_and_stale_rows() -> None:
-    paths = {"/api/new": {"post": {}, "get": {}}, "/api/named": {"delete": {}}}
+    paths: dict[str, dict[str, object]] = {
+        "/api/new": {"post": {}, "get": {}},
+        "/api/named": {"delete": {}},
+    }
     events = {("DELETE", "/named"): NOT_RECORDED, ("PUT", "/gone"): operation("画面", "操作")}
     assert unnamed_routes(paths, events) == (["POST /new"], ["PUT /gone"])
 

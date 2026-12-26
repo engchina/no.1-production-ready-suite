@@ -30,7 +30,7 @@ from .limits import (
     VISUAL_TIMEOUT_SECONDS,
 )
 from .models import AttachmentVisual, ChatAttachmentKind, ParsedAttachment
-from .parsing import extract_visuals, parse_document
+from .parsing import extract_visuals, parse_document, pdf_page_image, pdf_page_sizes
 
 _POLL_SECONDS: Final = 0.1
 _CHILD_ENV_NAMES: Final = ("PATH", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV", "TMPDIR")
@@ -95,6 +95,23 @@ def extract_isolated(
     }
     found = json.loads(_run(request, data, control, VISUAL_TIMEOUT_SECONDS))
     return {visual_id: base64.b64decode(image) for visual_id, image in found.items()}
+
+
+def page_sizes_isolated(
+    file_name: str, data: bytes, control: ReadControl
+) -> list[tuple[float, float]]:
+    """別の process で PDF の頁の大きさ（pt）を読む（プレビュー）。"""
+    request: dict[str, object] = {"file_name": file_name, "sizes": True}
+    found = json.loads(_run(request, data, control, VISUAL_TIMEOUT_SECONDS))
+    return [(width, height) for width, height in found]
+
+
+def render_page_isolated(
+    file_name: str, data: bytes, page_number: int, dpi: int, control: ReadControl
+) -> bytes:
+    """別の process で PDF の 1 頁を描く（PNG。プレビュー）。"""
+    request: dict[str, object] = {"file_name": file_name, "page": page_number, "dpi": dpi}
+    return base64.b64decode(_run(request, data, control, VISUAL_TIMEOUT_SECONDS))
 
 
 def _run(
@@ -175,6 +192,10 @@ def _child() -> int:
         if "visuals" in header:
             visuals = [AttachmentVisual.model_validate(item) for item in header["visuals"]]
             result = json.dumps(extract_visuals(data, visuals))
+        elif "sizes" in header:
+            result = json.dumps(pdf_page_sizes(header["file_name"], data))
+        elif "page" in header:
+            result = pdf_page_image(header["file_name"], data, header["page"], header["dpi"])
         else:
             result = parse_document(header["file_name"], data, header["kind"]).model_dump_json()
         body = b"P" + result.encode()

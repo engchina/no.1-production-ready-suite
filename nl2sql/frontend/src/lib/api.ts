@@ -113,7 +113,6 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiItem, ChatAttachmentApiLimits } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -845,7 +844,7 @@ async function parseSettingsEnvelope<T>(
   }
 }
 
-async function settingsRequest<T>(
+export async function settingsRequest<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
@@ -1003,18 +1002,6 @@ export const api = {
     }),
 
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
-  // チャットの添付（#2517）
-  uploadChatAttachment: (file: File) => {
-    const body = new FormData();
-    body.append("file", file);
-    return settingsRequest<ChatAttachmentApiItem>("/api/chat-attachments", { method: "POST", body });
-  },
-  listChatAttachments: () =>
-    settingsRequest<{ items: ChatAttachmentApiItem[]; limits: ChatAttachmentApiLimits }>("/api/chat-attachments"),
-  deleteChatAttachment: (attachmentId: string) =>
-    settingsRequest<{ deleted: boolean }>(`/api/chat-attachments/${encodeURIComponent(attachmentId)}`, {
-      method: "DELETE",
-    }),
   // 運用設定: チャットの添付（設定は製品ごと。#2517）
   getGuardrailSettings: (options: ApiRequestOptions = {}) =>
     settingsRequest<GuardrailSettingsData>("/api/settings/guardrail", { signal: options.signal }),

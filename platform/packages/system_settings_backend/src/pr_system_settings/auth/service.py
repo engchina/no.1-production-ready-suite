@@ -142,7 +142,9 @@ def hash_token(token: str) -> str:
 
 
 def _identity(user: UserRecord | None) -> UserIdentity | None:
-    return user and UserIdentity(user.user_uuid, user.login_user_id, user.display_name)
+    if user is None:
+        return None
+    return UserIdentity(user.user_uuid, user.login_user_id, user.display_name)
 
 
 def _aware(value: datetime) -> datetime:

@@ -16,6 +16,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MessageText } from "../ui/message-text";
+import { useChatAttachmentActions } from "./chat-attachment-context";
 
 /** 添付の種類（backend の `pr_system_settings.chat_attachments` の `kind`）。 */
 export type ChatAttachmentKind = "pdf" | "word" | "powerpoint" | "excel" | "csv" | "text" | "image";
@@ -26,6 +27,8 @@ export type ChatAttachmentStatus = "uploading" | "ready" | "failed";
 export interface ChatAttachmentItem {
   /** 画面の中の ID（添付の前から使う）。 */
   id: string;
+  /** API の添付の ID（添付できた後）。あればファイル名を押してプレビューを開ける（#7123）。 */
+  attachmentId?: string;
   fileName: string;
   sizeBytes: number;
   kind?: ChatAttachmentKind;
@@ -83,6 +86,8 @@ export interface ChatAttachmentListProps {
  * - 1 件 = 種類のアイコン・名前（長ければ省略し、全体は読み上げと `title` で持つ）・大きさ。
  * - 状態は色だけでなくアイコンと文で示す（アップロード中は `Spinner` と文、失敗は `AlertCircle` と理由）。
  * - 外すボタンはアイコンだけ（`X`）で、名前にファイル名を入れる。
+ * - `ChatAttachmentProvider` の中では、ファイル名を押すと右のパネルにプレビューを開く。送った添付（`onRemove` の無い
+ *   一覧）も自分の会話なら外せる。外した・期限切れの添付は名前だけを残す（#7123）。
  */
 export function ChatAttachmentList({
   items,
@@ -92,9 +97,14 @@ export function ChatAttachmentList({
   className,
   testId,
 }: ChatAttachmentListProps) {
+  const actions = useChatAttachmentActions();
+  const listRef = useRef<HTMLUListElement>(null);
   if (items.length === 0) return null;
   return (
     <ul
+      ref={listRef}
+      // 送った添付を外すと押したボタンが無くなるので、フォーカスを一覧へ移す。
+      tabIndex={-1}
       aria-label={labels.list}
       className={cn("flex min-w-0 flex-wrap gap-2", align === "end" && "justify-end", className)}
       data-testid={testId}
@@ -102,41 +112,70 @@ export function ChatAttachmentList({
       {items.map((item) => {
         const status = item.status ?? "ready";
         const Icon = item.kind ? KIND_ICON[item.kind] : File;
+        const attachmentId = status === "ready" ? item.attachmentId : undefined;
+        const unavailable = Boolean(attachmentId && actions?.unavailableIds.has(attachmentId));
+        const canOpen = Boolean(actions && attachmentId && !unavailable);
+        const removeItem = onRemove
+          ? () => onRemove(item.id)
+          : actions && attachmentId && canOpen && actions.removableIds.has(attachmentId)
+            ? () =>
+                void actions.remove(attachmentId, item.fileName).then((removed) => {
+                  if (removed) listRef.current?.focus();
+                })
+            : undefined;
         return (
           <li
             key={item.id}
             className={cn(
-              "flex min-w-0 max-w-full flex-col gap-0.5 rounded-md border bg-surface py-1 pl-2 text-xs text-fg",
-              onRemove ? "pr-0.5" : "pr-2",
+              "flex min-w-0 max-w-full flex-col justify-center gap-0.5 rounded-md border bg-surface py-1 text-xs text-fg",
+              canOpen ? "pl-0.5" : "pl-2",
+              removeItem ? "pr-0.5" : "pr-2",
               status === "failed" ? "border-danger-fg" : "border-border"
             )}
-            data-status={status}
+            data-status={unavailable ? "unavailable" : status}
             data-chat-attachment=""
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              {status === "uploading" ? (
+              {canOpen ? null : status === "uploading" ? (
                 <Spinner size={14} className="shrink-0 text-fg-muted" />
               ) : status === "failed" ? (
                 <AlertCircle size={14} aria-hidden className="shrink-0 text-danger-fg" />
               ) : (
                 <Icon size={14} aria-hidden className="shrink-0 text-fg-muted" />
               )}
-              <span className="min-w-0 max-w-[16rem] truncate font-medium" title={item.fileName}>
-                {item.fileName}
-              </span>
+              {canOpen && attachmentId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  tone="accent"
+                  size="sm"
+                  icon={Icon}
+                  aria-haspopup="dialog"
+                  title={item.fileName}
+                  onClick={() => actions?.open(attachmentId, item.fileName)}
+                  className="min-w-0 max-w-[18rem] text-xs"
+                >
+                  <span className="truncate">{item.fileName}</span>
+                </Button>
+              ) : (
+                <span className="min-w-0 max-w-[16rem] truncate font-medium" title={item.fileName}>
+                  {item.fileName}
+                </span>
+              )}
               <span className="shrink-0 tabular-nums text-fg-muted">{formatAttachmentSize(item.sizeBytes)}</span>
               {status === "uploading" && labels.uploading ? (
                 <span className="shrink-0 text-fg-muted">{labels.uploading}</span>
               ) : null}
-              {onRemove ? (
+              {unavailable ? <span className="shrink-0 text-fg-muted">利用できません</span> : null}
+              {removeItem ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   iconOnly
                   icon={X}
-                  aria-label={labels.remove ? labels.remove(item.fileName) : item.fileName}
-                  onClick={() => onRemove(item.id)}
+                  aria-label={labels.remove ? labels.remove(item.fileName) : `${item.fileName} を外す`}
+                  onClick={removeItem}
                   className="shrink-0"
                 />
               ) : null}

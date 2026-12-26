@@ -112,11 +112,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type {
-  ChatAttachmentApiItem,
-  ChatAttachmentApiLimits,
-  ChatAttachmentApiReference,
-} from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -364,6 +360,8 @@ export interface RunState {
   thread_id?: string | null;
   /** 質問に添付したファイル（#2517）。 */
   attachments?: ChatAttachmentApiReference[];
+  /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
+  attachment_notices?: ChatAttachmentApiNotice[];
   // 以下は見ている利用者から見た事実（backend の `RunViewer`。#1954）。詳細（`GET /api/runs/{id}`）と会話の Run に
   // 付く。操作の応答の Run には無いことがある（無ければ自分の Run として扱う）。
   /** 見ている利用者が実行した Run か。 */
@@ -1443,7 +1441,7 @@ export interface CreateRunPayload {
    * この Run ではその種類のツールを使わずに続ける。
    */
   clarification_cancel?: ClarificationKind;
-  /** 質問に添付するファイル（`uploadChatAttachment` の `attachment_id`。#2517）。 */
+  /** 質問に添付するファイル（添付の API の `attachment_id`。#2517）。 */
   attachment_ids?: string[];
   /** 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）。 */
   file_scope?: RunFileScopeBody;
@@ -1471,12 +1469,6 @@ export function runFileScope(run: Pick<RunState, "metadata">): FileScopeSummary 
     selected: Array.isArray(scope.selected) ? scope.selected.length : 0,
     excluded: typeof scope.excluded_count === "number" ? scope.excluded_count : 0,
   };
-}
-
-/** 会話の添付の一覧と上限（#2517）。 */
-export interface ChatAttachmentListData {
-  items: ChatAttachmentApiItem[];
-  limits: ChatAttachmentApiLimits;
 }
 
 /** 確認の種類（NL2SQL の SQL の生成前の確認・RAG の確認。#1441・#1445）。 */
@@ -2285,20 +2277,6 @@ export const agentApi = {
   /** 会話（Run の一覧）。チャットは取り直しの `signal`（中止・待ち時間の上限）を渡す（#1160）。 */
   getThread: (threadId: string, options: { signal?: AbortSignal } = {}) =>
     request<ThreadData>(`/api/threads/${encodeURIComponent(threadId)}`, { signal: options.signal }),
-  /** チャットにファイルを添付する（会話があれば結び付ける。#2517）。 */
-  uploadChatAttachment: (file: File, threadId?: string | null) => {
-    const body = new FormData();
-    body.append("file", file);
-    if (threadId) body.append("conversation_id", threadId);
-    return request<ChatAttachmentApiItem>("/api/chat-attachments", { method: "POST", body });
-  },
-  /** 会話の添付（無ければ送る前の添付）と上限。 */
-  listChatAttachments: (threadId?: string | null) =>
-    request<ChatAttachmentListData>(
-      threadId ? `/api/chat-attachments?conversation_id=${encodeURIComponent(threadId)}` : "/api/chat-attachments"
-    ),
-  deleteChatAttachment: (attachmentId: string) =>
-    request<{ deleted: boolean }>(`/api/chat-attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE" }),
   createRun: (payload: CreateRunPayload) =>
     requestRun("/api/runs", {
       method: "POST",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import io
 import threading
@@ -29,6 +30,7 @@ from pr_system_settings.chat_attachments import (
 )
 from pr_system_settings.chat_attachments.isolation import extract_isolated
 from pr_system_settings.chat_attachments.models import AttachmentVisual
+from pr_system_settings.chat_attachments.parsing import extract_visuals
 
 ALICE = SimpleNamespace(user_uuid="user-a", is_system_admin=False)
 
@@ -477,6 +479,17 @@ def test_time_limit_uses_and_saves_what_was_read(monkeypatch: pytest.MonkeyPatch
 
     vision = _SlowAfterTwo()
     service = _service(vision, image_parallel=1)
+    # 別 process の起動の時間（機械の負荷で変わる）を、待つ時間に入れない。
+    monkeypatch.setattr(
+        service, "_parse", lambda name, data, kind, _control: parse_document(name, data, kind)
+    )
+    monkeypatch.setattr(
+        service,
+        "_extract_images",
+        lambda _name, data, visuals, _control: {
+            key: base64.b64decode(image) for key, image in extract_visuals(data, visuals).items()
+        },
+    )
     ids = _send(service, {"a.pdf": _scanned_pdf(4)})
     toolset = service.toolset("c1", control=ReadControl(deadline=time.monotonic() + 2.5))
     started = time.monotonic()

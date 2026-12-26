@@ -114,11 +114,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type {
-  ChatAttachmentApiItem,
-  ChatAttachmentApiLimits,
-  ChatAttachmentApiReference,
-} from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -1701,6 +1697,8 @@ export interface ChatMessage {
   sender_display_name?: string;
   /** 質問に添付したファイル（#2517）。 */
   attachments?: ChatAttachmentApiReference[];
+  /** 添付を使わなかった・一部だけ使ったことの知らせ（ASSISTANT の回答。#7123）。 */
+  attachment_notices?: ChatAttachmentApiNotice[];
   /** 生成時の表示形式。未完了・古い回答は null / 未指定。 */
   answer_format?: Record<string, string> | null;
   /**
@@ -1760,14 +1758,8 @@ export interface ChatMessageRequestBody {
   skipped_guide_condition_id?: string;
   /** 画面が決めた質問の id（32 桁の 16 進。#1175）。送信の直後（`start` の前）の停止もこの id で取り消せる。 */
   client_message_id?: string;
-  /** 質問に添付するファイル（`uploadChatAttachment` の `attachment_id`。#2517）。 */
+  /** 質問に添付するファイル（添付の API の `attachment_id`。#2517）。 */
   attachment_ids?: string[];
-}
-
-/** 会話の添付の一覧と上限（#2517）。 */
-export interface ChatAttachmentListData {
-  items: ChatAttachmentApiItem[];
-  limits: ChatAttachmentApiLimits;
 }
 
 /** 回答前の確認の質問（業務ガイドの条件の確認。#1238）。 */
@@ -4584,18 +4576,6 @@ export const api = {
   getAidpIntegration: (options: SettingsRequestOptions = {}) =>
     request<AidpIntegrationData>("/api/settings/database/aidp", { signal: options.signal }),
 
-  // チャットの添付（#2517）
-  uploadChatAttachment: (file: File) => {
-    const body = new FormData();
-    body.append("file", file);
-    // 画像の読み取り（Vision モデル）は時間がかかるため、待ち時間を長くする。
-    return request<ChatAttachmentApiItem>("/api/chat-attachments", { method: "POST", body }, { timeoutMs: 180_000 });
-  },
-  listChatAttachments: () => request<ChatAttachmentListData>("/api/chat-attachments"),
-  deleteChatAttachment: (attachmentId: string) =>
-    request<{ deleted: boolean }>(`/api/chat-attachments/${encodeURIComponent(attachmentId)}`, {
-      method: "DELETE",
-    }),
   // 設定: チャットの添付（設定は製品ごと。#2517）
   getTraceRecordingSettings: (options: SettingsRequestOptions = {}) =>
     request<TraceRecordingSettingsData>("/api/settings/trace-recording", { signal: options.signal }),

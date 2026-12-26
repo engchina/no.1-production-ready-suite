@@ -18,6 +18,7 @@ import {
   Card,
   CardContent,
   CombinedBanner,
+  type ChatAttachmentApiNotice,
   type CombinedBannerItem,
   processFailureBannerItem,
   TimedLoadingState,
@@ -33,7 +34,9 @@ import {
   type ChatProgressTerminalStatus,
   useChatAutoScroll,
   useChatHistoryPanel,
+  ChatAttachmentProvider,
   chatAttachmentItems,
+  chatAttachmentNoticeItem,
   type ChatAttachmentItem,
   operationTimestampMs,
 } from "@production-ready/ui";
@@ -333,6 +336,7 @@ function AssistantColumn({
   failure = null,
   storageFailures,
   guardrailWarnings,
+  attachmentNotices,
   answerDiagnostics = null,
   passageSource = null,
   notice = null,
@@ -364,6 +368,8 @@ function AssistantColumn({
    * 診断の無い保存した回答の会話のメッセージ（会話を開き直したとき）。診断があれば診断から読む。
    */
   passageSource?: unknown;
+  /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
+  attachmentNotices?: ChatAttachmentApiNotice[];
   /** 回答の注意書き（回答の本文と根拠の後に出す。#2405）。 */
   notice?: string | null;
   /** 保存された回答がある(trace_id から回答の実行記録を開ける)。 */
@@ -463,6 +469,7 @@ function AssistantColumn({
         failureItem,
         storageItem,
         ...(showsAnswerNotices && finished ? answerNoticeItems(answerDiagnostics, passageSource) : []),
+        chatAttachmentNoticeItem(attachmentNotices),
         guardrailItem,
       ]}
     />
@@ -624,6 +631,7 @@ function MessageTurn({
     guardrailWarnings: string[];
     answerDiagnostics?: unknown;
     passageSource?: unknown;
+    attachmentNotices?: ChatAttachmentApiNotice[];
     notice?: string | null;
     savedAnswer?: boolean;
     progressSource?: ColumnProgressSource | null;
@@ -714,6 +722,7 @@ function MessageTurn({
               failure={column.failure}
               storageFailures={column.storageFailures}
               guardrailWarnings={column.guardrailWarnings}
+              attachmentNotices={column.attachmentNotices}
               answerDiagnostics={column.answerDiagnostics}
               passageSource={column.passageSource}
               notice={column.notice}
@@ -885,7 +894,11 @@ export function ChatClient() {
   });
   const [liveTurn, setLiveTurn] = useState<LiveTurn | null>(null);
   // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。送った質問の添付は送信まで持つ。
-  const chatAttachments = useRagChatAttachments();
+  const chatAttachments = useRagChatAttachments({
+    id: activeId,
+    attachments: conversationQuery.data?.messages.flatMap((message) => message.attachments ?? []) ?? [],
+    readOnly: conversationQuery.data?.owned === false,
+  });
   const outgoingAttachmentsRef = useRef<{ ids: string[]; items: ChatAttachmentItem[] }>({ ids: [], items: [] });
   // 配信で受け取った失敗の「詳細」と保存できなかった記録（回答のメッセージごと）。取り直した会話（保存済みの回答）
   // には無いので、この画面の間は同じ回答に引き継ぐ（#2342）。
@@ -1827,6 +1840,7 @@ export function ChatClient() {
 
   return (
     <FileScopeContext.Provider value={fileScopeActions}>
+    <ChatAttachmentProvider attachments={chatAttachments.conversation}>
     <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0">
       <PageHeader wide title={t("chat.title")} subtitle={t("chat.subtitle")} />
 
@@ -2040,6 +2054,7 @@ export function ChatClient() {
                         storageFailures: answerOutcomes[reply.message_id]?.storageFailures,
                         stoppedMessage: reply.status === "CANCELLED" ? reply.content : null,
                         guardrailWarnings: reply.guardrail_warnings,
+                        attachmentNotices: reply.attachment_notices,
                         notice: reply.status === "COMPLETE" ? (reply.notice ?? null) : null,
                         // 診断の無い保存した回答は、会話のメッセージから読む。
                         passageSource: reply.status === "COMPLETE" ? reply : null,
@@ -2147,6 +2162,7 @@ export function ChatClient() {
         )}
       </PageBody>
     </div>
+    </ChatAttachmentProvider>
     </FileScopeContext.Provider>
   );
 }

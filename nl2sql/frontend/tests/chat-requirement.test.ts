@@ -195,6 +195,10 @@ test("要件の検査を使えない設定（OCI Enterprise AI が無い）だ�
 test("作業状態には JSON の文字列で残し、空・壊れた文字列は確認なしに戻す", () => {
   const check = { request, sentAtMs: 1, sessionId: "" };
   assert.deepEqual(decodeChatRequirementCheck(encodeChatRequirementCheck(check)), check);
+  // 添付の表示も残す（再読込・もう一度確認の後も、質問の下に出す。#7123）。壊れた表示は捨てる。
+  const attached = { ...check, attachments: [{ id: "a", attachmentId: "a", fileName: "a.csv", sizeBytes: 1 }] };
+  assert.deepEqual(decodeChatRequirementCheck(encodeChatRequirementCheck(attached)), attached);
+  assert.deepEqual(decodeChatRequirementCheck(JSON.stringify({ ...check, attachments: [{ id: 1 }] })), check);
   assert.equal(encodeChatRequirementCheck(null), "");
   assert.equal(decodeChatRequirementCheck(""), null);
   assert.equal(decodeChatRequirementCheck("{"), null);

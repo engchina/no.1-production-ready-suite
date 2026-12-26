@@ -58,6 +58,8 @@ MAX_ZIP_MEMBER_BYTES: Final = 100 * 1024 * 1024
 MAX_ZIP_ENTRIES: Final = 20_000
 # 画像の画素数（幅 × 高さ）の上限。圧縮した大きさが小さくても、開くとメモリを使い切る画像を断る。
 MAX_IMAGE_PIXELS: Final = 64_000_000
+# プレビューの頁の画像の画素数（A4 の 288 dpi は 786 万画素）。
+MAX_PREVIEW_PIXELS: Final = 16_000_000
 # モデルへ渡す頁・文書の中の画像の、長い辺の画素数。
 VISUAL_MAX_SIDE: Final = 2_200
 # これより短い辺の画像は、線・記号の飾りとして読まない。

@@ -1,5 +1,9 @@
 import { expect, type Page, test } from "./fixtures/test";
 
+import {
+  checkSentChatAttachment,
+  mockSentChatAttachments,
+} from "../../../platform/packages/ui/e2e/chat-attachment-scenario";
 import { expectNoPageOverflow, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
 
 // #2517: チャットの添付（会話の期間だけ使う作業ファイル）。運用設定で有効なら入力欄から添付して送り、
@@ -150,6 +154,7 @@ async function mockChatWithAttachments(page: Page, { enabled }: { enabled: boole
             trace_id: "t1",
             reply_to_message_id: "u1",
             attachments: [],
+            attachment_notices: [{ attachment_id: "att-1", file_name: attachmentRef.file_name, code: "partial", pages: [] }],
           },
         ]
       : [];
@@ -163,6 +168,7 @@ const csv = { name: "売上表.csv", mimeType: "text/csv", buffer: Buffer.from("
 test.describe("チャットの添付", { tag: "@responsive" }, () => {
   test("添付して送ると、質問の下に添付を、根拠に添付の箇所を出す", async ({ page }, testInfo) => {
     const streamBodies = await mockChatWithAttachments(page, { enabled: true });
+    const sent = await mockSentChatAttachments(page, [attachmentRef], LIMITS);
     await page.goto("/chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await expect(page.getByTestId("chat-attachments-add")).toHaveText("ファイルを添付");
@@ -185,6 +191,11 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     await expect(page.getByRole("button", { name: /の根拠を表示$/ })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("chat-attachment-answer.png"), fullPage: true });
     await expectNoPageOverflow(page);
+    await expect(page.getByTestId("chat-attachment-notices")).toContainText(
+      "売上表.csv: 質問に関係する箇所だけを使いました。"
+    );
+    await checkSentChatAttachment(page, "売上表.csv");
+    expect(sent.deleted).toEqual(["att-1"]);
   });
 
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {

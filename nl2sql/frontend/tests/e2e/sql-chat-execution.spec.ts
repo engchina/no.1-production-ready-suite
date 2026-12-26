@@ -108,7 +108,7 @@ function summaryOf(data: ReturnType<typeof execution>, resultExpiresAt: string |
 
 async function setup(
   page: Page,
-  options: { safe?: boolean; me?: Record<string, unknown>; canExecute?: boolean } = {},
+  options: { safe?: boolean; me?: Record<string, unknown>; canExecute?: boolean; warning?: string } = {},
 ) {
   await mockDatabaseGateReady(page);
   // 送信の前の要件の検査（#1442）は「確認が要らない」で、聞かずに SQL を生成する。
@@ -174,6 +174,7 @@ async function setup(
       status: safe ? "done" : "error",
       error_code: safe ? undefined : "SQL_BLOCKED",
       error_message: safe ? undefined : "SELECT 以外の SQL は実行できません。",
+      warning_message: options.warning,
       created_at: now,
       steps: executes ? DONE_STEPS : [],
       result: {
@@ -464,12 +465,12 @@ test("0 行は「該当する行はありません」、実行の失敗は吹き
   });
   await turn.getByTestId("sql-chat-execute").click();
   const failure = region.getByTestId("sql-chat-execution-error");
-  await expect(failure.getByRole("alert")).toContainText("生成した SQL の実行に失敗しました。");
+  await expect(region.getByRole("alert")).toContainText("生成した SQL の実行に失敗しました。");
   // 技術的な詳細（ORA のコードと元の文）は「詳細」に畳み、失敗なので開いて出す。
   await expect(failure.getByText("ORA-00942", { exact: true })).toBeVisible();
   // 1 文目と本文に ORA の文を混ぜない（実行した後の失敗は結果の位置に、共通の失敗のカードで出す。#2342）。
   await expect(failure.locator("[data-process-failure-cause]")).not.toContainText("ORA-");
-  await expect(failure.getByRole("alert")).toContainText("SQL を実行できませんでした。");
+  await expect(region.getByRole("alert")).toContainText("SQL を実行できませんでした。");
 
   // 実行の要求の失敗（生成の後に安全検査を通らなくなった等の 400）は API の失敗の Banner。
   state.executeResponse = () => ({
@@ -485,7 +486,7 @@ test("0 行は「該当する行はありません」、実行の失敗は吹き
 test("送信のジョブの中の実行が失敗しても、生成した SQL と失敗の理由・「もう一度実行」を出す", async ({
   page,
 }) => {
-  const state = await setup(page);
+  const state = await setup(page, { warning: "合成の警告です。" });
   state.jobExecution = () =>
     execution(0, {
       status: "error",
@@ -498,7 +499,10 @@ test("送信のジョブの中の実行が失敗しても、生成した SQL と
   const turn = await sendQuestion(page);
   await expect(turn.locator("pre")).toContainText(SQL);
   const failure = turn.getByTestId("sql-chat-execution-error");
-  await expect(failure.getByRole("alert")).toContainText("生成した SQL の実行に失敗しました。");
+  await expect(turn.getByRole("alert")).toContainText("生成した SQL の実行に失敗しました。");
+  // 回答の警告があっても、案内の枠は 1 つ（失敗と同じ枠に入れる。#7123）。
+  await expect(turn.locator(".pr-message-text[data-surface-tint]")).toHaveCount(1);
+  await expect(turn.getByRole("alert")).toContainText("合成の警告です。");
   await expect(failure.getByText("ORA-00942", { exact: true })).toBeVisible();
   await expect(turn.getByTestId("sql-chat-execute")).toHaveAccessibleName("もう一度実行");
 });
