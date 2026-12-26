@@ -156,6 +156,10 @@ def test_personal_templates_of_others_are_never_visible(api: _Api) -> None:
 def test_system_admin_can_only_read_and_delete_others(api: _Api) -> None:
     mine = api.create("a", "個人 A")
     assert mine["owner_name"] is None
+    shared = api.create("manager", "共通", kind="shared")
+    word = api.call("admin", "GET", f"/{shared['template_id']}/export", params={"format": "docx"})
+    assert "利用者" not in _docx_text(word)  # 共通には持ち主が無い
+    api.call("manager", "DELETE", f"/{shared['template_id']}", headers={"If-Match": '"1"'})
     path = f"/{mine['template_id']}"
     seen = api.call("admin", "GET", path).json()["data"]
     assert (seen["owner_name"], seen["can_edit"], seen["can_delete"]) == ("利用者 A", False, True)

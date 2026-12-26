@@ -87,7 +87,10 @@ def templates_docx(rows: Sequence[ExportRow]) -> bytes:
         document.add_heading(row.template.name, level=1)
         if row.template.description:
             document.add_paragraph(row.template.description)
-        document.add_paragraph("　".join(f"{label}: {value}" for label, value in row.details()))
+        # 共通のテンプレートの「利用者」のように、値の無い項目は書かない。
+        document.add_paragraph(
+            "　".join(f"{label}: {value}" for label, value in row.details() if value)
+        )
         # 改行は行の区切り（w:br）、タブは w:tab になり、字句はそのまま残る。
         document.add_table(rows=1, cols=1, style="Table Grid").cell(0, 0).text = row.template.body
     buffer = BytesIO()
