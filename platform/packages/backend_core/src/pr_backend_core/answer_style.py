@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 from pydantic import BaseModel, Field
 
@@ -81,13 +82,22 @@ def rewrite_input(question: str, answer: str) -> str:
 
 # 角括弧の印（引用・データ参照）と URL。書き直しで増えも減りもしてはならない。
 _REFERENCE_RE = re.compile(r"\[[^\[\]\n]{1,200}\]|https?://[^\s)\]>]+")
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+_LIST_NUMBER_RE = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 
 
 def _references(text: str) -> list[str]:
     return sorted(_REFERENCE_RE.findall(text))
 
 
+def _numbers(text: str) -> set[str]:
+    """本文の数字の並び（箇条書きの番号は除く。全角と桁区切りの違いは同じとみなす）。"""
+    plain = _LIST_NUMBER_RE.sub("", unicodedata.normalize("NFKC", text))
+    return {number.replace(",", "") for number in _NUMBER_RE.findall(plain)}
+
+
 def accept_rewritten(original: str, rewritten: str) -> str | None:
-    """書き直した回答を使えるか。空・参照の過不足があれば None（元の回答を使う）。"""
+    """書き直した回答を使えるか。空・参照の過不足・数字の違いがあれば None（元の回答を使う）。"""
     text = rewritten.strip()
-    return text if text and _references(text) == _references(original) else None
+    same = _references(text) == _references(original) and _numbers(text) == _numbers(original)
+    return text if text and same else None

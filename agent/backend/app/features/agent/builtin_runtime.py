@@ -179,6 +179,7 @@ from app.features.agent.answer_references import (
     evidence_refs,
     without_lookup_notes,
 )
+from app.features.agent.answer_style import notify_answer_style, with_answer_style
 from app.features.agent.chat_progress import (
     APPROVAL_WAIT_SPAN,
     CONFIRMATION_WAIT_SPAN,
@@ -4621,6 +4622,7 @@ async def execute_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                 )
                 result = await _run_sdk(run_id, sdk_agent, conversation_input(run_id, run.goal))
                 result = await _settle_and_finish(run, agent, sdk_agent, result, task)
+                notify_answer_style(run)
             except Exception as exc:  # noqa: BLE001 - 実行の境界では失敗を Run に記録する
                 _record_usage(run_id, getattr(exc, "run_data", None) or result, agent.model_id)
                 _record_failure(run_id, exc)
@@ -4676,6 +4678,9 @@ async def _settle_and_finish(
         )
         if agent.output_contract is None:
             result = await _require_data_references(run, sdk_agent, result, agent.data_scopes)
+            if not agent.output_fields:
+                # 検査を終えた回答の文だけを、本人に合わせた書き方にする（#7304）。
+                result = await with_answer_style(run, sdk_agent, result, _run_sdk)
     _record_usage(run.id, result, agent.model_id)
     await _finish(
         run.id,
@@ -4784,6 +4789,7 @@ async def resume_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                     )
                     return
                 result = await _settle_and_finish(run, agent, sdk_agent, result, task)
+                notify_answer_style(run)
             except Exception as exc:  # noqa: BLE001 - 実行の境界では失敗を Run に記録する
                 _record_usage(run_id, getattr(exc, "run_data", None) or result, agent.model_id)
                 _record_failure(run_id, exc)

@@ -52,5 +52,11 @@ def test_a_rewritten_answer_must_keep_every_reference() -> None:
         "上限は 5 件です[資料2]。https://example.com/a",
         "上限は 5 件です[資料1][資料1]。https://example.com/a",
         "上限は 5 件です[資料1]。",
+        "上限は 6 件です[資料1]。https://example.com/a",
+        "上限は 5 件、2 日です[資料1]。https://example.com/a",
     ):
         assert accept_rewritten(original, changed) is None
+
+
+def test_number_format_and_list_numbers_may_change() -> None:
+    assert accept_rewritten("合計は 1,200 円、２ 件です。", "1. 合計 1200 円\n2. 2 件")
