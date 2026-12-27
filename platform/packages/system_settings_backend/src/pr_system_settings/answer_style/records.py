@@ -1,14 +1,16 @@
-"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。3 製品で共有。#7304）。"""
+"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。#7304。D-7304）。
+
+使うのは RAG のチャットだけ。利用者の登録と一緒に作り、どの製品で利用者を消しても一緒に消す。
+"""
 
 from __future__ import annotations
 
 import importlib
-import json
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -27,7 +29,7 @@ type ConnectionFactory = Callable[[], AbstractContextManager[Any]]
 # 構成管理者・local の利用者は PLATFORM_USERS に行が無いため外部キーにせず、利用者の削除
 # （`OracleAuthStore.delete_user`）が同じ transaction で消す。日時は UTC。質問の文は保存しない。
 # - COLLECT_FROM: この時刻より後の質問だけを材料にする（オンにした・消した時刻）。
-# - READ_AT_JSON: 製品ごとの、材料に使った最後の質問の時刻。
+# - READ_AT: 材料に使った最後の質問の時刻。
 # - ATTEMPTED_AT: 自動の更新を最後に始めた時刻（1 日 1 回・同時に 1 つだけ、の判定に使う）。
 ANSWER_STYLE_DDL: tuple[str, ...] = (
     """
@@ -47,14 +49,13 @@ ANSWER_STYLE_DDL: tuple[str, ...] = (
         PROFILE_TEXT VARCHAR2(500 CHAR),
         EDITED NUMBER(1) DEFAULT 0 NOT NULL,
         COLLECT_FROM TIMESTAMP(6) NOT NULL,
-        READ_AT_JSON VARCHAR2(400),
+        READ_AT TIMESTAMP(6),
         ATTEMPTED_AT TIMESTAMP(6),
         PROFILE_UPDATED_AT TIMESTAMP(6),
         VERSION_NO NUMBER(19) DEFAULT 1 NOT NULL,
         CONSTRAINT PK_PLATFORM_ANSWER_STYLES PRIMARY KEY (USER_UUID),
         CONSTRAINT CK_PLATFORM_ANSWER_STYLES_ON CHECK (ENABLED IN (0, 1)),
-        CONSTRAINT CK_PLATFORM_ANSWER_STYLES_EDIT CHECK (EDITED IN (0, 1)),
-        CONSTRAINT CK_PLATFORM_ANSWER_STYLES_READ CHECK (READ_AT_JSON IS JSON)
+        CONSTRAINT CK_PLATFORM_ANSWER_STYLES_EDIT CHECK (EDITED IN (0, 1))
     )
     """,
 )
@@ -69,7 +70,7 @@ class AnswerStyle:
     # 本人が直した（「自動に戻す」まで自動の更新を止める）。
     edited: bool = False
     collect_from: datetime | None = None
-    read_at: Mapping[str, datetime] = field(default_factory=dict)
+    read_at: datetime | None = None
     attempted_at: datetime | None = None
     updated_at: datetime | None = None
     version: int = 0
@@ -81,9 +82,9 @@ class AnswerStyle:
             and (self.attempted_at is None or self.attempted_at <= now - UPDATE_INTERVAL)
         )
 
-    def questions_after(self, product: str) -> datetime:
-        """この製品の質問のうち、まだ材料にしていないものの始まり（この時刻より後）。"""
-        values = [value for value in (self.collect_from, self.read_at.get(product)) if value]
+    def questions_after(self) -> datetime:
+        """まだ材料にしていない質問の始まり（この時刻より後）。"""
+        values = [value for value in (self.collect_from, self.read_at) if value]
         return max(values, default=datetime.max.replace(tzinfo=UTC))
 
 
@@ -105,7 +106,7 @@ class AnswerStyleStore(Protocol):
         user_uuid: str,
         text: str,
         *,
-        read_at: Mapping[str, datetime],
+        read_at: datetime,
         expected_version: int,
         now: datetime,
     ) -> bool: ...
@@ -166,7 +167,12 @@ class InMemoryAnswerStyleStore:
         with self._lock:
             if user_uuid in self._rows:
                 self._change(
-                    user_uuid, text="", edited=False, collect_from=now, read_at={}, updated_at=None
+                    user_uuid,
+                    text="",
+                    edited=False,
+                    collect_from=now,
+                    read_at=None,
+                    updated_at=None,
                 )
 
     def delete(self, user_uuid: str) -> None:
@@ -186,15 +192,15 @@ class InMemoryAnswerStyleStore:
         user_uuid: str,
         text: str,
         *,
-        read_at: Mapping[str, datetime],
+        read_at: datetime,
         expected_version: int,
         now: datetime,
     ) -> bool:
         with self._lock:
             row = self._rows.get(user_uuid)
-            if row is None or row.version != expected_version or not row.enabled:
+            if row is None or row.version != expected_version or not row.enabled or row.edited:
                 return False
-            self._change(user_uuid, text=text, read_at=dict(read_at), updated_at=now)
+            self._change(user_uuid, text=text, read_at=read_at, updated_at=now)
             return True
 
 
@@ -208,7 +214,7 @@ def _naive(value: datetime) -> datetime:
 
 
 _COLUMNS = (
-    "ENABLED, PROFILE_TEXT, EDITED, COLLECT_FROM, READ_AT_JSON, ATTEMPTED_AT, "
+    "ENABLED, PROFILE_TEXT, EDITED, COLLECT_FROM, READ_AT, ATTEMPTED_AT, "
     "PROFILE_UPDATED_AT, VERSION_NO"
 )
 
@@ -278,14 +284,12 @@ class OracleAnswerStyleStore:
             row = cursor.fetchone()
         if row is None:
             return AnswerStyle()
-        # `IS JSON` の列は、driver が dict にして返すことがある。
-        read_at = json.loads(row[4]) if isinstance(row[4], str) else row[4] or {}
         return AnswerStyle(
             enabled=bool(row[0]),
             text=row[1] or "",
             edited=bool(row[2]),
             collect_from=_utc(row[3]),
-            read_at={product: datetime.fromisoformat(value) for product, value in read_at.items()},
+            read_at=_utc(row[4]),
             attempted_at=_utc(row[5]),
             updated_at=_utc(row[6]),
             version=int(row[7]),
@@ -341,7 +345,7 @@ class OracleAnswerStyleStore:
     def clear(self, user_uuid: str, now: datetime) -> None:
         self._write(
             "UPDATE PLATFORM_ANSWER_STYLES SET PROFILE_TEXT = NULL, EDITED = 0, "
-            "COLLECT_FROM = :now, READ_AT_JSON = NULL, PROFILE_UPDATED_AT = NULL, "
+            "COLLECT_FROM = :now, READ_AT = NULL, PROFILE_UPDATED_AT = NULL, "
             "VERSION_NO = VERSION_NO + 1 WHERE USER_UUID = :user_uuid",
             {"user_uuid": user_uuid, "now": _naive(now)},
         )
@@ -353,7 +357,7 @@ class OracleAnswerStyleStore:
         )
 
     def claim_update(self, user_uuid: str, now: datetime) -> AnswerStyle | None:
-        # 条件つきの UPDATE を 1 回だけ通す。ほかの製品・worker は行の lock の後に 0 行になる。
+        # 条件つきの UPDATE を 1 回だけ通す。ほかの worker は行の lock の後に 0 行になる。
         claimed = self._write(
             "UPDATE PLATFORM_ANSWER_STYLES SET ATTEMPTED_AT = :now "
             "WHERE USER_UUID = :user_uuid AND ENABLED = 1 AND EDITED = 0 "
@@ -373,18 +377,20 @@ class OracleAnswerStyleStore:
         user_uuid: str,
         text: str,
         *,
-        read_at: Mapping[str, datetime],
+        read_at: datetime,
         expected_version: int,
         now: datetime,
     ) -> bool:
+        # `claim_update` の後・版を読む前に本人が直すと、版は合う。直した内容は EDITED で守る。
         return self._write(
-            "UPDATE PLATFORM_ANSWER_STYLES SET PROFILE_TEXT = :text, READ_AT_JSON = :read_at, "
+            "UPDATE PLATFORM_ANSWER_STYLES SET PROFILE_TEXT = :text, READ_AT = :read_at, "
             "PROFILE_UPDATED_AT = :now, VERSION_NO = VERSION_NO + 1 "
-            "WHERE USER_UUID = :user_uuid AND VERSION_NO = :expected_version AND ENABLED = 1",
+            "WHERE USER_UUID = :user_uuid AND VERSION_NO = :expected_version "
+            "AND ENABLED = 1 AND EDITED = 0",
             {
                 "user_uuid": user_uuid,
                 "text": text or None,
-                "read_at": json.dumps({key: value.isoformat() for key, value in read_at.items()}),
+                "read_at": _naive(read_at),
                 "expected_version": expected_version,
                 "now": _naive(now),
             },

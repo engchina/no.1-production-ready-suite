@@ -617,7 +617,7 @@ class OracleAuthStore:
         return OracleQuestionTemplateStore(self._connection_factory)
 
     def answer_style_store(self) -> OracleAnswerStyleStore:
-        """利用者ごとの回答の書き方（`PLATFORM_ANSWER_STYLES`。3 製品で共有。#7304）。"""
+        """利用者ごとの回答の書き方（`PLATFORM_ANSWER_STYLES`。#7304）。"""
         return OracleAnswerStyleStore(self._connection_factory)
 
     def trace_recording_store(self) -> OracleTraceRecordingStore:

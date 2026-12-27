@@ -191,7 +191,8 @@ class _Conversations:
             message("USER", "古い質問", -1),
             message("USER", "質問 1", 1, file_scope=personal),
             message("ASSISTANT", "回答 1", 1),
-            message("USER", "質問 2", 2),
+            message("USER", "安全ポリシーにより内容を保存しませんでした。", 2, status="ERROR"),
+            message("USER", "質問 2", 3),
         ]
 
 

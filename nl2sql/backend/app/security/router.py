@@ -15,7 +15,6 @@ from pr_backend_core.api import (
     paginate_slice,
 )
 from pr_backend_core.observability.audit_target import set_audit_target
-from pr_system_settings.answer_style.router import build_answer_style_router
 from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
@@ -93,9 +92,6 @@ router.include_router(
             item.code: item.label for item in PERMISSION_CATALOG if item.code.startswith("menu.")
         },
     )
-)
-router.include_router(
-    build_answer_style_router(get_service=get_security_service, current_principal=current_principal)
 )
 router.include_router(
     build_question_templates_router(

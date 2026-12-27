@@ -50,9 +50,9 @@ export async function checkNarrowTabs(page: EvaluatePage & { keyboard: { press(k
       document.head.append(style);
       document.querySelector<HTMLElement>('[data-page-header] [role="tab"][aria-selected=true]')?.focus();
     }, styleId);
-    // [キー, 選ばれるタブ, スクロールの位置（端からの割合。null は両端のどちらでもない所）]
+    // [キー, 選ばれるタブ（-1 は最後）, スクロールの位置（端からの割合。null はタブが 3 つのとき両端の間、2 つのとき右端）]
     for (const [key, index, position] of [
-      ["Home", 0, 0], ["", 0, 0.5], ["ArrowRight", 1, null], ["ArrowLeft", 0, 0], ["End", 2, 1],
+      ["Home", 0, 0], ["", 0, 0.5], ["ArrowRight", 1, null], ["ArrowLeft", 0, 0], ["End", -1, 1],
     ] as const) {
       if (key) await page.keyboard.press(key);
       else await page.evaluate(() => {
@@ -68,16 +68,18 @@ export async function checkNarrowTabs(page: EvaluatePage & { keyboard: { press(k
           while (performance.now() - start < 3000) {
             await new Promise(requestAnimationFrame);
             const list = document.querySelector<HTMLElement>('[data-page-header] [role="tablist"]');
-            const tab = list?.querySelectorAll<HTMLElement>('[role="tab"]')[selected];
+            const tabs = Array.from(list?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+            const tab = tabs.at(selected);
             if (!list || !tab || tab !== document.activeElement || tab.getAttribute("aria-selected") !== "true") continue;
             const css = getComputedStyle(list);
             const pad = parseFloat(css.scrollPaddingInlineStart);
             const max = list.scrollWidth - list.clientWidth;
-            if (!(pad > 0 && max > pad) || (at === null
+            const edge = at ?? (tabs.length === 2 ? 1 : null);
+            if (!(pad > 0 && max > pad) || (edge === null
               ? list.scrollLeft < 1 || list.scrollLeft > max - 1
-              : Math.abs(list.scrollLeft - at * max) > 1)) continue;
-            const left = at === 0 ? 0 : pad;
-            const right = at === 1 ? 0 : pad;
+              : Math.abs(list.scrollLeft - edge * max) > 1)) continue;
+            const left = edge === 0 ? 0 : pad;
+            const right = edge === 1 ? 0 : pad;
             // CSSOM の色や calc の直列化に依存せず、ブラウザで期待値を解決する。
             probe.style.maskImage = "linear-gradient(to right,transparent,black " + left +
               "px,black calc(100% - " + right + "px),transparent)";

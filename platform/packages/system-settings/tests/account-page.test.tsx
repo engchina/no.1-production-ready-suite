@@ -52,7 +52,7 @@ describe("アカウントの画面（#1873）", () => {
   it("見出しは「アカウント」で名前とロールを添え、既定は「API キー」のタブ", () => {
     auth.user = user();
     const html = render(
-      <AccountPage loginRoute="/login" answerStyleApi={answerStyleApi} apiKeys={{ api: myApi, endpoints: mcpEndpoints("rag", "/rag/", "https://suite.example.com") }} />
+      <AccountPage loginRoute="/login" apiKeys={{ api: myApi, endpoints: mcpEndpoints("rag", "/rag/", "https://suite.example.com") }} />
     );
     expect(html).toContain(">アカウント</h1>");
     expect(html).toContain("sales.user（ロール: 営業）");
@@ -68,7 +68,7 @@ describe("アカウントの画面（#1873）", () => {
 
   it("?tab=password ではパスワードの変更の欄を出し、API キーの中身は出さない", () => {
     auth.user = user();
-    const html = render(<AccountPage loginRoute="/login" answerStyleApi={answerStyleApi} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
+    const html = render(<AccountPage loginRoute="/login" apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
     expect(html).toMatch(/id="account-tab-password"[^>]*aria-selected="true"/);
     for (const id of ["auth-password-current", "auth-password-new", "auth-password-confirm"]) {
       expect(html).toContain(`id="${id}"`);
@@ -77,13 +77,23 @@ describe("アカウントの画面（#1873）", () => {
     expect(html).not.toContain("API キーを発行");
   });
 
+  it("回答の書き方のタブは、API を渡した製品（RAG）だけに出す（#7304）", () => {
+    auth.user = user();
+    const page = (api?: typeof answerStyleApi) =>
+      render(<AccountPage loginRoute="/login" answerStyleApi={api} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=answer-style");
+    expect(page(answerStyleApi)).toMatch(/id="account-tab-answer-style"[^>]*aria-selected="true"/);
+    const without = page();
+    expect(without).not.toContain("回答の書き方");
+    expect(without).toMatch(/id="account-tab-api-keys"[^>]*aria-selected="true"/);
+  });
+
   it("ローカルの認証ではパスワードを使わない説明、変えられないアカウントはその説明を出す", () => {
     auth.user = user({ debug_mode: true });
-    const local = render(<AccountPage loginRoute="/login" answerStyleApi={answerStyleApi} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
+    const local = render(<AccountPage loginRoute="/login" apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
     expect(local).toContain("ローカルの認証（ログインの省略）ではパスワードを使いません。");
     expect(local).not.toContain('id="auth-password-current"');
     auth.user = user({ password_change_allowed: false });
-    const notAllowed = render(<AccountPage loginRoute="/login" answerStyleApi={answerStyleApi} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
+    const notAllowed = render(<AccountPage loginRoute="/login" apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=password");
     expect(notAllowed).toContain('data-testid="account-password-not-allowed"');
     expect(notAllowed).not.toContain('id="auth-password-current"');
   });

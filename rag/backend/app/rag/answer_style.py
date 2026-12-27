@@ -1,7 +1,7 @@
-"""利用者に合わせた回答の書き方（3 製品共通。#7304。D-7304）の RAG の分。
+"""利用者に合わせた回答の書き方（#7304。D-7304）。使うのは RAG だけ。
 
-使うのはチャットの最後の回答の生成だけ。材料は、本人の会話の質問のうち、個人用の資料を使った
-会話と消した会話の質問を除いたもの。
+チャットの最後の回答の生成にだけ使う。材料は、本人の会話の質問のうち、個人用の資料を使った会話・
+消した会話の質問と、安全チェックが止めた質問を除いたもの。
 """
 
 from __future__ import annotations
@@ -75,7 +75,10 @@ async def own_chat_questions(after: datetime) -> list[StyleQuestion]:
         found += [
             StyleQuestion(message.content, message.created_at)
             for message in messages
-            if message.role == "USER" and message.created_at > after
+            # 安全チェックが止めた質問は、本文の代わりに定型の文が保存されている（`ERROR`）。
+            if message.role == "USER"
+            and message.status == "COMPLETE"
+            and message.created_at > after
         ]
     return found
 
@@ -110,6 +113,4 @@ def _store() -> AnswerStyleStore:
     return get_security_service().answer_style.store
 
 
-answer_style_updater = AnswerStyleUpdater(
-    product="rag", store=_store, questions=_questions, generate=_generate
-)
+answer_style_updater = AnswerStyleUpdater(store=_store, questions=_questions, generate=_generate)

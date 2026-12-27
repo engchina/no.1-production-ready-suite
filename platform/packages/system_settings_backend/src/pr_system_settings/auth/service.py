@@ -276,7 +276,7 @@ class AuthService:
             if isinstance(store, OracleAuthStore)
             else InMemoryQuestionTemplateStore()
         )
-        # 利用者ごとの回答の書き方（3 製品で共有。#7304）。
+        # 利用者ごとの回答の書き方（使うのは RAG のチャットだけ。#7304）。
         self.answer_style = AnswerStyleProvider(
             store.answer_style_store()
             if isinstance(store, OracleAuthStore)

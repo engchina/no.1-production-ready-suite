@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -17,12 +16,18 @@ from pr_system_settings.answer_style.records import (
     OracleAnswerStyleStore,
 )
 
-from app.oracle_connection import connect_platform_oracle
+from tests import _oracle_test_db
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("AGENT_RUN_ORACLE_INTEGRATION") != "1",
-    reason="実 Oracle の結合テストだけで実行する",
-)
+pytestmark = pytest.mark.usefixtures("oracle_db")
+
+
+@contextmanager
+def _connection() -> Iterator[Any]:
+    connection = _oracle_test_db._connect()
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 class _TemporaryNames:
@@ -50,7 +55,7 @@ def store() -> Iterator[OracleAnswerStyleStore]:
 
     @contextmanager
     def connect() -> Iterator[_TemporaryNames]:
-        with connect_platform_oracle() as connection:
+        with _connection() as connection:
             yield _TemporaryNames(connection, prefix)
 
     try:
@@ -59,7 +64,7 @@ def store() -> Iterator[OracleAnswerStyleStore]:
                 cursor.execute(statement)
         yield OracleAnswerStyleStore(connect)
     finally:
-        with connect_platform_oracle() as connection, connection.cursor() as cursor:
+        with _connection() as connection, connection.cursor() as cursor:
             for table in (f"{prefix}S", f"{prefix}_SETTINGS"):
                 cursor.execute(f"DROP TABLE IF EXISTS {table} PURGE")
 
@@ -83,11 +88,11 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     assert store.get(user) == first
 
     text = "あ😀" * 250
-    read_at = {"rag": now + timedelta(microseconds=1)}
+    read_at = now + timedelta(microseconds=1)
     claimed = store.claim_update(user, now)
     assert claimed is not None and claimed.attempted_at == now
     assert store.finish_update(user, text, read_at=read_at, expected_version=1, now=now)
-    assert not store.finish_update(user, "古い", read_at={}, expected_version=1, now=now)
+    assert not store.finish_update(user, "古い", read_at=now, expected_version=1, now=now)
     saved = store.get(user)
     assert (saved.text, saved.read_at, saved.updated_at) == (text, read_at, now)
     assert store.active_text(user) == text and store.active_text(other) == ""
@@ -96,13 +101,17 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     assert not store.save_edited(user, "直した", expected_version=1, now=now)
     assert store.save_edited(user, "直した", expected_version=saved.version, now=now)
     assert store.claim_update(user, now + timedelta(days=2)) is None  # 本人が直した
+    # 更新の権利を取った後に本人が直すと、読んだ版が合っていても、まとめた文で上書きしない。
+    edited = store.get(user).version
+    assert not store.finish_update(user, "古い", read_at=now, expected_version=edited, now=now)
+    assert store.get(user).text == "直した"
     store.resume_auto(user)
     assert store.claim_update(user, now + timedelta(days=2)) is not None
 
     cleared_at = now + timedelta(days=3)
     store.clear(user, cleared_at)
     cleared = store.get(user)
-    assert (cleared.text, cleared.read_at, cleared.collect_from) == ("", {}, cleared_at)
+    assert (cleared.text, cleared.read_at, cleared.collect_from) == ("", None, cleared_at)
     store.set_enabled(user, False, now)
     assert store.claim_update(user, now + timedelta(days=9)) is None
     store.delete(user)

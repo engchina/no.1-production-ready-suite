@@ -69,8 +69,6 @@ RAG から Agent へは呼ばない・案内しない。RAG の回答のツー�
 4. 最終の回答に安全チェックを当てる（#5062。個人情報は伏せ、攻撃・不適切な内容は停止の文にする）。
 5. 回答の対応（`outcome`。`answer_outcome.py`。#1305）と回答の注意書き（#2405・#5859）を成果物 `answer` に付ける。
 
-**本人の回答の書き方（#7304。[D-7304](../../docs/decisions/D-7304-answer-style-profile.md)）**: 回答の検査と差し戻しがすべて終わり、上の 1〜5 に入る前に、本人がオンにしていれば、回答の文だけをツールを持たない別の 1 回で書き直す（`answer_style.with_answer_style`）。1 つのモデルがツールの選択と回答の両方を行うので、書き方は業務 Agent の指示に入れない。角括弧の印・URL・数字が元と違う、または失敗したら、元の回答を使う。使うのは、本人が自分の会話で、公開中の業務 Agent に送った質問だけ（自動実行・MCP・品質評価・再実行・下書きでは使わない）。出力の契約・構造化出力を持つ Run、RAG の回答をそのまま使う Run、確認の質問だけの回答も書き直さない。
-
 この 5 つは、モデルが自分で回答を書いた通常の経路のもの。RAG の回答をそのまま最終の回答にした Run（`rag_answer`。#5342）と、出力の契約（`output_contract`）を持つ Run は、モデルの回答の整形にあたる 1 と 2 を当てず、3〜5 だけを行う（`rag_answer` の「回答の根拠」は、引用を RAG の `used_in_answer` から作る）。根拠・データのツールを呼ばずに作った回答を拒答にする設定（#1835）の Run は、拒答の文に回答の対応と注意書きだけを付ける。
 
 回答の対応は、RAG の回答の記録と同じ 6 つの値（`answered` / `conditional` / `needs_clarification` / `needs_environment_data` / `needs_human` / `insufficient_evidence`）で、モデルを呼ばずに Run の step（ツールの引数と結果）と実行の成否から決定的に決める（回答の語の形では決めない。#4714。決め方の順と `basis` の値は `answer_outcome.py` の docstring が正本）。決められなければ `outcome` を付けずに回答を保存する。業務支援の評価（#1289 の D）はこれで採点する（`rag/evaluation/business-support/README.md`）。モデルに対応を申告させる（構造化出力）方式は、回答の形が Agent ごとに変わり、申告と本文の食い違いの扱いも要るため採らない。品質評価のケースの結果は回答の対応（`answer_outcome`・`answer_basis`）と、拒答が根拠・データのツールで調べる前か後か（`refusal_stage` の `before_tools` / `after_tools`）を持ち、集計は `refused_before_tools` / `refused_after_tools` で数える（調べた結果として根拠が無かった拒答と、調べずに拒答したものを分ける）。

@@ -13,7 +13,6 @@ MODEL_CALL_PURPOSES = frozenset(
         "sql.logical_structure",
         "answer.generate",
         "answer.small_talk",
-        "answer.style",
         "answer.audit",
         "answer.audit_reason",
         "answer.repair",

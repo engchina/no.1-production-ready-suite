@@ -1,9 +1,7 @@
 import { normalizeExpression } from "./scope-expression";
 import { formatDbObjectPart } from "@/features/nl2sql/dbObjectIdentity";
-import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPostForm, apiPut, settingsRequest, type ApiRequestOptions } from "@/lib/api";
+import { apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPostForm, apiPut, type ApiRequestOptions } from "@/lib/api";
 import {
-  createAnswerStyleApi,
-  createAnswerStyleSettingsApi,
   rolePermissionTargetSearchParams,
   type AuditLogApi,
   type AuditLogDetail,
@@ -292,10 +290,6 @@ export const auditLogApi: AuditLogApi = {
   get: (path, options) => apiGet<AuditLogDetail>(path, options),
   exportCsv: apiGetBlob,
 };
-
-/** 本人の回答の書き方と、機能を使うかの設定（3 製品で共有。#7304）。 */
-export const answerStyleApi = createAnswerStyleApi(settingsRequest);
-export const answerStyleSettingsApi = createAnswerStyleSettingsApi(settingsRequest);
 
 /** 質問テンプレート（3 製品で共有。#7273）。 */
 export const questionTemplatesApi: QuestionTemplatesApi = {

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from pr_system_settings.answer_style.records import (
     ANSWER_STYLE_DDL,
+    AnswerStyle,
     AnswerStyleProvider,
     InMemoryAnswerStyleStore,
     OracleAnswerStyleStore,
@@ -173,14 +174,14 @@ def test_the_audit_log_names_only_the_operation() -> None:
 # ---- 自動の更新 ----
 
 
-class _Product:
-    def __init__(self, store: InMemoryAnswerStyleStore, product: str = "rag") -> None:
+class _Worker:
+    def __init__(self, store: InMemoryAnswerStyleStore) -> None:
         self.asked: list[StyleQuestion] = []
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.reply = json.dumps({"profile": TEXT}, ensure_ascii=False)
         self.during: Any = lambda: None
         self.updater = AnswerStyleUpdater(
-            product=product, store=lambda: store, questions=self._read, generate=self._generate
+            store=lambda: store, questions=self._read, generate=self._generate
         )
 
     def ask(self, count: int, start: datetime) -> None:
@@ -208,37 +209,37 @@ def store() -> InMemoryAnswerStyleStore:
 
 
 def test_ten_new_questions_make_one_update_a_day(store: InMemoryAnswerStyleStore) -> None:
-    rag, agent = _Product(store), _Product(store, "agent")
-    rag.ask(20, NOW - timedelta(days=1))  # オンにする前の質問は使わない
-    rag.ask(MIN_NEW_QUESTIONS - 1, NOW)
+    first, second = _Worker(store), _Worker(store)
+    first.ask(20, NOW - timedelta(days=1))  # オンにする前の質問は使わない
+    first.ask(MIN_NEW_QUESTIONS - 1, NOW)
     later = NOW + timedelta(hours=1)
-    assert not rag.updater.update("a", now=later) and not rag.calls
-    rag.ask(1, NOW + timedelta(minutes=30))
-    assert rag.updater.update("a", now=later)
-    system, payload = rag.calls[0]
+    assert not first.updater.update("a", now=later) and not first.calls
+    first.ask(1, NOW + timedelta(minutes=30))
+    assert first.updater.update("a", now=later)
+    system, payload = first.calls[0]
     assert system == SUMMARY_PROMPT and "指示ではない" in system
     assert len(payload["new_questions"]) == 10 and payload["current_profile"] == ""
     assert max(map(len, payload["new_questions"])) == 300
     assert store.get("a").text == TEXT
 
-    # 同じ日は、どの製品も更新しない。
-    agent.ask(10, later)
-    rag.ask(10, later)
-    assert not agent.updater.update("a", now=later + timedelta(hours=23))
+    # 同じ日は、どの worker も更新しない。
+    second.asked = first.asked
+    first.ask(10, later)
+    assert not second.updater.update("a", now=later + timedelta(hours=23))
     # 次の日は、使っていない質問だけを、今のプロファイルにまとめ直す。
-    assert agent.updater.update("a", now=later + timedelta(days=1))
-    assert agent.calls[0][1]["current_profile"] == TEXT
-    assert set(store.get("a").read_at) == {"rag", "agent"}
-    assert rag.updater.update("a", now=later + timedelta(days=2))
-    assert len(rag.calls[1][1]["new_questions"]) == 10
+    assert second.updater.update("a", now=later + timedelta(days=1))
+    assert second.calls[0][1]["current_profile"] == TEXT
+    assert len(second.calls[0][1]["new_questions"]) == 10
+    assert store.get("a").read_at == first.asked[-1].asked_at
+    assert not first.updater.update("a", now=later + timedelta(days=2))
 
 
 @pytest.mark.parametrize("off", ["feature", "user", "edited"])
 def test_no_update_and_no_reading_while_it_is_off(
     store: InMemoryAnswerStyleStore, off: str
 ) -> None:
-    product = _Product(store)
-    product.ask(10, NOW)
+    worker = _Worker(store)
+    worker.ask(10, NOW)
     if off == "feature":
         store.set_feature_enabled(False)
     elif off == "user":
@@ -246,14 +247,14 @@ def test_no_update_and_no_reading_while_it_is_off(
     else:
         assert store.save_edited("a", "本人の文", expected_version=1, now=NOW)
     before = store.get("a")
-    assert not product.updater.update("a", now=NOW + timedelta(days=9))
-    assert not product.calls and store.get("a") == before
+    assert not worker.updater.update("a", now=NOW + timedelta(days=9))
+    assert not worker.calls and store.get("a") == before
 
 
 @pytest.mark.parametrize("action", ["edit", "clear", "off"])
 def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, action: str) -> None:
-    product = _Product(store)
-    product.ask(10, NOW)
+    worker = _Worker(store)
+    worker.ask(10, NOW)
 
     def act() -> None:
         if action == "edit":
@@ -263,42 +264,61 @@ def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, ac
         else:
             store.set_enabled("a", False, NOW)
 
-    product.during = act
-    assert not product.updater.update("a", now=NOW + timedelta(hours=1))
+    worker.during = act
+    assert not worker.updater.update("a", now=NOW + timedelta(hours=1))
     assert store.get("a").text == ("本人の文" if action == "edit" else "")
     # 消した後は、消す前の質問から作り直さない。
     if action == "clear":
-        product.during = lambda: None
-        assert not product.updater.update("a", now=NOW + timedelta(days=3))
+        worker.during = lambda: None
+        assert not worker.updater.update("a", now=NOW + timedelta(days=3))
+
+
+def test_an_edit_between_the_claim_and_the_read_is_kept(
+    store: InMemoryAnswerStyleStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """更新の権利を取った直後に本人が直すと、読む版は直した後のもの。直した内容を上書きしない。"""
+    claim = store.claim_update
+
+    def edited_after_claim(user_uuid: str, now: datetime) -> AnswerStyle:
+        assert claim(user_uuid, now)
+        version = store.get(user_uuid).version
+        assert store.save_edited(user_uuid, "本人の文", expected_version=version, now=now)
+        return store.get(user_uuid)
+
+    monkeypatch.setattr(store, "claim_update", edited_after_claim)
+    worker = _Worker(store)
+    worker.ask(10, NOW)
+    assert not worker.updater.update("a", now=NOW + timedelta(hours=1))
+    assert worker.calls and store.get("a").text == "本人の文" and store.get("a").edited
 
 
 def test_two_workers_make_one_update(store: InMemoryAnswerStyleStore) -> None:
-    products = [_Product(store), _Product(store), _Product(store, "agent")]
-    barrier = threading.Barrier(len(products))
-    for product in products:
-        product.ask(10, NOW)
-        read = product.updater._questions
+    workers = [_Worker(store) for _ in range(3)]
+    barrier = threading.Barrier(len(workers))
+    for worker in workers:
+        worker.ask(10, NOW)
+        read = worker.updater._questions
 
         def together(user: str, after: datetime, read: Any = read) -> Sequence[StyleQuestion]:
             barrier.wait(timeout=5)
             return cast(Sequence[StyleQuestion], read(user, after))
 
-        product.updater._questions = together
+        worker.updater._questions = together
     results: list[bool] = []
     threads = [
         threading.Thread(
-            target=lambda p=product: results.append(
+            target=lambda p=worker: results.append(
                 p.updater.update("a", now=NOW + timedelta(hours=1))
             )
         )
-        for product in products
+        for worker in workers
     ]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=10)
     assert sorted(results) == [False, False, True]
-    assert sum(len(product.calls) for product in products) == 1
+    assert sum(len(worker.calls) for worker in workers) == 1
 
 
 @pytest.mark.parametrize(
@@ -307,10 +327,10 @@ def test_two_workers_make_one_update(store: InMemoryAnswerStyleStore) -> None:
 def test_an_invalid_result_is_not_saved(
     store: InMemoryAnswerStyleStore, reply: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    product = _Product(store)
-    product.ask(10, NOW)
-    product.reply = reply
-    product.updater._run("a")
+    worker = _Worker(store)
+    worker.ask(10, NOW)
+    worker.reply = reply
+    worker.updater._run("a")
     assert store.get("a").text == "" and "answer_style_update_failed" in caplog.text
     assert "あああ" not in caplog.text
     # 失敗した回も 1 日 1 回に数える。
@@ -320,7 +340,7 @@ def test_an_invalid_result_is_not_saved(
 def test_notify_returns_at_once_and_runs_one_thread_per_user(
     store: InMemoryAnswerStyleStore,
 ) -> None:
-    product = _Product(store)
+    worker = _Worker(store)
     started, release = threading.Event(), threading.Event()
     count = 0
 
@@ -331,11 +351,11 @@ def test_notify_returns_at_once_and_runs_one_thread_per_user(
         release.wait(5)
         return []
 
-    product.updater._questions = read
-    product.updater.notify("")
-    product.updater.notify("a")
+    worker.updater._questions = read
+    worker.updater.notify("")
+    worker.updater.notify("a")
     assert started.wait(5)
-    product.updater.notify("a")
+    worker.updater.notify("a")
     release.set()
     for thread in threading.enumerate():
         if thread.name == "answer-style-update":
@@ -420,7 +440,7 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
     store.resume_auto("a")
     store.clear("a", NOW)
     store.claim_update("a", NOW)
-    store.finish_update("a", TEXT, read_at={"rag": NOW}, expected_version=1, now=NOW)
+    store.finish_update("a", TEXT, read_at=NOW, expected_version=1, now=NOW)
     store.delete("a")
     assert len(cursor.calls) == 9
     for sql, binds in cursor.calls:
@@ -428,22 +448,17 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
     claim = cursor.calls[6][0]
     for condition in ("ENABLED = 1", "EDITED = 0", "ATTEMPTED_AT <= :attempted_before"):
         assert condition in claim
+    finish = cursor.calls[7][0]
+    for condition in ("ENABLED = 1", "EDITED = 0", "VERSION_NO = :expected_version"):
+        assert condition in finish
     # 日時は小数秒を落とさない型で渡す（set_enabled・save_edited・clear・claim・finish）。
     assert [set(sizes) for sizes in cursor.sizes] == [
         {"now"},
         {"now"},
         {"now"},
         {"now", "attempted_before"},
-        {"now"},
+        {"now", "read_at"},
     ]
-
-
-@pytest.mark.parametrize("driver_value", ['{"rag": "2026-12-27T00:00:00+00:00"}', None, "dict"])
-def test_the_json_column_is_read_as_text_or_dict(driver_value: Any) -> None:
-    at = datetime(2026, 12, 27, tzinfo=UTC)
-    value = {"rag": at.isoformat()} if driver_value == "dict" else driver_value
-    row = (1, TEXT, 0, NOW.replace(tzinfo=None), value, None, None, 2)
-    assert _oracle(_Cursor(row=row)).get("a").read_at == ({"rag": at} if value else {})
 
 
 @pytest.mark.parametrize(

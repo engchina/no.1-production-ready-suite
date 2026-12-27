@@ -80,7 +80,6 @@ const NON_NAV_SCREENS: Screen[] = [
   { path: "/approvals" },
   { path: "/account", setup: seedApiKeys },
   { path: "/account?tab=password" },
-  { path: "/account?tab=answer-style", setup: seedAnswerStyle },
   // 自動実行の詳細（一覧の行から開く。戻る操作・基本情報の「今すぐ実行」・業務 Agent と頻度の選択欄を持つ）。
   { path: "/automations?id=auto-a11y", setup: seedAutomation },
 ];
@@ -105,11 +104,6 @@ function seedAutomation(mockApi: MockApi) {
     created_at: MOCK_NOW,
     updated_at: MOCK_NOW,
   });
-}
-
-/** 本人の回答の書き方（自動で作られた後。#7304）。 */
-function seedAnswerStyle(mockApi: MockApi) {
-  Object.assign(mockApi.state.answerStyle, { available: true, enabled: true, text: "結論を先に書き、手順は番号で示す。" });
 }
 
 /** 自分の API キー（有効なキーと期限切れのキー）。 */

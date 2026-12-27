@@ -8,10 +8,10 @@ import { APP_BASE_PATH } from "@/lib/base-path";
 import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { answerStyleApi, myApiKeysApi } from "@/lib/security-api";
+import { myApiKeysApi } from "@/lib/security-api";
 
 /**
- * アカウントの画面（API キー / パスワード変更 / 回答の書き方のタブ。#1873）。画面の実体は platform の共有パッケージ。
+ * アカウントの画面（API キー / パスワード変更のタブ。#1873）。画面の実体は platform の共有パッケージ。
  * ログインしている全員が使える（メニュー権限を問わない）。
  *
  * 業務 Agent を読める利用者（チャット・業務 Agent・実行履歴のメニュー）には、キーで使える業務 Agent を絞る
@@ -29,7 +29,6 @@ export function AccountRoute() {
   return (
     <AccountPage
       loginRoute={APP_ROUTES.login}
-      answerStyleApi={answerStyleApi}
       apiKeys={{
         api: myApiKeysApi,
         endpoints: mcpEndpoints("agent", APP_BASE_PATH, window.location.origin),

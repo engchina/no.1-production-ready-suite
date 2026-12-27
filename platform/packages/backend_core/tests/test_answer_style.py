@@ -1,15 +1,18 @@
 """利用者に合わせた回答の書き方の文と、記録に残さない処理（D-7304）。"""
 
 import json
+from typing import Any
+
+import pytest
 
 from pr_backend_core.answer_style import (
     ANSWER_STYLE_MAX_CHARS,
-    accept_rewritten,
     answer_style_step,
     hide_answer_style,
-    rewrite_system_prompt,
 )
 from pr_backend_core.observability.call_details import call_content
+from pr_backend_core.observability.call_policy import call_content_policy
+from pr_backend_core.observability.tracing import observed_span
 
 PROFILE = "合成の業務を担当。結論を先に、短く。"
 
@@ -35,28 +38,42 @@ def test_the_profile_is_limited_to_the_stored_length() -> None:
 
 
 def test_the_recorded_model_input_does_not_have_the_profile() -> None:
-    system = rewrite_system_prompt(PROFILE)
-    assert PROFILE in system and [f"## Step {n}:" in system for n in range(1, 5)] == [True] * 4
+    system = f"# 役割\n{answer_style_step(PROFILE)}## Step 2: 根拠を選ぶ"
     request = {"instructions": system, "input": [{"content": json.dumps({"text": system})}]}
     recorded = call_content(request).text
-    assert PROFILE not in recorded and "担当" in recorded and "内容を保って書き直す" in recorded
+    assert PROFILE not in recorded and recorded.count("Step 2: 根拠を選ぶ") == 2
     assert hide_answer_style("記録") == "記録"
 
 
-def test_a_rewritten_answer_must_keep_every_reference() -> None:
-    original = "上限は 5 件です[資料1]。詳細は https://example.com/a を見ます。"
-    assert accept_rewritten(original, " 5 件が上限[資料1]。https://example.com/a \n")
-    for changed in (
-        "",
-        "上限は 5 件です。https://example.com/a",
-        "上限は 5 件です[資料2]。https://example.com/a",
-        "上限は 5 件です[資料1][資料1]。https://example.com/a",
-        "上限は 5 件です[資料1]。",
-        "上限は 6 件です[資料1]。https://example.com/a",
-        "上限は 5 件、2 日です[資料1]。https://example.com/a",
-    ):
-        assert accept_rewritten(original, changed) is None
+# 3 つの API の応答の思考。本文（回答）は残す。
+_THOUGHT = f"「{PROFILE}」に合わせる"
+_RESPONSES: list[dict[str, Any]] = [
+    {
+        "output": [
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": _THOUGHT}]},
+            {"type": "message", "content": [{"type": "output_text", "text": "合成の回答"}]},
+        ]
+    },
+    {
+        "content": [
+            {"type": "thinking", "thinking": _THOUGHT, "signature": "s"},
+            {"type": "text", "text": "合成の回答"},
+        ]
+    },
+    {"choices": [{"message": {"content": "合成の回答", "reasoning_content": _THOUGHT}}]},
+]
 
 
-def test_number_format_and_list_numbers_may_change() -> None:
-    assert accept_rewritten("合計は 1,200 円、２ 件です。", "1. 合計 1200 円\n2. 2 件")
+@pytest.mark.parametrize("response", _RESPONSES)
+@pytest.mark.parametrize("profile", [PROFILE, ""])
+def test_the_thinking_is_not_recorded_only_when_the_profile_was_sent(
+    response: dict[str, Any], profile: str
+) -> None:
+    """思考はプロファイルを引用しうる。軌跡は system_admin にも見えるので残さない。"""
+    with call_content_policy(lambda: True), observed_span("gen_ai.chat") as span:
+        span.set_call_input({"instructions": answer_style_step(profile) + "規則"})
+        span.set_call_output(response)
+    assert span.display and span.display.details and span.display.details.call
+    output = span.display.details.call.output
+    assert output and "合成の回答" in output.text
+    assert (PROFILE in output.text) is (profile == "")

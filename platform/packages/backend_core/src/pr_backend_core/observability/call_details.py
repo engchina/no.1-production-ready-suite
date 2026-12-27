@@ -20,9 +20,13 @@ _SECRET = re.compile(
     re.I,
 )
 _MEDIA = {"image_url", "image_bytes", "audio", "file_data", "b64_json"}
+# モデルが返した思考の項目（`type`）と、思考の本文だけを持つ欄。
+_THINKING_TYPES = {"reasoning", "thinking", "redacted_thinking"}
+_THINKING_KEYS = {"reasoning_content", "reasoning_text"}
+_THINKING_HIDDEN = "[利用者のプロファイルを渡した呼び出しの思考は記録しない]"
 
 
-def _safe(value: Any, depth: int = 0, *, complete: bool = False) -> Any:
+def _safe(value: Any, depth: int = 0, *, complete: bool = False, keep_thinking: bool = True) -> Any:
     if not complete and depth > 30:
         return "[depth omitted]"
     if isinstance(value, BaseModel):
@@ -30,17 +34,22 @@ def _safe(value: Any, depth: int = 0, *, complete: bool = False) -> Any:
     elif callable(getattr(value, "model_dump", None)):
         value = value.model_dump()
     if isinstance(value, Mapping):
+        if not keep_thinking and value.get("type") in _THINKING_TYPES:
+            return {"type": value["type"], "text": _THINKING_HIDDEN}
         return {
             str(k): "***"
             if _SECRET.search(str(k)) and str(k) not in {"max_output_tokens", "max_tokens"}
+            else _THINKING_HIDDEN
+            if not keep_thinking and v and str(k) in _THINKING_KEYS
             else "[media omitted]"
             if str(k) in _MEDIA or (str(k) == "data" and value.get("type") in {"image", "audio"})
-            else _safe(v, depth + 1, complete=complete)
+            else _safe(v, depth + 1, complete=complete, keep_thinking=keep_thinking)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [
-            _safe(v, depth + 1, complete=complete) for v in (value if complete else value[:1000])
+            _safe(v, depth + 1, complete=complete, keep_thinking=keep_thinking)
+            for v in (value if complete else value[:1000])
         ] + (["[remaining items omitted]"] if not complete and len(value) > 1000 else [])
     if isinstance(value, str):
         if value.startswith("data:"):
@@ -49,7 +58,13 @@ def _safe(value: Any, depth: int = 0, *, complete: bool = False) -> Any:
         if value.lstrip().startswith(("{", "[")):
             try:
                 return json.dumps(
-                    _safe(json.loads(value), depth + 1, complete=complete), ensure_ascii=False
+                    _safe(
+                        json.loads(value),
+                        depth + 1,
+                        complete=complete,
+                        keep_thinking=keep_thinking,
+                    ),
+                    ensure_ascii=False,
                 )
             except (ValueError, TypeError):
                 pass
@@ -71,12 +86,14 @@ def _shorten(value: Any, string_limit: int, array_limit: int) -> Any:
     return value
 
 
-def _full_call_content(value: Any, *, visibility: BodyVisibility) -> CallContent:
+def _full_call_content(
+    value: Any, *, visibility: BodyVisibility, keep_thinking: bool
+) -> CallContent:
     capture = current_body_capture()
     if capture is None:
         raise RuntimeError("trace body capture is not configured")
     try:
-        safe = _safe(value, complete=True)
+        safe = _safe(value, complete=True, keep_thinking=keep_thinking)
         text = redact_chat_progress_text(
             safe if isinstance(safe, str) else json.dumps(safe, ensure_ascii=False, indent=2)
         )
@@ -106,12 +123,18 @@ def _full_call_content(value: Any, *, visibility: BodyVisibility) -> CallContent
     )
 
 
-def call_content(value: Any, *, visibility: BodyVisibility = "owner") -> CallContent:
-    """送った値をコピーし、secret の除去を長さの制限より先に行う。"""
+def call_content(
+    value: Any, *, visibility: BodyVisibility = "owner", keep_thinking: bool = True
+) -> CallContent:
+    """送った値をコピーし、secret の除去を長さの制限より先に行う。
+
+    `keep_thinking` が偽なら、モデルが返した思考の本文を残さない（本人だけが見るプロファイル
+    〔#7304〕を渡した呼び出しでは、思考の中に内容が引用されうる）。
+    """
     if current_body_capture() is not None:
-        return _full_call_content(value, visibility=visibility)
+        return _full_call_content(value, visibility=visibility, keep_thinking=keep_thinking)
     try:
-        safe = _safe(value)
+        safe = _safe(value, keep_thinking=keep_thinking)
         if isinstance(safe, str):
             if safe.lstrip().startswith(("{", "[")):
                 try:

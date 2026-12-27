@@ -345,7 +345,12 @@ test("アカウントの欄からアカウントの画面を開き、タブを�
   await expect(reopened.getByTestId("sidebar-account")).toHaveAttribute("aria-current", "page");
   if (await page.getByTestId("nav-drawer-trigger").isVisible()) await page.keyboard.press("Escape");
 
-  // タブ（API キー / パスワード変更）は ← → / Home / End で移り、URL に残す。
+  // タブ（API キー / パスワード変更 / 回答の書き方）は ← → / Home / End で移り、URL に残す。最後のタブは RAG だけ（#7304）。
+  await page.route("**/api/account/answer-style", (route) =>
+    route.fulfill({
+      json: apiEnvelope({ available: false, enabled: false, text: "", edited: false, updated_at: null, version: 1, max_chars: 500, questions_per_update: 10 }),
+    })
+  );
   const apiKeysTab = page.getByRole("tab", { name: "API キー" });
   const passwordTab = page.getByRole("tab", { name: "パスワード変更" });
   await expect(apiKeysTab).toHaveAttribute("aria-selected", "true");
@@ -356,6 +361,8 @@ test("アカウントの欄からアカウントの画面を開き、タブを�
   await page.keyboard.press("Home");
   await expect(apiKeysTab).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("End");
+  await expect(page.getByRole("tab", { name: "回答の書き方" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
   await expect(passwordTab).toHaveAttribute("aria-selected", "true");
   await page.reload();
   await expect(page.getByRole("tab", { name: "パスワード変更" })).toHaveAttribute("aria-selected", "true");

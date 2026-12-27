@@ -47,15 +47,11 @@ export interface AccountPageProps {
     /** `agentScopeOptions` を読み取れなかったときの表示（共有の `DataLoadFailureState` の `layout="field"`。#4817）。 */
     agentScopeFailure?: ReactNode;
   };
-  /** 本人の回答の書き方（3 製品で共通。#7304）。 */
-  answerStyleApi: AnswerStyleApi;
+  /** 本人の回答の書き方。使う製品（RAG）だけが渡し、渡さない製品ではタブを出さない（#7304）。 */
+  answerStyleApi?: AnswerStyleApi;
   /** パスワードの変更の失敗の表示文言（製品の API の失敗の説明）。 */
   describePasswordError?: (cause: unknown) => string | undefined;
   messages?: Partial<AuthMessages>;
-}
-
-function isAccountTab(value: string | null): value is AccountTab {
-  return ACCOUNT_TABS.includes(value as AccountTab);
 }
 
 /**
@@ -66,21 +62,21 @@ function isAccountTab(value: string | null): value is AccountTab {
  * - 「API キー」: 自分の API キーの発行・一覧・削除（`MyApiKeysPanel`）。
  * - 「パスワード変更」: ログインしている利用者の任意の変更。ローカルの認証（ログインの省略）と、パスワードを
  *   アプリで変えられないアカウントは説明だけを出す。初回・リセット後の強制の変更は単独の画面のまま。
- * - 「回答の書き方」: 回答の書き方を自分に合わせるか、そのプロファイルの確認・修正・削除（`AnswerStylePanel`。#7304）。
+ * - 「回答の書き方」: 回答の書き方を自分に合わせるか、そのプロファイルの確認・修正・削除（`AnswerStylePanel`。RAG だけ。#7304）。
  */
 export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePasswordError, messages }: AccountPageProps) {
   const m = { ...AUTH_MESSAGES, ...messages };
   const auth = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requested = searchParams.get("tab");
-  const tab: AccountTab = isAccountTab(requested) ? requested : "api-keys";
+  const tabs = ACCOUNT_TABS.filter((id) => id !== "answer-style" || answerStyleApi);
+  const tab: AccountTab = tabs.find((id) => id === searchParams.get("tab")) ?? "api-keys";
   const user = auth.user;
   const name = user ? sidebarAccountName(user) : "";
   const roles = user ? sidebarRoleNames(user, m.sidebarRoleSeparator) : "";
 
   const changeTab = async (next: string) => {
     // 「回答の書き方」の保存していない変更は、確認してから破棄する（タブを移ると中身を外すため。#7304）。
-    if (!isAccountTab(next) || next === tab || !(await confirmUnsavedChanges())) return;
+    if (next === tab || !(await confirmUnsavedChanges())) return;
     setSearchParams(
       (params) => {
         params.set("tab", next);
@@ -105,7 +101,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
             items={[
               { id: "api-keys", label: m.accountTabApiKeys, icon: KeySquare },
               { id: "password", label: m.accountTabPassword, icon: KeyRound },
-              { id: "answer-style", label: m.accountTabAnswerStyle, icon: UserPen },
+              ...(answerStyleApi ? [{ id: "answer-style", label: m.accountTabAnswerStyle, icon: UserPen }] : []),
             ]}
           />
         }
@@ -134,9 +130,11 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
             <PasswordChangeCard loginRoute={loginRoute} messages={messages} describeError={describePasswordError} />
           )}
         </TabPanel>
-        <TabPanel idPrefix={TAB_ID_PREFIX} id="answer-style" value={tab} className="grid content-start gap-6">
-          <AnswerStylePanel api={answerStyleApi} />
-        </TabPanel>
+        {answerStyleApi ? (
+          <TabPanel idPrefix={TAB_ID_PREFIX} id="answer-style" value={tab} className="grid content-start gap-6">
+            <AnswerStylePanel api={answerStyleApi} />
+          </TabPanel>
+        ) : null}
       </PageBody>
     </>
   );

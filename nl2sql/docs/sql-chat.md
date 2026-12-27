@@ -34,7 +34,6 @@ updated: 2026-10-25
   - trace: 画面の要求で作ったジョブは、ブラウザが送った traceparent を親にせず worker が新しい trace で実行する（要求の span は span link にだけ残す）。MCP の入口（`POST /api/mcp`。`app/features/mcp/router.py`）の `tools/call` は `mcp_server_trace` の server の span（`mcp.server`）の中で処理し、サービストークン（Agent の Run）の要求だけ来た traceparent（`params._meta` を優先）を親にする。ツールが作るジョブはその span の下で実行するので、Agent の木の `mcp.request` の下に NL2SQL の span がつながる（見えるのは Run の利用者と system_admin）。API キーの外部の MCP クライアントの traceparent は親にしない（新しい trace）。
   - 画面（`SqlChatPage.tsx` の `SqlChatTurn`・`OperationStatusStrip`・`HistoryRunDetail`）は `useNl2SqlTraceProgress`（共有の `useTraceProgressSnapshot`）で記録ごとの処理の経過の API（下の「API」）を読み、処理中は 1 秒ごとに読み直す。会話の取り直しが途絶えたら取り直して「接続を確認しています」を出す（#1160。`useChatProgressTracker`）。`features/nl2sql/chatProgress.ts` は工程の定義（名前の i18n と補足）・開始待ちの仮の行・API の path と応答の検証だけを持つ。span の無い古い形式の記録は処理の経過の位置に「この実行は古い形式の記録のため、処理の経過を表示できません。」、書けなかった span がある記録は「一部の処理だけを記録しています。」を出す（未リリースのため段の再構成はしない）。
   - DB 管理チャットは同期の要求なので、生成と SQL の確認（`db_admin_check`。補足は文の分類ごとの数）の span をターンの ID の span として表に書き、送信中は生成の仮の行を出す。会話を開くときにターンの処理の経過を会話と一緒に読み（`prefetchDbAdminChatTurnTraces`）、ターンを 1 回で描く（後から高さが変わって会話の欄が末尾からずれないように）。
-- 本人の回答の書き方（#7304。[D-7304](../../docs/decisions/D-7304-answer-style-profile.md)）: SQL の実行が成功した後に、本人がオンにしていれば、説明の文だけを別の 1 回で書き直す（`answer_style.styled_explanation`。Enterprise AI の生成だけ）。SQL と説明は同じ 1 回の生成が書くので、その生成にはプロファイルを渡さない。結果の表の値は送らない。書き直しの後に安全チェックを当てる。失敗したら元の説明を出す。
 - #1176 より前のチャットのターン（`generation_only` だけを持つ）は、今までどおり会話として開け、続けられる（実行は「未実行」のまま。「実行」で実行できる）。
 
 ## 生成した SQL の実行の表示（#1154 / #1176）

@@ -24,7 +24,7 @@ import { ANSWER_STYLE_SETTINGS_QUERY_KEY, type AnswerStyleSettingsApi } from "./
 
 /**
  * 「回答の書き方」（モデル設定の最後のカード。#7304）: 利用者に合わせた書き方の機能を使うか。system_admin の画面だけに
- * 出し、設定は 3 製品で 1 つ。
+ * 出し、使う製品（RAG）だけが出す。
  */
 export function AnswerStyleSettingsCard({
   api,

@@ -79,7 +79,6 @@ from pr_backend_core.observability.tracing import (
 )
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS, genai_endpoint
 from pr_backend_core.oracle_errors import oracle_error_codes
-from pr_system_settings.answer_style.updater import StyleQuestion
 from pr_system_settings.audit_log.writer import AuditLog
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
@@ -111,7 +110,6 @@ from . import metadata_statements
 from .admin_audit import admin_audit_entry
 from .ai_calls import BoundedEnterpriseAiClient, stage_concurrency, sync_ai_caller
 from .answer_notice import current_answer_notice
-from .answer_style import build_answer_style_updater, styled_explanation
 from .chat_attachments import (
     AttachmentContext,
     active_attachment_context,
@@ -10247,41 +10245,6 @@ class Nl2SqlService:
         if not all_users and root.actor_user_uuid != actor:
             raise PermissionError("他の利用者の会話は参照できません。")
         return root
-
-    def own_chat_questions(self, actor: str, *, after: datetime) -> list[StyleQuestion]:
-        """`after` より後に、本人がチャットで送った質問（消した会話は除く。#7304）。
-
-        SQL 生成の画面・MCP の実行は会話を持たないので入らない。
-        """
-        repository = self._incremental_repository
-        if repository is not None:
-            documents, _cursor, _total = repository.list_documents_page(
-                "jobs",
-                cursor=None,
-                limit=CHAT_CONVERSATION_MAX_TURNS,
-                payload_filters={"actor_user_uuid": actor},
-                created_since=after.isoformat(),
-            )
-            jobs = [self._job_from_snapshot(document) for document in documents]
-        else:
-            with self._lock:
-                jobs = [job for job in self._jobs.values() if job.actor_user_uuid == actor]
-        asked = [
-            (job.conversation_id, StyleQuestion(job.request.question, asked_at))
-            for job in jobs
-            if job.conversation_id
-            and job.request.chat
-            and (asked_at := datetime.fromisoformat(job.created_at)) > after
-        ]
-        kept: dict[str, bool] = {}
-        for conversation_id, _question in asked:
-            if conversation_id not in kept:
-                try:
-                    root = self._sql_chat_root(conversation_id, actor=actor)
-                except PermissionError:
-                    root = None
-                kept[conversation_id] = root is not None
-        return [question for conversation_id, question in asked if kept[conversation_id]]
 
     def rename_sql_chat(
         self, conversation_id: str, *, actor: str, title: str, all_users: bool = False
@@ -25120,23 +25083,7 @@ class Nl2SqlService:
                     )
             history_id = str(uuid.uuid4())
             # 説明の文に安全チェックを当てる。結果の表の値は OCI へ送らない（#5063）。
-            explanation = generated.explanation
-            if (
-                # 書き方を合わせるのは、チャットでモデルが書いた説明だけ（SQL 生成の画面・MCP・
-                # 品質評価では使わない。#7304）。SQL はもう決まっていて、ここでは変わらない。
-                request.chat
-                and generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-                and safety.is_safe
-                and execution_error is None
-            ):
-                explanation = styled_explanation(
-                    job.actor_user_uuid,
-                    request.question,
-                    explanation,
-                    self._enterprise_ai_client.generate,
-                )
-                self._raise_if_job_cancelled(job_id)
-            explanation_check = checked_explanation(explanation)
+            explanation_check = checked_explanation(generated.explanation)
             result = Nl2SqlResult(
                 business_release_id=business_release_id,
                 history_id=history_id,
@@ -25391,8 +25338,6 @@ class Nl2SqlService:
                 "persistence_warning": persistence_warning is not None,
             },
         )
-        if request.chat:
-            answer_style_updater.notify(actor_user_uuid)
 
     def _resolve_job_business_release(self, job_id: str, request: JobCreateRequest) -> str:
         """業務のオントロジーの公開版（business_release_id）を worker で確定して job に記録する。
@@ -27518,4 +27463,3 @@ class Nl2SqlService:
 
 
 nl2sql_service = Nl2SqlService()
-answer_style_updater = build_answer_style_updater(lambda: nl2sql_service)

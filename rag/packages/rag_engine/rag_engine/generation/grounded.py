@@ -27,7 +27,6 @@ from typing import Any
 
 from pr_backend_core.answer_style import answer_style_step, hide_answer_style
 from pr_backend_core.observability.model_purpose import call_with_model_purpose as call_with_model_purpose
-from pr_backend_core.observability.tracing import observed_span
 from pydantic import BaseModel, ValidationError
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, TextRanges, load_ranges, source_pieces
 
@@ -2670,17 +2669,14 @@ def run_round(
     if getattr(generation_model, "_uses_full_answer", False):
         generation_model = paragraph_repair.model(generation_model)
     if answer_style.strip():
-        with observed_span("rag.answer_style") as style_span:
-            styled_system = generation_system_prompt(
-                assume_unconfirmed=assume_unconfirmed, answer_instruction=answer_instruction, answer_style=answer_style
-            )
-            # 根拠は書き方を含めずに選んである。書き方を足すと入力の上限を超えるときは、根拠ではなく書き方を外す。
-            if model_input_measurement(
-                settings, styled_system, prompt, generation_model.model_json_schema(), provider_id=provider_id, image_count=len(image_paths)
-            )["fits"]:
-                generation_system = styled_system
-            else:
-                style_span.set_status("skipped")
+        styled_system = generation_system_prompt(
+            assume_unconfirmed=assume_unconfirmed, answer_instruction=answer_instruction, answer_style=answer_style
+        )
+        # 根拠は書き方を含めずに選んである。書き方を足すと入力の上限を超えるときは、根拠ではなく書き方を外す。
+        if model_input_measurement(
+            settings, styled_system, prompt, generation_model.model_json_schema(), provider_id=provider_id, image_count=len(image_paths)
+        )["fits"]:
+            generation_system = styled_system
     input_snapshot = {
         "capture_scope": "verified_partial_answer_references" if partial_answer_synthesis else "application_evidence_blocks",
         "transport_capture": "not_recorded",

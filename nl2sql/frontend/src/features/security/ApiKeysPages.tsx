@@ -2,17 +2,16 @@ import { AccountPage, ApiKeysAdminPage, mcpEndpoints } from "@production-ready/s
 
 import { APP_BASE_PATH } from "@/lib/base-path";
 import { APP_ROUTES } from "@/lib/routes";
-import { answerStyleApi, apiKeysAdminApi, myApiKeysApi } from "./api";
+import { apiKeysAdminApi, myApiKeysApi } from "./api";
 
 /**
- * アカウントの画面（API キー / パスワード変更 / 回答の書き方のタブ。#1873）。画面の実体は platform の共有パッケージ。
+ * アカウントの画面（API キー / パスワード変更のタブ。#1873）。画面の実体は platform の共有パッケージ。
  * ログインしている全員が使える（メニュー権限を問わない）。
  */
 export function AccountRoute() {
   return (
     <AccountPage
       loginRoute={APP_ROUTES.login}
-      answerStyleApi={answerStyleApi}
       apiKeys={{ api: myApiKeysApi, endpoints: mcpEndpoints("nl2sql", APP_BASE_PATH, window.location.origin) }}
     />
   );

@@ -1,4 +1,4 @@
-/** 回答の書き方（アカウントの画面とモデル設定。3 製品で共通。#7304）。 */
+/** 回答の書き方（RAG のアカウントの画面とモデル設定。#7304）。 */
 export const ANSWER_STYLE_MESSAGES = {
   title: "回答の書き方",
   description: "説明の詳しさと用語を、あなたに合わせます。",
@@ -7,7 +7,7 @@ export const ANSWER_STYLE_MESSAGES = {
   retry: "再試行",
   unavailable: "管理者がこの機能をオフにしています。オンになるまで、回答には使いません。",
   enabledLabel: "自分に合わせた書き方にする",
-  enabledHint: "既定はオフです。オンにすると、その後の質問からプロファイルを作り、3 製品の回答に使います。",
+  enabledHint: "既定はオフです。オンにすると、その後の質問からプロファイルを作り、RAG のチャットの回答に使います。",
   fieldText: "プロファイル",
   helperText: "あなただけが見られます。個人用の資料を使った会話の質問は使いません。",
   stateOff: "オフの間は、使わず更新もしません。",
@@ -37,13 +37,13 @@ export const ANSWER_STYLE_MESSAGES = {
 
 export const ANSWER_STYLE_SETTINGS_MESSAGES = {
   title: "回答の書き方",
-  description: "利用者が自分でオンにすると、その人の質問から作ったプロファイルを回答の書き方に使います。",
+  description: "利用者が自分でオンにすると、その人の質問から作ったプロファイルを RAG のチャットの回答の書き方に使います。",
   loading: "回答の書き方の設定を読み込んでいます",
   loadError: "回答の書き方の設定を読み込めませんでした。",
   retry: "再試行",
   enabledLabel: "利用者に合わせた書き方を許可する",
-  enabledHint: "既定はオフです。3 製品に共通で、オフにすると次の回答から使いません。",
+  enabledHint: "既定はオフです。オフにすると、次の回答から使いません。",
   save: "保存",
-  saved: "保存しました。3 製品の次の回答から反映します。",
+  saved: "保存しました。次の回答から反映します。",
   saveError: "回答の書き方の設定を保存できませんでした。",
 };

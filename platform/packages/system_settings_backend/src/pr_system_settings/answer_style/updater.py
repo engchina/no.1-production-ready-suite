@@ -1,8 +1,7 @@
-"""本人の質問から、回答の書き方のプロファイルを裏で更新する（3 製品共通。#7304。D-7304）。
+"""本人の質問から、回答の書き方のプロファイルを裏で更新する（#7304。D-7304）。
 
-製品は「自分の製品の本人の質問を読む」「モデルを 1 回呼ぶ」の 2 つを渡す。製品どうしは質問を渡し
-合わず、共有のプロファイルに自分の分をまとめ直す（質問の文を共有の表に写さないので、消した会話の
-質問は、読むときに各製品の会話の条件で除かれる）。
+「本人の質問を読む」「モデルを 1 回呼ぶ」の 2 つは、RAG が渡す。質問の文は表に写さないので、消した
+会話の質問は、読むときに会話の条件で除かれる。
 """
 
 from __future__ import annotations
@@ -82,14 +81,12 @@ class AnswerStyleUpdater:
     def __init__(
         self,
         *,
-        product: str,
         store: Callable[[], AnswerStyleStore],
         questions: Callable[[str, datetime], Sequence[StyleQuestion]],
         generate: Callable[[str, str], str],
     ) -> None:
         """`questions(user_uuid, after)` は `after` より後の本人の質問、`generate(system, input)` は
         `SummarizedStyle` の JSON を返す既定のモデルの呼び出し。"""
-        self._product = product
         self._store = store
         self._questions = questions
         self._generate = generate
@@ -129,20 +126,20 @@ class AnswerStyleUpdater:
         style = store.get(user_uuid)
         if not style.can_auto_update(now) or not store.feature_enabled():
             return False
-        after = style.questions_after(self._product)
+        after = style.questions_after()
         questions = sorted(self._questions(user_uuid, after), key=lambda item: item.asked_at)
         if len(questions) < MIN_NEW_QUESTIONS:
             return False
-        # ここから先は、ほかの製品・worker と合わせて 1 つだけが進む。
+        # ここから先は、ほかの worker と合わせて 1 つだけが進む。
         claimed = store.claim_update(user_uuid, now)
-        if claimed is None or claimed.questions_after(self._product) != after:
+        if claimed is None or claimed.questions_after() != after:
             return False
         text = self._summarize(claimed.text, questions[-MAX_QUESTIONS:])
         # 作る間に本人が直した・消した・オフにしたら、version が変わっていて保存しない。
         return store.finish_update(
             user_uuid,
             text,
-            read_at={**claimed.read_at, self._product: questions[-1].asked_at},
+            read_at=questions[-1].asked_at,
             expected_version=claimed.version,
             now=now,
         )
