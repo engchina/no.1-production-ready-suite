@@ -9,6 +9,7 @@ guards:
   - rag/backend/tests/test_chat_export.py
   - nl2sql/backend/tests/test_chat_export.py
   - agent/backend/tests/test_chat_export.py
+  - rag/backend/tests/test_deleted_conversations_oracle.py
 ---
 
 # D-7302 会話と回答は、本人が画面で見ている範囲だけを Word・Excel で保存する
@@ -17,7 +18,7 @@ guards:
 
 - 4 つのチャット（RAG・NL2SQL・NL2SQL の DB 管理・Agent）に、会話全体と 1 つの回答の「ダウンロード」（Word / Excel）を置く。
 - 保存した内容をそのまま書き出し、モデルは使わない。Excel は 1 つの回答を 1 行にし、回答の書式の記号は原文のまま残す。
-- 書き出せるのは会話の持ち主だけ。system_admin でも他の利用者の会話は 404（D-3244）。閲覧だけの会話にはボタンを出さない。
+- 書き出せるのは会話の持ち主だけ。system_admin でも他の利用者の会話は 404（D-3244）。削除した会話も 404（D-7300）。閲覧だけの会話にはボタンを出さない。
 - 会話全体は、画面に出している分岐だけを入れる（D-7236）。
 - 参照元は画面と同じ権限の処理を通す。権限の無くなった資料は名前を出さず、件数だけを書く。
 - SQL の結果の行・ツールの結果の表・グラフ・図は入れない。添付と作成したファイルは名前だけを書く。
