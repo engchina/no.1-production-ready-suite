@@ -2,7 +2,6 @@
 
 import logging
 from collections.abc import Callable
-from contextlib import suppress
 
 from oracledb import DatabaseError
 
@@ -93,8 +92,12 @@ def delete_all_graphs(conn: OracleConnectionProtocol, keep_alive: Callable[[], N
     while targets := graph_expiration.pending(conn, expired):
         for expired in targets:
             # まだ動いている処理は排他を持つので残り、次の確認で止まる。
-            with suppress(CandidateUnconfirmed, DatabaseError):
+            try:
                 graph_expiration.process(conn, expired)
+            except CandidateUnconfirmed:
+                pass
+            except DatabaseError as exc:
+                logger.warning("rag_graph_expire_failed", extra=oracle_error_log_fields(exc))
             keep_alive()
     stop_if_running()
     _execute(conn, "DELETE FROM rag_kb_graph_heads", {})

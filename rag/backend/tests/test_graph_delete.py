@@ -7,6 +7,7 @@ import re
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from oracledb import DatabaseError
 
 from app.api.routes import knowledge_graph_builds as api
 from app.clients import graph_delete, graph_expiration
@@ -138,13 +139,13 @@ def test_all_graphs_wait_for_a_running_build(monkeypatch: pytest.MonkeyPatch) ->
 def test_expired_builds_are_closed_before_all_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     """schema が使えない間は定期の処理が動かないので、期限の切れた構築で止まり続けない。"""
     db = _all_graphs(monkeypatch, [], [], [], [])
-    first, second = (graph_expiration.Pending("A", build, None) for build in "12")
-    db.pending.side_effect = [[first, second], []]
-    db.expire.side_effect = [CandidateUnconfirmed(), None]
+    first, second, third = (graph_expiration.Pending("A", build, None) for build in "123")
+    db.pending.side_effect = [[first, second], [third], []]
+    db.expire.side_effect = [CandidateUnconfirmed(), DatabaseError("synthetic"), None]
     conn = Mock()
     graph_delete.delete_all_graphs(conn, db.alive)
-    assert [call.args[1] for call in db.expire.call_args_list] == [first, second]
-    assert [call.args[1] for call in db.pending.call_args_list] == [None, second]
+    assert [call.args[1] for call in db.expire.call_args_list] == [first, second, third]
+    assert [call.args[1] for call in db.pending.call_args_list] == [None, second, third]
     names = [call[0] for call in db.mock_calls]
     assert names.index("expire") < names.index("fetch")
 
