@@ -15,6 +15,7 @@ from typing import Any
 
 from agents import Agent, RunContextWrapper, Runner
 from pr_backend_core.answer_style import (
+    REWRITE_TIMEOUT_SECONDS,
     RewrittenAnswer,
     accept_rewritten,
     rewrite_input,
@@ -58,9 +59,16 @@ def _asked_by_owner(run: Any) -> bool:
 
 
 async def with_answer_style(
-    run: Any, sdk_agent: Agent[Any], result: Any, run_sdk: Callable[..., Awaitable[Any]]
+    run: Any,
+    sdk_agent: Agent[Any],
+    result: Any,
+    run_sdk: Callable[..., Awaitable[Any]],
+    check: Callable[[str], None],
 ) -> Any:
-    """最終の回答の文を、本人に合わせた書き方にした結果。使わない・書き直せないときは元のまま。"""
+    """最終の回答の文を、本人に合わせた書き方にした結果。使わない・書き直せないときは元のまま。
+
+    `check` は、引用とデータ参照を確定のときと同じに展開できるか確かめ、だめなら例外を出す。
+    """
     from app.features.agent.builtin_runtime import RunCancelledError
 
     answer = result.final_output
@@ -86,18 +94,22 @@ async def with_answer_style(
     styler.handoffs = []
     styler.instructions = rewrite_system_prompt(profile)
     styler.output_type = RewrittenAnswer
+    styled: Any = None
     with observed_span("agent.answer_style") as span:
         try:
-            styled = await async_call_with_model_purpose(
-                "answer.style",
-                run_sdk,
-                run.id,
-                styler,
-                rewrite_input(run.goal, answer),
-                context=context,
-            )
+            async with asyncio.timeout(REWRITE_TIMEOUT_SECONDS):
+                styled = await async_call_with_model_purpose(
+                    "answer.style",
+                    run_sdk,
+                    run.id,
+                    styler,
+                    rewrite_input(run.goal, answer),
+                    context=context,
+                )
             output = RewrittenAnswer.model_validate(styled.final_output)
             text = accept_rewritten(answer, output.answer)
+            if text is not None:
+                check(text)
         except RunCancelledError:
             raise
         except Exception as exc:  # 書き方は補助。元の回答を出す
@@ -105,7 +117,7 @@ async def with_answer_style(
                 "agent_answer_style_failed",
                 extra={"run_id": run.id, "error_type": type(exc).__name__},
             )
-            text, styled = None, None
+            text = None
         if text is None:
             span.set_status("skipped")
             # 使わなかった呼び出しの利用量も、Run の利用量に数える。

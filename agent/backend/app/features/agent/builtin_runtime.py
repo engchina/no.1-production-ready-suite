@@ -4680,7 +4680,9 @@ async def _settle_and_finish(
             result = await _require_data_references(run, sdk_agent, result, agent.data_scopes)
             if not agent.output_fields:
                 # 検査を終えた回答の文だけを、本人に合わせた書き方にする（#7304）。
-                result = await with_answer_style(run, sdk_agent, result, _run_sdk)
+                result = await with_answer_style(
+                    run, sdk_agent, result, _run_sdk, lambda text: _check_references(run.id, text)
+                )
     _record_usage(run.id, result, agent.model_id)
     await _finish(
         run.id,
@@ -5554,6 +5556,18 @@ def _citable_source_ids(run: Any) -> frozenset[str]:
         and isinstance(row.get("document"), str)
         and (row["document"], row["value"]) in available
     )
+
+
+def _check_references(run_id: str, text: str) -> None:
+    """回答の引用とデータ参照を、確定のときと同じに展開できるか確かめる（だめなら例外）。"""
+    from app.features.agent.runtime import runtime_repository
+
+    current = runtime_repository.get_run(run_id)
+    resolved = _render_source_citations(current, text)
+    selected_answer_evidence(current.steps, resolved)
+    data_index(
+        current.steps, current.metadata, trusted_sources=_citable_source_ids(current)
+    ).render(resolved)
 
 
 async def _require_data_references(

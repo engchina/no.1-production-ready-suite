@@ -49,6 +49,10 @@ _REWRITE_RULES = """
 """
 
 
+# 書き直しは補助なので、短く区切って元の回答を使う。
+REWRITE_TIMEOUT_SECONDS = 60.0
+
+
 class RewrittenAnswer(BaseModel):
     answer: str = Field(description="書き直した回答の全文。")
 

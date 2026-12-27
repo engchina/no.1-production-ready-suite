@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pr_backend_core.answer_style import (
+    REWRITE_TIMEOUT_SECONDS,
     RewrittenAnswer,
     accept_rewritten,
     rewrite_input,
@@ -34,9 +35,6 @@ if TYPE_CHECKING:
     from .service import Nl2SqlService
 
 logger = logging.getLogger(__name__)
-
-# 書き直しは補助なので、短く区切って元の説明を返す。
-REWRITE_TIMEOUT_SECONDS = 60.0
 
 
 def styled_explanation(

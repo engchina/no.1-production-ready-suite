@@ -19,10 +19,12 @@ from pr_system_settings.answer_style.records import (
     InMemoryAnswerStyleStore,
 )
 from pytest import MonkeyPatch
+from test_answer_data_patches import current_with_data_and_source
 from test_builtin_runtime import AGENT_ID, LOOKUP, USER_UUID, _Calls, _script
 from test_builtin_runtime import calls as calls
 
 from app.features.agent import answer_style, builtin_runtime
+from app.features.agent.answer_data import data_index
 from app.features.agent.runtime import (
     RunCreateRequest,
     RunState,
@@ -70,11 +72,12 @@ def _turn_on(store: InMemoryAnswerStyleStore, user: str = USER_UUID, text: str =
 def _execute(
     monkeypatch: MonkeyPatch,
     *rewrites: Any,
+    answer: str = ANSWER,
 ) -> tuple[RunState, ScriptedModel]:
     model = _script(
         monkeypatch,
         [function_call(LOOKUP, {"query": "売上"}, call_id="call-1")],
-        [assistant_message(ANSWER)],
+        [assistant_message(answer)],
         *rewrites,
     )
     model.set_default_usage(Usage(requests=1, input_tokens=1, output_tokens=1, total_tokens=2))
@@ -172,6 +175,41 @@ def test_the_original_answer_is_used_when_rewriting_fails(
     _turn_on(store)
     run, model = _execute(monkeypatch, rewrite)
     assert _answer(run) == ANSWER and len(model.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("rewrite", "expected"),
+    [
+        # 単独の行の表は展開できるが、文の途中へ移すと確定のときに失敗する。
+        ("売上の一覧です。\n\n[[table:T1]]", "売上の一覧です。"),
+        ("一覧: [[table:T1]]", "今月の売上は次のとおりです。"),
+    ],
+)
+def test_a_rewrite_that_breaks_a_data_reference_is_not_used(
+    monkeypatch: MonkeyPatch,
+    store: InMemoryAnswerStyleStore,
+    rewrite: str,
+    expected: str,
+) -> None:
+    # 合成の表（列 VALUE・1 行）を、この Run の業務データとして扱う。
+    data = current_with_data_and_source()
+    index = data_index(data.steps, data.metadata)
+    monkeypatch.setattr(builtin_runtime, "data_index", lambda *_args, **_options: index)
+    _turn_on(store)
+    answer = "今月の売上は次のとおりです。\n\n[[table:T1]]"
+    run, model = _execute(monkeypatch, _rewrite(rewrite), answer=answer)
+    text = _answer(run)
+    assert text.startswith(expected) and "VALUE" in text and "[[table:" not in text
+    assert len(model.calls) == 3
+
+
+def test_a_slow_rewrite_is_cut_off(
+    monkeypatch: MonkeyPatch, store: InMemoryAnswerStyleStore
+) -> None:
+    _turn_on(store)
+    monkeypatch.setattr(answer_style, "REWRITE_TIMEOUT_SECONDS", 0.0)
+    run, _model = _execute(monkeypatch, _rewrite(STYLED))
+    assert _answer(run) == ANSWER
 
 
 @pytest.mark.parametrize(
