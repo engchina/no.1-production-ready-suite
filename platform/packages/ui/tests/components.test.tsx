@@ -287,6 +287,13 @@ describe("Button", () => {
 });
 
 describe("StatusBadge", () => {
+  it("折り返すバッジでも、5 文字までのラベルは 1 行のままにし、長いラベルだけを折り返す（#7291）", () => {
+    const badge = (label: string) =>
+      renderToStaticMarkup(<StatusBadge variant="success" label={label} className="whitespace-normal" />);
+    expect(badge("解決できた")).toContain("min-[22.5rem]:whitespace-nowrap");
+    expect(badge("抽出確認待ち")).not.toContain("whitespace-nowrap");
+  });
+
   it("既定でバリアントのアイコンを付け、icon={false} で外せる", () => {
     expect(renderToStaticMarkup(<StatusBadge variant="success" label="完了" />)).toContain("lucide-circle-check");
     expect(renderToStaticMarkup(<StatusBadge variant="success" label="完了" icon={false} />)).not.toContain("<svg");

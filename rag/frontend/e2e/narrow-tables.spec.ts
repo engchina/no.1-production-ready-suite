@@ -55,3 +55,31 @@ test("一覧の表は 375px で主な列と行の操作を横スクロールな�
   if (narrow) await expect(row.locator("[data-table-narrow-summary]")).toContainText("サイズ 125.0 KB");
   else await expect(row.getByRole("cell", { name: "125.0 KB" })).toBeVisible();
 });
+
+test("375px のファイル一覧で、短い状態は 1 行に収まり、長い状態は印の中で折り返して表をあふれさせない（#7291）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile", "狭い画面の列の幅を見る");
+  const statuses = ["INDEXED", "ERROR", "PREPROCESSED", "INDEXING"];
+  const lines = (label: string) =>
+    page.locator("tbody [data-status-variant]").filter({ hasText: label }).first().evaluate((badge) =>
+      Math.round(badge.lastElementChild!.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(badge).lineHeight)));
+  // 短い状態だけの一覧と、長い状態が混ざる一覧（列の幅の配分が変わる）。
+  for (const shown of [["INDEXED", "ERROR"], statuses]) {
+    const documents = shown.map((status, n) => ({
+      id: `doc-${n}`, file_name: `synthetic_report_${n}_with_a_long_file_name_without_spaces.pdf`, status, category_name: null,
+      content_type: "application/pdf", file_size_bytes: 128_000, content_sha256: "a".repeat(64), duplicate_of_document_id: null,
+      uploaded_at: "2026-09-28T00:00:00Z", indexed_at: "2026-09-28T00:01:00Z", knowledge_bases: [], source_profile: null,
+    }));
+    await page.route("**/api/documents**", (route) =>
+      route.fulfill({ json: new URL(route.request().url()).pathname === "/api/documents" ? firstPage(documents) : envelope([]) }));
+    // 320px は 1 行にする幅が無いので折り返してよいが、表はあふれさせない。
+    for (const width of [320, 360, 375, 390]) {
+      await page.setViewportSize({ width, height: 812 });
+      await page.goto("/file-list");
+      await expect(page.getByTestId("file-list-row-actions-doc-0-trigger")).toBeVisible();
+      expect(await findNarrowTableViolations(page), `${width}px の表のあふれ`).toEqual([]);
+      if (width < 360) continue;
+      expect(await lines("索引済み"), `${width}px の「索引済み」の行数`).toBe(1);
+      expect(await lines("エラー"), `${width}px の「エラー」の行数`).toBe(1);
+    }
+  }
+});

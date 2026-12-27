@@ -50,6 +50,13 @@ const VARIANT_ICON: Record<StatusVariant, LucideIcon> = {
   danger: CircleAlert,
 };
 
+/**
+ * この文字数までのラベルは、折り返すバッジ（狭い画面の状態の列など）でも 1 行のままにする（#7291）。
+ * 折り返しを許すと、表の列の幅の配分で「索引済み」が 2 行に折れる。長いラベルだけを折り返す。
+ * 360px（22.5rem）未満（拡大した画面など）は、1 行にすると表が横にあふれるので、今までどおり折り返す。
+ */
+const SINGLE_LINE_LABEL_LENGTH = 5;
+
 /** ステータスバッジ（アイコン + ラベル）。ラベルは i18n 済み文字列を渡す。 */
 export function StatusBadge({
   variant,
@@ -85,7 +92,14 @@ export function StatusBadge({
         </span>
       ) : null}
       {/* 既定（nowrap）は入れ物の幅で末尾を省く。whitespace-normal を渡したバッジは、改行の機会の無い値も折り返す（#4801）。 */}
-      <span className="min-w-0 overflow-hidden text-ellipsis [overflow-wrap:anywhere]">{label}</span>
+      <span
+        className={cn(
+          "min-w-0 overflow-hidden text-ellipsis [overflow-wrap:anywhere]",
+          label.length <= SINGLE_LINE_LABEL_LENGTH && "min-[22.5rem]:whitespace-nowrap"
+        )}
+      >
+        {label}
+      </span>
     </span>
   );
 }
