@@ -17,6 +17,8 @@ test("草稿はユーザー・DB・ページ・field で隔離し、別ログイ
   assert.equal(writeDraft(storage, "alice", key, "下書き", 100), true);
   assert.equal(readDraft(storage, key, "", 101), "下書き");
   for (const other of [draftKey("alice", "db2", "/query", "question:p1"), draftKey("alice", "db1", "/query", "question:p2"), draftKey("bob", "db1", "/query", "question:p1")]) assert.equal(readDraft(storage, other, "", 101), "");
+  // 保存の後に機械の時計が戻っても消さない（#7322）。
+  assert.equal(readDraft(storage, key, "", 99), "下書き");
   assert.equal(readDraft(storage, key, "", 100 + WORKSPACE_DRAFT_TTL_MS), "");
   writeDraft(storage, "alice", key, "下書き", 100);
   bindWorkspaceOwner(storage, "bob");
