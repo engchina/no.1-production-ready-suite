@@ -1437,10 +1437,27 @@ def _is_draft_thread(runs: Sequence[RunState]) -> bool:
 
 def _thread_title(runs: list[RunState]) -> str:
     """会話の名前（利用者が変えた名前、無ければ最初の質問の 1 行目。`runs` は作成順）。"""
+    return _custom_thread_title(runs) or automatic_thread_title(runs[0])
+
+
+def _custom_thread_title(runs: list[RunState]) -> str:
     custom = runs[0].metadata.get(THREAD_TITLE_METADATA_KEY)
-    if isinstance(custom, str) and custom.strip():
-        return custom.strip()
-    return runs[0].goal.strip().splitlines()[0][:THREAD_TITLE_MAX_LENGTH]
+    return custom.strip() if isinstance(custom, str) else ""
+
+
+def automatic_thread_title(run: RunState) -> str:
+    """名前を付けていない会話の名前（最初の質問の 1 行目）。"""
+    return run.goal.strip().splitlines()[0][:THREAD_TITLE_MAX_LENGTH]
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadShareFacts:
+    """会話を共有してよいかを決める、出していない分岐も含めた会話の全体の事実（D-7303）。"""
+
+    custom_title: str
+    draft: bool
+    # RAG の道具を使った Run。
+    rag_runs: list[RunState]
 
 
 def _thread_summary(
@@ -1732,6 +1749,8 @@ class AgentRuntimeRepositoryContract(Protocol):
         all_users: bool = False,
         run_id: str | None = None,
     ) -> ThreadData: ...
+    def thread_share_facts(self, thread_id: str) -> ThreadShareFacts: ...
+    def existing_thread_ids(self, thread_ids: Collection[str]) -> set[str]: ...
     def select_thread_branch(
         self, thread_id: str, run_id: str, *, user_uuid: str | None
     ) -> ThreadData: ...
@@ -3485,6 +3504,36 @@ class AgentRuntimeRepository:
         with self._lock:
             runs = self._require_thread_locked(thread_id, user_uuid=user_uuid, all_users=all_users)
             return self._thread_data_locked(runs, run_id)
+
+    def thread_share_facts(self, thread_id: str) -> ThreadShareFacts:
+        """共有の判定に使う会話の全体の事実（呼ぶ側が持ち主を確かめる。D-7303）。"""
+        with self._lock:
+            runs = self._thread_runs_locked(thread_id)
+            if not runs:
+                raise ThreadNotFoundError(thread_id)
+            return ThreadShareFacts(
+                custom_title=_custom_thread_title(runs),
+                draft=_is_draft_thread(runs),
+                rag_runs=[
+                    run.model_copy()
+                    for run in runs
+                    if any(
+                        step.tool_call is not None
+                        and mcp_base_tool_name(step.tool_call.name).startswith("rag_")
+                        for step in run.steps
+                    )
+                ],
+            )
+
+    def existing_thread_ids(self, thread_ids: Collection[str]) -> set[str]:
+        """渡した会話のうち、今もあるもの（削除した会話を除く。D-7303）。"""
+        wanted = set(thread_ids)
+        with self._lock:
+            return {
+                run.thread_id
+                for run in self._runs.values()
+                if run.thread_id in wanted and not is_withdrawn_run(run)
+            }
 
     def _thread_data_locked(self, runs: list[RunState], run_id: str | None = None) -> ThreadData:
         tree = _thread_tree(runs)

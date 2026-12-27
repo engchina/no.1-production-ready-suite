@@ -14,6 +14,7 @@ from typing import Any
 from pr_backend_core.observability.trace_bodies import BODY_DDL, BODY_TABLES
 
 from ..audit_log.records import AUDIT_LOG_DDL
+from ..chat_sharing.records import CHAT_SHARE_DDL
 from ..question_templates.records import QUESTION_TEMPLATE_DDL
 
 # 既に存在する table / index / constraint は正常として読み飛ばす。
@@ -256,6 +257,8 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     *BODY_DDL,
     *AUDIT_LOG_DDL,
     *QUESTION_TEMPLATE_DDL,
+    # 会話の共有（D-7303）。
+    *CHAT_SHARE_DDL,
 )
 
 

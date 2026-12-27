@@ -4537,6 +4537,41 @@
       }
     },
     {
+      "name": "rag_personal_document_usage",
+      "title": "個人用の資料の登録の確かめ",
+      "description": "個人用の資料を登録したことがあるかを返します。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "個人用の資料を登録したことがあるかを読む条件（引数は無い）。",
+        "properties": {},
+        "title": "PersonalDocumentUsageInput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "outputSchema": {
+        "properties": {
+          "schema_version": {
+            "default": 51,
+            "description": "出力の形の版（変わったら上がる）。",
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "registered": {
+            "description": "呼び出した利用者が、個人用の資料を登録したことがあるか（消した後も true）。",
+            "title": "Registered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registered"
+        ],
+        "title": "PersonalDocumentUsageOutput",
+        "type": "object"
+      }
+    },
+    {
       "name": "rag_read_document",
       "title": "文書の本文の読み取り",
       "description": "文書の本文を、頁・章節・根拠の定位子・続きの cursor の位置から順に読みます（頁の区切り付き。章節の終わりで止まらない。続きは next_cursor）。検索で当たらなかった前後の章や、「第 3 章を参照」の先を確かめるときに使います。",

@@ -23,6 +23,7 @@ from ..chat_attachments.settings import (
     chat_attachment_setting_key,
 )
 from ..chat_attachments.store import OracleChatAttachmentStore
+from ..chat_sharing.records import OracleChatShareStore
 from ..question_templates.records import OracleQuestionTemplateStore
 from ..trace_recording import OracleTraceRecordingStore
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
@@ -125,6 +126,7 @@ class AuthStore(Protocol):
     def get_user(self, user_uuid: str) -> UserRecord | None: ...
     def get_user_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]: ...
     def list_users(self) -> list[UserRecord]: ...
+    def search_active_users(self, keyword: str, *, limit: int) -> list[UserRecord]: ...
     def create_user(self, user: UserRecord) -> UserRecord: ...
     def update_user(
         self,
@@ -266,10 +268,21 @@ class InMemoryAuthStore:
                 for item in sorted(self.users.values(), key=lambda u: u.login_user_id)
             ]
 
+    def search_active_users(self, keyword: str, *, limit: int) -> list[UserRecord]:
+        def matches(user: UserRecord) -> bool:
+            values = (user.login_user_id, user.display_name, user.department, user.group_name)
+            return user.status == "ACTIVE" and all(
+                any(term in value.upper() for value in values) for term in keyword.upper().split()
+            )
+
+        return [user for user in self.list_users() if matches(user)][:limit]
+
     def get_user_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]:
         with self._lock:
             return {
-                user_uuid: UserIdentity(user_uuid, user.login_user_id, user.display_name)
+                user_uuid: UserIdentity(
+                    user_uuid, user.login_user_id, user.display_name, user.affiliation
+                )
                 for user_uuid in set(user_uuids)
                 if user_uuid and (user := self.users.get(user_uuid)) is not None
             }
@@ -615,6 +628,10 @@ class OracleAuthStore:
         """質問テンプレート（`PLATFORM_QUESTION_TEMPLATES`。3 製品で共有。#7273）。"""
         return OracleQuestionTemplateStore(self._connection_factory)
 
+    def chat_share_store(self, product_key: str) -> OracleChatShareStore:
+        """製品の会話の共有（`PLATFORM_CHAT_SHARES` の製品の行。D-7303）。"""
+        return OracleChatShareStore(self._connection_factory, product_key)
+
     def trace_recording_store(self) -> OracleTraceRecordingStore:
         return OracleTraceRecordingStore(self._connection_factory)
 
@@ -733,6 +750,36 @@ class OracleAuthStore:
         """全ユーザーとロールの割り当てを、ユーザー数によらず 2 回の SQL で読む（#793）。"""
         with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
             return self._list_users(cursor)
+
+    def search_active_users(self, keyword: str, *, limit: int) -> list[UserRecord]:
+        """名前・ログイン ID・所属の一部で、有効なユーザーを探す（先頭の `limit` 人。D-7303）。"""
+        binds: dict[str, Any] = {"row_limit": limit}
+        clauses = ["STATUS = 'ACTIVE'"]
+        for index, term in enumerate(keyword.upper().split()):
+            bind = f"term{index}"
+            for char in ("\\", "%", "_"):
+                term = term.replace(char, "\\" + char)
+            binds[bind] = f"%{term}%"
+            columns = ("LOGIN_USER_ID", "DISPLAY_NAME", "DEPARTMENT", "GROUP_NAME")
+            matches = [f"UPPER({column}) LIKE :{bind} ESCAPE '\\'" for column in columns]
+            clauses.append(f"({' OR '.join(matches)})")
+        with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
+            cursor.execute(
+                f"{self._user_select()} WHERE {' AND '.join(clauses)} "
+                "ORDER BY LOGIN_USER_ID_NORMALIZED FETCH NEXT :row_limit ROWS ONLY",
+                binds,
+            )
+            rows = cursor.fetchall()
+            role_ids: dict[str, list[str]] = {}
+            for placeholders, ids in in_list_binds("user_", [str(row[0]) for row in rows]):
+                cursor.execute(
+                    "SELECT USER_UUID, ROLE_ID FROM PLATFORM_USER_ROLES "  # nosec B608
+                    f"WHERE USER_UUID IN ({placeholders}) ORDER BY USER_UUID, ROLE_ID",
+                    ids,
+                )
+                for user_uuid, role_id in cursor.fetchall():
+                    role_ids.setdefault(str(user_uuid), []).append(str(role_id))
+        return [self._user_record(row, role_ids.get(str(row[0]), [])) for row in rows]
 
     def _list_users(self, cursor: Any) -> list[UserRecord]:
         cursor.execute(self._user_select() + " ORDER BY LOGIN_USER_ID_NORMALIZED")
@@ -878,12 +925,16 @@ class OracleAuthStore:
                 placeholders = ", ".join(f":{key}" for key in binds)
                 # 展開するのは生成した bind 名だけ。UUID の値はすべて別引数で bind する。
                 cursor.execute(
-                    "SELECT USER_UUID, LOGIN_USER_ID, DISPLAY_NAME FROM PLATFORM_USERS "  # nosec B608
+                    "SELECT USER_UUID, LOGIN_USER_ID, DISPLAY_NAME, DEPARTMENT, GROUP_NAME "
+                    "FROM PLATFORM_USERS "  # nosec B608
                     f"WHERE USER_UUID IN ({placeholders})",
                     binds,
                 )
                 for row in cursor.fetchall():
-                    identity = UserIdentity(str(row[0]), str(row[1]), str(row[2] or ""))
+                    affiliation = " / ".join(str(value) for value in row[3:5] if value)
+                    identity = UserIdentity(
+                        str(row[0]), str(row[1]), str(row[2] or ""), affiliation
+                    )
                     identities[identity.user_uuid] = identity
         return identities
 

@@ -35,6 +35,7 @@ from app.api.routes import (
     search_answer_profiles,
     services,
     settings,
+    shared_chats,
     source_previews,
     support_guides,
     wiki,
@@ -125,6 +126,8 @@ api_router.include_router(
     prefix="/chat",
     tags=["chat"],
 )
+# 会話の共有（3 製品共通の `/chat-shares`・`/shared-chats`。D-7303）。
+api_router.include_router(shared_chats.router)
 # チャットで選べるモデル（3 製品共通。#7234。`/api/chat-models`）。
 api_router.include_router(build_chat_model_router(get_settings=lambda: get_settings()))
 # チャットの添付（#2517。`/api/chat-attachments`）。

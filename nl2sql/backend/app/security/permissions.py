@@ -60,6 +60,8 @@ SYSTEM_STATUS_READ_PERMISSION = "nl2sql.system_status.read"
 PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
 # 質問テンプレート（3 製品で共有。質問を入力する画面の権限が含む。#7273）。
 QUESTION_TEMPLATES_MANAGE_PERMISSION = "nl2sql.question_templates.manage"
+# 自分の会話の共有（既定はどのロールにも付けない。D-7303）。
+CHAT_SHARE_PERMISSION = "nl2sql.chat.share"
 
 
 # メニュー権限のグループ・名前・並び順は左のナビ（frontend の nav-config.ts と、
@@ -382,6 +384,13 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "参照権限",
         "システム状態参照",
         "NL2SQL の永続化状態や診断情報を参照できます。",
+    ),
+    _permission(
+        CHAT_SHARE_PERMISSION,
+        "管理権限",
+        "チャットの共有",
+        "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
+        implies=("menu.chat",),
     ),
     _permission(
         QUESTION_TEMPLATES_MANAGE_PERMISSION,
@@ -812,6 +821,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
     ("DELETE", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
     ("GET", "/question-templates/{template_id}/export"): _allowed("menu.question_templates"),
+    # 会話の共有（D-7303）。持ち主か・見せてよい相手かは API が判定する。
+    ("GET", "/chat-shares/{conversation_id}"): _allowed(CHAT_SHARE_PERMISSION),
+    ("GET", "/chat-shares/{conversation_id}/candidates"): _allowed(CHAT_SHARE_PERMISSION),
+    ("POST", "/chat-shares/{conversation_id}/users"): _allowed(CHAT_SHARE_PERMISSION),
+    ("POST", "/chat-shares/{conversation_id}/refresh"): _allowed(CHAT_SHARE_PERMISSION),
+    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): _allowed(CHAT_SHARE_PERMISSION),
+    ("GET", "/shared-chats"): _allowed("menu.chat"),
+    ("GET", "/shared-chats/{conversation_id}"): _allowed("menu.chat"),
     ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/{log_id}"): _allowed("menu.audit_logs"),

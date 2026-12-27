@@ -35,6 +35,7 @@ from ..chat_attachments.settings import (
     InMemoryChatAttachmentSettingsStore,
 )
 from ..chat_attachments.store import ChatAttachmentStore, InMemoryChatAttachmentStore
+from ..chat_sharing.records import ChatShareStore, InMemoryChatShareStore
 from ..env_file import write_env_values
 from ..question_templates.records import InMemoryQuestionTemplateStore, QuestionTemplateStore
 from ..trace_recording import InMemoryTraceRecordingStore, TraceRecordingProvider
@@ -274,6 +275,12 @@ class AuthService:
             store.question_template_store()
             if isinstance(store, OracleAuthStore)
             else InMemoryQuestionTemplateStore()
+        )
+        # 会話の共有（製品ごと。D-7303）。
+        self.chat_shares: ChatShareStore = (
+            store.chat_share_store(self.product_key)
+            if isinstance(store, OracleAuthStore)
+            else InMemoryChatShareStore()
         )
         # チャットの添付を使うか（製品ごと。既定は無効。#2517）。
         self.chat_attachment_settings = ChatAttachmentSettingsProvider(
@@ -1142,19 +1149,45 @@ class AuthService:
         user = self.store.get_user(user_uuid)
         if user is None or user.status != "ACTIVE" or user.force_password_change:
             raise SecurityApiError(403, "生成を受け付けたユーザーの実行権限を確認できません。")
+        return self.principal_for_user(user)
+
+    def principal_for_user(self, user: UserRecord) -> Principal:
+        """登録済みのユーザーの今の権限（ログインはしない。有効かどうかは呼び出し側が見る）。"""
+        return self._principal_for(user, self._worker_session(user.user_uuid))
+
+    @staticmethod
+    def _worker_session(user_uuid: str) -> SessionRecord:
         current = _now()
-        return self._principal_for(
-            user,
-            SessionRecord(
-                session_id="worker",
-                user_uuid=user_uuid,
-                token_hash="",  # nosec B106 - 認証 token として保存・使用しない
-                csrf_token_hash="",  # nosec B106 - worker は browser session を作成しない
-                idle_expires_at=current,
-                absolute_expires_at=current,
-                last_seen_at=current,
-            ),
+        return SessionRecord(
+            session_id="worker",
+            user_uuid=user_uuid,
+            token_hash="",  # nosec B106 - 認証 token として保存・使用しない
+            csrf_token_hash="",  # nosec B106 - worker は browser session を作成しない
+            idle_expires_at=current,
+            absolute_expires_at=current,
+            last_seen_at=current,
         )
+
+    def search_active_principals(self, keyword: str, *, limit: int) -> list[Principal]:
+        """名前・ログイン ID・所属の一部に合う有効なユーザーを、今の権限で返す（D-7303）。
+
+        ロールは一括で読む。呼び出し側は、権限で絞ってから名前だけを返す。
+        """
+        try:
+            users = self.store.search_active_users(keyword, limit=limit)
+        except Exception as exc:
+            self._raise_security_migration_if_needed(exc)
+            raise
+        role_ids = list(dict.fromkeys(item for user in users for item in user.role_ids))
+        roles = {role.role_id: role for role in self.get_roles(role_ids) if not role.archived}
+        return [
+            self._build_principal(
+                user,
+                self._worker_session(user.user_uuid),
+                [roles[item] for item in user.role_ids if item in roles],
+            )
+            for user in users
+        ]
 
     def authenticate_service_token(
         self, token: str, *, audience: str

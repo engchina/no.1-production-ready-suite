@@ -18,7 +18,7 @@ Run・会話の詳細（実行履歴・チャットの会話）は、Run が RAG
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from pr_backend_core.chat_progress import ChatProgressStepDetails
@@ -174,14 +174,26 @@ def unreadable_documents(
 
 
 def _withhold_answer_evidence(content: Mapping[str, Any], unreadable: frozenset[str]) -> Any:
+    kept = withhold_evidence_items(content, lambda item: _document_id(item) in unreadable)
+    return _prune(kept, unreadable)
+
+
+def withhold_evidence_items(
+    content: Mapping[str, Any], hidden: Callable[[Mapping[str, Any]], bool]
+) -> dict[str, Any]:
     """成果物「回答の根拠」: 見られない根拠を除き、その根拠の原文（参考情報）も除く。"""
     items = content.get("items")
-    hidden_chunks = {
-        str(item.get("chunk_id"))
-        for item in (items if isinstance(items, list) else [])
-        if _document_id(item) in unreadable
-    }
-    pruned = _prune(content, unreadable)
+    pruned = dict(content)
+    hidden_chunks = set()
+    if isinstance(items, list):
+        hidden_chunks = {
+            str(item.get("chunk_id"))
+            for item in items
+            if isinstance(item, Mapping) and hidden(item)
+        }
+        pruned["items"] = [
+            item for item in items if not (isinstance(item, Mapping) and hidden(item))
+        ]
 
     def visible_chunks(value: object) -> list[str]:
         return (
