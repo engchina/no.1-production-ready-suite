@@ -556,3 +556,16 @@ test("回答の作成中は、会話全体の「ダウンロード」を押せ�
   await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "ダウンロード（この回答）" })).toHaveCount(2);
 });
+
+test("会話の欄が低くても、回答の「ダウンロード」のメニューは切れない（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const button = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  // 上にも下にもメニューの高さの空きが無い、会話の欄の中央に置く。
+  await button.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await button.click();
+  const menu = page.getByRole("menu", { name: "ダウンロード（この回答）" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu).not.toHaveAttribute("data-floating-menu-constrained", "true");
+});

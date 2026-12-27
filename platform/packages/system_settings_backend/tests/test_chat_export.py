@@ -61,6 +61,19 @@ def _sheet(export: ChatExport) -> Any:
     return load_workbook(BytesIO(chat_export_response(export, "xlsx", SETTINGS).body)).active
 
 
+def test_docx_keeps_the_date_line_with_the_text_below() -> None:
+    """「日時」の行は次の本文と頁を分けない。「添付」の行は、次が見出しなのでつなげない。"""
+    turn = ExportTurn(
+        "質問の文", asked_at=ASKED, attachments=["表.csv"], answers=[ExportAnswer("答")]
+    )
+    kept = {
+        p.text: p.paragraph_format.keep_with_next
+        for p in _docx(ChatExport("会話 A", [turn])).paragraphs
+    }
+    assert kept["日時: 2026-12-27 09:30:00"] is True
+    assert kept["添付: 表.csv"] is False
+
+
 def test_docx_turns_markdown_into_word_formats() -> None:
     document = _docx(
         _export(
