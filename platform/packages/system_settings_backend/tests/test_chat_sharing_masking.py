@@ -6,7 +6,9 @@ import pytest
 
 from pr_system_settings.chat_sharing.masking import SourceNames, without_sections
 
-NAMES = SourceNames.of(["新規程.pdf", None], ["新規程.pdf", "規程.pdf", ""])
+NAMES = SourceNames.of(
+    ["新規程.pdf", "手引き.pdf", None], ["新規程.pdf", "手引き.pdf", "規程.pdf", "旧手順書.pdf", ""]
+)
 
 
 def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
@@ -22,7 +24,12 @@ def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
         ("根拠：新規程.pdf p.3-5", True),
         ("根拠：新規程.pdf シート「売上、費用」 A6:F6", True),
         ("- 出典：新規程.pdf（第 2 章、p.3）", True),
+        ("根拠：新規程.pdf p.3、5", True),
+        ("根拠：新規程.pdf p.3、手引き.pdf 第 2 章、第 3 章", True),
+        ("根拠：新規程 p.3", True),
+        ("根拠：「新規程.pdf」 p.3", True),
         ("根拠：規程.pdf p.3", False),
+        ("根拠：旧手順書 p.3、手引き.pdf p.1", False),
         ("根拠：新規程.pdf p.3・規程.pdf p.1", False),
         ("根拠：新規程.pdf（知らない資料.docx）", False),
         ("根拠：新規程.pdf、知らない資料", False),
@@ -31,6 +38,20 @@ def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
 )
 def test_line_without_evidence_is_kept_only_for_readable_names(line: str, readable: bool) -> None:
     assert NAMES.cites_only_readable(line) is readable
+
+
+@pytest.mark.parametrize("names", [[], ["新規程.pdf"]])
+def test_reader_of_every_document_keeps_other_sources(names: list[str]) -> None:
+    sources = SourceNames.of(names, names)
+    assert sources.cites_only_readable("出典：受注の表")
+    assert not sources.cites_only_readable("出典：知らない資料.pdf")
+
+
+@pytest.mark.parametrize("heading", ["**次に行うこと**", "## 次に行うこと"])
+@pytest.mark.parametrize("gap", ["\n", "\n\n"])
+def test_the_next_heading_ends_the_removed_section(heading: str, gap: str) -> None:
+    text = f"要約。\n\n**見出し**\n\n- 1 件目{gap}{heading}\n\n- 申請する"
+    assert without_sections(text, {"見出し"}) == f"要約。\n\n{heading}\n\n- 申請する"
 
 
 def test_sections_are_removed_with_their_items() -> None:

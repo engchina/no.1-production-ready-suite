@@ -12,10 +12,19 @@ from dataclasses import dataclass
 
 # 見られない資料の名前の代わり（根拠の一覧の「権限の無い根拠」と同じ語）。
 WITHHELD_SOURCE = "（権限の無い根拠）"
-_FILE_EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{1,4}(?![A-Za-z0-9])")
-_QUOTED = re.compile(r"「[^」]*」|（[^）]*）|\([^)]*\)")
+_EXTENSION = r"\.[A-Za-z][A-Za-z0-9]{1,4}"
+_FILE_EXTENSION = re.compile(rf"{_EXTENSION}(?![A-Za-z0-9])")
+_QUOTED = re.compile(r"「[^」\0]*」|（[^）\0]*）|\([^)\0]*\)")
 _SEPARATOR = re.compile(r"[、，,・;；/／]")
-_ITEM = re.compile(r"\s*(?:[-*+・•]|[0-9]+[.)])")
+# 区切りの間が場所だけ（「p.3、5」「第 2 章、第 3 章」）。
+_PLACE = re.compile(
+    r"\s*(?:(?:pp?\.\s*)?[0-9０-９][0-9０-９\s\-–~〜]*(?:頁|ページ|行)?"
+    r"|第\s*[0-9０-９]+\s*[編章節条項])?\s*"
+)
+_ITEM = re.compile(r"\s*(?:[・•]|(?:[-*+]|[0-9]+[.)])\s)")
+_HEADING = re.compile(r"\s*(?:#{1,6}\s.+|\*\*[^*]+\*\*[:：]?\s*)")
+# 拡張子を省いた名前を、出典の行の資料の名前とみなす文字数の下限。
+_MIN_STEM = 3
 
 
 @dataclass(frozen=True)
@@ -31,27 +40,37 @@ class SourceNames:
         shown = frozenset(name for name in readable if name)
         return cls(shown, frozenset(name for name in all_names if name) - shown)
 
-    def _replace(self, text: str, names: Collection[str], new: str) -> str:
+    def _replace(self, text: str, names: Collection[str], known: Iterable[str], new: str) -> str:
         # 見られる名前の一部が、見られない名前と同じことがあるので、長い名前から照合する。
-        known = sorted(self.readable | self.hidden, key=len, reverse=True)
-        if not names or not known:
+        pattern = "|".join(map(re.escape, sorted(known, key=len, reverse=True)))
+        if not pattern:
             return text
-        pattern = "|".join(map(re.escape, known))
         return re.sub(pattern, lambda match: new if match[0] in names else match[0], text)
 
     def mask(self, text: str) -> str:
-        """見られない資料の名前を伏せる。"""
-        return self._replace(text, self.hidden, WITHHELD_SOURCE)
+        """見られない資料の名前を伏せる。
+
+        拡張子を省いた名前（「規程」など）は、ふつうの言葉と区別できないので、文の中では伏せない。
+        """
+        return self._replace(text, self.hidden, self.readable | self.hidden, WITHHELD_SOURCE)
 
     def cites_only_readable(self, line: str) -> bool:
         """根拠の記録の無い出典の行が、見られる資料の名前だけを書いているか（迷えば False）。"""
-        rest = self._replace(line, self.readable, " ")
-        return (
-            rest != line
-            and self.mask(rest) == rest
-            and not _FILE_EXTENSION.search(rest)
-            and not _SEPARATOR.search(_QUOTED.sub(" ", rest))
-        )
+        readable = self.readable | _stems(self.readable)
+        hidden = (self.hidden | _stems(self.hidden)) - readable
+        rest = self._replace(line, readable, readable | hidden, "\0")
+        if self._replace(rest, hidden, hidden, "") != rest or _FILE_EXTENSION.search(rest):
+            return False
+        if not self.hidden:
+            # 会話の資料を全部見られる人には、データの表の名前などを書いた行を残す。
+            return True
+        parts = _SEPARATOR.split(_QUOTED.sub(" ", rest))
+        return "\0" in rest and all("\0" in part or _PLACE.fullmatch(part) for part in parts)
+
+
+def _stems(names: Iterable[str]) -> frozenset[str]:
+    stems = (re.sub(rf"{_EXTENSION}$", "", name) for name in names)
+    return frozenset(stem for stem in stems if len(stem) >= _MIN_STEM)
 
 
 def without_sections(text: str, titles: Collection[str]) -> str:
@@ -63,7 +82,8 @@ def without_sections(text: str, titles: Collection[str]) -> str:
         blank = not line.strip()
         if line.strip().strip("#*_:： 　") in titles:
             state = "head"
-        elif state is None:
+        elif state is None or _HEADING.fullmatch(line):
+            state = None
             kept.append(line)
         elif blank:
             state = "gap" if state == "body" else state

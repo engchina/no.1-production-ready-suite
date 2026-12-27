@@ -280,6 +280,17 @@ def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _Worl
     assert f"根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3" in text
 
 
+def test_lines_that_are_not_document_sources_stay(world: _World) -> None:
+    # 資料の名前ではない出典の行は、会話の資料を全部見られる人（NL2SQL だけの会話など）には残す。
+    text = "結論。\n\n## 参考\n\n- 前年同月：100 万円\n\n出典：受注の表"
+    world.run("run-2", "続きの質問", answer=text, thread_parent_run_id="run-1")
+    world.share("run-2")
+    assert world.data()["runs"][-1]["artifacts"][0]["content"]["text"] == text
+    _with_evidence(world)
+    shown = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert shown.rstrip() == "結論。\n\n## 参考"
+
+
 def test_evidence_of_the_shown_sentences_is_kept(world: _World) -> None:
     # 段落の根拠は文ごとに付く。見られない資料の名前は、段落の根拠の側の文からも消す。
     texts = ("1 文目。", f"{HIDDEN}.pdf も参照する文。", "消えた文。")
