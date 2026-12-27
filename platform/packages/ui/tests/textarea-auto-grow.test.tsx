@@ -148,4 +148,26 @@ describe("TextareaField の autoGrow", () => {
     expect(textarea().className).toContain("resize-y");
     expect(textarea().style.getPropertyValue("--textarea-rows")).toBe("3.5");
   });
+
+  it("測り直しても、欄の中のスクロール位置を保つ（書いている行が隠れない）", async () => {
+    render(lines(30));
+    const node = textarea();
+    // スクロールバーが幅を取るブラウザーでは、隠して測る間に折り返しが減り、位置が上へ切り詰められる。
+    let scrollTop = 360;
+    Object.defineProperty(node, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLTextAreaElement) {
+      if (this.style.overflowY === "hidden") scrollTop = 100;
+      return 600;
+    });
+    render(`${lines(30)}続き`);
+    expect(scrollTop).toBe(360);
+    await resized();
+    expect(scrollTop).toBe(360);
+  });
 });

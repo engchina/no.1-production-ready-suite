@@ -12,6 +12,8 @@ function fitHeight(node: HTMLTextAreaElement): string {
   // 測る間に欄が縮んでも外側の並びを動かさない（会話の欄が一瞬伸びると、そのスクロール位置が末尾から外れる）。
   const box = node.parentElement;
   if (box) box.style.height = getComputedStyle(box).height;
+  // 測る間は折り返しが減って中身が短くなり、欄の中のスクロールが上へ戻る。書いている行が隠れないように後で戻す。
+  const { scrollTop } = node;
   // スクロールバーの幅で折り返しが変わらないように、隠して測る。
   style.overflowY = "hidden";
   style.maxHeight = "";
@@ -22,6 +24,7 @@ function fitHeight(node: HTMLTextAreaElement): string {
   style.overflowY = contentHeight > Number.parseFloat(height) + 1 ? "auto" : "hidden";
   style.height = height;
   style.maxHeight = "none";
+  node.scrollTop = scrollTop;
   if (box) box.style.height = "";
   // ブラウザーは書いた値を丸めて持つので、読み直した値を比べる相手にする。
   return style.height;
