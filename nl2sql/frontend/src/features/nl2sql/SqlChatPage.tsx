@@ -242,6 +242,15 @@ const previousExtras = (edit: ChatQuestionEdit) => edit.previousExtras as EditEx
  * 1 往復を永続ジョブにし、前文はサーバーで復元する。SQL 生成の画面と同じく、送信のジョブが生成・安全性の
  * 確認・実行まで行う（#1176）。結果の行は会話に残さず、画面が 1 回だけ受け取る。
  */
+/**
+ * やり直した質問の元の添付を除く。元の添付は編集の側が戻す（入力欄の添付に入れると二重になり、外すと元の質問の
+ * 添付を消す。#7309）。
+ */
+function withoutResent(attachments: ChatAttachmentItem[], edit?: ChatQuestionEdit) {
+  const resent = new Set(edit?.attachments.map((item) => item.attachment_id));
+  return attachments.filter((item) => !resent.has(item.attachmentId ?? ""));
+}
+
 export function SqlChatPage() {
   const active = useWorkspaceActive();
   const { hasPermission, user } = useAuth();
@@ -719,7 +728,7 @@ export function SqlChatPage() {
   const resendBlocked = blocked || retry.edit !== null;
   /** 送った質問と添付を入力欄に戻す（質問は入力欄が空のときだけ。書き始めた次の質問は上書きしない）。 */
   function restoreDraft(question: string, attachments: ChatAttachmentItem[] = [], edit?: ChatQuestionEdit) {
-    chatAttachments.putBack(attachments);
+    chatAttachments.putBack(withoutResent(attachments, edit));
     if (edit) {
       retry.resume(edit, question);
       return;
@@ -815,7 +824,7 @@ export function SqlChatPage() {
   }
   /** 送れなかった質問を外し、空の入力欄に戻す（同じ画面のまま、付ける先の会話・分岐を替えるとき。#7309）。 */
   function putBackFailedSend() {
-    if (pendingSend?.message.status === "failed") restoreDraft(pendingSend.request.question, pendingSend.attachments);
+    if (pendingSend?.message.status === "failed") restoreDraft(pendingSend.request.question, withoutResent(pendingSend.attachments, pendingSend.retry));
     setPendingSend(null);
   }
   /** 新しい会話を出す。送った質問は、送った会話の作業状態に残る。 */

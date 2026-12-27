@@ -287,6 +287,63 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("chat-attachments-list")).toContainText("照合表.csv");
   });
 
+  test("やり直しが移った後に止められ、移った先で送っても、戻ったときの添付は 1 つだけ (#7309)", async ({ page }) => {
+    const state = await setup(page, { enabled: true });
+    await mockSentChatAttachments(page, [attachmentRef], LIMITS);
+    let holding = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/nl2sql/jobs", async (route) => {
+      if (!holding) return route.fallback();
+      holding = false;
+      await held;
+      return route.fulfill({
+        status: 422,
+        json: { data: null, error_messages: ["安全チェックにより処理を停止しました。"], error_code: "GUARDRAIL_BLOCKED" },
+      });
+    });
+    const openChat = (id: string) =>
+      page.evaluate((conversation) => {
+        history.pushState({}, "", `/chat?profile_id=sales&conversation_id=${conversation}`);
+        dispatchEvent(new PopStateEvent("popstate"));
+      }, id);
+    const question = page.getByRole("textbox", { name: "質問", exact: true });
+    const chatTurns = page.getByTestId("sql-chat-turn");
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await chooseSelectFieldOption(
+      page.getByRole("combobox", { name: "生成方法", exact: true }),
+      "enterprise_ai_direct",
+    );
+    await question.fill("添付の注文が売上にあるか照合して");
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    await expect(chatTurns).toHaveCount(1);
+    await openChat("chat-1");
+    await expect(chatTurns).toHaveCount(1);
+
+    await chatTurns.getByRole("button", { name: "編集してやり直す" }).click();
+    await question.fill("言い換えた質問");
+    holding = true;
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    await expect(page.getByTestId("sql-chat-pending-turn")).toBeVisible();
+    await openChat("chat-9");
+    await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
+    release();
+    await expect(page.getByRole("button", { name: "新しい会話", exact: true })).toBeEnabled();
+    await question.fill("移った先の質問");
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    await expect.poll(() => state.requests.length).toBe(2);
+    await expect(page.getByRole("button", { name: "新しい会話", exact: true })).toBeEnabled();
+
+    await openChat("chat-1");
+    await expect(question).toHaveValue("言い換えた質問");
+    await expect(page.getByTestId("chat-attachments-list").getByText("照合表.csv", { exact: true })).toHaveCount(1);
+  });
+
   test("失敗の案内と添付の知らせを、1 つの枠にまとめる (#7123)", async ({ page }) => {
     await setup(page, { enabled: true, failed: true });
     await page.goto("/chat");
