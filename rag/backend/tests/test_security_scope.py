@@ -722,6 +722,8 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         # 会話の共有（3 製品で共有。D-7303）。
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",
+        "PLATFORM_ANSWER_STYLES",
+        "PLATFORM_ANSWER_STYLE_SETTINGS",
         "PLATFORM_TRACE_BODIES",
         "PLATFORM_TRACE_BODY_PARTS",
         "PLATFORM_TRACE_BODY_OWNERS",

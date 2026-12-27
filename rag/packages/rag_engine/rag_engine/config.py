@@ -354,6 +354,9 @@ class Settings:
     # 検索・回答プロファイルの「回答の指示に足す文」（#5848）。backend が要求ごとに渡し、回答の生成の system の
     # 役割の文の後・固定の部分の前に足す（``grounded.generation_system_prompt``）。設定保存や環境変数からは読み込まない。
     answer_instruction: str = ""
+    # 利用者に合わせた回答の書き方（#7304）。チャットの回答だけが渡し、最後の生成の system にだけ足す。本人だけが見る
+    # 内容なので、設定の表示（repr）に出さない。
+    answer_style: str = field(default="", repr=False)
     # 「今日」(検索の基準日の既定)を決める IANA の時間帯(#3249。`PLATFORM_TIMEZONE`)。OS の時間帯は使わない。
     timezone: str = DEFAULT_TIMEZONE
 

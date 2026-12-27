@@ -2,7 +2,7 @@ import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
-import { mockChatSharing, openReceivedChat, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
+import { mockChatSharing, openReceivedChat, searchOnlyOwnChats, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
 import { expectChatToolbarActionsAdjacent } from "../../../platform/packages/ui/e2e/chat-toolbar-layout";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import { chooseCategories, expectNoPageOverflow, mockAuthUser, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
@@ -687,6 +687,25 @@ test("自分の会話を選んだ人に共有し、取り消す（#7303）", { t
     { call: `POST ${base}/refresh`, body: { turn_id: "q-3" } },
     { call: `DELETE ${base}/users/user-b` },
   ]);
+  await expectNoPageOverflow(page);
+});
+
+test("検索欄は自分の会話のタブだけに出し、共有された会話を混ぜない（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { conversation, open } = await setup(page);
+  const query = "3 つ目";
+  const excerpt = "3 つ目の質問の説明です";
+  const searches = await mockChatHistorySearch(page, "/api/chat/conversations", {
+    [query]: [{ item: conversation, excerpt, itemId: "q-3-answer" }],
+  });
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  await open();
+  await searchOnlyOwnChats(page, expect, { query, excerpt });
+  // 開いていた自分の会話に戻り、続きを質問できる。
+  await expect(turns(page)).toHaveCount(3);
+  await expect(composer(page)).toBeVisible();
+  // 共有された会話の一覧に検索語を送らない。
+  expect(searches.map((call) => call.query)).toEqual([query]);
+  expect(sharing.requests.every(({ call, body }) => call.startsWith("GET /api/shared-chats") && !body)).toBe(true);
   await expectNoPageOverflow(page);
 });
 

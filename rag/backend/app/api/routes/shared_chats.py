@@ -25,6 +25,7 @@ from app.api.routes import chat
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.rag.chat_branch import question_tree
+from app.rag.personal_documents import used_personal_documents
 from app.rag.request_context import shared_conversation_reader
 from app.rag.saved_evidence import readable_document_ids, visible_citations
 from app.rag.shared_chat import (
@@ -71,7 +72,11 @@ class _RagChats:
             title=shared_title(conversation.title, messages, kept[0].content if kept else ""),
             last_turn_id=last,
             # 会話のどこかで個人用の資料を使ったら共有しない（回答に中身が残る。D-7274）。
-            blocked="personal_documents" if chat._used_personal_documents(messages) else None,
+            blocked=(
+                "personal_documents"
+                if used_personal_documents(item.file_scope for item in messages)
+                else None
+            ),
         )
 
     async def existing(self, shares: Sequence[ChatShare]) -> set[str]:
@@ -108,7 +113,7 @@ async def get_shared_chat(
     if conversation is None or share.last_turn_id not in question_tree(messages):
         raise shared_chat_not_found()
     kept, _last = shareable_messages(messages, share.last_turn_id)
-    if not kept or chat._used_personal_documents(kept):
+    if not kept or used_personal_documents(item.file_scope for item in kept):
         raise shared_chat_not_found()
     citations = {item.id: chat._saved_citations(item) for item in kept}
     readable = await readable_document_ids(oracle, list(citations.values()))

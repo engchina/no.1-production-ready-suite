@@ -50,14 +50,17 @@ export async function checkNarrowTabs(page: EvaluatePage & { keyboard: { press(k
       document.head.append(style);
       document.querySelector<HTMLElement>('[data-page-header] [role="tab"][aria-selected=true]')?.focus();
     }, styleId);
-    for (const [key, index] of [["Home", 0], ["", 0.5], ["ArrowRight", 1], ["ArrowLeft", 0], ["End", 1]] as const) {
+    // [キー, 選ばれるタブ（-1 は最後）, スクロールの位置（端からの割合。null はタブが 3 つのとき両端の間、2 つのとき右端）]
+    for (const [key, index, position] of [
+      ["Home", 0, 0], ["", 0, 0.5], ["ArrowRight", 1, null], ["ArrowLeft", 0, 0], ["End", -1, 1],
+    ] as const) {
       if (key) await page.keyboard.press(key);
       else await page.evaluate(() => {
         const list = document.querySelector<HTMLElement>('[data-page-header] [role="tablist"]');
         if (!list) throw new Error("アカウントのタブがありません");
         list.scrollLeft = (list.scrollWidth - list.clientWidth) / 2;
       }, undefined);
-      await page.evaluate(async (selected) => {
+      await page.evaluate(async ([selected, at]) => {
         const probe = document.createElement("span");
         document.body.append(probe);
         try {
@@ -65,28 +68,32 @@ export async function checkNarrowTabs(page: EvaluatePage & { keyboard: { press(k
           while (performance.now() - start < 3000) {
             await new Promise(requestAnimationFrame);
             const list = document.querySelector<HTMLElement>('[data-page-header] [role="tablist"]');
-            const tab = list?.querySelectorAll<HTMLElement>('[role="tab"]')[Math.floor(selected)];
+            const tabs = Array.from(list?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+            const tab = tabs.at(selected);
             if (!list || !tab || tab !== document.activeElement || tab.getAttribute("aria-selected") !== "true") continue;
             const css = getComputedStyle(list);
             const pad = parseFloat(css.scrollPaddingInlineStart);
             const max = list.scrollWidth - list.clientWidth;
-            if (!(pad > 0 && max > pad) || Math.abs(list.scrollLeft - selected * max) > 1) continue;
-            const left = selected > 0 ? pad : 0;
-            const right = selected < 1 ? pad : 0;
+            const edge = at ?? (tabs.length === 2 ? 1 : null);
+            if (!(pad > 0 && max > pad) || (edge === null
+              ? list.scrollLeft < 1 || list.scrollLeft > max - 1
+              : Math.abs(list.scrollLeft - edge * max) > 1)) continue;
+            const left = edge === 0 ? 0 : pad;
+            const right = edge === 1 ? 0 : pad;
             // CSSOM の色や calc の直列化に依存せず、ブラウザで期待値を解決する。
             probe.style.maskImage = "linear-gradient(to right,transparent,black " + left +
               "px,black calc(100% - " + right + "px),transparent)";
             if (css.maskImage === "none" || css.maskImage !== getComputedStyle(probe).maskImage) continue;
-            if (selected === 0.5) return;
+            if (at === 0.5) return;
             const box = list.getBoundingClientRect();
             const active = tab.getBoundingClientRect();
             if (active.left >= box.left + left - 1 && active.right <= box.right - right + 1) return;
           }
-          throw new Error("選択したタブとスクロール端のフェードが一致しません " + selected);
+          throw new Error("選択したタブとスクロール端のフェードが一致しません " + selected + " " + at);
         } finally {
           probe.remove();
         }
-      }, index);
+      }, [index, position] as const);
     }
   } finally {
     await page.evaluate((id) => document.getElementById(id)?.remove(), styleId);

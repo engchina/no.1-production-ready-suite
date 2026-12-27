@@ -18,7 +18,11 @@ from security_support import ProductionAuth, client, enable_production_auth, log
 from test_evidence_read_authz import HIDDEN, HIDDEN_TEXT, READABLE, _evidence
 
 from app.features.agent.answer_passage_vocabulary import vocabulary
-from app.features.agent.confirmation import ConfirmationItem, ConfirmationRequest
+from app.features.agent.confirmation import (
+    WITHDRAWN_METADATA_KEY,
+    ConfirmationItem,
+    ConfirmationRequest,
+)
 from app.features.agent.runtime import (
     AgentProfile,
     Artifact,
@@ -167,6 +171,23 @@ def test_shared_person_sees_only_the_branch_up_to_the_shared_time(world: _World)
     )
     data = world.data()
     assert data["title"] == "後で付けた名前" and _texts(data)[-1] == ("後の質問", "後の回答")
+
+
+def test_shared_title_follows_the_thread_title_without_the_withdrawn_question(
+    world: _World,
+) -> None:
+    """外した最初の質問は名前にも出さない。利用者が付けた名前は、外した後も残す（#7329）。"""
+    world.first.metadata[WITHDRAWN_METADATA_KEY] = True
+    world.run("run-2", "次の質問", answer="次の回答", thread_parent_run_id="run-1")
+    assert world.share("run-2").status_code == 200
+    assert world.data()["title"] == "次の質問"
+    assert "最初の" not in world.shared().text
+    world.call("owner", "PATCH", f"/threads/{THREAD}", json={"title": "合成の相談"})
+    refreshed = world.call(
+        "owner", "POST", f"/chat-shares/{THREAD}/refresh", json={"turn_id": "run-2"}
+    )
+    assert refreshed.status_code == 200
+    assert world.data()["title"] == "合成の相談"
 
 
 @pytest.mark.parametrize("status", ["running", "waiting_approval", "confirmation"])

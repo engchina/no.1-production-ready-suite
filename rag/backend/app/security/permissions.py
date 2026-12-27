@@ -15,6 +15,10 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
+from pr_system_settings.answer_style.paths import (
+    ANSWER_STYLE_ACCOUNT_OPERATIONS,
+    ANSWER_STYLE_ACCOUNT_PATHS,
+)
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
 
 from app.rag.answer_prompts import STAGE_PROMPT_REFS, stage_prompt_permission
@@ -398,14 +402,17 @@ API_KEY_API_PATHS = frozenset({"/mcp"})
 MCP_API_OPERATIONS = frozenset({("POST", "/mcp")})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・失効（#1805）。
 # 公開 path ではないのでログインは要り、初回パスワード変更が済むまでは使えない。
-LOGIN_ONLY_API_PATHS = frozenset(
-    {"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"}
+LOGIN_ONLY_API_PATHS = (
+    frozenset({"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"})
+    | ANSWER_STYLE_ACCOUNT_PATHS
 )
 # 上の 4 つ（権限なしで通す path）の method × path。実行時の判定（platform の共通認証）は
 # path 単位のため、同じ path に method を足したときに黙って公開されないよう、
 # 完全性テストでこの一覧と照合する（#476）。
 OPEN_API_OPERATIONS = frozenset(
     {
+        # 本人の回答の書き方（自分の分だけ。#7304）。公開 path ではないのでログインは要る。
+        *ANSWER_STYLE_ACCOUNT_OPERATIONS,
         ("GET", "/health"),
         ("GET", "/ready"),
         ("GET", "/ready/database"),
@@ -878,6 +885,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     # 使っている所の名前と切り替えは、処理の中でプロファイルの管理の権限も確かめる（#7235）。
     ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
+    # 回答の書き方の機能を使うか（router が system_admin だけに絞る。#7304）。
+    ("GET", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
+    ("PUT", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

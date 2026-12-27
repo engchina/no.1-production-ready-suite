@@ -13,6 +13,7 @@ from typing import Any
 
 from pr_backend_core.observability.trace_bodies import BODY_DDL, BODY_TABLES
 
+from ..answer_style.records import ANSWER_STYLE_DDL
 from ..audit_log.records import AUDIT_LOG_DDL
 from ..chat_sharing.records import CHAT_SHARE_DDL
 from ..question_templates.records import QUESTION_TEMPLATE_DDL
@@ -259,6 +260,7 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     *QUESTION_TEMPLATE_DDL,
     # 会話の共有（D-7303）。
     *CHAT_SHARE_DDL,
+    *ANSWER_STYLE_DDL,
 )
 
 

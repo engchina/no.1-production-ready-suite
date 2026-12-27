@@ -2006,7 +2006,7 @@ def synthesize_grounded_answer(
             generation_system = grounded.generation_system_prompt(
                 assume_unconfirmed=runtime_knowledge is not None and runtime_knowledge.assume_unconfirmed,
                 answer_instruction=settings.answer_instruction,
-            )
+            )  # 利用者に合わせた書き方は足さない（根拠の選び方を変えない。#7304）
             selecting_evidence = True
 
             def selected_generation_schema(values: Sequence[dict[str, Any]], *, guided: bool = guided) -> Mapping[str, Any]:
@@ -2077,6 +2077,7 @@ def synthesize_grounded_answer(
                     confirmed_premise_sources=settings.confirmed_premise_sources,
                     guide_task_scope=runtime_knowledge.guide_task_scope if runtime_knowledge else (),
                     answer_instruction=settings.answer_instruction,
+                    answer_style=settings.answer_style,
                 )
             if batch_calls := (input_diagnostic.get("batch_count", 0) + input_diagnostic.get("summary_calls", 0)):
                 current.timing["batch_reading_calls"] = batch_calls

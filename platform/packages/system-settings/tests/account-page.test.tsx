@@ -34,6 +34,7 @@ function user(overrides: Partial<BaseCurrentUser> = {}): BaseCurrentUser {
 
 const pending = () => new Promise<never>(() => undefined);
 const myApi = { list: pending, create: pending, revoke: pending };
+const answerStyleApi = { get: pending, setEnabled: pending, save: pending, resumeAuto: pending, clear: pending };
 
 function render(node: ReactNode, path = "/account"): string {
   const client = new QueryClient();
@@ -74,6 +75,16 @@ describe("アカウントの画面（#1873）", () => {
     }
     expect(html).toContain('data-testid="account-password-submit"');
     expect(html).not.toContain("API キーを発行");
+  });
+
+  it("回答の書き方のタブは、API を渡した製品（RAG）だけに出す（#7304）", () => {
+    auth.user = user();
+    const page = (api?: typeof answerStyleApi) =>
+      render(<AccountPage loginRoute="/login" answerStyleApi={api} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=answer-style");
+    expect(page(answerStyleApi)).toMatch(/id="account-tab-answer-style"[^>]*aria-selected="true"/);
+    const without = page();
+    expect(without).not.toContain("回答の書き方");
+    expect(without).toMatch(/id="account-tab-api-keys"[^>]*aria-selected="true"/);
   });
 
   it("ローカルの認証ではパスワードを使わない説明、変えられないアカウントはその説明を出す", () => {

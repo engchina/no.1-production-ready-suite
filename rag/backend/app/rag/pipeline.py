@@ -449,7 +449,11 @@ class RagPipeline:
         prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
         flow: AnswerFlow = BASIC_FLOW,
+        answer_style: str = "",
     ) -> None:
+        # 利用者に合わせた回答の書き方（#7304）。チャットだけが渡す（RAG 検索の画面・MCP・品質評価は
+        # 渡さない）。検索・質問の補完・小話には使わない。
+        self._answer_style = answer_style
         self._settings = settings or get_settings()
         if not self._settings.rag_support_guide_enabled:
             self._settings = self._settings.model_copy(update={"rag_support_guide": {}})
@@ -853,6 +857,7 @@ class RagPipeline:
                 degraded=degraded,
                 materialize_images=self._materialize_images,
                 expand=self._flow == EXPANDED_FLOW,
+                answer_style=self._answer_style,
             )
 
         async def answer() -> AnswerOutcome:

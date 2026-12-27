@@ -160,7 +160,7 @@ export async function checkAccountTabs(page: MediaPage) {
   }, selected);
   try {
     await page.emulateMedia({ forcedColors: "active" });
-    for (const [key, index] of [["Home", 0], ["ArrowRight", 1], ["ArrowLeft", 0], ["End", 1]] as const) {
+    for (const [key, index] of [["Home", 0], ["ArrowRight", 1], ["ArrowLeft", 0], ["End", -1]] as const) {
       await page.keyboard.press(key);
       await page.evaluate(async (expected) => {
         if (!matchMedia("(forced-colors: active)").matches) throw new Error("強制カラーではありません");
@@ -168,19 +168,22 @@ export async function checkAccountTabs(page: MediaPage) {
         while (performance.now() - start < 3000) {
           await new Promise(requestAnimationFrame);
           const tabs = Array.from(document.querySelectorAll<HTMLElement>('[data-page-header] [role="tab"]'));
-          if (new URLSearchParams(location.search).get("tab") !== (expected === 0 ? "api-keys" : "password")) continue;
-          if (tabs.length !== 2 || tabs[expected].getAttribute("aria-selected") !== "true") continue;
-          if (document.activeElement !== tabs[expected] || tabs[expected].tabIndex !== 0 ||
-              tabs[1 - expected].tabIndex !== -1 || tabs[1 - expected].getAttribute("aria-selected") !== "false") continue;
+          // 「回答の書き方」は RAG だけにある（#7304）。
+          const ids = ["api-keys", "password", "answer-style"].slice(0, tabs.length);
+          const selected = tabs.at(expected);
+          if (tabs.length < 2 || !selected || selected.getAttribute("aria-selected") !== "true") continue;
+          if (new URLSearchParams(location.search).get("tab") !== ids.at(expected)) continue;
+          const others = tabs.filter((tab) => tab !== selected);
+          if (document.activeElement !== selected || selected.tabIndex !== 0 ||
+              others.some((tab) => tab.tabIndex !== -1 || tab.getAttribute("aria-selected") !== "false")) continue;
           const probe = document.createElement("span");
           probe.style.cssText = "forced-color-adjust:none;color:Highlight;background:Canvas";
           document.body.append(probe);
           try {
             const colors = getComputedStyle(probe);
-            const active = getComputedStyle(tabs[expected]);
-            const other = getComputedStyle(tabs[1 - expected]);
+            const active = getComputedStyle(selected);
             if (active.borderBottomColor === colors.color && parseFloat(active.borderBottomWidth) > 0 &&
-                other.borderBottomColor === colors.backgroundColor && colors.color !== colors.backgroundColor) return;
+                others.map((tab) => getComputedStyle(tab)).every((other) => other.borderBottomColor === colors.backgroundColor) && colors.color !== colors.backgroundColor) return;
           } finally {
             probe.remove();
           }

@@ -3,6 +3,8 @@
  *
  * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。
  */
+import { historySearchField } from "./chat-history-search-scenario";
+
 interface MockRoute {
   request: () => { url: () => string; method: () => string; postDataJSON: () => unknown };
   fulfill: (response: { status?: number; json?: unknown }) => Promise<void>;
@@ -19,6 +21,9 @@ interface Element<L> {
   getByRole(role: "button" | "combobox" | "option" | "tab" | "searchbox" | "listitem", options?: { name?: string | RegExp; exact?: boolean }): L;
   getByTestId(id: string): L;
   getByText(text: string, options?: { exact?: boolean }): L;
+  first(): L;
+  locator(selector: string): L;
+  filter(options: { hasText: string }): L;
 }
 interface ChatPage<L> {
   keyboard: { press(key: string): Promise<void> };
@@ -29,6 +34,7 @@ interface ChatPage<L> {
 type Expect<L> = (value: L) => {
   toHaveCount(count: number): Promise<void>;
   toContainText(text: string): Promise<void>;
+  toHaveValue(value: string): Promise<void>;
   toBeVisible(): Promise<void>;
   toBeHidden(): Promise<void>;
   toBeFocused(): Promise<void>;
@@ -163,4 +169,48 @@ export async function openReceivedChat<L extends Element<L>>(
   for (const name of [/ダウンロード/, "編集してやり直す", /^解決し/])
     await expect(page.getByRole("button", { name })).toHaveCount(0);
   await capture?.("viewer");
+}
+
+/**
+ * 検索は自分の会話だけのもの（#7301・D-7303）。検索したまま「共有された会話」へ替えて開き、戻って検索の結果から自分の会話を開く。
+ * `mockChatHistorySearch` に、前後の文が `excerpt` の `query` の結果を入れておく。
+ */
+export async function searchOnlyOwnChats<L extends Element<L>>(
+  page: ChatPage<L>,
+  expect: Expect<L>,
+  { query, excerpt, prefix = "", capture }: { query: string; excerpt: string; prefix?: string; capture?: (name: string) => Promise<void> },
+) {
+  const toggle = page.getByTestId(`${prefix}chat-history-toggle`);
+  const history = page.getByTestId(`${prefix}chat-history`);
+  const openHistory = async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  };
+  const field = historySearchField(history);
+  const found = history.getByRole("listitem").filter({ hasText: excerpt });
+  await openHistory();
+  await field.fill(query);
+  await expect(found).toHaveCount(1);
+  await expect(history.getByText(RECEIVED_CHAT.title, { exact: true })).toHaveCount(0);
+  await capture?.("search");
+
+  // 「共有された会話」には検索欄を出さず、検索語でも絞らない。
+  const allReceived = async () => {
+    await expect(field).toHaveCount(0);
+    await expect(found).toHaveCount(0);
+    await expect(history.getByTestId("shared-chats-list").getByRole("listitem")).toHaveCount(RECEIVED_CHATS.length);
+  };
+  await history.getByRole("tab", { name: "共有された会話" }).click();
+  await allReceived();
+  await capture?.("received");
+  await openReceivedChat(page, expect, { prefix });
+
+  // 戻ると検索はそのまま。共有された会話を見ている間は、自分の会話のどの行も「開いている会話」にしない。
+  await openHistory();
+  await allReceived();
+  await history.getByRole("tab", { name: /^(自分の|すべての)会話$/ }).click();
+  await expect(field).toHaveValue(query);
+  await expect(found).toHaveCount(1);
+  await expect(history.locator("[aria-current]")).toHaveCount(0);
+  await found.getByRole("button").first().click();
+  await expect(page.getByTestId("shared-chat-turn")).toHaveCount(0);
 }
