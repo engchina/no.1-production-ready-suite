@@ -860,6 +860,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/chat-attachments/{attachment_id}/rows"): _QUERY_GENERATE,
     ("GET", "/chat-attachments/{attachment_id}/text"): _QUERY_GENERATE,
     ("GET", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
+    # 会話と回答のダウンロード（#7302）。本人の会話だけ。
+    ("GET", "/nl2sql/chats/{conversation_id}/export"): _QUERY_GENERATE,
+    ("GET", "/nl2sql/chats/{conversation_id}/turns/{job_id}/export"): _QUERY_GENERATE,
     # 会話の名前の変更・削除（#1817）。本人の会話だけ（handler が利用者で絞る）。
     ("PATCH", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
     ("POST", "/nl2sql/chats/{conversation_id}/branch"): _QUERY_GENERATE,
@@ -934,6 +937,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
         "GET",
         "/nl2sql/db-admin-chat/conversations/{conversation_id}/turns/{turn_id}"
         "/trace/spans/{span_id}/{slot}/body",
+    ): _DB_ADMIN_CHAT,
+    ("GET", "/nl2sql/db-admin-chat/conversations/{conversation_id}/export"): _DB_ADMIN_CHAT,
+    (
+        "GET",
+        "/nl2sql/db-admin-chat/conversations/{conversation_id}/turns/{turn_id}/export",
     ): _DB_ADMIN_CHAT,
     ("PATCH", "/nl2sql/db-admin-chat/conversations/{conversation_id}"): _DB_ADMIN_CHAT,
     ("DELETE", "/nl2sql/db-admin-chat/conversations/{conversation_id}"): _DB_ADMIN_CHAT,

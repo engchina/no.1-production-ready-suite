@@ -1,6 +1,7 @@
 import { Download, ExternalLink, Maximize2 } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { saveFile } from "../../lib/save-file";
 import { INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { formatChatProgressDuration } from "../feedback/chat-progress";
@@ -333,17 +334,6 @@ function resultColumns(
   });
 }
 
-function downloadText(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 /**
  * 要約の 1 行目の文（例「12 行・5 列・0.8 秒」「先頭の 1,000 行を取得しました（さらに行があります）・8 列・1.2 秒」）。
  */
@@ -428,7 +418,7 @@ export function ResultTable({
   const downloadCsv = () => {
     const csv = resultRowsToCsv(columns, rows);
     if (onDownloadCsv) onDownloadCsv(csv, csvFilename);
-    else downloadText(csvFilename, csv);
+    else saveFile(new Blob([csv], { type: "text/csv;charset=utf-8" }), csvFilename);
     onCsvDownloaded?.();
   };
   // 吹き出し・画面の中とシートの見出しの 2 か所に出すので、testid は場所ごとに分ける（#1178）。

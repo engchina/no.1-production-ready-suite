@@ -2381,9 +2381,10 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # チャットで選べるモデル（#7234）と、会話で表示する分岐の選択（#7236）は生成の権限。モデルを
     # 使っている所の一覧と切り替え（#7235）は menu.settings_model。質問テンプレート（#7273）は
     # menu.question_templates（共通の変更は router が管理の権限を確かめる）。会話の検索（#7301）は、
-    # それぞれの会話の一覧と同じ権限で本人の会話だけ。
-    assert len(mounted) == 320
-    assert len(ROUTE_PERMISSIONS) == 307
+    # それぞれの会話の一覧と同じ権限で本人の会話だけ。会話と回答のダウンロード（#7302）は、その
+    # チャットを使う権限。
+    assert len(mounted) == 324
+    assert len(ROUTE_PERMISSIONS) == 311
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",

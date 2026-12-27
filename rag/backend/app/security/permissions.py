@@ -520,6 +520,9 @@ PERSONAL_DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", SOURCE_PREVIEW_CONTENT_PATH),
         # 保存した回答の根拠（見る人の今の範囲で確かめ直す。#3252）。
         ("GET", "/chat/conversations/{conversation_id}"),
+        # 会話と回答の書き出し（参照元は会話の取得と同じ。本人の会話だけ。#7302）。
+        ("GET", "/chat/conversations/{conversation_id}/export"),
+        ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export"),
         # 分岐の切り替え（応答は会話の取得と同じ。#7236）。
         ("POST", "/chat/conversations/{conversation_id}/branch"),
         ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"),
@@ -766,6 +769,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/chat/conversations/search"): _any(MENU_CHAT),
     ("POST", "/chat/conversations"): _any(MENU_CHAT),
     ("GET", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
+    ("GET", "/chat/conversations/{conversation_id}/export"): _any(MENU_CHAT),
     ("PATCH", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("DELETE", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/stream"): _any(MENU_CHAT),
@@ -775,6 +779,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): _any(MENU_CHAT),
     # 回答の処理の経過（共通の span の表の snapshot。#3226）。
+    ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export"): _any(
+        MENU_CHAT
+    ),
     ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"): _any(
         MENU_CHAT
     ),

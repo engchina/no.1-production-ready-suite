@@ -138,7 +138,12 @@ def test_deleted_conversation_is_not_found_by_owner_and_admin(
                 path = path.replace(f"{{{name}}}", value)
             body = _BODIES.get(operation, {"message_id": question["message_id"]})
             response = client.request(
-                method, path, headers=headers, json=None if method == "GET" else body
+                method,
+                path,
+                headers=headers,
+                json=None if method == "GET" else body,
+                # 会話のダウンロード（D-7302）は形式が必須。
+                params={"format": "docx"} if path.endswith("/export") else None,
             )
             assert response.status_code == 404, (who, operation, response.text)
         for params in ({}, {"search_answer_profile_id": world.profile}):

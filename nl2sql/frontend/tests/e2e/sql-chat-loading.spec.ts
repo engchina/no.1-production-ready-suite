@@ -1,5 +1,5 @@
 import {
-  expectChatTargetNextToNewConversation,
+  expectChatToolbarActionsAdjacent,
   expectChatToolbarHeightUnchanged,
   measureChatToolbarHeight,
 } from "../../../../platform/packages/ui/e2e/chat-toolbar-layout";
@@ -111,7 +111,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByTestId("sql-chat-profiles-loading")).toHaveCount(0);
     await expect(page.getByTestId("sql-chat-profiles-skeleton")).toHaveCount(0);
     await expect(page.locator("[data-chat-toolbar] #sql-chat-profile")).toBeVisible();
-    await expectChatTargetNextToNewConversation(page, expect);
+    await expectChatToolbarActionsAdjacent(page, expect);
     await expectChatToolbarHeightUnchanged(page, expect, reservedHeight);
     await page.screenshot({ path: testInfo.outputPath(`chat-target-ready-${colorScheme}.png`) });
     await expect(page.getByTestId("sql-chat-conversation-skeleton")).toHaveCount(0);

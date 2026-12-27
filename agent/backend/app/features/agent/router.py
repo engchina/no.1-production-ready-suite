@@ -76,6 +76,7 @@ from pr_system_settings.chat_attachments import (
     build_chat_attachment_router,
     build_chat_attachment_settings_router,
 )
+from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import build_chat_model_router, ensure_chat_model_selectable
 from pr_system_settings.database import build_database_router
 from pr_system_settings.database_status import (
@@ -149,6 +150,7 @@ from app.features.agent.automations import (
 )
 from app.features.agent.automations import fire as fire_automation
 from app.features.agent.chat_attachments import chat_attachment_service
+from app.features.agent.chat_export import thread_export
 from app.features.agent.chat_progress import run_trace_events
 from app.features.agent.config import (
     AIDP_CONNECTION_ID,
@@ -2410,6 +2412,70 @@ async def get_thread(
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
     _require_agent_access(request, thread.agent_id)
     return ApiResponse(data=await _thread_view(request, thread))
+
+
+@router.get("/threads/{thread_id}/export", response_class=Response)
+async def export_thread(
+    thread_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+    run_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+) -> Response:
+    """会話を Word か Excel で返す（#7302）。本人の会話だけ（system_admin でも他人の会話は 404）。
+
+    `run_id` は画面に出ている最後の Run。その Run までの分岐だけを書き出す（無ければ最後に使った
+    分岐）。
+    """
+    thread = await _own_thread(thread_id, request, run_id)
+    ids = [run.id for run in thread.runs]
+    runs = thread.runs[: ids.index(run_id) + 1] if run_id else thread.runs
+    return await _thread_file(request, thread, runs, export_format, single=False)
+
+
+@router.get("/threads/{thread_id}/runs/{run_id}/export", response_class=Response)
+async def export_thread_answer(
+    thread_id: str,
+    run_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+) -> Response:
+    """1 つの回答とその質問を Word か Excel で返す（#7302）。本人の会話だけ。"""
+    thread = await _own_thread(thread_id, request, run_id)
+    runs = [run for run in thread.runs if run.id == run_id]
+    return await _thread_file(request, thread, runs, export_format, single=True)
+
+
+async def _own_thread(thread_id: str, request: Request, run_id: str | None) -> ThreadData:
+    """本人の会話の、`run_id` を含む分岐（他人の会話・無い Run は 404）。"""
+    try:
+        thread = await run_in_threadpool(
+            runtime_repository.get_thread,
+            thread_id,
+            user_uuid=_run_creator_user_uuid(request),
+            run_id=run_id,
+        )
+    except ThreadNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
+    if run_id and run_id not in {run.id for run in thread.runs}:
+        raise HTTPException(status_code=404, detail="会話が見つかりません。")
+    _require_agent_access(request, thread.agent_id)
+    return thread
+
+
+async def _thread_file(
+    request: Request,
+    thread: ThreadData,
+    runs: list[RunState],
+    export_format: ChatExportFormat,
+    *,
+    single: bool,
+) -> Response:
+    # 根拠は画面と同じく、見る人の今の権限で確かめ直す（見られない根拠は数だけ）。
+    view = await _thread_view(request, thread.model_copy(update={"runs": runs}))
+    export = thread_export(thread.title, view.runs, single=single)
+    return await run_in_threadpool(
+        chat_export_response, export, export_format, app_settings.get_settings()
+    )
 
 
 async def _thread_view(request: Request, thread: ThreadData) -> ThreadView:

@@ -545,9 +545,11 @@ from .tabular_files import (
 )
 from .trace_bodies import capture_trace_bodies
 from .trace_spans import (
+    TraceSpanReadError,
     TraceTerminal,
     combined_listener,
     flush_trace_spans,
+    read_trace_model_spans,
     read_trace_progress,
     span_details_of,
     trace_links,
@@ -9771,6 +9773,33 @@ class Nl2SqlService:
                 job.request.profile_id or "default",
                 job.request.is_chat_turn,
             )
+
+    def chat_model_names(self, data: SqlChatData, turns: Sequence[JobData]) -> dict[str, str]:
+        """ジョブの ID → 使った LLM の名前（画面の処理の経過の「使ったモデル」と同じ。#7302）。
+
+        `data` は `get_sql_chat` が見る人を確かめた会話、`turns` はそのターン。処理の経過の記録を
+        1 回の問い合わせでまとめて読む。Select AI の DB の中の呼び出しは記録に無い。記録を
+        読めないときは空にする。
+        """
+        owner = data.conversation.actor_user_uuid
+        try:
+            spans = read_trace_model_spans(
+                {
+                    turn.job_id: (turn.trace_id, turn.sender_user_uuid or owner)
+                    for turn in turns
+                    if turn.trace_id and not turn.model_id
+                }
+            )
+        except TraceSpanReadError:
+            logger.warning("chat_export_model_unavailable", exc_info=True)
+            return {}
+        names: dict[str, dict[str, None]] = {}
+        for span in spans:
+            name = str(span.attributes.get("gen_ai.request.model") or "")
+            kind = span.attributes.get("gen_ai.operation.name")
+            if name and kind not in {"embeddings", "rerank"}:
+                names.setdefault(span.operation_id, {})[name] = None
+        return {job_id: "、".join(found) for job_id, found in names.items()}
 
     def get_job_trace(
         self,

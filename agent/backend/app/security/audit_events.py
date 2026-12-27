@@ -32,6 +32,9 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/threads/{thread_id}/branch"): NOT_RECORDED,
     ("POST", "/threads/search"): NOT_RECORDED,
     ("DELETE", "/threads/{thread_id}"): operation(_CHAT, "会話を削除"),
+    # 会話の名前・本文は残さない（#7302）。
+    ("GET", "/threads/{thread_id}/export"): operation(_CHAT, "会話をダウンロード"),
+    ("GET", "/threads/{thread_id}/runs/{run_id}/export"): operation(_CHAT, "回答をダウンロード"),
     ("POST", "/threads/{thread_id}/excluded-documents/restore"): operation(
         _CHAT, "外した資料を戻す"
     ),

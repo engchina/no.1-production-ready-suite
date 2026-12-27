@@ -478,6 +478,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/threads"): _any(MENU_CHAT),
     ("POST", "/threads/search"): _any(MENU_CHAT),
     ("GET", "/threads/{thread_id}"): _any(MENU_CHAT),
+    ("GET", "/threads/{thread_id}/export"): _any(MENU_CHAT),
+    ("GET", "/threads/{thread_id}/runs/{run_id}/export"): _any(MENU_CHAT),
     # 会話の名前の変更・削除（#1817）。作った利用者だけ（handler が利用者で絞る）。
     ("PATCH", "/threads/{thread_id}"): _any(MENU_CHAT),
     ("POST", "/threads/{thread_id}/branch"): _any(MENU_CHAT),

@@ -1,6 +1,7 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
+import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import type { Page } from "@playwright/test";
 
@@ -248,6 +249,7 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
   await open();
   await expect(turns(page)).toHaveCount(1);
   await expect(edit(page, 0)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
   await page.getByRole("button", { name: "前の質問を表示" }).click();
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
@@ -422,4 +424,28 @@ test("名前を変えた期間の外の会話を検索から開くと、見出�
   await history.getByRole("textbox", { name: "会話名" }).fill("もう一度変えた名前");
   await history.getByRole("textbox", { name: "会話名" }).press("Enter");
   await expect(title).toHaveText("もう一度変えた名前");
+});
+
+test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  const downloads = await mockChatDownloads(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
+  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  await expect(page.getByText("ダウンロードしました", { exact: true })).toBeVisible();
+  const one = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
+  expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
+  // 画面に出ている最後の質問までの分岐だけを書き出す。
+  expect(downloads.requests).toEqual([
+    `/api/threads/${THREAD_ID}/export?format=docx&run_id=q-3`,
+    `/api/threads/${THREAD_ID}/runs/q-2/export?format=xlsx`,
+  ]);
+  downloads.fail = true;
+  await whole.click();
+  await page.getByRole("menuitem", { name: "Excel", exact: true }).click();
+  await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
+  await expect(whole).toBeEnabled();
+  await expectNoPageHorizontalOverflow(page);
 });

@@ -1,6 +1,7 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
+import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import { chooseCategories, expectNoPageOverflow, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
@@ -276,6 +277,7 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
   await open();
   await expect(turns(page)).toHaveCount(1);
   await expect(edit(page, 0)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
   await page.getByRole("button", { name: "前の質問を表示" }).click();
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
@@ -571,4 +573,49 @@ test("会話の履歴を検索し、別の分岐にある一致を開く（#7301
   await page.getByRole("button", { name: "新しい会話", exact: true }).first().click();
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   await expect(historySearchField(history)).toHaveValue("");
+});
+
+test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const downloads = await mockChatDownloads(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
+  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  await expect(page.getByText("ダウンロードしました", { exact: true })).toBeVisible();
+  const one = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
+  expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
+  // 画面に出ている最後の質問までの分岐だけを書き出す。
+  expect(downloads.requests).toEqual([
+    "/api/chat/conversations/conv-1/export?format=docx&message_id=q-3",
+    "/api/chat/conversations/conv-1/messages/q-2-answer/export?format=xlsx",
+  ]);
+  downloads.fail = true;
+  await whole.click();
+  await page.getByRole("menuitem", { name: "Excel", exact: true }).click();
+  await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
+  await expect(whole).toBeEnabled();
+  await expectNoPageOverflow(page);
+});
+
+test("回答の作成中は、会話全体の「ダウンロード」を押せず、作成中の回答には出さない（#7302）", async ({ page }) => {
+  const { open } = await setup(page, { running: true });
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ダウンロード（この回答）" })).toHaveCount(2);
+});
+
+test("会話の欄が低くても、回答の「ダウンロード」のメニューは切れない（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const button = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  // 上にも下にもメニューの高さの空きが無い、会話の欄の中央に置く。
+  await button.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await button.click();
+  const menu = page.getByRole("menu", { name: "ダウンロード（この回答）" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu).not.toHaveAttribute("data-floating-menu-constrained", "true");
 });

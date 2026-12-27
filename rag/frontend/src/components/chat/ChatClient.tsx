@@ -18,6 +18,7 @@ import {
   ChatReadOnlyNotice,
   ChatAnswer,
   ChatAnswerBody,
+  ChatDownloadMenu,
   ChatHistoryList,
   chatHistoryWindowLabels,
   ChatLayout,
@@ -391,6 +392,7 @@ function AssistantColumn({
   stoppedMessage = null,
   onRetry,
   readOnly = false,
+  conversationId,
   className,
 }: {
   label: string | null;
@@ -430,6 +432,8 @@ function AssistantColumn({
   onRetry?: () => void;
   /** 他の利用者の会話（system_admin が見る）。回答と根拠の評価を出さない（持ち主だけ。#3244）。 */
   readOnly?: boolean;
+  /** 会話（この回答の「ダウンロード」。#7302）。 */
+  conversationId: string | null;
   /** この回答の質問（資料を選んで送り直すときに、同じ質問を送る。#6053）。 */
   question: string;
   className?: string;
@@ -592,7 +596,24 @@ function AssistantColumn({
             回答の本文が届いたら、本文の前に見出し「回答」を出す（本文の中の節の見出しと同じ書式。3 製品共通の
             ChatAnswerBody。#3433）。本文の届く前（カーソルだけ）は出さない。
           */}
-          {answer.trim() ? <ChatAnswerBody testId="chat-answer-body">{answerBody}</ChatAnswerBody> : answerBody}
+          {answer.trim() ? (
+            <ChatAnswerBody
+              testId="chat-answer-body"
+              actions={
+                // 保存した回答だけ。他の利用者の会話では出さない（持ち主だけ。#3244）。
+                finished && conversationId && messageId && !storageNotice && !readOnly ? (
+                  <ChatDownloadMenu
+                    scope="answer"
+                    onDownload={(format) => api.exportAnswer(conversationId, messageId, format)}
+                  />
+                ) : undefined
+              }
+            >
+              {answerBody}
+            </ChatAnswerBody>
+          ) : (
+            answerBody
+          )}
         </>
       ) : null}
       {noticesBeforeAnswer ? null : notices}
@@ -647,6 +668,7 @@ function MessageTurn({
   questionActions,
   readOnly = false,
   testId,
+  conversationId,
 }: {
   user: Pick<ChatMessage, "content" | "guardrail_warnings" | "clarification"> &
     Partial<Pick<ChatMessage, "sent_by_owner" | "sender_display_name" | "attachments" | "file_scope" | "filters" | "personal_documents">>;
@@ -664,6 +686,8 @@ function MessageTurn({
   onRetry?: () => void;
   /** 他の利用者の会話（system_admin が見る）。評価を出さない（#3244）。 */
   readOnly?: boolean;
+  /** 会話（回答の「ダウンロード」。#7302）。 */
+  conversationId: string | null;
   columns: {
     key: string;
     label: string | null;
@@ -795,6 +819,7 @@ function MessageTurn({
               stoppedMessage={column.stoppedMessage}
               onRetry={column.errorMessage ? onRetry : undefined}
               readOnly={readOnly}
+              conversationId={conversationId}
               className={
                 compare && columns.length % 2 === 1 && index === columns.length - 1
                   ? "col-span-full"
@@ -2215,6 +2240,16 @@ export function ChatClient() {
             // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す。
             conversationTitle={activeId && activeConversation ? activeTitle : null}
             conversationTitleLoading={Boolean(activeId) && !activeConversation}
+            download={
+              // 他の利用者の会話では出さない（持ち主だけ。#7302）。空の会話・回答の作成中は押せない。
+              readOnly ? null : (
+                <ChatDownloadMenu
+                  scope="conversation"
+                  disabled={!activeId || !lastQuestionId || answerInProgress || branchSwitch.isPending}
+                  onDownload={(format) => api.exportConversation(activeId ?? "", lastQuestionId ?? "", format)}
+                />
+              )
+            }
             newConversation={{
               label: t("chat.sessions.new"),
               onClick: () => {
@@ -2402,6 +2437,7 @@ export function ChatClient() {
                     user={turn.user}
                     searchAnswerProfileId={searchAnswerProfileId ?? ""}
                     readOnly={readOnly}
+                    conversationId={activeId}
                     questionActions={
                       <ChatQuestionActions
                         turnId={turn.user.message_id}
@@ -2499,6 +2535,7 @@ export function ChatClient() {
                     columns={liveColumns}
                     liveAttachments={liveTurn.attachments}
                     searchAnswerProfileId={searchAnswerProfileId ?? ""}
+                    conversationId={activeId}
                     testId="chat-live-turn"
                     footer={
                       liveTurn.pending.status === "failed" ? (

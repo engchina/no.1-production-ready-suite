@@ -117,7 +117,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatModelOption } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -4429,6 +4429,18 @@ export const api = {
   getConversation: (id: string, messageId?: string) =>
     request<ConversationDetail>(
       `/api/chat/conversations/${encodeURIComponent(id)}${messageId ? `?message_id=${encodeURIComponent(messageId)}` : ""}`,
+    ),
+  /** 会話を Word か Excel で保存する（`lastQuestionId` は画面に出ている最後の質問。そこまでの分岐だけ。#7302）。 */
+  exportConversation: (id: string, lastQuestionId: string, format: ChatDownloadFormat) =>
+    requestFile(
+      `/api/chat/conversations/${encodeURIComponent(id)}/export?format=${format}&message_id=${encodeURIComponent(lastQuestionId)}`,
+      `chat.${format}`,
+    ),
+  /** 1 つの回答とその質問を Word か Excel で保存する（#7302）。 */
+  exportAnswer: (id: string, answerId: string, format: ChatDownloadFormat) =>
+    requestFile(
+      `/api/chat/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(answerId)}/export?format=${format}`,
+      `chat.${format}`,
     ),
   /** 質問（`messageId`）を通る分岐へ切り替え、会話で最後に使った分岐にする（持ち主だけ。#7236）。 */
   selectConversationBranch: (id: string, messageId: string) =>

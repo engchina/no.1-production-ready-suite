@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 import test_admin_operates_others
@@ -17,6 +18,7 @@ from test_admin_operates_others import _ask as _ask_by_api
 from test_chat_branches import USER, _ask, _open, _retry_first
 
 from app.features.agent import router
+from app.features.agent.confirmation import WITHDRAWN_METADATA_KEY
 from app.features.agent.runtime import AgentRuntimeRepository
 
 # ほかのテストの fixture を使う。
@@ -108,6 +110,44 @@ def test_api_is_for_own_threads_and_ignores_history_days(
     assert client.get(path, headers=alice).json()["data"]["title"] == "棚卸しの相談"
     assert search(login(people.admin_login))["total"] == 0
     assert search(login(people.bob_login))["total"] == 0
+
+
+@pytest.mark.parametrize("rename_first", [True, False])
+def test_renamed_title_survives_withdrawing_the_first_question(
+    people: People, rename_first: bool
+) -> None:
+    """最初の質問を外す前に変えた名前も、外した後に変えた名前も、どこにも同じに出る（#7329）。"""
+    alice = login(people.alice_login)
+    first = _ask_by_api(alice, people.agent_id, "在庫の差を調べる").json()["data"]
+    thread_id = first["thread_id"]
+    second = _ask_by_api(alice, people.agent_id, "出荷の遅れを調べる", thread_id).json()["data"]
+    path = f"/api/threads/{thread_id}"
+
+    def withdraw() -> None:
+        run = router.runtime_repository._runs[first["id"]]
+        run.metadata[WITHDRAWN_METADATA_KEY] = True
+
+    def titles() -> set[str]:
+        """一覧・詳細・検索・書き出し（ファイルの名前）に出る会話名。"""
+        [listed] = client.get("/api/threads", headers=alice).json()["data"]["items"]
+        [found] = client.post("/api/threads/search", headers=alice, json={"query": "出荷"}).json()[
+            "data"
+        ]["items"]
+        detail = client.get(path, headers=alice).json()["data"]
+        assert [run["id"] for run in detail["runs"]] == [second["id"]]
+        export = client.get(f"{path}/export", headers=alice, params={"format": "xlsx"})
+        name = unquote(export.headers["content-disposition"].split("filename*=UTF-8''")[1])
+        return {listed["title"], found["title"], detail["title"], name.removesuffix(".xlsx")}
+
+    if not rename_first:
+        withdraw()
+        # 変えた名前が無ければ、外していない最初の質問。
+        assert titles() == {"出荷の遅れを調べる"}
+    renamed = client.patch(path, headers=alice, json={"title": "棚卸しの相談"}).json()["data"]
+    assert renamed["title"] == "棚卸しの相談"
+    if rename_first:
+        withdraw()
+    assert titles() == {"棚卸しの相談"}
 
 
 @pytest.mark.parametrize("query", ["", "  ", "あ" * 201])

@@ -116,7 +116,7 @@ import type {
   ChatAttachmentSettingsData,
   ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatModelOption } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -2099,7 +2099,11 @@ async function requestDownload(path: string, fallbackName: string): Promise<{ bl
     throw await apiErrorFrom(response);
   }
   const disposition = response.headers.get("content-disposition") ?? "";
-  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName;
+  // 日本語の名前は `filename*`（UTF-8）にだけ入る。
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const fileName = encoded
+    ? decodeURIComponent(encoded)
+    : (/filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName);
   try {
     return { blob: await response.blob(), fileName };
   } catch (cause) {
@@ -2259,6 +2263,18 @@ export const agentApi = {
     request<ThreadData>(
       `/api/threads/${encodeURIComponent(threadId)}${options.runId ? `?run_id=${encodeURIComponent(options.runId)}` : ""}`,
       { signal: options.signal }
+    ),
+  /** 会話を Word か Excel で保存する（`lastRunId` は画面に出ている最後の Run。そこまでの分岐だけ。#7302）。 */
+  exportThread: (threadId: string, lastRunId: string, format: ChatDownloadFormat) =>
+    requestDownload(
+      `/api/threads/${encodeURIComponent(threadId)}/export?format=${format}&run_id=${encodeURIComponent(lastRunId)}`,
+      `chat.${format}`
+    ),
+  /** 1 つの回答とその質問を Word か Excel で保存する（#7302）。 */
+  exportRun: (threadId: string, runId: string, format: ChatDownloadFormat) =>
+    requestDownload(
+      `/api/threads/${encodeURIComponent(threadId)}/runs/${encodeURIComponent(runId)}/export?format=${format}`,
+      `chat.${format}`
     ),
   /** 会話の分岐を選ぶ（会話の持ち主だけ。#7236）。 */
   selectThreadBranch: (threadId: string, runId: string) =>

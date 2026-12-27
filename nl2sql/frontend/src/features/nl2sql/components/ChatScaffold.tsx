@@ -8,6 +8,7 @@ import {
   ApiErrorBanner,
   Button,
   ChatComposer,
+  ChatDownloadMenu,
   ChatGuardrailNotice,
   ChatHistoryList,
   ChatLayout,
@@ -30,7 +31,7 @@ import {
   displayDateTimeFormat,
 } from "@production-ready/ui";
 
-import { isTransportError } from "@/lib/api";
+import { apiDownload, isTransportError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 
@@ -234,6 +235,7 @@ export function Nl2SqlChatLayout({
   conversationTitle,
   targetSelector,
   conversationTitleLoading,
+  download,
   onNewConversation,
   newConversationDisabled,
   autoScroll,
@@ -247,6 +249,8 @@ export function Nl2SqlChatLayout({
   conversationTitle?: string | null;
   targetSelector?: ReactNode;
   conversationTitleLoading?: boolean;
+  /** 会話全体の「ダウンロード」（`Nl2SqlChatDownload`。#7302）。 */
+  download?: ReactNode;
   onNewConversation: () => void;
   newConversationDisabled?: boolean;
   autoScroll: ChatAutoScroll;
@@ -266,6 +270,7 @@ export function Nl2SqlChatLayout({
       conversationTitle={conversationTitle}
       targetSelector={targetSelector}
       conversationTitleLoading={conversationTitleLoading}
+      download={download}
       newConversation={{
         label: t("chat.new"),
         onClick: onNewConversation,
@@ -283,6 +288,27 @@ export function Nl2SqlChatLayout({
     >
       {children}
     </ChatLayout>
+  );
+}
+
+/** 会話か 1 つの回答の「ダウンロード」（Word / Excel。`path` は書き出しの API。#7302）。 */
+export function Nl2SqlChatDownload({
+  scope,
+  path,
+  disabled,
+}: {
+  scope: "conversation" | "answer";
+  path: string;
+  disabled?: boolean;
+}) {
+  return (
+    <ChatDownloadMenu
+      scope={scope}
+      disabled={disabled}
+      onDownload={(format) =>
+        apiDownload(`${path}${path.includes("?") ? "&" : "?"}format=${format}`, `chat.${format}`)
+      }
+    />
   );
 }
 

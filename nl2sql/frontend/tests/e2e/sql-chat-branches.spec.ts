@@ -1,3 +1,4 @@
+import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../../platform/packages/ui/e2e/chat-history-search-scenario";
@@ -23,7 +24,7 @@ const profile = {
   version: 1,
 };
 
-async function setup(page: Page, { owned = true, running = false, checkMs = 0 }: { owned?: boolean; running?: boolean; checkMs?: number } = {}) {
+async function setup(page: Page, { owned = true, running = false, checkMs = 0, attachedTo }: { owned?: boolean; running?: boolean; checkMs?: number; attachedTo?: string } = {}) {
   await mockDatabaseGateReady(page);
   await mockChatModels(page);
   const requirement = await mockChatRequirement(page, { createDelayMs: checkMs });
@@ -37,12 +38,14 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
     const active = running && turn.id === server.turns.at(-1)?.id;
     return withJobProgress({
       job_id: turn.id,
+      conversation_id: "conv-1",
       question: turn.question,
       engine: turn.id === "q-1" ? "enterprise_ai_direct" : "select_ai",
       model_id: turn.id === "q-1" ? "model-b" : "",
       status: active ? "running" : "done",
       created_at: now,
       steps: [],
+      attachments: turn.id === attachedTo ? [{ id: "file-1", file_name: "照合表.csv", file_size_bytes: 10 }] : [],
       previous_branch_id,
       next_branch_id,
       result: active
@@ -235,6 +238,7 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
   await open();
   await expect(turns(page)).toHaveCount(1);
   await expect(edit(page, 0)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
   await page.getByRole("button", { name: "前の質問を表示" }).click();
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
@@ -375,6 +379,38 @@ test("会話の履歴を検索し、別の分岐にある一致を開く（#7301
   await page.getByRole("button", { name: "新しい会話", exact: true }).first().click();
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   await expect(historySearchField(history)).toHaveValue("");
+});
+
+test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const downloads = await mockChatDownloads(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
+  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  await expect(page.getByText("ダウンロードしました", { exact: true })).toBeVisible();
+  const one = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
+  expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
+  // 画面に出ている最後の質問までの分岐だけを書き出す。
+  expect(downloads.requests).toEqual([
+    "/api/nl2sql/chats/conv-1/export?job_id=q-3&format=docx",
+    "/api/nl2sql/chats/conv-1/turns/q-2/export?format=xlsx",
+  ]);
+  downloads.fail = true;
+  await whole.click();
+  await page.getByRole("menuitem", { name: "Excel", exact: true }).click();
+  await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
+  await expect(whole).toBeEnabled();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("SQL の生成中は、会話全体の「ダウンロード」を押せず、生成中の回答には出さない（#7302）", async ({ page }) => {
+  const { open } = await setup(page, { running: true });
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ダウンロード（この回答）" })).toHaveCount(2);
 });
 
 /** 送れなかった質問・確認の途中の質問は、どの入口で移っても、移った先の会話・分岐に付けない（#7309）。 */
@@ -518,6 +554,32 @@ for (const { way, move, shown, back, failedOnly } of MOVES)
       // 書きかけの次の質問は、元の会話の入力欄に残る。
       await expect(composer(page)).toHaveValue("次の質問の書きかけ");
     });
+
+/** 切断するかは、離れる前の会話の添付で決める（#7327。移った先の会話の添付ではない）。 */
+for (const { from, attachedTo, aborts } of [
+  { from: "添付のある会話", attachedTo: "q-1", aborts: true },
+  { from: "添付の無い会話", attachedTo: "other-1", aborts: false },
+])
+  test(`${from}を確認の途中にリンクで離れると、${aborts ? "作成の要求を切断する" : "作られた確認を中止する"} (#7327)`, async ({ page }) => {
+    const { requirement, open } = await setup(page, { checkMs: 1_500, attachedTo });
+    const failed: string[] = [];
+    page.on("requestfailed", (request) => {
+      if (request.url().endsWith("/api/nl2sql/query-sessions")) failed.push(request.url());
+    });
+    await open();
+    // 移った先の会話を先に読んでおく（読み込み中は、添付が無いときと同じになる）。
+    await openFromHistory(page, "別の会話");
+    await expect(turns(page)).toHaveCount(1);
+    await openFromHistory(page, "合成の会話");
+    await expect(turns(page)).toHaveCount(3);
+    await send(page, "続きの質問");
+    await expect.poll(() => requirement.creates.length).toBe(1);
+    await followLink(page, "conv-2");
+    await expect(turns(page).first()).toContainText("別の会話の質問");
+    if (aborts) await expect.poll(() => failed.length).toBe(1);
+    else await expect.poll(() => requirement.cancels).toBe(1);
+    expect([failed.length, requirement.cancels]).toEqual(aborts ? [1, 0] : [0, 1]);
+  });
 
 test("確認の途中でページを読み直してリンクの会話を開いても、確認を持ち込まない (#7309)", async ({ page }) => {
   const { requirement, open } = await setup(page);

@@ -1170,7 +1170,8 @@ class ThreadBranchLinks(BaseModel):
 class ThreadData(BaseModel):
     thread_id: str
     agent_id: str
-    # 会話の名前（一覧の `ThreadSummary.title` と同じ。期間の外の会話は一覧に無い。#7301）。
+    # 会話の名前（一覧の `ThreadSummary.title` と同じ。期間の外の会話の見出しと、書き出しの題名にも
+    # 使う。#7301・#7302）。
     title: str = ""
     # 選んでいる分岐の Run だけ（古い順。#7236）。
     runs: list[RunState] = Field(default_factory=list)
@@ -1438,23 +1439,28 @@ def _is_draft_thread(runs: Sequence[RunState]) -> bool:
     return bool(runs) and _is_draft_run(runs[0])
 
 
-def _thread_title(first: RunState) -> str:
-    """会話の名前。利用者が変えた名前、無ければ最初の質問（`first`）の 1 行目。"""
-    custom = first.metadata.get(THREAD_TITLE_METADATA_KEY)
+def _thread_title(runs: Sequence[RunState]) -> str:
+    """会話の名前（`runs` は「確認をやめる」で外した Run も含む、作成順の会話の Run）。
+
+    利用者が変えた名前（最初の Run に置く。外した後も残す。#7329）、無ければ外していない最初の質問の
+    1 行目。
+    """
+    custom = runs[0].metadata.get(THREAD_TITLE_METADATA_KEY)
     if isinstance(custom, str) and custom.strip():
         return custom.strip()
+    first = next((run for run in runs if not is_withdrawn_run(run)), runs[0])
     return first.goal.strip().splitlines()[0][:THREAD_TITLE_MAX_LENGTH]
 
 
 def _thread_summary(
-    thread_id: str, runs: list[RunState], *, owner_user_uuid: str | None
+    thread_id: str, runs: list[RunState], *, title: str, owner_user_uuid: str | None
 ) -> ThreadSummary:
     """会話の一覧の 1 行（`runs` は作成順。`owner_user_uuid` は会話の持ち主）。"""
     return ThreadSummary(
         thread_id=thread_id,
         agent_id=runs[0].agent_id,
         owner_user_uuid=owner_user_uuid,
-        title=_thread_title(runs[0]),
+        title=title,
         run_count=len(runs),
         last_status=runs[-1].status,
         created_at=runs[0].created_at,
@@ -3493,7 +3499,10 @@ class AgentRuntimeRepository:
             # 「確認をやめる」で外した Run（#1839）は会話に出さない（すべて外れた会話も）。
             visible = [run for run in runs if not is_withdrawn_run(run)]
             if visible:
-                listed.append((_thread_summary(thread_id, visible, owner_user_uuid=owner), visible))
+                summary = _thread_summary(
+                    thread_id, visible, title=_thread_title(runs), owner_user_uuid=owner
+                )
+                listed.append((summary, visible))
         return listed
 
     def search_threads(
@@ -3562,8 +3571,7 @@ class AgentRuntimeRepository:
         return ThreadData(
             thread_id=runs[0].thread_id or "",
             agent_id=runs[0].agent_id,
-            # 分岐を替えても、会話の名前は一覧と同じ（外していない最初の Run から作る）。
-            title=_thread_title(next((run for run in runs if not is_withdrawn_run(run)), runs[0])),
+            title=_thread_title(runs),
             owner_user_uuid=_thread_owner(runs),
             runs=[run.model_copy(deep=True) for run in branch],
             excluded_documents=[
@@ -3614,7 +3622,9 @@ class AgentRuntimeRepository:
             runs[0].metadata[THREAD_TITLE_METADATA_KEY] = title.strip()[:THREAD_TITLE_MAX_LENGTH]
             self._mark_run_changed(runs[0])
             self._persist_locked()
-            return _thread_summary(thread_id, runs, owner_user_uuid=_thread_owner(runs))
+            return _thread_summary(
+                thread_id, runs, title=_thread_title(runs), owner_user_uuid=_thread_owner(runs)
+            )
 
     def restore_thread_documents(
         self,

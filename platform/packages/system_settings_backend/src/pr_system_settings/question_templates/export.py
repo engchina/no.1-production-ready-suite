@@ -7,15 +7,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
 
-from docx import Document
-from docx.enum.style import WD_STYLE_TYPE
-from docx.oxml.ns import qn
-from docx.styles.style import ParagraphStyle
-
 from ..csv_export import CSV_BOM, csv_lines
+from ..docx_document import new_document
 from .records import QuestionTemplate, QuestionTemplateKind, QuestionTemplateProduct
 
-DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
 KIND_NAMES: dict[QuestionTemplateKind, str] = {"shared": "共通", "personal": "個人"}
 PRODUCT_NAMES: dict[QuestionTemplateProduct, str] = {
@@ -23,7 +18,6 @@ PRODUCT_NAMES: dict[QuestionTemplateProduct, str] = {
     "rag": "RAG",
     "nl2sql": "NL2SQL",
 }
-FONT_NAME = "游ゴシック"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,19 +62,7 @@ def templates_csv(rows: Sequence[ExportRow], *, with_owner: bool) -> bytes:
 
 def templates_docx(rows: Sequence[ExportRow]) -> bytes:
     """1 件ごとに、名前（見出し）・説明・種類など・本文の枠を並べる。"""
-    document = Document()
-    for style in document.styles:
-        if isinstance(style, ParagraphStyle) and style.type == WD_STYLE_TYPE.PARAGRAPH:
-            style.font.name = FONT_NAME
-            # 日本語の字は eastAsia の字体で描く（テーマの指定が残ると、そちらが優先される）。
-            fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
-            for theme in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
-                fonts.attrib.pop(qn(f"w:{theme}"), None)
-            fonts.set(qn("w:eastAsia"), FONT_NAME)
-    document.core_properties.title = "質問テンプレート"
-    document.core_properties.author = ""
-    document.core_properties.comments = ""
-    document.add_heading("質問テンプレート", level=0)
+    document = new_document("質問テンプレート")
     if not rows:
         document.add_paragraph("該当するテンプレートはありません。")
     for row in rows:
