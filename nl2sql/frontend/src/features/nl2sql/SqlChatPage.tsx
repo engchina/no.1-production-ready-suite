@@ -415,7 +415,7 @@ export function SqlChatPage() {
     // 分からないので、離れる方に倒す（見ていない分岐に質問を付けない）。
     const stays =
       linkedConversationId === conversationId &&
-      conversation.isSuccess &&
+      Boolean(conversation.data) &&
       (!linkedJobId || turns.some((turn) => turn.job_id === linkedJobId));
     setAppliedLink({ conversationId: linkedConversationId, leaves: !stays });
     if (!stays) setPendingSend(null);

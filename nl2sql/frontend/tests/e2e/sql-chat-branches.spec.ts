@@ -615,3 +615,31 @@ test("やり直しの送信中のリンクは、出している往復なら残�
   await expect(pendingTurn(page)).toHaveCount(0);
   expect(calls.sends).toHaveLength(0);
 });
+
+test("会話の取り直しにも失敗しているとき、今の分岐のリンクを開いても、送れなかった質問を残す (#7309)", async ({ page }) => {
+  const { calls, open } = await setup(page);
+  let down = false;
+  await page.route("**/api/nl2sql/jobs", (route) => (down ? route.fulfill(SEND_FAILED) : route.fallback()));
+  await page.route("**/api/nl2sql/chats/conv-1**", (route) =>
+    down && route.request().method() === "GET" ? route.fulfill(SEND_FAILED) : route.fallback(),
+  );
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  down = true;
+  await send(page, "続きの質問");
+  await confirmChatRequirement(page);
+  const resend = page.getByRole("button", { name: "再送信" });
+  await expect(resend).toBeEnabled();
+  // 取り直しは再試行の後に失敗になる。読めていた往復は出したまま。
+  await expect(page.getByTestId("sql-chat-conversation-error")).toBeVisible({ timeout: 20_000 });
+  await expect(turns(page)).toHaveCount(3);
+  await followLink(page, "conv-1", "q-3");
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(pendingTurn(page)).toContainText("続きの質問");
+  down = false;
+  await page.getByTestId("sql-chat-conversation-error").getByRole("button", { name: "再試行" }).click();
+  await expect(resend).toBeEnabled();
+  await resend.click();
+  await expect(turns(page)).toHaveCount(4);
+  expect(calls.sends[0]).toMatchObject({ question: "続きの質問", previous_job_id: "q-3" });
+});
