@@ -181,7 +181,7 @@ export async function checkAccountTabs(page: MediaPage) {
             const colors = getComputedStyle(probe);
             const active = getComputedStyle(tabs[expected]);
             if (active.borderBottomColor === colors.color && parseFloat(active.borderBottomWidth) > 0 &&
-                others.every((tab) => getComputedStyle(tab).borderBottomColor === colors.backgroundColor) && colors.color !== colors.backgroundColor) return;
+                others.map((tab) => getComputedStyle(tab)).every((other) => other.borderBottomColor === colors.backgroundColor) && colors.color !== colors.backgroundColor) return;
           } finally {
             probe.remove();
           }
