@@ -8,6 +8,7 @@ import { DEFAULT_REQUIRED_LABEL, RequiredBadge } from "./required-badge";
 import { FIELD_ROW_UNEXTENDED_CLASS, type FieldWidth, fieldControlClass, labeledFieldWidthClasses } from "./control-size";
 import { usePlaceholderFit } from "./placeholder-fit";
 import { MessageText } from "./message-text";
+import { useTextareaAutoGrow } from "./use-textarea-auto-grow";
 
 /** 文字数の既定の表示。上限があれば「12 / 1,000」、無ければ「12 文字」。 */
 export function defaultTextareaCount(count: number, maxLength?: number) {
@@ -51,6 +52,12 @@ export type TextareaFieldProps = {
   /** 高さの変更（既定 vertical = 縦だけ伸ばせる。読み取り専用のプレビューなどは none）。 */
   resize?: "vertical" | "none";
   /**
+   * 高さを入力の量に合わせて伸び縮みさせる（既定 false。#7299）。最小は `rows`、上限は
+   * `textareaClassName` の `max-h-*` で、超えたら欄の中でスクロールする。つまみで変えた高さは、欄が空になるまで保つ
+   * （`useTextareaAutoGrow`）。`value` で値を渡す欄だけで使う。
+   */
+  autoGrow?: boolean;
+  /**
    * 文字数を右下に出す。`maxLength` があれば「現在 / 上限」。`true` は既定の表示（`defaultTextareaCount`）、
    * 関数を渡すと翻訳済みの文言にできる。読み上げは補足と同じく欄の説明（aria-describedby）として結び付ける。
    */
@@ -80,6 +87,7 @@ export function TextareaField({
   surface = "default",
   width,
   resize = "vertical",
+  autoGrow = false,
   showCount = false,
   onValueChange,
   onChange,
@@ -104,6 +112,7 @@ export function TextareaField({
       .join(" ") || undefined;
   const widthClasses = labeledFieldWidthClasses(width, widthScope, Boolean(helper || countText || error));
   const placeholderFit = usePlaceholderFit<HTMLTextAreaElement>(ref, props.placeholder, props.title);
+  useTextareaAutoGrow(placeholderFit.node, autoGrow, props.value);
   // 半端な行数（3.5 など。#2008）はネイティブの rows で表せないので、行の高さ（lh）から高さを決める。
   // 入りきらない次の行が半分見え、続きがあることが分かる。rows には切り上げた値を渡す（lh の無い環境の高さ）。
   const fractionalRows = !Number.isInteger(rows);
@@ -126,7 +135,7 @@ export function TextareaField({
         aria-required={(required && requiredAnnouncedByControl) || undefined}
         aria-invalid={Boolean(error)}
         {...props}
-        style={fractionalRows ? ({ ...props.style, "--textarea-rows": rows } as CSSProperties) : props.style}
+        style={fractionalRows || autoGrow ? ({ ...props.style, "--textarea-rows": rows } as CSSProperties) : props.style}
         title={placeholderFit.title}
         data-placeholder-clipped={placeholderFit.clipped || undefined}
         aria-describedby={describedBy}
