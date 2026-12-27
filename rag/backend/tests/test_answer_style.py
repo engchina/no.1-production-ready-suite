@@ -20,7 +20,7 @@ from pr_system_settings.answer_style.records import (
 from pr_system_settings.answer_style.updater import StyleQuestion, SummarizedStyle
 
 from app.api.routes import chat as chat_route
-from app.clients.oracle import StoredConversation, StoredMessage
+from app.clients.oracle import OracleClient, StoredConversation, StoredMessage
 from app.config import get_settings
 from app.rag import answer_style
 from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
@@ -209,6 +209,31 @@ async def test_material_is_only_the_own_questions_without_personal_documents(
         reset_audit_request_context(token)
     assert [item.text for item in found] == ["own 質問 1", "own 質問 2"]
     assert oracle.updated_since == [NOW]
+
+
+async def test_a_deleted_conversation_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """論理削除した会話（D-7300）は、一覧でもメッセージでも SQL の条件で外れる。"""
+    statements: list[str] = []
+    row = {
+        "conversation_id": "own",
+        "search_answer_profile_id": "p",
+        "user_id_hash": "hash-a",
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+
+    async def fetch(_self: Any, sql: str, _binds: Any = None) -> list[dict[str, Any]]:
+        statements.append(sql)
+        return [row] if len(statements) == 1 else []
+
+    monkeypatch.setattr(OracleClient, "_fetch_all", fetch)
+    token = set_audit_request_context(AuditRequestContext(user_id_hash="hash-a", user_uuid="a"))
+    try:
+        assert await answer_style.own_chat_questions(NOW) == []
+    finally:
+        reset_audit_request_context(token)
+    assert ["rag_messages" in sql for sql in statements] == [False, True]
+    assert all("c.deleted_at IS NULL" in sql for sql in statements)
 
 
 async def test_background_update_reads_as_the_user_and_saves_the_profile(
