@@ -37,6 +37,7 @@ function Harness({
   caption,
   embedded,
   target,
+  download,
 }: {
   onNew?: () => void;
   title?: string | null;
@@ -45,12 +46,14 @@ function Harness({
   caption?: string | null;
   embedded?: boolean;
   target?: string;
+  download?: string;
 }) {
   const [inlineOpen, setInlineOpen] = useState(false);
   const history = useChatHistoryPanel({ inlineOpen, onInlineOpenChange: setInlineOpen });
   return (
     <ChatLayout
       history={history}
+      download={download}
       historyTitle="会話の履歴"
       historyCloseLabel="会話の履歴を閉じる"
       historyCaption={caption}
@@ -252,4 +255,11 @@ it("対象の選択は会話名と新しい会話と同じツールバーに置�
   expect(toolbar.textContent).toContain("新しい会話");
   expect(target.closest("[data-chat-target-selector]")).not.toBeNull();
   expect(target.closest('[role="log"]')).toBeNull();
+});
+
+it("「ダウンロード」と並んで文言を隠すときも、フォーカスで「新しい会話」の名前を出す（#7303）", () => {
+  act(() => root.render(<Harness download="ダウンロード" />));
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="新しい会話"]')!;
+  act(() => button.focus());
+  expect(document.body.querySelector('[role="tooltip"]:not([hidden])')?.textContent).toBe("新しい会話");
 });
