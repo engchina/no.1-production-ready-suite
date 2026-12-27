@@ -183,7 +183,7 @@ export function useChatRequirementFlow({
     // AI の処理中でも待たない（#2303）。作成の応答はこの送信のものでなくなり、届いたらサーバーで中止する
     // （上の検査の effect）。送っている回答は中断し、その応答・失敗は出さない。
     abandon(check.request.client_job_id);
-    controller.abortAnswer();
+    controller.abortAction();
     resetCheck();
     // 開いている確認はサーバーで中止してから、確認を使わずに作る（会話には「確認せずに…」を残す。#1839）。
     if (isSessionOpen(session)) void cancelQuerySession(session.id).catch(() => undefined);
@@ -206,6 +206,8 @@ export function useChatRequirementFlow({
   const discard = () => {
     if (!check) return;
     abandon(check.request.client_job_id);
+    // 待っている答え・反映の応答を、次の確認に出さない（#7309）。
+    controller.abortAction();
     if (isSessionOpen(session)) void cancelQuerySession(session.id).catch(() => undefined);
     resetCheck();
     setCheck(null);

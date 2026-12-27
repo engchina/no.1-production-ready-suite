@@ -149,10 +149,10 @@ export interface RequirementSessionController {
   /** 開いている session をサーバーで中止する。中止できた（または開いていない）ら true。 */
   cancelSession: () => Promise<boolean>;
   /**
-   * 送っている回答（AI の再検査を待っている要求）を取りやめる。応答は待たずに捨て、失敗も出さない
-   * （チャットの「確認せずに SQL を生成」で、再検査を待たずに SQL の生成へ進むとき）。
+   * 応答を待っている操作（回答・反映・中止）を取りやめる。応答は待たずに捨て、失敗も出さない（チャットで、
+   * 「確認せずに SQL を生成」で再検査を待たずに進むとき・会話を離れるとき）。
    */
-  abortAnswer: () => void;
+  abortAction: () => void;
   /** 回答・反映・中止のどれかが要件確認を進められる状態か（SELECT / FROM が明確で、直している途中でない）。 */
   showApply: boolean;
   unresolvedCount: number;
@@ -184,8 +184,8 @@ export function useRequirementSession(
   }, []);
   const [busyAction, setBusyAction] = useState<RequirementBusyAction>(initialBusy);
   const mountedRef = useRef(false);
-  // 送っている回答の要求（取りやめるときに中断する）。
-  const answerAbortRef = useRef<AbortController | null>(null);
+  // 応答を待っている操作（回答・反映・中止）。取りやめたら、その応答・失敗を出さない。
+  const actionAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -252,13 +252,26 @@ export function useRequirementSession(
     changeFreeText(otherText);
   };
 
-  const reloadAfterConflict = async (cause: unknown, current: QuerySession) => {
+  const reloadAfterConflict = async (cause: unknown, current: QuerySession, signal: AbortSignal) => {
     if (!(cause instanceof QuerySessionVersionConflictError)) return;
-    try {
-      setSession(await getQuerySession(current.id));
-    } catch {
-      if (cause.session) setSession(cause.session);
-    }
+    const latest = await getQuerySession(current.id).catch(() => cause.session);
+    if (latest && !signal.aborted) setSession(latest);
+  };
+
+  const beginAction = (action: RequirementBusyAction) => {
+    const abort = new AbortController();
+    actionAbortRef.current = abort;
+    setBusyAction(action);
+    setError("");
+    return abort;
+  };
+  const endAction = (abort: AbortController) => {
+    // 取りやめた操作は、始めた次の操作の状態を消さない。
+    if (actionAbortRef.current !== abort) return;
+    actionAbortRef.current = null;
+    if (!mountedRef.current) return;
+    setBusyAction("");
+    setAnsweringCandidateId("");
   };
 
   const sendAnswer = async (
@@ -266,10 +279,7 @@ export function useRequirementSession(
     answer: { selected_candidate_ids: string[]; free_text: string }
   ) => {
     if (!session || busyAction) return;
-    const abort = new AbortController();
-    answerAbortRef.current = abort;
-    setBusyAction("answer");
-    setError("");
+    const abort = beginAction("answer");
     try {
       const updated = await answerQuerySessionClarification(
         session.id,
@@ -286,20 +296,18 @@ export function useRequirementSession(
     } catch (cause) {
       // 取りやめた回答（確認せずに SQL の生成へ進んだ）の失敗は出さない。
       if (abort.signal.aborted) return;
-      await reloadAfterConflict(cause, session);
-      reportFailure("answer", cause);
+      await reloadAfterConflict(cause, session, abort.signal);
+      if (!abort.signal.aborted) reportFailure("answer", cause);
     } finally {
-      if (answerAbortRef.current === abort) answerAbortRef.current = null;
-      if (mountedRef.current) {
-        setBusyAction("");
-        setAnsweringCandidateId("");
-      }
+      endAction(abort);
     }
   };
 
-  const abortAnswer = () => {
-    answerAbortRef.current?.abort();
-    answerAbortRef.current = null;
+  const abortAction = () => {
+    const abort = actionAbortRef.current;
+    if (!abort) return;
+    abort.abort();
+    endAction(abort);
   };
 
   const submitAnswer = async () => {
@@ -331,14 +339,14 @@ export function useRequirementSession(
     if (!session || busyAction) return null;
     // 反映済み（session は閉じた）で画面への反映だけが失敗したときは、API を呼び直さない。
     if (!session.requirement_applied_at && !state?.can_apply) return null;
-    setBusyAction("apply");
-    setError("");
+    const abort = beginAction("apply");
     try {
       const applied = session.requirement_applied_at
         ? session
         : await applyQuerySessionRequirement(session.id, {
             base_version: session.current_intent_version ?? 1,
           });
+      if (abort.signal.aborted) return null;
       if (applied !== session) {
         // 状態の表示は反映前のまま保つ（閉じた session の state は使わない）。
         // 閉じた session は画面を離れても中止しない（status を反映後の値にする）。
@@ -355,27 +363,27 @@ export function useRequirementSession(
       }
       return applied;
     } catch (cause) {
-      await reloadAfterConflict(cause, session);
-      reportFailure("apply", cause);
+      if (abort.signal.aborted) return null;
+      await reloadAfterConflict(cause, session, abort.signal);
+      if (!abort.signal.aborted) reportFailure("apply", cause);
       return null;
     } finally {
-      if (mountedRef.current) setBusyAction("");
+      endAction(abort);
     }
   };
 
   const cancelSession = async (): Promise<boolean> => {
     if (busyAction) return false;
     if (!isSessionOpen(session)) return true;
-    setBusyAction("cancel");
-    setError("");
+    const abort = beginAction("cancel");
     try {
       await cancelQuerySession(session.id);
-      return true;
+      return !abort.signal.aborted;
     } catch (cause) {
-      reportFailure("cancel", cause);
+      if (!abort.signal.aborted) reportFailure("cancel", cause);
       return false;
     } finally {
-      if (mountedRef.current) setBusyAction("");
+      endAction(abort);
     }
   };
 
@@ -412,7 +420,7 @@ export function useRequirementSession(
     submitCorrection,
     applyRequirement,
     cancelSession,
-    abortAnswer,
+    abortAction,
     showApply: Boolean(state?.can_apply) && !correctingItem,
     unresolvedCount,
     answeredCount: state?.answered_count ?? 0,
