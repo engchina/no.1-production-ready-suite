@@ -16,7 +16,7 @@ const listeners = new Set<() => void>();
 function stubViewport() {
   vi.stubGlobal("matchMedia", (query: string) => ({
     get matches() {
-      return wide;
+      return wide && !query.includes("pointer: coarse");
     },
     media: query,
     addEventListener: (_: string, listener: () => void) => listeners.add(listener),
