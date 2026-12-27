@@ -428,6 +428,7 @@ async def test_append_message_binds_clarification_json(
 
     monkeypatch.setattr(client, "_run_transaction", run_transaction)
     monkeypatch.setattr(oracle_module, "_select_conversation", lambda *_: object())
+    monkeypatch.setattr(FakeOracleCursor, "rowcount", 1, raising=False)
     clarification = {
         "outcome": "answered",
         "entries": [{"prompt": "権限の付与先は？", "selected": ["グループ"], "other_text": ""}],
@@ -460,6 +461,7 @@ async def test_append_message_binds_file_scope_json(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(client, "_run_transaction", run_transaction)
     monkeypatch.setattr(oracle_module, "_select_conversation", lambda *_: object())
+    monkeypatch.setattr(FakeOracleCursor, "rowcount", 1, raising=False)
     scope = {"method": "only", "selected": ["合成 A.md"], "excluded_count": 2}
 
     def message(

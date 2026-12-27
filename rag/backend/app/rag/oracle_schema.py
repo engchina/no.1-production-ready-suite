@@ -1678,6 +1678,13 @@ END;
             sql=personal_documents_migration_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261227_7300_conversation_deleted_at",
+            table_name="rag_conversations",
+            sql=conversation_deleted_at_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2594,6 +2601,22 @@ def chat_branches_migration_sql() -> str:
         for table, column, data_type in columns
     )
     return f"DECLARE\n    v_count NUMBER;\nBEGIN\n{steps}\nEND;\n/"
+
+
+def conversation_deleted_at_migration_sql() -> str:
+    """会話を利用者が削除した時刻の列を無ければ足す（D-7300）。NULL は削除していない会話。"""
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CONVERSATIONS' AND column_name = 'DELETED_AT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_conversations ADD '
+            || '(deleted_at TIMESTAMP WITH TIME ZONE)';
+    END IF;
+END;
+/"""
 
 
 def drop_answer_review_state_migration_sql() -> str:

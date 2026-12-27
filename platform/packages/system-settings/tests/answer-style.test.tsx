@@ -217,8 +217,22 @@ it("スイッチと一緒に直している間に内容が変わっていたら�
   await type("例を添える");
   api.setEnabled.mockResolvedValue(style({ enabled: true, text: "別の画面の内容", version: 3 }));
   await click(button("保存"));
+  // もう一度押しても送らない。読み込み直すまで競合のまま。
+  await click(button("保存"));
   expect(api.save).not.toHaveBeenCalled();
   expect(host.textContent).toContain("プロファイルを保存していません");
+  expect(button("最新の内容を読み込む")).toBeDefined();
+});
+
+it("スイッチと一緒の「自動に戻す」も、内容が変わっていたら送らない", async () => {
+  const api = memoryApi(style({ enabled: true, text: "短く書く", edited: true }));
+  await render(<AnswerStylePanel api={api} />);
+  await click(button("自動に戻す"));
+  await click(toggle());
+  api.setEnabled.mockResolvedValue(style({ text: "別の画面の内容", edited: true, version: 3 }));
+  await click(button("保存"));
+  await click(button("保存"));
+  expect(api.resumeAuto).not.toHaveBeenCalled();
 });
 
 it("オンにした後で本文の保存に失敗しても、オフに戻して保存できる", async () => {

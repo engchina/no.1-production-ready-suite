@@ -100,7 +100,7 @@
     },
     {
       "name": "conversations",
-      "sha256": "528aa23f507a12a29b752f7e2e0b9c0ad26270f70f82517b5da7ee601620afd3",
+      "sha256": "150704bb6c7a3da95fa0f43d6cbd39bda4918eb5cb0fad7173537eeb231983c7",
       "statement_count": 3,
       "table_name": "rag_conversations"
     },
@@ -279,7 +279,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "8f8fbc48126e4a746f46b756403c593f5eb81fa038c7efe49e02362a342c88a5",
+  "sha256": "02091f95a85099190fd641888b1e93964f544026fc5dd2e5b5fa4ba95469ef42",
   "statement_count": 170,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

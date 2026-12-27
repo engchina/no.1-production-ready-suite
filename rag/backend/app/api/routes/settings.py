@@ -690,6 +690,8 @@ async def update_answer_record_settings(
         try:
             oracle = OracleClient()
             await oracle.purge_answer_records(payload.retention_days)
+            # 利用者が削除した会話の記録も同じ日数で消す（D-7300）。
+            await oracle.purge_deleted_conversations(payload.retention_days)
             # 実行履歴（#1890）も回答の記録と同じ保持日数で消す。
             await RunHistoryStore(oracle).purge_runs(payload.retention_days)
         except Exception as exc:  # 次の回答保存時にも削除するため、設定保存は止めない。

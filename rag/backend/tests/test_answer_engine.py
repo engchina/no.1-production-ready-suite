@@ -1090,6 +1090,7 @@ class SavingOracle(FakeOracle):
         super().__init__()
         self.saved: list[dict[str, Any]] = []
         self.purged: list[int] = []
+        self.purged_conversations: list[int] = []
         self.fail = fail
 
     async def save_answer_record(self, record: dict[str, Any]) -> None:
@@ -1099,6 +1100,10 @@ class SavingOracle(FakeOracle):
 
     async def purge_answer_records(self, retention_days: int) -> int:
         self.purged.append(retention_days)
+        return 0
+
+    async def purge_deleted_conversations(self, retention_days: int) -> int:
+        self.purged_conversations.append(retention_days)
         return 0
 
 
@@ -1163,6 +1168,7 @@ async def test_answer_record_is_saved_per_surface(monkeypatch: pytest.MonkeyPatc
         }
     assert second["surface"] == "chat"
     assert oracle.purged == [90, 90]  # 保持日数を決めたときは保存のたびに期限切れを削除する
+    assert oracle.purged_conversations == [90, 90]  # 利用者が削除した会話も同じ日数（D-7300）
 
 
 async def test_answer_record_purge_skipped_when_retention_unlimited(
@@ -1185,7 +1191,7 @@ async def test_answer_record_purge_skipped_when_retention_unlimited(
     await pipeline.run(SearchRequest(query="受注の登録方法は？"), trace_id="trace-1")
 
     assert len(oracle.saved) == 1
-    assert oracle.purged == []
+    assert oracle.purged == [] and oracle.purged_conversations == []
 
 
 async def test_answer_record_save_failure_still_returns_answer(
@@ -1290,6 +1296,9 @@ class SavingQueryOracle(QueryRecordingOracle):
         self.saved.append(dict(record))
 
     async def purge_answer_records(self, retention_days: int) -> int:
+        return 0
+
+    async def purge_deleted_conversations(self, retention_days: int) -> int:
         return 0
 
 

@@ -53,7 +53,7 @@ OWNER_PREDICATE = "r.user_id_hash = :run_owner_user_id_hash"
 # 持ち主の会話で他の人（system_admin）が実行した行（#1954）。
 OWNER_CONVERSATION_PREDICATE = (
     "r.conversation_id IN (SELECT oc.conversation_id FROM rag_conversations oc"
-    " WHERE oc.user_id_hash = :run_owner_user_id_hash"
+    " WHERE oc.user_id_hash = :run_owner_user_id_hash AND oc.deleted_at IS NULL"
 )
 MINE_PREDICATE = "r.user_id_hash = :run_executor_user_id_hash"
 OTHERS_PREDICATE = "(r.user_id_hash <> :run_executor_user_id_hash OR r.user_id_hash IS NULL)"
@@ -214,6 +214,9 @@ async def test_pipeline_records_search_answer_and_blocked_runs(monkeypatch: Monk
             return None
 
         async def purge_answer_records(self, retention_days: int) -> int:
+            return 0
+
+        async def purge_deleted_conversations(self, retention_days: int) -> int:
             return 0
 
     store = RecordingStore()
@@ -976,6 +979,9 @@ class _AnswerOracle(FakeOracle):
         return None
 
     async def purge_answer_records(self, retention_days: int) -> int:
+        return 0
+
+    async def purge_deleted_conversations(self, retention_days: int) -> int:
         return 0
 
 

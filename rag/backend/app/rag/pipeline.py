@@ -1247,6 +1247,10 @@ class RagPipeline:
                 await self._oracle.purge_answer_records(
                     self._settings.rag_answer_record_retention_days
                 )
+                # 利用者が削除した会話の記録も同じ日数で消す（D-7300）。
+                await self._oracle.purge_deleted_conversations(
+                    self._settings.rag_answer_record_retention_days
+                )
             except Exception as exc:  # 期限切れの記録の削除は補助。保存の成否に含めない。
                 logger.warning(
                     "answer record purge failed",

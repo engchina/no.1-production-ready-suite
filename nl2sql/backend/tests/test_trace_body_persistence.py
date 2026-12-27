@@ -173,22 +173,13 @@ def test_delete_releases_only_missing_primary_owners_in_the_same_transaction(
     assert conn.events[-1] == "commit"
 
 
-def test_db_admin_chat_cascade_releases_turns_after_actual_delete(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_db_admin_chat_delete_keeps_turns_and_their_bodies() -> None:
+    """D-7300: 会話に削除の印を付けるだけで、ターンと記録本文の所属は消さない。"""
     conn = Connection()
-    released: list[BodyOwner] = []
-
-    def release(cursor: Any, owners: Any) -> None:
-        assert cursor is conn
-        assert "DELETE FROM NL2SQL_DB_ADMIN_CHATS" in conn.sql[0][0]
-        assert "NL2SQL_DB_ADMIN_CHAT_TURNS" in conn.sql[-1][0]
-        assert "commit" not in conn.events
-        released.extend(owners)
-
-    monkeypatch.setattr(trace_bodies, "release_body_owners", release)
     assert DbAdminChatStore(conn.connect).delete_conversation("conversation-a")
-    assert released == [BodyOwner("nl2sql", "db_admin_turn", "removed-a")]
+    ((statement, _binds),) = conn.sql
+    assert statement.startswith("UPDATE NL2SQL_DB_ADMIN_CHATS SET DELETED_AT = SYSTIMESTAMP")
+    assert conn.events == ["sql", "commit"]
 
 
 @pytest.mark.parametrize("update", [False, True])

@@ -2,6 +2,7 @@
 
 見え方は「AI 活用」と同じ（#3244）: system_admin は他の利用者の会話を見て削除できるが、続きの質問・
 実行・SQL の置き換え・エラーの分析・名前の変更は持ち主だけ（403）。
+削除した会話は本人・管理者とも 404 で、行は残る（決定 D-7300）。
 
 LLM（OCI Enterprise AI）と Oracle は決定論のスタブで置き換える（memory の保存先）。表・列の名前は
 合成のもの。route の関数は画面の request の代わりに principal だけを持つ値で呼ぶ。
@@ -463,6 +464,63 @@ def test_rename_and_delete_conversation(
     assert gone.value.status_code == 404
     listed = router.list_db_admin_chats(_http(ALICE), PAGE).data
     assert listed is not None and listed.total == 0
+
+
+@pytest.mark.parametrize("viewer", [ALICE, ADMIN])
+def test_deleted_conversation_is_gone_everywhere_but_kept_as_a_record(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi], viewer: Any
+) -> None:
+    """D-7300: 削除した会話は、どの操作でも本人・管理者とも 404。会話とターンは残る。"""
+    service, adapter, ai = setup
+    ai.responses.append(_answer("SELECT 1 FROM DUAL"))
+    sent = _send(ALICE, "版")
+    chat, turn = sent.conversation.id, sent.turn.turn_id
+    router.delete_db_admin_chat(chat, _http(ALICE))
+
+    calls: list[Callable[[], object]] = [
+        lambda: router.get_db_admin_chat(chat, _http(viewer)),
+        lambda: router.rename_db_admin_chat(chat, SqlChatUpdateRequest(title="x"), _http(viewer)),
+        lambda: router.delete_db_admin_chat(chat, _http(viewer)),
+        lambda: router.db_admin_chat_execute(
+            DbAdminChatTurnExecuteRequest(conversation_id=chat, turn_id=turn, statement_index=1),
+            _http(viewer),
+        ),
+        lambda: _send(viewer, "続き", conversation_id=chat),
+        # 会話の ID を空にした最初の質問の送り直しも、同じ ID の会話を作り直さない。
+        lambda: _send(viewer, "版", turn_id=chat),
+    ]
+    for call in calls:
+        with pytest.raises(HTTPException) as gone:
+            call()
+        assert gone.value.status_code == 404
+    # 生成も実行もしない（生成は最初の 1 回だけ）。
+    assert adapter.select_calls == [] and adapter.statement_calls == []
+    assert len(ai.calls) == 1
+    listed = router.list_db_admin_chats(_http(viewer), PAGE).data
+    assert listed is not None and listed.total == 0 and listed.items == []
+
+    # 記録は残る。
+    assert [item.question for item in service._db_admin_chat_store.list_turns(chat)] == ["版"]
+
+
+def test_deleting_while_sql_is_generated_discards_the_turn(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-7300: SQL を作っている間に削除した会話には、ターンを足さず 404 にする。"""
+    service, _adapter, ai = setup
+    ai.responses.extend([_answer("SELECT 1 FROM DUAL"), _answer("SELECT 2 FROM DUAL")])
+    chat = _send(ALICE, "版").conversation.id
+    generate = service.generate_db_admin_chat_sql
+
+    def delete_then_generate(*args: Any, **kwargs: Any) -> Any:
+        service.delete_db_admin_chat(chat, actor="alice", all_users=False)
+        return generate(*args, **kwargs)
+
+    monkeypatch.setattr(service, "generate_db_admin_chat_sql", delete_then_generate)
+    with pytest.raises(HTTPException) as gone:
+        _send(ALICE, "続き", conversation_id=chat)
+    assert gone.value.status_code == 404
+    assert len(service._db_admin_chat_store.list_turns(chat)) == 1
 
 
 def test_conversation_turn_limit(

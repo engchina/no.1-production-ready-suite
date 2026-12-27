@@ -18799,7 +18799,7 @@ class Nl2SqlService:
         return renamed
 
     def delete_db_admin_chat(self, conversation_id: str, *, actor: str, all_users: bool) -> None:
-        """会話とターンを消す（実行の監査の表は消さない）。"""
+        """会話を利用者から見えなくする（会話とターンは記録として DB に残す。D-7300）。"""
 
         self._require_db_admin_chat_permission()
         self._db_admin_chat_conversation(conversation_id, actor=actor, all_users=all_users)
@@ -18844,8 +18844,8 @@ class Nl2SqlService:
                 return DbAdminChatSendData(conversation=conversation, turn=sent)
             if len(turns) >= DB_ADMIN_CHAT_TURN_LIMIT:
                 raise DbAdminChatConversationFullError(conversation_id)
-        elif conversation_id != turn_id:
-            # 消した会話への続きの質問。
+        elif conversation_id != turn_id or store.is_deleted(conversation_id):
+            # 消した会話への続きの質問と、最初の質問の送り直し。
             raise LookupError(conversation_id)
         owner = conversation.actor_user_uuid if conversation is not None else actor
         history = [

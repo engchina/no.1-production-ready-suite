@@ -72,7 +72,8 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
   const [draft, setDraft] = useState<Draft>({});
   const [textError, setTextError] = useState<string>();
   // 編集を始めたときの内容。編集の間に読み直しても、送る版と比べる相手を変えない（相手の変更を上書きしない）。
-  const [base, setBase] = useState<AnswerStyleData>();
+  // stale は、その間に本文が別の操作で変わったこと（読み込み直すまで、本文と「自動に戻す」を送らない）。
+  const [base, setBase] = useState<AnswerStyleData & { stale?: boolean }>();
   const data = base ?? query.data;
   const enabled = draft.enabled ?? data?.enabled ?? false;
   const text = draft.text ?? data?.text ?? "";
@@ -86,15 +87,15 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
   const save = useMutation({
     mutationFn: async () => {
       let next = data!;
+      let stale = base?.stale ?? false;
       if (enabled !== next.enabled) {
         next = await api.setEnabled(enabled);
         applied(next);
         // 本文の保存が失敗しても、スイッチは保存した値と比べる（オフに戻す操作を送り漏らさない）。
-        // 本文が変わっていたら、版は古いまま残して競合にする。
-        const changed = next.text !== data!.text;
-        setBase({ ...data!, enabled: next.enabled, version: changed ? data!.version : next.version });
-        if ((textDirty || draft.auto) && changed) throw CONFLICT;
+        stale ||= next.text !== data!.text;
+        setBase({ ...data!, enabled: next.enabled, version: next.version, stale });
       }
+      if (stale && (textDirty || draft.auto)) throw CONFLICT;
       if (draft.auto) next = await api.resumeAuto();
       else if (textDirty) next = await api.save({ text: text.trim(), version: next.version });
       return next;
