@@ -58,7 +58,8 @@ class SourceNames:
         ファイルの名前を書いた行は、だれにも残さない。
         """
         for name in sorted(self.readable, key=len, reverse=True):
-            line = line.replace(name, " ")
+            # 知らないファイルの名前の一部（「最新規程.pdf」の「新規程.pdf」）は除かない。
+            line = re.sub(rf"(?<!\w){re.escape(name)}", " ", line)
         return not self.withheld and not _DOCUMENT_FILE.search(line)
 
 

@@ -22,6 +22,7 @@ def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
         ("出典：受注の表（APP.ITEMS）", True),
         ("根拠：知らない資料.pdf p.3", False),
         ("根拠：新規程.pdf、知らない資料.docx", False),
+        ("根拠：最新規程.pdf p.3", False),
     ],
 )
 def test_source_without_a_record_is_kept_only_for_a_reader_of_every_document(
