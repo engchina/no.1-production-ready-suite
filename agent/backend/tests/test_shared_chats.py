@@ -341,15 +341,19 @@ def test_a_source_after_a_sentence_is_removed_alone(world: _World) -> None:
     _with_evidence(world)
     answer = (
         "- 期限は 30 日です。（出典：記録の無い資料.pdf p.3）\n"
+        "- 期間は 7 日です（出典：記録の無い資料(案).pdf p.3）。\n"
+        "- 回数：2 回（出典：記録の無い資料.pdf p.1）\n"
+        "- （出典：記録の無い資料.pdf p.1）\n"
         f"- 上限は 5 件です。（出典：{READABLE}.pdf p.1）"
     )
     world.run("run-2", "続きの質問", answer=answer, thread_parent_run_id="run-1")
     world.share("run-2")
     text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
-    assert text == "- 期限は 30 日です。\n- 上限は 5 件です。"
+    kept = "- 期限は 30 日です。\n- 期間は 7 日です。\n- 回数：2 回\n- 上限は 5 件です。"
+    assert text == kept
     world.rag.unreadable_documents = set()
     text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
-    assert text == f"- 期限は 30 日です。\n- 上限は 5 件です。（出典：{READABLE}.pdf p.1）"
+    assert text == f"{kept}（出典：{READABLE}.pdf p.1）"
 
 
 def test_lines_that_are_not_document_sources_stay(world: _World) -> None:

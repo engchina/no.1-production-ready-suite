@@ -16,8 +16,9 @@ from functools import cached_property
 WITHHELD_SOURCE = "（権限の無い根拠）"
 # 資料のファイルの名前だけ（スキーマ名の付いた表「APP.ITEMS」は含めない）。
 # RAG が受け付ける形式の全部を含むことは、RAG のテストで確かめる。
+# 名前の無い拡張子（「.pdf、.docx」）と、項目の番号（「1.CSV出力」）は、ファイルの名前としない。
 _DOCUMENT_FILE = re.compile(
-    r"\.(?:pdf|doc[xm]?|xls[xm]?|ppt[xm]?|od[tsp]|rtf|md|markdown|txt|html?|csv|tsv|json|xml|eml|msg"
+    r"(?<!^)(?<![\s、・,(/「`])(?<!^\d)(?<!^\d\d)\.(?:pdf|doc[xm]?|xls[xm]?|ppt[xm]?|od[tsp]|rtf|md|markdown|txt|html?|csv|tsv|json|xml|eml|msg"
     r"|jpe?g|png|gif|webp|bmp|tiff?)(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
@@ -113,7 +114,8 @@ class SourceNames:
     def mask_row(self, line: str) -> str:
         """表の行の名前を伏せる。行と値のセルは残す（欠けた表を、完全な表と読ませない）。
 
-        会話の根拠に無いファイルの名前があるセルは、そのセルだけを伏せる。
+        会話の根拠に無いファイルの名前があるセルは、そのセルだけを伏せる。名前の始まりが分からない
+        （「詳細は規程.pdf」）セルも、別のファイルの名前かもしれないので伏せる。
         """
         return _CELL.sub(
             lambda match: (
@@ -133,7 +135,7 @@ class SourceNames:
         return not self.withheld and not self._names_unknown_file(line)
 
     def _names_unknown_file(self, text: str) -> bool:
-        return _DOCUMENT_FILE.search(self._whole.sub(" ", _fold(text)[0])) is not None
+        return _DOCUMENT_FILE.search(self._whole.sub(" ", _fold(text.strip())[0])) is not None
 
 
 def without_sections(text: str, titles: Collection[str]) -> str:

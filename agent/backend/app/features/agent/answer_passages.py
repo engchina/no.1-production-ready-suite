@@ -150,6 +150,11 @@ _LABEL_HEADING = re.compile(r"(?P<title>[^。！？!?\n:：]{1,30})[:：]")
 # ラベルの「：」の直前の注記の括弧（「補足（資料の注記。同シート A1:A2）：」。#1455）。
 _LABEL_NOTE = re.compile(r"[（(](?P<note>[^（）()\n]{1,60})[）)](?=\s*[:：]\s*$)")
 
+# ラベルを付けた括弧（ファイルの名前の「規程(案).pdf」の括弧まで）。
+_LABELED_NOTE = re.compile(
+    rf"[（(]\s*{_v('citation_labels')}\s*[:：](?:[^（）()\n]|[（(][^（）()\n]*[）)])*[）)]"
+)
+_WORD = re.compile(r"\w")
 _CITATION_LABEL = re.compile(
     rf"[（(【〔\[]?\s*{_v('citation_labels')}\s*[:：]\s*(?P<rest>.+?)\s*[）)】〕\]]?",
     re.IGNORECASE,
@@ -891,6 +896,12 @@ def is_citation(text: str) -> bool:
     if _FILE_LINE.fullmatch(value) and not _is_sentence(value):
         return True
     return _is_reference_only(value) or _is_document_location(value) or _is_document_section(value)
+
+
+def citation_notes(text: str) -> list[tuple[int, int]]:
+    """文の中の、出典のラベルを付けた括弧の範囲（「5 件（出典：…）。」。括弧だけの段落は除く）。"""
+    outside = _strip_bullet(_LABELED_NOTE.sub("", text))
+    return [match.span() for match in _LABELED_NOTE.finditer(text)] if _WORD.search(outside) else []
 
 
 def is_question(text: str) -> bool:

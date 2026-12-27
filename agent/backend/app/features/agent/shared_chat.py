@@ -19,7 +19,12 @@ from app.features.agent.answer_evidence import (
     NON_RAG_DOCUMENT_PREFIXES,
 )
 from app.features.agent.answer_passage_vocabulary import vocabulary
-from app.features.agent.answer_passages import KIND_CITATION, non_claim_passages, passage_spans
+from app.features.agent.answer_passages import (
+    KIND_CITATION,
+    citation_notes,
+    non_claim_passages,
+    passage_spans,
+)
 from app.features.agent.evidence_access import document_ids_in_content, withhold_evidence_items
 from app.features.agent.run_evidence import run_evidence
 from app.features.agent.runtime import (
@@ -206,11 +211,9 @@ def _without_hidden_sources(
         str(line) for line in evidence.get("citation_lines") or []
     }
 
-    def shown(passage: str) -> bool:
-        if passage not in sources:
-            return True
+    def shown(source: str, passage: str) -> bool:
         chunks = bound.get(passage)
-        return not chunks & hidden_chunks if chunks else names.keeps_unrecorded_source(passage)
+        return not chunks & hidden_chunks if chunks else names.keeps_unrecorded_source(source)
 
     kept: list[str] = []
     for line in text.split("\n"):
@@ -219,8 +222,12 @@ def _without_hidden_sources(
             continue
         rest = line
         for start, end, passage in reversed(passage_spans(line)):
-            if not shown(passage):
-                rest = rest[:start] + rest[end:]
+            # 文の中の出典の括弧は、括弧だけを除く。
+            notes = citation_notes(passage)
+            whole = [(0, end - start)] if passage in sources else []
+            for first, last in reversed(notes or whole):
+                if not shown(passage[first:last], passage):
+                    rest = rest[: start + first] + rest[start + last :]
         if rest == line or rest.strip():
             kept.append(rest if rest == line else rest.rstrip())
     return names.mask("\n".join(kept))

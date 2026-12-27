@@ -72,6 +72,7 @@ def test_a_table_row_keeps_its_values() -> None:
         r"| 規程\|案.pdf p.3 | 30 日 |": "| （権限の無い根拠） p.3 | 30 日 |",
         "| 出典：知らない資料.pdf | 新規程.pdf | 10 |": "| （権限の無い根拠） | 新規程.pdf | 10 |",
         "|---|---|": "|---|---|",
+        "| 1．CSV出力 | 10.PDF出力 | .pdf、.docx |": "| 1．CSV出力 | 10.PDF出力 | .pdf、.docx |",
         "| 項目 |  | 1.5 |": "| 項目 |  | 1.5 |",
     }
     assert {row: names.mask_row(row) for row in rows} == rows
