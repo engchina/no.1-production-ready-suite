@@ -224,11 +224,13 @@ export function ChatLayout({
             disabled={historyToggleDisabled}
             onClick={history.toggle}
           />
-          {/* 「共有」が増えると狭い行では対象の選択欄の文字が切れるので、操作のボタンを 2 行目に分ける（#7303）。 */}
+          {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行では操作のボタンを 2 行目に分ける（#7303）。 */}
           <div
             className={cn(
-              "flex min-w-0 flex-1 flex-col gap-1 @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3",
-              share && "basis-3/4 @2xl/chat-toolbar:basis-0"
+              "flex min-w-0 flex-1 flex-col gap-1",
+              share
+                ? "@4xl/chat-toolbar:flex-row @4xl/chat-toolbar:items-center @4xl/chat-toolbar:gap-3"
+                : "@2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3"
             )}
           >
             {conversationTitle ? (
@@ -238,21 +240,23 @@ export function ChatLayout({
             ) : conversationTitleLoading ? (
               <Skeleton className="h-4 w-40" />
             ) : null}
-            {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
+            {targetSelector ? <div className={cn("min-w-0 flex-1", share ? "@4xl/chat-toolbar:ml-auto @4xl/chat-toolbar:max-w-[28rem]" : "@2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]")} data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          {share ? <div className="ml-auto @2xl/chat-toolbar:ml-0">{share}</div> : null}
-          {download}
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            icon={MessageSquarePlus}
-            disabled={newConversation.disabled}
-            onClick={newConversation.onClick}
-          >
-            {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
-            <span className={download || share ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
-          </Button>
+          <div className={cn("flex items-center gap-2", share && "basis-full justify-end @4xl/chat-toolbar:basis-auto")}>
+            {share}
+            {download}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              icon={MessageSquarePlus}
+              disabled={newConversation.disabled}
+              onClick={newConversation.onClick}
+            >
+              {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
+              <span className={download || share ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
+            </Button>
+          </div>
         </div>
         {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
         {newConversation.result ? (

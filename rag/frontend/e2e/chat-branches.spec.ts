@@ -2,6 +2,7 @@ import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockChatSharing, openReceivedChat, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
+import { expectChatToolbarActionsAdjacent } from "../../../platform/packages/ui/e2e/chat-toolbar-layout";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import { chooseCategories, expectNoPageOverflow, mockAuthUser, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
@@ -609,6 +610,14 @@ test("自分の会話を選んだ人に共有し、取り消す（#7303）", { t
   const sharing = await mockChatSharing(page, null);
   await open();
   await expect(turns(page)).toHaveCount(3);
+  // 上端の行の幅が中くらいのときも、操作のボタンは 1 行にそろう（会話の履歴を開いた 1024px・768px）。
+  const size = page.viewportSize()!;
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width === 1024) await openChatHistory(page);
+    await expect(() => expectChatToolbarActionsAdjacent(page, expect)).toPass({ timeout: 5_000 });
+  }
+  await page.setViewportSize(size);
   await shareAndRevokeChat(page, expect);
   // 画面に出ている最後の質問までを共有する。
   const base = "/api/chat-shares/conv-1";
