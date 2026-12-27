@@ -432,6 +432,18 @@ for (const { way, move, shown, back, failedOnly } of MOVES)
       await expect(composer(page)).toHaveValue("次の質問の書きかけ");
     });
 
+test("確認の途中でページを読み直してリンクの会話を開いても、確認を持ち込まない (#7309)", async ({ page }) => {
+  const { requirement, open } = await setup(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await send(page, "続きの質問");
+  await expect(requirementTurn(page).getByTestId("nl2sql-clarification-card-confirm")).toBeEnabled();
+  await page.goto("/chat?profile_id=sales&conversation_id=conv-2");
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(requirementTurn(page)).toHaveCount(0);
+  await expect.poll(() => requirement.cancels).toBe(1);
+});
+
 for (const [result, response] of [
   ["送れた", undefined],
   ["送れなかった", SEND_FAILED],
