@@ -466,6 +466,27 @@ def vector_memory_shortage_message(index_names: Sequence[str]) -> str:
     )
 
 
+# 全再作成の前に Graph を消す処理が読み書きする表。
+_GRAPH_RECORD_TABLES = (
+    "RAG_KNOWLEDGE_BASES",
+    "RAG_KB_GRAPH_BUILDS",
+    "RAG_KB_GRAPH_BUILD_EVENTS",
+    "RAG_KB_GRAPH_HEADS",
+)
+# 全再作成は背景で動くので、CLI の失敗と画面の「前回の操作」に同じ文を出す（#7325）。
+_GRAPH_FAILURES = {
+    "GRAPH_BUILD_RUNNING": (
+        "Graph の構築か差分の反映が実行中のため、再作成を中止しました。"
+        "終わってから、もう一度「すべて再作成」を実行してください。"
+    ),
+    "GRAPH_DELETE_INCOMPLETE": (
+        "削除できない Graph があるため、再作成を中止しました。システムテーブルは残っていますが、"
+        "Graph 検索は使えなくなっています。"
+        "数分後に、もう一度「すべて再作成」を実行してください。"
+    ),
+}
+
+
 def vector_memory_failure_detail(
     operation_state: Mapping[str, Any],
     objects: Collection[tuple[str, str]],
@@ -906,7 +927,9 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         if status == "ready" and invalid_objects:
             status = "outdated"
         operation_state = self._operation_payload(connection, objects)
-        failure_detail = vector_memory_failure_detail(operation_state, objects)
+        failure_detail = vector_memory_failure_detail(
+            operation_state, objects
+        ) or _GRAPH_FAILURES.get(str(operation_state.get("last_error_code")))
         if failure_detail:
             operation_state = {**operation_state, "last_error_detail": failure_detail}
         return {
@@ -1174,25 +1197,18 @@ class SystemSchemaManager(SystemSchemaManagerBase):
 
     def _delete_graphs(self, connection: Any, owner: str) -> None:
         """管理表より先に Graph を消す。消せなければ、管理表を残して止める（#7325）。"""
-        if ("RAG_KB_GRAPH_BUILDS", "TABLE") not in self._load_objects(connection):
+        objects = self._load_objects(connection)
+        # 1 つでも無いのは、Graph を消し終えて表を消す途中で止まったとき。Graph は残っていない。
+        if any((name, "TABLE") not in objects for name in _GRAPH_RECORD_TABLES):
             return
         try:
             delete_all_graphs(connection, lambda: self._heartbeat(connection, owner))
         except BuildConflict as exc:
-            raise SystemSchemaError(
-                "GRAPH_BUILD_RUNNING",
-                "Graph を構築中か、差分を反映中です。終わってから再実行してください。",
-                status_code=409,
-            ) from exc
+            code = "GRAPH_BUILD_RUNNING"
+            raise SystemSchemaError(code, _GRAPH_FAILURES[code], status_code=409) from exc
         except GraphsRemain as exc:
-            raise SystemSchemaError(
-                "GRAPH_DELETE_INCOMPLETE",
-                (
-                    "ナレッジベースの Graph を削除できなかったため、システムテーブルを"
-                    "変えずに止めました。数分後に再実行してください。"
-                ),
-                status_code=409,
-            ) from exc
+            code = "GRAPH_DELETE_INCOMPLETE"
+            raise SystemSchemaError(code, _GRAPH_FAILURES[code], status_code=409) from exc
 
     def _drop_managed_objects(self, connection: Any, owner: str) -> int:
         objects = self._load_objects(connection)

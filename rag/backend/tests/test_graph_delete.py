@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 from app.api.routes import knowledge_graph_builds as api
-from app.clients import graph_delete
+from app.clients import graph_delete, graph_expiration
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_retention import Retired
@@ -103,6 +103,9 @@ def _all_graphs(monkeypatch: pytest.MonkeyPatch, *answers: list[dict[str, object
         mock = db.fetch if name == "fetch_all" else db.execute
         monkeypatch.setattr(graph_delete, f"_{name}", mock)
     monkeypatch.setattr(graph_delete, "retire", db.retire)
+    db.pending.return_value = []
+    monkeypatch.setattr(graph_expiration, "pending", db.pending)
+    monkeypatch.setattr(graph_expiration, "process", db.expire)
     return db
 
 
@@ -130,6 +133,20 @@ def test_all_graphs_wait_for_a_running_build(monkeypatch: pytest.MonkeyPatch) ->
         graph_delete.delete_all_graphs(Mock(), db.alive)
     db.execute.assert_not_called()
     db.retire.assert_not_called()
+
+
+def test_expired_builds_are_closed_before_all_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """schema が使えない間は定期の処理が動かないので、期限の切れた構築で止まり続けない。"""
+    db = _all_graphs(monkeypatch, [], [], [], [])
+    first, second = (graph_expiration.Pending("A", build, None) for build in "12")
+    db.pending.side_effect = [[first, second], []]
+    db.expire.side_effect = [CandidateUnconfirmed(), None]
+    conn = Mock()
+    graph_delete.delete_all_graphs(conn, db.alive)
+    assert [call.args[1] for call in db.expire.call_args_list] == [first, second]
+    assert [call.args[1] for call in db.pending.call_args_list] == [None, second]
+    names = [call[0] for call in db.mock_calls]
+    assert names.index("expire") < names.index("fetch")
 
 
 def test_a_graph_that_cannot_be_deleted_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:

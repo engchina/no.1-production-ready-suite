@@ -2,7 +2,12 @@
 
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 
+from oracledb import DatabaseError
+
+from app.clients import graph_expiration
+from app.clients.graph_candidate_cleanup import CandidateUnconfirmed
 from app.clients.graph_job_store import _ACTIVE, BuildConflict, GraphJobs
 from app.clients.graph_retention import DELETED, Retired, retire
 from app.clients.oracle import (
@@ -83,6 +88,14 @@ def delete_all_graphs(conn: OracleConnectionProtocol, keep_alive: Callable[[], N
         if _fetch_all(conn, f"SELECT 1 AS busy FROM rag_kb_graph_builds WHERE {_ACTIVE}", {}):
             raise BuildConflict
 
+    # 定期の処理は schema が使えない間は動かないので、期限の切れた構築をここで終わらせる。
+    expired: graph_expiration.Pending | None = None
+    while targets := graph_expiration.pending(conn, expired):
+        for expired in targets:
+            # まだ動いている処理は排他を持つので残り、次の確認で止まる。
+            with suppress(CandidateUnconfirmed, DatabaseError):
+                graph_expiration.process(conn, expired)
+            keep_alive()
     stop_if_running()
     _execute(conn, "DELETE FROM rag_kb_graph_heads", {})
     _execute(

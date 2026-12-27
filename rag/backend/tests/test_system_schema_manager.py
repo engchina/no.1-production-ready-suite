@@ -1121,6 +1121,21 @@ def test_recreate_keeps_tables_while_a_graph_remains(
         manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
     assert (raised.value.code, raised.value.status_code) == (code, 409)
     assert database.objects == before
+    # 画面からの全再作成は背景で動くので、理由は状態からも読める。
+    assert manager.status()["operation_state"]["last_error_detail"] == raised.value.public_message
+    delete_graphs.side_effect = None
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    assert "last_error_detail" not in manager.status()["operation_state"]
+
+
+def test_recreate_continues_after_a_partial_drop(delete_graphs: Mock) -> None:
+    """表を消す途中で止まった後は、記録の表がそろわないので Graph の削除を飛ばす。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    del database.objects[("RAG_KB_GRAPH_BUILD_EVENTS", "TABLE")]
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    delete_graphs.assert_not_called()
 
 
 def test_recreate_rejects_active_jobs_and_concurrent_lease() -> None:
