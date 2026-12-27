@@ -144,6 +144,8 @@ def _run_scope(alias: str = "r") -> tuple[list[str], dict[str, object]]:
                 f" OR {alias}.conversation_id IN ("
                 f"SELECT oc.conversation_id FROM {CONVERSATION_TABLE} oc"
                 " WHERE oc.user_id_hash = :run_owner_user_id_hash"
+                # 利用者が削除した会話は、記録として残っていても開けない（D-7300）。
+                " AND oc.deleted_at IS NULL"
                 f" AND {_oracle_tenant_predicate(alias='oc')}))"
             )
             binds["run_owner_user_id_hash"] = context.user_id_hash
@@ -235,6 +237,7 @@ _FROM = f"""
       ON p.search_answer_profile_id = r.search_answer_profile_id
     LEFT JOIN {CONVERSATION_TABLE} rc
       ON rc.conversation_id = r.conversation_id
+     AND rc.deleted_at IS NULL
 """
 
 

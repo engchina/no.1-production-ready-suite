@@ -118,20 +118,16 @@ def register_turn_body(cursor: Any, conversation_id: str, turn_id: str, text: st
             logger.warning("trace_body_registration_snapshot_failed")
 
 
-def release_deleted_bodies(cursor: Any, kind: BodyKind) -> None:
-    """正本DELETEの後、実際に消えた所属だけを同一取引で外す。"""
-    if kind == "db_admin_turn":
-        predicate = (
-            "NOT EXISTS (SELECT 1 FROM NL2SQL_DB_ADMIN_CHAT_TURNS t WHERE t.TURN_ID = o.OWNER_ID)"
-        )
-    else:
-        predicate = (
-            "NOT EXISTS (SELECT 1 FROM NL2SQL_STATE_DOCUMENTS t "
-            "WHERE t.COLLECTION = o.OWNER_KIND AND t.ENTITY_ID = o.OWNER_ID)"
-        )
+def release_deleted_bodies(cursor: Any, kind: Literal["jobs", "history"]) -> None:
+    """正本DELETEの後、実際に消えた所属だけを同一取引で外す。
+
+    DB 管理チャットのターンは、会話を削除しても行を残すので対象にしない（D-7300）。
+    """
     cursor.execute(
-        "SELECT DISTINCT o.OWNER_ID FROM PLATFORM_TRACE_BODY_OWNERS o "  # nosec B608
-        "WHERE o.PRODUCT = 'nl2sql' AND o.OWNER_KIND = :kind AND " + predicate,
+        "SELECT DISTINCT o.OWNER_ID FROM PLATFORM_TRACE_BODY_OWNERS o "
+        "WHERE o.PRODUCT = 'nl2sql' AND o.OWNER_KIND = :kind AND "
+        "NOT EXISTS (SELECT 1 FROM NL2SQL_STATE_DOCUMENTS t "
+        "WHERE t.COLLECTION = o.OWNER_KIND AND t.ENTITY_ID = o.OWNER_ID)",
         {"kind": kind},
     )
     owners = [BodyOwner("nl2sql", kind, str(row[0])) for row in cursor.fetchall()]

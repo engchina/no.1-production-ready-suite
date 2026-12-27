@@ -64,6 +64,9 @@ class _Catalog(ScopedViewSearchOracle):
     async def purge_answer_records(self, days: int) -> None:
         pass
 
+    async def purge_deleted_conversations(self, days: int) -> None:
+        pass
+
     async def hybrid_search(
         self,
         query: str,
