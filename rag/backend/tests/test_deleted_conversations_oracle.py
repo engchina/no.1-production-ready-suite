@@ -39,7 +39,14 @@ world = personal.world  # 同じ fixture を使う
 _BODIES: dict[str, dict[str, Any]] = {
     "PATCH /api/chat/conversations/{conversation_id}": {"title": "変更後"},
     "POST /api/chat/conversations/{conversation_id}/messages/stream": {"content": "続き"},
+    "POST /api/chat-shares/{conversation_id}/users": {
+        "user_uuids": ["00000000-0000-4000-8000-000000000001"],
+        "turn_id": "合成",
+    },
+    "POST /api/chat-shares/{conversation_id}/refresh": {"turn_id": "合成"},
 }
+# 必須の query。会話のダウンロード（D-7302）は形式、共有の相手の候補（D-7303）は検索の語。
+_PARAMS = {"export": {"format": "docx"}, "candidates": {"keyword": "合成"}}
 
 
 def _rows(statement: str, **binds: Any) -> list[tuple[Any, ...]]:
@@ -134,6 +141,7 @@ def test_deleted_conversation_is_not_found_by_owner_and_admin(
                 ("message_id", question["message_id"]),
                 ("span_id", "a" * 16),
                 ("slot", "input"),
+                ("user_uuid", world.uuids["other"]),
             ):
                 path = path.replace(f"{{{name}}}", value)
             body = _BODIES.get(operation, {"message_id": question["message_id"]})
@@ -142,8 +150,7 @@ def test_deleted_conversation_is_not_found_by_owner_and_admin(
                 path,
                 headers=headers,
                 json=None if method == "GET" else body,
-                # 会話のダウンロード（D-7302）は形式が必須。
-                params={"format": "docx"} if path.endswith("/export") else None,
+                params=_PARAMS.get(path.rsplit("/", 1)[-1]),
             )
             assert response.status_code == 404, (who, operation, response.text)
         for params in ({}, {"search_answer_profile_id": world.profile}):
