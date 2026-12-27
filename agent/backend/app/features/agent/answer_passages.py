@@ -1140,7 +1140,7 @@ def non_claim_passages(answer: str) -> dict[str, str]:
     """
     kinds: dict[str, str] = {}
     claims: set[str] = set()
-    for text, kind, _section in _sectioned_passages(answer):
+    for text, kind, _heading in _sectioned_passages(answer):
         if kind is None:
             claims.add(text)
         else:
@@ -1149,18 +1149,21 @@ def non_claim_passages(answer: str) -> dict[str, str]:
 
 
 def cited_titles(answer: str) -> set[str]:
-    """出典の節の中の、題に出典の括弧を添えた段落（「規程：申請の手順（出典：規程.pdf p.3）」）。"""
+    """出典の節の中の、題に出典の括弧を添えた段落（「規程：申請の手順（出典：規程.pdf p.3）」）。
+
+    見出しに添えた括弧（「申請の手順（出典：規程.pdf p.3）」）の語だけでは、出典の節としない。
+    """
     return {
         text
-        for text, _kind, section in _sectioned_passages(answer)
-        if section == KIND_CITATION
+        for text, _kind, heading in _sectioned_passages(answer)
+        if _CITATION_SECTION.search(_LABELED_NOTE.sub("", heading))
         and citation_notes(text)
         and not _is_sentence(_LABELED_NOTE.sub("", text))
     }
 
 
-def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str | None]]:
-    """回答の段落の原文・判定（主張なら None）・入っている節。
+def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str]]:
+    """回答の段落の原文・判定（主張なら None）・入っている出典の節の見出し（外は空）。
 
     節（「資料で確認できず除いた内容」・出典）は、次の見出しか、空行の後の箇条書きではない行まで続く。
     表の見出しの行（区切りの行の直前の行）は表の形として扱う（#1317）。
@@ -1168,13 +1171,14 @@ def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str | No
     headers = table_header_lines(answer)
     listed = list_heading_lines(answer)
     section: str | None = None
+    heading = ""
     options = False
     blank = False
     kind: str | None
     for line in answer.split("\n"):
         if is_blank_text(line):
             if line.strip():
-                yield line.strip(), KIND_HEADING, section
+                yield line.strip(), KIND_HEADING, ""
             # 質問と選択肢の間の空行では、選択肢の続きを切らない（#1322）。
             blank = True
             continue
@@ -1202,7 +1206,8 @@ def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str | No
                     section = None
                 options = title.endswith(("？", "?"))
                 kind = KIND_UNVERIFIED if section == KIND_UNVERIFIED else KIND_HEADING
-                yield spans[0][2], kind, section
+                heading = title
+                yield spans[0][2], kind, ""
                 continue
         line_question = False
         for _start, _end, text in spans:
@@ -1213,7 +1218,7 @@ def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str | No
                 kind = KIND_UNVERIFIED
             if kind is None and section == KIND_CITATION and not _is_sentence(text):
                 kind = KIND_CITATION
-            yield text, kind, section
+            yield text, kind, heading if section == KIND_CITATION else ""
             line_question = kind == KIND_QUESTION
         # 質問の直後の箇条書き（空行を挟んでもよい）は選択肢として扱う。
         options = line_question or (options and bool(_BULLET.match(line.strip())))

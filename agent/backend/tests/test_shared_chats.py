@@ -383,6 +383,17 @@ def test_a_title_in_a_source_section_is_removed_with_its_note(world: _World, hea
     assert text == f"- 申請の手順\n\n{heading}\n- 期限は 30 日です。"
 
 
+@pytest.mark.parametrize("heading", ["### 申請の手順", "**申請の手順**"])
+def test_a_note_on_a_heading_does_not_make_a_source_section(world: _World, heading: str) -> None:
+    _with_evidence(world)
+    note = "（出典：記録の無い資料.pdf p.3）"
+    answer = f"{heading}{note}\n- 回数：2 回{note}\n- 提出先：窓口{note}"
+    world.run("run-2", "続きの質問", answer=answer, thread_parent_run_id="run-1")
+    world.share("run-2")
+    text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert text == f"{heading}\n- 回数：2 回\n- 提出先：窓口"
+
+
 def test_a_source_after_a_sentence_is_removed_alone(world: _World) -> None:
     _with_evidence(world)
     answer = (
