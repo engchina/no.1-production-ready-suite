@@ -26,14 +26,18 @@
 from __future__ import annotations
 
 import hashlib
-import re
-import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 from types import MappingProxyType
 from typing import Any
-from urllib.parse import quote
+
+from pr_system_settings.file_names import (
+    FILE_NAME_MAX_CHARS,
+    attachment_disposition,
+    clean_file_name,
+    file_name_with_extension,
+)
 
 ARTIFACT_FILE_TABLE = "AGENT_RUNTIME_ARTIFACT_FILES"
 # ファイルの成果物の種類（`Artifact.kind`）。
@@ -63,11 +67,6 @@ FILE_ARTIFACT_EXTENSIONS: Mapping[str, str] = MappingProxyType(
 )
 _ZIP_SIGNATURE = b"PK\x03\x04"
 _PDF_SIGNATURE = b"%PDF-"
-# ファイル名の長さの上限（拡張子を含む文字数）と、名前が空になったときの名前。
-FILE_NAME_MAX_CHARS = 120
-DEFAULT_FILE_STEM = "file"
-# パス区切りと、OS がファイル名に使えない文字（1 文字ずつ `_` にする）。
-_UNSAFE_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')
 
 FILE_TYPE_NOT_ALLOWED = "artifact.file_type_not_allowed"
 FILE_TOO_LARGE = "artifact.file_too_large"
@@ -110,20 +109,12 @@ def safe_file_name(name: str, mime_type: str) -> str:
     付いていた対象の形式の拡張子は外してから、MIME の拡張子を付ける。
     """
     extension = FILE_ARTIFACT_EXTENSIONS[mime_type]
-    text = unicodedata.normalize("NFC", name)
-    text = "".join(
-        " " if char.isspace() else char
-        for char in text
-        if char.isspace() or unicodedata.category(char) not in {"Cc", "Cf", "Cs", "Co", "Cn"}
-    )
-    text = " ".join(_UNSAFE_NAME_CHARS.sub("_", text).split())
-    lowered = text.lower()
+    stem = clean_file_name(name)
     for known in FILE_ARTIFACT_EXTENSIONS.values():
-        if lowered.endswith(known):
-            text = text[: -len(known)]
+        if stem.lower().endswith(known):
+            stem = stem[: -len(known)]
             break
-    stem = text.strip(" .")[: FILE_NAME_MAX_CHARS - len(extension)].rstrip(" .")
-    return f"{stem or DEFAULT_FILE_STEM}{extension}"
+    return file_name_with_extension(stem, extension)
 
 
 def checked_file(file_name: str, mime_type: str, data: bytes, *, max_bytes: int) -> ArtifactFile:
@@ -177,13 +168,6 @@ def stored_file(content: Mapping[str, Any], data: bytes | None) -> ArtifactFile 
         data=data,
         sha256=digest,
     )
-
-
-def attachment_disposition(file_name: str) -> str:
-    """ダウンロードの `Content-Disposition`（ASCII の `filename` と RFC 5987 の `filename*`）。"""
-    extension = file_name[file_name.rfind(".") :] if "." in file_name else ""
-    fallback = file_name if file_name.isascii() else f"download{extension}"
-    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
 
 
 def save_tool_file(

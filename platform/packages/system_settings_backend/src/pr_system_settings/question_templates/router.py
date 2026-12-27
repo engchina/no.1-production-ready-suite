@@ -35,7 +35,8 @@ from ..auth.visibility import (
     can_view_all_users_data,
     owner_filter_user_uuid,
 )
-from .export import CSV_MEDIA_TYPE, DOCX_MEDIA_TYPE, ExportRow, templates_csv, templates_docx
+from ..docx_document import DOCX_MEDIA_TYPE
+from .export import CSV_MEDIA_TYPE, ExportRow, templates_csv, templates_docx
 from .records import (
     BODY_MAX_CHARS,
     DESCRIPTION_MAX_CHARS,

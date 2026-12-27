@@ -1,0 +1,156 @@
+"""Agent の会話と回答の Word・Excel の書き出し（#7302）。"""
+
+from __future__ import annotations
+
+from importlib import import_module
+from io import BytesIO
+from typing import Any
+from urllib.parse import unquote
+
+import test_admin_operates_others
+import test_evidence_read_authz
+from docx import Document
+from mcp_support import FakeProductMcp
+from security_support import client, login
+from test_admin_operates_others import People
+from test_evidence_read_authz import HIDDEN, READABLE
+
+from app.features.agent.chat_export import thread_export
+from app.features.agent.confirmation import (
+    ConfirmationAnswer,
+    ConfirmationItem,
+    ConfirmationRequest,
+)
+from app.features.agent.runtime import (
+    Artifact,
+    RunState,
+    RunStatus,
+    RunView,
+    RunViewer,
+)
+from app.security.audit_events import AUDIT_EVENTS
+
+# ほかのテストの fixture を使う（`people` は、名前の同じ 2 つを別の名前で使う）。
+people = test_admin_operates_others.people
+evidence_people = test_evidence_read_authz.people
+rag = test_evidence_read_authz.rag
+
+
+def _rows(response: Any) -> list[dict[str, Any]]:
+    assert response.status_code == 200, response.text
+    sheet: Any = import_module("openpyxl").load_workbook(BytesIO(response.content)).active
+    header, *rows = [list(row) for row in sheet.iter_rows(values_only=True)]
+    return [dict(zip(header, row, strict=True)) for row in rows]
+
+
+def _get(path: str, headers: dict[str, str], **params: str) -> Any:
+    return client.get(path, params={"format": "xlsx", **params}, headers=headers)
+
+
+def test_only_the_owner_exports_the_branch_on_the_screen(people: People) -> None:
+    alice, bob = login(people.alice_login), login(people.bob_login)
+    admin = login(people.admin_login)
+
+    def send(goal: str, **body: Any) -> dict[str, Any]:
+        response = client.post(
+            "/api/runs", json={"goal": goal, "agent_id": people.agent_id, **body}, headers=alice
+        )
+        data: dict[str, Any] = response.json()["data"]
+        return data
+
+    first = send("質問 1")
+    thread_id = first["thread_id"]
+    second = send("=質問 2", thread_id=thread_id)
+    send("質問 2 の直し", thread_id=thread_id, parent_run_id=first["id"])
+    path = f"/api/threads/{thread_id}"
+
+    # 別の分岐は入れない。画面に出ている最後の往復までを書き出す。
+    exported = _get(f"{path}/export", alice, run_id=second["id"])
+    rows = _rows(exported)
+    assert [row["質問"] for row in rows] == ["質問 1", "=質問 2"]
+    assert rows[1]["回答"].startswith("回答: =質問 2") and rows[1]["回答日時"]
+    name = exported.headers["content-disposition"].split("filename*=UTF-8''")[1]
+    assert unquote(name) == "質問 1.xlsx"
+    assert len(_rows(_get(f"{path}/export", alice, run_id=first["id"]))) == 1
+
+    answer = client.get(
+        f"{path}/runs/{second['id']}/export", params={"format": "docx"}, headers=alice
+    )
+    texts = [item.text for item in Document(BytesIO(answer.content)).paragraphs]
+    assert "=質問 2" in texts and "質問 1" not in texts[1:]
+
+    # 他の利用者の会話は system_admin でも 404（D-3244。閲覧はできる）。
+    assert client.get(path, headers=admin).status_code == 200
+    for route in ("export", f"runs/{second['id']}/export"):
+        for headers in (bob, admin):
+            assert _get(f"{path}/{route}", headers).status_code == 404
+    assert _get(f"{path}/export", alice, run_id="none").status_code == 404
+    assert _get(f"{path}/runs/none/export", alice).status_code == 404
+
+
+def test_evidence_marks_become_source_numbers(
+    evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
+) -> None:
+    run = test_evidence_read_authz._seed_evidence_run(evidence_people)
+    text = f"一つ目【{READABLE}:c1】。\n二つ目【{HIDDEN}:c1】。\n{HIDDEN}.pdf p.1"
+    run.artifacts[0].content["text"] = text
+    evidence = run.artifacts[2].content
+    evidence["markers"] = [
+        {"text": f"【{item}:c1】", "chunk_ids": [f"{item}:c1"]} for item in (READABLE, HIDDEN)
+    ]
+    evidence["passages"] = [{"text": f"{HIDDEN}.pdf p.1", "chunk_ids": [f"{HIDDEN}:c1"]}]
+    evidence["citation_lines"] = [f"{HIDDEN}.pdf p.1"]
+    headers = test_evidence_read_authz._headers(evidence_people, "owner")
+    path = f"/api/threads/{run.thread_id}/export"
+
+    [row] = _rows(_get(path, headers))
+    assert row["回答"].startswith("一つ目[1]。\n二つ目[2]。")
+    assert row["参照元"] == f"[1] {READABLE}.pdf p.1\n[2] {HIDDEN}.pdf p.1"
+
+    # 今の権限では見られない資料は、名前も場所も書かない（数だけ）。
+    rag.unreadable_documents = {HIDDEN}
+    response = _get(path, headers)
+    [row] = _rows(response)
+    assert row["回答"].startswith("一つ目[1]。\n二つ目。")
+    assert row["参照元"] == f"[1] {READABLE}.pdf p.1\n権限の無い根拠 1 件"
+    assert not any(f"{HIDDEN}.pdf" in str(value) for value in row.values())
+
+
+def _view(**values: Any) -> RunView:
+    run = RunState(id="run-1", goal="質問", agent_id="agent", **values)
+    return RunView.of(run, RunViewer())
+
+
+def test_status_confirmations_and_files() -> None:
+    confirmation = ConfirmationRequest(
+        source="agent",
+        status="answered",
+        items=[ConfirmationItem(id="i1", prompt="年度は")],
+        answers=[ConfirmationAnswer(item_id="i1", other_text="2026 年度")],
+    )
+    artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": "途中", "notice": "注意"}),
+        Artifact(name="f", kind="file", content={"file_name": "表.xlsx"}),
+    ]
+
+    def answer(status: RunStatus) -> Any:
+        run = _view(status=status, artifacts=artifacts, confirmations=[confirmation])
+        [turn] = thread_export("会話", [run], single=False).turns
+        assert turn.confirmations == [("年度は", "2026 年度")]
+        return turn.answers[0]
+
+    completed = answer(RunStatus.COMPLETED)
+    assert (completed.note, completed.notice, completed.files) == ("", "注意", ["表.xlsx"])
+    # 停止・失敗は、途中までの回答と理由の文。渡さないファイルの名前は書かない。
+    cancelled = answer(RunStatus.CANCELLED)
+    assert (cancelled.text, cancelled.notice, cancelled.files) == ("途中", "", [])
+    assert "停止" in cancelled.note and answer(RunStatus.FAILED).note
+    assert "作成しています" in answer(RunStatus.RUNNING).note
+
+
+def test_exports_are_audited() -> None:
+    names = {
+        path: getattr(AUDIT_EVENTS[("GET", path)], "operation", "")
+        for path in ("/threads/{thread_id}/export", "/threads/{thread_id}/runs/{run_id}/export")
+    }
+    assert list(names.values()) == ["会話をダウンロード", "回答をダウンロード"]

@@ -1,3 +1,4 @@
+import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
@@ -34,6 +35,7 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
     const active = running && turn.id === server.turns.at(-1)?.id;
     return withJobProgress({
       job_id: turn.id,
+      conversation_id: "conv-1",
       question: turn.question,
       engine: turn.id === "q-1" ? "enterprise_ai_direct" : "select_ai",
       model_id: turn.id === "q-1" ? "model-b" : "",
@@ -228,6 +230,7 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
   await open();
   await expect(turns(page)).toHaveCount(1);
   await expect(edit(page, 0)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
   await page.getByRole("button", { name: "前の質問を表示" }).click();
   await expect(turns(page)).toHaveCount(3);
   expect(calls.selects).toEqual([]);
@@ -318,4 +321,36 @@ test("送れなかったやり直しの後にリンクで別の会話へ移る�
   await confirmChatRequirement(page);
   await expect.poll(() => calls.sends).toHaveLength(1);
   expect(calls.sends[0]).toMatchObject({ question: "移った先の質問", previous_job_id: "other-1" });
+});
+
+test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const downloads = await mockChatDownloads(page);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
+  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  await expect(page.getByText("ダウンロードしました", { exact: true })).toBeVisible();
+  const one = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
+  expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
+  // 画面に出ている最後の質問までの分岐だけを書き出す。
+  expect(downloads.requests).toEqual([
+    "/api/nl2sql/chats/conv-1/export?job_id=q-3&format=docx",
+    "/api/nl2sql/chats/conv-1/turns/q-2/export?format=xlsx",
+  ]);
+  downloads.fail = true;
+  await whole.click();
+  await page.getByRole("menuitem", { name: "Excel", exact: true }).click();
+  await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
+  await expect(whole).toBeEnabled();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("SQL の生成中は、会話全体の「ダウンロード」を押せず、生成中の回答には出さない（#7302）", async ({ page }) => {
+  const { open } = await setup(page, { running: true });
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ダウンロード（この回答）" })).toHaveCount(2);
 });

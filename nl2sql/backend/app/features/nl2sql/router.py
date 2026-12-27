@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -46,6 +46,7 @@ from pr_system_settings.auth.visibility import (
     can_access_run,
     can_view_all_users_data,
 )
+from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import ValidationError
 
@@ -60,6 +61,7 @@ from app.security.permissions import (
 from app.security.service import get_security_service
 from app.settings import get_settings
 
+from .chat_export import db_admin_chat_export, sql_chat_export
 from .client_disconnect import client_disconnect_probe
 from .enterprise_ai_client import (
     EnterpriseAiDirectError,
@@ -932,6 +934,62 @@ def get_sql_chat(
         raise _chat_not_found()
     _assert_profile_access(request, data.conversation.profile_id)
     return _chat_response(data, actor=actor, all_users=all_users)
+
+
+@router.get("/chats/{conversation_id}/export", response_class=Response)
+def export_sql_chat(
+    conversation_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+    job_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+) -> Response:
+    """会話を Word か Excel で返す（#7302）。本人の会話だけ（system_admin でも他人の会話は 404）。
+
+    `job_id` は画面に出ている最後のターン。そのターンまでの分岐だけを書き出す（無ければ最後に
+    使った分岐）。
+    """
+    data = _own_sql_chat(conversation_id, request, job_id)
+    ids = [turn.job_id for turn in data.turns]
+    turns = data.turns[: ids.index(job_id) + 1] if job_id else data.turns
+    return _sql_chat_file(data, turns, export_format, single=False)
+
+
+@router.get("/chats/{conversation_id}/turns/{job_id}/export", response_class=Response)
+def export_sql_chat_answer(
+    conversation_id: str,
+    job_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+) -> Response:
+    """1 つの回答とその質問を Word か Excel で返す（#7302）。本人の会話だけ。"""
+    data = _own_sql_chat(conversation_id, request, job_id)
+    turns = [turn for turn in data.turns if turn.job_id == job_id]
+    return _sql_chat_file(data, turns, export_format, single=True)
+
+
+def _own_sql_chat(conversation_id: str, request: Request, job_id: str | None) -> SqlChatData:
+    """本人の会話の、`job_id` を含む分岐（他人の会話・無いターンは 404）。"""
+    actor = str(getattr(getattr(request.state, "principal", None), "user_uuid", ""))
+    try:
+        data = nl2sql_service.get_sql_chat(conversation_id, actor=actor, job_id=job_id)
+    except PermissionError as exc:
+        raise _chat_not_found() from exc
+    if data is None or (job_id and job_id not in {turn.job_id for turn in data.turns}):
+        raise _chat_not_found()
+    _assert_profile_access(request, data.conversation.profile_id)
+    return data
+
+
+def _sql_chat_file(
+    data: SqlChatData, turns: Sequence[JobData], export_format: ChatExportFormat, *, single: bool
+) -> Response:
+    owner = data.conversation.actor_user_uuid
+
+    def model(turn: JobData) -> str:
+        return turn.model_id or nl2sql_service.job_model_names(turn.job_id, actor_user_uuid=owner)
+
+    export = sql_chat_export(data, turns, model, single=single)
+    return chat_export_response(export, export_format, get_settings())
 
 
 def _chat_response(data: SqlChatData, *, actor: str, all_users: bool) -> ApiResponse[SqlChatData]:
@@ -3506,6 +3564,45 @@ def get_db_admin_chat(conversation_id: str, request: Request) -> ApiResponse[DbA
             }
         )
     )
+
+
+@router.get("/db-admin-chat/conversations/{conversation_id}/export", response_class=Response)
+def export_db_admin_chat(
+    conversation_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+) -> Response:
+    """DB 管理チャットの会話を Word か Excel で返す（#7302）。本人の会話だけ。"""
+    data = _own_db_admin_chat(conversation_id, request)
+    export = db_admin_chat_export(data, data.turns, single=False)
+    return chat_export_response(export, export_format, get_settings())
+
+
+@router.get(
+    "/db-admin-chat/conversations/{conversation_id}/turns/{turn_id}/export",
+    response_class=Response,
+)
+def export_db_admin_chat_answer(
+    conversation_id: str,
+    turn_id: str,
+    request: Request,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+) -> Response:
+    """DB 管理チャットの 1 つの回答とその質問を Word か Excel で返す（#7302）。本人の会話だけ。"""
+    data = _own_db_admin_chat(conversation_id, request)
+    turns = [turn for turn in data.turns if turn.turn_id == turn_id]
+    if not turns:
+        raise _chat_not_found()
+    export = db_admin_chat_export(data, turns, single=True)
+    return chat_export_response(export, export_format, get_settings())
+
+
+def _own_db_admin_chat(conversation_id: str, request: Request) -> DbAdminChatData:
+    actor, _ = _db_admin_chat_actor(request)
+    try:
+        return nl2sql_service.get_db_admin_chat(conversation_id, actor=actor, all_users=False)
+    except (PermissionError, LookupError) as exc:
+        raise _chat_not_found() from exc
 
 
 @router.patch(

@@ -69,9 +69,7 @@ from pydantic import BaseModel, Field
 
 from app.features.agent import router as agent_api
 from app.features.agent.answer_evidence import (
-    ANSWER_EVIDENCE_KIND,
     NON_RAG_DOCUMENT_PREFIXES,
-    answer_evidence,
 )
 from app.features.agent.answer_outcome import ANSWER_OUTCOMES
 from app.features.agent.artifact_file_store import FILE_ARTIFACT_KIND, attachment_disposition
@@ -91,6 +89,7 @@ from app.features.agent.mcp_file_url import (
     link_hash,
     new_link,
 )
+from app.features.agent.run_evidence import evidence_location, run_evidence, source_items
 from app.features.agent.run_facts import run_answer_outcome, run_finished_at
 from app.features.agent.run_observation import (
     ObservedEvidenceItem,
@@ -872,44 +871,6 @@ def _confirmation_output(item: ConfirmationRequest) -> ConfirmationOutput:
     )
 
 
-def _location(locator: object) -> str:
-    if not isinstance(locator, Mapping):
-        return ""
-    parts: list[str] = []
-    sheet = locator.get("sheet_name")
-    if isinstance(sheet, str) and sheet.strip():
-        parts.append(sheet.strip())
-    start, end = locator.get("page_start"), locator.get("page_end")
-    if isinstance(start, int) and start > 0:
-        parts.append(
-            f"p.{start}" if not isinstance(end, int) or end == start else f"p.{start}-{end}"
-        )
-    sections = locator.get("section_path")
-    if isinstance(sections, list):
-        names = [item for item in sections if isinstance(item, str) and item.strip()]
-        if names:
-            parts.append(" > ".join(names))
-    return " · ".join(parts)
-
-
-def _answer_evidence(run: RunState) -> Mapping[str, Any]:
-    """Run の回答の根拠（成果物 `answer_evidence`。#2328）。無ければ同じ判定で作る。"""
-    for artifact in reversed(run.artifacts):
-        if artifact.kind == ANSWER_EVIDENCE_KIND and isinstance(artifact.content, dict):
-            return artifact.content
-    return answer_evidence(run.steps, run_answer_text(run) or "")
-
-
-def _by_document(items: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """同じ資料の根拠を続けて並べる（資料は初めて現れた順、資料の中は元の順）。"""
-    order: dict[str, int] = {}
-    for item in items:
-        order.setdefault(str(item.get("document_id") or item.get("file_name") or ""), len(order))
-    return sorted(
-        items, key=lambda item: order[str(item.get("document_id") or item.get("file_name") or "")]
-    )
-
-
 def _rag_ids(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
     """根拠の RAG の文書と chunk の ID（会話の添付の根拠は RAG の文書ではないので両方 None）。"""
     document_id, chunk_id = item.get("document_id"), item.get("chunk_id")
@@ -932,9 +893,7 @@ def _source_items(run: RunState) -> list[Mapping[str, Any]]:
     """回答の根拠（RAG の資料）。回答で引用した根拠（画面のチャットの「回答で引用」と同じ判定。
     #2328）を選び、1 件も無ければ AI に渡した根拠の全件（資料ごとにまとめ、最大 _MAX_SOURCES 件）。
     """
-    items = [item for item in _answer_evidence(run).get("items") or [] if isinstance(item, Mapping)]
-    cited = [item for item in items if item.get("cited") is True]
-    return _by_document(cited or items)[:_MAX_SOURCES]
+    return source_items(run_evidence(run))[:_MAX_SOURCES]
 
 
 def _source(item: Mapping[str, Any]) -> SourceOutput:
@@ -942,7 +901,7 @@ def _source(item: Mapping[str, Any]) -> SourceOutput:
     document_id, chunk_id = _rag_ids(item)
     return SourceOutput(
         title=str(item.get("file_name") or item.get("document_id") or "名前の無い資料"),
-        location=_location(item.get("locator")),
+        location=evidence_location(item.get("locator")),
         document_id=document_id,
         chunk_id=chunk_id,
         cited=item.get("cited") is True,
@@ -1256,11 +1215,7 @@ async def run_observation(
         update={"artifacts": [loaded.get(item.id, item) for item in run.artifacts]}
     )
     cited = answer_citations(
-        [
-            item
-            for item in _answer_evidence(hydrated).get("items") or []
-            if isinstance(item, Mapping)
-        ]
+        [item for item in run_evidence(hydrated).get("items") or [] if isinstance(item, Mapping)]
     )
     visible = [
         (position, item)

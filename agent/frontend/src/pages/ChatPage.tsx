@@ -44,6 +44,7 @@ import {
   useTraceDetailsLabels,
   ChatAnswer,
   ChatAnswerBody,
+  ChatDownloadMenu,
   DEFAULT_CHAT_ANSWER_BODY_LABELS,
   ChatGuardrailNotice,
   ChatPendingTurn,
@@ -985,6 +986,16 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
         conversationTitle={currentThreadId ? currentThreadTitle : null}
         conversationTitleLoading={Boolean(currentThreadId)}
+        download={
+          // 他の利用者の会話と「試す」では出さない（持ち主だけ。#7302）。空の会話・回答の作成中は押せない。
+          readOnlyThread || tryTarget ? null : (
+            <ChatDownloadMenu
+              scope="conversation"
+              disabled={!currentThreadId || !lastRunId || stoppable || branchSwitch.isPending}
+              onDownload={(format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format)}
+            />
+          )
+        }
         newConversation={{ label: t("chat.threads.new"), onClick: startNewThread, disabled: agentsLoading }}
         logLabel={t("chat.messages")}
         logRef={autoScroll.logRef}
@@ -1171,6 +1182,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               latest={index === runs.length - 1 && !pending}
               // 閲覧だけの会話（#3244）では、確認への回答・確認の取り消しの操作・評価を出さない。
               readOnly={readOnlyThread}
+              downloadable={!readOnlyThread && !tryTarget}
               cancelDisabled={resendBlocked || threadLoading || threadFailed}
               onCancelClarification={cancelClarification}
               confirmationDisabled={
@@ -1280,6 +1292,7 @@ function RunChatTurn({
   questionActions,
   latest,
   readOnly,
+  downloadable,
   cancelDisabled,
   onCancelClarification,
   confirmationDisabled,
@@ -1321,6 +1334,8 @@ function RunChatTurn({
   latest: boolean;
   /** 閲覧だけの会話（他の利用者の会話。#3244）。確認への回答と確認の取り消しの操作を出さない。 */
   readOnly: boolean;
+  /** 回答の「ダウンロード」を出す（自分の会話。業務 Agent の「試す」では出さない。#7302）。 */
+  downloadable: boolean;
   cancelDisabled: boolean;
   onCancelClarification: (kind: ClarificationKind) => void;
   /** 回答前の確認のカードを操作できない（送信中・会話の読み込み中）。 */
@@ -1411,7 +1426,17 @@ function RunChatTurn({
   );
 
   const originalBody = answer ? (
-<ChatAnswerBody testId={`chat-answer-body-${run.id}`}>
+<ChatAnswerBody
+            testId={`chat-answer-body-${run.id}`}
+            actions={
+              downloadable && run.thread_id && run.status === "completed" ? (
+                <ChatDownloadMenu
+                  scope="answer"
+                  onDownload={(format) => agentApi.exportRun(run.thread_id ?? "", run.id, format)}
+                />
+              ) : undefined
+            }
+          >
             {answerBlocks ? (
               <StructuredAnswer
                 runId={run.id}

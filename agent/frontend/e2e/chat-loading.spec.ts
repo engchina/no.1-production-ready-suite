@@ -1,5 +1,5 @@
 import {
-  expectChatTargetNextToNewConversation,
+  expectChatToolbarActionsAdjacent,
   expectChatToolbarHeightUnchanged,
   measureChatToolbarHeight,
 } from "../../../platform/packages/ui/e2e/chat-toolbar-layout";
@@ -103,7 +103,7 @@ for (const theme of ["light", "dark"] as const) {
 
     const toolbarTarget = page.locator("[data-chat-toolbar] #chat-agent");
     await expect(toolbarTarget).toBeVisible();
-    await expectChatTargetNextToNewConversation(page, expect);
+    await expectChatToolbarActionsAdjacent(page, expect);
     await expectChatToolbarHeightUnchanged(page, expect, reservedHeight);
     await page.screenshot({ path: testInfo.outputPath(`chat-target-ready-${theme}.png`) });
     expect(await toolbarTarget.evaluate(node => node.closest("[data-chat-target-selector]") !== null)).toBe(true);

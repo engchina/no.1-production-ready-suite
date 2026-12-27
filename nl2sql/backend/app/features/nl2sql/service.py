@@ -541,6 +541,7 @@ from .tabular_files import (
 )
 from .trace_bodies import capture_trace_bodies
 from .trace_spans import (
+    TraceSpanReadError,
     TraceTerminal,
     combined_listener,
     flush_trace_spans,
@@ -9767,6 +9768,28 @@ class Nl2SqlService:
                 job.request.profile_id or "default",
                 job.request.is_chat_turn,
             )
+
+    def job_model_names(self, job_id: str, *, actor_user_uuid: str) -> str:
+        """ジョブが使った LLM の名前（画面の処理の経過の「使ったモデル」と同じ。#7302）。
+
+        Select AI の DB の中の呼び出しと、記録を読めないジョブは空。
+        """
+        try:
+            trace = self.get_job_trace(job_id, actor_user_uuid=actor_user_uuid)
+        except TraceSpanReadError:
+            logger.warning("chat_export_model_unavailable", extra={"job_id": job_id})
+            return ""
+        spans = [
+            event.attributes or {}
+            for event in (trace.trace.events if trace else [])
+            if event.type == "step"
+        ]
+        names = [
+            str(span.get("gen_ai.request.model") or "")
+            for span in spans
+            if span.get("gen_ai.operation.name") not in {"embeddings", "rerank"}
+        ]
+        return "、".join(dict.fromkeys(name for name in names if name))
 
     def get_job_trace(
         self,
