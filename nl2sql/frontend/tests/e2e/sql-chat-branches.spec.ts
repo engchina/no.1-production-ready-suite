@@ -23,7 +23,7 @@ const profile = {
   version: 1,
 };
 
-async function setup(page: Page, { owned = true, running = false, checkMs = 0 }: { owned?: boolean; running?: boolean; checkMs?: number } = {}) {
+async function setup(page: Page, { owned = true, running = false, checkMs = 0, attachedTo }: { owned?: boolean; running?: boolean; checkMs?: number; attachedTo?: string } = {}) {
   await mockDatabaseGateReady(page);
   await mockChatModels(page);
   const requirement = await mockChatRequirement(page, { createDelayMs: checkMs });
@@ -44,6 +44,7 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
       status: active ? "running" : "done",
       created_at: now,
       steps: [],
+      attachments: turn.id === attachedTo ? [{ id: "file-1", file_name: "照合表.csv", file_size_bytes: 10 }] : [],
       previous_branch_id,
       next_branch_id,
       result: active
@@ -467,6 +468,32 @@ for (const { way, move, shown, back, failedOnly } of MOVES)
       // 書きかけの次の質問は、元の会話の入力欄に残る。
       await expect(composer(page)).toHaveValue("次の質問の書きかけ");
     });
+
+/** 切断するかは、離れる前の会話の添付で決める（#7327。移った先の会話の添付ではない）。 */
+for (const { from, attachedTo, aborts } of [
+  { from: "添付のある会話", attachedTo: "q-1", aborts: true },
+  { from: "添付の無い会話", attachedTo: "other-1", aborts: false },
+])
+  test(`${from}を確認の途中にリンクで離れると、${aborts ? "作成の要求を切断する" : "作られた確認を中止する"} (#7327)`, async ({ page }) => {
+    const { requirement, open } = await setup(page, { checkMs: 1_500, attachedTo });
+    const failed: string[] = [];
+    page.on("requestfailed", (request) => {
+      if (request.url().endsWith("/api/nl2sql/query-sessions")) failed.push(request.url());
+    });
+    await open();
+    // 移った先の会話を先に読んでおく（読み込み中は、添付が無いときと同じになる）。
+    await openFromHistory(page, "別の会話");
+    await expect(turns(page)).toHaveCount(1);
+    await openFromHistory(page, "合成の会話");
+    await expect(turns(page)).toHaveCount(3);
+    await send(page, "続きの質問");
+    await expect.poll(() => requirement.creates.length).toBe(1);
+    await followLink(page, "conv-2");
+    await expect(turns(page).first()).toContainText("別の会話の質問");
+    if (aborts) await expect.poll(() => failed.length).toBe(1);
+    else await expect.poll(() => requirement.cancels).toBe(1);
+    expect([failed.length, requirement.cancels]).toEqual(aborts ? [1, 0] : [0, 1]);
+  });
 
 test("確認の途中でページを読み直してリンクの会話を開いても、確認を持ち込まない (#7309)", async ({ page }) => {
   const { requirement, open } = await setup(page);
