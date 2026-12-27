@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
-import { KeyRound, KeySquare } from "lucide-react";
+import { KeyRound, KeySquare, UserPen } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import {
   Banner,
@@ -16,6 +16,8 @@ import {
   Tabs,
 } from "@production-ready/ui";
 
+import { AnswerStylePanel } from "../answer-style/AnswerStylePanel";
+import type { AnswerStyleApi } from "../answer-style/types";
 import { MyApiKeysPanel } from "../api-keys/MyApiKeysPanel";
 import type { ApiKeysMessages } from "../api-keys/messages";
 import type { ApiKeyScopeOption, McpEndpoint, MyApiKeysApi } from "../api-keys/types";
@@ -44,6 +46,8 @@ export interface AccountPageProps {
     /** `agentScopeOptions` を読み取れなかったときの表示（共有の `DataLoadFailureState` の `layout="field"`。#4817）。 */
     agentScopeFailure?: ReactNode;
   };
+  /** 本人の回答の書き方（3 製品で共通。#7304）。 */
+  answerStyleApi: AnswerStyleApi;
   /** パスワードの変更の失敗の表示文言（製品の API の失敗の説明）。 */
   describePasswordError?: (cause: unknown) => string | undefined;
   messages?: Partial<AuthMessages>;
@@ -56,13 +60,14 @@ function isAccountTab(value: string | null): value is AccountTab {
 /**
  * アカウントの画面（3 製品で同じ。#1873）。サイドナビの下部のアカウントの欄から開く。
  *
- * - 見出しは「アカウント」、説明に名前とロール。タブ（`?tab=api-keys` / `?tab=password`）は URL に残す
+ * - 見出しは「アカウント」、説明に名前とロール。タブ（`?tab=api-keys` / `?tab=password` / `?tab=answer-style`）は URL に残す
  *   （戻る・直接開く・再読み込み）。
  * - 「API キー」: 自分の API キーの発行・一覧・削除（`MyApiKeysPanel`）。
  * - 「パスワード変更」: ログインしている利用者の任意の変更。ローカルの認証（ログインの省略）と、パスワードを
  *   アプリで変えられないアカウントは説明だけを出す。初回・リセット後の強制の変更は単独の画面のまま。
+ * - 「回答の書き方」: 回答の書き方を自分に合わせるか、そのプロファイルの確認・修正・削除（`AnswerStylePanel`。#7304）。
  */
-export function AccountPage({ loginRoute, apiKeys, describePasswordError, messages }: AccountPageProps) {
+export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePasswordError, messages }: AccountPageProps) {
   const m = { ...AUTH_MESSAGES, ...messages };
   const auth = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -98,6 +103,7 @@ export function AccountPage({ loginRoute, apiKeys, describePasswordError, messag
             items={[
               { id: "api-keys", label: m.accountTabApiKeys, icon: KeySquare },
               { id: "password", label: m.accountTabPassword, icon: KeyRound },
+              { id: "answer-style", label: m.accountTabAnswerStyle, icon: UserPen },
             ]}
           />
         }
@@ -125,6 +131,9 @@ export function AccountPage({ loginRoute, apiKeys, describePasswordError, messag
           ) : (
             <PasswordChangeCard loginRoute={loginRoute} messages={messages} describeError={describePasswordError} />
           )}
+        </TabPanel>
+        <TabPanel idPrefix={TAB_ID_PREFIX} id="answer-style" value={tab} className="grid content-start gap-6">
+          <AnswerStylePanel api={answerStyleApi} />
         </TabPanel>
       </PageBody>
     </>

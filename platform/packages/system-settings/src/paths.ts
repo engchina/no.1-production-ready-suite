@@ -133,10 +133,10 @@ export const USER_ROLE_NAV_ITEMS = [
 
 /**
  * アカウントの画面（3 製品で同じ。#1873）。サイドナビの下部のアカウントの欄から開き、タブ（`?tab=`）で
- * 「API キー」と「パスワード変更」を切り替える。初回のログインのパスワードの変更の強制は、単独の画面のまま。
+ * 「API キー」「パスワード変更」「回答の書き方」を切り替える。初回のログインのパスワードの変更の強制は、単独の画面のまま。
  */
 export const ACCOUNT_PATH = "/account";
-export const ACCOUNT_TABS = ["api-keys", "password"] as const;
+export const ACCOUNT_TABS = ["api-keys", "password", "answer-style"] as const;
 export type AccountTab = (typeof ACCOUNT_TABS)[number];
 
 /** アカウントの画面のタブの URL（`/account?tab=password` など）。 */

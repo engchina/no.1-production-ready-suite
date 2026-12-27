@@ -8,6 +8,8 @@
 
 import { apiErrorMessage } from "@production-ready/ui";
 import {
+  createAnswerStyleApi,
+  createAnswerStyleSettingsApi,
   rolePermissionTargetSearchParams,
   type AuditLogApi,
   type AuditLogDetail,
@@ -243,6 +245,9 @@ export const auditLogApi: AuditLogApi = {
 };
 
 /** 質問テンプレート（3 製品で共有。#7273）。 */
+export const answerStyleApi = createAnswerStyleApi(request);
+export const answerStyleSettingsApi = createAnswerStyleSettingsApi(request);
+
 export const questionTemplatesApi: QuestionTemplatesApi = {
   get: request,
   create: (path, body) => mutate(path, send("POST", body)),

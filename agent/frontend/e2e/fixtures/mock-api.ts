@@ -879,6 +879,17 @@ function createState() {
     // チャットの添付を使うか（#2517。既定は無効）。
     chatAttachmentsEnabled: false,
     traceRecordingEnabled: false,
+    // 本人の回答の書き方（既定は機能も本人もオフ。#7304）。
+    answerStyle: {
+      available: false,
+      enabled: false,
+      text: "",
+      edited: false,
+      updated_at: null as string | null,
+      version: 1,
+      max_chars: 500,
+      questions_per_update: 10,
+    },
     guardrailInputEnabled: false,
     guardrailOutputEnabled: false,
     ociSettings: d.ociSettings as Json,
@@ -1639,6 +1650,16 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       state.auth.currentUser = null;
       return { changed: true };
     }
+  }
+  // --- 本人の回答の書き方（#7304） ---
+  if (head === "account" && second === "answer-style") {
+    const style = state.answerStyle;
+    if (method === "PUT" && third === "enabled") style.enabled = Boolean(body.enabled);
+    else if (method === "PUT") Object.assign(style, { text: String(body.text), edited: true, updated_at: "2026-12-27T01:00:00Z" });
+    else if (method === "POST") style.edited = false;
+    else if (method === "DELETE") Object.assign(style, { text: "", edited: false, updated_at: null });
+    if (method !== "GET") style.version += 1;
+    return style;
   }
   // --- 自分の API キー（`/api/account/api-keys*`。ログインだけで使える。#1873・#1874） ---
   if (head === "account" && second === "api-keys") {
@@ -3244,6 +3265,10 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     // 信頼する CA 証明書（system_admin の「外観と証明書」が一覧を読む。#6469）。登録は無い。
     if (at("settings", "trusted-ca")) {
       return [];
+    }
+    if (at("settings", "answer-style")) {
+      if (method === "PUT") state.answerStyle.available = Boolean(body.enabled);
+      return { enabled: state.answerStyle.available };
     }
     if (at("settings", "trace-recording")) {
       if (method === "PUT") state.traceRecordingEnabled = Boolean(body.enabled);
