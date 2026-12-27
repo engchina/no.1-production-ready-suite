@@ -377,17 +377,17 @@ def _oracle(cursor: _Cursor) -> OracleAnswerStyleStore:
     return OracleAnswerStyleStore(connect)
 
 
-@pytest.mark.parametrize("missing", [False, True])
-def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(missing: bool) -> None:
-    """表がまだ無い環境（migration の前）では、利用者の削除だけを続ける。"""
+@pytest.mark.parametrize("error", ["", "ORA-00942: table does not exist", "ORA-00054: busy"])
+def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(error: str) -> None:
+    """表がまだ無い環境（migration の前）だけ、利用者の削除を続ける。ほかの失敗では何も消さない。"""
     committed: list[int] = []
 
     class Cursor(_Cursor):
         def execute(self, sql: str, binds: Any = None) -> None:
             super().execute(sql, binds)
             self._row = ("DISABLED", 1) if "FOR UPDATE" in sql else None
-            if missing and "PLATFORM_ANSWER_STYLES" in sql:
-                raise RuntimeError("ORA-00942: table or view does not exist")
+            if error and "PLATFORM_ANSWER_STYLES" in sql:
+                raise RuntimeError(error)
 
     cursor = Cursor(rowcount=1)
 
@@ -397,7 +397,13 @@ def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(missing: 
             cursor=lambda: cursor, commit=lambda: committed.append(len(cursor.calls))
         )
 
-    OracleAuthStore(connect).delete_user("a", expected_version=1)
+    store = OracleAuthStore(connect)
+    if "ORA-00054" in error:
+        with pytest.raises(RuntimeError, match="ORA-00054"):
+            store.delete_user("a", expected_version=1)
+        assert committed == [] and "PLATFORM_ANSWER_STYLES" in cursor.calls[-1][0]
+        return
+    store.delete_user("a", expected_version=1)
     deletes = [(sql.split()[2], binds["user_uuid"]) for sql, binds in cursor.calls if sql[0] == "D"]
     assert deletes[-2:] == [("PLATFORM_ANSWER_STYLES", "a"), ("PLATFORM_USERS", "a")]
     assert committed == [len(cursor.calls)]
