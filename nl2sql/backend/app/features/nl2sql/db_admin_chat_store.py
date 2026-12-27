@@ -17,12 +17,18 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.chat_history_search import (
+    ChatHistoryMatch,
+    chat_history_like_pattern,
+    chat_history_match,
+)
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 
 from .models import DbAdminChatSummary, DbAdminChatTurn
@@ -64,14 +70,45 @@ def _turn_json(turn: DbAdminChatTurn) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _decode_turn(turn_id: Any, sender: Any, payload: Any) -> DbAdminChatTurn:
+def _turn_payload(payload: Any) -> dict[str, Any]:
     # IS JSON の制約の CLOB は、python-oracledb が dict で返すことがある（文字列なら読み直す）。
     data = payload if isinstance(payload, dict) else json.loads(_text(payload) or "{}")
-    if not isinstance(data, dict):
-        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def _decode_turn(turn_id: Any, sender: Any, payload: Any) -> DbAdminChatTurn:
+    data = _turn_payload(payload)
     data["turn_id"] = _text(turn_id)
     data["sender_user_uuid"] = _text(sender) or None
     return DbAdminChatTurn.model_validate(data)
+
+
+_SEARCH_LIKE = "LIKE LOWER(:search_pattern) ESCAPE '\\'"
+# 会話の検索が探す、画面に出る質問・説明・SQL（`t` はターンの表。#7301）。
+_TURN_HIT_SQL = " OR ".join(
+    f"LOWER(JSON_VALUE(t.TURN_JSON, '$.{path}' RETURNING CLOB NULL ON ERROR)) {_SEARCH_LIKE}"
+    for path in ("question", "explanation", "plan.sql")
+)
+
+
+def _match(
+    query: str, title: str, turns: Iterable[tuple[str, Mapping[str, Any]]]
+) -> ChatHistoryMatch | None:
+    """会話名と、ターン（ID と `TURN_JSON` の中身。新しいものから）の一致。"""
+    return chat_history_match(
+        query,
+        title=title,
+        texts=[
+            (turn_id, str(text))
+            for turn_id, turn in turns
+            for text in (
+                turn.get("explanation"),
+                (turn.get("plan") or {}).get("sql"),
+                turn.get("question"),
+            )
+            if text
+        ],
+    )
 
 
 class DbAdminChatStore:
@@ -207,6 +244,81 @@ class DbAdminChatStore:
             rows = cursor.fetchall()
         total = int(total_row[0]) if total_row else 0
         return [self._decode_summary(row) for row in rows], total
+
+    def search_conversations(
+        self, query: str, *, owner_user_uuid: str, offset: int, limit: int
+    ) -> tuple[list[DbAdminChatSummary], int]:
+        """持ち主の会話で、会話名・質問・説明・SQL に `query` のある 1 ページと総数（#7301）。
+
+        並びは `list_conversations` と同じ。最も新しい一致を `match` に付ける。
+        """
+
+        if self.connection is None:
+            with self._lock:
+                stored = [
+                    (item.summary, [turn.model_copy(deep=True) for turn in item.turns])
+                    for item in self._conversations.values()
+                    if not item.deleted and item.summary.actor_user_uuid == owner_user_uuid
+                ]
+            found = [
+                summary.model_copy(update={"match": match})
+                for summary, turns in stored
+                if (
+                    match := _match(
+                        query,
+                        summary.title,
+                        [(turn.turn_id, turn.model_dump(mode="json")) for turn in reversed(turns)],
+                    )
+                )
+            ]
+            found.sort(key=lambda summary: (summary.created_at, summary.id), reverse=True)
+            return found[offset : offset + limit], len(found)
+        # 持ち主の会話に絞ってからターンを読む（本文は CLOB で、部分一致に索引は効かない）。
+        source = (
+            "FROM NL2SQL_DB_ADMIN_CHATS c WHERE c.DELETED_AT IS NULL "  # nosec B608
+            f"AND c.OWNER_USER_UUID = :owner AND (LOWER(c.TITLE) {_SEARCH_LIKE} "
+            "OR EXISTS (SELECT 1 FROM NL2SQL_DB_ADMIN_CHAT_TURNS t "
+            f"WHERE t.CONVERSATION_ID = c.CONVERSATION_ID AND ({_TURN_HIT_SQL})))"
+        )
+        pattern = chat_history_like_pattern(query)
+        binds = {"owner": owner_user_uuid, "search_pattern": pattern}
+        with self.connection() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT c.CONVERSATION_ID, c.OWNER_USER_UUID, c.TITLE, c.CREATED_AT, "
+                f"c.UPDATED_AT, COUNT(*) OVER () {source} "
+                "ORDER BY c.CREATED_AT DESC, c.CONVERSATION_ID DESC " + offset_fetch_clause(),
+                {**binds, **offset_fetch_binds(offset=offset, limit=limit)},
+            )
+            rows = cursor.fetchall()
+            if not rows:
+                if offset == 0:
+                    return [], 0
+                # 最後のページより後を求めたときも、件数は返す（画面が最後のページへ寄せる）。
+                cursor.execute(f"SELECT COUNT(*) {source}", binds)
+                total_row = cursor.fetchone()
+                return [], int(total_row[0]) if total_row else 0
+            ids = {f"conversation_{index}": _text(row[0]) for index, row in enumerate(rows)}
+            cursor.execute(
+                "SELECT CONVERSATION_ID, TURN_ID, TURN_JSON FROM ("  # nosec B608
+                "SELECT t.CONVERSATION_ID, t.TURN_ID, t.TURN_JSON, ROW_NUMBER() OVER ("
+                "PARTITION BY t.CONVERSATION_ID ORDER BY t.TURN_NO DESC, t.TURN_ID DESC) RECENCY "
+                "FROM NL2SQL_DB_ADMIN_CHAT_TURNS t "
+                f"WHERE t.CONVERSATION_ID IN ({', '.join(f':{name}' for name in ids)}) "
+                f"AND ({_TURN_HIT_SQL})) WHERE RECENCY = 1",
+                {**ids, "search_pattern": pattern},
+            )
+            hits = cursor.fetchall()
+            turns = {_text(row[0]): [(_text(row[1]), _turn_payload(row[2]))] for row in hits}
+        summaries = [self._decode_summary(row) for row in rows]
+        return [
+            summary.model_copy(
+                update={
+                    "match": _match(query, summary.title, turns.get(summary.id, []))
+                    or ChatHistoryMatch()
+                }
+            )
+            for summary in summaries
+        ], int(rows[0][5])
 
     def rename_conversation(self, conversation_id: str, title: str) -> DbAdminChatSummary | None:
         clipped = title.strip()[:TITLE_MAX_CHARS]

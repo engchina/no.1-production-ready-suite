@@ -30,6 +30,7 @@ from uuid import uuid4
 from pr_backend_core import Page
 from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT, ChatBranches
 from pr_backend_core.chat_history import ChatHistoryTurn
+from pr_backend_core.chat_history_search import ChatHistoryMatch, chat_history_match
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressStepDetails
 from pr_backend_core.observability.mcp_trace import operation_trace_parent
@@ -1025,6 +1026,8 @@ class ThreadSummary(BaseModel):
     owned: bool = True
     # system_admin の一覧・詳細だけに付く利用者の表示名（#1889・#1696。引けない利用者は空）。
     actor_display_name: str = ""
+    # 会話の検索の結果だけに付く、語の一致した所（#7301）。
+    match: ChatHistoryMatch | None = None
 
 
 class ThreadsData(ChatHistoryPage[ThreadSummary]):
@@ -1721,6 +1724,14 @@ class AgentRuntimeRepositoryContract(Protocol):
         user_uuid: str | None,
         agent_id: str | None = None,
         all_users: bool = False,
+        draft: bool = False,
+    ) -> list[ThreadSummary]: ...
+    def search_threads(
+        self,
+        query: str,
+        *,
+        user_uuid: str | None,
+        agent_id: str | None = None,
         draft: bool = False,
     ) -> list[ThreadSummary]: ...
     def get_thread(
@@ -3448,26 +3459,81 @@ class AgentRuntimeRepository:
         `draft` は下書きの会話だけ、既定は公開中の版の会話だけ（#2515）。
         """
         with self._lock:
-            grouped: dict[str, list[RunState]] = {}
-            for run in self._runs.values():
-                if run.thread_id is None:
-                    continue
-                if agent_id is not None and run.agent_id != agent_id:
-                    continue
-                grouped.setdefault(run.thread_id, []).append(run)
-            summaries = []
-            for thread_id, group in grouped.items():
-                runs = self._ordered_thread_runs_locked(group)
-                if _is_draft_thread(runs) != draft:
-                    continue
-                owner = _thread_owner(runs)
-                if not all_users and owner != user_uuid:
-                    continue
-                # 「確認をやめる」で外した Run（#1839）は会話に出さない（すべて外れた会話も）。
-                visible = [run for run in runs if not is_withdrawn_run(run)]
-                if visible:
-                    summaries.append(_thread_summary(thread_id, visible, owner_user_uuid=owner))
-            return sorted(summaries, key=lambda item: item.updated_at, reverse=True)
+            return sorted(
+                (
+                    summary
+                    for summary, _ in self._listed_threads_locked(
+                        user_uuid=user_uuid, agent_id=agent_id, all_users=all_users, draft=draft
+                    )
+                ),
+                key=lambda item: item.updated_at,
+                reverse=True,
+            )
+
+    def _listed_threads_locked(
+        self, *, user_uuid: str | None, agent_id: str | None, all_users: bool, draft: bool
+    ) -> list[tuple[ThreadSummary, list[RunState]]]:
+        """一覧に出す会話と、会話に見せる Run（古い順）。"""
+        grouped: dict[str, list[RunState]] = {}
+        for run in self._runs.values():
+            if run.thread_id is None:
+                continue
+            if agent_id is not None and run.agent_id != agent_id:
+                continue
+            grouped.setdefault(run.thread_id, []).append(run)
+        listed = []
+        for thread_id, group in grouped.items():
+            runs = self._ordered_thread_runs_locked(group)
+            if _is_draft_thread(runs) != draft:
+                continue
+            owner = _thread_owner(runs)
+            if not all_users and owner != user_uuid:
+                continue
+            # 「確認をやめる」で外した Run（#1839）は会話に出さない（すべて外れた会話も）。
+            visible = [run for run in runs if not is_withdrawn_run(run)]
+            if visible:
+                listed.append((_thread_summary(thread_id, visible, owner_user_uuid=owner), visible))
+        return listed
+
+    def search_threads(
+        self,
+        query: str,
+        *,
+        user_uuid: str | None,
+        agent_id: str | None = None,
+        draft: bool = False,
+    ) -> list[ThreadSummary]:
+        """本人の会話のうち、会話名・質問・回答に `query` のある会話（新しい順。#7301）。
+
+        どの分岐の質問・回答も探し、最も新しい一致を `match` に付ける。回答は完了したものだけ。
+        """
+        if user_uuid is None:
+            return []
+        with self._lock:
+            # 本文を調べる間は lock を持たない（文字列は書き換わらない）。
+            threads = [
+                (
+                    summary,
+                    [
+                        (run.id, text)
+                        for run in reversed(runs)
+                        for text in (
+                            run_answer_text(run) if run.status == RunStatus.COMPLETED else None,
+                            run.goal,
+                        )
+                        if text
+                    ],
+                )
+                for summary, runs in self._listed_threads_locked(
+                    user_uuid=user_uuid, agent_id=agent_id, all_users=False, draft=draft
+                )
+            ]
+        found = [
+            summary.model_copy(update={"match": match})
+            for summary, texts in threads
+            if (match := chat_history_match(query, title=summary.title, texts=texts)) is not None
+        ]
+        return sorted(found, key=lambda item: item.updated_at, reverse=True)
 
     def get_thread(
         self,

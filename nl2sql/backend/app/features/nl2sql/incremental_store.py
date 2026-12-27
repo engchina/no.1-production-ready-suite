@@ -26,6 +26,11 @@ from pr_backend_core.api import (
     offset_fetch_binds,
     offset_fetch_clause,
 )
+from pr_backend_core.chat_history_search import (
+    ChatHistoryMatch,
+    chat_history_like_pattern,
+    chat_history_match,
+)
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import (
@@ -552,6 +557,91 @@ def _read_lob(value: Any) -> str:
     return str(raw or "")
 
 
+_SEARCH_LIKE = "LIKE LOWER(:search_pattern) ESCAPE '\\'"
+# 会話の検索（#7301）。画面に出る質問・説明・SQL を探す（失敗したジョブに結果は無い）。
+_CHAT_SEARCH_SQL = f"""
+SELECT CONVERSATION_ID, HIT_ID, ROOT_UPDATED_AT FROM (
+    SELECT
+        CONVERSATION_ID,
+        MAX(CASE WHEN IS_ROOT = 1 THEN UPDATED_AT END) AS ROOT_UPDATED_AT,
+        MAX(TITLE_HIT) AS TITLE_HIT,
+        MAX(CASE WHEN HIT = 1 THEN ENTITY_ID END)
+            KEEP (DENSE_RANK LAST ORDER BY HIT, CREATED_AT, ENTITY_ID) AS HIT_ID
+    FROM (
+        SELECT
+            t.CONVERSATION_ID, d.ENTITY_ID, d.UPDATED_AT, t.CREATED_AT,
+            CASE WHEN t.CHAT_ROOT = '1' AND t.ACTOR = :actor THEN 1 ELSE 0 END AS IS_ROOT,
+            CASE WHEN LOWER(t.TITLE) {_SEARCH_LIKE} THEN 1 ELSE 0 END AS TITLE_HIT,
+            CASE WHEN LOWER(t.QUESTION) {_SEARCH_LIKE} OR LOWER(t.EXPLANATION) {_SEARCH_LIKE}
+                OR LOWER(t.GENERATED_SQL) {_SEARCH_LIKE} THEN 1 ELSE 0 END AS HIT
+        FROM NL2SQL_STATE_DOCUMENTS d, JSON_TABLE(d.PAYLOAD_JSON, '$' COLUMNS (
+            CONVERSATION_ID VARCHAR2(128) PATH '$.conversation_id',
+            CHAT_ROOT VARCHAR2(4) PATH '$.chat_root',
+            ACTOR VARCHAR2(128) PATH '$.actor_user_uuid',
+            OWNER VARCHAR2(128) PATH '$.conversation_owner_user_uuid',
+            CREATED_AT VARCHAR2(64) PATH '$.created_at',
+            TITLE VARCHAR2(4000) PATH '$.chat_title',
+            QUESTION CLOB PATH '$.request.question',
+            EXPLANATION CLOB PATH '$.result.explanation',
+            GENERATED_SQL CLOB PATH '$.result.generated_sql'
+        )) t
+        WHERE {{where}} AND t.CONVERSATION_ID IS NOT NULL
+          AND (t.ACTOR = :actor OR t.OWNER = :actor)
+    ) GROUP BY CONVERSATION_ID
+) WHERE ROOT_UPDATED_AT IS NOT NULL AND (HIT_ID IS NOT NULL OR TITLE_HIT = 1)
+"""  # nosec B608
+
+
+def chat_title(root: Mapping[str, Any]) -> str:
+    """会話の名前（付けた名前、無ければ最初の質問の先頭。`root` は最初のジョブの文書）。"""
+    return str(root.get("chat_title") or "") or _chat_question(root)[:120]
+
+
+def _chat_question(job: Mapping[str, Any]) -> str:
+    return str((job.get("request") or {}).get("question") or "")
+
+
+def match_chat(
+    query: str, root: Mapping[str, Any], turns: Iterable[Mapping[str, Any]]
+) -> ChatHistoryMatch | None:
+    """会話名と、`turns`（会話のジョブ）の画面に出る説明・SQL・質問の一致（新しいものから。#7301）。"""
+    texts = [
+        (str(job["job_id"]), str(text))
+        for job in sorted(turns, key=_chat_turn_key, reverse=True)
+        for text in (
+            (job.get("result") or {}).get("explanation"),
+            (job.get("result") or {}).get("generated_sql"),
+            _chat_question(job),
+        )
+        if text
+    ]
+    return chat_history_match(query, title=chat_title(root), texts=texts)
+
+
+def _chat_turn_key(job: Mapping[str, Any]) -> tuple[str, str]:
+    return str(job.get("created_at") or ""), str(job.get("job_id") or "")
+
+
+def search_chat_documents(
+    query: str, jobs: Iterable[Mapping[str, Any]], *, actor: str, profile_ids: Iterable[str] | None
+) -> list[tuple[Mapping[str, Any], ChatHistoryMatch]]:
+    """memory のジョブから探す（Oracle の `search_chats` と同じ条件。並べ替えはしない）。"""
+    scoped = _normalize_profile_id_filter(profile_ids)
+    turns: dict[str, list[Mapping[str, Any]]] = {}
+    for job in jobs:
+        turns.setdefault(str(job.get("conversation_id") or ""), []).append(job)
+    return [
+        (root, match)
+        for conversation_id, group in turns.items()
+        for root in group
+        if conversation_id
+        and root.get("chat_root") == "1"
+        and root.get("actor_user_uuid") == actor
+        and (scoped is None or str(root.get("profile_id") or "") in scoped)
+        and (match := match_chat(query, root, group)) is not None
+    ]
+
+
 def _payload_filter_predicates(
     payload_filters: Mapping[str, str] | None, binds: dict[str, Any]
 ) -> list[str]:
@@ -1050,6 +1140,22 @@ class IncrementalNl2SqlRepository(Protocol):
         `offset` を渡すと `cursor` を使わずに先頭から `offset` 件を飛ばしたページを返し
         （任意のページへ移る一覧。#1891）、`next_cursor` は None。渡さないときは keyset の
         カーソルで続きを返す（全件を順に読む内部の処理）。
+        """
+        ...
+
+    def search_chats(
+        self,
+        query: str,
+        *,
+        actor: str,
+        profile_ids: Iterable[str] | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[tuple[str, str | None]], int]:
+        """本人の会話で、会話名・質問・回答に `query` のある 1 ページと件数（#7301）。
+
+        会話の ID（最初のジョブの ID）と、語のある最も新しいジョブの ID（会話名だけなら None）を、
+        会話の一覧と同じ順で返す。削除した会話は返さない。
         """
         ...
 
@@ -1827,6 +1933,30 @@ class MemoryIncrementalNl2SqlRepository:
             and value.get("conversation_id")
             and within_chat_history(str(value.get("_updated_at") or ""), updated_since)
         }
+
+    def search_chats(
+        self,
+        query: str,
+        *,
+        actor: str,
+        profile_ids: Iterable[str] | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[tuple[str, str | None]], int]:
+        with self._lock:
+            jobs = [value for (name, _), value in self._documents.items() if name == "jobs"]
+        found = search_chat_documents(query, jobs, actor=actor, profile_ids=profile_ids)
+        found.sort(
+            key=lambda item: (
+                _state_document_sort_value("jobs", item[0]),
+                str(item[0].get("_entity_id") or ""),
+            ),
+            reverse=True,
+        )
+        page = [
+            (str(root["job_id"]), match.item_id) for root, match in found[offset : offset + limit]
+        ]
+        return page, len(found)
 
     def count_documents(
         self,
@@ -3345,6 +3475,50 @@ class OracleIncrementalNl2SqlRepository:
             )
             filter_binds["conversation_active_within_days"] = conversation_active_within_days
         return where, filter_binds
+
+    def search_chats(
+        self,
+        query: str,
+        *,
+        actor: str,
+        profile_ids: Iterable[str] | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[tuple[str, str | None]], int]:
+        filtered = self._state_document_where(
+            "jobs",
+            profile_id="",
+            status="",
+            query="",
+            payload_filters=None,
+            profile_ids=profile_ids,
+        )
+        if filtered is None:
+            return [], 0
+        where, filter_binds = filtered
+        binds = {
+            **filter_binds,
+            "actor": actor,
+            "search_pattern": chat_history_like_pattern(query),
+        }
+        # ジョブの表を 1 回だけ読み、JSON も 1 回だけ開く（会話ごとに読み直すと、会話の数だけ
+        # 表を走査する）。会話の持ち主は、最初のジョブの利用者。
+        sql = _CHAT_SEARCH_SQL.format(where=" AND ".join(where))
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT CONVERSATION_ID, HIT_ID, COUNT(*) OVER () FROM ({sql}) "  # nosec B608
+                "ORDER BY ROOT_UPDATED_AT DESC, CONVERSATION_ID DESC " + offset_fetch_clause(),
+                {**binds, **offset_fetch_binds(offset=offset, limit=limit)},
+            )
+            rows = cursor.fetchall()
+            total = int(rows[0][2]) if rows else 0
+            if not rows and offset:
+                # 最後のページより後を求めたときも、件数は返す（画面が最後のページへ寄せる）。
+                cursor.execute(f"SELECT COUNT(*) FROM ({sql})", binds)  # nosec B608
+                count_row = cursor.fetchone()
+                total = int(count_row[0] or 0) if count_row else 0
+        record_repository("chat_search", rows=len(rows))
+        return [(str(row[0]), str(row[1]) if row[1] else None) for row in rows], total
 
     def count_documents(
         self,

@@ -47,6 +47,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
     # 会話の行を用意するだけ（質問の送信のときに自動で作る）。
     ("POST", "/chat/conversations"): NOT_RECORDED,
+    ("POST", "/chat/conversations/search"): NOT_RECORDED,
     ("PATCH", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話の名前を変更"),
     ("DELETE", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話を削除"),
     ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): operation(

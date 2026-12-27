@@ -763,6 +763,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- 検索・回答プロファイル: チャット ----
     ("GET", "/chat/models"): _any(MENU_CHAT),
     ("GET", "/chat/conversations"): _any(MENU_CHAT),
+    ("POST", "/chat/conversations/search"): _any(MENU_CHAT),
     ("POST", "/chat/conversations"): _any(MENU_CHAT),
     ("GET", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("PATCH", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),

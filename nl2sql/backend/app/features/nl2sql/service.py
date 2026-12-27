@@ -50,6 +50,7 @@ from pr_backend_core.chat_history import (
     fit_chat_history,
     render_chat_history,
 )
+from pr_backend_core.chat_history_search import ChatHistoryMatch
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 from pr_backend_core.chat_progress import (
     ChatProgressParamValue,
@@ -214,11 +215,14 @@ from .incremental_store import (
     _profile_search_key,
     _state_document_matches_fence,
     _state_document_sort_value,
+    chat_title,
     decode_keyset_cursor,
     management_sample_id,
+    match_chat,
     normalize_profile_sort,
     normalize_state_document_sort,
     paginate_sorted_profiles,
+    search_chat_documents,
     state_document_order_key,
     state_document_payload_matches,
 )
@@ -10220,6 +10224,83 @@ class Nl2SqlService:
         )
         return SqlChatPage.model_validate({**dict(page), "history_days": history_days})
 
+    def search_sql_chats(
+        self,
+        query: str,
+        *,
+        actor: str,
+        profile_ids: set[str] | None,
+        offset: int = 0,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> SqlChatPage:
+        """本人の会話を、会話名・質問・説明・SQL の語で探す（#7301）。
+
+        並びとページは会話の一覧と同じ。system_admin も本人の会話だけ。期間の外の会話も返す。
+        """
+        if not actor:
+            raise PermissionError("会話には認証済みの利用者が必要です。")
+        repository = self._incremental_repository
+        found: list[tuple[Mapping[str, Any], ChatHistoryMatch]]
+        if repository is not None:
+            try:
+                page, total = repository.search_chats(
+                    query, actor=actor, profile_ids=profile_ids, offset=offset, limit=limit
+                )
+                documents = repository.get_documents(
+                    [("jobs", job_id) for ids in page for job_id in ids if job_id]
+                )
+            except Exception as exc:
+                self._raise_incremental_repository_failure(
+                    operation="chat_search",
+                    exc=exc,
+                    operation_error_code="chat_query_failed",
+                )
+            found = [
+                (
+                    root,
+                    match_chat(query, root, [documents[key]] if key in documents else [])
+                    or ChatHistoryMatch(),
+                )
+                for root_id, job_id in page
+                if (root := documents.get(("jobs", root_id))) is not None
+                for key in [("jobs", job_id or "")]
+            ]
+        else:
+            with self._lock:
+                jobs = [
+                    {
+                        "job_id": job.job_id,
+                        "conversation_id": job.conversation_id,
+                        "chat_root": "1" if job.is_chat_root and not job.chat_deleted else "",
+                        "chat_title": job.chat_title,
+                        "profile_id": job.request.profile_id or "default",
+                        "actor_user_uuid": job.actor_user_uuid,
+                        "created_at": job.created_at,
+                        "request": {"question": job.request.question},
+                        "result": job.result
+                        and {
+                            "explanation": job.result.explanation,
+                            "generated_sql": job.result.generated_sql,
+                        },
+                    }
+                    for job in self._jobs.values()
+                ]
+            matched = search_chat_documents(query, jobs, actor=actor, profile_ids=profile_ids)
+            matched.sort(key=lambda item: (item[0]["created_at"], item[0]["job_id"]), reverse=True)
+            found, total = matched[offset : offset + limit], len(matched)
+        items = [
+            SqlChatSummary(
+                id=str(root["conversation_id"]),
+                title=chat_title(root),
+                profile_id=str(root.get("profile_id") or "default"),
+                created_at=str(root.get("created_at") or ""),
+                actor_user_uuid=actor,
+                match=match,
+            )
+            for root, match in found
+        ]
+        return SqlChatPage(**dict(paginate(items, total=total, limit=limit, offset=offset)))
+
     @staticmethod
     def _sql_chat_summary(job: StoredJob) -> SqlChatSummary:
         return SqlChatSummary(
@@ -18734,6 +18815,22 @@ class Nl2SqlService:
         )
         page = paginate(items, total=total, limit=limit, offset=offset)
         return DbAdminChatPage.model_validate({**dict(page), "history_days": history_days})
+
+    def search_db_admin_chats(
+        self, query: str, *, actor: str, offset: int = 0, limit: int = DEFAULT_PAGE_LIMIT
+    ) -> DbAdminChatPage:
+        """本人の会話を、会話名・質問・説明・SQL の語で探す（#7301）。
+
+        並びとページは会話の一覧と同じ。system_admin も本人の会話だけ。期間の外の会話も返す。
+        """
+
+        self._require_db_admin_chat_permission()
+        if not actor:
+            raise PermissionError("会話には認証済みの利用者が必要です。")
+        items, total = self._db_admin_chat_store.search_conversations(
+            query, owner_user_uuid=actor, offset=offset, limit=limit
+        )
+        return DbAdminChatPage(**dict(paginate(items, total=total, limit=limit, offset=offset)))
 
     def get_db_admin_chat(
         self, conversation_id: str, *, actor: str, all_users: bool

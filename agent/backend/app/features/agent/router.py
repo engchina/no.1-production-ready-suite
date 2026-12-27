@@ -44,6 +44,7 @@ from pr_backend_core.api import (
     paginate_slice,
 )
 from pr_backend_core.bounded_calls import BoundedCallAborted
+from pr_backend_core.chat_history_search import ChatHistorySearchRequest
 from pr_backend_core.chat_history_window import (
     chat_history_cutoff,
     chat_history_days,
@@ -2281,6 +2282,17 @@ async def _check_file_scope(request: Request, run_request: RunCreateRequest) -> 
 _threads_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100)
 
 
+def _ensure_draft_threads_visible(policy: ActorPolicy, draft: bool) -> None:
+    if draft and "admin" not in policy.roles and not policy.can_build:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "下書きの会話を見られるのは、Agent 管理か、自分の業務 Agent の作成の権限がある"
+                "利用者だけです。"
+            ),
+        )
+
+
 @router.get("/threads", response_model=ApiResponse[ThreadsData])
 async def list_threads(
     request: Request,
@@ -2300,14 +2312,7 @@ async def list_threads(
     （期間の外の会話も `GET /threads/{thread_id}`・実行の詳細の「会話を開く」では開ける。#2340）。
     """
     policy = _actor_policy(request)
-    if draft and "admin" not in policy.roles and not policy.can_build:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "下書きの会話を見られるのは、Agent 管理か、自分の業務 Agent の作成の権限がある"
-                "利用者だけです。"
-            ),
-        )
+    _ensure_draft_threads_visible(policy, draft)
     viewer = _run_creator_user_uuid(request)
     all_users = _sees_all_users(request)
     history_days = chat_history_days(get_settings())
@@ -2345,6 +2350,35 @@ async def list_threads(
             history_days=history_days,
         )
     )
+
+
+@router.post("/threads/search", response_model=ApiResponse[ThreadsData])
+async def search_threads(
+    request: Request,
+    payload: ChatHistorySearchRequest,
+    paging: Annotated[OffsetParams, Depends(_threads_paging)],
+    agent_id: str | None = None,
+    draft: bool = False,
+) -> ApiResponse[ThreadsData]:
+    """本人の会話を、会話名・質問・回答の語で探す（#7301）。
+
+    絞り込みとページは会話の一覧と同じ。system_admin も本人の会話だけ。会話の履歴の期間の外の
+    会話も返す。語はログ・監査に残さない（`pr_backend_core.chat_history_search`）。
+    """
+    policy = _actor_policy(request)
+    _ensure_draft_threads_visible(policy, draft)
+    threads = [
+        thread
+        for thread in await run_in_threadpool(
+            runtime_repository.search_threads,
+            payload.query,
+            user_uuid=_run_creator_user_uuid(request),
+            agent_id=agent_id,
+            draft=draft,
+        )
+        if _policy_allows_agent(policy, thread.agent_id)
+    ]
+    return ApiResponse(data=ThreadsData(**dict(paginate_slice(threads, paging))))
 
 
 @router.get("/threads/{thread_id}", response_model=ApiResponse[ThreadView])
