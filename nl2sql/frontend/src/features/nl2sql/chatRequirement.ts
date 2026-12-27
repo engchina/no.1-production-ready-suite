@@ -6,12 +6,7 @@
 // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
-import {
-  isChatQuestionEdit,
-  type ChatAttachmentItem,
-  type ChatQuestionEdit,
-  type OptimisticChatMessage,
-} from "@production-ready/ui";
+import { isChatQuestionEdit, type ChatAttachmentItem, type ChatQuestionEdit } from "@production-ready/ui";
 
 import type { QuerySessionCreateRequest } from "./ontology/types";
 import type { Nl2SqlEngine } from "./types";
@@ -127,56 +122,6 @@ export function decodeChatRequirementCheck(raw: string): ChatRequirementCheck | 
   if (!raw) return null;
   try {
     return parseChatRequirementCheck(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-}
-
-/** 送った質問（#907）と、その送信の内容（作業状態に残す。ジョブを投入できるまで。#7309）。 */
-export interface PendingSend {
-  message: OptimisticChatMessage;
-  request: ChatJobRequest;
-  /** 質問に添付したファイル（#2517。送った質問の下に出す）。 */
-  attachments: ChatAttachmentItem[];
-  /** 過去の質問をやり直しているときの編集（その質問とその後を画面から外す。#7236）。 */
-  retry?: ChatQuestionEdit;
-  /** 別の会話を見ている間に安全チェックが止めた。会話に戻ったら、質問と添付を入力欄に戻す（1 回だけ）。 */
-  restore?: boolean;
-}
-
-export function encodePendingSend(pending: PendingSend | null): string {
-  return pending ? JSON.stringify(pending) : "";
-}
-
-const PENDING_STATUSES: readonly unknown[] = ["sending", "failed", "blocked"];
-
-/** 作業状態の文字列から戻す（空・壊れた値は送った質問なし）。 */
-export function decodePendingSend(raw: string): PendingSend | null {
-  if (!raw) return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || !isRecord(value.message)) return null;
-    const { localId, status, sentAtMs } = value.message;
-    const { requirement_session_id, requirement_skipped } = isRecord(value.request) ? value.request : {};
-    const sent = parseChatRequirementCheck({ ...value, sentAtMs, sessionId: "" });
-    if (!sent || typeof localId !== "string" || !PENDING_STATUSES.includes(status)) return null;
-    return {
-      message: {
-        localId,
-        content: sent.request.question,
-        status: status as OptimisticChatMessage["status"],
-        sentAtMs: sent.sentAtMs,
-      },
-      // 確認の結果（確かめた session・確認せずに作る）は、投入のときに付けたもの。
-      request: {
-        ...sent.request,
-        ...(typeof requirement_session_id === "string" ? { requirement_session_id } : {}),
-        ...(requirement_skipped === true ? { requirement_skipped } : {}),
-      },
-      attachments: sent.attachments ?? [],
-      ...(sent.retry ? { retry: sent.retry } : {}),
-      ...(value.restore === true ? { restore: true } : {}),
-    };
   } catch {
     return null;
   }

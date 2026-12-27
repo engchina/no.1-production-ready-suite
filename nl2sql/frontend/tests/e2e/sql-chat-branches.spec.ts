@@ -1,11 +1,10 @@
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
-import { chooseChatModel, mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
+import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { withJobProgress } from "./_helpers/job-progress";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
-import { chooseSelectFieldOption } from "./_helpers/select-field";
 import { expect, test, type Page } from "./_helpers/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
@@ -326,16 +325,25 @@ test("送れなかったやり直しの後にリンクで別の会話へ移る�
   expect(calls.sends[0]).toMatchObject({ question: "移った先の質問", previous_job_id: "other-1" });
 });
 
-/** 送った質問（確認中・送信中・送れなかった）は、送った会話にだけ出す（#7309）。 */
+/** 送れなかった質問・確認の途中の質問は、どの入口で移っても、移った先の会話・分岐に付けない（#7309）。 */
 const SEND_FAILED = { status: 503, json: { error_messages: ["送れませんでした。"] } };
-const resendButton = (page: Page) => page.getByRole("button", { name: "再送信" });
+const BLOCKED = {
+  status: 422,
+  json: { data: null, error_messages: ["安全チェックにより処理を停止しました。"], error_code: "GUARDRAIL_BLOCKED" },
+};
+const requirementTurn = (page: Page) => page.getByTestId("sql-chat-requirement-turn");
+const pendingTurn = (page: Page) => page.getByTestId("sql-chat-pending-turn");
+const newConversation = (page: Page) => page.getByRole("button", { name: "新しい会話", exact: true });
 
 /** 画面を残したままリンクで移る（ほかの画面へ行っても、チャットの画面は消えない）。 */
-async function followLink(page: Page, conversationId: string) {
-  await page.evaluate((id) => {
-    history.pushState({}, "", `/chat?profile_id=sales&conversation_id=${id}`);
-    dispatchEvent(new PopStateEvent("popstate"));
-  }, conversationId);
+async function followLink(page: Page, conversationId: string, jobId = "") {
+  await page.evaluate(
+    ([id, job]) => {
+      history.pushState({}, "", `/chat?profile_id=sales&conversation_id=${id}${job && `&job_id=${job}`}`);
+      dispatchEvent(new PopStateEvent("popstate"));
+    },
+    [conversationId, jobId],
+  );
 }
 
 async function openFromHistory(page: Page, title: string) {
@@ -344,327 +352,161 @@ async function openFromHistory(page: Page, title: string) {
   await page.getByTestId("sql-chat-history").getByText(title, { exact: true }).click();
 }
 
-async function expectOtherConversation(page: Page) {
-  await expect(turns(page)).toHaveCount(1);
-  await expect(turns(page)).toContainText("別の会話の質問");
-}
-
-/** ジョブの作成を失敗させ、送ろうとした要求を残す。`recover` で成功に戻す。 */
-async function failJobs(page: Page) {
-  const failed: Record<string, unknown>[] = [];
-  let failing = true;
-  await page.route("**/api/nl2sql/jobs", (route) => {
-    if (!failing) return route.fallback();
-    failed.push(route.request().postDataJSON() as Record<string, unknown>);
-    return route.fulfill(SEND_FAILED);
+/** ジョブの作成の応答を、`release` まで待たせる。 */
+async function holdJobs(page: Page, response?: typeof SEND_FAILED | typeof BLOCKED) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/nl2sql/jobs", async (route) => {
+    await held;
+    return response ? route.fulfill(response) : route.fallback();
   });
-  return { failed, recover: () => (failing = false) };
-}
-
-for (const [way, move] of [
-  ["リンク", { other: (page: Page) => followLink(page, "conv-2"), back: (page: Page) => followLink(page, "conv-1") }],
-  ["会話の履歴", { other: (page: Page) => openFromHistory(page, "別の会話"), back: (page: Page) => openFromHistory(page, "合成の会話") }],
-] as const) {
-  test(`送れなかった質問は、${way}で別の会話へ移ると出さず、元の会話に戻って再送信できる (#7309)`, { tag: "@responsive" }, async ({ page }) => {
-    const { calls, open } = await setup(page);
-    const jobs = await failJobs(page);
-    await open();
-    await expect(turns(page)).toHaveCount(3);
-    await send(page, "続きの質問");
-    await confirmChatRequirement(page);
-    await expect(resendButton(page)).toBeEnabled();
-    // 次の質問を書き始めていても、どちらも失わない。
-    await composer(page).fill("次の質問の書きかけ");
-
-    await move.other(page);
-    await expectOtherConversation(page);
-    await expect(resendButton(page)).toHaveCount(0);
-    await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
-    await expect(composer(page)).toHaveValue("");
-
-    // 移った先の質問は、移った先の会話に付く。
-    jobs.recover();
-    await send(page, "移った先の質問");
-    await confirmChatRequirement(page);
-    await expect.poll(() => calls.sends).toHaveLength(1);
-    expect(calls.sends[0]).toMatchObject({ question: "移った先の質問", previous_job_id: "other-1" });
-
-    await move.back(page);
-    await expect(turns(page).first()).toContainText("1 つ目の質問");
-    await expect(page.getByTestId("sql-chat-pending-turn")).toContainText("続きの質問");
-    await expect(composer(page)).toHaveValue("次の質問の書きかけ");
-    await resendButton(page).click();
-    await expect.poll(() => calls.sends).toHaveLength(2);
-    expect(calls.sends[1]).toEqual(jobs.failed[0]);
-    expect(calls.sends[1]).toMatchObject({ question: "続きの質問", previous_job_id: "q-3" });
-    await expect(turns(page).last()).toContainText("続きの質問");
-    await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
-    await expect(composer(page)).toHaveValue("次の質問の書きかけ");
-  });
-}
-
-test("元の会話に戻って再送信しても、送ったときのモデルを変えない (#7309)", async ({ page }) => {
-  const { calls, open } = await setup(page);
-  const jobs = await failJobs(page);
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法" }), "enterprise_ai_direct");
-  await chooseChatModel(page, "モデル A");
-  await send(page, "続きの質問");
-  // 確認の途中で移って戻り、送れなかった後にもう一度移って戻る。
-  await expect(page.getByTestId("sql-chat-requirement-turn")).toBeVisible();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await openFromHistory(page, "合成の会話");
-  await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await openFromHistory(page, "合成の会話");
-  jobs.recover();
-  await resendButton(page).click();
-  await expect(turns(page)).toHaveCount(4);
-  expect(jobs.failed[0]).toMatchObject({ model_id: "model-a" });
-  expect(calls.sends).toEqual([jobs.failed[0]]);
-});
-
-test("送れなかった質問は再読込の後も元の会話に残り、同じ job ID で再送信できる (#7309)", async ({ page }) => {
-  const { calls, open } = await setup(page);
-  const jobs = await failJobs(page);
-  await open();
-  await send(page, "続きの質問");
-  await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await page.reload();
-  await expect(turns(page)).toHaveCount(3);
-  await expect(page.getByTestId("sql-chat-pending-turn")).toContainText("送信できませんでした");
-  jobs.recover();
-  await resendButton(page).click();
-  await expect(turns(page)).toHaveCount(4);
-  expect(calls.sends).toEqual([jobs.failed[0]]);
-});
-
-for (const succeeds of [true, false]) {
-  test(`送信の途中にリンクで移っても、${succeeds ? "送れた" : "送れなかった"}質問は元の会話に付き、移った先に留まる (#7309)`, async ({ page }) => {
-    const { calls, open } = await setup(page);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/api/nl2sql/jobs", async (route) => {
-      await held;
-      return succeeds ? route.fallback() : route.fulfill(SEND_FAILED);
-    });
-    await open();
-    await expect(turns(page)).toHaveCount(3);
-    await send(page, "続きの質問");
-    await confirmChatRequirement(page);
-    await expect(page.getByTestId("sql-chat-pending-turn")).toBeVisible();
-    await followLink(page, "conv-2");
-    await expectOtherConversation(page);
-    await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
+  return async () => {
     const settled = page.waitForResponse("**/api/nl2sql/jobs");
     release();
     await settled;
-    await expect(page.getByRole("button", { name: "新しい会話", exact: true })).toBeEnabled();
-    await expectOtherConversation(page);
-    await expect(resendButton(page)).toHaveCount(0);
-
-    await followLink(page, "conv-1");
-    if (succeeds) {
-      await expect(turns(page)).toHaveCount(4);
-      await expect(turns(page).last()).toContainText("続きの質問");
-      expect(calls.sends[0]).toMatchObject({ previous_job_id: "q-3" });
-      await expect(resendButton(page)).toHaveCount(0);
-    } else {
-      await expect(turns(page)).toHaveCount(3);
-      await expect(page.getByTestId("sql-chat-pending-turn")).toContainText("続きの質問");
-      await expect(resendButton(page)).toBeEnabled();
-    }
-  });
+    await expect(newConversation(page)).toBeEnabled();
+  };
 }
 
-test("回答前の確認の途中で別の会話へ移ると確認を出さず、元の会話に戻って続けられる (#7309)", { tag: "@responsive" }, async ({ page }) => {
-  const { calls, requirement, open } = await setup(page);
-  const card = page.getByTestId("sql-chat-requirement-turn");
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await send(page, "続きの質問");
-  await expect(card).toBeVisible();
-  for (const [other, back] of [
-    [() => followLink(page, "conv-2"), () => followLink(page, "conv-1")],
-    [() => openFromHistory(page, "別の会話"), () => openFromHistory(page, "合成の会話")],
-  ]) {
-    await other();
-    await expectOtherConversation(page);
-    await expect(card).toHaveCount(0);
-    await back();
+const MOVES: { way: string; move: (page: Page) => Promise<void>; shown: string[]; back?: true; failedOnly?: true }[] = [
+  { way: "リンクで別の会話", move: (page) => followLink(page, "conv-2"), shown: ["別の会話の質問"], back: true },
+  { way: "履歴から別の会話", move: (page) => openFromHistory(page, "別の会話"), shown: ["別の会話の質問"], back: true },
+  { way: "「新しい会話」", move: (page) => newConversation(page).click(), shown: [], back: true },
+  {
+    way: "別の業務プロファイル",
+    move: async (page) => {
+      await page.locator("#sql-chat-profile").click();
+      await page.getByRole("option", { name: /プロファイル B/ }).click();
+    },
+    shown: [],
+    back: true,
+  },
+  {
+    way: "リンクで同じ会話の別の分岐",
+    move: (page) => followLink(page, "conv-1", "q-2"),
+    shown: ["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"],
+  },
+  {
+    way: "分岐の切り替え",
+    move: (page) => page.getByRole("button", { name: "前の質問を表示" }).click(),
+    shown: ["1 つ目の質問", "2 つ目の質問", "3 つ目の質問"],
+    // 確認の途中は、分岐を切り替えられない。
+    failedOnly: true,
+  },
+];
+
+for (const { way, move, shown, back, failedOnly } of MOVES)
+  for (const failed of failedOnly ? [true] : [true, false])
+    test(`${failed ? "送れなかった質問" : "確認の途中の質問"}は、${way}へ移ると持ち込まない (#7309)`, { tag: "@responsive" }, async ({ page }) => {
+      const { server, requirement, open } = await setup(page);
+      server.add("やり直した質問", "root");
+      await page.route("**/api/nl2sql/profiles/search**", (route) =>
+        route.fulfill({
+          json: { data: { items: [profile, { ...profile, id: "other", name: "プロファイル B" }], total: 2, next_cursor: null } },
+        }),
+      );
+      await page.route("**/api/nl2sql/jobs", (route) => route.fulfill(SEND_FAILED));
+      await open();
+      await expect(turns(page)).toHaveCount(1);
+      await send(page, "続きの質問");
+      await expect(requirementTurn(page)).toBeVisible();
+      if (failed) {
+        await confirmChatRequirement(page);
+        await expect(page.getByRole("button", { name: "再送信" })).toBeEnabled();
+      }
+      await composer(page).fill("次の質問の書きかけ");
+
+      await move(page);
+      await expect(turns(page)).toHaveCount(shown.length);
+      for (const [index, question] of shown.entries()) await expect(turns(page).nth(index)).toContainText(question);
+      await expect(pendingTurn(page)).toHaveCount(0);
+      await expect(requirementTurn(page)).toHaveCount(0);
+      // 確認の途中で離れたら、サーバーの確認も中止する。
+      await expect.poll(() => requirement.cancels).toBe(failed ? 0 : 1);
+
+      if (back) await openFromHistory(page, "合成の会話");
+      await expect(turns(page).first()).toContainText(back ? "やり直した質問" : shown[0]);
+      await expect(pendingTurn(page)).toHaveCount(0);
+      await expect(requirementTurn(page)).toHaveCount(0);
+      // 書きかけの次の質問は、元の会話の入力欄に残る。
+      await expect(composer(page)).toHaveValue("次の質問の書きかけ");
+    });
+
+for (const [result, response] of [
+  ["送れた", undefined],
+  ["送れなかった", SEND_FAILED],
+  ["安全チェックが止めた", BLOCKED],
+] as const)
+  test(`送信の途中にリンクで移った後に${result}質問は、移った先に付けない (#7309)`, async ({ page }) => {
+    const { calls, open } = await setup(page);
+    const release = await holdJobs(page, response);
+    await open();
     await expect(turns(page)).toHaveCount(3);
-    await expect(card).toContainText("続きの質問");
-  }
-  expect(requirement.cancels).toBe(0);
-  await confirmChatRequirement(page);
-  await expect(turns(page)).toHaveCount(4);
-  expect(calls.sends).toHaveLength(1);
-  expect(calls.sends[0]).toMatchObject({ question: "続きの質問", previous_job_id: "q-3" });
-});
+    await send(page, "続きの質問");
+    await confirmChatRequirement(page);
+    await expect(pendingTurn(page)).toBeVisible();
+    await followLink(page, "conv-2");
+    await expect(turns(page)).toHaveCount(1);
+    await expect(pendingTurn(page)).toHaveCount(0);
+    await release();
+    await expect(turns(page)).toHaveCount(1);
+    await expect(turns(page)).toContainText("別の会話の質問");
+    await expect(pendingTurn(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue("");
 
-test("要件の検査の応答の前に移って戻っても、検査を 1 回だけ行って続ける (#7309)", async ({ page }) => {
-  const { requirement, open } = await setup(page, { checkMs: 3_000 });
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await send(page, "続きの質問");
-  await expect(page.getByTestId("nl2sql-guided-start-progress")).toBeVisible();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await openFromHistory(page, "合成の会話");
-  await expect(page.getByTestId("nl2sql-guided-start-progress")).toBeVisible();
-  await confirmChatRequirement(page);
-  await expect(turns(page)).toHaveCount(4);
-  expect(requirement.creates).toHaveLength(1);
-  expect(requirement.cancels).toBe(0);
-});
-
-test("別の会話の質問を送っている間に確認の途中の会話へ移ると、送り終えてから確認を続ける (#7309)", async ({ page }) => {
-  const { calls, requirement, open } = await setup(page);
-  const card = page.getByTestId("sql-chat-requirement-turn");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/nl2sql/jobs", async (route) => {
-    await held;
-    return route.fallback();
+    // 送れた質問は、送った会話にある。
+    await followLink(page, "conv-1");
+    await expect(turns(page)).toHaveCount(response ? 3 : 4);
+    if (!response) {
+      await expect(turns(page).last()).toContainText("続きの質問");
+      expect(calls.sends[0]).toMatchObject({ previous_job_id: "q-3" });
+    }
   });
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await send(page, "続きの質問");
-  await expect(card.getByTestId("nl2sql-clarification-card-confirm")).toBeEnabled();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await send(page, "別の会話の続き");
-  await confirmChatRequirement(page);
-  await expect(page.getByTestId("sql-chat-pending-turn")).toBeVisible();
-  // mock の確認は 1 つだけなので、元の会話の確認（まだ反映していない）に戻す。
-  requirement.stage = "clear";
-  await followLink(page, "conv-1");
-  // 投入は 1 つずつ。送り終えるまで、質問は残したまま確定の操作を出さない。
-  await expect(card).toContainText("続きの質問");
-  await expect(card).toContainText("質問を送信しています");
-  await expect(card.getByRole("button", { name: /SQL を生成/ })).toHaveCount(0);
-  release();
-  await confirmChatRequirement(page);
-  await expect(turns(page)).toHaveCount(4);
-  expect(calls.sends).toMatchObject([
-    { question: "別の会話の続き", previous_job_id: "other-1" },
-    { question: "続きの質問", previous_job_id: "q-3" },
-  ]);
-});
 
-test("「既定」のモデルで送れなかった質問は、元の会話に戻っても「既定」のまま再送信する (#7309)", async ({ page }) => {
-  const { calls, open } = await setup(page);
-  const jobs = await failJobs(page);
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法" }), "enterprise_ai_direct");
-  // 会話の最後の質問のモデルが入っているので、「既定」に選び直す。
-  const model = page.getByTestId("chat-model-row").getByRole("combobox");
-  await expect(model).toContainText("モデル B");
-  await chooseChatModel(page, "既定");
-  await send(page, "続きの質問");
-  await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await openFromHistory(page, "合成の会話");
-  await expect(model).toContainText("既定");
-  jobs.recover();
-  await resendButton(page).click();
-  await expect(turns(page)).toHaveCount(4);
-  expect(jobs.failed[0].model_id).toBeUndefined();
-  expect(calls.sends).toEqual([jobs.failed[0]]);
-});
-
-test("新しい会話で送れなかった質問は、別の会話に付かず、「新しい会話」で入力欄に戻る (#7309)", async ({ page }) => {
+test("新しい会話の送信の途中にリンクで移っても、移った先に留まる (#7309)", async ({ page }) => {
   await setup(page);
-  await failJobs(page);
+  await page.route("**/api/nl2sql/jobs", (route) =>
+    route.fulfill({ json: { data: { job_id: "new-1", status: "done", created_at: now, steps: [] } } }),
+  );
+  const release = await holdJobs(page);
   await page.goto("/chat");
   await send(page, "最初の質問");
   await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await openFromHistory(page, "別の会話");
-  await expectOtherConversation(page);
-  await expect(resendButton(page)).toHaveCount(0);
-  const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
-  await newConversation.click();
-  await expect(page.getByTestId("sql-chat-pending-turn")).toContainText("最初の質問");
-  // 送れなかった質問がある新しい会話で押すと、はじめの状態に戻し、質問は入力欄に残す。
-  await newConversation.click();
-  await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
-  await expect(composer(page)).toHaveValue("最初の質問");
-});
-
-test("送信の途中に移った後で安全チェックが止めた質問は、元の会話の入力欄に戻す (#7309)", async ({ page }) => {
-  const { open } = await setup(page);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/nl2sql/jobs", async (route) => {
-    await held;
-    return route.fulfill({
-      status: 422,
-      json: { data: null, error_messages: ["安全チェックにより処理を停止しました。"], error_code: "GUARDRAIL_BLOCKED" },
-    });
-  });
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await send(page, "続きの質問");
-  await confirmChatRequirement(page);
-  await expect(page.getByTestId("sql-chat-pending-turn")).toBeVisible();
+  await expect(pendingTurn(page)).toBeVisible();
   await followLink(page, "conv-2");
-  await expectOtherConversation(page);
-  const settled = page.waitForResponse("**/api/nl2sql/jobs");
-  release();
-  await settled;
-  await expect(page.getByRole("button", { name: "新しい会話", exact: true })).toBeEnabled();
-  await expect(composer(page)).toHaveValue("");
-  await expect(page.getByTestId("sql-chat-guardrail-notice")).toHaveCount(0);
-  await followLink(page, "conv-1");
-  await expect(turns(page)).toHaveCount(3);
-  await expect(page.getByTestId("sql-chat-guardrail-notice")).toBeVisible();
-  await expect(composer(page)).toHaveValue("続きの質問");
-  await expect(resendButton(page)).toHaveCount(0);
-});
-
-test("業務プロファイルを切り替えても、送れなかった質問は元の会話に残る (#7309)", async ({ page }) => {
-  const { open } = await setup(page);
-  await page.route("**/api/nl2sql/profiles/search**", (route) =>
-    route.fulfill({
-      json: { data: { items: [profile, { ...profile, id: "other", name: "プロファイル B" }], total: 2, next_cursor: null } },
-    }),
-  );
-  await failJobs(page);
-  await open();
-  await expect(turns(page)).toHaveCount(3);
-  await send(page, "続きの質問");
-  await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await page.locator("#sql-chat-profile").click();
-  await page.getByRole("option", { name: /プロファイル B/ }).click();
-  await expect(turns(page)).toHaveCount(0);
-  await expect(resendButton(page)).toHaveCount(0);
-  await openFromHistory(page, "合成の会話");
-  await expect(turns(page)).toHaveCount(3);
-  await expect(page.getByTestId("sql-chat-pending-turn")).toContainText("続きの質問");
-  await expect(resendButton(page)).toBeEnabled();
-});
-
-test("分岐を切り替えると、送れなかった質問を入力欄に戻し、見ていない分岐に付けない (#7309)", async ({ page }) => {
-  const { server, open } = await setup(page);
-  server.add("やり直した質問", "root");
-  await failJobs(page);
-  await open();
   await expect(turns(page)).toHaveCount(1);
-  await send(page, "続きの質問");
-  await confirmChatRequirement(page);
-  await expect(resendButton(page)).toBeEnabled();
-  await page.getByRole("button", { name: "前の質問を表示" }).click();
-  await expect(turns(page)).toHaveCount(3);
-  await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
-  await expect(composer(page)).toHaveValue("続きの質問");
+  await release();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("別の会話の質問");
 });
+
+for (const [way, move] of [
+  ["リンク", (page: Page) => followLink(page, "conv-2")],
+  ["会話の履歴", (page: Page) => openFromHistory(page, "別の会話")],
+] as const)
+  test(`確定の応答の前に${way}で移っても、移った先の確認に元の会話の処理中・失敗を出さない (#7309)`, async ({ page }) => {
+    const { calls, requirement, open } = await setup(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/apply", async (route) => {
+      await held;
+      return route.fulfill({ status: 503, json: { error_messages: ["反映できません。"] } });
+    });
+    await open();
+    await expect(turns(page)).toHaveCount(3);
+    await send(page, "元の会話の質問");
+    await confirmChatRequirement(page);
+    await move(page);
+    await expect(turns(page)).toHaveCount(1);
+    await send(page, "移った先の質問");
+    const confirm = requirementTurn(page).getByTestId("nl2sql-clarification-card-confirm");
+    await expect(confirm).toBeEnabled();
+    const settled = page.waitForResponse("**/apply");
+    release();
+    await settled;
+    await expect(confirm).toBeEnabled();
+    await expect(requirementTurn(page)).toContainText("移った先の質問");
+    await expect(requirementTurn(page)).not.toContainText("反映できません。");
+    expect(requirement.cancels).toBe(1);
+    expect(calls.sends).toHaveLength(0);
+  });
