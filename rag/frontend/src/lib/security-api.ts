@@ -244,10 +244,11 @@ export const auditLogApi: AuditLogApi = {
   exportCsv: (path) => requestFile(path, "audit-log.csv").then((file) => file.blob),
 };
 
-/** 質問テンプレート（3 製品で共有。#7273）。 */
+/** 本人の回答の書き方と、機能を使うかの設定（3 製品で共有。#7304）。 */
 export const answerStyleApi = createAnswerStyleApi(request);
 export const answerStyleSettingsApi = createAnswerStyleSettingsApi(request);
 
+/** 質問テンプレート（3 製品で共有。#7273）。 */
 export const questionTemplatesApi: QuestionTemplatesApi = {
   get: request,
   create: (path, body) => mutate(path, send("POST", body)),

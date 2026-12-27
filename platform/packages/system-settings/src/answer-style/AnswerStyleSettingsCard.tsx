@@ -14,7 +14,7 @@ import {
   toast,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Save } from "lucide-react";
+import { Save, UserPen } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
@@ -55,7 +55,10 @@ export function AnswerStyleSettingsCard({
   return (
     <Card data-testid="settings-answer-style">
       <CardHeader>
-        <CardTitle>{m.title}</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <UserPen size={16} className="text-accent-fg" aria-hidden />
+          {m.title}
+        </CardTitle>
         <CardDescription>{m.description}</CardDescription>
       </CardHeader>
       <CardContent>

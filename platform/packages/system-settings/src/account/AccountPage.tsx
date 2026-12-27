@@ -16,6 +16,7 @@ import {
   Tabs,
 } from "@production-ready/ui";
 
+import { confirmUnsavedChanges } from "../guards/useUnsavedChangesGuard";
 import { AnswerStylePanel } from "../answer-style/AnswerStylePanel";
 import type { AnswerStyleApi } from "../answer-style/types";
 import { MyApiKeysPanel } from "../api-keys/MyApiKeysPanel";
@@ -77,8 +78,9 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
   const name = user ? sidebarAccountName(user) : "";
   const roles = user ? sidebarRoleNames(user, m.sidebarRoleSeparator) : "";
 
-  const changeTab = (next: string) => {
-    if (!isAccountTab(next)) return;
+  const changeTab = async (next: string) => {
+    // 「回答の書き方」の保存していない変更は、確認してから破棄する（タブを移ると中身を外すため。#7304）。
+    if (!isAccountTab(next) || next === tab || !(await confirmUnsavedChanges())) return;
     setSearchParams(
       (params) => {
         params.set("tab", next);
@@ -99,7 +101,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
             idPrefix={TAB_ID_PREFIX}
             ariaLabel={m.accountTabsLabel}
             value={tab}
-            onChange={changeTab}
+            onChange={(next) => void changeTab(next)}
             items={[
               { id: "api-keys", label: m.accountTabApiKeys, icon: KeySquare },
               { id: "password", label: m.accountTabPassword, icon: KeyRound },

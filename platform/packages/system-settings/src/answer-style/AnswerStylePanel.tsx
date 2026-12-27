@@ -21,7 +21,7 @@ import {
   useConfirm,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Save, Trash2 } from "lucide-react";
+import { History, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
@@ -46,11 +46,19 @@ interface Draft {
   auto?: boolean;
 }
 
-function stateText(data: AnswerStyleData, draft: Draft): string {
+function stateText(data: AnswerStyleData, enabled: boolean, draft: Draft): string {
+  if (!enabled) return m.stateOff;
   if (draft.auto) return m.stateResume;
   if (!data.text) return formatMessage(m.stateEmpty, { count: data.questions_per_update });
   const date = data.updated_at ? dateTimeFormat.format(data.updated_at) : "—";
   return formatMessage(data.edited ? m.stateEdited : m.stateAuto, { date });
+}
+
+/** 製品の `ApiError` と同じ形の、版の競合。ほかの 409（機能がオフ・表が無い）は、サーバーの理由をそのまま出す。 */
+const CONFLICT = { errorCode: "ANSWER_STYLE_VERSION_CONFLICT" };
+
+function isConflict(error: unknown): boolean {
+  return (error as { errorCode?: unknown } | null)?.errorCode === CONFLICT.errorCode;
 }
 
 /** アカウントの画面の「回答の書き方」（#7304）。本人だけが、自分のプロファイルを見て・直して・消す。 */
@@ -63,7 +71,9 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
   const query = useQuery({ queryKey: ANSWER_STYLE_QUERY_KEY, queryFn: ({ signal }) => api.get({ signal }) });
   const [draft, setDraft] = useState<Draft>({});
   const [textError, setTextError] = useState<string>();
-  const data = query.data;
+  // 編集を始めたときの内容。編集の間に読み直しても、送る版と比べる相手を変えない（相手の変更を上書きしない）。
+  const [base, setBase] = useState<AnswerStyleData>();
+  const data = base ?? query.data;
   const enabled = draft.enabled ?? data?.enabled ?? false;
   const text = draft.text ?? data?.text ?? "";
   const textDirty = data !== undefined && text.trim() !== data.text;
@@ -79,6 +89,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
       if (enabled !== next.enabled) {
         next = await api.setEnabled(enabled);
         applied(next);
+        if ((textDirty || draft.auto) && next.text !== data!.text) throw CONFLICT;
       }
       if (draft.auto) next = await api.resumeAuto();
       else if (textDirty) next = await api.save({ text: text.trim(), version: next.version });
@@ -86,29 +97,48 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
     },
     onSuccess: (next) => {
       applied(next);
+      setBase(undefined);
       setDraft({});
       toast.success(m.saved);
     },
-    // 裏の更新・別の画面の変更と重なったときは、入力を残したまま最新の版を読み直す。
-    onError: () => void query.refetch(),
   });
   const clear = useMutation({
     mutationFn: () => api.clear(),
     onSuccess: (next) => {
       applied(next);
+      setBase(undefined);
       setDraft({});
-      setTextError(undefined);
       toast.success(m.deleted);
     },
   });
-  const busy = save.isPending || clear.isPending;
+  const reload = useMutation({
+    mutationFn: () => api.get(),
+    onSuccess: (next) => {
+      applied(next);
+      discard();
+      toast.success(m.reloaded);
+    },
+  });
+  const busy = save.isPending || clear.isPending || reload.isPending;
   useSettingsDraftGuard(dirty, busy);
+
+  function resetFailures() {
+    save.reset();
+    clear.reset();
+    reload.reset();
+    setTextError(undefined);
+  }
+
+  function discard() {
+    resetFailures();
+    setBase(undefined);
+    setDraft({});
+  }
 
   function change(next: Draft) {
     if (busy) return;
-    save.reset();
-    clear.reset();
-    setTextError(undefined);
+    resetFailures();
+    setBase((current) => current ?? query.data);
     setDraft((current) => ({ ...current, ...next }));
   }
 
@@ -119,7 +149,20 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
       confirmLabel: m.delete,
       tone: "danger",
     });
-    if (accepted) clear.mutate();
+    if (!accepted) return;
+    resetFailures();
+    clear.mutate();
+  }
+
+  // 裏の更新・別の画面の変更と重なったら、相手の内容を見ないまま上書きさせない。
+  async function confirmReload() {
+    const accepted = await confirm({
+      title: m.reloadTitle,
+      description: m.reloadDescription,
+      confirmLabel: m.reloadConfirm,
+      tone: "danger",
+    });
+    if (accepted) reload.mutate();
   }
 
   const locked = !data?.available;
@@ -171,6 +214,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                 textRef.current?.focus();
                 return;
               }
+              resetFailures();
               save.mutate();
             }}
           >
@@ -210,9 +254,12 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                     helper={
                       <>
                         <MessageText text={m.helperText} />
-                        <span className="mt-1 block" data-testid="answer-style-state">
-                          <MessageText text={stateText(data, draft)} />
-                        </span>
+                        {/* 機能がオフのときは、案内の枠が同じことを書いている。 */}
+                        {locked ? null : (
+                          <span className="mt-1 block" data-testid="answer-style-state">
+                            <MessageText text={stateText(data, enabled, draft)} />
+                          </span>
+                        )}
                       </>
                     }
                     error={textError}
@@ -231,15 +278,18 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                 { id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty },
               ]}
               secondaryActions={[
-                discardChangesAction({
-                  dirty,
-                  busy,
-                  onDiscard: () => {
-                    save.reset();
-                    setTextError(undefined);
-                    setDraft({});
-                  },
-                }),
+                discardChangesAction({ dirty, busy, onDiscard: discard }),
+                ...(isConflict(save.error)
+                  ? [
+                      {
+                        id: "reload-latest",
+                        label: m.reload,
+                        icon: RefreshCw,
+                        loading: reload.isPending,
+                        onClick: confirmReload,
+                      },
+                    ]
+                  : []),
               ]}
               restoreDefaultsAction={{
                 id: "auto",
@@ -250,7 +300,13 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
               }}
               status={settingsFormStatus({
                 dirty,
-                error: save.isError ? apiErrorMessage(save.error, m.saveError) : null,
+                error: reload.isError
+                  ? apiErrorMessage(reload.error, m.loadError)
+                  : isConflict(save.error)
+                    ? m.conflict
+                    : save.isError
+                      ? apiErrorMessage(save.error, m.saveError)
+                      : null,
               })}
             />
           </form>

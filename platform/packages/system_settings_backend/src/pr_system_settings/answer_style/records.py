@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import threading
@@ -243,6 +244,11 @@ class OracleAnswerStyleStore:
 
     def _write(self, sql: str, binds: dict[str, Any]) -> bool:
         with self._cursor(commit=True) as cursor:
+            # driver の既定は小数秒を落とし、オンにする直前の質問まで材料に入りうる。
+            times = [name for name, value in binds.items() if isinstance(value, datetime)]
+            if times:
+                timestamp = importlib.import_module("oracledb").DB_TYPE_TIMESTAMP
+                cursor.setinputsizes(**dict.fromkeys(times, timestamp))
             cursor.execute(sql, binds)
             return bool(cursor.rowcount)
 
@@ -272,15 +278,14 @@ class OracleAnswerStyleStore:
             row = cursor.fetchone()
         if row is None:
             return AnswerStyle()
+        # `IS JSON` の列は、driver が dict にして返すことがある。
+        read_at = json.loads(row[4]) if isinstance(row[4], str) else row[4] or {}
         return AnswerStyle(
             enabled=bool(row[0]),
             text=row[1] or "",
             edited=bool(row[2]),
             collect_from=_utc(row[3]),
-            read_at={
-                product: datetime.fromisoformat(value)
-                for product, value in json.loads(row[4] or "{}").items()
-            },
+            read_at={product: datetime.fromisoformat(value) for product, value in read_at.items()},
             attempted_at=_utc(row[5]),
             updated_at=_utc(row[6]),
             version=int(row[7]),

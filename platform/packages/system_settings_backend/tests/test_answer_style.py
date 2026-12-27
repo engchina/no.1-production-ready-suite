@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -347,12 +348,16 @@ def test_notify_returns_at_once_and_runs_one_thread_per_user(
 class _Cursor:
     def __init__(self, error: Exception | None = None, row: Any = None, rowcount: int = 0) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.sizes: list[dict[str, object]] = []
         self._error, self._row, self.rowcount = error, row, rowcount
 
     def __enter__(self) -> _Cursor:
         return self
 
     def __exit__(self, *_: object) -> None: ...
+
+    def setinputsizes(self, **sizes: object) -> None:
+        self.sizes.append(sizes)
 
     def execute(self, sql: str, binds: Any = None) -> None:
         if self._error:
@@ -371,7 +376,8 @@ def _oracle(cursor: _Cursor) -> OracleAnswerStyleStore:
     return OracleAnswerStyleStore(connect)
 
 
-def test_every_statement_is_limited_to_one_user() -> None:
+def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP="timestamp"))
     cursor = _Cursor()
     store = _oracle(cursor)
     store.get("a")
@@ -389,6 +395,22 @@ def test_every_statement_is_limited_to_one_user() -> None:
     claim = cursor.calls[6][0]
     for condition in ("ENABLED = 1", "EDITED = 0", "ATTEMPTED_AT <= :attempted_before"):
         assert condition in claim
+    # 日時は小数秒を落とさない型で渡す（set_enabled・save_edited・clear・claim・finish）。
+    assert [set(sizes) for sizes in cursor.sizes] == [
+        {"now"},
+        {"now"},
+        {"now"},
+        {"now", "attempted_before"},
+        {"now"},
+    ]
+
+
+@pytest.mark.parametrize("driver_value", ['{"rag": "2026-12-27T00:00:00+00:00"}', None, "dict"])
+def test_the_json_column_is_read_as_text_or_dict(driver_value: Any) -> None:
+    at = datetime(2026, 12, 27, tzinfo=UTC)
+    value = {"rag": at.isoformat()} if driver_value == "dict" else driver_value
+    row = (1, TEXT, 0, NOW.replace(tzinfo=None), value, None, None, 2)
+    assert _oracle(_Cursor(row=row)).get("a").read_at == ({"rag": at} if value else {})
 
 
 @pytest.mark.parametrize(

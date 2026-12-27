@@ -11,6 +11,7 @@ guards:
   - rag/backend/tests/test_answer_style.py
   - nl2sql/backend/tests/test_answer_style.py
   - agent/backend/tests/test_answer_style.py
+  - agent/backend/tests/test_answer_style_oracle_live.py
 ---
 
 # D-7304 利用者ごとのプロファイルは、最後の回答の書き方だけに使う
@@ -21,7 +22,7 @@ guards:
 - 使うのは、最後の回答の文を書く生成だけ。検索・質問の補完・SQL の生成・ツールや skill の選択・事実の判断・安全チェックには渡さない。
   - RAG: チャットの最後の生成の system prompt に、書き方の Step を 1 つ足す。
   - NL2SQL のチャットと Agent: SQL やツールの選択と回答の文を同じ生成が書くので、その生成には渡さない。確定した文だけを、ツールを持たない別の 1 回で書き直す。
-- **D-4714（回答の生成は 1 回）の例外は、この書き直しの 1 回だけ。** 採点も誤りの修正もしない。角括弧の印・URL・数字が元と違う、または失敗したら、作り直さずに元の回答を使う。
+- **D-4714（回答の生成は 1 回）の例外は、この書き直しの 1 回だけ。** 採点も誤りの修正もしない。角括弧の印・URL・数字が元と違う、数値の参照を展開できない、または 60 秒以内に終わらなければ、作り直さずに元の回答を使う。
 - D-5154（モデルの外に処理を足さない）は保つ。検索・ツールの使い方・答えの不足は補わない。
 - 使わない所: 品質評価・MCP・外部からの呼び出し・自動実行・再実行・下書き・RAG 検索と SQL 生成の画面・DB 管理チャット・登録済みQ&A・構造化出力・RAG の回答をそのまま出す Agent の回答。
 - 機能の設定（system_admin）も本人のスイッチも、既定はオフ。両方がオンのときだけ、使い、集め、更新する。
@@ -56,3 +57,4 @@ guards:
 - `system_settings_backend/tests/test_answer_style.py`: 既定のオフ、本人だけの API、更新の条件と同時の 1 回、本人の操作が勝つこと、監査
 - `system-settings/tests/answer-style.test.tsx`: 画面の既定・保存・自動に戻す・削除の確認
 - 3 製品と `rag_engine` の `test_answer_style.py`: 渡す場所が 1 か所で、オフのときは入力が変わらないこと、使わない入口、材料の範囲
+- `agent/backend/tests/test_answer_style_oracle_live.py`: 実 DB の SQL（日時の境目・同時の更新が 1 回だけ通ること）

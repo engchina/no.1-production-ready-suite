@@ -293,10 +293,11 @@ export const auditLogApi: AuditLogApi = {
   exportCsv: apiGetBlob,
 };
 
-/** 質問テンプレート（3 製品で共有。#7273）。 */
+/** 本人の回答の書き方と、機能を使うかの設定（3 製品で共有。#7304）。 */
 export const answerStyleApi = createAnswerStyleApi(settingsRequest);
 export const answerStyleSettingsApi = createAnswerStyleSettingsApi(settingsRequest);
 
+/** 質問テンプレート（3 製品で共有。#7273）。 */
 export const questionTemplatesApi: QuestionTemplatesApi = {
   get: apiGet,
   create: apiPost,

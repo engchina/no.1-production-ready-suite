@@ -47,6 +47,10 @@ for (const viewport of [
       const state = page.getByTestId("answer-style-state");
       await expect(state).toContainText("自動で更新します");
       await field.fill("結論を先に、短く書く。");
+      // 保存していない変更があるときは、別のタブへ移る前に確かめる。
+      await page.getByRole("tab", { name: "API キー" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
+      await expect(field).toHaveValue("結論を先に、短く書く。");
       await page.getByRole("button", { name: "保存", exact: true }).click();
       await expect(state).toContainText("自動では更新しません");
 

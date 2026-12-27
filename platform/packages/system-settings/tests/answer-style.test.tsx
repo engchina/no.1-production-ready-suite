@@ -88,6 +88,8 @@ const menuButton = () => button("その他の操作", byTestId("answer-style-obj
 const menuItem = (name: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === name)!;
 
+const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')!;
+
 async function click(element: HTMLElement) {
   await act(async () => element.click());
   await flush();
@@ -107,8 +109,10 @@ describe("AnswerStylePanel", () => {
     await render(<AnswerStylePanel api={api} />);
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(textarea().disabled).toBe(true);
-    expect(state()).toContain("質問が 10 件たまると作ります");
+    // オフの間は集めないので、「作ります」「更新します」とは書かない。
+    expect(state()).toContain("オフの間は");
     await click(toggle());
+    expect(state()).toContain("質問が 10 件たまると作ります");
     expect(api.setEnabled).not.toHaveBeenCalled();
     await click(button("保存"));
     expect(api.setEnabled).toHaveBeenCalledWith(true);
@@ -146,10 +150,9 @@ describe("AnswerStylePanel", () => {
     await render(<AnswerStylePanel api={api} />);
     await click(menuButton());
     await click(menuItem("プロファイルを削除"));
-    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')!;
-    expect(dialog.textContent).toContain("元に戻せません");
+    expect(dialog().textContent).toContain("元に戻せません");
     expect(api.clear).not.toHaveBeenCalled();
-    await click(button("プロファイルを削除", dialog));
+    await click(button("プロファイルを削除", dialog()));
     expect(api.clear).toHaveBeenCalledOnce();
     expect(textarea().value).toBe("");
   });
@@ -170,13 +173,63 @@ describe("AnswerStylePanel", () => {
 
   it("保存に失敗したら入力を残す", async () => {
     const api = memoryApi(style({ enabled: true, text: "短く書く" }));
-    api.save.mockRejectedValue(new Error("x"));
+    api.save.mockRejectedValue(new Error("保存できません。"));
     await render(<AnswerStylePanel api={api} />);
     await type("例を添える");
     await click(button("保存"));
     expect(textarea().value).toBe("例を添える");
     expect(button("保存").disabled).toBe(false);
+    // 後の操作が成功したら、前の失敗の文を残さない。
+    expect(host.textContent).toContain("保存できません。");
+    await click(menuButton());
+    await click(menuItem("プロファイルを削除"));
+    await click(button("プロファイルを削除", dialog()));
+    expect(api.clear).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain("保存できません。");
   });
+
+  it("ほかの操作と重なったら、上書きせずに最新の内容を読み込ませる", async () => {
+    const api = memoryApi(style({ enabled: true, text: "短く書く" }));
+    api.save.mockRejectedValue(Object.assign(new Error("x"), { status: 409, errorCode: "ANSWER_STYLE_VERSION_CONFLICT" }));
+    await render(<AnswerStylePanel api={api} />);
+    await type("例を添える");
+    await click(button("保存"));
+    expect(host.textContent).toContain("保存していません");
+    // 画面に戻って裏で読み直しても、編集を始めたときの版のまま送る（相手の内容を上書きしない）。
+    api.get.mockResolvedValue(style({ enabled: true, text: "別の画面の内容", version: 2 }));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await flush();
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(textarea().value).toBe("例を添える");
+    await click(button("保存"));
+    expect(api.save.mock.calls.map(([payload]) => payload.version)).toEqual([1, 1]);
+    await click(button("最新の内容を読み込む"));
+    await click(button("読み込む", dialog()));
+    expect(textarea().value).toBe("別の画面の内容");
+    expect(button("保存").disabled).toBe(true);
+  });
+});
+
+it("スイッチと一緒に直している間に内容が変わっていたら、本文を送らない", async () => {
+  const api = memoryApi(style({ text: "短く書く" }));
+  await render(<AnswerStylePanel api={api} />);
+  await click(toggle());
+  await type("例を添える");
+  api.setEnabled.mockResolvedValue(style({ enabled: true, text: "別の画面の内容", version: 3 }));
+  await click(button("保存"));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("保存していません");
+});
+
+it("機能がオフになった後の保存は、競合と扱わずにサーバーの理由を出す", async () => {
+  const api = memoryApi(style({ enabled: true, text: "短く書く" }));
+  const reason = "この機能は、システム設定でオフになっています。";
+  api.save.mockRejectedValue(Object.assign(new Error(reason), { status: 409, errorCode: "ANSWER_STYLE_DISABLED" }));
+  await render(<AnswerStylePanel api={api} />);
+  await type("例を添える");
+  await click(button("保存"));
+  expect(host.textContent).toContain(reason);
+  expect(button("最新の内容を読み込む")).toBeUndefined();
 });
 
 describe("AnswerStyleSettingsCard", () => {

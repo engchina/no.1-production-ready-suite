@@ -365,7 +365,14 @@ async function mockHistoryAndApiKeys(page: Page) {
   await page.route("**/api/account/api-keys**", (route) =>
     route.fulfill({ json: apiEnvelope({ keys, public_base_url: "https://203.0.113.10" }) }),
   );
+  await page.route("**/api/account/answer-style", (route) => route.fulfill({ json: apiEnvelope(ANSWER_STYLE) }));
 }
+
+// 本人の回答の書き方（自動で作られた後。#7304）。
+const ANSWER_STYLE = {
+  available: true, enabled: true, text: "結論を先に書き、手順は番号で示す。", edited: false,
+  updated_at: "2026-12-26T01:00:00Z", version: 1, max_chars: 500, questions_per_update: 10,
+};
 
 interface Screen {
   path: string;
@@ -434,7 +441,7 @@ const SCREENS: Screen[] = [
  * サイドナビの行に無い画面（#1873。アカウントの画面はサイドナビの下部のアカウントの欄から開く）。
  * SCREENS と同じく axe と通知の置き場所を確かめ、「ナビの全項目」の比較には含めない。
  */
-const NON_NAV_SCREENS: Screen[] = [{ path: "/account" }, { path: "/account?tab=password" }];
+const NON_NAV_SCREENS: Screen[] = [{ path: "/account" }, { path: "/account?tab=password" }, { path: "/account?tab=answer-style" }];
 
 /** 淡い色の面（選んだ行・状態の表示）が出る状態。 */
 const STATES: (Screen & { name: string })[] = [

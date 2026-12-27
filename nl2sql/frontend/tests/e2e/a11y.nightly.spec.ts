@@ -149,7 +149,14 @@ async function mockApiKeys(page: Page) {
   await page.route("**/api/account/api-keys**", (route) =>
     route.fulfill({ json: { data: { keys, public_base_url: "https://203.0.113.10" } } }),
   );
+  await page.route("**/api/account/answer-style", (route) => route.fulfill({ json: { data: ANSWER_STYLE } }));
 }
+
+// 本人の回答の書き方（自動で作られた後。#7304）。
+const ANSWER_STYLE = {
+  available: true, enabled: true, text: "結論を先に書き、手順は番号で示す。", edited: false,
+  updated_at: "2026-12-26T01:00:00Z", version: 1, max_chars: 500, questions_per_update: 10,
+};
 
 interface Screen {
   path: string;
@@ -217,6 +224,7 @@ const SCREENS: Screen[] = [
 const NON_NAV_SCREENS: Screen[] = [
   { path: "/account" },
   { path: "/account?tab=password" },
+  { path: "/account?tab=answer-style" },
   // 実行履歴の詳細（一覧の行から開く。PageHeader に「最新情報を取得」と戻る操作を持つ）。
   { path: "/history?id=history-1" },
 ];
