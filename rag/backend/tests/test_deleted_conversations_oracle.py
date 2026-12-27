@@ -32,6 +32,8 @@ from tests.test_personal_documents_oracle import (
     client,
 )
 
+pytestmark = pytest.mark.usefixtures("oracle_db")
+
 world = personal.world  # 同じ fixture を使う
 
 _BODIES: dict[str, dict[str, Any]] = {
