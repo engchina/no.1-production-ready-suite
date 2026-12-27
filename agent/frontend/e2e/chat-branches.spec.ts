@@ -385,6 +385,7 @@ const sharedRun = (id: string, goal: string, answer: string, values = {}) => ({
   updated_at: MOCK_NOW,
   ...values,
 });
+const SHARED_ANSWER = "合成の結論です。\n\n<!-- chart:column -->\n| 項目 | 値 |\n| --- | --- |\n| 合成の項目 | 12 |\n| 別の項目 | 8 |";
 const SHARED_DETAIL = {
   thread_id: "shared-2",
   agent_id: "default",
@@ -392,7 +393,7 @@ const SHARED_DETAIL = {
   excluded_documents: [],
   branches: {},
   runs: [
-    sharedRun("s-1", "共有された 1 つ目の質問", "合成の結論です。", { withheld_evidence_count: 1 }),
+    sharedRun("s-1", "共有された 1 つ目の質問", SHARED_ANSWER, { withheld_evidence_count: 1 }),
     sharedRun("s-2", "共有された 2 つ目の質問", "回答を作れませんでした。"),
   ],
 };
@@ -425,6 +426,15 @@ test("共有された会話は閲覧だけで、取り消された後は中身�
   const shown = page.getByTestId("shared-chat-turn");
   await expect(shown.nth(0)).toContainText("合成の結論です。");
   await expect(shown.nth(0)).toContainText("権限");
+  // 回答の表とグラフは見えるが、全件の画面からも持ち出せない。
+  await expect(shown.nth(0).getByRole("figure").getByRole("img")).toBeVisible();
+  await shown.nth(0).getByRole("button", { name: "すべての行を見る" }).click();
+  // 狭い画面では、閉じた会話の履歴の dialog も残っている。
+  const sheet = page.locator("[role=dialog][data-state=open]");
+  await expect(sheet).toContainText("別の項目");
+  await expect(sheet.getByRole("button", { name: /ダウンロード/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
   await expectNoPageHorizontalOverflow(page);
 

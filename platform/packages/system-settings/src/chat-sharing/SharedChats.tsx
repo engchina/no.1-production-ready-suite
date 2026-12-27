@@ -10,6 +10,7 @@ import {
   TabPanel,
   Tabs,
   TimedLoadingState,
+  WithoutDownloads,
 } from "@production-ready/ui";
 
 import { CHAT_SHARING_MESSAGES as m } from "./messages";
@@ -178,5 +179,6 @@ export function SharedChatContent<T>({
       />
     );
   }
-  return <>{children(query.data)}</>;
+  // 閲覧だけなので、回答の表・グラフも持ち出せない。
+  return <WithoutDownloads>{children(query.data)}</WithoutDownloads>;
 }

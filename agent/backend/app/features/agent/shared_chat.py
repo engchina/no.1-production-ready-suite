@@ -10,9 +10,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from pr_system_settings.chat_sharing.masking import SourceNames, without_sections
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER, SHARED_STOPPED_ANSWER
 
-from app.features.agent.answer_evidence import ANSWER_EVIDENCE_KIND, NON_RAG_DOCUMENT_PREFIXES
+from app.features.agent.answer_evidence import (
+    ANSWER_EVIDENCE_KIND,
+    APPROVED_FAQ_DOCUMENT_PREFIX,
+    NON_RAG_DOCUMENT_PREFIXES,
+)
+from app.features.agent.answer_passage_vocabulary import vocabulary
 from app.features.agent.answer_passages import KIND_CITATION, non_claim_passages
 from app.features.agent.evidence_access import document_ids_in_content, withhold_evidence_items
 from app.features.agent.run_evidence import run_evidence
@@ -25,6 +31,7 @@ from app.features.agent.runtime import (
     run_answer_notice,
     run_answer_text,
 )
+from app.features.agent.section_coverage import UNREAD_SECTIONS_HEADING
 
 _EVIDENCE_KEYS = (
     "items",
@@ -66,28 +73,53 @@ def shared_evidence_document_ids(evidence: Sequence[Mapping[str, Any]]) -> set[s
     return document_ids_in_content([item.get("items") for item in evidence])
 
 
-def shared_run(run: RunState, evidence: Mapping[str, Any], unreadable: frozenset[str]) -> RunView:
-    """共有された人に返す 1 往復。`evidence` は保存した「回答の根拠」。"""
+def _items(evidence: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [item for item in evidence.get("items") or [] if isinstance(item, Mapping)]
+
+
+def _hidden(item: Mapping[str, Any], unreadable: frozenset[str]) -> bool:
+    # 会話の添付・登録済み Q&A の根拠は、見る人の権限で判定できないので出さない。
+    document_id = str(item.get("document_id") or "")
+    return (
+        not document_id
+        or document_id.startswith(NON_RAG_DOCUMENT_PREFIXES)
+        or document_id in unreadable
+    )
+
+
+def shared_source_names(
+    evidence: Sequence[Mapping[str, Any]], unreadable: frozenset[str]
+) -> SourceNames:
+    """会話の全体の根拠の資料の名前（登録済み Q&A の名前は、どれも同じ決まった語なので除く）。"""
+    items = [
+        item
+        for content in evidence
+        for item in _items(content)
+        if not str(item.get("document_id") or "").startswith(APPROVED_FAQ_DOCUMENT_PREFIX)
+    ]
+    return SourceNames.of(
+        (item.get("file_name") for item in items if not _hidden(item, unreadable)),
+        (item.get("file_name") for item in items),
+    )
+
+
+def shared_run(
+    run: RunState, evidence: Mapping[str, Any], unreadable: frozenset[str], names: SourceNames
+) -> RunView:
+    """共有された人に返す 1 往復。
+
+    `evidence` は保存した「回答の根拠」、`names` は会話の全体の根拠の資料の名前。
+    """
     text = run_answer_text(run) if run.status == RunStatus.COMPLETED else None
     withheld = 0
     artifacts: list[Artifact] = []
     if text:
-
-        def hidden(item: Mapping[str, Any]) -> bool:
-            # 会話の添付・登録済み Q&A の根拠は、見る人の権限で判定できないので出さない。
-            document_id = str(item.get("document_id") or "")
-            return (
-                not document_id
-                or document_id.startswith(NON_RAG_DOCUMENT_PREFIXES)
-                or document_id in unreadable
-            )
-
-        items = [item for item in evidence.get("items") or [] if isinstance(item, Mapping)]
-        withheld = sum(1 for item in items if hidden(item))
-        if withheld:
-            text = _without_hidden_sources(
-                text, evidence, {str(item.get("chunk_id")) for item in items if hidden(item)}
-            )
+        items = _items(evidence)
+        hidden = [item for item in items if _hidden(item, unreadable)]
+        withheld = len(hidden)
+        text = _without_hidden_sources(
+            text, evidence, {str(item.get("chunk_id")) for item in hidden}, names
+        )
         artifacts.append(
             Artifact(
                 name="回答",
@@ -98,15 +130,19 @@ def shared_run(run: RunState, evidence: Mapping[str, Any], unreadable: frozenset
         )
         if items:
             known = {key: evidence[key] for key in _EVIDENCE_KEYS if key in evidence}
-            content = withhold_evidence_items(known, hidden)
-            if withheld:
-                lines = {line.strip() for line in text.split("\n")}
-                for key in ("passages", "citation_lines"):
-                    content[key] = [
-                        entry
-                        for entry in content.get(key) or []
-                        if (entry.get("text") if isinstance(entry, Mapping) else entry) in lines
-                    ]
+            content = withhold_evidence_items(known, lambda item: _hidden(item, unreadable))
+            # 根拠の側の文も本文と同じに伏せ（画面は同じ文字で結ぶ）、本文から除いたものは残さない。
+            content["passages"] = [
+                {**entry, "text": shown}
+                for entry in content.get("passages") or []
+                if isinstance(entry, Mapping)
+                and (shown := names.mask(str(entry.get("text") or ""))) in text
+            ]
+            content["citation_lines"] = [
+                shown
+                for line in content.get("citation_lines") or []
+                if (shown := names.mask(str(line))) in text
+            ]
             artifacts.append(
                 Artifact(
                     name="回答の根拠",
@@ -141,11 +177,16 @@ def shared_run(run: RunState, evidence: Mapping[str, Any], unreadable: frozenset
     )
 
 
-def _without_hidden_sources(text: str, evidence: Mapping[str, Any], hidden_chunks: set[str]) -> str:
-    """見られない根拠があるとき、資料の名前を書いた出典の行を、本文から除く。
+def _without_hidden_sources(
+    text: str, evidence: Mapping[str, Any], hidden_chunks: set[str], names: SourceNames
+) -> str:
+    """見られない資料の名前を、本文から除く。
 
-    残すのは、見られる根拠だけに結び付いた行。どの根拠の行か分からない行も除く。
+    出典の行は、見られる根拠だけに結び付いた行を残す。根拠の記録の無い行（道具を使わない続きの質問の
+    回答など）は、会話で見られる資料の名前だけを書いた行を残し、ほかは除く。読めなかった資料・章節の
+    名前を並べる節（Agent が足す節と、そのまま出した RAG の回答の節）は、節ごと除く。
     """
+    text = without_sections(text, {UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]})
     bound = {
         str(entry.get("text")): {str(chunk) for chunk in entry.get("chunk_ids") or []}
         for entry in evidence.get("passages") or []
@@ -158,10 +199,10 @@ def _without_hidden_sources(text: str, evidence: Mapping[str, Any], hidden_chunk
     def shown(line: str) -> bool:
         if line not in sources:
             return True
-        chunks = bound.get(line, set())
-        return bool(chunks) and not chunks & hidden_chunks
+        chunks = bound.get(line)
+        return not chunks & hidden_chunks if chunks else names.cites_only_readable(line)
 
-    return "\n".join(line for line in text.split("\n") if shown(line.strip()))
+    return names.mask("\n".join(line for line in text.split("\n") if shown(line.strip())))
 
 
 def saved_evidence(run: RunState, artifacts: Sequence[Artifact]) -> Mapping[str, Any]:

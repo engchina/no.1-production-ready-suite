@@ -15,7 +15,7 @@ export const CHAT_SHARING_MESSAGES = {
   peopleFailed: "相手を検索できませんでした。",
   submit: "共有する",
   confirmTitle: "この会話を共有しますか？",
-  confirmDescription: "回答には資料の内容が含まれることがあります。相手に見せてよいか確かめてください。",
+  confirmDescription: "回答には資料やデータの内容が含まれることがあります。相手に見せてよいか確かめてください。",
   shared: "共有しました",
   shareFailed: "共有できませんでした。",
   viewers: "いま見られる人",

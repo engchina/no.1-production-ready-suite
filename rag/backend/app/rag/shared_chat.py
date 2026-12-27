@@ -7,7 +7,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from pr_system_settings.chat_sharing.masking import (
+    WITHHELD_SOURCE,
+    SourceNames,
+    without_sections,
+)
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER, SHARED_STOPPED_ANSWER
+from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION, answer_labels
 
 from app.clients.oracle import StoredMessage, conversation_title_from_message
 from app.rag.chat_attachments import ATTACHMENT_DOCUMENT_PREFIX
@@ -15,8 +21,8 @@ from app.rag.chat_branch import conversation_branch
 from app.schemas.chat import ChatMessage, MessageRole, MessageStatus
 from app.schemas.search import RetrievedChunk
 
-# 見られない資料の名前の代わり（根拠の一覧の「権限の無い根拠」と同じ語）。
-WITHHELD_SOURCE = "（権限の無い根拠）"
+# 読めなかった資料・章節の名前を並べる節。見る人に見える資料かを確かめられないので、節ごと出さない。
+_UNREAD_SECTIONS = ("unverified_section", "deadline_section")
 _CITATION_PREFIX = "根拠："
 _LINE_KEYS = ("answer_citation_lines", "answer_citation_candidate_lines")
 
@@ -62,13 +68,21 @@ def shared_title(title: str | None, messages: Sequence[StoredMessage], first_que
     return conversation_title_from_message(first_question) or ""
 
 
+def shareable_citations(visible: Sequence[RetrievedChunk]) -> list[RetrievedChunk]:
+    """見る人が今見られる根拠から、持ち主の物である会話の添付の根拠を除く。"""
+    return [item for item in visible if not item.document_id.startswith(ATTACHMENT_DOCUMENT_PREFIX)]
+
+
 def shared_message(
-    message: ChatMessage, citations: Sequence[RetrievedChunk], visible: Sequence[RetrievedChunk]
+    message: ChatMessage,
+    citations: Sequence[RetrievedChunk],
+    shown: Sequence[RetrievedChunk],
+    names: SourceNames,
 ) -> ChatMessage:
     """共有された人に返す 1 件。
 
-    ``citations`` は保存した根拠、``visible`` はそのうち見る人が今見られるもの。会話の添付の根拠は、
-    持ち主の物なので見せない。
+    ``citations`` は保存した根拠、``shown`` はそのうち見せてよいもの（``shareable_citations``）、
+    ``names`` は会話の全体の根拠の資料の名前。
     """
     status = message.status
     base = ChatMessage(
@@ -87,19 +101,22 @@ def shared_message(
     if status != MessageStatus.COMPLETE:
         reason = SHARED_FAILED_ANSWER if status == MessageStatus.ERROR else SHARED_STOPPED_ANSWER
         return base.model_copy(update={"content": reason})
-    shown = [
-        item for item in visible if not item.document_id.startswith(ATTACHMENT_DOCUMENT_PREFIX)
-    ]
     keys = {(item.document_id, item.chunk_id) for item in shown}
     withheld = [item for item in citations if (item.document_id, item.chunk_id) not in keys]
-    prefix = (message.answer_format or {}).get("citation_prefix") or _CITATION_PREFIX
-    content = message.content
-    if withheld:
-        content = _masked_sources(content, _lines(shown) - _lines(withheld), prefix)
+    saved = message.answer_format or {}
+    headings = {LEGACY_UNVERIFIED_SECTION} | {
+        title
+        for key in _UNREAD_SECTIONS
+        for title in (getattr(answer_labels(), key), saved.get(key))
+        if title
+    }
+    prefix = saved.get("citation_prefix") or _CITATION_PREFIX
+    content = _masked_sources(message.content, _lines(shown), _lines(withheld), prefix, names)
+    content = names.mask(without_sections(content, headings))
     return base.model_copy(
         update={
             "content": content,
-            "citations": shown,
+            "citations": list(shown),
             "withheld_evidence_count": len(withheld),
             "notice": message.notice,
             "answer_format": message.answer_format,
@@ -119,18 +136,28 @@ def _lines(citations: Sequence[RetrievedChunk]) -> set[object]:
     }
 
 
-def _masked_sources(text: str, readable: set[object], prefix: str) -> str:
+def _masked_sources(
+    text: str, readable: set[object], withheld: set[object], prefix: str, names: SourceNames
+) -> str:
     """見られない資料の名前を、本文の根拠の行から伏せる。
 
-    根拠との対応が無い行も、どの資料か確かめられないので伏せる。行の数は変えない（引用は「本文の
-    何番目の根拠の行か」で行と結び付く）。
+    根拠との対応が無い行（続きの質問の回答など）は、会話で見られる資料の名前だけを書いた行を残し、
+    ほかは、どの資料か確かめられないので伏せる。行の数は変えない（引用は「本文の何番目の根拠の行か」
+    で行と結び付く）。画面は根拠の行を文字の重複なしに数えて表の出典の番号と結ぶので、伏せた行も、
+    元が同じ行だけを同じ文字にする。
     """
-    number = 0
-    lines = []
-    for line in text.split("\n"):
-        if line.strip().startswith(prefix):
-            number += 1
-            if number not in readable:
-                line = f"{prefix}{WITHHELD_SOURCE}"
-        lines.append(line)
+    lines = text.split("\n")
+    sources = [index for index, line in enumerate(lines) if line.strip().startswith(prefix)]
+    shown = {
+        lines[index].strip()
+        for number, index in enumerate(sources, start=1)
+        if number not in withheld
+        and (number in readable or names.cites_only_readable(lines[index].strip()))
+    }
+    hidden: dict[str, int] = {}
+    for index in sources:
+        line = lines[index].strip()
+        if line not in shown:
+            number = hidden.setdefault(line, len(hidden) + 1)
+            lines[index] = f"{prefix}{WITHHELD_SOURCE[:-1]} {number}）"
     return "\n".join(lines)

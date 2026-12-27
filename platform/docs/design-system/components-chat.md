@@ -687,6 +687,7 @@ onError: (error) => {
 | `turnId` には、画面に出している分岐の最後の往復を渡す | 見せる範囲は、持ち主が画面で見ているものと同じにする |
 | 上端の行が狭いときはアイコンだけにする（`ChatDownloadMenu` と同じ） | 対象の選択欄の幅を変えない |
 | 会話の検索・絞り込みは「自分の会話」の中（`children`）に置く | 共有された会話を検索に混ぜない |
+| 回答の表・グラフの「ダウンロード」を出さない。`SharedChatContent` が `WithoutDownloads` で包み、`ResultTable`・Agent の `AnswerChart` が `useDownloadsAllowed()` で判定する | 閲覧だけの約束を、製品ごとに書かない。表・グラフに保存の操作を足すときも、同じ判定を使う |
 | 中身は cache に残さない（`gcTime: 0`） | 取り消された後に、前に読んだ中身を出さない |
 
 - 単体テストは `packages/system-settings/tests/chat-sharing.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts` の「#7303」（desktop と 375px）。

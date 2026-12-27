@@ -120,10 +120,10 @@ export async function shareAndRevokeChat<L extends Element<L>>(
   await expect(panel).toBeVisible();
   await capture?.("panel");
 
-  // 共有の前に、回答に資料の内容が含まれることを確かめる。
+  // 共有の前に、回答に資料やデータの内容が含まれることを確かめる。
   await panel.getByTestId("chat-share-submit").click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("回答には資料の内容が含まれることがあります。");
+  await expect(dialog).toContainText("回答には資料やデータの内容が含まれることがあります。");
   await capture?.("confirm");
   await dialog.getByRole("button", { name: "共有する" }).click();
   await expect(panel.getByTestId("chat-share-viewers").getByRole("listitem")).toHaveCount(2);

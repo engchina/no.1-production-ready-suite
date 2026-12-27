@@ -229,7 +229,7 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 | `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `*.chat.share` | 共有・範囲の更新・取り消し |
 | `GET /api/shared-chats`・`GET /api/shared-chats/{conversation_id}` | `menu.chat` | 自分に共有された会話の一覧と中身（見せてよい項目だけ） |
 
-- **製品が渡すもの**: `ChatShareProduct`（会話の対象の権限・自分の会話の今の状態・会話が残っているか）と、中身を返す `GET /shared-chats/{conversation_id}`。中身は会話の API の応答を流用せず、見せる項目だけを詰め直す。
+- **製品が渡すもの**: `ChatShareProduct`（会話の対象の権限・自分の会話の今の状態・会話が残っているか）と、中身を返す `GET /shared-chats/{conversation_id}`。中身は会話の API の応答を流用せず、見せる項目だけを詰め直す。本文に残る見られない資料の名前は `chat_sharing.masking` で除く（RAG・Agent 共通）。
 - **並行の変更**: 1 つの会話の共有・更新・取り消しは、共有の行のロックで直列にする。どの処理も「共有の行 → 相手の行」の順に取り、会話の表と同じ transaction にしない（会話の削除は、会話を消した後に `forget_chat_share` を呼ぶ）。共有の行を消せなかったときも、会話が無いので 404 になる。
 - **相手の削除・無効**: ユーザーを消すと、外部キーで相手の行も消える。無効な人・一時パスワードのままの持ち主は、読むたびの判定で外れる。
 - 共通の表なので、どの製品の初期化でも作り、システムテーブルの再作成では消さない。作る前は、共有の API だけが 409（`SECURITY_SCHEMA_MIGRATION_REQUIRED`）になる。

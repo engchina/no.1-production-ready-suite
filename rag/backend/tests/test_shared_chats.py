@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER
 from pytest import MonkeyPatch
+from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION, answer_labels
 
 from app.api.routes import chat as chat_route
 from app.api.routes import shared_chats
@@ -19,7 +20,6 @@ from app.clients.oracle import StoredMessage
 from app.main import app
 from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.request_context import user_id_hash_for
-from app.rag.shared_chat import WITHHELD_SOURCE
 from app.schemas.chat import ChatMessage
 from app.security.permissions import CHAT_SHARE, MENU_CHAT
 from app.security.service import set_security_service
@@ -214,10 +214,73 @@ def test_evidence_follows_the_permissions_of_the_reader(world: _World) -> None:
         "要約。",
         "根拠：合成 A.pdf p.3",
         "別の文。",
-        f"根拠：{WITHHELD_SOURCE}",
-        f"根拠：{WITHHELD_SOURCE}",
+        "根拠：（権限の無い根拠 1）",
+        "根拠：（権限の無い根拠 2）",
     ]
     assert "合成 B" not in world.shared().text and "B の抜粋" not in world.shared().text
+
+
+def _add_answer(world: _World, content: str, **values: Any) -> None:
+    messages = world.oracle.messages["conv-x"]
+    messages.append(_message("q4", "USER", "続きの質問", parent_message_id="q3"))
+    messages.append(_message("a4", "ASSISTANT", content, reply_to_message_id="q4", **values))
+
+
+def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _World) -> None:
+    # 続きの質問の回答は、前の往復の資料の名前を、根拠の記録なしで書くことがある。
+    _add_answer(
+        world,
+        "合成 B.pdf のとおり。\n根拠：合成 B.pdf p.5\n根拠：合成 A.pdf p.3\n根拠：合成 C.pdf p.1"
+        "\n根拠：合成 A.pdf p.3、合成 C",
+    )
+    world.share("q4")
+    world.oracle.unreadable_documents = {"B"}
+    answer = world.data()["messages"][-1]
+    assert answer["withheld_evidence_count"] == 0
+    assert answer["content"].split("\n") == [
+        "（権限の無い根拠） のとおり。",
+        "根拠：（権限の無い根拠 1）",
+        "根拠：合成 A.pdf p.3",
+        "根拠：（権限の無い根拠 2）",
+        "根拠：（権限の無い根拠 3）",
+    ]
+    world.oracle.unreadable_documents = set()
+    content = world.data()["messages"][-1]["content"]
+    assert content.startswith("合成 B.pdf のとおり。\n根拠：合成 B.pdf p.5\n根拠：合成 A.pdf p.3\n")
+
+
+@pytest.mark.parametrize("label", ["unverified_section", "deadline_section", "legacy", "saved"])
+def test_sections_that_list_unread_documents_are_not_shown(world: _World, label: str) -> None:
+    heading = {"legacy": LEGACY_UNVERIFIED_SECTION, "saved": "変えた見出し"}.get(label) or getattr(
+        answer_labels(), label
+    )
+    _add_answer(
+        world,
+        f"要約。\n\n{heading}\n\n・「合成 C.pdf」の「第2章 合成の章」（p.3〜5）は未反映です。"
+        "\n・「合成 D.pdf」の全体は未反映です。\n\n業務ガイドの案内\n\n・残る案内",
+        answer_format={"unverified_section": heading} if label == "saved" else None,
+    )
+    world.share("q4")
+    assert world.data()["messages"][-1]["content"] == "要約。\n\n業務ガイドの案内\n\n・残る案内"
+
+
+def test_hidden_sources_keep_the_numbers_of_the_answer_table(world: _World) -> None:
+    # 画面は、根拠の行を文字の重複なしに数えて、表の出典の番号 [n] と結ぶ。
+    _add_answer(
+        world,
+        "| 項目 | 出典 |\n|---|---|\n| 値 | [1][2][3] |\n根拠：合成 B.pdf p.1\n根拠：合成 C.pdf p.2"
+        "\n根拠：合成 A.pdf p.3\n根拠：合成 B.pdf p.1",
+        citations=[_citation("B", [1, 4]), _citation("C", [2]), _citation("A", [3])],
+    )
+    world.share("q4")
+    world.oracle.unreadable_documents = {"B", "C"}
+    lines = world.data()["messages"][-1]["content"].split("\n")[3:]
+    assert lines == [
+        "根拠：（権限の無い根拠 1）",
+        "根拠：（権限の無い根拠 2）",
+        "根拠：合成 A.pdf p.3",
+        "根拠：（権限の無い根拠 1）",
+    ]
 
 
 def test_conversation_that_used_personal_documents_cannot_be_shared(world: _World) -> None:

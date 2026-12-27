@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import Request
+from pr_system_settings.chat_sharing.masking import SourceNames
 from pr_system_settings.chat_sharing.records import ChatShare
 from pr_system_settings.chat_sharing.router import build_chat_sharing_router
 from pr_system_settings.chat_sharing.service import (
@@ -26,7 +27,12 @@ from app.config import get_settings
 from app.rag.chat_branch import question_tree
 from app.rag.request_context import shared_conversation_reader
 from app.rag.saved_evidence import readable_document_ids, visible_citations
-from app.rag.shared_chat import shareable_messages, shared_message, shared_title
+from app.rag.shared_chat import (
+    shareable_citations,
+    shareable_messages,
+    shared_message,
+    shared_title,
+)
 from app.schemas.chat import ConversationDetail
 from app.schemas.common import ApiResponse
 from app.security.dependencies import current_principal
@@ -106,6 +112,14 @@ async def get_shared_chat(
         raise shared_chat_not_found()
     citations = {item.id: chat._saved_citations(item) for item in kept}
     readable = await readable_document_ids(oracle, list(citations.values()))
+    shown = {
+        key: shareable_citations(visible_citations(items, readable)[0])
+        for key, items in citations.items()
+    }
+    names = SourceNames.of(
+        (item.file_name for items in shown.values() for item in items),
+        (item.file_name for items in citations.values() for item in items),
+    )
     return ApiResponse(
         data=ConversationDetail(
             id=conversation.id,
@@ -120,7 +134,8 @@ async def get_shared_chat(
                 shared_message(
                     chat._to_chat_message(item),
                     citations[item.id],
-                    visible_citations(citations[item.id], readable)[0],
+                    shown[item.id],
+                    names,
                 )
                 for item in kept
             ],

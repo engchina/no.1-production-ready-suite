@@ -583,6 +583,17 @@ const sharedMessage = (message_id: string, role: string, content: string, values
   created_at: time,
   ...values,
 });
+// 見られない資料 2 つの行を伏せた回答。表の出典の番号は、伏せた行も数えて根拠の行と結ぶ。
+const SHARED_ANSWER = [
+  "合成の結論です。",
+  "",
+  "| 項目 | 値 | 出典 |",
+  "| --- | --- | --- |",
+  "| 合成の項目 | 12 | [1][2][3] |",
+  "根拠：（権限の無い根拠 1）",
+  "根拠：（権限の無い根拠 2）",
+  "根拠：合成の手引き.pdf p.3",
+].join("\n");
 const SHARED_DETAIL = {
   id: "shared-2",
   search_answer_profile_id: "bv-1",
@@ -595,10 +606,10 @@ const SHARED_DETAIL = {
   excluded_documents: [],
   messages: [
     sharedMessage("s-1", "USER", "共有された 1 つ目の質問"),
-    sharedMessage("s-1-answer", "ASSISTANT", "合成の結論です。", {
+    sharedMessage("s-1-answer", "ASSISTANT", SHARED_ANSWER, {
       reply_to_message_id: "s-1",
-      withheld_evidence_count: 1,
-      citations: [{ chunk_id: "d-1:0", document_id: "d-1", text: "見られる資料の抜粋です。", score: 0.9, file_name: "合成の手引き.pdf", metadata: {} }],
+      withheld_evidence_count: 2,
+      citations: [{ chunk_id: "d-1:0", document_id: "d-1", text: "見られる資料の抜粋です。", score: 0.9, file_name: "合成の手引き.pdf", metadata: { page_start: 3, answer_citation_lines: [3], answer_citation_provenance: "child" } }],
     }),
     sharedMessage("s-2", "USER", "共有された 2 つ目の質問"),
     sharedMessage("s-2-answer", "ASSISTANT", "回答を作れませんでした。", { reply_to_message_id: "s-2", status: "ERROR" }),
@@ -642,6 +653,19 @@ test("共有された会話は閲覧だけで、取り消された後は中身�
   await expect(shown.nth(0)).toContainText("合成の結論です。");
   await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
   await expect(shown.nth(1)).not.toContainText("もう一度送信してください");
+  // 回答の表は見えるが、全件の画面からも持ち出せない。
+  await shown.nth(0).getByRole("button", { name: "すべての行を見る" }).click();
+  // 狭い画面では、閉じた会話の履歴の dialog も残っている。
+  const sheet = page.locator("[role=dialog][data-state=open]");
+  await expect(sheet).toContainText("合成の項目");
+  await expect(sheet.getByRole("button", { name: /ダウンロード/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  // 表の [3] は、伏せた行の後ろの資料を開く。
+  await shown.nth(0).getByRole("link", { name: /^\[3\]/ }).click();
+  await expect(sheet).toContainText("合成の手引き.pdf");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   await expectNoPageOverflow(page);
 
   sharing.revoked = true;

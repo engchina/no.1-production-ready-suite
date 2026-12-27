@@ -805,6 +805,7 @@ export {
   type ChatResultTableLabels,
   type ChatResultTableProps,
 } from "./components/data/result-table";
+export { useDownloadsAllowed, WithoutDownloads } from "./components/data/download-scope";
 export {
   RowTitleButton,
   type RowTitleButtonProps,

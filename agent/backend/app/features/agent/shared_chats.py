@@ -46,6 +46,7 @@ from app.features.agent.shared_chat import (
     shareable_runs,
     shared_evidence_document_ids,
     shared_run,
+    shared_source_names,
 )
 from app.features.agent.tools import ExternalToolError
 from app.security.dependencies import current_principal
@@ -177,13 +178,15 @@ async def get_shared_chat(conversation_id: str, request: Request) -> ApiResponse
         current_principal(request).user_uuid,
         shared_evidence_document_ids(evidence),
     )
+    names = shared_source_names(evidence, unreadable)
     return ApiResponse(
         data=SharedThreadView(
             thread_id=thread.thread_id,
             agent_id=thread.agent_id,
             title=share.title,
             runs=[
-                shared_run(run, item, unreadable) for run, item in zip(runs, evidence, strict=True)
+                shared_run(run, item, unreadable, names)
+                for run, item in zip(runs, evidence, strict=True)
             ],
             owned=False,
             actor_display_name=owner_name,

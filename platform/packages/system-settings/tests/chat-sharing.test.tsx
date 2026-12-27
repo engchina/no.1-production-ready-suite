@@ -86,7 +86,7 @@ it("相手を探して選び、確かめてから、画面に出している往�
   await click(document.querySelector('[role="option"]'));
   await click(testId("chat-share-submit"));
   expect(client.post).not.toHaveBeenCalled();
-  expect(document.body.textContent).toContain("回答には資料の内容が含まれることがあります");
+  expect(document.body.textContent).toContain("回答には資料やデータの内容が含まれることがあります");
   await click([...document.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "共有する").at(-1));
   expect(client.post).toHaveBeenCalledWith("/api/chat-shares/c1/users", { user_uuids: ["u1"], turn_id: "t2" });
   expect(testId("chat-share-viewers")?.textContent).toContain("利用者 Auser-a・合成の部署");

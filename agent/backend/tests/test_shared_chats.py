@@ -12,10 +12,12 @@ from typing import Any
 import pytest
 import test_evidence_read_authz as evidence_tests
 from mcp_support import FakeProductMcp, McpToolError
+from pr_system_settings.chat_sharing.masking import SourceNames
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER, SHARED_STOPPED_ANSWER
 from security_support import ProductionAuth, client, enable_production_auth, login
 from test_evidence_read_authz import HIDDEN, HIDDEN_TEXT, READABLE, _evidence
 
+from app.features.agent.answer_passage_vocabulary import vocabulary
 from app.features.agent.confirmation import ConfirmationItem, ConfirmationRequest
 from app.features.agent.runtime import (
     AgentProfile,
@@ -28,6 +30,7 @@ from app.features.agent.runtime import (
     StepStatus,
     runtime_repository,
 )
+from app.features.agent.section_coverage import UNREAD_SECTIONS_HEADING
 from app.features.agent.shared_chat import SharedThreadView, shared_run
 from app.features.agent.tools import ToolCall, ToolResult
 from app.security.permissions import CHAT_SHARE, MENU_CHAT, RUNS_OPERATE, RUNS_VIEW
@@ -36,6 +39,7 @@ from app.security.service import set_security_service
 rag = evidence_tests.rag
 AGENT = "agent7303"
 THREAD = f"thread_{7303:032x}"
+UNREAD_TITLES = [UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]]
 
 
 class _World:
@@ -243,6 +247,80 @@ def test_only_the_answer_and_readable_evidence_are_returned(world: _World) -> No
         assert response.status_code == 404
 
 
+def _with_evidence(world: _World) -> None:
+    """最初の往復が、見られる資料と見られない資料を使った会話にする。"""
+    world.first.artifacts.append(
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={"items": [_evidence(READABLE), _evidence(HIDDEN)]},
+        )
+    )
+    world.rag.unreadable_documents = {HIDDEN}
+
+
+def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _World) -> None:
+    # 続きの質問に道具を使わずに答えた往復は、根拠の記録なしで、前の往復の資料の名前を書く。
+    _with_evidence(world)
+    world.run(
+        "run-2",
+        "続きの質問",
+        answer=f"{HIDDEN}.pdf のとおり。\n根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3\n"
+        "- 出典：記録の無い資料.pdf p.1",
+        thread_parent_run_id="run-1",
+    )
+    world.share("run-2")
+    shared = world.data()["runs"][-1]
+    assert shared["withheld_evidence_count"] == 0
+    assert shared["artifacts"][0]["content"]["text"] == (
+        f"（権限の無い根拠） のとおり。\n根拠：{READABLE}.pdf p.3"
+    )
+    world.rag.unreadable_documents = set()
+    text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert f"根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3" in text
+
+
+def test_evidence_of_the_shown_sentences_is_kept(world: _World) -> None:
+    # 段落の根拠は文ごとに付く。見られない資料の名前は、段落の根拠の側の文からも消す。
+    texts = ("1 文目。", f"{HIDDEN}.pdf も参照する文。", "消えた文。")
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": "".join(texts[:2])}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": [
+                    {"text": text, "chunk_ids": [f"{READABLE}:c1", f"{HIDDEN}:c1"]}
+                    for text in texts
+                ],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = {HIDDEN}
+    response = world.shared()
+    assert HIDDEN not in response.text
+    [shared] = response.json()["data"]["runs"]
+    assert shared["artifacts"][1]["content"]["passages"] == [
+        {"text": text, "chunk_ids": [f"{READABLE}:c1"]}
+        for text in ("1 文目。", "（権限の無い根拠） も参照する文。")
+    ]
+
+
+@pytest.mark.parametrize("heading", UNREAD_TITLES)
+def test_sections_that_list_unread_documents_are_not_shown(world: _World, heading: str) -> None:
+    # RAG の回答をそのまま出した回答の節と、Agent が足す節（どちらも、資料と章節の名前を書く）。
+    world.run(
+        "run-2",
+        "続きの質問",
+        answer=f"要約。\n\n**{heading}**\n\n案内の文。\n- 「第2章」（読めない資料、p.3）: 理由",
+        thread_parent_run_id="run-1",
+    )
+    world.share("run-2")
+    assert world.data()["runs"][-1]["artifacts"][0]["content"]["text"] == "要約。"
+
+
 def test_evidence_is_withheld_when_access_cannot_be_checked(world: _World) -> None:
     world.first.artifacts.append(
         Artifact(
@@ -368,7 +446,7 @@ def test_draft_conversation_cannot_be_shared(world: _World) -> None:
 def test_new_run_fields_must_be_reviewed_before_they_are_shared() -> None:
     """Run に項目を足しても、共有の応答には出ない（`shared_run` に足すまで既定のまま）。"""
     run = RunState(id="run-1", goal="質問", agent_id=AGENT, status=RunStatus.COMPLETED)
-    assert shared_run(run, {}, frozenset()).model_fields_set == {
+    assert shared_run(run, {}, frozenset(), SourceNames.of([], [])).model_fields_set == {
         "id",
         "goal",
         "agent_id",
