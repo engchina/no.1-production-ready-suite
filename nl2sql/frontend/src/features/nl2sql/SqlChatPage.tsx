@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -28,7 +27,6 @@ import {
   ChatTurn,
   ClarificationRecord,
   createOptimisticChatMessage,
-  DEFAULT_PAGE_SIZE,
   Disclosure,
   EmptyState,
   MessageText,
@@ -47,6 +45,7 @@ import {
   chatAttachmentItems,
   chatAttachmentNoticeItem,
   type ChatAttachmentItem,
+  type ChatHistoryMatch,
   type OptimisticChatMessage,
   CombinedBanner,
   type CombinedBannerItem,
@@ -95,7 +94,6 @@ import {
   Nl2SqlChatLayout,
   Nl2SqlChatPage,
   Nl2SqlPendingTurn,
-  normalizeHistoryOffset,
   SQL_BLOCK_LABELS,
   othersConversationIds,
 } from "./components/ChatScaffold";
@@ -117,6 +115,7 @@ import {
   useProfileUsageContext,
   useProfileSummaries,
 } from "./incrementalQueries";
+import { useChatHistoryPage } from "./useChatHistoryPage";
 import {
   CHAT_PROGRESS_LABELS,
   chatJobElapsedMs,
@@ -126,7 +125,7 @@ import {
 import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
 import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
 import { useNl2SqlTraceProgress } from "./useTraceProgress";
-import type { ChatHistoryOffsetPage, JobCreateData, JobData, Nl2SqlEngine } from "./types";
+import type { JobCreateData, JobData, Nl2SqlEngine } from "./types";
 import { useProfileEngine } from "./useProfileEngine";
 import { SelectAiCredentialPrecondition } from "./components/SelectAiCredentialPrecondition";
 import { engineUsesSelectAiCredential } from "./selectAiCredentialReadiness";
@@ -144,9 +143,9 @@ interface Conversation {
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名（引けない利用者は空。#1889・#1696）。 */
   actor_display_name?: string;
+  /** 検索で一致した所（検索の応答だけ。#7301）。 */
+  match?: ChatHistoryMatch | null;
 }
-/** 会話の履歴の 1 ページ（新しい順。offset 型。#1265 / #1891）。 */
-type ConversationPage = ChatHistoryOffsetPage<Conversation>;
 interface ConversationData {
   conversation: Conversation;
   turns: JobData[];
@@ -362,27 +361,8 @@ export function SqlChatPage() {
     identity.context,
   ] as const;
   const conversationKey = [...chatKey, conversationId] as const;
-  // 会話の履歴は 3 製品と同じく 1 ページずつ出す（offset 型。#1265 / #1891）。ページの位置は作業状態に残す
-  // （再読込・画面の移動で同じページに戻る）。
-  const [historyOffset, setHistoryOffset] = useWorkspaceState<number>("historyOffset", 0);
-  const historyPageOffset = normalizeHistoryOffset(historyOffset);
-  const history = useQuery({
-    // 会話の key（[...chatKey, 会話の ID]）と重ならないよう、一覧は object の要素で分ける。
-    queryKey: [...chatKey, { list: historyPageOffset }],
-    enabled: active,
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({
-        limit: String(DEFAULT_PAGE_SIZE),
-        offset: String(historyPageOffset),
-      });
-      return apiGet<ConversationPage>(`/api/nl2sql/chats?${params.toString()}`, {
-        signal,
-        timeoutMs: API_TIMEOUT_MS.interactiveList,
-      });
-    },
-    // 次のページを取得している間は、表示中のページを出したままにする。
-    placeholderData: keepPreviousData,
-  });
+  // 会話の履歴は 3 製品と同じく 1 ページずつ出し、検索もできる（#1265 / #1891 / #7301）。
+  const history = useChatHistoryPage<Conversation>({ chatKey, path: "/api/nl2sql/chats", active });
   const conversation = useQuery({
     queryKey: conversationKey,
     enabled: active && Boolean(conversationId),
@@ -828,6 +808,8 @@ export function SqlChatPage() {
     queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
     setProfileId(item.profile_id);
     setConversationId(item.id);
+    // 検索で一致した質問の分岐を開く（最後に使った分岐は変えない。#7236・#7301）。
+    setLinkedTurn(item.match?.item_id ? { conversationId: item.id, jobId: item.match.item_id } : null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
     send.reset();
@@ -870,23 +852,17 @@ export function SqlChatPage() {
     },
     disabled: busy,
     // 他の利用者の会話（system_admin が見る）の名前は持ち主だけが変えられる。削除は出す（#3244）。
-    canRename: (item) => !othersConversationIds(history.data).has(item.id),
+    canRename: (item) => !othersConversationIds(history.page).has(item.id),
   });
   // 一覧の行・読み込み中・失敗・0 件・ページングは DB 管理チャットと共通の Nl2SqlChatHistoryList
   // （3 製品共通の ChatHistoryList。#1161・#2319）。
   const historyContent = (
     <Nl2SqlChatHistoryList
-      page={history.data}
-      loading={history.isPending}
-      error={history.isError ? history.error : null}
-      onRetry={() => void history.refetch()}
-      retrying={history.isFetching}
+      {...history.listProps}
       currentId={conversationId || null}
       onSelect={openConversation}
       disabled={busy}
       seesAllUsers={seesAllUsers}
-      offset={historyPageOffset}
-      onOffsetChange={setHistoryOffset}
       actions={historyActions}
       testIdPrefix="sql-chat"
     />
@@ -1003,7 +979,7 @@ export function SqlChatPage() {
             panel: historyPanel,
             content: historyContent,
             toggleDisabled: profilesLoading,
-            historyDays: history.data?.history_days,
+            ...history.caption,
           }}
           label={t("chat.conversation")}
           // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す。
@@ -1023,7 +999,10 @@ export function SqlChatPage() {
               />
             )
           }
-          onNewConversation={resetConversation}
+          onNewConversation={() => {
+            history.clearSearch();
+            resetConversation();
+          }}
           newConversationDisabled={busy || profilesLoading}
           autoScroll={autoScroll}
           testIdPrefix="sql-chat"

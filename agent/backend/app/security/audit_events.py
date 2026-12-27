@@ -30,6 +30,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
     ("PATCH", "/threads/{thread_id}"): operation(_CHAT, "会話の名前を変更"),
     ("POST", "/threads/{thread_id}/branch"): NOT_RECORDED,
+    ("POST", "/threads/search"): NOT_RECORDED,
     ("DELETE", "/threads/{thread_id}"): operation(_CHAT, "会話を削除"),
     # 会話の名前・本文は残さない（#7302）。
     ("GET", "/threads/{thread_id}/export"): operation(_CHAT, "会話をダウンロード"),

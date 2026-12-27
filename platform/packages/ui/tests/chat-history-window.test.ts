@@ -7,6 +7,7 @@ describe("chatHistoryWindowLabels（#2340）", () => {
     expect(chatHistoryWindowLabels(90)).toEqual({
       caption: "最近 90 日",
       empty: "最近 90 日の会話はありません",
+      searching: "全期間",
     });
   });
 

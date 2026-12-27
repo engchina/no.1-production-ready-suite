@@ -1,4 +1,4 @@
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatHistoryMatch, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
 
 import type { OntologyGraph } from "./ontology/types";
 
@@ -1517,6 +1517,8 @@ export interface DbAdminChatConversation {
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名。 */
   actor_display_name?: string;
+  /** 検索で一致した所（検索の応答だけ。#7301）。 */
+  match?: ChatHistoryMatch | null;
 }
 
 /** DB 管理チャットの会話の内容。 */

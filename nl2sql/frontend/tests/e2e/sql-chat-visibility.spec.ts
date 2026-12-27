@@ -321,7 +321,7 @@ test.describe("会話のデータの見え方（#1889・#3244）", { tag: "@resp
     );
     const history = await openHistory(page);
     await expect(history.locator('[title="自分の売上"]')).toBeVisible();
-    await expect(history.getByText(/・/)).toHaveCount(0);
+    await expect(history.getByRole("listitem").getByText(/・/)).toHaveCount(0);
     await history.locator('[title="自分の売上"]').click();
     await expect(page.getByTestId("sql-chat-turn")).toHaveCount(1);
     await expect(page.locator("[data-chat-sender]")).toHaveCount(0);

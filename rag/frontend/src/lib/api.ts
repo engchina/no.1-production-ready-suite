@@ -1,4 +1,4 @@
-import type { FailureDiagnosis } from "@production-ready/ui";
+import type { ChatHistoryMatch, FailureDiagnosis } from "@production-ready/ui";
 import type { EvidenceReadingInput, EvidenceReadingWindow, OriginalSourceInput, OriginalSourceWindow } from "@production-ready/ui";
 import type {
   GuardrailSettingsData,
@@ -1790,6 +1790,8 @@ export interface ConversationSummary {
   owned?: boolean;
   /** system_admin の一覧・詳細だけに付く利用者の表示名（引けない利用者は空。#1889・#1696）。 */
   actor_display_name?: string;
+  /** 検索で一致した所（検索の応答だけ。#7301）。 */
+  match?: ChatHistoryMatch | null;
 }
 
 export interface ConversationDetail extends ConversationSummary {
@@ -4405,8 +4407,10 @@ export const api = {
     ),
 
   // チャット（会話 / マルチモデル比較）
+  /** 会話の一覧。`query` があれば、本人の会話をその語で探す（期間の外も。語は URL に書かず本文で送る。#7301）。 */
   listConversations: (
-    params: { search_answer_profile_id?: string; limit?: number; offset?: number } = {},
+    params: { search_answer_profile_id?: string; limit?: number; offset?: number; query?: string } = {},
+    signal?: AbortSignal,
   ) => {
     const search = new URLSearchParams();
     if (params.search_answer_profile_id)
@@ -4415,7 +4419,8 @@ export const api = {
     if (params.offset != null) search.set("offset", String(params.offset));
     const qs = search.toString();
     return request<ChatHistoryPage<ConversationSummary>>(
-      `/api/chat/conversations${qs ? `?${qs}` : ""}`,
+      `/api/chat/conversations${params.query ? "/search" : ""}${qs ? `?${qs}` : ""}`,
+      { ...(params.query ? jsonBody({ query: params.query }) : {}), signal },
     );
   },
   createConversation: (body: ConversationCreateBody) =>

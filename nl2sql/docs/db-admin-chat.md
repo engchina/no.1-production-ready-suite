@@ -78,6 +78,7 @@ updated: 2026-12-27
 | `POST /api/nl2sql/db-admin-chat/execute` | `menu.db_admin_chat` | `{conversation_id, turn_id, mode, statement_index, confirmation, row_limit}` → `DbAdminChatExecuteData`（`mode`・`batch_id`・`committed` / `rolled_back`・`stopped_at`・文ごとの `statements[]`（`index`・`status`: succeeded / failed / blocked / not_run / confirmation_required・その文だけの `result`（管理 SQL を実行と同じ `DbAdminExecuteData`））・DB 構造の再取得・警告）。`mode="statement"` は `statement_index`（1 始まり）の 1 文、`mode="all"` はすべての文（止める文を含むと 400）。SQL は画面から受け取らず、ターンに保存した SQL を実行し、ターンに文ごとの最後の実行の要約を残す。確認語が合わなければ `confirmation_required` を返し実行しない（要約にも残さない） |
 | `PUT /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/plan` | `menu.db_admin_chat` | `{sql, statement_index}` → ターン。AI のエラー分析で直した SQL に置き換え（`statement_index` があればその文だけ。無い番号は 400）、サーバーが分類し直す（列の検査もし直す。版を進め、変わった文の実行の要約と「すべて実行」の要約は消す。番号と SQL が同じ文の要約は残す） |
 | `GET /api/nl2sql/db-admin-chat/conversations` | `menu.db_admin_chat` | 会話の履歴（新しい順・offset 型。既定 100 件）。system_admin は全員の会話（利用者の表示名つき） |
+| `POST /api/nl2sql/db-admin-chat/conversations/search` | `menu.db_admin_chat` | 会話名・質問・説明・SQL の検索（#7301）。本人の会話だけ（system_admin も）。期間の外も探す |
 | `GET` / `PATCH` / `DELETE /api/nl2sql/db-admin-chat/conversations/{id}` | `menu.db_admin_chat` | 会話の内容（ターン）・名前の変更（1〜80 文字）・削除（一覧・取得・続き・実行から外す。会話とターンの行は記録として残す。D-7300） |
 | `POST /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/analyze-error` | `menu.db_admin_chat`・会話の所有範囲 | `{statement_index}` → `{analysis, corrected_plan, previous_attempts, warnings}`（保存した失敗を使う） |
 

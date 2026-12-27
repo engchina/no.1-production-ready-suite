@@ -430,6 +430,48 @@ def test_conversation_where_filters_by_updated_since() -> None:
     assert "updated_since" not in binds
 
 
+def test_search_conversations_returns_where_the_word_matched(
+    fake_oracle: FakeChatOracle, monkeypatch: MonkeyPatch
+) -> None:
+    """語は body で受け取り、一致した前後の文を返す（SQL は実 Oracle のテスト）。"""
+    now = datetime.now(UTC)
+    conversation = StoredConversation(
+        id="c1", search_answer_profile_id="bv-1", title="在庫の相談", created_at=now, updated_at=now
+    )
+    answer = StoredMessage(
+        id="m2", conversation_id="c1", role="ASSISTANT", content="**在庫**の差", created_at=now
+    )
+    asked: list[tuple[str, dict[str, Any]]] = []
+
+    async def search_conversations(
+        query: str, **values: Any
+    ) -> tuple[list[tuple[StoredConversation, StoredMessage | None]], int]:
+        asked.append((query, values))
+        return [(conversation, answer), (conversation, None)], 7
+
+    monkeypatch.setattr(fake_oracle, "search_conversations", search_conversations, raising=False)
+    response = client.post(
+        "/api/chat/conversations/search?limit=2&search_answer_profile_id=bv-1",
+        json={"query": " 在庫 "},
+    )
+    assert response.status_code == 200, response.text
+    page = response.json()["data"]
+    assert asked == [("在庫", {"search_answer_profile_id": "bv-1", "limit": 2, "offset": 0})]
+    assert (page["total"], page["has_next"], page["history_days"]) == (7, True, 0)
+    assert [item["match"] for item in page["items"]] == [
+        {
+            "title_ranges": [[0, 2]],
+            "excerpt": "在庫の差",
+            "excerpt_ranges": [[0, 2]],
+            "item_id": "m2",
+        },
+        {"title_ranges": [[0, 2]], "excerpt": "", "excerpt_ranges": [], "item_id": None},
+    ]
+    for bad in ("", "  ", "あ" * 201):
+        rejected = client.post("/api/chat/conversations/search", json={"query": bad})
+        assert rejected.status_code == 422
+
+
 def test_delete_conversation_removes_it_from_list(fake_oracle: FakeChatOracle) -> None:
     """会話を削除すると一覧・詳細から消え、存在しない会話は 404。"""
     created = client.post(
