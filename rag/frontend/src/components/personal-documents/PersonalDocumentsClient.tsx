@@ -20,6 +20,7 @@ import {
   dataLoadView,
   useActionPending,
   type DataTableColumn,
+  STATUS_COLUMN_WRAP_CLASS,
 } from "@production-ready/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
@@ -353,7 +354,7 @@ function documentColumns(isAdmin: boolean, actions: ReturnType<typeof usePersona
     {
       key: "status",
       header: t("fileList.col.status"),
-      className: "max-md:[&_[data-status-variant]]:min-w-[5em] max-md:[&_[data-status-variant]]:whitespace-normal",
+      className: STATUS_COLUMN_WRAP_CLASS,
       render: (doc) => <StatusBadge status={doc.status} queuedPhase={doc.queue_wait?.phase} />,
     },
     {
