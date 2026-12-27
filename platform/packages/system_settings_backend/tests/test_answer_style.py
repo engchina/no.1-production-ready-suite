@@ -34,6 +34,7 @@ from pr_system_settings.auth.domain import Principal
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
 from pr_system_settings.auth.service import AuthService
+from pr_system_settings.auth.store import OracleAuthStore
 
 NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
 TEXT = "合成の業務を担当。結論を先に、短く。"
@@ -374,6 +375,32 @@ def _oracle(cursor: _Cursor) -> OracleAnswerStyleStore:
         yield SimpleNamespace(cursor=lambda: cursor, commit=lambda: None)
 
     return OracleAnswerStyleStore(connect)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(missing: bool) -> None:
+    """表がまだ無い環境（migration の前）では、利用者の削除だけを続ける。"""
+    committed: list[int] = []
+
+    class Cursor(_Cursor):
+        def execute(self, sql: str, binds: Any = None) -> None:
+            super().execute(sql, binds)
+            self._row = ("DISABLED", 1) if "FOR UPDATE" in sql else None
+            if missing and "PLATFORM_ANSWER_STYLES" in sql:
+                raise RuntimeError("ORA-00942: table or view does not exist")
+
+    cursor = Cursor(rowcount=1)
+
+    @contextmanager
+    def connect() -> Iterator[Any]:
+        yield SimpleNamespace(
+            cursor=lambda: cursor, commit=lambda: committed.append(len(cursor.calls))
+        )
+
+    OracleAuthStore(connect).delete_user("a", expected_version=1)
+    deletes = [(sql.split()[2], binds["user_uuid"]) for sql, binds in cursor.calls if sql[0] == "D"]
+    assert deletes[-2:] == [("PLATFORM_ANSWER_STYLES", "a"), ("PLATFORM_USERS", "a")]
+    assert committed == [len(cursor.calls)]
 
 
 def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch) -> None:
