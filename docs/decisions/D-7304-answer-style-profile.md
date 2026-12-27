@@ -11,6 +11,7 @@ guards:
   - rag/packages/rag_engine/tests/test_answer_style.py
   - rag/backend/tests/test_answer_style.py
   - rag/backend/tests/test_answer_style_oracle.py
+  - rag/backend/tests/test_audit_events.py
 ---
 
 # D-7304 利用者ごとのプロファイルは、RAG のチャットの回答の書き方だけに使う
@@ -57,8 +58,9 @@ guards:
 ## 守るテスト
 
 - `backend_core/tests/test_answer_style.py`: 空なら何も足さないこと、データの外へ出られないこと、記録に本文と思考が残らないこと
-- `system_settings_backend/tests/test_answer_style.py`: 既定のオフ、本人だけの API、更新の条件と同時の 1 回、本人の操作が勝つこと、監査
+- `system_settings_backend/tests/test_answer_style.py`: 既定のオフ、本人だけの API、更新の条件と同時の 1 回、本人の操作が勝つこと
 - `system-settings/tests/answer-style.test.tsx`: 画面の既定・保存・自動に戻す・削除の確認
 - `system-settings/tests/account-page.test.tsx`: API を渡した製品（RAG）だけにタブが出ること
 - `rag_engine` と `rag/backend` の `test_answer_style.py`: 渡す場所が最後の生成の 1 か所で、検索と根拠が同じこと、オフのときは入力が変わらないこと、材料の範囲
+- `rag/backend/tests/test_audit_events.py`: 5 つの操作が、監査ログの操作の名前を持つこと
 - `rag/backend/tests/test_answer_style_oracle.py`: 実 DB の SQL（日時の境目・同時の更新が 1 回だけ通ること・本人が直した内容を守ること）

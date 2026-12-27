@@ -33,6 +33,8 @@ _RETRIEVAL = "検索方法"
 _PROMPTS = "回答プロンプト"
 _CREDENTIAL = "Graph Credential"
 _SERVICES = "サービス"
+_ACCOUNT = "アカウント"
+_MODEL = "モデル"
 
 _DOCUMENT = "/documents/{document_id}"
 _RECIPE = f"{_DOCUMENT}/recipes/{{recipe_id}}"
@@ -69,6 +71,12 @@ _PRODUCT_EVENTS: AuditEvents = {
     ),
     ("DELETE", "/personal-documents/{document_id}"): operation(_PERSONAL, "資料を削除"),
     ("POST", "/feedback"): operation(_CHAT, "回答を評価"),
+    # 本人の回答の書き方（内容は残さない。#7304）。
+    ("PUT", "/account/answer-style/enabled"): operation(_ACCOUNT, "回答の書き方を使うかを変更"),
+    ("PUT", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を保存"),
+    ("POST", "/account/answer-style/auto"): operation(_ACCOUNT, "回答の書き方を自動に戻す"),
+    ("DELETE", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を消す"),
+    ("PUT", "/settings/answer-style"): operation(_MODEL, "利用者に合わせた回答の設定を保存"),
     ("POST", "/wiki-search/profiles/{scope_id}/search/stream"): operation(_WIKI, "検索を実行"),
     # ページ送りと、図に出す隣・関係の読み出し。
     ("POST", "/wiki-search/profiles/{scope_id}/search"): NOT_RECORDED,

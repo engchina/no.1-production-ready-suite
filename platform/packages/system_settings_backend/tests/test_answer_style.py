@@ -1,4 +1,4 @@
-"""利用者ごとの回答の書き方（D-7304）: 本人だけの API・自動の更新・消し方・監査ログ。"""
+"""利用者ごとの回答の書き方（D-7304）: 本人だけの API・自動の更新・消し方。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ from pr_system_settings.answer_style.updater import (
     AnswerStyleUpdater,
     StyleQuestion,
 )
-from pr_system_settings.audit_log.events import COMMON_AUDIT_EVENTS
 from pr_system_settings.auth.domain import Principal
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
@@ -160,15 +159,6 @@ def test_a_failed_read_does_not_fail_the_answer(caplog: pytest.LogCaptureFixture
 
     assert AnswerStyleProvider(_Broken()).current("a") == ""
     assert "answer_style_load_failed" in caplog.text and TEXT not in caplog.text
-
-
-def test_the_audit_log_names_only_the_operation() -> None:
-    routes = {
-        (method, path)
-        for method, path in COMMON_AUDIT_EVENTS
-        if "answer-style" in path and method != "GET"
-    }
-    assert len(routes) == 5
 
 
 # ---- 自動の更新 ----
