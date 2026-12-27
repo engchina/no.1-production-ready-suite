@@ -14,11 +14,11 @@ import test_sql_chat
 from docx import Document
 from fastapi import HTTPException, Response
 from test_nl2sql_ai_use_visibility import ADMIN, ALICE, BOB, _chat_turn, _http, _send
+from test_sql_chat import ChatFixture
 
 from app.features.nl2sql import router
 from app.features.nl2sql.chat_export import sql_chat_export
 from app.features.nl2sql.models import JobStatus
-from app.features.nl2sql.service import nl2sql_service
 from app.security.audit_events import AUDIT_EVENTS
 
 # ほかのテストの fixture を使う。
@@ -42,12 +42,11 @@ def _assert_only_owner(export: Callable[[Any], Response]) -> None:
         assert refused.value.status_code == 404
 
 
-def test_chat_exports_the_branch_on_the_screen(
-    chats: dict[str, str],
-) -> None:
+def test_chat_exports_the_branch_on_the_screen(chat: ChatFixture, chats: dict[str, str]) -> None:
+    service = chat[0]
     first = chats["alice"]
-    second = _send(nl2sql_service, first, ALICE, "=2 つ目")
-    third = _send(nl2sql_service, second, ALICE, "3 つ目")
+    second = _send(service, first, ALICE, "=2 つ目")
+    third = _send(service, second, ALICE, "3 つ目")
     retry = router.create_job(_chat_turn("やり直し", first), _http(ALICE)).data
     assert retry is not None
 
@@ -67,13 +66,12 @@ def test_chat_exports_the_branch_on_the_screen(
 
 
 def test_chat_answer_exports_sql_model_and_failure(
-    chats: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    chat: ChatFixture, chats: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    service = chat[0]
     first = chats["alice"]
-    second = _send(nl2sql_service, first, ALICE)
-    monkeypatch.setattr(
-        nl2sql_service, "job_model_names", lambda job_id, **_: "model-a", raising=True
-    )
+    second = _send(service, first, ALICE)
+    monkeypatch.setattr(service, "job_model_names", lambda job_id, **_: "model-a", raising=True)
 
     def export(principal: Any) -> Response:
         return router.export_sql_chat_answer(first, second, _http(principal), "docx")
@@ -88,7 +86,7 @@ def test_chat_answer_exports_sql_model_and_failure(
         for cell in table.rows[0].cells
     )
 
-    data = nl2sql_service.get_sql_chat(first, actor="alice")
+    data = service.get_sql_chat(first, actor="alice")
     assert data is not None
     failed = data.turns[-1].model_copy(
         update={"status": JobStatus.ERROR, "error_message": "接続できませんでした。"}
@@ -97,9 +95,9 @@ def test_chat_answer_exports_sql_model_and_failure(
     assert turn.answers[0].note == "接続できませんでした。" and turn.answers[0].notice == ""
 
 
-def test_job_model_names_come_from_the_trace(chats: dict[str, str]) -> None:
+def test_job_model_names_come_from_the_trace(chat: ChatFixture, chats: dict[str, str]) -> None:
     """記録の無いジョブは空、他の利用者のジョブは読まない。"""
-    service = nl2sql_service
+    service = chat[0]
     assert service.job_model_names("none", actor_user_uuid="alice") == ""
     with pytest.raises(PermissionError):
         service.job_model_names(chats["alice"], actor_user_uuid="bob")
