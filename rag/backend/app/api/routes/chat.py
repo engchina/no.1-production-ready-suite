@@ -1398,7 +1398,9 @@ async def _prepare_chat_turn(
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
-        history_used_personal_documents=used_personal_documents(all_messages),
+        history_used_personal_documents=used_personal_documents(
+            message.file_scope for message in all_messages
+        ),
         scope=scope,
         attachment_ids=frozenset(
             branch.attachment_ids() | {item.attachment_id for item in attachments or []}

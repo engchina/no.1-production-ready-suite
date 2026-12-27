@@ -70,7 +70,7 @@ async def own_chat_questions(after: datetime) -> list[StyleQuestion]:
         if not caller_owns(conversation.user_id_hash):
             continue
         messages = await oracle.list_messages(conversation.id)
-        if used_personal_documents(messages):
+        if used_personal_documents(message.file_scope for message in messages):
             continue
         found += [
             StyleQuestion(message.content, message.created_at)
