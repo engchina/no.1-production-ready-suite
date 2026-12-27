@@ -41,7 +41,7 @@ export const ANSWER_STYLE_SETTINGS_MESSAGES = {
   loading: "回答の書き方の設定を読み込んでいます",
   loadError: "回答の書き方の設定を読み込めませんでした。",
   retry: "再試行",
-  enabledLabel: "利用者に合わせた書き方を使えるようにする",
+  enabledLabel: "利用者に合わせた書き方を許可する",
   enabledHint: "既定はオフです。3 製品に共通で、オフにすると次の回答から使いません。",
   save: "保存",
   saved: "保存しました。3 製品の次の回答から反映します。",
