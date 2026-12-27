@@ -239,10 +239,6 @@ interface EditExtras {
 const previousExtras = (edit: ChatQuestionEdit) => edit.previousExtras as EditExtras | undefined;
 
 /**
- * 1 往復を永続ジョブにし、前文はサーバーで復元する。SQL 生成の画面と同じく、送信のジョブが生成・安全性の
- * 確認・実行まで行う（#1176）。結果の行は会話に残さず、画面が 1 回だけ受け取る。
- */
-/**
  * やり直した質問の元の添付を除く。元の添付は編集の側が戻す（入力欄の添付に入れると二重になり、外すと元の質問の
  * 添付を消す。#7309）。
  */
@@ -251,6 +247,10 @@ function withoutResent(attachments: ChatAttachmentItem[], edit?: ChatQuestionEdi
   return attachments.filter((item) => !resent.has(item.attachmentId ?? ""));
 }
 
+/**
+ * 1 往復を永続ジョブにし、前文はサーバーで復元する。SQL 生成の画面と同じく、送信のジョブが生成・安全性の
+ * 確認・実行まで行う（#1176）。結果の行は会話に残さず、画面が 1 回だけ受け取る。
+ */
 export function SqlChatPage() {
   const active = useWorkspaceActive();
   const { hasPermission, user } = useAuth();
