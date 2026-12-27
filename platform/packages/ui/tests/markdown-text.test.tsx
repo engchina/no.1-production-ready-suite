@@ -169,6 +169,14 @@ describe("MarkdownText", () => {
     expect(pre?.textContent).toBe("SELECT * FROM very_long_table_name;");
   });
 
+  it("閉じていないバッククォートが長く続いても、固まらずに文字のまま出す（#7326）", () => {
+    const text = `文 ${"`".repeat(5_000)}a`;
+    const started = performance.now();
+    const element = render(text);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(element?.textContent).toBe(text);
+  });
+
   it("段落の中の改行は改行のまま、空の本文は何も出さない", () => {
     const element = render("1 行目\n2 行目");
     expect(element?.querySelectorAll("p br")).toHaveLength(1);
