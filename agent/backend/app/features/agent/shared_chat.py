@@ -22,6 +22,7 @@ from app.features.agent.answer_passage_vocabulary import vocabulary
 from app.features.agent.answer_passages import (
     KIND_CITATION,
     citation_notes,
+    cited_titles,
     non_claim_passages,
     passage_spans,
 )
@@ -197,9 +198,10 @@ def _without_hidden_sources(
     """見られない資料の名前を、本文から除く。
 
     出典は、見られる根拠だけに結び付いたものを残す。根拠の記録の無い出典（道具を使わない続きの質問の
-    回答など）は、`SourceNames` の規則で残すか決める。文と同じ行の出典は、出典だけを除く。表の行は
-    出典の名前があっても除かず、名前だけを伏せる。読めなかった資料・章節の名前を並べる節（Agent が
-    足す節と、そのまま出した RAG の回答の節）は、節ごと除く。
+    回答など）は、`SourceNames` の規則で残すか決める。文と同じ行の出典は、出典だけを除く（出典の節の
+    行は、題も資料の名前なので行ごと除く）。表の行は出典の名前があっても除かず、名前だけを伏せる。
+    読めなかった資料・章節の名前を並べる節（Agent が足す節と、そのまま出した RAG の回答の節）は、
+    節ごと除く。
     """
     text = without_sections(text, {UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]})
     bound = {
@@ -207,8 +209,11 @@ def _without_hidden_sources(
         for entry in evidence.get("passages") or []
         if isinstance(entry, Mapping)
     }
-    sources = {line for line, kind in non_claim_passages(text).items() if kind == KIND_CITATION} | {
-        str(line) for line in evidence.get("citation_lines") or []
+    titles = cited_titles(text)
+    sources = {
+        *titles,
+        *(line for line, kind in non_claim_passages(text).items() if kind == KIND_CITATION),
+        *(str(line) for line in evidence.get("citation_lines") or []),
     }
 
     def shown(source: str, passage: str) -> bool:
@@ -226,7 +231,7 @@ def _without_hidden_sources(
             notes = [
                 (first, last)
                 for first, last in citation_notes(passage)
-                if names_file(passage[first:last])
+                if passage not in titles and names_file(passage[first:last])
             ]
             whole = [(0, end - start)] if passage in sources else []
             for first, last in reversed(notes or whole):

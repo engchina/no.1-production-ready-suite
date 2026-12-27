@@ -368,6 +368,21 @@ def test_a_source_line_with_a_place_note_is_removed_whole(world: _World) -> None
     assert world.data()["runs"][-1]["artifacts"][0]["content"]["text"] == "5 件です。"
 
 
+@pytest.mark.parametrize("heading", ["## 参考資料", "**出典**", "出典："])
+def test_a_title_in_a_source_section_is_removed_with_its_note(world: _World, heading: str) -> None:
+    """出典の節の行は、題も資料の名前なので行ごと除く。節の外と、節の中の文は、括弧だけを除く。"""
+    _with_evidence(world)
+    note = "（出典：記録の無い資料.pdf p.3）"
+    answer = (
+        f"- 申請の手順{note}\n\n{heading}\n- 見られない手引：申請の期限{note}\n"
+        f"- 見られない手引（2024年版）{note}\n- 期限は 30 日です{note}。"
+    )
+    world.run("run-2", "続きの質問", answer=answer, thread_parent_run_id="run-1")
+    world.share("run-2")
+    text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert text == f"- 申請の手順\n\n{heading}\n- 期限は 30 日です。"
+
+
 def test_a_source_after_a_sentence_is_removed_alone(world: _World) -> None:
     _with_evidence(world)
     answer = (

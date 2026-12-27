@@ -28,10 +28,9 @@ _ITEM = re.compile(r"\s*(?:[・•]|(?:[-*+]|[0-9]+[.)])\s)")
 _HEADING = re.compile(r"\s*(?:#{1,6}\s.+|\*\*[^*]+\*\*[:：]?\s*)")
 
 
-# 全角と半角をそろえる表（半角カナの濁点は、前の文字と合わせて NFC で 1 文字になる）。
-_WIDTH = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0xFF01, 0xFFEF)} | {
-    0x3000: " "
-}
+# 同じとみなすダッシュ（モデルは「-」を「‑」などに書き換えることがある。Agent が根拠を結び付ける
+# `answer_evidence._comparable` と同じ基準。違うと、結び付いた資料の名前を伏せられない）。
+_DASHES = str.maketrans(dict.fromkeys("‐‑‒–—―−－", "-"))
 # 比べるときの 1 文字（Markdown のエスケープと、後に続く濁点などの結合文字を含む）。
 _LETTER = re.compile(
     r"(?:\\(?=[!-/:-@\[-`{-~]))?.[\u0300-\u036f\u3099\u309a\uff9e\uff9f]*", re.DOTALL
@@ -43,15 +42,14 @@ _CELL = re.compile(r"(?:\\.|[^|\\])+")
 def _fold(text: str) -> tuple[str, list[int]]:
     """名前を比べる形と、その各文字の元の位置（最後は元の長さ）。
 
-    表記の揺れだけをそろえる: 濁点の分かれ・全角と半角・大文字と小文字・Markdown のエスケープ。
+    表記の揺れだけをそろえる: NFKC（濁点の分かれ・全角と半角・「Ⅱ」「㈱」）・ダッシュ・
+    大文字と小文字・Markdown のエスケープ。
     """
     folded: list[str] = []
     starts: list[int] = []
     for match in _LETTER.finditer(text):
         letter = match[0][1:] if len(match[0]) > 1 and match[0][0] == "\\" else match[0]
-        form = unicodedata.normalize(
-            "NFC", unicodedata.normalize("NFC", letter).translate(_WIDTH)
-        ).casefold()
+        form = unicodedata.normalize("NFKC", letter).translate(_DASHES).casefold()
         folded.append(form)
         starts += [match.start()] * len(form)
     return "".join(folded), [*starts, len(text)]
@@ -96,8 +94,9 @@ class SourceNames:
 
     @cached_property
     def _known(self) -> re.Pattern[str]:
-        # 英数字の途中（「data.md」の「a.md」）だけを外す。日本語は語を空けずに続けるので外さない。
-        return _names_pattern(self.readable | self.hidden, "(?:(?<![a-z0-9])|(?![a-z0-9]))")
+        # 英字の途中（「data.md」の「a.md」）だけを外す。日本語は語を空けずに続け、項目の番号
+        # （「①a.md」）は比べる形で数字になるので、外さない。
+        return _names_pattern(self.readable | self.hidden, "(?:(?<![a-z])|(?![a-z0-9]))")
 
     @cached_property
     def _whole(self) -> re.Pattern[str]:

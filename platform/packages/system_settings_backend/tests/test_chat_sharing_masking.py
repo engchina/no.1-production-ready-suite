@@ -60,6 +60,29 @@ def test_a_name_written_in_another_form_is_the_same_name(written: str) -> None:
     assert not SourceNames.of(["別の資料.pdf"], []).keeps_unrecorded_source(line)
 
 
+@pytest.mark.parametrize(
+    ("name", "written"),
+    [
+        ("guide-2024.pdf", "guide\u20112024.pdf"),
+        ("guide-2024.pdf", "guide\u22122024.pdf"),
+        ("guide-2024.pdf", "guide\u20132024.pdf"),
+        ("規程II.pdf", "規程Ⅱ.pdf"),
+        ("(株)規程1.pdf", "㈱規程①.pdf"),
+    ],
+)
+def test_a_compatible_character_is_the_same_character(name: str, written: str) -> None:
+    for recorded, shown in ((name, written), (written, name)):
+        assert SourceNames.of([], [recorded]).mask(f"{shown} を参照") == "（権限の無い根拠） を参照"
+        everyone = SourceNames.of([recorded], [])
+        assert everyone.mask_row(f"| {shown} p.3 | 30 |") == f"| {shown} p.3 | 30 |"
+
+
+@pytest.mark.parametrize("name", ["公開手引.pdf", "a.pdf", "2024.pdf"])
+def test_an_item_number_before_a_name_does_not_hide_it(name: str) -> None:
+    assert SourceNames.of([], [name]).mask(f"①{name}") == "①（権限の無い根拠）"
+    assert SourceNames.of([name], []).mask(f"①{name}") == f"①{name}"
+
+
 def test_a_name_starting_with_a_letter_is_not_a_part_of_another_word() -> None:
     names = SourceNames.of([], ["a.md"])
     text = "data.md と A.md と 資料はa.md"
