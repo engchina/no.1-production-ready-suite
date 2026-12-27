@@ -499,17 +499,17 @@ def _aware(value: object) -> datetime | None:
 def _json_scalars(value: object) -> dict[str, ChatProgressParamValue]:
     if hasattr(value, "read"):
         value = value.read()
-    if not isinstance(value, str) or not value:
-        return {}
-    try:
-        loaded = json.loads(value)
-    except ValueError:
-        return {}
-    if not isinstance(loaded, dict):
+    # `IS JSON` の列は、python-oracledb が dict にして返す（`FETCH FIRST` を通すと文字列のまま）。
+    if isinstance(value, str) and value:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    if not isinstance(value, dict):
         return {}
     return {
         key: item
-        for key, item in loaded.items()
+        for key, item in value.items()
         if isinstance(key, str) and isinstance(item, (str, int, float, bool))
     }
 

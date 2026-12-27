@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -137,8 +138,16 @@ class _FakeCursor:
         if "INSTR(ATTRIBUTES_JSON" in sql:
             rows = [row for row in rows if "gen_ai.request.model" in (row["attributes_json"] or "")]
         rows.sort(key=lambda row: (row["started_at"], row["span_id"]))
+        # 実物と同じく、`FETCH FIRST` を通さない `IS JSON` の列は dict で返す。
+        as_json = "FETCH FIRST" not in sql
         self._result = [
-            tuple(_aware(row[column]) for column in _COLUMNS) for row in rows[: binds.get("limit")]
+            tuple(
+                json.loads(row[column])
+                if as_json and column.endswith("_json") and row[column]
+                else _aware(row[column])
+                for column in _COLUMNS
+            )
+            for row in rows[: binds.get("limit")]
         ]
 
     def fetchall(self) -> list[tuple[Any, ...]]:
