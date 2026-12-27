@@ -238,7 +238,7 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 - **一致は句の部分一致**: 大文字と小文字だけを区別しない（全角と半角・かなは区別する。空白で語に分けない）。`%`・`_` も文字として探す。
 - **対象は会話名・質問・完了した回答**（NL2SQL は生成した SQL も）。参照元の抜粋・作成中や失敗した回答は対象にしない。
 - **本人の会話だけ**（system_admin も。一覧とは違う）。期間（#2340）の外の会話も出し、削除した会話（D-7300）は出さない。
-- 索引・表は持たず、本人の会話の行だけを読む。NL2SQL は JSON の文書を `JSON_TABLE` の 1 回の走査で読む（会話ごとの副問い合わせにすると 1 桁以上遅い）。
+- 索引・表は持たない。RAG と DB 管理チャットは、持ち主の列で本人の会話の行だけを読む。NL2SQL のチャットのジョブは JSON の文書で持ち主の列が無いので、対象の業務プロファイルのジョブ（ほかの利用者のもの・チャット以外も）を 1 回走査し、JSON の持ち主で絞ってから本人の分だけ `JSON_TABLE` で本文を開く（時間は全員のジョブの数でも伸びる。会話ごとの副問い合わせにすると 1 桁以上遅い）。Agent はメモリの Run の一覧から探す。
 - テストは `platform/packages/backend_core/tests/test_chat_history_search.py` と、各製品の検索のテスト（RAG `tests/test_chat_api.py`・`tests/test_conversation_search_oracle.py`、NL2SQL `tests/test_chat_search.py`・`tests/test_chat_search_oracle_live.py`、Agent `tests/test_thread_search.py`）。
 
 ## チャットの添付（会話の期間だけ使う作業ファイル。#2517）

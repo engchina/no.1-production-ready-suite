@@ -1738,6 +1738,8 @@ export interface ApprovalDetail {
 export interface ThreadData {
   thread_id: string;
   agent_id: string;
+  /** 会話の名前（一覧の `ThreadSummary.title` と同じ）。送信の応答から作った会話は、取り直すまで無い。 */
+  title?: string;
   /** 会話の Run（古い順）。 */
   runs: RunState[];
   /** 見ている利用者の会話か（#1889）。 */

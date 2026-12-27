@@ -558,6 +558,13 @@ def _read_lob(value: Any) -> str:
 
 
 _SEARCH_LIKE = "LIKE LOWER(:search_pattern) ESCAPE '\\'"
+# ジョブの利用者か会話の持ち主が本人か。持ち主の列は無いので JSON から読み、`JSON_TABLE` で本文を
+# 開く前に絞る。`CASE` で包むのは、裸の `OR` が 2 つの全表走査に展開されるため。
+_OWN_JOB_SQL = (
+    "CASE WHEN JSON_VALUE(d.PAYLOAD_JSON, '$.actor_user_uuid' RETURNING VARCHAR2(128)) = :actor "
+    "OR JSON_VALUE(d.PAYLOAD_JSON, '$.conversation_owner_user_uuid' RETURNING VARCHAR2(128)) "
+    "= :actor THEN 1 END = 1"
+)
 # 会話の検索（#7301）。画面に出る質問・説明・SQL を探す（失敗したジョブに結果は無い）。
 _CHAT_SEARCH_SQL = f"""
 SELECT CONVERSATION_ID, HIT_ID, ROOT_UPDATED_AT FROM (
@@ -578,15 +585,13 @@ SELECT CONVERSATION_ID, HIT_ID, ROOT_UPDATED_AT FROM (
             CONVERSATION_ID VARCHAR2(128) PATH '$.conversation_id',
             CHAT_ROOT VARCHAR2(4) PATH '$.chat_root',
             ACTOR VARCHAR2(128) PATH '$.actor_user_uuid',
-            OWNER VARCHAR2(128) PATH '$.conversation_owner_user_uuid',
             CREATED_AT VARCHAR2(64) PATH '$.created_at',
             TITLE VARCHAR2(4000) PATH '$.chat_title',
             QUESTION CLOB PATH '$.request.question',
             EXPLANATION CLOB PATH '$.result.explanation',
             GENERATED_SQL CLOB PATH '$.result.generated_sql'
         )) t
-        WHERE {{where}} AND t.CONVERSATION_ID IS NOT NULL
-          AND (t.ACTOR = :actor OR t.OWNER = :actor)
+        WHERE {{where}} AND {_OWN_JOB_SQL} AND t.CONVERSATION_ID IS NOT NULL
     ) GROUP BY CONVERSATION_ID
 ) WHERE ROOT_UPDATED_AT IS NOT NULL AND (HIT_ID IS NOT NULL OR TITLE_HIT = 1)
 """  # nosec B608
@@ -3501,7 +3506,7 @@ class OracleIncrementalNl2SqlRepository:
             "actor": actor,
             "search_pattern": chat_history_like_pattern(query),
         }
-        # ジョブの表を 1 回だけ読み、JSON も 1 回だけ開く（会話ごとに読み直すと、会話の数だけ
+        # ジョブの表を 1 回だけ読み、本人のジョブだけ本文を開く（会話ごとに読み直すと、会話の数だけ
         # 表を走査する）。会話の持ち主は、最初のジョブの利用者。
         sql = _CHAT_SEARCH_SQL.format(where=" AND ".join(where))
         with self._connection_factory() as connection, connection.cursor() as cursor:

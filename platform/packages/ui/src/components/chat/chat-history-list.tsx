@@ -146,7 +146,8 @@ export function ChatHistoryList(props: ChatHistoryListProps) {
         clearLabel={CHAT_HISTORY_SEARCH_LABELS.clear}
         maxLength={CHAT_HISTORY_QUERY_MAX_LENGTH}
         disabled={search.disabled}
-        resultCountLabel={stale || loading || waiting || error ? undefined : CHAT_HISTORY_SEARCH_LABELS.resultCount(total)}
+        // 取り直しの間も領域を残す（外して付け直すと、件数を読まないことがある）。
+        resultCountLabel={stale || loading || waiting || error ? "" : CHAT_HISTORY_SEARCH_LABELS.resultCount(total)}
       />
       <HistoryBody {...props} />
     </>

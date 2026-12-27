@@ -202,6 +202,21 @@ describe("ChatHistoryList", () => {
       }
     });
 
+    it("件数の読み上げの領域は取り直しの間も同じ要素で、結果が届いたら（0 件でも）件数を入れる", () => {
+      render(search("売上"));
+      const status = host.querySelector("[data-search-field-status]");
+      expect(status?.getAttribute("role")).toBe("status");
+      expect(status?.textContent).toBe("2 件が一致しました");
+      for (const props of [{ stale: true }, { loading: true }, { error: new Error("x") }, { waiting: true }]) {
+        render({ ...search("在庫"), ...props });
+        expect(host.querySelector("[data-search-field-status]")).toBe(status);
+        expect(status?.textContent).toBe("");
+      }
+      render({ ...search("在庫"), items: [] });
+      expect(host.querySelector("[data-search-field-status]")).toBe(status);
+      expect(status?.textContent).toBe("0 件が一致しました");
+    });
+
     it("前の一覧が空のまま検索している間は、一致が無いと言わない", () => {
       render({ ...search("売上"), items: [], stale: true });
       expect(host.querySelector('[data-testid="loading"]')).not.toBeNull();

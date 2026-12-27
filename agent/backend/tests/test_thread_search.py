@@ -43,6 +43,11 @@ def test_finds_title_question_and_answer(repository: AgentRuntimeRepository) -> 
     [renamed] = repository.search_threads("棚卸し", user_uuid=USER)
     assert renamed.match is not None
     assert (renamed.match.title_ranges, renamed.match.excerpt) == ([(0, 3)], "")
+    # 会話の詳細も同じ名前を返す（一覧に無い会話の見出し）。
+    assert (_open(repository, first).title, _open(repository, second).title) == (
+        "棚卸しの相談",
+        "Index の設計",
+    )
 
 
 def test_excludes_other_users_deleted_and_unfinished(repository: AgentRuntimeRepository) -> None:
@@ -96,6 +101,11 @@ def test_api_is_for_own_threads_and_ignores_history_days(
     assert (page["total"], page["history_days"], page["items"][0]["owned"]) == (1, 0, True)
     assert "在庫" in page["items"][0]["match"]["excerpt"]
     assert search(alice, offset=1)["items"] == []
+    # 一覧に無い会話でも、詳細が（変えた後の）名前を返す。
+    path = f"/api/threads/{asked['thread_id']}"
+    assert client.get(path, headers=alice).json()["data"]["title"] == "在庫の差を調べる"
+    client.patch(path, headers=alice, json={"title": "棚卸しの相談"})
+    assert client.get(path, headers=alice).json()["data"]["title"] == "棚卸しの相談"
     assert search(login(people.admin_login))["total"] == 0
     assert search(login(people.bob_login))["total"] == 0
 

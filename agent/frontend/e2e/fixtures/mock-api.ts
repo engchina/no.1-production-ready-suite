@@ -2123,6 +2123,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     return {
       thread_id: second,
       agent_id: runs[0].agent_id,
+      title: String((visible[0]?.metadata as Json | undefined)?.thread_title ?? visible[0]?.goal ?? "").split("\n")[0],
       // 各 Run に見ている利用者から見た事実（実行者・待ちの操作の可否。#1954）を付ける。
       runs: visible.map((run) => ({ ...deliveredRun(run), ...runViewerOf(state, run) })),
       owned: ["", "local", viewer?.user_uuid].includes(owner),

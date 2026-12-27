@@ -51,6 +51,7 @@ async function setup(
     return envelope({
       thread_id: THREAD_ID,
       agent_id: "default",
+      title: server.turns[0].question,
       runs: path.map(run),
       owned,
       excluded_documents: [],
@@ -392,4 +393,33 @@ test("会話の履歴を検索し、別の分岐にある一致を開く（#7301
   await page.getByRole("button", { name: "新しい会話", exact: true }).first().click();
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   await expect(historySearchField(history)).toHaveValue("");
+});
+
+test("名前を変えた期間の外の会話を検索から開くと、見出しに会話名を出す（#7301）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  const old = mockApi.state.runs.find((run) => run.thread_id === OTHER_THREAD_ID)!;
+  old.metadata = { thread_title: "変えた会話名" };
+  // 期間の外の会話は、一覧に出ない。
+  await page.route((url) => url.pathname === "/api/threads", (route) =>
+    route.fulfill({ json: envelope({ items: [], total: 0, limit: 100, offset: 0, has_next: false, history_days: 90 }) }),
+  );
+  const item = { thread_id: OTHER_THREAD_ID, agent_id: "default", title: "変えた会話名", run_count: 1, last_status: "completed", created_at: MOCK_NOW, updated_at: MOCK_NOW, owned: true };
+  await mockChatHistorySearch(page, "/api/threads", { 会話: [{ item, titleRanges: [[3, 5]] }] });
+  await open();
+  const title = page.getByTestId("chat-conversation-title");
+  await expect(title).toHaveText("1 つ目の質問");
+  const toggle = page.getByTestId("chat-history-toggle");
+  await toggle.click();
+  const history = page.getByTestId("chat-history");
+  await historySearchField(history).fill("会話");
+  await history.getByRole("listitem").getByRole("button").first().click();
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(title).toHaveText("変えた会話名");
+
+  // 開いたまま名前を変えると、見出しもすぐ変わる。
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await history.getByRole("button", { name: "「変えた会話名」の名前を変更" }).click();
+  await history.getByRole("textbox", { name: "会話名" }).fill("もう一度変えた名前");
+  await history.getByRole("textbox", { name: "会話名" }).press("Enter");
+  await expect(title).toHaveText("もう一度変えた名前");
 });

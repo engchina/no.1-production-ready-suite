@@ -183,7 +183,6 @@ function stampNow(ref: { current: number | null }) {
 const EMPTY_TRACE_IDS: ReadonlySet<string> = new Set();
 const EMPTY_COMPARE_MODELS: readonly CompareModel[] = [];
 
-/** 会話一覧のページ（検索・回答プロファイルごと。#403）。別の検索・回答プロファイルに移ったら 1 ページ目から。 */
 /** リンク・会話の検索から開いた回答。その分岐を出し、`scroll` ならその回答まで動かす。 */
 interface LinkedMessage {
   id: string;
@@ -191,6 +190,7 @@ interface LinkedMessage {
   scroll: boolean;
 }
 
+/** 会話一覧のページ（検索・回答プロファイルごと。#403）。別の検索・回答プロファイルに移ったら 1 ページ目から。 */
 interface ConversationsPage {
   searchAnswerProfileId: string | null;
   offset: number;

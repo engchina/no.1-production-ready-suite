@@ -2425,6 +2425,7 @@ async def _thread_view(request: Request, thread: ThreadData) -> ThreadView:
     return ThreadView(
         thread_id=thread.thread_id,
         agent_id=thread.agent_id,
+        title=thread.title,
         runs=views,
         excluded_documents=excluded,
         branches=thread.branches,

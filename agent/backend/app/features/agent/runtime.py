@@ -1170,6 +1170,8 @@ class ThreadBranchLinks(BaseModel):
 class ThreadData(BaseModel):
     thread_id: str
     agent_id: str
+    # 会話の名前（一覧の `ThreadSummary.title` と同じ。期間の外の会話は一覧に無い。#7301）。
+    title: str = ""
     # 選んでいる分岐の Run だけ（古い順。#7236）。
     runs: list[RunState] = Field(default_factory=list)
     # 会話の持ち主（応答には出さない。表示名の解決と本人の会話の判定に使う。#1889）。
@@ -1436,24 +1438,23 @@ def _is_draft_thread(runs: Sequence[RunState]) -> bool:
     return bool(runs) and _is_draft_run(runs[0])
 
 
+def _thread_title(first: RunState) -> str:
+    """会話の名前。利用者が変えた名前、無ければ最初の質問（`first`）の 1 行目。"""
+    custom = first.metadata.get(THREAD_TITLE_METADATA_KEY)
+    if isinstance(custom, str) and custom.strip():
+        return custom.strip()
+    return first.goal.strip().splitlines()[0][:THREAD_TITLE_MAX_LENGTH]
+
+
 def _thread_summary(
     thread_id: str, runs: list[RunState], *, owner_user_uuid: str | None
 ) -> ThreadSummary:
-    """会話の一覧の 1 行（`runs` は作成順。`owner_user_uuid` は会話の持ち主）。
-
-    名前は利用者が変えた名前、無ければ最初の質問の 1 行目。
-    """
-    custom = runs[0].metadata.get(THREAD_TITLE_METADATA_KEY)
-    title = (
-        custom.strip()
-        if isinstance(custom, str) and custom.strip()
-        else runs[0].goal.strip().splitlines()[0][:THREAD_TITLE_MAX_LENGTH]
-    )
+    """会話の一覧の 1 行（`runs` は作成順。`owner_user_uuid` は会話の持ち主）。"""
     return ThreadSummary(
         thread_id=thread_id,
         agent_id=runs[0].agent_id,
         owner_user_uuid=owner_user_uuid,
-        title=title,
+        title=_thread_title(runs[0]),
         run_count=len(runs),
         last_status=runs[-1].status,
         created_at=runs[0].created_at,
@@ -3561,6 +3562,8 @@ class AgentRuntimeRepository:
         return ThreadData(
             thread_id=runs[0].thread_id or "",
             agent_id=runs[0].agent_id,
+            # 分岐を替えても、会話の名前は一覧と同じ（外していない最初の Run から作る）。
+            title=_thread_title(next((run for run in runs if not is_withdrawn_run(run)), runs[0])),
             owner_user_uuid=_thread_owner(runs),
             runs=[run.model_copy(deep=True) for run in branch],
             excluded_documents=[

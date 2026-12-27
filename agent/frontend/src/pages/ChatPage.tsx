@@ -497,6 +497,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         queryClient.setQueryData<ThreadData>(["thread", createdThreadId], (current) => ({
           thread_id: createdThreadId,
           agent_id: current?.agent_id ?? run.agent_id,
+          title: current?.title,
           runs: [
             ...turnsBeforeRetry(current?.runs ?? [], retryFrom?.turnId, runIdOf).filter((item) => item.id !== run.id),
             run,
@@ -833,10 +834,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setLinkedRun(matchedRunId ? { threadId: item.thread_id, runId: matchedRunId } : null);
   }
 
-  // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
+  // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。名前は会話の内容の応答のもの
+  // （検索から開いた期間の外の会話は一覧に無い。#7301）。読み込み中と新しい会話は、一覧・最初の質問で補う。
   const currentThreadId = threadOfOtherAgent ? null : threadId;
   const currentThreadTitle = currentThreadId
-    ? (threads.data?.items.find((item) => item.thread_id === currentThreadId)?.title ?? runs[0]?.goal)
+    ? (thread.data?.title ??
+      threads.data?.items.find((item) => item.thread_id === currentThreadId)?.title ??
+      runs[0]?.goal)
     : undefined;
 
   // 会話の名前の変更・削除（3 製品共通の useChatHistoryActions。#1817）。回答の作成中・承認待ちの会話は backend が
@@ -844,7 +848,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const historyActions = useChatHistoryActions({
     onRename: async (id, title) => {
       await agentApi.renameThread(id, title);
-      await queryClient.invalidateQueries({ queryKey: ["threads"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["threads"] }),
+        queryClient.invalidateQueries({ queryKey: ["thread", id] }),
+      ]);
     },
     onDelete: (id) => agentApi.deleteThread(id),
     onDeleted: (item) => {

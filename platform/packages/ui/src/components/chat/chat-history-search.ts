@@ -43,6 +43,6 @@ export const CHAT_HISTORY_SEARCH_LABELS = {
   field: "会話名・質問・回答で検索",
   clear: "検索語をクリア",
   refreshing: "検索しています",
-  resultCount: (total: number) => `${total} 件`,
+  resultCount: (total: number) => `${total.toLocaleString("ja-JP")} 件が一致しました`,
   noMatch: (query: string) => `「${query}」に一致する会話がありません`,
 } as const;
