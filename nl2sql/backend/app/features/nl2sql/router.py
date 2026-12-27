@@ -984,12 +984,8 @@ def _own_sql_chat(conversation_id: str, request: Request, job_id: str | None) ->
 def _sql_chat_file(
     data: SqlChatData, turns: Sequence[JobData], export_format: ChatExportFormat, *, single: bool
 ) -> Response:
-    owner = data.conversation.actor_user_uuid
-
-    def model(turn: JobData) -> str:
-        return turn.model_id or nl2sql_service.job_model_names(turn.job_id, actor_user_uuid=owner)
-
-    export = sql_chat_export(data, turns, model, single=single)
+    models = nl2sql_service.chat_model_names(data, turns)
+    export = sql_chat_export(data, turns, models, single=single)
     return chat_export_response(export, export_format, get_settings())
 
 

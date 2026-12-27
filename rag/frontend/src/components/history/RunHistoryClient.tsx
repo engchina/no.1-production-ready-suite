@@ -800,7 +800,8 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
       key: "rating",
       header: t("history.feedback.col.rating"),
       rowHeader: true,
-      // 375px は評価・行の操作（「フィードバックを開く」）が並ぶので、評価の印は折り返す（最小の幅は 5 文字ぶん。#6297）。
+      // 375px は評価・行の操作（「フィードバックを開く」）が並ぶので、評価の印は折り返す（#6297）。
+      // ボタンの幅が広く、短い評価も 1 行にすると表があふれるので、STATUS_COLUMN_WRAP_CLASS は使わない（#7291）。
       className: "max-md:[&_[data-status-variant]]:min-w-[5em] max-md:[&_[data-status-variant]]:whitespace-normal",
       render: (item) => (
         <StatusBadge
@@ -831,6 +832,8 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
           size="sm"
           variant="ghost"
           trailingIcon={ExternalLink}
+          // 320px（拡大した画面を含む）は評価の印と並べて入らないので、ボタンの名前を「フィードバック／を開く」で折り返す（#7317）。
+          className="max-[359px]:h-auto max-[359px]:py-1.5 max-[359px]:text-left max-[359px]:[&>span]:min-w-[7em]! max-[359px]:[&>span]:whitespace-normal!"
           testId={`run-history-feedback-open-${item.feedback_id}`}
         >
           {t("history.feedback.open")}

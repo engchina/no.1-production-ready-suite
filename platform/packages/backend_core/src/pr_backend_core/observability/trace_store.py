@@ -36,7 +36,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -115,12 +115,13 @@ def _timestamp_input_sizes(names: Iterable[str]) -> dict[str, Any]:
 # 表の名前と列は固定の文字列（値はすべて bind。SQL の文字列に値を組み込まない）。時刻は
 # `SYS_EXTRACT_UTC` で UTC の TIMESTAMP にして読む（時間帯の形に関わらず thin mode で読める。
 # #3241）。
-_SELECT_SQL = (
+_SELECT_COLUMNS_SQL = (
     "SELECT TRACE_ID, SPAN_ID, PARENT_SPAN_ID, PRODUCT, OPERATION_ID, ATTEMPT, IS_ROOT, "
     "OWNER_USER_UUID, NAME, SPAN_KIND, STATUS, SYS_EXTRACT_UTC(STARTED_AT) AS STARTED_AT, "
     "SYS_EXTRACT_UTC(FINISHED_AT) AS FINISHED_AT, DISPLAY_KIND, "
-    "DISPLAY_PARAMS_JSON, ATTRIBUTES_JSON FROM PLATFORM_TRACE_SPANS WHERE TRACE_ID = :trace_id"
+    "DISPLAY_PARAMS_JSON, ATTRIBUTES_JSON FROM PLATFORM_TRACE_SPANS "
 )
+_SELECT_SQL = _SELECT_COLUMNS_SQL + "WHERE TRACE_ID = :trace_id"
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,17 +499,17 @@ def _aware(value: object) -> datetime | None:
 def _json_scalars(value: object) -> dict[str, ChatProgressParamValue]:
     if hasattr(value, "read"):
         value = value.read()
-    if not isinstance(value, str) or not value:
-        return {}
-    try:
-        loaded = json.loads(value)
-    except ValueError:
-        return {}
-    if not isinstance(loaded, dict):
+    # `IS JSON` の列は、python-oracledb が dict にして返す（`FETCH FIRST` を通すと文字列のまま）。
+    if isinstance(value, str) and value:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    if not isinstance(value, dict):
         return {}
     return {
         key: item
-        for key, item in loaded.items()
+        for key, item in value.items()
         if isinstance(key, str) and isinstance(item, (str, int, float, bool))
     }
 
@@ -562,6 +563,33 @@ def fetch_trace_span_page(
         operation_id=operation_id,
     )
     return TraceSpanPage(spans=_decode_trace_spans(rows[:limit]), truncated=len(rows) > limit)
+
+
+def fetch_model_call_spans(
+    connection: Any, trace_ids: Collection[str], *, product: TraceProduct
+) -> list[StoredTraceSpan]:
+    """複数の trace の、モデルを呼び出した span を 1 回で読む（実行ごとに最新の試行だけ）。
+
+    持ち主では絞らないので、呼ぶ側が自分の記録の実行と持ち主に当たる span だけを使う。
+    `trace_ids` は 1,000 件まで（Oracle の IN の上限）。
+    """
+    if not trace_ids:
+        return []
+    binds: dict[str, Any] = {f"trace_id_{i}": value for i, value in enumerate(sorted(trace_ids))}
+    scope = f"WHERE TRACE_ID IN ({', '.join(f':{name}' for name in binds)}) AND PRODUCT = :product"
+    binds["product"] = product
+    cursor = connection.cursor()
+    cursor.arraysize = 1000
+    cursor.execute(
+        f"{_SELECT_COLUMNS_SQL}{scope}"
+        " AND INSTR(ATTRIBUTES_JSON, '\"gen_ai.request.model\"') > 0"
+        " AND (OPERATION_ID, OWNER_USER_UUID, ATTEMPT) IN ("
+        "SELECT OPERATION_ID, OWNER_USER_UUID, MAX(ATTEMPT) FROM PLATFORM_TRACE_SPANS "
+        f"{scope} GROUP BY OPERATION_ID, OWNER_USER_UUID)"
+        " ORDER BY STARTED_AT, SPAN_ID",
+        binds,
+    )
+    return _decode_trace_spans(cursor.fetchall())
 
 
 def _fetch_trace_rows(
@@ -735,6 +763,7 @@ __all__ = [
     "TraceSpanPage",
     "TraceSpanOwner",
     "TraceSpanWriter",
+    "fetch_model_call_spans",
     "fetch_trace_spans",
     "fetch_trace_span_page",
     "is_boundary_span",

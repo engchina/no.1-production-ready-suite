@@ -9,11 +9,19 @@ from app.features.agent.answer_evidence import ANSWER_EVIDENCE_KIND, answer_evid
 from app.features.agent.runtime import RunState, run_answer_text
 
 
-def run_evidence(run: RunState) -> Mapping[str, Any]:
-    """Run の回答の根拠（成果物 `answer_evidence`。#2328）。無ければ同じ判定で作る。"""
+def saved_answer_evidence(run: RunState) -> Mapping[str, Any] | None:
+    """Run の回答の根拠の成果物（`answer_evidence`。#2328）。停止・失敗した Run などは無い。"""
     for artifact in reversed(run.artifacts):
         if artifact.kind == ANSWER_EVIDENCE_KIND and isinstance(artifact.content, dict):
             return artifact.content
+    return None
+
+
+def run_evidence(run: RunState) -> Mapping[str, Any]:
+    """Run の回答の根拠。成果物が無ければ同じ判定で作る（MCP の応答）。"""
+    saved = saved_answer_evidence(run)
+    if saved is not None:
+        return saved
     return answer_evidence(run.steps, run_answer_text(run) or "")
 
 

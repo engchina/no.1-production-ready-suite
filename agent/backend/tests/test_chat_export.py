@@ -7,10 +7,12 @@ from io import BytesIO
 from typing import Any
 from urllib.parse import unquote
 
+import pytest
 import test_admin_operates_others
 import test_evidence_read_authz
 from docx import Document
 from mcp_support import FakeProductMcp
+from pr_system_settings.chat_attachments import AttachmentNotice
 from security_support import client, login
 from test_admin_operates_others import People
 from test_evidence_read_authz import HIDDEN, READABLE
@@ -118,6 +120,65 @@ def test_evidence_marks_become_source_numbers(
     assert row["回答"].startswith("一つ目[1]。\n二つ目。")
     assert row["参照元"] == f"[1] {READABLE}.pdf p.1\n権限の無い根拠 1 件"
     assert not any(f"{HIDDEN}.pdf" in str(value) for value in row.values())
+
+
+def test_uncited_sources_do_not_replace_a_hidden_citation(
+    evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
+) -> None:
+    """引用した根拠だけが見られないとき、引用していない資料を参照元にしない（件数だけ）。"""
+    run = test_evidence_read_authz._seed_evidence_run(evidence_people)
+    run.artifacts[2].content["items"][0]["cited"] = False
+    rag.unreadable_documents = {HIDDEN}
+    headers = test_evidence_read_authz._headers(evidence_people, "owner")
+    [row] = _rows(_get(f"/api/threads/{run.thread_id}/export", headers))
+    assert row["参照元"] == "権限の無い根拠 1 件"
+
+
+def test_runs_without_saved_evidence_have_no_sources(
+    evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
+) -> None:
+    """根拠の成果物が無い Run（停止・失敗など）は、画面と同じく参照元を出さない。"""
+    run = test_evidence_read_authz._seed_evidence_run(evidence_people)
+    del run.artifacts[2]
+    headers = test_evidence_read_authz._headers(evidence_people, "owner")
+    [row] = _rows(_get(f"/api/threads/{run.thread_id}/export", headers))
+    assert row["回答"] == "合成の回答" and not row.get("参照元")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("\n## 回答 ##\n\n本文\n\n## 回答\n続き", "本文\n\n## 回答\n続き"),
+        ("**回答**：\n本文", "本文"),
+        ("【回答】\n本文", "本文"),
+        ("## 回答の要約\n本文", "## 回答の要約\n本文"),
+        ("回答は次のとおりです。", "回答は次のとおりです。"),
+    ],
+)
+def test_the_frame_heading_is_not_repeated(text: str, expected: str) -> None:
+    """本文の先頭の「回答」の見出しは、書き出しの見出しと重なるので除く（#4061）。"""
+    run = _view(
+        status=RunStatus.COMPLETED,
+        artifacts=[Artifact(name="回答", kind="answer", content={"text": text})],
+    )
+    [turn] = thread_export("会話", [run], single=False).turns
+    assert turn.answers[0].text == expected
+
+
+def test_warnings_on_the_screen_are_exported() -> None:
+    run = _view(
+        status=RunStatus.COMPLETED,
+        attachment_notices=[
+            AttachmentNotice(attachment_id="f", file_name="表.csv", code="partial")
+        ],
+        metadata={"tool_grounding": {"output_retry": True}},
+    )
+    [turn] = thread_export("会話", [run], single=False).turns
+    assert [text.split("\n")[0] for text in turn.answers[0].warnings] == [
+        "添付ファイルの一部を使っていません",
+        "この回答では出力の項目が記録されませんでした。"
+        "質問を具体的にして、もう一度試してください。",
+    ]
 
 
 def _view(**values: Any) -> RunView:

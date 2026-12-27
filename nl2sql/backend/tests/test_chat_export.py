@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from importlib import import_module
 from io import BytesIO
@@ -11,13 +12,16 @@ import pytest
 import test_nl2sql_ai_use_visibility
 import test_nl2sql_db_admin_chat_history
 import test_sql_chat
+import trace_span_fake
 from docx import Document
 from fastapi import HTTPException, Response
+from pr_system_settings.chat_attachments import AttachmentNotice
 from test_nl2sql_ai_use_visibility import ADMIN, ALICE, BOB, _chat_turn, _http, _send
 from test_sql_chat import ChatFixture
+from trace_span_fake import TraceTable
 
 from app.features.nl2sql import router
-from app.features.nl2sql.chat_export import sql_chat_export
+from app.features.nl2sql.chat_export import db_admin_chat_export, sql_chat_export
 from app.features.nl2sql.models import JobStatus
 from app.security.audit_events import AUDIT_EVENTS
 
@@ -25,6 +29,7 @@ from app.security.audit_events import AUDIT_EVENTS
 chats = test_nl2sql_ai_use_visibility.chats
 chat = test_sql_chat.chat
 setup = test_nl2sql_db_admin_chat_history.setup
+trace_table = trace_span_fake.trace_table
 
 
 def _rows(response: Response) -> list[dict[str, Any]]:
@@ -85,7 +90,9 @@ def test_chat_answer_exports_sql_model_and_failure(
     service = chat[0]
     first = chats["alice"]
     second = _send(service, first, ALICE)
-    monkeypatch.setattr(service, "job_model_names", lambda job_id, **_: "model-a", raising=True)
+    monkeypatch.setattr(
+        service, "chat_model_names", lambda data, turns: {turn.job_id: "model-a" for turn in turns}
+    )
 
     def export(principal: Any) -> Response:
         return router.export_sql_chat_answer(first, second, _http(principal), "docx")
@@ -105,16 +112,84 @@ def test_chat_answer_exports_sql_model_and_failure(
     failed = data.turns[-1].model_copy(
         update={"status": JobStatus.ERROR, "error_message": "接続できませんでした。"}
     )
-    [turn] = sql_chat_export(data, [failed], lambda _: "", single=True).turns
+    [turn] = sql_chat_export(data, [failed], {}, single=True).turns
     assert turn.answers[0].note == "接続できませんでした。" and turn.answers[0].notice == ""
 
 
-def test_job_model_names_come_from_the_trace(chat: ChatFixture, chats: dict[str, str]) -> None:
-    """記録の無いジョブは空、他の利用者のジョブは読まない。"""
-    service = chat[0]
-    assert service.job_model_names("none", actor_user_uuid="alice") == ""
-    with pytest.raises(PermissionError):
-        service.job_model_names(chats["alice"], actor_user_uuid="bob")
+def test_exporting_more_turns_does_not_add_queries(
+    chat: ChatFixture,
+    trace_table: TraceTable,
+    chats: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """モデル名は処理の経過の記録から読む。往復が増えても、DB への問い合わせは増えない。"""
+    service, repository, _client = chat
+    queries: list[str] = []
+    for name in ("get_document", "list_documents_page", "list_documents"):
+        original = getattr(repository, name)
+
+        def counted(*args: Any, _name: str = name, _original: Any = original, **kwargs: Any) -> Any:
+            queries.append(_name)
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(repository, name, counted)
+    first = chats["alice"]
+
+    def export() -> tuple[list[str], int]:
+        trace_table.flush()
+        for row in trace_table.db.spans(name="nl2sql.generate_sql"):
+            model = {"gen_ai.request.model": f"model-{row['operation_id']}"}
+            row["attributes_json"] = json.dumps(model)
+        queries.clear()
+        trace_table.db.selects.clear()
+        rows = _rows(router.export_sql_chat(first, _http(ALICE), "xlsx", None))
+        return [row["モデル"] for row in rows], len(queries) + len(trace_table.db.selects)
+
+    models, few = export()
+    assert models == [f"model-{first}"]
+    jobs = [first]
+    for _ in range(3):
+        jobs.append(_send(service, jobs[-1], ALICE))
+    models, many = export()
+    assert models == [f"model-{job}" for job in jobs]
+    assert few == many and len(trace_table.db.selects) == 1
+    # 記録を読めないときは、モデル名だけを空にして書き出す。
+    trace_table.db.fail_reads = True
+    data = service.get_sql_chat(first, actor="alice")
+    assert data is not None and service.chat_model_names(data, data.turns) == {}
+
+
+def test_warnings_on_the_screen_are_exported(
+    chat: ChatFixture, chats: dict[str, str], setup: Any
+) -> None:
+    data = chat[0].get_sql_chat(chats["alice"], actor="alice")
+    assert data is not None and data.turns[0].result is not None
+    turn = data.turns[0].model_copy(
+        update={
+            "result": data.turns[0].result.model_copy(
+                update={"guardrail_warnings": ["伏せ字にしました", "確認してください"]}
+            ),
+            "warning_message": "結果を保存できませんでした。",
+            "attachment_notices": [
+                AttachmentNotice(attachment_id="f", file_name="表.csv", code="partial")
+            ],
+        }
+    )
+    [exported] = sql_chat_export(data, [turn], {}, single=True).turns
+    assert exported.answers[0].warnings == [
+        "安全チェック: 伏せ字にしました / 確認してください",
+        "結果を保存できませんでした。",
+        "添付ファイルの一部を使っていません\n・表.csv: 質問に関係する箇所だけを使いました。",
+    ]
+
+    service, _adapter, ai = setup
+    ai.responses.append(test_nl2sql_db_admin_chat_history._answer("SELECT 1 FROM DUAL"))
+    alice = test_nl2sql_db_admin_chat_history.ALICE
+    sent = test_nl2sql_db_admin_chat_history._send(alice, "質問")
+    saved = service.get_db_admin_chat(sent.conversation.id, actor="alice", all_users=False)
+    warned = saved.turns[0].model_copy(update={"warnings": ["件数を確認してください。"]})
+    [exported] = db_admin_chat_export(saved, [warned], single=True).turns
+    assert exported.answers[0].warnings == ["件数を確認してください。"]
 
 
 def test_db_admin_chat_exports(setup: Any) -> None:

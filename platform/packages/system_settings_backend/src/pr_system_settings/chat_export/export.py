@@ -24,7 +24,10 @@ from docx.document import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.numbering import CT_Num
+from docx.oxml.table import CT_Tbl
 from docx.shared import Mm, Pt, RGBColor
+from docx.table import Table
 from docx.text.paragraph import Paragraph
 from fastapi import Response
 from openpyxl import Workbook
@@ -41,6 +44,8 @@ ChatExportFormat = Literal["docx", "xlsx"]
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DEFAULT_TITLE = "会話"
+# 本文と案内を見分ける印。
+WARNING_PREFIX = "注意: "
 CODE_FONT_NAME = "Consolas"
 # Excel の 1 セルの文字数の上限（UTF-16 の単位で数える）と、切ったことを示す文。
 EXCEL_CELL_MAX_CHARS = 32_767
@@ -87,6 +92,8 @@ class ExportAnswer:
     # 今の権限では見られない根拠の数（名前・場所は渡さない。画面と同じく数だけを書く）。
     withheld_sources: int = 0
     files: Sequence[str] = ()
+    # 画面が回答の下に出す案内（安全チェック・使わなかった添付など。画面と同じ文）。
+    warnings: Sequence[str] = ()
     # 回答の注意書き（システム設定の文）。
     notice: str = ""
     # 本文のうち、記号が無くても見出しとして出す行。
@@ -171,11 +178,12 @@ def _source_lines(answer: ExportAnswer) -> list[str]:
 
 
 def _docx(title: str, export: ChatExport, settings: object) -> bytes:
-    document = new_document(title)
-    section = document.sections[0]
+    word = new_document(title)
+    section = word.sections[0]
     section.page_width, section.page_height = Mm(210), Mm(297)
     section.left_margin = section.right_margin = Mm(20)
     section.top_margin = section.bottom_margin = Mm(20)
+    document = _DocxFile(word)
     if not export.turns:
         document.add_paragraph("この会話には、まだ質問がありません。")
     for number, turn in enumerate(export.turns, start=1):
@@ -187,8 +195,63 @@ def _docx(title: str, export: ChatExport, settings: object) -> bytes:
             document.add_heading("回答", level=2)
             _write_answer(document, answer, settings)
     buffer = BytesIO()
-    document.save(buffer)
+    word.save(buffer)
     return buffer.getvalue()
+
+
+class _DocxFile:
+    """段落と表を文書の末尾に足す。
+
+    python-docx の `Document.add_*` は、1 つ足すたびに全部のスタイルと文書全体を探し直すので、長い
+    会話では時間が長さの 2 乗になる。ここでは足す位置とスタイルの ID を 1 回だけ調べる。
+    """
+
+    def __init__(self, document: DocxDocument) -> None:
+        section = document.sections[0]
+        self._parent = document._body
+        # 本文の最後の要素（用紙の設定）。この前に足す。
+        self._end: Any = section._sectPr
+        self._width = Mm(170)
+        self._styles = document.styles
+        self._style_ids = {style.name: style.style_id for style in document.styles}
+        self._numbering: Any = document.part.numbering_part.element
+        self._next_number = 1 + max(map(int, self._numbering.xpath("./w:num/@w:numId")), default=0)
+        self._numberings: dict[str, int] = {}
+
+    def add_paragraph(self, text: str = "", style: str | None = None) -> Paragraph:
+        element: Any = OxmlElement("w:p")
+        self._end.addprevious(element)
+        if style:
+            element.style = self._style_ids[style]
+        paragraph = Paragraph(element, self._parent)
+        if text:
+            paragraph.add_run(text)
+        return paragraph
+
+    def add_heading(self, text: str = "", *, level: int) -> Paragraph:
+        return self.add_paragraph(text, f"Heading {level}")
+
+    def add_table(self, rows: int, cols: int) -> Table:
+        """罫線のある表。直後の段落とくっつかないように、後ろに空の段落を置く。"""
+        element: Any = CT_Tbl.new_tbl(rows, cols, self._width)
+        element.tblStyle_val = self._style_ids["Table Grid"]
+        self._end.addprevious(element)
+        self.add_paragraph()
+        return Table(element, self._parent)
+
+    def restarted_numbering(self, style: str, start: int) -> int:
+        """`start` から数え直す番号（既定の書式のままでは、前の番号付きの箇条書きから続く）。"""
+        if style not in self._numberings:
+            base = self._styles[style].element.pPr.numPr.numId.val
+            definition = self._numbering.num_having_numId(base)
+            self._numberings[style] = definition.abstractNumId.val
+        # python-docx の型の情報に無い要素を足す。
+        number_class: Any = CT_Num
+        number = number_class.new(self._next_number, self._numberings[style])
+        self._numbering._insert_num(number)
+        number.add_lvlOverride(ilvl=0).add_startOverride(start)
+        self._next_number += 1
+        return int(number.numId)
 
 
 def _local(value: datetime | None, settings: object) -> str:
@@ -196,7 +259,7 @@ def _local(value: datetime | None, settings: object) -> str:
 
 
 def _meta(
-    document: DocxDocument, details: Sequence[tuple[str, str]], *, keep_with_next: bool = True
+    document: _DocxFile, details: Sequence[tuple[str, str]], *, keep_with_next: bool = True
 ) -> None:
     """日時・モデルなどの小さい行（値の無い項目は書かない）。既定で、次の本文と頁を分けない。"""
     text = "　".join(f"{label}: {_clean(value)}" for label, value in details if value)
@@ -208,12 +271,14 @@ def _meta(
         run.font.color.rgb = _MUTED
 
 
-def _write_answer(document: DocxDocument, answer: ExportAnswer, settings: object) -> None:
+def _write_answer(document: _DocxFile, answer: ExportAnswer, settings: object) -> None:
     _meta(document, [("日時", _local(answer.created_at, settings)), ("モデル", answer.model)])
     if answer.note:
         document.add_paragraph().add_run(_clean(answer.note)).italic = True
     blocks = parse_blocks(_clean(answer.text), answer.headings)
     _DocxBody(document, blocks).write(blocks)
+    for warning in answer.warnings:
+        document.add_paragraph(_clean(WARNING_PREFIX + warning))
     if answer.notice:
         document.add_paragraph(_clean(answer.notice))
     if answer.sql:
@@ -231,20 +296,17 @@ def _write_answer(document: DocxDocument, answer: ExportAnswer, settings: object
             document.add_paragraph(_clean(name), style="List Bullet")
 
 
-def _code(document: DocxDocument, text: str) -> None:
+def _code(document: _DocxFile, text: str) -> None:
     """コード・SQL の枠（質問テンプレートの本文と同じ 1 マスの表）。"""
-    paragraph = document.add_table(rows=1, cols=1, style="Table Grid").cell(0, 0).paragraphs[0]
-    run = paragraph.add_run(text)
+    run = document.add_table(1, 1).cell(0, 0).paragraphs[0].add_run(text)
     run.font.name = CODE_FONT_NAME
     run.font.size = Pt(9.5)
-    # 表の直後の段落とくっつかないように、間に空の段落を置く。
-    document.add_paragraph()
 
 
 class _DocxBody:
     """本文のブロックを Word の段落・表にする。"""
 
-    def __init__(self, document: DocxDocument, blocks: Sequence[Block]) -> None:
+    def __init__(self, document: _DocxFile, blocks: Sequence[Block]) -> None:
         self._document = document
         # 本文の一番上の見出しを「回答」の 1 つ下の段にそろえる。
         levels = [block.level for block in blocks if block.kind == "heading"]
@@ -255,7 +317,9 @@ class _DocxBody:
         for block in blocks:
             match block.kind:
                 case "heading":
-                    heading = self._document.add_heading(level=min(9, block.level + self._shift))
+                    heading = self._document.add_heading(
+                        level=min(9, max(_BODY_HEADING_LEVEL, block.level + self._shift))
+                    )
                     _write_inline(heading, block.text)
                 case "paragraph":
                     style = (
@@ -276,7 +340,9 @@ class _DocxBody:
     def _write_list(self, block: Block, depth: int) -> None:
         kind = "List Number" if block.ordered else "List Bullet"
         style = f"{kind}{_suffix(depth)}"
-        number_id = self._restarted_numbering(style, block.start) if block.ordered else None
+        number_id = (
+            self._document.restarted_numbering(style, block.start) if block.ordered else None
+        )
         for item in block.items:
             paragraph = self._document.add_paragraph(style=style)
             if number_id is not None:
@@ -291,16 +357,8 @@ class _DocxBody:
                 rest = item[1:]
             self.write(rest, depth=depth)
 
-    def _restarted_numbering(self, style: str, start: int) -> int:
-        """`start` から数え直す番号（既定の書式のままでは、前の番号付きの箇条書きから続く）。"""
-        definitions = self._document.part.numbering_part.element
-        base = self._document.styles[style].element.pPr.numPr.numId.val
-        number = definitions.add_num(definitions.num_having_numId(base).abstractNumId.val)
-        number.add_lvlOverride(ilvl=0).add_startOverride(start)
-        return int(number.numId)
-
     def _write_table(self, block: Block) -> None:
-        table = self._document.add_table(len(block.rows), len(block.rows[0]), style="Table Grid")
+        table = self._document.add_table(len(block.rows), len(block.rows[0]))
         for index, (row, values) in enumerate(zip(table.rows, block.rows, strict=True)):
             header = block.has_header and index == 0
             for cell, value in zip(row.cells, values, strict=True):
@@ -310,7 +368,6 @@ class _DocxBody:
                     shading.set(qn("w:val"), "clear")
                     shading.set(qn("w:fill"), _HEADER_FILL)
                     cell._tc.get_or_add_tcPr().append(shading)
-        self._document.add_paragraph()
 
 
 def _suffix(depth: int) -> str:
@@ -364,7 +421,16 @@ def _xlsx(title: str, export: ChatExport, settings: object) -> bytes:
             "\n".join(turn.attachments),
             _excel_time(answer.created_at, settings),
             answer.model,
-            "\n\n".join(part for part in (answer.note, answer.text, answer.notice) if part),
+            "\n\n".join(
+                part
+                for part in (
+                    answer.note,
+                    answer.text,
+                    *(WARNING_PREFIX + warning for warning in answer.warnings),
+                    answer.notice,
+                )
+                if part
+            ),
             "\n\n".join(answer.sql),
             "\n".join(_source_lines(answer)),
             "\n".join(answer.files),

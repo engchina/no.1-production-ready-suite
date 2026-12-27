@@ -545,6 +545,7 @@ from .trace_spans import (
     TraceTerminal,
     combined_listener,
     flush_trace_spans,
+    read_trace_model_spans,
     read_trace_progress,
     span_details_of,
     trace_links,
@@ -9769,27 +9770,32 @@ class Nl2SqlService:
                 job.request.is_chat_turn,
             )
 
-    def job_model_names(self, job_id: str, *, actor_user_uuid: str) -> str:
-        """ジョブが使った LLM の名前（画面の処理の経過の「使ったモデル」と同じ。#7302）。
+    def chat_model_names(self, data: SqlChatData, turns: Sequence[JobData]) -> dict[str, str]:
+        """ジョブの ID → 使った LLM の名前（画面の処理の経過の「使ったモデル」と同じ。#7302）。
 
-        Select AI の DB の中の呼び出しと、記録を読めないジョブは空。
+        `data` は `get_sql_chat` が見る人を確かめた会話、`turns` はそのターン。処理の経過の記録を
+        1 回の問い合わせでまとめて読む。Select AI の DB の中の呼び出しは記録に無い。記録を
+        読めないときは空にする。
         """
+        owner = data.conversation.actor_user_uuid
         try:
-            trace = self.get_job_trace(job_id, actor_user_uuid=actor_user_uuid)
+            spans = read_trace_model_spans(
+                {
+                    turn.job_id: (turn.trace_id, turn.sender_user_uuid or owner)
+                    for turn in turns
+                    if turn.trace_id and not turn.model_id
+                }
+            )
         except TraceSpanReadError:
-            logger.warning("chat_export_model_unavailable", extra={"job_id": job_id})
-            return ""
-        spans = [
-            event.attributes or {}
-            for event in (trace.trace.events if trace else [])
-            if event.type == "step"
-        ]
-        names = [
-            str(span.get("gen_ai.request.model") or "")
-            for span in spans
-            if span.get("gen_ai.operation.name") not in {"embeddings", "rerank"}
-        ]
-        return "、".join(dict.fromkeys(name for name in names if name))
+            logger.warning("chat_export_model_unavailable", exc_info=True)
+            return {}
+        names: dict[str, dict[str, None]] = {}
+        for span in spans:
+            name = str(span.attributes.get("gen_ai.request.model") or "")
+            kind = span.attributes.get("gen_ai.operation.name")
+            if name and kind not in {"embeddings", "rerank"}:
+                names.setdefault(span.operation_id, {})[name] = None
+        return {job_id: "、".join(found) for job_id, found in names.items()}
 
     def get_job_trace(
         self,
