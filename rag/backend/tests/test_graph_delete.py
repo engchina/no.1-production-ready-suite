@@ -169,6 +169,12 @@ class _Graphs:
             return [{"busy": 1}] if self.busy and self.busy.pop(0) else []
         if " AS head" in sql:
             return [{"head": 1} for _ in self.heads]
+        if " AS remaining" in sql:
+            return [
+                {"remaining": 1}
+                for build in self.names
+                if "CANDIDATE_RECLAIMED" not in self.events[build]
+            ]
         published = "NOT EXISTS (\n                SELECT 1 FROM rag_kb_graph_heads" not in sql
         return [
             {
@@ -280,6 +286,27 @@ def test_published_graphs_stay_while_a_build_is_running(
     with pytest.raises(BuildConflict):
         graphs.delete()
     assert graphs.heads == {"used"} and _USED in graphs.status
+
+
+def test_a_build_finished_during_the_deletion_stops_the_recreation(
+    graphs: _Graphs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """公開を外した後に受け付けた構築が、消している間に公開まで終わっても、記録ごと取り残さない。"""
+    late = "RAG_G_" + "C" * 20
+    run = graphs._run
+
+    def finish(conn: object, sql: str, binds: dict[str, Any]) -> None:
+        run(conn, sql, binds)
+        if "DROP_KNOWLEDGE_GRAPH" in sql and binds["kg"] == _USED:
+            graphs.names["late"] = late
+            graphs.status[late] = "READY"
+            graphs.heads.add("late")
+            graphs.events["late"] = {"CANDIDATE_RESERVED"}
+
+    monkeypatch.setattr(cleanup, "_execute", finish)
+    with pytest.raises(BuildConflict):
+        graphs.delete()
+    assert graphs.status == {late: "READY"}
 
 
 def test_expired_builds_are_closed_before_all_graphs(graphs: _Graphs) -> None:

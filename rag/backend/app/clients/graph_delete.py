@@ -159,3 +159,6 @@ def delete_all_graphs(conn: OracleConnectionProtocol, keep_alive: Callable[[], N
     if not each(lambda target, _: remove(conn, target), published=False):
         raise GraphsRemain(unpublished=True)
     stop_if_running()
+    # 消している間に受け付けて終わった構築は、上の一覧に無い。名前の記録を消す前に止める。
+    if _fetch_all(conn, f"SELECT 1 AS remaining {builds}", {}):
+        raise BuildConflict
