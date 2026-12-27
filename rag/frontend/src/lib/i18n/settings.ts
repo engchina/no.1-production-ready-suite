@@ -21,6 +21,8 @@ export const settingsJa = {
   "settings.graph.database": "データベースで Graph の機能を利用できません。データベース管理者に確認してください。",
   "settings.graph.privilege":
     "RAG の DB ユーザーに、システム権限 CREATE PROPERTY GRAPH がありません。データベース管理者に付与を依頼してください。",
+  "settings.graph.maintenancePrivilege":
+    "RAG の DB ユーザーに、Graph の更新に使う権限（CREATE JOB・CREATE TRIGGER、DBMS_AQ・DBMS_AQADM の実行）が足りません。データベース管理者に付与を依頼してください。",
   "settings.graph.other": "実行環境の設定を確認してください。",
   "settings.graph.model": "抽出モデル ID",
   "settings.graph.region": "抽出先のリージョン",

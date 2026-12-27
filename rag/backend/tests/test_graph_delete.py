@@ -94,3 +94,48 @@ def test_deletion_needs_the_publish_permission() -> None:
     assert permission_for_route("DELETE", "/knowledge-bases/{knowledge_base_id}/graph") == (
         frozenset({GRAPH_PUBLISH})
     )
+
+
+def _all_graphs(monkeypatch: pytest.MonkeyPatch, *answers: list[dict[str, object]]) -> Mock:
+    db = Mock()
+    db.fetch.side_effect = list(answers)
+    for name in ("fetch_all", "execute"):
+        mock = db.fetch if name == "fetch_all" else db.execute
+        monkeypatch.setattr(graph_delete, f"_{name}", mock)
+    monkeypatch.setattr(graph_delete, "retire", db.retire)
+    return db
+
+
+_NAMED: list[dict[str, object]] = [
+    {"knowledge_base_id": kb, "build_id": "1", "tenant_id_hash": None} for kb in ("A", "B")
+]
+
+
+def test_all_graphs_are_unpublished_then_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """システムテーブルの全再作成の前に、全 KB の Graph を消す（#7325）。"""
+    db = _all_graphs(monkeypatch, [], _NAMED, [], [])
+    conn = Mock()
+    graph_delete.delete_all_graphs(conn, db.alive)
+    assert "DELETE FROM rag_kb_graph_heads" in db.execute.call_args_list[0].args[1]
+    assert "GRAPH_DELETED" in db.execute.call_args_list[1].args[1]
+    assert [call.args[1] for call in db.retire.call_args_list] == [
+        Retired(kb, "1", None, True, False) for kb in ("A", "B")
+    ]
+    assert db.alive.call_count == 2
+
+
+def test_all_graphs_wait_for_a_running_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _all_graphs(monkeypatch, [{"busy": 1}])
+    with pytest.raises(BuildConflict):
+        graph_delete.delete_all_graphs(Mock(), db.alive)
+    db.execute.assert_not_called()
+    db.retire.assert_not_called()
+
+
+def test_a_graph_that_cannot_be_deleted_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _all_graphs(monkeypatch, [], _NAMED, [], [{"remaining": 1}])
+    db.retire.side_effect = [CandidateUnconfirmed(), None]
+    with pytest.raises(graph_delete.GraphsRemain):
+        graph_delete.delete_all_graphs(Mock(), db.alive)
+    # 1 件が消せなくても、残りは消す。
+    assert db.retire.call_count == 2

@@ -117,6 +117,12 @@ def test_unconfirmed_graph_is_not_changed(db: Mock, missing: str) -> None:
         ({"extracting": 1}, {}, "WAITING"),
         ({"embedding": 1}, {}, "WAITING"),
         ({}, {"kg_status": "READY_PARTIAL"}, "WAITING"),
+        ({"stale": 1}, {"kg_status": "READY_PARTIAL"}, "WAITING"),
+        # 抽出の失敗があっても、消した原文の内容を含む古い説明が残る間は公開しない。
+        ({"stale": 1}, {"kg_status": "READY_PARTIAL", "failed_llm_extraction_count": 1}, "WAITING"),
+        # 説明の作り直しに失敗したら、待ち続けず、古い説明も公開しない。
+        ({"unsummarized": 1}, {"failed_llm_extraction_count": 1}, "FAILED"),
+        ({}, {"failed_llm_summary_count": 1}, "FAILED"),
         # 抽出だけの失敗は、残りが終わったところで公開する。
         ({}, {"kg_status": "READY_PARTIAL", "failed_llm_extraction_count": 1}, "DONE"),
         ({"waiting": 1}, {"failed_llm_extraction_count": 1}, "WAITING"),
@@ -130,7 +136,8 @@ def test_progress(
     status: dict[str, object],
     expected: str,
 ) -> None:
-    row = dict.fromkeys(("waiting", "leaving", "extracting", "embedding"), 0) | change
+    keys = ("waiting", "leaving", "extracting", "embedding", "stale", "unsummarized")
+    row = dict.fromkeys(keys, 0) | change
     info = json.dumps({"kg_status": "READY", "failed_llm_extraction_count": 0} | status)
     monkeypatch.setattr(diff, "_fetch_one", Mock(return_value=row | {"info": info}))
     assert diff.progress(Mock(), NAME) == expected

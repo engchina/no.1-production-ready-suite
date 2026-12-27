@@ -48,6 +48,8 @@ from rag_engine.adapters.oracle.native_hybrid import (
     NATIVE_HYBRID_PREFERENCE,
 )
 
+from app.clients.graph_delete import GraphsRemain, delete_all_graphs
+from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_retired_schema import RETIRED_GRAPH_EXTRA_TABLES
 from app.clients.native_hybrid_schema import EMBEDDING_HYBRID_TRIGGER, NATIVE_HYBRID_TRIGGER
 from app.clients.native_maintenance_schema import MAINTENANCE_TRIGGER
@@ -742,6 +744,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
 
         if recreate:
             self._assert_no_active_jobs(connection)
+            self._delete_graphs(connection, owner)
             dropped_count += self._drop_managed_objects(connection, owner)
 
         legacy = legacy_tables_exist(connection) if not recreate else False
@@ -1168,6 +1171,28 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             row = cursor.fetchone()
         if row and int(row[0] or 0) > 0:
             raise SystemSchemaActiveJobsError()
+
+    def _delete_graphs(self, connection: Any, owner: str) -> None:
+        """管理表より先に Graph を消す。消せなければ、管理表を残して止める（#7325）。"""
+        if ("RAG_KB_GRAPH_BUILDS", "TABLE") not in self._load_objects(connection):
+            return
+        try:
+            delete_all_graphs(connection, lambda: self._heartbeat(connection, owner))
+        except BuildConflict as exc:
+            raise SystemSchemaError(
+                "GRAPH_BUILD_RUNNING",
+                "Graph を構築中か、差分を反映中です。終わってから再実行してください。",
+                status_code=409,
+            ) from exc
+        except GraphsRemain as exc:
+            raise SystemSchemaError(
+                "GRAPH_DELETE_INCOMPLETE",
+                (
+                    "ナレッジベースの Graph を削除できなかったため、システムテーブルを"
+                    "変えずに止めました。数分後に再実行してください。"
+                ),
+                status_code=409,
+            ) from exc
 
     def _drop_managed_objects(self, connection: Any, owner: str) -> int:
         objects = self._load_objects(connection)

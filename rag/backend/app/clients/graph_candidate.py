@@ -137,7 +137,9 @@ def _verify(
                 WHERE e.entity_id = t.source_entity_id)
                 OR NOT EXISTS (SELECT 1 FROM "AI$GRAPH$ENT_{name}" e
                 WHERE e.entity_id = t.target_entity_id)"""
+        # CLEAN でない説明には、もう無い原文の内容が残っていることがある（#7325）。
         cursor.execute(f"""SELECT count(*), count(CASE WHEN t.{column}_embedding IS NULL
+            OR t.summary_state<>'CLEAN'
             OR NOT EXISTS (SELECT 1 FROM "AI$GRAPH${link}_{name}" m
                 JOIN "AI$GRAPH$CH_{name}" c ON c.chunk_pk=m.chunk_pk
                 WHERE m.{column}_id=t.{column}_id) {endpoints} THEN 1 END)

@@ -1,8 +1,22 @@
 """KB の Graph を削除する。設定・構築の履歴・過去のチャットは残す（#7167）。"""
 
-from app.clients.graph_job_store import BuildConflict, GraphJobs
-from app.clients.graph_retention import DELETED, Retired
-from app.clients.oracle import _execute, _fetch_all
+import logging
+from collections.abc import Callable
+
+from app.clients.graph_job_store import _ACTIVE, BuildConflict, GraphJobs
+from app.clients.graph_retention import DELETED, Retired, retire
+from app.clients.oracle import (
+    OracleConnectionProtocol,
+    _execute,
+    _fetch_all,
+    oracle_error_log_fields,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class GraphsRemain(Exception):
+    """消せない Graph が残っている。管理表を消すと、だれも回収できなくなる。"""
 
 
 def delete_graph(jobs: GraphJobs) -> list[Retired]:
@@ -52,3 +66,57 @@ def delete_graph(jobs: GraphJobs) -> list[Retired]:
         for row in builds
         if row["graph_name"] and not row["reclaimed"]
     ]
+
+
+def delete_all_graphs(conn: OracleConnectionProtocol, keep_alive: Callable[[], None]) -> None:
+    """システムテーブルの全再作成の前に、記録のある Graph をすべて消す（#7325）。
+
+    Graph には 1 分ごとのジョブ・トリガー・原文の写しがあり、名前の記録は管理表にだけある。
+    消せない Graph があれば `GraphsRemain`。公開は外れているので、定期の回収が続きを行う。
+    """
+    builds = """FROM rag_kb_graph_builds b WHERE b.graph_name IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM rag_kb_graph_build_events e
+            WHERE e.knowledge_base_id=b.knowledge_base_id AND e.build_id=b.build_id
+            AND e.step_code='CANDIDATE_RECLAIMED')"""
+
+    def stop_if_running() -> None:
+        if _fetch_all(conn, f"SELECT 1 AS busy FROM rag_kb_graph_builds WHERE {_ACTIVE}", {}):
+            raise BuildConflict
+
+    stop_if_running()
+    _execute(conn, "DELETE FROM rag_kb_graph_heads", {})
+    _execute(
+        conn,
+        f"""INSERT INTO rag_kb_graph_build_events
+        (knowledge_base_id,build_id,event_no,actor_uuid,step_code)
+        SELECT b.knowledge_base_id,b.build_id,
+            (SELECT NVL(MAX(n.event_no),0)+1 FROM rag_kb_graph_build_events n
+                WHERE n.knowledge_base_id=b.knowledge_base_id AND n.build_id=b.build_id),
+            'graph-maintenance','GRAPH_DELETED'
+        {builds} AND b.state='PUBLISHED' AND NOT ({DELETED})""",
+        {},
+    )
+    conn.commit()
+    for row in _fetch_all(
+        conn,
+        f"""SELECT b.knowledge_base_id,b.build_id,(SELECT k.tenant_id_hash
+            FROM rag_knowledge_bases k WHERE k.knowledge_base_id=b.knowledge_base_id)
+            AS tenant_id_hash {builds}""",
+        {},
+    ):
+        tenant = str(row["tenant_id_hash"]) if row["tenant_id_hash"] else None
+        try:
+            retire(
+                conn,
+                Retired(str(row["knowledge_base_id"]), str(row["build_id"]), tenant, True, False),
+            )
+        except Exception as exc:
+            # 残りも消してから、まとめて止める。
+            conn.rollback()
+            logger.error(
+                "rag_graph_delete_before_recreate_failed", extra=oracle_error_log_fields(exc)
+            )
+        keep_alive()
+    stop_if_running()
+    if _fetch_all(conn, f"SELECT 1 AS remaining {builds}", {}):
+        raise GraphsRemain

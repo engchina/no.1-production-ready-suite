@@ -54,7 +54,9 @@ def test_empty_model_stops_builds(
 ) -> None:
     config.generation_model = model
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
-    monkeypatch.setattr(limits, "prerequisites", lambda *_: limits.Prerequisites(True, True, True))
+    monkeypatch.setattr(
+        limits, "prerequisites", lambda *_: limits.Prerequisites(True, True, True, True)
+    )
     view = limits.status(Mock())
     assert view.can_start is bool(model)
     assert view.reasons == ([] if model else ["MISSING_MODEL"])
@@ -75,6 +77,14 @@ def test_empty_model_stops_builds(
         ),
         ({"credentials": 0, "packages": 2, "property_graph": 1}, ["MISSING_CREDENTIAL"]),
         ({"credentials": 1, "packages": 1, "property_graph": 1}, ["DATABASE_UNAVAILABLE"]),
+        (
+            {"credentials": 1, "packages": 2, "property_graph": 1, "system_privileges": 1},
+            ["MISSING_DML_MAINTENANCE_PRIVILEGE"],
+        ),
+        (
+            {"credentials": 1, "packages": 2, "property_graph": 1, "queue_packages": 1},
+            ["MISSING_DML_MAINTENANCE_PRIVILEGE"],
+        ),
         (oracledb.DatabaseError("synthetic"), ["DATABASE_UNAVAILABLE"]),
     ],
 )
@@ -83,6 +93,8 @@ def test_credential_and_packages_are_checked_in_the_database(
 ) -> None:
     """権限の不足は、ほかの DB の問題と分ける（D-7199）。"""
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
+    if isinstance(row, dict):
+        row = {"system_privileges": 2, "queue_packages": 2} | row
     fetch = Mock(side_effect=[row])
     monkeypatch.setattr(limits, "_fetch_one", fetch)
     settings = get_settings().model_copy(update={"oci_genai_embedding_model": "synthetic"})
@@ -145,7 +157,9 @@ def test_tokyo_is_not_offered_and_cannot_be_newly_saved(
 ) -> None:
     write = Mock()
     monkeypatch.setattr(limits, "_execute", write)
-    monkeypatch.setattr(limits, "prerequisites", lambda *_: limits.Prerequisites(True, True, True))
+    monkeypatch.setattr(
+        limits, "prerequisites", lambda *_: limits.Prerequisites(True, True, True, True)
+    )
     monkeypatch.setattr(
         limits, "current_audit_request_context", lambda: SimpleNamespace(user_uuid="u")
     )

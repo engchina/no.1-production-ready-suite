@@ -1,6 +1,7 @@
 """Graph 実機確認用。専用プロセスから asyncio.run(check(generation, embedding)) で実行する。
 
-全体の構築・差分の反映・一部の失敗・中断の続き・権限・回収・削除を、続けて確かめる（D-7325）。
+全体の構築・差分の反映・一部の失敗・中断の続き・権限・回収・削除と、共有する関係の説明の
+作り直しを、続けて確かめる（D-7325）。
 モデル呼び出しが発生する。接続先とモデル設定は開発環境から渡し、`generation` の出力の上限は 600
 トークンにする（長い原文の抽出だけを失敗させるため）。
 業務表は列の形だけを読み、合成データを一時的な専用の表に格納する。
@@ -288,6 +289,15 @@ async def check(generation: Mapping[str, Any], embedding: Mapping[str, Any]) -> 
             print(kind, result.state, result.error_code, result.diff, flush=True)
             return result
 
+        def assert_gone(graph: str) -> None:
+            assert graph
+            for table, column in (
+                ("user_objects", "object_name"),
+                ("user_scheduler_jobs", "job_name"),
+                ("user_property_graphs", "graph_name"),
+            ):
+                assert not data.rows(f"SELECT 1 FROM {table} WHERE {column} LIKE :1", f"%{graph}%")
+
         def fragments(name: str) -> dict[str, tuple[Any, ...]]:
             return {
                 str(row[0]): row[1:]
@@ -379,10 +389,66 @@ async def check(generation: Mapping[str, Any], embedding: Mapping[str, Any]) -> 
                 conn.commit()
                 graph_retention.retire(conn, item)
             conn.commit()
-        assert name
-        for table, column in (
-            ("user_objects", "object_name"),
-            ("user_scheduler_jobs", "job_name"),
-            ("user_property_graphs", "graph_name"),
-        ):
-            assert not data.rows(f"SELECT 1 FROM {table} WHERE {column} LIKE :1", f"%{name}%")
+        assert_gone(name)
+
+        # 同じ関係を述べる文書を外す。説明は残った原文だけから作り直し、終わるまで公開しない。
+        shared = ""
+        try:
+            data.remove("a")
+            data.remove("b")
+            data.remove("c")
+            data.write("f", "合成人物 G は合成組織 H の代表である。")
+            data.write("g", "合成人物 G は合成組織 H の代表を九年務めている。")
+            data.write("h", "合成人物 G は合成組織 H の代表で、合言葉はヒスイ四七である。")
+            assert (await build("full")).state == "PUBLISHED"
+            ((shared,),) = data.rows(
+                "SELECT graph_name FROM rag_kb_graph_builds b WHERE graph_name IS NOT NULL"
+                " AND EXISTS (SELECT 1 FROM rag_kb_graph_heads h WHERE h.build_id=b.build_id)"
+            )
+
+            def summaries() -> str:
+                return str(
+                    [
+                        data.rows(
+                            f"SELECT DBMS_LOB.SUBSTR({column}_summary,1000)"
+                            f' FROM "AI$GRAPH${table}_{shared}"'
+                        )
+                        for table, column in (("ENT", "entity"), ("REL", "relationship"))
+                    ]
+                )
+
+            described = summaries()
+            assert "九年" in described and "ヒスイ" in described, described
+            waited: list[str] = []
+
+            def rewritten(c: Any, graph: str) -> str:
+                """1 秒ごとに見て、終わりと判定したときに古い内容が無いことを確かめる。"""
+                state = graph_diff.progress(c, graph)
+                waited.append(state)
+                if state == "DONE":
+                    assert removed not in summaries()
+                return state
+
+            with (
+                patch.object(graph_build_worker, "progress", rewritten),
+                patch.object(graph_build_worker, "_DIFF_POLL_SECONDS", 1),
+            ):
+                for key, removed, dense in (("g", "九年", False), ("h", "ヒスイ", True)):
+                    data.remove(key)
+                    if dense:
+                        # 別の 1 件の抽出が失敗しても、同じように待つ。
+                        data.write("i", _DENSE)
+                    result = await build("diff")
+                    assert result.state == "PUBLISHED" and "WAITING" in waited
+                    assert result.error_code == ("DIFF_PARTIAL" if dense else None)
+                    published = data.rows(
+                        "SELECT JSON_SERIALIZE(edge_json) FROM rag_kb_graph_edges e WHERE EXISTS"
+                        " (SELECT 1 FROM rag_kb_graph_heads h WHERE h.build_id=e.build_id)"
+                    )
+                    assert published and removed not in str(published)
+                    assert removed not in str(_found(conn).relations)
+        finally:
+            # システムテーブルの全再作成と同じ削除で片付ける。
+            conn.rollback()
+            graph_delete.delete_all_graphs(conn, lambda: None)
+        assert_gone(shared)

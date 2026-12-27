@@ -200,6 +200,8 @@ def progress(conn: OracleConnectionProtocol, name: str) -> Literal["WAITING", "F
     """写しの表の変更を、常駐ジョブが取り込み終えたか。抽出だけの失敗は、終わりに数える。
 
     処理中も `kg_status` は READY のままなので、行と断片の対応と、断片・埋め込みの状態で決める。
+    消した原文を含む説明は、作り直すまで `summary_state` が DIRTY で、消した内容が残っている。抽出の
+    失敗が 1 件でもあると `kg_status` では見分けられないので、説明の状態を直接数える（実機で確認）。
     """
     row = _fetch_one(
         conn,
@@ -213,6 +215,12 @@ def progress(conn: OracleConnectionProtocol, name: str) -> Literal["WAITING", "F
             (SELECT COUNT(*) FROM "AI$GRAPH$ENT_{name}" WHERE entity_embedding IS NULL)
                 + (SELECT COUNT(*) FROM "AI$GRAPH$REL_{name}"
                     WHERE relationship_embedding IS NULL) AS embedding,
+            (SELECT COUNT(*) FROM "AI$GRAPH$ENT_{name}" WHERE summary_state='DIRTY')
+                + (SELECT COUNT(*) FROM "AI$GRAPH$REL_{name}"
+                    WHERE summary_state='DIRTY') AS stale,
+            (SELECT COUNT(*) FROM "AI$GRAPH$ENT_{name}" WHERE summary_state='FAILED')
+                + (SELECT COUNT(*) FROM "AI$GRAPH$REL_{name}"
+                    WHERE summary_state='FAILED') AS unsummarized,
             JSON_SERIALIZE(DBMS_AI_GRAPHRAG.GET_KNOWLEDGE_GRAPH_STATUS(kg_name=>:kg)
                 RETURNING CLOB) AS info
         FROM dual""",
@@ -222,9 +230,10 @@ def progress(conn: OracleConnectionProtocol, name: str) -> Literal["WAITING", "F
         raise CandidateUnconfirmed
     status = json.loads(str(row["info"]))
     failures = {key for key, value in status.items() if key.startswith("failed_") and value}
-    if failures - {"failed_llm_extraction_count"}:
+    if failures - {"failed_llm_extraction_count"} or _int_value(row["unsummarized"]):
         return "FAILED"
-    if any(_int_value(row[key]) for key in ("waiting", "leaving", "extracting", "embedding")):
+    pending = ("waiting", "leaving", "extracting", "embedding", "stale")
+    if any(_int_value(row[key]) for key in pending):
         return "WAITING"
     # 断片を適用した後も、要約が残っている間は READY_PARTIAL になる。
     return "DONE" if status.get("kg_status") == "READY" or failures else "WAITING"

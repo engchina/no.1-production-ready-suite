@@ -79,10 +79,12 @@ class Prerequisites(NamedTuple):
     credential: bool
     packages: bool
     property_graph: bool
+    # 差分を取り込む常駐のジョブ・トリガー・キュー（#7325）。
+    dml_maintenance: bool
 
 
 def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
-    """`RAG_OCI_CRED`・Oracle の package・システム権限 `CREATE PROPERTY GRAPH` の有無。"""
+    """`RAG_OCI_CRED`・Oracle の package・システム権限の有無。"""
     try:
         row = _fetch_one(
             conn,
@@ -92,15 +94,23 @@ def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
            WHERE object_type='PACKAGE' AND status='VALID'
            AND object_name IN ('DBMS_AI_GRAPHRAG','DBMS_LOCK')) AS packages,
           (SELECT COUNT(*) FROM session_privs
-           WHERE privilege='CREATE PROPERTY GRAPH') AS property_graph FROM dual""",
+           WHERE privilege='CREATE PROPERTY GRAPH') AS property_graph,
+          (SELECT COUNT(DISTINCT privilege) FROM session_privs
+           WHERE privilege IN ('CREATE JOB','CREATE TRIGGER')) AS system_privileges,
+          (SELECT COUNT(DISTINCT object_name) FROM all_objects
+           WHERE object_type='PACKAGE' AND owner='SYS'
+           AND object_name IN ('DBMS_AQ','DBMS_AQADM')) AS queue_packages FROM dual""",
             {"credential": GRAPH_CREDENTIAL_NAME},
         )
     except oracledb.DatabaseError:
-        return Prerequisites(False, False, False)
+        return Prerequisites(False, False, False, False)
     if not row:
-        return Prerequisites(False, False, False)
+        return Prerequisites(False, False, False, False)
     return Prerequisites(
-        bool(row["credentials"]), row["packages"] == 2, bool(row["property_graph"])
+        bool(row["credentials"]),
+        row["packages"] == 2,
+        bool(row["property_graph"]),
+        row["system_privileges"] == 2 and row["queue_packages"] == 2,
     )
 
 
@@ -114,6 +124,8 @@ def missing(
     else:
         if not ready.property_graph:
             reasons.append("MISSING_PROPERTY_GRAPH_PRIVILEGE")
+        if not ready.dml_maintenance:
+            reasons.append("MISSING_DML_MAINTENANCE_PRIVILEGE")
         if not ready.credential:
             reasons.append("MISSING_CREDENTIAL")
     if not generation_model or not embedding_model:
@@ -160,7 +172,7 @@ def status(conn: OracleConnectionProtocol, change: PolicyUpdate | None = None) -
         embedding_model=embed,
         embedding_region=settings.oci_genai_embedding_region,
         credential_configured=ready.credential,
-        database_ready=ready.packages and ready.property_graph,
+        database_ready=ready.packages and ready.property_graph and ready.dml_maintenance,
         can_start=not reasons,
         reasons=reasons,
     )
