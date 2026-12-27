@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -77,6 +77,14 @@ for (const viewport of [
 
     await expectNoPageHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`agent-editor-try-${viewport.name}.png`), fullPage: true });
+
+    // 過去の質問の編集の案内で入力欄が高くなっても、会話の欄が残り、送信のボタンが切れない（#7236）。
+    await page.getByRole("button", { name: "編集してやり直す" }).last().click();
+    await expect(composer).toHaveValue("続きの質問");
+    const bottom = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().bottom);
+    const panel = page.getByRole("region", { name: "会話", exact: true });
+    expect(await panel.getByRole("log").evaluate((element) => element.clientHeight)).toBeGreaterThan(100);
+    expect(await bottom(page.getByTestId("chat-send"))).toBeLessThanOrEqual(await bottom(panel));
   });
 }
 
@@ -121,6 +129,23 @@ test("下書きで試した会話は、チャットの会話の履歴に出な�
   await page.getByTestId("chat-history-toggle").click();
   await expect(page.getByText("下書きの質問")).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/threads")?.searchParams.get("draft")).toBeNull();
+});
+
+test("過去の質問の編集の途中で別の業務 Agent を試すと、書きかけの質問も編集していた質問も持ち越さない（#7236）", async ({ page, mockApi }) => {
+  seedAgent(mockApi);
+  seedAgent(mockApi, { id: "agent-7236", name: "Agent B" });
+  await openTryTab(page);
+  const composer = page.getByRole("textbox", { name: "質問" });
+  await composer.fill("最初の質問");
+  await page.getByTestId("chat-send").click();
+  await expect(page.getByText("「最初の質問」への回答です。")).toBeVisible();
+  await composer.fill("書きかけの質問");
+  await page.getByRole("button", { name: "編集してやり直す" }).click();
+  await expect(composer).toHaveValue("最初の質問");
+  await page.goto("/agents?id=agent-7236");
+  await page.getByRole("tab", { name: "試す" }).click();
+  await expect(page.getByText("質問を入力して、保存した下書きを試します")).toBeVisible();
+  await expect(composer).toHaveValue("");
 });
 
 test("変更の権限が無い利用者には「試す」のタブを出さない", async ({ page, mockApi }) => {

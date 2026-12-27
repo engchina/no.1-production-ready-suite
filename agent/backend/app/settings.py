@@ -313,7 +313,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     agent_max_nl2sql_calls_per_run: int = 30
     # Run ごとの Sandbox でのコマンドの実行（sandbox_run。#5128）。
     agent_max_sandbox_calls_per_run: int = 30
-    # 同じ会話（thread）の通しのツールの呼び出し。前の Run の支援タスクの状態に積む。
+    # 同じ会話の分岐（#7236）の通しのツールの呼び出し。前の Run の支援タスクの状態に積む。
     agent_max_tool_calls_per_task: int = 1000
     # Run 全体の実行予算（#2599。`run_budget`）。最初の実行・差し戻し・承認や確認の後の再開を通した
     # モデルの呼び出しの回数・token（実測。usage の無い呼び出しは入力の見積もり）・稼働時間（秒。

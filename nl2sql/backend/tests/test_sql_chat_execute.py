@@ -83,6 +83,9 @@ def test_chat_execute_runs_stored_sql_and_keeps_only_summary(
     assert history is not None
     assert history["generation_only"] is False
     assert history["session_id"] == turn.conversation_id
+    # 「会話を開く」が、この往復の分岐を開く（#7236）。`job_id`（処理の経過）は生成のもの。
+    assert history["chat_job_id"] == turn.job_id
+    assert history["job_id"] == ""
     assert history["actor_user_uuid"] == "user-1"
     assert history["result_row_count"] == data.results.total
     assert history["generated_sql"] == "SELECT ID FROM APP.ORDERS"

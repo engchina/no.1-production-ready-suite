@@ -520,6 +520,8 @@ PERSONAL_DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", SOURCE_PREVIEW_CONTENT_PATH),
         # 保存した回答の根拠（見る人の今の範囲で確かめ直す。#3252）。
         ("GET", "/chat/conversations/{conversation_id}"),
+        # 分岐の切り替え（応答は会話の取得と同じ。#7236）。
+        ("POST", "/chat/conversations/{conversation_id}/branch"),
         ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"),
         ("GET", "/history/runs/{run_id}"),
         ("GET", "/history/runs/{run_id}/trace"),
@@ -767,6 +769,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("DELETE", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): _any(MENU_CHAT),
+    ("POST", "/chat/conversations/{conversation_id}/branch"): _any(MENU_CHAT),
     # 作成中の回答の再購読と停止（#1175）。
     ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"): _any(MENU_CHAT),
     ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): _any(MENU_CHAT),

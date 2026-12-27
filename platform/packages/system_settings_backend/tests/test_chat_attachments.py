@@ -890,6 +890,23 @@ def test_unreadable_settings_reject_with_the_reason_not_as_disabled() -> None:
     assert (caught.value.status_code, caught.value.code) == (403, "CHAT_ATTACHMENT_DISABLED")
 
 
+def test_toolset_reads_only_the_given_attachments() -> None:
+    """やり直した質問は、選んだ分岐に付けた添付だけを読む（D-7236）。"""
+    service = _service()
+    first = _sent(service, ALICE, "a.txt", b"first").attachment_id
+    second = _sent(service, ALICE, "b.txt", b"second").attachment_id
+    draft = _upload(service, ALICE, "c.txt", b"draft").attachment_id
+
+    def ids(toolset: Any) -> set[str]:
+        return {item.attachment_id for item in toolset.records}
+
+    assert ids(service.toolset("c1")) == {first, second}
+    assert ids(service.toolset("c1", only={first})) == {first}
+    assert not service.toolset("c1", only=[])
+    preparing = service.preparation_toolset(ALICE, [draft], conversation_id="c1", only={first})
+    assert ids(preparing) == {first, draft}
+
+
 def test_disabled_product_rejects_upload_and_send_and_hides_tools() -> None:
     store = InMemoryChatAttachmentStore()
     enabled = [True]

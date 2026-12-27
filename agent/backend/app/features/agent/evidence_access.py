@@ -30,6 +30,7 @@ from app.features.agent.answer_evidence import (
     passed_evidence,
 )
 from app.features.agent.file_scope import (
+    BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
     FILE_SCOPE_METADATA_KEY,
     THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
 )
@@ -45,7 +46,11 @@ from app.features.agent.tools import MCP_TOOL_SEPARATOR, ExternalToolError
 logger = logging.getLogger(__name__)
 
 READABLE_DOCUMENTS_TOOL = "rag_readable_documents"
-_SCOPE_KEYS = (FILE_SCOPE_METADATA_KEY, THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY)
+_SCOPE_KEYS = (
+    FILE_SCOPE_METADATA_KEY,
+    THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
+    BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
+)
 # 画面の操作の印（RAG は Run の中のモデルの呼び出しと分けて記録する）。
 EVIDENCE_ACCESS_PURPOSE = "evidence_access"
 # 1 回の呼び出しで渡す文書の数（RAG の `READABLE_DOCUMENTS_MAX`）。

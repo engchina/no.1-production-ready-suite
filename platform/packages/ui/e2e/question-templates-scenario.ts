@@ -190,3 +190,13 @@ export async function chooseAndEditQuestionTemplate<L extends Element<L>>(
   await expect(composer).toHaveValue(question);
   return question;
 }
+
+/** 過去の質問の編集中（入力欄に元の質問がある）に、置き換えを確かめて質問テンプレートを入れる（#7236）。戻り値は入った本文。 */
+export async function replaceWithQuestionTemplate<L extends Element<L>>(page: ChatPage<L>, expect: Expect<L>): Promise<string> {
+  await page.getByTestId("question-template-open").click();
+  await page.getByTestId("question-template-picker").getByTestId("question-template-choice-template-2").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "置き換える" }).click();
+  const body = SAMPLES[1][2];
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue(body);
+  return body;
+}

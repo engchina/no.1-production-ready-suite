@@ -1698,6 +1698,8 @@ export interface ChatFileScopeRecord {
   selected: string[];
   /** この送り直しで新しく外した資料の数。 */
   excluded_count: number;
+  /** 選んだ資料のうち、見る人が今見られるもの（質問をやり直すときに選び直す。#7236）。 */
+  selected_documents?: FileScopeDocument[];
 }
 
 export interface RetrievedChunk {
@@ -1767,6 +1769,9 @@ export interface ChatMessage {
   answer_citation_missing?: boolean;
   /** 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は null / 未指定。#6053）。 */
   file_scope?: ChatFileScopeRecord | null;
+  /** 同じ所から分かれた前と後の質問（USER のメッセージだけ。分岐が無ければ null / 未指定。#7236）。 */
+  previous_branch_id?: string | null;
+  next_branch_id?: string | null;
   /** 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。 */
   filters?: Record<string, string>;
   /** 自分の個人用の資料も検索した質問か（USER のメッセージだけ。#7274）。 */
@@ -1819,6 +1824,8 @@ export interface ChatMessageRequestBody {
   client_message_id?: string;
   /** 質問に添付するファイル（添付の API の `attachment_id`。#2517）。 */
   attachment_ids?: string[];
+  /** 質問を付ける 1 つ前の質問の id（`root` は会話の最初。#7236）。 */
+  parent_message_id?: string;
 }
 
 /** 回答前の確認の質問（業務ガイドの条件の確認。#1238）。 */
@@ -4269,10 +4276,18 @@ export const api = {
     query: string,
     conversationId?: string | null,
     signal?: AbortSignal,
+    parentMessageId?: string,
   ) =>
     request<ApprovedFaqSuggestionsData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq/suggest`,
-      { ...jsonBody({ query, ...(conversationId ? { conversation_id: conversationId } : {}) }), signal },
+      {
+        ...jsonBody({
+          query,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+          ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
+        }),
+        signal,
+      },
     ),
   /** `questionContextToken` は Q&A の照会で済ませた補完の token（補完を呼び直さない。#5107）。 */
   suggestClarification: (
@@ -4280,6 +4295,7 @@ export const api = {
     query: string,
     conversationId?: string | null,
     questionContextToken?: string | null,
+    parentMessageId?: string,
   ) =>
     request<{ suggestion: ClarificationSuggestionData | null; question_context_token?: string | null }>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/clarifications/suggest`,
@@ -4287,6 +4303,7 @@ export const api = {
         query,
         ...(conversationId ? { conversation_id: conversationId } : {}),
         ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
+        ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
       }),
     ),
   /** プロファイルごとの Q&A の設定（回答の前に提示するか）を保存する（#684）。 */
@@ -4403,9 +4420,16 @@ export const api = {
   },
   createConversation: (body: ConversationCreateBody) =>
     request<ConversationDetail>("/api/chat/conversations", jsonBody(body)),
-  getConversation: (id: string) =>
+  /** 会話で最後に使った分岐。`messageId` があれば、その質問・回答を含む分岐（最後に使った分岐は変えない。#7236）。 */
+  getConversation: (id: string, messageId?: string) =>
     request<ConversationDetail>(
-      `/api/chat/conversations/${encodeURIComponent(id)}`,
+      `/api/chat/conversations/${encodeURIComponent(id)}${messageId ? `?message_id=${encodeURIComponent(messageId)}` : ""}`,
+    ),
+  /** 質問（`messageId`）を通る分岐へ切り替え、会話で最後に使った分岐にする（持ち主だけ。#7236）。 */
+  selectConversationBranch: (id: string, messageId: string) =>
+    request<ConversationDetail>(
+      `/api/chat/conversations/${encodeURIComponent(id)}/branch`,
+      jsonBody({ message_id: messageId }),
     ),
   updateConversation: (id: string, body: ConversationUpdateBody) =>
     request<ConversationSummary>(
@@ -4421,10 +4445,10 @@ export const api = {
       method: "DELETE",
     }),
   /** 会話で外している資料を戻し、残りを返す（#6053）。 */
-  restoreExcludedDocuments: (id: string, documentIds: string[]) =>
+  restoreExcludedDocuments: (id: string, documentIds: string[], messageId?: string) =>
     request<FileScopeDocument[]>(
       `/api/chat/conversations/${encodeURIComponent(id)}/excluded-documents/restore`,
-      jsonBody({ document_ids: documentIds }),
+      jsonBody({ document_ids: documentIds, ...(messageId ? { message_id: messageId } : {}) }),
     ),
   /** 資料を選んで検索し直す面で、一度に選べる資料の数の上限（#5981・#6053）。 */
   getFileScopeLimits: () => request<{ selection_limit: number }>("/api/search/file-scope"),

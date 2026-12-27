@@ -387,8 +387,15 @@ def test_earlier_system_admin_questions_keep_the_sender_name(
     admin_hash = user_id_hash_for(CONFIGURED_SYSTEM_ADMIN_USER_UUID)
     earlier = oracle.messages[created["id"]][0]
     oracle.messages[created["id"]].append(
-        replace(earlier, id="earlier-admin-question", content="以前の質問", user_id_hash=admin_hash)
+        replace(
+            earlier,
+            id="earlier-admin-question",
+            content="以前の質問",
+            user_id_hash=admin_hash,
+            parent_message_id=None,
+        )
     )
+    oracle.conversations[created["id"]].active_message_id = None
 
     detail = client.get(path, headers=alice).json()["data"]
     assert detail["owned"] is True

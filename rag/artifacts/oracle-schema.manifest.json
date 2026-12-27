@@ -100,13 +100,13 @@
     },
     {
       "name": "conversations",
-      "sha256": "69fdc4525c9ccab67ffc3b538e0ff53bd600c615cdef7d9730933b20f7deb5fb",
+      "sha256": "528aa23f507a12a29b752f7e2e0b9c0ad26270f70f82517b5da7ee601620afd3",
       "statement_count": 3,
       "table_name": "rag_conversations"
     },
     {
       "name": "messages",
-      "sha256": "820830b76335409b7001442c0225b99be60922660ab0213ea2b5058deb249dcc",
+      "sha256": "282e424a5290de4c87cc54cc09da797944c279acc0112534955121d808804692",
       "statement_count": 5,
       "table_name": "rag_messages"
     },
@@ -279,7 +279,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "d1a9986080116842cbb11e60de54fea9db506da204810ad66843c0c627dabc07",
+  "sha256": "8f8fbc48126e4a746f46b756403c593f5eb81fa038c7efe49e02362a342c88a5",
   "statement_count": 170,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

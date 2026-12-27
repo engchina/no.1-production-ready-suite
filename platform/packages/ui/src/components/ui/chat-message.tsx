@@ -34,6 +34,8 @@ export interface ChatUserMessageProps {
    * `lang` を付ける。`null` なら付けない。
    */
   lang?: string | null;
+  /** 質問の下の操作（`ChatQuestionActions`。右寄せ。#7236）。 */
+  actions?: ReactNode;
   className?: string;
   testId?: string;
 }
@@ -61,6 +63,7 @@ export function ChatUserMessage({
   attachments,
   attachmentsLabel,
   lang,
+  actions,
   className,
   testId,
 }: ChatUserMessageProps) {
@@ -100,6 +103,7 @@ export function ChatUserMessage({
           {failedLabel}
         </p>
       ) : null}
+      {actions}
     </div>
   );
 }

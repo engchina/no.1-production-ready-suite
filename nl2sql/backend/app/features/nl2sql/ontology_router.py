@@ -426,6 +426,8 @@ class QuerySessionApiCreate(OntologyContract):
     # ターンで、その会話の履歴（前の質問と SQL）を要件の検査に渡す。
     chat: bool = False
     previous_job_id: str | None = Field(default=None, max_length=64)
+    # 会話の最初の質問をやり直すときの会話の ID（`JobCreateRequest.retry_conversation_id`）。
+    retry_conversation_id: str | None = Field(default=None, max_length=64)
     attachment_ids: list[str] = Field(default_factory=list, max_length=50)
     # 確認の後に作るジョブの ID（確認を飛ばしても、添付の画像を読む数の上限を質問の合計で守る）。
     client_job_id: UUID | None = None
@@ -434,7 +436,7 @@ class QuerySessionApiCreate(OntologyContract):
     def validate_chat(self) -> QuerySessionApiCreate:
         if self.chat and self.clarification_mode != ClarificationMode.GUIDED:
             raise ValueError("チャットでは回答前の確認（guided）だけを使えます。")
-        if self.previous_job_id and not self.chat:
+        if (self.previous_job_id or self.retry_conversation_id) and not self.chat:
             raise ValueError("会話の続きはチャットの回答前の確認で指定できます。")
         if self.attachment_ids and (
             not self.chat or self.engine != Nl2SqlEngine.ENTERPRISE_AI_DIRECT
@@ -3258,6 +3260,7 @@ class OntologyApiRuntime:
                     profile_id=request.profile_id,
                     chat=True,
                     previous_job_id=request.previous_job_id,
+                    retry_conversation_id=request.retry_conversation_id,
                     attachment_ids=request.attachment_ids,
                     engine=request.engine,
                     client_job_id=request.client_job_id,
@@ -3363,6 +3366,7 @@ class OntologyApiRuntime:
                     actor_is_system_admin=actor_is_system_admin,
                     chat=request.chat,
                     chat_previous_job_id=request.previous_job_id,
+                    chat_retry_conversation_id=request.retry_conversation_id,
                     conversation_history=conversation,
                 ),
                 draft=draft,
@@ -4279,6 +4283,7 @@ class OntologyApiRuntime:
                     profile_id=current.profile_id,
                     chat=current.chat,
                     previous_job_id=current.chat_previous_job_id,
+                    retry_conversation_id=current.chat_retry_conversation_id,
                     engine=runtime_context.engine if runtime_context else Nl2SqlEngine.SELECT_AI,
                     clarification_mode=ClarificationMode.GUIDED,
                     attachment_ids=runtime_context.attachment_ids if runtime_context else [],
@@ -4409,6 +4414,7 @@ class OntologyApiRuntime:
         question: str,
         chat: bool = False,
         previous_job_id: str | None = None,
+        retry_conversation_id: str | None = None,
     ) -> SqlRequirementSpec:
         """SQL の生成の job に渡す、反映済みの回答前の確認の構造化した要件（#1439）。
 
@@ -4447,7 +4453,10 @@ class OntologyApiRuntime:
                 "チャットで確かめた要件はチャットに、SQL 生成の画面で確かめた要件は"
                 " SQL 生成の画面にだけ使えます。",
             )
-        if chat and (session.chat_previous_job_id or None) != (previous_job_id or None):
+        if chat and (
+            (session.chat_previous_job_id or None) != (previous_job_id or None)
+            or (session.chat_retry_conversation_id or None) != (retry_conversation_id or None)
+        ):
             raise OntologyStateConflictError(
                 "REQUIREMENT_CONVERSATION_CHANGED",
                 "会話が回答前の確認の後に変わりました。もう一度質問を送ってください。",

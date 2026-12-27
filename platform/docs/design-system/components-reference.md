@@ -100,6 +100,7 @@ updated: 2026-12-10
 | useChatHistoryActions — **新規**（#1817） | [components-chat.md](./components-chat.md) |
 | useChatAutoScroll — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | ChatTurn / ChatAnswer / ChatPendingTurn — **新規**（#1161） | [components-chat.md](./components-chat.md) |
+| ChatQuestionActions / useChatQuestionRetry — **新規**（#7236） | [components-chat.md](./components-chat.md) |
 | ChatGuardrailNotice / isGuardrailBlockedError — **新規**（#5191） | [components-chat.md](./components-chat.md) |
 | MarkdownText — **新規**（#1808） | [components-chat.md](./components-chat.md) |
 | ClarificationCard / ClarificationRecord — **新規**（#1839） | [components-chat.md](./components-chat.md) |

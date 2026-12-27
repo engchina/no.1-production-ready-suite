@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
@@ -355,6 +357,62 @@ def test_chat_suggestion_asks_only_the_unknown_question(monkeypatch: MonkeyPatch
     assert read_guide_selection(SECRET, failed["question_context_token"]) is None
 
 
+def test_chat_suggestion_reads_only_the_branch(monkeypatch: MonkeyPatch) -> None:
+    """D-7236: 補完を使わないときも、ガイドの照合に別の分岐の発話を入れない。"""
+    from app.api.routes import chat as chat_route
+    from app.clients.oracle import StoredMessage
+    from tests.test_chat_api import FakeChatOracle
+
+    fake = FakeChatOracle()
+    knowledge = FakeKnowledgeOracle(support_guide_enabled=True)
+    monkeypatch.setattr(fake, "get_search_answer_profile", knowledge.get_search_answer_profile)
+    monkeypatch.setattr(knowledge_route, "OracleClient", lambda: fake)
+    monkeypatch.setattr(chat_route, "_ensure_caller_owns", lambda _conversation: None)
+    monkeypatch.setattr(get_settings(), "rag_history_rewrite_enabled", False)
+    conversation = asyncio.run(fake.create_conversation(search_answer_profile_id="bv-1"))
+    for message_id, parent in (("最初の質問", "root"), ("別の分岐の質問", "root")):
+        question = StoredMessage(
+            message_id,
+            conversation.id,
+            "USER",
+            message_id,
+            created_at=datetime.now(UTC),
+            parent_message_id=parent,
+        )
+        asyncio.run(fake.append_message(question))
+    queries: list[str] = []
+
+    async def prepared(*_args: Any, **_kwargs: Any) -> tuple[str, None]:
+        return QUESTION, None
+
+    async def guides(*_args: Any) -> tuple[list[Any], bool]:
+        return GUIDES, False
+
+    async def select(_guides: Any, query: str, *_args: Any) -> SelectedGuide:
+        queries.append(query)
+        return SelectedGuide()
+
+    monkeypatch.setattr(chat_route, "prepare_chat_question", prepared)
+    monkeypatch.setattr(knowledge_route, "load_published_guides", guides)
+    monkeypatch.setattr(knowledge_route, "select_guide", select)
+    cases: list[tuple[str | None, str]] = [
+        ("最初の質問", f"最初の質問\n{QUESTION}"),
+        ("root", QUESTION),
+        (None, f"別の分岐の質問\n{QUESTION}"),
+    ]
+    for parent_id, expected in cases:
+        response = client.post(
+            "/api/search-answer-profiles/bv-1/clarifications/suggest",
+            json={
+                "query": QUESTION,
+                "conversation_id": conversation.id,
+                "parent_message_id": parent_id,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert queries[-1] == expected
+
+
 def test_chat_suggestion_is_silent_when_guides_are_off(
     monkeypatch: MonkeyPatch, oracle: FakeKnowledgeOracle
 ) -> None:
@@ -394,8 +452,7 @@ async def test_off_ignores_a_previous_guide_confirmation(
     )
     prepared = await chat_route._prepare_chat_turn(
         cast(Any, oracle),
-        conversation.id,
-        "bv-1",
+        conversation,
         ChatMessageRequest.model_validate({"content": "合成の質問", **answer}),
         get_settings().model_copy(update={"rag_history_rewrite_enabled": False}),
     )

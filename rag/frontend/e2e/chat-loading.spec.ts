@@ -83,7 +83,7 @@ async function setup(
 async function holdConversation(page: Page) {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/chat/conversations/conv-1", async (route) => {
+  await page.route("**/api/chat/conversations/conv-1*", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await released;
     await route.fulfill({ json: envelope({ ...conversation, messages: [] }) });

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import base64
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from pr_backend_core.observability.genai import record_genai_usage
@@ -166,8 +166,13 @@ def _call_aborted() -> bool:
 def thread_attachment_toolset(
     thread_id: str | None,
     on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
+    *,
+    only: Collection[str],
 ) -> ChatAttachmentToolset | None:
     """会話の添付を読むツール（添付が無い・読めないときは None。Run は止めない）。
+
+    `only` は、Run の分岐の質問に付けた添付（`thread_attachment_ids`）。ほかの分岐の添付は読まない
+    （#7236）。
 
     使えなかった・途中までしか読めない添付は、変わるたびに今の全部を `on_notices` に渡す。
     """
@@ -175,7 +180,10 @@ def thread_attachment_toolset(
         return None
     try:
         toolset = chat_attachment_service().toolset(
-            thread_id, control=ReadControl(cancelled=_call_aborted), on_notices=on_notices
+            thread_id,
+            control=ReadControl(cancelled=_call_aborted),
+            on_notices=on_notices,
+            only=only,
         )
     except Exception as exc:  # noqa: BLE001 - 添付を読めなくても Run は続ける
         logger.warning(

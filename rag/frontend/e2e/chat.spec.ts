@@ -1,3 +1,4 @@
+import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { inspectTraceStep } from "../../../platform/packages/ui/e2e/trace-explorer";
 import {timelineSnapshot, timelineTypography} from "../../../platform/packages/ui/e2e/timeline-snapshot";
 import { findIconTextMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
@@ -847,7 +848,7 @@ async function mockFileScope(page: Page, first: object[], options: { limit?: num
     citations: originalHits.slice(0, 3),
     created_at: "2026-01-01T00:01:01Z",
   };
-  await page.route(/\/api\/chat\/conversations\/conv-1(\/.*)?$/, async (route) => {
+  await page.route(/\/api\/chat\/conversations\/conv-1([/?].*)?$/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/excluded-documents/restore")) {
@@ -896,7 +897,7 @@ test("分類で絞った質問は、開き直しても分類が分かる（#7271
 });
 
 /** 分類「経理」で絞った会話で、資料を 1 件選び、同じ質問を送り直す。送った本文を返す。 */
-async function resendWithCategory(page: Page, method: string, submit: string) {
+async function resendWithCategory(page: Page, method: string, submit: string, before = async () => {}) {
   const first = [
     { ...userMessage, content: reviewQuestion },
     { ...assistantMessage, content: firstAnswer, citations: originalHits },
@@ -908,6 +909,7 @@ async function resendWithCategory(page: Page, method: string, submit: string) {
   const sheet = page.getByRole("dialog", { name: "文書の分類で絞り込む" });
   await chooseCategories(sheet, "大分類", "経理");
   await sheet.getByRole("button", { name: "完了", exact: true }).click();
+  await before();
   await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
   await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
@@ -1019,6 +1021,71 @@ test("解決しなかったを直ちに保存し、資料を選んで同じ質�
   await list.getByRole("button", { name: "戻す", exact: true }).click();
   await expect(notice).toHaveCount(0);
   expect(restored).toEqual([["doc-b"]]);
+});
+
+test("外した資料の案内・選んだファイル・回答するモデルが同時に出ても、会話の欄に重ならない（#7284 の残課題）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockChatModels(page);
+  const first = [
+    { ...userMessage, content: reviewQuestion },
+    { ...assistantMessage, content: firstAnswer, citations: originalHits },
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  await mockFileScope(page, first);
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true }).click();
+  await expect(page.getByText(nextAnswer, { exact: true })).toBeVisible();
+  const box = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+  const measure = async (notice: Locator) => {
+    await expect(notice).toBeVisible();
+    await expect(page.getByTestId("chat-selected-files")).toBeVisible();
+    await expect(page.getByTestId("chat-model-row")).toBeVisible();
+    const panel = page.getByRole("region", { name: "チャット", exact: true });
+    const log = await box(panel.getByRole("log"));
+    expect(log.height).toBeGreaterThan(100);
+    expect((await box(notice)).top).toBeGreaterThanOrEqual(log.bottom);
+    expect((await box(panel.getByRole("button", { name: "送信", exact: true }))).bottom).toBeLessThanOrEqual((await box(panel)).bottom);
+    await expectNoPageOverflow(page);
+  };
+  await measure(page.getByTestId("chat-excluded-sources"));
+  if (process.env.RAG_E2E_SCREENSHOT_DIR) await page.screenshot({ fullPage: true, animations: "disabled", path: `${process.env.RAG_E2E_SCREENSHOT_DIR}/rag-chat-notices-${testInfo.project.name}.png` });
+  // 編集の案内が増えても同じ。
+  await page.getByRole("button", { name: "編集してやり直す" }).first().click();
+  const editing = page.getByTestId("chat-question-edit");
+  await expect(editing).toBeVisible();
+  const log = await box(page.getByRole("log"));
+  expect((await box(editing)).top).toBeGreaterThanOrEqual(log.bottom);
+});
+
+test("編集中の「ほかの資料も探して回答」は、編集の前の分類で送る", async ({ page }) => {
+  const sent = await resendWithCategory(page, "ほかの資料も探して回答", "資料を探して再回答", () =>
+    page.getByRole("button", { name: "編集してやり直す" }).click(),
+  );
+  expect(sent[0]).toMatchObject({ filters: { large_category: "経理" } });
+  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理");
+});
+
+test("編集中に資料を選んで送り直すと、編集する質問のモデルを使わない", async ({ page }) => {
+  await mockChatModels(page);
+  const first = [
+    { ...userMessage, content: reviewQuestion },
+    { ...assistantMessage, content: firstAnswer, citations: originalHits },
+  ];
+  await openPersistedConversation(page, page.viewportSize()!.width, first);
+  const { sent } = await mockFileScope(page, first);
+  await page.getByRole("button", { name: "編集してやり直す" }).click();
+  await chooseChatModel(page, "モデル B");
+  await page.getByRole("button", { name: "解決しなかった", exact: true }).click();
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "資料を選んで再検索" });
+  await drawer.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await drawer.getByRole("button", { name: "選んだ資料で再回答", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ content: reviewQuestion, model_ids: [] });
+  // 選んだ資料は、編集の前の選択に戻さずに次の質問にも使う（D-7188）。
+  await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveText(["操作ガイド A.pdf"]);
 });
 
 test("資料を選ぶ面は選べる資料を上限までにし、「ほかの資料も探して回答」は 0 件でも送れる", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -2244,7 +2311,7 @@ for (const viewport of [
       .click();
     await expect.poll(() => streamBodies.length).toBe(2);
     expect(clarifyQueries).toEqual([
-      { query: "交通費は？", conversation_id: expect.any(String), question_context_token: "faq-token" },
+      { query: "交通費は？", conversation_id: expect.any(String), parent_message_id: "u1", question_context_token: "faq-token" },
     ]);
     expect(streamBodies[1]).toMatchObject({ content: "交通費は？", question_context_token: "faq-token" });
     expect(streamBodies[1]).not.toHaveProperty("approved_faq_id");
@@ -2375,7 +2442,7 @@ test("選んだ登録済み Q&A の回答は、案内と Q&A の段を出す（#
   const choice = page.getByTestId("chat-approved-faq-choice");
   await expect(choice.getByRole("button", { name: "この Q&A で回答する" })).toHaveCount(1);
   expect(streamBodies).toEqual([]);
-  expect(suggestQueries).toEqual([{ query: "合成の設定 A はどこ？", conversation_id: expect.any(String) }]);
+  expect(suggestQueries).toEqual([{ query: "合成の設定 A はどこ？", conversation_id: expect.any(String), parent_message_id: "u1" }]);
   await choice.getByRole("button", { name: "この Q&A で回答する" }).click();
   await expect.poll(() => streamBodies.length).toBe(1);
   await expect(choice).toHaveCount(0);
@@ -2820,7 +2887,7 @@ test("類似問の照会中に別の会話を選んでも、送信中のまま�
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-new", (route) =>
+  await page.route("**/api/chat/conversations/conv-new*", (route) =>
     route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } })
   );
 
@@ -2854,7 +2921,7 @@ test("生成中に新しい会話を作ると、前の会話の生成を止め�
     if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-2", (route) =>
+  await page.route("**/api/chat/conversations/conv-2*", (route) =>
     route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } })
   );
 
@@ -3535,7 +3602,7 @@ test("新しい会話の作成中に選んだ履歴を遅い作成応答で上�
     await create.opened;
     await route.fulfill({ json: { data: { ...conversationDetail([]), id: "conv-2" }, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/chat/conversations/conv-2", (route) => route.fulfill({
+  await page.route("**/api/chat/conversations/conv-2*", (route) => route.fulfill({
     json: { data: { ...conversationDetail([]), id: "conv-2" }, error_messages: [], warning_messages: [] },
   }));
   await page.goto("/chat");

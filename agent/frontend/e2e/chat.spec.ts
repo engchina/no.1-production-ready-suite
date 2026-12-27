@@ -1,3 +1,4 @@
+import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import type { Page } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -818,7 +819,7 @@ test("回答の作成中に会話の取り直しが一時的に失敗しても�
 
   // 取り直し（1.5 秒ごと）が 1 回だけ 503 になる。
   let failures = 0;
-  await page.route(`**/api/threads/${THREAD_ID}`, async (route) => {
+  await page.route(`**/api/threads/${THREAD_ID}*`, async (route) => {
     if (failures === 0) {
       failures += 1;
       await route.fulfill({ status: 503, json: { error_messages: ["一時的に利用できません。"] } });
@@ -846,7 +847,7 @@ test("会話を開くときの読み込みに失敗したら、選んだ会話�
   seedThread(mockApi, { status: "completed" });
   await page.setViewportSize({ width: 1280, height: 900 });
   let fail = true;
-  await page.route(`**/api/threads/${THREAD_ID}`, async (route) => {
+  await page.route(`**/api/threads/${THREAD_ID}*`, async (route) => {
     if (fail) {
       await route.fulfill({ status: 500, json: { error_messages: ["会話を読み込めませんでした。"] } });
       return;
@@ -1031,7 +1032,7 @@ for (const tool of ["rag_chat", "rag_search"]) {
     await expect(turns.nth(0)).toContainText(firstAnswer);
     await expect(turns.nth(0).getByTestId("chat-file-scope")).toHaveCount(0);
 
-    // 外した資料は会話の全体に効く。入力欄の上の案内から戻せる。
+    // 外した資料はこの後の質問にも効く。入力欄の上の案内から戻せる。
     const notice = page.getByTestId("chat-excluded-sources");
     await expect(notice).toContainText("この会話では 1 件の資料を外しています");
     await expectNoPageHorizontalOverflow(page);
@@ -1042,10 +1043,28 @@ for (const tool of ["rag_chat", "rag_search"]) {
     await list.getByRole("button", { name: "戻す", exact: true }).click();
     await expect.poll(() => mockApi.lastRequest("POST", `/api/threads/${THREAD_ID}/excluded-documents/restore`)?.body).toEqual({
       document_ids: ["doc-b"],
+      // 戻すのは、出している分岐（送り直した質問まで）の除外（#7236）。
+      run_id: "run-chat-2",
     });
     await expect(notice).toHaveCount(0);
   });
 }
+
+test("編集中に資料を選んで送り直すと、編集する質問のモデルを使わない", async ({ page, mockApi }) => {
+  await mockChatModels(page);
+  seedRagThread(mockApi, ["rag__rag_chat"], originalHits);
+  await mockReviewSheet(page, "run-chat-seed", originalHits);
+  await page.goto("/chat");
+  await openSeedThread(page);
+  await page.getByRole("button", { name: "編集してやり直す" }).click();
+  await chooseChatModel(page, "モデル B");
+  await page.getByRole("button", { name: "資料を選んで再検索", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("checkbox", { name: "操作ガイド A.pdf" }).check();
+  await sheet.getByRole("button", { name: "選んだ資料で再回答", exact: true }).click();
+  await expect.poll(() => mockApi.lastRequest("POST", "/api/runs")?.body).toMatchObject({ goal: SEED_QUESTION });
+  expect(mockApi.lastRequest("POST", "/api/runs")?.body).not.toHaveProperty("model_id");
+});
 
 test("Agent の RAG の回答の資料は、RAG が返した上限まで選べる", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
   // 上限は RAG の設定の値を backend が面の状態（selection_limit）で渡す（#5981）。

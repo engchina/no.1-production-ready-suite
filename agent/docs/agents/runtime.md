@@ -74,7 +74,7 @@ updated: 2026-12-07
     - 体裁は元のファイルと同じ。字体だけは、プロファイルの置き換えの表で `PDF_FONT_NAME` にして埋め込む（元の字体 `游ゴシック` は Linux に無く、任せると中国語の字体などが混ざる）。渡す前に、開けること・ページがあること・字体が埋め込まれていることを確かめる。発表者ノートは入らない。パスワード・透かし・電子署名・PDF/A には対応しない。既存の PDF の加工は `pdf_edit`。
     - 結果は成果物の参照（`file`）・ページの数（`page_count`）・元のファイルを残したか（`source_kept`）だけ。
   - 既存の PDF を加工するツール `pdf_edit`（#7198。`pdf_edit_tool.py`・本体は `pdf_edit.py` と子の process の `pdf_edit_worker.py`。依存は `pypdf`、透かしだけ `pdf_convert` の変換）: スキルが `control-plane:pdf_edit` を宣言した業務 Agent の Run にだけ渡る（組み込みのスキル `pdf-edit`）。既定は承認なし（副作用なしの宣言）。
-    - 使える PDF は、その会話の期限内の添付と、同じ会話で作った PDF（この Run と、完了して利用者に渡した前の Run の成果物。取り下げた Run は除く）だけ。前の Run の分は、`pdf_edit` を渡す Run の指示に、ファイル名と `artifact_id` の索引を足す（`created_pdf_instructions`。新しい順に 30 件まで）。
+    - 使える PDF は、選んでいる分岐（#7236）の期限内の添付と、同じ分岐で作った PDF（この Run と、完了して利用者に渡した前の Run の成果物。取り下げた Run は除く）だけ。前の Run の分は、`pdf_edit` を渡す Run の指示に、ファイル名と `artifact_id` の索引を足す（`created_pdf_instructions`。新しい順に 30 件まで）。
     - 引数は、作る PDF ごとに、どの PDF のどのページをどの順・どの向きで並べるか（`files[].parts`）。結合・抜き出し・削除・並べ替え・回転はこの並べ方で表す。`split_every` は並べ終えた PDF を決まったページ数で分け、`watermark` は分ける前のページに文字を重ねる。ページは先頭を 1 と数えた番号で、範囲の外は `tool.invalid_arguments`（ページの数を返す）。
     - 元の PDF は変えない。この Run で作った PDF を材料にしたときは、`keep_sources` が false なら、できた PDF を保存した後に外す（`pdf_create` の `keep_source` と同じ考え方）。
     - 1 つの Run のファイルの数（`MAX_FILES_PER_RUN`）の残りに収まらないときは、ZIP 1 つにまとめる。保存の前に全部の形式・大きさを確かめ、断るときはファイルを残さない。
@@ -87,7 +87,7 @@ updated: 2026-12-07
     - 使えない（オフ・未設定・Project で無効・権限なし・OCI に接続できない）間は渡さず、Run は続ける（イベントに理由を残す。渡していないツールの理由は `unavailable`）。設定は「実行環境」の画面で管理者が変え、定義の保存先（種類 `sandbox`）に残す。
     - sandbox は Run に 1 つで、表示名 `agent-run-<Run の ID>` で引く（対応表を持たない）。呼び出しのたびに、その後 30 分は残るように期限を延ばすので、承認・確認を待つ間も残る。残っていなければ作り直し、前のファイルが無いことを結果の `notice` で伝える。
     - Run の完了・失敗・取消で止めて消す。止め漏れは、起動時と 5 分ごとの後始末（`run_sandbox_sweeper`）と期限が止める。設定で Project かリージョンを変えたら、前の Project に残る sandbox をその場で止める。OCI の SDK の再試行は使わない（既定では 10 分まで続き、Run の開始・取消を止める）。この Agent の保存先に無い Run の sandbox は触らない（同じ Project を使う別の環境のもの）。
-    - ファイルの受け渡し（#5130。`sandbox_files.py`・[D-7268](../decisions/D-7268-registered-files.md)）: `input_files`（`attachment_id` と `file_name`）で、その会話の添付だけを `/workspace/input/` に置く。名前が添付と違えば実行の前に断る（承認の画面に出した名前と、渡すものをそろえる）。`output_files` の名前で `/workspace/output/` から読み、終了コードが 0 のときだけ、ほかのファイルのツールと同じ検査・個数の上限（`MAX_FILES_PER_RUN`）で Run の成果物にする。失敗した実行が書き換えた出力は消す（作りかけを次の実行の成果物と取り違えない）。受け取れなかったものは `file_errors` に理由を残し、ツールの失敗にしない。1 回の書き込みは 8 MB までに分ける。
+    - ファイルの受け渡し（#5130。`sandbox_files.py`・[D-7268](../decisions/D-7268-registered-files.md)）: `input_files`（`attachment_id` と `file_name`）で、選んでいる分岐（#7236）の添付だけを `/workspace/input/` に置く。名前が添付と違えば実行の前に断る（承認の画面に出した名前と、渡すものをそろえる）。`output_files` の名前で `/workspace/output/` から読み、終了コードが 0 のときだけ、ほかのファイルのツールと同じ検査・個数の上限（`MAX_FILES_PER_RUN`）で Run の成果物にする。失敗した実行が書き換えた出力は消す（作りかけを次の実行の成果物と取り違えない）。受け取れなかったものは `file_errors` に理由を残し、ツールの失敗にしない。1 回の書き込みは 8 MB までに分ける。
     - 集計結果の表（#7267）: `output_files` の CSV のうち `answer_tables` に名前を書いたものを、行と列に読んで結果の `tables` に入れる（100 行・12 列まで。値は CSV の文字のまま）。NL2SQL の結果と同じ番号（`T1`）で登録し、回答の表・グラフ・Excel / Word / PowerPoint の `source` が同じ値を参照する。表にできなかった理由は `table_errors`。NL2SQL の結果がある Run と違い、数値を手で書いた表は差し戻さない（1 つの回答に、資料のレビューの指摘の表などが並ぶため。集計の値を参照で置くことはスキルが指示する）。
     - 回答のグラフ（#7267）: 表の投影参照に `:chart=column|bar|line|pie` を付けると、`answer_data` が表の直前に種類の印（HTML のコメント）を置き、画面は直後の表の値で描く（値を 2 か所に持たない）。種類・上限は `chart_spec.py`。描けない指定は、Run を失敗にせず、表と理由を出す。モデルが自分で書いた印は消す。
     - 外部通信を拒否した Project でも Excel を読み書きできるように、backend の openpyxl を zip にして sandbox に置く（`PYTHONPATH`）。標準のイメージには無い。

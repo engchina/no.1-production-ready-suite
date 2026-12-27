@@ -913,6 +913,8 @@ export interface QuerySessionCreateRequest {
    */
   chat?: boolean;
   previous_job_id?: string | null;
+  /** 会話の最初の質問のやり直し（会話の ID。#7236）。 */
+  retry_conversation_id?: string;
   attachment_ids?: string[];
   /** 確認の後に作るジョブの ID（添付の画像を読む数の上限を、確認と生成の合計で守る）。 */
   client_job_id?: string;

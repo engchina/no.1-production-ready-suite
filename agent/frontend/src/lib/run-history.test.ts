@@ -321,7 +321,7 @@ describe("runConversationHref（会話を開く。Issue 2343）", () => {
 
   it("チャットの画面から送った Run は、その会話をチャットで開く", () => {
     expect(runConversationHref(run({ thread_id: "t1", owned_by_me: true }), canOpen)).toBe(
-      "/chat?agent_id=default&thread_id=t1"
+      `/chat?agent_id=default&thread_id=t1&run_id=${run({}).id}`
     );
   });
 
@@ -334,7 +334,7 @@ describe("runConversationHref（会話を開く。Issue 2343）", () => {
     expect(runConversationHref(run({ thread_id: "t1" }), { seesAllUsers: false, canOpenChat: false })).toBeNull();
     // system_admin は他の利用者の会話も開ける。
     expect(runConversationHref(run({ thread_id: "t1", owned_by_me: false }), { seesAllUsers: true, canOpenChat: true })).toBe(
-      "/chat?agent_id=default&thread_id=t1"
+      `/chat?agent_id=default&thread_id=t1&run_id=${run({}).id}`
     );
   });
 });

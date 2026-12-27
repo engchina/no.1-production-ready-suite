@@ -1053,6 +1053,7 @@ class OntologyQuerySessionService:
                 actor_is_system_admin=request.actor_is_system_admin,
                 chat=request.chat,
                 chat_previous_job_id=request.chat_previous_job_id,
+                chat_retry_conversation_id=request.chat_retry_conversation_id,
                 conversation_history=[_copy_model(turn) for turn in request.conversation_history],
             )
             self._sessions[session.id] = session

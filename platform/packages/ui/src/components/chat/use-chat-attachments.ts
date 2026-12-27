@@ -48,14 +48,21 @@ export interface UseChatAttachmentsOptions {
 }
 
 let localCounter = 0;
+// 編集の間に取っておく添付（`ChatEditedAttachments.held`）は再読込の後も残るので、読み込みをまたいで重ねない。
+const localPrefix = Date.now().toString(36);
 function localId() {
   localCounter += 1;
-  return `chat-attachment-${localCounter}`;
+  return `chat-attachment-${localPrefix}-${localCounter}`;
 }
 
 function extensionOf(name: string) {
   const index = name.lastIndexOf(".");
   return index >= 0 ? name.slice(index).toLowerCase() : "";
+}
+
+/** 過去の質問を編集している間、次の質問のために取っておく添付か（#7236）。 */
+function isHeld(item: ChatAttachmentItem, held: readonly string[]): boolean {
+  return held.includes(item.id) || held.includes(item.attachmentId ?? "");
 }
 
 /**
@@ -144,9 +151,9 @@ export function useChatAttachments(options: UseChatAttachmentsOptions) {
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
 
-  /** 送信が受け付けられた後に、入力欄から外す（API の添付は会話に残る）。 */
-  const clear = useCallback(() => {
-    setItems((current) => current.filter((item) => item.status === "uploading"));
+  /** 送信が受け付けられた後に、入力欄から外す（API の添付は会話に残る）。`held` は送っていない添付。 */
+  const clear = useCallback((held: readonly string[] = []) => {
+    setItems((current) => current.filter((item) => item.status === "uploading" || isHeld(item, held)));
   }, []);
 
   /** 送る前の添付を API の一覧から戻す（画面を開き直したとき）。 */
@@ -262,6 +269,29 @@ export interface ChatAttachmentConversation {
 /** 失敗が「もう無い」（404）か。製品の API のエラーはどれも `status` を持つ。 */
 function isGone(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 404;
+}
+
+/** 過去の質問を編集している間の、入力欄の添付（#7236）。 */
+export interface ChatEditedAttachments {
+  /** 元の質問に付けた添付。送った添付なので、入力欄から外しても会話からは消さない。 */
+  references: ChatAttachmentApiReference[];
+  /** 編集の前に入力欄にあった添付。編集が終わるまで出さず、送らない。 */
+  held: string[];
+  /** 元の質問の添付を入力欄から外した。 */
+  onRemove: (attachmentId: string) => void;
+}
+
+/** 過去の質問を編集するときの添付の操作（`useChatQuestionRetry` に渡す。#7236）。 */
+export interface ChatSentAttachments {
+  /** 入力欄の添付を、編集する質問のものに入れ替える（null で編集の前に戻す）。 */
+  edit: (edited: ChatEditedAttachments | null) => void;
+  /**
+   * 今の入力欄にある、送る前の添付（`held` に渡す）。
+   * ponytail: アップロード中のものは画面の中の ID だけなので、終わった後に再読込すると編集の添付として見える（外せる）。
+   */
+  unsent: () => string[];
+  /** 期限切れ・外した・添付が無効で、戻せない添付の名前。 */
+  missing: (references: readonly ChatAttachmentApiReference[]) => string[];
 }
 
 /** 入力欄の添付の文言（製品の i18n。3 製品で同じ文）。 */
@@ -384,13 +414,52 @@ export function useChatComposerAttachments(
   }, [request, restore]);
 
   const enabled = Boolean(limits?.enabled);
+  const [edited, setEdited] = useState<ChatEditedAttachments | null>(null);
+  const resentItems = useMemo(
+    () => chatAttachmentItems(edited?.references.filter((reference) => !unavailableIds.has(reference.attachment_id))),
+    [edited, unavailableIds]
+  );
+  const items = useMemo(
+    () => attachments.items.filter((item) => !isHeld(item, edited?.held ?? [])),
+    [attachments.items, edited]
+  );
+  // 送った添付として送り直したもの。受け付けられなかった質問の添付を戻すときは、編集の側（`edit`）が戻す。
+  const takenResent = useRef(new Set<string>());
+  const { remove: removeAdded, putBack: putBackAdded } = attachments;
+  const removeItem = useCallback(
+    (id: string) => {
+      if (resentItems.some((item) => item.id === id)) {
+        edited?.onRemove(id);
+      } else {
+        removeAdded(id);
+      }
+    },
+    [resentItems, edited, removeAdded]
+  );
+  const putBack = useCallback(
+    (items: ChatAttachmentItem[]) =>
+      putBackAdded(items.filter((item) => !takenResent.current.has(item.attachmentId ?? ""))),
+    [putBackAdded]
+  );
+  const limitsLoaded = limits !== null;
+  const sentAttachments = useMemo<ChatSentAttachments>(
+    () => ({
+      edit: setEdited,
+      unsent: () => attachments.items.flatMap((item) => [item.id, ...(item.attachmentId ? [item.attachmentId] : [])]),
+      missing: (references) =>
+        references
+          .filter((reference) => (limitsLoaded && !enabled) || unavailableIds.has(reference.attachment_id))
+          .map((reference) => reference.file_name),
+    }),
+    [limitsLoaded, enabled, unavailableIds, attachments.items]
+  );
   const composer = useMemo<ChatComposerAttachments | undefined>(
     () =>
       enabled && limits
         ? {
-            items: attachments.items,
+            items: [...resentItems, ...items],
             onAddFiles: attachments.add,
-            onRemove: attachments.remove,
+            onRemove: removeItem,
             accept: limits.accept.join(","),
             hint: textsRef.current.hint({
               size: formatAttachmentSize(limits.max_bytes),
@@ -406,17 +475,18 @@ export function useChatComposerAttachments(
             },
           }
         : undefined,
-    [enabled, limits, attachments.items, attachments.add, attachments.remove]
+    [enabled, limits, resentItems, items, attachments.add, removeItem]
   );
 
   /** 送信に使う添付を取り出し、入力欄から外す（送った質問の下に出す）。 */
   const take = useCallback((): { ids: string[]; items: ChatAttachmentItem[] } => {
     if (!enabled) return { ids: [], items: [] };
-    const items = attachments.readyItems.map((item) => ({ ...item }));
-    const ids = attachments.readyIds;
-    if (ids.length) attachments.clear();
-    return { ids, items };
-  }, [enabled, attachments]);
+    const ready = attachments.readyItems.filter((item) => items.includes(item));
+    takenResent.current = new Set(resentItems.map((item) => item.id));
+    if (ready.length) attachments.clear(edited?.held);
+    const taken = [...resentItems, ...ready.map((item) => ({ ...item }))];
+    return { ids: taken.flatMap((item) => item.attachmentId ?? []), items: taken };
+  }, [enabled, attachments, items, edited, resentItems]);
 
-  return { composer, conversation, take, putBack: attachments.putBack, uploading: attachments.uploading, enabled };
+  return { composer, conversation, take, putBack, uploading: items.some((item) => item.status === "uploading"), enabled, sent: sentAttachments };
 }

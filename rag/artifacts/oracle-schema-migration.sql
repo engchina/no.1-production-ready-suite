@@ -5741,6 +5741,31 @@ BEGIN
 END;
 /
 
+-- migration: 20261226_7236_chat_branches
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_MESSAGES' AND column_name = 'PARENT_MESSAGE_ID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (parent_message_id VARCHAR2(64))';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_MESSAGES' AND column_name = 'EXCLUDED_DOCUMENTS_JSON';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_messages ADD (excluded_documents_json CLOB)';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CONVERSATIONS' AND column_name = 'ACTIVE_MESSAGE_ID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_conversations ADD (active_message_id VARCHAR2(64))';
+    END IF;
+END;
+/
+
 -- migration: 20261227_7274_personal_documents
 DECLARE
     v_count NUMBER;

@@ -24,7 +24,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -244,6 +244,7 @@ def attachment_context(
     conversation_id: str | None,
     question: str = "",
     *,
+    only: Collection[str] | None = None,
     prepared_toolset: ChatAttachmentToolset | None = None,
     control: ReadControl | None = None,
     read_images: bool = True,
@@ -251,6 +252,7 @@ def attachment_context(
 ) -> AttachmentContext:
     """SQL の生成に使う会話の添付（表と、文書の参考の文。読めなくても SQL の生成は止めない）。
 
+    `only` は読んでよい添付（選んでいる分岐に付けたもの。#7236）。
     `read_images=False` は、同じ質問の回答前の確認で画像の読み取りを済ませたとき（#7123）。
     `question_id` はジョブの ID（確認と生成で、画像を読む数の上限を合わせて数える）。
     """
@@ -261,7 +263,7 @@ def attachment_context(
             prepared_toolset
             if prepared_toolset is not None
             else chat_attachment_service().toolset(
-                conversation_id or "", control=control, question_id=question_id
+                conversation_id or "", only=only, control=control, question_id=question_id
             )
         )
         reading = run_coroutine(

@@ -268,6 +268,7 @@ async def suggest_search_answer_profile_approved_faq(
                     search_answer_profile_id,
                     question,
                     profile_settings,
+                    parent_message_id=request.parent_message_id,
                     force_token=True,
                     prechecked=checked,
                 )
@@ -351,7 +352,7 @@ async def post_clarification_suggest(
     """質問に合う業務ガイドを選び、質問から分からない最初の確認を返す(#1238・#7229)。"""
     oracle = OracleClient()
     view = await _require_search_answer_profile(oracle, search_answer_profile_id)
-    from app.api.routes.chat import _guide_user_context, prepare_chat_question
+    from app.api.routes.chat import _guide_user_context, load_branch, prepare_chat_question
 
     settings, _ = resolve_search_answer_profile_settings(get_settings(), view.config)
     # 質問の文を使う最初の処理として入力の安全チェックを行い、止めた質問は補完・照合しない
@@ -367,6 +368,7 @@ async def post_clarification_suggest(
             search_answer_profile_id,
             checked.sanitized_text,
             settings,
+            parent_message_id=request.parent_message_id,
             token=request.question_context_token,
             force_token=True,
             prechecked=checked,
@@ -397,14 +399,15 @@ async def post_clarification_suggest(
         # （#5776）。
         with collect_model_calls() as calls:
             guides, guides_failed = await load_published_guides(oracle, search_answer_profile_id)
-            # 文面の補完を OFF にしても、前の発話を含めて選ぶ。
-            if request.conversation_id and not settings.rag_history_rewrite_enabled:
-                query = "\n".join(
-                    [
-                        *_guide_user_context(await oracle.list_messages(request.conversation_id)),
-                        query,
-                    ]
-                )
+            # 文面の補完を OFF にしても、前の発話を含めて選ぶ（選んでいる分岐だけ。#7236）。
+            conversation = (
+                await oracle.get_conversation(request.conversation_id)
+                if request.conversation_id and not settings.rag_history_rewrite_enabled
+                else None
+            )
+            if conversation is not None:
+                branch, _ = await load_branch(oracle, conversation, request.parent_message_id)
+                query = "\n".join([*_guide_user_context(branch.messages), query])
             selected = await select_guide(guides, query, {}, settings)
         if context_token:
             context_token = add_prepared_stage(

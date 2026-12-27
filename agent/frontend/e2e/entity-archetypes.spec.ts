@@ -281,7 +281,7 @@ for (const viewport of VIEWPORTS) {
       await expect(detail.getByText("run-e2e-2", { exact: true }).first()).toBeVisible();
       const openChat = page.getByTestId("run-open-chat");
       await expect(openChat).toHaveText("会話を開く");
-      await expect(openChat).toHaveAttribute("href", /\/chat\?agent_id=default&thread_id=thread-e2e-2$/);
+      await expect(openChat).toHaveAttribute("href", /\/chat\?agent_id=default&thread_id=thread-e2e-2&run_id=run-e2e-2$/);
       // 再実行は実行の詳細・一覧の行に置かない（3 製品の実行の詳細を RAG と同じ「会話を開く」にそろえる）。
       await expect(page.getByRole("button", { name: "再実行" })).toHaveCount(0);
 

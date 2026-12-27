@@ -414,12 +414,12 @@ export function runTimelineSteps(
  * MCP・品質評価・自動実行・再実行の Run は、開く元のチャットの会話が無いので null（操作を出さない）。
  */
 export function runConversationHref(
-  run: Pick<RunState, "agent_id" | "thread_id" | "metadata" | "owned_by_me">,
+  run: Pick<RunState, "id" | "agent_id" | "thread_id" | "metadata" | "owned_by_me">,
   { seesAllUsers, canOpenChat }: { seesAllUsers: boolean; canOpenChat: boolean }
 ): string | null {
   if (!canOpenChat || !run.thread_id || runSourceOf(run.metadata) !== "user") return null;
   if (!seesAllUsers && run.owned_by_me === false) return null;
-  return `${APP_ROUTES.chat}?${new URLSearchParams({ agent_id: run.agent_id, thread_id: run.thread_id }).toString()}`;
+  return `${APP_ROUTES.chat}?${new URLSearchParams({ agent_id: run.agent_id, thread_id: run.thread_id, run_id: run.id }).toString()}`;
 }
 
 /**

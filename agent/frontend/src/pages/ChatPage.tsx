@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -23,6 +23,12 @@ import {
   CardContent,
   ChatComposer,
   ChatModelSelect,
+  ChatQuestionActions,
+  focusChatBranchSwitch,
+  isChatQuestionEdit,
+  turnsBeforeRetry,
+  useChatQuestionRetry,
+  type ChatQuestionEdit,
   NO_CHAT_MODEL_CHOICE,
   isChatModelChoice,
   useChatModelSelection,
@@ -134,6 +140,7 @@ const STOPPABLE_STATUSES = new Set<RunState["status"]>(["queued", "running", "wa
 /** 利用者の操作（承認・回答前の確認の答え）を待っている Run。次の質問は送らない。 */
 const WAITING_STATUSES = new Set<RunState["status"]>(["waiting_approval", "waiting_confirmation"]);
 const POLL_INTERVAL_MS = 1500;
+const runIdOf = (run: RunState) => run.id;
 /** 処理の段階の記録が無い Run（同じ参照を渡し、描画ごとに積み直さない）。 */
 // 持ち主以外が送った往復の無い会話（#1928）。
 const NO_SENDER_NAMES: Record<string, string> = {};
@@ -197,16 +204,27 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   );
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
   const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
-  // 実行の詳細の「会話を開く」（`?agent_id=&thread_id=`。#2343）から開いた会話。URL の会話を一度だけ選び（作業状態に
+  // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
+  const [questionEdit, setQuestionEdit] = useWorkspaceState<typeof scope, ChatQuestionEdit | null>(
+    scope,
+    "questionEdit",
+    null,
+    isChatQuestionEdit
+  );
+  // 実行の詳細の「会話を開く」（`?agent_id=&thread_id=&run_id=`。#2343）から開いた会話。URL の会話を一度だけ選び（作業状態に
   // 残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedThreadId = searchParams.get("thread_id");
   const linkedAgentId = searchParams.get("agent_id");
+  // その実行の分岐（やり直した質問。#7236）。
+  const linkedRunId = searchParams.get("run_id");
+  const [linkedRun, setLinkedRun] = useState<{ threadId: string; runId: string } | null>(null);
   const [appliedLink, setAppliedLink] = useState<string | null>(null);
   if (linkedThreadId && linkedThreadId !== appliedLink) {
     setAppliedLink(linkedThreadId);
     if (linkedAgentId) setAgentId(linkedAgentId);
     setThreadId(linkedThreadId);
+    setLinkedRun(linkedRunId ? { threadId: linkedThreadId, runId: linkedRunId } : null);
   } else if (!linkedThreadId && appliedLink) {
     // URL から外した後は、次に同じ会話を開いたときにも選び直す。
     setAppliedLink(null);
@@ -216,11 +234,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const next = new URLSearchParams(searchParams);
     next.delete("thread_id");
     next.delete("agent_id");
+    next.delete("run_id");
     setSearchParams(next, { replace: true });
   }, [linkedThreadId, searchParams, setSearchParams]);
   // 送った質問（#907）。Run の作成の応答を待たずに会話の欄の末尾へ出し、作られた Run に置き換える。
   // 作れなかったときは残して「再送信」を出す（入力を失わない）。
   const [pending, setPending] = useState<OptimisticChatMessage | null>(null);
+  // 送った質問が過去の質問のやり直しなら、その編集（やり直した質問とその後を画面から外す。#7236）。
+  const [pendingRetry, setPendingRetry] = useState<ChatQuestionEdit | null>(null);
   // 送った質問に添付したファイル（#2517）。再送信で同じ添付を送り、送った質問の下に出す。
   const [pendingAttachments, setPendingAttachments] = useState<{ ids: string[]; items: ChatAttachmentItem[] }>({
     ids: [],
@@ -259,6 +280,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setAgentId(tryTarget.agent.id);
     setThreadId(null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
+    setQuestionEdit(null);
     setDraft("");
   }
   const tryBlocked = Boolean(tryTarget?.blocked);
@@ -284,6 +306,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     queryKey: ["thread", threadId],
     queryFn: ({ signal }) =>
       agentApi.getThread(threadId ?? "", {
+        // 取り直しは今出している分岐のまま（別のタブで切り替えても、読んでいる会話を入れ替えない。#7236）。
+        runId: queryClient.getQueryData<ThreadData>(["thread", threadId])?.runs.at(-1)?.id,
         signal: AbortSignal.any([signal, AbortSignal.timeout(THREAD_FETCH_TIMEOUT_MS)]),
       }),
     enabled: Boolean(threadId),
@@ -313,7 +337,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const threadLoading = Boolean(threadId) && thread.isLoading;
   const threadFailed = Boolean(threadId) && thread.isError && !thread.data && !threadMissing;
   const prerequisitesLoading = agentsLoading || threadLoading;
-  const runs = threadId && !threadOfOtherAgent ? (thread.data?.runs ?? []) : [];
+  const threadRuns = threadId && !threadOfOtherAgent ? (thread.data?.runs ?? []) : [];
+  // 過去の質問をやり直している間は、その質問とその後の往復を外す（#7236）。
+  const retriedRunId = pending && pendingRetry?.conversationId === threadId ? pendingRetry?.turnId : null;
+  const runs = turnsBeforeRetry(threadRuns, retriedRunId, runIdOf);
   // 利用者が選んだモデルは Run に保存されるので、会話の最後の質問から引き継ぐ（#7234）。
   const chatModels = useQuery({ queryKey: ["chat-models"], queryFn: agentApi.listChatModels });
   const lastRun = runs.at(-1);
@@ -333,8 +360,21 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 会話の添付（#2517・#7123）。
   const attachments = useAgentChatAttachments({
     id: threadId,
-    attachments: runs.flatMap((run) => run.attachments ?? []),
+    attachments: threadRuns.flatMap((run) => run.attachments ?? []),
     readOnly: !viewingOwnThread,
+  });
+  const retry = useChatQuestionRetry({
+    edit: questionEdit,
+    setEdit: setQuestionEdit,
+    conversationId: threadId,
+    draft,
+    setDraft,
+    modelChoice,
+    setModelChoice,
+    attachments: attachments.sent,
+    composerRef,
+    // 安全チェックが止めたやり直しをやめたら、元のやり取りに戻す。
+    onCancel: () => setPending((current) => (pendingRetry && current?.status === "blocked" ? null : current)),
   });
   // 処理の段階の終端が届いたら、回答・成果物を待たずに取り直す（#1359）。応答しない取得（取得中は interval が
   // 次を始めない）は打ち切って取り直す（#1160）。
@@ -396,8 +436,16 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       clarificationCancel,
       attachmentIds,
       fileScope,
+      parentRunId,
+      modelId = modelSelection.modelId,
     }: {
       goal: string;
+      /** 入力欄と違うモデルで送るとき（編集の途中の送り直し。#7236）。 */
+      modelId?: string;
+      /** 質問を付ける 1 つ前の Run（新しい会話は無し。#7236）。 */
+      parentRunId?: string;
+      /** 過去の質問のやり直しなら、その編集（#7236）。 */
+      retryFrom?: ChatQuestionEdit;
       generation: number;
       clarificationCancel?: ClarificationKind;
       attachmentIds?: string[];
@@ -408,13 +456,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         goal,
         agent_id: selectedAgentId,
         thread_id: threadId ?? undefined,
-        ...(modelSelection.modelId ? { model_id: modelSelection.modelId } : {}),
+        ...(threadId && parentRunId ? { parent_run_id: parentRunId } : {}),
+        ...(modelId ? { model_id: modelId } : {}),
         ...(tryTarget ? { draft: true } : {}),
         ...(clarificationCancel ? { clarification_cancel: clarificationCancel } : {}),
         ...(attachmentIds?.length ? { attachment_ids: attachmentIds } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
       }),
-    onSuccess: (run, { generation, fileScope }) => {
+    onSuccess: (run, { generation, fileScope, retryFrom }) => {
       const stopRequested = stopAfterCreateRef.current === generation;
       if (stopRequested) stopAfterCreateRef.current = null;
       if (generation !== viewGenerationRef.current) {
@@ -430,7 +479,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         queryClient.setQueryData<ThreadData>(["thread", createdThreadId], (current) => ({
           thread_id: createdThreadId,
           agent_id: current?.agent_id ?? run.agent_id,
-          runs: [...(current?.runs ?? []).filter((item) => item.id !== run.id), run],
+          runs: [
+            ...turnsBeforeRetry(current?.runs ?? [], retryFrom?.turnId, runIdOf).filter((item) => item.id !== run.id),
+            run,
+          ],
+          branches: current?.branches,
           // 送り直しで外した資料は、取り直しを待たずに入力欄の上の案内へ出す（#6057）。
           excluded_documents: [
             ...(current?.excluded_documents ?? []),
@@ -442,12 +495,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         setThreadId(createdThreadId);
       }
       setPending(null);
+      setPendingRetry(null);
       rememberSentRun(run.id);
       void queryClient.invalidateQueries({ queryKey: ["thread", run.thread_id] });
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
       if (stopRequested) cancel.mutate(run.id);
     },
-    onError: (error, { generation, goal, clarificationCancel, attachmentIds }) => {
+    onError: (error, { generation, goal, clarificationCancel, attachmentIds, retryFrom }) => {
       if (stopAfterCreateRef.current === generation) stopAfterCreateRef.current = null;
       // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
       void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
@@ -457,7 +511,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       // messaging.md §11.3。#5191）。
       if (isGuardrailBlockedError(error)) {
         if (!clarificationCancel) {
-          setDraft((current) => (current.trim() ? current : goal));
+          if (retryFrom) retry.resume(retryFrom, goal);
+          else setDraft((current) => (current.trim() ? current : goal));
           attachments.putBack(pendingAttachments.items.filter((item) => attachmentIds?.includes(item.attachmentId ?? "")));
         }
         setPending((current) => (current ? withOptimisticChatStatus(current, "blocked") : current));
@@ -467,6 +522,51 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       setPending((current) => (current ? withOptimisticChatStatus(current, "failed") : current));
     },
   });
+
+  /** 質問（`runId`）を通る分岐を出す。持ち主が切り替えたときは、会話で最後に使った分岐として残す（#7236）。 */
+  const branchSwitch = useMutation({
+    mutationFn: ({ threadId: id, runId, save }: { threadId: string; runId: string; save: boolean }) =>
+      save ? agentApi.selectThreadBranch(id, runId) : agentApi.getThread(id, { runId }),
+    onSuccess: async (data, { threadId: id, runId, save }) => {
+      // 前の分岐の取り直しの応答で、切り替えた表示を戻さない。
+      await queryClient.cancelQueries({ queryKey: ["thread", id] });
+      queryClient.setQueryData<ThreadData>(["thread", id], data);
+      if (save) focusChatBranchSwitch(runId);
+    },
+  });
+  function switchBranch(runId: string) {
+    if (!threadId || branchSwitch.isPending) return;
+    // 会話の切り替えと同じ扱い（作成中の回答は、サーバー側で最後まで作る）。
+    leaveThread();
+    branchSwitch.mutate({ threadId, runId, save: !readOnlyThread });
+  }
+  // 実行の詳細から開いた質問が、今の分岐に無ければ、その質問の分岐を出す。
+  const openedLinkRef = useRef<typeof linkedRun>(null);
+  const showBranch = branchSwitch.mutate;
+  useEffect(() => {
+    if (!linkedRun || openedLinkRef.current === linkedRun) return;
+    if (threadId !== linkedRun.threadId || thread.data?.thread_id !== threadId) return;
+    openedLinkRef.current = linkedRun;
+    if (thread.data.runs.some((run) => run.id === linkedRun.runId)) return;
+    showBranch({ ...linkedRun, save: false });
+  }, [linkedRun, threadId, thread.data, showBranch]);
+
+  /** 次に送る質問を付ける所（編集した質問の前か、画面に出している最後の Run の後。#7236）。 */
+  function branchPoint(edit: ChatQuestionEdit | null) {
+    return edit
+      ? { parentRunId: edit.parentId ?? "root", retryFrom: edit }
+      : { parentRunId: threadRuns.at(-1)?.id };
+  }
+
+  function editQuestion(run: RunState, index: number) {
+    retry.start({
+      turnId: run.id,
+      parentId: runs[index - 1]?.id ?? null,
+      question: run.goal,
+      attachments: run.attachments,
+      modelId: run.metadata.chat_model_id as string | undefined,
+    });
+  }
 
   const decide = useMutation({
     mutationFn: ({ approval, approved }: { approval: ApprovalRequest; approved: boolean }) =>
@@ -545,14 +645,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       }
       replaceRun(updated);
       setPending(createOptimisticChatMessage(run.goal));
+      setPendingRetry(null);
       autoScroll.scrollToLatest();
       cancel.reset();
-      send.mutate({ goal: run.goal, generation });
+      send.mutate({ goal: run.goal, generation, ...branchPoint(null) });
     },
   });
 
   function reaskAsSelf(run: RunState) {
-    if (reask.isPending || send.isPending || prerequisitesLoading || threadFailed || tryBlocked) return;
+    if (reask.isPending || send.isPending || branchSwitch.isPending || retry.edit || prerequisitesLoading || threadFailed || tryBlocked) return;
     reask.mutate({ run, generation: viewGenerationRef.current });
   }
 
@@ -562,7 +663,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     action: ConfirmationAction,
     answers?: ConfirmationAnswer[]
   ) {
-    if (decideConfirmation.isPending || send.isPending) return;
+    if (decideConfirmation.isPending || send.isPending || branchSwitch.isPending) return;
     decideConfirmation.mutate({ run, confirmation, action, answers, generation: viewGenerationRef.current });
   }
 
@@ -579,19 +680,30 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       send.isPending ||
       prerequisitesLoading ||
       threadFailed ||
+      branchSwitch.isPending ||
       attachments.uploading
     )
       return;
+    // 送れなかったやり直しの後に書いた質問は、やり直しと同じ所に付ける（元の続きを戻さない。#7236）。
+    const failed = pending && pendingRetry?.conversationId === threadId ? pendingRetry : null;
+    const edit = retry.edit ?? failed;
     // 送った質問はすぐ会話の欄に出し、入力欄を空にする。回答の作成中も次の質問を書ける（#907）。
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。
     const sentAttachments = attachments.take();
     setPendingAttachments(sentAttachments);
     setPending(createOptimisticChatMessage(goal));
+    setPendingRetry(edit);
     setDraft("");
+    retry.sent();
     // 送った質問は会話の欄の末尾に出す。上を読んでいても末尾へ戻る（messaging.md §11.1）。
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, generation: viewGenerationRef.current, attachmentIds: sentAttachments.ids });
+    send.mutate({
+      goal,
+      generation: viewGenerationRef.current,
+      attachmentIds: sentAttachments.ids,
+      ...branchPoint(edit),
+    });
   }
 
   /**
@@ -600,16 +712,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
    */
   function cancelClarification(kind: ClarificationKind) {
     const goal = t(`chat.clarificationCancel.${kind}`);
-    if (!selectedAgentId || tryBlocked || running || waitingApproval || send.isPending || prerequisitesLoading || threadFailed) return;
+    if (!selectedAgentId || resendBlocked || prerequisitesLoading || threadFailed) return;
     setPending(createOptimisticChatMessage(goal));
+    setPendingRetry(null);
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, generation: viewGenerationRef.current, clarificationCancel: kind });
+    send.mutate({ goal, generation: viewGenerationRef.current, clarificationCancel: kind, ...branchPoint(null) });
   }
 
   /** 送れなかった質問を、そのままもう一度送る（#907）。資料を選んで送り直した質問は、同じ範囲で送る。 */
   function resend() {
-    if (!pending || !selectedAgentId || tryBlocked || running || waitingApproval || send.isPending) return;
+    if (!pending || !selectedAgentId || resendBlocked) return;
     setPending(withOptimisticChatStatus(pending, "sending"));
     cancel.reset();
     const scoped = pendingScopeRef.current?.localId === pending.localId ? pendingScopeRef.current.scope : undefined;
@@ -617,6 +730,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       goal: pending.content,
       generation: viewGenerationRef.current,
       ...(scoped ? { fileScope: scoped } : { attachmentIds: pendingAttachments.ids }),
+      ...branchPoint(pendingRetry),
     });
   }
 
@@ -639,15 +753,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const message = createOptimisticChatMessage(goal);
     pendingScopeRef.current = { localId: message.localId, scope };
     setPending(message);
+    setPendingRetry(null);
+    // 編集の途中でも、画面に出している会話の末尾に、編集の前のモデルで足す（D-6053・#7236）。
+    const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
+    retry.close();
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, generation: viewGenerationRef.current, fileScope: scope });
+    send.mutate({ goal, modelId, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
   async function restoreExcluded(documentIds: string[]) {
     if (!threadId) return [];
-    const remaining = await agentApi.restoreThreadDocuments(threadId, documentIds);
+    const remaining = await agentApi.restoreThreadDocuments(threadId, documentIds, threadRuns.at(-1)?.id);
     queryClient.setQueryData<ThreadData>(["thread", threadId], (current) =>
       current ? { ...current, excluded_documents: remaining } : current,
     );
@@ -663,16 +781,24 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     if (stoppableRun) cancel.mutate(stoppableRun.id);
   }
 
-  function startNewThread() {
+  /** 開いている会話（分岐）を離れる。前の会話の応答・失敗・編集を、移った先に持ち越さない。 */
+  function leaveThread() {
     viewGenerationRef.current += 1;
-    setThreadId(null);
+    retry.leave();
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     setPending(null);
+    setPendingRetry(null);
     send.reset();
     cancel.reset();
     decideConfirmation.reset();
     reask.reset();
     decide.reset();
+    branchSwitch.reset();
+  }
+
+  function startNewThread() {
+    leaveThread();
+    setThreadId(null);
     // 新しい会話はすぐ書き始められるよう、入力欄へフォーカスする（RAG と同じ）。
     requestAnimationFrame(() => composerRef.current?.focus());
   }
@@ -680,15 +806,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   function openThread(item: ThreadSummary) {
     // lg 未満のシートは、会話を選んだら閉じる（SideSheet が開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
-    viewGenerationRef.current += 1;
+    leaveThread();
+    // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
+    queryClient.removeQueries({ queryKey: ["thread", item.thread_id], type: "inactive" });
     setThreadId(item.thread_id);
-    setModelChoice(NO_CHAT_MODEL_CHOICE);
-    setPending(null);
-    send.reset();
-    cancel.reset();
-    decideConfirmation.reset();
-    reask.reset();
-    decide.reset();
   }
 
   // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
@@ -788,7 +909,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const readOnlyThread =
     conversationAgentUnavailable ||
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
-  const composerBlocked = running || waitingApproval || tryBlocked;
+  // 分岐の切り替えの間は送らない（切り替える前の分岐に付けない。#7236）。
+  const composerBlocked = running || waitingApproval || tryBlocked || branchSwitch.isPending;
+  // 編集中は入力欄のモデルが編集する質問のものなので、再送信・確認の取り消し・質問し直しで送らない（#7236）。
+  const resendBlocked = composerBlocked || send.isPending || retry.edit !== null;
   const fileScope: FileScopeActions = {
     excluded: excludedDocuments,
     resend: resendWithScope,
@@ -833,14 +957,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                   description: agent.description || undefined,
                 }))}
                 onValueChange={(value) => {
-                  viewGenerationRef.current += 1;
+                  leaveThread();
                   setAgentId(value);
                   setThreadId(null);
-                  setModelChoice(NO_CHAT_MODEL_CHOICE);
-                  setPending(null);
-                  send.reset();
-                  decideConfirmation.reset();
-                  decide.reset();
                 }}
                 width="full"
               />
@@ -935,9 +1054,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 送信の前に入力欄の上で示す（業務 Agent の一覧の unavailable_skill_ids。#5412）。
                 notices={
                   <>
-                  {/* 会話で外している資料（#6057）。新しく打つ質問にも使わないので、送る前に分かる場所に出す。 */}
+                  <CombinedBanner items={[retry.notice]} />
+                  {/* 会話で外している資料（#6057）。新しく打つ質問にも使わないので、送る前に分かる場所に出す。
+                      編集している間は、編集する質問より後で外した資料を出さない（送ると、その分岐の値が出る。#7236）。 */}
                   <ExcludedSources
-                    items={excludedDocuments.map((item) => ({ id: item.document_id, name: item.file_name }))}
+                    items={(retry.edit ? [] : excludedDocuments).map((item) => ({ id: item.document_id, name: item.file_name }))}
                     labels={{
                       notice: t("fileReview.excludedNotice", { count: excludedDocuments.length }),
                       open: t("fileReview.excludedOpen"),
@@ -1021,14 +1142,40 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             <RunChatTurn
               key={run.id}
               run={run}
+              questionActions={
+                <ChatQuestionActions
+                  turnId={run.id}
+                  // 確認への答え・確認の取り消しの文は質問ではないので、編集しない。
+                  onEdit={
+                    readOnlyThread || !capabilities.operateRuns || responseRecord(run) || cancelledClarificationKinds(run).length
+                      ? undefined
+                      : () => editQuestion(run, index)
+                  }
+                  editDisabled={composerBlocked || send.isPending || threadLoading || threadFailed}
+                  previousId={thread.data?.branches?.[run.id]?.previous_run_id}
+                  nextId={thread.data?.branches?.[run.id]?.next_run_id}
+                  onSwitch={switchBranch}
+                  switchDisabled={branchSwitch.isPending}
+                  error={
+                    branchSwitch.error &&
+                    [
+                      thread.data?.branches?.[run.id]?.previous_run_id,
+                      thread.data?.branches?.[run.id]?.next_run_id,
+                    ].includes(branchSwitch.variables?.runId) ? (
+                      <ApiErrorBanner error={branchSwitch.error} fallback={t("chat.loadFailed")} />
+                    ) : null
+                  }
+                />
+              }
               // 取り消しの操作は、利用者の答えを待っている最後の回答だけに出す（送信中・実行中は押せない）。
               latest={index === runs.length - 1 && !pending}
               // 閲覧だけの会話（#3244）では、確認への回答・確認の取り消しの操作・評価を出さない。
               readOnly={readOnlyThread}
-              cancelDisabled={composerBlocked || send.isPending || threadLoading || threadFailed}
+              cancelDisabled={resendBlocked || threadLoading || threadFailed}
               onCancelClarification={cancelClarification}
               confirmationDisabled={
                 send.isPending ||
+                branchSwitch.isPending ||
                 threadLoading ||
                 threadFailed ||
                 // Agent 自身の確認への答えは Run の利用者の権限で再開するので、自分の会話でも、ほかの利用者
@@ -1063,7 +1210,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               }
               onReask={capabilities.operateRuns && !readOnlyThread ? () => reaskAsSelf(run) : undefined}
               reaskBusy={reask.isPending && reask.variables?.run.id === run.id}
-              reaskDisabled={reask.isPending || send.isPending || threadLoading || threadFailed}
+              reaskDisabled={
+                reask.isPending ||
+                send.isPending ||
+                branchSwitch.isPending ||
+                retry.edit !== null ||
+                threadLoading ||
+                threadFailed
+              }
               reaskError={reask.variables?.run.id === run.id ? reask.error : null}
               // 評価は会話の持ち主が付け、評価した人を残す（#774。system_admin も他の利用者の回答には付けない。#3244）。
               canRate={capabilities.operateRuns && !readOnlyThread}
@@ -1090,7 +1244,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             attachments={pendingAttachments.items}
             // 予備の文は送信の失敗の文（Run の失敗の文は、Run が失敗したときだけに使う。#6214）。
             errorMessage={send.error ? apiErrorMessage(send.error, t("chat.sendFailedHint")) : null}
-            resendDisabled={composerBlocked || send.isPending}
+            resendDisabled={resendBlocked}
             onResend={resend}
           />
         ) : null}
@@ -1123,6 +1277,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
 function RunChatTurn({
   run,
+  questionActions,
   latest,
   readOnly,
   cancelDisabled,
@@ -1148,6 +1303,8 @@ function RunChatTurn({
   reaskError,
 }: {
   run: RunState;
+  /** 質問の下の操作（編集してやり直す・分岐の切り替え。#7236）。 */
+  questionActions: ReactNode;
   /** 持ち主以外（system_admin）が送った往復の、送った人の表示（翻訳済み。#1928）。 */
   sender?: string;
   /**
@@ -1279,6 +1436,7 @@ function RunChatTurn({
       userContent={
         response ? <ConfirmationRecordBubble record={response} testId={`chat-confirmation-record-${run.id}`} /> : undefined
       }
+      questionActions={questionActions}
       testId={`chat-turn-${run.id}`}
     >
       {/* 資料を選んで送り直した質問の資料の範囲（#6057）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
