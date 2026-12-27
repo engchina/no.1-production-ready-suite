@@ -6,7 +6,7 @@ import { AppShell } from "../src/components/app-shell/AppShell";
 import { PageBody, Section } from "../src/components/app-shell/PageBody";
 import { SidebarAccountFooter } from "../src/components/app-shell/Sidebar";
 import { nextMenuIndex, orderActions, PageHeader, splitCompactActions } from "../src/components/app-shell/PageHeader";
-import { StatusBadge } from "../src/components/data/status-badge";
+import { STATUS_COLUMN_WRAP_CLASS, StatusBadge } from "../src/components/data/status-badge";
 import { Button } from "../src/components/ui/button";
 import { RequiredBadge } from "../src/components/ui/required-badge";
 import { SelectField } from "../src/components/ui/select-field";
@@ -287,6 +287,13 @@ describe("Button", () => {
 });
 
 describe("StatusBadge", () => {
+  it("5 文字までのラベルだけに、折り返す列でも 1 行のままにする印を付ける（#7291）", () => {
+    const label = (text: string) => renderToStaticMarkup(<StatusBadge variant="success" label={text} />);
+    expect(label("解決できた")).toContain("data-status-short-label");
+    expect(label("抽出確認待ち")).not.toContain("data-status-short-label");
+    expect(STATUS_COLUMN_WRAP_CLASS).toContain("[data-status-short-label]");
+  });
+
   it("既定でバリアントのアイコンを付け、icon={false} で外せる", () => {
     expect(renderToStaticMarkup(<StatusBadge variant="success" label="完了" />)).toContain("lucide-circle-check");
     expect(renderToStaticMarkup(<StatusBadge variant="success" label="完了" icon={false} />)).not.toContain("<svg");
