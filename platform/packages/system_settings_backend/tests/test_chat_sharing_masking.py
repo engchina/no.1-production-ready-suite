@@ -77,7 +77,8 @@ def test_a_table_row_keeps_its_values() -> None:
     }
     assert {row: names.mask_row(row) for row in rows} == rows
     everyone = SourceNames.of(["新規程.pdf"], [])
-    assert everyone.mask_row("| 知らない資料.pdf | 10 |") == "| （権限の無い根拠） | 10 |"
+    for name in ("知らない資料.pdf", "1.pdf p.3", "新規程.pdf.xlsx"):
+        assert everyone.mask_row(f"| {name} | 10 |") == "| （権限の無い根拠） | 10 |"
 
 
 @pytest.mark.parametrize("heading", ["**次に行うこと**", "## 次に行うこと"])

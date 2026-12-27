@@ -16,12 +16,14 @@ from functools import cached_property
 WITHHELD_SOURCE = "（権限の無い根拠）"
 # 資料のファイルの名前だけ（スキーマ名の付いた表「APP.ITEMS」は含めない）。
 # RAG が受け付ける形式の全部を含むことは、RAG のテストで確かめる。
-# 名前の無い拡張子（「.pdf、.docx」）と、項目の番号（「1.CSV出力」）は、ファイルの名前としない。
+# 名前の無い拡張子（「.pdf、.docx」）は、ファイルの名前としない。
 _DOCUMENT_FILE = re.compile(
-    r"(?<!^)(?<![\s、・,(/「`])(?<!^\d)(?<!^\d\d)\.(?:pdf|doc[xm]?|xls[xm]?|ppt[xm]?|od[tsp]|rtf|md|markdown|txt|html?|csv|tsv|json|xml|eml|msg"
+    r"(?<!^)(?<![\s、・,(/「`])\.(?:pdf|doc[xm]?|xls[xm]?|ppt[xm]?|od[tsp]|rtf|md|markdown|txt|html?|csv|tsv|json|xml|eml|msg"
     r"|jpe?g|png|gif|webp|bmp|tiff?)(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
+# 項目の番号（「1.csv出力」の「1.」）。
+_NUMBER = re.compile(r"\d{1,2}\.(?=[a-z]+[^\W\da-z_])")
 _ITEM = re.compile(r"\s*(?:[・•]|(?:[-*+]|[0-9]+[.)])\s)")
 _HEADING = re.compile(r"\s*(?:#{1,6}\s.+|\*\*[^*]+\*\*[:：]?\s*)")
 
@@ -135,7 +137,11 @@ class SourceNames:
         return not self.withheld and not self._names_unknown_file(line)
 
     def _names_unknown_file(self, text: str) -> bool:
-        return _DOCUMENT_FILE.search(self._whole.sub(" ", _fold(text.strip())[0])) is not None
+        folded = _fold(text.strip())[0]
+        if number := _NUMBER.match(folded):
+            folded = folded[number.end() :]
+        # 知っている名前に続く拡張子（「規程.xlsx.pdf」）は別のファイルなので、空白にはしない。
+        return _DOCUMENT_FILE.search(self._whole.sub("\0", folded)) is not None
 
 
 def without_sections(text: str, titles: Collection[str]) -> str:

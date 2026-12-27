@@ -337,6 +337,37 @@ def test_table_rows_keep_their_values(world: _World, recorded: bool) -> None:
     assert shown() == "\n".join([table, *rows[:2], unknown])
 
 
+@pytest.mark.parametrize("everyone", [False, True])
+def test_only_a_note_that_names_a_file_is_removed_from_a_sentence(
+    world: _World, everyone: bool
+) -> None:
+    _with_evidence(world)
+    kept = "売上は 120 件（参考：前年は 100 件）です。"
+    answer = f"{kept}\n出典：記録の無い資料.xlsx（シート：一覧）"
+    world.run("run-2", "続きの質問", answer=answer, thread_parent_run_id="run-1")
+    world.share("run-2")
+    if everyone:
+        world.rag.unreadable_documents = set()
+    assert world.data()["runs"][-1]["artifacts"][0]["content"]["text"] == kept
+
+
+def test_a_source_line_with_a_place_note_is_removed_whole(world: _World) -> None:
+    _with_evidence(world)
+    line = "出典：見られない手引（章：2）"
+    run = world.run(
+        "run-2", "続きの質問", answer=f"5 件です。\n{line}", thread_parent_run_id="run-1"
+    )
+    evidence = {
+        "items": [_evidence(HIDDEN)],
+        "references": [{"quote": "合成の原文", "chunk_ids": [f"{HIDDEN}:c1"]}],
+        "passages": [{"text": line, "chunk_ids": [f"{HIDDEN}:c1"]}],
+        "citation_lines": [line],
+    }
+    run.artifacts.append(Artifact(name="回答の根拠", kind="answer_evidence", content=evidence))
+    world.share("run-2")
+    assert world.data()["runs"][-1]["artifacts"][0]["content"]["text"] == "5 件です。"
+
+
 def test_a_source_after_a_sentence_is_removed_alone(world: _World) -> None:
     _with_evidence(world)
     answer = (
