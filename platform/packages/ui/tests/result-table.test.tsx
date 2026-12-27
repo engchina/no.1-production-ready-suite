@@ -12,6 +12,7 @@ import {
   resultRowsToCsv,
   type ResultTableColumn,
 } from "../src/components/data/result-table";
+import { WithoutDownloads } from "../src/components/data/download-scope";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -147,6 +148,19 @@ describe("ResultTable", () => {
     expect($('[data-testid="result-table"]')).toBeNull();
     expect($('[data-testid="result-view-all"]')).toBeNull();
     expect($('[data-testid="result-csv"]')).toBeNull();
+  });
+
+  it("ダウンロードを出さない区画では、上と全件のシートの CSV を出さない（D-7303）", () => {
+    act(() =>
+      root.render(
+        <WithoutDownloads>
+          <ResultTable columns={columns} rows={rows(3)} testId="result" />
+        </WithoutDownloads>,
+      ),
+    );
+    act(() => $('[data-testid="result-view-all"]')!.click());
+    expect($('[data-testid="result-all-table"]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid$="csv"]')).toHaveLength(0);
   });
 
   it("「すべての行を見る」は広いシートでページを送り、CSV は取得したすべての行を渡す", () => {

@@ -39,7 +39,14 @@ world = personal.world  # 同じ fixture を使う
 _BODIES: dict[str, dict[str, Any]] = {
     "PATCH /api/chat/conversations/{conversation_id}": {"title": "変更後"},
     "POST /api/chat/conversations/{conversation_id}/messages/stream": {"content": "続き"},
+    "POST /api/chat-shares/{conversation_id}/users": {
+        "user_uuids": ["00000000-0000-4000-8000-000000000001"],
+        "turn_id": "合成",
+    },
+    "POST /api/chat-shares/{conversation_id}/refresh": {"turn_id": "合成"},
 }
+# 必須の query。会話のダウンロード（D-7302）は形式、共有の相手の候補（D-7303）は検索の語。
+_PARAMS = {"export": {"format": "docx"}, "candidates": {"keyword": "合成"}}
 
 
 def _rows(statement: str, **binds: Any) -> list[tuple[Any, ...]]:
@@ -134,6 +141,7 @@ def test_deleted_conversation_is_not_found_by_owner_and_admin(
                 ("message_id", question["message_id"]),
                 ("span_id", "a" * 16),
                 ("slot", "input"),
+                ("user_uuid", world.uuids["other"]),
             ):
                 path = path.replace(f"{{{name}}}", value)
             body = _BODIES.get(operation, {"message_id": question["message_id"]})
@@ -142,8 +150,7 @@ def test_deleted_conversation_is_not_found_by_owner_and_admin(
                 path,
                 headers=headers,
                 json=None if method == "GET" else body,
-                # 会話のダウンロード（D-7302）は形式が必須。
-                params={"format": "docx"} if path.endswith("/export") else None,
+                params=_PARAMS.get(path.rsplit("/", 1)[-1]),
             )
             assert response.status_code == 404, (who, operation, response.text)
         for params in ({}, {"search_answer_profile_id": world.profile}):
@@ -242,3 +249,54 @@ def test_message_is_not_added_when_the_conversation_is_deleted_meanwhile(
     with _system_access(), pytest.raises(KeyError):
         asyncio.run(OracleClient().append_message(message))
     assert _saved(conversation_id) == (1, 0)
+
+
+def test_deleting_a_shared_conversation_ends_the_sharing(world: World) -> None:
+    """D-7303: 選んだ人だけが共有した時点まで読め、削除すると共有も消える。"""
+    chat = _Chat(world)
+    _shown, _trace, answer = chat.ask(include_personal_documents=False)
+    conversation_id = chat.path.rsplit("/", 1)[1]
+    viewer, reader = world.uuids["other"], world.headers["other"]
+    share, shared = f"/api/chat-shares/{conversation_id}", f"/api/shared-chats/{conversation_id}"
+
+    def listed() -> list[str]:
+        rows = client.get("/api/shared-chats", headers=reader).json()["data"]["items"]
+        return [row["conversation_id"] for row in rows]
+
+    assert client.get(shared, headers=reader).status_code == 404
+    question = client.get(chat.path, headers=chat.headers).json()["data"]["messages"][0]
+    body = {"user_uuids": [viewer], "turn_id": question["message_id"]}
+    added = client.post(f"{share}/users", headers=chat.headers, json=body)
+    assert added.status_code == 200, added.text
+    chat.ask(include_personal_documents=False)
+
+    opened = client.get(shared, headers=reader)
+    assert opened.status_code == 200, opened.text
+    assert [item["message_id"] for item in opened.json()["data"]["messages"]] == [
+        question["message_id"],
+        answer,
+    ]
+    assert conversation_id in listed()
+    shares = world.auth.service.chat_shares
+    assert shares.get(conversation_id) is not None
+    # 共有された人に、もとの会話の API は開かない。
+    assert client.get(chat.path, headers=reader).status_code == 404
+
+    assert client.delete(chat.path, headers=chat.headers).status_code == 200
+    assert client.get(shared, headers=reader).status_code == 404
+    assert conversation_id not in listed()
+    assert shares.get(conversation_id) is None
+
+
+def test_a_conversation_with_personal_documents_cannot_be_shared(world: World) -> None:
+    """D-7303: 個人用の資料を使った会話は、別の分岐で使っただけでも共有できない。"""
+    chat = _Chat(world)
+    chat.ask()
+    chat.ask(include_personal_documents=False, parent_message_id="root")
+    question = client.get(chat.path, headers=chat.headers).json()["data"]["messages"][0]
+    refused = client.post(
+        f"/api/chat-shares/{chat.path.rsplit('/', 1)[1]}/users",
+        headers=chat.headers,
+        json={"user_uuids": [world.uuids["other"]], "turn_id": question["message_id"]},
+    )
+    assert refused.status_code == 409, refused.text

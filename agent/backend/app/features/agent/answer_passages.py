@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 
 from pr_backend_core.markdown import is_blank_text, normalize_heading_markup
 
@@ -150,6 +151,11 @@ _LABEL_HEADING = re.compile(r"(?P<title>[^。！？!?\n:：]{1,30})[:：]")
 # ラベルの「：」の直前の注記の括弧（「補足（資料の注記。同シート A1:A2）：」。#1455）。
 _LABEL_NOTE = re.compile(r"[（(](?P<note>[^（）()\n]{1,60})[）)](?=\s*[:：]\s*$)")
 
+# ラベルを付けた括弧（ファイルの名前の「規程(案).pdf」の括弧まで）。
+_LABELED_NOTE = re.compile(
+    rf"[（(]\s*{_v('citation_labels')}\s*[:：](?:[^（）()\n]|[（(][^（）()\n]*[）)])*[）)]"
+)
+_WORD = re.compile(r"\w")
 _CITATION_LABEL = re.compile(
     rf"[（(【〔\[]?\s*{_v('citation_labels')}\s*[:：]\s*(?P<rest>.+?)\s*[）)】〕\]]?",
     re.IGNORECASE,
@@ -893,6 +899,17 @@ def is_citation(text: str) -> bool:
     return _is_reference_only(value) or _is_document_location(value) or _is_document_section(value)
 
 
+def citation_notes(text: str) -> list[tuple[int, int]]:
+    """文の中の、出典のラベルを付けた括弧の範囲（「5 件（出典：規程.pdf p.3）。」）。
+
+    括弧の外も出典の段落（「出典：規程（章：2）」）・括弧だけの段落は、全体が出典なので含めない。
+    """
+    outside = _strip_bullet(_LABELED_NOTE.sub("", text))
+    if not _WORD.search(outside) or is_citation(outside):
+        return []
+    return [match.span() for match in _LABELED_NOTE.finditer(text)]
+
+
 def is_question(text: str) -> bool:
     """利用者への質問・情報を求める依頼の文か（主張や操作を抱き合わせた文は除く）。"""
     value = _strip_bullet(text)
@@ -1119,20 +1136,49 @@ def non_claim_passages(answer: str) -> dict[str, str]:
     """回答の中の、主張ではない段落（原文 → 判定）。
 
     同じ原文の段落が、ある場所では主張ではなく、別の場所では主張なら、主張として扱う（外すかどうかは
-    原文で決めるため）。節（「資料で確認できず除いた内容」・出典）は、次の見出しか、空行の後の箇条書きでは
-    ない行まで続く。表の見出しの行（区切りの行の直前の行）は表の形として扱う（#1317）。
+    原文で決めるため）。
     """
     kinds: dict[str, str] = {}
     claims: set[str] = set()
+    for text, kind, _heading in _sectioned_passages(answer):
+        if kind is None:
+            claims.add(text)
+        else:
+            kinds.setdefault(text, kind)
+    return {text: kind for text, kind in kinds.items() if text not in claims}
+
+
+def cited_titles(answer: str) -> set[str]:
+    """出典の節の中の、題に出典の括弧を添えた段落（「規程：申請の手順（出典：規程.pdf p.3）」）。
+
+    見出しに添えた括弧（「申請の手順（出典：規程.pdf p.3）」）の語だけでは、出典の節としない。
+    """
+    return {
+        text
+        for text, _kind, heading in _sectioned_passages(answer)
+        if _CITATION_SECTION.search(_LABELED_NOTE.sub("", heading))
+        and citation_notes(text)
+        and not _is_sentence(_LABELED_NOTE.sub("", text))
+    }
+
+
+def _sectioned_passages(answer: str) -> Iterator[tuple[str, str | None, str]]:
+    """回答の段落の原文・判定（主張なら None）・入っている出典の節の見出し（外は空）。
+
+    節（「資料で確認できず除いた内容」・出典）は、次の見出しか、空行の後の箇条書きではない行まで続く。
+    表の見出しの行（区切りの行の直前の行）は表の形として扱う（#1317）。
+    """
     headers = table_header_lines(answer)
     listed = list_heading_lines(answer)
     section: str | None = None
+    heading = ""
     options = False
     blank = False
+    kind: str | None
     for line in answer.split("\n"):
         if is_blank_text(line):
             if line.strip():
-                kinds[line.strip()] = KIND_HEADING
+                yield line.strip(), KIND_HEADING, ""
             # 質問と選択肢の間の空行では、選択肢の続きを切らない（#1322）。
             blank = True
             continue
@@ -1159,12 +1205,11 @@ def non_claim_passages(answer: str) -> dict[str, str]:
                 else:
                     section = None
                 options = title.endswith(("？", "?"))
-                kinds.setdefault(
-                    spans[0][2], KIND_UNVERIFIED if section == KIND_UNVERIFIED else KIND_HEADING
-                )
+                kind = KIND_UNVERIFIED if section == KIND_UNVERIFIED else KIND_HEADING
+                heading = title
+                yield spans[0][2], kind, ""
                 continue
         line_question = False
-        kind: str | None
         for _start, _end, text in spans:
             kind = KIND_TABLE if text in headers else passage_kind(text)
             if kind is None and options and _is_option(text):
@@ -1173,14 +1218,10 @@ def non_claim_passages(answer: str) -> dict[str, str]:
                 kind = KIND_UNVERIFIED
             if kind is None and section == KIND_CITATION and not _is_sentence(text):
                 kind = KIND_CITATION
-            if kind is None:
-                claims.add(text)
-            else:
-                kinds.setdefault(text, kind)
+            yield text, kind, heading if section == KIND_CITATION else ""
             line_question = kind == KIND_QUESTION
         # 質問の直後の箇条書き（空行を挟んでもよい）は選択肢として扱う。
         options = line_question or (options and bool(_BULLET.match(line.strip())))
-    return {text: kind for text, kind in kinds.items() if text not in claims}
 
 
 # 補足の節の見出しの語（「補足（資料の記載）」の注記の括弧は見出しの語から外れる。

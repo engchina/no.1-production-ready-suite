@@ -74,6 +74,8 @@ export interface ChatLayoutProps {
    * 閲覧だけの会話・書き出しの無い画面（業務 Agent の「試す」）では渡さない。
    */
   download?: ReactNode;
+  /** 会話の「共有」（`ChatShareButton`。「ダウンロード」の左。権限の無い人・閲覧だけの会話では渡さない。D-7303）。 */
+  share?: ReactNode;
   /** 上端の行の右端の「新しい会話」。 */
   newConversation: ChatLayoutNewConversation;
   /** 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153）。 */
@@ -103,7 +105,7 @@ export interface ChatLayoutProps {
  *
  * - 会話の履歴: lg 以上は会話の左に `<aside>`（開くと 20rem の列、閉じている間も描いて `aria-controls` の先を保つ）、
  *   lg 未満はモーダルの `SideSheet`（会話を選ぶ・Escape・scrim・閉じるボタンで閉じ、開閉ボタンへフォーカスを戻す）。
- * - 会話の領域: 上端の行（履歴の開閉・今の会話の名前・「ダウンロード」・「新しい会話」）、`role="log"` の会話の欄（中だけスクロール）、
+ * - 会話の領域: 上端の行（履歴の開閉・今の会話の名前・「共有」・「ダウンロード」・「新しい会話」）、`role="log"` の会話の欄（中だけスクロール）、
  *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem。入力欄が高いときだけ伸びる）にし、長い会話でページを伸ばさない。
  *   lg 以上は残りの高さ（`embedded` は lg 以上も 70dvh）。拡大・低いウィンドウでも最小 28rem を保ち、足りない分はページでスクロールする。
  * - 文言は翻訳済みを受け、業務の語彙を持たない。往復の表示・入力欄・履歴の中身は製品が渡す。
@@ -119,6 +121,7 @@ export function ChatLayout({
   targetSelector,
   conversationTitleLoading = false,
   download,
+  share,
   newConversation,
   historyToggleDisabled = false,
   logLabel,
@@ -205,8 +208,8 @@ export function ChatLayout({
           "flex min-h-[max(28rem,70dvh)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0"
         )}
       >
-        {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
-        <div className="@container/chat-toolbar flex shrink-0 items-center gap-2 border-b border-border px-3 py-2" data-chat-toolbar="">
+        {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
+        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-2 border-b border-border px-3 py-2", share && "flex-wrap")} data-chat-toolbar="">
           <Button
             ref={history.toggleRef}
             type="button"
@@ -231,18 +234,25 @@ export function ChatLayout({
             ) : null}
             {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          {download}
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            icon={MessageSquarePlus}
-            disabled={newConversation.disabled}
-            onClick={newConversation.onClick}
-          >
-            {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
-            <span className={download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
-          </Button>
+          {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
+          <div className={cn("flex items-center gap-2", share && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
+            {share}
+            {download}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              icon={MessageSquarePlus}
+              // 文言を読み上げだけにした幅で、名前をホバーとフォーカスで出す（buttons.md §9）。
+              aria-label={share || download ? newConversation.label : undefined}
+              tooltip={share || download ? newConversation.label : undefined}
+              disabled={newConversation.disabled}
+              onClick={newConversation.onClick}
+            >
+              {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
+              <span className={share ? "sr-only @3xl/chat-toolbar:not-sr-only" : download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
+            </Button>
+          </div>
         </div>
         {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
         {newConversation.result ? (

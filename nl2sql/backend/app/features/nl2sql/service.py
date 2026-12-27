@@ -10335,6 +10335,7 @@ class Nl2SqlService:
         return SqlChatSummary(
             id=job.conversation_id,
             title=job.chat_title or job.request.question[:120],
+            custom_title=job.chat_title or "",
             profile_id=job.request.profile_id or "default",
             created_at=job.created_at,
             actor_user_uuid=job.actor_user_uuid or "",
@@ -10355,6 +10356,27 @@ class Nl2SqlService:
         if not all_users and root.actor_user_uuid != actor:
             raise PermissionError("他の利用者の会話は参照できません。")
         return root
+
+    def existing_sql_chats(self, conversation_ids: Sequence[str]) -> set[str]:
+        """渡した会話のうち、今もあるもの（消した会話を除く。D-7303）。"""
+        repository = self._incremental_repository
+        if repository is None:
+            with self._lock:
+                roots = [self._jobs[item] for item in conversation_ids if item in self._jobs]
+        else:
+            documents: list[dict[str, Any]] = []
+            try:
+                for start in range(0, len(conversation_ids), 500):
+                    keys = [("jobs", item) for item in conversation_ids[start : start + 500]]
+                    documents += repository.get_documents(keys).values()
+            except Exception as exc:
+                self._raise_incremental_repository_failure(
+                    operation="chat_list",
+                    exc=exc,
+                    operation_error_code="chat_query_failed",
+                )
+            roots = [self._job_from_snapshot(document) for document in documents]
+        return {job.job_id for job in roots if job.is_chat_root and not job.chat_deleted}
 
     def rename_sql_chat(
         self, conversation_id: str, *, actor: str, title: str, all_users: bool = False

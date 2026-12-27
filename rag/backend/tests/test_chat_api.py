@@ -22,8 +22,8 @@ from app.api.routes import search as search_route
 from app.clients.oracle import (
     StoredConversation,
     StoredMessage,
-    _conversation_title_from_message,
     _oracle_conversation_where,
+    conversation_title_from_message,
 )
 from app.config import EnterpriseAiConfiguredModel, Settings, get_settings
 from app.main import app
@@ -233,7 +233,7 @@ class FakeChatOracle:
                     if item.role == "USER" and item.id != stored.id
                 ]
                 if not previous_users:
-                    conversation.title = _conversation_title_from_message(stored.content)
+                    conversation.title = conversation_title_from_message(stored.content)
             if stored.role == "USER":
                 conversation.active_message_id = stored.id
             conversation.message_count += 1
@@ -513,9 +513,9 @@ def test_rename_conversation_validates_and_updates_title(fake_oracle: FakeChatOr
 
 
 def test_conversation_title_normalizes_and_truncates_first_question() -> None:
-    assert _conversation_title_from_message(" \n\t ") is None
-    assert _conversation_title_from_message("  経費の\n\t上限は？  ") == "経費の 上限は？"
-    assert _conversation_title_from_message("あ" * 81) == f"{'あ' * 79}…"
+    assert conversation_title_from_message(" \n\t ") is None
+    assert conversation_title_from_message("  経費の\n\t上限は？  ") == "経費の 上限は？"
+    assert conversation_title_from_message("あ" * 81) == f"{'あ' * 79}…"
 
 
 def test_conversation_scope_adds_user_predicate_only_when_authenticated() -> None:

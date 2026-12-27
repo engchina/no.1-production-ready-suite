@@ -2,9 +2,11 @@ import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
+import { mockChatSharing, openReceivedChat, searchOnlyOwnChats, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import type { Page } from "@playwright/test";
 
+import { dbUser } from "./fixtures/auth";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
@@ -448,4 +450,107 @@ test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）"
   await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
   await expect(whole).toBeEnabled();
   await expectNoPageHorizontalOverflow(page);
+});
+
+const sharedRun = (id: string, goal: string, answer: string, values = {}) => ({
+  id,
+  goal,
+  agent_id: "default",
+  runtime_id: "builtin",
+  status: "completed",
+  steps: [],
+  events: [],
+  approvals: [],
+  pending_tool_calls: [],
+  artifacts: [{ id: `${id}-answer`, kind: "answer", name: "回答", content: { text: answer } }],
+  metadata: {},
+  thread_id: "shared-2",
+  created_at: MOCK_NOW,
+  updated_at: MOCK_NOW,
+  ...values,
+});
+const SHARED_ANSWER = "合成の結論です。\n\n<!-- chart:column -->\n| 項目 | 値 |\n| --- | --- |\n| 合成の項目 | 12 |\n| 別の項目 | 8 |";
+const SHARED_DETAIL = {
+  thread_id: "shared-2",
+  agent_id: "default",
+  owned: false,
+  excluded_documents: [],
+  branches: {},
+  runs: [
+    sharedRun("s-1", "共有された 1 つ目の質問", SHARED_ANSWER, { withheld_evidence_count: 1 }),
+    sharedRun("s-2", "共有された 2 つ目の質問", "回答を作れませんでした。"),
+  ],
+};
+
+test("自分の会話を選んだ人に共有し、取り消す（#7303）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  const sharing = await mockChatSharing(page, null);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await shareAndRevokeChat(page, expect);
+  // 画面に出ている最後の質問までを共有する。
+  const base = `/api/chat-shares/${THREAD_ID}`;
+  expect(sharing.requests.filter(({ call }) => !call.startsWith("GET"))).toEqual([
+    { call: `POST ${base}/users`, body: { user_uuids: ["user-a"], turn_id: "q-3" } },
+    { call: `POST ${base}/refresh`, body: { turn_id: "q-3" } },
+    { call: `DELETE ${base}/users/user-b` },
+  ]);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("検索欄は自分の会話のタブだけに出し、共有された会話を混ぜない（#7303）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  mockApi.state.chatHistoryDays = 90;
+  const query = "3 つ目";
+  const excerpt = "3 つ目の質問の説明です";
+  const searches = await mockChatHistorySearch(page, "/api/threads", {
+    [query]: [{ item: { thread_id: THREAD_ID, agent_id: "default", title: "1 つ目の質問", run_count: 3, last_status: "completed", created_at: MOCK_NOW, updated_at: MOCK_NOW, owned: true }, excerpt, itemId: "q-3" }],
+  });
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  await open();
+  await searchOnlyOwnChats(page, expect, { query, excerpt });
+  // 開いていた自分の会話に戻り、続きを質問できる。
+  await expect(turns(page)).toHaveCount(3);
+  await expect(composer(page)).toBeVisible();
+  // 共有された会話の一覧に検索語を送らない。
+  expect(searches.map((call) => call.query)).toEqual([query]);
+  expect(sharing.requests.every(({ call, body }) => call.startsWith("GET /api/shared-chats") && !body)).toBe(true);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("共有された会話は閲覧だけで、取り消された後は中身を出さない（#7303）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  mockApi.setCurrentUser(dbUser({ permissions: ["menu.chat", "agent.runs.operate"], allowed_agent_ids: ["default"] }));
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  // 「チャットの共有」の権限が無い人には、共有の操作を出さない。
+  await expect(page.getByTestId("chat-share-open")).toHaveCount(0);
+  await openReceivedChat(page, expect);
+  const shown = page.getByTestId("shared-chat-turn");
+  await expect(shown.nth(0)).toContainText("合成の結論です。");
+  await expect(shown.nth(0)).toContainText("権限");
+  // 回答の表とグラフは見えるが、全件の画面からも持ち出せない。
+  await expect(shown.nth(0).getByRole("figure").getByRole("img")).toBeVisible();
+  await shown.nth(0).getByRole("button", { name: "すべての行を見る" }).click();
+  // 狭い画面では、閉じた会話の履歴の dialog も残っている。
+  const sheet = page.locator("[role=dialog][data-state=open]");
+  await expect(sheet).toContainText("別の項目");
+  await expect(sheet.getByRole("button", { name: /ダウンロード/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
+  await expectNoPageHorizontalOverflow(page);
+
+  sharing.revoked = true;
+  await page.goto("/chat");
+  await expect(page.getByTestId("shared-chat-error")).toContainText("会話が見つかりません。");
+  await expect(shown).toHaveCount(0);
+  // 自分の会話へ戻ると、続きを質問できる。
+  const toggle = page.getByTestId("chat-history-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await page.getByTestId("chat-history").getByRole("tab", { name: "自分の会話" }).click();
+  await page.getByTestId("chat-history").getByText("1 つ目の質問", { exact: true }).click();
+  await expect(composer(page)).toBeVisible();
+  await expect(turns(page)).toHaveCount(3);
 });

@@ -78,6 +78,7 @@ from pr_system_settings.chat_attachments import (
 )
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import build_chat_model_router, ensure_chat_model_selectable
+from pr_system_settings.chat_sharing.service import forget_chat_share
 from pr_system_settings.database import build_database_router
 from pr_system_settings.database_status import (
     DatabaseSchemaProbeResult,
@@ -2624,6 +2625,7 @@ async def delete_thread(thread_id: str, request: Request) -> ApiResponse[None]:
         )
         # 会話の添付も消す（#2517。消せなくても期限で消える）。
         await run_in_threadpool(_delete_thread_attachments, thread_id)
+        await run_in_threadpool(forget_chat_share, get_security_service, thread_id)
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
     except ThreadBusyError as exc:
@@ -5429,18 +5431,21 @@ def _actor_policy(connection: object) -> ActorPolicy:
     principal = _request_principal(connection)
     if principal is None:
         return ActorPolicy(roles=set(), agent_ids=set())
-    agent_ids = (
-        None
-        if principal.allowed_agent_ids is None
-        # 持ち主の個人の業務 Agent は、ロールに割り当てなくても使える（#2523）。
-        else set(principal.allowed_agent_ids)
-        | runtime_repository.owned_agent_ids(principal.user_uuid)
-    )
     return ActorPolicy(
         roles=actor_roles_for_principal(principal),
-        agent_ids=agent_ids,
+        agent_ids=principal_agent_ids(principal),
         user_uuid=principal.user_uuid,
         can_build=principal.has_permission(AGENTS_BUILD),
+    )
+
+
+def principal_agent_ids(principal: Principal) -> set[str] | None:
+    """利用者が使える業務 Agent（None は制限なし）。"""
+    if principal.allowed_agent_ids is None:
+        return None
+    # 持ち主の個人の業務 Agent は、ロールに割り当てなくても使える（#2523）。
+    return set(principal.allowed_agent_ids) | runtime_repository.owned_agent_ids(
+        principal.user_uuid
     )
 
 

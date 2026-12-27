@@ -376,7 +376,11 @@ def check_contract(user_uuid: str | None) -> list[Check]:
         names = {tool.name for tool in listed}
         # 一覧に出さない内部のツールは Control Plane だけが呼ぶ（保存した根拠の確かめ直しと、
         # 資料を選び直す面の上限）。
-        internal = {"rag_readable_documents", "rag_file_review_limits"}
+        internal = {
+            "rag_readable_documents",
+            "rag_file_review_limits",
+            "rag_personal_document_usage",
+        }
         missing = sorted(_contract_tool_names(product) - names - internal)
         if missing:
             checks.append(

@@ -43,6 +43,7 @@ from pr_system_settings.auth.visibility import (
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import ensure_chat_model_selectable
+from pr_system_settings.chat_sharing.service import forget_chat_share
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from starlette.concurrency import run_in_threadpool
 
@@ -168,6 +169,7 @@ from app.schemas.chat import (
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search import RetrievedChunk, SearchRequest, SearchResponse
 from app.security.dependencies import current_principal
+from app.security.service import get_security_service
 from app.security.user_names import display_names_by_user_hash
 
 router = APIRouter()
@@ -814,6 +816,8 @@ async def delete_conversation(conversation_id: str) -> ApiResponse[None]:
     await get_chat_answer_run_service().cancel_conversation(conversation_id)
     # 会話の添付も消す（#2517。消せなくても期限で消える）。
     await run_in_threadpool(delete_conversation_attachments, conversation_id)
+    # 共有の印も消す（消せなくても、会話が無いので共有された人には見えない。D-7303）。
+    await run_in_threadpool(forget_chat_share, get_security_service, conversation_id)
     return ApiResponse(data=None)
 
 

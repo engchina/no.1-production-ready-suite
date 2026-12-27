@@ -49,6 +49,7 @@ from pr_system_settings.auth.visibility import (
 )
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import ensure_chat_model_selectable
+from pr_system_settings.chat_sharing.service import forget_chat_share
 from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
@@ -1117,6 +1118,7 @@ def delete_sql_chat(conversation_id: str, request: Request) -> ApiResponse[None]
         nl2sql_service.delete_sql_chat(conversation_id, actor=actor, all_users=all_users)
         # 会話の添付も消す（#2517。消せなくても期限で消える）。
         _delete_chat_attachments(conversation_id)
+        forget_chat_share(get_security_service, conversation_id)
     except PermissionError as exc:
         raise _chat_not_found() from exc
     except LookupError as exc:

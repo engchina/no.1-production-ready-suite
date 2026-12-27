@@ -1,15 +1,14 @@
 ---
 id: D-3244
-status: approved
+status: superseded
 decided: 2026-10-25
 issue: 3244
-guards:
-  - rag/backend/tests/test_chat_visibility.py
-  - nl2sql/backend/tests/test_nl2sql_ai_use_visibility.py
-  - agent/backend/tests/test_admin_operates_others.py
+guards: []
 ---
 
 # D-3244 system_admin が他の利用者の「AI 活用」のデータにできるのは閲覧と運用の操作だけ
+
+> この決定は [D-7303](./D-7303-share-chat-with-selected-people.md) に置き換えた（下の規則は D-7303 が全部引き継ぎ、会話の持ち主が選んだ人に閲覧専用で見せられるようにした）。
 
 ## 決定
 
@@ -30,8 +29,3 @@ system_admin が他の利用者の会話で実行すると、system_admin の権
 - 運用の操作は操作した人を記録し、持ち主を変えない。#3244 より前に入った発言・実行は消さない。
 - 見え方・操作の判定を製品ごとに書かず、`visibility` の関数を使う（`docs/agents/shared-features.md`）。
 
-## 守るテスト
-
-- `rag/backend/tests/test_chat_visibility.py`（D-3244）
-- `nl2sql/backend/tests/test_nl2sql_ai_use_visibility.py`（D-3244）
-- `agent/backend/tests/test_admin_operates_others.py`（D-3244）

@@ -2383,8 +2383,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # menu.question_templates（共通の変更は router が管理の権限を確かめる）。会話の検索（#7301）は、
     # それぞれの会話の一覧と同じ権限で本人の会話だけ。会話と回答のダウンロード（#7302）は、その
     # チャットを使う権限。
-    assert len(mounted) == 324
-    assert len(ROUTE_PERMISSIONS) == 311
+    assert len(mounted) == 331
+    assert len(ROUTE_PERMISSIONS) == 318
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",

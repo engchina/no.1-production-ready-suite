@@ -240,6 +240,10 @@
       "schema_version": 51,
       "selection_limit": 5
     },
+    "rag_personal_document_usage": {
+      "schema_version": 51,
+      "registered": false
+    },
     "rag_recommend_search_answer_profile": {
       "schema_version": 51,
       "recommended_profile_id": "bv-sales",

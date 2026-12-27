@@ -66,6 +66,7 @@ _DATABASE = "データベース"
 _TABLES = "システムテーブル"
 _APPEARANCE = "外観と証明書"
 _QUESTION_TEMPLATES = "質問テンプレート"
+_CHAT = "チャット"
 
 # 3 製品で同じ route（`pr_system_settings` の router）。
 COMMON_AUDIT_EVENTS: AuditEvents = {
@@ -86,6 +87,11 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ),
     ("GET", "/question-templates/{template_id}/export"): operation(
         _QUESTION_TEMPLATES, "テンプレートをダウンロード"
+    ),
+    ("POST", "/chat-shares/{conversation_id}/users"): operation(_CHAT, "会話を共有"),
+    ("POST", "/chat-shares/{conversation_id}/refresh"): operation(_CHAT, "会話の共有を更新"),
+    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): operation(
+        _CHAT, "会話の共有を取り消し"
     ),
     ("POST", "/auth/password/change"): operation(_ACCOUNT, "自分のパスワードを変更"),
     ("POST", "/account/api-keys"): operation(_ACCOUNT, "自分の API キーを発行"),

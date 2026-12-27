@@ -32,6 +32,8 @@ def test_unverified_section_titles_match_the_builtin_language_pack() -> None:
     titles = [pack.text("answer_labels", key) for key in ("gaps_section", "unverified_section", "deadline_section")]
 
     assert vocabulary["unverified_section_titles"] == [*titles, "回答に未反映の関連章節"]
+    # 読めなかった資料の名前を並べる節。Agent は共有した会話でこの節を出さない（D-7303）。
+    assert vocabulary["unread_section_titles"] == vocabulary["unverified_section_titles"][1:]
 
 
 def test_passage_ranges_locate_each_passage_in_the_answer() -> None:

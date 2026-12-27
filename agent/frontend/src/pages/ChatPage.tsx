@@ -47,7 +47,6 @@ import {
   ChatAnswer,
   ChatAnswerBody,
   ChatDownloadMenu,
-  DEFAULT_CHAT_ANSWER_BODY_LABELS,
   ChatGuardrailNotice,
   ChatPendingTurn,
   ChatTurn,
@@ -77,15 +76,22 @@ import {
   formatDisplayDateTime,
 } from "@production-ready/ui";
 
-import { QuestionTemplatePicker } from "@production-ready/system-settings";
-import { questionTemplatesApi } from "@/lib/security-api";
+import {
+  ChatHistoryTabs,
+  ChatShareButton,
+  isSharedChatRef,
+  QuestionTemplatePicker,
+  SharedChatContent,
+  sharedChatLayoutProps,
+  type SharedChatRef,
+} from "@production-ready/system-settings";
+import { chatSharingApi, questionTemplatesApi } from "@/lib/security-api";
 import {
   oldestCreated,
   ApiError,
   agentApi,
   type AgentProfile,
   type ApprovalRequest,
-  type Artifact,
   type ClarificationKind,
   type ConfirmationAction,
   type ConfirmationAnswer,
@@ -103,13 +109,14 @@ import {
   pendingClarificationKinds,
 } from "@/lib/answer-review";
 import { runAnswerEvidence } from "@/lib/answer-evidence";
-import { answerStructureTitles, structureAnswer, withoutFrameHeading } from "@/lib/answer-structure";
+import { answerStructureTitles, structureAnswer } from "@/lib/answer-structure";
 import { chatSubmitProgressSteps } from "@/lib/chat-progress";
 import { RagAnswerReview, hasRagAnswer, type FileScopeActions } from "@/components/chat/RagAnswerReview";
 import { AnswerFeedback } from "@/components/chat/AnswerFeedback";
 import { useAgentChatAttachments } from "@/components/chat/useAgentChatAttachments";
 import { AnswerEvidenceBlock, StructuredAnswer } from "@/components/chat/AnswerEvidenceView";
 import { RunFileArtifacts } from "@/components/chat/FileArtifacts";
+import { SharedThread } from "@/components/chat/SharedThread";
 import { AnswerReviewPanel } from "@/components/chat/AnswerReview";
 import { ClarificationCancelActions, ClarificationCancelNote } from "@/components/chat/ClarificationCancel";
 import { ConfirmationRecordBubble, PendingConfirmationCard } from "@/components/chat/RunConfirmation";
@@ -120,8 +127,8 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { processFailureLabels, runFailure } from "@/lib/process-failure";
-import { useCapabilities } from "@/lib/permissions";
-import { answerNoticeText, runFileArtifacts } from "@/lib/run-artifacts";
+import { CAPABILITY_PERMISSIONS, useCapabilities } from "@/lib/permissions";
+import { answerNoticeText, answerText, runFileArtifacts } from "@/lib/run-artifacts";
 import { TaskSteps } from "@/components/chat/TaskSteps";
 import { toolProgressTable } from "@/components/chat/ToolProgressTable";
 import { runProgressSteps } from "@/lib/run-history";
@@ -187,7 +194,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const queryClient = useQueryClient();
   const scope = tryTarget ? "agentTry" : "chat";
   const capabilities = useCapabilities();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   // 会話の履歴は既定で閉じ、チャットを全幅にする（RAG のチャットと同じ型。#664 / #889）。
   // lg 以上のインラインのパネルの開閉は作業状態に残す。lg 未満のモーダルの side sheet は残さない
   // （戻ったとき・再読込で画面を塞がない。workspace-state.md）。
@@ -205,6 +212,16 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     null,
     isNullableString
   );
+  // 開いている「共有された会話」（D-7303）。開いている間も、自分の会話の選択と入力は残す。
+  const [sharedRef, setSharedRef] = useWorkspaceState<typeof scope, SharedChatRef | null>(
+    scope,
+    "sharedChat",
+    null,
+    isSharedChatRef
+  );
+  const sharedChat = tryTarget ? null : sharedRef;
+  // 会話の履歴で「共有された会話」を見ているか。
+  const [receivedShown, setReceivedShown] = useState(false);
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
   const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
@@ -227,6 +244,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setAppliedLink(linkedThreadId);
     if (linkedAgentId) setAgentId(linkedAgentId);
     setThreadId(linkedThreadId);
+    setSharedRef(null);
     setLinkedRun(linkedRunId ? { threadId: linkedThreadId, runId: linkedRunId } : null);
   } else if (!linkedThreadId && appliedLink) {
     // URL から外した後は、次に同じ会話を開いたときにも選び直す。
@@ -411,6 +429,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     contentKey: `${lastRunId ?? ""}:${lastRunStatus ?? ""}:${runs.at(-1)?.steps.length ?? 0}:${pending?.localId ?? ""}:${pending?.status ?? ""}`,
     resetKey: `${selectedAgentId}:${threadId ?? ""}`,
     empty: runs.length === 0 && !pending,
+    enabled: !sharedChat,
   });
 
   // 評価を保存した Run を、会話の取り直しを待たずに差し替える（#774）。操作の応答の Run には見ている利用者から見た
@@ -803,6 +822,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   /** 開いている会話（分岐）を離れる。前の会話の応答・失敗・編集を、移った先に持ち越さない。 */
   function leaveThread() {
+    setSharedRef(null);
     viewGenerationRef.current += 1;
     retry.leave();
     setModelChoice(NO_CHAT_MODEL_CHOICE);
@@ -868,7 +888,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 会話の履歴に出す期間（最後の更新が直近 N 日。3 製品共通の文言。#2340）。
   const historyWindow = chatHistoryWindowLabels(threads.data?.history_days);
   // 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。
-  const historyContent = (
+  const ownHistory = (
     <ChatHistoryList
       items={(historyThreads.data?.items ?? []).map((item) => ({
         id: item.thread_id,
@@ -892,7 +912,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         disabled: !selectedAgentId,
       }}
       stale={historyThreads.isPlaceholderData}
-      currentId={currentThreadId}
+      currentId={sharedChat ? null : currentThreadId}
       onSelect={(item) => {
         const thread = historyThreads.data?.items.find((candidate) => candidate.thread_id === item.id);
         if (thread) openThread(thread);
@@ -940,6 +960,21 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           : undefined
       }
     />
+  );
+  // 「試す」の会話は共有しない（下書きの業務 Agent の会話）。
+  const historyContent = tryTarget ? ownHistory : (
+    <ChatHistoryTabs
+      api={chatSharingApi}
+      sharedChat={sharedChat}
+      onSelect={(chat) => {
+        setSharedRef(chat);
+        history.closeSheet();
+      }}
+      onReceivedShownChange={setReceivedShown}
+      seesAllUsers={user?.is_system_admin}
+    >
+      {ownHistory}
+    </ChatHistoryTabs>
   );
 
   // system_admin が他の利用者の会話を開いているときは閲覧だけ（#3244）。入力欄・確認への回答・評価・名前の変更を
@@ -1018,7 +1053,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         history={history}
         historyTitle={t("chat.threads.title")}
         historyCloseLabel={t("chat.threads.close")}
-        historyCaption={historySearch.query ? historyWindow?.searching : historyWindow?.caption}
+        historyCaption={historySearch.query && !receivedShown ? historyWindow?.searching : historyWindow?.caption}
         historyContent={historyContent}
         historyToggleDisabled={agentsLoading}
         label={t("chat.conversation")}
@@ -1032,6 +1067,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               scope="conversation"
               disabled={!currentThreadId || !lastRunId || stoppable || branchSwitch.isPending}
               onDownload={(format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format)}
+            />
+          )
+        }
+        share={
+          // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
+          readOnlyThread || tryTarget || !hasPermission(CAPABILITY_PERMISSIONS.chatShare) ? null : (
+            <ChatShareButton
+              api={chatSharingApi}
+              conversationId={currentThreadId}
+              turnId={lastRunId ?? null}
+              disabled={stoppable || branchSwitch.isPending}
             />
           )
         }
@@ -1165,7 +1211,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             )}
           </>
         }
+        {...(sharedChat ? sharedChatLayoutProps(sharedChat) : {})}
       >
+        {sharedChat ? (
+          <SharedChatContent<ThreadData> api={chatSharingApi} chat={sharedChat}>
+            {(data) => <SharedThread thread={data} />}
+          </SharedChatContent>
+        ) : (<>
         {threadLoading && !pending ? (
           // 会話の内容の読み込み中は文言と経過時間を出し、会話の形の Skeleton で寸法を予約する（3 製品で同じ。#1153）。
           <TimedLoadingState label={t("chat.loading")} testId="chat-thread-loading">
@@ -1307,6 +1359,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             onResend={resend}
           />
         ) : null}
+        </>)}
       </ChatLayout>
       </ChatAttachmentProvider>
     ) : null;
@@ -1841,16 +1894,6 @@ function PendingTurn({
 /** 確認の操作 → カードで処理中にするボタン。 */
 function clarificationBusyAction(action: ConfirmationAction): ClarificationBusyAction {
   return action === "answer" ? "confirm" : action;
-}
-
-function answerText(artifacts: Artifact[]): string | null {
-  for (const artifact of [...artifacts].reverse()) {
-    if (artifact.kind === "answer" && typeof artifact.content.text === "string") {
-      // 本文の先頭の「## 回答」は枠の見出し（ChatAnswerBody）と重なるので除く（#4061）。
-      return withoutFrameHeading(artifact.content.text, DEFAULT_CHAT_ANSWER_BODY_LABELS.heading);
-    }
-  }
-  return null;
 }
 
 /** 会話が消えた・読めなくなった失敗か（一時的な失敗ではなく、新しい会話に戻すもの）。 */

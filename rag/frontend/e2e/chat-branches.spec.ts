@@ -2,8 +2,10 @@ import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
+import { mockChatSharing, openReceivedChat, searchOnlyOwnChats, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
+import { expectChatToolbarActionsAdjacent } from "../../../platform/packages/ui/e2e/chat-toolbar-layout";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
-import { chooseCategories, expectNoPageOverflow, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
+import { chooseCategories, expectNoPageOverflow, mockAuthUser, mockCategories, mockLocalAuth, openChatHistory, selectSearchAnswerProfile } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
@@ -618,4 +620,131 @@ test("会話の欄が低くても、回答の「ダウンロード」のメニ�
   const menu = page.getByRole("menu", { name: "ダウンロード（この回答）" });
   await expect(menu).toBeInViewport({ ratio: 1 });
   await expect(menu).not.toHaveAttribute("data-floating-menu-constrained", "true");
+});
+
+const sharedMessage = (message_id: string, role: string, content: string, values = {}) => ({
+  conversation_id: "shared-2",
+  message_id,
+  role,
+  content,
+  citations: [],
+  guardrail_warnings: [],
+  status: "COMPLETE",
+  created_at: time,
+  ...values,
+});
+// 見られない資料 2 つの行を伏せた回答。表の出典の番号は、伏せた行も数えて根拠の行と結ぶ。
+const SHARED_ANSWER = [
+  "合成の結論です。",
+  "",
+  "| 項目 | 値 | 出典 |",
+  "| --- | --- | --- |",
+  "| 合成の項目 | 12 | [1][2][3] |",
+  "根拠：（権限の無い根拠 1）",
+  "根拠：（権限の無い根拠 2）",
+  "根拠：合成の手引き.pdf p.3",
+].join("\n");
+const SHARED_DETAIL = {
+  id: "shared-2",
+  search_answer_profile_id: "bv-1",
+  title: "共有された合成の会話",
+  status: "ACTIVE",
+  owned: false,
+  message_count: 4,
+  created_at: time,
+  updated_at: time,
+  excluded_documents: [],
+  messages: [
+    sharedMessage("s-1", "USER", "共有された 1 つ目の質問"),
+    sharedMessage("s-1-answer", "ASSISTANT", SHARED_ANSWER, {
+      reply_to_message_id: "s-1",
+      withheld_evidence_count: 2,
+      citations: [{ chunk_id: "d-1:0", document_id: "d-1", text: "見られる資料の抜粋です。", score: 0.9, file_name: "合成の手引き.pdf", metadata: { page_start: 3, answer_citation_lines: [3], answer_citation_provenance: "child" } }],
+    }),
+    sharedMessage("s-2", "USER", "共有された 2 つ目の質問"),
+    sharedMessage("s-2-answer", "ASSISTANT", "回答を作れませんでした。", { reply_to_message_id: "s-2", status: "ERROR" }),
+  ],
+};
+
+test("自分の会話を選んだ人に共有し、取り消す（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const sharing = await mockChatSharing(page, null);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  // 上端の行の幅が中くらいのときも、操作のボタンは 1 行にそろう（会話の履歴を開いた 1024px・768px）。
+  const size = page.viewportSize()!;
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width === 1024) await openChatHistory(page);
+    await expect(() => expectChatToolbarActionsAdjacent(page, expect)).toPass({ timeout: 5_000 });
+  }
+  await page.setViewportSize(size);
+  await shareAndRevokeChat(page, expect);
+  // 画面に出ている最後の質問までを共有する。
+  const base = "/api/chat-shares/conv-1";
+  expect(sharing.requests.filter(({ call }) => !call.startsWith("GET"))).toEqual([
+    { call: `POST ${base}/users`, body: { user_uuids: ["user-a"], turn_id: "q-3" } },
+    { call: `POST ${base}/refresh`, body: { turn_id: "q-3" } },
+    { call: `DELETE ${base}/users/user-b` },
+  ]);
+  await expectNoPageOverflow(page);
+});
+
+test("検索欄は自分の会話のタブだけに出し、共有された会話を混ぜない（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { conversation, open } = await setup(page);
+  const query = "3 つ目";
+  const excerpt = "3 つ目の質問の説明です";
+  const searches = await mockChatHistorySearch(page, "/api/chat/conversations", {
+    [query]: [{ item: conversation, excerpt, itemId: "q-3-answer" }],
+  });
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  await open();
+  await searchOnlyOwnChats(page, expect, { query, excerpt });
+  // 開いていた自分の会話に戻り、続きを質問できる。
+  await expect(turns(page)).toHaveCount(3);
+  await expect(composer(page)).toBeVisible();
+  // 共有された会話の一覧に検索語を送らない。
+  expect(searches.map((call) => call.query)).toEqual([query]);
+  expect(sharing.requests.every(({ call, body }) => call.startsWith("GET /api/shared-chats") && !body)).toBe(true);
+  await expectNoPageOverflow(page);
+});
+
+test("共有された会話は閲覧だけで、取り消された後は中身を出さない（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  await mockAuthUser(page, { permissions: ["menu.chat"], allowed_search_answer_profile_ids: ["bv-1"], allowed_knowledge_base_ids: ["kb-1"] });
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  // 「チャットの共有」の権限が無い人には、共有の操作を出さない。
+  await expect(page.getByTestId("chat-share-open")).toHaveCount(0);
+  await openReceivedChat(page, expect);
+  const shown = page.getByTestId("shared-chat-turn");
+  await expect(shown.nth(0)).toContainText("合成の結論です。");
+  await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
+  await expect(shown.nth(1)).not.toContainText("もう一度送信してください");
+  // 回答の表は見えるが、全件の画面からも持ち出せない。
+  await shown.nth(0).getByRole("button", { name: "すべての行を見る" }).click();
+  // 狭い画面では、閉じた会話の履歴の dialog も残っている。
+  const sheet = page.locator("[role=dialog][data-state=open]");
+  await expect(sheet).toContainText("合成の項目");
+  await expect(sheet.getByRole("button", { name: /ダウンロード/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  // 表の [3] は、伏せた行の後ろの資料を開く。
+  await shown.nth(0).getByRole("link", { name: /^\[3\]/ }).click();
+  await expect(sheet).toContainText("合成の手引き.pdf");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expectNoPageOverflow(page);
+
+  sharing.revoked = true;
+  await page.goto("/chat");
+  await expect(page.getByTestId("shared-chat-error")).toContainText("会話が見つかりません。");
+  await expect(shown).toHaveCount(0);
+  // 自分の会話へ戻ると、続きを質問できる。
+  await openChatHistory(page);
+  await page.getByTestId("chat-history").getByRole("tab", { name: "自分の会話" }).click();
+  await page.getByTestId("chat-history").getByText("合成の会話", { exact: true }).click();
+  await expect(composer(page)).toBeVisible();
+  await expect(turns(page)).toHaveCount(3);
 });

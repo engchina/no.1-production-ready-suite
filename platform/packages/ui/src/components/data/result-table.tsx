@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { ButtonLink, type ButtonLinkComponent } from "../ui/button-link";
 import { SideSheet } from "../ui/side-sheet";
 import { DataTable, type DataTableColumn } from "./data-table";
+import { useDownloadsAllowed } from "./download-scope";
 import { PagedDataTable } from "./paged-data-table";
 import { DEFAULT_PAGE_SIZE, DEFAULT_PAGINATION_LABELS, type PaginationRange } from "./pagination";
 import { isClampedOverflow } from "./row-title-button";
@@ -391,6 +392,7 @@ export function ResultTable({
   testId,
 }: ResultTableProps) {
   const labels = { ...DEFAULT_RESULT_TABLE_LABELS, ...labelOverrides };
+  const downloadsAllowed = useDownloadsAllowed();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pageSize, setPageSize] = useState<number>(
     pageSizeOptions.includes(DEFAULT_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : (pageSizeOptions[0] ?? DEFAULT_PAGE_SIZE),
@@ -422,7 +424,7 @@ export function ResultTable({
     onCsvDownloaded?.();
   };
   // 吹き出し・画面の中とシートの見出しの 2 か所に出すので、testid は場所ごとに分ける（#1178）。
-  const csvButton = (suffix: "csv" | "all-csv") => (
+  const csvButton = (suffix: "csv" | "all-csv") => downloadsAllowed ? (
     <Button
       type="button"
       variant="secondary"
@@ -433,7 +435,7 @@ export function ResultTable({
     >
       {labels.downloadCsv}
     </Button>
-  );
+  ) : null;
   const truncatedNotice = labels.truncatedNotice(
     typeof rowLimit === "number" ? labels.formatCount(rowLimit) : null
   );

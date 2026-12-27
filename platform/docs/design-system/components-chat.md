@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -275,6 +275,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `label` | `string` | — | 会話の領域（`<section>`）の名前 |
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
+| `share` | `ReactNode` | — | 「ダウンロード」の左に置く `ChatShareButton`（#7303）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない。渡すと、上端の行が狭いとき（`@md` 未満）は操作のボタンが 2 行目になる |
 | `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
@@ -292,7 +293,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | 履歴は既定で閉じ、lg 以上は開くと 20rem の列で会話の左に並べる。閉じている間も `<aside hidden>` を描く | 多くの利用者は履歴を使わないので会話に面積を渡す（#664）。開閉ボタンの `aria-controls` の先を常に保つ |
 | lg 未満はモーダルの `SideSheet`。開閉は作業状態に残さず、幅が lg を越えたら閉じる | 戻ったとき・再読込でモーダルが画面を塞がない（workspace-state.md）。広げたときにモーダルが残らない |
 | 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
-| 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「ダウンロード」・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の側に右寄せする。「ダウンロード」は行が 42rem、「新しい会話」は（「ダウンロード」と並ぶとき）28rem より狭いとアイコンだけにし、選択欄の幅を残す（#7302）。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
+| 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「共有」・「ダウンロード」・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の側に右寄せする。「共有」と「ダウンロード」は行が 48rem、「新しい会話」は「共有」と並ぶとき 48rem・「ダウンロード」だけと並ぶとき 28rem より狭いとアイコンだけにし（名前は Tooltip）、選択欄の幅を残す（#7302・#7303）。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
 - 単体テストは `packages/ui/tests/chat-layout.test.tsx`。
@@ -658,6 +659,48 @@ onError: (error) => {
 | 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
 
 - 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts`・`db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
+
+---
+
+## ChatShareButton / ChatHistoryTabs / SharedChatContent — **新規**（#7303）
+
+会話を選んだ人に閲覧専用で見せる「共有」と、共有された会話の一覧・閲覧（[D-7303](../../../docs/decisions/D-7303-share-chat-with-selected-people.md)）。API を呼ぶので `@production-ready/system-settings` に置く。
+
+```tsx
+<ChatLayout
+  share={canShare ? <ChatShareButton api={chatSharingApi} conversationId={id} turnId={lastTurnId} disabled={answering} /> : null}
+  historyContent={
+    <ChatHistoryTabs
+      api={chatSharingApi}
+      sharedChat={sharedChat}
+      onSelect={setSharedChat}
+      onReceivedShownChange={setReceivedShown}
+    >
+      <ChatHistoryList … />
+    </ChatHistoryTabs>
+  }
+  {...(sharedChat ? sharedChatLayoutProps(sharedChat) : {})}
+>
+  {sharedChat ? (
+    <SharedChatContent<Conversation> api={chatSharingApi} chat={sharedChat}>
+      {(conversation) => <SharedTurns conversation={conversation} />}
+    </SharedChatContent>
+  ) : …}
+</ChatLayout>
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 相手を選ぶのは右の `SideSheet`（`md`。スマートフォンでは全画面）の `SearchableMultiSelect`。2 文字以上で探す | 会話を見ながら選べる。全員の一覧は出さない |
+| 「共有する」と「共有を更新」は `useConfirm` で確かめる。「取り消す」は確かめない | 見せた内容は戻せないが、取り消しはもう一度共有すれば戻る |
+| `turnId` には、画面に出している分岐の最後の往復を渡す | 見せる範囲は、持ち主が画面で見ているものと同じにする |
+| 上端の行が狭いときはアイコンだけにする（`ChatDownloadMenu` と同じ） | 対象の選択欄の幅を変えない |
+| 会話の検索・絞り込みは「自分の会話」の中（`children`）に置く | 共有された会話を検索に混ぜない |
+| 検索中の期間の表示（「全期間」）は、「自分の会話」を見ている間だけ出す（`onReceivedShownChange`） | 共有された会話の一覧は、期間で絞ったままのため |
+| 回答の表・グラフの「ダウンロード」を出さない。`SharedChatContent` が `WithoutDownloads` で包み、`ResultTable`・Agent の `AnswerChart` が `useDownloadsAllowed()` で判定する | 閲覧だけの約束を、製品ごとに書かない。表・グラフに保存の操作を足すときも、同じ判定を使う |
+| 中身は cache に残さない（`gcTime: 0`） | 取り消された後に、前に読んだ中身を出さない |
+
+- 単体テストは `packages/system-settings/tests/chat-sharing.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts` の「#7303」（desktop と 375px）。
 
 ---
 

@@ -1,10 +1,10 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 1.3.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # アプリケーション認証・RBAC・Deep Data Security 運用ガイド
@@ -178,6 +178,7 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 | SQL 生成 | `/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`（回答前の確認の入口。業務プロファイルの推薦の確定） | 本人が作った推薦だけ（他人・作成者の無い推薦・不明の id は 404） | 確定できるのは本人が作った推薦だけ。他の利用者・作成者の無い推薦は 403（内容を足す操作。#3244・#6206） |
 | DB 管理チャット | `/nl2sql/db-admin-chat/*` | 本人の会話（他人は 404） | 全員の会話を見て（会話・ターンの処理の経過）、削除できる。続きの質問（`/generate`）・実行（`/execute`）・SQL の置き換え（`PUT .../plan`）・エラーの分析（`.../analyze-error`）・名前の変更は本人の会話だけで、他の利用者の会話は 403（#3244） |
 | 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行と、本人の会話で他の人（system_admin）が実行した行（#1954）。SQL 生成・SQL 直接実行など会話の無い実行は実行した人だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
+| チャットの共有（3 製品共通） | `/chat-shares/{id}*`・`/shared-chats*`（#7303） | 共有するのは `nl2sql.chat.share` を持つ人の、本人の会話だけ（他人は 404）。共有された人は `GET /shared-chats/{id}` で質問・SQL・説明だけを見る（結果の行・経過は無い） | 本人の会話だけ。他の利用者の会話は 403 |
 | 質問テンプレート（3 製品共通） | `/question-templates*`（#7273） | 「共通」の全部と、本人の「個人」（他人は 404）。「共通」の変更は `nl2sql.question_templates.manage` | 全員の「個人」を見て、削除できる。変更は 403 |
 | SQL 直接実行・SQL から質問 | `POST /nl2sql/execute`・`/reverse*` | 保存しない（利用者のデータを返さない） | 同じ |
 
