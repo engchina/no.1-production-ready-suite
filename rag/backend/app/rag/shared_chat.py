@@ -141,10 +141,9 @@ def _masked_sources(
 ) -> str:
     """見られない資料の名前を、本文の根拠の行から伏せる。
 
-    根拠との対応が無い行（続きの質問の回答など）は、会話で見られる資料の名前だけを書いた行を残し、
-    ほかは、どの資料か確かめられないので伏せる。行の数は変えない（引用は「本文の何番目の根拠の行か」
-    で行と結び付く）。画面は根拠の行を文字の重複なしに数えて表の出典の番号と結ぶので、伏せた行も、
-    元が同じ行だけを同じ文字にする。
+    根拠との対応が無い行（続きの質問の回答など）は、``SourceNames`` の規則で残すか決める。行の数は
+    変えない（引用は「本文の何番目の根拠の行か」で行と結び付く）。画面は根拠の行を文字の重複なしに
+    数えて表の出典の番号と結ぶので、伏せた行も、元が同じ行だけを同じ文字にする。
     """
     lines = text.split("\n")
     sources = [index for index, line in enumerate(lines) if line.strip().startswith(prefix)]
@@ -152,7 +151,7 @@ def _masked_sources(
         lines[index].strip()
         for number, index in enumerate(sources, start=1)
         if number not in withheld
-        and (number in readable or names.cites_only_readable(lines[index].strip()))
+        and (number in readable or names.keeps_unrecorded_source(lines[index].strip()))
     }
     hidden: dict[str, int] = {}
     for index in sources:

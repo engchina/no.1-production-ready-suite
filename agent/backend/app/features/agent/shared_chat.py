@@ -99,7 +99,7 @@ def shared_source_names(
     ]
     return SourceNames.of(
         (item.get("file_name") for item in items if not _hidden(item, unreadable)),
-        (item.get("file_name") for item in items),
+        (item.get("file_name") for item in items if _hidden(item, unreadable)),
     )
 
 
@@ -183,7 +183,7 @@ def _without_hidden_sources(
     """見られない資料の名前を、本文から除く。
 
     出典の行は、見られる根拠だけに結び付いた行を残す。根拠の記録の無い行（道具を使わない続きの質問の
-    回答など）は、会話で見られる資料の名前だけを書いた行を残し、ほかは除く。読めなかった資料・章節の
+    回答など）は、`SourceNames` の規則で残すか決める。読めなかった資料・章節の
     名前を並べる節（Agent が足す節と、そのまま出した RAG の回答の節）は、節ごと除く。
     """
     text = without_sections(text, {UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]})
@@ -200,7 +200,7 @@ def _without_hidden_sources(
         if line not in sources:
             return True
         chunks = bound.get(line)
-        return not chunks & hidden_chunks if chunks else names.cites_only_readable(line)
+        return not chunks & hidden_chunks if chunks else names.keeps_unrecorded_source(line)
 
     return names.mask("\n".join(line for line in text.split("\n") if shown(line.strip())))
 

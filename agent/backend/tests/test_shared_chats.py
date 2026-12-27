@@ -272,12 +272,11 @@ def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _Worl
     world.share("run-2")
     shared = world.data()["runs"][-1]
     assert shared["withheld_evidence_count"] == 0
-    assert shared["artifacts"][0]["content"]["text"] == (
-        f"（権限の無い根拠） のとおり。\n根拠：{READABLE}.pdf p.3"
-    )
+    assert shared["artifacts"][0]["content"]["text"] == "（権限の無い根拠） のとおり。"
+    # 会話の資料を全部見られる人には残す（会話の根拠に無いファイルの行だけを除く）。
     world.rag.unreadable_documents = set()
     text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
-    assert f"根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3" in text
+    assert text == (f"{HIDDEN}.pdf のとおり。\n根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3")
 
 
 def test_lines_that_are_not_document_sources_stay(world: _World) -> None:

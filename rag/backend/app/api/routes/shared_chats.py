@@ -118,7 +118,12 @@ async def get_shared_chat(
     }
     names = SourceNames.of(
         (item.file_name for items in shown.values() for item in items),
-        (item.file_name for items in citations.values() for item in items),
+        (
+            item.file_name
+            for key, items in citations.items()
+            for item in items
+            if item not in shown[key]
+        ),
     )
     return ApiResponse(
         data=ConversationDetail(

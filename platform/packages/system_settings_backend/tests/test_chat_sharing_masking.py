@@ -6,52 +6,31 @@ import pytest
 
 from pr_system_settings.chat_sharing.masking import SourceNames, without_sections
 
-NAMES = SourceNames.of(
-    ["新規程.pdf", "手引き.pdf", None],
-    ["新規程.pdf", "手引き.pdf", "規程.pdf", "旧手順書.markdown", ""],
-)
-
 
 def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
-    assert NAMES.mask("新規程.pdf と 規程.pdf") == "新規程.pdf と （権限の無い根拠）"
-    # 同じ名前の資料が 1 つでも見られれば、その名前は伏せない。
-    assert SourceNames.of(["A.pdf"], ["A.pdf", "A.pdf"]).mask("A.pdf") == "A.pdf"
+    names = SourceNames.of(["新規程.pdf", None], ["規程.pdf", ""])
+    assert names.mask("新規程.pdf と 規程.pdf") == "新規程.pdf と （権限の無い根拠）"
+    # 同じ名前の資料が見られれば、その名前は伏せない。
+    assert SourceNames.of(["A.pdf"], ["A.pdf"]).mask("A.pdf") == "A.pdf"
     assert SourceNames.of([], []).mask("A.pdf") == "A.pdf"
 
 
 @pytest.mark.parametrize(
-    ("line", "readable"),
+    ("line", "kept"),
     [
-        ("根拠：新規程.pdf p.3-5", True),
-        ("根拠：新規程.pdf シート「売上、費用」 A6:F6", True),
-        ("- 出典：新規程.pdf（第 2 章、p.3）", True),
-        ("根拠：新規程.pdf p.3、5", True),
-        ("根拠：新規程.pdf p.3、手引き.pdf 第 2 章、第 3 章", True),
-        ("根拠：新規程 p.3", True),
-        ("根拠：「新規程.pdf」 p.3", True),
-        ("（出典：新規程.pdf、p.3）", True),
-        ("出典：「新規程.pdf、第 2 章」", True),
-        ("根拠：（新規程.pdf、知らない資料）", False),
-        ("根拠：規程.pdf p.3", False),
-        ("根拠：旧手順書 p.3、手引き.pdf p.1", False),
-        ("根拠：新規程.pdf p.3・規程.pdf p.1", False),
-        ("根拠：新規程.pdf（知らない資料.docx）", False),
-        ("根拠：新規程.pdf（知らない資料.markdown）", False),
-        ("根拠：新規程.pdf（旧手順書）", False),
-        ("根拠：新規程.pdf、知らない資料", False),
-        ("根拠：知らない資料 p.3", False),
+        ("根拠：新規程.pdf p.3", True),
+        ("出典：受注の表（APP.ITEMS）", True),
+        ("根拠：知らない資料.pdf p.3", False),
+        ("根拠：新規程.pdf、知らない資料.docx", False),
     ],
 )
-def test_line_without_evidence_is_kept_only_for_readable_names(line: str, readable: bool) -> None:
-    assert NAMES.cites_only_readable(line) is readable
-
-
-@pytest.mark.parametrize("names", [[], ["新規程.pdf"]])
-def test_reader_of_every_document_keeps_other_sources(names: list[str]) -> None:
-    sources = SourceNames.of(names, names)
-    assert sources.cites_only_readable("出典：受注の表")
-    assert sources.cites_only_readable("出典：APP.ITEMS")
-    assert not sources.cites_only_readable("出典：知らない資料.pdf")
+def test_source_without_a_record_is_kept_only_for_a_reader_of_every_document(
+    line: str, kept: bool
+) -> None:
+    assert SourceNames.of(["新規程.pdf"], []).keeps_unrecorded_source(line) is kept
+    # 見られない資料が 1 つでもあれば残さない（名前が無い・見られる資料と同じ名前でも）。
+    for hidden in ("規程.pdf", "新規程.pdf", None):
+        assert not SourceNames.of(["新規程.pdf"], [hidden]).keeps_unrecorded_source(line)
 
 
 @pytest.mark.parametrize("heading", ["**次に行うこと**", "## 次に行うこと"])

@@ -232,8 +232,7 @@ def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _Worl
     # 続きの質問の回答は、前の往復の資料の名前を、根拠の記録なしで書くことがある。
     _add_answer(
         world,
-        "合成 B.pdf のとおり。\n根拠：合成 B.pdf p.5\n根拠：合成 A.pdf p.3\n根拠：合成 C.pdf p.1"
-        "\n根拠：合成 A.pdf p.3、合成 C",
+        "合成 B.pdf のとおり。\n根拠：合成 B.pdf p.5\n根拠：合成 A.pdf p.3\n根拠：合成 C.pdf p.1",
     )
     world.share("q4")
     world.oracle.unreadable_documents = {"B"}
@@ -242,13 +241,19 @@ def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _Worl
     assert answer["content"].split("\n") == [
         "（権限の無い根拠） のとおり。",
         "根拠：（権限の無い根拠 1）",
-        "根拠：合成 A.pdf p.3",
         "根拠：（権限の無い根拠 2）",
         "根拠：（権限の無い根拠 3）",
     ]
+    # 会話の資料を全部見られる人には残す（会話の根拠に無いファイルの行だけを伏せる）。
     world.oracle.unreadable_documents = set()
-    content = world.data()["messages"][-1]["content"]
-    assert content.startswith("合成 B.pdf のとおり。\n根拠：合成 B.pdf p.5\n根拠：合成 A.pdf p.3\n")
+    first = world.oracle.messages["conv-x"][1]
+    first.citations = [_citation("A", [1, 3]), _citation("B", [2, 3])]
+    assert world.data()["messages"][-1]["content"].split("\n") == [
+        "合成 B.pdf のとおり。",
+        "根拠：合成 B.pdf p.5",
+        "根拠：合成 A.pdf p.3",
+        "根拠：（権限の無い根拠 1）",
+    ]
 
 
 @pytest.mark.parametrize("label", ["unverified_section", "deadline_section", "legacy", "saved"])
@@ -269,7 +274,7 @@ def test_sections_that_list_unread_documents_are_not_shown(world: _World, label:
 @pytest.mark.parametrize("extension", sorted(ACCEPTED_UPLOAD_EXTENSIONS))
 def test_unknown_document_is_masked_for_every_accepted_format(extension: str) -> None:
     # 会話の資料を全部見られる人にも、根拠に無い資料のファイルの名前は出さない。
-    assert not SourceNames.of([], []).cites_only_readable(f"根拠：知らない資料{extension} p.1")
+    assert not SourceNames.of([], []).keeps_unrecorded_source(f"根拠：知らない資料{extension} p.1")
 
 
 def test_hidden_sources_keep_the_numbers_of_the_answer_table(world: _World) -> None:
