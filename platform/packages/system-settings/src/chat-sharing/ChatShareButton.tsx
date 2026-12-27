@@ -72,7 +72,7 @@ export function ChatShareButton({ api, conversationId, turnId, disabled = false 
         data-testid="chat-share-open"
         onClick={() => setOpenFor(conversationId)}
       >
-        <span className="sr-only @2xl/chat-toolbar:not-sr-only">{m.share}</span>
+        <span className="sr-only @3xl/chat-toolbar:not-sr-only">{m.share}</span>
       </Button>
       <SideSheet
         id={sheetId}

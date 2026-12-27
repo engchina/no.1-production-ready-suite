@@ -1,6 +1,6 @@
 /**
  * 対象選択・共有（#7303）・ダウンロード（#7302）・新しい会話が等間隔で隣り合うことを、製品の assertion で確認する。
- * 狭い幅（56rem 未満）では、「共有」から後ろのボタンを 2 行目に置く。
+ * 狭い幅（28rem 未満）では、「共有」から後ろのボタンを 2 行目に置く。
  */
 import type { EvaluatePage } from "./layout-checks";
 
@@ -24,7 +24,7 @@ export async function expectChatToolbarActionsAdjacent(page: EvaluatePage, expec
     const gap = parseFloat(getComputedStyle(toolbar).columnGap);
     const style = getComputedStyle(toolbar);
     const inner = toolbar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const narrow = inner < 56 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const narrow = inner < 28 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     const twoRows = boxes[0].bottom <= boxes[1].top;
     const row = twoRows ? boxes.slice(1) : boxes;
     return {

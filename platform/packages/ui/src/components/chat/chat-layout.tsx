@@ -224,15 +224,7 @@ export function ChatLayout({
             disabled={historyToggleDisabled}
             onClick={history.toggle}
           />
-          {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行では操作のボタンを 2 行目に分ける（#7303）。 */}
-          <div
-            className={cn(
-              "flex min-w-0 flex-1 flex-col gap-1",
-              share
-                ? "@4xl/chat-toolbar:flex-row @4xl/chat-toolbar:items-center @4xl/chat-toolbar:gap-3"
-                : "@2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3"
-            )}
-          >
+          <div className="flex min-w-0 flex-1 flex-col gap-1 @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3">
             {conversationTitle ? (
               <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-fg" title={conversationTitle} data-testid={ids.title}>
                 {conversationTitle}
@@ -240,9 +232,10 @@ export function ChatLayout({
             ) : conversationTitleLoading ? (
               <Skeleton className="h-4 w-40" />
             ) : null}
-            {targetSelector ? <div className={cn("min-w-0 flex-1", share ? "@4xl/chat-toolbar:ml-auto @4xl/chat-toolbar:max-w-[28rem]" : "@2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]")} data-chat-target-selector="">{targetSelector}</div> : null}
+            {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          <div className={cn("flex items-center gap-2", share && "basis-full justify-end @4xl/chat-toolbar:basis-auto")}>
+          {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
+          <div className={cn("flex items-center gap-2", share && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
             {share}
             {download}
             <Button
@@ -254,7 +247,7 @@ export function ChatLayout({
               onClick={newConversation.onClick}
             >
               {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
-              <span className={download || share ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
+              <span className={share ? "sr-only @3xl/chat-toolbar:not-sr-only" : download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
             </Button>
           </div>
         </div>
