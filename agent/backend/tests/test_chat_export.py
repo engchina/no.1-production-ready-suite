@@ -134,6 +134,18 @@ def test_uncited_sources_do_not_replace_a_hidden_citation(
     assert row["参照元"] == "権限の無い根拠 1 件"
 
 
+def test_uncited_evidence_is_not_a_source(
+    evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
+) -> None:
+    """どの資料も引用していない回答は、検索で渡しただけの資料を参照元にしない。"""
+    run = test_evidence_read_authz._seed_evidence_run(evidence_people)
+    for item in run.artifacts[2].content["items"]:
+        item["cited"] = False
+    headers = test_evidence_read_authz._headers(evidence_people, "owner")
+    [row] = _rows(_get(f"/api/threads/{run.thread_id}/export", headers))
+    assert row["回答"] == "合成の回答" and not row.get("参照元")
+
+
 def test_runs_without_saved_evidence_have_no_sources(
     evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
 ) -> None:

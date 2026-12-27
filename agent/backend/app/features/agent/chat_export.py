@@ -78,10 +78,8 @@ def _answer(run: RunView) -> ExportAnswer:
     text = _without_frame_heading(run_answer_text(run) or "")
     # 根拠の成果物が無い Run は、画面と同じく根拠を出さない。
     evidence = saved_answer_evidence(run) or {}
-    sources = source_items(evidence)
-    if run.withheld_evidence_count:
-        # 引用した根拠が見られないときに、引用していない根拠を参照元として書かない。
-        sources = [item for item in sources if item.get("cited") is True]
+    # `source_items` は、引用が 1 件も無いと AI に渡した根拠の全件を返す。引用した資料だけを書く。
+    sources = [item for item in source_items(evidence) if item.get("cited") is True]
     numbers: dict[tuple[str, str], int] = {}
     chunk_marks: dict[str, str] = {}
     for item in sources:

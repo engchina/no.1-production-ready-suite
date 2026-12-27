@@ -185,9 +185,10 @@ def _template(template: str, **values: str) -> re.Pattern[str]:
 
 
 def _sources(message: ChatMessage, marks: Mapping[int, str]) -> list[ExportSource]:
-    """回答で引用した根拠。引用が 1 件も無い回答は、AI に渡した根拠の全件。
+    """回答で引用した根拠。引用が 1 件も無い回答は、渡しただけの根拠を参照元にしない。
 
-    本文に引用の印が無かった回答（画面が注意を出す。#5391）は、渡した根拠を参照元にしない。
+    回答がまとまり（親）だけを引用した資料（#2710）は、そのまとまりの箇所を書く。引用したかを
+    記録していない古い回答は区別できないので、全件を書く。
     """
     if message.answer_citation_missing:
         return []
@@ -197,8 +198,14 @@ def _sources(message: ChatMessage, marks: Mapping[int, str]) -> list[ExportSourc
         for chunk, mark in sources
         if mark or chunk.metadata.get("evidence_model_used") is True
     ]
-    # 引用した根拠が見られないときに、引用していない根拠を参照元として書かない。
-    if not cited and not message.withheld_evidence_count:
+    documents = {chunk.document_id for chunk, _ in cited}
+    cited += [
+        (chunk, mark)
+        for chunk, mark in sources
+        if chunk.document_id not in documents and chunk.metadata.get("evidence_parent_used") is True
+    ]
+    recorded = any("evidence_model_used" in chunk.metadata for chunk in message.citations)
+    if not cited and not recorded and not message.withheld_evidence_count:
         cited = sources
     return [
         ExportSource(
