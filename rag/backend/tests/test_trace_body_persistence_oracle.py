@@ -109,6 +109,18 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
             assert restored == text
         await oracle.delete_conversation(conversation.id)
         with connection() as native, native.cursor() as cursor:
+            # 会話を削除しても、残した記録本文は消さない。保持期間で一緒に消す（D-7300）。
+            assert read_body_page(cursor, owners[0], content.body_reference) is not None
+        await oracle._run_transaction(
+            lambda native: _execute(
+                native,
+                "UPDATE rag_conversations SET deleted_at = SYSTIMESTAMP "
+                "- NUMTODSINTERVAL(36501, 'DAY') WHERE conversation_id = :conversation_id",
+                {"conversation_id": conversation.id},
+            )
+        )
+        assert await oracle.purge_deleted_conversations(36500) >= 1
+        with connection() as native, native.cursor() as cursor:
             assert read_body_page(cursor, owners[0], content.body_reference) is None
             assert read_body_page(cursor, owners[1], content.body_reference) is not None
 

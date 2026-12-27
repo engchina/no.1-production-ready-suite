@@ -1,10 +1,10 @@
 ---
 title: "RAG アーキテクチャ"
-version: 1.6.1
+version: 2.0.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # RAG アーキテクチャ
@@ -196,7 +196,7 @@ Agent（Production Control Plane）は RAG を `POST /api/mcp`（MCP の Streama
 | `rag_search_answer_profiles` | 検索・回答プロファイル（参照するナレッジベース・回答の設定） |
 | `rag_chunk_sets`・`rag_chunks`・`rag_chunk_embeddings` | 処理の単位（chunk_set）・chunk の本文と metadata・埋め込み（細い別表。#5241）。HNSW の索引は `rag_chunk_embeddings (embedding)`、全文索引は `rag_chunks (search_text)`、原生の hybrid 索引は `rag_chunks (hybrid_payload)`（[rag-engine.md の「検索の実行方式」](./rag-engine.md#検索の実行方式)） |
 | `rag_ingestion_jobs`・`rag_ingestion_segments` | 永続の取込 job と区切りごとの checkpoint |
-| `rag_answer_records`・`rag_conversations`・`rag_messages` | 回答の記録と会話 |
+| `rag_answer_records`・`rag_conversations`・`rag_messages` | 回答の記録と会話。利用者が削除した会話は `rag_conversations.deleted_at` を書いて残し、画面と API には出さない（[D-7300](../../docs/decisions/D-7300-deleted-conversations-keep-records.md)）。保存期間は回答の記録と同じ |
 
 document / chunk table には `tenant_id_hash` を持たせる。production（`PLATFORM_AUTH_MODE=authenticated`）では client の `X-Tenant-ID` を使わず、tenant なし（単一 tenant）で動かす。利用者と検索・回答プロファイル / ナレッジベースの対象範囲はログイン中の利用者（MCP ではサービストークンの利用者）から決め、client の `X-RAG-Allowed-*` header も使わない（#214 / #225）。local（`PLATFORM_AUTH_MODE=local`）だけは開発・検証のため、HTTP header `X-Tenant-ID` がある場合に raw tenant id を保存せず hash 化し、一覧・詳細・重複判定・retrieval を同一 tenant に閉じる（header がない場合は全体を参照できる）。同じく local では `X-RAG-Allowed-Document-Ids` / `X-RAG-Allowed-Category-Names` を付与すると、document id / category name scope を request context に保持し、document 一覧、詳細、chunk count、Oracle AI Vector Search、Oracle Text keyword search の SQL predicate に適用する。scope header が存在するが有効値がない場合は deny-all とする。
 

@@ -155,7 +155,10 @@ describe("useChatHistoryActions", () => {
     act(() => button(DEFAULT_CHAT_HISTORY_ACTION_LABELS.delete("売上の推移")).click());
     const dialog = document.querySelector('[role="alertdialog"]')!;
     expect(dialog.textContent).toContain("会話を削除しますか？");
-    expect(dialog.textContent).toContain("「売上の推移」を会話の履歴から削除します。");
+    // D-7300: 削除しても DB に記録が残ることを、削除の前に伝える。
+    expect(dialog.textContent).toContain(
+      "「売上の推移」を会話の履歴から削除します。元に戻せませんが、管理者が見る記録には残ります。",
+    );
     act(() => button("キャンセル").click());
     await flush();
     expect(onDelete).not.toHaveBeenCalled();

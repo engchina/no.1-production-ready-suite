@@ -126,6 +126,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         29,
         30,
         31,
+        32,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -207,6 +208,16 @@ def test_db_admin_chat_migration_creates_conversation_tables_and_indexes() -> No
     assert MANAGED_TABLES.index("NL2SQL_DB_ADMIN_CHATS") < MANAGED_TABLES.index(
         "NL2SQL_DB_ADMIN_CHAT_TURNS"
     )
+
+
+def test_db_admin_chat_deleted_at_migration_only_adds_a_nullable_column() -> None:
+    """D-7300: 列を足すだけで、会話の行は変えない。"""
+    migration = next(item for item in MIGRATIONS if item.version == 32)
+    assert migration.created_objects == frozenset() and not migration.destructive_note
+    assert split_migration_sql(migration.path.read_text()) == [
+        "ALTER TABLE NL2SQL_DB_ADMIN_CHATS ADD (DELETED_AT TIMESTAMP WITH TIME ZONE)"
+    ]
+    assert MANAGED_COLUMNS["NL2SQL_DB_ADMIN_CHATS"][-1] == "DELETED_AT"
 
 
 def test_quality_evaluation_workbook_migration_adds_one_table_deleted_with_its_job() -> None:
@@ -701,7 +712,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -737,6 +748,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
         29,
         30,
         31,
+        32,
     ]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
@@ -1576,13 +1588,13 @@ def test_initialize_stops_with_column_names_when_columns_stay_missing() -> None:
 
 
 class _UnapprovedManager(_WorkflowManager):
-    """031 だけが未適用で、消える行がある DB。"""
+    """031 から後が未適用で、031 で消える行がある DB。"""
 
     def _status_on(self, connection: Any) -> dict[str, Any]:
         note = {"name": "031_move_admin_audit_log", "description": "監査の行を移して消す"}
         return {
             **super()._status_on(connection),
-            "pending_versions": [] if self.ready else [31],
+            "pending_versions": [] if self.ready else [31, 32],
             "pending_destructive_migrations": [] if self.ready else [note],
         }
 
@@ -1596,7 +1608,7 @@ def test_initialize_stops_before_moving_the_audit_without_approval() -> None:
     assert error.value.status_code == 409
     assert manager.applied_migrations == []
     assert manager.initialize(allow_destructive=True)["status"] == "ready"
-    assert manager.applied_migrations == [31]
+    assert manager.applied_migrations == [31, 32]
 
 
 @pytest.mark.parametrize(

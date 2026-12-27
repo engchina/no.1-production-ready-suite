@@ -682,13 +682,18 @@ async def rename_conversation(
 
 @router.delete("/conversations/{conversation_id}", response_model=ApiResponse[None])
 async def delete_conversation(conversation_id: str) -> ApiResponse[None]:
-    """会話とそのメッセージを削除する（運用の操作。system_admin は他の利用者の会話も。#3244）。"""
+    """会話を利用者から見えなくする（運用の操作。system_admin は他の利用者の会話も。#3244）。
+
+    会話とメッセージは記録として DB に残り、保持日数の設定で消える（D-7300）。
+    """
     settings = get_settings()
     _require_chat_enabled(settings)
     try:
         await OracleClient().delete_conversation(conversation_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE) from exc
+    # 配信中の接続へ、削除した会話の回答を流し続けない。
+    await get_chat_answer_run_service().cancel_conversation(conversation_id)
     # 会話の添付も消す（#2517。消せなくても期限で消える）。
     await run_in_threadpool(delete_conversation_attachments, conversation_id)
     return ApiResponse(data=None)
@@ -750,6 +755,14 @@ async def stream_message(
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )
+
+
+async def _append_message(oracle: OracleClient, message: StoredMessage) -> StoredMessage:
+    """メッセージを保存する。送信の途中で会話が削除されたら 404（D-7300）。"""
+    try:
+        return await oracle.append_message(message)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE) from exc
 
 
 async def _load_sendable_conversation(
@@ -1358,7 +1371,8 @@ async def _prepare_chat_turn(
             for turn in history
         ]
     now = datetime.now(UTC)
-    user_message = await oracle.append_message(
+    user_message = await _append_message(
+        oracle,
         StoredMessage(
             # 画面が決めた id（#1175）。送信の直後の停止をこの id で取り消せる。
             id=request.client_message_id or uuid4().hex,
@@ -1379,7 +1393,7 @@ async def _prepare_chat_turn(
             file_scope=file_scope_record,
             parent_message_id=branch.parent_message_id,
             excluded_documents=excluded,
-        )
+        ),
     )
     return PreparedChatTurn(
         conversation_id=conversation_id,
@@ -1601,7 +1615,8 @@ async def _start_answer_run(
         for column in columns:
             model_id = column["model_id"]
             trace = AnswerTrace(uuid4().hex, owner_user_uuid=context.user_uuid, model_id=model_id)
-            placeholder = await oracle.append_message(
+            placeholder = await _append_message(
+                oracle,
                 StoredMessage(
                     id=trace.message_id,
                     conversation_id=turn.conversation_id,
@@ -1613,7 +1628,7 @@ async def _start_answer_run(
                     created_at=datetime.now(UTC),
                     progress=trace.record(),
                     lease_owner=service.worker_id,
-                )
+                ),
             )
             run.message_ids[model_id] = placeholder.id
             run.progress[placeholder.id] = trace
