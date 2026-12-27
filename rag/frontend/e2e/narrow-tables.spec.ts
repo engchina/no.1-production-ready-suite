@@ -72,14 +72,14 @@ test("375px のファイル一覧で、短い状態は 1 行に収まり、長�
     await page.route("**/api/documents**", (route) =>
       route.fulfill({ json: new URL(route.request().url()).pathname === "/api/documents" ? firstPage(documents) : envelope([]) }));
     // 320px は 1 行にする幅が無いので折り返してよいが、表はあふれさせない。
+    await page.goto("/file-list");
+    await expect(page.getByTestId("file-list-row-actions-doc-0-trigger")).toBeVisible();
     for (const width of [320, 360, 375, 390]) {
       await page.setViewportSize({ width, height: 812 });
-      await page.goto("/file-list");
-      await expect(page.getByTestId("file-list-row-actions-doc-0-trigger")).toBeVisible();
-      expect(await findNarrowTableViolations(page), `${width}px の表のあふれ`).toEqual([]);
+      await expect.poll(() => findNarrowTableViolations(page), `${width}px の表のあふれ`).toEqual([]);
       if (width < 360) continue;
-      expect(await lines("索引済み"), `${width}px の「索引済み」の行数`).toBe(1);
-      expect(await lines("エラー"), `${width}px の「エラー」の行数`).toBe(1);
+      await expect.poll(() => lines("索引済み"), `${width}px の「索引済み」の行数`).toBe(1);
+      await expect.poll(() => lines("エラー"), `${width}px の「エラー」の行数`).toBe(1);
     }
   }
 });
