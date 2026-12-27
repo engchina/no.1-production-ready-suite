@@ -162,6 +162,9 @@ def test_conversation_sql_drops_owner_predicate_only_for_system_admin() -> None:
         assert "conversation_user_id_hash" not in binds
         assert "user_id_hash" not in _oracle_conversation_access_predicate_sql(alias="c")
         assert "conversation_user_id_hash" not in _with_conversation_access_bind({})
+        # 削除した会話は、system_admin にも見せない（D-7300）。
+        assert "c.deleted_at IS NULL" in sql
+        assert "c.deleted_at IS NULL" in _oracle_conversation_access_predicate_sql(alias="c")
     finally:
         reset_audit_request_context(token)
     token = set_audit_request_context(base)

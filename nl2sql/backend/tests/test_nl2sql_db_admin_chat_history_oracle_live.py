@@ -1,6 +1,7 @@
 """実 Oracle AI Database で、DB 管理チャットの会話の履歴が表（migration 024）に残るか（#2319）。
 
-通常 CI では実行しない。`NL2SQL_RUN_ORACLE_INTEGRATION=1` の明示指定時だけ、migration 024 の DDL を
+削除した会話の行とターンが残ることも確かめる（決定 D-7300）。
+通常 CI では実行しない。`NL2SQL_RUN_ORACLE_INTEGRATION=1` の明示指定時だけ、migration の DDL を
 一意な名前に置き換えた一時の表に作り（system schema の台帳・本物の会話の表には触れない）、会話と
 ターンを保存して読み戻し、finally で一時の表を消す。LLM は決定論のスタブ（SQL の実行は実 Oracle）。
 資格情報は出力しない。
@@ -46,7 +47,10 @@ pytestmark = pytest.mark.skipif(
     reason="NL2SQL_RUN_ORACLE_INTEGRATION=1 の明示指定が必要です。",
 )
 
-_MIGRATION = Path(__file__).parents[1] / "migrations" / "024_db_admin_chat_conversations.sql"
+_MIGRATIONS = [
+    Path(__file__).parents[1] / "migrations" / name
+    for name in ("024_db_admin_chat_conversations.sql", "032_db_admin_chat_deleted_at.sql")
+]
 _NAME = "NL2SQL_DB_ADMIN_CHAT"
 
 
@@ -98,20 +102,16 @@ class _RemapConnection:
     def commit(self) -> None:
         self.connection.commit()
 
+    def rollback(self) -> None:
+        self.connection.rollback()
+
 
 @pytest.fixture
-def chat_store(
-    live_settings: Any, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[OracleNl2SqlAdapter, DbAdminChatStore]]:
-    """migration 024 の DDL を一意な名前の一時の表に作った store（終わったら消す）。"""
+def chat_store(live_settings: Any) -> Iterator[tuple[OracleNl2SqlAdapter, DbAdminChatStore]]:
+    """migration 024・032 の DDL を一意な名前の一時の表に作った store（終わったら消す）。"""
 
     adapter = OracleNl2SqlAdapter(live_settings)
     prefix = "T2319_" + uuid.uuid4().hex[:8].upper()
-    # 名前を差し替えた一時表は全文の正式な所属先ではない。共通本文の実表には触れない。
-    # 正式な表と本文のlifecycleは末尾の専用testで別に確かめる。
-    monkeypatch.setattr(
-        "app.features.nl2sql.db_admin_chat_store.release_deleted_bodies", lambda *_: None
-    )
 
     @contextmanager
     def connection() -> Iterator[Any]:
@@ -119,8 +119,9 @@ def chat_store(
             yield _RemapConnection(conn, prefix)
 
     with adapter.connection() as conn, conn.cursor() as cursor:
-        for statement in split_migration_sql(_MIGRATION.read_text(encoding="utf-8")):
-            cursor.execute(statement.replace(_NAME, prefix))
+        for migration in _MIGRATIONS:
+            for statement in split_migration_sql(migration.read_text(encoding="utf-8")):
+                cursor.execute(statement.replace(_NAME, prefix))
     try:
         yield adapter, DbAdminChatStore(connection)
     finally:
@@ -177,11 +178,19 @@ def test_store_round_trips_conversations_and_turns_on_oracle(
 
     renamed = store.rename_conversation("c-1", "新しい名前")
     assert renamed is not None and renamed.title == "新しい名前"
-    # 会話を消すとターンも消える（ON DELETE CASCADE）。
+    # 削除した会話はどの操作からも外れ、会話とターンの行は残る（D-7300）。
+    assert store.is_deleted("c-1") is False
     assert store.delete_conversation("c-1") is True
-    assert store.get_conversation("c-1") is None
-    assert store.list_turns("c-1") == []
+    assert store.get_conversation("c-1") is None and store.is_deleted("c-1") is True
+    assert store.rename_conversation("c-1", "別の名前") is None
     assert store.delete_conversation("c-1") is False
+    with pytest.raises(LookupError):
+        store.append_turn("c-1", _turn("t-3", "続き", "SELECT 3 FROM DUAL"))
+    left, total_left = store.list_conversations(
+        owner_user_uuid=None, offset=0, limit=10, updated_within_days=1
+    )
+    assert total_left == 2 and [item.id for item in left] == ["c-3", "c-2"]
+    assert [turn.turn_id for turn in store.list_turns("c-1")] == ["t-1", "t-2"]
 
 
 class _FakeEnterpriseAi:
@@ -351,7 +360,11 @@ def test_full_trace_body_follows_job_history_and_actual_turn_owners(
 ) -> None:
     import oracledb
     from pr_backend_core.observability.call_details import call_content
-    from pr_backend_core.observability.trace_bodies import BodyOwner, read_body_page
+    from pr_backend_core.observability.trace_bodies import (
+        BodyOwner,
+        read_body_page,
+        release_body_owners,
+    )
     from pr_backend_core.observability.trace_body_persistence import TraceBodyPersistence
 
     from app.features.nl2sql import trace_bodies
@@ -403,19 +416,14 @@ def test_full_trace_body_follows_job_history_and_actual_turn_owners(
             )
         assert store.delete_conversation(identity)
         repository.delete_document("jobs", identity)
-        with connect() as conn, conn.cursor() as cursor:
-            assert (
-                read_body_page(
-                    cursor, BodyOwner("nl2sql", "db_admin_turn", identity), content.body_reference
-                )
-                is None
-            )
-            page = read_body_page(
-                cursor, BodyOwner("nl2sql", "history", identity), content.body_reference
-            )
-            assert page is not None and page.status == "complete"
         repository.delete_document("history", identity)
+        turn_owner = BodyOwner("nl2sql", "db_admin_turn", identity)
         with connect() as conn, conn.cursor() as cursor:
+            # 会話を削除しても、残したターンの記録本文は消さない（D-7300）。
+            page = read_body_page(cursor, turn_owner, content.body_reference)
+            assert page is not None and page.status == "complete"
+            release_body_owners(cursor, [turn_owner])
+            conn.commit()
             cursor.execute(
                 "SELECT COUNT(*) FROM PLATFORM_TRACE_BODY_PARTS WHERE BODY_ID = :body_id",
                 {"body_id": content.body_reference.body_id},
@@ -429,7 +437,11 @@ def test_full_trace_body_follows_job_history_and_actual_turn_owners(
             )
     finally:
         assert persistence.stop()
-        store.delete_conversation(identity)
+        with connect() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM NL2SQL_DB_ADMIN_CHATS WHERE CONVERSATION_ID = :id", {"id": identity}
+            )
+            conn.commit()
         repository.delete_document("jobs", identity)
         repository.delete_document("history", identity)
         if content is not None and content.body_reference is not None:

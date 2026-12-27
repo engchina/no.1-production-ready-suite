@@ -1,10 +1,10 @@
 ---
 title: "DB 管理チャット（#2264）"
-version: 1.0.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-10-18
-updated: 2026-10-25
+updated: 2026-12-27
 ---
 
 # DB 管理チャット（#2264）
@@ -78,19 +78,20 @@ updated: 2026-10-25
 | `POST /api/nl2sql/db-admin-chat/execute` | `menu.db_admin_chat` | `{conversation_id, turn_id, mode, statement_index, confirmation, row_limit}` → `DbAdminChatExecuteData`（`mode`・`batch_id`・`committed` / `rolled_back`・`stopped_at`・文ごとの `statements[]`（`index`・`status`: succeeded / failed / blocked / not_run / confirmation_required・その文だけの `result`（管理 SQL を実行と同じ `DbAdminExecuteData`））・DB 構造の再取得・警告）。`mode="statement"` は `statement_index`（1 始まり）の 1 文、`mode="all"` はすべての文（止める文を含むと 400）。SQL は画面から受け取らず、ターンに保存した SQL を実行し、ターンに文ごとの最後の実行の要約を残す。確認語が合わなければ `confirmation_required` を返し実行しない（要約にも残さない） |
 | `PUT /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/plan` | `menu.db_admin_chat` | `{sql, statement_index}` → ターン。AI のエラー分析で直した SQL に置き換え（`statement_index` があればその文だけ。無い番号は 400）、サーバーが分類し直す（列の検査もし直す。版を進め、変わった文の実行の要約と「すべて実行」の要約は消す。番号と SQL が同じ文の要約は残す） |
 | `GET /api/nl2sql/db-admin-chat/conversations` | `menu.db_admin_chat` | 会話の履歴（新しい順・offset 型。既定 100 件）。system_admin は全員の会話（利用者の表示名つき） |
-| `GET` / `PATCH` / `DELETE /api/nl2sql/db-admin-chat/conversations/{id}` | `menu.db_admin_chat` | 会話の内容（ターン）・名前の変更（1〜80 文字）・削除（ターンも消える。監査の表は残す） |
+| `GET` / `PATCH` / `DELETE /api/nl2sql/db-admin-chat/conversations/{id}` | `menu.db_admin_chat` | 会話の内容（ターン）・名前の変更（1〜80 文字）・削除（一覧・取得・続き・実行から外す。会話とターンの行は記録として残す。D-7300） |
 | `POST /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/analyze-error` | `menu.db_admin_chat`・会話の所有範囲 | `{statement_index}` → `{analysis, corrected_plan, previous_attempts, warnings}`（保存した失敗を使う） |
 
 ## 会話の履歴（#2319）
 
 利用者の判断で、#2264 の「会話は保存しない」を改め、「チャット」と同じく会話を履歴に残す。
 
-- **保存先**: 製品の専用の表 `NL2SQL_DB_ADMIN_CHATS`（会話。持ち主・名前・時刻）と `NL2SQL_DB_ADMIN_CHAT_TURNS`（ターン。会話の FK の ON DELETE CASCADE。内容は JSON）。migration 024（`backend/migrations/024_db_admin_chat_conversations.sql`）、保存の実装は `backend/app/features/nl2sql/db_admin_chat_store.py`（Oracle を使わない構成は同じ契約の memory）。
-- **チャットのジョブを流用しない理由**: チャットの会話は SQL 生成のジョブ（`NL2SQL_STATE_DOCUMENTS` の `jobs`）で、実行履歴・フィードバック・品質評価・業務プロファイルの範囲・worker と結び付く。DB 管理チャットは業務プロファイルを持たず、生成は同期の API で、実行の記録は監査の表（migration 023）にあるので、同じ印で混ぜると実行履歴などに DB 管理の往復が出る。専用の表なら持ち主・時刻の索引と、会話を消すとターンも消える FK を持てる。
+- **保存先**: 製品の専用の表 `NL2SQL_DB_ADMIN_CHATS`（会話。持ち主・名前・時刻）と `NL2SQL_DB_ADMIN_CHAT_TURNS`（ターン。会話の FK の ON DELETE CASCADE。内容は JSON）。migration 024（`backend/migrations/024_db_admin_chat_conversations.sql`）と 032（会話を削除した時刻 `DELETED_AT`）、保存の実装は `backend/app/features/nl2sql/db_admin_chat_store.py`（Oracle を使わない構成は同じ契約の memory）。
+- **チャットのジョブを流用しない理由**: チャットの会話は SQL 生成のジョブ（`NL2SQL_STATE_DOCUMENTS` の `jobs`）で、実行履歴・フィードバック・品質評価・業務プロファイルの範囲・worker と結び付く。DB 管理チャットは業務プロファイルを持たず、生成は同期の API で、実行の記録は監査の表（migration 023）にあるので、同じ印で混ぜると実行履歴などに DB 管理の往復が出る。専用の表なら持ち主・時刻の索引を持てる。
 - **ターンに残すもの**: 質問・送った時刻・生成した時刻・説明・警告・生成に渡した表・モデル・生成した SQL とサーバーの文ごとの分類（`plan`）・版（`revision`）と AI で直したか・文ごとの最後の実行の要約（`statement_executions`: 文の番号・時刻・1 文か「すべて実行」か・`batch_id`・確認語を入れたか・状態（succeeded / failed / blocked / not_run）・行数・列数・打ち切り・続きの質問の文脈の要約・その文の結果と commit / rollback）・最後の「すべて実行」の要約（`last_run_all`: 成功の数・止めた文・commit / rollback・警告）・持ち主以外が送ったときの送り手。**結果の行と確認語は残さない**（チャットと同じく、開き直したら文ごとに「前回の実行（…）: N 行・M 列。…」と「もう一度実行」。確認語は 1 回ごと）。
 - **見え方**: 「AI 活用」と同じ（system_admin は全員の会話、それ以外は自分の会話だけ。他人の会話は一覧に出さず、詳細・操作は 404）。system_admin が他の利用者の会話にできるのは閲覧と削除だけで、続きの質問・実行・SQL の置き換え・エラーの分析・名前の変更は持ち主だけ（403。#3244）。#3244 より前に持ち主以外が送った質問には送り手を添える。メニュー権限は `menu.db_admin_chat` のまま。
-- **保持**: チャットと同じく期限で消さない（利用者が削除するまで残る。保持期間の設定は無い）。
-- **監査**: 監査の表（migration 023）の意味は変えない。会話を消しても監査の行は残る。
+- **削除（#7300。[D-7300](../../docs/decisions/D-7300-deleted-conversations-keep-records.md)）**: `DELETED_AT` を書き、会話とターンの行は残す。削除した会話は、本人にも system_admin にも出さない（一覧・件数に入れず、取得・続き・実行・名前の変更は 404）。SQL を作っている間に削除したら、そのターンは保存しない。最初の質問の送り直しでも、同じ会話を作り直さない。残した会話を見る画面は無い（実行した SQL は監査ログで見る）。
+- **保持**: チャットと同じく期限で消さない（保持期間の設定は無い。削除した会話も同じ）。
+- **監査**: 監査ログの意味は変えない。会話を削除しても監査の行は残る。
 
 生成と分析は LLM を同期で呼ぶので、Nginx の長い待ち時間の API（`platform/deploy/suite-nginx.sh` の `SUITE_NL2SQL_LONG_API_PATHS`）に入れる。画面の待ち時間は `API_TIMEOUT_MS.longRunningJob`。
 

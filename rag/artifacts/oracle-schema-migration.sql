@@ -5799,3 +5799,17 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261227_7300_conversation_deleted_at
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CONVERSATIONS' AND column_name = 'DELETED_AT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_conversations ADD '
+            || '(deleted_at TIMESTAMP WITH TIME ZONE)';
+    END IF;
+END;
+/
