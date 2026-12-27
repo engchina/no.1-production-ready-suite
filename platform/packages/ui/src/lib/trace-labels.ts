@@ -45,6 +45,7 @@ export const TRACE_DETAILS_JA = {
   "trace.purpose.sql.logical_structure": "SQL の処理を論理構造に整理する",
   "trace.purpose.answer.generate": "根拠から回答文を作る",
   "trace.purpose.answer.small_talk": "検索せずに短い応答を作る",
+  "trace.purpose.answer.style": "回答を利用者に合わせた書き方に直す",
   "trace.purpose.answer.audit": "回答の主張を根拠と照合する",
   "trace.purpose.answer.audit_reason": "導いた結論の判定の理由を書く",
   "trace.purpose.answer.repair": "根拠に合わせて回答を直す",
@@ -69,6 +70,7 @@ export const TRACE_DETAILS_JA = {
   "trace.purpose.schema.relations": "SQL から表の関係と条件を取り出す",
   "trace.purpose.ontology.build": "資料から対象の構造と関係を取り出す",
   "trace.purpose.ontology.review": "構造と関係の定義を検査する",
+  "trace.purpose.answer_style.summarize": "利用者の質問から回答の書き方をまとめる",
   "trace.purpose.requirement.clarify": "回答前に必要な確認事項を作る",
   "trace.purpose.evaluation.judge": "回答を評価基準と照合する",
   "trace.purpose.document.read": "文書の画像から内容を読み取る",
@@ -93,6 +95,7 @@ export const TRACE_DETAILS_JA = {
   "trace.span.mcpRequest": "MCP の呼び出し",
   "trace.span.selectAi": "Select AI の呼び出し",
   "trace.span.attachments": "会話の添付から根拠を選ぶ",
+  "trace.span.answerStyle": "回答を利用者に合わせた書き方にする",
   "trace.span.other": "処理を実行する",
   "trace.span.httpRequest": "HTTP の要求",
   "trace.span.attempt": "{name}（{count} 回目）",
@@ -132,6 +135,7 @@ const MODEL_PURPOSE_LABEL_KEYS = {
   "sql.logical_structure": "trace.purpose.sql.logical_structure",
   "answer.generate": "trace.purpose.answer.generate",
   "answer.small_talk": "trace.purpose.answer.small_talk",
+  "answer.style": "trace.purpose.answer.style",
   "answer.audit": "trace.purpose.answer.audit",
   "answer.audit_reason": "trace.purpose.answer.audit_reason",
   "answer.repair": "trace.purpose.answer.repair",
@@ -156,6 +160,7 @@ const MODEL_PURPOSE_LABEL_KEYS = {
   "schema.relations": "trace.purpose.schema.relations",
   "ontology.build": "trace.purpose.ontology.build",
   "ontology.review": "trace.purpose.ontology.review",
+  "answer_style.summarize": "trace.purpose.answer_style.summarize",
   "requirement.clarify": "trace.purpose.requirement.clarify",
   "evaluation.judge": "trace.purpose.evaluation.judge",
   "document.read": "trace.purpose.document.read",
@@ -179,7 +184,7 @@ export type TraceStageName = (stage: string, status: TraceSpanStatus) => string 
 /** 技術の span の名前（root と、`gen_ai.*`・MCP・Select AI・HTTP の呼び出し）。 */
 export interface TraceSpanNames {
   initialRead: string; reviewRead: string;
-  attachments: string; other: string; root: string; chat: string; embeddings: string; rerank: string; rerankRequest: string; executeTool: string; genAi: string;
+  attachments: string; answerStyle: string; other: string; root: string; chat: string; embeddings: string; rerank: string; rerankRequest: string; executeTool: string; genAi: string;
   mcpRequest: string; selectAi: string; httpRequest: string;
   attempt: (name: string, count: number) => string;
 }
@@ -257,7 +262,7 @@ export function createTraceDetailsLabels(t: (key: TraceLabelKey) => string, opti
     modelPurposes: Object.fromEntries(Object.entries(MODEL_PURPOSE_LABEL_KEYS).map(([id, key]) => [id, t(key)])),
     spanNames: {
       initialRead: t("trace.span.initialRead"), reviewRead: t("trace.span.reviewRead"),
-      attachments: t("trace.span.attachments"), other: t("trace.span.other"), root: t("trace.span.root"), chat: t("trace.span.chat"), embeddings: t("trace.span.embeddings"), rerank: t("trace.span.rerank"), rerankRequest: t("trace.span.rerankRequest"),
+      attachments: t("trace.span.attachments"), answerStyle: t("trace.span.answerStyle"), other: t("trace.span.other"), root: t("trace.span.root"), chat: t("trace.span.chat"), embeddings: t("trace.span.embeddings"), rerank: t("trace.span.rerank"), rerankRequest: t("trace.span.rerankRequest"),
       executeTool: t("trace.span.executeTool"), genAi: t("trace.span.genAi"), mcpRequest: t("trace.span.mcpRequest"),
       selectAi: t("trace.span.selectAi"), httpRequest: t("trace.span.httpRequest"),
       attempt: (name, count) => t("trace.span.attempt").replace("{name}", name).replace("{count}", String(count)),

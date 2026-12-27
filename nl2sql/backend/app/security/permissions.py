@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from pr_system_settings.answer_style.paths import ANSWER_STYLE_ACCOUNT_OPERATIONS
+
 
 @dataclass(frozen=True, slots=True)
 class PermissionDefinition:
@@ -609,6 +611,8 @@ MCP_AUDIENCE = "nl2sql"
 # 通常の認証と権限の判定にする（共通認証の `open_operations` にも渡す。#490）。
 OPEN_API_OPERATIONS = frozenset(
     {
+        # 本人の回答の書き方（自分の分だけ。#7304）。公開 path ではないのでログインは要る。
+        *ANSWER_STYLE_ACCOUNT_OPERATIONS,
         ("GET", "/health"),
         ("GET", "/ready"),
         ("GET", "/ready/database"),
@@ -783,6 +787,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/model/test"): _SETTINGS_MODEL,
     # モデルを使っている所の名前は、処理の中で業務プロファイルの管理の権限も確かめる（#7235）。
     ("GET", "/settings/model/usages"): _SETTINGS_MODEL,
+    # 回答の書き方の機能を使うか（router が system_admin だけに絞る。#7304）。
+    ("GET", "/settings/answer-style"): _SETTINGS_MODEL,
+    ("PUT", "/settings/answer-style"): _SETTINGS_MODEL,
     ("POST", "/settings/model/usages/switch"): _SETTINGS_MODEL,
     # ---- システム設定: システムテーブル ----
     ("GET", "/settings/database/system-tables"): _allowed("menu.settings_system_tables"),

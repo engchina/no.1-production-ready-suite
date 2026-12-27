@@ -28,6 +28,7 @@ from uuid import uuid4
 from dotenv import dotenv_values
 
 from ..answer_notice import AnswerNoticeProvider, AnswerNoticeRecord, InMemoryAnswerNoticeStore
+from ..answer_style.records import AnswerStyleProvider, InMemoryAnswerStyleStore
 from ..audit_log.records import AuditLogEntry, InMemoryAuditLogStore
 from ..audit_log.writer import AUDIT_LOG_DEFAULT_RETENTION_DAYS, AuditLog
 from ..chat_attachments.settings import (
@@ -274,6 +275,12 @@ class AuthService:
             store.question_template_store()
             if isinstance(store, OracleAuthStore)
             else InMemoryQuestionTemplateStore()
+        )
+        # 利用者ごとの回答の書き方（3 製品で共有。#7304）。
+        self.answer_style = AnswerStyleProvider(
+            store.answer_style_store()
+            if isinstance(store, OracleAuthStore)
+            else InMemoryAnswerStyleStore()
         )
         # チャットの添付を使うか（製品ごと。既定は無効。#2517）。
         self.chat_attachment_settings = ChatAttachmentSettingsProvider(
@@ -703,6 +710,9 @@ class AuthService:
 
     def _delete_stored_user(self, user_uuid: str, expected_version: int) -> None:
         self.store.delete_user(user_uuid, expected_version=expected_version)
+        # 回答の書き方（#7304）は、DB の store では利用者と同じ transaction で消している。
+        if not isinstance(self.store, OracleAuthStore):
+            self.answer_style.store.delete(user_uuid)
         # 利用者として動く API キーも消す（無効な利用者のキーは認証で拒否するが一覧に残さない）。
         try:
             self.api_key_store.delete_owned_by(user_uuid)

@@ -23,6 +23,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from pr_system_settings.answer_style.paths import (
+    ANSWER_STYLE_ACCOUNT_OPERATIONS,
+    ANSWER_STYLE_ACCOUNT_PATHS,
+)
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
 
 
@@ -351,14 +355,17 @@ API_KEY_API_OPERATIONS = frozenset({("POST", MCP_API_PATH)})
 # キーの今の状態で `mcp_server.download_run_file` が確かめる）。
 PUBLIC_API_PATHS = frozenset({"/health", "/ready", "/ready/database", "/auth/login", MCP_API_PATH})
 # ログインだけで使える（メニュー権限を要しない）path。自分の API キーの発行・一覧・削除（#1874）。
-LOGIN_ONLY_API_PATHS = frozenset(
-    {"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"}
+LOGIN_ONLY_API_PATHS = (
+    frozenset({"/account/api-keys", "/account/api-keys/{key_id}", "/audit-logs/page-views"})
+    | ANSWER_STYLE_ACCOUNT_PATHS
 )
 AUTHENTICATED_WITHOUT_PERMISSION = frozenset({"/auth/me", "/auth/logout", "/auth/password/change"})
 # 権限なしで通す操作（method × path）。公開・ログインだけの path でも、ここにない method は
 # 通常の認証と権限の判定にする（共通認証の `open_operations` にも渡す。#490）。
 OPEN_API_OPERATIONS = frozenset(
     {
+        # 本人の回答の書き方（自分の分だけ。#7304）。公開 path ではないのでログインは要る。
+        *ANSWER_STYLE_ACCOUNT_OPERATIONS,
         ("GET", "/health"),
         ("GET", "/ready"),
         ("GET", "/ready/database"),
@@ -595,6 +602,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     # モデルを使っている所の名前と切り替えは、処理の中で Agent 管理の権限も確かめる（#7235）。
     ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
+    # 回答の書き方の機能を使うか（router が system_admin だけに絞る。#7304）。
+    ("GET", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
+    ("PUT", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

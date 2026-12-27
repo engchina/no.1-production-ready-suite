@@ -13,6 +13,7 @@ from typing import Any
 
 from pr_backend_core.observability.trace_bodies import BODY_DDL, BODY_TABLES
 
+from ..answer_style.records import ANSWER_STYLE_DDL
 from ..audit_log.records import AUDIT_LOG_DDL
 from ..question_templates.records import QUESTION_TEMPLATE_DDL
 
@@ -256,6 +257,7 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     *BODY_DDL,
     *AUDIT_LOG_DDL,
     *QUESTION_TEMPLATE_DDL,
+    *ANSWER_STYLE_DDL,
 )
 
 

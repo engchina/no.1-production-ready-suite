@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ..answer_style import hide_answer_style
 from ..chat_progress import CALL_CONTENT_MAX, CallContent, CallDetails, redact_chat_progress_text
 from .call_body_capture import current_body_capture
 from .trace_bodies import BodyVisibility, prepare_body
@@ -52,7 +53,7 @@ def _safe(value: Any, depth: int = 0, *, complete: bool = False) -> Any:
                 )
             except (ValueError, TypeError):
                 pass
-        return value
+        return hide_answer_style(value)
     if value is None or isinstance(value, (int, float, bool)):
         return value
     return "[unsupported value]"

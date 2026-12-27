@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from ..answer_notice import ANSWER_NOTICE_TABLE, OracleAnswerNoticeStore, answer_notice_setting_key
+from ..answer_style.records import ANSWER_STYLE_TABLE, OracleAnswerStyleStore
 from ..audit_log.records import OracleAuditLogStore
 from ..chat_attachments.settings import (
     OracleChatAttachmentSettingsStore,
@@ -615,6 +616,10 @@ class OracleAuthStore:
         """質問テンプレート（`PLATFORM_QUESTION_TEMPLATES`。3 製品で共有。#7273）。"""
         return OracleQuestionTemplateStore(self._connection_factory)
 
+    def answer_style_store(self) -> OracleAnswerStyleStore:
+        """利用者ごとの回答の書き方（`PLATFORM_ANSWER_STYLES`。3 製品で共有。#7304）。"""
+        return OracleAnswerStyleStore(self._connection_factory)
+
     def trace_recording_store(self) -> OracleTraceRecordingStore:
         return OracleTraceRecordingStore(self._connection_factory)
 
@@ -1073,6 +1078,15 @@ class OracleAuthStore:
                 "DELETE FROM PLATFORM_USER_ROLES WHERE USER_UUID = :user_uuid",
                 {"user_uuid": user_uuid},
             )
+            try:
+                cursor.execute(
+                    f"DELETE FROM {ANSWER_STYLE_TABLE} WHERE USER_UUID = :user_uuid",  # nosec B608
+                    {"user_uuid": user_uuid},
+                )
+            except Exception as exc:
+                # 表がまだ無い環境には消すプロファイルも無い。利用者の削除は続ける。
+                if "ORA-00942" not in str(exc).upper():
+                    raise
             cursor.execute(
                 """
                 DELETE FROM PLATFORM_USERS
