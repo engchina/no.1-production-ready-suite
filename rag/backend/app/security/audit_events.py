@@ -49,6 +49,12 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/chat/conversations"): NOT_RECORDED,
     ("PATCH", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話の名前を変更"),
     ("DELETE", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話を削除"),
+    # 会話の名前・本文は残さない（#7302）。
+    ("GET", "/chat/conversations/{conversation_id}/export"): operation(_CHAT, "会話をダウンロード"),
+    (
+        "GET",
+        "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export",
+    ): operation(_CHAT, "回答をダウンロード"),
     ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): operation(
         _CHAT, "外した資料を戻す"
     ),

@@ -333,6 +333,7 @@ export function selectPortalContainer(trigger: Pick<Element, "closest"> | null):
 export function FloatingActionMenu({
   align,
   ariaLabel,
+  boundary,
   children,
   className,
   id,
@@ -344,6 +345,8 @@ export function FloatingActionMenu({
   align?: "start" | "end";
   /** メニューの読み上げ名（翻訳済み）。 */
   ariaLabel?: string;
+  /** 上下の空きを測る範囲（既定はスクロール枠の内側）。 */
+  boundary?: FloatingMenuBoundary;
   children: ReactNode;
   className?: string;
   id: string;
@@ -352,7 +355,7 @@ export function FloatingActionMenu({
   open: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const position = useFloatingMenuPosition({ align, open, triggerRef, menuRef });
+  const position = useFloatingMenuPosition({ align, boundary, open, triggerRef, menuRef });
 
   if (!open || typeof document === "undefined") return null;
 

@@ -14,7 +14,7 @@ import { restoreMenuTriggerFocus } from "../../lib/menu-focus";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { DisclosureChevron } from "../ui/disclosure-chevron";
-import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
+import { contextualMenuLabel, FloatingActionMenu, type FloatingMenuBoundary } from "../ui/floating-menu";
 import { splitObjectActions, visibleEntityActions, type EntityAction } from "./object-actions-core";
 import { MessageText } from "../ui/message-text";
 
@@ -272,11 +272,13 @@ export function ObjectActionBar({
 export function ActionMenuButton({
   label,
   ariaLabel,
+  boundary,
   icon,
   actions,
   disabled = false,
   loading = false,
   className,
+  labelClassName,
   size = "sm",
   testId,
   restoreFocusOnSelect = true,
@@ -284,12 +286,16 @@ export function ActionMenuButton({
   label: string;
   /** ボタンとメニューの読み上げ名（既定は `label`。見えている文言を先頭に含める）。 */
   ariaLabel?: string;
+  /** メニューの上下の空きを測る範囲。低いスクロール枠（チャットの会話の欄）の中では `viewport` にして切れないようにする。 */
+  boundary?: FloatingMenuBoundary;
   icon?: EntityAction["icon"];
   actions: readonly EntityAction[];
   disabled?: boolean;
   loading?: boolean;
   /** メニューの追加 class。 */
   className?: string;
+  /** ボタンの文言の追加 class（狭い置き場所で文言を読み上げだけにするとき。例 `sr-only @xs:not-sr-only`）。 */
+  labelClassName?: string;
   /** ボタンの高さ。一覧のツールバーでは、並ぶ欄と同じ `md` にする。 */
   size?: "sm" | "md";
   testId?: string;
@@ -315,7 +321,7 @@ export function ActionMenuButton({
         data-testid={testId}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>{label}</span>
+        <span className={labelClassName}>{label}</span>
         <DisclosureChevron expanded={open} size={16} />
       </Button>
       {open ? (
@@ -325,6 +331,7 @@ export function ActionMenuButton({
           triggerRef={triggerRef}
           menuRef={menuRef}
           ariaLabel={ariaLabel ?? label}
+          boundary={boundary}
           className={className}
           onKeyDown={handleMenuKeyDown}
         >

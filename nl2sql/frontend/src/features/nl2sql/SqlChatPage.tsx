@@ -16,6 +16,7 @@ import {
   Card,
   CardContent,
   ChatAnswer,
+  ChatAnswerBody,
   ChatComposerOption,
   AnswerNotice,
   ChatProgress,
@@ -90,6 +91,7 @@ import {
 import {
   Nl2SqlChatComposer,
   Nl2SqlChatHistoryList,
+  Nl2SqlChatDownload,
   Nl2SqlChatLayout,
   Nl2SqlChatPage,
   Nl2SqlPendingTurn,
@@ -1011,6 +1013,16 @@ export function SqlChatPage() {
           conversationTitleLoading={
             Boolean(conversationId) && conversation.isPending
           }
+          download={
+            // 他の利用者の会話では出さない（持ち主だけ。#7302）。空の会話・生成中は押せない。
+            readOnly ? null : (
+              <Nl2SqlChatDownload
+                scope="conversation"
+                path={`/api/nl2sql/chats/${conversationId}/export?job_id=${turns.at(-1)?.job_id ?? ""}`}
+                disabled={!conversationId || !turns.length || generating || busy}
+              />
+            )
+          }
           onNewConversation={resetConversation}
           newConversationDisabled={busy || profilesLoading}
           autoScroll={autoScroll}
@@ -1417,7 +1429,17 @@ function SqlChatTurn({
             </Disclosure>
           ) : null}
           {result ? (
-            <>
+            <ChatAnswerBody
+              className="flex flex-col gap-3 space-y-0"
+              actions={
+                turn.conversation_id && !running && !readOnly ? (
+                  <Nl2SqlChatDownload
+                    scope="answer"
+                    path={`/api/nl2sql/chats/${turn.conversation_id}/turns/${turn.job_id}/export`}
+                  />
+                ) : undefined
+              }
+            >
               {/* SQL の表示（状態・コピー・実行・本文）は DB 管理チャットと共通（#2264）。 */}
               <ChatSqlBlock
                 labels={SQL_BLOCK_LABELS}
@@ -1472,7 +1494,7 @@ function SqlChatTurn({
               {turn.status === "done" ? (
                 <AnswerNotice notice={result.notice} label={t("answer.notice.label")} />
               ) : null}
-            </>
+            </ChatAnswerBody>
           ) : endNotice ? null : (
             answerNotices
           )}

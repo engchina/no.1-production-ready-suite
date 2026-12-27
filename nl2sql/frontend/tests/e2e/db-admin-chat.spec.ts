@@ -6,6 +6,7 @@
 // （#2319）。
 // LLM・Oracle・会話の保存は page.route の決定論の mock に置き換える（表・列の名前は合成のもの）。
 // 各 test は playwright.config の desktop（1280px）と mobile-375 の両方で動く。
+import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
 import { expect, test, type Page, type Request, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
@@ -734,6 +735,7 @@ test("system_admin が見る他の利用者の会話は、日時に利用者の�
   await expect(page.getByTestId("db-admin-chat-send")).toHaveCount(0);
   await expect(page.getByTestId("db-admin-chat-execute")).toHaveCount(0);
   await expect(page.getByTestId("db-admin-chat-sql")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
   // 履歴の行は名前の変更を出さず、削除だけを出す。
   const toggle = historyToggle(page);
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
@@ -1258,4 +1260,27 @@ test("DB 管理チャットも読取省略と保存欠落の両理由を表示�
     await expectNoHorizontalOverflow(page);
     await turn.screenshot({path: testInfo.outputPath(`db-admin-completeness-${theme}.png`)});
   }
+});
+
+test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page }) => {
+  const stored = (id: string, question: string) => storedTurn(id, question, generated(plan("SELECT 1 FROM DUAL")));
+  await setup(page, {
+    conversations: [
+      savedConversation("conversation-a", "会話 A", [stored("turn-a1", "1 つ目の質問"), stored("turn-a2", "2 つ目の質問")]),
+    ],
+  });
+  const downloads = await mockChatDownloads(page);
+  await page.goto("/db-admin-chat");
+  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
+  await expect(whole).toBeDisabled();
+  await openFromHistory(page, "会話 A");
+  const turns = page.getByTestId("db-admin-chat-turn");
+  await expect(turns).toHaveCount(2);
+  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  const one = turns.nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
+  expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
+  expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
+  const base = "/api/nl2sql/db-admin-chat/conversations/conversation-a";
+  expect(downloads.requests).toEqual([`${base}/export?format=docx`, `${base}/turns/turn-a2/export?format=xlsx`]);
+  await expectNoHorizontalOverflow(page);
 });
