@@ -19,7 +19,7 @@ from test_chat_branches import USER, _ask, _open, _retry_first
 
 from app.features.agent import router
 from app.features.agent.confirmation import WITHDRAWN_METADATA_KEY
-from app.features.agent.runtime import AgentRuntimeRepository
+from app.features.agent.runtime import AgentRuntimeRepository, runtime_repository
 
 # ほかのテストの fixture を使う。
 people = test_admin_operates_others.people
@@ -124,8 +124,8 @@ def test_renamed_title_survives_withdrawing_the_first_question(
     path = f"/api/threads/{thread_id}"
 
     def withdraw() -> None:
-        run = router.runtime_repository._runs[first["id"]]
-        run.metadata[WITHDRAWN_METADATA_KEY] = True
+        store: Any = runtime_repository  # 遅延の proxy。API には「外す」だけの操作が無い。
+        store._runs[first["id"]].metadata[WITHDRAWN_METADATA_KEY] = True
 
     def titles() -> set[str]:
         """一覧・詳細・検索・書き出し（ファイルの名前）に出る会話名。"""
