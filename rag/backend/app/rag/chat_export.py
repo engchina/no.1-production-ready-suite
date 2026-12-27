@@ -187,8 +187,8 @@ def _template(template: str, **values: str) -> re.Pattern[str]:
 def _sources(message: ChatMessage, marks: Mapping[int, str]) -> list[ExportSource]:
     """回答で引用した根拠。引用が 1 件も無い回答は、渡しただけの根拠を参照元にしない。
 
-    回答がまとまり（親）だけを引用した資料（#2710）は、そのまとまりの箇所を書く。引用したかを
-    記録していない古い回答は区別できないので、全件を書く。
+    回答がまとまり（親）だけを引用した資料（#2710）は、番号で結べなければ、そのまとまりの箇所を
+    書く。引用したかを記録していない古い回答は区別できないので、全件を書く。
     """
     if message.answer_citation_missing:
         return []
@@ -219,10 +219,13 @@ def _sources(message: ChatMessage, marks: Mapping[int, str]) -> list[ExportSourc
 
 
 def _chunk_marks(chunk: RetrievedChunk, marks: Mapping[int, str]) -> str:
-    lines = chunk.metadata.get("answer_citation_lines")
+    """この箇所を引用した根拠の行の番号。位置が決まらない行は、画面がその行から開く箇所に付ける。"""
+    keys = ("answer_citation_lines", "answer_citation_candidate_open_lines")
     found = [
         marks[line]
-        for line in (lines if isinstance(lines, list) else [])
+        for lines in map(chunk.metadata.get, keys)
+        if isinstance(lines, list)
+        for line in lines
         if isinstance(line, int) and line in marks
     ]
     return "".join(dict.fromkeys(found))

@@ -142,8 +142,16 @@ def test_uncited_evidence_is_not_a_source(
     for item in run.artifacts[2].content["items"]:
         item["cited"] = False
     headers = test_evidence_read_authz._headers(evidence_people, "owner")
-    [row] = _rows(_get(f"/api/threads/{run.thread_id}/export", headers))
+    path = f"/api/threads/{run.thread_id}/export"
+    [row] = _rows(_get(path, headers))
     assert row["回答"] == "合成の回答" and not row.get("参照元")
+
+    # RAG の回答の、まとまりだけを引用した資料には印が無い。本文の出典の行に名前があれば参照元。
+    run.artifacts[0].content["text"] = (
+        f"・合成の事項。\n根拠：{READABLE}.pdf p.1\n\n{HIDDEN}.pdf には記載がありません。"
+    )
+    [row] = _rows(_get(path, headers))
+    assert row["参照元"] == f"{READABLE}.pdf p.1"
 
 
 def test_runs_without_saved_evidence_have_no_sources(
