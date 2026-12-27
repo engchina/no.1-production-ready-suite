@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from io import BytesIO
+from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import unquote
@@ -229,3 +230,85 @@ def test_markdown_edge_cases() -> None:
     ]
     (url, rest) = parse_inline("https://example.com/a(b)).")
     assert (url.href, rest.text) == ("https://example.com/a(b)", ").")
+
+
+@pytest.mark.parametrize("prefix", ["> ", "- "])
+def test_docx_accepts_a_heading_larger_than_the_top_one(prefix: str) -> None:
+    """引用・箇条書きの中の見出しが外側より大きくても、「回答」の下の段に収める。"""
+    document = _docx(_export(ExportAnswer(f"##### 外側\n\n{prefix}# 内側")))
+    styles = [(p.style.name, p.text) for p in document.paragraphs]
+    assert ("Heading 3", "外側") in styles and ("Heading 3", "内側") in styles
+
+
+def test_warnings_are_written_between_the_answer_and_the_notice() -> None:
+    answer = ExportAnswer("本文", warnings=["一つ目", "二つ目\n・詳細"], notice="注意書き")
+    texts = [p.text for p in _docx(_export(answer)).paragraphs]
+    assert texts[-4:] == ["本文", "注意: 一つ目", "注意: 二つ目\n・詳細", "注意書き"]
+    [_, row] = _sheet(_export(answer)).iter_rows(values_only=True)
+    assert "本文\n\n注意: 一つ目\n\n注意: 二つ目\n・詳細\n\n注意書き" in row
+
+
+_LONG = 50_000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(char * _LONG for char in "`*[]()<>#-~|・_\\1 　"),
+        # 数の違うバッククォートの列（どれも閉じない）。
+        " ".join("`" * size for size in range(1, 315)),
+        # 閉じない記号・入れ子・途中で切れた形。
+        *(
+            (unit * _LONG)[:_LONG] + tail
+            for unit, tail in [
+                ("**a ", ""),
+                ("*a", ""),
+                ("[", "](x"),
+                ("[a](", ""),
+                ("[a](x ", ""),
+                ("<http://", ""),
+                ("`a``b", ""),
+                ("> ", "x"),
+                ("- ", "x"),
+                ("1. ", "x"),
+                ("|a", ""),
+                ("|a|\n", ""),
+                ("|a|b|\n", ""),
+                ("```\n", ""),
+                ("- a\n\n", ""),
+            ]
+        ),
+        "*" * (_LONG // 2) + "a" + "*" * (_LONG // 2),
+        "http://a" + ")" * _LONG,
+        "```" + "a" * _LONG + "`",
+        "~" * _LONG + "`",
+        "# a" + " " * _LONG + "x",
+        "- a" + "\n" * _LONG + "    b",
+    ],
+    ids=lambda text: repr(text[:8]),
+)
+def test_unusual_text_is_parsed_in_proportional_time(text: str) -> None:
+    """長い記号の列で、解析の時間が長さの 2 乗にならない（上限は遅い CI に合わせてゆるく取る）。"""
+    started = monotonic()
+    for block in parse_blocks(text):
+        for line in [block.text, *block.lines, *(cell for row in block.rows for cell in row)]:
+            parse_inline(line)
+    assert monotonic() - started < 5
+
+
+def test_many_paragraphs_and_tables_are_written_in_proportional_time() -> None:
+    started = monotonic()
+    document = _docx(_export(ExportAnswer("```\n" * (_LONG // 4))))
+    assert len(document.tables) == _LONG // 8
+    assert monotonic() - started < 20
+
+
+def test_tables_wider_than_word_allows_stay_as_text() -> None:
+    """Word の表は 63 列まで（超えると開けない）。"""
+
+    def tables(columns: int) -> int:
+        row = "|" + "a|" * columns
+        rule = "|" + "-|" * columns
+        return len(_docx(_export(ExportAnswer(f"{row}\n{rule}\n{row}\n\n{row}\n{row}"))).tables)
+
+    assert (tables(63), tables(64)) == (2, 0)

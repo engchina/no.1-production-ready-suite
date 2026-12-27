@@ -90,6 +90,7 @@ class _FakeCursor:
     def __init__(self, db: FakeTraceSpanDb) -> None:
         self.db = db
         self.rowcount = 0
+        self.arraysize = 100
         self._result: list[tuple[Any, ...]] = []
 
     def setinputsizes(self, **_sizes: Any) -> None:
@@ -111,10 +112,12 @@ class _FakeCursor:
         if self.db.fail_reads:
             raise RuntimeError("ORA-03113")
         self.db.selects.append(dict(binds))
+        # 1 件（`:trace_id`）か、まとめて読む trace（`:trace_id_0` …）。
+        trace_ids = {value for name, value in binds.items() if name.startswith("trace_id")}
         rows = [
             row
             for row in self.db.rows.values()
-            if row["trace_id"] == binds["trace_id"]
+            if row["trace_id"] in trace_ids
             and ("viewer" not in binds or row["owner_user_uuid"] == binds["viewer"])
         ]
         if "product" in binds:
@@ -131,9 +134,11 @@ class _FakeCursor:
                 for row in rows
                 if row["attempt"] == latest[(row["product"], row["operation_id"])]
             ]
+        if "INSTR(ATTRIBUTES_JSON" in sql:
+            rows = [row for row in rows if "gen_ai.request.model" in (row["attributes_json"] or "")]
         rows.sort(key=lambda row: (row["started_at"], row["span_id"]))
         self._result = [
-            tuple(_aware(row[column]) for column in _COLUMNS) for row in rows[: binds["limit"]]
+            tuple(_aware(row[column]) for column in _COLUMNS) for row in rows[: binds.get("limit")]
         ]
 
     def fetchall(self) -> list[tuple[Any, ...]]:

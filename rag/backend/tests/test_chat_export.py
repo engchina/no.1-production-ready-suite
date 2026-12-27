@@ -155,6 +155,34 @@ def test_sources_without_permission_are_only_counted(fake: FakeChatOracle) -> No
     assert row["参照元"] == ("[2] 合成 B.pdf 第 1 章 > 旅費 · p.5\n権限の無い根拠 1 件")
 
 
+def test_answer_without_citations_has_the_warning_instead_of_sources(
+    fake: FakeChatOracle,
+) -> None:
+    """引用の印が無い回答は、渡しただけの資料を参照元にせず、画面と同じ注意を書く（#5391）。"""
+    answer = fake.messages["conv-x"][1]
+    answer.answer_citation_missing = True
+    [row] = _rows(f"{PATH}/export", message_id="q1")
+    assert not row.get("参照元")
+    assert (
+        "注意: 本文と根拠を対応付けられませんでした\nこの回答の本文には出典がありません。"
+        in row["回答"]
+    )
+
+
+def test_warnings_on_the_screen_are_exported(fake: FakeChatOracle) -> None:
+    answer = fake.messages["conv-x"][1]
+    answer.guardrail_warnings = ["伏せ字にしました", "確認してください"]
+    answer.attachment_notices = [
+        {"attachment_id": "f1", "file_name": "表.csv", "code": "partial", "pages": []}
+    ]
+    [row] = _rows(f"{PATH}/export", message_id="q1")
+    assert "注意: 安全チェック: 伏せ字にしました / 確認してください" in row["回答"]
+    assert (
+        "注意: 添付ファイルの一部を使っていません\n"
+        "・表.csv: 質問に関係する箇所だけを使いました。" in row["回答"]
+    )
+
+
 @pytest.fixture
 def auth(monkeypatch: MonkeyPatch) -> Iterator[ProductionAuth]:
     yield enable_production_auth(monkeypatch)

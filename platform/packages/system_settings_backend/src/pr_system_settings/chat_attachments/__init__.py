@@ -56,6 +56,7 @@ from .models import (
     attachments_unavailable,
     is_safety_notice,
 )
+from .notice_text import attachment_notices_text
 from .parsing import ImageReader, inspect_attachment, parse_document
 from .provider import ChatAttachmentServiceProvider, vision_model_id
 from .reading import AttachmentReading, AttachmentUnit, read_attachments, run_coroutine
@@ -140,6 +141,7 @@ __all__ = [
     "build_chat_attachment_router",
     "chat_attachment_limits",
     "inspect_attachment",
+    "attachment_notices_text",
     "attachments_unavailable",
     "parse_document",
     "read_attachments",

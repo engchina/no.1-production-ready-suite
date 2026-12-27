@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from pr_system_settings.chat_attachments import attachment_notices_text
 from pr_system_settings.chat_export import ChatExport, ExportAnswer, ExportSource, ExportTurn
 
 from app.rag.cross_references import split_section_path
@@ -20,6 +21,12 @@ ANSWER_IN_PROGRESS_NOTE = "回答を作成しています。"
 APPROVED_FAQ_ANSWER = "登録済み Q&A の回答"
 PERSONAL_DOCUMENT_BADGE = "個人用の資料"
 CLARIFICATION_SKIPPED = "確認せずに回答"
+GUARDRAIL_LABEL = "安全チェック"
+# 画面の `search.answerDetails.citationMissing.*` と同じ文。
+CITATION_MISSING_WARNING = (
+    "本文と根拠を対応付けられませんでした\n"
+    "この回答の本文には出典がありません。根拠の一覧で内容を確かめてください。"
+)
 
 # 表示形式（`answer_format`）を保存していない回答の、節の見出しと根拠の行の先頭。画面の
 # `SECTION_TITLE` と同じ。
@@ -97,7 +104,9 @@ def _answer(message: ChatMessage, model_names: Mapping[str, str]) -> ExportAnswe
             if message.status == MessageStatus.STREAMING
             else message.content
         )
-        return ExportAnswer(note=note, model=model, created_at=message.created_at)
+        return ExportAnswer(
+            note=note, model=model, created_at=message.created_at, warnings=_warnings(message)
+        )
     answer_format = message.answer_format or {}
     text, marks = _number_citations(message.content, answer_format)
     return ExportAnswer(
@@ -105,10 +114,25 @@ def _answer(message: ChatMessage, model_names: Mapping[str, str]) -> ExportAnswe
         model=APPROVED_FAQ_ANSWER if message.approved_faq_answer else model,
         created_at=message.created_at,
         sources=_sources(message, marks),
-        withheld_sources=message.withheld_evidence_count,
+        # 引用の無い回答の件数は、AI に渡しただけの根拠の数なので書かない。
+        withheld_sources=(
+            0 if message.answer_citation_missing else message.withheld_evidence_count
+        ),
+        warnings=_warnings(message),
         headings=_section_headings(text, answer_format),
         notice="" if message.approved_faq_answer else (message.notice or ""),
     )
+
+
+def _warnings(message: ChatMessage) -> list[str]:
+    """画面が回答の下に出す案内（同じ順）。"""
+    guardrail = " / ".join(message.guardrail_warnings)
+    found = (
+        CITATION_MISSING_WARNING if message.answer_citation_missing else "",
+        attachment_notices_text(message.attachment_notices),
+        f"{GUARDRAIL_LABEL}: {guardrail}" if guardrail else "",
+    )
+    return [text for text in found if text]
 
 
 def _number_citations(text: str, answer_format: Mapping[str, str]) -> tuple[str, dict[int, str]]:
@@ -161,7 +185,12 @@ def _template(template: str, **values: str) -> re.Pattern[str]:
 
 
 def _sources(message: ChatMessage, marks: Mapping[int, str]) -> list[ExportSource]:
-    """回答で引用した根拠。引用が 1 件も無い回答は、AI に渡した根拠の全件。"""
+    """回答で引用した根拠。引用が 1 件も無い回答は、AI に渡した根拠の全件。
+
+    本文に引用の印が無かった回答（画面が注意を出す。#5391）は、渡した根拠を参照元にしない。
+    """
+    if message.answer_citation_missing:
+        return []
     sources = [(chunk, _chunk_marks(chunk, marks)) for chunk in message.citations]
     cited = [
         (chunk, mark)

@@ -30,8 +30,10 @@ from pr_backend_core.observability.call_details import withhold_call_details
 from pr_backend_core.observability.mcp_trace import traceparent_links
 from pr_backend_core.observability.trace_store import (
     ConnectionFactory,
+    StoredTraceSpan,
     TraceSpanOwner,
     TraceSpanWriter,
+    fetch_model_call_spans,
     fetch_trace_span_page,
     trace_progress_events,
 )
@@ -335,6 +337,35 @@ def read_trace_progress(
         dropped_spans=max(0, dropped_spans),
         read_truncated=read_truncated,
     )
+
+
+def read_trace_model_spans(
+    operations: Mapping[str, tuple[str, str]],
+) -> list[StoredTraceSpan]:
+    """実行（ID →（trace id, 実行者））のモデルの呼び出しの span を、1 回の問い合わせで読む。
+
+    呼ぶ側は記録の判定を通した後に呼ぶ。ほかの実行・ほかの持ち主の span は返さない。
+    """
+    store = current_trace_span_store()
+    if store is None or not operations:
+        return []
+    try:
+        with store.connection_factory() as connection:
+            spans = fetch_model_call_spans(
+                connection, {trace_id for trace_id, _ in operations.values()}, product=TRACE_PRODUCT
+            )
+    except Exception as exc:
+        logger.warning("nl2sql_trace_spans_read_failed", extra={"error_type": type(exc).__name__})
+        raise TraceSpanReadError("model_calls") from exc
+    readable = {
+        (operation_id, trace_id, owner or ANONYMOUS_TRACE_OWNER)
+        for operation_id, (trace_id, owner) in operations.items()
+    }
+    return [
+        span
+        for span in spans
+        if (span.operation_id, span.trace_id, span.owner_user_uuid) in readable
+    ]
 
 
 def _requirement_operation(client_job_id: UUID) -> str:
