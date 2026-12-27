@@ -6,7 +6,7 @@ import { AppShell } from "../src/components/app-shell/AppShell";
 import { PageBody, Section } from "../src/components/app-shell/PageBody";
 import { SidebarAccountFooter } from "../src/components/app-shell/Sidebar";
 import { nextMenuIndex, orderActions, PageHeader, splitCompactActions } from "../src/components/app-shell/PageHeader";
-import { StatusBadge } from "../src/components/data/status-badge";
+import { STATUS_COLUMN_WRAP_CLASS, StatusBadge } from "../src/components/data/status-badge";
 import { Button } from "../src/components/ui/button";
 import { RequiredBadge } from "../src/components/ui/required-badge";
 import { SelectField } from "../src/components/ui/select-field";
@@ -287,11 +287,11 @@ describe("Button", () => {
 });
 
 describe("StatusBadge", () => {
-  it("折り返すバッジでも、5 文字までのラベルは 1 行のままにし、長いラベルだけを折り返す（#7291）", () => {
-    const badge = (label: string) =>
-      renderToStaticMarkup(<StatusBadge variant="success" label={label} className="whitespace-normal" />);
-    expect(badge("解決できた")).toContain("min-[22.5rem]:whitespace-nowrap");
-    expect(badge("抽出確認待ち")).not.toContain("whitespace-nowrap");
+  it("5 文字までのラベルだけに、折り返す列でも 1 行のままにする印を付ける（#7291）", () => {
+    const label = (text: string) => renderToStaticMarkup(<StatusBadge variant="success" label={text} />);
+    expect(label("解決できた")).toContain("data-status-short-label");
+    expect(label("抽出確認待ち")).not.toContain("data-status-short-label");
+    expect(STATUS_COLUMN_WRAP_CLASS).toContain("[data-status-short-label]");
   });
 
   it("既定でバリアントのアイコンを付け、icon={false} で外せる", () => {
