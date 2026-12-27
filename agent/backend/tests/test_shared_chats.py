@@ -238,8 +238,8 @@ def test_only_the_answer_and_readable_evidence_are_returned(world: _World) -> No
     assert world.rag.calls_of("rag_read_source")[-1]["claims"]["sub"] == sub, opened.text
     assert opened.headers["cache-control"] == "private, no-store"
     world.run("run-9", "後の質問", answer="後の回答")
-    for user, run in (("viewer", "run-9"), ("other", "run-1")):
-        response = world.call(user, "GET", f"{path}/{run}/source-preview?{query}")
+    for user, run_id in (("viewer", "run-9"), ("other", "run-1")):
+        response = world.call(user, "GET", f"{path}/{run_id}/source-preview?{query}")
         assert response.status_code == 404
 
 

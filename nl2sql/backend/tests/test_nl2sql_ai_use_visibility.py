@@ -24,6 +24,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
+from pr_system_settings.chat_sharing.records import InMemoryChatShareStore
 from test_nl2sql_job_runtime import _PROFILE_ID, _request
 from test_sql_chat import ChatFixture, chat, request  # noqa: F401 - fixture を使う
 
@@ -73,6 +74,9 @@ def _http(principal: Any) -> Request:
 
 class _Names:
     """共通の表示名（`gone` は削除済みの利用者で、表示名を引けない）。"""
+
+    def __init__(self) -> None:
+        self.chat_shares = InMemoryChatShareStore()
 
     def display_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]:
         return {

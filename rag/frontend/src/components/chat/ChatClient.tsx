@@ -858,7 +858,8 @@ function SharedTurns({
         traceId: null,
         messageId: reply.message_id,
         streaming: false,
-        errorMessage: reply.status === "ERROR" ? reply.content : null,
+        // 失敗した回答は文だけを出す（失敗の表示の「もう一度送信してください」は、送信できない人に出さない）。
+        errorMessage: null,
         stoppedMessage: reply.status === "CANCELLED" ? reply.content : null,
         guardrailWarnings: [],
         notice: reply.notice,

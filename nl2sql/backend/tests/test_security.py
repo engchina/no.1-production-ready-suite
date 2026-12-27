@@ -2382,8 +2382,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # 使っている所の一覧と切り替え（#7235）は menu.settings_model。質問テンプレート（#7273）は
     # menu.question_templates（共通の変更は router が管理の権限を確かめる）。会話と回答の
     # ダウンロード（#7302）は、そのチャットを使う権限。
-    assert len(mounted) == 322
-    assert len(ROUTE_PERMISSIONS) == 309
+    assert len(mounted) == 329
+    assert len(ROUTE_PERMISSIONS) == 316
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",

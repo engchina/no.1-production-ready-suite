@@ -209,7 +209,7 @@ export function ChatLayout({
         )}
       >
         {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
-        <div className="@container/chat-toolbar flex shrink-0 items-center gap-2 border-b border-border px-3 py-2" data-chat-toolbar="">
+        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-2 border-b border-border px-3 py-2", share && "flex-wrap")} data-chat-toolbar="">
           <Button
             ref={history.toggleRef}
             type="button"
@@ -224,7 +224,13 @@ export function ChatLayout({
             disabled={historyToggleDisabled}
             onClick={history.toggle}
           />
-          <div className="flex min-w-0 flex-1 flex-col gap-1 @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3">
+          {/* 「共有」が増えると狭い行では対象の選択欄の文字が切れるので、操作のボタンを 2 行目に分ける（#7303）。 */}
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 flex-col gap-1 @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3",
+              share && "basis-3/4 @2xl/chat-toolbar:basis-0"
+            )}
+          >
             {conversationTitle ? (
               <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-fg" title={conversationTitle} data-testid={ids.title}>
                 {conversationTitle}
@@ -234,7 +240,7 @@ export function ChatLayout({
             ) : null}
             {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          {share}
+          {share ? <div className="ml-auto @2xl/chat-toolbar:ml-0">{share}</div> : null}
           {download}
           <Button
             type="button"

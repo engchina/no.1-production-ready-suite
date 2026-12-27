@@ -632,6 +632,7 @@ test("共有された会話は閲覧だけで、取り消された後は中身�
   const shown = page.getByTestId("shared-chat-turn");
   await expect(shown.nth(0)).toContainText("合成の結論です。");
   await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
+  await expect(shown.nth(1)).not.toContainText("もう一度送信してください");
   await expectNoPageOverflow(page);
 
   sharing.revoked = true;
