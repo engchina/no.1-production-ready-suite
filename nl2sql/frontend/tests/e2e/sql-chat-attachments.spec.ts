@@ -247,6 +247,46 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("chat-attachments-list")).toContainText("照合表.csv");
   });
 
+  test("別の会話へ移った後で安全チェックが止めた質問は、戻ったときに質問と添付を入力欄に戻す (#7309)", async ({ page }) => {
+    await setup(page, { enabled: true });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/nl2sql/jobs", async (route) => {
+      await held;
+      return route.fulfill({
+        status: 422,
+        json: { data: null, error_messages: ["安全チェックにより処理を停止しました。"], error_code: "GUARDRAIL_BLOCKED" },
+      });
+    });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await chooseSelectFieldOption(
+      page.getByRole("combobox", { name: "生成方法", exact: true }),
+      "enterprise_ai_direct",
+    );
+    const question = page.getByRole("textbox", { name: "質問", exact: true });
+    await question.fill("添付の注文が売上にあるか照合して");
+    await page.getByTestId("sql-chat-send").click();
+    await confirmChatRequirement(page);
+    await expect(page.getByTestId("sql-chat-pending-turn")).toBeVisible();
+    await page.evaluate(() => {
+      history.pushState({}, "", "/chat?profile_id=sales&conversation_id=chat-9");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(page.getByTestId("sql-chat-pending-turn")).toHaveCount(0);
+    release();
+    // 移った先の入力欄には戻さない。
+    const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
+    await expect(newConversation).toBeEnabled();
+    await expect(question).toHaveValue("");
+    await expect(page.getByTestId("chat-attachments-list")).toHaveCount(0);
+    await newConversation.click();
+    await expect(page.getByTestId("sql-chat-guardrail-notice")).toBeVisible();
+    await expect(question).toHaveValue("添付の注文が売上にあるか照合して");
+    await expect(page.getByTestId("chat-attachments-list")).toContainText("照合表.csv");
+  });
+
   test("失敗の案内と添付の知らせを、1 つの枠にまとめる (#7123)", async ({ page }) => {
     await setup(page, { enabled: true, failed: true });
     await page.goto("/chat");

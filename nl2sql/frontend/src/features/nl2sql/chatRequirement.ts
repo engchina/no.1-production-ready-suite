@@ -107,10 +107,6 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
       request.attachment_ids.every((item) => typeof item === "string")
         ? { attachment_ids: request.attachment_ids as string[] }
         : {}),
-      ...(typeof request.requirement_session_id === "string"
-        ? { requirement_session_id: request.requirement_session_id }
-        : {}),
-      ...(request.requirement_skipped === true ? { requirement_skipped: true } : {}),
     },
     sentAtMs: value.sentAtMs,
     sessionId: value.sessionId,
@@ -144,6 +140,8 @@ export interface PendingSend {
   attachments: ChatAttachmentItem[];
   /** 過去の質問をやり直しているときの編集（その質問とその後を画面から外す。#7236）。 */
   retry?: ChatQuestionEdit;
+  /** 別の会話を見ている間に安全チェックが止めた。会話に戻ったら、質問と添付を入力欄に戻す（1 回だけ）。 */
+  restore?: boolean;
 }
 
 export function encodePendingSend(pending: PendingSend | null): string {
@@ -159,6 +157,7 @@ export function decodePendingSend(raw: string): PendingSend | null {
     const value: unknown = JSON.parse(raw);
     if (!isRecord(value) || !isRecord(value.message)) return null;
     const { localId, status, sentAtMs } = value.message;
+    const { requirement_session_id, requirement_skipped } = isRecord(value.request) ? value.request : {};
     const sent = parseChatRequirementCheck({ ...value, sentAtMs, sessionId: "" });
     if (!sent || typeof localId !== "string" || !PENDING_STATUSES.includes(status)) return null;
     return {
@@ -168,9 +167,15 @@ export function decodePendingSend(raw: string): PendingSend | null {
         status: status as OptimisticChatMessage["status"],
         sentAtMs: sent.sentAtMs,
       },
-      request: sent.request,
+      // 確認の結果（確かめた session・確認せずに作る）は、投入のときに付けたもの。
+      request: {
+        ...sent.request,
+        ...(typeof requirement_session_id === "string" ? { requirement_session_id } : {}),
+        ...(requirement_skipped === true ? { requirement_skipped } : {}),
+      },
       attachments: sent.attachments ?? [],
       ...(sent.retry ? { retry: sent.retry } : {}),
+      ...(value.restore === true ? { restore: true } : {}),
     };
   } catch {
     return null;

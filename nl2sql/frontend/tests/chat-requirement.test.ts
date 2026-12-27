@@ -219,6 +219,7 @@ test("回答前の確認へ添付 ID を渡す", () => {
 
 test("送れなかった質問は、確認の結果も含めて同じ内容で送り直せる形で戻す（#7309）", () => {
   const pending: PendingSend = {
+    restore: true,
     message: { localId: "local-1", content: request.question, status: "failed", sentAtMs: 1_000 },
     request: { ...request, requirement_session_id: "query_session_1", requirement_skipped: true, attachment_ids: ["a-1"] },
     attachments: [{ id: "a-1", fileName: "a.csv", sizeBytes: 10 }],

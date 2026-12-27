@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { ChatAnswer, ChatTurn } from "@production-ready/ui";
+import { ChatAnswer, ChatTurn, ProcessingIndicator } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 
 import { randomUuid } from "@/lib/randomUuid";
 
 import { cancelQuerySession, createQuerySession, getQuerySession } from "../ontology/api";
+import type { QuerySession } from "../ontology/types";
 import { querySessionProgressPath } from "../chatProgress";
 import {
   chatRequirementIdempotencyKey,
@@ -35,6 +36,8 @@ export interface ChatRequirementFlow {
   check: ChatRequirementCheck | null;
   controller: RequirementSessionController;
   requirementCheck: RequirementCheckRunner;
+  /** 別の会話の質問を送っていて、この確認をまだ始めない（送り終えたら始める。#7309）。 */
+  waiting: boolean;
   /** 要件の検査の最中（入力欄の送信のボタンは「停止」になり、押すと確認を中止する）。 */
   running: boolean;
   /** 会話の欄の末尾へ追う key（確認の質問・まとめが変わったとき）。 */
@@ -76,6 +79,8 @@ interface ChatRequirementFlowOptions {
   onBlocked: (check: ChatRequirementCheck, cause: unknown) => void;
   /** 画面が表示されている（keep-alive で隠れている間は検査を始めない）。 */
   enabled: boolean;
+  /** 質問を送っている（ジョブの投入は 1 つずつ。送り終えるまで検査を始めない）。 */
+  sending: boolean;
   /** 会話の前の質問に添付がある（続けて読むので、今の質問に添付が無くても確認で読み取る）。 */
   hasAttachments: boolean;
 }
@@ -87,6 +92,7 @@ export function useChatRequirementFlow({
   onCancelled,
   onBlocked,
   enabled,
+  sending,
   hasAttachments,
 }: ChatRequirementFlowOptions): ChatRequirementFlow {
   const controller = useRequirementSession();
@@ -99,8 +105,9 @@ export function useChatRequirementFlow({
   const startedRef = useRef<{ jobId: string } | null>(null);
   // 作成の応答の前に中止した送信（応答が届いたら session を中止する）。
   const abandonedRef = useRef(new Set<string>());
-  // 送っている作成の要求（`abandon` が切断する）。
-  const createAbortRef = useRef<AbortController | null>(null);
+  // 送った作成の要求（job ID ごと）。応答の前に別の会話へ移って戻ったら、同じ要求の応答を待つ（二重に作らない。
+  // #7309）。`abandon` が切断する。
+  const createsRef = useRef(new Map<string, { abort: AbortController; session: Promise<QuerySession> }>());
   const checkRef = useRef(check);
   const onSubmitRef = useRef(onSubmit);
   const onBlockedRef = useRef(onBlocked);
@@ -114,7 +121,7 @@ export function useChatRequirementFlow({
   // 送った質問の要件の検査を始める（作業状態から戻したときは、作った session を読み直して続ける）。
   useEffect(() => {
     if (!check) startedRef.current = null;
-    if (!enabled || !check || startedRef.current?.jobId === check.request.client_job_id) return;
+    if (!enabled || sending || !check || startedRef.current?.jobId === check.request.client_job_id) return;
     const current = check;
     const id = current.request.client_job_id;
     const started = { jobId: id };
@@ -123,20 +130,26 @@ export function useChatRequirementFlow({
       !abandonedRef.current.has(id) &&
       startedRef.current === started &&
       checkRef.current?.request.client_job_id === id;
-    const createAbort = new AbortController();
-    createAbortRef.current = createAbort;
+    // 応答の前に中止したときは、作られた確認をサーバーで中止する（別の会話へ移っただけなら、戻って続ける）。
+    const cancelAbandoned = (loaded: QuerySession) => {
+      if (abandonedRef.current.has(id) && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
+      return loaded;
+    };
+    const create = () => {
+      const sent = createsRef.current.get(id);
+      if (sent) return sent.session;
+      const abort = new AbortController();
+      const session = createQuerySession(chatRequirementSessionRequest(current.request), {
+        idempotencyKey: chatRequirementIdempotencyKey(id),
+        signal: abort.signal,
+      }).then(cancelAbandoned);
+      createsRef.current.set(id, { abort, session });
+      // 失敗した要求は使い回さない。
+      session.catch(() => createsRef.current.delete(id));
+      return session;
+    };
     void runCheck(
-      async () => {
-        const loaded = current.sessionId
-          ? await getQuerySession(current.sessionId)
-          : await createQuerySession(chatRequirementSessionRequest(current.request), {
-              idempotencyKey: chatRequirementIdempotencyKey(id),
-              signal: createAbort.signal,
-            });
-        // 作成の応答の前に中止したときは、作られた確認をサーバーで中止する（別の会話へ移っただけなら、戻って続ける）。
-        if (abandonedRef.current.has(id) && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
-        return loaded;
-      },
+      () => (current.sessionId ? getQuerySession(current.sessionId).then(cancelAbandoned) : create()),
       {
         isCurrent,
         // OCI Enterprise AI が無い環境では要件の検査を使えないので、確認せずに SQL を作る。
@@ -153,7 +166,7 @@ export function useChatRequirementFlow({
         onSubmitRef.current(current, applied.id, applied.requirement?.clarified_question_ja)
       );
     });
-  }, [check, enabled, proceed, runCheck, setCheck]);
+  }, [check, enabled, sending, proceed, runCheck, setCheck]);
 
   // 別の送信に移ったら、前の送信の確認の状態を外す（render 中に前の値と比べて直す）。
   const [shownJobId, setShownJobId] = useState(clientJobId);
@@ -175,7 +188,7 @@ export function useChatRequirementFlow({
     abandonedRef.current.add(jobId);
     // 添付のある会話では切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ、応答を待って、
     // 作られた確認を中止する。
-    if (hasAttachments || check?.request.attachment_ids?.length) createAbortRef.current?.abort();
+    if (hasAttachments || check?.request.attachment_ids?.length) createsRef.current.get(jobId)?.abort.abort();
   };
 
   const retry = () => {
@@ -235,6 +248,7 @@ export function useChatRequirementFlow({
     check,
     controller,
     requirementCheck,
+    waiting: Boolean(check) && sending,
     running,
     scrollKey: [
       running ? "running" : "",
@@ -283,23 +297,27 @@ export function ChatRequirementTurn({
       testId="sql-chat-requirement-turn"
     >
       <ChatAnswer testId="sql-chat-requirement">
-        <RequirementClarificationView
-          key={check.request.client_job_id}
-          controller={flow.controller}
-          check={flow.requirementCheck}
-          startPhase="prepare_questions"
-          checkingLabel={
-            reading && readingStep ? [readingStep.label, readingStep.detail].filter(Boolean).join(" ") : undefined
-          }
-          onRetry={flow.retry}
-          onSkip={flow.skip}
-          onApply={flow.generate}
-          // 確認を終えるのは「確認せずに SQL を生成」（flow.skip）だけで、質問を取り消さずに SQL の生成へ進む
-          // （#2303 / #2311）。質問を取り消すのは入力欄の「停止」。
-          canExecuteSql={canExecuteSql}
-          size="sm"
-          idPrefix="sql-chat"
-        />
+        {flow.waiting ? (
+          <ProcessingIndicator active operationKey={jobId} label={t("chat.progress.submit.running")} />
+        ) : (
+          <RequirementClarificationView
+            key={check.request.client_job_id}
+            controller={flow.controller}
+            check={flow.requirementCheck}
+            startPhase="prepare_questions"
+            checkingLabel={
+              reading && readingStep ? [readingStep.label, readingStep.detail].filter(Boolean).join(" ") : undefined
+            }
+            onRetry={flow.retry}
+            onSkip={flow.skip}
+            onApply={flow.generate}
+            // 確認を終えるのは「確認せずに SQL を生成」（flow.skip）だけで、質問を取り消さずに SQL の生成へ進む
+            // （#2303 / #2311）。質問を取り消すのは入力欄の「停止」。
+            canExecuteSql={canExecuteSql}
+            size="sm"
+            idPrefix="sql-chat"
+          />
+        )}
       </ChatAnswer>
     </ChatTurn>
   );

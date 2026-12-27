@@ -451,7 +451,8 @@ export function SqlChatPage() {
   const [unsentJobId, setUnsentJobId] = useState(unsent?.client_job_id);
   if (unsentJobId !== unsent?.client_job_id) {
     setUnsentJobId(unsent?.client_job_id);
-    if (unsent?.model_id) setModelChoice({ conversationId, modelId: unsent.model_id, carried: false });
+    if (unsent?.engine === "enterprise_ai_direct")
+      setModelChoice({ conversationId, modelId: unsent.model_id ?? "", carried: false });
   }
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に残す（JSON の文字列）。
   const [storedEdit, setStoredEdit] = useWorkspaceState("questionEdit", "");
@@ -548,14 +549,8 @@ export function SqlChatPage() {
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
       const guardrailBlocked = isGuardrailBlockedError(error);
-      if (guardrailBlocked) {
-        if (sentSlot === slot) restoreDraft(request.question, pendingSend?.attachments, pendingSend?.retry);
-        // 別の会話へ移っていたら、送った会話の下書きに戻す。
-        else
-          writeWorkspaceDraft(`draft:${request.profile_id}:${sentConversationId}`, (current) =>
-            current.trim() ? current : request.question,
-          );
-      }
+      if (guardrailBlocked && sentSlot === slot)
+        restoreDraft(request.question, pendingSend?.attachments, pendingSend?.retry);
       setSendErrors((current) => ({ ...current, [request.client_job_id]: error }));
       // 送った質問は残し、理由と「再送信」を出す（入力を失わない。#907）。
       updatePendingSend(sentSlot, (current) =>
@@ -566,6 +561,8 @@ export function SqlChatPage() {
                 current.message,
                 guardrailBlocked ? "blocked" : "failed",
               ),
+              // 別の会話へ移っていたら、送った会話に戻ったときに入力欄に戻す（#7309）。
+              ...(guardrailBlocked && sentSlot !== slot ? { restore: true } : {}),
             }
           : current,
       );
@@ -601,9 +598,9 @@ export function SqlChatPage() {
         : check.request;
     if (sessionId && requirementQuestion)
       requirementQuestionByJob.current[request.client_job_id] = requirementQuestion;
-    setRequirementCheck(null);
     if (sendingRef.current) return;
     sendingRef.current = true;
+    setRequirementCheck(null);
     // 生成の経過は投入の時刻から数える（確認に答えていた時間を生成の時間に含めない）。
     const message = createOptimisticChatMessage(request.question);
     setSentAtByJob((current) => ({ ...current, [request.client_job_id]: message.sentAtMs }));
@@ -650,6 +647,7 @@ export function SqlChatPage() {
       restoreDraft(check.request.question, check.attachments, check.retry);
     },
     enabled: active,
+    sending: send.isPending,
   });
   /** 質問（`turnId`）を通る分岐を出す。持ち主が切り替えたときは、会話で最後に使った分岐として残す（#7236）。 */
   const branchSwitch = useMutation({
@@ -728,6 +726,12 @@ export function SqlChatPage() {
     }
     setDraft((current) => (current.trim() ? current : question));
   }
+  // 見ていない間に安全チェックが止めた質問は、送った会話に戻ったときに入力欄に戻す（#7309）。
+  useEffect(() => {
+    if (!pendingSend?.restore) return;
+    setPendingSend({ ...pendingSend, restore: undefined });
+    restoreDraft(pendingSend.request.question, pendingSend.attachments, pendingSend.retry);
+  });
   function submit() {
     const question = draft.trim();
     if (!question || blocked || sendingRef.current) return;
@@ -754,6 +758,8 @@ export function SqlChatPage() {
     const sent = createOptimisticChatMessage(question);
     const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "", attachments: sentAttachments.items, ...(edit ? { retry: edit } : {}) };
     if (pendingSend) setPendingSend(null);
+    // 今の選択で送るので、モデルを戻す対象にしない。
+    setUnsentJobId(request.client_job_id);
     setDraft("");
     retry.sent();
     // 業務プロファイルの方針が「前提を示して SQL を生成する」なら確認事項を聞かずに作る（#1839）。
