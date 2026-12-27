@@ -2017,6 +2017,35 @@ test("線をクリックすると関係の詳細をノードと同じ詳細の�
   await page.screenshot({ path: testInfo.outputPath("node-details.png") });
 });
 
+test("範囲合わせの動きの途中で詳細を開いても、図は動きの行き先で止まり、ノードが操作の列に隠れない (#7315)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "図の横に詳細が開くのは広い幅だけ");
+  await mockApi(page, { ontologyGraph: linkTypeOntologyGraph });
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await playground.scrollIntoViewIfNeeded();
+  // 動きの始まり（倍率 1・位置 0 から外れた直後）に合わせて「詳細」を押す。画面の外から押すと、動きの間に間に合わない。
+  await page.evaluate(() => {
+    const timer = window.setInterval(() => {
+      const view = document.querySelector<HTMLElement>('[data-testid="ontology-graph-canvas"] .react-flow__viewport');
+      if (!view || new DOMMatrix(view.style.transform).isIdentity) return;
+      window.clearInterval(timer);
+      [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === "詳細")?.click();
+    }, 4);
+  });
+  await openCardGraph(page, playground);
+  await expect(page.getByTestId("ontology-playground-inspector")).toBeVisible();
+  // 読める縮尺で、図の上下の中ほど（操作の列より下）に収まる。
+  const node = playground.getByTestId("ontology-node-card-project");
+  await expect.poll(async () => {
+    const [card, controls] = [await node.boundingBox(), await playground.getByTestId("ontology-graph-reset-layout").locator("..").boundingBox()];
+    return card!.y - (controls!.y + controls!.height);
+  }).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath("fit-interrupted.png") });
+  await node.click();
+  await expect(page.getByTestId("ontology-playground-inspector").getByRole("heading", { level: 3, name: "プロジェクト", exact: true })).toBeVisible();
+});
+
 // 決定 D-7178 を確かめる。
 test("256 節点の全体は最初から全部を出し（#7178）、開いた直後は名前を読める縮尺で、全体表示は図の全体を収める", { tag: "@responsive" }, async ({ page }, info) => {
   test.setTimeout(75000);
