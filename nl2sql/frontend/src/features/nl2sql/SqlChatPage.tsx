@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -271,15 +271,8 @@ export function SqlChatPage() {
   const linkedJobId = searchParams.get("job_id");
   // その実行の分岐（やり直した質問。#7236）。
   const [linkedTurn, setLinkedTurn] = useState<{ conversationId: string; jobId: string } | null>(null);
-  const [appliedLink, setAppliedLink] = useState<string | null>(null);
-  if (linkedConversationId && linkedConversationId !== appliedLink) {
-    setAppliedLink(linkedConversationId);
-    if (linkedProfileId) setProfileId(linkedProfileId);
-    setConversationId(linkedConversationId);
-    setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
-  } else if (!linkedConversationId && appliedLink) {
-    setAppliedLink(null);
-  }
+  // 選んだリンクと、それで今の会話・分岐を離れるか（#7309）。
+  const [appliedLink, setAppliedLink] = useState<{ conversationId: string; leaves: boolean } | null>(null);
   useEffect(() => {
     if (!linkedConversationId) return;
     const next = new URLSearchParams(searchParams);
@@ -333,6 +326,8 @@ export function SqlChatPage() {
   // やり直しの編集（job ID ごと）。投入できたジョブを会話のキャッシュに入れるとき、編集した質問とその後を外す（#7236）。
   const retryByJob = useRef<Record<string, ChatQuestionEdit>>({});
   const sendingRef = useRef(false);
+  // 送信の応答を待つ間に、送った会話を離れた（リンクは送信中でも開ける。#7309）。
+  const leftSendRef = useRef(false);
   const profiles = useProfileSummaries(profileSearch);
   const profileOptions =
     profiles.data?.pages.flatMap((page) => page.items) ?? [];
@@ -415,6 +410,21 @@ export function SqlChatPage() {
     retrying?.conversationId === conversationId ? retrying.turnId : null,
     turnId,
   );
+  if (linkedConversationId && linkedConversationId !== appliedLink?.conversationId) {
+    // 今出している会話・分岐へのリンクなら、送った質問・編集をそのまま残す。会話を読み終えるまでは出している分岐が
+    // 分からないので、離れる方に倒す（見ていない分岐に質問を付けない）。
+    const stays =
+      linkedConversationId === conversationId &&
+      Boolean(conversation.data) &&
+      (!linkedJobId || turns.some((turn) => turn.job_id === linkedJobId));
+    setAppliedLink({ conversationId: linkedConversationId, leaves: !stays });
+    if (!stays) setPendingSend(null);
+    if (linkedProfileId) setProfileId(linkedProfileId);
+    setConversationId(linkedConversationId);
+    setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
+  } else if (!linkedConversationId && appliedLink) {
+    setAppliedLink(null);
+  }
   // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
   const chatAttachments = useNl2SqlChatAttachments({
     id: conversationId,
@@ -479,6 +489,11 @@ export function SqlChatPage() {
     mutationFn: (request: ChatJobRequest) => submitChatJob(request),
     onSuccess: async (job, variables) => {
       const { question, client_job_id: clientJobId } = variables;
+      // 応答を待つ間にリンクで移っていたら、移った先に付けない。ジョブは送った会話にあるので、開いたときに出る（#7309）。
+      if (leftSendRef.current) {
+        await queryClient.invalidateQueries({ queryKey: chatKey });
+        return;
+      }
       const id = conversationId || job.job_id;
       // 応答の本文は保存しない。会話 ID と未送信の草稿だけを一時保存する。
       // 草稿は送信の時点で空にしている（投入中に書き始めた次の質問は消さない。#907）。
@@ -523,8 +538,10 @@ export function SqlChatPage() {
       void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
+      // 応答を待つ間にリンクで移っていたら、移った先の入力欄に戻さない（#7309）。
       const guardrailBlocked = isGuardrailBlockedError(error);
-      if (guardrailBlocked) restoreDraft(variables.question, pendingSend?.attachments, pendingSend?.retry);
+      if (guardrailBlocked && !leftSendRef.current)
+        restoreDraft(variables.question, pendingSend?.attachments, pendingSend?.retry);
       // 送った質問は残し、理由と「再送信」を出す（入力を失わない。#907）。
       setPendingSend((current) =>
         current
@@ -572,6 +589,7 @@ export function SqlChatPage() {
     setRequirementCheck(null);
     if (sendingRef.current) return;
     sendingRef.current = true;
+    leftSendRef.current = false;
     // 生成の経過は投入の時刻から数える（確認に答えていた時間を生成の時間に含めない）。
     const message = createOptimisticChatMessage(request.question);
     setSentAtByJob((current) => ({ ...current, [request.client_job_id]: message.sentAtMs }));
@@ -742,6 +760,7 @@ export function SqlChatPage() {
   function resend() {
     if (!pendingSend || resendBlocked || sendingRef.current) return;
     sendingRef.current = true;
+    leftSendRef.current = false;
     setPendingSend({
       ...pendingSend,
       message: withOptimisticChatStatus(pendingSend.message, "sending"),
@@ -763,34 +782,52 @@ export function SqlChatPage() {
       previousExtras: { profileId: selectedProfileId, engine } satisfies EditExtras,
     });
   }
+  /** 編集を終え、確認の途中の質問を外し（サーバーの確認も中止する）、送信中の応答を画面に反映しない。 */
+  function abandonQuestion() {
+    requirementFlow.discard();
+    retry.leave();
+    leftSendRef.current = true;
+  }
+  /**
+   * 今の会話・分岐を離れる。送れなかった質問・確認の途中の質問を、移った先に付けない（messaging.md §11.3）。
+   * 会話・分岐を替える入口は、どれもこれを通す（#7309）。
+   */
+  function leaveConversation() {
+    abandonQuestion();
+    setPendingSend(null);
+  }
+  // リンクで離れるとき。`leaveConversation` と同じ（送った質問は、リンクを選んだ描画で外している）。画面に出る前に行う。
+  const leaveByLink = useEffectEvent(() => {
+    abandonQuestion();
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
+  });
+  useLayoutEffect(() => {
+    if (appliedLink?.leaves) leaveByLink();
+  }, [appliedLink]);
   function switchBranch(jobId: string) {
     if (busy || requirementCheck) return;
-    retry.leave();
-    setPendingSend(null);
+    leaveConversation();
     send.reset();
     stop.reset();
     branchSwitch.mutate({ jobId, save: !readOnly });
   }
   function resetConversation() {
     if (busy) return;
-    requirementFlow.discard();
+    leaveConversation();
     setConversationId("");
     setModelChoice(NO_CHAT_MODEL_CHOICE);
-    setPendingSend(null);
     send.reset();
     stop.reset();
   }
   function openConversation(item: Conversation) {
     if (busy) return;
-    requirementFlow.discard();
-    retry.leave();
+    leaveConversation();
     // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
     queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
     setProfileId(item.profile_id);
     setConversationId(item.id);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
-    setPendingSend(null);
     send.reset();
     stop.reset();
   }
