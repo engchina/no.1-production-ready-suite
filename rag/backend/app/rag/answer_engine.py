@@ -747,7 +747,10 @@ class AnswerEngine:
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
         expand: bool = True,
+        answer_style: str = "",
     ) -> None:
+        # 利用者に合わせた回答の書き方（#7304）。最後の生成にだけ渡し、診断・実行履歴に残さない。
+        self._answer_style = answer_style
         # 根拠を集める流れは回答を作るか否かで変えない(#5173)。図の画像は業務 Agent の根拠の
         # 取得(MCP)と検索だけは切り出さない(#5125。図は Agent が rag_read_source で読む)。
         if not settings.rag_support_guide_enabled:
@@ -827,6 +830,8 @@ class AnswerEngine:
                 answer_model_id=self._answer_model_id,
                 scope=self._scope,
             )
+            if self._answer_style:
+                engine_settings = replace(engine_settings, answer_style=self._answer_style)
             # 回答の専用の thread で動かし、打ち切り・取り消しを thread に伝える(#1422)。
             result = await run_answer_in_thread(
                 self._answer_sync,

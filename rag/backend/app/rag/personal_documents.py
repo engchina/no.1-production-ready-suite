@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePath
 from uuid import uuid4
@@ -84,3 +84,12 @@ def _size(value: int) -> str:
 def personal_storage_key(file_name: str) -> str:
     """原本の保存先。ログや後始末の記録に残るので、ファイル名を入れず拡張子だけを残す。"""
     return f"{PERSONAL_STORAGE_PREFIX}/{uuid4().hex}/source{PurePath(file_name).suffix.lower()}"
+
+
+def used_personal_documents(file_scopes: Iterable[Mapping[str, object] | None]) -> bool:
+    """会話の全メッセージ（分岐の外も含む。#7236）に、個人用の資料を検索した質問があるか（#7274）。
+
+    前の回答の内容は、履歴・質問の補完・確認の回答・資料を選んだ再検索を通して、後の回答へ何度でも
+    渡る。経路ごとに追わず、会話で一度使ったら、その後の回答をすべて同じに扱う。
+    """
+    return any((scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True for scope in file_scopes)

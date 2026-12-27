@@ -495,8 +495,13 @@ def test_first_registered_general_user_can_be_reset_and_deleted() -> None:
         role_ids=reset.role_ids,
         actor=admin,
     )
+    styles = service.answer_style.store
+    for user_uuid in (disabled.user_uuid, "other"):
+        styles.set_enabled(user_uuid, True, datetime.now(UTC))
     service.delete_user(disabled.user_uuid, expected_version=disabled.version, actor=admin)
     assert store.list_users() == []
+    # 回答の書き方（D-7304）も、消した利用者の分だけが消える。
+    assert [styles.get(item).enabled for item in (disabled.user_uuid, "other")] == [False, True]
 
 
 def test_cross_product_permissions_block_role_assignment() -> None:

@@ -33,6 +33,7 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_ON, ParentBased, TraceIdRati
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
+from ..answer_style import has_answer_style
 from ..chat_progress import ChatProgressParamValue, ChatProgressStepDetails
 from ..config.tracing import TracingSettings
 from .call_policy import call_content_policy, capture_call_content
@@ -500,6 +501,8 @@ class ObservedSpan:
     _finish: Callable[[], None] | None = field(default=None, repr=False)
     _changed: Callable[[], None] | None = field(default=None, repr=False)
     _ended: bool = field(default=False, repr=False)
+    # 本人だけが見るプロファイル（#7304）を渡した呼び出し。返された思考の本文を残さない。
+    _private_input: bool = field(default=False, repr=False)
 
     def set_display(
         self,
@@ -540,6 +543,7 @@ class ObservedSpan:
             return
         if callable(value):
             value = value()
+        self._private_input = has_answer_style(value)
         data = (
             self.display.details.model_dump(by_alias=True)
             if self.display and self.display.details
@@ -571,7 +575,9 @@ class ObservedSpan:
             value = value()
         data = self.display.details.model_dump(by_alias=True)
         data["call"]["output"] = call_content(
-            value, visibility=self.display.details.call.visibility
+            value,
+            visibility=self.display.details.call.visibility,
+            keep_thinking=not self._private_input,
         ).model_dump()
         self.set_display(details=ChatProgressStepDetails.model_validate(data))
 

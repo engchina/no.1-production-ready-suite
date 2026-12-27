@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pr_backend_core import ApiResponse, Page
 from pr_backend_core.api import ACCESS_TARGET_PAGE_LIMIT_MAX, OffsetParams, offset_params, paginate
 from pr_backend_core.observability.audit_target import set_audit_target
+from pr_system_settings.answer_style.router import build_answer_style_router
 from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
@@ -92,6 +93,9 @@ router.include_router(
             DOCUMENTS_VIEW: PERMISSION_BY_CODE[MENU_FILE_LIST].label,
         },
     )
+)
+router.include_router(
+    build_answer_style_router(get_service=get_security_service, current_principal=current_principal)
 )
 router.include_router(
     build_question_templates_router(
