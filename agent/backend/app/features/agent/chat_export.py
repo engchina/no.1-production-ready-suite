@@ -111,21 +111,25 @@ def _cited_items(text: str, evidence: Mapping[str, Any]) -> list[Mapping[str, An
     """回答が引用した根拠（検索で AI に渡しただけの資料は入れない）。
 
     RAG の回答をそのまま返した Run では、まとまり（親）だけを引用した資料に引用の印が無い（MCP の
-    `used_in_answer` は箇所の引用だけ）。本文の出典の行に資料の名前があれば、引用した資料とする。
+    `used_in_answer` は箇所の引用だけ）。本文の出典の行に名前がある資料を、名前だけ書く
+    （どの箇所かは決まっていない）。
     """
     # `source_items` は、引用が 1 件も無いと全件を返す。
     cited = [item for item in source_items(evidence) if item.get("cited") is True]
     documents = {_source_key(item)[0] for item in cited}
-    lines = [line for line, kind in non_claim_passages(text).items() if kind == KIND_CITATION]
-    named = [
-        item
-        for item in evidence.get("items") or []
-        if isinstance(item, Mapping)
-        and (name := str(item.get("file_name") or ""))
-        and _source_key(item)[0] not in documents
-        and any(name in line for line in lines)
-    ]
-    return [*cited, *source_items({"items": named})]
+    lines = "\n".join(
+        line for line, kind in non_claim_passages(text).items() if kind == KIND_CITATION
+    )
+    items = [item for item in evidence.get("items") or [] if isinstance(item, Mapping)]
+    names = [name for item in items if (name := str(item.get("file_name") or ""))]
+    found: set[str] = set()
+    # 長い名前から照合する（短い名前が、別の資料の名前の一部のことがある）。
+    for name in sorted(dict.fromkeys(names), key=len, reverse=True):
+        if name in lines:
+            lines = lines.replace(name, "")
+            found.add(name)
+    named = [{"file_name": name} for name in dict.fromkeys(names) if name in found - documents]
+    return [*cited, *named]
 
 
 def _without_frame_heading(text: str) -> str:

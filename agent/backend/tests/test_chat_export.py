@@ -150,8 +150,16 @@ def test_uncited_evidence_is_not_a_source(
     run.artifacts[0].content["text"] = (
         f"・合成の事項。\n根拠：{READABLE}.pdf p.1\n\n{HIDDEN}.pdf には記載がありません。"
     )
+    # どの箇所かは決まっていないので、場所は書かない。名前の一部が重なる別の資料は入れない。
+    items = run.artifacts[2].content["items"]
+    items += [
+        {**items[0], "chunk_id": "p7", "locator": {"page_start": 7}},
+        {**items[0], "chunk_id": "x", "file_name": f"{READABLE[1:]}.pdf"},
+        {**items[0], "chunk_id": "y", "file_name": f"長い名前の{READABLE}.pdf"},
+    ]
+    run.artifacts[0].content["text"] += f"\n\n根拠：長い名前の{READABLE}.pdf p.2"
     [row] = _rows(_get(path, headers))
-    assert row["参照元"] == f"{READABLE}.pdf p.1"
+    assert row["参照元"] == f"{READABLE}.pdf\n長い名前の{READABLE}.pdf"
 
 
 def test_runs_without_saved_evidence_have_no_sources(
