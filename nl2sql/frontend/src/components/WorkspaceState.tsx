@@ -205,9 +205,10 @@ export function useWorkspaceDraftWriter() {
   const context = useContext(WorkspaceContext);
   const activity = useContext(ActivityContext);
   const { pathname } = useLocation();
-  return (field: string, value: string) => {
+  return (field: string, value: string | ((current: string) => string)) => {
     const owner = user?.user_uuid ?? "";
-    try { return writeDraft(window.sessionStorage, owner, draftKey(owner, context, activity.page || pathname, field), value); } catch { return false; }
+    const key = draftKey(owner, context, activity.page || pathname, field);
+    try { return writeDraft(window.sessionStorage, owner, key, typeof value === "function" ? value(readDraft(window.sessionStorage, key, "")) : value); } catch { return false; }
   };
 }
 

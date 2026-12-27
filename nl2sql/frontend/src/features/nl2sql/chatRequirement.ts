@@ -6,7 +6,12 @@
 // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
-import { isChatQuestionEdit, type ChatAttachmentItem, type ChatQuestionEdit } from "@production-ready/ui";
+import {
+  isChatQuestionEdit,
+  type ChatAttachmentItem,
+  type ChatQuestionEdit,
+  type OptimisticChatMessage,
+} from "@production-ready/ui";
 
 import type { QuerySessionCreateRequest } from "./ontology/types";
 import type { Nl2SqlEngine } from "./types";
@@ -102,6 +107,10 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
       request.attachment_ids.every((item) => typeof item === "string")
         ? { attachment_ids: request.attachment_ids as string[] }
         : {}),
+      ...(typeof request.requirement_session_id === "string"
+        ? { requirement_session_id: request.requirement_session_id }
+        : {}),
+      ...(request.requirement_skipped === true ? { requirement_skipped: true } : {}),
     },
     sentAtMs: value.sentAtMs,
     sessionId: value.sessionId,
@@ -122,6 +131,47 @@ export function decodeChatRequirementCheck(raw: string): ChatRequirementCheck | 
   if (!raw) return null;
   try {
     return parseChatRequirementCheck(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** 送った質問（#907）と、その送信の内容（作業状態に残す。ジョブを投入できるまで。#7309）。 */
+export interface PendingSend {
+  message: OptimisticChatMessage;
+  request: ChatJobRequest;
+  /** 質問に添付したファイル（#2517。送った質問の下に出す）。 */
+  attachments: ChatAttachmentItem[];
+  /** 過去の質問をやり直しているときの編集（その質問とその後を画面から外す。#7236）。 */
+  retry?: ChatQuestionEdit;
+}
+
+export function encodePendingSend(pending: PendingSend | null): string {
+  return pending ? JSON.stringify(pending) : "";
+}
+
+const PENDING_STATUSES: readonly unknown[] = ["sending", "failed", "blocked"];
+
+/** 作業状態の文字列から戻す（空・壊れた値は送った質問なし）。 */
+export function decodePendingSend(raw: string): PendingSend | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || !isRecord(value.message)) return null;
+    const { localId, status, sentAtMs } = value.message;
+    const sent = parseChatRequirementCheck({ ...value, sentAtMs, sessionId: "" });
+    if (!sent || typeof localId !== "string" || !PENDING_STATUSES.includes(status)) return null;
+    return {
+      message: {
+        localId,
+        content: sent.request.question,
+        status: status as OptimisticChatMessage["status"],
+        sentAtMs: sent.sentAtMs,
+      },
+      request: sent.request,
+      attachments: sent.attachments ?? [],
+      ...(sent.retry ? { retry: sent.retry } : {}),
+    };
   } catch {
     return null;
   }

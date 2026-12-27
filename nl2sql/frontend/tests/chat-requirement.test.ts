@@ -7,9 +7,12 @@ import {
   chatRequirementIdempotencyKey,
   chatRequirementSessionRequest,
   decodeChatRequirementCheck,
+  decodePendingSend,
   encodeChatRequirementCheck,
+  encodePendingSend,
   parseChatRequirementCheck,
   type ChatJobRequest,
+  type PendingSend,
 } from "../src/features/nl2sql/chatRequirement.ts";
 import {
   isRequirementCheckUnavailable,
@@ -212,4 +215,24 @@ test("作業状態には JSON の文字列で残し、空・壊れた文字列�
 
 test("回答前の確認へ添付 ID を渡す", () => {
   assert.deepEqual(chatRequirementSessionRequest({ ...request, engine: "enterprise_ai_direct", attachment_ids: ["attachment-a"] }).attachment_ids, ["attachment-a"]);
+});
+
+test("送れなかった質問は、確認の結果も含めて同じ内容で送り直せる形で戻す（#7309）", () => {
+  const pending: PendingSend = {
+    message: { localId: "local-1", content: request.question, status: "failed", sentAtMs: 1_000 },
+    request: { ...request, requirement_session_id: "query_session_1", requirement_skipped: true, attachment_ids: ["a-1"] },
+    attachments: [{ id: "a-1", fileName: "a.csv", sizeBytes: 10 }],
+  };
+  assert.deepEqual(decodePendingSend(encodePendingSend(pending)), pending);
+  assert.equal(encodePendingSend(null), "");
+  for (const broken of [
+    "",
+    "{",
+    "null",
+    JSON.stringify({ ...pending, message: undefined }),
+    JSON.stringify({ ...pending, message: { ...pending.message, status: "unknown" } }),
+    JSON.stringify({ ...pending, request: { ...request, client_job_id: "" } }),
+  ]) {
+    assert.equal(decodePendingSend(broken), null);
+  }
 });

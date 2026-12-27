@@ -50,7 +50,7 @@ export interface ChatRequirementFlow {
   cancel: () => void;
   /** 確かめた要件で SQL を生成する。 */
   generate: () => void;
-  /** 会話・業務プロファイルを変えたときに、確認を外す（サーバーの session は中止する）。 */
+  /** 「新しい会話」ではじめの状態に戻すときに、確認を外す（サーバーの session は中止する）。 */
   discard: () => void;
 }
 
@@ -94,8 +94,9 @@ export function useChatRequirementFlow({
   const requirementCheck = useRequirementCheck();
   const { run: runCheck, reset: resetCheck } = requirementCheck;
   const { proceed } = useRequirementProceed(controller);
-  // 検査を始めた送信（job ID）。StrictMode・再レンダーで二重に始めない。
-  const startedRef = useRef("");
+  // 検査を始めた送信（job ID）。StrictMode・再レンダーで二重に始めない。別の会話へ移って確認を出さない間は外し、
+  // 戻ったら再読込の後と同じく続きから始める（#7309）。
+  const startedRef = useRef<{ jobId: string } | null>(null);
   // 作成の応答の前に中止した送信（応答が届いたら session を中止する）。
   const abandonedRef = useRef(new Set<string>());
   // 送っている作成の要求（`abandon` が切断する）。
@@ -112,11 +113,16 @@ export function useChatRequirementFlow({
 
   // 送った質問の要件の検査を始める（作業状態から戻したときは、作った session を読み直して続ける）。
   useEffect(() => {
-    if (!enabled || !check || startedRef.current === check.request.client_job_id) return;
+    if (!check) startedRef.current = null;
+    if (!enabled || !check || startedRef.current?.jobId === check.request.client_job_id) return;
     const current = check;
     const id = current.request.client_job_id;
-    startedRef.current = id;
-    const isCurrent = () => !abandonedRef.current.has(id) && checkRef.current?.request.client_job_id === id;
+    const started = { jobId: id };
+    startedRef.current = started;
+    const isCurrent = () =>
+      !abandonedRef.current.has(id) &&
+      startedRef.current === started &&
+      checkRef.current?.request.client_job_id === id;
     const createAbort = new AbortController();
     createAbortRef.current = createAbort;
     void runCheck(
@@ -127,8 +133,8 @@ export function useChatRequirementFlow({
               idempotencyKey: chatRequirementIdempotencyKey(id),
               signal: createAbort.signal,
             });
-        // 作成の応答の前に中止した・別の送信に移ったときは、作られた確認をサーバーで中止する。
-        if (!isCurrent() && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
+        // 作成の応答の前に中止したときは、作られた確認をサーバーで中止する（別の会話へ移っただけなら、戻って続ける）。
+        if (abandonedRef.current.has(id) && isSessionOpen(loaded)) void cancelQuerySession(loaded.id).catch(() => undefined);
         return loaded;
       },
       {
@@ -159,6 +165,10 @@ export function useChatRequirementFlow({
     resetCheck();
   }
 
+  // 送っていた回答の応答は待たない（戻ったら、サーバーの確認を読み直して続ける）。
+  const { abortAnswer } = controller;
+  useEffect(() => abortAnswer, [abortAnswer, clientJobId]);
+
   const running = requirementCheck.checking;
 
   const abandon = (jobId: string) => {
@@ -183,7 +193,7 @@ export function useChatRequirementFlow({
     // AI の処理中でも待たない（#2303）。作成の応答はこの送信のものでなくなり、届いたらサーバーで中止する
     // （上の検査の effect）。送っている回答は中断し、その応答・失敗は出さない。
     abandon(check.request.client_job_id);
-    controller.abortAnswer();
+    abortAnswer();
     resetCheck();
     // 開いている確認はサーバーで中止してから、確認を使わずに作る（会話には「確認せずに…」を残す。#1839）。
     if (isSessionOpen(session)) void cancelQuerySession(session.id).catch(() => undefined);

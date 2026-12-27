@@ -46,7 +46,6 @@ import {
   chatAttachmentItems,
   chatAttachmentNoticeItem,
   type ChatAttachmentItem,
-  type OptimisticChatMessage,
   CombinedBanner,
   type CombinedBannerItem,
   ChatModelSelect,
@@ -104,10 +103,13 @@ import {
 import { requirementClarificationLabels } from "./components/RequirementClarification";
 import {
   decodeChatRequirementCheck,
+  decodePendingSend,
   decodeQuestionEdit,
   encodeChatRequirementCheck,
+  encodePendingSend,
   type ChatJobRequest,
   type ChatRequirementCheck,
+  type PendingSend,
 } from "./chatRequirement";
 import { useNl2SqlChatAttachments } from "./useNl2SqlChatAttachments";
 import { chatJobFailure, processFailureLabels } from "./processFailure";
@@ -165,17 +167,9 @@ const CHAT_POLL_INTERVAL_MS = 1500;
  */
 const CHAT_PROGRESS_STALE_AFTER_MS = 10_000;
 
-/** 送った質問（#907）と、その送信の内容。 */
-interface PendingSend {
-  message: OptimisticChatMessage;
-  request: ChatJobRequest;
-  /** 質問に添付したファイル（#2517。送った質問の下に出す）。 */
-  attachments: ChatAttachmentItem[];
-  /** 過去の質問をやり直しているときの編集（その質問とその後を画面から外す。#7236）。 */
-  retry?: ChatQuestionEdit;
-  /** 安全チェックが止めた理由（回答前の確認の検査で止まったとき。ジョブの投入の失敗は `send.error`。#5191）。 */
-  error?: unknown;
-}
+/** 送った質問を残す会話（新しい会話は業務プロファイルごと）。別の会話には出さない（#7309）。 */
+const conversationSlot = (profileId: string, conversationId: string) => conversationId || `new:${profileId}`;
+const pendingSendField = (slot: string) => `pendingSend:${slot}`;
 
 /**
  * SQL の生成のジョブを投入する。job ID は送信の前に画面が決める（#900）。
@@ -304,17 +298,29 @@ export function SqlChatPage() {
   });
   const [profileSearch, setProfileSearch] = useState("");
   // 送った質問（#907）。ジョブの投入の応答を待たずに会話の欄の末尾へ出し、投入できたら会話のジョブに置き換える。
-  // 投入できなかったときは残して「再送信」を出す。
-  const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
+  // 投入できなかったときは残して「再送信」を出す。送った会話の作業状態に置き、どの入口（リンク・履歴・プロファイル・
+  // 新しい会話）で移っても移った先に出さず、戻る・再読込の後は元の会話で送り直せる（#7309）。
+  const slot = conversationSlot(profileId, conversationId);
+  const [storedPendingSend, setStoredPendingSend] = useWorkspaceState(pendingSendField(slot), "");
+  const setPendingSend = (pending: PendingSend | null) => setStoredPendingSend(encodePendingSend(pending));
+  /** 送れなかった・止められた理由（job ID ごと。再読込の後は無い）。 */
+  const [sendErrors, setSendErrors] = useState<Record<string, unknown>>({});
   // 送信した時刻（job ID ごと）。処理の経過の経過時間を、送信から数え続ける（#1176。送信の応答の後に
   // ジョブの作成の時刻から数え直さない）。画面を開き直したときはジョブの作成の時刻から数える。
   const [sentAtByJob, setSentAtByJob] = useState<Record<string, number>>({});
+  const pendingSend = useMemo(() => {
+    const stored = decodePendingSend(storedPendingSend);
+    // 送信の途中で再読込した。応答は届かないので、送れなかった質問として出す（同じ job ID で送り直す）。
+    return stored?.message.status === "sending" && !(stored.request.client_job_id in sentAtByJob)
+      ? { ...stored, message: withOptimisticChatStatus(stored.message, "failed") }
+      : stored;
+  }, [storedPendingSend, sentAtByJob]);
   const pending = pendingSend?.message ?? null;
   // 送った質問の要件の検査・確認（#1442）。SQL を作る前に自動で行い、確認が要るときは会話の中で 1 問ずつ聞く。
-  // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
+  // 送った質問と session の ID は送った会話の作業状態に残し、再読込・画面や会話の移動の後も同じ確認を続ける。
   // 作業状態は既定値と同じ型の値だけを戻すので、JSON の文字列で持つ（空は確認なし）。
   const [storedRequirementCheck, setStoredRequirementCheck] = useWorkspaceState(
-    "requirementCheck",
+    `requirementCheck:${slot}`,
     "",
   );
   const requirementCheck = useMemo(
@@ -440,10 +446,23 @@ export function SqlChatPage() {
     models: chatModels.data,
     lastModelId: latest && (turns.filter((turn) => turn.engine === "enterprise_ai_direct").at(-1)?.model_id ?? null),
   });
+  // 送った質問が残る会話に戻ったら、その質問のモデルを選んだ状態に戻す（別のモデルで送り直さない。#7309）。
+  const unsent = requirementCheck?.request ?? pendingSend?.request;
+  const [unsentJobId, setUnsentJobId] = useState(unsent?.client_job_id);
+  if (unsentJobId !== unsent?.client_job_id) {
+    setUnsentJobId(unsent?.client_job_id);
+    if (unsent?.model_id) setModelChoice({ conversationId, modelId: unsent.model_id, carried: false });
+  }
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に残す（JSON の文字列）。
   const [storedEdit, setStoredEdit] = useWorkspaceState("questionEdit", "");
   const questionEdit = useMemo(() => decodeQuestionEdit(storedEdit), [storedEdit]);
   const writeWorkspaceDraft = useWorkspaceDraftWriter();
+  /** 送った会話（`target`）の質問を変える（応答を待つ間に別の会話へ移っていても、元の会話に残す。#7309）。 */
+  function updatePendingSend(target: string, change: (current: PendingSend | null) => PendingSend | null) {
+    const update = (raw: string) => encodePendingSend(change(decodePendingSend(raw)));
+    if (target === slot) setStoredPendingSend(update);
+    else writeWorkspaceDraft(pendingSendField(target), update);
+  }
   const retry = useChatQuestionRetry({
     edit: questionEdit,
     setEdit: (edit) => setStoredEdit(edit ? JSON.stringify(edit) : ""),
@@ -463,7 +482,10 @@ export function SqlChatPage() {
       const previous = previousExtras(edit);
       if (previous?.profileId === selectedProfileId) setEngine(previous.engine);
       else if (previous) writeWorkspaceDraft(`engine:${previous.profileId}`, previous.engine);
-      setPendingSend((current) => (current?.retry && current.message.status === "blocked" ? null : current));
+      // 安全チェックが止めたやり直しをやめたら、元のやり取りに戻す。
+      updatePendingSend(edit.conversationId, (current) =>
+        current?.retry && current.message.status === "blocked" ? null : current,
+      );
     },
   });
   const hasSentAttachments = turns.some((turn) => turn.attachments?.length);
@@ -476,23 +498,24 @@ export function SqlChatPage() {
   )
     setPendingSend(null);
   const send = useMutation({
-    mutationFn: (request: ChatJobRequest) => submitChatJob(request),
-    onSuccess: async (job, variables) => {
-      const { question, client_job_id: clientJobId } = variables;
-      const id = conversationId || job.job_id;
+    mutationFn: ({ request }: { request: ChatJobRequest; conversationId: string }) => submitChatJob(request),
+    onSuccess: async (job, { request, conversationId: sentConversationId }) => {
+      const { question, client_job_id: clientJobId, profile_id: sentProfileId } = request;
+      const id = sentConversationId || job.job_id;
+      const sentSlot = conversationSlot(sentProfileId, sentConversationId);
       // 応答の本文は保存しない。会話 ID と未送信の草稿だけを一時保存する。
       // 草稿は送信の時点で空にしている（投入中に書き始めた次の質問は消さない。#907）。
-      setProfileId(selectedProfileId);
-      setConversationId(id);
+      // 応答を待つ間にリンクで別の会話へ移っていたら、移った先に留まる（ジョブは送った会話に付く。#7309）。
+      if (sentSlot === slot) setConversationId(id);
       // 送った質問を、投入できたジョブ（job ID はサーバーと同じ client_job_id）に置き換える。二重に出さない。
-      setPendingSend(null);
+      updatePendingSend(sentSlot, () => null);
       queryClient.setQueryData<ConversationData>(
         [...chatKey, id],
         (previous) => ({
           conversation: previous?.conversation ?? {
             id,
             title: question,
-            profile_id: selectedProfileId,
+            profile_id: sentProfileId,
             created_at: job.created_at,
           },
           turns: [
@@ -506,8 +529,8 @@ export function SqlChatPage() {
               // worker が受け取るまで span は無い（処理の経過は開始待ちの仮の行。#3226）。
               question,
               requirement_question: requirementQuestionByJob.current[clientJobId] ?? "",
-              requirement_skipped: Boolean(variables.requirement_skipped),
-              profile_id: selectedProfileId,
+              requirement_skipped: Boolean(request.requirement_skipped),
+              profile_id: sentProfileId,
               conversation_id: id,
               chat: true,
               generation_only: !canExecuteSql,
@@ -517,16 +540,25 @@ export function SqlChatPage() {
       );
       await queryClient.invalidateQueries({ queryKey: chatKey });
     },
-    onError: (error, variables) => {
+    onError: (error, { request, conversationId: sentConversationId }) => {
+      const sentSlot = conversationSlot(request.profile_id, sentConversationId);
       selectAiCredential.refreshAfterError(error);
       // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
       void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
       const guardrailBlocked = isGuardrailBlockedError(error);
-      if (guardrailBlocked) restoreDraft(variables.question, pendingSend?.attachments, pendingSend?.retry);
+      if (guardrailBlocked) {
+        if (sentSlot === slot) restoreDraft(request.question, pendingSend?.attachments, pendingSend?.retry);
+        // 別の会話へ移っていたら、送った会話の下書きに戻す。
+        else
+          writeWorkspaceDraft(`draft:${request.profile_id}:${sentConversationId}`, (current) =>
+            current.trim() ? current : request.question,
+          );
+      }
+      setSendErrors((current) => ({ ...current, [request.client_job_id]: error }));
       // 送った質問は残し、理由と「再送信」を出す（入力を失わない。#907）。
-      setPendingSend((current) =>
+      updatePendingSend(sentSlot, (current) =>
         current
           ? {
               ...current,
@@ -578,7 +610,7 @@ export function SqlChatPage() {
     if (check.retry) retryByJob.current[request.client_job_id] = check.retry;
     setPendingSend({ message, request, attachments: check.attachments ?? [], retry: check.retry });
     autoScroll.scrollToLatest();
-    send.mutate(request);
+    send.mutate({ request, conversationId });
     // 確認のカードの「この内容で SQL を生成して実行」で投入したときは、押したボタンが消えてフォーカスが
     // 失われるので、送信の直後と同じく入力欄へ戻す（#1761。ほかの所にあるフォーカスは動かさない）。
     const focused = document.activeElement;
@@ -613,8 +645,8 @@ export function SqlChatPage() {
         request: check.request,
         attachments: check.attachments ?? [],
         retry: check.retry,
-        error: cause,
       });
+      setSendErrors((current) => ({ ...current, [check.request.client_job_id]: cause }));
       restoreDraft(check.request.question, check.attachments, check.retry);
     },
     enabled: active,
@@ -661,9 +693,8 @@ export function SqlChatPage() {
   // （空の状態を出さない。messaging.md §11.7、#1153）。候補の検索の失敗は欄の中で示す。
   const profilesFailed =
     profiles.isError && !profiles.data && !profileSearch && !selectedProfile;
-  // 開いている会話の内容を読み込んでいる（送った質問を出している間は除く）。
-  const conversationLoading =
-    Boolean(conversationId) && conversation.isPending && !pending;
+  // 開いている会話の内容を読み込んでいる。
+  const conversationLoading = Boolean(conversationId) && conversation.isPending;
   // 画面の前提（業務プロファイルの一覧・開いている会話の内容）が揃うまでは、会話の欄に空の状態を出さず
   // 会話の形の Skeleton で覆い、送信を止める（`blocked`。#1153）。入力欄・生成方法・新しい会話・履歴の開閉を
   // 無効にするのは業務プロファイルの一覧の読み込み中だけ。会話の内容の読み込み中は入力欄に書ける
@@ -747,9 +778,14 @@ export function SqlChatPage() {
       message: withOptimisticChatStatus(pendingSend.message, "sending"),
     });
     const { request } = pendingSend;
+    // 再読込の後は、送信の時刻が無い（送り直した時から数える）。
+    setSentAtByJob((current) => ({ [request.client_job_id]: Date.now(), ...current }));
     send.mutate({
-      ...request,
-      model_id: request.engine === "enterprise_ai_direct" ? modelSelection.modelId || undefined : undefined,
+      request: {
+        ...request,
+        model_id: request.engine === "enterprise_ai_direct" ? modelSelection.modelId || undefined : undefined,
+      },
+      conversationId,
     });
   }
   function editQuestion(turn: JobData, index: number) {
@@ -766,23 +802,35 @@ export function SqlChatPage() {
   function switchBranch(jobId: string) {
     if (busy || requirementCheck) return;
     retry.leave();
-    setPendingSend(null);
+    putBackFailedSend();
     send.reset();
     stop.reset();
     branchSwitch.mutate({ jobId, save: !readOnly });
   }
-  function resetConversation() {
-    if (busy) return;
-    requirementFlow.discard();
+  /** 送れなかった質問を外し、空の入力欄に戻す（同じ画面のまま、付ける先の会話・分岐を替えるとき。#7309）。 */
+  function putBackFailedSend() {
+    if (pendingSend?.message.status === "failed") restoreDraft(pendingSend.request.question, pendingSend.attachments);
+    setPendingSend(null);
+  }
+  /** 新しい会話を出す。送った質問は、送った会話の作業状態に残る。 */
+  function showNewConversation() {
     setConversationId("");
     setModelChoice(NO_CHAT_MODEL_CHOICE);
-    setPendingSend(null);
     send.reset();
     stop.reset();
   }
+  function resetConversation() {
+    if (busy) return;
+    // 新しい会話で押したら、はじめの状態に戻す（まだ会話になっていない質問は入力欄に戻す）。
+    if (!conversationId) {
+      if (requirementCheck) restoreDraft(requirementCheck.request.question, requirementCheck.attachments);
+      requirementFlow.discard();
+      putBackFailedSend();
+    }
+    showNewConversation();
+  }
   function openConversation(item: Conversation) {
     if (busy) return;
-    requirementFlow.discard();
     retry.leave();
     // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
     queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
@@ -790,7 +838,6 @@ export function SqlChatPage() {
     setConversationId(item.id);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
-    setPendingSend(null);
     send.reset();
     stop.reset();
   }
@@ -825,7 +872,11 @@ export function SqlChatPage() {
     },
     onDelete: (id) => apiDelete(`/api/nl2sql/chats/${encodeURIComponent(id)}`),
     onDeleted: (item) => {
-      if (item.id === conversationId) resetConversation();
+      if (item.id === conversationId) {
+        requirementFlow.discard();
+        resetConversation();
+      }
+      updatePendingSend(item.id, () => null);
       queryClient.removeQueries({ queryKey: [...chatKey, item.id] });
       void queryClient.invalidateQueries({ queryKey: chatKey });
     },
@@ -908,7 +959,7 @@ export function SqlChatPage() {
               disabled={busy}
               onValueChange={(id) => {
                 setProfileId(id);
-                resetConversation();
+                showNewConversation();
               }}
               labels={{
                 searchPlaceholder: t("chat.profile.searchPlaceholder"),
@@ -1189,7 +1240,8 @@ export function SqlChatPage() {
             <Nl2SqlPendingTurn
               message={pending}
               attachments={pendingSend?.attachments}
-              error={pendingSend?.error ?? (send.isError ? send.error : null)}
+              // 再読込の後は理由が無いので、`fallback` の文だけを出す。
+              error={pending.status === "sending" ? null : (sendErrors[pendingSend?.request.client_job_id ?? ""] ?? {})}
               fallback={t("chat.sendFailed")}
               onResend={resend}
               resendDisabled={resendBlocked}

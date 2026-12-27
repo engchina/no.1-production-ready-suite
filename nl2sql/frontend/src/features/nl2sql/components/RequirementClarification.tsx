@@ -252,12 +252,16 @@ export function useRequirementSession(
     changeFreeText(otherText);
   };
 
+  /** 待つ間に別の確認に替わっていたら、届いた古い確認で上書きしない（#7309）。 */
+  const updateSession = (updated: QuerySession) =>
+    setSession((shown) => (shown?.id === updated.id ? updated : shown));
+
   const reloadAfterConflict = async (cause: unknown, current: QuerySession) => {
     if (!(cause instanceof QuerySessionVersionConflictError)) return;
     try {
-      setSession(await getQuerySession(current.id));
+      updateSession(await getQuerySession(current.id));
     } catch {
-      if (cause.session) setSession(cause.session);
+      if (cause.session) updateSession(cause.session);
     }
   };
 
@@ -281,7 +285,7 @@ export function useRequirementSession(
         { signal: abort.signal }
       );
       if (abort.signal.aborted) return;
-      setSession(updated);
+      updateSession(updated);
       setCorrectingItemId(null);
     } catch (cause) {
       // 取りやめた回答（確認せずに SQL の生成へ進んだ）の失敗は出さない。
@@ -297,10 +301,10 @@ export function useRequirementSession(
     }
   };
 
-  const abortAnswer = () => {
+  const abortAnswer = useCallback(() => {
     answerAbortRef.current?.abort();
     answerAbortRef.current = null;
-  };
+  }, []);
 
   const submitAnswer = async () => {
     if (!activeItem || !answerReady) return;
@@ -342,7 +346,7 @@ export function useRequirementSession(
       if (applied !== session) {
         // 状態の表示は反映前のまま保つ（閉じた session の state は使わない）。
         // 閉じた session は画面を離れても中止しない（status を反映後の値にする）。
-        setSession({
+        updateSession({
           ...session,
           status: applied.status ?? "done",
           requirement_applied_at: applied.requirement_applied_at ?? "applied",
