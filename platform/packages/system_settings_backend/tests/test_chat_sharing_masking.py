@@ -7,7 +7,8 @@ import pytest
 from pr_system_settings.chat_sharing.masking import SourceNames, without_sections
 
 NAMES = SourceNames.of(
-    ["新規程.pdf", "手引き.pdf", None], ["新規程.pdf", "手引き.pdf", "規程.pdf", "旧手順書.pdf", ""]
+    ["新規程.pdf", "手引き.pdf", None],
+    ["新規程.pdf", "手引き.pdf", "規程.pdf", "旧手順書.markdown", ""],
 )
 
 
@@ -35,6 +36,8 @@ def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
         ("根拠：旧手順書 p.3、手引き.pdf p.1", False),
         ("根拠：新規程.pdf p.3・規程.pdf p.1", False),
         ("根拠：新規程.pdf（知らない資料.docx）", False),
+        ("根拠：新規程.pdf（知らない資料.markdown）", False),
+        ("根拠：新規程.pdf（旧手順書）", False),
         ("根拠：新規程.pdf、知らない資料", False),
         ("根拠：知らない資料 p.3", False),
     ],

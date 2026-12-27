@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from pr_system_settings.chat_sharing.masking import SourceNames
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER
 from pytest import MonkeyPatch
 from rag_engine.generation.answer_labels import LEGACY_UNVERIFIED_SECTION, answer_labels
@@ -20,6 +21,7 @@ from app.clients.oracle import StoredMessage
 from app.main import app
 from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.request_context import user_id_hash_for
+from app.rag.source_profile import ACCEPTED_UPLOAD_EXTENSIONS
 from app.schemas.chat import ChatMessage
 from app.security.permissions import CHAT_SHARE, MENU_CHAT
 from app.security.service import set_security_service
@@ -262,6 +264,12 @@ def test_sections_that_list_unread_documents_are_not_shown(world: _World, label:
     )
     world.share("q4")
     assert world.data()["messages"][-1]["content"] == "要約。\n\n業務ガイドの案内\n\n・残る案内"
+
+
+@pytest.mark.parametrize("extension", sorted(ACCEPTED_UPLOAD_EXTENSIONS))
+def test_unknown_document_is_masked_for_every_accepted_format(extension: str) -> None:
+    # 会話の資料を全部見られる人にも、根拠に無い資料のファイルの名前は出さない。
+    assert not SourceNames.of([], []).cites_only_readable(f"根拠：知らない資料{extension} p.1")
 
 
 def test_hidden_sources_keep_the_numbers_of_the_answer_table(world: _World) -> None:

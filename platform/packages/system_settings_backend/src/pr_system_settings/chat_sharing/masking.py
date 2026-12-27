@@ -12,11 +12,14 @@ from dataclasses import dataclass
 
 # 見られない資料の名前の代わり（根拠の一覧の「権限の無い根拠」と同じ語）。
 WITHHELD_SOURCE = "（権限の無い根拠）"
-_EXTENSION = r"\.[A-Za-z][A-Za-z0-9]{1,4}"
+_EXTENSION = r"\.[A-Za-z][A-Za-z0-9]{1,7}"
 _FILE_EXTENSION = re.compile(rf"{_EXTENSION}(?![A-Za-z0-9])")
 # 資料のファイルの名前だけ（スキーマ名の付いた表「APP.ITEMS」は含めない）。
+# RAG が受け付ける形式の全部を含むことは、RAG のテストで確かめる。
 _DOCUMENT_FILE = re.compile(
-    r"\.(?:pdf|docx?|xls[xm]?|pptx?|md|txt|html?|csv|json|xml)(?![A-Za-z0-9])", re.IGNORECASE
+    r"\.(?:pdf|doc[xm]?|xls[xm]?|ppt[xm]?|od[tsp]|rtf|md|markdown|txt|html?|csv|tsv|json|xml|eml|msg"
+    r"|jpe?g|png|gif|webp|bmp|tiff?)(?![A-Za-z0-9])",
+    re.IGNORECASE,
 )
 _QUOTED = re.compile(r"「[^」\0]*」|（[^）\0]*）|\([^)\0]*\)")
 _SEPARATOR = re.compile(r"[、，,・;；/／]")
