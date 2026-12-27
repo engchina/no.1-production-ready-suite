@@ -34,6 +34,7 @@ async function setupGraphSearch(page: Page) {
     if (path.endsWith("/graph/overview")) return ok({
       published: { build_id: "build-a", generation: 1, config_revision: 1, published_at: now, document_count: 3, node_count: 6, edge_count: 5 },
       active_build: null, document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
+      diff_blocked: "NO_CHANGE", failed_files: [], diff_unfinished: false,
     });
     if (path.endsWith("/graph/config")) return ok({ revision: 1, display_revision: 1, display: { roles: [] }, config: {
       schema_version: 1, mode: "automatic", entity_types: [], entity_mappings: [],

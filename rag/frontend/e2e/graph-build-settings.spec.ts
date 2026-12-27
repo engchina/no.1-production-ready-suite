@@ -159,4 +159,9 @@ test("Graph を実行できないときは原因を出し、開ける画面へ�
   await expect(card.getByText(/システム権限 CREATE PROPERTY GRAPH がありません。/)).toBeVisible();
   await expect(card.getByText(/データベースで Graph の機能を利用できません。/)).toHaveCount(0);
   await expect(card.getByRole("link")).toHaveCount(0);
+  // 差分の反映に使う常駐のジョブの権限も、構築の前に出す（D-7325）。
+  Object.assign(state, { reasons: ["MISSING_DML_MAINTENANCE_PRIVILEGE"] });
+  await page.reload();
+  await expect(card.getByText(/システム権限（CREATE JOB・CREATE TRIGGER）が足りません/)).toBeVisible();
+  await expectNoPageOverflow(page);
 });

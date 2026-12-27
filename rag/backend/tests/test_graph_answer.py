@@ -72,6 +72,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> Mock:
     # 件数で切る前の絞り込みは `test_graph_query.py` で確かめる。ここでは何も除かない。
     data.usable.return_value.keep = lambda hits: hits
     monkeypatch.setattr(graph_lookup, "usable", data.usable)
+    monkeypatch.setattr(graph_lookup, "saved_summaries", Mock(return_value={}))
     copied = {i: _hit(i) for i in (1, 2)}
     monkeypatch.setattr(graph_query, "_sources", lambda _conn, _head, ids=None: copied)
 

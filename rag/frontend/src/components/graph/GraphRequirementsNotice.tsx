@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 
-export type GraphRequirement = "DATABASE_UNAVAILABLE" | "MISSING_PROPERTY_GRAPH_PRIVILEGE" | "MISSING_CREDENTIAL" | "MISSING_MODEL";
+export type GraphRequirement = "DATABASE_UNAVAILABLE" | "MISSING_PROPERTY_GRAPH_PRIVILEGE" | "MISSING_DML_MAINTENANCE_PRIVILEGE" | "MISSING_CREDENTIAL" | "MISSING_MODEL";
 
 /**
  * Graph の構築に足りないものと直し方。設定画面の「Graph の構築」と、ナレッジベースの「構築」で共通（#7223）。
@@ -28,6 +28,7 @@ export function GraphRequirementsNotice({ title, reasons, extractionModel, embed
   const causes = [
     reasons.includes("DATABASE_UNAVAILABLE") && t("settings.graph.database"),
     reasons.includes("MISSING_PROPERTY_GRAPH_PRIVILEGE") && t("settings.graph.privilege"),
+    reasons.includes("MISSING_DML_MAINTENANCE_PRIVILEGE") && t("settings.graph.maintenancePrivilege"),
     credential && t(canCredential ? "settings.graph.credential" : "settings.graph.credentialAsk"),
     extraction && t(onSettings ? "settings.graph.modelMissing"
       : canExtraction ? "settings.graph.extractionMissing" : "settings.graph.extractionAsk"),

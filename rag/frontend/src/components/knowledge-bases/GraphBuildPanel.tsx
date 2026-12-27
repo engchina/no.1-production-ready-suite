@@ -1,6 +1,6 @@
 import { Banner, CombinedBanner, Button, FormSkeleton, TimedLoadingState, notifyRefreshSuccess, useActionPending } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, RefreshCw } from "lucide-react";
+import { GitCompareArrows, Play, RefreshCw, RotateCcw } from "lucide-react";
 import { useId } from "react";
 import { GraphRequirementsNotice, type GraphRequirement } from "@/components/graph/GraphRequirementsNotice";
 import { ApiErrorState } from "@/components/StateViews";
@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import { useGraphOverview } from "./GraphOverview";
 import { graphPost, requestKey, type Build, type GraphSettings } from "./kb-graph";
 
 type Estimate = {
@@ -25,6 +26,9 @@ type Estimate = {
   blocking_reason: "BUSY" | "EMPTY" | "INCOMPLETE" | "NO_CONFIG" | "WORKER_UNAVAILABLE" | "DOCUMENT_LIMIT" | "CONCURRENCY_LIMIT" | null;
   missing: GraphRequirement[];
 };
+
+/** 名前を並べるファイルの数。残りは数だけを出す。 */
+const FAILED_SHOWN = 10;
 
 const estimateQuery = (id: string, revision: number) => ({
   queryKey: ["kb-graph-estimate", id, revision],
@@ -47,16 +51,17 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
     // 構築が終わったら、開いたままでも再構築できるようにする（#7170）。
     refetchInterval: ({ state }) => state.data?.blocking_reason === "BUSY" ? 5000 : false,
   });
+  const overview = useGraphOverview(id, settings.revision);
   const start = useMutation({
     retry: false,
-    mutationFn: ({ request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & { request_key: string }) =>
+    mutationFn: ({ kind, request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & Pick<Build, "kind"> & { request_key: string }) =>
       graphPost<Build>(id, "builds", {
-        request_key, config_revision, generation, manifest_digest, policy_digest,
+        kind, request_key, config_revision, generation, manifest_digest, policy_digest,
       }),
-    onSuccess: () => {
+    onSuccess: (_, { kind }) => {
       void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
       void cache.invalidateQueries({ queryKey: ["kb-graph-overview", id] });
-      toast.success(t("knowledgeBases.graph.accepted"));
+      toast.success(t(kind === "diff" ? "knowledgeBases.graph.diffAccepted" : "knowledgeBases.graph.accepted"));
       onStarted();
     },
   });
@@ -66,6 +71,7 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
     // 見積もりは設定の版ごと。設定を待ってから今の版で取り、両方の成功で成功とする（#7185）。
     const { isSuccess, data: latest } = await onRefreshSettings();
     if (!isSuccess || !latest) return { isSuccess: false };
+    void cache.invalidateQueries({ queryKey: ["kb-graph-overview", id] });
     return cache.fetchQuery(estimateQuery(id, latest.revision))
       .then(() => ({ isSuccess: true }), () => ({ isSuccess: false }));
   };
@@ -73,6 +79,7 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
   const noticeRetry = useActionPending();
   const refresh = (pressed: typeof manualRefresh) => () => void pressed.track(() => notifyRefreshSuccess(t("common.action.refreshed"), recheck()));
   const reasonId = useId();
+  const unchangedId = useId();
   if (query.isPending) return <TimedLoadingState operationKey={`graph-estimate-${id}`} label={t("knowledgeBases.graph.checking")}>
     <FormSkeleton fields={2} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.checkError")} 
@@ -81,6 +88,13 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
   const stale = data.config_revision !== settings.revision || (start.error instanceof ApiError && start.error.status === 409);
   const reason = data.blocking_reason ?? (!data.can_start || !data.policy_digest ? "WORKER_UNAVAILABLE" : null);
   const { config } = settings;
+  const { published, active_build: active, diff_blocked: why, failed_files: failed = [], diff_unfinished: unfinished } = overview.data ?? {};
+  // 差分を使えないときは、理由を示して再構築だけを出す。変更が無いときは、押せない理由だけを変える。
+  const diff = !!published && (!why || why === "NO_CHANGE");
+  const rebuildReason = published && why && why !== "NO_CHANGE" && why !== "NOT_BUILT" ? why : null;
+  const retry = diff && (failed.length > 0 || unfinished);
+  const disabled = stale || !!reason || query.isFetching || overview.isPending || manualRefresh.pending || noticeRetry.pending;
+  const pending = (kind: Build["kind"]) => start.isPending && start.variables.kind === kind;
   const summary = [
     [t("knowledgeBases.graph.prepared"), t("knowledgeBases.graph.ratio", { ready: data.ready_count, total: data.document_count })],
     [t("knowledgeBases.graph.volume"), t("knowledgeBases.graph.characters", { count: formatNumber(data.input_characters) })],
@@ -109,14 +123,26 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
         {reason === "WORKER_UNAVAILABLE" && data.missing.length ? <GraphRequirementsNotice title={t("knowledgeBases.graph.blocked.requirements")}
           reasons={data.missing} extractionModel={data.extraction_model} embeddingModel={data.embedding_model}
           retrying={noticeRetry.pending} retryDisabled={manualRefresh.pending} onRetry={refresh(noticeRetry)} />
-          : <Banner severity="warning" title={t(`knowledgeBases.graph.blocked.${reason}`, {
+          : <Banner severity="warning" title={t(reason === "BUSY" && active?.kind === "diff" ? "knowledgeBases.graph.blocked.REFLECTING" : `knowledgeBases.graph.blocked.${reason}`, {
             count: formatNumber(data.document_count), limit: formatNumber(data.max_documents ?? 0),
           })} />}
       </div> : <CombinedBanner items={[
-        { id: "cost", severity: "warning", title: t("knowledgeBases.graph.costWarning") },
+        !!rebuildReason && { id: "rebuild", severity: "info", title: t(`knowledgeBases.graph.rebuildOnly.${rebuildReason}`) },
+        diff && failed.length > 0 && { id: "failed", severity: "warning", title: t("knowledgeBases.graph.failedFiles", { count: failed.length }),
+          children: <ul className="list-disc break-all pl-5">{failed.slice(0, FAILED_SHOWN).map((name, index) => <li key={index}>{name}</li>)}
+            {failed.length > FAILED_SHOWN && <li>{t("knowledgeBases.graph.failedMore", { count: failed.length - FAILED_SHOWN })}</li>}</ul> },
+        diff && !!unfinished && { id: "unfinished", severity: "warning", title: t("knowledgeBases.graph.unfinished") },
+        { id: "cost", severity: "warning", title: t(diff ? "knowledgeBases.graph.diffCost" : "knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
-    <Button type="button" className="justify-self-start" icon={Play} disabled={stale || !!reason || query.isFetching || manualRefresh.pending || noticeRetry.pending} loading={start.isPending}
-      aria-describedby={!stale && reason ? reasonId : undefined} onClick={() => start.mutate(data)}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {diff && <Button type="button" icon={retry ? RotateCcw : GitCompareArrows} disabled={disabled || why === "NO_CHANGE" || pending("full")} loading={pending("diff")}
+        aria-describedby={reason ? (stale ? undefined : reasonId) : why ? unchangedId : undefined}
+        onClick={() => start.mutate({ ...data, kind: "diff" })}>{t(retry ? "knowledgeBases.graph.retryDiff" : "knowledgeBases.graph.applyDiff")}</Button>}
+      <Button type="button" variant={diff ? "secondary" : "primary"} icon={Play} disabled={disabled || pending("diff")} loading={pending("full")}
+        aria-describedby={!stale && reason ? reasonId : undefined}
+        onClick={() => start.mutate({ ...data, kind: "full" })}>{t(data.generation ? "knowledgeBases.graph.rebuild" : "knowledgeBases.graph.start")}</Button>
+      {diff && why === "NO_CHANGE" && !reason && <p id={unchangedId} className="text-sm text-fg-muted">{t("knowledgeBases.graph.unchanged")}</p>}
+    </div>
   </div>;
 }

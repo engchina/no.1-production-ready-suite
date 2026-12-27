@@ -40,6 +40,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
         document_count: 2, node_count: scenario.countsVisible ? 12 : null, edge_count: scenario.countsVisible ? 0 : null },
       active_build: null, document_count: 3, ready_count: 3, added_count: 1, removed_count: 0, changed_count: 1,
       change_reasons: options.initial ? [] : ["MEMBERSHIP", "CONTENT", "CONFIG"],
+      diff_blocked: options.initial ? "NOT_BUILT" : "SETTINGS_CHANGED", failed_files: [], diff_unfinished: false,
     });
     if (path.endsWith("/estimates")) return ok({
       document_count: 3, ready_count: 3, blocked_document_ids: [], config_revision: saved.revision, generation: options.initial ? 0 : 2,
@@ -61,7 +62,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
     }
     if (path.endsWith("/builds")) {
       const items = options.empty ? [] : ["PUBLISHED", "FAILED"].map((state, i) => ({
-        build_id: "build-" + i, config_revision: 3 - i, attempt: 1, actor_display_name: i ? null : "合成管理者 A", state,
+        build_id: "build-" + i, kind: "full", diff: null, config_revision: 3 - i, attempt: 1, actor_display_name: i ? null : "合成管理者 A", state,
         created_at: now, started_at: now, finished_at: now, error_code: i ? "SOURCE_CHANGED" : null,
       }));
       return ok({ items, total: items.length });
@@ -112,7 +113,7 @@ async function setupActions(page: Page, state = "QUEUED", role?: string, archive
       status: scenario.error, json: { data: null, error_messages: ["処理を確認してください。"], warning_messages: [] },
     });
     if (path.endsWith("/cancel")) scenario.state = "CANCELLED";
-    const build = { build_id: "candidate-a", state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
+    const build = { build_id: "candidate-a", kind: "full", diff: null, state: scenario.state, created_at: "2026-06-15T00:00:00Z", config_revision: 3,
       attempt: 1, actor_uuid: "actor-a", started_at: null, finished_at: null, error_code: null };
     return ok(req.method() === "POST" ? build : { items: [build], total: 1 });
   });
@@ -135,7 +136,7 @@ test("Graph を削除すると未構築に戻り、もう一度構築できる",
   });
   await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => server.deleted ? route.fulfill({ json: apiEnvelope({
     published: null, active_build: null, document_count: 3, ready_count: 3, added_count: null, removed_count: null, changed_count: null,
-    change_reasons: [],
+    change_reasons: [], diff_blocked: "NOT_BUILT", failed_files: [], diff_unfinished: false,
   }) }) : route.fallback());
   await build.click();
   const remove = root.getByRole("button", { name: "Graph を削除" });
@@ -148,7 +149,7 @@ test("Graph を削除すると未構築に戻り、もう一度構築できる",
   expect(server.requests).toBe(0);
   await remove.click();
   await dialog.getByRole("button", { name: "Graph を削除" }).click();
-  await expect(root.getByText(/構築中のため削除できません/)).toBeVisible();
+  await expect(root.getByText(/構築中か反映中のため削除できません/)).toBeVisible();
   await expect(root.getByText("構築済み（第 2 版）")).toBeVisible();
   server.status = 200;
   server.remaining = 1;
@@ -368,7 +369,7 @@ test("全件の対象を示して構築し、通信失敗の再送では同じ�
   await expect(root.getByText("待機中")).toBeVisible();
   const starts = calls.filter((call) => call.path === "builds");
   expect(estimates[0]).toEqual({});
-  expect(starts).toEqual(Array(2).fill({ path: "builds", body: {
+  expect(starts).toEqual(Array(2).fill({ path: "builds", body: { kind: "full",
     config_revision: 3, generation: 2, manifest_digest: "a".repeat(64), policy_digest: "b".repeat(64),
     request_key: expect.any(String),
   } }));
@@ -479,8 +480,9 @@ test("「構築」のタブで待っていても、構築の終わりが状況�
   await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope({
     published: { build_id: server.done ? "build-b" : "build-a", generation: server.done ? 3 : 2, config_revision: 3,
       published_at: "2026-06-15T00:00:00Z", document_count: 3, node_count: 1, edge_count: 0 },
-    active_build: server.done ? null : { build_id: "build-b", state: "RUNNING" },
+    active_build: server.done ? null : { build_id: "build-b", kind: "full", state: "RUNNING" },
     document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
+    diff_blocked: "NO_CHANGE", failed_files: [], diff_unfinished: false,
   }) }));
   scenario.reason = "BUSY";
   await build.click();
@@ -498,8 +500,9 @@ test("別のタブにいても、構築が終わったら図を新しい版に�
   await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope({
     published: { build_id: server.done ? "build-b" : "build-a", generation: server.done ? 3 : 2, config_revision: 3,
       published_at: "2026-06-15T00:00:00Z", document_count: 3, node_count: 1, edge_count: 0 },
-    active_build: server.done ? null : { build_id: "build-b", state: "RUNNING" },
+    active_build: server.done ? null : { build_id: "build-b", kind: "full", state: "RUNNING" },
     document_count: 3, ready_count: 3, added_count: 0, removed_count: 0, changed_count: 0, change_reasons: [],
+    diff_blocked: "NO_CHANGE", failed_files: [], diff_unfinished: false,
   }) }));
   await openTab(root, "構築");
   await expect(root.getByText("構築中", { exact: true })).toBeVisible();
@@ -526,7 +529,7 @@ test("削除の応答を受け取れなくても、状況と下の図は未構�
   await page.route("**/api/knowledge-bases/kb-a/graph", (route) => { server.deleted = true; return route.abort(); });
   await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => server.deleted ? route.fulfill({ json: apiEnvelope({
     published: null, active_build: null, document_count: 3, ready_count: 3, added_count: null, removed_count: null, changed_count: null,
-    change_reasons: [],
+    change_reasons: [], diff_blocked: "NOT_BUILT", failed_files: [], diff_unfinished: false,
   }) }) : route.fallback());
   await build.click();
   await root.getByRole("button", { name: "Graph を削除" }).click();
@@ -548,7 +551,7 @@ test("構築が終わると、開いたままでも再構築できる（#7170）
 async function setupUsage(page: Page) {
   const { root, calls } = await setupActions(page, "FAILED", "build");
   const history = { reads: 0, row: {
-    build_id: "build-a", state: "FAILED", config_revision: 3, attempt: 1, created_at: "2026-06-15T00:00:00Z",
+    build_id: "build-a", kind: "full", diff: null, state: "FAILED", config_revision: 3, attempt: 1, created_at: "2026-06-15T00:00:00Z",
     started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 A",
     usage: { document_count: 0, input_characters: 12345,
       extraction_model: "model-" + "x".repeat(110), embedding_model: null },
@@ -686,4 +689,91 @@ test("アーカイブ後も公開済みの履歴に取消を表示しない", as
   await expect(root.getByText("公開済み", { exact: true })).toBeVisible();
   await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(0);
   expect(calls).toEqual([]);
+});
+
+/** 公開中の Graph に対する差分の状態を変えて「構築」のタブを開く。 */
+async function setupDiff(page: Page, state: Record<string, unknown>) {
+  const actions = await setupActions(page);
+  const overview: Record<string, unknown> = {
+    published: { build_id: "build-a", generation: 2, config_revision: 3, published_at: "2026-06-15T00:00:00Z",
+      document_count: 2, node_count: 12, edge_count: 8 },
+    active_build: null, document_count: 3, ready_count: 3, added_count: 1, removed_count: 1, changed_count: 1,
+    change_reasons: ["MEMBERSHIP", "CONTENT"], diff_blocked: null, failed_files: [], diff_unfinished: false, ...state,
+  };
+  await page.route("**/api/knowledge-bases/kb-a/graph/overview", (route) => route.fulfill({ json: apiEnvelope(overview) }));
+  await actions.build.click();
+  await expect(actions.root.getByText("構築済み（第 2 版）")).toBeVisible();
+  return { ...actions, overview, apply: actions.root.getByRole("button", { name: "差分を反映" }) };
+}
+
+// 決定 D-7325（rag/docs/decisions/D-7325-graph-diff.md）を確かめる。
+test("変わったファイルだけを 1 つのボタンで反映し、反映中は取り消しを出さない", { tag: "@responsive" }, async ({ page }) => {
+  const { root, calls, apply, start } = await setupDiff(page, {});
+  await expect(root.getByText(/差分は変わったファイルの分だけ/)).toBeVisible();
+  await expect(start).toBeEnabled();
+  await expectNoPageOverflow(page);
+  await page.route("**/api/knowledge-bases/kb-a/graph/builds?**", (route) => route.fulfill({ json: apiEnvelope({ total: 2, items: [
+    { build_id: "diff-a", kind: "diff", state: "RUNNING", diff: { added: 1, removed: 2, changed: 3 }, config_revision: 3, attempt: 1,
+      created_at: "2026-06-15T00:00:00Z", started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 A" },
+    { build_id: "full-a", kind: "full", state: "PUBLISHED", diff: null, config_revision: 3, attempt: 1,
+      created_at: "2026-06-14T00:00:00Z", started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 A" },
+  ] }) }));
+  await apply.click();
+  await expect(root.getByText("反映中", { exact: true })).toBeVisible();
+  expect(calls.map(({ path, body }) => [path, body.kind])).toEqual([["builds", "diff"]]);
+  await expect(root.getByText("追加 1・削除 2・更新 3")).toBeVisible();
+  await expect(root.getByRole("cell", { name: "全体", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("変更が無ければ、差分の反映を押せない理由を示す", async ({ page }) => {
+  const { apply, start } = await setupDiff(page, { diff_blocked: "NO_CHANGE", change_reasons: [] });
+  await expect(apply).toBeDisabled();
+  await expect(apply).toHaveAccessibleDescription("反映する変更はありません。");
+  await expect(start).toBeEnabled();
+});
+
+for (const [why, text] of [
+  ["REBUILD_ONCE", "一度再構築すると、次から差分だけを反映できます。"],
+  ["SETTINGS_CHANGED", "構築設定が変わったため、差分では反映できません。再構築してください。"],
+  ["MODEL_CHANGED", "モデルの設定が変わったため、差分では反映できません。再構築してください。"],
+]) {
+  test("差分を使えないときは、理由と再構築だけを出す " + why, { tag: "@responsive" }, async ({ page }) => {
+    const { root, calls, apply, start } = await setupDiff(page, { diff_blocked: why });
+    await expect(root.getByText(text)).toBeVisible();
+    await expect(apply).toHaveCount(0);
+    await expectNoPageOverflow(page);
+    await start.click();
+    await expect.poll(() => calls.map(({ body }) => body.kind)).toEqual(["full"]);
+  });
+}
+
+test("取り込めなかったファイルの名前を示し、再試行できる", { tag: "@responsive" }, async ({ page }) => {
+  const names = Array.from({ length: 12 }, (_, index) => `合成の資料 ${index + 1} ${"長い名前".repeat(12)}.md`);
+  const { root, calls, start } = await setupDiff(page, { failed_files: names, change_reasons: [] });
+  await expect(root.getByText("12 件のファイルで、一部の内容を取り込めませんでした。")).toBeVisible();
+  await expect(root.getByText(names[9])).toBeVisible();
+  await expect(root.getByText(names[10])).toHaveCount(0);
+  await expect(root.getByText("ほか 2 件")).toBeVisible();
+  await expect(start).toBeEnabled();
+  await expectNoPageOverflow(page);
+  await root.getByRole("button", { name: "再試行" }).click();
+  await expect.poll(() => calls.map(({ body }) => body.kind)).toEqual(["diff"]);
+});
+
+test("途中で終わった反映は、変更の数が 0 でも続きから反映できる", async ({ page }) => {
+  const { root } = await setupDiff(page, { diff_unfinished: true, change_reasons: [] });
+  await expect(root.getByText(/前の反映が途中で終わりました/)).toBeVisible();
+  await expect(root.getByRole("button", { name: "再試行" })).toBeEnabled();
+});
+
+test("差分の反映中は、どちらの構築も始められない", async ({ page }) => {
+  const { root, scenario, apply, start } = await setupDiff(page, { active_build: { build_id: "diff-a", kind: "diff", state: "RUNNING" } });
+  scenario.reason = "BUSY";
+  await root.getByRole("button", { name: "構築対象の最新情報を取得" }).click();
+  await expect(root.getByText("差分を反映しています。構築履歴をご覧ください。")).toBeVisible();
+  await expect(root.getByText("反映中", { exact: true })).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await expect(start).toBeDisabled();
 });

@@ -25,6 +25,10 @@ export type Build = {
   config_revision: number;
   state: "QUEUED" | "RUNNING" | "CANCELLING" | "PUBLISHED" | "FAILED" | "CANCELLED" | "STALE" | "DELETED";
   attempt: number;
+  /** 全文書を抽出し直すか、変わったファイルだけを反映するか。 */
+  kind: "full" | "diff";
+  /** 差分のファイルの数。全体の構築と、今の閲覧範囲で確認できないときは null。 */
+  diff: { added: number; removed: number; changed: number } | null;
   /** 今の閲覧範囲で確認できないときと、未記録のときは null。 */
   usage: {
     document_count: number | null;
@@ -38,6 +42,10 @@ export type Build = {
   finished_at: string | null;
   error_code: string | null;
 };
+
+export function buildState({ state, kind }: Build) {
+  return t(state === "RUNNING" && kind === "diff" ? "knowledgeBases.graph.state.REFLECTING" : `knowledgeBases.graph.state.${state}`);
+}
 
 export function graphPath(id: string) {
   return `/api/knowledge-bases/${encodeURIComponent(id)}/graph`;

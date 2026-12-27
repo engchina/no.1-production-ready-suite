@@ -736,7 +736,11 @@ def test_preserved_platform_tables_are_not_managed() -> None:
     } <= set(MANAGED_TABLES)
 
 
-def test_initialize_creates_platform_auth_tables_first_and_recreate_keeps_them() -> None:
+def test_initialize_creates_platform_auth_tables_first_and_recreate_keeps_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Graph の削除は Oracle の package を使う（test_graph_delete.py で確かめる）。
+    monkeypatch.setattr("app.rag.system_schema.delete_all_graphs", lambda *_: None)
     database = _FakeDatabase()
     manager = SystemSchemaManager(database.connection)
 

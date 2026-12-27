@@ -59,12 +59,22 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(worker, "build_candidate", control.extract)
     monkeypatch.setattr(worker, "reclaim_candidate", control.reclaim)
     monkeypatch.setattr(worker, "publish", control.publish)
+    monkeypatch.setattr(worker, "apply_diff", control.apply)
+    monkeypatch.setattr(worker, "progress", control.progress)
+    monkeypatch.setattr(worker, "recover", control.recover)
+    monkeypatch.setattr(worker, "_DIFF_POLL_SECONDS", 0)
     return control
 
 
-async def _build(control: Mock) -> str:
+async def _build(control: Mock, **kwargs: Any) -> str:
     result = await worker.run_graph_build(
-        "kb", "build", generation={}, embedding={}, authorize=control.authorize, lease_seconds=1
+        "kb",
+        "build",
+        generation={},
+        embedding={},
+        authorize=control.authorize,
+        lease_seconds=1,
+        **kwargs,
     )
     return result.state
 
@@ -290,3 +300,40 @@ async def test_last_model_call_is_followed_by_another_grant_check(
         "build", "token", failed=True, failure_code=BuildFailure.ACCESS_OR_LEASE
     )
     harness.reclaim.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("states", "recovered", "state"),
+    [
+        (["WAITING", "WAITING", "DONE"], False, "PUBLISHED"),
+        # 前の反映から残った失敗は、DB の中の再試行が終わるまで待つ。
+        (["FAILED", "FAILED", "WAITING", "DONE"], True, "PUBLISHED"),
+        (["WAITING", "FAILED"], False, "FAILED"),
+    ],
+)
+async def test_diff_never_touches_the_live_graph_as_a_candidate(
+    harness: Mock, states: list[str], recovered: bool, state: str
+) -> None:
+    """差分は公開中の Graph を直す。失敗しても回収しない（D-7325）。"""
+    harness.progress.side_effect = states
+    harness.jobs.finish.return_value.state = "REVIEW" if state == "PUBLISHED" else state
+    assert await _build(harness, kind="diff") == state
+    harness.apply.assert_called_once()
+    assert harness.apply.call_args.kwargs["lease_token"] == "token"
+    assert harness.recover.called is recovered
+    harness.extract.assert_not_called()
+    harness.reclaim.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_diff_that_runs_out_of_time_can_be_continued(harness: Mock) -> None:
+    harness.progress.return_value = "WAITING"
+    harness.jobs.finish.return_value.state = "FAILED"
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await _build(harness, kind="diff")
+    harness.jobs.finish.assert_called_once_with(
+        "build", "token", failed=True, failure_code=BuildFailure.DIFF_UNFINISHED
+    )
+    harness.reclaim.assert_not_called()

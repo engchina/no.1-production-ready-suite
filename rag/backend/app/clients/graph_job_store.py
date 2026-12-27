@@ -25,6 +25,7 @@ from app.schemas.graph_jobs import (
     BuildConfirmation,
     GraphBuild,
     GraphBuildUsage,
+    GraphDiff,
     GraphEstimate,
     estimate,
 )
@@ -42,7 +43,11 @@ _COLUMNS = """build_id,CASE WHEN state='PUBLISHED' AND EXISTS (
               JSON_VALUE(usage_json,'$.document_count' RETURNING NUMBER) AS document_count,
               JSON_VALUE(usage_json,'$.input_characters' RETURNING NUMBER) AS input_characters,
               JSON_VALUE(usage_json,'$.extraction_model') AS extraction_model,
-              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model"""
+              JSON_VALUE(usage_json,'$.embedding_model') AS embedding_model,
+              NVL(JSON_VALUE(usage_json,'$.kind'),'full') AS kind,
+              JSON_VALUE(usage_json,'$.diff.added' RETURNING NUMBER) AS diff_added,
+              JSON_VALUE(usage_json,'$.diff.removed' RETURNING NUMBER) AS diff_removed,
+              JSON_VALUE(usage_json,'$.diff.changed' RETURNING NUMBER) AS diff_changed"""
 _ACTIVE = "state IN ('QUEUED','RUNNING','CANCELLING','REVIEW')"
 
 
@@ -56,6 +61,8 @@ class BuildFailure(StrEnum):
     CREATION_UNKNOWN = "CREATION_UNKNOWN"
     ACCESS_OR_LEASE = "ACCESS_OR_LEASE"
     PUBLISH_FAILED = "PUBLISH_FAILED"
+    # 上限の時間までに、差分の反映が終わらなかった。
+    DIFF_UNFINISHED = "DIFF_UNFINISHED"
 
 
 class BuildConflict(Exception):
@@ -90,6 +97,19 @@ def _graph_manifest_sql() -> str:
                     AND r.document_id=s.document_id)
             WHERE m.knowledge_base_id=:kb
                 AND d.superseded_by_document_id IS NULL"""
+
+
+def limited_view() -> bool:
+    """見られる範囲が絞られた利用者か。過去の版の件数から、見られない文書の有無が分かる。"""
+    actor = current_audit_request_context()
+    return any(
+        scope is not None
+        for scope in (
+            actor.allowed_knowledge_base_ids,
+            actor.allowed_document_ids,
+            actor.allowed_category_names,
+        )
+    )
 
 
 class GraphJobs:
@@ -143,6 +163,14 @@ class GraphJobs:
                 and any(row.get(field) is not None for field in GraphBuildUsage.model_fields)
             ):
                 build.usage = GraphBuildUsage.model_validate(row)
+            if (
+                digest
+                and (digest == row.get("manifest_digest") or not limited_view())
+                and row.get("diff_added") is not None
+            ):
+                build.diff = GraphDiff.model_validate(
+                    {key: row[f"diff_{key}"] for key in GraphDiff.model_fields}
+                )
         return builds
 
     def history(self, limit: int, offset: int) -> Page[GraphBuild]:
@@ -232,7 +260,8 @@ class GraphJobs:
         prior = _fetch_one(
             self.conn,
             """SELECT build_id,actor_uuid,config_revision,manifest_digest,
-            expected_generation FROM rag_kb_graph_builds WHERE knowledge_base_id=:kb
+            expected_generation,NVL(JSON_VALUE(usage_json,'$.kind'),'full') AS kind
+            FROM rag_kb_graph_builds WHERE knowledge_base_id=:kb
             AND request_key=:req""",
             {"kb": self.kb_id, "req": confirmation.request_key},
         )
@@ -242,6 +271,7 @@ class GraphJobs:
                 or prior["config_revision"] != confirmation.config_revision
                 or prior["manifest_digest"] != confirmation.manifest_digest
                 or prior["expected_generation"] != confirmation.generation
+                or prior["kind"] != confirmation.kind
             ):
                 raise BuildConflict
             return self.get(str(prior["build_id"]))
@@ -278,7 +308,8 @@ class GraphJobs:
         current = self.get(build_id)
         if current.state in ("CANCELLING", "CANCELLED"):
             return current
-        if current.state not in ("QUEUED", "RUNNING"):
+        # 差分の反映は取り消せない。原文の写しを戻しても、抽出の呼び出しは止まらない（D-7325）。
+        if current.state not in ("QUEUED", "RUNNING") or current.kind == "diff":
             raise BuildConflict
         step = "CANCELLING" if current.state == "RUNNING" else "CANCELLED"
         _execute(

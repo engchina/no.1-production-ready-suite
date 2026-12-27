@@ -48,7 +48,7 @@ def test_server_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         oci_genai_embedding_region="ap-osaka-1",
     )
     monkeypatch.setattr(graph_limits, "_fetch_one", Mock(return_value=None))
-    ready = Mock(return_value=graph_limits.Prerequisites(True, True, True))
+    ready = Mock(return_value=graph_limits.Prerequisites(True, True, True, True))
     monkeypatch.setattr(graph_limits, "prerequisites", ready)
     jobs = Mock(kb_id="kb", active=True)
     config = SimpleNamespace(
@@ -130,7 +130,7 @@ def test_limits_change_only_the_acceptance_digest(
     monkeypatch.setattr(
         graph_limits,
         "prerequisites",
-        Mock(return_value=graph_limits.Prerequisites(True, True, True)),
+        Mock(return_value=graph_limits.Prerequisites(True, True, True, True)),
     )
     monkeypatch.setattr(graph_limits, "policy", lambda *_: (1, limits))
     jobs = Mock(kb_id="kb", active=True)
@@ -326,7 +326,7 @@ def _blocked_preview(
     monkeypatch: pytest.MonkeyPatch,
     reason: str,
     *,
-    ready: tuple[bool, bool, bool] = (True, True, True),
+    ready: tuple[bool, bool, bool, bool] = (True, True, True, True),
     model: str = "model",
     ready_count: int = 2,
     recorded: int | None = None,
@@ -367,15 +367,16 @@ def _blocked_preview(
 @pytest.mark.parametrize(
     "ready,model,missing",
     [
-        ((False, True, True), "model", ["MISSING_CREDENTIAL"]),
-        ((True, True, False), "model", ["MISSING_PROPERTY_GRAPH_PRIVILEGE"]),
-        ((True, False, True), "model", ["DATABASE_UNAVAILABLE"]),
-        ((False, True, True), "", ["MISSING_CREDENTIAL", "MISSING_MODEL"]),
+        ((False, True, True, True), "model", ["MISSING_CREDENTIAL"]),
+        ((True, True, False, True), "model", ["MISSING_PROPERTY_GRAPH_PRIVILEGE"]),
+        ((True, True, True, False), "model", ["MISSING_DML_MAINTENANCE_PRIVILEGE"]),
+        ((True, False, True, True), "model", ["DATABASE_UNAVAILABLE"]),
+        ((False, True, True, True), "", ["MISSING_CREDENTIAL", "MISSING_MODEL"]),
     ],
 )
 def test_preview_names_what_is_missing(
     monkeypatch: pytest.MonkeyPatch,
-    ready: tuple[bool, bool, bool],
+    ready: tuple[bool, bool, bool, bool],
     model: str,
     missing: list[str],
 ) -> None:

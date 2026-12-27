@@ -5,18 +5,21 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from pr_system_settings.system_schema import ForeignKeySpec, foreign_keys_from_create_table
 
+from app.clients.graph_delete import GraphsRemain
+from app.clients.graph_job_store import BuildConflict
 from app.clients.oracle import oracle_vector_index_create_sql
-from app.rag import oracle_schema, system_schema_cli
+from app.rag import oracle_schema, system_schema, system_schema_cli
 from app.rag.oracle_schema import (
     RETIRED_AUDIT_TABLES,
     RETIRED_STRUCTURE_INDEX_TABLES,
@@ -502,6 +505,14 @@ class _FakeDatabase:
     @contextmanager
     def connection(self) -> Iterator[_FakeConnection]:
         yield _FakeConnection(self)
+
+
+@pytest.fixture(autouse=True)
+def delete_graphs(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Graph の削除は Oracle の package を使うので、呼び出しだけを確かめる。"""
+    delete = Mock()
+    monkeypatch.setattr(system_schema, "delete_all_graphs", delete)
+    return delete
 
 
 def test_schema_manifest_matches_canonical_ddl() -> None:
@@ -1075,6 +1086,83 @@ def test_recreate_requires_exact_confirmation_and_preserves_unmanaged_objects() 
     assert result["status"] == "ready"
     assert ("CUSTOM_APPLICATION_TABLE", "TABLE") in database.objects
     assert all((name, "TABLE") in database.objects for name in DOMAIN_TABLES)
+
+
+def test_recreate_deletes_graphs_before_their_records(delete_graphs: Mock) -> None:
+    """名前の記録が消えると、Graph のジョブと原文の写しを誰も回収できない（#7325）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    delete_graphs.assert_not_called()
+    seen: list[bool] = []
+
+    def delete(_: object, keep_alive: Callable[[], None]) -> None:
+        keep_alive()
+        seen.append(all((name, "TABLE") in database.objects for name in DOMAIN_TABLES))
+
+    delete_graphs.side_effect = delete
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    assert seen == [True]
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (BuildConflict(), "GRAPH_BUILD_RUNNING"),
+        (GraphsRemain(unpublished=False), "GRAPH_DELETE_BLOCKED"),
+        (GraphsRemain(unpublished=True), "GRAPH_DELETE_INCOMPLETE"),
+    ],
+)
+def test_recreate_keeps_tables_while_a_graph_remains(
+    delete_graphs: Mock, error: Exception, code: str
+) -> None:
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    before = dict(database.objects)
+    delete_graphs.side_effect = error
+    with pytest.raises(SystemSchemaError) as raised:
+        manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    assert (raised.value.code, raised.value.status_code) == (code, 409)
+    assert database.objects == before
+    # 画面からの全再作成は背景で動くので、理由は状態からも読める。
+    assert manager.status()["operation_state"]["last_error_detail"] == raised.value.public_message
+    delete_graphs.side_effect = None
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    assert "last_error_detail" not in manager.status()["operation_state"]
+
+
+def test_recreate_closes_graph_intake_first(
+    delete_graphs: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Graph を消した後に受け付けた構築は、記録の無い Graph を残す。受付の表から消す。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    drops: list[str] = []
+    execute = manager._execute_drop
+
+    def drop(connection: Any, statement: str) -> int:
+        delete_graphs.assert_called_once()
+        drops.append(statement)
+        return execute(connection, statement)
+
+    monkeypatch.setattr(manager, "_execute_drop", drop)
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    names = [statement.split()[2] for statement in drops]
+    graph = [name for name in names if name.startswith("RAG_KB_GRAPH_")]
+    assert names[0] == "RAG_KB_GRAPH_BUILDS" and names[: len(graph)] == graph
+    assert len(set(names)) == len(names)
+
+
+def test_recreate_continues_after_a_partial_drop(delete_graphs: Mock) -> None:
+    """表を消す途中で止まった後は、記録の表がそろわないので Graph の削除を飛ばす。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    del database.objects[("RAG_KB_GRAPH_BUILD_EVENTS", "TABLE")]
+    manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+    delete_graphs.assert_not_called()
 
 
 def test_recreate_rejects_active_jobs_and_concurrent_lease() -> None:

@@ -246,6 +246,13 @@ def test_walk_needs_the_property_graph_and_a_bounded_length(
             query.walk(Mock(), HEAD, {1}, direction="both", hops=hops, filters={})
 
 
+@pytest.fixture(autouse=True)
+def summaries(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    saved = Mock(return_value={})
+    monkeypatch.setattr(lookup, "saved_summaries", saved)
+    return saved
+
+
 @pytest.fixture
 def graphs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     hits: dict[str, Any] = {}
@@ -454,6 +461,16 @@ def test_overview_of_files_puts_their_nodes_before_the_neighbors(
     # 読めないファイルを選んでも、あることを示さない。
     unknown = lookup.overview(Mock(), ["A", "B"], 9, {"secret"})
     assert not unknown.order and not unknown.waiting and unknown.files == everything.files
+
+
+def test_relations_are_described_by_the_published_copy(
+    graphs: dict[str, Any], summaries: Mock
+) -> None:
+    """差分の反映の途中に Oracle の側で変わった説明は、公開の写しで置き換える（D-7325）。"""
+    graphs["A"] = GraphHits([], [], {5: "途中の説明", 6: "写しの無い版"}, {5: (1, 2), 6: (2, 3)})
+    summaries.return_value = {5: ""}
+    assert _find(["A"]).relations == {("A", "b", 5): "", ("A", "b", 6): "写しの無い版"}
+    assert list(summaries.call_args.args[2]) == [5, 6]
 
 
 def test_question_in_files_keeps_their_originals_and_relations(

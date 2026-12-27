@@ -9,6 +9,7 @@ from pr_backend_core.oci_genai_regions import genai_endpoint
 
 from app.clients import graph_limits
 from app.clients.graph_config_store import _read_sql, _settings
+from app.clients.graph_diff import diff_blocked, diff_state
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import (
     _execute,
@@ -130,6 +131,13 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
         return build, None
     if not approved or not policy:
         raise BuildConflict
+    if request.kind == "diff" and diff_blocked(
+        diff_state(jobs),
+        revision=request.config_revision,
+        manifest=request.manifest_digest,
+        result_digest=policy.result_digest,
+    ):
+        raise BuildConflict
     documents, characters = graph_limits.inputs(jobs)
     graph_limits.lock(jobs.conn)
     # 受付中にモデル、処理量上限を変更された見積もりを使わない。
@@ -149,6 +157,9 @@ def prepare(jobs: GraphJobs, request: BuildConfirmation) -> tuple[GraphBuild, Ex
             "payload": _json_bind(
                 {
                     **policy.summary(),
+                    "kind": request.kind,
+                    # 差分は、同じ条件で作った Graph だけに反映できる。
+                    "result_digest": policy.result_digest,
                     "input_characters": characters,
                     "document_count": documents,
                 }

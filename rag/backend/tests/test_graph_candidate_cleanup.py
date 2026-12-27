@@ -165,10 +165,11 @@ def test_unconfirmed_owner_or_activity(db: dict[str, Any], change: dict[str, Any
     "change",
     [
         {"kg_status": "BUILDING"},
+        {"kg_status": "FAILED"},
         {"sources": []},
         {"kg_name": "OTHER"},
         {"source_status": "RUNNING"},
-        {"dml_maintenance": True},
+        {"dml_maintenance": None},
         {"source_name": "OWNER.OTHER"},
     ],
 )
@@ -178,6 +179,14 @@ def test_inconsistent_catalog(db: dict[str, Any], change: dict[str, Any]) -> Non
     with pytest.raises(cleanup.CandidateUnconfirmed):
         reclaim(db)
     assert not db["drops"]
+
+
+def test_graph_that_takes_changes_is_reclaimed_even_when_partly_failed(db: dict[str, Any]) -> None:
+    """差分を反映できる Graph は、抽出の失敗や処理中のものが残っていても消せる（D-7325）。"""
+    db["graph"]["kg_status"] = "READY_PARTIAL"
+    db["graph"]["sources"][0]["dml_maintenance"] = True
+    reclaim(db)
+    assert db["drops"]
 
 
 def test_lost_status_response(db: dict[str, Any]) -> None:

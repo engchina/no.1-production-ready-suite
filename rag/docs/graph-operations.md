@@ -1,10 +1,10 @@
 ---
 title: "RAG Graph の導入・利用枠・停止と復旧"
-version: 4.1.0
+version: 4.2.0
 status: approved
 owner: rag
 created: 2026-12-17
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # RAG Graph の導入・利用枠・停止と復旧
@@ -50,6 +50,21 @@ WHERE object_type='PACKAGE' AND status='VALID'
 SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
 ```
 
+   Graph には、変更を取り込むジョブ・トリガー・キューも付きます。システム権限 `CREATE JOB`・`CREATE TRIGGER` が足りないと、同じ画面に理由が出て構築を始められません（`PDB_DBA` と `DB_DEVELOPER_ROLE` には含まれます）。`DB_DEVELOPER_ROLE` だけの利用者には `DBMS_LOCK` の実行権限が無いので、管理者が付与します。
+
+```sql
+GRANT EXECUTE ON SYS.DBMS_LOCK TO <user>;
+```
+
+   それでも Graph の作成に失敗したら、キューの package `DBMS_AQ`・`DBMS_AQADM` の実行権限も確かめます。`DB_DEVELOPER_ROLE` には含まれません。直接の付与が要るかは確かめていないので、足りなくても画面では止めません。
+
+```sql
+GRANT EXECUTE ON SYS.DBMS_AQ TO <user>;
+GRANT EXECUTE ON SYS.DBMS_AQADM TO <user>;
+```
+
+   資格証明 `RAG_OCI_CRED` の作成には `DBMS_CLOUD` の実行権限も要ります（`DB_DEVELOPER_ROLE` だけの利用者では `PLS-00201` で失敗することを確認）。
+
 5. [ロールの権限](../backend/app/security/permissions.py)とデータの閲覧範囲をそれぞれ設定します。一般利用者に DB 表やプロパティ・グラフを直接参照する権限を付ける必要はありません。
 
 | 作業 | 必要な権限と条件 |
@@ -59,7 +74,7 @@ SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
 | KB 内の Graph を開く | `menu.knowledge_bases` と対象 KB へのアクセス。KB 管理者（`rag.knowledge_bases.manage`）は以下の個別操作を引き継ぐ。個別権限では対象 KB を増やせない |
 | 抽出設定を変更 | `rag.graph.edit` |
 | 表示を変更 | `rag.graph.display`。色の変更で抽出を実行しない |
-| 全件を構築、取消 | `rag.graph.build`。構築には対象の原文をすべて確認できることが必要。成功すると、そのまま検索に使う Graph になる |
+| 全件を構築、差分を反映、構築の取消 | `rag.graph.build`。どちらも対象の原文をすべて確認できることが必要。成功すると、そのまま検索に使う Graph になる |
 | Graph を削除 | `rag.graph.publish`（コードの名前だけ以前の「公開」のまま。画面では「Graph の削除」） |
 | Graph 検索、Graph の読み取り専用 MCP ツール | `menu.graph_search`。検索・回答プロファイル、対象 KB、文書に対する権限が必要。MCP の利用範囲と選択資料による制約も適用 |
 | 「チャットで質問する」 | Graph 検索に加えて `menu.chat` とチャットの有効化が必要。選んだファイルの閲覧権限は回答時にも確認 |
@@ -95,16 +110,37 @@ SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
 
 同じ内容の文書を別のナレッジベースにも取り込んだとき（写し）は、写しが自分の索引を持てば写し自身の原文から、持たなければ元の文書の原文から作ります。通常の検索と同じ規則です。
 
-Graph は、KB の「Graph」→「構築」で「Graph を構築」「Graph を再構築」を押したときだけ変わります。文書を足す・外す・解析し直すと、同じ画面に構築した後の増減（例「追加 3 件・削除 1 件・更新 0 件」）が出ます。再構築は毎回、その KB の全文書を抽出し直します。
+Graph は、KB の「Graph」→「構築」で「Graph を構築」「差分を反映」「Graph を再構築」を押したときだけ変わります。文書を足す・外す・解析し直すと、同じ画面に構築した後の増減（例「追加 3 件・削除 1 件・更新 0 件」）が出ます。「差分を反映」は変わったファイルだけ、再構築はその KB の全文書を抽出し直します。
 
 1. KB 内の Graph で、既存の解析済み原文と設定を確認します。Wiki の構築や公開は不要です。同じ文書を複数の KB に置くと、KB ごとに抽出します。[構築単位の決定](./decisions/D-6494-kb-graph-build.md)を参照してください。
 2. 最初は合成文書だけを入れた小さな KB を作り、構築して抽出内容を確かめます。一部の文書だけを試しに抽出する機能はありません。
 3. 抽出方法を選びます。「型を指定しない」では Oracle に型の一覧を渡しません。「型を指定」ではエンティティ型の名前を渡します。Oracle は型の一覧を目安として扱うため、アプリケーションが一覧に無い型のエンティティを除き、残ったエンティティ同士の関係だけを使います。関係の種類と向きは指定できません（Oracle が作ったとおりに使います）。名前の表記が違うエンティティをまとめる処理もありません。[抽出方法の決定](./decisions/D-7184-graph-extraction-settings.md)を参照してください。
 4. KB 全体の対象件数、入力文字数、モデルを確認して構築します。準備できていない文書だけを除いて構築することはできません。文書や設定の変更だけでは新しい構築は始まりません。
 5. 構築が成功すると、同じ処理の中で検索に使う Graph が新しい版に替わります。確認や公開の操作はありません。抽出した内容を画面で直すことはできません。意図と違うときは、抽出の方式と型を変えて再構築します。失敗したときは、それまでの Graph を使い続けます。
-6. 検索・回答プロファイルに対象 KB を指定します。回答で Graph を使う場合だけ `query.graph_search_enabled` を有効にします。チャットは質問ごとに、対象の KB の公開版を 1 つずつ `DBMS_AI_GRAPHRAG.QUERY_KNOWLEDGE_GRAPH` で探します（質問の埋め込みを KB ごとに 1 回、読めないものを除いて補うときは 2 回呼びます）。見つかった関係のうち、根拠の原文を今も全部読めるものだけを、原文と一緒に回答のモデルに渡します。引用元にするのは原文だけです。専用の Graph 検索、原文を手で選ぶ操作、Wiki の設定は独立しています。KB の所属や原文を変更した後も、現行版のうち現在の権限・所属・原文で確認できる範囲を検索できます。追加分が必要になった時点で再構築します。
+6. 検索・回答プロファイルに対象 KB を指定します。回答で Graph を使う場合だけ `query.graph_search_enabled` を有効にします。チャットは質問ごとに、対象の KB の公開版を 1 つずつ `DBMS_AI_GRAPHRAG.QUERY_KNOWLEDGE_GRAPH` で探します（質問の埋め込みを KB ごとに 1 回、読めないものを除いて補うときは 2 回呼びます）。見つかった関係のうち、根拠の原文を今も全部読めるものだけを、原文と一緒に回答のモデルに渡します。引用元にするのは原文だけです。専用の Graph 検索、原文を手で選ぶ操作、Wiki の設定は独立しています。KB の所属や原文を変更した後も、現行版のうち現在の権限・所属・原文で確認できる範囲を検索できます。追加分が必要になった時点で「差分を反映」を押します。
 
 構築では、`CREATE_KNOWLEDGE_GRAPH` が作る表の後に、その表を使うプロパティ・グラフ（`<Graph の名前>_P`。頂点 `entity`、辺 `relation`）を作ります。データは写しません。作れないときは構築を失敗とし、前の Graph を使い続けます。Graph 検索の隣の展開と 2 点間の経路は、このプロパティ・グラフを固定の `GRAPH_TABLE` の SQL で 1 段ずつたどります。プロパティ・グラフが無い以前の Graph は、質問の検索はできますが、隣の展開と経路は 409（「この Graph では関係をたどれません。Graph を再構築してください。」）になります。再構築すると使えます。
+
+### 差分を反映する
+
+「差分を反映」は、追加・更新・削除したファイルを、使用中の Graph にまとめて反映します（[D-7325](./decisions/D-7325-graph-diff.md)）。確認の条件（全文書の解析が済んでいる、全部の原文を読める、文書数と同時実行数の上限）は構築と同じです。
+
+| 画面の状態 | 使える操作 |
+|---|---|
+| 変更がある | 「差分を反映」「Graph を再構築」 |
+| 変更が無い | 「Graph を再構築」 |
+| 前の反映で一部のファイルを取り込めなかった、途中で終わった | 「再試行」（ほかの変更も一緒に反映する）「Graph を再構築」 |
+| 構築設定かモデルの設定を変えた | 「Graph を再構築」 |
+| 差分に対応する前に構築した Graph | 「Graph を再構築」（1 回行うと、次から差分を使える） |
+
+- 小さい変更でも 2〜3 分かかります。DB の中の常駐ジョブが 1 分ごとに取り込むためです。変わっていないファイルは抽出しないので、その分のモデルの料金はかかりません。
+- 反映の途中も検索とチャットは使えます。更新・削除したファイルの前の内容は出ません。新しい原文は、読める人には反映の途中でも出ます。新しい関係とその説明は、反映が終わってから出ます。
+- 同じ関係を述べるファイルを消すと、残ったファイルだけから説明を作り直すのを待ってから反映を終えます。
+- 取り消す操作はありません。構築と削除は、反映が終わるまで始められません。
+- 抽出に失敗した原文があっても、ほかの内容は使えます。構築履歴は「公開済み」と `DIFF_PARTIAL` になり、「構築」にファイルの名前が出ます。同じ原因で失敗が続くときは、解析結果の分割か抽出モデルを見直して再構築します。
+- 時間の上限（「Graph の構築」のタイムアウト）を過ぎると `DIFF_UNFINISHED` で終わります。DB の中の処理と、その分の料金は続きます。続きは「再試行」で反映します。止めるときは、`DIFF_UNFINISHED` になった後に Graph を削除します。
+- 差分を使える Graph 1 つにつき、DB のスケジューラーのジョブが 2 つ常駐します。Graph を削除するか再構築で置き換わると、一緒に消えます。
+- 要る DB の権限は[データベースと権限を準備する](#データベースと権限を準備する)の手順 4 にあります。
 
 ### Graph を削除する
 
@@ -116,10 +152,73 @@ KB の「Graph」→「構築」の「Graph を削除」で削除します。元
 | アプリケーションのエンティティと関係 | 構築設定 |
 | 置き換え済みの版と、失敗・取消の構築の残り | 構築履歴（公開していた版は「削除済み」と表示）、過去のチャット（Graph 検索の画面で選んだ原文の引用は、再構築のときと同じく表示されなくなる） |
 
-- 待機中・構築中は削除できません。終わるのを待つか、構築履歴で取り消します。
+- 待機中・構築中・差分の反映中は削除できません。終わるのを待つか、構築は構築履歴で取り消します。
 - 公開は先に外すので、削除を始めた時点から検索には使いません。DB の物の削除に失敗したときは残りの件数を画面に出し、定期の回収（5 分ごと）が続けて消します。
 - アーカイブした KB の Graph も削除できます。
 - 使うときは、もう一度構築します。
+- システムテーブルの全再作成も、先に全 KB の Graph を消します。失敗・取消の構築の残りと置き換え済みの版から消し、作成の途中で切れて `FAILED` のまま残ったものも、この製品が作ったと確かめられれば消します。構築中・差分の反映中か、消せない Graph があるときは、システムテーブルを残して止まり、理由を「前回の操作が完了していません」に出します。
+
+| エラーコード | 状態 | すること |
+|---|---|---|
+| `GRAPH_BUILD_RUNNING` | 構築か差分の反映が実行中。使用中の Graph は残っている（消している間に構築が始まったときは、消えている） | 終わるのを待つか、構築を取り消してから、やり直す |
+| `GRAPH_DELETE_BLOCKED` | 消せない Graph がある。使用中の Graph と Graph 検索はそのまま使える | 下の手順で片付けてから、やり直す |
+| `GRAPH_DELETE_INCOMPLETE` | 公開を外した後に、消せない Graph が残った。どのナレッジベースでも Graph 検索を使えない | 下の手順で片付けてから、やり直す |
+
+### 削除できない Graph を片付ける
+
+全再作成が消さずに止まるのは、この製品が作った物と確かめられないとき、作成が DB の中でまだ動いているとき、Oracle が削除を断ったときです。まず 10 分待って、「すべて再作成」を 1 回だけやり直します（動いていた作成と、定期の回収が終わることがあります）。同じ理由で止まるときは、アプリケーション用の DB ユーザーで、次の順に 1 件ずつ処理します。**確かめられない項目があれば、削除せずに止めます。**
+
+1. 構築を止めたまま、残った構築を調べます。`graph_name` が `RAG_G_` と 16 進 20 文字で、`steps` に `CANDIDATE_RESERVED` があることを確認します。`state` が `RUNNING`・`CANCELLING` の構築は手で処理せず、終わるまで待ちます。`in_use` が 1 の構築は使用中です。片付けると、そのナレッジベースの Graph 検索を使えなくなります。
+
+```sql
+SELECT b.knowledge_base_id, b.build_id, b.state, b.graph_name,
+       (SELECT COUNT(*) FROM rag_kb_graph_heads h
+        WHERE h.knowledge_base_id = b.knowledge_base_id AND h.build_id = b.build_id) AS in_use,
+       (SELECT LISTAGG(e.step_code, ',') WITHIN GROUP (ORDER BY e.event_no)
+        FROM rag_kb_graph_build_events e
+        WHERE e.knowledge_base_id = b.knowledge_base_id AND e.build_id = b.build_id) AS steps
+FROM rag_kb_graph_builds b
+WHERE b.graph_name IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM rag_kb_graph_build_events e
+  WHERE e.knowledge_base_id = b.knowledge_base_id AND e.build_id = b.build_id
+    AND e.step_code = 'CANDIDATE_RECLAIMED');
+```
+
+   バックエンドのログの `rag_graph_delete_before_recreate_failed` に、止まった構築の `build_id` が出ます。この一覧のうち、その構築だけを処理します。
+
+2. その名前を含むオブジェクトの一覧を確認します。
+
+```sql
+SELECT object_name, object_type, created FROM user_objects WHERE INSTR(object_name, :graph_name) > 0;
+```
+
+3. Graph の状態を確認します。`does not exist` なら 5 へ進みます。
+
+```sql
+SELECT DBMS_AI_GRAPHRAG.GET_KNOWLEDGE_GRAPH_STATUS(kg_name => :graph_name) FROM dual;
+```
+
+4. プロパティ・グラフと Graph を削除し、3 と 2 の一覧で消えたことを確認します。状態が `CREATING` で、`create_knowledge_graph … is in progress` と断られたら、作成した DB のセッションがまだ残っています。終わるのを待つか、バックエンドを再起動してからやり直します。
+
+```sql
+DROP PROPERTY GRAPH IF EXISTS "<graph_name>_P";
+BEGIN DBMS_AI_GRAPHRAG.DROP_KNOWLEDGE_GRAPH(kg_name => :graph_name); END;
+/
+```
+
+5. 原文の写しの表（`<graph_name>_S`）が一覧に残っていれば、列が抽出用の原文（`CONTENT` を含む）であることを確認して `DROP TABLE "<graph_name>_S" PURGE` を実行します。ほかのオブジェクトが残る場合は、ここで止めます。
+6. 2 の一覧が 0 件になったら、回収済みと記録して、1 の一覧から消えたことを確認します。使用中だった構築は、公開の記録も消します。
+
+```sql
+DELETE FROM rag_kb_graph_heads WHERE knowledge_base_id = :kb AND build_id = :build;
+INSERT INTO rag_kb_graph_build_events
+  (knowledge_base_id, build_id, event_no, actor_uuid, step_code)
+SELECT :kb, :build, NVL(MAX(event_no), 0) + 1, 'graph-maintenance', 'CANDIDATE_RECLAIMED'
+FROM rag_kb_graph_build_events WHERE knowledge_base_id = :kb AND build_id = :build;
+COMMIT;
+```
+
+7. 「すべて再作成」をやり直します。
 
 ## Graph を検索する
 
@@ -202,9 +301,12 @@ MCP とチャットの件数は、この設定では変わりません。
 3. **中断やタイムアウトの場合**は、KB の構築履歴を確認します。構築は成功したのに Graph を替えられなかったときは `PUBLISH_FAILED` で失敗になり、前の Graph を使い続けます。文書や設定が途中で変わっていないかを確かめて、もう一度構築します。5 分以上開始されない待機中の構築や実行権の期限が過ぎた処理は、[期限切れ処理](../backend/app/clients/graph_expiration.py)の対象です。自動で再送しません。
 4. **一時オブジェクトが残る場合**は、API の保守処理とシステムテーブルの状態を確認します。保守処理は約 5 分ごとに少量ずつ確認します。失敗・取消し・失効した構築の候補、置き換え済みの世代が対象です。現在の公開から 1 時間以上経過すると旧世代の抽出用オブジェクトと、実体・関係の行を回収します。[回収条件](../backend/app/clients/graph_retention.py)を確認してください。
 5. **回収が保留される場合**は、実行履歴と DB オブジェクトの対応、排他制御、現在の公開先を確認します。所有関係を確認できない場合は残します。名前の一致だけで削除しないでください。アーカイブ済み KB を含む現行版、履歴、元の文書はこの回収の対象外です。
-6. **配備を切り戻す場合**は、新規実行を停止し、実行中の処理が終わるのを待ちます。表と履歴は残します。訂正・Select AI などを廃止する更新の後は、旧版が必要とする表が無いため、更新の前のバックアップに戻します（[手順](./deployment/updates/7174-retire-graph-extras.md)）。構築履歴から過去の公開版へ戻す操作はありません。
+6. **差分の反映が失敗する場合**は、「構築」の「再試行」を押します。要約や埋め込みの失敗は DB の中で再試行し、抽出に失敗した原文は入れ直します。繰り返し失敗するときは再構築します。
+7. **配備を切り戻す場合**は、新規実行を停止し、実行中の処理が終わるのを待ちます。表と履歴は残します。訂正・Select AI などを廃止する更新の後は、旧版が必要とする表が無いため、更新の前のバックアップに戻します（[手順](./deployment/updates/7174-retire-graph-extras.md)）。構築履歴から過去の公開版へ戻す操作はありません。
 
 ### 以前のアプリケーションに戻す前の確認
+
+**「差分を反映」に対応した版で構築した Graph は、戻す前に削除します**（[手順](./deployment/updates/7325-graph-diff.md#戻し方)）。以前の版は、この Graph を置き換えた後に回収できません。
 
 戻す先のアプリケーションで次の条件を確認します。確認できない場合は現在の版のまま該当機能を停止し、修正版を配備します。
 

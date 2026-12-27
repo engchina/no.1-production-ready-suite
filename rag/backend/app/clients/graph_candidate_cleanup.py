@@ -143,7 +143,8 @@ def _source(conn: OracleConnectionProtocol, name: str) -> str | None:
     return "SOURCE_" + hashlib.sha256(identity.encode()).hexdigest()[:48]
 
 
-def _graph_exists(conn: OracleConnectionProtocol, name: str) -> bool:
+def _graph_exists(conn: OracleConnectionProtocol, name: str, *, any_status: bool = False) -> bool:
+    """この製品が作った Graph が残っているか。`any_status` なら作りかけと失敗も認める。"""
     owner = _fetch_one(
         conn,
         "SELECT USER AS owner_name FROM dual WHERE SYS_CONTEXT('USERENV','CURRENT_SCHEMA')=USER",
@@ -176,18 +177,36 @@ def _graph_exists(conn: OracleConnectionProtocol, name: str) -> bool:
     data = json.loads(str(status["info"]))
     sources = data.get("sources")
     if (
-        # 失敗した作業でも DB 側の処理の終了が明らかでなければ自動回収しない。
-        data.get("kg_status") != "READY"
+        # 作成の途中か失敗なら、DB 側の処理の終了が明らかでないので自動回収しない。一部の抽出の
+        # 失敗（READY_PARTIAL）と差分の処理中は、そのまま消せる（実機で確認。#7325）。
+        (not any_status and data.get("kg_status") not in ("READY", "READY_PARTIAL"))
         or data.get("kg_name") != f'"{owner["owner_name"]}"."{name}"'
         or not isinstance(sources, list)
         or len(sources) != 1
         or sources[0].get("source_name") != f"{owner['owner_name']}.{name}_S"
         or sources[0].get("source_column") != "CONTENT"
-        or sources[0].get("source_status") != "READY"
-        or sources[0].get("dml_maintenance") is not False
+        or (not any_status and sources[0].get("source_status") != "READY")
+        or not isinstance(sources[0].get("dml_maintenance"), bool)
     ):
         raise CandidateUnconfirmed
     return True
+
+
+def confirmed_source(
+    conn: OracleConnectionProtocol, knowledge_base_id: str, build_id: str, name: str
+) -> str | None:
+    """構築が作った本物の原文の表なら、その記録の名前を返す。"""
+    marker = _source(conn, name)
+    if marker and _fetch_one(
+        conn,
+        """SELECT 1 AS confirmed FROM rag_kb_graph_build_events
+        WHERE knowledge_base_id=:kb AND build_id=:job
+            AND step_code IN ('CANDIDATE_RESERVED',:marker)
+        HAVING COUNT(DISTINCT step_code)=2""",
+        {"kb": knowledge_base_id, "job": build_id, "marker": marker},
+    ):
+        return marker
+    return None
 
 
 @dataclass(frozen=True)
@@ -258,26 +277,39 @@ def reclaim_candidate(
     _reclaim(job)
 
 
-def _reclaim(job: _Job) -> None:
-    """呼び出し側の回収条件に加え、排他と実物の帰属を必ず確かめる。"""
+def _reserved(job: _Job, name: str | None) -> bool:
+    return bool(
+        name and re.fullmatch(r"RAG_G_[0-9A-F]{20}", name) and job.recorded("CANDIDATE_RESERVED")
+    )
+
+
+def _owned(job: _Job, name: str, *, any_status: bool) -> tuple[str | None, bool]:
+    """原文の表の記録と、Graph の有無。この構築が作った物と確かめられなければ止める。"""
+    marker = _source(job.connection, name)
+    # 表作成と記録の間で停止した場合も、同名の別の表との区別がつかない。
+    if marker and not job.recorded(marker):
+        raise CandidateUnconfirmed
+    exists = _graph_exists(job.connection, name, any_status=any_status)
+    if exists and not marker:
+        raise CandidateUnconfirmed
+    return marker, exists
+
+
+def _reclaim(job: _Job, *, any_status: bool = False) -> None:
+    """呼び出し側の回収条件に加え、排他と実物の帰属を必ず確かめる。
+
+    `any_status` は、作成の途中で切れて `FAILED` のまま残ったものも消す。作成したセッションがまだ
+    あれば `CREATING` で、Oracle が `DROP_KNOWLEDGE_GRAPH` を断る（どちらも実機で確認。#7325）。
+    """
     connection = job.connection
     with _exclusive(job):
         name = job.lock()
-        if (
-            not name
-            or not re.fullmatch(r"RAG_G_[0-9A-F]{20}", name)
-            or not job.recorded("CANDIDATE_RESERVED")
-        ):
+        if not name or not _reserved(job, name):
             raise CandidateUnconfirmed
         if job.recorded("CANDIDATE_RECLAIMED"):
             return
-        marker = _source(connection, name)
-        # 表作成と記録の間で停止した場合も、同名の別の表との区別がつかない。
-        if marker and not job.recorded(marker):
-            raise CandidateUnconfirmed
-        if _graph_exists(connection, name):
-            if not marker:
-                raise CandidateUnconfirmed
+        marker, exists = _owned(job, name, any_status=any_status)
+        if exists:
             # Graph の削除は実行中のトランザクションを拒否する。セッションの排他は残す。
             connection.rollback()
             _execute(connection, f'DROP PROPERTY GRAPH IF EXISTS "{property_graph(name)}"', {})
@@ -286,7 +318,7 @@ def _reclaim(job: _Job) -> None:
                 "BEGIN DBMS_AI_GRAPHRAG.DROP_KNOWLEDGE_GRAPH(kg_name=>:kg); END;",
                 {"kg": name},
             )
-            if job.lock() != name or _graph_exists(connection, name):
+            if job.lock() != name or _graph_exists(connection, name, any_status=any_status):
                 raise CandidateUnconfirmed
         if marker:
             if _source(connection, name) != marker:

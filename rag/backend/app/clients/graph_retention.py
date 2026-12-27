@@ -2,7 +2,14 @@
 
 from dataclasses import dataclass
 
-from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _exclusive, _Job, _reclaim
+from app.clients.graph_candidate_cleanup import (
+    CandidateUnconfirmed,
+    _exclusive,
+    _Job,
+    _owned,
+    _reclaim,
+    _reserved,
+)
 from app.clients.oracle import OracleConnectionProtocol, _execute, _fetch_all, _fetch_one
 
 # 置き換え済みの版は新しい探索で使わない。新しい公開から 1 時間は、切り替えに重なった
@@ -120,3 +127,25 @@ def retire(conn: OracleConnectionProtocol, target: Retired) -> None:
         job.retire_rows()
     if target.objects:
         _reclaim(job)
+
+
+class _RecreateJob(_MaintenanceJob):
+    """確認語つきの全再作成。使用中でなければ、公開を終えた版も 1 時間を待たずに消す。"""
+
+    def lock(self, lease: str | None = None) -> str | None:
+        if lease is not None:
+            raise CandidateUnconfirmed
+        return self._check("b.graph_name IS NOT NULL")
+
+
+def remove(conn: OracleConnectionProtocol, target: Retired) -> None:
+    """全再作成のときだけ使う。作りかけで残ったものも、帰属を確かめて消す。"""
+    _reclaim(_RecreateJob(conn, target.tenant, target.kb, target.build), any_status=True)
+
+
+def check_removable(conn: OracleConnectionProtocol, target: Retired, name: str) -> None:
+    """公開中の Graph を外す前に、後で消せるものかを確かめる。何も変えない。"""
+    job = _RecreateJob(conn, target.tenant, target.kb, target.build)
+    if not _reserved(job, name):
+        raise CandidateUnconfirmed
+    _owned(job, name, any_status=True)

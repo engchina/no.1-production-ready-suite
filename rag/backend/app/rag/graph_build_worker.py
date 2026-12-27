@@ -9,12 +9,17 @@ from typing import Any
 from app.clients.graph_build_inputs import GraphInputs, load_graph_inputs
 from app.clients.graph_candidate import Candidate, CandidateError, build_candidate
 from app.clients.graph_candidate_cleanup import reclaim_candidate
+from app.clients.graph_diff import apply_diff, progress, recover
 from app.clients.graph_job_store import BuildConflict, BuildFailure, GraphJobs
 from app.clients.graph_publication import publish
 from app.clients.oracle import OracleClient, OracleConnectionProtocol
-from app.schemas.graph_jobs import GraphBuild
+from app.schemas.graph_jobs import BuildKind, GraphBuild
 
 _LOG = logging.getLogger(__name__)
+# 差分の反映の終わりを確かめる間隔。DB の常駐ジョブは 1 分ごとに動く。
+_DIFF_POLL_SECONDS = 10
+# 再試行を頼んでから、失敗が残っていても待つ回数（5 分）。
+_RECOVER_POLLS = 30
 # 候補の検査の固定の理由。ログに出してよい値だけを挙げる。
 _INSPECTIONS = ("incomplete", "counts", "fragment", "coverage", "evidence", "support")
 
@@ -26,9 +31,13 @@ async def run_graph_build(
     generation: Mapping[str, Any],
     embedding: Mapping[str, Any],
     authorize: Callable[[], Awaitable[bool]],
+    kind: BuildKind = "full",
     lease_seconds: int = 180,
 ) -> GraphBuild:
-    """要求者の監査コンテキストで実行。モデルの呼び出しは再試行しない。"""
+    """要求者の監査コンテキストで実行。モデルの呼び出しは再試行しない。
+
+    `kind` が `diff` なら、公開中の Graph に変わった原文だけを反映する（D-7325）。
+    """
     db = OracleClient()
 
     def jobs(conn: OracleConnectionProtocol) -> GraphJobs:
@@ -63,6 +72,32 @@ async def run_graph_build(
                 generation=generation,
                 embedding=embedding,
             )
+
+    async def reflect(inputs: GraphInputs) -> None:
+        """写しの表を直し、常駐ジョブが取り込み終えるのを待つ。抽出は DB の中で進む。"""
+
+        def apply(conn: OracleConnectionProtocol) -> str:
+            return apply_diff(
+                conn,
+                knowledge_base_id=knowledge_base_id,
+                build_id=build_id,
+                lease_token=token,
+                inputs=inputs,
+            )
+
+        name = await db._run_transaction(apply)
+        patience = 1
+        if await db._run_transaction(lambda c: progress(c, name)) == "FAILED":
+            # 前の反映から残った失敗。再試行は DB の中で進み、すぐには数に表れない。
+            await db._run_transaction(lambda c: recover(c, name))
+            patience = _RECOVER_POLLS
+        while (state := await db._run_transaction(lambda c: progress(c, name))) != "DONE":
+            patience -= state == "FAILED"
+            if patience <= 0:
+                raise CandidateError("counts", name)
+            if pulse.done():
+                raise PermissionError
+            await asyncio.sleep(_DIFF_POLL_SECONDS)
 
     def reclaim(inputs: GraphInputs) -> None:
         with closing(db.open_dedicated_connection()) as connection:
@@ -108,11 +143,16 @@ async def run_graph_build(
         )
         if await authorize() and await renew() and not pulse.done():
             inputs = loaded
+            work = reflect(inputs) if kind == "diff" else asyncio.to_thread(extract, inputs)
             # スレッドは取消で停止しない。Oracle の応答までリースと専用接続を保つ。
-            task = asyncio.create_task(asyncio.to_thread(extract, inputs))
+            task = asyncio.create_task(work)
             try:
                 await asyncio.shield(task)
             except asyncio.CancelledError:
+                if kind == "diff":
+                    # 待つのをやめても、DB の中の反映は続く。次の「差分を反映」が続きから進める。
+                    failure_code = BuildFailure.DIFF_UNFINISHED
+                    task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
                 raise
             # 長い外部処理の間に実行権限が変わる。公開する前に確かめる。
@@ -149,7 +189,12 @@ async def run_graph_build(
             failed = True
             failure_code = BuildFailure.ACCESS_OR_LEASE
         result = await db._run_transaction(finish)
-        if inputs is not None and result.state in ("FAILED", "STALE", "CANCELLED"):
+        # 差分の反映が使うのは公開中の Graph なので、失敗しても回収しない。
+        if (
+            kind == "full"
+            and inputs is not None
+            and result.state in ("FAILED", "STALE", "CANCELLED")
+        ):
             try:
                 await asyncio.to_thread(reclaim, inputs)
             except Exception as exc:

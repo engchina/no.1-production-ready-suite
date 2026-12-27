@@ -134,6 +134,32 @@ def usable(
     )
 
 
+def saved_summaries(
+    connection: OracleConnectionProtocol, head: GraphHead, relations: Iterable[int]
+) -> dict[int, str]:
+    """公開のときに根拠と一緒に写した、関係の説明。
+
+    Oracle の側の説明は、差分の反映の途中に、足したばかりの原文の内容も含む。その原文を根拠に
+    数えていない間は権限を確かめられないので、関数が返した説明の代わりに使う（#7325）。写す前に
+    構築した Graph は、公開の後に変わらないので、結果に入れない。
+    """
+    ids = sorted(relations)
+    if not ids:
+        return {}
+    return {
+        _int_value(row["edge_id"]): str(row["summary"] or "")
+        for row in _fetch_all(
+            connection,
+            """SELECT edge_id,JSON_VALUE(edge_json,'$.summary' RETURNING CLOB) AS summary
+            FROM rag_kb_graph_edges WHERE knowledge_base_id=:kb AND build_id=:job
+            AND JSON_EXISTS(edge_json,'$.summary')
+            AND edge_id IN (SELECT x.id FROM JSON_TABLE(:ids,'$[*]'
+                COLUMNS (id NUMBER PATH '$')) x)""",
+            {"kb": head.knowledge_base_id, "job": head.build_id, "ids": json.dumps(ids)},
+        )
+    }
+
+
 def graph_head(connection: OracleConnectionProtocol, knowledge_base_id: str) -> GraphHead | None:
     head = _fetch_one(
         connection,

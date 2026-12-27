@@ -15,7 +15,7 @@ import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { GraphUsage } from "./GraphUsage";
-import { graphPath, graphPost, type Build } from "./kb-graph";
+import { buildState, graphPath, graphPost, type Build } from "./kb-graph";
 
 const status: Record<Build["state"], StatusVariant> = {
   QUEUED: "neutral", RUNNING: "info", CANCELLING: "warning",
@@ -25,7 +25,7 @@ const status: Record<Build["state"], StatusVariant> = {
 export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
   const confirm = useConfirm();
   const access = useGraphPermissions(id);
-  const canCancel = (row: Build) => !denied && access.build && ["QUEUED", "RUNNING"].includes(row.state);
+  const canCancel = (row: Build) => !denied && access.build && row.kind !== "diff" && ["QUEUED", "RUNNING"].includes(row.state);
   const cache = useQueryClient();
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const [usageId, setUsageId] = useState<string>();
@@ -81,13 +81,18 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
           ariaLabel={t("knowledgeBases.graph.history")} rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
           columns={[
             { key: "created", rowHeader: true, header: t("knowledgeBases.graph.requested"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.created_at) },
+            { key: "kind", header: t("knowledgeBases.graph.kind"), className: "whitespace-nowrap", render: (row) => <>
+              {t(`knowledgeBases.graph.kind.${row.kind}`)}
+              {row.diff && <p className="tnum text-xs text-fg-muted">{t("knowledgeBases.graph.kind.counts", row.diff)}</p>}
+            </> },
             { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
-              <StatusBadge variant={status[row.state]} icon label={t(`knowledgeBases.graph.state.${row.state}`)} />
+              <StatusBadge variant={status[row.state]} icon label={buildState(row)} />
               {canCancel(row) && <div className="mt-2">
                 <Button type="button" variant="secondary" icon={X} loading={cancelling(row)}
                   disabled={cancel.isPending && !cancelling(row)} onClick={() => void askCancel(row)}>{t("knowledgeBases.graph.cancel")}</Button>
               </div>}
-              {row.error_code === "PUBLISH_FAILED" && <p><MessageText text={t("knowledgeBases.graph.publishFailed")} /></p>}
+              {(row.error_code === "PUBLISH_FAILED" || row.error_code === "DIFF_PARTIAL" || row.error_code === "DIFF_UNFINISHED") &&
+                <p className="min-w-48"><MessageText text={t(`knowledgeBases.graph.error.${row.error_code}`)} /></p>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
             </> },
             { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },

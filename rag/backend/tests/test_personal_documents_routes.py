@@ -471,6 +471,7 @@ UNSCOPED_SQL = [
     "clients/oracle.py:purge_answer_records",
     "clients/oracle.py:save_answer_evaluation",
     # schema の DDL・起動時の処理・運用の CLI（利用者の要求では動かない）
+    "clients/graph_delete.py:delete_all_graphs",
     "clients/entity_store.py:list_rebuild_targets",
     "clients/entity_store.py:extraction_title_texts",
     "clients/native_hybrid_schema.py:chunk_embedding_trigger_sql",

@@ -5,9 +5,9 @@ from hashlib import sha256
 from typing import Literal
 
 from pr_backend_core.timezones import UtcDatetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.schemas.graph_jobs import GraphBuild
+from app.schemas.graph_jobs import DiffBlocked, GraphBuild
 
 
 class PublishedGraph(BaseModel):
@@ -31,15 +31,24 @@ class GraphOverview(BaseModel):
     added_count: int | None = None
     removed_count: int | None = None
     changed_count: int | None = None
+    # 差分を反映できない理由。無ければ反映できる。
+    diff_blocked: DiffBlocked | None = "NOT_BUILT"
+    # 前の反映で、一部の内容を取り込めなかったファイルの名前。
+    failed_files: list[str] = Field(default_factory=list)
+    # 途中で終わった反映がある。変更が無くても、もう一度反映すると続きから進む。
+    diff_unfinished: bool = False
     active_build: GraphBuild | None = None
+
+
+def member_key(member_id: object) -> str:
+    return sha256(str(member_id).encode()).hexdigest()
 
 
 def member_digests(rows: list[dict[str, object]]) -> dict[str, str]:
     """所属文書単位で比較する。原文や文書名、識別子自体は保存しない。"""
     members: dict[str, list[tuple[str, str, str]]] = {}
     for row in rows:
-        key = sha256(str(row["member_id"]).encode()).hexdigest()
-        members.setdefault(key, []).append(
+        members.setdefault(member_key(row["member_id"]), []).append(
             (str(row["source_id"]), str(row["chunk_set_id"] or ""), str(row["fingerprint"] or ""))
         )
     return {
