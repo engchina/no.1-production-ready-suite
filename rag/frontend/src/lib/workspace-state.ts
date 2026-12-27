@@ -33,6 +33,8 @@ export type WorkspaceField =
   | "chat.includePersonalDocuments"
   | "chat.searchAnswerProfileId"
   | "chat.conversationId"
+  // 開いている「共有された会話」（D-7303）
+  | "chat.sharedChat"
   | "chat.composer"
   // 選んで、まだ質問と一緒に保存されていない回答のモデル（#7234）
   | "chat.modelChoice"

@@ -221,6 +221,7 @@ export function Nl2SqlChatLayout({
   targetSelector,
   conversationTitleLoading,
   download,
+  share,
   onNewConversation,
   newConversationDisabled,
   autoScroll,
@@ -236,6 +237,8 @@ export function Nl2SqlChatLayout({
   conversationTitleLoading?: boolean;
   /** 会話全体の「ダウンロード」（`Nl2SqlChatDownload`。#7302）。 */
   download?: ReactNode;
+  /** 会話の「共有」（`ChatShareButton`。D-7303）。 */
+  share?: ReactNode;
   onNewConversation: () => void;
   newConversationDisabled?: boolean;
   autoScroll: ChatAutoScroll;
@@ -256,6 +259,7 @@ export function Nl2SqlChatLayout({
       targetSelector={targetSelector}
       conversationTitleLoading={conversationTitleLoading}
       download={download}
+      share={share}
       newConversation={{
         label: t("chat.new"),
         onClick: onNewConversation,

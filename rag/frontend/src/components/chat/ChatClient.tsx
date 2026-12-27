@@ -71,8 +71,16 @@ import {
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { QuestionTemplatePicker } from "@production-ready/system-settings";
-import { questionTemplatesApi } from "@/lib/security-api";
+import {
+  ChatHistoryTabs,
+  ChatShareButton,
+  isSharedChatRef,
+  QuestionTemplatePicker,
+  SharedChatContent,
+  sharedChatLayoutProps,
+  type SharedChatRef,
+} from "@production-ready/system-settings";
+import { chatSharingApi, questionTemplatesApi } from "@/lib/security-api";
 import { FeedbackControls } from "@/components/feedback/FeedbackControls";
 import { FileScopeContext, fileScopeLimitsQuery, type FileScopeActions } from "@/components/feedback/file-scope";
 import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
@@ -138,7 +146,7 @@ import {
   queryKeys,
 } from "@/lib/queries";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MENU_PERMISSIONS } from "@/lib/permissions";
+import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -825,6 +833,40 @@ function MessageTurn({
   );
 }
 
+/** 共有された会話の往復（閲覧だけ。処理の経過・診断・評価・操作は渡さない。D-7303）。 */
+function SharedTurns({
+  conversation,
+  modelLabels,
+}: {
+  conversation: ConversationDetail;
+  modelLabels: ReadonlyMap<string, string>;
+}) {
+  return buildTurns(conversation.messages).map((turn) => (
+    <MessageTurn
+      key={turn.user.message_id}
+      user={turn.user}
+      searchAnswerProfileId={conversation.search_answer_profile_id}
+      conversationId={null}
+      readOnly
+      testId="shared-chat-turn"
+      columns={turn.replies.map((reply) => ({
+        key: reply.message_id,
+        label: reply.model ? (modelLabels.get(reply.model) ?? reply.model) : null,
+        answer: reply.content,
+        citations: reply.citations,
+        withheldCount: reply.withheld_evidence_count ?? 0,
+        traceId: null,
+        messageId: reply.message_id,
+        streaming: false,
+        errorMessage: reply.status === "ERROR" ? reply.content : null,
+        stoppedMessage: reply.status === "CANCELLED" ? reply.content : null,
+        guardrailWarnings: [],
+        notice: reply.notice,
+      }))}
+    />
+  ));
+}
+
 export function ChatClient() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -889,6 +931,13 @@ export function ChatClient() {
     null,
     isNullableString,
     urlConversationId ?? (urlSearchAnswerProfileId ? null : undefined)
+  );
+  // 開いている「共有された会話」（D-7303）。開いている間も、自分の会話の選択と入力は残す。
+  const [sharedChat, setSharedChat] = useWorkspaceState<SharedChatRef | null>(
+    "chat.sharedChat",
+    null,
+    isSharedChatRef,
+    urlConversationId || urlSearchAnswerProfileId ? null : undefined
   );
   const [sending, setSending] = useState(false);
   // 作成中（STREAMING）の回答は、この画面の配信（SSE）で受け取っていない間（再読込の後・購読し直せないとき）だけ
@@ -1084,7 +1133,7 @@ export function ChatClient() {
     resetKey: `${searchAnswerProfileId ?? ""}:${activeId ?? ""}`,
     // 前提の読み込み中は会話の欄の先頭に文言と経過時間を出すので、末尾へ送らない（狭い画面で先頭が隠れる）。
     // 読み終えたら末尾から読み始める（#4649）。
-    enabled: !(prerequisitesLoading && !liveTurn),
+    enabled: !sharedChat && !(prerequisitesLoading && !liveTurn),
     // 空の状態（プロファイル未選択・往復なし）は先頭から見せる（#5397）。
     empty: !searchAnswerProfileId || (persistedMessages.length === 0 && !liveTurn && !pendingChoice),
   });
@@ -1303,6 +1352,7 @@ export function ChatClient() {
   function selectConversation(id: string) {
     // lg 未満のシートは、会話を選んだら閉じる（開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
+    setSharedChat(null);
     conversationSelectionVersionRef.current += 1;
     if (id === activeId) return;
     cancelSending();
@@ -1317,6 +1367,7 @@ export function ChatClient() {
   }
 
   async function startNewConversation() {
+    setSharedChat(null);
     if (!searchAnswerProfileId || createConversation.isPending) return;
     const selectionVersion = ++conversationSelectionVersionRef.current;
     setCreateError(null);
@@ -2028,7 +2079,16 @@ export function ChatClient() {
   // 会話の履歴の中身（読み込み中・失敗・0 件・一覧・ページ送り）。lg 以上はインラインのパネル、
   // lg 未満はモーダルの side sheet に入れる（どちらか一方だけを描く）。
   const historyContent = (
-    // 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。名前の変更・削除も 3 製品共通（#1817）。
+    <ChatHistoryTabs
+      api={chatSharingApi}
+      sharedChat={sharedChat}
+      onSelect={(chat) => {
+        setSharedChat(chat);
+        history.closeSheet();
+      }}
+      seesAllUsers={seesAllUsers}
+    >
+    {/* 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。名前の変更・削除も 3 製品共通（#1817）。 */}
     <ChatHistoryList
       items={conversations.map((conversation) => ({
         id: conversation.id,
@@ -2047,7 +2107,7 @@ export function ChatClient() {
               updatedAt: formatDateTime(conversation.updated_at),
             }),
       }))}
-      currentId={activeId}
+      currentId={sharedChat ? null : activeId}
       onSelect={(item) => {
         // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
         queryClient.removeQueries({ queryKey: queryKeys.conversation(item.id), type: "inactive" });
@@ -2094,6 +2154,7 @@ export function ChatClient() {
           : undefined
       }
     />
+    </ChatHistoryTabs>
   );
   const activeConversation =
     conversationQuery.data ?? conversations.find((conversation) => conversation.id === activeId);
@@ -2144,7 +2205,7 @@ export function ChatClient() {
   </>);
 
   // 資料を選んで送り直す操作（#6053）。外した資料は会話が持ち、会話の全体に効く。他の利用者の会話では出さない。
-  const fileScopeActions: FileScopeActions | null = readOnly
+  const fileScopeActions: FileScopeActions | null = readOnly || sharedChat
     ? null
     : {
         excluded: Object.fromEntries(excludedDocuments.map((item) => [item.document_id, item.file_name])),
@@ -2205,10 +2266,23 @@ export function ChatClient() {
                 />
               )
             }
+            share={
+              // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
+              readOnly || !auth.hasPermission(CAPABILITY_PERMISSIONS.chatShare) ? null : (
+                <ChatShareButton
+                  api={chatSharingApi}
+                  conversationId={activeId}
+                  turnId={lastQuestionId ?? null}
+                  disabled={answerInProgress || branchSwitch.isPending}
+                />
+              )
+            }
             newConversation={{
               label: t("chat.sessions.new"),
               onClick: () => void startNewConversation(),
-              disabled: createConversation.isPending || searchAnswerProfileLoading || !searchAnswerProfileId,
+              // 共有された会話からは、検索・回答プロファイルを選んでいなくても戻れる。
+              disabled:
+                createConversation.isPending || searchAnswerProfileLoading || (!searchAnswerProfileId && !sharedChat),
               result: scopeWarning ? <>{createErrorBanner}{scopeWarning}</> : createErrorBanner,
             }}
             logLabel={t("chat.messages.label")}
@@ -2335,9 +2409,14 @@ export function ChatClient() {
               </>
               )
             }
+            {...(sharedChat ? sharedChatLayoutProps(sharedChat) : {})}
           >
             {/* 会話を選んでいない間は新しい会話の下書き。最初の送信で会話を作る（#664）。 */}
-            {searchAnswerProfileLoading && !liveTurn ? (
+            {sharedChat ? (
+              <SharedChatContent<ConversationDetail> api={chatSharingApi} chat={sharedChat}>
+                {(conversation) => <SharedTurns conversation={conversation} modelLabels={modelLabels} />}
+              </SharedChatContent>
+            ) : searchAnswerProfileLoading && !liveTurn ? (
               // 検索・回答プロファイルの読み込み中は空の状態を出さず、文言と経過時間を会話の領域の先頭に 1 か所だけ出し、
               // 会話の形の Skeleton で覆う。ツールバーは欄の形の Skeleton だけ。会話の内容の取得が同時に走っても
               // 経過時間はここ 1 つにまとめる（#1153・#4649）。

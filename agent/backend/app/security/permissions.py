@@ -641,7 +641,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/shared-chats"): _any(MENU_CHAT),
     ("GET", "/shared-chats/{conversation_id}"): _any(MENU_CHAT),
     ("GET", "/shared-chats/{conversation_id}/runs/{run_id}/source-preview"): _any(MENU_CHAT),
-    ("GET", "/shared-chats/{conversation_id}/runs/{run_id}/figure-url"): _any(MENU_CHAT),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),

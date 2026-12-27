@@ -68,6 +68,8 @@ export const CAPABILITY_PERMISSIONS = {
   graphDisplay: "rag.graph.display",
   graphBuild: "rag.graph.build",
   graphPublish: "rag.graph.publish",
+  /** 自分の会話を、選んだ人に見せる（既定はどのロールにも付けない。D-7303）。 */
+  chatShare: "rag.chat.share",
   /** フィードバックの回答を登録済みQ&Aへ反映する。 */
   feedbackManage: "rag.feedback.manage",
   /** 共通の質問テンプレートの作成・変更・削除。 */

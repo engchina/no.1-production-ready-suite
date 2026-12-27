@@ -51,6 +51,8 @@ export const CAPABILITY_PERMISSIONS = {
   schemaRefresh: "nl2sql.schema.refresh",
   queryGenerate: "nl2sql.query.generate",
   sqlExecute: "nl2sql.sql.execute",
+  // 会話の共有（D-7303）。既定はどのロールにも付けない。
+  chatShare: "nl2sql.chat.share",
   feedbackWrite: "nl2sql.feedback.write",
   feedbackManage: "nl2sql.feedback.manage",
   selectAiAssetsRead: "nl2sql.select_ai_assets.read",

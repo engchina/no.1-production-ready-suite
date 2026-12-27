@@ -2285,9 +2285,10 @@ export const agentApi = {
   getRunTrace: (runId: string, options: { signal?: AbortSignal } = {}) =>
     request<RunTraceData>(`/api/runs/${encodeURIComponent(runId)}/trace`, { signal: options.signal }),
   /** Run の RAG の根拠の原文のプレビュー（#2389。画面を見ている利用者として RAG が作る）。 */
-  getRunSourcePreview: (runId: string, documentId: string, chunkId: string) =>
+  getRunSourcePreview: (runId: string, documentId: string, chunkId: string, sharedConversationId?: string | null) =>
     request<RunSourcePreview>(
-      `/api/runs/${encodeURIComponent(runId)}/source-preview?${new URLSearchParams({
+      // 共有された会話の Run は、見る人には実行の API が 404 なので、共有の API から取る（D-7303）。
+      `/api/${sharedConversationId ? `shared-chats/${encodeURIComponent(sharedConversationId)}/` : ""}runs/${encodeURIComponent(runId)}/source-preview?${new URLSearchParams({
         document_id: documentId,
         chunk_id: chunkId,
       }).toString()}`

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   DocumentPreview,
@@ -17,6 +17,7 @@ import {
 
 import { agentApi, ApiError, type RunSourcePreview } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { SharedConversationContext } from "@/lib/shared-conversation";
 
 /** 原文のプレビューの文言（RAG と同じ。再試行だけ Agent の共通の文言）。 */
 const PREVIEW_LABELS = documentPreviewLabels({ retry: t("common.retry") });
@@ -51,9 +52,10 @@ export function RagSourcePreview({
   /** パネルが開いているか（閉じている間は取らない・取り直さない）。 */
   open: boolean;
 }) {
+  const sharedConversationId = useContext(SharedConversationContext);
   const preview = useQuery({
-    queryKey: ["run-source-preview", runId, documentId, chunkId],
-    queryFn: () => agentApi.getRunSourcePreview(runId, documentId, chunkId),
+    queryKey: ["run-source-preview", sharedConversationId, runId, documentId, chunkId],
+    queryFn: () => agentApi.getRunSourcePreview(runId, documentId, chunkId, sharedConversationId),
     enabled: open,
     // URL は短命（5 分）なので cache しない。開いている間は期限の前に取り直す。
     staleTime: 0,

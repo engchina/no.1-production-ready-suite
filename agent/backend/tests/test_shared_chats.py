@@ -238,9 +238,9 @@ def test_only_the_answer_and_readable_evidence_are_returned(world: _World) -> No
     assert world.rag.calls_of("rag_read_source")[-1]["claims"]["sub"] == sub, opened.text
     assert opened.headers["cache-control"] == "private, no-store"
     world.run("run-9", "後の質問", answer="後の回答")
-    for route in ("source-preview", "figure-url"):
-        assert world.call("viewer", "GET", f"{path}/run-9/{route}?{query}").status_code == 404
-        assert world.call("other", "GET", f"{path}/run-1/{route}?{query}").status_code == 404
+    for user, run in (("viewer", "run-9"), ("other", "run-1")):
+        response = world.call(user, "GET", f"{path}/{run}/source-preview?{query}")
+        assert response.status_code == 404
 
 
 def test_evidence_is_withheld_when_access_cannot_be_checked(world: _World) -> None:

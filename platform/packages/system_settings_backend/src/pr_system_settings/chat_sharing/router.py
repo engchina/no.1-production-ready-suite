@@ -122,6 +122,9 @@ def build_chat_sharing_router(
             if uuid in identities
         ]
 
+    def blocked_reason(source: ShareSource) -> ShareBlocked | None:
+        return source.blocked or (None if source.last_turn_id else "no_answer")
+
     def state(conversation_id: str, source: ShareSource) -> ShareState:
         store = sharing.service.chat_shares
         users = people(store.user_uuids(conversation_id))
@@ -132,11 +135,11 @@ def build_chat_sharing_router(
             has_updates=share is not None
             and source.last_turn_id is not None
             and share.last_turn_id != source.last_turn_id,
-            blocked=source.blocked,
+            blocked=blocked_reason(source),
         )
 
     def shareable(principal: Principal, conversation_id: str, source: ShareSource) -> ChatShare:
-        blocked = source.blocked or (None if source.last_turn_id else "no_answer")
+        blocked = blocked_reason(source)
         if blocked is not None:
             status, message = _BLOCKED_MESSAGES[blocked]
             raise SecurityApiError(

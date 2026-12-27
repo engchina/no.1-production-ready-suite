@@ -78,7 +78,15 @@ import { DataLoadFailure } from "@/components/DataLoadStates";
 import { t } from "@/lib/i18n";
 import { randomUuid } from "@/lib/randomUuid";
 import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
+import {
+  ChatHistoryTabs,
+  ChatShareButton,
+  SharedChatContent,
+  sharedChatLayoutProps,
+  type SharedChatRef,
+} from "@production-ready/system-settings";
 import { useAuth } from "@/features/security/AuthProvider";
+import { chatSharingApi } from "@/features/security/api";
 import {
   CAPABILITY_PERMISSIONS,
   MENU_PERMISSIONS,
@@ -123,6 +131,7 @@ import {
   chatQueueProgressSteps,
   jobTracePath,
 } from "./chatProgress";
+import { SharedSqlTurns, type SharedSqlChat } from "./components/SharedSqlTurns";
 import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
 import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
 import { useNl2SqlTraceProgress } from "./useTraceProgress";
@@ -159,6 +168,8 @@ function chatPath(conversationId: string, jobId?: string) {
   const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : "";
   return `/api/nl2sql/chats/${encodeURIComponent(conversationId)}${query}`;
 }
+/** 「共有された会話」を開いていない（作業状態の草稿は、形が同じ値だけを戻す）。 */
+const NO_SHARED_CHAT: SharedChatRef = { conversation_id: "", title: "", owner_name: "" };
 /** 会話の取り直しの間隔。 */
 const CHAT_POLL_INTERVAL_MS = 1500;
 /**
@@ -265,6 +276,9 @@ export function SqlChatPage() {
     "conversationId",
     "",
   );
+  // 開いている「共有された会話」（D-7303）。開いている間も、自分の会話の選択と入力は残す。
+  const [sharedRef, setSharedRef] = useWorkspaceState("sharedChat", NO_SHARED_CHAT);
+  const sharedChat = sharedRef.conversation_id ? sharedRef : null;
   // 実行の詳細の「会話を開く」（`?profile_id=&conversation_id=&job_id=`。#2343）から開いた会話。URL の会話を一度だけ選び
   // （作業状態に残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -278,6 +292,7 @@ export function SqlChatPage() {
     setAppliedLink(linkedConversationId);
     if (linkedProfileId) setProfileId(linkedProfileId);
     setConversationId(linkedConversationId);
+    setSharedRef(NO_SHARED_CHAT);
     setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
   } else if (!linkedConversationId && appliedLink) {
     setAppliedLink(null);
@@ -790,6 +805,7 @@ export function SqlChatPage() {
     queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
     setProfileId(item.profile_id);
     setConversationId(item.id);
+    setSharedRef(NO_SHARED_CHAT);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
     setPendingSend(null);
@@ -815,7 +831,7 @@ export function SqlChatPage() {
     resetKey: `${selectedProfileId}:${conversationId}`,
     // 業務プロファイル・会話の読み込み中は会話の欄の先頭に文言と経過時間を出すので、末尾へ送らない（狭い画面で
     // 先頭が隠れる）。読み終えたら末尾から読み始める（#4649）。
-    enabled: active && !(profilesLoading || conversationLoading),
+    enabled: active && !sharedChat && !(profilesLoading || conversationLoading),
     empty: !conversationId && !pending && !requirementCheck,
   });
   // 会話の名前の変更・削除（3 製品共通の useChatHistoryActions。#1817）。SQL の生成中の会話は backend が
@@ -838,13 +854,23 @@ export function SqlChatPage() {
   // 一覧の行・読み込み中・失敗・0 件・ページングは DB 管理チャットと共通の Nl2SqlChatHistoryList
   // （3 製品共通の ChatHistoryList。#1161・#2319）。
   const historyContent = (
+    <ChatHistoryTabs
+      api={chatSharingApi}
+      sharedChat={sharedChat}
+      onSelect={(chat) => {
+        setSharedRef(chat);
+        historyPanel.closeSheet();
+      }}
+      disabled={busy}
+      seesAllUsers={seesAllUsers}
+    >
     <Nl2SqlChatHistoryList
       page={history.data}
       loading={history.isPending}
       error={history.isError ? history.error : null}
       onRetry={() => void history.refetch()}
       retrying={history.isFetching}
-      currentId={conversationId || null}
+      currentId={sharedChat ? null : conversationId || null}
       onSelect={openConversation}
       disabled={busy}
       seesAllUsers={seesAllUsers}
@@ -853,6 +879,7 @@ export function SqlChatPage() {
       actions={historyActions}
       testIdPrefix="sql-chat"
     />
+    </ChatHistoryTabs>
   );
   const targetSelector = (<>
 
@@ -986,7 +1013,21 @@ export function SqlChatPage() {
               />
             )
           }
-          onNewConversation={resetConversation}
+          share={
+            // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
+            readOnly || !hasPermission(CAPABILITY_PERMISSIONS.chatShare) ? null : (
+              <ChatShareButton
+                api={chatSharingApi}
+                conversationId={conversationId || null}
+                turnId={turns.at(-1)?.job_id ?? null}
+                disabled={generating || busy}
+              />
+            )
+          }
+          onNewConversation={() => {
+            setSharedRef(NO_SHARED_CHAT);
+            resetConversation();
+          }}
           newConversationDisabled={busy || profilesLoading}
           autoScroll={autoScroll}
           testIdPrefix="sql-chat"
@@ -1127,7 +1168,13 @@ export function SqlChatPage() {
               </>
             )
           }
+          {...(sharedChat ? sharedChatLayoutProps(sharedChat) : {})}
         >
+          {sharedChat ? (
+            <SharedChatContent<SharedSqlChat> api={chatSharingApi} chat={sharedChat}>
+              {(data) => <SharedSqlTurns chat={data} />}
+            </SharedChatContent>
+          ) : (<>
           {profilesLoading || conversationLoading ? (
             // 画面の前提（業務プロファイルの一覧・開いている会話の内容）の読み込み中は、会話の欄の先頭に文言と経過時間を
             // 1 か所だけ出し、空の状態（はじめの案内）の代わりに会話の形の Skeleton で寸法を予約する。続けて読む 2 つの
@@ -1208,6 +1255,7 @@ export function SqlChatPage() {
               testIdPrefix="sql-chat"
             />
           ) : null}
+          </>)}
         </Nl2SqlChatLayout>
         </ChatAttachmentProvider>
       )}

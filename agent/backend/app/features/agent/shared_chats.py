@@ -27,11 +27,9 @@ from starlette.concurrency import run_in_threadpool
 import app.settings as app_settings
 from app.features.agent.evidence_access import unreadable_documents
 from app.features.agent.rag_figures import (
-    RunFigureUrlData,
     RunFigureUrlError,
     RunSourcePreviewData,
     _rag_service_client,
-    issue_run_figure_url,
     issue_run_source_preview,
 )
 from app.features.agent.router import _evidence_artifacts, principal_agent_ids
@@ -193,35 +191,6 @@ async def get_shared_chat(conversation_id: str, request: Request) -> ApiResponse
     )
 
 
-async def _shared_evidence_run(
-    conversation_id: str, run_id: str, request: Request, response: Response
-) -> RunState:
-    _share, _owner, _thread, runs = await _shared_thread(conversation_id, request)
-    run = next((item for item in runs if item.id == run_id), None)
-    if run is None:
-        raise shared_chat_not_found()
-    # URL はトークンを含むので、ブラウザ・中継の cache に残さない。
-    response.headers["Cache-Control"] = "private, no-store"
-    return run
-
-
-@router.get(
-    "/shared-chats/{conversation_id}/runs/{run_id}/figure-url",
-    response_model=ApiResponse[RunFigureUrlData],
-)
-async def get_shared_figure_url(
-    conversation_id: str,
-    run_id: str,
-    request: Request,
-    response: Response,
-    document_id: DocumentId,
-    chunk_id: ChunkId,
-) -> ApiResponse[RunFigureUrlData]:
-    """共有された会話の根拠の図（見る人として RAG に作らせる）。"""
-    run = await _shared_evidence_run(conversation_id, run_id, request, response)
-    return await _issued(issue_run_figure_url, run, request, document_id, chunk_id)
-
-
 @router.get(
     "/shared-chats/{conversation_id}/runs/{run_id}/source-preview",
     response_model=ApiResponse[RunSourcePreviewData],
@@ -235,18 +204,17 @@ async def get_shared_source_preview(
     chunk_id: ChunkId,
 ) -> ApiResponse[RunSourcePreviewData]:
     """共有された会話の根拠の原文（見る人として RAG に作らせる）。"""
-    run = await _shared_evidence_run(conversation_id, run_id, request, response)
-    return await _issued(issue_run_source_preview, run, request, document_id, chunk_id)
-
-
-async def _issued(
-    issue: Any, run: RunState, request: Request, document_id: str, chunk_id: str
-) -> ApiResponse[Any]:
+    _share, _owner, _thread, runs = await _shared_thread(conversation_id, request)
+    run = next((item for item in runs if item.id == run_id), None)
+    if run is None:
+        raise shared_chat_not_found()
+    # URL はトークンを含むので、ブラウザ・中継の cache に残さない。
+    response.headers["Cache-Control"] = "private, no-store"
     artifacts = await _evidence_artifacts(run)
     try:
         data = await run_in_threadpool(
             partial(
-                issue,
+                issue_run_source_preview,
                 run,
                 artifacts,
                 document_id=document_id,
