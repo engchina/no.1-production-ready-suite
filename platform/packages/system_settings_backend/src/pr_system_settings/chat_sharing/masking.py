@@ -57,6 +57,11 @@ def _fold(text: str) -> tuple[str, list[int]]:
     return "".join(folded), [*starts, len(text)]
 
 
+def names_file(text: str) -> bool:
+    """資料のファイルの名前を書いた文か。"""
+    return _DOCUMENT_FILE.search(_fold(text)[0]) is not None
+
+
 def _key(name: str) -> str:
     # 名前の途中で改行されることがあるので、空白は比べない。
     return "".join(_fold(name)[0].split())

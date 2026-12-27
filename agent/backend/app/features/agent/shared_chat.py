@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pr_system_settings.chat_sharing.masking import SourceNames, without_sections
+from pr_system_settings.chat_sharing.masking import SourceNames, names_file, without_sections
 from pr_system_settings.chat_sharing.service import SHARED_FAILED_ANSWER, SHARED_STOPPED_ANSWER
 
 from app.features.agent.answer_evidence import (
@@ -222,8 +222,12 @@ def _without_hidden_sources(
             continue
         rest = line
         for start, end, passage in reversed(passage_spans(line)):
-            # 文の中の出典の括弧は、括弧だけを除く。
-            notes = citation_notes(passage)
+            # 文の中の出典の括弧は、括弧だけを除く（「（参考：前年は 100 件）」は出典でない）。
+            notes = [
+                (first, last)
+                for first, last in citation_notes(passage)
+                if names_file(passage[first:last])
+            ]
             whole = [(0, end - start)] if passage in sources else []
             for first, last in reversed(notes or whole):
                 if not shown(passage[first:last], passage):

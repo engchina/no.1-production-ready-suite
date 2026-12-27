@@ -899,14 +899,14 @@ def is_citation(text: str) -> bool:
 
 
 def citation_notes(text: str) -> list[tuple[int, int]]:
-    """文の中の、ファイルの名前を書いた出典の括弧の範囲（「5 件（出典：規程.pdf p.3）。」）。
+    """文の中の、出典のラベルを付けた括弧の範囲（「5 件（出典：規程.pdf p.3）。」）。
 
     括弧の外も出典の段落（「出典：規程（章：2）」）・括弧だけの段落は、全体が出典なので含めない。
     """
     outside = _strip_bullet(_LABELED_NOTE.sub("", text))
-    if not _WORD.search(outside) or _DOCUMENT_MARK.search(outside) or is_citation(outside):
+    if not _WORD.search(outside) or is_citation(outside):
         return []
-    return [m.span() for m in _LABELED_NOTE.finditer(text) if _FILE_LINE.search(m[0])]
+    return [match.span() for match in _LABELED_NOTE.finditer(text)]
 
 
 def is_question(text: str) -> bool:
