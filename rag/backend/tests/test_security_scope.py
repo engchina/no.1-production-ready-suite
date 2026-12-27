@@ -719,6 +719,8 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_AUDIT_LOGS",
         # 質問テンプレート（3 製品で共有。#7273）。
         "PLATFORM_QUESTION_TEMPLATES",
+        "PLATFORM_ANSWER_STYLES",
+        "PLATFORM_ANSWER_STYLE_SETTINGS",
         "PLATFORM_TRACE_BODIES",
         "PLATFORM_TRACE_BODY_PARTS",
         "PLATFORM_TRACE_BODY_OWNERS",

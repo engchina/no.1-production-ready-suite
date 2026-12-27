@@ -63,6 +63,7 @@ from app.db_read_failures import read_or_raise
 from app.rag.answer_engine import AnswerScope
 from app.rag.answer_failure import describe_answer_failure
 from app.rag.answer_notice import current_answer_notice
+from app.rag.answer_style import current_answer_style, notify_answer_style
 from app.rag.answer_timeout import AnswerTimeoutError, run_answer_with_timeout
 from app.rag.approved_faq_answer import is_approved_faq_answer
 from app.rag.chat_answer_runs import (
@@ -105,7 +106,7 @@ from app.rag.model_call_record import (
     seal_model_calls,
 )
 from app.rag.observability import elapsed_ms, new_trace_id
-from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
+from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY, used_personal_documents
 from app.rag.pipeline import (
     EXPANDED_FLOW,
     ChatTurn,
@@ -1067,15 +1068,6 @@ class PreparedChatTurn:
     history_used_personal_documents: bool = False
 
 
-def _used_personal_documents(messages: list[StoredMessage]) -> bool:
-    """会話の中（いまの分岐の外も含む。#7236）に、個人用の資料も検索した質問があるか（#7274）。
-
-    前の回答の内容は、履歴・質問の補完・確認の回答・資料を選んだ再検索を通して、後の回答へ何度でも
-    渡る。経路ごとに追わず、会話で一度使ったら、その後の回答をすべて同じに扱う。
-    """
-    return any((item.file_scope or {}).get(PERSONAL_DOCUMENTS_KEY) is True for item in messages)
-
-
 async def _prepare_chat_turn(
     oracle: OracleClient,
     conversation: StoredConversation,
@@ -1392,7 +1384,7 @@ async def _prepare_chat_turn(
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
-        history_used_personal_documents=_used_personal_documents(all_messages),
+        history_used_personal_documents=used_personal_documents(all_messages),
         scope=scope,
         attachment_ids=frozenset(
             branch.attachment_ids() | {item.attachment_id for item in attachments or []}
@@ -1456,6 +1448,7 @@ async def _generate_chat_answer(
             scope=turn.scope,
             run_recorder=run_recorder,
             answer_notice=current_answer_notice,
+            answer_style=await current_answer_style(),
             # 会話の添付（#2517）の節・行を根拠の候補に足す。
             attachment_conversation_id=turn.conversation_id,
             attachment_ids=turn.attachment_ids,
@@ -1759,6 +1752,7 @@ async def _answer_turn(
         run.publish("done", {"model_id": model_id, "message_id": assistant.id})
 
     await asyncio.gather(*(run_model(column) for column in columns))
+    notify_answer_style()
 
 
 async def _verified_replay_prefix(

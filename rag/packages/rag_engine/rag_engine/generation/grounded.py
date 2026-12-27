@@ -25,7 +25,9 @@ from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 
+from pr_backend_core.answer_style import answer_style_step, hide_answer_style
 from pr_backend_core.observability.model_purpose import call_with_model_purpose as call_with_model_purpose
+from pr_backend_core.observability.tracing import observed_span
 from pydantic import BaseModel, ValidationError
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, TextRanges, load_ranges, source_pieces
 
@@ -206,17 +208,19 @@ def _reading_block(template: str, keys: set[str]) -> str:
     return "\n".join(kept) if any(_READING_LINE.match(line) for line in kept) else ""
 
 
-def generation_system_prompt(*, assume_unconfirmed: bool = False, answer_instruction: str = "") -> str:
+def generation_system_prompt(*, assume_unconfirmed: bool = False, answer_instruction: str = "", answer_style: str = "") -> str:
     """生成のシステムの文。編集できる役割の文（保存済みまたは既定）に、固定の部分を必ず足す。
 
     ``assume_unconfirmed`` は、未回答の確認事項を前提として示して答える生成か（その扱いの Step も足す）。
     ``answer_instruction`` は検索・回答プロファイルの「回答の指示に足す文」（#5848）。空でなければ、役割の文の後・
     固定の部分の前に 1 つの Step として足す（固定の部分の文と並びは変えない）。
+    ``answer_style`` は利用者に合わせた回答の書き方（#7304）。同じ位置に、参考の情報として足す。空なら何も変えない。
     """
     system = resolve_prompt("generation.role", GENERATION_ROLE_PROMPT).rstrip() + "\n"
     instruction = answer_instruction.strip()
     parts = (
         *([ANSWER_INSTRUCTION_PROMPT.replace("{instruction}", instruction)] if instruction else ()),
+        *([style] if (style := answer_style_step(answer_style)) else ()),
         GENERATION_FIXED_PROMPT,
         *([ASSUMPTION_SYSTEM_PROMPT] if assume_unconfirmed else ()),
     )
@@ -2589,6 +2593,7 @@ def run_round(
     confirmed_premises: Sequence[tuple[str, str]] = (),
     confirmed_premise_sources: Sequence[tuple[str, str, str]] = (),
     answer_instruction: str = "",
+    answer_style: str = "",
 ) -> Round:
     """生成を 1 回行い、引用の実在と形式だけを確かめる。
 
@@ -2602,7 +2607,7 @@ def run_round(
         guide_steps, _optional_steps, guide_step_contracts = authoritative_guide_inputs(guide_task_scope, guide_steps, guide_step_contracts)
     started, usage_before = monotonic(), usage_snapshot()
     image_fallback = ""
-    from rag_engine.generation.input_budget import ensure_model_input
+    from rag_engine.generation.input_budget import ensure_model_input, model_input_measurement
 
     raw_parse_text = parse_text
 
@@ -2664,10 +2669,23 @@ def run_round(
     paragraph_repair = ParagraphRepair(unit_catalog)
     if getattr(generation_model, "_uses_full_answer", False):
         generation_model = paragraph_repair.model(generation_model)
+    if answer_style.strip():
+        with observed_span("rag.answer_style") as style_span:
+            styled_system = generation_system_prompt(
+                assume_unconfirmed=assume_unconfirmed, answer_instruction=answer_instruction, answer_style=answer_style
+            )
+            # 根拠は書き方を含めずに選んである。書き方を足すと入力の上限を超えるときは、根拠ではなく書き方を外す。
+            if model_input_measurement(
+                settings, styled_system, prompt, generation_model.model_json_schema(), provider_id=provider_id, image_count=len(image_paths)
+            )["fits"]:
+                generation_system = styled_system
+            else:
+                style_span.set_status("skipped")
     input_snapshot = {
         "capture_scope": "verified_partial_answer_references" if partial_answer_synthesis else "application_evidence_blocks",
         "transport_capture": "not_recorded",
-        "system_prompt": generation_system,
+        # 書き方のプロファイルは本人だけが見る内容なので、回答の記録（診断・実行履歴）に残さない（#7304）。
+        "system_prompt": hide_answer_style(generation_system),
         "prompt": prompt,
         "image_payload_capture": "not_recorded" if image_paths else "not_applicable",
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
@@ -2715,7 +2733,7 @@ def run_round(
         generation_outputs.append(
             {
                 "purpose": purpose,
-                "input_system_prompt": generation_system,
+                "input_system_prompt": hide_answer_style(generation_system),
                 "input_prompt": input_prompt,
                 "input_prompt_sha256": hashlib.sha256(input_prompt.encode()).hexdigest(),
                 "raw_output_status": "recorded" if provider_text is not None else "not_recorded",
