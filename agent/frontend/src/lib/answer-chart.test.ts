@@ -30,6 +30,12 @@ describe("answerCharts（回答のグラフの値。Issue 7267）", () => {
     ]);
   });
 
+  it("共有した会話で資料の名前を伏せた行も描く（Issue 7303）", () => {
+    const { charts } = answerCharts(`<!-- chart:column -->\n${TABLE.replace("甲", "（権限の無い根拠）")}`);
+    expect(charts[0]?.categories).toEqual(["（権限の無い根拠）", "乙"]);
+    expect(charts[0]?.series[0].values).toEqual([1200.5, null]);
+  });
+
   it.each([
     ["数値でない値", `<!-- chart:bar -->\n${TABLE.replace("1200.5", "[伏せ字]")}`],
     ["表の無い印", "<!-- chart:bar -->\n本文"],

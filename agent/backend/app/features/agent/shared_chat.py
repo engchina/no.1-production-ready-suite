@@ -19,7 +19,7 @@ from app.features.agent.answer_evidence import (
     NON_RAG_DOCUMENT_PREFIXES,
 )
 from app.features.agent.answer_passage_vocabulary import vocabulary
-from app.features.agent.answer_passages import KIND_CITATION, non_claim_passages
+from app.features.agent.answer_passages import KIND_CITATION, non_claim_passages, passage_spans
 from app.features.agent.evidence_access import document_ids_in_content, withhold_evidence_items
 from app.features.agent.run_evidence import run_evidence
 from app.features.agent.runtime import (
@@ -136,12 +136,13 @@ def shared_run(
                 {**entry, "text": shown}
                 for entry in content.get("passages") or []
                 if isinstance(entry, Mapping)
-                and (shown := names.mask(str(entry.get("text") or ""))) in text
+                and (shown := _masked(str(entry.get("text") or ""), names)) in text
             ]
             content["citation_lines"] = [
                 shown
                 for line in content.get("citation_lines") or []
-                if (shown := names.mask(str(line))) in text
+                # 画面は出典の行を本文に重ねて出さない。表の行は残す。
+                if not _is_row(str(line)) and (shown := names.mask(str(line))) in text
             ]
             artifacts.append(
                 Artifact(
@@ -177,14 +178,23 @@ def shared_run(
     )
 
 
+def _is_row(line: str) -> bool:
+    return line.lstrip().startswith("|")
+
+
+def _masked(line: str, names: SourceNames) -> str:
+    return names.mask_row(line) if _is_row(line) else names.mask(line)
+
+
 def _without_hidden_sources(
     text: str, evidence: Mapping[str, Any], hidden_chunks: set[str], names: SourceNames
 ) -> str:
     """見られない資料の名前を、本文から除く。
 
-    出典の行は、見られる根拠だけに結び付いた行を残す。根拠の記録の無い行（道具を使わない続きの質問の
-    回答など）は、`SourceNames` の規則で残すか決める。読めなかった資料・章節の
-    名前を並べる節（Agent が足す節と、そのまま出した RAG の回答の節）は、節ごと除く。
+    出典は、見られる根拠だけに結び付いたものを残す。根拠の記録の無い出典（道具を使わない続きの質問の
+    回答など）は、`SourceNames` の規則で残すか決める。文と同じ行の出典は、出典だけを除く。表の行は
+    出典の名前があっても除かず、名前だけを伏せる。読めなかった資料・章節の名前を並べる節（Agent が
+    足す節と、そのまま出した RAG の回答の節）は、節ごと除く。
     """
     text = without_sections(text, {UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]})
     bound = {
@@ -196,13 +206,24 @@ def _without_hidden_sources(
         str(line) for line in evidence.get("citation_lines") or []
     }
 
-    def shown(line: str) -> bool:
-        if line not in sources:
+    def shown(passage: str) -> bool:
+        if passage not in sources:
             return True
-        chunks = bound.get(line)
-        return not chunks & hidden_chunks if chunks else names.keeps_unrecorded_source(line)
+        chunks = bound.get(passage)
+        return not chunks & hidden_chunks if chunks else names.keeps_unrecorded_source(passage)
 
-    return names.mask("\n".join(line for line in text.split("\n") if shown(line.strip())))
+    kept: list[str] = []
+    for line in text.split("\n"):
+        if _is_row(line):
+            kept.append(names.mask_row(line))
+            continue
+        rest = line
+        for start, end, passage in reversed(passage_spans(line)):
+            if not shown(passage):
+                rest = rest[:start] + rest[end:]
+        if rest == line or rest.strip():
+            kept.append(rest if rest == line else rest.rstrip())
+    return names.mask("\n".join(kept))
 
 
 def saved_evidence(run: RunState, artifacts: Sequence[Artifact]) -> Mapping[str, Any]:

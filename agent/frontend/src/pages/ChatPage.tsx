@@ -220,6 +220,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     isSharedChatRef
   );
   const sharedChat = tryTarget ? null : sharedRef;
+  // 会話の履歴で「共有された会話」を見ているか。
+  const [receivedShown, setReceivedShown] = useState(false);
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
   const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
@@ -968,6 +970,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         setSharedRef(chat);
         history.closeSheet();
       }}
+      onReceivedShownChange={setReceivedShown}
       seesAllUsers={user?.is_system_admin}
     >
       {ownHistory}
@@ -1050,7 +1053,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         history={history}
         historyTitle={t("chat.threads.title")}
         historyCloseLabel={t("chat.threads.close")}
-        historyCaption={historySearch.query ? historyWindow?.searching : historyWindow?.caption}
+        historyCaption={historySearch.query && !receivedShown ? historyWindow?.searching : historyWindow?.caption}
         historyContent={historyContent}
         historyToggleDisabled={agentsLoading}
         label={t("chat.conversation")}

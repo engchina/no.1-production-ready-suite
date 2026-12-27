@@ -112,13 +112,16 @@ it("共有できない会話は理由を出し、いま見られる人の取り�
 it("共有された会話は、押した時に読み、選ぶと名前と持ち主を渡す", async () => {
   const client = { get: vi.fn(async () => ({ items: [{ ...CHAT, shared_at: "2026-12-27T00:00:00Z" }], total: 1 })) };
   const onSelect = vi.fn();
+  const onReceivedShown = vi.fn();
   await render(
-    <ChatHistoryTabs api={asApi(client)} sharedChat={null} onSelect={onSelect}>
+    <ChatHistoryTabs api={asApi(client)} sharedChat={null} onSelect={onSelect} onReceivedShownChange={onReceivedShown}>
       自分の一覧
     </ChatHistoryTabs>
   );
   expect(client.get).not.toHaveBeenCalled();
+  expect(onReceivedShown).toHaveBeenLastCalledWith(false);
   await click([...document.querySelectorAll('[role="tab"]')].at(-1));
+  expect(onReceivedShown).toHaveBeenLastCalledWith(true);
   expect(host.textContent).not.toContain("自分の一覧");
   await click(testId("shared-chats-list")?.querySelector("button"));
   expect(onSelect).toHaveBeenCalledWith(CHAT);

@@ -500,6 +500,7 @@ test("自分の会話を選んだ人に共有し、取り消す（#7303）", { t
 
 test("検索欄は自分の会話のタブだけに出し、共有された会話を混ぜない（#7303）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   const { open } = await setup(page, mockApi);
+  mockApi.state.chatHistoryDays = 90;
   const query = "3 つ目";
   const excerpt = "3 つ目の質問の説明です";
   const searches = await mockChatHistorySearch(page, "/api/threads", {

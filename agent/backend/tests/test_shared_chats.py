@@ -300,6 +300,58 @@ def test_names_in_a_later_answer_without_evidence_follow_the_reader(world: _Worl
     assert text == (f"{HIDDEN}.pdf のとおり。\n根拠：{HIDDEN}.pdf p.3\n根拠：{READABLE}.pdf p.3")
 
 
+@pytest.mark.parametrize("recorded", [False, True])
+def test_table_rows_keep_their_values(world: _World, recorded: bool) -> None:
+    """出典の列がある表も、行と値を残す。欠けた表を、完全な表と読ませない（グラフも同じ値で描ける）。"""
+    _with_evidence(world)
+    names = (f"{HIDDEN}.pdf", f"{READABLE}.pdf", "記録の無い資料.pdf")
+    rows = [f"| {name} p.3 | {10 * index} |" for index, name in enumerate(names, start=1)]
+    table = "\n".join(["<!-- chart:column -->", "| 資料 | 日数 |", "|---|---|"])
+    evidence = {
+        "items": [_evidence(HIDDEN)],
+        "references": [{"quote": "合成の原文", "chunk_ids": [f"{HIDDEN}:c1"]}],
+        "passages": [{"text": rows[0], "chunk_ids": [f"{HIDDEN}:c1"]}],
+        "citation_lines": [rows[0]],
+    }
+    run = world.run(
+        "run-2",
+        "続きの質問",
+        answer="\n".join([table, *rows]),
+        thread_parent_run_id="run-1",
+    )
+    if recorded:
+        run.artifacts.append(Artifact(name="回答の根拠", kind="answer_evidence", content=evidence))
+    world.share("run-2")
+
+    def shown() -> str:
+        artifacts = world.data()["runs"][-1]["artifacts"]
+        # 画面は出典の行を本文から外すので、表の行は入れない。
+        assert all(not item["content"].get("citation_lines") for item in artifacts)
+        return str(artifacts[0]["content"]["text"])
+
+    unknown = "| （権限の無い根拠） | 30 |"
+    # 一部だけ見られる人。
+    assert shown() == "\n".join([table, "| （権限の無い根拠） p.3 | 10 |", rows[1], unknown])
+    # 会話の資料を全部見られる人。
+    world.rag.unreadable_documents = set()
+    assert shown() == "\n".join([table, *rows[:2], unknown])
+
+
+def test_a_source_after_a_sentence_is_removed_alone(world: _World) -> None:
+    _with_evidence(world)
+    answer = (
+        "- 期限は 30 日です。（出典：記録の無い資料.pdf p.3）\n"
+        f"- 上限は 5 件です。（出典：{READABLE}.pdf p.1）"
+    )
+    world.run("run-2", "続きの質問", answer=answer, thread_parent_run_id="run-1")
+    world.share("run-2")
+    text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert text == "- 期限は 30 日です。\n- 上限は 5 件です。"
+    world.rag.unreadable_documents = set()
+    text = world.data()["runs"][-1]["artifacts"][0]["content"]["text"]
+    assert text == f"- 期限は 30 日です。\n- 上限は 5 件です。（出典：{READABLE}.pdf p.1）"
+
+
 def test_lines_that_are_not_document_sources_stay(world: _World) -> None:
     # 資料の名前ではない出典の行は、会話の資料を全部見られる人（NL2SQL だけの会話など）には残す。
     text = "結論。\n\n## 参考\n\n- 前年同月：100 万円\n\n出典：受注の表"

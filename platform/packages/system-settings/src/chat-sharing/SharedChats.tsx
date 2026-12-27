@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ApiErrorState,
@@ -31,6 +31,8 @@ export interface ChatHistoryTabsProps {
   /** 開いている「共有された会話」。 */
   sharedChat: SharedChatRef | null;
   onSelect: (chat: SharedChatRef) => void;
+  /** 「共有された会話」のタブを表示しているか（検索は自分の会話だけなので、見出しの期間を検索中の表示にしない）。 */
+  onReceivedShownChange: (shown: boolean) => void;
   /** 会話を選べない間（送信の要求中など）。 */
   disabled?: boolean;
   /** システム管理者（ほかの利用者の会話も一覧に出る）。 */
@@ -44,12 +46,18 @@ export function ChatHistoryTabs({
   api,
   sharedChat,
   onSelect,
+  onReceivedShownChange,
   disabled = false,
   seesAllUsers = false,
   children,
 }: ChatHistoryTabsProps) {
   const [tab, setTab] = useState(sharedChat ? "received" : "mine");
   const [offset, setOffset] = useState(0);
+  useEffect(() => {
+    onReceivedShownChange(tab === "received");
+    // 狭い画面では、履歴を閉じるとタブも消える。
+    return () => onReceivedShownChange(false);
+  }, [onReceivedShownChange, tab]);
   const received = useQuery({
     queryKey: [...SHARED_CHATS_QUERY_KEY, offset],
     queryFn: ({ signal }) =>

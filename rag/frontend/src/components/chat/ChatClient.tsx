@@ -965,6 +965,8 @@ export function ChatClient() {
     isSharedChatRef,
     urlConversationId || urlSearchAnswerProfileId ? null : undefined
   );
+  // 会話の履歴で「共有された会話」を見ているか。
+  const [receivedShown, setReceivedShown] = useState(false);
   const [sending, setSending] = useState(false);
   // 作成中（STREAMING）の回答は、この画面の配信（SSE）で受け取っていない間（再読込の後・購読し直せないとき）だけ
   // 保存済みの会話を取り直して完了を待つ（#1175）。
@@ -2120,6 +2122,7 @@ export function ChatClient() {
         setSharedChat(chat);
         history.closeSheet();
       }}
+      onReceivedShownChange={setReceivedShown}
       seesAllUsers={seesAllUsers}
     >
     {/* 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。名前の変更・削除も 3 製品共通（#1817）。 */}
@@ -2295,7 +2298,7 @@ export function ChatClient() {
             history={history}
             historyTitle={t("chat.sessions.title")}
             historyCloseLabel={t("chat.sessions.close")}
-            historyCaption={historySearch.query ? historyWindow?.searching : historyWindow?.caption}
+            historyCaption={historySearch.query && !receivedShown ? historyWindow?.searching : historyWindow?.caption}
             historyContent={historyContent}
             historyToggleDisabled={searchAnswerProfileLoading}
             label={t("chat.title")}

@@ -191,12 +191,17 @@ export async function searchOnlyOwnChats<L extends Element<L>>(
   await field.fill(query);
   await expect(found).toHaveCount(1);
   await expect(history.getByText(RECEIVED_CHAT.title, { exact: true })).toHaveCount(0);
+  const allPeriod = history.getByText("全期間", { exact: true });
+  await expect(allPeriod).toBeVisible();
   await capture?.("search");
 
   // 「共有された会話」には検索欄を出さず、検索語でも絞らない。
   const allReceived = async () => {
     await expect(field).toHaveCount(0);
     await expect(found).toHaveCount(0);
+    // 見出しの期間も、検索していないときの表示に戻す。
+    await expect(allPeriod).toHaveCount(0);
+    await expect(history.getByText("最近 90 日", { exact: true })).toBeVisible();
     await expect(history.getByTestId("shared-chats-list").getByRole("listitem")).toHaveCount(RECEIVED_CHATS.length);
   };
   await history.getByRole("tab", { name: "共有された会話" }).click();
@@ -209,6 +214,7 @@ export async function searchOnlyOwnChats<L extends Element<L>>(
   await allReceived();
   await history.getByRole("tab", { name: /^(自分の|すべての)会話$/ }).click();
   await expect(field).toHaveValue(query);
+  await expect(allPeriod).toBeVisible();
   await expect(found).toHaveCount(1);
   await expect(history.locator("[aria-current]")).toHaveCount(0);
   await found.getByRole("button").first().click();

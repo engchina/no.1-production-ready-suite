@@ -278,6 +278,8 @@ export function SqlChatPage() {
   // 開いている「共有された会話」（D-7303）。開いている間も、自分の会話の選択と入力は残す。
   const [sharedRef, setSharedRef] = useWorkspaceState("sharedChat", NO_SHARED_CHAT);
   const sharedChat = sharedRef.conversation_id ? sharedRef : null;
+  // 会話の履歴で「共有された会話」を見ているか。
+  const [receivedShown, setReceivedShown] = useState(false);
   // 実行の詳細の「会話を開く」（`?profile_id=&conversation_id=&job_id=`。#2343）から開いた会話。URL の会話を一度だけ選び
   // （作業状態に残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -880,6 +882,7 @@ export function SqlChatPage() {
         setSharedRef(chat);
         historyPanel.closeSheet();
       }}
+      onReceivedShownChange={setReceivedShown}
       disabled={busy}
       seesAllUsers={seesAllUsers}
     >
@@ -1006,7 +1009,8 @@ export function SqlChatPage() {
             panel: historyPanel,
             content: historyContent,
             toggleDisabled: profilesLoading,
-            ...history.caption,
+            historyDays: history.caption.historyDays,
+            searching: history.caption.searching && !receivedShown,
           }}
           label={t("chat.conversation")}
           // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す。
