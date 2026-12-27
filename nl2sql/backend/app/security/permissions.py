@@ -848,6 +848,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # この環境で使える生成の方式（業務プロファイルの既定の生成方式の選択肢。#1524）。
     ("GET", "/nl2sql/engines"): _allowed(PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION),
     ("GET", "/nl2sql/chats"): _QUERY_GENERATE,
+    ("POST", "/nl2sql/chats/search"): _QUERY_GENERATE,
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
     ("GET", "/chat-models"): _QUERY_GENERATE,
     ("POST", "/chat-attachments"): _QUERY_GENERATE,
@@ -926,6 +927,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/db-admin-chat/generate"): _DB_ADMIN_CHAT,
     # DB 管理チャットの会話の履歴（#2319）。見え方はサービスが本人（system_admin は全員）に絞る。
     ("GET", "/nl2sql/db-admin-chat/conversations"): _DB_ADMIN_CHAT,
+    ("POST", "/nl2sql/db-admin-chat/conversations/search"): _DB_ADMIN_CHAT,
     ("GET", "/nl2sql/db-admin-chat/conversations/{conversation_id}"): _DB_ADMIN_CHAT,
     (
         "GET",

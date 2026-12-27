@@ -49,6 +49,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     ),
     # 表示する分岐を選ぶだけ（質問・回答は変えない）。
     ("POST", "/nl2sql/chats/{conversation_id}/branch"): NOT_RECORDED,
+    ("POST", "/nl2sql/chats/search"): NOT_RECORDED,
+    ("POST", "/nl2sql/db-admin-chat/conversations/search"): NOT_RECORDED,
     ("POST", "/nl2sql/jobs"): operation(_QUERY, "質問を送信"),
     ("POST", "/nl2sql/jobs/{job_id}/cancel"): operation(_QUERY, "SQL の生成・実行を中止"),
     ("POST", "/nl2sql/jobs/{job_id}/execute"): operation(_CHAT, "生成した SQL を実行"),

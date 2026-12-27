@@ -420,7 +420,7 @@ composer={
 
 ## ChatHistoryList — **新規**（#1161）
 
-チャットの会話の履歴の一覧（3 製品共通）。`ChatLayout` の `historyContent` に渡す。製品は会話・スレッドの型を `ChatHistoryItem`（`{ id, title, meta?, badge? }`）に写す。
+チャットの会話の履歴の一覧（3 製品共通）。`ChatLayout` の `historyContent` に渡す。製品は会話・スレッドの型を `ChatHistoryItem`（`{ id, title, meta?, badge?, match? }`）に写す。
 
 ```tsx
 <ChatHistoryList
@@ -431,6 +431,8 @@ composer={
   loading={query.isLoading}
   error={query.isError ? query.error : null}
   onRetry={() => void query.refetch()}
+  search={{ value: search.query, onSearch: setQuery }}       // 一覧の上の検索欄（#7301）
+  stale={query.isPlaceholderData}
   labels={{ list: "会話の履歴", loading: "会話を読み込んでいます", error: "会話の履歴を読み込めませんでした。", retry: "再試行", empty: "まだ会話がありません" }}
   renderActions={historyActions.renderActions}   // 名前の変更・削除（useChatHistoryActions。3 製品。#1817）
   renderEditor={historyActions.renderEditor}
@@ -444,6 +446,8 @@ composer={
 | 行の操作（名前の変更・削除）は sm 以上ではホバー・フォーカスの間と開いている会話で出し、sm 未満は常に出す | 一覧を読みやすくし、タッチ端末ではホバーが無い |
 | 読み込み中は `TimedLoadingState` + 行の形の `ListSkeleton`、失敗は `ApiErrorState`（要約は `labels.error`。「再試行」と閉じた「詳細」。#5937）、0 件は短い文 | 読めていない一覧を 0 件と出さない（messaging.md §3.6）。失敗の詳細は「詳細」に畳み、利用者が開く（§10.3） |
 | 「新しい会話」は一覧に置かない | 会話の領域の上端の行の 1 か所（#889） |
+| 検索は `search` で渡し、文言（`CHAT_HISTORY_SEARCH_LABELS`）・結果なし・一致した前後の文（`match`）の出し方は部品が持つ。検索欄は一覧の状態に関わらず外さない（#7301） | 4 つのチャットで同じにする。読み込み中に外すと、入力の途中でフォーカスと変換を失う |
+| 語・ページを変えて取り直す間（`stale`）は、前の一覧を薄くして残す。前の一覧が空なら読み込み中にする | `ListPicker` と同じ。結果が分かる前に「一致する会話がありません」と出さない |
 | ページングは `footer` で製品が選ぶ | API に合わせる（page-archetypes.md「一覧の型と、基準から外す例外」） |
 
 - 単体テストは `packages/ui/tests/chat-history-list.test.tsx`。

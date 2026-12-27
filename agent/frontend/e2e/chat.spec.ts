@@ -692,6 +692,8 @@ test("375px では会話の履歴をシートで開き、Esc・外側・会話�
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(sheet.getByRole("button", { name: "会話の履歴を閉じる" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(sheet.getByRole("searchbox", { name: "会話名・質問・回答で検索" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(sheet.getByRole("button", { name: /^契約の更新条件は？/ })).toBeFocused();
   await expectNoPageHorizontalOverflow(page);
   await page.keyboard.press("Escape");

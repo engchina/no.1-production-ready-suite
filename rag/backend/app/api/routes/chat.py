@@ -21,6 +21,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import OffsetParams, offset_params, paginate
 from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT
+from pr_backend_core.chat_history_search import (
+    ChatHistoryMatch,
+    ChatHistorySearchRequest,
+    chat_history_match,
+)
 from pr_backend_core.chat_history_window import (
     ChatHistoryPage,
     chat_history_cutoff,
@@ -479,6 +484,57 @@ async def list_conversations(
     return ApiResponse(
         data=ChatHistoryPage[ConversationSummary].from_page(page, history_days=history_days),
     )
+
+
+@router.post(
+    "/conversations/search", response_model=ApiResponse[ChatHistoryPage[ConversationSummary]]
+)
+async def search_conversations(
+    payload: ChatHistorySearchRequest,
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
+    search_answer_profile_id: str | None = Query(default=None, max_length=128),
+) -> ApiResponse[ChatHistoryPage[ConversationSummary]]:
+    """本人の会話を、会話名・質問・回答の語で探す（#7301）。
+
+    絞り込みとページは会話の一覧と同じ。system_admin も本人の会話だけ。会話の履歴の期間の外の
+    会話も返す。語はログ・監査に残さない（`pr_backend_core.chat_history_search`）。
+    """
+    settings = get_settings()
+    _require_chat_enabled(settings)
+    oracle = OracleClient()
+
+    async def _load() -> Page[ConversationSummary]:
+        found, total = await oracle.search_conversations(
+            payload.query,
+            search_answer_profile_id=search_answer_profile_id,
+            limit=paging.limit,
+            offset=paging.offset,
+        )
+        return paginate(
+            [
+                _to_conversation_summary(conversation).model_copy(
+                    update={
+                        "match": chat_history_match(
+                            payload.query,
+                            title=conversation.title or "",
+                            texts=[(message.id, message.content)] if message else [],
+                        )
+                        or ChatHistoryMatch()
+                    }
+                )
+                for conversation, message in found
+            ],
+            total=total,
+            limit=paging.limit,
+            offset=paging.offset,
+        )
+
+    page = await read_or_raise(
+        _load,
+        timeout_seconds=settings.db_read_timeout_seconds,
+        log_label="conversations_search",
+    )
+    return ApiResponse(data=ChatHistoryPage[ConversationSummary].from_page(page, history_days=0))
 
 
 @router.post("/conversations", response_model=ApiResponse[ConversationDetail])
