@@ -40,7 +40,7 @@ export interface ChatComposerProps {
   textareaRef?: Ref<HTMLTextAreaElement>;
   /** 入力の上限（文字数）。 */
   maxLength?: number;
-  /** 入力欄の行数（既定 2）。 */
+  /** 入力欄の最小の行数（既定 3.5。#2008）。入力の量に合わせてここから伸びる。 */
   rows?: number;
   /** 入力欄の上の設定の行（`ChatComposerOption`。RAG「回答するモデル」、NL2SQL「生成方法」）。 */
   options?: ReactNode;
@@ -62,10 +62,19 @@ export interface ChatComposerProps {
 }
 
 /**
+ * 自動で伸びる上限（#7299）: 10 行と、画面の高さから決めた値の小さい方。最小の行数は下回らない。会話の欄は残りの
+ * 高さなので、低い画面・拡大では伸びを抑えて会話を読めるように残す。lg 以上は画面の高さの 1/4。lg 未満は会話の領域が
+ * 画面の 7 割で、設定の行と送信のボタンが縦に積まれるので、その分（7rem）を引く。
+ * 1rem + 2px は欄の上下の余白と枠線（`TextareaField` の高さの式と同じ）。
+ */
+const COMPOSER_MAX_HEIGHT_CLASS =
+  "max-h-[max(var(--textarea-rows)*1lh+1rem+2px,min(10lh+1rem+2px,30dvh-7rem))] lg:max-h-[max(var(--textarea-rows)*1lh+1rem+2px,min(10lh+1rem+2px,25dvh))]";
+
+/**
  * チャットの入力欄の領域（3 製品共通。UX 契約 page-archetypes.md §6、#1161）。
  *
- * - 入力欄（`TextareaField`、3.5 行。#2008）と送信 / 停止（`RunStopButton`、lg）を `FieldActionRow` で並べる。
- *   送信は入力欄の下端にそろえ、sm 未満は下に全幅で置く（#613）。
+ * - 入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299）と送信 / 停止（`RunStopButton`、lg）を
+ *   `FieldActionRow` で並べる。送信は入力欄の下端にそろえ、sm 未満は下に全幅で置く（#613）。
  * - Enter で送信、Shift+Enter で改行。IME の変換を確定する Enter では送らない（`isSubmitEnter`。#459）。
  *   実行中の Enter では停止しない。停止はボタンだけ（buttons.md §3.1）。
  * - 入力欄は回答の作成中も書ける（次の質問を書ける。messaging.md §11.1）。
@@ -143,6 +152,8 @@ export function ChatComposer({
               : undefined
           }
           rows={rows}
+          autoGrow
+          textareaClassName={COMPOSER_MAX_HEIGHT_CLASS}
           maxLength={maxLength}
           placeholder={placeholder}
           disabled={disabled}
