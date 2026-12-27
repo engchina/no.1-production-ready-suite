@@ -53,6 +53,8 @@ import {
   useSettingsDraftGuard,
   type DraftGuardMessages,
 } from "../guards/useSettingsDraftGuard";
+import { AnswerStyleSettingsCard } from "../answer-style/AnswerStyleSettingsCard";
+import type { AnswerStyleSettingsApi } from "../answer-style/types";
 import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
 import { GENERATIVE_AI_REGION_OPTIONS, isSelectableGenerativeAiRegion } from "./regions";
 import { InputActionField } from "../oci/InputActionField";
@@ -146,6 +148,8 @@ export interface ModelSettingsPageProps {
    * 画面を戻ったときに保存前のモデルを出す（`staleTime` の無い query は開き直すと取り直すので要らない）。
    */
   invalidateQueryKeys?: readonly QueryKey[];
+  /** 回答の書き方の機能を使うかの設定（#7304）。API が system_admin だけなので、その画面だけに渡す。 */
+  answerStyleApi?: AnswerStyleSettingsApi;
 }
 
 /**
@@ -166,6 +170,7 @@ export function ModelSettingsPage({
   placeholders,
   draftGuardMessages,
   invalidateQueryKeys = [],
+  answerStyleApi,
 }: ModelSettingsPageProps) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -1144,6 +1149,7 @@ export function ModelSettingsPage({
               </CardContent>
             </Card>
           </form>
+          {answerStyleApi ? <AnswerStyleSettingsCard api={answerStyleApi} draftGuardMessages={draftGuardMessages} /> : null}
       </div>
       {/* 一度も開いていない間は置かない（閉じたシートの中に読み込み中の表示を残さない）。 */}
       {usage.session > 0 ? (

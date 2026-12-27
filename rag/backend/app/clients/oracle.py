@@ -31,6 +31,7 @@ from typing import Any, Protocol, TypeVar, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.chat_history_search import chat_history_like_pattern
 from pr_backend_core.oracle_dsn import apply_cli_connect_mode, dsn_without_tns_retry
 from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
@@ -5167,6 +5168,102 @@ class OracleClient:
             binds,
         )
         return _row_count_value(row)
+
+    async def search_conversations(
+        self,
+        query: str,
+        *,
+        search_answer_profile_id: str | None = None,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[list[tuple[StoredConversation, StoredMessage | None]], int]:
+        """本人の会話のうち、会話名・質問・回答に `query` のある会話の 1 ページと件数（#7301）。
+
+        並びは会話の一覧と同じ。会話ごとに、語のある最も新しい質問・回答を添える（会話名だけの
+        一致は None）。system_admin も本人の会話だけ。安全チェックで止めた質問の保存用の文・
+        作成中・失敗・停止の回答は探さない（どれも COMPLETE でない）。
+        """
+        where_sql, binds = _oracle_conversation_where(
+            search_answer_profile_id=search_answer_profile_id
+        )
+        owner = current_audit_request_context().user_id_hash
+        if owner is None:
+            return [], 0
+        # 本人の会話に絞ってから本文を読む（本文は CLOB で、部分一致に索引は効かない）。
+        rows = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT
+                c.conversation_id,
+                c.search_answer_profile_id,
+                c.tenant_id_hash,
+                c.user_id_hash,
+                c.title,
+                c.status,
+                c.message_count,
+                c.created_at,
+                c.updated_at,
+                COUNT(*) OVER () AS count_value
+            FROM rag_conversations c
+            WHERE {where_sql}
+              AND c.user_id_hash = :search_owner
+              AND (
+                LOWER(c.title) LIKE LOWER(:search_pattern) ESCAPE '\\'
+                OR EXISTS (
+                    SELECT 1 FROM rag_messages m
+                    WHERE m.conversation_id = c.conversation_id AND {message_sql}
+                )
+              )
+            ORDER BY c.updated_at DESC, c.created_at DESC, c.conversation_id DESC
+            {paging_sql}
+            """,
+                where_sql=where_sql,
+                message_sql=_CONVERSATION_SEARCH_MESSAGE_SQL,
+                paging_sql=offset_fetch_clause(),
+            ),
+            {
+                **binds,
+                "search_owner": owner,
+                "search_pattern": chat_history_like_pattern(query),
+                **offset_fetch_binds(offset=offset, limit=limit),
+            },
+        )
+        conversations = [_stored_conversation_from_row(row) for row in rows]
+        if not conversations:
+            # 最後のページより後を求めたときも、件数は返す（画面が最後のページへ寄せる）。
+            if offset == 0:
+                return [], 0
+            _, total = await self.search_conversations(
+                query, search_answer_profile_id=search_answer_profile_id, limit=1
+            )
+            return [], total
+        ids = {f"conversation_{index}": item.id for index, item in enumerate(conversations)}
+        messages = await self._fetch_all(
+            _render_sql(
+                """
+            SELECT message_id, conversation_id, role, content, status, created_at
+            FROM (
+                SELECT
+                    m.message_id, m.conversation_id, m.role, m.content, m.status, m.created_at,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY m.conversation_id
+                        ORDER BY m.created_at DESC, m.role, m.message_id DESC
+                    ) AS recency
+                FROM rag_messages m
+                WHERE m.conversation_id IN ({ids_sql}) AND {message_sql}
+            )
+            WHERE recency = 1
+            """,
+                ids_sql=", ".join(f":{name}" for name in ids),
+                message_sql=_CONVERSATION_SEARCH_MESSAGE_SQL,
+            ),
+            {**ids, "search_pattern": chat_history_like_pattern(query)},
+        )
+        found = {str(row["conversation_id"]): _stored_message_from_row(row) for row in messages}
+        return (
+            [(item, found.get(item.id)) for item in conversations],
+            _row_count_value(rows[0]),
+        )
 
     async def get_conversation(self, conversation_id: str) -> StoredConversation | None:
         """会話の現在状態を返す(tenant/user scope)。"""
@@ -17148,6 +17245,13 @@ def _message_binds(message: StoredMessage) -> dict[str, object]:
         ),
         "created_at": message.created_at,
     }
+
+
+# 会話の検索が探す質問・回答（`m` は rag_messages。#7301）。
+_CONVERSATION_SEARCH_MESSAGE_SQL = (
+    "m.role IN ('USER', 'ASSISTANT') AND m.status = 'COMPLETE' "
+    "AND LOWER(m.content) LIKE LOWER(:search_pattern) ESCAPE '\\'"
+)
 
 
 def _oracle_conversation_where(

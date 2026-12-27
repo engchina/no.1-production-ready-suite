@@ -79,7 +79,8 @@ it("不透明な単色として検査できない面はコントラストの合�
 
 it("選択・フォーカス・下線が正しくても URL が元のタブのままなら拒否する", async () => {
   document.body.innerHTML = '<div data-page-header><button role="tab" aria-selected="true">鍵</button>' +
-    '<button role="tab" tabindex="-1" aria-selected="false">変更</button></div>';
+    '<button role="tab" tabindex="-1" aria-selected="false">変更</button>' +
+    '<button role="tab" tabindex="-1" aria-selected="false">書き方</button></div>';
   const [first] = document.querySelectorAll("button");
   vi.stubGlobal("location", { search: "?tab=password" });
   vi.stubGlobal("matchMedia", () => ({ matches: true }));

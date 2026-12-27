@@ -40,6 +40,7 @@ export const AUTH_MESSAGES = {
   accountTabsLabel: "アカウントの設定",
   accountTabApiKeys: "API キー",
   accountTabPassword: "パスワード変更",
+  accountTabAnswerStyle: "回答の書き方",
   accountPasswordDescription: "変更すると、新しいパスワードでログインし直します。",
   accountPasswordLocal: "ローカルの認証（ログインの省略）ではパスワードを使いません。",
   // ログインの画面の「パスワードを忘れた場合」（#1873。メールの送信は無い）。

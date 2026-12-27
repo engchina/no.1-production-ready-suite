@@ -476,6 +476,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/runs"): _OPERATE,
     # チャットの会話（#768）。会話は作った利用者だけが読む（handler が利用者で絞る）。
     ("GET", "/threads"): _any(MENU_CHAT),
+    ("POST", "/threads/search"): _any(MENU_CHAT),
     ("GET", "/threads/{thread_id}"): _any(MENU_CHAT),
     ("GET", "/threads/{thread_id}/export"): _any(MENU_CHAT),
     ("GET", "/threads/{thread_id}/runs/{run_id}/export"): _any(MENU_CHAT),

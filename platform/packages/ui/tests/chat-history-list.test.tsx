@@ -164,4 +164,74 @@ describe("ChatHistoryList", () => {
     const retry = Array.from(error.querySelectorAll("button")).find((b) => b.textContent === "再試行")!;
     expect(retry.getAttribute("aria-busy")).toBe("true");
   });
+
+  describe("検索（#7301）", () => {
+    const search = (value: string, onSearch = vi.fn()) => ({ search: { value, onSearch } });
+    const match = {
+      title_ranges: [[0, 2]] as [number, number][],
+      excerpt: "先月の売上は前年より増えました",
+      excerpt_ranges: [[3, 5]] as [number, number][],
+      item_id: "m1",
+    };
+
+    it("一致した会話名と前後の文を強調し、一致の無い行には足さない", () => {
+      render({ ...search("売上"), items: [{ ...items[0], match }, items[1]] });
+      const rows = host.querySelectorAll('[data-testid="list"] li');
+      expect([...rows[0].querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["売上", "売上"]);
+      expect(rows[0].textContent).toContain(match.excerpt);
+      expect(rows[1].querySelector("mark")).toBeNull();
+    });
+
+    it("一致が無いときは入れた語と「検索語をクリア」を出す", () => {
+      const onSearch = vi.fn();
+      render({ ...search("売上", onSearch), items: [], testIds: { noMatch: "no-match" } });
+      const state = host.querySelector('[data-testid="no-match"]')!;
+      expect(state.textContent).toContain("「売上」に一致する会話がありません");
+      expect(host.textContent).not.toContain("まだ会話がありません");
+      act(() => state.querySelector("button")!.click());
+      expect(onSearch).toHaveBeenCalledWith("");
+    });
+
+    it("検索欄は、読み込み中・失敗・0 件のどれでも同じ欄のまま残す", () => {
+      render(search("売上"));
+      const input = host.querySelector("input");
+      expect(input?.getAttribute("maxlength")).toBe("200");
+      for (const props of [{ loading: true }, { error: new Error("x") }, { items: [] }, { waiting: true }]) {
+        render({ ...search("売上"), ...props });
+        expect(host.querySelector("input")).toBe(input);
+      }
+    });
+
+    it("件数の読み上げの領域は取り直しの間も同じ要素で、結果が届いたら（0 件でも）件数を入れる", () => {
+      render(search("売上"));
+      const status = host.querySelector("[data-search-field-status]");
+      expect(status?.getAttribute("role")).toBe("status");
+      expect(status?.textContent).toBe("2 件が一致しました");
+      for (const props of [{ stale: true }, { loading: true }, { error: new Error("x") }, { waiting: true }]) {
+        render({ ...search("在庫"), ...props });
+        expect(host.querySelector("[data-search-field-status]")).toBe(status);
+        expect(status?.textContent).toBe("");
+      }
+      render({ ...search("在庫"), items: [] });
+      expect(host.querySelector("[data-search-field-status]")).toBe(status);
+      expect(status?.textContent).toBe("0 件が一致しました");
+    });
+
+    it("前の一覧が空のまま検索している間は、一致が無いと言わない", () => {
+      render({ ...search("売上"), items: [], stale: true });
+      expect(host.querySelector('[data-testid="loading"]')).not.toBeNull();
+      expect(host.textContent).not.toContain("一致する会話がありません");
+    });
+
+    it("最後のページの会話が無くなったら、一致が無いと言わずに前のページへ寄せる", () => {
+      const onPageChange = vi.fn();
+      render({
+        ...search("売上"),
+        items: [],
+        pagination: { type: "offset", offset: 100, limit: 100, total: 100, count: 0, onPageChange, ariaLabel: "p" },
+      });
+      expect(host.textContent).not.toContain("一致する会話がありません");
+      expect(onPageChange).toHaveBeenCalledWith(1, 0);
+    });
+  });
 });

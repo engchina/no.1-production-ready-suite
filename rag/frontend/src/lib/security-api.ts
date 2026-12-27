@@ -8,6 +8,8 @@
 
 import { apiErrorMessage } from "@production-ready/ui";
 import {
+  createAnswerStyleApi,
+  createAnswerStyleSettingsApi,
   rolePermissionTargetSearchParams,
   type AuditLogApi,
   type AuditLogDetail,
@@ -241,6 +243,10 @@ export const auditLogApi: AuditLogApi = {
   get: (path, options) => request<AuditLogDetail>(path, options),
   exportCsv: (path) => requestFile(path, "audit-log.csv").then((file) => file.blob),
 };
+
+/** 本人の回答の書き方と、機能を使うかの設定（RAG だけ。#7304）。 */
+export const answerStyleApi = createAnswerStyleApi(request);
+export const answerStyleSettingsApi = createAnswerStyleSettingsApi(request);
 
 /** 質問テンプレート（3 製品で共有。#7273）。 */
 export const questionTemplatesApi: QuestionTemplatesApi = {

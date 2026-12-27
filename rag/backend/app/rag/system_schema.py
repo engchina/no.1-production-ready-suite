@@ -14,6 +14,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from pr_system_settings.answer_style.records import ANSWER_STYLE_TABLES
 from pr_system_settings.audit_log.records import AUDIT_LOG_TABLES
 from pr_system_settings.auth.migrations import (
     TRACE_BODY_TABLES,
@@ -235,6 +236,7 @@ PRESERVED_TABLES: tuple[str, ...] = (
     "PLATFORM_TRACE_RECORDING_SETTINGS",
     *AUDIT_LOG_TABLES,
     *QUESTION_TEMPLATE_TABLES,
+    *ANSWER_STYLE_TABLES,
     *CHAT_ATTACHMENT_TABLES,
     *TRACE_SPAN_TABLES,
     *TRACE_BODY_TABLES,

@@ -12,6 +12,8 @@ export interface ChatHistoryWindowLabels {
   caption: string;
   /** 期間の中に会話が無いときの文（例:「最近 90 日の会話はありません」）。 */
   empty: string;
+  /** 検索している間の補足。検索は期間の外の会話も探す（#7301）。 */
+  searching: string;
 }
 
 /** 期間の日数から文言を作る。日数が分からない（読み込み前）・0（絞っていない）なら null。 */
@@ -21,5 +23,6 @@ export function chatHistoryWindowLabels(days: number | null | undefined): ChatHi
   return {
     caption: `最近 ${value} 日`,
     empty: `最近 ${value} 日の会話はありません`,
+    searching: "全期間",
   };
 }

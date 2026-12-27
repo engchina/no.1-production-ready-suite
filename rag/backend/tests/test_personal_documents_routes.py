@@ -130,6 +130,8 @@ ONLY_PERSONAL = [
 HIDDEN = [
     "GET /chat/conversations",
     "POST /chat/conversations",
+    # 本人の会話の本文だけを探す。資料・根拠は読まない（#7301）。
+    "POST /chat/conversations/search",
     "DELETE /chat/conversations/{conversation_id}",
     "PATCH /chat/conversations/{conversation_id}",
     "POST /chat/conversations/{conversation_id}/messages/{message_id}/cancel",
