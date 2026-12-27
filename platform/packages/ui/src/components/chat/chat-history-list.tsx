@@ -256,6 +256,8 @@ function HistoryBody({
               );
             }
             const actions = renderActions?.(item, current);
+            // 前後の文は、行の操作の下まで列いっぱいに使う（狭い列で、一致した語の後ろまで読めるように）。
+            const excerpt = item.match?.excerpt;
             return (
               <li key={item.id} className="group">
                 <div
@@ -271,27 +273,31 @@ function HistoryBody({
                     onClick={() => onSelect(item)}
                     disabled={disabled}
                     aria-current={current ? "true" : undefined}
-                    className="flex min-w-0 flex-col justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
+                    className={cn(
+                      "min-w-0 gap-y-0.5 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60",
+                      excerpt ? "col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid" : "flex flex-col justify-center"
+                    )}
                   >
-                    <span className="truncate font-medium" title={item.title}>
+                    <span className="col-start-1 truncate font-medium" title={item.title}>
                       {item.match ? <CodepointHighlight text={item.title} ranges={item.match.title_ranges} /> : item.title}
                     </span>
-                    {item.match?.excerpt ? (
-                      <span className="truncate text-xs text-fg-muted" title={item.match.excerpt}>
-                        <CodepointHighlight text={item.match.excerpt} ranges={item.match.excerpt_ranges} />
-                      </span>
-                    ) : null}
                     {item.meta || item.badge ? (
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
+                      <span className="col-start-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
                         {item.meta ? <span>{item.meta}</span> : null}
                         {item.badge}
+                      </span>
+                    ) : null}
+                    {excerpt ? (
+                      <span className="col-span-2 truncate text-xs text-fg-muted" title={excerpt}>
+                        <CodepointHighlight text={excerpt} ranges={item.match?.excerpt_ranges ?? []} />
                       </span>
                     ) : null}
                   </button>
                   {actions ? (
                     <div
                       className={cn(
-                        "mr-1 flex items-center gap-1 self-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
+                        "mr-1 flex items-center gap-1 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
+                        excerpt ? "col-start-2 row-start-1 mt-2.5 self-start" : "self-center",
                         current && "sm:opacity-100"
                       )}
                     >

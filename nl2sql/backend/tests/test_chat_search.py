@@ -93,7 +93,7 @@ def check_sql_chat_search(service: Nl2SqlService, profile: str) -> None:
     }
     assert page.items[1].match.item_id == first
     # 続きのターンの説明・SQL も探し、開くためのジョブの ID を返す。大文字と小文字は区別しない。
-    for word, excerpt in (("倉庫", "倉庫ごとに集計します。"), ("stock", "…QTY FROM STOCK")):
+    for word, excerpt in (("倉庫", "倉庫ごとに集計します。"), ("stock", "…FROM STOCK")):
         [item] = search(word).items
         assert (item.id, item.match.item_id) == (first, f"{profile}-2")
         assert item.match.excerpt == excerpt

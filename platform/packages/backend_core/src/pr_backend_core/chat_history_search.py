@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 # 検索語の長さの上限（ほかの一覧の検索と同じ）。
 CHAT_HISTORY_QUERY_MAX_LENGTH: Final = 200
 # 一致の前に出す文字数。履歴の列は狭く 1 行で省略するので、一致が見える長さにする。
-_BEFORE_CHARS: Final = 10
+_BEFORE_CHARS: Final = 6
 _AFTER_CHARS: Final = 80
 # 記号を外すと短くなるので、出す長さより広く取ってから切る。
 _WINDOW_CHARS: Final = 400

@@ -62,7 +62,7 @@ def test_excerpt_drops_markdown_and_line_breaks() -> None:
     )
     found = chat_history_match("在庫", title="", texts=[("m1", text)])
     assert found is not None
-    assert found.excerpt == "…出し 担当：手順と 在庫の差を表にする 品目 差 STOCK_QTY 3"
+    assert found.excerpt == "…当：手順と 在庫の差を表にする 品目 差 STOCK_QTY 3"
     assert _marked(found.excerpt, found.excerpt_ranges) == ["在庫"]
 
 
@@ -74,7 +74,7 @@ def test_excerpt_drops_markdown_and_line_breaks() -> None:
         ("在庫", "| 在庫の差 | 3 |", "在庫の差 3"),
         ("手順", "[手順書](https://example.com/a)", "手順書"),
         ("**", "**在庫**の差", "**在庫**の差"),
-        ("example", "[手順書](https://example.com/a)", "…](https://example.com/a)"),
+        ("example", "[手順書](https://example.com/a)", "…tps://example.com/a)"),
     ],
 )
 def test_marks_next_to_the_match(query: str, text: str, excerpt: str) -> None:
@@ -87,7 +87,7 @@ def test_marks_next_to_the_match(query: str, text: str, excerpt: str) -> None:
 
 def test_long_text_is_cut_around_match_without_splitting_characters() -> None:
     family = "👨\u200d👩\u200d👧"
-    text = "あ" * 50 + family + "い" * 7 + "在庫" + "う" * 79 + "か\u3099" + "え" * 50
+    text = "あ" * 50 + family + "い" * 3 + "在庫" + "う" * 79 + "か\u3099" + "え" * 50
     found = chat_history_match("在庫", title="", texts=[("m1", text)])
     assert found is not None
     assert found.excerpt.startswith(f"…{family}い")
