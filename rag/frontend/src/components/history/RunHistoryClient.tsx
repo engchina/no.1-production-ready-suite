@@ -831,6 +831,8 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
           size="sm"
           variant="ghost"
           trailingIcon={ExternalLink}
+          // 320px（拡大した画面を含む）は評価の印と並べて入らないので、ボタンの名前を「フィードバック／を開く」で折り返す（#7317）。
+          className="max-[359px]:h-auto max-[359px]:py-1.5 max-[359px]:text-left max-[359px]:[&>span]:min-w-[7em]! max-[359px]:[&>span]:whitespace-normal!"
           testId={`run-history-feedback-open-${item.feedback_id}`}
         >
           {t("history.feedback.open")}

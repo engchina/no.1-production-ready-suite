@@ -1995,6 +1995,25 @@ test.describe("実行履歴の詳細の幅とテーマ", () => {
 
 // #3422: 章節の階層（section_path）がとても長い根拠でも、根拠のカードの一覧（run-history-citations）が横に
 // スクロールせず、チップと分類タグを全文読める（#6345）。
+test("フィードバックの表は 320px でも横にあふれず、375px ではボタンを 1 行のまま出す（#7317）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile", "狭い画面だけ");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockLocalAuth(page);
+  await mockRuns(page, [run(1)]);
+  await page.goto("/history/run-1");
+  const open = page.getByTestId("run-history-feedback-open-fb-1");
+  const table = page.getByTestId("run-history-feedback").getByRole("table");
+  await expect(open).toBeVisible();
+  const oneLine = (await open.boundingBox())!.height;
+  await page.getByTestId("run-history-feedback").screenshot({ path: testInfo.outputPath("feedback-375.png") });
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.getByTestId("run-history-feedback").screenshot({ path: testInfo.outputPath("feedback-320.png") });
+  await expect.poll(() => table.evaluate((element) => element.scrollWidth - element.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+  // 名前は切らずに折り返す。
+  expect((await open.boundingBox())!.height).toBeGreaterThan(oneLine);
+  expect(await open.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test.describe("実行履歴の詳細の長い章節の根拠（#3422）", { tag: "@responsive" }, () => {
   test("章節の階層が長い根拠のチップと分類タグはカード内で全文を読める", async ({ page }, testInfo) => {
     const longPath = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 章 合成の章節の見出し`).join(" > ");
