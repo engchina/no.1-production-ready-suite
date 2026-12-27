@@ -1,10 +1,11 @@
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
-import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
+import { chooseChatModel, mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { withJobProgress } from "./_helpers/job-progress";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
+import { chooseSelectFieldOption } from "./_helpers/select-field";
 import { expect, test, type Page } from "./_helpers/test";
 
 /** 過去の質問の編集とやり直し（会話の分岐。3 製品共通の部品。#7236）。desktop と mobile（375px）で実行する。 */
@@ -522,3 +523,95 @@ for (const [way, move] of [
     expect(requirement.cancels).toBe(1);
     expect(calls.sends).toHaveLength(0);
   });
+
+/** 実行の詳細から、今出している会話・分岐に戻るだけのリンク。送った質問・編集・モデルを残す（#7309）。 */
+for (const jobId of ["q-3", ""]) {
+  const link = jobId ? "今の分岐の実行のリンク" : "今の会話のリンク";
+  const follow = async (page: Page) => {
+    await followLink(page, "conv-1", jobId);
+    await expect(page).toHaveURL(/\/chat$/);
+  };
+
+  test(`${link}を開いても、確認の途中の質問と、送れなかった質問を残す (#7309)`, { tag: "@responsive" }, async ({ page }) => {
+    const { calls, requirement, open } = await setup(page);
+    let fail = true;
+    await page.route("**/api/nl2sql/jobs", (route) => (fail ? route.fulfill(SEND_FAILED) : route.fallback()));
+    await open();
+    await expect(turns(page)).toHaveCount(3);
+    await send(page, "続きの質問");
+    await expect(requirementTurn(page).getByTestId("nl2sql-clarification-card-confirm")).toBeEnabled();
+    await follow(page);
+    await confirmChatRequirement(page);
+    const resend = page.getByRole("button", { name: "再送信" });
+    await expect(resend).toBeEnabled();
+    expect(requirement.cancels).toBe(0);
+    await follow(page);
+    fail = false;
+    await resend.click();
+    await expect(turns(page)).toHaveCount(4);
+    expect(calls.sends[0]).toMatchObject({ question: "続きの質問", previous_job_id: "q-3" });
+  });
+
+  test(`${link}を開いても、編集中の文と選んだモデルを残す (#7309)`, async ({ page }) => {
+    const { open } = await setup(page);
+    await open();
+    await expect(turns(page)).toHaveCount(3);
+    await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法" }), "enterprise_ai_direct");
+    await chooseChatModel(page, "モデル A");
+    const model = page.getByTestId("chat-model-row").getByRole("combobox");
+    await follow(page);
+    await expect(model).toContainText("モデル A");
+    await edit(page, 0).click();
+    await composer(page).fill("長く書き直した質問");
+    await follow(page);
+    await expect(page.getByTestId("chat-question-edit")).toBeVisible();
+    await expect(composer(page)).toHaveValue("長く書き直した質問");
+    await expect(model).toContainText("モデル B");
+  });
+}
+
+for (const response of [undefined, SEND_FAILED])
+  test(`送信の途中に今の分岐のリンクを開いても、${response ? "送れなかった" : "送れた"}質問をそのまま出す (#7309)`, async ({ page }) => {
+    const { open } = await setup(page);
+    const release = await holdJobs(page, response);
+    await open();
+    await expect(turns(page)).toHaveCount(3);
+    await send(page, "続きの質問");
+    await confirmChatRequirement(page);
+    await expect(pendingTurn(page)).toBeVisible();
+    await followLink(page, "conv-1", "q-3");
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect(pendingTurn(page)).toContainText("続きの質問");
+    await release();
+    if (response) {
+      await expect(page.getByRole("button", { name: "再送信" })).toBeEnabled();
+      await expect(turns(page)).toHaveCount(3);
+    } else {
+      await expect(turns(page)).toHaveCount(4);
+      await expect(turns(page).last()).toContainText("続きの質問");
+      await expect(pendingTurn(page)).toHaveCount(0);
+    }
+  });
+
+test("やり直しの送信中のリンクは、出している往復なら残し、外した後の往復なら離れる (#7309)", async ({ page }) => {
+  const { calls, open } = await setup(page);
+  const release = await holdJobs(page, SEND_FAILED);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await edit(page, 1).click();
+  await send(page, "言い換えた質問");
+  await confirmChatRequirement(page);
+  await expect(pendingTurn(page)).toBeVisible();
+  await expect(turns(page)).toHaveCount(1);
+  await followLink(page, "conv-1", "q-1");
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(pendingTurn(page)).toContainText("言い換えた質問");
+  await release();
+  await expect(page.getByRole("button", { name: "再送信" })).toBeEnabled();
+  await expect(turns(page)).toHaveCount(1);
+  // やり直しで外した「3 つ目の質問」の実行を開いたら、元の分岐に移る。
+  await followLink(page, "conv-1", "q-3");
+  await expect(turns(page)).toHaveCount(3);
+  await expect(pendingTurn(page)).toHaveCount(0);
+  expect(calls.sends).toHaveLength(0);
+});

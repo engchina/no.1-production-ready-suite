@@ -271,15 +271,8 @@ export function SqlChatPage() {
   const linkedJobId = searchParams.get("job_id");
   // その実行の分岐（やり直した質問。#7236）。
   const [linkedTurn, setLinkedTurn] = useState<{ conversationId: string; jobId: string } | null>(null);
-  const [appliedLink, setAppliedLink] = useState<string | null>(null);
-  if (linkedConversationId && linkedConversationId !== appliedLink) {
-    setAppliedLink(linkedConversationId);
-    if (linkedProfileId) setProfileId(linkedProfileId);
-    setConversationId(linkedConversationId);
-    setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
-  } else if (!linkedConversationId && appliedLink) {
-    setAppliedLink(null);
-  }
+  // 選んだリンクと、それで今の会話・分岐を離れるか（#7309）。
+  const [appliedLink, setAppliedLink] = useState<{ conversationId: string; leaves: boolean } | null>(null);
   useEffect(() => {
     if (!linkedConversationId) return;
     const next = new URLSearchParams(searchParams);
@@ -417,6 +410,21 @@ export function SqlChatPage() {
     retrying?.conversationId === conversationId ? retrying.turnId : null,
     turnId,
   );
+  if (linkedConversationId && linkedConversationId !== appliedLink?.conversationId) {
+    // 今出している会話・分岐へのリンクなら、送った質問・編集をそのまま残す。会話を読み終えるまでは出している分岐が
+    // 分からないので、離れる方に倒す（見ていない分岐に質問を付けない）。
+    const stays =
+      linkedConversationId === conversationId &&
+      conversation.isSuccess &&
+      (!linkedJobId || turns.some((turn) => turn.job_id === linkedJobId));
+    setAppliedLink({ conversationId: linkedConversationId, leaves: !stays });
+    if (!stays) setPendingSend(null);
+    if (linkedProfileId) setProfileId(linkedProfileId);
+    setConversationId(linkedConversationId);
+    setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
+  } else if (!linkedConversationId && appliedLink) {
+    setAppliedLink(null);
+  }
   // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
   const chatAttachments = useNl2SqlChatAttachments({
     id: conversationId,
@@ -774,25 +782,28 @@ export function SqlChatPage() {
       previousExtras: { profileId: selectedProfileId, engine } satisfies EditExtras,
     });
   }
-  /**
-   * 今の会話・分岐を離れる。編集を終え、送れなかった質問と確認の途中の質問を外す（移った先に付けない。
-   * messaging.md §11.3）。会話・分岐を替える入口は、どれもこれを通す（#7309）。
-   */
-  function leaveConversation() {
+  /** 編集を終え、確認の途中の質問を外し（サーバーの確認も中止する）、送信中の応答を画面に反映しない。 */
+  function abandonQuestion() {
     requirementFlow.discard();
     retry.leave();
-    setPendingSend(null);
     leftSendRef.current = true;
   }
-  // リンクで会話を開いたとき。画面に出る前に離れる。
+  /**
+   * 今の会話・分岐を離れる。送れなかった質問・確認の途中の質問を、移った先に付けない（messaging.md §11.3）。
+   * 会話・分岐を替える入口は、どれもこれを通す（#7309）。
+   */
+  function leaveConversation() {
+    abandonQuestion();
+    setPendingSend(null);
+  }
+  // リンクで離れるとき。`leaveConversation` と同じ（送った質問は、リンクを選んだ描画で外している）。画面に出る前に行う。
   const leaveByLink = useEffectEvent(() => {
-    leaveConversation();
+    abandonQuestion();
     setModelChoice(NO_CHAT_MODEL_CHOICE);
   });
   useLayoutEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- サーバーの確認の中止と一緒に行うので、描画の中ではできない
-    if (linkedConversationId) leaveByLink();
-  }, [linkedConversationId]);
+    if (appliedLink?.leaves) leaveByLink();
+  }, [appliedLink]);
   function switchBranch(jobId: string) {
     if (busy || requirementCheck) return;
     leaveConversation();
