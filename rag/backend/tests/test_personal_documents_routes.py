@@ -64,6 +64,8 @@ USED = [
 # 本人の個人用の資料を見る・消す API（system_admin は全員の分）。
 VIEWED = [
     "GET /chat/conversations/{conversation_id}",
+    "GET /chat/conversations/{conversation_id}/export",
+    "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/export",
     "POST /chat/conversations/{conversation_id}/branch",
     "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace",
     "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"

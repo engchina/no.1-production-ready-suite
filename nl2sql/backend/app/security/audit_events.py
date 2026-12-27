@@ -42,6 +42,11 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
     ("PATCH", "/nl2sql/chats/{conversation_id}"): operation(_CHAT, "会話の名前を変更"),
     ("DELETE", "/nl2sql/chats/{conversation_id}"): operation(_CHAT, "会話を削除"),
+    # 会話の名前・本文は残さない（#7302）。
+    ("GET", "/nl2sql/chats/{conversation_id}/export"): operation(_CHAT, "会話をダウンロード"),
+    ("GET", "/nl2sql/chats/{conversation_id}/turns/{job_id}/export"): operation(
+        _CHAT, "回答をダウンロード"
+    ),
     # 表示する分岐を選ぶだけ（質問・回答は変えない）。
     ("POST", "/nl2sql/chats/{conversation_id}/branch"): NOT_RECORDED,
     ("POST", "/nl2sql/jobs"): operation(_QUERY, "質問を送信"),
@@ -75,6 +80,8 @@ _PRODUCT_EVENTS: AuditEvents = {
     # ---- データ準備 ----
     ("PATCH", _DB_CHAT_ITEM): operation(_DB_CHAT, "会話の名前を変更"),
     ("DELETE", _DB_CHAT_ITEM): operation(_DB_CHAT, "会話を削除"),
+    ("GET", f"{_DB_CHAT_ITEM}/export"): operation(_DB_CHAT, "会話をダウンロード"),
+    ("GET", f"{_DB_CHAT_ITEM}/turns/{{turn_id}}/export"): operation(_DB_CHAT, "回答をダウンロード"),
     ("POST", "/nl2sql/db-admin-chat/generate"): operation(_DB_CHAT, "質問を送信"),
     ("POST", "/nl2sql/db-admin-chat/execute"): operation(_DB_CHAT, "SQL を実行"),
     ("PUT", f"{_DB_CHAT_ITEM}/turns/{{turn_id}}/plan"): operation(_DB_CHAT, "SQL を修正"),

@@ -277,6 +277,7 @@ export function ActionMenuButton({
   disabled = false,
   loading = false,
   className,
+  labelClassName,
   size = "sm",
   testId,
   restoreFocusOnSelect = true,
@@ -290,6 +291,8 @@ export function ActionMenuButton({
   loading?: boolean;
   /** メニューの追加 class。 */
   className?: string;
+  /** ボタンの文言の追加 class（狭い置き場所で文言を読み上げだけにするとき。例 `sr-only @xs:not-sr-only`）。 */
+  labelClassName?: string;
   /** ボタンの高さ。一覧のツールバーでは、並ぶ欄と同じ `md` にする。 */
   size?: "sm" | "md";
   testId?: string;
@@ -315,7 +318,7 @@ export function ActionMenuButton({
         data-testid={testId}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>{label}</span>
+        <span className={labelClassName}>{label}</span>
         <DisclosureChevron expanded={open} size={16} />
       </Button>
       {open ? (

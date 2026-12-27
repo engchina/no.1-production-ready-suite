@@ -10,6 +10,7 @@ import {
   AnswerNotice,
   Button,
   ChatAnswer,
+  ChatAnswerBody,
   ChatProgress,
   RunUsedModels,
   RunProcessDetails,
@@ -50,6 +51,7 @@ import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
 import {
   Nl2SqlChatComposer,
   Nl2SqlChatHistoryList,
+  Nl2SqlChatDownload,
   Nl2SqlChatLayout,
   Nl2SqlChatPage,
   Nl2SqlPendingTurn,
@@ -344,6 +346,16 @@ export function DbAdminChatPage() {
         // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す。
         conversationTitle={conversationId ? conversation.data?.conversation.title : null}
         conversationTitleLoading={Boolean(conversationId) && conversation.isPending}
+        download={
+          // 他の利用者の会話では出さない（持ち主だけ。#7302）。空の会話・生成中は押せない。
+          readOnly ? null : (
+            <Nl2SqlChatDownload
+              scope="conversation"
+              path={`/api/nl2sql/db-admin-chat/conversations/${conversationId}/export`}
+              disabled={!conversationId || !turns.length || generating}
+            />
+          )
+        }
         onNewConversation={resetConversation}
         newConversationDisabled={generating || (!conversationId && !pending)}
         autoScroll={autoScroll}
@@ -709,95 +721,107 @@ function DbAdminChatTurn({
           />
         )}
       </>}>
-        {turn.explanation ? (
-          // 説明は Markdown を含みうるので、共通の Markdown の表示で描く（記号を生で出さない）。
-          <MarkdownText text={turn.explanation} />
-        ) : !hasSql ? (
-          <p className="text-sm text-fg-muted">{t("dbAdminChat.noSql")}</p>
-        ) : null}
-        {turn.context_tables.length > 0 ? (
-          <p className="break-words text-xs text-fg-muted" data-testid={`${TEST_ID}-context-tables`}>
-            {t("dbAdminChat.contextTables", { tables: turn.context_tables.join(", ") })}
-          </p>
-        ) : null}
-        {turn.corrected && hasSql ? (
-          <p className="text-xs text-fg-muted">{t("dbAdminChat.correctedApplied")}</p>
-        ) : null}
-        {total > 1 ? (
-          <section
-            aria-label={t("dbAdminChat.runAll.region")}
-            className="min-w-0 space-y-3"
-            data-testid={`${TEST_ID}-run-all-region`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="min-w-0 text-sm text-fg-muted"><MessageText text={t("dbAdminChat.runAll.hint", { count: total })} /></p>
-              {/* 確認語の要る「すべて実行」のボタンは確認語の欄の横に出す。 */}
-              {readOnly || (plan.requires_confirmation && !plan.blocked) ? null : runAllButton}
-            </div>
-            {plan.blocked ? (
-              // 止める文を黙って飛ばさない: 「すべて実行」は押せず、理由をボタンの直下に出す。
-              <p className="text-xs text-fg-muted" data-testid={`${TEST_ID}-run-all-blocked`}>
-                <MessageText text={t("dbAdminChat.runAll.blocked", { statements: dbAdminChatBlockedStatementLabels(plan) })} />
-              </p>
-            ) : null}
-            {plan.requires_confirmation && !plan.blocked && !readOnly ? (
-              <>
-                <Banner severity="warning">
-                  <p><MessageText text={t("dbAdminChat.runAll.transaction")} /></p>
-                  {plan.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
-                </Banner>
-                <ExecutionConfirmationField
-                  id={`${TEST_ID}-run-all-confirmation-${turn.turn_id}`}
-                  value={runAllConfirmation}
-                  onChange={setRunAllConfirmation}
-                  confirmed={dbAdminChatConfirmed(plan, runAllConfirmation)}
-                  expectedLabel={plan.confirmation_target}
-                  placeholder={plan.confirmation_target}
-                  helper={t("dbAdminChat.runAll.confirmationHelper", { target: plan.confirmation_target })}
-                  disabled={running}
-                  actions={runAllButton}
-                />
-              </>
-            ) : null}
-            {runAll ? <RunAllSummary runAll={runAll} turnId={turn.turn_id} /> : null}
-          </section>
-        ) : null}
-        <div id={statementListId} className="contents">
-        {statementList.visible.map(({ item: statement }) => (
-          <DbAdminChatStatement
-            key={`${statement.index}:${statement.sql}`}
-            conversationId={conversationId}
-            turn={turn}
-            statement={statement}
-            total={total}
-            execution={executions.statements[statement.index] ?? null}
-            busy={running}
-            readOnly={readOnly}
-            onRun={(confirmation) =>
-              void execute({ mode: "statement", statement_index: statement.index }, confirmation)
-            }
-            onReplaceTurn={onReplaceTurn}
+        <ChatAnswerBody
+          className="flex flex-col gap-3 space-y-0"
+          actions={
+            readOnly ? undefined : (
+              <Nl2SqlChatDownload
+                scope="answer"
+                path={`/api/nl2sql/db-admin-chat/conversations/${conversationId}/turns/${turn.turn_id}/export`}
+              />
+            )
+          }
+        >
+          {turn.explanation ? (
+            // 説明は Markdown を含みうるので、共通の Markdown の表示で描く（記号を生で出さない）。
+            <MarkdownText text={turn.explanation} />
+          ) : !hasSql ? (
+            <p className="text-sm text-fg-muted">{t("dbAdminChat.noSql")}</p>
+          ) : null}
+          {turn.context_tables.length > 0 ? (
+            <p className="break-words text-xs text-fg-muted" data-testid={`${TEST_ID}-context-tables`}>
+              {t("dbAdminChat.contextTables", { tables: turn.context_tables.join(", ") })}
+            </p>
+          ) : null}
+          {turn.corrected && hasSql ? (
+            <p className="text-xs text-fg-muted">{t("dbAdminChat.correctedApplied")}</p>
+          ) : null}
+          {total > 1 ? (
+            <section
+              aria-label={t("dbAdminChat.runAll.region")}
+              className="min-w-0 space-y-3"
+              data-testid={`${TEST_ID}-run-all-region`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="min-w-0 text-sm text-fg-muted"><MessageText text={t("dbAdminChat.runAll.hint", { count: total })} /></p>
+                {/* 確認語の要る「すべて実行」のボタンは確認語の欄の横に出す。 */}
+                {readOnly || (plan.requires_confirmation && !plan.blocked) ? null : runAllButton}
+              </div>
+              {plan.blocked ? (
+                // 止める文を黙って飛ばさない: 「すべて実行」は押せず、理由をボタンの直下に出す。
+                <p className="text-xs text-fg-muted" data-testid={`${TEST_ID}-run-all-blocked`}>
+                  <MessageText text={t("dbAdminChat.runAll.blocked", { statements: dbAdminChatBlockedStatementLabels(plan) })} />
+                </p>
+              ) : null}
+              {plan.requires_confirmation && !plan.blocked && !readOnly ? (
+                <>
+                  <Banner severity="warning">
+                    <p><MessageText text={t("dbAdminChat.runAll.transaction")} /></p>
+                    {plan.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
+                  </Banner>
+                  <ExecutionConfirmationField
+                    id={`${TEST_ID}-run-all-confirmation-${turn.turn_id}`}
+                    value={runAllConfirmation}
+                    onChange={setRunAllConfirmation}
+                    confirmed={dbAdminChatConfirmed(plan, runAllConfirmation)}
+                    expectedLabel={plan.confirmation_target}
+                    placeholder={plan.confirmation_target}
+                    helper={t("dbAdminChat.runAll.confirmationHelper", { target: plan.confirmation_target })}
+                    disabled={running}
+                    actions={runAllButton}
+                  />
+                </>
+              ) : null}
+              {runAll ? <RunAllSummary runAll={runAll} turnId={turn.turn_id} /> : null}
+            </section>
+          ) : null}
+          <div id={statementListId} className="contents">
+          {statementList.visible.map(({ item: statement }) => (
+            <DbAdminChatStatement
+              key={`${statement.index}:${statement.sql}`}
+              conversationId={conversationId}
+              turn={turn}
+              statement={statement}
+              total={total}
+              execution={executions.statements[statement.index] ?? null}
+              busy={running}
+              readOnly={readOnly}
+              onRun={(confirmation) =>
+                void execute({ mode: "statement", statement_index: statement.index }, confirmation)
+              }
+              onReplaceTurn={onReplaceTurn}
+            />
+          ))}
+          </div>
+          <CollapsedListToggle
+            state={statementList}
+            controls={statementListId}
+            labels={collapsedListLabels()}
+            testId={`${TEST_ID}-statements-toggle-${turn.turn_id}`}
           />
-        ))}
-        </div>
-        <CollapsedListToggle
-          state={statementList}
-          controls={statementListId}
-          labels={collapsedListLabels()}
-          testId={`${TEST_ID}-statements-toggle-${turn.turn_id}`}
-        />
-        <SchemaSyncNotice
-          sync={schemaSync}
-          testId={`${TEST_ID}-schema-sync-notice`}
-          processingTestId={`${TEST_ID}-schema-refresh-processing`}
-        />
-        {/* 往復の警告は回答の 1 つの枠に項目で並べる（messaging.md §3.4.3。#5192）。 */}
-        <CombinedBanner
-          testId={`${TEST_ID}-warnings`}
-          items={turn.warnings.map((warning) => ({ id: warning, severity: "warning" as const, children: warning }))}
-        />
-        {/* 回答の注意書きは SQL と実行の結果の後（3 製品共通の AnswerNotice。#2405）。 */}
-        <AnswerNotice notice={turn.notice} label={t("answer.notice.label")} />
+          <SchemaSyncNotice
+            sync={schemaSync}
+            testId={`${TEST_ID}-schema-sync-notice`}
+            processingTestId={`${TEST_ID}-schema-refresh-processing`}
+          />
+          {/* 往復の警告は回答の 1 つの枠に項目で並べる（messaging.md §3.4.3。#5192）。 */}
+          <CombinedBanner
+            testId={`${TEST_ID}-warnings`}
+            items={turn.warnings.map((warning) => ({ id: warning, severity: "warning" as const, children: warning }))}
+          />
+          {/* 回答の注意書きは SQL と実行の結果の後（3 製品共通の AnswerNotice。#2405）。 */}
+          <AnswerNotice notice={turn.notice} label={t("answer.notice.label")} />
+        </ChatAnswerBody>
       </ChatAnswer>
     </ChatTurn>
   );

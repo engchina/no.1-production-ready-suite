@@ -17,7 +17,7 @@ from time import perf_counter, time_ns
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import OffsetParams, offset_params, paginate
 from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT
@@ -36,6 +36,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
+from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from starlette.concurrency import run_in_threadpool
@@ -86,6 +87,7 @@ from app.rag.chat_branch import (
     conversation_branch,
     question_tree,
 )
+from app.rag.chat_export import conversation_export
 from app.rag.chat_question_token import (
     context_digest,
     issue_question_token,
@@ -562,6 +564,65 @@ async def _conversation_detail(
         ],
         excluded_documents=_excluded_documents(excluded, readable),
     )
+
+
+@router.get("/conversations/{conversation_id}/export", response_class=Response)
+async def export_conversation(
+    conversation_id: str,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+    message_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+) -> Response:
+    """会話を Word か Excel で返す（#7302）。本人の会話だけ（system_admin でも他人の会話は 404）。
+
+    ``message_id`` は画面に出ている最後の質問。その質問までの分岐だけを書き出す（無ければ最後に
+    使った分岐）。参照元は会話の取得と同じく、今の権限で見られるものだけ。
+    """
+    return await _export_response(conversation_id, export_format, question_id=message_id)
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages/{assistant_message_id}/export",
+    response_class=Response,
+)
+async def export_answer(
+    conversation_id: str,
+    assistant_message_id: str,
+    export_format: Annotated[ChatExportFormat, Query(alias="format")],
+) -> Response:
+    """1 つの回答とその質問を Word か Excel で返す（#7302）。本人の会話だけ。"""
+    return await _export_response(conversation_id, export_format, answer_id=assistant_message_id)
+
+
+async def _export_response(
+    conversation_id: str,
+    export_format: ChatExportFormat,
+    *,
+    question_id: str | None = None,
+    answer_id: str | None = None,
+) -> Response:
+    settings = get_settings()
+    _require_chat_enabled(settings)
+    oracle = OracleClient()
+    conversation = await oracle.get_conversation(conversation_id)
+    if conversation is None or not _owned_by_caller(conversation):
+        raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
+    messages = await oracle.list_messages(conversation_id)
+    if await _close_interrupted_answers(oracle, messages):
+        messages = await oracle.list_messages(conversation_id)
+    tree = question_tree(messages)
+    if answer_id is not None:
+        question_id = branch_question_id(messages, answer_id)
+        if question_id is None or question_id == answer_id:
+            raise HTTPException(status_code=404, detail=ANSWER_NOT_FOUND_MESSAGE)
+    if question_id is not None and question_id not in tree:
+        raise HTTPException(status_code=404, detail=BRANCH_NOT_FOUND_MESSAGE)
+    leaf = question_id or tree.leaf(conversation.active_message_id)
+    detail = await _conversation_detail(oracle, conversation, messages, leaf)
+    names = {
+        item["model_id"]: item["display_name"] for item in registered_answer_model_choices(settings)
+    }
+    export = conversation_export(detail, names, answer_id=answer_id)
+    return await run_in_threadpool(chat_export_response, export, export_format, settings)
 
 
 @router.post(

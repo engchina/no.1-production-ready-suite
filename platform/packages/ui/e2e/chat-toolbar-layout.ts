@@ -1,4 +1,4 @@
-/** 対象選択と新しい会話の隣接を、製品の assertion で確認する。 */
+/** 対象選択・ダウンロード（#7302）・新しい会話が等間隔で隣り合うことを、製品の assertion で確認する。 */
 import type { EvaluatePage } from "./layout-checks";
 
 type Assert = (actual: unknown) => {
@@ -7,20 +7,23 @@ type Assert = (actual: unknown) => {
   toBeLessThanOrEqual(expected: number): unknown;
 };
 
-export async function expectChatTargetNextToNewConversation(page: EvaluatePage, expect: Assert) {
+export async function expectChatToolbarActionsAdjacent(page: EvaluatePage, expect: Assert) {
   const measured = await page.evaluate(() => {
     const toolbar = document.querySelector<HTMLElement>("[data-chat-toolbar]");
     const target = toolbar?.querySelector<HTMLElement>("[data-chat-target-selector]");
     const button = toolbar?.lastElementChild;
-    if (!toolbar || !target || !(button instanceof HTMLButtonElement)) {
+    const download = toolbar?.querySelector<HTMLElement>('[data-testid="chat-download-conversation"]');
+    if (!toolbar || !target || !download || !(button instanceof HTMLButtonElement)) {
       return { found: false, gapDifference: Infinity, fitsPage: false };
     }
-    const targetBox = target.getBoundingClientRect();
-    const buttonBox = button.getBoundingClientRect();
+    const [targetBox, downloadBox, buttonBox] = [target, download, button].map((item) => item.getBoundingClientRect());
     const gap = parseFloat(getComputedStyle(toolbar).columnGap);
     return {
       found: true,
-      gapDifference: Math.abs(buttonBox.left - targetBox.right - gap),
+      gapDifference: Math.max(
+        Math.abs(downloadBox.left - targetBox.right - gap),
+        Math.abs(buttonBox.left - downloadBox.right - gap)
+      ),
       fitsPage: document.documentElement.scrollWidth <= innerWidth,
     };
   }, undefined);
