@@ -14,11 +14,12 @@ let api: ReturnType<typeof useChatAutoScroll>;
 
 /** happy-dom はレイアウトしないので、会話の欄の寸法を決め打ちにする（高さ 400・内容 scrollHeight）。 */
 let contentHeight = 1000;
+let logHeight = 400;
 function stubMetrics(element: HTMLDivElement) {
-  Object.defineProperty(element, "clientHeight", { configurable: true, get: () => 400 });
+  Object.defineProperty(element, "clientHeight", { configurable: true, get: () => logHeight });
   Object.defineProperty(element, "scrollHeight", { configurable: true, get: () => contentHeight });
   element.scrollTo = ((options: ScrollToOptions) => {
-    element.scrollTop = Math.min(options.top ?? 0, contentHeight - 400);
+    element.scrollTop = Math.min(options.top ?? 0, contentHeight - logHeight);
     element.dispatchEvent(new Event("scroll"));
   }) as typeof element.scrollTo;
 }
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   resizeCallbacks.clear();
   contentHeight = 1000;
+  logHeight = 400;
   log = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -163,6 +165,35 @@ describe("useChatAutoScroll", () => {
     contentHeight = 1400;
     resize();
     expect(log!.scrollTop).toBe(1000);
+  });
+
+  it("入力欄が伸びて会話の欄が低くなっても、末尾が見えていれば末尾を見せ、上を読んでいれば動かさない (#7299)", () => {
+    render(1, "c1");
+    // 利用者が会話の欄を操作して末尾へ戻った後。
+    act(() => log!.dispatchEvent(new Event("wheel")));
+    userScrollTo(600);
+    logHeight = 280;
+    resize();
+    expect(log!.scrollTop).toBe(720);
+    act(() => log!.dispatchEvent(new Event("wheel")));
+    userScrollTo(300);
+    logHeight = 200;
+    resize();
+    expect(log!.scrollTop).toBe(300);
+    // 中身が伸びて末尾が離れていた（折りたたみを開いたなど）ときも、引き戻さない。
+    userScrollTo(800);
+    contentHeight = 1500;
+    logHeight = 150;
+    resize();
+    expect(log!.scrollTop).toBe(800);
+  });
+
+  it("会話の欄の高さが変わる間に届いた scroll では、末尾を追うのをやめない (#7299)", () => {
+    render(1, "c1");
+    logHeight = 300;
+    userScrollTo(560); // ブラウザーが動かした位置（末尾から 140px）
+    resize();
+    expect(log!.scrollTop).toBe(700);
   });
 
   it("自分で末尾へ動かした scroll が高さの伸びた後に届いても、末尾を追うのをやめない (#3245)", () => {

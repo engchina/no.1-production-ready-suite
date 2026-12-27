@@ -69,6 +69,8 @@ export function useChatAutoScroll({
   // この hook が最後に動かした位置。`scroll` は非同期に届くので、自分で動かした scroll が高さの伸びた後に届くと
   // 「末尾を見ていない」と測ってしまう（#3245）。その scroll では末尾を追うのをやめない。
   const pinnedTopRef = useRef<number | null>(null);
+  // 最後に知らされた会話の欄の高さ（大きさを見張っている間だけ）。入力欄の伸び縮み（#7299）・画面の大きさで変わる。
+  const heightRef = useRef<number | null>(null);
   const [showLatest, setShowLatest] = useState(false);
 
   const logRef = useCallback((next: HTMLDivElement | null) => {
@@ -90,6 +92,9 @@ export function useChatAutoScroll({
   useLayoutEffect(() => {
     if (!element) return;
     const onScroll = () => {
+      // 会話の欄の高さが変わって起きた scroll は、利用者の操作ではない。この後に届く大きさの変化で末尾へ動かす。
+      const resizing = heightRef.current !== null && element.clientHeight !== heightRef.current;
+      if (resizing && followResizeRef.current && atBottomRef.current) return;
       const pinnedTop = pinnedTopRef.current;
       if (followResizeRef.current && pinnedTop !== null && Math.abs(element.scrollTop - pinnedTop) <= 1) {
         // この hook が動かした scroll（利用者は操作していない）。届くまでに伸びていたら、末尾へ動かし直す。
@@ -113,8 +118,18 @@ export function useChatAutoScroll({
   // 利用者が会話の欄を操作した後（折りたたみを開くなど）は、高さが変わっても引き戻さない。
   useLayoutEffect(() => {
     if (!enabled || !element || typeof ResizeObserver === "undefined") return;
+    heightRef.current = element.clientHeight;
     const resizeObserver = new ResizeObserver(() => {
-      if (followResizeRef.current && atBottomRef.current && !emptyRef.current) {
+      const previousHeight = heightRef.current ?? 0;
+      const height = element.clientHeight;
+      heightRef.current = height;
+      if (emptyRef.current) return;
+      // 入力欄が伸びて会話の欄が低くなったとき（#7299）は、縮む前に末尾が見えていれば、操作した後でも末尾を見せる。
+      const bottomHidden =
+        height > 0 &&
+        height < previousHeight &&
+        element.scrollHeight - element.scrollTop - previousHeight <= threshold;
+      if (bottomHidden || (followResizeRef.current && atBottomRef.current)) {
         pinnedTopRef.current = Math.max(0, element.scrollHeight - element.clientHeight);
         element.scrollTo({ top: element.scrollHeight });
       }
@@ -134,12 +149,13 @@ export function useChatAutoScroll({
     const interactions = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     for (const type of interactions) element.addEventListener(type, onInteract, { passive: true });
     return () => {
+      heightRef.current = null;
       resizeObserver.disconnect();
       mutationObserver.disconnect();
       setFollowingBottom(element, false);
       for (const type of interactions) element.removeEventListener(type, onInteract);
     };
-  }, [enabled, element]);
+  }, [enabled, element, threshold]);
 
   // 会話を開いた・変えた・画面に戻った・会話の欄が描かれた・会話が始まったときは末尾から。空の状態は先頭から。
   useLayoutEffect(() => {
