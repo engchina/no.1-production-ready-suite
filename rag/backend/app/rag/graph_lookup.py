@@ -24,6 +24,7 @@ from app.clients.graph_query import (
     graph_head,
     locate,
     query_graph,
+    saved_summaries,
     usable,
     walk,
 )
@@ -211,6 +212,7 @@ def find(
             found: list[tuple[int, int | None]] = [(number, None) for number in hits.entities]
             found += [(number, relation) for relation, ends in hits.ends.items() for number in ends]
             result.only[kb] = {number for number, _ in found}
+            summaries = {**hits.relations, **saved_summaries(conn, head, hits.relations)}
         except Exception as exc:
             # 呼び出し側は種類と回数だけを残す。どの KB のどの失敗かは、ここでしか残せない。
             logger.warning(
@@ -226,7 +228,7 @@ def find(
         result.candidates[kb] = [
             (item_key(kb, head.build_id, "n", number), relation) for number, relation in found
         ]
-        for number, text in hits.relations.items():
+        for number, text in summaries.items():
             result.relations[kb, head.build_id, number] = text
     result.sources = {
         hit: result.sources[hit]

@@ -23,6 +23,8 @@ class Candidate:
     fragments: int
     entities: int
     relationships: int
+    # 差分の反映で、抽出に失敗した断片がある原文の行。
+    failed: frozenset[int] = frozenset()
 
 
 class CandidateError(RuntimeError):
@@ -35,7 +37,8 @@ def _read(value: Any) -> Any:
     return value.read() if hasattr(value, "read") else value
 
 
-def _counts(status: dict[str, Any], name: str) -> tuple[int, int, int]:
+def _counts(status: dict[str, Any], name: str, *, partial: bool = False) -> tuple[int, int, int]:
+    """`partial` なら、断片の抽出の失敗だけを許す（差分の反映。#7325）。"""
     failures = (
         "failed_llm_extraction_count",
         "failed_llm_summary_count",
@@ -44,11 +47,16 @@ def _counts(status: dict[str, Any], name: str) -> tuple[int, int, int]:
         "failed_graph_embedding_count",
     )
     graph = status.get("graph")
+    allowed = {"failed_llm_extraction_count"} if partial else set()
     if (
-        status.get("kg_status") != "READY"
+        status.get("kg_status") not in (("READY", "READY_PARTIAL") if partial else ("READY",))
         or not isinstance(graph, dict)
-        or any(status.get(key) != 0 for key in failures)
-        or any(value != 0 for key, value in status.items() if key.startswith("failed_"))
+        or any(status.get(key) != 0 for key in failures if key not in allowed)
+        or any(
+            value != 0
+            for key, value in status.items()
+            if key.startswith("failed_") and key not in allowed
+        )
     ):
         raise CandidateError("incomplete", name)
     counts = [graph.get(key) for key in ("chunk_count", "entity_count", "relationship_count")]
@@ -61,40 +69,47 @@ def _verify(
     cursor: Any,
     name: str,
     scope: GraphSourceScope,
-    rows: list[GraphSourceRow],
-    chunks: Sequence[DocumentChunkView],
+    rows: Mapping[int, GraphSourceRow],
+    chunks: Mapping[int, DocumentChunkView],
+    *,
+    partial: bool = False,
 ) -> Candidate:
+    """原文の行と断片を照合する。行の番号は、差分の反映の後は続きとは限らない。"""
     cursor.execute(
         """SELECT json_serialize(dbms_ai_graphrag.get_knowledge_graph_status(
         kg_name=>:1) returning clob) FROM dual""",
         [name],
     )
-    fragments, entities, relationships = _counts(json.loads(_read(cursor.fetchone()[0])), name)
+    fragments, entities, relationships = _counts(
+        json.loads(_read(cursor.fetchone()[0])), name, partial=partial
+    )
     cursor.execute(f"""SELECT json_serialize(json(doc_key) returning clob),chunk_text,status,
         source_id,vector_dimension_count(chunk_embedding)
         FROM "AI$GRAPH$CH_{name}" ORDER BY chunk_pk""")
-    offsets = [0] * len(rows)
+    offsets = dict.fromkeys(rows, 0)
+    failed: set[int] = set()
     count = 0
     for key, text, state, source_id, dimensions in cursor:
         doc_key = json.loads(_read(key))
         row_id = scope.row_id(doc_key)
         if (
             not row_id
-            or row_id > len(rows)
+            or row_id not in rows
             or source_id != scope.source_id
-            or state != "GRAPH_APPLIED"
-            or not dimensions
+            or not ((state == "GRAPH_APPLIED" and dimensions) or (partial and state == "FAILED"))
         ):
             raise CandidateError("fragment", name)
-        row = rows[row_id - 1]
+        if state == "FAILED":
+            failed.add(row_id)
+        row = rows[row_id]
         fragment = _read(text)
         # 重なりなし・正規化なしの契約を確認する。句の欠落や重複も拒否する。
         # Oracle は区切りの位置の改行を断片に含めない。空白だけの差は許す（#7018）。
-        original, offset = chunks[row_id - 1].text, offsets[row_id - 1]
+        original, offset = chunks[row_id].text, offsets[row_id]
         start = original.find(fragment, offset)
         if start < 0 or original[offset:start].strip():
             raise CandidateError("coverage", name)
-        offsets[row_id - 1] = start + len(fragment)
+        offsets[row_id] = start + len(fragment)
         if (
             verify_graph_fragment(
                 scope=scope,
@@ -102,14 +117,14 @@ def _verify(
                 fragment=fragment,
                 source=row,
                 current_chunk_set_id=row.chunk_set_id,
-                current=chunks[row_id - 1],
+                current=chunks[row_id],
             )
             is None
         ):
             raise CandidateError("evidence", name)
         count += 1
     if count != fragments or any(
-        chunk.text[offset:].strip() for chunk, offset in zip(chunks, offsets, strict=True)
+        chunks[row_id].text[offset:].strip() for row_id, offset in offsets.items()
     ):
         raise CandidateError("coverage", name)
     for table, link, column, expected in (
@@ -129,7 +144,7 @@ def _verify(
             FROM "AI$GRAPH${table}_{name}" t""")
         if tuple(cursor.fetchone()) != (expected, 0):
             raise CandidateError("support", name)
-    return Candidate(name, scope, fragments, entities, relationships)
+    return Candidate(name, scope, fragments, entities, relationships, frozenset(failed))
 
 
 def create_property_graph(cursor: Any, name: str) -> None:
@@ -178,6 +193,8 @@ def build_candidate(
         "llm_generate_params": dict(generation),
         "embedding_params": dict(embedding),
         "language": config.language or "Japanese",
+        # 原文の表の変更を取り込む常駐ジョブの間隔（#7325）。
+        "dml_repeat_interval": "freq=MINUTELY; interval=1",
     }
     if config.entity_type_list is not None:
         params["entity_type_list"] = config.entity_type_list
@@ -202,7 +219,11 @@ def build_candidate(
         rows = [
             GraphSourceRow.capture(scope, i, keys[i - 1][1], c) for i, c in enumerate(chunks, 1)
         ]
-        cursor.execute(f"""CREATE TABLE {source} (id NUMBER PRIMARY KEY, content CLOB NOT NULL,
+        # 差分で足す行には、消した行の番号を使い回さない。公開した根拠が番号で原文を引くため、
+        # 使い回すと別の文書の権限で読めてしまう（#7325）。
+        cursor.execute(f"""CREATE TABLE {source} (
+            id NUMBER GENERATED BY DEFAULT AS IDENTITY (START WITH {len(rows) + 1}) PRIMARY KEY,
+            content CLOB NOT NULL,
             document_id VARCHAR2(256) NOT NULL, chunk_set_id VARCHAR2(256) NOT NULL,
             chunk_id VARCHAR2(256) NOT NULL, element_ids CLOB NOT NULL,
             text_sha256 CHAR(64) NOT NULL)""")
@@ -231,12 +252,14 @@ def build_candidate(
             cursor.execute(
                 """BEGIN dbms_ai_graphrag.create_knowledge_graph(
                 kg_name=>:1,source_name=>:2,source_column=>'CONTENT',params=>json(:3),
-                graph_type=>'TEXTUAL',dml_maintenance=>false,
+                graph_type=>'TEXTUAL',dml_maintenance=>true,
                 model_failure_policy=>'CONTINUE'); END;""",
                 [name, source, payload],
             )
             created = True
-            result = _verify(cursor, name, scope, rows, chunks)
+            result = _verify(
+                cursor, name, scope, dict(enumerate(rows, 1)), dict(enumerate(chunks, 1))
+            )
             create_property_graph(cursor, name)
             reservation.check_lease()
             return result

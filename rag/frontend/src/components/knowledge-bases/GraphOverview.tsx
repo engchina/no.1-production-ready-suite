@@ -8,7 +8,7 @@ import { ApiError, request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
-import { graphPath, type Build } from "./kb-graph";
+import { buildState, graphPath, type Build } from "./kb-graph";
 
 type Overview = {
   published: {
@@ -18,6 +18,11 @@ type Overview = {
   added_count: number | null; removed_count: number | null; changed_count: number | null;
   change_reasons: ("CONTENT" | "MEMBERSHIP" | "CONFIG" | "MANIFEST")[];
   active_build: Build | null;
+  /** 差分を反映できない理由。 */
+  diff_blocked: "NOT_BUILT" | "REBUILD_ONCE" | "SETTINGS_CHANGED" | "MODEL_CHANGED" | "NO_CHANGE" | null;
+  /** 前の反映で、一部の内容を取り込めなかったファイル。 */
+  failed_files: string[];
+  diff_unfinished: boolean;
 };
 
 /** 版ごとに DB の物を順に消してから応答するので、既定の 30 秒では打ち切られる。 */
@@ -76,7 +81,7 @@ export function GraphOverview({ id, revision }: { id: string; revision: number }
       <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.overview.title")}</h3>
       {published ? <StatusBadge icon variant="success" label={t("knowledgeBases.graph.overview.live", { version: published.generation })} />
         : <StatusBadge icon variant="neutral" label={t("knowledgeBases.graph.overview.empty")} />}
-      {active && <StatusBadge icon variant="info" label={t(`knowledgeBases.graph.state.${active.state}`)} />}
+      {active && <StatusBadge icon variant="info" label={buildState(active)} />}
       <div className="ml-auto flex flex-wrap gap-2">
         {published && access.publish && <Button size="sm" variant="danger" icon={Trash2} loading={remove.isPending}
           onClick={() => void askDelete()}>{t("knowledgeBases.graph.delete")}</Button>}

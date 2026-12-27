@@ -176,18 +176,36 @@ def _graph_exists(conn: OracleConnectionProtocol, name: str) -> bool:
     data = json.loads(str(status["info"]))
     sources = data.get("sources")
     if (
-        # 失敗した作業でも DB 側の処理の終了が明らかでなければ自動回収しない。
-        data.get("kg_status") != "READY"
+        # 作成の途中か失敗なら、DB 側の処理の終了が明らかでないので自動回収しない。一部の抽出の
+        # 失敗（READY_PARTIAL）と差分の処理中は、そのまま消せる（実機で確認。#7325）。
+        data.get("kg_status") not in ("READY", "READY_PARTIAL")
         or data.get("kg_name") != f'"{owner["owner_name"]}"."{name}"'
         or not isinstance(sources, list)
         or len(sources) != 1
         or sources[0].get("source_name") != f"{owner['owner_name']}.{name}_S"
         or sources[0].get("source_column") != "CONTENT"
         or sources[0].get("source_status") != "READY"
-        or sources[0].get("dml_maintenance") is not False
+        or not isinstance(sources[0].get("dml_maintenance"), bool)
     ):
         raise CandidateUnconfirmed
     return True
+
+
+def confirmed_source(
+    conn: OracleConnectionProtocol, knowledge_base_id: str, build_id: str, name: str
+) -> str | None:
+    """構築が作った本物の原文の表なら、その記録の名前を返す。"""
+    marker = _source(conn, name)
+    if marker and _fetch_one(
+        conn,
+        """SELECT 1 AS confirmed FROM rag_kb_graph_build_events
+        WHERE knowledge_base_id=:kb AND build_id=:job
+            AND step_code IN ('CANDIDATE_RESERVED',:marker)
+        HAVING COUNT(DISTINCT step_code)=2""",
+        {"kb": knowledge_base_id, "job": build_id, "marker": marker},
+    ):
+        return marker
+    return None
 
 
 @dataclass(frozen=True)

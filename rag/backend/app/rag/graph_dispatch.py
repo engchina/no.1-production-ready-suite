@@ -74,6 +74,7 @@ async def _dispatch(kb: str, build: GraphBuild, policy: Execution) -> None:
                 build.build_id,
                 generation=policy.generation,
                 embedding=policy.embedding,
+                kind=build.kind,
                 authorize=authorize,
             )
     except Exception:

@@ -34,7 +34,7 @@ def delete_graph(jobs: GraphJobs) -> list[Retired]:
     _execute(
         jobs.conn,
         """UPDATE rag_kb_graph_builds SET usage_json=JSON_TRANSFORM(usage_json,
-        REMOVE '$.member_digests')
+        REMOVE '$.member_digests',REMOVE '$.failed_members')
         WHERE knowledge_base_id=:kb AND usage_json IS NOT NULL""",
         binds,
     )

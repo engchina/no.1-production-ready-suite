@@ -38,6 +38,27 @@ MissingRequirement = Literal[
 ]
 
 
+# 構築の種類。全文書を抽出し直すか、変わった原文だけを反映するか（D-7325）。
+BuildKind = Literal["full", "diff"]
+# 差分を反映できない理由。
+DiffBlocked = Literal[
+    "NOT_BUILT",
+    # 差分の反映に対応する前に構築した Graph。
+    "REBUILD_ONCE",
+    "SETTINGS_CHANGED",
+    "MODEL_CHANGED",
+    "NO_CHANGE",
+]
+
+
+class GraphDiff(BaseModel):
+    """差分として反映したファイルの数。"""
+
+    added: int
+    removed: int
+    changed: int
+
+
 class GraphBuildUsage(BaseModel):
     """受付時に記録した入力規模と使用予定のモデル。請求済みの金額やトークン数ではない。"""
 
@@ -50,6 +71,9 @@ class GraphBuildUsage(BaseModel):
 class GraphBuild(BaseModel):
     build_id: str
     state: BuildState
+    kind: BuildKind = "full"
+    # 全体の構築、反映を始める前、今の閲覧範囲で確認できないときは None。
+    diff: GraphDiff | None = None
     config_revision: int
     attempt: int
     actor_uuid: str = Field(exclude=True)
@@ -74,6 +98,7 @@ class FullBuild(BaseModel):
 
 
 class BuildConfirmation(FullBuild):
+    kind: BuildKind = "full"
     policy_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     request_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")

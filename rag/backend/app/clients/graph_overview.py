@@ -1,10 +1,20 @@
 """現在の文書をすべて読める KB 管理者が再構築の要否を判断するための概要。"""
 
+import json
+
 from app.clients.graph_config_store import _read_sql, _settings
-from app.clients.graph_job_store import _ACTIVE, BuildConflict, GraphJobs
-from app.clients.oracle import _fetch_one, _int_value, _json_loads, _with_tenant_bind
-from app.rag.request_context import current_audit_request_context
-from app.schemas.graph_overview import GraphOverview, PublishedGraph, member_digests
+from app.clients.graph_diff import diff_blocked, diff_state, failed_members
+from app.clients.graph_dispatch import execution
+from app.clients.graph_job_store import _ACTIVE, BuildConflict, GraphJobs, limited_view
+from app.clients.oracle import (
+    _fetch_all,
+    _fetch_one,
+    _int_value,
+    _json_loads,
+    _oracle_access_predicate_sql,
+    _with_tenant_bind,
+)
+from app.schemas.graph_overview import GraphOverview, PublishedGraph, member_digests, member_key
 
 
 def _compare(
@@ -15,15 +25,7 @@ def _compare(
     same_manifest: bool,
 ) -> bool:
     """過去の原文を再認可できないときは、旧版の件数を返さない。"""
-    actor = current_audit_request_context()
-    restricted = any(
-        scope is not None
-        for scope in (
-            actor.allowed_knowledge_base_ids,
-            actor.allowed_document_ids,
-            actor.allowed_category_names,
-        )
-    )
+    restricted = limited_view()
     if (
         not isinstance(old, dict)
         or not old
@@ -48,6 +50,40 @@ def _compare(
     if changed:
         result.change_reasons.append("CONTENT")
     return True
+
+
+def _diff(
+    jobs: GraphJobs,
+    result: GraphOverview,
+    rows: list[dict[str, object]],
+    revision: int,
+    manifest: str,
+) -> None:
+    """差分を反映できるかと、前の反映で残ったもの。"""
+    state = diff_state(jobs)
+    policy = execution(jobs)
+    result.diff_blocked = diff_blocked(
+        state,
+        revision=revision,
+        manifest=manifest,
+        result_digest=policy.result_digest if policy else None,
+    )
+    result.diff_unfinished = bool(state and state["unfinished"])
+    failed = failed_members(state)
+    # 対象の全文書を読めることは確認済み（`preview`）。外した文書の名前は出さない。
+    ids = sorted({str(r["member_id"]) for r in rows if member_key(r["member_id"]) in failed})
+    if ids:
+        result.failed_files = [
+            str(row["file_name"])
+            for row in _fetch_all(
+                jobs.conn,
+                f"""SELECT d.file_name FROM rag_documents d WHERE d.document_id IN (
+                SELECT id FROM JSON_TABLE(:ids,'$[*]' COLUMNS (id VARCHAR2(256) PATH '$')))
+                AND {_oracle_access_predicate_sql(alias="d")}
+                ORDER BY d.file_name""",
+                _with_tenant_bind({"ids": json.dumps(ids)}),
+            )
+        ]
 
 
 def overview(jobs: GraphJobs) -> GraphOverview:
@@ -114,6 +150,7 @@ def overview(jobs: GraphJobs) -> GraphOverview:
             published.node_count = _int_value(counts["nodes"])
             published.edge_count = _int_value(counts["edges"])
     result.published = published
+    _diff(jobs, result, rows, settings.revision, snapshot.manifest_digest)
     if jobs.preview(archived=True) != snapshot:
         raise BuildConflict
     return result

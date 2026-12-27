@@ -3,10 +3,17 @@
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Protocol
 
 from app.clients.graph_candidate import CandidateError, _verify
-from app.clients.graph_candidate_cleanup import CandidateUnconfirmed, _graph_exists, _source
+from app.clients.graph_candidate_cleanup import (
+    CandidateUnconfirmed,
+    _graph_exists,
+    confirmed_source,
+)
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.oracle import (
     OracleConnectionProtocol,
@@ -23,6 +30,7 @@ from app.rag.graph_build_config import GraphBuildConfig
 from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
 from app.schemas.document import DocumentChunkView
 from app.schemas.graph_jobs import GraphBuild
+from app.schemas.graph_overview import member_key
 
 
 class Inputs(Protocol):
@@ -42,11 +50,15 @@ class Loader(Protocol):
     ) -> Inputs: ...
 
 
-def _sources(
-    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs
-) -> list[GraphSourceRow]:
+def stored_digest(chunk: DocumentChunkView) -> str:
+    """原文の写しに記録する本文の指紋。"""
+    return sha256(chunk.text.encode()).hexdigest()
+
+
+def current_chunks(inputs: Inputs) -> dict[tuple[str, str, str], DocumentChunkView]:
+    """今の原文。鍵は、文書・解析結果の版・原文の ID。"""
     current = {
-        (c.document_id, c.metadata.get("chunk_set_id"), c.chunk_id): c for c in inputs.chunks
+        (c.document_id, str(c.metadata.get("chunk_set_id")), c.chunk_id): c for c in inputs.chunks
     }
     if (
         not current
@@ -54,8 +66,16 @@ def _sources(
         or Counter((doc, version) for doc, version, _ in current) != inputs.versions
     ):
         raise BuildConflict
-    rows: list[GraphSourceRow] = []
-    chunks = []
+    return current
+
+
+def _sources(
+    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs, *, diff: bool
+) -> tuple[dict[int, GraphSourceRow], frozenset[int]]:
+    """写しの行と、抽出に失敗した行の番号。全体の構築は、失敗があれば公開しない。"""
+    current = current_chunks(inputs)
+    rows: dict[int, GraphSourceRow] = {}
+    chunks: dict[int, DocumentChunkView] = {}
     for stored in _fetch_all(
         conn,
         f"""SELECT id,document_id,chunk_set_id,chunk_id,element_ids,text_sha256
@@ -64,27 +84,31 @@ def _sources(
     ):
         version = str(stored["chunk_set_id"])
         chunk = current.pop((str(stored["document_id"]), version, str(stored["chunk_id"])), None)
-        if not chunk or stored["id"] != len(rows) + 1:
+        number = _int_value(stored["id"])
+        # 差分の反映の後は、消した行の番号が抜ける。
+        if not chunk or (not diff and number != len(rows) + 1):
             raise BuildConflict
-        row = GraphSourceRow.capture(scope, len(rows) + 1, version, chunk)
+        row = GraphSourceRow.capture(scope, number, version, chunk)
         if row.text_sha256 != stored["text_sha256"] or list(row.element_ids) != json.loads(
             str(stored["element_ids"])
         ):
             raise BuildConflict
-        rows.append(row)
-        chunks.append(chunk)
+        rows[number] = row
+        chunks[number] = chunk
     if current:
         raise BuildConflict
     cursor = conn.cursor()
     try:
-        _verify(cursor, scope.source.removesuffix("_S"), scope, rows, chunks)
+        candidate = _verify(
+            cursor, scope.source.removesuffix("_S"), scope, rows, chunks, partial=diff
+        )
     finally:
         cursor.close()
-    return rows
+    return rows, candidate.failed
 
 
 def _evidence(
-    conn: OracleConnectionProtocol, name: str, rows: list[GraphSourceRow]
+    conn: OracleConnectionProtocol, name: str, rows: Mapping[int, GraphSourceRow]
 ) -> dict[tuple[str, int], list[dict[str, object]]]:
     refs: dict[tuple[str, int], list[dict[str, object]]] = defaultdict(list)
     links = _fetch_all(
@@ -98,9 +122,9 @@ def _evidence(
     )
     for link in links:
         index = _int_value(link["row_no"])
-        if not 1 <= index <= len(rows):
+        if index not in rows:
             raise BuildConflict
-        row = rows[index - 1]
+        row = rows[index]
         refs[str(link["kind"]), _int_value(link["item_id"])].append(
             {
                 "chunk_pk": link["chunk_pk"],
@@ -119,14 +143,19 @@ def _type(value: object) -> str | None:
     return str(value) if value is not None else None
 
 
-def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs) -> None:
+def _materialize(
+    conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs: Inputs, *, diff: bool
+) -> set[str]:
     """抽出の結果を写す。型を指定したときは、その型のエンティティと、その間の関係だけを残す。
 
     Oracle には型の一覧を抽出の目安としてしか渡せないので、外れた型はここで除く。関係の種類は
     渡せず、結果にも付かないので、条件に使わない（#7184）。
+
+    抽出に失敗した原文がある文書を返す。
     """
     name = scope.source.removesuffix("_S")
-    refs = _evidence(conn, name, _sources(conn, scope, inputs))
+    rows, failed = _sources(conn, scope, inputs, diff=diff)
+    refs = _evidence(conn, name, rows)
     types = inputs.config.type_ids
     typed = inputs.config.mode == "typed"
     binds = {"kb": scope.knowledge_base_id, "job": scope.build_id}
@@ -161,8 +190,8 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
         raise BuildConflict
     for item in _fetch_all(
         conn,
-        f"""SELECT relationship_id,relationship_type,source_entity_id,target_entity_id
-        FROM "AI$GRAPH$REL_{name}" """,
+        f"""SELECT relationship_id,relationship_type,source_entity_id,target_entity_id,
+        relationship_summary FROM "AI$GRAPH$REL_{name}" """,
         {},
     ):
         key = _int_value(item["relationship_id"])
@@ -181,6 +210,9 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
                     {
                         "type_id": None,
                         "type_name": _type(item["relationship_type"]),
+                        # 差分の反映の途中は、Oracle の側の説明に、まだ根拠の権限を確かめていない
+                        # 原文の内容が混ざる。検索では、根拠と一緒に写したこの説明を使う（#7325）。
+                        "summary": str(item["relationship_summary"] or ""),
                         "evidence": refs["E", key],
                     }
                 ),
@@ -202,21 +234,34 @@ def _materialize(conn: OracleConnectionProtocol, scope: GraphSourceScope, inputs
             edges,
             input_sizes=_json_input_sizes("payload"),
         )
+    return {rows[number].document_id for number in failed}
 
 
-def _review_scope(
-    jobs: GraphJobs, build_id: str, inputs: Inputs
-) -> tuple[GraphSourceScope, dict[str, object]]:
+@dataclass(frozen=True)
+class _Review:
+    scope: GraphSourceScope
+    candidate: Mapping[str, object]
+    # 差分の反映なら、同じ Graph を使ってきた公開中の構築。
+    previous: str | None
+    marker: str
+
+
+def _review_scope(jobs: GraphJobs, build_id: str, inputs: Inputs) -> _Review:
     """抽出元の所有者を照合し、構築の行をロックする。"""
     conn = jobs.conn
     binds = {"kb": jobs.kb_id, "job": build_id}
     candidate = _fetch_one(
         conn,
         """SELECT b.graph_name,b.expected_generation,b.manifest_digest,
+        JSON_VALUE(b.usage_json,'$.kind') AS kind,
+        h.build_id AS live_build,live.graph_name AS live_name,
         c.config_digest,k.tenant_id_hash,USER AS owner_name FROM rag_kb_graph_builds b
         JOIN rag_kb_graph_configs c ON c.knowledge_base_id=b.knowledge_base_id
             AND c.revision=b.config_revision
         JOIN rag_knowledge_bases k ON k.knowledge_base_id=b.knowledge_base_id
+        LEFT JOIN rag_kb_graph_heads h ON h.knowledge_base_id=b.knowledge_base_id
+        LEFT JOIN rag_kb_graph_builds live ON live.knowledge_base_id=h.knowledge_base_id
+            AND live.build_id=h.build_id
         WHERE b.knowledge_base_id=:kb AND b.build_id=:job AND b.state='REVIEW'
         FOR UPDATE OF b.state""",
         binds,
@@ -227,27 +272,53 @@ def _review_scope(
         or candidate["config_digest"] != inputs.config.digest
     ):
         raise BuildConflict
-    name = str(candidate["graph_name"])
+    diff = candidate["kind"] == "diff"
+    owner = str(candidate["live_build"]) if diff else build_id
+    name = str(candidate["live_name" if diff else "graph_name"])
     if not re.fullmatch(r"RAG_G_[0-9A-F]{20}", name):
         raise BuildConflict
-    marker = _source(conn, name)
-    if (
-        not marker
-        or not _fetch_one(
-            conn,
-            """SELECT 1 AS confirmed FROM rag_kb_graph_build_events
-        WHERE knowledge_base_id=:kb AND build_id=:job
-            AND step_code IN ('CANDIDATE_RESERVED',:marker)
-        HAVING COUNT(DISTINCT step_code)=2""",
-            {**binds, "marker": marker},
-        )
-        or not _graph_exists(conn, name)
-    ):
+    marker = confirmed_source(conn, jobs.kb_id, owner, name)
+    if not marker or not _graph_exists(conn, name):
         raise BuildConflict
     scope = GraphSourceScope(
         inputs.tenant_id_hash, jobs.kb_id, build_id, str(candidate["owner_name"]), name + "_S", 1
     )
-    return scope, candidate
+    return _Review(scope, candidate, owner if diff else None, marker)
+
+
+def _take_over(jobs: GraphJobs, build_id: str, review: _Review) -> None:
+    """同じ Graph を使い続ける版に、Graph の名前と所有の記録を移す。
+
+    名前を持つ構築は 1 つだけにする。前の版は履歴と行だけを残し、置き換え済みの版の回収や削除が、
+    使用中の Graph を消さないようにする。
+    """
+    binds: dict[str, object] = {"kb": jobs.kb_id}
+    name = review.scope.source.removesuffix("_S")
+    for statement, values in (
+        ("SET graph_name=NULL WHERE graph_name=:name", {"id": review.previous}),
+        ("SET graph_name=:name WHERE graph_name IS NULL", {"id": build_id}),
+    ):
+        if (
+            _execute_count(
+                jobs.conn,
+                f"""UPDATE rag_kb_graph_builds {statement}
+                AND knowledge_base_id=:kb AND build_id=:id""",
+                {**binds, **values, "name": name},
+            )
+            != 1
+        ):
+            raise BuildConflict
+    for step in ("CANDIDATE_RESERVED", review.marker):
+        jobs._event(build_id, step)
+
+
+def _failed_members(jobs: GraphJobs, documents: set[str]) -> list[str]:
+    """失敗した原文を使う所属文書。`member_digests` と同じ鍵で残し、文書の ID は保存しない。"""
+    members: list[dict[str, object]] = []
+    jobs.preview(capture=members)
+    return sorted(
+        {member_key(row["member_id"]) for row in members if str(row["source_id"]) in documents}
+    )
 
 
 def _publish(
@@ -261,8 +332,10 @@ def _publish(
     if not jobs.active or build.state != "REVIEW":
         raise BuildConflict
     inputs = load_inputs(conn, knowledge_base_id=jobs.kb_id, build_id=build_id)
-    scope, candidate = _review_scope(jobs, build_id, inputs)
-    _materialize(conn, scope, inputs)
+    review = _review_scope(jobs, build_id, inputs)
+    candidate = review.candidate
+    diff = review.previous is not None
+    failed = _materialize(conn, review.scope, inputs, diff=diff)
     # 物化中に所属・解析結果・設定・公開先が変わった場合にも旧版を維持する。
     current = jobs.preview()
     if (
@@ -276,13 +349,25 @@ def _publish(
     if (
         _execute_count(
             conn,
-            """UPDATE rag_kb_graph_builds SET state='PUBLISHED',finished_at=SYSTIMESTAMP
+            """UPDATE rag_kb_graph_builds SET state='PUBLISHED',finished_at=SYSTIMESTAMP,
+            error_code=:code
             WHERE knowledge_base_id=:kb AND build_id=:job AND state='REVIEW'""",
-            binds,
+            {**binds, "code": "DIFF_PARTIAL" if failed else None},
         )
         != 1
     ):
         raise BuildConflict
+    if diff:
+        _take_over(jobs, build_id, review)
+    if failed:
+        _execute(
+            conn,
+            """UPDATE rag_kb_graph_builds SET usage_json=JSON_MERGEPATCH(usage_json,
+                JSON(:payload) RETURNING JSON ERROR ON ERROR)
+            WHERE knowledge_base_id=:kb AND build_id=:job""",
+            {**binds, "payload": _json_bind({"failed_members": _failed_members(jobs, failed)})},
+            input_sizes=_json_input_sizes("payload"),
+        )
     if current.generation:
         if (
             _execute_count(

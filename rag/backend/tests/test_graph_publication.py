@@ -14,6 +14,7 @@ from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope
 from app.rag.oracle_schema import oracle_schema_migration_sections, split_sql_statements
 from app.rag.system_schema import MANAGED_INDEXES, MANAGED_TABLES
 from app.schemas.document import DocumentChunkView
+from app.schemas.graph_overview import member_key
 
 
 def test_publication_migration_only_adds_managed_tables_and_indexes() -> None:
@@ -61,7 +62,13 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         for i, t in enumerate(("甲", "乙", "未定義"), 1)
     ]
     edges = [
-        dict(relationship_id=i, relationship_type=None, source_entity_id=a, target_entity_id=b)
+        dict(
+            relationship_id=i,
+            relationship_type=None,
+            source_entity_id=a,
+            target_entity_id=b,
+            relationship_summary=f"説明{i}",
+        )
         for i, (a, b) in enumerate(((1, 2), (2, 1), (1, 3)), 1)
     ]
     refs = [
@@ -74,6 +81,9 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         owner_name="owner",
         expected_generation=1,
         manifest_digest="digest",
+        kind=None,
+        live_build="previous",
+        live_name="RAG_G_" + "B" * 20,
     )
     snapshot = SimpleNamespace(
         document_count=1,
@@ -95,10 +105,10 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return mock
 
     stub("GraphJobs", jobs)
-    stub("_source", "marker")
+    stub("confirmed_source", "marker")
     graph = stub("_graph_exists", True)
-    stub("_verify")
-    stub("_fetch_one").side_effect = [candidate, {"confirmed": 1}]
+    verify = stub("_verify", SimpleNamespace(failed=frozenset()))
+    stub("_fetch_one").side_effect = [candidate]
     stub("_fetch_all").side_effect = [[stored], refs, entities, edges]
     write = stub("_executemany")
     update = stub("_execute_count", 1)
@@ -124,6 +134,8 @@ def test_only_listed_types_and_relations_between_them_are_written(setup: SimpleN
         (ref,) = json.loads(item["payload"])["evidence"]
         assert ref["chunk_pk"] == 7 and ref["chunk_id"] == "chunk" and ref["element_ids"] == ["one"]
         assert "合成本文" not in item["payload"]
+    # 検索で使う関係の説明は、根拠と同じ版のものを写す（D-7325）。
+    assert [json.loads(v["payload"])["summary"] for v in edges] == ["説明1", "説明2"]
     assert setup.update.call_args.args[2] == dict(kb="kb", job="job", actor="publisher", expected=1)
     setup.jobs._event.assert_called_once_with("job", "PUBLISHED")
 
@@ -219,3 +231,42 @@ def test_only_a_finished_extraction_is_published(setup: SimpleNamespace, state: 
     setup.write.assert_not_called()
     setup.update.assert_not_called()
     setup.jobs._event.assert_not_called()
+
+
+def test_diff_takes_over_the_live_graph(setup: SimpleNamespace) -> None:
+    """差分は同じ Graph を使い続け、名前と所有の記録を新しい版だけが持つ（D-7325）。
+
+    前の版に名前が残ると、置き換え済みの版の回収が使用中の Graph を消す。
+    """
+    setup.candidate.update(kind="diff", graph_name=None)
+    # 消した行の番号は抜けたままになる。
+    setup.stored["id"] = 9
+    for ref in setup.refs:
+        ref["row_no"] = 9
+    setup.verify.return_value.failed = frozenset({9})
+    seen: list[dict[str, object]] = [{"member_id": "m", "source_id": "doc"}]
+    setup.jobs.preview.side_effect = lambda capture=None: (
+        (capture.extend(seen) if capture is not None else None) or setup.snapshot
+    )
+    assert setup.call() == "PUBLISHED"
+    assert setup.verify.call_args.kwargs == {"partial": True}
+    live = setup.candidate["live_name"]
+    published, released, taken, _head = (c.args[2] for c in setup.update.call_args_list)
+    assert published["code"] == "DIFF_PARTIAL"
+    assert released == {"kb": "kb", "id": "previous", "name": live}
+    assert taken == {"kb": "kb", "id": "job", "name": live}
+    assert [c.args[1] for c in setup.jobs._event.call_args_list] == [
+        "CANDIDATE_RESERVED",
+        "marker",
+        "PUBLISHED",
+    ]
+    saved = next(c.args[2] for c in setup.control.call_args_list if "failed_members" in str(c))
+    assert json.loads(saved["payload"]) == {"failed_members": [member_key("m")]}
+
+
+def test_diff_is_rolled_back_when_the_live_graph_changed(setup: SimpleNamespace) -> None:
+    setup.candidate.update(kind="diff", graph_name=None)
+    setup.update.side_effect = [1, 0]
+    with pytest.raises(BuildConflict):
+        setup.call()
+    assert setup.control.call_args.args[1] == "ROLLBACK TO graph_publish"
