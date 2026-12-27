@@ -3,14 +3,18 @@
 決定 D-7167（rag/docs/decisions/D-7167-graph-delete.md）を守る。
 """
 
+import json
 import re
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from oracledb import DatabaseError
 
 from app.api.routes import knowledge_graph_builds as api
+from app.clients import graph_candidate_cleanup as cleanup
 from app.clients import graph_delete, graph_expiration
+from app.clients import graph_retention as retention
 from app.clients.graph_candidate_cleanup import CandidateUnconfirmed
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_retention import Retired
@@ -97,63 +101,188 @@ def test_deletion_needs_the_publish_permission() -> None:
     )
 
 
-def _all_graphs(monkeypatch: pytest.MonkeyPatch, *answers: list[dict[str, object]]) -> Mock:
-    db = Mock()
-    db.fetch.side_effect = list(answers)
-    for name in ("fetch_all", "execute"):
-        mock = db.fetch if name == "fetch_all" else db.execute
-        monkeypatch.setattr(graph_delete, f"_{name}", mock)
-    monkeypatch.setattr(graph_delete, "retire", db.retire)
-    db.pending.return_value = []
-    monkeypatch.setattr(graph_expiration, "pending", db.pending)
-    monkeypatch.setattr(graph_expiration, "process", db.expire)
-    return db
+_USED, _STUCK = ("RAG_G_" + letter * 20 for letter in "AB")
 
 
-_NAMED: list[dict[str, object]] = [
-    {"knowledge_base_id": kb, "build_id": "1", "tenant_id_hash": None} for kb in ("A", "B")
-]
+class _Graphs:
+    """公開中の `used` と、使っていない `stuck` がある DB。回収の処理は本物を通す。"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.names = {"used": _USED, "stuck": _STUCK}
+        self.status = dict.fromkeys(self.names.values(), "READY")
+        self.sources = dict.fromkeys(self.names.values(), 7)
+        self.heads = {"used"}
+        self.busy: list[bool] = []
+        self.refused: set[str] = set()
+        self.log: list[str] = []
+        self.expired: list[list[graph_expiration.Pending]] = []
+        self.expire = Mock()
+        self.alive = Mock()
+        self.conn = Mock()
+        for module in (cleanup, retention, graph_delete):
+            for name, fake in (
+                ("_fetch_one", self._one),
+                ("_fetch_all", self._all),
+                ("_execute", self._run),
+            ):
+                if hasattr(module, name):
+                    monkeypatch.setattr(module, name, fake)
+        self.events = {
+            build: {"CANDIDATE_RESERVED", cleanup._source(self.conn, name)}
+            for build, name in self.names.items()
+        }
+        monkeypatch.setattr(
+            graph_expiration, "pending", lambda *_: self.expired.pop(0) if self.expired else []
+        )
+        monkeypatch.setattr(graph_expiration, "process", self.expire)
+
+    def delete(self) -> None:
+        graph_delete.delete_all_graphs(self.conn, self.alive)
+
+    def _one(self, _: object, sql: str, binds: dict[str, Any]) -> dict[str, object] | None:
+        if "DBMS_LOCK" in sql:
+            return {"rc": 0}
+        if "FOR UPDATE" in sql:
+            build = binds["build"]
+            return None if build in self.heads else {"graph_name": self.names[build]}
+        if " AS marked" in sql:
+            return {"marked": 1} if binds["step"] in self.events[binds["build"]] else None
+        if "object_id FROM user_objects" in sql:
+            found = self.sources.get(binds["source_name"][:-2])
+            return {"owner_name": "O", "object_id": found} if found else None
+        if "GET_KNOWLEDGE_GRAPH_STATUS" in sql:
+            name = binds["kg"]
+            if name not in self.status:
+                raise RuntimeError(f"ORA-20003: knowledge graph O.{name} does not exist")
+            source = {
+                "source_name": f"O.{name}_S",
+                "source_column": "CONTENT",
+                "source_status": self.status[name],
+                "dml_maintenance": True,
+            }
+            info = {"kg_status": self.status[name], "kg_name": f'"O"."{name}"', "sources": [source]}
+            return {"info": json.dumps(info)}
+        return None if " AS leftover" in sql else {"owner_name": "O"}
+
+    def _all(self, _: object, sql: str, __: object) -> list[dict[str, object]]:
+        if " AS busy" in sql:
+            return [{"busy": 1}] if self.busy and self.busy.pop(0) else []
+        published = "NOT EXISTS (\n                SELECT 1 FROM rag_kb_graph_heads" not in sql
+        return [
+            {
+                "knowledge_base_id": "K",
+                "build_id": build,
+                "graph_name": name,
+                "tenant_id_hash": None,
+            }
+            for build, name in self.names.items()
+            if (build in self.heads) == published
+            and "CANDIDATE_RECLAIMED" not in self.events[build]
+        ]
+
+    def _run(self, _: object, sql: str, binds: dict[str, Any]) -> None:
+        if "DROP_KNOWLEDGE_GRAPH" in sql:
+            if binds["kg"] in self.refused:
+                raise DatabaseError("synthetic")
+            self.status.pop(binds["kg"])
+            self.log.append("drop " + binds["kg"])
+        elif sql.startswith("DROP TABLE"):
+            self.sources.pop(sql.split('"')[1][:-2])
+        elif "DELETE FROM" in sql:
+            self.log.append(sql)
+            if "heads" in sql:
+                self.heads.clear()
+        elif "INSERT INTO" in sql and "step" in binds:
+            self.events[binds["build"]].add(binds["step"])
+        elif "GRAPH_DELETED" in sql:
+            self.log.append("mark deleted")
 
 
-def test_all_graphs_are_unpublished_then_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """システムテーブルの全再作成の前に、全 KB の Graph を消す（#7325）。"""
-    db = _all_graphs(monkeypatch, [], _NAMED, [], [])
-    conn = Mock()
-    graph_delete.delete_all_graphs(conn, db.alive)
-    assert "DELETE FROM rag_kb_graph_heads" in db.execute.call_args_list[0].args[1]
-    assert "GRAPH_DELETED" in db.execute.call_args_list[1].args[1]
-    assert [call.args[1] for call in db.retire.call_args_list] == [
-        Retired(kb, "1", None, True, False) for kb in ("A", "B")
+@pytest.fixture
+def graphs(monkeypatch: pytest.MonkeyPatch) -> _Graphs:
+    return _Graphs(monkeypatch)
+
+
+@pytest.mark.parametrize("status", ["READY", "READY_PARTIAL", "CREATING", "FAILED"])
+def test_unused_graphs_are_deleted_before_the_published_ones(graphs: _Graphs, status: str) -> None:
+    """システムテーブルの全再作成の前に、作りかけのものも含めて全部消す（#7325）。"""
+    graphs.status[_STUCK] = status
+    graphs.delete()
+    assert graphs.log == [
+        "drop " + _STUCK,
+        "DELETE FROM rag_kb_graph_heads",
+        "DELETE FROM rag_kb_graph_nodes",
+        "mark deleted",
+        "drop " + _USED,
     ]
-    assert db.alive.call_count == 2
+    assert not graphs.status and not graphs.sources
 
 
-def test_all_graphs_wait_for_a_running_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    db = _all_graphs(monkeypatch, [{"busy": 1}])
+def test_an_interrupted_graph_is_left_to_the_recreation(graphs: _Graphs) -> None:
+    """定期の回収は、作成が終わったと分かるものだけを消す。"""
+    graphs.status[_STUCK] = "FAILED"
+    with pytest.raises(CandidateUnconfirmed):
+        retention.retire(graphs.conn, Retired("K", "stuck", None, True, False))
+    assert _STUCK in graphs.status
+
+
+@pytest.mark.parametrize("blocked", ["stuck", "used"])
+@pytest.mark.parametrize("reason", ["unrecorded source", "unreserved", "foreign name"])
+def test_published_graphs_stay_when_one_cannot_be_deleted(
+    graphs: _Graphs, blocked: str, reason: str
+) -> None:
+    """何度やり直しても、使用中の Graph と公開を失わない。所有を確かめられないものは消さない。"""
+    if reason == "unrecorded source":
+        graphs.sources[graphs.names[blocked]] = 8
+    elif reason == "unreserved":
+        graphs.events[blocked].discard("CANDIDATE_RESERVED")
+    else:
+        name = graphs.names[blocked]
+        graphs.names[blocked] = "OTHER"
+        graphs.status["OTHER"] = graphs.status.pop(name)
+    for _ in range(3):
+        with pytest.raises(graph_delete.GraphsRemain) as raised:
+            graphs.delete()
+        assert not raised.value.unpublished
+    assert graphs.heads == {"used"} and graphs.names["used"] in graphs.status
+    assert graphs.names[blocked] in graphs.status
+    assert not any("DELETE" in entry for entry in graphs.log)
+
+
+def test_published_graphs_stay_while_oracle_is_still_creating_another(graphs: _Graphs) -> None:
+    graphs.status[_STUCK] = "CREATING"
+    graphs.refused.add(_STUCK)
+    with pytest.raises(graph_delete.GraphsRemain) as raised:
+        graphs.delete()
+    assert not raised.value.unpublished
+    assert graphs.heads == {"used"} and graphs.sources[_STUCK]
+
+
+def test_a_refused_drop_after_unpublishing_is_reported(graphs: _Graphs) -> None:
+    graphs.refused.add(_USED)
+    with pytest.raises(graph_delete.GraphsRemain) as raised:
+        graphs.delete()
+    assert raised.value.unpublished and not graphs.heads
+    graphs.refused.clear()
+    graphs.delete()
+    assert not graphs.status
+
+
+@pytest.mark.parametrize("answers", [[True], [False, True]])
+def test_published_graphs_stay_while_a_build_is_running(
+    graphs: _Graphs, answers: list[bool]
+) -> None:
+    graphs.busy = answers
     with pytest.raises(BuildConflict):
-        graph_delete.delete_all_graphs(Mock(), db.alive)
-    db.execute.assert_not_called()
-    db.retire.assert_not_called()
+        graphs.delete()
+    assert graphs.heads == {"used"} and _USED in graphs.status
 
 
-def test_expired_builds_are_closed_before_all_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_expired_builds_are_closed_before_all_graphs(graphs: _Graphs) -> None:
     """schema が使えない間は定期の処理が動かないので、期限の切れた構築で止まり続けない。"""
-    db = _all_graphs(monkeypatch, [], [], [], [])
     first, second, third = (graph_expiration.Pending("A", build, None) for build in "123")
-    db.pending.side_effect = [[first, second], [third], []]
-    db.expire.side_effect = [CandidateUnconfirmed(), DatabaseError("synthetic"), None]
-    conn = Mock()
-    graph_delete.delete_all_graphs(conn, db.alive)
-    assert [call.args[1] for call in db.expire.call_args_list] == [first, second, third]
-    assert [call.args[1] for call in db.pending.call_args_list] == [None, second, third]
-    names = [call[0] for call in db.mock_calls]
-    assert names.index("expire") < names.index("fetch")
-
-
-def test_a_graph_that_cannot_be_deleted_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    db = _all_graphs(monkeypatch, [], _NAMED, [], [{"remaining": 1}])
-    db.retire.side_effect = [CandidateUnconfirmed(), None]
-    with pytest.raises(graph_delete.GraphsRemain):
-        graph_delete.delete_all_graphs(Mock(), db.alive)
-    # 1 件が消せなくても、残りは消す。
-    assert db.retire.call_count == 2
+    graphs.expired = [[first, second], [third], []]
+    graphs.expire.side_effect = [CandidateUnconfirmed(), DatabaseError("synthetic"), None]
+    graphs.delete()
+    assert [call.args[1] for call in graphs.expire.call_args_list] == [first, second, third]
+    assert not graphs.status

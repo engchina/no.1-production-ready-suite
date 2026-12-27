@@ -50,10 +50,15 @@ WHERE object_type='PACKAGE' AND status='VALID'
 SELECT privilege FROM session_privs WHERE privilege='CREATE PROPERTY GRAPH';
 ```
 
-   Graph には、変更を取り込むジョブ・トリガー・キューも付きます。システム権限 `CREATE JOB`・`CREATE TRIGGER` と、`DBMS_AQ`・`DBMS_AQADM` の実行権限が足りないと、同じ画面に理由が出て構築を始められません。`PDB_DBA` には全部含まれます。`DB_DEVELOPER_ROLE` には `DBMS_AQ`・`DBMS_AQADM`・`DBMS_LOCK` の実行権限が無いので、管理者が付与します（Autonomous AI Database で role の中身を確認）。`DBMS_AQ`・`DBMS_AQADM` が無いと構築が必ず失敗するかは、権限を絞った利用者で最後まで構築して確かめてはいません。
+   Graph には、変更を取り込むジョブ・トリガー・キューも付きます。システム権限 `CREATE JOB`・`CREATE TRIGGER` が足りないと、同じ画面に理由が出て構築を始められません（`PDB_DBA` と `DB_DEVELOPER_ROLE` には含まれます）。`DB_DEVELOPER_ROLE` だけの利用者には `DBMS_LOCK` の実行権限が無いので、管理者が付与します。
 
 ```sql
 GRANT EXECUTE ON SYS.DBMS_LOCK TO <user>;
+```
+
+   それでも Graph の作成に失敗したら、キューの package `DBMS_AQ`・`DBMS_AQADM` の実行権限も確かめます。`DB_DEVELOPER_ROLE` には含まれません。直接の付与が要るかは確かめていないので、足りなくても画面では止めません。
+
+```sql
 GRANT EXECUTE ON SYS.DBMS_AQ TO <user>;
 GRANT EXECUTE ON SYS.DBMS_AQADM TO <user>;
 ```
@@ -151,7 +156,69 @@ KB の「Graph」→「構築」の「Graph を削除」で削除します。元
 - 公開は先に外すので、削除を始めた時点から検索には使いません。DB の物の削除に失敗したときは残りの件数を画面に出し、定期の回収（5 分ごと）が続けて消します。
 - アーカイブした KB の Graph も削除できます。
 - 使うときは、もう一度構築します。
-- システムテーブルの全再作成も、先に全 KB の Graph を同じ方法で消します。構築中・差分の反映中か、消せない Graph があるときは、システムテーブルを残して止まり、理由を「前回の操作が完了していません」に出します。削除できない Graph があって止まったときは、公開は先に外れているので、どのナレッジベースでも Graph 検索を使えません。数分後に「すべて再作成」をやり直します。
+- システムテーブルの全再作成も、先に全 KB の Graph を消します。失敗・取消の構築の残りと置き換え済みの版から消し、作成の途中で切れて `FAILED` のまま残ったものも、この製品が作ったと確かめられれば消します。構築中・差分の反映中か、消せない Graph があるときは、システムテーブルを残して止まり、理由を「前回の操作が完了していません」に出します。
+
+| エラーコード | 状態 | すること |
+|---|---|---|
+| `GRAPH_BUILD_RUNNING` | 構築か差分の反映が実行中。使用中の Graph は残っている | 終わるのを待つか、構築を取り消してから、やり直す |
+| `GRAPH_DELETE_BLOCKED` | 消せない Graph がある。使用中の Graph と Graph 検索はそのまま使える | 下の手順で片付けてから、やり直す |
+| `GRAPH_DELETE_INCOMPLETE` | 公開を外した後に、消せない Graph が残った。どのナレッジベースでも Graph 検索を使えない | 下の手順で片付けてから、やり直す |
+
+### 削除できない Graph を片付ける
+
+全再作成が消さずに止まるのは、この製品が作った物と確かめられないとき、作成が DB の中でまだ動いているとき、Oracle が削除を断ったときです。まず 10 分待って、「すべて再作成」を 1 回だけやり直します（動いていた作成と、定期の回収が終わることがあります）。同じ理由で止まるときは、アプリケーション用の DB ユーザーで、次の順に 1 件ずつ処理します。**確かめられない項目があれば、削除せずに止めます。**
+
+1. 構築を止めたまま、残った構築を調べます。`graph_name` が `RAG_G_` と 16 進 20 文字で、`steps` に `CANDIDATE_RESERVED` があることを確認します。`state` が `RUNNING`・`CANCELLING` の構築は手で処理せず、終わるまで待ちます。`in_use` が 1 の構築は使用中です。片付けると、そのナレッジベースの Graph 検索を使えなくなります。
+
+```sql
+SELECT b.knowledge_base_id, b.build_id, b.state, b.graph_name,
+       (SELECT COUNT(*) FROM rag_kb_graph_heads h
+        WHERE h.knowledge_base_id = b.knowledge_base_id AND h.build_id = b.build_id) AS in_use,
+       (SELECT LISTAGG(e.step_code, ',') WITHIN GROUP (ORDER BY e.event_no)
+        FROM rag_kb_graph_build_events e
+        WHERE e.knowledge_base_id = b.knowledge_base_id AND e.build_id = b.build_id) AS steps
+FROM rag_kb_graph_builds b
+WHERE b.graph_name IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM rag_kb_graph_build_events e
+  WHERE e.knowledge_base_id = b.knowledge_base_id AND e.build_id = b.build_id
+    AND e.step_code = 'CANDIDATE_RECLAIMED');
+```
+
+   バックエンドのログの `rag_graph_delete_before_recreate_failed` に、止まった構築の `build_id` が出ます。この一覧のうち、その構築だけを処理します。
+
+2. その名前を含むオブジェクトの一覧を確認します。
+
+```sql
+SELECT object_name, object_type, created FROM user_objects WHERE INSTR(object_name, :graph_name) > 0;
+```
+
+3. Graph の状態を確認します。`does not exist` なら 5 へ進みます。
+
+```sql
+SELECT DBMS_AI_GRAPHRAG.GET_KNOWLEDGE_GRAPH_STATUS(kg_name => :graph_name) FROM dual;
+```
+
+4. プロパティ・グラフと Graph を削除し、3 と 2 の一覧で消えたことを確認します。状態が `CREATING` で、`create_knowledge_graph … is in progress` と断られたら、作成した DB のセッションがまだ残っています。終わるのを待つか、バックエンドを再起動してからやり直します。
+
+```sql
+DROP PROPERTY GRAPH IF EXISTS "<graph_name>_P";
+BEGIN DBMS_AI_GRAPHRAG.DROP_KNOWLEDGE_GRAPH(kg_name => :graph_name); END;
+/
+```
+
+5. 原文の写しの表（`<graph_name>_S`）が一覧に残っていれば、列が抽出用の原文（`CONTENT` を含む）であることを確認して `DROP TABLE "<graph_name>_S" PURGE` を実行します。ほかのオブジェクトが残る場合は、ここで止めます。
+6. 2 の一覧が 0 件になったら、回収済みと記録して、1 の一覧から消えたことを確認します。使用中だった構築は、公開の記録も消します。
+
+```sql
+DELETE FROM rag_kb_graph_heads WHERE knowledge_base_id = :kb AND build_id = :build;
+INSERT INTO rag_kb_graph_build_events
+  (knowledge_base_id, build_id, event_no, actor_uuid, step_code)
+SELECT :kb, :build, NVL(MAX(event_no), 0) + 1, 'graph-maintenance', 'CANDIDATE_RECLAIMED'
+FROM rag_kb_graph_build_events WHERE knowledge_base_id = :kb AND build_id = :build;
+COMMIT;
+```
+
+7. 「すべて再作成」をやり直します。
 
 ## Graph を検索する
 

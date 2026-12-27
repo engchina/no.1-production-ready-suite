@@ -6,8 +6,8 @@
 - **保存済みの Graph**: 変わらない。検索とチャットもそのまま使える。以前の Graph では「差分を反映」を使えないので、一度「Graph を再構築」を押す（全文書の抽出の料金がかかる）。次から差分だけを反映できる。
 - **API**: `POST /api/knowledge-bases/{id}/graph/builds` に `kind`（`full` / `diff`。既定 `full`）、構築履歴に `kind` と `diff`、`GET …/graph/overview` に `diff_blocked`・`failed_files`・`diff_unfinished` を足した。差分の反映の取り消しは 409 になる。
 - **DB**: 新しく構築した Graph 1 つにつき、スケジューラーのジョブ 2 つ（1 分間隔）・トリガー・キューが増える。Graph を削除するか再構築で置き換わると消える。
-- **権限**: 既定の DB の利用者（`PDB_DBA`）では追加の作業は無い。権限を絞った利用者で `CREATE JOB`・`CREATE TRIGGER` か `DBMS_AQ`・`DBMS_AQADM` の実行権限が足りないと、更新した後は「Graph を構築」「Graph を再構築」も始められず、画面に理由が出る。更新の前に [Graph の運用](../../graph-operations.md#データベースと権限を準備する)の手順 4 で付与する。今ある Graph の検索は続けられる。
-- **システムテーブルの全再作成**: 先に全 KB の Graph を消す。構築中か、消せない Graph があるときは、テーブルを残して止まり、画面に理由が出る。消せずに止まったときは、公開は先に外れているので Graph 検索は使えない。
+- **権限**: 既定の DB の利用者（`PDB_DBA`）では追加の作業は無い。権限を絞った利用者で `CREATE JOB`・`CREATE TRIGGER` が足りないと、更新した後は「Graph を構築」「Graph を再構築」も始められず、画面に理由が出る。Graph の作成に失敗したら、`DBMS_AQ`・`DBMS_AQADM` の実行権限も確かめる（[Graph の運用](../../graph-operations.md#データベースと権限を準備する)の手順 4）。今ある Graph の検索は続けられる。
+- **システムテーブルの全再作成**: 先に全 KB の Graph を消す。使っていない残りから消し、構築中か、消せない Graph があるときは、使用中の Graph とテーブルを残して止まる。画面に理由が出る。[片付ける手順](../../graph-operations.md#削除できない-graph-を片付ける)。
 
 ## 更新
 

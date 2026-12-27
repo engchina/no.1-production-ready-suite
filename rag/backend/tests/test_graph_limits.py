@@ -81,10 +81,6 @@ def test_empty_model_stops_builds(
             {"credentials": 1, "packages": 2, "property_graph": 1, "system_privileges": 1},
             ["MISSING_DML_MAINTENANCE_PRIVILEGE"],
         ),
-        (
-            {"credentials": 1, "packages": 2, "property_graph": 1, "queue_packages": 1},
-            ["MISSING_DML_MAINTENANCE_PRIVILEGE"],
-        ),
         (oracledb.DatabaseError("synthetic"), ["DATABASE_UNAVAILABLE"]),
     ],
 )
@@ -94,7 +90,7 @@ def test_credential_and_packages_are_checked_in_the_database(
     """権限の不足は、ほかの DB の問題と分ける（D-7199）。"""
     monkeypatch.setattr(limits, "policy", lambda *_: (1, config))
     if isinstance(row, dict):
-        row = {"system_privileges": 2, "queue_packages": 2} | row
+        row = {"system_privileges": 2} | row
     fetch = Mock(side_effect=[row])
     monkeypatch.setattr(limits, "_fetch_one", fetch)
     settings = get_settings().model_copy(update={"oci_genai_embedding_model": "synthetic"})

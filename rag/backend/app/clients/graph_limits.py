@@ -79,7 +79,8 @@ class Prerequisites(NamedTuple):
     credential: bool
     packages: bool
     property_graph: bool
-    # 差分を取り込む常駐のジョブ・トリガー・キュー（#7325）。
+    # 差分を取り込む常駐のジョブとトリガー（#7325）。キューの package（DBMS_AQ・DBMS_AQADM）は、
+    # 直接の付与が要るかを確かめられていないので、足りなくても止めない。
     dml_maintenance: bool
 
 
@@ -96,10 +97,8 @@ def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
           (SELECT COUNT(*) FROM session_privs
            WHERE privilege='CREATE PROPERTY GRAPH') AS property_graph,
           (SELECT COUNT(DISTINCT privilege) FROM session_privs
-           WHERE privilege IN ('CREATE JOB','CREATE TRIGGER')) AS system_privileges,
-          (SELECT COUNT(DISTINCT object_name) FROM all_objects
-           WHERE object_type='PACKAGE' AND owner='SYS'
-           AND object_name IN ('DBMS_AQ','DBMS_AQADM')) AS queue_packages FROM dual""",
+           WHERE privilege IN ('CREATE JOB','CREATE TRIGGER')) AS system_privileges
+          FROM dual""",
             {"credential": GRAPH_CREDENTIAL_NAME},
         )
     except oracledb.DatabaseError:
@@ -110,7 +109,7 @@ def prerequisites(conn: OracleConnectionProtocol) -> Prerequisites:
         bool(row["credentials"]),
         row["packages"] == 2,
         bool(row["property_graph"]),
-        row["system_privileges"] == 2 and row["queue_packages"] == 2,
+        row["system_privileges"] == 2,
     )
 
 

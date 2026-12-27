@@ -1,7 +1,7 @@
 """Graph 実機確認用。専用プロセスから asyncio.run(check(generation, embedding)) で実行する。
 
 全体の構築・差分の反映・一部の失敗・中断の続き・権限・回収・削除と、共有する関係の説明の
-作り直しを、続けて確かめる（D-7325）。
+作り直し、作成の途中で切れた候補が残るときの全再作成の削除を、続けて確かめる（D-7325）。
 モデル呼び出しが発生する。接続先とモデル設定は開発環境から渡し、`generation` の出力の上限は 600
 トークンにする（長い原文の抽出だけを失敗させるため）。
 業務表は列の形だけを読み、合成データを一時的な専用の表に格納する。
@@ -11,10 +11,14 @@ import asyncio
 import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, closing, contextmanager
+from threading import Thread
+from time import sleep
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
+
+from oracledb import DatabaseError
 
 from app.clients import (
     graph_authorized,
@@ -235,6 +239,21 @@ def _found(conn: Any, documents: frozenset[str] | None = None) -> graph_lookup.F
         reset_audit_request_context(context)
 
 
+def _status(conn: Any, name: str) -> str | None:
+    """Graph の `kg_status`。まだ無ければ None。"""
+    with conn.cursor() as cur:
+        try:
+            cur.execute(
+                """SELECT JSON_VALUE(DBMS_AI_GRAPHRAG.GET_KNOWLEDGE_GRAPH_STATUS(kg_name=>:1),
+                '$.kg_status') FROM dual""",
+                [name],
+            )
+        except DatabaseError as error:
+            assert "does not exist" in str(error)
+            return None
+        return str(cur.fetchone()[0])
+
+
 async def _yes() -> bool:
     return True
 
@@ -394,7 +413,7 @@ async def check(generation: Mapping[str, Any], embedding: Mapping[str, Any]) -> 
         assert_gone(name)
 
         # 同じ関係を述べる文書を外す。説明は残った原文だけから作り直し、終わるまで公開しない。
-        shared = ""
+        shared = stuck = ""
         try:
             data.remove("a")
             data.remove("b")
@@ -449,8 +468,58 @@ async def check(generation: Mapping[str, Any], embedding: Mapping[str, Any]) -> 
                     )
                     assert published and removed not in str(published)
                     assert removed not in str(_found(conn).relations)
+
+            # 作成の途中で DB の処理が切れると、Oracle の Graph は FAILED のまま残る。
+            check_lease = graph_candidate_cleanup.CandidateReservation.check_lease
+
+            def interrupt(reservation: graph_candidate_cleanup.CandidateReservation) -> None:
+                nonlocal stuck
+                stuck = reservation.name
+                check_lease(reservation)
+
+                def cancel(worker: Any = reservation._job.connection) -> None:
+                    with closing(OracleClient().open_dedicated_connection()) as watcher:
+                        while _status(watcher, stuck) != "CREATING":
+                            sleep(0.1)
+                    worker.cancel()
+
+                Thread(target=cancel).start()
+
+            with patch.object(
+                graph_candidate_cleanup.CandidateReservation, "check_lease", interrupt
+            ):
+                assert (await build("full")).state == "FAILED"
+            assert _status(conn, stuck) == "FAILED"
+            (target,) = graph_retention.pending(conn, None)
+            try:
+                graph_retention.retire(conn, target)
+                raise AssertionError
+            except graph_candidate_cleanup.CandidateUnconfirmed:
+                conn.rollback()
+
+            # 所有を確かめられない間は、公開中の Graph を残して止まる。
+            reserved = "UPDATE rag_kb_graph_build_events SET step_code=:1"
+            reserved += " WHERE build_id=:2 AND step_code=:3"
+            for step, previous in (
+                ("HIDDEN", "CANDIDATE_RESERVED"),
+                ("CANDIDATE_RESERVED", "HIDDEN"),
+            ):
+                with data.conn.cursor() as cur:
+                    cur.execute(
+                        reserved.replace("rag_", data.prefix), [step, target.build, previous]
+                    )
+                conn.commit()
+                if step == "HIDDEN":
+                    try:
+                        graph_delete.delete_all_graphs(conn, lambda: None)
+                        raise AssertionError
+                    except graph_delete.GraphsRemain as error:
+                        assert not error.unpublished
+                    assert _found(conn).relations and _status(conn, stuck) == "FAILED"
         finally:
             # システムテーブルの全再作成と同じ削除で片付ける。
             conn.rollback()
             graph_delete.delete_all_graphs(conn, lambda: None)
         assert_gone(shared)
+        assert_gone(stuck)
+        assert not data.rows("SELECT 1 FROM rag_kb_graph_nodes")

@@ -261,7 +261,8 @@ ADMIN で Deep Data Security を適用していた ADB では、先に ADMIN の
   - NL2SQL が SQL を生成・実行する業務データが別の schema にあるときは、その表・view の `SELECT` を付与します。コメント・アノテーション・ドメイン・
     DB 管理・CSV・合成データ・オントロジーの操作で他の schema を変えるときは、その表への `ALTER` / `INSERT` / `UPDATE` / `DELETE` などか、
     `COMMENT ANY TABLE`・`ALTER ANY TABLE`・`CREATE ANY DOMAIN`・`LOCK ANY TABLE` などの ANY 権限が要ります。
-  - RAG の Graph を使うとき: `EXECUTE ON DBMS_CLOUD`（資格証明の作成）・`EXECUTE ON DBMS_LOCK`・`EXECUTE ON DBMS_AQ`・`EXECUTE ON DBMS_AQADM` を足します。
+  - RAG の Graph を使うとき: `EXECUTE ON DBMS_CLOUD`（資格証明の作成）・`EXECUTE ON DBMS_LOCK` を足します。Graph の作成に失敗したら
+    `EXECUTE ON DBMS_AQ`・`EXECUTE ON DBMS_AQADM` も確かめます。
     `DB_DEVELOPER_ROLE` を使わない場合は `CREATE PROPERTY GRAPH`・`CREATE JOB`・`CREATE TRIGGER` も要ります
     （詳しくは [rag/docs/graph-operations.md](../rag/docs/graph-operations.md)「データベースと権限を準備する」）。
   - NL2SQL の機能ごとに使うとき: フィードバックのベクトルの再構築は `EXECUTE ON DBMS_LOCK`、Select AI は `EXECUTE ON DBMS_CLOUD_AI`・`EXECUTE ON DBMS_CLOUD`

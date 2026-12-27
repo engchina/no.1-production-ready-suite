@@ -483,7 +483,13 @@ _GRAPH_FAILURES = {
     ),
     "GRAPH_DELETE_INCOMPLETE": (
         "削除できない Graph があるため再作成を中止し、Graph 検索は使えなくなっています。"
-        "数分後に、もう一度「すべて再作成」を実行してください。"
+        "rag/docs/graph-operations.md の「削除できない Graph を片付ける」の後に、"
+        "再作成をやり直してください。"
+    ),
+    "GRAPH_DELETE_BLOCKED": (
+        "削除できない Graph があるため、使用中の Graph を残したまま再作成を中止しました。"
+        "rag/docs/graph-operations.md の「削除できない Graph を片付ける」の後に、"
+        "再作成をやり直してください。"
     ),
 }
 
@@ -1208,12 +1214,23 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             code = "GRAPH_BUILD_RUNNING"
             raise SystemSchemaError(code, _GRAPH_FAILURES[code], status_code=409) from exc
         except GraphsRemain as exc:
-            code = "GRAPH_DELETE_INCOMPLETE"
+            code = "GRAPH_DELETE_INCOMPLETE" if exc.unpublished else "GRAPH_DELETE_BLOCKED"
             raise SystemSchemaError(code, _GRAPH_FAILURES[code], status_code=409) from exc
 
     def _drop_managed_objects(self, connection: Any, owner: str) -> int:
         objects = self._load_objects(connection)
         dropped = 0
+        # Graph を消した後に新しい構築を受け付けさせない。受付の表を最初に消す（#7325）。
+        for table_name in sorted(
+            (name for name in MANAGED_TABLES if name.startswith("RAG_KB_GRAPH_")),
+            key=lambda name: name != "RAG_KB_GRAPH_BUILDS",
+        ):
+            if (table_name, "TABLE") in objects:
+                dropped += self._execute_drop(
+                    connection, f"DROP TABLE {table_name} CASCADE CONSTRAINTS PURGE"
+                )
+                self._heartbeat(connection, owner)
+        objects = self._load_objects(connection)
         retired_indexes = tuple(
             name for name, object_type in RETIRED_MANAGED_OBJECTS if object_type == "INDEX"
         )
