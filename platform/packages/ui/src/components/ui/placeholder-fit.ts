@@ -102,6 +102,7 @@ export function measurePlaceholderClip(element: HTMLInputElement | HTMLTextAreaE
 /**
  * 欄の placeholder の切れを見張る（TextField・SearchField・TextareaField が使う）。
  * 返す `ref` を欄に付け、`clipped` を `data-placeholder-clipped`、`title` を欄の `title` に渡す。
+ * `node` は欄の要素（高さの自動の調整が使う）。
  */
 export function usePlaceholderFit<T extends HTMLInputElement | HTMLTextAreaElement>(
   externalRef: Ref<T> | undefined,
@@ -144,5 +145,5 @@ export function usePlaceholderFit<T extends HTMLInputElement | HTMLTextAreaEleme
     };
   }, [node, placeholder]);
 
-  return { ref, clipped, title: title ?? (clipped ? placeholder : undefined) };
+  return { ref, node, clipped, title: title ?? (clipped ? placeholder : undefined) };
 }

@@ -297,17 +297,6 @@ function ExecutableNl2SqlWorkbench() {
   const schemaDetailRequests = useRef(new Set<string>());
   const suppressedRecommendationSignaturesRef = useRef(new Set<string>());
 
-  useLayoutEffect(() => {
-    const textarea = questionTextareaRef.current;
-    if (!textarea) return;
-    const minHeight = 144;
-    const maxHeight = 266;
-    textarea.style.height = "0px";
-    const contentHeight = textarea.scrollHeight;
-    textarea.style.height = `${Math.min(maxHeight, Math.max(minHeight, contentHeight))}px`;
-    textarea.style.overflowY = contentHeight > maxHeight ? "auto" : "hidden";
-  }, [question]);
-
   const profilesQuery = useProfileSummaries("");
   const profiles = useMemo(
     () => profilesQuery.data?.pages.flatMap((page) => page.items) ?? [],
@@ -1605,10 +1594,11 @@ function ExecutableNl2SqlWorkbench() {
                             setGuardrailBlocked(null);
                           }}
                           disabled={active}
-                          // 質問の入力欄は 3 製品で 3.5 行（#2008）。
-                          rows={3.5}
+                          // 最小の高さが 144px になる行数。この画面はチャットと違い、入力欄が主な内容なので 3.5 行より高い。
+                          rows={5.6264}
                           width="full"
                           resize="none"
+                          autoGrow
                           textareaClassName="max-h-[16.625rem]"
                           placeholder={t("nl2sql.question.placeholder")}
                         />

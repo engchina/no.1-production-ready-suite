@@ -4,7 +4,7 @@ version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-27
 ---
 
 # 共有 UI の部品の参照: 入力欄・選択欄
@@ -442,16 +442,18 @@ import { TextareaField } from "@production-ready/ui";
 | 決めたこと | 理由 |
 |---|---|
 | 枠線・角丸・地・フォーカス・disabled・read-only は `TextField` と同じ class（`fieldControlClass`）。上下の余白は `py-2`、行間は `leading-relaxed` | 1 行の入力欄と並べても同じ部品に見える。read-only は `bg-surface-sunken`（プレビュー）、disabled は `bg-surface-disabled`（`opacity` で薄めない） |
-| 既定 `rows={3}`（半端な値〔3.5 など〕は高さを行の高さ × 行数にする。#2008）・縦だけ伸ばせる（`resize-y`）。`resize="none"` で固定 | 横に伸ばすと列の幅を崩す。高さは `rows` か `textareaClassName`（`min-h-*`）で決める |
+| 既定 `rows={3}`（半端な値〔3.5 など〕は高さを行の高さ × 行数にする。#2008）・縦だけ伸ばせる（`resize-y`）。`resize="none"` で固定 | 横に伸ばすと列の幅を崩す。高さは `rows` で決める |
 | `monospace` は `--font-mono` の 12px | SQL・JSON・プロンプトの雛形を画面ごとに `font-mono text-xs` で書いていた |
 | `surface="code"` は暗いコードの面（`data-surface="code"`）・等幅で、read-only でもコードの地のまま | 生成した SQL などの読み取り専用の表示。`bg-surface-sunken` はコードの面で定義し直されず、明るい地に明るい文字になるため |
 | `showCount` は `maxLength` があれば「現在 / 上限」、無ければ「n 文字」。右下に `tabular-nums` で置き、補足と同じく `aria-describedby` で結ぶ（`aria-live` にしない） | 打鍵ごとに読み上げると入力の邪魔になる。欄に入ったときに上限と一緒に読める |
 | 必須は `required`（`aria-required` と「必須」のタグ）、エラーは `error`（`aria-invalid`・枠線の色・欄の直下の `FieldError`） | `TextField` と同じ（README §4「必須の表示」、UX 契約 messaging.md §3.2.1） |
 | 条件付きの必須は `requiredAnnouncedByControl={false}`（`aria-required` を付けず、`requiredLabel` のタグをラベルの一部として読ませる） | 「「違う」のとき必須」のように常に必須ではない欄で、条件を読み上げに残す（`FieldLabel` の同名の prop と同じ） |
-| 自動で高さを伸ばす機能は持たない | ブラウザの対応（`field-sizing: content`）がそろうまで、`rows` と `resize-y` で足りる |
+| `autoGrow` を渡した欄だけ、高さを入力の量に合わせる（#7299。既定は伸ばさない）。最小は `rows`、上限は `textareaClassName` の `max-h-*` で、超えたら欄の中でスクロールする。動きは付けない | 長い質問を、手で広げずに全体を見ながら書ける。使うのはチャットの入力欄（`ChatComposer`）と NL2SQL の SQL 生成の質問。設定の画面の欄は、打つたびに下の欄が動くと読みにくいので伸ばさない |
+| 高さは値が変わるたびに測る（`useTextareaAutoGrow`）。`field-sizing: content` は使わない | 質問テンプレートの挿入・送信の後の空・下書きの復元・日本語の変換中も同じに扱う。`field-sizing` は対応しないブラウザーがあり、2 つの計算を持つと高さがずれる |
+| `autoGrow` の欄のつまみ: 手で変えた高さは**欄が空になるまで**（送信など）保ち、空になったら自動に戻る。つまみは上限より大きくできる | 手で決めた高さを、続きを書いただけで戻さない。次の質問は最小の高さから書ける |
 
 - adherence の lint が製品の JSX の `<textarea>` を検出します（`design-system/restricted-syntax`）。例外は元の文書の表を再現して編集するグリッドのセルなど、`TextareaField` で表せない所だけで、理由を添えて `eslint-disable-next-line` で局所的に除外します。
-- 単体テストは `packages/ui/tests/textarea-field.test.tsx`、lint の規則は RAG の `src/design-system-adherence.test.ts`。
+- 単体テストは `packages/ui/tests/textarea-field.test.tsx` と `textarea-auto-grow.test.tsx`、lint の規則は RAG の `src/design-system-adherence.test.ts`。
 
 ---
 
