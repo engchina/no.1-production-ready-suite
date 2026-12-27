@@ -39,7 +39,7 @@ export function readDraft<T>(storage: DraftStorage, key: string, initial: T, now
     const raw = storage.getItem(key);
     if (!raw) return initial;
     const data = JSON.parse(raw);
-    if (typeof data.at !== "number" || data.at > now || now - data.at >= WORKSPACE_DRAFT_TTL_MS || !compatible(data.value, initial)) {
+    if (typeof data.at !== "number" || now - data.at >= WORKSPACE_DRAFT_TTL_MS || !compatible(data.value, initial)) {
       storage.removeItem(key);
       return initial;
     }
