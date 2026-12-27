@@ -400,6 +400,44 @@ async def test_cancel_stops_answer_and_marks_it_cancelled(
     assert detail["messages"][1]["status"] == "CANCELLED"
 
 
+async def test_deleting_the_conversation_stops_the_answer_and_its_stream(
+    fake: FakeChatOracle, gated: _Gate, service: ChatAnswerRunService, monkeypatch: MonkeyPatch
+) -> None:
+    """D-7300: 作成中に会話を削除すると、作成と配信を止め、続きの購読・停止・送信は 404。"""
+    await _post_stream_until_disconnect(
+        "/api/chat/conversations/conv-r/messages/stream",
+        {"content": "経費の上限は?", "client_message_id": CLIENT_MESSAGE_ID},
+        disconnect_when=lambda body: "event: start" in body,
+    )
+    await asyncio.wait_for(gated.started.wait(), timeout=5)
+    path = "/api/chat/conversations/conv-r"
+    async with _client() as client:
+        assert (await client.delete(path)).status_code == 200
+        assert gated.cancelled == [True]
+        assert not service.is_running(CLIENT_MESSAGE_ID)
+        replay = await client.get(f"{path}/messages/{CLIENT_MESSAGE_ID}/stream?after=0")
+        cancel = await client.post(f"{path}/messages/{CLIENT_MESSAGE_ID}/cancel")
+        sent = await client.post(f"{path}/messages/stream", json={"content": "続き"})
+    assert [item.status_code for item in (replay, cancel, sent)] == [404, 404, 404]
+
+
+async def test_question_is_404_when_the_conversation_is_deleted_while_preparing(
+    fake: FakeChatOracle, monkeypatch: MonkeyPatch
+) -> None:
+    """D-7300: 会話を確かめた後に削除されたら、質問を保存せず 404（500 にしない）。"""
+
+    async def deleted(message: StoredMessage) -> StoredMessage:
+        raise KeyError(message.conversation_id)
+
+    monkeypatch.setattr(fake, "append_message", deleted)
+    async with _client() as client:
+        sent = await client.post(
+            "/api/chat/conversations/conv-r/messages/stream", json={"content": "経費の上限は?"}
+        )
+    assert sent.status_code == 404
+    assert sent.json()["error_messages"] == ["会話が見つかりません。"]
+
+
 async def test_cancel_before_start_cancels_when_the_answer_starts(
     fake: FakeChatOracle, gated: _Gate, service: ChatAnswerRunService
 ) -> None:

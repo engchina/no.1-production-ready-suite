@@ -517,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 222
+    assert len(statements) == 223
     assert all(
         statement.startswith(
             (
@@ -534,6 +534,18 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
         )
         for statement in statements
     )
+
+
+def test_conversation_deleted_at_migration_only_adds_the_column() -> None:
+    """D-7300: 会話を削除した時刻の列を、無いときだけ足す（2 回当ててもよい）。"""
+    section = next(
+        item
+        for item in oracle_schema.oracle_schema_migration_sections()
+        if item.name == "20261227_7300_conversation_deleted_at"
+    )
+    assert "column_name = 'DELETED_AT'" in section.sql and "IF v_count = 0 THEN" in section.sql
+    assert "(deleted_at TIMESTAMP WITH TIME ZONE)" in section.sql
+    assert all(word not in section.sql for word in ("DROP ", "DELETE ", "UPDATE "))
 
 
 def test_document_scope_index_migration_only_creates_missing_index() -> None:
@@ -720,6 +732,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261226_7271_document_info_updated_at",
         "20261226_7236_chat_branches",
         "20261227_7274_personal_documents",
+        "20261227_7300_conversation_deleted_at",
     ]
 
 

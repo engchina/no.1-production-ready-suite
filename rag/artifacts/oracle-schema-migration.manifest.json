@@ -1100,10 +1100,17 @@
       "sha256": "d69e98affc0d1d42e9b2de24464f0f37b937ecd12355a6fe48734e18baf8abb1",
       "statement_count": 1,
       "table_name": "rag_documents"
+    },
+    {
+      "destructive": false,
+      "name": "20261227_7300_conversation_deleted_at",
+      "sha256": "39774909152972d84ea9f9d53228dabaced6636bd9a821e703dbd480cbed6ec3",
+      "statement_count": 1,
+      "table_name": "rag_conversations"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "69ca81584d1dc4bb9b5bd3b68b51b6c6044a49d192fb7d925f3b61c45c4adf32",
-  "statement_count": 222
+  "sha256": "2587087d0cc9bcf224e22058c5cbe25b318158db95d3b4b59ce74927ab76ff00",
+  "statement_count": 223
 }

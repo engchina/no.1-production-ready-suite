@@ -61,6 +61,9 @@ async def submit_feedback(
         and await oracle.get_search_answer_profile(request.search_answer_profile_id) is None
     ):
         raise HTTPException(status_code=404, detail="検索・回答プロファイルが見つかりません。")
+    if await oracle.chat_answer_deleted(request.trace_id):
+        # 削除した会話の回答は、メッセージ ID の無い送信でも評価できない（D-7300）。
+        raise HTTPException(status_code=404, detail="評価対象の回答が見つかりません。")
     record_owner = await oracle.answer_owner_for_feedback(request.trace_id)
     if record_owner is not None:
         _ensure_conversation_owner(record_owner.get("user_id_hash"))

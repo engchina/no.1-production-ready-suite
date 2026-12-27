@@ -404,6 +404,11 @@ class ChatAnswerRunService:
         with contextlib.suppress(asyncio.CancelledError, TimeoutError, Exception):
             await asyncio.wait_for(asyncio.shield(task), timeout=wait_seconds)
 
+    async def cancel_conversation(self, conversation_id: str) -> None:
+        """このプロセスで作成中の、会話のすべての回答を止める（会話の削除。D-7300）。"""
+        runs = [run for run in self._runs.values() if run.conversation_id == conversation_id]
+        await asyncio.gather(*(self.cancel(run) for run in runs))
+
     async def shutdown(self) -> None:
         """backend の停止で、このプロセスの作成を打ち切り、中断として保存する。"""
         self._stopping = True
