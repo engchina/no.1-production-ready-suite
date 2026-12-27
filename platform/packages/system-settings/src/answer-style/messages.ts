@@ -19,7 +19,7 @@ export const ANSWER_STYLE_MESSAGES = {
   save: "保存",
   saved: "保存しました。次の回答から反映します。",
   saveError: "回答の書き方を保存できませんでした。",
-  conflict: "ほかの操作で内容が変わったため、保存していません。",
+  conflict: "ほかの操作で内容が変わったため、プロファイルを保存していません。",
   reload: "最新の内容を読み込む",
   reloadTitle: "最新の内容を読み込みますか？",
   reloadDescription: "保存していない入力は破棄されます。",

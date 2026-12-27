@@ -89,7 +89,11 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
       if (enabled !== next.enabled) {
         next = await api.setEnabled(enabled);
         applied(next);
-        if ((textDirty || draft.auto) && next.text !== data!.text) throw CONFLICT;
+        // 本文の保存が失敗しても、スイッチは保存した値と比べる（オフに戻す操作を送り漏らさない）。
+        // 本文が変わっていたら、版は古いまま残して競合にする。
+        const changed = next.text !== data!.text;
+        setBase({ ...data!, enabled: next.enabled, version: changed ? data!.version : next.version });
+        if ((textDirty || draft.auto) && changed) throw CONFLICT;
       }
       if (draft.auto) next = await api.resumeAuto();
       else if (textDirty) next = await api.save({ text: text.trim(), version: next.version });

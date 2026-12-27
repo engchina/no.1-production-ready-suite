@@ -194,7 +194,7 @@ describe("AnswerStylePanel", () => {
     await render(<AnswerStylePanel api={api} />);
     await type("例を添える");
     await click(button("保存"));
-    expect(host.textContent).toContain("保存していません");
+    expect(host.textContent).toContain("プロファイルを保存していません");
     // 画面に戻って裏で読み直しても、編集を始めたときの版のまま送る（相手の内容を上書きしない）。
     api.get.mockResolvedValue(style({ enabled: true, text: "別の画面の内容", version: 2 }));
     await act(async () => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
@@ -218,7 +218,22 @@ it("スイッチと一緒に直している間に内容が変わっていたら�
   api.setEnabled.mockResolvedValue(style({ enabled: true, text: "別の画面の内容", version: 3 }));
   await click(button("保存"));
   expect(api.save).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("保存していません");
+  expect(host.textContent).toContain("プロファイルを保存していません");
+});
+
+it("オンにした後で本文の保存に失敗しても、オフに戻して保存できる", async () => {
+  const api = memoryApi(style({ text: "短く書く" }));
+  api.save.mockRejectedValueOnce(new Error("保存できません。"));
+  await render(<AnswerStylePanel api={api} />);
+  await click(toggle());
+  await type("例を添える");
+  await click(button("保存"));
+  expect(api.setEnabled.mock.calls).toEqual([[true]]);
+  await type("短く書く");
+  await click(toggle());
+  await click(button("保存"));
+  expect(api.setEnabled.mock.calls).toEqual([[true], [false]]);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
 });
 
 it("機能がオフになった後の保存は、競合と扱わずにサーバーの理由を出す", async () => {
