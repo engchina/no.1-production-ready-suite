@@ -23,6 +23,7 @@ import {
 import {
   ViewportPortal,
   useReactFlow,
+  useReactFlowStoreApi,
   useViewportStore,
   type Viewport,
   type Edge,
@@ -33,7 +34,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Button, fieldControlClassName, CollapsedListToggle, TabPanel, Tabs, useCollapsedList } from "@production-ready/ui";
-import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, useGraphReadableFit, type GraphEdgeHandleSelection, type GraphNodeDimensions } from "@production-ready/ui/graph";
+import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, type GraphEdgeHandleSelection, type GraphNodeDimensions, type GraphRect } from "@production-ready/ui/graph";
 import { useValuesChanged } from "@/lib/render-sync";
 
 import { t } from "@/lib/i18n";
@@ -359,7 +360,7 @@ function OntologyFlow({
   onViewModeChange,
 }: OntologyGraphCanvasProps) {
   const flow = useReactFlow();
-  const readableFit = useGraphReadableFit();
+  const { viewportStore } = useReactFlowStoreApi();
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
@@ -569,6 +570,17 @@ function OntologyFlow({
     }
     return { x: left, y: top, width: right - left, height: bottom - top };
   }, [flow]);
+  // 範囲合わせの動きの行き先。動きの間だけ持つ。利用者の操作などで止まると、行き先も捨てる。
+  const fitting = useRef<Viewport | null>(null);
+  const readableFit = useCallback((bounds: GraphRect, duration: number) => {
+    const { width, height } = viewportStore.getState();
+    if (!width || !height) return;
+    const target = graphReadableViewport({ bounds, frame: { width, height } });
+    fitting.current = target;
+    void flow.setViewport(target, { duration }).then(() => {
+      if (fitting.current === target) fitting.current = null;
+    });
+  }, [flow, viewportStore]);
   const fitAll = useCallback((duration = 0, overview = false) => {
     const canvas = canvasRef.current;
     const visibleNodes = flow.getNodes();
@@ -576,7 +588,7 @@ function OntologyFlow({
     const area = boundsWithLaneLabels(canvas, visibleNodes);
     const frame = canvas.querySelector(".react-flow")?.getBoundingClientRect();
     if (!overview || !frame) {
-      readableFit({ bounds: area, padding: 24, duration });
+      readableFit(area, duration);
       return;
     }
     // 明示的な全体表示だけは、読める縮尺よりも図の収まりを優先する。
@@ -713,7 +725,7 @@ function OntologyFlow({
         // 段の見出しも、読める縮尺で横に収まるときは含める。収まらない幅では、強調したノードを優先する（#7163）。
         const area = boundsWithLaneLabels(canvas, highlightTargets, new Set(highlightTargets.map((id) => laneByNodeIdRef.current.get(id))));
         const fits = area.width * GRAPH_READABLE_MIN_ZOOM <= canvas.clientWidth - 48;
-        readableFit({ ...(fits ? { bounds: area } : { nodes: highlightTargets }), padding: 24, duration });
+        readableFit(fits ? area : flow.getNodesBounds(highlightTargets), duration);
       } else {
         fitAll(duration);
       }
@@ -757,7 +769,8 @@ function OntologyFlow({
     const observer = new ResizeObserver(() => {
       const size = measure();
       if (previous?.width && previous.height && size.width && size.height) {
-        const view = flow.getViewport();
+        // 範囲合わせの途中なら行き先から直す。途中の位置から直すと、動きが止まり、ノードが操作の列の下に残る（#7315）。
+        const view = fitting.current ?? flow.getViewport();
         if (size.workspace && size.workspace === previous.workspace && size.width !== previous.width) {
           const moving = centering.current;
           if (moving && performance.now() < moving.until) {

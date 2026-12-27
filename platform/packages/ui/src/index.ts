@@ -735,6 +735,7 @@ export {
 
 // --- data ---
 export {
+  STATUS_COLUMN_WRAP_CLASS,
   DEFAULT_ROADMAP_LABEL,
   RoadmapBadge,
   StatusBadge,
