@@ -14,6 +14,10 @@ from dataclasses import dataclass
 WITHHELD_SOURCE = "（権限の無い根拠）"
 _EXTENSION = r"\.[A-Za-z][A-Za-z0-9]{1,4}"
 _FILE_EXTENSION = re.compile(rf"{_EXTENSION}(?![A-Za-z0-9])")
+# 資料のファイルの名前だけ（スキーマ名の付いた表「APP.ITEMS」は含めない）。
+_DOCUMENT_FILE = re.compile(
+    r"\.(?:pdf|docx?|xls[xm]?|pptx?|md|txt|html?|csv|json|xml)(?![A-Za-z0-9])", re.IGNORECASE
+)
 _QUOTED = re.compile(r"「[^」\0]*」|（[^）\0]*）|\([^)\0]*\)")
 _SEPARATOR = re.compile(r"[、，,・;；/／]")
 # 区切りの間が場所だけ（「p.3、5」「第 2 章、第 3 章」）。
@@ -59,12 +63,12 @@ class SourceNames:
         readable = self.readable | _stems(self.readable)
         hidden = (self.hidden | _stems(self.hidden)) - readable
         rest = self._replace(line, readable, readable | hidden, "\0")
-        if self._replace(rest, hidden, hidden, "") != rest or _FILE_EXTENSION.search(rest):
-            return False
         if not self.hidden:
             # 会話の資料を全部見られる人には、データの表の名前などを書いた行を残す。
-            return True
-        parts = _SEPARATOR.split(_QUOTED.sub(" ", rest))
+            return not _DOCUMENT_FILE.search(rest)
+        if self._replace(rest, hidden, hidden, "") != rest or _FILE_EXTENSION.search(rest):
+            return False
+        parts = _SEPARATOR.split(re.sub(r"[「」（）()]", " ", _QUOTED.sub(" ", rest)))
         return "\0" in rest and all("\0" in part or _PLACE.fullmatch(part) for part in parts)
 
 

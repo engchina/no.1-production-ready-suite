@@ -28,6 +28,9 @@ def test_hidden_name_inside_a_readable_name_is_not_masked() -> None:
         ("根拠：新規程.pdf p.3、手引き.pdf 第 2 章、第 3 章", True),
         ("根拠：新規程 p.3", True),
         ("根拠：「新規程.pdf」 p.3", True),
+        ("（出典：新規程.pdf、p.3）", True),
+        ("出典：「新規程.pdf、第 2 章」", True),
+        ("根拠：（新規程.pdf、知らない資料）", False),
         ("根拠：規程.pdf p.3", False),
         ("根拠：旧手順書 p.3、手引き.pdf p.1", False),
         ("根拠：新規程.pdf p.3・規程.pdf p.1", False),
@@ -44,6 +47,7 @@ def test_line_without_evidence_is_kept_only_for_readable_names(line: str, readab
 def test_reader_of_every_document_keeps_other_sources(names: list[str]) -> None:
     sources = SourceNames.of(names, names)
     assert sources.cites_only_readable("出典：受注の表")
+    assert sources.cites_only_readable("出典：APP.ITEMS")
     assert not sources.cites_only_readable("出典：知らない資料.pdf")
 
 
