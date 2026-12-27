@@ -155,6 +155,38 @@ def test_sources_without_permission_are_only_counted(fake: FakeChatOracle) -> No
     assert row["参照元"] == ("[2] 合成 B.pdf 第 1 章 > 旅費 · p.5\n権限の無い根拠 1 件")
 
 
+def test_uncited_evidence_is_not_a_source(fake: FakeChatOracle) -> None:
+    """どの資料も引用していない回答は、渡しただけの資料を参照元にしない。"""
+    answer = fake.messages["conv-x"][1]
+    answer.content = "資料からは確認できませんでした。"
+    answer.citations = [_citation(item, 1, cited=False, lines=[]) for item in ("A", "B")]
+    [row] = _rows(f"{PATH}/export", message_id="q1")
+    assert not row.get("参照元") and "注意: " not in row["回答"]
+    # 引用したかを記録していない古い回答は、画面と同じく区別できないので全件を書く。
+    for citation in answer.citations:
+        del citation["metadata"]["evidence_model_used"]
+    [row] = _rows(f"{PATH}/export", message_id="q1")
+    assert len(row["参照元"].split("\n")) == 2
+
+
+def test_sources_cited_only_as_a_group_are_kept(fake: FakeChatOracle) -> None:
+    """まとまり（親）だけを引用した資料も参照元。直接の引用がある資料の、ほかの箇所は足さない。"""
+    answer = fake.messages["conv-x"][1]
+    answer.citations = [
+        _citation("A", 3, cited=True, lines=[1]),
+        _citation("A", 4, cited=False, lines=[]),
+        _citation("B", 5, cited=False, lines=[]),
+        _citation("C", 9, cited=False, lines=[]),
+    ]
+    for citation in answer.citations[1:3]:
+        citation["metadata"]["evidence_parent_used"] = True
+    [row] = _rows(f"{PATH}/export", message_id="q1")
+    assert row["参照元"].split("\n") == [
+        "[1] 合成 A.pdf 第 1 章 > 旅費 · p.3",
+        "合成 B.pdf 第 1 章 > 旅費 · p.5",
+    ]
+
+
 def test_answer_without_citations_has_the_warning_instead_of_sources(
     fake: FakeChatOracle,
 ) -> None:

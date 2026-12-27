@@ -113,8 +113,8 @@ class _FakeCursor:
         if self.db.fail_reads:
             raise RuntimeError("ORA-03113")
         self.db.selects.append(dict(binds))
-        # 1 件（`:trace_id`）か、まとめて読む trace（`:trace_id_0` …）。
-        trace_ids = {value for name, value in binds.items() if name.startswith("trace_id")}
+        # 1 件（`:trace_id`）か、まとめて読む trace（`:trace_ids`。JSON の配列）。
+        trace_ids = json.loads(binds["trace_ids"]) if "trace_ids" in binds else [binds["trace_id"]]
         rows = [
             row
             for row in self.db.rows.values()
@@ -138,16 +138,8 @@ class _FakeCursor:
         if "INSTR(ATTRIBUTES_JSON" in sql:
             rows = [row for row in rows if "gen_ai.request.model" in (row["attributes_json"] or "")]
         rows.sort(key=lambda row: (row["started_at"], row["span_id"]))
-        # 実物と同じく、`FETCH FIRST` を通さない `IS JSON` の列は dict で返す。
-        as_json = "FETCH FIRST" not in sql
         self._result = [
-            tuple(
-                json.loads(row[column])
-                if as_json and column.endswith("_json") and row[column]
-                else _aware(row[column])
-                for column in _COLUMNS
-            )
-            for row in rows[: binds.get("limit")]
+            tuple(_aware(row[column]) for column in _COLUMNS) for row in rows[: binds.get("limit")]
         ]
 
     def fetchall(self) -> list[tuple[Any, ...]]:
