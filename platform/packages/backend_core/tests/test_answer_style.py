@@ -77,3 +77,16 @@ def test_the_thinking_is_not_recorded_only_when_the_profile_was_sent(
     output = span.display.details.call.output
     assert output and "合成の回答" in output.text
     assert (PROFILE in output.text) is (profile == "")
+
+
+@pytest.mark.parametrize("key", [("組", 1), "循環"])
+def test_a_request_that_is_not_json_does_not_stop_the_call(key: object) -> None:
+    request: dict[object, object] = {key: "合成の入力"}
+    if key == "循環":
+        request[key] = request
+    with call_content_policy(lambda: True), observed_span("gen_ai.chat") as span:
+        span.set_call_input(request)
+        span.set_call_output(_RESPONSES[0])
+    assert span.display and span.display.details and span.display.details.call
+    output = span.display.details.call.output
+    assert output and "合成の回答" in output.text and PROFILE not in output.text

@@ -41,7 +41,10 @@ def answer_style_step(profile: str) -> str:
 
 def has_answer_style(request: object) -> bool:
     """モデルへの要求に、プロファイルを渡しているか（返された思考を記録しない判定に使う）。"""
-    return f"<{_TAG}>" in json.dumps(request, ensure_ascii=False, default=str)
+    try:
+        return f"<{_TAG}>" in json.dumps(request, ensure_ascii=False, default=str)
+    except Exception:  # 記録のための判定で、呼び出しを止めない。分からなければ思考を残さない
+        return True
 
 
 def hide_answer_style(text: str) -> str:

@@ -135,7 +135,7 @@ class AnswerStyleUpdater:
         if claimed is None or claimed.questions_after() != after:
             return False
         text = self._summarize(claimed.text, questions[-MAX_QUESTIONS:])
-        # 作る間に本人が直した・消した・オフにしたら、version が変わっていて保存しない。
+        # 作る間に本人が直した・消した、本人か管理者がオフにしたときは、保存しない。
         return store.finish_update(
             user_uuid,
             text,

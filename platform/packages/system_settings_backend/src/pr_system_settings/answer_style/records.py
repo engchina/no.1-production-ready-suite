@@ -90,7 +90,7 @@ class AnswerStyle:
 
 class AnswerStyleStore(Protocol):
     def feature_enabled(self) -> bool: ...
-    def set_feature_enabled(self, enabled: bool) -> None: ...
+    def set_feature_enabled(self, enabled: bool, now: datetime) -> None: ...
     def get(self, user_uuid: str) -> AnswerStyle: ...
     def active_text(self, user_uuid: str) -> str: ...
     def set_enabled(self, user_uuid: str, enabled: bool, now: datetime) -> None: ...
@@ -123,8 +123,14 @@ class InMemoryAnswerStyleStore:
     def feature_enabled(self) -> bool:
         return self._feature
 
-    def set_feature_enabled(self, enabled: bool) -> None:
-        self._feature = enabled
+    def set_feature_enabled(self, enabled: bool, now: datetime) -> None:
+        with self._lock:
+            if enabled and not self._feature:
+                self._rows = {
+                    user: replace(row, collect_from=now) if row.enabled else row
+                    for user, row in self._rows.items()
+                }
+            self._feature = enabled
 
     def get(self, user_uuid: str) -> AnswerStyle:
         with self._lock:
@@ -198,7 +204,9 @@ class InMemoryAnswerStyleStore:
     ) -> bool:
         with self._lock:
             row = self._rows.get(user_uuid)
-            if row is None or row.version != expected_version or not row.enabled or row.edited:
+            if not self._feature or row is None or not row.enabled or row.edited:
+                return False
+            if row.version != expected_version:
                 return False
             self._change(user_uuid, text=text, read_at=read_at, updated_at=now)
             return True
@@ -248,15 +256,19 @@ class OracleAnswerStyleStore:
                 retryable=True,
             ) from exc
 
+    @staticmethod
+    def _execute(cursor: Any, sql: str, binds: dict[str, Any]) -> bool:
+        # driver の既定は小数秒を落とし、オンにする直前の質問まで材料に入りうる。
+        times = [name for name, value in binds.items() if isinstance(value, datetime)]
+        if times:
+            timestamp = importlib.import_module("oracledb").DB_TYPE_TIMESTAMP
+            cursor.setinputsizes(**dict.fromkeys(times, timestamp))
+        cursor.execute(sql, binds)
+        return bool(cursor.rowcount)
+
     def _write(self, sql: str, binds: dict[str, Any]) -> bool:
         with self._cursor(commit=True) as cursor:
-            # driver の既定は小数秒を落とし、オンにする直前の質問まで材料に入りうる。
-            times = [name for name, value in binds.items() if isinstance(value, datetime)]
-            if times:
-                timestamp = importlib.import_module("oracledb").DB_TYPE_TIMESTAMP
-                cursor.setinputsizes(**dict.fromkeys(times, timestamp))
-            cursor.execute(sql, binds)
-            return bool(cursor.rowcount)
+            return self._execute(cursor, sql, binds)
 
     def feature_enabled(self) -> bool:
         with self._cursor() as cursor:
@@ -264,15 +276,25 @@ class OracleAnswerStyleStore:
             row = cursor.fetchone()
         return bool(row and row[0])
 
-    def set_feature_enabled(self, enabled: bool) -> None:
-        self._write(
-            """MERGE INTO PLATFORM_ANSWER_STYLE_SETTINGS target
-            USING (SELECT 1 AS ID FROM DUAL) source ON (target.ID = source.ID)
-            WHEN MATCHED THEN UPDATE SET ENABLED = :enabled,
-              UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
-            WHEN NOT MATCHED THEN INSERT (ID, ENABLED) VALUES (1, :enabled)""",
-            {"enabled": int(enabled)},
-        )
+    def set_feature_enabled(self, enabled: bool, now: datetime) -> None:
+        with self._cursor(commit=True) as cursor:
+            changed = self._execute(
+                cursor,
+                """MERGE INTO PLATFORM_ANSWER_STYLE_SETTINGS target
+                USING (SELECT 1 AS ID FROM DUAL) source ON (target.ID = source.ID)
+                WHEN MATCHED THEN UPDATE SET ENABLED = :enabled,
+                  UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                  WHERE target.ENABLED <> :enabled
+                WHEN NOT MATCHED THEN INSERT (ID, ENABLED) VALUES (1, :enabled)""",
+                {"enabled": int(enabled)},
+            )
+            if enabled and changed:
+                # オフの間の質問を材料にしない。版は変えない（本人が編集中の内容を競合にしない）。
+                self._execute(
+                    cursor,
+                    "UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = :now WHERE ENABLED = 1",
+                    {"now": _naive(now)},
+                )
 
     def get(self, user_uuid: str) -> AnswerStyle:
         with self._cursor() as cursor:
@@ -386,7 +408,9 @@ class OracleAnswerStyleStore:
             "UPDATE PLATFORM_ANSWER_STYLES SET PROFILE_TEXT = :text, READ_AT = :read_at, "
             "PROFILE_UPDATED_AT = :now, VERSION_NO = VERSION_NO + 1 "
             "WHERE USER_UUID = :user_uuid AND VERSION_NO = :expected_version "
-            "AND ENABLED = 1 AND EDITED = 0",
+            "AND ENABLED = 1 AND EDITED = 0 "
+            "AND EXISTS (SELECT 1 FROM PLATFORM_ANSWER_STYLE_SETTINGS "
+            "WHERE ID = 1 AND ENABLED = 1)",
             {
                 "user_uuid": user_uuid,
                 "text": text or None,

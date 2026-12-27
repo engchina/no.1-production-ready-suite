@@ -78,8 +78,8 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     store.set_enabled(user, True, now)
     assert store.active_text(user) == ""
     assert store.claim_update(user, now) is None  # 機能がオフ
-    store.set_feature_enabled(True)
-    store.set_feature_enabled(True)
+    store.set_feature_enabled(True, now)
+    store.set_feature_enabled(True, now)
     assert store.feature_enabled()
     first = store.get(user)
     assert (first.enabled, first.collect_from, first.version) == (True, now, 1)
@@ -118,9 +118,34 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     assert store.get(user) == AnswerStyle()
 
 
+def test_the_feature_switch_decides_the_material_and_the_running_update(
+    store: OracleAnswerStyleStore,
+) -> None:
+    user, off_user = str(uuid4()), str(uuid4())
+    now = datetime(2026, 12, 27, 1, 2, 3, 456789, tzinfo=UTC)
+    store.set_feature_enabled(True, now)
+    for name in (user, off_user):
+        store.set_enabled(name, True, now)
+    store.set_enabled(off_user, False, now)
+    claimed = store.claim_update(user, now)
+    assert claimed is not None
+    # まとめている間に管理者がオフにしたら、保存しない。
+    off, on = now + timedelta(hours=1), now + timedelta(hours=2)
+    store.set_feature_enabled(False, off)
+    assert not store.finish_update(
+        user, "古い", read_at=now, expected_version=claimed.version, now=off
+    )
+    assert store.get(user).text == ""
+    # オンに戻した時刻より前の質問は使わない。すでにオンなら動かさない。
+    store.set_feature_enabled(True, on)
+    store.set_feature_enabled(True, on + timedelta(hours=1))
+    assert store.get(user).questions_after() == on
+    assert store.get(off_user).collect_from == now
+
+
 def test_only_one_of_the_concurrent_claims_wins(store: OracleAnswerStyleStore) -> None:
     user, now = str(uuid4()), datetime.now(UTC)
-    store.set_feature_enabled(True)
+    store.set_feature_enabled(True, now)
     store.set_enabled(user, True, now)
     with ThreadPoolExecutor(4) as pool:
         claims = list(pool.map(lambda _: store.claim_update(user, now), range(4)))

@@ -156,7 +156,7 @@ def build_answer_style_router(
         payload: AnswerStyleEnabledUpdate, request: Request
     ) -> ApiResponse[AnswerStyleSettingsData]:
         require_system_admin(request)
-        get_service().answer_style.store.set_feature_enabled(payload.enabled)
+        get_service().answer_style.store.set_feature_enabled(payload.enabled, datetime.now(UTC))
         return ApiResponse(data=AnswerStyleSettingsData(enabled=payload.enabled))
 
     return router

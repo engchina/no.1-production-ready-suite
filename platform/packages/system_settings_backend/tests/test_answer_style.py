@@ -80,7 +80,7 @@ class _Api:
         return response.status_code, response.json().get("data"), response.json().get("code")
 
     def turn_on(self, user: str) -> Any:
-        self.store.set_feature_enabled(True)
+        self.store.set_feature_enabled(True, NOW)
         return self.call(user, "PUT", "/account/answer-style/enabled", {"enabled": True})[1]
 
 
@@ -148,7 +148,7 @@ def test_the_answer_uses_it_only_while_both_are_on(api: _Api) -> None:
     api.store.set_enabled("a", False, NOW)
     assert provider.current("a") == ""
     api.store.set_enabled("a", True, NOW)
-    api.store.set_feature_enabled(False)
+    api.store.set_feature_enabled(False, NOW)
     assert provider.current("a") == ""
 
 
@@ -193,7 +193,7 @@ class _Worker:
 @pytest.fixture
 def store() -> InMemoryAnswerStyleStore:
     value = InMemoryAnswerStyleStore()
-    value.set_feature_enabled(True)
+    value.set_feature_enabled(True, NOW)
     value.set_enabled("a", True, NOW)
     return value
 
@@ -231,7 +231,7 @@ def test_no_update_and_no_reading_while_it_is_off(
     worker = _Worker(store)
     worker.ask(10, NOW)
     if off == "feature":
-        store.set_feature_enabled(False)
+        store.set_feature_enabled(False, NOW)
     elif off == "user":
         store.set_enabled("a", False, NOW)
     else:
@@ -241,7 +241,26 @@ def test_no_update_and_no_reading_while_it_is_off(
     assert not worker.calls and store.get("a") == before
 
 
-@pytest.mark.parametrize("action", ["edit", "clear", "off"])
+def test_questions_asked_while_the_feature_was_off_are_not_used(
+    store: InMemoryAnswerStyleStore,
+) -> None:
+    worker = _Worker(store)
+    off, on = NOW + timedelta(hours=1), NOW + timedelta(hours=2)
+    store.set_feature_enabled(False, off)
+    worker.ask(MIN_NEW_QUESTIONS, off)
+    store.set_enabled("b", True, NOW)
+    store.set_enabled("b", False, NOW)
+    store.set_feature_enabled(True, on)
+    assert not worker.updater.update("a", now=on + timedelta(hours=1)) and not worker.calls
+    assert store.get("b").collect_from == NOW  # 本人がオフの行は、本人がオンにしたときに決める
+    # すでにオンのときの保存では、始まりを動かさない。
+    worker.ask(MIN_NEW_QUESTIONS, on)
+    store.set_feature_enabled(True, on + timedelta(hours=1))
+    assert worker.updater.update("a", now=on + timedelta(hours=1))
+    assert len(worker.calls[0][1]["new_questions"]) == MIN_NEW_QUESTIONS
+
+
+@pytest.mark.parametrize("action", ["edit", "clear", "off", "feature_off"])
 def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, action: str) -> None:
     worker = _Worker(store)
     worker.ask(10, NOW)
@@ -251,8 +270,10 @@ def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, ac
             store.save_edited("a", "本人の文", expected_version=store.get("a").version, now=NOW)
         elif action == "clear":
             store.clear("a", NOW + timedelta(hours=1))
-        else:
+        elif action == "off":
             store.set_enabled("a", False, NOW)
+        else:
+            store.set_feature_enabled(False, NOW)
 
     worker.during = act
     assert not worker.updater.update("a", now=NOW + timedelta(hours=1))
@@ -419,6 +440,25 @@ def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(error: st
     assert committed == [len(cursor.calls)]
 
 
+@pytest.mark.parametrize(("enabled", "changed"), [(True, 1), (True, 0), (False, 1)])
+def test_turning_the_feature_on_moves_the_start_in_the_same_transaction(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, changed: int
+) -> None:
+    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP="timestamp"))
+    cursor, committed = _Cursor(rowcount=changed), list[int]()
+
+    @contextmanager
+    def connect() -> Iterator[Any]:
+        yield SimpleNamespace(
+            cursor=lambda: cursor, commit=lambda: committed.append(len(cursor.calls))
+        )
+
+    OracleAnswerStyleStore(connect).set_feature_enabled(enabled, NOW)
+    moved = enabled and bool(changed)
+    assert committed == [1 + moved]
+    assert ("COLLECT_FROM = :now WHERE ENABLED = 1" in cursor.calls[-1][0]) is moved
+
+
 def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP="timestamp"))
     cursor = _Cursor()
@@ -439,7 +479,11 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
     for condition in ("ENABLED = 1", "EDITED = 0", "ATTEMPTED_AT <= :attempted_before"):
         assert condition in claim
     finish = cursor.calls[7][0]
-    for condition in ("ENABLED = 1", "EDITED = 0", "VERSION_NO = :expected_version"):
+    for condition in (
+        "WHERE ID = 1 AND ENABLED = 1",
+        "EDITED = 0",
+        "VERSION_NO = :expected_version",
+    ):
         assert condition in finish
     # 日時は小数秒を落とさない型で渡す（set_enabled・save_edited・clear・claim・finish）。
     assert [set(sizes) for sizes in cursor.sizes] == [

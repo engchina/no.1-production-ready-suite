@@ -51,7 +51,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryAnswerStyleStore:
 
 def _turn_on(store: InMemoryAnswerStyleStore, user_uuid: str, text: str = PROFILE) -> None:
     now = datetime.now(UTC)
-    store.set_feature_enabled(True)
+    store.set_feature_enabled(True, now)
     store.set_enabled(user_uuid, True, now)
     if text:
         assert store.save_edited(user_uuid, text, expected_version=1, now=now)
