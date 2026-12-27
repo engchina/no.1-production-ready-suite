@@ -195,12 +195,14 @@ def same_name_notes(arguments: dict[str, Any], run: Any) -> dict[str, str] | Non
 
 
 def _check_thread_scope(files: list[RegisteredFile], run: Any) -> None:
-    """承認を待つ間に、利用者が会話で外した資料を渡さない。"""
+    """承認を待つ間に、利用者が会話で外した資料を渡さない（この Run の分岐の除外を見る。#7236）。"""
     from app.features.agent.runtime import runtime_repository
 
     if run.thread_id is None:
         return
-    thread = runtime_repository.get_thread(run.thread_id, user_uuid=None, all_users=True)
+    thread = runtime_repository.get_thread(
+        run.thread_id, user_uuid=None, all_users=True, run_id=run.id
+    )
     excluded = {item.document_id for item in thread.excluded_documents}
     if any(excluded & {item.document_id, item.read_document_id} for item in files):
         raise _error(FILE_SCOPE_BLOCKED_MESSAGE)

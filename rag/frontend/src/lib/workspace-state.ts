@@ -36,6 +36,7 @@ export type WorkspaceField =
   | "chat.composer"
   // 選んで、まだ質問と一緒に保存されていない回答のモデル（#7234）
   | "chat.modelChoice"
+  | "chat.questionEdit"
   | "chat.conversationsPage"
   | "chat.historyOpen"
   | "chat.faqChoice"

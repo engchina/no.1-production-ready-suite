@@ -107,7 +107,7 @@ describe("ChatLayout", () => {
     expect(log.textContent).toBe("質問と回答");
     expect(section.querySelector('[data-testid="chat-composer-region"] textarea')).not.toBeNull();
     // lg 未満は高さを制限して、長い会話でページを伸ばさない。
-    expect(section.className).toContain("h-[70dvh]");
+    expect(section.className).toContain("min-h-[max(28rem,70dvh)]");
   });
 
   it("期間の補足: lg 以上は見出しの行、lg 未満はシートの本文の先頭に出し、パネルの説明にする（#2340）", () => {
@@ -222,15 +222,14 @@ describe("ChatLayout", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("embedded: スクロールするページの中では、どの幅でも全体の高さを 70dvh に固定する（#2515）", () => {
+  it("embedded: スクロールするページの中では、lg 以上も全体の高さを 70dvh に固定する（#2515）", () => {
     act(() => root.render(<Harness embedded />));
     const layout = $("[data-chat-layout]")!;
     expect(layout.hasAttribute("data-chat-layout-embedded")).toBe(true);
-    expect(layout.className).toContain("h-[70dvh]");
+    expect(layout.className).toContain("lg:h-[70dvh]");
     expect(layout.className).not.toContain("lg:flex-1");
-    // 会話の領域は全体の高さの中で伸び、lg 以上で高さを外さない。
-    const section = $('section[aria-label="チャット"]')!;
-    expect(section.className).not.toContain("lg:h-auto");
+    // lg 未満はチャットの画面と同じ高さ（入力欄が高いときだけ伸びる。#7236）。
+    expect($('section[aria-label="チャット"]')!.className).toContain("min-h-[max(28rem,70dvh)]");
   });
 
   it("「新しい会話」は上端の行の右端の 1 か所", () => {

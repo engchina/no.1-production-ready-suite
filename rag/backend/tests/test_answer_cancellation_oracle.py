@@ -299,6 +299,8 @@ async def test_cancelling_one_turn_does_not_block_next_question(turn: Turn) -> N
             role="USER",
             content="次の質問",
             created_at=datetime.now(UTC),
+            # 製品と同じく親を書く。時刻は秒までで、同じ秒の質問の順は決まらない（#7236）。
+            parent_message_id=turn.question,
         )
     )
     current = await another.append()

@@ -168,7 +168,7 @@ test("会話の内容の読み込み中は会話の形の Skeleton と経過時�
   // 再読込で開いている会話を読み込む間（応答を止め、その後は一時的な失敗を返す）。
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route(`**/api/threads/${THREAD_ID}`, async (route) => {
+  await page.route(`**/api/threads/${THREAD_ID}*`, async (route) => {
     await released;
     await route.fulfill({ status: 500, json: { detail: "会話を取得できません。" } });
   });

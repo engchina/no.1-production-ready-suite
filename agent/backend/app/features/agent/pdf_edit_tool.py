@@ -287,7 +287,9 @@ def _load_sources(run: Any, ids: Sequence[str]) -> tuple[list[str], list[bytes],
     from app.features.agent.runtime import runtime_repository
 
     created = _created_pdfs(run.id)
-    toolset = thread_attachment_toolset(run.thread_id)
+    toolset = thread_attachment_toolset(
+        run.thread_id, only=runtime_repository.thread_attachment_ids(run.id)
+    )
     names: list[str] = []
     data: list[bytes] = []
     own: list[str] = []

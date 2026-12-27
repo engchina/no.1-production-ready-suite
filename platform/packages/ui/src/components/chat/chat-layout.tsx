@@ -84,7 +84,7 @@ export interface ChatLayoutProps {
   /** 入力欄の領域の中身（設定の行・入力欄と送信・通知）。 */
   composer: ReactNode;
   /**
-   * スクロールするページの中に置く（例: 業務 Agent の編集画面の「試す」。#2515）。どの幅でも高さを 70dvh（最小 28rem）に
+   * スクロールするページの中に置く（例: 業務 Agent の編集画面の「試す」。#2515）。lg 以上も高さを 70dvh（最小 28rem）に
    * 固定し、残りの高さに伸ばさない。既定はチャットの画面の全体を占める形。
    */
   embedded?: boolean;
@@ -99,8 +99,8 @@ export interface ChatLayoutProps {
  * - 会話の履歴: lg 以上は会話の左に `<aside>`（開くと 20rem の列、閉じている間も描いて `aria-controls` の先を保つ）、
  *   lg 未満はモーダルの `SideSheet`（会話を選ぶ・Escape・scrim・閉じるボタンで閉じ、開閉ボタンへフォーカスを戻す）。
  * - 会話の領域: 上端の行（履歴の開閉・今の会話の名前・「新しい会話」）、`role="log"` の会話の欄（中だけスクロール）、
- *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem）にし、長い会話でページを伸ばさない。lg 以上は残りの高さ
- *   （`embedded` はどの幅でも 70dvh）。拡大・低いウィンドウでも最小 28rem を保ち、足りない分はページでスクロールする。
+ *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem。入力欄が高いときだけ伸びる）にし、長い会話でページを伸ばさない。
+ *   lg 以上は残りの高さ（`embedded` は lg 以上も 70dvh）。拡大・低いウィンドウでも最小 28rem を保ち、足りない分はページでスクロールする。
  * - 文言は翻訳済みを受け、業務の語彙を持たない。往復の表示・入力欄・履歴の中身は製品が渡す。
  */
 export function ChatLayout({
@@ -143,7 +143,8 @@ export function ChatLayout({
     <div
       className={cn(
         "grid min-w-0 gap-4",
-        embedded ? "h-[70dvh] min-h-[28rem]" : "min-h-[28rem] lg:flex-1",
+        "min-h-[28rem]",
+        embedded ? "lg:h-[70dvh]" : "lg:flex-1",
         history.inline && history.inlineOpen && "lg:grid-cols-[20rem_minmax(0,1fr)]"
       )}
       data-chat-layout=""
@@ -195,8 +196,7 @@ export function ChatLayout({
         aria-label={label}
         data-testid={ids.panel}
         className={cn(
-          "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
-          embedded ? "min-h-0" : "h-[70dvh] min-h-[28rem] lg:h-auto lg:min-h-0"
+          "flex min-h-[max(28rem,70dvh)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0"
         )}
       >
         {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・新しい会話（右端）。履歴を閉じていても使える。 */}
@@ -242,7 +242,8 @@ export function ChatLayout({
         ) : null}
 
         {/* 会話の欄。新しいメッセージを role="log" で知らせる（messaging.md §11.4）。 */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* lg 未満は、入力欄が案内・添付で高くなっても会話の欄を 10rem 残し、足りない分だけ領域を伸ばす（#7236）。 */}
+        <div className="relative flex min-h-0 flex-1 flex-col max-lg:min-h-40 max-lg:basis-0">
           <div
             ref={logRef}
             role="log"

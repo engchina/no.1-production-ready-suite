@@ -28,6 +28,7 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from pr_backend_core import Page
+from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT, ChatBranches
 from pr_backend_core.chat_history import ChatHistoryTurn
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressStepDetails
@@ -98,13 +99,14 @@ from app.features.agent.confirmation import (
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
 from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
 from app.features.agent.file_scope import (
+    BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
     FILE_SCOPE_METADATA_KEY,
     THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
     RunFileScope,
     RunFileScopeRecord,
     ScopedDocument,
+    excluded_documents_after,
     run_file_scope,
-    thread_excluded_documents,
 )
 from app.features.agent.file_scope import documents as scope_documents
 from app.features.agent.guardrails import checked_confirmation_answers, checked_input
@@ -624,6 +626,9 @@ class RunCreateRequest(BaseModel):
     model_id: str | None = Field(default=None, max_length=256)
     # 会話（スレッド）を続けるときの ID（#768）。省略すると新しい会話を始める。
     thread_id: str | None = Field(default=None, pattern=r"^thread_[0-9a-f]{32}$")
+    # 質問を付ける、1 つ前の Run（#7236）。`root` は会話の最初（最初の質問のやり直し）。省略すると、
+    # 会話で最後に使った分岐の末端（外部の MCP クライアントの続きの質問も同じ）。
+    parent_run_id: str | None = Field(default=None, min_length=1, max_length=64)
     # チャットの確認の取り消しの操作（#1441・#1445）。`nl2sql` は「データベースの検索は不要」、
     # `rag` は「資料の検索は不要」。この Run ではその種類のツールを使わずに続ける。
     clarification_cancel: Literal["nl2sql", "rag"] | None = None
@@ -788,6 +793,9 @@ RESERVED_RUN_METADATA_KEYS = frozenset(
         # 資料の範囲（#6057）。`RunCreateRequest.file_scope` と会話で外した資料から作る。
         FILE_SCOPE_METADATA_KEY,
         THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
+        BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
+        # 会話で選んだ分岐（#7236）。分岐の選択の操作から作る。
+        "thread_selection",
     }
 )
 
@@ -872,6 +880,9 @@ class RunState(BaseModel):
     # 作成日時（OS の時計で、時刻の同期で戻ることがある）を使わない。作るときに同じ会話の最大
     # + 1。番号の無い既存の Run は、会話を読むときに振る（`_assign_thread_seqs`）。
     thread_seq: int | None = Field(default=None, ge=1)
+    # 会話の 1 つ前の Run（最初の質問は `root`。#7236）。None は、この機能より前の Run で、会話の
+    # 並びの 1 つ前を親とみなす。
+    thread_parent_run_id: str | None = None
     # 会話の持ち主（会話を始めた利用者。#1928）。`created_by_user_uuid` は Run を実行した利用者
     # （actor）で、system_admin が他の利用者の会話を続けた Run では持ち主と異なる。新しい会話の
     # Run は `created_by_user_uuid` と同じ。この項目がない既存の Run は None（`run_thread_owner`）。
@@ -968,6 +979,10 @@ class ThreadKindMismatchError(ThreadNotFoundError):
     """
 
 
+class ThreadTurnError(ValueError):
+    """会話に無い Run の後には質問を付けられない（#7236）。"""
+
+
 class ThreadBusyError(ValueError):
     """回答の作成中・承認待ちの Run がある会話は削除しない（#1817）。"""
 
@@ -975,6 +990,9 @@ class ThreadBusyError(ValueError):
 # 会話の名前（利用者が変えたもの。#1817）。会話の最初の Run の metadata に置く
 # （Run と一緒に保存される）。
 THREAD_TITLE_METADATA_KEY = "thread_title"
+# 利用者が選んだ分岐（`run_id` は末端、`newest_run_id` は選んだときの最も新しい Run。会話の最初の
+# Run の metadata に置く。#7236）。
+THREAD_SELECTION_METADATA_KEY = "thread_selection"
 # 会話から外した Run の元の会話（#1817）。Run は監査・フィードバック・評価のために残す。
 DELETED_THREAD_METADATA_KEY = "deleted_thread_id"
 # 会話の名前の上限（RAG の会話名と同じ。#1817）。
@@ -1139,9 +1157,17 @@ class RunView(RunViewer, RunState):
         return cls.model_construct(_fields_set=set(values), **values)
 
 
+class ThreadBranchLinks(BaseModel):
+    """同じ所から分かれた前と後の Run の ID（無ければ None。#7236）。"""
+
+    previous_run_id: str | None = None
+    next_run_id: str | None = None
+
+
 class ThreadData(BaseModel):
     thread_id: str
     agent_id: str
+    # 選んでいる分岐の Run だけ（古い順。#7236）。
     runs: list[RunState] = Field(default_factory=list)
     # 会話の持ち主（応答には出さない。表示名の解決と本人の会話の判定に使う。#1889）。
     owner_user_uuid: str | None = Field(default=None, exclude=True)
@@ -1155,6 +1181,8 @@ class ThreadData(BaseModel):
     sender_display_names: dict[str, str] = Field(default_factory=dict)
     # 会話で外している資料（#6057。明示的に戻すまで、この会話の実行の RAG の検索に使わない）。
     excluded_documents: list[ScopedDocument] = Field(default_factory=list)
+    # 分岐のある Run の、前と後の分岐（Run の ID → 前後の Run。#7236）。
+    branches: dict[str, ThreadBranchLinks] = Field(default_factory=dict)
 
 
 class ThreadView(ThreadData):
@@ -1312,6 +1340,49 @@ def _thread_order_key(run: RunState) -> tuple[int, str]:
     なったときも、どのプロセスでも同じ順にする。
     """
     return (run.thread_seq or 0, run.id)
+
+
+def _thread_tree(runs: Sequence[RunState]) -> ChatBranches:
+    """会話（会話の中の順の Run）の分岐の木（#7236）。
+
+    「確認をやめる」で外した Run（#1839）は入れず、続きの Run は外れていない祖先につなぐ。
+    """
+    links = ChatBranches((run.id, run.thread_parent_run_id) for run in runs)
+    visible = {run.id for run in runs if not is_withdrawn_run(run)}
+    return ChatBranches(
+        (
+            run_id,
+            next(
+                (item for item in reversed(links.path(run_id)[:-1]) if item in visible),
+                CHAT_BRANCH_ROOT,
+            ),
+        )
+        for run_id in (run.id for run in runs)
+        if run_id in visible
+    )
+
+
+def _ancestor_runs(runs: Sequence[RunState], parent_run_id: str | None) -> list[RunState]:
+    """会話の `parent_run_id` までの分岐（古い順）。None は最後に使った分岐、`root` は空。
+
+    会話に無い・会話から外した Run は `ThreadTurnError`。
+    """
+    tree = _thread_tree(runs)
+    leaf = _thread_leaf(tree, runs) if parent_run_id is None else parent_run_id
+    if leaf is None or leaf == CHAT_BRANCH_ROOT:
+        return []
+    if leaf not in tree:
+        raise ThreadTurnError(leaf)
+    by_id = {run.id: run for run in runs}
+    return [by_id[item] for item in tree.path(leaf)]
+
+
+def _thread_leaf(tree: ChatBranches, runs: Sequence[RunState]) -> str | None:
+    """会話で最後に使った分岐の末端（最後に送った Run か、その後に選んだ分岐。#7236）。"""
+    selection = runs[0].metadata.get(THREAD_SELECTION_METADATA_KEY) if runs else None
+    if isinstance(selection, dict) and selection.get("newest_run_id") == tree.newest:
+        return tree.leaf(selection.get("run_id"))
+    return tree.leaf(None)
 
 
 def _assign_thread_seqs(runs: Sequence[RunState]) -> list[RunState]:
@@ -1627,6 +1698,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def thread_history(self, run_id: str) -> list[ChatHistoryTurn]: ...
     def thread_previous_runs(self, run_id: str) -> list[RunState]: ...
     def support_task_context(self, run_id: str) -> tuple[str, JsonObject | None]: ...
+    def thread_attachment_ids(self, run_id: str) -> set[str]: ...
     def register_report_preview(
         self,
         run_id: str,
@@ -1652,7 +1724,15 @@ class AgentRuntimeRepositoryContract(Protocol):
         draft: bool = False,
     ) -> list[ThreadSummary]: ...
     def get_thread(
-        self, thread_id: str, *, user_uuid: str | None, all_users: bool = False
+        self,
+        thread_id: str,
+        *,
+        user_uuid: str | None,
+        all_users: bool = False,
+        run_id: str | None = None,
+    ) -> ThreadData: ...
+    def select_thread_branch(
+        self, thread_id: str, run_id: str, *, user_uuid: str | None
     ) -> ThreadData: ...
     def rename_thread(
         self, thread_id: str, *, user_uuid: str | None, title: str, all_users: bool = False
@@ -1677,6 +1757,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         user_uuid: str | None,
         document_ids: Collection[str],
         all_users: bool = False,
+        run_id: str | None = None,
     ) -> list[ScopedDocument]: ...
     def get_run_for_approval(self, approval_id: str) -> RunState: ...
     def get_run(self, run_id: str) -> RunState: ...
@@ -2752,6 +2833,8 @@ class AgentRuntimeRepository:
                     agent_id=run.agent_id,
                     thread_id=run.thread_id,
                     draft=draft,
+                    # 確認を出した Run の続き。ほかの分岐を選んでいても、そこには付けない。
+                    parent_run_id=run.id,
                     # 利用者が質問で選んだモデルで、確認の後の回答も作る（#7234）。
                     model_id=run.metadata.get(CHAT_MODEL_METADATA_KEY),
                 ),
@@ -2803,14 +2886,12 @@ class AgentRuntimeRepository:
         question_run = self._question_run_locked(run)
         chain = [run]
         if run.thread_id is not None and question_run.id != run.id:
-            thread_runs = self._thread_runs_locked(run.thread_id)
-            chain = [
-                item
-                for item in thread_runs
-                if _thread_order_key(question_run)
-                <= _thread_order_key(item)
-                <= _thread_order_key(run)
-            ]
+            # 質問から確認までの往復だけを外す（同じ質問の、ほかの分岐の Run は残す。#7236）。
+            thread_runs = {item.id: item for item in self._thread_runs_locked(run.thread_id)}
+            path = ChatBranches(
+                (item.id, item.thread_parent_run_id) for item in thread_runs.values()
+            ).path(run.id)
+            chain = [thread_runs[item] for item in path[path.index(question_run.id) :]]
         sessions: list[JsonObject] = []
         for item in chain:
             item.metadata[WITHDRAWN_METADATA_KEY] = True
@@ -2958,6 +3039,7 @@ class AgentRuntimeRepository:
         thread_owner = created_by_user_uuid
         # 会話の中の番号（#5150）。新しい会話は 1、続ける会話は会話の今の最大 + 1。
         thread_seq = 1
+        ancestors: list[RunState] = []
         if request.thread_id is not None:
             # 続ける会話は、自分の会話・同じ Agent のものだけ（他人の会話へ書き込ませない。
             # system_admin も同じ。#3244）。`all_users` は呼ぶ側が持ち主を確かめた続き。
@@ -2973,7 +3055,8 @@ class AgentRuntimeRepository:
             if _is_draft_thread(thread_runs) != request.draft:
                 raise ThreadKindMismatchError(request.thread_id)
             thread_seq = max(item.thread_seq or 0 for item in thread_runs) + 1
-        file_scope = self._file_scope_locked(request)
+            ancestors = _ancestor_runs(thread_runs, request.parent_run_id)
+        excluded, file_scope = self._file_scope_locked(request, ancestors)
         run = RunState(
             id=f"run_{uuid4().hex}",
             goal=request.goal,
@@ -2984,6 +3067,7 @@ class AgentRuntimeRepository:
             created_by_user_uuid=created_by_user_uuid,
             thread_id=request.thread_id or f"thread_{uuid4().hex}",
             thread_seq=thread_seq,
+            thread_parent_run_id=ancestors[-1].id if ancestors else CHAT_BRANCH_ROOT,
             thread_owner_user_uuid=thread_owner,
             attachments=list(attachments or []),
             status=RunStatus.QUEUED,
@@ -3015,17 +3099,21 @@ class AgentRuntimeRepository:
                     if file_scope is not None
                     else {}
                 ),
+                **(
+                    {BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY: scope_documents(excluded)}
+                    if request.thread_id is not None
+                    else {}
+                ),
             },
         )
-        if request.thread_id is not None:
-            # 会話が先へ進んだら、前の回答の回答前の確認（ツールの結果。#1839）は古い確認にする
-            # （画面は最後の回答の答えていない確認だけを出す）。
-            for previous in self._thread_runs_locked(request.thread_id):
-                for confirmation in previous.confirmations:
-                    if confirmation.status == "pending" and _is_terminal(previous.status):
-                        confirmation.status = "expired"
-                        confirmation.decided_at = _now()
-                        self._mark_run_changed(previous)
+        # 会話が先へ進んだら、前の回答の回答前の確認（ツールの結果。#1839）は古い確認にする（画面は
+        # 最後の回答の答えていない確認だけを出す）。ほかの分岐の確認は、その分岐で答えられる。
+        for previous in ancestors:
+            for confirmation in previous.confirmations:
+                if confirmation.status == "pending" and _is_terminal(previous.status):
+                    confirmation.status = "expired"
+                    confirmation.decided_at = _now()
+                    self._mark_run_changed(previous)
         self._runs[run.id] = run
         self._append_event(
             run,
@@ -3038,25 +3126,25 @@ class AgentRuntimeRepository:
             self._refresh_review_outcome_locked(run)
         return run
 
-    def _file_scope_locked(self, request: RunCreateRequest) -> RunFileScopeRecord | None:
-        """この実行に掛ける資料の範囲（#6057。会話で外した資料と、送り直しの選択）。
+    def _file_scope_locked(
+        self, request: RunCreateRequest, ancestors: Sequence[RunState]
+    ) -> tuple[dict[str, str], RunFileScopeRecord | None]:
+        """この実行の後に会話で外している資料と、この実行に掛ける範囲（#6057）。
 
-        送り直しは、一覧で選ばなかった資料を会話の除外（会話の最初の Run の metadata）に足し、その
-        1 回だけ選んだ資料の範囲を掛ける。通常の質問は、会話で外している資料だけを除く。範囲は
-        送った時点の写しとして Run に残す（後から戻した資料は、次に送る質問から使う）。
+        送り直しは、一覧で選ばなかった資料を会話の除外に足し、その 1 回だけ選んだ資料の範囲を
+        掛ける。除外は、選んでいる分岐（`ancestors`）の続きにだけ引き継ぐ（#7236）。通常の質問は、
+        会話で外している資料だけを除く。範囲は送った時点の写しとして Run に残す（後から戻した
+        資料は、次に送る質問から使う）。
         """
         scope = request.file_scope
-        if request.thread_id is None:
-            if scope is not None:
-                raise FileScopeError("資料を選んだ回答が見つかりません。")
-            return None
-        thread_runs = self._thread_runs_locked(request.thread_id)
-        excluded = thread_excluded_documents(thread_runs[0].metadata)
+        excluded = self._excluded_documents_locked(ancestors)
         if scope is None:
             if not excluded:
-                return None
-            return RunFileScopeRecord.model_validate({"excluded": scope_documents(excluded)})
-        source = next((item for item in thread_runs if item.id == scope.source_run_id), None)
+                return excluded, None
+            return excluded, RunFileScopeRecord.model_validate(
+                {"excluded": scope_documents(excluded)}
+            )
+        source = next((item for item in ancestors if item.id == scope.source_run_id), None)
         if source is None:
             raise FileScopeError("資料を選んだ回答が見つかりません。")
         added = {
@@ -3067,14 +3155,9 @@ class AgentRuntimeRepository:
         chosen = [item for item in scope.selected if item.document_id not in excluded]
         if scope.method == "only" and not chosen:
             raise FileScopeError("回答に使う資料を選んでください。")
-        if added:
-            excluded = {**excluded, **added}
-            thread_runs[0].metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = scope_documents(
-                excluded
-            )
-            self._mark_run_changed(thread_runs[0])
+        excluded = {**excluded, **added}
         source_scope = run_file_scope(source.metadata)
-        return RunFileScopeRecord.model_validate(
+        return excluded, RunFileScopeRecord.model_validate(
             {
                 "method": scope.method,
                 "selected": [
@@ -3090,6 +3173,22 @@ class AgentRuntimeRepository:
                 "root_run_id": (source_scope.root_run_id if source_scope else None) or source.id,
             }
         )
+
+    def _excluded_documents_locked(self, branch: Sequence[RunState]) -> dict[str, str]:
+        """分岐の末端の Run の後に、会話で外している資料（#6057・#7236）。"""
+        if not branch or branch[-1].thread_id is None:
+            return {}
+        first = self._thread_runs_locked(branch[-1].thread_id)[0]
+        return excluded_documents_after(branch[-1].metadata, first.metadata)
+
+    def _previous_in_branch_locked(self, run: RunState) -> list[RunState]:
+        """同じ会話の、この Run の祖先（古い順。ほかの分岐と、外した Run は入らない。#7236）。"""
+        if run.thread_id is None:
+            return []
+        runs = self._thread_runs_locked(run.thread_id)
+        tree = _thread_tree(runs)
+        path = set(tree.path(run.id)) if run.id in tree else set()
+        return [item for item in runs if item.id in path and item.id != run.id]
 
     def _thread_runs_locked(self, thread_id: str) -> list[RunState]:
         """会話の Run（会話の中の順。#5150）。"""
@@ -3141,21 +3240,15 @@ class AgentRuntimeRepository:
         return runs
 
     def thread_history(self, run_id: str) -> list[ChatHistoryTurn]:
-        """同じ会話の前の往復（質問・回答・使ったツールの名前。完了したものだけ、古い順）。
+        """この Run の分岐の前の往復（質問・回答・使ったツールの名前。完了したものだけ、古い順）。
 
         渡す量（ターン数・文字数）は呼ぶ側が共通の予算で決める（#1818）。ツールの結果は渡さない。
         """
         with self._lock:
-            run = self._require_run(run_id)
-            if run.thread_id is None:
-                return []
-            thread_runs = self._thread_runs_locked(run.thread_id)
             return [
                 run_history_turn(previous, answer)
-                for previous in thread_runs
-                if _thread_order_key(previous) < _thread_order_key(run)
-                and previous.status == RunStatus.COMPLETED
-                and not is_withdrawn_run(previous)
+                for previous in self._previous_in_branch_locked(self._require_run(run_id))
+                if previous.status == RunStatus.COMPLETED
                 and (answer := run_answer_text(previous)) is not None
             ]
 
@@ -3166,25 +3259,29 @@ class AgentRuntimeRepository:
         前の回答を言い換え・整形する Run を拒答にしないかの判定に使う（#1835）。
         """
         with self._lock:
-            run = self._require_run(run_id)
-            if run.thread_id is None:
-                return []
-            thread_runs = self._thread_runs_locked(run.thread_id)
             return [
                 previous.model_copy(deep=True)
-                for previous in thread_runs
-                if _thread_order_key(previous) < _thread_order_key(run)
-                and previous.status == RunStatus.COMPLETED
-                and run_answer_text(previous) is not None
+                for previous in self._previous_in_branch_locked(self._require_run(run_id))
+                if previous.status == RunStatus.COMPLETED and run_answer_text(previous) is not None
             ]
 
+    def thread_attachment_ids(self, run_id: str) -> set[str]:
+        """この Run と、その分岐の前の質問に付けた添付（ほかの分岐の添付は読まない。#7236）。"""
+        with self._lock:
+            run = self._require_run(run_id)
+            return {
+                item.attachment_id
+                for turn in [*self._previous_in_branch_locked(run), run]
+                for item in turn.attachments
+            }
+
     def support_task_context(self, run_id: str) -> tuple[str, JsonObject | None]:
-        """支援タスクの目的（会話の最初の質問）と、前の完了した Run の状態（#1243）。
+        """支援タスクの目的（分岐の最初の質問）と、前の完了した Run の状態（#1243）。
 
         読むのは同じ会話で、同じ持ち主（会話の持ち主。#1928）の、この Run より前の Run だけ。
         会話を続けられるのは持ち主だけ（#768・#3244）。#3244 より前に system_admin が続けた Run も
         同じ会話の状態を引き継ぐ。保存先の不整合で別の会話の Run が混ざっても、その状態は使わない。
-        前の完了した Run より後の失敗・取消の Run の消費は、状態の会話の通しの予算に足す
+        前の完了した Run より後の失敗・取消の Run の消費は、状態の分岐の通しの予算に足す
         （#1277。失敗・取消を繰り返して予算を超えさせない）。
         """
         with self._lock:
@@ -3192,21 +3289,16 @@ class AgentRuntimeRepository:
             if run.thread_id is None:
                 return run.goal, None
             owner = run_thread_owner(run)
-            thread_runs = self._thread_runs_locked(run.thread_id)
             owned = [
                 previous
-                for previous in thread_runs
+                for previous in [*self._previous_in_branch_locked(run), run]
                 if run_thread_owner(previous) == owner
-                and _thread_order_key(previous) <= _thread_order_key(run)
             ]
             goal = owned[0].goal if owned else run.goal
             abandoned: list[JsonObject] = []
             state: JsonObject | None = None
             for previous in reversed(owned):
                 if previous.id == run.id:
-                    continue
-                if is_withdrawn_run(previous):
-                    # 「確認をやめる」で外した往復（#1839）は、状態を引き継がない。
                     continue
                 if previous.status in {RunStatus.FAILED, RunStatus.CANCELLED}:
                     consumed = abandoned_run_consumption(previous.steps)
@@ -3378,21 +3470,68 @@ class AgentRuntimeRepository:
             return sorted(summaries, key=lambda item: item.updated_at, reverse=True)
 
     def get_thread(
-        self, thread_id: str, *, user_uuid: str | None, all_users: bool = False
+        self,
+        thread_id: str,
+        *,
+        user_uuid: str | None,
+        all_users: bool = False,
+        run_id: str | None = None,
     ) -> ThreadData:
+        """会話の、最後に使った分岐。`run_id` があれば、その Run を含む分岐（#7236）。
+
+        「確認をやめる」で外した Run（#1839）は会話に出さない。
+        """
         with self._lock:
             runs = self._require_thread_locked(thread_id, user_uuid=user_uuid, all_users=all_users)
-            return ThreadData(
-                thread_id=thread_id,
-                agent_id=runs[0].agent_id,
-                owner_user_uuid=_thread_owner(runs),
-                # 「確認をやめる」で外した Run（#1839）は会話に出さない。
-                runs=[run.model_copy(deep=True) for run in runs if not is_withdrawn_run(run)],
-                excluded_documents=[
-                    ScopedDocument.model_validate(item)
-                    for item in scope_documents(thread_excluded_documents(runs[0].metadata))
-                ],
-            )
+            return self._thread_data_locked(runs, run_id)
+
+    def _thread_data_locked(self, runs: list[RunState], run_id: str | None = None) -> ThreadData:
+        tree = _thread_tree(runs)
+        leaf = _thread_leaf(tree, runs)
+        if run_id is not None and run_id in tree and run_id not in tree.path(leaf):
+            leaf = tree.latest_leaf(run_id)
+        branch = _ancestor_runs(runs, leaf)
+        links = {run.id: tree.neighbours(run.id) for run in branch}
+        return ThreadData(
+            thread_id=runs[0].thread_id or "",
+            agent_id=runs[0].agent_id,
+            owner_user_uuid=_thread_owner(runs),
+            runs=[run.model_copy(deep=True) for run in branch],
+            excluded_documents=[
+                ScopedDocument.model_validate(item)
+                for item in scope_documents(self._excluded_documents_locked(branch))
+            ],
+            branches={
+                key: ThreadBranchLinks(previous_run_id=before, next_run_id=after)
+                for key, (before, after) in links.items()
+                if before or after
+            },
+        )
+
+    def select_thread_branch(
+        self, thread_id: str, run_id: str, *, user_uuid: str | None
+    ) -> ThreadData:
+        """表示する分岐を選び、最後に使った分岐として残す（会話の持ち主だけ。#7236）。
+
+        選んだ Run を通る分岐のうち、最も新しいものを開く。会話に無い Run は `ThreadTurnError`。
+        """
+
+        def select() -> ThreadData:
+            runs = self._require_thread_locked(thread_id, user_uuid=user_uuid)
+            tree = _thread_tree(runs)
+            if run_id not in tree:
+                raise ThreadTurnError(run_id)
+            leaf = tree.latest_leaf(run_id)
+            runs[0].metadata[THREAD_SELECTION_METADATA_KEY] = {
+                "run_id": leaf,
+                "newest_run_id": tree.newest,
+            }
+            self._mark_run_changed(runs[0])
+            self._persist_locked()
+            return self._thread_data_locked(runs)
+
+        # 別の接続で受け付けた質問も含めて、今の最も新しい Run を決める。
+        return self._thread_transition(select)
 
     def rename_thread(
         self, thread_id: str, *, user_uuid: str | None, title: str, all_users: bool = False
@@ -3415,23 +3554,28 @@ class AgentRuntimeRepository:
         user_uuid: str | None,
         document_ids: Collection[str],
         all_users: bool = False,
+        run_id: str | None = None,
     ) -> list[ScopedDocument]:
         """会話で外した資料を戻し、残りを返す（#6057。会話の名前と同じ持ち主の確かめ）。
 
-        戻した資料は、次に送る質問から検索に使う（送った実行の範囲は変えない）。
+        戻すのは `run_id` までの分岐（無ければ最後に使った分岐。#7236）。戻した資料は、
+        次に送る質問から検索に使う（送った実行の範囲は変えない）。
         """
-        with self._lock:
+
+        def restore() -> list[ScopedDocument]:
             runs = self._require_thread_locked(thread_id, user_uuid=user_uuid, all_users=all_users)
-            current = thread_excluded_documents(runs[0].metadata)
+            branch = _ancestor_runs(runs, run_id)
+            if not branch:
+                return []
+            current = self._excluded_documents_locked(branch)
             kept = {key: name for key, name in current.items() if key not in set(document_ids)}
             if len(kept) != len(current):
-                if kept:
-                    runs[0].metadata[THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY] = scope_documents(kept)
-                else:
-                    runs[0].metadata.pop(THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY, None)
-                self._mark_run_changed(runs[0])
+                branch[-1].metadata[BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY] = scope_documents(kept)
+                self._mark_run_changed(branch[-1])
                 self._persist_locked()
             return [ScopedDocument.model_validate(item) for item in scope_documents(kept)]
+
+        return self._thread_transition(restore)
 
     def delete_thread(
         self, thread_id: str, *, user_uuid: str | None, all_users: bool = False

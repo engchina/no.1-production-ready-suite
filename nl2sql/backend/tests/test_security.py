@@ -2378,11 +2378,11 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
     # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
     # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
-    # チャットで選べるモデル（#7234）は生成の権限。モデルを使っている所の一覧と切り替え（#7235）は
-    # menu.settings_model。質問テンプレート（#7273）は menu.question_templates（共通の変更は
-    # router が管理の権限を確かめる）。
-    assert len(mounted) == 317
-    assert len(ROUTE_PERMISSIONS) == 304
+    # チャットで選べるモデル（#7234）と、会話で表示する分岐の選択（#7236）は生成の権限。モデルを
+    # 使っている所の一覧と切り替え（#7235）は menu.settings_model。質問テンプレート（#7273）は
+    # menu.question_templates（共通の変更は router が管理の権限を確かめる）。
+    assert len(mounted) == 318
+    assert len(ROUTE_PERMISSIONS) == 305
     assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
     for path in (
         "/chat-attachments/{attachment_id}/preview",

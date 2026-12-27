@@ -28,7 +28,7 @@ import threading
 import time
 import uuid
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from contextvars import copy_context
@@ -479,6 +479,12 @@ class ChatAttachmentService:
         """会話に送信した期限内の添付（会話の権限は製品が確かめる。解析はしない）。"""
         return self.store.list_for_conversation(self.product, conversation_id, now=self._clock())
 
+    def _selected_records(
+        self, conversation_id: str, only: Collection[str] | None
+    ) -> list[ChatAttachmentRecord]:
+        records = self.conversation_records(conversation_id)
+        return records if only is None else [item for item in records if item.attachment_id in only]
+
     def _extend_expiry(
         self, conversation_id: str | None, records: Sequence[ChatAttachmentRecord]
     ) -> None:
@@ -531,6 +537,7 @@ class ChatAttachmentService:
         self,
         conversation_id: str,
         *,
+        only: Collection[str] | None = None,
         observe: bool = True,
         control: ReadControl | None = None,
         on_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
@@ -539,6 +546,9 @@ class ChatAttachmentService:
         """質問に答えるために会話の添付を読むツール。
 
         既存の工程で計測する呼び出しは span を重ねない。
+
+        `only` は、読んでよい添付の ID（会話の選んでいる分岐に付けたもの。#7236）。None は会話の
+        すべて。
 
         `question_id` は、1 つの質問を分けて処理する製品（NL2SQL の確認と生成）が、画像を読む数の
         上限を質問の合計で守るために渡す。
@@ -551,7 +561,7 @@ class ChatAttachmentService:
             status = self.reading_status()
             if span is not None:
                 span.set_status(status)
-            records = [] if status == "skipped" else self.conversation_records(conversation_id)
+            records = [] if status == "skipped" else self._selected_records(conversation_id, only)
             failure = self._settings_failure() if status == "failed" and records else None
             if failure is not None:
                 raise failure
@@ -564,12 +574,16 @@ class ChatAttachmentService:
         attachment_ids: Sequence[str],
         *,
         conversation_id: str | None,
+        only: Collection[str] | None = None,
         control: ReadControl | None = None,
         question_id: str = "",
     ) -> ChatAttachmentToolset:
-        """送信された質問の確認に使う添付。認可し、会話への結び付けは確定時まで保留する。"""
+        """送信された質問の確認に使う添付。認可し、会話への結び付けは確定時まで保留する。
+
+        `only` は `toolset` と同じ（送信する添付は、これに無くても読む）。
+        """
         self.prepare_attachments(principal, attachment_ids, conversation_id=conversation_id)
-        records = self.conversation_records(conversation_id) if conversation_id else []
+        records = self._selected_records(conversation_id, only) if conversation_id else []
         self._extend_expiry(conversation_id, records)
         known = {record.attachment_id for record in records}
         records.extend(

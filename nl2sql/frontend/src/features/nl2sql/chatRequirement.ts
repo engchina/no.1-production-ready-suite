@@ -6,7 +6,7 @@
 // 送った質問と session の ID は作業状態に残し、再読込・画面の移動の後も同じ確認を続ける。
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
-import type { ChatAttachmentItem } from "@production-ready/ui";
+import { isChatQuestionEdit, type ChatAttachmentItem, type ChatQuestionEdit } from "@production-ready/ui";
 
 import type { QuerySessionCreateRequest } from "./ontology/types";
 import type { Nl2SqlEngine } from "./types";
@@ -19,6 +19,8 @@ export interface ChatJobRequest {
   /** 利用者が選んだモデル（生成方法が Enterprise AI のときだけ。#7234）。 */
   model_id?: string;
   previous_job_id: string | null;
+  /** 会話の最初の質問のやり直し（会話の ID。`previous_job_id` と同時に渡さない。#7236）。 */
+  retry_conversation_id?: string;
   /** 送信の前に画面が決める job ID（#900）。 */
   client_job_id: string;
   /** チャットの回答前の確認で反映した session（#1442）。確認せずに作るときは無い。 */
@@ -38,6 +40,8 @@ export interface ChatRequirementCheck {
   sessionId: string;
   /** 質問に添付したファイルの表示（再読込・もう一度確認の後も出す。送る ID は `request.attachment_ids`）。 */
   attachments?: ChatAttachmentItem[];
+  /** 過去の質問をやり直しているときの編集（中止したら編集に戻す。#7236）。 */
+  retry?: ChatQuestionEdit;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,6 +57,17 @@ function isAttachmentItem(value: unknown): value is ChatAttachmentItem {
     typeof value.fileName === "string" &&
     typeof value.sizeBytes === "number"
   );
+}
+
+/** 作業状態の編集中の質問（JSON。編集していない・壊れた値は null）。 */
+export function decodeQuestionEdit(raw: string): ChatQuestionEdit | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return isChatQuestionEdit(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 作業状態から戻した値を検査する（古い形・壊れた値は捨てる）。 */
@@ -78,6 +93,9 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
       engine: request.engine as Nl2SqlEngine,
       ...(typeof request.model_id === "string" ? { model_id: request.model_id } : {}),
       previous_job_id: request.previous_job_id,
+      ...(typeof request.retry_conversation_id === "string"
+        ? { retry_conversation_id: request.retry_conversation_id }
+        : {}),
       client_job_id: request.client_job_id,
       // 質問に添付したファイル（#2517）。確認の後に SQL の生成へ渡す。
       ...(Array.isArray(request.attachment_ids) &&
@@ -90,6 +108,7 @@ export function parseChatRequirementCheck(value: unknown): ChatRequirementCheck 
     ...(Array.isArray(value.attachments) && value.attachments.every(isAttachmentItem)
       ? { attachments: value.attachments }
       : {}),
+    ...(value.retry && isChatQuestionEdit(value.retry) ? { retry: value.retry } : {}),
   };
 }
 
@@ -117,6 +136,7 @@ export function chatRequirementSessionRequest(request: ChatJobRequest): QuerySes
     clarification_mode: "guided",
     chat: true,
     previous_job_id: request.previous_job_id,
+    retry_conversation_id: request.retry_conversation_id,
     attachment_ids: request.attachment_ids,
     client_job_id: request.client_job_id,
   };

@@ -609,6 +609,27 @@ def test_later_answers_in_the_conversation_stay_with_the_owner(world: World) -> 
         assert shown is False and shared.readable_by("other", trace)
 
 
+def test_answers_in_another_branch_stay_with_the_owner(world: World) -> None:
+    """個人用を使った質問をやり直しても、同じ会話の回答は本人だけが読み、反映もできない（#7236）。"""
+    chat = _Chat(world)
+    assert chat.ask()[0] is True
+    used = client.get(chat.path, headers=chat.headers).json()["data"]["messages"][0]["message_id"]
+    shown, trace, _message = chat.ask(include_personal_documents=False, parent_message_id="root")
+    assert shown is False
+    assert chat.readable_by("owner", trace) and not chat.readable_by("other", trace)
+    assert not _promoted(world, _feedback(world, trace, source_surface="chat"))
+    # 回答の記録が消えた後の評価も、会話から同じに判定する。
+    _delete_answer_record(trace)
+    assert not _promoted(
+        world, _feedback(world, trace, source_surface="chat", rating="not_helpful")
+    )
+    # 元の分岐へ戻すと、本人には個人用の根拠が出る。印は使った質問にだけ付く。
+    assert not world.leaked(client.get(chat.path, headers=chat.headers).text)
+    back = client.post(f"{chat.path}/branch", headers=chat.headers, json={"message_id": used})
+    assert back.status_code == 200 and world.leaked(back.text), back.text
+    assert back.json()["data"]["messages"][0]["personal_documents"] is True
+
+
 def _delete_answer_record(trace: str) -> None:
     def operation(connection: Any) -> None:
         with connection.cursor() as cursor:

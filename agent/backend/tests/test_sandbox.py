@@ -19,6 +19,7 @@ import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from pr_system_settings.chat_attachments import (
+    ChatAttachmentReference,
     ChatAttachmentService,
     InMemoryChatAttachmentStore,
 )
@@ -602,11 +603,16 @@ def attachments(monkeypatch: MonkeyPatch) -> Iterator[dict[str, str]]:
 THREAD_ID = f"thread_{'a' * 32}"
 
 
-def _thread_run() -> str:
+def _thread_run(attachments: dict[str, str]) -> str:
+    """質問に添付を付けた Run（ほかの会話の添付の ID も付けて、断ることを見る）。"""
     run_id = _run_id()
     repository: Any = runtime_repository
     with repository._lock:
         repository._runs[run_id].thread_id = THREAD_ID
+        repository._runs[run_id].attachments = [
+            ChatAttachmentReference(attachment_id=item, file_name=name, kind="csv")
+            for name, item in attachments.items()
+        ]
     return run_id
 
 
@@ -614,7 +620,7 @@ def test_attachment_goes_in_and_the_output_becomes_an_artifact(
     api: FakeSandboxApi, attachments: dict[str, str]
 ) -> None:
     api.files["/workspace/output/集計.csv"] = "合計\n3\n".encode()
-    run_id = _thread_run()
+    run_id = _thread_run(attachments)
     result = _invoke(
         run_id,
         input_files=[{"attachment_id": attachments["売上 1.csv"], "file_name": "売上 1.csv"}],
@@ -637,7 +643,7 @@ def test_large_attachment_is_written_in_parts(
 ) -> None:
     monkeypatch.setattr(sandbox, "_MAX_WRITE_BYTES", 5)
     given = [{"attachment_id": attachments["売上 1.csv"], "file_name": "売上 1.csv"}]
-    assert _invoke(_thread_run(), input_files=given).success
+    assert _invoke(_thread_run(attachments), input_files=given).success
     parts = [api.files[f"/workspace/.agent-part-{index}"] for index in range(2)]
     assert b"".join(parts) == b"a,b\n1,2\n"
     assert "/workspace/input/売上 1.csv" in api.commands[0] and len(api.commands) == 2
@@ -651,7 +657,8 @@ def test_other_attachments_and_wrong_names_are_refused_before_running(
 ) -> None:
     """ほかの会話の添付と、承認の画面に出した名前と違う添付は渡さない。"""
     result = _invoke(
-        _thread_run(), input_files=[{"attachment_id": attachments[owner], "file_name": name}]
+        _thread_run(attachments),
+        input_files=[{"attachment_id": attachments[owner], "file_name": name}],
     )
     assert not result.success
     assert api.commands == [] and api.sandboxes == {}

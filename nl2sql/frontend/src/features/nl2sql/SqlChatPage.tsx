@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -50,12 +50,18 @@ import {
   CombinedBanner,
   type CombinedBannerItem,
   ChatModelSelect,
+  ChatQuestionActions,
+  focusChatBranchSwitch,
+  turnsBeforeRetry,
+  useChatQuestionRetry,
+  type ChatQuestionEdit,
   NO_CHAT_MODEL_CHOICE,
   useChatModelSelection,
   type ChatModelOption,
 } from "@production-ready/ui";
 import {
   useWorkspaceActive,
+  useWorkspaceDraftWriter,
   useWorkspaceIdentity,
   useWorkspaceState,
 } from "@/components/WorkspaceState";
@@ -98,6 +104,7 @@ import {
 import { requirementClarificationLabels } from "./components/RequirementClarification";
 import {
   decodeChatRequirementCheck,
+  decodeQuestionEdit,
   encodeChatRequirementCheck,
   type ChatJobRequest,
   type ChatRequirementCheck,
@@ -142,8 +149,14 @@ interface ConversationData {
   conversation: Conversation;
   turns: JobData[];
 }
+const turnId = (turn: JobData) => turn.job_id;
 const inFlight = (job: JobData | undefined) =>
   job?.status === "pending" || job?.status === "running";
+/** 会話の API。`jobId` があれば、その質問を含む分岐（#7236）。 */
+function chatPath(conversationId: string, jobId?: string) {
+  const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : "";
+  return `/api/nl2sql/chats/${encodeURIComponent(conversationId)}${query}`;
+}
 /** 会話の取り直しの間隔。 */
 const CHAT_POLL_INTERVAL_MS = 1500;
 /**
@@ -158,6 +171,8 @@ interface PendingSend {
   request: ChatJobRequest;
   /** 質問に添付したファイル（#2517。送った質問の下に出す）。 */
   attachments: ChatAttachmentItem[];
+  /** 過去の質問をやり直しているときの編集（その質問とその後を画面から外す。#7236）。 */
+  retry?: ChatQuestionEdit;
   /** 安全チェックが止めた理由（回答前の確認の検査で止まったとき。ジョブの投入の失敗は `send.error`。#5191）。 */
   error?: unknown;
 }
@@ -222,6 +237,13 @@ const CHAT_ENGINES: ReadonlyArray<{
   },
 ];
 
+/** 質問の編集を始める前の、業務プロファイルと生成方法（#7236）。 */
+interface EditExtras {
+  profileId: string;
+  engine: Nl2SqlEngine;
+}
+const previousExtras = (edit: ChatQuestionEdit) => edit.previousExtras as EditExtras | undefined;
+
 /**
  * 1 往復を永続ジョブにし、前文はサーバーで復元する。SQL 生成の画面と同じく、送信のジョブが生成・安全性の
  * 確認・実行まで行う（#1176）。結果の行は会話に残さず、画面が 1 回だけ受け取る。
@@ -241,16 +263,20 @@ export function SqlChatPage() {
     "conversationId",
     "",
   );
-  // 実行の詳細の「会話を開く」（`?profile_id=&conversation_id=`。#2343）から開いた会話。URL の会話を一度だけ選び
+  // 実行の詳細の「会話を開く」（`?profile_id=&conversation_id=&job_id=`。#2343）から開いた会話。URL の会話を一度だけ選び
   // （作業状態に残す）、URL からは外す（読み込み直しや戻るで、選び直した会話を URL の会話に戻さない）。
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedConversationId = searchParams.get("conversation_id");
   const linkedProfileId = searchParams.get("profile_id");
+  const linkedJobId = searchParams.get("job_id");
+  // その実行の分岐（やり直した質問。#7236）。
+  const [linkedTurn, setLinkedTurn] = useState<{ conversationId: string; jobId: string } | null>(null);
   const [appliedLink, setAppliedLink] = useState<string | null>(null);
   if (linkedConversationId && linkedConversationId !== appliedLink) {
     setAppliedLink(linkedConversationId);
     if (linkedProfileId) setProfileId(linkedProfileId);
     setConversationId(linkedConversationId);
+    setLinkedTurn(linkedJobId ? { conversationId: linkedConversationId, jobId: linkedJobId } : null);
   } else if (!linkedConversationId && appliedLink) {
     setAppliedLink(null);
   }
@@ -259,6 +285,7 @@ export function SqlChatPage() {
     const next = new URLSearchParams(searchParams);
     next.delete("conversation_id");
     next.delete("profile_id");
+    next.delete("job_id");
     setSearchParams(next, { replace: true });
   }, [linkedConversationId, searchParams, setSearchParams]);
   const [draft, setDraft] = useWorkspaceState(
@@ -303,6 +330,8 @@ export function SqlChatPage() {
   // 確かめた質問の文（job ID ごと）。投入したジョブを会話のキャッシュに入れるときに付け、回答の「回答前の確認で
   // 確かめた質問」を会話の取り直しを待たずに出す（後から増えて末尾の追従が外れない）。
   const requirementQuestionByJob = useRef<Record<string, string>>({});
+  // やり直しの編集（job ID ごと）。投入できたジョブを会話のキャッシュに入れるとき、編集した質問とその後を外す（#7236）。
+  const retryByJob = useRef<Record<string, ChatQuestionEdit>>({});
   const sendingRef = useRef(false);
   const profiles = useProfileSummaries(profileSearch);
   const profileOptions =
@@ -360,9 +389,13 @@ export function SqlChatPage() {
   const conversation = useQuery({
     queryKey: conversationKey,
     enabled: active && Boolean(conversationId),
+    // 取り直しは今出している分岐のまま（別のタブで分岐を切り替えても、読んでいる会話を入れ替えない。#7236）。
     queryFn: async ({ signal }) =>
       apiGet<ConversationData>(
-        `/api/nl2sql/chats/${encodeURIComponent(conversationId)}`,
+        chatPath(
+          conversationId,
+          queryClient.getQueryData<ConversationData>(conversationKey)?.turns.at(-1)?.job_id,
+        ),
         { signal, timeoutMs: API_TIMEOUT_MS.interactiveDetail },
       ),
     refetchInterval: (query) =>
@@ -374,11 +407,18 @@ export function SqlChatPage() {
   const refetchConversation = conversation.refetch;
   const refreshConversation = () =>
     refetchConversation({ cancelRefetch: true, throwOnError: false });
-  const turns = conversation.data?.turns ?? [];
+  const allTurns = conversation.data?.turns ?? [];
+  // 過去の質問をやり直している間は、その質問とその後の往復を外す（#7236）。
+  const retrying = requirementCheck?.retry ?? pendingSend?.retry;
+  const turns = turnsBeforeRetry(
+    allTurns,
+    retrying?.conversationId === conversationId ? retrying.turnId : null,
+    turnId,
+  );
   // 会話の添付（#2517。運用設定で有効なときだけ入力欄に出す）。添付の表は生成方法「Enterprise AI」だけが使う。
   const chatAttachments = useNl2SqlChatAttachments({
     id: conversationId,
-    attachments: turns.flatMap((turn) => turn.attachments ?? []),
+    attachments: allTurns.flatMap((turn) => turn.attachments ?? []),
     readOnly: conversation.data?.conversation.owned === false,
   });
   // 開いている会話が他の利用者の物か（system_admin だけが開ける。backend の `owned`）。続きの質問・実行・
@@ -399,6 +439,32 @@ export function SqlChatPage() {
     conversationId: conversationId || null,
     models: chatModels.data,
     lastModelId: latest && (turns.filter((turn) => turn.engine === "enterprise_ai_direct").at(-1)?.model_id ?? null),
+  });
+  // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に残す（JSON の文字列）。
+  const [storedEdit, setStoredEdit] = useWorkspaceState("questionEdit", "");
+  const questionEdit = useMemo(() => decodeQuestionEdit(storedEdit), [storedEdit]);
+  const writeWorkspaceDraft = useWorkspaceDraftWriter();
+  const retry = useChatQuestionRetry({
+    edit: questionEdit,
+    setEdit: (edit) => setStoredEdit(edit ? JSON.stringify(edit) : ""),
+    conversationId: conversationId || null,
+    draft,
+    // 下書きは会話ごとなので、会話を移った後は元の会話の下書きに戻す。
+    setDraft: (value, left) => {
+      if (left) writeWorkspaceDraft(`draft:${previousExtras(left)?.profileId}:${left.conversationId}`, value);
+      else setDraft(value);
+    },
+    modelChoice,
+    setModelChoice,
+    attachments: chatAttachments.sent,
+    composerRef,
+    // 生成方法も編集の前に戻す。
+    onCancel: (edit) => {
+      const previous = previousExtras(edit);
+      if (previous?.profileId === selectedProfileId) setEngine(previous.engine);
+      else if (previous) writeWorkspaceDraft(`engine:${previous.profileId}`, previous.engine);
+      setPendingSend((current) => (current?.retry && current.message.status === "blocked" ? null : current));
+    },
   });
   const hasSentAttachments = turns.some((turn) => turn.attachments?.length);
   const generating = turns.some(inFlight);
@@ -430,7 +496,11 @@ export function SqlChatPage() {
             created_at: job.created_at,
           },
           turns: [
-            ...(previous?.turns ?? []),
+            ...turnsBeforeRetry(
+              previous?.turns ?? [],
+              retryByJob.current[clientJobId]?.turnId,
+              turnId,
+            ),
             {
               ...job,
               // worker が受け取るまで span は無い（処理の経過は開始待ちの仮の行。#3226）。
@@ -454,7 +524,7 @@ export function SqlChatPage() {
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
       const guardrailBlocked = isGuardrailBlockedError(error);
-      if (guardrailBlocked) restoreDraft(variables.question, pendingSend?.attachments);
+      if (guardrailBlocked) restoreDraft(variables.question, pendingSend?.attachments, pendingSend?.retry);
       // 送った質問は残し、理由と「再送信」を出す（入力を失わない。#907）。
       setPendingSend((current) =>
         current
@@ -505,7 +575,8 @@ export function SqlChatPage() {
     // 生成の経過は投入の時刻から数える（確認に答えていた時間を生成の時間に含めない）。
     const message = createOptimisticChatMessage(request.question);
     setSentAtByJob((current) => ({ ...current, [request.client_job_id]: message.sentAtMs }));
-    setPendingSend({ message, request, attachments: check.attachments ?? [] });
+    if (check.retry) retryByJob.current[request.client_job_id] = check.retry;
+    setPendingSend({ message, request, attachments: check.attachments ?? [], retry: check.retry });
     autoScroll.scrollToLatest();
     send.mutate(request);
     // 確認のカードの「この内容で SQL を生成して実行」で投入したときは、押したボタンが消えてフォーカスが
@@ -527,7 +598,7 @@ export function SqlChatPage() {
     // 確認を中止したら、送った質問と添付を入力欄に戻す（書き始めた次の質問は上書きしない）。
     onCancelled: (check) => {
       setRequirementCheck(null);
-      restoreDraft(check.request.question, check.attachments);
+      restoreDraft(check.request.question, check.attachments, check.retry);
       requestAnimationFrame(() => composerRef.current?.focus());
     },
     // 安全チェックが止めた質問は、確認のカード（もう一度確認・確認せずに生成）を出さずに、止めた質問として
@@ -541,13 +612,45 @@ export function SqlChatPage() {
         ),
         request: check.request,
         attachments: check.attachments ?? [],
+        retry: check.retry,
         error: cause,
       });
-      restoreDraft(check.request.question, check.attachments);
+      restoreDraft(check.request.question, check.attachments, check.retry);
     },
     enabled: active,
   });
-  const busy = send.isPending || stop.isPending;
+  /** 質問（`turnId`）を通る分岐を出す。持ち主が切り替えたときは、会話で最後に使った分岐として残す（#7236）。 */
+  const branchSwitch = useMutation({
+    mutationFn: ({ jobId, save }: { jobId: string; save: boolean }) =>
+      save
+        ? apiPost<ConversationData>(
+            `/api/nl2sql/chats/${encodeURIComponent(conversationId)}/branch`,
+            { job_id: jobId },
+            { timeoutMs: API_TIMEOUT_MS.interactiveDetail },
+          )
+        : apiGet<ConversationData>(chatPath(conversationId, jobId), {
+            timeoutMs: API_TIMEOUT_MS.interactiveDetail,
+          }),
+    onSuccess: async (data, { jobId, save }) => {
+      const key = [...chatKey, data.conversation.id];
+      // 前の分岐の取り直しの応答で、切り替えた表示を戻さない。
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, data);
+      if (save) focusChatBranchSwitch(jobId);
+    },
+  });
+  // 実行の詳細から開いた質問が、今の分岐に無ければ、その質問の分岐を出す（#7236）。
+  const openedLinkRef = useRef<typeof linkedTurn>(null);
+  const showBranch = branchSwitch.mutate;
+  useEffect(() => {
+    const loaded = conversation.data;
+    if (!linkedTurn || openedLinkRef.current === linkedTurn) return;
+    if (loaded?.conversation.id !== linkedTurn.conversationId || conversationId !== linkedTurn.conversationId) return;
+    openedLinkRef.current = linkedTurn;
+    if (loaded.turns.some((turn) => turn.job_id === linkedTurn.jobId)) return;
+    showBranch({ jobId: linkedTurn.jobId, save: false });
+  }, [linkedTurn, conversation.data, conversationId, showBranch]);
+  const busy = send.isPending || stop.isPending || branchSwitch.isPending;
   // 使える業務プロファイルが無いときは、RAG・Agent のチャットと同じく会話の欄を出さない。
   const noProfiles =
     profiles.isSuccess &&
@@ -567,6 +670,7 @@ export function SqlChatPage() {
   // （書いている途中で無効にしてフォーカスと入力を失わせない。messaging.md §11.7、#1188）。
   const attachmentsReady = Boolean(chatAttachments.composer?.items.some((item) => item.status === "ready"));
   const attachmentEngineMismatch = attachmentsReady && engine !== "enterprise_ai_direct";
+  const turnLimitReached = turnsBeforeRetry(turns, retry.edit?.turnId, turnId).length >= 50;
   const blocked =
     busy ||
     generating ||
@@ -577,30 +681,39 @@ export function SqlChatPage() {
       (conversation.isPending || conversation.isError)) ||
     // 要件の確認の間は次の質問を送らない（確認に答えるか、中止してから送る。#1442）。
     Boolean(requirementCheck) ||
-    turns.length >= 50 ||
+    turnLimitReached ||
     (modelSelectable && modelSelection.unavailable) ||
     selectAiCredentialBlocked ||
     attachmentEngineMismatch ||
     chatAttachments.uploading;
+  // 編集中は入力欄のモデルが編集する質問のものなので、送れなかった質問を送り直さない（#7236）。
+  const resendBlocked = blocked || retry.edit !== null;
   /** 送った質問と添付を入力欄に戻す（質問は入力欄が空のときだけ。書き始めた次の質問は上書きしない）。 */
-  function restoreDraft(question: string, attachments: ChatAttachmentItem[] = []) {
+  function restoreDraft(question: string, attachments: ChatAttachmentItem[] = [], edit?: ChatQuestionEdit) {
     chatAttachments.putBack(attachments);
+    if (edit) {
+      retry.resume(edit, question);
+      return;
+    }
     setDraft((current) => (current.trim() ? current : question));
   }
   function submit() {
     const question = draft.trim();
     if (!question || blocked || sendingRef.current) return;
     sendingRef.current = true;
-    // 安全チェックが止めた前の質問（保存していない）は、次の質問を送ったら外す（#5191）。
-    if (pending?.status === "blocked") setPendingSend(null);
     // 添付は入力欄から外し、送った質問の下に出す（#2517）。
     const sentAttachments = chatAttachments.take();
+    // 送れなかったやり直しの後に書いた質問は、やり直しと同じ所に付ける（元の続きを戻さない。#7236）。
+    const failed = pendingSend?.retry?.conversationId === conversationId ? pendingSend.retry : undefined;
+    const edit = retry.edit ?? failed;
+    const parentId = edit ? edit.parentId : (latest?.job_id ?? null);
     const request: ChatJobRequest = {
       question,
       profile_id: selectedProfileId,
       engine,
       ...(modelSelectable && modelSelection.modelId ? { model_id: modelSelection.modelId } : {}),
-      previous_job_id: latest?.job_id ?? null,
+      previous_job_id: parentId,
+      ...(edit && !parentId ? { retry_conversation_id: conversationId } : {}),
       client_job_id: randomUuid(),
       ...(sentAttachments.ids.length ? { attachment_ids: sentAttachments.ids } : {}),
     };
@@ -608,8 +721,10 @@ export function SqlChatPage() {
     // （#1442。確認が要らなければそのまま SQL を作り、要れば会話の中で 1 問ずつ聞く）。
     sendingRef.current = false;
     const sent = createOptimisticChatMessage(question);
-    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "", attachments: sentAttachments.items };
+    const check: ChatRequirementCheck = { request, sentAtMs: sent.sentAtMs, sessionId: "", attachments: sentAttachments.items, ...(edit ? { retry: edit } : {}) };
+    if (pendingSend) setPendingSend(null);
     setDraft("");
+    retry.sent();
     // 業務プロファイルの方針が「前提を示して SQL を生成する」なら確認事項を聞かずに作る（#1839）。
     if (detail.data?.profile.clarification_policy === "assume") {
       submitJob(check, null);
@@ -625,7 +740,7 @@ export function SqlChatPage() {
    * モデルだけは今の選択で送る（選んだモデルが使えなくなって失敗したら、選び直して送り直せる。#7234）。
    */
   function resend() {
-    if (!pendingSend || blocked || sendingRef.current) return;
+    if (!pendingSend || resendBlocked || sendingRef.current) return;
     sendingRef.current = true;
     setPendingSend({
       ...pendingSend,
@@ -636,6 +751,25 @@ export function SqlChatPage() {
       ...request,
       model_id: request.engine === "enterprise_ai_direct" ? modelSelection.modelId || undefined : undefined,
     });
+  }
+  function editQuestion(turn: JobData, index: number) {
+    if (turn.engine) setEngine(turn.engine);
+    retry.start({
+      turnId: turn.job_id,
+      parentId: turns[index - 1]?.job_id ?? null,
+      question: turn.question || turn.result?.original_question || "",
+      attachments: turn.attachments,
+      modelId: turn.model_id,
+      previousExtras: { profileId: selectedProfileId, engine } satisfies EditExtras,
+    });
+  }
+  function switchBranch(jobId: string) {
+    if (busy || requirementCheck) return;
+    retry.leave();
+    setPendingSend(null);
+    send.reset();
+    stop.reset();
+    branchSwitch.mutate({ jobId, save: !readOnly });
   }
   function resetConversation() {
     if (busy) return;
@@ -649,6 +783,9 @@ export function SqlChatPage() {
   function openConversation(item: Conversation) {
     if (busy) return;
     requirementFlow.discard();
+    retry.leave();
+    // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
+    queryClient.removeQueries({ queryKey: [...chatKey, item.id], type: "inactive" });
     setProfileId(item.profile_id);
     setConversationId(item.id);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
@@ -940,6 +1077,7 @@ export function SqlChatPage() {
                   // 送信の前の案内（添付を使わないエンジン・Select AI の認証の前提）は入力欄の上（#5412）。
                   notices={
                     <>
+                      <CombinedBanner items={[retry.notice]} />
                       {attachmentEngineMismatch ? (
                         <p className="text-sm text-fg-muted" data-testid="sql-chat-attachment-engine">
                           {t("chat.attachments.engineNotice")}
@@ -968,7 +1106,7 @@ export function SqlChatPage() {
                           testId="sql-chat-stop-error"
                         />
                       ) : null}
-                      {turns.length >= 50 ? (
+                      {turnLimitReached ? (
                         <Banner severity="info">{t("chat.limit")}</Banner>
                       ) : null}
                     </>
@@ -1007,10 +1145,27 @@ export function SqlChatPage() {
               hint={t("chat.emptyHint")}
             />
           ) : null}
-          {turns.map((turn) => (
+          {turns.map((turn, index) => (
             <SqlChatTurn
               key={turn.job_id}
               turn={turn}
+              questionActions={
+                <ChatQuestionActions
+                  turnId={turn.job_id}
+                  onEdit={readOnly ? undefined : () => editQuestion(turn, index)}
+                  editDisabled={busy || generating || Boolean(requirementCheck)}
+                  previousId={turn.previous_branch_id}
+                  nextId={turn.next_branch_id}
+                  onSwitch={switchBranch}
+                  switchDisabled={busy || Boolean(requirementCheck)}
+                  error={
+                    branchSwitch.error &&
+                    [turn.previous_branch_id, turn.next_branch_id].includes(branchSwitch.variables?.jobId) ? (
+                      <ApiErrorBanner error={branchSwitch.error} fallback={t("chat.loadFailed")} />
+                    ) : null
+                  }
+                />
+              }
               canExecuteSql={canExecuteSql}
               canOpenDirectSql={canOpenDirectSql}
               readOnly={readOnly}
@@ -1037,7 +1192,7 @@ export function SqlChatPage() {
               error={pendingSend?.error ?? (send.isError ? send.error : null)}
               fallback={t("chat.sendFailed")}
               onResend={resend}
-              resendDisabled={blocked}
+              resendDisabled={resendBlocked}
               testIdPrefix="sql-chat"
             />
           ) : null}
@@ -1049,6 +1204,7 @@ export function SqlChatPage() {
 }
 function SqlChatTurn({
   turn,
+  questionActions,
   canExecuteSql,
   canOpenDirectSql,
   readOnly,
@@ -1058,6 +1214,8 @@ function SqlChatTurn({
   refresh,
 }: {
   turn: JobData;
+  /** 質問の下の操作（編集してやり直す・分岐の切り替え。#7236）。 */
+  questionActions: ReactNode;
   canExecuteSql: boolean;
   canOpenDirectSql: boolean;
   /** 他の利用者の会話を見ている（system_admin）。「実行」を出さない（実行は持ち主だけ。#3244）。 */
@@ -1161,6 +1319,7 @@ function SqlChatTurn({
       }
       questionAttachments={chatAttachmentItems(turn.attachments)}
       attachmentsLabel={t("chat.attachments.list")}
+      questionActions={questionActions}
       testId="sql-chat-turn"
     >
       {/* 回答前の確認で答えた内容・飛ばしたことは、利用者の発言として質問の下に残す（#1839）。 */}

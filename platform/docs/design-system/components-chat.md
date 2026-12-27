@@ -279,7 +279,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |
 | `composer` | `ReactNode` | — | 入力欄の領域の中身（設定の行・入力欄と送信・通知） |
-| `embedded` | `boolean` | `false` | スクロールするページの中に置く（業務 Agent の編集画面の「試す」。#2515）。どの幅でも全体の高さを 70dvh（最小 28rem）に固定し、残りの高さに伸ばさない |
+| `embedded` | `boolean` | `false` | スクロールするページの中に置く（業務 Agent の編集画面の「試す」。#2515）。lg 以上も全体の高さを 70dvh（最小 28rem）に固定し、残りの高さに伸ばさない（lg 未満はチャットの画面と同じ） |
 | `testIdPrefix` / `testIds` | `string` / `ChatLayoutTestIds` | `"chat"` | testid。既定は `<prefix>-history`・`-history-toggle`・`-panel`・`-conversation-title`・`-conversation`・`-composer-region`。シートの scrim は `<history>-scrim` |
 
 ### useChatHistoryPanel
@@ -290,7 +290,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 |---|---|
 | 履歴は既定で閉じ、lg 以上は開くと 20rem の列で会話の左に並べる。閉じている間も `<aside hidden>` を描く | 多くの利用者は履歴を使わないので会話に面積を渡す（#664）。開閉ボタンの `aria-controls` の先を常に保つ |
 | lg 未満はモーダルの `SideSheet`。開閉は作業状態に残さず、幅が lg を越えたら閉じる | 戻ったとき・再読込でモーダルが画面を塞がない（workspace-state.md）。広げたときにモーダルが残らない |
-| 会話の領域は lg 未満で高さ 70dvh（最小 28rem）、lg 以上で残りの高さ。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
+| 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
 | 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の隣に右寄せする。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
@@ -548,6 +548,46 @@ import { ChatAnswer, ChatPendingTurn, ChatTurn } from "@production-ready/ui";
 - 単体テストは `packages/ui/tests/chat-turn.test.tsx`。
 - 使う所: RAG `MessageTurn` / `AssistantColumn`、NL2SQL `SqlChatTurn` と送信中の往復、Agent `RunChatTurn` / `PendingTurn`。
 - 安全チェック（OCI Guardrails）が止めた質問（API の error code が `GUARDRAIL_BLOCKED`。`isGuardrailBlockedError`）は、仮のメッセージを `withOptimisticChatStatus(m, "blocked")` にし、`failure` ではなく `blocked` に `ChatGuardrailNotice` を渡す（下の節。#5191）。
+
+---
+
+## ChatQuestionActions / useChatQuestionRetry — **新規**（#7236）
+
+質問の吹き出しの下の「編集してやり直す」と、分かれた質問の切り替え（3 製品共通。D-7236）。文言は部品が持つ。
+
+```tsx
+const retry = useChatQuestionRetry({
+  edit, setEdit,                       // 作業状態に置く（isChatQuestionEdit で確かめて読む）
+  conversationId, draft, setDraft, modelChoice, setModelChoice,
+  attachments: chatAttachments.sent,   // useChatComposerAttachments の戻り値
+  composerRef,
+  onCancel,                            // 製品だけの入力の設定を戻す
+});
+
+<ChatTurn
+  question={turn.question}
+  questionActions={
+    <ChatQuestionActions
+      turnId={turn.id}
+      onEdit={readOnly ? undefined : () => retry.start({ turnId: turn.id, parentId: previousTurn?.id ?? null, question: turn.question })}
+      previousId={turn.previousBranchId}
+      nextId={turn.nextBranchId}
+      onSwitch={switchBranch}
+    />
+  }
+/>
+<ChatComposer notices={<CombinedBanner items={[retry.notice]} />} … />
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 編集は吹き出しの中ではなく入力欄で行う | 添付・モデル・設定の行をそのまま使え、375px でも幅が足りる |
+| 編集の前に書いていた質問と添付は、編集の間は外しておき、送った後・やめた後に入力欄へ戻す | 書きかけの質問と添付を失わず、やり直す質問に混ぜない |
+| 送るときは `retry.edit.parentId` に新しい質問を付け、`turnsBeforeRetry` で編集した質問とその後を画面から外す | 送信中・失敗のときも、文脈に入る往復だけを見せる |
+| 送ったら `sent()`、受け付けられなかったら `resume()`（会話を移った後は編集に戻さず、空の入力欄に質問だけを戻す）、同じ会話で編集を終えて別の送信をするときは `close()`（編集の前の下書き・モデル・製品の設定に戻す）、同じ会話の別の分岐に移るときは `leave()`。会話を移ったときは、hook が `conversationId` の変化で 1 回だけ終える（入口ごとに書かない）。下書きを会話ごとに持つ製品は、`setDraft` の 2 つ目の引数の会話の下書きに戻す | 編集していた質問を、別の会話の質問として送らず、書きかけの質問を失わない |
+| 切り替えは前後の矢印だけ（端は無効）。番号は出さない。切り替えた後は、切り替えた先の質問の同じボタン（端なら反対）にフォーカスを戻す（`focusChatBranchSwitch`） | 分岐の数を追う必要は無い。切り替える前のボタンは画面から消える |
+
+- 単体テストは `packages/ui/tests/chat-question-retry.test.tsx`。会話の API の mock は `packages/ui/e2e/chat-branch-scenario.ts`。
 
 ---
 

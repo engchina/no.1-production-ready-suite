@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any, Final
 
 from anyio import to_thread
@@ -121,6 +121,7 @@ async def attachment_evidence(
     question: str,
     conversation_id: str,
     *,
+    attachment_ids: Collection[str] | None = None,
     rerank: RerankFunction | None,
     report_degraded: ReportDegraded = not_recorded,
     report_notices: Callable[[Sequence[AttachmentNotice]], None] = lambda _notices: None,
@@ -128,6 +129,9 @@ async def attachment_evidence(
     exclude: set[str] | None = None,
 ) -> list[RetrievedChunk]:
     """会話の添付から、質問の根拠にする箇所（添付が無ければ空。読めなくても回答は止めない）。
+
+    ``attachment_ids`` はこの質問の分岐に付けた添付（ほかの分岐の添付は読まない。None は会話の
+    すべて。#7236）。
 
     読めない添付と rerank の失敗は ``report_degraded``（回答の診断の degraded_steps。#3286）、
     使わなかった・一部だけ使った添付は ``report_notices`` に残す。
@@ -141,7 +145,7 @@ async def attachment_evidence(
         control = _reading_control()
         toolset = await to_thread.run_sync(
             lambda: chat_attachment_service().toolset(
-                conversation_id, observe=False, control=control
+                conversation_id, only=attachment_ids, observe=False, control=control
             )
         )
         reading = await read_attachments(

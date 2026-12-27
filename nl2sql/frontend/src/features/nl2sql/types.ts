@@ -694,6 +694,9 @@ export interface JobData {
   job_id: string;
   /** チャットの質問に添付したファイル（#2517）。 */
   attachments?: ChatAttachmentApiReference[];
+  /** 同じ所から分かれた、チャットの前と後の質問（分岐が無ければ null / 未指定。#7236）。 */
+  previous_branch_id?: string | null;
+  next_branch_id?: string | null;
   /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
   attachment_notices?: ChatAttachmentApiNotice[];
   question?: string;
@@ -785,6 +788,8 @@ export interface SqlChatExecuteData {
 export interface HistoryItem {
   /** 実行したジョブと処理の経過の trace id（#3226 の案 A。処理の経過は `GET /api/nl2sql/history/{id}/trace`）。 */
   job_id?: string;
+  /** もう一度実行した行の、チャットの往復（処理の経過は持たないので `job_id` は空。#7236）。 */
+  chat_job_id?: string;
   trace_id?: string;
   trace_dropped_spans?: number;
   generation_only?: boolean;

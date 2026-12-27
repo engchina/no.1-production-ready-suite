@@ -1933,6 +1933,9 @@ class JobCreateRequest(BaseModel):
     # SQL の実行の対象になる。実行は `generation_only` で決める（SQL 生成のジョブと同じ）。
     chat: bool = False
     previous_job_id: str | None = Field(default=None, max_length=64)
+    # 会話の最初の質問をやり直すときの、会話の ID（前のターンが無いので `previous_job_id` では表せ
+    # ない。#7236）。新しいターンは同じ会話の、最初から分かれた分岐になる。
+    retry_conversation_id: str | None = Field(default=None, max_length=64)
     # 利用者がチャットで選んだモデル（#7234）。無ければ既定のテキストモデル。
     model_id: str | None = Field(default=None, max_length=256)
     # 画面が送信の前に決める job ID（UUID。#900）。送信の応答が届かなかった（timeout・通信断）
@@ -1972,6 +1975,8 @@ class JobCreateRequest(BaseModel):
         _validate_select_ai_request_overrides(self.engine, self.select_ai_overrides)
         if self.previous_job_id and not self.is_chat_turn:
             raise ValueError("会話の継続はチャットのジョブで利用できます。")
+        if self.retry_conversation_id and (self.previous_job_id or not self.is_chat_turn):
+            raise ValueError("最初の質問のやり直しは、前のターンの無いチャットの質問だけです。")
         return self
 
     def with_profile_default_engine(self, default_engine: Nl2SqlEngine) -> JobCreateRequest:
@@ -2118,6 +2123,9 @@ class JobData(BaseModel):
     requirement_result: dict[str, Any] | None = None
     conversation_id: str = ""
     previous_job_id: str | None = None
+    # 同じ所から分かれた前と後のターン（会話の応答だけ。分岐が無ければ None。#7236）。
+    previous_branch_id: str | None = None
+    next_branch_id: str | None = None
     generation_only: bool = False
     # チャット（会話）のターンか（#1176。旧版のチャットは generation_only だけで表す）。
     chat: bool = False
@@ -2164,6 +2172,12 @@ class SqlChatUpdateRequest(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class SqlChatBranchRequest(BaseModel):
+    """表示する分岐を選ぶ要求（#7236）。`job_id` は分かれた所のターン。"""
+
+    job_id: str = Field(min_length=1, max_length=64)
+
+
 class SqlChatSummary(BaseModel):
     """永続ジョブを会話の単位で表示する。"""
 
@@ -2188,6 +2202,8 @@ class SqlChatPage(ChatHistoryPage[SqlChatSummary]):
 
 
 class SqlChatData(BaseModel):
+    """会話の内容。分岐のある会話は、選んでいる分岐のターンだけを返す（#7236）。"""
+
     conversation: SqlChatSummary
     turns: list[JobData]
 
@@ -2241,6 +2257,8 @@ class HistoryItem(BaseModel):
     trace_id: str = ""
     trace_dropped_spans: int = 0
     span_details: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # もう一度実行した行の、チャットの往復（`job_id` は処理の経過を読む鍵なので入れない。#7236）。
+    chat_job_id: str = ""
 
     business_release_id: str = ""
     id: str

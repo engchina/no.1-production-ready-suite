@@ -145,8 +145,7 @@ async def test_token_selection_reaches_generation_scope_and_preserves_original(
         )[0]
     turn = await chat._prepare_chat_turn(
         cast(Any, oracle),
-        "conversation-a",
-        "profile-a",
+        oracle.conversation,
         ChatMessageRequest(content=query, question_context_token=token),
         settings,
     )

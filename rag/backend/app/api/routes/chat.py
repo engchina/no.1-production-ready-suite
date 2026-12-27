@@ -20,6 +20,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT
 from pr_backend_core.chat_history_window import (
     ChatHistoryPage,
     chat_history_cutoff,
@@ -78,6 +79,12 @@ from app.rag.chat_attachments import (
     ATTACHMENT_DOCUMENT_PREFIX,
     attach_to_conversation,
     delete_conversation_attachments,
+)
+from app.rag.chat_branch import (
+    ConversationBranch,
+    branch_question_id,
+    conversation_branch,
+    question_tree,
 )
 from app.rag.chat_question_token import (
     context_digest,
@@ -140,6 +147,7 @@ from app.schemas.chat import (
     ChatFileScopeRecord,
     ChatMessage,
     ChatMessageRequest,
+    ConversationBranchRequest,
     ConversationCreateRequest,
     ConversationDetail,
     ConversationStatus,
@@ -177,6 +185,7 @@ CHAT_ANSWER_NOT_SAVED_MESSAGE = (
     "回答は作成しましたが、会話に保存できなかったため表示できません。"
     "もう一度質問してください。続くときは、トレース ID を添えて管理者に連絡してください。"
 )
+BRANCH_NOT_FOUND_MESSAGE = "選んだ質問が見つかりません。会話を読み込み直してください。"
 ANSWER_NOT_FOUND_MESSAGE = "回答が見つかりません。会話を読み込み直してください。"
 
 
@@ -274,10 +283,12 @@ def _visible_file_scope(
     if message.file_scope is None or "method" not in message.file_scope:
         return None
     record = ChatFileScopeRecord.model_validate(message.file_scope)
-    ids = _selected_ids(message)
-    record.selected = [
-        record.selected[i] for i, key in enumerate(ids) if readable is None or key in readable
+    record.selected_documents = [
+        ChatFileScopeDocument(document_id=key, file_name=name)
+        for key, name in zip(_selected_ids(message), record.selected, strict=False)
+        if readable is None or key in readable
     ]
+    record.selected = [item.file_name for item in record.selected_documents]
     return record
 
 
@@ -294,12 +305,14 @@ def _to_chat_message(
     conversation: StoredConversation | None = None,
     sender_names: dict[str, str] | None = None,
     readable_documents: set[str] | None = None,
+    branches: tuple[str | None, str | None] = (None, None),
 ) -> ChatMessage:
     """保存したメッセージの応答の形。
 
     会話の持ち主以外（#3244 より前の system_admin）が送った質問には、送った人の表示名を添える。
     ``readable_documents`` を渡すと、引用をその文書（見る人が今見られる文書）だけにし、見られない
-    根拠は数だけを返す（保存した根拠の再表示。#3252）。
+    根拠は数だけを返す（保存した根拠の再表示。#3252）。``branches`` は同じ所から分かれた前と後の
+    質問の id（#7236）。
     """
     sent_by_owner = _sent_by_owner(message, conversation)
     citations = _saved_citations(message)
@@ -345,6 +358,8 @@ def _to_chat_message(
         answer_format=(message.answer_format if message.status == "COMPLETE" else None),
         approved_faq_answer=message.approved_faq_answer and message.status == "COMPLETE",
         answer_citation_missing=message.answer_citation_missing and message.status == "COMPLETE",
+        previous_branch_id=branches[0],
+        next_branch_id=branches[1],
     )
 
 
@@ -487,10 +502,15 @@ async def create_conversation(
 
 
 @router.get("/conversations/{conversation_id}", response_model=ApiResponse[ConversationDetail])
-async def get_conversation(conversation_id: str) -> ApiResponse[ConversationDetail]:
-    """会話詳細とメッセージ列を返す。
+async def get_conversation(
+    conversation_id: str,
+    message_id: str | None = Query(default=None, min_length=1, max_length=64),
+) -> ApiResponse[ConversationDetail]:
+    """会話詳細と、最後に使った分岐のメッセージ列を返す。
 
     system_admin は全員の会話、それ以外は自分の会話だけ（ほかの利用者の会話は 404。#1889）。
+    ``message_id``（質問か回答）を渡すと、それを含む分岐を返す（最後に使った分岐は変えない。
+    評価から開くときと、他の利用者の会話の閲覧で使う。#7236）。
     """
     settings = get_settings()
     _require_chat_enabled(settings)
@@ -502,22 +522,100 @@ async def get_conversation(conversation_id: str) -> ApiResponse[ConversationDeta
     # 作成していたプロセスが止まった作成中の回答は、中断の失敗にしてから返す（#1175）。
     if await _close_interrupted_answers(oracle, messages):
         messages = await oracle.list_messages(conversation_id)
+    question_id = branch_question_id(messages, message_id) if message_id else None
+    tree = question_tree(messages)
+    # 開いた質問が今の分岐にあれば、今の分岐のまま出す。消えた質問は、最後に使った分岐を出す。
+    leaf = tree.leaf(conversation.active_message_id)
+    if question_id and question_id in tree and question_id not in tree.path(leaf):
+        leaf = tree.latest_leaf(question_id)
+    return ApiResponse(data=await _conversation_detail(oracle, conversation, messages, leaf))
+
+
+async def _conversation_detail(
+    oracle: OracleClient,
+    conversation: StoredConversation,
+    all_messages: list[StoredMessage],
+    leaf: str | None,
+) -> ConversationDetail:
+    """会話の、``leaf`` までの分岐の応答。"""
+    branch = conversation_branch(all_messages, leaf)
+    messages = branch.messages
     sender_names = await _sender_names(conversation, messages)
     # 選択・除外しただけで引用に無い資料も、見る人の今の権限で確かめる。
-    excluded = await oracle.conversation_excluded_documents(conversation_id)
+    excluded = await _excluded_in_branch(oracle, conversation.id, branch)
     readable = await readable_document_ids(
         oracle,
         [_saved_citations(message) for message in messages],
         scope_ids=set(excluded) | {key for message in messages for key in _selected_ids(message)},
     )
-    detail = ConversationDetail(
+    return ConversationDetail(
         **_to_conversation_summary(conversation, await _owner_names([conversation])).model_dump(),
         messages=[
-            _to_chat_message(message, conversation, sender_names, readable) for message in messages
+            _to_chat_message(
+                message,
+                conversation,
+                sender_names,
+                readable,
+                branch.tree.neighbours(message.id) if message.role == "USER" else (None, None),
+            )
+            for message in messages
         ],
         excluded_documents=_excluded_documents(excluded, readable),
     )
-    return ApiResponse(data=detail)
+
+
+@router.post(
+    "/conversations/{conversation_id}/branch", response_model=ApiResponse[ConversationDetail]
+)
+async def select_conversation_branch(
+    conversation_id: str, payload: ConversationBranchRequest
+) -> ApiResponse[ConversationDetail]:
+    """表示する分岐を選び、最後に使った分岐として残す（#7236）。会話の持ち主だけ。
+
+    選んだ質問を通る分岐のうち、最も新しいものを開く。ほかの分岐の質問・回答は変えない。
+    """
+    _require_chat_enabled(get_settings())
+    oracle = OracleClient()
+    conversation = await oracle.get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
+    _ensure_caller_owns(conversation)
+    messages = await oracle.list_messages(conversation_id)
+    if await _close_interrupted_answers(oracle, messages):
+        messages = await oracle.list_messages(conversation_id)
+    tree = question_tree(messages)
+    if payload.message_id not in tree:
+        raise HTTPException(status_code=404, detail=BRANCH_NOT_FOUND_MESSAGE)
+    leaf = tree.latest_leaf(payload.message_id)
+    await oracle.set_active_message(conversation_id, leaf)
+    return ApiResponse(data=await _conversation_detail(oracle, conversation, messages, leaf))
+
+
+async def _excluded_in_branch(
+    oracle: OracleClient, conversation_id: str, branch: ConversationBranch
+) -> dict[str, str]:
+    """分岐で検索から外している資料（#6053・#7236）。"""
+    return branch.excluded_documents(await oracle.conversation_excluded_documents(conversation_id))
+
+
+async def load_branch(
+    oracle: OracleClient, conversation: StoredConversation, parent_message_id: str | None
+) -> tuple[ConversationBranch, list[StoredMessage]]:
+    """新しい質問を付ける分岐と、会話のすべてのメッセージ（#7236）。
+
+    ``parent_message_id`` が無ければ最後に使った分岐の末端、``root`` なら会話の最初。
+    """
+    messages = await oracle.list_messages(conversation.id)
+    tree = question_tree(messages)
+    if parent_message_id is None:
+        leaf = tree.leaf(conversation.active_message_id)
+    elif parent_message_id == CHAT_BRANCH_ROOT:
+        leaf = None
+    elif parent_message_id in tree:
+        leaf = parent_message_id
+    else:
+        raise HTTPException(status_code=409, detail=BRANCH_NOT_FOUND_MESSAGE)
+    return conversation_branch(messages, leaf), messages
 
 
 def _excluded_documents(
@@ -548,14 +646,15 @@ async def restore_excluded_documents(
     if conversation is None:
         raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
     _ensure_caller_owns(conversation)
-    excluded = await oracle.conversation_excluded_documents(conversation_id)
+    branch, _ = await load_branch(oracle, conversation, payload.message_id)
+    excluded = await _excluded_in_branch(oracle, conversation_id, branch)
     readable = await oracle.accessible_document_ids(list(excluded)) if excluded else set()
     restored = (
         readable if payload.document_ids is None else readable.intersection(payload.document_ids)
     )
     remaining = {key: value for key, value in excluded.items() if key not in restored}
-    if remaining != excluded:
-        await oracle.set_conversation_excluded_documents(conversation_id, remaining)
+    if remaining != excluded and branch.leaf is not None:
+        await oracle.set_message_excluded_documents(conversation_id, branch.leaf, remaining)
     return ApiResponse(data=_excluded_documents(remaining, readable))
 
 
@@ -639,8 +738,7 @@ async def stream_message(
     # stream が途切れるため（#463）。
     turn = await _prepare_chat_turn(
         oracle,
-        conversation_id,
-        conversation.search_answer_profile_id,
+        conversation,
         request,
         settings,
         attachments=attachments,
@@ -811,6 +909,7 @@ async def prepare_chat_question(
     query: str,
     settings: Settings,
     *,
+    parent_message_id: str | None = None,
     token: str | None = None,
     confirmed_facts: list[HistoryConfirmation] | None = None,
     force_token: bool = False,
@@ -818,6 +917,8 @@ async def prepare_chat_question(
     prepared_rewrites: list[PreparedHistoryRewrite] | None = None,
 ) -> tuple[str, str | None]:
     """現在の権限で文脈を読み、確認と検索が使う質問を一度だけ補完する。
+
+    文脈は ``parent_message_id`` までの分岐だけ（``load_branch``。#7236）。
 
     ``prechecked`` は入口で済ませた ``query`` の安全チェックの結果（#5099。検査し直さない）。
     ``prepared_rewrites`` には、補完の結果（所要時間・採用した確認回答・発話の種類）を入れる。
@@ -835,7 +936,8 @@ async def prepare_chat_question(
             raise HTTPException(status_code=404, detail=CONVERSATION_NOT_FOUND_MESSAGE)
         _ensure_caller_owns(conversation)
         owner = conversation.user_id_hash
-        messages = await oracle.list_messages(conversation_id)
+        branch, _ = await load_branch(oracle, conversation, parent_message_id)
+        messages = branch.messages
     if not messages and not token and not force_token:
         return query, None
     view = await oracle.get_search_answer_profile(search_answer_profile_id)
@@ -959,12 +1061,14 @@ class PreparedChatTurn:
     history_question_prepared: bool = False
     # 送信の前（確認の提案）に済ませた履歴による補完。処理の経過に同じ段として残す（#4794）。
     prepared_history_rewrite: PreparedHistoryRewrite | None = None
+    # この質問の分岐の添付（ほかの分岐に付けた添付は読まない。#7236）。
+    attachment_ids: frozenset[str] = frozenset()
     # この会話の前の質問が、個人用の資料も検索したか（#7274）。
     history_used_personal_documents: bool = False
 
 
 def _used_personal_documents(messages: list[StoredMessage]) -> bool:
-    """会話の中に、個人用の資料も検索した質問があるか（#7274）。
+    """会話の中（いまの分岐の外も含む。#7236）に、個人用の資料も検索した質問があるか（#7274）。
 
     前の回答の内容は、履歴・質問の補完・確認の回答・資料を選んだ再検索を通して、後の回答へ何度でも
     渡る。経路ごとに追わず、会話で一度使ったら、その後の回答をすべて同じに扱う。
@@ -974,8 +1078,7 @@ def _used_personal_documents(messages: list[StoredMessage]) -> bool:
 
 async def _prepare_chat_turn(
     oracle: OracleClient,
-    conversation_id: str,
-    search_answer_profile_id: str,
+    conversation: StoredConversation,
     request: ChatMessageRequest,
     settings: Settings,
     *,
@@ -987,6 +1090,8 @@ async def _prepare_chat_turn(
     解決 → 入力の安全チェック → 質問の補完 → 業務ガイドの照合。止めた発話は補完・照合をせずに
     保存し、回答の工程が止めた応答を作る。
     """
+    conversation_id = conversation.id
+    search_answer_profile_id = conversation.search_answer_profile_id
     guardrails = GuardrailPolicy(settings)
     guide_reply = (
         request.clarification is not None
@@ -1069,7 +1174,9 @@ async def _prepare_chat_turn(
             ),
         )
     # 履歴は今回のユーザー発話を保存する前に読む(自分自身を含めない)。
-    prior_messages = await oracle.list_messages(conversation_id)
+    # 質問を付ける分岐の祖先だけを使う（#7236）。
+    branch, all_messages = await load_branch(oracle, conversation, request.parent_message_id)
+    prior_messages = branch.messages
     # 質問の文を使う最初の処理（プロファイルの解決の後・業務ガイドの照合の前）。入力の安全チェックの
     # 後に質問を 1 回だけ補完し（#5100。token が無い送信もここで補う）、回答の工程では補完し
     # 直さない。
@@ -1095,6 +1202,8 @@ async def _prepare_chat_turn(
                 search_answer_profile_id,
                 content,
                 settings,
+                # 読み直しの間に、ほかのタブが分岐を変えても、同じ祖先を使う。
+                parent_message_id=branch.parent_message_id,
                 token=request.question_context_token,
                 confirmed_facts=inherited_facts,
                 force_token=True,
@@ -1123,7 +1232,7 @@ async def _prepare_chat_turn(
     # 「選んだファイル」（#7188。次の質問にも同じものを送る）と、回答の下の「資料を選んで再検索」が
     # 使う。その質問だけに「選んだ資料の中だけを探す」か「選んだ資料を必ず根拠に渡す」を掛け、一覧で
     # 選ばなかった資料は会話の除外に足す。ほかは通常の送信と同じ。
-    excluded = await oracle.conversation_excluded_documents(conversation_id)
+    excluded = await _excluded_in_branch(oracle, conversation_id, branch)
     file_scope = request.file_scope
     scope_filters: dict[str, str] = dict(request.filters)
     required_documents: list[str] = []
@@ -1149,8 +1258,6 @@ async def _prepare_chat_turn(
         ]
         if file_scope.method == "only" and not chosen:
             raise HTTPException(status_code=422, detail=NO_USABLE_FILE_MESSAGE)
-        if added:
-            await oracle.set_conversation_excluded_documents(conversation_id, excluded)
         selected_ids = [item.document_id for item in chosen]
         searched_ids = selected_ids if file_scope.method == "only" else []
         if searched_ids and file_scope.source_trace_id is None:
@@ -1171,7 +1278,7 @@ async def _prepare_chat_turn(
             method=file_scope.method,
             selected=[item.file_name or item.document_id for item in chosen],
             excluded_count=len(added),
-        ).model_dump(mode="json")
+        ).model_dump(mode="json", exclude={"selected_documents"})
         # 表示用の名前と対になる照合情報。応答には含めない。
         file_scope_record["selected_document_ids"] = selected_ids
     if request.filters:
@@ -1234,7 +1341,7 @@ async def _prepare_chat_turn(
     )
     scope = scope_with_history_confirmations(scope, facts)
     if request.client_message_id and any(
-        message.id == request.client_message_id for message in prior_messages
+        message.id == request.client_message_id for message in all_messages
     ):
         raise HTTPException(status_code=409, detail=DUPLICATE_MESSAGE_ID_MESSAGE)
     history = await _build_safe_history(prior_messages, guardrails)
@@ -1270,6 +1377,8 @@ async def _prepare_chat_turn(
                 else None
             ),
             file_scope=file_scope_record,
+            parent_message_id=branch.parent_message_id,
+            excluded_documents=excluded,
         )
     )
     return PreparedChatTurn(
@@ -1283,8 +1392,11 @@ async def _prepare_chat_turn(
         # 補完は送信の準備で済ませる（#5100）。回答の工程では補完し直さない。
         history_question_prepared=True,
         prepared_history_rewrite=prepared_history_rewrite,
-        history_used_personal_documents=_used_personal_documents(prior_messages),
+        history_used_personal_documents=_used_personal_documents(all_messages),
         scope=scope,
+        attachment_ids=frozenset(
+            branch.attachment_ids() | {item.attachment_id for item in attachments or []}
+        ),
     )
 
 
@@ -1346,6 +1458,7 @@ async def _generate_chat_answer(
             answer_notice=current_answer_notice,
             # 会話の添付（#2517）の節・行を根拠の候補に足す。
             attachment_conversation_id=turn.conversation_id,
+            attachment_ids=turn.attachment_ids,
             history_question_prepared=turn.history_question_prepared,
             prepared_history_rewrite=turn.prepared_history_rewrite,
             history_used_personal_documents=turn.history_used_personal_documents,

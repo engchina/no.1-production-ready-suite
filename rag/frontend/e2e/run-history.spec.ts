@@ -761,7 +761,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(summary.locator('[data-run-fact="owner"]')).toHaveCount(0);
     await expect(page.getByTestId("run-history-open-chat")).toHaveAttribute(
       "href",
-      /\/chat\?search_answer_profile_id=bv-1&conversation_id=conv-21$/
+      /\/chat\?search_answer_profile_id=bv-1&conversation_id=conv-21#message-msg-21$/
     );
     // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
     await expect(page.getByTestId("run-history-open-chat")).toHaveText("会話を開く");
@@ -1417,7 +1417,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(summary.locator('[data-run-fact="owner"] dd')).toHaveText("自分");
     await expect(page.getByTestId("run-history-open-chat")).toHaveAttribute(
       "href",
-      /\/chat\?search_answer_profile_id=bv-1&conversation_id=conv-1$/
+      /\/chat\?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1$/
     );
     await expectNoPageOverflow(page);
 

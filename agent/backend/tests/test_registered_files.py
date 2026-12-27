@@ -15,6 +15,8 @@ import pytest
 import test_sandbox
 from agents.testing import ScriptedModel, assistant_message, function_call
 from mcp_support import FakeProductMcp, McpToolError, fake_product_mcp
+from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT
+from pr_system_settings.chat_attachments import ChatAttachmentReference
 from pytest import LogCaptureFixture, MonkeyPatch
 from test_sandbox import AGENT_ID, THREAD_ID, USER_UUID, FakeSandboxApi, _script
 
@@ -23,6 +25,7 @@ from app.features.agent.chat_progress import tool_details
 from app.features.agent.config import runtime_config_store
 from app.features.agent.data_scope import AgentDataScope
 from app.features.agent.file_scope import (
+    BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
     FILE_SCOPE_BLOCKED_MESSAGE,
     FILE_SCOPE_METADATA_KEY,
     THREAD_EXCLUDED_DOCUMENTS_METADATA_KEY,
@@ -124,7 +127,9 @@ def _run_command(call_id: str = "run", **document: Any) -> Any:
     )
 
 
-def _start(metadata: dict[str, Any] | None = None) -> str:
+def _start(
+    metadata: dict[str, Any] | None = None, attachments: dict[str, str] | None = None
+) -> str:
     run_id = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="登録済みの売上を集計して", agent_id=AGENT_ID),
         created_by_user_uuid=USER_UUID,
@@ -133,6 +138,11 @@ def _start(metadata: dict[str, Any] | None = None) -> str:
     with repository._lock:
         repository._runs[run_id].thread_id = THREAD_ID
         repository._runs[run_id].metadata.update(metadata or {})
+        # 会話の添付は、分岐の質問に付いたものだけを使える（#7236）。
+        repository._runs[run_id].attachments = [
+            ChatAttachmentReference(attachment_id=item, file_name=name, kind="csv")
+            for name, item in (attachments or {}).items()
+        ]
     anyio.run(builtin_runtime.execute_run, run_id)
     return run_id
 
@@ -389,6 +399,30 @@ def test_document_excluded_while_waiting_for_approval_is_not_passed(
     assert rag.calls_of("rag_get_document_file") == [] and api.commands == []
 
 
+def test_approval_checks_the_documents_excluded_in_its_own_branch(
+    rag: FakeProductMcp, api: FakeSandboxApi, monkeypatch: MonkeyPatch
+) -> None:
+    """承認を待つ間に別の分岐を開いても、その Run の分岐で外した資料で確かめる（#7236）。"""
+    _script(monkeypatch, [FIND], [_run_command()], DONE)
+    run_id = _start()
+    repository: Any = runtime_repository
+    other = runtime_repository.create_builtin_run(
+        RunCreateRequest(goal="やり直した質問", agent_id=AGENT_ID),
+        created_by_user_uuid=USER_UUID,
+    ).id
+    with repository._lock:
+        repository._runs[other].thread_id = THREAD_ID
+        repository._runs[other].thread_seq = None
+        repository._runs[other].thread_parent_run_id = CHAT_BRANCH_ROOT
+        repository._runs[run_id].metadata[BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY] = [
+            {"document_id": DOCUMENT_ID, "file_name": FILE_NAME}
+        ]
+    shown = runtime_repository.get_thread(THREAD_ID, user_uuid=USER_UUID)
+    assert [run.id for run in shown.runs] == [other] and shown.excluded_documents == []
+    assert _command_error(_decide(run_id)) == FILE_SCOPE_BLOCKED_MESSAGE
+    assert rag.calls_of("rag_get_document_file") == [] and api.commands == []
+
+
 def test_data_scope_of_the_agent_is_sent_when_fetching(
     rag: FakeProductMcp, monkeypatch: MonkeyPatch
 ) -> None:
@@ -510,7 +544,7 @@ def test_attachments_work_without_rag(
     }
     _script(monkeypatch, [calls[skill_id]], DONE)
     monkeypatch.setattr(ToolPolicy, "decide", lambda *_args, **_kwargs: ToolPolicyDecision.ALLOW)
-    run = runtime_repository.get_run(_start())
+    run = runtime_repository.get_run(_start(attachments={name: attachments[name]}))
     assert run.status == RunStatus.COMPLETED, run.events[-1].model_dump_json()
     [step] = run.steps
     assert step.tool_result is not None and step.tool_result.success, step.tool_result

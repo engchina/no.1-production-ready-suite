@@ -242,9 +242,6 @@ def test_chat_turn_order_follows_previous_turns_when_clock_goes_back(
         second.job_id,
         third.job_id,
     ]
-    # 古い画面からの送信（最後でないターンの続き）は今までどおり止める。
-    with pytest.raises(ValueError, match="更新されています"):
-        service.start_job(request("古い画面から送信", second.job_id), actor_user_uuid="user-1")
 
 
 def test_conversation_input_limits() -> None:
@@ -284,12 +281,17 @@ def test_chat_route_accepts_generation_capability_without_execution(
     assert denied_job.value.status_code == 403
 
 
-def test_stale_conversation_cannot_overwrite_later_turn(chat: ChatFixture) -> None:
-    service, _, _ = chat
+def test_stale_screen_adds_a_branch_and_keeps_the_later_turn(chat: ChatFixture) -> None:
+    """古い画面からの送信は、画面に出ていたターンの続きの分岐になる（D-7236）。"""
+    service, _, client = chat
     first = run(service, request())
-    run(service, request("追加", first.job_id))
-    with pytest.raises(ValueError, match="更新されています"):
-        service.start_job(request("古い画面から送信", first.job_id), actor_user_uuid="user-1")
+    later = run(service, request("条件-後", first.job_id))
+    stale = run(service, request("古い画面から送信", first.job_id))
+    assert "条件-後" not in client.prompts[-1]
+    kept = service.get_sql_chat(first.job_id, actor="user-1", job_id=later.job_id)
+    assert kept is not None
+    assert [turn.job_id for turn in kept.turns] == [first.job_id, later.job_id]
+    assert kept.turns[1].next_branch_id == stale.job_id
 
 
 def test_chat_history_has_generation_only_marker(chat: ChatFixture) -> None:

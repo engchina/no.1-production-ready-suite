@@ -413,6 +413,8 @@ class StoredConversation:
     message_count: int = 0
     tenant_id_hash: str | None = None
     user_id_hash: str | None = None
+    # 最後に使った分岐の末端の質問（``get_conversation`` だけが読む。NULL は最後の質問。#7236）。
+    active_message_id: str | None = None
 
 
 @dataclass
@@ -450,6 +452,12 @@ class StoredMessage:
     # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。``ChatFileScopeRecord`` の
     # JSON。#6053）。通常の質問は None。
     file_scope: dict[str, Any] | None = None
+    # 1 つ前の質問（USER のメッセージだけ。最初の質問は ``CHAT_BRANCH_ROOT``。None はこの機能より
+    # 前の質問で、並びの 1 つ前を親とみなす。#7236）。
+    parent_message_id: str | None = None
+    # この質問の後に会話で外している資料（文書 ID → ファイル名。USER のメッセージだけ。None は
+    # この機能より前の質問で、会話の値を使う。#7236）。
+    excluded_documents: dict[str, str] | None = None
     # 生成時の節・引用の表示形式。回答の記録から読む（メッセージの列は増やさない）。
     answer_format: dict[str, str] | None = None
     # 使わなかった・一部だけ使った添付（ASSISTANT の回答だけ。回答の記録の診断。#7123）。
@@ -5152,6 +5160,7 @@ class OracleClient:
                 c.title,
                 c.status,
                 c.message_count,
+                c.active_message_id,
                 c.created_at,
                 c.updated_at
             FROM rag_conversations c
@@ -5167,7 +5176,11 @@ class OracleClient:
         return _stored_conversation_from_row(rows[0])
 
     async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
-        """会話で検索から外している資料（文書 ID → ファイル名。#6053）。見られない会話は空。"""
+        """会話の値として保存した、検索から外している資料（文書 ID → ファイル名。#6053）。
+
+        #7236 からは質問ごとに保存する（``StoredMessage.excluded_documents``）。ここは、値を
+        持たない前の質問のためにだけ読む。見られない会話は空。
+        """
         rows = await self._fetch_all(
             _render_sql(
                 """
@@ -5183,10 +5196,42 @@ class OracleClient:
         saved = _json_object_or_none(rows[0].get("excluded_documents_json")) if rows else None
         return {str(key): str(value) for key, value in (saved or {}).items()}
 
-    async def set_conversation_excluded_documents(
-        self, conversation_id: str, documents: Mapping[str, str]
+    async def set_message_excluded_documents(
+        self, conversation_id: str, message_id: str, documents: Mapping[str, str]
     ) -> None:
-        """会話で検索から外す資料を置き換える（#6053）。会話の更新時刻は変えない。"""
+        """質問の後に検索から外す資料を置き換える（#6053・#7236）。会話の更新時刻は変えない。"""
+
+        def operation(connection: OracleConnectionProtocol) -> None:
+            _execute(
+                connection,
+                _render_sql(
+                    """
+                UPDATE rag_messages
+                SET excluded_documents_json = :excluded_documents_json
+                WHERE message_id = :message_id
+                  AND role = 'USER'
+                  AND conversation_id IN (
+                      SELECT c.conversation_id
+                      FROM rag_conversations c
+                      WHERE c.conversation_id = :conversation_id
+                        AND {access_sql}
+                  )
+                """,
+                    access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
+                ),
+                _with_conversation_access_bind(
+                    {
+                        "conversation_id": conversation_id,
+                        "message_id": message_id,
+                        "excluded_documents_json": _json_dumps(dict(documents)),
+                    }
+                ),
+            )
+
+        await self._run_transaction(operation)
+
+    async def set_active_message(self, conversation_id: str, message_id: str) -> None:
+        """会話で最後に使った分岐の末端の質問を保存する（#7236）。会話の更新時刻は変えない。"""
 
         def operation(connection: OracleConnectionProtocol) -> None:
             _execute(
@@ -5194,19 +5239,14 @@ class OracleClient:
                 _render_sql(
                     """
                 UPDATE rag_conversations
-                SET excluded_documents_json = :excluded_documents_json
+                SET active_message_id = :message_id
                 WHERE conversation_id = :conversation_id
                   AND {access_sql}
                 """,
                     access_sql=_oracle_conversation_access_predicate_sql(),
                 ),
                 _with_conversation_access_bind(
-                    {
-                        "conversation_id": conversation_id,
-                        "excluded_documents_json": (
-                            _json_dumps(dict(documents)) if documents else None
-                        ),
-                    }
+                    {"conversation_id": conversation_id, "message_id": message_id}
                 ),
             )
 
@@ -5295,6 +5335,9 @@ class OracleClient:
             # 送り直した質問の検索の範囲の印（#6053）。渡し忘れると file_scope_json が
             # 常に NULL になる。
             file_scope=message.file_scope,
+            # 分岐の親と、質問の後に外している資料（#7236）。渡し忘れると列が常に NULL になる。
+            parent_message_id=message.parent_message_id,
+            excluded_documents=message.excluded_documents,
         )
 
         def operation(connection: OracleConnectionProtocol) -> StoredMessage:
@@ -5324,6 +5367,8 @@ class OracleClient:
                     answer_notice,
                     attachments_json,
                     file_scope_json,
+                    parent_message_id,
+                    excluded_documents_json,
                     created_at
                 ) VALUES (
                     :message_id,
@@ -5346,6 +5391,8 @@ class OracleClient:
                     :answer_notice,
                     :attachments_json,
                     :file_scope_json,
+                    :parent_message_id,
+                    :excluded_documents_json,
                     :created_at
                 )
                 """,
@@ -5370,6 +5417,7 @@ class OracleClient:
                         ELSE title
                     END,
                     message_count = message_count + 1,
+                    active_message_id = COALESCE(:active_message_id, active_message_id),
                     updated_at = :updated_at
                 WHERE conversation_id = :conversation_id
                   AND {access_sql}
@@ -5386,6 +5434,8 @@ class OracleClient:
                             if stored.role == "USER"
                             else None
                         ),
+                        # 送った質問が、会話で最後に使った分岐の末端になる（#7236）。
+                        "active_message_id": stored.id if stored.role == "USER" else None,
                         "updated_at": now,
                     }
                 ),
@@ -5438,6 +5488,8 @@ class OracleClient:
                 m.answer_notice,
                 m.attachments_json,
                 m.file_scope_json,
+                m.parent_message_id,
+                m.excluded_documents_json,
                 m.created_at,
                 JSON_QUERY(r.diagnostics_json, '$.answer_format' RETURNING CLOB)
                     AS answer_format_json,
@@ -17022,6 +17074,10 @@ def _message_binds(message: StoredMessage) -> dict[str, object]:
         "file_scope_json": (
             None if message.file_scope is None else _json_dumps(message.file_scope)
         ),
+        "parent_message_id": message.parent_message_id,
+        "excluded_documents_json": (
+            None if message.excluded_documents is None else _json_dumps(message.excluded_documents)
+        ),
         "created_at": message.created_at,
     }
 
@@ -17167,6 +17223,7 @@ def _stored_conversation_from_row(row: Mapping[str, object]) -> StoredConversati
         title=_optional_str(row.get("title")),
         status=str(row.get("status") or "ACTIVE"),
         message_count=_int_value(row.get("message_count")),
+        active_message_id=_optional_str(row.get("active_message_id")),
         created_at=_datetime_value(row.get("created_at")),
         updated_at=_datetime_value(row.get("updated_at")),
     )
@@ -17211,6 +17268,8 @@ def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
             else None
         ),
         file_scope=_json_object_or_none(row.get("file_scope_json")),
+        parent_message_id=_optional_str(row.get("parent_message_id")),
+        excluded_documents=_json_object_or_none(row.get("excluded_documents_json")),
         heartbeat_at=(
             _datetime_value(row.get("heartbeat_at"))
             if row.get("heartbeat_at") is not None
@@ -18398,6 +18457,7 @@ CREATE TABLE {table_name} (
     status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
     excluded_documents_json CLOB,
+    active_message_id  VARCHAR2(64),
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_status_ck
@@ -18448,6 +18508,8 @@ CREATE TABLE {table_name} (
     answer_notice        CLOB,
     attachments_json     CLOB,
     file_scope_json      CLOB,
+    parent_message_id    VARCHAR2(64),
+    excluded_documents_json CLOB,
     created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_role_ck
         CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),
