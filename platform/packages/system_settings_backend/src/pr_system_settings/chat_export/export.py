@@ -280,7 +280,9 @@ class _DocxBody:
         for item in block.items:
             paragraph = self._document.add_paragraph(style=style)
             if number_id is not None:
-                numbering = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+                # python-docx の型の情報に無い要素を足す。
+                properties: Any = paragraph._p.get_or_add_pPr()
+                numbering = properties.get_or_add_numPr()
                 numbering.get_or_add_ilvl().val = 0
                 numbering.get_or_add_numId().val = number_id
             rest = item
@@ -321,7 +323,8 @@ def _bottom_border(paragraph: Paragraph) -> None:
     for name, value in (("val", "single"), ("sz", "6"), ("space", "1"), ("color", "A6A6A6")):
         bottom.set(qn(f"w:{name}"), value)
     borders.append(bottom)
-    paragraph._p.get_or_add_pPr().append(borders)
+    properties: Any = paragraph._p.get_or_add_pPr()
+    properties.append(borders)
 
 
 def _write_inline(paragraph: Paragraph, text: str, *, bold: bool = False) -> None:

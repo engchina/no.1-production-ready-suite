@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from io import BytesIO
 from typing import Any
 from urllib.parse import unquote
@@ -10,7 +11,6 @@ import test_admin_operates_others
 import test_evidence_read_authz
 from docx import Document
 from mcp_support import FakeProductMcp
-from openpyxl import load_workbook
 from security_support import client, login
 from test_admin_operates_others import People
 from test_evidence_read_authz import HIDDEN, READABLE
@@ -38,7 +38,7 @@ rag = test_evidence_read_authz.rag
 
 def _rows(response: Any) -> list[dict[str, Any]]:
     assert response.status_code == 200, response.text
-    sheet: Any = load_workbook(BytesIO(response.content)).active
+    sheet: Any = import_module("openpyxl").load_workbook(BytesIO(response.content)).active
     header, *rows = [list(row) for row in sheet.iter_rows(values_only=True)]
     return [dict(zip(header, row, strict=True)) for row in rows]
 

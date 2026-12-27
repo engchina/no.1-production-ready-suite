@@ -4,7 +4,7 @@ version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # ページの型と共有プリミティブ（Page archetypes）
@@ -497,6 +497,7 @@ PageBody wide
 - 「新しい会話」は上端の行の 1 か所だけに置く（履歴の一覧の中に重ねて置かない。#889）。会話を選んでいる間は、履歴を閉じていても上端の行に会話の名前を出す。
 - 会話の欄は会話の領域の中だけでスクロールし、自動の移動は会話の欄の `scrollTo` で行う（祖先を動かす `scrollIntoView` を使わない。design-system README §4「AppShell」）。
 - 入力欄は回答の作成中も書ける。Enter で送信、Shift+Enter で改行、IME の変換中の Enter では送らない（`isSubmitEnter`。#459）。実行中の Enter では停止しない（buttons.md §3.1）。
+- 入力欄は 3.5 行から入力の量に合わせて伸び、上限を超えたら欄の中でスクロールする（#7299。上限は design-system の components-chat.md「ChatComposer」）。会話の欄は読める高さを残し、末尾を見ていれば末尾が見えたままにする。つまみで変えた高さは、欄が空になるまで保つ。
 - **閲覧だけの会話**（system_admin が開いた他の利用者の会話。#3244）は、入力欄の領域に `ChatComposer` の代わりに `ChatReadOnlyNotice`（info の Banner「他の利用者の会話です（閲覧のみ）」と、できないこと・できることの文。文は backend の 403 の `OTHERS_CONTENT_FORBIDDEN_MESSAGE` と同じ）を置く。回答の作成中・処理中・承認待ちなら案内の中に「停止」を出す。続きの操作（再送信・確認への回答・評価・SQL の実行）は会話の欄にも出さず、会話の履歴の行は「名前の変更」を出さない（`useChatHistoryActions` の `canRename`）で「削除」だけを出す。3 製品で同じ部品・同じ文にする。
 - 読み込み中・失敗・空は、履歴の一覧・会話の欄・対象の選択のそれぞれの領域の中で出す（messaging.md §3.6。前提の読み込み中に空の状態を出さず、送信を止める。入力欄を無効にするのは対象の一覧の読み込み中だけで、会話の内容の読み込み中は書ける。#1153 / #1188）。
 

@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-27
 ---
 
 # 共有 UI の部品の参照: チャット
@@ -303,7 +303,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 
 ## ChatComposer / ChatComposerOption — **新規**（#1161）
 
-チャットの入力欄の領域（3 製品共通）。`ChatLayout` の `composer` に渡す。入力欄（`TextareaField`、3.5 行。#2008）と送信 / 停止（`RunStopButton`、lg）を `FieldActionRow` で並べ、上に設定の行（`ChatComposerOption`）、下に通知を置く。
+チャットの入力欄の領域（3 製品共通）。`ChatLayout` の `composer` に渡す。入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299）と送信 / 停止（`RunStopButton`、lg）を `FieldActionRow` で並べ、上に設定の行（`ChatComposerOption`）、下に通知を置く。
 
 ```tsx
 import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
@@ -343,13 +343,14 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 | Enter で送信、Shift+Enter で改行、IME の変換を確定する Enter では送らない（`isSubmitEnter`） | 日本語の入力で変換の確定が送信にならない（#459） |
 | 実行中・送れない間（入力が空・`submitBlocked`）の Enter は何もしない。停止はボタンだけ | Enter の押し間違いで回答を止めない（buttons.md §3.1） |
 | 入力欄は回答の作成中も書ける。書けないのは前提（対象の一覧・会話の内容）の読み込み中（`disabled`）だけ。送れない間の送信のボタンは `aria-disabled`（フォーカスを受ける） | 次の質問を書ける（messaging.md §11.1）。送信の後に入力欄が空になってもフォーカスが外れない（#355） |
+| 入力欄は 3.5 行から入力の量に合わせて伸びる（`TextareaField` の `autoGrow`）。上限は 10 行と、画面の高さから決めた値（lg 以上は 1/4、lg 未満は 30dvh − 7rem）の小さい方で、超えたら欄の中でスクロールする（#7299） | 会話の欄は残りの高さなので、低い画面・375px・拡大では伸びを抑えて会話を読めるように残す |
 | 入力欄の名前は「質問」に 3 製品でそろえ、画面には出さない（placeholder で目的を示す） | 製品ごとに「メッセージを入力…」「クエリ」「質問」と違っていた。目的は会話の領域から分かる |
 | 設定の行は「名前・info アイコン・選択」。説明は常設しない | 入力欄の上を説明の文で埋めない（#901） |
 | 送信の前の案内（送ると失敗しうる・送れない条件。Agent の削除されたスキル、NL2SQL の Select AI の認証の前提・添付を使わないエンジン）は `notices`（入力欄の領域の先頭）に出す（#5412） | 案内は起点の操作の前・原因の近くに読ませる。入力欄・送信のボタンの下に出すと、送った後に気づく（NN/g のエラー表示の指針、Carbon の inline notification。チャットの送信の欄の直上は Slack・Teams・ChatGPT と同じ） |
 | 停止の失敗などの操作の後の通知は `footer`（入力欄の下）に出す | 起点の操作（送信 / 停止のボタン）の直下（messaging.md §10） |
 | 閲覧だけの会話（system_admin が開いた他の利用者の会話）では、この部品を置かず `ChatReadOnlyNotice` を置く（#3244。#1954 の送る前の案内 `notice` は外した） | 他の利用者の会話には送れない（backend も 403）。送れない入力欄を無効にして残さない |
 
-- 単体テストは `packages/ui/tests/chat-composer.test.tsx`。
+- 単体テストは `packages/ui/tests/chat-composer.test.tsx`。伸び縮みの実ブラウザは 3 製品の `composer-auto-grow.spec.ts`（操作は共通の `packages/ui/e2e/composer-auto-grow-scenario.ts`）。
 - 使う所: RAG・NL2SQL（「生成方法」の `SelectField`、上限 10,000 文字）・Agent。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 2 つ以上のときだけ出す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 生成方法〔NL2SQL〕・分類〔RAG〕 → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
 
 ---
@@ -508,6 +509,7 @@ function submit() {
 | ボタンは `role="log"` の外に置く | 会話の読み上げにボタンの文言を混ぜない |
 | 会話を開いた・変えた（`resetKey`）・画面に戻ったときと送信の瞬間は、上を読んでいても末尾へ | 新しい会話は最新から読む。送った質問がすぐ見える（messaging.md §11.1） |
 | 動かすのは会話の欄の `scrollTo` だけ | 祖先（ページ）を動かさない（README §4「AppShell」） |
+| 入力欄が伸びて会話の欄が低くなったときは、縮む前に末尾が見えていれば、会話の欄を操作した後でも末尾を見せる。上を読んでいれば動かさない（#7299） | 長い質問を書いている間に、直前の回答の終わりが入力欄の下に隠れない |
 | 会話が無く空の状態を出している間（`empty`）は末尾へ送らず先頭を見せ、高さが変わっても追わない。会話が始まったら末尾から（#5397） | 狭い画面で入力欄の下の通知が会話の欄を低くすると、空の状態の方が高くなり、末尾へ送ると上端（アイコン・見出し）が隠れていた |
 
 - 単体テストは `packages/ui/tests/chat-auto-scroll.test.tsx`。実ブラウザは NL2SQL `tests/e2e/sql-chat.spec.ts` の「#1161」。
