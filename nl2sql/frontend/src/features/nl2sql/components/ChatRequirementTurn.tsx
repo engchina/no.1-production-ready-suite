@@ -100,6 +100,12 @@ export function useChatRequirementFlow({
   const abandonedRef = useRef(new Set<string>());
   // 送っている作成の要求（`abandon` が切断する）。
   const createAbortRef = useRef<AbortController | null>(null);
+  // `abandon` が切断するか（#7327）。リンクで離れるときは、会話が替わった描画の layout effect で呼ばれる。
+  // passive effect はその後に動くので、`abandon` は離れる前の会話の値を読む。
+  const hasAttachmentsRef = useRef(hasAttachments);
+  useEffect(() => {
+    hasAttachmentsRef.current = hasAttachments;
+  }, [hasAttachments]);
   const checkRef = useRef(check);
   const onSubmitRef = useRef(onSubmit);
   const onBlockedRef = useRef(onBlocked);
@@ -165,7 +171,7 @@ export function useChatRequirementFlow({
     abandonedRef.current.add(jobId);
     // 添付のある会話では切断し、サーバーの添付の読み取りを止める（#7123）。添付が無ければ、応答を待って、
     // 作られた確認を中止する。
-    if (hasAttachments || check?.request.attachment_ids?.length) createAbortRef.current?.abort();
+    if (hasAttachmentsRef.current || check?.request.attachment_ids?.length) createAbortRef.current?.abort();
   };
 
   const retry = () => {
