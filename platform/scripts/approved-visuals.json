@@ -106,22 +106,22 @@
     }
   },
   {
-    "issue": 7302,
+    "issue": 7303,
     "date": "2026-12-27",
-    "scope": "チャットの上端の行に「ダウンロード」を足す（3 製品。明暗。desktop・mobile）",
+    "scope": "チャットの上端の行に「共有」を足す（3 製品。明暗。desktop・mobile）",
     "files": {
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "974533ff5a869614d5804ecb715fbc6ec70e4ba9418119b1789c8fcf95e8c4b3",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "5d142cbd4dddc5c69755085e351a3b377e21f59cf058e31c0b8ac830f2d59cbe",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "834db138b15cd592fad585d45ea60471ee1ed074f01bd95e5ef632689e966989",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "141b4629277d7299f152b74960ba1adf1d96f675192ef34de5578d675d59e480",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "f5dd4322ec5614b80cd71145d8f4726bf1b2e77847e7990166c9bc3710baee5a",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "51c8d8d0004e46a24080ad719715be1a0c5fff28f62a565fb884f565ed5a5eff",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "c9b34dca6ffc66e71790d45035636732e4aa5fbd0eb104796e1aa32cdaed407b",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "32542260aaf09158d3d9047d0575897d98934f2e061d070d4fc7f34dda33e88d",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "1d002e2d9b3e995e11aa199671878049884642207dc20e0e2e135448d979b4b6",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "cf6b49a2302843cc62bd36589c03b2916e1cf276d90bee0960777c0da55a918c",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "dcd1a8d2a205e693f2c1a171e22548aa31a28dd3576ec62eabfc2b4ecb353abf",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "7c0a9254df040dea9d1068897b7c69eca20e3196a1a6b7fdbb53eabbf482980e"
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "203eecf009c24933c2b719dbdd6fc61830b36ebfa2ff372e5e577aec2c45583f",
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "dda9381c086f14ab6b70c7eceffd7bcbd35426d52d6e47722af651d386c9de81",
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "63031fd7298bb4e4d2f4d4ef552d2ea5753fe4774945f34e9d90007886736e34",
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "583f7db35ca2e825d6a3d3ab06f0b26e3ed946198575ffe93cabb40ba2731f06",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "a6b9598dbbaddfc1a1e3361d89933ef47856afa1095ad6b8a54b563e637b0a56",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "32e6f411e3a2274b4239eee6878ee2a4adf17a2729bc7a408cedeb985af4f53d",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "f349fc9d2555890d5223c9e35199faf61e4d6ed7c4c18c36b3f1a9d5f2be1460",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "c60f44f663d2f3a39586ca319e6a99f4e7278aab68065f8e630aca93b85da6e8",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "2b8fb8d55df52492cf8d7227119602a4a7c13e0a5de011f758987bf4cb8553c3",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "bcf180d74fb5a67f8c27556b3b2d8ede0d7dded2c360f2bed82c739501d0b0d2",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "72ef038b6e34b7d3f8d84c20e9cced191fb5f5e7f2dd59016f5c9c364897af40",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "fce3391bc582e4a3fbef34dd4d1563754592c891543d36901d11c625b15ec714"
     }
   }
 ]

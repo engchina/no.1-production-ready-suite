@@ -84,6 +84,15 @@ describe("structureAnswer", () => {
     expect(structureAnswer(answer, null, TITLES)).toBeNull();
   });
 
+  // #7331
+  it("出典の列がある表の行は除かない", () => {
+    const row = "| 期限 | 30 日 | 文書 A.pdf p.3 |";
+    const table = ["| 項目 | 値 | 出典 |", "| --- | --- | --- |", row, "| 担当 | 総務 | 文書 A.pdf p.3 |"].join("\n");
+    const blocks = structureAnswer(`${table}\n\n出典：文書 A.pdf p.3`, evidence(REFERENCE, [row, "出典：文書 A.pdf p.3"]), TITLES);
+    expect(blocks?.[0]).toMatchObject({ kind: "markdown", raw: table });
+    expect(blocks).toHaveLength(2);
+  });
+
   it("出典の行の後ろに本文が続く見出しは残す", () => {
     const withBody = "答えです。\n\n**根拠**\n\n- 文書 A.pdf p.3\n\n**補足**\n\n期限があります。";
     const blocks = structureAnswer(withBody, evidence(REFERENCE, ["- 文書 A.pdf p.3"]), TITLES);

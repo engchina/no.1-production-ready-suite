@@ -42,6 +42,7 @@ from pr_backend_core.oracle_pool import (
     recover_pool_error,
 )
 from pr_backend_core.oracle_session import init_oracle_session
+from pr_system_settings.auth.store import in_list_binds
 from pydantic import ValidationError
 from rag_engine.resources.tracing import CallObservation, observe_call
 from rag_engine.retrieval.search_diagnostics import search_diagnostics
@@ -5293,6 +5294,27 @@ class OracleClient:
             return None
         return _stored_conversation_from_row(rows[0])
 
+    async def existing_conversation_ids(self, conversation_ids: Sequence[str]) -> set[str]:
+        """今もある（削除されていない）会話の ID（D-7303。だれの会話かは確かめない）。"""
+        existing: set[str] = set()
+        for placeholders, binds in in_list_binds("conversation_id_", conversation_ids):
+            rows = await self._fetch_all(
+                _render_sql(
+                    """
+                SELECT c.conversation_id
+                FROM rag_conversations c
+                WHERE c.conversation_id IN ({placeholders})
+                  AND c.deleted_at IS NULL
+                  AND {tenant_sql}
+                """,
+                    placeholders=placeholders,
+                    tenant_sql=_oracle_tenant_predicate(alias="c"),
+                ),
+                _with_tenant_bind(binds),
+            )
+            existing.update(str(row["conversation_id"]) for row in rows)
+        return existing
+
     async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
         """会話の値として保存した、検索から外している資料（文書 ID → ファイル名。#6053）。
 
@@ -5562,7 +5584,7 @@ class OracleClient:
                         "conversation_id": stored.conversation_id,
                         "message_id": stored.id,
                         "generated_title": (
-                            _conversation_title_from_message(stored.content)
+                            conversation_title_from_message(stored.content)
                             if stored.role == "USER"
                             else None
                         ),
@@ -17202,7 +17224,7 @@ def _conversation_binds(conversation: StoredConversation) -> dict[str, object]:
     }
 
 
-def _conversation_title_from_message(content: str) -> str | None:
+def conversation_title_from_message(content: str) -> str | None:
     """最初の質問を一覧向けの短い会話タイトルへ整える。"""
     title = " ".join(content.split())
     if not title:

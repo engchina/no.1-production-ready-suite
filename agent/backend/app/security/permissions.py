@@ -107,6 +107,8 @@ ADMIN = "agent.admin"
 AGENTS_BUILD = "agent.agents.build"
 # 共通の質問テンプレートの作成・変更・削除（#7273）。
 QUESTION_TEMPLATES_MANAGE = "agent.question_templates.manage"
+# 自分の会話の共有（既定はどのロールにも付けない。Agent 管理にも含めない。D-7303）。
+CHAT_SHARE = "agent.chat.share"
 
 # capability → 従来のロール（router の `require_*` と `ActorPolicy.roles` が使う名前）。
 CAPABILITY_ROLES: dict[str, str] = {
@@ -246,6 +248,13 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "変えられません。部署などに共有するには、Agent 管理の承認を申請します"
         "（業務 Agent の実行と品質評価を含みます）。",
         implies=(MENU_AGENTS, MENU_EVALUATION, RUNS_OPERATE),
+    ),
+    _permission(
+        CHAT_SHARE,
+        _GROUP_MANAGE,
+        "チャットの共有",
+        "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
+        implies=(MENU_CHAT,),
     ),
     _permission(
         QUESTION_TEMPLATES_MANAGE,
@@ -624,6 +633,15 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
     ("DELETE", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
     ("GET", "/question-templates/{template_id}/export"): _any(MENU_QUESTION_TEMPLATES),
+    # 会話の共有（D-7303）。持ち主か・見せてよい相手かは API が判定する。
+    ("GET", "/chat-shares/{conversation_id}"): _any(CHAT_SHARE),
+    ("GET", "/chat-shares/{conversation_id}/candidates"): _any(CHAT_SHARE),
+    ("POST", "/chat-shares/{conversation_id}/users"): _any(CHAT_SHARE),
+    ("POST", "/chat-shares/{conversation_id}/refresh"): _any(CHAT_SHARE),
+    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): _any(CHAT_SHARE),
+    ("GET", "/shared-chats"): _any(MENU_CHAT),
+    ("GET", "/shared-chats/{conversation_id}"): _any(MENU_CHAT),
+    ("GET", "/shared-chats/{conversation_id}/runs/{run_id}/source-preview"): _any(MENU_CHAT),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),

@@ -2190,6 +2190,8 @@ class SqlChatSummary(BaseModel):
     created_at: str
     # 会話の持ち主（応答には出さない。表示名の解決と本人の会話の判定に使う。#1889）。
     actor_user_uuid: str = Field(default="", exclude=True)
+    # 利用者が付けた名前（無ければ空。応答には出さない。共有の名前に使う。D-7303）。
+    custom_title: str = Field(default="", exclude=True)
     # 見ている利用者の会話か（system_admin が他の利用者の会話を見るときは false。画面は履歴に
     # 持ち主の表示名を添える。続き・SQL の実行は system_admin もできる。#1889・#1928）。
     owned: bool = True

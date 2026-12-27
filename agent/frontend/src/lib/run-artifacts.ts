@@ -1,3 +1,6 @@
+import { DEFAULT_CHAT_ANSWER_BODY_LABELS } from "@production-ready/ui";
+
+import { withoutFrameHeading } from "@/lib/answer-structure";
 import type { Artifact } from "@/lib/api";
 import { ANSWER_KIND } from "@/lib/answer-review";
 
@@ -90,4 +93,15 @@ export function userOutputArtifacts<T extends Pick<Artifact, "kind">>(artifacts:
 /** 監査ログに出す内部の記録（回答と利用者向けの出力を除いた成果物。元の順序）。 */
 export function internalRecordArtifacts<T extends Pick<Artifact, "kind">>(artifacts: readonly T[]): T[] {
   return artifacts.filter((artifact) => artifact.kind !== ANSWER_KIND && !isUserOutputArtifact(artifact));
+}
+
+/** 回答の本文（最後の回答の成果物）。無ければ null。 */
+export function answerText(artifacts: Artifact[]): string | null {
+  for (const artifact of [...artifacts].reverse()) {
+    if (artifact.kind === "answer" && typeof artifact.content.text === "string") {
+      // 本文の先頭の「## 回答」は枠の見出し（ChatAnswerBody）と重なるので除く（#4061）。
+      return withoutFrameHeading(artifact.content.text, DEFAULT_CHAT_ANSWER_BODY_LABELS.heading);
+    }
+  }
+  return null;
 }

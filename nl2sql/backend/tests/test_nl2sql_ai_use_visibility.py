@@ -6,7 +6,7 @@ system_admin は全員のデータを見て、運用の操作（停止・削除�
 他人のデータの詳細・操作は 404（存在を漏らさない）。#3244 より前に system_admin が他の利用者の
 会話に送ったターン・実行は消さず、送り手の表示名つきで持ち主にも見せる。
 
-決定 D-3244（docs/decisions/D-3244-system-admin-view-and-operate-only.md）を確かめる。
+決定 D-7303（docs/decisions/D-7303-share-chat-with-selected-people.md。D-3244 の後）を確かめる。
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
+from pr_system_settings.chat_sharing.records import InMemoryChatShareStore
 from test_nl2sql_job_runtime import _PROFILE_ID, _request
 from test_sql_chat import ChatFixture, chat, request  # noqa: F401 - fixture を使う
 
@@ -73,6 +74,9 @@ def _http(principal: Any) -> Request:
 
 class _Names:
     """共通の表示名（`gone` は削除済みの利用者で、表示名を引けない）。"""
+
+    def __init__(self) -> None:
+        self.chat_shares = InMemoryChatShareStore()
 
     def display_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]:
         return {

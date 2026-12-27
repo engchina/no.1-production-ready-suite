@@ -143,6 +143,11 @@ class RagFileReviewLimitsIn(_ContractInput):
     pass
 
 
+class RagPersonalDocumentUsageIn(_ContractInput):
+    # 個人用の資料を登録したことがあるかを読む内部のツール（D-7303。引数は無い）。
+    pass
+
+
 class RagAnswerRangeIn(_ContractInput):
     start: int = Field(ge=0, le=20000)
     end: int = Field(ge=0, le=20000)
@@ -504,6 +509,10 @@ class FakeProductMcp:
                     ),
                     replace(
                         self._tool("rag_file_review_limits", RagFileReviewLimitsIn), listed=False
+                    ),
+                    replace(
+                        self._tool("rag_personal_document_usage", RagPersonalDocumentUsageIn),
+                        listed=False,
                     ),
                 ],
             ),

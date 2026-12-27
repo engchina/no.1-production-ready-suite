@@ -677,7 +677,7 @@ def test_oracle_history_user_identities_batch_only_public_fields(
     store = OracleSecurityStore(Settings.model_construct())
     connection = MagicMock()
     cursor = connection.cursor.return_value.__enter__.return_value
-    cursor.fetchall.return_value = [("user-1", "analyst1", "利用者")]
+    cursor.fetchall.return_value = [("user-1", "analyst1", "利用者", "部門", "課")]
     context = MagicMock()
     context.__enter__.return_value = connection
     connect = MagicMock(return_value=context)
@@ -685,10 +685,12 @@ def test_oracle_history_user_identities_batch_only_public_fields(
     assert store.get_user_identities([]) == {}
     connect.assert_not_called()
     identities = store.get_user_identities(["user-1", "user-1", "missing", ""])
-    assert identities == {"user-1": UserIdentity("user-1", "analyst1", "利用者")}
+    assert identities == {"user-1": UserIdentity("user-1", "analyst1", "利用者", "部門 / 課")}
     cursor.execute.assert_called_once()
     sql, binds = cursor.execute.call_args.args
-    assert sql.startswith("SELECT USER_UUID, LOGIN_USER_ID, DISPLAY_NAME FROM PLATFORM_USERS ")
+    assert sql.startswith(
+        "SELECT USER_UUID, LOGIN_USER_ID, DISPLAY_NAME, DEPARTMENT, GROUP_NAME FROM PLATFORM_USERS "
+    )
     assert set(binds.values()) == {"user-1", "missing"}
     assert "user-1" not in sql
     assert "PASSWORD" not in sql and "ROLE" not in sql

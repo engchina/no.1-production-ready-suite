@@ -12,6 +12,7 @@ import {
   type AuditLogApi,
   type AuditLogDetail,
   type AuditLogPageData,
+  type ChatSharingApi,
   type QuestionTemplatesApi,
   type ApiKeyCreated,
   type ApiKeysAdminApi,
@@ -244,6 +245,13 @@ export const questionTemplatesApi: QuestionTemplatesApi = {
   update: (path, body) => mutate(path, send("PATCH", body)),
   remove: (path, version) => mutate<unknown>(path, send("DELETE", undefined, ifMatch(version))),
   download: requestBlob,
+};
+
+/** 会話の共有（3 製品で共有。D-7303）。 */
+export const chatSharingApi: ChatSharingApi = {
+  get: request,
+  post: (path, body) => mutate(path, send("POST", body)),
+  remove: (path) => mutate<unknown>(path, send("DELETE")),
 };
 
 /** 画面を開いた記録（ログインだけで送れる。#7231）。 */

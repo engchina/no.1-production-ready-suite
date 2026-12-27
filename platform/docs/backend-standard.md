@@ -1,10 +1,10 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 1.1.0
+version: 2.0.0
 status: approved
 owner: platform
 created: 2026-06-20
-updated: 2026-12-06
+updated: 2026-12-27
 ---
 
 # Backend standard（RAG を正本）
@@ -217,6 +217,22 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 - 会話の前の往復を使う処理（モデルへの文脈・確認への回答・外した資料・添付・作ったファイル）は、`path(末端)` の往復だけを読む。
 - ID を付けた取得は保存する分岐を変えない（取り直し・閲覧だけの会話・実行の詳細からのリンク）。変えるのは送信と `POST …/branch` だけで、どちらも会話の持ち主だけ（`can_add_user_content`）。
 - 親を渡さない送信（MCP の続きの質問）は、最後に使った分岐に付く。
+
+## チャットの会話の共有（#7303）
+
+決定は [D-7303](../../docs/decisions/D-7303-share-chat-with-selected-people.md)。処理は `pr_system_settings.chat_sharing`、保存は共通の表 `PLATFORM_CHAT_SHARES`（会話ごとに 1 行。持ち主・対象・名前・見せる最後の往復・日時）と `PLATFORM_CHAT_SHARE_USERS`（見せる相手）。会話の中身は写さない。
+
+| API | 権限 | 内容 |
+|---|---|---|
+| `GET /api/chat-shares/{conversation_id}?turn_id=` | `*.chat.share` | いま見られる人・共有できない理由・共有の後に増えた往復があるか |
+| `GET /api/chat-shares/{conversation_id}/candidates?keyword=` | `*.chat.share` | 相手の候補。2 文字以上で探し、20 人まで。返すのは名前・ログイン ID・所属だけ |
+| `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `*.chat.share` | 共有・範囲の更新・取り消し |
+| `GET /api/shared-chats`・`GET /api/shared-chats/{conversation_id}` | `menu.chat` | 自分に共有された会話の一覧と中身（見せてよい項目だけ） |
+
+- **製品が渡すもの**: `ChatShareProduct`（会話の対象の権限・自分の会話の今の状態・会話が残っているか）と、中身を返す `GET /shared-chats/{conversation_id}`。中身は会話の API の応答を流用せず、見せる項目だけを詰め直す。本文に残る見られない資料の名前は `chat_sharing.masking` で除く（RAG・Agent 共通）。
+- **並行の変更**: 1 つの会話の共有・更新・取り消しは、共有の行のロックで直列にする。どの処理も「共有の行 → 相手の行」の順に取り、会話の表と同じ transaction にしない（会話の削除は、会話を消した後に `forget_chat_share` を呼ぶ）。共有の行を消せなかったときも、会話が無いので 404 になる。
+- **相手の削除・無効**: ユーザーを消すと、外部キーで相手の行も消える。無効な人・一時パスワードのままの持ち主は、読むたびの判定で外れる。
+- 共通の表なので、どの製品の初期化でも作り、システムテーブルの再作成では消さない。作る前は、共有の API だけが 409（`SECURITY_SCHEMA_MIGRATION_REQUIRED`）になる。
 
 ## チャットの「会話の履歴」の期間（#2340）
 

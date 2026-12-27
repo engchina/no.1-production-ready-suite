@@ -1,4 +1,4 @@
-import { Banner, Button, displayFileTimestamp } from "@production-ready/ui";
+import { Banner, Button, displayFileTimestamp, useDownloadsAllowed } from "@production-ready/ui";
 import { Download } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -54,6 +54,7 @@ export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: stri
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const id = useId();
+  const downloadsAllowed = useDownloadsAllowed();
   const { kind, series } = chart;
   const label = t("chat.chart.label", {
     category: chart.category,
@@ -97,18 +98,20 @@ export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: stri
           </ul>
         )}
       </figcaption>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        icon={Download}
-        loading={saving}
-        onClick={() => void save()}
-        className="shrink-0"
-        data-testid={testId ? `${testId}-download` : undefined}
-      >
-        {t("chat.chart.download")}
-      </Button>
+      {downloadsAllowed ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          icon={Download}
+          loading={saving}
+          onClick={() => void save()}
+          className="shrink-0"
+          data-testid={testId ? `${testId}-download` : undefined}
+        >
+          {t("chat.chart.download")}
+        </Button>
+      ) : null}
       {failed ? (
         <div className="w-full" data-testid={testId ? `${testId}-error` : undefined}>
           <Banner severity="danger" title={t("chat.chart.downloadFailed")}>

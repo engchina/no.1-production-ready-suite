@@ -6,6 +6,7 @@ import {
   type AuditLogApi,
   type AuditLogDetail,
   type AuditLogPageData,
+  type ChatSharingApi,
   type QuestionTemplatesApi,
   type ApiKeyCreated,
   type ApiKeyCreateRequest,
@@ -298,6 +299,13 @@ export const questionTemplatesApi: QuestionTemplatesApi = {
   update: apiPatch,
   remove: (path, version) => apiDelete<unknown>(path, { "If-Match": `"${version}"` }),
   download: apiGetBlob,
+};
+
+/** 会話の共有（3 製品で共有。D-7303）。 */
+export const chatSharingApi: ChatSharingApi = {
+  get: apiGet,
+  post: apiPost,
+  remove: (path) => apiDelete<unknown>(path),
 };
 
 /** 画面を開いた記録（ログインだけで送れる。#7231）。 */

@@ -21,6 +21,9 @@
   両方に見える（system_admin は全員。#1954）。system_admin が他の利用者の会話で実行した往復は、
   持ち主の実行履歴にも出す。利用量・API キーの上限・監査は実行した人に数える。一覧は
   「すべて / 自分が実行 / 他の人が実行」（`RUN_EXECUTOR_FILTERS`。既定 `all`）で絞れる。
+- 会話の持ち主は、選んだ人にだけ、共有した時点までを閲覧専用で見せられる（`can_view_shared_chat`。
+  D-7303）。共有された人は「自分のデータ」の API では今までどおり 404 で、閲覧だけの専用の API から
+  読む。system_admin も、他人の会話の共有・更新・取り消しはできない（内容を増やす操作のため）。
 - system_admin の一覧には「利用者」の列（共通の表示名。`AuthService.display_identities`。
   #1696）を出す。
 - 「AI 活用」の外（改善・運用の監査・利用状況・フィードバック管理など）はこの規則の対象外で、
@@ -29,6 +32,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal, Protocol
 
 # 他人のデータの詳細・操作に返す status（存在を漏らさない）。
@@ -57,6 +61,10 @@ class _AdminFlag(Protocol):
 class _UserPrincipal(_AdminFlag, Protocol):
     @property
     def user_uuid(self) -> str: ...
+
+
+class _SharingPrincipal(_UserPrincipal, Protocol):
+    def has_permission(self, permission: str) -> bool: ...
 
 
 def can_view_all_users_data(principal: _AdminFlag | None) -> bool:
@@ -132,3 +140,20 @@ def run_executor_matches(
         return True
     mine = (executor_user_uuid or "").strip() == principal.user_uuid
     return mine if executor_filter == "mine" else not mine
+
+
+def can_view_shared_chat[P: _SharingPrincipal](
+    viewer: P, owner: P | None, *, share_permission: str, can_open: Callable[[P], bool]
+) -> bool:
+    """共有の印（`chat_sharing`）がある会話を、今も見せてよいか（D-7303。読むたびに判定する）。
+
+    選ばれているだけでは足りない。見る人が会話の対象（プロファイル・業務 Agent）を今も使えて、
+    持ち主が有効で、共有の権限と対象の権限を今も持つときだけ見せる。`owner` は、無効・削除済みなら
+    None。`can_open` は、チャットの権限と対象の範囲（製品が渡す）。
+    """
+    return (
+        owner is not None
+        and owner.has_permission(share_permission)
+        and can_open(owner)
+        and can_open(viewer)
+    )

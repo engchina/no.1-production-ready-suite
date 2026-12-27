@@ -53,6 +53,8 @@ export const CAPABILITY_PERMISSIONS = {
   buildAgents: "agent.agents.build",
   /** 共通の質問テンプレートの作成・変更・削除（3 製品共通）。 */
   questionTemplatesManage: "agent.question_templates.manage",
+  /** 自分の会話を、選んだ人に見せる（既定はどのロールにも付けない。Agent 管理にも含めない。D-7303）。 */
+  chatShare: "agent.chat.share",
   /** 業務 Agent・スキル・運用設定・システム設定の変更とすべての操作（admin）。 */
   admin: "agent.admin",
 } as const;

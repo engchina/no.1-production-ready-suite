@@ -1075,6 +1075,20 @@ class FileReviewLimitsOutput(VersionedOutput):
     )
 
 
+class PersonalDocumentUsageInput(BaseModel):
+    """個人用の資料を登録したことがあるかを読む条件（引数は無い）。"""
+
+    # Agent の会話を共有してよいかの判定（D-7303）。
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class PersonalDocumentUsageOutput(VersionedOutput):
+    registered: bool = Field(
+        description="呼び出した利用者が、個人用の資料を登録したことがあるか（消した後も true）。"
+    )
+
+
 class OutlineSection(BaseModel):
     """文書の 1 つの章節（章節ナビゲーションの章節）。"""
 
@@ -2998,6 +3012,18 @@ async def file_review_limits(arguments: FileReviewLimitsInput) -> FileReviewLimi
     return FileReviewLimitsOutput(selection_limit=get_settings().rag_file_review_max_files)
 
 
+async def personal_document_usage(
+    arguments: PersonalDocumentUsageInput,
+) -> PersonalDocumentUsageOutput:
+    """呼び出した利用者の回答に、個人用の資料の内容が入り得るか（D-7274 の判定。D-7303）。
+
+    Agent が会話の共有の前に、RAG を使った人を ``sub`` にして呼ぶ（内部のツール。``tools/list`` に
+    出さない）。
+    """
+    del arguments
+    return PersonalDocumentUsageOutput(registered=await _caller_registered_personal_documents())
+
+
 async def outline_document(arguments: OutlineInput) -> OutlineOutput:
     """文書の章節の構成を、章節ナビゲーションの章節から返す（#1332 / #1438）。
 
@@ -4524,6 +4550,18 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 input_model=FileReviewLimitsInput,
                 handler=file_review_limits,
                 output_model=FileReviewLimitsOutput,
+                permissions=(ANSWER_READ_PERMISSIONS,),
+                listed=False,
+            ),
+            McpTool(
+                name="rag_personal_document_usage",
+                title="個人用の資料の登録の確かめ",
+                # Agent が会話を共有する前に名前で呼ぶ内部のツール（D-7303）。
+                # モデル・外部の MCP クライアントには見せない。
+                description="個人用の資料を登録したことがあるかを返します。",
+                input_model=PersonalDocumentUsageInput,
+                handler=personal_document_usage,
+                output_model=PersonalDocumentUsageOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
                 listed=False,
             ),
