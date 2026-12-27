@@ -14,7 +14,7 @@ import { restoreMenuTriggerFocus } from "../../lib/menu-focus";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { DisclosureChevron } from "../ui/disclosure-chevron";
-import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
+import { contextualMenuLabel, FloatingActionMenu, type FloatingMenuBoundary } from "../ui/floating-menu";
 import { splitObjectActions, visibleEntityActions, type EntityAction } from "./object-actions-core";
 import { MessageText } from "../ui/message-text";
 
@@ -272,6 +272,7 @@ export function ObjectActionBar({
 export function ActionMenuButton({
   label,
   ariaLabel,
+  boundary,
   icon,
   actions,
   disabled = false,
@@ -285,6 +286,8 @@ export function ActionMenuButton({
   label: string;
   /** ボタンとメニューの読み上げ名（既定は `label`。見えている文言を先頭に含める）。 */
   ariaLabel?: string;
+  /** メニューの上下の空きを測る範囲。低いスクロール枠（チャットの会話の欄）の中では `viewport` にして切れないようにする。 */
+  boundary?: FloatingMenuBoundary;
   icon?: EntityAction["icon"];
   actions: readonly EntityAction[];
   disabled?: boolean;
@@ -328,6 +331,7 @@ export function ActionMenuButton({
           triggerRef={triggerRef}
           menuRef={menuRef}
           ariaLabel={ariaLabel ?? label}
+          boundary={boundary}
           className={className}
           onKeyDown={handleMenuKeyDown}
         >

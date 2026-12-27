@@ -14,7 +14,7 @@ export async function expectChatToolbarActionsAdjacent(page: EvaluatePage, expec
     const button = toolbar?.lastElementChild;
     const download = toolbar?.querySelector<HTMLElement>('[data-testid="chat-download-conversation"]');
     if (!toolbar || !target || !download || !(button instanceof HTMLButtonElement)) {
-      return { found: false, gapDifference: Infinity, fitsPage: false };
+      return { found: false, gapDifference: Infinity, targetWidth: 0, fitsPage: false };
     }
     const [targetBox, downloadBox, buttonBox] = [target, download, button].map((item) => item.getBoundingClientRect());
     const gap = parseFloat(getComputedStyle(toolbar).columnGap);
@@ -24,11 +24,14 @@ export async function expectChatToolbarActionsAdjacent(page: EvaluatePage, expec
         Math.abs(downloadBox.left - targetBox.right - gap),
         Math.abs(buttonBox.left - downloadBox.right - gap)
       ),
+      targetWidth: targetBox.width,
       fitsPage: document.documentElement.scrollWidth <= innerWidth,
     };
   }, undefined);
   expect(measured.found).toBe(true);
   expect(measured.gapDifference).toBeLessThan(2);
+  // 狭い幅でも、選んだ対象の名前を読める幅を残す。
+  expect(120).toBeLessThan(measured.targetWidth);
   expect(measured.fitsPage).toBe(true);
 }
 

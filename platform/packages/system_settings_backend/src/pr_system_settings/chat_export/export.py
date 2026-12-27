@@ -182,7 +182,7 @@ def _docx(title: str, export: ChatExport, settings: object) -> bytes:
         document.add_heading("質問" if export.single_answer else f"質問 {number}", level=1)
         _meta(document, [("日時", _local(turn.asked_at, settings))])
         document.add_paragraph(_clean(_question_text(turn)))
-        _meta(document, [("添付", "、".join(turn.attachments))])
+        _meta(document, [("添付", "、".join(turn.attachments))], keep_with_next=False)
         for answer in turn.answers:
             document.add_heading("回答", level=2)
             _write_answer(document, answer, settings)
@@ -195,11 +195,15 @@ def _local(value: datetime | None, settings: object) -> str:
     return f"{local_now(settings, now=value):%Y-%m-%d %H:%M:%S}" if value else ""
 
 
-def _meta(document: DocxDocument, details: Sequence[tuple[str, str]]) -> None:
-    """日時・モデルなどの小さい行（値の無い項目は書かない）。"""
+def _meta(
+    document: DocxDocument, details: Sequence[tuple[str, str]], *, keep_with_next: bool = True
+) -> None:
+    """日時・モデルなどの小さい行（値の無い項目は書かない）。既定で、次の本文と頁を分けない。"""
     text = "　".join(f"{label}: {_clean(value)}" for label, value in details if value)
     if text:
-        run = document.add_paragraph().add_run(text)
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.keep_with_next = keep_with_next
+        run = paragraph.add_run(text)
         run.font.size = Pt(9)
         run.font.color.rgb = _MUTED
 

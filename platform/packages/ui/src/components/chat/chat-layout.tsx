@@ -240,7 +240,8 @@ export function ChatLayout({
             disabled={newConversation.disabled}
             onClick={newConversation.onClick}
           >
-            {newConversation.label}
+            {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
+            <span className={download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
           </Button>
         </div>
         {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
