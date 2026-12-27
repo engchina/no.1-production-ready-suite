@@ -141,7 +141,8 @@ function referenceSection(evidence: AnswerEvidenceData, titles: AnswerStructureT
 function withoutCitationLines(answer: string, citationLines: readonly string[]): string {
   if (!citationLines.length) return answer;
   const lines = answer.split("\n");
-  const removed = lines.map((line) => citationLines.includes(line.trim()));
+  // 表の行は、出典の列があっても除かない（値のセルごと消えて、欠けた表を完全な表と読ませる。#7331）。
+  const removed = lines.map((line) => !line.trim().startsWith("|") && citationLines.includes(line.trim()));
   const kept = (index: number) => !removed[index] && lines[index].trim() !== "";
   lines.forEach((line, index) => {
     if (removed[index] || headingText(line) === null) return;
