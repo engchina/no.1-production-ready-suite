@@ -45,6 +45,7 @@ export const CAPABILITY_PERMISSION_CODES = [
   "agent.runs.operate",
   "agent.approvals.decide",
   "agent.agents.build",
+  "agent.chat.share",
   "agent.question_templates.manage",
   "agent.admin",
 ] as const;
@@ -153,6 +154,13 @@ export const PERMISSION_CATALOG: Json[] = [
     description:
       "自分の業務 Agent を作り、試し、公開して自分で使えます。ほかの業務 Agent・スキル・設定は変えられません。部署などに共有するには、Agent 管理の承認を申請します（業務 Agent の実行と品質評価を含みます）。",
     implies: ["menu.agents", "menu.evaluation", "agent.runs.operate"],
+  },
+  {
+    code: "agent.chat.share",
+    group: MANAGE_GROUP,
+    label: "チャットの共有",
+    description: "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
+    implies: ["menu.chat"],
   },
   {
     code: "agent.question_templates.manage",

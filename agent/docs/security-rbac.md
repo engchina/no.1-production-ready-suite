@@ -1,10 +1,10 @@
 ---
 title: "ログインと権限（#215 / #750）"
-version: 1.3.0
+version: 2.0.0
 status: approved
 owner: agent
 created: 2026-09-27
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # ログインと権限（#215 / #750）
@@ -73,6 +73,7 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 | 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | チャットと、Run の作成・取消・再開・再実行（閲覧を含む） | 実行履歴・チャット |
 | 実行権限 | `agent.approvals.decide` | 承認の判断 | approver | 自分の Run の承認・却下（閲覧を含む。ほかの利用者の Run の承認は system_admin だけ。#1889・#1928） | 承認 |
 | 管理権限 | `agent.agents.build` | 自分の業務 Agent の作成 | （なし） | 自分の業務 Agent（個人の業務 Agent）の作成・編集・下書きで実行・評価・公開・削除と、共有の申請（#2523）。ほかの業務 Agent・スキル・設定は変えられない。持ち主の判定は router | 業務 Agent・品質評価（と、業務 Agent の実行） |
+| 管理権限 | `agent.chat.share` | チャットの共有 | （なし） | 自分の会話を、選んだ人にだけ閲覧専用で見せる（#7303。[D-7303](../../docs/decisions/D-7303-share-chat-with-selected-people.md)）。`agent.admin` にも含めない | チャット |
 | 管理権限 | `agent.question_templates.manage` | 共通の質問テンプレートの管理 | （なし） | 3 製品で共有する「共通」の質問テンプレートの作成・変更・削除（#7273）。個人用は、この権限が無くても作れる | 質問テンプレート |
 | 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | 権限管理・安全チェック・ユーザー管理・ロール管理以外のすべてのメニュー（API キーは含む。`permissions.py` の `_ADMIN_MENUS`） |
 
@@ -119,6 +120,8 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /runs/{id}/trace`（チャットと実行の詳細の処理の経過。共通の span の表の snapshot。#1359・#3226） | `menu.chat` / `menu.runs` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403。span は Run を実行した利用者の span だけ（system_admin は同じ trace の全員の span） |
 | `POST /runs`・`/runs/{id}/cancel`・`resume`・`replay`・`/runs/{id}/confirmations/{id}`・`PUT /runs/{id}/feedback` | `agent.runs.operate` / `agent.admin` | operator・ほかの利用者の Run・会話は 404（system_admin は全員。§4.1）・範囲外は 403・新しい Run は操作した利用者の Run |
 | `GET /threads`・`GET`・`PATCH`・`DELETE /threads/{thread_id}`・`POST /threads/{thread_id}/branch`（チャットの会話。#768・#7236） | `menu.chat` | 会話の持ち主の会話だけ（別の利用者の会話は 404）。system_admin は全員の会話（利用者の表示名・送った人の表示名つき。§4.1）・範囲外の Agent の会話は出さない |
+| `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `agent.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
+| `GET /shared-chats`・`/shared-chats/{conversation_id}`・`…/runs/{run_id}/source-preview`（共有された会話。#7303） | `menu.chat` | 選ばれた人だけ（ほかは 404）。見る人の権限で見えない根拠は除き、ツールの結果・経過・成果物のファイルは返さない |
 | `POST /approvals/{id}/decision` | `agent.approvals.decide` / `agent.admin` | approver・自分が実行した Run の承認だけ（ほかの利用者の Run は、自分の会話の Run でも 404。system_admin は全員。§4.1）・範囲外は 403・決定者は利用者 |
 | `GET /agents` | `menu.agents` / `menu.runs` | 利用できるエージェントだけ |
 | `GET /runtime/status` | `menu.runtimes` / `menu.agents` | 組み込み Runtime の状態（API key は出さない） |

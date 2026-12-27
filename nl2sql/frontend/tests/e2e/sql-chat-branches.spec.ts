@@ -1,9 +1,10 @@
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
+import { mockChatSharing, openReceivedChat, shareAndRevokeChat } from "../../../../platform/packages/ui/e2e/chat-sharing-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
-import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { withJobProgress } from "./_helpers/job-progress";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
 import { expect, test, type Page } from "./_helpers/test";
@@ -353,4 +354,72 @@ test("SQL の生成中は、会話全体の「ダウンロード」を押せず�
   await expect(turns(page)).toHaveCount(3);
   await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "ダウンロード（この回答）" })).toHaveCount(2);
+});
+
+const sharedTurn = (job_id: string, question: string, values: object) => ({
+  job_id,
+  question,
+  explanation: "",
+  sql: "",
+  note: "",
+  notice: null,
+  created_at: now,
+  ...values,
+});
+const SHARED_DETAIL = {
+  id: "shared-2",
+  title: "共有された合成の会話",
+  profile_id: "sales",
+  actor_display_name: "合成 太郎",
+  turns: [
+    sharedTurn("s-1", "共有された 1 つ目の質問", { sql: "SELECT NAME FROM APP.ITEMS", explanation: "合成の説明です。" }),
+    sharedTurn("s-2", "共有された 2 つ目の質問", { note: "回答を作れませんでした。" }),
+  ],
+};
+
+test("自分の会話を選んだ人に共有し、取り消す（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const sharing = await mockChatSharing(page, null);
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  await shareAndRevokeChat(page, expect);
+  // 画面に出ている最後の質問までを共有する。
+  const base = "/api/chat-shares/conv-1";
+  expect(sharing.requests.filter(({ call }) => !call.startsWith("GET"))).toEqual([
+    { call: `POST ${base}/users`, body: { user_uuids: ["user-a"], turn_id: "q-3" } },
+    { call: `POST ${base}/refresh`, body: { turn_id: "q-3" } },
+    { call: `DELETE ${base}/users/user-b` },
+  ]);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test("共有された会話は閲覧だけで、取り消された後は中身を出さない（#7303）", { tag: "@responsive" }, async ({ page }) => {
+  const { open } = await setup(page);
+  const sharing = await mockChatSharing(page, SHARED_DETAIL);
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { data: { ...systemAdminMe, is_system_admin: false, permissions: ["menu.chat"], allowed_profile_ids: ["sales"] } },
+    }),
+  );
+  await open();
+  await expect(turns(page)).toHaveCount(3);
+  // 「チャットの共有」の権限が無い人には、共有の操作を出さない。
+  await expect(page.getByTestId("chat-share-open")).toHaveCount(0);
+  await openReceivedChat(page, expect, { prefix: "sql-" });
+  const shown = page.getByTestId("shared-chat-turn");
+  await expect(shown.nth(0)).toContainText("SELECT NAME FROM APP.ITEMS");
+  await expect(shown.nth(1)).toContainText("回答を作れませんでした。");
+  await expectNoPageHorizontalOverflow(page);
+
+  sharing.revoked = true;
+  await page.goto("/chat");
+  await expect(page.getByTestId("shared-chat-error")).toContainText("会話が見つかりません。");
+  await expect(shown).toHaveCount(0);
+  // 自分の会話へ戻ると、続きを質問できる。
+  const toggle = page.getByTestId("sql-chat-history-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await page.getByTestId("sql-chat-history").getByRole("tab", { name: "自分の会話" }).click();
+  await page.getByTestId("sql-chat-history").getByText("合成の会話", { exact: true }).click();
+  await expect(composer(page)).toBeVisible();
+  await expect(turns(page)).toHaveCount(3);
 });

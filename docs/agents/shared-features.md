@@ -1,6 +1,6 @@
 ---
 title: "共通の仕組みと製品固有の仕組みの分け方"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: platform
 created: 2026-10-18
@@ -31,6 +31,7 @@ updated: 2026-12-27
 - **チャットで選ぶ「回答するモデル」は 3 製品で 1 つ**（[D-7234](../decisions/D-7234-chat-model-choice.md)）: 選べるモデルと検査は `pr_system_settings.chat_model`（`GET /api/chat-models`）、画面は `@production-ready/ui` の `ChatModelSelect` / `useChatModelSelection`。製品は選んだモデルを質問の記録に残し、実行に渡すだけ。
 - **チャットの質問の「編集してやり直す」と分岐は 3 製品で 1 つ**（[D-7236](../decisions/D-7236-chat-question-retry-branches.md)）: 祖先の往復を選ぶ処理は `pr_backend_core.chat_branches` の `ChatBranches`、画面は `@production-ready/ui` の `ChatQuestionActions` / `useChatQuestionRetry`。製品は往復の親と最後に使った分岐を保存し、会話の前の往復を使う処理（モデルへの文脈・確認への回答・外した資料・添付）に分岐の祖先だけを渡す。NL2SQL の DB 管理チャットには置かない（実行した変更は分岐を変えても戻らない）。
 - **チャットの「ダウンロード」（会話全体・1 つの回答。Word / Excel）は 4 つのチャットで 1 つ**（[D-7302](../decisions/D-7302-chat-export.md)）: ファイルを作るのは `pr_system_settings.chat_export`、ボタンは `@production-ready/ui` の `ChatDownloadMenu`。製品は中身（質問・回答・参照元・日時・モデル名・SQL）だけを渡す。本人の会話だけ（他人の会話は 404）で、画面で見ている分岐だけを入れ、参照元は画面と同じ権限の処理を通す。SQL の結果の行・グラフ・図は入れず、添付と作成したファイルは名前だけにする。監査ログには本文を残さない。
+- **会話の「共有」は RAG・NL2SQL・Agent のチャットで 1 つ**（[D-7303](../decisions/D-7303-share-chat-with-selected-people.md)）: 印の保存・相手の候補・見える条件・50 人の上限・API は `pr_system_settings.chat_sharing`（`build_chat_sharing_router`）、右のパネル（`ChatShareButton`）・「自分の会話 / 共有された会話」（`ChatHistoryTabs`）・閲覧の画面（`SharedChatContent`・`sharedChatLayoutProps`）は `packages/system-settings`。製品は、会話の今の状態と、見る人の権限で根拠を除いた中身（`GET /shared-chats/{conversation_id}`）と、往復の表示だけを持つ。会話のほかの API は、共有された人には開けない。
 - **チャットの会話の削除は、4 つのチャットとも見えなくするだけで、記録は DB に残す**（[D-7300](../decisions/D-7300-deleted-conversations-keep-records.md)）: 削除した会話は、本人にも system_admin にもどの操作でも出さない（404 か 0 件）。添付は消す。確認の文は platform の `DEFAULT_CHAT_HISTORY_ACTION_LABELS`。会話の表を読む処理を足すときは、削除した会話を外す共通の条件を通す。
 - **登録モデルのサポート終了日と、後継へのまとめての切り替えは 3 製品で 1 つ**（システム設定 › モデル設定。[D-7235](../decisions/D-7235-model-end-of-support.md)）: 終了日と警告・一覧と切り替えの API は `pr_system_settings.model` / `model_usage`（`/api/settings/model/usages`・`/usages/switch`）、画面は `ModelSettingsPage` と `ModelUsageSheet`。製品は、モデルを指定している所の読み取りと切り替えを `ModelUsageSource` で渡すだけ。登録モデルを指定する設定を製品に足すときは、ここにも足す。
 - **質問テンプレートは 3 製品で 1 つ**（AI 活用 › 質問テンプレート。実行履歴の直前。[D-7273](../decisions/D-7273-question-templates.md)）: 表 `PLATFORM_QUESTION_TEMPLATES`・API・出力は `pr_system_settings.question_templates`、画面（`QuestionTemplatesPage`）と入力欄から選ぶ部品（`QuestionTemplatePicker`）は `packages/system-settings`。製品は API の client・権限の登録・選んだ本文を入力欄に入れる処理だけを持つ（NL2SQL は穴埋めの 4 つを「組み込み」として渡す）。「共通」はどの製品で作っても 3 製品で使える。

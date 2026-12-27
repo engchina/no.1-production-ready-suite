@@ -6,7 +6,7 @@ system_admin は全員のデータを見て、運用の操作（停止・削除�
 他人のデータの詳細・操作は 404（存在を漏らさない）。#3244 より前に system_admin が他の利用者の
 会話に送ったターン・実行は消さず、送り手の表示名つきで持ち主にも見せる。
 
-決定 D-3244（docs/decisions/D-3244-system-admin-view-and-operate-only.md）を確かめる。
+決定 D-7303（docs/decisions/D-7303-share-chat-with-selected-people.md。D-3244 の後）を確かめる。
 """
 
 from __future__ import annotations

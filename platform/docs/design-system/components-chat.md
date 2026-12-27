@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -275,6 +275,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `label` | `string` | — | 会話の領域（`<section>`）の名前 |
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
+| `share` | `ReactNode` | — | 「ダウンロード」の左に置く `ChatShareButton`（#7303）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない |
 | `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
@@ -654,6 +655,41 @@ onError: (error) => {
 | 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
 
 - 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts`・`db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
+
+---
+
+## ChatShareButton / ChatHistoryTabs / SharedChatContent — **新規**（#7303）
+
+会話を選んだ人に閲覧専用で見せる「共有」と、共有された会話の一覧・閲覧（[D-7303](../../../docs/decisions/D-7303-share-chat-with-selected-people.md)）。API を呼ぶので `@production-ready/system-settings` に置く。
+
+```tsx
+<ChatLayout
+  share={canShare ? <ChatShareButton api={chatSharingApi} conversationId={id} turnId={lastTurnId} disabled={answering} /> : null}
+  historyContent={
+    <ChatHistoryTabs api={chatSharingApi} sharedChat={sharedChat} onSelect={setSharedChat}>
+      <ChatHistoryList … />
+    </ChatHistoryTabs>
+  }
+  {...(sharedChat ? sharedChatLayoutProps(sharedChat) : {})}
+>
+  {sharedChat ? (
+    <SharedChatContent<Conversation> api={chatSharingApi} chat={sharedChat}>
+      {(conversation) => <SharedTurns conversation={conversation} />}
+    </SharedChatContent>
+  ) : …}
+</ChatLayout>
+```
+
+| 決めたこと | 理由 |
+|---|---|
+| 相手を選ぶのは右の `SideSheet`（`md`。スマートフォンでは全画面）の `SearchableMultiSelect`。2 文字以上で探す | 会話を見ながら選べる。全員の一覧は出さない |
+| 「共有する」と「共有を更新」は `useConfirm` で確かめる。「取り消す」は確かめない | 見せた内容は戻せないが、取り消しはもう一度共有すれば戻る |
+| `turnId` には、画面に出している分岐の最後の往復を渡す | 見せる範囲は、持ち主が画面で見ているものと同じにする |
+| 上端の行が狭いときはアイコンだけにする（`ChatDownloadMenu` と同じ） | 対象の選択欄の幅を変えない |
+| 会話の検索・絞り込みは「自分の会話」の中（`children`）に置く | 共有された会話を検索に混ぜない |
+| 中身は cache に残さない（`gcTime: 0`） | 取り消された後に、前に読んだ中身を出さない |
+
+- 単体テストは `packages/system-settings/tests/chat-sharing.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts` の「#7303」（desktop と 375px）。
 
 ---
 
