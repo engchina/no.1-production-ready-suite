@@ -78,6 +78,7 @@ export function ChatDownloadMenu({
       label={labels.download}
       ariaLabel={scope === "conversation" ? labels.downloadConversation : labels.downloadAnswer}
       labelClassName={scope === "conversation" ? "sr-only @3xl/chat-toolbar:not-sr-only" : undefined}
+      tooltip={scope === "conversation" ? labels.downloadConversation : undefined}
       // 会話の欄が低いと（スマートフォン）、欄の内側に収めたメニューの項目が切れる。
       boundary="viewport"
       icon={Download}

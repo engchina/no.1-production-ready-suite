@@ -243,6 +243,9 @@ export function ChatLayout({
               variant="secondary"
               size="sm"
               icon={MessageSquarePlus}
+              // 文言を読み上げだけにした幅で、名前をホバーとフォーカスで出す（buttons.md §9）。
+              aria-label={share ? newConversation.label : undefined}
+              tooltip={share ? newConversation.label : undefined}
               disabled={newConversation.disabled}
               onClick={newConversation.onClick}
             >
