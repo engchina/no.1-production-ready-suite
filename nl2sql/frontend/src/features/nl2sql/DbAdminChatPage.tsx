@@ -1,6 +1,6 @@
 import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, ListChecks, Play, Sparkles } from "lucide-react";
 import {
   ApiErrorBanner,
@@ -18,7 +18,6 @@ import {
   ChatSqlBlock,
   ChatTurn,
   createOptimisticChatMessage,
-  DEFAULT_PAGE_SIZE,
   EmptyState,
   Disclosure,
   ExecutionConfirmationField,
@@ -55,13 +54,13 @@ import {
   Nl2SqlChatLayout,
   Nl2SqlChatPage,
   Nl2SqlPendingTurn,
-  normalizeHistoryOffset,
   SQL_BLOCK_LABELS,
   othersConversationIds,
 } from "./components/ChatScaffold";
 import { ChatLastExecutionText, ChatQueryResult, formatLastExecutedAt } from "./components/ChatSqlExecution";
 import { DbAdminExecutionResult } from "./components/DbAdminShared";
 import { SchemaSyncNotice } from "./components/SchemaRefreshFeedback";
+import { useChatHistoryPage } from "./useChatHistoryPage";
 import { DEFAULT_SQL_ROW_LIMIT } from "./components/SqlRowLimitControls";
 import {
   DB_ADMIN_CHAT_TURN_LIMIT,
@@ -81,7 +80,6 @@ import {
 } from "./dbAdminChat";
 import { nl2sqlIncrementalKeys } from "./incrementalQueries";
 import type {
-  ChatHistoryOffsetPage,
   DbAdminChatAnalyzeData,
   DbAdminChatConversation,
   DbAdminChatData,
@@ -128,8 +126,6 @@ export function DbAdminChatPage() {
     onInlineOpenChange: setHistoryPanelOpen,
     id: "db-admin-chat-history",
   });
-  const [historyOffset, setHistoryOffset] = useWorkspaceState<number>("historyOffset", 0);
-  const historyPageOffset = normalizeHistoryOffset(historyOffset);
   const [pending, setPending] = useState<PendingGenerate | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -138,21 +134,10 @@ export function DbAdminChatPage() {
     () => ["nl2sql", "db-admin-chats", identity.owner, identity.context] as const,
     [identity.owner, identity.context],
   );
-  const history = useQuery({
-    // 会話の key（[...chatKey, 会話の ID]）と重ならないよう、一覧は object の要素で分ける。
-    queryKey: [...chatKey, { list: historyPageOffset }],
-    enabled: active,
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({
-        limit: String(DEFAULT_PAGE_SIZE),
-        offset: String(historyPageOffset),
-      });
-      return apiGet<ChatHistoryOffsetPage<DbAdminChatConversation>>(
-        `/api/nl2sql/db-admin-chat/conversations?${params.toString()}`,
-        { signal, timeoutMs: API_TIMEOUT_MS.interactiveList },
-      );
-    },
-    placeholderData: keepPreviousData,
+  const history = useChatHistoryPage<DbAdminChatConversation>({
+    chatKey,
+    path: "/api/nl2sql/db-admin-chat/conversations",
+    active,
   });
   const conversation = useQuery({
     queryKey: [...chatKey, conversationId],
@@ -292,7 +277,7 @@ export function DbAdminChatPage() {
     disabled: generating,
     idPrefix: "db-admin-chat-history-title",
     // 他の利用者の会話（system_admin が見る）の名前は持ち主だけが変えられる。削除は出す（#3244）。
-    canRename: (item) => !othersConversationIds(history.data).has(item.id),
+    canRename: (item) => !othersConversationIds(history.page).has(item.id),
   });
 
   const replaceTurn = useCallback(
@@ -322,21 +307,15 @@ export function DbAdminChatPage() {
       <Nl2SqlChatLayout
         history={{
           panel: historyPanel,
-          historyDays: history.data?.history_days,
+          ...history.caption,
           // 一覧の行・読み込み中・失敗・0 件・ページングはチャットと共通の Nl2SqlChatHistoryList（#2319）。
           content: (
             <Nl2SqlChatHistoryList
-              page={history.data}
-              loading={history.isPending}
-              error={history.isError ? history.error : null}
-              onRetry={() => void history.refetch()}
-              retrying={history.isFetching}
+              {...history.listProps}
               currentId={conversationId || null}
               onSelect={openConversation}
               disabled={generating}
               seesAllUsers={seesAllUsers}
-              offset={historyPageOffset}
-              onOffsetChange={setHistoryOffset}
               actions={historyActions}
               testIdPrefix={TEST_ID}
             />
@@ -356,7 +335,10 @@ export function DbAdminChatPage() {
             />
           )
         }
-        onNewConversation={resetConversation}
+        onNewConversation={() => {
+          history.clearSearch();
+          resetConversation();
+        }}
         newConversationDisabled={generating || (!conversationId && !pending)}
         autoScroll={autoScroll}
         testIdPrefix={TEST_ID}

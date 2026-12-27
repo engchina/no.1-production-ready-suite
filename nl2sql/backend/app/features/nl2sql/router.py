@@ -31,6 +31,7 @@ from pr_backend_core.api import (
     empty_page,
     offset_params,
 )
+from pr_backend_core.chat_history_search import ChatHistorySearchRequest
 from pr_backend_core.chat_history_window import chat_history_days
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.model_usage import run_usage_summary_fields
@@ -909,6 +910,33 @@ def list_sql_chats(
         return ApiResponse(data=_with_chat_owners(page, actor=actor, all_users=all_users))
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/chats/search", response_model=ApiResponse[SqlChatPage])
+def search_sql_chats(
+    request: Request,
+    payload: ChatHistorySearchRequest,
+    paging: Annotated[
+        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
+    ],
+) -> ApiResponse[SqlChatPage]:
+    """本人の会話を、会話名・質問・説明・SQL の語で探す（#7301）。
+
+    範囲とページは会話の一覧と同じ。system_admin も本人の会話だけ。会話の履歴の期間の外の会話も
+    返す。語はログ・監査に残さない（`pr_backend_core.chat_history_search`）。
+    """
+    principal = getattr(request.state, "principal", None)
+    try:
+        page = nl2sql_service.search_sql_chats(
+            payload.query,
+            actor=str(getattr(principal, "user_uuid", "")),
+            profile_ids=_allowed_profile_ids_for_request(request),
+            offset=paging.offset,
+            limit=paging.limit,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return ApiResponse(data=page)
 
 
 @router.get("/chats/{conversation_id}", response_model=ApiResponse[SqlChatData])
@@ -3485,6 +3513,25 @@ def list_db_admin_chats(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return ApiResponse(data=_with_chat_owners(page, actor=actor, all_users=all_users))
+
+
+@router.post("/db-admin-chat/conversations/search", response_model=ApiResponse[DbAdminChatPage])
+def search_db_admin_chats(
+    request: Request,
+    payload: ChatHistorySearchRequest,
+    paging: Annotated[
+        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
+    ],
+) -> ApiResponse[DbAdminChatPage]:
+    """本人の DB 管理チャットの会話を、語で探す（`POST /chats/search` と同じ形。#7301）。"""
+    actor, _all_users = _db_admin_chat_actor(request)
+    try:
+        page = nl2sql_service.search_db_admin_chats(
+            payload.query, actor=actor, offset=paging.offset, limit=paging.limit
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return ApiResponse(data=page)
 
 
 @router.get(

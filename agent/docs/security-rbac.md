@@ -120,6 +120,7 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /runs/{id}/trace`（チャットと実行の詳細の処理の経過。共通の span の表の snapshot。#1359・#3226） | `menu.chat` / `menu.runs` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403。span は Run を実行した利用者の span だけ（system_admin は同じ trace の全員の span） |
 | `POST /runs`・`/runs/{id}/cancel`・`resume`・`replay`・`/runs/{id}/confirmations/{id}`・`PUT /runs/{id}/feedback` | `agent.runs.operate` / `agent.admin` | operator・ほかの利用者の Run・会話は 404（system_admin は全員。§4.1）・範囲外は 403・新しい Run は操作した利用者の Run |
 | `GET /threads`・`GET`・`PATCH`・`DELETE /threads/{thread_id}`・`POST /threads/{thread_id}/branch`（チャットの会話。#768・#7236） | `menu.chat` | 会話の持ち主の会話だけ（別の利用者の会話は 404）。system_admin は全員の会話（利用者の表示名・送った人の表示名つき。§4.1）・範囲外の Agent の会話は出さない |
+| `POST /threads/search`（会話の検索。#7301） | `menu.chat` | 本人の会話だけ（system_admin も）。範囲外の Agent の会話は出さない。`draft=true`（下書きを試した会話）は一覧と同じく、Agent 管理か、自分の業務 Agent の作成の権限がある利用者だけ。検索語は監査ログに残さない |
 | `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `agent.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
 | `GET /shared-chats`・`/shared-chats/{conversation_id}`・`…/runs/{run_id}/source-preview`（共有された会話。#7303） | `menu.chat` | 選ばれた人だけ（ほかは 404）。見る人の権限で見えない根拠は除き、ツールの結果・経過・成果物のファイルは返さない |
 | `POST /approvals/{id}/decision` | `agent.approvals.decide` / `agent.admin` | approver・自分が実行した Run の承認だけ（ほかの利用者の Run は、自分の会話の Run でも 404。system_admin は全員。§4.1）・範囲外は 403・決定者は利用者 |

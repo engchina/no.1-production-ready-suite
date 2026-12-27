@@ -1510,6 +1510,12 @@ function toolPolicyTools(state: MockApiState): Json {
   return { tools, connections };
 }
 
+/** 会話の名前。変えた名前は最初の Run（外した Run も含む）、無ければ外していない最初の質問の 1 行目（#7329）。 */
+function threadTitle(runs: Json[]): string {
+  const custom = (runs[0].metadata as Json | undefined)?.thread_title;
+  return String(custom ?? (runs.find((run) => !isWithdrawn(run)) ?? runs[0]).goal).split("\n")[0];
+}
+
 /** 1 リクエストを state に対して処理する。未対応は undefined を返す。 */
 function isWithdrawn(run: Json): boolean {
   return (run.metadata as Json | undefined)?.clarification_withdrawn === true;
@@ -2047,8 +2053,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       .map(([threadId, runs]) => ({
       thread_id: threadId,
       agent_id: runs[0].agent_id,
-      // 利用者が変えた名前（#1817。backend は最初の Run の metadata.thread_title）。
-      title: String((runs[0].metadata as Json | undefined)?.thread_title ?? runs[0].goal).split("\n")[0],
+      title: threadTitle(state.runs.filter((run) => run.thread_id === threadId)),
       run_count: runs.length,
       last_status: runs[runs.length - 1].status,
       created_at: runs[0].created_at,
@@ -2123,6 +2128,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     return {
       thread_id: second,
       agent_id: runs[0].agent_id,
+      title: threadTitle(runs),
       // 各 Run に見ている利用者から見た事実（実行者・待ちの操作の可否。#1954）を付ける。
       runs: visible.map((run) => ({ ...deliveredRun(run), ...runViewerOf(state, run) })),
       owned: ["", "local", viewer?.user_uuid].includes(owner),

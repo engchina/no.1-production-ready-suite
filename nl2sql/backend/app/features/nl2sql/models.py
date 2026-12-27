@@ -14,6 +14,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pr_backend_core import CursorPage, Page
+from pr_backend_core.chat_history_search import ChatHistoryMatch
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressEvent
 from pr_backend_core.observability.model_usage import (
@@ -1446,6 +1447,8 @@ class DbAdminChatSummary(BaseModel):
     owned: bool = True
     # system_admin の一覧だけに出す利用者の表示名（引けない利用者は空）。
     actor_display_name: str = ""
+    # 会話の検索の結果だけに付く、語の一致した所（#7301）。
+    match: ChatHistoryMatch | None = None
 
 
 class DbAdminChatPage(ChatHistoryPage[DbAdminChatSummary]):
@@ -2194,6 +2197,8 @@ class SqlChatSummary(BaseModel):
     owned: bool = True
     # system_admin の一覧だけに出す利用者の表示名（#1889・#1696。引けない利用者は空）。
     actor_display_name: str = ""
+    # 会話の検索の結果だけに付く、語の一致した所（#7301）。
+    match: ChatHistoryMatch | None = None
 
 
 class SqlChatPage(ChatHistoryPage[SqlChatSummary]):

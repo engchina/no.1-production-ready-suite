@@ -165,6 +165,7 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 | 画面 | API | 一般の利用者 | system_admin |
 |---|---|---|---|
 | チャット | `GET /nl2sql/chats` | 本人の会話 | 全員の会話。応答の `actor_display_name`（共通の表示名。#1696）を、他の利用者の会話（`owned=false`）の履歴の日時に添える。`owned` で本人の会話かを返す（持ち主の UUID は出さない） |
+| チャット・DB 管理チャット | `POST /nl2sql/chats/search`・`POST /nl2sql/db-admin-chat/conversations/search`（会話の検索。#7301） | 本人の会話 | 本人の会話だけ（一覧と違い、他の利用者の会話の本文は探さない） |
 | チャット | `GET`・`DELETE /nl2sql/chats/{id}` | 本人の会話（他人は 404） | 全員の会話を見て、削除ができる |
 | チャット | `PATCH /nl2sql/chats/{id}`（名前の変更）・`POST /nl2sql/chats/{id}/branch`（表示する分岐の選択。#7236） | 本人の会話（他人は 404） | 本人の会話だけ。他の利用者の会話は 403（#3244） |
 | チャット | `GET /nl2sql/chats/{id}`（入力欄） | — | 他の利用者の会話（`conversation.owned=false`）を開いているときは、入力欄・「実行」・履歴の名前の変更を出さず、入力欄の代わりに閲覧だけの案内（処理中なら「停止」）を出す（#3244） |

@@ -1,4 +1,5 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
+import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockChatSharing, openReceivedChat, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
@@ -53,6 +54,7 @@ async function setup(
     return envelope({
       thread_id: THREAD_ID,
       agent_id: "default",
+      title: server.turns[0].question,
       runs: path.map(run),
       owned,
       excluded_documents: [],
@@ -342,6 +344,88 @@ test("リンクで開いた分岐は、履歴から開き直すと最後に使�
   await reopen(/^1 つ目の質問/);
   await expect(turns(page)).toHaveCount(1);
   await expect(turns(page)).toContainText("やり直した質問");
+});
+
+test("会話の履歴を検索し、別の分岐にある一致を開く（#7301）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { server, calls, open } = await setup(page, mockApi);
+  mockApi.state.chatHistoryDays = 90;
+  const summary = { thread_id: THREAD_ID, agent_id: "default", title: "1 つ目の質問", run_count: 3, last_status: "completed", created_at: MOCK_NOW, updated_at: MOCK_NOW, owned: true };
+  const other = { ...summary, thread_id: OTHER_THREAD_ID, title: "別の会話の質問", run_count: 1 };
+  // 最後に使った分岐には「3 つ目の質問」が無い。
+  server.add("言い換えた質問", "root");
+  const excerpt = "3 つ目の質問の説明です";
+  const searches = await mockChatHistorySearch(
+    page,
+    "/api/threads",
+    {
+      "3 つ目": [
+        { item: summary, excerpt, excerptRanges: [[0, 4]], itemId: "q-3" },
+        { item: other, titleRanges: [[0, 2]] },
+      ],
+      "3": [{ item: other, excerpt: "遅れて届いた結果です", excerptRanges: [[0, 1]] }],
+    },
+    { "3": 1_500 },
+  );
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  const toggle = page.getByTestId("chat-history-toggle");
+  await toggle.click();
+  const history = page.getByTestId("chat-history");
+  await checkChatHistorySearch(expect, history, { query: "3 つ目", slowQuery: "3", slowMs: 1_500, excerpt, listTitle: "1 つ目の質問" });
+  // 語は URL に書かない（本文で送る）。
+  expect(decodeURIComponent(page.url() + searches.map((call) => call.url).join())).not.toContain(searches.at(-1)?.query);
+  expect(searches.some((call) => call.query === "一致しない語")).toBe(true);
+
+  // 開いている会話でも、一致した質問の分岐に替える。最後に使った分岐は変えない。
+  await history.getByRole("listitem").filter({ hasText: excerpt }).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(turns(page).last()).toContainText("3 つ目の質問");
+  expect(calls.selects).toEqual([]);
+
+  // 別の会話から開いても同じ。検索は会話を選んでも残る。
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(historySearchField(history)).toHaveValue("3 つ目");
+  await history.getByRole("listitem").nth(1).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("別の会話の質問");
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await history.getByRole("listitem").filter({ hasText: excerpt }).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(3);
+  expect(calls.selects).toEqual([]);
+
+  // 「新しい会話」は普通の一覧に戻す。
+  await page.getByRole("button", { name: "新しい会話", exact: true }).first().click();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(historySearchField(history)).toHaveValue("");
+});
+
+test("名前を変えた期間の外の会話を検索から開くと、見出しに会話名を出す（#7301）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const { open } = await setup(page, mockApi);
+  const old = mockApi.state.runs.find((run) => run.thread_id === OTHER_THREAD_ID)!;
+  old.metadata = { thread_title: "変えた会話名" };
+  // 期間の外の会話は、一覧に出ない。
+  await page.route((url) => url.pathname === "/api/threads", (route) =>
+    route.fulfill({ json: envelope({ items: [], total: 0, limit: 100, offset: 0, has_next: false, history_days: 90 }) }),
+  );
+  const item = { thread_id: OTHER_THREAD_ID, agent_id: "default", title: "変えた会話名", run_count: 1, last_status: "completed", created_at: MOCK_NOW, updated_at: MOCK_NOW, owned: true };
+  await mockChatHistorySearch(page, "/api/threads", { 会話: [{ item, titleRanges: [[3, 5]] }] });
+  await open();
+  const title = page.getByTestId("chat-conversation-title");
+  await expect(title).toHaveText("1 つ目の質問");
+  const toggle = page.getByTestId("chat-history-toggle");
+  await toggle.click();
+  const history = page.getByTestId("chat-history");
+  await historySearchField(history).fill("会話");
+  await history.getByRole("listitem").getByRole("button").first().click();
+  await expect(turns(page)).toContainText("別の会話の質問");
+  await expect(title).toHaveText("変えた会話名");
+
+  // 開いたまま名前を変えると、見出しもすぐ変わる。
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await history.getByRole("button", { name: "「変えた会話名」の名前を変更" }).click();
+  await history.getByRole("textbox", { name: "会話名" }).fill("もう一度変えた名前");
+  await history.getByRole("textbox", { name: "会話名" }).press("Enter");
+  await expect(title).toHaveText("もう一度変えた名前");
 });
 
 test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）", { tag: "@responsive" }, async ({ page, mockApi }) => {

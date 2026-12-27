@@ -29,7 +29,9 @@ import {
   turnsBeforeRetry,
   useChatQuestionRetry,
   type ChatQuestionEdit,
+  NO_CHAT_HISTORY_SEARCH,
   NO_CHAT_MODEL_CHOICE,
+  isChatHistorySearchState,
   isChatModelChoice,
   useChatModelSelection,
   ChatReadOnlyNotice,
@@ -311,14 +313,30 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   );
   const threadsOffset = historyPage.agentId === selectedAgentId ? historyPage.offset : 0;
   const setThreadsOffset = (offset: number) => setHistoryPage({ agentId: selectedAgentId, offset });
-  const threads = useQuery({
-    queryKey: ["threads", tryTarget ? "draft" : "published", selectedAgentId, threadsOffset],
-    queryFn: () =>
-      agentApi.listThreads(selectedAgentId, { limit: DEFAULT_PAGE_SIZE, offset: threadsOffset }, { draft: Boolean(tryTarget) }),
+  const threadsQuery = (offset: number, query = "") => ({
+    queryKey: ["threads", tryTarget ? "draft" : "published", selectedAgentId, offset, query],
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      agentApi.listThreads(
+        selectedAgentId,
+        { limit: DEFAULT_PAGE_SIZE, offset },
+        { draft: Boolean(tryTarget), query, signal }
+      ),
     enabled: Boolean(selectedAgentId),
-    // 次のページを取得している間は、表示中のページを出したままにする。
+    // 次のページ・検索の結果を取得している間は、表示中のページを出したままにする。
     placeholderData: keepPreviousData,
   });
+  const threads = useQuery(threadsQuery(threadsOffset));
+  // 会話の検索（#7301）。語が無い間は上の一覧と同じ query（取得は 1 回）。
+  const [storedSearch, setHistorySearch] = useWorkspaceState(
+    scope,
+    "historySearch",
+    NO_CHAT_HISTORY_SEARCH,
+    isChatHistorySearchState
+  );
+  const historySearch = storedSearch.target === selectedAgentId ? storedSearch : NO_CHAT_HISTORY_SEARCH;
+  const historyThreads = useQuery(
+    historySearch.query ? threadsQuery(historySearch.offset, historySearch.query) : threadsQuery(threadsOffset)
+  );
   const thread = useQuery({
     queryKey: ["thread", threadId],
     queryFn: ({ signal }) =>
@@ -497,6 +515,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         queryClient.setQueryData<ThreadData>(["thread", createdThreadId], (current) => ({
           thread_id: createdThreadId,
           agent_id: current?.agent_id ?? run.agent_id,
+          title: current?.title,
           runs: [
             ...turnsBeforeRetry(current?.runs ?? [], retryFrom?.turnId, runIdOf).filter((item) => item.id !== run.id),
             run,
@@ -823,18 +842,24 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   }
 
   function openThread(item: ThreadSummary) {
+    const matchedRunId = item.match?.item_id;
     // lg 未満のシートは、会話を選んだら閉じる（SideSheet が開閉ボタンへフォーカスを戻す）。
     history.closeSheet();
     leaveThread();
     // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
     queryClient.removeQueries({ queryKey: ["thread", item.thread_id], type: "inactive" });
     setThreadId(item.thread_id);
+    // 検索で一致した質問の分岐を開く（最後に使った分岐は変えない。#7301）。
+    setLinkedRun(matchedRunId ? { threadId: item.thread_id, runId: matchedRunId } : null);
   }
 
-  // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。
+  // 会話を選んでいる間は、履歴を閉じていても今の会話の名前を出す（RAG と同じ。#664）。名前は会話の内容の応答のもの
+  // （検索から開いた期間の外の会話は一覧に無い。#7301）。読み込み中と新しい会話は、一覧・最初の質問で補う。
   const currentThreadId = threadOfOtherAgent ? null : threadId;
   const currentThreadTitle = currentThreadId
-    ? (threads.data?.items.find((item) => item.thread_id === currentThreadId)?.title ?? runs[0]?.goal)
+    ? (thread.data?.title ??
+      threads.data?.items.find((item) => item.thread_id === currentThreadId)?.title ??
+      runs[0]?.goal)
     : undefined;
 
   // 会話の名前の変更・削除（3 製品共通の useChatHistoryActions。#1817）。回答の作成中・承認待ちの会話は backend が
@@ -842,7 +867,10 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const historyActions = useChatHistoryActions({
     onRename: async (id, title) => {
       await agentApi.renameThread(id, title);
-      await queryClient.invalidateQueries({ queryKey: ["threads"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["threads"] }),
+        queryClient.invalidateQueries({ queryKey: ["thread", id] }),
+      ]);
     },
     onDelete: (id) => agentApi.deleteThread(id),
     onDeleted: (item) => {
@@ -852,7 +880,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     },
      // 他の利用者の会話（system_admin が見る）の名前は持ち主だけが変えられる。削除は出す（#3244）。
     canRename: (item) =>
-      threads.data?.items.find((thread) => thread.thread_id === item.id)?.owned !== false,
+      historyThreads.data?.items.find((thread) => thread.thread_id === item.id)?.owned !== false,
   });
 
   // 会話の履歴に出す期間（最後の更新が直近 N 日。3 製品共通の文言。#2340）。
@@ -860,7 +888,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。
   const ownHistory = (
     <ChatHistoryList
-      items={(threads.data?.items ?? []).map((item) => ({
+      items={(historyThreads.data?.items ?? []).map((item) => ({
         id: item.thread_id,
         title: item.title,
         meta: user?.is_system_admin && item.owned === false
@@ -874,18 +902,25 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           item.last_status === "completed" ? undefined : (
             <StatusBadge variant={runStatusView(item.last_status).variant} label={t(`chat.status.${item.last_status}`)} />
           ),
+        match: item.match,
       }))}
+      search={{
+        value: historySearch.query,
+        onSearch: (query) => setHistorySearch({ target: selectedAgentId, query, offset: 0 }),
+        disabled: !selectedAgentId,
+      }}
+      stale={historyThreads.isPlaceholderData}
       currentId={sharedChat ? null : currentThreadId}
       onSelect={(item) => {
-        const thread = threads.data?.items.find((candidate) => candidate.thread_id === item.id);
+        const thread = historyThreads.data?.items.find((candidate) => candidate.thread_id === item.id);
         if (thread) openThread(thread);
       }}
       // 業務 Agent の一覧の読み込み中は会話の一覧をまだ取得できない。一覧の形だけを出す（#1153）。
       waiting={agentsLoading}
-      loading={threads.isLoading}
-      error={threads.isError && !threads.data ? threads.error : null}
-      onRetry={() => void threads.refetch()}
-      retrying={threads.isFetching}
+      loading={historyThreads.isLoading}
+      error={historyThreads.isError && !historyThreads.data ? historyThreads.error : null}
+      onRetry={() => void historyThreads.refetch()}
+      retrying={historyThreads.isFetching}
       labels={{
         list: t("chat.threads.title"),
         loading: t("chat.threads.loading"),
@@ -900,19 +935,23 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         error: "chat-threads-error",
         list: "chat-thread-list",
         pagination: "chat-threads-pagination",
+        noMatch: "chat-threads-no-match",
       }}
       renderActions={historyActions.renderActions}
       renderEditor={historyActions.renderEditor}
       // 会話が減って今のページが空になったら、共通の OffsetPagination が最後のページへ戻す（#1265 / #1266）。
       pagination={
-        threads.data
+        historyThreads.data
           ? {
               type: "offset",
-              offset: threads.data.offset,
+              offset: historyThreads.data.offset,
               limit: DEFAULT_PAGE_SIZE,
-              total: threads.data.total,
-              count: threads.data.items.length,
-              onPageChange: (_page, nextOffset) => setThreadsOffset(nextOffset),
+              total: historyThreads.data.total,
+              count: historyThreads.data.items.length,
+              onPageChange: (_page, nextOffset) =>
+                historySearch.query
+                  ? setHistorySearch({ ...historySearch, offset: nextOffset })
+                  : setThreadsOffset(nextOffset),
               labels: agentPaginationLabels(),
               ariaLabel: t("chat.threads.pagination"),
             }
@@ -1011,7 +1050,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         history={history}
         historyTitle={t("chat.threads.title")}
         historyCloseLabel={t("chat.threads.close")}
-        historyCaption={historyWindow?.caption}
+        historyCaption={historySearch.query ? historyWindow?.searching : historyWindow?.caption}
         historyContent={historyContent}
         historyToggleDisabled={agentsLoading}
         label={t("chat.conversation")}
@@ -1039,7 +1078,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             />
           )
         }
-        newConversation={{ label: t("chat.threads.new"), onClick: startNewThread, disabled: agentsLoading }}
+        newConversation={{
+          label: t("chat.threads.new"),
+          onClick: () => {
+            // 新しい会話は検索の結果に無いので、普通の一覧に戻して見せる（#7301）。
+            setHistorySearch(NO_CHAT_HISTORY_SEARCH);
+            startNewThread();
+          },
+          disabled: agentsLoading,
+        }}
         logLabel={t("chat.messages")}
         logRef={autoScroll.logRef}
         latest={{

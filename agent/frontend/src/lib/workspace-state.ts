@@ -20,9 +20,9 @@ const MAX_VALUE_CHARS = 20_000;
 export const WORKSPACE_FIELDS = {
   // チャット（#768）: 選んだ Agent・会話と、送る前の下書き・選んだモデル・編集している過去の質問（#7236）。会話の履歴のページ（Agent と offset。#1265）。
   // 開いている「共有された会話」（D-7303。「試す」では使わない）。
-  chat: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage"],
+  chat: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
   // 業務 Agent の編集画面の「試す」（#2515）: チャットと同じ field を、下書きの会話の分として別に持つ。
-  agentTry: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage"],
+  agentTry: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
   runs: ["selectedRunId", "goal"],
   // 承認の一覧で選んだ承認（#808）。判断は確認し直すので残さない。
   approvals: ["selectedId"],

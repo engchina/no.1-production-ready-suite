@@ -2174,6 +2174,8 @@ test("375px では会話の履歴をシートで開き、Esc・外側・会話�
   await page.keyboard.press("Tab");
   await expect(sheet.getByRole("tabpanel")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(sheet.getByRole("searchbox", { name: "会話名・質問・回答で検索" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(sheet.getByRole("button", { name: /^経費の上限は？ 2件/ })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();

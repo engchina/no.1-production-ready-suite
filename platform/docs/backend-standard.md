@@ -245,6 +245,18 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 - **画面**: 一覧の応答の `history_days` から `@production-ready/ui` の `chatHistoryWindowLabels` が「最近 N 日」（`ChatLayout` の `historyCaption`）と 0 件の文「最近 N 日の会話はありません」を作る（4 つのチャットで同じ文言）。
 - テストは `platform/packages/backend_core/tests/test_chat_history_window.py` と、各製品の一覧の API のテスト（RAG `tests/test_chat_api.py`、NL2SQL `tests/test_chat_history_days.py`、Agent `tests/test_builtin_runtime.py`）。
 
+## チャットの「会話の履歴」のキーワード検索（#7301）
+
+4 つのチャットの会話の履歴は、語で探せる。一致の規則・SQL の `LIKE` の語・一致した前後の文は `pr_backend_core.chat_history_search` に 1 つだけ置く。
+
+- **API は一覧の道 + `/search` の POST**: RAG `POST /api/chat/conversations/search`、NL2SQL `POST /api/nl2sql/chats/search`・`POST /api/nl2sql/db-admin-chat/conversations/search`、Agent `POST /api/threads/search`。語は本文の `query`（前後の空白を除いて 1〜200 文字）だけで受け取り、URL・ログ・監査ログ・トレースに残さない。ページと対象の絞り込み（検索・回答プロファイル・業務 Agent・下書き）は一覧と同じ query。
+- **応答は一覧と同じページの型**（新しい順。`history_days` は 0）で、各会話に `match`（会話名の範囲 `title_ranges`・前後の文 `excerpt` と範囲 `excerpt_ranges`・一致した質問か回答の ID `item_id`）を付ける。範囲は Unicode の符号位置。一致が複数あるときは最も新しいもの。`item_id` は分岐を開く取得（`message_id` / `job_id` / `run_id`）にそのまま渡せる。
+- **一致は句の部分一致**: 大文字と小文字だけを区別しない（全角と半角・かなは区別する。空白で語に分けない）。`%`・`_` も文字として探す。
+- **対象は会話名・質問・完了した回答**（NL2SQL は生成した SQL も）。参照元の抜粋・作成中や失敗した回答は対象にしない。
+- **本人の会話だけ**（system_admin も。一覧とは違う）。期間（#2340）の外の会話も出し、削除した会話（D-7300）は出さない。
+- 索引・表は持たない。RAG と DB 管理チャットは、持ち主の列で本人の会話の行だけを読む。NL2SQL のチャットのジョブは JSON の文書で持ち主の列が無いので、対象の業務プロファイルのジョブ（ほかの利用者のもの・チャット以外も）を 1 回走査し、JSON の持ち主で絞ってから本人の分だけ `JSON_TABLE` で本文を開く（時間は全員のジョブの数でも伸びる。会話ごとの副問い合わせにすると 1 桁以上遅い）。Agent はメモリの Run の一覧から探す。
+- テストは `platform/packages/backend_core/tests/test_chat_history_search.py` と、各製品の検索のテスト（RAG `tests/test_chat_api.py`・`tests/test_conversation_search_oracle.py`、NL2SQL `tests/test_chat_search.py`・`tests/test_chat_search_oracle_live.py`、Agent `tests/test_thread_search.py`）。
+
 ## チャットの添付（会話の期間だけ使う作業ファイル。#2517）
 
 3 製品のチャットで、利用者は手元のファイル（PDF・Word・PowerPoint・Excel・CSV・テキスト・画像）を会話に添付して質問できる。保存・解析・画像の読み取り・安全チェック・質問に使う文の選び方・知らせ・見え方・期限・読むツールは `pr_system_settings.chat_attachments` に 1 つだけ置く（#7123）。製品が持つのは、会話の持ち主の判定と結び付け、画像を読むモデルと rerank の呼び出し口、共通の結果をその製品の形（Agent はツール、RAG は根拠、NL2SQL は SQL の表）にするところだけ。サービスは `ChatAttachmentServiceProvider` で作る。
