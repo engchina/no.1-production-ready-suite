@@ -10,7 +10,7 @@ from pr_backend_core.observability.trace_store import fetch_trace_span_page, fet
 
 class Cursor:
     def __init__(self, count: int) -> None:
-        self.rows = [
+        self.rows: list[tuple[Any, ...]] = [
             (
                 "a" * 32,
                 f"{i:016x}",
@@ -70,6 +70,16 @@ def test_legacy_list_reader_keeps_its_original_selection() -> None:
     assert len(fetch_trace_spans(connection, "a" * 32, viewer_user_uuid=None)) == 1000
     assert "MAX(ATTEMPT)" not in connection.sql
     assert connection.binds == {"trace_id": "a" * 32, "limit": 1000}
+
+
+@pytest.mark.parametrize("value", [{"pr.stage": "synthetic"}, '{"pr.stage": "synthetic"}'])
+def test_json_columns_are_read_as_objects_or_text(value: object) -> None:
+    """python-oracledb は `IS JSON` の列を、SQL の形によって dict か文字列で返す（#7302）。"""
+    connection = Cursor(1)
+    row: tuple[Any, ...] = connection.rows[0]
+    connection.rows = [(*row[:14], value, value)]
+    [span] = fetch_trace_spans(connection, "a" * 32, viewer_user_uuid=None)
+    assert span.display_params == span.attributes == {"pr.stage": "synthetic"}
 
 
 @pytest.mark.parametrize("limit", [0, -1, 1001])

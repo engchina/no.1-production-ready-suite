@@ -452,6 +452,14 @@ export {
   type AnswerBodyProps,
   type AnswerBodyTableCell,
 } from "./components/chat/answer-body";
+// 会話と回答の「ダウンロード」（Word / Excel。3 製品共通。#7302）
+export {
+  ChatDownloadMenu,
+  DEFAULT_CHAT_DOWNLOAD_LABELS,
+  type ChatDownloadFormat,
+  type ChatDownloadLabels,
+  type ChatDownloadMenuProps,
+} from "./components/chat/chat-download-menu";
 // 回答の見出しと、チャットの回答の本文の見出し「回答」（3 製品共通。#3433）
 export {
   AnswerHeading,

@@ -43,6 +43,8 @@ export interface ChatAnswerBodyProps {
    */
   headingLevel?: 2 | 3 | 4;
   labels?: Partial<ChatAnswerBodyLabels>;
+  /** 見出しの行の右端に置く操作（`ChatDownloadMenu` の `scope="answer"`。#7302）。 */
+  actions?: ReactNode;
   className?: string;
   testId?: string;
 }
@@ -57,17 +59,28 @@ export function ChatAnswerBody({
   children,
   headingLevel = 3,
   labels: labelOverrides,
+  actions,
   className,
   testId,
 }: ChatAnswerBodyProps) {
   const labels = { ...DEFAULT_CHAT_ANSWER_BODY_LABELS, ...labelOverrides };
   const headingId = useId();
+  const heading = (
+    <AnswerHeading level={headingLevel} id={headingId} testId="chat-answer-heading">
+      {labels.heading}
+    </AnswerHeading>
+  );
   return (
     // 見出しと本文の間は、節の見出しと箇条書きの間と同じ（`space-y-1.5`）。
     <section aria-labelledby={headingId} className={cn("min-w-0 space-y-1.5", className)} data-testid={testId}>
-      <AnswerHeading level={headingLevel} id={headingId} testId="chat-answer-heading">
-        {labels.heading}
-      </AnswerHeading>
+      {actions ? (
+        <div className="flex items-center justify-between gap-2">
+          {heading}
+          {actions}
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </section>
   );

@@ -328,3 +328,33 @@ def test_page_read_scopes_latest_attempt_before_limit(trace_id: str) -> None:
             operation_id="synthetic-run",
         )
     assert len(page.spans) == 2 and page.truncated is True
+
+
+def test_model_calls_of_many_traces_are_read_in_one_query(trace_id: str) -> None:
+    """会話の書き出し（#7302）の SQL。最新の試行の、モデルを呼び出した span だけを返す。"""
+    from pr_backend_core.observability.trace_store import TraceProduct, fetch_model_call_spans
+
+    spans = AgentTraceSpans()
+    writer = TraceSpanWriter(connection_factory=platform_oracle_connection, flush_seconds=60)
+    spans.use_writer(writer)
+    model = {"gen_ai.request.model": "synthetic-model"}
+    calls: list[tuple[str, TraceProduct, int, dict[str, str]]] = [
+        ("run-a", "agent", 1, model),
+        ("run-a", "agent", 2, model),
+        ("run-b", "agent", 0, model),
+        ("run-b", "agent", 0, {"gen_ai.tool.name": "synthetic_tool"}),
+        ("run-c", "rag", 0, model),
+    ]
+    for index, (operation, product, attempt, attributes) in enumerate(calls, start=1):
+        owner = TraceSpanOwner(
+            product=product, operation_id=operation, owner_user_uuid=RUN_USER, attempt=attempt
+        )
+        spans.submit(_update(trace_id, f"{index:016x}", "done", attributes=attributes), owner)
+    writer.flush()
+    with platform_oracle_connection() as connection:
+        found = fetch_model_call_spans(connection, {trace_id, "f" * 32}, product="agent")
+    assert [(span.span_id, span.operation_id) for span in found] == [
+        (f"{2:016x}", "run-a"),
+        (f"{3:016x}", "run-b"),
+    ]
+    assert found[0].attributes == model

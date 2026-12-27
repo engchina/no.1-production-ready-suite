@@ -275,6 +275,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `label` | `string` | — | 会話の領域（`<section>`）の名前 |
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
+| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |
@@ -291,7 +292,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | 履歴は既定で閉じ、lg 以上は開くと 20rem の列で会話の左に並べる。閉じている間も `<aside hidden>` を描く | 多くの利用者は履歴を使わないので会話に面積を渡す（#664）。開閉ボタンの `aria-controls` の先を常に保つ |
 | lg 未満はモーダルの `SideSheet`。開閉は作業状態に残さず、幅が lg を越えたら閉じる | 戻ったとき・再読込でモーダルが画面を塞がない（workspace-state.md）。広げたときにモーダルが残らない |
 | 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
-| 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の隣に右寄せする。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
+| 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「ダウンロード」・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の側に右寄せする。「ダウンロード」は行が 42rem、「新しい会話」は（「ダウンロード」と並ぶとき）28rem より狭いとアイコンだけにし、選択欄の幅を残す（#7302）。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
 - 単体テストは `packages/ui/tests/chat-layout.test.tsx`。
@@ -625,8 +626,34 @@ onError: (error) => {
 | 回答前の確認への答え（自由入力）を止めたときは `subject="answer"`（`answerGuidance`「答えを書き換えてください」）で確認のカードの `error` に置く。チャットではない画面（NL2SQL の SQL 生成）は `labels.guidance` を画面の操作に合わせて上書きする（#5205） | 止めた入力（質問・答え）と、書き換える場所を取り違えない |
 
 - 単体テストは `packages/ui/tests/chat-turn.test.tsx`。e2e は NL2SQL `tests/e2e/sql-chat.spec.ts`・Agent `e2e/chat.spec.ts` の「#5191」（desktop と 375px）。
-- 回答の本文は `ChatAnswerBody`（#3433）で包み、本文の前に見出し「回答」（既定 h3。`labels.heading`・`headingLevel` で変えられる）を出す。見出しは本文の中の節の見出しと同じ部品 `AnswerHeading`（`text-sm font-semibold text-fg`。`AnswerSections` の節の見出しも同じ）。回答の本文を描くときだけ使い、処理の経過だけの間・失敗・停止だけの枠・回答前の確認のカードには使わない。実行の詳細は `Section` の見出し「回答」を持つので使わない。使う所: RAG `AssistantColumn`、Agent `RunChatTurn`（NL2SQL の回答は SQL・説明・結果で、本文の節の見出しを持たないので使わない）。単体テストは `packages/ui/tests/answer-heading.test.tsx`。
+- 回答の本文は `ChatAnswerBody`（#3433）で包み、本文の前に見出し「回答」（既定 h3。`labels.heading`・`headingLevel` で変えられる）を出す。見出しは本文の中の節の見出しと同じ部品 `AnswerHeading`（`text-sm font-semibold text-fg`。`AnswerSections` の節の見出しも同じ）。回答の本文を描くときだけ使い、処理の経過だけの間・失敗・停止だけの枠・回答前の確認のカードには使わない。実行の詳細は `Section` の見出し「回答」を持つので使わない。`actions` は見出しと同じ行の右端に置く操作（1 つの回答の `ChatDownloadMenu`。#7302）。使う所: RAG `AssistantColumn`、Agent `RunChatTurn`、NL2SQL `SqlChatPage`・`DbAdminChatPage`（SQL・説明・結果のまとまりを包む。#7302）。単体テストは `packages/ui/tests/answer-heading.test.tsx`。
 - 利用者の側が質問の文ではない往復（回答前の確認のカードで答えた往復。#1839）は、`userContent` に `ClarificationRecord`（`variant="bubble"`）を渡す。質問の吹き出しの代わりに出る。
+
+---
+
+## ChatDownloadMenu — **新規**（#7302）
+
+会話全体か 1 つの回答を、Word か Excel で保存する「ダウンロード」。ファイルは backend の `pr_system_settings.chat_export` が作る。
+
+```tsx
+<ChatDownloadMenu scope="conversation" disabled={answering} onDownload={(format) => api.exportConversation(id, format, lastId)} />
+```
+
+| prop | 型 | 既定 | 説明 |
+|---|---|---|---|
+| `scope` | `"conversation" \| "answer"` | — | 読み上げの名前（「ダウンロード（会話全体）」「ダウンロード（この回答）」）と testid（`chat-download-<scope>`）を分ける |
+| `onDownload` | `(format: "docx" \| "xlsx") => Promise<{ blob, fileName }>` | — | ファイルを取る。保存と、結果の Toast は部品が行う |
+| `disabled` | `boolean` | `false` | 会話が空・送信中・回答の作成中・分岐の切り替え中 |
+| `labels` | `Partial<ChatDownloadLabels>` | 日本語の文 | 文言 |
+
+| 決めたこと | 理由 |
+|---|---|
+| `ActionMenuButton`（secondary・sm・`Download`）を使い、項目は Word・Excel の 2 つ | 質問テンプレートなどの書き出しと同じ形にする |
+| メニューは画面全体の空きで置く（`boundary="viewport"`） | スマートフォンでは会話の欄が低く、欄の内側に収めると項目が切れる |
+| 会話全体は `ChatLayout` の `download`、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
+| 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
+
+- 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts`・`db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
 
 ---
 

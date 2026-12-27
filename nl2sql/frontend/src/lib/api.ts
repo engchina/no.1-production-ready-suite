@@ -15,6 +15,7 @@ import {
 } from "./database-load-error.ts";
 import { appPath } from "./base-path.ts";
 import { t } from "./i18n";
+import { downloadFilename } from "./download";
 import {
   ApiTransportError,
   httpApiErrorPresentation,
@@ -468,6 +469,13 @@ export async function apiGetBlob(path: string): Promise<Blob> {
   const response = await apiFetch(path);
   if (!response.ok) return parseJson<never>(response);
   return response.blob();
+}
+
+/** ファイルと、応答の `Content-Disposition` の名前（無ければ `fallbackName`）。 */
+export async function apiDownload(path: string, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
+  const response = await apiFetch(path);
+  if (!response.ok) return parseJson<never>(response);
+  return { blob: await response.blob(), fileName: downloadFilename(response, fallbackName) };
 }
 
 export async function apiGetWithMetadata<T>(
