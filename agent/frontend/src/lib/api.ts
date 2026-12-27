@@ -2,6 +2,7 @@ import {
   callBodyPath,
   sortByName,
   type CallBodyRequest,
+  type ChatHistoryMatch,
   type FileScopeDocument,
   type FileScopeSummary,
 } from "@production-ready/ui";
@@ -1625,6 +1626,8 @@ export interface ThreadSummary {
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名（引けない利用者は空。#1889・#1696）。 */
   actor_display_name?: string;
+  /** 検索で一致した所（検索の応答だけ。#7301）。 */
+  match?: ChatHistoryMatch | null;
 }
 
 /**
@@ -2185,16 +2188,22 @@ export const agentApi = {
       `/api/agents/${encodeURIComponent(agentId)}/versions/${version}/restore`,
       { method: "POST" },
     ),
-  /** 会話の一覧。`draft` は業務 Agent の編集画面で下書きを試した会話（#2515。Agent 管理だけ）。 */
+  /**
+   * 会話の一覧。`draft` は業務 Agent の編集画面で下書きを試した会話（#2515。Agent 管理だけ）。`query` があれば、
+   * 本人の会話をその語で探す（期間の外も。語は URL に書かず本文で送る。#7301）。
+   */
   listThreads: (
     agentId: string | undefined,
     page: { limit: number; offset: number },
-    options: { draft?: boolean } = {}
+    options: { draft?: boolean; query?: string; signal?: AbortSignal } = {}
   ) => {
     const params = new URLSearchParams({ limit: String(page.limit), offset: String(page.offset) });
     if (agentId) params.set("agent_id", agentId);
     if (options.draft) params.set("draft", "true");
-    return request<ThreadsData>(`/api/threads?${params.toString()}`);
+    return request<ThreadsData>(`/api/threads${options.query ? "/search" : ""}?${params.toString()}`, {
+      ...(options.query ? { method: "POST", body: JSON.stringify({ query: options.query }) } : {}),
+      signal: options.signal,
+    });
   },
   /** 会話の名前の変更（#1817。作った利用者だけ。前後の空白を除いて 1〜80 文字）。 */
   renameThread: (threadId: string, title: string) =>

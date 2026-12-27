@@ -10,7 +10,9 @@ import {
   useChatQuestionRetry,
   type ChatQuestionEdit,
   type ChatRetryPoint,
+  NO_CHAT_HISTORY_SEARCH,
   NO_CHAT_MODEL_CHOICE,
+  isChatHistorySearchState,
   isChatModelChoice,
   useChatModelSelection,
   ChatReadOnlyNotice,
@@ -182,6 +184,13 @@ const EMPTY_TRACE_IDS: ReadonlySet<string> = new Set();
 const EMPTY_COMPARE_MODELS: readonly CompareModel[] = [];
 
 /** 会話一覧のページ（検索・回答プロファイルごと。#403）。別の検索・回答プロファイルに移ったら 1 ページ目から。 */
+/** リンク・会話の検索から開いた回答。その分岐を出し、`scroll` ならその回答まで動かす。 */
+interface LinkedMessage {
+  id: string;
+  conversationId: string | null;
+  scroll: boolean;
+}
+
 interface ConversationsPage {
   searchAnswerProfileId: string | null;
   offset: number;
@@ -852,12 +861,28 @@ export function ChatClient() {
     offset: conversationOffset,
   });
   const conversations = conversationsQuery.data?.items ?? [];
+  // 会話の検索（#7301）。語が無い間は上の一覧と同じ query（取得は 1 回）。
+  const searchTarget = searchAnswerProfileId ?? "";
+  const [storedSearch, setHistorySearch] = useWorkspaceState(
+    "chat.historySearch",
+    NO_CHAT_HISTORY_SEARCH,
+    isChatHistorySearchState
+  );
+  const historySearch = storedSearch.target === searchTarget ? storedSearch : NO_CHAT_HISTORY_SEARCH;
+  const historyQuery = useConversations({
+    search_answer_profile_id: searchAnswerProfileId ?? undefined,
+    limit: DEFAULT_PAGE_SIZE,
+    ...(historySearch.query
+      ? { offset: historySearch.offset, query: historySearch.query }
+      : { offset: conversationOffset }),
+  });
+  const historyItems = historyQuery.data?.items ?? [];
   // 他の利用者の会話（system_admin が見る）。名前の変更は持ち主だけ（#3244）。
   const othersConversationIds = new Set(
-    conversations.filter((conversation) => conversation.owned === false).map((conversation) => conversation.id)
+    historyItems.filter((conversation) => conversation.owned === false).map((conversation) => conversation.id)
   );
   // 会話が減って今のページが空になったら、ChatHistoryList の共通の OffsetPagination が最後のページへ戻す（#1265 / #1266）。
-  const conversationsData = conversationsQuery.data;
+  const historyData = historyQuery.data;
 
   const [activeId, setActiveId] = useWorkspaceState<string | null>(
     "chat.conversationId",
@@ -1067,11 +1092,11 @@ export function ChatClient() {
   // フィードバック・実行の詳細から開いた回答（`#message-…`）。一度だけ使い、URL からは外す（やり直した後の再読込で、
   // リンクの分岐に戻さない。Agent・NL2SQL と同じ。#7236）。
   const hashMessageId = location.hash.startsWith("#message-") ? decodeURIComponent(location.hash.slice(9)) : "";
-  const [linkedMessage, setLinkedMessage] = useState<{ id: string } | null>(null);
+  const [linkedMessage, setLinkedMessage] = useState<LinkedMessage | null>(null);
   const [appliedHash, setAppliedHash] = useState("");
   if (hashMessageId !== appliedHash) {
     setAppliedHash(hashMessageId);
-    if (hashMessageId) setLinkedMessage({ id: hashMessageId });
+    if (hashMessageId) setLinkedMessage({ id: hashMessageId, conversationId: urlConversationId, scroll: true });
   }
   useEffect(() => {
     if (hashMessageId) navigate({ search: location.search }, { replace: true });
@@ -1079,7 +1104,7 @@ export function ChatClient() {
 
   useEffect(() => {
     // hash を外すとページの先頭へ戻る（App の scroll の復元）ので、外した後に出す。
-    if (hashMessageId || !linkedMessage || !persistedMessages.length) return;
+    if (hashMessageId || !linkedMessage?.scroll || !persistedMessages.length) return;
     let animationFrame = 0;
     // 会話を開いた直後は末尾への自動スクロールが位置を戻すことがあるので、留まるまで動かし直す。
     const show = (frames: number, previousTop?: number) => {
@@ -1222,26 +1247,26 @@ export function ChatClient() {
     },
   });
 
-  function switchBranch(turnId: string) {
+  function switchBranch(turnId: string, save = !readOnly) {
     if (!activeId || branchSwitch.isPending) return;
     // 会話の切り替えと同じ扱い（作成中の回答は、サーバー側で最後まで作る）。
     cancelSending();
     setLiveTurn(null);
     leaveConversation();
     retry.leave();
-    branchSwitch.mutate({ conversationId: activeId, turnId, save: !readOnly });
+    branchSwitch.mutate({ conversationId: activeId, turnId, save });
   }
 
-  // フィードバックなどから開いた回答が、今の分岐に無ければ、その回答の分岐を出す（#7236）。
+  // フィードバック・会話の検索などから開いた回答が、今の分岐に無ければ、その回答の分岐を出す（#7236）。
   const openedLinkRef = useRef<typeof linkedMessage>(null);
   const showBranch = branchSwitch.mutate;
   useEffect(() => {
     if (!activeId || !linkedMessage || !persistedMessages.length) return;
-    if (activeId !== urlConversationId || openedLinkRef.current === linkedMessage) return;
+    if (activeId !== linkedMessage.conversationId || openedLinkRef.current === linkedMessage) return;
     openedLinkRef.current = linkedMessage;
     if (persistedMessages.some((message) => message.message_id === linkedMessage.id)) return;
     showBranch({ conversationId: activeId, turnId: linkedMessage.id, save: false });
-  }, [activeId, urlConversationId, linkedMessage, persistedMessages, showBranch]);
+  }, [activeId, linkedMessage, persistedMessages, showBranch]);
   // 保存済みの作成中の回答がある質問（再読込の後・配信を購読し直せなかったとき。#1175）。完了まで送信を止め、
   // 送信のボタンは「停止」（取消の API）にする。
   const savedStreamingUserId =
@@ -1285,6 +1310,14 @@ export function ChatClient() {
     setCreateError(null);
     leaveConversation();
     setActiveId(id);
+  }
+
+  /** 検索で一致した回答の分岐を開く（最後に使った分岐は変えない。#7236・#7301）。 */
+  function openMatch(id: string, messageId: string) {
+    const open = id === activeId;
+    selectConversation(id);
+    if (!open) setLinkedMessage({ id: messageId, conversationId: id, scroll: false });
+    else if (!persistedMessages.some((message) => message.message_id === messageId)) switchBranch(messageId, false);
   }
 
   function focusComposer() {
@@ -1999,13 +2032,13 @@ export function ChatClient() {
     : [];
 
   // 会話の履歴に出す期間（最後の更新が直近 N 日。3 製品共通の文言。#2340）。
-  const historyWindow = chatHistoryWindowLabels(conversationsData?.history_days);
+  const historyWindow = chatHistoryWindowLabels(conversationsQuery.data?.history_days);
   // 会話の履歴の中身（読み込み中・失敗・0 件・一覧・ページ送り）。lg 以上はインラインのパネル、
   // lg 未満はモーダルの side sheet に入れる（どちらか一方だけを描く）。
   const historyContent = (
     // 一覧の行・読み込み中・失敗・0 件は 3 製品共通の ChatHistoryList（#1161）。名前の変更・削除も 3 製品共通（#1817）。
     <ChatHistoryList
-      items={conversations.map((conversation) => ({
+      items={historyItems.map((conversation) => ({
         id: conversation.id,
         title: conversation.title ?? t("chat.sessions.untitled"),
         meta: seesAllUsers && conversation.owned === false
@@ -2021,20 +2054,28 @@ export function ChatClient() {
               count: conversation.message_count,
               updatedAt: formatDateTime(conversation.updated_at),
             }),
+        match: conversation.match,
       }))}
+      search={{
+        value: historySearch.query,
+        onSearch: (query) => setHistorySearch({ target: searchTarget, query, offset: 0 }),
+        disabled: !searchAnswerProfileId,
+      }}
+      stale={historyQuery.isPlaceholderData}
       currentId={activeId}
       onSelect={(item) => {
         // 開き直した会話は、前に見ていた分岐ではなく、最後に使った分岐を出す（#7236）。
         queryClient.removeQueries({ queryKey: queryKeys.conversation(item.id), type: "inactive" });
-        selectConversation(item.id);
+        if (item.match?.item_id) openMatch(item.id, item.match.item_id);
+        else selectConversation(item.id);
       }}
       // 検索・回答プロファイルの読み込み中は会話の一覧をまだ取得できない。「まだ会話がありません」と出さず、
       // 一覧の形だけを出す（経過時間は上のカードが出しているので重ねない。#1153）。
       waiting={searchAnswerProfileLoading}
-      loading={conversationsQuery.isLoading}
-      error={conversationsQuery.isError ? conversationsQuery.error : null}
-      onRetry={() => void conversationsQuery.refetch()}
-      retrying={conversationsQuery.isFetching}
+      loading={historyQuery.isLoading}
+      error={historyQuery.isError ? historyQuery.error : null}
+      onRetry={() => void historyQuery.refetch()}
+      retrying={historyQuery.isFetching}
       labels={{
         list: t("chat.sessions.title"),
         loading: t("chat.sessions.loading"),
@@ -2050,19 +2091,23 @@ export function ChatClient() {
         error: "chat-conversations-error",
         list: "chat-conversation-list",
         pagination: "chat-conversations-pagination",
+        noMatch: "chat-conversations-no-match",
       }}
       renderEditor={historyActions.renderEditor}
       renderActions={historyActions.renderActions}
       // 3 製品共通の会話の履歴のページング（#1265 / #1266）。次のページを取得している間は、表示中のページの範囲を出す。
       pagination={
-        conversationsData
+        historyData
           ? {
               type: "offset",
-              offset: conversationsData.offset,
+              offset: historyData.offset,
               limit: DEFAULT_PAGE_SIZE,
-              total: conversationsData.total,
-              count: conversations.length,
-              onPageChange: (_page, nextOffset) => setConversationOffset(nextOffset),
+              total: historyData.total,
+              count: historyItems.length,
+              onPageChange: (_page, nextOffset) =>
+                historySearch.query
+                  ? setHistorySearch({ ...historySearch, offset: nextOffset })
+                  : setConversationOffset(nextOffset),
               labels: paginationLabels(),
               ariaLabel: t("chat.sessions.pagination"),
             }
@@ -2163,7 +2208,7 @@ export function ChatClient() {
             history={history}
             historyTitle={t("chat.sessions.title")}
             historyCloseLabel={t("chat.sessions.close")}
-            historyCaption={historyWindow?.caption}
+            historyCaption={historySearch.query ? historyWindow?.searching : historyWindow?.caption}
             historyContent={historyContent}
             historyToggleDisabled={searchAnswerProfileLoading}
             label={t("chat.title")}
@@ -2172,7 +2217,11 @@ export function ChatClient() {
             conversationTitleLoading={Boolean(activeId) && !activeConversation}
             newConversation={{
               label: t("chat.sessions.new"),
-              onClick: () => void startNewConversation(),
+              onClick: () => {
+                // 新しい会話は検索の結果に無いので、普通の一覧に戻して見せる（#7301）。
+                setHistorySearch(NO_CHAT_HISTORY_SEARCH);
+                void startNewConversation();
+              },
               disabled: createConversation.isPending || searchAnswerProfileLoading || !searchAnswerProfileId,
               result: scopeWarning ? <>{createErrorBanner}{scopeWarning}</> : createErrorBanner,
             }}

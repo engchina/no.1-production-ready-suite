@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { INFORMATION_LIST_ROW_CLASS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
@@ -8,10 +8,20 @@ import {
   type CursorPaginationProps,
   type OffsetPaginationProps,
 } from "../data/pagination";
+import { CodepointHighlight } from "../document-preview/codepoint-highlight";
 import { ApiErrorState } from "../feedback/api-error-banner";
-import { TimedLoadingState } from "../feedback/processing-state";
+import {
+  ProcessingIndicator,
+  REFRESH_REVEAL_DELAY_MS,
+  TimedLoadingState,
+  staleContentClass,
+} from "../feedback/processing-state";
+import { EmptyState } from "../feedback/state-views";
+import { ClearActionButton } from "../ui/clear-action-button";
 import { ListSkeleton } from "../ui/skeleton";
 import { MessageText } from "../ui/message-text";
+import { SearchField } from "../ui/search-field";
+import { CHAT_HISTORY_QUERY_MAX_LENGTH, CHAT_HISTORY_SEARCH_LABELS, type ChatHistoryMatch } from "./chat-history-search";
 
 /** 履歴の 1 行（製品の会話・スレッドの型から写す）。 */
 export interface ChatHistoryItem {
@@ -22,6 +32,16 @@ export interface ChatHistoryItem {
   meta?: ReactNode;
   /** 補足の後ろの状態（`StatusBadge` など。完了以外の状態だけを出す）。 */
   badge?: ReactNode;
+  /** 検索で一致した所（`search` のとき。会話名の強調と、一致した前後の文を 1 行。#7301）。 */
+  match?: ChatHistoryMatch | null;
+}
+
+/** 会話名・質問・回答の検索（3 製品共通。#7301）。検索語とページの位置は製品の作業状態に持つ。 */
+export interface ChatHistorySearchControl {
+  /** 適用中の検索語（空なら普通の一覧）。 */
+  value: string;
+  onSearch: (value: string) => void;
+  disabled?: boolean;
 }
 
 export interface ChatHistoryListLabels {
@@ -53,6 +73,7 @@ export interface ChatHistoryListTestIds {
   error?: string;
   list?: string;
   pagination?: string;
+  noMatch?: string;
 }
 
 export interface ChatHistoryListProps {
@@ -74,6 +95,10 @@ export interface ChatHistoryListProps {
   error?: unknown;
   onRetry?: () => void;
   retrying?: boolean;
+  /** 一覧の上の検索欄（#7301）。一覧の状態に関わらず出し、入力中に外さない。 */
+  search?: ChatHistorySearchControl;
+  /** 前の検索語・ページの一覧を出したまま取り直している（react-query の `isPlaceholderData`）。 */
+  stale?: boolean;
   labels: ChatHistoryListLabels;
   /** 行の右の操作（名前の変更・削除など。API がある製品だけ）。sm 以上はホバー・フォーカスの間と開いている会話で出す。 */
   renderActions?: (item: ChatHistoryItem, current: boolean) => ReactNode;
@@ -91,6 +116,8 @@ export interface ChatHistoryListProps {
  *
  * - 行は名前（1 行で省略し `title` で全文）・補足（更新日時・件数）・状態のバッジ。開いている会話は地の色と `aria-current`。
  * - 読み込み中は文言と経過時間と行の形の `Skeleton`、失敗は `ApiErrorState`（再試行・閉じた「詳細」）、0 件は短い文（messaging.md §3.6）。
+ * - `search` を渡すと、一覧の上に検索欄を出す（#7301）。結果の行は会話名の一致を強調し、本文に一致したときは前後の文を
+ *   1 行足す。結果が無いときは入れた語と「検索語をクリア」。検索語・ページの取り直しの間は前の一覧を薄くして残す（`stale`）。
  * - 「新しい会話」は一覧に置かない（会話の領域の上端の行の 1 か所。#889）。
  * - パネル・シートの高さまで伸ばし、超えたら一覧の中をスクロールする。`pagination` のページ送りは一覧の下に常に見せる
  *   （3 製品とも 100 件/ページ。件数「a - b / n 件」と「前へ / N / M ページ / 次へ」。#1265）。
@@ -104,7 +131,29 @@ function HistoryPagination({ pagination, testId }: { pagination: ChatHistoryPagi
   return <OffsetPagination {...pagination} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
 }
 
-export function ChatHistoryList({
+export function ChatHistoryList(props: ChatHistoryListProps) {
+  const { search, stale = false, loading, waiting, error, items, pagination } = props;
+  const id = useId();
+  if (!search) return <HistoryBody {...props} />;
+  const total = pagination?.type === "offset" ? pagination.total : items.length;
+  return (
+    <>
+      <SearchField
+        id={`${id}-search`}
+        label={CHAT_HISTORY_SEARCH_LABELS.field}
+        value={search.value}
+        onSearch={search.onSearch}
+        clearLabel={CHAT_HISTORY_SEARCH_LABELS.clear}
+        maxLength={CHAT_HISTORY_QUERY_MAX_LENGTH}
+        disabled={search.disabled}
+        resultCountLabel={stale || loading || waiting || error ? undefined : CHAT_HISTORY_SEARCH_LABELS.resultCount(total)}
+      />
+      <HistoryBody {...props} />
+    </>
+  );
+}
+
+function HistoryBody({
   items,
   currentId,
   onSelect,
@@ -114,6 +163,8 @@ export function ChatHistoryList({
   error,
   onRetry,
   retrying = false,
+  search,
+  stale = false,
   labels,
   renderActions,
   renderEditor,
@@ -121,8 +172,15 @@ export function ChatHistoryList({
   testIds,
   operationKey,
 }: ChatHistoryListProps) {
+  // 検索語・ページを変えた結果が届いたら、一覧の先頭から見せる。
+  const listRef = useRef<HTMLUListElement>(null);
+  const query = search?.value;
+  useEffect(() => {
+    if (!stale && listRef.current) listRef.current.scrollTop = 0;
+  }, [stale, query]);
   if (waiting) return <ListSkeleton rows={3} rowClassName="h-12" testId={testIds?.skeleton} />;
-  if (loading) {
+  // 前の一覧が空のまま検索しているときは、結果が分かるまで「ありません」と言わない。
+  if (loading || (stale && items.length === 0)) {
     return (
       <TimedLoadingState label={labels.loading} operationKey={operationKey} testId={testIds?.loading}>
         <ListSkeleton rows={3} rowClassName="h-12" />
@@ -142,6 +200,16 @@ export function ChatHistoryList({
       />
     );
   }
+  if (items.length === 0 && search?.value && !(pagination?.type === "offset" && pagination.total > 0)) {
+    return (
+      <div data-testid={testIds?.noMatch}>
+        <EmptyState
+          title={CHAT_HISTORY_SEARCH_LABELS.noMatch(search.value)}
+          action={<ClearActionButton label={CHAT_HISTORY_SEARCH_LABELS.clear} onClick={() => search.onSearch("")} />}
+        />
+      </div>
+    );
+  }
   if (items.length === 0) {
     return (
       <>
@@ -152,66 +220,90 @@ export function ChatHistoryList({
   }
   return (
     <>
-      <ul
-        className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
-        aria-label={labels.list}
-        data-testid={testIds?.list}
-      >
-        {items.map((item) => {
-          const current = item.id === currentId;
-          const editor = renderEditor?.(item) ?? null;
-          if (editor !== null) {
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* 前の検索語・ページの一覧を残した取り直しは、一覧の先頭に出す（`ListPicker` と同じ。#7301）。 */}
+        {stale ? (
+          <div className="pointer-events-none absolute left-0 top-0 z-10 p-2">
+            <ProcessingIndicator
+              active
+              label={query ? CHAT_HISTORY_SEARCH_LABELS.refreshing : labels.loading}
+              placement="action"
+              showSlowMessage={false}
+              revealDelayMs={REFRESH_REVEAL_DELAY_MS}
+              className="shadow-sm"
+            />
+          </div>
+        ) : null}
+        <ul
+          ref={listRef}
+          className={cn(
+            "min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
+            staleContentClass(stale)
+          )}
+          aria-label={labels.list}
+          data-testid={testIds?.list}
+        >
+          {items.map((item) => {
+            const current = item.id === currentId;
+            const editor = renderEditor?.(item) ?? null;
+            if (editor !== null) {
+              return (
+                <li key={item.id}>
+                  <div data-surface-tint="accent" className="rounded-md bg-accent-subtle p-2">
+                    {editor}
+                  </div>
+                </li>
+              );
+            }
+            const actions = renderActions?.(item, current);
             return (
-              <li key={item.id}>
-                <div data-surface-tint="accent" className="rounded-md bg-accent-subtle p-2">
-                  {editor}
+              <li key={item.id} className="group">
+                <div
+                  data-surface-tint={current ? "accent" : undefined}
+                  className={cn(
+                    "grid grid-cols-[minmax(0,1fr)_auto] rounded-md transition-colors",
+                    INFORMATION_LIST_ROW_CLASS,
+                    current ? "bg-accent-subtle text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelect(item)}
+                    disabled={disabled}
+                    aria-current={current ? "true" : undefined}
+                    className="flex min-w-0 flex-col justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="truncate font-medium" title={item.title}>
+                      {item.match ? <CodepointHighlight text={item.title} ranges={item.match.title_ranges} /> : item.title}
+                    </span>
+                    {item.match?.excerpt ? (
+                      <span className="truncate text-xs text-fg-muted" title={item.match.excerpt}>
+                        <CodepointHighlight text={item.match.excerpt} ranges={item.match.excerpt_ranges} />
+                      </span>
+                    ) : null}
+                    {item.meta || item.badge ? (
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
+                        {item.meta ? <span>{item.meta}</span> : null}
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                  {actions ? (
+                    <div
+                      className={cn(
+                        "mr-1 flex items-center gap-1 self-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
+                        current && "sm:opacity-100"
+                      )}
+                    >
+                      {actions}
+                    </div>
+                  ) : null}
                 </div>
               </li>
             );
-          }
-          const actions = renderActions?.(item, current);
-          return (
-            <li key={item.id} className="group">
-              <div
-                data-surface-tint={current ? "accent" : undefined}
-                className={cn(
-                  "grid grid-cols-[minmax(0,1fr)_auto] rounded-md transition-colors",
-                  INFORMATION_LIST_ROW_CLASS,
-                  current ? "bg-accent-subtle text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelect(item)}
-                  disabled={disabled}
-                  aria-current={current ? "true" : undefined}
-                  className="flex min-w-0 flex-col justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span className="truncate font-medium" title={item.title}>
-                    {item.title}
-                  </span>
-                  {item.meta || item.badge ? (
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
-                      {item.meta ? <span>{item.meta}</span> : null}
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-                {actions ? (
-                  <div
-                    className={cn(
-                      "mr-1 flex items-center gap-1 self-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
-                      current && "sm:opacity-100"
-                    )}
-                  >
-                    {actions}
-                  </div>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+          })}
+        </ul>
+      </div>
       {pagination ? <HistoryPagination pagination={pagination} testId={testIds?.pagination} /> : null}
     </>
   );

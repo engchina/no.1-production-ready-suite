@@ -188,6 +188,7 @@ export const queryKeys = {
     search_answer_profile_id?: string;
     limit?: number;
     offset?: number;
+    query?: string;
   }) => ["conversations", params] as const,
   conversation: (id: string) => ["conversations", id] as const,
   currentFeedback: (traceId: string) =>
@@ -1842,15 +1843,16 @@ export function useUpdateSearchAnswerProfile() {
   });
 }
 
-/** チャット会話一覧(検索・回答プロファイル scope)。 */
+/** チャット会話一覧(検索・回答プロファイル scope)。`query` があれば、その語で探した結果（#7301）。 */
 export function useConversations(params: {
   search_answer_profile_id?: string;
   limit?: number;
   offset?: number;
+  query?: string;
 }) {
   return useQuery({
     queryKey: queryKeys.conversations(params),
-    queryFn: () => api.listConversations(params),
+    queryFn: ({ signal }) => api.listConversations(params, signal),
     enabled: params.search_answer_profile_id != null,
     retry: false,
     // ページを送る間は前のページを出したままにする（同じ検索・回答プロファイルの間だけ。#403）。

@@ -21,7 +21,9 @@ import {
   type ChatAutoScroll,
   type ChatComposerProps,
   type ChatHistoryActions,
+  type ChatHistoryMatch,
   type ChatHistoryPanel,
+  type ChatHistorySearchControl,
   type ChatProgressStep,
   type ChatAttachmentItem,
   type OptimisticChatMessage,
@@ -51,6 +53,8 @@ export interface Nl2SqlChatHistory {
   toggleDisabled?: boolean;
   /** 一覧を絞った期間の日数（一覧の応答の `history_days`。見出しの横に「最近 N 日」を出す。#2340）。 */
   historyDays?: number;
+  /** 検索している間は、期間の外も探すことを見出しの横に示す（#7301）。 */
+  searching?: boolean;
 }
 
 // システムの設定の時間帯で書く（#3265）。
@@ -70,6 +74,8 @@ export interface Nl2SqlConversationItem {
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名（#1889・#1696）。 */
   actor_display_name?: string;
+  /** 検索で一致した所（検索の応答だけ。#7301）。 */
+  match?: ChatHistoryMatch | null;
 }
 
 /**
@@ -88,6 +94,8 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
   seesAllUsers,
   offset,
   onOffsetChange,
+  search,
+  stale,
   actions,
   testIdPrefix,
 }: {
@@ -104,6 +112,9 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
   seesAllUsers: boolean;
   offset: number;
   onOffsetChange: (offset: number) => void;
+  search: ChatHistorySearchControl;
+  /** 前の検索語・ページの一覧を出したまま取り直している。 */
+  stale: boolean;
   /** 行の「名前の変更」「削除」（共通の `useChatHistoryActions`）。 */
   actions: Pick<ChatHistoryActions, "renderActions" | "renderEditor">;
   testIdPrefix: string;
@@ -122,7 +133,10 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
                 name: item.actor_display_name || t("chat.historyOwnerMissing"),
               })
             : historyDateFormatter.format(item.created_at),
+        match: item.match,
       }))}
+      search={search}
+      stale={stale}
       currentId={currentId}
       onSelect={(row) => {
         const selected = items.find((candidate) => candidate.id === row.id);
@@ -149,6 +163,7 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
         error: `${testIdPrefix}-history-error`,
         list: `${testIdPrefix}-history-list`,
         pagination: `${testIdPrefix}-history-pagination`,
+        noMatch: `${testIdPrefix}-history-no-match`,
       }}
       // 3 製品共通の会話の履歴のページング（offset 型。ページ番号を入れて移れる。#1265 / #1266 / #1891）。
       // 会話が減って今のページが空になったら、共通の OffsetPagination が最後のページへ戻す。
@@ -244,7 +259,7 @@ export function Nl2SqlChatLayout({
       history={history.panel}
       historyTitle={t("chat.history")}
       historyCloseLabel={t("chat.closeHistory")}
-      historyCaption={chatHistoryWindowLabels(history.historyDays)?.caption}
+      historyCaption={chatHistoryWindowLabels(history.historyDays)?.[history.searching ? "searching" : "caption"]}
       historyContent={history.content}
       historyToggleDisabled={history.toggleDisabled}
       label={label}

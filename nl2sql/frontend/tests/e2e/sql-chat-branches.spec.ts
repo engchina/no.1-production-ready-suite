@@ -1,5 +1,6 @@
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { MockChatBranches, type BranchTurn } from "../../../../platform/packages/ui/e2e/chat-branch-scenario";
+import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { mockChatModels } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { confirmChatRequirement, mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
@@ -60,7 +61,7 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
   await page.route("**/api/nl2sql/chats**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/nl2sql/chats")
-      return route.fulfill({ json: { data: { items: [conversation, other], next_cursor: null, total: 2, limit: 25 } } });
+      return route.fulfill({ json: { data: { items: [conversation, other], next_cursor: null, total: 2, limit: 25, history_days: 90 } } });
     if (url.pathname.endsWith("/branch")) {
       const { job_id: id } = route.request().postDataJSON() as { job_id: string };
       calls.selects.push(id);
@@ -83,7 +84,7 @@ async function setup(page: Page, { owned = true, running = false, checkMs = 0 }:
     const turn = server.add(String(body.question), String(parent));
     return route.fulfill({ json: { data: { job_id: turn.id, status: "done", created_at: now, steps: [] } } });
   });
-  return { server, calls, requirement, open: () => page.goto("/chat?profile_id=sales&conversation_id=conv-1") };
+  return { server, calls, requirement, conversation, other, open: () => page.goto("/chat?profile_id=sales&conversation_id=conv-1") };
 }
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
@@ -318,4 +319,54 @@ test("送れなかったやり直しの後にリンクで別の会話へ移る�
   await confirmChatRequirement(page);
   await expect.poll(() => calls.sends).toHaveLength(1);
   expect(calls.sends[0]).toMatchObject({ question: "移った先の質問", previous_job_id: "other-1" });
+});
+
+test("会話の履歴を検索し、別の分岐にある一致を開く（#7301）", { tag: "@responsive" }, async ({ page }) => {
+  const { server, calls, conversation, other, open } = await setup(page);
+  // 最後に使った分岐には「3 つ目の質問」が無い。
+  server.add("言い換えた質問", "root");
+  const excerpt = "3 つ目の質問の説明です";
+  const searches = await mockChatHistorySearch(
+    page,
+    "/api/nl2sql/chats",
+    {
+      "3 つ目": [
+        { item: conversation, excerpt, excerptRanges: [[0, 4]], itemId: "q-3" },
+        { item: other, titleRanges: [[0, 2]] },
+      ],
+      "3": [{ item: other, excerpt: "遅れて届いた結果です", excerptRanges: [[0, 1]] }],
+    },
+    { "3": 1_500 },
+  );
+  await open();
+  await expect(turns(page)).toHaveCount(1);
+  const toggle = page.getByTestId("sql-chat-history-toggle");
+  await toggle.click();
+  const history = page.getByTestId("sql-chat-history");
+  await checkChatHistorySearch(expect, history, { query: "3 つ目", slowQuery: "3", slowMs: 1_500, excerpt, listTitle: "合成の会話" });
+  // 語は URL に書かない（本文で送る）。
+  expect(decodeURIComponent(page.url() + searches.map((call) => call.url).join())).not.toContain(searches.at(-1)?.query);
+  expect(searches.some((call) => call.query === "一致しない語")).toBe(true);
+
+  // 開いている会話でも、一致した質問の分岐に替える。最後に使った分岐は変えない。
+  await history.getByRole("listitem").filter({ hasText: excerpt }).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(3);
+  await expect(turns(page).last()).toContainText("3 つ目の質問");
+  expect(calls.selects).toEqual([]);
+
+  // 別の会話から開いても同じ。検索は会話を選んでも残る。
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(historySearchField(history)).toHaveValue("3 つ目");
+  await history.getByRole("listitem").nth(1).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(turns(page)).toContainText("別の会話の質問");
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await history.getByRole("listitem").filter({ hasText: excerpt }).getByRole("button").first().click();
+  await expect(turns(page)).toHaveCount(3);
+  expect(calls.selects).toEqual([]);
+
+  // 「新しい会話」は普通の一覧に戻す。
+  await page.getByRole("button", { name: "新しい会話", exact: true }).first().click();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(historySearchField(history)).toHaveValue("");
 });

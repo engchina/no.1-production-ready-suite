@@ -6,6 +6,7 @@
 // （#2319）。
 // LLM・Oracle・会話の保存は page.route の決定論の mock に置き換える（表・列の名前は合成のもの）。
 // 各 test は playwright.config の desktop（1280px）と mobile-375 の両方で動く。
+import { checkChatHistorySearch, mockChatHistorySearch } from "../../../../platform/packages/ui/e2e/chat-history-search-scenario";
 import { expect, test, type Page, type Request, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
@@ -228,6 +229,7 @@ async function setup(
     executeAll,
     analyze,
     conversations = [],
+    historyDays = 0,
   }: {
     responses?: Generated[];
     /** 1 文の実行の結果（その文だけの管理 SQL の実行の結果）。 */
@@ -236,6 +238,8 @@ async function setup(
     executeAll?: (body: Json, turn: StoredTurn) => (Json | null)[];
     analyze?: unknown;
     conversations?: StoredConversation[];
+    /** 一覧を絞った期間（0 は絞らない。#2340）。 */
+    historyDays?: number;
   } = {},
 ): Promise<ChatMock> {
   await mockDatabaseGateReady(page);
@@ -265,7 +269,7 @@ async function setup(
       const items = mock.conversations.slice(offset, offset + limit).map(summary);
       return route.fulfill({
         json: {
-          data: { items, total: mock.conversations.length, limit, offset, has_next: offset + limit < mock.conversations.length },
+          data: { items, total: mock.conversations.length, limit, offset, has_next: offset + limit < mock.conversations.length, history_days: historyDays },
         },
       });
     }
@@ -678,6 +682,40 @@ for (const width of [1280, 1920, 375]) {
     }
   });
 }
+
+test("会話の履歴の検索はチャットと同じ部品で、期間の外の会話も開ける（#7301）", { tag: "@responsive" }, async ({ page }) => {
+  const mock = await setup(page, {
+    historyDays: 90,
+    conversations: [
+      savedConversation("conversation-a", "会話 A", [
+        storedTurn("turn-a1", "データベースの版", generated(plan("SELECT 1 FROM DUAL"))),
+      ]),
+    ],
+  });
+  const excerpt = "表領域の使用率を調べる SQL";
+  const outside = savedConversation("conversation-old", "期間の外の会話", [
+    storedTurn("turn-old", "表領域の使用率", generated(plan("SELECT 2 FROM DUAL"))),
+  ]);
+  const searches = await mockChatHistorySearch(
+    page,
+    "/api/nl2sql/db-admin-chat/conversations",
+    {
+      表領域: [{ item: { id: outside.id, title: outside.title, created_at: outside.created_at, owned: true }, excerpt, excerptRanges: [[0, 3]], itemId: "turn-old" }],
+      表: [],
+    },
+    { 表: 1_500 },
+  );
+  await page.goto("/db-admin-chat");
+  await historyToggle(page).click();
+  const history = page.getByTestId("db-admin-chat-history");
+  await checkChatHistorySearch(expect, history, { query: "表領域", slowQuery: "表", slowMs: 1_500, excerpt, listTitle: "会話 A" });
+  // 語は URL に書かない（本文で送る）。
+  expect(decodeURIComponent(page.url() + searches.map((call) => call.url).join())).not.toContain(searches.at(-1)?.query);
+  expect(searches.some((call) => call.query === "一致しない語")).toBe(true);
+  mock.conversations.push(outside);
+  await history.getByRole("listitem").getByRole("button").first().click();
+  await expect(page.getByTestId("db-admin-chat-turn")).toContainText("表領域の使用率");
+});
 
 test("会話の名前の変更と削除はチャットと同じ操作でできる", { tag: "@responsive" }, async ({ page }) => {
   const mock = await setup(page, {

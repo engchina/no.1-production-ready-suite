@@ -386,7 +386,16 @@ export {
   type ChatHistoryPagination,
   type ChatHistoryListProps,
   type ChatHistoryListTestIds,
+  type ChatHistorySearchControl,
 } from "./components/chat/chat-history-list";
+export {
+  CHAT_HISTORY_QUERY_MAX_LENGTH,
+  CHAT_HISTORY_SEARCH_LABELS,
+  NO_CHAT_HISTORY_SEARCH,
+  isChatHistorySearchState,
+  type ChatHistoryMatch,
+  type ChatHistorySearchState,
+} from "./components/chat/chat-history-search";
 export { chatHistoryWindowLabels, type ChatHistoryWindowLabels } from "./components/chat/chat-history-window";
 export {
   CHAT_HISTORY_TITLE_MAX_LENGTH,
