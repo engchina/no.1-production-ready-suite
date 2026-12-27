@@ -180,6 +180,11 @@ def test_only_the_owner_can_export(auth: ProductionAuth, monkeypatch: MonkeyPatc
         for headers, status in ((alice, 200), (bob, 404), (admin, 404)):
             response = client.get(f"{path}/{route}", params={"format": "xlsx"}, headers=headers)
             assert response.status_code == status, response.text
+    # 削除した会話は、持ち主でも 404（D-7300。実 DB は test_deleted_conversations_oracle）。
+    assert client.delete(path, headers=alice).status_code == 200
+    for route in ("export", "messages/a/export"):
+        response = client.get(f"{path}/{route}", params={"format": "xlsx"}, headers=alice)
+        assert response.status_code == 404, response.text
 
 
 def test_exports_are_audited_without_the_conversation_name() -> None:

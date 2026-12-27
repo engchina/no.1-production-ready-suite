@@ -181,4 +181,5 @@ def test_db_admin_chat_store_oracle_filters_count_and_page() -> None:
     cursor.execute.reset_mock()
     store.list_conversations(owner_user_uuid=None, offset=0, limit=25)
     count_sql, count_binds = cursor.execute.call_args_list[0].args
-    assert "WHERE" not in count_sql and count_binds == {}
+    # 削除した会話はいつも除く（D-7300）。
+    assert count_sql.endswith(" WHERE DELETED_AT IS NULL") and count_binds == {}

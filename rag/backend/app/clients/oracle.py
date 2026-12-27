@@ -4797,6 +4797,27 @@ class OracleClient:
 
         return await self._run_transaction(operation)
 
+    async def purge_deleted_conversations(self, retention_days: int) -> int:
+        """利用者が削除してから保持期間を過ぎた会話を消し、件数を返す（0 以下は消さない。D-7300）。
+
+        メッセージは FK の ON DELETE CASCADE で消える。削除していない会話は、古くても消さない。
+        """
+        if retention_days <= 0:
+            return 0
+
+        def operation(connection: OracleConnectionProtocol) -> int:
+            purged = _execute_count(
+                connection,
+                "DELETE FROM rag_conversations "
+                "WHERE deleted_at < SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')",
+                {"days": retention_days},
+            )
+            if purged:
+                release_deleted_trace_body_owners(connection, "message")
+            return purged
+
+        return await self._run_transaction(operation)
+
     async def get_search_answer_profile_knowledge(
         self,
         search_answer_profile_id: str,
@@ -5253,16 +5274,18 @@ class OracleClient:
         await self._run_transaction(operation)
 
     async def delete_conversation(self, conversation_id: str) -> None:
-        """会話を削除する。メッセージは FK の ON DELETE CASCADE で消える。"""
+        """会話を削除する。利用者からは見えなくし、行とメッセージは記録として残す（D-7300）。
+
+        残した行は `purge_deleted_conversations` が保持期間で消す。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> None:
-            if _select_conversation(connection, conversation_id) is None:
-                raise KeyError(f"conversation_id={conversation_id} は存在しません。")
-            _execute(
+            deleted = _execute_count(
                 connection,
                 _render_sql(
                     """
-                DELETE FROM rag_conversations
+                UPDATE rag_conversations
+                SET deleted_at = SYSTIMESTAMP
                 WHERE conversation_id = :conversation_id
                   AND {access_sql}
                 """,
@@ -5270,7 +5293,19 @@ class OracleClient:
                 ),
                 _with_conversation_access_bind({"conversation_id": conversation_id}),
             )
-            release_deleted_trace_body_owners(connection, "message")
+            if not deleted:
+                raise KeyError(f"conversation_id={conversation_id} は存在しません。")
+            # 作成中の回答は止める（別のプロセスの作成も、次の heartbeat で止まる）。
+            _execute(
+                connection,
+                """
+                UPDATE rag_messages
+                SET status = 'CANCELLED'
+                WHERE conversation_id = :conversation_id
+                  AND status = 'STREAMING'
+                """,
+                {"conversation_id": conversation_id},
+            )
 
         await self._run_transaction(operation)
 
@@ -5398,7 +5433,7 @@ class OracleClient:
                 """,
                 _message_binds(stored),
             )
-            _execute(
+            updated = _execute_count(
                 connection,
                 _render_sql(
                     """
@@ -5440,6 +5475,9 @@ class OracleClient:
                     }
                 ),
             )
+            if not updated:
+                # 確かめてから書くまでの間に、会話が削除された（書いたメッセージも取り消す）。
+                raise KeyError(f"conversation_id={stored.conversation_id} は存在しません。")
             _register_message_trace_body(connection, stored.id, stored.progress)
             return stored
 
@@ -5742,7 +5780,10 @@ class OracleClient:
     async def list_conversations_for_guardrail_migration(
         self, *, limit: int, offset: int
     ) -> list[StoredConversation]:
-        """運用 CLI 用に全 tenant の会話をページングする(API からは使用しない)。"""
+        """運用 CLI 用に全 tenant の会話をページングする(API からは使用しない)。
+
+        利用者が削除した会話の記録（D-7300）も、伏せ字の対象にする。
+        """
         rows = await self._fetch_all(
             f"""
             SELECT conversation_id, search_answer_profile_id, tenant_id_hash, user_id_hash,
@@ -7438,6 +7479,27 @@ class OracleClient:
         owner = row.get("user_id_hash")
         return owner if isinstance(owner, str) and owner else ""
 
+    async def chat_answer_deleted(self, trace_id: str) -> bool:
+        """trace の回答が、利用者が削除した会話のものか（新しい評価を受け付けない。D-7300）。"""
+        row = await self._fetch_one(
+            _render_sql(
+                """
+                SELECT 1 AS deleted
+                FROM rag_messages m
+                JOIN rag_conversations c
+                  ON c.conversation_id = m.conversation_id
+                WHERE m.trace_id = :trace_id
+                  AND m.role = 'ASSISTANT'
+                  AND c.deleted_at IS NOT NULL
+                  AND {tenant_sql}
+                FETCH FIRST 1 ROWS ONLY
+                """,
+                tenant_sql=_oracle_tenant_predicate(alias="c"),
+            ),
+            _with_tenant_bind({"trace_id": trace_id}),
+        )
+        return row is not None
+
     async def list_feedback_dashboard_rows(
         self,
         *,
@@ -7529,6 +7591,7 @@ class OracleClient:
             LEFT JOIN rag_conversations c
               ON c.conversation_id = m.conversation_id
              AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
+             AND c.deleted_at IS NULL
             LEFT JOIN rag_documents d
               ON d.document_id = f.document_id
                AND d.owner_user_uuid IS NULL
@@ -7671,6 +7734,7 @@ class OracleClient:
                 LEFT JOIN rag_conversations c
                   ON c.conversation_id = m.conversation_id
                  AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
+                 AND c.deleted_at IS NULL
                 LEFT JOIN rag_documents d
                   ON d.document_id = f.document_id
                    AND d.owner_user_uuid IS NULL
@@ -16591,8 +16655,12 @@ def _oracle_conversation_access_predicate_sql(*, alias: str | None = None) -> st
     発話の追加・名前の変更・回答の評価は持ち主だけで、route が先に 403 にする（#3244）。
     利用者の分からない context（文脈が無い・利用者の無い context）は、全員の会話ではなく 0 件に
     する（fail-closed。`_feedback_owner_scope`・実行履歴と同じ。#3250）。
+    利用者が削除した会話は、記録として行が残っていても、本人・管理者とも 0 件にする（D-7300）。
     """
-    predicates = [_oracle_tenant_predicate(alias=alias)]
+    predicates = [
+        _oracle_tenant_predicate(alias=alias),
+        f"{alias}.deleted_at IS NULL" if alias else "deleted_at IS NULL",
+    ]
     context = access_scope_context("conversation_scope")
     if not context.all_users_visible:
         if context.user_id_hash is None:
@@ -18458,6 +18526,7 @@ CREATE TABLE {table_name} (
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
     excluded_documents_json CLOB,
     active_message_id  VARCHAR2(64),
+    deleted_at         TIMESTAMP WITH TIME ZONE,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_status_ck

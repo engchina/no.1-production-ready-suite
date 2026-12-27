@@ -130,9 +130,13 @@ async def test_message_registers_only_when_primary_write_succeeds(
         await oracle.close_streaming_chat_message(
             "record-a", status="ERROR", content="", progress=trace, scoped=False
         )
-    else:
+    elif updated:
         await oracle.append_message(message)
-    expected = bool(updated) or operation == "append"
+    else:
+        # 会話が削除されていれば、メッセージの保存ごと取り消す（D-7300）。
+        with pytest.raises(KeyError):
+            await oracle.append_message(message)
+    expected = bool(updated)
     assert spy.owners == ([BodyOwner("rag", "message", "record-a")] if expected else [])
     assert len(spy.confirmed) == int(expected)
 
@@ -158,7 +162,6 @@ async def test_real_delete_releases_owners_in_same_transaction_after_primary_del
     pool = FakeOraclePool()
     oracle = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
     monkeypatch.setattr(FakeOracleCursor, "rowcount", 1, raising=False)
-    monkeypatch.setattr(oracle_module, "_select_conversation", lambda *_: object())
     released: list[str] = []
 
     def release(connection: Any, actual_kind: str) -> None:
@@ -169,7 +172,11 @@ async def test_real_delete_releases_owners_in_same_transaction_after_primary_del
     monkeypatch.setattr(oracle_module, "release_deleted_trace_body_owners", release)
     monkeypatch.setattr(history_module, "release_deleted_trace_body_owners", release)
     if kind == "message":
+        # 会話の削除は行を残す。本文の所属は、保持期間で行を消すときに外す（D-7300）。
         await oracle.delete_conversation("conversation-a")
+        assert released == [] and pool.connection.commits == 1
+        pool.connection.commits = 0
+        assert await oracle.purge_deleted_conversations(30) == 1
     elif kind == "history":
         assert await RunHistoryStore(oracle).purge_runs(30) == 1
     else:

@@ -33,6 +33,12 @@ def _rows(response: Response) -> list[dict[str, Any]]:
     return [dict(zip(header, row, strict=True)) for row in rows]
 
 
+def _assert_not_found(export: Callable[[], Response]) -> None:
+    with pytest.raises(HTTPException) as refused:
+        export()
+    assert refused.value.status_code == 404
+
+
 def _assert_only_owner(export: Callable[[Any], Response]) -> None:
     """他の利用者の会話は system_admin でも 404（D-3244）。"""
     assert export(ALICE).status_code == 200
@@ -63,6 +69,14 @@ def test_chat_exports_the_branch_on_the_screen(chat: ChatFixture, chats: dict[st
     with pytest.raises(HTTPException) as missing:
         export("none")
     assert missing.value.status_code == 404
+    # 削除した会話は、持ち主でも 404（D-7300。生成中の会話は削除できないので、先に終わらせる）。
+    assert service.run_next_nl2sql_job(worker_id="export", job_id=retry.job_id)
+    router.delete_sql_chat(first, _http(ALICE))
+    for deleted in (
+        lambda: export(None),
+        lambda: router.export_sql_chat_answer(first, second, _http(ALICE), "docx"),
+    ):
+        _assert_not_found(deleted)
 
 
 def test_chat_answer_exports_sql_model_and_failure(
@@ -131,6 +145,10 @@ def test_db_admin_chat_exports(setup: Any) -> None:
     with pytest.raises(HTTPException) as missing:
         one("none")
     assert missing.value.status_code == 404
+    # 削除した会話は、持ち主でも 404（D-7300）。
+    router.delete_db_admin_chat(conversation_id, _http(alice))
+    for deleted in (lambda: export(alice), lambda: one(second.turn.turn_id)):
+        _assert_not_found(deleted)
 
 
 def test_exports_are_audited() -> None:

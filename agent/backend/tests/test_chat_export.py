@@ -86,6 +86,10 @@ def test_only_the_owner_exports_the_branch_on_the_screen(people: People) -> None
             assert _get(f"{path}/{route}", headers).status_code == 404
     assert _get(f"{path}/export", alice, run_id="none").status_code == 404
     assert _get(f"{path}/runs/none/export", alice).status_code == 404
+    # 削除した会話は、持ち主でも 404（D-7300）。
+    assert client.delete(path, headers=alice).status_code == 200
+    for route in ("export", f"runs/{second['id']}/export"):
+        assert _get(f"{path}/{route}", alice).status_code == 404
 
 
 def test_evidence_marks_become_source_numbers(

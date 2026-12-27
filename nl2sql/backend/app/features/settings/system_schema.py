@@ -166,6 +166,9 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
             "自動で削除されます。それより前の記録が必要なら、更新の前に古い表を書き出してください。"
         ),
     ),
+    MigrationArtifact(
+        32, "032_db_admin_chat_deleted_at.sql", "keep deleted DB admin chat conversations"
+    ),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。

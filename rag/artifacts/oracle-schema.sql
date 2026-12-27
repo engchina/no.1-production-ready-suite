@@ -443,6 +443,7 @@ CREATE TABLE rag_conversations (
     message_count      NUMBER(10) DEFAULT 0 NOT NULL,
     excluded_documents_json CLOB,
     active_message_id  VARCHAR2(64),
+    deleted_at         TIMESTAMP WITH TIME ZONE,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_conversations_status_ck

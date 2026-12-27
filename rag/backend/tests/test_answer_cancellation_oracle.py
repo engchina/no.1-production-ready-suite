@@ -384,6 +384,11 @@ async def test_deleting_conversation_stops_worker_and_prevents_recreation(turn: 
     assert run.done
     assert not await turn.finish(answer)
     assert (await turn.client.get(turn.conversation)).status_code == 404
+    # 残した記録では、作成中のままではなく停止になる（D-7300）。
+    [saved] = await turn.db._fetch_all(
+        "SELECT status FROM rag_messages WHERE message_id = :id", {"id": answer.id}
+    )
+    assert saved["status"] == "CANCELLED"
 
 
 async def test_shutdown_is_distinct_from_user_cancel(turn: Turn) -> None:

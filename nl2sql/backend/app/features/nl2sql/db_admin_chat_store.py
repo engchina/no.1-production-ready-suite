@@ -1,10 +1,13 @@
-"""DB 管理チャットの会話の履歴の保存先（#2319）。DDL は migration 024。
+"""DB 管理チャットの会話の履歴の保存先（#2319）。DDL は migration 024・032。
 
 会話（`NL2SQL_DB_ADMIN_CHATS`。持ち主・名前）とターン（`NL2SQL_DB_ADMIN_CHAT_TURNS`。
 再表示に要るものを JSON で持つ）を残す。チャットの会話は SQL 生成のジョブ（実行履歴・
 フィードバック・業務プロファイルの範囲と結び付く）なので流用せず、専用の表に置く。
 実行の監査は `NL2SQL_ADMIN_AUDIT_LOG`（migration 023）のまま。
 Oracle の永続化を使わない構成（テスト・ローカルの memory）は、同じ契約の memory に残す。
+
+利用者が削除した会話は `DELETED_AT` の印を付けて残し、会話の取得・一覧・名前の変更・ターンの追加から
+外す（D-7300）。
 
 だれの会話を扱えるか（system_admin は全員・それ以外は本人だけ）はサービスが決める。ここは持ち主で
 絞る条件（`owner_user_uuid`。None は絞らない）を受け取るだけ。
@@ -23,7 +26,7 @@ from typing import Any
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 
 from .models import DbAdminChatSummary, DbAdminChatTurn
-from .trace_bodies import confirm_saved_body, register_turn_body, release_deleted_bodies
+from .trace_bodies import confirm_saved_body, register_turn_body
 
 # 会話の名前の列の長さ（migration 024 の VARCHAR2(400 CHAR)）。
 TITLE_MAX_CHARS = 400
@@ -33,6 +36,7 @@ TITLE_MAX_CHARS = 400
 class _MemoryConversation:
     summary: DbAdminChatSummary
     turns: list[DbAdminChatTurn] = field(default_factory=list)
+    deleted: bool = False
 
 
 def _now_iso() -> str:
@@ -78,6 +82,11 @@ class DbAdminChatStore:
         self._lock = threading.RLock()
         self._conversations: dict[str, _MemoryConversation] = {}
 
+    def _live(self, conversation_id: str) -> _MemoryConversation | None:
+        """memory の、削除していない会話。"""
+        stored = self._conversations.get(conversation_id)
+        return None if stored is None or stored.deleted else stored
+
     # ---- 会話 ----
 
     def create_conversation(
@@ -113,16 +122,32 @@ class DbAdminChatStore:
     def get_conversation(self, conversation_id: str) -> DbAdminChatSummary | None:
         if self.connection is None:
             with self._lock:
-                stored = self._conversations.get(conversation_id)
+                stored = self._live(conversation_id)
                 return stored.summary.model_copy(deep=True) if stored else None
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 "SELECT CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT "
-                "FROM NL2SQL_DB_ADMIN_CHATS WHERE CONVERSATION_ID = :conversation_id",
+                "FROM NL2SQL_DB_ADMIN_CHATS "
+                "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"conversation_id": conversation_id},
             )
             row = cursor.fetchone()
         return self._decode_summary(row) if row else None
+
+    def is_deleted(self, conversation_id: str) -> bool:
+        """利用者が削除した会話の ID か（同じ ID で新しい会話を始めさせない。D-7300）。"""
+
+        if self.connection is None:
+            with self._lock:
+                stored = self._conversations.get(conversation_id)
+                return stored is not None and stored.deleted
+        with self.connection() as conn, conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM NL2SQL_DB_ADMIN_CHATS "
+                "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NOT NULL",
+                {"conversation_id": conversation_id},
+            )
+            return cursor.fetchone() is not None
 
     def list_conversations(
         self,
@@ -145,7 +170,8 @@ class DbAdminChatStore:
                     (
                         item.summary
                         for item in self._conversations.values()
-                        if (
+                        if not item.deleted
+                        and (
                             owner_user_uuid is None
                             or item.summary.actor_user_uuid == owner_user_uuid
                         )
@@ -158,7 +184,7 @@ class DbAdminChatStore:
                     [item.model_copy(deep=True) for item in matched[offset : offset + limit]],
                     len(matched),
                 )
-        clauses: list[str] = []
+        clauses = ["DELETED_AT IS NULL"]
         binds: dict[str, Any] = {}
         if owner_user_uuid is not None:
             clauses.append("OWNER_USER_UUID = :owner")
@@ -167,7 +193,7 @@ class DbAdminChatStore:
             # 時刻は DB の時刻で比べる（UPDATED_AT は SYSTIMESTAMP で書く）。
             clauses.append("UPDATED_AT >= SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')")
             binds["days"] = updated_within_days
-        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        where = f" WHERE {' AND '.join(clauses)}"
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(f"SELECT COUNT(*) FROM NL2SQL_DB_ADMIN_CHATS{where}", binds)  # nosec B608
             total_row = cursor.fetchone()
@@ -186,7 +212,7 @@ class DbAdminChatStore:
         clipped = title.strip()[:TITLE_MAX_CHARS]
         if self.connection is None:
             with self._lock:
-                stored = self._conversations.get(conversation_id)
+                stored = self._live(conversation_id)
                 if stored is None:
                     return None
                 stored.summary = stored.summary.model_copy(
@@ -196,25 +222,29 @@ class DbAdminChatStore:
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 "UPDATE NL2SQL_DB_ADMIN_CHATS SET TITLE = :title, UPDATED_AT = SYSTIMESTAMP "
-                "WHERE CONVERSATION_ID = :conversation_id",
+                "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"title": clipped, "conversation_id": conversation_id},
             )
             conn.commit()
         return self.get_conversation(conversation_id)
 
     def delete_conversation(self, conversation_id: str) -> bool:
-        """会話とターンを消す（ターンは FK の ON DELETE CASCADE）。"""
+        """会話を利用者から見えなくする（会話とターンの行は記録として残す。D-7300）。"""
 
         if self.connection is None:
             with self._lock:
-                return self._conversations.pop(conversation_id, None) is not None
+                stored = self._live(conversation_id)
+                if stored is None:
+                    return False
+                stored.deleted = True
+                return True
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                "DELETE FROM NL2SQL_DB_ADMIN_CHATS WHERE CONVERSATION_ID = :conversation_id",
+                "UPDATE NL2SQL_DB_ADMIN_CHATS SET DELETED_AT = SYSTIMESTAMP "
+                "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"conversation_id": conversation_id},
             )
             deleted = int(getattr(cursor, "rowcount", 0) or 0)
-            release_deleted_bodies(cursor, "db_admin_turn")
             conn.commit()
         return deleted > 0
 
@@ -258,7 +288,7 @@ class DbAdminChatStore:
 
         if self.connection is None:
             with self._lock:
-                stored = self._conversations.get(conversation_id)
+                stored = self._live(conversation_id)
                 if stored is None:
                     raise LookupError(conversation_id)
                 stored.turns.append(turn.model_copy(deep=True))
@@ -282,9 +312,13 @@ class DbAdminChatStore:
             register_turn_body(cursor, conversation_id, turn.turn_id, _turn_json(turn))
             cursor.execute(
                 "UPDATE NL2SQL_DB_ADMIN_CHATS SET UPDATED_AT = SYSTIMESTAMP "
-                "WHERE CONVERSATION_ID = :conversation_id",
+                "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"conversation_id": conversation_id},
             )
+            if int(getattr(cursor, "rowcount", 0) or 0) == 0:
+                # SQL を作っている間に、会話が削除された（足したターンも取り消す）。
+                conn.rollback()
+                raise LookupError(conversation_id)
             conn.commit()
             confirm_saved_body("db_admin_turn", turn.model_dump(mode="json"))
 

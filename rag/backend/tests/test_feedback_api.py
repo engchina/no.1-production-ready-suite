@@ -654,6 +654,9 @@ class FakeFeedbackClient:
     async def get_chat_answer_owner_hash(self, trace_id: str) -> str | None:
         return self.chat_answer_owner
 
+    async def chat_answer_deleted(self, trace_id: str) -> bool:
+        return False
+
     async def list_current_feedback(self, trace_id: str) -> list[dict[str, object]]:
         self.current_trace = trace_id
         return self.current
