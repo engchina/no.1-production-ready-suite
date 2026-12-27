@@ -167,6 +167,8 @@ class _Graphs:
     def _all(self, _: object, sql: str, __: object) -> list[dict[str, object]]:
         if " AS busy" in sql:
             return [{"busy": 1}] if self.busy and self.busy.pop(0) else []
+        if " AS head" in sql:
+            return [{"head": 1} for _ in self.heads]
         published = "NOT EXISTS (\n                SELECT 1 FROM rag_kb_graph_heads" not in sql
         return [
             {
@@ -260,9 +262,11 @@ def test_published_graphs_stay_while_oracle_is_still_creating_another(graphs: _G
 
 def test_a_refused_drop_after_unpublishing_is_reported(graphs: _Graphs) -> None:
     graphs.refused.add(_USED)
-    with pytest.raises(graph_delete.GraphsRemain) as raised:
-        graphs.delete()
-    assert raised.value.unpublished and not graphs.heads
+    # やり直しで先に止まっても、検索が使えないことを伝え続ける。
+    for _ in range(2):
+        with pytest.raises(graph_delete.GraphsRemain) as raised:
+            graphs.delete()
+        assert raised.value.unpublished and not graphs.heads
     graphs.refused.clear()
     graphs.delete()
     assert not graphs.status

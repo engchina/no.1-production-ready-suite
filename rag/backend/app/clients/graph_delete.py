@@ -24,7 +24,7 @@ class GraphsRemain(Exception):
 
     def __init__(self, *, unpublished: bool) -> None:
         super().__init__()
-        # 公開を外した後に止まったか。外す前なら、Graph 検索は今までどおり使える。
+        # 公開中の Graph が残っていないか。残っていれば、Graph 検索は今までどおり使える。
         self.unpublished = unpublished
 
 
@@ -137,7 +137,9 @@ def delete_all_graphs(conn: OracleConnectionProtocol, keep_alive: Callable[[], N
     if not each(lambda target, name: check_removable(conn, target, name), published=True):
         removed = False
     if not removed:
-        raise GraphsRemain(unpublished=False)
+        # 前回の再作成で公開を外していれば、やり直しでここに止まっても検索は使えない。
+        heads = _fetch_all(conn, "SELECT 1 AS head FROM rag_kb_graph_heads", {})
+        raise GraphsRemain(unpublished=not heads)
     stop_if_running()
     _execute(conn, "DELETE FROM rag_kb_graph_heads", {})
     # 途中で止まっても、抽出したエンティティと関係を残さない（`delete_graph` と同じ）。
