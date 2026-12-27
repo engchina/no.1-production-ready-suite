@@ -13,6 +13,7 @@ from typing import Any
 from pr_system_settings.chat_attachments import attachment_notices_text
 from pr_system_settings.chat_export import ChatExport, ExportAnswer, ExportSource, ExportTurn
 
+from app.features.agent.answer_passages import KIND_CITATION, non_claim_passages
 from app.features.agent.artifact_file_store import FILE_ARTIFACT_KIND
 from app.features.agent.confirmation import record_entries
 from app.features.agent.output_fields import output_recorded, output_retried
@@ -78,8 +79,7 @@ def _answer(run: RunView) -> ExportAnswer:
     text = _without_frame_heading(run_answer_text(run) or "")
     # 根拠の成果物が無い Run は、画面と同じく根拠を出さない。
     evidence = saved_answer_evidence(run) or {}
-    # `source_items` は、引用が 1 件も無いと AI に渡した根拠の全件を返す。引用した資料だけを書く。
-    sources = [item for item in source_items(evidence) if item.get("cited") is True]
+    sources = _cited_items(text, evidence)
     numbers: dict[tuple[str, str], int] = {}
     chunk_marks: dict[str, str] = {}
     for item in sources:
@@ -105,6 +105,31 @@ def _answer(run: RunView) -> ExportAnswer:
         warnings=_warnings(run),
         notice=(run_answer_notice(run) or "") if run.status == RunStatus.COMPLETED and text else "",
     )
+
+
+def _cited_items(text: str, evidence: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """回答が引用した根拠（検索で AI に渡しただけの資料は入れない）。
+
+    RAG の回答をそのまま返した Run では、まとまり（親）だけを引用した資料に引用の印が無い（MCP の
+    `used_in_answer` は箇所の引用だけ）。本文の出典の行に名前がある資料を、名前だけ書く
+    （どの箇所かは決まっていない）。
+    """
+    # `source_items` は、引用が 1 件も無いと全件を返す。
+    cited = [item for item in source_items(evidence) if item.get("cited") is True]
+    documents = {_source_key(item)[0] for item in cited}
+    lines = "\n".join(
+        line for line, kind in non_claim_passages(text).items() if kind == KIND_CITATION
+    )
+    items = [item for item in evidence.get("items") or [] if isinstance(item, Mapping)]
+    names = [name for item in items if (name := str(item.get("file_name") or ""))]
+    found: set[str] = set()
+    # 長い名前から照合する（短い名前が、別の資料の名前の一部のことがある）。
+    for name in sorted(dict.fromkeys(names), key=len, reverse=True):
+        if name in lines:
+            lines = lines.replace(name, "")
+            found.add(name)
+    named = [{"file_name": name} for name in dict.fromkeys(names) if name in found - documents]
+    return [*cited, *named]
 
 
 def _without_frame_heading(text: str) -> str:
