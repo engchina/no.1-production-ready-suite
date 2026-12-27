@@ -113,6 +113,9 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     cleared = store.get(user)
     assert (cleared.text, cleared.read_at, cleared.collect_from) == ("", None, cleared_at)
     store.set_enabled(user, False, now)
+    # 権利を取った後に本人がオフにすると、読んだ版が合っていても保存しない。
+    version = store.get(user).version
+    assert not store.finish_update(user, "古い", read_at=now, expected_version=version, now=now)
     assert store.claim_update(user, now + timedelta(days=9)) is None
     store.delete(user)
     assert store.get(user) == AnswerStyle()

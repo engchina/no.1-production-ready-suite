@@ -480,8 +480,8 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
         assert condition in claim
     finish = cursor.calls[7][0]
     for condition in (
-        "WHERE ID = 1 AND ENABLED = 1",
-        "EDITED = 0",
+        "AND ENABLED = 1 AND EDITED = 0",  # 本人のスイッチ・本人が直した
+        "WHERE ID = 1 AND ENABLED = 1",  # 機能の設定
         "VERSION_NO = :expected_version",
     ):
         assert condition in finish
