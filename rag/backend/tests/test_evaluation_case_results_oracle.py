@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -17,6 +18,7 @@ from app.rag.evaluation_jobs import (
     EvaluationJobNotFoundError,
     EvaluationJobRecord,
     EvaluationJobService,
+    EvaluationJobViewer,
     OracleEvaluationJobStore,
 )
 from app.rag.request_context import (
@@ -150,8 +152,79 @@ async def test_stale_job_returns_saved_cases_as_partial_result(job_ids: list[str
     assert job.status == "FAILED"
     assert job.error_message == EVALUATION_JOB_STALE_MESSAGE
     assert job.partial_result is not None
+    # 進捗は 0 のまま。完了数は保存した結果の数にする（#7372）。
+    assert job.completed_cases == 2
     assert [case.case_id for case in job.partial_result.case_results] == ["row-2", "row-3"]
     assert isinstance(job.partial_result.case_results[0], EvaluationCaseResult)
+
+
+@pytest.mark.parametrize("ending", ["cancel", "finish"])
+async def test_closing_job_counts_a_case_being_saved(job_ids: list[str], ending: str) -> None:
+    """ケースの結果の保存が確定する前に終わらせても、その結果を完了数に入れる（#7372）。"""
+    store = OracleEvaluationJobStore()
+    job_id = await _create_job(store, job_ids)
+    assert await _save(store, job_id, case_index=0)
+
+    async def close() -> bool:
+        if ending == "cancel":
+            return await store.cancel(job_id, error_message="合成の取り消し")
+        return await store.finish(
+            job_id,
+            lease_owner=_LEASE,
+            status="FAILED",
+            result=None,
+            error_message="合成の失敗",
+            evaluation_run_id=None,
+        )
+
+    with _oracle_test_db._schema_connection() as connection:
+        cursor = connection.cursor()
+        # 結果の保存と同じ順（job の行の lock → 結果の INSERT）で、確定を待つ。
+        cursor.execute(
+            "SELECT job_id FROM rag_evaluation_jobs WHERE job_id = :id FOR UPDATE", {"id": job_id}
+        )
+        cursor.execute(
+            "INSERT INTO rag_evaluation_job_case_results "
+            "(job_id, pass_index, case_index, case_id, result_json) "
+            "VALUES (:id, 0, 1, 'row-3', JSON('{\"case_id\": \"row-3\"}'))",
+            {"id": job_id},
+        )
+        closing = asyncio.create_task(close())
+        try:
+            done, _pending = await asyncio.wait({closing}, timeout=2)
+            assert not done
+        finally:
+            connection.commit()
+            closed = await asyncio.wait_for(closing, timeout=20)
+        assert closed
+
+    record = await store.get(
+        job_id, viewer=EvaluationJobViewer(tenant_id_hash=_TENANT, user_id_hash=_OWNER)
+    )
+    assert record is not None
+    assert record.completed_cases == len(await store.list_case_results(job_id)) == 2
+
+
+async def test_saving_a_case_waits_for_the_job_being_closed(job_ids: list[str]) -> None:
+    """終わらせる処理が job の行を lock している間の保存は待ち、確定の後は書かない（#7372）。"""
+    store = OracleEvaluationJobStore()
+    job_id = await _create_job(store, job_ids)
+
+    with _oracle_test_db._schema_connection() as connection:
+        connection.cursor().execute(
+            "UPDATE rag_evaluation_jobs SET status = 'CANCELLED' WHERE job_id = :id",
+            {"id": job_id},
+        )
+        saving = asyncio.create_task(_save(store, job_id, case_index=0))
+        try:
+            done, _pending = await asyncio.wait({saving}, timeout=2)
+            assert not done
+        finally:
+            connection.commit()
+            saved = await asyncio.wait_for(saving, timeout=20)
+        assert not saved
+
+    assert await store.list_case_results(job_id) == []
 
 
 async def test_deleting_the_job_deletes_its_case_results(job_ids: list[str]) -> None:
