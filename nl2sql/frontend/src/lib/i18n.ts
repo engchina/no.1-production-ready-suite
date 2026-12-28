@@ -2164,7 +2164,7 @@ const nl2sqlJa = {
   "profiles.detail.loading": "プロファイル詳細を読み込んでいます",
   "profiles.schemaRefresh.action": "DB 構造を再取得",
   "profiles.schemaRefresh.done": "スキーマを更新しました（変更 {changed} 件、カタログ v{version}）。",
-  "profiles.schemaRefresh.error": "スキーマ更新に失敗しました。前回の catalog を表示しています。",
+  "profiles.schemaRefresh.error": "DB 構造の再取得に失敗しました。前回の catalog を表示しています。",
   "profiles.schemaRefresh.status.pending": "スキーマ更新: 待機中",
   "profiles.schemaRefresh.status.running": "スキーマ更新: 実行中",
   "profiles.schemaRefresh.status.done": "スキーマ更新: 完了",
