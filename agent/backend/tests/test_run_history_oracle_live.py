@@ -34,6 +34,13 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[OracleRunHistoryStore]:
         try:
             for statement in records.RUN_HISTORY_DDL:
                 cursor.execute(statement.replace(records.RUN_HISTORY_TABLE, table))
+            monkeypatch.setattr(
+                records,
+                "_merge_sql",
+                lambda *, known_only=False, build=records._merge_sql: build(
+                    known_only=known_only
+                ).replace("PLATFORM_RUN_HISTORY", table),
+            )
             monkeypatch.setattr(records, "RUN_HISTORY_TABLE", table)
             yield OracleRunHistoryStore(connect_platform_oracle)
         finally:
