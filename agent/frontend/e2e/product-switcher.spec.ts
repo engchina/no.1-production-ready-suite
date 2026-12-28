@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/mock-api";
+import { dbUser } from "./fixtures/auth";
 import { openSidebarNav } from "./fixtures/nav";
 
 // 製品の切り替え（#7351。D-7348）。ローカルの配信では製品ごとの port、配備では /agent/ などへ移る。
@@ -35,3 +36,22 @@ for (const viewport of [
     await expect(trigger).toBeFocused();
   });
 }
+
+test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出し、その製品へ移る（#7351）", async ({ page, mockApi }) => {
+  await page.goto("/settings/appearance");
+  const sidebar = await openSidebarNav(page);
+  const links = sidebar.locator("#sidebar-section-nav\\.section\\.use").or(sidebar.getByRole("navigation").getByRole("list").first()).getByRole("link");
+  await expect(links).toHaveText([
+    "チャット", "RAG 検索", "Wiki 検索", "Graph 検索", "個人用の資料", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "質問テンプレート", "実行履歴",
+  ]);
+  const target = async (name: string) => {
+    const url = new URL(await sidebar.getByRole("link", { name, exact: true }).evaluate((link) => (link as HTMLAnchorElement).href));
+    return `${url.port}${url.pathname}`;
+  };
+  expect(await target("Wiki 検索")).toBe("3000/wiki-search");
+  expect(await target("SELECT SQL を実行")).toBe("3001/direct-sql");
+
+  mockApi.state.auth.currentUser = dbUser({ permissions: ["menu.chat", "menu.search"] });
+  await page.goto("/chat");
+  await expect((await openSidebarNav(page)).getByRole("link")).toHaveText(["チャット", "RAG 検索", "質問テンプレート"]);
+});

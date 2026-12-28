@@ -229,18 +229,20 @@ export function Sidebar({
                     const displayLabel = item.sidebarLabel ?? item.label;
                     const ariaLabel =
                       collapsed || displayLabel !== fullLabel ? fullLabel : undefined;
+                    const rowProps = {
+                      className: navRowClass(collapsed, active),
+                      "aria-label": ariaLabel,
+                      title: collapsed ? undefined : fullLabel,
+                    };
+                    const row = <NavRowContent icon={Icon} label={displayLabel} collapsed={collapsed} active={active} />;
                     return (
                       <li key={item.href}>
                         <SidebarTooltip label={fullLabel} enabled={collapsed}>
-                          <Link
-                            to={item.href}
-                            className={navRowClass(collapsed, active)}
-                            aria-current={active ? "page" : undefined}
-                            aria-label={ariaLabel}
-                            title={collapsed ? undefined : fullLabel}
-                          >
-                            <NavRowContent icon={Icon} label={displayLabel} collapsed={collapsed} active={active} />
-                          </Link>
+                          {item.external ? (
+                            <a href={item.href} {...rowProps}>{row}</a>
+                          ) : (
+                            <Link to={item.href} {...rowProps} aria-current={active ? "page" : undefined}>{row}</Link>
+                          )}
                         </SidebarTooltip>
                       </li>
                     );

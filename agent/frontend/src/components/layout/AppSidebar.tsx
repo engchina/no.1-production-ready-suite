@@ -29,6 +29,7 @@ export function AppSidebar() {
   const collapsedSections = useUiStore((state) => state.collapsedSections);
   const setSectionCollapsed = useUiStore((state) => state.setSectionCollapsed);
 
+  const products = useMemo(() => productLinks("agent", import.meta.env.BASE_URL), []);
   const sections = useMemo<UiNavSection[]>(
     () =>
       visibleNavSections(hasPermission).map((section) => ({
@@ -37,13 +38,14 @@ export function AppSidebar() {
         collapsible: section.collapsible,
         defaultCollapsed: section.defaultCollapsed,
         items: section.items.map((item) => ({
-          href: item.href,
+          href: item.product ? `${products.find((product) => product.id === item.product)!.href}${item.href.slice(1)}` : item.href,
+          external: Boolean(item.product),
           label: t(item.labelKey),
           sidebarLabel: item.sidebarLabelKey ? t(item.sidebarLabelKey) : undefined,
           icon: item.icon,
         })),
       })),
-    [hasPermission]
+    [hasPermission, products]
   );
 
   const labels: SidebarLabels = {
@@ -75,7 +77,7 @@ export function AppSidebar() {
         line2: t("app.sidebarTitle.line2"),
         full: t("app.title"),
       }}
-      products={productLinks("agent", import.meta.env.BASE_URL)}
+      products={products}
       collapsed={collapsed}
       onToggleCollapsed={toggleSidebarCollapsed}
       collapsedSections={collapsedSections}
