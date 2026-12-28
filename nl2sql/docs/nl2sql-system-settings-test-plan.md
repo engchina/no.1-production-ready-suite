@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL システム設定 全機能テスト仕様・テストデータ"
-version: 1.2.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-07
+updated: 2026-12-28
 ---
 
 # NL2SQL システム設定 全機能テスト仕様・テストデータ
@@ -119,7 +119,7 @@ updated: 2026-12-07
 - `PATCH /api/settings/model`
 - `POST /api/settings/model/test`
 
-画面は「OCI Enterprise AI」（接続のタブ・Endpoint URL・Project OCID・API key）、「登録モデル」（モデルの一覧と既定のモデル）、「OCI Generative AI」（埋め込み・リランク）の 3 枚のカードで、カードごとに「保存」する。画面に無い項目（API path・VLM 入力方式・payload template・response path・timeout・retry）は保存済みの値をそのまま送る（MOD-007〜010 は API で確かめる）。
+画面は「OCI Enterprise AI」（接続のタブ・Endpoint URL・Project OCID・API key）、「登録モデル」（モデルの一覧と既定のモデル）、「OCI Generative AI」（埋め込み・リランク）の 3 枚のカードで、カードごとに「保存」する。画面に無い項目（API path・payload template・response path・timeout・retry）は保存済みの値をそのまま送る（MOD-008〜010 は API で確かめる）。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
@@ -129,7 +129,6 @@ updated: 2026-12-07
 | MOD-004 | API key clear | 「保存済み API key を削除する」をオンにして保存 | 保存後 `has_api_key` が false になり、「未設定」が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `api/model-settings-clear-api-key.patch.json` |
 | MOD-005 | モデル追加/削除 | 「登録モデル」の「追加」で行を足し、「モデルを削除」で確認する | 追加した行が保存 payload に含まれる。削除は「このモデルを削除しますか？」で確認し、「キャンセル」なら残り、「削除」で一覧から消える（保存するまで確定しない）（e2e: `nl2sql-system-settings.spec.ts`） | `model/model-settings.valid.json` |
 | MOD-006 | 既定のモデルの整合性（#499） | モデル ID の変更・削除、「画像入力に対応」の切替と、既定の画像対応モデル / 既定のテキストモデルの関係を見る | ID の変更には既定が追従する。既定に選んだモデルの削除・画像入力の対応のオフ・画像入力に対応したモデルがない状態は、保存前にフィールドのエラーで止まり、API も 422 で拒否する。既定のテキストモデルも必須で、未選択の保存は「既定のテキストモデルを選択してください。」で止まる（#566）（e2e: `nl2sql-system-settings.spec.ts`） | `model/model-settings.invalid-default-model.json` |
-| MOD-007 | VLM 入力モード | 画面には欄が無い。`PATCH /api/settings/model` で `enterprise_ai.vlm_input_mode` に `auto` / `files_api` / `inline_image` を送り、GET で確かめる。その後、画面の「登録モデル」で「保存」する | API の保存値が GET に反映される。画面の保存は保存済みの `vlm_input_mode` を変えずに送る（`auto` / `files_api` / `inline_image` 以外は 422） | `api/model-settings.patch.json` |
 | MOD-008 | JSON テンプレート検証 | 画面には欄が無い。不正な JSON template の payload を `PATCH /api/settings/model` に送る | 422 で保存されず、`payload template は JSON object で入力してください。` が返る | `model/model-settings.invalid-payload-template.json` |
 | MOD-009 | response path 検証 | 画面には欄が無い。`/` で始まらない response path の payload を `PATCH /api/settings/model` に送る | 422 で保存されず、`response path は / で始まる JSON Pointer で入力してください。` が返る | `model/model-settings.invalid-response-path.json` |
 | MOD-010 | timeout / retry 境界 | 画面には欄が無い。timeout 0 / 601、max_retries 6 の payload を `PATCH /api/settings/model` に送る | 422 のバリデーションエラーになる（timeout は 0 より大きく 600 以下、max_retries は 0〜5） | `model/model-settings.invalid-timeout-retries.json` |

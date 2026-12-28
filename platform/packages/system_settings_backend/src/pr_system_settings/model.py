@@ -151,7 +151,6 @@ MODEL_SETTINGS_SECRET_FREE_DOCUMENT_VERSION = 3
 MODEL_SETTINGS_FILE_MODE = 0o600
 MODEL_SETTINGS_DIRECTORY_MODE = 0o700
 
-EnterpriseAiVlmInputMode = Literal["auto", "files_api", "inline_image"]
 ModelSettingsSecretSource = Literal["environment", "legacy_json", "missing"]
 # 推論（思考）の量（#1425。Responses API の `reasoning.effort`）。選択肢は 4 つで、既定は low
 # （推論が出力の上限を使い切って未完了のときは、送り直しで 1 段下げる。#2023）。
@@ -401,7 +400,6 @@ class EnterpriseAiModelSettings(BaseModel):
     # `ENTERPRISE_AI_JUDGE_SAME_AS_ANSWER` = 回答を作ったモデル、それ以外は登録モデルの ID。
     default_judge_model_id: str = Field(default="", max_length=256)
     api_path: str = Field(default="/responses", max_length=512)
-    vlm_input_mode: EnterpriseAiVlmInputMode = "auto"
     text_payload_template: str = Field(default="", max_length=20000)
     vision_payload_template: str = Field(default="", max_length=20000)
     text_response_path: str = Field(default="", max_length=1024)
@@ -1389,7 +1387,6 @@ def model_payload(settings: Any) -> ModelSettingsPayload:
             default_vision_model_id=enterprise_ai_vision_model_id(settings),
             default_judge_model_id=_setting_text(settings, "oci_enterprise_ai_default_judge_model"),
             api_path=api_path or "/responses",
-            vlm_input_mode=settings.oci_enterprise_ai_vlm_input_mode,
             text_payload_template=settings.oci_enterprise_ai_llm_payload_template,
             vision_payload_template=settings.oci_enterprise_ai_vlm_payload_template,
             text_response_path=settings.oci_enterprise_ai_llm_response_path,
@@ -1430,7 +1427,6 @@ def apply_model_settings(settings: Any, payload: ModelSettingsPayload) -> None:
     settings.oci_enterprise_ai_default_judge_model = enterprise.default_judge_model_id
     settings.oci_enterprise_ai_llm_path = enterprise.api_path
     settings.oci_enterprise_ai_vlm_path = enterprise.api_path
-    settings.oci_enterprise_ai_vlm_input_mode = enterprise.vlm_input_mode
     settings.oci_enterprise_ai_llm_payload_template = enterprise.text_payload_template
     settings.oci_enterprise_ai_vlm_payload_template = enterprise.vision_payload_template
     settings.oci_enterprise_ai_llm_response_path = enterprise.text_response_path
@@ -1545,7 +1541,6 @@ class _PersistedEnterpriseAiSettings(BaseModel):
     # #499 より前の JSON の key（既定モデルが 1 つ）。読み込むときに上の 2 つへ移す。
     default_model_id: str | None = None
     api_path: str = "/responses"
-    vlm_input_mode: EnterpriseAiVlmInputMode = "auto"
     text_payload_template: str = ""
     vision_payload_template: str = ""
     text_response_path: str = ""
@@ -1553,13 +1548,8 @@ class _PersistedEnterpriseAiSettings(BaseModel):
     timeout_seconds: float = 600.0
     max_retries: int = 3
     # #1719 より前の `llm_max_output_tokens` / `vlm_max_output_tokens` と、廃止した `seed`
-    # （#3529）は、知らない key として読み捨てる（出力の上限は登録モデルごとの
-    # `max_output_tokens`）。
-
-    @field_validator("vlm_input_mode", mode="before")
-    @classmethod
-    def normalize_vlm_input_mode(cls, value: object) -> object:
-        return str(value).strip().casefold() or "auto"
+    # （#3529）・`vlm_input_mode`（#7338）は、知らない key として読み捨てる
+    # （出力の上限は登録モデルごとの `max_output_tokens`）。
 
     @field_validator(
         "default_text_model_id",
@@ -1994,7 +1984,6 @@ def _model_settings_document(payload: ModelSettingsPayload) -> dict[str, Any]:
             "default_vision_model_id": enterprise.default_vision_model_id,
             "default_judge_model_id": enterprise.default_judge_model_id,
             "api_path": enterprise.api_path,
-            "vlm_input_mode": enterprise.vlm_input_mode,
             "text_payload_template": enterprise.text_payload_template,
             "vision_payload_template": enterprise.vision_payload_template,
             "text_response_path": enterprise.text_response_path,

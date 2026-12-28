@@ -35,7 +35,6 @@ const baseline: ModelSettingsPayload = {
     default_text_model_id: "saved-llm",
     default_vision_model_id: "",
     api_path: "/custom",
-    vlm_input_mode: "files_api",
     text_payload_template: "",
     vision_payload_template: "",
     text_response_path: "/text",
@@ -80,7 +79,6 @@ describe("buildSectionSavePayload", () => {
     expect(connection.enterprise_ai.models).toEqual(baseline.enterprise_ai.models);
     expect(connection.generative_ai.rerank_model).toBe("rerank");
     expect(connection.enterprise_ai.api_path).toBe("/custom");
-    expect(connection.enterprise_ai.vlm_input_mode).toBe("files_api");
 
     const models = buildSectionSavePayload(baseline, draft, "enterprise_models");
     expect(models.enterprise_ai.connections[0]?.endpoint).toBe("https://saved.example");

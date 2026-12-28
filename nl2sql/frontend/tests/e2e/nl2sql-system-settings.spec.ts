@@ -103,7 +103,6 @@ function modelSettingsFixture(overrides: Record<string, unknown> = {}) {
         default_text_model_id: "enterprise-nl2sql-llm",
         default_vision_model_id: "enterprise-nl2sql-vlm",
         api_path: "/responses",
-        vlm_input_mode: "auto",
         text_payload_template: "",
         vision_payload_template: "",
         text_response_path: "",
@@ -1673,7 +1672,6 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
       enterprise_ai: {
         ...base.settings.enterprise_ai,
         api_path: "/custom-responses",
-        vlm_input_mode: "inline_image",
         timeout_seconds: 177,
         max_retries: 4,
         // 出力の上限は登録モデルごと（#1719）。画面の 1 つ目のモデルの値を保存で保つ。
@@ -1738,7 +1736,6 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   const connectionEnterprise = connectionRequest.enterprise_ai as Record<string, unknown>;
   expect(primaryConnection(connectionEnterprise).endpoint).toBe("https://changed.example.com");
   expect(connectionEnterprise.api_path).toBe("/custom-responses");
-  expect(connectionEnterprise.vlm_input_mode).toBe("inline_image");
   expect(connectionEnterprise.timeout_seconds).toBe(177);
   expect(connectionEnterprise.max_retries).toBe(4);
   expect(
@@ -1762,7 +1759,6 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   const modelsEnterprise = modelsRequest.enterprise_ai as Record<string, unknown>;
   expect(primaryConnection(modelsEnterprise).endpoint).toBe("https://changed.example.com");
   expect(modelsEnterprise.api_path).toBe("/custom-responses");
-  expect(modelsEnterprise.vlm_input_mode).toBe("inline_image");
   expect(modelsEnterprise.timeout_seconds).toBe(177);
   expect(modelsEnterprise.max_retries).toBe(4);
   expect(

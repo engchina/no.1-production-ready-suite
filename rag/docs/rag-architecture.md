@@ -1,10 +1,10 @@
 ---
 title: "RAG アーキテクチャ"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # RAG アーキテクチャ
@@ -44,8 +44,6 @@ updated: 2026-12-27
    - サイズまたは SHA-256 が一致しない場合は `ERROR` にし、409 で拒否する。
    - 解析の結果は `StructuredExtraction` で Pydantic 検証してから保存する。`raw_text` に加えて `elements`（`title` / `text` / `list` / `table` / `figure` / `header` / `footer` 等）を持ち、page number、bbox、section path、confidence、parser metadata を保存できる。
    - `elements` の無い抽出結果は `raw_text` から要素を推定し、`raw_text` の無い構造化結果は検索可能な element から本文を合成する。
-   - Vision の呼び出しで Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
-   - `python -m app.rag.enterprise_ai_probe` で LLM/VLM endpoint の request preview と実 response parsing を Oracle / Object Storage から切り離して確認できる。probe 出力には raw prompt、context、OCR 本文、回答本文を含めず、payload shape と parse summary だけを残す。
    - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「エクスポート」タブで Markdown / HTML / JSON とチャンクの JSON をダウンロード・コピーできる（`download=true` で添付として返す。内容の確認は「本文」「要素」「チャンク」「要約」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。保存済みの抽出結果から作り、再解析や外部の LLM / vector DB の呼び出しは行わない。
    - 実行中の文書（`PREPROCESSING` / `INGESTING` / `CHUNKING` / `INDEXING`）と、同じレシピに待機中・実行中の job がある文書への投入は 409 にする。
    - `INDEXED` の文書は、`force` なしなら job を `already_indexed` の SKIPPED にする。`force=true` は `INDEXED` の再取込に使える。再取込の間、検索に出している版（chunk・索引・抽出結果）は新しい版へ切り替わるまで残す（#4115）。
@@ -123,7 +121,6 @@ updated: 2026-12-27
    - LLM は「モデル設定」に登録したモデル（既定の接続は **OCI Enterprise AI**。OpenAI 互換・Anthropic Claude の接続は登録モデルごとの任意。[tech-stack.md](../../docs/agents/tech-stack.md)）。回答フローが、文脈の補完で復元した根拠の文脈を回答生成のプロンプト（取込・検索・回答設定 > 回答プロンプト。`rag_answer_prompts`）で渡して回答を生成する。
    - チャットでは、毎回の発話で LLM を 1 回呼び（会話の最初の発話も含む）、会話履歴から質問を単独で意味が通る形に書き換え、検索の要らない発話（挨拶・雑談）かを分けてから回答する（`RAG_HISTORY_REWRITE_ENABLED`）。書き換えた質問も安全チェックを通す。挨拶・雑談は検索を飛ばし、根拠なしの短い応答にする（引用なし。分からないときは検索する。#4787）。
    - Enterprise AI gateway の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` で JSON object template を設定する。
-   - LLM 契約は `python -m app.rag.enterprise_ai_probe --surface llm` で個別に検証できる。回答本文は probe artifact に保存せず、parse 成功と文字数だけを確認する。
    - 生成後に回答側の安全チェック（3 製品共通の `GuardrailPolicy.validate_answer`。有害な内容の判定と個人情報の伏せ字。工程 `answer_guardrail`）を通し、止めた・伏せた結果を `guardrail_warnings` に返す。回答と根拠の語の重なりでは警告しない（引用の実在と形式の検査は回答フローの中で行う。#4714）。
    - `/api/search`・`/api/search/stream`・チャットの送信は、回答を LLM で生成するため `RAG_ANSWER_TIMEOUT_SECONDS`（既定・最大 1200 秒。#1425・#5280・#5862）で pipeline 実行時間を制限する（#375。品質評価の 1 ケースも同じ上限で打ち切る。#383）。通常検索は timeout 時に 504 を返す。SSE は stream 開始後に timeout した場合、HTTP status は維持して `error` event（`message` に時間切れになった工程と再試行の案内、`stage` に工程名）を返し、どちらも計測の構造化ログ `rag_search_audit` に `error_stage=timeout` を残す。
    - 進捗の stage は `history_rewrite`（会話履歴による質問の書き換え）・`answer`（回答フロー）と、その中の入れ子の工程 `answer_step:<工程名>`（「文書検索」「Rerank」「文脈の補完」など）、検索だけの経路の `retrieval` を通知する（#375 / #593）。この知らせは時間切れの工程・MCP の進み具合に使い、画面の処理の経過は工程の span（下の処理の経過）で出す（#3226）。

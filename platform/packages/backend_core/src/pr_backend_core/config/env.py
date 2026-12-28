@@ -93,7 +93,6 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "oci_enterprise_ai_default_judge_model",
         "oci_enterprise_ai_llm_path",
         "oci_enterprise_ai_vlm_path",
-        "oci_enterprise_ai_vlm_input_mode",
         "oci_enterprise_ai_llm_payload_template",
         "oci_enterprise_ai_vlm_payload_template",
         "oci_enterprise_ai_llm_response_path",

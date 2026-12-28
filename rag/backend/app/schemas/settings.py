@@ -20,7 +20,6 @@ from pr_system_settings.model import (
     EnterpriseAiModelEntrySettings as EnterpriseAiModelEntrySettings,
 )
 from pr_system_settings.model import EnterpriseAiModelSettings as EnterpriseAiModelSettings
-from pr_system_settings.model import EnterpriseAiVlmInputMode as EnterpriseAiVlmInputMode
 from pr_system_settings.model import GenerativeAiModelSettings as GenerativeAiModelSettings
 from pr_system_settings.model import ModelSettingsData as ModelSettingsData
 from pr_system_settings.model import ModelSettingsPayload as ModelSettingsPayload

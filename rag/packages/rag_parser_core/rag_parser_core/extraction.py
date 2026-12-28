@@ -717,11 +717,6 @@ def _is_bbox_sequence(value: object) -> TypeGuard[Sequence[object]]:
     return isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray)
 
 
-def _is_number(value: object) -> TypeGuard[int | float]:
-    """bool を除外した数値判定。"""
-    return isinstance(value, int | float) and not isinstance(value, bool)
-
-
 def _number(value: object) -> float | None:
     """bbox 用の数値へ変換できなければ None を返す。"""
     if isinstance(value, str):
