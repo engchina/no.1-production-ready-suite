@@ -1,3 +1,4 @@
+import { mockAgentChat } from "../../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
 import { mockQuestionTemplates } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 import { inspectButtonContract } from "../../../../platform/packages/ui/e2e/button-contract";
@@ -159,9 +160,14 @@ interface Screen {
   act?: (page: Page) => Promise<void>;
 }
 
+/** Agent のチャット（会話はまだ無い。#7352）。 */
+async function mockEmptyAgentChat(page: Page) {
+  await mockAgentChat(page);
+}
+
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
-  { path: "/previous-chat" },
+  { path: "/chat", setup: mockEmptyAgentChat },
   { path: "/query" },
   { path: "/direct-sql" },
   { path: "/sql-to-question" },
@@ -215,6 +221,7 @@ const SCREENS: Screen[] = [
  * SCREENS と同じく axe と通知の置き場所を確かめ、「ナビの全項目」の比較には含めない。
  */
 const NON_NAV_SCREENS: Screen[] = [
+  { path: "/previous-chat" },
   { path: "/account" },
   { path: "/account?tab=password" },
   // 実行履歴の詳細（一覧の行から開く。PageHeader に「最新情報を取得」と戻る操作を持つ）。
