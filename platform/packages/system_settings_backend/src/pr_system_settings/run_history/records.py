@@ -246,7 +246,7 @@ _UPDATED = [column for column in _COLUMNS if column not in ("PRODUCT", "RUN_ID")
 def _merge_sql(*, known_only: bool = False) -> str:
     # 切り替えより前の実行を入れない（この表の最初の行より前の実行は、行があるときだけ上書きする）。
     insert_only_after_first_row = (
-        f" WHERE :started_at >= (SELECT MIN(STARTED_AT) FROM {RUN_HISTORY_TABLE})"
+        " WHERE :started_at >= (SELECT MIN(STARTED_AT) FROM PLATFORM_RUN_HISTORY)"
         if known_only
         else ""
     )

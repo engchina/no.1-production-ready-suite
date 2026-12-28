@@ -58,7 +58,9 @@ def test_a_failed_write_is_retried_until_the_last_state_is_saved(
         outage.setattr(shared, "upsert", unavailable)
         for run in runs:
             repository.complete_builtin_run(run.id, "回答")
-        repository.delete_thread(runs[0].thread_id, user_uuid=ALICE)
+        thread_id = runs[0].thread_id
+        assert thread_id is not None
+        repository.delete_thread(thread_id, user_uuid=ALICE)
         assert not run_facts_store.flush(0.05)
     assert {row.status for row in _rows(shared, admin=True)} == {"succeeded"}
     assert {row.run_id for row in _rows(shared, ALICE, admin=False)} == {run.id for run in runs[1:]}

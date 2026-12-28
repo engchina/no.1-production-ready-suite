@@ -214,7 +214,7 @@ for (const viewport of VIEWPORTS) {
       // 白い箱（`Card`）の中の空の表示は、枠も面も持たない（箱を二重にしない。#6251）。
       await expect(page.locator("[data-empty-state]")).toHaveCSS("border-top-width", "0px");
       expect(await findEmptyStatesOffSurface(page)).toEqual([]);
-      await page.getByRole("button", { name: "絞り込みをクリア" }).click();
+      await page.locator("[data-empty-state]").getByRole("button", { name: "条件をクリア" }).click();
       await expect(table.getByTestId("run-row-run-done")).toBeVisible();
       await withListFilters(toolbar, async (scope) => {
         await expect(scope.getByTestId("run-list-toolbar-status")).toHaveAttribute("data-value", "all");

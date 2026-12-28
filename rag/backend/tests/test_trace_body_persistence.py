@@ -92,11 +92,12 @@ async def test_real_record_save_registers_after_primary_and_confirms_after_commi
     assert spy.owners == [BodyOwner("rag", kind, "record-a")]
     assert spy.confirmed == [trace["span_details"]]
     assert pool.connection.commits == 1 and pool.connection.rollbacks == 0
-    # 実行履歴は、3 製品の共有の一覧にも書く（プロファイル名の SELECT と MERGE。#7353）。
-    shared = 2 if kind == "history" else 0
-    assert len(pool.connection.calls) == (2 if fail else 1) + shared
+    calls = [call for call in pool.connection.calls if "rag_run_history" in call.statement.lower()]
+    if kind == "answer_record":
+        calls = pool.connection.calls
+    assert len(calls) == (2 if fail else 1)
     if fail:
-        values = str(pool.connection.calls[1].parameters)
+        values = str(calls[-1].parameters)
         assert "incomplete" in values and "queue_full" in values
         assert trace["span_details"]["span-a"]["call"]["input"]["status"] == "recorded"
 

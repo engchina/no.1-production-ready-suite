@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
+import { Search } from "lucide-react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { Sidebar } from "../src/components/app-shell/Sidebar";
+import { Sidebar, type SidebarProps } from "../src/components/app-shell/Sidebar";
 import { productLinks } from "../src/navigation/products";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,11 +15,11 @@ let root: Root;
 const trigger = () => document.querySelector<HTMLElement>('[data-testid="sidebar-product"]')!;
 const items = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 
-function render(collapsed = false) {
+function render(collapsed = false, sections: SidebarProps["sections"] = []) {
   act(() =>
     root.render(
       <Sidebar
-        sections={[]}
+        sections={sections}
         currentPath="/chat"
         title={{ line1: "Production Ready", line2: "RAG", full: "Production Ready RAG" }}
         products={productLinks("rag", "/rag/")}
@@ -26,7 +27,8 @@ function render(collapsed = false) {
         onToggleCollapsed={() => undefined}
         collapsedSections={{}}
         onSetSectionCollapsed={() => undefined}
-        linkComponent={({ to, children }) => <a href={to}>{children}</a>}
+        // 配備の router と同じく、製品の基点を前に付ける。
+        linkComponent={({ to, children }) => <a href={`/rag${to}`}>{children}</a>}
         labels={{ aria: "ナビ", expand: "展開", collapse: "折りたたむ", sectionContainsActive: "", sectionToggleExpand: String, sectionToggleCollapse: String }}
       />
     )
@@ -52,6 +54,20 @@ describe("製品の切り替え（#7351）", () => {
       "http://127.0.0.1:3000/",
       "http://127.0.0.1:3001/",
     ]);
+  });
+
+  it("ほかの製品の項目には、今の製品の基点を付けない（付けると配備で今の製品の中の知らない URL になる）", () => {
+    render(false, [
+      {
+        key: "use",
+        title: "AI 活用",
+        items: [
+          { href: "/search", label: "RAG 検索", icon: Search },
+          { href: "/nl2sql/direct-sql", label: "SELECT SQL を実行", icon: Search, external: true },
+        ],
+      },
+    ]);
+    expect(Array.from(document.querySelectorAll("nav a"), (link) => link.getAttribute("href"))).toEqual(["/rag/search", "/nl2sql/direct-sql"]);
   });
 
   it("製品名のボタンから 3 製品のリンクを Agent → RAG → NL2SQL の順に出し、今の製品に印を付ける", () => {
