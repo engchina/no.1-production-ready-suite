@@ -817,8 +817,6 @@ function OperationProgress({ state, text }: { state: SystemTableOperationState; 
       startedAt={state.started_at}
       placement="action"
       activityIcon="none"
-      // 作成・更新は数分かかることがあり、遅延の案内は出さない（経過時間だけを出す）。
-      showSlowMessage={false}
       testId="system-tables-operation-progress"
     />
   );

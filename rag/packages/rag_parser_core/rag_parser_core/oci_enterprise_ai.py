@@ -3,7 +3,7 @@
 ⚠️ 重要: LLM / VLM は **OCI Enterprise AI** を使う。
 OCI Generative AI の chat 推論 API は使わない（docs/agents/tech-stack.md 参照）。
 
-backend `Settings` には依存せず、`OciEnterpriseAiConfig`(env からも構築可能)で駆動する。
+backend `Settings` には依存せず、`OciEnterpriseAiConfig` で駆動する。
 backend は `app.clients.oci_enterprise_ai` の Settings→config adapter / re-export shim 経由で
 従来の import パスを維持する。
 """
@@ -16,7 +16,6 @@ import contextlib
 import dataclasses
 import json
 import logging
-import os
 import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -35,18 +34,12 @@ from pr_backend_core.llm_request_params_httpx import AsyncParameterDroppingClien
 from pr_backend_core.observability.genai import genai_usage_attributes
 from pr_backend_core.prompt_steps import continue_prompt_steps
 from pr_backend_core.response_schema import with_schema_field_guide
-from pydantic import ValidationError
 
-from rag_parser_core.extraction import StructuredExtraction
 from rag_parser_core.model_api import MODEL_API_RESPONSES, uses_anthropic_messages
-from rag_parser_core.text_encoding import detect_text_match
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_LLM_PATH = "/responses"
-DEFAULT_VLM_PATH = "/responses"
-
-
 # 1 回の呼び出しの出力の上限の既定(#1719。platform の
 # DEFAULT_ENTERPRISE_AI_MAX_OUTPUT_TOKENS と同じ)。出力の上限はモデルごとの値で、backend が
 # platform の `enterprise_ai_output_token_budget` で決めて渡す。
@@ -55,9 +48,9 @@ DEFAULT_MAX_OUTPUT_TOKENS = 32768
 
 @dataclass(frozen=True)
 class OciEnterpriseAiConfig:
-    """OCI Enterprise AI(LLM/VLM)呼び出しの非機密設定。Settings / env から構築できる。
+    """OCI Enterprise AI(LLM/VLM)呼び出しの設定。
 
-    モデル ID は呼び出し側(backend は model catalog 解決、microservice は env)で解決済みの
+    モデル ID は呼び出し側(backend の model catalog)で解決済みの
     値を `vision_model_id` / `default_model_id` として渡す。
 
     接続(endpoint / API key / project)はモデルごとに選ぶ(#533)。`oci_enterprise_ai_*` は
@@ -101,8 +94,6 @@ class OciEnterpriseAiConfig:
     oci_enterprise_ai_llm_response_path: str = ""
     oci_enterprise_ai_vlm_response_path: str = ""
     oci_enterprise_ai_llm_payload_template: str = ""
-    oci_enterprise_ai_vlm_payload_template: str = ""
-    oci_enterprise_ai_vlm_input_mode: str = "files_api"
     oci_enterprise_ai_timeout_seconds: float = 600.0
     oci_enterprise_ai_max_retries: int = 3
     text_max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
@@ -135,99 +126,9 @@ class OciEnterpriseAiConfig:
         """この接続を Messages API で呼ぶか(クォータナリ接続。#5546)。"""
         return uses_anthropic_messages(self.oci_enterprise_ai_model_api)
 
-    @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> OciEnterpriseAiConfig:
-        """環境変数(backend と同じ共通設定の PLATFORM_OCI_ENTERPRISE_AI_* キー。#211)から構築する。
-
-        microservice は VLM 抽出のみを行うため、vision_model_id は
-        `PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL`、default_model_id は
-        `PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL`(無ければ既定の Vision モデル)で
-        解決する(#499。backend と同じ規則)。
-        接続(`PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT` / `_API_KEY` / `_PROJECT_OCID`)は、backend が
-        サービス実行用の env に「既定の Vision モデルの接続」を書く(#533。
-        `app.services.control.service_runtime_env`)。
-        推論の量(#1425)は `PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT` /
-        `PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT`(同じく backend が書く)。
-        出力の上限(#1719)は `PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS` /
-        `PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS`(同じく backend がモデルごとの
-        値を書く。無ければ 32768)。
-        """
-        src = os.environ if env is None else env
-
-        def _get(name: str, default: str = "") -> str:
-            return str(src.get(name, default) or default)
-
-        vision_model_id = _get("PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL")
-        return cls(
-            oci_enterprise_ai_endpoint=_get("PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"),
-            oci_enterprise_ai_api_key=_get("PLATFORM_OCI_ENTERPRISE_AI_API_KEY"),
-            oci_enterprise_ai_project_ocid=_get("PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID"),
-            oci_compartment_id=_get("PLATFORM_OCI_COMPARTMENT_ID"),
-            vision_model_id=vision_model_id,
-            default_model_id=_get("PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL")
-            or vision_model_id,
-            oci_enterprise_ai_llm_path=_get("PLATFORM_OCI_ENTERPRISE_AI_LLM_PATH", "/responses"),
-            oci_enterprise_ai_vlm_path=_get("PLATFORM_OCI_ENTERPRISE_AI_VLM_PATH", "/responses"),
-            oci_enterprise_ai_llm_response_path=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_LLM_RESPONSE_PATH"
-            ),
-            oci_enterprise_ai_vlm_response_path=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VLM_RESPONSE_PATH"
-            ),
-            oci_enterprise_ai_llm_payload_template=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE"
-            ),
-            oci_enterprise_ai_vlm_payload_template=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE"
-            ),
-            oci_enterprise_ai_vlm_input_mode=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VLM_INPUT_MODE", "files_api"
-            ),
-            oci_enterprise_ai_timeout_seconds=_float(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_TIMEOUT_SECONDS"), 600.0
-            ),
-            oci_enterprise_ai_max_retries=_int(_get("PLATFORM_OCI_ENTERPRISE_AI_MAX_RETRIES"), 3),
-            text_max_output_tokens=_int(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS"),
-                DEFAULT_MAX_OUTPUT_TOKENS,
-            ),
-            vision_max_output_tokens=_int(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS"),
-                DEFAULT_MAX_OUTPUT_TOKENS,
-            ),
-            text_reasoning_effort=_get("PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT").strip(),
-            vision_reasoning_effort=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT"
-            ).strip(),
-        )
-
 
 DEFAULT_MIME_TYPE = "application/octet-stream"
 JSON_HEADERS = {"accept": "application/json", "content-type": "application/json"}
-IMAGE_MIME_TYPES = frozenset({"image/gif", "image/jpeg", "image/jpg", "image/png", "image/webp"})
-# 既にテキストの文書は OCR(VLM)不要。バイト列を直接本文として扱う。
-TEXT_MIME_TYPES = frozenset(
-    {
-        "text/plain",
-        "text/markdown",
-        "text/csv",
-        "text/tab-separated-values",
-    }
-)
-# 日本語テキストでよく使われる encoding を順に試す。
-# UTF-8(BOM 付き含む)を最優先で試す。それ以外は charset 検出に委ねる。
-TEXT_DECODE_ENCODINGS = ("utf-8-sig", "utf-8")
-FILE_EXTENSION_BY_MIME_TYPE = {
-    "application/pdf": ".pdf",
-    "image/gif": ".gif",
-    "image/jpeg": ".jpg",
-    "image/jpg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp",
-    "text/csv": ".csv",
-    "text/markdown": ".md",
-    "text/plain": ".txt",
-}
 TEMPLATE_TOKEN_RE = re.compile(r"\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.IGNORECASE | re.DOTALL)
 # 推論(思考)の部分の type(#1423)。Responses の `output` の item(`type=reasoning`)と、content の
@@ -259,31 +160,6 @@ ENTERPRISE_AI_ENVELOPE_KEYS = (
     "outputs",
     "result",
 )
-STRUCTURED_EXTRACTION_INSTRUCTIONS = (
-    "## Step 1: 文書から本文を読み取る\n"
-    "- 文書を日本語優先で OCR し、raw_text に読み順の本文全体を入れてください。\n"
-    "- ページ境界が分かる場合は raw_text に「--- page N ---」形式の行を入れてください。\n\n"
-    "## Step 2: ページと要素の構造を記録する\n"
-    "- elements はページ順・読み順の block として返し、検索・引用に必要な"
-    "見出し、本文、表、図、図キャプション、数式、コードを含めてください。"
-    "\n- 各 element には可能な範囲で element_id、content_kind、page_number、section_path、"
-    "confidence を付与してください。"
-    "\n- bbox が分かる場合は [x1,y1,x2,y2] 形式で、ページ内の正規化座標(0-1)または"
-    "パーセント座標(0-100)として付与してください。"
-    "座標が不確かな場合は bbox を省略し、推測で作らないでください。"
-    "\n- pages、tables、assets が分かる場合は要約 metadata として返してください。"
-)
-STRUCTURED_EXTRACTION_JSON_CONTRACT = (
-    "## Step 1: 抽出結果を JSON で返す\n"
-    "- 出力は説明文なしの JSON object のみ返してください。\n"
-    "- 必須キー: raw_text。任意キー: document_type, confidence, warnings, elements, "
-    "pages, tables, assets。"
-    "\n- confidence は 0.0 から 1.0 の数値、warnings は文字列配列、"
-    "elements は kind, text, order, element_id, parent_id, content_kind, page_number, "
-    "bbox, section_path, confidence を持つ object 配列です。"
-    "\n- elements.kind は title, text, list, table, table_caption, figure, figure_caption, "
-    "header, footer, equation, code, other のいずれかにしてください。"
-)
 
 
 class EnterpriseAiHttpTransport(Protocol):
@@ -298,38 +174,6 @@ class EnterpriseAiHttpTransport(Protocol):
         timeout: float,
     ) -> Mapping[str, Any]:
         """JSON payload を送信し、JSON object response を返す。"""
-
-    def stream_json(
-        self,
-        url: str,
-        payload: Mapping[str, Any],
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> AsyncIterator[str]:
-        """JSON payload を送信し、SSE/line stream を返す。"""
-
-    async def upload_file(
-        self,
-        url: str,
-        file_name: str,
-        content: bytes,
-        *,
-        mime_type: str,
-        purpose: str,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        """Files API へ multipart file を送信し、JSON object response を返す。"""
-
-    async def delete(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        """Enterprise AI endpoint の resource を削除し、JSON object response を返す。"""
 
 
 class EnterpriseAiTimeoutError(TimeoutError):
@@ -375,21 +219,6 @@ class EnterpriseAiUnsupportedInputError(ValueError):
         super().__init__(message)
 
 
-@dataclass(frozen=True)
-class EnterpriseAiRequestPreview:
-    """Enterprise AI request の非機密プレビュー。"""
-
-    surface: str
-    url: str
-    template_used: bool
-    timeout_seconds: float
-    max_retries: int
-    response_path_set: bool
-    payload_keys: list[str]
-    payload_shape: dict[str, object]
-    payload_json_bytes: int
-
-
 class OciEnterpriseAiClient:
     """OCI Enterprise AI による LLM / VLM 推論クライアント。"""
 
@@ -406,44 +235,6 @@ class OciEnterpriseAiClient:
             self._http_transport
             if http_transport is not None or self._vision_config is config
             else _DefaultEnterpriseAiTransport(self._vision_config)
-        )
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = DEFAULT_MIME_TYPE,
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        """VLM で画像から構造化データを抽出する（OCR）。
-
-        既にテキストの文書（text/plain 等）は OCR せず、バイト列を直接デコードして
-        構造化抽出にする。VLM へ送ると無駄な推論・タイムアウトの原因になるため。
-        """
-        if _normalized_mime_type(mime_type) in TEXT_MIME_TYPES:
-            return _extract_from_plain_text(image_bytes)
-        return await self._extract_with_enterprise_ai(
-            image_bytes,
-            prompt,
-            mime_type=mime_type,
-            parser_profile=parser_profile,
-        )
-
-    async def extract_with_vlm_endpoint(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = DEFAULT_MIME_TYPE,
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        """VLM endpoint 契約確認用に text/plain 最適化を通さず抽出する。"""
-        return await self._extract_with_enterprise_ai(
-            image_bytes,
-            prompt,
-            mime_type=mime_type,
-            parser_profile=parser_profile,
         )
 
     async def generate(
@@ -499,37 +290,24 @@ class OciEnterpriseAiClient:
         *,
         mime_type: str = DEFAULT_MIME_TYPE,
     ) -> str:
-        """Vision smoke test 用に OpenAI Responses 形式で画像から text を生成する。"""
-        uploaded_file_id = ""
-        # 設定画面の接続確認や asset 要約は小さな画像を直接渡す軽量 probe。
-        # Files API 設定時でも画像は NL2SQL direct client と同じ inline data URL を使い、
-        # file_id 入力非対応の provider/gateway で不要な 500 を避ける。
+        """OpenAI Responses 形式で画像 1 枚から text を生成する(画像は inline data URL で渡す)。"""
         config = self._vision_config
-        if _normalized_mime_type(mime_type) not in IMAGE_MIME_TYPES and _should_upload_vlm_input(
-            config, mime_type=mime_type
-        ):
-            uploaded_file_id = await self._upload_vlm_input_file(image_bytes, mime_type=mime_type)
-        try:
-            payload = await asyncio.to_thread(
-                _build_vision_text_payload,
-                config,
-                image_bytes,
-                prompt,
-                mime_type=mime_type,
-                file_id=uploaded_file_id,
-            )
-            response = await self._post_enterprise_ai(
-                config.oci_enterprise_ai_vlm_path,
-                payload,
-                vision=True,
-            )
-            return _parse_generated_text(
-                response,
-                response_path=config.oci_enterprise_ai_vlm_response_path,
-            )
-        finally:
-            if uploaded_file_id:
-                await self._delete_uploaded_file(uploaded_file_id)
+        payload = await asyncio.to_thread(
+            _build_vision_text_payload,
+            config,
+            image_bytes,
+            prompt,
+            mime_type=mime_type,
+        )
+        response = await self._post_enterprise_ai(
+            config.oci_enterprise_ai_vlm_path,
+            payload,
+            vision=True,
+        )
+        return _parse_generated_text(
+            response,
+            response_path=config.oci_enterprise_ai_vlm_response_path,
+        )
 
     async def generate_from_images(
         self,
@@ -565,137 +343,6 @@ class OciEnterpriseAiClient:
             response,
             response_path=config.oci_enterprise_ai_vlm_response_path,
         )
-
-    def preview_llm_request(
-        self, prompt: str, context: str, *, system_prompt: str
-    ) -> EnterpriseAiRequestPreview:
-        """LLM endpoint request の非機密プレビューを返す。"""
-        payload = _build_llm_payload(self._config, prompt, context, system_prompt=system_prompt)
-        return _request_preview(
-            self._config,
-            surface="llm",
-            path=self._config.oci_enterprise_ai_llm_path,
-            payload=payload,
-            template_used=bool(self._config.oci_enterprise_ai_llm_payload_template.strip()),
-            response_path_set=bool(self._config.oci_enterprise_ai_llm_response_path.strip()),
-        )
-
-    def preview_vlm_request(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = DEFAULT_MIME_TYPE,
-    ) -> EnterpriseAiRequestPreview:
-        """VLM endpoint request の非機密プレビューを返す。"""
-        config = self._vision_config
-        file_id = "file_preview" if _should_upload_vlm_input(config, mime_type=mime_type) else ""
-        payload = _build_vlm_payload(
-            config,
-            image_bytes,
-            prompt,
-            mime_type=mime_type,
-            file_id=file_id,
-        )
-        return _request_preview(
-            config,
-            surface="vlm",
-            path=config.oci_enterprise_ai_vlm_path,
-            payload=payload,
-            template_used=bool(config.oci_enterprise_ai_vlm_payload_template.strip()),
-            response_path_set=bool(config.oci_enterprise_ai_vlm_response_path.strip()),
-        )
-
-    async def _extract_with_enterprise_ai(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str,
-        parser_profile: str,
-    ) -> dict[str, object]:
-        """OCI Enterprise AI VLM endpoint を呼び出し、構造化抽出を検証する。"""
-        uploaded_file_id = ""
-        config = self._vision_config
-        normalized_mime_type = _normalized_mime_type(mime_type)
-        if _vlm_input_mode(config) == "inline_image" and (
-            normalized_mime_type not in IMAGE_MIME_TYPES
-        ):
-            raise EnterpriseAiUnsupportedInputError(
-                "Enterprise AI VLM 入力方式が inline_image のため、"
-                "この MIME type は送信できません。"
-                "PDF や Office fallback を読む場合は、モデル設定の VLM 入力方式を Files API"
-                " に変更してください。"
-            )
-        if _should_upload_vlm_input(config, mime_type=mime_type):
-            uploaded_file_id = await self._upload_vlm_input_file(image_bytes, mime_type=mime_type)
-        try:
-            payload = await asyncio.to_thread(
-                _build_vlm_payload,
-                config,
-                image_bytes,
-                prompt,
-                mime_type=mime_type,
-                file_id=uploaded_file_id,
-                parser_profile=parser_profile,
-            )
-            try:
-                extraction = await self._post_enterprise_ai_with_schema_retry(
-                    config.oci_enterprise_ai_vlm_path,
-                    payload,
-                    response_path=config.oci_enterprise_ai_vlm_response_path,
-                )
-            except httpx.HTTPStatusError as exc:
-                _raise_for_unsupported_file_input(exc, model_id=config.vision_model_id)
-                raise
-            return extraction.to_document_payload()
-        finally:
-            if uploaded_file_id:
-                await self._delete_uploaded_file(uploaded_file_id)
-
-    async def _upload_vlm_input_file(
-        self,
-        image_bytes: bytes,
-        *,
-        mime_type: str,
-    ) -> str:
-        """OCI Files API へ VLM 入力をアップロードし、Responses 用 file_id を返す。"""
-        config = self._vision_config
-        endpoint = _require_value(
-            config.oci_enterprise_ai_endpoint,
-            "OCI Enterprise AI endpoint",
-        )
-        normalized_mime_type = _normalized_mime_type(mime_type)
-        timeout = config.oci_enterprise_ai_timeout_seconds
-        try:
-            response = await self._vision_http_transport.upload_file(
-                _join_endpoint_path(endpoint, "/files"),
-                _uploaded_file_name(normalized_mime_type),
-                image_bytes,
-                mime_type=normalized_mime_type,
-                purpose=_upload_file_purpose(normalized_mime_type),
-                headers=_enterprise_ai_headers(config, json_content_type=False),
-                timeout=timeout,
-            )
-        except httpx.TimeoutException as exc:
-            raise EnterpriseAiTimeoutError("OCI Enterprise AI Files API", timeout) from exc
-        return _uploaded_file_id(response)
-
-    async def _delete_uploaded_file(self, file_id: str) -> None:
-        """OCI Files API の一時ファイルを best-effort で削除する。"""
-        config = self._vision_config
-        endpoint = _require_value(
-            config.oci_enterprise_ai_endpoint,
-            "OCI Enterprise AI endpoint",
-        )
-        try:
-            await self._vision_http_transport.delete(
-                _join_endpoint_path(endpoint, f"/files/{file_id}"),
-                headers=_enterprise_ai_headers(config, json_content_type=False),
-                timeout=config.oci_enterprise_ai_timeout_seconds,
-            )
-        except Exception:
-            return
 
     async def _generate_with_enterprise_ai(
         self,
@@ -753,7 +400,6 @@ class OciEnterpriseAiClient:
         transport = self._vision_http_transport if vision else self._http_transport
         timeout = config.oci_enterprise_ai_timeout_seconds
         # テキストの入力は、テンプレート・schema・引数を含めて送信する形が決まってから測る。
-        # Vision の Files API で送った PDF の内容をファイル ID の文字数で計数しない。
         measurement: CompleteInputMeasurement | None = None
 
         def check_input(wire: Mapping[str, Any]) -> None:
@@ -823,29 +469,6 @@ class OciEnterpriseAiClient:
                     logger.info("llm_input_budget", extra={"event": "llm_input_budget", **fields})
                 else:
                     observe_input(fields)
-
-    async def _post_enterprise_ai_with_schema_retry(
-        self,
-        path: str,
-        payload: Mapping[str, Any],
-        *,
-        response_path: str,
-    ) -> StructuredExtraction:
-        """VLM 応答の schema 不整合は短い指数 backoff で再取得する。"""
-        attempts = self._vision_config.oci_enterprise_ai_max_retries + 1
-        last_error: EnterpriseAiValidationError | None = None
-        for attempt in range(attempts):
-            response = await self._post_enterprise_ai(path, payload, vision=True)
-            try:
-                return _parse_structured_extraction(response, response_path=response_path)
-            except EnterpriseAiValidationError as exc:
-                last_error = exc
-                if attempt + 1 >= attempts:
-                    raise
-                await asyncio.sleep(_retry_delay(attempt))
-        if last_error is not None:
-            raise last_error
-        raise RuntimeError("OCI Enterprise AI VLM response の検証に失敗しました。")
 
 
 async def _post_anthropic_messages(
@@ -969,82 +592,6 @@ class _DefaultEnterpriseAiTransport:
             )
             return _json_response_object(response)
 
-    async def stream_json(
-        self,
-        url: str,
-        payload: Mapping[str, Any],
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> AsyncIterator[str]:
-        async with (
-            self._client(timeout) as client,
-            _translated_openai_errors("OCI Enterprise AI endpoint"),
-        ):
-            stream = await client.post(
-                url,
-                cast_to=object,
-                body=dict(payload),
-                options={"headers": _sdk_request_headers(headers)},
-                stream=True,
-                stream_cls=openai.AsyncStream[object],
-            )
-            try:
-                async for event in stream:
-                    yield "data: " + json.dumps(event, ensure_ascii=False)
-            except openai.APIError as exc:
-                if isinstance(exc, openai.APIStatusError | openai.APIConnectionError):
-                    raise
-                # SSE 内の error event。既存の _raise_for_response_error 経路で扱わせる。
-                yield "data: " + json.dumps({"error": exc.body or str(exc)}, ensure_ascii=False)
-
-    async def upload_file(
-        self,
-        url: str,
-        file_name: str,
-        content: bytes,
-        *,
-        mime_type: str,
-        purpose: str,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        async with (
-            self._client(timeout) as client,
-            _translated_openai_errors("OCI Enterprise AI Files API"),
-        ):
-            response = await client.post(
-                url,
-                cast_to=httpx.Response,
-                body={"purpose": purpose},
-                files=[("file", (file_name, content, mime_type))],
-                options={
-                    "headers": {
-                        **_sdk_request_headers(headers),
-                        "Content-Type": "multipart/form-data",
-                    }
-                },
-            )
-            return _json_response_object(response)
-
-    async def delete(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        async with (
-            self._client(timeout) as client,
-            _translated_openai_errors("OCI Enterprise AI Files API"),
-        ):
-            response = await client.delete(
-                url,
-                cast_to=httpx.Response,
-                options={"headers": _sdk_request_headers(headers)},
-            )
-            return _json_response_object(response)
-
 
 @contextlib.asynccontextmanager
 async def _translated_openai_errors(label: str) -> AsyncIterator[None]:
@@ -1093,7 +640,7 @@ def _text_output_token_limit(config: OciEnterpriseAiConfig) -> int:
 
 
 def _vision_output_token_limit(config: OciEnterpriseAiConfig) -> int:
-    """Vision のモデルの呼び出し(OCR/構造化抽出・図の読み取り)の出力 token 上限(#1719)。"""
+    """Vision のモデルの呼び出し(図・画像の読み取り)の出力 token 上限(#1719)。"""
     return max(1, int(config.vision_max_output_tokens))
 
 
@@ -1106,240 +653,6 @@ def _with_call_options(payload: dict[str, Any], *, effort: str) -> dict[str, Any
     if normalized:
         payload["reasoning"] = {"effort": normalized}
     return payload
-
-
-def _vlm_structured_extraction_schema() -> dict[str, Any]:
-    """VLM に渡す token 節約版 StructuredExtraction schema。"""
-    bbox_schema: dict[str, Any] = {
-        "type": "array",
-        "items": {"type": "number", "minimum": 0, "maximum": 100},
-        "minItems": 4,
-        "maxItems": 4,
-    }
-    element_schema: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "kind": {
-                "type": "string",
-                "enum": [
-                    "title",
-                    "text",
-                    "list",
-                    "table",
-                    "table_caption",
-                    "figure",
-                    "figure_caption",
-                    "header",
-                    "footer",
-                    "equation",
-                    "code",
-                    "other",
-                ],
-            },
-            "text": {"type": "string", "maxLength": 4000},
-            "order": {"type": "integer", "minimum": 0},
-            "element_id": {"type": ["string", "null"], "maxLength": 128},
-            "parent_id": {"type": ["string", "null"], "maxLength": 128},
-            "content_kind": {
-                "type": ["string", "null"],
-                "enum": [
-                    "text",
-                    "list",
-                    "table",
-                    "figure",
-                    "equation",
-                    "code",
-                    "email",
-                    "slide",
-                    "sheet",
-                    None,
-                ],
-            },
-            "page_number": {"type": ["integer", "null"], "minimum": 1},
-            "bbox": {"anyOf": [bbox_schema, {"type": "null"}]},
-            "section_path": {
-                "type": "array",
-                "items": {"type": "string", "maxLength": 80},
-                "maxItems": 8,
-            },
-            "confidence": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
-        },
-        "required": ["kind", "text"],
-    }
-    page_schema: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "page_number": {"type": "integer", "minimum": 1},
-            "label": {"type": ["string", "null"], "maxLength": 128},
-            "width": {"type": ["number", "null"], "exclusiveMinimum": 0},
-            "height": {"type": ["number", "null"], "exclusiveMinimum": 0},
-            "rotation": {"type": ["integer", "null"]},
-            "element_ids": {
-                "type": "array",
-                "items": {"type": "string", "maxLength": 128},
-                "maxItems": 120,
-            },
-        },
-        "required": ["page_number"],
-    }
-    table_cell_schema: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "row": {"type": "integer", "minimum": 0},
-            "col": {"type": "integer", "minimum": 0},
-            "text": {"type": "string", "maxLength": 1000},
-            "row_span": {"type": "integer", "minimum": 1, "default": 1},
-            "col_span": {"type": "integer", "minimum": 1, "default": 1},
-            "bbox": {"anyOf": [bbox_schema, {"type": "null"}]},
-            "confidence": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
-        },
-        "required": ["row", "col", "text"],
-    }
-    table_schema: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "table_id": {"type": "string", "maxLength": 128},
-            "element_id": {"type": ["string", "null"], "maxLength": 128},
-            "page_number": {"type": ["integer", "null"], "minimum": 1},
-            "caption": {"type": ["string", "null"], "maxLength": 500},
-            "cells": {"type": "array", "items": table_cell_schema, "maxItems": 600},
-        },
-        "required": ["table_id"],
-    }
-    asset_schema: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "asset_id": {"type": "string", "maxLength": 128},
-            "kind": {
-                "type": "string",
-                "enum": ["figure", "image", "attachment", "chart"],
-            },
-            "page_number": {"type": ["integer", "null"], "minimum": 1},
-            "bbox": {"anyOf": [bbox_schema, {"type": "null"}]},
-            "alt_text": {"type": ["string", "null"], "maxLength": 1000},
-        },
-        "required": ["asset_id", "kind"],
-    }
-    return {
-        "title": "StructuredExtraction",
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "raw_text": {"type": "string"},
-            "document_type": {"type": "string", "default": "ドキュメント"},
-            "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0},
-            "warnings": {
-                "type": "array",
-                "items": {"type": "string", "maxLength": 200},
-                "maxItems": 20,
-            },
-            "elements": {"type": "array", "items": element_schema, "maxItems": 120},
-            "pages": {"type": "array", "items": page_schema, "maxItems": 400},
-            "tables": {"type": "array", "items": table_schema, "maxItems": 60},
-            "assets": {"type": "array", "items": asset_schema, "maxItems": 120},
-        },
-        "required": ["raw_text"],
-    }
-
-
-def _build_vlm_payload(
-    config: OciEnterpriseAiConfig,
-    image_bytes: bytes,
-    prompt: str,
-    *,
-    mime_type: str,
-    file_id: str = "",
-    parser_profile: str = "enterprise_ai_generic",
-) -> dict[str, Any]:
-    """VLM endpoint へ送る payload を標準形または template から作る。"""
-    model_id = config.vision_model_id
-    data_base64 = base64.b64encode(image_bytes).decode("ascii")
-    extraction_schema = _vlm_structured_extraction_schema()
-    response_format = {
-        "type": "json_schema",
-        "schema": extraction_schema,
-    }
-    values = {
-        "model": model_id,
-        "project": config.oci_enterprise_ai_project_ocid,
-        "project_ocid": config.oci_enterprise_ai_project_ocid,
-        "compartment_id": config.oci_compartment_id,
-        "task": "structured_document_extraction",
-        "language": "ja",
-        "parser_profile": parser_profile,
-        "prompt": prompt,
-        "structure_instructions": STRUCTURED_EXTRACTION_INSTRUCTIONS,
-        "mime_type": _normalized_mime_type(mime_type),
-        "data_base64": data_base64,
-        "file_id": file_id,
-        "max_output_tokens": _vision_output_token_limit(config),
-        "response_format": response_format,
-        "structured_extraction_schema": extraction_schema,
-        "structured_extraction_schema_json": json.dumps(
-            extraction_schema,
-            ensure_ascii=False,
-        ),
-    }
-    if config.oci_enterprise_ai_vlm_payload_template.strip():
-        _require_template_values(
-            config.oci_enterprise_ai_vlm_payload_template,
-            values,
-            "OCI Enterprise AI VLM payload template",
-        )
-        return _render_payload_template(
-            config.oci_enterprise_ai_vlm_payload_template,
-            values,
-            "OCI Enterprise AI VLM payload template",
-        )
-
-    _require_value(model_id, "OCI Enterprise AI Vision model")
-    text_format = {
-        "type": "json_schema",
-        "name": "structured_extraction",
-        "schema": extraction_schema,
-    }
-    use_text_format = _supports_responses_json_schema(model_id)
-    instructions = _structured_extraction_instructions(use_text_format=use_text_format)
-    user_prompt = _structured_extraction_prompt(prompt, use_text_format=use_text_format)
-    if file_id:
-        uploaded_file_content = _responses_uploaded_file_content(values["mime_type"], file_id)
-        if uploaded_file_content["type"] == "input_image":
-            content = [
-                {"type": "input_text", "text": user_prompt},
-                uploaded_file_content,
-            ]
-        else:
-            content = [
-                uploaded_file_content,
-                {"type": "input_text", "text": user_prompt},
-            ]
-    else:
-        content = [
-            {"type": "input_text", "text": user_prompt},
-            {
-                "type": "input_image",
-                "image_url": f"data:{values['mime_type']};base64,{data_base64}",
-            },
-        ]
-    payload: dict[str, Any] = {
-        "model": model_id,
-        "instructions": instructions,
-        "input": [
-            {
-                "role": "user",
-                "content": content,
-            }
-        ],
-        "max_output_tokens": _vision_output_token_limit(config),
-    }
-    if use_text_format:
-        payload["text"] = {"format": text_format}
-    return _with_call_options(payload, effort=config.vision_reasoning_effort)
 
 
 def _supports_responses_json_schema(model_id: str) -> bool:
@@ -1360,52 +673,25 @@ def _with_schema_contract(system_prompt: str, response_schema: Mapping[str, Any]
     return f"{system_prompt}\n\n{contract}" if system_prompt else contract
 
 
-def _structured_extraction_instructions(*, use_text_format: bool) -> str:
-    """VLM へ渡す構造化抽出 instructions を provider 互換にする。"""
-    if use_text_format:
-        return STRUCTURED_EXTRACTION_INSTRUCTIONS
-    contract = continue_prompt_steps(
-        STRUCTURED_EXTRACTION_INSTRUCTIONS, STRUCTURED_EXTRACTION_JSON_CONTRACT
-    )
-    return f"{STRUCTURED_EXTRACTION_INSTRUCTIONS}\n\n{contract}"
-
-
-def _structured_extraction_prompt(prompt: str, *, use_text_format: bool) -> str:
-    """JSON Schema を使わない provider 向けに prompt へ出力契約を補う。"""
-    cleaned = prompt.strip()
-    if use_text_format:
-        return cleaned
-    contract = continue_prompt_steps(cleaned, STRUCTURED_EXTRACTION_JSON_CONTRACT)
-    return "\n\n".join(part for part in (cleaned, contract) if part)
-
-
 def _build_vision_text_payload(
     config: OciEnterpriseAiConfig,
     image_bytes: bytes,
     prompt: str,
     *,
     mime_type: str,
-    file_id: str = "",
 ) -> dict[str, Any]:
     """Vision 接続確認用の最小 OpenAI Responses payload を作る。"""
     model_id = config.vision_model_id
     _require_value(model_id, "OCI Enterprise AI Vision model")
     normalized_mime_type = _normalized_mime_type(mime_type)
     data_base64 = base64.b64encode(image_bytes).decode("ascii")
-    if file_id:
-        file_content = _responses_uploaded_file_content(normalized_mime_type, file_id)
-        content = [
-            {"type": "input_text", "text": prompt},
-            file_content,
-        ]
-    else:
-        content = [
-            {"type": "input_text", "text": prompt},
-            {
-                "type": "input_image",
-                "image_url": f"data:{normalized_mime_type};base64,{data_base64}",
-            },
-        ]
+    content = [
+        {"type": "input_text", "text": prompt},
+        {
+            "type": "input_image",
+            "image_url": f"data:{normalized_mime_type};base64,{data_base64}",
+        },
+    ]
     return _with_call_options(
         {
             "model": model_id,
@@ -1635,90 +921,6 @@ def _normalized_mime_type(value: str) -> str:
     return cleaned or DEFAULT_MIME_TYPE
 
 
-def _vlm_input_mode(config: OciEnterpriseAiConfig) -> str:
-    """設定値を VLM 入力搬送方式として正規化する。"""
-    mode = str(getattr(config, "oci_enterprise_ai_vlm_input_mode", "files_api")).strip().casefold()
-    if mode == "auto":
-        return "files_api"
-    if mode in {"files_api", "inline_image"}:
-        return mode
-    return "files_api"
-
-
-def _should_upload_vlm_input(config: OciEnterpriseAiConfig, *, mime_type: str) -> bool:
-    """VLM 入力を Files API へアップロードするかを設定から決める。
-
-    Messages API の接続(#5546)は OCI の Files API を持たないので、画像を要求に入れて送る
-    (画像以外のファイルは送れず、`EnterpriseAiUnsupportedInputError` になる)。
-    """
-    if config.oci_enterprise_ai_vlm_payload_template.strip() or config.uses_anthropic_messages:
-        return False
-    mode = _vlm_input_mode(config)
-    if mode == "files_api":
-        return True
-    if mode == "inline_image":
-        return False
-    return _normalized_mime_type(mime_type) not in IMAGE_MIME_TYPES
-
-
-def _decode_text_bytes(data: bytes) -> str:
-    """テキスト文書のバイト列をデコードする。
-
-    UTF-8(BOM 付き含む)を最優先し、それ以外は charset 検出で日本語/中国語など
-    マルチバイト encoding を判定する(Shift_JIS / EUC-JP / GB18030 等に対応)。
-    固定候補だけを順に試すと、別 encoding のバイト列を cp932 等が例外を出さずに
-    誤デコードして文字化けするため、検出器(charset-normalizer)を用いる。
-    """
-    if not data:
-        return ""
-    for encoding in TEXT_DECODE_ENCODINGS:
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    match = detect_text_match(data)
-    if match is not None:
-        return str(match)
-    return data.decode("utf-8", errors="replace")
-
-
-def _extract_from_plain_text(data: bytes) -> dict[str, object]:
-    """テキスト文書を VLM を介さず直接 StructuredExtraction にする。"""
-    extraction = StructuredExtraction(
-        raw_text=_decode_text_bytes(data),
-        document_type="ドキュメント",
-        confidence=1.0,
-    )
-    return extraction.to_document_payload()
-
-
-def _upload_file_purpose(mime_type: str) -> str:
-    """Files API の purpose を MIME type から選ぶ。"""
-    return "vision" if mime_type in IMAGE_MIME_TYPES else "user_data"
-
-
-def _uploaded_file_name(mime_type: str) -> str:
-    """OCI Files API に渡す一時ファイル名を作る。"""
-    extension = FILE_EXTENSION_BY_MIME_TYPE.get(mime_type, ".bin")
-    return f"enterprise-ai-input{extension}"
-
-
-def _uploaded_file_id(response: Mapping[str, Any]) -> str:
-    """Files API response から file id を取り出す。"""
-    file_id = response.get("id")
-    if not isinstance(file_id, str) or not file_id.strip():
-        raise ValueError("OCI Enterprise AI Files API response に file id がありません。")
-    return file_id.strip()
-
-
-def _responses_uploaded_file_content(mime_type: object, file_id: str) -> dict[str, str]:
-    """OpenAI Responses content item をアップロード済み file 種別ごとに作る。"""
-    normalized_mime_type = _normalized_mime_type(str(mime_type))
-    if normalized_mime_type in IMAGE_MIME_TYPES:
-        return {"type": "input_image", "file_id": file_id}
-    return {"type": "input_file", "file_id": file_id}
-
-
 def _join_endpoint_path(endpoint: str, path: str) -> str:
     """base endpoint と path を安全に結合する。"""
     cleaned_path = path.strip() or DEFAULT_LLM_PATH
@@ -1727,13 +929,9 @@ def _join_endpoint_path(endpoint: str, path: str) -> str:
     return f"{endpoint.rstrip('/')}/{cleaned_path.lstrip('/')}"
 
 
-def _enterprise_ai_headers(
-    config: OciEnterpriseAiConfig,
-    *,
-    json_content_type: bool = True,
-) -> dict[str, str]:
+def _enterprise_ai_headers(config: OciEnterpriseAiConfig) -> dict[str, str]:
     """OCI OpenAI-compatible API の project/API key ヘッダーを付与する。"""
-    headers = dict(JSON_HEADERS if json_content_type else {"accept": "application/json"})
+    headers = dict(JSON_HEADERS)
     if project := config.oci_enterprise_ai_project_ocid.strip():
         headers["OpenAI-Project"] = project
     api_key = _require_value(config.oci_enterprise_ai_api_key, "OCI Enterprise AI API key")
@@ -1747,68 +945,6 @@ def _require_value(value: str, label: str) -> str:
     if not cleaned:
         raise ValueError(f"{label} が未設定です。")
     return cleaned
-
-
-def _request_preview(
-    config: OciEnterpriseAiConfig,
-    *,
-    surface: str,
-    path: str,
-    payload: Mapping[str, Any],
-    template_used: bool,
-    response_path_set: bool,
-) -> EnterpriseAiRequestPreview:
-    """Enterprise AI request の非機密プレビューを作る。"""
-    endpoint = _require_value(config.oci_enterprise_ai_endpoint, "OCI Enterprise AI endpoint")
-    payload_shape = _payload_shape(payload)
-    if not isinstance(payload_shape, dict):
-        payload_shape = {}
-    return EnterpriseAiRequestPreview(
-        surface=surface,
-        url=_join_endpoint_path(endpoint, path),
-        template_used=template_used,
-        timeout_seconds=config.oci_enterprise_ai_timeout_seconds,
-        max_retries=config.oci_enterprise_ai_max_retries,
-        response_path_set=response_path_set,
-        payload_keys=sorted(str(key) for key in payload),
-        payload_shape=payload_shape,
-        payload_json_bytes=len(
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ),
-    )
-
-
-def _payload_shape(value: object) -> object:
-    """payload 値を raw content なしの型・サイズ情報へ変換する。"""
-    if isinstance(value, Mapping):
-        return {str(key): _payload_shape(item) for key, item in value.items()}
-    if isinstance(value, list):
-        if not value:
-            return []
-        return [_payload_shape(value[0])]
-    if isinstance(value, str):
-        return f"str[{len(value)}]"
-    if isinstance(value, bool):
-        return "bool"
-    if isinstance(value, int):
-        return "int"
-    if isinstance(value, float):
-        return "float"
-    if value is None:
-        return "null"
-    return type(value).__name__
-
-
-def _retry_delay(attempt: int, *, response: httpx.Response | None = None) -> float:
-    """Retry-After を尊重しつつ短い指数バックオフ秒数を返す。"""
-    if response is not None:
-        retry_after = response.headers.get("retry-after")
-        if retry_after is not None:
-            try:
-                return float(min(30.0, max(0.0, float(retry_after))))
-            except ValueError:
-                pass
-    return float(min(8.0, 0.25 * (2**attempt)))
 
 
 def _json_response_object(response: httpx.Response) -> Mapping[str, Any]:
@@ -1838,92 +974,6 @@ def _raise_for_status_with_body(response: httpx.Response, label: str) -> None:
         raise
 
 
-_UNSUPPORTED_FILE_INPUT_MARKERS = (
-    "file content is currently unsupported",
-    "zdr customers",
-)
-
-
-def _raise_for_unsupported_file_input(
-    error: httpx.HTTPStatusError,
-    *,
-    model_id: str,
-) -> None:
-    """provider がファイル(PDF/画像)入力を拒否した 400 を actionable なエラーへ変換する。"""
-    if error.response.status_code != 400:
-        return
-    body = error.response.text.casefold()
-    if not any(marker in body for marker in _UNSUPPORTED_FILE_INPUT_MARKERS):
-        return
-    model_label = model_id.strip() or "選択中のモデル"
-    raise EnterpriseAiUnsupportedInputError(
-        f"選択中の VLM モデル「{model_label}」は、このアカウント設定(ZDR 等)では"
-        "ファイル(PDF/画像)入力に対応していません。設定 > モデルでファイル入力に対応した"
-        "別の VLM モデル(例: Gemini 系)を選択して再実行してください。"
-    ) from error
-
-
-def _parse_structured_extraction(
-    response: Mapping[str, Any],
-    *,
-    response_path: str = "",
-) -> StructuredExtraction:
-    """Enterprise AI VLM response から StructuredExtraction を取り出す。"""
-    candidate = _select_response_path(
-        response,
-        response_path,
-        "OCI Enterprise AI VLM response path",
-    )
-    _raise_for_response_error(candidate)
-    text = _extract_text_candidate(candidate)
-    if text:
-        candidate = _json_string_to_object(text)
-        return _validate_structured_extraction(candidate)
-    candidate = _unwrap_response_payload(candidate)
-    _raise_for_response_error(candidate)
-    if isinstance(candidate, str):
-        candidate = _json_string_to_object(candidate)
-    elif not isinstance(candidate, Mapping):
-        text = _extract_text_candidate(candidate)
-        if text:
-            candidate = _json_string_to_object(text)
-    if not isinstance(candidate, Mapping):
-        raise ValueError("OCI Enterprise AI VLM response に構造化抽出 object がありません。")
-    return _validate_structured_extraction(candidate)
-
-
-def _validate_structured_extraction(candidate: Mapping[str, Any]) -> StructuredExtraction:
-    """Pydantic の詳細を非機密・actionable な VLM 応答エラーへ変換する。"""
-    try:
-        return StructuredExtraction.model_validate(dict(candidate))
-    except ValidationError as exc:
-        raise EnterpriseAiValidationError(_validation_error_message(exc)) from exc
-
-
-def _validation_error_message(error: ValidationError) -> str:
-    """StructuredExtraction の validation error を短く原因追跡できる文言へする。"""
-    details = []
-    for item in error.errors(include_url=False, include_context=False, include_input=False)[:3]:
-        location = ".".join(str(part) for part in item.get("loc", ()) if part != "__root__")
-        error_type = str(item.get("type") or "validation_error")
-        message = str(item.get("msg") or "schema validation failed")
-        if location:
-            details.append(f"{location}: {error_type} ({message})")
-        else:
-            details.append(f"{error_type} ({message})")
-    if not details:
-        details.append("StructuredExtraction schema validation failed")
-    if error.error_count() > len(details):
-        details.append(f"ほか {error.error_count() - len(details)} 件")
-    joined = " / ".join(details)
-    return (
-        "OCI Enterprise AI VLM response が StructuredExtraction schema と一致しません。"
-        f"失敗項目: {joined}。"
-        "設定 > モデル の VLM response path / payload template と、VLM 出力 JSON の"
-        " raw_text・confidence・elements 形式を確認して再実行してください。"
-    )
-
-
 def _parse_generated_text(
     response: Mapping[str, Any],
     *,
@@ -1945,54 +995,6 @@ def _parse_generated_text(
     if not text.strip():
         raise ValueError("OCI Enterprise AI LLM response に回答 text がありません。")
     return text.strip()
-
-
-def _extract_stream_text_delta(payload: object) -> str:
-    """Responses/Chat Completions/custom stream chunk から text delta を取り出す。"""
-    if isinstance(payload, str):
-        return payload
-    if isinstance(payload, list):
-        delta_parts = [_extract_stream_text_delta(item) for item in payload]
-        return "".join(part for part in delta_parts if part)
-    if not isinstance(payload, Mapping):
-        return ""
-
-    payload_type = str(payload.get("type", "")).strip().lower()
-    # `response.reasoning_text.delta` / `response.reasoning_summary_text.delta` は思考の delta。
-    if "reasoning" in payload_type or "thinking" in payload_type:
-        return ""
-    if "delta" in payload_type:
-        for key in ("delta", "text", "content", "output_text"):
-            value = payload.get(key)
-            text = _extract_text_candidate(value)
-            if text:
-                return text
-
-    if delta := payload.get("delta"):
-        text = _extract_text_candidate(delta)
-        if text:
-            return text
-
-    choices = payload.get("choices")
-    if isinstance(choices, list) and choices:
-        choice_parts: list[str] = []
-        for choice in choices:
-            if not isinstance(choice, Mapping):
-                continue
-            choice_delta = choice.get("delta")
-            if choice_delta:
-                choice_parts.append(_extract_text_candidate(choice_delta))
-                continue
-            choice_text = choice.get("text")
-            if choice_text:
-                choice_parts.append(_extract_text_candidate(choice_text))
-        return "".join(part for part in choice_parts if part)
-
-    for key in ("chunk", "token"):
-        value = payload.get(key)
-        if isinstance(value, str):
-            return value
-    return ""
 
 
 def _select_response_path(payload: object, path: str, label: str) -> object:
@@ -2265,130 +1267,6 @@ def _extract_function_arguments(candidate: Mapping[str, Any]) -> object | None:
     return None
 
 
-def _json_string_to_object(value: str) -> Mapping[str, Any]:
-    """JSON 文字列を object に変換する。"""
-    cleaned = _strip_json_fence(value)
-    parsed = _loads_json_lenient(cleaned)
-    if parsed is None and (object_text := _extract_json_object_text(cleaned)):
-        parsed = _loads_json_lenient(object_text)
-    if parsed is None:
-        raise ValueError("OCI Enterprise AI VLM response の JSON 文字列を解析できません。")
-    if not isinstance(parsed, dict):
-        raise ValueError(
-            "OCI Enterprise AI VLM response の JSON 文字列は object である必要があります。"
-        )
-    return parsed
-
-
-def _loads_json_lenient(text: str) -> object | None:
-    """JSON を厳密 → 軽微修復の順で読み込む。どちらも失敗した場合は None。"""
-    try:
-        parsed: object = json.loads(text)
-    except ValueError:
-        repaired = _repair_json_text(text)
-        if repaired is None:
-            return None
-        try:
-            parsed = json.loads(repaired)
-        except ValueError:
-            return None
-    return parsed
-
-
-_JSON_STRING_TERMINATORS = frozenset(":,}]")
-_JSON_CONTROL_ESCAPES = {
-    "\n": "\\n",
-    "\r": "\\r",
-    "\t": "\\t",
-    "\b": "\\b",
-    "\f": "\\f",
-}
-
-
-def _repair_json_text(value: str) -> str | None:
-    """LLM/VLM が返した軽微に壊れた JSON を最小限の修復で復元する。
-
-    主な対象:
-    - 文字列値の中のエスケープされていない二重引用符
-    - 文字列値の中の生の制御文字(改行・タブ等)
-    - object/array 末尾の余分なカンマ
-    修復しても変化がない、または文字列が閉じられない場合は None を返す。
-    """
-    repaired: list[str] = []
-    in_string = False
-    escaped = False
-    for index, char in enumerate(value):
-        if not in_string:
-            repaired.append(char)
-            if char == '"':
-                in_string = True
-            continue
-        if escaped:
-            repaired.append(char)
-            escaped = False
-            continue
-        if char == "\\":
-            repaired.append(char)
-            escaped = True
-            continue
-        if char == '"':
-            if _is_json_string_terminator(value, index + 1):
-                in_string = False
-                repaired.append(char)
-            else:
-                # 文字列値の途中に現れたエスケープ漏れの引用符を補正する。
-                repaired.append('\\"')
-            continue
-        if char in _JSON_CONTROL_ESCAPES:
-            repaired.append(_JSON_CONTROL_ESCAPES[char])
-            continue
-        if ord(char) < 0x20:
-            repaired.append(f"\\u{ord(char):04x}")
-            continue
-        repaired.append(char)
-    if in_string:
-        return None
-    result = _strip_json_trailing_commas("".join(repaired))
-    return result if result != value else None
-
-
-def _is_json_string_terminator(value: str, start: int) -> bool:
-    """index 以降の最初の非空白文字が文字列を閉じる文脈かを判定する。"""
-    for char in value[start:]:
-        if char in " \t\r\n":
-            continue
-        return char in _JSON_STRING_TERMINATORS
-    return True
-
-
-def _strip_json_trailing_commas(value: str) -> str:
-    """object/array を閉じる直前の余分なカンマを文字列を避けて取り除く。"""
-    result: list[str] = []
-    in_string = False
-    escaped = False
-    for char in value:
-        if in_string:
-            result.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-            result.append(char)
-            continue
-        if char in "}]":
-            while result and result[-1] in " \t\r\n":
-                result.pop()
-            if result and result[-1] == ",":
-                result.pop()
-        result.append(char)
-    return "".join(result)
-
-
 def _strip_json_fence(value: str) -> str:
     """Markdown fenced JSON を endpoint response から取り除く。"""
     stripped = value.strip()
@@ -2423,19 +1301,3 @@ def _extract_json_object_text(value: str) -> str | None:
             if depth == 0:
                 return value[start : index + 1]
     return None
-
-
-def _float(value: str, default: float) -> float:
-    """env 文字列を float に変換する(失敗時は default)。"""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _int(value: str, default: int) -> int:
-    """env 文字列を int に変換する(失敗時は default)。"""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default

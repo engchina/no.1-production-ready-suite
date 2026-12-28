@@ -1,7 +1,7 @@
 """接続の Endpoint URL を入力どおり使い、`{endpoint}/responses` を呼ぶ（#1440）。
 
 RAG の backend は platform の `enterprise_ai_base_url` で決めた base URL を、回答（`rag_engine`）・
-接続テストと Vision（`rag_parser_core`）・parser の環境変数に渡す。NL2SQL・Agent のテストと同じ
+接続テストと Vision（`rag_parser_core`）に渡す。NL2SQL・Agent のテストと同じ
 3 種の Endpoint URL で、どの経路も同じ URL を呼ぶことを確かめる（path を補わない）。
 以前の `rag_engine` は path の無い URL に `/openai/v1` を足し、`https://api.deepseek.com` で
 `…/openai/v1/responses` を呼んで 404 になっていた。
@@ -18,7 +18,6 @@ import pytest
 
 from app.clients.oci_enterprise_ai import EnterpriseAiHttpTransport, OciEnterpriseAiClient
 from app.config import EnterpriseAiConfiguredModel, Settings
-from app.services.control import service_runtime_env
 
 # (Endpoint URL, 呼ぶ URL)。NL2SQL・Agent の test_enterprise_ai_endpoint_url.py と同じ表。
 ENDPOINT_CASES = [
@@ -46,7 +45,6 @@ def _settings(endpoint: str) -> Settings:
         "oci_enterprise_ai_default_vision_model": "vision-b",
         "oci_enterprise_ai_llm_path": "/responses",
         "oci_enterprise_ai_vlm_path": "/responses",
-        "oci_enterprise_ai_vlm_input_mode": "files_api",
         "oci_enterprise_ai_timeout_seconds": 5.0,
         "oci_enterprise_ai_max_retries": 0,
     }
@@ -79,7 +77,6 @@ async def test_model_test_client_calls_endpoint_as_is(endpoint: str, expected: s
     await client.generate("質問", "根拠", system_prompt="合成の指示")
 
     assert transport.urls == [expected]
-    assert client.preview_llm_request("質問", "根拠", system_prompt="合成の指示").url == expected
 
 
 @pytest.mark.parametrize(("endpoint", "expected"), ENDPOINT_CASES, ids=ENDPOINT_CASE_IDS)
@@ -105,18 +102,3 @@ def test_answer_engine_calls_endpoint_as_is(tmp_path: Path, endpoint: str, expec
         client.responses.create(model=provider.model, input="x")
 
     assert urls == [expected, expected]
-
-
-@pytest.mark.parametrize(("endpoint", "expected"), ENDPOINT_CASES, ids=ENDPOINT_CASE_IDS)
-def test_parser_service_env_calls_endpoint_as_is(endpoint: str, expected: str) -> None:
-    """OCI parser（microservice）は backend が渡す env の Endpoint URL で呼ぶ。"""
-    from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiClient as ParserClient
-    from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiConfig
-
-    env = service_runtime_env(_settings(endpoint))
-    config = OciEnterpriseAiConfig.from_env(env)
-
-    assert (
-        ParserClient(config).preview_llm_request("質問", "根拠", system_prompt="合成の指示").url
-        == expected
-    )

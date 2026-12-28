@@ -491,7 +491,6 @@ function ApprovalsSection({ run }: { run: RunState }) {
  * 開始時刻はサーバーの created_at を使い、Run を開き直しても経過時間が 0 に戻らない。
  * 実行中は処理の経過の今の段の名前（ツールは表示名。チャットと同じ名前）を出し、ツールの内部名・段の種類のコードは
  * 出さない（#3445）。処理の経過を開いて今の段が回っている間は、この表示は回さない（動くスピナーは 1 つ）。
- * 承認待ちは人の操作を待つため遅延の案内を出さない。
  */
 function RunProgressIndicator({ run, steps }: { run: RunState; steps: readonly RunTimelineStep[] }) {
   if (!CANCELLABLE_RUN_STATUSES.includes(run.status)) return null;
@@ -510,7 +509,6 @@ function RunProgressIndicator({ run, steps }: { run: RunState; steps: readonly R
       label={label}
       operationKey={run.id}
       startedAt={run.created_at}
-      showSlowMessage={run.status !== "waiting_approval" && run.status !== "waiting_confirmation"}
       className="rounded-md border border-border bg-surface-sunken px-3 py-2"
       testId="run-progress"
     />

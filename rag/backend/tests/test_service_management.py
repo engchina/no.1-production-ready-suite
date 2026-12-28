@@ -8,8 +8,6 @@ systemd の振る舞いが要るテストは ``_FakeSystemd`` を差し込む。
 from __future__ import annotations
 
 import asyncio
-import os
-import stat
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
@@ -41,9 +39,6 @@ from app.services.control import (
     ServiceLogsResult,
     SystemdDriver,
     read_service_logs,
-    render_service_runtime_env,
-    service_runtime_env,
-    write_service_runtime_env,
 )
 from app.services.status import probe_service_status
 from app.services.systemd import (
@@ -193,81 +188,6 @@ def test_get_catalog_entry_allowlist() -> None:
     assert get_catalog_entry("parser-docling") is not None
     assert get_catalog_entry("unknown-service") is None
     assert get_catalog_entry("../etc/passwd") is None
-
-
-# --- サービス実行用の env ファイル ---------------------------------------------
-
-
-def test_service_runtime_env_injects_oci_enterprise_ai_settings() -> None:
-    """OCI parser と docling の Vision 向けに実効 OCI Enterprise AI 設定を渡す。"""
-    settings = get_settings().model_copy(
-        update={
-            "oci_enterprise_ai_endpoint": "https://inference.example/openai/v1",
-            "oci_enterprise_ai_api_key": "sk-secret",
-            "oci_enterprise_ai_project_ocid": "ocid1.generativeaiproject.oc1..x",
-            # catalog が空でも resolver は legacy VLM/LLM へフォールバックする。
-            "oci_enterprise_ai_models": [],
-            "oci_enterprise_ai_default_vision_model": "xai.grok-4.3",
-            "oci_enterprise_ai_default_text_model": "xai.grok-4.3",
-            "oci_enterprise_ai_vlm_input_mode": "files_api",
-        }
-    )
-    env = service_runtime_env(settings)
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"] == "https://inference.example/openai/v1"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_API_KEY"] == "sk-secret"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID"] == "ocid1.generativeaiproject.oc1..x"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL"] == "xai.grok-4.3"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL"] == "xai.grok-4.3"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_VLM_INPUT_MODE"] == "files_api"
-    # 出力の上限はモデルごとの値(#1719。登録の無いモデルは既定の 32768)。
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS"] == "32768"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS"] == "32768"
-    # docling サービスは Vision を呼ばない(#497)。rag_engine の接頭辞なしの名前は渡さない。
-    assert "OCI_ENTERPRISE_AI_ENDPOINT" not in env
-    assert "OCI_ENTERPRISE_AI_API_KEY" not in env
-    # os.environ を丸ごと渡さない(unit に余計な環境変数を持ち込まない)。
-    assert "PATH" not in env
-    # モデルは配備のスクリプトが取得し、サービスは HuggingFace に接続しない(#7007)。
-    assert not {"HF_TOKEN", "HF_ENDPOINT"} & env.keys()
-
-
-def test_service_runtime_env_oci_vlm_model_empty_when_unconfigured() -> None:
-    """Vision モデル未設定なら空文字で渡し、parser は degraded を維持する。"""
-    settings = get_settings().model_copy(
-        update={
-            "oci_enterprise_ai_models": [],
-            "oci_enterprise_ai_default_vision_model": "",
-            "oci_enterprise_ai_default_text_model": "",
-        }
-    )
-    assert service_runtime_env(settings)["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL"] == ""
-
-
-def test_render_service_runtime_env_escapes_for_systemd() -> None:
-    """EnvironmentFile の値は二重引用符で囲み、引用符・バックスラッシュ・改行を無害化する。"""
-    text = render_service_runtime_env(
-        {
-            "PLATFORM_OCI_ENTERPRISE_AI_API_KEY": 'a"b\\c\nINJECTED=1',
-            "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT": "https://inference.example",
-        }
-    )
-    lines = text.splitlines()
-    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="a\\"b\\\\cINJECTED=1"' in lines
-    assert 'PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT="https://inference.example"' in lines
-    # 改行で別の変数を注入できない。
-    assert not any(line.startswith("INJECTED=") for line in lines)
-
-
-def test_write_service_runtime_env_is_private(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
-    settings = get_settings()
-    target = tmp_path / "nested" / "service-runtime.env"
-    monkeypatch.setattr(settings, "rag_service_runtime_env_file", str(target))
-    monkeypatch.setattr(settings, "oci_enterprise_ai_api_key", "sk-secret")
-    written = write_service_runtime_env(settings)
-    assert written == target
-    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
-    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="sk-secret"' in target.read_text(encoding="utf-8")
-    assert list(target.parent.glob(".service-runtime.env.tmp-*")) == []
 
 
 # --- systemd の argv(allowlist・固定の argv・shell なし) ----------------------
@@ -521,9 +441,8 @@ def _docling() -> ServiceCatalogEntry:
 # --- 制御(起動/停止/再起動) ------------------------------------------------------
 
 
-def test_driver_start_enables_unit_and_writes_runtime_env(monkeypatch: MonkeyPatch) -> None:
+def test_driver_start_enables_unit(monkeypatch: MonkeyPatch) -> None:
     settings = get_settings()
-    monkeypatch.setattr(settings, "oci_enterprise_ai_api_key", "sk-secret")
     fake = _FakeSystemd(active_state="inactive", unit_file_state="disabled").install(monkeypatch)
     result = asyncio.run(SystemdDriver().run(settings, _docling(), "start"))
     assert result.ok is True
@@ -532,9 +451,6 @@ def test_driver_start_enables_unit_and_writes_runtime_env(monkeypatch: MonkeyPat
         systemctl_show_argv(DOCLING_UNIT),
         systemctl_action_argv("start", DOCLING_UNIT),
     ]
-    env_file = Path(settings.rag_service_runtime_env_file)
-    assert 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="sk-secret"' in env_file.read_text(encoding="utf-8")
-    assert stat.S_IMODE(os.stat(env_file).st_mode) == 0o600
 
 
 def test_driver_stop_disables_unit(monkeypatch: MonkeyPatch) -> None:

@@ -8,7 +8,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  FormSkeleton,
+  Skeleton,
   TimedLoadingState,
 } from "@production-ready/ui";
 import { CopyPlus, ListChecks } from "lucide-react";
@@ -56,7 +56,10 @@ export function KnowledgeBaseExtractionFields({
         operationKey={`knowledge-base-extraction-fields-${knowledgeBaseId}`}
         testId="knowledge-base-extraction-fields-loading"
       >
-        <FormSkeleton fields={2} />
+        {/* 既定（全体の設定を引き継ぐ）は、説明の 1 行・項目のチップ・「独自に定義」のボタン（#7341）。 */}
+        <Skeleton className="h-5 w-3/4" />
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-[var(--button-height-md)] w-full sm:w-40" />
       </TimedLoadingState>
     );
   } else if (query.isError || !query.data) {

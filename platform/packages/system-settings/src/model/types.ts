@@ -1,7 +1,6 @@
 import type { OciRegion } from "../oci/regions";
 
 /** モデル設定 API の型（backend の pr_system_settings.model と同じ形。#103）。 */
-export type EnterpriseAiVlmInputMode = "auto" | "files_api" | "inline_image";
 export type ModelSettingsSecretSource =
   "environment" | "legacy_json" | "missing";
 export type ModelSettingsTestStatus = "success" | "failed";
@@ -131,7 +130,6 @@ export interface EnterpriseAiModelSettings {
    */
   default_judge_model_id?: string;
   api_path: string;
-  vlm_input_mode: EnterpriseAiVlmInputMode;
   text_payload_template: string;
   vision_payload_template: string;
   text_response_path: string;

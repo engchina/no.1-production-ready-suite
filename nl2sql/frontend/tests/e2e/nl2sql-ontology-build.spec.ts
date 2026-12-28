@@ -1706,10 +1706,6 @@ test("Profile の一覧読込と情報取得後の workspace/Markdown 読込で�
 
   await page.clock.fastForward(11_000);
   await expect(skeleton.getByRole("timer")).toHaveAccessibleName("経過時間 00:11");
-  await expect(skeleton).toContainText("通常より時間がかかっています");
-  await expect(skeleton).not.toContainText(
-    "このままお待ちいただくか、取消可能な処理はキャンセルできます。",
-  );
 
   await page.setViewportSize({ width: 375, height: 812 });
   expect(
@@ -1741,7 +1737,6 @@ test("Markdown オントロジーの読込はキャンセル操作を表示せ�
   await expect(skeleton.getByRole("button", { name: "キャンセル" })).toHaveCount(0);
   await page.clock.fastForward(21_000);
   await expect(skeleton.getByRole("timer")).toHaveAccessibleName("経過時間 00:21");
-  await expect(skeleton).toContainText("通常より時間がかかっています");
   await expect(skeleton.getByRole("button", { name: "キャンセル" })).toHaveCount(0);
   await skeleton.screenshot({ path: testInfo.outputPath("markdown-loading-without-cancel.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

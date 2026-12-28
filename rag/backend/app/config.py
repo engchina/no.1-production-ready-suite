@@ -360,7 +360,6 @@ EvaluationSuite = Literal[
     "standard",
     "strict",
 ]
-EnterpriseAiVlmInputMode = Literal["files_api", "inline_image"]
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 # RAG 固有の設定（`RAG_*`）を置く `backend/.env`。
 BACKEND_ENV_FILE = product_env_file("RAG_", BACKEND_ROOT)
@@ -629,13 +628,6 @@ class Settings(
     oci_enterprise_ai_default_judge_model: str = Field(default="")
     oci_enterprise_ai_llm_path: str = Field(default="/responses")
     oci_enterprise_ai_vlm_path: str = Field(default="/responses")
-    oci_enterprise_ai_vlm_input_mode: EnterpriseAiVlmInputMode = Field(
-        default="files_api",
-        description=(
-            "Enterprise AI VLM への入力搬送方式。files_api は VLM 入力を明示的に /files "
-            "経由へ送る。inline_image は画像のみ inline。"
-        ),
-    )
     oci_enterprise_ai_llm_payload_template: str = Field(
         default="",
         description=(
@@ -644,9 +636,7 @@ class Settings(
     )
     oci_enterprise_ai_vlm_payload_template: str = Field(
         default="",
-        description=(
-            "Enterprise AI VLM endpoint の request JSON template。空なら標準 OCR payload。"
-        ),
+        description=("共有のモデル設定の VLM 用の request JSON template。RAG の送信には使わない。"),
     )
     oci_enterprise_ai_llm_response_path: str = Field(
         default="",
@@ -658,7 +648,7 @@ class Settings(
     oci_enterprise_ai_vlm_response_path: str = Field(
         default="",
         description=(
-            "Enterprise AI VLM response から StructuredExtraction 候補を取り出す JSON Pointer。"
+            "Enterprise AI VLM response から text の候補を取り出す JSON Pointer。"
             "空なら既知 envelope を順番に照合する。"
         ),
     )
@@ -2280,14 +2270,6 @@ class Settings(
             "systemctl / journalctl の subprocess の timeout(秒)。超過は失敗として構造化返却する。"
         ),
     )
-    rag_service_runtime_env_file: str = Field(
-        default=str(BACKEND_ROOT / "service-runtime.env"),
-        description=(
-            "マイクロサービスの unit が EnvironmentFile で読む実行用の env ファイル。"
-            "backend が起動/再起動の前に 実効 OCI Enterprise AI 設定"
-            "(model-settings.json 由来を含む)を書く(0600)。unit 側の path と一致させる。"
-        ),
-    )
     rag_service_status_probe_timeout_seconds: float = Field(
         default=5.0,
         gt=0,
@@ -2468,14 +2450,6 @@ class Settings(
         """削除した評価の基準(#591)を後継へ寄せる(起動互換。未知の値は拒否する)。"""
         normalized = str(value).strip().casefold()
         return LEGACY_EVALUATION_SUITES.get(normalized, value)
-
-    @field_validator("oci_enterprise_ai_vlm_input_mode", mode="before")
-    @classmethod
-    def normalize_legacy_settings_vlm_input_mode(cls, value: object) -> object:
-        """廃止済み旧値は起動互換のため files_api へ寄せる。"""
-        if str(value).strip().casefold() == "auto":
-            return "files_api"
-        return value
 
     @field_validator(
         "ingestion_queue_worker_concurrency",

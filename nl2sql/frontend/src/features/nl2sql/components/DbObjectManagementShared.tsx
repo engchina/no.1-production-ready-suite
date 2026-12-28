@@ -24,6 +24,7 @@ import {
   ContentActionBar,
   ProcessingIndicator,
   TimedLoadingState,
+  FieldSkeleton,
   Skeleton,
   type ProcessingActivityIcon,
   type ProcessingPlacement,
@@ -247,8 +248,11 @@ export function DbManagementLoadingSkeleton({
         testId={testId ?? `${idPrefix}-compact-skeleton`}
         activityIcon={activityIcon}
       >
-        <Skeleton className="h-10" testId={SKELETON_BLOCK_TEST_ID} />
-        <Skeleton className="h-24" testId={SKELETON_BLOCK_TEST_ID} />
+        {/* 選択欄 1 つと、同じ行（狭い幅では下）の取得のボタン（#7341）。 */}
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <FieldSkeleton width="lg" searchable className="min-w-0" />
+          <Skeleton className="h-[var(--button-height-lg)] w-full sm:w-40" testId={SKELETON_BLOCK_TEST_ID} />
+        </div>
       </TimedLoadingState>
     );
   }

@@ -183,7 +183,6 @@ export {
   type EnterpriseAiReasoningEffort,
   type EnterpriseAiConnectionSettings,
   type EnterpriseAiModelSettings,
-  type EnterpriseAiVlmInputMode,
   type GenerativeAiModelSettings,
   type ModelSettingsApi,
   type ModelSettingsData,

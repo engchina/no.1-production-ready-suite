@@ -1,4 +1,4 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, FormActionBar, FormSkeleton, FormStatus, Switch, TimedLoadingState } from "@production-ready/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, FormActionBar, FormStatus, Skeleton, Switch, TimedLoadingState } from "@production-ready/ui";
 import { RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 
@@ -20,7 +20,11 @@ export function AnswerTermSettingsCard() {
       <CardDescription>{t(`settings.answering.${label}Hint`)}</CardDescription>
     </CardHeader>
     <CardContent>
-      {query.isPending ? <TimedLoadingState label={t("settings.answering.loading")} operationKey="answer-term-settings"><FormSkeleton fields={1} /></TimedLoadingState> : null}
+      {query.isPending ? <TimedLoadingState label={t("settings.answering.loading")} operationKey="answer-term-settings" testId="answer-term-settings-loading">
+        {/* 切り替え 1 つと保存の行（#7341）。 */}
+        <Skeleton className="h-6 w-11" />
+        <Skeleton className="h-[var(--button-height-md)] w-48 max-w-full" />
+      </TimedLoadingState> : null}
       {query.isError ? <ApiErrorState error={query.error} fallback={t("settings.answering.loadError")} onRetry={() => void query.refetch()} /> : null}
       {query.data ? <AnswerTermForm key={String(query.data[field] ?? false)} saved={query.data[field] ?? false} /> : null}
     </CardContent>

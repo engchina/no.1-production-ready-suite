@@ -143,7 +143,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     oci_enterprise_ai_default_judge_model: str = ""
     oci_enterprise_ai_llm_path: str = "/responses"
     oci_enterprise_ai_vlm_path: str = "/responses"
-    oci_enterprise_ai_vlm_input_mode: str = "auto"
     oci_enterprise_ai_llm_payload_template: str = ""
     oci_enterprise_ai_vlm_payload_template: str = ""
     oci_enterprise_ai_llm_response_path: str = ""

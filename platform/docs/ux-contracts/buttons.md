@@ -244,7 +244,7 @@ updated: 2026-12-23
   - **`loading` 中もフォーカスはボタンに残る。** ネイティブの `disabled` を付けるとフォーカスが `body` へ外れるため、共通 `Button` は `loading` のときだけ `aria-disabled` にする。完了後もフォーカスはボタンのまま（#355）。製品側で `disabled={pending}` を足してフォーカスを外さない。完了の後に押せない状態になる操作（変更が無いと押せない保存・変更を破棄）も、`FormActionBar` の直置きのボタンはフォーカスを持つ間は `aria-disabled` にしてフォーカスを残す（#6313）。
     - 処理中に他の操作をまとめて無効にするときも、押したボタン（と上の「操作そのものが進行中」で `loading` のボタン）を `disabled` にしない。共有の `busy` を使うなら `disabled: busy && !loading` にする（`disabled` と `loading` が重なると `disabled` が優先され、ネイティブの disabled になってフォーカスが外れる。#5278 でシステムテーブルの「作成・更新」「すべて再作成」「参照先のない行を削除」のずれを直した）。押したボタンを含む領域を `<fieldset disabled>` で包まない（中のボタンの prop に関係なくすべてが `:disabled` になる）。他の入力欄・操作は部品ごとに `disabled` を渡す（#835）。
   - **ボタン内の loading 表示は共通 `Button` に任せる。** `Loader2` や `Spinner` を子要素として描画しない。loading 中にラベルを「実行中…」などに差し替えない。
-  - **同じ処理の動的なスピナーは 1 つだけ**にする。主ボタンが `loading` の場合、同じ処理を説明する `ProcessingIndicator` / `TimedLoadingState` は `activityIcon="none"` にして、静的なラベル・経過時間・slow hint だけを表示する。
+  - **同じ処理の動的なスピナーは 1 つだけ**にする。主ボタンが `loading` の場合、同じ処理を説明する `ProcessingIndicator` / `TimedLoadingState` は `activityIcon="none"` にして、静的なラベル・経過時間だけを表示する。
   - 更新・同期などの busy 表示も `<Button loading>` を使い、ボタン内のアイコンに個別に `animate-spin` を付けない。
   - **`loading` は押したボタンだけが持つ（#819）。** `loading` を true にするのは、**そのボタンが始めた処理**の間だけ（Material・Carbon・Apple HIG と同じ。スピナーは利用者が操作した部品に出す）。同じ処理の間に使えない他のボタンは `disabled` にするだけで、スピナーを出さない。
     - 複数のボタンが 1 つの mutation・関数を共有するとき（ADB の「保存」と「起動」「停止」が同じ保存を呼ぶ、行ごとの同じ操作など）は、どのボタンが始めたかを `activeOperation` の state・`mutation.variables`（`isPending` のときだけ読む。完了後も前の値が残る）・行の id で区別する。共有の `busy` / `pending` を複数のボタンの `loading` に渡さない（`disabled` には渡してよい）。

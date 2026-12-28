@@ -20,7 +20,6 @@
     "default_text_model_id": "enterprise-nl2sql-llm",
     "default_vision_model_id": "enterprise-nl2sql-vlm",
     "api_path": "/responses",
-    "vlm_input_mode": "auto",
     "text_payload_template": "{\"input\":\"{{prompt}}\",\"model\":\"{{model_id}}\"}",
     "vision_payload_template": "{\"input\":[{\"type\":\"text\",\"text\":\"{{prompt}}\"},{\"type\":\"image\",\"image\":\"{{image}}\"}],\"model\":\"{{model_id}}\"}",
     "text_response_path": "/output/0/content/0/text",

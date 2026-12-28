@@ -21,9 +21,8 @@ import { TEXT_ICON_SIZE } from "../ui/text-icon";
 import { formatChatProgressDuration } from "./chat-progress-format";
 import type { ChatProgressTerminalStatus } from "./chat-progress-events";
 import { reduceChatProgressSteps, type ChatProgressStepsState } from "./chat-progress-steps";
-import { useLatchedSlow, useOperationTiming } from "./processing-state";
+import { useOperationTiming } from "./processing-state";
 
-const DEFAULT_SLOW_AFTER_MS = 10_000;
 
 /** 段階の状態（AG-UI の STEP_STARTED / STEP_FINISHED / RUN_ERROR に倣う。3 製品共通）。 */
 export type ChatProgressStepStatus = "pending" | "running" | "done" | "failed" | "skipped";
@@ -91,12 +90,7 @@ export interface ChatProgressLabels {
   steps: string;
   /** 処理全体の経過時間の見出し（実行中の見出しの右に出す。#1176）。 */
   elapsed: string;
-  /**
-   * 遅延の案内（実行中の見出しの直下に出す。段階の名前は添えない。#2426）。今の段階の経過時間で判断し（#1176）、
-   * 一度出たら処理が終わるまで消さない。
-   */
-  slow: string;
-  /** 更新が途絶え、状態を取り直している間の案内（#1160。遅延の案内より優先する）。 */
+  /** 更新が途絶え、状態を取り直している間、実行中の見出しに添える案内（#1160 / #7341）。 */
   reconnecting: string;
   /** 段階の状態（アイコンに添える。色だけに頼らない）。 */
   status: Record<ChatProgressStepStatus, string>;
@@ -116,8 +110,7 @@ export const DEFAULT_CHAT_PROGRESS_LABELS: ChatProgressLabels = {
   summary: (count, duration) => `処理の経過（${count} ステップ・${duration}）`,
   steps: "処理の段階",
   elapsed: "経過時間",
-  slow: "通常より時間がかかっています。",
-  reconnecting: "接続を確認しています。",
+  reconnecting: "接続を確認しています",
   status: {
     pending: "待機中",
     running: "処理中",
@@ -154,15 +147,8 @@ export interface ChatProgressProps {
    */
   startedAt?: string | number | null;
   /**
-   * 今の段階がこの時間を超えたら、実行中の見出しの直下に遅延の案内を出す。既定 10 秒（ProcessingIndicator と同じ）。
-   * 全体の経過時間ではなく今の段階で判断する（LLM を使う処理は全体が 10 秒を超えるのが普通で、全体で判断すると
-   * 毎回出る。#1176）。一度出たら、段階が変わっても処理が終わる（または `progressKey` が変わる）まで消さない
-   * （#2426）。有限でない値（`Number.POSITIVE_INFINITY`。承認待ちなど）の間は出さず、出ていた案内も忘れる。
-   */
-  slowAfterMs?: number;
-  /**
-   * 更新が途絶え、状態を取り直している（#1160）。遅延の案内と同じ場所（実行中の見出しの直下）に「接続を確認して
-   * います」を出す（遅延の案内より優先する）。
+   * 更新が途絶え、状態を取り直している（#1160）。実行中の見出しの同じ行に「接続を確認しています」を添える
+   * （今の段階の名前より優先する。#7341）。
    * 製品は `useChatProgressTracker` の結果（`progressProps`）をそのまま渡す。
    */
   reconnecting?: boolean;
@@ -339,8 +325,8 @@ function StepList({
 }
 
 /**
- * 実行中の見出しの右: 処理全体の経過時間（段階が変わっても 0 に戻さない。#1176）。遅延・再接続の案内は見出しの
- * 直下（`ProgressNotice`。#2426）。
+ * 実行中の見出しの右: 処理全体の経過時間（段階が変わっても 0 に戻さない。#1176）。狭い領域では
+ * `ProcessingIndicator` と同じく「経過時間」の文字を省く（#7341）。
  */
 function HeaderTimer({
   startedAt,
@@ -366,56 +352,15 @@ function HeaderTimer({
       data-testid={testId ? `${testId}-timer` : undefined}
     >
       <Clock3 size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
-      <span>{labels.elapsed}</span>
-      <span className="min-w-[3.25rem] text-right tabular-nums text-fg">{total.elapsedClock}</span>
+      <span className="hidden @md/progress:inline">{labels.elapsed}</span>
+      <span className="text-right tabular-nums text-fg @md/progress:min-w-[3.25rem]">{total.elapsedClock}</span>
     </span>
   );
 }
 
 /**
- * 実行中の見出しの直下の行（#2426）: 遅延の案内（「通常より時間がかかっています。」。段階の名前は添えない）と、
- * 取り直している間の「接続を確認しています。」（遅延の案内より優先する。#1160）。一覧を閉じていても見えるよう
- * 見出しの中（`Disclosure` の `summaryFooter`。見出しの行の全幅の 2 行目）に置く。右の経過時間の列の幅に押し込まず
- * （375px で 1 語ずつ折り返さない）、左端は見出しの文字にそろえる（`SummaryText` の印 1em〔12px の文字の 12px の印〕と
- * 間 0.375rem）。行は処理の開始から見えない文言で高さを予約し、案内が出ても見出し・一覧が動かない（#902）。
- */
-function ProgressNotice({
-  slow,
-  reconnecting,
-  labels,
-  testId,
-}: {
-  slow: boolean;
-  reconnecting: boolean;
-  labels: ChatProgressLabels;
-  testId?: string;
-}) {
-  return (
-    <span
-      className="block min-w-0 break-words pl-[calc(1em+0.375rem)] text-xs font-normal leading-5 text-fg-muted"
-      data-testid={testId ? `${testId}-notice` : undefined}
-      data-slow={slow ? "true" : "false"}
-      data-reconnecting={reconnecting ? "true" : "false"}
-    >
-      {reconnecting ? (
-        <span data-testid={testId ? `${testId}-reconnecting` : undefined}>{labels.reconnecting}</span>
-      ) : slow ? (
-        <span data-testid={testId ? `${testId}-slow` : undefined}>{labels.slow}</span>
-      ) : (
-        // 予約用の文言は ::before の content で描く（textContent・読み上げに入れない。折り返しは同じ）。
-        <span
-          className="invisible before:content-[attr(data-placeholder)]"
-          aria-hidden="true"
-          data-placeholder={labels.slow}
-        />
-      )}
-    </span>
-  );
-}
-
-/**
- * 実行中の段階の行（一覧の最後の行。スピナー・段階の名前・今の段階の経過時間）。遅延・再接続の案内は見出しの
- * 直下に出す（`ProgressNotice`。#2426）。この行には判断の結果を `data-slow` / `data-reconnecting` で残す。
+ * 実行中の段階の行（一覧の最後の行。スピナー・段階の名前・今の段階の経過時間）。再接続の案内は見出しに出し、
+ * この行には `data-reconnecting` で残す。
  *
  * 完了した段階の行（`RunTimeline` の段）と同じ列・字下げで描き、段階が終わると同じ位置で完了の行に変わる
  * （行が跳ばない）。今の段階の経過時間は秒の単位で数える（#1176）。
@@ -424,7 +369,6 @@ function CurrentStepRow({
   activityIndicator,
   primary = true,
   step,
-  slow,
   reconnecting,
   labels,
   testId,
@@ -433,7 +377,6 @@ function CurrentStepRow({
   primary?: boolean;
   /** 実行中の末端の実工程。 */
   step: ChatProgressStep;
-  slow: boolean;
   reconnecting: boolean;
   labels: ChatProgressLabels;
   testId?: string;
@@ -445,7 +388,6 @@ function CurrentStepRow({
       data-testid={testId ? primary ? `${testId}-current` : `${testId}-running-${step.id}` : undefined}
       data-status="running"
       data-step-id={step.id}
-      data-slow={slow ? "true" : "false"}
       data-reconnecting={reconnecting ? "true" : "false"}
     >
       <div className="min-w-0" data-testid={testId ? `${testId}-step-${step.id}` : undefined}
@@ -463,8 +405,8 @@ function CurrentStepRow({
  * チャットの回答の処理の段階（#1145）。アシスタントの吹き出しの中、回答の上に置く控えめな表示。
  *
  * - 実行中: 見出しの行は全体の状態だけ（「処理中（N ステップ完了）」と処理全体の経過時間。経過時間は段階が
- *   変わっても 0 に戻さない。#1176）。見出しの直下の行に遅延 / 再接続の案内（#2426。行は最初から予約し、一度出た
- *   遅延の案内は処理が終わるまで消さない）。開いた中身は 1 本のタイムラインで、始まった段階を開始順に並べ、今の
+ *   変わっても 0 に戻さない。#1176）。更新が途絶えて取り直している間は、見出しに「接続を確認しています」を添える
+ *   （#7341）。開いた中身は 1 本のタイムラインで、始まった段階を開始順に並べ、今の
  *   段階（スピナー・今の段階の経過時間）をその位置に出す（#2309 / #2840。段階は始まった時点で開始順の位置に出し、
  *   その場で状態だけを変える。一度出た行は消えず、位置も変わらない）。今の段階を包む実行中の親の工程も、開始順の
  *   位置に回さない実行中の印で出す。閉じたときは見出しに今の段階の名前を添える。終端でないのに実行中の段階が
@@ -491,7 +433,6 @@ export function ChatProgress({
   active: activeProp,
   elapsedMs,
   startedAt,
-  slowAfterMs = DEFAULT_SLOW_AFTER_MS,
   reconnecting = false,
   progressKey = null,
   labels: labelOverrides,
@@ -557,16 +498,6 @@ export function ChatProgress({
   // 段階の切り替わりと、取り直しの開始を読み上げる。
   // 子が途切れた親の工程の中では、閉じたときの見出しと読み上げに親の工程の名前を出す。
   const currentLabel = active ? (current?.label ?? runningParent?.label ?? labels.status.running) : "";
-  // 遅延は今の段階の経過時間で判断し（#1176）、一度出たら処理が終わるまで消さない（#2426。段階が変わって今の段階の
-  // 経過時間が 0 に戻っても出直さない）。有限でない閾値（承認待ちなど）の間は出さず、出ていた案内も忘れる。
-  const slowEnabled = active && Number.isFinite(slowAfterMs);
-  const currentTiming = useOperationTiming({
-    active: slowEnabled,
-    operationKey: current ? `step:${current.id}` : "step:working",
-    startedAt: current?.startedAt,
-    slowAfterMs,
-  });
-  const slow = useLatchedSlow(currentTiming.slow, { active: slowEnabled, resetKey: progressKey });
   const announcement = currentLabel && reconnecting ? `${currentLabel} ${labels.reconnecting}` : currentLabel;
 
   if (steps.length === 0 && !active) return incomplete ? <RunProgressCard>{footer}</RunProgressCard> : null;
@@ -586,12 +517,20 @@ export function ChatProgress({
         <Disclosure
           variant="plain"
           size="md"
+          className="@container/progress"
           summary={
             <SummaryText icon={ListChecks}>
-              {labels.running(finished.length, summaryIsOpen ? null : currentLabel)}
+              {reconnecting ? (
+                // 狭い領域では案内だけにし、見出しを 1 行のまま保つ（出たり消えたりで下の内容を動かさない。#7341）。
+                <>
+                  <span className="hidden @md/progress:inline">{labels.running(finished.length, labels.reconnecting)}</span>
+                  <span className="@md/progress:hidden">{labels.reconnecting}</span>
+                </>
+              ) : (
+                labels.running(finished.length, summaryIsOpen ? null : currentLabel)
+              )}
             </SummaryText>
           }
-          summaryFooter={<ProgressNotice slow={slow} reconnecting={reconnecting} labels={labels} testId={testId} />}
           meta={<HeaderTimer startedAt={overallStartedAt} labels={labels} testId={testId} />}
           open={summaryIsOpen}
           onOpenChange={setSummaryOpen}
@@ -604,7 +543,7 @@ export function ChatProgress({
               renderRunningStep={(timelineStep) => {
                 const step = started.find((item) => item.id === timelineStep.id)!;
                 return <CurrentStepRow activityIndicator={activityIndicator} primary={step === current} step={step}
-                  slow={slow} reconnecting={reconnecting} labels={labels} testId={testId} />;
+                  reconnecting={reconnecting} labels={labels} testId={testId} />;
               }} />
           </div>
         </Disclosure>

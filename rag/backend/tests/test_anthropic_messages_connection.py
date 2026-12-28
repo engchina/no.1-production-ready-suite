@@ -44,7 +44,6 @@ from app.clients.oci_enterprise_ai import (
     config_from_settings,
 )
 from app.config import EnterpriseAiConfiguredModel, Settings
-from app.services.control import service_runtime_env
 
 PRIMARY = "https://primary.example/openai/v1"
 CLAUDE_ENDPOINT = "https://claude-gateway.example"
@@ -85,7 +84,6 @@ def _settings(
         "oci_enterprise_ai_default_vision_model": "claude-text",
         "oci_enterprise_ai_llm_path": "/responses",
         "oci_enterprise_ai_vlm_path": "/responses",
-        "oci_enterprise_ai_vlm_input_mode": "files_api",
         "oci_enterprise_ai_timeout_seconds": 5.0,
         "oci_enterprise_ai_max_retries": 2,
     }
@@ -158,9 +156,6 @@ class _NoHttpTransport:
     async def post_json(self, *args: Any, **kwargs: Any) -> Mapping[str, Any]:
         raise AssertionError("Responses API の transport を呼んではいけない")
 
-    async def upload_file(self, *args: Any, **kwargs: Any) -> Mapping[str, Any]:
-        raise AssertionError("Files API を呼んではいけない")
-
 
 def _client(settings: Settings) -> OciEnterpriseAiClient:
     return OciEnterpriseAiClient(
@@ -193,13 +188,6 @@ def test_config_keeps_vision_connection_api_separate() -> None:
     vision = config.for_vision()
     assert vision.oci_enterprise_ai_model_api == MODEL_API_RESPONSES
     assert vision.oci_enterprise_ai_endpoint == PRIMARY
-
-
-def test_service_runtime_env_accepts_quaternary_vision_model() -> None:
-    """parser のサービスの env を書く処理が、Messages API の接続で失敗しない。"""
-    env = service_runtime_env(_settings(quaternary_endpoint=CLAUDE_ENDPOINT))
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"] == CLAUDE_ENDPOINT
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_API_KEY"] == "sk-ant-test"
 
 
 def test_engine_settings_pass_model_api_per_connection(tmp_path: Path) -> None:
@@ -320,14 +308,12 @@ def _rag_response_schemas() -> dict[str, Mapping[str, Any]]:
     from rag_engine.adapters.oci import picture_response_schema
     from rag_engine.generation.answer_parts_wire import _table_answer_model
     from rag_engine.models.llm import PictureDescriptionOutput, TextOutput
-    from rag_parser_core.oci_enterprise_ai import _vlm_structured_extraction_schema
 
     from app.rag.document_summary import DOCUMENT_SUMMARY_RESPONSE_SCHEMA
     from app.rag.extraction_field_adapter import FIELD_EXTRACTION_RESPONSE_SCHEMA
     from app.rag.wiki_models import context_schema
 
     schemas: dict[str, Mapping[str, Any]] = {
-        "vlm_structured_extraction": _vlm_structured_extraction_schema(),
         "picture_response": picture_response_schema(),
         "document_summary": DOCUMENT_SUMMARY_RESPONSE_SCHEMA,
         "field_extraction": FIELD_EXTRACTION_RESPONSE_SCHEMA,
@@ -488,25 +474,14 @@ async def test_parser_core_images_go_inline(stub_messages: Callable[..., _Calls]
     assert [image.media_type for image in calls.requests[0].images] == ["image/png", "image/png"]
 
 
-async def test_parser_core_vlm_extraction_reads_image_without_files_api(
-    stub_messages: Callable[..., _Calls],
-) -> None:
-    stub_messages(_result('{"raw_text": "合成の本文", "elements": []}'))
-    client = _client(_settings())
-
-    extracted = await client.extract_with_vlm(PNG_BYTES, "読む", mime_type="image/png")
-
-    assert "合成の本文" in str(extracted)
-
-
-async def test_parser_core_vlm_rejects_pdf_without_calling(
+async def test_parser_core_rejects_pdf_without_calling(
     stub_messages: Callable[..., _Calls],
 ) -> None:
     calls = stub_messages()
     client = _client(_settings())
 
     with pytest.raises(EnterpriseAiUnsupportedInputError, match="画像"):
-        await client.extract_with_vlm(b"%PDF-1.7", "読む", mime_type="application/pdf")
+        await client.generate_from_image(b"%PDF-1.7", "読む", mime_type="application/pdf")
 
     assert calls.requests == []
 

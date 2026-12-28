@@ -152,7 +152,7 @@ export interface ModelSettingsPageProps {
  * モデル設定（3製品共通。NL2SQL の画面を基準に移設。#103）。PageHeader は製品の route が描く。
  *
  * - 3節（Enterprise AI 接続 / 登録モデル / Generative AI）をそれぞれ保存する。
- *   画面にない項目（API path・VLM 入力方式・timeout など）は保存済みの値をそのまま送る
+ *   画面にない項目（API path・timeout など）は保存済みの値をそのまま送る
  * - Enterprise AI の接続はプライマリ接続とセカンダリ接続（#533）。カードの中の Tabs で切り替えて入力し、
  *   登録モデルの行で使う接続を選ぶ（#542）。セカンダリ接続は「設定」したときだけあり、削除は、
  *   使っているモデルがあればプライマリ接続に移すか確認する。エラー・未保存の入力があるタブは Tabs が示す

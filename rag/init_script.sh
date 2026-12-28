@@ -47,8 +47,6 @@ PLATFORM_ENV_FILE="${PLATFORM_DIR}/.env"
 FRONTEND_DIR="${APP_REPO_DIR}/frontend"
 # アップロード原本の保存先（backend の PLATFORM_LOCAL_STORAGE_DIR の既定値）。
 DATA_DIR="${DATA_DIR:-/u01/data/production-ready-rag}"
-# サービス管理が起動 / 再起動の前に書く、マイクロサービスの実行用 env（backend の RAG_SERVICE_RUNTIME_ENV_FILE の既定値）。
-SERVICE_RUNTIME_ENV_FILE="${BACKEND_DIR}/service-runtime.env"
 WALLET_DIR="${APP_ROOT}/wallet"
 PROPS_DIR="${PROPS_DIR:-${APP_ROOT}/props}"
 # backend/.env の元（suite では製品ごとの <製品>.backend.env）。
@@ -533,7 +531,7 @@ prepare_filesystem() {
   restore_service_owned_files
 }
 
-# SERVICE_USER が書くファイル（画面の保存先・サービス実行用 env）の所有者を戻す（chown -R の後）。
+# SERVICE_USER が書くファイル（画面の保存先）の所有者を戻す（chown -R の後）。
 restore_service_owned_files() {
   local path
   for path in \
@@ -542,8 +540,7 @@ restore_service_owned_files() {
     "${PLATFORM_DIR}/model-settings.json.lock" \
     "${BACKEND_DIR}/.env" \
     "${BACKEND_DIR}/parser-settings.json" \
-    "${BACKEND_DIR}/parser-settings.json.lock" \
-    "${SERVICE_RUNTIME_ENV_FILE}"; do
+    "${BACKEND_DIR}/parser-settings.json.lock"; do
     if [ -e "${path}" ]; then
       chown "${SERVICE_USER}:${SERVICE_GROUP}" "${path}"
     fi
@@ -822,7 +819,7 @@ RestartSec=5
       fi
     fi
     rag_write_microservice_unit "${SYSTEMD_UNIT_DIR}/${unit}" "${service}" "${APP_REPO_DIR}" \
-      "${SERVICE_USER}" "${SERVICE_GROUP}" "${SERVICE_HOME}" "${SERVICE_RUNTIME_ENV_FILE}"
+      "${SERVICE_USER}" "${SERVICE_GROUP}" "${SERVICE_HOME}"
     keep_units+=("${unit}")
     controllable_units+=("${unit}")
   done
@@ -841,6 +838,10 @@ RestartSec=5
   systemctl daemon-reload
   systemctl enable "${BACKEND_UNIT}" "${WORKER_UNIT}"
   systemctl restart "${BACKEND_UNIT}" "${WORKER_UNIT}"
+
+  # 以前の版が書いた、API key を含む実行用の env を消す（上で書き直した unit は読まない。#7340）。
+  # 旧版の backend が作り直さないように、新しい版で起動し直した後に消す。
+  rm -f -- "${BACKEND_DIR:?}/service-runtime.env"
 
   for service in "${RAG_SERVICES[@]}"; do
     unit="$(rag_unit_name "${service}")"

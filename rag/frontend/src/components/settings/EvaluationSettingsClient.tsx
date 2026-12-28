@@ -14,6 +14,7 @@ import {
   StatusBadge,
   TimedLoadingState,
   FormSkeleton,
+  Skeleton,
 } from "@production-ready/ui";
 import { useState } from "react";
 import { ClipboardCheck, RotateCcw, Save } from "lucide-react";
@@ -193,8 +194,10 @@ export function EvaluationSettingsClient() {
         </CardContent>
       </Card>
       {prompts.isPending ? (
-        <TimedLoadingState label={t("settings.loading")} operationKey="settings-evaluation-prompts-load">
-          <FormSkeleton />
+        // 評価の段は 1 つで、閉じた Disclosure 1 行だけになる（#7341）。
+        <TimedLoadingState label={t("settings.loading")} operationKey="settings-evaluation-prompts-load" testId="settings-evaluation-prompts-loading">
+          <Skeleton className="h-5 w-48 max-w-full" />
+          <Skeleton className="h-16 w-full" />
         </TimedLoadingState>
       ) : prompts.isError || !prompts.data ? (
         <ErrorState message={t("settings.answerPrompts.loadError")} onRetry={() => void prompts.refetch()} />

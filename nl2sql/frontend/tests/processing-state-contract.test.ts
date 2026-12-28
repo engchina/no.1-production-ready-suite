@@ -22,7 +22,6 @@ test("shared processing state exposes the common hook and loading components", (
   assert.match(processingSource, /export type ProcessingPlacement/u);
   // "static" は回さない実行中の印（同じ処理のスピナーを別の場所が回している間。#3445）。
   assert.match(processingSource, /export type ProcessingActivityIcon = "spinner" \| "static" \| "none"/u);
-  assert.match(processingSource, /DEFAULT_SLOW_AFTER_MS = 10_000/u);
 });
 
 test("processing placement is semantic and exposed for UI verification", () => {

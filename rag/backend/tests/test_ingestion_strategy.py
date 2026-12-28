@@ -2,17 +2,14 @@
 
 import json
 from datetime import UTC, datetime
-from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from pypdf import PdfReader
 from rag_parser_core.preprocess import ConvertOutcome
 from rag_parser_core.result import ParserRegistryResult
 
 from app.clients.oci_enterprise_ai import (
-    EnterpriseAiIncompleteResponseError,
     OciEnterpriseAiClient,
 )
 from app.clients.oci_genai import OciGenAiClient
@@ -226,160 +223,6 @@ def _formal_extraction_recipe(oracle: FakeOracle, document_id: str) -> str:
         },
     )
     return recipe_id
-
-
-class CapturingVlm(OciEnterpriseAiClient):
-    """VLM 呼び出し時の parser profile と prompt を記録する。"""
-
-    parser_profile: str | None = None
-    prompt = ""
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = image_bytes, mime_type
-        self.parser_profile = parser_profile
-        self.prompt = prompt
-        return {
-            "raw_text": "PDF 規程本文です。\n| 項目 | 値 |\n| 承認 | 部門長 |",
-            "document_type": "社内規程",
-            "confidence": 0.92,
-            "warnings": [],
-            "elements": [
-                {
-                    "kind": "text",
-                    "text": "PDF 規程本文です。",
-                    "order": 1,
-                    "page_number": 1,
-                },
-                {
-                    "kind": "table",
-                    "text": "| 項目 | 値 |\n| 承認 | 部門長 |",
-                    "order": 2,
-                    "page_number": 1,
-                },
-            ],
-        }
-
-
-class SegmentCapturingVlm(OciEnterpriseAiClient):
-    """PDF segment ごとの VLM 呼び出しを記録する。"""
-
-    def __init__(self, *, fail_multi_page_once: bool = False) -> None:
-        self.fail_multi_page_once = fail_multi_page_once
-        self.failed_once = False
-        self.page_counts: list[int] = []
-        self.prompts: list[str] = []
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = mime_type, parser_profile
-        reader = PdfReader(BytesIO(image_bytes))
-        page_count = len(reader.pages)
-        self.page_counts.append(page_count)
-        self.prompts.append(prompt)
-        if self.fail_multi_page_once and page_count > 1 and not self.failed_once:
-            self.failed_once = True
-            raise EnterpriseAiIncompleteResponseError("max_output_tokens")
-        call_index = len(self.page_counts)
-        return {
-            "raw_text": f"segment {call_index} の本文",
-            "document_type": "社内規程",
-            "confidence": 0.9,
-            "warnings": [],
-            "elements": [
-                {
-                    "kind": "text",
-                    "text": f"segment {call_index} の本文",
-                    "order": 1,
-                    "page_number": 1,
-                }
-            ],
-        }
-
-
-class SegmentFailingVlm(OciEnterpriseAiClient):
-    """指定回数目の PDF segment 抽出で失敗する VLM fake。"""
-
-    def __init__(self, *, fail_on_call: int) -> None:
-        self.fail_on_call = fail_on_call
-        self.page_counts: list[int] = []
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = prompt, mime_type, parser_profile
-        reader = PdfReader(BytesIO(image_bytes))
-        page_count = len(reader.pages)
-        self.page_counts.append(page_count)
-        call_index = len(self.page_counts)
-        if call_index == self.fail_on_call:
-            raise RuntimeError("segment failure")
-        return {
-            "raw_text": f"segment {call_index} の本文",
-            "document_type": "社内規程",
-            "confidence": 0.9,
-            "warnings": [],
-            "elements": [
-                {
-                    "kind": "text",
-                    "text": f"segment {call_index} の本文",
-                    "order": 1,
-                    "page_number": 1,
-                }
-            ],
-        }
-
-
-class InvalidStructuredExtractionVlm(OciEnterpriseAiClient):
-    """schema 不整合の VLM 応答を返す fake。"""
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = image_bytes, prompt, mime_type, parser_profile
-        return {
-            "raw_text": "schema 不整合の本文",
-            "document_type": "社内規程",
-            "confidence": 1.4,
-            "warnings": [],
-        }
-
-
-class FailingIfCalledVlm(OciEnterpriseAiClient):
-    """再実行時に cached extraction が使われることを検証する VLM fake。"""
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = image_bytes, prompt, mime_type, parser_profile
-        raise AssertionError("cached extraction artifact があれば VLM を再実行しない")
 
 
 class FakeEmbeddingClient(OciGenAiClient):
@@ -694,7 +537,7 @@ async def test_ingestion_pipeline_caches_extraction_artifact_and_segment_checkpo
     oracle = FakeOracle()
     storage = FakeObjectStorage()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-artifact"),
@@ -767,7 +610,7 @@ async def test_low_confidence_excel_header_stops_at_review_even_when_gate_is_off
     )
     oracle = FakeOracle()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-low-header"),
@@ -834,7 +677,7 @@ async def test_ingestion_pipeline_stops_at_preprocessed_when_parse_gate_off() ->
     pipeline = IngestionPipeline(
         recipe_id="formal-preprocess",
         recipe_revision=1,
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, storage),
@@ -867,7 +710,7 @@ async def test_ingestion_pipeline_sanitizes_extraction_artifact_keys(
     oracle = FakeOracle()
     storage = FakeObjectStorage()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc/with/slash:artifact?"),
@@ -914,7 +757,7 @@ async def test_ingestion_pipeline_reports_extraction_artifact_cache_failure(
     oracle = FakeOracle()
     storage = FailingObjectStorage()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-artifact-cache-failure"),
@@ -978,7 +821,7 @@ async def test_preprocess_canonical_persist_failure_surfaces_as_error() -> None:
     oracle = FakeOracle()
     storage = FailingObjectStorage()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, storage),
@@ -1010,7 +853,7 @@ async def test_canonical_artifact_persists_even_when_extraction_cache_disabled()
     oracle = FakeOracle()
     storage = FakeObjectStorage()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, storage),
@@ -1047,7 +890,7 @@ async def test_preprocess_artifact_without_recipe_refuses_before_legacy_io() -> 
     from rag_parser_core.preprocess import SourceDerivation
 
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, _NonPersistingOracle()),
         settings=Settings(rag_parser_adapter_backend="local"),
@@ -1079,7 +922,7 @@ async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embeddin
     oracle = FakeOracle()
     storage = FakeObjectStorage()
     first_pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FailingEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-retry"),
@@ -1118,7 +961,7 @@ async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embeddin
     assert source_segment.artifact_path is not None
 
     second_pipeline = IngestionPipeline(
-        vlm=FailingIfCalledVlm(),
+        vlm=cast(Any, object()),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-retry"),
@@ -1164,7 +1007,7 @@ async def test_ingestion_pipeline_does_not_reuse_full_extraction_for_other_parse
         rag_auto_parse_after_preprocess_enabled=True,
     )
     first_pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FailingEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-changed"),
@@ -1184,7 +1027,7 @@ async def test_ingestion_pipeline_does_not_reuse_full_extraction_for_other_parse
     assert source_segment.artifact_path is not None
 
     second_pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-changed"),
@@ -1240,7 +1083,7 @@ async def test_ingestion_pipeline_cancel_after_extraction_does_not_save_index(
     """cancel 済み job は extraction/chunk/index 保存と INDEXED 遷移を止める。"""
     oracle = FakeOracle()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         settings=Settings(
@@ -1279,7 +1122,7 @@ async def test_ingestion_pipeline_cancel_during_preprocess_does_not_write_later_
     """ファイル準備中に cancel されたら、PREPROCESSED を書かずに取り消しで止める(#305)。"""
     oracle = FakeOracle()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         settings=Settings(
@@ -1323,7 +1166,7 @@ async def test_ingestion_pipeline_cancel_before_review_does_not_write_review(
     """REVIEW を書く直前に cancel されたら、REVIEW と抽出の切り替えを書かない(#305)。"""
     oracle = FakeOracle()
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         object_storage=cast(Any, FakeObjectStorage()),
@@ -1891,7 +1734,7 @@ async def test_pipeline_releases_heavy_slot_after_parse_before_llm_stages(
     from app.rag.ingestion_slots import heavy_slot_releaser
 
     pipeline = IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-heavy-slot"),

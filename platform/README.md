@@ -172,8 +172,7 @@ API は 422 で「既定のテキストモデルを選択してください。�
        python platform/scripts/migrate_model_env_names.py --apply
    ```
 
-4. 3 製品の backend と worker を起動する。RAG は、解析サービス（parser）に渡す実行用の env（`RAG_SERVICE_RUNTIME_ENV_FILE`）を
-   backend が書き直すので、RAG の「サービス管理」画面から OCI の parser を再起動する（`systemctl restart` だけでは古い env のまま）。
+4. 3 製品の backend と worker を起動する。
 
 ## OCI Enterprise AI のプライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続（#533 / #542 / #786 / #5546）
 
@@ -247,12 +246,10 @@ API は 422 で「既定のテキストモデルを選択してください。�
 - 実行時は、モデルを呼ぶたびに `enterprise_ai_connection_for_model(settings, model_id)` でそのモデルの接続を引く（3 製品の呼び出し・
   接続テスト・RAG の readiness / NL2SQL の診断）。接続を持たない ID（登録モデルにない ID、消えた接続を指すモデル）はプライマリ接続を使う。
 - env だけを受け取る部品は、使うモデルの接続を渡す。
-  - RAG の OCI の parser（`service_runtime_env`）: VLM 抽出だけなので **既定の Vision モデルの接続** を `PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT`
-    / `_API_KEY` / `_PROJECT_OCID` に書く（接続を変えたら「サービス管理」から parser を再起動する）。
   - RAG の回答フローの回答（`build_engine_settings`）: 回答は **既定のテキストモデルの接続**（`OCI_ENTERPRISE_AI_*`）、根拠画像の読み取りは
     **既定の Vision モデルの接続**（`OCI_ENTERPRISE_AI_VLM_ENDPOINT` / `_VLM_API_KEY` / `_VLM_PROJECT_OCID`）。
-  - RAG の共有 client（`rag_parser_core.OciEnterpriseAiConfig`）: テキストはテキストのモデルの接続、Vision の呼び出し（VLM 抽出・
-    図の読み取り・Files API）は `vision_oci_enterprise_ai_*`（`for_vision()`）で既定の Vision モデルの接続を使う。
+  - RAG の共有 client（`rag_parser_core.OciEnterpriseAiConfig`）: テキストはテキストのモデルの接続、Vision の呼び出し（図・
+    画像の読み取り）は `vision_oci_enterprise_ai_*`（`for_vision()`）で既定の Vision モデルの接続を使う。
 
 ## 登録モデルごとの入力の上限（`max_input_tokens`。#1437）
 
@@ -304,9 +301,7 @@ API は 422 で「既定のテキストモデルを選択してください。�
 - 送る所（3 製品とも、Enterprise AI を呼ぶ所すべて。payload template の構成では template に任せる）:
   - RAG: 共有 client（`rag_parser_core.OciEnterpriseAiConfig` の `text_reasoning_effort` / `vision_reasoning_effort`。回答・要約・
     文書解析の VLM・図の読み取り・接続テスト）、回答フローの `responses.parse`（`build_engine_settings` の
-    `OCI_ENTERPRISE_AI_REASONING_EFFORT` / `OCI_ENTERPRISE_AI_VLM_REASONING_EFFORT`。回答・評価・検証）、OCI の parser
-    （`service_runtime_env` の `PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT` / `_VISION_REASONING_EFFORT`。値を変えたら
-    「サービス管理」から parser を再起動する）。env・config で渡す値は「送る値」（`none` は空）。
+    `OCI_ENTERPRISE_AI_REASONING_EFFORT` / `OCI_ENTERPRISE_AI_VLM_REASONING_EFFORT`。回答・評価・検証）。env・config で渡す値は「送る値」（`none` は空）。
   - NL2SQL: `enterprise_ai_client`（SQL 生成・評価・オントロジーの VLM など、テキストと画像のすべての呼び出しと接続テスト）。
   - Agent: 組み込み Runtime の SDK の `ModelSettings(reasoning=…)`（Run と品質評価の判定）とモデルの接続テスト。
 - NL2SQL の Select AI・Select AI Agent には効かない（AI profile（`DBMS_CLOUD_AI`）に推論の量の属性が無い。画面の推論の量の説明と、

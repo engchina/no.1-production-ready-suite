@@ -61,7 +61,6 @@ export function LoadMoreFooter({
           active
           label={refreshingLabel}
           placement="action"
-          showSlowMessage={false}
           testId={testId ? `${testId}-refreshing` : undefined}
         />
       ) : null}

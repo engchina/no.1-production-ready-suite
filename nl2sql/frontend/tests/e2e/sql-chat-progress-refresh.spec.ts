@@ -210,7 +210,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       state.phase = "done";
       await expect(turn.locator("pre")).toContainText("ORDER BY 2 DESC", { timeout: 30_000 });
       await expect(turn.getByTestId("sql-chat-progress-summary")).toContainText("処理の経過");
-      await expect(turn.getByTestId("sql-chat-progress-reconnecting")).toHaveCount(0);
+      await expect(turn.getByText("接続を確認しています")).toHaveCount(0);
     });
 
     test("取得が応答しなくなったら「接続を確認しています」を出して取り直し、完了が出る", async ({ page }) => {
@@ -219,22 +219,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       const turn = await openSecondQuestion(page);
       // 応答を止める（2 回）。取り直しが応答しない取得を打ち切り、新しく取り直す。
       state.hangChats = 2;
-      const reconnecting = turn.getByTestId("sql-chat-progress-reconnecting");
-      await expect(reconnecting).toHaveText("接続を確認しています。", { timeout: 20_000 });
-      // 案内は見出し「処理中（N ステップ完了）」の直下（左の見出しの側の 2 行目）に出す。今の段階の行の下・右の経過時間の
-      // 列には出さない（#2426）。
-      const timerBox = await turn.getByTestId("sql-chat-progress-timer").boundingBox();
-      const noticeBox = await reconnecting.boundingBox();
-      expect(timerBox && noticeBox && noticeBox.y >= timerBox.y + timerBox.height - 1).toBeTruthy();
-      expect(timerBox && noticeBox && noticeBox.x < timerBox.x).toBeTruthy();
-      await expect(turn.getByTestId("sql-chat-progress-current").getByTestId("sql-chat-progress-reconnecting")).toHaveCount(0);
-      await expect(turn.getByTestId("sql-chat-progress-running").getByTestId("sql-chat-progress-reconnecting")).toHaveCount(1);
-      // 今の段階の行は残したまま、遅延の案内の代わりに出す（行を動かさない）。
+      // 案内は見出しの同じ行に出す（#7341）。
+      const heading = turn.getByTestId("sql-chat-progress-running");
+      const headingHeight = (await heading.boundingBox())!.height;
+      await expect(heading).toContainText("・接続を確認しています", { timeout: 20_000 });
+      expect((await heading.boundingBox())!.height).toBe(headingHeight);
+      // 今の段階の行は残す。
       await expect(turn.getByTestId("sql-chat-progress-current")).toContainText("質問と参照できる表を整理しています");
       await expect(turn.getByTestId("sql-chat-progress-current")).toHaveAttribute("data-reconnecting", "true");
       state.phase = "done";
       await expect(turn.locator("pre")).toContainText("ORDER BY 2 DESC", { timeout: 40_000 });
-      await expect(reconnecting).toHaveCount(0);
+      await expect(turn.getByText("接続を確認しています")).toHaveCount(0);
       await expect(turn.getByTestId("sql-chat-progress-summary")).toContainText("処理の経過");
     });
 
@@ -247,7 +242,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       state.phase = "error";
       await expect(turn.getByTestId("sql-chat-progress-summary")).toContainText("処理の経過", { timeout: 30_000 });
       await expect(turn.getByText("SQL を生成できませんでした。")).toBeVisible();
-      await expect(turn.getByTestId("sql-chat-progress-reconnecting")).toHaveCount(0);
+      await expect(turn.getByText("接続を確認しています")).toHaveCount(0);
     });
   });
 }

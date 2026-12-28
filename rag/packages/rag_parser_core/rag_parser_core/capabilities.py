@@ -17,13 +17,6 @@ from rag_parser_core.source import SourceModality, SourceProfile
 from rag_parser_core.structured_records import STRUCTURED_RECORDS_CONTENT_TYPE
 
 _IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
-_OPENXML_CONTENT_TYPES = frozenset(
-    {
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }
-)
 _OPENXML_EXTENSIONS = frozenset({".docx", ".pptx", ".xlsx"})
 
 
@@ -41,12 +34,6 @@ _PDF_AND_IMAGE = ParserBackendCapability(
     modalities=frozenset({SourceModality.PDF, SourceModality.IMAGE}),
     extensions=frozenset({".pdf"}) | _IMAGE_EXTENSIONS,
     content_types=frozenset({"application/pdf"}),
-    content_type_prefixes=frozenset({"image/"}),
-)
-
-_IMAGE_ONLY = ParserBackendCapability(
-    modalities=frozenset({SourceModality.IMAGE}),
-    extensions=_IMAGE_EXTENSIONS,
     content_type_prefixes=frozenset({"image/"}),
 )
 
