@@ -18,7 +18,7 @@ import {
 import { AnswerChart } from "./AnswerChart";
 import { answerCharts, CHART_SLOT } from "./answer-chart";
 import { handOverSql } from "../sql-handoff";
-import { isChatHost, productPath } from "./base-path";
+import { isChatHost, productScreen } from "./base-path";
 import { t } from "./messages";
 import type { ToolResultSql } from "./run-tables";
 import { DIRECT_SQL_PERMISSION, useAuth } from "./viewer";
@@ -151,7 +151,7 @@ function OpenDirectSqlLink({ sql }: { sql: string }) {
   );
   if (!allowed) return null;
   return (
-    <ButtonLink size="sm" icon={SquareTerminal} to={productPath("nl2sql", DIRECT_SQL_PATH)} linkComponent={SqlLink} testId="chat-open-direct-sql">
+    <ButtonLink size="sm" icon={SquareTerminal} to={productScreen("nl2sql", DIRECT_SQL_PATH)} linkComponent={SqlLink} testId="chat-open-direct-sql">
       {t("chat.sql.openDirectSql")}
     </ButtonLink>
   );
