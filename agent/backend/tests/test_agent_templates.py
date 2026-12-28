@@ -11,7 +11,7 @@ from security_support import ProductionAuth, client, enable_production_auth, log
 
 from app.features.agent.skills import skill_registry
 from app.features.agent.templates import AGENT_TEMPLATES
-from app.security.permissions import MENU_AGENTS, MENU_RUNS
+from app.security.permissions import MENU_AGENTS, MENU_HISTORY
 from app.security.service import set_security_service
 
 
@@ -78,7 +78,7 @@ def auth(monkeypatch: MonkeyPatch) -> Iterator[ProductionAuth]:
 
 
 def test_templates_need_the_agents_menu(auth: ProductionAuth) -> None:
-    auth.user_with_permissions("runs-780", [MENU_RUNS])
+    auth.user_with_permissions("runs-780", [MENU_HISTORY])
     assert client.get("/api/agent-templates", headers=login("runs-780")).status_code == 403
     auth.user_with_permissions("agents-780", [MENU_AGENTS])
     assert client.get("/api/agent-templates", headers=login("agents-780")).status_code == 200

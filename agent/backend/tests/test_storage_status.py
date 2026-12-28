@@ -20,7 +20,7 @@ from app.security.permissions import (
     ADMIN,
     MENU_AGENTS,
     MENU_CHAT,
-    MENU_RUNS,
+    MENU_HISTORY,
     MENU_RUNTIMES,
     MENU_SETTINGS_EXTERNAL_MCP,
     MENU_SETTINGS_SYSTEM_TABLES,
@@ -131,7 +131,7 @@ def test_storage_api_is_readable_from_the_pages_that_show_the_notice() -> None:
     assert allowed is not None
     for code in (
         MENU_AGENTS,
-        MENU_RUNS,
+        MENU_HISTORY,
         MENU_RUNTIMES,
         MENU_SETTINGS_EXTERNAL_MCP,
         MENU_SETTINGS_SYSTEM_TABLES,

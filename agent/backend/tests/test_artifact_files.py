@@ -80,7 +80,7 @@ from app.features.agent.tools import (
     ToolInvocationContext,
     tool_registry,
 )
-from app.security.permissions import AUDIT_VIEW, RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import AUDIT_VIEW, MENU_CHAT, MENU_HISTORY
 from app.security.service import set_security_service
 from app.settings import get_settings
 
@@ -464,7 +464,7 @@ def people(monkeypatch: MonkeyPatch) -> Iterator[People]:
     runtime_repository.create_agent(
         AgentProfile(id=agent_id, name="合成の Agent", instructions="答える。")
     )
-    permissions = [RUNS_VIEW, RUNS_OPERATE, AUDIT_VIEW]
+    permissions = [MENU_CHAT, MENU_HISTORY, AUDIT_VIEW]
     owner = auth.user_with_permissions(f"owner-{suffix}", permissions, agent_ids=[agent_id])
     other = auth.user_with_permissions(f"other-{suffix}", permissions, agent_ids=[agent_id])
     out_of_scope = auth.user_with_permissions(f"scope-{suffix}", permissions)

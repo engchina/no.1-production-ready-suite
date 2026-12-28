@@ -3,16 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 
-
-@dataclass(frozen=True, slots=True)
-class PermissionDefinition:
-    code: str
-    group: str
-    label: str
-    description: str
-    implies: tuple[str, ...] = ()
+from pr_system_settings.auth import ai_use
+from pr_system_settings.auth.ai_use import PermissionDefinition as PermissionDefinition
 
 
 def _permission(
@@ -58,10 +51,9 @@ SAMPLE_DATA_MANAGE_PERMISSION = "nl2sql.sample_data.manage"
 LEARNING_MATERIAL_MANAGE_PERMISSION = "nl2sql.learning_material.manage"
 SYSTEM_STATUS_READ_PERMISSION = "nl2sql.system_status.read"
 PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
-# 質問テンプレート（3 製品で共有。質問を入力する画面の権限が含む。#7273）。
-QUESTION_TEMPLATES_MANAGE_PERMISSION = "nl2sql.question_templates.manage"
-# 自分の会話の共有（既定はどのロールにも付けない。D-7303）。
-CHAT_SHARE_PERMISSION = "nl2sql.chat.share"
+# 「AI 活用」の権限は 3 製品で共通（コード・名前・説明は platform。#7350）。
+QUESTION_TEMPLATES_MANAGE_PERMISSION = ai_use.QUESTION_TEMPLATES_MANAGE
+CHAT_SHARE_PERMISSION = ai_use.CHAT_SHARE
 
 
 # メニュー権限のグループ・名前・並び順は左のナビ（frontend の nav-config.ts と、
@@ -69,44 +61,27 @@ CHAT_SHARE_PERMISSION = "nl2sql.chat.share"
 # tests/test_permission_catalog_nav.py が確かめる）。ナビに無い権限（
 # 参照権限・実行権限・管理権限の capability）はメニュー権限の後ろに置く。
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
-    _menu_permission(
-        "menu.chat",
-        "AI 活用",
-        "チャット",
-        implies=(
-            QUERY_GENERATE_PERMISSION,
-            PROFILE_READ_PERMISSION,
-            SCHEMA_READ_PERMISSION,
-            "menu.question_templates",
-        ),
+    # 「AI 活用」は 3 製品で共通の権限（付与は共通の表。#7350）。
+    # ここで足すのは、NL2SQL で許す操作だけ。チャットには SQL の実行（`SQL_EXECUTE_PERMISSION`）を
+    # 含めない。
+    *ai_use.ai_use_catalog(
+        {
+            ai_use.MENU_CHAT: (
+                QUERY_GENERATE_PERMISSION,
+                PROFILE_READ_PERMISSION,
+                SCHEMA_READ_PERMISSION,
+            ),
+            ai_use.MENU_QUERY: (
+                QUERY_GENERATE_PERMISSION,
+                SQL_EXECUTE_PERMISSION,
+                FEEDBACK_WRITE_PERMISSION,
+                PROFILE_READ_PERMISSION,
+                SCHEMA_READ_PERMISSION,
+            ),
+            ai_use.MENU_DIRECT_SQL: (SQL_EXECUTE_PERMISSION, SCHEMA_READ_PERMISSION),
+            ai_use.MENU_SQL_TO_QUESTION: (PROFILE_READ_PERMISSION, SCHEMA_READ_PERMISSION),
+        }
     ),
-    _menu_permission(
-        "menu.query",
-        "AI 活用",
-        "SQL 生成",
-        implies=(
-            "menu.question_templates",
-            QUERY_GENERATE_PERMISSION,
-            SQL_EXECUTE_PERMISSION,
-            FEEDBACK_WRITE_PERMISSION,
-            PROFILE_READ_PERMISSION,
-            SCHEMA_READ_PERMISSION,
-        ),
-    ),
-    _menu_permission(
-        "menu.direct_sql",
-        "AI 活用",
-        "SELECT SQL を実行",
-        implies=(SQL_EXECUTE_PERMISSION, SCHEMA_READ_PERMISSION),
-    ),
-    _menu_permission(
-        "menu.sql_to_question",
-        "AI 活用",
-        "SQL から質問を生成",
-        implies=(PROFILE_READ_PERMISSION, SCHEMA_READ_PERMISSION),
-    ),
-    _menu_permission("menu.question_templates", "AI 活用", "質問テンプレート"),
-    _menu_permission("menu.history", "AI 活用", "実行履歴"),
     # DB 管理チャット（#2264）。全種類の SQL を生成・実行できるので、既定はどのロールにも付けない
     # （system_admin だけが使える）。付与は「自分の持つ権限だけを付与できる」規則で越権を防ぐ。
     _menu_permission(
@@ -386,21 +361,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "NL2SQL の永続化状態や診断情報を参照できます。",
     ),
     _permission(
-        CHAT_SHARE_PERMISSION,
-        "管理権限",
-        "チャットの共有",
-        "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
-        implies=("menu.chat",),
-    ),
-    _permission(
-        QUESTION_TEMPLATES_MANAGE_PERMISSION,
-        "管理権限",
-        "共通の質問テンプレートの管理",
-        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
-        "（個人用のテンプレートは、この権限が無くても作れます）。",
-        implies=("menu.question_templates",),
-    ),
-    _permission(
         PERSISTENCE_RECOVER_PERMISSION,
         "管理権限",
         "永続化復旧",
@@ -413,14 +373,6 @@ ALL_PERMISSION_CODES = frozenset(item.code for item in PERMISSION_CATALOG)
 PERMISSION_BY_CODE = {item.code: item for item in PERMISSION_CATALOG}
 UNCLASSIFIED_PERMISSION = "__unclassified__"
 
-AI_USE_MENUS = frozenset(
-    {
-        "menu.query",
-        "menu.direct_sql",
-        "menu.sql_to_question",
-        "menu.history",
-    }
-)
 DATA_PREP_MENUS = frozenset(
     {
         "menu.admin_sql",
@@ -464,7 +416,11 @@ SCHEMA_READ_MENUS = frozenset(
     }
 )
 
+# 「AI 活用」の権限には対応づけない（製品の表の古いコードから、共通の権限を付けない。#7350）。
 LEGACY_PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
+    "search.view": (),
+    "search.execute": (),
+    "search.export": (),
     "dashboard.view": ("menu.settings_appearance",),
     "documents.view": (
         "menu.table_management",
@@ -492,10 +448,7 @@ LEGACY_PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
     "knowledge_bases.manage": tuple(BUSINESS_MODEL_MENUS),
     "business_views.view": ("menu.profiles",),
     "business_views.manage": ("menu.profiles",),
-    "business_views.use": ("menu.query", "menu.profiles"),
-    "search.view": tuple(AI_USE_MENUS),
-    "search.execute": ("menu.query", "menu.direct_sql"),
-    "search.export": ("menu.query", "menu.direct_sql", "menu.history"),
+    "business_views.use": ("menu.profiles",),
     "evaluation.view": (
         "menu.feedback_management",
         "menu.question_classifier_models",

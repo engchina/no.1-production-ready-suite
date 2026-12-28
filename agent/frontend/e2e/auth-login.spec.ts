@@ -28,7 +28,7 @@ const FIRST_USER = dbUser({
   login_user_id: "first.user",
   display_name: "初回 利用者",
   force_password_change: true,
-  permissions: ["agent.runs.view"],
+  permissions: ["menu.history"],
   allowed_agent_ids: ["default"],
 });
 

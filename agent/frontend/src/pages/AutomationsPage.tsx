@@ -686,7 +686,7 @@ function AutomationEditor({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
                       <StatusBadge variant={lastView.variant} label={lastView.label} />
                       <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
-                      {lastView.runId && capabilities.viewRuns ? (
+                      {lastView.runId && capabilities.openRuns ? (
                         <ButtonLink
                           to={`${APP_ROUTES.runs}?id=${encodeURIComponent(lastView.runId)}`}
                           linkComponent={Link}

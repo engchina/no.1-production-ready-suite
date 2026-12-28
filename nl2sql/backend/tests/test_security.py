@@ -16,6 +16,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request, Response
 from pr_backend_core.api import OffsetParams
+from pr_system_settings.auth.ai_use import AI_USE_PERMISSION_CODES
 
 from app.cli.app_security_migrate import main as security_migrate_main
 from app.cli.app_security_migrate import split_ddl
@@ -815,7 +816,8 @@ def test_stale_permission_codes_are_hidden_from_role_api_and_principals() -> Non
 
     principal, _, _ = service.login("stale.user", "IndependentPass!456")
     assert "dashboard.view" not in principal.permissions
-    assert {"menu.settings_appearance", "menu.query", "menu.direct_sql"} <= principal.permissions
+    # 古いコードから、3 製品で共通の「AI 活用」の権限を付けない（#7350）。
+    assert principal.permissions == {"menu.settings_appearance"}
 
 
 def test_data_entitlement_capability_is_structured() -> None:
@@ -1260,7 +1262,7 @@ def test_multiple_roles_union_permissions_and_data_entitlements() -> None:
         role_code="QUERY_VIEWER",
         display_name="検索閲覧",
         description="",
-        permissions={"search.view"},
+        permissions={"menu.sql_to_question", "menu.history"},
         entitlements=[("HR.EMPLOYEES", "SALES", "SELECT")],
         allowed_profile_ids={"sales-profile"},
         actor=actor,
@@ -1269,7 +1271,7 @@ def test_multiple_roles_union_permissions_and_data_entitlements() -> None:
         role_code="QUERY_RUNNER",
         display_name="検索実行",
         description="",
-        permissions={"search.execute"},
+        permissions={"menu.query", "menu.direct_sql"},
         entitlements=[("FIN.INVOICES", "APPROVED", "SELECT")],
         allowed_profile_ids={"finance-profile"},
         actor=actor,
@@ -6215,6 +6217,58 @@ def test_metadata_menus_imply_schema_read_and_refresh(menu: str) -> None:
     # テーブル・ビュー・データの管理の操作権限は含めない。
     assert "menu.table_management" not in effective
     assert "menu.admin_sql" not in effective
+
+
+def test_shared_chat_permission_does_not_execute_sql() -> None:
+    """3 製品で共通の「チャット」を付けても、SQL を実行できる人は増えない（#7350）。"""
+    execute = "nl2sql.sql.execute"
+    assert execute not in expand_permissions({"menu.chat", "ai_use.chat.share"})
+    assert {code for code in AI_USE_PERMISSION_CODES if execute in expand_permissions({code})} == {
+        "menu.query",
+        "menu.direct_sql",
+    }
+
+
+def test_role_access_cannot_add_shared_permissions_the_actor_lacks() -> None:
+    """ほかの製品の画面の権限も、自分が持たなければ付けられない。付いているものは残せる（#7350）。"""
+    service = _service()
+    admin, _, _ = _login(service)
+
+    def role(code: str, permissions: set[str]) -> Any:
+        return service.create_role(
+            role_code=code,
+            display_name=code,
+            description="",
+            permissions=permissions,
+            entitlements=[],
+            actor=admin,
+        )
+
+    own = role("SHARED_MANAGER", {"menu.security_permissions", "menu.history"})
+    target = role("SHARED_TARGET", {"menu.search"})
+    user, password = service.create_user(
+        login_user_id="shared.manager",
+        display_name="権限の管理者",
+        role_ids=[own.role_id],
+        temporary_password="SharedManager!123",
+        actor=admin,
+    )
+    actor, _, _ = service.login(user.login_user_id, password)
+    with pytest.raises(SecurityApiError) as denied:
+        service.update_role(
+            target.role_id,
+            expected_version=target.version,
+            permissions={"menu.search", "menu.chat"},
+            actor=actor,
+        )
+    assert denied.value.status_code == 403
+    updated = service.update_role(
+        target.role_id,
+        expected_version=target.version,
+        permissions={"menu.search", "menu.history"},
+        actor=actor,
+    )
+    assert updated.permissions == {"menu.search", "menu.history"}
 
 
 def test_schema_refresh_is_granted_separately_from_sql_generation() -> None:

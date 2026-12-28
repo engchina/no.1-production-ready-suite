@@ -521,7 +521,7 @@ test("検索欄は自分の会話のタブだけに出し、共有された会�
 test("共有された会話は閲覧だけで、取り消された後は中身を出さない（#7303）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   const { open } = await setup(page, mockApi);
   const sharing = await mockChatSharing(page, SHARED_DETAIL);
-  mockApi.setCurrentUser(dbUser({ permissions: ["menu.chat", "agent.runs.operate"], allowed_agent_ids: ["default"] }));
+  mockApi.setCurrentUser(dbUser({ permissions: ["menu.chat"], allowed_agent_ids: ["default"] }));
   await open();
   await expect(turns(page)).toHaveCount(3);
   // 「チャットの共有」の権限が無い人には、共有の操作を出さない。

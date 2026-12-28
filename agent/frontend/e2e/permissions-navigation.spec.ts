@@ -17,7 +17,7 @@ const VIEWPORTS = [
 const VIEWER = dbUser({
   login_user_id: "viewer.user",
   display_name: "閲覧 次郎",
-  permissions: ["agent.runs.view"],
+  permissions: ["menu.history"],
   allowed_agent_ids: ["default"],
 });
 
@@ -86,7 +86,7 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto("/runs");
       await expect(page.getByRole("heading", { name: "実行履歴", level: 1 })).toBeVisible();
-      // agent.runs.view は menu.runs を含む（implies）。項目が 0 件のセクションは出さない。
+      // 「実行履歴」は agent.runs.view を含む（implies。#7350）。項目が 0 件のセクションは出さない。
       expect(await sidebarHrefs(page)).toEqual(["/runs"]);
 
       // Run の作成と取消・再開は Run の実行・操作の権限が必要。
@@ -120,7 +120,7 @@ for (const viewport of VIEWPORTS) {
     test("Run の実行権限があれば Run の作成と取消を出す", async ({ page, mockApi }) => {
       signIn(
         mockApi,
-        dbUser({ permissions: ["agent.runs.operate"], allowed_agent_ids: ["default"] })
+        dbUser({ permissions: ["menu.chat", "menu.history"], allowed_agent_ids: ["default"] })
       );
       seedRun(mockApi, { status: "running" });
 
@@ -134,7 +134,7 @@ for (const viewport of VIEWPORTS) {
       seedRun(mockApi, { status: "waiting_approval", approvals: [pendingApproval("approval-1")] });
 
       // 承認の画面を開ける（menu.approvals）が判断の権限がない利用者。
-      signIn(mockApi, dbUser({ permissions: ["menu.approvals", "agent.runs.view"], allowed_agent_ids: ["default"] }));
+      signIn(mockApi, dbUser({ permissions: ["menu.approvals", "menu.history"], allowed_agent_ids: ["default"] }));
       await page.goto("/approvals");
       await page.locator('a[data-approval-id="approval-1"]').click();
       await expect(page.getByRole("heading", { name: "承認の詳細", level: 1 })).toBeVisible();
@@ -157,7 +157,7 @@ for (const viewport of VIEWPORTS) {
     test("承認はナビに出さず、URL で開く（menu.approvals が無ければ権限なしの画面へ移す）", async ({ page, mockApi }) => {
       seedRun(mockApi, { status: "waiting_approval", approvals: [pendingApproval("approval-1")] });
 
-      signIn(mockApi, dbUser({ permissions: ["menu.approvals", "agent.runs.view"], allowed_agent_ids: ["default"] }));
+      signIn(mockApi, dbUser({ permissions: ["menu.approvals", "menu.history"], allowed_agent_ids: ["default"] }));
       await page.goto("/approvals");
       await expect(page.getByRole("heading", { name: "承認", level: 1 })).toBeVisible();
       await expect(page.locator('a[data-approval-id="approval-1"]')).toBeVisible();
@@ -171,12 +171,12 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("画面は開けても実データの閲覧権限がなければ、データを取らずに理由を示す", async ({ page, mockApi }) => {
-      signIn(mockApi, dbUser({ permissions: ["menu.runs"], allowed_agent_ids: [] }));
+      signIn(mockApi, dbUser({ permissions: ["menu.approvals"], allowed_agent_ids: [] }));
 
-      await page.goto("/runs");
-      await expect(page.getByRole("heading", { name: "実行履歴", level: 1 })).toBeVisible();
+      await page.goto("/approvals");
+      await expect(page.getByRole("heading", { name: "承認", level: 1 })).toBeVisible();
       await expect(page.getByTestId("capability-required")).toContainText("実行履歴の参照");
-      expect(mockApi.requests.some((request) => request.path === "/api/runs")).toBe(false);
+      expect(mockApi.requests.some((request) => request.path === "/api/approvals")).toBe(false);
       await expectNoPageHorizontalOverflow(page);
     });
 
@@ -198,7 +198,7 @@ for (const viewport of VIEWPORTS) {
       mockApi,
     }) => {
       // ダッシュボード（#262 で廃止）の項目・セクションはナビに出さない。
-      signIn(mockApi, dbUser({ permissions: ["menu.agents", "agent.runs.view"], allowed_agent_ids: ["default"] }));
+      signIn(mockApi, dbUser({ permissions: ["menu.agents", "menu.history"], allowed_agent_ids: ["default"] }));
 
       await page.goto("/agents");
       await expect(page.getByRole("heading", { name: "業務 Agent", level: 1 })).toBeVisible();
@@ -234,7 +234,7 @@ for (const viewport of VIEWPORTS) {
       page,
       mockApi,
     }) => {
-      signIn(mockApi, dbUser({ permissions: ["menu.agents", "agent.runs.view"], allowed_agent_ids: ["default"] }));
+      signIn(mockApi, dbUser({ permissions: ["menu.agents", "menu.history"], allowed_agent_ids: ["default"] }));
 
       await page.goto("/agents");
       await expect(page.getByRole("heading", { name: "業務 Agent", level: 1 })).toBeVisible();

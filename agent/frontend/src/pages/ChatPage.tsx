@@ -127,7 +127,7 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { t } from "@/lib/i18n";
 import { ToolCallArguments } from "@/pages/shared/page-helpers";
 import { processFailureLabels, runFailure } from "@/lib/process-failure";
-import { CAPABILITY_PERMISSIONS, useCapabilities } from "@/lib/permissions";
+import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS, useCapabilities } from "@/lib/permissions";
 import { answerNoticeText, answerText, runFileArtifacts } from "@/lib/run-artifacts";
 import { TaskSteps } from "@/components/chat/TaskSteps";
 import { toolProgressTable } from "@/components/chat/ToolProgressTable";
@@ -1135,14 +1135,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
                 options={
                   <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                    <QuestionTemplatePicker
-                      api={questionTemplatesApi}
-                      product="agent"
-                      value={draft}
-                      onInsert={setDraft}
-                      textareaRef={composerRef}
-                      disabled={agentsLoading}
-                    />
+                    {/* 業務 Agent の「試す」は、「AI 活用」の権限が無くても使える（#7350）。 */}
+                    {hasPermission(MENU_PERMISSIONS.questionTemplates) ? (
+                      <QuestionTemplatePicker
+                        api={questionTemplatesApi}
+                        product="agent"
+                        value={draft}
+                        onInsert={setDraft}
+                        textareaRef={composerRef}
+                        disabled={agentsLoading}
+                      />
+                    ) : null}
                     <ChatModelSelect selection={modelSelection} disabled={stoppable} />
                   </div>
                 }

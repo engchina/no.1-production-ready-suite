@@ -47,7 +47,7 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.features.agent.tools import ToolCall
-from app.security.permissions import APPROVALS_DECIDE, RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import APPROVALS_DECIDE, MENU_CHAT, MENU_HISTORY
 from app.security.service import set_security_service
 
 APPROVAL_TOOL = "nl2sql__nl2sql_query"
@@ -57,7 +57,7 @@ ASK_ARGUMENTS = {
     "options": [{"label": "今月", "description": ""}, {"label": "今年度", "description": ""}],
     "multiple": False,
 }
-USER_PERMISSIONS = [RUNS_VIEW, RUNS_OPERATE, APPROVALS_DECIDE]
+USER_PERMISSIONS = [MENU_CHAT, MENU_HISTORY, APPROVALS_DECIDE]
 
 
 @dataclass

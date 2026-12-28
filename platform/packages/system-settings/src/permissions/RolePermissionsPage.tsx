@@ -71,6 +71,7 @@ import {
   useSecurityEditorSelection,
 } from "../users-roles/shared";
 import { SYSTEM_ADMIN_ROLE_CODE } from "../users-roles/types";
+import { AI_USE_PERMISSION_CODES } from "./navLayout";
 import { ROLE_PERMISSIONS_MESSAGES, type RolePermissionsMessages } from "./messages";
 import type {
   PermissionDefinition,
@@ -823,6 +824,11 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                                     })}
                                   </span>
                                 </div>
+                                {groupCodes.some((code) => AI_USE_PERMISSION_CODES.includes(code)) ? (
+                                  <p className="text-xs text-fg-muted">
+                                    <MessageText text={m.aiUseSharedHint} />
+                                  </p>
+                                ) : null}
                                 {!readOnly ? (
                                   <BulkSelectionActions
                                     selectLabel={m.selectAll}

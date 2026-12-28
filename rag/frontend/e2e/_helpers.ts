@@ -53,8 +53,8 @@ export const CAPABILITY_PERMISSION_CODES = [
   "rag.knowledge_bases.manage",
   "rag.wiki.build",
   "rag.feedback.manage",
-  "rag.chat.share",
-  "rag.question_templates.manage",
+  "ai_use.chat.share",
+  "ai_use.question_templates.manage",
   "rag.system_tables.manage",
 ] as const;
 

@@ -91,7 +91,16 @@ def test_role_details_are_read_once_per_table() -> None:
     roles = [_role(index) for index in range(40)]
     cursor = _Cursor(
         {
-            "NL2SQL_APP_ROLE_PERMISSIONS": [("role-1", "menu.query"), ("role-1", "menu.history")],
+            # 製品の表に残る「AI 活用」の前のコードは読まない（#7350）。
+            "NL2SQL_APP_ROLE_PERMISSIONS": [
+                ("role-1", "menu.profiles"),
+                ("role-1", "menu.direct_sql"),
+                ("role-1", "nl2sql.chat.share"),
+            ],
+            "PLATFORM_ROLE_AI_USE_PERMISSIONS": [
+                ("role-1", "menu.query"),
+                ("role-1", "menu.history"),
+            ],
             "NL2SQL_APP_ROLE_PROFILES": [("role-2", "profile-a")],
             "NL2SQL_APP_DATA_ENTITLEMENTS": [
                 _entitlement_row("role-3", "e-1"),
@@ -103,10 +112,10 @@ def test_role_details_are_read_once_per_table() -> None:
 
     loaded = store._roles_details(cursor, roles)  # noqa: SLF001
 
-    assert len(cursor.executed) == 3
+    assert len(cursor.executed) == 4
     assert [role.role_id for role in loaded] == [role.role_id for role in roles]
     by_id = {role.role_id: role for role in loaded if isinstance(role, RoleRecord)}
-    assert by_id["role-1"].permissions == {"menu.query", "menu.history"}
+    assert by_id["role-1"].permissions == {"menu.profiles", "menu.query", "menu.history"}
     assert by_id["role-2"].allowed_profile_ids == {"profile-a"}
     assert [item.entitlement_id for item in by_id["role-3"].entitlements] == ["e-1", "e-2"]
     assert by_id["role-3"].entitlements[0].role_id == "role-3"
@@ -118,7 +127,7 @@ def test_role_details_are_read_once_per_table() -> None:
 
 def test_single_role_details_use_the_same_queries() -> None:
     store = OracleSecurityStore(_settings())
-    cursor = _Cursor({"NL2SQL_APP_ROLE_PERMISSIONS": [("role-1", "menu.query")]})
+    cursor = _Cursor({"PLATFORM_ROLE_AI_USE_PERMISSIONS": [("role-1", "menu.query")]})
 
     role = store._role_details(cursor, _role(1))  # noqa: SLF001
 

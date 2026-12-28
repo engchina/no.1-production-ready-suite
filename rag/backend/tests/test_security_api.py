@@ -1009,7 +1009,13 @@ def test_role_access_update_prevents_permission_escalation(
     headers = login(client, "delegate")
 
     # 自分が持たない権限（メニュー・capability）は足せない。
-    for permissions in (["menu.upload"], ["rag.search_answer_profiles.manage"]):
+    # 3 製品で共通の「AI 活用」（NL2SQL の画面など）も同じ（#7350）。
+    for permissions in (
+        ["menu.upload"],
+        ["rag.search_answer_profiles.manage"],
+        ["menu.query"],
+        ["ai_use.chat.share"],
+    ):
         response = _put_access(headers, role.role_id, permissions=permissions)
         assert response.status_code == 403
         assert "権限" in response.json()["error_messages"][0]
@@ -1181,7 +1187,13 @@ def test_oracle_store_reads_role_permissions_and_scope() -> None:
     connection = _RecordingConnection(
         {
             "SELECT ROLE_ID, ROLE_CODE": [("role-1", "READER", "閲覧者", "-", 0, 0, 3)],
+            # 製品の表に残る「AI 活用」の前のコードは読まない（#7350）。
             "SELECT ROLE_ID, PERMISSION_CODE FROM RAG_ROLE_PERMISSIONS": [
+                ("role-1", "menu.upload"),
+                ("role-1", "menu.chat"),
+                ("role-1", "rag.chat.share"),
+            ],
+            "SELECT ROLE_ID, PERMISSION_CODE FROM PLATFORM_ROLE_AI_USE_PERMISSIONS": [
                 ("role-1", "menu.search")
             ],
             "SELECT ROLE_ID, SEARCH_ANSWER_PROFILE_ID FROM RAG_ROLE_SEARCH_ANSWER_PROFILES": [
@@ -1193,21 +1205,21 @@ def test_oracle_store_reads_role_permissions_and_scope() -> None:
     )
     role = _oracle_store(connection).get_role("role-1")
     assert role is not None
-    assert role.permissions == {"menu.search"}
+    assert role.permissions == {"menu.upload", "menu.search"}
     assert role.search_answer_profile_ids == {"bv-1", "bv-2"}
     assert role.knowledge_base_ids == {"kb-1"}
     assert role.description == ""
 
 
 def test_oracle_store_lists_roles_without_a_query_per_role() -> None:
-    """ロールの一覧は、ロールの数によらず PLATFORM_ROLES と RAG の 3 表を 1 回ずつ読む（#793）。"""
+    """ロールの一覧は、ロールの数によらず、共通の 2 表と RAG の 3 表を 1 回ずつ読む（#793）。"""
     connection = _RecordingConnection(
         {
             "SELECT ROLE_ID, ROLE_CODE": [
                 (f"role-{index}", f"R{index:02d}", f"R{index}", None, 0, 0, 1)
                 for index in range(30)
             ],
-            "SELECT ROLE_ID, PERMISSION_CODE FROM RAG_ROLE_PERMISSIONS": [
+            "SELECT ROLE_ID, PERMISSION_CODE FROM PLATFORM_ROLE_AI_USE_PERMISSIONS": [
                 ("role-2", "menu.search"),
                 ("role-2", "menu.chat"),
             ],
@@ -1221,7 +1233,7 @@ def test_oracle_store_lists_roles_without_a_query_per_role() -> None:
     roles = {role.role_id: role for role in _oracle_store(connection).list_roles()}
 
     assert len(roles) == 30
-    assert len(connection.statements) == 4
+    assert len(connection.statements) == 5
     assert roles["role-2"].permissions == {"menu.search", "menu.chat"}
     assert roles["role-5"].search_answer_profile_ids == {"bv-1"}
     assert roles["role-9"].knowledge_base_ids == {"kb-1"}
@@ -1244,7 +1256,7 @@ def test_oracle_store_replaces_role_access_in_same_transaction() -> None:
             is_built_in=False,
             archived=False,
             version=1,
-            permissions={"menu.search"},
+            permissions={"menu.search", "menu.upload"},
             search_answer_profile_ids={"bv-1"},
             knowledge_base_ids={"kb-1", "kb-2"},
         ),
@@ -1262,6 +1274,8 @@ def test_oracle_store_replaces_role_access_in_same_transaction() -> None:
         "DELETE FROM RAG_ROLE_PERMISSIONS WHERE ROLE_ID = :role_id",
         "DELETE FROM RAG_ROLE_SEARCH_ANSWER_PROFILES WHERE ROLE_ID = :role_id",
         "DELETE FROM RAG_ROLE_KNOWLEDGE_BASES WHERE ROLE_ID = :role_id",
+        "DELETE FROM PLATFORM_ROLE_AI_USE_PERMISSIONS WHERE ROLE_ID = :role_id",
+        "INSERT INTO PLATFORM_ROLE_AI_USE_PERMISSIONS",
         "INSERT INTO RAG_ROLE_PERMISSIONS",
         "INSERT INTO RAG_ROLE_SEARCH_ANSWER_PROFILES",
         "INSERT INTO RAG_ROLE_KNOWLEDGE_BASES",

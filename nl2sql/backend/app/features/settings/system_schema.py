@@ -261,6 +261,8 @@ PRESERVED_TABLES = frozenset(
         "PLATFORM_USERS",
         "PLATFORM_ROLES",
         "PLATFORM_USER_ROLES",
+        # ロールに付けた「AI 活用」の権限（3 製品で 1 つ。#7350）。
+        "PLATFORM_ROLE_AI_USE_PERMISSIONS",
         "PLATFORM_AUTH_SESSIONS",
         "PLATFORM_LOGIN_ATTEMPTS",
         "PLATFORM_API_KEYS",

@@ -16,7 +16,7 @@ from app.security.permissions import (
     MENU_AUTOMATIONS,
     MENU_EVALUATION,
     MENU_FEEDBACK,
-    MENU_RUNS,
+    MENU_HISTORY,
     RUNS_OPERATE,
     RUNS_VIEW,
 )
@@ -45,7 +45,7 @@ def test_run_operators_can_check_the_runtime_before_creating(auth: ProductionAut
     response = client.get("/api/runtime/status", headers=login("operator-1095"))
     assert response.status_code == 200
 
-    auth.user_with_permissions("viewer-1095", [MENU_RUNS, RUNS_VIEW], agent_ids=["default"])
+    auth.user_with_permissions("viewer-1095", [MENU_HISTORY, RUNS_VIEW], agent_ids=["default"])
     denied = client.get("/api/runtime/status", headers=login("viewer-1095"))
     assert denied.status_code == 403
     assert denied.json()["error_code"] == "SECURITY_ROUTE_FORBIDDEN"

@@ -78,12 +78,30 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Agent 実行担当", level: 1 })).toBeVisible();
       await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
 
-      // 承認の画面はナビに出さないが（#5834）、メニュー権限は「AI 活用」の末尾に残り、ロールに付けられる。
-      const useHeading = page.getByRole("heading", { name: "AI 活用", level: 3 });
-      await expect(useHeading).toHaveCount(1);
-      await expect(
-        useHeading.locator("xpath=ancestor::div[.//input[@type='checkbox']][1]").locator("label")
-      ).toContainText(["チャット", "実行履歴", "承認"]);
+      // 「AI 活用」は 3 製品で共通の権限（#7350）。Agent に画面の無い RAG / NL2SQL の項目も、同じ順で付けられる。
+      const groupLabels = (name: string) =>
+        page
+          .getByRole("heading", { name, level: 3 })
+          .locator("xpath=ancestor::div[.//input[@type='checkbox']][1]")
+          .locator("label");
+      await expect(page.getByRole("heading", { name: "AI 活用", level: 3 })).toHaveCount(1);
+      await expect(groupLabels("AI 活用")).toContainText([
+        "チャット",
+        "RAG 検索",
+        "Wiki 検索",
+        "Graph 検索",
+        "個人用の資料",
+        "SQL 生成",
+        "SELECT SQL を実行",
+        "SQL から質問を生成",
+        "質問テンプレート",
+        "実行履歴",
+        "チャットの共有",
+        "共通の質問テンプレートの管理",
+      ]);
+      await expect(page.getByText("3 製品で共通です。どの製品で保存しても、すべての製品に反映されます。")).toHaveCount(1);
+      // 承認の画面はナビに出さないが（#5834）、メニュー権限は「改善・運用」の末尾に残り、ロールに付けられる。
+      await expect(groupLabels("改善・運用")).toContainText(["品質評価", "フィードバック", "利用状況", "承認"]);
 
       const agents = page.getByTestId("security-roles-agent-access-list");
       await expect(agents).toHaveAccessibleName("利用できる業務 Agent");
@@ -198,7 +216,7 @@ test("API キーの管理は専用権限で開け、削除を確定できる", {
   await expect(dialog).toContainText("利用者 A");
   await dialog.getByRole("button", { name: "削除", exact: true }).click();
   await expect.poll(() => revoked).toEqual(["key-a"]);
-  mockApi.setCurrentUser(dbUser({ permissions: ["menu.chat", "agent.runs.operate"] }));
+  mockApi.setCurrentUser(dbUser({ permissions: ["menu.chat"] }));
   await page.goto("/settings/security/api-keys");
   await expect(page).toHaveURL(/\/forbidden$/);
 });

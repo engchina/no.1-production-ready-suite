@@ -224,9 +224,9 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 | API | 権限 | 内容 |
 |---|---|---|
-| `GET /api/chat-shares/{conversation_id}?turn_id=` | `*.chat.share` | いま見られる人・共有できない理由・共有の後に増えた往復があるか |
-| `GET /api/chat-shares/{conversation_id}/candidates?keyword=` | `*.chat.share` | 相手の候補。2 文字以上で探し、20 人まで。返すのは名前・ログイン ID・所属だけ |
-| `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `*.chat.share` | 共有・範囲の更新・取り消し |
+| `GET /api/chat-shares/{conversation_id}?turn_id=` | `ai_use.chat.share` | いま見られる人・共有できない理由・共有の後に増えた往復があるか |
+| `GET /api/chat-shares/{conversation_id}/candidates?keyword=` | `ai_use.chat.share` | 相手の候補。2 文字以上で探し、20 人まで。返すのは名前・ログイン ID・所属だけ |
+| `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `ai_use.chat.share` | 共有・範囲の更新・取り消し |
 | `GET /api/shared-chats`・`GET /api/shared-chats/{conversation_id}` | `menu.chat` | 自分に共有された会話の一覧と中身（見せてよい項目だけ） |
 
 - **製品が渡すもの**: `ChatShareProduct`（会話の対象の権限・自分の会話の今の状態・会話が残っているか）と、中身を返す `GET /shared-chats/{conversation_id}`。中身は会話の API の応答を流用せず、見せる項目だけを詰め直す。本文に残る見られない資料の名前は `chat_sharing.masking` で除く（RAG・Agent 共通）。
@@ -476,7 +476,7 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 
 決定は [D-7273](../../docs/decisions/D-7273-question-templates.md)。処理は `pr_system_settings.question_templates`（3 製品が `build_question_templates_router` で同じ API を持つ）、保存は共通の表 `PLATFORM_QUESTION_TEMPLATES`。
 
-- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は製品の `*.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
+- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は`ai_use.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
 - **選ぶための一覧**: `GET /api/question-templates?usable=true` は、system_admin にも「共通」と自分の「個人」だけを返す。管理の画面（`usable` なし）は見える範囲の全部を返す。並びは名前の順。
 - **変更の衝突**: 更新は本文の `version`、削除は `If-Match` で確かめ、違えば 409。
 - **出力**: `GET /api/question-templates/export`（絞り込みの全件）と `/{template_id}/export`。`format` は `docx` / `csv`。CSV は `pr_system_settings.csv_export`（監査ログの CSV と同じ BOM と式の無害化）。

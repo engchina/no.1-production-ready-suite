@@ -600,7 +600,7 @@ test("存在しない実行の URL は他の結果へ置換せず、一覧に戻
 });
 
 test("閲覧だけの利用者には作成・監査・実行の操作を出さない", { tag: "@responsive" }, async ({ page, mockApi }) => {
-  mockApi.setCurrentUser(dbUser({ permissions: ["menu.runs", "agent.runs.view"], allowed_agent_ids: ["default"] }));
+  mockApi.setCurrentUser(dbUser({ permissions: ["menu.history"], allowed_agent_ids: ["default"] }));
   seedRun(mockApi);
   await page.goto("/runs");
   await expect(page.locator('a[data-run-id="run-layout"]')).toBeVisible();

@@ -69,11 +69,11 @@ export const CAPABILITY_PERMISSIONS = {
   graphBuild: "rag.graph.build",
   graphPublish: "rag.graph.publish",
   /** 自分の会話を、選んだ人に見せる（既定はどのロールにも付けない。D-7303）。 */
-  chatShare: "rag.chat.share",
+  chatShare: "ai_use.chat.share",
   /** フィードバックの回答を登録済みQ&Aへ反映する。 */
   feedbackManage: "rag.feedback.manage",
   /** 共通の質問テンプレートの作成・変更・削除。 */
-  questionTemplatesManage: "rag.question_templates.manage",
+  questionTemplatesManage: "ai_use.question_templates.manage",
   /** RAG のシステムテーブルの初期化・全再作成。 */
   systemTablesManage: "rag.system_tables.manage",
 } as const;

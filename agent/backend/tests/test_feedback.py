@@ -22,7 +22,7 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.security.domain import LOCAL_DEBUG_USER_UUID
-from app.security.permissions import MENU_FEEDBACK, MENU_RUNS, RUNS_OPERATE
+from app.security.permissions import MENU_FEEDBACK, MENU_HISTORY, RUNS_OPERATE
 from app.security.service import set_security_service
 
 NOW = datetime(2026, 10, 2, 3, 0, tzinfo=UTC)
@@ -276,7 +276,7 @@ def auth(monkeypatch: MonkeyPatch) -> Iterator[ProductionAuth]:
 def test_feedback_permissions(auth: ProductionAuth, seeded_runs: None) -> None:
     del seeded_runs
     # 画面の閲覧だけでは評価を付けられない（チャットの利用者 = Run の実行権限）。
-    auth.user_with_permissions("viewer-774", [MENU_RUNS], agent_ids=["default"])
+    auth.user_with_permissions("viewer-774", [MENU_HISTORY], agent_ids=["default"])
     viewer = login("viewer-774")
     rated = client.put(
         "/api/runs/feedback-774-done/feedback", json={"rating": "helpful"}, headers=viewer

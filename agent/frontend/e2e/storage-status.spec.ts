@@ -129,7 +129,7 @@ test("実行環境のメニュー権限だけの運用担当も、保存先の�
 test("実行環境を開けない利用者には、管理者への依頼を出す（リンクは出さない）", async ({ page, mockApi }) => {
   mockApi.state.runtimeStorage = { ...RUNTIME_STORAGE_MEMORY };
   mockApi.setCurrentUser(
-    dbUser({ login_user_id: "viewer.user", permissions: ["agent.runs.view"], allowed_agent_ids: ["default"] })
+    dbUser({ login_user_id: "viewer.user", permissions: ["menu.history"], allowed_agent_ids: ["default"] })
   );
   await page.goto("/runs");
   const notice = page.getByTestId("storage-not-persistent-notice");

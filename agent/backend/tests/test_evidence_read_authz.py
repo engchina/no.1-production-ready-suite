@@ -46,10 +46,10 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.features.agent.tools import ToolCall, ToolResult, mcp_function_name
-from app.security.permissions import APPROVALS_DECIDE, RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import APPROVALS_DECIDE, MENU_CHAT, MENU_HISTORY
 from app.security.service import set_security_service
 
-USER_PERMISSIONS = [RUNS_VIEW, RUNS_OPERATE, APPROVALS_DECIDE]
+USER_PERMISSIONS = [MENU_CHAT, MENU_HISTORY, APPROVALS_DECIDE]
 READABLE = "doc-a"
 HIDDEN = "doc-b"
 HIDDEN_TEXT = "doc-b の合成の抜粋"

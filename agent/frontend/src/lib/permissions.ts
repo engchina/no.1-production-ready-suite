@@ -16,7 +16,7 @@ export const MENU_PERMISSIONS = {
   skills: "menu.skills",
   runtimes: "menu.runtimes",
   questionTemplates: "menu.question_templates",
-  runs: "menu.runs",
+  runs: "menu.history",
   automations: "menu.automations",
   approvals: "menu.approvals",
   evaluation: "menu.evaluation",
@@ -52,9 +52,9 @@ export const CAPABILITY_PERMISSIONS = {
   /** 自分の業務 Agent の作成（#2523。持ち主として自分の Agent だけを管理する）。 */
   buildAgents: "agent.agents.build",
   /** 共通の質問テンプレートの作成・変更・削除（3 製品共通）。 */
-  questionTemplatesManage: "agent.question_templates.manage",
+  questionTemplatesManage: "ai_use.question_templates.manage",
   /** 自分の会話を、選んだ人に見せる（既定はどのロールにも付けない。Agent 管理にも含めない。D-7303）。 */
-  chatShare: "agent.chat.share",
+  chatShare: "ai_use.chat.share",
   /** 業務 Agent・スキル・運用設定・システム設定の変更とすべての操作（admin）。 */
   admin: "agent.admin",
 } as const;
@@ -70,6 +70,8 @@ export type CapabilityPermission =
 export interface AgentCapabilities {
   /** Control Plane の実データ（Run・Agent・スキル・Runtime など）を読める（viewer 相当のいずれか）。 */
   viewRuns: boolean;
+  /** 「実行履歴」の画面を開ける（「AI 活用」の権限。ほかの画面からの導線に使う。#7350）。 */
+  openRuns: boolean;
   operateRuns: boolean;
   decideApprovals: boolean;
   viewAudit: boolean;
@@ -86,6 +88,7 @@ export function agentCapabilities(hasPermission: HasPermission): AgentCapabiliti
   return {
     viewRuns:
       operateRuns || decideApprovals || viewAudit || hasPermission(CAPABILITY_PERMISSIONS.runsView),
+    openRuns: hasPermission(MENU_PERMISSIONS.runs),
     operateRuns,
     decideApprovals,
     viewAudit,

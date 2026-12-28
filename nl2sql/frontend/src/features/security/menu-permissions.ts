@@ -52,7 +52,7 @@ export const CAPABILITY_PERMISSIONS = {
   queryGenerate: "nl2sql.query.generate",
   sqlExecute: "nl2sql.sql.execute",
   // 会話の共有（D-7303）。既定はどのロールにも付けない。
-  chatShare: "nl2sql.chat.share",
+  chatShare: "ai_use.chat.share",
   feedbackWrite: "nl2sql.feedback.write",
   feedbackManage: "nl2sql.feedback.manage",
   selectAiAssetsRead: "nl2sql.select_ai_assets.read",
@@ -60,7 +60,7 @@ export const CAPABILITY_PERMISSIONS = {
   selectAiAssetsManage: "nl2sql.select_ai_assets.manage",
   sampleDataManage: "nl2sql.sample_data.manage",
   learningMaterialManage: "nl2sql.learning_material.manage",
-  questionTemplatesManage: "nl2sql.question_templates.manage",
+  questionTemplatesManage: "ai_use.question_templates.manage",
   systemStatusRead: "nl2sql.system_status.read",
   persistenceRecover: "nl2sql.persistence.recover",
 } as const;
@@ -196,6 +196,7 @@ const PERMISSION_IMPLIES: Record<string, string[]> = {
   ],
 };
 
+// 「AI 活用」の権限には対応づけない（backend と同じ。#7350）。
 const LEGACY_PERMISSION_ALIASES: Record<string, string[]> = {
   "dashboard.view": [MENU_PERMISSIONS.settingsAppearance],
   "documents.view": [
@@ -234,19 +235,10 @@ const LEGACY_PERMISSION_ALIASES: Record<string, string[]> = {
   ],
   "business_views.view": [MENU_PERMISSIONS.profiles],
   "business_views.manage": [MENU_PERMISSIONS.profiles],
-  "business_views.use": [MENU_PERMISSIONS.query, MENU_PERMISSIONS.profiles],
-  "search.view": [
-    MENU_PERMISSIONS.query,
-    MENU_PERMISSIONS.directSql,
-    MENU_PERMISSIONS.sqlToQuestion,
-    MENU_PERMISSIONS.history,
-  ],
-  "search.execute": [MENU_PERMISSIONS.query, MENU_PERMISSIONS.directSql],
-  "search.export": [
-    MENU_PERMISSIONS.query,
-    MENU_PERMISSIONS.directSql,
-    MENU_PERMISSIONS.history,
-  ],
+  "business_views.use": [MENU_PERMISSIONS.profiles],
+  "search.view": [],
+  "search.execute": [],
+  "search.export": [],
   "evaluation.view": [
     MENU_PERMISSIONS.feedbackManagement,
     MENU_PERMISSIONS.questionClassifierModels,

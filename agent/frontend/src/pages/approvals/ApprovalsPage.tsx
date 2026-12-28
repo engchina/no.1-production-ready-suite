@@ -526,7 +526,7 @@ export function ApprovalsPage() {
                       <ApprovalFact label={t("audit.runId")} value={selected.run.id} mono />
                       <ApprovalFact label={t("audit.runStatus")} value={runStatusView(selected.run.status).label} />
                     </dl>
-                    {capabilities.viewRuns ? (
+                    {capabilities.openRuns ? (
                       <ButtonLink
                         to={`/runs?id=${encodeURIComponent(selected.run.id)}`}
                         linkComponent={Link}

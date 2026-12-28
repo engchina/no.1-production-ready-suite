@@ -179,7 +179,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
         <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
-        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} runHref={runHref} />} />
+        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogRoute />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -266,14 +266,20 @@ function RouteLoadingFallback() {
 /** 監査ログの「AI の実行」から、実行履歴の詳細を開く（#7232）。 */
 const runHref = (runId: string) => `${APP_ROUTES.runs}?id=${encodeURIComponent(runId)}`;
 
-const CAPABILITY_REQUIREMENTS: Record<keyof AgentCapabilities, I18nKey> = {
+/** 監査の権限は「実行履歴」を含まない（#7350）。開けない人には、実行の ID を文字だけで出す。 */
+function AuditLogRoute() {
+  const { openRuns } = useCapabilities();
+  return <AuditLogPage api={auditLogApi} runHref={openRuns ? runHref : undefined} />;
+}
+
+const CAPABILITY_REQUIREMENTS = {
   viewRuns: "capability.viewRuns",
   operateRuns: "capability.operateRuns",
   decideApprovals: "capability.decideApprovals",
   viewAudit: "capability.viewAudit",
   buildAgents: "capability.buildAgents",
   admin: "capability.admin",
-};
+} satisfies Partial<Record<keyof AgentCapabilities, I18nKey>>;
 
 /** 画面の実データの閲覧に必要な capability が無ければ、データを取らずに権限不足を説明する（#215）。 */
 function Capability({
@@ -281,7 +287,7 @@ function Capability({
   titleKey,
   children,
 }: {
-  need: keyof AgentCapabilities;
+  need: keyof typeof CAPABILITY_REQUIREMENTS;
   titleKey: I18nKey;
   children: ReactNode;
 }) {

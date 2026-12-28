@@ -39,7 +39,7 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.features.agent.tools import ToolCall, ToolResult
-from app.security.permissions import RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import MENU_CHAT, RUNS_OPERATE, RUNS_VIEW
 from app.security.service import get_security_service, set_security_service
 from app.settings import get_settings
 
@@ -854,8 +854,8 @@ def test_run_detail_shows_who_cancelled_and_the_key_visible_to_the_viewer(
 ) -> None:
     """実行の詳細の「取消」: 取り消した人・入口と、見ている人が見られるキーの名前だけ（#3348）。"""
     del agents
-    auth.user_with_permissions("mcp3348-a", [RUNS_OPERATE], agent_ids=[AGENT_ID])
-    auth.user_with_permissions("mcp3348-b", [RUNS_OPERATE], agent_ids=[AGENT_ID])
+    auth.user_with_permissions("mcp3348-a", [MENU_CHAT], agent_ids=[AGENT_ID])
+    auth.user_with_permissions("mcp3348-b", [MENU_CHAT], agent_ids=[AGENT_ID])
     auth.create_user("mcp3348-admin", system_admin=True)
     user_a, user_b, admin = login("mcp3348-a"), login("mcp3348-b"), login("mcp3348-admin")
     key_a = _bearer(_issue_key(user_a, name="合成のキー A")["token"])
