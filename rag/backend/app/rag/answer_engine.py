@@ -108,9 +108,10 @@ from app.rag.cross_references import (
     REFERENCE_TARGETS_KEY,
     ReferenceTarget,
     SectionIndex,
+    cited_document_rank,
     citing_document_title,
+    described_name,
     document_name_references,
-    document_reference_rank,
     expand_abbreviation_specs,
     extract_references,
     is_file_name_reference,
@@ -336,12 +337,14 @@ class _SearchState:
     )
     query_reference_targets: dict[str, list[ReferenceTarget]] = field(default_factory=dict)
     reference_section_indexes: dict[tuple[str, str], SectionIndex] = field(default_factory=dict)
-    # 他の文書への参照の文書名に合う文書((範囲, 文書名の比較形) ごと。当たり方の順。#1400)。
-    reference_documents: dict[tuple[str, str], list[tuple[str, str]]] = field(default_factory=dict)
+    # 参照元の文書(文書, 版)ごとの題名。同じ文書の起点の全部から集める(題名の無い章の起点からも
+    # 同じ参照先に決まり、起点の順で変わらない。#7368)。
+    reference_citing_titles: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     reference_versions: dict[tuple[str, str], list[str]] = field(default_factory=dict)
-    # 他の文書への参照の文書を決められなかった理由((範囲, 参照元の文書, 文書名) ごと。#5208)。
+    # 他の文書への参照の文書を決められなかった理由((範囲, 参照元の文書, 文書名,
+    # 「〜の文書」の「〜」) ごと。#5208・#7368)。
     # 範囲に無い(未登録と範囲・権限の外を区別しない)・同名が複数・有効な版が 1 つでない。
-    reference_document_outcomes: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    reference_document_outcomes: dict[tuple[str, str, str, str], str] = field(default_factory=dict)
     # 文書全体への参照の参照先の読み方(参照先の鍵ごと。目次から選んだ章節か、読まなかった理由か。
     # #5263・#5348)と、章節を選ぶ呼び出しの記録。
     reference_reads: dict[tuple[str, ...], Any] = field(default_factory=dict)
@@ -2516,6 +2519,8 @@ class AnswerEngine:
         target_sources: dict[tuple[str, ...], list[str]] = {}
         discovered = 0
         resolution_errors = 0
+        for anchor in anchors[:limit]:
+            _citing_titles(state, anchor)
         await self._prefetch_reference_documents(scope, state, anchors[:limit])
         for position, anchor in enumerate(anchors, start=1):
             if position > limit:
@@ -3011,15 +3016,14 @@ class AnswerEngine:
                 continue
             stored = reference_targets(anchor.metadata)
             for target in [*stored, *_document_name_targets(anchor, stored)]:
-                key = title_key(target.document_title or "")
-                cache_key = (scope_key, key)
-                if (
-                    len(key) >= 2
-                    and key not in keys
-                    and cache_key not in state.reference_documents
-                    and cache_key not in state.reference_document_rows
-                ):
-                    keys.append(key)
+                for name in filter(None, (target.document_title, described_name(target))):
+                    key = title_key(name)
+                    if (
+                        len(key) >= 2
+                        and key not in keys
+                        and (scope_key, key) not in state.reference_document_rows
+                    ):
+                        keys.append(key)
         if not keys:
             return
         try:
@@ -3272,7 +3276,7 @@ class AnswerEngine:
     ) -> list[RetrievedChunk]:
         """他の文書への参照を検索範囲の文書から解決し、参照先の節の chunk を返す(#1280)。
 
-        文書名・タイトルが合う文書(``_reference_documents``)のうち、当たり方の確かなもの、名前の
+        文書名・タイトルが合う文書(``cited_document_rank``)のうち、当たり方の確かなもの、名前の
         短いものを選ぶ。節は、その文書の見出しの列から取込時と同じ規則で決める。版は 1 つの
         chunk_set にそろえる。
         """
@@ -3339,15 +3343,31 @@ class AnswerEngine:
         target: ReferenceTarget,
     ) -> str | None:
         """範囲内で唯一に特定できる文書だけを返す。並び順で曖昧さを隠さない。"""
-        documents = await self._reference_documents(scope, state, target.document_title or "")
+        title = target.document_title or ""
+        scope_key = json.dumps(scope, ensure_ascii=False, sort_keys=True)
+        citing = _citing_titles(state, anchor)
+        ranked: list[tuple[tuple[int, int], str]] = []
+        for name in filter(None, (title, described_name(target))):
+            # 書かれたままの名前(順位 2 まで)で当たれば、「〜の文書」の「〜」では探さない。
+            if any(rank[0] <= 2 for rank, _document_id in ranked):
+                break
+            ranked += [
+                (rank, document_id)
+                for document_id, file_name, headings in await self._reference_document_rows(
+                    scope, state, name
+                )
+                if (rank := cited_document_rank(target, citing, file_name, headings)) is not None
+            ]
+        # いちばん確かな当たり方の文書。同順位を名前の長さ・文書順で一つに決めない。
+        best = min(ranked)[0] if ranked else None
         identifiers = {
             document_id
-            for document_id, _name in documents
-            if document_id != anchor.document_id
+            for rank, document_id in ranked
+            if rank == best
+            and document_id != anchor.document_id
             and (not scope.get("document_id") or document_id == scope["document_id"])
         }
-        scope_key = json.dumps(scope, ensure_ascii=False, sort_keys=True)
-        outcome_key = (scope_key, anchor.document_id, target.document_title or "")
+        outcome_key = (scope_key, anchor.document_id, title, described_name(target) or "")
         if len(identifiers) != 1:
             state.reference_document_outcomes[outcome_key] = (
                 "document_ambiguous" if identifiers else "document_not_found"
@@ -3365,43 +3385,25 @@ class AnswerEngine:
         state.reference_document_outcomes[outcome_key] = "document_version_unconfirmed"
         return None
 
-    async def _reference_documents(
-        self, scope: dict[str, str], state: _SearchState, title: str
-    ) -> list[tuple[str, str]]:
-        """参照の文書名に合う、検索範囲の文書の (id, 文書名)。確かな当たり方、名前の短い順(#1400)。
+    async def _reference_document_rows(
+        self, scope: dict[str, str], state: _SearchState, name: str
+    ) -> list[tuple[str, str, tuple[str, ...]]]:
+        """参照の名前を含む、検索範囲の文書の (id, 文書名, タイトルの候補)(#1400)。
 
-        文書名(ファイル名)と文書のタイトル(番号の無い先頭の見出し)、それらの別名(年度・版・
-        括弧書きを外した形)と照合する(``document_reference_rank``。NFKC。拡張子つきのファイル名の形は
-        ファイル名の完全一致だけ。#5208)。範囲は検索と同じ
+        どの文書に当たるかは ``cited_document_rank`` が決める。範囲は検索と同じ
         (KB・利用者の権限・有効な chunk_set・旧版は既定で除く)。1 回の回答の中では cache する。
         """
-        key = title_key(title)
-        scope_key = json.dumps(scope, ensure_ascii=False, sort_keys=True)
-        cache_key = (scope_key, key)
-        # ファイル名の形の参照は照合の規則が違うので、同じ比較形の文書名と結果を分ける(#5208)。
-        documents_key = (scope_key, f"file:{title}") if is_file_name_reference(title) else cache_key
-        if documents_key in state.reference_documents:
-            return state.reference_documents[documents_key]
-        documents: list[tuple[str, str]] = []
-        if len(key) >= 2:
-            rows = state.reference_document_rows.get(cache_key)
-            if rows is None:
-                rows = await self._oracle.retrieval_reference_documents(
-                    scope, title=key, limit=_REFERENCE_DOCUMENT_CANDIDATES
-                )
-            ranked = sorted(
-                (match, len(file_name), document_id, file_name)
-                for document_id, file_name, headings in rows
-                if (match := document_reference_rank(title, file_name, headings)) is not None
+        key = title_key(name)
+        if len(key) < 2:
+            return []
+        cache_key = (json.dumps(scope, ensure_ascii=False, sort_keys=True), key)
+        if cache_key not in state.reference_document_rows:
+            state.reference_document_rows[
+                cache_key
+            ] = await self._oracle.retrieval_reference_documents(
+                scope, title=key, limit=_REFERENCE_DOCUMENT_CANDIDATES
             )
-            # 一致の強さで絞るが、同順位を名前の長さ・文書順で一つに決めない。
-            documents = [
-                (document_id, file_name)
-                for match, _length, document_id, file_name in ranked
-                if match == ranked[0][0]
-            ]
-        state.reference_documents[documents_key] = documents
-        return documents
+        return state.reference_document_rows[cache_key]
 
     async def _document_reference_chunks(
         self,
@@ -4520,6 +4522,8 @@ def _reference_target_cache_key(
         anchor.document_id,
         str(anchor.metadata.get("chunk_set_id") or ""),
         title_key(target.document_title),
+        # 『設備更新の計画』と「設備更新の計画」は当て方が違う(#7368)。
+        described_name(target) or "",
         target.kind,
         target.key,
         request.query if request is not None and target.kind == "document" else "",
@@ -4740,10 +4744,21 @@ def _reference_document_outcome(
             json.dumps(dict(scope), ensure_ascii=False, sort_keys=True),
             anchor.document_id,
             target.document_title,
+            described_name(target) or "",
         )
         if outcome := state.reference_document_outcomes.get(key):
             return outcome
     return "no_available_content"
+
+
+def _citing_titles(state: _SearchState, anchor: RetrievedChunk) -> list[str]:
+    """参照元の文書の題名(これまでに見た同じ版の起点から集めたもの。#7368)。"""
+    key = (anchor.document_id, str(anchor.metadata.get("chunk_set_id") or ""))
+    titles = state.reference_citing_titles.setdefault(key, [])
+    title = citing_document_title([anchor], anchor.file_name or "")
+    if title not in titles:
+        titles.append(title)
+    return titles
 
 
 def _document_name_targets(
@@ -4758,11 +4773,13 @@ def _document_name_targets(
     if is_derived_chunk(anchor):
         return []
     known = {
-        title_key(target.document_title or "") for target in stored if target.kind == "document"
+        (title_key(target.document_title or ""), described_name(target))
+        for target in stored
+        if target.kind == "document"
     }
     targets: list[ReferenceTarget] = []
     for spec in document_name_references(anchor.text):
-        key = title_key(spec.document_title or "")
+        key = (title_key(spec.document_title or ""), described_name(spec))
         if key in known or same_document_title(spec.document_title or "", anchor.file_name or ""):
             continue
         known.add(key)

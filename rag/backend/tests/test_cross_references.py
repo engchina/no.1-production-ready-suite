@@ -39,6 +39,7 @@ from app.rag.cross_references import (
     document_name_references,
     extract_references,
     heading_keys,
+    omitted_title_words,
     reference_targets,
     same_document_title,
     section_path_within,
@@ -1530,6 +1531,30 @@ async def test_multi_hop_common_window_reference_stays_within_knowledge_base() -
         ),
         ("ＨＲＭ運用手順書を確認する。", [("HRM運用手順書", "HRM運用手順書")]),
         ("保管の期間はデータ保管規程による。", [("データ保管規程", "データ保管規程")]),
+        ("切替モードの文書を参照。", [("切替モードの文書", "切替モードの文書")]),
+        (
+            "事前の操作は切替モードの文書と安全基準を見ること。",
+            [("安全基準", "安全基準"), ("切替モードの文書", "切替モードの文書")],
+        ),
+        (
+            "安全基準と切替モードの文書を確認する。",
+            [("安全基準", "安全基準"), ("切替モードの文書", "切替モードの文書")],
+        ),
+        (
+            "切替モードの文書又は安全基準及び保守規程を参照。",
+            [
+                ("安全基準", "安全基準"),
+                ("保守規程", "保守規程"),
+                ("切替モードの文書", "切替モードの文書"),
+            ],
+        ),
+        ("点検方法と安全基準を参照。", [("安全基準", "安全基準")]),
+        ("利用案内の資料を参照。", [("利用案内の資料", "利用案内の資料")]),
+        (
+            "点検方法の文書と安全基準を参照。",
+            [("安全基準", "安全基準"), ("点検方法の文書", "点検方法の文書")],
+        ),
+        ("『保守規程』の文書を参照。", [("『保守規程』", "保守規程")]),
     ],
     ids=[
         "check-with",
@@ -1540,6 +1565,14 @@ async def test_multi_hop_common_window_reference_stays_within_knowledge_base() -
         "quoted",
         "full-width",
         "according-to",
+        "described-by-noun",
+        "listed-described-first",
+        "listed-suffix-first",
+        "kanji-connectors",
+        "excluded-name-ending",
+        "name-ending-with-label-connector",
+        "described-excluded-ending",
+        "quoted-with-noun",
     ],
 )
 def test_extract_document_name_references(text: str, expected: list[tuple[str, str]]) -> None:
@@ -1564,6 +1597,9 @@ def test_extract_document_name_references(text: str, expected: list[tuple[str, s
         "台帳で確かめます。",
         "第3章で確認する。",
         "別紙1で確認する。",
+        "切替モードの書式を確認する。",
+        "定格値は冷却水ポンプの表を参照。",
+        "冷却水ポンプと潤滑油を確認する。",
     ],
     ids=[
         "role",
@@ -1578,6 +1614,9 @@ def test_extract_document_name_references(text: str, expected: list[tuple[str, s
         "too-short",
         "chapter-label",
         "appendix-label",
+        "noun-prefix-of-longer-word",
+        "table-in-same-document",
+        "listed-generic-noun",
     ],
 )
 def test_extract_document_name_references_ignores_generic_words(text: str) -> None:
@@ -1641,6 +1680,58 @@ def test_annotate_cross_references_keeps_document_name_references_unresolved() -
     )
     # 自分の文書名の参照は残さない(空の列は解決済みの印)。
     assert chunks[1].metadata[REFERENCE_TARGETS_KEY] == "[]"
+
+
+def test_annotate_cross_references_does_not_store_described_names() -> None:
+    """「〜の文書」は取込で残さない(Wiki の図に開けない参照を出さない。#7368)。"""
+    chunks = [
+        _chunk(0, "切替モードの文書と安全基準を参照。", "第1章 総則"),
+        _chunk(1, "切替モードの文書を参照。", "第2章 手順"),
+    ]
+
+    annotate_cross_references(chunks, document_title="procedure.md")
+
+    assert [t.document_title for t in reference_targets(chunks[0].metadata)] == ["安全基準"]
+    assert chunks[1].metadata[REFERENCE_TARGETS_KEY] == "[]"
+
+
+def test_described_names_do_not_push_out_stored_references() -> None:
+    """取込で残さない「〜の文書」は、1 chunk の参照の上限を使わない(#7368)。"""
+    names = [f"{word}社内規程" for word in "甲乙丙丁戊己"]
+    text = "".join(f"{name}を参照。" for name in ["切替モードの文書", "運転記録の資料", *names])
+    chunk = _chunk(0, text, "第1章 総則")
+
+    annotate_cross_references([chunk], document_title="procedure.md")
+
+    assert [target.document_title for target in reference_targets(chunk.metadata)] == names
+
+
+@pytest.mark.parametrize("quoted_first", [True, False], ids=["quoted-first", "plain-first"])
+@pytest.mark.parametrize("split", [True, False], ids=["two-chunks", "one-chunk"])
+async def test_quoted_and_described_names_are_resolved_separately(
+    quoted_first: bool, split: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """『〜の計画』と「〜の計画」は当て方が違うので、書かれた順で結果を変えない(#7368)。"""
+    texts = ["『設備更新の計画』を参照。", "設備更新の計画を参照。"]
+    texts = texts if quoted_first else texts[::-1]
+    anchors = [
+        _citing(index, text, "サンプル系列 交換手順")
+        for index, text in enumerate(texts if split else ["".join(texts)])
+    ]
+
+    assert await _expanded(monkeypatch, anchors, [_titled("a", "設備更新")]) == {"a:0"}
+
+
+async def test_described_name_compares_every_document_of_the_base_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """見出しに「〜の文書」を含む文書だけで決めず、同名の文書があれば決めない(#7368)。"""
+    listed = _titled("a", "切替モード")
+    listed.metadata["section_path"] = "切替モード > 切替モードの文書の一覧"
+    anchor = _citing(0, "切替モードの文書を参照。", "サンプル系列 交換手順")
+
+    assert await _expanded(monkeypatch, [anchor], [listed]) == {"a:0"}
+    assert await _expanded(monkeypatch, [anchor], [listed, _titled("b", "切替モード")]) == set()
 
 
 _SALES_CASE = "br-sales-change-window"
@@ -1797,6 +1888,198 @@ async def test_document_name_reference_needs_exact_title() -> None:
     # 一般語は照合の SQL も読まない。
     assert oracle.document_calls == [{"filters": {}, "title": "保守計画"}]
     assert oracle.search_calls == []
+
+
+def test_listed_names_cut_by_the_lookback_are_not_names() -> None:
+    """遡る文字数で途中から始まる名前の後半を、別の名前にしない(#7368)。"""
+    names = [f"{word}設備定期点検作業安全基準" for word in "冷温水気油電"]
+    text = "と".join(names) + "を参照。"
+
+    assert {spec.document_title for spec in document_name_references(text)} <= set(names)
+
+
+@pytest.mark.parametrize(
+    ("name", "citing", "title", "expected"),
+    [
+        ("安全基準", "サンプル系列 交換手順", "サンプル系列 安全基準（架空）", 1),
+        ("安全基準", "サンプル系列 保守 交換手順", "サンプル系列 保守 安全基準 第2版", 2),
+        ("安全基準", "サンプル系列 交換手順", "サンプル系列_安全基準.md", 1),
+        ("安全基準", "サンプル系列 交換手順", "サンプル系列 保守 安全基準", 0),
+        ("安全基準", "サンプル系列 交換手順", "別の系列 安全基準", 0),
+        ("保守計画", "サンプル系列 交換手順", "サンプル系列 定期保守計画", 0),
+        ("保守計画", "定期 交換手順", "定期保守計画", 0),
+        ("保守計画", "定 期 点 検 手 順", "定 期 保 守 計 画", 0),
+        ("安全基準.md", "サンプル系列 交換手順", "サンプル系列 安全基準.md", 0),
+    ],
+    ids=[
+        "same-series",
+        "two-shared-words",
+        "file-name-separator",
+        "extra-word",
+        "other-series",
+        "partial-word",
+        "joined-words",
+        "spaced-characters",
+        "file-name-form",
+    ],
+)
+def test_omitted_title_words_compares_whole_words(
+    name: str, citing: str, title: str, expected: int
+) -> None:
+    """省いた語として補うのは、参照元の題名の先頭の語だけ。語の途中からは当てない(#7368)。"""
+    assert omitted_title_words(name, [citing], title) == expected
+    assert omitted_title_words(name, [citing], "a01.md", [title]) == expected
+
+
+def _titled(name: str, title: str, *, file_name: str | None = None) -> RetrievedChunk:
+    return _retrieved(
+        f"{name}:0",
+        title,
+        title,
+        document_id=name,
+        file_name=file_name or f"{name}.md",
+        chunk_set_id=name,
+    )
+
+
+def _citing(index: int, text: str, heading: str) -> RetrievedChunk:
+    return _retrieved(
+        f"procedure:{index}",
+        text,
+        heading,
+        document_id="procedure",
+        file_name="procedure.md",
+        chunk_set_id="procedure",
+        targets=[],
+    )
+
+
+async def _expanded(
+    monkeypatch: pytest.MonkeyPatch, anchors: list[RetrievedChunk], others: list[RetrievedChunk]
+) -> set[str]:
+    """起点から参照をたどった後の、起点でない chunk。"""
+    engine, _sections, _llm = _outline_engine(monkeypatch, ReferenceOracle(anchors, others))
+    result = await search_with_expansions(
+        engine, SearchRequest(query="q"), _SearchState(), retrieval_queries=["q"]
+    )
+    return set(_order(result)) - {anchor.chunk_id for anchor in anchors}
+
+
+@pytest.mark.parametrize(
+    "other_file", ["other.md", "別の系列_安全基準.md"], ids=["plain-file", "file-name-contains"]
+)
+async def test_series_name_omitted_reference_reaches_same_series_only(
+    other_file: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """系列の名前を省いた参照は、参照元と同じ系列の文書だけを足す(#7368)。
+
+    ファイル名が名前を含む別の系列の文書があっても、同じ系列の題名の一致を先に使う。
+    """
+    added = await _expanded(
+        monkeypatch,
+        [_citing(0, "事前の操作は切替モードの文書と安全基準を見ること。", "サンプル系列 交換手順")],
+        [
+            _titled("mode", "サンプル系列 切替モード（架空）"),
+            _titled("safety", "サンプル系列 安全基準（架空）"),
+            _titled("other-safety", "別の系列 安全基準（架空）", file_name=other_file),
+        ],
+    )
+
+    assert added == {"mode:0", "safety:0"}
+
+
+@pytest.mark.parametrize("title_first", [True, False], ids=["title-first", "other-heading-first"])
+async def test_series_name_omitted_reference_does_not_depend_on_anchor_order(
+    title_first: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """題名の無い章の起点が先でも、同じ文書のほかの起点の題名で同じ参照先に決まる(#7368)。"""
+    anchors = [
+        _citing(0, "安全基準に従う。", "サンプル系列 交換手順"),
+        _citing(1, "安全基準に従う。", "はじめに"),
+    ]
+
+    added = await _expanded(
+        monkeypatch,
+        anchors if title_first else anchors[::-1],
+        [_titled("safety", "サンプル系列 安全基準")],
+    )
+
+    assert added == {"safety:0"}
+
+
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        (["保守規程の文書を参照。"], set()),
+        (["保守規程の文書を参照。点検は保守規程に従う。"], {"rules:0"}),
+        (["点検は保守規程に従う。保守規程の文書を参照。"], {"rules:0"}),
+        (["保守規程の文書を参照。", "点検は保守規程に従う。"], {"rules:0"}),
+        (["点検は保守規程に従う。", "保守規程の文書を参照。"], {"rules:0"}),
+    ],
+    ids=[
+        "described-only",
+        "same-chunk",
+        "same-chunk-reversed",
+        "two-chunks",
+        "two-chunks-reversed",
+    ],
+)
+async def test_described_reference_does_not_match_part_of_a_file_name(
+    texts: list[str], expected: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """「〜の文書」はファイル名の部分一致で当てない。同じ名前の普通の参照は変えない(#7368)。"""
+    added = await _expanded(
+        monkeypatch,
+        [_citing(index, text, "サンプル系列 交換手順") for index, text in enumerate(texts)],
+        [_titled("rules", "規程の本文", file_name="01社内保守規程.md")],
+    )
+
+    assert added == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "titles", "expected"),
+    [
+        ("『設備更新の計画』を参照。", ["設備更新の計画", "設備更新"], {"d0:0"}),
+        ("設備更新の計画を参照。", ["設備更新の計画", "設備更新"], {"d0:0"}),
+        ("設備更新の計画を参照。", ["設備更新"], {"d0:0"}),
+        ("『設備更新の計画』を参照。", ["設備更新"], set()),
+        ("『保守の計画』を参照。", ["保守の計画", *(f"保守記録{n}" for n in range(22))], {"d0:0"}),
+        (
+            "設備更新の計画を参照。",
+            ["サンプル系列 設備更新の計画", "サンプル系列 設備更新"],
+            {"d0:0"},
+        ),
+    ],
+    ids=["quoted", "full-name-first", "base-name", "quoted-base", "many-similar", "same-series"],
+)
+async def test_title_containing_document_noun_is_matched_as_written(
+    text: str, titles: list[str], expected: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """「の計画」で終わる題名は書かれたまま当て、「〜の計画」の「〜」はその後に見る(#7368)。"""
+    added = await _expanded(
+        monkeypatch,
+        [_citing(0, text, "サンプル系列 交換手順")],
+        [_titled(f"d{index}", title) for index, title in enumerate(titles)],
+    )
+
+    assert added == expected
+
+
+def test_mcp_keeps_document_referenced_without_series_name() -> None:
+    from app.mcp.tools import _referenced_by_name
+
+    hit = _retrieved("procedure:0", "安全基準に従う。", "サンプル系列 交換手順")
+    context = _retrieved("safety:0", "本文", "サンプル系列 安全基準", document_id="safety")
+    context.metadata.update({REFERENCE_FROM_KEY: "x", REFERENCE_RANK_KEY: 1})
+
+    assert _referenced_by_name(hit, context)
+    context.metadata["section_path"] = "別の系列 安全基準"
+    assert not _referenced_by_name(hit, context)
+    # 「〜の文書」はファイル名の部分一致では当てない(回答の検索と同じ規則)。
+    described = _retrieved("procedure:0", "営業部門の文書を参照。", "サンプル系列 交換手順")
+    context.file_name = "旧営業部門連絡先.md"
+    assert not _referenced_by_name(described, context)
 
 
 @pytest.mark.parametrize("mode", ["disabled", "failed"], ids=["rerank-disabled", "rerank-failed"])
