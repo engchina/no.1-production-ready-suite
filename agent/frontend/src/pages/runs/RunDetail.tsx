@@ -510,7 +510,6 @@ function RunProgressIndicator({ run, steps }: { run: RunState; steps: readonly R
       label={label}
       operationKey={run.id}
       startedAt={run.created_at}
-      showSlowMessage={run.status !== "waiting_approval" && run.status !== "waiting_confirmation"}
       className="rounded-md border border-border bg-surface-sunken px-3 py-2"
       testId="run-progress"
     />

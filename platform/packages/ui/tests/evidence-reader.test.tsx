@@ -23,7 +23,6 @@ describe("EvidenceReader", () => {
     // 最初の読み込みは本文の領域の中で、遅延の案内の行を予約しない（#5435）。
     const loading = host.querySelector('[data-testid="evidence-reader-loading"]');
     expect(loading?.closest('[data-testid="evidence-reader-content"]')).not.toBeNull();
-    expect(loading?.querySelector("[data-processing-slow]")).toBeNull();
     await act(async () => root.unmount());
     expect(signal?.aborted).toBe(true); host.remove();
   });

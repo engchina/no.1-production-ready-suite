@@ -21,7 +21,7 @@ export function SelectListEmpty({
     return (
       <div className="grid gap-2 px-3 py-2" data-testid="select-list-loading">
         {/* 件数の欄が同じ文言を出すので、ここでは読み上げない。遅延の案内の行は一覧を高くするため出さない。 */}
-        <ProcessingIndicator active label={searchingLabel} showSlowMessage={false} announceActivity={false} />
+        <ProcessingIndicator active label={searchingLabel} announceActivity={false} />
         <ListSkeleton rows={3} rowClassName="h-7" />
       </div>
     );

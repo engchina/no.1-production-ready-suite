@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-28
 ---
 
 # 共有 UI の部品の参照: 通知・エラー・読み込み中
@@ -237,8 +237,8 @@ export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps
   - 選択肢を並べる `Fieldset` の読み込み中は `FieldSkeleton` ではなく、実際の `Fieldset`（legend・helper はそのまま）の中で選択肢を `invisible` にして `SKELETON_CLASS` で覆います（読み込み後と同じ寸法になる。見本は `MyApiKeysPanel`）。
 - `DataTable` の `loading` の行・`LoadingState` の棒も同じ `SKELETON_CLASS` を使います。`DataTable` の `loading` は、`loadingRows` を省略すると `visibleRows` の行数（無ければ 3 行）の Skeleton で高さを予約します。
 - 同じ取得の経過時間は 1 か所だけに出します。2 つの領域が同じ取得を待つときは、片方は形だけ（`TableSkeleton` を `TimedLoadingState` で包まない）にします。
-- 内容を出したまま一部を読み直す短い表示（引用の前後の読み込みなど）は `showSlowMessage={false}` にし、遅延の案内の予約の行（#902）を置かず 1 行の高さにします（経過時間は出します。#5415）。残りの高さを占める領域の中に置く読み込み（引用のリーダーの最初の読み込み）は `reserveSlowLine={false}` にし、遅延の案内の行を予約せず遅延したときだけ足します。読み込み中の表示は本文の出る場所（本文の領域の中）に置き、領域の外に別の枠を重ねません（#5435）。
-- **面は灰色の枠で 1 つ**です（#4649）。`TimedLoadingState` は常に灰色の枠（`PROCESSING_FRAME_CLASS` = `rounded-md border border-border bg-surface-sunken`）で全幅を使い、枠を外す指定を持ちません。単独の `ProcessingIndicator`（操作の進行・再読み込みの行を含む）も既定で同じ枠（`surface="framed"`）を持ち、すでに灰色の枠を持つ部品の中に入れるときだけ `surface="plain"` にします。処理の名前と経過時間の並びは置かれた領域の幅（`@container/processing`）で切り替わり、狭い列・375px では経過時間を処理の名前の下へ回します。`LoadingState`・`ListPicker`・`ChatHistoryList`・`LoadMoreFooter` の再読み込みの行も同じ面です。e2e は `platform/packages/ui/e2e/loading-checks.ts` の `findLoadingStandardViolations` で確かめます。
+- 内容を出したまま一部を読み直す短い表示（引用の前後の読み込みなど）と、読み込み後に何も出ない場所の読み込みは、`TimedLoadingState` に子を渡さず 1 行だけにします（#5415・#7341）。読み込み中の表示は本文の出る場所（本文の領域の中）に置き、領域の外に別の枠を重ねません（#5435）。
+- **面は灰色の枠で 1 つ**です（#4649）。`TimedLoadingState` は常に灰色の枠（`PROCESSING_FRAME_CLASS` = `rounded-md border border-border bg-surface-sunken`）で全幅を使い、枠を外す指定を持ちません。単独の `ProcessingIndicator`（操作の進行・再読み込みの行を含む）も既定で同じ枠（`surface="framed"`）を持ち、すでに灰色の枠を持つ部品の中に入れるときだけ `surface="plain"` にします。処理の名前と経過時間は 1 行に並べます（#7341）。置かれた領域が狭いとき（`@container/processing`。狭い列・375px）は「経過時間」の文字を省いて時計の印と時間だけにし（読み上げ名には残します）、長い名前は折り返します。取り消しのボタンなどで名前の幅が 10rem を下回るときだけ、右の列を下へ回します。時間がかかっていることの案内は出しません（[D-7341](../../../docs/decisions/D-7341-no-slow-notice.md)）。`LoadingState`・`ListPicker`・`ChatHistoryList`・`LoadMoreFooter` の再読み込みの行も同じ面です。e2e は `platform/packages/ui/e2e/loading-checks.ts` の `findLoadingStandardViolations` で確かめます。
 - **位置と幅は全画面で 1 つ**です（#2510）。影響を受ける領域の先頭に、領域と同じ幅の行で出し、その下を内容の形の Skeleton で覆います。画面の中央に浮かせる・内容の幅のカードにする・ページの上に重ねる・見出しの文言を差し替える・右寄せのバッジにする、はしません。
   - ページ全体が使えない初期処理（認証の確認・DB の状態の確認・画面のコードの読み込み）は `PageLoadingState`（全幅の `PageBody` の先頭の行 + 本文の形の Skeleton。画面と同じく常に全幅で、`wide` は渡さない。#3311。`AppShell` の外では `<main className="min-h-screen bg-canvas">` で包む）。
   - 汎用の行の形は `LoadingState`（`label` 必須。行 + 棒の Skeleton）。検索つきの選択欄の取得中は、一覧の先頭に同じ形の行を出します（部品が持つ）。

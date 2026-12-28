@@ -201,6 +201,29 @@ test("ADB の情報を取得している間は経過時間付きの読み込み�
   await expect(page.getByRole("button", { name: "停止", exact: true })).toBeEnabled();
 });
 
+test("ADB の情報の読み込み中は、枠を処理の名前と経過時間の 1 行の高さにする（#7341）", { tag: "@responsive" }, async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await mockDatabaseAndAdb(page, { info: () => adbInfo({ lifecycle_state: "AVAILABLE" }) });
+  await page.route("**/api/settings/database/adb", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/settings/database");
+  const loading = page.getByTestId("settings-adb-loading");
+  await expect(loading).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const label = (await loading.locator("[data-processing-label]").boundingBox())!;
+  const timer = (await loading.getByRole("timer").boundingBox())!;
+  // 経過時間は処理の名前の右の同じ行。成功後に何も残らない場所なので、枠は 1 行の高さだけにする（375px は名前が 2 行まで）。
+  expect(timer.y).toBeLessThan(label.y + label.height);
+  expect(timer.x).toBeGreaterThanOrEqual(label.x + label.width);
+  expect((await loading.boundingBox())!.height).toBeLessThanOrEqual(66);
+  await expectNoPageOverflow(page);
+  release();
+  await expect(loading).toHaveCount(0);
+});
+
 test("ADB 管理パネルで Chicago を保存し再表示できる", async ({ page }, testInfo) => {
   let region = databaseSettings.region;
   let saveCalls = 0;

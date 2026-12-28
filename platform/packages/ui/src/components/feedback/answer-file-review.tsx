@@ -450,7 +450,7 @@ export function AnswerFileReview({
             </TimedLoadingState>
           ) : (
             <ProcessingIndicator active label={processing} operationKey={activity} revealDelayMs={REFRESH_REVEAL_DELAY_MS}
-              activityIcon={activity === "reload" ? "none" : "spinner"} reserveSlowLine={false} testId="file-review-progress" />
+              activityIcon={activity === "reload" ? "none" : "spinner"} testId="file-review-progress" />
           ))}
           {!replaceBody && state && (
             <div

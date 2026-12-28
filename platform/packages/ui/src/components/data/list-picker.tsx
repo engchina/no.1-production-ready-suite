@@ -795,7 +795,6 @@ export function ListPicker({
                 active
                 label={labels.refreshing}
                 placement="action"
-                showSlowMessage={false}
                 revealDelayMs={REFRESH_REVEAL_DELAY_MS}
                 className="shadow-sm"
                 testId={testId ? `${testId}-refreshing` : undefined}

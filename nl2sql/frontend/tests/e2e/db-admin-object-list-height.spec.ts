@@ -2592,7 +2592,6 @@ test("テーブル詳細は経過時間、遅延案内、切替リセット、�
 
   await page.clock.fastForward(11_000);
   await expect(skeleton.getByRole("timer")).toHaveAccessibleName("経過時間 00:11");
-  await expect(skeleton).toContainText("通常より時間がかかっています");
 
   await page.setViewportSize({ width: 375, height: 812 });
   expect(

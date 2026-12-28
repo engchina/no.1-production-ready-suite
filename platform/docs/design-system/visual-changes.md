@@ -4,7 +4,7 @@ version: 3.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # 意図的な見た目の変更と API の非互換（README §7）
@@ -368,6 +368,7 @@ QA に事前共有してください。
 | 340 | **チャットに「共有」と、会話の履歴のタブが出る**（#7303。`ChatShareButton`・`ChatHistoryTabs`。RAG・NL2SQL・Agent） | 会話をほかの人に見せる操作は無い。会話の履歴は一覧だけ → 上端の行の「ダウンロード」の左に、`Button` の secondary・sm の「共有」が出る（「チャットの共有」の権限がある人だけ。上端の行が狭いときは 3 つのボタンをアイコンだけにし、375px では 2 行目に分ける）。押すと右のパネルで相手を選ぶ。会話の履歴の一覧の上に「自分の会話 / 共有された会話」のタブ（`Tabs`）が、全員に出る。共有された会話は、質問と回答だけを出し、入力欄の代わりに閲覧だけの案内を出す | 会話を、選んだ人にだけ閲覧専用で見せられるようにする |
 | 341 | **RAG の「アカウント」に「回答の書き方」のタブ、「モデル設定」に「回答の書き方」のカードが増える**（#7304。`AnswerStylePanel`・`AnswerStyleSettingsCard`。RAG だけ） | タブは「API キー」「パスワード変更」の 2 つ、モデル設定のカードは 3 つ → タブが 3 つになり、回答の注意書きの設定と同じ並び（見出し・スイッチ・`TextareaField`・`FormActionBar`）のカードが出る。見出しの右には、プロファイルがあるときだけ「その他の操作」（削除）が出る。モデル設定の最後のカードは system_admin にだけ出る。Agent と NL2SQL の画面は変わらない | 説明の詳しさと用語を、本人に合わせるため |
 | 342 | **RAG の Graph の「構築」に「差分を反映」が出て、構築履歴に「種類」の列が付く**（#7325。`GraphBuildPanel`・`GraphHistory`） | 構築した後は「Graph を再構築」（primary）だけ → **変わったファイルだけを反映できるときは「差分を反映」（primary）と「Graph を再構築」（secondary）を並べる。前の反映に失敗があれば「再試行」にし、ファイルの名前を警告の帯に出す。設定かモデルを変えた後と以前の Graph は、今までどおり「Graph を再構築」だけで、理由を注意の帯に足す**。構築履歴は「受付日時」の右に「種類」（全体・差分と件数）。差分の実行中は「反映中」で、「取り消す」は出さない。常駐のジョブに要る DB の権限が足りないときは、構築できない理由の帯（`GraphRequirementsNotice`）に権限の名前を出す | 1 件の変更で全文書を抽出し直さないようにする（[D-7325](../../../rag/docs/decisions/D-7325-graph-diff.md)） |
+| 343 | **読み込み中・処理中の表示が 1 行になり、「通常より時間がかかっています。」が出ない**（#7341。`ProcessingIndicator`・`TimedLoadingState`・`ChatProgress`。3 製品のすべての画面） | 処理の名前の下に遅延の案内のための空の行があり、375px では経過時間がさらに下の行に出る。データベース設定の Autonomous Database の読み込み中は高さ 157px の枠で、成功すると何も残らない → **処理の名前と経過時間が 1 行に並ぶ。狭い領域では「経過時間」の文字を省いて時計の印と時間だけにし、長い名前は折り返す。遅延の案内は出さない**。読み込み後に何も出ない 3 か所（Autonomous Database の情報・保存済みテストセット・原文の前後への移動）は Skeleton を置かず 1 行だけ、内容より高かった 6 か所は Skeleton を内容の高さに合わせる。チャットの「接続を確認しています」は見出しの同じ行に出る | 読み込み後の内容より高い枠をなくすため。66・71・132・154 番の遅延の案内と予約の行を置き換える（[D-7341](../../../docs/decisions/D-7341-no-slow-notice.md)） |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -387,6 +388,7 @@ QA に事前共有してください。
 | `RenderErrorBoundary`（#4800） | **新規 export** `RenderErrorBoundary` / `RenderErrorBoundaryProps` / `RenderErrorBoundaryLabels` / `DEFAULT_RENDER_ERROR_BOUNDARY_LABELS`。描画の例外を受け止める境界（RAG の `CardErrorBoundary` を移した）。`serviceName`（診断のログ）・`label`・`labels`・`placement`（`page` は本文の余白の中に出す）。別の画面へ移ったら解くには `key` に `pathname` を渡す |
 | `FieldSkeleton`（#4654） | **新規 export** `FieldSkeleton` / `FieldSkeletonProps`。欄（ラベル + 入力欄 + 案内）の形の読み込み中の表示（`width`・`size`・`fieldLabel`・`helperText` / `helperLines`・`label`）。Agent・RAG・NL2SQL が持っていた同じ役割の実装を置き換えた。既存の部品の props は変えない |
 | `ChatComposer` / `ChatReadOnlyNotice` / `useChatHistoryActions`（#3244） | **非互換。** `ChatComposer` の `notice`（送る前の案内。#1954）と `data-chat-composer-notice` を**削除**。**新規 export** `ChatReadOnlyNotice` / `ChatReadOnlyNoticeProps` / `ChatReadOnlyNoticeLabels` / `DEFAULT_CHAT_READ_ONLY_NOTICE_LABELS`（閲覧だけの会話の入力欄の代わりの案内。testid は `<testIdPrefix>-notice` / `-stop`、既定 `chat-read-only`）。`useChatHistoryActions` に `canRename?: (item) => boolean` を追加（false の行は「名前の変更」を出さない） |
+| `ProcessingIndicator` / `TimedLoadingState` / `ChatProgress` / `Disclosure`（#7341） | **非互換。** `slowAfterMs`・`showSlowMessage`・`reserveSlowLine`・`announceSlow`・`ProcessingLabels.slow`・`ChatProgressLabels.slow`・`OperationTiming.slow` を**削除**（代わりは無い。D-7341）。`Disclosure` の `summaryFooter` を**削除**。test id の `<testId>-slow`・`<testId>-notice`・`<testId>-reconnecting` と `data-slow`・`data-processing-slow` も無くなり、再接続の案内は `<testId>-running` の文言で確かめる |
 | `ChatProgress`（#2426） | **非互換。** `ChatProgressLabels.slowStep(step)` を**削除**（遅延の案内は `labels.slow` だけ）。見出しの右の 2 行の囲み `<testId>-header-status` を**削除**し、`-timer` は見出しの右に直に置く。見出しの直下の案内の行 `<testId>-notice`（`data-slow` / `data-reconnecting`）を追加し、`-slow` / `-reconnecting` はその中（同じ testid）。`ProcessingIndicator` の `-slow` は処理の名前の直下（同じ testid）。`Disclosure` に `summaryFooter`（見出しの行の下の全幅の補足）を追加 |
 | `ChatLayout`（#2326） | **非互換。** 履歴を持たない形（`history`・`historyTitle`・`historyCloseLabel`・`historyContent` を省く。#2264）を**削除**し、4 つとも必須に戻した（使う画面が無くなったため。#2319）。型の export `ChatLayoutWithoutHistory` / `ChatLayoutHistory` / `ChatLayoutBaseProps` を**削除**（props の型は `ChatLayoutProps` だけ） |
 | `ChatLayout`（#6207） | 追加のみ。`newConversation` に `result?: ReactNode`（「新しい会話」の操作の結果。上端の行の直下に全幅で出す）を追加。省略時の DOM は変わらない |

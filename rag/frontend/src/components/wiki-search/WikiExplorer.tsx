@@ -566,7 +566,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         {files && <FileScopeBar {...files} />}
         {workingLabel && !(narrow && sheet) && !(processShown && mainQuery.isFetching) && (
           <div className="shrink-0 px-3 pt-3">
-            <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results" reserveSlowLine={false}
+            <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results"
               activityIcon={searchButtonBusy && mainQuery.isFetching ? "none" : "spinner"} />
           </div>
         )}

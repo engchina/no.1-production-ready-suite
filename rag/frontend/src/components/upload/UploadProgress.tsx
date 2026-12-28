@@ -42,8 +42,6 @@ export function UploadSendingState({
         placement="action"
         label={t("upload.uploading", { count: fileCount })}
         testId="upload-processing"
-        // 大きなファイルの送信は 10 秒を超えるのが普通。進み具合を出すときは遅延の案内を出さない。
-        showSlowMessage={!hasBytes}
       />
       {hasBytes ? (
         <div className="grid min-w-0 gap-1.5" data-testid="upload-progress">

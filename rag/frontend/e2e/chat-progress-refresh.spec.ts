@@ -513,14 +513,13 @@ for (const colorScheme of ["light", "dark"] as const) {
         { reply: "streaming" }
       );
       const current = await send(page);
-      const reconnecting = page.getByTestId("chat-answer-progress-reconnecting");
-      await expect(reconnecting).toHaveText("接続を確認しています。", { timeout: 40_000 });
-      // 今の段階の行は残したまま、遅延の案内の代わりに出す。
+      // 案内は見出しの同じ行に出し、今の段階の行は残す（#7341）。
+      const heading = page.getByTestId("chat-answer-progress-running");
+      const before = (await current.boundingBox())!;
+      await expect(heading).toContainText("ステップ完了）・接続を確認しています", { timeout: 40_000 });
+      expect(Math.abs((await current.boundingBox())!.y - before.y)).toBeLessThanOrEqual(1);
       await expect(current).toContainText("検索文から根拠の候補を集める");
       await expect(current).toHaveAttribute("data-reconnecting", "true");
-      // 案内は見出し「処理中（N ステップ完了）」の直下に出す（今の段階の行の下には出さない。#2426）。
-      await expect(page.getByTestId("chat-answer-progress-running").getByTestId("chat-answer-progress-reconnecting")).toHaveCount(1);
-      await expect(current.getByTestId("chat-answer-progress-reconnecting")).toHaveCount(0);
       await current.scrollIntoViewIfNeeded();
       await applyTheme(page, colorScheme);
       await page.screenshot({ path: testInfo.outputPath(`chat-reconnecting-${colorScheme}.png`) });
@@ -530,7 +529,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect((await resumeRequests(page))[0]?.lastEventId).toBe(STARTED_LAST_EVENT_ID);
       state.reply = "complete";
       await expect(page.getByTestId("chat-live-turn")).toHaveCount(0, { timeout: 10_000 });
-      await expect(reconnecting).toHaveCount(0);
+      await expect(page.getByText("接続を確認しています")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "送信" })).toBeVisible();
     });
   });

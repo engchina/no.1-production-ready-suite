@@ -4,7 +4,7 @@ import {
   Button,
   FieldError,
   FormGrid,
-  ListSkeleton,
+  Skeleton,
   SearchableSelectField,
   SelectField,
   type SelectFieldOption,
@@ -54,7 +54,8 @@ export function ExtractionFieldFilters({
         operationKey="search-extraction-fields"
         testId="search-extraction-fields-loading"
       >
-        <ListSkeleton rows={2} rowClassName="h-9" />
+        {/* 開いた直後は条件が無く、「条件を追加」のボタンだけになる（#7341）。 */}
+        <Skeleton className="h-[var(--button-height-md)] w-40 max-w-full" />
       </TimedLoadingState>
     );
   }
