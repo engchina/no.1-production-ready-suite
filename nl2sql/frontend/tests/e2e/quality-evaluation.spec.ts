@@ -183,7 +183,8 @@ function job(
           ]
         : [],
     concurrency: 2,
-    engine_summaries: terminal && status !== "failed" && status !== "cancelled" ? summary : [],
+    // 中止・失敗でも、完了した試行の集計を返す（#7366）。
+    engine_summaries: terminal ? summary : [],
     error_message:
       status === "failed"
         ? "worker の初期化に失敗しました。"
@@ -420,6 +421,17 @@ async function mockQualityApi(
         lease_expires_at: null,
         finished_at: "2026-07-22T08:06:01Z",
         updated_at: "2026-07-22T08:06:01Z",
+        // 中止した時点の結果（results の 1 件目だけ）の集計（#7366）。
+        engine_summaries: [
+          {
+            ...summary[0],
+            total_attempts: 1,
+            generation_successes: 1,
+            correct: 1,
+            incorrect: 0,
+            normalized_sql_consistency: 1,
+          },
+        ],
         error_message: "利用者の操作で SQL 生成評価 job を中止しました。",
       };
       if (!cancelledJobIds.includes(jobId)) cancelledJobIds.push(jobId);
@@ -945,6 +957,7 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   const state = await mockQualityApi(page, {
     currentJob: staleJob,
     recentJobs: [staleJob],
+    resultItems: results.slice(0, 1),
   });
   await page.goto("/evaluation?job=job-001");
 
@@ -969,6 +982,14 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
     page.getByText("利用者の操作で SQL 生成評価 job を中止しました。", { exact: true }).first()
   ).toBeVisible();
   await expect(page.getByText("中止").first()).toBeVisible();
+  // 中止した時点までの集計を、開き直さずに評価概要へ出す（#7366）。
+  const overview = page.locator("section", { has: page.getByRole("heading", { name: "評価概要" }) }).last();
+  await expect(overview.getByRole("heading", { name: "Select AI", exact: true })).toBeVisible();
+  await expect(overview.getByText("結果明細はまだありません")).toHaveCount(0);
+  // 評価概要の件数と結果明細の件数が合う。
+  await expect(overview.getByText("正しい 1", { exact: true })).toBeVisible();
+  await expect(overview.getByText("誤り 0", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("quality-evaluation-results-count")).toHaveText("全 1 件");
 });
 
 async function openJobActions(page: Page, jobId: string) {

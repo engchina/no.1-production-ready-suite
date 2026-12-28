@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
@@ -18,6 +19,64 @@ from .quality_evaluation_models import (
     QualityEvaluationResult,
     QualityEvaluationStatus,
 )
+
+logger = logging.getLogger(__name__)
+
+_UNFINISHED_STATUSES = {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}
+
+# lease が切れてからこの時間を過ぎた実行中の job は引き継がず、中断として終える（#7363）。
+# 再起動・再配備・DB の夜間の停止からは続けられる長さにする。上限の中で設定が変わった場合の、
+# 設定の違う結果の混ざりは防がない。
+STALE_JOB_AFTER = timedelta(hours=24)
+STALE_JOB_MESSAGE = (
+    "SQL 生成評価の実行が長い間止まっていたため、中断しました。もう一度実行してください。"
+)
+
+
+def _interrupt_if_stale(
+    job: QualityEvaluationJobRecord, *, now: datetime
+) -> QualityEvaluationJobRecord | None:
+    """長く放置された実行中の job を、中断として終えた形にする。引き継いでよければ None。
+
+    実行中だった試行は測っていないので、結果を作らずに一覧から外す。
+    """
+    if job.status != QualityEvaluationStatus.RUNNING:
+        return None
+    stopped_at = datetime.fromisoformat(job.lease_expires_at or job.updated_at)
+    if now - stopped_at <= STALE_JOB_AFTER:
+        return None
+    logger.warning(
+        "quality_evaluation_interrupted",
+        extra={"job_id": job.job_id, "profile_id": job.profile_id},
+    )
+    return job.model_copy(
+        update={
+            "status": QualityEvaluationStatus.FAILED,
+            "error_message": STALE_JOB_MESSAGE,
+            "running_attempts": [],
+            "lease_expires_at": None,
+            "finished_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+        },
+        deep=True,
+    )
+
+
+def _with_result_counts(
+    job: QualityEvaluationJobRecord, results: list[QualityEvaluationResult]
+) -> QualityEvaluationJobRecord:
+    """途中で終わった job の件数を、保存した結果から数え直す（#7370）。
+
+    結果の保存と件数の更新は別の処理なので、その間に中止・失敗・中断すると件数が少ないまま残る。
+    """
+    return job.model_copy(
+        update={
+            "completed_attempts": len(results),
+            "success_count": sum(item.generation_succeeded for item in results),
+            "error_count": sum(bool(item.generation_error or item.judge_error) for item in results),
+        },
+        deep=True,
+    )
 
 
 def _canonical_json(value: Any) -> str:
@@ -71,7 +130,9 @@ class QualityEvaluationRepository(Protocol):
 
     def claim_job(
         self, *, worker_id: str, lease_seconds: float, job_id: str | None = None
-    ) -> QualityEvaluationJobRecord | None: ...
+    ) -> QualityEvaluationJobRecord | None:
+        """待機中か lease が切れた job を 1 件取得する。長く放置された job は中断にして飛ばす。"""
+        ...
 
     def save_result(self, result: QualityEvaluationResult) -> bool: ...
 
@@ -120,8 +181,7 @@ class MemoryQualityEvaluationRepository:
                 QualityEvaluationStatus.RUNNING,
             }:
                 return None
-            self._jobs[job.job_id] = job.model_copy(deep=True)
-            return job.model_copy(deep=True)
+            return self._save_counted_locked(job)
 
     def save_job_if_worker_current(
         self, job: QualityEvaluationJobRecord, *, worker_id: str, attempt_no: int
@@ -135,8 +195,13 @@ class MemoryQualityEvaluationRepository:
                 or current.attempt_no != attempt_no
             ):
                 return None
-            self._jobs[job.job_id] = job.model_copy(deep=True)
-            return job.model_copy(deep=True)
+            return self._save_counted_locked(job)
+
+    def _save_counted_locked(self, job: QualityEvaluationJobRecord) -> QualityEvaluationJobRecord:
+        if job.status in _UNFINISHED_STATUSES:
+            job = _with_result_counts(job, self.all_results(job.job_id))
+        self._jobs[job.job_id] = job.model_copy(deep=True)
+        return job.model_copy(deep=True)
 
     def get_job(self, job_id: str) -> QualityEvaluationJobRecord | None:
         with self._lock:
@@ -192,6 +257,10 @@ class MemoryQualityEvaluationRepository:
                 if current.status != QualityEvaluationStatus.PENDING and not (
                     current.status == QualityEvaluationStatus.RUNNING and expired
                 ):
+                    continue
+                interrupted = _interrupt_if_stale(current, now=now)
+                if interrupted is not None:
+                    self._save_counted_locked(interrupted)
                     continue
                 claimed = current.model_copy(
                     update={
@@ -338,8 +407,9 @@ class OracleQualityEvaluationRepository:
                 if getattr(cursor, "rowcount", 0) == 0:
                     connection.commit()
                     return None
+                saved = self._recount_if_unfinished(connection, job)
                 connection.commit()
-                return job.model_copy(deep=True)
+                return saved
             except Exception:
                 connection.rollback()
                 raise
@@ -367,11 +437,34 @@ class OracleQualityEvaluationRepository:
                 if getattr(cursor, "rowcount", 0) == 0:
                     connection.commit()
                     return None
+                saved = self._recount_if_unfinished(connection, job)
                 connection.commit()
-                return job.model_copy(deep=True)
+                return saved
             except Exception:
                 connection.rollback()
                 raise
+
+    def _recount_if_unfinished(
+        self, connection: Any, job: QualityEvaluationJobRecord
+    ) -> QualityEvaluationJobRecord:
+        """中止・失敗で保存した job の件数を、同じ transaction で結果から数え直す。
+
+        呼び出し元の UPDATE が job の行を lock した後に読む。結果の保存も同じ行を先に lock する
+        （``save_result_if_worker_current``）ので、数えた後に結果は増えない。
+        """
+        if job.status not in _UNFINISHED_STATUSES:
+            return job.model_copy(deep=True)
+        # claim_job の cursor は 1 行ずつ読む設定なので、別の cursor で読む。
+        with connection.cursor() as cursor:
+            counted = _with_result_counts(job, self._select_results(cursor, job.job_id))
+            cursor.execute(
+                "UPDATE NL2SQL_EVALUATION_JOBS SET PAYLOAD_JSON = :payload WHERE JOB_ID = :job_id",
+                {
+                    "payload": _canonical_json(counted.model_dump(mode="json")),
+                    "job_id": job.job_id,
+                },
+            )
+        return counted
 
     def get_job(self, job_id: str) -> QualityEvaluationJobRecord | None:
         with self._connection_factory() as connection, connection.cursor() as cursor:
@@ -470,12 +563,29 @@ class OracleQualityEvaluationRepository:
                 # FETCH FIRST との併用を避け、内部 fetch を 1 行へ限定する。
                 cursor.prefetchrows = 0
                 cursor.arraysize = 1
-                cursor.execute(sql, select_binds)
-                row = cursor.fetchone()
-                if row is None:
+                while True:
+                    cursor.execute(sql, select_binds)
+                    row = cursor.fetchone()
+                    if row is None:
+                        connection.commit()
+                        return None
+                    current = QualityEvaluationJobRecord.model_validate_json(_read_lob(row[1]))
+                    interrupted = _interrupt_if_stale(current, now=now)
+                    if interrupted is None:
+                        break
+                    # 中断にした job は次の検索の対象から外れる（同じ job を繰り返さない）。
+                    cursor.execute(
+                        "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = :status, "
+                        "LEASE_EXPIRES_AT = NULL, PAYLOAD_JSON = :payload, "
+                        "UPDATED_AT = SYSTIMESTAMP WHERE JOB_ID = :job_id",
+                        {
+                            "status": interrupted.status.value,
+                            "payload": _canonical_json(interrupted.model_dump(mode="json")),
+                            "job_id": str(row[0]),
+                        },
+                    )
+                    self._recount_if_unfinished(connection, interrupted)
                     connection.commit()
-                    return None
-                current = QualityEvaluationJobRecord.model_validate_json(_read_lob(row[1]))
                 claimed = current.model_copy(
                     update={
                         "status": QualityEvaluationStatus.RUNNING,
@@ -545,6 +655,11 @@ class OracleQualityEvaluationRepository:
         payload = _canonical_json(result.model_dump(mode="json"))
         with self._connection_factory() as connection, connection.cursor() as cursor:
             try:
+                # 中止・失敗の確定と前後しないよう、job の行を先に lock する（#7370）。
+                cursor.execute(
+                    "SELECT 1 FROM NL2SQL_EVALUATION_JOBS WHERE JOB_ID = :job_id FOR UPDATE",
+                    {"job_id": result.job_id},
+                )
                 cursor.execute(
                     "INSERT INTO NL2SQL_EVALUATION_RESULTS "
                     "(RESULT_ID, JOB_ID, CASE_NO, ENGINE, REPETITION_NO, RESULT_STATUS, "
@@ -615,14 +730,19 @@ class OracleQualityEvaluationRepository:
         results = [QualityEvaluationResult.model_validate_json(raw) for raw in raw_results]
         return results, total
 
+    @staticmethod
+    def _select_results(cursor: Any, job_id: str) -> list[QualityEvaluationResult]:
+        configure_clob_fetch_as_text(cursor)
+        cursor.execute(
+            "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "
+            "ORDER BY CASE_NO, ENGINE, REPETITION_NO",
+            {"job_id": job_id},
+        )
+        return [
+            QualityEvaluationResult.model_validate_json(_read_lob(row[0]))
+            for row in cursor.fetchall()
+        ]
+
     def all_results(self, job_id: str) -> list[QualityEvaluationResult]:
         with self._connection_factory() as connection, connection.cursor() as cursor:
-            configure_clob_fetch_as_text(cursor)
-            cursor.execute(
-                "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "
-                "ORDER BY CASE_NO, ENGINE, REPETITION_NO",
-                {"job_id": job_id},
-            )
-            rows = cursor.fetchall()
-            raw_results = [_read_lob(row[0]) for row in rows]
-        return [QualityEvaluationResult.model_validate_json(raw) for raw in raw_results]
+            return self._select_results(cursor, job_id)

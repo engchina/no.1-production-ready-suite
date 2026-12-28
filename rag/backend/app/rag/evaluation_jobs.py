@@ -430,6 +430,11 @@ class MemoryEvaluationJobStore:
         record.current_case_started_at = None
         record.lease_owner = None
         record.finished_at = self._clock()
+        if status != "SUCCEEDED":
+            # 進捗は次のケースを始めるときに書くので、保存した結果より少ないことがある（#7372）。
+            record.completed_cases = max(
+                record.completed_cases, len(self._case_rows.get(record.job_id, []))
+            )
 
     async def finish(
         self,

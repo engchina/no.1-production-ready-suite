@@ -259,6 +259,10 @@ class ReferenceGrammar:
     name_label_tail: re.Pattern[str]
     document_name_before: re.Pattern[str]
     document_name_coordinated: re.Pattern[str]
+    # 列挙の中の文書名（「保守モードの文書」「安全基準」。#7368）。
+    document_name_listed: re.Pattern[str]
+    # 名前の後ろの「の文書」（#7368）。
+    described_tail: re.Pattern[str]
     # 必ず文書名とみなす題名の括弧（開き → 閉じ）。
     document_title_brackets: dict[str, str]
     # 英語の参照の書き方（#2177）。
@@ -389,6 +393,20 @@ def build_grammar(vocabulary: ReferenceVocabulary) -> ReferenceGrammar:
     name_stop = rf"(?:\s|{separators}|{sentence_ends}|[{bracket_chars}{quote_chars}])"
     name_label = rf"\s*(?:{_alternation(v.name_label_connectors)})?\s*$"
     nouns = _alternation(v.document_nouns)
+    # 「Xの文書」の X を名前とみなす語。文書の一般名でもある語だけにする(「Xの表」は、ふつう同じ
+    # 文書の中の表を指す。#7368)。
+    described_nouns = _alternation(tuple(w for w in v.document_nouns if w in v.generic_names))
+    # 名前の文字で始まるつなぎの語(「及び」「又は」)は、列挙の中の名前に含めない(#7368)。
+    leading_connector = _alternation(
+        tuple(
+            w
+            for w in v.connector_words
+            if w not in v.name_label_connectors
+            and re.match(NAME_CHAR, w)
+            and not re.search(NAME_CHAR + "$", w)
+        )
+    )
+    listed_char = rf"(?!{leading_connector}){NAME_CHAR}"
     edition = _edition_pattern(v)
     connectors = _alternation(v.branch_connectors)
     branch = rf"(?:\s*{connectors}\s*{num}(?![\d{kanji}{branch_stop}]))"
@@ -506,6 +524,15 @@ def build_grammar(vocabulary: ReferenceVocabulary) -> ReferenceGrammar:
             rf"(?<!{NAME_CHAR})(?P<open>{title_open})?"
             rf"(?P<name>(?:{NAME_CHAR}(?:\s(?={NAME_CHAR}))?){{2,40}})"
             rf"(?(open){title_close})\s*{coordination}\s*(?:{separators})"
+        ),
+        described_tail=re.compile(
+            rf"\s*{_alternation(v.possessive_particles)}\s*{described_nouns}$"
+        ),
+        document_name_listed=re.compile(
+            rf"(?<!{NAME_CHAR})(?P<open>{title_open})?"
+            rf"(?P<name>(?:{listed_char}(?:\s(?={NAME_CHAR}))?){{2,40}})(?(open){title_close})"
+            rf"(?P<noun>\s*{_alternation(v.possessive_particles)}\s*{described_nouns}"
+            rf"(?!{listed_char}))?"
         ),
         document_title_brackets={
             pair[0]: pair[1] for pair in v.document_title_brackets if len(pair) == 2
