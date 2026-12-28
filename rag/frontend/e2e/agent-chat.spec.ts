@@ -94,6 +94,8 @@ test("最後に使った業務 Agent から始まり、ほかのタブで別の�
   await page.goto("/chat");
   await expect(page.locator("#chat-agent")).toContainText("資料への質問");
   await send(page, "続きの質問");
+  // 会話を読み直した後も、前の往復と続きの質問が並ぶ。
+  await expect(page.getByTestId("chat-conversation").getByText("合成の回答です。")).toBeVisible();
   chat.runs.push({ ...chat.runs[1], id: "run-other", goal: "ほかのタブの質問", agent_id: "default" });
   await page.reload();
   await expect(page.locator("#chat-agent")).toContainText("資料への質問");

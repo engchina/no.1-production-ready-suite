@@ -21,6 +21,12 @@ const agent = (id: string, name: string, created_at: string): Json => ({
   allowed_tools: [], skill_ids: [], data_scope: {}, model_id: null,
 });
 
+/** API の Run の形（配列は必ずある）。 */
+const completeRun = (run: Json): Json => ({
+  runtime_id: "builtin", status: "completed", steps: [], events: [], approvals: [], pending_tool_calls: [], artifacts: [], metadata: {},
+  thread_id: THREAD_ID, created_at: TIME, updated_at: TIME, created_by_user_uuid: "u-1", ...run,
+});
+
 export interface AgentChatScenario {
   runs: Json[];
   /** 質問への応答に足す項目（成果物・手順など）。 */
@@ -44,6 +50,7 @@ export async function mockAgentChat(page: AgentPage, overrides: Partial<AgentCha
     permissions: ["menu.chat", "agent.runs.operate", "agent.runs.view", "menu.personal_documents", "menu.direct_sql"],
     ...overrides,
   };
+  state.runs = state.runs.map(completeRun);
   await page.route(/\/agent\/api\//, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -77,14 +84,12 @@ export async function mockAgentChat(page: AgentPage, overrides: Partial<AgentCha
       state.sent.push(body);
       if (state.refusal) return route.fulfill({ status: 422, json: { data: null, error_messages: [state.refusal], warning_messages: [] } });
       const scope = body.file_scope as Json | undefined;
-      const run: Json = {
-        id: `run-${state.runs.length + 1}`, goal: body.goal, agent_id: body.agent_id, runtime_id: "builtin", status: "completed",
-        steps: [], events: [], approvals: [], pending_tool_calls: [], thread_id: THREAD_ID, created_at: TIME, updated_at: TIME,
-        created_by_user_uuid: "u-1",
+      const run = completeRun({
+        id: `run-${state.runs.length + 1}`, goal: body.goal, agent_id: body.agent_id,
         artifacts: [{ id: `a-${state.runs.length + 1}`, kind: "answer", name: "回答", content: { text: "合成の回答です。" } }],
         metadata: { ...(scope ? { file_scope: scope } : {}), ...(body.include_personal_documents === false ? { personal_documents_off: true } : {}) },
         ...state.answer,
-      };
+      });
       state.runs.push(run);
       return ok(run);
     }
