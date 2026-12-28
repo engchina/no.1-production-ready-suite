@@ -165,6 +165,31 @@ def test_concurrent_changes_do_not_deadlock(store: OracleChatShareStore, people:
         assert accounts.get_user(leaving) is None
 
 
+def test_sharing_takes_the_person_before_the_conversation(
+    store: OracleChatShareStore, people: list[str]
+) -> None:
+    """相手の行を待つ間は、会話の行を持たない（ユーザーの削除と順が逆だと、互いに待ち合う。#7379）。"""
+    first, second, *_rest = people
+    store.add(_share(), [first])
+    with ThreadPoolExecutor(1) as pool, connect_platform_oracle() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM PLATFORM_USERS WHERE USER_UUID = :id FOR UPDATE", id=second
+            )
+            adding = pool.submit(store.add, _share(), [second])
+            try:
+                with pytest.raises(TimeoutError):
+                    adding.result(timeout=2)
+                cursor.execute(
+                    "SELECT 1 FROM PLATFORM_CHAT_SHARES "
+                    "WHERE CONVERSATION_ID = 'conv-1' FOR UPDATE NOWAIT"
+                )
+            finally:
+                connection.rollback()
+        adding.result(timeout=30)
+    assert set(store.user_uuids("conv-1")) == {first, second}
+
+
 def test_people_search_matches_every_word_literally(people: list[str]) -> None:
     accounts = OracleSecurityStore()
     first = accounts.get_user(people[0])

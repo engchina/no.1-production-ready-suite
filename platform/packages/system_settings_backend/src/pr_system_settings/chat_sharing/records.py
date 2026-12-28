@@ -276,8 +276,23 @@ class OracleChatShareStore:
                 return
         raise RuntimeError("chat share row was removed concurrently")
 
+    @staticmethod
+    def _lock_users(cursor: Any, user_uuids: Sequence[str]) -> None:
+        """相手の行を、会話の行より先に取る（ユーザーの削除と同じ順。逆だと互いに待ち合う。#7379）。"""
+        binds = {f"u{index}": item for index, item in enumerate(sorted(set(user_uuids)))}
+        if binds:
+            names = ", ".join(f":{name}" for name in binds)
+            cursor.execute(
+                f"SELECT USER_UUID FROM PLATFORM_USERS WHERE USER_UUID IN ({names}) "  # nosec B608
+                "ORDER BY USER_UUID FOR UPDATE",
+                binds,
+            )
+            cursor.fetchall()
+
     def add(self, share: ChatShare, user_uuids: Sequence[str]) -> None:
+        _checked_total([], user_uuids)
         with self._cursor(commit=True) as cursor:
+            self._lock_users(cursor, user_uuids)
             self._create_and_lock(cursor, share)
             current = self._users(cursor, share.conversation_id)
             new = _checked_total(current, user_uuids)
