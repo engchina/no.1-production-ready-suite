@@ -196,7 +196,7 @@ updated: 2026-12-28
 
 ## 9. 外観と証明書
 
-外観と証明書の画面の配色テーマは backend API を呼ばず、`localStorage` の `production-ready-nl2sql.ui` に保存される。画面には「HTTPS の証明書」のカード（CA の証明書のダウンロード）もある（このテスト仕様の項目は無い）。
+外観と証明書の画面の配色テーマは backend API を呼ばず、`localStorage` の `production-ready-suite.ui` に保存される。画面には「HTTPS の証明書」のカード（CA の証明書のダウンロード）もある（このテスト仕様の項目は無い）。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |

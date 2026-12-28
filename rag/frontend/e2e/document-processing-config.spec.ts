@@ -1154,7 +1154,7 @@ async function setTheme(page: Page, theme: "light" | "dark") {
   // 外観の選好（共有 UI の ui-store が保存する値）を読み込みの前に入れておく。
   await page.addInitScript((value) => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { theme: value }, version: 0 })
     );
   }, theme);
@@ -1288,7 +1288,7 @@ for (const viewport of [
     if (viewport.collapseSidebar) {
       await page.addInitScript(() => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
         );
       });
@@ -1333,7 +1333,7 @@ for (const viewport of [
     if (viewport.collapseSidebar) {
       await page.addInitScript(() => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
         );
       });

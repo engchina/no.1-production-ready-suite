@@ -681,7 +681,7 @@ for (const theme of ["light", "dark"] as const) {
     // 外観の選好（共有 UI の ui-store が保存する値）を読み込みの前に入れておく。
     await page.addInitScript((value) => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { theme: value }, version: 0 })
       );
     }, theme);
@@ -1012,7 +1012,7 @@ test("ページをまたぐ選択から実在のレシピを確認し、固定�
 for (const theme of ["light", "dark"] as const) {
   test(`一括再処理は使用中の版を読めない行を比較できないと示し、その行だけ抽出から再処理する（${theme}）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.addInitScript(value => {
-      localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     const documents = ["unreadable-doc-a", "unreadable-doc-b"].map((id, index) => ({ ...documentSummary(id, `sample-${index}.txt`, "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }));
     await mockFileListApi(page, documents);

@@ -995,7 +995,7 @@ test("詳細の読み込みに失敗したら再試行付きの失敗を出し�
 for (const theme of ["light", "dark"] as const) {
   test(`実行履歴の一覧と詳細は 1280 / 1920 / 375px で横にあふれず、見出しと本文の左端がそろう: ${theme}`, { tag: "@responsive" }, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => {
-      localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     const long = {
       ...historyItems[0],

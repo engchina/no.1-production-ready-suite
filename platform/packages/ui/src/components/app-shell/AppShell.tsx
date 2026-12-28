@@ -66,11 +66,11 @@ export function AppShell({
     if (!drawer) setOpen(false);
   }, [drawer]);
 
-  // 開いたらドロワーの先頭（閉じるボタン）へ、閉じたら「メニュー」ボタンへフォーカスを移す。
+  // 開いたらドロワーの閉じるボタンへ、閉じたら「メニュー」ボタンへフォーカスを移す。
   useEffect(() => {
     if (open) {
       const panel = panelRef.current;
-      if (panel) (focusableIn(panel)[0] ?? panel).focus({ preventScroll: true });
+      if (panel) (panel.querySelector<HTMLElement>("[data-nav-drawer-close]") ?? focusableIn(panel)[0] ?? panel).focus({ preventScroll: true });
     } else if (wasOpen.current && drawer) {
       triggerRef.current?.focus({ preventScroll: true });
     }

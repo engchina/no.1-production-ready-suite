@@ -16,7 +16,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(({ key, theme }) => {
         localStorage.setItem(key, JSON.stringify({ state: { theme }, version: 0 }));
-      }, { key: "production-ready-nl2sql.ui", theme });
+      }, { key: "production-ready-suite.ui", theme });
       for (const route of ["/profiles", "/history", "/settings/appearance"]) {
         await page.goto(route);
         await expect(page.locator("main h1")).toBeVisible();

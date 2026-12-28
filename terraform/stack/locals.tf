@@ -22,15 +22,10 @@ locals {
     if contains(local.reserved_ports, port) || anytrue([for range in local.reserved_port_ranges : port >= range[0] && port <= range[1]])
   ]
 
-  # 配備する製品。すべて 1 台の Compute（compute.tf の oci_core_instance.suite）に入れる（#1316）。
+  # 配備する製品。3 製品をすべて 1 台の Compute（compute.tf の oci_core_instance.suite）に入れる（#1316・#7351）。
   # deploy_suite=false なら製品を 1 つも配備しない（#6430）。
-  product_enabled = {
-    rag    = var.deploy_suite && var.deploy_rag
-    nl2sql = var.deploy_suite && var.deploy_nl2sql
-    agent  = var.deploy_suite && var.deploy_agent
-  }
   # 並びは rag → nl2sql → agent（platform/deploy/suite-init.sh もこの順に配備する）。
-  selected_products = [for product in ["rag", "nl2sql", "agent"] : product if local.product_enabled[product]]
+  selected_products = var.deploy_suite ? ["rag", "nl2sql", "agent"] : []
 
   # ---------------------------------------------------------------- RAG
 
@@ -134,19 +129,19 @@ AGENT_EXTERNAL_NL2SQL_MCP_URL=${local.product_mcp_urls["nl2sql"]}
 AGENT_EXTERNAL_RAG_PUBLIC_URL=${local.product_browser_urls["rag"]}
 EOT
 
-  # Agent が RAG / NL2SQL の MCP（POST /api/mcp）を呼ぶ URL（#233）。配備した製品だけ。
+  # Agent が RAG / NL2SQL の MCP（POST /api/mcp）を呼ぶ URL（#233）。
   # 同じ Compute の backend（127.0.0.1。Nginx を通さない）を直接呼ぶ（#1316）。port は各製品の init_script.sh の
   # BACKEND_PORT と platform/deploy/suite-nginx.sh と同じ（RAG 8000・NL2SQL 8010）。
   # 認証は呼び出しごとのサービストークン（共通 .env の PLATFORM_SERVICE_TOKEN_SECRET）。
   product_mcp_urls = {
-    rag    = var.deploy_rag ? "http://127.0.0.1:8000/api/mcp" : ""
-    nl2sql = var.deploy_nl2sql ? "http://127.0.0.1:8010/api/mcp" : ""
+    rag    = "http://127.0.0.1:8000/api/mcp"
+    nl2sql = "http://127.0.0.1:8010/api/mcp"
   }
   # 利用者のブラウザから RAG を開く起点（#1311）。Agent の画面で RAG の図の根拠を開く短命の URL の path をこの起点に
   # 付ける。1 台の Compute（#1316）では同じ origin の /rag なので、host を含まない path にする（Terraform は
   # instance 自身の IP を user_data に書けない。ブラウザは Agent の画面と同じ origin で解決する）。
   product_browser_urls = {
-    rag = var.deploy_rag ? "/rag" : ""
+    rag = "/rag"
   }
 
   # ---------------------------------------------------------------- 共通 .env（platform/.env。#211）
@@ -253,7 +248,7 @@ EOT
     https_port          = tostring(var.https_port)
     platform_env        = base64gzip(local.platform_env)
     products            = join(" ", local.selected_products)
-    rag_services        = var.deploy_rag ? join(" ", local.rag_services) : ""
+    rag_services        = join(" ", local.rag_services)
     region              = var.region
     timezone            = var.timezone
     wallet_content      = data.external.wallet_files.result.wallet_content

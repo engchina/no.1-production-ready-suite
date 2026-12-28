@@ -1,4 +1,4 @@
-import { logBrowserDiagnostic, stripBasePath } from "@production-ready/ui";
+import { logBrowserDiagnostic, normalizeBasePath, stripBasePath } from "@production-ready/ui";
 import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 import {
   UNSAFE_DataRouterContext,
@@ -18,6 +18,8 @@ type ConfirmLeaveRef = { current: () => Promise<boolean> };
 const activeGuards = new Set<ConfirmLeaveRef>();
 let mountedBlockers = 0;
 let warnedMissingBlocker = false;
+/** 確認の後に router の外（ほかの製品。#7351）へ移る間は、`beforeunload` で二重に確認しない。 */
+let leavingApp = false;
 
 /**
  * 未保存の編集がある画面の確認を通す。未保存が無ければ確認せずに true。
@@ -33,7 +35,8 @@ export function confirmUnsavedChanges(): Promise<boolean> {
  * 未保存の編集があるとき、画面離脱の前に確認を挟む。
  *
  * - 内部リンクの click を capture 段階で受けて確認ダイアログを挟み、承認された場合のみ `navigate` する。
- * - タブを閉じる・再読込は `beforeunload` が担当する。
+ * - 同じ origin のほかの製品（router の basename の外。#7351）へのリンクは、確認の後にページごと移る。
+ * - タブを閉じる・再読込・別の origin へのリンクは `beforeunload` が担当する。
  * - ブラウザの戻る/進む（popstate）は、data router（`createBrowserRouter` + `RouterProvider`）に
  *   1 つだけ置いた `UnsavedChangesBlocker` が確認する（#138 / #586）。この hook 自身は `useBlocker` を
  *   呼ばない（React Router は blocker を 1 つしか扱えず、複数あると最後に登録したものだけで判定する）。
@@ -69,6 +72,7 @@ export function useUnsavedChangesGuard(
     if (!enabled) return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (leavingApp) return;
       event.preventDefault();
       // Safari 等の旧仕様向け。文言はブラウザ側が決めるため i18n 対象外。
       event.returnValue = "";
@@ -93,7 +97,9 @@ export function useUnsavedChangesGuard(
       event.stopPropagation();
       // 未保存のフォームが複数あっても、確認は 1 回だけ（最初の listener が defaultPrevented にする）。
       void confirmLeaveRef.current().then((confirmed) => {
-        if (confirmed) navigate(stripBasePath(destination, rootHref));
+        if (!confirmed) return;
+        if (isInsideApp(url.pathname, rootHref)) navigate(stripBasePath(destination, rootHref));
+        else leaveApp(destination);
       });
     };
 
@@ -104,6 +110,19 @@ export function useUnsavedChangesGuard(
       document.removeEventListener("click", handleClick, true);
     };
   }, [enabled, navigate, rootHref]);
+}
+
+/** router の basename（`useHref("/")`）の中の path か。 */
+function isInsideApp(pathname: string, rootHref: string): boolean {
+  const root = normalizeBasePath(rootHref);
+  return pathname.startsWith(root) || `${pathname}/` === root;
+}
+
+function leaveApp(destination: string): void {
+  leavingApp = true;
+  // 戻るで復元されたページ（bfcache）では、もう一度確認する。
+  window.addEventListener("pageshow", () => { leavingApp = false; }, { once: true });
+  window.location.assign(destination);
 }
 
 /** 未保存の画面があるとき、戻る/進むによる別 URL への移動を止める。 */

@@ -200,7 +200,7 @@ const pathOf = (screen: Screen) => screen.path.split("?")[0];
 /** テーマは ui-store（localStorage）の保存値で決める（既定はライト）。 */
 async function useTheme(page: Page, theme: Theme) {
   await page.addInitScript((value) => {
-    window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+    window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
   }, theme);
 }
 

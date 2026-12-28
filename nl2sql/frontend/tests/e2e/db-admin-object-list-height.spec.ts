@@ -1742,7 +1742,7 @@ test("データ管理の対象 picker は NL2SQL_ システム object を表示�
 async function setUiTheme(page: Page, theme: "light" | "dark") {
   await page.addInitScript((value) => {
     localStorage.setItem(
-      "production-ready-nl2sql.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: false, collapsedSections: {}, theme: value }, version: 0 })
     );
   }, theme);

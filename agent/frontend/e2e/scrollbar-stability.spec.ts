@@ -16,7 +16,7 @@ for (const theme of ["light", "dark"] as const) {
       mockApi.state.skills = rows.slice(0, visibleRows);
       await page.setViewportSize({ width, height: 1200 });
       await page.addInitScript((value) => {
-        localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await page.goto("/skills");
       await expect(page.locator("tbody tr")).toHaveCount(visibleRows);

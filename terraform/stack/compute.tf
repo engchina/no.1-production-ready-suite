@@ -62,11 +62,10 @@ resource "oci_core_instance" "suite" {
     source_type             = "image"
   }
 
-  # 製品固有の入力は、その製品を配備するときだけ必須にする。
   lifecycle {
     precondition {
       condition     = trimspace(var.app_admin_login_user_password) != ""
-      error_message = "app_admin_login_user_password must be configured when deploy_rag, deploy_nl2sql, or deploy_agent is true. Every product requires a login (system_admin and the users created in User Management)."
+      error_message = "app_admin_login_user_password must be configured when deploy_suite is true. Every product requires a login (system_admin and the users created in User Management)."
     }
     precondition {
       condition     = length(local.public_ports_reserved) == 0
@@ -77,7 +76,7 @@ resource "oci_core_instance" "suite" {
       error_message = "https_enabled must be true when platform_environment is staging or production (all products require Secure cookies)."
     }
     precondition {
-      condition     = !var.deploy_nl2sql || !var.nl2sql_oracle_deepsec_enabled || trimspace(var.nl2sql_oracle_deepsec_data_user_password) != ""
+      condition     = !var.nl2sql_oracle_deepsec_enabled || trimspace(var.nl2sql_oracle_deepsec_data_user_password) != ""
       error_message = "nl2sql_oracle_deepsec_data_user_password must be configured when nl2sql_oracle_deepsec_enabled=true."
     }
   }

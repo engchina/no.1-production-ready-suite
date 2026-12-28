@@ -53,7 +53,7 @@ packages/ui/
                              RowActionMenu / ObjectActionBar（EntityAction）
       app-shell/             AppShell / Sidebar / PageHeader / PageBody / Section / Breadcrumbs / ListDetailLayout / FixedSplitPane
     navigation/types.ts      NavItem / NavSection / NavLinkComponent / SidebarLabels
-    store/                   createUiStore(factory) / toast store
+    store/                   createUiStore()（開閉と配色。3 製品で 1 つの保存） / toast store
     index.ts                 公開 API バレル
 ```
 

@@ -513,7 +513,7 @@ for (const count of [30, 3]) {
 
 test("ダークテーマでも選択中の行と列の見出しを読める", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {
-    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
+    window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
   });
   await mockCategories(page);
   await page.goto("/document-categories?large=l1&middle=m1");

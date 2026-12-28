@@ -5,9 +5,7 @@ import {
   CalendarClock,
   Cpu,
   FlaskConical,
-  History,
   LockKeyhole,
-  MessagesSquare,
   PlugZap,
   TableProperties,
   ThumbsUp,
@@ -19,7 +17,7 @@ import {
   API_KEY_ADMIN_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
-  QUESTION_TEMPLATES_NAV_ITEM,
+  aiUseNavItems,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -78,21 +76,9 @@ export const NAV_SECTIONS: NavSection[] = [
     // 一般の利用者が毎日使う画面（#791）。NL2SQL の「AI 活用」と同じ名前・位置。先頭のチャットが既定の入口
     // （RAG と同じ。route-permissions の defaultEntryRoute）。
     titleKey: "nav.section.use",
-    items: [
-      // 業務利用者の入口（#768。RAG のチャットと同じアイコン）。
-      { href: APP_ROUTES.chat, labelKey: "nav.chat", icon: MessagesSquare, permission: MENU_PERMISSIONS.chat },
-      // 承認（`/approvals`）はナビに出さない（#5834）。画面と route は残し、URL で開く（権限は route-permissions の
-      // HIDDEN_ROUTE_PERMISSIONS）。承認 / 却下はチャットと実行の詳細でできる。
-      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
-      {
-        href: QUESTION_TEMPLATES_NAV_ITEM.href,
-        labelKey: "nav.questionTemplates",
-        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
-        permission: MENU_PERMISSIONS.questionTemplates,
-      },
-      // Run の一覧（URL・権限コードは変えない）。名前とアイコンは NL2SQL の「実行履歴」と同じ（#791）。
-      { href: APP_ROUTES.runs, labelKey: "nav.runs", icon: History, permission: MENU_PERMISSIONS.runs },
-    ],
+    // 承認（`/approvals`）はナビに出さない（#5834）。画面と route は残し、URL で開く（権限は route-permissions の
+    // HIDDEN_ROUTE_PERMISSIONS）。承認 / 却下はチャットと実行の詳細でできる。
+    items: [...aiUseNavItems({ historyHref: APP_ROUTES.runs, permissions: { ...MENU_PERMISSIONS, history: MENU_PERMISSIONS.runs } })],
   },
   {
     // 管理者が業務 Agent を作る画面（#791）。RAG の「ナレッジ構築」・NL2SQL の「データ準備」に当たる。

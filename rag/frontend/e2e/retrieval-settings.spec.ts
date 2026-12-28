@@ -238,7 +238,7 @@ test("回答の検索と生成の保存に失敗しても入力を残して操�
 async function collapseSidebar(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
     );
   });
@@ -344,7 +344,7 @@ for (const width of [1280, 375]) {
   for (const theme of ["light", "dark"] as const) {
     test(`検索の全体スイッチを保存でき、生成用は独立して保存できる (${width}px, ${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript((state) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state, version: 0 })), { theme, sidebarCollapsed: width === 375 });
+      await page.addInitScript((state) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state, version: 0 })), { theme, sidebarCollapsed: width === 375 });
       await mockRetrievalCards(page);
       const saved: Record<string, unknown>[] = [];
       await mockAnsweringSettings(page, saved);
@@ -397,7 +397,7 @@ for (const width of [1280, 375]) {
 
 for (const theme of ["light", "dark"] as const) {
   test(`検索実行方式は共通のSudachi処理を説明し新しい設定値を保存する (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
-    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme, sidebarCollapsed: true }, version: 0 })), theme);
+    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme, sidebarCollapsed: true }, version: 0 })), theme);
     await mockRetrievalCards(page);
     const saved: unknown[] = [];
     await mockAnsweringSettings(page, saved);
@@ -432,7 +432,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 
   test(`RRF の比重を検証して保存・再表示できる (${theme})`, {tag: "@responsive"}, async ({page}, testInfo) => {
-    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({state: {theme, sidebarCollapsed: true},version: 0})), theme);
+    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({state: {theme, sidebarCollapsed: true},version: 0})), theme);
     await mockRetrievalCards(page);
     const saved: unknown[] = [];
     await mockAnsweringSettings(page, saved);
@@ -467,7 +467,7 @@ for (const theme of ["light", "dark"] as const) {
 
 for (const theme of ["light", "dark"] as const) {
 test(`RRF の比重が未指定の場合も新しい既定値と公式説明を表示する (${theme})`, {tag: "@responsive"}, async ({page}, testInfo) => {
-  await page.addInitScript((theme) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({state: {sidebarCollapsed: true, theme},version: 0})), theme);
+  await page.addInitScript((theme) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({state: {sidebarCollapsed: true, theme},version: 0})), theme);
   await mockRetrievalCards(page);
   await mockAnsweringSettings(page, [], {rrf_method_ratio: undefined});
   await page.goto("/settings/retrieval");
@@ -494,7 +494,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`類似度と関連度の下限を独立して検証・保存し、失敗時の入力を保持する (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     const width = page.viewportSize()?.width === 375 ? 375 : 1440;
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript((state) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state, version: 0 })), { theme, sidebarCollapsed: width === 375 });
+    await page.addInitScript((state) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state, version: 0 })), { theme, sidebarCollapsed: width === 375 });
     await mockRetrievalCards(page);
     const saved: Record<string, unknown>[] = [];
     await mockAnsweringSettings(page, saved, { min_similarity: 0.18, rerank_min_relevance_score: 0.27 });
@@ -634,7 +634,7 @@ for (const viewport of [
 ]) {
   test(`1 つの文書から取る検索候補の上限を検証・保存する (#5854) (${viewport.name})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await page.addInitScript(() => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: "light", sidebarCollapsed: true }, version: 0 })));
+    await page.addInitScript(() => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: "light", sidebarCollapsed: true }, version: 0 })));
     await mockRetrievalCards(page);
     const saved: Record<string, unknown>[] = [];
     await mockAnsweringSettings(page, saved);
@@ -666,7 +666,7 @@ for (const viewport of [
 
 for (const theme of ["light", "dark"] as const) {
   test(`検索候補数を検証・保存し、並びの比率と Top-N の欄は出さない (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
-    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme, sidebarCollapsed: true }, version: 0 })), theme);
+    await page.addInitScript((theme) => window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme, sidebarCollapsed: true }, version: 0 })), theme);
     await mockRetrievalCards(page);
     const saved: Record<string, unknown>[] = [];
     await mockAnsweringSettings(page, saved);

@@ -187,12 +187,8 @@ resource "oci_database_autonomous_database_wallet" "generated_autonomous_databas
   base64_encode_content  = "true"
   generate_type          = "SINGLE"
 
-  # ADB の入力と製品の選択は、Compute の台数に関係なく1回だけ検証したいので、常に1つ作る Wallet に置く。
+  # ADB の入力は、Compute の台数に関係なく1回だけ検証したいので、常に1つ作る Wallet に置く。
   lifecycle {
-    precondition {
-      condition     = !var.deploy_suite || length(local.selected_products) > 0
-      error_message = "配備する製品を1つ以上選択してください（deploy_rag / deploy_nl2sql / deploy_agent）。"
-    }
     precondition {
       condition     = local.create_new_adb ? trimspace(var.adb_password) != "" : true
       error_message = "adb_password must be configured."

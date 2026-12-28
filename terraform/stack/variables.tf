@@ -695,24 +695,6 @@ variable "deploy_suite" {
   default     = true
 }
 
-variable "deploy_rag" {
-  description = "Deploy Production Ready RAG (served under /rag/) on the shared Compute instance."
-  type        = bool
-  default     = true
-}
-
-variable "deploy_nl2sql" {
-  description = "Deploy Production Ready NL2SQL (served under /nl2sql/) on the shared Compute instance."
-  type        = bool
-  default     = true
-}
-
-variable "deploy_agent" {
-  description = "Deploy the Production Ready Agent Control Plane (served under /agent/; / redirects to it) on the shared Compute instance."
-  type        = bool
-  default     = true
-}
-
 # ---------------------------------------------------------------- RAG
 
 # 文書解析（parser）は CPU のマイクロサービスだけを配備する。parser-docling（既定の解析エンジン。

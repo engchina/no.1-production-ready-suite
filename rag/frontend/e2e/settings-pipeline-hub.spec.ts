@@ -186,7 +186,7 @@ for (const scheme of ["light", "dark"] as const) {
   }, testInfo) => {
     await page.addInitScript((theme) => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { theme }, version: 0 })
       );
     }, scheme);
@@ -352,7 +352,7 @@ for (const viewport of [
 for (const theme of ["light", "dark"] as const) {
   test(`概要の設定項目はカード全体がリンクになり、重複した固定リンクを出さない (${theme})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.addInitScript((value) => window.localStorage.setItem(
-      "production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 })
+      "production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 })
     ), theme);
     await page.goto("/settings/pipeline");
     const items = page.getByTestId("pipeline-recipe-defaults");

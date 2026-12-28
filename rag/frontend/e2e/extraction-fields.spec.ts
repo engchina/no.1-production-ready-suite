@@ -38,7 +38,7 @@ const KB = {
 async function useTheme(page: Page, theme: "light" | "dark") {
   await page.addInitScript((value) => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { theme: value }, version: 0 })
     );
   }, theme);

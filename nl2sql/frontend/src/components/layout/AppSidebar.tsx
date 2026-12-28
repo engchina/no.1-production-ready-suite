@@ -4,6 +4,7 @@ import { SidebarAccountSection } from "@production-ready/system-settings";
 
 import {
   Sidebar as UiSidebar,
+  productLinks,
   type NavSection as UiNavSection,
   type SidebarLabels,
 } from "@production-ready/ui";
@@ -62,6 +63,7 @@ export function AppSidebar() {
         line2: t("app.sidebarTitle.line2"),
         full: t("app.title"),
       }}
+      products={productLinks("nl2sql", import.meta.env.BASE_URL)}
       collapsed={collapsed}
       onToggleCollapsed={toggleSidebarCollapsed}
       collapsedSections={collapsedSections}

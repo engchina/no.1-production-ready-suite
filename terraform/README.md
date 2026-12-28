@@ -5,10 +5,10 @@
 
 作成・設定するもの:
 
-- Oracle Autonomous AI Database を **1つ**（新規作成、または既存 ADB の選択）と、その Wallet。選んだ製品すべてで共有する
-- OCI Compute を **1台だけ**（Oracle Linux 9。ログインのユーザーは `opc`。#1316・#1611）。選んだ製品（`deploy_rag` / `deploy_nl2sql` / `deploy_agent`）をすべてこの 1 台に入れる
+- Oracle Autonomous AI Database を **1つ**（新規作成、または既存 ADB の選択）と、その Wallet。3 製品で共有する
+- OCI Compute を **1台だけ**（Oracle Linux 9。ログインのユーザーは `opc`。#1316・#1611）。3 製品をすべてこの 1 台に入れる
 - Compute の cloud-init。suite monorepo を1回 clone し、[`platform/deploy/suite-init.sh`](../platform/deploy/suite-init.sh) が
-  選んだ製品の `init_script.sh`（[`rag/`](../rag/init_script.sh) / [`nl2sql/`](../nl2sql/init_script.sh) / [`agent/`](../agent/init_script.sh)）を順に呼び、
+  3 製品の `init_script.sh`（[`rag/`](../rag/init_script.sh) / [`nl2sql/`](../nl2sql/init_script.sh) / [`agent/`](../agent/init_script.sh)）を順に呼び、
   Nginx の site（製品の path の prefix と HTTPS）を 1 つだけ書く
 - 3製品で共通のサービス間 token の署名鍵（`random_password`。共通 `.env` の `PLATFORM_SERVICE_TOKEN_SECRET`。#233）
 - 任意で bastion の Compute を 1 台（`bastion_enabled`、既定 off。VNC のデスクトップと Google Chrome 入り。製品は入れない。下の「bastion の Compute」。#2670）
@@ -55,20 +55,19 @@
 7. Oracle Analytics Cloud（配備するか、名前、Identity Domain、管理者のユーザー名、エディション、ライセンス、OCPU の数）
 8. bastion の作成、専用の構成（SSH 公開鍵は最後）、ネットワークと接続（コンパートメントは 1 の配備先を継承）
 
-非表示の内部設定と製品の選択は表示しません。主 Compute と bastion の image 候補は大阪・東京・Chicago の順で、既定はどちらも大阪です。
+非表示の内部設定は表示しません。主 Compute と bastion の image 候補は大阪・東京・Chicago の順で、既定はどちらも大阪です。
 配備後の output は、アプリケーションの入口（Oracle AI Data Platform・Oracle Analytics Cloud の URL・MCP の入口の API Gateway の URL を含む）、接続、ADB 情報、Oracle AI Data Platform の接続の情報、Oracle Analytics Cloud の OCID の順に表示します。
 
 ## 配備する製品
 
-Resource Manager の画面では製品を選ばず、RAG / NL2SQL / Agent Control Plane の 3 製品をすべて 1 台の Compute に配備します（#1562。Suite はセットで配備する）。
-「配備する製品」のグループと `deploy_rag` / `deploy_nl2sql` / `deploy_agent` は画面に出しません（`visible: false`。既定はすべて `true`）。
+RAG / NL2SQL / Agent Control Plane の 3 製品を、必ずすべて 1 台の Compute に配備します（#1562・#7351）。製品を選ぶ変数はありません。
 
 - 主 Compute そのものを作らないときは、フォームの「Production Ready Suite を配備する」（`deploy_suite`、既定 `true`）をオフにします（下の「[Oracle AI Data Platform だけを配備する](#oracle-ai-data-platform-だけを配備する6430)」）。
-- 変数は残しています。Terraform の CLI で一部の製品を外すときは `-var deploy_<製品>=false` を渡します（最低 1 つ。1 つも選ばないと plan が precondition で失敗します）。
-  外した製品の入力グループ（`RAG` / `NL2SQL Deep Data Security`）は画面に出ません。
+- 製品ごとの選択（`deploy_rag` / `deploy_nl2sql` / `deploy_agent`）は #7351 で消しました。3 製品を配備している stack は、更新しても cloud-init（`user_data`）が変わらず、この変更では Compute は作り直されません。
+  一部の製品だけを配備していた stack は、更新すると 3 製品になり、下の理由で Compute が作り直されます。更新の手順は [7351-deploy-all-products.md](../rag/docs/deployment/updates/7351-deploy-all-products.md)。
 - `app_admin_login_user_password`（構成管理者 `system_admin`、3 製品で共通）は必須です。
   NL2SQL で Deep Data Security を有効にする場合は `nl2sql_oracle_deepsec_data_user_password` も必要です。
-- 製品の選択は Compute の cloud-init に入るため、選択を変えて apply すると **Compute は作り直されます**（OCI provider は `user_data` の変更で instance を置き換える）。データの正本は ADB で、
+- 製品の一覧と設定は Compute の cloud-init に入るため、変えて apply すると **Compute は作り直されます**（OCI provider は `user_data` の変更で instance を置き換える）。データの正本は ADB で、
   Compute の中のローカルの保存（アップロードの原本・`platform/.env` を画面で変えた値・HTTPS の CA）は失われます。
 - cloud-init に入らない入力（ADB の OCPU の数など）だけを変えた apply と、入力を変えない apply では、Compute は作り直されません（#5945）。
   この修正より前に配備した stack は、次の apply で 1 回だけ作り直されます（cloud-init に入れる Wallet の ZIP の作り方が変わったため）。
@@ -641,7 +640,7 @@ Compute には `platform/.env` を 1 つと、製品ごとの `backend/.env` を
 になっていることを確かめて「登録モデル: 保存」で保存し直してください（`model-settings.json` が version 6 になります）。推論のあるモデルは推論の
 token も出力の上限に数えるため、1200 のような小さい値ではコメント管理・回答前の確認などの Structured Outputs が未完了になります。
 
-### RAG（`deploy_rag`）
+### RAG
 
 RAG は NL2SQL / Agent と同じく、Docker を使わずネイティブ（uv の venv + systemd + Nginx）で動かします（#286）。
 文書の前処理と解析は、依存が大きく異なるためサービスごとに uv の venv を分け、それぞれを systemd の unit にします。
@@ -694,7 +693,7 @@ sudo -u opc .venv/bin/python -m app.rag.system_schema_cli initialize
 sudo systemctl restart production-ready-rag-backend.service
 ```
 
-### NL2SQL（`deploy_nl2sql`）
+### NL2SQL
 
 - ログイン: 構成管理者 `SYSTEM_ADMIN`（ユーザー ID は `system_admin` 固定、RAG と共通）。`app_admin_login_user_password`（12〜30 文字、`admin` と `"` を含まない）。
 - Deep Data Security: `nl2sql_oracle_deepsec_enabled`（既定 `false`。使う環境だけがオンにします。#1707）。オンの場合は `nl2sql_oracle_deepsec_data_user_password` が必要です。
@@ -702,7 +701,7 @@ sudo systemctl restart production-ready-rag-backend.service
 - Nginx + systemd に直接配備します（Docker は使いません）。backend は `127.0.0.1:8010`（ローカルの開発と同じ。#1316 で 8000 から変えた）。
 - instance 上の構成・更新手順・障害対応は [nl2sql/docs/compute-operations.md](../nl2sql/docs/compute-operations.md) を参照してください。
 
-### Agent Control Plane（`deploy_agent`）
+### Agent Control Plane
 
 - ログイン: 共通認証（`PLATFORM_AUTH_MODE=authenticated`。#215）。最初は構成管理者 `system_admin`（`app_admin_login_user_password`。RAG / NL2SQL と共通）で
   ログインし、「ユーザーとロール」でユーザーとロールを作り、「セキュリティ設定 > 権限管理」でロールごとのメニュー・実行 / 承認 / 監査 / 管理の権限・

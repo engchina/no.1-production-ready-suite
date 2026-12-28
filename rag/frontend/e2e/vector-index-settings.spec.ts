@@ -175,7 +175,7 @@ async function setUiState(
 ) {
   // 外観の選好とサイドナビの折りたたみ(共有 UI の ui-store が保存する値)を読み込みの前に入れる。
   await page.addInitScript((value) => {
-    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: value, version: 0 }));
+    window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: value, version: 0 }));
   }, state);
 }
 

@@ -102,7 +102,7 @@ test.describe("一覧・入力欄の共通の検査（#1891）", { tag: "@respon
         test.setTimeout(240_000);
         await page.emulateMedia({ colorScheme: theme });
         await page.addInitScript((value) => {
-          localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+          localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
         }, theme);
         await page.setViewportSize({ width, height: 1000 });
         await scanAllPages(page, { width, checkWidthScale: true });
@@ -114,7 +114,7 @@ test.describe("一覧・入力欄の共通の検査（#1891）", { tag: "@respon
       test.setTimeout(240_000);
       await page.emulateMedia({ colorScheme: theme });
       await page.addInitScript((value) => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await scanAllPages(page, { width: 375, checkWidthScale: false });
     });

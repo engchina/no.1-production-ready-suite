@@ -54,6 +54,8 @@ export interface SidebarLabels {
   aria: string;
   expand: string;
   collapse: string;
+  /** 製品の切り替えのボタン（既定「製品を切り替え」）。 */
+  switchProduct?: string;
   sectionContainsActive: string;
   sectionToggleExpand: (section: string) => string;
   sectionToggleCollapse: (section: string) => string;

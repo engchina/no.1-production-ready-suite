@@ -1778,7 +1778,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
     test(`wiki ${theme}`, async ({ page, isMobile }) => {
       await page.setViewportSize(visualViewport(isMobile));
       await page.addInitScript((value) => {
-        localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
         Element.prototype.requestFullscreen = () => Promise.reject(new Error());
       }, theme);
       await data(page, { hits: [unit(0)], relations: related.slice(0, 5) });

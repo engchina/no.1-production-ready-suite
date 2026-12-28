@@ -164,7 +164,7 @@ test("役割の文は編集中の内容を背景の再取得で上書きしな�
 async function collapseSidebar(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
     );
   });

@@ -125,7 +125,7 @@ test.beforeEach(async ({ page }) => {
   if ((page.viewportSize()?.width ?? 0) <= 500) {
     await page.addInitScript(() => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
       );
     });

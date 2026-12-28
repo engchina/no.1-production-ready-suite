@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { LogOut, type LucideIcon, Moon, PanelLeftClose, PanelLeftOpen, Sun, UserRound, X } from "lucide-react";
+import { Check, ChevronsUpDown, LogOut, type LucideIcon, Moon, PanelLeftClose, PanelLeftOpen, Sun, UserRound, X } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import type { ProductLink } from "../../navigation/products";
 import type { NavLinkComponent, NavSection, SidebarLabels } from "../../navigation/types";
 import { BUTTON_ICON_SIZE, Button, buttonVariants } from "../ui/button";
 import { DisclosureChevron } from "../ui/disclosure-chevron";
@@ -18,6 +19,8 @@ export interface SidebarProps {
   currentPath: string;
   /** アプリ名（展開時に 2 行で表示 + ツールチップ）。 */
   title: { line1: string; line2: string; full: string };
+  /** 製品の切り替えのリンク（`productLinks`。#7351）。渡すと、製品名がメニューのボタンになる。 */
+  products?: ProductLink[];
   /** サイドバー全体の折りたたみ状態とハンドラ（md 以上）。md 未満のドロワーの中では常に展開して描く。 */
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -43,6 +46,7 @@ export function Sidebar({
   sections,
   currentPath,
   title,
+  products,
   collapsed: collapsedPreference,
   onToggleCollapsed,
   collapsedSections,
@@ -106,24 +110,20 @@ export function Sidebar({
           collapsed ? "justify-center px-2" : "justify-between px-3"
         )}
       >
-        <div
-          className={cn(
-            "sidebar-reveal min-w-0 px-1 text-fg",
-            collapsed ? "w-0 px-0" : "flex-1"
-          )}
-          aria-hidden={collapsed}
-          title={title.full}
-        >
-          {/* 見出しは 14px。16px にすると長いブランド名が折りたたみボタンに重なる。
-              truncate は行の高さで切り取るため、行の高さは Noto Sans JP の字面（約 1.45em）以上にし、
-              g / y の下端を切らない（#658）。 */}
-          <span className="block truncate whitespace-nowrap text-sm font-semibold leading-6">
-            {title.line1}
-          </span>
-          <span className="block truncate whitespace-nowrap text-xs font-semibold leading-5 text-fg-muted">
-            {title.line2}
-          </span>
-        </div>
+        {products && !collapsed ? (
+          <SidebarProductMenu title={title} products={products} collapsed={false} label={labels.switchProduct} />
+        ) : (
+          <div
+            className={cn(
+              "sidebar-reveal min-w-0 px-1 text-fg",
+              collapsed ? "w-0 px-0" : "flex-1"
+            )}
+            aria-hidden={collapsed}
+            title={title.full}
+          >
+            <SidebarBrand title={title} />
+          </div>
+        )}
         {inDrawer && nav ? (
           // ドロワーの中では折りたたみの代わりに「閉じる」（Escape・scrim のタップと同じ）。
           // 見える名前は共有の Tooltip（#372。HTML の title は使わない）。
@@ -133,6 +133,7 @@ export function Sidebar({
               className="inline-flex h-[var(--control-height-lg)] w-[var(--control-height-lg)] shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
               aria-label={nav.labels.close}
               data-testid="nav-drawer-close"
+              data-nav-drawer-close=""
               onClick={nav.closeDrawer}
             >
               <X size={20} aria-hidden />
@@ -152,6 +153,11 @@ export function Sidebar({
           </Tooltip>
         )}
       </div>
+      {products && collapsed ? (
+        <div className="shrink-0 px-2 pt-3">
+          <SidebarProductMenu title={title} products={products} collapsed label={labels.switchProduct} />
+        </div>
+      ) : null}
       <nav className={cn("flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] py-3", collapsed ? "px-2" : "px-3", inDrawer && "overscroll-contain")}>
         {sections.map((section) => {
           const containsActive = section.items.some((item) => isActive(item.href));
@@ -251,6 +257,83 @@ export function Sidebar({
         </div>
       ) : null}
     </aside>
+  );
+}
+
+/** 製品名の 2 行。 */
+function SidebarBrand({ title }: { title: SidebarProps["title"] }) {
+  return (
+    <>
+      {/* 見出しは 14px。16px にすると長いブランド名が折りたたみボタンに重なる。
+          truncate は行の高さで切り取るため、行の高さは Noto Sans JP の字面（約 1.45em）以上にし、
+          g / y の下端を切らない（#658）。 */}
+      <span className="block truncate whitespace-nowrap text-sm font-semibold leading-6">{title.line1}</span>
+      <span className="block truncate whitespace-nowrap text-xs font-semibold leading-5 text-fg-muted">{title.line2}</span>
+    </>
+  );
+}
+
+/**
+ * 製品の切り替え（#7351。WAI-ARIA Menu Button）。項目は通常のリンクで、ほかの製品へはページごと移る。
+ * 未保存の編集の確認は、リンクの click を受ける離脱のガード（`useUnsavedChangesGuard`）が出す。
+ */
+function SidebarProductMenu({
+  title,
+  products,
+  collapsed,
+  label = "製品を切り替え",
+}: {
+  title: SidebarProps["title"];
+  products: ProductLink[];
+  collapsed: boolean;
+  label?: string;
+}) {
+  const menu = useSidebarMenu();
+  const accessibleName = `${title.full} ${label}`;
+  return (
+    <div ref={menu.rootRef} className={cn("min-w-0", !collapsed && "-ml-1 flex-1")}>
+      <SidebarTooltip label={label} enabled={collapsed}>
+        <button
+          {...menu.triggerProps}
+          aria-label={accessibleName}
+          title={collapsed ? undefined : title.full}
+          className={
+            collapsed
+              ? navRowClass(true, false)
+              : "flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-md px-2 text-left text-fg transition-colors hover:bg-surface-hover aria-expanded:bg-surface-hover"
+          }
+          data-testid="sidebar-product"
+        >
+          {collapsed ? null : (
+            <span className="min-w-0 flex-1">
+              <SidebarBrand title={title} />
+            </span>
+          )}
+          <ChevronsUpDown className="shrink-0 text-fg-muted" size={16} aria-hidden data-icon-align-skip="" />
+        </button>
+      </SidebarTooltip>
+      {menu.open ? (
+        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={label} className="min-w-56 gap-0.5">
+          {products.map((product) => (
+            <a
+              key={product.id}
+              href={product.href}
+              role="menuitem"
+              aria-current={product.current ? "true" : undefined}
+              className={cn(buttonVariants({ variant: "ghost" }), "w-full justify-start px-2 no-underline")}
+              onClick={(event) => {
+                menu.closeAndRestoreFocus();
+                // 今の製品を選んだときは、開いている画面のまま閉じる（新しいタブで開く操作は既定のまま）。
+                if (product.current && isPlainClick(event)) event.preventDefault();
+              }}
+            >
+              <Check size={BUTTON_ICON_SIZE} aria-hidden className={product.current ? undefined : "invisible"} />
+              <span>{product.label}</span>
+            </a>
+          ))}
+        </FloatingActionMenu>
+      ) : null}
+    </div>
   );
 }
 
@@ -399,37 +482,17 @@ export function SidebarAccountFooter({
 }
 
 /**
- * 利用者の欄とメニュー（#4724。WAI-ARIA Menu Button）。開くと先頭の項目へフォーカスし、↓ ↑ Home End で移動する。
- * Escape・外側のクリック・Tab で閉じ、ボタンへ戻す。メニューは body へ Portal で描くが、React のイベントは
- * ドロワー（AppShell）へ伝わる。Escape はメニューだけを閉じるよう伝播を止め、Tab はドロワーのフォーカスの閉じ込めに任せ、
- * 「アカウント」のリンクの click はドロワーを閉じる。
+ * サイドバーのメニューのボタン（WAI-ARIA Menu Button。製品の切り替え・利用者の欄）。開くと先頭の項目へフォーカスし、
+ * ↓ ↑ Home End で移動する。Escape・外側のクリック・Tab で閉じ、ボタンへ戻す。メニューは body へ Portal で描くが、
+ * React のイベントはドロワー（AppShell）へ伝わる。Escape はメニューだけを閉じるよう伝播を止め、Tab はドロワーの
+ * フォーカスの閉じ込めに任せ、リンクの click はドロワーを閉じる。
  */
-function SidebarAccountMenu({
-  name,
-  roles,
-  rolesLabel,
-  collapsed,
-  account,
-  onLogout,
-  logoutLabel,
-  menuLabel,
-}: {
-  name: string;
-  roles?: string;
-  rolesLabel?: string;
-  collapsed: boolean;
-  account?: SidebarAccountLink;
-  onLogout?: () => void;
-  logoutLabel: string;
-  menuLabel?: string;
-}) {
+function useSidebarMenu() {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const active = Boolean(account?.active);
-  const accessibleName = [menuLabel, name].filter(Boolean).join(" ");
   const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
 
   useEffect(() => {
@@ -475,23 +538,58 @@ function SidebarAccountMenu({
     list[next]?.focus({ preventScroll: true });
   };
 
+  return {
+    open,
+    rootRef,
+    closeAndRestoreFocus,
+    triggerProps: {
+      ref: triggerRef,
+      type: "button",
+      "aria-haspopup": "menu",
+      "aria-expanded": open,
+      "aria-controls": open ? menuId : undefined,
+      onClick: () => setOpen((current) => !current),
+    } as const,
+    menuProps: { id: menuId, open, triggerRef, menuRef, onKeyDown: onMenuKeyDown },
+  };
+}
+
+/** 利用者の欄とメニュー（#4724）。開閉とキーの操作は `useSidebarMenu`。 */
+function SidebarAccountMenu({
+  name,
+  roles,
+  rolesLabel,
+  collapsed,
+  account,
+  onLogout,
+  logoutLabel,
+  menuLabel,
+}: {
+  name: string;
+  roles?: string;
+  rolesLabel?: string;
+  collapsed: boolean;
+  account?: SidebarAccountLink;
+  onLogout?: () => void;
+  logoutLabel: string;
+  menuLabel?: string;
+}) {
+  const menu = useSidebarMenu();
+  const active = Boolean(account?.active);
+  const accessibleName = [menuLabel, name].filter(Boolean).join(" ");
+
   return (
-    <div ref={rootRef} className="min-w-0">
+    <div ref={menu.rootRef} className="min-w-0">
       <SidebarTooltip label={accessibleName} enabled={collapsed}>
         <button
-          ref={triggerRef}
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
+          {...menu.triggerProps}
           aria-current={active ? "page" : undefined}
           aria-label={collapsed ? accessibleName : [accessibleName, roles].filter(Boolean).join(" ")}
           // 展開時は上下の余白で 2 行の欄を 44px 以上にする。現在地は塗り + 左バー。
           className={cn(navRowClass(collapsed, active), !collapsed && "h-auto py-1", !active && "aria-expanded:bg-surface-hover")}
           // 開いている間の灰色の面の上でも、ロールの行のコントラストを保つ（README §6）。
-          data-surface-tint={open && !active ? "neutral" : undefined}
+          data-surface-tint={menu.open && !active ? "neutral" : undefined}
           data-testid="sidebar-account"
-          onClick={() => setOpen((current) => !current)}
         >
           {collapsed ? (
             <NavRowContent icon={UserRound} label={name} collapsed active={active} />
@@ -503,17 +601,8 @@ function SidebarAccountMenu({
           )}
         </button>
       </SidebarTooltip>
-      {open ? (
-        <FloatingActionMenu
-          id={menuId}
-          open={open}
-          align="start"
-          ariaLabel={accessibleName}
-          triggerRef={triggerRef}
-          menuRef={menuRef}
-          onKeyDown={onMenuKeyDown}
-          className="min-w-56 gap-0.5"
-        >
+      {menu.open ? (
+        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={accessibleName} className="min-w-56 gap-0.5">
           {account ? (
             <a
               href={account.href}
@@ -521,7 +610,7 @@ function SidebarAccountMenu({
               aria-current={active ? "page" : undefined}
               className={cn(buttonVariants({ variant: "ghost" }), "w-full justify-start no-underline")}
               onClick={(event) => {
-                closeAndRestoreFocus();
+                menu.closeAndRestoreFocus();
                 followAccountLink(event, account);
               }}
             >
@@ -536,7 +625,7 @@ function SidebarAccountMenu({
               icon={LogOut}
               className="w-full justify-start"
               onClick={() => {
-                closeAndRestoreFocus();
+                menu.closeAndRestoreFocus();
                 onLogout();
               }}
             >
@@ -549,10 +638,14 @@ function SidebarAccountMenu({
   );
 }
 
+function isPlainClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey;
+}
+
 /** 修飾キーなしの左クリックだけをクライアント側の移動にする（新しいタブ・ウィンドウで開く操作は既定のまま）。 */
 function followAccountLink(event: MouseEvent<HTMLAnchorElement>, account: SidebarAccountLink) {
   if (!account.onNavigate) return;
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+  if (event.defaultPrevented || !isPlainClick(event)) return;
   event.preventDefault();
   account.onNavigate();
 }

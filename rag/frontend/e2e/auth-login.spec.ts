@@ -483,7 +483,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`アカウント欄はログイン ID とロールの表示名を 1 行ずつ出し、長い行だけ省略記号で切って title に全文を出す（${theme}。#1644・#1696）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     // 外観の選好（共有 UI の ui-store が保存する値）を読み込みの前に入れておく。
     await page.addInitScript((value) => {
-      window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     const user = (loginUserId: string, displayName: string, roles: [code: string, name: string][]) =>
       dbUser({

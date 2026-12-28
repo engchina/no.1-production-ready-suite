@@ -3130,7 +3130,7 @@ for (const theme of ["light", "dark"]) {
       test.skip(testInfo.project.name !== "desktop" && width !== 1280, "375幅は各テーマ1回確認");
       if (testInfo.project.name === "desktop") await page.setViewportSize({width, height: 1000});
       await page.addInitScript(theme => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({state:{sidebarCollapsed:false,collapsedSections:{},theme},version:0}));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({state:{sidebarCollapsed:false,collapsedSections:{},theme},version:0}));
       }, theme);
       await mockApi(page);
       const payload = buildJob("running", "succeeded");
@@ -3923,7 +3923,7 @@ for (const theme of ["light", "dark"] as const) {
       test.skip(isMobile !== (width === 375), "対象幅のprojectで確認する");
       await page.setViewportSize({ width, height: width === 375 ? 812 : 1000 });
       await page.addInitScript(value => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       const api = await mockApi(page);
       const name = "技術検証用の長い設定名称と対象説明".repeat(5);

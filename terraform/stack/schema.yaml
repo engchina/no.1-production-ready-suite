@@ -94,21 +94,12 @@ variableGroups:
       - adb_app_user_password
 
   - title: "アプリケーション管理者"
-    visible:
-      and:
-        - deploy_suite
-        - or:
-            - deploy_rag
-            - deploy_nl2sql
-            - deploy_agent
+    visible: deploy_suite
     variables:
       - app_admin_login_user_password
 
   - title: "NL2SQL Deep Data Security"
-    visible:
-      and:
-        - deploy_suite
-        - deploy_nl2sql
+    visible: deploy_suite
     variables:
       - nl2sql_oracle_deepsec_enabled
       - nl2sql_oracle_deepsec_data_user_password
@@ -202,13 +193,6 @@ variableGroups:
       - bastion_vcn_id
       - bastion_subnet_id
       - bastion_vnc_password
-
-  - title: "配備する製品"
-    visible: false
-    variables:
-      - deploy_rag
-      - deploy_nl2sql
-      - deploy_agent
 
   - title: "Hidden"
     visible: false
@@ -982,31 +966,6 @@ variables:
     description: "既定はオン。主 Compute を 1 台作り、RAG・NL2SQL・Agent Control Plane を配備します。オフにすると主 Compute を作らず、この stack の ADB を Oracle AI Data Platform・Private Agent Factory・Oracle Analytics Cloud だけに使います（アプリ用の DB ユーザー・AIDP 用の DB ユーザー・MCP の入口の API Gateway は作りません）。後から切り替えると主 Compute が作られる・消されます。"
     default: true
 
-  deploy_rag:
-    type: boolean
-    required: true
-    visible: false
-    title: "RAG"
-    description: "Production Ready RAG（ナレッジ構築・検索・回答プロファイル・検索・回答）を配備します（/rag/）。選んだ製品は 1 台の Compute に入ります。少なくとも1つの製品を選択してください。"
-    default: true
-
-  deploy_nl2sql:
-    type: boolean
-    required: true
-    visible: false
-    title: "NL2SQL"
-    description: "Production Ready NL2SQL（SQL 専用の自然言語問い合わせ）を配備します（/nl2sql/）。"
-    default: true
-
-  deploy_agent:
-    type: boolean
-    required: true
-    visible: false
-    title: "Agent Control Plane"
-    description: "Production Control Plane for AI Agents を配備します（/agent/。/ はここへ転送します）。"
-    default: true
-
-
   rag_enable_parser_unstructured:
     type: boolean
     required: true
@@ -1045,13 +1004,9 @@ variables:
   app_admin_login_user_password:
     type: password
     required: false
-    visible:
-      or:
-        - deploy_rag
-        - deploy_nl2sql
-        - deploy_agent
+    visible: deploy_suite
     title: "Administrator password"
-    description: "Required when any product is deployed. Login password of the configuration administrator (login user ID: system_admin) shared by RAG, NL2SQL, and the Agent Control Plane, written to PLATFORM_ADMIN_LOGIN_USER_PASSWORD. Create the other users and roles from User Management after the first login. 12-30 characters with uppercase, lowercase, and digits; must not include admin, double quotes, or line breaks."
+    description: "Required when the suite is deployed. Login password of the configuration administrator (login user ID: system_admin) shared by RAG, NL2SQL, and the Agent Control Plane, written to PLATFORM_ADMIN_LOGIN_USER_PASSWORD. Create the other users and roles from User Management after the first login. 12-30 characters with uppercase, lowercase, and digits; must not include admin, double quotes, or line breaks."
     confirmation: true
     pattern: '^$|^[^"\r\n]{12,30}$'
 
@@ -1062,7 +1017,7 @@ variables:
   nl2sql_oracle_deepsec_enabled:
     type: boolean
     required: true
-    visible: deploy_nl2sql
+    visible: deploy_suite
     title: "NL2SQL_ORACLE_DEEPSEC_ENABLED"
     description: "Deep Data Securityを有効にする場合はオンにします（既定はオフ）。オンの場合のみDeepSec DATA USER passwordが必要です。"
     default: false
@@ -1072,7 +1027,7 @@ variables:
     required: false
     visible:
       and:
-        - deploy_nl2sql
+        - deploy_suite
         - eq:
             - nl2sql_oracle_deepsec_enabled
             - true
@@ -1489,19 +1444,19 @@ outputs:
     title: "RAG URL"
     displayText: "RAG URL"
     type: copyableString
-    visible: deploy_rag
+    visible: deploy_suite
 
   nl2sql_application_url:
     title: "NL2SQL URL"
     displayText: "NL2SQL URL"
     type: copyableString
-    visible: deploy_nl2sql
+    visible: deploy_suite
 
   agent_application_url:
     title: "Agent Control Plane URL"
     displayText: "Agent Control Plane URL"
     type: copyableString
-    visible: deploy_agent
+    visible: deploy_suite
 
   aidp_url:
     title: "AI Data Platform URL"
@@ -1531,7 +1486,7 @@ outputs:
     title: "RAG preprocessing and parser services"
     displayText: "RAG preprocessing and parser services"
     type: copyableString
-    visible: deploy_rag
+    visible: deploy_suite
 
   ssh_to_instance:
     title: "SSH command"

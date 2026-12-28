@@ -211,7 +211,7 @@ type LanguagePackStateOptions = { building?: boolean; admin?: boolean; theme?: "
 async function openLanguagePackState(page: Page, recipes: Record<string, unknown>[], { building = false, admin = true, theme, superseded = false }: LanguagePackStateOptions = {}) {
   if (theme) {
     await page.addInitScript(value => {
-      localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
   }
   await mockWorkspace(page, "INDEXED", "unused");
@@ -343,7 +343,7 @@ for (const admin of [true, false]) {
 for (const theme of ["light", "dark"] as const) {
   test(`言語資源: 使用中の版を現在の契約で読めないときは比較できないことを示し、ファイル準備か抽出から再処理できる（${theme}）`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.addInitScript(value => {
-      localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     await mockWorkspace(page, "INDEXED", "合成の投入エラー");
     const recipe = { ...recipeView("INDEXED"), active_chunk_set_id: "chunks-old", searchable: true };
