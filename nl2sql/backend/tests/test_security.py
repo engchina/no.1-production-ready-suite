@@ -6220,6 +6220,7 @@ def test_metadata_menus_imply_schema_read_and_refresh(menu: str) -> None:
 def test_schema_refresh_is_granted_separately_from_sql_generation() -> None:
     """「DB 構造を再取得」は「SQL 生成」に含まれず、ボタンの名前で分かる権限で足せる（#7346）。"""
     allowed = permission_for_route("POST", "/schema/refresh-jobs")
+    assert allowed is not None
     assert allowed == {SCHEMA_REFRESH_PERMISSION}
     assert not allowed & expand_permissions({"menu.query"})
     assert allowed & expand_permissions({"menu.query", SCHEMA_REFRESH_PERMISSION})
