@@ -205,7 +205,7 @@ def test_inactive_user_token_is_forbidden(auth: ProductionAuth) -> None:
 
 
 def test_local_mode_uses_local_user_without_token() -> None:
-    """local（既定）は従来どおり全権限のローカル利用者（token は見ない）。"""
+    """local（既定）は従来どおり全権限のローカル利用者（token が無くても通す）。"""
     assert _tool_names({}) == ALL_TOOLS
 
 
