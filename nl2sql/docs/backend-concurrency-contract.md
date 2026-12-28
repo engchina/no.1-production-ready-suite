@@ -1,10 +1,10 @@
 ---
 title: "Backend Concurrency Contract"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-10-26
+updated: 2026-12-28
 ---
 
 # Backend Concurrency Contract
