@@ -57,7 +57,6 @@ function createModelSettings({
         // 既定の判定モデル（#3574）。空 = 既定のテキストモデル。
         default_judge_model_id: "",
         api_path: "/responses",
-        vlm_input_mode: "files_api",
         text_payload_template: '{"input":{"messages":"${messages}","params":"${parameters}"}}',
         vision_payload_template: '{"input":{"document":"${data_base64}"}}',
         text_response_path: "",
@@ -228,7 +227,6 @@ test("モデル設定は節ごとに保存し、画面にない項目は保存�
       // 別の節（Enterprise AI 接続）の未保存の入力は送らない。
       connections: [{ connection_id: "primary", endpoint: PRIMARY_ENDPOINT }],
       api_path: "/responses",
-      vlm_input_mode: "files_api",
       text_payload_template: '{"input":{"messages":"${messages}","params":"${parameters}"}}',
       models: [{ model_id: "enterprise-llm" }, { model_id: "enterprise-vision-v2" }],
       // 既定に選んだモデルの ID を書き換えると、既定も追従する（#499）。

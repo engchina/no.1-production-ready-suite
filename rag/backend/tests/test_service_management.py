@@ -209,7 +209,6 @@ def test_service_runtime_env_injects_oci_enterprise_ai_settings() -> None:
             "oci_enterprise_ai_models": [],
             "oci_enterprise_ai_default_vision_model": "xai.grok-4.3",
             "oci_enterprise_ai_default_text_model": "xai.grok-4.3",
-            "oci_enterprise_ai_vlm_input_mode": "files_api",
         }
     )
     env = service_runtime_env(settings)
@@ -218,7 +217,6 @@ def test_service_runtime_env_injects_oci_enterprise_ai_settings() -> None:
     assert env["PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID"] == "ocid1.generativeaiproject.oc1..x"
     assert env["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL"] == "xai.grok-4.3"
     assert env["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL"] == "xai.grok-4.3"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_VLM_INPUT_MODE"] == "files_api"
     # 出力の上限はモデルごとの値(#1719。登録の無いモデルは既定の 32768)。
     assert env["PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS"] == "32768"
     assert env["PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS"] == "32768"

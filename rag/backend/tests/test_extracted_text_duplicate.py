@@ -15,6 +15,7 @@ import pytest
 
 from app.api.routes import documents as documents_route
 from app.clients.object_storage import ObjectStorageClient
+from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.clients.oracle import OracleClient
 from app.config import Settings
 from app.rag.extracted_text_duplicate import (
@@ -28,7 +29,6 @@ from app.schemas.document import DocumentDetail, FileStatus, IngestionJobStatus
 from tests.language_release_support import install_language_release_stub
 from tests.test_document_recipes import _extract_job
 from tests.test_ingestion_strategy import (
-    CapturingVlm,
     FakeEmbeddingClient,
     FakeObjectStorage,
     FakeOracle,
@@ -159,7 +159,7 @@ async def test_gate_only_records_hash_when_document_already_has_an_index() -> No
 
 def _pipeline(oracle: FakeOracle, storage: FakeObjectStorage) -> IngestionPipeline:
     return IngestionPipeline(
-        vlm=CapturingVlm(),
+        vlm=OciEnterpriseAiClient(),
         genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-text-duplicate"),

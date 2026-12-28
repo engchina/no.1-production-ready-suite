@@ -2,8 +2,8 @@
 
 import base64
 import json
-from collections.abc import AsyncIterator, Mapping
-from typing import Any, cast
+from collections.abc import Mapping
+from typing import Any
 
 import httpx
 import pytest
@@ -11,575 +11,109 @@ from pr_backend_core.generation_input import (
     GenerationInputLimitError,
     UnmeasuredGenerationInputError,
 )
+from rag_parser_core.extraction import StructuredExtraction
 
 from app.clients.oci_enterprise_ai import (
     EnterpriseAiIncompleteResponseError,
     EnterpriseAiTimeoutError,
-    EnterpriseAiUnsupportedInputError,
-    EnterpriseAiValidationError,
     OciEnterpriseAiClient,
     _raise_for_status_with_body,
 )
 from app.config import EnterpriseAiConfiguredModel, Settings
 
 
-async def test_oci_vlm_posts_structured_extraction_payload() -> None:
-    """OCI VLM adapter は Enterprise AI endpoint へ構造化抽出 payload を送る。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "社内規程: 経費申請",
-                "document_type": "社内規程",
-                "confidence": 0.91,
-                "warnings": [],
-            }
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(
-        b"policy-bytes",
-        "抽出してください",
-        mime_type="application/pdf; charset=binary",
-    )
-
-    assert result["raw_text"] == "社内規程: 経費申請"
-    assert result["document_type"] == "社内規程"
-    assert result["elements"]
-    assert "fields" not in result
-    assert result["confidence"] == 0.91
-    assert transport.uploads[0]["url"] == "https://enterprise-ai.example/files"
-    assert transport.uploads[0]["file_name"] == "enterprise-ai-input.pdf"
-    assert transport.uploads[0]["content"] == b"policy-bytes"
-    assert transport.uploads[0]["mime_type"] == "application/pdf"
-    assert transport.uploads[0]["purpose"] == "user_data"
-    assert "content-type" not in transport.uploads[0]["headers"]
-    assert transport.calls[0]["url"] == "https://enterprise-ai.example/vlm/extract"
-    payload = transport.calls[0]["payload"]
-    assert payload["model"] == "enterprise-vlm"
-    assert payload["instructions"]
-    assert "bbox" in payload["instructions"]
-    assert "推測で作らない" in payload["instructions"]
-    input_payload = payload["input"]
-    assert isinstance(input_payload, list)
-    content = input_payload[0]["content"]
-    assert content[0] == {"type": "input_file", "file_id": "file-test"}
-    assert content[1] == {"type": "input_text", "text": "抽出してください"}
-    text_format = payload["text"]["format"]
-    assert text_format["type"] == "json_schema"
-    assert text_format["name"] == "structured_extraction"
-    assert "elements" in text_format["schema"]["properties"]
-    elements_schema = text_format["schema"]["properties"]["elements"]
-    assert elements_schema["maxItems"] == 120
-    element_properties = elements_schema["items"]["properties"]
-    assert "text" in element_properties["kind"]["enum"]
-    assert "equation" in element_properties["kind"]["enum"]
-    assert "bbox" in element_properties
-    assert "element_id" in element_properties
-    assert "parent_id" in element_properties
-    assert "content_kind" in element_properties
-    assert "confidence" in element_properties
-    assert "metadata" not in element_properties
-    assert "pages" in text_format["schema"]["properties"]
-    assert "tables" in text_format["schema"]["properties"]
-    assert "assets" in text_format["schema"]["properties"]
-    table_schema = text_format["schema"]["properties"]["tables"]["items"]
-    assert "cells" in table_schema["properties"]
-    cell_properties = table_schema["properties"]["cells"]["items"]["properties"]
-    assert "bbox" in cell_properties
-    # 出力の上限は Vision のモデルの値(#1719。登録の無いモデルは既定の 32768)。
-    assert payload["max_output_tokens"] == 32768
-    assert transport.deletes[0]["url"] == "https://enterprise-ai.example/files/file-test"
-
-
-async def test_oci_vlm_decodes_text_documents_without_calling_vlm() -> None:
-    """text/plain 等は OCR(VLM)を呼ばず、バイト列を直接本文にする。"""
-    transport = FakeEnterpriseAiTransport({})
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(
-        "社内規程\nクラウド利用料は申請が必要です。".encode(),
-        "OCR",
-        mime_type="text/plain; charset=utf-8",
-    )
-
-    assert result["raw_text"] == "社内規程\nクラウド利用料は申請が必要です。"
-    assert result["confidence"] == 1.0
-    assert result["elements"]
-    # VLM endpoint / Files API には一切アクセスしない。
-    assert transport.calls == []
-    assert transport.uploads == []
-    assert transport.deletes == []
-
-
-async def test_oci_vlm_decodes_cp932_text_documents() -> None:
-    """UTF-8 で復号できない日本語テキストも cp932 で復号する。"""
-    transport = FakeEnterpriseAiTransport({})
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(
-        "経費精算メモ".encode("cp932"),
-        "OCR",
-        mime_type="text/plain",
-    )
-
-    assert result["raw_text"] == "経費精算メモ"
-    assert transport.calls == []
-
-
-async def test_oci_vlm_decodes_gb18030_text_documents() -> None:
-    """GB18030 で保存された日本語テキストも文字コード検出で復号する。"""
-    transport = FakeEnterpriseAiTransport({})
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    # 中国語環境などで GB18030 保存された日本語本文。固定候補(cp932)では誤デコードされる。
-    plain = "昭和三十年代の日本の農村を舞台に、姉妹とトトロの交流を描いたアニメーション映画である。"
-    result = await client.extract_with_vlm(
-        (plain * 4).encode("gb18030"),
-        "OCR",
-        mime_type="text/plain",
-    )
-
-    assert result["raw_text"] == plain * 4
-    assert transport.calls == []
-
-
-async def test_oci_vlm_posts_image_data_url_without_files_api() -> None:
-    """画像入力は OpenAI Responses の base64 data URL として送る。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_vlm_input_mode = "inline_image"
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "PNG OCR",
-                "document_type": "画像",
-                "confidence": 0.9,
-                "warnings": [],
-            }
-        }
-    )
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    await client.extract_with_vlm(b"png-bytes", "OCR", mime_type="image/png")
-
-    assert transport.uploads == []
-    content = transport.calls[0]["payload"]["input"][0]["content"]
-    assert content[0] == {"type": "input_text", "text": "OCR"}
-    image_url = content[1]["image_url"]
-    assert content[1]["type"] == "input_image"
-    assert image_url.startswith("data:image/png;base64,")
-    assert base64.b64decode(image_url.split(",", maxsplit=1)[1]) == b"png-bytes"
-
-
-async def test_oci_vlm_files_api_mode_uploads_images() -> None:
-    """VLM 入力方式を Files API にすると画像も /files 経由で送る。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_vlm_input_mode = "files_api"
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "PNG OCR",
-                "document_type": "画像",
-                "confidence": 0.9,
-                "warnings": [],
-            }
-        }
-    )
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    await client.extract_with_vlm(b"png-bytes", "OCR", mime_type="image/png")
-
-    assert transport.uploads[0]["url"] == "https://enterprise-ai.example/files"
-    assert transport.uploads[0]["file_name"] == "enterprise-ai-input.png"
-    assert transport.uploads[0]["content"] == b"png-bytes"
-    assert transport.uploads[0]["mime_type"] == "image/png"
-    assert transport.uploads[0]["purpose"] == "vision"
-    content = transport.calls[0]["payload"]["input"][0]["content"]
-    assert content[0] == {"type": "input_text", "text": "OCR"}
-    assert content[1] == {"type": "input_image", "file_id": "file-test"}
-    assert transport.deletes[0]["url"] == "https://enterprise-ai.example/files/file-test"
-
-
-async def test_oci_vlm_inline_image_mode_rejects_pdf() -> None:
-    """inline_image は PDF fallback を暗黙変換せず、設定変更を促す。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_vlm_input_mode = "inline_image"
-    transport = FakeEnterpriseAiTransport({})
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    with pytest.raises(EnterpriseAiUnsupportedInputError, match="Files API"):
-        await client.extract_with_vlm(b"pdf-bytes", "OCR", mime_type="application/pdf")
-
-    assert transport.uploads == []
-    assert transport.calls == []
-    assert transport.deletes == []
-
-
-async def test_oci_vlm_omits_json_schema_for_gemini_provider() -> None:
-    """Gemini provider には Responses JSON Schema ではなく prompt 契約で JSON 出力させる。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_default_vision_model = "google.gemini-2.5-flash"
-    transport = FakeEnterpriseAiTransport(
-        {
-            "output": (
-                '{"raw_text":"PDF OCR 本文","document_type":"ドキュメント",'
-                '"confidence":0.8,"warnings":[]}'
-            )
-        }
-    )
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    result = await client.extract_with_vlm(
-        b"pdf-bytes",
-        "OCR してください",
-        mime_type="application/pdf",
-    )
-
-    assert result["raw_text"] == "PDF OCR 本文"
-    assert transport.uploads[0]["purpose"] == "user_data"
-    payload = transport.calls[0]["payload"]
-    assert payload["model"] == "google.gemini-2.5-flash"
-    assert "text" not in payload
-    assert "説明文なしの JSON object" in payload["instructions"]
-    content = payload["input"][0]["content"]
-    assert content[0] == {"type": "input_file", "file_id": "file-test"}
-    assert content[1]["type"] == "input_text"
-    assert "OCR してください" in content[1]["text"]
-    assert "必須キー: raw_text" in content[1]["text"]
-    assert transport.deletes[0]["url"] == "https://enterprise-ai.example/files/file-test"
-
-
 async def test_oci_vision_smoke_test_uses_minimal_openai_image_payload() -> None:
     """Vision 接続確認は JSON schema なしの最小 OpenAI image payload を使う。"""
     settings = _oci_settings()
-    settings.oci_enterprise_ai_vlm_input_mode = "files_api"
     transport = FakeEnterpriseAiTransport({"output_text": "画像を確認しました。"})
     client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
 
     result = await client.generate_from_image(b"png-bytes", "画像を確認", mime_type="image/png")
 
     assert result == "画像を確認しました。"
-    assert transport.uploads == []
+    assert [call["url"] for call in transport.calls] == [
+        "https://enterprise-ai.example/vlm/extract"
+    ]
     payload = transport.calls[0]["payload"]
     assert payload["model"] == "enterprise-vlm"
     assert "text" not in payload
     content = payload["input"][0]["content"]
     assert content[0] == {"type": "input_text", "text": "画像を確認"}
     assert content[1]["type"] == "input_image"
-    assert content[1]["image_url"].startswith("data:image/png;base64,")
+    image_url = content[1]["image_url"]
+    assert image_url.startswith("data:image/png;base64,")
+    assert base64.b64decode(image_url.split(",", maxsplit=1)[1]) == b"png-bytes"
 
 
-async def test_oci_vlm_accepts_json_string_payload() -> None:
-    """VLM response が JSON 文字列の場合も StructuredExtraction として検証する。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "output": (
-                '{"raw_text":"本文","document_type":"マニュアル","confidence":0.8,"warnings":[]}'
-            )
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "prompt")
-
-    assert result["raw_text"] == "本文"
-    assert result["document_type"] == "マニュアル"
-    assert result["confidence"] == 0.8
-
-
-async def test_oci_vlm_accepts_prediction_content_json_payload() -> None:
-    """model deployment 風の predictions/content envelope も VLM 結果として受け取る。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "predictions": [
-                {
-                    "content": (
-                        '{"raw_text":"規程本文","document_type":"社内規程",'
-                        '"confidence":0.87,"warnings":[]}'
-                    )
-                }
-            ]
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "prompt")
-
-    assert result["raw_text"] == "規程本文"
-    assert result["document_type"] == "社内規程"
-    assert result["confidence"] == 0.87
-
-
-async def test_oci_vlm_accepts_choices_message_content_json_payload() -> None:
-    """gateway が choices[].message.content に返す JSON も VLM 結果として受け取る。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "choices": [
-                {
-                    "message": {
-                        "content": (
-                            '{"raw_text":"請求書 OCR 本文","document_type":"請求書",'
-                            '"confidence":0.92,"warnings":[]}'
-                        )
-                    }
-                }
-            ]
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"invoice", "OCR")
-
-    assert result["raw_text"] == "請求書 OCR 本文"
-    assert result["document_type"] == "請求書"
-    assert result["confidence"] == 0.92
-
-
-async def test_oci_vlm_accepts_tool_call_arguments_payload() -> None:
-    """tool_calls[].function.arguments に包まれた VLM JSON も受け取る。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "choices": [
-                {
-                    "message": {
-                        "tool_calls": [
-                            {
-                                "function": {
-                                    "name": "structured_extraction",
-                                    "arguments": (
-                                        '{"raw_text":"tool OCR 本文",'
-                                        '"document_type":"マニュアル",'
-                                        '"confidence":0.88,"warnings":[]}'
-                                    ),
-                                }
-                            }
-                        ]
-                    }
-                }
-            ]
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"manual", "OCR")
-
-    assert result["raw_text"] == "tool OCR 本文"
-    assert result["document_type"] == "マニュアル"
-    assert result["confidence"] == 0.88
-
-
-async def test_oci_vlm_accepts_fenced_json_payload() -> None:
-    """Markdown fenced JSON に包まれた VLM response も検証する。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "choices": [
-                {
-                    "message": {
-                        "content": (
-                            "```json\n"
-                            '{"raw_text":"fenced OCR 本文",'
-                            '"document_type":"仕様書",'
-                            '"confidence":0.86,"warnings":[]}'
-                            "\n```"
-                        )
-                    }
-                }
-            ]
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"spec", "OCR")
-
-    assert result["raw_text"] == "fenced OCR 本文"
-    assert result["document_type"] == "仕様書"
-    assert result["confidence"] == 0.86
-
-
-async def test_oci_vlm_repairs_unescaped_quotes_in_json_payload() -> None:
-    """文字列値の途中にエスケープ漏れの二重引用符があっても修復して読む。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "output": (
-                "{\n"
-                '  "raw_text": "項目 "A" の説明です。",\n'
-                '  "document_type": "マニュアル",\n'
-                '  "confidence": 0.81,\n'
-                '  "warnings": []\n'
-                "}"
-            )
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "prompt")
-
-    assert result["raw_text"] == '項目 "A" の説明です。'
-    assert result["document_type"] == "マニュアル"
-    assert result["confidence"] == 0.81
-
-
-async def test_oci_vlm_repairs_raw_newlines_and_trailing_commas_in_json_payload() -> None:
-    """文字列内の生の改行と末尾カンマを含む壊れた JSON も修復して読む。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "output": (
-                "{\n"
-                '  "raw_text": "1 行目\n2 行目",\n'
-                '  "document_type": "報告書",\n'
-                '  "confidence": 0.7,\n'
-                '  "warnings": [],\n'
-                "}"
-            )
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "prompt")
-
-    assert result["raw_text"] == "1 行目\n2 行目"
-    assert result["document_type"] == "報告書"
-
-
-async def test_oci_vlm_coerces_string_section_path_in_elements() -> None:
-    """elements[].section_path が ``/章/節`` 文字列でも list へ正規化して検証する。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "output": (
-                '{"raw_text":"本文","document_type":"資料","confidence":0.8,'
-                '"warnings":[],"elements":[{"kind":"text","text":"段落",'
-                '"order":0,"section_path":"/第1章/1.2 概要"}]}'
-            )
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "prompt")
-
-    elements = cast(list[dict[str, Any]], result["elements"])
-    assert elements[0]["section_path"] == ["第1章", "1.2 概要"]
-
-
-async def test_oci_vlm_reports_schema_validation_details() -> None:
-    """VLM の schema 不整合は ValidationError 型名だけでなく失敗項目を返す。"""
-    transport = FakeEnterpriseAiTransport(
-        {"output": ('{"raw_text":"本文","document_type":"資料","confidence":1.4,"warnings":[]}')}
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    with pytest.raises(EnterpriseAiValidationError, match="confidence") as exc_info:
-        await client.extract_with_vlm(b"document", "prompt")
-
-    assert getattr(exc_info.value, "safe_for_user", False) is True
-    assert "StructuredExtraction schema" in str(exc_info.value)
-    assert "失敗項目" in str(exc_info.value)
-
-
-async def test_oci_vlm_retries_schema_validation_with_exponential_backoff(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """一時的な VLM schema 不整合は指数 backoff で再取得する。"""
-    delays: list[float] = []
-
-    async def fake_sleep(delay: float) -> None:
-        delays.append(delay)
-
-    # retry の sleep は共有 core(rag_parser_core)へ移設済み。
-    monkeypatch.setattr("rag_parser_core.oci_enterprise_ai.asyncio.sleep", fake_sleep)
+@pytest.mark.parametrize(
+    ("model_id", "schema_attached"),
+    [("enterprise-vlm", True), ("google.gemini-2.5-flash", False)],
+)
+async def test_oci_images_schema_for_each_provider(model_id: str, schema_attached: bool) -> None:
+    """図の読み取りの schema は、Gemini には要求に付けず、同じ契約をシステムの文で渡す。"""
     settings = _oci_settings()
-    settings.oci_enterprise_ai_max_retries = 2
-    transport = SequentialEnterpriseAiTransport(
-        [
-            {"output": '{"raw_text":"本文","confidence":1.4}'},
-            {
-                "output": (
-                    '{"raw_text":"再取得した本文","document_type":"資料",'
-                    '"confidence":0.74,"warnings":[]}'
-                )
-            },
-        ]
-    )
+    settings.oci_enterprise_ai_default_vision_model = model_id
+    transport = FakeEnterpriseAiTransport({"output_text": '{"text":"本文"}'})
     client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
 
-    result = await client.extract_with_vlm(b"png-bytes", "OCR", mime_type="image/png")
-
-    assert result["raw_text"] == "再取得した本文"
-    assert len(transport.calls) == 2
-    assert delays == [0.25]
-
-
-async def test_oci_vlm_raises_actionable_error_when_file_input_unsupported() -> None:
-    """provider が ZDR で file 入力を拒否したら actionable な safe エラーへ変換する。"""
-    transport = UnsupportedFileInputTransport({})
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    with pytest.raises(EnterpriseAiUnsupportedInputError, match="ファイル") as exc_info:
-        await client.extract_with_vlm(b"%PDF-1.7", "prompt", mime_type="application/pdf")
-
-    assert getattr(exc_info.value, "safe_for_user", False) is True
-    # アップロード済み一時ファイルは best-effort で削除される。
-    assert transport.deletes
-
-
-async def test_oci_vlm_uses_configured_response_path() -> None:
-    """VLM response が深い custom envelope でも JSON Pointer で候補を選べる。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_vlm_response_path = "/payload/results/0/document"
-    transport = FakeEnterpriseAiTransport(
-        {
-            "payload": {
-                "results": [
-                    {
-                        "document": (
-                            '{"raw_text":"深い VLM 本文",'
-                            '"document_type":"契約書",'
-                            '"confidence":0.83,"warnings":[]}'
-                        )
-                    }
-                ]
-            }
-        }
+    await client.generate_from_images(
+        [b"png-bytes"],
+        "読み取ってください",
+        system_prompt="合成の指示",
+        response_schema={"type": "object", "properties": {"text": {"type": "string"}}},
     )
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    result = await client.extract_with_vlm(b"document", "OCR")
-
-    assert result["raw_text"] == "深い VLM 本文"
-    assert result["document_type"] == "契約書"
-    assert result["confidence"] == 0.83
-
-
-async def test_oci_vlm_uses_configured_payload_template() -> None:
-    """VLM endpoint 固有の request shape は JSON template で差し替えられる。"""
-    settings = _oci_settings()
-    settings.oci_enterprise_ai_default_vision_model = ""
-    settings.oci_enterprise_ai_vlm_payload_template = (
-        '{"servingMode":"custom","inputs":[{"mimeType":"${mime_type}",'
-        '"bytes":"${data_base64}"}],"schema":"${structured_extraction_schema}",'
-        '"prompt":"${prompt}"}'
-    )
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "本文",
-                "document_type": "ドキュメント",
-                "confidence": 0.7,
-                "warnings": [],
-            }
-        }
-    )
-    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
-
-    await client.extract_with_vlm(b"pdf", "OCR", mime_type="application/pdf")
 
     payload = transport.calls[0]["payload"]
-    assert payload["servingMode"] == "custom"
-    assert payload["inputs"][0]["mimeType"] == "application/pdf"
-    assert base64.b64decode(payload["inputs"][0]["bytes"]) == b"pdf"
-    assert payload["schema"]["title"] == "StructuredExtraction"
-    assert payload["prompt"] == "OCR"
-    assert transport.uploads == []
-    assert transport.deletes == []
+    assert ("text" in payload) is schema_attached
+    assert ("JSON Schema に合う JSON object" in payload["instructions"]) is not schema_attached
+
+
+async def test_oci_vision_uses_configured_response_path() -> None:
+    """Vision の応答が深い custom envelope でも JSON Pointer で候補を選べる。"""
+    settings = _oci_settings()
+    settings.oci_enterprise_ai_vlm_response_path = "/payload/results/0/document"
+    transport = FakeEnterpriseAiTransport({"payload": {"results": [{"document": "深い本文"}]}})
+    client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
+
+    assert await client.generate_from_image(b"png", "OCR", mime_type="image/png") == "深い本文"
+
+
+async def test_oci_vision_accepts_prediction_content() -> None:
+    """model deployment 風の predictions/content envelope も Vision の結果として読む。"""
+    transport = FakeEnterpriseAiTransport({"predictions": [{"content": "規程本文"}]})
+    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
+
+    assert await client.generate_from_image(b"png", "OCR", mime_type="image/png") == "規程本文"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932", "gb18030"])
+def test_decode_text_bytes_detects_encoding(encoding: str) -> None:
+    """解析が使う本文の復号は、UTF-8 以外の文字コードも検出して読む。"""
+    from rag_parser_core.oci_enterprise_ai import _decode_text_bytes
+
+    # 固定候補(cp932)では GB18030 の日本語本文を誤って復号する。
+    text = "昭和三十年代の日本の農村を舞台に、姉妹の交流を描いたアニメーション映画である。" * 4
+    assert _decode_text_bytes(text.encode(encoding)) == text
+
+
+def test_structured_extraction_normalizes_section_path_and_bbox() -> None:
+    """要素の section_path の文字列は配列に、8 値の bbox は 4 値の外接矩形にする。"""
+    extraction = StructuredExtraction.model_validate(
+        {
+            "raw_text": "本文",
+            "elements": [
+                {
+                    "kind": "text",
+                    "text": "段落",
+                    "section_path": "/第1章/1.2 概要",
+                    "bbox": [755, 17, 765, 66, 755, 964, 765, 970],
+                }
+            ],
+        }
+    )
+
+    assert extraction.elements[0].section_path == ["第1章", "1.2 概要"]
+    assert extraction.elements[0].bbox == [755.0, 17.0, 765.0, 970.0]
 
 
 async def test_oci_generate_posts_rag_generation_payload() -> None:
@@ -642,19 +176,10 @@ async def test_oci_vlm_uses_default_model_when_it_supports_vision() -> None:
     ]
     settings.oci_enterprise_ai_default_text_model = "enterprise-default"
     settings.oci_enterprise_ai_default_vision_model = ""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "画像本文",
-                "document_type": "ドキュメント",
-                "confidence": 0.9,
-                "warnings": [],
-            }
-        }
-    )
+    transport = FakeEnterpriseAiTransport({"output_text": "画像本文"})
     client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
 
-    await client.extract_with_vlm(b"image", "OCR")
+    await client.generate_from_image(b"image", "OCR", mime_type="image/png")
 
     assert transport.calls[0]["payload"]["model"] == "enterprise-default"
 
@@ -672,19 +197,10 @@ async def test_oci_vlm_uses_first_vision_model_when_default_is_text_only() -> No
     ]
     settings.oci_enterprise_ai_default_text_model = "enterprise-default"
     settings.oci_enterprise_ai_default_vision_model = ""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "data": {
-                "raw_text": "画像本文",
-                "document_type": "ドキュメント",
-                "confidence": 0.9,
-                "warnings": [],
-            }
-        }
-    )
+    transport = FakeEnterpriseAiTransport({"output_text": "画像本文"})
     client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
 
-    await client.extract_with_vlm(b"image", "OCR")
+    await client.generate_from_image(b"image", "OCR", mime_type="image/png")
 
     assert transport.calls[0]["payload"]["model"] == "enterprise-vision"
 
@@ -716,7 +232,7 @@ async def test_oci_adapter_requires_api_key_before_endpoint_call() -> None:
     assert transport.calls == []
 
 
-async def test_oci_adapter_wraps_read_timeout_and_deletes_uploaded_file() -> None:
+async def test_oci_adapter_wraps_read_timeout() -> None:
     """Responses の ReadTimeout は利用者向け timeout エラーへ正規化する。"""
     settings = _oci_settings()
     settings.oci_enterprise_ai_timeout_seconds = 600.0
@@ -724,11 +240,9 @@ async def test_oci_adapter_wraps_read_timeout_and_deletes_uploaded_file() -> Non
     client = OciEnterpriseAiClient(settings=settings, http_transport=transport)
 
     with pytest.raises(EnterpriseAiTimeoutError, match="600 秒"):
-        await client.extract_with_vlm(b"pdf-bytes", "OCR", mime_type="application/pdf")
+        await client.generate_from_image(b"png-bytes", "OCR", mime_type="image/png")
 
-    assert transport.uploads
     assert transport.calls
-    assert transport.deletes[0]["url"] == "https://enterprise-ai.example/files/file-test"
 
 
 async def test_oci_generate_accepts_inference_response_content_parts() -> None:
@@ -785,44 +299,6 @@ async def test_oci_generate_accepts_openai_responses_output_text() -> None:
     assert answer == "Responses API 由来の回答です。"
 
 
-async def test_oci_vlm_accepts_openai_responses_output_json() -> None:
-    """標準 Responses object の output_text JSON を StructuredExtraction として読む。"""
-    transport = FakeEnterpriseAiTransport(
-        {
-            "id": "resp_vlm",
-            "object": "response",
-            "status": "completed",
-            "text": {"format": {"type": "json_schema"}},
-            "output": [
-                {
-                    "type": "message",
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": (
-                                '{"raw_text":"Responses OCR 本文",'
-                                '"document_type":"画像",'
-                                '"confidence":0.82,"warnings":[],'
-                                '"elements":[{"kind":"text","text":"Responses OCR 本文",'
-                                '"bbox":[755,17,765,66,755,964,765,970]}]}'
-                            ),
-                        }
-                    ],
-                }
-            ],
-        }
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"image", "OCR")
-
-    assert result["raw_text"] == "Responses OCR 本文"
-    assert result["document_type"] == "画像"
-    elements = cast(list[dict[str, object]], result["elements"])
-    assert elements[0]["bbox"] == [755.0, 17.0, 765.0, 970.0]
-
-
 async def test_oci_vlm_reports_incomplete_max_output_tokens() -> None:
     """Responses API の max_output_tokens incomplete は専用エラーにする。"""
     transport = FakeEnterpriseAiTransport(
@@ -837,7 +313,7 @@ async def test_oci_vlm_reports_incomplete_max_output_tokens() -> None:
     client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
 
     with pytest.raises(EnterpriseAiIncompleteResponseError, match="max_output_tokens"):
-        await client.extract_with_vlm(b"pdf-bytes", "OCR", mime_type="application/pdf")
+        await client.generate_from_image(b"png-bytes", "OCR", mime_type="image/png")
 
 
 async def test_oci_incomplete_message_reports_reason_limit_and_used_tokens() -> None:
@@ -1136,15 +612,9 @@ class FakeEnterpriseAiTransport:
     def __init__(
         self,
         response: Mapping[str, Any],
-        *,
-        stream_lines: list[str] | None = None,
     ) -> None:
         self._response = response
-        self._stream_lines = stream_lines or []
         self.calls: list[dict[str, Any]] = []
-        self.stream_calls: list[dict[str, Any]] = []
-        self.uploads: list[dict[str, Any]] = []
-        self.deletes: list[dict[str, Any]] = []
 
     async def post_json(
         self,
@@ -1163,86 +633,6 @@ class FakeEnterpriseAiTransport:
             }
         )
         return self._response
-
-    async def stream_json(
-        self,
-        url: str,
-        payload: Mapping[str, Any],
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> AsyncIterator[str]:
-        self.stream_calls.append(
-            {
-                "url": url,
-                "payload": dict(payload),
-                "headers": dict(headers),
-                "timeout": timeout,
-            }
-        )
-        for line in self._stream_lines:
-            yield line
-
-    async def upload_file(
-        self,
-        url: str,
-        file_name: str,
-        content: bytes,
-        *,
-        mime_type: str,
-        purpose: str,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        self.uploads.append(
-            {
-                "url": url,
-                "file_name": file_name,
-                "content": content,
-                "mime_type": mime_type,
-                "purpose": purpose,
-                "headers": dict(headers),
-                "timeout": timeout,
-            }
-        )
-        return {"id": "file-test"}
-
-    async def delete(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        self.deletes.append({"url": url, "headers": dict(headers), "timeout": timeout})
-        return {"id": "file-test", "deleted": True}
-
-
-class SequentialEnterpriseAiTransport(FakeEnterpriseAiTransport):
-    """JSON POST ごとに別 response を返す fake。"""
-
-    def __init__(self, responses: list[Mapping[str, Any]]) -> None:
-        super().__init__({})
-        self._responses = responses
-
-    async def post_json(
-        self,
-        url: str,
-        payload: Mapping[str, Any],
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        self.calls.append(
-            {
-                "url": url,
-                "payload": dict(payload),
-                "headers": dict(headers),
-                "timeout": timeout,
-            }
-        )
-        index = min(len(self.calls) - 1, len(self._responses) - 1)
-        return self._responses[index]
 
 
 class TimeoutEnterpriseAiTransport(FakeEnterpriseAiTransport):
@@ -1265,33 +655,6 @@ class TimeoutEnterpriseAiTransport(FakeEnterpriseAiTransport):
             }
         )
         raise httpx.ReadTimeout("read timed out")
-
-
-class UnsupportedFileInputTransport(FakeEnterpriseAiTransport):
-    """JSON POST で provider の ZDR file 非対応 400 を返す fake。"""
-
-    async def post_json(
-        self,
-        url: str,
-        payload: Mapping[str, Any],
-        *,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        self.calls.append({"url": url, "payload": dict(payload)})
-        request = httpx.Request("POST", url)
-        response = httpx.Response(
-            400,
-            request=request,
-            text=(
-                '{"error":{"code":"invalid_value","message":'
-                '"Status Code from provider: 400, Provider response: '
-                '{\\"code\\":\\"invalid-argument\\",\\"error\\":'
-                '\\"File content is currently unsupported for ZDR customers.\\"}",'
-                '"type":"invalid_request_error"}}'
-            ),
-        )
-        raise httpx.HTTPStatusError("400 Bad Request", request=request, response=response)
 
 
 def _oci_settings() -> Settings:
@@ -1389,21 +752,6 @@ async def test_oci_generate_parses_structured_answer_after_reasoning() -> None:
     assert json.loads(answer) == {"answer": "日本の首都は東京です。"}
 
 
-async def test_oci_vlm_parses_structured_extraction_after_reasoning() -> None:
-    """VLM の構造化抽出も、思考の item を除いた JSON から作る(#1423)。"""
-    transport = FakeEnterpriseAiTransport(
-        _recorded_reasoning_response(
-            '{"raw_text":"請求書 本文","document_type":"請求書","confidence":0.9,"warnings":[]}'
-        )
-    )
-    client = OciEnterpriseAiClient(settings=_oci_settings(), http_transport=transport)
-
-    result = await client.extract_with_vlm(b"image", "OCR")
-
-    assert result["raw_text"] == "請求書 本文"
-    assert "capital" not in str(result)
-
-
 async def test_oci_generate_without_reasoning_is_unchanged() -> None:
     """思考の無い応答はこれまでどおり本文を返す(#1423)。"""
     response = _recorded_reasoning_response("日本の首都は東京です。")
@@ -1467,30 +815,6 @@ async def test_oci_generate_does_not_return_reasoning_when_message_is_empty() ->
 
     with pytest.raises(ValueError, match="回答 text"):
         await client.generate("質問", "根拠", system_prompt="合成の指示")
-
-
-@pytest.mark.parametrize(
-    ("event", "expected"),
-    [
-        ({"type": "response.reasoning_text.delta", "delta": "Thinking"}, ""),
-        ({"type": "response.reasoning_summary_text.delta", "delta": "Summary"}, ""),
-        ({"type": "response.output_text.delta", "delta": "東京"}, "東京"),
-        ({"choices": [{"delta": {"reasoning_content": "Thinking"}}]}, ""),
-        ({"choices": [{"delta": {"content": "です"}}]}, "です"),
-    ],
-    ids=[
-        "reasoning-delta",
-        "reasoning-summary-delta",
-        "output-delta",
-        "chat-reasoning",
-        "chat-content",
-    ],
-)
-def test_stream_delta_drops_reasoning_events(event: dict[str, Any], expected: str) -> None:
-    """stream の思考の delta は本文の delta にしない(#1423)。"""
-    from rag_parser_core.oci_enterprise_ai import _extract_stream_text_delta
-
-    assert _extract_stream_text_delta(event) == expected
 
 
 async def test_model_call_snapshot_is_attached_to_product_trace() -> None:

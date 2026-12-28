@@ -1774,7 +1774,6 @@ def test_update_model_settings_persists_v2_json_and_env_secret(
                 "default_text_model_id": "cohere.command-r-plus",
                 "default_vision_model_id": "mistral.vision-model",
                 "api_path": "/responses",
-                "vlm_input_mode": "auto",
                 "text_payload_template": "",
                 "vision_payload_template": "",
                 "text_response_path": "",
@@ -1870,7 +1869,6 @@ def test_load_persisted_model_settings_applies_runtime_fields(tmp_path: Path) ->
             ],
             "default_model_id": "cohere.command-r-plus",
             "api_path": "/responses",
-            "vlm_input_mode": "inline_image",
             "timeout_seconds": 120,
             "max_retries": 4
           },
@@ -1897,7 +1895,6 @@ def test_load_persisted_model_settings_applies_runtime_fields(tmp_path: Path) ->
         "cohere.command-r-plus",
         "mistral.vision-model",
     ]
-    assert settings.oci_enterprise_ai_vlm_input_mode == "inline_image"
     assert settings.oci_enterprise_ai_max_retries == 4
     assert settings.oci_genai_embed_model_id == "cohere.embed-v4.0"
     assert settings.oci_genai_rerank_model_id == "cohere.rerank-v4.0-fast"
@@ -2071,7 +2068,6 @@ def test_model_settings_test_calls_enterprise_client(monkeypatch: MonkeyPatch) -
                     ],
                     "default_text_model_id": "cohere.command-r-plus",
                     "api_path": "/responses",
-                    "vlm_input_mode": "auto",
                     "timeout_seconds": 10,
                     "max_retries": 0,
                 },
@@ -2154,7 +2150,6 @@ def test_model_settings_test_enterprise_vision_uses_smoke_image_payload(
                     ],
                     "default_text_model_id": "cohere.command-r-plus",
                     "api_path": "/responses",
-                    "vlm_input_mode": "auto",
                     "timeout_seconds": 10,
                     "max_retries": 0,
                 },

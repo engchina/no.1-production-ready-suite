@@ -46,7 +46,6 @@ def _settings(endpoint: str) -> Settings:
         "oci_enterprise_ai_default_vision_model": "vision-b",
         "oci_enterprise_ai_llm_path": "/responses",
         "oci_enterprise_ai_vlm_path": "/responses",
-        "oci_enterprise_ai_vlm_input_mode": "files_api",
         "oci_enterprise_ai_timeout_seconds": 5.0,
         "oci_enterprise_ai_max_retries": 0,
     }
@@ -79,7 +78,6 @@ async def test_model_test_client_calls_endpoint_as_is(endpoint: str, expected: s
     await client.generate("質問", "根拠", system_prompt="合成の指示")
 
     assert transport.urls == [expected]
-    assert client.preview_llm_request("質問", "根拠", system_prompt="合成の指示").url == expected
 
 
 @pytest.mark.parametrize(("endpoint", "expected"), ENDPOINT_CASES, ids=ENDPOINT_CASE_IDS)
@@ -108,7 +106,7 @@ def test_answer_engine_calls_endpoint_as_is(tmp_path: Path, endpoint: str, expec
 
 
 @pytest.mark.parametrize(("endpoint", "expected"), ENDPOINT_CASES, ids=ENDPOINT_CASE_IDS)
-def test_parser_service_env_calls_endpoint_as_is(endpoint: str, expected: str) -> None:
+async def test_parser_service_env_calls_endpoint_as_is(endpoint: str, expected: str) -> None:
     """OCI parser（microservice）は backend が渡す env の Endpoint URL で呼ぶ。"""
     from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiClient as ParserClient
     from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiConfig
@@ -116,7 +114,9 @@ def test_parser_service_env_calls_endpoint_as_is(endpoint: str, expected: str) -
     env = service_runtime_env(_settings(endpoint))
     config = OciEnterpriseAiConfig.from_env(env)
 
-    assert (
-        ParserClient(config).preview_llm_request("質問", "根拠", system_prompt="合成の指示").url
-        == expected
-    )
+    transport = RecordingTransport()
+    client = ParserClient(config, cast(EnterpriseAiHttpTransport, transport))
+
+    await client.generate("質問", "根拠", system_prompt="合成の指示")
+
+    assert transport.urls == [expected]

@@ -5,7 +5,7 @@ HTTP は決定論の fake transport で受け、URL・API key・Project のヘ�
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +54,6 @@ def _settings(**overrides: Any) -> Settings:
         "oci_enterprise_ai_default_vision_model": "vision-b",
         "oci_enterprise_ai_llm_path": "/responses",
         "oci_enterprise_ai_vlm_path": "/responses",
-        "oci_enterprise_ai_vlm_input_mode": "files_api",
         "oci_enterprise_ai_timeout_seconds": 5.0,
         "oci_enterprise_ai_max_retries": 0,
     }
@@ -77,32 +76,6 @@ class RecordingTransport:
     ) -> Mapping[str, Any]:
         self._record("post", url, headers)
         return self._response
-
-    async def stream_json(
-        self, url: str, payload: Mapping[str, Any], *, headers: Mapping[str, str], timeout: float
-    ) -> AsyncIterator[str]:
-        self._record("stream", url, headers)
-        yield 'data: {"type": "response.output_text.delta", "delta": "ok"}'
-
-    async def upload_file(
-        self,
-        url: str,
-        file_name: str,
-        content: bytes,
-        *,
-        mime_type: str,
-        purpose: str,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> Mapping[str, Any]:
-        self._record("upload", url, headers)
-        return {"id": "file-1"}
-
-    async def delete(
-        self, url: str, *, headers: Mapping[str, str], timeout: float
-    ) -> Mapping[str, Any]:
-        self._record("delete", url, headers)
-        return {"deleted": True}
 
 
 def _connection_of(call: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -149,29 +122,14 @@ async def test_text_and_vision_calls_use_each_model_connection() -> None:
 
     await client.generate("質問", "根拠", system_prompt="合成の指示")
     await client.generate_from_images([b"png"], "説明してください")
-    await client.generate_from_image(b"%PDF", "説明", mime_type="application/pdf")
+    await client.generate_from_image(b"png", "説明", mime_type="image/png")
 
     connections = [(call["kind"], _connection_of(call)) for call in transport.calls]
     assert connections == [
         ("post", PRIMARY_CONNECTION),
         ("post", SECONDARY_CONNECTION),
-        ("upload", SECONDARY_CONNECTION),
         ("post", SECONDARY_CONNECTION),
-        ("delete", SECONDARY_CONNECTION),
     ]
-
-
-async def test_vlm_extraction_uses_vision_connection() -> None:
-    transport = RecordingTransport(
-        {"data": {"raw_text": "本文", "document_type": "文書", "confidence": 0.9, "warnings": []}}
-    )
-    client = OciEnterpriseAiClient(settings=_settings(), http_transport=transport)
-
-    await client.extract_with_vlm(b"%PDF", "抽出", mime_type="application/pdf")
-
-    assert {_connection_of(call) for call in transport.calls} == {SECONDARY_CONNECTION}
-    preview = client.preview_vlm_request(b"%PDF", "抽出", mime_type="application/pdf")
-    assert preview.url.startswith(SECONDARY)
 
 
 async def test_compare_model_override_uses_that_model_connection() -> None:
@@ -184,9 +142,6 @@ async def test_compare_model_override_uses_that_model_connection() -> None:
     await client.generate("質問", "根拠", system_prompt="合成の指示")
 
     assert _connection_of(transport.calls[0]) == SECONDARY_CONNECTION
-    assert client.preview_llm_request("質問", "根拠", system_prompt="合成の指示").url.startswith(
-        SECONDARY
-    )
 
 
 async def test_tertiary_model_uses_responses_api_without_project_header() -> None:
@@ -290,7 +245,6 @@ def _two_connection_payload() -> dict[str, Any]:
             "default_text_model_id": "text-a",
             "default_vision_model_id": "vision-b",
             "api_path": "/responses",
-            "vlm_input_mode": "files_api",
         },
         "generative_ai": {
             "embedding_model": "cohere.embed-v4.0",

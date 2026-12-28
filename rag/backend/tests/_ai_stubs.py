@@ -40,29 +40,7 @@ def _guess_document_type(text: str) -> str:
 
 
 class DeterministicEnterpriseAi(OciEnterpriseAiClient):
-    """VLM 抽出と LLM 回答を決定論的に返す Enterprise AI スタブ。
-
-    extract_with_vlm は raw_text のみ返し、element/page は raw_text から
-    推定させる（既定 page_number=1 → citation の page_start=1 を再現）。
-    """
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = parser_profile
-        text = _decode(image_bytes)
-        extraction = StructuredExtraction(
-            raw_text=text,
-            document_type=_guess_document_type(text),
-            confidence=0.62 if text else 0.0,
-            warnings=[] if text else ["スタブ抽出ではテキストを取得できませんでした。"],
-        )
-        return extraction.to_document_payload()
+    """LLM 回答を決定論的に返す Enterprise AI スタブ。"""
 
     async def generate(
         self,

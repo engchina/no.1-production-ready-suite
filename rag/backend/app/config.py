@@ -360,7 +360,6 @@ EvaluationSuite = Literal[
     "standard",
     "strict",
 ]
-EnterpriseAiVlmInputMode = Literal["files_api", "inline_image"]
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 # RAG 固有の設定（`RAG_*`）を置く `backend/.env`。
 BACKEND_ENV_FILE = product_env_file("RAG_", BACKEND_ROOT)
@@ -629,13 +628,6 @@ class Settings(
     oci_enterprise_ai_default_judge_model: str = Field(default="")
     oci_enterprise_ai_llm_path: str = Field(default="/responses")
     oci_enterprise_ai_vlm_path: str = Field(default="/responses")
-    oci_enterprise_ai_vlm_input_mode: EnterpriseAiVlmInputMode = Field(
-        default="files_api",
-        description=(
-            "Enterprise AI VLM への入力搬送方式。files_api は VLM 入力を明示的に /files "
-            "経由へ送る。inline_image は画像のみ inline。"
-        ),
-    )
     oci_enterprise_ai_llm_payload_template: str = Field(
         default="",
         description=(
@@ -2460,14 +2452,6 @@ class Settings(
         """削除した評価の基準(#591)を後継へ寄せる(起動互換。未知の値は拒否する)。"""
         normalized = str(value).strip().casefold()
         return LEGACY_EVALUATION_SUITES.get(normalized, value)
-
-    @field_validator("oci_enterprise_ai_vlm_input_mode", mode="before")
-    @classmethod
-    def normalize_legacy_settings_vlm_input_mode(cls, value: object) -> object:
-        """廃止済み旧値は起動互換のため files_api へ寄せる。"""
-        if str(value).strip().casefold() == "auto":
-            return "files_api"
-        return value
 
     @field_validator(
         "ingestion_queue_worker_concurrency",

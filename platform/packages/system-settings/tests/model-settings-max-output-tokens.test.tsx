@@ -57,7 +57,6 @@ function data(modelIds: string[] = ["llm"]): ModelSettingsData {
         default_text_model_id: modelIds[0] ?? "",
         default_vision_model_id: modelIds[0] ?? "",
         api_path: "/responses",
-        vlm_input_mode: "auto",
         text_payload_template: "",
         vision_payload_template: "",
         text_response_path: "",

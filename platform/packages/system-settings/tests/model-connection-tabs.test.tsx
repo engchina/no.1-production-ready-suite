@@ -68,7 +68,6 @@ function data(withSecondary = false): ModelSettingsData {
         default_text_model_id: "",
         default_vision_model_id: "vlm",
         api_path: "/responses",
-        vlm_input_mode: "auto",
         text_payload_template: "",
         vision_payload_template: "",
         text_response_path: "",
