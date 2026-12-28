@@ -1216,47 +1216,16 @@ class ThreadView(ThreadData):
     runs: list[RunView] = Field(default_factory=list)  # type: ignore[assignment]
 
 
-class PendingApprovalRef(BaseModel):
-    """一覧の行から承認・却下するための、承認待ちの承認（最初の 1 件）。"""
-
-    id: str
-    tool_name: str
-
-
 class RunSummary(BaseModel):
-    """実行履歴の一覧の 1 行（#1897）。
+    """承認の詳細に付ける Run の要約（step・Event・成果物を持たない。#1897）。
 
-    一覧は step・Event・成果物を持たない。詳細は `GET /api/runs/{run_id}` の `RunState`。
+    Run の一覧は 3 製品で共通の実行履歴（`GET /api/run-history`。#7353）で読む。
     """
 
     id: str
     goal: str
     agent_id: str
-    runtime_id: str
     status: RunStatus
-    created_at: datetime
-    updated_at: datetime
-    created_by_user_uuid: str | None = None
-    thread_id: str | None = None
-    # 会話の持ち主（持ち主の実行履歴にも、system_admin がその会話で実行した Run を出す。#1928）。
-    thread_owner_user_uuid: str | None = None
-    pending_approval_count: int = 0
-    pending_approval: PendingApprovalRef | None = None
-    # 承認がすべて決まり、保存した SDK の状態から再開を待つ（手動の「再開」を出す。#1119）。
-    resume_pending: bool = False
-    # 一覧の「きっかけ」（`run_facts.run_source`。#1874）。MCP の Run は API キーの名前を添える。
-    source: str = "user"
-    api_key_name: str | None = None
-    # 終了日時と所要時間（終わった Run だけ。実行中・待ちは None で、画面は「—」）と、
-    # モデルの token の合計（記録の無い Run は None）。一覧の「所要時間」「token」の列（#1955）。
-    finished_at: datetime | None = None
-    duration_ms: int | None = None
-    total_tokens: int | None = None
-    models: list[str] = Field(default_factory=list)
-    # 見ている利用者から見た事実（一覧の応答で付ける。#1954）。`RunViewer` と同じ意味。
-    executed_by_me: bool = True
-    executor_display_name: str = ""
-    can_decide: bool = True
 
 
 class ApprovalSummary(BaseModel):
@@ -1276,41 +1245,7 @@ class ApprovalSummary(BaseModel):
 
 
 def run_summary(run: RunState) -> RunSummary:
-    # run_facts は runtime を import するため、ここで読む（循環の import を避ける）。
-    from app.features.agent.run_facts import run_finished_at, run_source
-
-    pending = [item for item in run.approvals if item.status == ApprovalStatus.PENDING]
-    api_key_name = run.metadata.get("api_key_name")
-    finished_at = run_finished_at(run)
-    return RunSummary(
-        id=run.id,
-        goal=run.goal,
-        agent_id=run.agent_id,
-        runtime_id=run.runtime_id,
-        status=run.status,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-        created_by_user_uuid=run.created_by_user_uuid,
-        thread_id=run.thread_id,
-        thread_owner_user_uuid=run_thread_owner(run),
-        pending_approval_count=len(pending),
-        pending_approval=(
-            PendingApprovalRef(id=pending[0].id, tool_name=pending[0].tool_call.name)
-            if pending
-            else None
-        ),
-        resume_pending=builtin_resume_pending(run),
-        source=run_source(run.metadata),
-        api_key_name=api_key_name if isinstance(api_key_name, str) else None,
-        finished_at=finished_at,
-        duration_ms=(
-            max(0, int((finished_at - run.created_at).total_seconds() * 1000))
-            if finished_at is not None
-            else None
-        ),
-        total_tokens=run.usage.total_tokens if run.usage is not None else None,
-        models=[run.usage.model] if run.usage is not None and run.usage.model else [],
-    )
+    return RunSummary(id=run.id, goal=run.goal, agent_id=run.agent_id, status=run.status)
 
 
 def approval_summary(run: RunState, approval: ApprovalRequest) -> ApprovalSummary:
@@ -1535,26 +1470,6 @@ class ApprovalDecisionRequest(BaseModel):
     comment: str | None = None
     # 承認して、今後このツールは自動で実行（ツール権限の allow に足す。#1832）。Agent 管理だけ。
     always_allow: bool = False
-
-
-class RunsData(Page[RunSummary]):
-    """実行履歴の一覧の 1 ページ（新しい順。共通の Page。#1897）。
-
-    `total` は絞り込んだ件数、`unfiltered_total` は利用者が見られる全件数（「3 / 12 件」）。
-    種類の絞り込みが品質評価を含まない（既定の「品質評価以外」など）ときは、`unfiltered_total` も
-    品質評価の Run を除いて数える（#1983）。
-    """
-
-    unfiltered_total: int = 0
-    # 見られる品質評価の Run の数（既定の「種類: 評価以外」で隠れている数。#1983）。
-    evaluation_total: int = 0
-    # Run を実行した利用者（UUID）→ 表示名。system_admin が全員の Run を見るときだけ、このページの
-    # 行の分を返す（「利用者」の列。#1889）。
-    creator_display_names: dict[str, str] = Field(default_factory=dict)
-    # 見ている利用者が、他の人が実行した Run を 1 件でも見られるか（system_admin・自分の会話で
-    # system_admin が実行した Run を持つ利用者）。画面は「実行者」の列と絞り込みをこのときだけ
-    # 出す（#1955）。
-    has_other_executors: bool = False
 
 
 class ApprovalsData(Page[ApprovalSummary]):

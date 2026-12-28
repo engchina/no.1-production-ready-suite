@@ -103,7 +103,7 @@ updated: 2026-11-28
 ### 1.3 実行履歴の全幅の導線（#875）
 
 - `/runs` は 3 製品で共通の実行履歴の型（UX 契約 run-history.md。#1955）。`RunHistoryToolbar`（検索 → 状態 → 種類 → 期間 → 実行者の `FilterSelect`。実行者は他の人の実行が見える利用者だけ）・`RunHistoryTable`（質問 / 状態 / 種類 / 実行者 / 開始日時 / 所要時間 / token / 操作）・`OffsetPagination` の一覧。種類の既定は「品質評価以外」（`kind=not_evaluation`。品質評価の Run は「品質評価」か「すべて」で出す。件数・「条件をクリア」もこの既定が基準。#1983）。状態は共通の 7 つに写し（`lib/run-history.ts`）、承認待ち・確認待ちだけ Agent の言い方にする。見出しの「実行を作成」から `?id=new` を開く。作成フォームを一覧に重ねない。
-- 一覧はサーバー側で絞り込み・ページングし（`GET /api/runs?status=&kind=&since=&executor=&q=&limit=&offset=`。`status=waiting` は承認待ち・確認待ち、`has_other_executors` で実行者の列と絞り込みを出す）、行は一覧に要る項目だけの要約（`RunSummary`）を読む。詳細は `GET /api/runs/{run_id}` で対象の実行 1 件だけを読む。全 Run を読まない（#1897）。
+- 一覧は 3 製品で共通の `GET /api/run-history`（共有の表。サーバー側で絞り込み・ページング。#7353）を読む。詳細は `GET /api/runs/{run_id}` で対象の実行 1 件だけを読む。全 Run を読まない（#1897）。
 - 題名のリンクで `?id=<Run ID>` の全幅の詳細を開く。見出しの「一覧へ戻る」で元の検索・状態・ページを保ち、選んだ行へフォーカスを戻す。URL の再読込・戻る / 進むでも同じ対象を開く。
 - 作成後は作った Run の詳細へ移る。URL の ID が一覧に無い場合は説明を出し、別の実行へ置換しない。
 

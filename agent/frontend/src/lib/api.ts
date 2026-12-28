@@ -1117,34 +1117,12 @@ export interface SignalFilters {
   limit?: number;
 }
 
-/** 実行履歴の一覧の 1 行（step・Event・成果物は持たない。詳細は `getRun`。#1897）。 */
+/** 承認の詳細に付ける実行の要約（step・Event・成果物は持たない。詳細は `getRun`。#1897）。 */
 export interface RunSummary {
   id: string;
   goal: string;
   agent_id: string;
-  runtime_id: string;
   status: RunState["status"];
-  created_at: string;
-  updated_at: string;
-  created_by_user_uuid?: string | null;
-  thread_id?: string | null;
-  pending_approval_count: number;
-  /** 一覧の行から承認・却下する承認待ちの承認（最初の 1 件）。 */
-  pending_approval?: { id: string; tool_name: string } | null;
-  /** 承認がすべて決まり、保存した状態から再開を待つ（手動の「再開」を出す）。 */
-  resume_pending: boolean;
-  /** 一覧の「きっかけ」（backend の `run_facts.run_source`）と、MCP の Run の API キーの名前（#1874）。 */
-  source: string;
-  api_key_name?: string | null;
-  /** 見ている利用者が実行した Run か・実行した人の表示名・待ちの操作をできるか（#1954）。 */
-  executed_by_me?: boolean;
-  executor_display_name?: string;
-  can_decide?: boolean;
-  /** 終了日時と所要時間（終わった Run だけ。実行中・待ちは null）と、モデルの token の合計（#1955）。 */
-  finished_at?: string | null;
-  duration_ms?: number | null;
-  total_tokens?: number | null;
-  models?: string[];
 }
 
 /** 承認の一覧の 1 行（#1897）。引数などの詳細は `getApproval`。 */
