@@ -23,7 +23,10 @@ dependencies = [
   "production-ready-evaluation-scoring",
   # クォータナリ接続（Anthropic Claude の Messages API）のモデルを公式の SDK で呼ぶ共通の部品（#5546）。
   "production-ready-anthropic-messages",
-  "openai-agents==0.27.0",
+  "openai-agents==0.29.0",
+  # 上流の失敗を `openai.APIError` にするときの request に使う。openai が既に使う版を直接の依存に
+  # する（新しい package は入れない）。
+  "httpx2>=2.0,<3",
   # 品質評価の評価セットの Excel の取り込み・書き出し（NL2SQL と同じ。#776）。
   "openpyxl>=3.1",
   # 評価の結果の Excel に列を足す共通の部品（`pr_backend_core.xlsx_append_columns`。#4221）が使う。
