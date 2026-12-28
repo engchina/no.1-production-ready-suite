@@ -2512,7 +2512,7 @@ test("DDL の遅延応答中に別テーブルを選ぶと旧 DDL を破棄す�
   await expect(page.getByRole("heading", { level: 1, name: "TABLE_B" })).toBeVisible();
 });
 
-test("テーブル詳細は経過時間、遅延案内、切替リセット、取消、成功を同じ領域で扱う", async ({
+test("テーブル詳細は経過時間、切替リセット、取消、成功を同じ領域で扱う", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2592,7 +2592,6 @@ test("テーブル詳細は経過時間、遅延案内、切替リセット、�
 
   await page.clock.fastForward(11_000);
   await expect(skeleton.getByRole("timer")).toHaveAccessibleName("経過時間 00:11");
-  await expect(skeleton).toContainText("通常より時間がかかっています");
 
   await page.setViewportSize({ width: 375, height: 812 });
   expect(

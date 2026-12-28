@@ -1167,14 +1167,12 @@ function AdbManagementCard({
         {infoQuery.isPending ? (
           // ADB の状態（見出しの StatusBadge）と起動・停止の可否は OCI から取得する。取得の間は
           // 経過時間付きで示す（起動・停止が押せない理由を空白にしない。docs/agents/ui.md「読み込み中・一覧・ページング」）。
-          // 下を情報のパネルの形の Skeleton で覆い、届いたときに下の内容を押し下げない（#2510）。
+          // 届いた状態は見出しの StatusBadge に出て、この場所には何も出ない。Skeleton で場所を取らず 1 行だけにする（#7341）。
           <TimedLoadingState
             label={t("settings.adb.loading")}
             operationKey="settings-adb-info"
             testId="settings-adb-loading"
-          >
-            <Skeleton className="h-24 w-full" />
-          </TimedLoadingState>
+          />
         ) : null}
 
         {infoError ? (

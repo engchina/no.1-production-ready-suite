@@ -1,6 +1,3 @@
-// @vitest-environment happy-dom
-import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -55,82 +52,19 @@ describe("ProcessingIndicator", () => {
     expect(html).not.toContain('aria-busy="true"');
   });
 
-  it("reserveSlowLine={false} は遅延の案内の行を予約せず、遅延したときだけ出す（#5435）", () => {
-    expect(renderToStaticMarkup(<TimedLoadingState label="x" testId="t" reserveSlowLine={false} />)).not.toContain("data-processing-slow");
-    const startedAt = Date.now() - 60_000;
-    const slow = renderToStaticMarkup(<ProcessingIndicator active label="x" testId="p" startedAt={startedAt} reserveSlowLine={false} />);
-    expect(slow).toContain('data-processing-slow="true"');
+  it("D-7341: 長く続いても、時間がかかっていることの案内を出さない", () => {
+    const startedAt = new Date(Date.now() - 600_000).toISOString();
+    const html = renderToStaticMarkup(<ProcessingIndicator active label="x" testId="p" startedAt={startedAt} />);
+    expect(html).toContain("10:00");
+    expect(html).not.toContain("時間がかか");
+    // 読み上げの status は処理の名前の 1 つだけ。
+    expect(html.match(/role="status"/g)).toHaveLength(1);
   });
 
-  it("TimedLoadingState の showSlowMessage={false} は遅延の案内の予約の行を置かない（#5415）", () => {
-    const markup = renderToStaticMarkup(<TimedLoadingState label="x" testId="t" showSlowMessage={false} />);
-    expect(markup).not.toContain("data-processing-slow");
-    expect(renderToStaticMarkup(<TimedLoadingState label="x" testId="t" />)).toContain('data-processing-slow="false"');
-  });
-
-  it("遅延の案内の行は最初から高さを予約し、文言は遅延してから中身に出す（#902）", () => {
-    const before = renderToStaticMarkup(<ProcessingIndicator active label="x" testId="p" />);
-    expect(before).toContain('data-processing-slow="false"');
-    // 予約の行は status にしない（処理中の見出しの status だけ。getByRole("status") が 1 つに決まる）。
-    expect(before.match(/role="status"/g)).toHaveLength(1);
-    // 予約の文言は ::before の content（属性）だけにあり、textContent・読み上げには入らない。
-    expect(before).toContain('data-placeholder="通常より時間がかかっています。"');
-    expect(before.replace(/data-placeholder="[^"]*"/g, "")).not.toContain("通常より時間がかかっています。");
-    expect(before).not.toContain('data-testid="p-slow"');
-
-    const startedAt = new Date(Date.now() - 11_000).toISOString();
-    const slow = renderToStaticMarkup(<ProcessingIndicator active label="x" testId="p" startedAt={startedAt} />);
-    expect(slow).toContain('data-processing-slow="true"');
-    expect(slow).toContain('data-testid="p-slow"');
-    expect(slow.match(/role="status"/g)).toHaveLength(2);
-    expect(slow).toContain(">通常より時間がかかっています。<");
-  });
-
-  it("遅延の案内は処理の名前の直下に出し、経過時間の列には置かない（#2426）", () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const startedAt = new Date(Date.now() - 11_000).toISOString();
-    act(() => root.render(<ProcessingIndicator active label="取得しています" testId="p" startedAt={startedAt} />));
-    const slow = host.querySelector('[data-testid="p-slow"]')!;
-    const timer = host.querySelector('[data-testid="p-timer"]')!;
-    expect(slow.textContent).toBe("通常より時間がかかっています。");
-    // 処理の名前と同じ列（名前の次の行）。
-    expect(slow.previousElementSibling?.textContent).toBe("取得しています");
-    expect(timer.parentElement!.contains(slow)).toBe(false);
-    // 一度出たら、同じ処理の間は時刻の取り直しで経過時間が閾値を下回っても消さない。
-    act(() =>
-      root.render(
-        <ProcessingIndicator active label="取得しています" testId="p" startedAt={new Date().toISOString()} />
-      )
-    );
-    expect(host.querySelector('[data-testid="p-slow"]')?.textContent).toBe("通常より時間がかかっています。");
-    // 別の処理（operationKey が変わる）・処理の終わりでは忘れる。
-    act(() =>
-      root.render(
-        <ProcessingIndicator
-          active
-          label="取得しています"
-          testId="p"
-          operationKey="next"
-          startedAt={new Date().toISOString()}
-        />
-      )
-    );
-    expect(host.querySelector('[data-testid="p-slow"]')).toBeNull();
-    expect(host.querySelector('[data-processing-slow="false"]')).not.toBeNull();
-    act(() => root.unmount());
-    host.remove();
-  });
-
-  it("showSlowMessage=false と完了後は遅延の案内の行を置かない", () => {
-    expect(renderToStaticMarkup(<ProcessingIndicator active label="x" showSlowMessage={false} />)).not.toContain(
-      "data-processing-slow"
-    );
-    expect(renderToStaticMarkup(<ProcessingIndicator active={false} label="x" />)).not.toContain(
-      "data-processing-slow"
-    );
+  it("狭い領域では「経過時間」の文字だけを省き、読み上げ名には残す（#7341）", () => {
+    const html = renderToStaticMarkup(<ProcessingIndicator active label="x" />);
+    expect(html).toContain('<span class="hidden @md/processing:inline">経過時間</span>');
+    expect(html).toContain('aria-label="経過時間 00:00"');
   });
 
   it("activityIcon=none では動くスピナーを出さない", () => {
@@ -182,8 +116,8 @@ describe("ProcessingIndicator の面（#4649）", () => {
   it("折り返しは置かれた領域の幅（container query）で決め、画面の幅の sm: を使わない", () => {
     const html = renderToStaticMarkup(<ProcessingIndicator active label="読み込んでいます" onCancel={() => {}} />);
     expect(html).toContain("@container/processing");
-    expect(html).toContain("@md/processing:flex-row");
-    expect(html).not.toMatch(/\bsm:(?:flex-row|justify-between|shrink-0|pt-)/u);
+    expect(html).toContain("@md/processing:inline");
+    expect(html).not.toMatch(/\bsm:/u);
   });
 });
 

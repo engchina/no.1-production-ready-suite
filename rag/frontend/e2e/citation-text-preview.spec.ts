@@ -397,8 +397,7 @@ for (const extension of ["txt", "md", "markdown", "candidate.md", "unresolved.md
         await root.getByRole("button",{name:direction,exact:true}).click();
         const loading = root.getByTestId("evidence-reader-loading");
         await expect(loading).toBeVisible();
-        // 本文を出したままの読み直しは 1 行の高さ（遅延の案内の予約の行を置かない。#5415）。
-        await expect(loading.locator("[data-processing-slow]")).toHaveCount(0);
+        // 本文を出したままの読み直しは 1 行の高さ（#5415）。
         const afterButton = root.getByRole("button",{name:"後文を読む",exact:true});
         const afterBox = (await afterButton.boundingBox())!;
         expect(afterBox.y + afterBox.height).toBeLessThanOrEqual(page.viewportSize()!.height);

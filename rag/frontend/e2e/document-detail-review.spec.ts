@@ -509,8 +509,6 @@ test("言語資源: 公開時の完全な設定は閉じている間は読み込
   const loading = snapshot.locator('section[aria-busy="true"]');
   await expect(loading).toHaveCount(1);
   await expect(loading.getByLabel("経過時間 00:00")).toBeVisible();
-  await expect(loading.locator('[data-processing-slow="true"]')).toHaveCount(0);
-  await expect(loading).not.toContainText("通常より時間がかかっています");
   releaseSnapshotResponse();
   await expect(snapshot.getByRole("textbox", { name: "公開時の完全な設定 v2" })).toHaveAttribute("readonly");
   await expect(panel.locator('[aria-busy="true"]')).toHaveCount(0);

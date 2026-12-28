@@ -108,23 +108,18 @@ for (const theme of ["light", "dark"] as const) {
     // 応答を止める（3 回の読み出し。1 回の読み出しは時間の上限で打ち切って読み直す）。修正前（#1160）は 1 回目の
     // 取得を待ったまま取り直しが止まった。
     control.hang = 3;
-    const reconnecting = turn.getByTestId("chat-progress-reconnecting");
-    await expect(reconnecting).toHaveText("接続を確認しています。", { timeout: 30_000 });
-    // 案内は見出し「処理中（N ステップ完了）」の直下（左の見出しの側の 2 行目）に出す。今の段階の行の下・右の経過時間の
-    // 列には出さない（#2426）。
-    const timerBox = await turn.getByTestId("chat-progress-timer").boundingBox();
-    const noticeBox = await reconnecting.boundingBox();
-    expect(timerBox && noticeBox && noticeBox.y >= timerBox.y + timerBox.height - 1).toBeTruthy();
-    expect(timerBox && noticeBox && noticeBox.x < timerBox.x).toBeTruthy();
-    await expect(turn.getByTestId("chat-progress-current").getByTestId("chat-progress-reconnecting")).toHaveCount(0);
-    await expect(turn.getByTestId("chat-progress-running").getByTestId("chat-progress-reconnecting")).toHaveCount(1);
+    // 案内は見出しの同じ行に出す（#7341）。
+    const heading = turn.getByTestId("chat-progress-running");
+    const headingHeight = (await heading.boundingBox())!.height;
+    await expect(heading).toContainText("・接続を確認しています", { timeout: 30_000 });
+    expect((await heading.boundingBox())!.height).toBe(headingHeight);
     await expect(current).toHaveAttribute("data-reconnecting", "true");
     await expect(turn.getByTestId("chat-progress-timer")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`progress-reconnecting-${theme}.png`) });
     complete(run, progress);
     await expect(turn.getByText("契約は 1 年ごとに更新します。")).toBeVisible({ timeout: 40_000 });
     await expect(turn.getByTestId("chat-progress")).toHaveAttribute("data-chat-progress-state", "done");
-    await expect(reconnecting).toHaveCount(0);
+    await expect(turn.getByText("接続を確認しています")).toHaveCount(0);
     await expect(page.getByTestId("chat-send")).toHaveAccessibleName("送信");
   });
 
@@ -148,7 +143,7 @@ for (const theme of ["light", "dark"] as const) {
     ];
     await expect(turn.getByTestId("chat-progress")).toHaveAttribute("data-chat-progress-state", "failed", { timeout: 30_000 });
     await expect(turn.getByText("モデルの呼び出しに失敗しました（APIError）。")).toBeVisible();
-    await expect(turn.getByTestId("chat-progress-reconnecting")).toHaveCount(0);
+    await expect(turn.getByText("接続を確認しています")).toHaveCount(0);
     // 一時的な失敗で会話が消えて新しい会話に戻らない。
     await expect(turn).toBeVisible();
   });

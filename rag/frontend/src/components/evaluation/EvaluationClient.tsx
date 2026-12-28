@@ -467,7 +467,8 @@ export function EvaluationClient() {
                 {testsets.isError ? <DataLoadFailure layout="field" error={testsets.error} fallback={t("evaluation.testsets.loadError")} onRetry={() => void testsets.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-testset" label={t("evaluation.testsets.choose")} value={savedTestsetId === "choose" ? "" : savedTestsetId} disabled={runActive || testsets.isPending} options={[{ value: "", label: t("evaluation.testsets.choose") }, ...(testsets.data ?? []).map(value => ({ value: value.draft_id, label: value.name }))]} onValueChange={value => { const next = new URLSearchParams(searchParams); next.set("testset", value); setSearchParams(next); }} />}
                 {selectedSet.data ? <Banner severity="info">{t("evaluation.testsets.runHelp", { confirmed: selectedSet.data.items.filter(value => value.confirmed).length, pending: selectedSet.data.items.filter(value => !value.confirmed).length })}</Banner> : null}
                 {selectedSet.isError || preparedSet.isError ? <DataLoadFailure error={selectedSet.error ?? preparedSet.error} fallback={t("evaluation.testsets.loadError")} onRetry={() => { void selectedSet.refetch(); void preparedSet.refetch(); }} /> : null}
-                {preparedSet.isFetching ? <TimedLoadingState label={t("evaluation.testsets.loading")}><Skeleton className="h-20 w-full" /></TimedLoadingState> : null}
+                {/* 読み込んだ内容は実行の確認にだけ使い、この場所には何も出ない。Skeleton で場所を取らない（#7341）。 */}
+                {preparedSet.isFetching ? <TimedLoadingState label={t("evaluation.testsets.loading")} testId="evaluation-prepared-set-loading" /> : null}
               </> : <EvaluationRequestUpload
                 fileName={fileName}
                 result={shownResult}

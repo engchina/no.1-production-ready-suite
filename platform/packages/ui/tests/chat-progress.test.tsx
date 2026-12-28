@@ -184,102 +184,27 @@ describe("ChatProgress", () => {
     expect(host.querySelector("details")!.open).toBe(false);
   });
 
-  it("遅延の案内は実行中の見出しの直下に、段階の名前を添えずに出し、行は最初から高さを予約する（#2426）", () => {
+  it("D-7341: 段階が長く続いても、時間がかかっていることの案内を出さない", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(Date.parse(at(5)));
+    vi.setSystemTime(Date.parse(at(600)));
     render(<ChatProgress steps={runningSteps} testId="p" />);
-    expect(q("p-current")!.dataset.slow).toBe("false");
-    expect(q("p-slow")).toBeNull();
-    const notice = q("p-notice")!;
-    // 見出し（押せる行）の中の、見出しの文字の直下。右の経過時間の列・今の段階の行には置かない。
-    expect(q("p-running")!.contains(notice)).toBe(true);
-    expect(q("p-timer")!.contains(notice)).toBe(false);
-    expect(q("p-current")!.contains(notice)).toBe(false);
-    // 予約の文言は ::before の content（属性）だけにあり、textContent・読み上げには入らない。
-    expect(notice.querySelector('[data-placeholder="通常より時間がかかっています。"]')).not.toBeNull();
-    expect(notice.textContent).toBe("");
-    act(() => {
-      vi.setSystemTime(Date.parse(at(13)));
-      vi.advanceTimersByTime(1000);
-    });
-    expect(q("p-current")!.dataset.slow).toBe("true");
-    expect(notice.dataset.slow).toBe("true");
-    expect(q("p-slow")!.textContent).toBe("通常より時間がかかっています。");
-    expect(notice.contains(q("p-slow"))).toBe(true);
-    // 段階の切り替わりの読み上げは今の段階の名前だけ（遅延の案内を重ねない）。
-    expect(host.querySelector('[role="status"]')!.textContent).toBe("SQL を生成しています");
+    expect(host.textContent).not.toContain("時間がかか");
+    expect(q("p-running")!.textContent).toBe("処理中（2 ステップ完了）経過時間10:00");
   });
 
-  it("一度出た遅延の案内は、段階が変わっても処理が終わるまで消さない（#2426）", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(Date.parse(at(13)));
-    render(<ChatProgress steps={runningSteps} progressKey="turn-1" testId="p" />);
-    expect(q("p-slow")!.textContent).toBe("通常より時間がかかっています。");
-    // 次の段階へ進む（今の段階の経過時間は 0 に戻るが、案内は消えない）。
-    const nextSteps: ChatProgressStep[] = [
-      ...runningSteps.slice(0, 2),
-      { ...runningSteps[2]!, status: "done", label: "SQL を生成しました", finishedAt: at(13) },
-      { id: "safety", label: "安全性を確認しています", status: "running", startedAt: at(13) },
-    ];
-    act(() => {
-      vi.setSystemTime(Date.parse(at(14)));
-      vi.advanceTimersByTime(1000);
-    });
-    render(<ChatProgress steps={nextSteps} progressKey="turn-1" testId="p" />);
-    expect(q("p-current")!.dataset.stepId).toBe("safety");
-    // 今の段階は始まったばかり（閾値の 10 秒より短い）。
-    expect(q("p-current-elapsed")!.textContent).toBe("2.0 秒");
-    expect(q("p-slow")!.textContent).toBe("通常より時間がかかっています。");
-    expect(q("p-current")!.dataset.slow).toBe("true");
-    // 取り直している間は同じ場所に「接続を確認しています」を出し、戻ったら遅延の案内に戻す。
-    render(<ChatProgress steps={nextSteps} progressKey="turn-1" reconnecting testId="p" />);
-    expect(q("p-slow")).toBeNull();
-    expect(q("p-reconnecting")!.textContent).toBe("接続を確認しています。");
-    render(<ChatProgress steps={nextSteps} progressKey="turn-1" testId="p" />);
-    expect(q("p-slow")!.textContent).toBe("通常より時間がかかっています。");
-    // 処理が終わったら消える。次の処理（別の progressKey）は最初から判断する。
-    render(
-      <ChatProgress
-        steps={nextSteps.map((step) => ({ ...step, status: "done" as const, finishedAt: step.finishedAt ?? at(14) }))}
-        progressKey="turn-1"
-        testId="p"
-      />
-    );
-    expect(q("p-slow")).toBeNull();
-    expect(q("p-notice")).toBeNull();
-    render(
-      <ChatProgress
-        steps={[{ id: "queue", label: "開始を待っています", status: "running", startedAt: at(14) }]}
-        progressKey="turn-2"
-        testId="p"
-      />
-    );
-    expect(q("p-notice")!.dataset.slow).toBe("false");
-    expect(q("p-slow")).toBeNull();
-  });
-
-  it("閾値が有限でない間（承認待ちなど）は遅延の案内を出さず、出ていた案内も忘れる（#2426）", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(Date.parse(at(13)));
-    render(<ChatProgress steps={runningSteps} progressKey="run-1" testId="p" />);
-    expect(q("p-slow")).not.toBeNull();
-    render(
-      <ChatProgress steps={runningSteps} progressKey="run-1" slowAfterMs={Number.POSITIVE_INFINITY} testId="p" />
-    );
-    expect(q("p-slow")).toBeNull();
-    // 行の高さの予約は残す（見出しが動かない）。
-    expect(q("p-notice")).not.toBeNull();
-  });
-
-  it("取り直している間は、遅延の案内の場所（見出しの直下）に「接続を確認しています」を出す（#1160 / #2426）", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(Date.parse(at(13)));
+  it("取り直している間は、見出しの同じ行に「接続を確認しています」を添え、戻ったら消す（#1160 / #7341）", () => {
     render(<ChatProgress steps={runningSteps} reconnecting testId="p" />);
-    expect(q("p-slow")).toBeNull();
-    expect(q("p-reconnecting")!.textContent).toBe("接続を確認しています。");
-    expect(q("p-notice")!.contains(q("p-reconnecting"))).toBe(true);
-    expect(q("p-running")!.contains(q("p-reconnecting"))).toBe(true);
+    expect(q("p-running")!.textContent).toContain("処理中（2 ステップ完了）・接続を確認しています");
     expect(q("p-current")!.dataset.reconnecting).toBe("true");
+    expect(host.querySelector('[role="status"]')!.textContent).toBe("SQL を生成しています 接続を確認しています");
+    // 閉じている間も、今の段階の名前より優先する。
+    act(() => {
+      q("p-running")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(q("p-running")!.textContent).toContain("・接続を確認しています");
+    expect(q("p-running")!.textContent).not.toContain("SQL を生成しています");
+    render(<ChatProgress steps={runningSteps} testId="p" />);
+    expect(q("p-running")!.textContent).not.toContain("接続を確認しています");
   });
 
   it("段階が変わっても、処理全体の経過時間は 0 に戻らない（#1176）", () => {
@@ -339,28 +264,6 @@ describe("ChatProgress", () => {
     expect(host.querySelectorAll("svg.animate-spin")).toHaveLength(0);
     expect(q("p-timer")!.getAttribute("aria-label")).toBe("経過時間 00:30");
 
-  });
-
-  it("遅延の案内は今の段階の経過時間で決める（全体が長くても、始まったばかりの段階には付けない）", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(Date.parse(at(31)));
-    render(
-      <ChatProgress
-        steps={[
-          { id: "a", label: "SQL を生成しました", status: "done", startedAt: at(0), finishedAt: at(30) },
-          { id: "b", label: "安全性を確認しています", status: "running", startedAt: at(30) },
-        ]}
-        testId="p"
-      />
-    );
-    expect(q("p-timer")!.getAttribute("aria-label")).toBe("経過時間 00:31");
-    expect(q("p-current")!.dataset.slow).toBe("false");
-    act(() => {
-      vi.setSystemTime(Date.parse(at(41)));
-      vi.advanceTimersByTime(1000);
-    });
-    expect(q("p-current")!.dataset.slow).toBe("true");
-    expect(q("p-slow")!.textContent).toBe("通常より時間がかかっています。");
   });
 
   it("実行中の段階が無いときは、次の段階を今の段階として出す", () => {

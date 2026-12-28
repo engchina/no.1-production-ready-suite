@@ -199,7 +199,7 @@ test("広い画面でも、確認中の表示は画面と同じ全幅で出す�
   await expect(loading).toHaveCount(0);
 });
 
-test("確認が 10 秒を超えて遅延の案内が出ても、読み込みのカードとスピナーは動かない（#902）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("確認が 10 秒を超えても案内の行を足さず、読み込みのカードとスピナーは動かない（#902）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.clock.install();
   await routeAuth(page);
   await page.route("**/api/ready/database", () => new Promise<void>(() => undefined));
@@ -217,7 +217,7 @@ test("確認が 10 秒を超えて遅延の案内が出ても、読み込みの�
     return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: card.y, height: card.height };
   };
   // フォント（自己ホストの Noto Sans JP）とレイアウトが確定してから測る。確定の前に測ると、後から当たった
-  // フォントで行の高さが変わり、カードが動いたように見える（遅延の案内とは無関係のずれ）。
+  // フォントで行の高さが変わり、カードが動いたように見える。
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   let before = await geometry();
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -229,25 +229,16 @@ test("確認が 10 秒を超えて遅延の案内が出ても、読み込みの�
     before = current;
     if (settled) break;
   }
-  await expect(loading).not.toContainText("通常より時間がかかっています");
 
   await page.clock.fastForward(11_000);
-  await expect(loading).toContainText("通常より時間がかかっています");
+  await expect(loading.getByRole("timer")).toHaveAccessibleName(/経過時間 00:1\d/);
   const after = await geometry();
-  // 遅延の案内の行は最初から高さを予約しているので、カードもスピナーも動かない。
+  // 長く待っても案内の行を足さず、カードもスピナーも動かない（D-7341）。
   expect(Math.abs(after.x - before.x)).toBeLessThan(0.5);
   expect(Math.abs(after.y - before.y)).toBeLessThan(0.5);
   expect(Math.abs(after.top - before.top)).toBeLessThan(0.5);
   expect(Math.abs(after.height - before.height)).toBeLessThan(0.5);
-  // 遅延の案内は処理の名前の直下（右の経過時間の列ではない。#2426）。
-  const slow = loading.getByTestId("database-gate-loading-processing-slow");
-  await expect(slow).toHaveText("通常より時間がかかっています。");
-  const label = slow.locator("xpath=preceding-sibling::span[1]");
-  await expect(label).toContainText("データベースの状態を確認しています");
-  const labelBox = await label.boundingBox();
-  const slowBox = await slow.boundingBox();
-  expect(labelBox && slowBox && slowBox.y >= labelBox.y + labelBox.height - 1).toBeTruthy();
-  expect(labelBox && slowBox && Math.abs(slowBox.x - labelBox.x) <= 1).toBeTruthy();
+  await expect(loading).not.toContainText("時間がかか");
   await loading.screenshot({ path: testInfo.outputPath("db-gate-slow.png") });
 });
 

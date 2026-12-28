@@ -12,8 +12,6 @@ import { MessageText } from "../ui/message-text";
 import { Spinner } from "../ui/spinner";
 import { TEXT_ICON_SIZE } from "../ui/text-icon";
 
-const DEFAULT_SLOW_AFTER_MS = 10_000;
-
 /** 処理中表示の文言。製品の i18n で上書きできる。 */
 export interface ProcessingLabels {
   /** 実行中の経過時間の見出し。 */
@@ -22,8 +20,6 @@ export interface ProcessingLabels {
   duration: string;
   /** `finalLabel` がないときの完了の文言。 */
   completed: string;
-  /** 遅延の案内。 */
-  slow: string;
   cancel: string;
 }
 
@@ -31,7 +27,6 @@ export const DEFAULT_PROCESSING_LABELS: ProcessingLabels = {
   elapsed: "経過時間",
   duration: "処理時間",
   completed: "処理が完了しました",
-  slow: "通常より時間がかかっています。",
   cancel: "キャンセル",
 };
 
@@ -105,14 +100,12 @@ export interface UseOperationTimingOptions {
   finishedAt?: OperationTimestamp;
   /** server が確定済みの所要時間を返す場合に使用する。 */
   elapsedMs?: number | null;
-  slowAfterMs?: number;
 }
 
 export interface OperationTiming {
   active: boolean;
   elapsedMs: number;
   elapsedClock: string;
-  slow: boolean;
 }
 
 /**
@@ -125,7 +118,6 @@ export function useOperationTiming({
   startedAt,
   finishedAt,
   elapsedMs: reportedElapsedMs,
-  slowAfterMs = DEFAULT_SLOW_AFTER_MS,
 }: UseOperationTimingOptions): OperationTiming {
   const localStartRef = useRef<{ key: string | number | null; at: number | null }>({
     key: operationKey,
@@ -169,30 +161,7 @@ export function useOperationTiming({
     active,
     elapsedMs,
     elapsedClock: formatElapsedClock(elapsedMs),
-    slow: active && elapsedMs >= slowAfterMs,
   };
-}
-
-export interface UseLatchedSlowOptions {
-  /** 判断の対象の処理が続いているか。false になったら（処理の終わり・案内を出さない状態）忘れる。 */
-  active: boolean;
-  /** 対象（送信・Run・ジョブの ID など）。変わったら忘れる（別の処理）。 */
-  resetKey?: string | number | null;
-}
-
-/**
- * 遅延の案内を一度出したら、処理が終わるまで消さない（3 製品共通。#2426）。`slow` が一度 true になったら、
- * `active` が false になるか `resetKey` が変わるまで true を返す。段階が変わって今の段階の経過時間が 0 に戻っても、
- * 案内が消えて出直す（出たり消えたりする）ことがない。閾値の判断（`useOperationTiming` の `slow`）は変えない。
- */
-export function useLatchedSlow(slow: boolean, { active, resetKey = null }: UseLatchedSlowOptions): boolean {
-  const [state, setState] = useState({ latched: false, active, resetKey });
-  let next = state;
-  if (state.active !== active || state.resetKey !== resetKey) next = { latched: false, active, resetKey };
-  if (active && slow && !next.latched) next = { ...next, latched: true };
-  // 描画の中で前の状態から決まる値を更新する（React の「前の props から状態を決める」型。effect を待たない）。
-  if (next !== state) setState(next);
-  return active && (next.latched || slow);
 }
 
 export interface ProcessingIndicatorProps extends UseOperationTimingOptions {
@@ -202,11 +171,6 @@ export interface ProcessingIndicatorProps extends UseOperationTimingOptions {
   placement?: ProcessingPlacement;
   className?: string;
   testId?: string;
-  showSlowMessage?: boolean;
-  /** 遅延の案内の行を最初から予約する（既定 true。#902）。false なら遅延したときだけ行を足す（#5435）。 */
-  reserveSlowLine?: boolean;
-  /** 遅延案内を live region にするか。別の status が状態を担う場合は false。 */
-  announceSlow?: boolean;
   /**
    * 同じ operation の主ボタンが loading の場合は "none"、同じ処理の別の場所（実行の詳細の処理の経過の今の段）が回して
    * いる場合は "static" にして、動的 icon を 1 つへ絞る。
@@ -227,11 +191,9 @@ export interface ProcessingIndicatorProps extends UseOperationTimingOptions {
 /**
  * 処理ラベル・spinner・経過時間・取消を一列にまとめた全画面共通表示。
  *
- * 折り返しは置かれた領域の幅で決める（container query。#4649）。狭い列・375px では経過時間を処理の名前の下へ回し、
- * 横にあふれない。
- *
- * 遅延の案内（「通常より時間がかかっています。」）は処理の名前の直下に出す（#2426）。行は処理の開始から見えない
- * 文言で高さを予約し（#902）、一度出たら処理が終わるまで消さない（`useLatchedSlow`）。
+ * 処理の名前と経過時間は横 1 行に並べる（#7341）。置かれた領域が狭いとき（container query。#4649）は「経過時間」の
+ * 文字を省いて時計の印と時間だけにし、長い名前は切らずに折り返す。取り消しのボタンなどで名前の幅が 10rem を下回る
+ * ときだけ、右の列を下へ回す。時間がかかっていることの案内の文は出さない（D-7341）。
  */
 export function ProcessingIndicator({
   label,
@@ -240,9 +202,6 @@ export function ProcessingIndicator({
   placement = "panel",
   className = "",
   testId,
-  showSlowMessage = true,
-  reserveSlowLine = true,
-  announceSlow = true,
   activityIcon = "spinner",
   announceActivity = true,
   labels: labelOverrides,
@@ -252,8 +211,6 @@ export function ProcessingIndicator({
 }: ProcessingIndicatorProps) {
   const labels = { ...DEFAULT_PROCESSING_LABELS, ...labelOverrides };
   const timing = useOperationTiming(timingOptions);
-  const showSlowLine = showSlowMessage && timing.active;
-  const slow = useLatchedSlow(timing.slow, { active: showSlowLine, resetKey: timingOptions.operationKey ?? null });
   const displayLabel = timing.active ? label : finalLabel ?? labels.completed;
   const showActivityIcon = activityIcon === "spinner";
   const revealed = useRevealAfter(timing.active, revealDelayMs);
@@ -275,10 +232,9 @@ export function ProcessingIndicator({
           {label}
         </span>
       ) : null}
-      <div className="flex min-w-0 flex-col gap-2 @md/processing:flex-row @md/processing:items-start @md/processing:justify-between">
-        {/* 印は折り返した文字の 1 行目の中心にそろえる（#2371）。広い幅では 1 行目を右の経過時間（高さ 1.75rem）の
-            中央の高さに置き、遅延の案内はその下に続ける（#2426）。 */}
-        <span className="flex min-w-0 items-start gap-2 text-sm font-medium text-fg @md/processing:pt-[calc((1.75rem-1lh)/2)]">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        {/* 印は折り返した文字の 1 行目の中心にそろえ（#2371）、1 行目を右の経過時間（高さ 1.75rem）の中央の高さに置く。 */}
+        <span className="flex min-w-0 shrink grow basis-40 items-start gap-2 pt-[calc((1.75rem-1lh)/2)] text-sm font-medium text-fg">
           {timing.active && showActivityIcon ? (
             <span className="pr-icon-line">
               <Spinner size={16} className="text-accent-fg" />
@@ -292,39 +248,13 @@ export function ProcessingIndicator({
               <Clock3 size={16} aria-hidden="true" />
             </span>
           ) : null}
-          <span className="grid min-w-0">
-            {/* e2e は見える処理の名前を data-processing-label で探す（class で探さない。直下の案内の行と区別する）。 */}
-            <span className="min-w-0 break-words" data-processing-label="true">
-              <MessageText text={displayLabel} />
-            </span>
-            {/*
-              遅延の案内は処理の名前の直下（#2426）。行は最初から置き、遅延するまでは同じ文言を見えない状態で高さだけ
-              予約する（#902）。後から行を足すと領域が 1 行高くなり、下の内容を押し下げる。role="status" は遅延してから付ける（予約の行を status に
-              しない。処理中の見出しの status と 2 つにならないよう、従来どおり遅延の案内だけを status にする）。
-            */}
-            {showSlowLine && (slow || reserveSlowLine) ? (
-              <span
-                className="min-w-0 break-words text-xs font-normal leading-5 text-fg-muted"
-                role={announceSlow && slow ? "status" : undefined}
-                data-testid={testId && slow ? `${testId}-slow` : undefined}
-                data-processing-slow={slow ? "true" : "false"}
-              >
-                {slow ? (
-                  labels.slow
-                ) : (
-                  // 予約用の文言は ::before の content で描く（textContent・読み上げに入れない。折り返しは同じ）。
-                  <span
-                    className="invisible before:content-[attr(data-placeholder)]"
-                    aria-hidden="true"
-                    data-placeholder={labels.slow}
-                  />
-                )}
-              </span>
-            ) : null}
+          {/* e2e は見える処理の名前を data-processing-label で探す（class で探さない）。 */}
+          <span className="min-w-0 break-words" data-processing-label="true">
+            <MessageText text={displayLabel} />
           </span>
         </span>
         {/* 右の列: 経過時間（と取り消し）だけ。 */}
-        <span className="flex flex-wrap items-center gap-2 @md/processing:shrink-0 @md/processing:justify-end">
+        <span className="flex shrink-0 items-center gap-2">
           <span
             className="inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted"
             role="timer"
@@ -333,8 +263,8 @@ export function ProcessingIndicator({
             data-testid={testId ? `${testId}-timer` : undefined}
           >
             <Clock3 size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
-            <span>{timing.active ? labels.elapsed : labels.duration}</span>
-            <span className="min-w-[3.25rem] text-right font-sans tabular-nums text-fg">
+            <span className="hidden @md/processing:inline">{timing.active ? labels.elapsed : labels.duration}</span>
+            <span className="text-right font-sans tabular-nums text-fg @md/processing:min-w-[3.25rem]">
               {timing.elapsedClock}
             </span>
           </span>
@@ -365,20 +295,13 @@ export interface TimedLoadingStateProps {
   testId?: string;
   activityIcon?: ProcessingActivityIcon;
   labels?: Partial<ProcessingLabels>;
-  /**
-   * 遅延の案内の行（既定 true）。内容を出したまま一部を読み直す短い表示（引用の前後など）は false にし、予約の空行を
-   * 置かず 1 行の高さにする（経過時間は出す。#5415）。
-   */
-  showSlowMessage?: boolean;
-  /** 遅延の案内の行を最初から予約する（既定 true）。残りの高さを占める領域の中では false にできる（#5435）。 */
-  reserveSlowLine?: boolean;
 }
 
 /**
  * Skeleton/結果領域の寸法を保ったまま共通 timer を付ける loading container。
  *
  * 常に灰色の枠で、置かれた領域の全幅を使う（枠を外す指定は持たない。#4649）。中の Skeleton は読み込み後の内容と
- * 同じ形・高さにする。
+ * 同じ形・高さにする。読み込み後に何も出ない場所では children を渡さず、処理の名前と経過時間の 1 行だけにする（#7341）。
  */
 export function TimedLoadingState({
   label,
@@ -391,8 +314,6 @@ export function TimedLoadingState({
   testId,
   activityIcon,
   labels,
-  showSlowMessage = true,
-  reserveSlowLine = true,
 }: TimedLoadingStateProps) {
   const effectiveActivityIcon = activityIcon ?? (placement === "result" ? "none" : "spinner");
 
@@ -414,8 +335,6 @@ export function TimedLoadingState({
         testId={testId ? `${testId}-processing` : undefined}
         activityIcon={effectiveActivityIcon}
         labels={labels}
-        showSlowMessage={showSlowMessage}
-        reserveSlowLine={reserveSlowLine}
         surface="plain"
       />
       {children}

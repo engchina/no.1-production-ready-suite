@@ -84,19 +84,19 @@ describe("useChatProgressTracker", () => {
       render({ ...base, receivedAt: Date.now() });
     }
     expect(refresh).not.toHaveBeenCalled();
-    expect(q("progress-reconnecting")).toBeNull();
+    expect(q("progress-running")?.textContent ?? "").not.toContain("接続を確認しています");
 
     await advance(10_000);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(refresh.mock.calls[0]![0]).toBeInstanceOf(AbortSignal);
     expect(latest.reconnecting).toBe(true);
-    expect(q("progress-reconnecting")?.textContent).toBe("接続を確認しています。");
+    expect(q("progress-running")?.textContent).toContain("・接続を確認しています");
     expect(q("progress-current")?.getAttribute("data-reconnecting")).toBe("true");
 
     await advance(10);
     render({ ...base, receivedAt: Date.now() });
     expect(latest.reconnecting).toBe(false);
-    expect(q("progress-reconnecting")).toBeNull();
+    expect(q("progress-running")?.textContent ?? "").not.toContain("接続を確認しています");
   });
 
   it("取り直しが失敗し続けても、backoff して終端まで続ける", async () => {

@@ -4,7 +4,7 @@ version: 1.4.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # デザインシステム / UI の規則
@@ -81,8 +81,10 @@ updated: 2026-12-24
 3 製品で NL2SQL の基準にそろえ、新しい一覧は NL2SQL の同種の画面を見本にする。部品と定数は components-reference.md「読み込み中と一覧の表示密度」、一覧の型と例外は `page-archetypes.md`「一覧の型と、基準から外す例外」。
 
 - **読み込み中**: 領域の先頭に `TimedLoadingState`（または `ProcessingIndicator`）で「〜を読み込んでいます」と経過時間を 1 か所だけ出し、領域は内容の形の `Skeleton` で覆う。文字だけの「読み込み中…」・空白・画面全体のスピナーは使わない。再読み込みは前の内容を出したまま（Skeleton で覆わない）、ボタンの `loading` で示す（`messaging.md` §3.6）。取り直しの行は最初の読み込みと同じ領域の先頭に出し、300ms 待ってから出す。前の案内の枠・空の状態と入れ替えて出すときは待たせない（`messaging.md` §3.4.3。#7059）。前の条件の内容は薄くする（components-reference「読み込み中」）。
-  - **見た目（#4649）**: 見本は NL2SQL のテーブルの管理の詳細の DDL タブ。灰色の枠（`bg-surface-sunken`）・左に処理の名前・右に経過時間（取り消せるときだけ「キャンセル」）・下に内容と同じ形と高さの `Skeleton`。`TimedLoadingState` は常に枠を持ち（枠を外す指定は無い）、単独の `ProcessingIndicator`（操作の進行を含む）も既定で枠を持つ。すでに灰色の枠を持つ部品の中に入れるときだけ `surface="plain"`。
-  - **大きさ**: 置き換える内容の領域と同じ幅（全幅）にし、ツールバーの欄・狭い列・`w-fit` の箱に入れない。チャットのツールバーの選択欄の読み込みは、`FieldSkeleton`（`fieldLabel={false}` と `size="sm"`）だけを置き、経過時間は会話の領域の先頭に 1 つ。折り返しは置かれた領域の幅（container query）で決まり、375px・狭い列で経過時間が処理の名前の下へ回る。
+  - **見た目（#4649）**: 見本は NL2SQL のテーブルの管理の詳細の DDL タブ。灰色の枠（`bg-surface-sunken`）・左に処理の名前・右に経過時間（取り消せるときだけ「キャンセル」）・下に内容と同じ形と高さの `Skeleton`（内容が出る場所だけ）。`TimedLoadingState` は常に枠を持ち（枠を外す指定は無い）、単独の `ProcessingIndicator`（操作の進行を含む）も既定で枠を持つ。すでに灰色の枠を持つ部品の中に入れるときだけ `surface="plain"`。
+  - **大きさ**: 置き換える内容の領域と同じ幅（全幅）にし、ツールバーの欄・狭い列・`w-fit` の箱に入れない。チャットのツールバーの選択欄の読み込みは、`FieldSkeleton`（`fieldLabel={false}` と `size="sm"`）だけを置き、経過時間は会話の領域の先頭に 1 つ。**処理の名前と経過時間は 1 行に並べる**（#7341）。置かれた領域が狭いとき（container query。375px・狭い列）は「経過時間」の文字を省いて時計の印と時間だけにし、長い名前は切らずに折り返す。
+  - **読み込み後に何も出ない場所に `Skeleton` を置かない**（#7341）。届いた内容が見出しのバッジ・別の欄にだけ出る読み込みは、`TimedLoadingState` に子を渡さず 1 行だけにする。`Skeleton` は、いつもの読み込み後の内容の高さに合わせる（大きめの `FormSkeleton`・`h-24` を目安で置かない）。
+  - **時間がかかっていることの案内を出さない**（[D-7341](../decisions/D-7341-no-slow-notice.md)）。経過時間だけで伝える。
   - **1 つの領域に 1 つ**: 同時・順に読み込む複数の要求は 1 つの表示（読み込み中の状態を合わせる）にし、ほかは `Skeleton` だけ。フィールド単位の読み込みは `FieldSkeleton` で場所を確保し、経過時間を足さない。読み込み中に「まだありません」の空の表示を出さない。
   - **すぐ終わる送信（#5495）**: ログイン・パスワード変更のように通常 1 秒ほどで終わるフォームの送信は、ボタンの `loading` だけにし、`ProcessingIndicator` と経過時間を足さない。
   - **検査**: `packages/ui` の外で `<Spinner>` を直接置くことを lint が止める（項目の状態の印だけ理由を添えて除外）。e2e は `platform/packages/ui/e2e/loading-checks.ts` の `findLoadingStandardViolations`（灰色の枠・経過時間・全幅・あふれ・Skeleton・数）で desktop と 375px を確かめる。

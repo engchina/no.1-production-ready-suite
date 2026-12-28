@@ -328,7 +328,7 @@ import { Wrench } from "lucide-react";
 - **`summary` は開閉で文言を変えない。** 見出しは開閉にかかわらず同じ固定の名詞（「文書構造グラフ」）にし、「〜を表示」/「〜を隠す」と切り替えません。開閉の状態は `DisclosureChevron` が示し、読み上げも `<details>` の展開 / 折りたたみが伝えます。現在値・補足は `description`、件数・状態のバッジは `meta` に置きます。adherence の lint が `Disclosure` の `summary={… ? … : …}` を検出します（#5480）。
 - **フォームの区画・図などの開閉に `plain` を使わない。** 入力欄や図を畳む区画は既定の `card` にし、カードの中では `surface="sunken"` にします。`variant="plain" size="sm"` は回答の根拠・表のセル・結果の中の「詳細」など、文の流れの中の小さな補足だけに使います。区切り線（`border-t`）を手書きして plain の見出しを区画に見せません（#5480）。
 - **表・一覧を状態色（`tone`）の面に置かない。** 状態色の区画は警告の文の一覧・危険な操作（「構成を解除」など）だけに使います。失敗を含む表・一覧は中立の面（カードの中は `surface="sunken"`）に置き、失敗は行の状態の表示と理由・既定で開くこと（`key` と `defaultOpen`）・再試行の領域で示します（#5480）。
-- **`summaryFooter` は処理の経過の案内だけに使う。** `ChatProgress` の遅延・再接続の案内（#2426）のための行で、製品では使いません。閉じたまま見せたい現在値（「未設定」・選んだ分類）は `description` に置きます。adherence の lint が製品の `summaryFooter` を検出します（#5480）。
+- 閉じたまま見せたい現在値（「未設定」・選んだ分類）は `description` に置きます（#5480）。見出しの下に別の行を足す `summaryFooter` は #7341 で削除しました。
 - **製品で `<details>` を手書きしない。** adherence の lint が JSX の `<details>` を検出します（#397）。`Disclosure` で表せない所（見出しを表の列にそろえる「展開できる表の行」、工程名と状態を 1 行に並べる工程表の行）だけ、理由を添えて局所的に除外し、状態は `DisclosureChevron` で示します。
 - **button + region の開閉**（見出しの外に置くボタン・一覧の行の開閉・「全文表示」など）は `Disclosure` を使わず、`Button`（または `button`）に `aria-expanded`（と `aria-controls`）を付け、**`DisclosureChevron expanded={open}` を必ず置きます**。「＋ / −」の文字や、向きの変わらない `icon={ChevronDown}` で開閉を示さない。
 - メニューを開くボタン（「その他の操作」）の Chevron も同じ `DisclosureChevron` です（閉 = 右向き / 開 = 下向き）。

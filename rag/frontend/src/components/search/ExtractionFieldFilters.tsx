@@ -4,7 +4,6 @@ import {
   Button,
   FieldError,
   FormGrid,
-  ListSkeleton,
   SearchableSelectField,
   SelectField,
   type SelectFieldOption,
@@ -49,13 +48,12 @@ export function ExtractionFieldFilters({
 }) {
   if (fieldsState.status === "pending") {
     return (
+      // 開いた直後に出るのは「条件を追加」のボタン 1 つ（1 行の高さ）なので、Skeleton を置かない（#7341）。
       <TimedLoadingState
         label={t("search.filters.fields.loading")}
         operationKey="search-extraction-fields"
         testId="search-extraction-fields-loading"
-      >
-        <ListSkeleton rows={2} rowClassName="h-9" />
-      </TimedLoadingState>
+      />
     );
   }
   if (fieldsState.status === "error") {

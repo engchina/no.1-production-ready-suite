@@ -43,7 +43,6 @@ export function DbProfileListSyncProcessing({
       // 押したボタンが送信中（loading）の間は回さず、job の間はこの表示が 1 つだけ回す（messaging §3.7、#821）。
       activityIcon={sync.noticeStarting || sync.externalStarting ? "none" : "spinner"}
       announceActivity={false}
-      announceSlow={false}
     />
   );
 }
