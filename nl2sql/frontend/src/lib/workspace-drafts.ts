@@ -10,10 +10,9 @@ export interface DraftStorage {
   removeItem(key: string): void;
 }
 export function clearWorkspaceDrafts(storage: DraftStorage): void {
-  for (let index = storage.length - 1; index >= 0; index -= 1) {
-    const key = storage.key(index);
-    if (key?.startsWith(WORKSPACE_DRAFT_PREFIX)) storage.removeItem(key);
-  }
+  // 先に key を集める。ブラウザーは消した後に key の順を変えることがあり、消しながら数えると残る（#7352）。
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+  for (const key of keys) if (key?.startsWith(WORKSPACE_DRAFT_PREFIX)) storage.removeItem(key);
 }
 export function bindWorkspaceOwner(storage: DraftStorage, owner: string): void {
   if (storage.getItem(OWNER_KEY) !== owner) clearWorkspaceDrafts(storage);
