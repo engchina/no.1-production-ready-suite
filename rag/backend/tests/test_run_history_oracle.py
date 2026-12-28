@@ -9,7 +9,11 @@ from uuid import uuid4
 
 import pytest
 from pr_system_settings.auth.visibility import RunExecutorFilter
-from pr_system_settings.run_history.records import RUN_HISTORY_DDL
+from pr_system_settings.run_history.records import (
+    RUN_HISTORY_DDL,
+    RUN_HISTORY_MERGE_SQL,
+    RUN_HISTORY_TABLE,
+)
 
 from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute
 from app.clients.oracle_run_history import RunHistoryStore
@@ -502,7 +506,7 @@ async def test_searches_are_written_to_the_shared_list_on_real_oracle(
     async def execute(*statements: str) -> None:
         def operation(connection: OracleConnectionProtocol) -> None:
             for statement in statements:
-                module._execute(connection, statement, {})
+                _execute(connection, statement, {})
 
         await oracle._run_transaction(operation)
 
@@ -535,7 +539,7 @@ async def test_searches_are_written_to_the_shared_list_on_real_oracle(
         monkeypatch.setattr(
             module,
             "RUN_HISTORY_MERGE_SQL",
-            module.RUN_HISTORY_MERGE_SQL.replace(module.SHARED_RUN_HISTORY_TABLE, table),
+            RUN_HISTORY_MERGE_SQL.replace(RUN_HISTORY_TABLE, table),
         )
         monkeypatch.setattr(module, "SHARED_RUN_HISTORY_TABLE", table)
         await save("search")
