@@ -201,13 +201,13 @@ for (const viewport of VIEWPORTS) {
       const pager = page.getByTestId("run-history-pagination");
       await expect(pager).toContainText("1–100 / 203 件");
       // 実行履歴は共通の RunHistoryTable（スクロールの領域の名前は表と同じ。#1955）。
-      await expectScrollsInsideTable(page, "実行履歴", viewport.visibleRows);
+      await expectScrollsInsideTable(page, "実行履歴", viewport.name === "mobile" ? viewport.visibleRows : 10);
       await pager.getByRole("button", { name: "次へ" }).click();
       await expect(pager).toContainText("101–200 / 203 件");
 
       // 5 秒ごとの再取得と同じく、一覧を取り直す（行も増える）。
       seedRuns(mockApi, 1);
-      const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/runs");
+      const refetched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/run-history");
       await page.getByRole("button", { name: "最新情報を取得" }).click();
       await refetched;
       await expect(pager).toContainText("101–200 / 204 件");

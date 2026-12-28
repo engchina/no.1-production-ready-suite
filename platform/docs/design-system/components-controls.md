@@ -194,7 +194,7 @@ import { InfoTip, SelectField } from "@production-ready/ui";
 // 選択欄にも同じ説明を結び付ける（選んだ値ごとに説明が変わるとき）
 const descriptionId = useId();
 <InfoTip label={t("chat.engine.infoLabel")} content={engineOption.description} contentId={descriptionId} />
-<SelectField id="sql-chat-engine" label={t("chat.engine")} labelHidden describedBy={descriptionId} … />
+<SelectField id="sql-engine" label={t("chat.engine")} labelHidden describedBy={descriptionId} … />
 ```
 
 ### InfoTip の props
@@ -223,7 +223,7 @@ export interface InfoTipProps
 | ボタンの `data-state` は `open` / `closed`（見た目のホバーの色に使う）。`aria-expanded` は付けない | 説明は `aria-describedby` で閉じていても読めるので、開閉は目で見るためのもの |
 
 - E2E: 閉じている間は `toBeHidden()`、説明は `toHaveAccessibleDescription`、開いた吹き出しは `contentTestId`。タッチ端末の project ではホバーの代わりに `tap()`（ホバー・フォーカスでは開かない）。info アイコンの名前は「<ラベル>の説明」なので、同じ行のボタンは `exact: true` で引く。
-- 単体テストは `packages/ui/tests/info-tip.test.tsx`（`press` / `dismiss`・タッチ端末・Escape・外側・読み上げの結び付け）。実ブラウザは RAG `e2e/search-answers.spec.ts`・NL2SQL `tests/e2e/sql-chat.spec.ts` / `nl2sql-ontology.spec.ts`・Agent `e2e/agent-versions.spec.ts` / `run-stream-auth.spec.ts`（desktop / 375px のタップ・キーボード・Escape）。
+- 単体テストは `packages/ui/tests/info-tip.test.tsx`（`press` / `dismiss`・タッチ端末・Escape・外側・読み上げの結び付け）。実ブラウザは RAG `e2e/search-answers.spec.ts`・NL2SQL `tests/e2e/nl2sql-ontology.spec.ts`・Agent `e2e/agent-versions.spec.ts` / `run-stream-auth.spec.ts`（desktop / 375px のタップ・キーボード・Escape）。
 
 ---
 
@@ -429,7 +429,7 @@ export function isRepeatedActivationKey(event: { key: string; repeat?: boolean }
 | 停止は赤塗り・赤文字にしない | 取り消せる停止で、途中までの内容は残る（buttons.md §3） |
 
 - 単体テストは `packages/ui/tests/run-stop-button.test.tsx`（判定・要素が替わらない・`aria-disabled`・ダブルクリック・Enter の繰り返し）。
-- 実ブラウザは RAG `e2e/chat.spec.ts` / `e2e/search-review.spec.ts` / `e2e/knowledge-base-search-test.spec.ts` / `e2e/answer-progress.spec.ts`、Agent `e2e/chat.spec.ts`（実行中の停止 → `POST /api/runs/{id}/cancel` → 送信に戻る。desktop / 375px、ライト / ダーク）。
+- 実ブラウザは RAG `e2e/search-review.spec.ts` / `e2e/knowledge-base-search-test.spec.ts` / `e2e/answer-progress.spec.ts`、Agent `e2e/chat.spec.ts`（実行中の停止 → `POST /api/runs/{id}/cancel` → 送信に戻る。desktop / 375px、ライト / ダーク）。
 - 製品の置き換え: RAG の `components/RunStopButton.tsx` と `lib/run-stop.ts` は削除した。Agent のチャットの送信（`loading` / `disabled` の `Button`）を置き換えた。
 
 ---

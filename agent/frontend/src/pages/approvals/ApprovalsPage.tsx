@@ -60,7 +60,7 @@ import {
 } from "@production-ready/system-settings/agent-chat";
 import { actorDisplayName } from "@/pages/shared/user-names";
 import { useAuth } from "@/components/security/AuthProvider";
-import { useViewSwitchFocus } from "@/pages/shared/view-switch-focus";
+import { useViewSwitchFocus } from "@production-ready/system-settings/agent-chat";
 
 /** 承認の操作に要る事実（一覧の行の要約と、詳細の承認のどちらからでも作る。#1897）。 */
 type ApprovalTarget = { id: string; toolName: string; status: ApprovalRequest["status"]; goal: string };

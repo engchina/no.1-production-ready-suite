@@ -4,21 +4,19 @@ status: approved
 decided: 2026-12-27
 issue: 7303
 guards:
-  - rag/backend/tests/test_chat_visibility.py
   - nl2sql/backend/tests/test_nl2sql_ai_use_visibility.py
   - agent/backend/tests/test_admin_operates_others.py
   - platform/packages/system_settings_backend/tests/test_chat_sharing.py
   - platform/packages/system_settings_backend/tests/test_chat_sharing_masking.py
-  - rag/backend/tests/test_shared_chats.py
-  - nl2sql/backend/tests/test_shared_chats.py
   - agent/backend/tests/test_shared_chats.py
   - agent/backend/tests/test_chat_sharing_oracle_live.py
-  - rag/backend/tests/test_deleted_conversations_oracle.py
 ---
 
 # D-7303 「AI 活用」のデータは本人と system_admin が見て、会話だけは選んだ人に見せられる
 
 > チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。「チャットの共有」の権限は 3 製品で 1 つにする（#7350）。
+>
+> RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）で保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
 
 [D-3244](./D-3244-system-admin-view-and-operate-only.md) を置き換える。変えたのは、会話の持ち主が選んだ人にだけ閲覧専用で見せられる点だけで、「見え方の基本」は D-3244 の規則をそのまま引き継ぐ。
 
@@ -67,4 +65,5 @@ guards:
 ## 守るテスト
 
 - 先頭の `guards`
-- 画面: 3 製品の `chat-branches.spec.ts`（NL2SQL は `sql-chat-branches.spec.ts`）の「#7303」、`platform/packages/system-settings/tests/chat-sharing.test.tsx`
+- 画面: `agent/frontend/e2e/chat-branches.spec.ts` の「#7303」、`platform/packages/system-settings/tests/chat-sharing.test.tsx`
+- RAG と NL2SQL の前のチャットのテストは、#7354 で画面と API を消したので外した。

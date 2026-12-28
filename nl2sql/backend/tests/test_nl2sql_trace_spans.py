@@ -161,7 +161,7 @@ def test_job_from_the_mcp_call_runs_under_the_server_span(
     # ジョブの処理の経過はジョブの span だけ（同じ trace の server の span は入れない）。
     progress = service.get_job_trace(job_id, actor_user_uuid="user-1")
     assert progress is not None
-    names = {event.name for event in progress.trace.events if event.type == "step"}
+    names = {event.name for event in progress.events if event.type == "step"}
     assert "mcp.server" not in names and "nl2sql.execute" in names
     # 工程の span は NL2SQL の画面と同じ工程の名前（名詞）を `display_name` に持つ（#3272。別の
     # 製品の画面〔Agent の実行の詳細〕が出す）。工程でない span には付けない。

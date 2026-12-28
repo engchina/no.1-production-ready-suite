@@ -300,9 +300,6 @@ for (const viewport of [
 test("RAG 検索は文書の分類と基準日を filters に入れて送る", async ({ page }) => {
   let searchBody = null as Record<string, unknown> | null;
   await mockDocumentDetail(page);
-  await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) =>
-    fulfillDocumentInspection(route, { json: { data: { suggestions: [] }, error_messages: [], warning_messages: [] } })
-  );
   await page.route("**/api/search/stream", async (route) => {
     searchBody = route.request().postDataJSON() as Record<string, unknown>;
     await fulfillDocumentInspection(route, {

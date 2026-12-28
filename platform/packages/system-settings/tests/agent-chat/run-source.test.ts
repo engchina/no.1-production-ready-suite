@@ -15,6 +15,6 @@ describe("Run のきっかけ", () => {
     expect(runSourceLabelOf({ source: "mcp", api_key_name: "会社の PC" })).toBe("MCP（会社の PC）");
     expect(runSourceLabelOf({ source: "mcp" })).toBe("MCP");
     expect(runSourceLabel("automation")).toBe("自動実行");
-    expect(runSourceLabel("unknown")).toBe("画面");
+    expect(runSourceLabel("unknown")).toBe("チャット");
   });
 });

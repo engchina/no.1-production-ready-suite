@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures/test";
-import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { mockDatabaseReady, mockLocalAuth, openSearchAnswer } from "./_helpers";
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
 
 // #5435: 根拠を開いた直後（本文がまだ無い）の読み込み中の表示は、本文の領域を 1 つの灰色の枠で埋め、処理名と経過時間の
@@ -13,21 +13,13 @@ test("根拠の最初の読み込みは本文の領域の中に 1 行で出し�
   await mockDatabaseReady(page); await mockLocalAuth(page);
   const name = "synthetic.txt";
   const cited = { document_id: "doc-text", chunk_id: "chunk-text", file_name: name, text: "合成の本文です。", score: 1, metadata: { recipe_id: "r1", chunk_set_id: "cs1", element_ids: ["a"], context_role: "evidence", answer_citation_lines: [1], answer_citation_candidate_lines: [], answer_citation_provenance: "child" } };
-  await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: { data: { items: [PROFILE], total: 1, limit: 50, offset: 0, has_next: false }, error_messages: [], warning_messages: [] } }));
-  await page.route("**/api/chat/conversations**", (route) => {
-    const detail = { id: "c-text", search_answer_profile_id: PROFILE.id, title: "合成", status: "ACTIVE", owned: true, message_count: 2, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", messages: [
-      { message_id: "u", conversation_id: "c-text", role: "USER", content: "合成の質問です。", status: "COMPLETE", created_at: "2026-11-01T00:00:00Z", citations: [], guardrail_warnings: [] },
-      { message_id: "a", reply_to_message_id: "u", model: "synthetic-model", conversation_id: "c-text", role: "ASSISTANT", content: `資料により確認できた事項\n・合成の本文です。\n根拠：${name}`, status: "COMPLETE", created_at: "2026-11-01T00:00:01Z", citations: [cited], guardrail_warnings: [] },
-    ] };
-    return route.fulfill({ json: { data: new URL(route.request().url()).pathname.endsWith("/c-text") ? detail : { items: [{ ...detail, messages: undefined }], total: 1, offset: 0, limit: 25, has_next: false }, error_messages: [], warning_messages: [] } });
-  });
   let release!: () => void;
   await page.route("**/api/documents/doc-text/reader?**", async (route) => {
     await new Promise<void>((resolve) => { release = resolve; });
     await route.fulfill({ json: { data: WINDOW, error_messages: [], warning_messages: [] } });
   });
-  await page.goto(`/previous-chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
-  await page.getByTestId("chat-answer-body").getByRole("button").filter({ hasText: name }).first().click();
+  const answer = await openSearchAnswer(page, { profile: PROFILE, answer: `資料により確認できた事項\n・合成の本文です。\n根拠：${name}`, citations: [cited] });
+  await answer.getByRole("button").filter({ hasText: name }).first().click();
   const content = page.getByTestId("evidence-reader-content");
   const loading = page.getByTestId("evidence-reader-loading");
   await expect(loading).toBeVisible();

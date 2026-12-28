@@ -13,7 +13,7 @@ import { normalizeHistoryOffset, type Nl2SqlConversationItem } from "./component
 import type { ChatHistoryOffsetPage } from "./types";
 
 /**
- * 会話の履歴の 1 ページと検索（「チャット」と「DB 管理チャット」で同じ。#1265・#1891・#7301）。ページの位置と検索語は
+ * 会話の履歴の 1 ページと検索（#1265・#1891・#7301）。ページの位置と検索語は
  * 作業状態に残す（再読込・画面の移動で同じ一覧に戻る）。検索は本人の会話を期間の外まで探し、語は URL に書かず本文で送る。
  */
 export function useChatHistoryPage<T extends Nl2SqlConversationItem>({

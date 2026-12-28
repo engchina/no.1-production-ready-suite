@@ -1,4 +1,4 @@
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatHistoryMatch, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
+import type { ChatHistoryMatch, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
 
 import type { OntologyGraph } from "./ontology/types";
 
@@ -171,13 +171,13 @@ export interface Nl2SqlProfile {
   safety_policy: string;
   few_shot_examples: Array<Record<string, string>>;
   select_ai_config: ProfileSelectAiConfig;
-  /** 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択と、方式を指定しないジョブ（Agent の MCP）が使う。 */
+  /** 既定の生成方式（#1524）。SQL 生成の初期の選択と、方式を指定しないジョブ（Agent の MCP）が使う。 */
   default_engine?: Nl2SqlEngine;
   /** 保存（Oracle 反映）のたびに Select AI Agent アセットも再構築するか（#1690）。 */
   rebuild_agent_assets_on_save?: boolean;
   /**
    * 回答前の確認（#1839）の方針。`confirm` は曖昧な質問を確認してから SQL を生成し、`assume` は確認せずに
-   * 前提を示して生成する（チャットと Agent の MCP。SQL 生成の画面の「回答前の確認」のボタンは変えない）。
+   * 前提を示して生成する（Agent のチャットと MCP。SQL 生成の画面の「回答前の確認」のボタンは変えない）。
    */
   clarification_policy?: ClarificationPolicy;
   /** 確認の上限（往復。最初の確認を 1 回目に数える）。1〜6 回（#6455）。 */
@@ -218,9 +218,9 @@ export interface ProfileUsageContext {
   description: string;
   allowed_tables: string[];
   allowed_views: string[];
-  /** 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択。 */
+  /** 既定の生成方式（#1524）。SQL 生成の初期の選択。 */
   default_engine?: Nl2SqlEngine;
-  /** 回答前の確認の方針（#1839）。`assume` ならチャットは確認事項を聞かずに作る。 */
+  /** 回答前の確認の方針（#1839）。`assume` なら Agent のチャットと MCP は確認事項を聞かずに作る。 */
   clarification_policy?: ClarificationPolicy;
   archived: boolean;
   object_scope_version: number;
@@ -692,30 +692,13 @@ export interface JobData {
   /** 書けなかった span の数（1 以上なら「一部の処理だけを記録しています」）。 */
   trace_dropped_spans?: number;
   job_id: string;
-  /** チャットの質問に添付したファイル（#2517）。 */
-  attachments?: ChatAttachmentApiReference[];
-  /** 同じ所から分かれた、チャットの前と後の質問（分岐が無ければ null / 未指定。#7236）。 */
-  previous_branch_id?: string | null;
-  next_branch_id?: string | null;
-  /** 添付を使わなかった・一部だけ使ったことの知らせ（#7123）。 */
-  attachment_notices?: ChatAttachmentApiNotice[];
   question?: string;
-  /** 回答前の確認で確かめた質問の文（反映したジョブだけ。チャットの回答に出す。#1442）。 */
+  /** 回答前の確認で確かめた質問の文（反映したジョブだけ。#1442）。 */
   requirement_question?: string;
-  /** 回答前の確認で利用者が答えた内容（反映したジョブの、答えた・直した項目。#1839）。 */
-  requirement_answers?: { prompt: string; answer: string }[];
-  /** 回答前の確認を「確認せずに SQL を生成」で飛ばしたチャットのターン（#1839）。 */
-  requirement_skipped?: boolean;
   profile_id?: string;
-  conversation_id?: string;
-  previous_job_id?: string | null;
-  /** 生成と安全検査だけで実行しない（実行の権限が無い利用者のチャット・#1176 より前のチャット）。 */
-  generation_only?: boolean;
-  /** チャット（会話）のターンか（#1176）。 */
-  chat?: boolean;
-  /** 生成方法（#1145。チャットの段階の補足に出す）。 */
+  /** 生成方法（#1145）。 */
   engine?: Nl2SqlEngine;
-  /** 利用者がチャットで選んだモデル（#7234）。 */
+  /** 利用者が Agent のチャットで選んだモデル（#7234）。 */
   model_id?: string | null;
   status: JobStatus;
   created_at: string;
@@ -733,63 +716,14 @@ export interface JobData {
   steps: JobStepData[];
   /**
    * 実行の回数（worker が claim するたびに増える。0 は未着手）。lease の切れたジョブを別の実行が引き継ぐと
-   * 段階は初めからになる（#1358。チャットの段階はイベントの試行で作り直す）。
+   * 段階は初めからになる（#1358）。
    */
   attempt?: number;
-  /** チャットのターンの SQL を最後に実行したときの要約（行は保存しない。#1154）。 */
-  last_execution?: SqlChatExecutionSummary | null;
-  /**
-   * 会話の持ち主以外（system_admin）が送ったターンの送り手の表示名（#1928）。持ち主が送ったターンは
-   * null（または無し）、表示名を引けない利用者（削除済みなど）は空。
-   */
-  sender_display_name?: string | null;
-}
-
-/** チャットのターンの SQL を最後に実行したときの要約（#1154）。 */
-export interface SqlChatExecutionSummary {
-  status: "done" | "error";
-  executed_at: string;
-  elapsed_ms: number;
-  row_count: number;
-  column_count: number;
-  has_more: boolean;
-  error_code?: string | null;
-  history_id: string;
-  /**
-   * ジョブの中で実行したとき（#1176）、結果の行を受け取れる期限（ISO 8601）。行は会話に残さず、
-   * 画面が `POST /api/nl2sql/jobs/{job_id}/execution-result` で 1 回だけ受け取る。
-   */
-  result_expires_at?: string | null;
-}
-
-/**
- * `POST /api/nl2sql/jobs/{job_id}/execute`（#1154）と
- * `POST /api/nl2sql/jobs/{job_id}/execution-result`（#1176）の応答。
- */
-export interface SqlChatExecuteData {
-  job_id: string;
-  status: "done" | "error";
-  executed_at: string;
-  elapsed_ms: number;
-  executable_sql: string;
-  results: QueryResults;
-  /** 1 回の実行で取得する行数の上限（設定値）。 */
-  row_limit: number;
-  /** セルの文字数の上限（設定値）。 */
-  max_cell_chars: number;
-  /** 文字数の上限で文字を切ったセルがあるか。 */
-  cells_truncated: boolean;
-  error_message?: string | null;
-  error_code?: string | null;
-  error_detail?: string | null;
-  history_id: string;
 }
 
 export interface HistoryItem {
   /** 実行したジョブと処理の経過の trace id（#3226 の案 A。処理の経過は `GET /api/nl2sql/history/{id}/trace`）。 */
   job_id?: string;
-  /** もう一度実行した行の、チャットの往復（処理の経過は持たないので `job_id` は空。#7236）。 */
-  chat_job_id?: string;
   trace_id?: string;
   trace_dropped_spans?: number;
   generation_only?: boolean;
@@ -827,23 +761,20 @@ export interface HistoryItem {
   executed_by_me?: boolean;
   /** 実行した人の表示名（見る人を問わず入る。引けなければ空。#1954）。 */
   executor_display_name?: string;
-  /** チャットの往復の会話の持ち主の表示名と、見ている利用者が持ち主か（会話の無い実行は null。#1954）。 */
-  conversation_owner_display_name?: string | null;
-  owned_by_me?: boolean | null;
   /** 実行のきっかけ（画面は空、MCP の入口は `mcp`、Agent の品質評価の Run は `evaluation`。#1986）。 */
   run_source?: "" | "mcp" | "evaluation";
   /** MCP の呼び出し元（外部の MCP クライアントの API キーの名前・Agent の Run の ID。#1986）。 */
   api_key_name?: string;
   agent_run_id?: string;
-  /** 種類（チャットの往復 / SQL 生成 / MCP / 品質評価。きっかけと会話の持ち主で backend が決める。#1955・#1986）。 */
-  kind?: "chat" | "query" | "mcp" | "evaluation" | null;
-  /** チャットの往復の会話の ID（実行の詳細の「会話を開く」に使う。チャットでない実行は意味を持たない。#2343）。 */
-  session_id?: string;
+  /** 種類（SQL 生成 / MCP / 品質評価。きっかけで backend が決める。#1955・#1986）。 */
+  kind?: "query" | "mcp" | "evaluation" | null;
   /**
    * SQL を実行せずに終わった行の理由。空・無しは SQL を実行した行。停止（#3348）と、MCP の SQL の生成前の確認で
    * SQL を作らずに終えた行（確認待ち・回答不可。#6030）は SQL・実行結果・評価を持たない。
    */
   run_status?: "" | "cancelled" | "needs_clarification" | "unanswerable";
+  /** SQL を作ったが、実行に失敗した（#7353）。 */
+  execution_failed?: boolean;
   /** 取り消した人と入口（停止の行だけ。backend の `HistoryCancellation`。#3348）。 */
   cancellation?: HistoryCancellation | null;
   /**
@@ -1448,7 +1379,7 @@ export interface DbAdminChatExecuteData {
 }
 
 /**
- * ターンの 1 文の最後の実行の要約（#2319・#2333）。結果の行はチャットと同じく保存しない
+ * ターンの 1 文の最後の実行の要約（#2319・#2333）。結果の行は保存しない
  * （`result.select_result` は空。行数・列数・打ち切りだけ）。確認語は保存しない。
  */
 export interface DbAdminChatStatementLastExecution {
@@ -1509,7 +1440,7 @@ export interface DbAdminChatTurn {
   trace_dropped_spans?: number;
 }
 
-/** DB 管理チャットの会話（#2319。チャットの会話と同じ見え方の項目）。 */
+/** DB 管理チャットの会話（#2319）。 */
 export interface DbAdminChatConversation {
   id: string;
   title: string;

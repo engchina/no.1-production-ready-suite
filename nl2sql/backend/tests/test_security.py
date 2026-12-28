@@ -2367,37 +2367,21 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     """
 
     mounted = _mounted_api_operations()
-    # SQL チャットの一覧・会話取得も、生成権限で保護する（#871）。チャットのターンの SQL の実行
-    # （#1154）と、ジョブの中で実行した結果の受け取り（#1176）は実行の権限で保護する。ジョブの
-    # 処理の段階のイベント（polling・SSE。#1359）はジョブの取得と同じ権限。生成の方式の選択肢
-    # （#1524）は業務プロファイルの管理と SQL の生成の権限。業務プロファイルの保存（Oracle 反映）の
-    # 事前条件の Select AI の Credential の状態（#1683 / #1688）は、Credential が前提の操作の
-    # いずれかの権限で読める。会話の名前の変更・削除（#1817）は生成の権限で本人の会話だけ。
-    # 実行履歴の 1 行（全幅の詳細。#1955）は一覧と同じ権限。DB 管理チャット（#2264）の生成・実行・
-    # 失敗の分析と会話の履歴（#2319）は menu.db_admin_chat だけ。回答の注意書きの取得・保存
-    # （#2405）は menu.settings_answer_notice。チャットの添付（#2517）は生成の権限、使うかの設定は
-    # menu.settings_chat_attachments。軌跡の本文記録は menu.settings_trace_recording。安全チェック
-    # （#5063）は menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
+    # ジョブの処理の経過（#1359）はジョブの取得と同じ権限。生成の方式の選択肢（#1524）は
+    # 業務プロファイルの管理と SQL の生成の権限。業務プロファイルの保存（Oracle 反映）の事前条件の
+    # Select AI の Credential の状態（#1683 / #1688）は、Credential が前提の操作のいずれかの権限で
+    # 読める。実行履歴の 1 行（全幅の詳細。#1955）は一覧と同じ権限。DB 管理チャット（#2264）の生成・
+    # 実行・失敗の分析と会話の履歴（#2319）・検索（#7301）・ダウンロード（#7302）は
+    # menu.db_admin_chat だけ。回答の注意書きの取得・保存（#2405）は menu.settings_answer_notice。
+    # 軌跡の本文記録は menu.settings_trace_recording。安全チェック（#5063）は
+    # menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
     # menu.settings_database。信頼する CA 証明書（#6469）は menu.settings_appearance（API は
-    # system_admin だけ）。添付のプレビューと、回答前の確認の処理の経過（#7123）は生成の権限。
-    # 監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録はログインだけ。
-    # チャットで選べるモデル（#7234）と、会話で表示する分岐の選択（#7236）は生成の権限。モデルを
-    # 使っている所の一覧と切り替え（#7235）は menu.settings_model。質問テンプレート（#7273）は
-    # menu.question_templates（共通の変更は router が管理の権限を確かめる）。会話の検索（#7301）は、
-    # それぞれの会話の一覧と同じ権限で本人の会話だけ。会話と回答のダウンロード（#7302）は、その
-    # チャットを使う権限。
-    assert len(mounted) == 331
-    assert len(ROUTE_PERMISSIONS) == 318
-    assert ROUTE_PERMISSIONS[("GET", "/chat-models")] == frozenset({QUERY_GENERATE_PERMISSION})
-    for path in (
-        "/chat-attachments/{attachment_id}/preview",
-        "/chat-attachments/{attachment_id}/image",
-        "/chat-attachments/{attachment_id}/pages/{page_number}",
-        "/chat-attachments/{attachment_id}/rows",
-        "/chat-attachments/{attachment_id}/text",
-        "/nl2sql/query-sessions/{client_job_id}/progress",
-    ):
-        assert ROUTE_PERMISSIONS[("GET", path)] == frozenset({QUERY_GENERATE_PERMISSION})
+    # system_admin だけ）。監査ログ（#7231）の閲覧と CSV は menu.audit_logs、画面を開いた記録は
+    # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
+    # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
+    # 確かめる）。
+    assert len(mounted) == 303
+    assert len(ROUTE_PERMISSIONS) == 290
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2418,8 +2402,6 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     assert ROUTE_PERMISSIONS[("GET", "/nl2sql/engines")] == frozenset(
         {PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION}
     )
-    for path in ("/nl2sql/chats", "/nl2sql/chats/{conversation_id}"):
-        assert ROUTE_PERMISSIONS[("GET", path)] == frozenset({QUERY_GENERATE_PERMISSION})
     # 処理の経過（#3226 の案 A）は記録と同じ権限。
     for path, record in (
         ("/nl2sql/jobs/{job_id}/trace", "/nl2sql/jobs/{job_id}"),

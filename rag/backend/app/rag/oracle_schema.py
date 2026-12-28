@@ -14,6 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.clients.chat_retired_schema import (
+    RETIRE_CHAT_MIGRATION,
+    RETIRED_CHAT_TABLES,
+    RETIRED_RUN_HISTORY_INDEX_SCHEMA,
+    release_retired_chat_trace_bodies,
+    retire_chat_sql,
+)
 from app.clients.chunk_carryover_store import retired_chunk_hash_schema_sql
 from app.clients.document_category_store import oracle_document_category_schema_sql
 from app.clients.document_cleanup_store import oracle_document_cleanup_schema_sql
@@ -65,7 +72,6 @@ from app.clients.oracle import (
     oracle_chunk_embedding_schema_sql,
     oracle_chunk_scope_document_index_sql,
     oracle_chunk_set_schema_sql,
-    oracle_conversation_schema_sql,
     oracle_document_recipe_schema_sql,
     oracle_document_schema_sql,
     oracle_document_sections_schema_sql,
@@ -77,7 +83,6 @@ from app.clients.oracle import (
     oracle_ingestion_job_schema_sql,
     oracle_ingestion_segment_schema_sql,
     oracle_knowledge_base_schema_sql,
-    oracle_message_schema_sql,
     oracle_role_access_schema_sql,
     oracle_search_answer_profile_knowledge_schema_sql,
     oracle_search_answer_profile_schema_sql,
@@ -291,7 +296,7 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             table_name="rag_answer_prompts",
             sql=oracle_answer_prompt_schema_sql(),
         ),
-        # 実行履歴（チャット・RAG 検索の実行。#1890）。
+        # 実行履歴（RAG 検索・Wiki 検索・Graph 検索の実行。#1890）。
         OracleSchemaSection(
             name="run_history",
             table_name="rag_run_history",
@@ -334,16 +339,6 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             name="document_section_revisions",
             table_name="rag_document_section_revisions",
             sql=oracle_section_revision_schema_sql(),
-        ),
-        OracleSchemaSection(
-            name="conversations",
-            table_name="rag_conversations",
-            sql=oracle_conversation_schema_sql(),
-        ),
-        OracleSchemaSection(
-            name="messages",
-            table_name="rag_messages",
-            sql=oracle_message_schema_sql(),
         ),
         OracleSchemaSection(
             name="ingestion_jobs",
@@ -1692,6 +1687,26 @@ END;
             sql=feedback_agent_answer_migration_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name=RETIRE_CHAT_MIGRATION,
+            table_name="rag_conversations",
+            sql=retire_chat_sql(),
+            data_step=release_retired_chat_trace_bodies,
+            destructive_note=(
+                "RAG の前のチャットを廃止し、チャットは 3 製品で共通の「チャット」だけにしました。"
+                "RAG の前のチャットの会話と回答の表 2 つ（"
+                + "・".join(RETIRED_CHAT_TABLES)
+                + "）を行ごと削除し、その回答の記録・実行履歴・処理の経過、会話に添付したファイル、"
+                "会話の共有、「チャットの添付」の設定と権限を削除します。"
+                "共通の「チャット」へは移しません。"
+                "共通の「チャット」の会話、RAG 検索・Wiki 検索・Graph 検索・品質評価・Agent が"
+                "使った回答の記録と、フィードバック（前のチャットの回答への評価も）・"
+                "登録済み Q&A は残ります。会話を残す必要があれば、適用せずに旧版へ戻し、"
+                "旧版の画面の書き出しで保存してから更新してください。削除後は復元できません。"
+            ),
+        )
+    )
     return sections
 
 
@@ -2767,7 +2782,10 @@ def run_history_migration_sql() -> str:
     ``run_history_wiki_surface_migration_sql`` が足す）。
     """
     return _create_missing_objects_sql(
-        oracle_run_history_schema_sql(surfaces=("search", "chat")), "実行履歴"
+        oracle_run_history_schema_sql(surfaces=("search", "chat"))
+        + "\n\n"
+        + RETIRED_RUN_HISTORY_INDEX_SCHEMA,
+        "実行履歴",
     )
 
 
@@ -2775,14 +2793,9 @@ def run_history_conversation_index_migration_sql() -> str:
     """実行履歴の会話の索引（rag_run_history_conversation_idx）を無ければ作る（#1954）。
 
     会話の持ち主にも、持ち主の会話で system_admin が実行した行を見せる条件に使う。索引を足すだけで
-    データは変えない。DDL は正本（``oracle_run_history_schema_sql``）の該当の文から作る。
+    データは変えない。この索引は #7354 の migration が消す。
     """
-    statements = [
-        statement
-        for statement in split_sql_statements(oracle_run_history_schema_sql())
-        if "_conversation_idx" in statement
-    ]
-    return _create_missing_objects_sql("\n".join(f"{item};" for item in statements), "実行履歴")
+    return _create_missing_objects_sql(RETIRED_RUN_HISTORY_INDEX_SCHEMA, "実行履歴")
 
 
 def run_history_wiki_surface_migration_sql() -> str:

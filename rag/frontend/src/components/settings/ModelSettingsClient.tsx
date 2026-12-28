@@ -7,9 +7,9 @@ import { t } from "@/lib/i18n";
 import { graphPolicyKey } from "./GraphBuildSettingsClient";
 import { queryKeys } from "@/lib/queries";
 
-// 保存したら捨てる cache: チャット・RAG 検索の「回答するモデル」の候補（既定のモデルから作る。#1416）と、
+// 保存したら捨てる cache: RAG 検索の「回答するモデル」の候補（既定のモデルから作る。#1416）と、
 // 埋め込みモデルを使う Graph の構築の設定。
-const MODEL_DEPENDENT_QUERY_KEYS = [queryKeys.compareModels, queryKeys.chatModels, queryKeys.searchAnswerModels, graphPolicyKey];
+const MODEL_DEPENDENT_QUERY_KEYS = [queryKeys.searchAnswerModels, graphPolicyKey];
 
 /** モデル設定。画面の実体は platform の共有パッケージ（#103）。 */
 export function ModelSettingsClient() {

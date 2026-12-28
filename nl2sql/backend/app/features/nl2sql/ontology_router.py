@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from typing import Annotated, Any, Literal, NoReturn, cast
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from pr_backend_core import ApiResponse
@@ -34,7 +34,6 @@ from pr_system_settings.auth.visibility import (
     can_add_user_content,
     can_view_all_users_data,
 )
-from pr_system_settings.chat_attachments import ReadControl
 from pydantic import Field, ValidationError, model_validator
 
 from app.api.concurrency import run_sync_io
@@ -43,14 +42,12 @@ from app.security.permissions import PROFILE_MANAGE_PERMISSION, SQL_EXECUTE_PERM
 from app.security.request_actor import actor_scope
 from app.settings import get_settings
 
-from .chat_attachments import AttachmentContext
 from .client_disconnect import client_disconnect_probe
 from .guardrails import GuardrailBlockedError, checked_fields
 from .models import (
     CLARIFICATION_DEFAULT_MAX_ROUNDS,
     AllowedObjects,
     ExplainPlanData,
-    JobCreateRequest,
     Nl2SqlEngine,
     Nl2SqlProfile,
     PreviewData,
@@ -58,7 +55,6 @@ from .models import (
     QueryResults,
     SchemaCatalog,
     SqlRequirementSpec,
-    TraceProgressData,
 )
 from .object_identity import (
     catalog_match_key,
@@ -120,10 +116,10 @@ from .ontology_models import (
     QuerySessionStatus,
     QuestionIntentGraph,
     RequirementAnswerRecord,
-    RequirementConversationTurn,
     RequirementState,
     SqlConfirmationRequest,
     utc_now,
+    without_removed_chat_fields,
 )
 from .ontology_observability import (
     observe_stage,
@@ -160,7 +156,7 @@ from .ontology_store import (
     stable_physical_id,
 )
 from .profile_access import assert_profile_access
-from .service import OthersContentForbiddenError, nl2sql_service
+from .service import nl2sql_service
 from .sql_requirement import (
     RequirementAiUnavailableError,
     RequirementAnswerInvalidError,
@@ -175,11 +171,6 @@ from .sql_requirement import (
     unresolved_items,
 )
 from .structured_outputs import format_schema, strict_schema
-from .trace_spans import (
-    TraceSpanReadError,
-    chat_requirement_trace,
-    read_chat_requirement_trace,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -421,28 +412,6 @@ class QuerySessionApiCreate(OntologyContract):
     engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     profile_confirmation_token: str = ""
     clarification_mode: ClarificationMode = ClarificationMode.REVIEW_ONLY
-    # チャットの回答前の確認（#1442）。業務プロファイルはチャットの画面で利用者が選んでいるので、
-    # 推薦の確認（profile_confirmation_token）は求めない。`previous_job_id` は同じ会話の前の
-    # ターンで、その会話の履歴（前の質問と SQL）を要件の検査に渡す。
-    chat: bool = False
-    previous_job_id: str | None = Field(default=None, max_length=64)
-    # 会話の最初の質問をやり直すときの会話の ID（`JobCreateRequest.retry_conversation_id`）。
-    retry_conversation_id: str | None = Field(default=None, max_length=64)
-    attachment_ids: list[str] = Field(default_factory=list, max_length=50)
-    # 確認の後に作るジョブの ID（確認を飛ばしても、添付の画像を読む数の上限を質問の合計で守る）。
-    client_job_id: UUID | None = None
-
-    @model_validator(mode="after")
-    def validate_chat(self) -> QuerySessionApiCreate:
-        if self.chat and self.clarification_mode != ClarificationMode.GUIDED:
-            raise ValueError("チャットでは回答前の確認（guided）だけを使えます。")
-        if (self.previous_job_id or self.retry_conversation_id) and not self.chat:
-            raise ValueError("会話の続きはチャットの回答前の確認で指定できます。")
-        if self.attachment_ids and (
-            not self.chat or self.engine != Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-        ):
-            raise ValueError("添付ファイルは Enterprise AI のチャットで使えます。")
-        return self
 
 
 class ClarificationAnswerRequest(OntologyContract):
@@ -585,7 +554,8 @@ class QueryRuntimeContext(OntologyContract):
     profile_selection_source: str = "legacy"
     # 回答前の確認で、公開版のオントロジーの業務の概念を使うか（公開版が古ければ使わない。#1439）。
     requirement_ontology_current: bool = True
-    attachment_ids: list[str] = Field(default_factory=list)
+
+    _drop_removed = model_validator(mode="before")(without_removed_chat_fields)
 
 
 class OntologyGraphData(DisplayedGraph, OntologyContract):
@@ -2988,7 +2958,7 @@ class OntologyApiRuntime:
         `nl2sql_query` の `profile_id`。#1441）ときに、推薦の確認（確認の token）を省く。
         `input_checked` は、入口（MCP の `nl2sql_query`）が質問の安全チェックを済ませたことを示す
         （#5110。同じ質問を検査し直さない）。
-        `cancelled` は画面が待つのをやめたか（添付の読み取りと、確認の LLM の前でやめる）。"""
+        `cancelled` は画面が待つのをやめたか（確認の LLM の前でやめる）。"""
 
         # 質問は LLM に入る前に安全チェックを当てる。止めた質問は保存しない（#5063）。
         if not input_checked:
@@ -3024,12 +2994,9 @@ class OntologyApiRuntime:
                     if request.clarification_mode != ClarificationMode.GUIDED:
                         raise
                     ontology_current = False
-            # チャットは業務プロファイルを画面で選んでいる（推薦の確認は無い。#1442）。MCP の
-            # nl2sql_query も profile_id を明示する（profile_confirmed。#1441）。
+            # MCP の nl2sql_query は profile_id を明示する（profile_confirmed。#1441）。
             recommendation_id = (
-                ""
-                if profile_confirmed or request.chat
-                else self._validate_profile_confirmation(request, ontology)
+                "" if profile_confirmed else self._validate_profile_confirmation(request, ontology)
             )
             base_view = self._base_profile_view(profile, ontology)
             allowed = self.legacy_service.resolve_allowed_objects(
@@ -3142,8 +3109,6 @@ class OntologyApiRuntime:
         view: ProfileOntologyView,
         allowed: AllowedObjects,
         business_release_id: str = "",
-        conversation: list[RequirementConversationTurn] | None = None,
-        attachments: AttachmentContext | None = None,
     ) -> RequirementContext:
         try:
             # SQL の生成と同じく、業務プロファイルの範囲の Schema を読む（増分の store では表ごとの
@@ -3181,95 +3146,7 @@ class OntologyApiRuntime:
             ontology=ontology,
             view=view,
             today=self._requirement_today(),
-            conversation=[turn.model_dump(mode="json") for turn in conversation or []],
-            attachments=attachments,
             retrieve_concepts=retrieve_concepts if business_release_id else None,
-        )
-
-    def _requirement_conversation(
-        self,
-        request: QuerySessionApiCreate,
-        *,
-        actor_user_uuid: str,
-        actor_is_system_admin: bool = False,
-    ) -> list[RequirementConversationTurn]:
-        """チャットの同じ会話の前のターン（質問と SQL）を読む（#1442。結果の行は読まない）。
-
-        確認は会話の続きの一部なので、会話の持ち主だけが始められる（#3244。system_admin が他の
-        利用者の会話で始めるのは `OthersContentForbiddenError` で 403）。
-        """
-
-        if not request.chat:
-            return []
-        reader = getattr(self.legacy_service, "chat_requirement_history", None)
-        if not callable(reader):
-            return []
-        if not request.previous_job_id:
-            if not actor_user_uuid:
-                raise OntologyStateConflictError(
-                    "CHAT_ACTOR_REQUIRED", "会話には認証済みの利用者が必要です。"
-                )
-            return []
-        try:
-            turns = reader(
-                question=request.question,
-                profile_id=request.profile_id,
-                previous_job_id=request.previous_job_id,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-            )
-        except PermissionError as exc:
-            # 見えない他の利用者の会話は、存在を漏らさず 404 にする（#1889）。
-            raise OntologyNotFoundError(
-                "CHAT_CONVERSATION_NOT_FOUND", "会話が見つかりません。"
-            ) from exc
-        except ValueError as exc:
-            raise OntologyStateConflictError("CHAT_CONVERSATION_INVALID", str(exc)) from exc
-        return [
-            RequirementConversationTurn(
-                question=str(turn.get("query") or "")[:10000],
-                sql=str(turn.get("sql") or "")[:16000],
-                status=str(turn.get("status") or ""),
-            )
-            for turn in turns
-        ]
-
-    def _requirement_attachments(
-        self,
-        request: QuerySessionApiCreate,
-        *,
-        actor_user_uuid: str,
-        actor_is_system_admin: bool,
-        read_images: bool = True,
-        cancelled: Callable[[], bool] = lambda: False,
-    ) -> AttachmentContext:
-        if not request.chat or (not request.attachment_ids and not request.previous_job_id):
-            return AttachmentContext()
-        reader = getattr(self.legacy_service, "chat_requirement_attachments", None)
-        if not callable(reader):
-            if request.attachment_ids:
-                raise RequirementAiUnavailableError(
-                    "REQUIREMENT_ATTACHMENTS_UNAVAILABLE", "添付の表の構造を読み込めません。"
-                )
-            return AttachmentContext()
-        return cast(
-            AttachmentContext,
-            reader(
-                JobCreateRequest(
-                    question=request.question,
-                    profile_id=request.profile_id,
-                    chat=True,
-                    previous_job_id=request.previous_job_id,
-                    retry_conversation_id=request.retry_conversation_id,
-                    attachment_ids=request.attachment_ids,
-                    engine=request.engine,
-                    client_job_id=request.client_job_id,
-                ),
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                read_images=read_images,
-                control=ReadControl(cancelled=cancelled),
-            ),
         )
 
     def _requirement_client(self) -> Any:
@@ -3302,25 +3179,13 @@ class OntologyApiRuntime:
     ) -> QuerySessionData:
         """Schema・業務プロファイル・オントロジーで、LLM 1 回の SQL の要件の下書きを作る。"""
 
-        conversation = self._requirement_conversation(
-            request,
-            actor_user_uuid=actor_user_uuid,
-            actor_is_system_admin=actor_is_system_admin,
-        )
         context = self._requirement_context(
             question=request.question,
             profile=profile,
             ontology=ontology,
             view=view,
             allowed=allowed,
-            conversation=conversation,
             business_release_id=business_release_id if ontology_current else "",
-            attachments=self._requirement_attachments(
-                request,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                cancelled=cancelled,
-            ),
         )
         if cancelled():
             raise OntologyStateConflictError("REQUIREMENT_CANCELLED", "確認を中止しました。")
@@ -3364,10 +3229,6 @@ class OntologyApiRuntime:
                     clarification_mode=ClarificationMode.GUIDED,
                     actor_user_uuid=actor_user_uuid,
                     actor_is_system_admin=actor_is_system_admin,
-                    chat=request.chat,
-                    chat_previous_job_id=request.previous_job_id,
-                    chat_retry_conversation_id=request.retry_conversation_id,
-                    conversation_history=conversation,
                 ),
                 draft=draft,
                 usage=usage.summary(),
@@ -3380,7 +3241,6 @@ class OntologyApiRuntime:
                 profile_recommendation_id=recommendation_id,
                 profile_selection_source="confirmed" if recommendation_id else "legacy",
                 requirement_ontology_current=ontology_current,
-                attachment_ids=list(request.attachment_ids),
             )
             self._session_views[session.id] = view
             self._contexts[session.id] = runtime_context
@@ -4273,26 +4133,9 @@ class OntologyApiRuntime:
             ontology=ontology,
             view=view,
             allowed=allowed,
-            conversation=current.conversation_history,
             business_release_id=current.business_release_id
             if runtime_context and runtime_context.requirement_ontology_current
             else "",
-            attachments=self._requirement_attachments(
-                QuerySessionApiCreate(
-                    question=current.original_question,
-                    profile_id=current.profile_id,
-                    chat=current.chat,
-                    previous_job_id=current.chat_previous_job_id,
-                    retry_conversation_id=current.chat_retry_conversation_id,
-                    engine=runtime_context.engine if runtime_context else Nl2SqlEngine.SELECT_AI,
-                    clarification_mode=ClarificationMode.GUIDED,
-                    attachment_ids=runtime_context.attachment_ids if runtime_context else [],
-                ),
-                actor_user_uuid=current.actor_user_uuid,
-                actor_is_system_admin=current.actor_is_system_admin,
-                # 画像の頁は、確認を始めたときに読んでいる（読む数の上限は 1 回の質問）。
-                read_images=False,
-            ),
         )
         if runtime_context is not None and not runtime_context.requirement_ontology_current:
             context.ontology_concepts = []
@@ -4412,16 +4255,12 @@ class OntologyApiRuntime:
         actor_is_system_admin: bool,
         profile_id: str,
         question: str,
-        chat: bool = False,
-        previous_job_id: str | None = None,
-        retry_conversation_id: str | None = None,
     ) -> SqlRequirementSpec:
         """SQL の生成の job に渡す、反映済みの回答前の確認の構造化した要件（#1439）。
 
         本人の session・同じ業務プロファイル・反映済み・確かめた時の利用者の質問の文と同じ質問だけを
-        受け付ける（画面で質問の文を書き換えたら、要件は渡さない）。チャットのジョブ（#1442）は、
-        チャットで確かめた session・同じ会話の続き（前のターン）だけを受け付ける。両方の画面とも
-        利用者の質問の文は書き換えず、生成だけを確かめた質問の文で行う（#1727）。
+        受け付ける（画面で質問の文を書き換えたら、要件は渡さない）。利用者の質問の文は書き換えず、
+        生成だけを確かめた質問の文で行う（#1727）。
         """
 
         with self._lock:
@@ -4447,32 +4286,13 @@ class OntologyApiRuntime:
                 "REQUIREMENT_PROFILE_MISMATCH",
                 "回答前の確認の業務プロファイルと、SQL を生成する業務プロファイルが違います。",
             )
-        if session.chat != chat:
-            raise OntologyStateConflictError(
-                "REQUIREMENT_SESSION_KIND_MISMATCH",
-                "チャットで確かめた要件はチャットに、SQL 生成の画面で確かめた要件は"
-                " SQL 生成の画面にだけ使えます。",
-            )
-        if chat and (
-            (session.chat_previous_job_id or None) != (previous_job_id or None)
-            or (session.chat_retry_conversation_id or None) != (retry_conversation_id or None)
-        ):
-            raise OntologyStateConflictError(
-                "REQUIREMENT_CONVERSATION_CHANGED",
-                "会話が回答前の確認の後に変わりました。もう一度質問を送ってください。",
-            )
-        # 両方の画面とも、利用者が入力した質問の文（入力欄の値）を送る。確かめた質問の文は
-        # 生成にだけ使い（`JobCreateRequest.generation_question`）、利用者の入力を書き換えない
-        # （#1727）。
+        # 画面は利用者が入力した質問の文（入力欄の値）を送る。確かめた質問の文は生成にだけ使い
+        # （`JobCreateRequest.generation_question`）、利用者の入力を書き換えない（#1727）。
         if question.strip() != session.original_question.strip():
             raise OntologyStateConflictError(
                 "REQUIREMENT_QUESTION_CHANGED",
                 "質問の文が回答前の確認で確かめた質問と違います。"
-                + (
-                    "もう一度質問を送ってください。"
-                    if chat
-                    else "要件を外して生成するか、確認をやり直してください。"
-                ),
+                "要件を外して生成するか、確認をやり直してください。",
             )
         return generation_spec(session)
 
@@ -6357,11 +6177,6 @@ def _raise_domain_error(exc: Exception) -> NoReturn:
         raise HTTPException(
             status_code=400, detail={"code": "UNSUPPORTED_SOURCE", "message_ja": str(exc)}
         ) from exc
-    if isinstance(exc, OthersContentForbiddenError):
-        # 他の利用者の会話の続きで確認を始めた system_admin（#3244）。
-        raise HTTPException(
-            status_code=OTHERS_CONTENT_FORBIDDEN_STATUS, detail=OTHERS_CONTENT_FORBIDDEN_MESSAGE
-        ) from exc
     if isinstance(exc, OntologyNotFoundError):
         status_code = 404
     elif isinstance(
@@ -6771,40 +6586,18 @@ def create_query_session(
     assert_profile_access(http_request, request.profile_id)
     try:
         actor_user_uuid, actor_is_system_admin = _query_session_actor(http_request)
-        with (
-            chat_requirement_trace(request.client_job_id, owner_user_uuid=actor_user_uuid)
-            if request.client_job_id is not None
-            else contextlib.nullcontext()
-        ):
-            return ApiResponse(
-                data=_run_runtime_sync(
-                    ontology_runtime.create_session_idempotent,
-                    request,
-                    idempotency_key=idempotency_key,
-                    actor_user_uuid=actor_user_uuid,
-                    actor_is_system_admin=actor_is_system_admin,
-                    cancelled=client_disconnect_probe(http_request),
-                )
+        return ApiResponse(
+            data=_run_runtime_sync(
+                ontology_runtime.create_session_idempotent,
+                request,
+                idempotency_key=idempotency_key,
+                actor_user_uuid=actor_user_uuid,
+                actor_is_system_admin=actor_is_system_admin,
+                cancelled=client_disconnect_probe(http_request),
             )
+        )
     except Exception as exc:
         _raise_domain_error(exc)
-
-
-@router.get(
-    "/query-sessions/{client_job_id}/progress",
-    response_model=ApiResponse[TraceProgressData],
-)
-def get_query_session_progress(
-    client_job_id: UUID, http_request: Request
-) -> ApiResponse[TraceProgressData]:
-    """作成の応答を待つ間の処理の経過（チャットの確認。ID は作成の要求の `client_job_id`）。"""
-    actor_user_uuid, _is_system_admin = _query_session_actor(http_request)
-    try:
-        return ApiResponse(
-            data=read_chat_requirement_trace(client_job_id, viewer_user_uuid=actor_user_uuid)
-        )
-    except TraceSpanReadError as exc:
-        raise HTTPException(status_code=503, detail="処理の経過を読み込めません。") from exc
 
 
 @router.get(

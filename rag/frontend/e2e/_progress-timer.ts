@@ -1,9 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * チャットの処理の経過（共有の ChatProgress）の右上の経過時間を、段階が進む間 100ms ごとに記録する（#1176）。
+ * 処理の経過（共有の ChatProgress）の右上の経過時間を、段階が進む間 100ms ごとに記録する（#1176）。
  * 経過時間は処理全体の通算で、段階が変わっても 0 に戻らないことを `expectProgressTimerMonotonic` で確かめる。
- * 3 製品（RAG・NL2SQL・Agent）の e2e で同じ確かめ方をする。
  */
 export async function startProgressTimerSampler(page: Page, testIdPrefix: string) {
   await page.evaluate((prefix) => {

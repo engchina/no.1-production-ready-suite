@@ -31,15 +31,12 @@ from app.rag.support_guide_runtime import (
     GuidePreview,
     apply_guide_to_diagnostics,
     condition_id,
-    guide_clarification,
-    guide_clarification_record,
     guide_rule,
     guide_settings,
     guide_short_circuit_outcome,
     guide_step_plan,
     is_guide_preview_record,
     is_guide_preview_trace,
-    resolve_guide_clarification,
     with_draft,
     with_guide_rule,
 )
@@ -256,37 +253,6 @@ def test_guide_load_failure_is_recorded_in_answer_diagnostics() -> None:
     assert diagnostics[GUIDE_LOAD_FAILED_KEY] is True
     assert "guide" not in diagnostics
     assert diagnostics["outcome"] == "answered"
-
-
-def test_chat_clarification_round_trip() -> None:
-    found = guide_clarification(_match())
-    assert found is not None
-    guide_condition_id, title, clarification = found
-    assert (guide_condition_id, title) == (TARGET, grant_guide().title)
-    assert [option.id for option in clarification.options] == ["o1", "o2"]
-    assert guide_clarification(_match(q1="o1")) is None
-
-    resolved = resolve_guide_clarification(GUIDES, TARGET, ["o2"])
-    assert resolved is not None
-    assert resolved[0] == {TARGET: "グループ"}
-    assert "選んだ答え: グループ" in resolved[1]
-    assert resolve_guide_clarification(GUIDES, TARGET, ["missing"]) is None
-    assert resolve_guide_clarification(GUIDES, TARGET, []) is None
-    assert resolve_guide_clarification(GUIDES, condition_id("gone", "q1"), ["o1"]) is None
-    # 自由入力だけの答えは値にせず、前提の文で渡す。
-    other = resolve_guide_clarification(GUIDES, TARGET, [], "外部の協力会社")
-    assert other is not None
-    assert other[0] == {} and "外部の協力会社" in other[1]
-
-    question = grant_guide().questions[0].question
-    assert guide_clarification_record(GUIDES, TARGET, ["o1"], " 補足 ") == {
-        "outcome": "answered",
-        "entries": [{"prompt": question, "selected": ["個別の利用者"], "other_text": "補足"}],
-    }
-    assert guide_clarification_record(GUIDES, TARGET, None) == {
-        "outcome": "skipped",
-        "entries": [{"prompt": question}],
-    }
 
 
 def test_with_draft_replaces_or_adds_the_guide_and_marks_preview_records() -> None:

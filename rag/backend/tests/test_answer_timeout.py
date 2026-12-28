@@ -120,28 +120,22 @@ def test_answer_timeout_message_names_stage_and_retry() -> None:
 
 
 def test_stage_labels_cover_answer_stages() -> None:
-    """進捗の工程は回答の工程・回答側の安全チェック(#1146)・保存(#2342)・会話の添付からの根拠の
-    選択(#3475)・検索の要らない発話への応答(#4787)・選んだ登録済みQ&Aの回答(#5107)と検索だけの
-    工程。
+    """進捗の工程は回答の工程・回答側の安全チェック(#1146)・保存(#2342)・検索の要らない発話への
+    応答(#4787)・選んだ登録済みQ&Aの回答(#5107)と検索だけの工程。
 
     旧 standard の工程は #595 で削除した。
     """
     assert set(ANSWER_STAGE_LABELS) == {
         "retrieval",
         "history_rewrite",
-        # 送信の前に済ませた登録済みQ&Aの候補・確認の候補（#5776）。
-        "approved_faq_candidates",
-        "clarification_candidates",
         "small_talk_reply",
         "approved_faq_answer",
-        "attachment_evidence",
         "answer",
         # 回答を作らない RAG 検索の全体（#3506）。
         "evidence",
         "query_guardrail",
         "answer_guardrail",
         "answer_record_save",
-        "chat_message_save",
     }
 
 

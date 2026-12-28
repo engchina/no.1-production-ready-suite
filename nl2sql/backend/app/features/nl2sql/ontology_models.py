@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -657,17 +658,6 @@ class RequirementItem(OntologyContract):
     # 利用者が答えた・直した項目。以後の LLM の検査でも変えない。
     answered: bool = False
     answer_ja: str = ""
-
-
-class RequirementConversationTurn(OntologyContract):
-    """チャットの回答前の確認に渡す、同じ会話の前のターン（質問と生成した SQL。#1442）。
-
-    結果の行・個人情報・権限設定は持たない。LLM には参照資料として渡す。
-    """
-
-    question: str = Field(default="", max_length=10000)
-    sql: str = Field(default="", max_length=16000)
-    status: str = ""
 
 
 class SqlRequirementDraft(OntologyContract):
@@ -1338,6 +1328,24 @@ class QueryExecutionRecord(OntologyContract):
     result_ref: str = ""
 
 
+_REMOVED_CHAT_FIELDS = frozenset(
+    {
+        "chat",
+        "chat_previous_job_id",
+        "chat_retry_conversation_id",
+        "conversation_history",
+        "attachment_ids",
+    }
+)
+
+
+def without_removed_chat_fields(value: Any) -> Any:
+    """前のチャットの項目を外す（D-7348 より前に保存した session は、値が空でも項目を持つ）。"""
+    if not isinstance(value, Mapping):
+        return value
+    return {key: item for key, item in value.items() if key not in _REMOVED_CHAT_FIELDS}
+
+
 class QuerySession(OntologyContract):
     """二段階確認を含む問い合わせ session の全 version。"""
 
@@ -1365,14 +1373,6 @@ class QuerySession(OntologyContract):
     # ジョブへ渡し、実行履歴の行でジョブの利用量と合算する（#3552）。この機能より前の session と
     # LLM を呼ばなかった session は None。
     requirement_usage: RunModelUsage | None = None
-    # チャットの回答前の確認（#1442）。会話の続き（前のターンの job）と、要件の検査に渡した
-    # 会話の履歴。チャットの session はチャットのジョブにだけ、SQL 生成の画面の session は
-    # SQL 生成の画面にだけ使う。
-    chat: bool = False
-    chat_previous_job_id: str | None = None
-    # 会話の最初の質問をやり直すときの会話の ID（#7236）。
-    chat_retry_conversation_id: str | None = None
-    conversation_history: list[RequirementConversationTurn] = Field(default_factory=list)
     proposal_ids: list[str] = Field(default_factory=list)
     actor_user_uuid: str = ""
     actor_is_system_admin: bool = False
@@ -1381,6 +1381,8 @@ class QuerySession(OntologyContract):
     error_code: str = ""
     error_message_ja: str = ""
     cancelled_at: datetime | None = None
+
+    _drop_removed = model_validator(mode="before")(without_removed_chat_fields)
 
     @field_validator("requirement_usage", mode="before")
     @classmethod
@@ -1401,11 +1403,6 @@ class QuerySessionCreate(OntologyContract):
     clarification_mode: ClarificationMode = ClarificationMode.REVIEW_ONLY
     actor_user_uuid: str = ""
     actor_is_system_admin: bool = False
-    chat: bool = False
-    chat_previous_job_id: str | None = None
-    # 会話の最初の質問をやり直すときの会話の ID（#7236）。
-    chat_retry_conversation_id: str | None = None
-    conversation_history: list[RequirementConversationTurn] = Field(default_factory=list)
 
 
 class SqlConfirmationRequest(OntologyContract):

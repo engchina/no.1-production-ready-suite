@@ -12,13 +12,13 @@ import { DEFAULT_SEARCH_ANSWER_PROFILE_NAME, type SearchAnswerProfileSummary } f
 import { t } from "@/lib/i18n";
 
 /**
- * 対象の検索・回答プロファイルを 1 つ選ぶ欄（RAG 検索とチャットで同じ部品・同じ文言。#635）。
+ * 対象の検索・回答プロファイルを 1 つ選ぶ欄（検索の画面と品質評価で同じ部品・同じ文言。#635）。
  *
  * 共有の SearchableSelectField（ボタン → 検索欄と候補の一覧）。ボタンに虫眼鏡は付けない（虫眼鏡は開いた後の検索欄だけ。#1771）。検索・回答プロファイルは件数が少ない前提で、
  * 全件を画面側で名前と説明で絞り込む。候補の右端に参照 KB の件数を出し、参照 KB が 0 件の検索・回答プロファイルは
  * 後ろに並べる（選んだときの理由の表示と送信の抑止は画面側）。
  *
- * 幅は全幅にする。RAG 検索では直下の質問欄（全幅）と左右の端をそろえる。チャットは compact でツールバーの中に置く。
+ * 幅は全幅にする。検索の画面は compact でツールバーの中に置く。
  * 欄の下に説明文（helper）は出さない（毎回読む情報ではなく、縦の面積を取るため。#664）。
  */
 export function SearchAnswerProfileSelect({
@@ -84,7 +84,7 @@ export function SearchAnswerProfileSelect({
 }
 
 /**
- * 検索・回答プロファイルを読み込んでいる間の欄の形。RAG 検索とチャットで同じにする。`compact` はチャットのツールバーの欄。
+ * 検索・回答プロファイルを読み込んでいる間の欄の形。`compact` は検索の画面のツールバーの欄。
  * 経過時間は領域の先頭の読み込み中の表示が出すので、ここは欄の寸法を予約する形だけにする（#4649）。
  */
 export function SearchAnswerProfileSelectSkeleton({

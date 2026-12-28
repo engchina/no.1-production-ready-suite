@@ -1,8 +1,8 @@
 """検索・回答プロファイル単位の知識(登録済み Q&A・用語・同義語)の API schema。"""
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from app.schemas.common import ChatBranchRequest, JsonValue
+from app.schemas.common import JsonValue
 
 
 class ApprovedFaqRecordData(BaseModel):
@@ -67,27 +67,6 @@ class ApprovedFaqImportPreviewData(BaseModel):
     rows: list[ApprovedFaqImportRowData] = Field(default_factory=list)
 
 
-class ApprovedFaqSuggestRequest(ChatBranchRequest):
-    query: str = Field(min_length=1, max_length=8000)
-    # チャットの会話(#5107)。渡すと、質問を会話の履歴で補完してから照合し、補完の token を返す。
-    conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
-
-
-class ApprovedFaqSuggestionData(BaseModel):
-    """回答の前に提示する FAQ の候補(一致度は 0〜1)。"""
-
-    id: str
-    question: str
-    answer: str
-    score: float
-
-
-class ApprovedFaqSuggestionsData(BaseModel):
-    suggestions: list[ApprovedFaqSuggestionData] = Field(default_factory=list)
-    # conversation_id を渡した照会で済ませた補完の token(確認の照会と送信に渡す。#5107)。
-    question_context_token: str | None = None
-
-
 class RuntimeKnowledgeData(BaseModel):
     """検索・回答プロファイルの用語・同義語(rag_poc runtime knowledge の標準形式)。"""
 
@@ -105,94 +84,3 @@ class RuntimeKnowledgeEditRequest(BaseModel):
     source: str = Field(default="", max_length=800)
     enabled: bool = True
     delete: bool = False
-
-
-class ClarificationOption(BaseModel):
-    """確認の選択肢 1 件。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(min_length=1, max_length=64)
-    label: str = Field(max_length=80)
-    description: str = Field(default="", max_length=200)
-    # 選んだとき補助の検索文に足す語。
-    search_terms: list[str] = Field(default_factory=list, max_length=10)
-    # 選んだとき回答に渡す前提(例: 「条件 A は値 B」)。
-    premise: str = Field(default="", max_length=300)
-
-    @field_validator("label")
-    @classmethod
-    def _require_label(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("選択肢の表示名を入力してください。")
-        return cleaned
-
-    @field_validator("search_terms")
-    @classmethod
-    def _clean_terms(cls, values: list[str]) -> list[str]:
-        return [value.strip()[:50] for value in values if value.strip()]
-
-
-class GuideConditionClarification(BaseModel):
-    """確認の質問(業務ガイドの条件の確認)。自由入力のみ、または選択肢2〜8件。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    question: str = Field(max_length=200)
-    multiple: bool = True
-    allow_other: bool = True
-    options: list[ClarificationOption] = Field(max_length=8)
-
-    @field_validator("question")
-    @classmethod
-    def _require_question(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("確認の質問を入力してください。")
-        return cleaned
-
-    @model_validator(mode="after")
-    def _unique_options(self) -> "GuideConditionClarification":
-        if len(self.options) == 1 or (not self.options and not self.allow_other):
-            raise ValueError("選択肢は 2 つ以上、または自由入力だけの確認にしてください。")
-        ids = [option.id for option in self.options]
-        if len(ids) != len(set(ids)):
-            raise ValueError("選択肢の id が重複しています。")
-        return self
-
-
-class ClarificationSuggestRequest(ChatBranchRequest):
-    query: str = Field(min_length=1, max_length=8000)
-    conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
-    # FAQ の候補の照会が返した補完の token(#5107)。渡すと補完を呼び直さない。
-    question_context_token: str | None = Field(default=None, min_length=1, max_length=300000)
-
-
-class ClarificationSuggestionData(BaseModel):
-    guide_condition_id: str
-    guide_title: str
-    clarification: GuideConditionClarification
-
-
-class ClarificationSuggestionsData(BaseModel):
-    """質問に出す確認(無ければ None)。1 つの質問で聞き返すのは 1 回だけ。"""
-
-    suggestion: ClarificationSuggestionData | None = None
-    question_context_token: str | None = None
-
-
-class GuideConditionAnswer(BaseModel):
-    """チャットで利用者が確認に答えた内容。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    guide_condition_id: str = Field(min_length=1, max_length=128)
-    option_ids: list[str] = Field(default_factory=list, max_length=8)
-    other_text: str = Field(default="", max_length=500)
-
-    @model_validator(mode="after")
-    def _require_choice(self) -> "GuideConditionAnswer":
-        if not self.option_ids and not self.other_text.strip():
-            raise ValueError("選択肢を選ぶか、その他を入力してください。")
-        return self

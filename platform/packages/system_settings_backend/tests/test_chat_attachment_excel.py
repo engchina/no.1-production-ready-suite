@@ -19,14 +19,11 @@ from openpyxl.worksheet.worksheet import Worksheet
 from pr_system_settings.chat_attachments import ChatAttachmentService, InMemoryChatAttachmentStore
 from pr_system_settings.chat_attachments.models import (
     EXCEL_PARSER_VERSION,
-    AttachmentOutline,
-    ChatAttachmentRecord,
     ParsedAttachment,
     ParsedSheet,
     SourceLocation,
 )
 from pr_system_settings.chat_attachments.parsing import FORM_COLUMNS, parse_document
-from pr_system_settings.chat_attachments.reading import attachment_units
 from pr_system_settings.chat_attachments.service import WARNING_EXCEL_REPARSE_FAILED
 
 
@@ -120,34 +117,10 @@ def test_title_rows_and_multiple_tables_are_separated() -> None:
     assert section.location is not None and section.location.row_start == 1
 
 
-def test_row_units_point_to_the_original_cells() -> None:
-    """根拠の場所は、表の中の番号ではなく元のシートの行とセルの範囲（#7123）。"""
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    record = ChatAttachmentRecord(
-        attachment_id="a",
-        product="rag",
-        owner_user_uuid="u",
-        uploaded_by_user_uuid="u",
-        file_name="tables.xlsx",
-        media_type="application/octet-stream",
-        kind="excel",
-        size_bytes=1,
-        content_sha256="0" * 64,
-        outline=AttachmentOutline(),
-        created_at=now,
-        expires_at=now,
-    )
-    units = attachment_units(record, parse_document("tables.xlsx", _titled_tables_bytes(), "excel"))
-    [first, _second] = [unit for unit in units if unit.sheet_name]
-    assert (first.row_start, first.row_end, first.cell_range) == (4, 5, "A4:C5")
-    assert "（全 2 行のうち 1〜2 行目）" in first.text
-
-    # 帳票は項目ごとに列の位置・幅と縦の結合が違うので、全部の項目を囲む範囲にする。
+def test_enclosing_range_covers_every_item() -> None:
+    """帳票は項目ごとに列の位置・幅と縦の結合が違うので、全部の項目を囲む範囲にする（#7123）。"""
     place = SourceLocation.enclosing(["C1:E1", "F2:AB9", "B8:C8"])
     assert (place.row_start, place.row_end, place.cell_range) == (1, 9, "B1:AB9")
-
-    [row] = attachment_units(record, parse_document("a.csv", b"v\n1\n", "csv"))
-    assert (row.row_start, row.row_end, row.cell_range) == (1, 1, None)
 
 
 def test_note_rows_below_a_table_are_a_section_not_a_table() -> None:
@@ -229,6 +202,28 @@ def test_tools_return_cells_of_form_items() -> None:
     }
     [match] = found["matches"]
     assert (match["sheet"], match["row_start"], match["value_cell"]) == ("様式", 5, "F5:N5")
+
+
+def test_tool_rows_point_to_the_original_cells() -> None:
+    """根拠の場所は、表の中の番号ではなく元のシートの行とセルの範囲（#7123）。CSV には無い。"""
+    service = _service(InMemoryChatAttachmentStore())
+    excel = _upload(service, "tables.xlsx", _titled_tables_bytes())
+    csv = _upload(service, "a.csv", b"v\n1\n")
+    toolset = service.toolset("c1")
+    names = {item["attachment_id"]: item for item in toolset.list_attachments()["attachments"]}
+
+    def rows(attachment_id: str) -> dict[str, Any]:
+        sheet = names[attachment_id]["sheets"][0]["sheet"]
+        arguments = {"attachment_id": attachment_id, "sheet": sheet, "start_row": 1, "limit": 9}
+        return toolset.call("chat_attachment_read_rows", arguments)
+
+    found = rows(excel)
+    assert (found["row_count"], found["next_start_row"]) == (2, None)
+    assert [
+        (row["row_number"], row["row_start"], row["row_end"], row["cell_range"])
+        for row in found["rows"]
+    ] == [(1, 4, 4, "A4:C4"), (2, 5, 5, "A5:C5")]
+    assert rows(csv)["rows"] == [{"row_number": 1, "values": {"v": "1"}}]
 
 
 def _old_parsed() -> ParsedAttachment:

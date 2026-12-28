@@ -453,7 +453,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # Sandbox（#5128）。状態は「実行環境」の画面、設定の変更は管理者だけ。
     ("GET", "/runtime/sandbox"): _any(MENU_RUNTIMES),
     ("PUT", "/runtime/sandbox"): _ADMIN_ONLY,
-    ("GET", "/runs"): _RUN_LIST,
     ("POST", "/runs"): _OPERATE,
     # チャットの会話（#768）。会話は作った利用者だけが読む（handler が利用者で絞る）。
     ("GET", "/threads"): _CHAT,
@@ -597,6 +596,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # チャットの添付を使うか（設定は製品ごと。#2517）。
     ("GET", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
     ("PATCH", "/settings/guardrail"): _any(MENU_SETTINGS_GUARDRAIL),
+    # 実行履歴の一覧（3 製品で共有。#7353）。
+    ("GET", "/run-history"): _any(MENU_HISTORY),
     # 質問テンプレート。共通の変更の権限（`QUESTION_TEMPLATES_MANAGE`）は router が確かめる。
     ("GET", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),
     ("POST", "/question-templates"): _any(MENU_QUESTION_TEMPLATES),

@@ -23,7 +23,6 @@ from rag_parser_core.vision_text import (
 )
 
 from app.api.errors import DocumentReprocessRequiredError
-from app.api.routes import chat as chat_route
 from app.api.routes import search as search_route
 from app.config import Settings
 from app.main import app
@@ -128,7 +127,7 @@ async def test_mcp_search_returns_a_tool_error_with_the_reprocess_code(
     assert "「文書A.pdf」" in converted.message
 
 
-def test_chat_and_wrapped_engine_failures_keep_the_reprocess_message() -> None:
+def test_wrapped_engine_failures_keep_the_reprocess_message() -> None:
     # rag_engine の回答の工程で止まった失敗（実行記録の例外が包む）も同じ文にする。
     chunk = _stored_child(_current_hit("chunk-c"), rrf_score=1.0)
     chunk.metadata["figure_text_source"] = "vision"
@@ -142,7 +141,6 @@ def test_chat_and_wrapped_engine_failures_keep_the_reprocess_message() -> None:
     assert failure.error_code == DOCUMENT_REPROCESS_REQUIRED_CODE
     assert failure.message == str(caught.value)
     assert "再解析または再分割" in failure.message
-    assert chat_route._chat_error_message(wrapped) == failure.message
 
 
 async def test_search_names_every_legacy_document_in_the_candidates() -> None:

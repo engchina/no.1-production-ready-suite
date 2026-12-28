@@ -68,7 +68,7 @@ def test_capability_denied_message_is_japanese(auth: ProductionAuth) -> None:
     auth.user_with_permissions("menu-only-runs", [MENU_APPROVALS, MENU_SKILLS])
     headers = login("menu-only-runs")
 
-    for path in ("/api/runs", "/api/skills"):
+    for path in ("/api/approvals", "/api/skills"):
         response = client.get(path, headers=headers)
         assert response.status_code == 403
         body = response.json()

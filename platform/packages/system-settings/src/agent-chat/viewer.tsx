@@ -17,6 +17,7 @@ export function useAuth(): ChatViewer {
 
 /** 「AI 活用」の権限のうち、チャットの中で見るもの（コードは 3 製品で同じ。#7350）。 */
 export const MENU_PERMISSIONS = {
+  chat: "menu.chat",
   questionTemplates: "menu.question_templates",
   runs: "menu.history",
   personalDocuments: "menu.personal_documents",

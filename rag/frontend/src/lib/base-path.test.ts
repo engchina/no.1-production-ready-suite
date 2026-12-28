@@ -6,14 +6,13 @@ import type { DocumentElement } from "./api";
 async function loadWithBase(base: string) {
   vi.stubEnv("BASE_URL", base);
   vi.resetModules();
-  const [basePath, apiModule, chatStream, searchStream, layoutElement] = await Promise.all([
+  const [basePath, apiModule, searchStream, layoutElement] = await Promise.all([
     import("./base-path"),
     import("./api"),
-    import("./chat-stream"),
     import("./search-stream"),
     import("./layout-element"),
   ]);
-  return { ...basePath, ...apiModule, ...chatStream, ...searchStream, ...layoutElement };
+  return { ...basePath, ...apiModule, ...searchStream, ...layoutElement };
 }
 
 function envelopeResponse(data: unknown): Response {
@@ -100,32 +99,21 @@ describe("配信の base（Issue 1316）", () => {
     expect(mod.elementCropUrl("d1", "r1", "revision1", FIGURE)).toMatch(/^\/rag\/api\/documents\/d1\/recipes\/r1\/crop\?/u);
   });
 
-  it("base が /rag/ のとき、検索とチャットの SSE も /rag/api/... へ送る", async () => {
+  it("base が /rag/ のとき、検索の SSE も /rag/api/... へ送る", async () => {
     const mod = await loadWithBase("/rag/");
     const fetchMock = vi.fn().mockImplementation(async () => sseDone());
     vi.stubGlobal("fetch", fetchMock);
 
     await mod.streamSearch({ query: "q" }, {});
-    await mod.streamChatMessage("c1", { content: "q" } as never, {}).catch(() => undefined);
-    await mod.resumeChatStream("c1", "m1", 3, {}).catch(() => undefined);
 
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/rag/api/search/stream",
-      "/rag/api/chat/conversations/c1/messages/stream",
-      "/rag/api/chat/conversations/c1/messages/m1/stream",
-    ]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/rag/api/search/stream"]);
   });
 
-  it("一覧の題名の href（文書の URL）は base を付け、router の path は base を付けない（Issue 4560）", async () => {
+  it("一覧の題名の href（文書の URL）は base を付ける（Issue 4560）", async () => {
     for (const [base, prefix] of [["/", ""], ["/rag/", "/rag"]] as const) {
       vi.stubEnv("BASE_URL", base);
       vi.resetModules();
-      const [editorRoute, runHistory] = await Promise.all([
-        import("./editor-route"),
-        import("@/components/history/run-history-view"),
-      ]);
-      expect(runHistory.runDetailPath("run 1")).toBe("/history/run%201");
-      expect(runHistory.runDetailHref("run 1")).toBe(`${prefix}/history/run%201`);
+      const editorRoute = await import("./editor-route");
       expect(editorRoute.editorItemHref("/search-answer-profiles", "tab=a", "sap-1")).toBe(
         `${prefix}/search-answer-profiles?tab=a&id=sap-1`
       );

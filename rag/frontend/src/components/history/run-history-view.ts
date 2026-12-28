@@ -3,19 +3,15 @@
  *
  * - 状態は共通の 7 つ（`@production-ready/ui` の `RunStatus`）に写す（run-history.md「状態の写し方」）。
  *   RAG は `success` → 完了、`blocked`（安全チェック）→ ブロック（文言は「安全チェックで停止」）、`error` → 失敗。
- * - 処理の経過は共通の span の表の snapshot（実行の trace の API）を、チャット・RAG 検索と同じ hook で木にする
+ * - 処理の経過は共通の span の表の snapshot（実行の trace の API）を、RAG 検索と同じ hook で木にする
  *   （#3226）。span の無い古い形式の記録は行を作らず、古い形式の案内を出す。
  */
 import {
-  formatRunDuration,
   chatProgressTimelineStep,
-  runListUsage as sharedRunListUsage,
   runUsageView as sharedRunUsageView,
   type RunUsageView,
   type ChatProgressStep,
-  type RunExecutorFilter as SharedRunExecutorFilter,
   type RunStatus as SharedRunStatus,
-  type RunStatusFilter as SharedRunStatusFilter,
   type RunStatusLabels,
   type RunTimelineStep,
   type StatusVariant,
@@ -25,36 +21,17 @@ import {
 import { outcomeBadge, type AnswerOutcome } from "@/lib/answer-diagnostics";
 import type {
   RunDetail,
-  RunExecutorFilter,
   RunStatus,
   RunSummary,
   RunSurface,
 } from "@/lib/api";
-import { appPath } from "@/lib/base-path";
 import { t } from "@/lib/i18n";
-import { APP_ROUTES } from "@/lib/routes";
 import { searchPrefillHref } from "@/components/search/search-prefill";
-
-/** 実行の詳細の router の中の path（`navigate` / `Link` の `to`。base は router が補う）。 */
-export function runDetailPath(runId: string): string {
-  return `${APP_ROUTES.history}/${encodeURIComponent(runId)}`;
-}
-
-/**
- * 実行の詳細の文書の URL（一覧の題名の `href`。新しいタブ・URL のコピーで開く）。`/rag/` の下の配備では base を
- * 付ける（#4560。`lib/base-path.ts`）。
- */
-export function runDetailHref(runId: string): string {
-  return appPath(runDetailPath(runId));
-}
 
 export interface BadgeView {
   variant: StatusVariant;
   label: string;
 }
-
-/** RAG の実行が取りうる共通の状態（一覧の「状態」の絞り込みの選択肢）。 */
-export const RUN_STATUS_OPTIONS = ["succeeded", "blocked", "failed"] as const satisfies readonly SharedRunStatus[];
 
 const TO_SHARED_STATUS: Record<RunStatus, SharedRunStatus> = {
   success: "succeeded",
@@ -62,25 +39,9 @@ const TO_SHARED_STATUS: Record<RunStatus, SharedRunStatus> = {
   error: "failed",
 };
 
-const FROM_SHARED_STATUS: Partial<Record<SharedRunStatus, RunStatus>> = {
-  succeeded: "success",
-  blocked: "blocked",
-  failed: "error",
-};
-
 /** RAG の状態 → 共通の状態。 */
 export function toRunStatus(status: RunStatus): SharedRunStatus {
   return TO_SHARED_STATUS[status] ?? "failed";
-}
-
-/** 「状態」の絞り込み → API の `status`（すべては付けない）。 */
-export function runStatusParam(filter: SharedRunStatusFilter): RunStatus | undefined {
-  return filter === "all" ? undefined : FROM_SHARED_STATUS[filter];
-}
-
-/** 「実行者」の絞り込み（共通の self / others）→ API の `executor`（RAG は mine / others。#1954）。 */
-export function runExecutorParam(filter: SharedRunExecutorFilter): RunExecutorFilter {
-  return filter === "self" ? "mine" : filter;
 }
 
 /** 状態の文言の RAG の上書き（ブロックは安全チェックで止めた実行）。 */
@@ -91,10 +52,6 @@ export function runStatusLabels(): Partial<RunStatusLabels> {
     failed: t("history.status.error"),
   };
 }
-
-/** 種類の絞り込みの値（すべて / チャット / RAG 検索 / Wiki 検索。#6128）。 */
-export const RUN_SURFACE_FILTERS = ["all", "chat", "search", "wiki", "graph"] as const;
-export type RunSurfaceFilter = (typeof RUN_SURFACE_FILTERS)[number];
 
 export function runSurfaceLabel(surface: RunSurface): string {
   return t(`history.surface.${surface}`);
@@ -126,32 +83,6 @@ export function runProfileLabel(run: Pick<RunSummary, "search_answer_profile_id"
 export function runExecutorLabel(run: Pick<RunSummary, "executor_display_name">): string {
   return run.executor_display_name?.trim() || t("history.user.missing");
 }
-
-/** 会話の持ち主の表示名。会話の無い実行は null（詳細に出さない）。 */
-export function runConversationOwnerLabel(run: { conversation_owner_display_name: string | null }): string | null {
-  if (run.conversation_owner_display_name == null) return null;
-  return run.conversation_owner_display_name.trim() || t("history.user.missing");
-}
-
-/**
- * 詳細の「会話の持ち主」（実行者と違うときだけ。#1954）。会話の無い実行と、自分が実行した自分の会話は null。
- * 見ている利用者から見て、実行者と持ち主のどちらか一方だけが自分なら別の人。どちらも自分でなければ名前で比べる。
- */
-export function runConversationOwner(
-  run: Pick<RunDetail, "conversation_owner_display_name" | "owned_by_me" | "executed_by_me" | "executor_display_name">
-): { name: string; isSelf: boolean } | null {
-  const name = runConversationOwnerLabel(run);
-  if (name == null) return null;
-  const ownedByMe = run.owned_by_me === true;
-  if (ownedByMe && run.executed_by_me) return null;
-  if (!ownedByMe && !run.executed_by_me && name === runExecutorLabel(run)) return null;
-  return { name, isSelf: ownedByMe };
-}
-
-/**
- * 開始日時（ISO 8601）。記録の時刻（`created_at`）は実行が終わったときなので、所要時間を引いて開始にする。
- * 所要時間の記録が無ければ記録の時刻のまま。
- */
 /**
  * 実行の詳細の「RAG 検索で開く」の URL（#3309。run-history.md「詳細」）。RAG 検索の実行を、質問・検索・回答
  * プロファイル・回答の生成の有無・記録の絞り込み条件を入れて RAG 検索の画面に開く（検索はしない）。
@@ -174,6 +105,10 @@ export function runSearchHref(
   });
 }
 
+/**
+ * 開始日時（ISO 8601）。記録の時刻（`created_at`）は実行が終わったときなので、所要時間を引いて開始にする。
+ * 所要時間の記録が無ければ記録の時刻のまま。
+ */
 export function runStartedAt(run: Pick<RunSummary, "created_at" | "elapsed_ms">): string {
   const finished = operationTimestampMs(run.created_at);
   if (run.elapsed_ms == null || !Number.isFinite(run.elapsed_ms) || finished === null) return run.created_at;
@@ -189,7 +124,7 @@ export interface RunTimelineView {
 }
 
 /**
- * 処理の経過の行（実行の trace の API の snapshot。チャット・RAG 検索の処理の経過と同じ hook で作った段。#3226）。
+ * 処理の経過の行（実行の trace の API の snapshot。RAG 検索の処理の経過と同じ hook で作った段。#3226）。
  * 古い形式の記録（span の無い記録）は行にせず、古い形式として返す（段の再構成はしない）。
  */
 export function runTimeline(snapshot: {
@@ -201,12 +136,7 @@ export function runTimeline(snapshot: {
   return { steps: snapshot.steps.map(chatProgressTimelineStep), traceId: snapshot.traceId, legacy: false };
 }
 
-/** 所要時間（ミリ秒）の表記（共通の書式。「1.2 秒」「2 分 5 秒」、記録なしは「—」）。 */
-export function formatRunElapsed(elapsedMs: number | null | undefined): string {
-  return formatRunDuration(elapsedMs, t("history.notRecorded"));
-}
-
-/** 利用量の文言（RAG の i18n。表示の規則は 3 製品で共通の `runUsageView` / `runListUsage`。#3419・#3543）。 */
+/** 利用量の文言（RAG の i18n。表示の規則は 3 製品で共通の `runUsageView`。#3419・#3543）。 */
 function usageLabels() {
   return {
     unmeasured: t("history.detail.usageUnmeasured"),
@@ -226,12 +156,3 @@ export function runUsageView(run: Pick<RunDetail, "model_id" | "usage">): RunUsa
   return sharedRunUsageView(run.usage, { fallbackModel: run.model_id, labels: usageLabels() });
 }
 
-/**
- * 一覧の「token」の列（#3466）。一覧の API は利用量の全体ではなく合計と計測の状態だけを返す。規則は詳細の概要と同じ
- * （共通の `runListUsage`）。
- */
-export function runListUsage(
-  run: Pick<RunSummary, "total_tokens" | "usage_measurement">
-): { tokens: number | null; note: string | null } {
-  return sharedRunListUsage(run.total_tokens, run.usage_measurement, usageLabels());
-}

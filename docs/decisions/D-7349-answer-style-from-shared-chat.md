@@ -1,24 +1,14 @@
 ---
 id: D-7349
-status: approved
+status: superseded
 decided: 2026-12-28
 issue: 7349
-guards:
-  - platform/packages/backend_core/tests/test_answer_style.py
-  - platform/packages/system_settings_backend/tests/test_answer_style.py
-  - platform/packages/system-settings/tests/answer-style.test.tsx
-  - platform/packages/system-settings/tests/account-page.test.tsx
-  - rag/packages/rag_engine/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style_oracle.py
-  - rag/backend/tests/test_mcp_rag_chat.py
-  - agent/backend/tests/test_answer_feedback.py
-  - rag/backend/tests/test_audit_events.py
-  - rag/backend/tests/test_security_api.py
-  - rag/frontend/e2e/answer-style.spec.ts
+guards: []
 ---
 
 # D-7349 利用者ごとのプロファイルは、チャットで RAG が書く回答の書き方だけに使う
+
+> この決定は [D-7354](./D-7354-answer-style-written-by-user.md) に置き換えた（下の規則のうち、質問から自動で作って更新する分だけをやめ、ほかは D-7354 が引き継いだ）。
 
 > [D-7343](./D-7343-answer-style-env-switch.md) を置き換えた。変えたのは、RAG が共通のチャット（[D-7348](./D-7348-ai-use-one-set.md)）から MCP で呼ばれたときも使う点だけ。ほかの規則は D-7343 から全部引き継ぐ。
 >

@@ -1,6 +1,6 @@
-"""実行履歴（チャット・RAG 検索・Wiki 検索の 1 回の実行。#1890・#6128）の記録。
+"""実行履歴（RAG 検索・Wiki 検索・Graph 検索の 1 回の実行。#1890・#6128）の記録。
 
-チャットと RAG 検索の画面の実行（回答を作った・作らなかった・安全チェックで止めた・失敗した）を、
+検索の画面の実行（回答を作った・作らなかった・安全チェックで止めた・失敗した）を、
 `RunRecorder` が 1 行の要約として `rag_run_history` に残す。資料を選び直した再回答と新しい候補の
 検索（`app.rag.file_review`）も、元の回答と同じ種類の 1 回の実行として残す（#5913）。
 回答を作った実行の回答・引用・診断は回答の記録（`rag_answer_records`）が正本で、ここには一覧の
@@ -21,7 +21,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol
 
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.failure_diagnosis import diagnose_failure
@@ -43,7 +43,7 @@ from app.schemas.search import (
 
 logger = logging.getLogger(__name__)
 
-RunSurface = Literal["search", "chat", "wiki", "graph"]
+RunSurface = Literal["search", "wiki", "graph"]
 RunStatus = Literal["success", "blocked", "error"]
 
 # RAG 検索の画面が送る絞り込みの条件（文書の分類・基準日・抽出項目の値）。実行の詳細の
@@ -101,8 +101,6 @@ class RunRecorder:
     surface: RunSurface
     settings: Settings
     store: _RunStore | None = None
-    conversation_id: str | None = None
-    message_id: str | None = None
     # 実行のときに解決した回答のモデルの ID（既定のモデルも具体的な ID。後の設定の変更で変えない。
     # #3419）。
     model_id: str | None = None
@@ -110,15 +108,13 @@ class RunRecorder:
     # 実行のモデルの呼び出しの回数と利用量（`AnswerTrace.model_usage`。#3419）。
     usage_source: Callable[..., RunModelUsage | None] | None = None
     # 実行の条件（RAG 検索の件数・絞り込み。`search_run_conditions`。#3309。Wiki 検索は KB の範囲と
-    # 該当件数。#6128）。チャットは持たない。
+    # 該当件数。#6128）。
     conditions: Mapping[str, object] | None = None
     graph_proof: Mapping[str, object] | None = None
     # 終わった段（止まった段を決める。保存しない）。
     stages: list[dict[str, object]] = field(default_factory=list)
     # 安全チェックの後の質問（pipeline が受け取った時点で入れる。失敗の記録に使う）。
     question: str | None = None
-    # 最後に保存した記録（後から保存の失敗を足して保存し直す。#2342）。
-    _last_record: dict[str, object] | None = field(default=None, repr=False)
 
     def observe(self, callback: _ProgressCallback | None) -> _ProgressCallback:
         """段の進捗の callback を包み、終わった段（成功・失敗・停止）を集める。
@@ -187,8 +183,6 @@ class RunRecorder:
             "error_stage": error_stage,
             "error_type": error_type,
             "model_id": self.model_id,
-            "conversation_id": self.conversation_id,
-            "message_id": self.message_id,
             "stages": {
                 # 詳細の処理の経過（共通の span の表の trace id と工程の詳細。#3226）。
                 **({"trace": trace} if (trace := self._trace_record()) is not None else {}),
@@ -225,7 +219,6 @@ class RunRecorder:
             # 回答を作った実行の根拠は回答の記録にある。回答を作らない RAG 検索の結果だけを持つ。
             "citations": None if answer_generated else stored_citations(cited),
         }
-        self._last_record = record
         await self._save(record)
 
     def _usage_record(self, *, truncated: bool) -> dict[str, object] | None:
@@ -246,20 +239,6 @@ class RunRecorder:
         except Exception as exc:  # noqa: BLE001 - 処理の経過は補助。実行の記録は残す。
             logger.warning("run history trace record failed", extra=safe_exception_fields(exc))
             return None
-
-    async def add_storage_failure(self, failure: StorageFailure) -> None:
-        """保存した実行に、後から分かった保存の失敗（会話の回答の保存など）を足して保存し直す（#2342）。"""
-        record = self._last_record
-        if record is None:
-            return
-        stages = dict(cast(Mapping[str, object], record.get("stages") or {}))
-        existing = stages.get("storage_failures")
-        stages["storage_failures"] = [
-            *(existing if isinstance(existing, list) else []),
-            failure.model_dump(),
-        ]
-        self._last_record = {**record, "stages": stages}
-        await self._save(self._last_record)
 
     async def _save(self, record: Mapping[str, object]) -> None:
         store = self.store

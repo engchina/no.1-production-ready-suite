@@ -56,10 +56,10 @@ def _candidates(monkeypatch: MonkeyPatch, suggestions: list[ApprovedFaqSuggestio
 
     async def candidates(
         _oracle: object, profile_id: str, query: str, _settings: object
-    ) -> tuple[list[ApprovedFaqSuggestion], None]:
+    ) -> list[ApprovedFaqSuggestion]:
         assert profile_id == "bv-1"
         queries.append(query)
-        return suggestions, None
+        return suggestions
 
     monkeypatch.setattr(mcp_tools, "approved_faq_candidates", candidates)
     return queries

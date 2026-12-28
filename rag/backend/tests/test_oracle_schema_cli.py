@@ -123,8 +123,6 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "support_guide_revisions",
         "document_sections",
         "document_section_revisions",
-        "conversations",
-        "messages",
         "ingestion_jobs",
         "ingestion_segments",
         "chunks",
@@ -517,7 +515,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 224
+    assert len(statements) == 225
     assert all(
         statement.startswith(
             (
@@ -734,6 +732,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261227_7274_personal_documents",
         "20261227_7300_conversation_deleted_at",
         "20261228_7352_feedback_agent_answer",
+        "20261228_7354_retire_rag_chat",
     ]
 
 

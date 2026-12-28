@@ -2,7 +2,7 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import { expectNoPageOverflow } from "./_helpers";
 
 /** 高い desktop では余白へ拡張し、mobile の表示密度とページ送りを維持する。 */
-export async function expectGrowingList(page: Page, testInfo: TestInfo, id: string) {
+export async function expectGrowingList(page: Page, testInfo: TestInfo, id: string, pager = `${id}-pagination`) {
   const mobile = testInfo.project.name === "mobile";
   const width = mobile ? 375 : 1280;
   await page.setViewportSize({ width, height: 900 });
@@ -26,7 +26,7 @@ export async function expectGrowingList(page: Page, testInfo: TestInfo, id: stri
   }
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath(`${id}-tall.png`), fullPage: true });
-  const pagination = page.getByTestId(`${id}-pagination`);
+  const pagination = page.getByTestId(pager);
   await pagination.getByRole("button", { name: "次へ", exact: true }).click();
   await expect(pagination).toContainText("101–200 / 210 件");
 }

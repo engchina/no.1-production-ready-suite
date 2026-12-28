@@ -73,7 +73,6 @@ def test_sql_row_limit_omitted_keeps_api_contract() -> None:
     assert ExecuteRequest(sql="SELECT 1 FROM DUAL", row_limit=100000).row_limit == 100000
 
 
-@pytest.mark.parametrize("generation_only", [False, True], ids=["job", "chat"])
 @pytest.mark.parametrize(
     ("question", "message"),
     [
@@ -83,12 +82,10 @@ def test_sql_row_limit_omitted_keeps_api_contract() -> None:
     ],
     ids=["empty", "blank", "too-long"],
 )
-def test_job_question_is_validated_for_every_job(
-    generation_only: bool, question: str, message: str
-) -> None:
-    """SQL 生成画面・API・MCP のジョブも、チャットと同じ規則・文言で欄を指して拒否する（#1054）。"""
+def test_job_question_is_validated_for_every_job(question: str, message: str) -> None:
+    """SQL 生成画面・API・MCP のジョブは、同じ規則・文言で欄を指して拒否する（#1054）。"""
     with pytest.raises(ValidationError) as exc:
-        JobCreateRequest(question=question, generation_only=generation_only)
+        JobCreateRequest(question=question)
     assert _problems(exc) == [("/question", message)]
 
 

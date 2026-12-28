@@ -6,16 +6,16 @@ issue: 7236
 guards:
   - platform/packages/backend_core/tests/test_chat_branches.py
   - platform/packages/ui/tests/chat-question-retry.test.tsx
-  - rag/backend/tests/test_chat_branches.py
-  - nl2sql/backend/tests/test_sql_chat_branches.py
   - agent/backend/tests/test_chat_branches.py
 ---
 
 # D-7236 過去の質問を編集してやり直すと分岐になり、元のやり取りは残る
 
+> RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）で保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
+
 ## 決定
 
-- 3 製品のチャットで、自分の質問の吹き出しの下に「編集してやり直す」を置く。押すと、質問・添付・回答のモデル・製品の入力の設定（RAG の選んだファイル・分類・「個人用の資料も検索」、NL2SQL の生成方法）が入力欄に戻る。編集中に選んだ質問テンプレートは、編集している質問を置き換える。期限切れの添付など戻せないものは、入力欄の上に理由を出す。
+- チャット（3 製品で共通の Agent のチャット）で、自分の質問の吹き出しの下に「編集してやり直す」を置く。押すと、質問・添付・回答のモデル・入力の設定（選んだファイル・分類・「個人用の資料も検索」）が入力欄に戻る。編集中に選んだ質問テンプレートは、編集している質問を置き換える。期限切れの添付など戻せないものは、入力欄の上に理由を出す。
 - 送ると、その質問の 1 つ前の往復に新しい質問を付ける。元の質問とその後のやり取りは消さない。分かれた所には前後の質問へ切り替えるボタンを出す。「2 / 3」のような番号は出さない。
 - 会話は往復の木として持つ。各往復に 1 つ前の往復、会話に最後に使った分岐の末端を残す。どちらも無い前の会話は 1 本の並びとして読む。
 - モデルに渡す前の往復、確認への回答、外した資料、支援タスクの状態、使える添付・作ったファイルは、選んだ分岐の祖先の往復からだけ集める。
@@ -49,4 +49,5 @@ guards:
 ## 守るテスト
 
 - 先頭の `guards`
-- 画面: `rag/frontend/e2e/chat-branches.spec.ts`・`nl2sql/frontend/tests/e2e/sql-chat-branches.spec.ts`・`agent/frontend/e2e/chat-branches.spec.ts`
+- 画面: `agent/frontend/e2e/chat-branches.spec.ts`
+- RAG と NL2SQL の前のチャットのテストは、#7354 で画面と API を消したので外した。

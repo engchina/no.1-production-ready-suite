@@ -23,6 +23,7 @@ from app.rag.request_context import system_access_context
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.extraction import DocumentElement, ExtractionPage, StructuredExtraction
 from app.security.domain import RoleRecord
+from app.security.store import OracleSecurityStore
 from tests.guardrail_support import enable_oci_stub
 from tests.security_support import enable_production_auth
 from tests.test_answer_engine import FakeGenAi
@@ -130,6 +131,8 @@ def build_app() -> FastAPI:
     directory: Path = support.shared_dir()
     patch = MonkeyPatch()
     auth = enable_production_auth(patch)
+    # 認証はメモリに置くが、一覧は検索と同じ DB に書いた行を読む。
+    auth.service.run_history = OracleSecurityStore().run_history_store()
     settings = get_settings()
     # 製品の固定値は Wallet 前提。検査用の Free では接続を実際に試す。
     patch.setattr(

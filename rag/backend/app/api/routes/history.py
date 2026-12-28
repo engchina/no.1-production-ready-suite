@@ -1,50 +1,34 @@
-"""実行履歴 API（チャット・RAG 検索・Wiki 検索の実行の一覧と詳細。#1890・#6128）。
+"""実行の詳細の API（RAG 検索・Wiki 検索・Graph 検索。#1890・#6128）。
 
-見え方は #1889・#1954 の規則（system_admin は全員の実行。それ以外は、自分が実行した実行と、自分の
-会話で他の人〔system_admin〕が実行した実行）。一覧・件数・詳細は Oracle の SQL の条件で同じ範囲に
-絞る（`RunHistoryStore`）。範囲の外の実行の詳細は 404。一覧は「実行者」（すべて / 自分が実行 /
-他の人が実行）で絞れる。実行した人の表示名（「実行者」）は見る人を問わず返す。
+見え方は #1889・#1954 の規則（system_admin は全員の実行。それ以外は自分が実行した実行だけ）で、
+Oracle の SQL の条件で絞る（`RunHistoryStore`）。範囲の外の実行は 404。一覧は 3 製品で共有する
+実行履歴（`/api/run-history`。#7353）が返す。
 """
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pr_backend_core.api import DEFAULT_PAGE_LIMIT, OffsetParams, offset_params, paginate
+from fastapi import APIRouter, HTTPException, Query
 from pr_backend_core.observability.failure_diagnosis import read_failure_diagnosis
-from pr_backend_core.observability.model_usage import (
-    parse_run_usage,
-    run_usage_summary_fields,
-    run_usage_totals,
-)
+from pr_backend_core.observability.model_usage import parse_run_usage, run_usage_summary_fields
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
-from pr_system_settings.auth.visibility import DEFAULT_RUN_EXECUTOR_FILTER, RunExecutorFilter
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.search import _stored_citation_rows
 from app.clients.oracle import OracleClient
-from app.clients.oracle_run_history import RunHistoryStore, owner_user_uuids
+from app.clients.oracle_run_history import RunHistoryStore
 from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.request_context import current_audit_request_context
 from app.rag.saved_evidence import withhold_saved_answer
 from app.rag.trace_bodies import read_saved_trace_body
-from app.rag.trace_store import TraceSnapshot, run_trace_snapshot, run_trace_source
-from app.schemas.common import ApiResponse, Page
-from app.schemas.history import (
-    RunDetail,
-    RunSearchConditions,
-    RunStatus,
-    RunSummary,
-    RunSurface,
-    RunWikiSearch,
-)
+from app.rag.trace_store import TraceSnapshot, run_trace_snapshot, saved_run_trace
+from app.schemas.common import ApiResponse
+from app.schemas.history import RunDetail, RunSearchConditions, RunWikiSearch
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
-from app.security.user_names import display_names_by_user_hash, user_display_names
+from app.security.user_names import user_display_names
 
 router = APIRouter()
 
@@ -53,88 +37,24 @@ RUN_NOT_FOUND_MESSAGE = (
 )
 
 
-_INTERNAL_FIELDS = {
-    "user_id_hash",
-    "user_uuid",
-    "conversation_owner_hash",
-    "usage_total_tokens",
-    "usage_measurement",
-    "usage_models",
-}
-
-
-def _summary_fields(row: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
-    """Oracle の行を一覧の項目にする（利用者の hash・UUID は返さない）。"""
-    context = current_audit_request_context()
+async def _run_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """Oracle の行を詳細の項目にする（利用者の hash・UUID は返さない）。"""
+    caller = current_audit_request_context().user_id_hash
     user_uuid = row.get("user_uuid")
-    fields = {key: value for key, value in row.items() if key not in _INTERNAL_FIELDS}
-    models = row.get("usage_models")
-    if isinstance(models, str):
-        try:
-            models = json.loads(models)
-        except json.JSONDecodeError:
-            models = None
-    recorded = (
-        [value for value in models if isinstance(value, str) and value]
-        if isinstance(models, list)
-        else []
-    )
-    fields["models"] = list(dict.fromkeys(recorded)) or (
-        [row["model_id"]] if row.get("model_id") else []
-    )
-    fields["answer_generated"] = bool(row.get("answer_generated"))
+    names = await run_in_threadpool(user_display_names, [str(user_uuid)]) if user_uuid else {}
     review = row.get("needs_human_review")
-    fields["needs_human_review"] = None if review is None else bool(review)
-    fields["executed_by_me"] = (
-        context.user_id_hash is not None and row.get("user_id_hash") == context.user_id_hash
-    )
-    # 実行した人（実行者）の表示名は、見る人を問わず返す（#1954。持ち主の会話で system_admin が
-    # 実行した行を、持ち主が「〈名前〉が実行」と読む）。引けない利用者は空文字。
-    fields["executor_display_name"] = names.get(str(user_uuid), "") if user_uuid else ""
-    # 一覧の「token」の列（#3466）。SQL で取り出した合計と計測の状態だけを使う。
-    fields["total_tokens"], fields["usage_measurement"] = run_usage_totals(
-        row.get("usage_total_tokens"), row.get("usage_measurement")
-    )
-    return fields
-
-
-async def _executor_names(rows: list[dict[str, Any]]) -> dict[str, str]:
-    """実行した利用者の UUID → 表示名（一覧の「実行者」。#1954）。"""
-    uuids = owner_user_uuids(rows)
-    if not uuids:
-        return {}
-    return await run_in_threadpool(user_display_names, uuids)
-
-
-@router.get("/runs", response_model=ApiResponse[Page[RunSummary]])
-async def list_runs(
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
-    ],
-    q: str | None = Query(default=None, max_length=200),
-    surface: RunSurface | None = None,
-    status: RunStatus | None = None,
-    executor: RunExecutorFilter = DEFAULT_RUN_EXECUTOR_FILTER,
-    # 開始日時がこの時刻以後の実行だけ（ISO 8601。期間の絞り込み。#1955）。
-    since: datetime | None = None,
-) -> ApiResponse[Page[RunSummary]]:
-    """チャットと RAG 検索の実行を新しい順に返す。
-
-    質問・実行 ID の検索・種類・状態・実行者・期間で絞り込み、同じ条件の総件数を付ける（#1955）。
-    """
-    rows, total = await RunHistoryStore(OracleClient()).list_runs(
-        query=q.strip() if q and q.strip() else None,
-        surface=surface,
-        status=status,
-        executor=executor,
-        # タイムゾーンの無い時刻は UTC とみなす（画面は `toISOString()` の UTC を送る）。
-        since=since if since is None or since.tzinfo else since.replace(tzinfo=UTC),
-        limit=paging.limit,
-        offset=paging.offset,
-    )
-    names = await _executor_names(rows)
-    items = [RunSummary.model_validate(_summary_fields(row, names)) for row in rows]
-    return ApiResponse(data=paginate(items, total=total, limit=paging.limit, offset=paging.offset))
+    return {
+        **{
+            key: value
+            for key, value in row.items()
+            if key not in {"user_id_hash", "user_uuid"} and not key.endswith("_json")
+        },
+        "answer_generated": bool(row.get("answer_generated")),
+        "needs_human_review": None if review is None else bool(review),
+        "executed_by_me": caller is not None and row.get("user_id_hash") == caller,
+        # 実行した人の表示名は、見る人を問わず返す（#1954）。引けない利用者は空文字。
+        "executor_display_name": names.get(str(user_uuid), "") if user_uuid else "",
+    }
 
 
 @router.get("/runs/{run_id}", response_model=ApiResponse[RunDetail])
@@ -145,12 +65,10 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
     row = await store.get_run(run_id)
     if row is None:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE)
-    fields = _summary_fields(row, await _executor_names([row]))
-    fields.update(await _conversation_owner_fields(row))
     raw_stages = row.get("stages_json")
     stages: dict[str, Any] = raw_stages if isinstance(raw_stages, dict) else {}
     detail: dict[str, Any] = {
-        **{key: value for key, value in fields.items() if not key.endswith("_json")},
+        **await _run_fields(row),
         "error_code": _text_or_none(stages.get("error_code")),
         "failure_diagnosis": read_failure_diagnosis(stages.get("failure_diagnosis")),
         "storage_failures": [
@@ -174,12 +92,11 @@ async def get_run(run_id: str) -> ApiResponse[RunDetail]:
         "wiki_search": (
             _wiki_search(stages.get("conditions")) if row.get("surface") == "wiki" else None
         ),
-        "wiki_run_id": _text_or_none(stages.get("wiki_run_id")),
     }
-    # 詳細は利用量の全体を読むので、一覧の 2 つの値もそこから決める（概要と食い違わせない）。
     detail["total_tokens"], detail["usage_measurement"] = run_usage_summary_fields(detail["usage"])
-    if detail["usage"] is not None and detail["usage"].models:
-        detail["models"] = detail["usage"].models
+    detail["models"] = (detail["usage"].models if detail["usage"] is not None else None) or (
+        [row["model_id"]] if row.get("model_id") else []
+    )
     if detail["answer_generated"]:
         # 回答・引用・診断は回答の記録が正本（保持期間で消えていれば出さない）。
         record = await oracle.get_answer_record(run_id)
@@ -206,11 +123,10 @@ async def get_run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
 
     実行の詳細と同じ見え方で実行を開き（範囲の外は 404）、その実行の trace id で表を読む。
     """
-    oracle = OracleClient()
-    row = await RunHistoryStore(oracle).get_run(run_id)
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
     if row is None:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE)
-    return ApiResponse(data=await run_trace_snapshot(oracle, row))
+    return ApiResponse(data=await run_trace_snapshot(row))
 
 
 @router.get(
@@ -219,16 +135,14 @@ async def get_run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
 async def get_run_trace_body(
     run_id: str, span_id: str, slot: CallBodySlot, first_part: int = Query(default=0, ge=0)
 ) -> ApiResponse[BodyPage]:
-    oracle = OracleClient()
-    row = await RunHistoryStore(oracle).get_run(run_id)
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
     if row is None:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE)
-    saved, kind, record_id = await run_trace_source(oracle, row)
     page = await run_in_threadpool(
         read_saved_trace_body,
-        saved,
-        kind,
-        record_id,
+        saved_run_trace(row),
+        "history",
+        run_id,
         span_id=span_id,
         slot=slot,
         first_part=first_part,
@@ -236,22 +150,6 @@ async def get_run_trace_body(
     if page is None:
         raise HTTPException(status_code=404, detail="記録本文が見つかりません。")
     return ApiResponse(data=page)
-
-
-async def _conversation_owner_fields(row: dict[str, Any]) -> dict[str, Any]:
-    """詳細の「会話の持ち主」と、見ている利用者が持ち主か（#1954）。
-
-    会話の無い実行（RAG 検索）と、会話が削除された・持ち主の分からない実行は None。
-    """
-    owner_hash = row.get("conversation_owner_hash")
-    if not row.get("conversation_id") or not owner_hash:
-        return {"conversation_owner_display_name": None, "owned_by_me": None}
-    names = await run_in_threadpool(display_names_by_user_hash, {str(owner_hash)})
-    caller = current_audit_request_context().user_id_hash
-    return {
-        "conversation_owner_display_name": names.get(str(owner_hash), ""),
-        "owned_by_me": caller is not None and caller == owner_hash,
-    }
 
 
 def _search_conditions(value: object) -> RunSearchConditions | None:

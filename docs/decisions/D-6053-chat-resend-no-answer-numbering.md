@@ -4,14 +4,14 @@ status: approved
 decided: 2026-12-02
 issue: 6053
 guards:
-  - rag/backend/tests/test_chat_api.py
+  - agent/backend/tests/test_answer_file_review.py
 ---
 
 # D-6053 資料を選んだ再検索は同じ質問の送り直しで、回答に番号・評価の写しを付けない
 
 ## 決定
 
-チャット（RAG・Agent）で資料を選んで検索し直すときは、同じ質問の送り直し（新しいやり取り）として扱い、回答は会話の末尾に足す。通常の送信と違うのは検索の範囲だけ。回答に「回答 1」「回答 2」のような通し番号・版の番号を付けない（見出しを出すなら「回答」だけ）。回答の評価（解決した / 解決しなかった）は、それぞれの回答のボタンだけで見て変え、別の場所に写しを出さない。Agent も同じにする（#6057）。
+チャットで資料を選んで検索し直すときは、同じ質問の送り直し（新しいやり取り）として扱い、回答は会話の末尾に足す。通常の送信と違うのは検索の範囲だけ。回答に「回答 1」「回答 2」のような通し番号・版の番号を付けない（見出しを出すなら「回答」だけ）。回答の評価（解決した / 解決しなかった）は、それぞれの回答のボタンだけで見て変え、別の場所に写しを出さない。（#6057。RAG の前のチャットは #7354 で消した。）
 
 ## 理由
 
@@ -28,4 +28,4 @@ guards:
 
 ## 守るテスト
 
-- `rag/backend/tests/test_chat_api.py::test_resend_changes_only_the_search_scope_and_exclusions_last_for_the_conversation`（D-6053。番号・写しを出さないことは画面の決定で、テストは特定していない）
+- `agent/backend/tests/test_answer_file_review.py::test_resend_scopes_every_rag_call_and_exclusions_stay_until_restored`（D-6053。番号・写しを出さないことは画面の決定で、テストは特定していない）

@@ -123,7 +123,7 @@ def test_fault_updates_saved_snapshot_and_etag_without_mutating_call_input(
     assert len(update["etag"]) == 64
 
 
-@pytest.mark.parametrize("collection", ["chat_results", "conversations", "ontology_build_jobs"])
+@pytest.mark.parametrize("collection", ["conversations", "ontology_build_jobs"])
 def test_non_trace_documents_do_not_register_or_confirm_bodies(
     monkeypatch: pytest.MonkeyPatch, collection: str
 ) -> None:
@@ -149,9 +149,8 @@ def test_lost_execution_fence_never_registers_or_confirms_body(
     assert not owners and conn.events[-1] == "rollback"
 
 
-@pytest.mark.parametrize("ttl", [False, True])
 def test_delete_releases_only_missing_primary_owners_in_the_same_transaction(
-    monkeypatch: pytest.MonkeyPatch, ttl: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     conn = Connection()
     released: list[BodyOwner] = []
@@ -165,10 +164,7 @@ def test_delete_releases_only_missing_primary_owners_in_the_same_transaction(
 
     monkeypatch.setattr(trace_bodies, "release_body_owners", release)
     repository = OracleIncrementalNl2SqlRepository(connection_factory=conn.connect)
-    if ttl:
-        repository.delete_documents_older_than("history", seconds=100)
-    else:
-        repository.delete_document("history", "record-a")
+    repository.delete_document("history", "record-a")
     assert released == [BodyOwner("nl2sql", "history", "removed-a")]
     assert conn.events[-1] == "commit"
 

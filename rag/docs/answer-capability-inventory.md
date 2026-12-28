@@ -51,7 +51,6 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | 会話の履歴での質問の書き換えと発話の種類の判定（チャットの毎回の発話で 1 回。#4787） | 任意（設定 `RAG_HISTORY_REWRITE_ENABLED`） | LLM の失敗・書き換えの安全チェックの拒否 → 元の質問で続ける | LLM の失敗: `DS`（`history_rewrite`）。安全チェックの拒否は `LOG` だけ（例外ではないので `DS` に入れない）。`SP` の `history_rewrite` は成功のまま | 見せない（元の質問で答える） | `rag/backend/app/rag/pipeline.py::_rewrite_query_with_history`・`_safe_rewritten_query` |
 | 挨拶・雑談への根拠なしの短い応答（検索を飛ばす。#5774） | 任意（上の書き換えが発話を挨拶・雑談と分けたとき。選んだ登録済みQ&A・今回の確認への回答（対象範囲）があるときは飛ばさない。送信の前の登録済みQ&Aの候補と確認の提案も出さない） | 発話の種類が無い・不明・書き換えの失敗 → 検索する。応答の LLM の失敗・空の応答 → いつもの検索と回答に戻す | 応答の失敗: `LOG` と `SP` の `small_talk_reply` を失敗にする。飛ばしたことは診断の `retrieval_skipped` | 見せる（処理の経過に「検索せずに短く応じる」と理由） | `rag/backend/app/rag/pipeline.py::_small_talk_reply`・`rag/backend/app/rag/small_talk.py` |
 | 選んだ登録済みQ&Aの回答をそのまま返す（検索を飛ばす。#5107） | 任意（「回答の前に関連するQ&Aを提示する」がオンのプロファイルで、利用者が候補から Q&A を選んだ送信。入口が補完の後に Q&A を引き直す） | Q&A が無い・提示がオフ → 送信を 422 で断る（発話は保存しない）。候補の照会の失敗 → 候補なしで送る | 段 `approved_faq_answer`（選んだ Q&A）。回答の診断の `answer_source`・`approved_faq_id` | 見せる（処理の経過に「選んだ登録済みQ&Aの回答を返す」。回答の見出しを「登録済みQ&Aの回答」にし、検索と回答の生成をしていない案内） | `rag/backend/app/api/routes/search.py::_resolve_query_context`・`rag/backend/app/rag/approved_faq_answer.py`・`rag/backend/app/rag/pipeline.py::RagPipeline._run_engine` |
-| 会話の添付の根拠（#2517） | 任意 | 添付を読めない → 根拠に入れない。rerank の失敗 → 語の一致で選ぶ | `DS`（`chat_attachments`・`chat_attachment_rerank`）。添付が無いときは記録しない | 見せない | `rag/backend/app/rag/chat_attachments.py::attachment_evidence`・`pr_system_settings.chat_attachments.reading::read_attachments` |
 | 保存した回答の指示の読み取り（#1276） | 必須（未編集の空設定は有効） | 読めない → 通常回答の生成前に例外で停止。固定済みの要求snapshotは再読しない | 例外を呼び出し元へ伝播し、`DS` にしない | 見せない（生成前に停止） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._run` |
 
 ### 主の検索（`answer_engine.py::AnswerEngine._search`）
@@ -151,8 +150,6 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `section_outline` | 章節の目録 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._section_outline` |
 | `section_chunks` | 章節の chunk の読み込み | `rag/backend/app/rag/answer_engine.py::AnswerEngine._section_chunks` |
 | `history_rewrite` | 会話の履歴での質問の書き換えの LLM（回答エンジンの前の段） | `rag/backend/app/rag/pipeline.py::_rewrite_query_with_history` |
-| `chat_attachments` | 会話の添付の読み込み・解析（回答エンジンの前の段） | `rag/backend/app/rag/chat_attachments.py::attachment_evidence`・`pr_system_settings.chat_attachments.reading::read_attachments` |
-| `chat_attachment_rerank` | 会話の添付の箇所の rerank（回答エンジンの前の段） | `pr_system_settings.chat_attachments.reading::read_attachments` |
 | `text_search_tokenizer` | 全文検索の語の分割（Sudachi。rag_engine） | `rag/packages/rag_engine/rag_engine/retrieval/text_search_tokenizer.py::_content_terms`・`rag/packages/rag_engine/rag_engine/generation/answering.py::answer_question_result` |
 | `runtime_knowledge` | 用語・同義語の読み込み（rag_engine） | `rag/packages/rag_engine/rag_engine/generation/answering.py::answer_question_result` |
 | `rerank` | 原質問の rerank（rag_engine） | `rag/packages/rag_engine/rag_engine/generation/answering.py::_rerank_records` |
@@ -162,13 +159,12 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 - **必須の能力**（失敗すると回答がエラー・拒否になる）: 有効なときの安全チェック（入力・出力。fail-closed）、vector 検索（embedding を作れたとき）、全文検索の SQL、前後の文脈・1 頁目の読み込み、派生の chunk の原文の読み込み、入力の正規化、回答の生成（期限切れ・出力の形の誤り・入力の予算の超過を除く）。主の検索（Oracle の SQL）がすべて失敗したら 0 件にせずエラーにし、一部の一覧だけの失敗は残りで続けて `retrieval` を記録する（#3259・#3262 のテスト）。質問の embedding の失敗はエラーにせず全文検索へ縮退する（#4663）。
 - **任意の能力**は、上の表のとおり縮退して回答を続ける。縮退した結果を「確かめた」「精密な位置」として見せる経路は、静的確認の範囲では見当たらない。`models.rerank` は rerank が失敗したとき空にした（#3286）。
-- **記録が足りない縮退**: #3286 の表の処理（rerank・追加の検索文の rerank・会話の書き換え・会話の添付・Sudachi・章節の子の並べ替え）は `DS` に入れた。例外ではない縮退（書き換えの安全チェックの拒否・呼び出し元の検索文の拒否）は `DS` に入れない。
+- **記録が足りない縮退**: #3286 の表の処理（rerank・追加の検索文の rerank・会話の書き換え・Sudachi・章節の子の並べ替え）は `DS` に入れた。例外ではない縮退（書き換えの安全チェックの拒否・呼び出し元の検索文の拒否）は `DS` に入れない。
 - **診断に例外の文が残る経路**: 要求ごとの根拠の探し直しと、用語・同義語の読み込みは、例外の型の名前だけにした（#3284）。
 - **呼び出し元が判断できない点**: MCP の応答は `DS`（種類と回数）・`ZE`（段と件数）・`GD` を出す（#3262・#3546）。
 
 ## 未確認の事項
 
 - 実 Oracle・実 LLM での失敗の振る舞い（すべて静的確認）。
-- chat の入口（`rag/backend/app/api/routes/chat.py`）の質問の安全チェックの工程の span。
 - 1 行の記録の根拠を複数並べたとき（表計算・CSV の 1 行 = 1 chunk）に、別の行の値の取り違えを根拠をまたいで照合すること（回答の後の照合は持たない。D-4714）。
 - PDF・HTML・画像の表の根拠は、解析が組み立てた表の格子の行（`row_basis=parsed_table`。原本の座標ではない。#3429・#3547）までで、原本の表の行・列には結び付けない。Word の表のセルの座標（まとまりが複数の行を含むので、行の範囲だけを出す。1 行 = 1 記録にする案は採らない。#2594）。

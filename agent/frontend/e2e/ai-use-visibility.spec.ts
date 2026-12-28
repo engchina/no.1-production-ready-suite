@@ -308,19 +308,17 @@ test.describe("「AI 活用」のデータの見え方（#1889）", { tag: "@res
     await withListFilters(toolbar, (scope) => chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-executor"), "others"));
     await expect(page.getByTestId("run-row-run-own-hist")).toHaveCount(0);
     await expect(byAdmin).toBeVisible();
-    expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("executor")).toBe("others");
+    expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("executor")).toBe("others");
     await withListFilters(toolbar, (scope) => chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-executor"), "self"));
     await expect(byAdmin).toHaveCount(0);
     await expect(page.getByTestId("run-row-run-own-hist")).toBeVisible();
-    expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("executor")).toBe("mine");
+    expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("executor")).toBe("mine");
     await withListFilters(toolbar, (scope) => chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-executor"), "all"));
 
     // 待っている system_admin の実行は、持ち主には承認・再開を出さない。
-    await page.getByTestId("run-row-actions-run-admin-hist").click();
-    await expect(page.getByRole("menuitem", { name: "承認" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-
     await byAdmin.locator('a[data-run-id="run-admin-hist"]').click();
+    await expect(page.getByTestId("run-summary")).toBeVisible();
+    await expect(page.getByRole("button", { name: "承認", exact: true })).toHaveCount(0);
     // 概要の事実（実行者と違うときだけ会話の持ち主。#1954・#1955）。
     const summary = page.getByTestId("run-summary");
     await expect(summary.locator('[data-run-fact="executor"] dd')).toHaveText("管理 花子");

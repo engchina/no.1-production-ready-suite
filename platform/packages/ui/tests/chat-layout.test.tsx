@@ -135,11 +135,11 @@ describe("ChatLayout", () => {
   });
 
   it("testid の接頭辞で既存の spec の testid を残す", () => {
-    act(() => root.render(<Harness testIdPrefix="sql-chat" />));
-    expect($('[data-testid="sql-chat-history"]')).not.toBeNull();
-    expect($('[data-testid="sql-chat-panel"]')).not.toBeNull();
-    expect($('[data-testid="sql-chat-conversation"]')).not.toBeNull();
-    expect(toggle("sql-chat")).not.toBeNull();
+    act(() => root.render(<Harness testIdPrefix="db-admin-chat" />));
+    expect($('[data-testid="db-admin-chat-history"]')).not.toBeNull();
+    expect($('[data-testid="db-admin-chat-panel"]')).not.toBeNull();
+    expect($('[data-testid="db-admin-chat-conversation"]')).not.toBeNull();
+    expect(toggle("db-admin-chat")).not.toBeNull();
   });
 
   it("lg 以上: 履歴は既定で閉じ、開くと 20rem の列のパネルになる。閉じても aria-controls の先を残す", () => {

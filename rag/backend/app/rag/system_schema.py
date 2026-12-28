@@ -25,6 +25,7 @@ from pr_system_settings.auth.store import PLATFORM_AUTH_TABLES, OracleAuthStore
 from pr_system_settings.chat_attachments import CHAT_ATTACHMENT_TABLES
 from pr_system_settings.chat_sharing.records import CHAT_SHARE_TABLES
 from pr_system_settings.question_templates.records import QUESTION_TEMPLATE_TABLES
+from pr_system_settings.run_history.records import RUN_HISTORY_TABLES
 from pr_system_settings.system_schema import (
     DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED,
     ForeignKeySpec,
@@ -50,6 +51,12 @@ from rag_engine.adapters.oracle.native_hybrid import (
     NATIVE_HYBRID_PREFERENCE,
 )
 
+from app.clients.chat_retired_schema import (
+    RETIRE_CHAT_MIGRATION,
+    RETIRED_CHAT_INDEXES,
+    RETIRED_CHAT_SCHEMA,
+    RETIRED_CHAT_TABLES,
+)
 from app.clients.graph_delete import GraphsRemain, delete_all_graphs
 from app.clients.graph_job_store import BuildConflict
 from app.clients.graph_retired_schema import RETIRED_GRAPH_EXTRA_TABLES
@@ -154,7 +161,7 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_SEARCH_ANSWER_PROFILES",
     "RAG_ANSWER_RECORDS",
     "RAG_ANSWER_PROMPTS",
-    # 実行履歴（チャット・RAG 検索の実行。#1890）。
+    # 実行履歴（RAG 検索・Wiki 検索・Graph 検索の実行。#1890）。
     "RAG_RUN_HISTORY",
     # 文書の分類の一覧（#2131）。
     "RAG_DOCUMENT_CATEGORIES",
@@ -167,8 +174,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_DOCUMENT_SECTIONS",
     # 人が修正した章節の版（#4171）。RAG_DOCUMENTS を参照する。
     "RAG_DOCUMENT_SECTION_REVISIONS",
-    "RAG_CONVERSATIONS",
-    "RAG_MESSAGES",
     "RAG_INGESTION_JOBS",
     "RAG_INGESTION_SEGMENTS",
     "RAG_CHUNKS",
@@ -237,6 +242,7 @@ PRESERVED_TABLES: tuple[str, ...] = (
     "PLATFORM_TRACE_RECORDING_SETTINGS",
     *AUDIT_LOG_TABLES,
     *QUESTION_TEMPLATE_TABLES,
+    *RUN_HISTORY_TABLES,
     *CHAT_SHARE_TABLES,
     *ANSWER_STYLE_TABLES,
     *CHAT_ATTACHMENT_TABLES,
@@ -276,7 +282,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "RAG_DOCUMENT_CATEGORIES_PARENT_IDX",
     "RAG_DOCUMENT_CLEANUPS_DOCUMENT_IDX",
     "RAG_DOCUMENT_CLEANUPS_UPDATED_IDX",
-    "RAG_RUN_HISTORY_CONVERSATION_IDX",
     "RAG_DOCUMENTS_CONTENT_SHA256_IDX",
     "RAG_DOCUMENTS_TEXT_SHA256_IDX",
     "RAG_DOCUMENTS_DUPLICATE_IDX",
@@ -291,12 +296,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "RAG_DOCUMENT_KNOWLEDGE_BASES_TENANT_KB_IDX",
     "RAG_SEARCH_ANSWER_PROFILES_TENANT_NAME_UIDX",
     "RAG_SEARCH_ANSWER_PROFILES_TENANT_STATUS_IDX",
-    "RAG_CONVERSATIONS_SEARCH_ANSWER_PROFILE_IDX",
-    "RAG_CONVERSATIONS_TENANT_PROFILE_UPDATED_IDX",
-    "RAG_MESSAGES_CONVERSATION_CREATED_IDX",
-    "RAG_MESSAGES_REPLY_TO_IDX",
-    "RAG_MESSAGES_TENANT_CREATED_IDX",
-    "RAG_MESSAGES_TRACE_IDX",
     "RAG_INGESTION_JOBS_DOCUMENT_IDX",
     "RAG_INGESTION_JOBS_LEASE_IDX",
     "RAG_INGESTION_JOBS_RECIPE_IDX",
@@ -334,7 +333,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "RAG_FEEDBACK_BUSINESS_CREATED_IDX",
     "RAG_FEEDBACK_USER_TRACE_IDX",
     "RAG_FEEDBACK_DETAILS_TENANT_CREATED_IDX",
-    "RAG_FEEDBACK_DETAILS_MESSAGE_IDX",
     "RAG_FEEDBACK_DETAILS_TEXT_IDX",
     "RAG_EVALUATION_RUNS_RESULT_HASH_IDX",
     "RAG_EVALUATION_RUNS_TENANT_CREATED_IDX",
@@ -412,6 +410,9 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     ("RAG_SUPPORT_GUIDE_EMBEDDINGS", "TABLE"),
     # 検索・取込の監査の表（#7232）。
     *((name, "TABLE") for name in RETIRED_AUDIT_TABLES),
+    # RAG の前のチャットの表と、残る表に張った索引（#7354）。
+    *((name, "TABLE") for name in RETIRED_CHAT_TABLES),
+    *((name, "INDEX") for name in RETIRED_CHAT_INDEXES),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}
@@ -677,24 +678,36 @@ def pending_destructive_migrations(
     return items
 
 
-def _retired_audit_base_statements(pending: Collection[str]) -> list[str]:
-    """監査の表（#7232 で廃止）を変える過去の migration が未適用のとき、先に作る表の DDL。
+def _retired_base_statements(pending: Collection[str]) -> list[str]:
+    """廃止した監査（#7232）・チャット（#7354）の表を変える過去の migration が未適用のとき、
+    先に作る表の DDL。
 
     中断した初期化の再開などで起きる。それらの migration は表があることを前提にし、checksum を保つ
     ため SQL を変えられない。作った表は、廃止の migration か `_drop_retired_objects` が消す。
     """
 
     historical = historical_sections()
-    if not any(
+    sources: list[str] = []
+    if any(
         item["name"] in pending and item["table_name"].upper() in RETIRED_AUDIT_TABLES
         for item in historical["migrations"]
     ):
-        return []
+        sources.extend(
+            section["sql"]
+            for section in historical["base"]
+            if section["table_name"].upper() in RETIRED_AUDIT_TABLES
+        )
+    if any(
+        migration.name in pending
+        and migration.name != RETIRE_CHAT_MIGRATION
+        and migration.table_name.upper() in RETIRED_CHAT_TABLES
+        for migration in MIGRATIONS
+    ):
+        sources.append(RETIRED_CHAT_SCHEMA)
     return [
         statement
-        for section in historical["base"]
-        if section["table_name"].upper() in RETIRED_AUDIT_TABLES
-        for statement in split_sql_statements(section["sql"])
+        for source in sources
+        for statement in split_sql_statements(source)
         if _CREATE_INDEX_PATTERN.match(statement) is None
     ]
 
@@ -835,7 +848,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         else:
             pending = set(before["pending_versions"])
             self._execute_statements(
-                connection, _retired_audit_base_statements(pending.difference(applied_names))
+                connection, _retired_base_statements(pending.difference(applied_names))
             )
             for migration in MIGRATIONS:
                 if migration.name not in pending or migration.name in applied_names:

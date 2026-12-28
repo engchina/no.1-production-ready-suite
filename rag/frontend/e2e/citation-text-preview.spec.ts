@@ -2,7 +2,7 @@ import structuredSource from "./fixtures/structured-source-reader.json";
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
+import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, openSearchAnswer, selectSearchAnswerProfile } from "./_helpers";
 
 // #2512: 抜粋の長い根拠で「抜粋と頁・章節」を開いても、原文のプレビューを画面の外へ押し出さない（Agent と同じ共通の
 // `EvidenceSourceSheet`）。抜粋は要約の中の高さに上限のある領域でスクロールし（Tab で届き、下端のフェードで続きを
@@ -337,20 +337,12 @@ test("前項を開き上部の操作で引用位置に戻る", {tag:"@responsive
 });
 
 for (const extension of ["txt", "md", "markdown", "candidate.md", "unresolved.md", "csv", "xlsx", "docx", "json", "html", "htm"]) {
-  test(`Chatの原文の段落を強調する (${extension})`, {tag:"@responsive"}, async ({page}, testInfo) => {
+  test(`原文の段落を強調する (${extension})`, {tag:"@responsive"}, async ({page}, testInfo) => {
     await mockDatabaseReady(page); await mockLocalAuth(page);
     const name = `synthetic.${extension}`;
     const structured = extension === "csv" || extension === "xlsx" || extension === "docx" ? structuredSource[extension] : null;
 
     const cited = {document_id:"doc-text",chunk_id:"chunk-text",file_name:name,text:structured?.window.blocks.find(block=>block.cited)?.text ?? "見出し\n合成😀の本文です。",score:1,metadata:{recipe_id:"r1",chunk_set_id:"cs1",element_ids:structured ? [structured.element_id] : ["h","a"],context_role:"evidence",answer_citation_lines:extension.endsWith(".md") ? [] : [1],answer_citation_candidate_lines:extension.endsWith(".md") ? [1] : [],answer_citation_provenance:"child"}};
-    await page.route("**/api/search-answer-profiles**", route => route.fulfill({json:{data:{items:[PROFILE],total:1,limit:50,offset:0,has_next:false},error_messages:[],warning_messages:[]}}));
-    await page.route("**/api/chat/conversations**", route => {
-      const detail = {id:"c-text",search_answer_profile_id:PROFILE.id,title:"合成の原文確認",status:"ACTIVE",owned:true,message_count:2,created_at:"2026-11-01T00:00:00Z",updated_at:"2026-11-01T00:00:00Z",messages:[
-        {message_id:"u-text",conversation_id:"c-text",role:"USER",content:"合成の値を教えてください。",status:"COMPLETE",created_at:"2026-11-01T00:00:00Z",citations:[],guardrail_warnings:[]},
-        {message_id:"a-text",reply_to_message_id:"u-text",model:"synthetic-model",conversation_id:"c-text",role:"ASSISTANT",content:`資料により確認できた事項\n・合成😀の本文です。\n根拠：${name}`,status:"COMPLETE",created_at:"2026-11-01T00:00:01Z",citations:[cited],guardrail_warnings:[]},
-      ]};
-      return route.fulfill({json:{data:new URL(route.request().url()).pathname.endsWith("/c-text") ? detail : {items:[{...detail,messages:undefined}],total:1,offset:0,limit:25,has_next:false},error_messages:[],warning_messages:[]}});
-    });
     await page.route("**/api/documents/doc-text/reader?**", route => route.fulfill({json:{data:{revision:"v1",anchor_status:extension === "unresolved.md" ? "unresolved" : "exact",section_path:extension === "md" ? ["合成の章", "合成の節"] : [],blocks:[
       {id:"h",text:"見出し",offset:0,highlights:extension === "unresolved.md" ? [] : [[0,3]],cited:true},
       {id:"a",text:"合成😀の本文です。",offset:0,highlights:extension === "unresolved.md" ? [] : [[0,9]],cited:true},
@@ -360,8 +352,8 @@ for (const extension of ["txt", "md", "markdown", "candidate.md", "unresolved.md
       await page.route("**/api/documents/doc-text/recipes/r1/preview-source?**",route=>route.fulfill({json:{data:{file_name:"synthetic.jsonl",content_type:"application/vnd.production-ready.structured-records+jsonl",is_pdf:false,is_structured_records:true}}}));
       await page.route("**/api/documents/doc-text/reader?**",route=>route.fulfill({json:{data:{...structured.window,revision:"cs1"}}}));
     }
-    await page.goto(`/previous-chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
-    await page.getByTestId("chat-answer-body").getByRole("button").filter({hasText:name}).first().click();
+    const answer = await openSearchAnswer(page,{profile:PROFILE,answer:`資料により確認できた事項\n・合成😀の本文です。\n根拠：${name}`,citations:[cited]});
+    await answer.getByRole("button").filter({hasText:name}).first().click();
     const reader=page.getByTestId("evidence-reader-content");
     if(structured) {
       await expect(reader.locator("[data-source-record]")).not.toHaveCount(0);

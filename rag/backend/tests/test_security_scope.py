@@ -618,53 +618,6 @@ def test_search_answer_profile_without_permitted_kbs_is_forbidden_not_empty(
     assert _captured_knowledge_base_ids() == ["kb-1"]
 
 
-def test_chat_stream_without_permitted_kbs_is_forbidden(monkeypatch: MonkeyPatch) -> None:
-    """チャットも、検索・回答プロファイルの KB が 1 つも許可されていなければ stream の前に 403。"""
-    from app.api.routes import chat as chat_route
-    from app.clients.oracle import StoredConversation
-
-    views = {
-        "bv-1": SearchAnswerProfileConfig(knowledge_base_ids=["kb-1", "kb-2"]),
-        "bv-3": SearchAnswerProfileConfig(knowledge_base_ids=["kb-9"]),
-    }
-
-    class FakeChatOracle(ScopedViewOracle):
-        async def get_conversation(self, conversation_id: str) -> StoredConversation | None:
-            from app.rag.request_context import current_audit_request_context
-
-            # 呼んだ利用者の会話（続きを送れるのは持ち主だけ。#3244）。
-            return StoredConversation(
-                id=conversation_id,
-                search_answer_profile_id="bv-3",
-                created_at=datetime(2026, 1, 1, tzinfo=UTC),
-                updated_at=datetime(2026, 1, 1, tzinfo=UTC),
-                user_id_hash=current_audit_request_context().user_id_hash,
-            )
-
-    monkeypatch.setattr(chat_route, "OracleClient", lambda *_a, **_k: FakeChatOracle(views))
-
-    def fail_stream(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("stream は始めない")
-
-    monkeypatch.setattr(chat_route, "_start_answer_run", fail_stream)
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions(
-        "chatter",
-        ["menu.chat"],
-        search_answer_profile_ids=["bv-1", "bv-3"],
-        knowledge_base_ids=["kb-1"],
-    )
-    response = client.post(
-        "/api/chat/conversations/conversation-1/messages/stream",
-        json={"content": "規程は？"},
-        headers=login(client, "chatter"),
-    )
-    assert response.status_code == 403
-    assert response.json()["error_messages"] == [
-        search_route.SEARCH_ANSWER_PROFILE_KNOWLEDGE_BASES_FORBIDDEN_MESSAGE
-    ]
-
-
 def test_ensure_search_answer_profile_knowledge_bases_permitted() -> None:
     with _scope():
         search_route.ensure_search_answer_profile_knowledge_bases_permitted(["kb-9"])
@@ -721,6 +674,7 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_AUDIT_LOGS",
         # 質問テンプレート（3 製品で共有。#7273）。
         "PLATFORM_QUESTION_TEMPLATES",
+        "PLATFORM_RUN_HISTORY",
         # 会話の共有（3 製品で共有。D-7303）。
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",
@@ -757,18 +711,6 @@ def test_initialize_creates_platform_auth_tables_first_and_recreate_keeps_them(
     assert recreated["operation"] == "recreated"
     for table in PRESERVED_TABLES:
         assert (table, "TABLE") in database.objects
-
-
-@pytest.mark.anyio
-async def test_conversations_are_scoped_to_allowed_search_answer_profiles() -> None:
-    pool = FakeOraclePool(execute_results=[[], []])
-    oracle = _client(pool)
-    with _scope(search_answer_profile_ids={"bv-1"}):
-        assert await oracle.get_conversation("conversation-1") is None
-        assert await oracle.list_conversations() == []
-    for call in pool.connection.calls:
-        assert "search_answer_profile_id IN (:access_search_answer_profile_id_0)" in call.statement
-        assert call.parameters["access_search_answer_profile_id_0"] == "bv-1"
 
 
 @pytest.mark.anyio

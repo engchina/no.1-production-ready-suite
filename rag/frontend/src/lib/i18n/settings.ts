@@ -512,8 +512,6 @@ export const settingsJa = {
   "settings.answerNotice.description":
     "チャットと検索の回答の末尾に、毎回同じ文を出します。確認の質問・エラー・停止には出しません。",
   "settings.answerNotice.helperContact": "窓口の名前と連絡の方法（電話・URL など）を 1 行で書きます。検索・回答プロファイルと業務ガイドで上書きできます。",
-  "settings.chatAttachments.subtitle": "チャットでのファイル添付を許可するか選びます。",
-  "settings.chatAttachments.description": "添付は会話の期間だけ保存し、期限を過ぎると自動で消します。",
   "settings.uploadStorage.backend.local": "ローカルディレクトリ",
   "settings.uploadStorage.backend.oci": "OCI Object Storage",
 
@@ -536,12 +534,12 @@ export const settingsJa = {
   "settings.database.systemTables.error.recovery":
     "状態を再取得し、取込ジョブや Oracle のロック状態を確認して再試行してください。",
   "settings.database.systemTables.recreate.sectionDescription":
-    "文書・ナレッジベース・検索・回答プロファイル・会話・監査・評価など RAG の DB データを削除して作り直します。元に戻せません。原本と RAG 以外のオブジェクトは消しません。",
+    "文書・ナレッジベース・検索・回答プロファイル・監査・評価など RAG の DB データを削除して作り直します。元に戻せません。原本と RAG 以外のオブジェクトは消しません。",
   "settings.database.systemTables.confirmation.helper":
     "この操作は取り消せません。{phrase} と正確に入力し、続く確認ダイアログでも承認してください。",
   "settings.database.systemTables.confirm.title": "RAG の DB データを削除しますか？",
   "settings.database.systemTables.confirm.description":
-    "管理対象の RAG テーブルを削除して再作成します。DB 内の文書・chunk・設定・会話・監査・評価データは復元できません。",
+    "管理対象の RAG テーブルを削除して再作成します。DB 内の文書・chunk・設定・監査・評価データは復元できません。",
   "settings.loading": "設定を読み込んでいます",
   "settings.retrieval.prompts.title": "検索に使うプロンプト",
   "settings.retrieval.prompts.description": "質問の解釈と検索で、使う条件とモデルに渡す指示を確認できます。",

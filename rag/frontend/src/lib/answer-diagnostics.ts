@@ -58,7 +58,7 @@ export type AnswerDiagnostics = {
     question: string;
     answer: string;
   } | null;
-  /** チャットで会話履歴から書き換えた質問(書き換えなしは空)。 */
+  /** 会話の履歴から書き換えた質問(書き換えなしは空)。 */
   rewrittenQuestion: string;
   generatedQueries: string[];
   /**
@@ -303,51 +303,35 @@ function imageCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-/**
- * 回答モデルへ添付した根拠の画像の件数（#3444）。作成した直後の回答は配信の診断の `models.attached_images`、
- * 保存した回答は会話のメッセージの `answer_attached_images`（回答の記録の診断の同じ値）から読む。
- * 画像を添付しなかった回答・記録の無い回答は 0。
- */
-export function answerAttachedImages(diagnostics: unknown, savedMessage: unknown): number {
-  const live = parseAnswerDiagnostics(diagnostics)?.models.attachedImages ?? 0;
-  return Math.max(live, imageCount(record(savedMessage).answer_attached_images));
+/** 回答モデルへ添付した根拠の画像の件数（回答の診断の `models.attached_images`。#3444）。画像を添付しなかった回答は 0。 */
+export function answerAttachedImages(diagnostics: unknown): number {
+  return parseAnswerDiagnostics(diagnostics)?.models.attachedImages ?? 0;
 }
 
-/**
- * 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（#5107）。作成した直後の回答は配信の診断の
- * `answer_source`、保存した回答は会話のメッセージの `approved_faq_answer` から読む。
- */
-export function answerFromApprovedFaq(diagnostics: unknown, savedMessage: unknown): boolean {
-  if (parseAnswerDiagnostics(diagnostics)?.approvedFaq) return true;
-  return record(savedMessage).approved_faq_answer === true;
+/** 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（回答の診断の `answer_source`。#5107）。 */
+export function answerFromApprovedFaq(diagnostics: unknown): boolean {
+  return Boolean(parseAnswerDiagnostics(diagnostics)?.approvedFaq);
 }
 
-/**
- * 資料で答えた本文に引用を対応付けられなかった回答か（#5391）。作成した直後の回答は配信の診断の
- * `citation_missing`、保存した回答は会話のメッセージの `answer_citation_missing` から読む。
- */
-export function answerCitationMissing(diagnostics: unknown, savedMessage: unknown): boolean {
-  if (record(diagnostics).citation_missing === true) return true;
-  return record(savedMessage).answer_citation_missing === true;
+/** 資料で答えた本文に引用を対応付けられなかった回答か（回答の診断の `citation_missing`。#5391）。 */
+export function answerCitationMissing(diagnostics: unknown): boolean {
+  return record(diagnostics).citation_missing === true;
 }
 
 /**
  * 回答の見出し（「回答モデル: {名前}」。根拠の画像を添付した回答は「（画像も参照）」を添える。#3439・#3444）。
- * チャットの列と RAG 検索の回答で同じ文言にする（#3488）。名前が無ければ null。
+ * 名前が無ければ null。
  */
 export function answerModelHeading(label: string | null | undefined, attachedImages: number, otherResponseModels: readonly string[] = []): string | null {
   if (!label) return null;
-  const heading = attachedImages > 0 ? t("chat.column.modelWithImages", { name: label }) : t("chat.column.model", { name: label });
+  const heading = attachedImages > 0 ? t("search.answerModel.headingWithImages", { name: label }) : t("search.answerModel.heading", { name: label });
   // 要求したモデルと違うモデルが応答した回答は、見出しに応答のモデルを添える（要求したモデルの回答に見せない。#5699）。
-  return otherResponseModels.length ? heading + t("chat.column.respondedModels", { models: otherResponseModels.join(", ") }) : heading;
+  return otherResponseModels.length ? heading + t("search.answerModel.responded", { models: otherResponseModels.join(", ") }) : heading;
 }
 
-/** 回答の見出しに添える、要求したモデルと違う応答のモデル（#5699）。作った直後は診断、保存した回答はメッセージから読む。 */
-export function answerOtherResponseModels(diagnostics: unknown, savedMessage: unknown): string[] {
-  const live = differentResponseModels(parseAnswerDiagnostics(diagnostics)?.models.llm);
-  if (live.length) return live;
-  const saved = record(savedMessage).answer_other_response_models;
-  return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string" && id !== "") : [];
+/** 回答の見出しに添える、要求したモデルと違う応答のモデル（#5699）。 */
+export function answerOtherResponseModels(diagnostics: unknown): string[] {
+  return differentResponseModels(parseAnswerDiagnostics(diagnostics)?.models.llm);
 }
 
 function parseModels(value: unknown): AnswerDiagnostics["models"] {

@@ -52,8 +52,8 @@
     },
     {
       "name": "run_history",
-      "sha256": "8aadc2b0790336b74b6f7446a1aa2d1576f8034211fc65d17f1aa5965775d76e",
-      "statement_count": 4,
+      "sha256": "d296239948527f895f97c6f5c782392418b9062279c1a28d83b3cd1c3a5d2a36",
+      "statement_count": 3,
       "table_name": "rag_run_history"
     },
     {
@@ -97,18 +97,6 @@
       "sha256": "6ecc1c7fdfc7ee6c6a79aeaa8e0d96a2b2251f94ef2fc4f427921206ddea94a4",
       "statement_count": 1,
       "table_name": "rag_document_section_revisions"
-    },
-    {
-      "name": "conversations",
-      "sha256": "150704bb6c7a3da95fa0f43d6cbd39bda4918eb5cb0fad7173537eeb231983c7",
-      "statement_count": 3,
-      "table_name": "rag_conversations"
-    },
-    {
-      "name": "messages",
-      "sha256": "282e424a5290de4c87cc54cc09da797944c279acc0112534955121d808804692",
-      "statement_count": 5,
-      "table_name": "rag_messages"
     },
     {
       "name": "ingestion_jobs",
@@ -232,14 +220,14 @@
     },
     {
       "name": "citation_feedback",
-      "sha256": "080fe7a1281d9f4b66260e9b5d33292ff338cfd689c5f77024d5bb268ff5e4d3",
+      "sha256": "cc70eeca832c0ec5c48366c276654275eecc194538530cda7cda8df5b9d53812",
       "statement_count": 5,
       "table_name": "rag_citation_feedback"
     },
     {
       "name": "feedback_details",
-      "sha256": "1397717e187f8aa0208a305c645564084320d84a16ceaf76b8a654f9c3a7d1fd",
-      "statement_count": 4,
+      "sha256": "26898370a24dd639ac064c358d3293b1bc99ca1eb83fcd7977953df7b918db7a",
+      "statement_count": 3,
       "table_name": "rag_feedback_details"
     },
     {
@@ -279,8 +267,8 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "02091f95a85099190fd641888b1e93964f544026fc5dd2e5b5fa4ba95469ef42",
-  "statement_count": 170,
+  "sha256": "b08ea9d0056312b7d59ff262431fd8d99ad6415272dd5e3b4d1f03d96ca9990e",
+  "statement_count": 160,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {
     "distance": "COSINE",

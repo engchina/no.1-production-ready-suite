@@ -23,6 +23,7 @@ from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
 from pr_system_settings.auth.router import build_auth_router
 from pr_system_settings.question_templates.router import build_question_templates_router
+from pr_system_settings.run_history.router import build_run_history_router
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.oracle import OracleClient
@@ -108,6 +109,9 @@ router.include_router(
         current_principal=current_principal,
         manage_permission=QUESTION_TEMPLATES_MANAGE,
     )
+)
+router.include_router(
+    build_run_history_router(get_service=get_security_service, current_principal=current_principal)
 )
 
 

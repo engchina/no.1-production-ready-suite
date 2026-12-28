@@ -1,11 +1,8 @@
 /**
  * RAG の失敗を 3 製品共通の失敗の表示（`ProcessFailureNotice` の `ProcessFailure`）に写す（#2342）。
  *
- * - チャットの回答の失敗（SSE の `error`・保存済みの ERROR の回答）: 何が起きたか（止まった工程）→ 原因（backend の
- *   利用者向けの文）→ 次の操作（もう一度送信・トレース ID を添えて管理者へ）→「詳細」（止まった段・エラーの種類・
- *   エラーコード・トレース ID・時刻）。
  * - 作った回答を保存できなかった（`storage_failures`）: 回答は残したまま、warning で欠けたものと理由を出す。
- * - 実行の詳細の失敗: チャットと同じ 1 文目・次の操作、技術的な詳細は同じ項目。
+ * - 実行の詳細の失敗: 何が起きたか（止まった工程）→ 原因 → 次の操作 →「詳細」（止まった段・エラーの種類・エラーコード）。
  * 並べ方・「詳細」の項目は共通の部品が持ち、ここは値と文言（i18n）を渡すだけ。
  */
 import { failureDiagnosisReason, type ProcessFailure, type ProcessFailureLabels } from "@production-ready/ui";
@@ -38,39 +35,9 @@ export function failedStageLabel(stage: string): string {
   return answerStepDisplayName(stage);
 }
 
-/** 失敗の 1 文目（止まった工程が分かれば工程の名前を入れる。チャットと実行の詳細で同じ文）。 */
+/** 失敗の 1 文目（止まった工程が分かれば工程の名前を入れる）。 */
 function failureSummary(stage: string | null | undefined): string {
   return stage ? t("failure.summaryAt", { step: failedStageLabel(stage) }) : t("failure.summary");
-}
-
-/** チャットの回答の失敗の情報（SSE の `error` の項目。保存済みの ERROR の回答は本文と trace_id だけ）。 */
-export interface ChatAnswerFailureInfo {
-  message: string;
-  traceId?: string | null;
-  errorType?: string | null;
-  errorCode?: string | null;
-  stage?: string | null;
-  occurredAt?: string | null;
-}
-
-export function chatAnswerFailure(info: ChatAnswerFailureInfo): ProcessFailure {
-  return {
-    summary: failureSummary(info.stage),
-    cause: info.message,
-    nextAction: t("failure.answer.next"),
-    failedStep: info.stage ? failedStageLabel(info.stage) : null,
-    errorType: info.errorType,
-    errorCode: info.errorCode,
-    traceId: info.traceId,
-    occurredAt: info.occurredAt,
-  };
-}
-
-/** 保存できなかったもの（回答の記録・会話の回答）ごとの、利用者への影響の文。 */
-function storageImpact(step: StorageFailure["step"]): string {
-  return step === "chat_message_save"
-    ? t("failure.storage.chatMessageSave")
-    : t("failure.storage.answerRecordSave");
 }
 
 /** 作った回答を保存できなかったときの warning（保存の失敗が無ければ null）。 */
@@ -82,7 +49,7 @@ export function storageFailureNotice(
   const [first] = failures;
   return {
     summary: t("failure.storage.summary"),
-    cause: failures.map((failure) => storageImpact(failure.step)).join("\n"),
+    cause: t("failure.storage.answerRecordSave"),
     nextAction: t("failure.storage.next"),
     failedStep: failures.map((failure) => answerStageLabel(failure.step)).join("・"),
     errorType: first.error_type,

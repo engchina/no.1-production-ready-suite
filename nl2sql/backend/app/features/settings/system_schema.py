@@ -169,6 +169,16 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
     MigrationArtifact(
         32, "032_db_admin_chat_deleted_at.sql", "keep deleted DB admin chat conversations"
     ),
+    MigrationArtifact(
+        33,
+        "033_remove_sql_chat_data.sql",
+        "remove the data of the former SQL chat",
+        destructive_note=(
+            "チャットを 3 製品で 1 つにしたため、NL2SQL の前のチャットの会話・添付・共有と、"
+            "その実行履歴を削除します。評価の付いた実行履歴は残ります。DB 管理チャット・SQL 生成・"
+            "MCP・品質評価のデータは削除しません。"
+        ),
+    ),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。
@@ -254,6 +264,7 @@ PRESERVED_TABLES = frozenset(
         "PLATFORM_TRACE_RECORDING_SETTINGS",
         "PLATFORM_AUDIT_LOGS",
         "PLATFORM_QUESTION_TEMPLATES",
+        "PLATFORM_RUN_HISTORY",
         # 会話の共有（D-7303）。
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",
@@ -783,7 +794,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
                     if code in IGNORED_APPLY_CODES:
                         continue
                     if (
-                        migration.version in {9, 29}
+                        migration.version in {9, 29, 33}
                         and code == "ORA-00942"
                         and "NL2SQL_APP_ROLE_PERMISSIONS" in statement.upper()
                     ):

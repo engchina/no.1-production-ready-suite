@@ -1,7 +1,7 @@
 import { MOCK_NOW, expect, test } from "./fixtures/mock-api";
 
 /**
- * チャットの会話の履歴の期間（3 製品の 4 つのチャットで同じ。#2340）。`GET /api/threads` は最後の更新が直近 N 日の
+ * チャットの会話の履歴の期間（2 つのチャットで同じ。#2340）。`GET /api/threads` は最後の更新が直近 N 日の
  * 会話だけを返し、`history_days` を付ける。見出しの横（lg 未満はシートの先頭）に「最近 N 日」を出し、0 件は期間を
  * 含めた文にする。desktop と mobile-375 の 2 project で実行する。
  */

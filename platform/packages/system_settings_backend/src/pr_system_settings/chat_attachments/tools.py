@@ -343,11 +343,7 @@ class ChatAttachmentToolset:
         self._images = images
         self._images_left = images.limit if images is not None else 0
         self._images_lock = threading.Lock()
-        self._stop = threading.Event()
-        outer = control or ReadControl()
-        self._control = ReadControl(
-            cancelled=lambda: self._stop.is_set() or outer.cancelled(), deadline=outer.deadline
-        )
+        self._control = control or ReadControl()
         self._on_notices = on_notices
         self._question_id = question_id
         # 読もうとして読めなかった画像の場所（添付の ID → `visual_id` → 頁）。後で読めたら外す。
@@ -414,10 +410,6 @@ class ChatAttachmentToolset:
             if kept != self._notices:
                 self._notices = kept
                 self._on_notices(self._sorted_notices())
-
-    def stop(self) -> None:
-        """読み取り中の解析を止める（質問を取り消したとき）。"""
-        self._stop.set()
 
     def is_blocked(self, attachment_id: str) -> bool:
         return attachment_id in self._blocked
@@ -494,13 +486,11 @@ class ChatAttachmentToolset:
         """読める内容（画像を読み取った文は、元の場所の節として入る）。"""
         return self._parsed(attachment_id).readable()
 
-    def read_images(
-        self, attachment_ids: Sequence[str], *, section_id: str | None = None, read: bool = True
-    ) -> None:
+    def read_images(self, attachment_ids: Sequence[str], *, section_id: str | None = None) -> None:
         """解析した添付の画像の頁・文書の中の画像を、この質問の上限まで読む（#7123）。
 
         添付が複数あれば、どの添付も読めるように 1 つずつ順に割り当てる。`section_id` はその 1 つ
-        だけを読む。`read=False` は読まずに、読めていない場所を知らせるだけにする。
+        だけを読む。
         """
         images = self._images
         waiting: list[list[tuple[ChatAttachmentRecord, AttachmentVisual]]] = [
@@ -515,7 +505,7 @@ class ChatAttachmentToolset:
             for key in attachment_ids
         ]
         queue = [item for group in zip_longest(*waiting) for item in group if item is not None]
-        if images is not None and read and queue:
+        if images is not None and queue:
             with self._images_lock:
                 left = self._images_left
                 if self._question_id:

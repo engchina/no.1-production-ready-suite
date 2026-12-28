@@ -5,31 +5,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  DEFAULT_HISTORY_FILTERS,
-  DEFAULT_HISTORY_KIND,
-  HISTORY_KIND_FILTERS,
-  HISTORY_RUN_STATUSES,
-  hasActiveHistoryFilters,
-  hasActiveNonPeriodHistoryFilters,
   historyCancellation,
-  historyConversationHref,
-  historyDetailPath,
   historyExecutor,
   historyKind,
   historyKindDisplay,
-  historyListUsage,
-  historyOwner,
-  historyRequestUrl,
   historyRunStatus,
-  historyRunStatusLabel,
   isUnexecutedHistory,
   historyUnexecutedReason,
   historySqlGenerationHref,
   historyUsageView,
-  isHistoryListNarrowed,
-  normalizeHistoryFilters,
 } from "../src/features/nl2sql/historyManagementState.ts";
-import { DEFAULT_RUN_PERIOD, formatRunCancellation } from "@production-ready/ui";
+import { formatRunCancellation } from "@production-ready/ui";
 import { prefillFromSearchParams } from "../src/features/nl2sql/queryPrefillState.ts";
 import type { HistoryItem } from "../src/features/nl2sql/types.ts";
 
@@ -51,71 +37,9 @@ const base: HistoryItem = {
   feedback_comment: "",
 };
 
-test("history request URL maps the common filters to the backend parameters", () => {
-  const now = new Date("2026-10-15T12:00:00.000Z");
-  assert.equal(
-    historyRequestUrl({ offset: 0, limit: 25, filters: DEFAULT_HISTORY_FILTERS }, now),
-    // 種類の既定は「品質評価以外」（品質評価の Run が MCP で呼んだ実行を既定で隠す。#1986）。
-    // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。
-    "/api/nl2sql/history?limit=25&offset=0&kind=not_evaluation&since=2026-10-14T12%3A00%3A00.000Z"
-  );
-  assert.equal(
-    historyRequestUrl({ offset: 0, limit: 25, filters: { ...DEFAULT_HISTORY_FILTERS, kind: "all", period: "all" } }, now),
-    "/api/nl2sql/history?limit=25&offset=0"
-  );
-  const url = new URL(
-    historyRequestUrl(
-      {
-        offset: 50,
-        limit: 25,
-        filters: { search: "  売上 ", status: "blocked", kind: "chat", period: "24h", executor: "self" },
-      },
-      now
-    ),
-    "http://localhost"
-  );
-  assert.equal(url.searchParams.get("q"), "売上");
-  assert.equal(url.searchParams.get("status"), "blocked");
-  assert.equal(url.searchParams.get("kind"), "chat");
-  assert.equal(url.searchParams.get("since"), "2026-10-14T12:00:00.000Z");
-  // 画面の「自分が実行」（self）は backend の mine（#1954）。
-  assert.equal(url.searchParams.get("executor"), "mine");
-  assert.equal(url.searchParams.get("offset"), "50");
-});
-
-test("stored filters fall back to the defaults when an old or broken value is read", () => {
-  assert.deepEqual(normalizeHistoryFilters(null), DEFAULT_HISTORY_FILTERS);
-  // 古い版の「mine」・NL2SQL が写せない状態（failed）は「すべて」として読む。
-  assert.deepEqual(
-    normalizeHistoryFilters({ search: "x", status: "failed", kind: "api", period: "1y", executor: "mine" }),
-    { ...DEFAULT_HISTORY_FILTERS, search: "x" }
-  );
-  assert.equal(hasActiveHistoryFilters(DEFAULT_HISTORY_FILTERS), false);
-  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, search: "  " }), false);
-  // 期間は既定（過去 24 時間）が基準。「すべて」を選ぶと既定からの変更として数える（#3386）。
-  assert.equal(DEFAULT_HISTORY_FILTERS.period, DEFAULT_RUN_PERIOD);
-  assert.equal(DEFAULT_RUN_PERIOD, "24h");
-  assert.equal(normalizeHistoryFilters({}).period, "24h");
-  assert.equal(normalizeHistoryFilters({ period: "all" }).period, "all");
-  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "24h" }), false);
-  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "all" }), true);
-  assert.equal(hasActiveNonPeriodHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, period: "all" }), false);
-  // 件数の「N 件（全 M 件）」は期間で絞っていれば既定の 7 日でも出し、「すべて」なら出さない。
-  assert.equal(isHistoryListNarrowed(DEFAULT_HISTORY_FILTERS), true);
-  assert.equal(isHistoryListNarrowed({ ...DEFAULT_HISTORY_FILTERS, period: "all" }), false);
-  // 種類は既定（品質評価以外）が基準。「すべて」を選ぶと絞り込みとして数える（#1986）。
-  assert.equal(DEFAULT_HISTORY_FILTERS.kind, DEFAULT_HISTORY_KIND);
-  assert.equal(hasActiveHistoryFilters({ ...DEFAULT_HISTORY_FILTERS, kind: "all" }), true);
-  assert.deepEqual(HISTORY_KIND_FILTERS, ["not_evaluation", "all", "chat", "query", "mcp", "evaluation"]);
-  assert.equal(normalizeHistoryFilters({ kind: "evaluation" }).kind, "evaluation");
-});
-
-test("history rows map to the common status, kind, executor and owner", () => {
+test("history rows map to the common status, kind and executor", () => {
   assert.equal(historyRunStatus(base), "succeeded");
   assert.equal(historyRunStatus({ ...base, safety_is_safe: false }), "blocked");
-  assert.equal(historyKind({ ...base, kind: "chat" }), "chat");
-  // `kind` の無い古い応答は会話の持ち主の有無で決める。
-  assert.equal(historyKind({ ...base, conversation_owner_display_name: "山田" }), "chat");
   assert.equal(historyKind(base), "query");
   // MCP・品質評価（#1986）。`kind` の無い応答はきっかけ（`run_source`）を先に見る。
   assert.equal(historyKind({ ...base, kind: "evaluation" }), "evaluation");
@@ -133,46 +57,6 @@ test("history rows map to the common status, kind, executor and owner", () => {
     name: "削除済みのユーザー",
     isSelf: false,
   });
-
-  // 持ち主は実行者と違うときだけ。
-  assert.equal(historyOwner(base), null);
-  assert.equal(historyOwner({ ...own, conversation_owner_display_name: "山田", owned_by_me: true }), null);
-  assert.deepEqual(
-    historyOwner({ ...own, executed_by_me: false, executor_display_name: "管理者", conversation_owner_display_name: "山田", owned_by_me: true }),
-    { name: "山田", isSelf: true }
-  );
-  assert.equal(
-    historyOwner({ ...own, executed_by_me: false, conversation_owner_display_name: "山田", owned_by_me: false }),
-    null
-  );
-});
-
-test("detail path opens the run by id", () => {
-  assert.equal(historyDetailPath("/history", "run 1"), "/history?id=run+1");
-});
-
-test("「会話を開く」はチャットの往復だけ、会話を見られる人に出す (#2343)", () => {
-  const chat: HistoryItem = { ...base, id: "history-1", job_id: "job-1", kind: "chat", session_id: "conv-1", owned_by_me: true };
-  const canOpen = { seesAllUsers: false, canOpenChat: true };
-  assert.equal(historyConversationHref(chat, canOpen), `/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`);
-  // もう一度実行した行は `chat_job_id`。往復の ID が残っていない前の行は、最後に使った分岐を開く（#7236）。
-  assert.equal(
-    historyConversationHref({ ...chat, job_id: "", chat_job_id: "job-2" }, canOpen),
-    "/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-2",
-  );
-  assert.equal(historyConversationHref({ ...chat, job_id: "" }, canOpen), "/previous-chat?profile_id=sales&conversation_id=conv-1");
-  // SQL 生成・MCP・品質評価の実行は開く元の会話が無い。
-  for (const kind of ["query", "mcp", "evaluation"] as const) {
-    assert.equal(historyConversationHref({ ...chat, kind }, canOpen), null);
-  }
-  assert.equal(historyConversationHref({ ...chat, session_id: "" }, canOpen), null);
-  assert.equal(historyConversationHref({ ...chat, owned_by_me: false }, canOpen), null);
-  assert.equal(historyConversationHref(chat, { seesAllUsers: false, canOpenChat: false }), null);
-  // system_admin は他の利用者の会話も開ける。
-  assert.equal(
-    historyConversationHref({ ...chat, owned_by_me: false }, { seesAllUsers: true, canOpenChat: true }),
-    `/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`
-  );
 });
 
 test("「SQL 生成で開く」は本人の SQL 生成の実行だけ、質問と条件を入れた SQL 生成の URL にする (#3309)", () => {
@@ -191,12 +75,12 @@ test("「SQL 生成で開く」は本人の SQL 生成の実行だけ、質問�
     historySqlGenerationHref({ ...query, engine: "auto" as HistoryItem["engine"] }, canOpen),
     "/query?question=%E5%90%88%E6%88%90%E3%81%AE%E8%B3%AA%E5%95%8F+A&profile_id=sales"
   );
-  // 他の人の実行（system_admin が見る）・権限が無い・チャット・MCP・品質評価・古い応答は出さない。
+  // 他の人の実行（system_admin が見る）・権限が無い・MCP・品質評価・古い応答は出さない。
   assert.equal(historySqlGenerationHref({ ...query, executed_by_me: false }, canOpen), null);
   assert.equal(historySqlGenerationHref({ ...query, executed_by_me: undefined }, canOpen), null);
   assert.equal(historySqlGenerationHref(query, { canOpenQuery: false }), null);
-  for (const kind of ["chat", "mcp", "evaluation"] as const) {
-    assert.equal(historySqlGenerationHref({ ...query, kind, session_id: "conv-1" }, canOpen), null);
+  for (const kind of ["mcp", "evaluation"] as const) {
+    assert.equal(historySqlGenerationHref({ ...query, kind }, canOpen), null);
   }
   assert.equal(historySqlGenerationHref({ ...query, question: " " }, canOpen), null);
 });
@@ -229,7 +113,6 @@ test("実行の詳細の処理の経過はチャットと同じ span の木（#3
 });
 
 test("停止の行は状態「停止」と、取り消した人と入口の「取消」に写す（#3348）", () => {
-  assert.deepEqual(HISTORY_RUN_STATUSES, ["succeeded", "blocked", "cancelled"]);
   const cancelled = (cancellation: HistoryItem["cancellation"]): HistoryItem => ({
     ...base,
     generated_sql: "",
@@ -255,7 +138,7 @@ test("停止の行は状態「停止」と、取り消した人と入口の「�
   assert.equal(view(cancelled(null)), null);
 });
 
-test("SQL を作らずに終えた行は確認待ち・回答不可の文言で、評価・SQL の対象にしない（#6030）", () => {
+test("SQL を作らずに終えた行は、評価・SQL の対象にしない（#6030）", () => {
   const row = (run_status: HistoryItem["run_status"]): HistoryItem => ({
     ...base,
     generated_sql: "",
@@ -263,19 +146,12 @@ test("SQL を作らずに終えた行は確認待ち・回答不可の文言で�
     run_status,
   });
   assert.equal(historyRunStatus(row("needs_clarification")), "waiting");
-  assert.equal(historyRunStatusLabel(row("needs_clarification")), "確認待ち");
   assert.equal(historyRunStatus(row("unanswerable")), "failed");
-  assert.equal(historyRunStatusLabel(row("unanswerable")), "回答不可");
   assert.equal(isUnexecutedHistory(row("needs_clarification")), true);
   assert.equal(isUnexecutedHistory(row("cancelled")), true);
-  // 停止・実行した行は共通の文言のまま。
-  assert.equal(historyRunStatusLabel(row("cancelled")), undefined);
-  assert.equal(historyRunStatusLabel(base), undefined);
   assert.equal(isUnexecutedHistory(base), false);
   assert.match(historyUnexecutedReason(row("unanswerable")) ?? "", /SQL を作れない/);
   assert.equal(historyUnexecutedReason(row("cancelled")), null);
-  // 状態の絞り込みの選択肢は増やさない（「すべて」で見る）。
-  assert.deepEqual(HISTORY_RUN_STATUSES, ["succeeded", "blocked", "cancelled"]);
 });
 
 test("model usage: Enterprise AI は記録した数、Select AI は数を作らず未計測、記録の無い行は未計測（#3543）", () => {
@@ -334,10 +210,4 @@ test("model usage: Enterprise AI は記録した数、Select AI は数を作ら�
   assert.deepEqual(historyUsageView({ usage: null }).usage, { tokens: null, note: "未計測" });
   assert.deepEqual(historyUsageView({}).usage, { tokens: null, note: "未計測" });
 
-  // 一覧の「token」の列は詳細と同じ規則。
-  assert.deepEqual(historyListUsage({ total_tokens: 1280, usage_measurement: "complete" }), { tokens: 1280, note: null });
-  assert.deepEqual(historyListUsage({ total_tokens: 12, usage_measurement: "partial" }), { tokens: 12, note: "一部計測" });
-  assert.deepEqual(historyListUsage({ total_tokens: 0, usage_measurement: "complete" }), { tokens: 0, note: null });
-  assert.deepEqual(historyListUsage({ total_tokens: null, usage_measurement: "unmeasured" }), { tokens: null, note: "未計測" });
-  assert.deepEqual(historyListUsage({}), { tokens: null, note: "未計測" });
 });

@@ -1951,7 +1951,7 @@ class _ToolRecorder:
         引数）。
 
         標準の接続の、引数を持つツールだけ。印は利用者がチャットで送った質問の Run だけに付け、
-        本文は RAG だけが読む（D-7349）。モデルが渡した同じ名前の引数は使わない。
+        本文は RAG だけが読む（D-7354）。モデルが渡した同じ名前の引数は使わない。
         """
         if definition is None or definition.mcp_server_id not in data_scope.DATA_SCOPE_CONNECTIONS:
             return arguments

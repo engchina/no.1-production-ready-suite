@@ -1,14 +1,12 @@
 """根拠を読む入口の認可の行列（入口 × 主体 × 範囲。OWASP API1 / BOLA。#3252）。
 
 入口ごとの詳しいテストは各 module（``test_source_preview``・``test_figure_url``・
-``test_mcp_profile_scope``・``test_chat_visibility``・``test_run_history`` など）にあり、ここでは
+``test_mcp_profile_scope``・``test_run_history`` など）にあり、ここでは
 「どの入口を、どの主体と範囲で呼ぶと、何が返るか」を 1 か所の表で固定する。新しい入口・経路で判定が
 抜けたら、この表の行が落ちる。
 
-- 保存した根拠の再表示（チャットの会話の取得・実行履歴の詳細・保存された回答の詳細）: 見る人の
+- 保存した根拠の再表示（実行履歴の詳細・保存された回答の詳細）: 見る人の
   今の権限で文書を確かめ直し、見られない根拠は抜粋・文書を返さず件数だけ（判断 A）。
-- 会話の履歴の入口: 他の利用者の会話は 404、system_admin は閲覧だけ（内容を足すのは 403。#3244）、
-  別の会話のメッセージ ID を混ぜた呼び出しは 404、履歴の組み立てに別の会話は入らない。
 - 署名つきの URL（原文のプレビュー・図）: 読むたびにトークンの利用者の今の状態・権限・範囲を
   確かめる（期限切れ 410・改ざん 403・権限を外した / 無効にした 403・範囲の外 404）。トークンは
   文書・chunk・版に縛り、頁の番号は同じ文書の中だけを読む。
@@ -28,26 +26,21 @@ from typing import Any
 
 import pytest
 from pr_system_settings.auth.service_token import issue_service_token
-from pr_system_settings.auth.visibility import OTHERS_CONTENT_FORBIDDEN_MESSAGE
 from pytest import MonkeyPatch
 
-from app.api.routes import chat as chat_route
 from app.api.routes import documents as documents_route
 from app.api.routes import figures as figures_route
 from app.api.routes import history as history_route
 from app.api.routes import search as search_route
 from app.api.routes import source_previews as source_previews_route
-from app.clients.oracle import StoredConversation, StoredMessage
 from app.config import get_settings
 from app.main import app
 from app.mcp import tools as mcp_tools
 from app.rag import document_crop, section_map_service
-from app.rag.chat_answer_runs import ChatAnswerRunService
 from app.rag.figure_url import issue_figure_token
 from app.rag.request_context import current_audit_request_context, user_id_hash_for
 from app.rag.source_preview import SOURCE_PREVIEW_TTL_SECONDS, issue_source_preview_token
 from app.security.domain import RoleRecord
-from app.security.permissions import MENU_CHAT
 from app.security.service import set_security_service
 from tests.security_support import (
     ProductionAuth,
@@ -56,8 +49,6 @@ from tests.security_support import (
     login_configured_admin,
 )
 from tests.support import AsgiTestClient
-from tests.test_chat_api import _FakePipeline, _stub_stream
-from tests.test_chat_visibility import OwnedChatOracle
 from tests.test_figure_url import _figure_chunk, _ScopedFigureOracle
 from tests.test_mcp_api import SECRET, _figure_pdf, _FigureStorage
 from tests.test_mcp_profile_scope import _RecordingReadOracle, _RecordingSectionStore
@@ -68,7 +59,6 @@ client = AsgiTestClient(app)
 
 # 合成の文書 → ナレッジベース（保存した根拠の確かめ直しの fake の見え方）。
 DOCUMENT_KB = {"doc-a": "kb-a", "doc-b": "kb-b"}
-ATTACHMENT_ID = "attachment:att-1"
 
 
 def _citation(document_id: str, chunk_id: str) -> dict[str, object]:
@@ -85,8 +75,6 @@ def _citation(document_id: str, chunk_id: str) -> dict[str, object]:
 SAVED_CITATIONS = [
     _citation("doc-a", "doc-a:c1"),
     _citation("doc-b", "doc-b:c1"),
-    # 会話の添付の根拠は RAG の文書ではないので、会話を見られる人には確かめずに出す。
-    {**_citation(ATTACHMENT_ID, "att-1:c1"), "metadata": {"chat_attachment_id": "att-1"}},
 ]
 # 診断の「読んでいない節」（文書へのリンク）も、見られない文書の分は出さない。
 SAVED_DIAGNOSTICS = {
@@ -159,11 +147,11 @@ class Principals:
 
 # 主体 → (status, 見える文書の根拠, 権限の無い根拠の数, 診断の読んでいない節の文書)。
 SAVED_EVIDENCE_MATRIX = [
-    ("owner", 200, ["doc-a", "doc-b", ATTACHMENT_ID], 0, ["doc-a", "doc-b"]),
-    ("owner_kb_removed", 200, ["doc-a", ATTACHMENT_ID], 1, ["doc-a"]),
+    ("owner", 200, ["doc-a", "doc-b"], 0, ["doc-a", "doc-b"]),
+    ("owner_kb_removed", 200, ["doc-a"], 1, ["doc-a"]),
     ("other", 404, None, None, None),
     # system_admin は閲覧できる（範囲の制限なし）。内容を足す操作は別の行（#3244）。
-    ("system_admin", 200, ["doc-a", "doc-b", ATTACHMENT_ID], 0, ["doc-a", "doc-b"]),
+    ("system_admin", 200, ["doc-a", "doc-b"], 0, ["doc-a", "doc-b"]),
 ]
 SAVED_EVIDENCE_IDS = [row[0] for row in SAVED_EVIDENCE_MATRIX]
 
@@ -183,90 +171,6 @@ def _assert_evidence(
     if diagnostics_key is not None and unread is not None:
         lines = data[diagnostics_key]["section_expansion"]["unread"]
         assert [item["document_id"] for item in lines] == unread
-
-
-# ---------------------------------------------------------------------------
-# 保存した根拠の再表示: チャットの会話の取得
-# ---------------------------------------------------------------------------
-
-
-class _EvidenceChatOracle(OwnedChatOracle):
-    async def accessible_document_ids(self, document_ids: Sequence[str]) -> set[str]:
-        return _readable_by_context(document_ids)
-
-
-@pytest.fixture
-def chat_oracle(monkeypatch: MonkeyPatch) -> _EvidenceChatOracle:
-    fake = _EvidenceChatOracle()
-    # 送信の準備の補完（#5100）は test_chat_question_context で確かめ、ここでは通さない。
-    monkeypatch.setattr(get_settings(), "rag_history_rewrite_enabled", False)
-    monkeypatch.setattr(chat_route, "OracleClient", lambda *a, **k: fake)
-    return fake
-
-
-def _seed_conversation(oracle: _EvidenceChatOracle, owner_uuid: str, suffix: str) -> str:
-    owner_hash = user_id_hash_for(owner_uuid)
-    now = datetime.now(UTC)
-    conversation_id = f"conv-{suffix}"
-    oracle.conversations[conversation_id] = StoredConversation(
-        id=conversation_id,
-        search_answer_profile_id="bv-1",
-        created_at=now,
-        updated_at=now,
-        message_count=2,
-        user_id_hash=owner_hash,
-    )
-    oracle.messages[conversation_id] = [
-        StoredMessage(
-            id=f"q-{suffix}",
-            conversation_id=conversation_id,
-            role="USER",
-            content="合成の質問",
-            created_at=now,
-            user_id_hash=owner_hash,
-        ),
-        StoredMessage(
-            id=f"a-{suffix}",
-            conversation_id=conversation_id,
-            role="ASSISTANT",
-            content="合成の回答",
-            created_at=now,
-            reply_to_message_id=f"q-{suffix}",
-            citations=[dict(item) for item in SAVED_CITATIONS],
-            trace_id=f"trace-{suffix}",
-            user_id_hash=owner_hash,
-        ),
-    ]
-    return conversation_id
-
-
-@pytest.mark.parametrize(
-    ("principal", "status", "documents", "withheld", "unread"),
-    SAVED_EVIDENCE_MATRIX,
-    ids=SAVED_EVIDENCE_IDS,
-)
-def test_chat_conversation_rechecks_saved_citations(
-    auth: ProductionAuth,
-    chat_oracle: _EvidenceChatOracle,
-    principal: str,
-    status: int,
-    documents: list[str] | None,
-    withheld: int | None,
-    unread: list[str] | None,
-) -> None:
-    del unread
-    principals = Principals(auth, [MENU_CHAT])
-    conversation_id = _seed_conversation(chat_oracle, principals.owner.user_uuid, "chat")
-    response = client.get(
-        f"/api/chat/conversations/{conversation_id}", headers=principals.headers(principal)
-    )
-    assert response.status_code == status, response.text
-    if documents is None or withheld is None:
-        return
-    [_, answer] = response.json()["data"]["messages"]
-    _assert_evidence(answer, documents, withheld)
-    # 回答の本文は保存した文のまま（既知の限界。本文から資料の部分は消せない）。
-    assert answer["content"] == "合成の回答"
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +206,7 @@ class _AnswerOracle:
         return {
             "trace_id": trace_id,
             "search_answer_profile_id": "bv-1",
-            "surface": "chat",
+            "surface": "search",
             "answer_engine": "grounded",
             "question": "合成の質問",
             "rewritten_question": None,
@@ -335,12 +239,12 @@ def test_run_history_detail_rechecks_saved_evidence(
     _HistoryStore.rows = {
         "run-1": _row(
             "run-1",
-            surface="chat",
+            surface="search",
             answer_generated=1,
             user_id_hash=user_id_hash_for(principals.owner.user_uuid),
             user_uuid=principals.owner.user_uuid,
         )
-        | {"question_full": "合成の質問", "error_type": None, "stages_json": {}}
+        | {"question": "合成の質問", "error_type": None, "stages_json": {}}
     }
     monkeypatch.setattr(history_route, "RunHistoryStore", _HistoryStore)
     monkeypatch.setattr(history_route, "OracleClient", lambda *a, **k: _AnswerOracle())
@@ -394,98 +298,6 @@ def test_saved_answer_detail_rechecks_saved_evidence(
         return
     data = response.json()["data"]
     _assert_evidence(data, documents, withheld, unread=unread, diagnostics_key="answer_diagnostics")
-
-
-# ---------------------------------------------------------------------------
-# 会話の履歴の入口（#3257 の分）
-# ---------------------------------------------------------------------------
-
-
-class _HistoryPipeline(_FakePipeline):
-    """回答フローに渡した会話の履歴を残す pipeline の stub。"""
-
-    histories: list[list[str]] = []
-
-    async def run(self, request: Any, *args: Any, history: Any = None, **kwargs: Any) -> Any:
-        _HistoryPipeline.histories.append([turn.content for turn in history or []])
-        return await super().run(request, *args, history=history, **kwargs)  # type: ignore[no-untyped-call]
-
-
-@pytest.mark.parametrize(
-    ("principal", "read", "send"),
-    [("owner", 200, 200), ("other", 404, 404), ("system_admin", 200, 403)],
-    ids=["owner", "other", "system_admin"],
-)
-def test_conversation_history_entries_by_principal(
-    auth: ProductionAuth,
-    chat_oracle: _EvidenceChatOracle,
-    monkeypatch: MonkeyPatch,
-    principal: str,
-    read: int,
-    send: int,
-) -> None:
-    """会話の ID を知っているだけでは、履歴・処理の経過を読めず、続きの質問もできない。"""
-    principals = Principals(auth, [MENU_CHAT])
-    conversation_id = _seed_conversation(chat_oracle, principals.owner.user_uuid, "own")
-    other_conversation = _seed_conversation(chat_oracle, principals.other.user_uuid, "foreign")
-    _stub_stream(monkeypatch, chat_oracle, ["m1"])
-    monkeypatch.setattr(chat_route, "RagPipeline", _HistoryPipeline)
-    _HistoryPipeline.histories = []
-    chat_oracle.messages[other_conversation][0].content = "別の会話の質問"
-    chat_oracle.messages[other_conversation][1].content = "別の会話の回答"
-    headers = principals.headers(principal)
-    base = f"/api/chat/conversations/{conversation_id}"
-
-    assert client.get(base, headers=headers).status_code == read
-    assert client.get(f"{base}/messages/a-own/trace", headers=headers).status_code == read
-    sent = client.post(f"{base}/messages/stream", json={"content": "続き"}, headers=headers)
-    assert sent.status_code == send, sent.text
-    if send == 403:
-        assert sent.json()["error_messages"] == [OTHERS_CONTENT_FORBIDDEN_MESSAGE]
-    if send == 200:
-        # 履歴の組み立て（質問の単独化を含む）に別の会話の発話は入らない。
-        assert _HistoryPipeline.histories
-        assert all(
-            "別の会話の質問" not in turns and "別の会話の回答" not in turns
-            for turns in _HistoryPipeline.histories
-        )
-
-
-def test_message_ids_of_another_conversation_are_not_found(
-    auth: ProductionAuth, chat_oracle: _EvidenceChatOracle, monkeypatch: MonkeyPatch
-) -> None:
-    """自分の会話の path に、別の会話（他の利用者の会話）のメッセージ ID を混ぜても読めない。"""
-    principals = Principals(auth, [MENU_CHAT])
-    own = _seed_conversation(chat_oracle, principals.owner.user_uuid, "own")
-    _seed_conversation(chat_oracle, principals.other.user_uuid, "foreign")
-    headers = principals.headers("owner")
-    base = f"/api/chat/conversations/{own}/messages"
-    assert client.get(f"{base}/a-own/trace", headers=headers).status_code == 200
-    assert client.get(f"{base}/a-foreign/trace", headers=headers).status_code == 404
-    assert client.get(f"{base}/q-foreign/stream", headers=headers).status_code == 404
-    # まだ始まっていない質問への停止は 200 で覚えておくが、覚えた取消は受けた会話に結び付く。
-    # 別の会話の質問の ID を混ぜても、その会話の回答は止まらない（#3302）。
-    service = ChatAnswerRunService()
-    monkeypatch.setattr(chat_route, "get_chat_answer_run_service", lambda: service)
-    stopped = client.post(f"{base}/q-next/cancel", headers=headers)
-    assert stopped.status_code == 200, stopped.text
-    foreign = service.register(
-        run_id="q-next",
-        conversation_id="conv-foreign",
-        tenant_id_hash=None,
-        user_id_hash=None,
-        store=chat_oracle,
-    )
-    assert foreign.cancel_requested is False
-    client.post(f"{base}/q-own-next/cancel", headers=headers)
-    own_run = service.register(
-        run_id="q-own-next",
-        conversation_id=own,
-        tenant_id_hash=None,
-        user_id_hash=None,
-        store=chat_oracle,
-    )
-    assert own_run.cancel_requested is True
 
 
 # ---------------------------------------------------------------------------

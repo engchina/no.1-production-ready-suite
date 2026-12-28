@@ -26,6 +26,7 @@ from ..chat_attachments.settings import (
 from ..chat_attachments.store import OracleChatAttachmentStore
 from ..chat_sharing.records import OracleChatShareStore
 from ..question_templates.records import OracleQuestionTemplateStore
+from ..run_history.records import OracleRunHistoryStore
 from ..trace_recording import OracleTraceRecordingStore
 from .ai_use import AI_USE_PERMISSION_CODES, FORMER_AI_USE_PERMISSION_CODES
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
@@ -633,6 +634,10 @@ class OracleAuthStore:
     def question_template_store(self) -> OracleQuestionTemplateStore:
         """質問テンプレート（`PLATFORM_QUESTION_TEMPLATES`。3 製品で共有。#7273）。"""
         return OracleQuestionTemplateStore(self._connection_factory)
+
+    def run_history_store(self) -> OracleRunHistoryStore:
+        """実行履歴の一覧（`PLATFORM_RUN_HISTORY`。3 製品で共有。#7353）。"""
+        return OracleRunHistoryStore(self._connection_factory)
 
     def chat_share_store(self, product_key: str) -> OracleChatShareStore:
         """製品の会話の共有（`PLATFORM_CHAT_SHARES` の製品の行。D-7303）。"""

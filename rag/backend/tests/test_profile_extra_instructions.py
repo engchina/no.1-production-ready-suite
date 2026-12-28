@@ -402,38 +402,6 @@ async def test_search_without_an_answer_uses_the_suffix_and_never_the_instructio
         assert "answer_instruction" not in answer
 
 
-async def test_chat_attachment_evidence_is_selected_with_the_suffixed_question(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """会話の添付の根拠の選択も検索の側。文書の検索と同じ「質問 + 足す文」で選ぶ。"""
-    from types import SimpleNamespace
-
-    from app.rag import chat_attachments
-
-    questions: list[str] = []
-
-    async def evidence(question: str, conversation_id: str, **kwargs: Any) -> list[Any]:
-        questions.append(question)
-        return []
-
-    monkeypatch.setattr(chat_attachments, "attachment_evidence", evidence)
-    monkeypatch.setattr(
-        chat_attachments,
-        "chat_attachment_service",
-        lambda: SimpleNamespace(reading_status=lambda: "done"),
-    )
-    run = Run(monkeypatch)
-    pipeline = RagPipeline(
-        settings=Settings(_env_file=None, rag_question_suffix=SUFFIX),
-        oracle=cast(Any, run.oracle),
-        genai=cast(Any, run.genai),
-        attachment_conversation_id="conv-1",
-    )
-    await pipeline.run(SearchRequest(query=QUESTION), trace_id="trace-1")
-    assert questions == [with_question_suffix(QUESTION, SUFFIX)]
-    assert run.oracle.saved[0]["question"] == QUESTION
-
-
 async def test_input_guardrail_inspects_the_user_question_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -54,27 +54,6 @@ def test_job_body_owner_and_missing_record_are_checked_before_body_lookup(
     assert seen[0][1]["allow_restricted"] is False
 
 
-def test_chat_profile_is_checked_before_full_body_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    job = StoredJob(
-        job_id="job-a",
-        request=JobCreateRequest(question="合成の質問", profile_id="profile-a", chat=True),
-        actor_user_uuid="alice",
-    )
-    monkeypatch.setattr(service, "_load_job_record", lambda _: job)
-    monkeypatch.setattr(router, "nl2sql_service", service)
-    seen: list[Any] = []
-    monkeypatch.setattr(router, "read_saved_body", lambda *args, **kw: seen.append((args, kw)))
-
-    def denied(*_: Any) -> None:
-        raise HTTPException(status_code=403, detail="合成の拒否")
-
-    monkeypatch.setattr(router, "_assert_profile_access", denied)
-    with pytest.raises(HTTPException) as exc:
-        router.get_job_trace_body("job-a", "span-a", "input", _http(_principal("alice")))
-    assert exc.value.status_code == 403 and not seen
-
-
 def test_history_owner_check_precedes_full_body_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[Any] = []
     item = SimpleNamespace(

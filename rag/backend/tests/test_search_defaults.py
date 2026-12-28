@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from app import config
 from app.config import Settings
 from app.mcp.tools import SearchInput
-from app.schemas.chat import ChatMessageRequest
 from app.schemas.search import SearchRequest
 
 
@@ -18,16 +17,14 @@ def test_omitted_top_k_and_public_schema_use_current_setting(
 ) -> None:
     settings = Settings(_env_file=None, rag_search_top_k_default=value)
     monkeypatch.setattr(config, "get_settings", lambda: settings)
-    requests: list[SearchRequest | ChatMessageRequest | SearchInput] = [
+    requests: list[SearchRequest | SearchInput] = [
         SearchRequest(query="q"),
-        ChatMessageRequest(content="q"),
         SearchInput(query="q"),
     ]
     assert [request.top_k for request in requests] == [value] * len(requests)
-    for model in (SearchRequest, ChatMessageRequest, SearchInput):
+    for model in (SearchRequest, SearchInput):
         assert model.model_json_schema()["properties"]["top_k"]["default"] == value
     assert SearchRequest(query="q", top_k=12).top_k == 12
-    assert ChatMessageRequest(content="q", top_k=12).top_k == 12
     assert SearchInput(query="q", top_k=12).top_k == 12
 
 
@@ -40,13 +37,9 @@ def test_invalid_environment_value_is_rejected(value: str, monkeypatch: pytest.M
 
 @pytest.mark.parametrize("value", [0, 101, "invalid"])
 def test_invalid_explicit_value_is_rejected(value: int | str) -> None:
-    for model, field in (
-        (SearchRequest, "query"),
-        (ChatMessageRequest, "content"),
-        (SearchInput, "query"),
-    ):
+    for model in (SearchRequest, SearchInput):
         with pytest.raises(ValidationError):
-            model.model_validate({field: "q", "top_k": value})
+            model.model_validate({"query": "q", "top_k": value})
 
 
 def test_default_is_not_frozen_at_import_or_after_file_reload(
@@ -58,7 +51,7 @@ def test_default_is_not_frozen_at_import_or_after_file_reload(
     path.write_text("RAG_SEARCH_TOP_K_DEFAULT=31\n")
     assert SearchRequest(query="q").top_k == 31
     path.write_text("RAG_SEARCH_TOP_K_DEFAULT=17\n")
-    assert ChatMessageRequest(content="q").top_k == 17
+    assert SearchRequest(query="q").top_k == 17
     assert SearchInput(query="q").top_k == 17
     path.write_text("")
     assert SearchRequest(query="q").top_k == 50

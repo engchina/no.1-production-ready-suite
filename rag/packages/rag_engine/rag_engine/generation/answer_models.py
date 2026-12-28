@@ -294,7 +294,7 @@ def with_question_suffix(question: str, suffix: str) -> str:
     """質問の末尾に、改行 1 つを挟んで検索・回答プロファイルの「質問に足す文」を足す（#5848）。空なら質問のまま。
 
     足し方はここだけに置く。回答の流れ（``answer_question_result``）が用語・同義語の照合の後に足し、backend は同じ文を
-    自分の側の検索（Wiki・検索拡張・会話の添付の根拠の選択）に渡すときに使う。
+    自分の側の検索（Wiki・検索拡張）に渡すときに使う。
     """
     return f"{question}\n{suffix}" if suffix else question
 

@@ -276,15 +276,11 @@ const PROFILES = [
 ];
 
 async function mockSearch(page: Page) {
-  await page.route("**/api/search-answer-profiles**", (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/approved-faq/suggest")) {
-      return fulfillDocumentInspection(route, { json: apiEnvelope({ suggestions: [] }) });
-    }
-    return fulfillDocumentInspection(route, {
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    fulfillDocumentInspection(route, {
       json: apiEnvelope({ items: PROFILES, total: 1, limit: 50, offset: 0, has_next: false }),
-    });
-  });
+    })
+  );
   await page.route("**/api/search/answers**", (route) =>
     fulfillDocumentInspection(route, { json: apiEnvelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }) })
   );

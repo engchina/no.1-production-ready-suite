@@ -82,7 +82,6 @@ async def test_shutdown_drains_background_db_work_before_closing_pool(
     )
     service = SimpleNamespace(shutdown=shutdown)
     monkeypatch.setattr(main, "get_evaluation_job_service", lambda: service)
-    monkeypatch.setattr(main, "get_chat_answer_run_service", lambda: service)
     monkeypatch.setattr(main, "close_oracle_pool", lambda: closed.append(finished.is_set()))
 
     context = main.lifespan(main.app)

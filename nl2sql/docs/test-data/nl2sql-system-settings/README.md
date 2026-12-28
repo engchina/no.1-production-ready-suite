@@ -9,7 +9,7 @@ updated: 2026-12-07
 
 # NL2SQL システム設定 テストデータ
 
-このディレクトリは [NL2SQL システム設定 全機能テスト仕様](../../nl2sql-system-settings-test-plan.md) で参照する fixture 一式です。対象は「システム設定」の 5 画面（OCI 認証・アップロード保存先・モデル・データベース・外観と証明書）と「運用設定」のシステムテーブルで、軌跡の記録・チャットの添付・回答の注意書き・Select AI Credential・API キーの fixture は持ちません（テスト仕様の対象外）。
+このディレクトリは [NL2SQL システム設定 全機能テスト仕様](../../nl2sql-system-settings-test-plan.md) で参照する fixture 一式です。対象は「システム設定」の 5 画面（OCI 認証・アップロード保存先・モデル・データベース・外観と証明書）と「運用設定」のシステムテーブルで、軌跡の記録・回答の注意書き・Select AI Credential・API キーの fixture は持ちません（テスト仕様の対象外）。
 
 この directory は repo の直下の `.gitleaksignore` が path で指す（ダミーの鍵の誤検知の除外）ので、名前と場所を変えません。
 

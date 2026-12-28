@@ -9,16 +9,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pr_backend_core.chat_history import (
-    CHAT_HISTORY_DEFAULT_MAX_CHARS,
-    CHAT_HISTORY_DEFAULT_MAX_CHARS_PER_TURN,
-    CHAT_HISTORY_DEFAULT_MAX_TURNS,
-    CHAT_HISTORY_MAX_CHARS_LIMIT,
-    CHAT_HISTORY_MAX_CHARS_PER_TURN_LIMIT,
-    CHAT_HISTORY_MAX_TURNS_LIMIT,
-    CHAT_HISTORY_MIN_CHARS,
-    CHAT_HISTORY_MIN_CHARS_PER_TURN,
-)
 from pr_backend_core.chat_history_window import (
     CHAT_HISTORY_DAYS_LIMIT,
     CHAT_HISTORY_DEFAULT_DAYS,
@@ -46,26 +36,6 @@ from pr_system_settings.audit_log.writer import (
 )
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
 from pr_system_settings.auth.user_import import DEFAULT_USER_IMPORT_COLUMNS, UserImportColumns
-from pr_system_settings.chat_attachments.limits import (
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
-    CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
-    CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
-    CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
-    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
-    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
-    CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
-    CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
-    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
-    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
-    CHAT_ATTACHMENT_MAX_BYTES_MAX,
-    CHAT_ATTACHMENT_MAX_BYTES_MIN,
-    CHAT_ATTACHMENT_MAX_FILES_MAX,
-    CHAT_ATTACHMENT_MAX_FILES_MIN,
-    CHAT_ATTACHMENT_TTL_HOURS_MAX,
-    CHAT_ATTACHMENT_TTL_HOURS_MIN,
-)
 from pr_system_settings.model import EnterpriseAiConfiguredModel as EnterpriseAiConfiguredModel
 from pr_system_settings.model import EnterpriseAiConnection as EnterpriseAiConnection
 from pr_system_settings.model import ModelSecretStateMixin, ModelSettingsStore
@@ -172,22 +142,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     oci_enterprise_ai_max_retries: int = 3
     # 出力の上限は登録モデルごとの `max_output_tokens`（#1719。既定 32768）。共通の LLM / VLM の
     # 上限は持たない（呼び出しは pr_system_settings の enterprise_ai_output_token_budget）。
-    # チャットで同じ会話の前のターンを LLM に渡す予算（共通の設定。#1818）。
-    # 解釈は pr_backend_core.chat_history（新しいターンから詰め、古いターンを落とす）。
-    chat_history_max_turns: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_TURNS, ge=0, le=CHAT_HISTORY_MAX_TURNS_LIMIT
-    )
-    chat_history_max_chars_per_turn: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_CHARS_PER_TURN,
-        ge=CHAT_HISTORY_MIN_CHARS_PER_TURN,
-        le=CHAT_HISTORY_MAX_CHARS_PER_TURN_LIMIT,
-    )
-    chat_history_max_chars: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_CHARS,
-        ge=CHAT_HISTORY_MIN_CHARS,
-        le=CHAT_HISTORY_MAX_CHARS_LIMIT,
-    )
-    # チャットの「会話の履歴」に出す期間（日。共通の設定。#2340）。0 は期間で絞らない。
+    # DB 管理チャットの「会話の履歴」に出す期間（日。共通の設定。#2340）。0 は期間で絞らない。
     # 解釈は pr_backend_core.chat_history_window（最後の更新が直近 N 日の会話だけを一覧に出す）。
     chat_history_days: int = Field(
         default=CHAT_HISTORY_DEFAULT_DAYS, ge=0, le=CHAT_HISTORY_DAYS_LIMIT
@@ -213,38 +168,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
         default=GRAPH_DISPLAY_DEFAULT_MAX_NODES,
         ge=GRAPH_DISPLAY_NODES_MIN,
         le=GRAPH_DISPLAY_NODES_LIMIT,
-    )
-    # 会話の添付（共通の設定。#2517）。解釈は pr_system_settings.chat_attachments.limits。
-    chat_attachment_ttl_hours: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
-        ge=CHAT_ATTACHMENT_TTL_HOURS_MIN,
-        le=CHAT_ATTACHMENT_TTL_HOURS_MAX,
-    )
-    chat_attachment_max_bytes: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
-        ge=CHAT_ATTACHMENT_MAX_BYTES_MIN,
-        le=CHAT_ATTACHMENT_MAX_BYTES_MAX,
-    )
-    chat_attachment_max_files: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
-        ge=CHAT_ATTACHMENT_MAX_FILES_MIN,
-        le=CHAT_ATTACHMENT_MAX_FILES_MAX,
-    )
-    # 画像の頁・文書の中の画像を 1 回の質問で読む数・同時に読む数・待つ時間（秒。#7123）。
-    chat_attachment_image_max_count: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
-        ge=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
-    )
-    chat_attachment_image_parallel: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
-        ge=CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
-    )
-    chat_attachment_image_timeout_seconds: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
-        ge=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
     )
     model_settings_file: str = DEFAULT_MODEL_SETTINGS_FILE
     upload_storage_backend: str = "local"
@@ -373,17 +296,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_csv_import_text_growth_factor: float = Field(default=2.0, ge=1.0, le=10.0)
     # 件数未指定の SELECT 実行で読み込む行数の安全上限(超えた分は読まず truncated にする)。
     nl2sql_max_result_rows: int = Field(default=100000, ge=1)
-    # チャットで生成した SQL の実行（#1154）の上限。行は 1 回の実行で取得する行数（超えた分は読まず
-    # 「さらに行があります」にする）、セルの文字数（超えた文字は切る）、応答の行のバイト数（超えた
-    # 行は返さず打ち切りにする）。時間は SQL 生成のジョブと同じ call timeout
-    # （nl2sql_oracle_call_timeout_seconds）。全件が要るときは SQL 生成・SELECT SQL の実行の
-    # 画面で実行する。
-    nl2sql_chat_result_max_rows: int = Field(default=1000, ge=1, le=5000)
-    nl2sql_chat_result_max_cell_chars: int = Field(default=2000, ge=100, le=100000)
-    nl2sql_chat_result_max_bytes: int = Field(default=2_000_000, ge=10_000, le=20_000_000)
-    # チャットのジョブの中で実行した結果の行を、画面が受け取るまで置いておく上限（秒。#1176）。
-    # 行は会話に残さない（受け取ったら消す。期限を過ぎたら要約と「もう一度実行」を出す）。
-    nl2sql_chat_result_retention_seconds: int = Field(default=600, ge=30, le=86_400)
     # 操作が途絶えた未完了の query session（回答前の確認など）を中止するまでの時間（秒）。
     # 画面の中止・再読込の後始末が届かなかった session（ブラウザの異常終了・通信断）を残さない。
     nl2sql_query_session_idle_ttl_seconds: int = Field(default=86_400, ge=600, le=2_592_000)

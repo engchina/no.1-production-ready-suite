@@ -5,7 +5,7 @@
 だが、結果の整形の段階の接地確認は、公開版の無い業務プロファイルで `_query_ontology` →
 `_sync_ontology`（DB のカタログ全体からグラフを同期・構築）に進み、共有の DB で 14.8〜103 秒
 かかっていた。さらに runtime の lock を持ったまま DB を読むため、lock を持つ別の処理を待った。
-チャットと SQL 生成の画面は同じ `_run_job` を通る。
+SQL 生成の画面と MCP は同じ `_run_job` を通る。
 """
 
 from __future__ import annotations
@@ -65,8 +65,8 @@ def _bind_runtime(
     return bound
 
 
-def _chat_request() -> JobCreateRequest:
-    return _request().model_copy(update={"generation_only": True, "use_ontology_context": True})
+def _ontology_request() -> JobCreateRequest:
+    return _request().model_copy(update={"use_ontology_context": True})
 
 
 def _record_calls(
@@ -177,7 +177,7 @@ def test_no_published_ontology_skips_grounding_without_preparing(
         monkeypatch, runtime, (*_PREPARATION_CALLS, "ontology_revision", "_load_ontology_revision")
     )
 
-    job = _run(service, _chat_request())
+    job = _run(service, _ontology_request())
 
     assert job.status == JobStatus.DONE
     assert job.business_release_id == ""
@@ -202,7 +202,7 @@ def test_no_published_ontology_logs_skipped_grounding_step(
     _bind_runtime(monkeypatch, service, store)
     caplog.set_level(logging.INFO, logger="app.features.nl2sql.service")
 
-    job = _run(service, _chat_request())
+    job = _run(service, _ontology_request())
 
     [record] = [
         record
@@ -250,7 +250,7 @@ def test_format_does_not_wait_for_ontology_runtime_lock(
     elif published == "markdown_snapshot":
         _publish_markdown_snapshot(monkeypatch, service, store)
     runtime = _bind_runtime(monkeypatch, service, store)
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
 
     held = threading.Event()
     release = threading.Event()
@@ -313,7 +313,7 @@ def test_published_release_is_the_only_grounding_graph(
     runtime = _bind_runtime(monkeypatch, service, store)
     calls = _record_calls(monkeypatch, runtime, _PREPARATION_CALLS)
 
-    job = _run(service, _chat_request())
+    job = _run(service, _ontology_request())
 
     assert job.status == JobStatus.DONE
     assert job.business_release_id == release_id
@@ -332,7 +332,7 @@ def test_published_release_is_the_only_grounding_graph(
 
     # 版は不変なので、2 回目のジョブは公開版のグラフを読み直さない。
     reads = _record_calls(monkeypatch, runtime, ("_read_published_release_graph",))
-    second = _run(service, _chat_request())
+    second = _run(service, _ontology_request())
     assert second.result.interpretation.ontology_graph is not None
     assert reads == []
 

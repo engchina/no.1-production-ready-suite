@@ -31,7 +31,6 @@ from typing import Any, Protocol, TypeVar, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
-from pr_backend_core.chat_history_search import chat_history_like_pattern
 from pr_backend_core.oracle_dsn import apply_cli_connect_mode, dsn_without_tns_retry
 from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
@@ -42,7 +41,6 @@ from pr_backend_core.oracle_pool import (
     recover_pool_error,
 )
 from pr_backend_core.oracle_session import init_oracle_session
-from pr_system_settings.auth.store import in_list_binds
 from pydantic import ValidationError
 from rag_engine.resources.tracing import CallObservation, observe_call
 from rag_engine.retrieval.search_diagnostics import search_diagnostics
@@ -104,11 +102,6 @@ from app.rag.search_answer_profile_config import (
 )
 from app.rag.section_revisions import SectionExtractionBase
 from app.rag.source_profile import build_source_profile
-from app.rag.stored_answer import (
-    answer_format_record,
-    attachment_notices_record,
-    other_response_models,
-)
 from app.rag.support_guide_runtime import GUIDE_PREVIEW_TRACE_PREFIX
 from app.rag.trace_bodies import (
     confirm_trace_body_saved,
@@ -183,7 +176,6 @@ TOKEN_PATTERN = re.compile(r"[a-z0-9_]+|[ぁ-んァ-ン一-龯々ー]+", re.IGNO
 ORACLE_TEXT_LEXER_PREFERENCE = "RAG_TEXT_WORLD_LEXER"
 ORACLE_TEXT_STOPLIST = "RAG_TEXT_STOPLIST"
 ORACLE_TEXT_LEXER = "WORLD_LEXER"
-CONVERSATION_TITLE_MAX_CHARS = 80
 # 主検索の HNSW 索引(schema DDL・oracle_schema.vector_index_reindex_sql と同じ名前)。
 RAG_CHUNKS_VECTOR_INDEX_NAME = "RAG_CHUNKS_EMBEDDING_HNSW_IDX"
 ORACLE_TEXT_STOP_WORDS = (
@@ -400,82 +392,6 @@ class StoredSearchAnswerProfile:
     description: str | None = None
     profile_config: dict[str, object] = field(default_factory=dict)
     archived_at: datetime | None = None
-
-
-@dataclass
-class StoredConversation:
-    """チャット会話(conversation)行。検索・回答プロファイル配下に置く。"""
-
-    id: str
-    search_answer_profile_id: str
-    created_at: datetime
-    updated_at: datetime
-    title: str | None = None
-    status: str = "ACTIVE"
-    message_count: int = 0
-    tenant_id_hash: str | None = None
-    user_id_hash: str | None = None
-    # 最後に使った分岐の末端の質問（``get_conversation`` だけが読む。NULL は最後の質問。#7236）。
-    active_message_id: str | None = None
-
-
-@dataclass
-class StoredMessage:
-    """チャットメッセージ(message)行。ASSISTANT は生成モデル・引用・trace を保持する。"""
-
-    id: str
-    conversation_id: str
-    role: str
-    content: str
-    created_at: datetime
-    reply_to_message_id: str | None = None
-    model: str | None = None
-    citations: list[dict[str, object]] = field(default_factory=list)
-    guardrail_warnings: list[str] = field(default_factory=list)
-    trace_id: str | None = None
-    status: str = "COMPLETE"
-    elapsed_ms: float | None = None
-    tenant_id_hash: str | None = None
-    user_id_hash: str | None = None
-    # 回答の処理の経過の記録（共通の span の表の trace id・書けなかった数・工程の詳細。
-    # `app.rag.trace_store.TraceRecord` の JSON。#3226）。段階の無いメッセージ（USER）は None。読
-    # むときは `parse_trace_record` を通す（古い形式の段のイベントの一覧は読まない）。
-    progress: dict[str, Any] | None = None
-    # 作成中（STREAMING）の回答を作っているプロセスと、その最後の heartbeat（#1175）。
-    lease_owner: str | None = None
-    heartbeat_at: datetime | None = None
-    # 回答前に確認した内容（USER のメッセージだけ。``ChatClarificationRecord`` の JSON。#1839）。
-    clarification: dict[str, Any] | None = None
-    # 回答に付けた注意書き（ASSISTANT の回答だけ。#2405）。会話の履歴の本文（content）とは分ける。
-    answer_notice: str | None = None
-    # 質問に添付したファイル（USER のメッセージだけ。名前・種類・大きさ。#2517）。添付が期限で
-    # 消えても発話の表示に残す。添付の無い質問は None。
-    attachments: list[dict[str, Any]] | None = None
-    # 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。``ChatFileScopeRecord`` の
-    # JSON。#6053）。通常の質問は None。
-    file_scope: dict[str, Any] | None = None
-    # 1 つ前の質問（USER のメッセージだけ。最初の質問は ``CHAT_BRANCH_ROOT``。None はこの機能より
-    # 前の質問で、並びの 1 つ前を親とみなす。#7236）。
-    parent_message_id: str | None = None
-    # この質問の後に会話で外している資料（文書 ID → ファイル名。USER のメッセージだけ。None は
-    # この機能より前の質問で、会話の値を使う。#7236）。
-    excluded_documents: dict[str, str] | None = None
-    # 生成時の節・引用の表示形式。回答の記録から読む（メッセージの列は増やさない）。
-    answer_format: dict[str, str] | None = None
-    # 使わなかった・一部だけ使った添付（ASSISTANT の回答だけ。回答の記録の診断。#7123）。
-    attachment_notices: list[dict[str, Any]] = field(default_factory=list)
-    # 回答のモデルへ添付した根拠の画像の件数（ASSISTANT の回答だけ。回答の記録の診断の
-    # ``models.attached_images``。#3444）。画像を添付しなかった回答・記録の無い回答は 0。
-    answer_attached_images: int = 0
-    # 要求したモデルと違う、provider が応答で返したモデル（ASSISTANT の回答だけ。回答の記録の診断の
-    # ``models.llm``。#5699）。同じ・記録の無い回答は空。
-    answer_other_response_models: list[str] = field(default_factory=list)
-    # 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答か（ASSISTANT の回答だけ。回答の記録の
-    # 診断の ``answer_source`` が ``approved_faq``。#5107）。
-    approved_faq_answer: bool = False
-    # 資料で答えた本文に引用を対応付けられなかった回答か（ASSISTANT の回答だけ。回答の記録の診断の
-    # ``citation_missing``。#5391）。
-    answer_citation_missing: bool = False
 
 
 _SHARED_ORACLE_POOL: OraclePoolProtocol | None = None
@@ -4568,7 +4484,7 @@ class OracleClient:
 
         利用できる検索・回答プロファイルが制限されているときは、その検索・回答プロファイルの回答だけを返す（#214）。
         持ち主の回答だけを返す（SYSTEM_ADMIN と `rag.feedback.manage` は全件。#304）。
-        `trace_ids` を渡すとその回答だけにする（チャットが会話の回答を引き当てる）。
+        `trace_ids` を渡すとその回答だけにする。
         """
         where, binds = _answer_record_list_where(
             search_answer_profile_id=search_answer_profile_id, trace_ids=trace_ids
@@ -4694,7 +4610,7 @@ class OracleClient:
     async def answer_owner_for_feedback(self, trace_id: str) -> dict[str, object] | None:
         """回答の持ち主だけを照合する。本文や資料を呼び出し元に返さない。"""
         return await self._fetch_one(
-            "SELECT user_id_hash, surface FROM rag_answer_records WHERE trace_id=:id",
+            "SELECT user_id_hash FROM rag_answer_records WHERE trace_id=:id",
             {"id": trace_id},
         )
 
@@ -4796,27 +4712,6 @@ class OracleClient:
             if deleted:
                 release_deleted_trace_body_owners(connection, "answer_record")
             return deleted
-
-        return await self._run_transaction(operation)
-
-    async def purge_deleted_conversations(self, retention_days: int) -> int:
-        """利用者が削除してから保持期間を過ぎた会話を消し、件数を返す（0 以下は消さない。D-7300）。
-
-        メッセージは FK の ON DELETE CASCADE で消える。削除していない会話は、古くても消さない。
-        """
-        if retention_days <= 0:
-            return 0
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            purged = _execute_count(
-                connection,
-                "DELETE FROM rag_conversations "
-                "WHERE deleted_at < SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')",
-                {"days": retention_days},
-            )
-            if purged:
-                release_deleted_trace_body_owners(connection, "message")
-            return purged
 
         return await self._run_transaction(operation)
 
@@ -5050,935 +4945,6 @@ class OracleClient:
         return await self._archive_search_answer_profile_with_oracle(search_answer_profile_id)
 
     # --- 回答生成設定 / Prompt 版 -----------------------------------------
-
-    # --- チャット会話 / メッセージ -----------------------------------------
-
-    async def create_conversation(
-        self,
-        *,
-        search_answer_profile_id: str,
-        title: str | None = None,
-    ) -> StoredConversation:
-        """検索・回答プロファイル配下にチャット会話を作成する。"""
-        now = datetime.now(UTC)
-        conversation = StoredConversation(
-            id=uuid4().hex,
-            search_answer_profile_id=search_answer_profile_id,
-            title=title,
-            status="ACTIVE",
-            message_count=0,
-            tenant_id_hash=_current_tenant_id_hash(),
-            user_id_hash=current_audit_request_context().user_id_hash,
-            created_at=now,
-            updated_at=now,
-        )
-
-        def operation(connection: OracleConnectionProtocol) -> StoredConversation:
-            _execute(
-                connection,
-                """
-                INSERT INTO rag_conversations (
-                    conversation_id,
-                    search_answer_profile_id,
-                    tenant_id_hash,
-                    user_id_hash,
-                    title,
-                    status,
-                    message_count,
-                    created_at,
-                    updated_at
-                ) VALUES (
-                    :conversation_id,
-                    :search_answer_profile_id,
-                    :tenant_id_hash,
-                    :user_id_hash,
-                    :title,
-                    :status,
-                    :message_count,
-                    :created_at,
-                    :updated_at
-                )
-                """,
-                _conversation_binds(conversation),
-            )
-            return conversation
-
-        return await self._run_transaction(operation)
-
-    async def list_conversations(
-        self,
-        *,
-        search_answer_profile_id: str | None = None,
-        updated_since: datetime | None = None,
-        limit: int | None = None,
-        offset: int = 0,
-    ) -> list[StoredConversation]:
-        """会話一覧を更新が新しい順に返す(tenant/user scope で絞る)。
-
-        `updated_since` は会話の履歴の期間(最後の更新がこの時刻以後の会話だけ。#2340)。
-        """
-        where_sql, binds = _oracle_conversation_where(
-            search_answer_profile_id=search_answer_profile_id, updated_since=updated_since
-        )
-        binds.update(offset_fetch_binds(offset=offset, limit=limit))
-        paging_sql = offset_fetch_clause(with_limit=limit is not None)
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT
-                c.conversation_id,
-                c.search_answer_profile_id,
-                c.tenant_id_hash,
-                c.user_id_hash,
-                c.title,
-                c.status,
-                c.message_count,
-                c.created_at,
-                c.updated_at
-            FROM rag_conversations c
-            WHERE {where_sql}
-            ORDER BY c.updated_at DESC, c.created_at DESC
-            {paging_sql}
-            """,
-                where_sql=where_sql,
-                paging_sql=paging_sql,
-            ),
-            binds,
-        )
-        return [_stored_conversation_from_row(row) for row in rows]
-
-    async def count_conversations(
-        self,
-        *,
-        search_answer_profile_id: str | None = None,
-        updated_since: datetime | None = None,
-    ) -> int:
-        """条件に一致する会話数を返す(`list_conversations` と同じ条件)。"""
-        where_sql, binds = _oracle_conversation_where(
-            search_answer_profile_id=search_answer_profile_id, updated_since=updated_since
-        )
-        row = await self._fetch_one(
-            _render_sql(
-                """
-            SELECT COUNT(*) AS count_value
-            FROM rag_conversations c
-            WHERE {where_sql}
-            """,
-                where_sql=where_sql,
-            ),
-            binds,
-        )
-        return _row_count_value(row)
-
-    async def search_conversations(
-        self,
-        query: str,
-        *,
-        search_answer_profile_id: str | None = None,
-        limit: int,
-        offset: int = 0,
-    ) -> tuple[list[tuple[StoredConversation, StoredMessage | None]], int]:
-        """本人の会話のうち、会話名・質問・回答に `query` のある会話の 1 ページと件数（#7301）。
-
-        並びは会話の一覧と同じ。会話ごとに、語のある最も新しい質問・回答を添える（会話名だけの
-        一致は None）。system_admin も本人の会話だけ。安全チェックで止めた質問の保存用の文・
-        作成中・失敗・停止の回答は探さない（どれも COMPLETE でない）。
-        """
-        where_sql, binds = _oracle_conversation_where(
-            search_answer_profile_id=search_answer_profile_id
-        )
-        owner = current_audit_request_context().user_id_hash
-        if owner is None:
-            return [], 0
-        # 本人の会話に絞ってから本文を読む（本文は CLOB で、部分一致に索引は効かない）。
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT
-                c.conversation_id,
-                c.search_answer_profile_id,
-                c.tenant_id_hash,
-                c.user_id_hash,
-                c.title,
-                c.status,
-                c.message_count,
-                c.created_at,
-                c.updated_at,
-                COUNT(*) OVER () AS count_value
-            FROM rag_conversations c
-            WHERE {where_sql}
-              AND c.user_id_hash = :search_owner
-              AND (
-                LOWER(c.title) LIKE LOWER(:search_pattern) ESCAPE '\\'
-                OR EXISTS (
-                    SELECT 1 FROM rag_messages m
-                    WHERE m.conversation_id = c.conversation_id AND {message_sql}
-                )
-              )
-            ORDER BY c.updated_at DESC, c.created_at DESC, c.conversation_id DESC
-            {paging_sql}
-            """,
-                where_sql=where_sql,
-                message_sql=_CONVERSATION_SEARCH_MESSAGE_SQL,
-                paging_sql=offset_fetch_clause(),
-            ),
-            {
-                **binds,
-                "search_owner": owner,
-                "search_pattern": chat_history_like_pattern(query),
-                **offset_fetch_binds(offset=offset, limit=limit),
-            },
-        )
-        conversations = [_stored_conversation_from_row(row) for row in rows]
-        if not conversations:
-            # 最後のページより後を求めたときも、件数は返す（画面が最後のページへ寄せる）。
-            if offset == 0:
-                return [], 0
-            _, total = await self.search_conversations(
-                query, search_answer_profile_id=search_answer_profile_id, limit=1
-            )
-            return [], total
-        ids = {f"conversation_{index}": item.id for index, item in enumerate(conversations)}
-        messages = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT message_id, conversation_id, role, content, status, created_at
-            FROM (
-                SELECT
-                    m.message_id, m.conversation_id, m.role, m.content, m.status, m.created_at,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY m.conversation_id
-                        ORDER BY m.created_at DESC, m.role, m.message_id DESC
-                    ) AS recency
-                FROM rag_messages m
-                WHERE m.conversation_id IN ({ids_sql}) AND {message_sql}
-            )
-            WHERE recency = 1
-            """,
-                ids_sql=", ".join(f":{name}" for name in ids),
-                message_sql=_CONVERSATION_SEARCH_MESSAGE_SQL,
-            ),
-            {**ids, "search_pattern": chat_history_like_pattern(query)},
-        )
-        found = {str(row["conversation_id"]): _stored_message_from_row(row) for row in messages}
-        return (
-            [(item, found.get(item.id)) for item in conversations],
-            _row_count_value(rows[0]),
-        )
-
-    async def get_conversation(self, conversation_id: str) -> StoredConversation | None:
-        """会話の現在状態を返す(tenant/user scope)。"""
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT
-                c.conversation_id,
-                c.search_answer_profile_id,
-                c.tenant_id_hash,
-                c.user_id_hash,
-                c.title,
-                c.status,
-                c.message_count,
-                c.active_message_id,
-                c.created_at,
-                c.updated_at
-            FROM rag_conversations c
-            WHERE c.conversation_id = :conversation_id
-              AND {access_sql}
-            """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind({"conversation_id": conversation_id}),
-        )
-        if not rows:
-            return None
-        return _stored_conversation_from_row(rows[0])
-
-    async def existing_conversation_ids(self, conversation_ids: Sequence[str]) -> set[str]:
-        """今もある（削除されていない）会話の ID（D-7303。だれの会話かは確かめない）。"""
-        existing: set[str] = set()
-        for placeholders, binds in in_list_binds("conversation_id_", conversation_ids):
-            rows = await self._fetch_all(
-                _render_sql(
-                    """
-                SELECT c.conversation_id
-                FROM rag_conversations c
-                WHERE c.conversation_id IN ({placeholders})
-                  AND c.deleted_at IS NULL
-                  AND {tenant_sql}
-                """,
-                    placeholders=placeholders,
-                    tenant_sql=_oracle_tenant_predicate(alias="c"),
-                ),
-                _with_tenant_bind(binds),
-            )
-            existing.update(str(row["conversation_id"]) for row in rows)
-        return existing
-
-    async def conversation_excluded_documents(self, conversation_id: str) -> dict[str, str]:
-        """会話の値として保存した、検索から外している資料（文書 ID → ファイル名。#6053）。
-
-        #7236 からは質問ごとに保存する（``StoredMessage.excluded_documents``）。ここは、値を
-        持たない前の質問のためにだけ読む。見られない会話は空。
-        """
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT c.excluded_documents_json
-            FROM rag_conversations c
-            WHERE c.conversation_id = :conversation_id
-              AND {access_sql}
-            """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind({"conversation_id": conversation_id}),
-        )
-        saved = _json_object_or_none(rows[0].get("excluded_documents_json")) if rows else None
-        return {str(key): str(value) for key, value in (saved or {}).items()}
-
-    async def set_message_excluded_documents(
-        self, conversation_id: str, message_id: str, documents: Mapping[str, str]
-    ) -> None:
-        """質問の後に検索から外す資料を置き換える（#6053・#7236）。会話の更新時刻は変えない。"""
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_messages
-                SET excluded_documents_json = :excluded_documents_json
-                WHERE message_id = :message_id
-                  AND role = 'USER'
-                  AND conversation_id IN (
-                      SELECT c.conversation_id
-                      FROM rag_conversations c
-                      WHERE c.conversation_id = :conversation_id
-                        AND {access_sql}
-                  )
-                """,
-                    access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-                ),
-                _with_conversation_access_bind(
-                    {
-                        "conversation_id": conversation_id,
-                        "message_id": message_id,
-                        "excluded_documents_json": _json_dumps(dict(documents)),
-                    }
-                ),
-            )
-
-        await self._run_transaction(operation)
-
-    async def set_active_message(self, conversation_id: str, message_id: str) -> None:
-        """会話で最後に使った分岐の末端の質問を保存する（#7236）。会話の更新時刻は変えない。"""
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_conversations
-                SET active_message_id = :message_id
-                WHERE conversation_id = :conversation_id
-                  AND {access_sql}
-                """,
-                    access_sql=_oracle_conversation_access_predicate_sql(),
-                ),
-                _with_conversation_access_bind(
-                    {"conversation_id": conversation_id, "message_id": message_id}
-                ),
-            )
-
-        await self._run_transaction(operation)
-
-    async def delete_conversation(self, conversation_id: str) -> None:
-        """会話を削除する。利用者からは見えなくし、行とメッセージは記録として残す（D-7300）。
-
-        残した行は `purge_deleted_conversations` が保持期間で消す。
-        """
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            deleted = _execute_count(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_conversations
-                SET deleted_at = SYSTIMESTAMP
-                WHERE conversation_id = :conversation_id
-                  AND {access_sql}
-                """,
-                    access_sql=_oracle_conversation_access_predicate_sql(),
-                ),
-                _with_conversation_access_bind({"conversation_id": conversation_id}),
-            )
-            if not deleted:
-                raise KeyError(f"conversation_id={conversation_id} は存在しません。")
-            # 作成中の回答は止める（別のプロセスの作成も、次の heartbeat で止まる）。
-            _execute(
-                connection,
-                """
-                UPDATE rag_messages
-                SET status = 'CANCELLED'
-                WHERE conversation_id = :conversation_id
-                  AND status = 'STREAMING'
-                """,
-                {"conversation_id": conversation_id},
-            )
-
-        await self._run_transaction(operation)
-
-    async def rename_conversation(self, conversation_id: str, title: str) -> StoredConversation:
-        """会話タイトルを変更する。"""
-
-        def operation(connection: OracleConnectionProtocol) -> StoredConversation:
-            existing = _select_conversation(connection, conversation_id)
-            if existing is None:
-                raise KeyError(f"conversation_id={conversation_id} は存在しません。")
-            now = datetime.now(UTC)
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_conversations
-                SET title = :title, updated_at = :updated_at
-                WHERE conversation_id = :conversation_id
-                  AND {access_sql}
-                """,
-                    access_sql=_oracle_conversation_access_predicate_sql(),
-                ),
-                _with_conversation_access_bind(
-                    {
-                        "conversation_id": conversation_id,
-                        "title": title,
-                        "updated_at": now,
-                    }
-                ),
-            )
-            existing.title = title
-            existing.updated_at = now
-            return existing
-
-        return await self._run_transaction(operation)
-
-    async def append_message(self, message: StoredMessage) -> StoredMessage:
-        """会話にメッセージを 1 件追加し、会話の message_count / updated_at を更新する。"""
-        now = datetime.now(UTC)
-        stored = StoredMessage(
-            id=message.id or uuid4().hex,
-            conversation_id=message.conversation_id,
-            reply_to_message_id=message.reply_to_message_id,
-            role=message.role,
-            model=message.model,
-            content=message.content,
-            citations=message.citations,
-            guardrail_warnings=message.guardrail_warnings,
-            trace_id=message.trace_id,
-            status=message.status,
-            elapsed_ms=message.elapsed_ms,
-            tenant_id_hash=_current_tenant_id_hash(),
-            user_id_hash=current_audit_request_context().user_id_hash,
-            created_at=message.created_at or now,
-            progress=message.progress,
-            lease_owner=message.lease_owner,
-            # 回答前に確認した内容（#1839）。渡し忘れると clarification_json が
-            # 常に NULL になる（#1877）。
-            clarification=message.clarification,
-            answer_notice=message.answer_notice,
-            attachments=message.attachments,
-            # 送り直した質問の検索の範囲の印（#6053）。渡し忘れると file_scope_json が
-            # 常に NULL になる。
-            file_scope=message.file_scope,
-            # 分岐の親と、質問の後に外している資料（#7236）。渡し忘れると列が常に NULL になる。
-            parent_message_id=message.parent_message_id,
-            excluded_documents=message.excluded_documents,
-        )
-
-        def operation(connection: OracleConnectionProtocol) -> StoredMessage:
-            if _select_conversation(connection, stored.conversation_id) is None:
-                raise KeyError(f"conversation_id={stored.conversation_id} は存在しません。")
-            _execute(
-                connection,
-                """
-                INSERT INTO rag_messages (
-                    message_id,
-                    conversation_id,
-                    reply_to_message_id,
-                    tenant_id_hash,
-                    user_id_hash,
-                    role,
-                    model,
-                    content,
-                    citations_json,
-                    guardrail_warnings,
-                    trace_id,
-                    status,
-                    elapsed_ms,
-                    progress_json,
-                    lease_owner,
-                    heartbeat_at,
-                    clarification_json,
-                    answer_notice,
-                    attachments_json,
-                    file_scope_json,
-                    parent_message_id,
-                    excluded_documents_json,
-                    created_at
-                ) VALUES (
-                    :message_id,
-                    :conversation_id,
-                    :reply_to_message_id,
-                    :tenant_id_hash,
-                    :user_id_hash,
-                    :role,
-                    :model,
-                    :content,
-                    :citations_json,
-                    :guardrail_warnings,
-                    :trace_id,
-                    :status,
-                    :elapsed_ms,
-                    :progress_json,
-                    :lease_owner,
-                    CASE WHEN :lease_owner IS NULL THEN NULL ELSE SYSTIMESTAMP END,
-                    :clarification_json,
-                    :answer_notice,
-                    :attachments_json,
-                    :file_scope_json,
-                    :parent_message_id,
-                    :excluded_documents_json,
-                    :created_at
-                )
-                """,
-                _message_binds(stored),
-            )
-            updated = _execute_count(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_conversations
-                SET title = CASE
-                        WHEN title IS NULL
-                         AND :generated_title IS NOT NULL
-                         AND NOT EXISTS (
-                             SELECT 1
-                             FROM rag_messages previous
-                             WHERE previous.conversation_id = :conversation_id
-                               AND previous.role = 'USER'
-                               AND previous.message_id <> :message_id
-                         )
-                        THEN :generated_title
-                        ELSE title
-                    END,
-                    message_count = message_count + 1,
-                    active_message_id = COALESCE(:active_message_id, active_message_id),
-                    updated_at = :updated_at
-                WHERE conversation_id = :conversation_id
-                  AND {access_sql}
-                """,
-                    # 発話を足せるのは会話の持ち主だけ（route が確かめる。#3244）。
-                    access_sql=_oracle_conversation_access_predicate_sql(),
-                ),
-                _with_conversation_access_bind(
-                    {
-                        "conversation_id": stored.conversation_id,
-                        "message_id": stored.id,
-                        "generated_title": (
-                            conversation_title_from_message(stored.content)
-                            if stored.role == "USER"
-                            else None
-                        ),
-                        # 送った質問が、会話で最後に使った分岐の末端になる（#7236）。
-                        "active_message_id": stored.id if stored.role == "USER" else None,
-                        "updated_at": now,
-                    }
-                ),
-            )
-            if not updated:
-                # 確かめてから書くまでの間に、会話が削除された（書いたメッセージも取り消す）。
-                raise KeyError(f"conversation_id={stored.conversation_id} は存在しません。")
-            _register_message_trace_body(connection, stored.id, stored.progress)
-            return stored
-
-        result = await self._run_transaction(operation)
-        confirm_trace_body_saved(stored.progress)
-        return result
-
-    async def list_messages(
-        self,
-        conversation_id: str,
-        *,
-        limit: int | None = None,
-    ) -> list[StoredMessage]:
-        """会話のメッセージを作成順に返す(tenant/user scope)。"""
-        binds: dict[str, object] = {"conversation_id": conversation_id}
-        if limit is not None:
-            binds["limit"] = limit
-            paging_sql = "FETCH NEXT :limit ROWS ONLY"
-        else:
-            paging_sql = ""
-        # SQL の中に行コメント（`--`）を書かない。実行の前に改行を消すので、コメントの後ろの句
-        # （ORDER BY など）まで無効になる（#5923）。
-        # - 並び: 同じ往復の問いと回答は同じ時刻で作るので、問いを先に並べる（#5787）。回答が先に
-        #   来ると、履歴の組み立てがその回答を捨てる。
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT
-                m.message_id,
-                m.conversation_id,
-                m.reply_to_message_id,
-                m.tenant_id_hash,
-                m.user_id_hash,
-                m.role,
-                m.model,
-                m.content,
-                m.citations_json,
-                m.guardrail_warnings,
-                m.trace_id,
-                m.status,
-                m.elapsed_ms,
-                m.progress_json,
-                m.lease_owner,
-                m.heartbeat_at,
-                m.clarification_json,
-                m.answer_notice,
-                m.attachments_json,
-                m.file_scope_json,
-                m.parent_message_id,
-                m.excluded_documents_json,
-                m.created_at,
-                JSON_QUERY(r.diagnostics_json, '$.answer_format' RETURNING CLOB)
-                    AS answer_format_json,
-                JSON_QUERY(r.diagnostics_json, '$.attachment_notices' RETURNING CLOB)
-                    AS attachment_notices_json,
-                JSON_VALUE(r.diagnostics_json, '$.models.attached_images' RETURNING NUMBER)
-                    AS answer_attached_images,
-                JSON_QUERY(r.diagnostics_json, '$.models.llm' RETURNING CLOB) AS answer_llm_json,
-                JSON_VALUE(r.diagnostics_json, '$.answer_source') AS answer_source,
-                JSON_VALUE(r.diagnostics_json, '$.citation_missing') AS answer_citation_missing
-            FROM rag_messages m
-            JOIN rag_conversations c
-              ON c.conversation_id = m.conversation_id
-            LEFT JOIN rag_answer_records r
-              ON r.trace_id = m.trace_id
-             AND m.role = 'ASSISTANT'
-            WHERE m.conversation_id = :conversation_id
-              AND {access_sql}
-            ORDER BY m.created_at ASC, CASE m.role WHEN 'USER' THEN 0 ELSE 1 END, m.message_id ASC
-            {paging_sql}
-            """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-                paging_sql=paging_sql,
-            ),
-            _with_conversation_access_bind(binds),
-        )
-        return [_stored_message_from_row(row) for row in rows]
-
-    async def update_chat_message_progress(
-        self, message_id: str, *, lease_owner: str, progress: dict[str, Any]
-    ) -> bool:
-        """作成中の回答の処理の経過の記録を保存し、heartbeat を進める(#1175・#3226)。
-
-        このプロセスが作っている ``STREAMING`` の行だけを更新する。取消・中断で
-        ``STREAMING`` でなくなっていたら False(作成を止める合図)。
-        """
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            updated = _execute_count(
-                connection,
-                """
-                UPDATE rag_messages
-                SET progress_json = :progress_json,
-                    heartbeat_at = SYSTIMESTAMP
-                WHERE message_id = :message_id
-                  AND status = 'STREAMING'
-                  AND lease_owner = :lease_owner
-                """,
-                {
-                    "message_id": message_id,
-                    "lease_owner": lease_owner,
-                    "progress_json": _json_dumps(progress),
-                },
-            )
-            if updated:
-                _register_message_trace_body(connection, message_id, progress)
-            return updated
-
-        updated = await self._run_transaction(operation) > 0
-        if updated:
-            confirm_trace_body_saved(progress)
-        return updated
-
-    async def heartbeat_chat_message(self, message_id: str, *, lease_owner: str) -> bool:
-        """作成中の回答の heartbeat を DB の時刻で書く(#1175)。
-
-        ``STREAMING`` でなくなっていたら(別のプロセスへの取消・中断)False。
-        """
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            return _execute_count(
-                connection,
-                """
-                UPDATE rag_messages
-                SET heartbeat_at = SYSTIMESTAMP
-                WHERE message_id = :message_id
-                  AND status = 'STREAMING'
-                  AND lease_owner = :lease_owner
-                """,
-                {"message_id": message_id, "lease_owner": lease_owner},
-            )
-
-        return await self._run_transaction(operation) > 0
-
-    async def finish_chat_message(self, message: StoredMessage, *, lease_owner: str) -> bool:
-        """作成中の回答に最終の状態(回答・失敗)を書く(#1175)。
-
-        このプロセスが作っている ``STREAMING`` の行だけを更新する。取消・中断の後なら書かずに
-        False を返す(利用者の停止・中断の判定を上書きしない)。
-        """
-        binds = {
-            **_message_binds(message),
-            "lease_owner": lease_owner,
-            "updated_at": datetime.now(UTC),
-        }
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            updated = _execute_count(
-                connection,
-                """
-                UPDATE rag_messages
-                SET content = :content,
-                    model = :model,
-                    citations_json = :citations_json,
-                    guardrail_warnings = :guardrail_warnings,
-                    trace_id = :trace_id,
-                    status = :status,
-                    elapsed_ms = :elapsed_ms,
-                    progress_json = :progress_json,
-                    answer_notice = :answer_notice,
-                    heartbeat_at = SYSTIMESTAMP
-                WHERE message_id = :message_id
-                  AND status = 'STREAMING'
-                  AND lease_owner = :lease_owner
-                """,
-                binds,
-            )
-            if updated:
-                _register_message_trace_body(connection, message.id, message.progress)
-                _execute(
-                    connection,
-                    _render_sql(
-                        """
-                    UPDATE rag_conversations
-                    SET updated_at = :updated_at
-                    WHERE conversation_id = :conversation_id
-                      AND {access_sql}
-                    """,
-                        access_sql=_oracle_conversation_access_predicate_sql(),
-                    ),
-                    _with_conversation_access_bind(binds),
-                )
-            return updated
-
-        updated = await self._run_transaction(operation) > 0
-        if updated:
-            confirm_trace_body_saved(message.progress)
-        return updated
-
-    async def close_streaming_chat_message(
-        self,
-        message_id: str,
-        *,
-        status: str,
-        content: str,
-        lease_owner: str | None = None,
-        stale_seconds: float | None = None,
-        scoped: bool = True,
-        progress: dict[str, Any] | None = None,
-    ) -> bool:
-        """作成中(``STREAMING``)の回答を停止(``CANCELLED``)・中断(``ERROR``)にする(#1175)。
-
-        - ``lease_owner`` だけ: そのプロセスが作っている行だけ(作成の task の後始末)。
-        - ``lease_owner`` と ``stale_seconds``: そのプロセスの行か、heartbeat が DB の時刻で
-          ``stale_seconds`` を超えて途絶えた行だけ(会話の取得のときの中断の判定)。
-        - どちらも無し: ``STREAMING`` の行(利用者の停止)。
-        ``scoped`` のときは会話の範囲(tenant・作成した利用者・検索・回答プロファイル)に閉じる。
-        ``progress`` は閉じるときに保存する処理の経過の記録(作成していたプロセスの記録。#3226)。
-        None なら保存済みの記録のまま(処理の経過の終端はメッセージの状態で出す)。
-        """
-        if status not in {"CANCELLED", "ERROR"}:
-            raise ValueError(f"status={status} では閉じられません。")
-        conditions = ["m.message_id = :message_id", "m.status = 'STREAMING'"]
-        binds: dict[str, object] = {
-            "message_id": message_id,
-            "status": status,
-            "content": content,
-        }
-        if lease_owner is not None and stale_seconds is not None:
-            conditions.append(
-                "(m.lease_owner = :lease_owner OR m.heartbeat_at IS NULL "
-                "OR m.heartbeat_at < SYSTIMESTAMP - NUMTODSINTERVAL(:stale_seconds, 'SECOND'))"
-            )
-            binds["lease_owner"] = lease_owner
-            binds["stale_seconds"] = float(stale_seconds)
-        elif lease_owner is not None:
-            conditions.append("m.lease_owner = :lease_owner")
-            binds["lease_owner"] = lease_owner
-        if scoped:
-            conditions.append(
-                _render_sql(
-                    """
-                EXISTS (
-                    SELECT 1
-                    FROM rag_conversations c
-                    WHERE c.conversation_id = m.conversation_id
-                      AND {access_sql}
-                )
-                """,
-                    access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-                )
-            )
-            binds = _with_conversation_access_bind(binds)
-        where_sql = " AND ".join(conditions)
-        statement = (
-            "UPDATE rag_messages m SET m.status = :status, m.content = :content"
-            + (", m.progress_json = :progress_json" if progress is not None else "")
-            + " WHERE "
-            + where_sql
-        )
-
-        if progress is not None:
-            binds["progress_json"] = _json_dumps(progress)
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            updated = _execute_count(connection, statement, binds)
-            if updated and progress is not None:
-                _register_message_trace_body(connection, message_id, progress)
-            return updated
-
-        updated = await self._run_transaction(operation) > 0
-        if updated and progress is not None:
-            confirm_trace_body_saved(progress)
-        return updated
-
-    async def get_chat_message(self, conversation_id: str, message_id: str) -> StoredMessage | None:
-        """会話の 1 つのメッセージ(tenant/user scope)。段階の polling / SSE で読み直す(#1359)。
-
-        引用などの大きい列は読まない(段階・状態・作成しているプロセスだけ)。
-        """
-        row = await self._fetch_one(
-            _render_sql(
-                """
-            SELECT
-                m.message_id,
-                m.conversation_id,
-                m.reply_to_message_id,
-                m.role,
-                m.model,
-                m.status,
-                m.progress_json,
-                m.lease_owner,
-                m.heartbeat_at,
-                m.created_at
-            FROM rag_messages m
-            JOIN rag_conversations c
-              ON c.conversation_id = m.conversation_id
-            WHERE m.conversation_id = :conversation_id
-              AND m.message_id = :message_id
-              AND {access_sql}
-            """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind(
-                {"conversation_id": conversation_id, "message_id": message_id}
-            ),
-        )
-        return None if row is None else _stored_message_from_row(row)
-
-    async def list_conversations_for_guardrail_migration(
-        self, *, limit: int, offset: int
-    ) -> list[StoredConversation]:
-        """運用 CLI 用に全 tenant の会話をページングする(API からは使用しない)。
-
-        利用者が削除した会話の記録（D-7300）も、伏せ字の対象にする。
-        """
-        rows = await self._fetch_all(
-            f"""
-            SELECT conversation_id, search_answer_profile_id, tenant_id_hash, user_id_hash,
-                   title, status, message_count, created_at, updated_at
-            FROM rag_conversations
-            ORDER BY created_at ASC, conversation_id ASC
-            {offset_fetch_clause()}
-            """,
-            offset_fetch_binds(offset=offset, limit=limit),
-        )
-        return [_stored_conversation_from_row(row) for row in rows]
-
-    async def list_messages_for_guardrail_migration(
-        self, conversation_id: str
-    ) -> list[StoredMessage]:
-        """運用 CLI 用に 1 会話の全メッセージを返す(API からは使用しない)。"""
-        rows = await self._fetch_all(
-            """
-            SELECT message_id, conversation_id, reply_to_message_id, tenant_id_hash,
-                   user_id_hash, role, model, content, citations_json,
-                   guardrail_warnings, trace_id, status, elapsed_ms, created_at
-            FROM rag_messages
-            WHERE conversation_id = :conversation_id
-            ORDER BY created_at ASC, message_id ASC
-            """,
-            {"conversation_id": conversation_id},
-        )
-        return [_stored_message_from_row(row) for row in rows]
-
-    async def get_search_answer_profile_config_for_guardrail_migration(
-        self, search_answer_profile_id: str
-    ) -> SearchAnswerProfileConfig | None:
-        """運用 CLI 用に tenant scope を越えて検索・回答プロファイル設定だけを読む。"""
-        row = await self._fetch_one(
-            """
-            SELECT profile_config
-            FROM rag_search_answer_profiles
-            WHERE search_answer_profile_id = :search_answer_profile_id
-            """,
-            {"search_answer_profile_id": search_answer_profile_id},
-        )
-        return (
-            None
-            if row is None
-            else parse_search_answer_profile_config(_json_loads(row["profile_config"]))
-        )
-
-    async def update_message_for_guardrail_migration(
-        self,
-        *,
-        message_id: str,
-        content: str,
-        status: str,
-        guardrail_warnings: list[str],
-    ) -> None:
-        """運用 CLI 用に sanitized 値だけを上書きする。原文を別領域へ退避しない。"""
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                UPDATE rag_messages
-                SET content = :content,
-                    status = :status,
-                    guardrail_warnings = :guardrail_warnings
-                WHERE message_id = :message_id
-                """,
-                {
-                    "message_id": message_id,
-                    "content": content,
-                    "status": status,
-                    "guardrail_warnings": _json_dumps(guardrail_warnings),
-                },
-            )
-
-        await self._run_transaction(operation)
 
     async def create_ingestion_job(
         self, job: IngestionJob, *, expected_current_release_id: str | None = None
@@ -7448,10 +6414,10 @@ class OracleClient:
                         d.question_text=:question_text, d.answer_text=:answer_text,
                         d.citations_json=:citations_json
                     WHEN NOT MATCHED THEN INSERT (
-                        feedback_id,tenant_id_hash,message_id,content_source,
+                        feedback_id,tenant_id_hash,content_source,
                         question_text,answer_text,comment_text,corrected_answer_text,
                         citations_json,search_text)
-                    VALUES (:feedback_id,:tenant_id_hash,:message_id,:content_source,:question_text,
+                    VALUES (:feedback_id,:tenant_id_hash,:content_source,:question_text,
                         :answer_text,:comment_text,:corrected_answer_text,:citations_json,:search_text)
                 """,
                     _feedback_detail_binds(
@@ -7509,7 +6475,6 @@ class OracleClient:
                 f.source_surface,
                 f.document_id,
                 f.chunk_id,
-                fd.message_id,
                 f.rating,
                 f.reason,
                 fd.comment_text AS "comment",
@@ -7527,98 +6492,6 @@ class OracleClient:
         for row in rows:
             row.pop("feedback_rank", None)
         return rows
-
-    async def get_feedback_message_context(
-        self,
-        message_id: str,
-        trace_id: str,
-    ) -> dict[str, object] | None:
-        """現在ユーザーの assistant message から質問・回答・根拠を取得する。"""
-        row = await self._fetch_one(
-            _render_sql(
-                """
-                SELECT
-                    assistant.message_id,
-                    c.user_id_hash AS conversation_user_id_hash,
-                    user_message.content AS question_text,
-                    assistant.content AS answer_text,
-                    assistant.citations_json
-                FROM rag_messages assistant
-                JOIN rag_conversations c
-                  ON c.conversation_id = assistant.conversation_id
-                LEFT JOIN rag_messages user_message
-                  ON user_message.message_id = assistant.reply_to_message_id
-                 AND user_message.role = 'USER'
-                WHERE assistant.message_id = :message_id
-                  AND assistant.trace_id = :trace_id
-                  AND assistant.role = 'ASSISTANT'
-                  AND {access_sql}
-                """,
-                # 見える会話の回答を引く（評価は持ち主だけ。呼ぶ側が持ち主で確かめる。#3244）。
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind({"message_id": message_id, "trace_id": trace_id}),
-        )
-        if row is None:
-            return None
-        return {
-            "message_id": row.get("message_id"),
-            "conversation_user_id_hash": row.get("conversation_user_id_hash"),
-            "question_text": row.get("question_text"),
-            "answer_text": row.get("answer_text"),
-            "citations": _json_object_list(row.get("citations_json")),
-            "content_source": "chat_message",
-        }
-
-    async def get_chat_answer_owner_hash(self, trace_id: str) -> str | None:
-        """trace の回答があるチャットの会話の持ち主（`user_id_hash`）。見える会話に無ければ None。
-
-        持ち主の分からない古い会話（`user_id_hash` が NULL）は空文字。
-
-        メッセージ ID の無いチャットの評価も、持ち主だけに送らせるために使う（#3244）。
-        """
-        row = await self._fetch_one(
-            _render_sql(
-                """
-                SELECT c.user_id_hash
-                FROM rag_messages m
-                JOIN rag_conversations c
-                  ON c.conversation_id = m.conversation_id
-                WHERE m.trace_id = :trace_id
-                  AND m.role = 'ASSISTANT'
-                  AND {access_sql}
-                FETCH FIRST 1 ROWS ONLY
-                """,
-                access_sql=_oracle_conversation_access_predicate_sql(alias="c"),
-            ),
-            _with_conversation_access_bind({"trace_id": trace_id}),
-        )
-        if row is None:
-            return None
-        # 持ち主の分からない古い会話は空（誰も評価を足せない。会話に無い trace の None と分ける）。
-        owner = row.get("user_id_hash")
-        return owner if isinstance(owner, str) and owner else ""
-
-    async def chat_answer_deleted(self, trace_id: str) -> bool:
-        """trace の回答が、利用者が削除した会話のものか（新しい評価を受け付けない。D-7300）。"""
-        row = await self._fetch_one(
-            _render_sql(
-                """
-                SELECT 1 AS deleted
-                FROM rag_messages m
-                JOIN rag_conversations c
-                  ON c.conversation_id = m.conversation_id
-                WHERE m.trace_id = :trace_id
-                  AND m.role = 'ASSISTANT'
-                  AND c.deleted_at IS NOT NULL
-                  AND {tenant_sql}
-                FETCH FIRST 1 ROWS ONLY
-                """,
-                tenant_sql=_oracle_tenant_predicate(alias="c"),
-            ),
-            _with_tenant_bind({"trace_id": trace_id}),
-        )
-        return row is not None
 
     async def list_feedback_dashboard_rows(
         self,
@@ -7657,11 +6530,7 @@ class OracleClient:
             previous_period=True,
         )
         cte = _feedback_latest_cte()
-        # メッセージ・会話・監査は、フィードバックを送った本人のものだけを結び付ける
-        # （他人の trace を指定しても他人の会話を出さない。#457）。
         # SQL の中に `--` のコメントを書かない（実行前に改行をつぶすため、後ろがコメントになる）。
-        # メッセージは全件に順位を付けてから結合せず、フィードバックごとに最新の 1 件だけを引く
-        # （OUTER APPLY。#471）。
         order_sql = (
             "f.created_at ASC, f.feedback_id ASC"
             if sort_order == "oldest"
@@ -7684,10 +6553,6 @@ class OracleClient:
                 f.rating,
                 f.reason,
                 f.created_at,
-                COALESCE(fd.message_id, m.message_id) AS message_id,
-                m.model,
-                c.conversation_id,
-                c.title AS conversation_title,
                 DBMS_LOB.SUBSTR(fd.question_text, 240, 1) AS question_preview,
                 DBMS_LOB.SUBSTR(fd.comment_text, 160, 1) AS comment_preview,
                 CASE WHEN fd.comment_text IS NULL THEN 0 ELSE 1 END AS has_comment
@@ -7696,23 +6561,6 @@ class OracleClient:
             LEFT JOIN rag_search_answer_profiles bv
               ON bv.search_answer_profile_id = f.search_answer_profile_id
              AND NVL(bv.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-            OUTER APPLY (
-                SELECT am.message_id, am.conversation_id, am.model, am.elapsed_ms
-                FROM rag_messages am
-                WHERE am.role = 'ASSISTANT'
-                  AND NVL(am.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                  AND NVL(am.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')
-                  AND (
-                        (fd.message_id IS NOT NULL AND am.message_id = fd.message_id)
-                        OR (fd.message_id IS NULL AND am.trace_id = f.trace_id)
-                      )
-                ORDER BY am.created_at DESC, am.message_id DESC
-                FETCH FIRST 1 ROWS ONLY
-            ) m
-            LEFT JOIN rag_conversations c
-              ON c.conversation_id = m.conversation_id
-             AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-             AND c.deleted_at IS NULL
             LEFT JOIN rag_documents d
               ON d.document_id = f.document_id
                AND d.owner_user_uuid IS NULL
@@ -7798,10 +6646,8 @@ class OracleClient:
         SYSTEM_ADMIN 以外は、自分が送った feedback だけ（#408）。
         """
         owner_predicates, owner_binds = _feedback_owner_scope("f.user_id_hash")
-        # メッセージ・会話・実行履歴は、フィードバックを送った本人のものだけを結び付ける（#457）。
-        # 実行の情報は実行履歴（trace_id = 実行の ID）から読む。
-        # 全件に順位を付けてから結合せず、フィードバックごとに最新の 1 件だけを引く
-        # （OUTER APPLY。#471）。
+        # 実行の情報は実行履歴（trace_id = 実行の ID）から読み、フィードバックを送った本人のもの
+        # だけを結び付ける（#457）。
         row = await self._fetch_one(
             _render_sql(
                 """
@@ -7819,10 +6665,6 @@ class OracleClient:
                     f.rating,
                     f.reason,
                     f.created_at,
-                    COALESCE(fd.message_id, m.message_id) AS message_id,
-                    m.model,
-                    c.conversation_id,
-                    c.title AS conversation_title,
                     fd.content_source,
                     fd.question_text AS question,
                     fd.answer_text AS answer,
@@ -7833,30 +6675,13 @@ class OracleClient:
                     DBMS_LOB.SUBSTR(fd.comment_text, 160, 1) AS comment_preview,
                     CASE WHEN fd.comment_text IS NULL THEN 0 ELSE 1 END AS has_comment,
                     r.status AS outcome,
-                    COALESCE(r.elapsed_ms, m.elapsed_ms) AS elapsed_ms,
+                    r.elapsed_ms,
                     r.citation_count
                 FROM rag_citation_feedback f
                 LEFT JOIN rag_feedback_details fd ON fd.feedback_id = f.feedback_id
                 LEFT JOIN rag_search_answer_profiles bv
                   ON bv.search_answer_profile_id = f.search_answer_profile_id
                  AND NVL(bv.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                OUTER APPLY (
-                    SELECT am.message_id, am.conversation_id, am.model, am.elapsed_ms
-                    FROM rag_messages am
-                    WHERE am.role = 'ASSISTANT'
-                      AND NVL(am.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                      AND NVL(am.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')
-                      AND (
-                            (fd.message_id IS NOT NULL AND am.message_id = fd.message_id)
-                            OR (fd.message_id IS NULL AND am.trace_id = f.trace_id)
-                          )
-                    ORDER BY am.created_at DESC, am.message_id DESC
-                    FETCH FIRST 1 ROWS ONLY
-                ) m
-                LEFT JOIN rag_conversations c
-                  ON c.conversation_id = m.conversation_id
-                 AND NVL(c.tenant_id_hash, '__GLOBAL__') = NVL(f.tenant_id_hash, '__GLOBAL__')
-                 AND c.deleted_at IS NULL
                 LEFT JOIN rag_documents d
                   ON d.document_id = f.document_id
                    AND d.owner_user_uuid IS NULL
@@ -13082,25 +11907,6 @@ def _fetch_one(
     return rows[0] if rows else None
 
 
-def _register_message_trace_body(
-    connection: OracleConnectionProtocol, message_id: str, progress: object
-) -> None:
-    faults = register_trace_body_owner(connection, "message", message_id, progress)
-    if not faults:
-        return
-    try:
-        _execute(
-            connection,
-            "UPDATE rag_messages SET progress_json = :progress WHERE message_id = :message_id",
-            {
-                "progress": _json_dumps(trace_with_body_failures(progress, faults)),
-                "message_id": message_id,
-            },
-        )
-    except Exception:
-        logger.warning("trace_body_failure_snapshot_save_failed")
-
-
 def _execute(
     connection: OracleConnectionProtocol,
     statement: str,
@@ -13137,7 +11943,7 @@ def _large_text_input_sizes(
     python-oracledb（thin）は ``str`` を VARCHAR で送る。8192 バイト以上の VARCHAR の bind を
     CLOB の列へ渡すと、同じ bind を 2 か所で使う ``MERGE`` は ``ORA-03146``（接続も壊れる）、
     32KB を超える別の bind（LONG で送る）と混ざる ``UPDATE`` は値が壊れて JSON 列が
-    ``ORA-40441`` になる。長い本文の回答で回答の記録と会話の回答を保存できなかった（#2342）。
+    ``ORA-40441`` になる。長い本文の回答で回答の記録を保存できなかった（#2342）。
     長い文字列は CLOB で送る（VARCHAR2 の列にも暗黙の変換で入る。値は切り詰めない）。
     呼び出し側が型を指定した bind はそのままにする。
     """
@@ -13963,7 +12769,7 @@ def _feedback_personal_binds(
 ) -> dict[str, object]:
     """評価と一緒に残す、回答に個人用の資料の内容が入り得るかの印（#7274）。
 
-    回答の記録・会話・RAG 検索の実行履歴のうち、残っているものから決める。どれも残っていなければ、
+    回答の記録・RAG 検索の実行履歴のうち、残っているものから決める。どれも残っていなければ、
     個人用の資料を登録したことのある人の分だけを「入り得る」にする（登録したことの無い人の
     回答には入らない）。
     """
@@ -13974,11 +12780,6 @@ def _feedback_personal_binds(
             SELECT
                 (SELECT NVL(JSON_VALUE(diagnostics_json, '$.personal_documents'), 'false')
                  FROM rag_answer_records WHERE trace_id = :trace_id) AS answer_mark,
-                (SELECT MAX(NVL(JSON_VALUE(q.file_scope_json, '$.personal_documents'), 'false'))
-                 FROM rag_messages m
-                 JOIN rag_messages q ON q.conversation_id = m.conversation_id
-                 WHERE m.trace_id = :trace_id AND q.role = 'USER'
-                   AND q.created_at <= m.created_at) AS chat_mark,
                 (SELECT NVL(JSON_VALUE(stages_json, '$.personal_documents'), 'false')
                  FROM rag_run_history
                  WHERE run_id = :trace_id AND surface = 'search') AS search_mark,
@@ -13989,7 +12790,7 @@ def _feedback_personal_binds(
         )
         or {}
     )
-    marks = {row.get(name) for name in ("answer_mark", "chat_mark", "search_mark")} - {None}
+    marks = {row.get(name) for name in ("answer_mark", "search_mark")} - {None}
     return {
         "personal_documents": int("true" in marks) if marks else None,
         "personal_documents_unknown": int(bool(_int_value(row.get("registered")))),
@@ -14044,7 +12845,6 @@ def _feedback_detail_binds(
     return {
         "feedback_id": feedback_id,
         "tenant_id_hash": tenant_id_hash,
-        "message_id": _audit_optional_str(details, "message_id"),
         "content_source": _audit_str(details, "content_source", "search_snapshot"),
         "question_text": question,
         "answer_text": answer,
@@ -14930,35 +13730,6 @@ def _select_search_answer_profile_by_name(
         _with_tenant_bind({"search_answer_profile_name": name.casefold()}),
     )
     return None if not rows else _stored_search_answer_profile_from_row(rows[0])
-
-
-def _select_conversation(
-    connection: OracleConnectionProtocol,
-    conversation_id: str,
-) -> StoredConversation | None:
-    rows = _fetch_all(
-        connection,
-        _render_sql(
-            """
-        SELECT
-            conversation_id,
-            search_answer_profile_id,
-            tenant_id_hash,
-            user_id_hash,
-            title,
-            status,
-            message_count,
-            created_at,
-            updated_at
-        FROM rag_conversations
-        WHERE conversation_id = :conversation_id
-          AND {access_sql}
-        """,
-            access_sql=_oracle_conversation_access_predicate_sql(),
-        ),
-        _with_conversation_access_bind({"conversation_id": conversation_id}),
-    )
-    return None if not rows else _stored_conversation_from_row(rows[0])
 
 
 def _select_knowledge_base_by_name(
@@ -16807,35 +15578,6 @@ def _oracle_tenant_predicate(*, alias: str | None = None) -> str:
     return f"{column} = :tenant_id_hash"
 
 
-def _oracle_conversation_access_predicate_sql(*, alias: str | None = None) -> str:
-    """会話を tenant と、認証時は作成ユーザーへ閉じる。
-
-    利用できる検索・回答プロファイルが制限されているときは、その検索・回答プロファイルの会話だけにする（#214）。
-    system_admin（`all_users_visible`。#1889）は全員の会話を見て、運用の操作（停止・削除）をする。
-    発話の追加・名前の変更・回答の評価は持ち主だけで、route が先に 403 にする（#3244）。
-    利用者の分からない context（文脈が無い・利用者の無い context）は、全員の会話ではなく 0 件に
-    する（fail-closed。`_feedback_owner_scope`・実行履歴と同じ。#3250）。
-    利用者が削除した会話は、記録として行が残っていても、本人・管理者とも 0 件にする（D-7300）。
-    """
-    predicates = [
-        _oracle_tenant_predicate(alias=alias),
-        f"{alias}.deleted_at IS NULL" if alias else "deleted_at IS NULL",
-    ]
-    context = access_scope_context("conversation_scope")
-    if not context.all_users_visible:
-        if context.user_id_hash is None:
-            predicates.append("1 = 0")
-        else:
-            column = f"{alias}.user_id_hash" if alias else "user_id_hash"
-            predicates.append(f"{column} = :conversation_user_id_hash")
-    predicates.extend(
-        _search_answer_profile_scope_predicates(
-            f"{alias}.search_answer_profile_id" if alias else "search_answer_profile_id"
-        )
-    )
-    return " AND ".join(predicates)
-
-
 def _oracle_access_predicates(*, alias: str | None = None) -> list[str]:
     """tenant と認可済み document/category scope を SQL predicate にする。"""
     context = access_scope_context("document_scope")
@@ -17150,15 +15892,6 @@ def _with_tenant_bind(
     return resolved
 
 
-def _with_conversation_access_bind(binds: Mapping[str, object]) -> dict[str, object]:
-    """会話 access predicate 用の tenant/user/検索・回答プロファイル範囲の bind を足す。"""
-    resolved = _with_search_answer_profile_scope_bind(_with_tenant_bind(binds))
-    context = current_audit_request_context()
-    if context.user_id_hash is not None and not context.all_users_visible:
-        resolved["conversation_user_id_hash"] = context.user_id_hash
-    return resolved
-
-
 def _metadata_text_filter(field: str, value: str) -> tuple[str, str]:
     """見出しの値の部分一致の条件と bind の値(大文字小文字を区別しない。#4157)。
 
@@ -17249,89 +15982,6 @@ def _search_answer_profile_binds(view: StoredSearchAnswerProfile) -> dict[str, o
         "updated_at": view.updated_at,
         "archived_at": view.archived_at,
     }
-
-
-def _conversation_binds(conversation: StoredConversation) -> dict[str, object]:
-    return {
-        "conversation_id": conversation.id,
-        "search_answer_profile_id": conversation.search_answer_profile_id,
-        "tenant_id_hash": conversation.tenant_id_hash,
-        "user_id_hash": conversation.user_id_hash,
-        "title": conversation.title,
-        "status": conversation.status,
-        "message_count": conversation.message_count,
-        "created_at": conversation.created_at,
-        "updated_at": conversation.updated_at,
-    }
-
-
-def conversation_title_from_message(content: str) -> str | None:
-    """最初の質問を一覧向けの短い会話タイトルへ整える。"""
-    title = " ".join(content.split())
-    if not title:
-        return None
-    if len(title) <= CONVERSATION_TITLE_MAX_CHARS:
-        return title
-    return f"{title[: CONVERSATION_TITLE_MAX_CHARS - 1]}…"
-
-
-def _message_binds(message: StoredMessage) -> dict[str, object]:
-    return {
-        "message_id": message.id,
-        "conversation_id": message.conversation_id,
-        "reply_to_message_id": message.reply_to_message_id,
-        "tenant_id_hash": message.tenant_id_hash,
-        "user_id_hash": message.user_id_hash,
-        "role": message.role,
-        "model": message.model,
-        "content": message.content,
-        "citations_json": _json_dumps(message.citations),
-        "guardrail_warnings": _json_dumps(message.guardrail_warnings),
-        "trace_id": message.trace_id,
-        "status": message.status,
-        "elapsed_ms": message.elapsed_ms,
-        "progress_json": None if message.progress is None else _json_dumps(message.progress),
-        "lease_owner": message.lease_owner,
-        "clarification_json": (
-            None if message.clarification is None else _json_dumps(message.clarification)
-        ),
-        "answer_notice": message.answer_notice,
-        "attachments_json": (
-            None if message.attachments is None else _json_dumps(message.attachments)
-        ),
-        "file_scope_json": (
-            None if message.file_scope is None else _json_dumps(message.file_scope)
-        ),
-        "parent_message_id": message.parent_message_id,
-        "excluded_documents_json": (
-            None if message.excluded_documents is None else _json_dumps(message.excluded_documents)
-        ),
-        "created_at": message.created_at,
-    }
-
-
-# 会話の検索が探す質問・回答（`m` は rag_messages。#7301）。
-_CONVERSATION_SEARCH_MESSAGE_SQL = (
-    "m.role IN ('USER', 'ASSISTANT') AND m.status = 'COMPLETE' "
-    "AND LOWER(m.content) LIKE LOWER(:search_pattern) ESCAPE '\\'"
-)
-
-
-def _oracle_conversation_where(
-    *,
-    search_answer_profile_id: str | None = None,
-    updated_since: datetime | None = None,
-) -> tuple[str, dict[str, object]]:
-    clauses = [_oracle_conversation_access_predicate_sql(alias="c")]
-    binds = _with_conversation_access_bind({})
-    if search_answer_profile_id is not None:
-        clauses.append("c.search_answer_profile_id = :search_answer_profile_id")
-        binds["search_answer_profile_id"] = search_answer_profile_id
-    if updated_since is not None:
-        # 会話の履歴の期間(最後の更新が直近 N 日。#2340)。保存と同じ UTC の時刻で比べる。
-        clauses.append("c.updated_at >= :updated_since")
-        binds["updated_since"] = updated_since
-    return " AND ".join(clauses), binds
 
 
 def _document_knowledge_base_binds(
@@ -17446,79 +16096,6 @@ def _stored_search_answer_profile_from_row(row: Mapping[str, object]) -> StoredS
         created_at=_datetime_value(row.get("created_at")),
         updated_at=_datetime_value(row.get("updated_at")),
         archived_at=_optional_datetime(row.get("archived_at")),
-    )
-
-
-def _stored_conversation_from_row(row: Mapping[str, object]) -> StoredConversation:
-    return StoredConversation(
-        id=str(row["conversation_id"]),
-        search_answer_profile_id=str(row["search_answer_profile_id"]),
-        tenant_id_hash=_optional_str(row.get("tenant_id_hash")),
-        user_id_hash=_optional_str(row.get("user_id_hash")),
-        title=_optional_str(row.get("title")),
-        status=str(row.get("status") or "ACTIVE"),
-        message_count=_int_value(row.get("message_count")),
-        active_message_id=_optional_str(row.get("active_message_id")),
-        created_at=_datetime_value(row.get("created_at")),
-        updated_at=_datetime_value(row.get("updated_at")),
-    )
-
-
-def _json_object_or_none(value: object) -> dict[str, Any] | None:
-    """JSON の object の列（CLOB の文字列か、読み込み済みの dict）。無い・壊れた値は None。"""
-    if value is None:
-        return None
-    if isinstance(value, Mapping):
-        return dict(value)
-    try:
-        parsed = json.loads(str(value))
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
-
-
-def _stored_message_from_row(row: Mapping[str, object]) -> StoredMessage:
-    return StoredMessage(
-        id=str(row["message_id"]),
-        conversation_id=str(row["conversation_id"]),
-        reply_to_message_id=_optional_str(row.get("reply_to_message_id")),
-        tenant_id_hash=_optional_str(row.get("tenant_id_hash")),
-        user_id_hash=_optional_str(row.get("user_id_hash")),
-        role=str(row.get("role") or "USER"),
-        model=_optional_str(row.get("model")),
-        content=_optional_str(row.get("content")) or "",
-        citations=_json_object_list(row.get("citations_json")),
-        guardrail_warnings=_json_string_list(row.get("guardrail_warnings")),
-        trace_id=_optional_str(row.get("trace_id")),
-        status=str(row.get("status") or "COMPLETE"),
-        elapsed_ms=_optional_float(row.get("elapsed_ms")),
-        created_at=_datetime_value(row.get("created_at")),
-        progress=_json_object_or_none(row.get("progress_json")),
-        lease_owner=_optional_str(row.get("lease_owner")),
-        clarification=_json_object_or_none(row.get("clarification_json")),
-        answer_notice=_optional_str(row.get("answer_notice")),
-        attachments=(
-            _json_object_list(row.get("attachments_json"))
-            if row.get("attachments_json") is not None
-            else None
-        ),
-        file_scope=_json_object_or_none(row.get("file_scope_json")),
-        parent_message_id=_optional_str(row.get("parent_message_id")),
-        excluded_documents=_json_object_or_none(row.get("excluded_documents_json")),
-        heartbeat_at=(
-            _datetime_value(row.get("heartbeat_at"))
-            if row.get("heartbeat_at") is not None
-            else None
-        ),
-        answer_format=answer_format_record(_json_loads(row.get("answer_format_json"))),
-        attachment_notices=attachment_notices_record(
-            _json_object_list(row.get("attachment_notices_json"))
-        ),
-        answer_attached_images=max(0, _optional_int(row.get("answer_attached_images")) or 0),
-        answer_other_response_models=other_response_models(_json_loads(row.get("answer_llm_json"))),
-        approved_faq_answer=row.get("answer_source") == "approved_faq",
-        # JSON の真偽値は JSON_VALUE で文字列の 'true' になる。
-        answer_citation_missing=str(row.get("answer_citation_missing") or "").lower() == "true",
     )
 
 
@@ -18087,12 +16664,6 @@ def _float_value(value: object) -> float:
     if isinstance(value, str | bytes | bytearray):
         return float(value)
     raise ValueError(f"数値に変換できない値です: {value!r}")
-
-
-def _optional_float(value: object) -> float | None:
-    if value is None:
-        return None
-    return _float_value(value)
 
 
 def _json_object_list(value: object) -> list[dict[str, object]]:
@@ -18674,100 +17245,6 @@ CREATE TABLE rag_role_knowledge_bases (
 
 CREATE INDEX rag_role_knowledge_bases_kb_idx
     ON rag_role_knowledge_bases (knowledge_base_id)
-""".strip()
-
-
-def oracle_conversation_schema_sql(
-    table_name: str = "rag_conversations",
-    search_answer_profile_table: str = "rag_search_answer_profiles",
-) -> str:
-    """チャット会話(conversation)table の DDL 例を返す。検索・回答プロファイル配下に置く。"""
-    return f"""
-CREATE TABLE {table_name} (
-    conversation_id    VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    search_answer_profile_id   VARCHAR2(64) NOT NULL,
-    tenant_id_hash     CHAR(64),
-    user_id_hash       CHAR(64),
-    title              VARCHAR2(400),
-    status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
-    message_count      NUMBER(10) DEFAULT 0 NOT NULL,
-    excluded_documents_json CLOB,
-    active_message_id  VARCHAR2(64),
-    deleted_at         TIMESTAMP WITH TIME ZONE,
-    created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT {table_name}_status_ck
-        CHECK (status IN ('ACTIVE', 'ARCHIVED')),
-    CONSTRAINT {table_name}_search_answer_profile_fk
-        FOREIGN KEY (search_answer_profile_id)
-        REFERENCES {search_answer_profile_table} (search_answer_profile_id)
-        ON DELETE CASCADE
-);
-
-CREATE INDEX {table_name}_tenant_profile_updated_idx
-    ON {table_name} (tenant_id_hash, search_answer_profile_id, updated_at DESC);
-
-CREATE INDEX {table_name}_search_answer_profile_idx
-    ON {table_name} (search_answer_profile_id);
-""".strip()
-
-
-def oracle_message_schema_sql(
-    table_name: str = "rag_messages",
-    conversation_table: str = "rag_conversations",
-) -> str:
-    """チャットメッセージ(message)table の DDL 例を返す。
-
-    比較カラムのグルーピングに ``reply_to_message_id``(ASSISTANT→対応する USER)を使う。
-    作成中の回答(``STREAMING``)は段階(``progress_json``)・作成しているプロセス(``lease_owner``)・
-    heartbeat(``heartbeat_at``)を持つ(#1175)。利用者の停止は ``CANCELLED``。
-    """
-    return f"""
-CREATE TABLE {table_name} (
-    message_id           VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    conversation_id      VARCHAR2(64) NOT NULL,
-    reply_to_message_id  VARCHAR2(64),
-    tenant_id_hash       CHAR(64),
-    user_id_hash         CHAR(64),
-    role                 VARCHAR2(16) NOT NULL,
-    model                VARCHAR2(160),
-    content              CLOB,
-    citations_json       JSON,
-    guardrail_warnings   JSON,
-    trace_id             VARCHAR2(64),
-    status               VARCHAR2(16) DEFAULT 'COMPLETE' NOT NULL,
-    elapsed_ms           NUMBER(12, 3),
-    progress_json        JSON,
-    lease_owner          VARCHAR2(128),
-    heartbeat_at         TIMESTAMP WITH TIME ZONE,
-    clarification_json   CLOB,
-    answer_notice        CLOB,
-    attachments_json     CLOB,
-    file_scope_json      CLOB,
-    parent_message_id    VARCHAR2(64),
-    excluded_documents_json CLOB,
-    created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT {table_name}_role_ck
-        CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),
-    CONSTRAINT {table_name}_status_ck
-        CHECK (status IN ('STREAMING', 'COMPLETE', 'ERROR', 'CANCELLED')),
-    CONSTRAINT {table_name}_conversation_fk
-        FOREIGN KEY (conversation_id)
-        REFERENCES {conversation_table} (conversation_id)
-        ON DELETE CASCADE
-);
-
-CREATE INDEX {table_name}_conversation_created_idx
-    ON {table_name} (conversation_id, created_at);
-
-CREATE INDEX {table_name}_tenant_created_idx
-    ON {table_name} (tenant_id_hash, created_at DESC);
-
-CREATE INDEX {table_name}_trace_idx
-    ON {table_name} (trace_id);
-
-CREATE INDEX {table_name}_reply_to_idx
-    ON {table_name} (reply_to_message_id);
 """.strip()
 
 
@@ -19360,9 +17837,6 @@ CREATE TABLE {table_name} (
 
 CREATE INDEX {table_name}_tenant_created_idx
     ON {table_name} (tenant_id_hash, created_at DESC);
-
-CREATE INDEX {table_name}_message_idx
-    ON {table_name} (message_id);
 
 CREATE INDEX {table_name}_text_idx
     ON {table_name} (search_text)

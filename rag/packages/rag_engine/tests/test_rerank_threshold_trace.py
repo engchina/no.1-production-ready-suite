@@ -10,7 +10,6 @@ from rag_engine.config import get_settings
 from rag_engine.generation import answering
 from rag_engine.generation.answer_records import _records_by_rerank_ranks
 from rag_engine.models.llm import RerankTextRank
-from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from tests.record_fixtures import child
 
 
@@ -26,9 +25,8 @@ class Step:
         self.lines.append(line)
 
 
-def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored(monkeypatch: pytest.MonkeyPatch) -> None:
     records = [child(str(i), i, f"合成本文 {i}", f"合成{i}.txt", f"p{i}") for i in range(5)]
-    records[2].metadata[ATTACHMENT_EVIDENCE_KEY] = True
     settings = replace(get_settings(environ={}, dotenv_path=None), rerank_min_relevance_score=0.4)
     calls = []
     stages: list[dict[str, Any]] = []
@@ -44,20 +42,19 @@ def test_threshold_trace_matches_actual_exclusion_and_preserves_unscored_and_att
     step = Step()
     kept = answering._rerank_records("原質問", records, settings, step, enabled=True, candidate_limit=None, extra_queries=["追加質問"])
     assert calls == ["原質問", "追加質問"]
-    assert {record.id for record in kept} == {"0", "2", "3", "4"}
+    assert {record.id for record in kept} == {"0", "3", "4"}
     trace = next(row for row in stages if row["stage"] == "rerank_threshold")
     assert trace["minimum"] == 0.4
-    assert trace["excluded_count"] == 1
+    assert trace["excluded_count"] == 2
     assert trace["unscored_kept_count"] == 2
-    assert trace["attachment_kept_count"] == 1
     decisions = {row["candidate_index"]: row for row in trace["decisions"]}
     assert decisions[0]["question_score"] == 0.2
     assert decisions[0]["adopted_score"] == 0.8
     assert decisions[1]["status"] == "excluded"
-    assert decisions[2]["status"] == "kept_attachment"
+    assert decisions[2]["status"] == "excluded"
     assert decisions[4]["status"] == "kept_unscored"
     assert step.fields["関連度スコアの下限"] == "0.4"
-    assert "下限未満で除外 1 件" in step.fields["関連度による選別"]
+    assert "下限未満で除外 2 件" in step.fields["関連度による選別"]
     assert all("None" not in line for line in step.lines)
     assert any("未採点" in line for line in step.lines)
 

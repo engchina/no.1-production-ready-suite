@@ -4,6 +4,9 @@
  */
 export const searchJa = {
   "search.prefill.profileUnavailable": "元の検索・回答プロファイルは使えません。選び直してください。",
+  "search.answerModel.heading": "回答モデル: {name}",
+  "search.answerModel.headingWithImages": "回答モデル: {name}（画像も参照）",
+  "search.answerModel.responded": "（応答のモデル: {models}）",
   "search.answerModel.helpTextOnly": "図や画像は取込時の説明文を使って回答します。",
   "search.answerModel.helpTextVision": "根拠の図や画像もモデルに送って回答します。",
 
@@ -128,8 +131,6 @@ export const searchJa = {
   "search.answerDetails.degraded.step.section_outline": "章節の目次の読み込み",
   "search.answerDetails.degraded.step.section_chunks": "章節の本文の読み込み",
   "search.answerDetails.degraded.step.history_rewrite": "会話の履歴を使った質問の書き換え",
-  "search.answerDetails.degraded.step.chat_attachments": "会話の添付ファイルの読み込み",
-  "search.answerDetails.degraded.step.chat_attachment_rerank": "会話の添付ファイルの箇所の並べ替え",
   "search.answerDetails.degraded.step.text_search_tokenizer": "全文検索の語の分割",
   "search.answerDetails.degraded.step.runtime_knowledge": "用語・同義語の読み込み",
   "search.answerDetails.degraded.step.rerank": "根拠の並べ替え",
@@ -176,15 +177,11 @@ export const searchJa = {
   "search.answerDetails.faqDirect.title": "登録済み Q&A の回答をそのまま表示しています",
   "search.answerDetails.faqDirect.body":
     "資料の検索と回答の生成はしていないため、引用はありません。",
-  "search.history.loadError": "保存された回答を読み込めませんでした。",
   "search.previewSource.loading": "引用した版のファイルを確認しています",
   "search.previewSource.error": "引用した版のファイルを確認できませんでした。",
   "search.previewSource.missing": "引用した版のファイルの記録がありません。",
   "search.carriedOver.loading": "現在の版で本文が同じ箇所を確認しています",
   "search.carriedOver.error": "現在の版で本文が同じ箇所を確認できませんでした。",
-  "search.history.detailLoading": "回答の詳細を読み込んでいます",
-  "search.history.question": "質問: {question}",
-  "search.history.savedAt": "保存日時: {value}",
   "search.answerDetails.rewritten": "会話の流れから補った質問: {question}",
   "search.answerDetails.insufficient": "根拠が不足している点: {reason}",
   "search.answerDetails.llmCalls": "LLM {count} 回",
@@ -220,11 +217,8 @@ export const searchJa = {
   // 工程の名前は backend の時間切れの文言（app/rag/span_display.py の ANSWER_STAGE_LABELS）と揃える（#375）。
   "search.stage.processing": "処理中",
   "search.stage.historyRewrite": "質問を補い、検索が要るかを分ける",
-  "search.stage.approvedFaqCandidates": "登録済み Q&A の候補を探す",
-  "search.stage.clarificationCandidates": "確認の候補を作る",
   "search.stage.smallTalkReply": "検索せずに短く応じる",
   "search.stage.approvedFaqAnswer": "選んだ登録済み Q&A の回答を返す",
-  "search.stage.attachmentEvidence": "会話の添付から根拠を選ぶ",
   "search.stage.answer": "質問の条件を整理して回答を作る",
   // 回答を作らない RAG 検索（回答と同じ流れを回答の生成の手前で止める。#3506）
   "search.stage.evidence": "質問の条件を整理して根拠を探す",
@@ -232,7 +226,6 @@ export const searchJa = {
   "search.stage.answerGuardrail": "回答に安全上の問題がないか検査する",
   "search.stage.retrieval": "文書から根拠の候補を検索する",
   "search.stage.answerRecordSave": "質問と回答と根拠の記録を保存する",
-  "search.stage.chatMessageSave": "回答を会話に保存する",
   "search.noResults": "一致する根拠が見つかりませんでした。",
   "search.clarificationHint": "回答の前に確認が必要です。確認事項への回答を質問に含めて、もう一度検索してください。",
   "search.noResultsHint": "キーワードを変える、条件を緩めるなどして再度お試しください。",

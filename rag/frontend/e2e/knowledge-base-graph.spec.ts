@@ -158,8 +158,6 @@ async function data(page: Page, options: Partial<Controls> = {}) {
   const links = controls.links ?? (controls.dense ? denseDocLinks() : docLinks);
   await mockLocalAuth(page);
   await page.route("**/api/search-answer-profiles**", (r) => r.fulfill({ json: ok(paged(profiles)) }));
-  await page.route("**/api/chat/conversations**", (r) => r.fulfill({ json: ok(paged([])) }));
-  await page.route("**/api/chat/models", (r) => r.fulfill({ json: ok([]) }));
   await page.route("**/api/search/file-scope", (r) => r.fulfill({ json: ok({ selection_limit: 50 }) }));
   await page.route("**/api/documents**", (r) => r.fulfill({ json: ok(paged([])) }));
   await page.route("**/api/knowledge-bases**", (r) => r.fulfill({ json: ok(paged([kbDetail])) }));
@@ -704,21 +702,6 @@ test("選んだファイルが見られなくなって送れなかった質問�
   await selected.getByRole("button", { name: "すべて外す" }).click();
   await page.getByRole("button", { name: "再送信" }).click();
   await expect.poll(scopes).toEqual([["doc-0", "doc-1"], ["doc-1"], undefined]);
-});
-
-test("前のチャットで検索・回答プロファイルを変えると、選んだファイルを外す (D-7188)", async ({ page }, info) => {
-  test.skip(info.project.name === "mobile", "動きは幅で変わらない");
-  await data(page);
-  await search(page);
-  await page.locator("#file-scope").click();
-  await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(0).click();
-  await page.getByRole("button", { name: "完了", exact: true }).click();
-  await page.goto(`/previous-chat?search_answer_profile_id=${profiles[0].id}`);
-  await expect(page.getByTestId("chat-selected-files")).toBeVisible();
-  for (const profile of [profiles[1], profiles[0]]) {
-    await selectSearchAnswerProfile(page, profile.name);
-    await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
-  }
 });
 
 test("ナレッジベース詳細は参照の多い順に文書で開き、キーボードで展開し、図内検索の当たりを足してクリアできる", { tag: "@responsive" }, async ({ page }, info) => {

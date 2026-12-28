@@ -30,7 +30,8 @@ from test_mcp import (  # noqa: F401 - fixture を使う
 from test_nl2sql_quality_evaluation import _judge, _service, _xlsx
 from test_nl2sql_synthetic_runs import actor, service  # noqa: F401 - fixture を使う
 from test_nl2sql_synthetic_runs import request as synthetic_request
-from test_sql_chat import ChatFixture, chat, request, run  # noqa: F401 - fixture を使う
+from test_sql_job import JobFixture, request
+from test_sql_job import jobs as jobs
 
 from app.features.nl2sql import guardrails, ontology_router, router
 from app.features.nl2sql.guardrails import (
@@ -346,7 +347,6 @@ def test_job_entry_checks_before_requirement_match_and_does_not_recheck(
         "/api/nl2sql/jobs",
         {
             "question": PII_TEXT,
-            "generation_only": True,
             "select_ai_overrides": {"additional_instructions": PII_TEXT},
         },
     )
@@ -358,7 +358,7 @@ def test_job_entry_checks_before_requirement_match_and_does_not_recheck(
 
     events.clear()
     matched.clear()
-    response = _post("/api/nl2sql/jobs", {"question": BLOCKED_TEXT, "generation_only": True})
+    response = _post("/api/nl2sql/jobs", {"question": BLOCKED_TEXT})
     assert response.status_code == 422, response.text
     _assert_guardrail_blocked(response)
     assert events == ["guardrail"] and matched == []
@@ -379,7 +379,6 @@ def _raise_blocked(*_args: object, **_kwargs: object) -> object:
             {
                 "question": BLOCKED_TEXT,
                 "profile_id": "default",
-                "chat": True,
                 "clarification_mode": "guided",
             },
             {"Idempotency-Key": "guardrail-blocked-1"},
@@ -417,11 +416,11 @@ def test_route_wrapping_keeps_guardrail_code(
 
 
 def test_start_job_does_not_recheck_checked_input(
-    chat: ChatFixture,  # noqa: F811
+    jobs: JobFixture,
     oci: RecordedOci,
 ) -> None:
-    chat_service, _repository, _client = chat
-    chat_service.start_job(
+    job_service, _repository, _client = jobs
+    job_service.start_job(
         request("注文一覧"),
         actor_user_uuid="user-1",
         actor_is_system_admin=True,

@@ -14,7 +14,7 @@ import {
 import { citationCountLabel, citationMetadataChips, citationModelUsed } from "./chunk-metadata";
 import fixture from "./stored-citations.fixture.json" with { type: "json" };
 
-// 回答の記録・会話の回答に保存する引用は、metadata を画面と評価が使う項目だけにする（#1371）。
+// 回答の記録に保存する引用は、metadata を画面と評価が使う項目だけにする（#1371）。
 // fixture の full は検索の結果のままの引用、stored は backend の stored_citation が作る保存の形
 // （backend の tests/test_stored_answer.py が同じ fixture で照合する）。画面の表示に使う値が
 // 両者で同じことを確かめる。

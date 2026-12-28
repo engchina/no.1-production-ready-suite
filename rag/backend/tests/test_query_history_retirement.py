@@ -14,7 +14,6 @@ def test_retired_question_candidate_routes_are_absent() -> None:
     paths = app.openapi()["paths"]
     assert "/api/settings/query-history" not in paths
     assert "/api/search-answer-profiles/{search_answer_profile_id}/query-suggestions" not in paths
-    assert "/api/chat/conversations" in paths
     assert "/api/search/answers/{trace_id}" in paths
 
 
@@ -41,8 +40,6 @@ def test_retirement_removes_only_the_candidate_table_on_real_oracle(
         cursor.execute("SELECT COUNT(*) FROM user_tables WHERE table_name = 'RAG_QUERY_HISTORY'")
         assert cursor.fetchone()[0] == 0
         preserved_tables = (
-            "RAG_CONVERSATIONS",
-            "RAG_MESSAGES",
             "RAG_ANSWER_RECORDS",
             "RAG_RUN_HISTORY",
         )
@@ -64,9 +61,9 @@ def test_retirement_removes_only_the_candidate_table_on_real_oracle(
             assert cursor.fetchone()[0] == 0
             cursor.execute(
                 "SELECT COUNT(*) FROM user_tables WHERE table_name IN "
-                "('RAG_CONVERSATIONS', 'RAG_MESSAGES', 'RAG_ANSWER_RECORDS', 'RAG_RUN_HISTORY')"
+                "('RAG_ANSWER_RECORDS', 'RAG_RUN_HISTORY')"
             )
-            assert cursor.fetchone()[0] == 4
+            assert cursor.fetchone()[0] == 2
             for table in preserved_tables:
                 cursor.execute(f"SELECT COUNT(*) FROM {table}")  # 固定の表の一覧だけを使う。
                 assert cursor.fetchone()[0] == before_counts[table]

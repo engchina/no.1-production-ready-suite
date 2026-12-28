@@ -690,17 +690,6 @@ def _scope_decisions(plan: Any, label: str) -> list[Any]:
     return list(unique.values())
 
 
-def _attachment_label(label: str, spans: Sequence[dict[str, Any]]) -> bool:
-    """会話の添付から選んだ根拠の表示 ID か（利用者が明示した入力。#3228）。
-
-    添付は質問の対象そのもの（利用者が答えに使うよう渡した表・文書）なので、資料の別の操作を混ぜないための
-    対象の照合（direct / linked / unrelated）に掛けない。添付の行と資料の規則を組み合わせる計算では、両者の関係を
-    明記した原文が無いため、照合に掛けると linked の原文が無いとして説明がすべて外れていた。
-    """
-    named = _label_spans(label, spans)
-    return bool(named) and all(span.get("conversation_attachment") for span in named)
-
-
 _MISSING_REQUEST_PLAN = "説明に使う要求ごとの根拠計画がありません。"
 
 
@@ -734,7 +723,7 @@ def _request_plan_errors(draft: GroundedDraft, spans: Sequence[dict[str, Any]], 
         if "evidence_scope" not in plan.model_fields_set:
             continue
         for label in plan.evidence_ids:
-            if not _label_spans(label, spans) or _attachment_label(label, spans):
+            if not _label_spans(label, spans):
                 continue
             scopes = _scope_decisions(plan, label)
             if len(scopes) != 1:

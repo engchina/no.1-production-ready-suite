@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { runHistoryRow } from "../../../platform/packages/ui/e2e/run-history-scenario";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { dbUser } from "./fixtures/auth";
 import { chooseSelectFieldOption, withListFilters } from "./fixtures/select-field";
@@ -69,18 +70,17 @@ function seedRun(
 
 const TOOL_STEP = "選ばれたツールを呼び出しました";
 
-// #1874: 一覧の「種類」（きっかけ）に、外部の MCP クライアントの Run は「MCP（キーの名前）」を出す。
-test("一覧の種類で MCP の Run とキーの名前が分かる", { tag: "@responsive" }, async ({ page, mockApi }) => {
+test("一覧の種類で MCP・自動実行・チャットの Run が分かる", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedRun(mockApi);
   seedRun(mockApi, "run-mcp", "completed", { source: "mcp", api_key_id: "0123456789abcdef", api_key_name: "経理の連携" });
   seedRun(mockApi, "run-auto", "completed", { automation_id: "auto-1" });
   await page.goto("/runs");
-  await expect(page.getByTestId("run-row-run-mcp")).toContainText("MCP（経理の連携）");
+  await expect(page.getByTestId("run-row-run-mcp")).toContainText("MCP");
   await expect(page.getByTestId("run-row-run-auto")).toContainText("自動実行");
-  await expect(page.getByTestId("run-row-run-layout")).toContainText("画面");
+  await expect(page.getByTestId("run-row-run-layout")).toContainText("チャット");
 });
 
-// #1955: 列は 3 製品で同じ順（質問 → 状態 → 種類 → 実行者 → 開始日時 → 所要時間 → token → 操作）。状態は共通の値。
+// #1955: 列は 3 製品で同じ順（質問 → 状態 → 種類 → 実行者 → 開始日時 → 所要時間 → token）。状態は共通の値。
 test("一覧は共通の列の順で、状態は共通の値と Agent の言い方で出す (desktop)", async ({ page, mockApi }) => {
   seedRun(mockApi);
   mockApi.state.runs.at(-1)!.usage = { model: "saved-model", total_tokens: 12345, input_tokens: 12000, output_tokens: 345, requests: 1 };
@@ -96,57 +96,20 @@ test("一覧は共通の列の順で、状態は共通の値と Agent の言い�
     "実行者",
     "開始日時",
     "所要時間",
-    "操作",
   ]);
   const waiting = page.getByTestId("run-row-run-waiting");
   await expect(waiting.locator("td [data-run-status]").first()).toHaveAttribute("data-run-status", "waiting");
-  await expect(waiting.locator("td [data-run-status]").first()).toHaveText("承認待ち");
+  await expect(waiting.locator("td [data-run-status]").first()).toHaveText("承認・確認待ち");
   const done = page.getByTestId("run-row-run-layout");
   await expect(done.locator(":scope > th, :scope > td").nth(3)).toHaveText("saved-model");
   await expect(done.locator(":scope > th, :scope > td").nth(4)).toHaveText("12,345");
   await expect(done.locator("td [data-run-status]").first()).toHaveAttribute("data-run-status", "succeeded");
   // 開始日時は絶対時刻、所要時間は終わった実行だけ（実行中・待ちは「—」）。
-  await expect(done.locator("time").last()).toHaveAttribute("datetime", MOCK_NOW);
+  await expect(done.locator("time").last()).toHaveAttribute("datetime", new Date(MOCK_NOW).toISOString());
   await expect(waiting).toContainText("—");
 });
 
-// #3427: 「操作」の列は、行の操作が無い（終わった実行だけの）ページでも見出しを 1 行で出し、操作のある行の
-// メニューのボタンが入る幅を保つ（ページ・再取得で列の幅が変わらない）。操作の無い行のセルは空のまま。
-test("「操作」の見出しは 1 行で、操作の無い実行だけのページでもメニューのボタンの幅を保つ (1440px)", async ({ page, mockApi }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  seedRun(mockApi);
-  seedRun(mockApi, "run-done-2");
-  await page.goto("/runs");
-  const table = page.getByRole("table", { name: "実行履歴" });
-  const header = table.getByRole("columnheader", { name: "操作" });
-  await expect(header).toBeVisible();
-  const lineCount = () =>
-    header.evaluate((element) => {
-      const label = element.querySelector("span") ?? element;
-      const lineHeight = Number.parseFloat(getComputedStyle(label).lineHeight);
-      return Math.round(label.getBoundingClientRect().height / lineHeight);
-    });
-  expect(await lineCount()).toBe(1);
-  await expect(page.getByTestId("run-row-run-layout").locator("td").last()).toBeEmpty();
-  const emptyWidth = (await header.boundingBox())!.width;
-
-  // 操作のある行（承認待ち）が入っても、列の幅は変わらない。
-  seedRun(mockApi, "run-waiting", "waiting_approval");
-  await page.reload();
-  const trigger = page.getByTestId("run-row-actions-run-waiting-trigger");
-  await expect(trigger).toBeVisible();
-  expect(await lineCount()).toBe(1);
-  const withActionsWidth = (await header.boundingBox())!.width;
-  expect(Math.abs(withActionsWidth - emptyWidth)).toBeLessThanOrEqual(1);
-  const triggerBox = (await trigger.boundingBox())!;
-  const headerBox = (await header.boundingBox())!;
-  expect(triggerBox.x).toBeGreaterThanOrEqual(headerBox.x);
-  expect(triggerBox.x + triggerBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width + 1);
-  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
-  await table.screenshot({ path: testInfo.outputPath("runs-actions-column-1440.png") });
-});
-
-// #6214: 行メニューの操作の失敗は、見出し（失敗した操作）と理由の通知で出す。応答を読めなかったとき
+// #6214: 詳細の操作の失敗は、見出し（失敗した操作）と理由の通知で出す。応答を読めなかったとき
 // （JSON でない応答。組み込みの SyntaxError）は、英語の例外の文ではなく予備の文にする（messaging.md §10.3.1）。
 test("取消・再開・承認の判断の失敗は、操作の見出しと日本語の理由で出す（#6214）", async ({ page, mockApi }) => {
   seedRun(mockApi, "run-6214-cancel", "running");
@@ -169,7 +132,15 @@ test("取消・再開・承認の判断の失敗は、操作の見出しと日�
   await page.route("**/api/runs/run-6214-cancel/cancel", (route) => route.fulfill(broken));
   await page.route("**/api/runs/run-6214-resume/resume", (route) => route.fulfill(broken));
   await page.route("**/api/approvals/approval-6214/decision", (route) => route.fulfill(broken));
-  await page.goto("/runs");
+  const act = async (id: string, name: string) => {
+    await page.goto(`/runs?id=${id}`);
+    const actions = page.getByTestId("run-object-actions");
+    await expect(actions).toBeVisible();
+    const direct = actions.getByRole("button", { name, exact: true });
+    if (await direct.count()) return direct.click();
+    await actions.getByRole("button", { name: /その他の操作/ }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
   const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
   const expectFailure = async (heading: string) => {
     await expect(notice).toContainText(heading);
@@ -179,18 +150,15 @@ test("取消・再開・承認の判断の失敗は、操作の見出しと日�
     await expect(notice).toHaveCount(0);
   };
 
-  await page.getByTestId("run-row-actions-run-6214-cancel-trigger").click();
-  await page.getByRole("menuitem", { name: "キャンセル", exact: true }).click();
+  await act("run-6214-cancel", "キャンセル");
   await page.getByRole("alertdialog").getByRole("button", { name: "実行をキャンセル", exact: true }).click();
   await expectFailure("実行をキャンセルできませんでした");
 
-  await page.getByTestId("run-row-actions-run-6214-resume-trigger").click();
-  await page.getByRole("menuitem", { name: "再開", exact: true }).click();
+  await act("run-6214-resume", "再開");
   await expectFailure("実行を再開できませんでした");
 
   // 承認の判断（POST）の応答が読めない。
-  await page.getByTestId("run-row-actions-run-6214-approve-trigger").click();
-  await page.getByRole("menuitem", { name: "承認", exact: true }).click();
+  await act("run-6214-approve", "承認");
   await page.getByRole("alertdialog").getByRole("button", { name: "承認", exact: true }).click();
   await expectFailure("承認の判断を送れませんでした");
 
@@ -199,8 +167,7 @@ test("取消・再開・承認の判断の失敗は、操作の見出しと日�
   const sent = decisions();
   let breakDetail = false;
   await page.route("**/api/runs/run-6214-approve", (route) => (breakDetail ? route.fulfill(broken) : route.fallback()));
-  await page.getByTestId("run-row-actions-run-6214-approve-trigger").click();
-  await page.getByRole("menuitem", { name: "却下", exact: true }).click();
+  await act("run-6214-approve", "却下");
   breakDetail = true;
   await page.getByRole("alertdialog").getByRole("button", { name: "却下", exact: true }).click();
   await expectFailure("承認の判断を送れませんでした");
@@ -248,7 +215,7 @@ test("状態・種類・期間で絞り込み、条件で 0 件なら条件を�
   await withListFilters(toolbar, async (scope) => {
     await chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-status"), "waiting");
   });
-  await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("status")).toBe("waiting");
+  await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("status")).toBe("waiting");
   await expect(page.locator("a[data-run-id]")).toHaveCount(1);
   await expect(page.locator('a[data-run-id="run-waiting"]')).toBeVisible();
   await withListFilters(toolbar, async (scope) => {
@@ -256,8 +223,8 @@ test("状態・種類・期間で絞り込み、条件で 0 件なら条件を�
     await chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-kind"), "automation");
     await chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-period"), "7d");
   });
-  await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("kind")).toBe("automation");
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("kind")).toBe("automation");
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   // 自動実行は 3 日前なので、過去 7 日には入る。
   await expect(page.locator('a[data-run-id="run-auto"]')).toBeVisible();
   // 既定と同じ過去 24 時間に戻すと入らず、種類が既定と違うので条件で 0 件。
@@ -268,7 +235,7 @@ test("状態・種類・期間で絞り込み、条件で 0 件なら条件を�
   await page.getByRole("button", { name: "条件をクリア", exact: true }).first().click();
   await expect(page.locator("a[data-run-id]")).toHaveCount(2);
   // 「条件をクリア」は種類を既定（品質評価以外）へ戻す（#1983）。
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("kind")).toBe("not_evaluation");
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("kind")).toBe("not_evaluation");
 });
 
 // #7189: 期間の既定は 3 製品で共通の過去 24 時間。「すべて」は既定からの変更として「条件をクリア」を出し、作業状態に残す。
@@ -280,7 +247,7 @@ test("期間の既定は過去 24 時間で、「すべて」を選ぶと古い 
   const toolbar = page.getByTestId("run-list-toolbar");
   await expect(page.locator('a[data-run-id="run-layout"]')).toBeVisible();
   await expect(page.locator('a[data-run-id="run-old"]')).toHaveCount(0);
-  const since = mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since");
+  const since = mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since");
   const ageMs = Date.now() - Date.parse(String(since));
   expect(ageMs).toBeGreaterThan(DAY_MS - 60 * 60 * 1000);
   expect(ageMs).toBeLessThan(DAY_MS + 60 * 60 * 1000);
@@ -293,16 +260,16 @@ test("期間の既定は過去 24 時間で、「すべて」を選ぶと古い 
     await chooseSelectFieldOption(period, "all");
   });
   await expect(page.locator('a[data-run-id="run-old"]')).toBeVisible();
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since")).toBeNull();
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since")).toBeNull();
   await expect(toolbar).toContainText("全 2 件");
   await expect(page.getByRole("button", { name: "条件をクリア", exact: true }).first()).toBeVisible();
   await page.reload();
   await expect(page.locator('a[data-run-id="run-old"]')).toBeVisible();
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since")).toBeNull();
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since")).toBeNull();
   // 「条件をクリア」は過去 24 時間へ戻す。
   await page.getByRole("button", { name: "条件をクリア", exact: true }).first().click();
   await expect(page.locator('a[data-run-id="run-old"]')).toHaveCount(0);
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 });
 
 test("過去 24 時間に Run が無く、それより前にはあるときは、期間を「すべて」にする操作を出す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
@@ -317,7 +284,7 @@ test("過去 24 時間に Run が無く、それより前にはあるときは�
   await page.screenshot({ path: testInfo.outputPath("runs-period-empty.png"), fullPage: true });
   await empty.getByRole("button", { name: "すべての期間を表示" }).click();
   await expect(page.locator('a[data-run-id="run-old"]')).toBeVisible();
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("since")).toBeNull();
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("since")).toBeNull();
 });
 
 // #1983: 品質評価の Run（評価のケースごとの Run）は既定で隠し、「種類: 品質評価」「すべて」で出す。
@@ -331,7 +298,7 @@ test("品質評価の Run は既定で隠し、種類で品質評価・すべて
   const toolbar = page.getByTestId("run-list-toolbar");
   await expect(page.locator("a[data-run-id]")).toHaveCount(2);
   await expect(page.locator('a[data-run-id^="run-eval-"]')).toHaveCount(0);
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("kind")).toBe("not_evaluation");
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("kind")).toBe("not_evaluation");
   await expect(toolbar).toContainText("2 件（全 2 件）");
   await expect(page.getByRole("button", { name: "条件をクリア", exact: true })).toHaveCount(0);
   await withListFilters(toolbar, async (scope) => {
@@ -339,18 +306,18 @@ test("品質評価の Run は既定で隠し、種類で品質評価・すべて
     await expect(kind).toContainText("品質評価以外");
     await chooseSelectFieldOption(kind, "evaluation");
   });
-  await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("kind")).toBe("evaluation");
+  await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("kind")).toBe("evaluation");
   await expect(page.locator("a[data-run-id]")).toHaveCount(2);
   await expect(page.getByTestId("run-row-run-eval-1")).toContainText("品質評価");
   await expect(toolbar).toContainText("2 件（全 4 件）");
   await withListFilters(toolbar, async (scope) => {
     await chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-kind"), "all");
   });
-  await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.has("kind")).toBe(false);
+  await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.has("kind")).toBe(false);
   await expect(page.locator("a[data-run-id]")).toHaveCount(4);
   await page.getByRole("button", { name: "条件をクリア", exact: true }).first().click();
   await expect(page.locator("a[data-run-id]")).toHaveCount(2);
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("kind")).toBe("not_evaluation");
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("kind")).toBe("not_evaluation");
 });
 
 test("品質評価の Run だけがあるときは、既定で隠していることと出し方を空の状態に出す", { tag: "@responsive" }, async ({ page, mockApi }) => {
@@ -365,6 +332,25 @@ test("そもそも実行が無いときは空の状態を出す", { tag: "@respo
   await page.goto("/runs");
   await expect(page.getByText("実行はまだありません")).toBeVisible();
   await expect(page.locator("a[data-run-id]")).toHaveCount(0);
+});
+
+// #7353: 3 製品の実行を 1 つの一覧に出す。RAG・NL2SQL の実行は、その製品の詳細の画面へ移る。
+test("RAG・NL2SQL の実行も同じ一覧に出し、押すとその製品の詳細へ移る", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedRun(mockApi);
+  const row = { started_at: MOCK_NOW, executed_by_me: true };
+  mockApi.state.runHistory.push(
+    runHistoryRow({ ...row, product: "rag", run_id: "trace-1", kind: "rag_search", question: "合成の検索" }),
+    runHistoryRow({ ...row, product: "nl2sql", run_id: "history-1", kind: "sql_generation", question: null, status: "blocked" })
+  );
+  await page.goto("/runs");
+  await expect(page.locator("a[data-run-id]")).toHaveCount(3);
+  await expect(page.getByTestId("run-row-history-1")).toContainText("（質問の記録なし）");
+  await expect(page.getByTestId("run-row-history-1")).toContainText("SQL 生成");
+  await expect(page.locator('a[data-run-id="trace-1"]')).toHaveAttribute("href", /\/rag\/history\/trace-1$/);
+  await expect(page.locator('a[data-run-id="history-1"]')).toHaveAttribute("href", /\/nl2sql\/history\?id=history-1$/);
+  await page.route(/\/rag\/history\/trace-1$/, (route) => route.fulfill({ contentType: "text/html", body: "<h1>RAG</h1>" }));
+  await page.locator('a[data-run-id="trace-1"]').click();
+  await expect(page).toHaveURL(/\/rag\/history\/trace-1$/);
 });
 
 // #875: 分割ペインではなく、一覧 → 全幅の詳細を URL で開く。
@@ -617,6 +603,27 @@ test("閲覧だけの利用者には作成・監査・実行の操作を出さ�
   await expect(page.locator("#run-goal")).toHaveCount(0);
 });
 
+test("一覧の取り直しに失敗したら前の一覧を残し、再試行できる", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedRun(mockApi);
+  let failing = false;
+  await page.route(/\/api\/run-history(\?.*)?$/, (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { data: null, error_messages: ["履歴を取得できません"], warning_messages: [] } })
+      : route.fallback()
+  );
+  await page.goto("/runs");
+  const link = page.locator('a[data-run-id="run-layout"]');
+  await expect(link).toBeVisible();
+  failing = true;
+  await page.getByRole("button", { name: "最新情報を取得" }).click();
+  const stale = page.locator("[data-failure-kind]");
+  await expect(stale).toContainText("時点の内容を表示しています", { timeout: 15_000 });
+  await expect(link).toBeVisible();
+  failing = false;
+  await stale.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(stale).toHaveCount(0);
+});
+
 test("取得中・取得失敗・再試行・空の履歴を区別する", { tag: "@responsive" }, async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -624,15 +631,14 @@ test("取得中・取得失敗・再試行・空の履歴を区別する", { tag
   });
   let fail = true;
   // 一覧はサーバー側のページング（`?limit=100&offset=0`。#1897）。
-  await page.route(/\/api\/runs(\?.*)?$/, async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+  await page.route(/\/api\/run-history(\?.*)?$/, async (route) => {
     await gate;
     await route.fulfill({
       status: fail ? 503 : 200,
       json: fail
         ? { data: null, error_messages: ["履歴を取得できません"], warning_messages: [] }
         : {
-            data: { items: [], total: 0, limit: 100, offset: 0, has_next: false, unfiltered_total: 0 },
+            data: { items: [], total: 0, limit: 100, offset: 0, has_next: false, unfiltered_total: 0, evaluation_total: 0, others_visible: false },
             error_messages: [],
             warning_messages: [],
           },
@@ -871,15 +877,15 @@ test("一覧の2ページ目から詳細を開いて戻ると、同じページ�
   const link = page.locator('a[data-run-id="run-layout-100"]');
   await expect(link).toBeVisible();
   // ページはサーバー側で切り出す（1 ページ 100 件。全 Run を読まない。#1897・#7208）。
-  const listQuery = mockApi.lastRequest("GET", "/api/runs")?.searchParams;
-  expect([listQuery?.get("limit"), listQuery?.get("offset"), listQuery?.get("status")]).toEqual(["100", "100", "completed"]);
+  const listQuery = mockApi.lastRequest("GET", "/api/run-history")?.searchParams;
+  expect([listQuery?.get("limit"), listQuery?.get("offset"), listQuery?.get("status")]).toEqual(["100", "100", "succeeded"]);
   await expect(page.locator("a[data-run-id]")).toHaveCount(100);
   await link.click();
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   await expect(pagination).toContainText("2 / 3");
   await expect(link).toBeFocused();
   await expect(link).toHaveAttribute("aria-current", "true");
-  expect(mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("status")).toBe("completed");
+  expect(mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("status")).toBe("succeeded");
 });
 
 for (const viewport of [

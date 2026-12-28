@@ -1061,7 +1061,7 @@ function ProfileEditor({
                   error={requiredErrors.category ? t("profiles.error.categoryRequired") : undefined}
                   className="min-w-0"
                 />
-                {/* 既定の生成方式（#1524）。SQL 生成・チャットの初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
+                {/* 既定の生成方式（#1524）。SQL 生成の初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
                 <SelectField
                   id="profile-default-engine"
                   label={t("profiles.field.defaultEngine")}
@@ -1079,7 +1079,7 @@ function ProfileEditor({
               </FormGrid>
             </section>
 
-            {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。チャットと Agent の MCP の問い合わせに効く。 */}
+            {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。Agent のチャットと MCP の問い合わせに効く。 */}
             <section
               aria-labelledby="profile-clarification-title"
               className="grid gap-3"

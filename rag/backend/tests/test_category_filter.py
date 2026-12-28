@@ -111,9 +111,6 @@ def test_invalid_conditions_are_rejected_at_every_entry(value: str) -> None:
         WikiSearchQuery.model_validate({"question": "合成の質問", "filters": filters})
     with pytest.raises(ValidationError):
         GraphSearchRequest.model_validate({"profile_id": "p", "filters": filters})
-    assert client.post(
-        "/api/chat/conversations/none/messages/stream", json={"content": "合成", "filters": filters}
-    ).status_code in {404, 422}
 
 
 def test_only_categories_narrow_the_wiki_graph_and_chat_searches() -> None:

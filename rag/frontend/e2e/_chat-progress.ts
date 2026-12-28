@@ -246,7 +246,7 @@ export function traceSnapshotJson(events: ChatProgressEventJson[], droppedSpans:
 }
 
 /** 記録の trace の API の path（`/trace` の前の id）。 */
-const TRACE_PATH = /\/api\/(?:chat\/conversations\/[^/]+\/messages|history\/runs|search\/runs|wiki-search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
+const TRACE_PATH = /\/api\/(?:history\/runs|search\/runs|wiki-search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
 
 export type TraceSnapshotSource =
   | ChatProgressEventJson[]
@@ -312,7 +312,7 @@ export async function installTraceRecorder(page: Page): Promise<void> {
     win.__ragTraceRecord = record;
     const originalFetch = window.fetch.bind(window);
     const tracePath =
-      /\/api\/(?:chat\/conversations\/[^/]+\/messages|history\/runs|search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
+      /\/api\/(?:history\/runs|search\/runs|search\/answers)\/([^/?]+)\/trace(?:\?|$)/;
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const match = tracePath.exec(url);

@@ -15,7 +15,7 @@ import {
   type EvidenceListItem,
 } from "../src";
 
-// #2328: 回答の根拠の共有の部品（RAG のチャット・RAG 検索・Agent のチャットで同じ見出しとカード）。
+// #2328: 回答の根拠の共有の部品（RAG 検索・Agent のチャットで同じ見出しとカード）。
 
 function item(overrides: Partial<EvidenceListItem> = {}): EvidenceListItem {
   return {

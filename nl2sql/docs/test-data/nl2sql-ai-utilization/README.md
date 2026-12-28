@@ -9,7 +9,7 @@ updated: 2026-12-11
 
 # NL2SQL AI 活用 テストデータ
 
-このディレクトリは [NL2SQL AI 活用 全機能テスト仕様](../../nl2sql-ai-utilization-test-plan.md) で参照する fixture 一式です。対象は SQL 生成・SELECT SQL を実行・SQL から質問を生成・実行履歴の 4 画面で、チャット（`/chat`）の API（会話・ジョブ・処理の経過）の fixture は持ちません（チャットはテスト仕様の対象外。確かめるテストは [sql-chat.md](../../sql-chat.md)「検証」）。
+このディレクトリは [NL2SQL AI 活用 全機能テスト仕様](../../nl2sql-ai-utilization-test-plan.md) で参照する fixture 一式です。対象は SQL 生成・SELECT SQL を実行・SQL から質問を生成・実行履歴の 4 画面で、チャット（`/chat`。Agent の API を使う 3 製品で共通の画面）の fixture は持ちません（テスト仕様の対象外）。
 
 ## ディレクトリ
 

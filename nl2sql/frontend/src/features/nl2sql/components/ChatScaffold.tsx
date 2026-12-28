@@ -1,7 +1,6 @@
-// NL2SQL のチャットの画面の共通部分（#2264）。「チャット」（SqlChatPage）と「DB 管理チャット」
-// （DbAdminChatPage）が同じ部品・同じ文言で描くために使う。骨格・入力欄・送信中の往復・SQL の
-// 表示・会話の履歴は 3 製品共通の部品（ChatLayout / ChatComposer / ChatPendingTurn / ChatProgress /
-// ChatHistoryList）を通し、ここでは NL2SQL の文言と組み合わせだけを持つ（2 つの画面で書き写さない）。
+// 「DB 管理チャット」（DbAdminChatPage）の骨格・入力欄・送信中の往復・SQL の表示・会話の履歴（#2264）。
+// 3 製品共通の部品（ChatLayout / ChatComposer / ChatPendingTurn / ChatProgress / ChatHistoryList）を
+// 通し、ここでは NL2SQL の文言と組み合わせだけを持つ。
 import type { ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import {
@@ -26,7 +25,6 @@ import {
   type ChatHistoryPanel,
   type ChatHistorySearchControl,
   type ChatProgressStep,
-  type ChatAttachmentItem,
   type OptimisticChatMessage,
   displayDateTimeFormat,
 } from "@production-ready/ui";
@@ -35,11 +33,11 @@ import { apiDownload, isTransportError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { paginationLabels } from "@/lib/pagination-labels";
 
-import { CHAT_PROGRESS_LABELS, chatSubmitProgressSteps } from "../chatProgress";
+import { CHAT_PROGRESS_LABELS } from "../chatProgress";
 import type { ChatHistoryOffsetPage } from "../types";
 
 /** 送信の応答が届かなかったときは、ジョブが作られている可能性と確かめ方を出す。 */
-export function sendFailureText(error: unknown) {
+function sendFailureText(error: unknown) {
   if (!isTransportError(error) || error.kind !== "timeout" || !error.timeoutMs) return {};
   return {
     summary: t("chat.sendTimeout", { seconds: Math.ceil(error.timeoutMs / 1000) }),
@@ -66,7 +64,7 @@ const historyDateFormatter = displayDateTimeFormat({
   minute: "2-digit",
 });
 
-/** 会話の履歴の 1 行の元（チャットと DB 管理チャットの会話の共通の項目）。 */
+/** 会話の履歴の 1 行の元。 */
 export interface Nl2SqlConversationItem {
   id: string;
   title: string;
@@ -81,7 +79,7 @@ export interface Nl2SqlConversationItem {
 
 /**
  * 会話の履歴の一覧（3 製品共通の `ChatHistoryList` に NL2SQL の文言・日時・持ち主・offset 型のページングを
- * 付ける）。「チャット」と「DB 管理チャット」（#2319）で同じ形にする（2 つの画面で書き写さない）。
+ * 付ける。#2319）。
  */
 export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
   page,
@@ -201,8 +199,7 @@ export function normalizeHistoryOffset(value: unknown): number {
 
 /**
  * NL2SQL のチャットの画面の外枠（見出しと本文）。本文を画面の高さに収め、会話の欄（`Nl2SqlChatLayout`）の
- * 中だけをスクロールさせる（入力欄は会話のカードの下端、履歴のパネルは左に固定）。「チャット」と「DB 管理チャット」
- * はこの部品で描き、高さの渡し方を画面ごとに書き写さない（#2332）。画面の route は `FILL_HEIGHT_ROUTES` にも置く。
+ * 中だけをスクロールさせる（入力欄は会話のカードの下端、履歴のパネルは左に固定。#2332）。画面の route は `FILL_HEIGHT_ROUTES` にも置く。
  */
 export function Nl2SqlChatPage({
   title,
@@ -236,7 +233,6 @@ export function Nl2SqlChatLayout({
   targetSelector,
   conversationTitleLoading,
   download,
-  share,
   onNewConversation,
   newConversationDisabled,
   autoScroll,
@@ -252,8 +248,6 @@ export function Nl2SqlChatLayout({
   conversationTitleLoading?: boolean;
   /** 会話全体の「ダウンロード」（`Nl2SqlChatDownload`。#7302）。 */
   download?: ReactNode;
-  /** 会話の「共有」（`ChatShareButton`。D-7303）。 */
-  share?: ReactNode;
   onNewConversation: () => void;
   newConversationDisabled?: boolean;
   autoScroll: ChatAutoScroll;
@@ -274,7 +268,6 @@ export function Nl2SqlChatLayout({
       targetSelector={targetSelector}
       conversationTitleLoading={conversationTitleLoading}
       download={download}
-      share={share}
       newConversation={{
         label: t("chat.new"),
         onClick: onNewConversation,
@@ -318,7 +311,7 @@ export function Nl2SqlChatDownload({
 
 /**
  * NL2SQL のチャットの入力欄（共通の `ChatComposer`。Enter で送信・Shift+Enter で改行・送信中は停止）。
- * 名前・placeholder・送信 / 停止の文言と、入力の上限は 2 つの画面で同じ。
+ * 名前・placeholder・送信 / 停止の文言と、入力の上限をここで決める。
  */
 export function Nl2SqlChatComposer(
   props: Omit<ChatComposerProps, "label" | "placeholder" | "sendLabel" | "stopLabel" | "maxLength">,
@@ -336,8 +329,7 @@ export function Nl2SqlChatComposer(
 }
 
 /**
- * 送った質問（応答の前・送れなかったとき）。共通の `ChatPendingTurn` に、処理の段階（既定は「質問を
- * 送信しています」）と、送れなかったときの原因と「再送信」を付ける。安全チェックが止めた質問（`blocked`）は
+ * 送った質問（応答の前・送れなかったとき）。共通の `ChatPendingTurn` に、処理の段階と、送れなかったときの原因と「再送信」を付ける。安全チェックが止めた質問（`blocked`）は
  * 理由と書き換えの案内だけを出す（再送信を出さない。#5191）。
  */
 export function Nl2SqlPendingTurn({
@@ -348,32 +340,27 @@ export function Nl2SqlPendingTurn({
   resendDisabled,
   steps,
   testIdPrefix,
-  attachments,
 }: {
   message: OptimisticChatMessage;
-  /** 質問に添付したファイル（#2517）。 */
-  attachments?: ChatAttachmentItem[];
   /** 送れなかったときの原因（送信中・送れたときは null）。 */
   error: unknown;
   /** 原因の文が無いときの文（翻訳済み）。 */
   fallback: string;
   onResend: () => void;
   resendDisabled?: boolean;
-  /** 応答を待つ間の段階（省略時は「質問を送信しています」）。 */
-  steps?: ChatProgressStep[];
+  /** 応答を待つ間の段階。 */
+  steps: ChatProgressStep[];
   testIdPrefix: string;
 }) {
   return (
     <ChatPendingTurn
       message={message}
-      attachments={attachments}
-      attachmentsLabel={t("chat.attachments.list")}
       failedLabel={t("chat.sendFailedStatus")}
       testId={`${testIdPrefix}-pending-turn`}
       progress={
         <ChatProgress
           key={message.localId}
-          steps={steps ?? chatSubmitProgressSteps(message.sentAtMs)}
+          steps={steps}
           labels={CHAT_PROGRESS_LABELS}
           testId={`${testIdPrefix}-progress`}
         />

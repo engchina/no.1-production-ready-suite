@@ -11,6 +11,7 @@ import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../
 import { expect, test, type Page, type Request, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
+import { expectComposerAutoGrow } from "../../../../platform/packages/ui/e2e/composer-auto-grow-scenario";
 import { dbAdminChatProgressEvents, withRecordedTrace } from "./_helpers/job-progress";
 
 const timing = { created_at: "2026-10-18T00:00:00Z", finished_at: "2026-10-18T00:00:01Z", elapsed_ms: 120 };
@@ -683,6 +684,21 @@ for (const width of [1280, 1920, 375]) {
     }
   });
 }
+
+test("入力欄が入力の量に合わせて伸び縮みする (#7299)", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  const turns = Array.from({ length: 6 }, (_, index) =>
+    storedTurn(`turn-${index + 1}`, `質問 ${index + 1}`, generated(plan("SELECT 1 FROM DUAL"))),
+  );
+  await setup(page, { conversations: [savedConversation("conversation-a", "会話 A", turns)] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "会話 A");
+  await expect(page.getByTestId("db-admin-chat-turn")).toHaveCount(6);
+  await expectComposerAutoGrow(page, expect, {
+    composer: "#db-admin-chat-composer",
+    log: "db-admin-chat-conversation",
+    mouse: !isMobile,
+  });
+});
 
 test("会話の履歴の検索はチャットと同じ部品で、期間の外の会話も開ける（#7301）", { tag: "@responsive" }, async ({ page }) => {
   const mock = await setup(page, {

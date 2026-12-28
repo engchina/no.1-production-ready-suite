@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from pr_system_settings.guardrails import GuardrailInspection, GuardrailPolicy, PiiSpan
-from test_sql_chat import ChatFixture, chat, request, run  # noqa: F401 - fixture を使う
+from test_sql_job import JobFixture, request, run
+from test_sql_job import jobs as jobs
 
 from app.features.nl2sql import guardrails
 from app.features.nl2sql.guardrails import GUARDRAIL_BLOCKED_ERROR_CODE, GuardrailBlockedError
@@ -36,10 +37,10 @@ def oci(monkeypatch: pytest.MonkeyPatch) -> RecordedOci:
 
 
 def test_question_pii_is_masked_before_saving_and_generation(
-    chat: ChatFixture,  # noqa: F811
+    jobs: JobFixture,
     oci: RecordedOci,
 ) -> None:
-    service, _repository, client = chat
+    service, _repository, client = jobs
     job = run(service, request(f"{EMAIL} の注文一覧"))
     assert job.question == "[機微情報] の注文一覧"
     assert all(EMAIL not in prompt for prompt in client.prompts)
@@ -56,10 +57,10 @@ def test_question_pii_is_masked_before_saving_and_generation(
 def test_blocked_question_is_not_saved(
     question: str,
     reason: str,
-    chat: ChatFixture,  # noqa: F811
+    jobs: JobFixture,
     oci: RecordedOci,
 ) -> None:
-    service, repository, client = chat
+    service, repository, client = jobs
     with pytest.raises(GuardrailBlockedError) as error:
         service.start_job(
             request(question),
@@ -73,10 +74,10 @@ def test_blocked_question_is_not_saved(
 
 
 def test_explanation_pii_is_masked_and_warned(
-    chat: ChatFixture,  # noqa: F811
+    jobs: JobFixture,
     oci: RecordedOci,
 ) -> None:
-    service, _repository, client = chat
+    service, _repository, client = jobs
     client.text = f'{{"sql":"SELECT ID FROM APP.ORDERS","explanation":"担当 {EMAIL} の注文"}}'
     job = run(service, request("注文一覧"))
     assert job.result is not None
@@ -86,8 +87,8 @@ def test_explanation_pii_is_masked_and_warned(
     ]
 
 
-def test_disabled_guardrails_do_not_call_oci(chat: ChatFixture) -> None:  # noqa: F811
-    service, _repository, client = chat
+def test_disabled_guardrails_do_not_call_oci(jobs: JobFixture) -> None:
+    service, _repository, client = jobs
     client.text = f'{{"sql":"SELECT ID FROM APP.ORDERS","explanation":"担当 {EMAIL}"}}'
     job = run(service, request(f"{EMAIL} の注文一覧"))
     assert job.question == f"{EMAIL} の注文一覧"
@@ -115,9 +116,7 @@ def test_blocked_job_api_returns_422_not_bad_request(monkeypatch: pytest.MonkeyP
     async def post() -> httpx.Response:
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.post(
-                "/api/nl2sql/jobs", json={"question": "合成の質問", "generation_only": True}
-            )
+            return await client.post("/api/nl2sql/jobs", json={"question": "合成の質問"})
 
     response = asyncio.run(post())
     assert response.status_code == 422, response.text

@@ -5,7 +5,7 @@ import { mockModelEndOfSupport } from "../../../platform/packages/ui/e2e/model-e
 import { expect, test } from "./fixtures/test";
 import { apiEnvelope, mockAuthUser, mockDatabaseReady } from "./_helpers";
 
-// 本人の回答の書き方（アカウントの画面のタブ）。RAG だけの画面（#7304。D-7349）。
+// 本人の回答の書き方（アカウントの画面のタブ）。RAG だけの画面（#7304。D-7354）。
 async function mockAnswerStyle(page: Page, initial: Record<string, unknown> = {}, user: { answer_style_enabled?: boolean } = {}) {
   await mockAuthUser(page, {
     is_system_admin: true,
@@ -16,17 +16,15 @@ async function mockAnswerStyle(page: Page, initial: Record<string, unknown> = {}
   await mockDatabaseReady(page);
   await page.route("**/api/account/api-keys", (route) => route.fulfill({ json: apiEnvelope({ keys: [], public_base_url: "" }) }));
   const style: Record<string, unknown> = {
-    enabled: false, text: "", edited: false, updated_at: null, version: 1,
-    max_chars: 500, questions_per_update: 10, ...initial,
+    enabled: false, text: "", updated_at: null, version: 1, max_chars: 500, ...initial,
   };
-  await page.route(/\/api\/account\/answer-style(\/enabled|\/auto)?$/, (route) => {
+  await page.route(/\/api\/account\/answer-style(\/enabled)?$/, (route) => {
     const method = route.request().method();
     const path = new URL(route.request().url()).pathname;
     if (method !== "GET") style.version = Number(style.version) + 1;
     if (path.endsWith("/enabled")) style.enabled = route.request().postDataJSON().enabled;
-    else if (path.endsWith("/auto")) style.edited = false;
-    else if (method === "PUT") Object.assign(style, { text: route.request().postDataJSON().text, edited: true, updated_at: "2026-12-27T01:00:00Z" });
-    else if (method === "DELETE") Object.assign(style, { text: "", edited: false, updated_at: null });
+    else if (method === "PUT") Object.assign(style, { text: route.request().postDataJSON().text, updated_at: "2026-12-27T01:00:00Z" });
+    else if (method === "DELETE") Object.assign(style, { text: "", updated_at: null });
     return route.fulfill({ json: apiEnvelope(style) });
   });
 }
@@ -70,7 +68,7 @@ for (const viewport of [
       await expect(page.getByText("回答の書き方")).toHaveCount(0);
     });
 
-    test("自分で直すと自動の更新を止め、「自動に戻す」で戻し、確認してから削除する", async ({ page }) => {
+    test("自分で書いた内容を直して保存し、確認してから削除する", async ({ page }) => {
       await mockAnswerStyle(page, {
         enabled: true,
         text: "結論を先に書き、手順は番号で示す。",
@@ -79,24 +77,20 @@ for (const viewport of [
       await page.goto("/account?tab=answer-style");
       const field = page.getByLabel("プロファイル");
       const state = page.getByTestId("answer-style-state");
-      await expect(state).toContainText("自動で更新します");
+      await expect(state).toContainText("最終更新: 2026/12/26");
       await field.fill("結論を先に、短く書く。");
       // 保存していない変更があるときは、別のタブへ移る前に確かめる。
       await page.getByRole("tab", { name: "API キー" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
       await expect(field).toHaveValue("結論を先に、短く書く。");
       await page.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(state).toContainText("自動では更新しません");
-
-      await page.getByRole("button", { name: "自動に戻す" }).click();
-      await page.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(state).toContainText("自動で更新します");
+      await expect(state).toContainText("最終更新: 2026/12/27");
 
       await page.getByTestId("answer-style-object-actions").getByRole("button", { name: /^その他の操作/ }).click();
       await page.getByRole("menuitem", { name: "プロファイルを削除" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "プロファイルを削除" }).click();
       await expect(field).toHaveValue("");
-      await expect(state).toContainText("まだありません");
+      await expect(state).toHaveCount(0);
     });
   });
 }

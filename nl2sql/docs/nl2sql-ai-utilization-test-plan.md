@@ -17,13 +17,13 @@ updated: 2026-12-07
 
 | メニュー | 画面 URL | 主な対象 |
 | --- | --- | --- |
-| チャット | `/chat` | **このテスト仕様の対象外**（サイドナビの導線の AI-COM-001 だけ）。仕様と確かめるテストは [sql-chat.md](./sql-chat.md)「検証」（`backend/tests/test_sql_chat*.py`、`frontend/tests/e2e/sql-chat*.spec.ts`） |
+| チャット | `/chat` | **このテスト仕様の対象外**（サイドナビの導線の AI-COM-001 だけ）。3 製品で同じ Agent のチャット（[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）で、NL2SQL の画面で開けることは `frontend/tests/e2e/agent-chat.spec.ts` が確かめる |
 | SQL 生成 | `/query` | 実行エンジン・業務プロファイルの選択と推薦、スキーマ参照からの挿入、用語の書き換え、参考履歴、回答前の確認、SQL の生成と実行の job、実行の中止、サンプルデータの投入、アプリ内フィードバック |
 | SELECT SQL を実行 | `/direct-sql` | SELECT / WITH の直接実行、SQL ファイル読込、取得件数上限、SELECT-only 安全境界 |
 | SQL から質問を生成 | `/sql-to-question` | SQL 分析・質問生成（deep 逆生成）、SQL 論理構造からの SQL の再生成、質問からの SQL の生成、業務プロファイル・スキーマ情報の参照 |
 | 実行履歴 | `/history` | 一覧、検索、状態・種類・期間の絞り込み、詳細、SQL 生成で開く、再読込 |
 
-チャットを対象外にする理由: チャットは会話・ジョブ・処理の経過の API を使い、専用の仕様（[sql-chat.md](./sql-chat.md)）と自動テストがある。この文書の fixture（`mock-responses/`）はチャットの API の応答を持たないので、同じ確認を 2 か所に書かない。
+チャットを対象外にする理由: チャットは Agent の API を使う 3 製品で共通の画面で、仕様と自動テストは Agent と platform にある。この文書の fixture（`mock-responses/`）はチャットの API の応答を持たない。
 
 **確かめた範囲（2026-12-07、#6192）**: 3 章以降の全項目（AI-COM・QRY・DIR・REV・HIS）の手順・期待結果を、今のコードと 1 件ずつ突き合わせた。突き合わせた先は、route とサイドナビ（`frontend/src/App.tsx`・`lib/routes.ts`・`nav-config.ts`）、画面の部品（`frontend/src/features/nl2sql/Nl2SqlWorkbench.tsx`・`pages/{DirectSqlPage,SqlToQuestionPage,HistoryPage}.tsx`・`components/`）、画面の文言の辞書（`frontend/src/lib/i18n.ts`・`nl2sql-base-i18n.ts`、共有の UI 部品〔`platform/packages/ui`〕の既定の文言）、backend の API（`backend/app/features/nl2sql/router.py`・`ontology_router.py`・`models.py`・`app/security/permissions.py`）。表の「」で囲んだ画面の文言は、辞書の値と script で照らした（辞書に無い文言は 0 件）。辞書に無い backend の文は `` ` `` で囲む。各節の「対象 API」は、今の画面の呼び出し（`frontend/src` の `git grep`）で確かめた。画面を実際に操作してはいない。e2e の spec（`frontend/tests/e2e/` の下。API を mock する）が同じ操作と期待を確かめる項目は、期待結果の末尾に spec のファイル名を添えた（〔〕は spec が確かめる範囲）。モデルの出力（生成する SQL・質問・要件）と Oracle の実行の結果はコードでは確かめられないので、fixture の形のとおりに書いた。手順の文言が画面と違うときは、画面と各機能の仕様（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md) など）を正とする。
 
@@ -162,7 +162,7 @@ updated: 2026-12-07
 | HIS-003 | 検索 filter | 「実行履歴を検索」に語を入力 | 検索語が `GET /api/nl2sql/history` へ渡り、サーバーが返した行だけ表示される。0 件なら「条件に一致する実行がありません」と「条件をクリア」が出る（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
 | HIS-005 | 状態の絞り込み | 「状態」で「完了」・「ブロック」・「停止」を切り替える | 条件が API へ渡り、ブロックした実行が分けて表示される（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
 | HIS-007 | 詳細 | 一覧の質問のリンクを押す | `?id=` の全幅の「実行の詳細」が開き、概要（業務プロファイル・生成の方式・結果の行数など）→「処理の経過」→「SQL と結果」（実行した SQL）→「フィードバック」の順に表示される。「一覧へ戻る」で条件とページが戻る（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
-| HIS-008 | SQL 生成で開く | 自分の SQL 生成の実行の詳細で「SQL 生成で開く」を押す | `/query` に遷移し、質問・実行エンジン・業務プロファイルが入る。SQL の生成と実行はしない。他の人の実行とチャットの実行には出ない（e2e: `nl2sql-workflows.spec.ts`） | `mock-responses/history.success.json` |
+| HIS-008 | SQL 生成で開く | 自分の SQL 生成の実行の詳細で「SQL 生成で開く」を押す | `/query` に遷移し、質問・実行エンジン・業務プロファイルが入る。SQL の生成と実行はしない。他の人の実行と MCP の実行には出ない（e2e: `nl2sql-workflows.spec.ts`） | `mock-responses/history.success.json` |
 | HIS-009 | refresh | 「最新情報を取得」を押す | 押したボタンが処理中になり、取得の後に「最新の状態に更新しました。」の通知が出る | `mock-responses/history.success.json` |
 | HIS-010 | load error | history GET を 500 にする | 一覧の位置に「実行履歴を読み込めませんでした。」と「再試行」が表示され、前の一覧があれば残す（e2e: `history-management.spec.ts`） | `mock-responses/error.persistence-unavailable.json` |
 

@@ -30,8 +30,7 @@
 - `rag_find_documents` / `rag_get_document_file`（`menu.search` か `menu.chat`）: 登録済みの文書を
   名前で探し、Excel・CSV の原本を取る短命の URL を返す（`app.mcp.document_files`。#7268）
 
-RAG のチャットは画面の機能で、MCP では提供しない（#787）。MCP で提供するのは検索と根拠の
-読み取りだけにする。
+会話は Agent が持ち、RAG は 1 問ごとの検索・回答と根拠の読み取りだけを提供する（#787・#7354）。
 
 サービストークンにデータの範囲の claim（`profile_ids`。業務 Agent の定義。#1379）があれば、
 すべてのツールを「利用者の権限 ∩ 範囲」で判定する（`app.mcp.profile_scope`）。
@@ -427,7 +426,7 @@ IMAGE_URL_UNAVAILABLE_CODE = "image_url_unavailable"
 PREVIEW_NOT_ALLOWED_CODE = "preview_not_allowed"
 PREVIEW_UNAVAILABLE_CODE = "preview_unavailable"
 PREVIEW_FILE_MISSING_CODE = "preview_file_missing"
-# RAG のチャットが運用の設定（rag_chat_enabled）で無効（rag_chat。#5339）。
+# rag_chat が運用の設定（rag_chat_enabled）で無効（#5339）。
 CHAT_DISABLED_CODE = "chat_disabled"
 # 検索・回答プロファイルの回答のモデルが登録に無い（設定の誤り。rag_search・rag_chat。#5592）。
 # message は REST の 422 と同じ理由の文（直し方を含む）。
@@ -492,7 +491,7 @@ SOURCE_PREVIEW_PATH_PREFIX = "/api/source-previews"
 EvidenceType = Literal["text", "table", "figure_description", "ocr"]
 SEARCH_ANSWER_PROFILE_READ_PERMISSIONS = ROUTE_PERMISSIONS[("GET", "/search-answer-profiles")]
 SEARCH_PERMISSIONS = frozenset({MENU_SEARCH})
-# rag_chat は RAG のチャットの権限（#5339）。
+# rag_chat は「チャット」の権限（#5339）。
 CHAT_PERMISSIONS = frozenset({MENU_CHAT})
 # 推薦・根拠の読み取り（rag_search・rag_chat のどちらかの結果を読み足す）は、どちらかの権限で使う。
 ANSWER_READ_PERMISSIONS = frozenset({MENU_SEARCH, MENU_CHAT})
@@ -4040,7 +4039,7 @@ CHAT_DISABLED_MESSAGE = (
 
 
 def _check_chat(scope: ProfileScope | None, arguments: ChatInput) -> None:
-    """rag_chat の前の判定: チャットの有効（運用の設定）とデータの範囲。"""
+    """rag_chat の前の判定: 有効か（運用の設定）とデータの範囲。"""
     if not get_settings().rag_chat_enabled:
         raise McpToolError(
             CHAT_DISABLED_CODE,
@@ -4135,7 +4134,7 @@ async def _run_search(
 
     呼び出し元（業務 Agent・外部のクライアント）の会話は、RAG からは見えない。モデルが前の回答の
     内容を質問に補うので、個人用の資料を登録したことのある人の回答は、今回の範囲に関係なく本人
-    だけのものにする（#7274。画面のチャットは会話の記録で決める）。
+    だけのものにする（#7274）。
     """
     try:
         return await search_route._run_search_with_timeout(
@@ -4275,7 +4274,7 @@ async def _approved_faq_suggestions(arguments: ChatInput) -> list[ApprovedFaqCan
     status = getattr(view, "status", None)
     if getattr(status, "value", status) == SearchAnswerProfileStatus.ARCHIVED.value:
         return []
-    suggestions, _ = await approved_faq_candidates(
+    suggestions = await approved_faq_candidates(
         oracle, view.id, arguments.original_question or arguments.query, get_settings()
     )
     return [
@@ -4456,8 +4455,8 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
         return await answer_output(SearchOutput, arguments, request, result, {})
 
     async def chat(arguments: ChatInput) -> ChatOutput:
-        # RAG のチャットと同じ経路（登録済みQ&A・業務ガイド・根拠の拡張）で、会話の履歴と添付を
-        # 使わずに 1 問に答える（#5339）。会話・実行履歴は残さない（監査は残る）。
+        # 登録済みQ&A・業務ガイド・根拠の拡張を含む経路で、会話の履歴を使わずに 1 問に答える
+        # （#5339）。実行履歴は残さない（監査は残る）。
         request = _chat_request(arguments)
         try:
             ensure_chat_model_selectable(get_settings(), arguments.model_id)
@@ -4480,13 +4479,13 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 evidence=[],
                 evidence_omitted=0,
             )
-        # 本人の書き方は、利用者が Agent の画面のチャットで送った質問だけ（D-7349）。
+        # 本人の書き方は、利用者が Agent の画面のチャットで送った質問だけ（D-7354）。
         answer_style = (
             await current_answer_style()
             if arguments.use_answer_style and _agent_user_call(http_request)
             else ""
         )
-        # 確認を返さない呼び出しは、チャットの画面と同じく残った条件を分岐で答える。
+        # 確認を返さない呼び出しは、残った条件を分岐で答える。
         result = await _run_search(
             request,
             flow=EXPANDED_FLOW,

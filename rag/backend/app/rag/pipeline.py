@@ -27,15 +27,12 @@ from pr_backend_core.observability.model_purpose import (
 from pr_backend_core.observability.tracing import (
     ObservedSpan,
     SpanDisplay,
-    SpanUpdate,
     finish_operation_trace,
     observed_span,
     operation_trace,
 )
-from pr_system_settings.chat_attachments import AttachmentNotice
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
 from pydantic import ValidationError
-from rag_engine.generation.answer_models import with_question_suffix
 from rag_engine.resources.deadline import current_deadline
 from rag_engine.resources.runtime import resolve_prompt
 from rag_engine.resources.tracing import CallObservation, bind_trace_observer
@@ -63,7 +60,6 @@ from app.rag.approved_faq_answer import (
     approved_faq_snapshot,
 )
 from app.rag.audit import AuditOutcome, record_rag_search_audit
-from app.rag.chat_question_token import context_digest
 from app.rag.degraded_steps import DegradedSteps, ReportDegraded, not_recorded
 from app.rag.diagnostics import build_search_diagnostics
 from app.rag.history_question import (
@@ -71,14 +67,10 @@ from app.rag.history_question import (
     HistoryConfirmation,
     HistoryIntent,
     HistoryRewrite,
+    context_digest,
 )
 from app.rag.history_question import HISTORY_REWRITE_SYSTEM_PROMPT as HISTORY_REWRITE_SYSTEM_PROMPT
-from app.rag.model_call_record import (
-    PreparedStage,
-    deferred_prepared_stages,
-    record_deferred_model_calls,
-    record_model_calls,
-)
+from app.rag.model_call_record import record_deferred_model_calls
 from app.rag.observability import (
     SEARCH_METRIC_MODE,
     elapsed_ms,
@@ -186,23 +178,6 @@ class ChatTurn:
     content: str
     confirmed_facts: tuple[HistoryConfirmation, ...] = ()
     confirmation_resets: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedHistoryRewrite:
-    """送信の前（確認の提案）に済ませた履歴による補完（#4794）。
-
-    送信の側は補完を呼び直さず、処理の経過に同じ段（実行した時刻・詳細・モデルの呼び出し。#5773）と
-    して残す。補った質問は検索の request（``query`` / ``original_question``）が持つ。
-    """
-
-    # 補完を実行した開始・終了の時刻（epoch のナノ秒）。
-    window: tuple[int, int]
-    # 補完の中のモデルの呼び出し（記録の外で呼んだ ``gen_ai.chat``。段の子として残し直す）。
-    calls: tuple[SpanUpdate, ...] = ()
-    confirmed_facts: tuple[HistoryConfirmation, ...] = ()
-    # 補完と同じ呼び出しで分けた最新の発話の種類（#4787）。
-    intent: HistoryIntent = "search"
 
 
 def history_confirmation_facts(history: Sequence[ChatTurn]) -> dict[str, HistoryConfirmation]:
@@ -408,16 +383,15 @@ def _observe_engine_call(operation: str, model: str) -> Iterator[CallObservation
         yield Observation()
 
 
-# 回答の経路（#5332）。入口（画面の RAG 検索・チャット・MCP・品質評価・業務ガイドの下書きの試答）が
+# 回答の経路（#5332）。入口（画面の RAG 検索・MCP・品質評価・業務ガイドの下書きの試答）が
 # 選び、入口の解決（``app.api.routes.search._resolve_query_context``）と ``RagPipeline`` に同じ値を
 # 渡す。
 # - basic: 基本の RAG。⑤ 検索（vector / keyword / native hybrid）→ 融合（RRF）→ rerank ＋
 #   ⑥ 親・前後の読取 → ⑧ 回答。画面の RAG 検索・検索だけ（retrieval_only）・staging の確かめ。
 # - expanded: 登録済みQ&A・③ 業務ガイドの照合と ⑦ 根拠の拡張（章節の拡張・参照の展開・目次から
 #   の章節の選択・実体・検索上限の要求別補完・業務ガイドの手順ごとの検索）あり。
-#   RAG チャット・品質評価・業務ガイドの下書きの試答・MCP。
-# ② 会話の履歴による補完（``run(history=...)``）と ④ 会話の添付（``attachment_conversation_id``）は
-# 経路と別の引数で渡す。
+#   品質評価・業務ガイドの下書きの試答・MCP。
+# ② 会話の履歴による補完（``run(history=...)``。品質評価の往復）は経路と別の引数で渡す。
 AnswerFlow = Literal["basic", "expanded"]
 BASIC_FLOW: AnswerFlow = "basic"
 EXPANDED_FLOW: AnswerFlow = "expanded"
@@ -442,17 +416,13 @@ class RagPipeline:
         scope: AnswerScope | None = None,
         run_recorder: RunRecorder | None = None,
         answer_notice: AnswerNoticeSource | None = None,
-        attachment_conversation_id: str | None = None,
-        attachment_ids: frozenset[str] | None = None,
-        history_question_prepared: bool = False,
         history_used_personal_documents: bool = False,
-        prepared_history_rewrite: PreparedHistoryRewrite | None = None,
         materialize_images: bool = True,
         flow: AnswerFlow = BASIC_FLOW,
         answer_style: str = "",
     ) -> None:
-        # 利用者に合わせた回答の書き方（#7304）。チャットだけが渡す（RAG 検索の画面・MCP・品質評価は
-        # 渡さない）。検索・質問の補完・小話には使わない。
+        # 利用者に合わせた回答の書き方（#7304）。MCP の `rag_chat` の `use_answer_style` だけが渡す
+        # （RAG 検索の画面・品質評価は渡さない）。検索・質問の補完・小話には使わない。
         self._answer_style = answer_style
         self._settings = settings or get_settings()
         if not self._settings.rag_support_guide_enabled:
@@ -461,29 +431,21 @@ class RagPipeline:
         self._oracle = oracle or OracleClient(settings=self._settings)
         self._llm = llm or OciEnterpriseAiClient(settings=self._settings)
         self._guardrails = guardrails or GuardrailPolicy(self._settings)
-        # 回答フローの回答のモデル。チャットのモデル比較で ``llm`` と同じモデルを渡す(#593)。
-        # None は既定のモデル。
+        # 回答フローの回答のモデル(#593)。None は既定のモデル。
         self._answer_model_id = answer_model_id or None
         # 利用者が確認の質問で選んだ条件と対象範囲(#717)。
         self._scope = scope
-        # 実行履歴(#1890)。チャットと RAG 検索の画面の実行だけが渡す(品質評価・MCP は渡さない)。
+        # 実行履歴(#1890)。RAG 検索の画面の実行だけが渡す(品質評価・MCP は渡さない)。
         if run_recorder is not None and run_recorder.store is None:
             from app.clients.oracle_run_history import RunHistoryStore
 
             run_recorder.store = RunHistoryStore(self._oracle)
         self._run_recorder = run_recorder
-        # 回答の注意書きの文（#2405）。チャットと RAG 検索（MCP を含む）の経路だけが渡す
+        # 回答の注意書きの文（#2405）。RAG 検索と MCP の経路だけが渡す
         # （品質評価・確かめのスクリプトは渡さない）。
         self._answer_notice = answer_notice
-        # チャットの会話（#2517）。会話の添付の節・行を、質問の根拠の候補として検索の結果に足す。
-        self._attachment_conversation_id = attachment_conversation_id
-        self._attachment_ids = attachment_ids
-        self._history_question_prepared = history_question_prepared
-        # 会話の前の往復が、個人用の資料も検索したか（MCP は、検索した可能性があるか。#7274）。
+        # 会話の前の往復で、個人用の資料を検索した可能性があるか（MCP。#7274）。
         self._history_used_personal_documents = history_used_personal_documents
-        self._prepared_history_rewrite = (
-            prepared_history_rewrite if history_question_prepared else None
-        )
         self._selected_history_facts: tuple[HistoryConfirmation, ...] = ()
         # 会話履歴による補完が分けた最新の発話の種類（#4787。補完しなければ search）。
         self._history_intent: HistoryIntent = "search"
@@ -534,9 +496,6 @@ class RagPipeline:
         ):
             # 送信の入口で記録の前に呼んだモデル（業務ガイドの条件の読み取り）を残す（#5773）。
             record_deferred_model_calls()
-            # 送信の前の別の要求で済ませた工程（登録済みQ&Aの候補・確認の候補。#5776）。
-            for prepared in deferred_prepared_stages():
-                _record_prepared_stage(prepared)
             response = await self._run(
                 request,
                 trace_id,
@@ -623,7 +582,7 @@ class RagPipeline:
                 diagnostics=diagnostics,
             )
             if self._run_recorder is not None and not request.retrieval_only:
-                # 止めた質問は保存しない(チャットの会話と同じ)。
+                # 止めた質問は保存しない。
                 await self._run_recorder.record(
                     run_id=trace_id,
                     question=None,
@@ -686,35 +645,19 @@ class RagPipeline:
         if request.query != query_guardrail.sanitized_text:
             request = request.model_copy(update={"query": query_guardrail.sanitized_text})
         original_query = request.original_question or request.query
-        rewritten_query = (
-            request.query
-            if self._history_question_prepared and request.query != original_query
-            else ""
-        )
-        # 回答エンジンの前の段(書き換え・抽出項目の条件・添付)の縮退。回答エンジンへ渡し、回答の
+        rewritten_query = ""
+        # 回答エンジンの前の段(書き換え・抽出項目の条件)の縮退。回答エンジンへ渡し、回答の
         # 診断の degraded_steps に回答の中の補助の処理と同じ形で出す(#3286)。
         degraded = DegradedSteps()
-        prepared_rewrite = self._prepared_history_rewrite
-        # チャット（``history`` を渡す経路。1 回目は空の履歴）は、毎回 1 回の呼び出しで質問を補い、
-        # 検索が要るかを分ける（#4787）。RAG 検索など ``history`` を渡さない経路は通さない。
-        if (
-            history is not None
-            and self._settings.rag_history_rewrite_enabled
-            and (not self._history_question_prepared or prepared_rewrite is not None)
-        ):
-            # 送信の前に済ませた補完は呼び直さず、その結果と所要時間で同じ段を残す（#4794）。
-            # 採用した確認回答は、送信の側が対象範囲（``self._scope``）へ入れ済み。
-            if prepared_rewrite is not None:
-                self._history_intent = prepared_rewrite.intent
+        # ``history`` を渡す経路（品質評価の往復）は、毎回 1 回の呼び出しで質問を補い、
+        # 検索が要るかを分ける（#4787）。RAG 検索・MCP など ``history`` を渡さない経路は通さない。
+        if history is not None and self._settings.rag_history_rewrite_enabled:
             rewritten_query = await _observe_stage(
                 trace_id,
                 "history_rewrite",
-                _recorded(rewritten_query, prepared_rewrite.calls)
-                if prepared_rewrite is not None
-                else self._safe_rewritten_query(
+                self._safe_rewritten_query(
                     original_query, history, report_degraded=degraded.record_degraded
                 ),
-                recorded_window=prepared_rewrite.window if prepared_rewrite else None,
                 progress_callback=stage_callback,
                 result_details=lambda rewritten: history_rewrite_details(
                     rewritten, history, intent=self._history_intent
@@ -726,12 +669,7 @@ class RagPipeline:
                 result_snapshot=lambda rewritten: {
                     "返却された補完質問": rewritten,
                     "採用した確認回答": [
-                        item.model_dump(mode="json")
-                        for item in (
-                            prepared_rewrite.confirmed_facts
-                            if prepared_rewrite is not None
-                            else self._selected_history_facts
-                        )
+                        item.model_dump(mode="json") for item in self._selected_history_facts
                     ],
                     "判定した発話の種類": self._history_intent,
                     "縮退の記録（累計）": degraded.steps(),
@@ -741,8 +679,8 @@ class RagPipeline:
                 request = request.model_copy(
                     update={"query": rewritten_query, "original_question": original_query}
                 )
-        # 利用者が選んだ登録済みQ&A（入口で引き直した。#5107）は、検索・会話の添付の根拠・回答の
-        # 生成を通さず、FAQ の回答を原文のまま返す（モデルを呼ばない）。
+        # 利用者が選んだ登録済みQ&A（入口で引き直した。#5107）は、検索・回答の生成を
+        # 通さず、FAQ の回答を原文のまま返す（モデルを呼ばない）。
         faq_outcome: AnswerOutcome | None = None
         selected_faq = self._settings.rag_approved_faq_selected
         if selected_faq and request.generate_answer:
@@ -782,69 +720,12 @@ class RagPipeline:
                     "応答": result.answer if result is not None else None,
                 },
             )
-        skips_search = faq_outcome is not None or small_talk_outcome is not None
         guide = dict(self._settings.rag_support_guide or {})
-        attachment_chunks = []
-        attachment_notices: list[AttachmentNotice] = []
-        if not skips_search and self._attachment_conversation_id:
-            from app.rag.chat_attachments import attachment_evidence, chat_attachment_service
-
-            attachment_status = chat_attachment_service().reading_status()
-            # 会話の添付の根拠も検索の側なので、検索・回答プロファイルの「質問に足す文」を足した
-            # 質問で選ぶ（#5848。回答エンジンが文書の検索に使う質問と同じ文）。
-            attachment_question = with_question_suffix(
-                request.query, self._settings.rag_question_suffix
-            )
-            # 添付の読み込みと rerank を 1 つの工程の span にする(処理の経過の段。#3475)。
-            attachment_chunks = await _observe_stage(
-                trace_id,
-                "attachment_evidence",
-                attachment_evidence(
-                    attachment_question,
-                    self._attachment_conversation_id,
-                    attachment_ids=self._attachment_ids,
-                    **(
-                        {"include": set(json.loads(request.filters["include_document_ids"]))}
-                        if "include_document_ids" in request.filters
-                        else {}
-                    ),
-                    **(
-                        {"exclude": set(json.loads(request.filters["exclude_document_ids"]))}
-                        if "exclude_document_ids" in request.filters
-                        else {}
-                    ),
-                    rerank=self._genai.rerank if self._settings.rag_rerank_enabled else None,
-                    report_degraded=degraded.record_degraded,
-                    report_notices=attachment_notices.extend,
-                ),
-                progress_callback=stage_callback,
-                request_snapshot=lambda: {
-                    "質問": attachment_question,
-                    "会話 ID": self._attachment_conversation_id,
-                    "Rerank 有効": self._settings.rag_rerank_enabled,
-                    "読取状態": attachment_status,
-                },
-                result_snapshot=lambda chunks: {
-                    "返却した根拠": _trace_chunks(chunks),
-                    "返却件数": len(chunks),
-                    "添付の知らせ": [item.model_dump() for item in attachment_notices],
-                    "縮退の記録（累計）": degraded.steps(),
-                },
-                result_outcome=lambda _result: (
-                    "success"
-                    if attachment_status == "done"
-                    else "skipped"
-                    if attachment_status == "skipped"
-                    else "error"
-                ),
-            )
         effective_scope = scope_with_history_confirmations(
             self._scope, self._selected_history_facts
         )
 
-        def answer_engine(
-            attachments: Sequence[RetrievedChunk], selected: Sequence[RetrievedChunk] = ()
-        ) -> AnswerEngine:
+        def answer_engine(selected: Sequence[RetrievedChunk] = ()) -> AnswerEngine:
             return AnswerEngine(
                 self._settings,
                 oracle=self._oracle,
@@ -852,7 +733,6 @@ class RagPipeline:
                 runtime_knowledge_payload=self._settings.rag_runtime_knowledge or None,
                 answer_model_id=self._answer_model_id,
                 scope=effective_scope,
-                attachment_chunks=attachments,
                 selected_chunks=selected,
                 degraded=degraded,
                 materialize_images=self._materialize_images,
@@ -868,9 +748,7 @@ class RagPipeline:
                 # 足す。工程の知らせは本体の検索だけが出す。分類の条件は掛けない（選んだ資料が
                 # 分類の外でも必ず渡す。見る権限の条件は残る。#7271）。
                 # ponytail: 直列に流す。遅ければ Wiki の経路と同じく本体の検索と並行にする。
-                found = await answer_engine(
-                    [chunk for chunk in attachment_chunks if chunk.document_id in required]
-                ).run(
+                found = await answer_engine().run(
                     request.model_copy(
                         update={
                             "filters": {
@@ -887,7 +765,7 @@ class RagPipeline:
                     )
                 )
                 selected = found.citations
-            return await answer_engine(attachment_chunks, selected).run(
+            return await answer_engine(selected).run(
                 request, step_callback=emit_step if progress_callback is not None else None
             )
 
@@ -925,7 +803,6 @@ class RagPipeline:
                 progress_callback=stage_callback,
                 request_snapshot=lambda: {
                     "検索要求": request.model_dump(mode="json"),
-                    "添付の根拠": _trace_chunks(attachment_chunks),
                     "図の画像の切り出し": self._materialize_images,
                 },
                 result_snapshot=lambda result: {
@@ -948,11 +825,6 @@ class RagPipeline:
             outcome.diagnostics.setdefault("provenance", {})["search_answer_profile"] = dict(
                 profile_revision
             )
-        if attachment_notices:
-            # 使わなかった・一部だけ使った添付（#7123）。画面は回答の下に出す。
-            outcome.diagnostics["attachment_notices"] = [
-                item.model_dump(mode="json") for item in attachment_notices
-            ]
         guide_preview = self._settings.rag_guide_preview
         if guide_preview:
             # 業務ガイドの下書きで試した回答（#1288）。回答の記録に残し、履歴・評価から外す。
@@ -964,7 +836,7 @@ class RagPipeline:
             record_answer_route(route["reason"], route["requires_environment_data"])
         if request.generate_answer:
             # 回答側の安全チェックも工程として計測し、進捗に出す
-            # (チャットの「回答を確認しています」。#1146)。
+            # (「回答を確認しています」。#1146)。
             answer_guardrail = await _observe_stage(
                 trace_id,
                 "answer_guardrail",
@@ -1247,10 +1119,6 @@ class RagPipeline:
                 await self._oracle.purge_answer_records(
                     self._settings.rag_answer_record_retention_days
                 )
-                # 利用者が削除した会話の記録も同じ日数で消す（D-7300）。
-                await self._oracle.purge_deleted_conversations(
-                    self._settings.rag_answer_record_retention_days
-                )
             except Exception as exc:  # 期限切れの記録の削除は補助。保存の成否に含めない。
                 logger.warning(
                     "answer record purge failed",
@@ -1352,7 +1220,7 @@ class RagPipeline:
     ) -> str:
         """会話履歴を踏まえ、最新の質問を単独で意味の通る質問へ書き換え、発話の種類を分ける。
 
-        チャットの毎回の発話で 1 回呼ぶ（1 回目は空の履歴。#4787）。書き換え不要・失敗・不自然な
+        履歴を渡す経路の毎回の質問で 1 回呼ぶ（#4787）。書き換え不要・失敗・不自然な
         応答(空・長すぎる)は空文字を返し、元の質問で続ける。LLM の失敗は ``report_degraded`` に
         残す(書き換えが要らなかったときと分ける。#3286)。
         """
@@ -1477,24 +1345,6 @@ async def _completed[T](value: T) -> T:
     return value
 
 
-def _record_prepared_stage(prepared: PreparedStage) -> None:
-    """送信の前に済ませた工程を、実行した時刻のまま工程の span とその中の呼び出しとして残す。"""
-    with observed_span(
-        f"rag.{prepared.stage}",
-        attributes={"pr.stage": prepared.stage},
-        display=SpanDisplay(kind=prepared.stage),
-        start_time_ns=prepared.window[0],
-        end_time_ns=prepared.window[1],
-    ):
-        record_model_calls(prepared.calls)
-
-
-async def _recorded[T](value: T, calls: Sequence[SpanUpdate]) -> T:
-    """済んだ処理の結果と、その中のモデルの呼び出し（工程の子として残す。#5773）。"""
-    record_model_calls(calls)
-    return value
-
-
 def withhold_generated_answer_copies(diagnostics: dict[str, Any], masked_answer: str) -> None:
     """生成の記録の生の応答を捨て、解析した回答の本文を伏せた後の本文に置き換える（#5065）。
 
@@ -1538,13 +1388,8 @@ async def _observe_stage[T](
     result_outcome: Callable[[T], Literal["success", "skipped", "error"]] | None = None,
     request_snapshot: Callable[[], object] | None = None,
     result_snapshot: Callable[[T], object] | None = None,
-    recorded_window: tuple[int, int] | None = None,
 ) -> T:
     """非同期 stage の処理時間を outcome 付きで記録する。
-
-    ``recorded_window`` は、この呼び出しの前に済ませた処理（送信の前に済ませた履歴による補完など）を
-    実行した開始・終了の時刻（epoch のナノ秒）。span はその時刻で残し、所要時間もその長さにする
-    （#5773）。
 
     stage の中で実行した SQL の回数・行数・LOB の読み取りの回数・時間を span の属性に足す
     (``db_*``。SQL を実行しなかった stage には足さない。#1490)。
@@ -1553,15 +1398,10 @@ async def _observe_stage[T](
     失敗の要約)を付け、画面の処理の経過にする(#3226)。
     """
     kind = stage if stage in PIPELINE_STEP_KINDS else None
-    prior_elapsed = (
-        max(0, recorded_window[1] - recorded_window[0]) / 1e9 if recorded_window else 0.0
-    )
     with observed_span(
         f"rag.{stage}",
         attributes={"pr.stage": stage},
         display=SpanDisplay(kind=kind) if kind is not None else None,
-        start_time_ns=recorded_window[0] if recorded_window else None,
-        end_time_ns=recorded_window[1] if recorded_window else None,
     ) as span:
         if request_snapshot is not None:
             try:
@@ -1572,7 +1412,7 @@ async def _observe_stage[T](
                     {"recording_status": "incomplete", "error_type": type(exc).__name__},
                     restricted=True,
                 )
-        started_at = perf_counter() - prior_elapsed
+        started_at = perf_counter()
         base_attributes = dict(attributes or {})
         await _emit_stage_progress(
             progress_callback,

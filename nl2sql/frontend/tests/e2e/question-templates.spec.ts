@@ -1,9 +1,5 @@
-import {
-  chooseAndEditQuestionTemplate,
-  mockQuestionTemplates,
-} from "../../../../platform/packages/ui/e2e/question-templates-scenario";
+import { mockQuestionTemplates } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
 
-import { mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expect, test } from "./_helpers/test";
 
@@ -27,30 +23,15 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => route.fulfill({ json: { data: profile } }));
 });
 
-test("チャットで質問テンプレートを選び、編集してから送る", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const requirement = await mockChatRequirement(page);
-  const state = await mockQuestionTemplates(page);
-  await page.route("**/api/nl2sql/chats**", (route) =>
-    route.fulfill({ json: { data: { items: [], next_cursor: null, total: 0, limit: 25 } } }),
-  );
-  await page.goto("/previous-chat");
-  const question = await chooseAndEditQuestionTemplate(page, expect, {
-    capture: async (name) => void (await page.screenshot({ path: testInfo.outputPath(`${name}.png`) })),
-  });
-  expect(state.lists[0].get("product")).toBe("nl2sql");
-  expect(requirement.creates).toEqual([]); // 選んだだけでは送らない
-  await page.getByTestId("sql-chat-send").click();
-  await expect.poll(() => JSON.stringify(requirement.creates[0])).toContain(JSON.stringify(question).slice(1, -1));
-});
-
 test("SQL 生成で組み込みのテンプレートを同じ場所から選ぶ", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockQuestionTemplates(page);
+  const state = await mockQuestionTemplates(page);
   await page.goto("/query");
   const question = page.locator("#nl2sql-question-input");
   await expect(question).toBeEnabled();
   await page.getByTestId("question-template-open").click();
   const picker = page.getByTestId("question-template-picker");
   await expect(picker.getByText("組み込み", { exact: true })).toHaveCount(4);
+  expect(state.lists[0].get("product")).toBe("nl2sql");
   await page.screenshot({ path: testInfo.outputPath("built-in.png") });
   await picker.getByRole("button", { name: /^項目抽出/ }).click();
   await expect(question).toHaveValue("対象テーブル：\n抽出項目：\n抽出条件：");

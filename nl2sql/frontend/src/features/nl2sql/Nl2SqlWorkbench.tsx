@@ -1188,7 +1188,7 @@ function ExecutableNl2SqlWorkbench() {
     }
   };
 
-  // 回答前の確認の「確認せずに SQL を生成」（チャットと同じ操作。#1715）。パネルを閉じ、入力した質問のまま生成する。
+  // 回答前の確認の「確認せずに SQL を生成」（#1715）。パネルを閉じ、入力した質問のまま生成する。
   const skipGuidedClarification = () => {
     setGuidedClarificationOpen(false);
     void submit({ closingClarification: true });
@@ -1200,10 +1200,10 @@ function ExecutableNl2SqlWorkbench() {
     setGuardrailBlocked(cause);
   };
   // 「回答前の確認」を押せない理由（未入力）。操作前の案内なので赤いエラーにしない。質問が SQL の文でも押せる
-  // （利用者の明示の操作なので確かめる。SQL の文で確認を飛ばすのはチャットの送信だけ。#1727）。
+  // （利用者の明示の操作なので確かめる。#1727）。
   const guidedClarificationHintId = !question.trim() ? "nl2sql-guided-query-required" : undefined;
 
-  // 回答前の確認の「この内容で SQL を生成して実行」（チャットと同じ操作。#1761）。確定した要件で SQL を生成して実行
+  // 回答前の確認の「この内容で SQL を生成して実行」（#1761）。確定した要件で SQL を生成して実行
   // する（反映の後に「SQL を生成して実行」を押し直させない）。利用者が入力した質問（質問の欄の値）は書き換えない
   // （#1727）。確かめた質問の文は要件の表示に出し、生成にだけ使う。業務プロファイルが変わるときは、切り替えた
   // 業務プロファイルの選択の準備ができてから実行する（下の effect）。
@@ -1663,7 +1663,7 @@ function ExecutableNl2SqlWorkbench() {
                                   {t("nl2sql.clarification.requirementRemove")}
                                 </Button>
                               </div>
-                              {/* 確かめた質問の文は質問の欄に入れず、ここに出す（チャットの回答と同じ畳んだ詳細。#1727）。 */}
+                              {/* 確かめた質問の文は質問の欄に入れず、ここに出す（畳んだ詳細。#1727）。 */}
                               {appliedRequirement.clarifiedQuestion ? (
                                 <Disclosure
                                   variant="plain"

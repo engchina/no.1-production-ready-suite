@@ -25,7 +25,6 @@ export const navJa = {
   "nav.settingsGraphCredential": "Graph Credential",
   "nav.settingsAuditLogs": "監査ログ",
   "nav.settingsTraceRecording": "軌跡の記録",
-  "nav.settingsChatAttachments": "チャットの添付",
   "nav.upload": "文書アップロード",
   "nav.upload.sidebar": "文書アップロード",
   "nav.fileList": "文書インデックス",

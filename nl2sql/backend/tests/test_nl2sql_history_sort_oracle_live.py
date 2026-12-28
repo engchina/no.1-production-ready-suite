@@ -169,13 +169,13 @@ def test_history_sort_pages_through_all_rows_in_order_on_oracle(live_settings: A
             repository.delete_document("history", entity_id)
 
 
-# 実行した人と会話の持ち主（#1954）。v3 は会話の無い実行（持ち主の key が無い）、v5 は実行した
+# 実行した人ときっかけ（#1954・#1955）。v3 は画面の実行（きっかけの key が無い）、v5 は実行した
 # 人の記録が無い行。
 _RUN_ROWS = [
-    ("v1", "alice", "alice"),
-    ("v2", "admin", "alice"),
+    ("v1", "alice", "mcp"),
+    ("v2", "admin", "mcp"),
     ("v3", "admin", None),
-    ("v4", "bob", "bob"),
+    ("v4", "bob", "mcp"),
     ("v5", None, None),
 ]
 
@@ -186,7 +186,7 @@ def test_history_visibility_and_executor_filter_on_oracle(live_settings: Any) ->
     repository = OracleIncrementalNl2SqlRepository(connection_factory=adapter.state_connection)
     tag = uuid.uuid4().hex[:10]
     profile_id = f"t1954_{tag}"
-    entity_ids = {key: f"t1954_{tag}_{key}" for key, _actor, _owner in _RUN_ROWS}
+    entity_ids = {key: f"t1954_{tag}_{key}" for key, _actor, _source in _RUN_ROWS}
 
     def visible(viewer: str, *, all_users: bool, executor: str = "all") -> tuple[list[str], int]:
         filters, any_filters, exclude_filters = history_visibility_filters(
@@ -217,7 +217,7 @@ def test_history_visibility_and_executor_filter_on_oracle(live_settings: Any) ->
         return [str(document["id"]) for document in documents], total
 
     try:
-        for index, (key, actor, owner) in enumerate(_RUN_ROWS, start=1):
+        for index, (key, actor, source) in enumerate(_RUN_ROWS, start=1):
             payload: dict[str, Any] = {
                 "id": key,
                 "question": f"質問 {key}",
@@ -225,22 +225,22 @@ def test_history_visibility_and_executor_filter_on_oracle(live_settings: Any) ->
             }
             if actor is not None:
                 payload["actor_user_uuid"] = actor
-            if owner is not None:
-                payload["conversation_owner_user_uuid"] = owner
+            if source is not None:
+                payload["run_source"] = source
             repository.put_document(
                 "history", entity_ids[key], payload, profile_id=profile_id, status="unrated"
             )
 
-        assert visible("alice", all_users=False) == (["v1", "v2"], 2)
+        assert visible("alice", all_users=False) == (["v1"], 1)
         assert visible("alice", all_users=False, executor="mine") == (["v1"], 1)
-        assert visible("alice", all_users=False, executor="others") == (["v2"], 1)
+        assert visible("alice", all_users=False, executor="others") == ([], 0)
         assert visible("bob", all_users=False) == (["v4"], 1)
         assert visible("carol", all_users=False) == ([], 0)
         assert visible("admin", all_users=True) == (["v1", "v2", "v3", "v4", "v5"], 5)
         assert visible("admin", all_users=True, executor="mine") == (["v2", "v3"], 2)
         assert visible("admin", all_users=True, executor="others") == (["v1", "v4", "v5"], 3)
 
-        # 種類（会話の持ち主の有無）と期間（実行日時の下限）の SQL（#1955）。
+        # 種類（きっかけの有無）と期間（実行日時の下限）の SQL（#1955）。
         def ranged(**conditions: Any) -> tuple[list[str], int]:
             documents, _cursor, total = repository.list_documents_page(
                 "history",
@@ -257,12 +257,14 @@ def test_history_visibility_and_executor_filter_on_oracle(live_settings: Any) ->
             )
             return [str(document["id"]) for document in documents], total
 
-        chat = {"conversation_owner_user_uuid": True}
-        query = {"conversation_owner_user_uuid": False}
-        assert ranged(payload_present_filters=chat) == (["v1", "v2", "v4"], 3)
+        triggered = {"run_source": True}
+        query = {"run_source": False}
+        assert ranged(payload_present_filters=triggered) == (["v1", "v2", "v4"], 3)
         assert ranged(payload_present_filters=query) == (["v3", "v5"], 2)
         assert ranged(created_since="2026-10-15T00:00:03+00:00") == (["v3", "v4", "v5"], 3)
-        assert ranged(payload_present_filters=chat, created_since="2026-10-15T00:00:03+00:00") == (
+        assert ranged(
+            payload_present_filters=triggered, created_since="2026-10-15T00:00:03+00:00"
+        ) == (
             ["v4"],
             1,
         )

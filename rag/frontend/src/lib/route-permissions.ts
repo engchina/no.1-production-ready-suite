@@ -37,7 +37,6 @@ function isDetailPath(pathname: string, base: string): boolean {
 export function routeRequiredPermissions(pathname: string): readonly string[] | undefined {
   const item = NAV_ITEMS.find((candidate) => candidate.href === pathname);
   if (item) return navItemPermissions(item);
-  if (pathname === APP_ROUTES.previousChat) return [MENU_PERMISSIONS.chat];
   if (isDetailPath(pathname, APP_ROUTES.documents)) return DOCUMENT_DETAIL_PERMISSIONS;
   if (isDetailPath(pathname, APP_ROUTES.knowledgeBases)) return [MENU_PERMISSIONS.knowledgeBases];
   if (isDetailPath(pathname, APP_ROUTES.personalDocuments)) return [MENU_PERMISSIONS.personalDocuments];

@@ -26,6 +26,11 @@ _RUN = "/runs/{run_id}"
 
 _PRODUCT_EVENTS: AuditEvents = {
     # ---- AI 活用 ----
+    ("POST", "/chat-shares/{conversation_id}/users"): operation(_CHAT, "会話を共有"),
+    ("POST", "/chat-shares/{conversation_id}/refresh"): operation(_CHAT, "会話の共有を更新"),
+    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): operation(
+        _CHAT, "会話の共有を取り消し"
+    ),
     ("POST", "/chat-attachments"): operation(_CHAT, "ファイルを添付"),
     ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
     ("PATCH", "/threads/{thread_id}"): operation(_CHAT, "会話の名前を変更"),
@@ -49,6 +54,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("GET", f"{_RUN}/artifacts/{{artifact_id}}/download"): operation(_RUNS, "成果物を取得"),
     ("POST", "/approvals/{approval_id}/decision"): operation(_APPROVALS, "承認・却下"),
     ("POST", "/tools/invoke"): operation(_RUNS, "ツールを実行"),
+    ("PUT", "/settings/chat-attachments"): operation("チャットの添付", "設定を保存"),
     # ---- 業務 Agent・スキル・自動実行 ----
     ("POST", "/agents"): operation(_AGENTS, "業務 Agent を登録"),
     ("POST", "/agents/draft-suggestion"): NOT_RECORDED,

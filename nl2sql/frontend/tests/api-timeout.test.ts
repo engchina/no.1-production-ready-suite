@@ -106,7 +106,7 @@ test("サーバーに接続できない (TypeError: Failed to fetch) ときも�
   };
   try {
     await assert.rejects(
-      apiGet("/api/nl2sql/chats"),
+      apiGet("/api/nl2sql/history"),
       (cause) => {
         assert.ok(cause instanceof ApiTransportError);
         assert.equal(cause.kind, "network");
@@ -131,7 +131,7 @@ test("本文の読み取り中の timeout も利用者向けの失敗にする (
     ({
       ok: true,
       status: 200,
-      url: "http://localhost/api/nl2sql/chats/chat-1",
+      url: "http://localhost/api/nl2sql/history/history-1",
       headers: new Headers(),
       json: async () => {
         throw new DOMException("signal timed out", "TimeoutError");
@@ -139,11 +139,11 @@ test("本文の読み取り中の timeout も利用者向けの失敗にする (
     }) as unknown as Response;
   try {
     await assert.rejects(
-      apiGet("/api/nl2sql/chats/chat-1", { timeoutMs: 30_000 }),
+      apiGet("/api/nl2sql/history/history-1", { timeoutMs: 30_000 }),
       (cause) => {
         assert.ok(isTransportError(cause));
         assert.equal(cause.summary, "サーバーの応答が 30 秒以内に返りませんでした。");
-        assert.equal(cause.path, "/api/nl2sql/chats/chat-1");
+        assert.equal(cause.path, "/api/nl2sql/history/history-1");
         assert.ok(isTimeoutError(cause));
         return true;
       },

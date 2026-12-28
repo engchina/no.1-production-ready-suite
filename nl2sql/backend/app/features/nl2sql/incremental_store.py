@@ -26,12 +26,6 @@ from pr_backend_core.api import (
     offset_fetch_binds,
     offset_fetch_clause,
 )
-from pr_backend_core.chat_history_search import (
-    ChatHistoryMatch,
-    chat_history_like_pattern,
-    chat_history_match,
-)
-from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import (
     names_keyset_after_sql,
@@ -286,7 +280,7 @@ def state_document_payload_matches(
     """payload の条件（memory の実装。SQL の `_payload_*_predicates` と同じ意味。#1954）。
 
     - `payload_filters`: すべての key が値に等しい（AND）。
-    - `payload_any_filters`: いずれかの key が値に等しい（OR。実行した人か会話の持ち主など）。
+    - `payload_any_filters`: いずれかの key が値に等しい（OR。実行した人など）。
       空でない mapping の値がすべて空なら、どれにも一致しない。
     - `payload_exclude_filters`: どの key も値に等しくない（値が無い文書は一致する）。
     - `payload_present_filters`: key の値が空でない（True）・空か無い（False）。#1955
@@ -555,96 +549,6 @@ def _read_lob(value: Any) -> str:
     if isinstance(raw, bytes):
         return raw.decode("utf-8")
     return str(raw or "")
-
-
-_SEARCH_LIKE = "LIKE LOWER(:search_pattern) ESCAPE '\\'"
-# ジョブの利用者か会話の持ち主が本人か。持ち主の列は無いので JSON から読み、`JSON_TABLE` で本文を
-# 開く前に絞る。`CASE` で包むのは、裸の `OR` が 2 つの全表走査に展開されるため。
-_OWN_JOB_SQL = (
-    "CASE WHEN JSON_VALUE(d.PAYLOAD_JSON, '$.actor_user_uuid' RETURNING VARCHAR2(128)) = :actor "
-    "OR JSON_VALUE(d.PAYLOAD_JSON, '$.conversation_owner_user_uuid' RETURNING VARCHAR2(128)) "
-    "= :actor THEN 1 END = 1"
-)
-# 会話の検索（#7301）。画面に出る質問・説明・SQL を探す（失敗したジョブに結果は無い）。
-_CHAT_SEARCH_SQL = f"""
-SELECT CONVERSATION_ID, HIT_ID, ROOT_UPDATED_AT FROM (
-    SELECT
-        CONVERSATION_ID,
-        MAX(CASE WHEN IS_ROOT = 1 THEN UPDATED_AT END) AS ROOT_UPDATED_AT,
-        MAX(TITLE_HIT) AS TITLE_HIT,
-        MAX(CASE WHEN HIT = 1 THEN ENTITY_ID END)
-            KEEP (DENSE_RANK LAST ORDER BY HIT, CREATED_AT, ENTITY_ID) AS HIT_ID
-    FROM (
-        SELECT
-            t.CONVERSATION_ID, d.ENTITY_ID, d.UPDATED_AT, t.CREATED_AT,
-            CASE WHEN t.CHAT_ROOT = '1' AND t.ACTOR = :actor THEN 1 ELSE 0 END AS IS_ROOT,
-            CASE WHEN LOWER(t.TITLE) {_SEARCH_LIKE} THEN 1 ELSE 0 END AS TITLE_HIT,
-            CASE WHEN LOWER(t.QUESTION) {_SEARCH_LIKE} OR LOWER(t.EXPLANATION) {_SEARCH_LIKE}
-                OR LOWER(t.GENERATED_SQL) {_SEARCH_LIKE} THEN 1 ELSE 0 END AS HIT
-        FROM NL2SQL_STATE_DOCUMENTS d, JSON_TABLE(d.PAYLOAD_JSON, '$' COLUMNS (
-            CONVERSATION_ID VARCHAR2(128) PATH '$.conversation_id',
-            CHAT_ROOT VARCHAR2(4) PATH '$.chat_root',
-            ACTOR VARCHAR2(128) PATH '$.actor_user_uuid',
-            CREATED_AT VARCHAR2(64) PATH '$.created_at',
-            TITLE VARCHAR2(4000) PATH '$.chat_title',
-            QUESTION CLOB PATH '$.request.question',
-            EXPLANATION CLOB PATH '$.result.explanation',
-            GENERATED_SQL CLOB PATH '$.result.generated_sql'
-        )) t
-        WHERE {{where}} AND {_OWN_JOB_SQL} AND t.CONVERSATION_ID IS NOT NULL
-    ) GROUP BY CONVERSATION_ID
-) WHERE ROOT_UPDATED_AT IS NOT NULL AND (HIT_ID IS NOT NULL OR TITLE_HIT = 1)
-"""  # nosec B608
-
-
-def chat_title(root: Mapping[str, Any]) -> str:
-    """会話の名前（付けた名前、無ければ最初の質問の先頭。`root` は最初のジョブの文書）。"""
-    return str(root.get("chat_title") or "") or _chat_question(root)[:120]
-
-
-def _chat_question(job: Mapping[str, Any]) -> str:
-    return str((job.get("request") or {}).get("question") or "")
-
-
-def match_chat(
-    query: str, root: Mapping[str, Any], turns: Iterable[Mapping[str, Any]]
-) -> ChatHistoryMatch | None:
-    """会話名と、`turns`（会話のジョブ）の画面に出る説明・SQL・質問の一致（新しいものから。#7301）。"""
-    texts = [
-        (str(job["job_id"]), str(text))
-        for job in sorted(turns, key=_chat_turn_key, reverse=True)
-        for text in (
-            (job.get("result") or {}).get("explanation"),
-            (job.get("result") or {}).get("generated_sql"),
-            _chat_question(job),
-        )
-        if text
-    ]
-    return chat_history_match(query, title=chat_title(root), texts=texts)
-
-
-def _chat_turn_key(job: Mapping[str, Any]) -> tuple[str, str]:
-    return str(job.get("created_at") or ""), str(job.get("job_id") or "")
-
-
-def search_chat_documents(
-    query: str, jobs: Iterable[Mapping[str, Any]], *, actor: str, profile_ids: Iterable[str] | None
-) -> list[tuple[Mapping[str, Any], ChatHistoryMatch]]:
-    """memory のジョブから探す（Oracle の `search_chats` と同じ条件。並べ替えはしない）。"""
-    scoped = _normalize_profile_id_filter(profile_ids)
-    turns: dict[str, list[Mapping[str, Any]]] = {}
-    for job in jobs:
-        turns.setdefault(str(job.get("conversation_id") or ""), []).append(job)
-    return [
-        (root, match)
-        for conversation_id, group in turns.items()
-        for root in group
-        if conversation_id
-        and root.get("chat_root") == "1"
-        and root.get("actor_user_uuid") == actor
-        and (scoped is None or str(root.get("profile_id") or "") in scoped)
-        and (match := match_chat(query, root, group)) is not None
-    ]
 
 
 def _payload_filter_predicates(
@@ -1106,10 +1010,6 @@ class IncrementalNl2SqlRepository(Protocol):
 
     def delete_document(self, collection: str, entity_id: str) -> None: ...
 
-    def delete_documents_older_than(self, collection: str, *, seconds: int) -> None:
-        """最後の更新から `seconds` 秒を過ぎた文書を消す（期限付きの一時の文書の掃除。#1176）。"""
-        ...
-
     def list_documents(
         self,
         collection: str,
@@ -1135,7 +1035,6 @@ class IncrementalNl2SqlRepository(Protocol):
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
@@ -1145,22 +1044,6 @@ class IncrementalNl2SqlRepository(Protocol):
         `offset` を渡すと `cursor` を使わずに先頭から `offset` 件を飛ばしたページを返し
         （任意のページへ移る一覧。#1891）、`next_cursor` は None。渡さないときは keyset の
         カーソルで続きを返す（全件を順に読む内部の処理）。
-        """
-        ...
-
-    def search_chats(
-        self,
-        query: str,
-        *,
-        actor: str,
-        profile_ids: Iterable[str] | None,
-        offset: int,
-        limit: int,
-    ) -> tuple[list[tuple[str, str | None]], int]:
-        """本人の会話で、会話名・質問・回答に `query` のある 1 ページと件数（#7301）。
-
-        会話の ID（最初のジョブの ID）と、語のある最も新しいジョブの ID（会話名だけなら None）を、
-        会話の一覧と同じ順で返す。削除した会話は返さない。
         """
         ...
 
@@ -1177,7 +1060,6 @@ class IncrementalNl2SqlRepository(Protocol):
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
     ) -> int:
         """`list_documents_page` と同じ条件に合う文書の件数（一覧の「全 M 件」。#1891）。"""
         ...
@@ -1829,18 +1711,6 @@ class MemoryIncrementalNl2SqlRepository:
             self._documents.pop((collection, entity_id), None)
             self._tokens[STATE_NAMESPACE] += 1
 
-    def delete_documents_older_than(self, collection: str, *, seconds: int) -> None:
-        cutoff = datetime.now(UTC).timestamp() - seconds
-        with self._lock:
-            for key in [
-                key
-                for key, value in self._documents.items()
-                if key[0] == collection
-                and datetime.fromisoformat(str(value.get("_updated_at") or _utc_now())).timestamp()
-                < cutoff
-            ]:
-                self._documents.pop(key, None)
-
     def list_documents(
         self,
         collection: str,
@@ -1885,7 +1755,6 @@ class MemoryIncrementalNl2SqlRepository:
         payload_exclude_filters: Mapping[str, str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
     ) -> list[dict[str, Any]]:
         """`list_documents_page` / `count_documents` の条件に合う文書（lock を持って呼ぶ）。"""
         query_key = query.casefold().strip()
@@ -1893,10 +1762,6 @@ class MemoryIncrementalNl2SqlRepository:
         scoped_profile_ids = _normalize_profile_id_filter(profile_ids)
         if scoped_profile_ids is not None and not scoped_profile_ids:
             return []
-        # 直近 N 日に更新した文書の会話（チャットの会話の履歴の期間。#2340。0 は絞らない）。
-        active_conversations = self._active_conversation_ids_locked(
-            collection, conversation_active_within_days
-        )
         return [
             value
             for (item_collection, _entity_id), value in self._documents.items()
@@ -1916,52 +1781,7 @@ class MemoryIncrementalNl2SqlRepository:
                 payload_present_filters=payload_present_filters,
             )
             and _state_document_created_since_matches(collection, value, created_since)
-            and (
-                active_conversations is None
-                or str(value.get("_entity_id") or _entity_id) in active_conversations
-            )
         ]
-
-    def _active_conversation_ids_locked(self, collection: str, days: int) -> set[str] | None:
-        """最後の更新が直近 `days` 日の文書が属する会話（`conversation_id`）。0 以下なら None。
-
-        会話の最初のジョブの ID が会話の ID なので、続きのターンを更新した会話も最初のジョブで拾える
-        （Oracle の `_state_document_where` の `conversation_active_within_days` と同じ。#2340）。
-        """
-        updated_since = chat_history_cutoff(days)
-        if updated_since is None:
-            return None
-        return {
-            str(value.get("conversation_id") or "")
-            for (item_collection, _entity_id), value in self._documents.items()
-            if item_collection == collection
-            and value.get("conversation_id")
-            and within_chat_history(str(value.get("_updated_at") or ""), updated_since)
-        }
-
-    def search_chats(
-        self,
-        query: str,
-        *,
-        actor: str,
-        profile_ids: Iterable[str] | None,
-        offset: int,
-        limit: int,
-    ) -> tuple[list[tuple[str, str | None]], int]:
-        with self._lock:
-            jobs = [value for (name, _), value in self._documents.items() if name == "jobs"]
-        found = search_chat_documents(query, jobs, actor=actor, profile_ids=profile_ids)
-        found.sort(
-            key=lambda item: (
-                _state_document_sort_value("jobs", item[0]),
-                str(item[0].get("_entity_id") or ""),
-            ),
-            reverse=True,
-        )
-        page = [
-            (str(root["job_id"]), match.item_id) for root, match in found[offset : offset + limit]
-        ]
-        return page, len(found)
 
     def count_documents(
         self,
@@ -1976,7 +1796,6 @@ class MemoryIncrementalNl2SqlRepository:
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
     ) -> int:
         with self._lock:
             return len(
@@ -1991,7 +1810,6 @@ class MemoryIncrementalNl2SqlRepository:
                     profile_ids=profile_ids,
                     payload_present_filters=payload_present_filters,
                     created_since=created_since,
-                    conversation_active_within_days=conversation_active_within_days,
                 )
             )
 
@@ -2010,7 +1828,6 @@ class MemoryIncrementalNl2SqlRepository:
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
@@ -2031,7 +1848,6 @@ class MemoryIncrementalNl2SqlRepository:
                 profile_ids=profile_ids,
                 payload_present_filters=payload_present_filters,
                 created_since=created_since,
-                conversation_active_within_days=conversation_active_within_days,
             )
 
             def order_key(item: Mapping[str, Any]) -> tuple[Any, str]:
@@ -3354,28 +3170,6 @@ class OracleIncrementalNl2SqlRepository:
                 release_deleted_bodies(cursor, "jobs" if collection == "jobs" else "history")
             self._bump_token_and_commit(connection, cursor, STATE_NAMESPACE)
 
-    def delete_documents_older_than(self, collection: str, *, seconds: int) -> None:
-        # 一時の文書（チャットの実行の結果の行など）は他の画面のキャッシュに関わらないので、
-        # change token を進めない。期限は DB の時刻で判断する（アプリの時計のずれに左右されない）。
-        with self._connection_factory() as connection, connection.cursor() as cursor:
-            if collection in {"jobs", "history"}:
-                cursor.execute(
-                    "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION = :collection "
-                    "AND UPDATED_AT < SYSTIMESTAMP - NUMTODSINTERVAL(:seconds, 'SECOND')",
-                    {"collection": collection, "seconds": seconds},
-                )
-                release_deleted_bodies(cursor, "jobs" if collection == "jobs" else "history")
-                connection.commit()
-                return
-            _execute_committing(
-                connection,
-                lambda: cursor.execute(
-                    "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION = :collection "
-                    "AND UPDATED_AT < SYSTIMESTAMP - NUMTODSINTERVAL(:seconds, 'SECOND')",
-                    {"collection": collection, "seconds": seconds},
-                ),
-            )
-
     def list_documents(
         self,
         collection: str,
@@ -3425,7 +3219,6 @@ class OracleIncrementalNl2SqlRepository:
         payload_exclude_filters: Mapping[str, str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
     ) -> tuple[list[str], dict[str, Any]] | None:
         """`list_documents_page` / `count_documents` の WHERE と bind（対象が空なら None）。"""
         where = ["COLLECTION = :collection"]
@@ -3467,63 +3260,7 @@ class OracleIncrementalNl2SqlRepository:
             # 並べ替えと同じ式で比べる。
             where.append(f"{_state_document_sort_sql(collection)} >= :created_since")  # nosec B608
             filter_binds["created_since"] = created_since
-        if conversation_active_within_days > 0:
-            # 会話のどれかの文書（最初のジョブ・続きのターン）の最後の更新が直近 N 日
-            # （チャットの会話の履歴の期間。#2340）。会話の ID は最初のジョブの ID（ENTITY_ID）。
-            # 時刻は DB の時刻で比べる（UPDATED_AT は SYSTIMESTAMP で書く）。会話の文書に
-            # 書き足さないので、投入の往復は増えない。
-            where.append(
-                "ENTITY_ID IN (SELECT JSON_VALUE(a.PAYLOAD_JSON, '$.conversation_id' "
-                "RETURNING VARCHAR2(128) NULL ON ERROR) FROM NL2SQL_STATE_DOCUMENTS a "
-                "WHERE a.COLLECTION = :collection AND a.UPDATED_AT >= SYSTIMESTAMP - "
-                "NUMTODSINTERVAL(:conversation_active_within_days, 'DAY'))"
-            )
-            filter_binds["conversation_active_within_days"] = conversation_active_within_days
         return where, filter_binds
-
-    def search_chats(
-        self,
-        query: str,
-        *,
-        actor: str,
-        profile_ids: Iterable[str] | None,
-        offset: int,
-        limit: int,
-    ) -> tuple[list[tuple[str, str | None]], int]:
-        filtered = self._state_document_where(
-            "jobs",
-            profile_id="",
-            status="",
-            query="",
-            payload_filters=None,
-            profile_ids=profile_ids,
-        )
-        if filtered is None:
-            return [], 0
-        where, filter_binds = filtered
-        binds = {
-            **filter_binds,
-            "actor": actor,
-            "search_pattern": chat_history_like_pattern(query),
-        }
-        # ジョブの表を 1 回だけ読み、本人のジョブだけ本文を開く（会話ごとに読み直すと、会話の数だけ
-        # 表を走査する）。会話の持ち主は、最初のジョブの利用者。
-        sql = _CHAT_SEARCH_SQL.format(where=" AND ".join(where))
-        with self._connection_factory() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                f"SELECT CONVERSATION_ID, HIT_ID, COUNT(*) OVER () FROM ({sql}) "  # nosec B608
-                "ORDER BY ROOT_UPDATED_AT DESC, CONVERSATION_ID DESC " + offset_fetch_clause(),
-                {**binds, **offset_fetch_binds(offset=offset, limit=limit)},
-            )
-            rows = cursor.fetchall()
-            total = int(rows[0][2]) if rows else 0
-            if not rows and offset:
-                # 最後のページより後を求めたときも、件数は返す（画面が最後のページへ寄せる）。
-                cursor.execute(f"SELECT COUNT(*) FROM ({sql})", binds)  # nosec B608
-                count_row = cursor.fetchone()
-                total = int(count_row[0] or 0) if count_row else 0
-        record_repository("chat_search", rows=len(rows))
-        return [(str(row[0]), str(row[1]) if row[1] else None) for row in rows], total
 
     def count_documents(
         self,
@@ -3538,7 +3275,6 @@ class OracleIncrementalNl2SqlRepository:
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
     ) -> int:
         filtered = self._state_document_where(
             collection,
@@ -3551,7 +3287,6 @@ class OracleIncrementalNl2SqlRepository:
             profile_ids=profile_ids,
             payload_present_filters=payload_present_filters,
             created_since=created_since,
-            conversation_active_within_days=conversation_active_within_days,
         )
         if filtered is None:
             return 0
@@ -3581,7 +3316,6 @@ class OracleIncrementalNl2SqlRepository:
         profile_ids: Iterable[str] | None = None,
         payload_present_filters: Mapping[str, bool] | None = None,
         created_since: str = "",
-        conversation_active_within_days: int = 0,
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
@@ -3600,7 +3334,6 @@ class OracleIncrementalNl2SqlRepository:
             profile_ids=profile_ids,
             payload_present_filters=payload_present_filters,
             created_since=created_since,
-            conversation_active_within_days=conversation_active_within_days,
         )
         if filtered is None:
             return [], None, 0

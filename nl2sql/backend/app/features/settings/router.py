@@ -17,7 +17,6 @@ from fastapi import APIRouter, HTTPException, Request
 from pr_backend_core import ApiResponse
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.answer_notice import build_answer_notice_router
-from pr_system_settings.chat_attachments import build_chat_attachment_settings_router
 from pr_system_settings.database import build_database_router
 from pr_system_settings.guardrails import build_guardrail_router
 from pr_system_settings.model import build_model_router
@@ -164,14 +163,6 @@ router.include_router(
 )
 # 信頼する CA 証明書（3 製品で 1 つの保存。system_admin だけ。#6469）。
 router.include_router(build_trusted_ca_router(current_principal=current_principal))
-# チャットの添付を使うか（運用設定 › チャットの添付。設定は製品ごと。既定は無効。#2517）。
-router.include_router(
-    build_chat_attachment_settings_router(
-        load=lambda: get_security_service().chat_attachment_settings.load(),
-        save=lambda record: get_security_service().chat_attachment_settings.save(record),
-        get_settings=lambda: get_settings(),
-    )
-)
 logger = logging.getLogger(__name__)
 run_in_threadpool = run_sync_io
 ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")

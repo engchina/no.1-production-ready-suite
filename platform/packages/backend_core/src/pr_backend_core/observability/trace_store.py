@@ -36,7 +36,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -121,23 +121,6 @@ _SELECT_SQL = (
     "SYS_EXTRACT_UTC(FINISHED_AT) AS FINISHED_AT, DISPLAY_KIND, "
     "DISPLAY_PARAMS_JSON, ATTRIBUTES_JSON FROM PLATFORM_TRACE_SPANS WHERE TRACE_ID = :trace_id"
 )
-
-# 列は `_SELECT_SQL` と同じ順。`trace_ids` は JSON の配列（件数が変わっても同じ SQL になる）。
-_SELECT_MODEL_CALLS_SQL = """
-SELECT TRACE_ID, SPAN_ID, PARENT_SPAN_ID, PRODUCT, OPERATION_ID, ATTEMPT, IS_ROOT,
-  OWNER_USER_UUID, NAME, SPAN_KIND, STATUS, SYS_EXTRACT_UTC(STARTED_AT) AS STARTED_AT,
-  SYS_EXTRACT_UTC(FINISHED_AT) AS FINISHED_AT, DISPLAY_KIND,
-  DISPLAY_PARAMS_JSON, ATTRIBUTES_JSON
-FROM (
-  SELECT s.*, MAX(ATTEMPT) OVER (PARTITION BY OPERATION_ID, OWNER_USER_UUID) AS LATEST_ATTEMPT
-  FROM PLATFORM_TRACE_SPANS s
-  WHERE PRODUCT = :product AND TRACE_ID IN (
-    SELECT ID FROM JSON_TABLE(:trace_ids, '$[*]' COLUMNS (ID VARCHAR2(32) PATH '$'))
-  )
-)
-WHERE ATTEMPT = LATEST_ATTEMPT AND INSTR(ATTRIBUTES_JSON, '"gen_ai.request.model"') > 0
-ORDER BY STARTED_AT, SPAN_ID
-"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,25 +564,6 @@ def fetch_trace_span_page(
     return TraceSpanPage(spans=_decode_trace_spans(rows[:limit]), truncated=len(rows) > limit)
 
 
-def fetch_model_call_spans(
-    connection: Any, trace_ids: Collection[str], *, product: TraceProduct
-) -> list[StoredTraceSpan]:
-    """複数の trace の、モデルを呼び出した span を 1 回で読む（実行ごとに最新の試行だけ）。
-
-    持ち主では絞らないので、呼ぶ側が自分の記録の実行と持ち主に当たる span だけを使う。
-    """
-    if not trace_ids:
-        return []
-    cursor = connection.cursor()
-    cursor.arraysize = 1000
-    # 文字列のままでは 32,767 バイト（約 900 件）を超えると bind できない。
-    cursor.setinputsizes(trace_ids=_load_oracledb().DB_TYPE_CLOB)
-    cursor.execute(
-        _SELECT_MODEL_CALLS_SQL, {"trace_ids": json.dumps(sorted(trace_ids)), "product": product}
-    )
-    return _decode_trace_spans(cursor.fetchall())
-
-
 def _fetch_trace_rows(
     connection: Any,
     trace_id: str,
@@ -771,7 +735,6 @@ __all__ = [
     "TraceSpanPage",
     "TraceSpanOwner",
     "TraceSpanWriter",
-    "fetch_model_call_spans",
     "fetch_trace_spans",
     "fetch_trace_span_page",
     "is_boundary_span",

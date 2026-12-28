@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 import { expect, test, type MockApi } from "./fixtures/mock-api";
 
 /**
- * 行の操作メニュー（RowActionMenu）は、一覧の定期的な再取得（実行履歴・承認の 5 秒ごと）で行のデータが変わっても
- * 開いたまま残る（#831）。行の key（Run の ID・承認の ID）は変わらないので、メニューの状態を持つ部品は作り直されない。
+ * 行の操作メニュー（RowActionMenu）は、承認の一覧の定期的な再取得（5 秒ごと）で行のデータが変わっても
+ * 開いたまま残る（#831）。行の key（承認の ID）は変わらないので、メニューの状態を持つ部品は作り直されない。
  */
 
 const MOCK_NOW = "2026-10-03T00:00:00Z";
@@ -50,28 +50,6 @@ async function waitForPoll(page: Page, pathname: string, settled: () => Promise<
   );
   await settled();
 }
-
-test("実行履歴: 行の操作メニューは 5 秒ごとの再取得で行が変わっても開いたまま", async ({ page, mockApi }) => {
-  seedRun(mockApi, "run-poll-a");
-  seedRun(mockApi, "run-poll-b", { goal: "在庫を確認する" });
-
-  await page.goto("/runs");
-  const trigger = page.getByTestId("run-row-actions-run-poll-a-trigger");
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-
-  // 次の再取得で、別の行の状態と更新時刻が変わり、行が 1 件増える。
-  mockApi.state.runs[1].status = "completed";
-  mockApi.state.runs[1].updated_at = "2026-10-03T00:00:05Z";
-  seedRun(mockApi, "run-poll-c", { goal: "出荷を確認する" });
-  await waitForPoll(page, "/api/runs", () => expect(page.getByTestId("run-row-run-poll-c")).toBeVisible());
-
-  await expect(menu).toBeVisible();
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(menu.getByRole("menuitem").first()).toBeFocused();
-});
 
 test("承認: 行の操作メニューは 5 秒ごとの再取得で行が変わっても開いたまま", async ({ page, mockApi }) => {
   seedRun(mockApi, "run-approval", {

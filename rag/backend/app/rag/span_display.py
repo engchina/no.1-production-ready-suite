@@ -38,8 +38,6 @@ ANSWER_STEP_KIND = "answer_step"
 PIPELINE_STEP_KINDS: frozenset[str] = frozenset(
     {
         "history_rewrite",
-        "approved_faq_candidates",
-        "clarification_candidates",
         "small_talk_reply",
         "approved_faq_answer",
         "query_guardrail",
@@ -70,17 +68,13 @@ type DisplayParams = dict[str, str | int | float | bool]
 ANSWER_STAGE_LABELS: dict[str, str] = {
     "retrieval": "文書から根拠の候補を検索する",
     "history_rewrite": "質問を補い、検索が要るかを分ける",
-    "approved_faq_candidates": "登録済み Q&A の候補を探す",
-    "clarification_candidates": "確認の候補を作る",
     "small_talk_reply": "検索せずに短く応じる",
     "approved_faq_answer": "選んだ登録済み Q&A の回答を返す",
-    "attachment_evidence": "会話の添付から根拠を選ぶ",
     "answer": "質問の条件を整理して回答を作る",
     "evidence": "質問の条件を整理して根拠を探す",
     "query_guardrail": "質問に安全上の問題がないか検査する",
     "answer_guardrail": "回答に安全上の問題がないか検査する",
     "answer_record_save": "質問と回答と根拠の記録を保存する",
-    "chat_message_save": "回答を会話に保存する",
 }
 # 回答フローの工程名（`rag_engine` の `_execution_step`）→ 利用者向けの名前（#2096）。画面の
 # `frontend/src/lib/answer-process.ts` の `answerStepDisplayName`（i18n の `answer.step.*`）と
@@ -117,7 +111,7 @@ ANSWER_STEP_DISPLAY_NAMES: dict[str, str] = {
     "実体・別名による検索拡張": "対象の名前と別名で関連する根拠を探す",
     "根拠の図の切り出し": "根拠の位置から図を切り出す",
     "文書の先頭ページの読み込み": "文書の先頭ページを読み込む",
-    # Wiki の段（チャットの Wiki の経路 `wiki_retrieval`・Wiki 検索 `wiki_explorer`。#6247）。
+    # Wiki の段（回答の Wiki の経路 `wiki_retrieval`・Wiki 検索 `wiki_explorer`。#6247）。
     "Wiki: キーワードの検索": "Wiki: キーワードの検索",
     "Wiki: 目録の読み込み": "Wiki: 目録の読み込み",
     "Wiki: 質問のベクトル化": "Wiki: 質問のベクトル化",

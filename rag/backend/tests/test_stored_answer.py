@@ -8,9 +8,7 @@ from typing import Any
 
 import pytest
 
-from app.api.routes import chat as chat_route
 from app.api.routes import search as search_route
-from app.clients.oracle import StoredMessage
 from app.rag.stored_answer import (
     ANSWER_RECORD_WARN_CHARS,
     STORED_CITATION_METADATA_KEYS,
@@ -265,23 +263,6 @@ def test_saved_answer_detail_returns_stored_shape_for_older_records() -> None:
     assert [citation.model_dump(mode="json") for citation in detail.citations] == [case["stored"]]
 
 
-def test_restored_chat_message_returns_stored_shape() -> None:
-    case = _cases()[0]
-    message = StoredMessage(
-        id="m-1",
-        conversation_id="c-1",
-        role="ASSISTANT",
-        content="回答",
-        citations=[case["full"]],
-        status="COMPLETE",
-        created_at=datetime(2026, 10, 9, tzinfo=UTC),
-    )
-
-    restored = chat_route._to_chat_message(message)
-
-    assert [citation.model_dump(mode="json") for citation in restored.citations] == [case["stored"]]
-
-
 @pytest.mark.parametrize("enabled", [True, False])
 def test_stored_header_survives_json_round_trip_without_original_chunk(enabled: bool) -> None:
     metadata = {"context_header_enabled": enabled, "section_path": "分類 A > 機能 A > 説明"}
@@ -293,7 +274,7 @@ def test_stored_header_survives_json_round_trip_without_original_chunk(enabled: 
 
 
 @pytest.mark.parametrize("legacy", [False, True])
-def test_item_citation_ordinals_and_body_survive_saved_message_round_trip(legacy: bool) -> None:
+def test_item_citation_ordinals_and_body_survive_saved_round_trip(legacy: bool) -> None:
     body = "資料により確認できた事項\n\n・合成の説明 A。\n"
     if not legacy:
         body += "根拠：document-a.pdf p.1\n"
@@ -315,26 +296,12 @@ def test_item_citation_ordinals_and_body_survive_saved_message_round_trip(legacy
         for index in range(2)
     ]
     saved = json.loads(json.dumps(stored_citations(chunks)))
-    message = StoredMessage(
-        id="message-a",
-        conversation_id="conversation-a",
-        role="ASSISTANT",
-        content=body,
-        citations=saved,
-        status="COMPLETE",
-        created_at=datetime(2026, 10, 9, tzinfo=UTC),
-    )
-    restored = chat_route._to_chat_message(message)
-    assert restored.content == body
-    assert [chunk.metadata["answer_citation_lines"] for chunk in restored.citations] == (
+    restored = [RetrievedChunk.model_validate(item) for item in saved]
+    assert [chunk.metadata["answer_citation_lines"] for chunk in restored] == (
         [[1], [1]] if legacy else [[1], [2]]
     )
-    assert all(
-        chunk.metadata["answer_citation_candidate_lines"] == [3] for chunk in restored.citations
-    )
-    assert all(
-        chunk.metadata["answer_citation_provenance"] == "child" for chunk in restored.citations
-    )
+    assert all(chunk.metadata["answer_citation_candidate_lines"] == [3] for chunk in restored)
+    assert all(chunk.metadata["answer_citation_provenance"] == "child" for chunk in restored)
 
 
 def test_stored_evaluation_input_preserves_provided_scope_proof() -> None:

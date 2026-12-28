@@ -14,7 +14,7 @@ import { CitationSourceSheet } from "./CitationSourceSheet";
 import { ReferencePaths } from "./ReferencePaths";
 
 /**
- * 回答の根拠（チャット・RAG 検索・回答の記録・実行の詳細で共通。#2097）。「AI に渡した N 件 ／ 回答で引用 M 件 …」の
+ * 回答の根拠（RAG 検索・実行の詳細で共通。#2097）。「AI に渡した N 件 ／ 回答で引用 M 件 …」の
  * 折りたたみ（既定は閉じる）に、AI に渡した箇所の一覧を入れる。回答の本文の直後、回答の評価の前に置く。
  * 折りたたみ・見出し・カード・「根拠を表示」は Agent と同じ共通の `AnswerEvidence`（#2328・#2388。まとまりの
  * 表示・見方の切り替えは持たない。文書名と節はカードのチップにある）。

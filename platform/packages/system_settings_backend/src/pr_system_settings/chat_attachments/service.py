@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import posixpath
@@ -28,7 +29,7 @@ import threading
 import time
 import uuid
 import weakref
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from contextvars import copy_context
@@ -86,7 +87,6 @@ from .parsing import (
     read_image,
     visual_text,
 )
-from .reading import run_coroutine
 from .store import ChatAttachmentStore
 from .tools import ChatAttachmentToolset, ImageReading
 
@@ -155,6 +155,20 @@ def _too_many(max_files: int) -> ChatAttachmentError:
         f"1 つの会話に添付できるファイルは {max_files} 件までです。不要な添付を外してください。",
         code="CHAT_ATTACHMENT_TOO_MANY",
     )
+
+
+def run_coroutine[T](factory: Callable[[], Awaitable[T]]) -> T:
+    """同期の処理から coroutine を実行する（event loop の thread なら別の thread で）。"""
+
+    async def run() -> T:
+        return await factory()
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(run())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(copy_context().run, asyncio.run, run()).result()
 
 
 class ChatAttachmentService:

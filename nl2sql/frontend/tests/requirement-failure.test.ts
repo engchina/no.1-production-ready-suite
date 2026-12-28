@@ -1,5 +1,5 @@
 // 回答前の確認の LLM の失敗の「詳細」（#1715）。backend の `error_details` を共通の ApiErrorBanner の「詳細」に
-// 並べ、要約は backend の 1 行の理由にする（チャットと SQL 生成の画面で同じ ApiError・同じ部品）。
+// 並べ、要約は backend の 1 行の理由にする。
 import assert from "node:assert/strict";
 import test from "node:test";
 

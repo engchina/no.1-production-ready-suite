@@ -196,7 +196,6 @@ test("回答の評価は検索したときの検索・回答プロファイル�
         source_surface: "search",
         document_id: null,
         chunk_id: null,
-        message_id: null,
         rating: "helpful",
         reason: null,
         comment: null,
@@ -492,14 +491,7 @@ for (const viewport of [
 }
 
 
-test("RAG 検索は登録済み Q&A を照会・提示せず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const suggestCalls: string[] = [];
-  await page.route("**/api/search-answer-profiles/*/approved-faq/suggest", (route) => {
-    suggestCalls.push(route.request().url());
-    return route.fulfill(
-      envelope({ suggestions: [{ id: "faq-1", question: "合成の設定 A", answer: "合成の登録回答 A", score: 0.97 }] })
-    );
-  });
+test("RAG 検索は登録済み Q&A を使わず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const requests: Array<Record<string, unknown>> = [];
   await page.route("**/api/search/stream", (route) => {
     requests.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -516,8 +508,6 @@ test("RAG 検索は登録済み Q&A を照会・提示せず、そのまま資�
   expect(requests[0]).toMatchObject({ query: "合成の設定 A", generate_answer: true });
   expect(requests[0]).not.toHaveProperty("approved_faq_id");
   await expect(page.getByText("合成の回答 A", { exact: true })).toBeVisible();
-  await expect(page.getByText("質問に近い登録済み Q&A があります")).toHaveCount(0);
-  expect(suggestCalls).toEqual([]);
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("search-basic-no-faq.png"), fullPage: true });
 });
@@ -658,7 +648,7 @@ test("RAG 検索と履歴の工程の内容・階層・状態・時間が一致�
     run_id: "synthetic-parity", surface: "search", question: "合成の質問", status: "success", answer_generated: true,
     created_at: "2026-10-23T00:00:01.001Z", elapsed_ms: 1001, executed_by_me: true, executor_display_name: "利用者 A",
     feedback: [], citations: [], answer: "合成の回答です。", answer_available: true,
-    answer_diagnostics: null, conversation_owner_display_name: null, owned_by_me: null,
+    answer_diagnostics: null,
   })));
   // 実行の trace の API は RAG 検索の画面と同じ span を返す（#3226）。
   await mockTraceApi(page, { "synthetic-parity": progress_events });

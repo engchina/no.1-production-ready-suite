@@ -9,7 +9,6 @@ from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.models.llm import RerankTextRank
-from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from tests.record_fixtures import child
 
 
@@ -85,15 +84,6 @@ def test_similar_candidates_are_not_moved_back(monkeypatch: pytest.MonkeyPatch) 
     assert [r.id for r in ranked] == ["d1", "d2", "u"]
 
 
-def test_fixed_candidates_stay_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
-    records = _records(14)
-    records[3].metadata[ATTACHMENT_EVIDENCE_KEY] = True
-    scores = [round(0.95 - i * 0.03, 2) for i in range(14)]
-    ranked, _ = _run(monkeypatch, records, scores, _settings())
-    assert [r.id for r in ranked].index("c3") == 3
-    assert sorted(r.id for r in ranked) == sorted(r.id for r in records)
-
-
 def test_all_below_threshold_lowers_the_minimum_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """資料の候補が 1 件も下限に届かないとき、下限を 0.5 倍にして 1 回だけ判断し直す（#5443）。"""
     records = _records(3)
@@ -131,17 +121,6 @@ def test_partial_pass_keeps_only_candidates_at_or_above_the_minimum(monkeypatch:
     records = _records(3)
     ranked, _ = _run(monkeypatch, records, [0.5, 0.3, 0.1], _settings(rerank_min_relevance_score=0.3))
     assert [r.id for r in ranked] == ["c0", "c1"]
-
-
-def test_attachment_does_not_count_as_a_passing_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """添付は下限で外さないが、資料の候補が下限に届いたかの判断には数えない（#5443）。"""
-    records = _records(2)
-    records[0].metadata[ATTACHMENT_EVIDENCE_KEY] = True
-    stages: list[dict[str, object]] = []
-    ranked, _ = _run(monkeypatch, records, [0.05, 0.25], _settings(rerank_min_relevance_score=0.3), stages=stages)
-    assert sorted(r.id for r in ranked) == ["c0", "c1"]
-    trace = next(row for row in stages if row["stage"] == "rerank_threshold")
-    assert trace["relaxed"] is True
 
 
 def test_rerank_failure_keeps_search_order(monkeypatch: pytest.MonkeyPatch) -> None:

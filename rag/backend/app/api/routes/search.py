@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from time import perf_counter
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -100,13 +100,13 @@ from app.rag.support_guide_runtime import (
     with_draft,
     with_guide_rule,
 )
-from app.rag.support_guide_select import restore_guide, select_guide
+from app.rag.support_guide_select import select_guide
 from app.rag.trace_bodies import capture_trace_bodies, read_saved_trace_body
 from app.rag.trace_store import (
     AnswerTrace,
     TraceSnapshot,
     run_trace_snapshot,
-    run_trace_source,
+    saved_run_trace,
     trace_snapshot,
 )
 from app.schemas.classification import CLASSIFICATION_CATEGORY_KEYS
@@ -179,7 +179,7 @@ def _log_answer_failure(event: str, trace_id: str, exc: Exception, fallback: str
 def answer_model_choices(settings: Settings) -> list[dict[str, str]]:
     """回答に選べるモデル(既定のテキストモデル、既定の Vision モデルの順。#675)。
 
-    チャットの比較と RAG 検索の選択で共通に使う。``kind`` は ``text`` / ``vision`` /
+    ``kind`` は ``text`` / ``vision`` /
     ``text_vision``。Vision が未設定ならテキストの 1 件だけ。テキストと同じモデルなら 1 件に
     まとめ、``kind`` を ``text_vision`` にして画像対応モデルでもあることを画面に伝える
     (同じモデルを 2 件並べても比較にならない。#888)。
@@ -356,7 +356,7 @@ async def stream_search(
     )
 
 
-# 質問の文を使う最初の処理（入力の安全チェック・チャットの補完）。止めた質問は None（#5099）。
+# 質問の文を使う最初の処理（入力の安全チェック）。止めた質問は None（#5099）。
 QuestionGate = Callable[[SearchRequest, Settings], Awaitable[SearchRequest | None]]
 
 
@@ -366,8 +366,6 @@ async def _resolve_query_context(
     *,
     guide_context: Sequence[str] = (),
     interactive: bool = False,
-    guide_selection: Mapping[str, Any] | None = None,
-    guide_just_answered: bool = False,
     guide_preview: GuidePreview | None = None,
     question_gate: QuestionGate | None = None,
     flow: AnswerFlow = EXPANDED_FLOW,
@@ -375,7 +373,7 @@ async def _resolve_query_context(
     """検索の有効 request / Settings と適用済みの Search Answer Profile id を返す。
 
     入口の処理の順（#5099・#5100）: 基準日 → 検索・回答プロファイルの解決（質問の文を使わない）→
-    ``question_gate``（入力の安全チェック・チャットの補完など、質問の文を使う最初の処理）→ 業務
+    ``question_gate``（入力の安全チェックなど、質問の文を使う最初の処理）→ 業務
     ガイドの照合。``question_gate`` が None を返したら（止めた質問）、業務ガイドを照合せずに返す。
 
     解決順は Search Answer Profile > グローバル既定。
@@ -383,10 +381,8 @@ async def _resolve_query_context(
     KB はナレッジ構築設定だけを持つため、KB query legacy 値は検索 runtime へ反映しない。
     戻り値は (有効 request, 有効 Settings, 適用 KB id, 適用 Search Answer Profile id)。
 
-    業務ガイド（#1238）は ``guide_context``（チャットの前の発話）と質問で選ぶ。``interactive``
-    （チャット）は送信の前に確認の質問を出すので、残った確認は場合ごとに分けて答える。
-    ``guide_selection`` は、その確認の前に選んだガイド（#7229。モデルに選び直させない）。
-    ``guide_just_answered`` は、``conditions`` が直前の確認への答えか（前の質問の答えと分ける）。
+    業務ガイド（#1238）は ``guide_context``（品質評価の往復の、前の質問）と質問で選ぶ。
+    ``interactive``（MCP の ``skip_clarification``）なら、残った確認は場合ごとに分けて答える。
 
     ``guide_preview``（下書きで試す。#1288）は、そのガイドの公開の版の代わりに下書きを、この
     1 回の回答の照合にだけ使う（保存・公開の版は変えない）。回答の記録に印を残す。
@@ -444,9 +440,9 @@ async def _resolve_query_context(
         )
         profile_config = view.config
         if explicit_model:
-            # 利用者がモデルを明示した実行（RAG 検索のモデルの選択・チャットのモデル）。
+            # 利用者がモデルを明示した実行（RAG 検索のモデルの選択・MCP の model_id）。
             profile_config = profile_config.model_copy(update={"answer_model_id": explicit_model})
-        # 回答を作らない検索も、根拠を集める LLM（画面の選択など）はチャットと同じ
+        # 回答を作らない検索も、根拠を集める LLM（画面の選択など）は回答と同じ
         # 回答のモデルで呼ぶ（#3506。回答の有無でモデルを変えない）。ただし回答を作らない検索は、
         # 登録を外したモデルを選んだままのプロファイルでも止めず、既定のモデルで根拠を集める。
         settings, applied = resolve_search_answer_profile_settings(
@@ -483,7 +479,7 @@ async def _resolve_query_context(
                 or (flow != BASIC_FLOW and _narrowed_by_category(effective_request))
             ):
                 # 資料の再検索・再回答にも、元のプロファイルの用語と同義語を渡す。分類で絞った
-                # チャットの質問も、ファイルを選んだ質問と同じ扱いにする（D-7188・D-7271）。
+                # MCP の質問も、ファイルを選んだ質問と同じ扱いにする（D-7188・D-7271）。
                 settings = settings.model_copy(
                     update={
                         "rag_runtime_knowledge": runtime_knowledge or {},
@@ -528,23 +524,15 @@ async def _resolve_query_context(
                         "rag_guide_preview": guide_preview.marker(),
                     }
                 )
-            # チャットは、送信の前の確認で選んだガイドをそのまま使う（モデルを呼び直さない）。
-            selected = (
-                restore_guide(guides, guide_selection, request.conditions, interactive=interactive)
-                if guide_selection is not None
-                else None
-            )
-            if selected is None:
-                # 選択は回答の記録より前にモデルを呼ぶ。回答の記録の始めに残す（#5773）。
-                with defer_model_calls():
-                    selected = await select_guide(
-                        guides,
-                        "\n".join([*guide_context, request.query]),
-                        request.conditions,
-                        settings,
-                        interactive=interactive,
-                        just_answered=guide_just_answered,
-                    )
+            # 選択は回答の記録より前にモデルを呼ぶ。回答の記録の始めに残す（#5773）。
+            with defer_model_calls():
+                selected = await select_guide(
+                    guides,
+                    "\n".join([*guide_context, request.query]),
+                    request.conditions,
+                    settings,
+                    interactive=interactive,
+                )
             if guides_failed or selected.failed:
                 # 使えなかったことを回答の診断に残す（ガイドを使わずに答える。#1278）。
                 settings = settings.model_copy(
@@ -678,14 +666,6 @@ async def load_published_guides(
     return guides, False
 
 
-async def _published_guides(
-    oracle: OracleClient, search_answer_profile_id: str
-) -> list[tuple[str, int, SupportGuideContent]]:
-    """公開した業務ガイド（読めなければ空。確認の質問の候補・チャットの答えの引き直しに使う）。"""
-    guides, _ = await load_published_guides(oracle, search_answer_profile_id)
-    return guides
-
-
 def profile_scope_filters(view: SearchAnswerProfileDetail) -> dict[str, str] | None:
     """検索・回答プロファイルの参照 KB のうち利用者が使える KB の絞り込み（無ければ None）。"""
     knowledge_base_ids = view.config.normalized_knowledge_base_ids()
@@ -716,7 +696,7 @@ SEARCH_ANSWER_PROFILE_KNOWLEDGE_BASES_FORBIDDEN_MESSAGE = (
 # 見分けて、プロファイルを自動で選ぶ（app.mcp.tools._with_profile_selection）。
 SEARCH_ANSWER_PROFILE_NOT_FOUND_PREFIX = "指定した検索・回答プロファイルが見つかりません: "
 # 基本の RAG の経路（画面の RAG 検索。#5332）で登録済みQ&Aを選んだ要求の 422 の文。
-APPROVED_FAQ_BASIC_FLOW_MESSAGE = "選んだ Q&A の回答は、RAG チャットでだけ返せます。"
+APPROVED_FAQ_BASIC_FLOW_MESSAGE = "選んだ Q&A の回答は、RAG 検索では返せません。"
 REQUEST_KNOWLEDGE_BASES_FORBIDDEN_MESSAGE = (
     "指定したナレッジベースを利用する権限がありません。管理者に権限を依頼してください。"
 )
@@ -731,7 +711,7 @@ def permitted_knowledge_base_ids(knowledge_base_ids: Iterable[str]) -> list[str]
 
 
 def ensure_search_answer_profile_has_knowledge_bases(knowledge_base_ids: Sequence[str]) -> None:
-    """検索・回答プロファイルの参照 KB が 0 件なら検索・チャットをしない（409。#304）。
+    """検索・回答プロファイルの参照 KB が 0 件なら検索をしない（409。#304）。
 
     KB を絞らずに検索すると利用者が使える全 KB を検索してしまい、画面の説明（選択した業務
     ビューに紐づく KB を検索する）と合わない。理由を返し、画面はその場で表示する。
@@ -862,7 +842,6 @@ async def _run_search_with_timeout(
     run_recorder: RunRecorder | None = None,
     scope: AnswerScope | None = None,
     deadline: float | None = None,
-    attachment_conversation_id: str | None = None,
     history_used_personal_documents: bool = False,
     answer_style: str = "",
 ) -> SearchResponse:
@@ -877,7 +856,7 @@ async def _run_search_with_timeout(
     HTTP の要求に依らない実行の入口（画面の RAG 検索・MCP・業務ガイドの下書きの試答が呼ぶ）。
     ``flow`` は回答の経路（#5332。``AnswerFlow``）で、入口の解決と pipeline に同じ値を渡す。
     ``history_used_personal_documents`` は、質問に個人用の資料の内容が入り得るか（MCP。#7274）。
-    ``answer_style`` は本人の回答の書き方（MCP の rag_chat だけ。D-7349）。
+    ``answer_style`` は本人の回答の書き方（MCP の rag_chat だけ。D-7354）。
     ``interactive`` は業務ガイドの残った不明の条件を分岐で答えるか（既定は確認の質問を返す）。
     工程の開始を MCP の進み具合で知らせ、呼び出し元の取消は監査に残して送り直す。
     ``deadline`` は呼び出し元の通しの期限（event loop の時刻。MCP の rag_search・rag_chat は
@@ -913,7 +892,6 @@ async def _run_search_with_timeout(
                 answer_model_id=answer_model_id,
                 run_recorder=run_recorder,
                 scope=scope,
-                attachment_conversation_id=attachment_conversation_id,
                 answer_notice=current_answer_notice,
                 flow=flow,
                 history_used_personal_documents=history_used_personal_documents,
@@ -1105,7 +1083,7 @@ async def run_guide_preview(request: SearchRequest, preview: GuidePreview) -> Se
     通常の検索・回答と同じ pipeline で 1 回だけ答える（モデルの呼び出しは通常の回答と同じ）。
     公開の版・保存した下書きは変えず、回答の記録には ``guide_preview`` の印を残す。
     """
-    # 業務ガイドを試すので、RAG チャットと同じ経路（業務ガイドの照合と根拠の拡張あり。#5332）。
+    # 業務ガイドを試すので、MCP の rag_chat と同じ経路（業務ガイドの照合と根拠の拡張あり。#5332）。
     return await _run_search_with_timeout(request, flow=EXPANDED_FLOW, guide_preview=preview)
 
 
@@ -1323,7 +1301,7 @@ async def list_search_extraction_fields(
     )
 
 
-# チャットが会話の回答を引き当てるときに一度に渡せる trace_id の上限。
+# 一度に渡せる trace_id の上限。
 ANSWER_TRACE_ID_FILTER_MAX = 100
 
 
@@ -1338,7 +1316,7 @@ async def list_saved_answers(
     """保存された回答(回答の記録)を新しい順に返す(検索・回答プロファイルで絞り込み可。総件数つき。#304)。
 
     持ち主の回答だけを返す（SYSTEM_ADMIN と `rag.feedback.manage` は全件）。`trace_id` を
-    繰り返して渡すと、その回答だけにする（チャットが会話の回答の保存有無を引き当てる）。
+    繰り返して渡すと、その回答だけにする。
     """
     trace_ids = _normalize_trace_id_filter(trace_id)
     oracle = OracleClient()
@@ -1446,10 +1424,9 @@ async def get_search_run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
     で開いて読む。まだ無い（実行中・実行履歴に残さない根拠の検索だけの実行）ときは、表を実行の id
     で引く（system_admin 以外は自分が実行した span だけ。他人の実行は空）。
     """
-    oracle = OracleClient()
-    row = await RunHistoryStore(oracle).get_run(run_id)
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
     if row is not None:
-        return ApiResponse(data=await run_trace_snapshot(oracle, row))
+        return ApiResponse(data=await run_trace_snapshot(row))
     return ApiResponse(
         data=await trace_snapshot(None, target_id=run_id, terminal=None, lookup_operation_id=run_id)
     )
@@ -1461,16 +1438,14 @@ async def get_search_run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
 async def get_search_run_trace_body(
     run_id: str, span_id: str, slot: CallBodySlot, first_part: int = Query(default=0, ge=0)
 ) -> ApiResponse[BodyPage]:
-    oracle = OracleClient()
-    row = await RunHistoryStore(oracle).get_run(run_id)
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
     if row is None:
         raise HTTPException(status_code=404, detail="実行が見つかりません。")
-    saved, kind, record_id = await run_trace_source(oracle, row)
     page = await run_in_threadpool(
         read_saved_trace_body,
-        saved,
-        kind,
-        record_id,
+        saved_run_trace(row),
+        "history",
+        run_id,
         span_id=span_id,
         slot=slot,
         first_part=first_part,

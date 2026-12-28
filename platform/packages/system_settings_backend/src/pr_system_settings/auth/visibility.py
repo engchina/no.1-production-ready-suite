@@ -1,7 +1,7 @@
 """「AI 活用」の下の機能のデータの見え方（3 製品共通。#1889）。
 
 規則: **system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で
-扱う（RAG のチャット・RAG 検索・実行履歴、NL2SQL のチャット・SQL 生成・SQL 直接実行・SQL から質問・
+扱う（RAG 検索・実行履歴、SQL 生成・SQL 直接実行・SQL から質問・
 実行履歴、Agent のチャット・承認・実行履歴）。
 
 - system_admin は SYSTEM_ADMIN のロールを持つ利用者（構成管理者 `system_admin` と、local の

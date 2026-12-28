@@ -72,8 +72,8 @@ describe("workspace-state", () => {
   });
 
   it("型が合わない値・壊れた JSON は初期値に戻す", () => {
-    writeWorkspace("chat.faqChoice", 20);
-    expect(readWorkspace("chat.faqChoice", "20", isOneOf(["5", "10", "20"] as const))).toBe("20");
+    writeWorkspace("evaluation.answerMode", 20);
+    expect(readWorkspace("evaluation.answerMode", "chat", isOneOf(["chat", "search"] as const))).toBe("chat");
     storage.setItem(`${WORKSPACE_NAMESPACE}search.query`, "{broken");
     expect(readWorkspace("search.query", "fallback")).toBe("fallback");
     writeWorkspace("search.searchAnswerProfileId", ["bv-1", "bv-2"]);
@@ -105,11 +105,11 @@ describe("workspace-state", () => {
   it("別ユーザーに結び付けると以前の作業状態を消し、namespace 外は残す", () => {
     storage.setItem("other-app", "keep");
     bindWorkspaceOwner("user-a");
-    writeWorkspace("chat.composer", "下書き");
+    writeWorkspace("search.query", "下書き");
     bindWorkspaceOwner("user-a");
-    expect(readWorkspace("chat.composer", "")).toBe("下書き");
+    expect(readWorkspace("search.query", "")).toBe("下書き");
     bindWorkspaceOwner("user-b");
-    expect(readWorkspace("chat.composer", "")).toBe("");
+    expect(readWorkspace("search.query", "")).toBe("");
     expect(storage.getItem("other-app")).toBe("keep");
   });
 
@@ -138,12 +138,12 @@ describe("Issue 860 保存キーの移行", () => {
   });
   it("現在の選択を優先し、期限と利用者の境界を保持する", () => {
     bindWorkspaceOwner("user-a");
-    writeWorkspace("chat.searchAnswerProfileId", "new");
-    storage.setItem(`${WORKSPACE_NAMESPACE}chat.businessViewId`, JSON.stringify({ value: "old", savedAt: Date.now() }));
-    expect(readWorkspace("chat.searchAnswerProfileId", null, isNullableString)).toBe("new");
+    writeWorkspace("search.searchAnswerProfileId", "new");
+    storage.setItem(`${WORKSPACE_NAMESPACE}search.businessViewId`, JSON.stringify({ value: "old", savedAt: Date.now() }));
+    expect(readWorkspace("search.searchAnswerProfileId", null, isNullableString)).toBe("new");
+    bindWorkspaceOwner("user-b");
+    expect(readWorkspace("search.searchAnswerProfileId", null, isNullableString)).toBeNull();
     storage.setItem(`${WORKSPACE_NAMESPACE}search.businessViewId`, JSON.stringify({ value: "expired", savedAt: Date.now() - WORKSPACE_TTL_MS - 1 }));
     expect(readWorkspace("search.searchAnswerProfileId", null, isNullableString)).toBeNull();
-    bindWorkspaceOwner("user-b");
-    expect(readWorkspace("chat.searchAnswerProfileId", null, isNullableString)).toBeNull();
   });
 });

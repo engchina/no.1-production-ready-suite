@@ -127,6 +127,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         30,
         31,
         32,
+        33,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -712,7 +713,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32],
+            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -749,6 +750,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
         30,
         31,
         32,
+        33,
     ]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
@@ -1594,7 +1596,7 @@ class _UnapprovedManager(_WorkflowManager):
         note = {"name": "031_move_admin_audit_log", "description": "監査の行を移して消す"}
         return {
             **super()._status_on(connection),
-            "pending_versions": [] if self.ready else [31, 32],
+            "pending_versions": [] if self.ready else [31, 32, 33],
             "pending_destructive_migrations": [] if self.ready else [note],
         }
 
@@ -1608,18 +1610,21 @@ def test_initialize_stops_before_moving_the_audit_without_approval() -> None:
     assert error.value.status_code == 409
     assert manager.applied_migrations == []
     assert manager.initialize(allow_destructive=True)["status"] == "ready"
-    assert manager.applied_migrations == [31, 32]
+    assert manager.applied_migrations == [31, 32, 33]
 
 
 @pytest.mark.parametrize(
-    ("missing", "expected"), [(False, ["031_move_admin_audit_log"]), (True, [])]
+    ("missing", "expected"),
+    [(False, ["031_move_admin_audit_log", "033_remove_sql_chat_data"]), (True, [])],
 )
 def test_status_asks_for_approval_only_when_rows_can_be_lost(
     missing: bool, expected: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manager = SystemSchemaManager(ddl_lock_timeout_seconds=1)
     objects = {} if missing else dict.fromkeys(MANAGED_OBJECTS)
-    ledger = {} if missing else {m.version: m.checksum for m in MIGRATIONS if m.version != 31}
+    ledger = (
+        {} if missing else {m.version: m.checksum for m in MIGRATIONS if not m.destructive_note}
+    )
     monkeypatch.setattr(manager, "_load_objects", lambda _connection: objects)
     monkeypatch.setattr(manager, "_load_migrations", lambda *_args: ledger)
     monkeypatch.setattr(manager, "_missing_columns", lambda *_args: [])

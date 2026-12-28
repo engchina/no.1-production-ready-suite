@@ -185,13 +185,12 @@ async def test_detail_is_limited_to_the_owner_and_exists_check_is_not() -> None:
     )
 
 
-MESSAGE_OWNER_JOIN = "NVL(am.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')"
 RUN_OWNER_JOIN = "NVL(r.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE__')"
 
 
 @pytest.mark.anyio
-async def test_list_and_detail_join_only_the_senders_conversation_and_run() -> None:
-    """他人の trace を指定したフィードバックに、他人の会話・実行履歴を結び付けない（#457）。"""
+async def test_detail_joins_only_the_senders_run() -> None:
+    """他人の trace を指定したフィードバックに、他人の実行履歴を結び付けない（#457）。"""
     pool = FakeOraclePool(execute_results=[[], [{"total": 0}], [], [], []])
     with _scope(user_id_hash="admin-hash", feedback_all_users=True):
         oracle = _client(pool)
@@ -209,13 +208,10 @@ async def test_list_and_detail_join_only_the_senders_conversation_and_run() -> N
         await oracle.get_feedback_detail("feedback-1")
     list_call = pool.connection.calls[0]
     detail_call = pool.connection.calls[-1]
-    assert MESSAGE_OWNER_JOIN in list_call.statement
-    assert MESSAGE_OWNER_JOIN in detail_call.statement
     assert RUN_OWNER_JOIN in detail_call.statement
-    # 全件に順位を付けてから結合しない（フィードバックごとに 1 件だけを引く。#471）。
+    # 廃止した会話の表は読まない（#7354）。
     for statement in (list_call.statement, detail_call.statement):
-        assert "OUTER APPLY" in statement
-        assert "PARTITION BY m.trace_id" not in statement
+        assert "rag_messages" not in statement and "rag_conversations" not in statement
 
 
 @pytest.mark.anyio
@@ -239,45 +235,6 @@ async def test_detail_reads_execution_from_the_run_history() -> None:
     assert "rag_search_audit" not in statement
     assert detail is not None
     assert detail["execution"] == {"outcome": "success", "elapsed_ms": 842.5, "citation_count": 3}
-
-
-@pytest.mark.anyio
-async def test_chat_answer_owner_is_read_for_the_owner_check() -> None:
-    """チャットの回答の評価は会話の持ち主だけなので、見える会話の持ち主を返す（#3244）。"""
-    message_row: dict[str, object] = {
-        "message_id": "message-1",
-        "conversation_user_id_hash": "owner-hash",
-        "question_text": "質問",
-        "answer_text": "回答",
-        "citations_json": "[]",
-    }
-    pool = FakeOraclePool(
-        execute_results=[
-            [message_row],
-            [{"user_id_hash": "owner-hash"}],
-            [{"user_id_hash": None}],
-            [],
-        ]
-    )
-    token = set_audit_request_context(
-        AuditRequestContext(
-            request_id="feedback-owner-test", user_id_hash="admin-hash", all_users_visible=True
-        )
-    )
-    try:
-        oracle = _client(pool)
-        context = await oracle.get_feedback_message_context("message-1", "trace-1")
-        assert await oracle.get_chat_answer_owner_hash("trace-1") == "owner-hash"
-        # 持ち主の分からない古い会話は空（会話に無い trace の None と分ける）。
-        assert await oracle.get_chat_answer_owner_hash("trace-ownerless") == ""
-        assert await oracle.get_chat_answer_owner_hash("trace-missing") is None
-    finally:
-        reset_audit_request_context(token)
-    assert context is not None and context["conversation_user_id_hash"] == "owner-hash"
-    message_call, owner_call, _, _ = pool.connection.calls
-    assert "c.user_id_hash AS conversation_user_id_hash" in message_call.statement
-    assert "m.trace_id = :trace_id" in owner_call.statement
-    assert owner_call.parameters["trace_id"] == "trace-1"
 
 
 # ---------------------------------------------------------------------------

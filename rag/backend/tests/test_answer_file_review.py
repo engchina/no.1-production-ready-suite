@@ -9,7 +9,6 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routes import search
-from app.clients import oracle as oracle_client
 from app.config import Settings
 from app.mcp.tools import ChatInput, FileSelection, SearchInput, _chat_request, _search_request
 from app.rag import file_review
@@ -40,28 +39,6 @@ async def test_mcp_internal_tool_returns_the_configured_limit(
     assert output.selection_limit == 7
     tool = mcp_tools.build_rag_mcp_server(None).tools["rag_file_review_limits"]  # type: ignore[arg-type]
     assert tool.listed is False and tool.read_only
-
-
-@pytest.mark.anyio
-async def test_list_messages_statement_keeps_order_by_after_normalization(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """実行される文（改行を消した後）で ORDER BY と bind が行コメントに入らない（#5923）。"""
-    statements: list[str] = []
-
-    async def fetch_all(statement: str, binds: object = None) -> list[dict[str, object]]:
-        statements.append(oracle_client._normalize_sql(statement))
-        return []
-
-    client = oracle_client.OracleClient()
-    monkeypatch.setattr(client, "_fetch_all", fetch_all)
-    assert await client.list_messages("conversation-a", limit=5) == []
-    (statement,) = statements
-    assert "--" not in statement
-    assert statement.index(":conversation_id") < statement.index("ORDER BY m.created_at ASC")
-    assert statement.endswith("FETCH NEXT :limit ROWS ONLY")
-    # 送り直した質問の検索の範囲の印も読む（#6053）。
-    assert "m.file_scope_json" in statement
 
 
 def test_both_mcp_tools_share_retrieval_constraints() -> None:

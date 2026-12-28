@@ -48,7 +48,7 @@ QUESTION_SUFFIX_MAX_CHARS = 500
 ANSWER_INSTRUCTION_MAX_CHARS = 2000
 
 
-# プロファイルで上書きできる言語資源の節(#4784)。検索と回答の要求(検索・チャット・MCP)の間に
+# プロファイルで上書きできる言語資源の節(#4784)。検索と回答の要求(検索・MCP)の間に
 # 読まれる節だけ。取込の節は全体の言語資源だけで決める。
 PROFILE_LANGUAGE_PACK_SECTIONS = frozenset(
     (
@@ -100,8 +100,7 @@ class SearchAnswerProfileConfig(BaseModel):
     query: KnowledgeBaseQueryConfig = Field(default_factory=KnowledgeBaseQueryConfig)
 
     # 回答前の確認（#1839）の方針。confirm = 曖昧な質問を確認してから回答する（ルールごとの確認・
-    # 業務ガイドの条件の確認を出す）/ assume = 確認せずに前提を示して回答する
-    # （チャットに確認を出さない）。
+    # 業務ガイドの条件の確認を出す）/ assume = 確認せずに前提を示して回答する。
     # 1 つの質問で聞き返すのは 1 回だけ（#717）なので、確認の上限（往復）は持たない。
     clarification_policy: Literal["confirm", "assume"] = "confirm"
     # 言語資源の上書き（#2181。全体の言語資源に重ねる「節 → 項目 → 値」）。検索と回答で読む節

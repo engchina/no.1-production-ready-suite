@@ -1,12 +1,15 @@
 """検索・回答プロファイル単位の登録済みQ&A（質問と回答だけ。#5107）の API。"""
 
+import asyncio
 import io
-from typing import Any
+from typing import cast
 
 import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
+from rag_engine.knowledge.approved_faq import ApprovedFaqSuggestion
 
 from app.api.routes import search_answer_profile_knowledge as knowledge_route
+from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.main import app
 from app.rag import approved_faq_answer
@@ -33,6 +36,18 @@ class StubGenAi:
 
     async def embed(self, texts: list[str], *, input_type: str = "") -> list[list[float]]:
         return [[1.0 if "取り消" in text else 0.0, 1.0] + [0.0] * 1534 for text in texts]
+
+
+def _suggest(oracle: FakeKnowledgeOracle, query: str) -> list[ApprovedFaqSuggestion]:
+    """MCP の rag_chat が回答の前に使う候補の照合。"""
+    return asyncio.run(
+        approved_faq_answer.approved_faq_candidates(
+            cast(OracleClient, oracle),
+            "bv-1",
+            query,
+            get_settings(),
+        )
+    )
 
 
 def _excel(header: list[str], rows: list[tuple[str, ...]]) -> bytes:
@@ -63,21 +78,13 @@ def test_add_list_suggest_and_delete_approved_faq(fake_oracle: FakeKnowledgeOrac
     # 候補の下限と件数は全体設定の値（画面の説明に出す。設定欄は無い）。
     assert (listed["min_score"], listed["max_suggestions"]) == (0.92, 3)
 
-    suggested = client.post(f"{BASE}/suggest", json={"query": "受注を取り消すには？"})
-    assert suggested.json()["data"] == {
-        "suggestions": [
-            {
-                "id": faq_id,
-                "question": "受注を取り消すには？",
-                "answer": "受注一覧で取消を押します。",
-                "score": 1.0,
-            }
-        ],
-        "question_context_token": None,
-    }
+    (suggested,) = _suggest(fake_oracle, "受注を取り消すには？")
+    assert suggested.record.id == faq_id
+    assert suggested.record.question == "受注を取り消すには？"
+    assert suggested.record.approved_answer == "受注一覧で取消を押します。"
+    assert suggested.score == 1.0
     # 一致度が下限未満の FAQ は出さない。
-    unrelated = client.post(f"{BASE}/suggest", json={"query": "在庫の棚卸し手順"})
-    assert unrelated.json()["data"]["suggestions"] == []
+    assert _suggest(fake_oracle, "在庫の棚卸し手順") == []
 
     deleted = client.post(f"{BASE}/delete", json={"ids": [faq_id]})
     assert deleted.json()["data"]["deleted_count"] == 1
@@ -182,12 +189,10 @@ def test_suggestion_toggle_is_kept_across_faq_edits_and_stops_suggestions(
     # FAQ を追加・削除しても設定は消えない。
     client.post(BASE, json={"question": "受注を登録するには？", "answer": "登録を押します。"})
     assert client.get(BASE).json()["data"]["enabled"] is False
-    suggested = client.post(f"{BASE}/suggest", json={"query": "受注を取り消すには？"})
-    assert suggested.json()["data"]["suggestions"] == []
+    assert _suggest(fake_oracle, "受注を取り消すには？") == []
 
     client.put(f"{BASE}/settings", json={"enabled": True})
-    suggested = client.post(f"{BASE}/suggest", json={"query": "受注を取り消すには？"})
-    assert suggested.json()["data"]["suggestions"]
+    assert _suggest(fake_oracle, "受注を取り消すには？")
     # 「そのまま返す」の設定は無い。
     assert client.put(f"{BASE}/settings", json={"direct_answer_enabled": True}).status_code == 422
 
@@ -202,71 +207,15 @@ def test_suggestions_use_the_min_score_and_the_max_count_settings(
     client.post(BASE, json={"question": "合成の質問", "answer": "完全一致の回答"})
 
     monkeypatch.setattr(get_settings(), "rag_approved_faq_min_score", 0.9)
-    loose = client.post(f"{BASE}/suggest", json={"query": "合成の質問"}).json()["data"]
-    assert len(loose["suggestions"]) == 3
-    assert loose["suggestions"][0]["answer"] == "完全一致の回答"
+    loose = _suggest(fake_oracle, "合成の質問")
+    assert len(loose) == 3
+    assert loose[0].record.approved_answer == "完全一致の回答"
 
     monkeypatch.setattr(get_settings(), "rag_approved_faq_max_suggestions", 1)
-    one = client.post(f"{BASE}/suggest", json={"query": "合成の質問"}).json()["data"]
-    assert [item["answer"] for item in one["suggestions"]] == ["完全一致の回答"]
+    one = _suggest(fake_oracle, "合成の質問")
+    assert [item.record.approved_answer for item in one] == ["完全一致の回答"]
 
     monkeypatch.setattr(get_settings(), "rag_approved_faq_max_suggestions", 3)
     monkeypatch.setattr(get_settings(), "rag_approved_faq_min_score", 0.99)
-    strict = client.post(f"{BASE}/suggest", json={"query": "合成の質問 9"}).json()["data"]
-    assert strict["suggestions"] == []
-
-
-def test_suggest_is_judged_by_the_profile_permission_not_by_knowledge_bases(
-    fake_oracle: FakeKnowledgeOracle, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """候補はプロファイルの権限だけで判定し、参照 KB を使えなくても 403 にしない（#5107）。"""
-    from tests.security_support import enable_production_auth, login
-
-    client.post(BASE, json={"question": "合成の設定 A はどこですか？", "answer": "画面 A です。"})
-    auth = enable_production_auth(monkeypatch)
-    # プロファイル bv-1 は許可、参照 KB の kb-1 は不許可。
-    auth.user_with_permissions(
-        "no-kb", ["menu.search"], search_answer_profile_ids=["bv-1"], knowledge_base_ids=["kb-9"]
-    )
-    query = {"query": "合成の設定 A はどこですか？"}
-
-    allowed = client.post(f"{BASE}/suggest", json=query, headers=login(client, "no-kb"))
-
-    assert allowed.status_code == 200
-    assert [item["answer"] for item in allowed.json()["data"]["suggestions"]] == ["画面 A です。"]
-
-
-def test_chat_suggest_completes_the_question_first_and_returns_its_token(
-    fake_oracle: FakeKnowledgeOracle, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """チャットは安全チェック → 補完 → 照合の順で、補完の token を返す（#5107）。"""
-    from app.api.routes import chat as chat_route
-
-    calls: list[tuple[str, str | None]] = []
-
-    async def prepare(
-        _oracle: object,
-        conversation_id: str | None,
-        _profile: str,
-        query: str,
-        *_a: object,
-        **kwargs: Any,
-    ) -> tuple[str, str]:
-        calls.append((query, conversation_id))
-        assert kwargs["prechecked"].allowed is True
-        return "受注を取り消すには？", "token-1"
-
-    monkeypatch.setattr(chat_route, "prepare_chat_question", prepare)
-    body = {"query": "それを取り消すには？", "conversation_id": "conv-1"}
-
-    # FAQ が無いときは補完も照合もしない（確認の照会が補完する）。
-    empty = client.post(f"{BASE}/suggest", json=body).json()["data"]
-    assert empty == {"suggestions": [], "question_context_token": None}
-    assert calls == []
-
-    client.post(BASE, json={"question": "受注を取り消すには？", "answer": "取消を押します。"})
-    data = client.post(f"{BASE}/suggest", json=body).json()["data"]
-
-    assert calls == [("それを取り消すには？", "conv-1")]
-    assert data["question_context_token"] == "token-1"
-    assert [item["answer"] for item in data["suggestions"]] == ["取消を押します。"]
+    strict = _suggest(fake_oracle, "合成の質問 9")
+    assert strict == []

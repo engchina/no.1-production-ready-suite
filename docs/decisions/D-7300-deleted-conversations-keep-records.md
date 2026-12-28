@@ -5,12 +5,13 @@ decided: 2026-12-27
 issue: 7300
 guards:
   - platform/packages/ui/tests/chat-history-actions.test.tsx
-  - rag/backend/tests/test_deleted_conversations_oracle.py
   - nl2sql/backend/tests/test_nl2sql_db_admin_chat_history.py
   - nl2sql/backend/tests/test_nl2sql_db_admin_chat_history_oracle_live.py
 ---
 
 # D-7300 利用者が削除した会話は、どこからも見えなくし、記録は DB に残す
+
+> RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）と NL2SQL の DB 管理チャットで保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
 
 ## 決定
 
@@ -34,10 +35,10 @@ guards:
 
 ## AI への指示
 
-- 会話の表を読む SQL を足すときは、RAG は `_oracle_conversation_access_predicate_sql`、DB 管理チャットは `DbAdminChatStore` を通す。直接 join するときは `deleted_at IS NULL` を付ける。
-- 例外は、個人用の資料の判定（D-7274）、削除した会話の回答かの確認、安全チェックの伏せ字の CLI、保存期間の削除。
+- DB 管理チャットの会話の表を読む SQL を足すときは、`DbAdminChatStore` を通す。直接 join するときは `deleted_at IS NULL` を付ける。
 - 復元の画面・削除した会話の一覧を足す提案をしない。
 
 ## 守るテスト
 
-- 先頭の `guards`（RAG は、会話の ID を受け取る API を OpenAPI から集めて、すべて 404 になることを確かめる）
+- 先頭の `guards`
+- RAG と NL2SQL の前のチャットのテストは、#7354 で画面と API を消したので外した。

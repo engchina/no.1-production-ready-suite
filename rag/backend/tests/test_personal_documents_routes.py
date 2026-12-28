@@ -51,8 +51,6 @@ _OPENAPI_GROUP = pytest.mark.xdist_group("rag-openapi")
 
 # 本人の個人用の資料を使う API（system_admin でも、自分の分だけ）。
 USED = [
-    "POST /chat/conversations/{conversation_id}/excluded-documents/restore",
-    "POST /chat/conversations/{conversation_id}/messages/stream",
     "GET /mcp",
     "POST /mcp",
     "POST /personal-documents",
@@ -63,14 +61,6 @@ USED = [
 ]
 # 本人の個人用の資料を見る・消す API（system_admin は全員の分）。
 VIEWED = [
-    "GET /chat/conversations/{conversation_id}",
-    "GET /chat/conversations/{conversation_id}/export",
-    "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/export",
-    "POST /chat/conversations/{conversation_id}/branch",
-    "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace",
-    "GET /chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"
-    "/spans/{span_id}/{slot}/body",
-    "GET /chat/conversations/{conversation_id}/messages/{message_id}/stream",
     "GET /documents/{document_id}",
     "GET /documents/{document_id}/chunks/{chunk_id}",
     "GET /documents/{document_id}/content",
@@ -128,14 +118,6 @@ ONLY_PERSONAL = [
 ]
 # 個人用の資料が、本人にも system_admin にも出ない API（一覧・件数・分類・プロファイル・評価など）。
 HIDDEN = [
-    "GET /chat/conversations",
-    "POST /chat/conversations",
-    # 本人の会話の本文だけを探す。資料・根拠は読まない（#7301）。
-    "POST /chat/conversations/search",
-    "DELETE /chat/conversations/{conversation_id}",
-    "PATCH /chat/conversations/{conversation_id}",
-    "POST /chat/conversations/{conversation_id}/messages/{message_id}/cancel",
-    "GET /chat/models",
     "GET /document-categories",
     "POST /document-categories",
     "POST /document-categories/outside",
@@ -222,7 +204,6 @@ HIDDEN = [
     "GET /graph/profiles/{profile_id}/scope",
     "GET /graph/runs/{run_id}/evidence",
     "POST /graph/search",
-    "GET /history/runs",
     "GET /knowledge-bases",
     "POST /knowledge-bases",
     "GET /knowledge-bases/count",
@@ -281,9 +262,7 @@ HIDDEN = [
     "POST /search-answer-profiles/{search_answer_profile_id}/approved-faq/import/preview",
     "GET /search-answer-profiles/{search_answer_profile_id}/approved-faq/import/template",
     "PUT /search-answer-profiles/{search_answer_profile_id}/approved-faq/settings",
-    "POST /search-answer-profiles/{search_answer_profile_id}/approved-faq/suggest",
     "POST /search-answer-profiles/{search_answer_profile_id}/archive",
-    "POST /search-answer-profiles/{search_answer_profile_id}/clarifications/suggest",
     "GET /search-answer-profiles/{search_answer_profile_id}/runtime-knowledge",
     "POST /search-answer-profiles/{search_answer_profile_id}/runtime-knowledge/edit",
     "GET /search-answer-profiles/{search_answer_profile_id}/support-guides",
@@ -451,6 +430,8 @@ UNSCOPED_SQL = [
     "clients/graph_publication.py:_review_scope",
     "clients/graph_build_inputs.py:load_graph_inputs",
     "clients/graph_retention.py:_TABLES",
+    # 前のチャットの行を消す migration（内容を返さない）
+    "clients/chat_retired_schema.py:retire_chat_sql",
     # 分類の改名・削除（個人用の資料に分類は無い）
     "clients/document_category_store.py:delete",
     "clients/document_category_store.py:rename",
@@ -507,7 +488,7 @@ def scope_context(context: AuditRequestContext) -> Iterator[None]:
 
 # 資料・回答・ナレッジベースを読む API の区分。
 _READS_DOCUMENTS = re.compile(
-    r"^/(chat|document-categories|documents|evaluation|feedback|figures|graph|history"
+    r"^/(document-categories|documents|evaluation|feedback|figures|graph|history"
     r"|knowledge-bases|mcp|personal-documents|search|search-answer-profiles|source-previews"
     r"|wiki-search)(/|$)|^/security/access-targets"
 )

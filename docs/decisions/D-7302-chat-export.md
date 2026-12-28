@@ -6,13 +6,13 @@ issue: 7302
 guards:
   - platform/packages/system_settings_backend/tests/test_chat_export.py
   - platform/packages/ui/tests/chat-download-menu.test.tsx
-  - rag/backend/tests/test_chat_export.py
-  - nl2sql/backend/tests/test_chat_export.py
+  - nl2sql/backend/tests/test_nl2sql_db_admin_chat_history.py
   - agent/backend/tests/test_chat_export.py
-  - rag/backend/tests/test_deleted_conversations_oracle.py
 ---
 
 # D-7302 会話と回答は、本人が画面で見ている範囲だけを Word・Excel で保存する
+
+> RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）と NL2SQL の DB 管理チャットで保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
 
 ## 決定
 
@@ -44,4 +44,5 @@ guards:
 ## 守るテスト
 
 - 先頭の `guards`
-- 画面: `rag/frontend/e2e/chat-branches.spec.ts`・`nl2sql/frontend/tests/e2e/sql-chat-branches.spec.ts`・`nl2sql/frontend/tests/e2e/db-admin-chat.spec.ts`・`agent/frontend/e2e/chat-branches.spec.ts`
+- 画面: `nl2sql/frontend/tests/e2e/db-admin-chat.spec.ts`・`agent/frontend/e2e/chat-branches.spec.ts`
+- RAG と NL2SQL の前のチャットのテストは、#7354 で画面と API を消したので外した。

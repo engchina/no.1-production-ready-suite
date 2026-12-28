@@ -37,7 +37,7 @@ function levelsOf(filters: CategoryFilters, tree: readonly DocumentCategory[]) {
 }
 
 /**
- * 分類で絞る 3 つの複数選択（RAG 検索・チャット・Wiki 検索・Graph 検索で共通。#7271）。中分類は選んだ大分類の下、
+ * 分類で絞る 3 つの複数選択（RAG 検索・Wiki 検索・Graph 検索で共通。#7271）。中分類は選んだ大分類の下、
  * 小分類は選んだ中分類の下から選ぶ。上の段を外したら、その下の選択も外す。
  */
 export function CategoryFilterFields({ idPrefix, filters, onChange, disabled }: {
@@ -74,7 +74,7 @@ export function CategoryFilterFields({ idPrefix, filters, onChange, disabled }: 
   </>;
 }
 
-/** 分類の条件を開くボタンとシート（チャット・Wiki 検索・Graph 検索で共通）。選んだ分類はボタンに出す。 */
+/** 分類の条件を開くボタンとシート（Wiki 検索・Graph 検索で共通）。選んだ分類はボタンに出す。 */
 export function CategoryFilterButton({ idPrefix, filters, onChange, disabled }: {
   idPrefix: string; filters: CategoryFilters; onChange: (filters: CategoryFilters) => void; disabled?: boolean;
 }) {

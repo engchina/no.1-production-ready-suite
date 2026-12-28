@@ -8,7 +8,6 @@ from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_backend_core.observability.tracing import operation_trace
 from test_health import _FakeOracleDb, _FakeRuntimeOracleAdapter
 
-from app.features.nl2sql import chat_attachments
 from app.features.settings import router as settings_router
 from app.settings import Settings
 
@@ -55,21 +54,6 @@ async def test_connection_check_purpose_reaches_actual_client(
 
 def any_request(target: str) -> Any:
     return SimpleNamespace(target_type=target)
-
-
-async def test_attachment_image_read_has_document_purpose(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
-
-    async def generate(_self: Any, data: bytes, prompt: str, *, mime_type: str) -> str:
-        assert data == b"synthetic" and prompt == "合成の指示"
-        assert mime_type == "image/png"
-        assert model_purpose_attributes() == {"pr.gen_ai.purpose": "document.read"}
-        return "合成画像の説明"
-
-    monkeypatch.setattr(OciEnterpriseAiClient, "generate_from_image", generate)
-    text = await chat_attachments._read_image(b"synthetic", "image/png", "合成の指示")
-    assert text == "合成画像の説明"
-    assert model_purpose_attributes() == {}
 
 
 def test_requirement_purpose_reaches_selected_generate_function() -> None:

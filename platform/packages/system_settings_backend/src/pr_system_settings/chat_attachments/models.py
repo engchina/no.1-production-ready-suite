@@ -21,7 +21,7 @@ ChatAttachmentKind = Literal["pdf", "word", "powerpoint", "excel", "csv", "text"
 AttachmentParseStatus = Literal["pending", "parsing", "ready", "failed"]
 # 添付を読むときの結果（`AttachmentReadResult.status`）。missing = 期限切れ・削除。
 AttachmentReadStatus = Literal["ready", "parsing", "failed", "missing"]
-# 表として読める種類（`chat_attachment_read_rows` と NL2SQL の照合の対象）。
+# 表として読める種類（`chat_attachment_read_rows` の対象）。
 TABULAR_KINDS: frozenset[str] = frozenset({"excel", "csv"})
 
 # 1 つのセルの値。数値・真偽は保ち、日付・時刻は ISO 8601 の文字列にする。
@@ -384,12 +384,8 @@ class AttachmentNotice(BaseModel):
 NOTICE_UNAVAILABLE = "unavailable"
 # 読めなかった（壊れた・暗号化・時間切れなど）。
 NOTICE_UNREADABLE = "unreadable"
-# 質問に関係する箇所だけを使った。
-NOTICE_PARTIAL = "partial"
 # Word・PowerPoint の中の画像を読めなかった（PDF の頁は `pdf_page_without_text`）。
 NOTICE_IMAGE_NOT_READ = "image_not_read"
-# 途中で切れた表なので、集計に使わなかった。
-NOTICE_TABLE_NOT_USED = "table_not_used"
 # 安全チェックで問題が見つかった・検査を完了できなかったので、使わなかった。
 NOTICE_SAFETY_BLOCKED = "safety_blocked"
 NOTICE_SAFETY_UNAVAILABLE = "safety_unavailable"

@@ -39,6 +39,7 @@ from ..chat_attachments.store import ChatAttachmentStore, InMemoryChatAttachment
 from ..chat_sharing.records import ChatShareStore, InMemoryChatShareStore
 from ..env_file import write_env_values
 from ..question_templates.records import InMemoryQuestionTemplateStore, QuestionTemplateStore
+from ..run_history.records import InMemoryRunHistoryStore, RunHistoryStore
 from ..trace_recording import InMemoryTraceRecordingStore, TraceRecordingProvider
 from ..users_roles import PasswordPolicyError, generate_temporary_password, validate_password
 from .api_keys import (
@@ -277,13 +278,19 @@ class AuthService:
             if isinstance(store, OracleAuthStore)
             else InMemoryQuestionTemplateStore()
         )
+        # 実行履歴の一覧（3 製品で共有。#7353）。
+        self.run_history: RunHistoryStore = (
+            store.run_history_store()
+            if isinstance(store, OracleAuthStore)
+            else InMemoryRunHistoryStore()
+        )
         # 会話の共有（製品ごと。D-7303）。
         self.chat_shares: ChatShareStore = (
             store.chat_share_store(self.product_key)
             if isinstance(store, OracleAuthStore)
             else InMemoryChatShareStore()
         )
-        # 利用者ごとの回答の書き方（使うのは RAG のチャットだけ。#7304）。
+        # 利用者ごとの回答の書き方（使うのは RAG の回答だけ。#7304）。
         self.answer_style = AnswerStyleProvider(
             store.answer_style_store()
             if isinstance(store, OracleAuthStore)
