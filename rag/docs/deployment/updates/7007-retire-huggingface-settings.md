@@ -21,7 +21,7 @@ sudo -u ragsvc HOME=/var/lib/production-ready-rag .venv/bin/python -m app.rag.sy
 
 ## 確認
 
-運用設定に「HuggingFace」が無く、次がどちらも 0 になる（1 つ目はリポジトリの直下で実行する）。
+運用設定に「HuggingFace」が無く、次がどちらも 0 になる（1 つ目はリポジトリの直下で実行する。#7340 以降はファイルが無いので「No such file or directory」になる）。
 
 ```bash
 sudo grep -c '^HF_' rag/backend/service-runtime.env

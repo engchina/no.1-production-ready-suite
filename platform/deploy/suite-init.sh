@@ -30,7 +30,7 @@
 #
 # Compute の OS は Oracle Linux 9（#1611）。package は dnf（Nginx は AppStream の module）、firewall は firewalld、
 # SELinux は enforcing のまま、次の設定で動かす（configure_selinux）:
-#   - suite の repository を usr_t にする（systemd が venv の実行ファイルと EnvironmentFile を読めるように。
+#   - suite の repository を usr_t にする（systemd が venv の実行ファイルを読めるように。
 #     /u01 の既定の default_t は systemd も Nginx も読めない）。新しく作るファイルは親の usr_t を受け継ぐ。
 #   - 各製品の frontend の dist は httpd_sys_content_t、証明書の directory は cert_t（Nginx が読む）。
 #   - Nginx から 127.0.0.1 の backend への proxy は httpd_can_network_connect。80 / 443 以外の公開の port は http_port_t。
