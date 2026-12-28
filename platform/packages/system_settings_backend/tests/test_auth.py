@@ -658,9 +658,10 @@ def _authorize_app(
     service_token_paths: tuple[str, ...] = (),
     public_paths: tuple[str, ...] = (),
     open_operations: frozenset[tuple[str, str]] | None = None,
+    local_principal: Any = None,
 ) -> Any:
     settings = SimpleNamespace(
-        local_debug_enabled=False,
+        local_debug_enabled=local_principal is not None,
         app_auth_enabled=True,
         app_auth_session_cookie_name="s",
         app_auth_csrf_cookie_name="c",
@@ -678,7 +679,7 @@ def _authorize_app(
             permission_for_route=lambda method, path: permissions,
             public_paths=public_paths,
             authenticated_without_permission=(),
-            local_debug_principal=lambda: None,  # type: ignore[arg-type,return-value]
+            local_debug_principal=lambda: local_principal,
             enter_actor=lambda principal: nullcontext(),
             exit_actor=lambda token: None,
             unclassified_permission="__unclassified__",
@@ -703,7 +704,7 @@ def _authorize_app(
         scope = service_token_profile_scope(request)
         return {
             "user_uuid": request.state.principal.user_uuid,
-            "run_id": request.state.service_token_claims.get("run_id"),
+            "run_id": getattr(request.state, "service_token_claims", {}).get("run_id"),
             "profile_scope": sorted(scope) if scope is not None else None,
         }
 
@@ -940,6 +941,38 @@ def test_authorize_request_accepts_service_token_only_on_service_paths() -> None
     # サービス用の path でなければ token は使えない（Cookie が必要）。
     cookie_only = _authorize_app(service, permissions=None)
     assert cookie_only.post("/probe", headers=headers).status_code == 401
+
+
+def test_local_auth_reads_only_verified_service_token_claims() -> None:
+    """local の認証は、利用者を変えずに、確かめられた token の claims だけを読む（#7387）。"""
+    service, _ = _service()
+
+    def headers(secret: str = SERVICE_SECRET, audience: str = "rag") -> dict[str, str]:
+        token = issue_service_token(
+            secret,
+            subject="someone-else",
+            audience=audience,
+            issuer="agent",
+            claims={"run_id": "run-1"},
+            profile_ids=["p-1"],
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    local = SimpleNamespace(user_uuid="local-user")
+    client = _authorize_app(
+        service, permissions=None, service_token_paths=("/probe",), local_principal=local
+    )
+    without = {"user_uuid": "local-user", "run_id": None, "profile_scope": None}
+    assert client.post("/probe", headers=headers()).json() == {
+        "user_uuid": "local-user",
+        "run_id": "run-1",
+        "profile_scope": ["p-1"],
+    }
+    for value in ({}, headers(secret="y" * 40), headers(audience="nl2sql")):
+        assert client.post("/probe", headers=value).json() == without
+    # サービス用の path でなければ読まない。
+    screen = _authorize_app(service, permissions=None, local_principal=local)
+    assert screen.post("/probe", headers=headers()).json() == without
 
 
 def test_authorize_request_opens_only_listed_operations_on_public_paths() -> None:

@@ -143,8 +143,8 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
   利用量の判定には使わない。claim は `PLATFORM_SERVICE_TOKEN_SECRET` で署名した token にしか載らず、API キー
   （`prak_…`）の呼び出しは claim を持たないので、外部の MCP クライアントは品質評価と偽れない（偽れても変わるのは
   一覧の種類だけ）。3 製品で共有する一覧（`PLATFORM_RUN_HISTORY`。#7353）には、Agent の Run が呼んだ実行を書かない
-  （チャットの詳細の「処理の経過」に出す）。RAG は MCP・品質評価の実行を実行履歴に残さない。local の認証
-  （token を検証しない）は claim が無く、すべて「MCP」になる。例外は 1 つだけ: RAG の `rag_chat` は、本人の回答の書き方を
+  （チャットの詳細の「処理の経過」に出す）。RAG は MCP・品質評価の実行を実行履歴に残さない。local の認証は、
+  利用者をローカル利用者にしたまま、確かめられた token の claim だけを読む（#7387）。例外は 1 つだけ: RAG の `rag_chat` は、本人の回答の書き方を
   `run_source` = `user` の質問にだけ使う（D-7354。回答の文だけが変わり、見える範囲は変わらない）。
 - 個人用の資料のオフ（#7352）: 利用者がチャットで個人用の資料をオフにした質問では、Agent は RAG の token に任意の claim
   `personal_documents` = `off` を入れる（`PERSONAL_DOCUMENTS_CLAIM`）。RAG は要求の範囲から個人用の資料を外すので、どの RAG の

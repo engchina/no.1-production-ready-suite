@@ -106,7 +106,7 @@ Object Storage は `PLATFORM_OBJECT_STORAGE_REGION` / `PLATFORM_OBJECT_STORAGE_N
 
 `POST /api/mcp` は Agent（Production Control Plane）が RAG を利用者として呼ぶための MCP サーバーです（#232。共通部品は `pr_backend_core.mcp`、契約は `platform/docs/backend-standard.md`「製品間の連携」）。`initialize` / `ping` / `tools/list` / `tools/call` だけを扱い、GET は 405 です。
 
-- 認証: `Authorization: Bearer <サービストークン>`（`aud=rag`、`sub`=利用者の `user_uuid`、既定 60 秒）。署名鍵は共通 `.env` の `PLATFORM_SERVICE_TOKEN_SECRET`（32 文字以上。空なら 503）。Cookie と CSRF は使いません。token なし・不正・期限切れは 401、無効な利用者・初回パスワード変更待ちは 403。`PLATFORM_AUTH_MODE=local` では token を見ず、全権限のローカル利用者です。
+- 認証: `Authorization: Bearer <サービストークン>`（`aud=rag`、`sub`=利用者の `user_uuid`、既定 60 秒）。署名鍵は共通 `.env` の `PLATFORM_SERVICE_TOKEN_SECRET`（32 文字以上。空なら 503）。Cookie と CSRF は使いません。token なし・不正・期限切れは 401、無効な利用者・初回パスワード変更待ちは 403。`PLATFORM_AUTH_MODE=local` では token が無くても全権限のローカル利用者で通し、確かめられた token の範囲・指定（claims）だけを読みます（#7387）。
 - 利用者: token の `sub` の利用者の現在のロール・権限・対象範囲をそのまま使います（回答履歴・rate limit も同じ利用者）。token の `agent_id` / `run_id` は hash して監査 context の agent / thread に入れます（`X-RAG-Agent-ID` / `X-RAG-Thread-ID` header は使いません）。
 - manifest: `/mcp` は「認証済みなら通す」で登録し、権限はツールごとに判定します（`tools/list` は使えるツールだけを返し、権限のないツールの呼び出しは `MCP_TOOL_FORBIDDEN`）。
 

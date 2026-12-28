@@ -123,7 +123,7 @@ def check_config(settings: Settings) -> list[Check]:
                 "auth_mode",
                 BLOCKER,
                 "PLATFORM_ENVIRONMENT=local かつ PLATFORM_AUTH_MODE=local: RAG / NL2SQL の MCP は"
-                " サービストークンを検査せず、全権限のローカル利用者として動く。",
+                " サービストークンが無くても拒否せず、全権限のローカル利用者として動く。",
                 "PLATFORM_AUTH_MODE=authenticated にして 3 製品を再起動する。",
             )
         )

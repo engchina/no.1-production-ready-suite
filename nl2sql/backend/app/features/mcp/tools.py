@@ -597,7 +597,7 @@ def _job_origin(request: Request) -> JobOrigin:
     API キー（`request.state.api_key`。外部の MCP クライアント）はキーの名前、サービストークン
     （`request.state.service_token_claims`。Agent の Run）は claim の `run_source`（品質評価の Run
     なら `evaluation`）と `run_id`。署名した claim だけを読み、引数（利用者が書ける値）からは
-    決めない。local の認証（token を検証しない）はどちらも無いので `mcp` になる。
+    決めない。どちらも無い要求（local の認証で token なし）は `mcp` になる。
     """
     api_key = getattr(request.state, "api_key", None)
     claims = getattr(request.state, "service_token_claims", None)
