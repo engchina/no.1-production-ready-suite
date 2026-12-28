@@ -523,17 +523,6 @@ export interface ThreadSummary {
  */
 export type ThreadsData = Page<ThreadSummary> & { history_days?: number };
 
-/** 実行履歴の状態の絞り込み（`active` は実行中・待機中、`waiting` は承認待ち・確認待ち。#1955）。 */
-export type RunListStatus = "active" | "waiting" | RunState["status"];
-
-/** 実行履歴の種類（きっかけ。backend の `run_facts.run_source`）の絞り込み（#1955）。 */
-export type RunListKind = "user" | "automation" | "evaluation" | "mcp" | "replay";
-/** 種類の絞り込みで送る値。`not_evaluation` は品質評価の Run を除く（画面の既定。#1983）。 */
-export type RunListKindQuery = RunListKind | "not_evaluation";
-
-/** 実行履歴の実行者の絞り込み（すべて / 自分が実行 / 他の人が実行。backend の `RunExecutorFilter`。#1954）。 */
-export type RunExecutorFilter = "all" | "mine" | "others";
-
 export interface ThreadData {
   thread_id: string;
   agent_id: string;
@@ -814,7 +803,38 @@ export interface RunTraceData {
   read_truncated?: boolean;
 }
 
+export interface ToolAuditRecord {
+  step_id: string;
+  tool_name: string;
+  status: string;
+  approval_id?: string | null;
+  approval_status?: string | null;
+  policy_decision?: string | null;
+  permission_level?: string | null;
+  side_effects?: boolean | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  duration_ms?: number | null;
+  success?: boolean | null;
+  error?: string | null;
+  error_code?: string | null;
+  guardrail_warnings: string[];
+  trace_id?: string | null;
+  artifact_ids: string[];
+  audit_metadata: Record<string, unknown>;
+}
+
+export interface RunAuditData {
+  run_id: string;
+  goal: string;
+  status: string;
+  records: ToolAuditRecord[];
+}
+
 export const agentApi = {
+  getRun: (runId: string) => requestRun(`/api/runs/${encodeURIComponent(runId)}`),
+  getRunAudit: (runId: string) => request<RunAuditData>(`/api/runs/${encodeURIComponent(runId)}/audit`),
+  resumeRun: (runId: string) => requestRun(`/api/runs/${encodeURIComponent(runId)}/resume`, { method: "POST" }),
   /**
    * 会話の一覧。`draft` は業務 Agent の編集画面で下書きを試した会話（#2515。Agent 管理だけ）。`query` があれば、
    * 本人の会話をその語で探す（期間の外も。語は URL に書かず本文で送る。#7301）。

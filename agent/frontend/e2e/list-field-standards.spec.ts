@@ -201,8 +201,8 @@ test.describe("一覧の件数と表示件数（#1891）", () => {
     const pagination = page.getByTestId("run-history-pagination");
     await pagination.getByRole("combobox", { name: "表示件数" }).click();
     await page.getByRole("option", { name: "50 件" }).click();
-    await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("limit")).toBe("50");
-    await expect.poll(() => mockApi.lastRequest("GET", "/api/runs")?.searchParams.get("offset")).toBe("0");
+    await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("limit")).toBe("50");
+    await expect.poll(() => mockApi.lastRequest("GET", "/api/run-history")?.searchParams.get("offset")).toBe("0");
 
     await withListFilters(toolbar, (scope) => chooseSelectFieldOption(scope.getByTestId("run-list-toolbar-status"), "succeeded"));
     await expect(toolbar.locator("[data-list-count]")).toHaveText(/^\d+ 件（全 \d+ 件）$/);

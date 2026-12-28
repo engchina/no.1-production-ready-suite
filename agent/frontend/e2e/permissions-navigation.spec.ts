@@ -126,7 +126,8 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto("/runs");
       await expect(page.getByRole("button", { name: "実行を作成" })).toBeVisible();
-      await expect(page.getByTestId("run-row-actions-run-running")).toHaveCount(1);
+      await page.locator('a[data-run-id="run-running"]').click();
+      await expect(page.getByTestId("run-object-actions").getByRole("button", { name: /キャンセル|その他の操作/ })).toBeVisible();
       await expectNoPageHorizontalOverflow(page);
     });
 

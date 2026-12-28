@@ -125,7 +125,6 @@ describe("配信の base（Issue 1316）", () => {
         import("@/components/history/run-history-view"),
       ]);
       expect(runHistory.runDetailPath("run 1")).toBe("/history/run%201");
-      expect(runHistory.runDetailHref("run 1")).toBe(`${prefix}/history/run%201`);
       expect(editorRoute.editorItemHref("/search-answer-profiles", "tab=a", "sap-1")).toBe(
         `${prefix}/search-answer-profiles?tab=a&id=sap-1`
       );

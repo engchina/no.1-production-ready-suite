@@ -1,10 +1,15 @@
 // Run のイベントの購読（SSE。#215 / #814。旧 AgentRuntimePages.tsx から分けた。#818）。
 // push は SSE、取消・再開・承認などの操作は REST（#2260）。
 import { useCallback, useEffect, useState } from "react";
-import { type RunState } from "@/lib/api";
-import { securityApi } from "@/lib/security-api";
-import { useValuesChanged } from "@/lib/render-sync";
-import { runEventStreamUrl } from "./run-event-urls";
+
+import { useValuesChanged } from "../users-roles/shared";
+import { request, type RunState } from "./api";
+import { appPath } from "./base-path";
+
+/** SSE（EventSource）の URL。Agent の API の path に配信の基点を付ける。 */
+export function runEventStreamUrl(runId: string): string {
+  return appPath(`/api/runs/${encodeURIComponent(runId)}/events?follow=true`);
+}
 
 /** Run の詳細の操作（`ObjectActionBar`）。押した操作だけを loading にする（messaging.md §3.7）。 */
 export type RunCommandKind = "cancel" | "resume" | "approve" | "reject";
@@ -18,7 +23,7 @@ export interface RunEventSourceState {
 
 /** 接続できなかった理由がログインの失効かを確かめる（401 なら共通の認証イベントでログイン画面へ移る）。 */
 function verifySession(): void {
-  void securityApi.me().catch(() => undefined);
+  void request("/api/auth/me").catch(() => undefined);
 }
 
 const RUN_EVENT_TYPES = [

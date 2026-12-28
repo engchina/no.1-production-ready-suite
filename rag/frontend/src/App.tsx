@@ -12,7 +12,7 @@ import {
 
 import { AppShell, PageBody, PageHeader, RenderErrorBoundary } from "@production-ready/ui";
 import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
-import { EmbeddedChatPage } from "@production-ready/system-settings/agent-chat";
+import { EmbeddedChatPage, RunHistoryPage } from "@production-ready/system-settings/agent-chat";
 
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
 import { ragIdentityKey, useAuth } from "@/components/security/AuthProvider";
@@ -36,7 +36,7 @@ import { WikiSearchClient } from "@/components/wiki-search/WikiSearchClient";
 import { SearchClient } from "@/components/search/SearchClient";
 import { PersonalDocumentDetailPage } from "@/components/personal-documents/PersonalDocumentDetailPage";
 import { PersonalDocumentsClient } from "@/components/personal-documents/PersonalDocumentsClient";
-import { RunHistoryClient, RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
+import { RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
@@ -122,7 +122,7 @@ export function App() {
         <Route path={APP_ROUTES.personalDocuments} element={<PersonalDocumentsClient />} />
         <Route path={`${APP_ROUTES.personalDocuments}/:id`} element={<PersonalDocumentDetailRoute />} />
         {/* 実行履歴（チャット・RAG 検索の実行。#1890）。詳細は全幅（Agent の実行履歴と同じ型）。 */}
-        <Route path={APP_ROUTES.history} element={<RunHistoryClient />} />
+        <Route path={APP_ROUTES.history} element={<RunHistoryPage />} />
         <Route path={`${APP_ROUTES.history}/:runId`} element={<RunHistoryDetailRoute />} />
         <Route path={APP_ROUTES.evaluation} element={<EvaluationClient />} />
         <Route

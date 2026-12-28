@@ -76,17 +76,17 @@ for (const viewport of VIEWPORTS) {
       await expect(runningStatus).toHaveText("実行中");
       const waitingStatus = table.getByTestId("run-row-run-status-waiting").locator("[data-run-status]:visible");
       await expect(waitingStatus).toHaveAttribute("data-run-status", "waiting");
-      await expect(waitingStatus).toHaveText("承認待ち");
+      await expect(waitingStatus).toHaveText("承認・確認待ち");
       // 目標の下の補足は業務 Agent の ID ではなく名前。
       await expect(table.getByTestId("run-row-run-status-running")).toContainText("RAG チャット＋データアシスタント");
       await expectNoRawEnumBadges(page);
 
       const refresh = page.getByRole("button", { name: "最新情報を取得" });
       await expect(refresh).toBeVisible();
-      const before = mockApi.requests.filter((request) => request.method === "GET" && request.path === "/api/runs").length;
+      const before = mockApi.requests.filter((request) => request.method === "GET" && request.path === "/api/run-history").length;
       await refresh.click();
       await expect
-        .poll(() => mockApi.requests.filter((request) => request.method === "GET" && request.path === "/api/runs").length)
+        .poll(() => mockApi.requests.filter((request) => request.method === "GET" && request.path === "/api/run-history").length)
         .toBeGreaterThan(before);
       await page.screenshot({ path: testInfo.outputPath(`runs-status-${viewport.name}.png`), fullPage: true });
 

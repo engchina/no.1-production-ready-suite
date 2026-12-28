@@ -10,17 +10,15 @@ import {
   type RunStepDetailCode,
   type RunStepDetailField,
   type RunStepDetails,
-  type RunExecutorFilter as CommonRunExecutorFilter,
   type RunCancellation,
   type RunDetailLabelsInput,
   type RunHistoryLabelsInput,
   type RunStatus as CommonRunStatus,
-  type RunStatusFilter as CommonRunStatusFilter,
   type RunTimelineStep,
   operationTimestampMs,
 } from "@production-ready/ui";
 
-import type { RunExecutorFilter, RunListKind, RunListKindQuery, RunListStatus, RunState, RunStep, ToolCall } from "./api";
+import type { RunState, RunStep, ToolCall } from "./api";
 import { AGENT_CHAT_PROGRESS_STEPS } from "./chat-progress";
 import { dataScopeNotes } from "./data-scope";
 import { t } from "./messages";
@@ -57,53 +55,6 @@ export function commonRunStatus(status: RunState["status"]): CommonRunStatus {
  */
 export function runStatusLabel(status: RunState["status"]): string | undefined {
   return status === "waiting_approval" || status === "waiting_confirmation" ? runStatusView(status).label : undefined;
-}
-
-/** 一覧の状態の絞り込みに出す共通の状態（Agent が写せるものだけ。ブロックは無い）。 */
-export const AGENT_RUN_STATUS_OPTIONS: readonly CommonRunStatus[] = [
-  "queued",
-  "running",
-  "waiting",
-  "succeeded",
-  "failed",
-  "cancelled",
-];
-
-/** 共通の状態の絞り込み → backend の `status`（`waiting` は承認待ち・確認待ち）。 */
-export function backendRunStatus(filter: CommonRunStatusFilter): RunListStatus | undefined {
-  switch (filter) {
-    case "all":
-      return undefined;
-    case "succeeded":
-      return "completed";
-    case "blocked":
-      // Agent には「ブロック」が無い（選択肢にも出さない）。
-      return undefined;
-    default:
-      return filter;
-  }
-}
-
-/** 共通の実行者の絞り込み（self）→ backend の値（mine）。 */
-export function backendRunExecutor(filter: CommonRunExecutorFilter): Exclude<RunExecutorFilter, "all"> | undefined {
-  if (filter === "all") return undefined;
-  return filter === "self" ? "mine" : "others";
-}
-
-/** 種類（きっかけ）の絞り込みの値（一つずつ選ぶもの）。 */
-export const AGENT_RUN_KINDS: readonly RunListKind[] = ["user", "automation", "mcp", "replay", "evaluation"];
-
-/**
- * 種類の絞り込みの既定。品質評価の Run（評価のケースごとの Run）は利用者の実行に混ざると埋もれさせるので、
- * 既定では隠し、「すべて」か「品質評価」を選んだときに出す（#1983）。
- */
-export const DEFAULT_AGENT_RUN_KIND = "not_evaluation";
-
-export type AgentRunKindFilter = "all" | typeof DEFAULT_AGENT_RUN_KIND | RunListKind;
-
-/** 画面の種類の絞り込み → `GET /api/runs` の `kind`（「すべて」は送らない）。 */
-export function backendRunKind(filter: AgentRunKindFilter): RunListKindQuery | undefined {
-  return filter === "all" ? undefined : filter;
 }
 
 /** 一覧・詳細で使う共通の部品の文言（Agent の i18n）。 */

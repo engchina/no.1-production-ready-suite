@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { FileText, PlayCircle, RefreshCw } from "lucide-react";
@@ -35,71 +35,30 @@ import {
   operationTimestampMs,
   processFailureBannerItem,
 } from "@production-ready/ui";
-import {
-  agentApi,
-  type Artifact,
-  type RunAuditData,
-  type RunState,
-  type RunSummary as RunSummaryData,
-  type ToolAuditRecord,
-} from "@/lib/api";
-import { QueryState, listCountLabels, collapsedListLabels } from "@/components/ListViews";
-import { useAuth } from "@/components/security/AuthProvider";
-import {
-  agentRunDetailLabels,
-  ANSWER_KIND,
-  AnswerBody,
-  AnswerEvidenceBlock,
-  AnswerFeedback,
-  answerNoticeText,
-  answerOutcome,
-  answerStructureTitles,
-  approvalStatusView,
-  artifactKindView,
-  artifactTable,
-  commonRunStatus,
-  FILE_ARTIFACT_KIND,
-  FileArtifactItem,
-  formatNumber,
-  internalRecordArtifacts,
-  isCommandTool,
-  JsonPreview,
-  OutcomeBadge,
-  permissionView,
-  policyDecisionView,
-  processFailureLabels,
-  ResultTable,
-  runAnswerEvidence,
-  runCancellation,
-  runConversationHref,
-  runDurationMs,
-  runFailure,
-  runFileArtifacts,
-  runFinishedAt,
-  runOutcomeUnknownWrites,
-  runSourceLabelOf,
-  runStatusLabel,
-  runStatusView,
-  runTimelineSteps,
-  runToolResultTables,
-  type RunToolTable,
-  runToolTitles,
-  stepResultTable,
-  stepStatusView,
-  structureAnswer,
-  StructuredAnswer,
-  TaskSteps,
-  ToolCallArguments,
-  toolProgressTable,
-  userOutputArtifacts,
-  useRunTraceProgress,
-  withoutFrameHeading,
-} from "@production-ready/system-settings/agent-chat";
-import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
-import { t } from "@/lib/i18n";
-import { MENU_PERMISSIONS, type AgentCapabilities } from "@/lib/permissions";
-import { type RunEventSourceState } from "@/pages/runs/run-event-stream";
-import { MetricPill, formatDate } from "@/pages/shared/page-helpers";
+import { runAnswerEvidence } from "./answer-evidence";
+import { ANSWER_KIND, answerOutcome } from "./answer-review";
+import { answerStructureTitles, structureAnswer, withoutFrameHeading } from "./answer-structure";
+import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
+import { AnswerFeedback } from "./AnswerFeedback";
+import { OutcomeBadge } from "./AnswerReview";
+import { agentApi, type Artifact, type RunAuditData, type RunState, type ToolAuditRecord } from "./api";
+import { FileArtifactItem } from "./FileArtifacts";
+import { formatDateTime, formatNumber } from "./format";
+import { t } from "./messages";
+import { processFailureLabels, runFailure } from "./process-failure";
+import { QueryView } from "./QueryView";
+import { AnswerBody, ResultTable } from "./ResultTables";
+import { answerNoticeText, FILE_ARTIFACT_KIND, internalRecordArtifacts, runFileArtifacts, userOutputArtifacts } from "./run-artifacts";
+import { agentRunDetailLabels, commonRunStatus, runCancellation, runConversationHref, runDurationMs, runFinishedAt, runOutcomeUnknownWrites, runStatusLabel, runTimelineSteps, runToolTitles } from "./run-history";
+import { runSourceLabelOf } from "./run-source";
+import { artifactTable, runToolResultTables, type RunToolTable, stepResultTable } from "./run-tables";
+import { useRunTraceProgress } from "./run-trace-progress";
+import { isCommandTool, JsonPreview, ToolCallArguments } from "./shared";
+import { approvalStatusView, artifactKindView, permissionView, policyDecisionView, runStatusView, stepStatusView } from "./status-labels";
+import { TaskSteps } from "./TaskSteps";
+import { toolProgressTable } from "./ToolProgressTable";
+import { type AgentCapabilities, MENU_PERMISSIONS, useAuth } from "./viewer";
+import { type RunEventSourceState } from "./run-event-stream";
 
 /** Run の取消・再開の可否。一覧の行メニューと詳細の ObjectActionBar で同じ判定を使う。 */
 export function runCapabilities(run: RunState): {
@@ -119,10 +78,6 @@ export function runCapabilities(run: RunState): {
 
 const CANCELLABLE_RUN_STATUSES: readonly string[] = ["queued", "running", "waiting_approval", "waiting_confirmation"];
 
-/** 一覧の行（要約）での取消・再開の可否（`runCapabilities` と同じ判定。再開の待ちは backend が判定する。#1897）。 */
-export function runSummaryCapabilities(run: RunSummaryData): { canCancel: boolean; canResume: boolean } {
-  return { canCancel: CANCELLABLE_RUN_STATUSES.includes(run.status), canResume: run.resume_pending };
-}
 
 export function RunDetail({
   sseState,
@@ -130,6 +85,7 @@ export function RunDetail({
   agentName,
   actions,
   capabilities,
+  reviewExtra,
 }: {
   run: RunState;
   /** 業務 Agent の名前（一覧に無いときは ID）。 */
@@ -137,13 +93,14 @@ export function RunDetail({
   actions: EntityAction[];
   sseState: RunEventSourceState;
   capabilities: AgentCapabilities;
+  /** 管理者の評価の下に足す操作（Agent の画面の「評価ケースに追加」。#810）。 */
+  reviewExtra?: (run: RunState) => ReactNode;
 }) {
   // 監査ログは開いたときだけ読む（閲覧の権限のある利用者だけ。#1955 の前はタブを開いたときだけ）。
   const [auditOpen, setAuditOpen] = useState(false);
   const queryClient = useQueryClient();
   const structured = structuredFallback(run);
   const pendingApproval = run.approvals.find((approval) => approval.status === "pending");
-  const canAddCase = useCanEditEvaluationSets();
   const { user, hasPermission } = useAuth();
   const conversationHref = runConversationHref(run, {
     seesAllUsers: user?.is_system_admin === true,
@@ -425,10 +382,7 @@ export function RunDetail({
                   });
                 }}
               />
-              {/* 管理者の評価の下で、この Run の質問を評価ケースにする（品質評価の権限。評価の Run は除く。#810）。 */}
-              {canAddCase && !run.metadata?.evaluation_job_id ? (
-                <AddToEvaluationCase key={run.id} runId={run.id} testId="run-add-case" />
-              ) : null}
+              {reviewExtra?.(run)}
             </RunDetailSection>
           ) : null
         }
@@ -472,7 +426,7 @@ function ApprovalsSection({ run }: { run: RunState }) {
               <p className="break-all text-sm font-medium text-fg">{approval.tool_call.name}</p>
               {approval.decided_by && approval.decided_at ? (
                 <p className="mt-0.5 text-xs text-fg-muted">
-                  {t("run.approvalDecidedBy", { name: approval.decided_by, date: formatDate(approval.decided_at) })}
+                  {t("run.approvalDecidedBy", { name: approval.decided_by, date: formatDateTime(approval.decided_at) })}
                 </p>
               ) : null}
             </div>
@@ -485,7 +439,7 @@ function ApprovalsSection({ run }: { run: RunState }) {
           </li>
         ))}
       </ul>
-      <CollapsedListToggle state={approvals} controls={listId} labels={collapsedListLabels()} testId="run-approvals-toggle" />
+      <CollapsedListToggle state={approvals} controls={listId} testId="run-approvals-toggle" />
     </RunDetailSection>
   );
 }
@@ -537,28 +491,27 @@ function AuditPanel({ runId, records }: { runId: string; records: Artifact[] }) 
 
   return (
     <div className="min-w-0" data-testid="run-audit">
-      <QueryState
+      <QueryView
         query={audit}
         loadingLabel={t("loading.runAudit")}
         skeleton={<ListSkeleton rows={3} rowClassName="h-10" />}
       >
-        {audit.data ? (
+        {(data) => (
           <RunEventLog
-            items={auditLogItems(audit.data, records)}
+            items={auditLogItems(data, records)}
             labels={{
               title: t("run.audit"),
               filter: t("run.events.filter"),
-              all: t("common.all"),
+              all: t("run.filter.all"),
               first: t("run.events.first"),
               latest: t("run.events.latest"),
               empty: t("run.noAudit"),
-              count: listCountLabels(),
               detailsTruncated: t("run.events.truncated"),
             }}
             testId="run-audit-log"
           />
-        ) : null}
-      </QueryState>
+        )}
+      </QueryView>
     </div>
   );
 }
@@ -676,7 +629,7 @@ function ArtifactsSection({ runId, artifacts }: { runId: string; artifacts: Arti
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="break-all text-sm font-medium text-fg">{artifact.name}</p>
-              <p className="mt-0.5 text-xs text-fg-muted">{formatDate(artifact.created_at)}</p>
+              <p className="mt-0.5 text-xs text-fg-muted">{formatDateTime(artifact.created_at)}</p>
             </div>
             <StatusBadge {...artifactKindView(artifact.kind)} icon={false} />
           </div>
@@ -694,7 +647,7 @@ function ArtifactsSection({ runId, artifacts }: { runId: string; artifacts: Arti
         )
       )}
       </div>
-      <CollapsedListToggle state={collapsed} controls={listId} labels={collapsedListLabels()} testId="run-artifacts-toggle" />
+      <CollapsedListToggle state={collapsed} controls={listId} testId="run-artifacts-toggle" />
     </RunDetailSection>
   );
 }
@@ -800,6 +753,15 @@ function StructuredResultCard({ run, table }: { run: RunState; table: RunToolTab
         testId="run-structured-table"
       />
     </RunDetailSection>
+  );
+}
+
+function MetricPill({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border px-3 py-2">
+      <p className="text-xs text-fg-muted">{label}</p>
+      <p className="mt-1 text-sm font-medium text-fg">{value}</p>
+    </div>
   );
 }
 

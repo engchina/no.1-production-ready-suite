@@ -6,7 +6,7 @@ import {
   DATABASE_STATUS_QUERY_KEY,
   SYSTEM_TABLES_QUERY_KEY,
 } from "@production-ready/system-settings";
-import { DEFAULT_PAGE_SIZE, DEFAULT_RUN_PERIOD, retryDataLoad, runPeriodSince, type RunPeriod } from "@production-ready/ui";
+import { DEFAULT_PAGE_SIZE, retryDataLoad } from "@production-ready/ui";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -32,7 +32,6 @@ import {
   type DocumentSummary,
   type DocumentClassification,
   type AnswerPromptKey,
-  type RunHistoryListParams,
   type AnsweringSettingsUpdate,
   type DocumentKnowledgeBaseReplaceRequest,
   type DocumentSupersededByRequest,
@@ -1707,20 +1706,6 @@ export function useSavedAnswerTraceIds(searchAnswerProfileId: string | null, tra
 }
 
 /** 保存された回答 1 件。traceId が null の間は取得しない。 */
-/** 実行履歴の一覧（チャット・RAG 検索の実行。#1890）。サーバー側で絞り込み・ページングする。 */
-export function useRunHistory({
-  period = DEFAULT_RUN_PERIOD,
-  ...params
-}: Omit<RunHistoryListParams, "since"> & { period?: RunPeriod }) {
-  return useQuery({
-    queryKey: ["run-history", { ...params, period }],
-    // 期間の開始（`since`）は取得のたびにその時刻から求める（key に時刻を入れると描画のたびに取り直す。#1955）。
-    queryFn: () => api.listRuns({ ...params, since: runPeriodSince(period) ?? undefined }),
-    // 検索語・絞り込み・ページを変えている間は、前の一覧を出したまま取り直す（#535）。
-    placeholderData: keepPreviousData,
-  });
-}
-
 /** 実行履歴の詳細（回答・根拠・処理の経過・フィードバック）。 */
 export function useRunHistoryDetail(runId: string | null) {
   return useQuery({

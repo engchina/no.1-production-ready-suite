@@ -3,17 +3,9 @@
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import {
-  DEFAULT_RUN_PERIOD,
-  runPeriodSince,
-  RUN_EXECUTOR_FILTERS,
-  RUN_PERIODS,
-  runListUsage,
   runUsageView,
   type RunCancellation,
-  type RunExecutorFilter,
-  type RunPeriod,
   type RunStatus,
-  type RunStatusFilter,
   type RunUsageLabels,
   type RunUsageView,
 } from "@production-ready/ui";
@@ -23,104 +15,10 @@ import { APP_ROUTES } from "../../lib/routes";
 import { querySqlGenerationUrl } from "./queryPrefillState";
 import type { HistoryItem } from "./types";
 
-/**
- * NL2SQL が写せる共通の状態（完了 = 安全性の判定を通過、ブロック = 実行を止めた、停止 = 利用者が止めた。#3348）。
- * 失敗は記録しない。
- */
-export const HISTORY_RUN_STATUSES: readonly RunStatus[] = ["succeeded", "blocked", "cancelled"] as const;
-
 /** 行の種類（チャットの往復 / SQL 生成 / MCP / 品質評価。backend の `HistoryItem.kind`。#1986）。 */
 export type HistoryKind = "chat" | "query" | "mcp" | "evaluation";
 /** 一つずつ選ぶ種類の並び（Agent の「画面 → … → MCP → 品質評価」と同じく品質評価を最後に）。 */
 export const HISTORY_KINDS: readonly HistoryKind[] = ["chat", "query", "mcp", "evaluation"] as const;
-
-/**
- * 種類の絞り込みの既定。Agent の品質評価の Run が MCP で呼んだ実行（評価のケースごとの行）は利用者の実行を
- * 埋もれさせるので既定では隠し、「すべて」か「品質評価」を選んだときに出す（Agent の実行履歴と同じ。#1986）。
- */
-export const DEFAULT_HISTORY_KIND = "not_evaluation";
-
-/** 種類の絞り込み。`all` は「すべて」、既定は `not_evaluation`（品質評価以外）。 */
-export type HistoryKindFilter = "all" | typeof DEFAULT_HISTORY_KIND | HistoryKind;
-export const HISTORY_KIND_FILTERS: readonly HistoryKindFilter[] = [DEFAULT_HISTORY_KIND, "all", ...HISTORY_KINDS] as const;
-
-/** 一覧の絞り込み（作業状態に残す）。値の読み直しは `normalizeHistoryFilters` を通す。 */
-export interface HistoryFilters {
-  search: string;
-  status: RunStatusFilter;
-  kind: HistoryKindFilter;
-  period: RunPeriod;
-  executor: RunExecutorFilter;
-}
-
-export const DEFAULT_HISTORY_FILTERS: HistoryFilters = {
-  search: "",
-  status: "all",
-  kind: DEFAULT_HISTORY_KIND,
-  // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。明示に選んだ「すべて」は作業状態に残す。
-  period: DEFAULT_RUN_PERIOD,
-  executor: "all",
-};
-
-/**
- * 保存していた値が壊れていても（古い版の `mine` など）、既定（種類は「品質評価以外」、期間は過去 24 時間、ほかは
- * 「すべて」）として読む。
- */
-export function normalizeHistoryFilters(value: unknown): HistoryFilters {
-  const record = value && typeof value === "object" ? (value as Partial<Record<keyof HistoryFilters, unknown>>) : {};
-  const pick = <T extends string>(raw: unknown, allowed: readonly T[], fallback: T): T =>
-    typeof raw === "string" && (allowed as readonly string[]).includes(raw) ? (raw as T) : fallback;
-  return {
-    search: typeof record.search === "string" ? record.search : "",
-    status: pick<RunStatusFilter>(record.status, ["all", ...HISTORY_RUN_STATUSES], "all"),
-    kind: pick(record.kind, HISTORY_KIND_FILTERS, DEFAULT_HISTORY_KIND),
-    period: pick(record.period, RUN_PERIODS, DEFAULT_RUN_PERIOD),
-    executor: pick(record.executor, RUN_EXECUTOR_FILTERS, "all"),
-  };
-}
-
-/** 期間のほかの検索語・絞り込みのどれかが既定と違う。 */
-export function hasActiveNonPeriodHistoryFilters(filters: HistoryFilters) {
-  return (
-    Boolean(filters.search.trim()) ||
-    filters.status !== "all" ||
-    filters.kind !== DEFAULT_HISTORY_KIND ||
-    filters.executor !== "all"
-  );
-}
-
-/** 検索語か絞り込みのどれかが既定（期間は過去 24 時間）と違う（「条件をクリア」）。 */
-export function hasActiveHistoryFilters(filters: HistoryFilters) {
-  return hasActiveNonPeriodHistoryFilters(filters) || filters.period !== DEFAULT_RUN_PERIOD;
-}
-
-/** 一覧が全件より狭いか（件数の「N 件（全 M 件）」）。既定の過去 24 時間も期間で絞っているので数える（#3386）。 */
-export function isHistoryListNarrowed(filters: HistoryFilters) {
-  return hasActiveNonPeriodHistoryFilters(filters) || filters.period !== "all";
-}
-
-/** backend の「実行者」の値（`mine` / `others`。#1954）。 */
-const EXECUTOR_PARAM: Record<RunExecutorFilter, string | null> = { all: null, self: "mine", others: "others" };
-
-/**
- * `GET /api/nl2sql/history` の URL。1 ページは表示件数（既定 100 件）、新しい順（サーバーが全件で並べる）。
- * 期間は今の時刻から `since`（ISO 8601）に直して渡す（`runPeriodSince`）。
- */
-export function historyRequestUrl(
-  { offset, limit, filters }: { offset: number; limit: number; filters: HistoryFilters },
-  now: Date = new Date()
-) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  const search = filters.search.trim();
-  if (search) params.set("q", search);
-  if (filters.status !== "all") params.set("status", filters.status);
-  if (filters.kind !== "all") params.set("kind", filters.kind);
-  const since = runPeriodSince(filters.period, now);
-  if (since) params.set("since", since);
-  const executor = EXECUTOR_PARAM[filters.executor];
-  if (executor) params.set("executor", executor);
-  return `/api/nl2sql/history?${params.toString()}`;
-}
 
 /** 行の状態（共通の 7 つのうち NL2SQL が写せるもの）。 */
 export function historyRunStatus(item: HistoryItem): RunStatus {
@@ -129,13 +27,6 @@ export function historyRunStatus(item: HistoryItem): RunStatus {
   if (item.run_status === "needs_clarification") return "waiting";
   if (item.run_status === "unanswerable") return "failed";
   return item.safety_is_safe ? "succeeded" : "blocked";
-}
-
-/** 共通の文言と違う、NL2SQL に固有の状態の文言（確認待ち・回答不可。#6030）。無ければ共通の文言。 */
-export function historyRunStatusLabel(item: Pick<HistoryItem, "run_status">): string | undefined {
-  if (item.run_status === "needs_clarification") return t("history.status.needsClarification");
-  if (item.run_status === "unanswerable") return t("history.status.unanswerable");
-  return undefined;
 }
 
 /** 確認待ち・回答不可の行の詳細に出す、SQL を作らなかった理由（#6030）。ほかの行は null。 */
@@ -226,11 +117,6 @@ export function historyOwner(item: HistoryItem) {
   return { name, isSelf: ownerIsSelf };
 }
 
-/** 詳細の URL（`?id=<run_id>`。新しいタブでも開ける）。 */
-export function historyDetailPath(basePath: string, id: string) {
-  return `${basePath}?${new URLSearchParams({ id }).toString()}`;
-}
-
 /**
  * 実行の詳細の「会話を開く」の URL（3 製品で同じ規則。#2343）。チャットの往復（`kind` が chat）で会話の ID があり、
  * 会話を見られる人（system_admin か会話の持ち主）がチャットを開けるときだけ。SQL 生成・MCP・品質評価の実行は
@@ -288,9 +174,3 @@ export function historyUsageView(item: Pick<HistoryItem, "usage">): RunUsageView
   return runUsageView(item.usage, { labels: historyUsageLabels(), sourceLabel: historyUsageSourceLabel });
 }
 
-/** 一覧の「token」の列（合計と計測の状態。規則は詳細と同じ。#3543）。 */
-export function historyListUsage(
-  item: Pick<HistoryItem, "total_tokens" | "usage_measurement">
-): { tokens: number | null; note: string | null } {
-  return runListUsage(item.total_tokens, item.usage_measurement, historyUsageLabels());
-}
