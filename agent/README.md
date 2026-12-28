@@ -68,6 +68,7 @@ BACKEND_URL=http://127.0.0.1:8020 npm run dev
 
 frontend の Vite は `BACKEND_URL` を明示したときだけ `/api` を backend へ proxy します（既定の接続先は持ちません）。
 `BACKEND_URL` を渡さずに `npm run dev` すると hermetic モードになり、`/api` は proxy されず 404 を返します（起動時に警告を 1 行表示）。
+「個人用の資料も検索」の切り替えは RAG の API を読むため、`RAG_BACKEND_URL` も渡したときだけ出ます（#7352）。
 `scripts/start-all.sh` / `scripts/start-frontend.sh` は `BACKEND_URL` を明示して起動します。
 
 ローカル開発でログインを省くときは、共通 `.env` に `PLATFORM_ENVIRONMENT=local` と `PLATFORM_AUTH_MODE=local` を書きます（全権限のローカル利用者。

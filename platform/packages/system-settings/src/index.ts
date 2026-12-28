@@ -428,6 +428,11 @@ export {
   useForbiddenRedirect,
   type AuthForbiddenDetail,
 } from "./auth/events";
+export { handOverSql, takeHandedSql } from "./sql-handoff";
+// チャット（`./agent-chat`）と一緒に使う小さい部品（#7352）。チャットの画面を開かないページからも読むので、ここから出す。
+export { setChatHost } from "./agent-chat/base-path";
+export { prepareNewChat, useFileSelection, type FileSelection } from "./agent-chat/file-selection";
+export { bindWorkspaceOwner as bindChatWorkspaceOwner, clearWorkspaceState as clearChatWorkspace } from "./agent-chat/workspace-state";
 export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, csrfHeader, readCookie } from "./auth/csrf";
 export {
   AUTH_BROADCAST_CHANNEL,

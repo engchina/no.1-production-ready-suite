@@ -36,6 +36,8 @@ function collectEntries(): CopyEntry[] {
 }
 
 const ENTRIES = collectEntries();
+/** 設定の画面の文言（チャットは区画の見出しを持たない画面なので、保存のボタンの書き方だけは分ける。#7352）。 */
+const SETTINGS_ENTRIES = ENTRIES.filter((entry) => !entry.id.startsWith("AGENT_CHAT_MESSAGES:"));
 /** 欄・区画の説明の文（helper / help / hint）。 */
 const EXPLANATIONS = ENTRIES.filter((entry) => isExplanationKey(entry.key));
 
@@ -83,9 +85,9 @@ describe("共有の設定の画面の文言の書き方", () => {
 
   it("確定のボタンの文言に対象の名前を付けない（「〇〇を保存」としない）", () => {
     // 対象は区画の見出しが示す。同じ画面に保存が 2 つあるときは、読み上げ名に区画の見出しを付けて区別する。
-    expect(violations(ENTRIES, /を保存$/)).toEqual([]);
+    expect(violations(SETTINGS_ENTRIES, /を保存$/)).toEqual([]);
     // 保存のボタンの key（`save`・`….actions.save`・`….common.save`・`settings.model.save`）。処理中の文（`processing.save`）は除く。
-    const saveLabels = ENTRIES.filter((entry) => /(^|\.)save$/.test(entry.key) && !/processing\.save$/.test(entry.key));
+    const saveLabels = SETTINGS_ENTRIES.filter((entry) => /(^|\.)save$/.test(entry.key) && !/processing\.save$/.test(entry.key));
     expect(saveLabels.length).toBeGreaterThan(5);
     expect(saveLabels.filter((entry) => entry.value !== "保存").map((entry) => entry.id)).toEqual([]);
   });

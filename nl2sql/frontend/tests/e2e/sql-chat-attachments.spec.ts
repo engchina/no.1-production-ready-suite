@@ -115,7 +115,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
   test("表を添付し、生成方法を Enterprise AI にして照合の SQL を作る", async ({ page }) => {
     const state = await setup(page, { enabled: true });
     const sent = await mockSentChatAttachments(page, [attachmentRef], LIMITS);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     const engine = page.getByRole("combobox", { name: "生成方法", exact: true });
@@ -171,7 +171,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
         },
       });
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await chooseSelectFieldOption(
@@ -194,7 +194,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
 
   test("回答前の確認を停止すると、質問と添付を入力欄に戻し、同じ添付で送り直せる (#7241)", async ({ page }) => {
     const state = await setup(page, { enabled: true, createDelayMs: 4_000 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await chooseSelectFieldOption(
@@ -231,7 +231,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
           })
         : route.fallback(),
     );
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await chooseSelectFieldOption(
@@ -249,7 +249,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
 
   test("失敗の案内と添付の知らせを、1 つの枠にまとめる (#7123)", async ({ page }) => {
     await setup(page, { enabled: true, failed: true });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await chooseSelectFieldOption(
@@ -267,7 +267,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
 
   test("確認の途中で進むと要求を切断し、サーバーの添付の読み取りを止める (#7123)", async ({ page }) => {
     const state = await setup(page, { enabled: true, createDelayMs: 3_000 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
     await chooseSelectFieldOption(
@@ -299,7 +299,7 @@ test.describe("SQL チャットの添付", { tag: "@responsive" }, () => {
 
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {
     await setup(page, { enabled: false });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeVisible();
     await expect(page.getByTestId("chat-attachments-add")).toHaveCount(0);
   });

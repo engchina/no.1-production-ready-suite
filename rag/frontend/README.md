@@ -14,6 +14,7 @@ BACKEND_URL=http://localhost:8000 npm run dev   # http://localhost:3000
 `/api/*` は **`BACKEND_URL` を明示したときだけ** その URL へプロキシされる（既定の接続先は持たない）。
 `BACKEND_URL` を渡さずに `npm run dev` すると hermetic モードになり、`/api/*` は proxy されず 404 を返す
 （起動時に警告を 1 行表示する）。Vite の config は `.env.local` を読まないため、`BACKEND_URL` はシェルの環境変数で渡す。
+チャット（Agent の画面）を使うときは `AGENT_BACKEND_URL=http://localhost:8020` も渡す（#7352）。渡さない製品の API は 404 になる。
 `scripts/start-all.sh` / `scripts/start-frontend.sh` は `BACKEND_URL` を明示して起動する。
 サーバ状態は TanStack Query、UI 永続状態（例: サイドバー折りたたみ）は Zustand store で管理する。
 

@@ -6,6 +6,9 @@
 - 会話で外した資料は、明示的に戻すまで、その会話のどの実行でも使わない。
 - 送り直した実行は、その 1 回だけ「選んだ資料の中だけを探す」（only）か「選んだ資料を必ず根拠に
   渡す」（mix）を掛ける。
+- チャットの「選んだファイル」（Wiki 検索・Graph 検索と共有。D-7188・#7352）は、元の回答の無い
+  only。選んだ画面の検索・回答プロファイルも一緒に渡し、その実行の RAG はそのプロファイルだけを使う
+  （業務 Agent のデータの範囲を狭めるだけ。`data_scope.narrowed_to_profile`）。
 
 範囲はモデルに任せず、実行を作るときに Run の metadata へ写し（送った時点の範囲。承認の後の再開・
 再起動の後も同じ）、RAG の接続のツールの呼び出しすべてにコードで掛ける。RAG へは公開の契約
@@ -60,8 +63,10 @@ class RunFileScope(BaseModel):
     selected: list[ScopedDocument] = Field(default_factory=list, max_length=50)
     # 一覧に出ていて選ばなかった資料。会話で外している資料に足す（明示的に戻すまで使わない）。
     excluded: list[ScopedDocument] = Field(default_factory=list, max_length=10000)
-    # 資料を選んだ元の回答の実行（同じ会話の実行）。
-    source_run_id: str = Field(min_length=1, max_length=128)
+    # 資料を選んだ元の回答の実行（同じ会話の実行）。「選んだファイル」の質問は None（#7352）。
+    source_run_id: str | None = Field(default=None, min_length=1, max_length=128)
+    # ファイルを選んだ画面の検索・回答プロファイル（「選んだファイル」の質問だけ。#7352）。
+    search_answer_profile_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def check_selection(self) -> RunFileScope:
@@ -71,6 +76,11 @@ class RunFileScope(BaseModel):
             item.document_id for item in self.excluded
         }:
             raise ValueError("選んだ資料と外す資料が重なっています。")
+        if self.source_run_id is None:
+            if self.method != "only" or self.excluded:
+                raise ValueError("資料を選んだ回答を指定してください。")
+        elif self.search_answer_profile_id is not None:
+            raise ValueError("検索・回答プロファイルは、選んだファイルの質問だけに指定できます。")
         return self
 
 
@@ -85,6 +95,7 @@ class RunFileScopeRecord(BaseModel):
     # この送り直しで新しく外した資料の数（質問に付ける印に出す）。
     excluded_count: int = 0
     source_run_id: str | None = None
+    search_answer_profile_id: str | None = None
     # 送り直しの元の質問の、最初の実行（フィードバックの集計を質問ごとにまとめる）。
     root_run_id: str | None = None
 
@@ -98,6 +109,18 @@ def run_file_scope(metadata: Mapping[str, Any]) -> RunFileScopeRecord | None:
         return RunFileScopeRecord.model_validate(raw)
     except ValidationError:
         return None
+
+
+def selected_files(metadata: Mapping[str, Any]) -> RunFileScope | None:
+    """「選んだファイル」の質問の範囲（続きの Run・再実行に引き継ぐ形。#7352）。無ければ None。"""
+    record = run_file_scope(metadata)
+    if record is None or record.method != "only" or record.source_run_id is not None:
+        return None
+    return RunFileScope(
+        method="only",
+        selected=record.selected,
+        search_answer_profile_id=record.search_answer_profile_id,
+    )
 
 
 def excluded_documents_after(

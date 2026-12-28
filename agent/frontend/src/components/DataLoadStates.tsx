@@ -3,7 +3,7 @@ import { DataLoadFailureState, StaleDataNotice, type DataLoadFailureLabels } fro
 
 import { useAuth } from "@/components/security/AuthProvider";
 import { DATABASE_GATE_ROUTES, databaseGateMessages } from "@/components/system/DatabaseGate";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/agent-chat";
 import { t } from "@/lib/i18n";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";

@@ -1,4 +1,5 @@
 import react from "@vitejs/plugin-react";
+import { productApis } from "@production-ready/ui/vite/product-apis";
 import { thirdPartyLicenses } from "@production-ready/ui/vite/third-party-licenses";
 import { defineConfig, type Connect } from "vite";
 import { fileURLToPath, URL } from "node:url";
@@ -47,6 +48,8 @@ export default defineConfig(() => {
       react(),
       // 書体（@fontsource）の OFL の原文と bundle の npm の package のライセンスを dist/licenses/ に出す（#3392）。
       thirdPartyLicenses(),
+      // ほかの製品の API（チャットは Agent、個人用の資料は RAG。#7352）。
+      productApis("agent"),
       {
         name: "agent-playwright-hermetic-api",
         configureServer(server) {

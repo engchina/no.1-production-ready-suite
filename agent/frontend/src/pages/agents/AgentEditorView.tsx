@@ -66,13 +66,12 @@ import { AgentTemplatePicker } from "@/components/agents/AgentTemplatePicker";
 import { SkillUpdateDiffDisclosure } from "@/components/agents/SkillUpdateDiff";
 import { evaluationHref, useSkillUpdatePublish } from "@/components/agents/SkillUpdatesPanel";
 import { useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
-import { formatNumber } from "@/lib/format";
+import { AgentChat, formatNumber } from "@production-ready/system-settings/agent-chat";
 import { t } from "@/lib/i18n";
 import { useValuesChanged } from "@/lib/render-sync";
 import { sameDraft, useDirtySources, useEditorLeaveGuard } from "@/lib/leave-guard";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { AgentVersionBadges, AgentVersionsSection } from "@/pages/agents/AgentsPage";
-import { AgentChat } from "@/pages/ChatPage";
 import { focusField, formatDate } from "@/pages/shared/page-helpers";
 import { skillSourceLabel, skillSourceVariant } from "@/pages/skills/skill-labels";
 

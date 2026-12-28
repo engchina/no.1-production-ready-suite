@@ -20,7 +20,6 @@ export type WorkspaceField =
   // Graph 検索の入力（結果は残さない。#7155）
   | "graph.search"
   // 検索を絞るファイル（Graph 検索と Wiki 検索で共有。#7187）
-  | "fileScope.selection"
   // 検索を絞る分類（Graph 検索・Wiki 検索・チャットで共有。#7271）
   | "categoryScope.selection"
   | "search.query"

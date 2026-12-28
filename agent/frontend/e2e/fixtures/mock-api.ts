@@ -1610,6 +1610,8 @@ function decideConfirmation(state: MockApiState, run: Json, confirmationId: stri
 }
 
 function handle(state: MockApiState, method: string, path: string, query: URLSearchParams, body: Json) {
+  // チャットの「個人用の資料も検索」（#7352。資料が無いので出さない）。
+  if (method === "GET" && path === "/rag/api/personal-documents/usage") return { searchable_files: 0 };
   const segments = path.replace(/^\/api\/?/, "").split("/").map(decodeURIComponent);
   const [head, second, third] = segments;
   const at = (...parts: string[]) =>

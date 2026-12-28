@@ -245,7 +245,7 @@ export function historyConversationHref(
   // その往復の分岐を開く（#7236）。往復の ID が残っていない行は、最後に使った分岐。
   const jobId = item.job_id || item.chat_job_id;
   const query = { profile_id: item.profile_id, conversation_id: item.session_id, ...(jobId ? { job_id: jobId } : {}) };
-  return `${APP_ROUTES.chat}?${new URLSearchParams(query).toString()}`;
+  return `${APP_ROUTES.previousChat}?${new URLSearchParams(query).toString()}`;
 }
 
 /**

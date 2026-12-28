@@ -26,7 +26,7 @@ test("根拠の最初の読み込みは本文の領域の中に 1 行で出し�
     await new Promise<void>((resolve) => { release = resolve; });
     await route.fulfill({ json: { data: WINDOW, error_messages: [], warning_messages: [] } });
   });
-  await page.goto(`/chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
+  await page.goto(`/previous-chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
   await page.getByTestId("chat-answer-body").getByRole("button").filter({ hasText: name }).first().click();
   const content = page.getByTestId("evidence-reader-content");
   const loading = page.getByTestId("evidence-reader-loading");

@@ -55,31 +55,37 @@ import {
   type RunsPage as RunsPageData,
 } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
-import { agentPaginationLabels, listToolbarLabels, QueryState, usePersistedServerPaging } from "@/components/ListViews";
+import { listToolbarLabels, QueryState, usePersistedServerPaging } from "@/components/ListViews";
 import { ListSearchField, listCount, NoMatchState, useListSearch } from "@/components/ListFilters";
 import { t } from "@/lib/i18n";
 import { useEditorRoute } from "@/lib/editor-route";
 import { useCapabilities } from "@/lib/permissions";
-import { runSourceLabel } from "@/lib/run-source";
 import {
   AGENT_RUN_KINDS,
   AGENT_RUN_STATUS_OPTIONS,
-  DEFAULT_AGENT_RUN_KIND,
-  type AgentRunKindFilter,
+  agentPaginationLabels,
   agentRunHistoryLabels,
+  type AgentRunKindFilter,
   backendRunExecutor,
   backendRunKind,
   backendRunStatus,
   commonRunStatus,
+  DEFAULT_AGENT_RUN_KIND,
+  isCommandTool,
+  isNullableString,
+  isOneOf,
+  isOwnDecision,
+  isString,
+  runSourceLabel,
   runStatusLabel,
-} from "@/lib/run-history";
+  ToolCallArguments,
+  useWorkspaceState,
+} from "@production-ready/system-settings/agent-chat";
 import { useEditorLeaveGuard } from "@/lib/leave-guard";
-import { isNullableString, isOneOf, isString, useWorkspaceState } from "@/lib/workspace-state";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { RunDetail, runCapabilities, runSummaryCapabilities } from "@/pages/runs/RunDetail";
 import { type RunCommandKind, useRunEventSource } from "@/pages/runs/run-event-stream";
-import { ToolCallArguments, focusField, isCommandTool } from "@/pages/shared/page-helpers";
-import { isOwnDecision } from "@/pages/shared/approval-decision";
+import { focusField } from "@/pages/shared/page-helpers";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useViewSwitchFocus } from "@/pages/shared/view-switch-focus";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";

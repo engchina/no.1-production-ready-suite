@@ -1973,6 +1973,8 @@ export interface FeedbackSummary {
 }
 
 export interface FeedbackItem extends CurrentFeedbackItem {
+  /** Agent のチャットの回答への評価なら、RAG の回答の使い方（#7352）。 */
+  agent_answer?: "as_is" | "rewritten" | "combined" | null;
   search_answer_profile_name: string | null;
   conversation_id: string | null;
   conversation_title: string | null;

@@ -31,9 +31,8 @@ import {
   type EvaluationComparisonRow,
   type EvaluationJobItem,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, isString, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
 import { t, type I18nKey } from "@/lib/i18n";
-import { isString, useWorkspaceState } from "@/lib/workspace-state";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
 /** 比べる評価の候補の件数（最近の評価の API の上限）。 */

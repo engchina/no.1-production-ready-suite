@@ -45,57 +45,61 @@ import {
 } from "@/lib/api";
 import { QueryState, listCountLabels, collapsedListLabels } from "@/components/ListViews";
 import { useAuth } from "@/components/security/AuthProvider";
-import { TaskSteps } from "@/components/chat/TaskSteps";
-import { toolProgressTable } from "@/components/chat/ToolProgressTable";
-import { AnswerFeedback } from "@/components/chat/AnswerFeedback";
-import { OutcomeBadge } from "@/components/chat/AnswerReview";
-import { FileArtifactItem } from "@/components/chat/FileArtifacts";
-import { AnswerBody, ResultTable } from "@/components/chat/ResultTables";
-import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
-import { ANSWER_KIND, answerOutcome } from "@/lib/answer-review";
-import { formatNumber } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import { processFailureLabels, runFailure } from "@/lib/process-failure";
-import { MENU_PERMISSIONS, type AgentCapabilities } from "@/lib/permissions";
-import { runAnswerEvidence } from "@/lib/answer-evidence";
-import {
-  FILE_ARTIFACT_KIND,
-  answerNoticeText,
-  internalRecordArtifacts,
-  runFileArtifacts,
-  userOutputArtifacts,
-} from "@/lib/run-artifacts";
-import {
-  answerStructureTitles,
-  structureAnswer,
-  withoutFrameHeading,
-} from "@/lib/answer-structure";
-import { AnswerEvidenceBlock, StructuredAnswer } from "@/components/chat/AnswerEvidenceView";
 import {
   agentRunDetailLabels,
-  commonRunStatus,
-  runCancellation,
-  runDurationMs,
-  runConversationHref,
-  runFinishedAt,
-  runOutcomeUnknownWrites,
-  runStatusLabel,
-  runTimelineSteps,
-  runToolTitles,
-} from "@/lib/run-history";
-import { useRunTraceProgress } from "@/lib/run-trace-progress";
-import { runSourceLabelOf } from "@/lib/run-source";
-import { artifactTable, runToolResultTables, stepResultTable, type ToolResultTable } from "@/lib/run-tables";
-import {
+  ANSWER_KIND,
+  AnswerBody,
+  AnswerEvidenceBlock,
+  AnswerFeedback,
+  answerNoticeText,
+  answerOutcome,
+  answerStructureTitles,
   approvalStatusView,
   artifactKindView,
+  artifactTable,
+  commonRunStatus,
+  FILE_ARTIFACT_KIND,
+  FileArtifactItem,
+  formatNumber,
+  internalRecordArtifacts,
+  isCommandTool,
+  JsonPreview,
+  OutcomeBadge,
   permissionView,
   policyDecisionView,
+  processFailureLabels,
+  ResultTable,
+  runAnswerEvidence,
+  runCancellation,
+  runConversationHref,
+  runDurationMs,
+  runFailure,
+  runFileArtifacts,
+  runFinishedAt,
+  runOutcomeUnknownWrites,
+  runSourceLabelOf,
+  runStatusLabel,
   runStatusView,
+  runTimelineSteps,
+  runToolResultTables,
+  type RunToolTable,
+  runToolTitles,
+  stepResultTable,
   stepStatusView,
-} from "@/lib/status-labels";
+  structureAnswer,
+  StructuredAnswer,
+  TaskSteps,
+  ToolCallArguments,
+  toolProgressTable,
+  userOutputArtifacts,
+  useRunTraceProgress,
+  withoutFrameHeading,
+} from "@production-ready/system-settings/agent-chat";
+import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
+import { t } from "@/lib/i18n";
+import { MENU_PERMISSIONS, type AgentCapabilities } from "@/lib/permissions";
 import { type RunEventSourceState } from "@/pages/runs/run-event-stream";
-import { JsonPreview, MetricPill, ToolCallArguments, formatDate, isCommandTool } from "@/pages/shared/page-helpers";
+import { MetricPill, formatDate } from "@/pages/shared/page-helpers";
 
 /** Run の取消・再開の可否。一覧の行メニューと詳細の ObjectActionBar で同じ判定を使う。 */
 export function runCapabilities(run: RunState): {
@@ -772,7 +776,7 @@ function ToolOutput({
  * 「構造化データ」の節。表の形の成果物（NL2SQL のツールの結果など）が無い Run で、表の形のツールの結果の
  * 最後の 1 つを出す（成果物の表と同じものを二度出さない。#1158）。
  */
-function StructuredResultCard({ run, table }: { run: RunState; table: ToolResultTable }) {
+function StructuredResultCard({ run, table }: { run: RunState; table: RunToolTable }) {
   const output = run.steps.find((step) => step.id === table.stepId)?.tool_result?.output ?? {};
   const sql = table.sql;
   return (
@@ -799,7 +803,7 @@ function StructuredResultCard({ run, table }: { run: RunState; table: ToolResult
   );
 }
 
-function structuredFallback(run: RunState): ToolResultTable | null {
+function structuredFallback(run: RunState): RunToolTable | null {
   if (run.artifacts.some((artifact) => artifactTable(artifact))) return null;
   return runToolResultTables(run).at(-1) ?? null;
 }

@@ -1,4 +1,5 @@
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
+import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { chooseCategories, mockCategories, expandSidebarSections, openSidebarNav, LOCAL_CURRENT_USER, apiEnvelope, dbUser, expectNoPageOverflow, inspectorLayout, mockAuthUser, mockLocalAuth, selectSearchAnswerProfile, expectedControlHeight } from "./_helpers";
@@ -824,9 +825,7 @@ test("Wiki の権限だけでは Graph 検索を開けない", async ({ page }) 
 test("Graph で選んだファイルを新しいチャットに持ち込み、外せる（D-7188）", { tag: "@responsive" }, async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.sourceName = "合成資料.md";
-  await page.route("**/api/chat/conversations**", (route) => route.fulfill({
-    json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }),
-  }));
+  await mockAgentChat(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
@@ -836,10 +835,11 @@ test("Graph で選んだファイルを新しいチャットに持ち込み、�
   await page.getByRole("button", { name: "完了", exact: true }).click();
   await expect(page.locator("#file-scope")).toHaveText(/合成の手引き\.md/);
   await page.getByRole("button", { name: "チャットで質問する" }).click();
-  await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.locator("#chat-agent")).toContainText("資料への質問");
   const selected = page.getByTestId("chat-selected-files");
   await expect(selected.getByRole("listitem")).toHaveText(["合成の手引き.md"]);
-  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 / 50 件");
+  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 件");
   await expectNoPageOverflow(page);
   await selected.getByRole("button", { name: "合成の手引き.mdを外す" }).click();
   await expect(selected).toHaveCount(0);
@@ -848,21 +848,19 @@ test("Graph で選んだファイルを新しいチャットに持ち込み、�
 test("過去の質問の編集の途中でも、書きかけの質問と選んだファイルで新しいチャットを始める（#7236）", async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   scenario.sourceName = "合成資料.md";
-  await page.route("**/api/chat/conversations**", (route) => route.fulfill({
-    json: apiEnvelope({ items: [], total: 0, offset: 0, limit: 25 }),
-  }));
+  await mockAgentChat(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   await page.getByRole("button", { name: "全体を表示", exact: true }).click();
   // チャットで過去の質問を編集している途中で、この画面に来ている。
   await page.evaluate(() => {
     const save = (field: string, value: unknown) =>
-      sessionStorage.setItem(`production-ready-rag.workspace.v1:${field}`, JSON.stringify({ value, savedAt: Date.now() }));
-    save("chat.composer", "編集中の質問");
+      sessionStorage.setItem(`production-ready-agent.workspace.v1:${field}`, JSON.stringify({ value, expiresAt: Date.now() + 3_600_000 }));
+    save("chat.draft", "編集中の質問");
     save("chat.questionEdit", {
       conversationId: "conv-1", turnId: "q-1", parentId: null, attachments: [], previousDraft: "書きかけの質問",
       previousAttachments: [], previousModel: { conversationId: "", modelId: "", carried: false }, notes: [],
-      previousExtras: { profileId: "p-A", files: [], filters: {}, includePersonal: true },
+      previousExtras: { includePersonal: true },
     });
     save("chat.includePersonalDocuments", false);
   });
@@ -872,8 +870,8 @@ test("過去の質問の編集の途中でも、書きかけの質問と選ん�
   await page.getByRole("button", { name: "チャットで質問する" }).click();
   await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue("書きかけの質問");
   await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveText(["合成の手引き.md"]);
-  // 「個人用の資料も検索」も、編集していた質問のものから戻す（#7274）。
-  expect(await page.evaluate(() => sessionStorage.getItem("production-ready-rag.workspace.v1:chat.includePersonalDocuments"))).toContain('"value":true');
+  // 「個人用の資料も検索」も、編集の前（オン＝既定なので保存しない）に戻す（#7274）。
+  expect(await page.evaluate(() => sessionStorage.getItem("production-ready-agent.workspace.v1:chat.includePersonalDocuments"))).toBeNull();
 });
 
 test("経路が多いときは検索条件を残して一覧だけを送れる", async ({ page }) => {
@@ -1504,8 +1502,9 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   await expect(frames.getByRole("listitem")).toHaveCount(2);
 });
 
-test("検索した原文を近い順に並べ、質問とプロファイルだけをチャットへ渡す（#7171）", { tag: "@responsive" }, async ({ page }) => {
+test("検索した原文を近い順に並べ、質問だけをチャットへ渡す（#7171）", { tag: "@responsive" }, async ({ page }) => {
   const { calls } = await setupGraphSearch(page);
+  await mockAgentChat(page);
   await page.goto("/graph-search");
   await selectSearchAnswerProfile(page, "検索設定 A");
   // 検索対象・検索方法の選択は無い。
@@ -1519,7 +1518,8 @@ test("検索した原文を近い順に並べ、質問とプロファイルだ�
   await expectNoPageOverflow(page);
   expect(calls).toHaveLength(1);
   await page.getByRole("button", { name: "チャットで質問する", exact: true }).click();
-  await expect(page).toHaveURL(/chat[?]search_answer_profile_id=p-A/);
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.locator("#chat-agent")).toContainText("資料への質問");
   await expect(page.getByRole("textbox", { name: /質問/ }).first()).toHaveValue("研修計画の担当者は誰ですか");
   // ファイルを選んでいないので、通常の検索と Graph 検索の両方で答える。
   await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);

@@ -54,7 +54,7 @@ test("チャットの入力欄が入力の量に合わせて伸び縮みする (
       },
     }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
   await page
     .getByTestId("sql-chat-history")

@@ -62,7 +62,7 @@ async function setup(page: Page) {
 
 test("会話の履歴は 100 件ずつ前へ / 次へ・ページ番号の入力で送り、再読込でも同じページに戻る", async ({ page }, testInfo) => {
   const requests = await setup(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
   const history = page.getByTestId("sql-chat-history");
   const pager = page.getByTestId("sql-chat-history-pagination");

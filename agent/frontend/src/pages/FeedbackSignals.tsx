@@ -29,18 +29,22 @@ import {
   MetricTile,
 } from "@production-ready/ui";
 
-import { AnswerBody } from "@/components/chat/ResultTables";
+import {
+  agentPaginationLabels,
+  AnswerBody,
+  formatDateTime,
+  formatNumber,
+  runStatusView,
+} from "@production-ready/system-settings/agent-chat";
 import { AGENT_LIST_DETAIL_STORAGE_PREFIX } from "@/components/EntityLayout";
 import { listCount } from "@/components/ListFilters";
-import { agentPaginationLabels, listScrollLabel } from "@/components/ListViews";
+import { listScrollLabel } from "@/components/ListViews";
 import { ReportSourceNote } from "@/components/ReportSourceNote";
 import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
 import type { RunFeedback, SignalItem, SignalKind, SignalReport, SignalSummary } from "@/lib/api";
-import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { runStatusView } from "@/lib/status-labels";
 import { countDelta, formatRate, rateDelta } from "@/pages/feedbackMetrics";
 
 // 確かめるべき実行（暗黙のシグナル。#1822）。評価の付いていない実行も、回答の対応・ツール・承認・

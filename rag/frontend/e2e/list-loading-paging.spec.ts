@@ -99,7 +99,7 @@ test("検索・回答プロファイル一覧: 読み込み中は経過時間と
 test("チャットの会話一覧: 読み込み中は経過時間と行の Skeleton、サーバー側のページングで 2 ページ目へ移れる", { tag: "@responsive" }, async ({ page }) => {
   const { release, requests } = await mockConversations(page, 210);
 
-  await page.goto("/chat?search_answer_profile_id=bv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1");
   // 会話の履歴は既定で閉じている。lg 以上はパネル、lg 未満はシートで開く（#664）。
   const history = await openChatHistory(page);
   const loading = page.getByTestId("chat-conversations-loading");

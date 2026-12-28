@@ -8,11 +8,13 @@ guards:
   - rag/frontend/e2e/knowledge-base-graph.spec.ts
   - rag/frontend/e2e/graph-search.spec.ts
   - rag/frontend/e2e/chat.spec.ts
+  - rag/frontend/e2e/agent-chat.spec.ts
+  - platform/packages/system-settings/tests/agent-chat/file-selection.test.ts
 ---
 
 # D-7188 チャットは、Graph 検索・Wiki 検索と同じ「選んだファイル」の中だけを探して答える
 
-> チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだファイルは Agent のチャットへ渡す。
+> チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだファイルは Agent のチャットへ渡す（#7352）。選択は 3 製品で共有の作業状態 1 つ（`agent-chat/file-selection.ts`）で、Agent は選んだ検索・回答プロファイルが業務 Agent の範囲にあるときだけ受ける。
 
 [D-7177](./D-7177-wiki-graph-first.md) のうち、原文を選んでチャットへ渡す部分を置き換える。
 
@@ -47,4 +49,5 @@ guards:
 
 - `rag/backend/tests/test_chat_api.py`: 選んだファイルの外を探さないこと、見られないファイルを使わないこと、1 つも残らなければ保存しないこと、消した引数を受け取らないこと（D-7188）
 - `rag/frontend/e2e/knowledge-base-graph.spec.ts`・`graph-search.spec.ts`: 選んだファイルがチャットに移り、送った後も残り、プロファイルを変えると外れること（D-7188）
-- `rag/frontend/e2e/chat.spec.ts`: 「資料を選んで再検索」で選んだ資料を次の質問にも使うこと（D-7188）
+- `rag/frontend/e2e/agent-chat.spec.ts`: 共通のチャットで、選んだファイルの範囲が送った後も残り、外せること。過去の質問の編集で、その質問の範囲に戻ること（#7352）
+- `rag/frontend/e2e/chat.spec.ts`（前のチャット。#7354 で消す）: 「資料を選んで再検索」で選んだ資料を次の質問にも使うこと（D-7188）

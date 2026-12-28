@@ -78,7 +78,7 @@ async function setup(
 }
 
 const screens = [
-  { path: "/chat", prefix: "sql-chat" },
+  { path: "/previous-chat", prefix: "sql-chat" },
   { path: "/db-admin-chat", prefix: "db-admin-chat" },
 ] as const;
 
@@ -133,7 +133,7 @@ test.describe("会話の履歴の期間", { tag: "@responsive" }, () => {
     page,
   }) => {
     await setup(page, { empty: true });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByTestId("sql-chat-history-toggle").click();
     await expect(
       page.getByTestId("sql-chat-history").getByText("会話はまだありません"),

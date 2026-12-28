@@ -333,7 +333,7 @@ async function expectChatWorkspaceLayout(page: Page, mode: "desktop" | "mobile")
 async function openPersistedConversation(page: Page, width: number, messages: object[]) {
   await page.setViewportSize({ width, height: width <= 375 ? 812 : 1000 });
   await mockChat(page, "ready", messages);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "件・" }).click();
@@ -374,7 +374,7 @@ for (const viewport of [
       ], error_messages: [], warning_messages: [] },
     }));
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await expect(page.getByRole("heading", { name: "チャット" })).toBeVisible();
 
     // 検索・回答プロファイルを選ぶとチャットを始められる。
@@ -444,7 +444,7 @@ for (const viewport of [
       { ...assistantMessage, guardrail_warnings: ["根拠を確認してください。"] },
     ]);
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const history = await openChatHistory(page);
     await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();
@@ -477,7 +477,7 @@ for (const viewport of [
       ];
       await mockChat(page, "ready", [userMessage, { ...assistantMessage, citations }]);
 
-      await page.goto("/chat");
+      await page.goto("/previous-chat");
       await selectSearchAnswerProfile(page, "経理アシスタント");
       const history = await openChatHistory(page);
       await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();
@@ -524,7 +524,7 @@ for (const viewport of [
       streamBody,
       sentMessages: [userMessage, { ...assistantMessage, notice: NOTICE }],
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByRole("button", { name: "新しい会話" }).click();
     await page.getByRole("textbox").fill("経費の上限は？");
@@ -572,7 +572,7 @@ test("保存した会話の回答に注意書きを出し、失敗した回答�
       created_at: "2026-01-01T00:00:03Z",
     },
   ]);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("button", { name: /^経費の上限は？ 4件/ }).click();
@@ -591,7 +591,7 @@ test("本文に引用を対応付けられなかった回答は、開き直し�
       { ...assistantMessage, message_id: "a2", reply_to_message_id: "u2", created_at: "2026-01-01T00:00:03Z" },
     ],
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("button", { name: /^経費の上限は？ 4件/ }).click();
@@ -611,7 +611,7 @@ test("本文に引用を対応付けられなかった回答は、送った直�
     `event: done\ndata: ${JSON.stringify({ model_id: "m1", message_id: "a1" })}\n\n`,
   ].join("");
   await mockChat(page, "ready", [], { streamBody });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox").fill(userMessage.content);
@@ -626,7 +626,7 @@ test("送信開始後に永続化された質問を重複表示しない", async
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page, "ready", [], { streamBody: sseStart });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
 
@@ -1183,7 +1183,7 @@ test("検索・回答プロファイル未選択ではチャットを促す空�
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page);
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await expect(
     page.getByText("検索・回答プロファイルを選択するとチャットを始められます。")
   ).toBeVisible();
@@ -1197,7 +1197,7 @@ test("会話一覧の読み込み中状態をカード内に表示する", { tag
   await page.setViewportSize({ width: 375, height: 812 });
   const releaseConversationList = await mockChat(page, "loading");
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await expectChatWorkspaceLayout(page, "mobile");
   await openChatHistory(page);
@@ -1217,7 +1217,7 @@ test("会話一覧の読み込み失敗時に再試行可能なエラーを表�
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page, "error");
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await openChatHistory(page);
 
@@ -1238,7 +1238,7 @@ for (const viewport of [
   test(`会話名をキーボードで変更・取消できる (${viewport.name})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockChat(page, "ready", [userMessage, assistantMessage]);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
 
     const sessions = await openChatHistory(page);
@@ -1268,7 +1268,7 @@ for (const viewport of [
   test(`会話を確認ダイアログを通して削除できる (${viewport.name})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockChat(page, "ready", [userMessage, assistantMessage]);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
 
     const sessions = await openChatHistory(page);
@@ -1294,7 +1294,7 @@ for (const viewport of [
 test("会話名変更の失敗を入力欄直下へ表示する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page, "ready", [userMessage, assistantMessage], { renameFails: true });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
   const sessions = await openChatHistory(page);
@@ -1311,7 +1311,7 @@ test("会話名変更の失敗を入力欄直下へ表示する", async ({ page 
 
 test("会話を作れなかったら、「新しい会話」の行の直下に共有の ApiErrorBanner で会話の作成の文と詳細を出す（#6183・#6207）", { tag: "@responsive" }, async ({ page }) => {
   await mockChat(page, "ready", [], { createFails: true });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
   const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
@@ -1346,7 +1346,7 @@ test("未送信の会話があれば新しい会話を増やさず再利用す�
     }
   });
   await mockChat(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
   const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
@@ -1368,7 +1368,7 @@ test("長い日本語の会話名でも一覧が横へはみ出さない", async
   await mockChat(page, "ready", [userMessage, assistantMessage], {
     initialTitle: "経費精算と国内外出張に関する承認ルールおよび例外申請の確認".repeat(2),
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await openChatHistory(page);
   await expectNoPageOverflow(page);
@@ -1413,7 +1413,7 @@ for (const viewport of [
       ].join("");
       await mockChat(page, "ready", [], { streamBody });
 
-      await page.goto("/chat");
+      await page.goto("/previous-chat");
       await selectSearchAnswerProfile(page, "経理アシスタント");
       await page.getByRole("button", { name: "新しい会話" }).click();
       await page.getByRole("textbox").fill(userMessage.content);
@@ -1466,7 +1466,7 @@ for (const viewport of [
     ].join("");
     await mockChat(page, "ready", [], { streamBody });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByRole("button", { name: "新しい会話" }).click();
     await page.getByRole("textbox").fill(userMessage.content);
@@ -1550,7 +1550,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await mockChat(page, "ready", [userMessage, { ...assistantMessage, progress }]);
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const history = await openChatHistory(page);
     await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();
@@ -1665,7 +1665,7 @@ test("挨拶への応答は処理の経過に「検索せずに短く応じる�
     { ...assistantMessage, content: reply, citations: [], progress },
   ]);
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();
@@ -1755,7 +1755,7 @@ test("回答の根拠は Agent と同じ一覧（まとまりの表示・タブ�
   ].join("");
   await mockChat(page, "ready", [], { streamBody });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox").fill(userMessage.content);
@@ -1838,7 +1838,7 @@ test("表の行の根拠のチップは章節を 1 つにし、文脈ヘッダ�
   ].join("");
   await mockChat(page, "ready", [], { streamBody });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox").fill("列 A の値は？");
@@ -1904,7 +1904,7 @@ test("回答フローの回答ではチャットにも根拠パネルと会話�
   ].join("");
   await mockChat(page, "ready", [], { streamBody });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox").fill(userMessage.content);
@@ -2009,7 +2009,7 @@ test("IME の変換を確定する Enter では送信しない（#459）", async
     return new Promise<void>(() => undefined);
   });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
 
@@ -2038,7 +2038,7 @@ test("送信と停止は同じボタンで、生成中の Enter では停止し�
     return new Promise<void>(() => undefined);
   });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話" }).click();
 
@@ -2085,7 +2085,7 @@ test("送信と停止は同じボタンで、生成中の Enter では停止し�
 test("会話の履歴は既定で閉じ、開くとチャットの左に並び、開閉の状態が再読込で残る（#664）", { tag: "@responsive" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page, "ready", [userMessage, assistantMessage]);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
   await expectChatWorkspaceLayout(page, "desktop");
@@ -2122,7 +2122,7 @@ for (const change of ["disabled", "inert", "hidden", "display-none"] as const) {
   test(`会話の履歴のシートは、フォーカスを持つ要素が押せなくなっても（${change}）、フォーカスを保って Escape で閉じられる (#6078)`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await mockChat(page, "ready", [userMessage, assistantMessage]);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const toggle = page.getByTestId("chat-history-toggle");
     const sheet = page.getByRole("dialog", { name: "会話の履歴" });
@@ -2156,7 +2156,7 @@ test("375px では会話の履歴をシートで開き、Esc・外側・会話�
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await mockChat(page, "ready", [userMessage, assistantMessage]);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await expectChatWorkspaceLayout(page, "mobile");
 
@@ -2208,7 +2208,7 @@ test("375px では会話の履歴をシートで開き、Esc・外側・会話�
 test("会話を選ばずに送信すると会話を作って回答する（#664）", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockChat(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
 
   await expect(page.getByText("質問を入力して会話を始めます")).toBeVisible();
@@ -2273,7 +2273,7 @@ for (const viewport of [
       }
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill("経費の上限は？");
@@ -2410,7 +2410,7 @@ test("選んだ登録済み Q&A の回答は、案内と Q&A の段を出す（#
     }
   });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();
@@ -2490,7 +2490,7 @@ for (const viewport of [
     ].join("");
     await mockChat(page, "ready", [], { streamBody });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByRole("button", { name: "新しい会話" }).click();
     await page.getByRole("textbox").fill(userMessage.content);
@@ -2560,7 +2560,7 @@ for (const viewport of [
       }
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill("申請の期限は？");
@@ -2656,7 +2656,7 @@ for (const viewport of [
           },
         })
     );
-    await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+    await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
     const record = page.getByTestId("chat-clarification-record");
     await expect(record.getByRole("group", { name: "回答前に確認した内容" })).toBeVisible();
     await expect(record).toContainText("どの規程についてのご質問ですか？");
@@ -2735,7 +2735,7 @@ for (const viewport of [
       await route.fallback();
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const empty = page.getByText("質問を入力して会話を始めます");
     await expect(empty).toBeVisible();
@@ -2821,7 +2821,7 @@ for (const viewport of [
       await route.fallback();
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = chatComposer(page);
     await composer.fill("経費の上限は？");
@@ -2856,7 +2856,7 @@ for (const viewport of [
     await mockChat(page);
     await page.route("**/api/chat/conversations/*/messages/stream", () => new Promise<void>(() => undefined));
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = chatComposer(page);
     await composer.fill("経費の上限は？");
@@ -2897,7 +2897,7 @@ test("類似問の照会中に別の会話を選んでも、送信中のまま�
     route.fulfill({ json: { data: created, error_messages: [], warning_messages: [] } })
   );
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const composer = chatComposer(page);
   await composer.fill("交通費の上限は？");
@@ -3015,7 +3015,7 @@ for (const viewport of [
       ],
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = chatComposer(page);
     await composer.fill("経費の上限は？");
@@ -3053,7 +3053,7 @@ for (const viewport of [
       ],
     });
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const composer = chatComposer(page);
     await composer.fill("経費の上限は？");
@@ -3120,7 +3120,7 @@ test("業務ガイドの自由入力条件だけを確認して回答へ進め�
   page.on("request", (request) => {
     if (request.url().endsWith("/messages/stream")) bodies.push(request.postDataJSON() as Record<string, unknown>);
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("資料の項目を確認したい");
   await page.getByRole("button", { name: "送信" }).click();
@@ -3200,7 +3200,7 @@ for (const compare of [false, true]) {
         answer_diagnostics: { outcome: "answered", confidence: "high", reasoning_summary: "合成の診断です。".repeat(100) } },
       error_messages: [], warning_messages: [],
     } }));
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     const history = await openChatHistory(page);
     await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "件・" }).click();
@@ -3275,7 +3275,7 @@ test("処理の経過は回答の trace の span の木で、2 つ目の「ト�
     `event: done\ndata: ${JSON.stringify({ model_id: "m1", message_id: "a1" })}\n\n`,
   ].join("");
   await mockChat(page, "ready", [], { streamBody });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, searchAnswerProfile.name);
   await page.getByRole("textbox").fill("合成データを確認");
   await page.getByRole("button", { name: "送信" }).click();
@@ -3308,7 +3308,7 @@ test("保存した回答を開き直しても処理の経過は span の木 1 �
       answer_diagnostics: { outcome: "answered", confidence: "high", trace_summary: { schema_version: 1, spans: [] } } },
     error_messages: [], warning_messages: [],
   } }));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "件・" }).click();
@@ -3331,7 +3331,7 @@ test("span の無い古い形式の処理の経過は、空白にせず古い形
     ],
   };
   await mockChat(page, "ready", [userMessage, reply]);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "件・" }).click();
@@ -3422,7 +3422,7 @@ for (const viewport of [
       streamBody,
       sentMessages: [userMessage, imageReply],
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
 
     // 会話を開き直したとき: 画像を添付した回答は「画像も参照」、添付しなかった回答は列のモデルだけ。
@@ -3458,7 +3458,7 @@ test("同頁の説明ごとに出典を開き、複数の確定箇所と保存�
     `event: done\ndata: ${JSON.stringify({ model_id: "m1", message_id: "a1" })}\n\n`,
   ].join("");
   await mockChat(page, "ready", [], { streamBody, sentMessages: [question, reply] });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, searchAnswerProfile.name);
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox", { name: "質問", exact: true }).fill(question.content);
@@ -3505,7 +3505,7 @@ for (const withConfirmation of [false, true]) {
       }
       await route.fallback();
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByRole("textbox", { name: "質問", exact: true }).fill("利用条件を教えてください。");
     await page.getByRole("button", { name: "送信", exact: true }).click();
@@ -3533,7 +3533,7 @@ test("初回の会話作成に失敗しても質問を残し、再送信で会�
     }
     await route.fallback();
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("利用条件を教えてください。");
   await page.getByRole("button", { name: "送信", exact: true }).click();
@@ -3562,7 +3562,7 @@ for (const outcome of ["success", "failure"] as const) {
     page.on("request", (request) => {
       if (request.url().endsWith("/messages/stream")) deliveries.push(new URL(request.url()).pathname);
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByRole("button", { name: "新しい会話", exact: true }).click();
     await expect.poll(() => createCalls).toBe(1);
@@ -3611,7 +3611,7 @@ test("新しい会話の作成中に選んだ履歴を遅い作成応答で上�
   await page.route("**/api/chat/conversations/conv-2*", (route) => route.fulfill({
     json: { data: { ...conversationDetail([]), id: "conv-2" }, error_messages: [], warning_messages: [] },
   }));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   await page.getByRole("button", { name: "新しい会話", exact: true }).click();
   await expect.poll(() => creating).toBe(true);
@@ -3641,7 +3641,7 @@ for (const outcome of ["success", "failure"] as const) {
         await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の作成失敗"], warning_messages: [] } });
       } else await route.fallback();
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, searchAnswerProfile.name);
     await page.getByRole("button", { name: "新しい会話", exact: true }).click();
     await expect.poll(() => creating).toBe(true);
@@ -3664,7 +3664,7 @@ test("保存済みチャットの0spanでも書込欠落を隠さない", {tag:"
     {...assistantMessage, content:"合成の回答", trace_id:SPAN_TRACE_ID},
   ]);
   await mockTraceApi(page, { [assistantMessage.message_id]: {events:[], droppedSpans:7} });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, searchAnswerProfile.name);
   const history = await openChatHistory(page);
   await history.getByRole("list", {name:"会話の履歴"}).getByRole("button").filter({hasText:"件・"}).click();
@@ -3691,7 +3691,7 @@ test("評価の読み取り失敗を未評価と見せず、再試行で回復�
   await mockChat(page, "ready", [userMessage, { ...assistantMessage, content: "合成の回答 A" }]);
   let failing = true;
   await page.route("**/api/feedback/current**", (route) => route.fulfill(failing ? { status: 500, json: { data: null, error_messages: ["合成の読み取り失敗"], warning_messages: [], error_code: "database_read_failed" } } : { json: { data: [], error_messages: [], warning_messages: [] } }));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理アシスタント");
   const history = await openChatHistory(page);
   await history.getByRole("button", { name: /^経費の上限は？ 2件/ }).click();

@@ -46,7 +46,7 @@ cd frontend && npm install
 npm run lint && npm run build
 npx vitest related <変更したファイル>   # または npm run test（全件）
 npx playwright test e2e/<対象>.spec.ts  # 関係する spec だけ（smoke・全件は CI と nightly）
-npm run dev   # /api は BACKEND_URL を明示したときだけ proxy する（未指定なら 404 の hermetic モード）
+npm run dev   # /api は BACKEND_URL を明示したときだけ proxy する（未指定なら 404 の hermetic モード。チャットは AGENT_BACKEND_URL も渡す。#7352）
 
 # 外部 parser のサービス（services/parsers/<name>。venv は parser ごと）
 RAG_SERVICES_MODELS=skip scripts/rag-services.sh sync parser-docling   # torch は lock の CPU 版（#1650）

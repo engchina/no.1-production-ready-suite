@@ -85,7 +85,7 @@ export function isSameFeedback(value, submission): boolean; // 空白を除い�
 
 - 単体テストは `packages/ui/tests/feedback-controls.test.tsx`（文字つきのボタン・すぐ保存・理由の必須・コメントの整形・修正した回答・同じ評価・失敗と再試行・保存中・`compact`・`readOnly`）。
 - 実ブラウザは Agent `e2e/feedback.spec.ts`（チャットの回答の評価・管理者の評価）。
-- 製品の置き換え: Agent の `components/chat/AnswerFeedback.tsx` は、API と文言をつなぐ薄いラッパー（管理者の評価だけ `className` で上の区切り線を付ける）。RAG の `components/feedback/FeedbackControls.tsx` は同じ名前の別の部品で、`AnswerFileReview` のラッパー。
+- 製品の置き換え: Agent のチャットの `system-settings/src/agent-chat/AnswerFeedback.tsx` は、API と文言をつなぐ薄いラッパー（管理者の評価だけ `className` で上の区切り線を付ける）。RAG の `components/feedback/FeedbackControls.tsx` は同じ名前の別の部品で、`AnswerFileReview` のラッパー。
 
 ---
 
@@ -140,7 +140,7 @@ function submit() {
 
 - 単体テストは `packages/ui/tests/chat-message.test.tsx`。
 - 実ブラウザは RAG `e2e/chat.spec.ts`・NL2SQL `tests/e2e/sql-chat.spec.ts`・Agent `e2e/chat.spec.ts` の「#907」のテスト（応答を遅らせて、送信の直後に質問と作成中の表示が出ること、新しい会話・続きの会話、失敗 → 再送信、停止。desktop / 375px、ライト / ダーク）。
-- 使う所: RAG の `components/chat/ChatClient.tsx`、NL2SQL の `features/nl2sql/SqlChatPage.tsx`、Agent の `pages/ChatPage.tsx`（保存済みの質問の吹き出しも同じ部品）。
+- 使う所: RAG の `components/chat/ChatClient.tsx`、NL2SQL の `features/nl2sql/SqlChatPage.tsx`、Agent のチャットの `system-settings/src/agent-chat/ChatPage.tsx`（保存済みの質問の吹き出しも同じ部品）。
 
 ---
 
@@ -298,7 +298,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 
 - 単体テストは `packages/ui/tests/chat-layout.test.tsx`。
 - 実ブラウザは RAG `e2e/chat.spec.ts`（#664 の履歴の開閉・375px のシート）、NL2SQL `tests/e2e/sql-chat.spec.ts`、Agent `e2e/chat.spec.ts`。
-- 使う所: RAG `components/chat/ChatClient.tsx`、NL2SQL `features/nl2sql/SqlChatPage.tsx`、Agent `pages/ChatPage.tsx`。
+- 使う所: RAG `components/chat/ChatClient.tsx`、NL2SQL `features/nl2sql/SqlChatPage.tsx`、Agent のチャット `system-settings/src/agent-chat/ChatPage.tsx`。
 
 ---
 
@@ -860,5 +860,5 @@ NL2SQL のチャット・DB 管理チャットと、Agent のチャット・実�
 | `SqlSafetyBadge` | `safe`・`executed`・`labels?` | 「安全検査済み・未実行」「安全検査済み・実行済み」（success）・「安全検査でブロック」（danger）。アイコンつき |
 | `sqlBlockLabels(overrides?)` | — | 3 製品で同じ文言（NL2SQL は辞書の値を渡す） |
 
-- Agent: `lib/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`status`）。
+- Agent: `system-settings/src/agent-chat/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`status`）。
 - 単体テストは `packages/ui/tests/chat-sql-block.test.tsx`。

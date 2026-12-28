@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFileSelection, type FileSelection } from "@production-ready/system-settings";
+
 import { t } from "@/lib/i18n";
-import { useWorkspaceState } from "@/lib/workspace-state";
 import type { ActiveCategoryFilters } from "./category-filter";
 
 /** 原文のファイル。`id` は文書 ID（Graph・Wiki・チャットの引用で同じ）。名前を出せないときは null。 */
@@ -10,20 +11,14 @@ export const pickedFileName = (file: PickedFile) => file.name || t("fileScope.un
 /** 検索に当たったファイルと、当たった数。 */
 export type FileCount = PickedFile & { count: number };
 
-type Saved = { profileId: string; files: PickedFile[] };
-const none: Saved = { profileId: "", files: [] };
-function isSaved(value: unknown): value is Saved {
-  const saved = value as Partial<Saved> | null;
-  return typeof saved?.profileId === "string" && Array.isArray(saved.files) &&
-    saved.files.every((file) => typeof file?.id === "string" && (file.name === null || typeof file.name === "string"));
-}
+const none: FileSelection = { profileId: "", files: [] };
 
 /**
- * 選んだファイル（D-7187・D-7188）。Graph 検索・Wiki 検索・チャットで共有し、検索・回答プロファイルを変えると外れる。
+ * 選んだファイル（D-7187・D-7188）。Graph 検索・Wiki 検索と、3 製品共通のチャット（#7352）で共有し、検索・回答プロファイルを変えると外れる。
  * `limit` は backend が返す上限（読み込む前は undefined）。
  */
 export function useFileScope(profileId: string, limit: number | undefined) {
-  const [saved, setSaved] = useWorkspaceState("fileScope.selection", none, isSaved);
+  const [saved, setSaved] = useFileSelection();
   // 選び直して検索したあと、作り直された欄へフォーカスを戻す。
   const returning = useRef<"changed" | "searching">(undefined);
   const stale = !!profileId && !!saved.profileId && saved.profileId !== profileId;

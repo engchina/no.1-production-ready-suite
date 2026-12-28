@@ -193,7 +193,7 @@ const USER = [PERSONAL, "menu.chat", "menu.search"];
 test("チャットは既定で個人用の資料も使い、切り替えで外せる", { tag: "@responsive" }, async ({ page }) => {
   await mockPersonal(page, [personalRow(1, "INDEXED")], { permissions: USER });
   const bodies = await mockAnswering(page);
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   // 使った質問の記録と、根拠の印（共通の資料には付かない）。
   await expect(page.getByTestId("chat-personal-documents")).toHaveText(LABEL);
   await page.locator("summary").filter({ hasText: "AI に渡した 2 件" }).click();

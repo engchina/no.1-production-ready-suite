@@ -98,7 +98,12 @@ from app.features.agent.confirmation import (
     validate_answers,
 )
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
-from app.features.agent.data_scope import AgentDataScopes, normalize_data_scopes
+from app.features.agent.data_scope import (
+    RAG_CONNECTION_ID,
+    AgentDataScopes,
+    narrowed_to_profile,
+    normalize_data_scopes,
+)
 from app.features.agent.file_scope import (
     BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
     FILE_SCOPE_METADATA_KEY,
@@ -108,6 +113,7 @@ from app.features.agent.file_scope import (
     ScopedDocument,
     excluded_documents_after,
     run_file_scope,
+    selected_files,
 )
 from app.features.agent.file_scope import documents as scope_documents
 from app.features.agent.guardrails import checked_confirmation_answers, checked_input
@@ -640,7 +646,8 @@ class RunCreateRequest(BaseModel):
     # 質問に添付するファイル（#2517。`POST /api/chat-attachments` の `attachment_id`）。送信で会話に
     # 結び付け、会話の続きの Run も読める。件数の上限は共通の設定（API が確かめる）。
     attachment_ids: list[str] = Field(default_factory=list, max_length=50)
-    # 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）。通常の質問は None。
+    # 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）か、「選んだファイル」の範囲
+    # （#7352）。通常の質問は None。
     file_scope: RunFileScope | None = None
 
     @field_validator("goal")
@@ -2895,6 +2902,7 @@ class AgentRuntimeRepository:
                     include_personal_documents=not run.metadata.get(
                         PERSONAL_DOCUMENTS_OFF_METADATA_KEY
                     ),
+                    file_scope=selected_files(run.metadata),
                 ),
                 # 次の Run は答えた利用者として実行する（答えるのは会話の持ち主だけ。呼ぶ側が
                 # 確かめる。#3244）。
@@ -3209,7 +3217,7 @@ class AgentRuntimeRepository:
                 {"excluded": scope_documents(excluded)}
             )
         source = next((item for item in ancestors if item.id == scope.source_run_id), None)
-        if source is None:
+        if source is None and scope.source_run_id is not None:
             raise FileScopeError("資料を選んだ回答が見つかりません。")
         added = {
             item.document_id: item.file_name or item.document_id
@@ -3218,9 +3226,13 @@ class AgentRuntimeRepository:
         }
         chosen = [item for item in scope.selected if item.document_id not in excluded]
         if scope.method == "only" and not chosen:
-            raise FileScopeError("回答に使う資料を選んでください。")
+            raise FileScopeError(
+                "回答に使う資料を選んでください。"
+                if source
+                else "選んだファイルは、この会話で外しています。"
+            )
         excluded = {**excluded, **added}
-        source_scope = run_file_scope(source.metadata)
+        source_scope = run_file_scope(source.metadata) if source else None
         return excluded, RunFileScopeRecord.model_validate(
             {
                 "method": scope.method,
@@ -3233,8 +3245,10 @@ class AgentRuntimeRepository:
                 ],
                 "excluded": scope_documents(excluded),
                 "excluded_count": len(added),
-                "source_run_id": source.id,
-                "root_run_id": (source_scope.root_run_id if source_scope else None) or source.id,
+                "source_run_id": source.id if source else None,
+                "search_answer_profile_id": scope.search_answer_profile_id,
+                "root_run_id": (source_scope.root_run_id if source_scope else None)
+                or (source.id if source else None),
             }
         )
 
@@ -7505,7 +7519,22 @@ def agent_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
     未完了の Run が使う版は上限で消さない（#4172）。それでも版が無い Run（旧データなど。#2356）は、
     下書きではなく公開中の版で続ける（利用者の Run に公開していない下書きを使わない）。
     利用者がチャットでモデルを選んだ Run は、承認・確認の後の再開も含めてそのモデルを使う（#7234）。
+    ファイルを選んだ質問の Run は、RAG の範囲をそのファイルを選んだプロファイルに狭める（#7352）。
     """
+    agent = _agent_version_for_run(agent, run)
+    scope = run_file_scope(run.metadata)
+    if scope is None or scope.search_answer_profile_id is None:
+        return agent
+    return agent.model_copy(
+        update={
+            "data_scopes": narrowed_to_profile(
+                agent.data_scopes, RAG_CONNECTION_ID, scope.search_answer_profile_id
+            )
+        }
+    )
+
+
+def _agent_version_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
     chat_model = run.metadata.get(CHAT_MODEL_METADATA_KEY)
     chosen = {"model_id": chat_model} if isinstance(chat_model, str) and chat_model else {}
     version = run.metadata.get("agent_version")

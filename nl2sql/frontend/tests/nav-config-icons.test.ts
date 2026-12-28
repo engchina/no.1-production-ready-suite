@@ -161,7 +161,11 @@ test("既定入口は SQL 生成権限がなければ root に戻し、root が�
 test("root の最初の許可画面はサイドバー項目を漏れなく許可順に使う", () => {
   const items = NAV_SECTIONS.flatMap((section) => section.items);
 
-  assert.deepEqual(Object.keys(ROUTE_PERMISSIONS), items.map((item) => item.href));
+  // 前のチャットはナビに出さないので、最初の画面に選ばない（#7352。#7354 で消す）。
+  assert.deepEqual(
+    Object.keys(ROUTE_PERMISSIONS).filter((path) => path !== "/previous-chat"),
+    items.map((item) => item.href)
+  );
 
   for (const item of items) {
     assert.equal(

@@ -54,6 +54,10 @@ const Nl2SqlWorkbench = lazy(() =>
   }))
 );
 const SqlChatPage = lazy(() => import("@/features/nl2sql/SqlChatPage").then((module) => ({ default: module.SqlChatPage })));
+// チャットは 3 製品で同じ画面（Agent のチャット。D-7348・#7352）。
+const EmbeddedChatPage = lazy(() =>
+  import("@production-ready/system-settings/agent-chat").then((module) => ({ default: module.EmbeddedChatPage }))
+);
 const DirectSqlPage = lazy(() =>
   import("@/features/nl2sql/pages/DirectSqlPage").then((module) => ({
     default: module.DirectSqlPage,
@@ -236,7 +240,7 @@ const SecurityDeepSecPage = lazy(() =>
  * module 直下で JSX を一度だけ生成し、同一 instance を維持する(再マウント=state破棄を防ぐ)。
  */
 const KEEP_ALIVE_PAGES = [
-  { path: APP_ROUTES.chat, element: <SqlChatPage /> },
+  { path: APP_ROUTES.previousChat, element: <SqlChatPage /> },
   // DB 管理チャット（#2319）も会話の履歴を持つので、チャットと同じく常時マウントする。
   { path: APP_ROUTES.dbAdminChat, element: <DbAdminChatPage /> },
   { path: APP_ROUTES.query, element: <Nl2SqlWorkbench /> },
@@ -337,6 +341,7 @@ function AuthorizedApplication() {
             {KEEP_ALIVE_PAGES.map((page) => (
               <Route key={page.path} path={page.path} element={null} />
             ))}
+            <Route path={APP_ROUTES.chat} element={<EmbeddedChatPage />} />
             <Route path={APP_ROUTES.profiles} element={<ProfileManagementPage />} />
             <Route path={APP_ROUTES.ontologyBuild} element={<OntologyBuildPage />} />
             <Route path={APP_ROUTES.glossaryRules} element={<GlossaryRulesPage />} />

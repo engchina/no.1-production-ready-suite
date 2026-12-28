@@ -18,18 +18,23 @@ from mcp_support import (
     McpToolError,
     fake_product_mcp,
 )
+from pydantic import ValidationError
 from pytest import MonkeyPatch
 
 from app.features.agent import builtin_runtime, file_review
+from app.features.agent import router as agent_router
 from app.features.agent.builtin_runtime import ModelTarget
+from app.features.agent.data_scope import AgentDataScope, narrowed_to_profile
 from app.features.agent.file_scope import (
     FILE_SCOPE_BLOCKED_CODE,
     DocumentScope,
     RunFileScope,
     RunFileScopeRecord,
+    ScopedDocument,
     run_file_scope,
     scoped_arguments,
     scoped_output,
+    selected_files,
     visible_schema,
 )
 from app.features.agent.runtime import (
@@ -602,3 +607,109 @@ def test_resend_checks_the_selection_against_the_rag_limit(
     )
     assert forged.status_code == 422, forged.text
     assert len(runtime_repository.get_thread(THREAD_ID, user_uuid=None, all_users=True).runs) == 1
+
+
+def _selected(*document_ids: str, profile: str | None = "bv-a") -> dict[str, Any]:
+    return {
+        "file_scope": {
+            "method": "only",
+            "selected": _documents(*document_ids),
+            "search_answer_profile_id": profile,
+        }
+    }
+
+
+def test_selected_files_scope_the_first_question_and_its_profile(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """Wiki 検索・Graph 検索で選んだファイルの質問（D-7188・#7352）。会話の最初の質問でも、選んだ
+    ファイルと、選んだ画面のプロファイルの中だけを探す。"""
+    run, model = _ask(
+        monkeypatch,
+        _chat("call-1", search_answer_profile_id="bv-other"),
+        _answer(),
+        **_selected("A", "B"),
+    )
+    assert run.status == RunStatus.COMPLETED
+    [call] = mcp.calls_of("rag_chat")
+    assert call["arguments"]["file_selection"] == {
+        "include": ["A", "B"],
+        "exclude": [],
+        "required": [],
+    }
+    assert call["arguments"]["search_answer_profile_id"] == "bv-a"
+    tool = next(
+        tool
+        for tool in model.calls[0].tools
+        if isinstance(tool, FunctionTool) and tool.name == "rag__rag_chat"
+    )
+    assert "search_answer_profile_id" not in tool.params_json_schema["properties"]
+    # 送り直しではないので、元の質問にまとめない。何も外さない。
+    record = run_file_scope(run.metadata)
+    assert record is not None and (record.root_run_id, record.excluded) == (None, [])
+    # 続きの Run・再実行にも同じ範囲を掛ける。
+    assert selected_files(run.metadata) == RunFileScope(
+        method="only",
+        selected=[ScopedDocument(document_id=key, file_name=f"{key}.txt") for key in "AB"],
+        search_answer_profile_id="bv-a",
+    )
+    # 選ばない次の質問は、業務 Agent の範囲に戻る。
+    _ask(monkeypatch, _chat("call-2"), _answer(), thread_id=run.thread_id)
+    assert "file_selection" not in mcp.calls_of("rag_chat")[1]["arguments"]
+
+
+def test_selected_files_do_not_widen_the_agent_scope() -> None:
+    scopes = {"rag": AgentDataScope(profile_ids=["bv-a", "bv-b"], default_profile_id="bv-b")}
+    assert narrowed_to_profile(scopes, "rag", "bv-a")["rag"].profile_ids == ["bv-a"]
+    assert narrowed_to_profile(scopes, "rag", "bv-other") == scopes
+    assert narrowed_to_profile({}, "rag", "bv-a")["rag"].profile_ids == ["bv-a"]
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {"method": "mix", "selected": [{"document_id": "A"}]},
+        {"method": "only", "selected": []},
+        {
+            "method": "only",
+            "selected": [{"document_id": "A"}],
+            "excluded": [{"document_id": "B"}],
+        },
+        {
+            "method": "only",
+            "selected": [{"document_id": "A"}],
+            "source_run_id": "run_1",
+            "search_answer_profile_id": "bv-a",
+        },
+    ],
+)
+def test_selected_files_reject_other_forms(scope: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        RunFileScope.model_validate(scope)
+
+
+def test_selected_files_are_checked_against_the_agent_scope_and_kept_on_replay(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    from security_support import client
+
+    monkeypatch.setattr(file_review, "selection_limit", lambda *args: 5)
+    monkeypatch.setattr(agent_router, "_schedule_builtin_run", lambda _run: None)
+    body = {"goal": QUESTION, "agent_id": AGENT_ID, "draft": True, **_selected("A")}
+    created = client.post("/api/runs", json=body)
+    assert created.status_code == 200, created.text
+    replayed = client.post(f"/api/runs/{created.json()['data']['id']}/replay")
+    assert replayed.status_code == 200, replayed.text
+    kept = selected_files(replayed.json()["data"]["metadata"])
+    assert kept is not None and kept.search_answer_profile_id == "bv-a"
+
+    agent = agent_router._control_plane_agent(AGENT_ID)
+    scoped = {"rag": AgentDataScope(profile_ids=["bv-b"], default_profile_id="bv-b")}
+    monkeypatch.setattr(
+        agent_router,
+        "_control_plane_agent",
+        lambda _id: agent.model_copy(update={"data_scopes": scoped}),
+    )
+    refused = client.post("/api/runs", json=body)
+    assert refused.status_code == 422, refused.text
+    assert "この業務 Agent では使えません" in refused.text

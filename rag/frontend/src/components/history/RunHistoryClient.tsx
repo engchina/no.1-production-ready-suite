@@ -451,7 +451,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
     run.conversation_id &&
     run.search_answer_profile_id &&
     hasPermission(MENU_PERMISSIONS.chat)
-      ? `${APP_ROUTES.chat}?${new URLSearchParams({
+      ? `${APP_ROUTES.previousChat}?${new URLSearchParams({
           search_answer_profile_id: run.search_answer_profile_id,
           conversation_id: run.conversation_id,
           // やり直した質問の実行は、その質問の分岐を開く（#7236）。

@@ -7,7 +7,7 @@ import {
 
 import type { CurrentUser } from "@/lib/api";
 import { securityApi } from "@/lib/security-api";
-import { bindWorkspaceOwner, clearWorkspaceState } from "@/lib/workspace-state";
+import { bindWorkspaceOwner, clearWorkspaceState } from "@production-ready/system-settings/agent-chat";
 
 /**
  * 利用者と認可が変わったと判断する key（#215）。権限に加えて、利用できるエージェントも含める。

@@ -37,16 +37,20 @@ import {
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
-import { AnswerBody } from "@/components/chat/ResultTables";
-import { AGENT_LIST_DETAIL_STORAGE_PREFIX } from "@/components/EntityLayout";
-import { listCount } from "@/components/ListFilters";
 import {
   agentPaginationLabels,
-  listScrollLabel,
-  listToolbarLabels,
-  QueryState,
-  usePersistedServerPaging,
-} from "@/components/ListViews";
+  AnswerBody,
+  AnswerFeedback,
+  formatDateTime,
+  formatNumber,
+  isOneOf,
+  isString,
+  useWorkspaceState,
+  type WorkspaceValidator,
+} from "@production-ready/system-settings/agent-chat";
+import { AGENT_LIST_DETAIL_STORAGE_PREFIX } from "@/components/EntityLayout";
+import { listCount } from "@/components/ListFilters";
+import { listScrollLabel, listToolbarLabels, QueryState, usePersistedServerPaging } from "@/components/ListViews";
 import {
   agentApi,
   FEEDBACK_REASONS,
@@ -62,13 +66,10 @@ import {
   type RunState,
   type SignalKind,
 } from "@/lib/api";
-import { AnswerFeedback } from "@/components/chat/AnswerFeedback";
 import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
 import { ReportSourceNote } from "@/components/ReportSourceNote";
 import { useCapabilities } from "@/lib/permissions";
-import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { isOneOf, isString, useWorkspaceState, type WorkspaceValidator } from "@/lib/workspace-state";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { countDelta, formatRate, rateDelta } from "@/pages/feedbackMetrics";
 import { signalLabel, SignalsContent, SignalsSkeleton } from "@/pages/FeedbackSignals";

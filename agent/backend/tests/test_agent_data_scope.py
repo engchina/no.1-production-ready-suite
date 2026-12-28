@@ -869,6 +869,23 @@ def test_tool_context_cannot_be_changed_after_creation() -> None:
     assert context.profile_scopes["rag"] == ("bv-sales",)
 
 
+def test_selected_file_profile_is_claimed_only_when_the_agent_has_a_scope() -> None:
+    """選んだファイルのプロファイルの claim は、業務 Agent に範囲があるときだけ（#7352）。
+
+    範囲の無い業務 Agent で claim を付けると、RAG が選んだ個人用の資料を外す（#7274）。
+    """
+    pinned = data_scope.narrowed_to_profile({}, "rag", "bv-sales")
+    assert data_scope.fixed_profile_connections(pinned) == {"rag"}
+    assert dict(data_scope.token_profile_scopes(pinned)) == {}
+    copied = {key: value.model_copy(deep=True) for key, value in pinned.items()}
+    assert dict(data_scope.token_profile_scopes(copied)) == {}
+
+    scoped = data_scope.narrowed_to_profile(
+        {"rag": _scope("bv-sales", "bv-hr", default="bv-hr")}, "rag", "bv-sales"
+    )
+    assert dict(data_scope.token_profile_scopes(scoped)) == {"rag": ("bv-sales",)}
+
+
 def test_model_arguments_do_not_change_the_token_subject_or_scope(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:

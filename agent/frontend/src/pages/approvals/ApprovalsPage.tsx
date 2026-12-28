@@ -48,10 +48,16 @@ import { ListSearchField, listCount, NoMatchState, useListSearch } from "@/compo
 import { useEditorRoute } from "@/lib/editor-route";
 import { t } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
-import { approvalStatusView, runStatusView } from "@/lib/status-labels";
-import { isNullableString, isOneOf, useWorkspaceState } from "@/lib/workspace-state";
-import { ToolCallArguments, isCommandTool } from "@/pages/shared/page-helpers";
-import { isOwnDecision } from "@/pages/shared/approval-decision";
+import {
+  approvalStatusView,
+  isCommandTool,
+  isNullableString,
+  isOneOf,
+  isOwnDecision,
+  runStatusView,
+  ToolCallArguments,
+  useWorkspaceState,
+} from "@production-ready/system-settings/agent-chat";
 import { actorDisplayName } from "@/pages/shared/user-names";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useViewSwitchFocus } from "@/pages/shared/view-switch-focus";

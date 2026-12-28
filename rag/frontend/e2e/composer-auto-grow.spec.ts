@@ -60,7 +60,7 @@ test("チャットの入力欄が入力の量に合わせて伸び縮みする (
       ),
     }),
   );
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   await expect(page.getByText("合成の回答の段落 40 です。")).toBeVisible();
   await expectComposerAutoGrow(page, expect, { composer: "#chat-composer", log: "chat-messages", mouse: !isMobile });
 });

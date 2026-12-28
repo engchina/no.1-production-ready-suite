@@ -803,6 +803,8 @@ export interface HistoryItem {
   engine_timings?: EngineTiming[];
   stage_timings?: StageTiming[];
   feedback_rating?: "good" | "bad" | null;
+  /** Agent のチャットの回答への評価なら、NL2SQL の結果の使い方（#7352）。 */
+  feedback_agent_answer?: "as_is" | "rewritten" | "combined" | null;
   profile_id: string;
   profile_name: string;
   profile_category?: string;
