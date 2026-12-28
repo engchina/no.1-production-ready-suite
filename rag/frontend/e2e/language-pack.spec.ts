@@ -563,7 +563,7 @@ for (const width of [1440, 375]) {
     test(`履歴は未検証の旧版をメタデータだけで一覧表示し内容の拒否を保つ ${width} ${theme}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => {
-        localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await mockLanguagePack(page);
       const message = "保存済み言語資源が現在の契約を満たしません。データの準備が必要です。";

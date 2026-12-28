@@ -1,7 +1,7 @@
 name: Terraform Release Package
 
 # OCI Resource Manager の統合 stack（terraform/stack、#217）の release。tag は suite-v*（例: suite-v0.1.0）。
-# ADB 1つと、選んだ製品（RAG / NL2SQL / Agent）ごとの Compute を1つの zip で配る。
+# ADB 1つと、3 製品（RAG / NL2SQL / Agent）を入れる Compute 1 台を1つの zip で配る。
 # 製品ごとの release（<製品>-v*、#94）は作らない（既存の release は残す）。
 #   terraform/scripts/package_stack.py              → terraform/dist/production-ready-suite-terraform-stack.zip
 #   terraform/scripts/verify_stack_contract.py <zip> → stack の契約検証

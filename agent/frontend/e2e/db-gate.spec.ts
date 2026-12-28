@@ -46,7 +46,7 @@ const CONTACT_ADMIN_FOOTER =
   "データベースの起動・接続の設定とシステムテーブルの作成・更新は、システム管理者が行います。";
 
 /** `src/lib/ui-store.ts` の永続化キー（テーマの選好を起動前に入れる）。 */
-const UI_STORAGE_KEY = "production-ready-agent.ui";
+const UI_STORAGE_KEY = "production-ready-suite.ui";
 
 async function useTheme(page: Page, theme: "light" | "dark") {
   await page.addInitScript(

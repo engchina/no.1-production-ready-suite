@@ -56,7 +56,7 @@ function searchStreamBody(citations: object[]): string {
 }
 
 async function search(page: Page, citations: object[] = CITATIONS) {
-  await page.addInitScript(() => localStorage.setItem("production-ready-rag.ui", JSON.stringify({state:{theme:matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"},version:0})));
+  await page.addInitScript(() => localStorage.setItem("production-ready-suite.ui", JSON.stringify({state:{theme:matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"},version:0})));
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
   await page.route("**/api/search-answer-profiles**", (route) =>

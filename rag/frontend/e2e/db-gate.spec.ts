@@ -247,7 +247,7 @@ for (const theme of ["light", "dark"] as const) {
     await routeAuth(page);
     // アプリの外観の設定（localStorage）でテーマを切り替える。
     await page.addInitScript((value) => {
-      window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     await page.route("**/api/ready/database", () => new Promise<void>(() => undefined));
 

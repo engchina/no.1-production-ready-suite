@@ -59,7 +59,7 @@ for (const viewport of [
     if (viewport.collapseSidebar) {
       await page.addInitScript(() => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
         );
       });
@@ -193,7 +193,7 @@ const SCREENSHOT_DIR = process.env.RAG_E2E_SCREENSHOT_DIR;
 async function useTheme(page: Page, scheme: "light" | "dark") {
   await page.addInitScript((theme) => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { theme }, version: 0 })
     );
   }, scheme);
@@ -486,7 +486,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.addInitScript(
       ({ theme, collapsed }) => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { theme, sidebarCollapsed: collapsed }, version: 0 })
         );
       },
@@ -777,7 +777,7 @@ test("文書解析設定は使用エンジンを保存できる", async ({ page 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
     );
   });
@@ -964,7 +964,7 @@ test("外部 GPU 接続は検証・秘密鍵保持・明示削除ができる", 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
     );
   });

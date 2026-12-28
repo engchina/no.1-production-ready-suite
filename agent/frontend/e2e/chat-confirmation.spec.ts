@@ -261,7 +261,7 @@ test.describe("回答前の確認のカード", { tag: "@responsive" }, () => {
 
   test("ダークテーマでも確認のカードと答えの記録を出す", async ({ page, mockApi }, testInfo) => {
     await page.addInitScript(() => {
-      window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
+      window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
     });
     seedRun(mockApi, "run-dark-0", {
       goal: "前の質問",

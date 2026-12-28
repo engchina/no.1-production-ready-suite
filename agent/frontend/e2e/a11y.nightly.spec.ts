@@ -200,7 +200,7 @@ const pathOf = (screen: Screen) => screen.path.split("?")[0];
 /** テーマは ui-store（localStorage）の保存値で決める（既定はライト）。 */
 async function useTheme(page: Page, theme: Theme) {
   await page.addInitScript((value) => {
-    window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+    window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
   }, theme);
 }
 
@@ -337,7 +337,13 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
       await expandSidebarSections(sidebar);
       const hrefs = await sidebar
         .locator("nav a[href]")
-        .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+        .evaluateAll((links) =>
+          links
+            .map((link) => new URL((link as HTMLAnchorElement).href))
+            // RAG と NL2SQL の画面（別の origin。#7351）は、それぞれの製品の同じテストが確かめる。
+            .filter((url) => url.origin === window.location.origin)
+            .map((url) => url.pathname)
+        );
       expect(hrefs).toEqual(SCREENS.map(pathOf));
     });
 

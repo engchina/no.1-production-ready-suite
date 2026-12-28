@@ -4645,7 +4645,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`DeepSec の対象 table/view は大量でも検索できる選択欄で選べる (${theme})`, async ({ page }, testInfo) => {
     await page.addInitScript((value) => {
       localStorage.setItem(
-        "production-ready-nl2sql.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { sidebarCollapsed: false, collapsedSections: {}, theme: value }, version: 0 })
       );
     }, theme);
@@ -7569,7 +7569,7 @@ test("ユーザー / ロール一覧の行はライト / ダークで文字が 4
     // theme.ts は ui-store のテーマ選好から html.dark を決めるため、永続化された選好として描画前に与える
     // （addInitScript は登録順に実行されるので、後の周回のテーマが勝つ）。
     await page.addInitScript((value) => {
-      const key = "production-ready-nl2sql.ui";
+      const key = "production-ready-suite.ui";
       const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") ?? { state: {}, version: 0 };
       stored.state = { ...stored.state, theme: value };
       window.localStorage.setItem(key, JSON.stringify(stored));

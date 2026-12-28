@@ -16,7 +16,7 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "mobile", width: 375, height: 667 },
 ]) {
-  test(`RAG のナビに NL2SQL の画面へのリンクを出さない ${viewport.name}`, async ({
+  test(`RAG のナビの項目に NL2SQL の画面を混ぜない（移る入口は製品の切り替えだけ。#7351） ${viewport.name}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });

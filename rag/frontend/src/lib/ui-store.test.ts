@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { UI_STORAGE_KEY, useUiStore } from "./ui-store";
+import { useUiStore } from "./ui-store";
 
 afterEach(() => {
   useUiStore.getState().setSidebarCollapsed(false);
@@ -27,7 +27,6 @@ describe("useUiStore", () => {
   });
 
   it("ブラウザ storage がなくても persist middleware を初期化できる", () => {
-    expect(UI_STORAGE_KEY).toBe("production-ready-rag.ui");
     expect(useUiStore.persist.hasHydrated()).toBe(true);
   });
 

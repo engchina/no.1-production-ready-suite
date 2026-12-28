@@ -1079,6 +1079,7 @@ export {
 } from "./components/app-shell/Breadcrumbs";
 
 // --- navigation types ---
+export { productLinks, type ProductId, type ProductLink } from "./navigation/products";
 export type {
   NavItem,
   NavSection,
@@ -1088,9 +1089,9 @@ export type {
 
 // --- stores ---
 export {
+  UI_STORAGE_KEY,
   createUiStore,
   type UiState,
-  type CreateUiStoreOptions,
   type ThemePreference,
 } from "./store/ui-store";
 export { initTheme, applyTheme, resolveDark, type ThemeStore } from "./theme";

@@ -13,10 +13,9 @@
 #   （呼び出し元が付けた同じ header は上書きする）。Agent は MCP の応答で返すファイルの URL のホストを
 #   これで Gateway にする（Compute へ直接来た呼び出しは PLATFORM_PUBLIC_BASE_URL のまま。#6486）。
 locals {
-  mcp_gateway_deployed_products = local.product_enabled
   # カンマ区切りの入力（#6034）を分け、配備した製品だけを残す。
   mcp_gateway_requested_products = distinct([for p in split(",", var.mcp_gateway_products) : trimspace(p) if trimspace(p) != ""])
-  mcp_gateway_products           = var.deploy_mcp_gateway ? [for p in local.mcp_gateway_requested_products : p if local.mcp_gateway_deployed_products[p]] : []
+  mcp_gateway_products           = var.deploy_mcp_gateway ? [for p in local.mcp_gateway_requested_products : p if contains(local.selected_products, p)] : []
   mcp_gateway_subnet_id          = trimspace(var.mcp_gateway_subnet_id) != "" ? trimspace(var.mcp_gateway_subnet_id) : var.subnet_ai_subnet_id
   # 転送先は Compute の private IP の Nginx（3 製品を 1 台に置く。#1316）。
   mcp_gateway_private_ip = try(oci_core_instance.suite[0].private_ip, "")
@@ -93,7 +92,7 @@ resource "oci_apigateway_deployment" "mcp" {
   lifecycle {
     precondition {
       condition     = length(local.mcp_gateway_products) > 0
-      error_message = "mcp_gateway_products に、配備する製品（deploy_rag / deploy_nl2sql / deploy_agent）を 1 つ以上含めてください。"
+      error_message = "mcp_gateway_products に、rag / nl2sql / agent を 1 つ以上含めてください。"
     }
   }
 }

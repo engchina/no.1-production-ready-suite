@@ -189,7 +189,7 @@ for (const viewport of VIEWPORTS) {
   test(`暗い配色の画面から、4 種のグラフを見出し・凡例・値の入った明るい画像で保存する (${viewport.name})`, { tag: "@responsive" }, async ({ page, mockApi }) => {
     // 画像に描いた文字を控える（文字は canvas に直接描く）。
     await page.addInitScript(() => {
-      window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
+      window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
       const drawn: { text: string; color: string }[] = [];
       Object.assign(window, { drawnTexts: drawn });
       const fillText = CanvasRenderingContext2D.prototype.fillText;

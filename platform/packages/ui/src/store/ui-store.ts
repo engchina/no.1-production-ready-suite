@@ -2,13 +2,13 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
 /**
- * サイドナビの開閉状態（折りたたみ / セクション開閉）を保持する UI ストアの「ファクトリ」。
+ * サイドナビの開閉・配色テーマを保持する UI ストアの「ファクトリ」。
  *
- * アプリごとに永続化キーが異なる（RAG / NL2SQL / Agent で別 localStorage namespace）ため、
- * `createUiStore({ storageKey })` で各アプリが自分のインスタンスを生成する。
- * パッケージ内の Sidebar はストアに依存せず props で値を受け取るので、
- * このストアは「アプリ側の利便フック」という位置づけ。
+ * 保存する localStorage の key は 3 製品で 1 つ。配備では 3 製品が同じ origin にあるので、製品を切り替えても
+ * 開閉と配色が同じになる（#7351。ローカルの開発は port ごとに origin が違うため、製品ごとに持つ）。
+ * パッケージ内の Sidebar はストアに依存せず props で値を受け取る。
  */
+export const UI_STORAGE_KEY = "production-ready-suite.ui";
 
 /** 配色テーマ。既定は "light"（OS の設定に追従する「自動」は持たない。#6255）。 */
 export type ThemePreference = "light" | "dark";
@@ -29,19 +29,8 @@ export interface UiState {
   setTheme: (theme: ThemePreference) => void;
 }
 
-export interface CreateUiStoreOptions {
-  /** localStorage の永続化キー（アプリごとに一意）。 */
-  storageKey: string;
-  /** セクション改名の対応（旧 key → 現行 key）。既存の折りたたみ状態を保持する。 */
-  sectionKeyMigrations?: Readonly<Record<string, string>>;
-  /**
-   * 旧バージョンが単独で持っていた「サイドバー折りたたみ真偽値」の localStorage キー。
-   * 指定すると初期値を移行する（任意）。
-   */
-  legacyCollapsedKey?: string;
-  /** 初期状態でモバイル幅なら畳む判定の閾値（px, 既定 640）。 */
-  mobileBreakpoint?: number;
-}
+/** 初期状態で畳む画面幅（px）。 */
+const MOBILE_BREAKPOINT = 640;
 
 const memoryStorage = new Map<string, string>();
 
@@ -58,26 +47,16 @@ function resolveStorage(): StateStorage {
   return window.localStorage;
 }
 
-function initialSidebarCollapsed(options: CreateUiStoreOptions): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  const breakpoint = options.mobileBreakpoint ?? 640;
-  if (window.matchMedia(`(max-width: ${breakpoint}px)`).matches) {
-    return true;
-  }
-  if (options.legacyCollapsedKey) {
-    return window.localStorage.getItem(options.legacyCollapsedKey) === "true";
-  }
-  return false;
+function initialSidebarCollapsed(): boolean {
+  return typeof window !== "undefined" && window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`).matches;
 }
 
-export function createUiStore(options: CreateUiStoreOptions) {
+export function createUiStore() {
   // 戻り値の型は推論に委ねる（persist ミドルウェアが付与する `.persist` API を保持するため）。
-  return create<UiState>()(
+  const store = create<UiState>()(
     persist(
       (set) => ({
-        sidebarCollapsed: initialSidebarCollapsed(options),
+        sidebarCollapsed: initialSidebarCollapsed(),
         setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
         toggleSidebarCollapsed: () =>
           set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
@@ -90,20 +69,13 @@ export function createUiStore(options: CreateUiStoreOptions) {
         setTheme: (theme) => set({ theme }),
       }),
       {
-        name: options.storageKey,
+        name: UI_STORAGE_KEY,
         merge: (persisted, current) => {
           const saved = persisted && typeof persisted === "object"
             ? persisted as Partial<UiState> : {};
-          const collapsedSections = { ...saved.collapsedSections };
-          for (const [oldKey, newKey] of Object.entries(options.sectionKeyMigrations ?? {})) {
-            if (Object.hasOwn(collapsedSections, oldKey)) {
-              if (!Object.hasOwn(collapsedSections, newKey)) collapsedSections[newKey] = collapsedSections[oldKey];
-              delete collapsedSections[oldKey];
-            }
-          }
           // 保存済みの "dark" 以外（以前の "system" など）はライトとして読む（#6255）。
           const theme: ThemePreference = saved.theme === "dark" ? "dark" : "light";
-          return { ...current, ...saved, collapsedSections, theme };
+          return { ...current, ...saved, collapsedSections: { ...saved.collapsedSections }, theme };
         },
         partialize: (state) => ({
           sidebarCollapsed: state.sidebarCollapsed,
@@ -114,4 +86,11 @@ export function createUiStore(options: CreateUiStoreOptions) {
       }
     )
   );
+  // 別のタブ（ほかの製品を含む）で変えた値を取り込む。取り込まないと、次に保存するときに古い値で上書きする。
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", (event) => {
+      if (event.key === UI_STORAGE_KEY) void store.persist.rehydrate();
+    });
+  }
+  return store;
 }

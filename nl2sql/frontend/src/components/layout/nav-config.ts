@@ -9,11 +9,9 @@ import {
   FileKey,
   FileSpreadsheet,
   FlaskConical,
-  History,
   LockKeyhole,
   MessageSquareCode,
   MessageSquareText,
-  MessagesSquare,
   Network,
   ScrollText,
   Shapes,
@@ -33,7 +31,7 @@ import {
   ANSWER_NOTICE_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
-  QUESTION_TEMPLATES_NAV_ITEM,
+  aiUseNavItems,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -79,6 +77,18 @@ const USER_ROLE_MENU_PERMISSIONS = {
   roles: MENU_PERMISSIONS.securityRoles,
 } satisfies Record<UserRoleKey, string>;
 
+/** 「AI 活用」の NL2SQL だけの項目。3 製品に共通の項目と並びは `aiUseNavItems` が決める（#7351）。 */
+const AI_USE_ITEMS: NavItem[] = [
+  { href: APP_ROUTES.query, labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
+  {
+    href: APP_ROUTES.directSql,
+    labelKey: "nav.directSql",
+    icon: FileCode2,
+    permission: MENU_PERMISSIONS.directSql,
+  },
+  { href: APP_ROUTES.sqlToQuestion, labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
+];
+
 /**
  * NL2SQL コンソールのサイドナビ構成（共有 Sidebar が消費する）。下部の並びは 3 製品で同じ
  * （改善・運用 → セキュリティ設定 → 共通のユーザーとロール → 運用設定 → 共通のシステム設定。#658）。
@@ -87,23 +97,11 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     titleKey: "nav.section.use",
     items: [
-      { href: APP_ROUTES.chat, labelKey: "nav.chat", icon: MessagesSquare, permission: MENU_PERMISSIONS.chat },
-      { href: APP_ROUTES.query, labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
-      {
-        href: APP_ROUTES.directSql,
-        labelKey: "nav.directSql",
-        icon: FileCode2,
-        permission: MENU_PERMISSIONS.directSql,
-      },
-      { href: APP_ROUTES.sqlToQuestion, labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
-      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
-      {
-        href: QUESTION_TEMPLATES_NAV_ITEM.href,
-        labelKey: "nav.questionTemplates",
-        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
-        permission: MENU_PERMISSIONS.questionTemplates,
-      },
-      { href: APP_ROUTES.history, labelKey: "nav.history", icon: History, permission: MENU_PERMISSIONS.history },
+      ...aiUseNavItems({
+        historyHref: APP_ROUTES.history,
+        permissions: MENU_PERMISSIONS,
+        items: AI_USE_ITEMS,
+      }),
     ],
   },
   {

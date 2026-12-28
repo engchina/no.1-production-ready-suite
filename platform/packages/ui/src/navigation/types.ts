@@ -13,6 +13,8 @@ export interface NavItem {
   /** サイドバー表示用の短縮ラベル（未指定時は label）。 */
   sidebarLabel?: string;
   icon: LucideIcon;
+  /** ほかの製品の画面（`href` は `productLinks` の URL）。ルーターを通さず、普通のリンクで移る（#7351）。 */
+  external?: boolean;
 }
 
 export interface NavSection {
@@ -54,6 +56,8 @@ export interface SidebarLabels {
   aria: string;
   expand: string;
   collapse: string;
+  /** 製品の切り替えのボタン（既定「製品を切り替え」）。 */
+  switchProduct?: string;
   sectionContainsActive: string;
   sectionToggleExpand: (section: string) => string;
   sectionToggleCollapse: (section: string) => string;

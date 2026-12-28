@@ -96,7 +96,7 @@ for (const viewport of [
     if (viewport.collapseSidebar) {
       await page.addInitScript(() => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
         );
       });
@@ -355,7 +355,7 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await page.addInitScript((theme) => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { theme }, version: 0 })
       );
     }, scheme);
@@ -420,7 +420,7 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await page.addInitScript((theme) => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { theme }, version: 0 })
       );
     }, scheme);
@@ -488,7 +488,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.addInitScript(
       ({ theme, collapsed }) => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { theme, sidebarCollapsed: collapsed }, version: 0 })
         );
       },

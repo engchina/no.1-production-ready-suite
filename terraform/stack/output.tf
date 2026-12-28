@@ -31,22 +31,22 @@ output "application_url" {
 
 output "rag_application_url" {
   description = "Production Ready RAG URL (log in with system_admin and app_admin_login_user_password)."
-  value       = local.product_enabled.rag ? "${local.application_base_url}/rag/" : null
+  value       = var.deploy_suite ? "${local.application_base_url}/rag/" : null
 }
 
 output "rag_services" {
   description = "Preprocessing and parser services installed as systemd units (production-ready-rag-<service>.service) on the Compute instance."
-  value       = local.product_enabled.rag ? join(", ", local.rag_services) : null
+  value       = var.deploy_suite ? join(", ", local.rag_services) : null
 }
 
 output "nl2sql_application_url" {
   description = "Production Ready NL2SQL URL (log in with system_admin)."
-  value       = local.product_enabled.nl2sql ? "${local.application_base_url}/nl2sql/" : null
+  value       = var.deploy_suite ? "${local.application_base_url}/nl2sql/" : null
 }
 
 output "agent_application_url" {
   description = "Production Ready Agent Control Plane URL (log in with system_admin and app_admin_login_user_password)."
-  value       = local.product_enabled.agent ? "${local.application_base_url}/agent/" : null
+  value       = var.deploy_suite ? "${local.application_base_url}/agent/" : null
 }
 
 # Oracle AI Data Platform（#5917）。配備しないときは null（Resource Manager では表示されない）。

@@ -497,7 +497,7 @@ export function RunsPage() {
     <>
       <PageHeader
         wide
-        title={isList ? t("nav.runs") : editor.target.kind === "new" ? t("run.form.submit") : t("run.detail")}
+        title={isList ? t("nav.history") : editor.target.kind === "new" ? t("run.form.submit") : t("run.detail")}
         subtitle={isList ? t("page.runs.subtitle") : undefined}
         back={
           !isList

@@ -10,13 +10,11 @@ import {
   FlaskConical,
   FileKey,
   FolderTree,
-  History,
   Languages,
   Layers3,
   LayoutGrid,
   Library,
   LockKeyhole,
-  MessagesSquare,
   Network,
   NotebookPen,
   ScanText,
@@ -35,7 +33,7 @@ import {
   ANSWER_NOTICE_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
-  QUESTION_TEMPLATES_NAV_ITEM,
+  aiUseNavItems,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -91,6 +89,15 @@ const USER_ROLE_MENU_PERMISSIONS = {
   roles: MENU_PERMISSIONS.securityRoles,
 } satisfies Record<UserRoleKey, string>;
 
+/** 「AI 活用」の RAG だけの項目。3 製品に共通の項目と並びは `aiUseNavItems` が決める（#7351）。 */
+const AI_USE_ITEMS: NavItem[] = [
+  { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
+  { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
+  { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+  // 自分だけの資料（#7274）。
+  { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
+];
+
 /**
  * RAG コンソールのサイドナビ構成。並び方は NL2SQL と同じ
  * （製品のセクション → 改善・運用 → セキュリティ設定 → 共通のユーザーとロール → 運用設定 → 共通のシステム設定。#658）。
@@ -100,21 +107,11 @@ export const NAV_SECTIONS: NavSection[] = [
     // 日常の利用の画面。対話のチャットを先頭に置く（`/` はナビの順で最初に開ける画面へ移るので、既定はチャット。#399）。
     titleKey: "nav.section.use",
     items: [
-      { href: APP_ROUTES.chat, labelKey: "nav.chat", icon: MessagesSquare, permission: MENU_PERMISSIONS.chat },
-      { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
-      { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
-      { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
-      // 自分だけの資料（#7274）。
-      { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
-      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
-      {
-        href: QUESTION_TEMPLATES_NAV_ITEM.href,
-        labelKey: "nav.questionTemplates",
-        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
-        permission: MENU_PERMISSIONS.questionTemplates,
-      },
-      // チャット・RAG 検索の実行の一覧と詳細（#1890）。アイコンは NL2SQL・Agent の実行履歴と同じ。
-      { href: APP_ROUTES.history, labelKey: "nav.history", icon: History, permission: MENU_PERMISSIONS.history },
+      ...aiUseNavItems({
+        historyHref: APP_ROUTES.history,
+        permissions: MENU_PERMISSIONS,
+        items: AI_USE_ITEMS,
+      }),
     ],
   },
   {

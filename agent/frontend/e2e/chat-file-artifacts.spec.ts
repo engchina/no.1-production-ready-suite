@@ -95,7 +95,7 @@ for (const viewport of VIEWPORTS) {
         const requested = await mockDownload(page);
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.addInitScript((value) => {
-          window.localStorage.setItem("production-ready-agent.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+          window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
         }, theme);
         await page.goto("/chat");
         await openThread(page);

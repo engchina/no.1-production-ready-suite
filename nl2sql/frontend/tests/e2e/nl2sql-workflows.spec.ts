@@ -3852,7 +3852,7 @@ for (const theme of ["light", "dark"]) {
       test.skip(wide && isMobile, "1920px は desktop project で検証する");
       if (wide) await page.setViewportSize({ width: 1920, height: 1000 });
       await page.addInitScript(value => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await mockNl2SqlApi(page);
       let jobs = 0;
@@ -10299,7 +10299,7 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   // theme.ts は ui-store の変更ごとに html.dark を toggle し直すため、classList を直接触ると
   // store 更新(サイドバー状態等)で light へ戻る。永続化されたテーマ選好として dark を与える。
   await page.addInitScript(() => {
-    const key = "production-ready-nl2sql.ui";
+    const key = "production-ready-suite.ui";
     const stored = JSON.parse(window.localStorage.getItem(key) ?? "null") ?? { state: {}, version: 0 };
     stored.state = { ...stored.state, theme: "dark" };
     window.localStorage.setItem(key, JSON.stringify(stored));
@@ -19904,7 +19904,7 @@ for (const theme of ["light", "dark"] as const) {
   // #535: 一覧の絞り込みは入力に合わせて適用し、「絞り込み」ボタンを置かない。IME の変換中は問い合わせない。
   test(`learning candidate search applies as you type without a filter button and waits for IME commit (${theme})`, async ({ page }, testInfo) => {
     await page.addInitScript((value) => {
-      localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({
         state: { sidebarCollapsed: false, collapsedSections: {}, theme: value }, version: 0,
       }));
     }, theme);

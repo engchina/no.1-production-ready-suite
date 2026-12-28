@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """統合 OCI Resource Manager stack zip の入力契約と配備契約を検証する（#217）。
 
-1つの ADB を全製品で共有し、選んだ製品（RAG / NL2SQL / Agent）\
+1つの ADB を全製品で共有し、3 製品（RAG / NL2SQL / Agent）\
 をすべて 1 台の Compute に入れる stack（#1316）の、
 Resource Manager フォーム・Terraform・cloud-init と、platform/deploy \
 の suite の配備（Nginx の prefix・HTTPS）、
@@ -93,7 +93,7 @@ BASTION_DEFAULTS = {
     "bastion_boot_volume_vpus": "10",
 }
 BASTION_VNC_PORT = "5901"
-# 製品ごとの入力は、その製品を選んだときだけフォームに出す（group
+# 製品ごとの入力は、主 Compute を作るときだけフォームに出す（group
 # の visible と、group 内の変数の接頭辞）。
 PRODUCT_GROUPS = {
     "NL2SQL Deep Data Security": "nl2sql",
@@ -125,10 +125,9 @@ TLS_SERVER_SUBJECT_PREFIX = "/C=JP/ST=Tokyo/L=Minato-ku/O=Oracle/OU=Production R
 SUITE_DEPLOY_DIR = REPO_ROOT / "platform" / "deploy"
 # 3製品の構成管理者（system_admin。共通 .env の PLATFORM_ADMIN_*）
 # のパスワードは共通の入力（#214 / #215）。
-# 製品を選ばないとフォームから消えるため、Resource Manager
+# 主 Compute を作らないとフォームから消えるため、Resource Manager
 # では任意入力にして Terraform の precondition で必須にする。
 ADMIN_PASSWORD_VARIABLE = "app_admin_login_user_password"
-ADMIN_PASSWORD_PRODUCTS = ("rag", "nl2sql", "agent")
 # Compute と ADB の配備を許可するリージョン。
 SUPPORTED_REGIONS = ("ap-osaka-1", "ap-tokyo-1", "us-chicago-1")
 # Compute の OS は Oracle Linux 9（platform image の
@@ -616,23 +615,10 @@ def _verify_schema(schema: str, variables: str) -> None:
             context=f"{name} Terraform default",
         )
 
-    # 配備する製品の選択は画面に出さず、3 製品をすべて配備する（#1562。Suite はセットで配備する）。
-    selection_visible, selection = groups.get("配備する製品", ("", []))
-    if selection_visible != "false":
-        raise AssertionError("product selection group must be hidden")
-    if selection != [f"deploy_{product}" for product in PRODUCTS]:
-        raise AssertionError(f"product selection group must list deploy_* in order: {selection}")
+    # 3 製品は必ずすべて配備する。製品を選ぶ入力は、画面に出さない形でも持たない（#7351）。
     for product in PRODUCTS:
-        _require_all(
-            _schema_variable(schema, f"deploy_{product}"),
-            ["type: boolean", "required: true", "visible: false", "default: true"],
-            context=f"deploy_{product} schema",
-        )
-        _require_all(
-            _terraform_variable(variables, f"deploy_{product}"),
-            ["type        = bool", "default     = true"],
-            context=f"deploy_{product} Terraform default",
-        )
+        if re.search(rf"\bdeploy_{product}\b", schema + variables):
+            raise AssertionError(f"product selection input must not exist: deploy_{product}")
     # 主 Compute を作るか（#6430）。既定は作る。オフでは主
     # Compute と 3 製品の入力をフォームから消す。
     suite_visible, suite = groups.get("Production Ready Suite", ("", []))
@@ -660,22 +646,15 @@ def _verify_schema(schema: str, variables: str) -> None:
             )
     for title, product in PRODUCT_GROUPS.items():
         visible, members = groups.get(title, ("", []))
-        if visible != f"and:\n        - deploy_suite\n        - deploy_{product}":
+        if visible != "deploy_suite":
             raise AssertionError(
-                f"{title} group must be visible only when deploy_suite "
-                f"and deploy_{product} are selected"
+                f"{title} group must be visible only when deploy_suite is selected"
             )
         foreign = [name for name in members if not name.startswith(f"{product}_")]
         if foreign:
             raise AssertionError(f"{title} group must hold only {product}_* variables: {foreign}")
-    admin_group_visible = "or:\n" + "".join(
-        f"        - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS
-    )
-    admin_group_visible_with_suite = "and:\n        - deploy_suite\n        - or:\n" + "".join(
-        f"            - deploy_{product}\n" for product in ADMIN_PASSWORD_PRODUCTS
-    )
     visible, members = groups.get("アプリケーション管理者", ("", []))
-    if visible + "\n" != admin_group_visible_with_suite or members != [ADMIN_PASSWORD_VARIABLE]:
+    if visible != "deploy_suite" or members != [ADMIN_PASSWORD_VARIABLE]:
         raise AssertionError(
             "the administrator group must hold only the shared admin password for every product"
         )
@@ -684,7 +663,7 @@ def _verify_schema(schema: str, variables: str) -> None:
         [
             "type: password",
             "required: false",
-            "visible:\n      " + admin_group_visible,
+            "visible: deploy_suite",
             "confirmation: true",
             "pattern: '^$|",
         ],
@@ -692,13 +671,13 @@ def _verify_schema(schema: str, variables: str) -> None:
     )
     _require_all(
         _schema_variable(schema, "nl2sql_oracle_deepsec_data_user_password"),
-        ["- deploy_nl2sql", "- nl2sql_oracle_deepsec_enabled", "confirmation: true"],
+        ["- deploy_suite", "- nl2sql_oracle_deepsec_enabled", "confirmation: true"],
         context="DeepSec password conditional schema",
     )
     # Deep Data Security は使う環境だけが有効にする（既定は無効。#1707）。
     _require_all(
         _schema_variable(schema, "nl2sql_oracle_deepsec_enabled"),
-        ["type: boolean", "required: true", "visible: deploy_nl2sql", "default: false"],
+        ["type: boolean", "required: true", "visible: deploy_suite", "default: false"],
         context="nl2sql_oracle_deepsec_enabled schema default",
     )
     _require_all(
@@ -734,7 +713,6 @@ def _verify_schema(schema: str, variables: str) -> None:
         "Bastion",
         "bastion の構成",
         "bastion のネットワークと接続",
-        "配備する製品",
         "Hidden",
     ]
     if list(groups) != expected_groups:
@@ -900,9 +878,9 @@ def _verify_schema(schema: str, variables: str) -> None:
     outputs = _schema_section(schema, "outputs")
     for product in PRODUCTS:
         block = re.search(rf"(?ms)^  {product}_application_url:\n.*?(?=^  [a-z]|\Z)", outputs)
-        if block is None or f"visible: deploy_{product}" not in block.group(0):
+        if block is None or "visible: deploy_suite" not in block.group(0):
             raise AssertionError(
-                f"{product}_application_url output must be shown only for deploy_{product}"
+                f"{product}_application_url output must be shown only when deploy_suite is selected"
             )
     block = re.search(r"(?ms)^  ca_certificate_url:\n.*?(?=^  [a-z]|\Z)", outputs)
     if block is None or "visible: https_enabled" not in block.group(0):
@@ -1000,14 +978,13 @@ def _verify_terraform(
             'try(trimspace(self.compartment_id), "") == "" ? true : self.compartment_id '
             "== trimspace(var.adb_compartment_ocid)",
             'resource "oci_database_autonomous_database_wallet"',
-            # ADB の入力と製品の選択は、常に1つ作る Wallet の precondition で1回だけ検証する。
-            "condition     = !var.deploy_suite || length(local.selected_products) > 0",
+            # ADB の入力は、常に1つ作る Wallet の precondition で1回だけ検証する。
             "プライベート・エンドポイントを作成する場合は、サブネットを選択してください。",
             "data.oci_core_subnet.adb_private_endpoint_subnet[0].vcn_id",
             "existing_adb_ocid, existing_oracle_user, and "
             "existing_oracle_password must be configured",
         ],
-        context="ADB and product selection",
+        context="ADB",
     )
     if "is_access_control_enabled" in adb:
         raise AssertionError(
@@ -1032,7 +1009,7 @@ def _verify_terraform(
     _require_all(
         compute,
         [
-            # 選んだ製品はすべて 1 台の Compute に入れる（#1316）。
+            # 3 製品はすべて 1 台の Compute に入れる（#1316）。
             'resource "oci_core_instance" "suite" {',
             # deploy_suite=false では作らない。count を足す前の
             # stack の Compute を作り直さない（#6430）。
@@ -1049,7 +1026,7 @@ def _verify_terraform(
             # の中で使う port を使わせない（#1316）。
             "condition     = length(local.public_ports_reserved) == 0",
             'var.platform_environment == "local" || var.https_enabled',
-            "!var.deploy_nl2sql || !var.nl2sql_oracle_deepsec_enabled",
+            "!var.nl2sql_oracle_deepsec_enabled",
             # 3製品で同じサービス間 token の署名鍵。
             'resource "random_password" "service_token_secret" {',
             "special = false",
@@ -1078,11 +1055,7 @@ def _verify_terraform(
         normalized,
         [
             f'wallet_dir_host = "{WALLET_DIR}"',
-            "rag = var.deploy_suite && var.deploy_rag",
-            "nl2sql = var.deploy_suite && var.deploy_nl2sql",
-            "agent = var.deploy_suite && var.deploy_agent",
-            'selected_products = [for product in ["rag", "nl2sql", "agent"] '
-            ": product if local.product_enabled[product]]",
+            'selected_products = var.deploy_suite ? ["rag", "nl2sql", "agent"] : []',
             "backend_envs = { for product in local.selected_products : product "
             "=> base64gzip(local.backend_envs[product]) }",
             "platform_env = base64gzip(local.platform_env)",
@@ -1092,17 +1065,16 @@ def _verify_terraform(
             "http_port = tostring(var.http_port)",
             "https_port = tostring(var.https_port)",
             "timezone = var.timezone",
-            'rag_services = var.deploy_rag ? join(" ", local.rag_services) : ""',
+            'rag_services = join(" ", local.rag_services)',
             "application_git_ref = var.application_git_ref",
             "application_git_url = var.application_git_url",
             # MCP は同じ Compute の backend を 127.0.0.1 で直接呼ぶ（Nginx を通さない）。
-            f'rag = var.deploy_rag ? "http://127.0.0.1:{BACKEND_PORTS["rag"]}/api/mcp" : ""',
-            "nl2sql = var.deploy_nl2sql ? "
-            f'"http://127.0.0.1:{BACKEND_PORTS["nl2sql"]}/api/mcp" : ""',
+            f'rag = "http://127.0.0.1:{BACKEND_PORTS["rag"]}/api/mcp"',
+            f'nl2sql = "http://127.0.0.1:{BACKEND_PORTS["nl2sql"]}/api/mcp"',
             # 画面から RAG の図を開く起点は同じ origin の /rag（#1311 / #1316）。
-            'rag = var.deploy_rag ? "/rag" : ""',
+            'rag = "/rag"',
         ],
-        context="product selection and cloud-init rendering",
+        context="products and cloud-init rendering",
     )
     for product in PRODUCTS:
         _require_all(
@@ -2390,7 +2362,7 @@ def _verify_aidp(
             f"the {AIDP_GROUP} group must list the AIDP inputs in order: {members}"
         )
     titles = list(groups)
-    order = ["NL2SQL Deep Data Security", AIDP_GROUP, "配備する製品"]
+    order = ["NL2SQL Deep Data Security", AIDP_GROUP]
     if [title for title in titles if title in order] != order:
         raise AssertionError(
             f"the {AIDP_GROUP} group must follow NL2SQL Deep Data Security: {titles}"

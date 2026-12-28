@@ -653,7 +653,7 @@ for (const theme of ["light", "dark"]) {
       test.skip(testInfo.project.name !== "desktop" && width !== 1280, "モバイルは375幅で確認");
       if (testInfo.project.name === "desktop") await page.setViewportSize({ width, height: 1000 });
       await page.addInitScript((theme) => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({
           state: { sidebarCollapsed: false, collapsedSections: {}, theme }, version: 0,
         }));
       }, theme);
@@ -796,7 +796,7 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   }
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-nl2sql.ui",
+      "production-ready-suite.ui",
       JSON.stringify({
         state: { sidebarCollapsed: false, collapsedSections: {}, theme: "dark" },
         version: 0,
@@ -896,7 +896,7 @@ test("画面がライトで OS がダークでも、接地パスの図は画面�
   await page.emulateMedia({ colorScheme: "dark" });
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-nl2sql.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: false, collapsedSections: {}, theme: "light" }, version: 0 })
     );
   });
@@ -1773,7 +1773,7 @@ for (const theme of ["light", "dark"]) {
     test(`公開版のない Profile に物理 graph を表示しない ${theme} ${width}`, { tag: "@responsive" }, async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop" && width !== 1280, "モバイルは375幅で確認");
       if (testInfo.project.name === "desktop") await page.setViewportSize({ width, height: 1000 });
-      await page.addInitScript(theme => localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({state:{theme},version:0})), theme);
+      await page.addInitScript(theme => localStorage.setItem("production-ready-suite.ui", JSON.stringify({state:{theme},version:0})), theme);
       await mockApi(page, { ontologyGraph: employeeOntologyGraph });
       let published = false;
       let wrongRevision = false;
@@ -2389,7 +2389,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
     test(`ontology ${theme}`, async ({ page, isMobile }) => {
       await page.setViewportSize(visualViewport(isMobile));
       await page.addInitScript((value) => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
         Element.prototype.requestFullscreen = () => Promise.reject(new Error());
       }, theme);
       await mockApi(page);
@@ -2412,7 +2412,7 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
     test(`er ${theme}`, async ({ page, isMobile }) => {
       await page.setViewportSize(visualViewport(isMobile));
       await page.addInitScript((value) => {
-        localStorage.setItem("production-ready-nl2sql.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
         Element.prototype.requestFullscreen = () => Promise.reject(new Error());
       }, theme);
       await mockApi(page, { ontologyGraph: erDetailOntologyGraph });

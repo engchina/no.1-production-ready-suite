@@ -114,9 +114,9 @@ Backend は常に OCI Enterprise AI、OCI Generative AI、Oracle AI Database を
 ## OCI への配備（Resource Manager）
 
 3製品共通の Terraform stack（monorepo root の `terraform/stack/`）で配備します。Oracle Autonomous AI Database は NL2SQL / Agent と共有し、
-RAG は専用の Compute 1 台に NL2SQL / Agent と同じネイティブ配備（uv の venv + systemd + Nginx。Docker は使わない。#286）を作ります
+RAG は NL2SQL / Agent と同じ Compute 1 台に、同じネイティブ配備（uv の venv + systemd + Nginx。Docker は使わない。#286）を作ります
 （CPU の parser だけを配備する）。以前の Docker Compose で配備した環境の移行は [docs/deployment/updates/286-docker-compose-to-native.md](./docs/deployment/updates/286-docker-compose-to-native.md) を参照してください。
-「配備する製品」で RAG を選び、入力・配備方式・instance 上の構成・制約は [terraform/README.md](../terraform/README.md) を参照してください。
+3 製品は必ず一緒に配備します。入力・配備方式・instance 上の構成・制約は [terraform/README.md](../terraform/README.md) を参照してください。
 
 ## ロードマップ
 

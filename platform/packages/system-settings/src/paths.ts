@@ -5,9 +5,11 @@ import {
   Cloud,
   Database,
   FileClock,
+  History,
   KeyRound,
   KeySquare,
   MessageSquareWarning,
+  MessagesSquare,
   Palette,
   Paperclip,
   Shield,
@@ -181,8 +183,24 @@ export const AUDIT_LOGS_NAV_ITEM = {
   key: "auditLogs", href: AUDIT_LOGS_PATH, labelKey: "nav.settingsAuditLogs", icon: FileClock,
 } as const;
 
-/** 質問テンプレート（3 製品で共有。「AI 活用」の実行履歴の直前。#7273）。 */
+/** 質問テンプレート（3 製品で共有。#7273）。 */
 export const QUESTION_TEMPLATES_PATH = "/question-templates";
-export const QUESTION_TEMPLATES_NAV_ITEM = {
-  key: "questionTemplates", href: QUESTION_TEMPLATES_PATH, labelKey: "nav.questionTemplates", icon: TextQuote,
-} as const;
+
+/**
+ * サイドナビ「AI 活用」の並び（#7351）。3 製品に共通の項目（チャット・質問テンプレート・実行履歴）の名前の key・
+ * アイコン・位置はここで決め、製品だけの項目はチャットの直後に置く。
+ */
+export function aiUseNavItems<Permission extends string, Item = never>(product: {
+  /** 実行履歴の画面の path（製品で違う）。 */
+  historyHref: string;
+  permissions: { chat: Permission; questionTemplates: Permission; history: Permission };
+  items?: readonly Item[];
+}) {
+  const { historyHref, permissions, items = [] } = product;
+  return [
+    { href: "/chat", labelKey: "nav.chat", icon: MessagesSquare as LucideIcon, permission: permissions.chat },
+    ...items,
+    { href: QUESTION_TEMPLATES_PATH, labelKey: "nav.questionTemplates", icon: TextQuote as LucideIcon, permission: permissions.questionTemplates },
+    { href: historyHref, labelKey: "nav.history", icon: History as LucideIcon, permission: permissions.history },
+  ] as const;
+}

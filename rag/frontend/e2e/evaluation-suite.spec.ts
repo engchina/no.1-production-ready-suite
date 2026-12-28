@@ -26,7 +26,7 @@ test.beforeEach(async ({ page }) => {
 for (const theme of ["light", "dark"] as const) {
   test(`評価結果と読み込み中を共有カードへ収める (${theme})`, { tag: "@responsive" }, async ({ page }, info) => {
     await page.addInitScript((value) => {
-      localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
     }, theme);
     const jobs = await mockEvaluationJobs(page, { runResult: () => evaluationMetrics("standard") });
     await page.goto("/evaluation");

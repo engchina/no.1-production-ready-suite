@@ -10,8 +10,8 @@ updated: 2026-12-24
 # NL2SQL on OCI Compute — runtime and operations
 
 The Compute instance for NL2SQL is created by the suite-wide OCI Resource
-Manager stack. For the stack itself (product selection, the shared Autonomous
-AI Database, form inputs, packaging, and releases), see
+Manager stack. For the stack itself (the shared Autonomous AI Database,
+form inputs, packaging, and releases), see
 [`terraform/README.md`](../../terraform/README.md) (#217).
 
 This page covers what runs on the NL2SQL Compute instance and how to operate it.

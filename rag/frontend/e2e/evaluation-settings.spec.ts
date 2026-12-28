@@ -13,7 +13,7 @@ for (const viewport of [
 ]) {
   test(`評価の基準は品質評価の基準を表示する (${viewport.name})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.addInitScript((theme) => {
-      localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme }, version: 0 }));
+      localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme }, version: 0 }));
     }, viewport.theme);
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     if (viewport.collapse) await collapseSidebar(page);
@@ -169,7 +169,7 @@ test("品質評価設定取得に失敗したら再試行できる", async ({ pa
 async function collapseSidebar(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      "production-ready-rag.ui",
+      "production-ready-suite.ui",
       JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
     );
   });

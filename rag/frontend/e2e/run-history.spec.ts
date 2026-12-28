@@ -626,7 +626,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
   for (const theme of ["light", "dark"] as const) {
     test(`詳細: 複数行の項目は全行を項目に出し、その後の根拠の行をリンクにする（#4632・${theme}）`, async ({ page }, testInfo) => {
       await page.addInitScript((value) => {
-        window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await mockLocalAuth(page);
       const rows = [
@@ -1974,7 +1974,7 @@ test.describe("実行履歴の詳細の幅とテーマ", () => {
     test(`1280 / 1920px で横あふれが無く、見出しと本文の左端がそろう (${theme})`, async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "幅を指定して確かめる（desktop だけ）");
       await page.addInitScript((value) => {
-        window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+        window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
       }, theme);
       await mockLocalAuth(page);
       await mockRuns(page, [run(1)]);

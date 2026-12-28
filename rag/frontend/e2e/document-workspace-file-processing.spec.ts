@@ -1082,7 +1082,7 @@ for (const viewportCase of [
     test.skip(testInfo.project.name !== "desktop", "viewport は各ケースで指定する");
     await page.addInitScript((theme) => {
       window.localStorage.setItem(
-        "production-ready-rag.ui",
+        "production-ready-suite.ui",
         JSON.stringify({ state: { theme }, version: 0 })
       );
     }, viewportCase.theme);

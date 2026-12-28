@@ -143,7 +143,7 @@ export function App() {
         <Route
           path={APP_ROUTES.runs}
           element={
-            <Capability need="viewRuns" titleKey="nav.runs">
+            <Capability need="viewRuns" titleKey="nav.history">
               <RunsPage />
             </Capability>
           }

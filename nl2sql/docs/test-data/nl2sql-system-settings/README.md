@@ -24,7 +24,7 @@ updated: 2026-12-07
 | `model/` | モデル設定の正常 / 異常 payload |
 | `database/` | wallet ZIP、tnsnames、DB 設定関連ファイル |
 | `system-tables/` | システムテーブル説明用 SQL / migration メモ |
-| `appearance/` | `production-ready-nl2sql.ui` localStorage fixture |
+| `appearance/` | `production-ready-suite.ui` localStorage fixture |
 
 ## 注意
 

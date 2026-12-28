@@ -216,6 +216,8 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 - **`.pr-skip-link`（本文へスキップ）と `<main id="pr-main" tabIndex={-1}>` を出力。** サイドバーが20項目を超えるため、キーボード利用者が毎ページ全 nav を Tab 通過していました
 - **セクションの既定の開閉（#1563）**: 保存済みの開閉（ui-store の `collapsedSections`）が無いセクションは `NavSection.defaultCollapsed` に従う（既定は展開）。3 製品は業務の入口の「AI 活用」（`nav.section.use`）だけを展開し、ほかのセクションに `defaultCollapsed: true` を付ける（製品は nav config で指定するだけ）。今のページを含むセクションは閉じていても開き、利用者が開閉した状態は保存して既定より優先する
+- **製品名は製品の切り替えのボタン（#7351。[D-7348](../../../docs/decisions/D-7348-ai-use-one-set.md)）**: サイドバーの見出しの製品名を押すと、Production Ready Agent → RAG → NL2SQL の順のメニューが開く（WAI-ARIA の Menu Button。今の製品に `Check` と `aria-current`）。項目は通常のリンクで、新しいタブでも開ける。折りたたんだときは見出しの下に切り替えのアイコンを 1 つ出し、ドロワーでは見出しに同じボタンを出す。移動先は `productLinks`（配備は同じ origin の `/agent/`・`/rag/`・`/nl2sql/`、ローカルは製品の port）。移る前に `useUnsavedChangesGuard` の確認を通す。権限の無い製品も出す（移った先が案内する）
+- **サイドバーの開閉と配色は 3 製品で 1 つの保存（#7351）**: localStorage の `production-ready-suite.ui`。同じ origin の配備では、製品を移っても・別のタブで変えても同じになる
 - **md 未満（767px 以下）はナビをドロワーにする（#367。2026-09-28 に案 A に決定。案 B「アイコン列を維持」・案 C「下部タブバー」は採らない）。** 3 製品の nav config と `Sidebar` の props は変えず、`AppShell` がモードを切り替えます
   - サイドバーを隠し、画面の上端に、サイドバーと同じ常時暗い面（`data-surface="inverted"`。#6239）のバーを置く。左端に「メニュー」ボタン（lucide `Menu`、`aria-expanded` / `aria-controls`、44px）、その右に製品名（`Sidebar` の `title`）。バーは本文のスクロールの外にあり、どこまでスクロールしてもメニューに届く
   - 開くと左からドロワー（`role="dialog"` + `aria-modal`、幅 `--sidebar-width`、画面幅 − 3.5rem まで）と scrim（`--scrim`）。ドロワーの中の `Sidebar` は折りたたみの選好（`collapsed`）に関係なく展開して描き、折りたたみボタンの代わりに「メニューを閉じる」（`X`）を出す

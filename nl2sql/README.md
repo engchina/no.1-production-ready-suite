@@ -15,8 +15,8 @@ Click the button below to open OCI Resource Manager with the Osaka region
 
 NL2SQL is deployed by the suite-wide stack (`terraform/stack/` at the monorepo
 root, #217). One Autonomous AI Database is shared with RAG and the Agent Control
-Plane, and NL2SQL gets its own Compute instance. Select NL2SQL under
-「配備する製品」 in the Resource Manager form. The button uses the pinned
+Plane, and all three products are always deployed together on one Compute
+instance. The button uses the pinned
 `suite-v0.1.0` release asset `production-ready-suite-terraform-stack.zip`; it
 works once that release is published. Always pin a `suite-v*` tag instead of
 `releases/latest`.

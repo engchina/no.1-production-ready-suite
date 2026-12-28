@@ -106,7 +106,7 @@ const SYNTHETIC_DESCRIPTION = `合成の長い説明です。${"説明を省略�
 const SYNTHETIC_INSTRUCTIONS = Array.from({length:80},(_,i)=>`## 合成段落 ${i+1}\n\n完全な説明 ${i+1}。利用者が最後まで読み、同じ内容を書き出せることを確認します。`).join("\n\n");
 for (const theme of ["light","dark"] as const) {
   test(`長いスキル概要と指示を省略せず操作できる ${theme}`,{tag:"@responsive"},async({page,mockApi},testInfo)=>{
-    await page.addInitScript(value=>localStorage.setItem("production-ready-agent.ui",JSON.stringify({state:{theme:value,sidebarCollapsed:true},version:0})),theme);
+    await page.addInitScript(value=>localStorage.setItem("production-ready-suite.ui",JSON.stringify({state:{theme:value,sidebarCollapsed:true},version:0})),theme);
     mockApi.state.skills.push({id:SYNTHETIC_SKILL_ID,name:`合成スキル${"SyntheticName".repeat(14)}`,description:SYNTHETIC_DESCRIPTION,instructions:SYNTHETIC_INSTRUCTIONS,mcp_requirements:[],references:[],enabled:true,tags:[],source:"builtin",created_at:MOCK_NOW,updated_at:MOCK_NOW});
     const zip=Buffer.from("PK\u0005\u0006"+"\u0000".repeat(18),"binary");let requested="";
     await page.route("**/api/skills/*/export",route=>{requested=decodeURIComponent(new URL(route.request().url()).pathname);return route.fulfill({contentType:"application/zip",headers:{"Content-Disposition":'attachment; filename="synthetic-skill.zip"'},body:zip});});
@@ -139,7 +139,7 @@ for (const theme of ["light","dark"] as const) {
     expect(mockApi.state.skills.find(s=>s.id===SYNTHETIC_SKILL_ID)!.instructions).toBe(SYNTHETIC_INSTRUCTIONS);
   });
   test(`短いスキル指示を上限高へ引き伸ばさない ${theme}`,{tag:"@responsive"},async({page,mockApi})=>{
-    await page.addInitScript(value=>localStorage.setItem("production-ready-agent.ui",JSON.stringify({state:{theme:value},version:0})),theme);
+    await page.addInitScript(value=>localStorage.setItem("production-ready-suite.ui",JSON.stringify({state:{theme:value},version:0})),theme);
     mockApi.state.skills.push({id:"synthetic-short",name:"短い合成スキル",description:"短い説明",instructions:"短い合成本文。",mcp_requirements:[],references:[],enabled:true,tags:[],source:"builtin",created_at:MOCK_NOW,updated_at:MOCK_NOW});
     await page.goto("/skills?id=synthetic-short");const region=page.getByTestId("skill-instructions-view").locator("..");await expect(region).toBeVisible();const size=await region.evaluate(e=>({height:e.clientHeight,scroll:e.scrollHeight,root:parseFloat(getComputedStyle(document.documentElement).fontSize)}));expect(size.scroll).toBeLessThanOrEqual(size.height);expect(size.height).toBeLessThan(26.25*size.root);
   });

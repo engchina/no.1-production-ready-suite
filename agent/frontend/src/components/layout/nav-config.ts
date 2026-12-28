@@ -1,25 +1,31 @@
 import {
   Blocks,
+  BookSearch,
   Bot,
   ChartColumn,
   CalendarClock,
   Cpu,
+  FileCode2,
+  FileLock2,
+  FileSearch,
   FlaskConical,
-  History,
   LockKeyhole,
-  MessagesSquare,
+  MessageSquareCode,
+  Network,
   PlugZap,
+  Sparkles,
   TableProperties,
   ThumbsUp,
   type LucideIcon,
 } from "lucide-react";
+import type { ProductId } from "@production-ready/ui";
 
 import {
   ANSWER_NOTICE_NAV_ITEM,
   API_KEY_ADMIN_NAV_ITEM,
   GUARDRAIL_SETTINGS_NAV_ITEM,
   AUDIT_LOGS_NAV_ITEM,
-  QUESTION_TEMPLATES_NAV_ITEM,
+  aiUseNavItems,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
   CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
@@ -40,6 +46,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** 画面を開くのに必要なメニュー権限（ナビの表示とルートの保護に使う。#215）。 */
   permission: string;
+  /** ほかの製品の画面（`href` はその製品の中の path。Agent の route には無い。#7351）。 */
+  product?: ProductId;
 }
 
 export interface NavSection {
@@ -69,6 +77,20 @@ const USER_ROLE_MENU_PERMISSIONS = {
 } satisfies Record<UserRoleKey, string>;
 
 /**
+ * 「AI 活用」に出す RAG と NL2SQL の画面（#7351。D-7348）。Agent だけは 3 製品の項目を全部出し、押すとその製品の画面を開く。
+ * 名前・アイコン・権限は、その製品の nav-config と同じにする。
+ */
+const AI_USE_ITEMS: NavItem[] = [
+  { product: "rag", href: "/search", labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
+  { product: "rag", href: "/wiki-search", labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
+  { product: "rag", href: "/graph-search", labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+  { product: "rag", href: "/personal-documents", labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
+  { product: "nl2sql", href: "/query", labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
+  { product: "nl2sql", href: "/direct-sql", labelKey: "nav.directSql", icon: FileCode2, permission: MENU_PERMISSIONS.directSql },
+  { product: "nl2sql", href: "/sql-to-question", labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
+];
+
+/**
  * Agent コンソールのサイドナビ構成（共有 Sidebar が消費する）。並び方は NL2SQL / RAG と同じで、上に一般の
  * 利用者が使う画面、下に管理者の画面を置く（AI 活用 → Agent 構築 → 改善・運用 → セキュリティ設定 →
  * 共通のユーザーとロール → 運用設定 → 共通のシステム設定。#658 / #774 / #776 / #791）。
@@ -78,21 +100,9 @@ export const NAV_SECTIONS: NavSection[] = [
     // 一般の利用者が毎日使う画面（#791）。NL2SQL の「AI 活用」と同じ名前・位置。先頭のチャットが既定の入口
     // （RAG と同じ。route-permissions の defaultEntryRoute）。
     titleKey: "nav.section.use",
-    items: [
-      // 業務利用者の入口（#768。RAG のチャットと同じアイコン）。
-      { href: APP_ROUTES.chat, labelKey: "nav.chat", icon: MessagesSquare, permission: MENU_PERMISSIONS.chat },
-      // 承認（`/approvals`）はナビに出さない（#5834）。画面と route は残し、URL で開く（権限は route-permissions の
-      // HIDDEN_ROUTE_PERMISSIONS）。承認 / 却下はチャットと実行の詳細でできる。
-      // 質問テンプレート（3 製品で共有。どの製品でも実行履歴の直前。#7273）。
-      {
-        href: QUESTION_TEMPLATES_NAV_ITEM.href,
-        labelKey: "nav.questionTemplates",
-        icon: QUESTION_TEMPLATES_NAV_ITEM.icon as LucideIcon,
-        permission: MENU_PERMISSIONS.questionTemplates,
-      },
-      // Run の一覧（URL・権限コードは変えない）。名前とアイコンは NL2SQL の「実行履歴」と同じ（#791）。
-      { href: APP_ROUTES.runs, labelKey: "nav.runs", icon: History, permission: MENU_PERMISSIONS.runs },
-    ],
+    // 承認（`/approvals`）はナビに出さない（#5834）。画面と route は残し、URL で開く（権限は route-permissions の
+    // HIDDEN_ROUTE_PERMISSIONS）。承認 / 却下はチャットと実行の詳細でできる。
+    items: [...aiUseNavItems({ historyHref: APP_ROUTES.runs, permissions: { ...MENU_PERMISSIONS, history: MENU_PERMISSIONS.runs }, items: AI_USE_ITEMS })],
   },
   {
     // 管理者が業務 Agent を作る画面（#791）。RAG の「ナレッジ構築」・NL2SQL の「データ準備」に当たる。
@@ -236,8 +246,8 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** ナビの全項目（並び順どおり）。ルートの権限と既定の入口の判定に使う。 */
-export const NAV_ITEMS: readonly NavItem[] = NAV_SECTIONS.flatMap((section) => section.items);
+/** Agent の画面のナビの全項目（並び順どおり）。ルートの権限と既定の入口の判定に使う（ほかの製品の画面は除く）。 */
+export const NAV_ITEMS: readonly NavItem[] = NAV_SECTIONS.flatMap((section) => section.items).filter((item) => !item.product);
 
 /** 利用者に権限のある項目だけを残したナビ構成。項目が 0 件になったセクションは除く（#215）。 */
 export function visibleNavSections(

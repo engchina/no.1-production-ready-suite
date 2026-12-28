@@ -766,7 +766,7 @@ test("前の版に戻す失敗は、押した場所の直下に、失敗した�
 
 async function useTheme(page: Page, theme: "light" | "dark") {
   await page.addInitScript((value) => {
-    window.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+    window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
   }, theme);
 }
 

@@ -15,7 +15,7 @@ for (const viewport of [
     if (viewport.collapseSidebar) {
       await page.addInitScript(() => {
         window.localStorage.setItem(
-          "production-ready-rag.ui",
+          "production-ready-suite.ui",
           JSON.stringify({ state: { sidebarCollapsed: true }, version: 0 })
         );
       });
