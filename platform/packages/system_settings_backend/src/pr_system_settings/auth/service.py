@@ -290,7 +290,7 @@ class AuthService:
             if isinstance(store, OracleAuthStore)
             else InMemoryChatShareStore()
         )
-        # 利用者ごとの回答の書き方（使うのは RAG のチャットだけ。#7304）。
+        # 利用者ごとの回答の書き方（使うのは RAG の回答だけ。#7304）。
         self.answer_style = AnswerStyleProvider(
             store.answer_style_store()
             if isinstance(store, OracleAuthStore)

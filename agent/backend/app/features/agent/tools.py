@@ -273,7 +273,7 @@ class ToolInvocationContext(BaseModel):
     user_uuid: str | None = None
     # Run のきっかけ（`run_facts.run_source`。品質評価の Run は `evaluation`）。サービストークンの
     # claim `run_source` に入れ、呼び先の実行履歴が品質評価の実行を区別する（NL2SQL。#1986）。
-    # RAG は本人の回答の書き方を `user` の質問にだけ使う（D-7349）。
+    # RAG は本人の回答の書き方を `user` の質問にだけ使う（D-7354）。
     # 呼び先は見え方だけに使い、権限・対象範囲の判定には使わない。
     run_source: str | None = None
     # 利用者がこの質問で個人用の資料をオフにした（RAG の claim `personal_documents`。#7352）。

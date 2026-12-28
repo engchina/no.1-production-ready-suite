@@ -2,19 +2,15 @@
 export interface AnswerStyleData {
   enabled: boolean;
   text: string;
-  /** 本人が直した内容か（自動の更新を止めている）。 */
-  edited: boolean;
   updated_at: string | null;
   version: number;
   max_chars: number;
-  questions_per_update: number;
 }
 
 export interface AnswerStyleApi {
   get: (options?: { signal?: AbortSignal }) => Promise<AnswerStyleData>;
   setEnabled: (enabled: boolean) => Promise<AnswerStyleData>;
   save: (payload: { text: string; version: number }) => Promise<AnswerStyleData>;
-  resumeAuto: () => Promise<AnswerStyleData>;
   clear: () => Promise<AnswerStyleData>;
 }
 
@@ -35,7 +31,6 @@ export function createAnswerStyleApi(request: Request): AnswerStyleApi {
     get: ({ signal } = {}) => request(path, { signal }),
     setEnabled: (enabled) => request(`${path}/enabled`, send("PUT", { enabled })),
     save: (payload) => request(path, send("PUT", payload)),
-    resumeAuto: () => request(`${path}/auto`, send("POST")),
     clear: () => request(path, send("DELETE")),
   };
 }

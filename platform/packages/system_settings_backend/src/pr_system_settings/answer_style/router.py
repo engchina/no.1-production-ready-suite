@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -18,18 +19,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..auth.domain import Principal
 from ..auth.errors import SecurityApiError
 from ..auth.service import AuthService
-from .updater import MIN_NEW_QUESTIONS, normalize_style_text
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 class AnswerStyleData(BaseModel):
     enabled: bool
     text: str
-    # 本人が直した（自動の更新を止めている）。
-    edited: bool
     updated_at: UtcDatetime | None
     version: int
     max_chars: int = ANSWER_STYLE_MAX_CHARS
-    questions_per_update: int = MIN_NEW_QUESTIONS
 
 
 class AnswerStyleEnabledUpdate(BaseModel):
@@ -45,7 +44,9 @@ class AnswerStyleTextUpdate(BaseModel):
     @field_validator("text")
     @classmethod
     def _text(cls, value: str) -> str:
-        text = normalize_style_text(value)
+        text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if _CONTROL_CHAR_RE.search(text):
+            raise ValueError("改行とタブ以外の制御文字は使えません。")
         if not text:
             raise ValueError("プロファイルを入力してください。")
         if len(text) > ANSWER_STYLE_MAX_CHARS:
@@ -69,7 +70,6 @@ def build_answer_style_router(
             data=AnswerStyleData(
                 enabled=style.enabled,
                 text=style.text,
-                edited=style.edited,
                 updated_at=style.updated_at,
                 version=style.version,
             )
@@ -103,10 +103,10 @@ def build_answer_style_router(
     def update_answer_style(
         payload: AnswerStyleTextUpdate, request: Request
     ) -> ApiResponse[AnswerStyleData]:
-        """本人が直した内容を保存する。「自動に戻す」まで自動の更新を止める。"""
+        """本人が書いた内容を保存する。"""
         principal = current_principal(request)
         require_available()
-        if not get_service().answer_style.store.save_edited(
+        if not get_service().answer_style.store.save_text(
             principal.user_uuid,
             payload.text,
             expected_version=payload.version,
@@ -119,16 +119,10 @@ def build_answer_style_router(
             )
         return data(principal)
 
-    @router.post("/account/answer-style/auto", response_model=ApiResponse[AnswerStyleData])
-    def resume_answer_style_auto(request: Request) -> ApiResponse[AnswerStyleData]:
-        principal = current_principal(request)
-        get_service().answer_style.store.resume_auto(principal.user_uuid)
-        return data(principal)
-
     @router.delete("/account/answer-style", response_model=ApiResponse[AnswerStyleData])
     def clear_answer_style(request: Request) -> ApiResponse[AnswerStyleData]:
         principal = current_principal(request)
-        get_service().answer_style.store.clear(principal.user_uuid, datetime.now(UTC))
+        get_service().answer_style.store.clear(principal.user_uuid)
         return data(principal)
 
     return router

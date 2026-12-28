@@ -34,7 +34,7 @@ class CurrentUserData(DisplayTimezoneData):
     allowed_knowledge_base_ids: list[str] | None = None
     debug_mode: bool = False
     password_change_allowed: bool
-    # 「回答の書き方」を使う設定か（オフなら、アカウントの画面にタブを出さない。D-7349）。
+    # 「回答の書き方」を使う設定か（オフなら、アカウントの画面にタブを出さない。D-7354）。
     answer_style_enabled: bool = False
 
     @classmethod
