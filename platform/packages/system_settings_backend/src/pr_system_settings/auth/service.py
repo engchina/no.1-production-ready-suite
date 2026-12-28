@@ -1206,12 +1206,16 @@ class AuthService:
             for user in users
         ]
 
+    def service_token_claims(self, token: str, *, audience: str) -> dict[str, Any]:
+        """署名・宛先・期限を確かめたサービストークンの claims。"""
+        secret = str(getattr(self.settings, "app_service_token_secret", "") or "")
+        return verify_service_token(secret, token, audience=audience)
+
     def authenticate_service_token(
         self, token: str, *, audience: str
     ) -> tuple[Principal, dict[str, Any]]:
         """サービストークン（#230）の `sub` の利用者として、現在の権限で principal を作る。"""
-        secret = str(getattr(self.settings, "app_service_token_secret", "") or "")
-        claims = verify_service_token(secret, token, audience=audience)
+        claims = self.service_token_claims(token, audience=audience)
         try:
             principal = self.principal_for_worker(str(claims["sub"]))
         except SecurityApiError as exc:

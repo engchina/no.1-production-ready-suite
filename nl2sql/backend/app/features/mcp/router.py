@@ -29,7 +29,7 @@ router = APIRouter(tags=["mcp"])
 
 
 def _trusted_service_token(request: Request) -> bool:
-    """署名を確かめたサービストークン（Agent の Run）の要求か（API キー・local の認証は False）。"""
+    """署名を確かめたサービストークン（Agent の Run）の要求か（ほかは False）。"""
 
     return getattr(request.state, "api_key", None) is None and isinstance(
         getattr(request.state, "service_token_claims", None), Mapping

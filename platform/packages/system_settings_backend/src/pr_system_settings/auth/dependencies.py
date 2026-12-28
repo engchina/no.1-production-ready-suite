@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from functools import partial
 from typing import Any, Protocol
 
@@ -130,6 +130,8 @@ async def authorize_request(
     if settings.local_debug_enabled:
         principal = local_debug_principal()
         request.state.principal = principal
+        if permission_route_path(request) in service_token_paths:
+            _read_local_service_token(request, service=service, audience=service_token_audience)
         token = enter_actor(principal)
         try:
             yield
@@ -260,6 +262,21 @@ async def _authenticate_service_token(
     return authenticated[0]
 
 
+def _read_local_service_token(request: Request, *, service: AuthService, audience: str) -> None:
+    """local の認証で、Agent の Run が付けた claims だけを読む（#7387）。
+
+    個人用の資料のオフ・Run の番号・データの範囲を、ログインの必要な設定と同じに効かせる。利用者は
+    local のまま。token が無い・確かめられない要求は、今までどおり claims なしで通す。
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return
+    with suppress(SecurityApiError):
+        request.state.service_token_claims = service.service_token_claims(
+            token.strip(), audience=audience
+        )
+
+
 def current_principal[P: Principal](request: Request, principal_class: type[P]) -> P:
     principal = getattr(request.state, "principal", None)
     if not isinstance(principal, principal_class):
@@ -276,7 +293,7 @@ def request_context(request: Request) -> tuple[str, str]:
 def service_token_profile_scope(request: Request) -> frozenset[str] | None:
     """サービストークンの呼び出しで使ってよいプロファイル（#1379）。claim が無ければ None。
 
-    Cookie の画面の呼び出しと local（token を見ない）は None（範囲なし）。
+    Cookie の画面の呼び出しは None（範囲なし）。
     """
     claims = getattr(request.state, "service_token_claims", None)
     return profile_scope_from_claims(claims if isinstance(claims, dict) else None)
