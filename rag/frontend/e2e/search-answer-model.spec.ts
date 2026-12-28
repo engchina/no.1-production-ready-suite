@@ -8,7 +8,7 @@ import {
 } from "./_helpers";
 
 /**
- * RAG 検索の回答（#3488）: チャットと同じ見出し（「回答モデル: …」、根拠の画像を添付した回答は「（画像も参照）」）を
+ * RAG 検索の回答（#3488）: 見出し（「回答モデル: …」、根拠の画像を添付した回答は「（画像も参照）」）を
  * 出す。
  * 内容は合成。desktop / 375px は playwright の project。
  */
@@ -34,15 +34,11 @@ async function mockApi(page: Page, attachedImages: number, review = false, citat
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
   await page.route("**/api/feedback/current**", route => route.fulfill({ json: envelope([]) }));
-  await page.route("**/api/search-answer-profiles**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/approved-faq/suggest")) {
-      return route.fulfill({ json: envelope({ suggestions: [] }) });
-    }
-    return route.fulfill({
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill({
       json: envelope({ items: [summary], total: 1, limit: 50, offset: 0, has_next: false }),
-    });
-  });
+    })
+  );
   await page.route("**/api/search/stream", (route) =>
     route.fulfill({
       status: 200,

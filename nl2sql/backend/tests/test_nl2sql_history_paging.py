@@ -508,7 +508,6 @@ def test_history_route_rejects_invalid_sort(sort: str, direction: str) -> None:
         "/api/nl2sql/classifier/training-candidates",
         "/api/nl2sql/quality-evaluations",
         "/api/nl2sql/quality-evaluations/missing-job/results",
-        "/api/nl2sql/chats",
         "/api/nl2sql/select-ai/feedback?profile_name=DEFAULT",
     ],
     ids=[
@@ -517,7 +516,6 @@ def test_history_route_rejects_invalid_sort(sort: str, direction: str) -> None:
         "candidates",
         "quality-jobs",
         "quality-results",
-        "chats",
         "select-ai-feedback",
     ],
 )
@@ -755,14 +753,10 @@ def test_history_identity_resolves_only_reserved_uuid_and_keeps_other_users(
     }
 
 
-# 実行した人と会話の持ち主（#1954）。hist-001: alice が自分の会話で実行、hist-002: admin が
-# alice の会話で実行、hist-003: admin が会話の無い実行、hist-004: bob、hist-005: 記録の無い行。
+# 実行した人（#1954）。hist-005 は実行した人の記録の無い行。
 _RUN_ITEMS = [
-    _history(1, "alice").model_copy(update={"conversation_owner_user_uuid": "alice"}),
-    _history(2, "admin").model_copy(update={"conversation_owner_user_uuid": "alice"}),
-    _history(3, "admin"),
-    _history(4, "bob").model_copy(update={"conversation_owner_user_uuid": "bob"}),
-    _history(5, ""),
+    _history(index, actor)
+    for index, actor in enumerate(("alice", "admin", "admin", "bob", ""), start=1)
 ]
 
 
@@ -770,9 +764,9 @@ _RUN_ITEMS = [
 @pytest.mark.parametrize(
     ("viewer", "all_users", "executor", "expected", "unfiltered"),
     [
-        ("alice", False, "all", ["hist-002", "hist-001"], 2),
-        ("alice", False, "mine", ["hist-001"], 2),
-        ("alice", False, "others", ["hist-002"], 2),
+        ("alice", False, "all", ["hist-001"], 1),
+        ("alice", False, "mine", ["hist-001"], 1),
+        ("alice", False, "others", [], 1),
         ("bob", False, "all", ["hist-004"], 1),
         ("bob", False, "others", [], 1),
         ("carol", False, "all", [], 0),
@@ -798,7 +792,7 @@ _RUN_ITEMS = [
         "anonymous-others",
     ],
 )
-def test_list_history_shows_runs_to_executor_and_conversation_owner(
+def test_list_history_shows_own_runs_and_all_runs_to_admin(
     factory: object,
     viewer: str,
     all_users: bool,
@@ -826,7 +820,7 @@ def test_list_history_rejects_unknown_executor_filter() -> None:
 
 
 def test_oracle_history_visibility_is_one_sql_condition() -> None:
-    """Oracle の一覧・件数は、見え方（実行した人か会話の持ち主）と「他の人が実行」を SQL で絞る。
+    """Oracle の一覧・件数は、見え方（`payload_any_filters`）と「他の人が実行」を SQL で絞る。
 
     値は bind で渡し、SQL に埋め込まない。実行した人の記録の無い行は「他の人が実行」に入る。
     """
@@ -845,7 +839,7 @@ def test_oracle_history_visibility_is_one_sql_condition() -> None:
         limit=10,
         payload_any_filters={
             "actor_user_uuid": "alice",
-            "conversation_owner_user_uuid": "alice",
+            "another_user_uuid": "alice",
         },
         payload_exclude_filters={"actor_user_uuid": "alice"},
     )
@@ -853,10 +847,7 @@ def test_oracle_history_visibility_is_one_sql_condition() -> None:
     count_sql, count_binds = cursor.execute.call_args_list[0].args
     page_sql, page_binds = cursor.execute.call_args_list[1].args
     actor = "JSON_VALUE(PAYLOAD_JSON, '$.actor_user_uuid' RETURNING VARCHAR2(4000) NULL ON ERROR)"
-    owner = (
-        "JSON_VALUE(PAYLOAD_JSON, '$.conversation_owner_user_uuid' "
-        "RETURNING VARCHAR2(4000) NULL ON ERROR)"
-    )
+    owner = "JSON_VALUE(PAYLOAD_JSON, '$.another_user_uuid' RETURNING VARCHAR2(4000) NULL ON ERROR)"
     for sql, binds in ((count_sql, count_binds), (page_sql, page_binds)):
         assert f"({actor} = :payload_any_0 OR {owner} = :payload_any_1)" in sql
         assert f"({actor} IS NULL OR {actor} <> :payload_exclude_0)" in sql
@@ -888,9 +879,8 @@ _KIND_ITEMS = [
         ("all", "all", "", ["hist-005", "hist-004", "hist-003", "hist-002", "hist-001"]),
         ("succeeded", "all", "", ["hist-005", "hist-003", "hist-001"]),
         ("blocked", "all", "", ["hist-004", "hist-002"]),
-        ("all", "chat", "", ["hist-004", "hist-002", "hist-001"]),
-        ("all", "query", "", ["hist-005", "hist-003"]),
-        ("blocked", "chat", "", ["hist-004", "hist-002"]),
+        ("all", "query", "", ["hist-005", "hist-004", "hist-003", "hist-002", "hist-001"]),
+        ("blocked", "query", "", ["hist-004", "hist-002"]),
         # 期間の開始はタイムゾーン付きの ISO 8601（画面の `toISOString()` の Z も読む）。
         ("all", "all", "2026-09-02T00:00:03.000Z", ["hist-005", "hist-004", "hist-003"]),
         ("all", "all", "2026-09-02T09:00:04+09:00", ["hist-005", "hist-004"]),
@@ -900,9 +890,8 @@ _KIND_ITEMS = [
         "all",
         "succeeded",
         "blocked",
-        "chat",
         "query",
-        "blocked-chat",
+        "blocked-query",
         "since-z",
         "since-offset",
         "combined",
@@ -967,12 +956,11 @@ _ORIGIN_ITEMS = [
         ),
         ("evaluation", "all", ["hist-009", "hist-008", "hist-007"], 9),
         ("mcp", "all", ["hist-006"], 6),
-        # SQL 生成は画面の行だけ（MCP・品質評価の行は会話の持ち主が無くても入れない）。
-        ("query", "all", ["hist-005", "hist-003"], 6),
-        ("chat", "all", ["hist-004", "hist-002", "hist-001"], 6),
+        # SQL 生成は画面の行だけ（MCP・品質評価の行は入れない）。
+        ("query", "all", ["hist-005", "hist-004", "hist-003", "hist-002", "hist-001"], 6),
         ("not_evaluation", "blocked", ["hist-004", "hist-002"], 6),
     ],
-    ids=["all", "not-evaluation", "evaluation", "mcp", "query", "chat", "not-evaluation-blocked"],
+    ids=["all", "not-evaluation", "evaluation", "mcp", "query", "not-evaluation-blocked"],
 )
 def test_list_history_kind_separates_mcp_and_evaluation(
     factory: object, kind: str, status: str, expected: list[str], unfiltered: int
@@ -1004,13 +992,12 @@ def test_history_route_returns_mcp_and_evaluation_kinds(monkeypatch: pytest.Monk
     kinds = {item.id: item.kind for item in admin.items}
     assert kinds["hist-006"] == "mcp"
     assert kinds["hist-007"] == kinds["hist-008"] == "evaluation"
-    assert kinds["hist-005"] == "query"
-    assert kinds["hist-001"] == "chat"
+    assert kinds["hist-005"] == kinds["hist-001"] == "query"
     hidden = _route_page(_principal(admin=True, user_uuid="admin"), kind="not_evaluation")
     assert "hist-007" not in {item.id for item in hidden.items}
     assert (hidden.unfiltered_total, hidden.hidden_evaluation_total) == (6, 0)
     alice = _route_page(_principal(admin=False, user_uuid="alice"), kind="not_evaluation")
-    assert [item.id for item in alice.items] == ["hist-002", "hist-001"]
+    assert [item.id for item in alice.items] == ["hist-001"]
     # carol は品質評価の行（hist-009）しか無い: 既定では 0 件で、隠している数を返す（空の状態）。
     carol = _route_page(_principal(admin=False, user_uuid="carol"), kind="not_evaluation")
     assert (carol.items, carol.unfiltered_total, carol.hidden_evaluation_total) == ([], 0, 1)
@@ -1059,18 +1046,15 @@ def _route_page(principal: Principal | None, **filters: str) -> HistoryData:
 
 
 def test_history_route_returns_kind_and_others_visible(monkeypatch: pytest.MonkeyPatch) -> None:
-    """行の種類（会話の持ち主の有無）と、他の人が実行した行が見えるか（列と絞り込みの判断）。"""
+    """行の種類と、他の人が実行した行が見えるか（列と絞り込みの判断）。"""
     service = _incremental_service(_KIND_ITEMS)
     monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
 
-    alice = _route_page(_principal(admin=False, user_uuid="alice"), kind="chat")
-    assert [item.id for item in alice.items] == ["hist-002", "hist-001"]
-    assert {item.kind for item in alice.items} == {"chat"}
-    # alice の会話で admin が実行した行がある（絞り込みに関わらず、見られる範囲で決める）。
-    assert alice.others_visible is True
-    assert _route_page(_principal(admin=False, user_uuid="bob")).others_visible is False
+    alice = _route_page(_principal(admin=False, user_uuid="alice"), kind="query")
+    assert [(item.id, item.kind) for item in alice.items] == [("hist-001", "query")]
+    assert alice.others_visible is False
     admin = _route_page(_principal(admin=True, user_uuid="admin"), kind="query")
-    assert [item.kind for item in admin.items] == ["query", "query"]
+    assert {item.kind for item in admin.items} == {"query"}
     assert admin.others_visible is True
     # 認証無効はすべての行を自分の実行とみなす（「実行者」を出さない）。
     assert _route_page(None).others_visible is False
@@ -1084,21 +1068,16 @@ def test_history_route_returns_kind_and_others_visible(monkeypatch: pytest.Monke
     ("viewer", "admin", "history_id", "visible"),
     [
         ("alice", False, "hist-001", True),
-        # alice の会話で admin が実行した往復は、持ち主の alice にも見える（#1954）。
-        ("alice", False, "hist-002", True),
         ("alice", False, "hist-003", False),
         ("alice", False, "hist-004", False),
-        ("bob", False, "hist-002", False),
         ("admin", True, "hist-004", True),
         ("admin", True, "hist-005", True),
         ("admin", True, "missing", False),
     ],
     ids=[
         "own",
-        "owner-of-admin-run",
-        "admin-standalone",
+        "admin-run",
         "other-user",
-        "stranger-conversation",
         "admin-any",
         "admin-unrecorded",
         "missing",
@@ -1120,14 +1099,14 @@ def test_history_item_route_follows_the_list_visibility(
     response = nl2sql_router.history_item(request, history_id)  # type: ignore[arg-type]
     assert response.data is not None
     assert response.data.id == history_id
-    assert response.data.kind == ("query" if history_id in {"hist-003", "hist-005"} else "chat")
+    assert response.data.kind == "query"
     stored = service.get_history_item(history_id)
     assert stored is not None
     assert response.data.executed_by_me is (stored.actor_user_uuid == viewer)
 
 
 def test_oracle_history_kind_and_since_are_sql_conditions() -> None:
-    """種類は会話の持ち主の有無（`IS [NOT] NULL`）、期間は実行日時の式と bind で比べる（#1955）。"""
+    """種類はきっかけの有無（`IS [NOT] NULL`）、期間は実行日時の式と bind で比べる（#1955）。"""
     connection = MagicMock()
     cursor = connection.cursor.return_value.__enter__.return_value
     cursor.fetchone.return_value = (0,)
@@ -1141,25 +1120,20 @@ def test_oracle_history_kind_and_since_are_sql_conditions() -> None:
         cursor=None,
         offset=0,
         limit=10,
-        payload_present_filters={"conversation_owner_user_uuid": True},
+        payload_present_filters={"run_source": True},
         created_since="2026-09-02T00:00:03+00:00",
     )
 
-    owner = (
-        "JSON_VALUE(PAYLOAD_JSON, '$.conversation_owner_user_uuid' "
-        "RETURNING VARCHAR2(4000) NULL ON ERROR)"
-    )
+    source = "JSON_VALUE(PAYLOAD_JSON, '$.run_source' RETURNING VARCHAR2(4000) NULL ON ERROR)"
     for call in cursor.execute.call_args_list[:2]:
         sql, binds = call.args
-        assert f"{owner} IS NOT NULL" in sql
+        assert f"{source} IS NOT NULL" in sql
         assert "JSON_VALUE(PAYLOAD_JSON, '$.created_at'" in sql
         assert ">= :created_since" in sql
         assert "2026-09-02" not in sql
         assert binds["created_since"] == "2026-09-02T00:00:03+00:00"
 
     cursor.execute.reset_mock()
-    repository.count_documents(
-        "history", payload_present_filters={"conversation_owner_user_uuid": False}
-    )
+    repository.count_documents("history", payload_present_filters={"run_source": False})
     query_sql, _binds = cursor.execute.call_args.args
-    assert f"{owner} IS NULL" in query_sql
+    assert f"{source} IS NULL" in query_sql

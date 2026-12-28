@@ -136,12 +136,12 @@ import { ChatProgress } from "@production-ready/ui";
 | `ProcessingIndicator` / `WorkflowProgressStrip` を拡張せず、新しい部品にした | `ProcessingIndicator` は 1 つの処理の 1 行（段階を持たない）で、設定・一覧の読み込みなど多くの所で使う。`WorkflowProgressStrip` は NL2SQL の SQL 生成の画面だけの工程の帯（工程ごとの説明・結果の中身・中止を持つ）。チャットの段階は両者の間の密度で、3 製品が使うため `packages/ui` に置く。経過時間の計算は `useOperationTiming`、開閉は `Disclosure`、スピナーは `Spinner` を使い回す |
 
 - 単体テストは `packages/ui/tests/chat-progress.test.tsx`。
-- 実ブラウザは NL2SQL `tests/e2e/sql-chat.spec.ts` の「#1145」のテスト（応答を遅らせて、送信・開始待ち・実行中・完了・失敗の段階を desktop / 375px・light / dark で確かめる）。
-- 使う所: NL2SQL の `features/nl2sql/SqlChatPage.tsx`、RAG の `components/chat/ChatClient.tsx`、Agent のチャットの `system-settings/src/agent-chat/ChatPage.tsx`。段階は 3 製品とも `useChatProgressStream`（下の節）で backend の段階のイベントから作り、名前は製品の段階の定義（NL2SQL `features/nl2sql/chatProgress.ts`・RAG `lib/chat-progress.ts`・Agent `lib/chat-progress.ts`）で付ける（#1359）。
+- 実ブラウザは Agent `e2e/chat-progress*.spec.ts` と NL2SQL `tests/e2e/db-admin-chat.spec.ts`。
+- 使う所: 共通のチャットの `system-settings/src/agent-chat/ChatPage.tsx`。段階は 3 製品とも `useChatProgressStream`（下の節）で backend の段階のイベントから作り、名前は製品の段階の定義（NL2SQL `features/nl2sql/chatProgress.ts`・RAG `lib/chat-progress.ts`・Agent `lib/chat-progress.ts`）で付ける（#1359）。
 
 ### useChatProgressTracker — 処理の経過の状態を追う（#1160）
 
-3 製品のチャットが「処理の経過」の状態を追う処理を 1 つにした hook。表示は `ChatProgress`、終端の判定と、配信が途絶えたときの取り直しはこの hook が持つ。製品は自分の配信を hook の入力に合わせる薄いアダプタだけを持つ。
+チャットが「処理の経過」の状態を追う処理を 1 つにした hook。表示は `ChatProgress`、終端の判定と、配信が途絶えたときの取り直しはこの hook が持つ。製品は自分の配信を hook の入力に合わせる薄いアダプタだけを持つ。
 
 ```tsx
 import { ChatProgress, useChatProgressTracker } from "@production-ready/ui";
@@ -170,17 +170,17 @@ const progress = useChatProgressTracker({
 | 決めたこと | 理由 |
 |---|---|
 | 「途絶え」は段階が進まないことではなく、配信（取得の成功・SSE のバイト）が届かないこと | 準備・生成が数分かかるのは正常（#1155）。応答が返らない取得・切れた接続だけを取り直す |
-| 取り直しは backoff して終端まで続け、あきらめない（あきらめる条件は製品のアダプタが持つ） | NL2SQL のチャットで、応答の返らない取得を待ったまま 12 分更新が止まった（#1160）。終わった結果が画面に出ないまま止まる経路を残さない |
+| 取り直しは backoff して終端まで続け、あきらめない（あきらめる条件は製品のアダプタが持つ） | 前の NL2SQL のチャットで、応答の返らない取得を待ったまま 12 分更新が止まった（#1160）。終わった結果が画面に出ないまま止まる経路を残さない |
 | タブが非表示の間は取り直さず、表示に戻ったら待たずに確かめる | polling もタブが非表示の間は止まる。戻ったときに古い状態を見せ続けない |
 | 案内は実行中の見出しの同じ行に出す（#7341） | 案内のための行を足さず、今の段階の行・経過時間の位置を変えない |
 
 - 単体テストは `packages/ui/tests/chat-progress-tracker.test.tsx`。
-- 実ブラウザは NL2SQL `tests/e2e/sql-chat-progress-refresh.spec.ts`・RAG `e2e/chat-progress-refresh.spec.ts`・Agent `e2e/chat-progress-refresh.spec.ts`。
+- 実ブラウザは Agent `e2e/chat-progress-refresh.spec.ts`。
 - 製品はこの hook を直接使わず、配信を含めた `useChatProgressStream`（次の節）を使う（#1359）。
 
 ### useChatProgressStream — 処理の段階のイベントを受け取り、段階の一覧にまとめる（#1359）
 
-3 製品のチャットの処理の段階は、段階の一覧の snapshot ではなく**追記型のイベント**で配る（契約の正本は `platform/contracts/chat-progress/chat-progress-events.json`、backend は `pr_backend_core.chat_progress`。[backend-standard.md](../backend-standard.md)「チャットの処理の段階の配信」）。この hook は配信（SSE を優先し polling に縮退）・途絶えの取り直し（中で `useChatProgressTracker` を使う）・イベントの組み立て（`reduceChatProgressEvents`）・名前付け（製品の段階の定義）を 1 つにしたもの。製品は段階の定義（`kind` → i18n の名前）と API の URL だけを渡す。
+チャットの処理の段階は、段階の一覧の snapshot ではなく**追記型のイベント**で配る（契約の正本は `platform/contracts/chat-progress/chat-progress-events.json`、backend は `pr_backend_core.chat_progress`。[backend-standard.md](../backend-standard.md)「チャットの処理の段階の配信」）。この hook は配信（SSE を優先し polling に縮退）・途絶えの取り直し（中で `useChatProgressTracker` を使う）・イベントの組み立て（`reduceChatProgressEvents`）・名前付け（製品の段階の定義）を 1 つにしたもの。製品は段階の定義（`kind` → i18n の名前）と API の URL だけを渡す。
 
 ```tsx
 import { ChatProgress, useChatProgressStream, type ChatProgressStepDefinitions } from "@production-ready/ui";
@@ -220,7 +220,7 @@ const progress = useChatProgressStream({
 | 名前は契約に入れず、製品の段階の定義（`kind` と `params`）で付ける | 利用者向けの文言は製品の i18n が正本。backend は id・状態・値だけを記録する |
 | SSE を優先し、polling に縮退する | 段階はすぐ届き、中継・ブラウザが SSE を通さない環境でも止まらない |
 
-- 製品の対応: RAG（回答のメッセージ。作成中の回は回答の配信の SSE の `chat_progress` が運び、保存済みの作成中の回答は `GET /api/chat/conversations/{id}/messages/{回答の id}/progress[/stream]`）、NL2SQL（ジョブ。`GET /api/nl2sql/jobs/{job_id}/progress[/stream]`）、Agent（Run。`GET /api/runs/{run_id}/progress[/stream]`）。NL2SQL・Agent は終端で `onTerminal` から結果（会話・Run）を取り直す。
+- 製品の対応: NL2SQL（ジョブ。`GET /api/nl2sql/jobs/{job_id}/progress[/stream]`）、Agent（Run。`GET /api/runs/{run_id}/progress[/stream]`）。NL2SQL・Agent は終端で `onTerminal` から結果（会話・Run）を取り直す。
 - 単体テストは `packages/ui/tests/chat-progress-events.test.ts`（契約との一致・古い / 重複 / 順序の入れ替わり・試行・終端・対象の切り替え）と `tests/chat-progress-stream.test.tsx`（SSE・縮退・途絶えと張り直し・穴埋め・終端）。
 
 ---

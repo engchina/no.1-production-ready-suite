@@ -75,8 +75,6 @@ PARSE_TIMEOUT_SECONDS: Final = 120.0
 PARSE_MEMORY_BYTES: Final = 2 * 1024 * 1024 * 1024
 MAX_PARSED_JSON_BYTES: Final = 128 * 1024 * 1024
 MAX_PARSE_PROCESSES: Final = 4
-# 1 回の質問でモデルへ渡す添付の文の合計（見積もりの token。超えたら関係する箇所を選ぶ。#7123）。
-MODEL_TEXT_TOKENS: Final = 12_000
 # 見出しの無いテキストを区切る大きさ（文字）。
 TEXT_SECTION_CHARACTERS: Final = 4_000
 # 期限の切れた行を 1 回の操作で消す件数。

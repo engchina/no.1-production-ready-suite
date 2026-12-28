@@ -1,4 +1,4 @@
-"""KB の Graph を削除する。設定・構築の履歴・過去のチャットは残す（#7167）。"""
+"""KB の Graph を削除する。設定・構築の履歴・過去の回答は残す（#7167）。"""
 
 import logging
 from collections.abc import Callable

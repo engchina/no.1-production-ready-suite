@@ -3586,100 +3586,42 @@ def test_projection_alias_cannot_hide_an_unknown_column() -> None:
     assert not item.sql_hint
 
 
-def test_requirement_context_includes_authorized_attachment_tables() -> None:
-    from app.features.nl2sql.chat_attachments import (
-        AttachmentColumn,
-        AttachmentContext,
-        AttachmentTable,
+def test_skeleton_does_not_repeat_the_same_fragment() -> None:
+    """答えた並び順と AI の推測の並び順が同じ断片のとき、骨組みに 2 回出さない。"""
+    order, again = (
+        _item(key, "order_by", status, value="合計の降順", sql_hint="SUM(ORDERS.AMOUNT) DESC")
+        for key, status in (("order_count", "inferred"), ("order_again", "confirmed"))
+    )
+    runtime = _runtime(
+        _ScriptedLlm(_output(_from_orders(), _select_total(), _where_shipped(), order, again))
     )
 
-    attachments = AttachmentContext(
-        tables=(
-            AttachmentTable(
-                name="ATTACHMENT_1",
-                attachment_id="attachment-a",
-                file_name="table-a.csv",
-                sheet="sheet-a",
-                columns=(AttachmentColumn(name="VALUE", sql_type="NUMBER"),),
-                rows=((10,),),
-            ),
-        )
-    )
-    context = build_requirement_context(
-        question="添付の値の合計",
-        profile=_LegacyService().profile,
-        catalog_tables=_catalog().tables,
-        allowed=AllowedObjects(),
-        ontology=None,
-        view=None,
-        today=TODAY,
-        attachments=attachments,
-    )
-    assert context.resolve_table("ATTACHMENT_1") == "ATTACHMENT_1"
-    assert context.resolve_column("ATTACHMENT_1.VALUE") == "ATTACHMENT_1.VALUE"
-    from app.features.nl2sql.sql_requirement import context_payload
+    skeleton = _state(_create(runtime)).sql_skeleton
 
-    payload = context_payload(context, mode="draft")
-    table = next(table for table in payload["schema"] if table["table"] == "ATTACHMENT_1")
-    assert table["columns"][0]["data_type"] == "NUMBER"
-    assert "rows" not in table
-    assert "sample_values" not in table["columns"][0]
+    assert "ORDER BY SUM(ORDERS.AMOUNT) DESC\n" in skeleton + "\n"
+    assert skeleton.count("SUM(ORDERS.AMOUNT) DESC") == 1
 
 
-def test_attachment_documents_reach_requirement_check_as_value_evidence() -> None:
-    """添付の文書の値を条件に使える（#7237）。文書が無ければ入力は変わらない。"""
-    from app.features.nl2sql.chat_attachments import AttachmentContext
-    from app.features.nl2sql.sql_requirement import context_payload
+def test_session_saved_with_the_former_chat_fields_is_still_readable() -> None:
+    """D-7348 より前に保存した session は、SQL 生成と MCP の行にもチャットの項目がある。"""
+    runtime = _runtime(_ScriptedLlm(_ambiguous_status_output()))
+    created = _create(runtime)
+    identity = {"session_id": created.session.id}
+    document = runtime.store.get_document("query_sessions", identity)
+    assert document is not None
+    etag = document.pop("etag")
+    document["payload"] |= {
+        "chat": False,
+        "chat_previous_job_id": None,
+        "chat_retry_conversation_id": None,
+        "conversation_history": [],
+    }
+    document["runtime_context"]["attachment_ids"] = []
+    runtime.store.save_document("query_sessions", document, expected_etag=etag)
 
-    def payload(attachments: AttachmentContext) -> tuple[dict[str, Any], str]:
-        context = build_requirement_context(
-            question="添付の記録にある区分の受注",
-            profile=_LegacyService().profile,
-            catalog_tables=_catalog().tables,
-            allowed=AllowedObjects(),
-            ontology=None,
-            view=None,
-            today=TODAY,
-            attachments=attachments,
-        )
-        return context_payload(context, mode="review"), context.evidence_corpus
+    restarted = OntologyApiRuntime(legacy_service=_LegacyService(), store=runtime.store)
 
-    documents = (("記録.docx", "区分は ZX-9 とする"), ("空.txt", " "))
-    with_documents, corpus = payload(AttachmentContext(documents=documents))
-    without, _corpus = payload(AttachmentContext())
-
-    assert with_documents.pop("attachment_documents") == [
-        {"file_name": "記録.docx", "content": "区分は ZX-9 とする"}
-    ]
-    assert with_documents == without
-    assert "zx-9" in corpus
-
-
-def test_attachment_tables_stay_when_schema_is_narrowed() -> None:
-    """業務の表が多くて絞るときも、添付の表は質問に名前が出なくても残す（#7237）。"""
-    from app.features.nl2sql.sql_requirement import (
-        _MAX_CONTEXT_TABLES,
-        TableInfo,
-        _relevant_tables,
-    )
-
-    def info(name: str, kind: str) -> TableInfo:
-        return TableInfo(
-            key=name, owner="", name=name, logical_name="", comment="", table_type=kind
-        )
-
-    count = _MAX_CONTEXT_TABLES + 1
-    tables = {f"A{number:02}": info(f"A{number:02}", "TABLE") for number in range(count)}
-    attached = {f"ATTACHMENT_{number:02}" for number in range(count)}
-
-    one = _relevant_tables(tables | {"ATTACHMENT_00": info("ATTACHMENT_00", "ATTACHMENT")}, "", [])
-    assert "ATTACHMENT_00" in one and len(one) == count
-
-    # 添付の表が多くても、質問に出た業務の表は落とさない。
-    many = _relevant_tables(
-        tables | {name: info(name, "ATTACHMENT") for name in attached}, "A16 と添付を照合", []
-    )
-    assert "A16" in many and len(attached & set(many)) == _MAX_CONTEXT_TABLES
+    assert restarted.get_session(created.session.id).session == created.session
 
 
 def test_query_structure_artifact_fills_required_columns() -> None:

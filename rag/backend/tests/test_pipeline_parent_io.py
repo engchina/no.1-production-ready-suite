@@ -2,7 +2,6 @@
 
 import json
 from time import perf_counter
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -16,7 +15,6 @@ from pr_backend_core.observability.tracing import (
 from pr_system_settings.guardrails import GuardrailResult
 
 from app.config import Settings
-from app.rag import chat_attachments
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome
 from app.rag.pipeline import ChatTurn, RagPipeline
 from app.schemas.search import RetrievedChunk, SearchRequest
@@ -45,10 +43,6 @@ async def test_pipeline_parent_steps_keep_actual_values(
         seen["rewrite"] = question
         return "合成の補完質問"
 
-    async def attachment(question: str, conversation: str, **kwargs: Any) -> list[RetrievedChunk]:
-        seen["attachment"] = (question, conversation)
-        return [chunk]
-
     async def answer(self: Any, request: Any, **kwargs: Any) -> AnswerOutcome:
         seen["engine"] = request.query
         return AnswerOutcome(
@@ -59,19 +53,12 @@ async def test_pipeline_parent_steps_keep_actual_values(
         )
 
     monkeypatch.setattr(RagPipeline, "_safe_rewritten_query", rewrite)
-    monkeypatch.setattr(
-        chat_attachments,
-        "chat_attachment_service",
-        lambda: SimpleNamespace(reading_status=lambda: "done"),
-    )
-    monkeypatch.setattr(chat_attachments, "attachment_evidence", attachment)
     monkeypatch.setattr(AnswerEngine, "run", answer)
     oracle = SavingOracle()
     pipeline = RagPipeline(
         settings=Settings(_env_file=None, rag_history_rewrite_enabled=True),
         oracle=cast(Any, oracle),
         genai=cast(Any, FakeGenAi()),
-        attachment_conversation_id="conversation-a",
     )
     request = SearchRequest(
         query="合成の元質問", search_answer_profile_id="profile-a", generate_answer=generate
@@ -92,13 +79,11 @@ async def test_pipeline_parent_steps_keep_actual_values(
         )
     assert seen == {
         "rewrite": "合成の元質問",
-        "attachment": ("合成の補完質問", "conversation-a"),
         "engine": "合成の補完質問",
     }
     assert len(response.citations) == 1
     for stage in [
         "history_rewrite",
-        "attachment_evidence",
         "answer" if generate else "evidence",
         *(["answer_record_save"] if generate else []),
     ]:
@@ -112,12 +97,8 @@ async def test_pipeline_parent_steps_keep_actual_values(
         if stage == "history_rewrite":
             assert input_data["渡した会話履歴"][0]["content"] == "合成の履歴"
             assert output["返却された補完質問"] == seen["engine"]
-        elif stage == "attachment_evidence":
-            assert input_data["会話 ID"] == seen["attachment"][1]
-            assert output["返却した根拠"][0]["chunk_id"] == chunk.chunk_id
         elif stage in {"answer", "evidence"}:
             assert input_data["検索要求"]["query"] == seen["engine"]
-            assert input_data["添付の根拠"][0]["text"] == chunk.text
             assert output["回答"] == response.answer
             assert output["根拠本文"] == "合成の根拠本文"
         else:

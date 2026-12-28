@@ -286,9 +286,6 @@ def _faq_records(payload: dict[str, object]) -> list[dict[str, Any]]:
 
 
 class FakePromotionClient:
-    async def chat_answer_deleted(self, trace_id: str) -> bool:
-        return False
-
     async def answer_owner_for_feedback(self, trace_id: str) -> dict[str, object] | None:
         return None
 

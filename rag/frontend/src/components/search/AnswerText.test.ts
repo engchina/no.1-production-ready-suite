@@ -227,11 +227,10 @@ describe("AnswerText の完成本文の Markdown", () => {
     expect(html).not.toContain('href="javascript:');
   });
 
-  it("生成中の未完の記法とカーソル、読み上げを保つ", () => {
-    const html = render("**未完の文", { streaming: true, live: true, cursor: createElement("span", { "data-testid": "cursor" }) });
+  it("生成中の未完の記法とカーソルを保つ", () => {
+    const html = render("**未完の文", { streaming: true, cursor: createElement("span", { "data-testid": "cursor" }) });
     expect(html).toContain("**未完の文");
     expect(html).not.toContain("<strong");
-    expect(html).toContain('aria-live="polite"');
     expect(html).toContain('data-testid="cursor"');
   });
 });

@@ -6,11 +6,9 @@ import test from "node:test";
 
 import {
   historyCancellation,
-  historyConversationHref,
   historyExecutor,
   historyKind,
   historyKindDisplay,
-  historyOwner,
   historyRunStatus,
   isUnexecutedHistory,
   historyUnexecutedReason,
@@ -39,12 +37,9 @@ const base: HistoryItem = {
   feedback_comment: "",
 };
 
-test("history rows map to the common status, kind, executor and owner", () => {
+test("history rows map to the common status, kind and executor", () => {
   assert.equal(historyRunStatus(base), "succeeded");
   assert.equal(historyRunStatus({ ...base, safety_is_safe: false }), "blocked");
-  assert.equal(historyKind({ ...base, kind: "chat" }), "chat");
-  // `kind` の無い古い応答は会話の持ち主の有無で決める。
-  assert.equal(historyKind({ ...base, conversation_owner_display_name: "山田" }), "chat");
   assert.equal(historyKind(base), "query");
   // MCP・品質評価（#1986）。`kind` の無い応答はきっかけ（`run_source`）を先に見る。
   assert.equal(historyKind({ ...base, kind: "evaluation" }), "evaluation");
@@ -62,42 +57,6 @@ test("history rows map to the common status, kind, executor and owner", () => {
     name: "削除済みのユーザー",
     isSelf: false,
   });
-
-  // 持ち主は実行者と違うときだけ。
-  assert.equal(historyOwner(base), null);
-  assert.equal(historyOwner({ ...own, conversation_owner_display_name: "山田", owned_by_me: true }), null);
-  assert.deepEqual(
-    historyOwner({ ...own, executed_by_me: false, executor_display_name: "管理者", conversation_owner_display_name: "山田", owned_by_me: true }),
-    { name: "山田", isSelf: true }
-  );
-  assert.equal(
-    historyOwner({ ...own, executed_by_me: false, conversation_owner_display_name: "山田", owned_by_me: false }),
-    null
-  );
-});
-
-test("「会話を開く」はチャットの往復だけ、会話を見られる人に出す (#2343)", () => {
-  const chat: HistoryItem = { ...base, id: "history-1", job_id: "job-1", kind: "chat", session_id: "conv-1", owned_by_me: true };
-  const canOpen = { seesAllUsers: false, canOpenChat: true };
-  assert.equal(historyConversationHref(chat, canOpen), `/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`);
-  // もう一度実行した行は `chat_job_id`。往復の ID が残っていない前の行は、最後に使った分岐を開く（#7236）。
-  assert.equal(
-    historyConversationHref({ ...chat, job_id: "", chat_job_id: "job-2" }, canOpen),
-    "/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-2",
-  );
-  assert.equal(historyConversationHref({ ...chat, job_id: "" }, canOpen), "/previous-chat?profile_id=sales&conversation_id=conv-1");
-  // SQL 生成・MCP・品質評価の実行は開く元の会話が無い。
-  for (const kind of ["query", "mcp", "evaluation"] as const) {
-    assert.equal(historyConversationHref({ ...chat, kind }, canOpen), null);
-  }
-  assert.equal(historyConversationHref({ ...chat, session_id: "" }, canOpen), null);
-  assert.equal(historyConversationHref({ ...chat, owned_by_me: false }, canOpen), null);
-  assert.equal(historyConversationHref(chat, { seesAllUsers: false, canOpenChat: false }), null);
-  // system_admin は他の利用者の会話も開ける。
-  assert.equal(
-    historyConversationHref({ ...chat, owned_by_me: false }, { seesAllUsers: true, canOpenChat: true }),
-    `/previous-chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`
-  );
 });
 
 test("「SQL 生成で開く」は本人の SQL 生成の実行だけ、質問と条件を入れた SQL 生成の URL にする (#3309)", () => {
@@ -116,12 +75,12 @@ test("「SQL 生成で開く」は本人の SQL 生成の実行だけ、質問�
     historySqlGenerationHref({ ...query, engine: "auto" as HistoryItem["engine"] }, canOpen),
     "/query?question=%E5%90%88%E6%88%90%E3%81%AE%E8%B3%AA%E5%95%8F+A&profile_id=sales"
   );
-  // 他の人の実行（system_admin が見る）・権限が無い・チャット・MCP・品質評価・古い応答は出さない。
+  // 他の人の実行（system_admin が見る）・権限が無い・MCP・品質評価・古い応答は出さない。
   assert.equal(historySqlGenerationHref({ ...query, executed_by_me: false }, canOpen), null);
   assert.equal(historySqlGenerationHref({ ...query, executed_by_me: undefined }, canOpen), null);
   assert.equal(historySqlGenerationHref(query, { canOpenQuery: false }), null);
-  for (const kind of ["chat", "mcp", "evaluation"] as const) {
-    assert.equal(historySqlGenerationHref({ ...query, kind, session_id: "conv-1" }, canOpen), null);
+  for (const kind of ["mcp", "evaluation"] as const) {
+    assert.equal(historySqlGenerationHref({ ...query, kind }, canOpen), null);
   }
   assert.equal(historySqlGenerationHref({ ...query, question: " " }, canOpen), null);
 });

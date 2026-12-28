@@ -16,13 +16,11 @@
 from __future__ import annotations
 
 import logging
-import secrets
 import threading
-from collections.abc import Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Literal
-from uuid import UUID
 
 from opentelemetry import trace
 from pr_backend_core.chat_progress import parse_chat_progress_events
@@ -30,18 +28,14 @@ from pr_backend_core.observability.call_details import withhold_call_details
 from pr_backend_core.observability.mcp_trace import traceparent_links
 from pr_backend_core.observability.trace_store import (
     ConnectionFactory,
-    StoredTraceSpan,
     TraceSpanOwner,
     TraceSpanWriter,
-    fetch_model_call_spans,
     fetch_trace_span_page,
     trace_progress_events,
 )
 from pr_backend_core.observability.tracing import (
     SpanListener,
     SpanUpdate,
-    attach_trace_context,
-    operation_trace,
     validated_trace_context,
 )
 
@@ -62,7 +56,7 @@ type SpanDetails = dict[str, dict[str, Any]]
 # 工程（span の属性 `pr.stage`）の利用者向けの名前（名詞。#3272）。共通の span の表の書き手が span
 # の名前の値 `display_name` に書き、別の製品の画面（Agent の実行の詳細）は NL2SQL の工程の定義を
 # 持たずにこの名前を出す。NL2SQL の画面の工程の名前（frontend の i18n の
-# `chat.progress.<工程>.idle`）と同じにする（frontend の `sql-chat-progress.test.ts` が照合する）。
+# `chat.progress.<工程>.idle`）と同じにする（frontend の `chat-progress.test.ts` が照合する）。
 STAGE_DISPLAY_NAMES: dict[str, str] = {
     "queue": "処理の開始",
     "prepare_context": "質問と参照できる表を整理する",
@@ -280,9 +274,8 @@ def read_trace_progress(
     """記録の処理の経過（span の表の snapshot）。呼ぶ側は記録の判定を通した後に呼ぶ。
 
     - `owner_user_uuid` は記録の実行者（span の持ち主）。system_admin（`viewer_is_admin`）以外は
-      その利用者の span だけを読む（system_admin が他の利用者の会話に送ったターンも、
-      その会話を見られる
-      持ち主に同じ span を返す）。
+      その利用者の span だけを読む（system_admin が他の利用者の DB 管理チャットに送ったターンも、
+      その会話を見られる持ち主に同じ span を返す）。
     - 返すのはこの実行（`operation_id`）の span だけ（同じ trace の Agent の span・
     別のジョブは入れない）。
     - trace id の無い記録: `legacy`（span の記録より前の形式の実行）
@@ -339,72 +332,8 @@ def read_trace_progress(
     )
 
 
-def read_trace_model_spans(
-    operations: Mapping[str, tuple[str, str]],
-) -> list[StoredTraceSpan]:
-    """実行（ID →（trace id, 実行者））のモデルの呼び出しの span を、1 回の問い合わせで読む。
-
-    呼ぶ側は記録の判定を通した後に呼ぶ。ほかの実行・ほかの持ち主の span は返さない。
-    """
-    store = current_trace_span_store()
-    if store is None or not operations:
-        return []
-    try:
-        with store.connection_factory() as connection:
-            spans = fetch_model_call_spans(
-                connection, {trace_id for trace_id, _ in operations.values()}, product=TRACE_PRODUCT
-            )
-    except Exception as exc:
-        logger.warning("nl2sql_trace_spans_read_failed", extra={"error_type": type(exc).__name__})
-        raise TraceSpanReadError("model_calls") from exc
-    readable = {
-        (operation_id, trace_id, owner or ANONYMOUS_TRACE_OWNER)
-        for operation_id, (trace_id, owner) in operations.items()
-    }
-    return [
-        span
-        for span in spans
-        if (span.operation_id, span.trace_id, span.owner_user_uuid) in readable
-    ]
-
-
-def _requirement_operation(client_job_id: UUID) -> str:
-    return f"requirement:{client_job_id}"
-
-
-@contextmanager
-def chat_requirement_trace(client_job_id: UUID, *, owner_user_uuid: str) -> Iterator[None]:
-    """チャットの回答前の確認の処理の経過を記録する（#7123）。
-
-    確認の要求は同期で、応答の前に画面が読む記録が無い。画面が決めた質問の ID をそのまま trace ID に
-    使い、応答を待つ間に別の process からも読めるようにする。
-    """
-    parent = {"traceparent": f"00-{client_job_id.hex}-{secrets.token_hex(8)}-01"}
-    operation_id = _requirement_operation(client_job_id)
-    listener = trace_span_listener(operation_id=operation_id, owner_user_uuid=owner_user_uuid)
-    with (
-        attach_trace_context(parent),
-        operation_trace("nl2sql.chat_requirement", operation_id=operation_id, listener=listener),
-    ):
-        yield
-
-
-def read_chat_requirement_trace(client_job_id: UUID, *, viewer_user_uuid: str) -> TraceProgressData:
-    """本人の確認の処理の経過（ほかの利用者のものは空）。"""
-    return read_trace_progress(
-        target_id=str(client_job_id),
-        operation_id=_requirement_operation(client_job_id),
-        trace_id=client_job_id.hex,
-        owner_user_uuid=viewer_user_uuid,
-        viewer_is_admin=False,
-        terminal=None,
-    )
-
-
 __all__ = [
     "ANONYMOUS_TRACE_OWNER",
-    "chat_requirement_trace",
-    "read_chat_requirement_trace",
     "TRACE_PRODUCT",
     "SpanDetails",
     "TraceSpanReadError",

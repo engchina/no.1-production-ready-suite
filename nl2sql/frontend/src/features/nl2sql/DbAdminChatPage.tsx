@@ -108,7 +108,7 @@ const conversationPath = (id: string) =>
  * 作り、生成した SQL を必ず見せる。SELECT は「実行」で、それ以外は実行確認語を入力して実行する（自動では
  * 実行しない）。会話とターンはサーバーが保存し、「チャット」と同じ会話の履歴のパネル（開き直し・名前の
  * 変更・削除・新しい会話）を持つ（#2319）。画面の骨格・会話の履歴・入力欄・送信中の往復・SQL の表示・
- * 結果の表・処理の経過は「チャット」と同じ部品（ChatScaffold・ChatQueryResult・共通の ChatProgress）で描く。
+ * 結果の表・処理の経過は3 製品共通の部品（ChatScaffold・ChatQueryResult・共通の ChatProgress）で描く。
  */
 export function DbAdminChatPage() {
   const active = useWorkspaceActive();
@@ -298,7 +298,7 @@ export function DbAdminChatPage() {
   }, [chatKey, conversationId, queryClient]);
 
   return (
-    // 見出しと本文の高さの渡し方はチャットと共通の Nl2SqlChatPage（#2332）。
+    // 見出しと本文の高さの渡し方は Nl2SqlChatPage（#2332）。
     <Nl2SqlChatPage
       title={t("nav.dbAdminChat")}
       subtitle={t("dbAdminChat.subtitle")}
@@ -308,7 +308,7 @@ export function DbAdminChatPage() {
         history={{
           panel: historyPanel,
           ...history.caption,
-          // 一覧の行・読み込み中・失敗・0 件・ページングはチャットと共通の Nl2SqlChatHistoryList（#2319）。
+          // 一覧の行・読み込み中・失敗・0 件・ページングは Nl2SqlChatHistoryList（#2319）。
           content: (
             <Nl2SqlChatHistoryList
               {...history.listProps}

@@ -539,7 +539,7 @@ test("回答前の確認は「この内容で SQL を生成して実行」で、
   await expect(panel.getByTestId("nl2sql-clarification-skeleton")).toContainText("FROM APP.ORDERS");
   // 押すまで要件を生成に渡さない（#1761）。
   expect(api.jobPayload).toBeNull();
-  // チャットと同じ文言・同じ操作で、確定した要件で SQL を生成して実行する（押し直させない。#1761）。
+  // 確定した要件で SQL を生成して実行する（押し直させない。#1761）。
   await panel.getByRole("button", { name: "この内容で SQL を生成して実行" }).click();
 
   const questionInput = page.locator("#nl2sql-question-input");

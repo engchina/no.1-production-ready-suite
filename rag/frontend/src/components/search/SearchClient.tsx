@@ -144,7 +144,7 @@ interface SearchFileScope {
 /**
  * RAG 検索画面。基本の RAG（検索 → 融合 → rerank → 親・前後の読取）で検索し、既定は検索結果までを表示する。
  * 「LLM で回答を生成する」をオンにしたときだけ回答まで行う（#649）。登録済みQ&Aの提示・業務ガイドの照合・
- * 根拠の拡張は RAG チャットだけが行う（#5332）。
+ * 根拠の拡張は MCP の `rag_chat` と品質評価だけが行う（#5332）。
  */
 export function SearchClient() {
   // 資料を選んで検索し直すときに外している資料（文書 ID → ファイル名。#6053）。この画面は会話を持たないので
@@ -203,7 +203,7 @@ export function SearchClient() {
   );
   const [includePersonal, setIncludePersonal] = useWorkspaceState("search.includePersonalDocuments", true);
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
-  // 対象の検索・回答プロファイルは 1 つ（#635）。チャットと同じく ID を 1 つだけ作業状態に残す。
+  // 対象の検索・回答プロファイルは 1 つ（#635）。ID を 1 つだけ作業状態に残す。
   const [searchAnswerProfileId, setSearchAnswerProfileId] = useWorkspaceState<string | null>(
     "search.searchAnswerProfileId",
     null,
@@ -426,13 +426,13 @@ export function SearchClient() {
   };
 
   const answerOutcome = parseAnswerDiagnostics(meta?.diagnostics?.answer)?.outcome;
-  // 回答を作ったモデル（チャットの列の見出しと同じ。根拠の画像を添付した回答は「（画像も参照）」。#3488）。
+  // 回答を作ったモデル（根拠の画像を添付した回答は「（画像も参照）」。#3488）。
   const answerModel =
     phase === "done"
       ? answerModelHeading(
           parseAnswerDiagnostics(meta?.diagnostics?.answer)?.models.llm?.label,
-          answerAttachedImages(meta?.diagnostics?.answer, null),
-          answerOtherResponseModels(meta?.diagnostics?.answer, null)
+          answerAttachedImages(meta?.diagnostics?.answer),
+          answerOtherResponseModels(meta?.diagnostics?.answer)
         )
       : null;
   const awaitingClarification = answerOutcome === "needs_clarification";
@@ -485,7 +485,7 @@ export function SearchClient() {
   };
   const excludedItems = Object.entries(excluded).map(([id, name]) => ({ id, name }));
   const feedbackSnapshot = buildFeedbackContentSnapshot(submittedQuery, answer, citations);
-  // 処理の経過の行（共通の span の表の snapshot を実行の trace の API で読む。チャットと同じ共通の組み立て。#3226）。
+  // 処理の経過の行（共通の span の表の snapshot を実行の trace の API で読む。共通の組み立て。#3226）。
   // 実行中は読み直し、終わったら 1 回だけ読む。画面で止めた・失敗した実行は記録の終端が無いことがあるので、実行中の
   // 行を止めた・失敗した状態にする。
   const trace = useRagTraceProgress({
@@ -496,9 +496,9 @@ export function SearchClient() {
   });
   const processSteps = run ? searchProcessSteps(trace.steps, phase) : [];
   const processTraceId = run ? trace.traceId : undefined;
-  // 処理の経過（#2096。チャットと同じ AnswerProcess）。実行中も終わった後も回答・検索結果の上の同じ場所に 1 つ出す
+  // 処理の経過（#2096。AnswerProcess）。実行中も終わった後も回答・検索結果の上の同じ場所に 1 つ出す
   // （作成中の「N ステップ完了」が終わると「処理の経過」になり、完了したら一覧を閉じる。末尾に出し直さない。
-  // #2115 / #2118）。「処理の詳細」（処理の経過の中の末尾。#2325）は回答の記録の詳細でチャットと同じ。
+  // #2115 / #2118）。「処理の詳細」（処理の経過の中の末尾。#2325）は回答の記録の詳細。
   const running = phase === "streaming";
   const processView = run ? (
     <AnswerProcess
@@ -580,7 +580,7 @@ export function SearchClient() {
             </Card>
           ) : (
             <>
-          {/* 検索条件。チャット・Wiki 検索と同じ compact ツールバー行でプロファイルと回答生成スイッチを並べ、
+          {/* 検索条件。Wiki 検索と同じ compact ツールバー行でプロファイルと回答生成スイッチを並べ、
               詳細条件と質問入力欄を 1 カードへ収める（#1778・#6115）。 */}
           <Card>
             <CardContent className="space-y-3 pt-4">
@@ -838,7 +838,7 @@ export function SearchClient() {
               ) : null}
 
               {/* 回答（スイッチがオンのときだけ。#649）。処理の経過 → 回答の本文 → 根拠の一覧（AI に渡した箇所）→ 評価 の
-                  順で、チャットと同じ部品・並び（#2096 / #2097 / #2115）。処理の経過は実行中（工程の一覧が増え、今の工程に
+                  順（#2096 / #2097 / #2115）。処理の経過は実行中（工程の一覧が増え、今の工程に
                   Spinner と経過時間）も終わった後も同じ場所に出す。 */}
               {answerMode ? (
                 <>
@@ -909,7 +909,6 @@ export function SearchClient() {
                             <FeedbackControls
                               traceId={meta.trace_id}
                               searchAnswerProfileId={answerSearchAnswerProfileId}
-                              sourceSurface="search"
                               question={submittedQuery}
                               citations={citations}
                               contentSnapshot={feedbackSnapshot}

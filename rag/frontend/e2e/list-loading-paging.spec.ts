@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, openChatHistory } from "./_helpers";
+import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { findObscuredFocus } from "../../../platform/packages/ui/e2e/focus-checks";
 import { jumpToPage, measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
@@ -96,50 +96,6 @@ test("検索・回答プロファイル一覧: 読み込み中は経過時間と
   await expectNoPageOverflow(page);
 });
 
-test("チャットの会話一覧: 読み込み中は経過時間と行の Skeleton、サーバー側のページングで 2 ページ目へ移れる", { tag: "@responsive" }, async ({ page }) => {
-  const { release, requests } = await mockConversations(page, 210);
-
-  await page.goto("/previous-chat?search_answer_profile_id=bv-1");
-  // 会話の履歴は既定で閉じている。lg 以上はパネル、lg 未満はシートで開く（#664）。
-  const history = await openChatHistory(page);
-  const loading = page.getByTestId("chat-conversations-loading");
-  await expect(loading).toBeVisible();
-  await expect(loading).toContainText("会話を読み込んでいます");
-  await expect(loading.getByRole("timer")).toBeVisible();
-  await expect(loading.locator('[data-skeleton="list"]')).toBeVisible();
-  release();
-
-  await expect(loading).toHaveCount(0);
-  const list = page.getByTestId("chat-conversation-list");
-  await expect(list.getByRole("listitem")).toHaveCount(PAGE_SIZE);
-  // 1 ページで打ち切らず、1 ページ 100 件を offset / limit で取得する。
-  expect(requests.at(-1)).toEqual({ limit: PAGE_SIZE, offset: 0 });
-
-  // 一覧はパネル・シートの高さまで伸ばし、超えた行は一覧の中でスクロールする。ページ送りは下に常に見える（#664）。
-  const pagination = page.getByTestId("chat-conversations-pagination");
-  const [listBox, paginationBox, historyBox] = await Promise.all([
-    list.boundingBox(),
-    pagination.boundingBox(),
-    history.boundingBox(),
-  ]);
-  if (!listBox || !paginationBox || !historyBox) throw new Error("会話の履歴を計測できません。");
-  expect(await list.evaluate((element) => getComputedStyle(element).maxHeight)).toBe("none");
-  expect(paginationBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
-  expect(paginationBox.y + paginationBox.height).toBeLessThanOrEqual(historyBox.y + historyBox.height + 1);
-
-  await expect(pagination).toContainText("1–100 / 210 件");
-  await expect(pagination).toContainText("1 / 3 ページ");
-  await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("101–200 / 210 件");
-  await expect(list.getByText("会話 101", { exact: true })).toBeVisible();
-  expect(requests.at(-1)).toEqual({ limit: PAGE_SIZE, offset: PAGE_SIZE });
-  await expectNoPageOverflow(page);
-
-  // ページ番号は作業状態として残す（workspace-state.md）。
-  await page.reload();
-  await openChatHistory(page);
-  await expect(page.getByTestId("chat-conversations-pagination")).toContainText("101–200 / 210 件");
-});
 
 /** 表頭は固定され、表示領域（md 未満 5 行・md 以上は画面高まで）を超えた行は表の中で縦スクロールする。 */
 async function expectScrollsInsideTable(page: Page, region: Locator) {
@@ -250,63 +206,6 @@ function envelope<T>(data: T) {
   return { data, error_messages: [], warning_messages: [] };
 }
 
-async function mockConversations(page: Page, count: number) {
-  const conversations = Array.from({ length: count }, (_, index) => ({
-    id: `conv-${index + 1}`,
-    search_answer_profile_id: "bv-1",
-    title: `会話 ${String(index + 1).padStart(2, "0")}`,
-    status: "ACTIVE",
-    message_count: 2,
-    created_at: "2026-09-28T00:00:00Z",
-    updated_at: "2026-09-28T00:00:00Z",
-  }));
-  const requests: { limit: number; offset: number }[] = [];
-  let release: () => void = () => undefined;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/search-answer-profiles**", (route) =>
-    route.fulfill({
-      json: envelope({
-        items: [
-          {
-            id: "bv-1",
-            name: "経理アシスタント",
-            description: "",
-            status: "ACTIVE",
-            knowledge_base_count: 1,
-            created_at: "2026-09-28T00:00:00Z",
-            updated_at: "2026-09-28T00:00:00Z",
-          },
-        ],
-        total: 1,
-        limit: 50,
-        offset: 0,
-        has_next: false,
-      }),
-    })
-  );
-  await page.route("**/api/chat/models", (route) => route.fulfill({ json: envelope([]) }));
-  await page.route("**/api/chat/conversations**", async (route) => {
-    const url = new URL(route.request().url());
-    if (route.request().method() !== "GET" || url.pathname !== "/api/chat/conversations") {
-      await route.fulfill({ status: 404, json: { detail: "not found" } });
-      return;
-    }
-    await gate;
-    const limit = Number(url.searchParams.get("limit") ?? 100);
-    const offset = Number(url.searchParams.get("offset") ?? 0);
-    requests.push({ limit, offset });
-    await route.fulfill({
-      json: envelope({
-        items: conversations.slice(offset, offset + limit),
-        total: conversations.length,
-        limit,
-        offset,
-        has_next: offset + limit < conversations.length,
-      }),
-    });
-  });
-  return { release, requests };
-}
 // WCAG 2.2 の 2.4.11（#6303）: 表の中でスクロールする一覧で、Shift+Tab で上から入る行の操作が貼り付いた表頭の下に
 // 入らない（DataTable の表頭が表のスクロール領域に余白を空ける）。見出しの貼り付く desktop で、行を往復する。
 test("文書一覧: Tab で進めた行の操作が貼り付いた表頭・見出しに隠れない (desktop)", async ({ page }) => {

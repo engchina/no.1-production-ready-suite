@@ -13,7 +13,7 @@ runtime knowledge のルール（`pinned` で必ず使う）として渡し、�
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -36,7 +36,7 @@ GUIDE_LOAD_FAILED_KEY = "guide_load_failed"
 # 回答の診断の、業務ガイドの手順ごとの検索の記録の key（回答エンジンが置き、業務ガイドの記録へ
 # 移す。#2395）。
 GUIDE_STEP_RETRIEVAL_KEY = "guide_step_retrieval"
-# 確認の id（``guide:<guide_id>:<question_id>``）の接頭辞。チャット・MCP・回答の記録で同じ。
+# 確認の id（``guide:<guide_id>:<question_id>``）の接頭辞。MCP・回答の記録で同じ。
 GUIDE_CLARIFICATION_PREFIX = "guide:"
 _STEP_TITLE_CHARS = 200
 
@@ -61,7 +61,7 @@ class GuideMatch:
     revision: int
     content: SupportGuideContent
     answers: Mapping[str, GuideAnswer] = field(default_factory=dict)
-    # チャット。送信の前に確認を出し終えているので、残った確認は場合ごとに分けて答える。
+    # 利用者が確認を飛ばした（MCP の skip_clarification）。残った確認は場合ごとに分けて答える。
     interactive: bool = False
 
     def applies(self, step: SupportGuideStep) -> bool | None:
@@ -384,103 +384,3 @@ def is_guide_preview_trace(trace_id: str) -> bool:
 def is_guide_preview_record(diagnostics: object) -> bool:
     """回答の記録の診断が、下書きで試した回答のものか。"""
     return isinstance(diagnostics, Mapping) and bool(diagnostics.get(GUIDE_PREVIEW_KEY))
-
-
-def guide_clarification(match: GuideMatch) -> tuple[str, str, Any] | None:
-    """チャットで送信の前に尋ねる確認（分かっていない最初の 1 件）。
-
-    戻り値は (確認の id, ガイドの題名, GuideConditionClarification)。
-    """
-    from app.schemas.search_answer_profile_knowledge import (
-        ClarificationOption,
-        GuideConditionClarification,
-    )
-
-    if match.decision != "clarify":
-        return None
-    question = match.unknown[0]
-    clarification = GuideConditionClarification(
-        question=question.question,
-        multiple=False,
-        # 「その他（自由入力）」は常に出す（#1839）。選択肢に当てはまらない答えは前提の文で渡す。
-        allow_other=True,
-        options=[
-            ClarificationOption(
-                id=option.id,
-                label=option.label,
-                search_terms=[option.label[:50]],
-                premise=f"{question.question}: {option.label}"[:300],
-            )
-            for option in question.options
-        ],
-    )
-    return condition_id(match.guide_id, question.id), match.content.title, clarification
-
-
-def _guide_question(
-    guides: Iterable[GuideTriple], guide_condition_id: str
-) -> SupportGuideQuestion | None:
-    """確認の id の業務ガイドの確認（公開の版）。"""
-    guide_id, _, question_id = guide_condition_id.removeprefix(
-        GUIDE_CLARIFICATION_PREFIX
-    ).partition(":")
-    content = next((item for gid, _, item in guides if gid == guide_id), None)
-    if content is None:
-        return None
-    return next((item for item in content.questions if item.id == question_id), None)
-
-
-def resolve_guide_clarification(
-    guides: Iterable[GuideTriple],
-    guide_condition_id: str,
-    option_ids: Sequence[str],
-    other_text: str = "",
-) -> tuple[dict[str, str], str] | None:
-    """チャットの確認の答えを、確認の値と回答の前提の文にする（公開の版で引き直す）。
-
-    「その他（自由入力）」（#1839）だけの答えは選択肢に当てはめない（手順を利用者の書いた文で
-    決めない）。確認は分からないままにし、入力を前提の文で回答に渡す。
-    """
-    question = _guide_question(guides, guide_condition_id)
-    other = other_text.strip()
-    if question is None or len(option_ids) > 1 or (not option_ids and not other):
-        return None
-    lines = [f"確認の質問: {question.question}"]
-    if not option_ids:
-        lines += [
-            f"その他（利用者の入力）: {other}",
-            f"前提: 業務ガイドの選択肢に当てはまらない（利用者の入力: {other}）。"
-            "場合で分かれる手順は、当てはまる場合を確かめるよう案内する",
-        ]
-        return {}, "\n".join(lines)
-    label = next((o.label for o in question.options if o.id == option_ids[0]), None)
-    if label is None:
-        return None
-    lines.append(f"選んだ答え: {label}")
-    if other:
-        lines.append(f"その他（利用者の入力）: {other}")
-    return {guide_condition_id: label}, "\n".join(lines)
-
-
-def guide_clarification_record(
-    guides: Iterable[GuideTriple],
-    guide_condition_id: str,
-    option_ids: Sequence[str] | None,
-    other_text: str = "",
-) -> dict[str, object] | None:
-    """会話に残す「回答前に確認した内容」（#1839）。``option_ids`` が None なら飛ばした記録。"""
-    question = _guide_question(guides, guide_condition_id)
-    if question is None:
-        return None
-    if option_ids is None:
-        return {"outcome": "skipped", "entries": [{"prompt": question.question}]}
-    return {
-        "outcome": "answered",
-        "entries": [
-            {
-                "prompt": question.question,
-                "selected": [o.label for o in question.options if o.id in option_ids],
-                "other_text": other_text.strip(),
-            }
-        ],
-    }

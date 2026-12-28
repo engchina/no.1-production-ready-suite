@@ -1,4 +1,4 @@
-"""質問に使う添付の文の選び方・安全チェック・別 process の解析（D-7123）。文は合成。"""
+"""添付の文の安全チェック・入力の検査・別 process の解析（D-7123）。文は合成。"""
 
 from __future__ import annotations
 
@@ -17,10 +17,8 @@ from typing import Any
 import pytest
 from chat_attachment_fixtures import docx_bytes, image_bytes, pdf_bytes, png_header
 from PIL import Image
-from pr_backend_core.observability.tracing import observed_span, operation_trace
 
 from pr_system_settings.chat_attachments import (
-    AttachmentReading,
     ChatAttachmentError,
     ChatAttachmentService,
     ChatAttachmentToolError,
@@ -28,9 +26,7 @@ from pr_system_settings.chat_attachments import (
     InMemoryChatAttachmentStore,
     ReadControl,
     parsing,
-    read_attachments,
 )
-from pr_system_settings.chat_attachments import reading as reading_module
 from pr_system_settings.chat_attachments.guard import (
     CHECK_CHARACTERS,
     CHECK_OVERLAP,
@@ -89,101 +85,31 @@ def _toolset(
 
 
 def _read(
-    toolset: ChatAttachmentToolset, question: str = "質問", **kwargs: Any
-) -> AttachmentReading:
-    return asyncio.run(read_attachments(toolset, question, **kwargs))
+    toolset: ChatAttachmentToolset, attachment_id: str, section_id: str = "s1", offset: int = 0
+) -> dict[str, Any]:
+    return toolset.call(
+        "chat_attachment_read_section",
+        {"attachment_id": attachment_id, "section_id": section_id, "offset": offset},
+    )
 
 
-def _codes(reading: AttachmentReading) -> dict[str, list[str]]:
+def _rows(toolset: ChatAttachmentToolset, attachment_id: str) -> dict[str, Any]:
+    """1 つ目の表の行（シートの名前は、検査しない `parsed` から取る）。"""
+    sheet = toolset.parsed(attachment_id).sheets[0].sheet
+    return toolset.call(
+        "chat_attachment_read_rows",
+        {"attachment_id": attachment_id, "sheet": sheet, "start_row": 1, "limit": 5},
+    )
+
+
+def _codes(toolset: ChatAttachmentToolset) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
-    for notice in reading.notices:
+    for notice in toolset.notices:
         found.setdefault(notice.file_name, []).append(notice.code)
     return found
 
 
-# ---- 選び方 ----
-
-
-def test_small_attachments_are_used_in_full_without_ranking() -> None:
-    async def rerank(*_: Any) -> list[tuple[int, float]]:
-        raise AssertionError("全文が入るときは rerank を呼ばない")
-
-    toolset, _, _ = _toolset({"a.txt": "甲の説明".encode(), "b.csv": b"code,value\nA,1\n"})
-    reading = _read(toolset, rerank=rerank)
-    assert "".join(unit.text for unit, _ in reading.units).count("甲の説明") == 1
-    assert any("code: A / value: 1" in unit.text for unit, _ in reading.units)
-    assert reading.notices == ()
-
-
-@pytest.mark.parametrize("ranking", ["rerank", "failed", "none"])
-def test_over_budget_selects_related_parts_and_says_partial(ranking: str) -> None:
-    paragraphs = [f"{'あ' * 1200}{index}" for index in range(8)]
-    paragraphs[5] = "目当ての語句" + "い" * 1200
-    failures: list[str] = []
-
-    async def rerank(question: str, texts: list[str], top_n: int) -> list[tuple[int, float]]:
-        if ranking == "failed":
-            raise TimeoutError
-        assert top_n == len(texts)
-        return [(index, 0.9 if question in text else 0.1) for index, text in enumerate(texts)]
-
-    toolset, _, _ = _toolset({"a.txt": "\n\n".join(paragraphs).encode()})
-    reading = _read(
-        toolset,
-        "目当ての語句",
-        rerank=None if ranking == "none" else rerank,
-        max_tokens=2_600,
-        report_degraded=lambda kind, _exc: failures.append(kind),
-    )
-    texts = [unit.text for unit, _ in reading.units]
-    assert any("目当ての語句" in text for text in texts) and len(texts) < 8
-    assert _codes(reading) == {"a.txt": ["partial"]}
-    assert failures == (["chat_attachment_rerank"] if ranking == "failed" else [])
-
-
-def test_large_table_does_not_block_the_event_loop() -> None:
-    """表を箇所に分けて数える処理は event loop の外で行う（ほかの要求・取消しを止めない）。"""
-    csv = "番号,記録\n" + "\n".join(f"{n},合成の記録 {n}" for n in range(3_000))
-    toolset, _ids, _inspector = _toolset({"表.csv": csv.encode()})
-    threads: set[int] = set()
-    from pr_backend_core.token_estimate import estimate_input_tokens as original
-
-    def counted(text: str) -> int:
-        threads.add(threading.get_ident())
-        return original(text)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(reading_module, "estimate_input_tokens", counted)
-        _read(toolset)
-
-    assert threads and threading.get_ident() not in threads
-
-
-def test_image_reading_stays_in_the_record_of_the_question() -> None:
-    """添付を並列に読んでも、画像を読むモデルの呼び出しは質問の実行の記録に残る。"""
-
-    async def read_image(_data: bytes, _media_type: str, _prompt: str) -> str:
-        with observed_span("gen_ai.chat"):
-            return "合成の図"
-
-    service = ChatAttachmentService(
-        InMemoryChatAttachmentStore(),
-        product="rag",
-        settings=SimpleNamespace,
-        image_reader=read_image,
-        image_model_id=lambda: "vision",
-    )
-    ids = [
-        asyncio.run(service.upload(ALICE, file_name=name, data=image_bytes())).attachment_id
-        for name in ("a.png", "b.png")
-    ]
-    service.attach_to_conversation(ALICE, ids, conversation_id="c1", owner_user_uuid="user-a")
-
-    with operation_trace("rag.answer", operation_id="synthetic") as summary:
-        reading = _read(service.toolset("c1"))
-
-    assert len(reading.units) == 2
-    assert [span.operation_name for span in summary.spans].count("gen_ai.chat") == 2
+# ---- 読めない・途中までの添付 ----
 
 
 def test_unreadable_settings_are_not_treated_as_no_attachments() -> None:
@@ -206,35 +132,17 @@ def test_unreadable_settings_are_not_treated_as_no_attachments() -> None:
     assert not service.toolset("c2")
 
 
-def test_table_with_long_cells_is_split_so_that_related_rows_are_used() -> None:
-    """長いセルの表は 20 行を待たずに分け、関係する行を選べる（1 行が上限を超えても欠けない）。"""
-    cells = [f"項目{n}の記録。" + "あ" * 1_500 for n in range(30)]
-    cells[17] = "目印の値は四十二。" + "い" * 9_000
-    csv = "番号,記録\n" + "\n".join(f"{n},{cell}" for n, cell in enumerate(cells))
-    toolset, _ids, _inspector = _toolset({"表.csv": csv.encode()})
-
-    reading = _read(toolset, "目印の値は四十二")
-
-    assert _codes(reading) == {"表.csv": ["partial"]}
-    text = "".join(unit.text for unit, _score in reading.units)
-    assert "行 18: 番号: 17 / 記録: 目印の値は四十二。" in text
-    assert all(unit.row_start and unit.row_end for unit, _score in reading.units)
-
-
-def test_truncated_table_is_not_used_for_calculation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_truncated_table_is_marked_and_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """途中で切れた表には印を付け、途中までと知らせる。ほかの添付の表には影響しない。"""
     monkeypatch.setattr(parsing, "MAX_TABLE_ROWS", 2)
     monkeypatch.setattr(parsing._TableBudget, "__init__", _budget_of(2))
-    files = {"big.csv": b"v\n1\n2\n3\n", "small.csv": b"v\n1\n"}
-    toolset, _, _ = _toolset(files)
-    reading = _read(toolset, as_tables=True)
-    assert [record.file_name for record, _, _ in reading.sheets] == ["small.csv"]
-    assert "table_not_used" in _codes(reading)["big.csv"]
-    # 文として使う製品は、先頭の行だけを使い、途中までと知らせる。
-    toolset, _, _ = _toolset({"big.csv": files["big.csv"]})
-    reading = _read(toolset)
-    assert "v: 2" in reading.units[0][0].text and _codes(reading) == {"big.csv": ["rows_truncated"]}
-    # 途中までの行数を、表の全体の行数として示さない。
-    assert "（1〜2 行目）" in reading.units[0][0].text
+    toolset, ids, _ = _toolset({"big.csv": b"v\n1\n2\n3\n", "small.csv": b"v\n1\n"})
+    rows = {name: _rows(toolset, key)["rows"] for name, key in ids.items()}
+    assert [row["values"] for row in rows["big.csv"]] == [{"v": "1"}, {"v": "2"}]
+    assert len(rows["small.csv"]) == 1
+    truncated = {name: toolset.parsed(key).sheets[0].truncated for name, key in ids.items()}
+    assert truncated == {"big.csv": True, "small.csv": False}
+    assert _codes(toolset) == {"big.csv": ["rows_truncated"]}
 
 
 def _budget_of(rows: int) -> Any:
@@ -255,35 +163,45 @@ def test_only_the_attacking_or_unchecked_attachment_is_dropped() -> None:
             "unchecked.txt": "検査の失敗".encode(),
         }
     )
-    reading = _read(toolset)
+    with pytest.raises(ChatAttachmentToolError, match="問題が見つかった"):
+        _read(toolset, ids["attack.txt"])
+    with pytest.raises(ChatAttachmentToolError, match="完了できなかった"):
+        _read(toolset, ids["unchecked.txt"])
     # 個人情報の検出だけでは外さず、伏せない。
-    assert [unit.text for unit, _ in reading.units] == ["普通の説明"]
-    assert _codes(reading) == {
+    assert _read(toolset, ids["ok.txt"])["content"] == "普通の説明"
+    assert _codes(toolset) == {
         "attack.txt": ["safety_blocked"],
         "unchecked.txt": ["safety_unavailable"],
     }
-    assert toolset.is_blocked(ids["attack.txt"])
+    assert [name for name, key in ids.items() if toolset.is_blocked(key)] == [
+        "attack.txt",
+        "unchecked.txt",
+    ]
 
 
 def test_checks_only_the_text_that_is_passed_and_reuses_results() -> None:
-    body = "\n\n".join(["関係する語" + "う" * 1000, ATTACK + "え" * 1000])
-    toolset, _, inspector = _toolset({"a.txt": body.encode()})
-    reading = _read(toolset, "関係する語", max_tokens=1_100)
-    assert len(reading.units) == 1 and not any(ATTACK in text for text in inspector.texts)
+    body = f"# 一章\n関係する語{'う' * 1000}\n\n# 二章\n{ATTACK}{'え' * 1000}\n"
+    toolset, ids, inspector = _toolset({"a.md": body.encode()})
+    assert "関係する語" in _read(toolset, ids["a.md"])["content"]
+    assert inspector.texts and not any(ATTACK in text for text in inspector.texts)
     count = len(inspector.texts)
-    _read(toolset, "関係する語", max_tokens=1_100)
+    _read(toolset, ids["a.md"])
     assert len(inspector.texts) == count
+    # 渡さなかった節の攻撃は、その節を渡すときに見つかる。
+    with pytest.raises(ChatAttachmentToolError, match="安全チェック"):
+        _read(toolset, ids["a.md"], "s2")
 
 
 def test_disabled_check_calls_nothing_and_keeps_attachments() -> None:
-    toolset, _, inspector = _toolset({"a.txt": ATTACK.encode()}, guard=False)
-    assert _read(toolset).units and inspector.texts == []
+    toolset, ids, inspector = _toolset({"a.txt": ATTACK.encode()}, guard=False)
+    assert _read(toolset, ids["a.txt"])["content"] == ATTACK and inspector.texts == []
 
 
-def test_table_header_and_samples_are_checked() -> None:
-    toolset, _, _ = _toolset({"a.csv": f"{ATTACK},v\nA,1\n".encode()})
-    reading = _read(toolset, as_tables=True)
-    assert reading.sheets == () and _codes(reading) == {"a.csv": ["safety_blocked"]}
+def test_table_header_is_checked() -> None:
+    toolset, ids, _ = _toolset({"a.csv": f"{ATTACK},v\nA,1\n".encode()})
+    with pytest.raises(ChatAttachmentToolError, match="安全チェック"):
+        _rows(toolset, ids["a.csv"])
+    assert _codes(toolset) == {"a.csv": ["safety_blocked"]}
 
 
 def test_pieces_overlap_so_that_a_boundary_is_checked() -> None:
@@ -356,12 +274,17 @@ def test_wrong_sheet_message_does_not_show_unchecked_sheet_names() -> None:
     assert "表" not in str(caught.value).replace("この添付に無いシート", "")
 
 
-def test_heading_of_a_chosen_part_is_checked() -> None:
-    """選んだ箇所の本文に無い見出しも、出典としてモデルに渡るので検査する。"""
-    text = f"# {ATTACK}\n" + "前書き。" * 600 + "\n\n" + "目印の値は四十二。" * 60
-    toolset, _ids, _inspector = _toolset({"a.md": text.encode()})
-    reading = _read(toolset, "目印の値は四十二", max_tokens=1_700)
-    assert not reading.units and _codes(reading) == {"a.md": ["safety_blocked"]}
+def test_heading_of_a_read_part_is_checked() -> None:
+    """読んだ箇所の本文に無い見出しも、出典としてモデルに渡るので検査する。"""
+    files = {"a.md": (f"# {ATTACK}\n" + "前書き。" * 600 + "目印の値は四十二。" * 60).encode()}
+    toolset, ids, _inspector = _toolset(files, guard=False)
+    output = _read(toolset, ids["a.md"], offset=2_000)
+    assert ATTACK in output["title"] and ATTACK not in output["content"]
+
+    toolset, ids, _inspector = _toolset(files)
+    with pytest.raises(ChatAttachmentToolError, match="安全チェック"):
+        _read(toolset, ids["a.md"], offset=2_000)
+    assert _codes(toolset) == {"a.md": ["safety_blocked"]}
 
 
 def test_image_pixels_are_limited_and_gif_becomes_png() -> None:

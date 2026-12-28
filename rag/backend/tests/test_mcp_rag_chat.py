@@ -80,8 +80,8 @@ def runs(monkeypatch: MonkeyPatch) -> list[tuple[SearchRequest, dict[str, Any]]]
 def _no_candidates(monkeypatch: MonkeyPatch, suggestions: list[ApprovedFaqSuggestion]) -> None:
     async def candidates(
         _oracle: object, _profile_id: str, _query: str, _settings: object
-    ) -> tuple[list[ApprovedFaqSuggestion], None]:
-        return suggestions, None
+    ) -> list[ApprovedFaqSuggestion]:
+        return suggestions
 
     monkeypatch.setattr(mcp_tools, "approved_faq_candidates", candidates)
 
@@ -351,7 +351,7 @@ def test_chat_uses_the_answer_style_only_for_questions_the_user_sent(
     runs: list[tuple[SearchRequest, dict[str, Any]]],
     run_source: str,
 ) -> None:
-    """本人の書き方は、利用者が Agent のチャットで送った質問だけに効く（D-7349）。"""
+    """本人の書き方は、利用者が Agent のチャットで送った質問だけに効く（D-7354）。"""
     _no_candidates(monkeypatch, [])
 
     async def style() -> str:
@@ -400,14 +400,8 @@ class _FeedbackOracle(FakeKnowledgeOracle):
     async def get_search_answer_profile(self, _profile_id: str) -> Any:
         return object()
 
-    async def chat_answer_deleted(self, _trace_id: str) -> bool:
-        return False
-
     async def answer_owner_for_feedback(self, trace_id: str) -> dict[str, object] | None:
         return {"user_id_hash": self.owner} if trace_id == "trace-1" else None
-
-    async def get_chat_answer_owner_hash(self, _trace_id: str) -> str | None:
-        return None
 
     async def get_answer_record(self, _trace_id: str) -> dict[str, object]:
         return {

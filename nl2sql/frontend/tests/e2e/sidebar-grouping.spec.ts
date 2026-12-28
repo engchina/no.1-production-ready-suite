@@ -116,9 +116,9 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
     icons.map((icon) => icon.innerHTML.replace(/\s+/g, " ").trim())
   );
   // AI 活用の先頭にチャットを足した（#871）。ユーザーとロールの末尾の API キー（#1805）、データ準備の
-  // DB 管理チャット（#2264）、運用設定の回答の注意書き（#2405・#2449）とチャットの添付（#2517）と軌跡の記録（#3901）、
-  // セキュリティ設定の安全チェック（#5063）、運用設定の監査ログ（#7231）、AI 活用の質問テンプレート（#7273）を足して 39 項目。
-  expect(menuIconSignatures).toHaveLength(39);
+  // DB 管理チャット（#2264）、運用設定の回答の注意書き（#2405・#2449）と軌跡の記録（#3901）、
+  // セキュリティ設定の安全チェック（#5063）、運用設定の監査ログ（#7231）、AI 活用の質問テンプレート（#7273）を足して 38 項目。
+  expect(menuIconSignatures).toHaveLength(38);
   expect(new Set(menuIconSignatures).size).toBe(menuIconSignatures.length);
 
   for (const section of ["データ準備", "AI 活用", "改善・運用", "セキュリティ設定", "ユーザーとロール", "運用設定", "システム設定"]) {
@@ -197,20 +197,18 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   for (const label of ["OCI 認証", "アップロード保存先", "モデル", "データベース"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
-  // 運用設定は「システムテーブル → 監査ログ → 軌跡の記録 → チャットの添付 → 回答の注意書き → Select AI Credential」（#658・#2449・#2517・#2546）。
+  // 運用設定は「システムテーブル → 監査ログ → 軌跡の記録 → 回答の注意書き → Select AI Credential」（#658・#2449）。
   const systemTablesBox = await sidebar.getByText("システムテーブル", { exact: true }).boundingBox();
   const auditLogsBox = await sidebar.getByText("監査ログ", { exact: true }).boundingBox();
   const traceRecordingBox = await sidebar.getByText("軌跡の記録", { exact: true }).boundingBox();
   const answerNoticeBox = await sidebar.getByText("回答の注意書き", { exact: true }).boundingBox();
-  const attachmentsBox = await sidebar.getByText("チャットの添付", { exact: true }).boundingBox();
   const credentialBox = await sidebar.getByText("Select AI Credential", { exact: true }).boundingBox();
-  if (!systemTablesBox || !auditLogsBox || !traceRecordingBox || !answerNoticeBox || !attachmentsBox || !credentialBox) {
+  if (!systemTablesBox || !auditLogsBox || !traceRecordingBox || !answerNoticeBox || !credentialBox) {
     throw new Error("運用設定のメニュー位置を取得できませんでした。");
   }
   expect(systemTablesBox.y).toBeLessThan(auditLogsBox.y);
   expect(auditLogsBox.y).toBeLessThan(traceRecordingBox.y);
-  expect(traceRecordingBox.y).toBeLessThan(attachmentsBox.y);
-  expect(attachmentsBox.y).toBeLessThan(answerNoticeBox.y);
+  expect(traceRecordingBox.y).toBeLessThan(answerNoticeBox.y);
   expect(answerNoticeBox.y).toBeLessThan(credentialBox.y);
 
   // 「API キー」（全員のキーの管理。RAG / NL2SQL だけ。#1805）はユーザーとロールの末尾。アカウント欄の

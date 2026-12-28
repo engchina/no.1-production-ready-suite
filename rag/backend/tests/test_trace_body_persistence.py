@@ -2,14 +2,13 @@
 
 from collections.abc import Mapping
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from pr_backend_core.observability.trace_bodies import BodyOwner, prepare_body
 
 from app.clients import oracle as oracle_module
-from app.clients.oracle import OracleClient, StoredMessage
+from app.clients.oracle import OracleClient
 from app.clients.oracle_run_history import RunHistoryStore
 from app.rag import trace_bodies
 from tests.test_oracle_adapter import (
@@ -93,52 +92,13 @@ async def test_real_record_save_registers_after_primary_and_confirms_after_commi
     assert spy.owners == [BodyOwner("rag", kind, "record-a")]
     assert spy.confirmed == [trace["span_details"]]
     assert pool.connection.commits == 1 and pool.connection.rollbacks == 0
-    assert len(pool.connection.calls) == (2 if fail else 1)
+    # 実行履歴は、3 製品の共有の一覧にも書く（プロファイル名の SELECT と MERGE。#7353）。
+    shared = 2 if kind == "history" else 0
+    assert len(pool.connection.calls) == (2 if fail else 1) + shared
     if fail:
-        values = str(pool.connection.calls[-1].parameters)
+        values = str(pool.connection.calls[1].parameters)
         assert "incomplete" in values and "queue_full" in values
         assert trace["span_details"]["span-a"]["call"]["input"]["status"] == "recorded"
-
-
-@pytest.mark.parametrize("operation", ["progress", "finish", "close", "append"])
-@pytest.mark.parametrize("updated", [0, 1])
-async def test_message_registers_only_when_primary_write_succeeds(
-    monkeypatch: pytest.MonkeyPatch, operation: str, updated: int
-) -> None:
-    pool = FakeOraclePool()
-    spy = PersistenceSpy(pool)
-    monkeypatch.setattr(trace_bodies, "_PERSISTENCE", spy)
-    monkeypatch.setattr(FakeOracleCursor, "rowcount", updated, raising=False)
-    monkeypatch.setattr(oracle_module, "_select_conversation", lambda *_: object())
-    oracle = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
-    trace = record()
-    message = StoredMessage(
-        id="record-a",
-        conversation_id="conversation-a",
-        role="ASSISTANT",
-        content="合成回答",
-        created_at=datetime.now(UTC),
-        progress=trace,
-    )
-    if operation == "progress":
-        await oracle.update_chat_message_progress(
-            "record-a", lease_owner="worker-a", progress=trace
-        )
-    elif operation == "finish":
-        await oracle.finish_chat_message(message, lease_owner="worker-a")
-    elif operation == "close":
-        await oracle.close_streaming_chat_message(
-            "record-a", status="ERROR", content="", progress=trace, scoped=False
-        )
-    elif updated:
-        await oracle.append_message(message)
-    else:
-        # 会話が削除されていれば、メッセージの保存ごと取り消す（D-7300）。
-        with pytest.raises(KeyError):
-            await oracle.append_message(message)
-    expected = bool(updated)
-    assert spy.owners == ([BodyOwner("rag", "message", "record-a")] if expected else [])
-    assert len(spy.confirmed) == int(expected)
 
 
 async def test_capture_decorator_keeps_original_return_and_failure() -> None:
@@ -153,7 +113,7 @@ async def test_capture_decorator_keeps_original_return_and_failure() -> None:
         await operation(True)
 
 
-@pytest.mark.parametrize("kind", ["message", "history", "answer_record"])
+@pytest.mark.parametrize("kind", ["history", "answer_record"])
 async def test_real_delete_releases_owners_in_same_transaction_after_primary_delete(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -171,13 +131,7 @@ async def test_real_delete_releases_owners_in_same_transaction_after_primary_del
 
     monkeypatch.setattr(oracle_module, "release_deleted_trace_body_owners", release)
     monkeypatch.setattr(history_module, "release_deleted_trace_body_owners", release)
-    if kind == "message":
-        # 会話の削除は行を残す。本文の所属は、保持期間で行を消すときに外す（D-7300）。
-        await oracle.delete_conversation("conversation-a")
-        assert released == [] and pool.connection.commits == 1
-        pool.connection.commits = 0
-        assert await oracle.purge_deleted_conversations(30) == 1
-    elif kind == "history":
+    if kind == "history":
         assert await RunHistoryStore(oracle).purge_runs(30) == 1
     else:
         assert await oracle.purge_answer_records(30) == 1
@@ -222,16 +176,16 @@ def test_cascade_cleanup_uses_actual_missing_primary_and_is_independent_of_write
         trace_bodies, "release_body_owners", lambda actual, owners: released.extend(owners)
     )
     trace_bodies.release_deleted_trace_body_owners(
-        SimpleNamespace(cursor=lambda: cursor), "message"
+        SimpleNamespace(cursor=lambda: cursor), "history"
     )
     assert (
-        "NOT EXISTS (SELECT 1 FROM rag_messages p WHERE p.message_id = o.OWNER_ID)"
+        "NOT EXISTS (SELECT 1 FROM rag_run_history p WHERE p.run_id = o.OWNER_ID)"
         in statements[0][0]
     )
-    assert statements[0][1] == {"product": "rag", "kind": "message"}
+    assert statements[0][1] == {"product": "rag", "kind": "history"}
     assert released == [
-        BodyOwner("rag", "message", "deleted-a"),
-        BodyOwner("rag", "message", "deleted-b"),
+        BodyOwner("rag", "history", "deleted-a"),
+        BodyOwner("rag", "history", "deleted-b"),
     ]
 
 
@@ -266,7 +220,7 @@ def test_saved_body_read_checks_visibility_before_opening_database(
     monkeypatch.setattr(trace_bodies, "_connection", connection)
     monkeypatch.setattr(trace_body_reader, "read_body_page", lambda *_args, **_kwargs: None)
     page = trace_bodies.read_saved_trace_body(
-        saved, "message", "record-a", span_id="span-a", slot="input", first_part=0
+        saved, "history", "record-a", span_id="span-a", slot="input", first_part=0
     )
     if restricted and not administrator:
         assert page is None and not opened

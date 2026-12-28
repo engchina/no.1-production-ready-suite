@@ -22,7 +22,6 @@ from pr_backend_core.observability.model_usage import (
     UsageMeasurement,
     parse_run_usage,
 )
-from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -135,7 +134,7 @@ class JobStepData(BaseModel):
     stage: str
     status: JobStepStatus = JobStepStatus.PENDING
     elapsed_ms: int | None = None
-    # 段階の開始・終了の時刻（ISO 8601。チャットの段階の表示が使う。#1145。
+    # 段階の開始・終了の時刻（ISO 8601。画面の段階の表示が使う。#1145。
     # 古い snapshot には無い）。
     started_at: str | None = None
     finished_at: str | None = None
@@ -419,7 +418,7 @@ class Nl2SqlProfile(BaseModel):
     few_shot_examples: list[dict[str, str]] = Field(default_factory=list)
     select_ai_config: ProfileSelectAiConfig = Field(default_factory=ProfileSelectAiConfig)
     # 既定の生成方式（#1524）。生成の方式を指定しないジョブ（Agent の MCP の `nl2sql_query`・API）が
-    # 使い、SQL 生成・チャットの画面の初期の選択にもなる。
+    # 使い、SQL 生成の画面の初期の選択にもなる。
     default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     # 保存（Oracle 反映）のたびに Select AI Agent アセット（tool / agent / task / team）も
     # 再構築するか（#1690）。Select AI Agent を使う業務プロファイルの設定として保存し、
@@ -427,7 +426,7 @@ class Nl2SqlProfile(BaseModel):
     # オフにしても既存のアセットは消さない（削除は Select AI Agent アセットの cleanup の操作）。
     rebuild_agent_assets_on_save: bool = False
     # 回答前の確認（#1839。旧名「AI要件確認」）の業務プロファイルの方針。`confirm` は曖昧な質問を
-    # 確認してから SQL を生成し、`assume` は確認せずに前提を示して生成する（チャットと MCP の
+    # 確認してから SQL を生成し、`assume` は確認せずに前提を示して生成する（MCP の
     # `nl2sql_query`。SQL 生成の画面の「回答前の確認」のボタンは利用者の明示の操作なので変えない）。
     clarification_policy: ClarificationPolicy = "confirm"
     # 確認の上限（往復。最初の確認を 1 回目に数える）。AI の再検査の上限はこの値 - 1 で、1 回なら
@@ -483,9 +482,9 @@ class ProfileUsageContext(BaseModel):
     description: str = ""
     allowed_tables: list[str] = Field(default_factory=list)
     allowed_views: list[str] = Field(default_factory=list)
-    # 既定の生成方式（#1524）。SQL 生成・チャットの画面の初期の選択。
+    # 既定の生成方式（#1524）。SQL 生成の画面の初期の選択。
     default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
-    # 回答前の確認の方針（#1839）。チャットは `assume` なら確認事項を聞かずに作る。
+    # 回答前の確認の方針（#1839）。`assume` は確認事項を聞かずに作る。
     clarification_policy: ClarificationPolicy = "confirm"
     archived: bool = False
     object_scope_version: int = 1
@@ -1378,7 +1377,7 @@ class DbAdminChatExecuteData(BaseModel):
 class DbAdminChatStatementLastExecution(BaseModel):
     """ターンの 1 文の最後の実行の要約（#2319・#2333）。
 
-    結果の行はチャットと同じく保存しない（`result.select_result` は空。行数・列数・打ち切りだけ）。
+    結果の行は保存しない（`result.select_result` は空。行数・列数・打ち切りだけ）。
     会話を開き直したら要約と「もう一度実行」を出す。確認語は保存しない（実行は 1 回ごとに確認）。
     """
 
@@ -1444,7 +1443,7 @@ class DbAdminChatTurn(BaseModel):
 
 
 class DbAdminChatSummary(BaseModel):
-    """DB 管理チャットの会話（#2319。チャットの `SqlChatSummary` と同じ見え方の項目）。"""
+    """DB 管理チャットの会話（#2319）。"""
 
     id: str
     title: str
@@ -1608,7 +1607,7 @@ class Nl2SqlInterpretationArtifact(BaseModel):
     question: Nl2SqlQuestionInterpretation = Field(default_factory=Nl2SqlQuestionInterpretation)
     sql: Nl2SqlSqlInterpretation = Field(default_factory=Nl2SqlSqlInterpretation)
     ontology_graph: Nl2SqlOntologyGraphSnapshot | None = None
-    # 接地確認をしたか（JobCreateRequest.ontology_grounding_requested のエコー。#1172）。
+    # 接地確認をしたか（JobCreateRequest.use_ontology_context のエコー。#1172）。
     # False のとき UI は Ontology 接地確認を表示しない。
     # 既存永続 job(フィールド無し)は従来挙動を保つため default True。
     ontology_grounding_enabled: bool = True
@@ -1713,7 +1712,7 @@ class ExecuteRequest(BaseModel):
         return _validate_sql_row_limit(value)
 
 
-# 質問の長さの上限（チャットの入力欄の maxLength と同じ）。
+# 質問の長さの上限（画面の入力欄の maxLength と同じ）。
 JOB_QUESTION_MAX_LENGTH = 10000
 # 永続化したジョブの snapshot を読み戻すときの validation context の key。以前の規則で受け付けて
 # 保存した質問（空白だけ・上限超え）でも読めるように、入力の検証を掛けない（#1054）。
@@ -1805,13 +1804,6 @@ class SqlRequirementSpec(BaseModel):
             + "\n\n必ず守る条件:\n"
             + "\n".join(f"- {value}" for value in conditions)
         )
-
-
-class RequirementAnswerRecord(BaseModel):
-    """回答前の確認で利用者が答えた 1 件（会話に「回答前に確認した内容」として残す。#1839）。"""
-
-    prompt: str
-    answer: str
 
 
 # 実行のきっかけ（実行履歴の種類。#1986）。画面の実行は空。
@@ -1926,28 +1918,12 @@ class JobCreateRequest(BaseModel):
     row_limit: int | None = Field(default=None, ge=1, le=5000)
     select_ai_overrides: SelectAiRequestOverrides | None = None
     use_glossary: bool = False
-    # SQL の生成の prompt に公開版のオントロジーの文脈を入れる（公開版の確定もこれで決まる）。
+    # SQL の生成の prompt に公開版のオントロジーの文脈を入れ、生成後に公開版のグラフで接地確認
+    # （`interpretation.ontology_graph`）をする。
     use_ontology_context: bool = True
-    # 生成後の接地確認（結果の整形の段階で公開版のグラフを読み、`interpretation.ontology_graph`
-    # を作る）の要否。未指定（None）は `use_ontology_context` に従う（SQL 生成の画面・MCP の既定）。
-    # 接地確認を表示しないチャットは false を送り、生成の文脈だけを使う（#1172）。
-    # 公開版の確定が前提のため、`use_ontology_context` が false なら指定にかかわらず行わない。
-    include_ontology_grounding: bool | None = None
     include_interpretation: bool = False
     include_show_prompt: bool = False
-    # 生成と安全検査だけを行い、SQL を実行しない（実行の段階は SKIPPED）。既定は実行あり。
-    # チャットのターンは、SQL 生成の画面と同じく生成した SQL を同じジョブで実行する（#1176）。
-    # 実行の権限（`nl2sql.sql.execute`）が無い利用者のチャットは、route がこれを true にする。
-    # 旧版のチャット（#1176 より前）はこれだけでチャットのターンを表していた（`is_chat_turn`）。
-    generation_only: bool = False
-    # チャット（会話）のターン（#1176）。会話の継続・本人だけの参照・会話の一覧・ターンの
-    # SQL の実行の対象になる。実行は `generation_only` で決める（SQL 生成のジョブと同じ）。
-    chat: bool = False
-    previous_job_id: str | None = Field(default=None, max_length=64)
-    # 会話の最初の質問をやり直すときの、会話の ID（前のターンが無いので `previous_job_id` では表せ
-    # ない。#7236）。新しいターンは同じ会話の、最初から分かれた分岐になる。
-    retry_conversation_id: str | None = Field(default=None, max_length=64)
-    # 利用者がチャットで選んだモデル（#7234）。無ければ既定のテキストモデル。
+    # 利用者が Agent のチャットで選んだモデル（#7234）。無ければ既定のテキストモデル。
     model_id: str | None = Field(default=None, max_length=256)
     # 画面が送信の前に決める job ID（UUID。#900）。送信の応答が届かなかった（timeout・通信断）
     # ときも、画面はこの ID でジョブを取り直して表示を続けられる。同じ ID の再送は同じジョブを返す。
@@ -1956,23 +1932,14 @@ class JobCreateRequest(BaseModel):
     # 要件を `sql_requirement` に入れる（画面が送った `sql_requirement` は使わない）。
     requirement_session_id: str | None = Field(default=None, max_length=128)
     sql_requirement: SqlRequirementSpec | None = None
-    # 回答前の確認を「確認せずに SQL を生成」で飛ばしたチャットのターン（#1839）。
-    # 会話の利用者の側に「確認せずに SQL を生成しました」を残すためだけに使い、生成は変えない。
-    requirement_skipped: bool = False
     # ジョブの中で行う SQL の生成前の確認（MCP の入口だけが入れる。画面の API は消す。#6030）。
     requirement_step: JobRequirementStep | None = None
-    # チャットの質問に添付するファイル（#2517。`POST /api/chat-attachments` の `attachment_id`）。
-    # 送信で会話に結び付け、会話の続きの SQL の生成も添付の表・文書を使う。
-    attachment_ids: list[str] = Field(default_factory=list, max_length=50)
-    # 結び付けた添付の名前と種類（ジョブの作成が `attachment_ids` から作る。画面が送った値は
-    # 使わない）。
-    attachments: list[ChatAttachmentReference] = Field(default_factory=list)
 
     @field_validator("question")
     @classmethod
     def validate_question(cls, value: str, info: ValidationInfo) -> str:
-        # チャット（generation_only）だけでなく、SQL 生成画面・API・MCP のジョブも同じ規則で拒否する
-        # （#1054）。保存済みの snapshot の読み戻しは、以前の規則で受け付けた値を残す。
+        # SQL 生成の画面・API・MCP のジョブを同じ規則で拒否する（#1054）。保存済みの snapshot の
+        # 読み戻しは、以前の規則で受け付けた値を残す。
         if isinstance(info.context, Mapping) and info.context.get(STORED_JOB_REQUEST_CONTEXT):
             return value
         if not value.strip():
@@ -1984,10 +1951,6 @@ class JobCreateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_select_ai_overrides(self) -> JobCreateRequest:
         _validate_select_ai_request_overrides(self.engine, self.select_ai_overrides)
-        if self.previous_job_id and not self.is_chat_turn:
-            raise ValueError("会話の継続はチャットのジョブで利用できます。")
-        if self.retry_conversation_id and (self.previous_job_id or not self.is_chat_turn):
-            raise ValueError("最初の質問のやり直しは、前のターンの無いチャットの質問だけです。")
         return self
 
     def with_profile_default_engine(self, default_engine: Nl2SqlEngine) -> JobCreateRequest:
@@ -2003,47 +1966,16 @@ class JobCreateRequest(BaseModel):
         return self.model_copy(update={"engine": default_engine})
 
     @property
-    def is_chat_turn(self) -> bool:
-        """チャット（会話）のターンか（旧版のチャットは `generation_only` だけ。#1176）。"""
-        return self.chat or self.generation_only
-
-    @property
     def generation_question(self) -> str:
         """SQL の生成に使う質問の文。
 
         回答前の確認を反映したジョブは、確かめた質問の文（`sql_requirement.clarified_question`）。
-        チャットのターンは画面に利用者の質問を残し、生成だけを確かめた文で行う（#1442）。
+        ジョブと実行履歴には利用者の質問を残し、生成だけを確かめた文で行う（#1442）。
         """
         requirement = self.sql_requirement
         if requirement is not None and requirement.clarified_question.strip():
             return requirement.clarified_question
         return self.question
-
-    @property
-    def requirement_answers(self) -> list[RequirementAnswerRecord]:
-        """回答前の確認で利用者が答えた・直した項目（#1839）。
-
-        反映した要件の項目のうち、利用者が答えたもの（`status == "answered"`）。答えた項目は
-        確認事項の文を消しているので、項目の名前（無ければ SQL の部分の名前）を確認事項にする。
-        """
-
-        requirement = self.sql_requirement
-        if requirement is None:
-            return []
-        return [
-            RequirementAnswerRecord(
-                prompt=item.label_ja or item.section_label_ja or item.section,
-                answer=item.value_ja,
-            )
-            for item in requirement.items
-            if item.status == "answered" and item.value_ja.strip()
-        ]
-
-    @property
-    def ontology_grounding_requested(self) -> bool:
-        """生成後の接地確認をするか（#1172）。"""
-
-        return self.use_ontology_context and self.include_ontology_grounding is not False
 
 
 class JobCreateData(BaseModel):
@@ -2053,53 +1985,6 @@ class JobCreateData(BaseModel):
     status: JobStatus
     created_at: str
     steps: list[JobStepData] = Field(default_factory=list)
-
-
-class SqlChatExecutionSummary(BaseModel):
-    """チャットのターンの SQL を最後に実行したときの要約（#1154）。
-
-    結果の行は保存しない（会話は長く残るため、業務データの行を会話に残さない）。会話を開き直した
-    画面は、この要約と「もう一度実行」を出す。
-    """
-
-    status: Literal["done", "error"]
-    executed_at: str
-    elapsed_ms: int = 0
-    row_count: int = 0
-    column_count: int = 0
-    has_more: bool = False
-    error_code: str | None = None
-    # 実行を記録した実行履歴（監査）の ID。
-    history_id: str = ""
-    # ジョブの中で実行したとき（#1176）、結果の行を受け取れる期限（ISO 8601）。行は会話に残さず、
-    # 画面が 1 回だけ受け取る（`POST /jobs/{job_id}/execution-result`）。明示の実行（`/execute`）は
-    # 応答で行を返すので None。
-    result_expires_at: str | None = None
-
-
-class SqlChatExecuteData(BaseModel):
-    """チャットのターンの SQL の実行の結果（#1154）。
-
-    実行の失敗（Oracle のエラー・実行の時点の安全検査の不合格）は 200 で `status="error"` にし、
-    SQL 生成のジョブと同じく `error_message`（利用者向け）・`error_code`・`error_detail`（技術的な
-    詳細）に分ける。
-    """
-
-    job_id: str
-    status: Literal["done", "error"]
-    executed_at: str
-    elapsed_ms: int = 0
-    executable_sql: str = ""
-    results: QueryResults
-    # 1 回の実行で取得する行数の上限・セルの文字数の上限（設定値。画面の打ち切りの文言に使う）。
-    row_limit: int
-    max_cell_chars: int
-    # セルの文字数の上限で文字を切ったセルがあるか。
-    cells_truncated: bool = False
-    error_message: str | None = None
-    error_code: str | None = None
-    error_detail: str | None = None
-    history_id: str = ""
 
 
 class JobData(BaseModel):
@@ -2112,37 +1997,20 @@ class JobData(BaseModel):
     trace_dropped_spans: int = 0
 
     business_release_id: str = ""
-    # チャットの質問に添付したファイル（#2517。名前・種類・大きさ）。
-    attachments: list[ChatAttachmentReference] = Field(default_factory=list)
-    # 使わなかった・一部だけ使った添付（#7123）。
-    attachment_notices: list[AttachmentNotice] = Field(default_factory=list)
     job_id: str
     status: JobStatus
     # 実行に使った業務プロファイル（未指定のジョブは "default"）。MCP の結果に載せる（#231）。
     profile_id: str = ""
     question: str = ""
-    # 回答前の確認で確かめた質問の文（反映したジョブだけ。チャットの回答に「確かめた要件」として
-    # 出す。#1442）。
+    # 回答前の確認で確かめた質問の文（反映したジョブだけ。#1442）。
     requirement_question: str = ""
-    # 回答前の確認で利用者が答えた内容（反映したジョブの、利用者が答えた・直した項目。#1839）。
-    requirement_answers: list[RequirementAnswerRecord] = Field(default_factory=list)
-    # 回答前の確認を飛ばしたチャットのターン（#1839）。
-    requirement_skipped: bool = False
     # ジョブの中の SQL の生成前の確認で SQL を作らずに終えたときの理由（#6030）。空は SQL の生成に
     # 進んだジョブ。`requirement_result` は MCP に返す確認の状態（`RequirementOutput` の形）。
     requirement_outcome: JobRequirementOutcome = ""
     requirement_result: dict[str, Any] | None = None
-    conversation_id: str = ""
-    previous_job_id: str | None = None
-    # 同じ所から分かれた前と後のターン（会話の応答だけ。分岐が無ければ None。#7236）。
-    previous_branch_id: str | None = None
-    next_branch_id: str | None = None
-    generation_only: bool = False
-    # チャット（会話）のターンか（#1176。旧版のチャットは generation_only だけで表す）。
-    chat: bool = False
-    # 生成方法（チャットの段階の補足に出す。#1145）。
+    # 生成方法（#1145）。
     engine: Nl2SqlEngine | None = None
-    # 利用者がチャットで選んだモデル（#7234。選ばなければ None）。次の質問に引き継ぐ。
+    # 利用者が Agent のチャットで選んだモデル（#7234。選ばなければ None）。
     model_id: str | None = None
     created_at: str
     started_at: str | None = None
@@ -2162,18 +2030,10 @@ class JobData(BaseModel):
     # 引き継ぐと段階は初めからになる（#1358）。処理の段階のイベントの試行（`attempt`）は
     # これより 1 小さい（最初の実行が 0。#1359）。
     attempt: int = 0
-    # チャットのターンの SQL を最後に実行したときの要約（行は持たない。#1154）。
-    last_execution: SqlChatExecutionSummary | None = None
-    # 会話の持ち主以外（system_admin）が送ったターンの送り手（応答には出さない。表示名の解決に
-    # 使う。#1928）。持ち主が送ったターン・会話の外のジョブは None。
-    sender_user_uuid: str | None = Field(default=None, exclude=True)
-    # 会話の持ち主以外が送ったターンの送り手の表示名（共通の表示名。#1928・#1696）。持ち主が
-    # 送ったターンは None、表示名を引けない利用者は空（画面が「削除済みのユーザー」と出す）。
-    sender_display_name: str | None = None
 
 
-class SqlChatUpdateRequest(BaseModel):
-    """会話の名前の変更（#1817。RAG・Agent の会話名と同じ規則: 前後の空白を除いて 1〜80 文字）。"""
+class DbAdminChatUpdateRequest(BaseModel):
+    """DB 管理チャットの会話の名前の変更（Agent の会話名と同じく、空白を除いて 1〜80 文字）。"""
 
     title: str = Field(..., min_length=1, max_length=80)
 
@@ -2181,46 +2041,6 @@ class SqlChatUpdateRequest(BaseModel):
     @classmethod
     def _strip_title(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
-
-
-class SqlChatBranchRequest(BaseModel):
-    """表示する分岐を選ぶ要求（#7236）。`job_id` は分かれた所のターン。"""
-
-    job_id: str = Field(min_length=1, max_length=64)
-
-
-class SqlChatSummary(BaseModel):
-    """永続ジョブを会話の単位で表示する。"""
-
-    id: str
-    title: str
-    profile_id: str
-    created_at: str
-    # 会話の持ち主（応答には出さない。表示名の解決と本人の会話の判定に使う。#1889）。
-    actor_user_uuid: str = Field(default="", exclude=True)
-    # 利用者が付けた名前（無ければ空。応答には出さない。共有の名前に使う。D-7303）。
-    custom_title: str = Field(default="", exclude=True)
-    # 見ている利用者の会話か（system_admin が他の利用者の会話を見るときは false。画面は履歴に
-    # 持ち主の表示名を添える。続き・SQL の実行は system_admin もできる。#1889・#1928）。
-    owned: bool = True
-    # system_admin の一覧だけに出す利用者の表示名（#1889・#1696。引けない利用者は空）。
-    actor_display_name: str = ""
-    # 会話の検索の結果だけに付く、語の一致した所（#7301）。
-    match: ChatHistoryMatch | None = None
-
-
-class SqlChatPage(ChatHistoryPage[SqlChatSummary]):
-    """会話の履歴の 1 ページ（最後の更新の新しい順。任意のページへ移る offset 型。#1265・#1891）。
-
-    期間（最後の更新が直近 N 日）は `history_days`（#2340）。
-    """
-
-
-class SqlChatData(BaseModel):
-    """会話の内容。分岐のある会話は、選んでいる分岐のターンだけを返す（#7236）。"""
-
-    conversation: SqlChatSummary
-    turns: list[JobData]
 
 
 class TraceProgressData(BaseModel):
@@ -2263,6 +2083,7 @@ class HistoryCancellation(BaseModel):
 class HistoryItem(BaseModel):
     """実行履歴。"""
 
+    # SQL を作っただけで実行していない行（前のチャットの、評価の付いた行だけに残る。D-7348）。
     generation_only: bool = False
 
     # 処理の経過（#3226 の案 A）: 実行したジョブ（span の `OPERATION_ID`）・trace id・書けなかった
@@ -2272,8 +2093,6 @@ class HistoryItem(BaseModel):
     trace_id: str = ""
     trace_dropped_spans: int = 0
     span_details: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    # もう一度実行した行の、チャットの往復（`job_id` は処理の経過を読む鍵なので入れない。#7236）。
-    chat_job_id: str = ""
 
     business_release_id: str = ""
     id: str
@@ -2306,9 +2125,6 @@ class HistoryItem(BaseModel):
     session_id: str = ""
     # 実行した人（executor）。利用量・監査・API キーの上限もこの人に数える（#1928・#1954）。
     actor_user_uuid: str = ""
-    # チャットの往復なら会話の持ち主（会話の最初のターンの actor。#1954）。会話の無い実行
-    # （SQL 生成・SQL 直接実行など）は空。行は実行した人と会話の持ち主の両方に見える。
-    conversation_owner_user_uuid: str = ""
     # 履歴 API の管理者向け応答で現在のユーザー情報を補完する。
     actor_login_user_id: str = ""
     actor_display_name: str = ""
@@ -2317,9 +2133,6 @@ class HistoryItem(BaseModel):
     executed_by_me: bool = False
     # 実行した人の表示名（見る人を問わず返す。引けなければ空）。
     executor_display_name: str = ""
-    # 会話の持ち主の表示名と、見ている利用者が持ち主か（会話の無い実行は None）。
-    conversation_owner_display_name: str | None = None
-    owned_by_me: bool | None = None
     # 実行のきっかけ（#1986）。画面の実行は空、MCP の入口（`POST /api/mcp`）から来た実行は
     # `mcp`（外部の MCP クライアントの API キーか、Agent の Run のサービストークン）、Agent の
     # 品質評価の Run のサービストークン（claim `run_source` = `evaluation`）は `evaluation`。
@@ -2343,9 +2156,9 @@ class HistoryItem(BaseModel):
     cancel_agent_run_id: str = ""
     # 取り消した人と入口の表示（応答だけ。見ている利用者に合わせて補完する。#3348）。
     cancellation: HistoryCancellation | None = None
-    # 種類（チャットの往復 `chat` / SQL 生成 `query` / MCP `mcp` / 品質評価 `evaluation`）。
-    # きっかけ（`run_source`）と会話の持ち主の有無で決め、応答だけに入れる（#1955・#1986）。
-    kind: Literal["chat", "query", "mcp", "evaluation"] | None = None
+    # 種類（SQL 生成 `query` / MCP `mcp` / 品質評価 `evaluation`）。きっかけ（`run_source`）で
+    # 決め、応答だけに入れる（#1955・#1986）。
+    kind: Literal["query", "mcp", "evaluation"] | None = None
     ontology_trace_summary: dict[str, Any] = Field(default_factory=dict)
     # 実行のモデルの呼び出しの回数と利用量（ジョブの trace の `gen_ai.chat` の span から集める。
     # 3 製品共通の `pr_backend_core.observability.model_usage`。#3543）。Select AI の DB の中の
@@ -2385,8 +2198,8 @@ class HistoryData(Page[HistoryItem]):
     `total` は絞り込み後の件数、`unfiltered_total` は絞り込み（質問・評価・安全性）を掛けない、
     利用者が見られる範囲の件数（画面の「N 件（全 M 件）」）。種類の絞り込みが品質評価を含まない
     （既定の「品質評価以外」など）ときは、品質評価の行を除いて数える（#1986。Agent と同じ）。
-    `others_visible` は、見ている利用者に他の人が実行した行が見えるか（system_admin と、自分の
-    会話で他の人が実行した行を持つ利用者。画面の「実行者」の列と絞り込みを出す。#1955）。
+    `others_visible` は、見ている利用者に他の人が実行した行が見えるか（system_admin だけ。画面の
+    「実行者」の列と絞り込みを出す。#1955）。
     """
 
     unfiltered_total: int = 0

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from chat_attachment_fixtures import _A_NS, _PKG_REL_NS, _R_NS, _W_NS, _zip, pdf_bytes
 from PIL import Image, ImageDraw
+from pr_backend_core.observability.tracing import observed_span, operation_trace
 
 from pr_system_settings.chat_attachments import (
     ChatAttachmentError,
@@ -26,7 +27,6 @@ from pr_system_settings.chat_attachments import (
     InMemoryChatAttachmentStore,
     ReadControl,
     parse_document,
-    read_attachments,
 )
 from pr_system_settings.chat_attachments.isolation import extract_isolated
 from pr_system_settings.chat_attachments.models import AttachmentVisual
@@ -203,9 +203,12 @@ def _send(service: ChatAttachmentService, files: dict[str, bytes]) -> dict[str, 
     return ids
 
 
-def _texts(toolset: ChatAttachmentToolset, **kwargs: Any) -> list[tuple[str, str | None]]:
-    reading = asyncio.run(read_attachments(toolset, "質問", **kwargs))
-    return [(unit.text, unit.section_title) for unit, _ in reading.units]
+def _texts(toolset: ChatAttachmentToolset) -> list[tuple[str, str]]:
+    """全部の添付の画像の場所を上限まで読み、文のある節（文と見出し）を返す。"""
+    ids = [record.attachment_id for record in toolset.records]
+    toolset.read_images(ids)
+    sections = [section for key in ids for section in toolset.parsed(key).sections]
+    return [(section.text, section.title) for section in sections if section.text]
 
 
 def _notices(toolset: ChatAttachmentToolset) -> list[tuple[str, str, list[int]]]:
@@ -327,7 +330,7 @@ def test_broken_picture_does_not_hide_the_text_or_the_other_pictures() -> None:
     assert _notices(toolset) == [("a.docx", "graphics_not_read", [])]
 
 
-# ---- 質問に使う読み取り（RAG・NL2SQL） ----
+# ---- 読み取り（上限・並列・保存・取消し） ----
 
 
 def test_pages_are_read_in_order_saved_and_reused_by_the_next_question() -> None:
@@ -361,10 +364,6 @@ def test_limit_is_shared_by_attachments_and_the_next_question_continues() -> Non
         ("a.pdf", "pdf_page_without_text", [3, 4]),
         ("b.pdf", "pdf_page_without_text", [3]),
     ]
-    # 同じ質問の 2 回目の読み取り（NL2SQL の確認の後の生成）は、上限をもう一度使わない。
-    second = service.toolset("c1")
-    assert len(_texts(second, read_images=False)) == 4
-    assert vision.calls == 4 and len(_notices(second)) == 2
     _texts(service.toolset("c1"))
     assert vision.calls == 7
 
@@ -502,26 +501,45 @@ def test_cancelled_question_stops_reading_and_keeps_finished_pages() -> None:
     vision = _Vision(seconds=0.2)
     service = _service(vision, image_parallel=1)
     ids = _send(service, {"a.pdf": _scanned_pdf(20)})
-    toolset = service.toolset("c1")
-
-    async def ask() -> None:
-        task = asyncio.create_task(read_attachments(toolset, "質問"))
-        while vision.calls < 3:
-            await asyncio.sleep(0.05)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-
-    asyncio.run(ask())
-    for _ in range(50):
-        saved = service.store.parsed(ids["a.pdf"])
-        if saved is not None and len(saved.unread()) < 20:
-            break
-        time.sleep(0.1)
+    cancelled = threading.Event()
+    toolset = service.toolset("c1", control=ReadControl(cancelled=cancelled.is_set))
+    reader = threading.Thread(target=toolset.read_images, args=([ids["a.pdf"]],))
+    reader.start()
+    try:
+        limit = time.monotonic() + 60
+        while vision.calls < 3 and time.monotonic() < limit:
+            time.sleep(0.05)
+    finally:
+        cancelled.set()
+        reader.join(20)
+    assert not reader.is_alive()
+    # 応答を待たずに抜けた呼び出しが終わってから数える。
+    time.sleep(0.5)
     calls = vision.calls
     time.sleep(0.5)
-    assert vision.calls == calls < 20 and toolset.notices == []
+    assert 3 <= vision.calls == calls < 20 and toolset.notices == []
+    saved = service.store.parsed(ids["a.pdf"])
     assert saved is not None and len(saved.unread()) < 20
+
+
+def test_image_reading_stays_in_the_record_of_the_question() -> None:
+    """並列に読んでも、event loop の中から読んでも、モデルの呼び出しは質問の実行の記録に残る。"""
+
+    class _Traced(_Vision):
+        async def __call__(self, _data: bytes, _media_type: str, _prompt: str) -> str:
+            with observed_span("gen_ai.chat"):
+                return "合成の図"
+
+    service = _service(_Traced())
+    _send(service, {"a.png": _picture(), "b.pdf": _scanned_pdf(2)})
+
+    async def ask() -> list[tuple[str, str]]:
+        return _texts(service.toolset("c1"))
+
+    with operation_trace("agent.answer", operation_id="synthetic") as summary:
+        assert len(asyncio.run(ask())) == 3
+
+    assert [span.operation_name for span in summary.spans].count("gen_ai.chat") == 3
 
 
 def test_without_a_vision_model_the_text_is_used_and_places_are_reported() -> None:

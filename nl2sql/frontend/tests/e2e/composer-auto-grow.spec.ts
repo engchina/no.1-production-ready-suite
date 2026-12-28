@@ -1,9 +1,5 @@
-import {
-  composerLines,
-  expectComposerAutoGrow,
-} from "../../../../platform/packages/ui/e2e/composer-auto-grow-scenario";
+import { composerLines } from "../../../../platform/packages/ui/e2e/composer-auto-grow-scenario";
 
-import { mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expect, test } from "./_helpers/test";
 
@@ -18,7 +14,6 @@ const profile = {
   allowed_view_count: 0,
   version: 1,
 };
-const time = "2026-10-02T22:00:00Z";
 
 test.beforeEach(async ({ page }) => {
   await mockDatabaseGateReady(page);
@@ -26,46 +21,6 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ json: { data: { items: [profile], total: 1, next_cursor: null } } }),
   );
   await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => route.fulfill({ json: { data: profile } }));
-});
-
-test("チャットの入力欄が入力の量に合わせて伸び縮みする (#7299)", { tag: "@responsive" }, async ({ page, isMobile }) => {
-  await mockChatRequirement(page);
-  const conversation = { id: "chat-1", title: "合成の会話", profile_id: "synthetic", created_at: time };
-  const turns = Array.from({ length: 6 }, (_, index) => ({
-    job_id: `job-${index + 1}`,
-    question: `合成の質問 ${index + 1}`,
-    status: "done",
-    created_at: time,
-    steps: [],
-    result: {
-      generated_sql: "SELECT CATEGORY, SUM(AMOUNT)\nFROM APP.SYNTHETIC\nGROUP BY CATEGORY",
-      original_question: `合成の質問 ${index + 1}`,
-      explanation: "合成の説明です。",
-      safety: { is_safe: true, safety_checked: true },
-    },
-  }));
-  await page.route("**/api/nl2sql/chats**", (route) =>
-    route.fulfill({
-      json: {
-        data:
-          new URL(route.request().url()).pathname === "/api/nl2sql/chats"
-            ? { items: [conversation], next_cursor: null, total: 1, limit: 25 }
-            : { conversation, turns },
-      },
-    }),
-  );
-  await page.goto("/previous-chat");
-  await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
-  await page
-    .getByTestId("sql-chat-history")
-    .getByRole("button", { name: /^合成の会話/ })
-    .click();
-  await expect(page.getByTestId("sql-chat-turn")).toHaveCount(6);
-  await expectComposerAutoGrow(page, expect, {
-    composer: "#sql-chat-composer",
-    log: "sql-chat-conversation",
-    mouse: !isMobile,
-  });
 });
 
 test("SQL 生成の質問の欄は、最小と上限の高さを変えずに伸び縮みする (#7299)", { tag: "@responsive" }, async ({ page }) => {

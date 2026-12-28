@@ -139,8 +139,8 @@ function submit() {
 | 会話の持ち主以外（#3244 より前の system_admin。#1928）が送った質問は `senderLabel`（`ChatTurn` は `questionSender`）に「〈名前〉 が送信」を渡し、吹き出しの上に `UserRound`（14px）付きの `text-xs text-fg-muted` の文で出す（`data-chat-sender`）。持ち主が送った質問には渡さない | 同じ会話に別の人の質問が混ざることを、色ではなく文で分かるようにする。持ち主だけの会話は今までと同じ見た目 |
 
 - 単体テストは `packages/ui/tests/chat-message.test.tsx`。
-- 実ブラウザは RAG `e2e/chat.spec.ts`・NL2SQL `tests/e2e/sql-chat.spec.ts`・Agent `e2e/chat.spec.ts` の「#907」のテスト（応答を遅らせて、送信の直後に質問と作成中の表示が出ること、新しい会話・続きの会話、失敗 → 再送信、停止。desktop / 375px、ライト / ダーク）。
-- 使う所: RAG の `components/chat/ChatClient.tsx`、NL2SQL の `features/nl2sql/SqlChatPage.tsx`、Agent のチャットの `system-settings/src/agent-chat/ChatPage.tsx`（保存済みの質問の吹き出しも同じ部品）。
+- 実ブラウザは Agent `e2e/chat.spec.ts` の「#907」のテスト（応答を遅らせて、送信の直後に質問と作成中の表示が出ること、新しい会話・続きの会話、失敗 → 再送信、停止。desktop / 375px、ライト / ダーク）。
+- 使う所: 共通のチャットの `system-settings/src/agent-chat/ChatPage.tsx`（保存済みの質問の吹き出しも同じ部品）。
 
 ---
 
@@ -157,7 +157,7 @@ import { ResultTable, toast } from "@production-ready/ui";
   truncated={result.has_more}                  // 取得の上限で打ち切った
   rowLimit={1000}                              // 打ち切りの案内に出す上限
   elapsedMs={800}
-  csvFilename="nl2sql-chat-result-20261005-140312.csv"
+  csvFilename="nl2sql-db-admin-result-20261005-140312.csv"
   onCsvDownloaded={() => toast.success(t("common.action.downloaded"))}
   fullResult={{                                 // 上限を超える全件の導線（製品の画面）
     href: "/direct-sql",
@@ -165,7 +165,7 @@ import { ResultTable, toast } from "@production-ready/ui";
     linkComponent: DirectSqlLink,               // react-router の Link（state で SQL を渡す等）
     hint: "すべての行が必要なときは、…で実行してください。",
   }}
-  testId="sql-chat-result"
+  testId="db-admin-chat-result"
 />
 ```
 
@@ -199,7 +199,7 @@ export interface ResultTableProps {
 
 - あわせて export: `ResultCell`（セルの表示。結果の画面の表も同じ表示にする）、`isNumericResultColumn`、`isNullResultValue`、`resultValueText`、`resultRowsToCsv`（BOM・CRLF・RFC 4180・式の無害化）、`resultSummaryText`、`RESULT_PREVIEW_ROWS`、`RESULT_PAGE_SIZES`、`DEFAULT_RESULT_TABLE_LABELS`。
 - 画面での使い方（#1178）: NL2SQL は API の形（列名をキーにした行）を `features/nl2sql/queryResultTable.ts` の `toResultTableData` で変換し、`components/QueryResultTable.tsx`（表の名前・取得上限と接続の `meta`・CSV のファイル名を渡す薄いラッパー）から出す。製品で `DataTable` + `Pagination` の結果の表を書かない。
-- 単体テストは `packages/ui/tests/result-table.test.tsx`、実ブラウザは NL2SQL の `tests/e2e/sql-chat-execution.spec.ts`（チャット。desktop / 375px、プレビューの表の中の縦横のスクロール、打ち切り、シートのページ送り、CSV）と `tests/e2e/nl2sql-workflows.spec.ts`（SQL 生成・SELECT SQL・管理 SQL・データの表示）。
+- 単体テストは `packages/ui/tests/result-table.test.tsx`、実ブラウザは NL2SQL の `tests/e2e/db-admin-chat.spec.ts`（DB 管理チャット。desktop / 375px、プレビューの表の中の縦横のスクロール、打ち切り、シートのページ送り、CSV）と `tests/e2e/nl2sql-workflows.spec.ts`（SQL 生成・SELECT SQL・管理 SQL・データの表示）。
 
 ### 表の形の判定（`toTabularData` / `splitMarkdownTables`。#1158）
 
@@ -297,8 +297,8 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
 - 単体テストは `packages/ui/tests/chat-layout.test.tsx`。
-- 実ブラウザは RAG `e2e/chat.spec.ts`（#664 の履歴の開閉・375px のシート）、NL2SQL `tests/e2e/sql-chat.spec.ts`、Agent `e2e/chat.spec.ts`。
-- 使う所: RAG `components/chat/ChatClient.tsx`、NL2SQL `features/nl2sql/SqlChatPage.tsx`、Agent のチャット `system-settings/src/agent-chat/ChatPage.tsx`。
+- 実ブラウザは NL2SQL `tests/e2e/db-admin-chat.spec.ts`、Agent `e2e/chat.spec.ts`（履歴の開閉・375px のシート）。
+- 使う所: 共通のチャット `system-settings/src/agent-chat/ChatPage.tsx`。
 
 ---
 
@@ -400,7 +400,7 @@ composer={
       onStop={running ? stop : undefined}   // 回答の作成中・処理中・承認待ちだけ「停止」を出す
       stopping={cancel.isPending}
       footer={cancel.error ? <ApiErrorBanner error={cancel.error} fallback={t("chat.stopFailed")} /> : null}
-      testIdPrefix="chat-read-only"          // 既定。案内は `-notice`、停止は `-stop`（NL2SQL は `sql-chat-read-only` など）
+      testIdPrefix="chat-read-only"          // 既定。案内は `-notice`、停止は `-stop`（DB 管理チャットは `db-admin-chat-read-only`）
     />
   ) : (
     <ChatComposer … />
@@ -415,7 +415,7 @@ composer={
 | 停止は運用の操作なので、作成中の回答・処理中の実行があるときだけ案内の中に `secondary`・sm の「停止」（`Square`。要求中は `loading`）を置く。停止の失敗は `footer` | 起点の操作の直下に結果を出す（messaging.md §10）。停止できる物が無いのにボタンを出さない |
 | 削除・承認の判断は案内に置かない（会話の履歴の行・往復の中のまま） | 運用の操作は今の場所で行う。名前の変更は `useChatHistoryActions` の `canRename` で行ごとに隠す |
 
-- 単体テストは `packages/ui/tests/chat-read-only-notice.test.tsx`。e2e は RAG `e2e/chat-visibility.spec.ts`・NL2SQL `tests/e2e/sql-chat-visibility.spec.ts` / `db-admin-chat.spec.ts`・Agent `e2e/ai-use-visibility.spec.ts`（desktop と 375px）。
+- 単体テストは `packages/ui/tests/chat-read-only-notice.test.tsx`。e2e は NL2SQL `tests/e2e/db-admin-chat.spec.ts`・Agent `e2e/ai-use-visibility.spec.ts`（desktop と 375px）。
 
 ---
 
@@ -447,12 +447,12 @@ composer={
 | 行の操作（名前の変更・削除）は sm 以上ではホバー・フォーカスの間と開いている会話で出し、sm 未満は常に出す | 一覧を読みやすくし、タッチ端末ではホバーが無い |
 | 読み込み中は `TimedLoadingState` + 行の形の `ListSkeleton`、失敗は `ApiErrorState`（要約は `labels.error`。「再試行」と閉じた「詳細」。#5937）、0 件は短い文 | 読めていない一覧を 0 件と出さない（messaging.md §3.6）。失敗の詳細は「詳細」に畳み、利用者が開く（§10.3） |
 | 「新しい会話」は一覧に置かない | 会話の領域の上端の行の 1 か所（#889） |
-| 検索は `search` で渡し、文言（`CHAT_HISTORY_SEARCH_LABELS`）・結果なし・一致した前後の文（`match`）の出し方は部品が持つ。検索欄は一覧の状態に関わらず外さない（#7301） | 4 つのチャットで同じにする。読み込み中に外すと、入力の途中でフォーカスと変換を失う |
+| 検索は `search` で渡し、文言（`CHAT_HISTORY_SEARCH_LABELS`）・結果なし・一致した前後の文（`match`）の出し方は部品が持つ。検索欄は一覧の状態に関わらず外さない（#7301） | 2 つのチャットで同じにする。読み込み中に外すと、入力の途中でフォーカスと変換を失う |
 | 語・ページを変えて取り直す間（`stale`）は、前の一覧を薄くして残す。前の一覧が空なら読み込み中にする | `ListPicker` と同じ。結果が分かる前に「一致する会話がありません」と出さない |
 | ページングは `footer` で製品が選ぶ | API に合わせる（page-archetypes.md「一覧の型と、基準から外す例外」） |
 
 - 単体テストは `packages/ui/tests/chat-history-list.test.tsx`。
-- 使う所: 3 製品のチャット（名前の変更・削除・`Pagination`）。Agent は状態のバッジも出す。
+- 使う所: チャット（名前の変更・削除・`Pagination`）。Agent は状態のバッジも出す。
 
 ---
 
@@ -476,10 +476,10 @@ const historyActions = useChatHistoryActions({
 | `canRename` が false の行は「名前の変更」を出さず（欄も開かない）、「削除」だけを出す。3 製品とも、他の利用者の会話（`owned=false`）の行で false を返す（#3244） | 名前の変更は持ち主だけ（backend も 403）。削除は運用の操作として system_admin もできる |
 | 名前の変更は行をその場の `TextField`（`maxLength` 80・`required`・ラベルは隠す）にし、Enter で保存・Esc で取り消し。空の名前は保存せず欄の下に「会話名を入力してください。」、保存の失敗も欄の下に API の文を出して欄へフォーカスを戻す | 一覧の位置を保ったまま直せる。入力の誤りは欄の直下（messaging.md §10） |
 | 削除は確認のダイアログ（danger・scrim では閉じない）を通し、結果は Toast。失敗は API の文を Toast | 取り消せない操作（buttons.md §5.1）。会話の一覧は残るので Toast で足りる |
-| 文言は `DEFAULT_CHAT_HISTORY_ACTION_LABELS`（RAG の文を正本にした）。確認の説明は「「{title}」を会話の履歴から削除します。元に戻せませんが、管理者が見る記録には残ります。」 | 3 製品で同じ機能の文をそろえる（AGENTS.md「言語」）。4 つのチャットとも記録は DB に残るので（D-7300）、残ることを書き、「メッセージをすべて削除」とは書かない |
+| 文言は `DEFAULT_CHAT_HISTORY_ACTION_LABELS`（RAG の文を正本にした）。確認の説明は「「{title}」を会話の履歴から削除します。元に戻せませんが、管理者が見る記録には残ります。」 | 3 製品で同じ機能の文をそろえる（AGENTS.md「言語」）。2 つのチャットとも記録は DB に残るので（D-7300）、残ることを書き、「メッセージをすべて削除」とは書かない |
 | 削除の失敗の文は既定で共通の `apiErrorMessage`（RAG は `ApiError.messages` を「 / 」でつなぐ `errorMessage` を渡す） | 製品の `ApiError` の形に合わせる |
 
-- 単体テストは `packages/ui/tests/chat-history-actions.test.tsx`。e2e は RAG `e2e/chat.spec.ts`・Agent `e2e/chat-history-actions.spec.ts`・NL2SQL `tests/e2e/sql-chat-history-actions.spec.ts`（desktop と 375px）。
+- 単体テストは `packages/ui/tests/chat-history-actions.test.tsx`。e2e は Agent `e2e/chat-history-actions.spec.ts`・NL2SQL `tests/e2e/db-admin-chat.spec.ts`（desktop と 375px）。
 
 ---
 
@@ -517,7 +517,7 @@ function submit() {
 | 入力欄が伸びて会話の欄が低くなったときは、縮む前に末尾が見えていれば、会話の欄を操作した後でも末尾を見せる。上を読んでいれば動かさない（#7299） | 長い質問を書いている間に、直前の回答の終わりが入力欄の下に隠れない |
 | 会話が無く空の状態を出している間（`empty`）は末尾へ送らず先頭を見せ、高さが変わっても追わない。会話が始まったら末尾から（#5397） | 狭い画面で入力欄の下の通知が会話の欄を低くすると、空の状態の方が高くなり、末尾へ送ると上端（アイコン・見出し）が隠れていた |
 
-- 単体テストは `packages/ui/tests/chat-auto-scroll.test.tsx`。実ブラウザは NL2SQL `tests/e2e/sql-chat.spec.ts` の「#1161」。
+- 単体テストは `packages/ui/tests/chat-auto-scroll.test.tsx`。実ブラウザは NL2SQL `tests/e2e/db-admin-chat.spec.ts`。
 - 会話の欄の中の特定の位置へ動かすとき（RAG の `#message-{id}` の回答へ移る）は、`logElementRef` の `scrollTo` を使う。
 
 ---
@@ -530,7 +530,7 @@ function submit() {
 import { ChatAnswer, ChatPendingTurn, ChatTurn } from "@production-ready/ui";
 
 // 確定した往復
-<ChatTurn question={turn.question} testId="sql-chat-turn">
+<ChatTurn question={turn.question} testId="db-admin-chat-turn">
   <ChatAnswer live progress={<ChatProgress … />}> {/* 回答が後から届く製品は live（polite） */}
     <AnswerBody … />
   </ChatAnswer>
@@ -554,7 +554,7 @@ import { ChatAnswer, ChatPendingTurn, ChatTurn } from "@production-ready/ui";
 | 複数モデルの比較（RAG）は `ChatAnswer` を列にして並べる（`className` で `h-full`） | 比較の列も同じ枠にする |
 
 - 単体テストは `packages/ui/tests/chat-turn.test.tsx`。
-- 使う所: RAG `MessageTurn` / `AssistantColumn`、NL2SQL `SqlChatTurn` と送信中の往復、Agent `RunChatTurn` / `PendingTurn`。
+- 使う所: 共通のチャットの `RunChatTurn` / `PendingTurn`。
 - 安全チェック（OCI Guardrails）が止めた質問（API の error code が `GUARDRAIL_BLOCKED`。`isGuardrailBlockedError`）は、仮のメッセージを `withOptimisticChatStatus(m, "blocked")` にし、`failure` ではなく `blocked` に `ChatGuardrailNotice` を渡す（下の節。#5191）。
 
 ---
@@ -630,8 +630,8 @@ onError: (error) => {
 | 判定は `errorCode === GUARDRAIL_BLOCKED_CODE`（backend は `pr_system_settings.guardrails.GUARDRAIL_BLOCKED_CODE`） | 3 製品の `ApiError` はどれも `errorCode` を持つ。説明の文を解析しない（messaging.md §4.3） |
 | 回答前の確認への答え（自由入力）を止めたときは `subject="answer"`（`answerGuidance`「答えを書き換えてください」）で確認のカードの `error` に置く。チャットではない画面（NL2SQL の SQL 生成）は `labels.guidance` を画面の操作に合わせて上書きする（#5205） | 止めた入力（質問・答え）と、書き換える場所を取り違えない |
 
-- 単体テストは `packages/ui/tests/chat-turn.test.tsx`。e2e は NL2SQL `tests/e2e/sql-chat.spec.ts`・Agent `e2e/chat.spec.ts` の「#5191」（desktop と 375px）。
-- 回答の本文は `ChatAnswerBody`（#3433）で包み、本文の前に見出し「回答」（既定 h3。`labels.heading`・`headingLevel` で変えられる）を出す。見出しは本文の中の節の見出しと同じ部品 `AnswerHeading`（`text-sm font-semibold text-fg`。`AnswerSections` の節の見出しも同じ）。回答の本文を描くときだけ使い、処理の経過だけの間・失敗・停止だけの枠・回答前の確認のカードには使わない。実行の詳細は `Section` の見出し「回答」を持つので使わない。`actions` は見出しと同じ行の右端に置く操作（1 つの回答の `ChatDownloadMenu`。#7302）。使う所: RAG `AssistantColumn`、Agent `RunChatTurn`、NL2SQL `SqlChatPage`・`DbAdminChatPage`（SQL・説明・結果のまとまりを包む。#7302）。単体テストは `packages/ui/tests/answer-heading.test.tsx`。
+- 単体テストは `packages/ui/tests/chat-turn.test.tsx`。e2e は Agent `e2e/chat.spec.ts` の「#5191」（desktop と 375px）。
+- 回答の本文は `ChatAnswerBody`（#3433）で包み、本文の前に見出し「回答」（既定 h3。`labels.heading`・`headingLevel` で変えられる）を出す。見出しは本文の中の節の見出しと同じ部品 `AnswerHeading`（`text-sm font-semibold text-fg`。`AnswerSections` の節の見出しも同じ）。回答の本文を描くときだけ使い、処理の経過だけの間・失敗・停止だけの枠・回答前の確認のカードには使わない。実行の詳細は `Section` の見出し「回答」を持つので使わない。`actions` は見出しと同じ行の右端に置く操作（1 つの回答の `ChatDownloadMenu`。#7302）。使う所: 共通のチャットの `RunChatTurn`、NL2SQL `DbAdminChatPage`（SQL・説明・結果のまとまりを包む。#7302）。単体テストは `packages/ui/tests/answer-heading.test.tsx`。
 - 利用者の側が質問の文ではない往復（回答前の確認のカードで答えた往復。#1839）は、`userContent` に `ClarificationRecord`（`variant="bubble"`）を渡す。質問の吹き出しの代わりに出る。
 
 ---
@@ -658,7 +658,7 @@ onError: (error) => {
 | 会話全体は `ChatLayout` の `download`、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
 | 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
 
-- 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts`・`db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
+- 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は Agent `e2e/chat-branches.spec.ts`・NL2SQL `tests/e2e/db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
 
 ---
 
@@ -700,7 +700,7 @@ onError: (error) => {
 | 回答の表・グラフの「ダウンロード」を出さない。`SharedChatContent` が `WithoutDownloads` で包み、`ResultTable`・Agent の `AnswerChart` が `useDownloadsAllowed()` で判定する | 閲覧だけの約束を、製品ごとに書かない。表・グラフに保存の操作を足すときも、同じ判定を使う |
 | 中身は cache に残さない（`gcTime: 0`） | 取り消された後に、前に読んだ中身を出さない |
 
-- 単体テストは `packages/system-settings/tests/chat-sharing.test.tsx`。e2e は RAG・Agent `e2e/chat-branches.spec.ts`、NL2SQL `tests/e2e/sql-chat-branches.spec.ts` の「#7303」（desktop と 375px）。
+- 単体テストは `packages/system-settings/tests/chat-sharing.test.tsx`。e2e は Agent `e2e/chat-branches.spec.ts` の「#7303」（desktop と 375px）。
 
 ---
 
@@ -852,7 +852,7 @@ const labels = clarificationLabels({ stage: "SQL の生成", action: "SQL を生
 
 ## 回答の中の SQL: ChatSqlBlock / SqlSafetyBadge — **新規**（#2346。NL2SQL の `ChatScaffold` の `ChatSqlBlock` から移した）
 
-NL2SQL のチャット・DB 管理チャットと、Agent のチャット・実行の詳細の業務データの照会（NL2SQL の MCP）の結果で、生成した SQL を同じ部品で出す。結果の表は共通の `ResultTable`（旧名 `ChatResultTable`。要約・すべての行・CSV）。並びは NL2SQL のチャットと同じく SQL の塊 → 結果の表。
+チャット・DB 管理チャットと、Agent のチャット・実行の詳細の業務データの照会（NL2SQL の MCP）の結果で、生成した SQL を同じ部品で出す。結果の表は共通の `ResultTable`（旧名 `ChatResultTable`。要約・すべての行・CSV）。並びは SQL の塊 → 結果の表。
 
 | 部品 | 主な props | 説明 |
 |---|---|---|

@@ -1,4 +1,4 @@
-"""1 回の「SQL を生成して実行」・チャットの 1 ターンの DB の新しい接続と往復を数える（#904）。
+"""1 回の「SQL を生成して実行」の DB の新しい接続と往復を数える（#904）。
 
 遅延の大きいネットワーク（開発機から ADB: 新しい接続 約 3 秒、1 往復 約 0.4 秒）では、所要時間は
 「新しい接続の数 × 3 秒 + 往復の数 × 0.4 秒」でほぼ決まる。ここでは python-oracledb の代わりの
@@ -781,29 +781,15 @@ def _sql_job(engine: Nl2SqlEngine) -> JobCreateRequest:
     )
 
 
-def _chat_turn(engine: Nl2SqlEngine, previous_job_id: str | None) -> JobCreateRequest:
-    return JobCreateRequest(
-        question="先月の注文に絞って",
-        engine=engine,
-        profile_id="orders-profile",
-        generation_only=True,
-        previous_job_id=previous_job_id,
-    )
-
-
 # 定常（pool があり、キャッシュが温まった 2 回目以降）の 1 ジョブの上限（#904 の修正後の値）。
 # 修正前（main）: SQL 生成の worker は Select AI で新しい接続 2・往復 54、Enterprise AI で
-# 新しい接続 1・往復 60。チャットの投入は 2 ターン目で往復 14 から 1 ターンごとに 5 増えていた。
+# 新しい接続 1・往復 60。
 # 業務データの SELECT は、session の時間帯を設定の時間帯にする・UTC に戻すの 2 往復を含む
 # （#3265。設定が UTC なら 0）。
 _SQL_JOB_LIMITS = {
     # engine: (投入の往復, worker の往復)
     Nl2SqlEngine.SELECT_AI: (2, 28),
     Nl2SqlEngine.ENTERPRISE_AI_DIRECT: (2, 36),
-}
-_CHAT_TURN_LIMITS = {
-    Nl2SqlEngine.SELECT_AI: (4, 28),
-    Nl2SqlEngine.ENTERPRISE_AI_DIRECT: (4, 36),
 }
 _ENGINE_IDS = ["select_ai", "enterprise_ai_direct"]
 
@@ -893,38 +879,6 @@ def test_trace_span_writes_do_not_add_job_round_trips(harness: Callable[..., Har
     assert {row["operation_id"] for row in db.rows.values()} == {job.job_id}
 
 
-@pytest.mark.parametrize("engine", list(_CHAT_TURN_LIMITS), ids=_ENGINE_IDS)
-def test_chat_turn_db_round_trips_do_not_grow_with_turns(
-    harness: Callable[..., Harness], engine: Nl2SqlEngine
-) -> None:
-    h = harness()
-    h.measure(_sql_job(engine))
-    _submit, _run, first = h.measure(_chat_turn(engine, None))
-    previous = first.job_id
-    submits: list[int] = []
-    runs: list[int] = []
-    for turn in range(2, 7):
-        started = h.recorder.mark()
-        submit, run, job = h.measure(_chat_turn(engine, previous))
-        assert not [call for call in h.recorder.window(started) if call.op == "parse"]
-        previous = job.job_id
-        print(f"\n[{engine.value}] チャット {turn} ターン目 投入: {submit.describe()}")
-        print(f"[{engine.value}] チャット {turn} ターン目 worker: {run.describe()}")
-        assert submit.total_new_connections == 0
-        assert run.total_new_connections == 0
-        submits.append(submit.total_round_trips)
-        runs.append(run.total_round_trips)
-
-    submit_limit, run_limit = _CHAT_TURN_LIMITS[engine]
-    # 会話の前のターンを 1 件ずつ読み直さない（ターンが増えても往復は増えない）。
-    assert len(set(submits)) == 1, submits
-    assert len(set(runs)) == 1, runs
-    assert submits[0] <= submit_limit
-    assert runs[0] <= run_limit
-    # 会話のジョブは 1 回の問い合わせでまとめて読む。投入と worker で 1 回ずつ（2〜6 ターン目）。
-    assert h.repository.calls["list_documents"] == 2 * len(submits)
-
-
 # --- 接続の使い分け（Issue #904 の必須の要件） ---------------------------------------------------
 
 _BUSINESS_SQL = "SELECT ID FROM APP.ORDERS"
@@ -948,15 +902,12 @@ _CLEAR_CONTEXT = "NL2SQL_DEEPSEC_CTX_PKG.CLEAR_APP_USER"
     ],
 )
 @pytest.mark.parametrize("engine", list(_SQL_JOB_LIMITS), ids=_ENGINE_IDS)
-# チャットのターンも SQL 生成のジョブと同じくジョブの中で実行する（#1176）。接続の分離も同じ。
-@pytest.mark.parametrize("chat", [False, True], ids=["sql_job", "chat_turn"])
 def test_business_sql_connection_follows_job_actor(
     harness: Callable[..., Harness],
     engine: Nl2SqlEngine,
     deepsec_enabled: bool,
     is_system_admin: bool,
     business_plane: str,
-    chat: bool,
 ) -> None:
     """業務データの SQL の接続は、ジョブの actor（system_admin か・user_uuid）と DeepSec で決まる。
 
@@ -967,13 +918,15 @@ def test_business_sql_connection_follows_job_actor(
     - DeepSec 有効の非 system_admin: DeepSec の DATA USER の pool。借りるたびにジョブの利用者の
       context を設定し、SQL の後に消す（別の利用者のジョブに context を残さない）
     - 状態の保存先の SQL は状態の pool だけ。業務データの SQL・Select AI と混ぜない
+    - 業務データの SELECT の間だけ、その接続の session を設定の時間帯にし、終わると UTC に戻す
+      （#3265）。状態の保存先の接続は UTC のまま
 
     決定 D-904（nl2sql/docs/decisions/D-904-admin-user-connection-separation.md）を確かめる。
     """
     h = harness(oracle_deepsec_enabled=deepsec_enabled)
     app_plane = "runtime-admin" if is_system_admin else "runtime-user"
     connections_by_kind: dict[bool, set[int]] = {True: set(), False: set()}
-    job = _sql_job(engine).model_copy(update={"chat": True}) if chat else _sql_job(engine)
+    job = _sql_job(engine)
     for actor in ("user-a", "user-b"):  # 同じ worker が 2 人の利用者のジョブを続けて処理する
         start = h.recorder.mark()
         h.measure(job, actor=actor, is_system_admin=is_system_admin)
@@ -982,6 +935,16 @@ def test_business_sql_connection_follows_job_actor(
         business = [c for c in calls if c.op == "execute" and c.detail == _BUSINESS_SQL]
         assert [c.plane for c in business] == [business_plane]
         connections_by_kind[is_system_admin].update(c.connection_id for c in business)
+        on_plane = [c.detail for c in calls if c.plane == business_plane and c.op == "execute"]
+        at = on_plane.index(_BUSINESS_SQL)
+        assert on_plane[at - 1 : at + 2] == [
+            "ALTER SESSION SET TIME_ZONE = '+09:00'",
+            _BUSINESS_SQL,
+            "ALTER SESSION SET TIME_ZONE = '+00:00'",
+        ]
+        assert not [
+            c for c in calls if c.plane == "state-pool" and c.detail.startswith("ALTER SESSION")
+        ]
         prepared = [c for c in calls if c.op == "parse" and c.detail == _BUSINESS_SQL]
         assert [c.plane for c in prepared] == (
             [business_plane] if engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT else []
@@ -1049,100 +1012,6 @@ def test_business_sql_connection_follows_job_actor(
             + [(_SET_CONTEXT, ["user-b"]), (_CLEAR_CONTEXT, [])] * acquisitions
         )
     # アプリの接続の pool では DeepSec の context を一度も設定しない。
-    assert all(
-        not connection.callprocs
-        for connection in [
-            *h.runtime_admin.created_connections(),
-            *h.runtime_user.created_connections(),
-        ]
-    )
-
-
-@pytest.mark.parametrize(
-    ("deepsec_enabled", "is_system_admin", "business_plane"),
-    [
-        (False, True, "runtime-admin"),
-        (False, False, "runtime-user"),
-        (True, True, "runtime-admin"),
-        (True, False, "deepsec-data"),
-    ],
-    ids=[
-        "deepsec_off-system_admin",
-        "deepsec_off-user",
-        "deepsec_on-system_admin",
-        "deepsec_on-user",
-    ],
-)
-def test_chat_execution_connection_follows_requesting_actor(
-    harness: Callable[..., Harness],
-    deepsec_enabled: bool,
-    is_system_admin: bool,
-    business_plane: str,
-) -> None:
-    """チャットのターンの SQL の実行（#1154）も、SQL 生成のジョブと同じ接続の使い分けにする。
-
-    実行は要求の利用者（system_admin か・user_uuid）で接続を選ぶ。system_admin はアプリの接続の
-    system_admin 用の pool、非 system_admin は非 system_admin 用の pool（DeepSec 有効なら
-    DATA USER の pool で、借りるたびに利用者の context を設定し、SQL の後に消す）。状態の保存
-    （要約・実行履歴）は状態の pool だけ。
-    """
-    h = harness(oracle_deepsec_enabled=deepsec_enabled)
-    _submit, _run, turn = h.measure(
-        _chat_turn(Nl2SqlEngine.ENTERPRISE_AI_DIRECT, None),
-        actor="user-a",
-        is_system_admin=is_system_admin,
-    )
-    start = h.recorder.mark()
-    data = h.service.execute_chat_turn(
-        turn.job_id, actor_user_uuid="user-a", actor_is_system_admin=is_system_admin
-    )
-    calls = h.recorder.window(start)
-
-    assert data.status == "done", data.error_message
-    assert [list(row.values()) for row in data.results.rows] == [[1], [2]]
-    assert data.results.vpd_context_enforced is (business_plane == "deepsec-data")
-    business = [c for c in calls if c.op == "execute" and c.detail == _BUSINESS_SQL]
-    assert [c.plane for c in business] == [business_plane]
-    state_sql = [c for c in calls if c.op == "execute" and "NL2SQL_" in c.detail]
-    assert state_sql
-    assert {c.plane for c in state_sql} == {"state-pool"}
-    # 業務データの SELECT の間だけ、その接続の session を設定の時間帯にし、終わると UTC に戻す
-    # （#3265）。状態の保存先の接続は UTC のまま（時間帯を変えない）。
-    time_zone = [
-        (c.plane, c.detail)
-        for c in calls
-        if c.op == "execute" and c.detail.startswith("ALTER SESSION SET TIME_ZONE")
-    ]
-    assert time_zone == [
-        (business_plane, "ALTER SESSION SET TIME_ZONE = '+09:00'"),
-        (business_plane, "ALTER SESSION SET TIME_ZONE = '+00:00'"),
-    ]
-    business_window = [c.detail for c in calls if c.plane == business_plane and c.op == "execute"]
-    start_zone = business_window.index("ALTER SESSION SET TIME_ZONE = '+09:00'")
-    assert business_window[start_zone : start_zone + 3] == [
-        "ALTER SESSION SET TIME_ZONE = '+09:00'",
-        _BUSINESS_SQL,
-        "ALTER SESSION SET TIME_ZONE = '+00:00'",
-    ]
-    deepsec_calls = [
-        (c.op, c.detail)
-        for c in calls
-        if c.plane.startswith("deepsec")
-        and (c.op == "callproc" or (c.op == "execute" and not c.detail.startswith("ALTER")))
-    ]
-    if business_plane == "deepsec-data":
-        assert deepsec_calls == [
-            ("callproc", _SET_CONTEXT),
-            ("execute", _BUSINESS_SQL),
-            ("callproc", _CLEAR_CONTEXT),
-        ]
-        assert h.deepsec.created_connections()[0].callprocs[-2:] == [
-            (_SET_CONTEXT, ["user-a"]),
-            (_CLEAR_CONTEXT, []),
-        ]
-    else:
-        assert deepsec_calls == []
-    # アプリの接続の pool では DeepSec の context を設定しない。
     assert all(
         not connection.callprocs
         for connection in [

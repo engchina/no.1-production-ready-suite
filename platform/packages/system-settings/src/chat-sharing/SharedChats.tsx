@@ -59,7 +59,7 @@ export function ChatHistoryTabs({
     return () => onReceivedShownChange(false);
   }, [onReceivedShownChange, tab]);
   const received = useQuery({
-    queryKey: [...SHARED_CHATS_QUERY_KEY, api.source ?? "", offset],
+    queryKey: [...SHARED_CHATS_QUERY_KEY, offset],
     queryFn: ({ signal }) =>
       api.get<SharedChatPage>(`/api/shared-chats?limit=${DEFAULT_PAGE_SIZE}&offset=${offset}`, { signal }),
     enabled: tab === "received",
@@ -162,7 +162,7 @@ export function SharedChatContent<T>({
   children: (data: T) => ReactNode;
 }) {
   const query = useQuery({
-    queryKey: [...SHARED_CHATS_QUERY_KEY, api.source ?? "", "detail", chat.conversation_id],
+    queryKey: [...SHARED_CHATS_QUERY_KEY, "detail", chat.conversation_id],
     queryFn: ({ signal }) => api.get<T>(sharedChatPath(chat.conversation_id), { signal }),
     // 取り消した後に、前に読んだ中身を出さない。
     staleTime: 0,

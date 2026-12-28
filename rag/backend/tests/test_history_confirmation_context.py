@@ -4,16 +4,9 @@ import json
 from typing import Any, cast
 
 import pytest
-from pr_system_settings.guardrails import GuardrailPolicy
 
-from app.api.routes import chat
 from app.config import Settings
 from app.rag.answer_engine import AnswerScope
-from app.rag.chat_question_token import (
-    _key,
-    issue_question_token,
-    read_question_context,
-)
 from app.rag.history_question import HistoryConfirmation
 from app.rag.pipeline import (
     ChatTurn,
@@ -21,9 +14,6 @@ from app.rag.pipeline import (
     history_confirmation_facts,
     scope_with_history_confirmations,
 )
-from app.rag.signed_url import issue_signed_token, verify_signed_token
-from app.schemas.chat import ChatMessageRequest
-from tests.test_chat_question_context import ContextOracle
 
 
 class Model:
@@ -80,104 +70,6 @@ async def test_current_change_and_ambiguity_do_not_reuse_old_fact() -> None:
     assert scope_with_history_confirmations(current, [fact()]) == current
 
 
-def test_legacy_signed_token_reuses_no_confirmed_facts() -> None:
-    secret = "synthetic-secret-" * 3
-    binding = {"owner": "owner-a", "profile": "profile-a"}
-    old, _ = issue_signed_token(
-        _key(secret),
-        version="chat-question-v1",
-        claims={"binding": binding, "question": "合成 A の手順は？"},
-    )
-    assert read_question_context(secret, old, binding) == ("合成 A の手順は？", ())
-    token = issue_question_token(secret, binding, "その手順は？", confirmed_fact_ids=("user-a:0",))
-    assert read_question_context(secret, token, binding)[1] == ("user-a:0",)
-    with pytest.raises(ValueError):
-        read_question_context(secret, token, {**binding, "profile": "profile-b"})
-
-
-@pytest.mark.parametrize("legacy", [False, True])
-async def test_token_selection_reaches_generation_scope_and_preserves_original(
-    monkeypatch: pytest.MonkeyPatch,
-    legacy: bool,
-) -> None:
-    oracle = ContextOracle()
-    oracle.messages[0].clarification = {
-        "outcome": "answered",
-        "entries": [{"prompt": "対象は？", "selected": ["合成 A"], "other_text": "追加の確認値"}],
-    }
-    model = Model(["user-a:0"])
-    settings = Settings(app_service_token_secret="synthetic-secret-" * 3)
-
-    async def empty(*args: Any) -> dict[str, Any]:
-        return {}
-
-    async def knowledge(*args: Any) -> dict[str, Any]:
-        return {"schema_version": 1, "terms": []}
-
-    async def resolve(request: Any, effective: Any, **kwargs: Any) -> Any:
-        if (gate := kwargs.get("question_gate")) is not None:
-            request = await gate(request, effective) or request
-        return request, effective, None, None
-
-    async def append(message: Any) -> Any:
-        oracle.messages.append(message)
-        return message
-
-    monkeypatch.setattr(chat, "_ensure_caller_owns", lambda conversation: None)
-    monkeypatch.setattr(chat, "load_runtime_knowledge_payload", knowledge)
-    monkeypatch.setattr(chat, "_published_guides", empty)
-    monkeypatch.setattr(chat, "_resolve_query_context", resolve)
-    monkeypatch.setattr("app.rag.pipeline.OciEnterpriseAiClient", lambda **kwargs: model)
-    monkeypatch.setattr(oracle, "append_message", append, raising=False)
-    query = "その手順は？"
-    prepared, token = await chat.prepare_chat_question(
-        cast(Any, oracle), "conversation-a", "profile-a", query, settings
-    )
-    assert token
-    if legacy:
-        payload = verify_signed_token(
-            _key(settings.app_service_token_secret), token, version="chat-question-v1"
-        )
-        token = issue_signed_token(
-            _key(settings.app_service_token_secret),
-            version="chat-question-v1",
-            claims={"binding": payload["binding"], "question": prepared},
-        )[0]
-    turn = await chat._prepare_chat_turn(
-        cast(Any, oracle),
-        oracle.conversation,
-        ChatMessageRequest(content=query, question_context_token=token),
-        settings,
-    )
-    assert len(model.calls) == 1
-    assert turn.request.query == prepared
-    assert turn.request.original_question == query
-    assert turn.user_message.content == query
-    if legacy:
-        assert turn.scope is None
-        return
-    assert turn.scope is not None
-    expected = "合成 A、追加の確認値"
-    assert turn.scope.confirmed_premises == (("対象は？", expected),)
-    assert expected in turn.scope.context
-
-
-@pytest.mark.parametrize("mode", ["skipped", "blocked", "other_owner"])
-async def test_nonconfirmed_history_never_becomes_candidate(mode: str) -> None:
-    oracle = ContextOracle()
-    message = oracle.messages[0]
-    message.clarification = {
-        "outcome": "skipped" if mode == "skipped" else "answered",
-        "entries": [{"prompt": "対象は？", "selected": ["合成 A"]}],
-    }
-    if mode == "blocked":
-        message.status = "ERROR"
-    elif mode == "other_owner":
-        message.user_id_hash = "other-user"
-    turns = await chat._build_safe_history([message], GuardrailPolicy(Settings()))
-    assert history_confirmation_facts(turns) == {}
-
-
 async def test_retired_confirmation_id_is_not_revived_by_model() -> None:
     model = Model(["old"])
     pipeline = RagPipeline(settings=Settings(), llm=cast(Any, model))
@@ -204,108 +96,6 @@ async def test_structured_confirmation_input_uses_existing_history_budget() -> N
     assert len(context) <= 1000
     assert '"id": "old"' not in context
     assert '"id": "new"' in context
-
-
-async def test_guardrail_checks_each_structured_field_before_reuse(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from pr_system_settings.guardrails import GuardrailResult
-
-    oracle = ContextOracle()
-    oracle.messages[0].clarification = {
-        "outcome": "answered",
-        "entries": [{"prompt": "対象は？", "selected": ["合成 A"]}],
-    }
-    policy = GuardrailPolicy(Settings())
-    calls: list[str] = []
-
-    def checked(text: str) -> GuardrailResult:
-        calls.append(text)
-        return GuardrailResult(allowed=text != "合成 A", sanitized_text=text, findings=[])
-
-    monkeypatch.setattr(policy, "validate_query", checked)
-    monkeypatch.setattr(policy, "validate_field", checked)
-    turns = await chat._build_safe_history(oracle.messages, policy)
-    assert "対象は？" in calls and "合成 A" in calls
-    assert history_confirmation_facts(turns) == {}
-
-
-async def test_masked_question_uses_stable_identity_when_later_skipped(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from dataclasses import replace
-
-    from pr_system_settings.guardrails import GuardrailResult
-
-    oracle = ContextOracle()
-    first = oracle.messages[0]
-    first.clarification = {
-        "outcome": "answered",
-        "entries": [{"prompt": "対象 合成識別子 は？", "selected": ["合成 A"]}],
-    }
-    skipped = replace(
-        first,
-        id="user-b",
-        clarification={"outcome": "skipped", "entries": [{"prompt": "対象 合成識別子 は？"}]},
-    )
-    policy = GuardrailPolicy(Settings())
-    monkeypatch.setattr(
-        policy,
-        "validate_query",
-        lambda text: GuardrailResult(
-            allowed=True, sanitized_text=text.replace("合成識別子", "[MASK]"), findings=[]
-        ),
-    )
-    turns = await chat._build_safe_history([first, skipped], policy)
-    assert turns[0].confirmed_facts[0].question == "対象 [MASK] は？"
-    assert "合成識別子" not in turns[0].confirmed_facts[0].key
-    assert history_confirmation_facts(turns) == {}
-
-
-async def test_signed_token_cannot_reference_unsupplied_history_fact(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from fastapi import HTTPException
-
-    oracle = ContextOracle()
-    oracle.messages[0].clarification = {
-        "outcome": "answered",
-        "entries": [{"prompt": "対象は？", "selected": ["合成 A"]}],
-    }
-    settings = Settings(app_service_token_secret="synthetic-secret-" * 3)
-    model = Model(["user-a:0"])
-
-    async def empty(*args: Any) -> dict[str, Any]:
-        return {}
-
-    monkeypatch.setattr(chat, "_ensure_caller_owns", lambda conversation: None)
-    monkeypatch.setattr(chat, "load_runtime_knowledge_payload", empty)
-    monkeypatch.setattr(chat, "_published_guides", empty)
-    monkeypatch.setattr("app.rag.pipeline.OciEnterpriseAiClient", lambda **kwargs: model)
-    _, token = await chat.prepare_chat_question(
-        cast(Any, oracle), "conversation-a", "profile-a", "その手順は？", settings
-    )
-    assert token
-    payload = verify_signed_token(
-        _key(settings.app_service_token_secret), token, version="chat-question-v1"
-    )
-    invalid = issue_question_token(
-        settings.app_service_token_secret,
-        payload["binding"],
-        payload["question"],
-        confirmed_fact_ids=("another-conversation:0",),
-    )
-    with pytest.raises(HTTPException) as error:
-        await chat.prepare_chat_question(
-            cast(Any, oracle),
-            "conversation-a",
-            "profile-a",
-            "その手順は？",
-            settings,
-            token=invalid,
-        )
-    assert error.value.status_code == 409
-    assert len(model.calls) == 1
 
 
 async def test_run_preserves_history_facts_and_language_scope(

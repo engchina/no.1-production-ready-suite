@@ -11,12 +11,6 @@ import pytest
 from test_nl2sql_job_runtime import _repository, _worker
 
 from app.features.nl2sql import service as service_module
-from app.features.nl2sql.chat_attachments import (
-    AttachmentColumn,
-    AttachmentContext,
-    AttachmentTable,
-    use_attachment_context,
-)
 from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter, OracleSelectPreparationError
 from app.features.nl2sql.oracle_keyword_metadata import unavailable_native_keyword_metadata
@@ -160,21 +154,15 @@ def test_native_driver_modes_provide_known_basis_or_explicit_unknown(
     assert error.value.offset_basis == ("utf8_bytes_zero_based" if thin is not None else None)
 
 
-@pytest.mark.parametrize("attachments", [False, True])
 @pytest.mark.parametrize("repair", [False, True])
 def test_only_repair_feedback_receives_actual_prepared_source_location(
     monkeypatch: pytest.MonkeyPatch,
-    attachments: bool,
     repair: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     repository = _repository()
     service = _worker(repository)
-    sql = (
-        "SELECT \"ID\", 'private_literal' AS LEVEL FROM ATTACHMENT_1"
-        if attachments
-        else "SELECT ID,'private_literal' AS LEVEL FROM APP.ORDERS"
-    )
+    sql = "SELECT ID,'private_literal' AS LEVEL FROM APP.ORDERS"
     good = sql.replace(" AS LEVEL", ' AS "LEVEL"')
     generated: list[dict[str, Any]] = []
     prepared: list[str] = []
@@ -207,24 +195,18 @@ def test_only_repair_feedback_receives_actual_prepared_source_location(
         "read_native_keyword_metadata",
         lambda keyword: unavailable_native_keyword_metadata("query_failed"),
     )
-    context = (
-        AttachmentContext(
-            tables=(
-                AttachmentTable(
-                    name="ATTACHMENT_1",
-                    attachment_id="a",
-                    file_name="a.csv",
-                    sheet="a",
-                    columns=(AttachmentColumn(name="ID", sql_type="NUMBER"),),
-                    rows=((1,),),
-                ),
-            )
+    if repair:
+        service._generate_sql(
+            Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
+            "一覧",
+            repository.list_profiles(include_archived=False)[0],
+            AllowedObjects(table_names=["APP.ORDERS"]),
+            10,
+            [],
+            prepare_for_execution=True,
         )
-        if attachments
-        else AttachmentContext()
-    )
-    with use_attachment_context(context):
-        if repair:
+    else:
+        with pytest.raises(SqlGenerationValidationError) as failure:
             service._generate_sql(
                 Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
                 "一覧",
@@ -234,18 +216,7 @@ def test_only_repair_feedback_receives_actual_prepared_source_location(
                 [],
                 prepare_for_execution=True,
             )
-        else:
-            with pytest.raises(SqlGenerationValidationError) as failure:
-                service._generate_sql(
-                    Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-                    "一覧",
-                    repository.list_profiles(include_archived=False)[0],
-                    AllowedObjects(table_names=["APP.ORDERS"]),
-                    10,
-                    [],
-                    prepare_for_execution=True,
-                )
-            assert "private_literal" not in str(failure.value)
+        assert "private_literal" not in str(failure.value)
     assert len(generated) == len(prepared) == 2
     assert generated[0]["generation_feedback"] is None
     feedback = generated[1]["generation_feedback"]
@@ -261,9 +232,6 @@ def test_only_repair_feedback_receives_actual_prepared_source_location(
         offset=len(prepared[0][: prepared[0].index("LEVEL")].encode()),
         offset_basis="utf8_bytes_zero_based",
     )
-    if attachments:
-        assert "JSON_TABLE" in prepared[0] and ":attachment_1" in prepared[0]
-        assert diagnostic["location"]["character_offset"] != sql.index("LEVEL")
     assert "private_literal" not in caplog.text
 
 

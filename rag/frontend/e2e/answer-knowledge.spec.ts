@@ -38,18 +38,11 @@ const detail = {
   knowledge_bases: [{ id: "kb-1", name: "受注マニュアル" }],
 };
 
-const faqSuggestion = {
-  id: "faq-1",
-  question: "受注を取り消すには？",
-  answer: "受注一覧で取消ボタンを押します。",
-  score: 0.97,
-};
-
 // 登録済み Q&A の一覧の 1 件（質問と回答だけ。#5107）。
 const faqRecord = {
   id: "faq-1",
-  question: faqSuggestion.question,
-  answer: faqSuggestion.answer,
+  question: "受注を取り消すには？",
+  answer: "受注一覧で取消ボタンを押します。",
 };
 
 async function mockCommon(page: Page) {
@@ -63,16 +56,10 @@ async function mockCommon(page: Page) {
   );
 }
 
-async function mockSearchAnswerProfileApi(
-  page: Page,
-  { suggestions = [] as unknown[] }: { suggestions?: unknown[] } = {}
-) {
+async function mockSearchAnswerProfileApi(page: Page) {
   await page.route("**/api/search-answer-profiles**", async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/approved-faq/suggest")) {
-      return route.fulfill({ json: envelope({ suggestions }) });
-    }
     if (path.endsWith("/approved-faq")) {
       return route.fulfill({
         json: envelope({
@@ -125,7 +112,7 @@ for (const viewport of [
       "aria-selected",
       "true"
     );
-    await expect(page.getByRole("rowheader", { name: faqSuggestion.question })).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: faqRecord.question })).toBeVisible();
     await expect(page.getByRole("button", { name: "Excel 取込", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Q&A を追加", exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "回答の前に関連する Q&A を提示する" })).toBeVisible();
@@ -198,13 +185,12 @@ test("質問履歴の候補を取得せず、質問欄から検索できる", as
   expect(candidateRequests).toEqual([]);
   await expectNoPageOverflow(page);
 });
-test("RAG 検索は登録済み Q&A を提示せずに回答と根拠パネルを表示する（#5332）", { tag: "@responsive" }, async ({ page }) => {
+test("RAG 検索は回答と根拠パネルを表示する（#5332）", { tag: "@responsive" }, async ({ page }) => {
   await mockCommon(page);
-  await mockSearchAnswerProfileApi(page, { suggestions: [faqSuggestion] });
+  await mockSearchAnswerProfileApi(page);
   await mockAnswerStream(page);
 
   await selectSearchAnswerProfileAndAsk(page, "受注を取り消すには？");
-  await expect(page.getByRole("heading", { name: "質問に近い登録済み Q&A があります" })).toHaveCount(0);
 
   // 回答の記録の詳細は、処理の経過の中の「処理の詳細」に畳む（#2096 / #2325。旧「回答の根拠と実行記録」）。
   const process = page.getByRole("region", { name: "処理の経過" });

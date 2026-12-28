@@ -7,9 +7,9 @@ trace_store`）。RAG はこのモジュールで次を持つ。
   `start_trace_span_writer`、終了で `stop_trace_span_writer`。接続は RAG の Oracle の接続（共通の
   `PLATFORM_*` と同じ schema）。
 - **1 回の回答・検索の記録**（`AnswerTrace`）: span の知らせを表の書き手へ渡し、root の span の
-  trace id と工程の詳細（`SpanDisplay.details`。表には入れない）を集める。製品の記録（チャットの回
-  答の `progress_json`・実行履歴の `stages_json.trace`・回答の記録の `diagnostics_json.trace`）に
-  は `TraceRecord`（`trace_id`・`trace_dropped_spans`・`span_details`）だけを保存する。
+  trace id と工程の詳細（`SpanDisplay.details`。表には入れない）を集める。製品の記録（実行履歴の
+  `stages_json.trace`・回答の記録の `diagnostics_json.trace`）には `TraceRecord`
+  （`trace_id`・`trace_dropped_spans`・`span_details`）だけを保存する。
 - **読み出し**（`trace_snapshot`）: 製品の記録を今の判定で開いた後に、その記録の trace id で表を読
   み、処理の経過のイベント（span の段）にする。終端は製品の記録の状態（正本）。画面から任意の
   trace id は受け取らない。
@@ -24,7 +24,7 @@ import asyncio
 import contextlib
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Literal
 from uuid import uuid4
@@ -51,7 +51,6 @@ from app.config import Settings
 from app.rag.request_context import current_audit_request_context
 from app.rag.span_display import span_display_name
 from app.rag.trace_bodies import (
-    RagBodyOwnerKind,
     start_trace_body_persistence,
     stop_trace_body_persistence,
 )
@@ -169,8 +168,7 @@ class AnswerTrace:
 
     `listener` を `RagPipeline.run(trace=...)` が `operation_trace` に渡す。span の知らせは表の書
     き手へ渡し（queue に積むだけ）、root の trace id と工程の詳細をここに集める。回答の thread か
-    らも呼ばれる。trace id が分かった・工程の詳細が増えたら `on_change` を呼ぶ（チャットの作成中の
-    記録の保存の予約）。
+    らも呼ばれる。
     """
 
     def __init__(
@@ -179,18 +177,13 @@ class AnswerTrace:
         *,
         owner_user_uuid: str | None,
         model_id: str = "",
-        on_change: Callable[[], None] | None = None,
     ) -> None:
         self.operation_id = operation_id
         self.owner_user_uuid = owner_user_uuid
         self.model_id = model_id
-        self._on_change = on_change
         self._lock = threading.Lock()
         self._trace_id: str | None = None
         self._details: dict[str, dict[str, Any]] = {}
-        self._version = 0
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._loop_thread: int | None = None
         # 実行履歴・失敗の「詳細」に出す RAG の実行 id（`new_trace_id`。表の trace id とは別）。
         self.run_id: str | None = None
         # 実行のモデルの呼び出しの回数と利用量（実行履歴の概要。同じ span の知らせから集める。
@@ -199,7 +192,7 @@ class AnswerTrace:
 
     @property
     def message_id(self) -> str:
-        """対象の id（チャットは作成中の回答のメッセージの id）。"""
+        """対象の id。"""
         return self.operation_id
 
     @property
@@ -208,31 +201,15 @@ class AnswerTrace:
         with self._lock:
             return self._trace_id
 
-    @property
-    def version(self) -> int:
-        """記録の値が変わった回数（保存し直すかの判定）。"""
-        with self._lock:
-            return self._version
-
-    def attach(self, *, on_change: Callable[[], None] | None) -> None:
-        self._on_change = on_change
-
     def listener(self) -> SpanListener:
-        """`operation_trace(listener=...)` に渡す listener（回答の thread からも呼ばれる）。
-
-        イベントループの中で作る（`on_change` をループで呼ぶ）。
-        """
-        with contextlib.suppress(RuntimeError):
-            self._loop = asyncio.get_running_loop()
-            self._loop_thread = threading.get_ident()
+        """`operation_trace(listener=...)` に渡す listener（回答の thread からも呼ばれる）。"""
         writer_listener = _owner_listener(self.operation_id, self.owner_user_uuid)
 
         def listen(update: SpanUpdate) -> None:
             if writer_listener is not None:
                 writer_listener(update)
             self._model_usage.observe(update)
-            if self._collect(update):
-                self._notify()
+            self._collect(update)
             _log_step(update, self)
 
         return listen
@@ -254,33 +231,15 @@ class AnswerTrace:
         """この実行のモデルの呼び出しの回数と利用量（trace が始まっていなければ None。#3419）。"""
         return self._model_usage.summary(primary_model=primary_model, truncated=truncated)
 
-    def _collect(self, update: SpanUpdate) -> bool:
-        changed = False
+    def _collect(self, update: SpanUpdate) -> None:
         with self._lock:
             if update.root and self._trace_id is None:
                 self._trace_id = update.trace_id
-                changed = True
             display = update.display
             if display is not None and display.details is not None:
-                details = display.details.model_dump(mode="json", exclude_none=True)
-                if self._details.get(update.span_id) != details:
-                    self._details[update.span_id] = details
-                    changed = True
-            if changed:
-                self._version += 1
-        return changed
-
-    def _notify(self) -> None:
-        callback = self._on_change
-        loop = self._loop
-        if callback is None:
-            return
-        if loop is None or threading.get_ident() == self._loop_thread:
-            callback()
-            return
-        # 回答の thread の span。ループが閉じた後（取り消し）の知らせは捨てる。
-        with contextlib.suppress(RuntimeError):
-            loop.call_soon_threadsafe(callback)
+                self._details[update.span_id] = display.details.model_dump(
+                    mode="json", exclude_none=True
+                )
 
 
 def _log_step(update: SpanUpdate, trace: AnswerTrace) -> None:
@@ -295,7 +254,7 @@ def _log_step(update: SpanUpdate, trace: AnswerTrace) -> None:
     )
     logger.log(
         logging.WARNING if update.status == "failed" else logging.INFO,
-        "チャットの段階が終わりました",
+        "回答の段階が終わりました",
         extra={
             "event": "chat_progress_step",
             "request_id": request_id_var.get(),
@@ -463,40 +422,23 @@ async def trace_snapshot(
 _RUN_TERMINAL: dict[str, TraceTerminal] = {"success": "done", "blocked": "done", "error": "failed"}
 
 
-async def run_trace_snapshot(oracle: Any, row: Mapping[str, Any]) -> TraceSnapshot:
+async def run_trace_snapshot(row: Mapping[str, Any]) -> TraceSnapshot:
     """実行履歴の行（呼び出し側が実行履歴の見え方で開いた行）の処理の経過の snapshot。
 
-    チャットの実行は、会話の回答の記録（同じ trace。実行の記録の後の工程の詳細まで持つ）を優先する。
     終端は実行の状態（正本）。
     """
-    saved, _, _ = await run_trace_source(oracle, row)
     return await trace_snapshot(
-        saved,
+        saved_run_trace(row),
         target_id=str(row.get("run_id") or ""),
         terminal=_RUN_TERMINAL.get(str(row.get("status") or ""), "done"),
     )
 
 
-async def run_trace_source(
-    oracle: Any, row: Mapping[str, Any]
-) -> tuple[object, RagBodyOwnerKind, str]:
-    """snapshotと全文読取で、同じ認可済みの保存元・版を使う。"""
+def saved_run_trace(row: Mapping[str, Any]) -> object:
+    """実行履歴の行に保存した処理の経過の記録（snapshot と全文読取が同じ版を使う）。"""
     raw_stages = row.get("stages_json")
     stages = raw_stages if isinstance(raw_stages, Mapping) else {}
-    saved: object = stages.get("trace")
-    conversation_id = row.get("conversation_id")
-    message_id = row.get("message_id")
-    if conversation_id and message_id:
-        message = await oracle.get_chat_message(str(conversation_id), str(message_id))
-        from_message = parse_trace_record(message.progress) if message is not None else None
-        from_run = parse_trace_record(saved)
-        if (
-            from_message is not None
-            and from_message.trace_id is not None
-            and (from_run is None or from_run.trace_id in (None, from_message.trace_id))
-        ):
-            return message.progress, "message", str(message_id)
-    return saved, "history", str(row.get("run_id") or "")
+    return stages.get("trace")
 
 
 __all__ = [
@@ -508,6 +450,7 @@ __all__ = [
     "operation_trace_parent",
     "parse_trace_record",
     "run_trace_snapshot",
+    "saved_run_trace",
     "set_trace_span_writer",
     "start_trace_span_writer",
     "stop_trace_span_writer",

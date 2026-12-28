@@ -5826,3 +5826,64 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261228_7354_retire_rag_chat
+DECLARE
+    v_count NUMBER;
+    FUNCTION has_table(p_name VARCHAR2) RETURN BOOLEAN IS
+        v_tables NUMBER;
+    BEGIN
+        SELECT COUNT(*) INTO v_tables FROM user_tables WHERE table_name = p_name;
+        RETURN v_tables > 0;
+    END;
+BEGIN
+    IF has_table('RAG_MESSAGES') THEN
+        EXECUTE IMMEDIATE q'~DELETE FROM rag_answer_records a WHERE a.surface = 'chat'
+            AND EXISTS (SELECT 1 FROM rag_messages m WHERE m.trace_id = a.trace_id)~';
+        IF has_table('PLATFORM_TRACE_SPANS') THEN
+            EXECUTE IMMEDIATE q'~DELETE FROM PLATFORM_TRACE_SPANS s WHERE s.PRODUCT = 'rag'
+                AND EXISTS (SELECT 1 FROM rag_messages m WHERE m.message_id = s.OPERATION_ID)~';
+        END IF;
+    END IF;
+    EXECUTE IMMEDIATE q'~DELETE FROM rag_answer_records a WHERE a.surface = 'chat'
+        AND EXISTS (SELECT 1 FROM rag_run_history r
+            WHERE r.run_id = a.trace_id AND r.surface = 'chat')~';
+    EXECUTE IMMEDIATE q'~DELETE FROM rag_run_history WHERE surface = 'chat'~';
+    EXECUTE IMMEDIATE
+        'UPDATE rag_feedback_details SET message_id = NULL WHERE message_id IS NOT NULL';
+    IF has_table('PLATFORM_CHAT_ATTACHMENTS') THEN
+        EXECUTE IMMEDIATE q'~DELETE FROM PLATFORM_CHAT_ATTACHMENTS WHERE PRODUCT = 'rag'~';
+    END IF;
+    IF has_table('PLATFORM_CHAT_ATTACHMENT_SETTINGS') THEN
+        EXECUTE IMMEDIATE
+            'DELETE FROM PLATFORM_CHAT_ATTACHMENT_SETTINGS WHERE SETTING_KEY = :1'
+            USING 'chat_attachments:rag';
+    END IF;
+    IF has_table('PLATFORM_CHAT_SHARES') THEN
+        EXECUTE IMMEDIATE q'~DELETE FROM PLATFORM_CHAT_SHARES WHERE PRODUCT = 'rag'~';
+    END IF;
+    IF has_table('RAG_ROLE_PERMISSIONS') THEN
+        EXECUTE IMMEDIATE 'DELETE FROM rag_role_permissions WHERE permission_code = :1'
+            USING 'menu.settings_chat_attachments';
+    END IF;
+    COMMIT;
+    SELECT COUNT(*) INTO v_count FROM user_constraints
+    WHERE table_name = 'RAG_RUN_HISTORY' AND constraint_name = 'RAG_RUN_HISTORY_SURFACE_CK';
+    IF v_count > 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_run_history DROP CONSTRAINT rag_run_history_surface_ck';
+    END IF;
+    EXECUTE IMMEDIATE q'~ALTER TABLE rag_run_history ADD CONSTRAINT rag_run_history_surface_ck
+        CHECK (surface IN ('search', 'wiki', 'graph'))~';
+    FOR retired IN (
+        SELECT index_name FROM user_indexes WHERE index_name IN ('RAG_RUN_HISTORY_CONVERSATION_IDX', 'RAG_FEEDBACK_DETAILS_MESSAGE_IDX')
+    ) LOOP
+        EXECUTE IMMEDIATE 'DROP INDEX ' || retired.index_name;
+    END LOOP;
+    IF has_table('RAG_MESSAGES') THEN
+        EXECUTE IMMEDIATE 'DROP TABLE rag_messages CASCADE CONSTRAINTS PURGE';
+    END IF;
+    IF has_table('RAG_CONVERSATIONS') THEN
+        EXECUTE IMMEDIATE 'DROP TABLE rag_conversations CASCADE CONSTRAINTS PURGE';
+    END IF;
+END;
+/

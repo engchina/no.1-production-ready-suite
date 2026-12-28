@@ -1,12 +1,11 @@
-"""実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
+"""実行の記録と詳細（RAG 検索・Wiki 検索・Graph 検索。#1890）。
 
-- 記録: チャットと RAG 検索の画面の実行だけを 1 行で残す（安全チェックで止めた質問は保存しない、
-  根拠の検索だけ（`retrieval_only`）は残さない、記録の失敗で検索・回答を止めない）。
-- 見え方（#1889・#1954）: system_admin は全員の実行。それ以外は自分が実行した実行と、自分の会話で
-  他の人（system_admin）が実行した実行。一覧・件数・詳細は Oracle の SQL の条件
-  （`r.user_id_hash = … OR r.conversation_id IN (持ち主の会話)`）で絞る。実行者の表示名は
-  見る人を問わず返し、「実行者」（すべて / 自分が実行 / 他の人が実行）で絞れる。条件どおりに
-  行が絞られることは実 Oracle の結合テスト（`test_run_history_oracle.py`）で確かめる。
+- 記録: 画面の検索の実行だけを 1 行で残す（安全チェックで止めた質問は保存しない、根拠の検索だけ
+  （`retrieval_only`）は残さない、記録の失敗で検索・回答を止めない）。一覧は 3 製品で共有する表
+  （#7353）の行から出す。
+- 詳細の見え方（#1889）: system_admin は全員の実行、それ以外は自分が実行した実行だけ。Oracle の
+  SQL の条件（`r.user_id_hash = …`）で絞る。条件どおりに行が絞られることは実 Oracle の結合テスト
+  （`test_run_history_oracle.py`）で確かめる。
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any, get_args
+from typing import Any
 
 import pytest
 from pr_backend_core.observability.model_usage import run_usage_totals
@@ -28,8 +27,8 @@ from app.api.routes import history as history_route
 from app.api.routes.search import _run_model_id, _search_run_recorder
 from app.clients.oracle import OracleClient
 from app.clients.oracle_run_history import (
+    RUN_SURFACES,
     RunHistoryStore,
-    run_history_list_where,
     shared_run_record,
 )
 from app.config import EnterpriseAiConfiguredModel, Settings, get_settings
@@ -43,9 +42,8 @@ from app.rag.request_context import (
     set_audit_request_context,
 )
 from app.rag.run_history import RunRecorder, search_run_conditions
-from app.schemas.history import RunSurface
 from app.schemas.search import SearchRequest, StorageFailure
-from tests.security_support import enable_production_auth, login, login_configured_admin
+from tests.security_support import enable_production_auth, login
 from tests.span_progress_support import RecordingTrace
 from tests.support import AsgiTestClient
 from tests.test_answer_engine import FakeGenAi, FakeOracle, _fake_llm
@@ -54,13 +52,6 @@ from tests.test_oracle_adapter import FakeOraclePool, _run_inline
 client = AsgiTestClient(app)
 
 OWNER_PREDICATE = "r.user_id_hash = :run_owner_user_id_hash"
-# 持ち主の会話で他の人（system_admin）が実行した行（#1954）。
-OWNER_CONVERSATION_PREDICATE = (
-    "r.conversation_id IN (SELECT oc.conversation_id FROM rag_conversations oc"
-    " WHERE oc.user_id_hash = :run_owner_user_id_hash AND oc.deleted_at IS NULL"
-)
-MINE_PREDICATE = "r.user_id_hash = :run_executor_user_id_hash"
-OTHERS_PREDICATE = "(r.user_id_hash <> :run_executor_user_id_hash OR r.user_id_hash IS NULL)"
 
 
 class RecordingStore:
@@ -118,11 +109,9 @@ async def test_recorder_saves_summary_trace_record_and_purges_once() -> None:
     store = RecordingStore()
     progress = {"trace_id": "a" * 32, "trace_dropped_spans": 0, "span_details": {}}
     recorder = RunRecorder(
-        surface="chat",
+        surface="search",
         settings=Settings(rag_answer_record_retention_days=30),
         store=store,
-        conversation_id="conv-1",
-        message_id="msg-1",
         model_id="model-a",
         trace_source=lambda: progress,
     )
@@ -159,9 +148,7 @@ async def test_recorder_saves_summary_trace_record_and_purges_once() -> None:
     )
 
     first, blocked = store.records
-    assert first["surface"] == "chat"
-    assert first["conversation_id"] == "conv-1"
-    assert first["message_id"] == "msg-1"
+    assert first["surface"] == "search"
     assert first["model_id"] == "model-a"
     assert first["answer_outcome"] == "answered"
     assert first["confidence"] == "high"
@@ -218,9 +205,6 @@ async def test_pipeline_records_search_answer_and_blocked_runs(monkeypatch: Monk
             return None
 
         async def purge_answer_records(self, retention_days: int) -> int:
-            return 0
-
-        async def purge_deleted_conversations(self, retention_days: int) -> int:
             return 0
 
     store = RecordingStore()
@@ -287,92 +271,6 @@ async def test_pipeline_records_search_answer_and_blocked_runs(monkeypatch: Monk
 # ---- 見え方（#1889） ----
 
 
-def test_list_where_limits_regular_users_to_their_own_runs() -> None:
-    with _scope(user_id_hash="u" * 64, search_answer_profile_ids={"bv-1"}):
-        where, binds = run_history_list_where(query="受注_%", surface="chat", status="error")
-    assert f"({OWNER_PREDICATE} OR {OWNER_CONVERSATION_PREDICATE}" in where
-    assert binds["run_owner_user_id_hash"] == "u" * 64
-    assert "r.search_answer_profile_id IN (:access_search_answer_profile_id_0)" in where
-    assert binds["run_query"] == "%受注\\_\\%%"
-    # 検索語は実行 ID の完全一致でも探す（#1955）。
-    assert "r.run_id = :run_id_query" in where
-    assert binds["run_id_query"] == "受注_%"
-    assert binds["run_surface"] == "chat"
-    assert binds["run_status"] == "error"
-    assert "run_since" not in binds
-
-
-def test_list_where_filters_by_period() -> None:
-    """期間の絞り込み（#1955）は開始日時が `since` 以後の実行だけ。"""
-    since = datetime(2026, 10, 14, 9, 0, tzinfo=UTC)
-    with _scope(user_id_hash="u" * 64, all_users_visible=True):
-        where, binds = run_history_list_where(query=None, surface=None, status=None, since=since)
-    assert "r.created_at >= :run_since" in where
-    assert binds["run_since"] == since
-
-
-def test_list_where_does_not_limit_system_admin_and_denies_unknown_users() -> None:
-    with _scope(user_id_hash="u" * 64, all_users_visible=True):
-        where, binds = run_history_list_where(query=None, surface=None, status=None)
-    assert OWNER_PREDICATE not in where
-    assert OWNER_CONVERSATION_PREDICATE not in where
-    assert "run_owner_user_id_hash" not in binds
-    with _scope(user_id_hash=None):
-        where, _ = run_history_list_where(query=None, surface=None, status=None)
-    assert "1 = 0" in where
-
-
-@pytest.mark.parametrize(
-    ("executor", "expected", "absent"),
-    [
-        ("all", None, (MINE_PREDICATE, OTHERS_PREDICATE)),
-        ("mine", MINE_PREDICATE, (OTHERS_PREDICATE,)),
-        ("others", OTHERS_PREDICATE, ()),
-    ],
-    ids=["all", "mine", "others"],
-)
-@pytest.mark.parametrize("all_users", [False, True], ids=["user", "system-admin"])
-def test_list_where_filters_by_executor(
-    executor: str, expected: str | None, absent: tuple[str, ...], all_users: bool
-) -> None:
-    """「実行者」の絞り込み（#1954）は見え方の条件に重ねる（system_admin も自分を基準に絞る）。"""
-    with _scope(user_id_hash="u" * 64, all_users_visible=all_users):
-        where, binds = run_history_list_where(
-            query=None,
-            surface=None,
-            status=None,
-            executor=executor,  # type: ignore[arg-type]
-        )
-    if expected is None:
-        assert "run_executor_user_id_hash" not in binds
-    else:
-        assert expected in where
-        assert binds["run_executor_user_id_hash"] == "u" * 64
-    for predicate in absent:
-        assert predicate not in where
-
-
-def test_list_where_executor_filter_without_a_user() -> None:
-    """利用者の分からない context に「自分が実行」した行は無く、「他の人」は絞らない。"""
-    with _scope(user_id_hash=None, all_users_visible=True):
-        mine, _ = run_history_list_where(query=None, surface=None, status=None, executor="mine")
-        others, binds = run_history_list_where(
-            query=None, surface=None, status=None, executor="others"
-        )
-    assert "1 = 0" in mine
-    assert "1 = 0" not in others
-    assert "run_executor_user_id_hash" not in binds
-
-
-def test_run_history_filters_to_supported_surfaces_before_pagination() -> None:
-    with _scope(user_id_hash="u" * 64):
-        where, binds = run_history_list_where(query=None, surface=None, status=None)
-    assert "r.surface IN (:supported_surface_0" in where
-    assert {v for k, v in binds.items() if k.startswith("supported_surface_")} == set(
-        get_args(RunSurface)
-    )
-
-
 def _row(run_id: str = "run-1", **overrides: Any) -> dict[str, object]:
     return {
         "run_id": run_id,
@@ -391,8 +289,6 @@ def _row(run_id: str = "run-1", **overrides: Any) -> dict[str, object]:
         "elapsed_ms": 1234.5,
         "error_stage": None,
         "model_id": None,
-        "conversation_id": None,
-        "message_id": None,
         "created_at": datetime(2026, 10, 15, tzinfo=UTC),
         **overrides,
     }
@@ -410,122 +306,6 @@ def _capture(monkeypatch: MonkeyPatch, execute_results: list[list[dict[str, obje
     return pool
 
 
-def test_list_api_shows_owner_and_executor_with_executor_names(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """持ち主の一覧には、持ち主の会話で system_admin が実行した行も実行者の名前つきで出る。
-
-    #1954。
-    """
-    auth = enable_production_auth(monkeypatch)
-    viewer = auth.user_with_permissions("viewer", ["menu.history"])
-    other = auth.user_with_permissions("other", ["menu.history"])
-    admin_role = auth.create_role(["menu.search"])
-    admin_user = auth.create_user("admin", [admin_role], system_admin=True)
-    settings = get_settings()
-    viewer_hash = _header_hash(viewer.user_uuid, settings)
-    viewer_row = _row("run-viewer", user_id_hash=viewer_hash, user_uuid=viewer.user_uuid)
-    # system_admin が viewer の会話で実行した行（SQL の会話の条件で viewer に見える）。
-    admin_in_viewer = _row(
-        "run-admin",
-        surface="chat",
-        user_id_hash=_header_hash(admin_user.user_uuid, settings),
-        user_uuid=admin_user.user_uuid,
-        conversation_id="conv-viewer",
-        conversation_owner_hash=viewer_hash,
-    )
-    other_row = _row("run-other", user_uuid=other.user_uuid)
-    # 1 回の一覧で 2 つの SQL（一覧・件数）。
-    pool = _capture(
-        monkeypatch,
-        [
-            [admin_in_viewer, viewer_row],
-            [{"count_value": 2}],
-            [admin_in_viewer],
-            [{"count_value": 1}],
-            [admin_in_viewer, viewer_row, other_row],
-            [{"count_value": 3}],
-        ],
-    )
-
-    viewer_headers = login(client, "viewer")
-    mine = client.get("/api/history/runs?q=受注&status=success", headers=viewer_headers)
-    others = client.get("/api/history/runs?executor=others", headers=viewer_headers)
-    admin = client.get("/api/history/runs", headers=login(client, "admin"))
-
-    assert mine.status_code == 200, mine.text
-    assert others.status_code == 200, others.text
-    assert admin.status_code == 200, admin.text
-    viewer_calls, others_calls = pool.connection.calls[0:2], pool.connection.calls[2:4]
-    admin_calls = pool.connection.calls[4:6]
-    for call in [*viewer_calls, *others_calls]:
-        assert OWNER_PREDICATE in call.statement
-        assert OWNER_CONVERSATION_PREDICATE in call.statement
-        assert call.parameters["run_owner_user_id_hash"] == viewer_hash
-    for call in viewer_calls:
-        assert OTHERS_PREDICATE not in call.statement
-    # 件数（total）も一覧と同じ「実行者」の条件で数える。
-    for call in others_calls:
-        assert OTHERS_PREDICATE in call.statement
-        assert call.parameters["run_executor_user_id_hash"] == viewer_hash
-    for call in admin_calls:
-        assert OWNER_PREDICATE not in call.statement
-        assert OWNER_CONVERSATION_PREDICATE not in call.statement
-    items = mine.json()["data"]["items"]
-    assert [
-        (item["run_id"], item["executed_by_me"], item["executor_display_name"]) for item in items
-    ] == [("run-admin", False, "admin"), ("run-viewer", True, "viewer")]
-    for item in items:
-        assert not {"user_uuid", "user_id_hash", "conversation_owner_hash"} & item.keys()
-        # 一覧には詳細の項目（会話の持ち主）を返さない。
-        assert "owned_by_me" not in item
-    assert mine.json()["data"]["total"] == 2
-    assert others.json()["data"]["total"] == 1
-    admin_items = admin.json()["data"]["items"]
-    assert [entry["executor_display_name"] for entry in admin_items] == ["admin", "viewer", "other"]
-    assert [entry["executed_by_me"] for entry in admin_items] == [True, False, False]
-
-
-def test_list_api_passes_the_period_to_the_list_and_the_count(monkeypatch: MonkeyPatch) -> None:
-    """`since`（ISO 8601）は一覧と件数の両方の条件になる。タイムゾーンの無い時刻は UTC（#1955）。"""
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("viewer", ["menu.history"])
-    pool = _capture(monkeypatch, [[], [{"count_value": 0}], [], [{"count_value": 0}]])
-    headers = login(client, "viewer")
-
-    aware = client.get(
-        "/api/history/runs", params={"since": "2026-10-14T09:00:00.000Z"}, headers=headers
-    )
-    naive = client.get(
-        "/api/history/runs", params={"since": "2026-10-14T09:00:00"}, headers=headers
-    )
-
-    assert aware.status_code == 200, aware.text
-    assert naive.status_code == 200, naive.text
-    expected = datetime(2026, 10, 14, 9, 0, tzinfo=UTC)
-    for call in pool.connection.calls:
-        assert "r.created_at >= :run_since" in call.statement
-        assert call.parameters["run_since"] == expected
-    invalid = client.get("/api/history/runs", params={"since": "yesterday"}, headers=headers)
-    assert invalid.status_code == 422
-
-
-def test_list_api_rejects_an_unknown_executor_filter(monkeypatch: MonkeyPatch) -> None:
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("viewer", ["menu.history"])
-    _capture(monkeypatch, [])
-    response = client.get("/api/history/runs?executor=owner", headers=login(client, "viewer"))
-    assert response.status_code == 422
-
-
-def test_list_api_requires_the_history_menu(monkeypatch: MonkeyPatch) -> None:
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("searcher", ["menu.search"])
-    _capture(monkeypatch, [])
-    response = client.get("/api/history/runs", headers=login(client, "searcher"))
-    assert response.status_code == 403
-
-
 def test_detail_api_returns_404_outside_the_scope_and_joins_the_answer_record(
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -538,7 +318,6 @@ def test_detail_api_returns_404_outside_the_scope_and_joins_the_answer_record(
     missing = client.get("/api/history/runs/run-other", headers=viewer)
     assert missing.status_code == 404
     assert OWNER_PREDICATE in pool.connection.calls[0].statement
-    assert OWNER_CONVERSATION_PREDICATE in pool.connection.calls[0].statement
 
     # 回答を作った自分の実行は、回答の記録から回答・根拠・診断を読む。
     stages = {
@@ -546,13 +325,13 @@ def test_detail_api_returns_404_outside_the_scope_and_joins_the_answer_record(
         "trace": {"trace_id": "a" * 32, "trace_dropped_spans": 0, "span_details": {}},
         # 保存できなかった記録（#2342）。
         "storage_failures": [
-            {"step": "chat_message_save", "error_type": "DatabaseError", "error_code": "ORA-40441"}
+            {"step": "answer_record_save", "error_type": "DatabaseError", "error_code": "ORA-40441"}
         ],
     }
     answer_record: dict[str, object] = {
         "trace_id": "run-1",
         "search_answer_profile_id": "bv-1",
-        "surface": "chat",
+        "surface": "search",
         "answer_engine": "grounded",
         "question": "受注の登録方法は？",
         "rewritten_question": None,
@@ -575,13 +354,10 @@ def test_detail_api_returns_404_outside_the_scope_and_joins_the_answer_record(
                 {
                     **_row(
                         "run-1",
-                        surface="chat",
                         answer_generated=1,
-                        conversation_id="conv-1",
-                        message_id="synthetic-message",
                         answer_outcome="answered",
                     ),
-                    "question_full": "受注の登録方法は？（全文）",
+                    "question": "受注の登録方法は？（全文）",
                     "error_type": None,
                     "stages_json": stages,
                     "citations_json": None,
@@ -615,75 +391,8 @@ def test_detail_api_returns_404_outside_the_scope_and_joins_the_answer_record(
     assert data["feedback"][0]["feedback_id"] == "fb-1"
     assert data["error_code"] is None
     assert data["storage_failures"] == [
-        {"step": "chat_message_save", "error_type": "DatabaseError", "error_code": "ORA-40441"}
+        {"step": "answer_record_save", "error_type": "DatabaseError", "error_code": "ORA-40441"}
     ]
-    # 会話の持ち主の分からない（会話の削除された）実行は、持ち主を出さない。
-    assert (data["conversation_owner_display_name"], data["owned_by_me"]) == (None, None)
-
-
-def test_detail_api_names_the_executor_and_the_conversation_owner(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """詳細の「実行者」と「会話の持ち主」（#1954）。会話の無い実行は持ち主を出さない。"""
-    auth = enable_production_auth(monkeypatch)
-    alice = auth.user_with_permissions("alice", ["menu.history"])
-    auth.store.users[alice.user_uuid].display_name = "アリス"
-    admin_role = auth.create_role(["menu.search"])
-    admin_user = auth.create_user("admin", [admin_role], system_admin=True)
-    settings = get_settings()
-    alice_hash = _header_hash(alice.user_uuid, settings)
-    admin_hash = _header_hash(admin_user.user_uuid, settings)
-
-    def detail_row(run_id: str, **overrides: Any) -> dict[str, object]:
-        return {
-            **_row(run_id, user_id_hash=admin_hash, user_uuid=admin_user.user_uuid, **overrides),
-            "question_full": None,
-            "error_type": None,
-            "stages_json": None,
-            "citations_json": None,
-        }
-
-    in_conversation = detail_row(
-        "run-admin-chat",
-        surface="chat",
-        conversation_id="conv-alice",
-        conversation_owner_hash=alice_hash,
-    )
-    search_only = detail_row("run-admin-search")
-    # 1 件の詳細で 2 つの SQL（実行・フィードバック）。
-    pool = _capture(
-        monkeypatch,
-        [[in_conversation], [], [in_conversation], [], [search_only], []],
-    )
-    alice_view = client.get("/api/history/runs/run-admin-chat", headers=login(client, "alice"))
-    admin_headers = login(client, "admin")
-    admin_view = client.get("/api/history/runs/run-admin-chat", headers=admin_headers)
-    search_view = client.get("/api/history/runs/run-admin-search", headers=admin_headers)
-
-    assert alice_view.status_code == 200, alice_view.text
-    assert OWNER_CONVERSATION_PREDICATE in pool.connection.calls[0].statement
-    assert pool.connection.calls[0].parameters["run_owner_user_id_hash"] == alice_hash
-    data = alice_view.json()["data"]
-    assert (data["executed_by_me"], data["executor_display_name"]) == (False, "admin")
-    assert (data["conversation_owner_display_name"], data["owned_by_me"]) == ("アリス", True)
-    assert "conversation_owner_hash" not in data
-    admin_data = admin_view.json()["data"]
-    assert (admin_data["executed_by_me"], admin_data["owned_by_me"]) == (True, False)
-    assert admin_data["conversation_owner_display_name"] == "アリス"
-    search_data = search_view.json()["data"]
-    assert (search_data["conversation_owner_display_name"], search_data["owned_by_me"]) == (
-        None,
-        None,
-    )
-
-
-def test_configured_admin_sees_every_run(monkeypatch: MonkeyPatch) -> None:
-    enable_production_auth(monkeypatch)
-    pool = _capture(monkeypatch, [[], [{"count_value": 0}]])
-    response = client.get("/api/history/runs", headers=login_configured_admin(client))
-    assert response.status_code == 200, response.text
-    for call in pool.connection.calls:
-        assert OWNER_PREDICATE not in call.statement
 
 
 async def test_save_run_takes_the_owner_from_the_context() -> None:
@@ -730,7 +439,7 @@ class _DatabaseError(Exception):
 async def test_recorder_keeps_failed_stage_error_code_and_storage_failures() -> None:
     """失敗の止まった段（時間切れ以外も）とエラーコード、後から分かった保存の失敗を残す（#2342）。"""
     store = RecordingStore()
-    recorder = RunRecorder(surface="chat", settings=Settings(), store=store)
+    recorder = RunRecorder(surface="search", settings=Settings(), store=store)
     callback = recorder.observe(None)
 
     class Progress:
@@ -769,17 +478,10 @@ async def test_recorder_keeps_failed_stage_error_code_and_storage_failures() -> 
             )
         ],
     )
-    await recorder.add_storage_failure(
-        StorageFailure(step="chat_message_save", error_type="DatabaseError", error_code="ORA-2")
-    )
-    first, resaved = store.records
+    (first,) = store.records
     assert first["error_stage"] is None
     assert "error_code" not in first["stages"]
-    assert [item["step"] for item in resaved["stages"]["storage_failures"]] == [
-        "answer_record_save",
-        "chat_message_save",
-    ]
-    assert resaved["run_id"] == "trace-ok"
+    assert [item["step"] for item in first["stages"]["storage_failures"]] == ["answer_record_save"]
 
 
 async def test_pipeline_returns_answer_when_answer_record_save_fails(
@@ -909,10 +611,10 @@ async def test_search_recorder_keeps_the_screen_conditions() -> None:
             {"conditions": {"top_k": True, "filters": ["x"]}},
             {"top_k": None, "filters": {}},
         ),
-        # チャットの実行は条件を返さない（「会話を開く」で会話を開く）。
-        ("chat", {"conditions": {"top_k": 10}}, None),
+        # ほかの検索の実行は、RAG 検索の条件を返さない。
+        ("wiki", {"conditions": {"total": 10}}, None),
     ],
-    ids=["search", "legacy", "broken", "wrong-types", "chat"],
+    ids=["search", "legacy", "broken", "wrong-types", "wiki"],
 )
 def test_detail_api_returns_the_search_conditions(
     monkeypatch: MonkeyPatch,
@@ -929,7 +631,7 @@ def test_detail_api_returns_the_search_conditions(
             [
                 {
                     **_row("run-conditions", surface=surface),
-                    "question_full": "合成の質問 A",
+                    "question": "合成の質問 A",
                     "error_type": None,
                     "stages_json": stages,
                     "citations_json": None,
@@ -985,9 +687,6 @@ class _AnswerOracle(FakeOracle):
     async def purge_answer_records(self, retention_days: int) -> int:
         return 0
 
-    async def purge_deleted_conversations(self, retention_days: int) -> int:
-        return 0
-
 
 async def _record_pipeline_run(
     request: SearchRequest, *, model_id: str, store: RecordingStore
@@ -996,7 +695,7 @@ async def _record_pipeline_run(
     # 回答のモデルは登録モデルから接続を引く（登録に無いモデルは失敗にする。#3240）。
     settings = Settings(oci_enterprise_ai_models=[EnterpriseAiConfiguredModel(model_id=model_id)])
     recorder = RunRecorder(
-        surface="chat",
+        surface="search",
         settings=settings,
         store=store,
         model_id=model_id,
@@ -1188,7 +887,7 @@ def test_detail_api_returns_the_model_usage(
             [
                 {
                     **_row("run-usage", model_id="model-a"),
-                    "question_full": "合成の質問 A",
+                    "question": "合成の質問 A",
                     "error_type": None,
                     "stages_json": stages,
                     "citations_json": None,
@@ -1211,60 +910,6 @@ def test_detail_api_returns_the_model_usage(
             usage["total_tokens"],
             usage["measurement"],
         )
-
-
-def test_list_api_returns_the_usage_totals_without_reading_the_stages(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """一覧の行は合計の token と計測の状態を返す（#3466）。
-
-    SQL は `stages_json` の全体を読まず、`JSON_VALUE` で 2 つの値だけを取り出す。記録の無い
-    実行（この機能より前・形の違う記録）は未計測（None。0 にしない）、LLM を呼ばなかった実行は
-    実測の 0、一部の呼び出しの利用量が無い実行は partial。
-    """
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("viewer", ["menu.history"])
-    rows = [
-        _row(
-            "run-new",
-            usage_total_tokens=12345,
-            usage_measurement="complete",
-            usage_models='["model-a", "model-b"]',
-        ),
-        _row("run-partial", usage_total_tokens=330, usage_measurement="partial"),
-        _row("run-no-llm", usage_total_tokens=0, usage_measurement="complete"),
-        # 計測の状態だけがあって合計の無い記録は 0（`RunModelUsage` の既定と同じ）。
-        _row("run-no-total", usage_total_tokens=None, usage_measurement="complete"),
-        _row("run-legacy", usage_total_tokens=None, usage_measurement=None),
-        _row("run-broken", usage_total_tokens=5, usage_measurement="unknown"),
-    ]
-    pool = _capture(monkeypatch, [rows, [{"count_value": len(rows)}]])
-
-    response = client.get("/api/history/runs", headers=login(client, "viewer"))
-
-    assert response.status_code == 200, response.text
-    items = response.json()["data"]["items"]
-    assert [
-        (item["run_id"], item["total_tokens"], item["usage_measurement"]) for item in items
-    ] == [
-        ("run-new", 12345, "complete"),
-        ("run-partial", 330, "partial"),
-        ("run-no-llm", 0, "complete"),
-        ("run-no-total", 0, "complete"),
-        ("run-legacy", None, None),
-        ("run-broken", None, None),
-    ]
-    for item in items:
-        assert not {"usage_total_tokens", "usage"} & item.keys()
-    assert items[0]["models"] == ["model-a", "model-b"]
-    list_sql = pool.connection.calls[0].statement
-    assert "JSON_VALUE(r.stages_json, '$.usage.total_tokens'" in list_sql
-    assert "JSON_VALUE(r.stages_json, '$.usage.measurement'" in list_sql
-    assert "JSON_QUERY(r.stages_json, '$.usage.models'" in list_sql
-    assert list_sql.count("stages_json") == 3
-    # ページ（並べ替えと件数の切り出し）は run_id だけで決め、列はページの行だけで読む。
-    assert "WITH run_page AS ( SELECT r.run_id FROM rag_run_history r WHERE" in list_sql
-    assert "JOIN run_page pg ON pg.run_id = r.run_id" in list_sql
 
 
 @pytest.mark.parametrize(
@@ -1385,41 +1030,8 @@ def test_detail_api_reads_only_recorded_diagnosis_not_exception_type(
     assert "secret" not in response.text
 
 
-@pytest.mark.parametrize(
-    ("models", "model_id", "expected"),
-    [
-        ('["model-a", "model-b", "model-a"]', "saved-default", ["model-a", "model-b"]),
-        (None, "saved-model", ["saved-model"]),
-        ("[]", None, []),
-        ("invalid-json", None, []),
-    ],
-)
-def test_summary_uses_only_recorded_models(
-    models: object, model_id: str | None, expected: list[str]
-) -> None:
-    result = history_route._summary_fields({"usage_models": models, "model_id": model_id}, {})
-    assert result["models"] == expected
-    assert "usage_models" not in result
-
-
-def test_list_api_marks_naive_oracle_timestamps_as_utc(monkeypatch: MonkeyPatch) -> None:
-    """Oracle が時間帯の無い値を返しても、一覧の created_at は UTC の印つきにする（#4753）。"""
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("viewer", ["menu.history"])
-    _capture(
-        monkeypatch,
-        [
-            [_row("run-1", created_at=datetime(2026, 11, 9, 14, 15, 57, 223334))],
-            [{"count_value": 1}],
-        ],
-    )
-    response = client.get("/api/history/runs", headers=login(client, "viewer"))
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["items"][0]["created_at"] == "2026-11-09T14:15:57.223334Z"
-
-
-def test_only_searches_become_rows_of_the_shared_list() -> None:
-    """RAG 検索・Wiki 検索・Graph 検索だけを、3 製品で共有する一覧の行にする（#7353）。"""
+def test_searches_become_rows_of_the_shared_list() -> None:
+    """RAG 検索・Wiki 検索・Graph 検索を、3 製品で共有する一覧の行にする（#7353）。"""
     record = {
         "run_id": "r1",
         "status": "blocked",
@@ -1432,16 +1044,14 @@ def test_only_searches_become_rows_of_the_shared_list() -> None:
         surface: shared_run_record(
             {**record, "surface": surface}, user_uuid="u1", target_name="プロファイル A"
         )
-        for surface in ("search", "wiki", "graph", "chat")
+        for surface in RUN_SURFACES
     }
-    assert rows["chat"] is None
-    assert [row and row.kind for row in rows.values()][:3] == [
+    assert [row.kind for row in rows.values()] == [
         "rag_search",
         "wiki_search",
         "graph_search",
     ]
     row = rows["search"]
-    assert row is not None
     assert (row.product, row.status, row.question, row.target_name) == (
         "rag",
         "blocked",
@@ -1454,5 +1064,49 @@ def test_only_searches_become_rows_of_the_shared_list() -> None:
     bare = shared_run_record(
         {**record, "surface": "search", "stages": {}}, user_uuid=None, target_name=""
     )
-    assert bare is not None
     assert (bare.models, bare.total_tokens, bare.usage_measurement) == (("model-a",), None, None)
+
+
+def test_detail_api_names_the_executor_and_the_saved_models(monkeypatch: MonkeyPatch) -> None:
+    """詳細の実行者は見る人を問わず表示名で返し、時刻は UTC の印つきにする（#1954・#4753）。"""
+    auth = enable_production_auth(monkeypatch)
+    alice = auth.user_with_permissions("alice", ["menu.history"])
+    auth.store.users[alice.user_uuid].display_name = "アリス"
+    auth.create_user("admin", [auth.create_role(["menu.search"])], system_admin=True)
+    alice_hash = _header_hash(alice.user_uuid, get_settings())
+    row = {
+        **_row(
+            "run-1",
+            user_id_hash=alice_hash,
+            user_uuid=alice.user_uuid,
+            model_id="model-a",
+            created_at=datetime(2026, 11, 9, 14, 15, 57, 223334),
+        ),
+        "question": None,
+        "error_type": None,
+        "stages_json": None,
+        "citations_json": None,
+    }
+    # 1 件の詳細で 2 つの SQL（実行・フィードバック）。
+    pool = _capture(monkeypatch, [[row], [], [row], []])
+    alice_view = client.get("/api/history/runs/run-1", headers=login(client, "alice"))
+    admin_view = client.get("/api/history/runs/run-1", headers=login(client, "admin"))
+
+    assert alice_view.status_code == 200, alice_view.text
+    assert pool.connection.calls[0].parameters["run_owner_user_id_hash"] == alice_hash
+    # system_admin は全員の実行を見る（持ち主の条件を付けない）。
+    assert OWNER_PREDICATE not in pool.connection.calls[2].statement
+    for view, mine in ((alice_view, True), (admin_view, False)):
+        data = view.json()["data"]
+        assert (data["executed_by_me"], data["executor_display_name"]) == (mine, "アリス")
+        # 利用量の記録が無い実行は、選んだモデルだけを出す。
+        assert data["models"] == ["model-a"]
+        assert data["created_at"] == "2026-11-09T14:15:57.223334Z"
+        assert not {"user_uuid", "user_id_hash"} & set(data)
+
+
+def test_detail_api_requires_the_history_menu(monkeypatch: MonkeyPatch) -> None:
+    auth = enable_production_auth(monkeypatch)
+    auth.user_with_permissions("chatter", ["menu.chat"])
+    response = client.get("/api/history/runs/run-1", headers=login(client, "chatter"))
+    assert response.status_code == 403

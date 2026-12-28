@@ -7,10 +7,9 @@ import asyncio
 import json
 import re
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -508,44 +507,6 @@ def test_named_search_and_original_file_are_only_for_the_owner(
     assert download(urls["owner"]).status_code == 404
 
 
-def test_chat_uses_only_the_senders_personal_documents(world: World) -> None:
-    """チャット。使ったことが質問の記録に残り、ほかの利用者の会話・検索には出ない。"""
-
-    def ask(who: str, **values: Any) -> tuple[str, str]:
-        headers = world.headers[who]
-        conversation = client.post(
-            "/api/chat/conversations",
-            headers=headers,
-            json={"search_answer_profile_id": world.profile},
-        )
-        assert conversation.status_code == 200, conversation.text
-        path = f"/api/chat/conversations/{conversation.json()['data']['id']}"
-        answer = client.post(
-            f"{path}/messages/stream",
-            headers=headers,
-            json={"content": f"合成の本文 {world.token}", **values},
-        )
-        assert answer.status_code == 200, answer.text
-        assert world.shared in answer.text, answer.text
-        return path, answer.text
-
-    path, answer = ask("owner")
-    assert world.leaked(answer)
-    for who in ("owner", "admin"):
-        saved = client.get(path, headers=world.headers[who])
-        assert saved.status_code == 200 and world.leaked(saved.text), who
-        [question] = [
-            item for item in saved.json()["data"]["messages"] if item["role"].upper() == "USER"
-        ]
-        assert question["personal_documents"] is True
-    assert client.get(path, headers=world.headers["other"]).status_code == 404
-    off, answer = ask("owner", include_personal_documents=False)
-    assert not world.leaked(answer)
-    assert '"personal_documents":true' not in client.get(off, headers=world.headers["owner"]).text
-    for who in ("other", "admin"):
-        assert not world.leaked(ask(who)[1]), who
-
-
 def test_saved_answer_and_its_evidence_stay_with_the_owner(world: World) -> None:
     """回答の記録・実行履歴。ほかの利用者には、回答も根拠も出ない（一覧の件数も）。"""
     trace = world.search("owner")["trace_id"]
@@ -559,75 +520,6 @@ def test_saved_answer_and_its_evidence_stay_with_the_owner(world: World) -> None
         "/api/search/answers", headers=world.headers["other"], params={"trace_id": trace}
     ).json()["data"]
     assert (listed["items"], listed["total"]) == ([], 0)
-
-
-class _Chat:
-    """1 つの会話。`other` は `rag.feedback.manage` を含む全部の権限を持つ別の利用者。"""
-
-    def __init__(self, world: World, who: str = "owner") -> None:
-        self.world, self.headers = world, world.headers[who]
-        made = client.post(
-            "/api/chat/conversations",
-            headers=self.headers,
-            json={"search_answer_profile_id": world.profile},
-        )
-        assert made.status_code == 200, made.text
-        self.path = f"/api/chat/conversations/{made.json()['data']['id']}"
-
-    def ask(self, **values: Any) -> tuple[bool, str, str]:
-        """（質問に付いた「個人用の資料も検索」の表示, 回答の trace, 回答のメッセージの ID）"""
-        sent = client.post(
-            f"{self.path}/messages/stream",
-            headers=self.headers,
-            json={"content": f"合成の本文 {self.world.token}", **values},
-        )
-        assert sent.status_code == 200, sent.text
-        saved = client.get(self.path, headers=self.headers).json()["data"]["messages"]
-        assert saved[-1]["status"] == "COMPLETE", saved[-1]
-        return saved[-2]["personal_documents"], saved[-1]["trace_id"], saved[-1]["message_id"]
-
-    def readable_by(self, who: str, trace: str) -> bool:
-        found = client.get(f"/api/search/answers/{trace}", headers=self.world.headers[who])
-        assert found.status_code in {200, 403, 404}, found.text
-        return found.status_code == 200
-
-
-def test_later_answers_in_the_conversation_stay_with_the_owner(world: World) -> None:
-    """個人用をオフにした後の回答にも、会話の履歴から内容が入り得るので、本人だけが読む。"""
-    chat = _Chat(world)
-    assert chat.ask()[0] is True
-    # 履歴を通して続く（印の付いた回答の次も、その次も）。画面の表示は、その質問の範囲のまま。
-    for _ in range(2):
-        shown, trace, _message = chat.ask(include_personal_documents=False)
-        assert shown is False
-        assert chat.readable_by("owner", trace) and chat.readable_by("admin", trace)
-        assert not chat.readable_by("other", trace)
-    # 個人用を一度も使っていない会話は、今までどおり共通の回答。
-    shared = _Chat(world)
-    for _ in range(2):
-        shown, trace, _message = shared.ask(include_personal_documents=False)
-        assert shown is False and shared.readable_by("other", trace)
-
-
-def test_answers_in_another_branch_stay_with_the_owner(world: World) -> None:
-    """個人用を使った質問をやり直しても、同じ会話の回答は本人だけが読み、反映もできない（#7236）。"""
-    chat = _Chat(world)
-    assert chat.ask()[0] is True
-    used = client.get(chat.path, headers=chat.headers).json()["data"]["messages"][0]["message_id"]
-    shown, trace, _message = chat.ask(include_personal_documents=False, parent_message_id="root")
-    assert shown is False
-    assert chat.readable_by("owner", trace) and not chat.readable_by("other", trace)
-    assert not _promoted(world, _feedback(world, trace, source_surface="chat"))
-    # 回答の記録が消えた後の評価も、会話から同じに判定する。
-    _delete_answer_record(trace)
-    assert not _promoted(
-        world, _feedback(world, trace, source_surface="chat", rating="not_helpful")
-    )
-    # 元の分岐へ戻すと、本人には個人用の根拠が出る。印は使った質問にだけ付く。
-    assert not world.leaked(client.get(chat.path, headers=chat.headers).text)
-    back = client.post(f"{chat.path}/branch", headers=chat.headers, json={"message_id": used})
-    assert back.status_code == 200 and world.leaked(back.text), back.text
-    assert back.json()["data"]["messages"][0]["personal_documents"] is True
 
 
 def _delete_answer_record(trace: str) -> None:
@@ -723,15 +615,17 @@ def test_feedback_remembers_that_personal_documents_were_used(
     world: World, personal: bool, deleted: str
 ) -> None:
     """回答の記録が保持期間で消えても、共通の資料へ反映できない。共通だけの回答は止めない。"""
-    chat = _Chat(world)
-    _shown, trace, message = chat.ask(include_personal_documents=personal)
+    trace = world.search("owner", include_personal_documents=personal)["trace_id"]
     if deleted == "保存の前":
         _delete_answer_record(trace)
-    saved = _feedback(world, trace, source_surface="chat", message_id=message)
+    # 検索の画面と同じく、評価と一緒に質問と回答を送る。
+    snapshot = {"question": "合成の質問", "answer": "合成の回答"}
+    values = {"source_surface": "search", "content_snapshot": snapshot}
+    saved = _feedback(world, trace, **values)
     _delete_answer_record(trace)
     assert _promoted(world, saved) is not personal
     # 評価をやり直しても、印は消えない。
-    assert _feedback(world, trace, source_surface="chat", message_id=message) == saved
+    assert _feedback(world, trace, **values) == saved
     assert _promoted(world, saved) is not personal
 
 
@@ -778,80 +672,6 @@ def test_evaluation_cli_does_not_search_personal_documents(
         return {str(row["document_id"]) for row in rows}
 
     assert asyncio.run(found()) == {world.shared}
-
-
-_ROLLBACK_GUIDE = (
-    Path(__file__).resolve().parents[2] / "docs/deployment/updates/7274-personal-documents.md"
-)
-
-
-def _guide_statements() -> dict[str, list[str]]:
-    """更新手順の SQL（書いてある順）。"""
-    text = _ROLLBACK_GUIDE.read_text(encoding="utf-8")
-    blocks = re.findall(r"```sql\n(.*?)```", text, re.DOTALL)
-    names = ("records", "counts", "originals", "documents")
-    assert len(blocks) == len(names)
-    return {
-        name: [
-            statement.strip()
-            for statement in re.findall(
-                r"\s*DECLARE\b.*?\bEND;|[^;]+",
-                # コメントと、SQL*Plus だけの行（失敗したら止める・PL/SQL の終わり）を除く。
-                re.sub(r"^\s*(--.*|WHENEVER .*|/)$", "", block, flags=re.MULTILINE),
-                re.DOTALL,
-            )
-            if statement.strip()
-        ]
-        for name, block in zip(names, blocks, strict=True)
-    }
-
-
-def test_rollback_guide_leaves_nothing_an_older_version_would_show(world: World) -> None:
-    """戻し方の SQL を書いてあるとおりに流す（最後に取り消すので、ほかの行は変わらない）。"""
-    chat = _Chat(world)
-    traces = [chat.ask()[1], chat.ask(include_personal_documents=False)[1]]
-    traces.append(world.search("owner")["trace_id"])
-    shared = _Chat(world)
-    kept = shared.ask(include_personal_documents=False)[1]
-    for trace in (traces[0], kept):
-        _feedback(world, trace, source_surface="chat")
-    guide = _guide_statements()
-
-    def rows(cursor: Any, statement: str, **binds: Any) -> list[tuple[Any, ...]]:
-        cursor.execute(statement, binds)
-        return [tuple(row) for row in cursor.fetchall()]
-
-    connection = OracleClient().acquire_connection()
-    try:
-        with closing(connection.cursor()) as cursor:
-            assert all(rows(cursor, guide["counts"][0])[0])
-            assert any(row[1] == world.name for row in rows(cursor, guide["originals"][0]))
-            # 会話を片付ける文が失敗したまま進むと、印を消す前の確かめで止まる。
-            [still_open] = [item for item in guide["records"] if item.startswith("DECLARE")]
-            with pytest.raises(Exception, match="ORA-20001"):
-                cursor.execute(still_open)
-            # 画面が起動しないときの順（資料 → 記録）。画面で消したときは、記録だけを流す。
-            for statement in [*guide["documents"], *guide["records"]]:
-                if statement != "COMMIT":
-                    cursor.execute(statement)
-            assert rows(cursor, guide["counts"][0]) == [(0, 0, 0, 0)]
-            # 旧版の条件（持ち主の列も印も読まない）でも、内容の入った行が無い。
-            for table, column in (("rag_chunks", "chunk_text"), ("rag_documents", "file_name")):
-                found = f"SELECT COUNT(*) FROM {table} WHERE {column} LIKE :value"  # nosec B608
-                text = world.body if table == "rag_chunks" else world.name
-                assert rows(cursor, found, value=f"%{text}%") == [(0,)]
-            answers = "SELECT trace_id FROM rag_answer_records WHERE trace_id IN (:a, :b, :c, :d)"
-            votes = answers.replace("rag_answer_records", "rag_citation_feedback")
-            binds = dict(zip("abcd", [*traces, kept], strict=True))
-            assert rows(cursor, answers, **binds) == [(kept,)]
-            assert rows(cursor, votes, **binds) == [(kept,)]
-            status = "SELECT status FROM rag_conversations WHERE conversation_id = :id"
-            for item, expected in ((chat, "ARCHIVED"), (shared, "ACTIVE")):
-                found_status = rows(cursor, status, id=item.path.rsplit("/", 1)[1])
-                assert found_status == [(expected,)]
-    finally:
-        connection.rollback()
-        connection.close()
 
 
 def test_owner_and_admin_views(world: World) -> None:

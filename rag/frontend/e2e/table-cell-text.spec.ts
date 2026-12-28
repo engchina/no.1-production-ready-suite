@@ -42,8 +42,8 @@ async function mockLists(page: Page) {
   const item = (n: number) => ({
     feedback_id: `fb-${n}`, trace_id: `trace-${n}`, search_answer_profile_id: `bv-${n}`,
     search_answer_profile_name: n === 1 ? LONG_PROFILE_NAME : "合成のプロファイル", target_type: "answer", source_surface: "chat",
-    document_id: null, chunk_id: null, message_id: `m-${n}`, rating: "not_helpful", reason: "incorrect",
-    comment: null, created_at: "2026-07-01T09:00:00Z", conversation_id: null, conversation_title: null, model: null, file_name: null,
+    document_id: null, chunk_id: null, rating: "not_helpful", reason: "incorrect",
+    comment: null, created_at: "2026-07-01T09:00:00Z", file_name: null,
     question_preview: `合成の質問 ${n}`, comment_preview: n === 1 ? "合成のコメントです。".repeat(10) : null, has_comment: n === 1,
   });
   const summary = {

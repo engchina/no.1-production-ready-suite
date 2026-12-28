@@ -87,15 +87,6 @@ async function mockMainScreens(page: Page) {
     knowledge_bases: [],
     source_profile: null,
   }));
-  const conversations = Array.from({ length: 3 }, (_, index) => ({
-    id: `conv-${index + 1}`,
-    search_answer_profile_id: "bv-1",
-    title: `会話 ${index + 1}`,
-    status: "ACTIVE",
-    message_count: 2,
-    created_at: NOW,
-    updated_at: NOW,
-  }));
   await page.route("**/api/knowledge-bases**", (route) => route.fulfill({ json: listPage([]) }));
   await page.route("**/api/documents**", async (route) => {
     const url = new URL(route.request().url());
@@ -115,15 +106,6 @@ async function mockMainScreens(page: Page) {
     const url = new URL(route.request().url());
     if (route.request().method() === "GET" && url.pathname === "/api/search-answer-profiles") {
       await route.fulfill({ json: listPage([profile]) });
-      return;
-    }
-    await route.fulfill({ status: 404, json: { detail: "not found" } });
-  });
-  await page.route("**/api/chat/models", (route) => route.fulfill({ json: apiEnvelope([]) }));
-  await page.route("**/api/chat/conversations**", async (route) => {
-    const url = new URL(route.request().url());
-    if (route.request().method() === "GET" && url.pathname === "/api/chat/conversations") {
-      await route.fulfill({ json: listPage(conversations) });
       return;
     }
     await route.fulfill({ status: 404, json: { detail: "not found" } });
@@ -243,14 +225,10 @@ async function mockSettingsAndFeedback(page: Page) {
     source_surface: targetType === "answer" ? "chat" : "search",
     document_id: targetType === "citation" ? "doc-1" : null,
     chunk_id: targetType === "citation" ? "doc-1:0" : null,
-    message_id: targetType === "answer" ? "msg-1" : null,
     rating,
     reason: rating === "not_helpful" ? "incorrect" : null,
     comment: rating === "not_helpful" ? "規程が更新されています。" : null,
     created_at: NOW,
-    conversation_id: targetType === "answer" ? "conv-1" : null,
-    conversation_title: targetType === "answer" ? "経費申請" : null,
-    model: "oci.generativeai.command-r-plus",
     file_name: targetType === "citation" ? "経費規程.pdf" : null,
     question_preview: "最新の経費申請期限を教えて",
     comment_preview: rating === "not_helpful" ? "規程が更新されています。" : null,
@@ -405,7 +383,6 @@ const SCREENS: Screen[] = [
   { path: "/settings/system-tables" },
   { path: "/settings/audit-logs" },
   { path: "/settings/trace-recording" },
-  { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
   { path: "/settings/graph-credential" },
   { path: "/settings/services" },
@@ -420,7 +397,7 @@ const SCREENS: Screen[] = [
  * サイドナビの行に無い画面（#1873。アカウントの画面はサイドナビの下部のアカウントの欄から開く）。
  * SCREENS と同じく axe と通知の置き場所を確かめ、「ナビの全項目」の比較には含めない。
  */
-const NON_NAV_SCREENS: Screen[] = [{ path: "/previous-chat?search_answer_profile_id=bv-1" }, { path: "/account" }, { path: "/account?tab=password" }, { path: "/account?tab=answer-style" }];
+const NON_NAV_SCREENS: Screen[] = [{ path: "/account" }, { path: "/account?tab=password" }, { path: "/account?tab=answer-style" }];
 
 /** 淡い色の面（選んだ行・状態の表示）が出る状態。 */
 const STATES: (Screen & { name: string })[] = [
@@ -606,7 +583,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         type: "layout-paths",
         description: JSON.stringify([...SCREENS, ...NON_NAV_SCREENS].map(({ path }) => path)),
       });
-      await page.goto("/previous-chat?search_answer_profile_id=bv-1");
+      await page.goto("/search");
       const sidebar = await openSidebarNav(page);
       await expandSidebarSections(sidebar);
       const hrefs = await sidebar

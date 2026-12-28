@@ -19,7 +19,6 @@ from rag_engine.generation.answer_payload import _bbox_values, _int_value
 from rag_engine.models.llm import RerankTextRank
 from rag_engine.models.storage import StoredChunk
 from rag_engine.parsing.content_labels import content_labels
-from rag_engine.retrieval.attachment_evidence import is_attachment_evidence
 from rag_engine.retrieval.candidate_budget import record_id as retrieval_record_id
 from rag_engine.retrieval.context_builder import context_bundle_from_records
 from rag_engine.retrieval.query_identity import dedupe_queries
@@ -476,18 +475,14 @@ def _records_by_rerank_ranks(
     selected: list[AnswerRecord] = []
     seen: set[int] = set()
     min_score = max(0.0, float(getattr(settings, "rerank_min_relevance_score", 0.0) or 0.0))
-    # 資料の候補（添付を除く）が 1 件も下限に届かないときだけ、下限に比を掛けて 1 回だけ下げる（#5443。WeKnora の
+    # 資料の候補が 1 件も下限に届かないときだけ、下限に比を掛けて 1 回だけ下げる（#5443。WeKnora の
     # 下限の引き下げと同じ考え方）。下げた下限にも届かなければ根拠なし。
     ratio = max(0.0, float(getattr(settings, "rerank_min_relevance_fallback_ratio", 0.0) or 0.0))
     if (
         min_score > 0
         and 0 < ratio < 1
         and not any(
-            rank.relevance_score is not None
-            and rank.relevance_score >= min_score
-            and 0 <= rank.index < len(records)
-            and not is_attachment_evidence(records[rank.index])
-            for rank in ranks
+            rank.relevance_score is not None and rank.relevance_score >= min_score and 0 <= rank.index < len(records) for rank in ranks
         )
     ):
         min_score *= ratio
@@ -498,8 +493,7 @@ def _records_by_rerank_ranks(
         question_score = getattr(rank, "question_relevance_score", None)
         if question_score is None and not getattr(rank, "question_score_explicit", False):
             question_score = rank.relevance_score
-        attachment = is_attachment_evidence(records[index])
-        excluded = min_score > 0 and rank.relevance_score is not None and rank.relevance_score < min_score and not attachment
+        excluded = min_score > 0 and rank.relevance_score is not None and rank.relevance_score < min_score
         if decisions is not None:
             decisions.append(
                 {
@@ -509,16 +503,9 @@ def _records_by_rerank_ranks(
                     "question_score": question_score,
                     "adopted_score": rank.relevance_score,
                     "minimum": min_score,
-                    "status": "excluded"
-                    if excluded
-                    else "kept_unscored"
-                    if rank.relevance_score is None
-                    else "kept_attachment"
-                    if attachment and rank.relevance_score < min_score
-                    else "kept",
+                    "status": "excluded" if excluded else "kept_unscored" if rank.relevance_score is None else "kept",
                 }
             )
-        # 添付は前段で選んだ利用者の明示入力なので、資料候補の最低関連度では除外しない。
         if excluded:
             seen.add(index)
             continue
@@ -577,8 +564,6 @@ def _record_with_rerank_metadata(
         "min_relevance_score": min_relevance_score,
         "filtered": False,
     }
-    if is_attachment_evidence(record) and relevance_score is not None and relevance_score < min_relevance_score:
-        metadata["rerank"]["attachment_preserved_below_min_score"] = True
     return replace(record, metadata=metadata)
 
 

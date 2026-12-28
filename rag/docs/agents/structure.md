@@ -19,7 +19,7 @@ backend/                  FastAPI アプリ
     main.py               エントリ(CORS, ルーター, lifespan)
     config.py             設定(pydantic-settings)
     api/routes/           health / documents / document_categories / knowledge_bases /
-                          search / chat / chat_attachments / history / feedback /
+                          search / history / feedback /
                           search_answer_profiles / search_answer_profile_knowledge /
                           support_guides / wiki / wiki_search / wiki_graph /
                           evaluation / evaluation_testsets / settings / language_pack /

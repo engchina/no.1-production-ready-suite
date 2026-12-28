@@ -1,4 +1,4 @@
-"""利用者がチャットで選んだモデルを、そのジョブの生成に使う（#7234）。"""
+"""利用者が Agent のチャットで選んだモデルを、そのジョブの生成に使う（#7234）。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from fastapi import HTTPException
 from pr_system_settings.model import EnterpriseAiConfiguredModel
 from test_mcp import _call, _run, _structured, _token, _Users
 from test_nl2sql_job_runtime import _repository, _request, _wait_terminal, _worker
-from test_sql_chat import RecordingClient
-from test_sql_chat_job_execution import chat_turn, run
+from test_sql_job import RecordingClient, request, run
 
 from app.features.mcp import tools as mcp_tools
 from app.features.nl2sql import job_requirement
@@ -59,18 +58,18 @@ def _models(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_job_uses_the_selected_model_only_for_that_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_job_uses_the_selected_model_only_for_that_job(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     _models(monkeypatch)
     client = ModelRecordingClient()
     service = _worker(_repository(), client)
 
-    chosen = run(service, chat_turn().model_copy(update={"model_id": "chosen"}))
+    chosen = run(service, request().model_copy(update={"model_id": "chosen"}))
     assert chosen.status == JobStatus.DONE, chosen.error_message
     assert set(client.models) == {"chosen"}
 
     client.models.clear()
-    run(service, chat_turn(previous=chosen.job_id))
+    run(service, request())
     assert set(client.models) == {"default-model"}
 
 
@@ -80,9 +79,9 @@ def test_a_model_that_cannot_be_selected_is_rejected(
 ) -> None:
     _models(monkeypatch)
     monkeypatch.setattr("app.features.nl2sql.router._assert_profile_access", lambda *_a, **_k: None)
-    request: Any = SimpleNamespace(state=SimpleNamespace(principal=None))
+    http_request: Any = SimpleNamespace(state=SimpleNamespace(principal=None))
     with pytest.raises(HTTPException) as raised:
-        create_job(chat_turn().model_copy(update={"model_id": model_id}), request)
+        create_job(request().model_copy(update={"model_id": model_id}), http_request)
     assert raised.value.status_code == 422
 
 
@@ -103,11 +102,11 @@ def test_mcp_job_uses_the_selected_model_after_the_default_model_confirms(
     monkeypatch.setattr(job_requirement, "decide_requirement", confirm)
     client = ModelRecordingClient()
     service = _worker(_repository(), client)
-    request = _request().model_copy(
+    job_request = _request().model_copy(
         update={"requirement_step": JobRequirementStep(), "model_id": "chosen"}
     )
 
-    created = service.start_job(request, actor_user_uuid="user-1")
+    created = service.start_job(job_request, actor_user_uuid="user-1")
     job = _wait_terminal(service, created.job_id)
 
     assert job.status == JobStatus.DONE, job.error_message

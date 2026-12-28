@@ -3,7 +3,7 @@
  *
  * - 状態は共通の 7 つ（`@production-ready/ui` の `RunStatus`）に写す（run-history.md「状態の写し方」）。
  *   RAG は `success` → 完了、`blocked`（安全チェック）→ ブロック（文言は「安全チェックで停止」）、`error` → 失敗。
- * - 処理の経過は共通の span の表の snapshot（実行の trace の API）を、チャット・RAG 検索と同じ hook で木にする
+ * - 処理の経過は共通の span の表の snapshot（実行の trace の API）を、RAG 検索と同じ hook で木にする
  *   （#3226）。span の無い古い形式の記録は行を作らず、古い形式の案内を出す。
  */
 import {
@@ -26,13 +26,7 @@ import type {
   RunSurface,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { APP_ROUTES } from "@/lib/routes";
 import { searchPrefillHref } from "@/components/search/search-prefill";
-
-/** 実行の詳細の router の中の path（`navigate` / `Link` の `to`。base は router が補う）。 */
-export function runDetailPath(runId: string): string {
-  return `${APP_ROUTES.history}/${encodeURIComponent(runId)}`;
-}
 
 export interface BadgeView {
   variant: StatusVariant;
@@ -89,32 +83,6 @@ export function runProfileLabel(run: Pick<RunSummary, "search_answer_profile_id"
 export function runExecutorLabel(run: Pick<RunSummary, "executor_display_name">): string {
   return run.executor_display_name?.trim() || t("history.user.missing");
 }
-
-/** 会話の持ち主の表示名。会話の無い実行は null（詳細に出さない）。 */
-export function runConversationOwnerLabel(run: { conversation_owner_display_name: string | null }): string | null {
-  if (run.conversation_owner_display_name == null) return null;
-  return run.conversation_owner_display_name.trim() || t("history.user.missing");
-}
-
-/**
- * 詳細の「会話の持ち主」（実行者と違うときだけ。#1954）。会話の無い実行と、自分が実行した自分の会話は null。
- * 見ている利用者から見て、実行者と持ち主のどちらか一方だけが自分なら別の人。どちらも自分でなければ名前で比べる。
- */
-export function runConversationOwner(
-  run: Pick<RunDetail, "conversation_owner_display_name" | "owned_by_me" | "executed_by_me" | "executor_display_name">
-): { name: string; isSelf: boolean } | null {
-  const name = runConversationOwnerLabel(run);
-  if (name == null) return null;
-  const ownedByMe = run.owned_by_me === true;
-  if (ownedByMe && run.executed_by_me) return null;
-  if (!ownedByMe && !run.executed_by_me && name === runExecutorLabel(run)) return null;
-  return { name, isSelf: ownedByMe };
-}
-
-/**
- * 開始日時（ISO 8601）。記録の時刻（`created_at`）は実行が終わったときなので、所要時間を引いて開始にする。
- * 所要時間の記録が無ければ記録の時刻のまま。
- */
 /**
  * 実行の詳細の「RAG 検索で開く」の URL（#3309。run-history.md「詳細」）。RAG 検索の実行を、質問・検索・回答
  * プロファイル・回答の生成の有無・記録の絞り込み条件を入れて RAG 検索の画面に開く（検索はしない）。
@@ -137,6 +105,10 @@ export function runSearchHref(
   });
 }
 
+/**
+ * 開始日時（ISO 8601）。記録の時刻（`created_at`）は実行が終わったときなので、所要時間を引いて開始にする。
+ * 所要時間の記録が無ければ記録の時刻のまま。
+ */
 export function runStartedAt(run: Pick<RunSummary, "created_at" | "elapsed_ms">): string {
   const finished = operationTimestampMs(run.created_at);
   if (run.elapsed_ms == null || !Number.isFinite(run.elapsed_ms) || finished === null) return run.created_at;
@@ -152,7 +124,7 @@ export interface RunTimelineView {
 }
 
 /**
- * 処理の経過の行（実行の trace の API の snapshot。チャット・RAG 検索の処理の経過と同じ hook で作った段。#3226）。
+ * 処理の経過の行（実行の trace の API の snapshot。RAG 検索の処理の経過と同じ hook で作った段。#3226）。
  * 古い形式の記録（span の無い記録）は行にせず、古い形式として返す（段の再構成はしない）。
  */
 export function runTimeline(snapshot: {

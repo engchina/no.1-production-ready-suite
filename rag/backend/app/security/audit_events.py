@@ -15,7 +15,6 @@ from pr_system_settings.audit_log.events import (
     operation,
 )
 
-_CHAT = "チャット"
 _SEARCH = "RAG 検索"
 _WIKI = "Wiki 検索"
 _GRAPH = "Graph 検索"
@@ -45,30 +44,6 @@ _GUIDE = f"{_GUIDES}/{{guide_id}}"
 
 _PRODUCT_EVENTS: AuditEvents = {
     # ---- AI 活用 ----
-    ("POST", "/chat-attachments"): operation(_CHAT, "ファイルを添付"),
-    ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
-    # 会話の行を用意するだけ（質問の送信のときに自動で作る）。
-    ("POST", "/chat/conversations"): NOT_RECORDED,
-    ("POST", "/chat/conversations/search"): NOT_RECORDED,
-    ("PATCH", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話の名前を変更"),
-    ("DELETE", "/chat/conversations/{conversation_id}"): operation(_CHAT, "会話を削除"),
-    # 会話の名前・本文は残さない（#7302）。
-    ("GET", "/chat/conversations/{conversation_id}/export"): operation(_CHAT, "会話をダウンロード"),
-    (
-        "GET",
-        "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export",
-    ): operation(_CHAT, "回答をダウンロード"),
-    ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): operation(
-        _CHAT, "外した資料を戻す"
-    ),
-    # 表示する分岐を選ぶだけ（質問・回答は変えない）。
-    ("POST", "/chat/conversations/{conversation_id}/branch"): NOT_RECORDED,
-    ("POST", "/chat/conversations/{conversation_id}/messages/stream"): operation(
-        _CHAT, "質問を送信"
-    ),
-    ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): operation(
-        _CHAT, "回答の作成を停止"
-    ),
     ("POST", "/search"): operation(_SEARCH, "検索を実行"),
     ("POST", "/search/stream"): operation(_SEARCH, "検索を実行"),
     # 個人用の資料（ファイル名は残さない。#7274）。
@@ -77,11 +52,10 @@ _PRODUCT_EVENTS: AuditEvents = {
         _PERSONAL, "資料をもう一度取り込む"
     ),
     ("DELETE", "/personal-documents/{document_id}"): operation(_PERSONAL, "資料を削除"),
-    ("POST", "/feedback"): operation(_CHAT, "回答を評価"),
+    ("POST", "/feedback"): operation(_SEARCH, "回答を評価"),
     # 本人の回答の書き方（内容は残さない。#7304）。
     ("PUT", "/account/answer-style/enabled"): operation(_ACCOUNT, "回答の書き方を使うかを変更"),
     ("PUT", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を保存"),
-    ("POST", "/account/answer-style/auto"): operation(_ACCOUNT, "回答の書き方を自動に戻す"),
     ("DELETE", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を消す"),
     ("POST", "/wiki-search/profiles/{scope_id}/search/stream"): operation(_WIKI, "検索を実行"),
     # ページ送りと、図に出す隣・関係の読み出し。
@@ -172,8 +146,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", f"{_PROFILE}/approved-faq/import"): operation(_PROFILES, "登録済み Q&A を取り込み"),
     ("POST", f"{_PROFILE}/approved-faq/import/preview"): NOT_RECORDED,
     ("PUT", f"{_PROFILE}/approved-faq/settings"): operation(_PROFILES, "登録済み Q&A の設定を保存"),
-    ("POST", f"{_PROFILE}/approved-faq/suggest"): NOT_RECORDED,
-    ("POST", f"{_PROFILE}/clarifications/suggest"): NOT_RECORDED,
     ("POST", f"{_PROFILE}/runtime-knowledge/edit"): operation(_PROFILES, "用語・同義語を変更"),
     ("POST", _GUIDES): operation(_PROFILES, "業務ガイドを登録"),
     ("PUT", _GUIDE): operation(_PROFILES, "業務ガイドを更新"),

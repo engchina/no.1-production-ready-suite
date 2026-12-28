@@ -5,7 +5,7 @@
 // SQL Developer などのワークシートと同じ）。「すべて実行」は上から順に実行し、最初のエラーで止める。
 //
 // 処理の経過は backend が生成のときに共通の span の表に書いた span の木（#3226 の案 A）を、ターンの処理の経過の
-// API で読み、NL2SQL のチャットと同じ工程の定義（`CHAT_PROGRESS_STEP_DEFINITIONS`）と共通の `ChatProgress` で出す
+// API で読み、SQL 生成と同じ工程の定義（`CHAT_PROGRESS_STEP_DEFINITIONS`）と共通の `ChatProgress` で出す
 // （生成 → SQL の確認（サーバーの分類））。実行は経過に足さない（文の区画に出す）。
 import {
   chatProgressHasSpans,
@@ -139,7 +139,7 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-/** 段階の名前はチャットと同じ定義から作る（文言を 2 つの画面で分けない）。 */
+/** 段階の名前は SQL 生成と同じ定義から作る。 */
 function stepLabel(stage: "generate_sql" | "safety_check", status: ChatProgressStepStatus) {
   return CHAT_PROGRESS_STEP_DEFINITIONS[stage]?.label(status, {}) ?? stage;
 }

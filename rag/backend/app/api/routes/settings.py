@@ -15,7 +15,6 @@ from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.errors import ROUTE_FORBIDDEN_CODE, SecurityApiError
-from pr_system_settings.chat_attachments import build_chat_attachment_settings_router
 from pr_system_settings.database import build_database_router
 from pr_system_settings.guardrails import build_guardrail_router
 from pr_system_settings.model import build_model_router
@@ -268,14 +267,6 @@ router.include_router(
 )
 # 信頼する CA 証明書（3 製品で 1 つの保存。system_admin だけ。#6469）。
 router.include_router(build_trusted_ca_router(current_principal=current_principal))
-# チャットの添付を使うか（運用設定 › チャットの添付。設定は製品ごと。既定は無効。#2517）。
-router.include_router(
-    build_chat_attachment_settings_router(
-        load=lambda: get_security_service().chat_attachment_settings.load(),
-        save=lambda record: get_security_service().chat_attachment_settings.save(record),
-        get_settings=lambda: get_settings(),
-    )
-)
 ENV_FILE_MODE = 0o600
 ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 OCI_CONFIG_KEYS: tuple[OciConfigField, ...] = (
@@ -690,8 +681,6 @@ async def update_answer_record_settings(
         try:
             oracle = OracleClient()
             await oracle.purge_answer_records(payload.retention_days)
-            # 利用者が削除した会話の記録も同じ日数で消す（D-7300）。
-            await oracle.purge_deleted_conversations(payload.retention_days)
             # 実行履歴（#1890）も回答の記録と同じ保持日数で消す。
             await RunHistoryStore(oracle).purge_runs(payload.retention_days)
         except Exception as exc:  # 次の回答保存時にも削除するため、設定保存は止めない。

@@ -1,4 +1,4 @@
-"""ジョブの処理の経過（チャット・SQL 生成・実行履歴の `ChatProgress`。#1359・#3226 の案 A）。
+"""ジョブの処理の経過（SQL 生成・MCP・実行履歴の `ChatProgress`。#1359・#3226 の案 A）。
 
 - 処理の経過は実行の trace（span の木）の投影: 実行の全体（root）の下に、開始待ち（`queue`）と
   5 段階の span が並ぶ。段の span は表示用のデータの `kind` に段階の id、補足の値（生成方法・
@@ -71,13 +71,9 @@ def jobs(monkeypatch: pytest.MonkeyPatch, trace_table: TraceTable) -> Fixture:  
     return _worker(repository), repository
 
 
-def chat_turn(**update: Any) -> JobCreateRequest:
-    return _request().model_copy(update={"chat": True, **update})
-
-
 def start(service: Nl2SqlService, req: JobCreateRequest | None = None) -> str:
     created = service.start_job(
-        req or chat_turn(), actor_user_uuid="user-1", actor_is_system_admin=True
+        req or _request(), actor_user_uuid="user-1", actor_is_system_admin=True
     )
     return created.job_id
 
@@ -95,7 +91,7 @@ def events_of(service: Nl2SqlService, table: TraceTable, job_id: str) -> list[Ch
     table.flush()
     data = service.get_job_trace(job_id, actor_user_uuid="user-1")
     assert data is not None
-    return data.trace.events
+    return data.events
 
 
 def stages(events: list[ChatProgressEvent]) -> dict[str, ChatProgressStepState]:
@@ -129,7 +125,7 @@ def test_created_job_has_no_trace_until_the_worker_starts(
     """worker が受け取るまでは span が無い（画面は開始待ちの仮の表示を出す。#3226）。"""
 
     service, repository = jobs
-    created = service.start_job(chat_turn(), actor_user_uuid="user-1", actor_is_system_admin=True)
+    created = service.start_job(_request(), actor_user_uuid="user-1", actor_is_system_admin=True)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert job is not None and job.status == JobStatus.PENDING and job.trace_id == ""
     document = repository.get_document("jobs", created.job_id)
@@ -139,7 +135,7 @@ def test_created_job_has_no_trace_until_the_worker_starts(
     assert trace_table.db.rows == {}
 
 
-def test_done_chat_turn_writes_the_span_tree_to_the_table(
+def test_done_job_writes_the_span_tree_to_the_table(
     jobs: Fixture,
     trace_table: TraceTable,  # noqa: F811
 ) -> None:
@@ -180,8 +176,7 @@ def test_done_chat_turn_writes_the_span_tree_to_the_table(
     # 補足の値: 生成方法・参照した表・取得した行数（名前と文言は画面が付ける）。
     assert params(events, "generate_sql") == {"engine": "enterprise_ai_direct"}
     assert params(events, "safety_check") == {"tables": "APP.ORDERS", "table_count": 1}
-    assert job.last_execution is not None
-    assert params(events, "execute_sql") == {"rows": job.last_execution.row_count}
+    assert params(events, "execute_sql") == {"rows": job.result.results.total}
     # 段を開いて見る詳細（#2294）はジョブの記録から足す。
     found = stages(events)
     generate = found["generate_sql"].details
@@ -200,7 +195,7 @@ def test_done_chat_turn_writes_the_span_tree_to_the_table(
     assert isinstance(events[-1], ChatProgressTerminalEvent)
     admin = service.get_job_trace(job.job_id, actor_user_uuid="user-1", actor_can_manage=True)
     assert admin is not None
-    recorded = stages(admin.trace.events)
+    recorded = stages(admin.events)
     for name in [
         "prepare_context",
         "generate_sql",
@@ -231,7 +226,7 @@ def test_done_chat_turn_writes_the_span_tree_to_the_table(
     observer = _worker(repository)
     seen = observer.get_job_trace(job.job_id, actor_user_uuid="user-1")
     assert seen is not None
-    assert [e.model_dump(exclude={"emitted_at"}) for e in seen.trace.events] == [
+    assert [e.model_dump(exclude={"emitted_at"}) for e in seen.events] == [
         e.model_dump(exclude={"emitted_at"}) for e in events
     ]
 
@@ -252,7 +247,7 @@ def test_inner_spans_reach_the_table_before_the_job_is_saved(
         trace_table.flush()
         progress = service.get_job_trace(job_id, actor_user_uuid="user-1")
         assert progress is not None
-        seen["states"] = states(progress.trace.events)
+        seen["states"] = states(progress.events)
         return generate(*args, **kwargs)
 
     monkeypatch.setattr(service, "_generate_selected_engine", observe)
@@ -262,26 +257,6 @@ def test_inner_spans_reach_the_table_before_the_job_is_saved(
         "prepare_context:done",
         "generate_sql:running",
     ]
-
-
-def test_generation_only_turn_skips_execution(
-    jobs: Fixture,
-    trace_table: TraceTable,  # noqa: F811
-) -> None:
-    service, _ = jobs
-    job = run(service, start(service, chat_turn(generation_only=True)))
-    assert job.status == JobStatus.DONE
-    events = events_of(service, trace_table, job.job_id)
-    assert states(events) == [
-        "queue:done",
-        "prepare_context:done",
-        "generate_sql:done",
-        "safety_check:done",
-        "execute_sql:skipped",
-        "format_results:done",
-    ]
-    execute = stages(events)["execute_sql"]
-    assert execute.started_at is not None and execute.started_at == execute.finished_at
 
 
 def test_blocked_sql_fails_safety_check_and_ends_failed(
@@ -412,7 +387,7 @@ def test_finished_job_without_trace_id_reads_as_legacy(jobs: Fixture) -> None:
     repository.put_document("jobs", job_id, document, status="done")
     progress = Nl2SqlService.get_job_trace(_worker(repository), job_id, actor_user_uuid="user-1")
     assert progress is not None
-    events = progress.trace.events
+    events = progress.events
     assert len(events) == 1 and isinstance(events[0], ChatProgressTerminalEvent)
 
 
@@ -439,7 +414,7 @@ def test_dropped_spans_are_saved_with_the_job(
         assert history["trace_dropped_spans"] == job.trace_dropped_spans
         store.writer.flush()
         progress = service.get_job_trace(job.job_id, actor_user_uuid="user-1")
-        assert progress is not None and progress.trace.dropped_spans == job.trace_dropped_spans
+        assert progress is not None and progress.dropped_spans == job.trace_dropped_spans
     finally:
         reset_trace_span_store()
 
@@ -515,10 +490,6 @@ def test_trace_route_checks_access_like_get_job(
     response = client.get(f"/api/nl2sql/jobs/{job.job_id}/trace")
     assert response.status_code == 200 and response.json()["data"]["events"]
     assert "viewer" not in trace_table.db.selects[-1]
-    viewer.user_uuid, viewer.roles = "user-1", ["GENERAL"]
-    # 業務プロファイルの利用権限が外れた。
-    viewer.profiles = set()
-    assert client.get(f"/api/nl2sql/jobs/{job.job_id}/trace").status_code == 403
 
 
 def test_trace_route_reports_a_read_failure(
@@ -534,17 +505,14 @@ def test_trace_route_reports_a_read_failure(
     assert response.status_code == 503
 
 
-@pytest.mark.parametrize("generation_only", [False, True], ids=["execute", "generation-only"])
 def test_history_trace_reads_the_same_spans_as_the_job(
     jobs: Fixture,
     trace_table: TraceTable,  # noqa: F811
     api: tuple[TestClient, _Viewer],
-    generation_only: bool,
 ) -> None:
     service, repository = jobs
     client, viewer = api
-    request = _request().model_copy(update={"chat": False, "generation_only": generation_only})
-    job = run(service, start(service, request))
+    job = run(service, start(service))
     [history] = repository.list_documents("history", limit=100)
     job_events = events_of(service, trace_table, job.job_id)
     body = client.get(f"/api/nl2sql/history/{history['id']}/trace").json()["data"]
@@ -552,8 +520,6 @@ def test_history_trace_reads_the_same_spans_as_the_job(
     assert [item.get("step_id") for item in body["events"]] == [
         getattr(event, "step_id", None) for event in job_events
     ]
-    execute = stages(job_events)["execute_sql"]
-    assert execute.status == ("skipped" if generation_only else "done")
     # 一覧・詳細の応答には工程の詳細を入れない（処理の経過の API だけが返す）。
     detail = client.get(f"/api/nl2sql/history/{history['id']}").json()["data"]
     assert detail["span_details"] == {} and detail["trace_id"] == job.trace_id
@@ -569,7 +535,7 @@ def enable_trace_content_for_existing_detail_tests() -> Any:
         yield
 
 
-@pytest.mark.parametrize("mode", ["chat", "job", "generation_only", "blocked", "error"])
+@pytest.mark.parametrize("mode", ["job", "blocked", "error"])
 def test_execution_metadata_never_persists_result_rows(
     jobs: Fixture,
     trace_table: TraceTable,  # noqa: F811
@@ -601,13 +567,12 @@ def test_execution_metadata_never_persists_result_rows(
         )
 
     monkeypatch.setattr(service, "execute_sql", execute)
-    request = _request() if mode == "job" else chat_turn(generation_only=mode == "generation_only")
-    job = run(service, start(service, request))
+    job = run(service, start(service))
     assert job.result is not None
     trace_table.flush()
     seen = service.get_job_trace(job.job_id, actor_user_uuid="user-1", actor_can_manage=True)
     assert seen is not None
-    found = stages(seen.trace.events)
+    found = stages(seen.events)
     values = {}
     for name in ("execute_sql", "format_results"):
         detail = found[name].details
@@ -629,12 +594,10 @@ def test_execution_metadata_never_persists_result_rows(
     assert format_output["executable_sql"] == job.result.executable_sql
     history = repository.get_document("history", job.result.history_id)
     assert history is not None
-    if mode in {"generation_only", "blocked"}:
+    if mode == "blocked":
         assert not calls
         assert execute_input["execution_requested"] is False
-        assert execute_input["skip_reason"] == (
-            "generation_only" if mode == "generation_only" else "unsafe_sql"
-        )
+        assert execute_input["skip_reason"] == "unsafe_sql"
         assert execute_output["status"] == "skipped"
         assert execute_output["result_metadata"] is format_output["result_metadata"] is None
         assert execute_output["result_reference"] is None
@@ -649,20 +612,11 @@ def test_execution_metadata_never_persists_result_rows(
             == format_input["result_metadata"]
             == format_output["result_metadata"]
         )
-        assert execute_output["result_reference"] == {
-            "kind": "jobs" if mode == "job" else "chat_results",
-            "id": job.job_id,
-        }
+        assert execute_output["result_reference"] == {"kind": "jobs", "id": job.job_id}
     document = repository.get_document("jobs", job.job_id)
     assert document is not None
     assert marker not in json.dumps(document["span_details"])
     assert marker not in json.dumps(history["span_details"])
-    if mode == "chat":
-        received = service.take_chat_execution_result(job.job_id, actor_user_uuid="user-1")
-        assert marker in str(received.results.rows)
-        assert repository.get_document("chat_results", job.job_id) is None
-        with pytest.raises(LookupError):
-            service.take_chat_execution_result(job.job_id, actor_user_uuid="user-1")
 
 
 def test_body_off_preserves_business_result_and_progress_metadata(
@@ -705,18 +659,11 @@ def test_failed_generation_keeps_actual_input_without_inventing_output(
     service, _ = jobs
     job_id = start(service)
     questions: list[str] = []
-    original = service._chat_generation_question
-
-    def question(*args: Any, **kwargs: Any) -> str:
-        result = original(*args, **kwargs)
-        questions.append(result)
-        return result
 
     def fail(**kwargs: Any) -> Any:
-        assert kwargs["question"] == questions[-1]
+        questions.append(kwargs["question"])
         raise RuntimeError("synthetic")
 
-    monkeypatch.setattr(service, "_chat_generation_question", question)
     monkeypatch.setattr(service, "_generate_selected_engine", fail)
     job = run(service, job_id)
     assert job.status == JobStatus.ERROR
@@ -724,7 +671,7 @@ def test_failed_generation_keeps_actual_input_without_inventing_output(
     trace_table.flush()
     trace = service.get_job_trace(job.job_id, actor_user_uuid="user-1", actor_can_manage=True)
     assert trace is not None
-    generation = stages(trace.trace.events)["generate_sql"]
+    generation = stages(trace.events)["generate_sql"]
     assert generation.status == "failed"
     assert generation.details and generation.details.call
     call = generation.details.call

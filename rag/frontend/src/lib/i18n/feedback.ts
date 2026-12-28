@@ -67,7 +67,6 @@ export const feedbackJa = {
   "feedback.list.empty": "フィードバックがありません",
   "feedback.list.emptyHint": "期間や絞り込み条件を変更するか、検索・チャットで回答を評価してください。",
   "feedback.list.unknownSearchAnswerProfile": "検索・回答プロファイル不明（旧データ）",
-  "feedback.list.openConversation": "会話を開く",
   // Agent のチャットの回答への評価（#7352）。
   "feedback.agentAnswer.as_is": "Agent のチャットから",
   "feedback.agentAnswer.rewritten": "Agent のチャットから（書き直した回答）",
@@ -76,7 +75,6 @@ export const feedbackJa = {
   "feedback.list.selectNamed": "{name} の詳細を表示",
   "feedback.list.hasComment": "コメントあり",
   "feedback.list.legacyPreview": "本文未保存（旧データ）",
-  "feedback.list.model": "モデル",
   "feedback.list.trace": "Trace ID",
   "feedback.table.question": "質問",
   "feedback.table.date": "日時",

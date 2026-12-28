@@ -39,7 +39,7 @@ interface GuidedClarificationPanelProps {
     sessionId: string
   ) => boolean;
   /**
-   * 「確認せずに SQL を生成」（チャットと同じ操作。確認を終える唯一の操作。#1715 / #2311）。パネルを閉じ、
+   * 「確認せずに SQL を生成」（確認を終える唯一の操作。#1715 / #2311）。パネルを閉じ、
    * 入力した質問のまま SQL を生成する。
    */
   onSkip: () => void;
@@ -52,8 +52,7 @@ interface GuidedClarificationPanelProps {
 
 /**
  * SQL 生成の画面の回答前の確認（#1439）。業務プロファイルの推薦・確定の後に session を作り、1 問ずつの回答・直し・
- * 要件のまとめ・確認のカードを出す。チャットも同じ hook と同じ部品（`RequirementClarificationView`）・同じ文言を
- * 使う（#1715 / #1761）。この画面だけの違いは入口（「回答前の確認」のボタン・業務プロファイルの推薦と確定）だけ。
+ * 要件のまとめ・確認のカードを出す（#1715 / #1761）。
  * 「この内容で SQL を生成して実行」で、確定した要件で SQL を生成して実行する（質問の欄は書き換えない。#1727）。
  */
 export function GuidedClarificationPanel({
@@ -67,7 +66,7 @@ export function GuidedClarificationPanel({
 }: GuidedClarificationPanelProps) {
   const controller = useRequirementSession();
   const { session, busyAction, setError } = controller;
-  // 要件の検査（業務プロファイルの推薦・確定・session の作成）の状態と失敗はチャットと同じ hook（#1715）。
+  // 要件の検査（業務プロファイルの推薦・確定・session の作成）の状態と失敗（#1715）。
   const requirementCheck = useRequirementCheck(true);
   const { run: runCheck } = requirementCheck;
   const { proceed } = useRequirementProceed(controller);
@@ -123,7 +122,7 @@ export function GuidedClarificationPanel({
     sessionRef.current = created;
     setRecommendation(null);
     setError("");
-    // 確認の質問の件数にかかわらず、確認のカードを出して利用者の確定を待つ（チャットと同じ。#1761）。
+    // 確認の質問の件数にかかわらず、確認のカードを出して利用者の確定を待つ（#1761）。
     proceed(created, applyToGeneration);
   };
 
@@ -211,7 +210,7 @@ export function GuidedClarificationPanel({
   };
 
   /**
-   * 確定した要件で SQL を生成して実行する（チャットと同じ。#1761）。質問の欄は利用者の入力のまま（#1727）。
+   * 確定した要件で SQL を生成して実行する（#1761）。質問の欄は利用者の入力のまま（#1727）。
    * session を作った利用者の質問（サーバーが生成のときに `original_question` と照らし合わせる文）を渡す。
    */
   function applyToGeneration(applied: QuerySession) {

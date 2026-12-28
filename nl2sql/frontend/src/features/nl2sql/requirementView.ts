@@ -1,5 +1,5 @@
-// 「SQL の要件（AI の理解）」の見せ方の決まりごと（#1718）。SQL 生成の画面とチャットの回答前の確認が同じ
-// 部品（components/RequirementClarification.tsx）で使う。値のある部分だけを 1 行ずつの一覧にし、値の無い
+// 「SQL の要件（AI の理解）」の見せ方の決まりごと（#1718）。SQL 生成の画面の回答前の確認
+// （components/RequirementClarification.tsx）が使う。値のある部分だけを 1 行ずつの一覧にし、値の無い
 // 部分は「指定なし」の 1 行にまとめる。状態は 確定 / AI の推測 / 要確認 の 3 つだけにする。
 import { t, type I18nKey } from "../../lib/i18n";
 

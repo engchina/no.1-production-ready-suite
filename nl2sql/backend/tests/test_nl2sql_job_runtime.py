@@ -829,7 +829,7 @@ def test_enterprise_ai_temporary_failure_keeps_retry_guidance(
     )
 
 
-def test_worker_trace_survives_snapshot_and_does_not_invent_execution(
+def test_worker_trace_survives_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """worker の span は共通の span の表に入り、画面の要求の trace を親にしない（#3226 の案 A）。"""
@@ -854,7 +854,7 @@ def test_worker_trace_survives_snapshot_and_does_not_invent_execution(
         with observed_span("http.request", kind="server") as http:
             request_trace_id = f"{http.span.get_span_context().trace_id:032x}"
             created = owner.start_job(
-                _request().model_copy(update={"generation_only": True}),
+                _request(),
                 actor_user_uuid="user-1",
                 actor_is_system_admin=True,
             )
@@ -866,9 +866,6 @@ def test_worker_trace_survives_snapshot_and_does_not_invent_execution(
         rows = db.spans(trace_id=job.trace_id)
         names = [row["name"] for row in rows]
         assert "nl2sql.generate_sql" in names
-        # 実行しない SQL の実行の段は、未実行（所要時間 0）の span で残す（#3226）。
-        [execute] = [row for row in rows if row["name"] == "nl2sql.execute_sql"]
-        assert execute["status"] == "skipped" and execute["started_at"] == execute["finished_at"]
         # 画面の要求（ブラウザの traceparent）は親にせず、新しい trace にする（span link だけ）。
         [root] = [row for row in rows if row["is_root"]]
         assert root["parent_span_id"] is None and job.trace_id != request_trace_id

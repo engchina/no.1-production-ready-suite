@@ -19,7 +19,7 @@ import {
 import { CHAT_PROGRESS_DEFINITIONS } from "./chat-progress";
 import { t } from "./i18n";
 
-// 回答の処理の経過（#2096 / #3226）: チャット・RAG 検索・実行の詳細は、回答の trace の span のイベントから同じ行を作る。
+// 回答の処理の経過（#2096 / #3226）: RAG 検索・実行の詳細は、回答の trace の span のイベントから同じ行を作る。
 
 const T0 = Date.parse("2026-10-16T00:00:00.000Z");
 const TRACE_ID = "a".repeat(32);

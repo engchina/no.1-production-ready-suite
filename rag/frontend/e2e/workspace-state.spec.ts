@@ -5,7 +5,6 @@ import {
   expandSidebarSections,
   mockDatabaseReady,
   mockLocalAuth,
-  openChatHistory,
   openSidebarNav,
   selectSearchAnswerProfile,
 } from "./_helpers";
@@ -175,9 +174,6 @@ test.describe("作業状態の保持", () => {
     page,
   }) => {
     await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(pageEnvelope([searchAnswerProfile])));
-    await page.route("**/api/chat/**", (route) => route.fulfill(pageEnvelope([])));
-    // 回答するモデルの一覧は配列で返す（ページの形で返すとチャットの描画が落ちる）。
-    await page.route("**/api/chat/models", (route) => route.fulfill(envelope([])));
     let searchRequests = 0;
     await page.route("**/api/search/answers**", (route) =>
     route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
@@ -217,65 +213,6 @@ test.describe("作業状態の保持", () => {
     await page.reload();
     await expectRestored();
     expect(searchRequests).toBe(0);
-  });
-
-  test("チャットの検索・回答プロファイル・入力中の下書きはページ往復と再読込で残る", async ({ page }) => {
-    await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(pageEnvelope([searchAnswerProfile])));
-    await page.route("**/api/chat/models", (route) => route.fulfill(envelope([])));
-    await page.route("**/api/chat/conversations**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/api/chat/conversations") {
-        await route.fulfill(
-          pageEnvelope([
-            {
-              id: "conv-1",
-              search_answer_profile_id: "bv-1",
-              title: "経費の相談",
-              status: "ACTIVE",
-              message_count: 0,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-            },
-          ])
-        );
-        return;
-      }
-      await route.fulfill(
-        envelope({
-          id: "conv-1",
-          search_answer_profile_id: "bv-1",
-          title: "経費の相談",
-          status: "ACTIVE",
-          message_count: 0,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-          messages: [],
-        })
-      );
-    });
-    await page.route("**/api/search/answers**", (route) =>
-    route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
-  );
-
-    await page.goto("/previous-chat");
-    await selectSearchAnswerProfile(page, "経理ビュー");
-    const history = await openChatHistory(page);
-    await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "経費の相談" }).click();
-    const composer = page.locator("#chat-composer");
-    await composer.fill("出張の日当は？");
-
-    const expectRestored = async () => {
-      await expect(page.getByRole("button", { name: /検索・回答プロファイル/ })).toContainText("経理ビュー");
-      await expect(page.locator("#chat-composer")).toHaveValue("出張の日当は？");
-    };
-
-    await openFromSidebar(page, "RAG 検索");
-    await expect(page).toHaveURL(/\/search$/);
-    await page.goBack();
-    await expectRestored();
-
-    await page.reload();
-    await expectRestored();
   });
 
   test("文書インデックスの絞り込み・検索はページ往復と再読込で残り、一括選択は解除される", async ({

@@ -304,7 +304,7 @@ CREATE TABLE rag_run_history (
     stages_json               JSON,
     citations_json            JSON,
     created_at                TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'chat', 'wiki', 'graph')),
+    CONSTRAINT rag_run_history_surface_ck CHECK (surface IN ('search', 'wiki', 'graph')),
     CONSTRAINT rag_run_history_status_ck CHECK (status IN ('success', 'blocked', 'error')),
     CONSTRAINT rag_run_history_verification_ck
         CHECK (verification IS NULL OR verification IN ('verified', 'partial', 'unverified'))
@@ -315,9 +315,6 @@ CREATE INDEX rag_run_history_created_idx
 
 CREATE INDEX rag_run_history_owner_idx
     ON rag_run_history (user_id_hash, created_at DESC);
-
-CREATE INDEX rag_run_history_conversation_idx
-    ON rag_run_history (conversation_id);
 
 -- section: document_categories
 CREATE TABLE rag_document_categories (
@@ -431,81 +428,6 @@ CREATE TABLE rag_document_section_revisions (
     CONSTRAINT rag_doc_sec_rev_kind_ck
         CHECK (revision_kind IN ('EXTRACTED', 'EDITED', 'RESTORED', 'RESET'))
 );
-
--- section: conversations
-CREATE TABLE rag_conversations (
-    conversation_id    VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    search_answer_profile_id   VARCHAR2(64) NOT NULL,
-    tenant_id_hash     CHAR(64),
-    user_id_hash       CHAR(64),
-    title              VARCHAR2(400),
-    status             VARCHAR2(16) DEFAULT 'ACTIVE' NOT NULL,
-    message_count      NUMBER(10) DEFAULT 0 NOT NULL,
-    excluded_documents_json CLOB,
-    active_message_id  VARCHAR2(64),
-    deleted_at         TIMESTAMP WITH TIME ZONE,
-    created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    updated_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_conversations_status_ck
-        CHECK (status IN ('ACTIVE', 'ARCHIVED')),
-    CONSTRAINT rag_conversations_search_answer_profile_fk
-        FOREIGN KEY (search_answer_profile_id)
-        REFERENCES rag_search_answer_profiles (search_answer_profile_id)
-        ON DELETE CASCADE
-);
-
-CREATE INDEX rag_conversations_tenant_profile_updated_idx
-    ON rag_conversations (tenant_id_hash, search_answer_profile_id, updated_at DESC);
-
-CREATE INDEX rag_conversations_search_answer_profile_idx
-    ON rag_conversations (search_answer_profile_id);
-
--- section: messages
-CREATE TABLE rag_messages (
-    message_id           VARCHAR2(64) DEFAULT RAWTOHEX(SYS_GUID()) PRIMARY KEY,
-    conversation_id      VARCHAR2(64) NOT NULL,
-    reply_to_message_id  VARCHAR2(64),
-    tenant_id_hash       CHAR(64),
-    user_id_hash         CHAR(64),
-    role                 VARCHAR2(16) NOT NULL,
-    model                VARCHAR2(160),
-    content              CLOB,
-    citations_json       JSON,
-    guardrail_warnings   JSON,
-    trace_id             VARCHAR2(64),
-    status               VARCHAR2(16) DEFAULT 'COMPLETE' NOT NULL,
-    elapsed_ms           NUMBER(12, 3),
-    progress_json        JSON,
-    lease_owner          VARCHAR2(128),
-    heartbeat_at         TIMESTAMP WITH TIME ZONE,
-    clarification_json   CLOB,
-    answer_notice        CLOB,
-    attachments_json     CLOB,
-    file_scope_json      CLOB,
-    parent_message_id    VARCHAR2(64),
-    excluded_documents_json CLOB,
-    created_at           TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    CONSTRAINT rag_messages_role_ck
-        CHECK (role IN ('USER', 'ASSISTANT', 'SYSTEM')),
-    CONSTRAINT rag_messages_status_ck
-        CHECK (status IN ('STREAMING', 'COMPLETE', 'ERROR', 'CANCELLED')),
-    CONSTRAINT rag_messages_conversation_fk
-        FOREIGN KEY (conversation_id)
-        REFERENCES rag_conversations (conversation_id)
-        ON DELETE CASCADE
-);
-
-CREATE INDEX rag_messages_conversation_created_idx
-    ON rag_messages (conversation_id, created_at);
-
-CREATE INDEX rag_messages_tenant_created_idx
-    ON rag_messages (tenant_id_hash, created_at DESC);
-
-CREATE INDEX rag_messages_trace_idx
-    ON rag_messages (trace_id);
-
-CREATE INDEX rag_messages_reply_to_idx
-    ON rag_messages (reply_to_message_id);
 
 -- section: ingestion_jobs
 CREATE TABLE rag_ingestion_jobs (
@@ -1395,6 +1317,7 @@ CREATE TABLE rag_citation_feedback (
     comment_hash      CHAR(64),
     comment_chars     NUMBER(10) DEFAULT 0 NOT NULL,
     personal_documents NUMBER(1),
+    agent_answer      VARCHAR2(16),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT rag_citation_feedback_rating_ck
         CHECK (rating IN ('helpful', 'not_helpful')),
@@ -1460,9 +1383,6 @@ CREATE TABLE rag_feedback_details (
 
 CREATE INDEX rag_feedback_details_tenant_created_idx
     ON rag_feedback_details (tenant_id_hash, created_at DESC);
-
-CREATE INDEX rag_feedback_details_message_idx
-    ON rag_feedback_details (message_id);
 
 CREATE INDEX rag_feedback_details_text_idx
     ON rag_feedback_details (search_text)

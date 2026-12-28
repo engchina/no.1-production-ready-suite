@@ -17,7 +17,7 @@ import { VirtualEvidenceList } from "./virtual-evidence-list";
 import { MessageText } from "../ui/message-text";
 
 /**
- * 回答の根拠（AI に渡した箇所の一覧。RAG のチャット・RAG 検索・Agent のチャットで共通。#2328）。
+ * 回答の根拠（AI に渡した箇所の一覧。RAG 検索・Agent のチャットで共通。#2328）。
  *
  * 製品は自分の根拠の形（RAG の `RetrievedChunk`・Agent の成果物 `answer_evidence`）を
  * {@link EvidenceListItem} に写して渡す。文言は 3 製品で同じ書き方にするため {@link evidenceLabels} の既定を使う。
@@ -640,7 +640,7 @@ export function EvidenceSourceButton({
 }
 
 /**
- * 根拠のカードの一覧（RAG のチャット・RAG 検索・実行の詳細、Agent のチャット・実行の詳細で同じ。#2328・#2388）。
+ * 根拠のカードの一覧（RAG 検索・実行の詳細、Agent のチャット・実行の詳細で同じ。#2328・#2388）。
  * 一定の件数を超えたら一覧の中で縦にスクロールする（回答の評価を押し下げない）。
  */
 export function EvidenceList({
@@ -777,7 +777,7 @@ export interface EvidenceSourceSheetProps {
 }
 
 /**
- * 回答の根拠を右のサイドパネルで開く（RAG のチャット・RAG 検索・Agent のチャットと実行の詳細で共通。#2360）。
+ * 回答の根拠を右のサイドパネルで開く（RAG 検索・Agent のチャットと実行の詳細で共通。#2360）。
  *
  * 枠は {@link SideSheet}（右・`wide`。sm 未満は全画面のシート。×・Escape・scrim で閉じ、開いた操作へフォーカスを
  * 戻す）で、本文は左に残して見える。上部に根拠の要約（番号・文書名・引用の印・経路・抜粋・頁と章節・スコア）を

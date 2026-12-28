@@ -1090,7 +1090,6 @@ class SavingOracle(FakeOracle):
         super().__init__()
         self.saved: list[dict[str, Any]] = []
         self.purged: list[int] = []
-        self.purged_conversations: list[int] = []
         self.fail = fail
 
     async def save_answer_record(self, record: dict[str, Any]) -> None:
@@ -1100,10 +1099,6 @@ class SavingOracle(FakeOracle):
 
     async def purge_answer_records(self, retention_days: int) -> int:
         self.purged.append(retention_days)
-        return 0
-
-    async def purge_deleted_conversations(self, retention_days: int) -> int:
-        self.purged_conversations.append(retention_days)
         return 0
 
 
@@ -1168,7 +1163,6 @@ async def test_answer_record_is_saved_per_surface(monkeypatch: pytest.MonkeyPatc
         }
     assert second["surface"] == "chat"
     assert oracle.purged == [90, 90]  # 保持日数を決めたときは保存のたびに期限切れを削除する
-    assert oracle.purged_conversations == [90, 90]  # 利用者が削除した会話も同じ日数（D-7300）
 
 
 async def test_answer_record_purge_skipped_when_retention_unlimited(
@@ -1191,7 +1185,7 @@ async def test_answer_record_purge_skipped_when_retention_unlimited(
     await pipeline.run(SearchRequest(query="受注の登録方法は？"), trace_id="trace-1")
 
     assert len(oracle.saved) == 1
-    assert oracle.purged == [] and oracle.purged_conversations == []
+    assert oracle.purged == []
 
 
 async def test_answer_record_save_failure_still_returns_answer(
@@ -1296,9 +1290,6 @@ class SavingQueryOracle(QueryRecordingOracle):
         self.saved.append(dict(record))
 
     async def purge_answer_records(self, retention_days: int) -> int:
-        return 0
-
-    async def purge_deleted_conversations(self, retention_days: int) -> int:
         return 0
 
 
@@ -2823,7 +2814,6 @@ async def test_response_model_is_kept_apart_from_the_requested_model(
     from rag_engine.resources.llm_usage import record_llm_usage
 
     from app.rag.answer_engine import evaluate_answer_record
-    from app.rag.stored_answer import other_response_models
 
     def responded_by(model: str, fake: Any) -> Any:
         def call(*args: Any, **kwargs: Any) -> Any:
@@ -2844,10 +2834,6 @@ async def test_response_model_is_kept_apart_from_the_requested_model(
     assert llm["model_id"] != "model-b"
     assert llm["response_model_ids"] == ["model-b"]
     assert llm["unreported_response_model_calls"] == 0
-    assert other_response_models(llm) == ["model-b"]
-    assert other_response_models({**llm, "response_model_ids": [llm["model_id"]]}) == []
-    # 記録の無い旧い回答は、違うモデルが応答したとは扱わない。
-    assert other_response_models({"model_id": llm["model_id"]}) == []
 
     assert outcome.evaluation_input is not None
     monkeypatch.setattr(engine_oci, "parse_text_response", responded_by("", _fake_evaluation_llm))

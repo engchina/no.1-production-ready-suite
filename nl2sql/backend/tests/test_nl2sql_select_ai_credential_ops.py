@@ -32,6 +32,8 @@ from app.features.nl2sql.service import Nl2SqlService
 from app.security.permissions import QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION
 from app.settings import get_settings
 
+_PERMISSIONS = {QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION}
+
 
 class _CredentialAdapter:
     def __init__(self, exists: bool | None) -> None:
@@ -70,7 +72,6 @@ def _job(engine: Nl2SqlEngine) -> JobCreateRequest:
         question="注文一覧を確認したい",
         engine=engine,
         profile_id=_PROFILE_ID,
-        generation_only=True,
     )
 
 
@@ -84,7 +85,7 @@ def test_select_ai_job_without_credential_returns_409_before_creating_job(
 ) -> None:
     adapter = _CredentialAdapter(exists=False)
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
-    request = _principal_request({_PROFILE_ID}, permissions={QUERY_GENERATE_PERMISSION})
+    request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
 
     job = _job(engine).model_copy(update={"client_job_id": uuid.uuid4()})
     with pytest.raises(HTTPException) as exc_info:
@@ -104,9 +105,7 @@ def test_select_ai_job_with_credential_and_direct_engine_are_not_blocked(
 ) -> None:
     adapter = _CredentialAdapter(exists=True)
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
-    request = _principal_request(
-        {_PROFILE_ID}, permissions={QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION}
-    )
+    request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
 
     created = nl2sql_router.create_job(_job(Nl2SqlEngine.SELECT_AI), request).data
     assert created is not None and created.job_id
@@ -124,7 +123,7 @@ def test_select_ai_job_is_not_blocked_when_status_is_unavailable_or_runtime_is_d
 ) -> None:
     adapter = _CredentialAdapter(exists=None)
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
-    request = _principal_request({_PROFILE_ID}, permissions={QUERY_GENERATE_PERMISSION})
+    request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
     monkeypatch.setattr("app.features.nl2sql.select_ai_readiness.get_settings", _oracle_settings)
     assert nl2sql_router.create_job(_job(Nl2SqlEngine.SELECT_AI), request).data is not None
     monkeypatch.setattr(

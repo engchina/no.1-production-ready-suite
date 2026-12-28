@@ -3,7 +3,6 @@
 import pytest
 
 from app.api.errors import AnswerModelNotRegisteredError
-from app.api.routes import chat as chat_route
 from app.api.routes import search as search_route
 from app.api.routes import search_answer_profiles as profile_route
 from app.config import Settings, get_settings
@@ -13,7 +12,6 @@ from app.rag.search_answer_profile_config import (
     SearchAnswerProfileConfig,
     resolve_search_answer_profile_settings,
 )
-from app.schemas.chat import ChatMessageRequest
 from app.schemas.search import SearchRequest
 from tests.support import AsgiTestClient
 
@@ -44,18 +42,6 @@ def test_profile_selects_registered_model_without_mutating_global_defaults() -> 
     search_route.ensure_answer_models_registered(["model-a"], effective)
     assert search_route._answer_model_id(SearchRequest(query="操作方法", model_id="model-a")) == (
         "model-a"
-    )
-    assert (
-        chat_route._resolve_compare_models(ChatMessageRequest(content="操作方法"), effective)[0][
-            "model_id"
-        ]
-        == "model-c"
-    )
-    assert (
-        chat_route._resolve_compare_models(
-            ChatMessageRequest(content="操作方法", model_ids=["model-a"]), effective
-        )[0]["model_id"]
-        == "model-a"
     )
 
 

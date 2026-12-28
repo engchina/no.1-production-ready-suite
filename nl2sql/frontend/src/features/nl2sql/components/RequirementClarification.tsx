@@ -1,8 +1,5 @@
-// 回答前の確認の共通の部品（#1439 / #1442）。SQL 生成の画面のパネル（GuidedClarificationPanel）と、チャットの
-// 会話の中の確認（ChatRequirementTurn）が同じ部品・同じ API で、1 問ずつの質問・回答・確認済みの一覧からの直し・
-// 要件のまとめと SQL の骨組みを出す。session の作り方（業務プロファイルの推薦・会話の履歴）と、反映の後の操作
-// （質問の欄に入れる・チャットで SQL を生成する）だけを画面ごとに持つ。
-// 「SQL の要件（AI の理解）」の一覧（#1718）も両方の画面で同じ部品・同じ振る舞いにする（違いは置き場所と幅だけ）。
+// SQL 生成の画面の回答前の確認の部品（#1439 / #1442）。1 問ずつの質問・回答・確認済みの一覧からの直し・要件の
+// まとめと SQL の骨組みを出す。session の作り方と反映の後の操作は `GuidedClarificationPanel` が持つ。
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, MessageSquareText, Pencil, Plus, RotateCcw } from "lucide-react";
 
@@ -59,7 +56,7 @@ import {
   requirementOverview,
   sectionPartLabel,
 } from "../requirementView";
-import { isRequirementCheckUnavailable, requirementNextStep } from "../requirementCheck";
+import { requirementNextStep } from "../requirementCheck";
 
 export type RequirementBusyAction = "start" | "answer" | "apply" | "cancel" | "";
 /** 失敗した操作（`RequirementSessionController.errorAction`）。操作の失敗でない案内は ""。 */
@@ -86,7 +83,7 @@ export function requirementPhaseBadge(state: RequirementState): {
   };
 }
 
-/** 回答前の確認の session の状態と、回答・直し・反映・中止の操作（SQL 生成の画面とチャットで共通）。 */
+/** 回答前の確認の session の状態と、回答・直し・反映・中止の操作。 */
 export interface RequirementSessionController {
   session: QuerySession | null;
   setSession: (session: QuerySession | null) => void;
@@ -148,11 +145,6 @@ export interface RequirementSessionController {
   applyRequirement: () => Promise<QuerySession | null>;
   /** 開いている session をサーバーで中止する。中止できた（または開いていない）ら true。 */
   cancelSession: () => Promise<boolean>;
-  /**
-   * 応答を待っている操作（回答・反映・中止）を取りやめる。応答は待たずに捨て、失敗も出さない（チャットで、
-   * 「確認せずに SQL を生成」で再検査を待たずに進むとき・会話を離れるとき）。
-   */
-  abortAction: () => void;
   /** 回答・反映・中止のどれかが要件確認を進められる状態か（SELECT / FROM が明確で、直している途中でない）。 */
   showApply: boolean;
   unresolvedCount: number;
@@ -184,8 +176,6 @@ export function useRequirementSession(
   }, []);
   const [busyAction, setBusyAction] = useState<RequirementBusyAction>(initialBusy);
   const mountedRef = useRef(false);
-  // 応答を待っている操作（回答・反映・中止）。取りやめたら、その応答・失敗を出さない。
-  const actionAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -252,23 +242,17 @@ export function useRequirementSession(
     changeFreeText(otherText);
   };
 
-  const reloadAfterConflict = async (cause: unknown, current: QuerySession, signal: AbortSignal) => {
+  const reloadAfterConflict = async (cause: unknown, current: QuerySession) => {
     if (!(cause instanceof QuerySessionVersionConflictError)) return;
     const latest = await getQuerySession(current.id).catch(() => cause.session);
-    if (latest && !signal.aborted) setSession(latest);
+    if (latest) setSession(latest);
   };
 
   const beginAction = (action: RequirementBusyAction) => {
-    const abort = new AbortController();
-    actionAbortRef.current = abort;
     setBusyAction(action);
     setError("");
-    return abort;
   };
-  const endAction = (abort: AbortController) => {
-    // 取りやめた操作は、始めた次の操作の状態を消さない。
-    if (actionAbortRef.current !== abort) return;
-    actionAbortRef.current = null;
+  const endAction = () => {
     if (!mountedRef.current) return;
     setBusyAction("");
     setAnsweringCandidateId("");
@@ -279,7 +263,7 @@ export function useRequirementSession(
     answer: { selected_candidate_ids: string[]; free_text: string }
   ) => {
     if (!session || busyAction) return;
-    const abort = beginAction("answer");
+    beginAction("answer");
     try {
       const updated = await answerQuerySessionClarification(
         session.id,
@@ -287,27 +271,16 @@ export function useRequirementSession(
           base_version: session.current_intent_version ?? 1,
           item_id: itemId,
           ...answer,
-        },
-        { signal: abort.signal }
+        }
       );
-      if (abort.signal.aborted) return;
       setSession(updated);
       setCorrectingItemId(null);
     } catch (cause) {
-      // 取りやめた回答（確認せずに SQL の生成へ進んだ）の失敗は出さない。
-      if (abort.signal.aborted) return;
-      await reloadAfterConflict(cause, session, abort.signal);
-      if (!abort.signal.aborted) reportFailure("answer", cause);
+      await reloadAfterConflict(cause, session);
+      reportFailure("answer", cause);
     } finally {
-      endAction(abort);
+      endAction();
     }
-  };
-
-  const abortAction = () => {
-    const abort = actionAbortRef.current;
-    if (!abort) return;
-    abort.abort();
-    endAction(abort);
   };
 
   const submitAnswer = async () => {
@@ -339,14 +312,13 @@ export function useRequirementSession(
     if (!session || busyAction) return null;
     // 反映済み（session は閉じた）で画面への反映だけが失敗したときは、API を呼び直さない。
     if (!session.requirement_applied_at && !state?.can_apply) return null;
-    const abort = beginAction("apply");
+    beginAction("apply");
     try {
       const applied = session.requirement_applied_at
         ? session
         : await applyQuerySessionRequirement(session.id, {
             base_version: session.current_intent_version ?? 1,
           });
-      if (abort.signal.aborted) return null;
       if (applied !== session) {
         // 状態の表示は反映前のまま保つ（閉じた session の state は使わない）。
         // 閉じた session は画面を離れても中止しない（status を反映後の値にする）。
@@ -363,27 +335,26 @@ export function useRequirementSession(
       }
       return applied;
     } catch (cause) {
-      if (abort.signal.aborted) return null;
-      await reloadAfterConflict(cause, session, abort.signal);
-      if (!abort.signal.aborted) reportFailure("apply", cause);
+      await reloadAfterConflict(cause, session);
+      reportFailure("apply", cause);
       return null;
     } finally {
-      endAction(abort);
+      endAction();
     }
   };
 
   const cancelSession = async (): Promise<boolean> => {
     if (busyAction) return false;
     if (!isSessionOpen(session)) return true;
-    const abort = beginAction("cancel");
+    beginAction("cancel");
     try {
       await cancelQuerySession(session.id);
-      return !abort.signal.aborted;
+      return true;
     } catch (cause) {
-      if (!abort.signal.aborted) reportFailure("cancel", cause);
+      reportFailure("cancel", cause);
       return false;
     } finally {
-      endAction(abort);
+      endAction();
     }
   };
 
@@ -420,7 +391,6 @@ export function useRequirementSession(
     submitCorrection,
     applyRequirement,
     cancelSession,
-    abortAction,
     showApply: Boolean(state?.can_apply) && !correctingItem,
     unresolvedCount,
     answeredCount: state?.answered_count ?? 0,
@@ -430,8 +400,7 @@ export function useRequirementSession(
 
 /** 答えられない質問・最低の基準（SELECT / FROM）・再検査の上限の知らせ。 */
 /**
- * 要件の検査（回答前の確認の session の作成・読み込み）の状態。SQL 生成の画面（ボタンで開く）とチャット（送信の
- * ときに自動）で同じ hook を使い、検査中・失敗・OCI Enterprise AI が無いときの扱いを 1 か所で決める（#1715）。
+ * 要件の検査（回答前の確認の session の作成・読み込み）の状態（#1715）。
  */
 export interface RequirementCheckRunner {
   /** 検査の最中（session の作成の応答を待っている）。 */
@@ -440,19 +409,14 @@ export interface RequirementCheckRunner {
   checkError: unknown;
   /**
    * 検査を行う。成功したら結果を返し、失敗は `checkError` に入れて null を返す。`isCurrent` が false になった
-   * （中止した・別の送信に移った）ときは状態を変えずに null を返す。OCI Enterprise AI が無い
-   * （`REQUIREMENT_AI_NOT_CONFIGURED`）ときは `onUnavailable` を呼ぶ（確認せずに SQL を作る）。安全チェックが
-   * 質問を止めた（`GUARDRAIL_BLOCKED`）ときに `onBlocked` があれば、失敗にせずそれを呼ぶ（チャットは確認の
-   * カードを出さずに、止めた質問として出す。#5191）。
+   * （中止した）ときは状態を変えずに null を返す。安全チェックが質問を止めた（`GUARDRAIL_BLOCKED`）ときは、
+   * 失敗にせず `onBlocked` を呼ぶ（確認のカードを出さずに、止めた質問として出す。#5191）。
    */
   run: <T>(task: () => Promise<T>, options?: RequirementCheckOptions) => Promise<T | null>;
-  /** 検査の表示を外す（中止・別の送信に移ったとき）。 */
-  reset: () => void;
 }
 
 export interface RequirementCheckOptions {
   isCurrent?: () => boolean;
-  onUnavailable?: () => void;
   onBlocked?: (cause: unknown) => void;
 }
 
@@ -476,10 +440,6 @@ export function useRequirementCheck(initialChecking = false): RequirementCheckRu
         if (!isCurrent()) return null;
         setChecking(false);
         if (isAbortError(cause)) return null;
-        if (options.onUnavailable && isRequirementCheckUnavailable(cause)) {
-          options.onUnavailable();
-          return null;
-        }
         if (options.onBlocked && isGuardrailBlockedError(cause)) {
           options.onBlocked(cause);
           return null;
@@ -490,15 +450,11 @@ export function useRequirementCheck(initialChecking = false): RequirementCheckRu
     },
     []
   );
-  const reset = useCallback(() => {
-    setChecking(false);
-    setCheckError(null);
-  }, []);
-  return { checking, checkError, run, reset };
+  return { checking, checkError, run };
 }
 
 /**
- * 検査の後の次の扱い（チャットと SQL 生成の画面で共通。#1442 / #1715 / #1761）。反映済み（`applied`。反映の後、
+ * 検査の後の次の扱い（#1442 / #1715 / #1761）。反映済み（`applied`。反映の後、
  * 次へ進む前に画面を離れた）なら `onApplied` で次へ進む。それ以外は、確認の質問の件数にかかわらず session を
  * 出し、利用者の確認（「この内容で SQL を生成して実行」）を待つ。聞くことが無くても自動では反映しない（#1761）。
  */
@@ -518,7 +474,7 @@ export function useRequirementProceed(controller: RequirementSessionController) 
 }
 
 /**
- * 要件の検査ができなかったときの表示（チャットと SQL 生成の画面で共通。#1442 / #1715）。理由（backend の 1 行）と
+ * 要件の検査ができなかったときの表示（#1442 / #1715）。理由（backend の 1 行）と
  * 「詳細」（失敗の種類・HTTP ステータス・モデル・所要時間・request ID）を `ApiErrorBanner` で出し、
  * 「もう一度確認」「確認せずに SQL を生成」を並べる（確認を終える操作は「確認せずに SQL を生成」だけ。#2311）。
  */
@@ -671,7 +627,7 @@ export function RequirementAnswerProgress({ active, onSkip }: { active: boolean;
 }
 
 /** 回答前の確認のカードの文言（#1839）。文型は共通の `clarificationLabels`、NL2SQL は名詞だけを i18n から渡す。 */
-export function requirementClarificationLabels(): ClarificationLabels {
+function requirementClarificationLabels(): ClarificationLabels {
   return {
     ...clarificationLabels({
       stage: t("nl2sql.clarification.stage"),
@@ -765,7 +721,7 @@ export function RequirementCard({
 }: {
   controller: RequirementSessionController;
   size: ButtonSize;
-  /** 確かめて生成する段階の確定の文言（実行の権限で「…して実行」/「…を生成」）。 */
+  /** 確かめて生成する段階の確定の文言。 */
   applyLabel: string;
   /** 確かめた要件で SQL を生成する（反映して次へ進む）。 */
   onApply: () => void;
@@ -835,7 +791,7 @@ export function RequirementCard({
           variant="plain"
           size={size}
           headingLevel={4}
-          // 確認事項が出たとき（SQL 生成の画面のボタン・チャットの送信の後）は、確認事項の文へフォーカスを移す。
+          // 確認事項が出たときは、確認事項の文へフォーカスを移す。
           autoFocus
           idPrefix={`${idPrefix}-clarification`}
           testId="nl2sql-clarification-card"
@@ -955,7 +911,6 @@ export function RequirementCard({
  * 「SQL の要件（AI の理解）」（#1718）。値のある部分だけを 1 行ずつの一覧（項目名・値・状態・「直す」）にし、
  * 値の無い部分は「指定なし: …」の 1 行と「条件を追加」にまとめる。状態は 確定 / AI の推測 / 要確認 の 3 つで、
  * 要確認の行は質問と候補を出し、候補を押して答えられる。要確認が無ければ畳んで要約の 1 行にする。
- * SQL 生成の画面とチャットで同じ部品・同じ振る舞い（画面ごとの分岐を持たない）。
  */
 export function RequirementItemsList({ controller }: { controller: RequirementSessionController }) {
   const { state, draft, items, activeItem, busyAction, answeringCandidateId } = controller;

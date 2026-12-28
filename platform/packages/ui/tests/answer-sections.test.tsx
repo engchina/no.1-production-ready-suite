@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANSWER_SECTION_COLLAPSE_AFTER, AnswerSections, AnswerSourceMarks, MarkdownInlineText } from "../src";
 
-// #2328: 回答の本文の節と根拠の行（RAG のチャット・RAG 検索・Agent のチャットで共通）。
+// #2328: 回答の本文の節と根拠の行（RAG 検索・Agent のチャットで共通）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

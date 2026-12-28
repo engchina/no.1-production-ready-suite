@@ -4,7 +4,7 @@ Production Ready RAG・NL2SQL の MCP を使って調べるスキルと、Agent 
 
 | スキル | 使う MCP サーバー | 使う場面 |
 |---|---|---|
-| [`rag-chat`](./rag-chat/SKILL.md)（RAG チャット） | `rag` | 社内の資料に、RAG のチャットと同じ流れ（登録済み Q&A・業務ガイド・根拠の拡張）で答える。RAG の回答をそのまま返す |
+| [`rag-chat`](./rag-chat/SKILL.md)（RAG チャット） | `rag` | 社内の資料に、RAG の回答の流れ（登録済み Q&A・業務ガイド・根拠の拡張）で答える。RAG の回答をそのまま返す |
 | [`rag-search`](./rag-search/SKILL.md)（RAG 検索） | `rag` | 社内の資料を基本の検索（登録済み Q&A・業務ガイド・根拠の拡張なし）で調べる。RAG の回答をそのまま返す |
 | [`rag-chat-and-data`](./rag-chat-and-data/SKILL.md)（RAG チャット＋データ） | `rag`・`nl2sql` | 資料（`rag_chat`）と業務データの両方が要る調査。RAG の回答と業務データの値を合わせて答える |
 | [`rag-search-and-data`](./rag-search-and-data/SKILL.md)（RAG 検索＋データ） | `rag`・`nl2sql` | 資料（`rag_search`）と業務データの両方が要る調査 |

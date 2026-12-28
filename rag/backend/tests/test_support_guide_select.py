@@ -1,30 +1,20 @@
-"""使う業務ガイドの選択（D-7229）と、検索・チャットの入口での使い方。モデル・Oracle はスタブ。"""
+"""使う業務ガイドの選択（D-7229）と、検索・MCP の入口での使い方。モデル・Oracle はスタブ。"""
 
 from __future__ import annotations
 
-import asyncio
-from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pytest import MonkeyPatch
 
 from app.api.routes import search as search_route
 from app.api.routes import search_answer_profile_knowledge as knowledge_route
-from app.config import Settings, get_settings
-from app.main import app
-from app.rag.chat_question_token import (
-    add_guide_selection,
-    issue_question_token,
-    read_guide_selection,
-    read_question_token,
-)
+from app.config import get_settings
 from app.rag.pipeline import BASIC_FLOW
 from app.rag.support_guide_runtime import GUIDE_LOAD_FAILED_KEY, GuidePreview, condition_id
-from app.rag.support_guide_select import SelectedGuide, restore_guide, select_guide
+from app.rag.support_guide_select import SelectedGuide, select_guide
 from app.schemas.search import SearchRequest
 from tests.search_answer_profile_support import FakeKnowledgeOracle
-from tests.support import AsgiTestClient
 from tests.support_guide_support import (
     GUIDES,
     SelectionModel,
@@ -34,10 +24,8 @@ from tests.support_guide_support import (
     install_model,
 )
 
-client = AsgiTestClient(app)
 QUESTION = "アクセス権限を付与したい"
 TARGET = condition_id("g-grant", "q1")
-SECRET = "synthetic-signing-key-" * 3
 
 
 def _answers(selected: SelectedGuide) -> dict[str, tuple[str, str]]:
@@ -95,26 +83,17 @@ async def test_failure_continues_without_a_guide(
     assert QUESTION not in caplog.text
 
 
-async def test_chat_answer_keeps_the_guide_without_the_model(monkeypatch: MonkeyPatch) -> None:
-    model = install_model(monkeypatch, SelectionModel(2))
-    # 全角・空白の違いは同じ選択肢とみなす。
-    selected = await select_guide(
-        GUIDES,
-        "別の話題",
-        {TARGET: "個別の 利用者"},
-        get_settings(),
-        interactive=True,
-        just_answered=True,
-    )
+async def test_provided_option_ignores_width_and_spaces(monkeypatch: MonkeyPatch) -> None:
+    install_model(monkeypatch, SelectionModel(1, (1, 2)))
+    # 全角・空白の違いは同じ選択肢とみなし、モデルの読み取りより優先する。
+    selected = await select_guide(GUIDES, QUESTION, {TARGET: "個別の 利用者"}, get_settings())
     assert _answers(selected) == {"q1": ("個別の利用者", "user")}
-    assert model.contexts == []
 
 
-async def test_chat_free_text_answer_is_read_for_the_same_guide(monkeypatch: MonkeyPatch) -> None:
-    # 確認を出したガイドだけを渡し、モデルが別の番号を返しても変えない。
-    model = install_model(monkeypatch, SelectionModel(0, (1, 2)))
+async def test_free_text_answer_is_read_by_the_model(monkeypatch: MonkeyPatch) -> None:
+    model = install_model(monkeypatch, SelectionModel(1, (1, 2)))
     provided = {TARGET: "部署の全員です"}
-    selected = await select_guide(GUIDES, QUESTION, provided, get_settings(), just_answered=True)
+    selected = await select_guide(GUIDES, QUESTION, provided, get_settings())
     assert _answers(selected) == {"q1": ("グループ", "user")}
     assert model.contexts[0]["confirmations"] == [
         {
@@ -123,11 +102,6 @@ async def test_chat_free_text_answer_is_read_for_the_same_guide(monkeypatch: Mon
             "answer": "部署の全員です",
         }
     ]
-    assert [item["title"] for item in model.contexts[0]["guides"]] == [GUIDES[0][2].title]
-
-    model.output = RuntimeError("synthetic")
-    failed = await select_guide(GUIDES, QUESTION, provided, get_settings(), just_answered=True)
-    assert failed.failed is False and _answers(failed) == {}
 
 
 @pytest.mark.parametrize("interactive", [False, True])
@@ -159,38 +133,6 @@ async def test_carried_answers_do_not_keep_the_previous_guide(
 # ---- 確認の前に選んだ結果を送信へ渡す ----------------------------------------------------------
 
 
-async def test_selection_travels_in_the_token_and_expires_with_the_revision(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    install_model(monkeypatch, SelectionModel(1, (1, 1)))
-    selected = await select_guide(GUIDES, QUESTION, {}, get_settings())
-    token = issue_question_token(SECRET, {"query": "合成"}, QUESTION)
-    assert read_guide_selection(SECRET, token) is None
-    token = add_guide_selection(SECRET, token, selected.claims())
-    assert read_question_token(SECRET, token, {"query": "合成"}) == QUESTION
-    claims = read_guide_selection(SECRET, token)
-    assert claims is not None
-    assert read_guide_selection(SECRET, token + "x") is None
-
-    restored = restore_guide(GUIDES, claims, {}, interactive=True)
-    assert restored is not None and restored.match is not None
-    assert restored.match.interactive is True
-    assert _answers(restored) == {"q1": ("個別の利用者", "question")}
-    # 確認への答えは、質問から読んだ値より優先する。
-    answered = restore_guide(GUIDES, claims, {TARGET: "グループ"}, interactive=True)
-    assert answered is not None and _answers(answered) == {"q1": ("グループ", "user")}
-    # 自由入力の答えは読み取りが要るので、選び直す。
-    assert restore_guide(GUIDES, claims, {TARGET: "部署の全員"}, interactive=True) is None
-    # 合うガイドが無かった結果も引き継ぐ。
-    assert restore_guide(GUIDES, SelectedGuide().claims(), {}, interactive=True) == SelectedGuide()
-    # 公開の版が変わった・公開をやめたら選び直す。
-    assert (
-        restore_guide([("g-grant", 3, grant_guide())], claims, {}, interactive=True)
-        is None
-        is restore_guide(GUIDES[1:], claims, {}, interactive=True)
-    )
-
-
 # ---- 入口 ----------------------------------------------------------------------------------
 
 
@@ -205,41 +147,6 @@ def oracle(monkeypatch: MonkeyPatch) -> FakeKnowledgeOracle:
     monkeypatch.setattr(knowledge_route, "OracleClient", lambda: fake)
     monkeypatch.setattr(search_route, "SupportGuideStore", guide_store(GUIDES))
     return fake
-
-
-@pytest.mark.usefixtures("system_access", "oracle")
-async def test_send_uses_the_selection_and_reselects_when_the_guide_changed(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    model = install_model(monkeypatch, SelectionModel(2))
-    selection = {"guide_id": "g-grant", "revision": 2, "answers": {}}
-    _, settings, _, _ = await search_route._resolve_query_context(
-        _request(conditions={TARGET: "グループ"}),
-        get_settings(),
-        interactive=True,
-        guide_selection=selection,
-    )
-    used: Any = settings.rag_support_guide
-    assert (used["guide_id"], used["decision"]) == ("g-grant", "answer")
-    assert [step["id"] for step in used["step_plan"]] == ["s1", "s2", "s3"]
-    assert model.contexts == []
-
-    _, settings, _, _ = await search_route._resolve_query_context(
-        _request(), get_settings(), interactive=True, guide_selection={**selection, "revision": 1}
-    )
-    assert settings.rag_support_guide["guide_id"] == "g-export"
-    assert len(model.contexts) == 1
-
-    # 確認に答えた直後なら、版が変わっていてもその確認を出したガイドを使う。
-    _, settings, _, _ = await search_route._resolve_query_context(
-        _request(conditions={TARGET: "グループ"}),
-        get_settings(),
-        interactive=True,
-        guide_selection={**selection, "revision": 1},
-        guide_just_answered=True,
-    )
-    assert settings.rag_support_guide["guide_id"] == "g-grant"
-    assert len(model.contexts) == 1
 
 
 @pytest.mark.usefixtures("system_access", "oracle")
@@ -310,152 +217,3 @@ async def test_preview_replaces_only_the_tried_guide(monkeypatch: MonkeyPatch) -
     )
     assert settings.rag_support_guide["guide_id"] == "g-export"
     assert "draft" not in settings.rag_support_guide
-
-
-def _suggest(query: str = QUESTION) -> dict[str, Any]:
-    response = client.post(
-        "/api/search-answer-profiles/bv-1/clarifications/suggest", json={"query": query}
-    )
-    assert response.status_code == 200
-    data: dict[str, Any] = response.json()["data"]
-    return data
-
-
-@pytest.mark.usefixtures("oracle")
-def test_chat_suggestion_asks_only_the_unknown_question(monkeypatch: MonkeyPatch) -> None:
-    settings: Settings = get_settings()
-    monkeypatch.setattr(settings, "app_service_token_secret", SECRET)
-    monkeypatch.setattr(settings, "rag_history_rewrite_enabled", False)
-    model = install_model(monkeypatch, SelectionModel(1))
-    data = _suggest()
-    assert data["suggestion"]["guide_condition_id"] == TARGET
-    assert data["suggestion"]["guide_title"] == GUIDES[0][2].title
-    clarification = data["suggestion"]["clarification"]
-    assert [option["label"] for option in clarification["options"]] == ["個別の利用者", "グループ"]
-    assert read_guide_selection(SECRET, data["question_context_token"]) == {
-        "guide_id": "g-grant",
-        "revision": 2,
-        "answers": {},
-    }
-
-    model.output = {
-        "guide_number": 1,
-        "answers": [{"question_number": 1, "option_number": 2}],
-    }
-    known = _suggest()
-    assert known["suggestion"] is None
-    assert read_guide_selection(SECRET, known["question_context_token"]) == {
-        "guide_id": "g-grant",
-        "revision": 2,
-        "answers": {"q1": ["o2", "question"]},
-    }
-
-    # 選べなかったときは token に入れず、送信で選び直す。
-    model.output = RuntimeError("synthetic")
-    failed = _suggest()
-    assert failed["suggestion"] is None
-    assert read_guide_selection(SECRET, failed["question_context_token"]) is None
-
-
-def test_chat_suggestion_reads_only_the_branch(monkeypatch: MonkeyPatch) -> None:
-    """D-7236: 補完を使わないときも、ガイドの照合に別の分岐の発話を入れない。"""
-    from app.api.routes import chat as chat_route
-    from app.clients.oracle import StoredMessage
-    from tests.test_chat_api import FakeChatOracle
-
-    fake = FakeChatOracle()
-    knowledge = FakeKnowledgeOracle(support_guide_enabled=True)
-    monkeypatch.setattr(fake, "get_search_answer_profile", knowledge.get_search_answer_profile)
-    monkeypatch.setattr(knowledge_route, "OracleClient", lambda: fake)
-    monkeypatch.setattr(chat_route, "_ensure_caller_owns", lambda _conversation: None)
-    monkeypatch.setattr(get_settings(), "rag_history_rewrite_enabled", False)
-    conversation = asyncio.run(fake.create_conversation(search_answer_profile_id="bv-1"))
-    for message_id, parent in (("最初の質問", "root"), ("別の分岐の質問", "root")):
-        question = StoredMessage(
-            message_id,
-            conversation.id,
-            "USER",
-            message_id,
-            created_at=datetime.now(UTC),
-            parent_message_id=parent,
-        )
-        asyncio.run(fake.append_message(question))
-    queries: list[str] = []
-
-    async def prepared(*_args: Any, **_kwargs: Any) -> tuple[str, None]:
-        return QUESTION, None
-
-    async def guides(*_args: Any) -> tuple[list[Any], bool]:
-        return GUIDES, False
-
-    async def select(_guides: Any, query: str, *_args: Any) -> SelectedGuide:
-        queries.append(query)
-        return SelectedGuide()
-
-    monkeypatch.setattr(chat_route, "prepare_chat_question", prepared)
-    monkeypatch.setattr(knowledge_route, "load_published_guides", guides)
-    monkeypatch.setattr(knowledge_route, "select_guide", select)
-    cases: list[tuple[str | None, str]] = [
-        ("最初の質問", f"最初の質問\n{QUESTION}"),
-        ("root", QUESTION),
-        (None, f"別の分岐の質問\n{QUESTION}"),
-    ]
-    for parent_id, expected in cases:
-        response = client.post(
-            "/api/search-answer-profiles/bv-1/clarifications/suggest",
-            json={
-                "query": QUESTION,
-                "conversation_id": conversation.id,
-                "parent_message_id": parent_id,
-            },
-        )
-        assert response.status_code == 200, response.text
-        assert queries[-1] == expected
-
-
-def test_chat_suggestion_is_silent_when_guides_are_off(
-    monkeypatch: MonkeyPatch, oracle: FakeKnowledgeOracle
-) -> None:
-    oracle.support_guide_enabled = False
-    model = install_model(monkeypatch, SelectionModel(1))
-    assert _suggest()["suggestion"] is None
-    assert model.contexts == []
-
-
-@pytest.mark.parametrize("skipped", [False, True])
-async def test_off_ignores_a_previous_guide_confirmation(
-    skipped: bool, monkeypatch: MonkeyPatch
-) -> None:
-    from app.api.routes import chat as chat_route
-    from app.schemas.chat import ChatMessageRequest
-    from tests.test_chat_api import FakeChatOracle
-
-    oracle = FakeChatOracle()
-    monkeypatch.setattr(
-        oracle, "get_search_answer_profile", FakeKnowledgeOracle().get_search_answer_profile
-    )
-    conversation = await oracle.create_conversation(search_answer_profile_id="bv-1")
-
-    async def forbidden(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("OFF へ切り替えた後は、前のガイドの確認も使わない")
-
-    async def resolve(request: SearchRequest, settings: Any, **kwargs: Any) -> Any:
-        request = await kwargs["question_gate"](request, settings) or request
-        return request, settings, None, "bv-1"
-
-    monkeypatch.setattr(chat_route, "_published_guides", forbidden)
-    monkeypatch.setattr(chat_route, "_resolve_query_context", resolve)
-    answer = (
-        {"skipped_guide_condition_id": TARGET}
-        if skipped
-        else {"clarification": {"guide_condition_id": TARGET, "option_ids": ["o1"]}}
-    )
-    prepared = await chat_route._prepare_chat_turn(
-        cast(Any, oracle),
-        conversation,
-        ChatMessageRequest.model_validate({"content": "合成の質問", **answer}),
-        get_settings().model_copy(update={"rag_history_rewrite_enabled": False}),
-    )
-    assert prepared.scope is None
-    assert prepared.request.conditions == {}
-    assert prepared.user_message.clarification is None

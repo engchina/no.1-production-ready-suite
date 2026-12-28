@@ -82,7 +82,7 @@ env:
     e2e/card-error-boundary.spec.ts e2e/list-load-failure.spec.ts e2e/self-hosted-fonts.spec.ts
     e2e/sidebar-grouping.spec.ts e2e/db-gate.spec.ts e2e/scrollbar-stability.spec.ts
   NL2SQL_E2E_SMOKE: tests/e2e/header-utilities.spec.ts tests/e2e/scrollbar-stability.spec.ts
-  NL2SQL_E2E_SMOKE_DESKTOP: tests/e2e/sql-chat.spec.ts tests/e2e/database-gate.spec.ts
+  NL2SQL_E2E_SMOKE_DESKTOP: tests/e2e/db-admin-chat.spec.ts tests/e2e/database-gate.spec.ts
   AGENT_E2E_SMOKE: >-
     e2e/auth-login.spec.ts e2e/run-stream-auth.spec.ts e2e/agent-runtime-flow.spec.ts
     e2e/security-management.spec.ts e2e/appearance.spec.ts e2e/self-hosted-fonts.spec.ts
@@ -498,7 +498,6 @@ jobs:
               - "rag/backend/app/rag/input_guardrail.py"
               - "rag/backend/app/mcp/**/*.py"
               - "rag/backend/app/api/routes/mcp.py"
-              - "rag/backend/app/api/routes/chat.py"
               - "rag/backend/app/clients/evaluation_testset_store.py"
               - "rag/artifacts/oracle-schema-migration.*"
               - "rag/packages/rag_engine/rag_engine/retrieval/text_search_tokenizer.py"
@@ -1766,7 +1765,7 @@ jobs:
       && (needs.changes.outputs.nl2sql_frontend == 'true' || needs.changes.outputs.platform_frontend == 'true')
       && needs.e2e-impact.outputs.nl2sql_mode != 'full'
     runs-on: ubuntu-24.04
-    # 実測は約 2.5 分（2026-10、2 worker。Playwright は 1.7〜1.9 分。1 worker・sql-chat の両 project では 5 分。#1489）。
+    # 実測は約 2.5 分（2026-10、2 worker。Playwright は 1.7〜1.9 分。#1489）。
     timeout-minutes: 10
     defaults:
       run:
@@ -1798,7 +1797,7 @@ jobs:
       # 全件は e2e-nightly.yml が毎晩 8 shard で実行する。retries は workflow の env の E2E_RETRIES（PR は 1。#1593）。
       # worker 数は playwright.config.ts の CI の値（2。fullyParallel でテスト単位で並ぶ）。#175 の遅い環境での flake の後に
       # `--workers=1` で 1 worker に固定していたが、smoke が 4〜6 分に伸びたため外した（#1489）。
-      # 最も重い sql-chat（両 project で約 80 テスト中 58）と database-gate は desktop だけにし、375px の確認は
+      # 件数の多い db-admin-chat と database-gate は desktop だけにし、375px の確認は
       # impact（チャットの画面に触る PR）と nightly に任せる。build と preview の起動を 1 回にするため 1 回の実行にまとめ、
       # `--grep-invert` で mobile-375 の 2 spec を外す（grep は「project 名 spec のファイル名 題名」に当たる）。
       # spec は workflow の env（NL2SQL_E2E_SMOKE は全 project、NL2SQL_E2E_SMOKE_DESKTOP は desktop だけ。
@@ -1806,7 +1805,7 @@ jobs:
       - name: Playwright E2E (smoke)
         run: |
           # shellcheck disable=SC2086
-          npx playwright test --grep-invert "mobile-375 .*(sql-chat|database-gate)\.spec" \
+          npx playwright test --grep-invert "mobile-375 .*(db-admin-chat|database-gate)\.spec" \
             $NL2SQL_E2E_SMOKE $NL2SQL_E2E_SMOKE_DESKTOP
 
       - name: Upload Playwright report

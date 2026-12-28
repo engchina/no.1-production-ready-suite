@@ -41,6 +41,8 @@ export async function confirmTraceExplorer(page: ExplorerPage, testInfo: {output
     const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) / 4;
     const models = detail?.querySelector("[data-run-used-models]");
     const target = matchMedia("(pointer: coarse)").matches ? 44 : 24;
+    // RAG の実行は会話を持たず、識別子の行が無い（Trace ID の行だけ。#7354）。
+    if (!rows.length) return models !== null && detail?.querySelector("[data-trace-id-row]") !== null;
     const copies = Array.from(detail?.querySelectorAll("[data-copy-inline]") ?? []);
     if (!copies.length || copies.some(copy => Math.abs(copy.getBoundingClientRect().height - target) > 1)) return false;
     const groups = [...rows, ...(models ? [models] : [])];

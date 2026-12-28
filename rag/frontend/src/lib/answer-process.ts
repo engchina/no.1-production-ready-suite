@@ -1,5 +1,5 @@
 /**
- * 回答（チャット・RAG 検索・実行の詳細）の「処理の経過」の工程の名前と計測値（#2096 / #3226）。
+ * 回答（RAG 検索・実行の詳細）の「処理の経過」の工程の名前と計測値（#2096 / #3226）。
  *
  * 処理の経過は回答の trace（span の木）の投影で、行は共通の `labelChatProgressSteps` が span のイベントから作る。
  * ここは工程の名前（backend の工程名 → 利用者向けの名前）・段の名前（`pr.stage`）・計測値（LLM の回数・結果の
@@ -20,8 +20,6 @@ export const ANSWER_STEP_STAGE_PREFIX = "answer_step:";
 /** 回答フローの外の工程のうち、行にするもの（工程の名前 → 名前の i18n）。 */
 export const PIPELINE_STEP_LABEL: Readonly<Record<string, I18nKey>> = {
   history_rewrite: "search.stage.historyRewrite",
-  approved_faq_candidates: "search.stage.approvedFaqCandidates",
-  clarification_candidates: "search.stage.clarificationCandidates",
   small_talk_reply: "search.stage.smallTalkReply",
   approved_faq_answer: "search.stage.approvedFaqAnswer",
   query_guardrail: "search.stage.queryGuardrail",
@@ -72,7 +70,7 @@ const ANSWER_STEP_NAME: Readonly<Record<string, I18nKey>> = {
   "実体・別名による検索拡張": "answer.step.expandEntities",
   "根拠の図の切り出し": "answer.step.prepareFigures",
   "文書の先頭ページの読み込み": "answer.step.loadDocumentInfo",
-  // Wiki の段（チャットの Wiki の経路・Wiki 検索。#6247）。
+  // Wiki の段（`rag_chat` の Wiki の経路・Wiki 検索。#6247）。
   "Wiki: キーワードの検索": "answer.step.wikiKeywordSearch",
   "Wiki: 目録の読み込み": "answer.step.wikiCatalog",
   "Wiki: 質問のベクトル化": "answer.step.wikiEmbedQuestion",

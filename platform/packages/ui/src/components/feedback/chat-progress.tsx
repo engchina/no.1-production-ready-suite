@@ -278,7 +278,7 @@ export function chatProgressTimelineStep(step: ChatProgressStep): RunTimelineSte
 }
 
 /**
- * 段階の一覧（開いたときの中身）。実行の詳細と同じ `RunTimeline` で描く（#2265。3 製品のチャットと実行の詳細で
+ * 段階の一覧（開いたときの中身）。実行の詳細と同じ `RunTimeline` で描く（#2265。チャットと実行の詳細で
  * 行の形をそろえる）。完了後は時間の線を出し、実行中は出さない（全体の長さが伸び続け、線が毎回伸び縮みする）。
  */
 function StepList({

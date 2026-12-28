@@ -1,6 +1,6 @@
 """回答の生成の失敗を、利用者向けの文と「詳細」の項目にする（#2023）。
 
-検索（REST・SSE）・チャット・MCP・品質評価の 1 ケースは、回答の pipeline の例外を同じ形で返す。
+検索（REST・SSE）・MCP・品質評価の 1 ケースは、回答の pipeline の例外を同じ形で返す。
 
 - LLM の応答が未完了（`rag_engine.adapters.oci.IncompleteResponse`。Responses API の
   `status=incomplete`）で終わった失敗は、理由ごとの文（出力の上限・安全の判定）と直し方を返す。

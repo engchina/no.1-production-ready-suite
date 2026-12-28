@@ -961,7 +961,7 @@ async function expectNoPageOverflow(page: Page) {
     await expect(skeleton).toContainText("WHERE ORDERS.ORDER_DATE >= DATE '2026-04-01'");
     await expect(summary).toContainText("生成する SQL そのものではありません（実行しません）");
     await expect(panel.getByTestId("nl2sql-clarification-question")).toHaveCount(0);
-    // 確認のカード（チャットと同じ部品・同じ文言。#1761）: 直す内容の欄と、確定・スキップの操作。
+    // 確認のカード（#1761）: 直す内容の欄と、確定・スキップの操作。
     // 選び直す対象が無い（選択肢の無い）カードなので「その他」と言わない（#3366）。
     const confirm = panel.getByTestId("nl2sql-clarification-confirm");
     await expect(confirm.getByRole("textbox", { name: "直す内容", exact: true })).toBeVisible();
@@ -1191,7 +1191,7 @@ test("回答前の確認は再検査の上限で残った項目を示し、残�
 
   await expect(panel.getByText("AI の再検査は上限（3 回）に達しました。残った確認の項目: 金額の税", { exact: false })).toBeVisible();
   await expect(question).toHaveAttribute("data-item-key", "other_currency");
-  // 残りに答えるか、SELECT と FROM が明確なので残りを AI に任せて SQL を生成するかを選べる（チャットと同じ文言。#1761）。
+  // 残りに答えるか、SELECT と FROM が明確なので残りを AI に任せて SQL を生成するかを選べる（#1761）。
   const applyRemaining = question.getByRole("button", { name: "確認せずに SQL を生成" });
   await expect(applyRemaining).toBeEnabled();
   await expect(panel.getByTestId("nl2sql-clarification-skeleton")).toBeVisible();
@@ -1219,7 +1219,7 @@ test("回答前の確認は SELECT と FROM が明確になるまで反映させ
 });
 
 // #1718: SQL の要件（AI の理解）は、値のある部分だけのコンパクトな一覧と「指定なし」の 1 行。状態は
-// 確定 / AI の推測 / 要確認 の 3 つで、要確認が無ければ畳んで要約の 1 行にする。チャットと同じ部品。
+// 確定 / AI の推測 / 要確認 の 3 つで、要確認が無ければ畳んで要約の 1 行にする。
 /** 縦に長い領域を切らずに撮る（幅はそのまま、高さだけを一時的に広げる）。 */
 async function screenshotWhole(page: Page, locator: Locator, path: string) {
   const viewport = page.viewportSize();
@@ -1423,7 +1423,7 @@ test("回答前の確認は別の画面へ移って戻ると同じ確認を続�
   await expect(page.getByRole("button", { name: "新しい質問を開始" })).toBeDisabled();
 
   // SQL 生成の画面は keep-alive。別の画面へ移っても確認は中止せず、戻ると続きから答えられる。
-  await navigateInApp(page, "/previous-chat");
+  await navigateInApp(page, "/direct-sql");
   await expect(panel).toBeHidden();
   await navigateInApp(page, "/query");
   await expect(heading).toBeVisible();
@@ -1805,7 +1805,7 @@ test("回答前の確認の検査の失敗は理由と詳細を出し、確認�
   await page.goto("/query");
   const panel = await startRequirementCheck(page);
   const error = panel.getByTestId("nl2sql-guided-clarification-error");
-  // チャットと同じ部品（理由・「詳細」・もう一度確認・確認せずに SQL を生成・中止）。
+  // 検査の失敗の表示（理由・「詳細」・もう一度確認・確認せずに SQL を生成・中止）。
   await expect(error).toContainText("サーバーのエラーを返しました（HTTP 500、2 回試行）");
   await expect(error).toContainText("もう一度確認するか、確認せずに SQL を生成してください。");
   await expect(error).toContainText("xai.grok-4.3");

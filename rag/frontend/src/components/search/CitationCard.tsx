@@ -8,7 +8,7 @@ import { CitationSourceSheet } from "./CitationSourceSheet";
 
 export { citationEvidenceItem, EVIDENCE_LABELS } from "./citation-evidence";
 
-/** 根拠のカードの操作の設定（チャット・RAG 検索・回答の記録・実行履歴で渡す）。 */
+/** 根拠のカードの操作の設定（RAG 検索・実行履歴で渡す）。 */
 export interface CitationCardOptions {
   /**
    * 引用箇所のプレビューを出すか。文書を読む権限（backend の `_DOCUMENT_VIEW`）が無い利用者の画面
@@ -38,7 +38,7 @@ export function CitationCard({ chunk, index, ...options }: CitationCardOptions &
       labels={EVIDENCE_LABELS}
       // 「根拠を表示」は文書を読む権限がある画面（preview）だけ。
       leadingActions={
-        preview && !item.sourceUnavailable ? (
+        preview ? (
           <EvidenceSourceButton fileName={item.fileName} onOpen={() => source.open(chunk)} labels={EVIDENCE_LABELS} />
         ) : undefined
       }

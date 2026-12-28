@@ -8,7 +8,7 @@ export const answerJa = {
   "answer.referenceIncomplete": "参照経路の一部を確認できませんでした。",
   "answer.step.rrfFusion": "検索結果の統合（RRF）",
   "answer.step.additionalFusion": "追加の検索結果統合",
-  // 回答（チャット・RAG 検索）の処理の経過（#2096。3 製品共通の ChatProgress と、その下の「詳細」）。
+  // 回答（RAG 検索）の処理の経過（#2096。3 製品共通の ChatProgress と、その下の「詳細」）。
   "answer.process.title": "処理の経過",
   // 回答の注意書き（3 製品で共通の文。#2405）
   "answer.notice.label": "回答の注意書き",
@@ -53,7 +53,7 @@ export const answerJa = {
   "answer.step.expandEntities": "対象の名前と別名で関連する根拠を探す",
   "answer.step.prepareFigures": "根拠の位置から図を切り出す",
   "answer.step.loadDocumentInfo": "文書の先頭ページを読み込む",
-  // Wiki の段（チャットの Wiki の経路・Wiki 検索。backend の `ANSWER_STEP_DISPLAY_NAMES` と同じ名前。#6247）。
+  // Wiki の段（`rag_chat` の Wiki の経路・Wiki 検索。backend の `ANSWER_STEP_DISPLAY_NAMES` と同じ名前。#6247）。
   "answer.step.wikiKeywordSearch": "Wiki: キーワードの検索",
   "answer.step.wikiCatalog": "Wiki: 目録の読み込み",
   "answer.step.wikiEmbedQuestion": "Wiki: 質問のベクトル化",

@@ -241,28 +241,6 @@ def unrestricted_access_scope() -> Iterator[None]:
 
 
 @contextmanager
-def shared_conversation_reader(owner_user_uuid: str) -> Iterator[None]:
-    """共有された会話を読む間だけ、会話の持ち主の条件を ``owner_user_uuid`` にする（D-7303）。
-
-    `ChatSharing.open` が見せてよいと決めた後に、会話とメッセージを読む所だけで使う。検索・回答
-    プロファイルと資料の範囲は見る人のまま。根拠の確認は、この外で見る人の範囲で行う。
-    """
-    token = set_audit_request_context(
-        replace(
-            current_audit_request_context(),
-            user_id_hash=user_id_hash_for(owner_user_uuid),
-            user_uuid=None,
-            all_users_visible=False,
-            personal=NO_PERSONAL_SCOPE,
-        )
-    )
-    try:
-        yield
-    finally:
-        reset_audit_request_context(token)
-
-
-@contextmanager
 def system_access_context(*, personal: PersonalScope = NO_PERSONAL_SCOPE) -> Iterator[None]:
     """利用者の要求の外の信頼した処理（取込の worker・CLI）を、範囲の制限なしで動かす（#3250）。
 
@@ -371,8 +349,7 @@ def caller_owns(owner_user_id_hash: str | None) -> bool:
 def user_id_hash_for(user_id: str, settings: Settings | None = None) -> str | None:
     """利用者の ID（UUID・local の利用者）から、保存に使う `user_id_hash` を作る。
 
-    会話は利用者を hash でしか持たないので、system_admin の一覧の利用者の表示名は、利用者の UUID を
-    同じ hash にして引き当てる（#1889）。
+    context と同じ作り方。テストが、保存した行の持ち主を作るのに使う。
     """
     return _header_hash(user_id, settings or get_settings())
 

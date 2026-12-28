@@ -596,11 +596,6 @@ def test_graph_run_filter_and_aggregate_detail(
     auth.user_with_permissions("viewer", ["menu.history"])
     viewer = login(client, "viewer")
     row = _row("run-graph", surface="graph")
-    pool = _capture(monkeypatch, [[row], [{"count_value": 1}]])
-    response = client.get("/api/history/runs", params={"surface": "graph"}, headers=viewer)
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["items"][0]["surface"] == "graph"
-    assert all(call.parameters["run_surface"] == "graph" for call in pool.connection.calls)
     metrics = {
         "mode": "question",
         "strategy": "keyword",
@@ -623,7 +618,7 @@ def test_graph_run_filter_and_aggregate_detail(
             [
                 {
                     **row,
-                    "question_full": "合成の質問",
+                    "question": "合成の質問",
                     "error_type": None,
                     "stages_json": {"conditions": metrics},
                     "citations_json": None,
@@ -850,7 +845,7 @@ def test_graph_details_hide_admin_metrics(
     }
     row = {
         **_row("run-graph", surface="graph"),
-        "question_full": "合成の質問",
+        "question": "合成の質問",
         "error_type": None,
         "stages_json": {"conditions": metrics},
         "citations_json": None,

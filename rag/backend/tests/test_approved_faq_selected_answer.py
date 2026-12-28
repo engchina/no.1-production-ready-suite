@@ -25,7 +25,7 @@ from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome
 from app.rag.approved_faq_answer import APPROVED_FAQ_ANSWER_STAGE
-from app.rag.pipeline import ChatTurn, PreparedHistoryRewrite, RagPipeline
+from app.rag.pipeline import ChatTurn, RagPipeline
 from app.rag.search_answer_profile_knowledge import add_approved_faq, save_approved_faq_settings
 from app.schemas.search import SearchRequest
 from tests.search_answer_profile_support import FakeKnowledgeOracle
@@ -181,7 +181,6 @@ async def _run(
     monkeypatch: pytest.MonkeyPatch,
     selected: dict[str, str],
     *,
-    prepared: PreparedHistoryRewrite | None = None,
     history: list[ChatTurn] | None = None,
 ) -> tuple[Any, TraceSummary, list[str], FakeLlm, FaqOracle]:
     engine_queries: list[str] = []
@@ -204,9 +203,6 @@ async def _run(
         oracle=cast(Any, oracle),
         genai=cast(Any, StubGenAi()),
         llm=cast(Any, llm),
-        history_question_prepared=prepared is not None,
-        prepared_history_rewrite=prepared,
-        attachment_conversation_id="conv-1",
     )
     request = SearchRequest(query=QUESTION, search_answer_profile_id=PROFILE)
     with (
@@ -242,7 +238,7 @@ async def test_selected_faq_answer_is_returned_verbatim_without_models(
 
     response, summary, engine_queries, llm, oracle = await _run(monkeypatch, selected)
 
-    # 検索・会話の添付・回答の生成を通さず、モデルも呼ばない（原文のまま。出典の行も足さない）。
+    # 検索・回答の生成を通さず、モデルも呼ばない（原文のまま。出典の行も足さない）。
     assert llm.calls == []
     assert engine_queries == []
     assert response.answer == ANSWER
@@ -258,28 +254,8 @@ async def test_selected_faq_answer_is_returned_verbatim_without_models(
     assert step.display.kind == APPROVED_FAQ_ANSWER_STAGE
     fields = {f.label: f.value for f in step.display.details.fields}
     assert fields["選んだ Q&A"] == QUESTION
-    assert _stage(summary, "attachment_evidence") is None
     # 回答の記録は、ほかの回答と同じく残す。
     assert len(oracle.saved) == 1
-
-
-@pipeline_test
-async def test_chat_records_the_prepared_completion_before_the_faq_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """チャットは送信の前に済ませた補完の段を残し、補完を呼び直さずに FAQ の回答を返す。"""
-    selected = {"id": "faq-1", "question": QUESTION, "answer": ANSWER}
-    prepared = PreparedHistoryRewrite(window=(0, 100_000_000), confirmed_facts=(), intent="search")
-
-    response, summary, engine_queries, llm, _ = await _run(
-        monkeypatch, selected, prepared=prepared, history=[]
-    )
-
-    assert llm.calls == []
-    assert engine_queries == []
-    assert response.answer == ANSWER
-    stages = [s.attributes.get("pr.stage") for s in summary.spans]
-    assert "history_rewrite" in stages and APPROVED_FAQ_ANSWER_STAGE in stages
 
 
 @pipeline_test

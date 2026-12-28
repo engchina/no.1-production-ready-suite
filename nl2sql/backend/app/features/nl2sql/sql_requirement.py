@@ -41,7 +41,6 @@ from pydantic import BaseModel, ValidationError, field_validator
 from sqlglot import exp, parse_one
 from sqlglot.errors import ParseError
 
-from .chat_attachments import AttachmentContext
 from .models import (
     AllowedObjects,
     Nl2SqlProfile,
@@ -472,6 +471,8 @@ def requirement_response_format() -> dict[str, Any]:
 
 
 # LLM への指示の文。SQL を組み立てる文字列ではない（bandit B608 の誤検知）。
+# 添付（attachment_documents）と会話の履歴（conversation_history）は、前のチャットを消した今は入力に
+# 入らない（D-7348）。指示の文は SQL 生成と MCP の動きなので、実モデルで比べてから外す。
 SYSTEM_PROMPT = (  # nosec B608
     "## Step 1: 質問と入力の範囲を確認する\n"
     "あなたは Oracle AI Database の NL2SQL の要件確認器です。利用者の質問と、入力の schema・"  # nosec B608
@@ -605,10 +606,6 @@ class RequirementContext:
     today: date
     table_lookup: dict[str, str] = field(default_factory=dict)
     column_lookup: dict[str, str] = field(default_factory=dict)
-    # チャットの同じ会話の前のターン（質問と SQL。古い順。#1442）。結果の行は入れない。
-    conversation: list[dict[str, str]] = field(default_factory=list)
-    # 会話に添付した文書のうち、質問に使う部分（#7123）。
-    attachment_documents: list[dict[str, str]] = field(default_factory=list)
 
     def column(self, key: str) -> ColumnInfo | None:
         parts = key.rsplit(".", 1)
@@ -680,15 +677,9 @@ def build_requirement_context(
     ontology: SchemaOntology | None,
     view: ProfileOntologyView | None,
     today: date,
-    conversation: Sequence[Mapping[str, str]] = (),
-    attachments: AttachmentContext | None = None,
     retrieve_concepts: Callable[[dict[str, list[str]]], str | None] | None = None,
 ) -> RequirementContext:
-    """業務プロファイルの範囲の Schema・関係・業務の文脈を集める（代表値・件数は入れない）。
-
-    `conversation` はチャットの同じ会話の前のターン（質問と SQL。#1442）。Schema を絞るときの
-    関連にも、前の質問と SQL を含める（「多い順にして」だけでは表を選べないため）。
-    """
+    """業務プロファイルの範囲の Schema・関係・業務の文脈を集める（代表値・件数は入れない）。"""
 
     scope = {
         object_match_key(value)
@@ -749,31 +740,6 @@ def build_requirement_context(
                 info.references_other_tables = True
         tables[qualified] = info
         short_names.setdefault(short, []).append(qualified)
-
-    for attachment in attachments.tables if attachments else ():
-        key = catalog_match_key(attachment.name)
-        info = TableInfo(
-            key=key,
-            owner="",
-            name=attachment.name,
-            logical_name="",
-            comment=attachment.file_name,
-            table_type="ATTACHMENT",
-        )
-        for attachment_column in attachment.columns:
-            column_key = catalog_match_key(attachment.name, attachment_column.name)
-            info.columns[column_key] = ColumnInfo(
-                key=column_key,
-                display=column_key,
-                name=attachment_column.name,
-                logical_name="",
-                data_type=attachment_column.sql_type,
-                nullable=True,
-                comment="",
-                domain_name="",
-            )
-        tables[key] = info
-        short_names.setdefault(key, []).append(key)
 
     table_lookup: dict[str, str] = {}
     column_lookup: dict[str, str] = {}
@@ -838,27 +804,10 @@ def build_requirement_context(
         )
         corpus_parts.extend(str(value) for value in concept.get("aliases", []))
         corpus_parts.extend(str(value) for value in concept.get("values", []))
-    documents = [
-        {"file_name": name, "content": text}
-        for name, text in (attachments.documents if attachments else ())
-        if text.strip()
-    ]
-    corpus_parts.extend(document["content"] for document in documents)
     corpus = "\n".join(part for part in corpus_parts if part).casefold()
-    history = [
-        {
-            "question": str(turn.get("question") or ""),
-            "sql": str(turn.get("sql") or ""),
-            "status": str(turn.get("status") or ""),
-        }
-        for turn in conversation
-    ]
-    relevance_text = "\n".join(
-        [*(f"{turn['question']}\n{turn['sql']}" for turn in history), question]
-    )
     return RequirementContext(
         question=question,
-        tables=_relevant_tables(tables, relevance_text, concepts),
+        tables=_relevant_tables(tables, question, concepts),
         relationships=relationships,
         profile_context=profile_context,
         ontology_concepts=concepts,
@@ -867,8 +816,6 @@ def build_requirement_context(
         today=today,
         table_lookup=table_lookup,
         column_lookup=column_lookup,
-        conversation=history,
-        attachment_documents=documents,
     )
 
 
@@ -1038,10 +985,7 @@ def _ontology_concepts(
 def _relevant_tables(
     tables: dict[str, TableInfo], question: str, concepts: Sequence[Mapping[str, Any]]
 ) -> dict[str, TableInfo]:
-    """Schema が大きいときは、質問との関連で上位の表に絞る（範囲の外の表は元から入れない）。
-
-    利用者が添付した表は業務の表と別に数え、名前が質問に出なくても残す（#7237）。
-    """
+    """Schema が大きいときは、質問との関連で上位の表に絞る（範囲の外の表は元から入れない）。"""
 
     if len(tables) <= _MAX_CONTEXT_TABLES:
         return tables
@@ -1064,10 +1008,7 @@ def _relevant_tables(
         return value
 
     ranked = sorted(tables.values(), key=lambda info: (-score(info), info.key))
-    attached = [info for info in ranked if info.table_type == "ATTACHMENT"]
-    business = [info for info in ranked if info.table_type != "ATTACHMENT"]
-    selected = [*attached[:_MAX_CONTEXT_TABLES], *business[:_MAX_CONTEXT_TABLES]]
-    return {info.key: info for info in selected}
+    return {info.key: info for info in ranked[:_MAX_CONTEXT_TABLES]}
 
 
 _FISCAL_PATTERNS = (
@@ -1150,10 +1091,6 @@ def context_payload(
             else None
         ),
     }
-    if context.conversation:
-        payload["conversation_history"] = context.conversation
-    if context.attachment_documents:
-        payload["attachment_documents"] = context.attachment_documents
     if draft is not None:
         payload["current_draft"] = {
             "clarified_question_ja": draft.clarified_question_ja,

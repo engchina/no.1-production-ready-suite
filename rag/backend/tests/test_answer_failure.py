@@ -20,7 +20,6 @@ from pytest import LogCaptureFixture, MonkeyPatch
 from rag_engine.adapters import oci
 from rag_engine.generation.execution_record import AnswerExecutionError
 
-from app.api.routes import chat as chat_route
 from app.api.routes import search as search_route
 from app.main import app
 from app.rag.answer_failure import (
@@ -162,14 +161,6 @@ def test_rest_search_returns_502_with_the_reason_and_mcp_gets_the_code(
         ANSWER_INCOMPLETE_ERROR_CODE,
         502,
         message,
-    )
-
-
-def test_chat_error_message_names_the_reason() -> None:
-    assert "回答が出力の上限に達し" in chat_route._chat_error_message(_answer_failure())
-    assert (
-        chat_route._chat_error_message(RuntimeError("secret-host"))
-        == search_route.STREAM_ERROR_MESSAGE
     )
 
 
@@ -440,7 +431,6 @@ def test_network_failure_uses_safe_cause_and_action(
     assert not failure.incomplete and failure.reason is None
     assert ("管理者" in failure.message) is admin
     assert "private-endpoint" not in json.dumps(failure.event_fields(), ensure_ascii=False)
-    assert chat_route._chat_error_message(error) == failure.message
 
 
 def test_os_failure_outside_ai_keeps_generic_message() -> None:

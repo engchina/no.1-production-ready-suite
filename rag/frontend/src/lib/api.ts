@@ -1,4 +1,4 @@
-import type { ChatHistoryMatch, FailureDiagnosis } from "@production-ready/ui";
+import type { FailureDiagnosis } from "@production-ready/ui";
 import type { EvidenceReadingInput, EvidenceReadingWindow, OriginalSourceInput, OriginalSourceWindow } from "@production-ready/ui";
 import type {
   GuardrailSettingsData,
@@ -113,10 +113,7 @@ import type {
 import type {
   AnswerNoticeSettingsData,
   AnswerNoticeSettingsUpdate,
-  ChatAttachmentSettingsData,
-  ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption } from "@production-ready/ui";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
 export type {
@@ -142,7 +139,7 @@ export const API_REQUEST_TIMEOUT_MS = resolveTimeoutMs(
 /**
  * 回答を LLM で生成する `POST /api/search`（非ストリーム）の timeout（#375）。backend は回答生成を
  * `RAG_ANSWER_TIMEOUT_SECONDS`（画面で選べる最大 1200 秒。#5280）で打ち切って 504 と理由（時間切れになった工程）を
- * 返すので、画面は選べる最大より 30 秒長く待つ（設定の値に依らず固定。Nginx は 1260 秒）。SSE（`/api/search/stream`・チャットの送信）は画面で打ち切らない。
+ * 返すので、画面は選べる最大より 30 秒長く待つ（設定の値に依らず固定。Nginx は 1260 秒）。SSE（`/api/search/stream`）は画面で打ち切らない。
  */
 export const ANSWER_GENERATION_TIMEOUT_MS = 1_230_000;
 
@@ -151,9 +148,6 @@ export const ANSWER_GENERATION_TIMEOUT_MS = 1_230_000;
  * 投入と状態の取得は通常の API の timeout に収まる。
  */
 export const EVALUATION_JOB_POLL_INTERVAL_MS = 2_000;
-
-/** チャットが会話の回答の保存有無を一度に引き当てる trace_id の上限（backend と同じ）。 */
-export const ANSWER_TRACE_ID_FILTER_MAX = 100;
 
 /** 成功しても warning_messages を併せて返す応答（削除の後始末の失敗など）。 */
 export type Degradable<T> = T & { warning_messages: string[] };
@@ -265,11 +259,6 @@ export interface Page<T> {
   limit: number;
   offset: number;
   has_next: boolean;
-}
-
-/** 会話の履歴の 1 ページ。`history_days` は一覧を絞った期間（最後の更新が直近 N 日。0 は絞らない。#2340）。 */
-export interface ChatHistoryPage<T> extends Page<T> {
-  history_days?: number;
 }
 
 // --- 認証（platform の共通認証。#214） ---
@@ -1692,17 +1681,6 @@ export interface FileScopeBody {
   source_trace_id?: string;
 }
 
-/** 送り直した質問に付く検索の範囲の印（送った時点の写し。#6053）。 */
-export interface ChatFileScopeRecord {
-  method: "only" | "mix";
-  /** 選んだ資料のファイル名。 */
-  selected: string[];
-  /** この送り直しで新しく外した資料の数。 */
-  excluded_count: number;
-  /** 選んだ資料のうち、見る人が今見られるもの（質問をやり直すときに選び直す。#7236）。 */
-  selected_documents?: FileScopeDocument[];
-}
-
 export interface RetrievedChunk {
   document_id: string;
   chunk_id: string;
@@ -1718,152 +1696,6 @@ export interface RetrievedChunk {
 export interface CitationChunk extends RetrievedChunk {
   /** 引用した版が消えていて、今の版で本文が同じ箇所を返したときの、引用した chunk の ID（#4169）。 */
   carried_over_from_chunk_id?: string | null;
-}
-
-// --- チャット（会話 / マルチモデル比較）---
-export type ConversationStatus = "ACTIVE" | "ARCHIVED";
-export type MessageRole = "USER" | "ASSISTANT" | "SYSTEM";
-/**
- * メッセージの状態。回答は作成を始めた時点で `STREAMING`（作成中）で保存され、終わったら `COMPLETE`・
- * `ERROR`（失敗・中断）・`CANCELLED`（利用者の停止）になる（#1175）。
- */
-export type MessageStatus = "STREAMING" | "COMPLETE" | "ERROR" | "CANCELLED";
-
-export interface ChatMessage {
-  message_id: string;
-  conversation_id: string;
-  role: MessageRole;
-  content: string;
-  model: string | null;
-  citations: RetrievedChunk[];
-  /** 保存した根拠のうち、見ている利用者が今の権限で見られない根拠の数（抜粋・文書は届かない。#3252）。 */
-  withheld_evidence_count?: number;
-  guardrail_warnings: string[];
-  trace_id: string | null;
-  status: MessageStatus;
-  reply_to_message_id: string | null;
-  created_at: string;
-  /** 回答前に確認した内容（USER のメッセージだけ。確認しなかった質問は null / 未指定。#1839）。 */
-  clarification?: ChatClarificationRecord | null;
-  /** 回答の注意書き（システム設定の文。backend が回答の確定の後に付ける。確認の質問・無効のときは null / 未指定。#2405）。 */
-  notice?: string | null;
-  /** 会話の持ち主が送った質問か。system_admin が他の利用者の会話で送った質問は false（#1928）。 */
-  sent_by_owner?: boolean;
-  /** 持ち主以外が送った質問の、送った人の表示名（引けない利用者は空。#1928）。 */
-  sender_display_name?: string;
-  /** 質問に添付したファイル（#2517）。 */
-  attachments?: ChatAttachmentApiReference[];
-  /** 添付を使わなかった・一部だけ使ったことの知らせ（ASSISTANT の回答。#7123）。 */
-  attachment_notices?: ChatAttachmentApiNotice[];
-  /** 生成時の表示形式。未完了・古い回答は null / 未指定。 */
-  answer_format?: Record<string, string> | null;
-  /**
-   * 回答モデルへ添付した根拠の画像の件数（ASSISTANT の完了した回答。回答の記録の診断の `models.attached_images`。
-   * #3444）。画像を添付しなかった回答・記録の無い回答は 0 / 未指定。
-   */
-  answer_attached_images?: number;
-  /** 要求したモデルと違う、provider が応答で返したモデル（#5699）。 */
-  answer_other_response_models?: string[];
-  /** 利用者が選んだ登録済みQ&Aの回答をそのまま返した ASSISTANT の回答か（#5107）。 */
-  approved_faq_answer?: boolean;
-  /** 資料で答えた本文に引用を対応付けられなかった ASSISTANT の回答か（#5391）。 */
-  answer_citation_missing?: boolean;
-  /** 資料を選んで送り直した質問の検索の範囲（USER のメッセージだけ。通常の質問は null / 未指定。#6053）。 */
-  file_scope?: ChatFileScopeRecord | null;
-  /** 同じ所から分かれた前と後の質問（USER のメッセージだけ。分岐が無ければ null / 未指定。#7236）。 */
-  previous_branch_id?: string | null;
-  next_branch_id?: string | null;
-  /** 質問の検索を絞った文書の分類（USER のメッセージだけ。#7271）。 */
-  filters?: Record<string, string>;
-  /** 自分の個人用の資料も検索した質問か（USER のメッセージだけ。#7274）。 */
-  personal_documents?: boolean;
-}
-
-export interface ConversationSummary {
-  id: string;
-  search_answer_profile_id: string;
-  title: string | null;
-  status: ConversationStatus;
-  message_count: number;
-  created_at: string;
-  updated_at: string;
-  /** 見ている利用者の会話か。system_admin が他の利用者の会話を見るときは false（#1889。操作は本人と同じ。#1928）。 */
-  owned?: boolean;
-  /** system_admin の一覧・詳細だけに付く利用者の表示名（引けない利用者は空。#1889・#1696）。 */
-  actor_display_name?: string;
-  /** 検索で一致した所（検索の応答だけ。#7301）。 */
-  match?: ChatHistoryMatch | null;
-}
-
-export interface ConversationDetail extends ConversationSummary {
-  messages: ChatMessage[];
-  /** この会話で検索から外している資料（#6053）。送り直しにも新しい質問にも使わない。 */
-  excluded_documents?: FileScopeDocument[];
-}
-
-export interface ConversationCreateBody {
-  search_answer_profile_id: string;
-  title?: string | null;
-}
-
-export interface ConversationUpdateBody {
-  title: string;
-}
-
-export interface ChatMessageRequestBody {
-  content: string;
-  question_context_token?: string;
-  model_ids?: string[];
-  /** 自分の個人用の資料も検索するか（省略時は検索する。#7274）。 */
-  include_personal_documents?: boolean;
-  top_k?: number;
-  /** 利用者が選んだ登録済みQ&Aの id。検索も回答の生成もせず、Q&A の回答を原文のまま返す（#5107）。 */
-  approved_faq_id?: string;
-  /** 利用者が確認の質問に答えた内容（#717）。backend がルールから引き直す。 */
-  clarification?: GuideConditionAnswer;
-  /** 回答前の確認を「確認せずに回答」で飛ばした確認の id（会話に残すだけ。#1839）。 */
-  skipped_guide_condition_id?: string;
-  /** 画面が決めた質問の id（32 桁の 16 進。#1175）。送信の直後（`start` の前）の停止もこの id で取り消せる。 */
-  client_message_id?: string;
-  /** 質問に添付するファイル（添付の API の `attachment_id`。#2517）。 */
-  attachment_ids?: string[];
-  /** 質問を付ける 1 つ前の質問の id（`root` は会話の最初。#7236）。 */
-  parent_message_id?: string;
-}
-
-/** 回答前の確認の質問（業務ガイドの条件の確認。#1238）。 */
-export interface ClarificationOption {
-  id: string;
-  label: string;
-  description: string;
-  search_terms: string[];
-  premise: string;
-}
-
-export interface GuideConditionClarification {
-  question: string;
-  multiple: boolean;
-  allow_other: boolean;
-  options: ClarificationOption[];
-}
-
-export interface ClarificationSuggestionData {
-  guide_condition_id: string;
-  guide_title: string;
-  clarification: GuideConditionClarification;
-}
-
-export interface GuideConditionAnswer {
-  guide_condition_id: string;
-  option_ids: string[];
-  other_text: string;
-}
-
-/** 回答前に確認した内容（USER のメッセージに付く。#1839）。 */
-export interface ChatClarificationRecord {
-  outcome: "answered" | "skipped";
-  /** `free_text_only` は選択肢の無い（自由入力だけで答える）確認事項（答えに「その他: 」を付けない。#3410）。 */
-  entries: { prompt: string; selected?: string[]; other_text?: string; free_text_only?: boolean }[];
 }
 
 /** 回答に選べるモデル（既定のテキストモデルと既定の Vision モデルだけ。先頭が既定。#675）。 */
@@ -1910,7 +1742,6 @@ export interface FeedbackRequestBody {
   source_surface: FeedbackSourceSurface;
   document_id?: string | null;
   chunk_id?: string | null;
-  message_id?: string | null;
   content_snapshot?: FeedbackContentSnapshot | null;
   rating: CitationFeedbackRating;
   reason?: CitationFeedbackReason | null;
@@ -1976,10 +1807,6 @@ export interface FeedbackItem extends CurrentFeedbackItem {
   /** Agent のチャットの回答への評価なら、RAG の回答の使い方（#7352）。 */
   agent_answer?: "as_is" | "rewritten" | "combined" | null;
   search_answer_profile_name: string | null;
-  conversation_id: string | null;
-  conversation_title: string | null;
-  message_id: string | null;
-  model: string | null;
   file_name: string | null;
   question_preview: string | null;
   comment_preview: string | null;
@@ -2184,7 +2011,7 @@ export type EvaluationThresholds = Partial<Record<EvaluationMetricName, number |
  * 検索・回答の設定は選んだプロファイル。ケースは評価リクエストの Excel の検証の結果。
  */
 /**
- * 品質評価の回答の方法（#5340）。chat は RAG チャットと同じ経路（登録済みQ&A・業務ガイド・根拠の拡張あり）、
+ * 品質評価の回答の方法（#5340）。chat は MCP の `rag_chat` と同じ経路（登録済みQ&A・業務ガイド・根拠の拡張あり）、
  * search は画面の RAG 検索と同じ基本の RAG。
  */
 export type EvaluationAnswerMode = "chat" | "search";
@@ -4271,78 +4098,19 @@ export const api = {
       `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq/import/template`,
       "approved_faq_template.xlsx",
     ),
-  /**
-   * 質問に近い登録済みQ&A（一致度の下限以上・最大件数は backend が決める）。`conversationId`（チャット）を渡すと、
-   * backend が補完した質問で照合し、補完の token を返す（確認の照会・送信に渡すと補完を呼び直さない。#5107）。
-   * `signal` は RAG 検索の「停止」で照会を止めるのに使う（#915）。
-   */
-  suggestApprovedFaq: (
-    id: string,
-    query: string,
-    conversationId?: string | null,
-    signal?: AbortSignal,
-    parentMessageId?: string,
-  ) =>
-    request<ApprovedFaqSuggestionsData>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq/suggest`,
-      {
-        ...jsonBody({
-          query,
-          ...(conversationId ? { conversation_id: conversationId } : {}),
-          ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
-        }),
-        signal,
-      },
-    ),
-  /** `questionContextToken` は Q&A の照会で済ませた補完の token（補完を呼び直さない。#5107）。 */
-  suggestClarification: (
-    id: string,
-    query: string,
-    conversationId?: string | null,
-    questionContextToken?: string | null,
-    parentMessageId?: string,
-  ) =>
-    request<{ suggestion: ClarificationSuggestionData | null; question_context_token?: string | null }>(
-      `/api/search-answer-profiles/${encodeURIComponent(id)}/clarifications/suggest`,
-      jsonBody({
-        query,
-        ...(conversationId ? { conversation_id: conversationId } : {}),
-        ...(questionContextToken ? { question_context_token: questionContextToken } : {}),
-        ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
-      }),
-    ),
   /** プロファイルごとの Q&A の設定（回答の前に提示するか）を保存する（#684）。 */
   setApprovedFaqSettings: (id: string, settings: ApprovedFaqSettingsUpdate) =>
     request<ApprovedFaqListData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq/settings`,
       { ...jsonBody(settings), method: "PUT" },
     ),
-  listAnswerRecords: (params: {
-    searchAnswerProfileId: string;
-    limit: number;
-    offset?: number;
-    /** 指定するとその回答だけを返す（チャットが会話の回答の保存有無を引き当てる）。 */
-    traceIds?: string[];
-  }) => {
-    const search = new URLSearchParams({
-      search_answer_profile_id: params.searchAnswerProfileId,
-      limit: String(params.limit),
-      offset: String(params.offset ?? 0),
-    });
-    for (const traceId of params.traceIds ?? []) search.append("trace_id", traceId);
-    return request<Page<AnswerRecordSummary>>(`/api/search/answers?${search.toString()}`);
-  },
-  // 実行履歴（チャット・RAG 検索の実行。#1890）。見え方は backend が決める（system_admin は全員、
-  // それ以外は自分が実行した実行と、自分の会話で他の人が実行した実行。#1889・#1954）。
+  // 実行の詳細（RAG 検索・Wiki 検索・Graph 検索。#1890）。見え方は backend が決める（system_admin は全員、
+  // それ以外は自分が実行した実行だけ。#1889）。
   getRun: (runId: string) =>
     request<RunDetail>(`/api/history/runs/${encodeURIComponent(runId)}`),
   /** 実行の処理の経過（実行の詳細と同じ見え方。共通の span の表の snapshot。#3226）。 */
   getRunTrace: (runId: string, signal?: AbortSignal) =>
     request<TraceSnapshotData>(`/api/history/runs/${encodeURIComponent(runId)}/trace`, { signal }),
-  getAnswerRecord: (traceId: string) =>
-    request<AnswerRecordDetail>(
-      `/api/search/answers/${encodeURIComponent(traceId)}`,
-    ),
   getRuntimeKnowledge: (id: string) =>
     request<RuntimeKnowledgeData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge`,
@@ -4397,93 +4165,11 @@ export const api = {
       { timeoutMs: ANSWER_GENERATION_TIMEOUT_MS },
     ),
 
-  // チャット（会話 / マルチモデル比較）
-  /** 会話の一覧。`query` があれば、本人の会話をその語で探す（期間の外も。語は URL に書かず本文で送る。#7301）。 */
-  listConversations: (
-    params: { search_answer_profile_id?: string; limit?: number; offset?: number; query?: string } = {},
-    signal?: AbortSignal,
-  ) => {
-    const search = new URLSearchParams();
-    if (params.search_answer_profile_id)
-      search.set("search_answer_profile_id", params.search_answer_profile_id);
-    if (params.limit != null) search.set("limit", String(params.limit));
-    if (params.offset != null) search.set("offset", String(params.offset));
-    const qs = search.toString();
-    return request<ChatHistoryPage<ConversationSummary>>(
-      `/api/chat/conversations${params.query ? "/search" : ""}${qs ? `?${qs}` : ""}`,
-      { ...(params.query ? jsonBody({ query: params.query }) : {}), signal },
-    );
-  },
-  createConversation: (body: ConversationCreateBody) =>
-    request<ConversationDetail>("/api/chat/conversations", jsonBody(body)),
-  /** 会話で最後に使った分岐。`messageId` があれば、その質問・回答を含む分岐（最後に使った分岐は変えない。#7236）。 */
-  getConversation: (id: string, messageId?: string) =>
-    request<ConversationDetail>(
-      `/api/chat/conversations/${encodeURIComponent(id)}${messageId ? `?message_id=${encodeURIComponent(messageId)}` : ""}`,
-    ),
-  /** 会話を Word か Excel で保存する（`lastQuestionId` は画面に出ている最後の質問。そこまでの分岐だけ。#7302）。 */
-  exportConversation: (id: string, lastQuestionId: string, format: ChatDownloadFormat) =>
-    requestFile(
-      `/api/chat/conversations/${encodeURIComponent(id)}/export?format=${format}&message_id=${encodeURIComponent(lastQuestionId)}`,
-      `chat.${format}`,
-    ),
-  /** 1 つの回答とその質問を Word か Excel で保存する（#7302）。 */
-  exportAnswer: (id: string, answerId: string, format: ChatDownloadFormat) =>
-    requestFile(
-      `/api/chat/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(answerId)}/export?format=${format}`,
-      `chat.${format}`,
-    ),
-  /** 質問（`messageId`）を通る分岐へ切り替え、会話で最後に使った分岐にする（持ち主だけ。#7236）。 */
-  selectConversationBranch: (id: string, messageId: string) =>
-    request<ConversationDetail>(
-      `/api/chat/conversations/${encodeURIComponent(id)}/branch`,
-      jsonBody({ message_id: messageId }),
-    ),
-  updateConversation: (id: string, body: ConversationUpdateBody) =>
-    request<ConversationSummary>(
-      `/api/chat/conversations/${encodeURIComponent(id)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    ),
-  deleteConversation: (id: string) =>
-    request<null>(`/api/chat/conversations/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
-  /** 会話で外している資料を戻し、残りを返す（#6053）。 */
-  restoreExcludedDocuments: (id: string, documentIds: string[], messageId?: string) =>
-    request<FileScopeDocument[]>(
-      `/api/chat/conversations/${encodeURIComponent(id)}/excluded-documents/restore`,
-      jsonBody({ document_ids: documentIds, ...(messageId ? { message_id: messageId } : {}) }),
-    ),
   /** 資料を選んで検索し直す面で、一度に選べる資料の数の上限（#5981・#6053）。 */
   getFileScopeLimits: () => request<{ selection_limit: number }>("/api/search/file-scope"),
-  /**
-   * 質問（`messageId`）への回答の作成を止める（#1175）。接続を切っても作成は止まらないので、「停止」はこの API で
-   * 取り消す。作成中の回答は `CANCELLED` で保存される。
-   */
-  cancelChatAnswer: (conversationId: string, messageId: string) =>
-    request<{ cancelled: boolean }>(
-      `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/cancel`,
-      { method: "POST" },
-    ),
-  /**
-   * 回答（`messageId` は ASSISTANT のメッセージ）の処理の経過（共通の span の表の snapshot。#3226）。会話を開ける
-   * 利用者だけ（他人の会話は 404）。イベントは未検証の入力として `useTraceProgressSnapshot` が検証する。
-   */
-  getChatAnswerTrace: (conversationId: string, messageId: string, signal?: AbortSignal) =>
-    request<TraceSnapshotData>(
-      `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/trace`,
-      { signal },
-    ),
   /** RAG 検索の実行（配信の `run` の trace_id）の処理の経過（実行中は表を実行の id で引く。#3226）。 */
   getSearchRunTrace: (runId: string, signal?: AbortSignal) =>
     request<TraceSnapshotData>(`/api/search/runs/${encodeURIComponent(runId)}/trace`, { signal }),
-  listCompareModels: () => request<CompareModel[]>("/api/chat/models"),
-  /** 利用者がチャットで選べるモデル（3 製品共通。#7234）。 */
-  listChatModels: () => request<ChatModelOption[]>("/api/chat-models"),
   listEvaluationModels: () => request<CompareModel[]>("/api/evaluation/models"),
   listSearchAnswerModels: () => request<CompareModel[]>("/api/search/models"),
   listProfileAnswerModels: () => request<CompareModel[]>("/api/search-answer-profiles/answer-models"),
@@ -4656,7 +4342,7 @@ export const api = {
   getAidpIntegration: (options: SettingsRequestOptions = {}) =>
     request<AidpIntegrationData>("/api/settings/database/aidp", { signal: options.signal }),
 
-  // 設定: チャットの添付（設定は製品ごと。#2517）
+  // 設定: 軌跡の記録
   getTraceRecordingSettings: (options: SettingsRequestOptions = {}) =>
     request<TraceRecordingSettingsData>("/api/settings/trace-recording", { signal: options.signal }),
   updateTraceRecordingSettings: (body: { enabled: boolean }) =>
@@ -4665,15 +4351,6 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  getChatAttachmentSettings: (options: SettingsRequestOptions = {}) =>
-    request<ChatAttachmentSettingsData>("/api/settings/chat-attachments", { signal: options.signal }),
-  updateChatAttachmentSettings: (body: ChatAttachmentSettingsUpdate) =>
-    request<ChatAttachmentSettingsData>("/api/settings/chat-attachments", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-
   // 設定: Graph Credential（DB の中の OCI 資格証明。#7005）
   getGraphCredential: (options: SettingsRequestOptions = {}) =>
     request<OracleCredentialData>("/api/settings/graph-credential", { signal: options.signal }),
@@ -5034,19 +4711,6 @@ export interface DocumentSectionRevisionDiff {
   changes: DocumentSectionRevisionChange[];
 }
 
-export interface ApprovedFaqSuggestionData {
-  id: string;
-  question: string;
-  answer: string;
-  score: number;
-}
-
-export interface ApprovedFaqSuggestionsData {
-  suggestions: ApprovedFaqSuggestionData[];
-  /** `conversation_id` を渡した照会で backend が済ませた補完の token（使える Q&A が無ければ null。#5107）。 */
-  question_context_token?: string | null;
-}
-
 // --- 検索・回答プロファイルの知識: 用語・同義語(runtime knowledge) ---
 export interface RuntimeKnowledgeData {
   search_answer_profile_id: string;
@@ -5174,9 +4838,9 @@ export interface SupportGuideDraftTryData {
   elapsed_ms: number;
 }
 
-// --- 実行履歴（チャット・RAG 検索の実行。#1890） ---
+// --- 実行履歴（RAG 検索・Wiki 検索・Graph 検索の実行。#1890） ---
 /** 実行の種類（wiki = Wiki 検索の検索ボタンの 1 回。#6128）。 */
-export type RunSurface = "search" | "chat" | "wiki" | "graph";
+export type RunSurface = "search" | "wiki" | "graph";
 export type RunStatus = "success" | "blocked" | "error";
 
 export interface RunSummary {
@@ -5196,10 +4860,8 @@ export interface RunSummary {
   error_stage: string | null;
   model_id: string | null;
   models?: string[];
-  conversation_id: string | null;
-  message_id: string | null;
   created_at: string;
-  /** 見ている利用者自身が実行したか（持ち主の会話で system_admin が実行した行は false。#1954）。 */
+  /** 見ている利用者自身が実行したか（system_admin が見る他の人の実行は false。#1954）。 */
   executed_by_me: boolean;
   /** 実行した利用者（実行者）の表示名。見る人を問わず返る（引けない利用者は空文字。#1954）。 */
   executor_display_name: string;
@@ -5222,8 +4884,8 @@ export interface RunFeedback {
 
 /** 作った回答を保存できなかった記録（回答は返す。#2342）。 */
 export interface StorageFailure {
-  /** 保存できなかったもの（回答の記録 / 会話の回答）。 */
-  step: "answer_record_save" | "chat_message_save";
+  /** 保存できなかったもの（回答の記録）。 */
+  step: "answer_record_save";
   error_type: string;
   /** ORA-03146 などのコード（例外の本文は持たない）。 */
   error_code: string | null;
@@ -5243,10 +4905,6 @@ export interface RunDetail extends RunSummary {
   error_code?: string | null;
   /** 回答を作ったが保存できなかった記録（#2342）。古い記録には無い。 */
   storage_failures?: StorageFailure[];
-  /** 会話の持ち主の表示名（会話の無い・削除された会話の実行は null、引けない利用者は空文字。#1954）。 */
-  conversation_owner_display_name: string | null;
-  /** 見ている利用者が会話の持ち主か（会話の無い実行は null。#1954）。 */
-  owned_by_me: boolean | null;
   answer: string | null;
   /** 回答の記録が保持期間で消えた・読めないとき false。 */
   answer_available: boolean;
@@ -5257,7 +4915,7 @@ export interface RunDetail extends RunSummary {
   withheld_evidence_count?: number;
   answer_diagnostics: Record<string, JsonValue> | null;
   feedback: RunFeedback[];
-  /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。チャット・古い記録は null。 */
+  /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。ほかの検索・古い記録は null。 */
   search_conditions?: RunSearchConditions | null;
   /** 自分の個人用の資料も検索した実行か（#7274）。 */
   personal_documents?: boolean;
@@ -5279,8 +4937,6 @@ export interface RunDetail extends RunSummary {
   } | null;
   /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
   wiki_search?: RunWikiSearch | null;
-  /** Wiki で選んだ原文からのチャットの、元の Wiki 検索の run id（#6128）。 */
-  wiki_run_id?: string | null;
   /**
    * 実行のモデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した実行は null（未計測）。
    * LLM を呼ばなかった実行は `requests` が 0 の実測。
@@ -5315,27 +4971,4 @@ export interface TraceSnapshotData {
   events: unknown[];
   dropped_spans?: number | null;
   read_truncated?: boolean;
-}
-
-// --- 保存された回答(rag_poc の answer JSON 相当) ---
-export interface AnswerRecordSummary {
-  trace_id: string;
-  search_answer_profile_id: string | null;
-  surface: "search" | "chat";
-  answer_engine: string;
-  question: string;
-  rewritten_question: string | null;
-  confidence: string | null;
-  created_at: string;
-}
-
-export interface AnswerRecordDetail extends AnswerRecordSummary {
-  answer: string;
-  citations: RetrievedChunk[];
-  /** 保存した根拠のうち、見ている利用者が今の権限で見られない根拠の数（抜粋・文書は届かない。#3252）。 */
-  withheld_evidence_count?: number;
-  answer_diagnostics: Record<string, JsonValue>;
-  /** 回答に付けた注意書き（この機能より前の回答・確認の質問は null / 未指定。#2405）。 */
-  notice?: string | null;
-
 }

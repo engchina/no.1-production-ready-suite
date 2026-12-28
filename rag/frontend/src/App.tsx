@@ -20,7 +20,6 @@ import { SecurityPermissionsPage } from "@/components/security/SecurityPermissio
 import { SecurityRolesPage } from "@/components/security/SecurityRolesPage";
 import { SecurityUsersPage } from "@/components/security/SecurityUsersPage";
 import { AccountRoute, SecurityApiKeysPage } from "@/components/security/ApiKeysPages";
-import { ChatClient } from "@/components/chat/ChatClient";
 import { DocumentCategoriesClient } from "@/components/document-categories/DocumentCategoriesClient";
 import { DocumentDetailPage } from "@/components/documents/DocumentDetailPage";
 import { EvaluationClient } from "@/components/evaluation/EvaluationClient";
@@ -42,7 +41,6 @@ import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsCl
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
 import { GraphBuildSettingsClient } from "@/components/settings/GraphBuildSettingsClient";
 import { GraphCredentialSettingsClient } from "@/components/settings/GraphCredentialSettingsClient";
-import { ChatAttachmentSettingsClient } from "@/components/settings/ChatAttachmentSettingsClient";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { ModelSettingsClient } from "@/components/settings/ModelSettingsClient";
 import { OciSettingsClient } from "@/components/settings/OciSettingsClient";
@@ -115,13 +113,12 @@ export function App() {
         <Route path={APP_ROUTES.documentCategories} element={<DocumentCategoriesClient />} />
         <Route path={`${APP_ROUTES.documents}/:id`} element={<DocumentDetailRoute />} />
         <Route path={APP_ROUTES.chat} element={<EmbeddedChatPage />} />
-        <Route path={APP_ROUTES.previousChat} element={<ChatClient />} />
         <Route path={APP_ROUTES.search} element={<SearchClient />} />
         <Route path={APP_ROUTES.wikiSearch} element={<WikiSearchClient />} />
         <Route path={APP_ROUTES.graphSearch} element={<GraphSearchClient />} />
         <Route path={APP_ROUTES.personalDocuments} element={<PersonalDocumentsClient />} />
         <Route path={`${APP_ROUTES.personalDocuments}/:id`} element={<PersonalDocumentDetailRoute />} />
-        {/* 実行履歴（チャット・RAG 検索の実行。#1890）。詳細は全幅（Agent の実行履歴と同じ型）。 */}
+        {/* 実行履歴（3 製品の実行。#1890）。詳細は全幅（Agent の実行履歴と同じ型）。 */}
         <Route path={APP_ROUTES.history} element={<RunHistoryPage />} />
         <Route path={`${APP_ROUTES.history}/:runId`} element={<RunHistoryDetailRoute />} />
         <Route path={APP_ROUTES.evaluation} element={<EvaluationClient />} />
@@ -173,7 +170,6 @@ export function App() {
         <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
         <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
-        <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
         <Route path={APP_ROUTES.securityRoles} element={<SecurityRolesPage />} />
         <Route path={APP_ROUTES.securityApiKeys} element={<SecurityApiKeysPage />} />
@@ -444,15 +440,6 @@ function SettingsTraceRecordingRoute() {
     <div>
       <PageHeader wide title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
-    </div>
-  );
-}
-
-function SettingsChatAttachmentsRoute() {
-  return (
-    <div>
-      <PageHeader wide title={t("nav.settingsChatAttachments")} subtitle={t("settings.chatAttachments.subtitle")} />
-      <ChatAttachmentSettingsClient />
     </div>
   );
 }

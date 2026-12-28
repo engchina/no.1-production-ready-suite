@@ -11,7 +11,6 @@ from rag_parser_core.language import current_pack
 
 from app.api.router import api_router
 from app.api.routes import (
-    chat,
     documents,
     evaluation,
     feedback,
@@ -54,8 +53,6 @@ UNBOUND_ROUTERS = {
     "app.api.routes.wiki",
     "app.api.routes.wiki_search:profile_router",
     "app.security.router",
-    "pr_system_settings.chat_model",
-    "pr_system_settings.chat_sharing.router",
 }
 
 # 言語資源は読むが、保存した指示を使うモデルの呼び出しが無い router。
@@ -95,7 +92,6 @@ def test_every_router_without_published_language_is_listed() -> None:
     assert unbound == UNBOUND_ROUTERS
     assert not bound & unbound
     assert {
-        chat.__name__,
         documents.__name__,
         evaluation.__name__,
         mcp.__name__,

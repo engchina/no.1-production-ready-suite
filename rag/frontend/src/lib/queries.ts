@@ -19,7 +19,6 @@ import {
 } from "@tanstack/react-query";
 
 import {
-  ANSWER_TRACE_ID_FILTER_MAX,
   EVALUATION_JOB_POLL_INTERVAL_MS,
   api,
   ApiError,
@@ -56,9 +55,6 @@ import {
   type SearchAnswerProfileCreateRequest,
   type SearchAnswerProfileStatus,
   type SearchAnswerProfileUpdateRequest,
-  type ConversationCreateBody,
-  type ConversationDetail,
-  type ConversationUpdateBody,
   type ParserAdapterSettingsUpdate,
   type ParserAdapterSettingsData,
   type ChunkingSettingsData,
@@ -183,19 +179,10 @@ export const queryKeys = {
   }) => ["search-answer-profiles", params] as const,
   searchAnswerProfile: (id: string) => ["search-answer-profiles", id] as const,
   inheritedAnswerContact: () => ["search-answer-profiles", "inherited-contact"] as const,
-  conversations: (params: {
-    search_answer_profile_id?: string;
-    limit?: number;
-    offset?: number;
-    query?: string;
-  }) => ["conversations", params] as const,
-  conversation: (id: string) => ["conversations", id] as const,
   currentFeedback: (traceId: string) =>
     ["feedback", "current", traceId] as const,
   feedback: (params: FeedbackListParams) => ["feedback", params] as const,
   feedbackDetail: (id: string) => ["feedback", "detail", id] as const,
-  compareModels: ["chat", "models"] as const,
-  chatModels: ["chat-models"] as const,
   searchAnswerModels: ["search", "models"] as const,
   modelSettings: ["settings", "model"] as const,
   databaseSettings: ["settings", "database"] as const,
@@ -1685,27 +1672,6 @@ export function useTrySupportGuideDraft(searchAnswerProfileId: string) {
   });
 }
 
-/**
- * 指定した trace_id のうち、保存された回答があるもの（チャットの会話の回答用。#304）。
- * 開いている会話の回答だけを引き当てる。
- */
-export function useSavedAnswerTraceIds(searchAnswerProfileId: string | null, traceIds: string[]) {
-  const ids = traceIds.slice(-ANSWER_TRACE_ID_FILTER_MAX);
-  return useQuery({
-    queryKey: ["answer-records", searchAnswerProfileId, "trace-ids", ids],
-    queryFn: async () => {
-      const page = await api.listAnswerRecords({
-        searchAnswerProfileId: searchAnswerProfileId as string,
-        limit: ids.length,
-        traceIds: ids,
-      });
-      return new Set(page.items.map((answer) => answer.trace_id));
-    },
-    enabled: Boolean(searchAnswerProfileId) && ids.length > 0,
-  });
-}
-
-/** 保存された回答 1 件。traceId が null の間は取得しない。 */
 /** 実行履歴の詳細（回答・根拠・処理の経過・フィードバック）。 */
 export function useRunHistoryDetail(runId: string | null) {
   return useQuery({
@@ -1714,14 +1680,6 @@ export function useRunHistoryDetail(runId: string | null) {
     enabled: Boolean(runId),
     // 見え方の外・保存期間を過ぎた実行は 404。理由をすぐに出す（再試行しない）。
     retry: retryUnlessNotFound,
-  });
-}
-
-export function useAnswerRecord(traceId: string | null) {
-  return useQuery({
-    queryKey: ["answer-record", traceId],
-    queryFn: () => api.getAnswerRecord(traceId as string),
-    enabled: Boolean(traceId),
   });
 }
 
@@ -1828,67 +1786,6 @@ export function useUpdateSearchAnswerProfile() {
   });
 }
 
-/** チャット会話一覧(検索・回答プロファイル scope)。`query` があれば、その語で探した結果（#7301）。 */
-export function useConversations(params: {
-  search_answer_profile_id?: string;
-  limit?: number;
-  offset?: number;
-  query?: string;
-}) {
-  return useQuery({
-    queryKey: queryKeys.conversations(params),
-    queryFn: ({ signal }) => api.listConversations(params, signal),
-    enabled: params.search_answer_profile_id != null,
-    retry: false,
-    // ページを送る間は前のページを出したままにする（同じ検索・回答プロファイルの間だけ。#403）。
-    placeholderData: (previous, previousQuery) =>
-      (previousQuery?.queryKey[1] as { search_answer_profile_id?: string } | undefined)?.search_answer_profile_id ===
-      params.search_answer_profile_id
-        ? previous
-        : undefined,
-  });
-}
-
-/** チャット会話詳細(メッセージ列を含む)。 */
-/** 作成中（STREAMING）の回答がある会話を取り直す間隔（#1175）。 */
-export const CONVERSATION_STREAMING_POLL_MS = 2_000;
-
-/**
- * チャット会話の詳細。`pollStreaming` のときは、作成中（STREAMING）の回答がある間だけ取り直す（再読込の後・
- * 配信を購読し直せないとき、保存済みの作成中の回答が完了に変わるまで。#1175）。
- */
-export function useConversation(id: string | null, options: { pollStreaming?: boolean } = {}) {
-  const pollStreaming = options.pollStreaming ?? false;
-  const qc = useQueryClient();
-  return useQuery({
-    queryKey: queryKeys.conversation(id ?? ""),
-    // 取り直しは今出している分岐のまま（別のタブで分岐を切り替えても、読んでいる会話を入れ替えない。#7236）。
-    queryFn: () =>
-      api.getConversation(
-        id as string,
-        qc.getQueryData<ConversationDetail>(queryKeys.conversation(id as string))
-          ?.messages.findLast((message) => message.role === "USER")?.message_id,
-      ),
-    enabled: id != null,
-    refetchInterval: (query) =>
-      pollStreaming && query.state.data?.messages.some((message) => message.status === "STREAMING")
-        ? CONVERSATION_STREAMING_POLL_MS
-        : false,
-  });
-}
-
-/** チャット会話作成。 */
-export function useCreateConversation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: ConversationCreateBody) =>
-      api.createConversation(payload),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["conversations"] });
-    },
-  });
-}
-
 /** trace ごとの自分の最新フィードバック。 */
 export function useCurrentFeedback(traceId: string | null) {
   return useQuery({
@@ -1945,56 +1842,7 @@ export function useFeedbackDetail(id: string | null) {
   });
 }
 
-/** チャット会話名更新。 */
-export function useUpdateConversation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: ConversationUpdateBody;
-    }) => api.updateConversation(id, payload),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["conversations"] });
-    },
-  });
-}
-
-/** チャット会話削除。削除した会話の詳細は再取得（404）させずに捨てる。 */
-export function useDeleteConversation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteConversation(id),
-    onSuccess: async (_data, id) => {
-      qc.removeQueries({ queryKey: queryKeys.conversation(id), exact: true });
-      await qc.invalidateQueries({ queryKey: ["conversations"] });
-    },
-  });
-}
-
-/**
- * チャットの「回答するモデル」の候補（既定のテキストモデルと Vision モデル。#675）。
- *
- * 候補は今の既定のモデルから作るので、cache を長く使わない（staleTime は既定の 0）。画面を開いたとき・
- * タブに戻ったときに取り直し、別のタブ・別の製品で保存したモデル設定も反映する。この画面のモデル設定の
- * 保存は `ModelSettingsClient` が捨てる（#1416）。
- */
-export function useCompareModels(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.compareModels,
-    queryFn: () => api.listCompareModels(),
-    enabled,
-  });
-}
-
-/** 利用者がチャットで選べるモデル（#7234）。モデル設定の保存は `ModelSettingsClient` が捨てる。 */
-export function useChatModels() {
-  return useQuery({ queryKey: queryKeys.chatModels, queryFn: () => api.listChatModels() });
-}
-
-/** RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。cache は `useCompareModels` と同じ（#1416）。 */
+/** RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。候補は今の既定のモデルから作るので、cache を長く使わない（#1416）。 */
 export function useProfileAnswerModels() {
   return useQuery({
     queryKey: ["search-answer-profiles", "answer-models"],

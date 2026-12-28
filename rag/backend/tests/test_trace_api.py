@@ -1,7 +1,7 @@
 """処理の経過の読み出しの API と、MCP の trace のテスト（共通の span の表。#3226 の案 A）。
 
-- 読み出し: チャットの回答・実行履歴・回答の記録・RAG 検索の実行を、今の判定（会話を開ける・実行
-  履歴の見え方・回答の記録の持ち主）で開き、その記録の trace id で表を読む。system_admin は全員の
+- 読み出し: 実行履歴・回答の記録・RAG 検索の実行を、今の判定（実行履歴の見え方・回答の記録の
+  持ち主）で開き、その記録の trace id で表を読む。system_admin は全員の
   span、それ以外は自分の span だけ。終端は記録の状態（正本）で、表で実行中の span は終端に合わせて
   閉じる。工程の詳細は記録から足し、書けなかった span の数は応答に入れる。
 - trace の親: サービストークン（Agent）の MCP の要求だけ Agent の traceparent を親にし、API キーと
@@ -31,12 +31,10 @@ from pr_backend_core.observability.tracing import (
 )
 from pytest import MonkeyPatch
 
-from app.api.routes import chat as chat_route
 from app.api.routes import history as history_route
 from app.api.routes import mcp as mcp_route
 from app.api.routes import search as search_route
 from app.api.routes import wiki_search as wiki_route
-from app.clients.oracle import StoredMessage
 from app.config import Settings
 from app.main import app
 from app.rag import trace_store
@@ -47,7 +45,6 @@ from app.rag.request_context import (
 )
 from app.rag.trace_store import AnswerTrace, mcp_request_trace, operation_trace_parent
 from app.security.permissions import (
-    MENU_CHAT,
     MENU_HISTORY,
     MENU_SEARCH,
     MENU_WIKI_SEARCH,
@@ -55,7 +52,6 @@ from app.security.permissions import (
 )
 from tests.security_support import enable_production_auth, login
 from tests.support import TEST_USER_ID, AsgiTestClient
-from tests.test_chat_api import FakeChatOracle, _chat_conversation
 from tests.test_run_history import RecordingStore
 from tests.trace_store_support import FakeTraceDb
 
@@ -120,145 +116,9 @@ def _record(*, dropped: int = 0) -> dict[str, Any]:
     }
 
 
-@pytest.fixture
-def chat_fake(monkeypatch: MonkeyPatch) -> FakeChatOracle:
-    fake = FakeChatOracle()
-    _chat_conversation(fake, "conv-t")
-    monkeypatch.setattr(chat_route, "OracleClient", lambda *a, **k: fake)
-    return fake
-
-
-def _answer(fake: FakeChatOracle, *, status: str, progress: object) -> None:
-    now = datetime.now(UTC)
-    fake.messages["conv-t"] = [
-        StoredMessage(id="u-1", conversation_id="conv-t", role="USER", content="q", created_at=now),
-        StoredMessage(
-            id=ANSWER_ID,
-            conversation_id="conv-t",
-            role="ASSISTANT",
-            content="",
-            status=status,
-            reply_to_message_id="u-1",
-            lease_owner="pytest-other:1:x",
-            heartbeat_at=now,
-            created_at=now,
-            progress=progress,  # type: ignore[arg-type]
-        ),
-    ]
-
-
-CHAT_TRACE = f"/api/chat/conversations/conv-t/messages/{ANSWER_ID}/trace"
-
-
 # --------------------------------------------------------------------------- #
 # チャットの回答
 # --------------------------------------------------------------------------- #
-
-
-def test_chat_trace_returns_running_spans_with_details(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb
-) -> None:
-    """作成中の回答は表の span をそのまま返し（終端なし）、開いた段の詳細を記録から足す。"""
-    _tree(trace_db, TEST_USER_ID)
-    _answer(chat_fake, status="STREAMING", progress=_record())
-
-    data = client.get(CHAT_TRACE).json()["data"]
-    events = data["events"]
-    assert [event["type"] for event in events] == ["step", "step"]
-    assert {event["status"] for event in events} == {"running"}
-    assert {event["target_id"] for event in events} == {ANSWER_ID}
-    step = next(event for event in events if event["step_id"] == STEP)
-    assert step["parent_id"] == ROOT
-    assert step["params"] == {"name": "文書検索"}
-    assert step["details"]["fields"][0]["value"] == "合成の検索文"
-    assert data["dropped_spans"] is None
-    # 表は記録の trace id で引く（画面から trace id は受け取らない）。
-    assert trace_db.queries[-1][1]["trace_id"] == TRACE_ID
-
-
-@pytest.mark.parametrize(
-    ("status", "terminal", "closed"),
-    [
-        ("COMPLETE", "done", "done"),
-        ("ERROR", "failed", "failed"),
-        ("CANCELLED", "cancelled", "skipped"),
-    ],
-    ids=["complete", "error", "cancelled"],
-)
-def test_chat_trace_closes_running_spans_with_message_status(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb, status: str, terminal: str, closed: str
-) -> None:
-    """終わった回答は回答の状態（正本）を終端にし、表で実行中のまま残った span を閉じる。"""
-    _tree(trace_db, TEST_USER_ID)
-    _answer(chat_fake, status=status, progress=_record(dropped=2))
-
-    data = client.get(CHAT_TRACE).json()["data"]
-    events = data["events"]
-    assert events[-1] == {**events[-1], "type": "terminal", "status": terminal}
-    assert {event["status"] for event in events if event["type"] == "step"} == {closed}
-    # 書けなかった span があったら応答に入れる（画面は「一部の処理だけを記録しています。」）。
-    assert data["dropped_spans"] == 2
-
-
-def test_chat_trace_of_legacy_record_returns_only_terminal(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb
-) -> None:
-    """古い形式の記録（段のイベントの一覧）は表を読まず、終端だけを返す（画面は古い形式の案内）。"""
-    _answer(chat_fake, status="COMPLETE", progress=[{"type": "step", "step_id": "x"}])
-
-    events = client.get(CHAT_TRACE).json()["data"]["events"]
-    assert [(event["type"], event["status"]) for event in events] == [("terminal", "done")]
-    assert trace_db.queries == []
-
-
-def test_chat_trace_before_root_span_is_empty(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb
-) -> None:
-    """root の span が始まる前（trace id がまだ無い）作成中の回答は空（古い形式にしない）。"""
-    _answer(
-        chat_fake,
-        status="STREAMING",
-        progress={"trace_id": None, "trace_dropped_spans": 0, "span_details": {}},
-    )
-    assert client.get(CHAT_TRACE).json()["data"] == {
-        "events": [],
-        "dropped_spans": None,
-        "read_truncated": False,
-    }
-
-
-def test_chat_trace_is_404_outside_the_conversation(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb
-) -> None:
-    """会話が無い・回答が無い・質問（USER）の id は 404（会話の取得と同じ判定）。"""
-    _answer(chat_fake, status="COMPLETE", progress=_record())
-    assert client.get(f"/api/chat/conversations/none/messages/{ANSWER_ID}/trace").status_code == 404
-    assert client.get("/api/chat/conversations/conv-t/messages/unknown/trace").status_code == 404
-    assert client.get("/api/chat/conversations/conv-t/messages/u-1/trace").status_code == 404
-
-
-def test_non_admin_sees_only_own_spans_and_admin_sees_all(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb, monkeypatch: MonkeyPatch
-) -> None:
-    """system_admin 以外は自分が持ち主の span だけ、system_admin は全員の span を読む。"""
-    auth = enable_production_auth(monkeypatch)
-    chatter = auth.user_with_permissions("chatter", [MENU_CHAT])
-    admin_role = auth.create_role([MENU_CHAT])
-    auth.create_user("admin", [admin_role], system_admin=True)
-    _tree(trace_db, chatter.user_uuid, status="done")
-    _span(trace_db, "3" * 16, owner="someone-else", parent=ROOT)
-    _answer(chat_fake, status="COMPLETE", progress=_record())
-
-    own = client.get(CHAT_TRACE, headers=login(client, "chatter")).json()["data"]["events"]
-    assert {event["step_id"] for event in own if event["type"] == "step"} == {ROOT, STEP}
-    assert trace_db.queries[-1][1]["viewer"] == chatter.user_uuid
-    every = client.get(CHAT_TRACE, headers=login(client, "admin")).json()["data"]["events"]
-    assert {event["step_id"] for event in every if event["type"] == "step"} == {
-        ROOT,
-        STEP,
-        "3" * 16,
-    }
-    assert "viewer" not in trace_db.queries[-1][1]
 
 
 # --------------------------------------------------------------------------- #
@@ -277,14 +137,8 @@ class _RunStore:
 
 
 class _Oracle:
-    def __init__(self, message: StoredMessage | None = None, answer: dict[str, Any] | None = None):
-        self.message = message
+    def __init__(self, answer: dict[str, Any] | None = None):
         self.answer = answer
-
-    async def get_chat_message(
-        self, _conversation_id: str, _message_id: str
-    ) -> StoredMessage | None:
-        return self.message
 
     async def get_answer_record(self, _trace_id: str) -> dict[str, Any] | None:
         return self.answer
@@ -294,8 +148,6 @@ def _run_row(run_id: str, **overrides: Any) -> dict[str, Any]:
     return {
         "run_id": run_id,
         "status": "success",
-        "conversation_id": None,
-        "message_id": None,
         "stages_json": {"trace": _record()},
         **overrides,
     }
@@ -321,33 +173,95 @@ def test_run_history_trace_reads_the_run_record(
     assert client.get("/api/history/runs/run-other/trace").status_code == 404
 
 
-def test_chat_run_prefers_the_message_record(
-    trace_db: FakeTraceDb, monkeypatch: MonkeyPatch
-) -> None:
-    """チャットの実行は、会話の回答の記録（同じ trace。後の工程の詳細まで持つ）を優先する。"""
-    run_record = {**_record(), "span_details": {}}
-    row = _run_row(
-        "run-chat",
-        conversation_id="conv-t",
-        message_id=ANSWER_ID,
-        stages_json={"trace": run_record},
-    )
-    monkeypatch.setattr(_RunStore, "rows", {"run-chat": row})
-    monkeypatch.setattr(history_route, "RunHistoryStore", _RunStore)
-    message = StoredMessage(
-        id=ANSWER_ID,
-        conversation_id="conv-t",
-        role="ASSISTANT",
-        content="",
-        created_at=datetime.now(UTC),
-        progress=_record(),
-    )
-    monkeypatch.setattr(history_route, "OracleClient", lambda *a, **k: _Oracle(message))
-    _tree(trace_db, TEST_USER_ID, status="done")
+RUN_TRACE = "/api/history/runs/run-1/trace"
 
-    events = client.get("/api/history/runs/run-chat/trace").json()["data"]["events"]
+
+@pytest.fixture
+def saved_run(monkeypatch: MonkeyPatch) -> dict[str, Any]:
+    """実行履歴に保存した 1 件（状態と処理の経過の記録はテストで変える）。"""
+    row = _run_row("run-1")
+    monkeypatch.setattr(_RunStore, "rows", {"run-1": row})
+    monkeypatch.setattr(history_route, "RunHistoryStore", _RunStore)
+    monkeypatch.setattr(history_route, "OracleClient", lambda *a, **k: _Oracle())
+    return row
+
+
+@pytest.mark.parametrize(
+    ("status", "terminal", "closed"),
+    [
+        ("success", "done", "done"),
+        ("error", "failed", "failed"),
+    ],
+)
+def test_trace_closes_running_spans_with_run_status_and_adds_details(
+    saved_run: dict[str, Any],
+    trace_db: FakeTraceDb,
+    status: str,
+    terminal: str,
+    closed: str,
+) -> None:
+    """実行の状態（正本）を終端にし、表で実行中のまま残った span を閉じ、詳細を記録から足す。"""
+    _tree(trace_db, TEST_USER_ID)
+    saved_run.update(status=status, stages_json={"trace": _record(dropped=2)})
+
+    data = client.get(RUN_TRACE).json()["data"]
+    events = data["events"]
+    assert events[-1] == {**events[-1], "type": "terminal", "status": terminal}
+    assert {event["status"] for event in events if event["type"] == "step"} == {closed}
     step = next(event for event in events if event.get("step_id") == STEP)
+    assert step["parent_id"] == ROOT
+    assert step["params"] == {"name": "文書検索"}
     assert step["details"]["fields"][0]["value"] == "合成の検索文"
+    # 書けなかった span があったら応答に入れる（画面は「一部の処理だけを記録しています。」）。
+    assert data["dropped_spans"] == 2
+    # 表は記録の trace id で引く（画面から trace id は受け取らない）。
+    assert trace_db.queries[-1][1]["trace_id"] == TRACE_ID
+
+
+def test_trace_of_legacy_record_returns_only_terminal(
+    saved_run: dict[str, Any], trace_db: FakeTraceDb
+) -> None:
+    """古い形式の記録（段のイベントの一覧）は表を読まず、終端だけを返す（画面は古い形式の案内）。"""
+    saved_run["stages_json"] = {"trace": [{"type": "step", "step_id": "x"}]}
+
+    events = client.get(RUN_TRACE).json()["data"]["events"]
+    assert [(event["type"], event["status"]) for event in events] == [("terminal", "done")]
+    assert trace_db.queries == []
+
+
+def test_non_admin_sees_only_own_spans_and_admin_sees_all(
+    saved_run: dict[str, Any], trace_db: FakeTraceDb, monkeypatch: MonkeyPatch
+) -> None:
+    """system_admin 以外は自分が持ち主の span だけ、system_admin は全員の span を読む。"""
+    auth = enable_production_auth(monkeypatch)
+    viewer = auth.user_with_permissions("viewer", [MENU_HISTORY])
+    admin_role = auth.create_role([MENU_HISTORY])
+    auth.create_user("admin", [admin_role], system_admin=True)
+    _tree(trace_db, viewer.user_uuid, status="done")
+    _span(trace_db, "3" * 16, owner="someone-else", parent=ROOT)
+
+    own = client.get(RUN_TRACE, headers=login(client, "viewer")).json()["data"]["events"]
+    assert {event["step_id"] for event in own if event["type"] == "step"} == {ROOT, STEP}
+    assert trace_db.queries[-1][1]["viewer"] == viewer.user_uuid
+    every = client.get(RUN_TRACE, headers=login(client, "admin")).json()["data"]["events"]
+    assert {event["step_id"] for event in every if event["type"] == "step"} == {
+        ROOT,
+        STEP,
+        "3" * 16,
+    }
+    assert "viewer" not in trace_db.queries[-1][1]
+
+
+@pytest.mark.parametrize("dropped", [0, 7])
+def test_trace_with_zero_spans_keeps_known_writer_drops(
+    saved_run: dict[str, Any], trace_db: FakeTraceDb, dropped: int
+) -> None:
+    """認可済みの実行の欠落数は、span表が空でも消さない。"""
+    saved_run["stages_json"] = {"trace": _record(dropped=dropped)}
+    data = client.get(RUN_TRACE).json()["data"]
+    assert [event["type"] for event in data["events"]] in ([], ["terminal"])
+    assert data["dropped_spans"] == (dropped or None)
+    assert data["read_truncated"] is False
 
 
 def test_answer_record_trace_reads_diagnostics_record(
@@ -387,9 +301,6 @@ def test_search_run_trace_looks_up_running_run_by_operation_id(
 
 def test_trace_endpoints_are_registered_with_the_record_permissions() -> None:
     """trace の API は、その記録の画面と同じ権限（manifest の登録）。"""
-    assert permission_for_route(
-        "GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"
-    ) == frozenset({MENU_CHAT})
     assert permission_for_route("GET", "/history/runs/{run_id}/trace") == frozenset({MENU_HISTORY})
     # KB の検索テストは削除した（#5455）。RAG 検索の画面だけ。
     assert permission_for_route("GET", "/search/runs/{run_id}/trace") == frozenset({MENU_SEARCH})
@@ -400,7 +311,6 @@ def test_trace_endpoints_are_registered_with_the_record_permissions() -> None:
         "GET", "/search/answers/{trace_id}"
     )
     for path in (
-        "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace",
         "/history/runs/{run_id}/trace",
         "/search/runs/{run_id}/trace",
         "/search/answers/{trace_id}/trace",
@@ -410,9 +320,9 @@ def test_trace_endpoints_are_registered_with_the_record_permissions() -> None:
         )
 
 
-@pytest.mark.parametrize("surface", ["chat", "history", "search", "answer"])
+@pytest.mark.parametrize("surface", ["history", "search", "answer"])
 def test_body_page_requires_readable_primary_record_before_loading(
-    chat_fake: FakeChatOracle, monkeypatch: MonkeyPatch, surface: str
+    monkeypatch: MonkeyPatch, surface: str
 ) -> None:
     body = prepare_body("合成の全文末尾。", part_characters=4)
     page = BodyPage(body.reference, "complete", None, (list(body.parts())[1],), 2)
@@ -427,11 +337,8 @@ def test_body_page_requires_readable_primary_record_before_loading(
         calls.append((trace, kind, record_id, kwargs))
         return page
 
-    if surface == "chat":
-        route: Any = chat_route
-        _answer(chat_fake, status="COMPLETE", progress=saved)
-        path, kind, record_id = CHAT_TRACE, "message", ANSWER_ID
-    elif surface == "answer":
+    route: Any
+    if surface == "answer":
         route = search_route
         monkeypatch.setattr(route, "OracleClient", lambda *a, **k: oracle)
         path, kind, record_id = "/api/search/answers/record-a/trace", "answer_record", "record-a"
@@ -446,44 +353,12 @@ def test_body_page_requires_readable_primary_record_before_loading(
     assert response.json()["data"]["parts"][0]["text"] == list(body.parts())[1].text
     assert response.json()["data"]["next_part"] == 2
     assert calls == [(saved, kind, record_id, {"span_id": STEP, "slot": "input", "first_part": 1})]
-    if surface == "chat":
-        chat_fake.messages["conv-t"] = []
-    elif surface == "answer":
+    if surface == "answer":
         oracle.answer = None
     else:
         monkeypatch.setattr(_RunStore, "rows", {})
     assert client.get(path + f"/spans/{STEP}/input/body").status_code == 404
     assert len(calls) == 1
-
-
-def test_history_body_uses_same_saved_source_as_trace_snapshot(monkeypatch: MonkeyPatch) -> None:
-    saved = _record()
-    message = StoredMessage(
-        id=ANSWER_ID,
-        conversation_id="conv-t",
-        role="ASSISTANT",
-        content="",
-        created_at=datetime.now(UTC),
-        progress=saved,
-    )
-    monkeypatch.setattr(history_route, "OracleClient", lambda *a, **k: _Oracle(message))
-    monkeypatch.setattr(history_route, "RunHistoryStore", _RunStore)
-    monkeypatch.setattr(
-        _RunStore,
-        "rows",
-        {"record-a": _run_row("record-a", conversation_id="conv-t", message_id=ANSWER_ID)},
-    )
-    calls: list[tuple[object, str, str]] = []
-
-    def read(trace: object, kind: str, record_id: str, **_: Any) -> BodyPage:
-        calls.append((trace, kind, record_id))
-        body = prepare_body("合成本文", part_characters=10)
-        return BodyPage(body.reference, "complete", None, tuple(body.parts()), None)
-
-    monkeypatch.setattr(history_route, "read_saved_trace_body", read)
-    response = client.get(f"/api/history/runs/record-a/trace/spans/{STEP}/input/body")
-    assert response.status_code == 200
-    assert calls == [(saved, "message", ANSWER_ID)]
 
 
 # --------------------------------------------------------------------------- #
@@ -681,18 +556,3 @@ def test_writer_is_started_only_when_the_database_is_configured(monkeypatch: Mon
         assert trace_store.trace_span_writer() is None
     finally:
         trace_store.set_trace_span_writer(previous)
-
-
-@pytest.mark.parametrize("dropped", [0, 7])
-def test_chat_trace_with_zero_spans_keeps_known_writer_drops(
-    chat_fake: FakeChatOracle, trace_db: FakeTraceDb, dropped: int
-) -> None:
-    """認可済みの回答の欠落数は、span表が空でも消さない。"""
-    _answer(chat_fake, status="COMPLETED", progress=_record(dropped=dropped))
-    response = client.get(CHAT_TRACE)
-    assert response.status_code == 200
-    assert response.json()["data"] == {
-        "events": [],
-        "dropped_spans": dropped or None,
-        "read_truncated": False,
-    }

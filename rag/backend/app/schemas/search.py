@@ -284,7 +284,7 @@ class SearchRequest(BaseModel):
         default=True,
         description=(
             "False なら回答を生成しない(RAG 検索の画面。#649)。根拠を集め終えるまで(質問の理解・"
-            "拡張・文書の検索・回答フロー・章節の拡張・要求ごとの根拠の確認)はチャットと同じ工程で、"
+            "拡張・文書の検索・回答フロー・章節の拡張・要求ごとの根拠の確認)は回答を作るときと同じ工程で、"
             "同じ LLM(画面の選択など)を呼ぶ。回答の生成と検査はしない"
             "(#3506)。"
         ),
@@ -447,13 +447,13 @@ class SearchDiagnostics(BaseModel):
     config_fingerprint: str = ""
 
 
-StorageFailureStep = Literal["answer_record_save", "chat_message_save"]
+StorageFailureStep = Literal["answer_record_save"]
 
 
 class StorageFailure(BaseModel):
     """作った回答を保存できなかった記録（回答は返す。#2342）。
 
-    ``step`` は保存できなかったもの（回答の記録 / 会話の回答）、``error_code`` は
+    ``step`` は保存できなかったもの（回答の記録）、``error_code`` は
     ``ORA-03146`` などのコード（例外の本文・業務データは入れない）。
     """
 
@@ -577,7 +577,7 @@ def _only_categories(filters: dict[str, str]) -> dict[str, str]:
     return normalize_search_filters(filters)
 
 
-# チャット・Wiki 検索・Graph 検索が受ける条件（分類の 3 段だけ。RAG 検索の ``filters`` と同じ形）。
+# Wiki 検索・Graph 検索が受ける条件（分類の 3 段だけ。RAG 検索の ``filters`` と同じ形）。
 CategoryFilters = Annotated[SearchFilters, AfterValidator(_only_categories)]
 
 

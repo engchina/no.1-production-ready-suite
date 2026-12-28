@@ -37,8 +37,8 @@ import {
 //   （既定 100 件）。読み込み中は経過時間と表の Skeleton。条件・ページ・開いた行は作業状態に残る。
 // - 状態は共通の 7 つに写し、`[data-run-status]` で確かめる（success → succeeded・blocked・error → failed）。
 // - 375px は表が 2 列で、状態・日時・所要時間が題名の下の 1 行（`[data-run-history-compact-meta]`）。
-// - 見え方（Issue 1889・1954）: system_admin は全員の実行、それ以外は自分が実行した実行と、自分の会話で
-//   他の人（system_admin）が実行した実行。「実行者」の列と絞り込みは他の人の実行が見える利用者だけ。
+// - 見え方（Issue 1889）: system_admin は全員の実行、それ以外は自分が実行した実行。「実行者」の列と絞り込みは
+//   他の人の実行が見える利用者だけ。
 // - 詳細: RunDetailLayout（概要 → 処理の経過〔タイムラインと処理の詳細〕→ 回答 → 根拠 → フィードバック）をタブ無しの 1 枚で。
 
 const PAGE_SIZE = 100;
@@ -55,7 +55,7 @@ function sinceAgeMs(since: string | null | undefined) {
 interface RunRow {
   answer_diagnostics?: unknown;
   run_id: string;
-  surface: "search" | "chat" | "wiki" | "graph";
+  surface: "search" | "wiki" | "graph";
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
   question: string | null;
@@ -69,14 +69,9 @@ interface RunRow {
   elapsed_ms: number | null;
   error_stage: string | null;
   model_id: string | null;
-  conversation_id: string | null;
-  message_id: string | null;
   created_at: string;
   executed_by_me: boolean;
   executor_display_name: string;
-  /** 詳細だけの項目（会話の持ち主。既定は会話のある実行なら自分）。 */
-  conversation_owner_display_name?: string | null;
-  owned_by_me?: boolean | null;
   /** 詳細だけの項目（失敗の種類・コードと保存できなかった記録。#2342）。 */
   error_type?: string | null;
   error_code?: string | null;
@@ -90,9 +85,8 @@ interface RunRow {
   graph_proof_available?: boolean;
   graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
   graph_search?: { mode: string; strategy: string; files?: number; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
-  /** 詳細だけの項目（Wiki 検索の範囲と件数・元の Wiki 検索の run id。#6128）。 */
+  /** 詳細だけの項目（Wiki 検索の範囲と件数。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
-  wiki_run_id?: string | null;
   /** 詳細だけの項目（回答の本文。既定は 1 文）。 */
   answer?: string | null;
   /** 詳細だけの項目（モデルの呼び出しの回数と利用量。記録の無い実行は null。#3419）。 */
@@ -111,25 +105,24 @@ interface RunRow {
   } | null;
 }
 
+/** RAG 検索の実行。奇数の番号は回答を作った実行、偶数の番号は回答を作らない検索。 */
 function run(index: number, overrides: Partial<RunRow> = {}): RunRow {
-  const chat = index % 2 === 1;
+  const answered = index % 2 === 1;
   return {
     run_id: `run-${index}`,
-    surface: chat ? "chat" : "search",
+    surface: "search",
     search_answer_profile_id: "bv-1",
     search_answer_profile_name: "受注業務",
     question: `受注の登録方法 ${index}`,
-    answer_generated: chat,
+    answer_generated: answered,
     status: "success",
-    answer_outcome: chat ? "answered" : null,
-    confidence: chat ? "high" : null,
-    needs_human_review: chat ? false : null,
+    answer_outcome: answered ? "answered" : null,
+    confidence: answered ? "high" : null,
+    needs_human_review: answered ? false : null,
     citation_count: 2,
     elapsed_ms: 1200 + index,
     error_stage: null,
     model_id: null,
-    conversation_id: chat ? `conv-${index}` : null,
-    message_id: chat ? `msg-${index}` : null,
     // 期間の既定（過去 24 時間）に入る直近の時刻（行の番号が大きいほど 1 分ずつ古い）。
     created_at: new Date(RECENT_BASE_MS - index * 60 * 1000).toISOString(),
     executed_by_me: true,
@@ -150,13 +143,6 @@ const CITATION = {
 function detail(row: RunRow) {
   return {
     ...row,
-    conversation_owner_display_name:
-      row.conversation_owner_display_name !== undefined
-        ? row.conversation_owner_display_name
-        : row.conversation_id
-          ? "ローカル利用者"
-          : null,
-    owned_by_me: row.owned_by_me !== undefined ? row.owned_by_me : row.conversation_id ? true : null,
     error_type: row.error_type !== undefined ? row.error_type : row.status === "error" ? "TimeoutError" : null,
     answer: row.answer !== undefined ? row.answer : row.answer_generated ? "受注番号を入力して登録します。" : null,
     answer_available: row.answer_generated,
@@ -262,7 +248,7 @@ async function mockRuns(page: Page, rows: RunRow[], { gated = false } = {}) {
   const history = await mockRunHistory(page, rows.map(({ usage, ...item }) => runHistoryRow({
     product: "rag",
     run_id: item.run_id,
-    kind: { search: "rag_search", chat: "chat", wiki: "wiki_search", graph: "graph_search" }[item.surface],
+    kind: { search: "rag_search", wiki: "wiki_search", graph: "graph_search" }[item.surface],
     status: { success: "succeeded", blocked: "blocked", error: "failed" }[item.status],
     question: item.question,
     target_name: item.search_answer_profile_name ?? "",
@@ -463,7 +449,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const recent = new Date(Date.now() - HOUR_MS).toISOString();
     const { listRequests } = await mockRuns(page, [
       run(1, { created_at: recent }),
-      run(2, { status: "error", question: "失敗した質問", created_at: recent }),
+      run(2, { surface: "wiki", status: "error", question: "失敗した質問", created_at: recent }),
       run(3, { created_at: new Date(Date.now() - 20 * DAY_MS).toISOString() }),
     ]);
 
@@ -484,8 +470,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(toolbar).toContainText("1 件（全 3 件）");
 
     await chooseFilter(page, "状態", "すべて");
-    await chooseFilter(page, "種類", "チャット");
-    expect(listRequests().at(-1)?.get("kind")).toBe("chat");
+    await chooseFilter(page, "種類", "RAG 検索");
+    expect(listRequests().at(-1)?.get("kind")).toBe("rag_search");
     await expect(page.getByTestId("run-row-run-1")).toBeVisible();
     await expect(page.getByTestId("run-row-run-2")).toHaveCount(0);
 
@@ -703,11 +689,11 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     page,
   }, testInfo) => {
     await mockLocalAuth(page);
-    const rows = Array.from({ length: 30 }, (_, index) => run(index + 1));
+    const rows = Array.from({ length: 30 }, (_, index) => run(index + 1, index % 2 ? { surface: "wiki" } : {}));
     await mockRuns(page, rows);
 
     await page.goto("/history");
-    await chooseFilter(page, "種類", "チャット");
+    await chooseFilter(page, "種類", "RAG 検索");
     await expect(page.getByTestId("run-row-run-1")).toBeVisible();
     await page.getByTestId("run-history-pagination").getByRole("combobox", { name: "表示件数" }).click();
     await page.getByRole("option", { name: "10 件" }).click();
@@ -737,17 +723,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(summary).toContainText("受注の登録方法 21");
     await expect(summary.locator('[data-run-fact="target"]')).toContainText("受注業務");
     await expect(summary.locator('[data-run-fact="executor"] dd')).toHaveText("自分");
-    // 自分が実行した自分の会話は「会話の持ち主」を出さない。
-    await expect(summary.locator('[data-run-fact="owner"]')).toHaveCount(0);
-    await expect(page.getByTestId("run-history-open-chat")).toHaveAttribute(
-      "href",
-      /\/previous-chat\?search_answer_profile_id=bv-1&conversation_id=conv-21#message-msg-21$/
-    );
-    // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
-    await expect(page.getByTestId("run-history-open-chat")).toHaveText("会話を開く");
-    await expect(page.getByTestId("run-history-open-chat")).toHaveAccessibleName("会話を開く（この実行のチャット）");
     await expect(page.getByTestId("run-history-answer")).toContainText("受注番号を入力して登録します。");
-    // 根拠はチャットと同じ部品（「AI に渡した N 件 …」の折りたたみ。既定は閉じる。#2328）。
+    // 根拠は RAG 検索と同じ部品（「AI に渡した N 件 …」の折りたたみ。既定は閉じる。#2328）。
     const evidence = page.getByTestId("run-history-evidence").getByTestId("answer-citations");
     await expect(evidence.locator("summary")).toContainText("AI に渡した");
     await expect(evidence).not.toHaveAttribute("open", "");
@@ -755,7 +732,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("run-history-citations")).toContainText("受注マニュアル.pdf");
     await expect(page.getByTestId("run-history-citations")).toHaveClass(/bounded-scroll-area-lg/);
 
-    // 処理の経過: 既定は「N ステップ・合計 M 秒」の 1 行に閉じる（回答の根拠・チャットの処理の経過と同じ開閉。#2473）。
+    // 処理の経過: 既定は「N ステップ・合計 M 秒」の 1 行に閉じる（回答の根拠と同じ開閉。#2473）。
     // 段の数は入れ子の工程も数える。開くと段と、回答フローの工程（字下げ）。所要時間は文字でも出す。
     const timeline = page.getByTestId("run-history-timeline");
     const timelineSummary = page.getByTestId("run-history-timeline-summary");
@@ -797,7 +774,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       "href",
       /\/feedback\?feedback=fb-1&period=all$/
     );
-    // 処理の詳細（回答の記録の詳細と識別子。チャットの処理の経過と同じ名前・部品）は、処理の経過の節の中のタイムラインの
+    // 処理の詳細（回答の記録の詳細と識別子。RAG 検索の処理の経過と同じ名前・部品）は、処理の経過の節の中のタイムラインの
     // 後ろに既定で閉じて置く。根拠の節の後ろやページの末尾に別の節として出さない（#2325）。
     const technical = timeline.getByTestId("run-history-technical");
     const processDetailsSummary = page.getByTestId("run-history-process-details");
@@ -805,21 +782,16 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const lastStepBox = await timeline.locator("[data-run-timeline-step]").last().boundingBox();
     const detailsSummaryBox = await processDetailsSummary.boundingBox();
     expect(lastStepBox && detailsSummaryBox && detailsSummaryBox.y > lastStepBox.y).toBeTruthy();
-    await expect(technical.getByText("conv-21")).toBeHidden();
+    await expect(technical.getByText(SPAN_TRACE_ID)).toBeHidden();
     await processDetailsSummary.click();
-    await expect(technical.getByText("conv-21")).toBeVisible();
+    await expect(technical.getByText(SPAN_TRACE_ID)).toBeVisible();
     await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { document.documentElement.dataset.copiedId = value; } } }));
-    for (const [label, value] of [["Trace ID", SPAN_TRACE_ID], ["会話 ID", "conv-21"], ["回答メッセージ ID", "msg-21"]]) {
-      await technical.getByRole("button", { name: `${label} をコピー`, exact: true }).click();
-      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.copiedId)).toBe(value);
-    }
+    await technical.getByRole("button", { name: "Trace ID をコピー", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.copiedId)).toBe(SPAN_TRACE_ID);
     // 「処理の詳細」の先頭に Trace ID（「トレースの詳細」の 2 つ目の表示は無い。#3226）。
     await expect(technical.locator("[data-trace-id-row]")).toContainText(SPAN_TRACE_ID);
     await expect(page.getByTestId("trace-details-toggle")).toHaveCount(0);
     await expect(technical.getByText("信頼度: high")).toHaveCount(0);
-    await expect(technical.locator("[data-process-identifier]")).toHaveCount(3);
-    await expect(technical.getByRole("button", { name: "会話 ID をコピー", exact: true })).toBeVisible();
-    await expect(technical.getByRole("button", { name: "回答メッセージ ID をコピー", exact: true })).toBeVisible();
     await expect(technical.locator("[data-run-used-models]")).toBeVisible();
     // 信頼度は回答の記録の詳細のバッジだけに出し、識別子の一覧に重ねない。旧「回答の詳細」「技術的な詳細」は出さない。
     await expect(technical.getByText("回答の確からしさ", { exact: true })).toHaveCount(0);
@@ -843,9 +815,9 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await mockRuns(page, [
       run(2),
       run(4, { status: "error", error_stage: "retrieval", error_type: "DatabaseError", error_code: "ORA-03146" }),
-      // 回答は作ったが会話に保存できなかった実行（#2342）。
+      // 回答は作ったが回答の記録を保存できなかった実行（#2342）。
       run(6, {
-        storage_failures: [{ step: "chat_message_save", error_type: "DatabaseError", error_code: "ORA-40441" }],
+        storage_failures: [{ step: "answer_record_save", error_type: "DatabaseError", error_code: "ORA-40441" }],
       }),
     ]);
 
@@ -856,8 +828,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(summary.locator("[data-run-summary-heading] [data-status-variant]")).toHaveCount(0);
     await expect(page.getByTestId("run-history-answer")).toHaveCount(0);
     await expect(page.getByTestId("run-history-citations")).toContainText("受注マニュアル.pdf");
-    // 会話の無い実行には会話への導線を出さない。
-    await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);
 
     await page.goto("/history/run-4");
     await expect(summary).toBeVisible();
@@ -879,7 +849,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.goto("/history/run-6");
     const storage = page.getByTestId("run-history-storage-failure");
     await expect(storage).toContainText("回答は表示していますが、一部を保存できませんでした。");
-    await expect(storage).toContainText("会話に保存できなかったため");
+    await expect(storage).toContainText("回答の記録を保存できなかったため");
     await expect(storage.getByRole("alert")).toHaveCount(0);
 
     await page.goto("/history/run-missing");
@@ -962,7 +932,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expectNoPageOverflow(page);
   });
 
-  test("Wiki 検索: 種類で絞れ、詳細に範囲・件数・上位の原文を出し、Wiki の原文からのチャットは元の Wiki 検索へ移れる（Issue 6128）", async ({ page }, testInfo) => {
+  test("Wiki 検索: 種類で絞れ、詳細に範囲・件数・上位の原文を出す（Issue 6128）", async ({ page }, testInfo) => {
     await mockLocalAuth(page);
     const hits = Array.from({ length: 10 }, (_, index) => ({
       document_id: `doc-${index}`,
@@ -973,7 +943,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       metadata: {},
     }));
     const { listRequests } = await mockRuns(page, [
-      run(1, { wiki_run_id: "run-wiki" }),
+      run(1),
       run(2),
       run(3, {
         run_id: "run-wiki",
@@ -983,8 +953,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
         answer_outcome: null,
         confidence: null,
         needs_human_review: null,
-        conversation_id: null,
-        message_id: null,
         citation_count: hits.length,
         citations: hits,
         wiki_search: { knowledge_bases: [{ id: "kb-a", name: "ナレッジベース A" }], total: 17 },
@@ -1009,9 +977,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expectNoPageOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("wiki-run-list.png"), fullPage: true });
 
-    // Wiki で選んだ原文からのチャットの詳細から、元の Wiki 検索の実行へ移る（一方向）。
-    await page.goto("/history/run-1");
-    await page.getByTestId("run-history-open-wiki-run").click();
+    await page.getByTestId("run").getByRole("link").click();
     await expect(page).toHaveURL(/\/history\/run-wiki$/);
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="kind"] dd')).toHaveText("Wiki 検索");
@@ -1026,9 +992,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.getByTestId("run-history-timeline-summary").click();
     for (const name of wikiStages) await expect(page.getByTestId("run-history-timeline")).toContainText(name);
     await expect(page.getByText("この実行は古い形式の記録のため、処理の経過を表示できません。", { exact: true })).toHaveCount(0);
-    // Wiki 検索の詳細には元の検索・会話・RAG 検索への導線を出さない。
-    await expect(page.getByTestId("run-history-open-wiki-run")).toHaveCount(0);
-    await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);
+    // Wiki 検索の詳細には RAG 検索への導線を出さない。
     await expect(page.getByTestId("run-history-open-search")).toHaveCount(0);
     await expectNoPageOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("wiki-run-detail.png"), fullPage: true });
@@ -1249,7 +1213,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       measured_requests: 4,
     };
     await mockRuns(page, [
-      // チャット（既定のモデルも実行のときの具体的な ID）。会話の履歴の書き換えのモデルも並べる。
+      // 既定のモデルも実行のときの具体的な ID で出し、呼び出したモデルを並べる。
       run(1, { model_id: "model-a", usage }),
       // RAG 検索（回答を作る）。一部の呼び出しの利用量が無い。
       run(2, {
@@ -1286,7 +1250,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     expect(order.indexOf("model")).toBe(order.indexOf("target") + 1);
     expect(order.slice(order.indexOf("model"), order.indexOf("model") + 3)).toEqual(["model", "tokens", "modelCalls"]);
     await expectNoPageOverflow(page);
-    await summary.screenshot({ path: testInfo.outputPath("summary-usage-chat.png") });
+    await summary.screenshot({ path: testInfo.outputPath("summary-usage-models.png") });
 
     await page.goto("/history/run-2");
     await expect(fact("kind")).toHaveText("RAG 検索");
@@ -1374,37 +1338,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.getByTestId("run").screenshot({ path: testInfo.outputPath("list-usage.png") });
   });
 
-  test("詳細: 持ち主の会話で system_admin が実行した実行は、持ち主に実行者と会話の持ち主を出し、会話を開ける", async ({
-    page,
-  }) => {
-    await mockDatabaseReady(page);
-    await mockAuthUser(page, { permissions: ["menu.chat", "menu.search", "menu.history"] });
-    await mockRuns(page, [
-      run(1, {
-        executed_by_me: false,
-        executor_display_name: "システム管理者",
-        conversation_owner_display_name: "アリス",
-        owned_by_me: true,
-      }),
-      // 持ち主でない会話の実行（会話の API は持ち主と system_admin に閉じている）には導線を出さない。
-      run(3, { conversation_owner_display_name: "ボブ", owned_by_me: false }),
-    ]);
-
-    await page.goto("/history/run-1");
-    const summary = page.getByTestId("run-history-summary");
-    await expect(summary.locator('[data-run-fact="executor"] dd')).toHaveText("システム管理者");
-    await expect(summary.locator('[data-run-fact="owner"] dd')).toHaveText("自分");
-    await expect(page.getByTestId("run-history-open-chat")).toHaveAttribute(
-      "href",
-      /\/previous-chat\?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1$/
-    );
-    await expectNoPageOverflow(page);
-
-    await page.goto("/history/run-3");
-    await expect(summary.locator('[data-run-fact="owner"] dd')).toHaveText("ボブ");
-    await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);
-  });
-
   test("詳細: 本人の RAG 検索の実行は「RAG 検索で開く」で質問と条件を入れた画面を開き、検索はしない（Issue 3309）", async ({
     page,
   }) => {
@@ -1423,11 +1356,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       run(4, { executed_by_me: false, executor_display_name: "利用者 B" }),
     ]);
     await page.route("**/api/search-answer-profiles**", async (route) => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/approved-faq/suggest")) {
-        await route.fulfill({ json: apiEnvelope({ suggestions: [] }) });
-        return;
-      }
       await route.fulfill({
         json: apiEnvelope({
           items: [
@@ -1464,8 +1392,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(open).toHaveText("RAG 検索で開く");
     // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
     await expect(open).toHaveAccessibleName("RAG 検索で開く（この実行の質問と条件を入れる）");
-    // RAG 検索の実行に「会話を開く」は出さない（どちらか 1 つ）。
-    await expect(page.getByTestId("run-history-open-chat")).toHaveCount(0);
     // 見出しの右の操作は他の操作と同じ高さ（タッチ端末は 44px）。
     expect((await open.boundingBox())?.height).toBe(await expectedControlHeight(page));
     await expectNoPageOverflow(page);
@@ -1503,10 +1429,6 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.route("**/api/search-answer-profiles**", async (route) => {
       const pathname = new URL(route.request().url()).pathname;
       if (pathname.includes("deleted-profile")) profileRequests.push(pathname);
-      if (pathname.endsWith("/approved-faq/suggest")) {
-        await route.fulfill({ json: apiEnvelope({ suggestions: [] }) });
-        return;
-      }
       await route.fulfill({
         json: apiEnvelope({
           items: [

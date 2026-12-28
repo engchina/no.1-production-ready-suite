@@ -4,10 +4,9 @@ status: approved
 decided: 2026-12-25
 issue: 7188
 guards:
-  - rag/backend/tests/test_chat_api.py
+  - agent/backend/tests/test_answer_file_review.py
   - rag/frontend/e2e/knowledge-base-graph.spec.ts
   - rag/frontend/e2e/graph-search.spec.ts
-  - rag/frontend/e2e/chat.spec.ts
   - rag/frontend/e2e/agent-chat.spec.ts
   - platform/packages/system-settings/tests/agent-chat/file-selection.test.ts
 ---
@@ -47,7 +46,6 @@ guards:
 
 ## 守るテスト
 
-- `rag/backend/tests/test_chat_api.py`: 選んだファイルの外を探さないこと、見られないファイルを使わないこと、1 つも残らなければ保存しないこと、消した引数を受け取らないこと（D-7188）
+- `agent/backend/tests/test_answer_file_review.py`: 選んだファイルの外を探さないこと、見られないファイルを使わないこと、1 つも残らなければ保存しないこと、消した引数を受け取らないこと（D-7188）
 - `rag/frontend/e2e/knowledge-base-graph.spec.ts`・`graph-search.spec.ts`: 選んだファイルがチャットに移り、送った後も残り、プロファイルを変えると外れること（D-7188）
 - `rag/frontend/e2e/agent-chat.spec.ts`: 共通のチャットで、選んだファイルの範囲が送った後も残り、外せること。過去の質問の編集で、その質問の範囲に戻ること（#7352）
-- `rag/frontend/e2e/chat.spec.ts`（前のチャット。#7354 で消す）: 「資料を選んで再検索」で選んだ資料を次の質問にも使うこと（D-7188）

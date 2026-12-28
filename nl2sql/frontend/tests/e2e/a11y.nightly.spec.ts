@@ -11,7 +11,6 @@ import { measureHorizontalOverflow, measureShellHiddenOverflow } from "../../../
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test, type Page, type TestInfo } from "./_helpers/test";
-import { mockChatRequirement } from "./_helpers/chat-requirement";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { expectMainActionsClearOfToast } from "./_helpers/toast";
@@ -111,14 +110,10 @@ async function mockMainScreens(page: Page) {
   await page.route("**/api/settings/trace-recording", (route) =>
     route.fulfill({ json: { data: { enabled: false, updated_at: null }, error_messages: [], warning_messages: [] } }),
   );
-  await mockChatRequirement(page);
   await page.route("**/api/nl2sql/profiles/search**", (route) =>
     route.fulfill({ json: { data: { items: [PROFILE], total: 1, next_cursor: null } } }),
   );
   await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => route.fulfill({ json: { data: PROFILE } }));
-  await page.route("**/api/nl2sql/chats**", (route) =>
-    route.fulfill({ json: { data: { items: [], next_cursor: null, total: 0, limit: 25 } } }),
-  );
   await page.route("**/api/nl2sql/history/**", (route) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
     return route.fulfill({ json: { data: HISTORY.find((entry) => entry.id === id) ?? null } });
@@ -209,7 +204,6 @@ const SCREENS: Screen[] = [
   },
   { path: "/settings/audit-logs" },
   { path: "/settings/trace-recording" },
-  { path: "/settings/chat-attachments" },
   { path: "/settings/answer-notice" },
   { path: "/settings/select-ai-credential" },
   { path: "/settings/oci" },
@@ -224,7 +218,6 @@ const SCREENS: Screen[] = [
  * SCREENS と同じく axe と通知の置き場所を確かめ、「ナビの全項目」の比較には含めない。
  */
 const NON_NAV_SCREENS: Screen[] = [
-  { path: "/previous-chat" },
   { path: "/account" },
   { path: "/account?tab=password" },
   // 実行履歴の詳細（一覧の行から開く。PageHeader に「最新情報を取得」と戻る操作を持つ）。
@@ -389,7 +382,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         type: "layout-paths",
         description: JSON.stringify([...SCREENS, ...NON_NAV_SCREENS].map(({ path }) => path)),
       });
-      await page.goto("/previous-chat");
+      await page.goto("/query");
       const sidebar = await openSidebarNav(page);
       const collapsed = sidebar.locator('button[aria-controls^="nav-section-"][aria-expanded="false"]');
       while ((await collapsed.count()) > 0) await collapsed.first().click();

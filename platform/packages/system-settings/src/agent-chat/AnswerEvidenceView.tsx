@@ -19,7 +19,7 @@ import {
 import type { StructuredBlock } from "./answer-structure";
 
 /**
- * 回答の根拠の塊（#2328）。RAG のチャットと同じ共有の `AnswerEvidence`（「AI に渡した N 件 ／ 回答で引用 M 件」の
+ * 回答の根拠の塊（#2328）。RAG 検索と同じ共有の `AnswerEvidence`（「AI に渡した N 件 ／ 回答で引用 M 件」の
  * 折りたたみ・カード・一定の高さの中のスクロール）。回答の本文の下・回答の評価の前に置く。
  * カードの「根拠を表示」（共通の部品が描く。#2388）は、本文の根拠の行と同じ右のサイドパネル（共通の
  * `EvidenceSourceSheet`。#2360）を開く。
@@ -36,7 +36,7 @@ export function AnswerEvidenceBlock({
   evidence: AnswerEvidenceData | null;
   /**
    * 保存した根拠のうち、見ている利用者が今の権限で見られない根拠の数（backend の `withheld_evidence_count`。中身は
-   * 届かない。RAG のチャットと同じ共通の行。#3252）。
+   * 届かない。RAG 検索と同じ共通の行。#3252）。
    */
   withheldCount?: number;
   idPrefix: string;
@@ -66,7 +66,7 @@ export function AnswerEvidenceBlock({
 }
 
 /**
- * 根拠 1 件の右のサイドパネル（RAG のチャットと同じ共通の `EvidenceSourceSheet`。#2360）。上部に根拠の要約、その下に
+ * 根拠 1 件の右のサイドパネル（RAG 検索と同じ共通の `EvidenceSourceSheet`。#2360）。上部に根拠の要約、その下に
  * RAG と同じ共通の原文のプレビュー（ページの画像・強調。#2389）を出す。原文は RAG の画面用の Cookie の API ではなく、
  * Agent の backend が閲覧者として RAG に作らせる短命の署名つきの URL で読む。
  */
@@ -110,7 +110,7 @@ function EvidenceSource({
 }
 
 /**
- * 回答の本文の節（RAG のチャットの回答と同じ共有の `AnswerSections`。#2328）。段落・項目の下の「根拠：文書 p.N」を
+ * 回答の本文の節（RAG の回答と同じ共有の `AnswerSections`。#2328）。段落・項目の下の「根拠：文書 p.N」を
  * 押すと、その根拠を右のサイドパネルで開く（RAG の根拠の行と同じ共通の `EvidenceSourceSheet`。#2360）。
  */
 export function StructuredAnswer({

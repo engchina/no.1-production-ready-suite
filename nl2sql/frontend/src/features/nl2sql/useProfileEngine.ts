@@ -5,7 +5,7 @@ import { resolveProfileEngine } from "./profileEngineOptions";
 import type { Nl2SqlEngine } from "./types";
 
 /**
- * SQL 生成・チャットの生成の方式（#1524）。選んだ方式は業務プロファイルごとに作業状態に残し、選んでいない
+ * SQL 生成の生成の方式（#1524）。選んだ方式は業務プロファイルごとに作業状態に残し、選んでいない
  * 業務プロファイルは、その既定の生成方式（`default_engine`）を初期の選択にする。
  */
 export function useProfileEngine(

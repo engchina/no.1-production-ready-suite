@@ -125,16 +125,11 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
 
   await detail.getByRole("tab", { name: "実行情報" }).click();
   const execution = page.getByRole("tabpanel", { name: "実行情報" });
-  await expect(execution.getByText("oci.generativeai.command-r-plus", { exact: true })).toBeVisible();
   // 実行履歴にある項目だけを出す（#7232）。
   await expect(execution.getByRole("term")).toHaveText([
-    "検索・回答プロファイル", "モデル", "Trace ID", "実行結果", "処理時間", "AI に渡した件数",
+    "検索・回答プロファイル", "Trace ID", "実行結果", "処理時間", "AI に渡した件数",
   ]);
   await expect(execution.getByText("842 ms", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "会話を開く" })).toHaveAttribute(
-    "href",
-    "/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1"
-  );
 
   await page.screenshot({ path: testInfo.outputPath("feedback-root-cause-desktop.png"), fullPage: true });
 
@@ -597,14 +592,10 @@ function feedbackEnvelope(limit: number, offset: number) {
             source_surface: "chat",
             document_id: null,
             chunk_id: null,
-            message_id: "msg-1",
             rating: "not_helpful",
             reason: "incorrect",
             comment: "規程が更新されています。",
             created_at: "2026-07-01T09:00:00Z",
-            conversation_id: "conv-1",
-            conversation_title: "経費申請",
-            model: "oci.generativeai.command-r-plus",
             file_name: null,
             question_preview: "最新の経費申請期限を教えて",
             comment_preview: "規程が更新されています。",
@@ -619,21 +610,17 @@ function feedbackEnvelope(limit: number, offset: number) {
             source_surface: "search",
             document_id: "doc-1",
             chunk_id: "doc-1:0",
-            message_id: null,
             rating: "helpful",
             reason: null,
             comment: null,
             created_at: "2026-07-01T08:00:00Z",
-            conversation_id: null,
-            conversation_title: null,
-            model: null,
             file_name: "経費規程.pdf",
             question_preview: "申請期限を確認したい",
             comment_preview: null,
             has_comment: false,
           },
           {
-            // 列幅の検査用: 最も長い対象 / 送信元・理由・検索・回答プロファイル名・モデル名
+            // 列幅の検査用: 最も長い対象 / 送信元・理由・検索・回答プロファイル名
             feedback_id: "feedback-legacy-long",
             trace_id: "trace-legacy-long",
             search_answer_profile_id: "bv-2",
@@ -642,14 +629,10 @@ function feedbackEnvelope(limit: number, offset: number) {
             source_surface: null,
             document_id: "doc-2",
             chunk_id: "doc-2:0",
-            message_id: null,
             rating: "not_helpful",
             reason: "missing_evidence",
             comment: null,
             created_at: "2026-06-30T23:59:00Z",
-            conversation_id: null,
-            conversation_title: null,
-            model: "ocid1.generativeaiendpoint.oc1.ap-osaka-1.amaaaaaaexample",
             file_name: "経費規程.pdf",
             question_preview: "旧データの評価（送信元が記録されていない）",
             comment_preview: null,
@@ -664,14 +647,10 @@ function feedbackEnvelope(limit: number, offset: number) {
             source_surface: index % 3 === 0 ? "chat" : "search",
             document_id: index % 2 === 0 ? null : "doc-1",
             chunk_id: index % 2 === 0 ? null : `doc-1:${index + 1}`,
-            message_id: index % 3 === 0 ? `msg-${index + 2}` : null,
             rating: index < 5 ? "not_helpful" : "helpful",
             reason: index < 5 ? (index % 2 === 0 ? "incomplete" : "not_relevant") : null,
             comment: null,
             created_at: `2026-07-01T0${7 - Math.min(index, 7)}:00:00Z`,
-            conversation_id: index % 3 === 0 ? "conv-1" : null,
-            conversation_title: null,
-            model: index % 2 === 0 ? "oci.generativeai.command-r-plus" : null,
             file_name: index % 2 === 0 ? null : "経費規程.pdf",
             question_preview: `補足のフィードバック ${index + 1}`,
             comment_preview: null,
@@ -700,14 +679,10 @@ function feedbackDetailEnvelope() {
       source_surface: "chat",
       document_id: "doc-1",
       chunk_id: "doc-1:0",
-      message_id: "msg-1",
       rating: "not_helpful",
       reason: "incorrect",
       comment: "規程が更新されています。",
       created_at: "2026-07-01T09:00:00Z",
-      conversation_id: "conv-1",
-      conversation_title: "経費申請",
-      model: "oci.generativeai.command-r-plus",
       file_name: "経費規程.pdf",
       question_preview: "最新の経費申請期限を教えて",
       comment_preview: "規程が更新されています。",

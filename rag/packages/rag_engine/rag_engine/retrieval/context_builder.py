@@ -19,7 +19,6 @@ from rag_engine.parsing.decorative_pictures import (
 )
 from rag_engine.parsing.picture_text import fold_picture_ocr_entries
 from rag_engine.resources.context_expansion_trace import context_read_receipt
-from rag_engine.retrieval.attachment_evidence import is_attachment_evidence
 from rag_engine.retrieval.context_fill import consolidate_evidence_tree
 from rag_engine.retrieval.evidence_cues import evidence_cues
 from rag_engine.retrieval.expansion_merge import EXPANSION_EVIDENCE_REASON, MERGE_MARK_KEYS, merge_expansions
@@ -354,12 +353,7 @@ def build_chunk_context_bundle(request: ContextBuildRequest) -> ContextBundle:
     max_anchors_per_parent = max(1, int(request.max_anchors_per_parent or 1))
     anchors_by_parent: dict[str, int] = {}
     anchor_count = 0
-    # 会話の添付の箇所（#3212）は、rerank の順位に関わらず起点・親を決めた後に足す。利用者が明示した入力だが、
-    # 質問の文と表の行の rerank の関連度は低く出やすく、順位で起点を取ると `top_k` の外に落ちる。
-    attachment_children = [(rank, child) for rank, child in enumerate(ranked_children, start=1) if is_attachment_evidence(child)]
     for retrieval_rank, child in enumerate(ranked_children, start=1):
-        if is_attachment_evidence(child):
-            continue
         if anchor_count >= top_k:
             break
         group = group_for_child(child)
@@ -389,16 +383,6 @@ def build_chunk_context_bundle(request: ContextBuildRequest) -> ContextBundle:
     primary = sorted((group for group in groups if group.children), key=_parent_group_sort_key)
     selected = list(primary)
     selected_groups = {id(group) for group in selected}
-    for retrieval_rank, child in attachment_children:
-        reason = "conversation_attachment"
-        group = group_for_child(child)
-        if group is None:
-            continue
-        add_child(group, child, "retrieved_anchor", reason, retrieval_rank=retrieval_rank)
-        if id(group) not in selected_groups:
-            group.reason = reason
-            selected.append(group)
-            selected_groups.add(id(group))
     # 非親子の前後は同じ成果物の保存順から選び、原文の個別 record として回答へ渡す。章節で補う起点には足さない
     # （補い方は起点ごとに 1 つ。章節 > 親 > 前後。#5168）。
     neighbors: dict[str, Any] = {}
@@ -455,7 +439,7 @@ def build_chunk_context_bundle(request: ContextBuildRequest) -> ContextBundle:
             selected_keys.add(key)
             visual_added += 1
 
-    # 検索拡張の根拠（#5162）は、根拠の並び（起点・添付・前後の文脈・図の原文）が決まった後に合わせる。補いの検索の
+    # 検索拡張の根拠（#5162）は、根拠の並び（起点・前後の文脈・図の原文）が決まった後に合わせる。補いの検索の
     # 根拠（#5173）は、その後に同じ規則で合わせる。
     def merge_after_cut(candidates: Sequence[Any], siblings_by_parent: dict[str, list[Any]]) -> None:
         nonlocal selected

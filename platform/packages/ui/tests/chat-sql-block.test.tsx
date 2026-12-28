@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { ChatSqlBlock, SqlSafetyBadge, sqlBlockLabels } from "../src";
 
-// #2346: 回答の中の SQL（NL2SQL のチャット・DB 管理チャット・Agent のチャットで共通）。
+// #2346: 回答の中の SQL（DB 管理チャット・Agent のチャットで共通）。
 
 function html(node: React.ReactNode): HTMLElement {
   const host = document.createElement("div");

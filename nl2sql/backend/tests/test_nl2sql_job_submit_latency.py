@@ -43,8 +43,8 @@ def runtime(monkeypatch: pytest.MonkeyPatch, service: Nl2SqlService) -> Ontology
     return bound
 
 
-def _chat_request() -> JobCreateRequest:
-    return _request().model_copy(update={"generation_only": True, "use_ontology_context": True})
+def _ontology_request() -> JobCreateRequest:
+    return _request().model_copy(update={"use_ontology_context": True})
 
 
 def _hold_lock(lock: Any) -> tuple[threading.Event, threading.Event, threading.Thread]:
@@ -92,7 +92,7 @@ def test_submit_returns_while_ontology_lock_is_held(
     _, release, holder = _hold_lock(runtime._lock)  # noqa: SLF001 - lock の競合の再現
     try:
         started = time.monotonic()
-        done, outcome = _submit_in_thread(service, _chat_request())
+        done, outcome = _submit_in_thread(service, _ontology_request())
         finished = done.wait(_SUBMIT_DEADLINE_SECONDS)
         elapsed = time.monotonic() - started
     finally:
@@ -128,7 +128,7 @@ def test_submit_does_not_read_the_ontology_and_worker_pins_the_release(
 
     monkeypatch.setattr(runtime, "published_release_id", release_id)
 
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     assert calls == [], "投入の要求の中でオントロジーの公開版を読んだ"
     assert published == []
 
@@ -162,7 +162,7 @@ def test_worker_uses_release_published_before_processing(
 
     monkeypatch.setattr(service, "_job_published_ontology_markdown", published_layer_json)
 
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="latency-test", job_id=created.job_id)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert job is not None
@@ -180,7 +180,7 @@ def test_job_snapshot_keeps_unresolved_release_until_worker_resolves(
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     repository: MemoryIncrementalNl2SqlRepository = _repository()
     service = _worker(repository)
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     document = repository.get_document("jobs", created.job_id)
     assert document is not None
     assert document["business_release_pending"] is True
@@ -257,46 +257,10 @@ def test_ontology_history_reads_profile_outside_service_lock(
     assert held_during_read == [False]
 
 
-def test_chat_detail_does_not_reread_each_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    """会話の取得（生成中は 1.5 秒ごと）は、ターンの数だけ job を読み直さない。"""
-
-    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
-    repository = _repository()
-    service = _worker(repository)
-    chat = _request().model_copy(update={"generation_only": True})
-    first = service.start_job(chat, actor_user_uuid="user-1")
-    assert service.run_next_nl2sql_job(worker_id="w", job_id=first.job_id)
-    previous = first.job_id
-    for turn in range(3):
-        created = service.start_job(
-            chat.model_copy(update={"question": f"続き {turn}", "previous_job_id": previous}),
-            actor_user_uuid="user-1",
-        )
-        assert service.run_next_nl2sql_job(worker_id="w", job_id=created.job_id)
-        previous = created.job_id
-
-    observer = _worker(repository)
-    reads: list[str] = []
-    original_get_document = repository.get_document
-
-    def get_document(collection: str, entity_id: str) -> Any:
-        reads.append(f"{collection}:{entity_id}")
-        return original_get_document(collection, entity_id)
-
-    monkeypatch.setattr(repository, "get_document", get_document)
-    data = observer.get_sql_chat(first.job_id, actor="user-1")
-    assert data is not None
-    assert len(data.turns) == 4
-    assert all(turn.status == JobStatus.DONE for turn in data.turns)
-    assert [turn.steps[-1].status.value for turn in data.turns] == ["done"] * 4
-    # 会話の root（所有者の確認）の 1 回だけ。
-    assert reads == [f"jobs:{first.job_id}"]
-
-
 def test_job_steps_carry_start_and_finish_times_and_engine(service: Nl2SqlService) -> None:
-    """チャットの段階の表示（#1145）が使う、段階の開始・終了の時刻と生成方法を返す。"""
+    """段階の表示（#1145）が使う、段階の開始・終了の時刻と生成方法を返す。"""
 
-    request = _request().model_copy(update={"generation_only": True})
+    request = _request()
     created = service.start_job(request, actor_user_uuid="user-1")
     pending = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert pending is not None
@@ -328,7 +292,7 @@ def test_job_steps_carry_start_and_finish_times_and_engine(service: Nl2SqlServic
 def test_failed_step_records_finish_time(
     monkeypatch: pytest.MonkeyPatch, service: Nl2SqlService
 ) -> None:
-    """失敗した段階にも終了の時刻を入れる（チャットの段階の表示で所要時間を出す）。"""
+    """失敗した段階にも終了の時刻を入れる（段階の表示で所要時間を出す）。"""
 
     def fail(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("生成に失敗")

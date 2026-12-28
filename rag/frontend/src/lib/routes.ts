@@ -2,7 +2,6 @@ import {
   ACCOUNT_PATH,
   ANSWER_NOTICE_PATH,
   API_KEY_PATHS,
-  CHAT_ATTACHMENT_SETTINGS_PATH,
   GUARDRAIL_SETTINGS_PATH,
   AUDIT_LOGS_PATH,
   QUESTION_TEMPLATES_PATH,
@@ -16,8 +15,6 @@ export const APP_ROUTES = {
   settingsAppearance: SYSTEM_SETTINGS_PATHS.appearance,
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
   settingsAnswerNotice: ANSWER_NOTICE_PATH,
-  // チャットの添付（設定は製品ごと。#2517）
-  settingsChatAttachments: CHAT_ATTACHMENT_SETTINGS_PATH,
   settingsAuditLogs: AUDIT_LOGS_PATH,
   questionTemplates: QUESTION_TEMPLATES_PATH,
   settingsTraceRecording: TRACE_RECORDING_SETTINGS_PATH,
@@ -33,8 +30,6 @@ export const APP_ROUTES = {
   documentCategories: "/document-categories",
   documents: "/documents",
   chat: "/chat",
-  // 共通のチャットに替わる前の画面（#7352）。ナビには出さず、実行履歴・フィードバックの「会話を開く」だけが開く。段階 6（#7354）で消す。
-  previousChat: "/previous-chat",
   search: "/search",
   graphSearch: "/graph-search",
   wikiSearch: "/wiki-search",

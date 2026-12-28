@@ -56,6 +56,7 @@ class AgentAnswerKind(StrEnum):
 class FeedbackContentSource(StrEnum):
     """管理画面へ保存する本文の取得元。"""
 
+    # 廃止した RAG のチャットの回答への評価（前の行だけ。#7354）。
     CHAT_MESSAGE = "chat_message"
     SEARCH_SNAPSHOT = "search_snapshot"
 
@@ -150,16 +151,13 @@ class FeedbackRequest(BaseModel):
     source_surface: FeedbackSourceSurface
     document_id: str | None = Field(default=None, max_length=64)
     chunk_id: str | None = Field(default=None, max_length=128)
-    message_id: str | None = Field(default=None, max_length=64)
     content_snapshot: FeedbackContentSnapshot | None = None
     rating: FeedbackRating
     reason: FeedbackReason | None = None
     comment: str | None = Field(default=None, max_length=1000)
     corrected_answer: str | None = Field(default=None, max_length=CORRECTED_ANSWER_MAX_CHARS)
 
-    @field_validator(
-        "trace_id", "search_answer_profile_id", "document_id", "chunk_id", "message_id"
-    )
+    @field_validator("trace_id", "search_answer_profile_id", "document_id", "chunk_id")
     @classmethod
     def validate_identifier(cls, value: str | None) -> str | None:
         return _clean_identifier(value)
@@ -174,10 +172,6 @@ class FeedbackRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_target_and_reason(self) -> Self:
-        if self.message_id is not None and self.content_snapshot is not None:
-            raise ValueError("メッセージ ID と画面 snapshot は同時に指定できません。")
-        if self.message_id is not None and self.source_surface != FeedbackSourceSurface.CHAT:
-            raise ValueError("メッセージ ID はチャットの評価だけに指定できます。")
         if (
             self.content_snapshot is not None
             and self.source_surface != FeedbackSourceSurface.SEARCH
@@ -222,7 +216,6 @@ class FeedbackSubmissionResponse(BaseModel):
     source_surface: FeedbackSourceSurface | None = None
     document_id: str | None = None
     chunk_id: str | None = None
-    message_id: str | None = None
     rating: FeedbackRating
     reason: FeedbackReason | None = None
     comment: str | None = None
@@ -267,9 +260,6 @@ class FeedbackItem(CurrentFeedbackItem):
     search_answer_profile_name: str | None = None
     # Agent のチャットの回答への評価（#7352。RAG の画面の評価は None）。
     agent_answer: AgentAnswerKind | None = None
-    conversation_id: str | None = None
-    conversation_title: str | None = None
-    model: str | None = None
     file_name: str | None = None
     question_preview: str | None = None
     comment_preview: str | None = None

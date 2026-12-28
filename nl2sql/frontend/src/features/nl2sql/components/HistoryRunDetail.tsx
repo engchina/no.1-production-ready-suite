@@ -12,7 +12,6 @@ import {
   CardContent,
   ContentActionBar,
   EmptyState,
-  OpenConversationAction,
   OpenRunInputAction,
   PageBody,
   PageHeader,
@@ -40,10 +39,8 @@ import { useRequestScope } from "@/lib/useRequestScope";
 import { feedbackRatingLabel, userFeedbackRatingBadgeLabel } from "../feedbackLabels";
 import {
   historyCancellation,
-  historyConversationHref,
   historyExecutor,
   historyKindDisplay,
-  historyOwner,
   historyRunStatus,
   historyUnexecutedReason,
   historySqlGenerationHref,
@@ -79,18 +76,12 @@ function SqlBlock({ sql, label, testId }: { sql: string; label: string; testId: 
 }
 
 function HistoryRunView({ item }: { item: HistoryItem }) {
-  const { hasPermission, user } = useAuth();
-  // 「会話を開く」（3 製品共通。チャットの往復だけ。会話を見られる人〔system_admin か持ち主〕で、チャットを開ける
-  // 権限があるとき。SQL 生成・MCP・品質評価の実行は開く元の会話が無いので出さない。再実行は置かない。#2343）。
-  const chatHref = historyConversationHref(item, {
-    seesAllUsers: user?.is_system_admin === true,
-    canOpenChat: canOpenRoute(APP_ROUTES.chat, hasPermission),
-  });
+  const { hasPermission } = useAuth();
   // 「SQL 生成で開く」（#3309）: 本人の SQL 生成の実行を、質問と条件を入れて SQL 生成の画面に開く（実行はしない）。
   const queryHref = historySqlGenerationHref(item, { canOpenQuery: canOpenRoute(APP_ROUTES.query, hasPermission) });
   const status = historyRunStatus(item);
   const sql = item.executable_sql || item.generated_sql;
-  // 処理の経過は実行したジョブの span の木（チャット・SQL 生成と同じ記録・工程の定義。#3226 の案 A）。span は共通の
+  // 処理の経過は実行したジョブの span の木（SQL 生成と同じ記録・工程の定義。#3226 の案 A）。span は共通の
   // span の表にあり、行の処理の経過の API で 1 回読む（行は終わった実行）。span の無い古い形式の記録は案内の文を出す。
   const progress = useNl2SqlTraceProgress({ targetId: item.id, path: historyTracePath(item.id), active: false });
   const timelineSteps = useMemo(() => progress.steps.map(chatProgressTimelineStep), [progress.steps]);
@@ -156,7 +147,6 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
             durationMs={item.elapsed_ms ?? null}
             kind={historyKindDisplay(item)}
             executor={historyExecutor(item)}
-            owner={historyOwner(item)}
             cancellation={historyCancellation(item)}
             target={{ label: t("history.detail.target"), value: profileRecordDisplayLabel(item) || "—" }}
             model={usageView.model}
@@ -164,22 +154,12 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
             runId={item.id}
             extraFacts={extraFacts}
             actions={
-              // 「会話を開く」（チャット。#2343）と「SQL 生成で開く」（SQL 生成。#3309）は 3 製品共通の部品で、
-              // 実行のきっかけでどちらか 1 つだけが出る。
-              <>
-                <OpenConversationAction
-                  href={chatHref}
-                  linkComponent={Link}
-                  labels={{ label: t("history.action.openChat"), ariaLabel: t("history.action.openChatLabel") }}
-                  testId="history-detail-open-chat"
-                />
-                <OpenRunInputAction
-                  href={queryHref}
-                  linkComponent={Link}
-                  labels={{ label: t("history.action.openQuery"), ariaLabel: t("history.action.openQueryLabel") }}
-                  testId="history-detail-open-query"
-                />
-              </>
+              <OpenRunInputAction
+                href={queryHref}
+                linkComponent={Link}
+                labels={{ label: t("history.action.openQuery"), ariaLabel: t("history.action.openQueryLabel") }}
+                testId="history-detail-open-query"
+              />
             }
             alert={
               status === "blocked" ? (
@@ -210,7 +190,7 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
               droppedSpans={progress.droppedSpans}
               labels={{ stepStatus: CHAT_PROGRESS_LABELS.status }}
               totalDurationMs={item.elapsed_ms ?? null}
-              processDetailsProps={{ metadata: { conversationId: item.kind === "chat" ? item.session_id ?? null : null, messageId: item.id }, title: t("history.detail.technical"), testId: "history-detail-technical", summaryTestId: "history-detail-process-details" }}
+              processDetailsProps={{ metadata: { conversationId: null, messageId: item.id }, title: t("history.detail.technical"), testId: "history-detail-technical", summaryTestId: "history-detail-process-details" }}
               processDetails={processDetails}
               testId="history-detail-timeline"
             />

@@ -201,7 +201,6 @@ from rag_engine.resources.runtime import resolve_prompt
 from rag_engine.resources.structured_failures import structured_failure_details
 from rag_engine.resources.tracing import observe_call
 from rag_engine.retrieval.answer_requirements import answer_requirements
-from rag_engine.retrieval.attachment_evidence import is_attachment_evidence
 from rag_engine.retrieval.candidate_budget import artifact_key as retrieval_artifact_key
 from rag_engine.retrieval.candidate_budget import record_id as retrieval_record_id
 from rag_engine.retrieval.candidate_budget import select_candidates
@@ -334,14 +333,6 @@ def rerank_records(
             {
                 "stage": "rerank_output",
                 "selected_ids": [retrieval_record_id(record) for record in ranked],
-                "attachment_candidate_count": sum(is_attachment_evidence(record) for record in records),
-                "attachment_selected_count": sum(is_attachment_evidence(record) for record in ranked),
-                "attachment_preserved_below_min_score_count": sum(
-                    is_attachment_evidence(record)
-                    and isinstance(record.metadata.get("rerank"), dict)
-                    and record.metadata["rerank"].get("attachment_preserved_below_min_score") is True
-                    for record in ranked
-                ),
             }
         )
         # 並べ替えた後の上位と関連度（処理の経過の段を開いて見る。#2341）。
@@ -547,7 +538,6 @@ def _rerank_records(
     receipt["関連度下限の判断"] = threshold_rows
     excluded = sum(row["status"] == "excluded" for row in threshold_rows)
     unscored = sum(row["status"] == "kept_unscored" for row in threshold_rows)
-    attachments = sum(row["status"] == "kept_attachment" for row in threshold_rows)
     step.field(
         "関連度スコアの下限",
         f"{threshold_rows[0]['minimum']}（設定 {configured_minimum} に届く候補が無いため下げた値）"
@@ -557,10 +547,9 @@ def _rerank_records(
     step.field(
         "関連度による選別",
         f"採用 {len(reranked_candidates)} 件 / 下限未満で除外 {excluded} 件 / "
-        f"未採点で保持 {unscored} 件 / 明示添付で保持 {attachments} 件 / "
-        f"採点対象外 {len(protected_candidates) + len(remainder)} 件",
+        f"未採点で保持 {unscored} 件 / 採点対象外 {len(protected_candidates) + len(remainder)} 件",
     )
-    status_labels = {"excluded": "下限未満で除外", "kept_unscored": "未採点で保持", "kept_attachment": "明示添付で保持", "kept": "採用"}
+    status_labels = {"excluded": "下限未満で除外", "kept_unscored": "未採点で保持", "kept": "採用"}
     for row in threshold_rows:
         question_score = row["question_score"] if row["question_score"] is not None else "未採点"
         adopted_score = row["adopted_score"] if row["adopted_score"] is not None else "未採点"
@@ -578,7 +567,6 @@ def _rerank_records(
             "decisions": threshold_rows,
             "excluded_count": excluded,
             "unscored_kept_count": unscored,
-            "attachment_kept_count": attachments,
             "outside_scoring_count": len(protected_candidates) + len(remainder),
         }
     )
@@ -676,8 +664,8 @@ def build_chunk_answer_context(
 def cap_anchors_per_document(ranked_children: Sequence[AnswerRecord], settings: Settings | None) -> list[AnswerRecord]:
     """1 つの文書から採る候補を `max_anchors_per_document` 件までにする（#2167・#5165。0 は上限なし）。
 
-    rerank の後の並びの順に文書ごとに数え、上限を超えた候補は外す（後ろへ回して使い直さない）。会話の添付は
-    数えない。検索拡張の根拠は候補に入らない（#5162）。
+    rerank の後の並びの順に文書ごとに数え、上限を超えた候補は外す（後ろへ回して使い直さない）。
+    検索拡張の根拠は候補に入らない（#5162）。
     """
     from rag_engine.retrieval.metadata_context import document_context_key  # 循環 import を避けて関数内で読む
 
@@ -687,10 +675,6 @@ def cap_anchors_per_document(ranked_children: Sequence[AnswerRecord], settings: 
     counts: dict[tuple[str, ...], int] = {}
     kept: list[AnswerRecord] = []
     for record in ranked_children:
-        # 会話の添付（#3100）は数えない。
-        if is_attachment_evidence(record):
-            kept.append(record)
-            continue
         key = document_context_key(record)
         if counts.get(key, 0) < limit:
             counts[key] = counts.get(key, 0) + 1
@@ -904,10 +888,6 @@ def _bundle_context(
     record_retrieval_stage(
         {
             "stage": "answer_context",
-            "attachment_anchor_count": sum(is_attachment_evidence(record) for record in selected),
-            "attachment_context_count": sum(
-                any(is_attachment_evidence(child.record) for child in parent.children) for parent in bundle.evidence_tree
-            ),
             "anchor_limit": top_k,
             "full_parent_text": True,
             "anchor_ids": [retrieval_record_id(record) for record in selected],
@@ -1028,8 +1008,7 @@ def _drop_covered_candidates(
         kept: list[AnswerRecord] = []
         dropped: list[tuple[AnswerRecord, str]] = []
         for record in ranked_children:
-            # 会話の添付（#3100）は主の検索の根拠と比べない。
-            code = "" if is_attachment_evidence(record) else covered(record)
+            code = covered(record)
             if code:
                 dropped.append((record, code))
             else:
@@ -1916,14 +1895,11 @@ def synthesize_grounded_answer(
         background_step.field("選択した文書数", background_detail["selected_documents"])
 
     # 保存文書では、現在の閲覧範囲内で取得できた同じ版の先頭だけを使う。
-    # 会話の添付は保存した文書ではなく、読む先頭の chunk が無いので掛けない（#7123）。
     available = {tuple(value["document_scope"]) for value in spans if value.get(FIRST_CHUNK)}
     missing = {
         tuple(value["document_scope"])
         for value in spans
-        if not value.get("conversation_attachment")
-        and (background_detail["reader_available"] or value["document_scope"][-1])
-        and tuple(value["document_scope"]) not in available
+        if (background_detail["reader_available"] or value["document_scope"][-1]) and tuple(value["document_scope"]) not in available
     }
     notices_missing = []
     if missing:

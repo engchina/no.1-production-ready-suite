@@ -72,7 +72,7 @@ def register_saved_body(
 def register_state_document(
     cursor: Any, collection: str, entity_id: str, payload: Mapping[str, Any]
 ) -> None:
-    # SQLチャットの一度限りの結果行など、他collectionは本文の所属先にしない。
+    # 他の collection は本文の所属先にしない。
     if collection not in {"jobs", "history"}:
         return
     kind: BodyKind = "jobs" if collection == "jobs" else "history"

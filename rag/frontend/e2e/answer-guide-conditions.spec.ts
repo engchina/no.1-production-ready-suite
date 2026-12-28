@@ -65,15 +65,11 @@ async function setTheme(page: Page, theme: "light" | "dark") {
 async function mockApi(page: Page, answer: Record<string, unknown>, citations: unknown[], guardrailWarnings: string[] = [], blocked = false) {
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
-  await page.route("**/api/search-answer-profiles**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/approved-faq/suggest")) {
-      return route.fulfill({ json: envelope({ suggestions: [] }) });
-    }
-    return route.fulfill({
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill({
       json: envelope({ items: [summary], total: 1, limit: 50, offset: 0, has_next: false }),
-    });
-  });
+    })
+  );
   await page.route("**/api/search/stream", (route) =>
     route.fulfill({
       status: 200,
@@ -231,10 +227,10 @@ test("本文に引用を対応付けられなかった回答は、回答の下�
   await screenshot(notices, "answer-citation-missing", testInfo.project.name);
 });
 
-test("処理の詳細の診断は識別子とモデルに統一する", { tag: "@responsive" }, async ({ page }) => {
+test("処理の詳細の診断はモデルを出し、会話の識別子を出さない", { tag: "@responsive" }, async ({ page }) => {
   await mockApi(page, {}, []);
   const panel = await ask(page);
-  await expect(panel.locator("[data-process-identifier]")).toHaveCount(3);
+  await expect(panel.locator("[data-process-identifier]")).toHaveCount(0);
   await expect(panel.locator("[data-run-used-models]")).toBeVisible();
   await expectNoPageOverflow(page);
 });

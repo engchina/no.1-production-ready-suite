@@ -39,10 +39,6 @@ class Principal(PlatformPrincipal):
     allowed_search_answer_profile_ids: frozenset[str] | None = None
     allowed_knowledge_base_ids: frozenset[str] | None = None
 
-    def can_use_search_answer_profile(self, search_answer_profile_id: str) -> bool:
-        allowed = self.allowed_search_answer_profile_ids
-        return allowed is None or search_answer_profile_id in allowed
-
     def can_use_knowledge_base(self, knowledge_base_id: str) -> bool:
         allowed = self.allowed_knowledge_base_ids
         return allowed is None or knowledge_base_id in allowed

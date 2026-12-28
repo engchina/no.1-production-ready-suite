@@ -14,12 +14,11 @@ import {
   type ChatProgressStepDefinitions,
   type ChatProgressStepStatus,
   type TraceDetailsLabels,
-  operationTimestampMs,
 } from "@production-ready/ui";
 
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import { t } from "../../lib/i18n";
-import type { JobData, Nl2SqlEngine } from "./types";
+import type { Nl2SqlEngine } from "./types";
 
 type ChatStage =
   | "queue"
@@ -192,22 +191,6 @@ export const CHAT_PROGRESS_STEP_DEFINITIONS: ChatProgressStepDefinitions = {
   format_results: { label: label("format_results") },
 };
 
-function isoFromMs(ms: number): string {
-  return new Date(ms).toISOString();
-}
-
-/** 送信の応答（ジョブの投入）を待つ間の段階。投入が遅いときに、どこで待っているかを示す。 */
-export function chatSubmitProgressSteps(sentAtMs: number): ChatProgressStep[] {
-  return [
-    {
-      id: "submit",
-      label: t("chat.progress.submit.running"),
-      status: "running",
-      startedAt: isoFromMs(sentAtMs),
-    },
-  ];
-}
-
 /**
  * 受け付けたジョブを worker が受け取るまでの仮の行（#3226）。開始待ちは worker が受け取ったときに終わった span として
  * 記録されるので、それまでは span が無い。最初の span が届いたら span の木に置き換わる。
@@ -220,10 +203,6 @@ export function chatQueueProgressSteps(createdAt: string | null | undefined): Ch
 
 /** ジョブの処理の経過の API（#3226 の案 A。span の表の snapshot）。 */
 export const jobTracePath = (jobId: string) => `/api/nl2sql/jobs/${encodeURIComponent(jobId)}/trace`;
-
-/** チャットの回答前の確認の処理の経過の API（ID は作成の要求の `client_job_id`。#7123）。 */
-export const querySessionProgressPath = (clientJobId: string) =>
-  `/api/nl2sql/query-sessions/${encodeURIComponent(clientJobId)}/progress`;
 
 /** 実行履歴の行の処理の経過の API。 */
 export const historyTracePath = (historyId: string) =>
@@ -249,13 +228,4 @@ export function parseTraceProgressResponse(value: unknown): TraceProgressRespons
     droppedSpans: typeof dropped === "number" && Number.isInteger(dropped) && dropped > 0 ? dropped : 0,
     readTruncated: source.read_truncated === true,
   };
-}
-
-/** 完了後の全体の所要時間（ジョブの作成から終了まで）。段階の時刻が無い古いジョブにも出す。 */
-export function chatJobElapsedMs(job: JobData): number | null {
-  if (job.status !== "done" && job.status !== "error") return null;
-  const start = operationTimestampMs(job.created_at) ?? Number.NaN;
-  const end = operationTimestampMs(job.finished_at) ?? Number.NaN;
-  if (Number.isFinite(start) && Number.isFinite(end)) return Math.max(0, end - start);
-  return job.elapsed_ms ?? null;
 }

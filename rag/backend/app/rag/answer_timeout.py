@@ -1,6 +1,6 @@
 """LLM を呼ぶ回答生成の時間の上限と、時間切れの文言（#375）。
 
-チャット・検索の回答と品質評価の 1 ケース（#383）は、質問の理解・
+検索・MCP の回答と品質評価の 1 ケース（#383）は、質問の理解・
 回答の生成で LLM を何度か呼ぶ。検索だけの上限（旧 `rag_search_timeout_seconds`、
 30 秒。#383 で削除）では足りないため、回答生成は `rag_answer_timeout_seconds`
 （既定 1200 秒、150〜1200 秒。
@@ -104,7 +104,7 @@ class StageTracker:
 
 
 def answer_timeout_seconds(settings: Settings) -> float:
-    """LLM を呼ぶ回答生成（チャット・検索の回答）の通しの上限（秒）。"""
+    """LLM を呼ぶ回答生成（検索・MCP の回答）の通しの上限（秒）。"""
     return float(settings.rag_answer_timeout_seconds)
 
 

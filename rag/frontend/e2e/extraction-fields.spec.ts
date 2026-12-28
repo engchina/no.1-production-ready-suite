@@ -152,14 +152,9 @@ const VIEWS = [
 ];
 
 async function mockSearchPage(page: Page) {
-  await page.route("**/api/search-answer-profiles**", async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/approved-faq/suggest")) {
-      await route.fulfill(envelope({ suggestions: [] }));
-      return;
-    }
-    await route.fulfill(envelope({ items: VIEWS, total: 1, limit: 50, offset: 0, has_next: false }));
-  });
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill(envelope({ items: VIEWS, total: 1, limit: 50, offset: 0, has_next: false }))
+  );
   await page.route("**/api/search/answers**", (route) =>
     route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
   );

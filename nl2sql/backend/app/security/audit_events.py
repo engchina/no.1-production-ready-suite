@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from pr_system_settings.audit_log.events import NOT_RECORDED, AuditEvents, audit_events, operation
 
-_CHAT = "チャット"
 _QUERY = "SQL 生成"
 _DIRECT = "SELECT SQL を実行"
 _REVERSE = "SQL から質問を生成"
@@ -38,24 +37,9 @@ _DB_PROFILE = "/nl2sql/select-ai/db-profiles/{profile_name}"
 
 _PRODUCT_EVENTS: AuditEvents = {
     # ---- AI 活用 ----
-    ("POST", "/chat-attachments"): operation(_CHAT, "ファイルを添付"),
-    ("DELETE", "/chat-attachments/{attachment_id}"): operation(_CHAT, "添付を削除"),
-    ("PATCH", "/nl2sql/chats/{conversation_id}"): operation(_CHAT, "会話の名前を変更"),
-    ("DELETE", "/nl2sql/chats/{conversation_id}"): operation(_CHAT, "会話を削除"),
-    # 会話の名前・本文は残さない（#7302）。
-    ("GET", "/nl2sql/chats/{conversation_id}/export"): operation(_CHAT, "会話をダウンロード"),
-    ("GET", "/nl2sql/chats/{conversation_id}/turns/{job_id}/export"): operation(
-        _CHAT, "回答をダウンロード"
-    ),
-    # 表示する分岐を選ぶだけ（質問・回答は変えない）。
-    ("POST", "/nl2sql/chats/{conversation_id}/branch"): NOT_RECORDED,
-    ("POST", "/nl2sql/chats/search"): NOT_RECORDED,
     ("POST", "/nl2sql/db-admin-chat/conversations/search"): NOT_RECORDED,
     ("POST", "/nl2sql/jobs"): operation(_QUERY, "質問を送信"),
     ("POST", "/nl2sql/jobs/{job_id}/cancel"): operation(_QUERY, "SQL の生成・実行を中止"),
-    ("POST", "/nl2sql/jobs/{job_id}/execute"): operation(_CHAT, "生成した SQL を実行"),
-    # 実行した結果の受け取り（実行は上の 1 件）。
-    ("POST", "/nl2sql/jobs/{job_id}/execution-result"): NOT_RECORDED,
     ("POST", "/nl2sql/preview"): operation(_QUERY, "SQL を生成"),
     ("POST", "/nl2sql/execute"): operation(_DIRECT, "SQL を実行"),
     ("POST", "/nl2sql/analyze"): NOT_RECORDED,
@@ -82,6 +66,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     # ---- データ準備 ----
     ("PATCH", _DB_CHAT_ITEM): operation(_DB_CHAT, "会話の名前を変更"),
     ("DELETE", _DB_CHAT_ITEM): operation(_DB_CHAT, "会話を削除"),
+    # 会話の名前・本文は残さない（#7302）。
     ("GET", f"{_DB_CHAT_ITEM}/export"): operation(_DB_CHAT, "会話をダウンロード"),
     ("GET", f"{_DB_CHAT_ITEM}/turns/{{turn_id}}/export"): operation(_DB_CHAT, "回答をダウンロード"),
     ("POST", "/nl2sql/db-admin-chat/generate"): operation(_DB_CHAT, "質問を送信"),

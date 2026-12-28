@@ -67,7 +67,6 @@ MENU_GRAPH_SEARCH = ai_use.MENU_GRAPH_SEARCH
 MENU_PERSONAL_DOCUMENTS = ai_use.MENU_PERSONAL_DOCUMENTS
 MENU_QUESTION_TEMPLATES = ai_use.MENU_QUESTION_TEMPLATES
 MENU_HISTORY = ai_use.MENU_HISTORY
-CHAT_SHARE = ai_use.CHAT_SHARE
 QUESTION_TEMPLATES_MANAGE = ai_use.QUESTION_TEMPLATES_MANAGE
 MENU_SEARCH_ANSWER_PROFILES = "menu.search_answer_profiles"
 MENU_EVALUATION = "menu.evaluation"
@@ -101,10 +100,8 @@ MENU_SETTINGS_DATABASE = "menu.settings_database"
 MENU_SETTINGS_APPEARANCE = "menu.settings_appearance"
 # アクセスログ・操作ログ（3 製品で共有。#7231）。
 MENU_AUDIT_LOGS = "menu.audit_logs"
-# チャットの添付を使うか（設定は製品ごと。運用設定のシステムテーブルの下。#2517・#2546）。
 MENU_SETTINGS_TRACE_RECORDING = "menu.settings_trace_recording"
-MENU_SETTINGS_CHAT_ATTACHMENTS = "menu.settings_chat_attachments"
-# 回答の注意書き（設定は製品ごと。運用設定のチャットの添付の下。#2405・#2449・#2546）。
+# 回答の注意書き（設定は製品ごと。運用設定の軌跡の記録の下。#2405・#2449・#2546）。
 MENU_SETTINGS_ANSWER_NOTICE = "menu.settings_answer_notice"
 # Graph の構築と検索に使う DB の中の OCI 資格証明。
 # 位置は NL2SQL の Select AI Credential と同じ（#7005）。
@@ -199,7 +196,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_SETTINGS_SYSTEM_TABLES, _GROUP_OPERATIONS, "システムテーブル"),
     _menu_permission(MENU_AUDIT_LOGS, _GROUP_OPERATIONS, "監査ログ"),
     _menu_permission(MENU_SETTINGS_TRACE_RECORDING, _GROUP_OPERATIONS, "軌跡の記録"),
-    _menu_permission(MENU_SETTINGS_CHAT_ATTACHMENTS, _GROUP_OPERATIONS, "チャットの添付"),
     _menu_permission(MENU_SETTINGS_ANSWER_NOTICE, _GROUP_OPERATIONS, "回答の注意書き"),
     _menu_permission(MENU_SETTINGS_GRAPH_CREDENTIAL, _GROUP_OPERATIONS, "Graph Credential"),
     _menu_permission(MENU_SETTINGS_SERVICES, _GROUP_OPERATIONS, "サービス"),
@@ -394,7 +390,7 @@ def _any(*codes: str) -> frozenset[str]:
 
 # 複数の画面から使う API の許可集合。
 _DOCUMENT_WORKSPACE = _any(MENU_UPLOAD, MENU_FILE_LIST)
-# 文書の要約・レシピ・原本表示は、文書ワークスペースと引用カードのプレビュー（検索・チャット・
+# 文書の要約・レシピ・原本表示は、文書ワークスペースと引用カードのプレビュー（検索・
 # KB の詳細の Wiki の図）が使う。文書の詳細の画面はワークスペース専用の API も使うため、
 # frontend は `_DOCUMENT_WORKSPACE` か「文書の閲覧」（読み取りだけの詳細。D-7272）の権限がある
 # 利用者にだけ詳細へのリンクを出す（#303）。
@@ -462,8 +458,6 @@ PERSONAL_DOCUMENT_USE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", f"{_PERSONAL}/usage"),
         ("POST", "/search"),
         ("POST", "/search/stream"),
-        ("POST", "/chat/conversations/{conversation_id}/messages/stream"),
-        ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"),
         # 業務 Agent と外部のクライアント（データの範囲を決めた業務 Agent では使わない）。`GET` は
         # `rag_get_document_file` の URL（署名の利用者の範囲で、原本を渡す。#7268）。
         ("POST", "/mcp"),
@@ -489,22 +483,9 @@ PERSONAL_DOCUMENT_VIEW_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", SOURCE_PREVIEW_PAGE_PATH),
         ("GET", SOURCE_PREVIEW_CONTENT_PATH),
         # 保存した回答の根拠（見る人の今の範囲で確かめ直す。#3252）。
-        ("GET", "/chat/conversations/{conversation_id}"),
-        # 会話と回答の書き出し（参照元は会話の取得と同じ。本人の会話だけ。#7302）。
-        ("GET", "/chat/conversations/{conversation_id}/export"),
-        ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export"),
-        # 分岐の切り替え（応答は会話の取得と同じ。#7236）。
-        ("POST", "/chat/conversations/{conversation_id}/branch"),
-        ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"),
         ("GET", "/history/runs/{run_id}"),
         ("GET", "/history/runs/{run_id}/trace"),
         ("GET", "/history/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
-        ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"),
-        (
-            "GET",
-            "/chat/conversations/{conversation_id}/messages/{assistant_message_id}"
-            "/trace/spans/{span_id}/{slot}/body",
-        ),
         ("GET", "/search/runs/{run_id}/trace"),
         ("GET", "/search/runs/{run_id}/trace/spans/{span_id}/{slot}/body"),
         ("GET", "/search/answers/{trace_id}"),
@@ -579,7 +560,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/documents/language-pack/reprocessing-targets"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("POST", "/documents/language-pack/reprocessing-jobs"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     # 分類の入力の候補（分類の編集と同じ権限。#547）。
-    # 分類の一覧は、管理の画面と、文書の詳細・検索とチャットの分類の選択肢が読む（#2131・#7271）。
+    # 分類の一覧は、管理の画面と、文書の詳細・検索の分類の選択肢が読む（#2131・#7271）。
     ("GET", "/document-categories"): _any(
         MENU_DOCUMENT_CATEGORIES,
         MENU_UPLOAD,
@@ -710,16 +691,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_BV}/approved-faq/import"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # FAQ の取込のテンプレート（QUESTION・ANSWER の 2 列。#5107）。
     ("GET", f"{_BV}/approved-faq/import/template"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    # 回答前に登録済みQ&Aの候補を提示する（読み取り。プロファイルの権限だけで判定する。#5107）。
-    ("POST", f"{_BV}/approved-faq/suggest"): _any(
-        MENU_SEARCH, MENU_CHAT, MENU_SEARCH_ANSWER_PROFILES
-    ),
     # 回答の前に FAQ の候補を提示するかのオン / オフ（#684）。
     ("PUT", f"{_BV}/approved-faq/settings"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/runtime-knowledge"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/runtime-knowledge/edit"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    # 業務ガイドの条件の確認。確認の判定はチャットが送信のたびに使う。
-    ("POST", f"{_BV}/clarifications/suggest"): _any(MENU_CHAT, MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイド（#1237）。他の知識と同じく、プロファイルの管理の画面の権限で扱う。
     ("GET", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
@@ -733,33 +708,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", f"{_BV}/support-guides/{{guide_id}}/rollback"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 下書きで試す（#1288）。回答を作るが、業務ガイドの管理者だけ（検索の権限では使えない）。
     ("POST", f"{_BV}/support-guides/{{guide_id}}/try"): _any(MENU_SEARCH_ANSWER_PROFILES),
-    # ---- 検索・回答プロファイル: チャット ----
-    ("GET", "/chat/models"): _any(MENU_CHAT),
-    ("GET", "/chat/conversations"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations/search"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations"): _any(MENU_CHAT),
-    ("GET", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
-    ("GET", "/chat/conversations/{conversation_id}/export"): _any(MENU_CHAT),
-    ("PATCH", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
-    ("DELETE", "/chat/conversations/{conversation_id}"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations/{conversation_id}/messages/stream"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations/{conversation_id}/excluded-documents/restore"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations/{conversation_id}/branch"): _any(MENU_CHAT),
-    # 作成中の回答の再購読と停止（#1175）。
-    ("GET", "/chat/conversations/{conversation_id}/messages/{message_id}/stream"): _any(MENU_CHAT),
-    ("POST", "/chat/conversations/{conversation_id}/messages/{message_id}/cancel"): _any(MENU_CHAT),
-    # 回答の処理の経過（共通の span の表の snapshot。#3226）。
-    ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/export"): _any(
-        MENU_CHAT
-    ),
-    ("GET", "/chat/conversations/{conversation_id}/messages/{assistant_message_id}/trace"): _any(
-        MENU_CHAT
-    ),
-    (
-        "GET",
-        "/chat/conversations/{conversation_id}/messages/{assistant_message_id}"
-        "/trace/spans/{span_id}/{slot}/body",
-    ): _any(MENU_CHAT),
     # ---- 検索・回答プロファイル: 検索と回答履歴 ----
     # 文書ワークスペースのレシピ検索テストも同期検索を使う。
     ("POST", "/search"): _any(MENU_SEARCH, MENU_UPLOAD, MENU_FILE_LIST),
@@ -774,7 +722,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/search/models"): _any(MENU_SEARCH),
     # ---- 実行履歴（#1890）----
     ("GET", "/graph/runs/{run_id}/evidence"): _any(MENU_HISTORY),
-    ("GET", "/history/runs"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}/trace"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}/trace/spans/{span_id}/{slot}/body"): _any(MENU_HISTORY),
@@ -857,7 +804,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/graph-credential/check"): _any(MENU_SETTINGS_GRAPH_CREDENTIAL),
     ("GET", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
     ("PUT", "/settings/answer-notice"): _any(MENU_SETTINGS_ANSWER_NOTICE),
-    # チャットの添付を使うか（設定は製品ごと。#2517）。
     # 実行履歴の一覧（3 製品で共有。#7353）。
     ("GET", "/run-history"): _any(MENU_HISTORY),
     # 質問テンプレート。共通の変更の権限（`QUESTION_TEMPLATES_MANAGE`）は router が確かめる。
@@ -868,14 +814,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
     ("DELETE", "/question-templates/{template_id}"): _any(MENU_QUESTION_TEMPLATES),
     ("GET", "/question-templates/{template_id}/export"): _any(MENU_QUESTION_TEMPLATES),
-    # 会話の共有（D-7303）。持ち主か・見せてよい相手かは API が判定する。
-    ("GET", "/chat-shares/{conversation_id}"): _any(CHAT_SHARE),
-    ("GET", "/chat-shares/{conversation_id}/candidates"): _any(CHAT_SHARE),
-    ("POST", "/chat-shares/{conversation_id}/users"): _any(CHAT_SHARE),
-    ("POST", "/chat-shares/{conversation_id}/refresh"): _any(CHAT_SHARE),
-    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): _any(CHAT_SHARE),
-    ("GET", "/shared-chats"): _any(MENU_CHAT),
-    ("GET", "/shared-chats/{conversation_id}"): _any(MENU_CHAT),
     ("GET", "/audit-logs"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/export.csv"): _any(MENU_AUDIT_LOGS),
     ("GET", "/audit-logs/{log_id}"): _any(MENU_AUDIT_LOGS),
@@ -885,18 +823,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/trusted-ca"): _any(MENU_SETTINGS_APPEARANCE),
     ("POST", "/settings/trusted-ca"): _any(MENU_SETTINGS_APPEARANCE),
     ("DELETE", "/settings/trusted-ca/{fingerprint}"): _any(MENU_SETTINGS_APPEARANCE),
-    ("GET", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
-    ("PUT", "/settings/chat-attachments"): _any(MENU_SETTINGS_CHAT_ATTACHMENTS),
-    # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
-    ("GET", "/chat-models"): _any(MENU_CHAT),
-    ("POST", "/chat-attachments"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments"): _any(MENU_CHAT),
-    ("DELETE", "/chat-attachments/{attachment_id}"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/image"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/pages/{page_number}"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/preview"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/rows"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/text"): _any(MENU_CHAT),
     # システムテーブルは運用設定の専用の画面（#658）。
     ("GET", "/settings/database/system-tables"): _any(MENU_SETTINGS_SYSTEM_TABLES),
     ("POST", "/settings/database/system-tables/initialize"): _any(SYSTEM_TABLES_MANAGE),
@@ -945,7 +871,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/language-pack/releases/{release_id}/restore"): _any(
         MENU_SETTINGS_LANGUAGE_PACK
     ),
-    # 回答履歴の保存設定は、検索・チャットの回答履歴表示も読む。
+    # 回答履歴の保存設定は、検索の回答履歴表示も読む。
     # 回答の検索と生成の全体既定・回答の記録の保存期間・質問履歴は「検索方法」の画面にある(#593)。
     ("GET", "/settings/answering"): _any(MENU_SETTINGS_RETRIEVAL),
     ("PATCH", "/settings/answering"): _any(MENU_SETTINGS_RETRIEVAL),

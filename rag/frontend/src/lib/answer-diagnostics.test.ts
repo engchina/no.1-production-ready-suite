@@ -131,23 +131,20 @@ describe("parseAnswerDiagnostics", () => {
   });
 
   // #5107
-  it("登録済み Q&A の回答かは、配信の診断か保存した会話のメッセージから読む", () => {
-    expect(answerFromApprovedFaq({ answer_source: "approved_faq", approved_faq_question: "Q" }, null)).toBe(true);
-    expect(answerFromApprovedFaq(null, { approved_faq_answer: true })).toBe(true);
+  it("登録済み Q&A の回答かは、回答の診断から読む", () => {
+    expect(answerFromApprovedFaq({ answer_source: "approved_faq", approved_faq_question: "Q" })).toBe(true);
     // いつもの回答・壊れた値は Q&A の回答ではない。
-    expect(answerFromApprovedFaq({ answer_source: "grounded" }, null)).toBe(false);
-    expect(answerFromApprovedFaq(null, { approved_faq_answer: "true" })).toBe(false);
-    expect(answerFromApprovedFaq(null, null)).toBe(false);
+    expect(answerFromApprovedFaq({ answer_source: "grounded" })).toBe(false);
+    expect(answerFromApprovedFaq(null)).toBe(false);
   });
 
   // #5391
-  it("本文に引用を対応付けられなかった回答かは、配信の診断か保存した会話のメッセージから読む", () => {
-    expect(answerCitationMissing({ citation_missing: true }, null)).toBe(true);
-    expect(answerCitationMissing(null, { answer_citation_missing: true })).toBe(true);
+  it("本文に引用を対応付けられなかった回答かは、回答の診断から読む", () => {
+    expect(answerCitationMissing({ citation_missing: true })).toBe(true);
     // 印の無い回答・壊れた値は該当しない。
-    expect(answerCitationMissing({ outcome: "answered" }, null)).toBe(false);
-    expect(answerCitationMissing({ citation_missing: "true" }, { answer_citation_missing: 1 })).toBe(false);
-    expect(answerCitationMissing(null, null)).toBe(false);
+    expect(answerCitationMissing({ outcome: "answered" })).toBe(false);
+    expect(answerCitationMissing({ citation_missing: "true" })).toBe(false);
+    expect(answerCitationMissing(null)).toBe(false);
   });
 
   it("回答フローの診断が無ければ null、信頼度を variant に写す", () => {
@@ -300,18 +297,14 @@ describe("parseRunStepDetails", () => {
 
 // #3444
 describe("answerAttachedImages", () => {
-  it("作成した直後は配信の診断、保存した回答は会話のメッセージから、回答モデルへ添付した画像の件数を読む", () => {
-    expect(answerAttachedImages({ models: { llm: { model_id: "m1" }, attached_images: 2 } }, null)).toBe(2);
-    expect(answerAttachedImages(null, { answer_attached_images: 3 })).toBe(3);
+  it("回答の診断から、回答モデルへ添付した画像の件数を読む", () => {
+    expect(answerAttachedImages({ models: { llm: { model_id: "m1" }, attached_images: 2 } })).toBe(2);
   });
 
   it("画像を添付しなかった回答・記録の無い回答・形の違う値は 0", () => {
-    expect(answerAttachedImages({ models: { llm: { model_id: "m1" }, attached_images: 0 } }, null)).toBe(0);
-    expect(answerAttachedImages(null, { answer_attached_images: 0 })).toBe(0);
-    expect(answerAttachedImages(null, { answer_attached_images: "2" })).toBe(0);
-    expect(answerAttachedImages(null, { answer_attached_images: -1 })).toBe(0);
-    expect(answerAttachedImages(null, null)).toBe(0);
-    expect(answerAttachedImages(undefined, { content: "回答" })).toBe(0);
+    expect(answerAttachedImages({ models: { llm: { model_id: "m1" }, attached_images: 0 } })).toBe(0);
+    expect(answerAttachedImages(null)).toBe(0);
+    expect(answerAttachedImages(undefined)).toBe(0);
   });
 });
 
@@ -320,15 +313,10 @@ describe("応答のモデル（issue 5699）", () => {
 
   it("要求したモデルと違う応答のモデルを見出しに添え、同じなら添えない", () => {
     const diagnostics = { models: { llm: { model_id: "model-a", response_model_ids: ["model-b"] } } };
-    expect(answerOtherResponseModels(diagnostics, null)).toEqual(["model-b"]);
+    expect(answerOtherResponseModels(diagnostics)).toEqual(["model-b"]);
     expect(answerModelHeading("A", 0, ["model-b"])).toBe("回答モデル: A（応答のモデル: model-b）");
-    expect(answerOtherResponseModels({ models: { llm: { model_id: "model-a", response_model_ids: ["model-a"] } } }, null)).toEqual([]);
+    expect(answerOtherResponseModels({ models: { llm: { model_id: "model-a", response_model_ids: ["model-a"] } } })).toEqual([]);
     expect(answerModelHeading("A", 0, [])).toBe("回答モデル: A");
-  });
-
-  it("保存した回答は会話のメッセージから読む", () => {
-    expect(answerOtherResponseModels(null, { answer_other_response_models: ["model-b"] })).toEqual(["model-b"]);
-    expect(answerOtherResponseModels(null, { content: "回答" })).toEqual([]);
   });
 
   it("処理の詳細は、応答のモデル・応答に無い呼び出し・記録の無い旧い回答を書き分ける", () => {

@@ -3488,7 +3488,6 @@ def test_update_answer_record_settings_persists_retention_and_purges(
     tmp_path: Path,
 ) -> None:
     """回答記録の保持日数を .env へ保存し、期限切れの記録を削除する(0 は削除しない)。"""
-    purged_conversations: list[int] = []
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_answer_record_retention_days", 90)
     env_file = _settings_env_file(monkeypatch, tmp_path)
@@ -3498,11 +3497,6 @@ def test_update_answer_record_settings_persists_retention_and_purges(
         async def purge_answer_records(self, retention_days: int) -> int:
             purged.append(retention_days)
             return 3
-
-        # 利用者が削除した会話（D-7300）。
-        async def purge_deleted_conversations(self, retention_days: int) -> int:
-            purged_conversations.append(retention_days)
-            return 1
 
     monkeypatch.setattr(settings_routes, "OracleClient", FakeOracleClient)
 
@@ -3517,7 +3511,7 @@ def test_update_answer_record_settings_persists_retention_and_purges(
     assert (
         client.patch("/api/settings/answer-records", json={"retention_days": 0}).status_code == 200
     )
-    assert purged == [30] and purged_conversations == [30]
+    assert purged == [30]
     assert (
         client.patch("/api/settings/answer-records", json={"retention_days": -1}).status_code == 422
     )

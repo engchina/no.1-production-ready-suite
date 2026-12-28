@@ -29,7 +29,7 @@ test("通信断は接続の確認を案内する (#900)", () => {
   const presented = presentApiError(
     new ApiTransportError(
       "network",
-      { method: "GET", path: "/api/nl2sql/chats" },
+      { method: "GET", path: "/api/nl2sql/history" },
       new TypeError("Failed to fetch"),
     ),
     "会話を読み込めませんでした。",
