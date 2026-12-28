@@ -12,6 +12,14 @@ import { useAuth, type HasPermission } from "@production-ready/system-settings";
  */
 export const MENU_PERMISSIONS = {
   chat: "menu.chat",
+  // RAG と NL2SQL の画面（「AI 活用」の項目を出すかだけに使う。#7351）。
+  search: "menu.search",
+  wikiSearch: "menu.wiki_search",
+  graphSearch: "menu.graph_search",
+  personalDocuments: "menu.personal_documents",
+  query: "menu.query",
+  directSql: "menu.direct_sql",
+  sqlToQuestion: "menu.sql_to_question",
   agents: "menu.agents",
   skills: "menu.skills",
   runtimes: "menu.runtimes",
