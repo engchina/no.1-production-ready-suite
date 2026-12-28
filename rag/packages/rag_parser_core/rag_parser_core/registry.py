@@ -858,30 +858,6 @@ def _source_extension(source_profile: SourceProfile | None) -> str:
     return (source_profile.extension or PurePath(source_profile.sanitized_file_name).suffix).lower()
 
 
-def _source_route_kind(source_profile: SourceProfile | None, content_type: str) -> str:
-    modality = source_profile.modality if source_profile is not None else SourceModality.UNKNOWN
-    extension = _source_extension(source_profile)
-    normalized_content_type = _normalized_content_type_for_parser(
-        content_type or (source_profile.content_type if source_profile is not None else "")
-    )
-    if modality == SourceModality.TEXT:
-        return "text"
-    if modality == SourceModality.EMAIL or extension == ".eml":
-        return "email"
-    if modality == SourceModality.HTML or normalized_content_type in {
-        "text/html",
-        "application/xhtml+xml",
-    }:
-        return "html"
-    if modality == SourceModality.OFFICE or extension in {".docx", ".pptx", ".xlsx"}:
-        return "office"
-    if modality == SourceModality.IMAGE or normalized_content_type.startswith("image/"):
-        return "image"
-    if modality == SourceModality.PDF or normalized_content_type == "application/pdf":
-        return "pdf"
-    return "unknown"
-
-
 def _external_adapter_flag_enabled(
     backend: str,
     *,
@@ -5958,18 +5934,6 @@ def _email_body_text(message: object) -> str:
     return ""
 
 
-def _office_xml_text(archive: zipfile.ZipFile, name: str) -> str:
-    with archive.open(name) as handle:
-        root = ElementTree.fromstring(handle.read())
-    return _xml_text(root)
-
-
-def _office_many_xml_text(archive: zipfile.ZipFile, pattern: str) -> str:
-    regex = re.compile(pattern)
-    names = sorted(name for name in archive.namelist() if regex.fullmatch(name))
-    return "\n\n".join(_office_xml_text(archive, name) for name in names)
-
-
 def _office_docx_text_and_tables(
     archive: zipfile.ZipFile,
 ) -> tuple[str, list[ExtractionTable]]:
@@ -6120,11 +6084,6 @@ def _pptx_table_from_rows(
     )
 
 
-def _office_xlsx_text(archive: zipfile.ZipFile) -> str:
-    text, _tables, _formula_elements = _office_xlsx_text_and_tables(archive)
-    return text
-
-
 def _office_xlsx_text_and_tables(
     archive: zipfile.ZipFile,
 ) -> tuple[str, list[ExtractionTable], list[DocumentElement]]:
@@ -6148,22 +6107,6 @@ def _office_xlsx_text_and_tables(
             tables.append(table)
         formula_elements.extend(sheet_formula_elements)
     return "\n\n".join(rows), tables, formula_elements
-
-
-def _office_xlsx_sheet_text(
-    archive: zipfile.ZipFile,
-    name: str,
-    *,
-    shared_strings: Mapping[int, str],
-    sheet_number: int,
-) -> str:
-    text, _table, _formula_elements = _office_xlsx_sheet_text_and_table(
-        archive,
-        name,
-        shared_strings=shared_strings,
-        sheet_number=sheet_number,
-    )
-    return text
 
 
 def _office_xlsx_sheet_text_and_table(
