@@ -767,6 +767,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     # 質問テンプレート。共通の変更の権限は router が確かめる（#7273）。
+    ("GET", "/run-history"): _allowed("menu.history"),
     ("GET", "/question-templates"): _allowed("menu.question_templates"),
     ("POST", "/question-templates"): _allowed("menu.question_templates"),
     ("GET", "/question-templates/export"): _allowed("menu.question_templates"),

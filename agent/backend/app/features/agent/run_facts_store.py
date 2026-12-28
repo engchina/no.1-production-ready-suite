@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause, paginate
+from pr_system_settings.run_history.records import RunRecord
 
 from app.features.agent import storage_backend
 from app.features.agent.feedback import (
@@ -52,6 +53,7 @@ from app.features.agent.run_signals import (
     signal_items,
 )
 from app.features.agent.runtime import FeedbackRating, FeedbackReason, RunFeedback, RunState
+from app.features.agent.shared_run_history import SharedRunHistorySink, shared_run_record
 from app.features.agent.timezones import timezone_name
 from app.features.agent.usage import (
     AgentUsage,
@@ -946,18 +948,27 @@ class OracleRunFactsStore:
 # ---- バックグラウンドの書き込み ---------------------------------------------------------
 
 
-class RunFactsWriter:
+class _HasRunId(Protocol):
+    @property
+    def run_id(self) -> str: ...
+
+
+class _Sink[RowT](Protocol):
+    def upsert(self, facts: Sequence[RowT], /) -> None: ...
+
+
+class RunFactsWriter[RowT: _HasRunId]:
     """事実をキューに入れ、デーモンのスレッドがまとめて保存する（同じ Run は最後の事実だけ）。"""
 
-    def __init__(self, store: RunFactsStore, *, batch_size: int = WRITE_BATCH_SIZE) -> None:
+    def __init__(self, store: _Sink[RowT], *, batch_size: int = WRITE_BATCH_SIZE) -> None:
         self._store = store
         self._batch_size = max(1, batch_size)
         self._condition = threading.Condition()
-        self._pending: dict[str, RunFact] = {}
+        self._pending: dict[str, RowT] = {}
         self._busy = False
         self._thread: threading.Thread | None = None
 
-    def submit(self, facts: Iterable[RunFact]) -> None:
+    def submit(self, facts: Iterable[RowT]) -> None:
         with self._condition:
             for fact in facts:
                 # 古い事実を後から書かないよう、入れ直して最後に回す。
@@ -1009,7 +1020,9 @@ class RunFactsWriter:
 _config_lock = threading.Lock()
 _configured = False
 _store: RunFactsStore | None = None
-_writer: RunFactsWriter | None = None
+_writer: RunFactsWriter[RunFact] | None = None
+# 3 製品で共有する実行履歴の一覧（#7353）。事実と同じ時点に書く。
+_shared_writer: RunFactsWriter[RunRecord] | None = None
 
 
 def _default_store() -> RunFactsStore | None:
@@ -1018,32 +1031,35 @@ def _default_store() -> RunFactsStore | None:
     return OracleRunFactsStore() if backend in _ORACLE_BACKENDS else None
 
 
-def configure(store: RunFactsStore | None) -> None:
+def configure(store: RunFactsStore | None, *, shared: _Sink[RunRecord] | None = None) -> None:
     """保存先を差し替える（テスト）。None は保存しない（集計はメモリの Run）。"""
-    global _configured, _store, _writer
+    global _configured, _store, _writer, _shared_writer
     with _config_lock:
         _store = store
         _writer = RunFactsWriter(store) if store is not None else None
+        _shared_writer = RunFactsWriter(shared) if shared is not None else None
         _configured = True
 
 
 def reset() -> None:
     """構成を設定（`AGENT_RUNTIME_REPOSITORY_BACKEND`）から決め直す（テスト）。"""
-    global _configured, _store, _writer
+    global _configured, _store, _writer, _shared_writer
     with _config_lock:
         _configured = False
         _store = None
         _writer = None
+        _shared_writer = None
 
 
-def _ensure_configured() -> RunFactsWriter | None:
-    global _configured, _store, _writer
+def _ensure_configured() -> RunFactsWriter[RunFact] | None:
+    global _configured, _store, _writer, _shared_writer
     if _configured:
         return _writer
     with _config_lock:
         if not _configured:
             _store = _default_store()
             _writer = RunFactsWriter(_store) if _store is not None else None
+            _shared_writer = RunFactsWriter(SharedRunHistorySink()) if _store is not None else None
             _configured = True
         return _writer
 
@@ -1056,10 +1072,7 @@ def reporting_store() -> RunFactsStore | None:
 
 def record_run(run: RunState, *, agent_name: str = "") -> None:
     """Run の事実をキューに入れる（Runtime repository の lock の中から呼ぶ。I/O はしない）。"""
-    writer = _ensure_configured()
-    if writer is None:
-        return
-    writer.submit([fact_from_run(run, agent_name=agent_name)])
+    record_runs([run], {run.agent_id: agent_name})
 
 
 def record_runs(runs: Iterable[RunState], agent_names: Mapping[str, str]) -> int:
@@ -1067,9 +1080,11 @@ def record_runs(runs: Iterable[RunState], agent_names: Mapping[str, str]) -> int
     writer = _ensure_configured()
     if writer is None:
         return 0
-    facts = [fact_from_run(run, agent_name=agent_names.get(run.agent_id, "")) for run in runs]
-    writer.submit(facts)
-    return len(facts)
+    named = [(run, agent_names.get(run.agent_id, "")) for run in runs]
+    writer.submit([fact_from_run(run, agent_name=name) for run, name in named])
+    if _shared_writer is not None:
+        _shared_writer.submit([shared_run_record(run, agent_name=name) for run, name in named])
+    return len(named)
 
 
 def backfill(repository: Any) -> int:
@@ -1083,8 +1098,7 @@ def backfill(repository: Any) -> int:
 
 
 def flush(timeout: float = 5.0) -> bool:
-    writer = _writer
-    return True if writer is None else writer.flush(timeout)
+    return all(writer.flush(timeout) for writer in (_writer, _shared_writer) if writer is not None)
 
 
 __all__ = [

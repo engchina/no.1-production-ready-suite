@@ -27,7 +27,11 @@ from rag_engine.resources.tracing import observe_call
 from app.api.routes import history as history_route
 from app.api.routes.search import _run_model_id, _search_run_recorder
 from app.clients.oracle import OracleClient
-from app.clients.oracle_run_history import RunHistoryStore, run_history_list_where
+from app.clients.oracle_run_history import (
+    RunHistoryStore,
+    run_history_list_where,
+    shared_run_record,
+)
 from app.config import EnterpriseAiConfiguredModel, Settings, get_settings
 from app.main import app
 from app.rag import run_history as run_history_module
@@ -1412,3 +1416,43 @@ def test_list_api_marks_naive_oracle_timestamps_as_utc(monkeypatch: MonkeyPatch)
     response = client.get("/api/history/runs", headers=login(client, "viewer"))
     assert response.status_code == 200, response.text
     assert response.json()["data"]["items"][0]["created_at"] == "2026-11-09T14:15:57.223334Z"
+
+
+def test_only_searches_become_rows_of_the_shared_list() -> None:
+    """RAG 検索・Wiki 検索・Graph 検索だけを、3 製品で共有する一覧の行にする（#7353）。"""
+    record = {
+        "run_id": "r1",
+        "status": "blocked",
+        "question": None,
+        "elapsed_ms": 1200.6,
+        "model_id": "model-a",
+        "stages": {"usage": {"models": ["model-b"], "total_tokens": 9, "measurement": "complete"}},
+    }
+    rows = {
+        surface: shared_run_record(
+            {**record, "surface": surface}, user_uuid="u1", target_name="プロファイル A"
+        )
+        for surface in ("search", "wiki", "graph", "chat")
+    }
+    assert rows["chat"] is None
+    assert [row and row.kind for row in rows.values()][:3] == [
+        "rag_search",
+        "wiki_search",
+        "graph_search",
+    ]
+    row = rows["search"]
+    assert row is not None
+    assert (row.product, row.status, row.question, row.target_name) == (
+        "rag",
+        "blocked",
+        None,
+        "プロファイル A",
+    )
+    assert (row.models, row.total_tokens, row.elapsed_ms) == (("model-b",), 9, 1201)
+    assert (row.executor_user_uuid, row.owner_user_uuid) == ("u1", None)
+    # 利用量の記録が無い実行は、選んだモデルだけを残し、計測は未計測にする。
+    bare = shared_run_record(
+        {**record, "surface": "search", "stages": {}}, user_uuid=None, target_name=""
+    )
+    assert bare is not None
+    assert (bare.models, bare.total_tokens, bare.usage_measurement) == (("model-a",), None, None)
