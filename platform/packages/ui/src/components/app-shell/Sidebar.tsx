@@ -268,6 +268,7 @@ function SidebarBrand({ title }: { title: SidebarProps["title"] }) {
           truncate は行の高さで切り取るため、行の高さは Noto Sans JP の字面（約 1.45em）以上にし、
           g / y の下端を切らない（#658）。 */}
       <span className="block truncate whitespace-nowrap text-sm font-semibold leading-6">{title.line1}</span>
+      {/* 2 行をつないだ文字（読み上げ・aria-label との照合）で語をくっつけない。 */}{" "}
       <span className="block truncate whitespace-nowrap text-xs font-semibold leading-5 text-fg-muted">{title.line2}</span>
     </>
   );
