@@ -9,11 +9,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pr_system_settings.auth.errors import SecurityMigrationRequired
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
 from pr_system_settings.auth.store import (
     PRODUCT_ROLE_PERMISSION_TABLES,
     OracleAuthStore,
-    SecurityMigrationRequired,
 )
 
 from app.security.domain import RoleRecord
