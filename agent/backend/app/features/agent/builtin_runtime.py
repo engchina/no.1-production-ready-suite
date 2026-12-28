@@ -342,6 +342,7 @@ from app.features.agent.support_task import (
     nl2sql_next_step,
     nl2sql_query_of_job,
     nl2sql_skip_step,
+    question_scope_schema,
     rag_next_step,
     record_codes,
     repeated_query_note,
@@ -3153,6 +3154,12 @@ def build_function_tools(
     seen: set[str] = set()
     conflicts = _conflicting_tool_names(entries)
     _note_tool_name_conflicts(run_id, conflicts)
+    # 業務データ（NL2SQL）も調べる Run か。RAG に答えさせる範囲の説明を変える（#7386）。
+    asks_business_data = any(
+        definition.mcp_server_id == data_scope.NL2SQL_CONNECTION_ID
+        and not is_declined_tool(definition.name, declined)
+        for definition, _ in entries
+    )
     for definition, handler in entries:
         if definition.name in conflicts:
             recorder.excluded[definition.name] = UNDECLARED_CALL_NAME_CONFLICT
@@ -3195,6 +3202,8 @@ def build_function_tools(
         if not image_input:
             schema = image_input_schema(definition.name, schema)
         schema = search_limit_schema(definition.name, schema)
+        if asks_business_data:
+            schema = question_scope_schema(definition.name, schema)
         # 登録済みQ&Aの選択の引数は実行環境が付ける（#5134。モデルに見せない）。
         schema = approved_faq_schema(definition.name, schema)
         # 資料の範囲は利用者が選び、実行環境が付ける（#6057。モデルに見せない）。

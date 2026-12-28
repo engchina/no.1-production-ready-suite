@@ -81,13 +81,14 @@ from app.features.agent.runtime import (
 from app.features.agent.skills import AgentSkillDefinition, SkillMcpRequirement, skill_registry
 from app.features.agent.support_task import (
     NL2SQL_ANSWER_FROM_USER_INSTRUCTION,
+    RAG_QUESTION_SCOPE_DESCRIPTION,
     assume_step,
     nl2sql_pending_in_run,
     nl2sql_query_of_job,
     nl2sql_settles,
     nl2sql_skip_step,
 )
-from app.features.agent.tools import ToolCall, ToolPolicy, ToolResult
+from app.features.agent.tools import ToolCall, ToolDefinition, ToolPolicy, ToolResult
 from app.main import app
 from app.settings import get_settings
 
@@ -1556,6 +1557,41 @@ def test_rag_evidence_tools_get_the_run_goal_as_original_question(
     )
     _run("受注を取り消す手順は？")
     assert mcp.calls_of("rag_chat")[-1]["arguments"]["original_question"] == "モデルが付けた質問"
+
+
+def test_rag_question_scope_is_described_only_when_the_run_also_asks_business_data() -> None:
+    """業務データも調べる Run だけ、RAG に答えさせる範囲をモデルに選ばせる（#7386）。"""
+
+    def tool(connection: str, name: str, *arguments: str) -> tuple[ToolDefinition, Any]:
+        return (
+            ToolDefinition(
+                name=f"{connection}__{name}",
+                title=name,
+                description=name,
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        item: {"type": "string", "description": "契約の説明"} for item in arguments
+                    },
+                },
+                output_schema={},
+                mcp_server_id=connection,
+            ),
+            None,
+        )
+
+    rag = tool("rag", "rag_chat", "query", "original_question")
+    data = tool("nl2sql", "nl2sql_query", "question")
+
+    def described(*entries: tuple[ToolDefinition, Any]) -> str:
+        tools = builtin_runtime.build_function_tools("run_scope", [], list(entries))
+        [found] = [item for item in tools if item.name == "rag__rag_chat"]
+        return str(found.params_json_schema["properties"]["original_question"]["description"])
+
+    assert described(rag, data) == RAG_QUESTION_SCOPE_DESCRIPTION
+    assert described(rag) == "契約の説明"
+    # 呼び先へ送る schema（実行の定義）は変えない。
+    assert rag[0].input_schema["properties"]["original_question"]["description"] == "契約の説明"
 
 
 # ---- 確認のツールの呼び出しは確認待ちにする（#3352） --------------------------------------------

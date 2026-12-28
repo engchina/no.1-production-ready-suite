@@ -1451,6 +1451,34 @@ def _without_properties(schema: JsonObject, names: Collection[str]) -> JsonObjec
     return updated
 
 
+# 業務データのツールも使える Run で、モデルに見せる `original_question` の説明（#7386）。
+RAG_QUESTION_SCOPE_DESCRIPTION = (
+    "この呼び出しで答える範囲の、利用者の質問の原文。業務データのツールで調べる問いの文だけを"
+    "除き、前提・条件の文と、資料で調べるほかの問いは残す（番号つきの小問は番号のまま）。"
+    "除く文が無ければ全文を渡す。例: 「当社の区分は B です。申請の期限は何日ですか。受注は何件"
+    "ですか。」で受注を業務データで調べる → 「当社の区分は B です。申請の期限は何日ですか。」"
+)
+
+
+def question_scope_schema(function_name: str, schema: JsonObject) -> JsonObject:
+    """業務データも調べる Run で、RAG に答えさせる範囲をモデルに選ばせる（#7386）。
+
+    質問の全文を渡すと、RAG は業務データで答える問いにも「資料に記載が無い」と答える。どの文が
+    業務データの問いかはモデルが決める（省いたら、実行環境が今までどおり全文を付ける）。実行の
+    定義（呼び先へ送る schema）は契約のまま。
+    """
+    properties = schema.get("properties")
+    if (
+        mcp_base_tool_name(function_name) not in RAG_ANSWER_TOOLS
+        or not isinstance(properties, dict)
+        or "original_question" not in properties
+    ):
+        return schema
+    updated = deepcopy(schema)
+    updated["properties"]["original_question"]["description"] = RAG_QUESTION_SCOPE_DESCRIPTION
+    return updated
+
+
 def search_limit_schema(function_name: str, schema: JsonObject) -> JsonObject:
     """モデルに見せる根拠のツールの schema の件数の説明に「多段の質問では省略する」を足す（#1403）。
 
