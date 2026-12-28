@@ -62,7 +62,7 @@ def check_api_keys(servers: Client) -> None:
     subprocess.run(
         [
             "node",
-            str(platform / "node_modules/typescript/bin/tsc"),
+            str(platform / "node_modules/@typescript/native/bin/tsc"),
             "--strict",
             "--noEmit",
             "--target",

@@ -1,10 +1,10 @@
 ---
 title: "CI とローカルの検証の範囲"
-version: 4.0.0
+version: 4.1.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-19
+updated: 2026-12-29
 ---
 
 # CI とローカルの検証の範囲
@@ -48,6 +48,7 @@ updated: 2026-12-19
 - root の `scripts/` と `.github/` は `Suite / Scripts` が検査する（shellcheck・`scripts/tests/`・workflow の actionlint・zizmor。zizmor の設定と除外の理由は `.github/zizmor.yml`）。
 - **依存を足す・外すときは [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) も同じ PR でそろえる。** `Suite / Scripts` の `scripts/third-party-notices.py check` が、表の部品が lockfile の依存から外れたときと、npm に permissive でないライセンスの package が増えて表に無いときに失敗する（lockfile の変更でも動く。Python のライセンスは lockfile に無いので、手順は同じ文書の「一覧の更新の手順」。#3392）。
 - **platform の frontend の package（`platform/packages/*/package.json`）の依存を変えたら、3 製品の `frontend/package-lock.json` も同じ PR で合わせる**（各製品の `frontend/` で `npm install --package-lock-only --ignore-scripts`）。製品の lock はその依存の範囲を書き写していて、ずれても `npm ci` は通る。`Suite / Scripts` の `scripts/check-frontend-lock-sync.py` が、写しが `package.json` と違うときに失敗する（Dependabot の platform の frontend の更新でも起きる。#6231）。
+- **frontend の TypeScript は 2 つの版を並べる（#5569）。** 型検査と `.d.ts` の生成は TypeScript 7（`@typescript/native`）、lint と、`typescript` の JS の API を使う script とテストは TypeScript 6（`typescript` を `@typescript/typescript6` の別名にしたもの）。`typescript-eslint` の peer が TypeScript 6 を求めるため。型検査の script は `node_modules/@typescript/native/bin/tsc` を場所で呼ぶ（`tsc` は `@typescript/old`〔TypeScript 6 の本体〕も持つ名前で、`npm install` の後にどちらを指すかが変わりうる）。どちらも `npm:` の別名なので Dependabot は上げない。版を変えるときは、`platform/package.json`・`platform/packages/*/package.json`・3 製品の `frontend/package.json` の 6 つを手でそろえ、4 つの lock で `node_modules/typescript` の `name` が `@typescript/typescript6` のままかを確かめる（npm は別名の中身の名前を確かめない）。TypeScript 6 を外せるのは、`typescript-eslint` が 6 を不要にし、JS の API を使う所（`scripts/test-definitions.mjs`・`nl2sql/frontend/tests/` の 4 本・`platform/packages/ui/tests/surface-tint.test.tsx`）も移した後。
 - **文書は `Docs check` の job の `scripts/check-docs.py check` が確かめる（変更の種類で絞らず毎回動く。Markdown を変えない PR でも、文書がリンクするファイルを消す・改名するとリンクが切れるため。#6139）。** `docs/` の下の文書の先頭の項目（仕様の文書は `title` / `version` / `status` / `owner` / `created` / `updated`、決定・知見・保管した文書はそれぞれの項目）、切れた相対リンク、1,200 行を超える文書、どの Markdown からも参照されない文書、root の `AGENTS.md` の表に入口の無い直下のディレクトリを失敗にする。**`version` と `updated` は、影響度が MEDIUM 以上の変更で上げる**（MEDIUM は minor、HIGH は major。LOW の変更では変えない。並行する PR が同じ行を変えて衝突するのを避けるため）。基準は [knowledge.md](./knowledge.md)。月次の確認（800 行を超えた文書・6 か月更新の無い文書・テストの層の比率・知見の集計）は `docs-health-monthly.yml` が毎月 Issue にする。
 - **テストの計測**（#6958）。`python3 scripts/test-pyramid.py --base origin/main` で両方の版の定義を同じ規則で数える。既存の部品間検査は `scripts/component_inventory.py` の確認済み関数に限定する。新規は関数の docstring に `integration: component` を 1 行で書く。E2E は CI の接続先で分け、実 API を使うブラウザー検査は製品ごとに一式を 1 定義とする。CI OK の実績表は主要な pytest、Oracle、MCP HTTP、Playwright smoke、実ブラウザーのジョブを対象にする。差分による追加実行や診断用の再実行は含めない。定義数と実行数は別に見る。
 - **テストの層の目標は Unit 70% / Integration 20% / E2E 10%（#6139）。** `Docs check` の `scripts/test-pyramid.py` が定義数を集計し、目標から 10 ポイントを超えて外れると警告する。Playwright の spec は E2E、Python の実 Oracle は関数ごとに Free と専用環境に分ける。実 DB を使わず複数の部品や HTTP の境界を検査する場合は、テスト関数の docstring に独立した行で `integration: component` または `integration: http` と明記する。その他は Unit。分類の指定で実行対象は変わらない。パラメーター展開や skip を含む実績は各ジョブで確認する。

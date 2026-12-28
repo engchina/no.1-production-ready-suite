@@ -79,7 +79,8 @@ def frontend(project: Path, *, pre_commit: bool) -> None:
         config = folder / "tsconfig.json"
         config.write_text(json.dumps({"extends": "../../tsconfig.json", "include": [ts.name]}))
         base = ROOT / "platform" if project.parent == ROOT / "platform" / "packages" else project
-        tsc = [str(base / "node_modules/.bin/tsc"), "--noEmit", "-p", str(config)]
+        compiler = base / "node_modules/@typescript/native/bin/tsc"
+        tsc = ["node", str(compiler), "--noEmit", "-p", str(config)]
         ts.write_text("export const count: number = 1;\n")
         check("TypeScript 正例", project, tsc)
         ts.write_text('export const count: number = "one";\n')

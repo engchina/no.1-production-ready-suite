@@ -274,8 +274,9 @@ updates:
       # （#5570）。Node の major を上げるときに、この上限と 3 製品・platform の @types/node を一緒に上げる。
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
-      # TypeScript 7 は typescript-eslint の peer（<6.1.0）が許さず、baseUrl の削除で tsconfig の書き換えも要る。
-      # 移行は #5569 で 3 製品と platform をそろえて行い、そのときに外す。
+      # 型検査は TypeScript 7（@typescript/native の `tsc`）、lint と JS の API を使うテストは TypeScript 6
+      # （typescript = @typescript/typescript6）。どちらも npm: の別名なので、Dependabot は版を上げない（手で上げる。
+      # docs/agents/ci.md）。この上限は、別名をやめて普通の typescript に戻したときの備え（#5569）。
       - dependency-name: typescript
         versions: [">=7.0.0"]
 
