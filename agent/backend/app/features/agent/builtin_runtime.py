@@ -42,6 +42,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Never, cast
 
+import httpx2
 from agents import (
     Agent,
     AgentHooks,
@@ -671,7 +672,11 @@ def _raise_provider_failure(source: Any) -> None:
     code = getattr(error, "code", None)
     if isinstance(code, str) and code:
         message = str(getattr(error, "message", None) or "")
-        raise APIError(message, cast(Any, None), body={"code": code, "message": message})
+        raise APIError(
+            message,
+            httpx2.Request("POST", ""),
+            body={"code": code, "message": message},
+        )
 
 
 MODEL_OUTPUT_INCOMPLETE_CODE = "runtime.model_output_incomplete"
