@@ -158,7 +158,7 @@ const PROFILE_RECOMMENDATION_APPLY_THRESHOLD = 0.3;
 const SIMILAR_HISTORY_ROW_SKELETON_CLASS = "h-[13rem] sm:h-[11.25rem]";
 // URL で受け取るクエリ画面の初期値（一度だけ適用して URL から消す）。
 const QUERY_PREFILL_KEYS = ["question", "engine", "profile_id"];
-/** 「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。押したボタンだけを回す。#821）。 */
+/** 「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。押したボタンだけを回す。#821）。 */
 /** DB 構造の再取得の失敗の案内の「DB 構造を再取得」。進行はその案内の中に出す（#2034）。 */
 const WORKBENCH_SCHEMA_REFRESH_NOTICE = "workbench-notice";
 /** サンプルデータの取込を押した案内（job の失敗の案内 / 操作の結果の案内）。 */
@@ -402,7 +402,7 @@ function ExecutableNl2SqlWorkbench() {
     schemaPending: schemaObjectsQuery.isPending && !schemaObjectsQuery.data,
   });
   const loadingCatalog = schemaPanelState === "loading";
-  // 押した「スキーマを更新」だけを送信の間 loading にする。job の間はどちらも無効にするだけで、スピナーは
+  // 押した「DB 構造を再取得」だけを送信の間 loading にする。job の間はどちらも無効にするだけで、スピナーは
   // スキーマ参照の進行の表示が出す（durable job の規則。messaging §3.7、#821）。
   const headerSchemaRefreshStarting = schemaRefresh.startingOrigin === WORKBENCH_SCHEMA_REFRESH_HEADER;
   const panelSchemaRefreshStarting = schemaRefresh.startingOrigin === WORKBENCH_SCHEMA_REFRESH_PANEL;
@@ -419,7 +419,7 @@ function ExecutableNl2SqlWorkbench() {
     pageError && !(isSchemaEmptyError(pageError) && schemaCatalogHasObjects)
       ? pageError
       : null;
-  // スキーマ参照の「スキーマを更新」で始めた再取得の失敗は、ページの先頭ではなく押したボタンの直下に出す
+  // スキーマ参照の「DB 構造を再取得」で始めた再取得の失敗は、ページの先頭ではなく押したボタンの直下に出す
   // （進行と同じパネルの中。messaging.md §10.1。#6213）。ヘッダー・案内のボタンで始めた失敗はページの先頭のまま（#2034）。
   const panelSchemaRefreshError =
     visiblePageError?.source === "schema-refresh" && visiblePageError.origin === WORKBENCH_SCHEMA_REFRESH_PANEL

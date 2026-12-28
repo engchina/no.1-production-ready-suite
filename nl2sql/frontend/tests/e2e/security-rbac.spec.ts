@@ -1179,7 +1179,7 @@ test("SQL 生成だけのユーザーは profile を利用できるが管理メ�
   await expect(sidebar.getByText("セキュリティ管理", { exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "SELECT SQL を実行" })).toHaveCount(0);
   await expect(sidebar.getByText("管理 SQL を実行", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "スキーマを更新" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "DB 構造を再取得" })).toHaveCount(0);
   await expect.poll(() => persistenceRequested).toBeTruthy();
   await expect.poll(() => usageContextRequested).toBeTruthy();
   expect(fullProfileRequested).toBe(false);
@@ -1687,7 +1687,7 @@ test("SQL 生成だけのユーザーは空 schema 失敗時にサンプルデ�
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「DB 構造を再取得」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: [
         { stage: "prepare_context", status: "done", elapsed_ms: 10 },
@@ -1708,7 +1708,7 @@ test("SQL 生成だけのユーザーは空 schema 失敗時にサンプルデ�
   await expect(progress).toHaveAttribute("data-job-status", "error");
   await expect(progress.getByRole("button", { name: "サンプルデータを投入" })).toHaveCount(0);
   await expect(
-    progress.getByText("スキーマが空です。管理者にサンプルデータの投入またはスキーマ更新を依頼してください。")
+    progress.getByText("スキーマが空です。管理者にサンプルデータの投入または DB 構造の再取得を依頼してください。")
   ).toBeVisible();
   expect(sampleImportRequested).toBe(false);
 });

@@ -94,12 +94,12 @@ export function SchemaReferencePanel({
    * `allowedTableNames` で絞っていても、API の total（`totalCount`）をそのまま件数に使う（#1891）。
    */
   scopeAppliedByServer?: boolean;
-  /** catalog が空のときに「スキーマを更新」導線を出す（POST /api/schema/refresh-jobs）。 */
+  /** catalog が空のときに「DB 構造を再取得」導線を出す（POST /api/schema/refresh-jobs）。 */
   onRefreshSchema?: () => void;
   /** スキーマの更新の送信中または job の実行中（進行の表示を出し、更新のボタンを無効にする）。 */
   refreshing?: boolean;
   /**
-   * このパネルの「スキーマを更新」で始めた更新の送信中。このときだけボタンを loading にする。job の間と、
+   * このパネルの「DB 構造を再取得」で始めた更新の送信中。このときだけボタンを loading にする。job の間と、
    * ほかのボタン（ページヘッダーなど）で始めた更新では無効にするだけ（buttons §8、#821）。
    */
   refreshStarting?: boolean;
@@ -109,7 +109,7 @@ export function SchemaReferencePanel({
    */
   showRefreshProgress?: boolean;
   /**
-   * 「スキーマを更新」で始めた再取得の失敗（`OperationErrorBanner`）。押したボタンの直下に出す（進行と同じパネルの中。
+   * 「DB 構造を再取得」で始めた再取得の失敗（`OperationErrorBanner`）。押したボタンの直下に出す（進行と同じパネルの中。
    * ページの先頭へ送らない。messaging.md §10.1。#6213）。
    */
   refreshError?: ReactNode;
@@ -193,7 +193,7 @@ export function SchemaReferencePanel({
   const listHidden = loading || profileUnselected;
   // 読み取れずに表が 1 件も無いときは、空の案内と件数を出さない（#4222）。
   const loadUnavailable = !listHidden && loadFailed && (catalog?.tables.length ?? 0) === 0;
-  /** 表が 1 件も無く、「スキーマを更新」を出す枠を描くか。 */
+  /** 表が 1 件も無く、「DB 構造を再取得」を出す枠を描くか。 */
   const emptyCatalogFrame =
     !listHidden && !loadUnavailable && filteredTables.length === 0 && catalogEmpty && Boolean(onRefreshSchema);
   const loadedAllUnfiltered = !listHidden && !searching && !hasMore && catalog !== null;
@@ -301,7 +301,7 @@ export function SchemaReferencePanel({
         />
       ) : null}
 
-      {/* 失敗は「スキーマを更新」の直下（下の空の枠の中）に出す。検索・業務プロファイルの切替で枠が無くなった後も、
+      {/* 失敗は「DB 構造を再取得」の直下（下の空の枠の中）に出す。検索・業務プロファイルの切替で枠が無くなった後も、
           失敗が画面から消えないように、枠が無いときはここに出す（ページの先頭は出さない。#6213）。 */}
       {emptyCatalogFrame ? null : refreshError}
 
@@ -346,7 +346,7 @@ export function SchemaReferencePanel({
               loading={refreshStarting}
               disabled={disabled || (refreshing && !refreshStarting)}
               onClick={onRefreshSchema} icon={RefreshCw}>
-              <span>{t("nl2sql.schema.refresh")}</span>
+              <span>{t("common.action.schemaRefresh")}</span>
             </Button>
           </div>
           {refreshError}

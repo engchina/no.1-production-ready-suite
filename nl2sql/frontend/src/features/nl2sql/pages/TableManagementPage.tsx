@@ -80,7 +80,7 @@ import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
 import { useDbObjectDetailRequest } from "../useDbObjectDetailRequest";
 import { listScrollLabel } from "@/lib/pagination-labels";
 
-/** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
+/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const TABLE_SCHEMA_REFRESH_HEADER = "table-management-header";
 /** 一覧の操作（削除）の後の、ページの先頭の案内の「DB 構造を再取得」の起点（#2031）。 */
 const TABLE_SCHEMA_REFRESH_NOTICE = "table-management-notice";

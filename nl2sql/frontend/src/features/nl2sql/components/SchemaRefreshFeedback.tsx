@@ -51,7 +51,7 @@ export function SchemaRefreshProcessing({
   className?: string;
   testId?: string;
   /**
-   * 省略時は、押した「スキーマを更新」が送信中（`loading`）の間だけ "none"、job の間は "spinner"。
+   * 省略時は、押した「DB 構造を再取得」が送信中（`loading`）の間だけ "none"、job の間は "spinner"。
    * スキーマの更新は画面をまたいで続く durable job なので、job の間のスピナーはこの進行の表示が 1 つだけ
    * 出し、ボタンは `disabled` にするだけ（UX 契約 messaging §3.7「進捗の表示に残す」、#821）。
    */

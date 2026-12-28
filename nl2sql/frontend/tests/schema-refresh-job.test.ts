@@ -175,7 +175,7 @@ test("view create renders the shared schema progress in its task panel", () => {
   assert.match(view, /processingTestId="view-create-schema-refresh-processing"/u);
 });
 
-test("「スキーマを更新」は押したボタンだけを送信の間 loading にし、job の間は回さない（#821）", () => {
+test("「DB 構造を再取得」は押したボタンだけを送信の間 loading にし、job の間は回さない（#821）", () => {
   const pages = [
     "../src/features/nl2sql/Nl2SqlWorkbench.tsx",
     "../src/features/nl2sql/components/SchemaReferencePanel.tsx",

@@ -1258,10 +1258,10 @@ _SYNTHETIC_DATA_UNSUPPORTED_DATA_TYPES = {
     "XMLTYPE",
 }
 # 画面の名前と操作は今のサイドナビ・ボタンの文言に合わせる（#6180。frontend の i18n の
-# `nl2sql.schema.refresh`・`nav.section.prepare`・`nav.sampleData`）。
+# `common.action.schemaRefresh`・`nav.section.prepare`・`nav.sampleData`）。
 # 画面は文ではなく code で判定する。
 _SCHEMA_EMPTY_MESSAGE = (
-    "スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、"
+    "スキーマ未取得です。「DB 構造を再取得」で最新の表・列を取得するか、"
     "データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。"
 )
 SCHEMA_CATALOG_EMPTY_ERROR_CODE = "SCHEMA_CATALOG_EMPTY"
