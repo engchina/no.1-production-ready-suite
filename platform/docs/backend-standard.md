@@ -224,9 +224,9 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 | API | 権限 | 内容 |
 |---|---|---|
-| `GET /api/chat-shares/{conversation_id}?turn_id=` | `*.chat.share` | いま見られる人・共有できない理由・共有の後に増えた往復があるか |
-| `GET /api/chat-shares/{conversation_id}/candidates?keyword=` | `*.chat.share` | 相手の候補。2 文字以上で探し、20 人まで。返すのは名前・ログイン ID・所属だけ |
-| `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `*.chat.share` | 共有・範囲の更新・取り消し |
+| `GET /api/chat-shares/{conversation_id}?turn_id=` | `ai_use.chat.share` | いま見られる人・共有できない理由・共有の後に増えた往復があるか |
+| `GET /api/chat-shares/{conversation_id}/candidates?keyword=` | `ai_use.chat.share` | 相手の候補。2 文字以上で探し、20 人まで。返すのは名前・ログイン ID・所属だけ |
+| `POST …/users`・`POST …/refresh`・`DELETE …/users/{user_uuid}` | `ai_use.chat.share` | 共有・範囲の更新・取り消し |
 | `GET /api/shared-chats`・`GET /api/shared-chats/{conversation_id}` | `menu.chat` | 自分に共有された会話の一覧と中身（見せてよい項目だけ） |
 
 - **製品が渡すもの**: `ChatShareProduct`（会話の対象の権限・自分の会話の今の状態・会話が残っているか）と、中身を返す `GET /shared-chats/{conversation_id}`。中身は会話の API の応答を流用せず、見せる項目だけを詰め直す。本文に残る見られない資料の名前は `chat_sharing.masking` で除く（RAG・Agent 共通）。

@@ -1,5 +1,6 @@
 import { mockAuditLogs } from "../../../platform/packages/ui/e2e/audit-log-scenario";
 
+import { dbUser } from "./fixtures/auth";
 import { expect, MOCK_NOW, test } from "./fixtures/mock-api";
 
 test("監査ログを種類と条件で絞り、CSV に出力する", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -80,4 +81,14 @@ test("「AI の実行」のツールの実行から、実行履歴の詳細へ�
   await row.getByRole("link", { name: new RegExp(runId) }).click();
   await expect(page).toHaveURL(new RegExp(`/runs\\?id=${runId}$`));
   await expect(page.getByTestId("run-summary")).toContainText("合成の質問");
+});
+
+test("「実行履歴」の権限が無い監査の担当には、実行の ID をリンクにしない", async ({ page, mockApi }) => {
+  await mockAuditLogs(page);
+  mockApi.setCurrentUser(dbUser({ permissions: ["menu.audit_logs", "agent.audit.view"] }));
+  await page.goto("/settings/audit-logs");
+  await page.getByRole("tab", { name: "AI の実行" }).click();
+  const row = page.getByTestId("audit-log-table").getByRole("row").nth(1);
+  await expect(row).toContainText("run-synthetic-0");
+  await expect(row.getByRole("link")).toHaveCount(0);
 });

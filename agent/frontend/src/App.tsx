@@ -179,7 +179,7 @@ export function App() {
         <Route path={APP_ROUTES.settingsAppearance} element={<AppearanceSettings />} />
         <Route path={APP_ROUTES.settingsAnswerNotice} element={<SettingsAnswerNoticeRoute />} />
         <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
-        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} runHref={runHref} />} />
+        <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogRoute />} />
         <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
         <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
         <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
@@ -265,6 +265,12 @@ function RouteLoadingFallback() {
 
 /** 監査ログの「AI の実行」から、実行履歴の詳細を開く（#7232）。 */
 const runHref = (runId: string) => `${APP_ROUTES.runs}?id=${encodeURIComponent(runId)}`;
+
+/** 監査の権限は「実行履歴」を含まない（#7350）。開けない人には、実行の ID を文字だけで出す。 */
+function AuditLogRoute() {
+  const { openRuns } = useCapabilities();
+  return <AuditLogPage api={auditLogApi} runHref={openRuns ? runHref : undefined} />;
+}
 
 const CAPABILITY_REQUIREMENTS = {
   viewRuns: "capability.viewRuns",
