@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRow } from "../../../platform/packages/ui/e2e/run-history-scenario";
 import { expect, type Page, test } from "./fixtures/test";
 import { apiEnvelope, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
@@ -68,12 +69,11 @@ async function mockApis(page: Page) {
       });
       return;
     }
-    if (path.startsWith("/api/history/runs/")) {
-      await route.fulfill({ status: 404, json: { data: null, error_messages: ["見つかりません。"], warning_messages: [] } });
-      return;
-    }
-    await route.fulfill({ json: apiEnvelope({ items: [RUN], total: 1, limit: 25, offset: 0, has_next: false }) });
+    await route.fulfill({ status: 404, json: { data: null, error_messages: ["見つかりません。"], warning_messages: [] } });
   });
+  await mockRunHistory(page, [
+    runHistoryRow({ product: "rag", run_id: RUN.run_id, kind: "rag_search", question: RUN.question }),
+  ]);
   await page.route("**/api/knowledge-bases**", (route) =>
     route.fulfill({ json: apiEnvelope({ items: [], total: 0, limit: 100, offset: 0, has_next: false }) })
   );

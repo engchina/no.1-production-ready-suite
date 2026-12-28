@@ -38,6 +38,14 @@ export interface AgentChatScenario {
   rated: Json[];
 }
 
+/** 終わった質問の実行 1 件（実行履歴から開く詳細。#7353）。 */
+export const agentChatRun = (id: string): Json => ({
+  id, goal: "合成の質問", agent_id: "default", runtime_id: "builtin", status: "completed", steps: [], events: [], approvals: [],
+  pending_tool_calls: [], thread_id: THREAD_ID, created_at: TIME, updated_at: TIME, created_by_user_uuid: "u-1", metadata: {},
+  artifacts: [{ id: `a-${id}`, kind: "answer", name: "回答", content: { text: "合成の回答です。" }, created_at: TIME }],
+  executed_by_me: true, executor_display_name: "利用者 A", owned_by_me: true, conversation_owner_display_name: "利用者 A", can_decide: true,
+});
+
 export async function mockAgentChat(page: AgentPage, overrides: Partial<AgentChatScenario> = {}): Promise<AgentChatScenario> {
   const state: AgentChatScenario = {
     runs: [], answer: {}, sent: [], down: false, refusal: "", undelivered: [], rated: [],
@@ -95,6 +103,10 @@ export async function mockAgentChat(page: AgentPage, overrides: Partial<AgentCha
       run.feedback = { comment: "", reason: null, ...(request.postDataJSON() as Json), user_uuid: "u-1", updated_at: TIME, undelivered: state.undelivered };
       return ok(run);
     }
+    // 実行の詳細（実行履歴から開く。#7353）。
+    const detail = /^\/runs\/([^/]+)$/.exec(path);
+    const run = detail && state.runs.find((item) => item.id === detail[1]);
+    if (run) return ok(run);
     // 添付の設定・処理の経過・質問テンプレートなど、このシナリオで使わないもの。
     return route.fulfill({ status: 404, json: { data: null, error_messages: [`unmocked: ${request.method()} ${path}`], warning_messages: [] } });
   });

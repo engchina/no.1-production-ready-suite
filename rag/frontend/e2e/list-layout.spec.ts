@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRow } from "../../../platform/packages/ui/e2e/run-history-scenario";
 import { openFileListFilters, closeFileListFilters } from "./_helpers";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
@@ -107,27 +108,15 @@ const profiles = Array.from({ length: TOTAL }, (_, index) => ({
   archived_at: null,
 }));
 
-const runs = Array.from({ length: TOTAL }, (_, index) => ({
-  run_id: `run-${index + 1}`,
-  surface: index % 2 ? "search" : "chat",
-  search_answer_profile_id: "bv-1",
-  search_answer_profile_name: "受注業務",
-  question: `受注の登録方法 ${index + 1}`,
-  answer_generated: index % 2 === 0,
-  status: "success",
-  answer_outcome: null,
-  confidence: null,
-  needs_human_review: null,
-  citation_count: 2,
-  elapsed_ms: 1200,
-  error_stage: null,
-  model_id: null,
-  conversation_id: null,
-  message_id: null,
-  created_at: NOW,
-  executed_by_me: true,
-  executor_display_name: "ローカル利用者",
-}));
+const runs = Array.from({ length: TOTAL }, (_, index) =>
+  runHistoryRow({
+    product: "rag",
+    run_id: `run-${index + 1}`,
+    kind: index % 2 ? "rag_search" : "chat",
+    status: index < 5 ? "failed" : "succeeded",
+    question: `受注の登録方法 ${index + 1}`,
+  })
+);
 
 async function mockLists(page: Page, total = TOTAL) {
   await mockPagedList(page, "**/api/documents**", "/api/documents", documents.slice(0, total), {
@@ -140,9 +129,7 @@ async function mockLists(page: Page, total = TOTAL) {
   await mockPagedList(page, "**/api/search-answer-profiles**", "/api/search-answer-profiles", profiles.slice(0, total), {
     archived: profiles.slice(0, 3).map((item, index) => ({ ...item, id: `bv-archived-${index}`, status: "ARCHIVED" })),
   });
-  await mockPagedList(page, "**/api/history/runs**", "/api/history/runs", runs.slice(0, total), {
-    filterParams: ["status", "surface"],
-  });
+  await mockRunHistory(page, runs.slice(0, total));
   await page.route("**/api/feedback**", async (route) => {
     const url = new URL(route.request().url());
     const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -226,7 +213,7 @@ const SCREENS: ListScreen[] = [
   {
     name: "実行履歴",
     path: "/history",
-    toolbar: "run-history-toolbar",
+    toolbar: "run-list-toolbar",
     // 共通の RunHistoryToolbar（#1955）。
     filtersMigrated: true,
     pagination: "run-history-pagination",
@@ -335,7 +322,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
     await expect(toolbar).toContainText("5 件（全 210 件）");
 
     await page.goto("/history");
-    const history = page.getByTestId("run-history-toolbar");
+    const history = page.getByTestId("run-list-toolbar");
     await expect(history).toContainText("全 210 件");
     // 4 つの絞り込み（#1955）は 375px で「絞り込み」のシートにまとまる。
     const sheet = (await history.getAttribute("data-list-toolbar-filters-layout")) === "sheet";

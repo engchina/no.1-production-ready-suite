@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRow } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { expectFileDropzoneKeepsText } from "../../../../platform/packages/system-settings/e2e/file-dropzone-layout";
 import { countIdentifiers, findIdentifierWrapViolations } from "../../../../platform/packages/ui/e2e/identifier-checks";
 import { findClippedFileDropzoneTexts, findOffCenterEmptyStates } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -1683,6 +1684,10 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       ? fulfillJson(route, historyItem)
       : fulfillJson(route, { items: [historyItem], total: 1, limit: 100, offset: 0, has_next: false, unfiltered_total: 1 })
   );
+  await mockRunHistory(page, [
+    runHistoryRow({ product: "nl2sql", run_id: String(historyItem.id), kind: "sql_generation", question: historyItem.question }),
+  ]);
+
   await page.route(/\/api\/nl2sql\/feedback(?:\?.*)?$/, (route) => {
     if (route.request().method() === "GET") {
       const url = new URL(route.request().url());

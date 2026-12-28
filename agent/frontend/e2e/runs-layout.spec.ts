@@ -603,6 +603,27 @@ test("閲覧だけの利用者には作成・監査・実行の操作を出さ�
   await expect(page.locator("#run-goal")).toHaveCount(0);
 });
 
+test("一覧の取り直しに失敗したら前の一覧を残し、再試行できる", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedRun(mockApi);
+  let failing = false;
+  await page.route(/\/api\/run-history(\?.*)?$/, (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { data: null, error_messages: ["履歴を取得できません"], warning_messages: [] } })
+      : route.fallback()
+  );
+  await page.goto("/runs");
+  const link = page.locator('a[data-run-id="run-layout"]');
+  await expect(link).toBeVisible();
+  failing = true;
+  await page.getByRole("button", { name: "最新情報を取得" }).click();
+  const stale = page.locator("[data-failure-kind]");
+  await expect(stale).toContainText("時点の内容を表示しています", { timeout: 15_000 });
+  await expect(link).toBeVisible();
+  failing = false;
+  await stale.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(stale).toHaveCount(0);
+});
+
 test("取得中・取得失敗・再試行・空の履歴を区別する", { tag: "@responsive" }, async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {

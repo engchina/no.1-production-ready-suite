@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRow } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { expect, test, type Page } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { measureMainList } from "../../../../platform/packages/ui/e2e/layout-checks";
@@ -31,20 +32,7 @@ async function seed(page: Page, count: number) {
     owner_display_name: "利用者 A", created_at: "2026-10-14T00:00:00Z", expires_at: null, last_used_at: null, expired: false,
   }));
   await page.route("**/api/security/api-keys**", (route) => route.fulfill(json({ keys })));
-  const history = numbers.map((n) => ({
-    id: `history-${n}`, question: `合成の質問 ${n}`, engine: "enterprise_ai_direct", generated_sql: "SELECT 1 FROM DUAL",
-    executable_sql: "SELECT 1 FROM DUAL", created_at: new Date().toISOString(), elapsed_ms: 250, profile_id: "p-01",
-    profile_name: "SYNTHETIC_PROFILE_01", safety_is_safe: true, result_row_count: 1, executed_by_me: true, owned_by_me: true,
-    executor_display_name: "利用者 A", kind: "chat",
-  }));
-  await page.route("**/api/nl2sql/history?**", (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    const offset = Number(query.get("offset") ?? 0);
-    const limit = Number(query.get("limit") ?? 100);
-    return route.fulfill(
-      json({ items: history.slice(offset, offset + limit), total: count, limit, offset, has_next: offset + limit < count, unfiltered_total: count, others_visible: false, hidden_evaluation_total: 0 })
-    );
-  });
+  await mockRunHistory(page, numbers.map((n) => runHistoryRow({ run_id: `history-${n}`, question: `合成の質問 ${n}` })));
 }
 
 /** 広い画面は下端まで伸びて中でスクロールし、狭い画面は 5 行のまま。どちらもページ送りが表の下にある。 */

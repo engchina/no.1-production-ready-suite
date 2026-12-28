@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRows } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { mockAgentChat } from "../../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { mockAuditLogs } from "../../../../platform/packages/ui/e2e/audit-log-scenario";
 import { mockQuestionTemplates } from "../../../../platform/packages/ui/e2e/question-templates-scenario";
@@ -118,13 +119,15 @@ async function mockMainScreens(page: Page) {
   await page.route("**/api/nl2sql/chats**", (route) =>
     route.fulfill({ json: { data: { items: [], next_cursor: null, total: 0, limit: 25 } } }),
   );
-  await page.route("**/api/nl2sql/history**", (route) => {
-    const id = /\/api\/nl2sql\/history\/([^/?]+)$/.exec(new URL(route.request().url()).pathname)?.[1];
-    const item = id ? HISTORY.find((entry) => entry.id === decodeURIComponent(id)) : undefined;
-    return route.fulfill({
-      json: { data: item ?? { items: HISTORY, total: HISTORY.length, limit: 25, offset: 0, has_next: false, unfiltered_total: HISTORY.length } },
-    });
+  await page.route("**/api/nl2sql/history/**", (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
+    return route.fulfill({ json: { data: HISTORY.find((entry) => entry.id === id) ?? null } });
   });
+  // 3 製品で共有する一覧（#7353）。状態の表示と、3 製品の実行を並べる。
+  await mockRunHistory(page, runHistoryRows(7).map((row, index) => {
+    const own = { 2: HISTORY[1], 6: HISTORY[0] }[index];
+    return { ...row, ...(own ? { run_id: own.id, question: own.question } : {}) };
+  }));
 }
 
 /** API キー（全員の一覧・自分のキー。#1805・#1873）。有効なキーと期限切れのキー（状態の表示）。 */

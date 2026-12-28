@@ -87,13 +87,16 @@ export interface RunHistoryScenario {
   requests: URLSearchParams[];
   /** 失敗の応答（null なら成功）。 */
   failure: { status: number; message: string } | null;
+  /** 解けるまで応答しない（読み込み中の表示を確かめる）。 */
+  gate: Promise<void> | null;
 }
 
 export async function mockRunHistory(page: RunHistoryPage, rows: RunHistoryMockRow[] = []): Promise<RunHistoryScenario> {
-  const state: RunHistoryScenario = { rows, requests: [], failure: null };
+  const state: RunHistoryScenario = { rows, requests: [], failure: null, gate: null };
   await page.route(/\/api\/run-history(\?|$)/, async (route) => {
     const params = new URL(route.request().url()).searchParams;
     state.requests.push(params);
+    await state.gate;
     if (state.failure) {
       const { status, message } = state.failure;
       return route.fulfill({ status, json: { data: null, error_messages: [message], warning_messages: [] } });
