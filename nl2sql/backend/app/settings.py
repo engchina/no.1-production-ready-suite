@@ -168,7 +168,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     oci_enterprise_ai_vlm_path: str = "/responses"
     oci_enterprise_ai_vlm_payload_template: str = ""
     oci_enterprise_ai_vlm_response_path: str = ""
-    oci_enterprise_ai_vlm_input_mode: str = "auto"
     oci_enterprise_ai_timeout_seconds: float = 600.0
     oci_enterprise_ai_max_retries: int = 3
     # 出力の上限は登録モデルごとの `max_output_tokens`（#1719。既定 32768）。共通の LLM / VLM の

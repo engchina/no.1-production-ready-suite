@@ -7,7 +7,6 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.clients.oci_genai import OciGenAiClient
 from app.config import Settings
 from app.rag import ingestion as ingestion_module
@@ -267,31 +266,6 @@ async def test_segment_saved_by_parser_before_4569_fix_is_parsed_again() -> None
 
     assert result.cached == []
     assert result.missing_ranges == {(1, 2)}
-
-
-class _RetrySegmentVlm(OciEnterpriseAiClient):
-    """失敗 segment だけが呼ばれたことを記録する VLM fake。"""
-
-    def __init__(self) -> None:
-        self.calls: list[bytes] = []
-
-    async def extract_with_vlm(
-        self,
-        image_bytes: bytes,
-        prompt: str,
-        *,
-        mime_type: str = "application/octet-stream",
-        parser_profile: str = "enterprise_ai_generic",
-    ) -> dict[str, object]:
-        _ = prompt, mime_type, parser_profile
-        self.calls.append(image_bytes)
-        assert image_bytes == b"segment-3-4"
-        return _extraction_payload(
-            "page 3-4 retried text",
-            page_number=1,
-            element_id="retried-e1",
-            source_parser="enterprise_ai_pdf_layout",
-        )
 
 
 class _EmbeddingClient(OciGenAiClient):

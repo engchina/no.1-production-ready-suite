@@ -178,32 +178,3 @@ async def test_schema_can_exceed_limit_before_sdk_sends(monkeypatch: pytest.Monk
             response_schema={"type": "string", "enum": ["x" * LIMIT]},
         )
     assert caught.value.estimated_tokens > caught.value.limit_tokens
-
-
-async def test_upload_file_sends_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json={"id": "file-1"})
-
-    transport = _DefaultEnterpriseAiTransport(_config())
-    _client(monkeypatch, handler)  # _client の差し替えだけを使う
-    response = await transport.upload_file(
-        f"{ENDPOINT}/files",
-        "input.pdf",
-        b"%PDF",
-        mime_type="application/pdf",
-        purpose="user_data",
-        headers={"accept": "application/json", "Authorization": "Bearer test-key"},
-        timeout=5,
-    )
-
-    assert response == {"id": "file-1"}
-    request = requests[0]
-    (content_type,) = request.headers.get_list("content-type")
-    assert content_type.startswith("multipart/form-data; boundary=")
-    assert request.headers.get_list("accept") == ["application/json"]
-    assert b'name="purpose"' in request.content
-    assert b"user_data" in request.content
-    assert b'filename="input.pdf"' in request.content

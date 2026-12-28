@@ -49,7 +49,6 @@ class FakeSettings(ModelSecretStateMixin):
     oci_enterprise_ai_default_judge_model: str = ""
     oci_enterprise_ai_llm_path: str = "/responses"
     oci_enterprise_ai_vlm_path: str = "/responses"
-    oci_enterprise_ai_vlm_input_mode: str = "auto"
     oci_enterprise_ai_llm_payload_template: str = ""
     oci_enterprise_ai_vlm_payload_template: str = ""
     oci_enterprise_ai_llm_response_path: str = ""
@@ -331,8 +330,11 @@ def test_saved_key_overrides_process_environment_key(
     assert settings.oci_enterprise_ai_api_key == "sk-process"
 
 
-def test_seed_is_not_kept(tmp_path: Path) -> None:
-    """seed は持たない（#3529）。保存済みの JSON・送られた payload の `seed` は読み捨てる。"""
+@pytest.mark.parametrize(
+    ("name", "stored", "sent"), [("seed", 42, 7), ("vlm_input_mode", "files_api", "inline_image")]
+)
+def test_retired_field_is_not_kept(tmp_path: Path, name: str, stored: object, sent: object) -> None:
+    """廃止した項目（#3529・#7338）は、保存済みの JSON・送られた payload の値を読み捨てる。"""
     (tmp_path / "model-settings.json").write_text(
         json.dumps(
             {
@@ -340,7 +342,7 @@ def test_seed_is_not_kept(tmp_path: Path) -> None:
                 "enterprise_ai": {
                     "models": [{"model_id": "llm-a", "display_name": "A"}],
                     "default_text_model_id": "llm-a",
-                    "seed": 42,
+                    name: stored,
                 },
             }
         ),
@@ -351,16 +353,14 @@ def test_seed_is_not_kept(tmp_path: Path) -> None:
     store.load(settings)
     client = make_client(settings, store)
 
-    assert (
-        "seed" not in client.get("/api/settings/model").json()["data"]["settings"]["enterprise_ai"]
-    )
-    payload = {**PAYLOAD, "enterprise_ai": {**PAYLOAD["enterprise_ai"], "seed": 7}}
+    assert name not in client.get("/api/settings/model").json()["data"]["settings"]["enterprise_ai"]
+    payload = {**PAYLOAD, "enterprise_ai": {**PAYLOAD["enterprise_ai"], name: sent}}
     saved = client.patch("/api/settings/model", json=payload)
 
     assert saved.status_code == 200
-    assert "seed" not in saved.json()["data"]["settings"]["enterprise_ai"]
+    assert name not in saved.json()["data"]["settings"]["enterprise_ai"]
     document = json.loads((tmp_path / "model-settings.json").read_text(encoding="utf-8"))
-    assert "seed" not in document["enterprise_ai"]
+    assert name not in document["enterprise_ai"]
 
 
 def test_broken_json_is_reported(tmp_path: Path) -> None:

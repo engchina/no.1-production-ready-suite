@@ -63,7 +63,6 @@ export async function exerciseModelKeyDeletion(
           default_vision_model_id: "synthetic-vision",
           default_judge_model_id: "",
           api_path: "/responses",
-          vlm_input_mode: "files_api",
           text_payload_template: "",
           vision_payload_template: "",
           text_response_path: "",

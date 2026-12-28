@@ -19,7 +19,6 @@ from rag_parser_core.oci_enterprise_ai import (
     DEFAULT_MIME_TYPE,
     EnterpriseAiHttpTransport,
     EnterpriseAiIncompleteResponseError,
-    EnterpriseAiRequestPreview,
     EnterpriseAiTimeoutError,
     EnterpriseAiUnsupportedInputError,
     EnterpriseAiValidationError,
@@ -46,7 +45,6 @@ __all__ = [
     "DEFAULT_MIME_TYPE",
     "EnterpriseAiHttpTransport",
     "EnterpriseAiIncompleteResponseError",
-    "EnterpriseAiRequestPreview",
     "EnterpriseAiTimeoutError",
     "EnterpriseAiUnsupportedInputError",
     "EnterpriseAiValidationError",
@@ -118,10 +116,6 @@ def config_from_settings(
         oci_enterprise_ai_llm_response_path=settings.oci_enterprise_ai_llm_response_path,
         oci_enterprise_ai_vlm_response_path=settings.oci_enterprise_ai_vlm_response_path,
         oci_enterprise_ai_llm_payload_template=settings.oci_enterprise_ai_llm_payload_template,
-        oci_enterprise_ai_vlm_payload_template=settings.oci_enterprise_ai_vlm_payload_template,
-        oci_enterprise_ai_vlm_input_mode=getattr(
-            settings, "oci_enterprise_ai_vlm_input_mode", "files_api"
-        ),
         oci_enterprise_ai_timeout_seconds=float(settings.oci_enterprise_ai_timeout_seconds),
         oci_enterprise_ai_max_retries=int(settings.oci_enterprise_ai_max_retries),
         text_max_output_tokens=enterprise_ai_output_token_budget(settings, text_model_id),

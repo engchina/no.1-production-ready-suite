@@ -76,7 +76,6 @@ export async function mockModelEndOfSupport(
         default_vision_model_id: defaults.vision,
         default_judge_model_id: defaults.judge,
         api_path: "/responses",
-        vlm_input_mode: "auto",
         text_payload_template: "",
         vision_payload_template: "",
         text_response_path: "",

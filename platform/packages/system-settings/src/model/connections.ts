@@ -356,7 +356,6 @@ export function normalizeModelSettings(
   return {
     enterprise_ai: {
       ...rest,
-      vlm_input_mode: enterprise.vlm_input_mode ?? "auto",
       connections,
       models: enterprise.models.map((model) => {
         // 値の無いモデルは既定の入力の上限（#1437）。

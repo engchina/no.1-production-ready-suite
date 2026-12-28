@@ -63,7 +63,6 @@ import type {
 export type {
   EnterpriseAiConfiguredModel,
   EnterpriseAiModelSettings,
-  EnterpriseAiVlmInputMode,
   GenerativeAiModelSettings,
   ModelSettingsData,
   ModelSettingsPayload,
