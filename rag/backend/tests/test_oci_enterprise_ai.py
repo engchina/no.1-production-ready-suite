@@ -89,7 +89,7 @@ async def test_oci_vision_accepts_prediction_content() -> None:
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932", "gb18030"])
 def test_decode_text_bytes_detects_encoding(encoding: str) -> None:
     """解析が使う本文の復号は、UTF-8 以外の文字コードも検出して読む。"""
-    from rag_parser_core.oci_enterprise_ai import _decode_text_bytes
+    from rag_parser_core.registry import _decode_text_bytes
 
     # 固定候補(cp932)では GB18030 の日本語本文を誤って復号する。
     text = "昭和三十年代の日本の農村を舞台に、姉妹の交流を描いたアニメーション映画である。" * 4

@@ -1,10 +1,10 @@
 ---
 title: "RAG アーキテクチャ"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # RAG アーキテクチャ

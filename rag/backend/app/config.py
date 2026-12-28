@@ -636,9 +636,7 @@ class Settings(
     )
     oci_enterprise_ai_vlm_payload_template: str = Field(
         default="",
-        description=(
-            "Enterprise AI VLM endpoint の request JSON template。空なら標準 OCR payload。"
-        ),
+        description=("共有のモデル設定の VLM 用の request JSON template。RAG の送信には使わない。"),
     )
     oci_enterprise_ai_llm_response_path: str = Field(
         default="",
@@ -650,7 +648,7 @@ class Settings(
     oci_enterprise_ai_vlm_response_path: str = Field(
         default="",
         description=(
-            "Enterprise AI VLM response から StructuredExtraction 候補を取り出す JSON Pointer。"
+            "Enterprise AI VLM response から text の候補を取り出す JSON Pointer。"
             "空なら既知 envelope を順番に照合する。"
         ),
     )

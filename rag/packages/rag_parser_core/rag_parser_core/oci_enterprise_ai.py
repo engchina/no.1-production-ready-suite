@@ -36,7 +36,6 @@ from pr_backend_core.prompt_steps import continue_prompt_steps
 from pr_backend_core.response_schema import with_schema_field_guide
 
 from rag_parser_core.model_api import MODEL_API_RESPONSES, uses_anthropic_messages
-from rag_parser_core.text_encoding import detect_text_match
 
 logger = logging.getLogger(__name__)
 
@@ -130,9 +129,6 @@ class OciEnterpriseAiConfig:
 
 DEFAULT_MIME_TYPE = "application/octet-stream"
 JSON_HEADERS = {"accept": "application/json", "content-type": "application/json"}
-# 日本語テキストでよく使われる encoding を順に試す。
-# UTF-8(BOM 付き含む)を最優先で試す。それ以外は charset 検出に委ねる。
-TEXT_DECODE_ENCODINGS = ("utf-8-sig", "utf-8")
 TEMPLATE_TOKEN_RE = re.compile(r"\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.IGNORECASE | re.DOTALL)
 # 推論(思考)の部分の type(#1423)。Responses の `output` の item(`type=reasoning`)と、content の
@@ -923,27 +919,6 @@ def _normalized_mime_type(value: str) -> str:
     """MIME type を Enterprise AI payload 用に正規化する。"""
     cleaned = value.split(";", maxsplit=1)[0].strip().lower()
     return cleaned or DEFAULT_MIME_TYPE
-
-
-def _decode_text_bytes(data: bytes) -> str:
-    """テキスト文書のバイト列をデコードする。
-
-    UTF-8(BOM 付き含む)を最優先し、それ以外は charset 検出で日本語/中国語など
-    マルチバイト encoding を判定する(Shift_JIS / EUC-JP / GB18030 等に対応)。
-    固定候補だけを順に試すと、別 encoding のバイト列を cp932 等が例外を出さずに
-    誤デコードして文字化けするため、検出器(charset-normalizer)を用いる。
-    """
-    if not data:
-        return ""
-    for encoding in TEXT_DECODE_ENCODINGS:
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    match = detect_text_match(data)
-    if match is not None:
-        return str(match)
-    return data.decode("utf-8", errors="replace")
 
 
 def _join_endpoint_path(endpoint: str, path: str) -> str:
