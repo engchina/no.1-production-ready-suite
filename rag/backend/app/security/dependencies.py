@@ -23,11 +23,13 @@ from typing import Any
 from fastapi import HTTPException, Request
 from pr_system_settings.auth import dependencies as platform_dependencies
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
+from pr_system_settings.auth.service_token import PERSONAL_DOCUMENTS_CLAIM, PERSONAL_DOCUMENTS_OFF
 from pr_system_settings.auth.visibility import can_view_all_users_data
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.rag.request_context import (
+    NO_PERSONAL_SCOPE,
     AuditRequestContext,
     PersonalScope,
     audit_request_context_for_principal,
@@ -131,7 +133,14 @@ def audit_context_for_request(
 
 
 def _personal_scope(request: Request, principal: Principal, user_uuid: str) -> PersonalScope:
-    """この API で見える個人用の資料（#7274。表は `app.security.permissions`）。"""
+    """この API で見える個人用の資料（#7274。表は `app.security.permissions`）。
+
+    Agent のチャットで利用者が個人用の資料をオフにした質問は、どの RAG のツールでも使わない
+    （サービストークンの claim。狭める向きだけ。#7352）。
+    """
+    claims = getattr(request.state, "service_token_claims", None)
+    if isinstance(claims, dict) and claims.get(PERSONAL_DOCUMENTS_CLAIM) == PERSONAL_DOCUMENTS_OFF:
+        return NO_PERSONAL_SCOPE
     return personal_scope_for_route(
         request.method,
         permission_route_path(request),

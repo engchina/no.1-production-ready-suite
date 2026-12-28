@@ -20,6 +20,8 @@ Agent は Run の利用者のサービストークンで `POST /api/mcp` を呼�
 - `nl2sql_cancel_requirement`: SQL の生成前の確認の session を閉じる
   （`POST /nl2sql/query-sessions/{id}/cancel`。利用者が Agent のチャットで
   「データベースの検索は不要」としたとき、Agent の Control Plane が呼ぶ）
+- `nl2sql_submit_answer_feedback`: Agent のチャットの回答への評価を、使った SQL の実行履歴に保存する
+  （`POST /nl2sql/feedback` と同じ判定。Agent の backend だけが利用者の操作で呼ぶ。一覧に出さない）
 
 SQL の生成前の確認（#1439・#1441）: `nl2sql_query` は SQL を作る前に、画面の回答前の確認と同じ流れ
 （`POST /nl2sql/query-sessions` の guided・回答・`apply`・`POST /nl2sql/jobs` の
@@ -64,10 +66,12 @@ from pr_system_settings.auth.visibility import (
     can_add_user_content,
     can_view_all_users_data,
 )
+from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.concurrency import run_sync_io
 from app.features.nl2sql import ontology_router
+from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.generation_diagnostics import (
     GenerationDiagnostics,
     recorded_generation_diagnostics,
@@ -75,6 +79,7 @@ from app.features.nl2sql.generation_diagnostics import (
 from app.features.nl2sql.guardrails import checked_fields
 from app.features.nl2sql.job_requirement import CLOSED_SESSION_STATUSES, RequirementOutput
 from app.features.nl2sql.models import (
+    AgentAnswerFeedback,
     JobCreateRequest,
     JobData,
     JobOrigin,
@@ -99,7 +104,10 @@ from app.features.nl2sql.profile_access import (
     profile_access_denied,
 )
 from app.features.nl2sql.profile_schema import ProfileSchemaInput, ProfileSchemaPage
-from app.features.nl2sql.select_ai_readiness import select_ai_credential_missing_message
+from app.features.nl2sql.select_ai_readiness import (
+    SELECT_AI_CREDENTIAL_ENGINES,
+    select_ai_credential_missing_message,
+)
 from app.features.nl2sql.service import (
     JOB_CANCELLED_ERROR_CODE,
     JOB_FAILED_ERROR_CODE,
@@ -111,6 +119,8 @@ from app.features.nl2sql.service import (
     nl2sql_service,
 )
 from app.security.permissions import (
+    FEEDBACK_MANAGE_PERMISSION,
+    FEEDBACK_WRITE_PERMISSION,
     PROFILE_READ_PERMISSION,
     QUERY_GENERATE_PERMISSION,
     SQL_EXECUTE_PERMISSION,
@@ -125,7 +135,9 @@ SERVER_NAME = "production-ready-nl2sql"
 # 4: 許可済みキャッシュ schema を読み取るツールを追加。
 # 5: SQL の生成前の確認をジョブの中で行う（#6030）。nl2sql_query は必ず job_id を返し、
 #    nl2sql_get_job も needs_clarification / unanswerable と requirement を返す。
-MCP_OUTPUT_SCHEMA_VERSION = 5
+# 6: 選んだモデルを使わなかった理由（model_notice）と、Agent のチャットの評価を受け取る内部の
+#    ツールを足した（#7352）。
+MCP_OUTPUT_SCHEMA_VERSION = 6
 # 業務プロファイルを自動で 1 つに決められなかった nl2sql_query のエラー（#2355）。
 PROFILE_NOT_SELECTED_CODE = "NL2SQL_PROFILE_NOT_SELECTED"
 # そのエラーの message に示す推薦の候補の数。
@@ -138,6 +150,13 @@ MAX_WAIT_SECONDS = 45
 JOB_POLL_INTERVAL_SECONDS = 0.5
 _TERMINAL_STATUSES = frozenset({JobStatus.DONE, JobStatus.ERROR})
 _JOB_NOT_FOUND_MESSAGE = "指定されたジョブが見つかりません。"
+# 選んだモデルを使えない生成方法（D-7234。Select AI は DB のプロファイルのモデルを使う）。
+_MODEL_NOT_USED_MESSAGE = (
+    "この業務プロファイルは Select AI で SQL を生成するため、選んだモデルは使っていません。"
+)
+# 利用者が Agent の画面で付けた評価の、サービストークンの claim `purpose` の値（RAG と同じ）。
+ANSWER_FEEDBACK_PURPOSE = "answer_feedback"
+FEEDBACK_NOT_ALLOWED_CODE = "NL2SQL_FEEDBACK_NOT_ALLOWED"
 _REQUIREMENT_NOT_FOUND_MESSAGE = (
     "指定された回答前の確認が見つかりません。requirement_session_id を付けずに "
     "nl2sql_query を呼び直してください。"
@@ -315,6 +334,15 @@ class QueryInput(_Input):
             "利用者が確認せずに SQL を生成するよう選んだとき true。新しい質問は原質問と"
             "業務プロファイルから生成し、確認の続きでは反映できる要件を使います。"
             "利用者が選んでいないのに true にしない。answer と一緒には指定しない"
+        ),
+    )
+    model_id: str | None = Field(
+        default=None,
+        max_length=256,
+        description=(
+            "利用者が選んだ生成のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。"
+            "省略すると既定のモデルを使う。Select AI で生成する業務プロファイルでは使わず、"
+            "結果の model_notice で知らせる"
         ),
     )
 
@@ -497,6 +525,14 @@ class Nl2SqlJobResult(VersionedOutput):
     notice: str | None = Field(
         default=None, description="利用者に回答を示すときは、末尾にこの文をそのまま添える。"
     )
+    model_notice: str | None = Field(
+        default=None,
+        description="model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
+    )
+
+
+class AnswerFeedbackOutput(VersionedOutput):
+    history_id: str
 
 
 def _others_content_forbidden() -> McpToolError:
@@ -652,6 +688,8 @@ def _job_result(job: JobData, *, include_notice: bool = False) -> Nl2SqlJobResul
     output.has_more = result.results.has_more
     output.truncated = result.results.truncated
     output.history_id = result.history_id or None
+    if job.model_id and result.engine in SELECT_AI_CREDENTIAL_ENGINES:
+        output.model_notice = _MODEL_NOT_USED_MESSAGE
     if include_notice and job.status == JobStatus.DONE:
         output.notice = result.notice
     return output
@@ -954,6 +992,7 @@ def build_mcp_server(request: Request) -> McpServer:
         if scoped is not None and profile_id not in scoped:
             raise _profile_scope_forbidden(profile_id)
         assert_profile_access(request, profile_id)
+        ensure_chat_model_selectable(get_settings(), arguments.model_id)
         if arguments.requirement_session_id is not None:
             # 確認の続きは持ち主だけ・同じ業務プロファイル・終わっていない確認（LLM を呼ばない
             # 検査なので、ジョブを作る前に呼び出しのエラーで返す）。
@@ -969,6 +1008,7 @@ def build_mcp_server(request: Request) -> McpServer:
                 profile_id=profile_id,
                 row_limit=arguments.row_limit,
                 use_glossary=arguments.use_glossary,
+                model_id=arguments.model_id,
                 requirement_step=JobRequirementStep(
                     session_id=arguments.requirement_session_id or "",
                     answer=JobRequirementAnswer.model_validate(answer.model_dump())
@@ -1043,7 +1083,42 @@ def build_mcp_server(request: Request) -> McpServer:
 
         return await run_sync_io(run)
 
+    @_translate_domain_errors
+    async def answer_feedback(arguments: AgentAnswerFeedback) -> AnswerFeedbackOutput:
+        # 評価は利用者の操作だけ。Run の中でモデルが呼んだ token（purpose 無し）と API キーでは
+        # 付けない。持ち主・範囲・安全チェックは画面の評価と同じ。
+        claims = getattr(request.state, "service_token_claims", None)
+        if principal_from_request(request) is not None and (
+            called_with_api_key(request)
+            or not isinstance(claims, dict)
+            or claims.get("purpose") != ANSWER_FEEDBACK_PURPOSE
+        ):
+            raise McpToolError(
+                FEEDBACK_NOT_ALLOWED_CODE,
+                "評価は、利用者が Agent の画面で付けたときだけ保存します。",
+                status=403,
+            )
+        saved = await run_sync_io(
+            lambda: nl2sql_router.save_user_feedback(
+                arguments, request, agent_answer=arguments.agent_answer
+            )
+        )
+        return AnswerFeedbackOutput(history_id=saved.history_id)
+
     tools = [
+        McpTool(
+            name="nl2sql_submit_answer_feedback",
+            title="回答の評価の保存",
+            # Agent の backend が、利用者の評価の操作で名前で呼ぶ内部のツール（#7352）。モデル・
+            # 外部の MCP クライアントには見せない。
+            description="Agent のチャットの回答への評価を、使った SQL の実行履歴に保存します。",
+            input_model=AgentAnswerFeedback,
+            handler=answer_feedback,
+            output_model=AnswerFeedbackOutput,
+            permissions=(frozenset({FEEDBACK_WRITE_PERMISSION, FEEDBACK_MANAGE_PERMISSION}),),
+            read_only=False,
+            listed=False,
+        ),
         McpTool(
             name="nl2sql_list_profiles",
             title="業務プロファイルの一覧",

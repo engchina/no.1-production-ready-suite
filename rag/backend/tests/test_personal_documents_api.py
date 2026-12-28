@@ -273,7 +273,9 @@ async def test_answer_from_personal_documents_is_not_copied_to_shared_data(
         async def feedback_used_personal_documents(self, _feedback_id: str) -> bool:
             return self.used
 
-    detail = type("Detail", (), {"target_type": "answer", "feedback_id": "f"})()
+    detail = type(
+        "Detail", (), {"target_type": "answer", "feedback_id": "f", "agent_answer": None}
+    )()
 
     async def scoped(*_: object) -> Any:
         return detail

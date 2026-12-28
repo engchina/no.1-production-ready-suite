@@ -630,7 +630,7 @@ def test_mcp_run_observation_withholds_all_evidence_without_a_rag_connection(
     def unavailable(*_args: Any) -> Any:
         raise RunFigureUrlError(503, "RAG の接続がありません。")
 
-    monkeypatch.setattr(evidence_access, "_rag_service_client", unavailable)
+    monkeypatch.setattr(evidence_access, "service_client", unavailable)
     run = _seed_evidence_run(people)
     output = _mcp_observation(_api_key(people, "owner"), run.id)["structuredContent"]
     assert (output["evidence"], output["withheld_evidence_count"]) == ([], 2)

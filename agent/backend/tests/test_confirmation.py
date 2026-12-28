@@ -190,6 +190,7 @@ def _run(
     thread_id: str | None = None,
     metadata: dict[str, Any] | None = None,
     model_id: str | None = None,
+    include_personal_documents: bool = True,
 ) -> RunState:
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(
@@ -198,6 +199,7 @@ def _run(
             thread_id=thread_id,
             metadata=metadata or {},
             model_id=model_id,
+            include_personal_documents=include_personal_documents,
         ),
         created_by_user_uuid=USER_UUID,
     )
@@ -756,7 +758,9 @@ def test_rag_clarification_becomes_a_card_and_the_answer_is_passed_as_conditions
         [function_call("rag__rag_chat", {"query": "取り消し 手順"}, call_id="call-1")],
         [assistant_message("どの画面の操作ですか？（受注入力 / 請求）")],
     )
-    first = _run("受注を取り消す手順は？", model_id="chosen-model")
+    first = _run(
+        "受注を取り消す手順は？", model_id="chosen-model", include_personal_documents=False
+    )
     assert first.status == RunStatus.COMPLETED
     [confirmation] = first.confirmations
     assert (confirmation.source, confirmation.can_skip, confirmation.round) == ("rag", True, 1)
@@ -775,6 +779,8 @@ def test_rag_clarification_becomes_a_card_and_the_answer_is_passed_as_conditions
     assert next_run is not None and next_run.thread_id == first.thread_id
     # 質問で選んだモデルで、確認の後の回答も作る（#7234）。
     assert next_run.metadata["chat_model_id"] == "chosen-model"
+    # 質問で使わないと選んだ個人用の資料は、確認の後も使わない（#7352）。
+    assert next_run.metadata["personal_documents_off"] is True
     response = next_run.metadata[RESPONSE_METADATA_KEY]
     assert (response["source"], response["action"], response["outcome"]) == (
         "rag",

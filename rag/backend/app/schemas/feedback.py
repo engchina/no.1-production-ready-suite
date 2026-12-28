@@ -45,6 +45,14 @@ class FeedbackSourceSurface(StrEnum):
     CHAT = "chat"
 
 
+class AgentAnswerKind(StrEnum):
+    """Agent のチャットの回答での、RAG の回答の使い方（Agent 以外の評価は None）。"""
+
+    AS_IS = "as_is"
+    REWRITTEN = "rewritten"
+    COMBINED = "combined"
+
+
 class FeedbackContentSource(StrEnum):
     """管理画面へ保存する本文の取得元。"""
 
@@ -257,6 +265,8 @@ class FeedbackItem(CurrentFeedbackItem):
     """管理画面に表示するフィードバック明細。"""
 
     search_answer_profile_name: str | None = None
+    # Agent のチャットの回答への評価（#7352。RAG の画面の評価は None）。
+    agent_answer: AgentAnswerKind | None = None
     conversation_id: str | None = None
     conversation_title: str | None = None
     model: str | None = None

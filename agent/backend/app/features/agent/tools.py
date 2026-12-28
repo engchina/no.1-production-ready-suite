@@ -38,7 +38,11 @@ from pr_backend_core.observability.mcp_trace import mcp_trace_meta
 from pr_backend_core.observability.request_context import outbound_correlation_headers
 from pr_backend_core.observability.tracing import capture_trace_context, observed_span
 from pr_system_settings.auth.errors import SecurityApiError
-from pr_system_settings.auth.service_token import issue_service_token
+from pr_system_settings.auth.service_token import (
+    PERSONAL_DOCUMENTS_CLAIM,
+    PERSONAL_DOCUMENTS_OFF,
+    issue_service_token,
+)
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -269,8 +273,11 @@ class ToolInvocationContext(BaseModel):
     user_uuid: str | None = None
     # Run のきっかけ（`run_facts.run_source`。品質評価の Run は `evaluation`）。サービストークンの
     # claim `run_source` に入れ、呼び先の実行履歴が品質評価の実行を区別する（NL2SQL。#1986）。
+    # RAG は本人の回答の書き方を `user` の質問にだけ使う（D-7349）。
     # 呼び先は見え方だけに使い、権限・対象範囲の判定には使わない。
     run_source: str | None = None
+    # 利用者がこの質問で個人用の資料をオフにした（RAG の claim `personal_documents`。#7352）。
+    personal_documents_off: bool = False
     # 業務 Agent のデータの範囲（標準の接続 → 使えるプロファイルの ID。#1379）。その接続の
     # サービストークンの claim `profile_ids` に入れ、呼び先でも範囲を強制させる。範囲の無い接続は
     # claim を付けない。
@@ -1913,6 +1920,10 @@ class McpConnectionClient:
             "agent_id": self._context.agent_id,
             # Run のきっかけ（品質評価の Run は `evaluation`。呼び先の実行履歴の種類。#1986）。
             "run_source": self._context.run_source,
+            # 個人用の資料を持つのは RAG だけ。
+            PERSONAL_DOCUMENTS_CLAIM: PERSONAL_DOCUMENTS_OFF
+            if self._context.personal_documents_off and self._config.audience() == "rag"
+            else None,
         }
         # データの範囲（#1379）は標準の接続（RAG / NL2SQL）にだけ渡す（外部の MCP には送らない）。
         profile_ids = (

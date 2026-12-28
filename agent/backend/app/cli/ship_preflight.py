@@ -380,6 +380,8 @@ def check_contract(user_uuid: str | None) -> list[Check]:
             "rag_readable_documents",
             "rag_file_review_limits",
             "rag_personal_document_usage",
+            "rag_submit_answer_feedback",
+            "nl2sql_submit_answer_feedback",
         }
         missing = sorted(_contract_tool_names(product) - names - internal)
         if missing:

@@ -142,8 +142,17 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
   「MCP」として行に残し、実行履歴の既定（品質評価以外）で品質評価を隠す（`JobOrigin.for_mcp`）。権限・対象範囲・
   利用量の判定には使わない。claim は `PLATFORM_SERVICE_TOKEN_SECRET` で署名した token にしか載らず、API キー
   （`prak_…`）の呼び出しは claim を持たないので、外部の MCP クライアントは品質評価と偽れない（偽れても変わるのは
-  一覧の種類だけ）。RAG は claim を読まない（MCP・品質評価の実行は RAG の実行履歴に残さない）。local の認証
-  （token を検証しない）は claim が無く、すべて「MCP」になる。
+  一覧の種類だけ）。RAG は MCP・品質評価の実行を実行履歴に残さない。local の認証
+  （token を検証しない）は claim が無く、すべて「MCP」になる。例外は 1 つだけ: RAG の `rag_chat` は、本人の回答の書き方を
+  `run_source` = `user` の質問にだけ使う（D-7349。回答の文だけが変わり、見える範囲は変わらない）。
+- 個人用の資料のオフ（#7352）: 利用者がチャットで個人用の資料をオフにした質問では、Agent は RAG の token に任意の claim
+  `personal_documents` = `off` を入れる（`PERSONAL_DOCUMENTS_CLAIM`）。RAG は要求の範囲から個人用の資料を外すので、どの RAG の
+  ツールでも使わない。狭める向きだけで、claim で足すことはできない。
+- 利用者がチャットで選んだ値（#7352）: 回答のモデル（`rag_chat`・`nl2sql_query` の `model_id`）と、本人の書き方の印（`rag_chat` の
+  `use_answer_style`）は任意の引数で、Agent の実行環境が付け、モデルに見せる schema からは外す。渡さない呼び出しは変わらない。
+- 回答への評価（#7352）: Agent のチャットの評価は、Agent の backend が内部のツール（`rag_submit_answer_feedback`・
+  `nl2sql_submit_answer_feedback`。`listed=False`）で、回答に使ったすべての製品へ送る。評価した利用者を `sub` に、claim `purpose` =
+  `answer_feedback` を入れる。`purpose` の無い token（Run の中のモデル）と API キーでは 403。保存の判定は画面の評価と同じ。
 - 呼び先がブラウザで開く短命の URL を返すとき（RAG の図の根拠 #1311・根拠の原文のプレビュー #2389）は、呼び出し元の画面の
   操作だけに限るため claim の `purpose`（`figure_url` / `source_preview`）を確かめ、Run の中でモデルが呼んだ token（`purpose`
   無し）では作らない。URL のトークンはサービストークンの鍵そのものでは署名せず、`PLATFORM_SERVICE_TOKEN_SECRET` から

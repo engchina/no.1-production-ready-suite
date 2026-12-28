@@ -81,6 +81,14 @@ class JobStepStatus(StrEnum):
     SKIPPED = "skipped"
 
 
+class AgentAnswerKind(StrEnum):
+    """Agent のチャットの回答での、SQL の結果の使い方（RAG の評価の印と同じ値）。"""
+
+    AS_IS = "as_is"
+    REWRITTEN = "rewritten"
+    COMBINED = "combined"
+
+
 class FeedbackRating(StrEnum):
     """実行結果へのフィードバック。"""
 
@@ -2290,6 +2298,8 @@ class HistoryItem(BaseModel):
     feedback_updated_at: str = ""
     # 実行結果を評価した利用者（実行した本人か、system_admin。#1928）。
     feedback_actor_user_uuid: str = ""
+    # Agent のチャットの回答への評価なら、その回答での使い方（#7352。画面の評価は空）。
+    feedback_agent_answer: AgentAnswerKind | None = None
     admin_feedback_rating: FeedbackRating | None = None
     admin_feedback_content: str = ""
     admin_feedback_updated_at: str = ""
@@ -2410,6 +2420,25 @@ class FeedbackRequest(BaseModel):
         elif not self.feedback_content and self.comment:
             self.feedback_content = self.comment
         return self
+
+
+class AgentAnswerFeedback(BaseModel):
+    """Agent のチャットの回答への評価（回答に使った SQL の実行履歴ごと）。
+
+    画面の評価と違い、「違う」にコメントが無くても受け取る（Agent のチャットの評価と同じ）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    history_id: str = Field(min_length=1, max_length=128)
+    rating: FeedbackRating
+    comment: str = Field(default="", max_length=2000)
+    agent_answer: AgentAnswerKind = Field(
+        description=(
+            "Agent の回答での使い方。as_is=この結果をそのまま返した / rewritten=Agent が書き直した"
+            " / combined=ほかの回答・データと合わせた。"
+        )
+    )
 
 
 class FeedbackData(BaseModel):

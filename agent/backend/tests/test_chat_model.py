@@ -70,6 +70,25 @@ def test_a_model_that_cannot_be_selected_creates_no_run(agent: str, model_id: st
     assert client.get("/api/threads", params={"agent_id": agent}).json()["data"]["items"] == []
 
 
+@pytest.mark.parametrize(
+    ("extra", "off"),
+    [
+        ({"include_personal_documents": False}, True),
+        ({}, False),
+        # 検査していない metadata の値は使わない（#7352）。
+        ({"metadata": {"personal_documents_off": True}}, False),
+    ],
+)
+def test_run_and_its_replay_keep_personal_documents_off(
+    agent: str, extra: dict[str, object], off: bool
+) -> None:
+    created = client.post("/api/runs", json={"goal": "質問", "agent_id": agent, **extra}).json()
+    replayed = client.post(f"/api/runs/{created['data']['id']}/replay")
+    assert replayed.status_code == 200, replayed.text
+    for run in (created["data"], replayed.json()["data"]):
+        assert bool(run["metadata"].get("personal_documents_off")) is off
+
+
 def test_chat_models_lists_only_selectable_models(agent: str) -> None:
     data = client.get("/api/chat-models").json()["data"]
     assert data == [{"model_id": "chosen", "display_name": "chosen"}]

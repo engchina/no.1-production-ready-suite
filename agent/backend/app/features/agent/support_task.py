@@ -107,6 +107,13 @@ NL2SQL_QUERY = "nl2sql_query"
 # 確認と SQL の生成はジョブの中なので、nl2sql_query の待ちを超えると確認の項目・結果は続きの取得
 # （nl2sql_get_job）で返る（#6030）。その結果は元の nl2sql_query の引数で読む。
 NL2SQL_GET_JOB = "nl2sql_get_job"
+# 利用者がチャットで選んだ値を渡す引数（#7352。実行環境が付け、モデルには見せない）。
+MODEL_ID_ARGUMENT = "model_id"
+ANSWER_STYLE_ARGUMENT = "use_answer_style"
+USER_CHOICE_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    RAG_CHAT: (MODEL_ID_ARGUMENT, ANSWER_STYLE_ARGUMENT),
+    NL2SQL_QUERY: (MODEL_ID_ARGUMENT,),
+}
 NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
 # Sandbox でのコマンドの実行（#5128。`sandbox.SANDBOX_RUN_TOOL`）。
 SANDBOX_RUN = "sandbox_run"
@@ -699,6 +706,15 @@ def approved_faq_schema(function_name: str, schema: JsonObject) -> JsonObject:
         return schema
     hidden = (*APPROVED_FAQ_ARGUMENTS, SKIP_CLARIFICATION_ARGUMENT)
     if not any(name in properties for name in hidden):
+        return schema
+    return _without_properties(schema, hidden)
+
+
+def user_choice_schema(function_name: str, schema: JsonObject) -> JsonObject:
+    """モデルに見せる schema から、利用者がチャットで選んだ値の引数を外す（#7352）。"""
+    hidden = USER_CHOICE_ARGUMENTS.get(mcp_base_tool_name(function_name), ())
+    properties = schema.get("properties")
+    if not isinstance(properties, dict) or not any(name in properties for name in hidden):
         return schema
     return _without_properties(schema, hidden)
 

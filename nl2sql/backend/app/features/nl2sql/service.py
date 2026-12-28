@@ -245,6 +245,7 @@ from .models import (
     STORED_JOB_REQUEST_CONTEXT,
     AdminFeedbackReviewData,
     AdminFeedbackReviewRequest,
+    AgentAnswerKind,
     AgentConversationCreateData,
     AgentConversationCreateRequest,
     AgentPrivilegeCheckData,
@@ -6054,15 +6055,18 @@ class Nl2SqlService:
         self._persist_job(job_id)
         from .job_requirement import confirm_in_job
 
-        decision = confirm_in_job(
-            request,
-            actor_user_uuid=actor_user_uuid,
-            actor_is_system_admin=actor_is_system_admin,
-            profile_assumes=self.get_profile(request.profile_id).clarification_policy == "assume",
-            # 引き継いだ実行は答えを反映し直さない（同じ答えで次の項目に答えない）。
-            apply_answer=attempt <= 1,
-            cancellation_check=cancelled,
-        )
+        # 回答前の確認は、利用者がモデルを選んでも既定のモデルで行う（D-7234）。
+        with use_chat_model(None):
+            decision = confirm_in_job(
+                request,
+                actor_user_uuid=actor_user_uuid,
+                actor_is_system_admin=actor_is_system_admin,
+                profile_assumes=self.get_profile(request.profile_id).clarification_policy
+                == "assume",
+                # 引き継いだ実行は答えを反映し直さない（同じ答えで次の項目に答えない）。
+                apply_answer=attempt <= 1,
+                cancellation_check=cancelled,
+            )
         self._raise_if_job_cancelled(job_id)
         if decision.job_request is None:
             self._finish_job_without_sql(job_id, decision)
@@ -11829,6 +11833,7 @@ class Nl2SqlService:
         actor_user_uuid: str = "",
         actor_can_manage: bool = False,
         allowed_profile_ids: set[str] | None = None,
+        agent_answer: AgentAnswerKind | None = None,
     ) -> FeedbackData:
         current = self._history_by_id(history_id)
         if current is None:
@@ -11852,6 +11857,7 @@ class Nl2SqlService:
                 "feedback_updated_at": _utc_now(),
                 # 評価した利用者（実行した本人。#3244。認証無効の期間は空）。
                 "feedback_actor_user_uuid": actor_user_uuid,
+                "feedback_agent_answer": agent_answer,
             },
         )
         return FeedbackData(
@@ -12068,6 +12074,7 @@ class Nl2SqlService:
                 "feedback_comment": "",
                 "feedback_updated_at": _utc_now(),
                 "feedback_actor_user_uuid": actor_user_uuid,
+                "feedback_agent_answer": None,
             },
         )
         return FeedbackClearData(history_id=history_id)
@@ -24239,7 +24246,7 @@ class Nl2SqlService:
                 chat_turn = pending.request.is_chat_turn
                 conversation_id = pending.conversation_id
                 question = pending.request.question
-                chat_model_id = pending.request.model_id if chat_turn else None
+                chat_model_id = pending.request.model_id
                 # 回答前の確認をした質問は、そこで画像の頁を読んでいる（上限は質問ごと）。
                 confirmed = pending.request.requirement_session_id is not None
             with (

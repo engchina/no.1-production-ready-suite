@@ -1685,6 +1685,13 @@ END;
             sql=conversation_deleted_at_migration_sql(),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261228_7352_feedback_agent_answer",
+            table_name="rag_citation_feedback",
+            sql=feedback_agent_answer_migration_sql(),
+        )
+    )
     return sections
 
 
@@ -2979,6 +2986,21 @@ BEGIN
     WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'PERSONAL_DOCUMENTS';
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (personal_documents NUMBER(1))';
+    END IF;
+END;
+/"""
+
+
+def feedback_agent_answer_migration_sql() -> str:
+    """Agent のチャットの回答への評価の印の列を無ければ足す（#7352）。データは変えない。"""
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'AGENT_ANSWER';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (agent_answer VARCHAR2(16))';
     END IF;
 END;
 /"""

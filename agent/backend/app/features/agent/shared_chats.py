@@ -29,8 +29,8 @@ from app.features.agent.evidence_access import unreadable_documents
 from app.features.agent.rag_figures import (
     RunFigureUrlError,
     RunSourcePreviewData,
-    _rag_service_client,
     issue_run_source_preview,
+    service_client,
 )
 from app.features.agent.router import _evidence_artifacts, principal_agent_ids
 from app.features.agent.runtime import (
@@ -74,7 +74,7 @@ def _personal_documents_blocked(runs: Sequence[RunState]) -> ShareBlocked | None
         if not user_uuid:
             return "unavailable"
         try:
-            client, trace_id = _rag_service_client(run, user_uuid, PERSONAL_USAGE_PURPOSE)
+            client, trace_id = service_client(run, user_uuid, PERSONAL_USAGE_PURPOSE)
             output = client.call_tool(PERSONAL_USAGE_TOOL, {}, idempotent=True, trace_id=trace_id)
         except (RunFigureUrlError, ExternalToolError) as exc:
             logger.warning(
