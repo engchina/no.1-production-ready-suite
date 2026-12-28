@@ -348,7 +348,7 @@ test("アカウントの欄からアカウントの画面を開き、タブを�
   // タブ（API キー / パスワード変更 / 回答の書き方）は ← → / Home / End で移り、URL に残す。最後のタブは RAG だけ（#7304）。
   await page.route("**/api/account/answer-style", (route) =>
     route.fulfill({
-      json: apiEnvelope({ available: false, enabled: false, text: "", edited: false, updated_at: null, version: 1, max_chars: 500, questions_per_update: 10 }),
+      json: apiEnvelope({ enabled: false, text: "", edited: false, updated_at: null, version: 1, max_chars: 500, questions_per_update: 10 }),
     })
   );
   const apiKeysTab = page.getByRole("tab", { name: "API キー" });

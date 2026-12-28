@@ -128,6 +128,7 @@ def test_skipping_questions_moves_only_the_start_of_the_material(
     asked = now + timedelta(hours=1)
     for name in (user, off_user, str(uuid4())):
         store.skip_questions(name, asked)
+        store.skip_questions(name, now)  # 始まりは戻さない
     assert store.get(user).questions_after() == asked
     assert store.get(user).version == before.version
     assert store.get(off_user) == off_before

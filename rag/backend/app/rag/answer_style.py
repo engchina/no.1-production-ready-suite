@@ -51,6 +51,14 @@ async def current_answer_style() -> str:
     return await run_in_threadpool(lambda: get_security_service().answer_style.current(user_uuid))
 
 
+async def skip_question_while_off(asked_at: datetime) -> None:
+    """質問を保存する前に呼ぶ。回答を待たないので、止めた・途中で切れた回答の質問も漏れない。"""
+    user_uuid = current_audit_request_context().user_uuid or ""
+    provider = get_security_service().answer_style
+    if user_uuid and not provider.enabled:
+        await run_in_threadpool(provider.skip_while_off, user_uuid, asked_at)
+
+
 def notify_answer_style() -> None:
     """チャットの回答が終わったことを知らせる（要るときだけ、裏で更新する）。"""
     context = current_audit_request_context()

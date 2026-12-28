@@ -11,13 +11,14 @@
 ## 更新
 
 1. 使わない環境では、更新の前に `rag/backend/.env` に `RAG_ANSWER_STYLE_ENABLED=false` を足す。
-2. [共通の更新手順](../../deployment.md) に従って更新し、backend を再起動する（この変数は、再起動すると効く）。
-3. #7304 の版で一度オンにし、その後「モデル設定」でオフに戻していた環境だけ、オフの間の質問を材料にしないように、共通認証の表を持つ DB ユーザーで次の SQL を流す。更新の前（オフのまま）に流す。
+2. #7304 の版で一度オンにし、その後「モデル設定」でオフに戻していた環境だけ、オフの間の質問を材料にしないように、**旧版の RAG の backend を止めてから**、共通認証の表を持つ DB ユーザーで次の SQL を流す。
 
    ```sql
    UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE ENABLED = 1;
    COMMIT;
    ```
+
+3. [共通の更新手順](../../deployment.md) に従って更新し、backend を起動する（この変数は、backend の起動のときに読む）。
 
 使わなくなった表を消すときは、戻さないと決めた後に次の SQL を流す。
 

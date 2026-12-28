@@ -87,7 +87,7 @@ class AnswerStyleStore(Protocol):
     ) -> bool: ...
     def resume_auto(self, user_uuid: str) -> None: ...
     def clear(self, user_uuid: str, now: datetime) -> None: ...
-    def skip_questions(self, user_uuid: str, now: datetime) -> None: ...
+    def skip_questions(self, user_uuid: str, until: datetime) -> None: ...
     def delete(self, user_uuid: str) -> None: ...
     def claim_update(self, user_uuid: str, now: datetime) -> AnswerStyle | None: ...
     def finish_update(
@@ -157,11 +157,12 @@ class InMemoryAnswerStyleStore:
                     updated_at=None,
                 )
 
-    def skip_questions(self, user_uuid: str, now: datetime) -> None:
+    def skip_questions(self, user_uuid: str, until: datetime) -> None:
         with self._lock:
             row = self._rows.get(user_uuid)
             if row is not None and row.enabled:
-                self._rows[user_uuid] = replace(row, collect_from=now)
+                start = max(row.collect_from or until, until)
+                self._rows[user_uuid] = replace(row, collect_from=start)
 
     def delete(self, user_uuid: str) -> None:
         with self._lock:
@@ -327,12 +328,12 @@ class OracleAnswerStyleStore:
             {"user_uuid": user_uuid, "now": _naive(now)},
         )
 
-    def skip_questions(self, user_uuid: str, now: datetime) -> None:
-        """ここまでの質問を材料にしない。版は変えない（本人が編集中の内容を競合にしない）。"""
+    def skip_questions(self, user_uuid: str, until: datetime) -> None:
+        """`until` までの質問を材料にしない。版は変えない（本人が編集中の内容を競合にしない）。"""
         self._write(
-            "UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = :now "
-            "WHERE USER_UUID = :user_uuid AND ENABLED = 1",
-            {"user_uuid": user_uuid, "now": _naive(now)},
+            "UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = :until "
+            "WHERE USER_UUID = :user_uuid AND ENABLED = 1 AND COLLECT_FROM < :until",
+            {"user_uuid": user_uuid, "until": _naive(until)},
         )
 
     def delete(self, user_uuid: str) -> None:
@@ -398,3 +399,12 @@ class AnswerStyleProvider:
         except Exception as exc:  # 書き方は補助。読めなくても回答は返す
             logger.warning("answer_style_load_failed", extra={"error_type": type(exc).__name__})
             return ""
+
+    def skip_while_off(self, user_uuid: str, asked_at: datetime) -> None:
+        """機能がオフの間の質問を、オンに戻した後も材料にしない（切り替えの時刻は残らない）。"""
+        if self.enabled or not user_uuid:
+            return
+        try:
+            self.store.skip_questions(user_uuid, asked_at)
+        except Exception as exc:  # 書き方は補助。質問は続ける
+            logger.warning("answer_style_skip_failed", extra={"error_type": type(exc).__name__})

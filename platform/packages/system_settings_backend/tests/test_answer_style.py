@@ -170,6 +170,15 @@ def test_a_failed_read_does_not_fail_the_answer(caplog: pytest.LogCaptureFixture
     assert "answer_style_load_failed" in caplog.text and TEXT not in caplog.text
 
 
+def test_a_failed_skip_does_not_fail_the_question(caplog: pytest.LogCaptureFixture) -> None:
+    class _Broken(InMemoryAnswerStyleStore):
+        def skip_questions(self, user_uuid: str, until: datetime) -> None:
+            raise RuntimeError(TEXT)
+
+    AnswerStyleProvider(_Broken()).skip_while_off("a", NOW)
+    assert "answer_style_skip_failed" in caplog.text and TEXT not in caplog.text
+
+
 # ---- 自動の更新 ----
 
 
@@ -251,12 +260,14 @@ def test_no_update_and_no_reading_while_it_is_off(
 def test_questions_asked_while_the_feature_was_off_are_not_used(
     store: InMemoryAnswerStyleStore,
 ) -> None:
-    """オフの間は、質問のたびに材料の始まりを進める。版は変えない（編集中の内容を競合にしない）。"""
+    """オフの間は、質問のたびに材料の始まりを進める。版は変えず、始まりは戻さない。"""
     worker = _Worker(store)
     asked, on = NOW + timedelta(hours=1), NOW + timedelta(hours=2)
     version = store.get("a").version
     worker.ask(MIN_NEW_QUESTIONS, NOW)
     worker.provider.enabled = False
+    for asked_at in (asked, NOW + timedelta(minutes=30)):
+        worker.provider.skip_while_off("a", asked_at)
     assert not worker.updater.update("a", now=asked) and not worker.calls
     assert (store.get("a").collect_from, store.get("a").version) == (asked, version)
     # 本人がオフの行・行が無い利用者は変えない。
@@ -264,9 +275,13 @@ def test_questions_asked_while_the_feature_was_off_are_not_used(
     store.set_enabled("b", False, NOW)
     for user in ("b", "c"):
         before = store.get(user)
-        assert not worker.updater.update(user, now=asked) and store.get(user) == before
+        worker.provider.skip_while_off(user, asked)
+        assert store.get(user) == before
 
+    # オンの間は動かさない。
     worker.provider.enabled = True
+    worker.provider.skip_while_off("a", on)
+    assert store.get("a").collect_from == asked
     assert not worker.updater.update("a", now=on) and not worker.calls
     worker.ask(MIN_NEW_QUESTIONS, on)
     assert worker.updater.update("a", now=on + timedelta(hours=1))
@@ -485,7 +500,7 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
         {"now"},
         {"now", "attempted_before"},
         {"now", "read_at"},
-        {"now"},
+        {"until"},
     ]
 
 

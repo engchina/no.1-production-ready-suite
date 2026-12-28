@@ -70,7 +70,11 @@ from app.db_read_failures import read_or_raise
 from app.rag.answer_engine import AnswerScope
 from app.rag.answer_failure import describe_answer_failure
 from app.rag.answer_notice import current_answer_notice
-from app.rag.answer_style import current_answer_style, notify_answer_style
+from app.rag.answer_style import (
+    current_answer_style,
+    notify_answer_style,
+    skip_question_while_off,
+)
 from app.rag.answer_timeout import AnswerTimeoutError, run_answer_with_timeout
 from app.rag.approved_faq_answer import is_approved_faq_answer
 from app.rag.chat_answer_runs import (
@@ -1484,6 +1488,7 @@ async def _prepare_chat_turn(
             for turn in history
         ]
     now = datetime.now(UTC)
+    await skip_question_while_off(now)
     user_message = await _append_message(
         oracle,
         StoredMessage(

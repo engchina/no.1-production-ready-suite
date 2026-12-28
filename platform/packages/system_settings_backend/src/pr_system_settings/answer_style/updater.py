@@ -123,11 +123,9 @@ class AnswerStyleUpdater:
         """要るときだけ 1 回更新する。更新したら True。"""
         now = now or datetime.now(UTC)
         provider = self._provider()
-        store = provider.store
         if not provider.enabled:
-            # オフの間の質問は、オンに戻した後も材料にしない（切り替えの時刻は、どこにも残らない）。
-            store.skip_questions(user_uuid, now)
             return False
+        store = provider.store
         style = store.get(user_uuid)
         if not style.can_auto_update(now):
             return False
