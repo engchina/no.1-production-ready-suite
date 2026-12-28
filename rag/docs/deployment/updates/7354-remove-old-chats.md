@@ -34,7 +34,7 @@ RAG と NL2SQL の「前のチャット」（`/previous-chat`）が無くなり�
 
 どちらも、途中で止まったらもう一度実行してよい。Agent に migration は無く、画面も止まらない。
 
-`platform/.env`・製品の `.env` に次の変数があれば消す（読まれなくなる）: `NL2SQL_CHAT_RESULT_MAX_ROWS`・`NL2SQL_CHAT_RESULT_MAX_CELL_CHARS`・`NL2SQL_CHAT_RESULT_MAX_BYTES`・`NL2SQL_CHAT_RESULT_RETENTION_SECONDS`。
+`platform/.env`・製品の `.env` に次の変数があれば消す（読まれなくなる）: `NL2SQL_CHAT_RESULT_MAX_ROWS`・`NL2SQL_CHAT_RESULT_MAX_CELL_CHARS`・`NL2SQL_CHAT_RESULT_MAX_BYTES`・`NL2SQL_CHAT_RESULT_RETENTION_SECONDS`・`RAG_CHAT_MAX_COMPARE_MODELS`・`RAG_CHAT_MAX_ACTIVE_ANSWERS_PER_USER`。
 
 ## 確認
 
