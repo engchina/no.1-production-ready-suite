@@ -149,7 +149,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             SELECT_AI_ASSETS_REFRESH_PERMISSION,
         ),
     ),
-    # コメント・アノテーション・ドメインの管理も DDL を実行し、画面の「スキーマを更新」と実行後の
+    # コメント・アノテーション・ドメインの管理も DDL を実行し、画面の「DB 構造を再取得」と実行後の
     # job の追跡を使うので、テーブルの管理と同じくスキーマの参照・更新を含める（#972）。
     _menu_permission(
         "menu.comment_management",
@@ -318,8 +318,8 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _permission(
         SCHEMA_REFRESH_PERMISSION,
         "管理権限",
-        "スキーマ更新",
-        "Oracle から表・ビュー・列の最新情報を再取得できます。",
+        "DB 構造の再取得",
+        "「DB 構造を再取得」のボタンで、Oracle から表・ビュー・列の最新情報を取り直せます。",
         implies=(SCHEMA_READ_PERMISSION,),
     ),
     _permission(

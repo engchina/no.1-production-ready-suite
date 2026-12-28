@@ -133,7 +133,7 @@ type PreviewObjectKindFilter = "all" | PreviewObjectKind;
 type SyntheticLoading = "" | "tables" | "generate" | "results";
 
 const DATA_MANAGEMENT_ID = "data-management";
-/** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
+/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const DATA_SCHEMA_REFRESH_HEADER = "data-management-header";
 /** 切り詰めの後の案内の「DB 構造を再取得」の起点（#2031）。 */
 const DATA_SCHEMA_REFRESH_NOTICE = "data-management-notice";

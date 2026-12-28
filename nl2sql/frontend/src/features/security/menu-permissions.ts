@@ -117,7 +117,7 @@ const PERMISSION_IMPLIES: Record<string, string[]> = {
     CAPABILITY_PERMISSIONS.selectAiAssetsRead,
     CAPABILITY_PERMISSIONS.selectAiAssetsRefresh,
   ],
-  // コメント・アノテーション・ドメインの管理も DDL を実行し、「スキーマを更新」と実行後の job の追跡を使う（#972）。
+  // コメント・アノテーション・ドメインの管理も DDL を実行し、「DB 構造を再取得」と実行後の job の追跡を使う（#972）。
   [MENU_PERMISSIONS.commentManagement]: [
     CAPABILITY_PERMISSIONS.schemaRead,
     CAPABILITY_PERMISSIONS.schemaRefresh,

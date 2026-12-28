@@ -87,7 +87,7 @@ import type {
   SchemaSamplingRulePayload,
 } from "../types";
 
-/** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
+/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const METADATA_SCHEMA_REFRESH_HEADER = "metadata-sql-header";
 /** SQL の実行の結果の直下の案内の「DB 構造を再取得」の起点（#2031）。 */
 const METADATA_SCHEMA_REFRESH_NOTICE = "metadata-sql-notice";

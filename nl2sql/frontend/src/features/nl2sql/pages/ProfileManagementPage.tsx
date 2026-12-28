@@ -144,7 +144,7 @@ const SELECT_AI_REGION_OPTIONS = [
   { value: "ap-osaka-1", label: "ap-osaka-1" },
 ] as const satisfies readonly SelectFieldOption<string>[];
 const PROFILE_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/u;
-/** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
+/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const PROFILE_SCHEMA_REFRESH_HEADER = "profile-management-header";
 /** 「保存」の aria-describedby が指す、Select AI の Credential の事前条件の案内（#1683）。 */
 const PROFILE_SAVE_CREDENTIAL_PRECONDITION_ID = "profile-save-credential-precondition";

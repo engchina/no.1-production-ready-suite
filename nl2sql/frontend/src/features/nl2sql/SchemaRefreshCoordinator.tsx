@@ -29,7 +29,7 @@ export interface SchemaRefreshCoordinatorValue {
   isStarting: boolean;
   /**
    * 送信中の更新を始めた起点（`start(origin)` に渡した値）。送信中でなければ ""。
-   * 押した「スキーマを更新」だけを送信の間 `loading` にするために使う。job の間はどのボタンも回さず
+   * 押した「DB 構造を再取得」だけを送信の間 `loading` にするために使う。job の間はどのボタンも回さず
    * `disabled` にし、スピナーは `SchemaRefreshProcessing` が 1 つだけ出す（durable job の規則。
    * UX 契約 messaging §3.7「進捗の表示に残す」・buttons §8、#821）。
    */
@@ -53,7 +53,7 @@ export interface SchemaRefreshCoordinatorValue {
   /** `error` が再取得の開始の失敗（`start`）か、始まった job の失敗（`job`）か。`error` が空のときは意味を持たない。 */
   errorKind: "start" | "job";
   /**
-   * `origin` は押したボタンの識別子（同じ画面の複数の「スキーマを更新」を区別する）。
+   * `origin` は押したボタンの識別子（同じ画面の複数の「DB 構造を再取得」を区別する）。
    * `announce: false` は開始の Toast を出さない（案内の中のボタンのように、押したボタンの直下に進行を出す
    * とき。進行が開始を示すので Toast と重ねない。messaging §4.2・§10.1、#2031）。
    */

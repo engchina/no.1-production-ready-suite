@@ -43,6 +43,7 @@ from app.security.permissions import (
     FEEDBACK_WRITE_PERMISSION,
     LEARNING_MATERIAL_MANAGE_PERMISSION,
     OPEN_API_OPERATIONS,
+    PERMISSION_BY_CODE,
     PERMISSION_CATALOG,
     PERSISTENCE_RECOVER_PERMISSION,
     PROFILE_MANAGE_PERMISSION,
@@ -6200,7 +6201,7 @@ def test_profile_access_profiles_return_role_names_not_only_ids(
     "menu", ["menu.comment_management", "menu.annotation_management", "menu.domain_management"]
 )
 def test_metadata_menus_imply_schema_read_and_refresh(menu: str) -> None:
-    """画面の「スキーマを更新」と実行後の job の追跡の API を、同じメニュー権限で通す（#972）。"""
+    """画面の「DB 構造を再取得」と実行後の job の追跡の API を、同じメニュー権限で通す（#972）。"""
     effective = expand_permissions({menu})
     assert {SCHEMA_READ_PERMISSION, SCHEMA_REFRESH_PERMISSION} <= effective
     for method, path in (
@@ -6214,6 +6215,17 @@ def test_metadata_menus_imply_schema_read_and_refresh(menu: str) -> None:
     # テーブル・ビュー・データの管理の操作権限は含めない。
     assert "menu.table_management" not in effective
     assert "menu.admin_sql" not in effective
+
+
+def test_schema_refresh_is_granted_separately_from_sql_generation() -> None:
+    """「DB 構造を再取得」は「SQL 生成」に含まれず、ボタンの名前で分かる権限で足せる（#7346）。"""
+    allowed = permission_for_route("POST", "/schema/refresh-jobs")
+    assert allowed == {SCHEMA_REFRESH_PERMISSION}
+    assert not allowed & expand_permissions({"menu.query"})
+    assert allowed & expand_permissions({"menu.query", SCHEMA_REFRESH_PERMISSION})
+    definition = PERMISSION_BY_CODE[SCHEMA_REFRESH_PERMISSION]
+    assert definition.label == "DB 構造の再取得"
+    assert "「DB 構造を再取得」" in definition.description
 
 
 def test_user_manager_cannot_assign_role_with_profiles_or_data_grants_outside_own_scope(

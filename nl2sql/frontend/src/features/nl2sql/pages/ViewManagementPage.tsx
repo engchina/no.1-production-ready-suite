@@ -71,7 +71,7 @@ import { useMutationSchemaSync } from "../useMutationSchemaSync";
 import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
 import { useDbObjectDetailRequest } from "../useDbObjectDetailRequest";
 
-/** ヘッダーの「スキーマを更新」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
+/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const VIEW_SCHEMA_REFRESH_HEADER = "view-management-header";
 /** 一覧の操作（削除）の後の、ページの先頭の案内の「DB 構造を再取得」の起点（#2031）。 */
 const VIEW_SCHEMA_REFRESH_NOTICE = "view-management-notice";

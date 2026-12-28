@@ -4551,7 +4551,8 @@ test("catalog 空のときスキーマ参照からスキーマを更新して表
   await openSchemaPicker(page);
   await expect(page.getByText(/スキーマ未取得/)).toBeVisible();
 
-  await page.getByRole("button", { name: "スキーマを更新" }).click();
+  // 同じ名前のボタンがページヘッダーにもあるので、スキーマ参照の中で押す（#7346）。
+  await page.getByTestId("nl2sql-schema-reference").getByRole("button", { name: "DB 構造を再取得" }).click();
   await expect(page.getByRole("button", { name: "請求 を開閉" })).toBeVisible();
   expect(refreshed).toBe(true);
 });
@@ -4560,7 +4561,7 @@ test("スキーマの更新は押したボタンだけが送信の間回り、jo
   page,
 }) => {
   await mockNl2SqlApi(page);
-  // job の完了まで catalog は空のまま（ヘッダーの「DB 構造を再取得」とスキーマ参照の「スキーマを更新」が両方出る）。
+  // job の完了まで catalog は空のまま（ヘッダーとスキーマ参照の両方に「DB 構造を再取得」が出る）。
   let catalogFilled = false;
   await page.unroute("**/api/schema/catalog");
   await page.route("**/api/schema/catalog", (route) =>
@@ -4631,7 +4632,7 @@ test("スキーマの更新は押したボタンだけが送信の間回り、jo
   const headerButton = page
     .locator("[data-page-header]")
     .getByRole("button", { name: "DB 構造を再取得", exact: true });
-  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  const panelButton = schemaPanel.getByRole("button", { name: "DB 構造を再取得", exact: true });
   const processing = page.getByTestId("schema-reference-refreshing");
   await expect(headerButton).toBeVisible();
   await expect(panelButton).toBeVisible();
@@ -5369,7 +5370,7 @@ test("履歴更新の失敗は warning に留め、成功した実行結果を�
 test("query workbench keeps schema detail errors inside the schema panel when schema list is populated", async ({ page }) => {
   await mockNl2SqlApi(page);
   const schemaEmptyError =
-    "スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。";
+    "スキーマ未取得です。「DB 構造を再取得」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。";
   await page.unroute("**/api/schema/objects/*/*");
   await page.route("**/api/schema/objects/*/*", (route) =>
     route.fulfill({
@@ -5386,7 +5387,7 @@ test("query workbench keeps schema detail errors inside the schema panel when sc
 
   const schemaDetailError = page.getByTestId("nl2sql-schema-detail-error");
   await expect(schemaDetailError).toContainText(schemaEmptyError);
-  await expect(page.getByText("スキーマ未取得です。「スキーマを更新」")).toHaveCount(1);
+  await expect(page.getByText("スキーマ未取得です。「DB 構造を再取得」")).toHaveCount(1);
   await expect(page.getByTestId("nl2sql-schema-reference")).toContainText("請求");
   await expectNoHorizontalScroll(page);
 });
@@ -5404,7 +5405,7 @@ test("Enterprise AI Direct job does not show schema-empty when schema reference 
   await expect(page.getByTestId("nl2sql-job-progress")).toContainText(
     "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES"
   );
-  await expect(page.getByText("スキーマ未取得です。「スキーマを更新」")).toHaveCount(0);
+  await expect(page.getByText("スキーマ未取得です。「DB 構造を再取得」")).toHaveCount(0);
   await expect(page.getByTestId("nl2sql-action-feedback-error")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 });
@@ -8694,7 +8695,7 @@ test("schema catalog が空のとき、ジョブ失敗からサンプルデー�
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「DB 構造を再取得」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: errorSteps,
     })
@@ -8702,7 +8703,7 @@ test("schema catalog が空のとき、ジョブ失敗からサンプルデー�
 
   await page.goto("/query");
   await openSchemaPicker(page);
-  // catalog 空のときは「スキーマ未取得」+「スキーマを更新」導線を表示する。
+  // catalog 空のときは「スキーマ未取得」+「DB 構造を再取得」導線を表示する。
   await expect(page.getByText(/スキーマ未取得/)).toBeVisible();
 
   await nl2sqlQuestionInput(page).fill("すべてプロジェクトを教えてください。");
@@ -8778,7 +8779,7 @@ test("Workbench のサンプルデータ投入は executed=false を成功表示
       elapsed_ms: 30,
       result: null,
       error_message:
-        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「スキーマを更新」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
+        "NL2SQL ジョブに失敗しました: スキーマ未取得です。「DB 構造を再取得」で最新の表・列を取得するか、データ準備 › サンプルデータ管理 でサンプルデータを取り込んでください。",
       timing: null,
       steps: [
         { stage: "prepare_context", status: "done", elapsed_ms: 10 },
@@ -21358,7 +21359,7 @@ test("コメント管理の取得・生成の失敗は、結果の区画に失�
 });
 
 /**
- * 表が 1 件も無い catalog（スキーマ参照に「スキーマを更新」の枠が出る）。`hasTables` が true を返す間は、表の一覧に
+ * 表が 1 件も無い catalog（スキーマ参照に「DB 構造を再取得」の枠が出る）。`hasTables` が true を返す間は、表の一覧に
  * 表を返す（検索・業務プロファイルの切替で表が出て、枠が無くなる場面）。
  */
 async function mockEmptySchemaCatalog(page: Page, hasTables: () => boolean = () => false) {
@@ -21392,7 +21393,7 @@ async function mockEmptySchemaCatalog(page: Page, hasTables: () => boolean = () 
   );
 }
 
-test("スキーマ参照の「スキーマを更新」で始めた job の失敗は、やり直しの間も job の失敗の文のままボタンの直下に出す（#6213）", async ({ page }) => {
+test("スキーマ参照の「DB 構造を再取得」で始めた job の失敗は、やり直しの間も job の失敗の文のままボタンの直下に出す（#6213）", async ({ page }) => {
   await mockEmptySchemaCatalog(page);
   let submitted = 0;
   let failing = true;
@@ -21424,7 +21425,7 @@ test("スキーマ参照の「スキーマを更新」で始めた job の失敗
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/query");
   const schemaPanel = page.getByTestId("nl2sql-schema-reference");
-  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  const panelButton = schemaPanel.getByRole("button", { name: "DB 構造を再取得", exact: true });
   await panelButton.click();
   const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
   await expect(panelError).toContainText("DB 構造の再取得に失敗しました");
@@ -21440,7 +21441,7 @@ test("スキーマ参照の「スキーマを更新」で始めた job の失敗
   await expect(page.getByText("開始できませんでした")).toHaveCount(0);
 });
 
-test("スキーマ参照の「スキーマを更新」の失敗は、検索で表が出てボタンの枠が無くなった後も、同じパネルの中に 1 つだけ残る（#6213）", async ({ page }) => {
+test("スキーマ参照の「DB 構造を再取得」の失敗は、検索で表が出てボタンの枠が無くなった後も、同じパネルの中に 1 つだけ残る（#6213）", async ({ page }) => {
   let tablesVisible = false;
   await mockEmptySchemaCatalog(page, () => tablesVisible);
   await page.route("**/api/schema/refresh-jobs", (route) =>
@@ -21449,12 +21450,12 @@ test("スキーマ参照の「スキーマを更新」の失敗は、検索で�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/query");
   const schemaPanel = page.getByTestId("nl2sql-schema-reference");
-  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  const panelButton = schemaPanel.getByRole("button", { name: "DB 構造を再取得", exact: true });
   await panelButton.click();
   const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
   await expect(panelError).toContainText("合成の開始の失敗");
 
-  // 検索で表が出ると「スキーマを更新」の枠は無くなる。失敗はページ先頭へ移さず、同じパネルの中に 1 つだけ残す。
+  // 検索で表が出ると「DB 構造を再取得」の枠は無くなる。失敗はページ先頭へ移さず、同じパネルの中に 1 つだけ残す。
   tablesVisible = true;
   await schemaPanel.getByRole("searchbox").fill("INVOICES");
   await expect(schemaPanel.getByRole("button", { name: "請求 を開閉" })).toBeVisible();
@@ -21465,7 +21466,7 @@ test("スキーマ参照の「スキーマを更新」の失敗は、検索で�
   await expect(page.getByText("合成の開始の失敗")).toHaveCount(1);
 });
 
-test("スキーマ参照の「スキーマを更新」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
+test("スキーマ参照の「DB 構造を再取得」の開始の失敗は、押したボタンの直下に出す。ヘッダー起点の失敗はページ先頭のまま（#6213）", async ({ page }, testInfo) => {
   await mockEmptySchemaCatalog(page);
   await page.route("**/api/schema/refresh-jobs", (route) =>
     route.fulfill({ status: 503, json: { detail: "合成の開始の失敗" } })
@@ -21476,7 +21477,7 @@ test("スキーマ参照の「スキーマを更新」の開始の失敗は、�
   const schemaPanel = page.getByTestId("nl2sql-schema-reference");
   await expect(schemaPanel.getByText(/スキーマ未取得/)).toBeVisible();
 
-  const panelButton = schemaPanel.getByRole("button", { name: "スキーマを更新", exact: true });
+  const panelButton = schemaPanel.getByRole("button", { name: "DB 構造を再取得", exact: true });
   await panelButton.click();
   const panelError = schemaPanel.getByTestId("schema-reference-refresh-error");
   await expect(panelError).toContainText("DB 構造の再取得を開始できませんでした。");
