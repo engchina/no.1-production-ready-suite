@@ -190,9 +190,6 @@ def test_get_catalog_entry_allowlist() -> None:
     assert get_catalog_entry("../etc/passwd") is None
 
 
-# --- サービス実行用の env ファイル ---------------------------------------------
-
-
 # --- systemd の argv(allowlist・固定の argv・shell なし) ----------------------
 
 

@@ -835,12 +835,13 @@ RestartSec=5
     fi
   done
 
-  # 以前の版が書いた、API key を含む実行用の env を消す（上で書き直した unit は読まない。#7340）。
-  rm -f -- "${BACKEND_DIR:?}/service-runtime.env"
-
   systemctl daemon-reload
   systemctl enable "${BACKEND_UNIT}" "${WORKER_UNIT}"
   systemctl restart "${BACKEND_UNIT}" "${WORKER_UNIT}"
+
+  # 以前の版が書いた、API key を含む実行用の env を消す（上で書き直した unit は読まない。#7340）。
+  # 旧版の backend が作り直さないように、新しい版で起動し直した後に消す。
+  rm -f -- "${BACKEND_DIR:?}/service-runtime.env"
 
   for service in "${RAG_SERVICES[@]}"; do
     unit="$(rag_unit_name "${service}")"

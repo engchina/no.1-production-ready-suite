@@ -1,7 +1,7 @@
 """接続の Endpoint URL を入力どおり使い、`{endpoint}/responses` を呼ぶ（#1440）。
 
 RAG の backend は platform の `enterprise_ai_base_url` で決めた base URL を、回答（`rag_engine`）・
-接続テストと Vision（`rag_parser_core`）・parser の環境変数に渡す。NL2SQL・Agent のテストと同じ
+接続テストと Vision（`rag_parser_core`）に渡す。NL2SQL・Agent のテストと同じ
 3 種の Endpoint URL で、どの経路も同じ URL を呼ぶことを確かめる（path を補わない）。
 以前の `rag_engine` は path の無い URL に `/openai/v1` を足し、`https://api.deepseek.com` で
 `…/openai/v1/responses` を呼んで 404 になっていた。

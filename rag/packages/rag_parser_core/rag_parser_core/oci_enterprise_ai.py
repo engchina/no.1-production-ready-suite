@@ -48,9 +48,9 @@ DEFAULT_MAX_OUTPUT_TOKENS = 32768
 
 @dataclass(frozen=True)
 class OciEnterpriseAiConfig:
-    """OCI Enterprise AI(LLM/VLM)呼び出しの非機密設定。Settings / env から構築できる。
+    """OCI Enterprise AI(LLM/VLM)呼び出しの設定。
 
-    モデル ID は呼び出し側(backend は model catalog 解決、microservice は env)で解決済みの
+    モデル ID は呼び出し側(backend の model catalog)で解決済みの
     値を `vision_model_id` / `default_model_id` として渡す。
 
     接続(endpoint / API key / project)はモデルごとに選ぶ(#533)。`oci_enterprise_ai_*` は
