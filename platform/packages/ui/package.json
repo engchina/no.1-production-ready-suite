@@ -74,6 +74,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@typescript/native": "npm:typescript@~7.1.2",
     "@vitejs/plugin-react": "^6.3.1",
     "@xyflow/react": "13.1.0",
     "cytoscape": "3.34.4",
@@ -82,7 +83,7 @@
     "lucide-react": "^1.94.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.4",
     "vitest": "^4.1.12",
     "zustand": "^5.1.0"
