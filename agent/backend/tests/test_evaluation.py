@@ -65,7 +65,7 @@ from app.features.agent.runtime import (
 from app.features.agent.skills import AgentSkillDefinition, SkillMcpRequirement, skill_registry
 from app.features.agent.tools import ToolDefinition, ToolPermissionLevel, tool_registry
 from app.security.dependencies import local_debug_principal
-from app.security.permissions import ADMIN, MENU_EVALUATION, MENU_RUNS
+from app.security.permissions import ADMIN, MENU_EVALUATION, MENU_HISTORY
 from app.security.service import set_security_service
 
 AGENT_ID = "eval-776-agent"
@@ -604,7 +604,7 @@ def test_evaluation_permissions(
     auth: ProductionAuth, agent: None, no_background: list[str]
 ) -> None:
     del agent
-    auth.user_with_permissions("runs-776", [MENU_RUNS], agent_ids=[AGENT_ID])
+    auth.user_with_permissions("runs-776", [MENU_HISTORY], agent_ids=[AGENT_ID])
     denied = client.post("/api/evaluation-sets", json=SET_BODY, headers=login("runs-776"))
     assert denied.status_code == 403
 

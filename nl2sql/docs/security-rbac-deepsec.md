@@ -152,6 +152,10 @@ NL2SQL 固有の `NL2SQL_APP_ROLE_PERMISSIONS` / `NL2SQL_APP_ROLE_PROFILES` / `N
 - ユーザーとロールは 3 製品で共有する（#212）。SYSTEM_ADMIN 以外がロールを割り当てる・復元するときは、
   そのロールが他の製品の権限テーブル（`RAG_ROLE_PERMISSIONS` / `AGENT_ROLE_PERMISSIONS`）に持つ権限コードを、
   操作者が製品ごとにすべて持っていることも要求する（製品をまたぐ権限昇格の防止）。
+- 「AI 活用」の権限は 3 製品で共通の表 `PLATFORM_ROLE_AI_USE_PERMISSIONS` に置く（#7350・
+  [D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）。どの製品の権限管理で保存しても 3 製品に効く。
+  「チャット」（`menu.chat`）は `nl2sql.sql.execute` を含まない。`NL2SQL_APP_ROLE_PERMISSIONS` に残る
+  前の「AI 活用」のコードは読まず、そのロールを次に保存したときに消える。
 
 ## 「AI 活用」の下の機能のデータの見え方（#1889・#1954・#3244）
 
@@ -178,8 +182,8 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 | SQL 生成 | `/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`（回答前の確認の入口。業務プロファイルの推薦の確定） | 本人が作った推薦だけ（他人・作成者の無い推薦・不明の id は 404） | 確定できるのは本人が作った推薦だけ。他の利用者・作成者の無い推薦は 403（内容を足す操作。#3244・#6206） |
 | DB 管理チャット | `/nl2sql/db-admin-chat/*` | 本人の会話（他人は 404） | 全員の会話を見て（会話・ターンの処理の経過）、削除できる。続きの質問（`/generate`）・実行（`/execute`）・SQL の置き換え（`PUT .../plan`）・エラーの分析（`.../analyze-error`）・名前の変更は本人の会話だけで、他の利用者の会話は 403（#3244） |
 | 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行と、本人の会話で他の人（system_admin）が実行した行（#1954）。SQL 生成・SQL 直接実行など会話の無い実行は実行した人だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
-| チャットの共有（3 製品共通） | `/chat-shares/{id}*`・`/shared-chats*`（#7303） | 共有するのは `nl2sql.chat.share` を持つ人の、本人の会話だけ（他人は 404）。共有された人は `GET /shared-chats/{id}` で質問・SQL・説明だけを見る（結果の行・経過は無い） | 本人の会話だけ。他の利用者の会話は 403 |
-| 質問テンプレート（3 製品共通） | `/question-templates*`（#7273） | 「共通」の全部と、本人の「個人」（他人は 404）。「共通」の変更は `nl2sql.question_templates.manage` | 全員の「個人」を見て、削除できる。変更は 403 |
+| チャットの共有（3 製品共通） | `/chat-shares/{id}*`・`/shared-chats*`（#7303） | 共有するのは `ai_use.chat.share` を持つ人の、本人の会話だけ（他人は 404）。共有された人は `GET /shared-chats/{id}` で質問・SQL・説明だけを見る（結果の行・経過は無い） | 本人の会話だけ。他の利用者の会話は 403 |
+| 質問テンプレート（3 製品共通） | `/question-templates*`（#7273） | 「共通」の全部と、本人の「個人」（他人は 404）。「共通」の変更は `ai_use.question_templates.manage` | 全員の「個人」を見て、削除できる。変更は 403 |
 | SQL 直接実行・SQL から質問 | `POST /nl2sql/execute`・`/reverse*` | 保存しない（利用者のデータを返さない） | 同じ |
 
 - 実行履歴（#1954）: 行に実行した人（`actor_user_uuid`）とチャットの往復なら会話の持ち主（`conversation_owner_user_uuid`。

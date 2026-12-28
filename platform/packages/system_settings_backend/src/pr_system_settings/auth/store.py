@@ -27,6 +27,7 @@ from ..chat_attachments.store import OracleChatAttachmentStore
 from ..chat_sharing.records import OracleChatShareStore
 from ..question_templates.records import OracleQuestionTemplateStore
 from ..trace_recording import OracleTraceRecordingStore
+from .ai_use import AI_USE_PERMISSION_CODES, FORMER_AI_USE_PERMISSION_CODES
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
 from .domain import (
     REGISTRATION_SOURCE_CSV,
@@ -53,10 +54,13 @@ USERS_TABLE = "PLATFORM_USERS"
 ROLES_TABLE = "PLATFORM_ROLES"
 USER_ROLES_TABLE = "PLATFORM_USER_ROLES"
 SESSIONS_TABLE = "PLATFORM_AUTH_SESSIONS"
+# ロールに付けた「AI 活用」の権限（3 製品で 1 つ。#7350）。
+ROLE_AI_USE_PERMISSIONS_TABLE = "PLATFORM_ROLE_AI_USE_PERMISSIONS"
 PLATFORM_AUTH_TABLES = (
     USERS_TABLE,
     ROLES_TABLE,
     USER_ROLES_TABLE,
+    ROLE_AI_USE_PERMISSIONS_TABLE,
     SESSIONS_TABLE,
     LOGIN_ATTEMPTS_TABLE,
     API_KEYS_TABLE,
@@ -65,6 +69,7 @@ PLATFORM_AUTH_TABLES = (
 
 # 製品ごとの「ロールに付けた権限コード」テーブル（ROLE_ID, PERMISSION_CODE の形）。
 # 製品をまたぐ権限昇格の判定で使う。未配備の製品のテーブルは空として扱う。
+# 「AI 活用」の権限は共通の表にあり、どの製品のロールの権限にも入る（ここでは比べない）。
 PRODUCT_ROLE_PERMISSION_TABLES = {
     "nl2sql": "NL2SQL_APP_ROLE_PERMISSIONS",
     "rag": "RAG_ROLE_PERMISSIONS",
@@ -563,7 +568,7 @@ class InMemoryAuthStore:
             wanted = set(role_ids)
             return {
                 table: {
-                    role_id: set(codes)
+                    role_id: set(codes) - FORMER_AI_USE_PERMISSION_CODES
                     for role_id, codes in self.product_role_permissions.get(table, {}).items()
                     if role_id in wanted
                 }
@@ -1277,6 +1282,45 @@ class OracleAuthStore:
         """
         return [self._role_details(cursor, role) for role in roles]
 
+    @staticmethod
+    def _role_permission_sets(
+        cursor: Any, product_select: str, role_ids: Sequence[str]
+    ) -> dict[str, set[str]]:
+        """ロールの権限コード（製品の表 + 「AI 活用」の共通の表。#7350）。
+
+        製品の表に残る「AI 活用」の前のコードは読まない（付与を引き継がない）。
+        """
+        permissions = {
+            role_id: codes - FORMER_AI_USE_PERMISSION_CODES
+            for role_id, codes in values_by_role_id(cursor, product_select, role_ids).items()
+        }
+        shared = values_by_role_id(
+            cursor,
+            "SELECT ROLE_ID, PERMISSION_CODE FROM PLATFORM_ROLE_AI_USE_PERMISSIONS",
+            role_ids,
+        )
+        for role_id, codes in shared.items():
+            permissions.setdefault(role_id, set()).update(codes)
+        return permissions
+
+    @staticmethod
+    def _replace_ai_use_permissions(
+        cursor: Any, role_id: str, permissions: Iterable[str]
+    ) -> list[str]:
+        """「AI 活用」の権限を共通の表へ書き、製品の表に書く残りの権限コードを返す（#7350）。"""
+        codes = set(permissions)
+        cursor.execute(
+            "DELETE FROM PLATFORM_ROLE_AI_USE_PERMISSIONS WHERE ROLE_ID = :role_id",
+            {"role_id": role_id},
+        )
+        for code in sorted(codes & AI_USE_PERMISSION_CODES):
+            cursor.execute(
+                "INSERT INTO PLATFORM_ROLE_AI_USE_PERMISSIONS (ROLE_ID, PERMISSION_CODE) "
+                "VALUES (:role_id, :code)",
+                {"role_id": role_id, "code": code},
+            )
+        return sorted(codes - AI_USE_PERMISSION_CODES)
+
     def _replace_role_details(self, cursor: Any, role: RoleRecord) -> None:
         """製品固有のロールのデータを、ロール本体と同じトランザクションで書き込む hook。"""
 
@@ -1557,7 +1601,8 @@ class OracleAuthStore:
                             break
                         raise
                     for role_id, code in cursor.fetchall():
-                        result[table].setdefault(str(role_id), set()).add(str(code))
+                        if str(code) not in FORMER_AI_USE_PERMISSION_CODES:
+                            result[table].setdefault(str(role_id), set()).add(str(code))
         return result
 
     @staticmethod

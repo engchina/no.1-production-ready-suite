@@ -272,7 +272,7 @@ test("閲覧だけの利用者には判断を出さず、判断済みの承認�
   seedApproval(mockApi);
   seedApproval(mockApi, "approval-completed", "approved");
   mockApi.setCurrentUser(
-    dbUser({ permissions: ["menu.approvals", "agent.runs.view"], allowed_agent_ids: ["default"] })
+    dbUser({ permissions: ["menu.approvals", "menu.history"], allowed_agent_ids: ["default"] })
   );
   await page.goto("/approvals?id=approval-layout");
   await expect(page.getByText("この承認を判断する権限がありません。内容の閲覧のみできます。")).toBeVisible();

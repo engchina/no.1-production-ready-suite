@@ -11,8 +11,15 @@ type Json = Record<string, unknown>;
 
 export const MENU_PERMISSION_CODES = [
   "menu.chat",
+  "menu.search",
+  "menu.wiki_search",
+  "menu.graph_search",
+  "menu.personal_documents",
+  "menu.query",
+  "menu.direct_sql",
+  "menu.sql_to_question",
   "menu.question_templates",
-  "menu.runs",
+  "menu.history",
   "menu.approvals",
   "menu.agents",
   "menu.skills",
@@ -45,17 +52,15 @@ export const CAPABILITY_PERMISSION_CODES = [
   "agent.runs.operate",
   "agent.approvals.decide",
   "agent.agents.build",
-  "agent.chat.share",
-  "agent.question_templates.manage",
   "agent.admin",
+  "ai_use.chat.share",
+  "ai_use.question_templates.manage",
 ] as const;
 
 export const ALL_PERMISSION_CODES: string[] = [...MENU_PERMISSION_CODES, ...CAPABILITY_PERMISSION_CODES];
 
 const ADMIN_MENUS = [
   "menu.security_api_keys",
-  "menu.chat",
-  "menu.runs",
   "menu.approvals",
   "menu.agents",
   "menu.skills",
@@ -79,9 +84,16 @@ const ADMIN_MENUS = [
 
 const MENU_LABELS: Record<(typeof MENU_PERMISSION_CODES)[number], [group: string, label: string]> = {
   "menu.chat": ["AI 活用", "チャット"],
-  "menu.approvals": ["AI 活用", "承認"],
+  "menu.search": ["AI 活用", "RAG 検索"],
+  "menu.wiki_search": ["AI 活用", "Wiki 検索"],
+  "menu.graph_search": ["AI 活用", "Graph 検索"],
+  "menu.personal_documents": ["AI 活用", "個人用の資料"],
+  "menu.query": ["AI 活用", "SQL 生成"],
+  "menu.direct_sql": ["AI 活用", "SELECT SQL を実行"],
+  "menu.sql_to_question": ["AI 活用", "SQL から質問を生成"],
+  "menu.approvals": ["改善・運用", "承認"],
   "menu.question_templates": ["AI 活用", "質問テンプレート"],
-  "menu.runs": ["AI 活用", "実行履歴"],
+  "menu.history": ["AI 活用", "実行履歴"],
   "menu.agents": ["Agent 構築", "業務 Agent"],
   "menu.skills": ["Agent 構築", "スキル"],
   "menu.automations": ["Agent 構築", "自動実行"],
@@ -112,33 +124,40 @@ const READ_GROUP = "参照権限";
 const EXECUTE_GROUP = "実行権限";
 const MANAGE_GROUP = "管理権限";
 
+/** 「AI 活用」の権限が Agent で含む権限（backend と同じ。#7350）。 */
+const MENU_IMPLIES: Record<string, string[]> = {
+  "menu.chat": ["menu.question_templates", "agent.runs.operate"],
+  "menu.query": ["menu.question_templates"],
+  "menu.history": ["agent.runs.view"],
+};
+
 /** `GET /api/security/permissions` の応答（backend の PERMISSION_CATALOG と同じ並び・implies）。 */
 export const PERMISSION_CATALOG: Json[] = [
   ...MENU_PERMISSION_CODES.map((code) => {
     const [group, label] = MENU_LABELS[code];
-    return { code, group, label, description: `「${label}」の画面を表示し、関連操作を利用できます。`, implies: code === "menu.chat" ? ["menu.question_templates"] : [] };
+    return { code, group, label, description: `「${label}」の画面を表示し、関連操作を利用できます。`, implies: MENU_IMPLIES[code] ?? [] };
   }),
   {
     code: "agent.runs.view",
     group: READ_GROUP,
     label: "実行履歴の参照",
-    description: "利用できる業務 Agent の実行（Run）・イベント・成果物を表示できます。",
-    implies: ["menu.runs"],
+    description: "利用できる業務 Agent の実行（Run）・イベント・成果物を読めます（画面を開くには「実行履歴」の権限を付けます）。",
+    implies: [],
   },
   {
     code: "agent.audit.view",
     group: READ_GROUP,
     label: "実行の監査記録の参照",
-    description: "実行履歴の詳細で、ツールの判断・権限・承認と内部の記録を表示できます（実行履歴の参照を含みます）。",
-    implies: ["menu.runs"],
+    description: "実行履歴の詳細で、ツールの判断・権限・承認と内部の記録を表示できます（画面を開くには「実行履歴」の権限を付けます）。",
+    implies: [],
   },
   {
     code: "agent.runs.operate",
     group: EXECUTE_GROUP,
     label: "業務 Agent の実行",
     description:
-      "利用できる業務 Agent でチャットと、実行（Run）の作成・取消・再開・再実行ができます（実行履歴の参照を含みます）。",
-    implies: ["menu.runs", "menu.chat"],
+      "利用できる業務 Agent で、実行（Run）の作成・取消・再開・再実行ができます（「チャット」の権限に含まれます）。",
+    implies: [],
   },
   {
     code: "agent.approvals.decide",
@@ -156,18 +175,18 @@ export const PERMISSION_CATALOG: Json[] = [
     implies: ["menu.agents", "menu.evaluation", "agent.runs.operate"],
   },
   {
-    code: "agent.chat.share",
-    group: MANAGE_GROUP,
+    code: "ai_use.chat.share",
+    group: "AI 活用",
     label: "チャットの共有",
     description: "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
     implies: ["menu.chat"],
   },
   {
-    code: "agent.question_templates.manage",
-    group: MANAGE_GROUP,
+    code: "ai_use.question_templates.manage",
+    group: "AI 活用",
     label: "共通の質問テンプレートの管理",
     description:
-      "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます（個人用のテンプレートは、この権限が無くても作れます）。",
+      "「共通」の質問テンプレートを作成・変更・削除できます（個人用のテンプレートは、この権限が無くても作れます）。",
     implies: ["menu.question_templates"],
   },
   {
@@ -176,7 +195,7 @@ export const PERMISSION_CATALOG: Json[] = [
     label: "Agent 管理",
     description:
       "業務 Agent・スキル・運用設定・システム設定の変更と、すべての操作ができます（業務 Agent の対象範囲の制限を受けません）。",
-    implies: [...ADMIN_MENUS, "agent.question_templates.manage"],
+    implies: ADMIN_MENUS,
   },
 ];
 

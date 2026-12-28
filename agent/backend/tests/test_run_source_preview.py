@@ -31,7 +31,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.tools import ToolCall, ToolResult, mcp_function_name
 from app.security.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
-from app.security.permissions import MENU_RUNS, RUNS_VIEW
+from app.security.permissions import MENU_HISTORY, RUNS_VIEW
 from app.security.service import set_security_service
 from app.settings import get_settings
 
@@ -135,7 +135,7 @@ def seeded_run() -> Iterator[RunState]:
 
 def _owner_viewer(auth: ProductionAuth, run: RunState) -> None:
     user = auth.user_with_permissions(
-        "preview-viewer", [MENU_RUNS, RUNS_VIEW], agent_ids=["default"]
+        "preview-viewer", [MENU_HISTORY, RUNS_VIEW], agent_ids=["default"]
     )
     run.created_by_user_uuid = user.user_uuid
 
@@ -149,7 +149,7 @@ def test_viewer_gets_preview_issued_as_viewer(
 ) -> None:
     del seeded_run
     # Run を実行していない利用者は、同じ業務 Agent の範囲でも開けない（404。#1889）。
-    auth.user_with_permissions("preview-viewer", [MENU_RUNS, RUNS_VIEW], agent_ids=["default"])
+    auth.user_with_permissions("preview-viewer", [MENU_HISTORY, RUNS_VIEW], agent_ids=["default"])
     assert client.get(_url(), headers=login("preview-viewer")).status_code == 404
     headers = login_configured_admin()
 
@@ -220,7 +220,7 @@ def test_only_evidence_in_the_run_and_own_runs_can_be_previewed(
     assert client.get(_url("c-1", "doc-2"), headers=headers).status_code == 404
     assert len(rag.calls_of("rag_read_source")) == before
     # ほかの利用者の Run は 404、実行を見る権限の無い利用者は経路で 403、未ログインは 401。
-    auth.user_with_permissions("sales-viewer", [MENU_RUNS, RUNS_VIEW], agent_ids=["sales"])
+    auth.user_with_permissions("sales-viewer", [MENU_HISTORY, RUNS_VIEW], agent_ids=["sales"])
     assert client.get(_url(), headers=login("sales-viewer")).status_code == 404
     auth.user_with_permissions("no-runs", [], agent_ids=["default"])
     assert client.get(_url(), headers=login("no-runs")).status_code == 403

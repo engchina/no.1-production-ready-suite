@@ -33,7 +33,7 @@ from app.features.agent.runtime import (
     runtime_repository,
 )
 from app.features.agent.tools import ToolCall
-from app.security.permissions import MENU_RUNS, RUNS_OPERATE
+from app.security.permissions import MENU_HISTORY, RUNS_OPERATE
 from app.security.service import set_security_service
 
 AGENT_ID = "agent-versions-770"
@@ -154,7 +154,7 @@ def auth(monkeypatch: MonkeyPatch) -> Iterator[ProductionAuth]:
 
 
 def test_draft_runs_need_agent_admin(auth: ProductionAuth, scheduled: list[str]) -> None:
-    auth.user_with_permissions("operator-770", [MENU_RUNS, RUNS_OPERATE], agent_ids=["default"])
+    auth.user_with_permissions("operator-770", [MENU_HISTORY, RUNS_OPERATE], agent_ids=["default"])
 
     response = client.post(
         "/api/runs",

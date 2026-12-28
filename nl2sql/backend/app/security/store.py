@@ -267,7 +267,7 @@ class OracleSecurityStore(OracleAuthStore):
     ) -> list[PlatformRoleRecord]:
         """権限・業務プロファイル・Data Grant を、ロールの数によらず表ごとに一括で読む（#793）。"""
         role_ids = [role.role_id for role in roles]
-        permissions = values_by_role_id(
+        permissions = self._role_permission_sets(
             cursor, "SELECT ROLE_ID, PERMISSION_CODE FROM NL2SQL_APP_ROLE_PERMISSIONS", role_ids
         )
         try:
@@ -454,13 +454,13 @@ class OracleSecurityStore(OracleAuthStore):
     def _replace_role_details(self, cursor: Any, role: PlatformRoleRecord) -> None:
         self._replace_role_access(cursor, as_role(role))
 
-    @staticmethod
-    def _replace_role_access(cursor: Any, role: RoleRecord) -> None:
+    @classmethod
+    def _replace_role_access(cls, cursor: Any, role: RoleRecord) -> None:
         cursor.execute(
             "DELETE FROM NL2SQL_APP_ROLE_PERMISSIONS WHERE ROLE_ID = :role_id",
             {"role_id": role.role_id},
         )
-        for permission in sorted(role.permissions):
+        for permission in cls._replace_ai_use_permissions(cursor, role.role_id, role.permissions):
             cursor.execute(
                 "INSERT INTO NL2SQL_APP_ROLE_PERMISSIONS (ROLE_ID, PERMISSION_CODE) "
                 "VALUES (:role_id, :code)",

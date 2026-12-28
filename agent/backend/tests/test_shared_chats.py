@@ -37,7 +37,7 @@ from app.features.agent.runtime import (
 from app.features.agent.section_coverage import UNREAD_SECTIONS_HEADING
 from app.features.agent.shared_chat import SharedThreadView, shared_run
 from app.features.agent.tools import ToolCall, ToolResult
-from app.security.permissions import CHAT_SHARE, MENU_CHAT, RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import CHAT_SHARE, MENU_CHAT, MENU_HISTORY, RUNS_VIEW
 from app.security.service import set_security_service
 
 rag = evidence_tests.rag
@@ -55,7 +55,7 @@ class _World:
         )
         self.users: dict[str, Any] = {}
         self.headers: dict[str, dict[str, str]] = {}
-        base = [MENU_CHAT, RUNS_VIEW, RUNS_OPERATE]
+        base = [MENU_CHAT, MENU_HISTORY]
         for name in ("owner", "viewer", "other"):
             permissions = [*base, CHAT_SHARE] if name == "owner" else base
             self.users[name] = auth.user_with_permissions(

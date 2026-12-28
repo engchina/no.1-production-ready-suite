@@ -39,7 +39,7 @@ from app.features.agent.tools import (
     mcp_tool_handler,
 )
 from app.security.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
-from app.security.permissions import MENU_RUNS, RUNS_VIEW
+from app.security.permissions import MENU_HISTORY, RUNS_VIEW
 from app.security.service import set_security_service
 from app.settings import get_settings
 
@@ -144,7 +144,9 @@ def _owner_viewer(
     auth: ProductionAuth, run: RunState, login_user_id: str = "figure-viewer"
 ) -> None:
     """Run を実行した利用者として図を開く利用者（「AI 活用」は自分の Run だけ。#1889）。"""
-    user = auth.user_with_permissions(login_user_id, [MENU_RUNS, RUNS_VIEW], agent_ids=["default"])
+    user = auth.user_with_permissions(
+        login_user_id, [MENU_HISTORY, RUNS_VIEW], agent_ids=["default"]
+    )
     run.created_by_user_uuid = user.user_uuid
 
 
@@ -157,7 +159,7 @@ def test_viewer_gets_short_lived_url_issued_as_viewer(
 ) -> None:
     del seeded_run
     # Run を実行していない利用者は、同じ業務 Agent の範囲でも開けない（404。#1889）。
-    auth.user_with_permissions("figure-viewer", [MENU_RUNS, RUNS_VIEW], agent_ids=["default"])
+    auth.user_with_permissions("figure-viewer", [MENU_HISTORY, RUNS_VIEW], agent_ids=["default"])
     assert client.get(_url(), headers=login("figure-viewer")).status_code == 404
     # system_admin は全員の Run を見られる。URL は Run の利用者ではなく、見ている利用者として作る。
     headers = login_configured_admin()
@@ -208,7 +210,7 @@ def test_only_figures_in_the_run_and_accessible_agents_can_be_opened(
     assert rag.calls_of("rag_read_source") == []
     # ほかの利用者の Run（その業務 Agent を使えない利用者を含む）は 404、
     # 実行を見る権限の無い利用者は経路で 403。
-    auth.user_with_permissions("sales-viewer", [MENU_RUNS, RUNS_VIEW], agent_ids=["sales"])
+    auth.user_with_permissions("sales-viewer", [MENU_HISTORY, RUNS_VIEW], agent_ids=["sales"])
     assert client.get(_url(), headers=login("sales-viewer")).status_code == 404
     auth.user_with_permissions("no-runs", [], agent_ids=["default"])
     assert client.get(_url(), headers=login("no-runs")).status_code == 403

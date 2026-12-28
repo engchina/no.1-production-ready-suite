@@ -239,7 +239,7 @@ def test_manifest_key_assignments() -> None:
         "agent.approvals.decide",
         "agent.admin",
     }
-    assert _perm("GET", "/runs") == {"menu.runs", "menu.approvals"}
+    assert _perm("GET", "/runs") == {"menu.history", "menu.approvals"}
     assert _perm("GET", "/tools") == {"agent.admin"}
     assert _perm("GET", "/observability/status") == {"agent.audit.view", "agent.admin"}
     assert _perm("GET", "/settings/mcp-connections") == {
@@ -305,15 +305,20 @@ def test_capabilities_map_to_legacy_roles_and_imply_menus() -> None:
         "agent.audit.view": "auditor",
         "agent.admin": "admin",
     }
-    assert expand_permissions({"agent.runs.view"}) == {"agent.runs.view", "menu.runs"}
+    assert expand_permissions({"agent.runs.view"}) == {"agent.runs.view"}
     assert "menu.approvals" in expand_permissions({"agent.approvals.decide"})
-    assert expand_permissions({"agent.audit.view"}) == {"agent.audit.view", "menu.runs"}
+    assert expand_permissions({"agent.audit.view"}) == {"agent.audit.view"}
     admin = expand_permissions({"agent.admin"})
     assert {"menu.agents", "menu.settings_oci", "menu.settings_external_mcp"} <= admin
     # ユーザーとロール・権限管理は agent.admin に含めない。
     assert not {"menu.security_users", "menu.security_roles", "menu.security_permissions"} & admin
-    # メニュー権限は capability を暗黙に含まない（昇格しない）。
-    assert expand_permissions({"menu.runs"}) == {"menu.runs"}
+    # 3 製品で共通の「AI 活用」は、Agent で使うための capability だけを含む（#7350）。
+    assert expand_permissions({"menu.history"}) == {"menu.history", "agent.runs.view"}
+    assert expand_permissions({"menu.chat"}) == {
+        "menu.chat",
+        "menu.question_templates",
+        "agent.runs.operate",
+    }
     assert expand_permissions({"unknown.code"}) == set()
 
 
@@ -377,7 +382,7 @@ def test_production_public_paths_do_not_require_login(
 def test_database_user_login_me_and_logout(auth: ProductionAuth) -> None:
     user = auth.user_with_permissions(
         "operator1",
-        ["agent.runs.operate", "menu.agents"],
+        ["menu.chat", "menu.agents"],
         agent_ids=["default"],
     )
     login_response = client.post(
@@ -396,7 +401,6 @@ def test_database_user_login_me_and_logout(auth: ProductionAuth) -> None:
         "menu.agents",
         "menu.chat",
         "menu.question_templates",
-        "menu.runs",
     }
     assert data["allowed_agent_ids"] == ["default"]
     assert "allowed_search_answer_profile_ids" not in data
@@ -493,9 +497,13 @@ def test_permission_denied_returns_403(auth: ProductionAuth) -> None:
     assert client.get("/api/settings/mcp-connections", headers=admin).status_code == 200
 
 
-def test_menu_without_capability_can_open_page_but_not_read_runs(auth: ProductionAuth) -> None:
-    """Run 画面のメニューだけでは Run の実データは読めない（capability が必要）。"""
-    auth.user_with_permissions("menu-only", ["menu.runs"])
+def test_history_reads_runs_but_approvals_menu_alone_does_not(auth: ProductionAuth) -> None:
+    """「実行履歴」は自分の Run を読める。承認の画面だけの権限では読めない（capability が必要）。"""
+    auth.user_with_permissions("history-only", ["menu.history"])
+    history = login("history-only")
+    assert client.get("/api/runs", headers=history).status_code == 200
+    assert client.post("/api/runs", json={"goal": "q"}, headers=history).status_code == 403
+    auth.user_with_permissions("menu-only", ["menu.approvals"])
     headers = login("menu-only")
     response = client.get("/api/runs", headers=headers)
     assert response.status_code == 403
@@ -550,7 +558,7 @@ def test_state_changing_request_requires_csrf_token(auth: ProductionAuth) -> Non
 
 
 def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
-    role = auth.create_role(["agent.runs.view"])
+    role = auth.create_role(["menu.history"])
     auth.create_user("new-user", [role], force_password_change=True)
     headers = login("new-user")
     assert client.get("/api/auth/me", headers=headers).status_code == 200
@@ -762,6 +770,9 @@ def test_update_role_access_prevents_privilege_escalation(auth: ProductionAuth) 
             ({"permissions": ["agent.admin"]}, "権限"),
             ({"permissions": ["agent.runs.operate"]}, "権限"),
             ({"permissions": ["menu.security_users"]}, "権限"),
+            # 3 製品で共通の「AI 活用」（ほかの製品の画面を含む）も同じ（#7350）。
+            ({"permissions": ["menu.chat"]}, "権限"),
+            ({"permissions": ["menu.query"]}, "権限"),
             ({"agent_ids": ["agent-escalation-b"]}, "エージェント"),
         ):
             response = _put_access(headers, target.role_id, version=1, **body)
@@ -775,6 +786,32 @@ def test_update_role_access_prevents_privilege_escalation(auth: ProductionAuth) 
             agent_ids=["agent-escalation-a"],
         )
         assert allowed.status_code == 200, allowed.text
+
+
+def test_agent_admin_cannot_add_shared_ai_use_permissions(auth: ProductionAuth) -> None:
+    """Agent 管理は「AI 活用」を含まないので、自分に無い共通の権限はロールに足せない（#7350）。"""
+    auth.user_with_permissions("agent-manager", ["menu.security_permissions", "agent.admin"])
+    target = auth.create_role([])
+    headers = login("agent-manager")
+    for code in ("menu.chat", "menu.history", "ai_use.question_templates.manage"):
+        response = _put_access(headers, target.role_id, version=1, permissions=[code])
+        assert response.status_code == 403, code
+
+
+def test_chat_permission_opens_the_run_behind_its_answer() -> None:
+    """チャットだけの利用者も、自分の回答の詳細・根拠・成果物を開ける（一覧と監査は含まない。#7350）。"""
+    chat = expand_permissions({"menu.chat"})
+    run = "/runs/{run_id}"
+    for path in (
+        run,
+        f"{run}/trace",
+        f"{run}/figure-url",
+        f"{run}/source-preview",
+        f"{run}/artifacts/{{artifact_id}}/download",
+    ):
+        assert (permission_for_route("GET", path) or frozenset()) & chat, path
+    for path in ("/runs", f"{run}/audit", f"{run}/events"):
+        assert not (permission_for_route("GET", path) or frozenset()) & chat, path
 
 
 def test_deleted_agent_is_removed_from_roles_and_does_not_block_saving(
@@ -813,20 +850,20 @@ def test_retired_permission_code_left_in_db_is_ignored(auth: ProductionAuth) -> 
     ロールの割り当てが壊れない（未知のコードは実効権限・表示から除き、保存で消える）。"""
     with _agent("agent-retired-a"):
         stale = auth.create_role(
-            ["menu.dashboard", "agent.runs.view"], agent_ids=["agent-retired-a"]
+            ["menu.dashboard", "agent.runs.view", "menu.history"], agent_ids=["agent-retired-a"]
         )
         auth.create_user("stale-user", [stale])
         stale_headers = login("stale-user")
         me = client.get("/api/auth/me", headers=stale_headers)
         assert me.status_code == 200
-        assert set(me.json()["data"]["permissions"]) == {"agent.runs.view", "menu.runs"}
+        assert set(me.json()["data"]["permissions"]) == {"agent.runs.view", "menu.history"}
         assert client.get("/api/runs", headers=stale_headers).status_code == 200
 
         # 権限管理の画面は廃止コードを表示せず、表示どおりに保存すれば DB からも消える。
         headers = login_configured_admin()
         listed = client.get("/api/security/roles", headers=headers).json()["data"]
         shown = next(item for item in listed if item["role_id"] == stale.role_id)
-        assert shown["permissions"] == ["agent.runs.view"]
+        assert shown["permissions"] == ["agent.runs.view", "menu.history"]
         saved = _put_access(
             headers,
             stale.role_id,
@@ -837,7 +874,7 @@ def test_retired_permission_code_left_in_db_is_ignored(auth: ProductionAuth) -> 
         assert saved.status_code == 200, saved.text
         stored = auth.store.get_role(stale.role_id)
         assert stored is not None
-        assert stored.permissions == {"agent.runs.view"}
+        assert stored.permissions == {"agent.runs.view", "menu.history"}
 
         # 廃止コードが残るロールも、同じ権限・範囲の操作者なら割り当てられる。
         leftover = auth.create_role(
@@ -949,12 +986,18 @@ def test_oracle_store_reads_and_replaces_agent_role_details() -> None:
     )
     cursor = _RecordingCursor(
         {
-            "AGENT_ROLE_PERMISSIONS": [("role-1", "agent.runs.view")],
+            # 製品の表に残る「AI 活用」の前のコードは読まない（#7350）。
+            "AGENT_ROLE_PERMISSIONS": [
+                ("role-1", "agent.runs.view"),
+                ("role-1", "menu.chat"),
+                ("role-1", "menu.runs"),
+            ],
+            "PLATFORM_ROLE_AI_USE_PERMISSIONS": [("role-1", "menu.history")],
             "AGENT_ROLE_AGENTS": [("role-1", "default")],
         }
     )
     loaded = store._role_details(cursor, base)
-    assert loaded.permissions == {"agent.runs.view"}
+    assert loaded.permissions == {"agent.runs.view", "menu.history"}
     assert loaded.agent_ids == {"default"}
     assert all(params == {"role_0": "role-1"} for _, params in cursor.executed)
 
@@ -965,6 +1008,13 @@ def test_oracle_store_reads_and_replaces_agent_role_details() -> None:
     assert statements[:2] == [
         "DELETE FROM AGENT_ROLE_PERMISSIONS WHERE ROLE_ID = :role_id",
         "DELETE FROM AGENT_ROLE_AGENTS WHERE ROLE_ID = :role_id",
+    ]
+    # 「AI 活用」は共通の表へ、ほかは Agent の表へ書く（#7350）。
+    assert [
+        (sql.split()[2], params["code"]) for sql, params in cursor.executed if "code" in params
+    ] == [
+        ("PLATFORM_ROLE_AI_USE_PERMISSIONS", "menu.history"),
+        ("AGENT_ROLE_PERMISSIONS", "agent.runs.view"),
     ]
     assert not any("SEARCH_ANSWER_PROFILE" in statement for statement in statements)
     inserted_agents = [
@@ -1002,7 +1052,7 @@ def test_oracle_store_reads_role_details_in_one_query_per_table() -> None:
 
     loaded = store._roles_details(cursor, roles)
 
-    assert len(cursor.executed) == 2
+    assert len(cursor.executed) == 3
     assert [role.role_id for role in loaded] == [role.role_id for role in roles]
     by_id = {role.role_id: role for role in loaded}
     assert by_id["role-3"].permissions == {"agent.runs.view", "agent.admin"}  # type: ignore[attr-defined]

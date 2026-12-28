@@ -1,4 +1,5 @@
 import { History } from "lucide-react";
+import { AI_USE_PERMISSION_CODES } from "@production-ready/system-settings";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -30,10 +31,11 @@ describe("権限コードの対応表", () => {
     const backendCodes = new Set(
       [...catalog.matchAll(/^[A-Z_]+ = "((?:menu|rag)\.[a-z_.]+)"$/gm)].map((match) => match[1])
     );
-    const frontendCodes = new Set([
-      ...Object.values(MENU_PERMISSIONS),
-      ...Object.values(CAPABILITY_PERMISSIONS),
-    ]);
+    // 「AI 活用」は 3 製品で共通のカタログにある（platform のテストが backend との一致を確かめる。#7350）。
+    const isShared = (code: string) => AI_USE_PERMISSION_CODES.includes(code);
+    const frontendCodes = new Set(
+      [...Object.values(MENU_PERMISSIONS), ...Object.values(CAPABILITY_PERMISSIONS)].filter((code) => !isShared(code)),
+    );
     expect(backendCodes.size).toBeGreaterThan(30);
     expect([...frontendCodes].sort()).toEqual([...backendCodes].sort());
   });

@@ -244,7 +244,7 @@ test.describe("「AI 活用」のデータの見え方（#1889）", { tag: "@res
     mockApi.state.creatorDisplayNames[ADMIN_USER] = "管理 花子";
     mockApi.setCurrentUser(
       dbUser({
-        permissions: ["menu.chat", "menu.runs", "agent.runs.operate", "agent.approvals.decide"],
+        permissions: ["menu.chat", "menu.history", "agent.approvals.decide"],
         allowed_agent_ids: ["default"],
       })
     );
@@ -287,7 +287,7 @@ test.describe("「AI 活用」のデータの見え方（#1889）", { tag: "@res
     mockApi.state.creatorDisplayNames[ADMIN_USER] = "管理 花子";
     mockApi.setCurrentUser(
       dbUser({
-        permissions: ["menu.chat", "menu.runs", "agent.runs.operate", "agent.approvals.decide"],
+        permissions: ["menu.chat", "menu.history", "agent.approvals.decide"],
         allowed_agent_ids: ["default"],
       })
     );

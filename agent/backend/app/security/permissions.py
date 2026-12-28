@@ -21,18 +21,10 @@ router の `require_*`（capability から作ったロール）でも確認す�
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 
+from pr_system_settings.auth import ai_use
+from pr_system_settings.auth.ai_use import PermissionDefinition as PermissionDefinition
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
-
-
-@dataclass(frozen=True, slots=True)
-class PermissionDefinition:
-    code: str
-    group: str
-    label: str
-    description: str
-    implies: tuple[str, ...] = ()
 
 
 def _permission(
@@ -61,11 +53,12 @@ def _menu_permission(
 
 # ---- メニュー権限（agent/frontend の nav-config.ts と同じ並び。コードは保存値なので変えない） ----
 
-# 業務利用者のチャット（#768）。
-MENU_CHAT = "menu.chat"
-# 質問テンプレート（3 製品で共有。チャットの権限が含む。#7273）。
-MENU_QUESTION_TEMPLATES = "menu.question_templates"
-MENU_RUNS = "menu.runs"
+# 「AI 活用」の権限は 3 製品で共通（コード・名前・説明は platform。#7350）。
+MENU_CHAT = ai_use.MENU_CHAT
+MENU_QUESTION_TEMPLATES = ai_use.MENU_QUESTION_TEMPLATES
+MENU_HISTORY = ai_use.MENU_HISTORY
+CHAT_SHARE = ai_use.CHAT_SHARE
+QUESTION_TEMPLATES_MANAGE = ai_use.QUESTION_TEMPLATES_MANAGE
 MENU_APPROVALS = "menu.approvals"
 MENU_AGENTS = "menu.agents"
 MENU_SKILLS = "menu.skills"
@@ -105,10 +98,6 @@ AUDIT_VIEW = "agent.audit.view"
 ADMIN = "agent.admin"
 # 自分の業務 Agent の作成（#2523）。従来の 5 ロールには対応させない（持ち主の判定は router）。
 AGENTS_BUILD = "agent.agents.build"
-# 共通の質問テンプレートの作成・変更・削除（#7273）。
-QUESTION_TEMPLATES_MANAGE = "agent.question_templates.manage"
-# 自分の会話の共有（既定はどのロールにも付けない。Agent 管理にも含めない。D-7303）。
-CHAT_SHARE = "agent.chat.share"
 
 # capability → 従来のロール（router の `require_*` と `ActorPolicy.roles` が使う名前）。
 CAPABILITY_ROLES: dict[str, str] = {
@@ -125,7 +114,6 @@ CAPABILITY_ROLES: dict[str, str] = {
 # 下に管理者の画面を置く（RAG / NL2SQL と同じ並び。#658 / #791）。
 # ナビに無い capability は後ろに置き、グループは NL2SQL / RAG と同じ「参照権限 / 実行権限 /
 # 管理権限」にする（#791）。
-_GROUP_USE = "AI 活用"
 _GROUP_BUILD = "Agent 構築"
 _GROUP_IMPROVE = "改善・運用"
 _GROUP_SECURITY = "セキュリティ設定"
@@ -143,11 +131,10 @@ _SYSTEM_SETTINGS_MENUS = (
     MENU_SETTINGS_DATABASE,
     MENU_SETTINGS_APPEARANCE,
 )
-# agent.admin が暗黙に含むメニュー（ユーザーとロール・権限管理は含まない）。
+# agent.admin が暗黙に含むメニュー（ユーザーとロール・権限管理と、3 製品で共通の「AI 活用」は
+# 含まない。#7350）。
 _ADMIN_MENUS = (
-    MENU_CHAT,
     MENU_APPROVALS,
-    MENU_RUNS,
     MENU_AGENTS,
     MENU_SKILLS,
     MENU_AUTOMATIONS,
@@ -166,14 +153,9 @@ _ADMIN_MENUS = (
 
 
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
-    # 一般の利用者が毎日使う画面（NL2SQL の「AI 活用」と同じ名前。#791）。
-    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット", implies=(MENU_QUESTION_TEMPLATES,)),
-    # Run の一覧（NL2SQL の「実行履歴」と同じ名前。#791）。
-    # 承認の画面はナビに出さない（#5834。URL で開く）。権限はカタログに残し、
-    # グループはナビの「AI 活用」。
-    _menu_permission(MENU_APPROVALS, _GROUP_USE, "承認"),
-    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
-    _menu_permission(MENU_RUNS, _GROUP_USE, "実行履歴"),
+    # 「AI 活用」は 3 製品で共通の権限（付与は共通の表。#7350）。
+    # Agent では、チャットで業務 Agent を実行でき、実行履歴で Run を見られる。
+    *ai_use.ai_use_catalog({MENU_CHAT: (RUNS_OPERATE,), MENU_HISTORY: (RUNS_VIEW,)}),
     # 管理者が業務 Agent を作る画面（RAG「ナレッジ構築」・NL2SQL「データ準備」に当たる。#791）。
     _menu_permission(MENU_AGENTS, _GROUP_BUILD, "業務 Agent"),
     _menu_permission(MENU_SKILLS, _GROUP_BUILD, "スキル"),
@@ -185,6 +167,8 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(MENU_FEEDBACK, _GROUP_IMPROVE, "フィードバック"),
     # 利用状況（#772。RAG / NL2SQL に無い Agent の項目なので、共通の 2 項目の後ろ）。
     _menu_permission(MENU_USAGE, _GROUP_IMPROVE, "利用状況"),
+    # 承認の画面はナビに出さない（#5834。URL で開く）。Agent だけの権限なので「AI 活用」に入れない。
+    _menu_permission(MENU_APPROVALS, _GROUP_IMPROVE, "承認"),
     # 権限管理は Agent 固有。ユーザー管理・ロール管理は 3 製品共通の画面（#206）。
     _menu_permission(MENU_SECURITY_PERMISSIONS, _GROUP_SECURITY, "権限管理"),
     _menu_permission(MENU_SETTINGS_GUARDRAIL, _GROUP_SECURITY, "安全チェック"),
@@ -214,24 +198,22 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         RUNS_VIEW,
         _GROUP_READ,
         "実行履歴の参照",
-        "利用できる業務 Agent の実行（Run）・イベント・成果物を表示できます。",
-        implies=(MENU_RUNS,),
+        "利用できる業務 Agent の実行（Run）・イベント・成果物を読めます"
+        "（画面を開くには「実行履歴」の権限を付けます）。",
     ),
     _permission(
         AUDIT_VIEW,
         _GROUP_READ,
         "実行の監査記録の参照",
         "実行履歴の詳細で、ツールの判断・権限・承認と内部の記録を表示できます"
-        "（実行履歴の参照を含みます）。",
-        implies=(MENU_RUNS,),
+        "（画面を開くには「実行履歴」の権限を付けます）。",
     ),
     _permission(
         RUNS_OPERATE,
         _GROUP_EXECUTE,
         "業務 Agent の実行",
-        "利用できる業務 Agent でチャットと、実行（Run）の作成・取消・再開・再実行ができます"
-        "（実行履歴の参照を含みます）。",
-        implies=(MENU_RUNS, MENU_CHAT),
+        "利用できる業務 Agent で、実行（Run）の作成・取消・再開・再実行ができます"
+        "（「チャット」の権限に含まれます）。",
     ),
     _permission(
         APPROVALS_DECIDE,
@@ -250,27 +232,12 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         implies=(MENU_AGENTS, MENU_EVALUATION, RUNS_OPERATE),
     ),
     _permission(
-        CHAT_SHARE,
-        _GROUP_MANAGE,
-        "チャットの共有",
-        "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
-        implies=(MENU_CHAT,),
-    ),
-    _permission(
-        QUESTION_TEMPLATES_MANAGE,
-        _GROUP_MANAGE,
-        "共通の質問テンプレートの管理",
-        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
-        "（個人用のテンプレートは、この権限が無くても作れます）。",
-        implies=(MENU_QUESTION_TEMPLATES,),
-    ),
-    _permission(
         ADMIN,
         _GROUP_MANAGE,
         "Agent 管理",
         "業務 Agent・スキル・運用設定・システム設定の変更と、"
         "すべての操作ができます（業務 Agent の対象範囲の制限を受けません）。",
-        implies=(*_ADMIN_MENUS, QUESTION_TEMPLATES_MANAGE),
+        implies=_ADMIN_MENUS,
     ),
 )
 
@@ -399,14 +366,19 @@ _BUILD = _any(AGENTS_BUILD, ADMIN)
 _DECIDE = _any(APPROVALS_DECIDE, ADMIN)
 _AUDIT = _any(AUDIT_VIEW, ADMIN)
 # 画面の読み取り（メニュー権限。capability は関連メニューを暗黙に含む）。
-_RUN_LIST = _any(MENU_RUNS, MENU_APPROVALS)
-_RUN_DETAIL = _any(MENU_RUNS, MENU_APPROVALS)
-_RUN_PROGRESS = _any(MENU_CHAT, MENU_RUNS, MENU_APPROVALS)
+_RUN_LIST = _any(MENU_HISTORY, MENU_APPROVALS)
+_RUN_AUDIT = _any(MENU_HISTORY, MENU_APPROVALS, AUDIT_VIEW)
+# チャットの API。業務 Agent の編集画面の「試す」も同じ API を使う（#2515）。「AI 活用」のチャットは
+# 3 製品で共通の権限で、業務 Agent を作る権限には含まれないため、ここで両方を許す（#7350）。
+_CHAT = _any(MENU_CHAT, AGENTS_BUILD, ADMIN)
+# Run の詳細・図・原文・成果物・処理の経過は、チャットの回答からも開く（Run の持ち主は handler が
+# 確かめる）。
+_RUN_DETAIL = _any(MENU_CHAT, AGENTS_BUILD, ADMIN, MENU_HISTORY, MENU_APPROVALS)
 # 業務 Agent を選ぶ・名前で示す画面（自動実行・品質評価・フィードバックの絞り込み）も読む。
 # 読めないと開いた直後の 403（経路の権限拒否）で権限なしの画面へ移る（#1113。対象範囲で絞る）。
 _AGENT_READ = _any(
     MENU_AGENTS,
-    MENU_RUNS,
+    MENU_HISTORY,
     MENU_CHAT,
     MENU_AUTOMATIONS,
     MENU_EVALUATION,
@@ -418,7 +390,7 @@ _AGENT_READ = _any(
 _RUNTIME_STORAGE_READ = _any(
     MENU_AGENTS,
     MENU_SKILLS,
-    MENU_RUNS,
+    MENU_HISTORY,
     MENU_AUTOMATIONS,
     MENU_EVALUATION,
     MENU_RUNTIMES,
@@ -484,28 +456,28 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/runs"): _RUN_LIST,
     ("POST", "/runs"): _OPERATE,
     # チャットの会話（#768）。会話は作った利用者だけが読む（handler が利用者で絞る）。
-    ("GET", "/threads"): _any(MENU_CHAT),
-    ("POST", "/threads/search"): _any(MENU_CHAT),
-    ("GET", "/threads/{thread_id}"): _any(MENU_CHAT),
-    ("GET", "/threads/{thread_id}/export"): _any(MENU_CHAT),
-    ("GET", "/threads/{thread_id}/runs/{run_id}/export"): _any(MENU_CHAT),
+    ("GET", "/threads"): _CHAT,
+    ("POST", "/threads/search"): _CHAT,
+    ("GET", "/threads/{thread_id}"): _CHAT,
+    ("GET", "/threads/{thread_id}/export"): _CHAT,
+    ("GET", "/threads/{thread_id}/runs/{run_id}/export"): _CHAT,
     # 会話の名前の変更・削除（#1817）。作った利用者だけ（handler が利用者で絞る）。
-    ("PATCH", "/threads/{thread_id}"): _any(MENU_CHAT),
-    ("POST", "/threads/{thread_id}/branch"): _any(MENU_CHAT),
-    ("POST", "/threads/{thread_id}/excluded-documents/restore"): _any(MENU_CHAT),
-    ("DELETE", "/threads/{thread_id}"): _any(MENU_CHAT),
+    ("PATCH", "/threads/{thread_id}"): _CHAT,
+    ("POST", "/threads/{thread_id}/branch"): _CHAT,
+    ("POST", "/threads/{thread_id}/excluded-documents/restore"): _CHAT,
+    ("DELETE", "/threads/{thread_id}"): _CHAT,
     # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
-    ("GET", "/chat-models"): _any(MENU_CHAT),
-    ("POST", "/chat-attachments"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments"): _any(MENU_CHAT),
-    ("DELETE", "/chat-attachments/{attachment_id}"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/image"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/pages/{page_number}"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/preview"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/rows"): _any(MENU_CHAT),
-    ("GET", "/chat-attachments/{attachment_id}/text"): _any(MENU_CHAT),
+    ("GET", "/chat-models"): _CHAT,
+    ("POST", "/chat-attachments"): _CHAT,
+    ("GET", "/chat-attachments"): _CHAT,
+    ("DELETE", "/chat-attachments/{attachment_id}"): _CHAT,
+    ("GET", "/chat-attachments/{attachment_id}/image"): _CHAT,
+    ("GET", "/chat-attachments/{attachment_id}/pages/{page_number}"): _CHAT,
+    ("GET", "/chat-attachments/{attachment_id}/preview"): _CHAT,
+    ("GET", "/chat-attachments/{attachment_id}/rows"): _CHAT,
+    ("GET", "/chat-attachments/{attachment_id}/text"): _CHAT,
     ("GET", _RUN): _RUN_DETAIL,
-    ("GET", f"{_RUN}/audit"): _RUN_DETAIL,
+    ("GET", f"{_RUN}/audit"): _RUN_AUDIT,
     ("GET", f"{_RUN}/artifacts"): _RUN_DETAIL,
     ("GET", f"{_RUN}/artifacts/{{artifact_id}}"): _RUN_DETAIL,
     # 成果物のファイルのダウンロード（#5837。Run の詳細と同じ判定）。
@@ -514,11 +486,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_RUN}/figure-url"): _RUN_DETAIL,
     # RAG の根拠の原文のプレビュー（#2389。閲覧者として RAG に作らせる）。
     ("GET", f"{_RUN}/source-preview"): _RUN_DETAIL,
-    ("GET", f"{_RUN}/events"): _any(MENU_RUNS, MENU_APPROVALS),
+    ("GET", f"{_RUN}/events"): _RUN_AUDIT,
     # チャットと実行の詳細の処理の経過（共通の span の表の snapshot。#1359・#3226）。チャットと、
     # Run を見る画面が読む（handler が Run の判定で絞る）。
-    ("GET", f"{_RUN}/trace"): _RUN_PROGRESS,
-    ("GET", f"{_RUN}/trace/spans/{{span_id}}/{{slot}}/body"): _RUN_PROGRESS,
+    ("GET", f"{_RUN}/trace"): _RUN_DETAIL,
+    ("GET", f"{_RUN}/trace/spans/{{span_id}}/{{slot}}/body"): _RUN_DETAIL,
     ("POST", f"{_RUN}/cancel"): _OPERATE,
     # 回答前の確認（#1839）に答える・やめる。Run を作った利用者だけ（handler が確かめる）。
     ("POST", f"{_RUN}/confirmations/{{confirmation_id}}"): _OPERATE,

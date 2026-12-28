@@ -29,7 +29,7 @@ def auth(monkeypatch: pytest.MonkeyPatch) -> Iterator[ProductionAuth]:
 def test_body_route_requires_readable_run_before_accessing_body(
     monkeypatch: pytest.MonkeyPatch, auth: ProductionAuth
 ) -> None:
-    owner = auth.user_with_permissions("body-owner", ["agent.runs.operate"], agent_ids=["default"])
+    owner = auth.user_with_permissions("body-owner", ["menu.chat"], agent_ids=["default"])
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="合成の質問", agent_id="default"),
         created_by_user_uuid=owner.user_uuid,
@@ -53,7 +53,7 @@ def test_body_route_requires_readable_run_before_accessing_body(
             {"span_id": "span-a", "slot": "input", "first_part": 1, "allow_restricted": False},
         )
     ]
-    auth.user_with_permissions("body-peer", ["agent.runs.operate"], agent_ids=["default"])
+    auth.user_with_permissions("body-peer", ["menu.chat"], agent_ids=["default"])
     assert client.get(path, headers=login("body-peer")).status_code == 404
     assert len(calls) == 1
     auth.user_with_permissions("body-none", [], agent_ids=["default"])
@@ -67,7 +67,7 @@ def test_body_route_requires_readable_run_before_accessing_body(
 def test_body_route_uses_evidence_checked_copy_and_never_reads_withheld_payload(
     monkeypatch: pytest.MonkeyPatch, auth: ProductionAuth
 ) -> None:
-    owner = auth.user_with_permissions("body-owner", ["agent.runs.operate"], agent_ids=["default"])
+    owner = auth.user_with_permissions("body-owner", ["menu.chat"], agent_ids=["default"])
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(goal="合成の質問", agent_id="default"),
         created_by_user_uuid=owner.user_uuid,

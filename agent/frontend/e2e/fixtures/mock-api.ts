@@ -982,8 +982,13 @@ function routePattern(template: string): { pattern: RegExp; staticSegments: numb
 
 function loadBackendRouteRules(): BackendRouteRule[] {
   const permissions = readFileSync(new URL("security/permissions.py", BACKEND_APP_DIR), "utf-8");
+  // 「AI 活用」の権限のコードは 3 製品で共通の `ai_use.py` にある（#7350）。
+  const shared = readFileSync(
+    new URL("../../../../platform/packages/system_settings_backend/src/pr_system_settings/auth/ai_use.py", import.meta.url),
+    "utf-8"
+  );
   const codes = new Map(
-    [...permissions.matchAll(/^([A-Z][A-Z0-9_]*) = "((?:menu|agent)\.[a-z0-9_.]+)"$/gm)].map((match) => [match[1], match[2]])
+    [...`${shared}\n${permissions}`.matchAll(/^([A-Z][A-Z0-9_]*) = "((?:menu|agent|ai_use)\.[a-z0-9_.]+)"$/gm)].map((match) => [match[1], match[2]])
   );
   const names = (list: string) =>
     list

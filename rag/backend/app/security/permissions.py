@@ -13,12 +13,13 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
 
 from pr_system_settings.answer_style.paths import (
     ANSWER_STYLE_ACCOUNT_OPERATIONS,
     ANSWER_STYLE_ACCOUNT_PATHS,
 )
+from pr_system_settings.auth import ai_use
+from pr_system_settings.auth.ai_use import PermissionDefinition as PermissionDefinition
 from pr_system_settings.auth.dependencies import UNCLASSIFIED_PERMISSION as UNCLASSIFIED_PERMISSION
 
 from app.rag.answer_prompts import STAGE_PROMPT_REFS, stage_prompt_permission
@@ -29,15 +30,6 @@ from app.rag.request_context import NO_PERSONAL_SCOPE, PersonalScope
 #
 # 経路の権限拒否（SECURITY_ROUTE_FORBIDDEN）と違い、frontend はその場で理由を表示する。
 SCOPE_FORBIDDEN_CODE = "RAG_SCOPE_FORBIDDEN"
-
-
-@dataclass(frozen=True, slots=True)
-class PermissionDefinition:
-    code: str
-    group: str
-    label: str
-    description: str
-    implies: tuple[str, ...] = ()
 
 
 def _permission(
@@ -66,16 +58,17 @@ def _menu_permission(
 
 # ---- メニュー権限 ----
 
-MENU_SEARCH = "menu.search"
-MENU_WIKI_SEARCH = "menu.wiki_search"
-MENU_GRAPH_SEARCH = "menu.graph_search"
-MENU_CHAT = "menu.chat"
-# 質問テンプレート（3 製品で共有。チャットの権限が含む。#7273）。
-MENU_QUESTION_TEMPLATES = "menu.question_templates"
-# 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
-MENU_HISTORY = "menu.history"
+# 「AI 活用」の権限は 3 製品で共通（コード・名前・説明は platform。#7350）。
+MENU_CHAT = ai_use.MENU_CHAT
+MENU_SEARCH = ai_use.MENU_SEARCH
+MENU_WIKI_SEARCH = ai_use.MENU_WIKI_SEARCH
+MENU_GRAPH_SEARCH = ai_use.MENU_GRAPH_SEARCH
 # 利用者が自分だけの資料を登録・削除する画面と、その資料の検索（#7274）。
-MENU_PERSONAL_DOCUMENTS = "menu.personal_documents"
+MENU_PERSONAL_DOCUMENTS = ai_use.MENU_PERSONAL_DOCUMENTS
+MENU_QUESTION_TEMPLATES = ai_use.MENU_QUESTION_TEMPLATES
+MENU_HISTORY = ai_use.MENU_HISTORY
+CHAT_SHARE = ai_use.CHAT_SHARE
+QUESTION_TEMPLATES_MANAGE = ai_use.QUESTION_TEMPLATES_MANAGE
 MENU_SEARCH_ANSWER_PROFILES = "menu.search_answer_profiles"
 MENU_EVALUATION = "menu.evaluation"
 MENU_FEEDBACK = "menu.feedback"
@@ -143,15 +136,10 @@ GRAPH_ACTIONS = (
 WIKI_BUILD = "rag.wiki.build"
 FEEDBACK_MANAGE = "rag.feedback.manage"
 SYSTEM_TABLES_MANAGE = "rag.system_tables.manage"
-# 共通の質問テンプレートの作成・変更・削除（#7273）。
-QUESTION_TEMPLATES_MANAGE = "rag.question_templates.manage"
-# 自分の会話の共有（既定はどのロールにも付けない。D-7303）。
-CHAT_SHARE = "rag.chat.share"
 
 # グループ・名前・並び順は左のナビ（frontend の nav-config.ts と、i18n の
 # サイドナビの表示名）と同じにする（#567 / #580。一致は
 # tests/test_permission_catalog_nav.py が確かめる）。ナビに無い capability は後ろに置く。
-_GROUP_USE = "AI 活用"
 _GROUP_INGESTION = "ナレッジ構築"
 _GROUP_PIPELINE = "取込・検索・回答設定"
 _GROUP_IMPROVE = "改善・運用"
@@ -163,27 +151,8 @@ _GROUP_MANAGE = "管理権限"
 
 
 PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
-    _menu_permission(MENU_CHAT, _GROUP_USE, "チャット", implies=(MENU_QUESTION_TEMPLATES,)),
-    _menu_permission(MENU_SEARCH, _GROUP_USE, "RAG 検索"),
-    _menu_permission(MENU_WIKI_SEARCH, _GROUP_USE, "Wiki 検索"),
-    _menu_permission(MENU_GRAPH_SEARCH, _GROUP_USE, "Graph 検索"),
-    _permission(
-        MENU_PERSONAL_DOCUMENTS,
-        _GROUP_USE,
-        "個人用の資料",
-        "「個人用の資料」の画面を表示し、自分だけの資料の登録・表示・削除ができます。登録した資料は、"
-        "自分のチャットと RAG 検索で使えます（共通の資料は変えられません。他の利用者の資料は"
-        "見られず、すべての利用者の分の表示と削除ができるのは SYSTEM_ADMIN だけ）。",
-    ),
-    _menu_permission(MENU_QUESTION_TEMPLATES, _GROUP_USE, "質問テンプレート"),
-    _permission(
-        MENU_HISTORY,
-        _GROUP_USE,
-        "実行履歴",
-        "「実行履歴」の画面を表示し、チャットと RAG 検索の実行の一覧と詳細"
-        "（回答・根拠・処理の経過）を見られます（自分の実行だけ。"
-        "すべての利用者の実行を見られるのは SYSTEM_ADMIN だけ）。",
-    ),
+    # 「AI 活用」は 3 製品で共通の権限（付与は共通の表。#7350）。
+    *ai_use.ai_use_catalog(),
     _menu_permission(MENU_UPLOAD, _GROUP_INGESTION, "文書アップロード"),
     _menu_permission(MENU_FILE_LIST, _GROUP_INGESTION, "文書インデックス"),
     _menu_permission(MENU_DOCUMENT_CATEGORIES, _GROUP_INGESTION, "文書の分類"),
@@ -302,21 +271,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         "扱えるのは SYSTEM_ADMIN だけ）。フィードバックの表示と、他の利用者の"
         "保存済みの回答の表示・評価・削除も含みます。",
         implies=(MENU_FEEDBACK,),
-    ),
-    _permission(
-        CHAT_SHARE,
-        _GROUP_MANAGE,
-        "チャットの共有",
-        "自分の会話を、選んだ人にだけ閲覧専用で見せられます。",
-        implies=(MENU_CHAT,),
-    ),
-    _permission(
-        QUESTION_TEMPLATES_MANAGE,
-        _GROUP_MANAGE,
-        "共通の質問テンプレートの管理",
-        "3 製品で共有する「共通」の質問テンプレートを作成・変更・削除できます"
-        "（個人用のテンプレートは、この権限が無くても作れます）。",
-        implies=(MENU_QUESTION_TEMPLATES,),
     ),
     _permission(
         SYSTEM_TABLES_MANAGE,

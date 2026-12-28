@@ -122,7 +122,7 @@ class OracleSecurityStore(OracleAuthStore):
     ) -> list[PlatformRoleRecord]:
         """ロールの権限と対象範囲を、ロールの数によらず表ごとに一括で読む（#793）。"""
         role_ids = [role.role_id for role in roles]
-        permissions = values_by_role_id(
+        permissions = self._role_permission_sets(
             cursor, "SELECT ROLE_ID, PERMISSION_CODE FROM RAG_ROLE_PERMISSIONS", role_ids
         )
         search_answer_profile_ids = values_by_role_id(
@@ -152,7 +152,9 @@ class OracleSecurityStore(OracleAuthStore):
     def _replace_role_details(self, cursor: Any, role: PlatformRoleRecord) -> None:
         rag_role = as_role(role)
         self._delete_role_details(cursor, rag_role.role_id)
-        for code in sorted(rag_role.permissions):
+        for code in self._replace_ai_use_permissions(
+            cursor, rag_role.role_id, rag_role.permissions
+        ):
             cursor.execute(
                 "INSERT INTO RAG_ROLE_PERMISSIONS (ROLE_ID, PERMISSION_CODE) "
                 "VALUES (:role_id, :code)",

@@ -157,7 +157,7 @@ def _approval_ids(headers: dict[str, str]) -> set[str]:
 def test_run_list_and_detail_are_scoped_by_principal(
     auth: ProductionAuth, scope_data: ScopeData
 ) -> None:
-    _scoped_user(auth, "scoped-viewer", ["agent.runs.view"], owns=scope_data)
+    _scoped_user(auth, "scoped-viewer", ["menu.history"], owns=scope_data)
     # header の自己申告（全ロール・全検索・回答プロファイル
     # ）は使わない（header の RBAC は無い。#750）。
     #
@@ -199,7 +199,7 @@ def test_run_list_and_detail_are_scoped_by_principal(
     assert cancel.status_code == 403
 
     # 同じ範囲の、ほかの利用者の Run は一覧に出さず、詳細・成果物・イベントは 404（#1889）。
-    _scoped_user(auth, "scoped-peer", ["agent.runs.view", "agent.runs.operate"])
+    _scoped_user(auth, "scoped-peer", ["menu.chat", "menu.history"])
     peer = login("scoped-peer")
     assert _run_ids(peer) == set()
     for path in ("", "/artifacts", "/events", "/trace"):
@@ -227,7 +227,7 @@ def test_only_system_admin_sees_all_runs(auth: ProductionAuth, scope_data: Scope
     # 持ち主の分からない古い Run（created_by なし）は表示名の対応表に入らない（画面は削除済み）。
     assert all(run["created_by_user_uuid"] is None for run in runs if run["id"] in expected)
     # 一般の利用者には「利用者」の対応表を返さない。
-    owner = _scoped_user(auth, "owner-1889", ["agent.runs.view"], owns=scope_data)
+    owner = _scoped_user(auth, "owner-1889", ["menu.history"], owns=scope_data)
     auth.store.users[owner].display_name = "持ち主 太郎"
     assert all(
         run["creator_display_names"] == {} for run in _all_pages("/api/runs", login("owner-1889"))
@@ -288,7 +288,7 @@ def test_approval_is_scoped_and_decided_by_principal(
 
 
 def test_operator_run_creation_is_scoped(auth: ProductionAuth, scope_data: ScopeData) -> None:
-    _scoped_user(auth, "scoped-operator", ["agent.runs.operate"])
+    _scoped_user(auth, "scoped-operator", ["menu.chat", "menu.history"])
     headers = login("scoped-operator")
     denied_agent = client.post(
         "/api/runs",
@@ -340,7 +340,7 @@ def test_run_creation_rejects_reserved_metadata(
 
     monkeypatch.setattr(builtin_runtime, "resume_run", record)
     monkeypatch.setattr(builtin_runtime, "execute_run", record)
-    _scoped_user(auth, "reserved-metadata-operator", ["agent.runs.operate"])
+    _scoped_user(auth, "reserved-metadata-operator", ["menu.chat", "menu.history"])
     headers = login("reserved-metadata-operator")
     before = {run.id for run in runtime_repository.list_runs()}
 
@@ -363,7 +363,7 @@ def test_run_creation_keeps_unreserved_metadata(
         return None
 
     monkeypatch.setattr(builtin_runtime, "execute_run", record)
-    _scoped_user(auth, "unreserved-metadata-operator", ["agent.runs.operate"])
+    _scoped_user(auth, "unreserved-metadata-operator", ["menu.chat", "menu.history"])
     headers = login("unreserved-metadata-operator")
 
     response = client.post(
@@ -383,7 +383,7 @@ def test_run_creation_keeps_unreserved_metadata(
 
 
 def test_agent_list_is_scoped(auth: ProductionAuth, scope_data: ScopeData) -> None:
-    _scoped_user(auth, "scoped-agents", ["agent.runs.operate", "menu.agents"])
+    _scoped_user(auth, "scoped-agents", ["menu.chat", "menu.history", "menu.agents"])
     headers = login("scoped-agents")
     agents = client.get("/api/agents", headers=headers)
     assert agents.status_code == 200
@@ -483,9 +483,9 @@ def test_chat_threads_are_own_and_system_admin_sees_everyone(
     system_admin は全員の会話を利用者つきで見られるが、他の利用者の会話の名前の変更・続きの質問は
     403（持ち主だけ。#3244。詳細は test_admin_operates_others.py）。ほかの利用者の会話は 404。
     """
-    alice = _scoped_user(auth, "thread-alice", ["agent.runs.operate"])
+    alice = _scoped_user(auth, "thread-alice", ["menu.chat", "menu.history"])
     auth.store.users[alice].display_name = "アリス"
-    _scoped_user(auth, "thread-bob", ["agent.runs.operate"])
+    _scoped_user(auth, "thread-bob", ["menu.chat", "menu.history"])
     thread_id = scope_data.run_a_no_view.thread_id
     assert thread_id is not None
     _own(scope_data, alice)

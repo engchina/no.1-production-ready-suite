@@ -10,7 +10,7 @@ frontend の nav-config.ts（セクションと項目の並び）・i18n.ts / ra
 group・label・並び順がサイドナビと一致することを確かめる。
 
 承認の画面（`menu.approvals`）はナビに出さない（#5834。URL で開く）。カタログには残し、
-グループはナビの「AI 活用」と同じ名前にする（権限管理の画面で同じグループに出る）。
+グループはナビにある名前にする（権限管理の画面で同じグループに出る）。
 """
 
 from __future__ import annotations
@@ -18,7 +18,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from app.security.permissions import MENU_APPROVALS, PERMISSION_CATALOG, PermissionDefinition
+from pr_system_settings.auth.ai_use import AI_USE_PERMISSION_CODES
+
+from app.security.permissions import (
+    MENU_APPROVALS,
+    PERMISSION_CATALOG,
+    PermissionDefinition,
+    expand_permissions,
+)
 
 FRONTEND_SRC = Path(__file__).resolve().parents[2] / "frontend" / "src"
 
@@ -100,24 +107,35 @@ def _sidebar_nav() -> list[tuple[str, list[tuple[str, str]]]]:
     ]
 
 
+def _own_catalog(nav_codes: set[str]) -> list[PermissionDefinition]:
+    """この製品のナビに無い「AI 活用」の権限を除いたカタログ（並びはそのまま）。
+
+    「AI 活用」は 3 製品で同じ一覧で、ほかの製品の画面の権限も付けられる（#7350）。
+    """
+    return [
+        item
+        for item in _nav_catalog()
+        if item.code in nav_codes or item.code not in AI_USE_PERMISSION_CODES
+    ]
+
+
 def test_menu_permissions_follow_sidebar_nav() -> None:
     """メニュー権限は、サイドナビと同じグループ・並び順・名前で先頭に並ぶ。"""
     nav = [(title, label, code) for title, items in _sidebar_nav() for label, code in items]
     assert len(nav) > 15
-    menus = _nav_catalog()[: len(nav)]
+    menus = _own_catalog({code for _, _, code in nav})[: len(nav)]
     assert [(item.group, item.label, item.code) for item in menus] == nav
 
 
 def test_permissions_outside_nav_follow_menus() -> None:
     """ナビに無い権限（capability）はメニュー権限の後ろに置く。"""
     nav_codes = {code for _, items in _sidebar_nav() for _, code in items}
-    rest = _nav_catalog()[len(nav_codes) :]
+    own = _own_catalog(nav_codes)
+    rest = own[len(nav_codes) :]
     assert rest
     assert all(not item.code.startswith("menu.") for item in rest)
     assert not nav_codes & HIDDEN_MENU_CODES
-    assert {
-        item.code for item in PERMISSION_CATALOG if item.code.startswith("menu.")
-    } == nav_codes | HIDDEN_MENU_CODES
+    assert {item.code for item in own if item.code.startswith("menu.")} == nav_codes
 
 
 def test_hidden_menu_permissions_stay_in_nav_group() -> None:
@@ -139,3 +157,10 @@ def test_permission_labels_are_unique() -> None:
     """同じ名前の権限が並ぶと、付ける権限を取り違える（#7049）。"""
     labels = [item.label for item in PERMISSION_CATALOG]
     assert sorted(labels) == sorted(set(labels))
+
+
+def test_product_permissions_do_not_include_the_shared_ai_use_permissions() -> None:
+    """製品だけの権限から、3 製品で共通の「AI 活用」の権限を付けられない（#7350）。"""
+    for item in PERMISSION_CATALOG:
+        if item.code not in AI_USE_PERMISSION_CODES:
+            assert not expand_permissions({item.code}) & AI_USE_PERMISSION_CODES, item.code

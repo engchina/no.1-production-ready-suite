@@ -1082,9 +1082,7 @@ def auth(monkeypatch: MonkeyPatch) -> Any:
 
 
 def test_run_trace_follows_the_run_scope(monkeypatch: MonkeyPatch, auth: ProductionAuth) -> None:
-    owner = auth.user_with_permissions(
-        "progress-chat", ["agent.runs.operate"], agent_ids=[AGENT_ID]
-    )
+    owner = auth.user_with_permissions("progress-chat", ["menu.chat"], agent_ids=[AGENT_ID])
     run_id = _completed_api_run(monkeypatch, owner=owner.user_uuid)
     path = f"/api/runs/{run_id}/trace"
 
@@ -1092,11 +1090,11 @@ def test_run_trace_follows_the_run_scope(monkeypatch: MonkeyPatch, auth: Product
     assert client.get(path, headers=login("progress-chat")).status_code == 200
 
     # 同じ範囲でも、ほかの利用者の Run は 404（存在を漏らさない。#1889）。
-    auth.user_with_permissions("progress-peer", ["agent.runs.operate"], agent_ids=[AGENT_ID])
+    auth.user_with_permissions("progress-peer", ["menu.chat"], agent_ids=[AGENT_ID])
     assert client.get(path, headers=login("progress-peer")).status_code == 404
 
     # 対象範囲の外の Agent の、ほかの利用者の Run も 404。
-    auth.user_with_permissions("progress-other", ["agent.runs.operate"], agent_ids=["other"])
+    auth.user_with_permissions("progress-other", ["menu.chat"], agent_ids=["other"])
     assert client.get(path, headers=login("progress-other")).status_code == 404
 
     # メニューも capability も無い利用者は経路で 403。
@@ -1114,7 +1112,7 @@ def test_run_trace_shows_only_the_run_users_spans_except_to_system_admin(
     呼び先の MCP の span はサービストークンの `sub`（Run の利用者）が持ち主なので、Run の利用者に
     見える。
     """
-    owner = auth.user_with_permissions("trace-owner", ["agent.runs.operate"], agent_ids=[AGENT_ID])
+    owner = auth.user_with_permissions("trace-owner", ["menu.chat"], agent_ids=[AGENT_ID])
     run_id = _completed_api_run(monkeypatch, owner=owner.user_uuid)
     run = runtime_repository.get_run(run_id)
     assert run.trace_id is not None

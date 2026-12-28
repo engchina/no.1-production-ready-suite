@@ -476,7 +476,7 @@ Terraform の環境入力は3製品共通の `platform_environment`（既定 `st
 
 決定は [D-7273](../../docs/decisions/D-7273-question-templates.md)。処理は `pr_system_settings.question_templates`（3 製品が `build_question_templates_router` で同じ API を持つ）、保存は共通の表 `PLATFORM_QUESTION_TEMPLATES`。
 
-- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は製品の `*.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
+- **共通と個人**: `OWNER_USER_UUID` が NULL の行は「共通」、値のある行はその利用者の「個人」。共通の作成・変更・削除は`ai_use.question_templates.manage`（無ければ 403）、個人は「AI 活用」の見え方の規則（他人は 404、system_admin は閲覧と削除だけ）。
 - **選ぶための一覧**: `GET /api/question-templates?usable=true` は、system_admin にも「共通」と自分の「個人」だけを返す。管理の画面（`usable` なし）は見える範囲の全部を返す。並びは名前の順。
 - **変更の衝突**: 更新は本文の `version`、削除は `If-Match` で確かめ、違えば 409。
 - **出力**: `GET /api/question-templates/export`（絞り込みの全件）と `/{template_id}/export`。`format` は `docx` / `csv`。CSV は `pr_system_settings.csv_export`（監査ログの CSV と同じ BOM と式の無害化）。

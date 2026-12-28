@@ -24,7 +24,7 @@ from app.features.agent.runtime import (
     ThreadKindMismatchError,
     runtime_repository,
 )
-from app.security.permissions import MENU_CHAT, MENU_RUNS, RUNS_OPERATE
+from app.security.permissions import MENU_CHAT, MENU_HISTORY, RUNS_OPERATE
 from app.security.service import set_security_service
 
 AGENT_ID = "agent-draft-threads-2515"
@@ -142,7 +142,7 @@ def auth(monkeypatch: MonkeyPatch) -> Iterator[ProductionAuth]:
 
 def test_draft_conversations_need_agent_admin(auth: ProductionAuth) -> None:
     auth.user_with_permissions(
-        "operator-2515", [MENU_CHAT, MENU_RUNS, RUNS_OPERATE], agent_ids=["default"]
+        "operator-2515", [MENU_CHAT, MENU_HISTORY, RUNS_OPERATE], agent_ids=["default"]
     )
 
     refused = client.get("/api/threads", params={"draft": "true"}, headers=login("operator-2515"))

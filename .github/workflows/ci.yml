@@ -229,6 +229,8 @@ jobs:
               - "platform/scripts/check-layout.sh"
               - "platform/packages/ui/**"
               - "platform/packages/system-settings/**"
+              # 「AI 活用」の権限の一覧が backend と同じことを、画面のテストが確かめる（#7350）。
+              - "platform/packages/system_settings_backend/src/pr_system_settings/auth/ai_use.py"
               - "platform/docs/design-system/**"
               - "platform/package.json"
               - "platform/package-lock.json"
@@ -354,6 +356,7 @@ jobs:
               - "agent/frontend/**"
               - "agent/backend/app/features/agent/router.py"
               - "agent/backend/app/security/permissions.py"
+              - "platform/packages/system_settings_backend/src/pr_system_settings/auth/ai_use.py"
             terraform:
               - "terraform/**"
             # 配備の検証（suite-deploy.yml）が読むもの。製品の frontend（init_script.sh の検証は build を fake にする）・
@@ -480,6 +483,7 @@ jobs:
               - "platform/packages/backend_core/src/pr_backend_core/observability/trace_bodies.py"
               - "platform/packages/backend_core/src/pr_backend_core/observability/trace_body_registry.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/system_schema.py"
+              - "platform/packages/system_settings_backend/src/pr_system_settings/auth/ai_use.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/auth/migrations.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/auth/store.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/trace_recording.py"

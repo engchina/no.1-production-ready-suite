@@ -703,6 +703,8 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_USERS",
         "PLATFORM_ROLES",
         "PLATFORM_USER_ROLES",
+        # ロールに付けた「AI 活用」の権限（3 製品で 1 つ。#7350）。
+        "PLATFORM_ROLE_AI_USE_PERMISSIONS",
         "PLATFORM_AUTH_SESSIONS",
         # ログインの試行の記録（3 製品で共有。#1173）。
         "PLATFORM_LOGIN_ATTEMPTS",

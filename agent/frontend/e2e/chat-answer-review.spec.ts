@@ -283,7 +283,7 @@ test("実行の詳細は内部の記録を成果物に出さず、監査ログ�
 
   // 実行の閲覧だけの利用者には監査ログ（元の JSON）を出さず、内部の語も出さない。
   mockApi.setCurrentUser(
-    dbUser({ login_user_id: "viewer.user", permissions: ["agent.runs.view"], allowed_agent_ids: ["default"] })
+    dbUser({ login_user_id: "viewer.user", permissions: ["menu.history"], allowed_agent_ids: ["default"] })
   );
   await page.reload();
   await expect(page.getByTestId("run-answer-section")).toContainText("精算は申請から始めます。");

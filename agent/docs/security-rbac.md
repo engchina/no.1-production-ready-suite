@@ -68,14 +68,12 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 
 | グループ | capability | 名前（権限管理） | 従来のロール | 内容 | 暗黙に含むメニュー |
 |---|---|---|---|---|---|
-| 参照権限 | `agent.runs.view` | 実行履歴の参照 | viewer | 利用できる範囲の Run・イベント・成果物の閲覧 | 実行履歴 |
-| 参照権限 | `agent.audit.view` | 実行の監査記録の参照 | auditor | 実行履歴の詳細の「監査ログ」（ツールの判断・権限・承認と内部の記録）・trace event（閲覧を含む） | 実行履歴 |
-| 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | チャットと、Run の作成・取消・再開・再実行（閲覧を含む） | 実行履歴・チャット |
+| 参照権限 | `agent.runs.view` | 実行履歴の参照 | viewer | 利用できる範囲の Run・イベント・成果物の閲覧。「実行履歴」（`menu.history`）が含む | （なし） |
+| 参照権限 | `agent.audit.view` | 実行の監査記録の参照 | auditor | 実行履歴の詳細の「監査ログ」（ツールの判断・権限・承認と内部の記録）・trace event（閲覧を含む）。画面を開くには「実行履歴」を付ける | （なし） |
+| 実行権限 | `agent.runs.operate` | 業務 Agent の実行 | operator | Run の作成・取消・再開・再実行（閲覧を含む）。「チャット」（`menu.chat`）が含む | （なし） |
 | 実行権限 | `agent.approvals.decide` | 承認の判断 | approver | 自分の Run の承認・却下（閲覧を含む。ほかの利用者の Run の承認は system_admin だけ。#1889・#1928） | 承認 |
 | 管理権限 | `agent.agents.build` | 自分の業務 Agent の作成 | （なし） | 自分の業務 Agent（個人の業務 Agent）の作成・編集・下書きで実行・評価・公開・削除と、共有の申請（#2523）。ほかの業務 Agent・スキル・設定は変えられない。持ち主の判定は router | 業務 Agent・品質評価（と、業務 Agent の実行） |
-| 管理権限 | `agent.chat.share` | チャットの共有 | （なし） | 自分の会話を、選んだ人にだけ閲覧専用で見せる（#7303。[D-7303](../../docs/decisions/D-7303-share-chat-with-selected-people.md)）。`agent.admin` にも含めない | チャット |
-| 管理権限 | `agent.question_templates.manage` | 共通の質問テンプレートの管理 | （なし） | 3 製品で共有する「共通」の質問テンプレートの作成・変更・削除（#7273）。個人用は、この権限が無くても作れる | 質問テンプレート |
-| 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | 権限管理・安全チェック・ユーザー管理・ロール管理以外のすべてのメニュー（API キーは含む。`permissions.py` の `_ADMIN_MENUS`） |
+| 管理権限 | `agent.admin` | Agent 管理 | admin | 業務 Agent・スキル・運用設定の変更とすべての操作（システム設定のメニューも暗黙に含む）。対象範囲の制限なし | 「AI 活用」・権限管理・安全チェック・ユーザー管理・ロール管理以外のすべてのメニュー（API キーは含む。`permissions.py` の `_ADMIN_MENUS`） |
 
 ### メニュー権限（`agent/frontend` のナビと同じ並び）
 
@@ -83,9 +81,9 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 
 | グループ | コード |
 |---|---|
-| AI 活用 | `menu.chat`（チャット。`agent.runs.operate` が含む。#768）/ `menu.question_templates`（質問テンプレート。`menu.chat` が含む。「個人」の見え方は 3 製品共通の規則。#7273）/ `menu.runs`（実行履歴）/ `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） |
+| AI 活用 | 3 製品で共通（下の節。#7350）。Agent の画面は `menu.chat`（チャット。`agent.runs.operate` を含む。#768）/ `menu.question_templates`（質問テンプレート。`menu.chat` が含む。「個人」の見え方は 3 製品共通の規則。#7273）/ `menu.history`（実行履歴。`agent.runs.view` を含む） |
 | Agent 構築 | `menu.agents`（業務 Agent）/ `menu.skills`（スキル）/ `menu.automations`（自動実行。#784） |
-| 改善・運用 | `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）|
+| 改善・運用 | `menu.approvals`（承認。画面はナビに出さず URL `/approvals` で開く。#5834） / `menu.evaluation`（品質評価。#776。評価の Run は始めた利用者の Run なので、業務 Agent の対象範囲も確かめる。下書きの評価は下書きの実行と同じく `agent.admin` だけで、それ以外の利用者の既定は公開中の版。#2522） / `menu.feedback`（フィードバック。#774。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ。チャットの回答の評価は `agent.runs.operate` を持つ会話の本人が付け、管理者の評価（`PUT /api/runs/{id}/admin-review`）は `agent.admin` がだれの回答にも本人の評価とは別に付ける） / `menu.usage`（利用状況。#772。集計は Run の一覧と同じく利用できる業務 Agent の Run だけ）|
 | セキュリティ設定 | `menu.security_permissions`（権限管理）/ `menu.settings_guardrail`（安全チェック。3 製品で共通の設定。#5062） |
 | ユーザーとロール（3 製品共通） | `menu.security_users`（ユーザー管理）/ `menu.security_roles`（ロール管理）/ `menu.security_api_keys`（API キー。全員の API キーの一覧と削除。#1874） |
 | 運用設定 | `menu.settings_system_tables`（システムテーブル）/ `menu.audit_logs`（監査ログ。3 製品で共通。#7231。ツールの実行は「AI の実行」に 1 回 1 行で残し、引数・結果・エラーの本文は残さない。#7232）/ `menu.settings_trace_recording`（軌跡の記録）/ `menu.settings_chat_attachments`（チャットの添付。#2517・#2546）/ `menu.settings_answer_notice`（回答の注意書き。#2405・#2449・#2546）/ `menu.runtimes`（実行環境）/ `menu.settings_external_mcp`（外部接続。MCP と A2A の接続。#757・#5932。画面の名前を変えても権限コードは変えない） |
@@ -93,13 +91,20 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
 
 権限コードは保存値なので、ナビの名前・グループを変えてもコードは変えません（#791 で「Control Plane」グループを分けたときも同じ）。
 
-画面の表示にはメニュー権限、実データの閲覧・操作には capability が必要です。たとえば実行履歴の画面は `menu.runs` で開けますが、
-Run の一覧・詳細は `agent.runs.view`（または operate / decide / audit / admin）がないと 403 です。capability は関連メニューを
-暗黙に含むため、capability だけを付けたロールでも画面を開けます。
+画面の表示にはメニュー権限、実データの閲覧・操作には capability が必要です。「チャット」と「実行履歴」は、
+画面に要る capability を暗黙に含みます。逆に、`agent.*` の capability は「AI 活用」を含みません（下の節）。それ以外の capability は
+関連メニューを暗黙に含むため、capability だけを付けたロールでも画面を開けます。
 
 ダッシュボード（`menu.dashboard`・グループ「概要」）は廃止しました（#262）。`/` は画面を持たず、ナビの並び順で最初に開ける画面へ移します
 （未知の URL・ログイン後はチャットを開ければチャット。#791）。既存ロールに残る `menu.dashboard` はシステムテーブルの作成・更新（migration）が削除します（§8）。
 削除前でも、カタログにないコードは実効権限・権限管理の表示から除かれ、権限管理で保存すると消えます。
+
+### 「AI 活用」の権限（3 製品で共通。#7350・[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）
+
+- カタログは `pr_system_settings.auth.ai_use`、付与は共通の表 `PLATFORM_ROLE_AI_USE_PERMISSIONS`。どの製品の権限管理で保存しても 3 製品に効く。
+- 画面の権限のほかに「チャットの共有」（`ai_use.chat.share`。[D-7303](../../docs/decisions/D-7303-share-chat-with-selected-people.md)）と「共通の質問テンプレートの管理」（`ai_use.question_templates.manage`。#7273）がある。
+- **`agent.*` の権限（`agent.admin` を含む）から「AI 活用」の権限を含めない。** 含めると、Agent だけの管理者が、自分がほかの製品で持たない権限をロールに付けられる。
+- 製品の表 `AGENT_ROLE_PERMISSIONS` に残る前のコード（`menu.runs`・`agent.chat.share` など）は読まない。そのロールを次に保存したときに消える。
 
 ### manifest（抜粋。正本は `backend/app/security/permissions.py`）
 
@@ -108,23 +113,23 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 
 | API | 必要な権限（いずれか） | router の追加の判定 |
 |---|---|---|
-| `GET /runs` | `menu.runs` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run と自分の会話の Run だけ（§4.1）。要約のページ（#1897） |
-| `GET /approvals`・`GET /approvals/{id}`（#1897） | `menu.runs` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run の承認だけ（§4.1。範囲外・ほかの利用者・無い承認の詳細は 404） |
+| `GET /runs` | `menu.history` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run と自分の会話の Run だけ（§4.1）。要約のページ（#1897） |
+| `GET /approvals`・`GET /approvals/{id}`（#1897） | `menu.history` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run の承認だけ（§4.1。範囲外・ほかの利用者・無い承認の詳細は 404） |
 | `POST /agents/draft-suggestion`（#2519。業務の説明から下書きを提案。保存しない） | `agent.admin` / `agent.agents.build` | 候補は有効なスキルと、編集者が使えるプロファイル（データの範囲の候補と同じく編集者のサービストークンで取得）。候補に無い ID・形の正しくない出力の項目はコードで外す |
 | `POST /agents`・`PATCH`・`DELETE /agents/{id}`・`POST /agents/{id}/publish`・`POST /agents/{id}/versions/{version}/restore`（#770・#2523） | `agent.admin` / `agent.agents.build` | `agent.agents.build` だけの利用者は自分の個人の業務 Agent だけ（ほかは 403、見えない Agent は 404）。作った Agent の持ち主は作った人（Agent 管理が作れば組織の業務 Agent）。下書きで実行（`POST /runs` の `draft=true`）と下書きの評価、下書きの会話の一覧（`GET /threads?draft=true`。編集画面の「試す」。#2515）も Agent 管理と持ち主だけ。会話は始めた Run の種類（下書き / 公開中の版）に固定し、種類をまたぐ続きは 409 |
 | `POST /agents/{id}/share-request`（#2523） | `agent.admin` / `agent.agents.build` | 持ち主だけ。公開した個人の業務 Agent の共有を申請する |
 | `POST /agents/{id}/share-request/approve`・`reject`（#2523） | `agent.admin` | 承認で組織の業務 Agent（持ち主なし）になる。却下は理由（必須）を持ち主に返す。承認前の個人の Agent はロールに割り当てられない（`PUT /security/roles/{id}/access` が 409） |
-| `GET /runs/{id}`・`/audit`・`/artifacts*`（成果物のファイルの `/artifacts/{artifact_id}/download` を含む。#5837）・`/figure-url` | `menu.runs` / `menu.approvals` | viewer 以上（監査は auditor）・ほかの利用者の Run は 404（§4.1。自分の会話の Run は読める）・範囲外は 403 |
+| `GET /runs/{id}`・`/artifacts*`（成果物のファイルの `/artifacts/{artifact_id}/download` を含む。#5837）・`/figure-url`・`/audit` | `menu.chat` / `menu.history` / `menu.approvals`（`/audit` は `menu.history` / `menu.approvals` / `agent.audit.view`） | viewer 以上（監査は auditor）・ほかの利用者の Run は 404（§4.1。自分の会話の Run は読める）・範囲外は 403 |
 | `GET /mcp?file=…`（MCP の応答の `files[].download_url`。#6484・#6486） | なし（公開の操作。Cookie・API キーなし） | ID の記録・期限に加えて、発行した API キーが今も有効で、キーの持ち主が今も `agent.runs.view` / `agent.runs.operate` / `agent.admin` のどれかを持ち、Run を読めて業務 Agent がキーの範囲の中、成果物がその Run の渡せるファイルのときだけ返す（ほかは 404、期限を過ぎた記録は 410、キーの回数の上限は 429。[mcp.md](./agents/mcp.md)） |
-| `GET /runs/{id}/events`（SSE） | `menu.runs` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403 |
-| `GET /runs/{id}/trace`（チャットと実行の詳細の処理の経過。共通の span の表の snapshot。#1359・#3226） | `menu.chat` / `menu.runs` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403。span は Run を実行した利用者の span だけ（system_admin は同じ trace の全員の span） |
+| `GET /runs/{id}/events`（SSE） | `menu.history` / `menu.approvals` / `agent.audit.view` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403 |
+| `GET /runs/{id}/trace`（チャットと実行の詳細の処理の経過。共通の span の表の snapshot。#1359・#3226） | `menu.chat` / `menu.history` / `menu.approvals` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403。span は Run を実行した利用者の span だけ（system_admin は同じ trace の全員の span） |
 | `POST /runs`・`/runs/{id}/cancel`・`resume`・`replay`・`/runs/{id}/confirmations/{id}`・`PUT /runs/{id}/feedback` | `agent.runs.operate` / `agent.admin` | operator・ほかの利用者の Run・会話は 404（system_admin は全員。§4.1）・範囲外は 403・新しい Run は操作した利用者の Run |
 | `GET /threads`・`GET`・`PATCH`・`DELETE /threads/{thread_id}`・`POST /threads/{thread_id}/branch`（チャットの会話。#768・#7236） | `menu.chat` | 会話の持ち主の会話だけ（別の利用者の会話は 404）。system_admin は全員の会話（利用者の表示名・送った人の表示名つき。§4.1）・範囲外の Agent の会話は出さない |
 | `POST /threads/search`（会話の検索。#7301） | `menu.chat` | 本人の会話だけ（system_admin も）。範囲外の Agent の会話は出さない。`draft=true`（下書きを試した会話）は一覧と同じく、Agent 管理か、自分の業務 Agent の作成の権限がある利用者だけ。検索語は監査ログに残さない |
-| `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `agent.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
+| `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `ai_use.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
 | `GET /shared-chats`・`/shared-chats/{conversation_id}`・`…/runs/{run_id}/source-preview`（共有された会話。#7303） | `menu.chat` | 選ばれた人だけ（ほかは 404）。見る人の権限で見えない根拠は除き、ツールの結果・経過・成果物のファイルは返さない |
 | `POST /approvals/{id}/decision` | `agent.approvals.decide` / `agent.admin` | approver・自分が実行した Run の承認だけ（ほかの利用者の Run は、自分の会話の Run でも 404。system_admin は全員。§4.1）・範囲外は 403・決定者は利用者 |
-| `GET /agents` | `menu.agents` / `menu.runs` | 利用できるエージェントだけ |
+| `GET /agents` | `menu.agents` / `menu.history` | 利用できるエージェントだけ |
 | `GET /runtime/status` | `menu.runtimes` / `menu.agents` | 組み込み Runtime の状態（API key は出さない） |
 | 業務 Agent・スキル・Agent 固有の設定（MCP 接続）の変更 | `agent.admin` | admin |
 | システム設定（OCI 認証・アップロード保存先・モデル・データベース）の保存・接続テスト・ADB 操作 | 各メニュー（`menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database`。RAG / NL2SQL と同じ割り当て） | 同じメニュー権限（`require_system_settings_write`） |

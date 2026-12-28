@@ -23,6 +23,7 @@ export const ROLE_PERMISSIONS_MESSAGES = {
   permissions: "機能権限",
   permissionsHint:
     "メニュー権限は画面表示を許可します。一部の権限は、必要な参照権限を自動的に付与します。",
+  aiUseSharedHint: "3 製品で共通です。どの製品で保存しても、すべての製品に反映されます。",
   permissionCount: "{count} 件",
   permissionCountOfTotal: "{count} / {total} 件",
   allTargets: "すべて",

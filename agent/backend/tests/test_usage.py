@@ -15,7 +15,7 @@ from app.features.agent.run_facts import fact_from_run
 from app.features.agent.runtime import RunState, RunStatus, RunUsage, runtime_repository
 from app.features.agent.usage import build_usage_report, resolve_timezone
 from app.security.domain import LOCAL_DEBUG_USER_UUID
-from app.security.permissions import MENU_RUNS, MENU_USAGE
+from app.security.permissions import MENU_HISTORY, MENU_USAGE
 from app.security.service import set_security_service
 
 TOKYO = ZoneInfo("Asia/Tokyo")
@@ -219,7 +219,7 @@ def test_usage_needs_the_menu_permission_and_is_limited_to_allowed_agents(
     auth: ProductionAuth, seeded_runs: None
 ) -> None:
     del seeded_runs
-    auth.user_with_permissions("runs-only-772", [MENU_RUNS], agent_ids=["default"])
+    auth.user_with_permissions("runs-only-772", [MENU_HISTORY], agent_ids=["default"])
     denied = client.get("/api/usage", headers=login("runs-only-772"))
     assert denied.status_code == 403
 

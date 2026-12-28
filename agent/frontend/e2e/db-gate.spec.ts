@@ -38,7 +38,7 @@ function setDatabaseStatus(
 const VIEWER = dbUser({
   login_user_id: "viewer.user",
   display_name: "閲覧 次郎",
-  permissions: ["agent.runs.view"],
+  permissions: ["menu.history"],
   allowed_agent_ids: ["default"],
 });
 

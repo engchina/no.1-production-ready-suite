@@ -424,7 +424,7 @@ function SignalDetail({ item }: { item: SignalItem }) {
       ) : null}
       <RatingNote title={t("feedback.detail.ownerRating")} rating={item.feedback} />
       <RatingNote title={t("feedback.detail.adminReview")} rating={item.admin_review} />
-      {capabilities.viewRuns ? (
+      {capabilities.openRuns ? (
         <ButtonLink
           to={`${APP_ROUTES.runs}?id=${encodeURIComponent(item.run_id)}`}
           linkComponent={Link}

@@ -12,7 +12,7 @@ from security_support import ProductionAuth, client, enable_production_auth, log
 
 from app.features.agent.runtime import RunCreateRequest, RunState, runtime_repository
 from app.main import app
-from app.security.permissions import MENU_RUNS, MENU_SKILLS
+from app.security.permissions import MENU_APPROVALS, MENU_SKILLS
 from app.security.service import set_security_service
 
 
@@ -65,7 +65,7 @@ def test_create_run_validation_error_is_not_agent_state(monkeypatch: MonkeyPatch
 
 def test_capability_denied_message_is_japanese(auth: ProductionAuth) -> None:
     """メニュー権限だけで capability の要る API を呼ぶと、必要な権限を日本語で示す。"""
-    auth.user_with_permissions("menu-only-runs", [MENU_RUNS, MENU_SKILLS])
+    auth.user_with_permissions("menu-only-runs", [MENU_APPROVALS, MENU_SKILLS])
     headers = login("menu-only-runs")
 
     for path in ("/api/runs", "/api/skills"):

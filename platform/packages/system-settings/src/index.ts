@@ -465,6 +465,7 @@ export {
 } from "./permissions/RolePermissionsPage";
 // 権限管理の機能の一覧を左のナビにそろえる（#567）
 export {
+  AI_USE_PERMISSION_CODES,
   arrangePermissionsByNav,
   permissionNavSections,
   type NavConfigSectionLike,

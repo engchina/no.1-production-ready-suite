@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { arrangePermissionsByNav, permissionNavSections, type PermissionDefinition } from "../src";
+import { AI_USE_PERMISSION_CODES, arrangePermissionsByNav, permissionNavSections, type PermissionDefinition } from "../src";
 
 function permission(code: string, group: string, label: string, implies: string[] = []): PermissionDefinition {
   return { code, group, label, description: `${label}の説明`, implies };
@@ -9,11 +11,11 @@ function permission(code: string, group: string, label: string, implies: string[
 // backend のカタログは、ナビと違うグループ・順序・名前を持つことがある（#567）。
 const CATALOG: PermissionDefinition[] = [
   permission("app.manage", "管理権限", "管理"),
-  permission("menu.search", "業務", "検索"),
-  permission("menu.chat", "業務", "チャット"),
+  permission("menu.lookup", "業務", "検索"),
+  permission("menu.talk", "業務", "チャット"),
   permission("menu.upload", "取り込み", "文書アップロード"),
   permission("menu.settings", "システム設定", "設定"),
-  permission("app.read", "参照権限", "参照", ["menu.search"]),
+  permission("app.read", "参照権限", "参照", ["menu.lookup"]),
 ];
 
 describe("permissionNavSections", () => {
@@ -30,7 +32,7 @@ describe("permissionNavSections", () => {
           {
             titleKey: "section.use",
             items: [
-              { labelKey: "nav.chat", permission: "menu.chat" },
+              { labelKey: "nav.chat", permission: "menu.talk" },
               { labelKey: "nav.upload", sidebarLabelKey: "nav.upload.sidebar", permission: "menu.upload" },
             ],
           },
@@ -41,11 +43,35 @@ describe("permissionNavSections", () => {
       {
         title: "利用",
         items: [
-          { label: "チャット", permission: "menu.chat" },
+          { label: "チャット", permission: "menu.talk" },
           { label: "アップロード", permission: "menu.upload" },
         ],
       },
     ]);
+  });
+});
+
+describe("「AI 活用」の共通の権限（#7350）", () => {
+  it("backend の共通のカタログと同じコードを同じ順で持つ", () => {
+    const source = readFileSync(
+      new URL("../../system_settings_backend/src/pr_system_settings/auth/ai_use.py", import.meta.url),
+      "utf8",
+    );
+    const backend = [...source.matchAll(/^[A-Z_]+ = "((?:menu|ai_use)\.[a-z_.]+)"$/gm)].map((match) => match[1]);
+    expect(AI_USE_PERMISSION_CODES).toEqual(backend);
+  });
+
+  it("製品のナビに無い項目も含めて、先頭に共通の順・名前のまま並べる", () => {
+    const shared = [...AI_USE_PERMISSION_CODES].reverse().map((code) => permission(code, "AI 活用", `共通 ${code}`));
+    const arranged = arrangePermissionsByNav(
+      [permission("menu.upload", "取り込み", "文書アップロード"), ...shared],
+      [
+        { title: "製品の見出し", items: [{ label: "製品の名前", permission: "menu.history" }] },
+        { title: "準備", items: [{ label: "アップロード", permission: "menu.upload" }] },
+      ],
+    );
+    expect(arranged.map(({ code }) => code)).toEqual([...AI_USE_PERMISSION_CODES, "menu.upload"]);
+    expect(arranged.slice(0, -1).every(({ group, label, code }) => group === "AI 活用" && label === `共通 ${code}`)).toBe(true);
   });
 });
 
@@ -54,8 +80,8 @@ describe("arrangePermissionsByNav", () => {
     {
       title: "利用",
       items: [
-        { label: "チャット", permission: "menu.chat" },
-        { label: "検索", permission: "menu.search" },
+        { label: "チャット", permission: "menu.talk" },
+        { label: "検索", permission: "menu.lookup" },
       ],
     },
     { title: "準備", items: [{ label: "アップロード", permission: "menu.upload" }] },
@@ -66,8 +92,8 @@ describe("arrangePermissionsByNav", () => {
 
   it("ナビの権限はナビのグループ・並び順・名前で並べ、ナビに無い権限は backend のまま後ろに置く", () => {
     expect(arranged.map(({ code, group, label }) => [group, label, code])).toEqual([
-      ["利用", "チャット", "menu.chat"],
-      ["利用", "検索", "menu.search"],
+      ["利用", "チャット", "menu.talk"],
+      ["利用", "検索", "menu.lookup"],
       ["準備", "アップロード", "menu.upload"],
       ["システム設定", "設定", "menu.settings"],
       ["管理権限", "管理", "app.manage"],
@@ -87,10 +113,10 @@ describe("arrangePermissionsByNav", () => {
 
   it("同じ権限がナビに 2 回あっても一覧には 1 回だけ出す", () => {
     const twice = arrangePermissionsByNav(CATALOG, [
-      { title: "A", items: [{ label: "検索", permission: "menu.search" }] },
-      { title: "B", items: [{ label: "検索（別の入口）", permission: "menu.search" }] },
+      { title: "A", items: [{ label: "検索", permission: "menu.lookup" }] },
+      { title: "B", items: [{ label: "検索（別の入口）", permission: "menu.lookup" }] },
     ]);
-    expect(twice.filter((item) => item.code === "menu.search")).toEqual([
+    expect(twice.filter((item) => item.code === "menu.lookup")).toEqual([
       { ...CATALOG[1], group: "A", label: "検索" },
     ]);
   });
