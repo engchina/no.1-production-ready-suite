@@ -1558,6 +1558,36 @@ def test_rag_evidence_tools_get_the_run_goal_as_original_question(
     assert mcp.calls_of("rag_chat")[-1]["arguments"]["original_question"] == "モデルが付けた質問"
 
 
+@pytest.mark.parametrize("by_model", [False, True])
+@pytest.mark.parametrize(
+    ("query", "attached"),
+    [
+        # 質問の一部の文をそのまま取り出した（字の幅と空白の違いは同じとみなす）。
+        ("返品の期限は?", False),
+        ("担当は 3 部門あります。返品の期限は？", False),
+        # 言い換え・語だけ・質問の全部には、今までどおり付ける（#2665）。
+        ("返品 期限", True),
+        ("返品の期限", True),
+        ("返品の期限を教えて", True),
+        ("担当は 3 部門あります。返品の期限は？受注は何件ですか？", True),
+    ],
+)
+def test_a_sentence_taken_from_the_question_is_asked_alone(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, query: str, attached: bool, by_model: bool
+) -> None:
+    """業務データのツールもある Run では、分けた問いに質問の全文を付けない（#7386）。"""
+    question = "担当は３部門あります。返品の期限は？受注は何件ですか？"
+    given = {"original_question": question} if by_model else {}
+    _script(
+        monkeypatch,
+        [function_call("rag__rag_chat", {"query": query, **given}, call_id="call-1")],
+        [assistant_message("30 日です。")],
+    )
+    _run(question)
+    sent = mcp.calls_of("rag_chat")[-1]["arguments"]
+    assert sent.get("original_question") == (question if attached else None)
+
+
 # ---- 確認のツールの呼び出しは確認待ちにする（#3352） --------------------------------------------
 
 _RAG_WITH_CONDITIONS = {"query": "資料 概要", "conditions": {"screen": "請求"}}
