@@ -191,7 +191,7 @@ async function openConversation(page: Page, title: string) {
 test.describe("チャットの会話の見え方（#1889・#3244）", { tag: "@responsive" }, () => {
   test("system_admin は他の利用者の会話を閲覧だけでき、続きの操作を出さない", async ({ page }) => {
     const state = await setup(page);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, /経理アシスタント/);
     // 新しい会話（会話を選んでいない）では入力欄を出し、閲覧だけの案内は出さない。
     await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeEditable();
@@ -235,7 +235,7 @@ test.describe("チャットの会話の見え方（#1889・#3244）", { tag: "@r
 
   test("system_admin は他の利用者の会話の作成中の回答を停止し、会話を削除できる", async ({ page }) => {
     const state = await setup(page);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, /経理アシスタント/);
     await openConversation(page, "作成中の質問");
 
@@ -258,7 +258,7 @@ test.describe("チャットの会話の見え方（#1889・#3244）", { tag: "@r
 
   test("system_admin でも自分の会話では入力欄と評価を出す", async ({ page }) => {
     await setup(page);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, /経理アシスタント/);
     await openConversation(page, "自分の質問");
     await expect(page.getByText("自分の回答です。")).toBeVisible();

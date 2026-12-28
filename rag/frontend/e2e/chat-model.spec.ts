@@ -47,7 +47,7 @@ async function setup(page: Page) {
   });
   return {
     open: async () => {
-      await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+      await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
     },
     isSend: (request: { url: () => string }) => request.url().endsWith("/messages/stream"),
   };
@@ -167,7 +167,7 @@ test("最初の質問の Q&A を照会している間に新しい会話を押し
   await page.route("**/api/search-answer-profiles/*/clarifications/suggest", (route) =>
     route.fulfill({ json: envelope({ suggestion: null }) }),
   );
-  await page.goto("/chat?search_answer_profile_id=bv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1");
   await chooseChatModel(page, "モデル A");
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
   const listed = page.waitForResponse(

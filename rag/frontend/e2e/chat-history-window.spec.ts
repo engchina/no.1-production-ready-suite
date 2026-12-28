@@ -74,7 +74,7 @@ test.describe("会話の履歴の期間", { tag: "@responsive" }, () => {
 
   test("見出しの横に「最近 90 日」を出し、横にはみ出さない", async ({ page }, testInfo) => {
     await mockConversations(page, { historyDays: 90 });
-    await page.goto("/chat?search_answer_profile_id=bv-1");
+    await page.goto("/previous-chat?search_answer_profile_id=bv-1");
     const history = await openChatHistory(page);
     await expect(history.getByRole("button", { name: /^期間の中の会話/ })).toBeVisible();
     await expect(page.getByTestId("chat-history-caption")).toHaveText("最近 90 日");
@@ -84,7 +84,7 @@ test.describe("会話の履歴の期間", { tag: "@responsive" }, () => {
 
   test("期間の中に会話が無いときは期間を含めた文を出す", async ({ page }) => {
     await mockConversations(page, { historyDays: 30, empty: true });
-    await page.goto("/chat?search_answer_profile_id=bv-1");
+    await page.goto("/previous-chat?search_answer_profile_id=bv-1");
     const history = await openChatHistory(page);
     await expect(history.getByText("最近 30 日の会話はありません")).toBeVisible();
     await expect(page.getByTestId("chat-history-caption")).toHaveText("最近 30 日");
@@ -92,7 +92,7 @@ test.describe("会話の履歴の期間", { tag: "@responsive" }, () => {
 
   test("期間で絞らない（history_days が無い）ときは補足を出さない", async ({ page }) => {
     await mockConversations(page, { empty: true });
-    await page.goto("/chat?search_answer_profile_id=bv-1");
+    await page.goto("/previous-chat?search_answer_profile_id=bv-1");
     const history = await openChatHistory(page);
     await expect(history.getByText("まだ会話がありません。", { exact: false })).toBeVisible();
     await expect(page.getByTestId("chat-history-caption")).toHaveCount(0);

@@ -219,7 +219,7 @@ async function setup(
 }
 
 async function sendQuestion(page: Page, question = "売上の明細", badge = "安全検査済み・実行済み") {
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill(question);
   await composer.press("Enter");
@@ -245,7 +245,7 @@ test("送信のジョブが実行まで行い、結果の行を 1 回だけ受�
     releaseReceive = resolve;
   });
   // 空の状態の案内（#1176: SQL 生成の画面と同じく、送信で実行する）。
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await expect(
     page.getByText("同じ会話の中では、前の質問と SQL を踏まえて SQL を生成します", { exact: false }),
   ).toBeVisible();
@@ -566,7 +566,7 @@ test("安全検査で遮断した SQL（DML）は実行しない（SQL 生成の
   page,
 }) => {
   const state = await setup(page, { safe: false });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("売上を消して");
   await composer.press("Enter");
@@ -626,7 +626,7 @@ test("会話を開き直したときは前回の実行の要約と「もう一�
     },
   });
   state.received.add("chat-1");
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const history = page.getByRole("button", { name: "会話の履歴", exact: true });
   await history.click();
   await page.getByTestId("sql-chat-history").getByText("売上の明細", { exact: true }).click();

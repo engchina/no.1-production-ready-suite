@@ -257,7 +257,7 @@ test.describe("作業状態の保持", () => {
     route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
   );
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理ビュー");
     const history = await openChatHistory(page);
     await history.getByRole("list", { name: "会話の履歴" }).getByRole("button").filter({ hasText: "経費の相談" }).click();
@@ -271,7 +271,7 @@ test.describe("作業状態の保持", () => {
 
     await openFromSidebar(page, "RAG 検索");
     await expect(page).toHaveURL(/\/search$/);
-    await openFromSidebar(page, "チャット");
+    await page.goBack();
     await expectRestored();
 
     await page.reload();

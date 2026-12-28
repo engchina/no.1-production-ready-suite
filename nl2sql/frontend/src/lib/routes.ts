@@ -18,6 +18,8 @@ export const APP_ROUTES = {
   forbidden: "/forbidden",
   home: "/",
   chat: "/chat",
+  // 共通のチャットに替わる前の画面（#7352）。ナビには出さず、実行履歴・フィードバックの「会話を開く」だけが開く。段階 6（#7354）で消す。
+  previousChat: "/previous-chat",
   dbAdminChat: "/db-admin-chat",
   adminSql: "/admin-sql",
   tableManagement: "/table-management",
@@ -78,5 +80,6 @@ export const APP_ROUTES = {
  */
 export const FILL_HEIGHT_ROUTES: ReadonlySet<string> = new Set<string>([
   APP_ROUTES.chat,
+  APP_ROUTES.previousChat,
   APP_ROUTES.dbAdminChat,
 ]);

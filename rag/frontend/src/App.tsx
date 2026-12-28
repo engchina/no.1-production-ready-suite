@@ -20,6 +20,7 @@ import { SecurityPermissionsPage } from "@/components/security/SecurityPermissio
 import { SecurityRolesPage } from "@/components/security/SecurityRolesPage";
 import { SecurityUsersPage } from "@/components/security/SecurityUsersPage";
 import { AccountRoute, SecurityApiKeysPage } from "@/components/security/ApiKeysPages";
+import { ChatClient } from "@/components/chat/ChatClient";
 import { DocumentCategoriesClient } from "@/components/document-categories/DocumentCategoriesClient";
 import { DocumentDetailPage } from "@/components/documents/DocumentDetailPage";
 import { EvaluationClient } from "@/components/evaluation/EvaluationClient";
@@ -114,6 +115,7 @@ export function App() {
         <Route path={APP_ROUTES.documentCategories} element={<DocumentCategoriesClient />} />
         <Route path={`${APP_ROUTES.documents}/:id`} element={<DocumentDetailRoute />} />
         <Route path={APP_ROUTES.chat} element={<EmbeddedChatPage />} />
+        <Route path={APP_ROUTES.previousChat} element={<ChatClient />} />
         <Route path={APP_ROUTES.search} element={<SearchClient />} />
         <Route path={APP_ROUTES.wikiSearch} element={<WikiSearchClient />} />
         <Route path={APP_ROUTES.graphSearch} element={<GraphSearchClient />} />

@@ -164,7 +164,7 @@ for (const width of [1280, 375]) {
   }, testInfo) => {
     const state = await setup(page);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await expect(
       page.getByRole("heading", { name: "チャット", level: 1 }),
     ).toBeVisible();
@@ -275,7 +275,7 @@ for (const width of [1280, 375]) {
 test("生成中は停止でき、失敗時も送った質問を会話に残して再送信できる", async ({ page }) => {
   const state = await setup(page);
   state.pending = true;
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -351,7 +351,7 @@ test("送信の応答が上限までに届かないと、英語の signal timed 
       json: { error: "指定されたジョブが見つかりません。" },
     });
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("select * from employee");
   await composer.press("Enter");
@@ -436,7 +436,7 @@ test("送信の応答が届かなくても、作成済みのジョブを取り�
       state.turns.push(turn);
     return route.fulfill({ json: { data: turn } });
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("select * from employee");
   await composer.press("Enter");
@@ -460,7 +460,7 @@ test("サーバーに接続できないときは英語の Failed to fetch では
     return route.abort("failed");
   });
   await page.route("**/api/nl2sql/jobs/*", (route) => route.abort("failed"));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("select * from employee");
   await composer.press("Enter");
@@ -498,7 +498,7 @@ test("AI 活用の先頭のチャットは、生成だけの権限でも利用�
       },
     }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const sidebar = await openSidebarNav(page);
   await expect(
     sidebar.getByRole("link", { name: "チャット", exact: true }),
@@ -530,7 +530,7 @@ test("安全検査でブロックした SQL は未実行のまま表示する", 
     error_message: "許可された対象の範囲外です。",
     error_code: "SQL_BLOCKED",
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
   await page
     .getByTestId("sql-chat-history")
@@ -558,7 +558,7 @@ test("利用できるプロファイルがないと会話の欄を出さず送�
       json: { data: { items: [], total: 0, next_cursor: null } },
     }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   // RAG・Agent のチャットと同じく、上部のカードに空の状態だけを出す（#891）。
   await expect(
     page.getByText("利用できる業務プロファイルがありません", { exact: true }),
@@ -589,7 +589,7 @@ test("業務プロファイルの欄は RAG の検索・回答プロファイル
       json: { data: { items: [profile], total: 1, next_cursor: null } },
     });
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   // 読み込み中: ツールバーには欄の形の Skeleton、文言と経過時間は会話の欄の先頭に 1 か所（#891・#4649）。
   await expect(page.locator("[data-chat-toolbar]").getByTestId("sql-chat-profiles-skeleton")).toBeVisible();
   const loading = page.getByTestId("sql-chat-profiles-loading");
@@ -626,7 +626,7 @@ test("生成方法は入力欄の直上で選び、Select AI Agent も送れる"
   isMobile,
 }) => {
   const state = await setup(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const row = page.getByTestId("sql-chat-engine-row");
   const engine = page.getByRole("combobox", { name: "生成方法", exact: true });
   await expect(row).toContainText("生成方法");
@@ -706,7 +706,7 @@ test("業務プロファイルの方針が「前提を示して SQL を生成す
   await page.route("**/api/nl2sql/profiles/*/usage-context", (route) =>
     route.fulfill({ json: { data: { ...profile, clarification_policy: "assume" } } }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -729,7 +729,7 @@ test("生成方法の初期の選択は業務プロファイルの既定の生�
       json: { data: { ...profile, default_engine: "enterprise_ai_direct" } },
     }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const engine = page.getByRole("combobox", { name: "生成方法", exact: true });
   await expectSelectFieldValue(engine, "enterprise_ai_direct");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
@@ -782,7 +782,7 @@ test("送った質問はジョブの投入の応答を待たずに会話の欄�
 }, testInfo) => {
   await setup(page);
   const release = await gateJobSubmit(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const empty = page.getByText("質問を入力して会話を始めます");
   await expect(empty).toBeVisible();
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
@@ -845,7 +845,7 @@ test("続きの会話でも、送った質問は投入の応答を待たずに�
   page,
 }) => {
   await setup(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -922,7 +922,7 @@ test("応答が届かなかった送信のジョブが会話に入っていれ�
   page,
 }) => {
   const state = await setup(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -951,7 +951,7 @@ test("応答が届かなかった送信の再送信は同じ job ID で送り、
 }) => {
   const state = await setup(page);
   const control = await loseJobSubmitResponse(page, state);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -997,7 +997,7 @@ test("会話の履歴と会話の読み込み中は、文言と経過時間を�
     await opened;
     await route.fallback();
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
   const historyLoading = page.getByTestId("sql-chat-history-loading");
   await expect(historyLoading).toContainText("会話の履歴を読み込んでいます");
@@ -1061,7 +1061,7 @@ for (const width of [1280, 375]) {
     state.pending = true;
     // 段階は進む方へだけ表示する（#1358）ので、開始待ちから始まるジョブを投入する（backend の start_job と同じ）。
     state.queued = true;
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     // #1176: 段階が進む間、右上の経過時間（処理全体の通算）が減らないことを記録する。
     await startProgressTimerSampler(page, "sql-chat-progress");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
@@ -1224,7 +1224,7 @@ test("生成に失敗した段階は「処理の経過」を開いて失敗を�
 }, testInfo) => {
   const state = await setup(page);
   state.pending = true;
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("select * from employee");
   await composer.press("Enter");
@@ -1270,7 +1270,7 @@ test("上を読んでいる間に回答が届いても引き戻さず「最新�
 }) => {
   const state = await setup(page);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   const log = page.getByRole("log", { name: "会話" });
   const distanceFromBottom = () =>
@@ -1336,7 +1336,7 @@ for (const width of [1280, 375]) {
     page.on("request", (request) => {
       if (/\/api\/nl2sql\/jobs\/chat-1\/trace/.test(request.url())) traceReads += 1;
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill("カテゴリ別売上");
     await composer.press("Enter");
@@ -1468,7 +1468,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       create: "date_column",
       answers: ["date_column_basis_answered", "date_column_answered"],
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), colorScheme === "dark");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
@@ -1519,7 +1519,7 @@ test("チャットで確認の質問・回答・まとめ・骨組みを経て S
 }, testInfo) => {
   const width = page.viewportSize()?.width ?? 0;
   const state = await setup(page, { create: "needs_answer", answers: ["ready"] });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1598,7 +1598,7 @@ test("チャットで確認の質問・回答・まとめ・骨組みを経て S
 
 test("確認の質問は複数選択・自由入力で答えられ、答えるたびに次の質問へ進む (#1442)", async ({ page }) => {
   const state = await setup(page, { create: "multi_select", answers: ["needs_answer", "ready"] });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("状態ごとの今年度の受注金額");
   await composer.press("Enter");
@@ -1624,7 +1624,7 @@ test("確認の質問は複数選択・自由入力で答えられ、答える�
 
 test("候補の無い確認事項は、自由入力だけの言い方で聞く (#3366)", async ({ page }, testInfo) => {
   const state = await setup(page, { create: "free_text_question", answers: ["ready"] });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1647,7 +1647,7 @@ test("候補の無い確認事項は、自由入力だけの言い方で聞く (
 
 test("確認を終えると、質問を取り消さずに確認せずに SQL を生成する (#2303)", async ({ page }) => {
   const state = await setup(page, { create: "needs_answer" });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1673,7 +1673,7 @@ test("確認を終えると、質問を取り消さずに確認せずに SQL を
 
 test("要件の下書きの最中も、経過の行の「確認せずに SQL を生成」で待たずに SQL を生成する (#2303)", async ({ page }) => {
   const state = await setup(page, { create: "needs_answer", createDelayMs: 2_000 });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1697,7 +1697,7 @@ test("「この内容で回答」を押すと、フォームと警告を消し�
 }, testInfo) => {
   const width = page.viewportSize()?.width ?? 0;
   await setup(page, { create: "minimum", answers: ["ready"], answerDelayMs: 3_000 });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("受注の一覧");
   await composer.press("Enter");
@@ -1743,7 +1743,7 @@ test("回答の後の再検査の経過時間は回答を送った時から数�
     answers: ["ready"],
     answerDelayMs: 5_000,
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1777,7 +1777,7 @@ test("回答の後の再検査の経過時間は回答を送った時から数�
 
 test("要件の検査の最中は送信のボタンが「停止」になり、押すと確認を中止する (#1442)", async ({ page }) => {
   const state = await setup(page, { create: "needs_answer", createDelayMs: 2_000 });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -1848,7 +1848,7 @@ for (const width of [1280, 375]) {
       createFailure: { status: 422, error: GUARDRAIL_MESSAGE, body: guardrailBlockedBody },
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(BLOCKED_QUESTION);
     await composer.press("Enter");
@@ -1868,7 +1868,7 @@ for (const width of [1280, 375]) {
       return route.fulfill({ status: 422, json: guardrailBlockedBody });
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(BLOCKED_QUESTION);
     await composer.press("Enter");
@@ -1891,7 +1891,7 @@ test("要件の検査ができなかったときは、もう一度確認する�
   const state = await setup(page, {
     createFailure: { status: 503, error: "回答前の確認の LLM の呼び出しに失敗しました。(REQUIREMENT_AI_FAILED)" },
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -1942,7 +1942,7 @@ test("要件の検査の失敗は、理由と「詳細」（種類・HTTP ステ
       },
     },
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("最近入社した社員");
   await composer.press("Enter");
@@ -1967,7 +1967,7 @@ test("要件の検査の失敗は、理由と「詳細」（種類・HTTP ステ
 test("質問が SQL の文でも同じに要件を確かめ、確認の質問が無くても確認のカードで確かめてから SQL を作る。送った質問は書き換えない (#1727 / #1761)", async ({ page }) => {
   // 既定の mock は「確認の質問が無い」（質問 0 件）。SQL の文かどうかで確認を飛ばさない。
   const state = await setup(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("select * from employee");
   await composer.press("Enter");
@@ -1994,7 +1994,7 @@ test("OCI Enterprise AI が無い環境では、要件の検査を使わずに�
       error: "OCI Enterprise AI が設定されていないため、回答前の確認を使えません。(REQUIREMENT_AI_NOT_CONFIGURED)",
     },
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("カテゴリ別売上");
   await composer.press("Enter");
@@ -2009,7 +2009,7 @@ test("OCI Enterprise AI が無い環境では、要件の検査を使わずに�
 test.describe("チャットの回答前の確認の確認のカード (#1761)", { tag: "@responsive" }, () => {
   test("質問 0 件でも確認のカードを出し、押すまで SQL を作らない", async ({ page }, testInfo) => {
     const state = await setup(page, { create: "target_choice" });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2044,7 +2044,7 @@ test.describe("チャットの回答前の確認の確認のカード (#1761)", 
 
   test("「確認せずに SQL を生成」は確かめた要件を使わず、質問を取り消さずに SQL を作る (#2303)", async ({ page }) => {
     const state = await setup(page, { create: "target_choice" });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2062,7 +2062,7 @@ test.describe("チャットの回答前の確認の確認のカード (#1761)", 
 
   test("対象の表を選び直すと再検査に回し、直した要件を確かめてから SQL を作る", async ({ page }) => {
     const state = await setup(page, { create: "target_choice", answers: ["target_chosen"] });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2086,7 +2086,7 @@ test.describe("チャットの回答前の確認の確認のカード (#1761)", 
 
   test("「その他（自由入力）」で AI の解釈を直せる", async ({ page }, testInfo) => {
     const state = await setup(page, { create: "target_choice", answers: ["other_corrected"] });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2120,7 +2120,7 @@ test.describe("チャットの回答前の確認の確認のカード (#1761)", 
   // #1772: SQL 生成の画面と同じ部品・同じ文言で、自由入力の間だけ生成のボタンが押せない理由を出す。
   test("自由入力の間だけ「この内容で回答」を促す説明を出し、生成のボタンの説明につなぐ (#1772)", async ({ page }, testInfo) => {
     const state = await setup(page, { create: "target_choice" });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2179,7 +2179,7 @@ test.describe("チャットの回答前の確認の確認のカード (#1761)", 
   // #1776: SQL 生成の画面と同じ部品・同じ文言で、別の表を選んだだけ（未送信）の間も押せない理由を出す。
   test("表を選び直した間だけ「この内容で回答」を促す説明を出し、元の表に戻すと消える (#1776)", async ({ page }, testInfo) => {
     const state = await setup(page, { create: "target_choice" });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill(TARGET_QUESTION);
     await composer.press("Enter");
@@ -2250,7 +2250,7 @@ async function expectChatNoOverflow(page: Page) {
 
 test("確認の途中で再読込しても、同じ確認を続けられる (#1442)", async ({ page }) => {
   const state = await setup(page, { create: "needs_answer", answers: ["ready"] });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("今年度の地域ごとの受注金額");
   await composer.press("Enter");
@@ -2288,7 +2288,7 @@ test("Select AI Credential が無いと Select AI の送信を止めて入力欄
       }),
     }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   const send = page.getByTestId("sql-chat-send");
   const precondition = page.getByTestId("sql-chat-credential-precondition");
@@ -2346,10 +2346,10 @@ test("実行の詳細の「会話を開く」の URL で、その会話をチャ
       safety: { is_safe: true },
     },
   });
-  await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+  await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
   // URL の会話を選んで開き、URL からは会話の指定を外す（作業状態に残る）。
   await expect(page.getByTestId("sql-chat-turn").first()).toContainText("カテゴリ別売上");
-  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page).toHaveURL(/\/previous-chat$/);
   await page.reload();
   await expect(page.getByTestId("sql-chat-turn").first()).toContainText("カテゴリ別売上");
 });
@@ -2359,7 +2359,7 @@ for (const width of [1280, 375]) {
     const state = await setup(page);
     state.notice = "この回答は AI が生成したものです。\n業務に使う前に SQL と結果で確かめてください。";
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const composer = page.getByRole("textbox", { name: "質問", exact: true });
     await composer.fill("カテゴリ別売上");
     await composer.press("Enter");
@@ -2381,7 +2381,7 @@ for (const width of [1280, 375]) {
 test("安全確認を省略した SQL を安全検査済みと表示しない", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const state = await setup(page);
   state.safetyChecked = false;
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の値を集計してください");
   await page.getByTestId("sql-chat-send").click();
   await confirmChatRequirement(page);
@@ -2402,7 +2402,7 @@ test("処理の経過は span の木で、段の中のモデルの呼び出し�
       format_results: "done",
     } }),
     result: { generated_sql: "SELECT 1 FROM DUAL", original_question: "合成データの件数", explanation: "合成の応答です。", safety: { is_safe: true, safety_checked: true, referenced_tables: [], referenced_columns: [] } } });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
   await page.getByTestId("sql-chat-history").getByText("合成データの件数", { exact: true }).click();
   if ((page.viewportSize()?.width ?? 0) >= 1024) await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
@@ -2445,7 +2445,7 @@ test("終わったジョブの span が読んだ後に書かれても、読み�
       { schema_version: 1, seq: 1, target_id: "chat-1", attempt: 0, emitted_at: now, type: "terminal", status: "done" },
     ], dropped_spans: 0 } } });
   });
-  await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+  await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
   // 読み直しを終えるまで古い形式の案内を出さない。
   await expect.poll(() => reads).toBeGreaterThan(0);
   await expect(page.getByTestId("sql-chat-progress-legacy")).toHaveCount(0);
@@ -2463,7 +2463,7 @@ test("書けなかった span がある記録は、処理の経過の中に一�
     jobProgressEvents("chat-1", { at: now, terminal: "done", steps: { queue: "done", prepare_context: "done", generate_sql: "done" } }),
     { droppedSpans: 2, pinned: true },
   );
-  await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+  await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
   const progress = page.getByTestId("sql-chat-progress");
   await expect(progress).toHaveAttribute("data-chat-progress-state", "done");
   await page.getByTestId("sql-chat-progress-summary").click();
@@ -2477,7 +2477,7 @@ test("チャットと履歴の工程の内容・階層・状態・時間が一�
     result: {generated_sql: "SELECT 1 AS VALUE FROM DUAL", original_question: "合成の質問", explanation: "合成の回答", safety: {is_safe: true, safety_checked: false}}};
   state.turns.push(turn);
   const events = turnProgressEvents(turn);
-  await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+  await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
   await page.getByTestId("sql-chat-progress-summary").click();
   const live = await timelineSnapshot(page.getByTestId("sql-chat-progress"));
   const liveTypography = await timelineTypography(page.getByTestId("sql-chat-progress"));
@@ -2520,7 +2520,7 @@ test("読取打切りと書込欠落がある場合は、チャットと履歴�
   state.turns.push(turn);
   const events = turnProgressEvents(turn);
   recordMockTrace(targetId, events, { droppedSpans: 2, readTruncated: true, pinned: true });
-  await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+  await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
   await page.getByTestId("sql-chat-progress-summary").click();
   await expect(page.getByTestId("sql-chat-progress-partial-read-truncated")).toContainText("取得件数の上限に達したため");
   await expect(page.getByTestId("sql-chat-progress-partial-write-dropped")).toHaveText("一部の処理だけを記録しています。");
@@ -2570,7 +2570,7 @@ async function setupChatModel(page: Page) {
   });
   return {
     open: async () => {
-      await page.goto("/chat?profile_id=sales&conversation_id=chat-1");
+      await page.goto("/previous-chat?profile_id=sales&conversation_id=chat-1");
       await chooseSelectFieldOption(
         page.getByRole("combobox", { name: "生成方法", exact: true }),
         "enterprise_ai_direct",
@@ -2615,7 +2615,7 @@ test("前に選んだモデルが使えなくなったら、選び直すまで�
 test("選んだモデルが使えなくなって送信に失敗したら、選び直して再送信できる", async ({ page }) => {
   const state = await setup(page);
   await mockChatModels(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
   await chooseChatModel(page, "モデル B");
   state.failSend = true;
@@ -2634,7 +2634,7 @@ test("選んだモデルが使えなくなって送信に失敗したら、選�
 test("回答前の確認の間に再読込しても、選んだモデルで送り、再送信でも変えない", async ({ page }) => {
   const state = await setup(page);
   await mockChatModels(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
   await chooseChatModel(page, "モデル B");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
@@ -2656,7 +2656,7 @@ test("回答前の確認の間に再読込しても、選んだモデルで送�
 test("質問を送る前にやめて新しい会話を始めたら、選んだモデルを残さない", async ({ page }) => {
   await setup(page);
   await mockChatModels(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "生成方法", exact: true }), "enterprise_ai_direct");
   await chooseChatModel(page, "モデル B");
   await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");

@@ -138,7 +138,7 @@ async function setup(
     calls.reads.push(id ?? null);
     return route.fulfill({ json: detail(id) });
   });
-  return { server, calls, excluded, conversation, other, open: () => page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1") };
+  return { server, calls, excluded, conversation, other, open: () => page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1") };
 }
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
@@ -289,7 +289,7 @@ test("他の利用者の会話は編集できず、切り替えても会話の�
 test("実行の詳細やフィードバックから、その質問の分岐を開く。再読込では最後に使った分岐に戻る", async ({ page }) => {
   const { server, calls } = await setup(page);
   server.add("やり直した質問", "root");
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
   await expect(turns(page)).toHaveCount(3);
   await expect(page.locator("#message-q-2-answer")).toBeInViewport();
   expect(calls.selects).toEqual([]);
@@ -318,7 +318,7 @@ test("往復の数が同じ分岐へのリンクでも、その回答を出す",
     await page.waitForTimeout(800);
     await route.fallback();
   });
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-1-answer");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-1-answer");
   await expect(turns(page).first()).toContainText("1 つ目の質問");
   await expect(page.locator("#message-q-1-answer")).toBeInViewport();
   await send(page, "続きの質問");
@@ -441,7 +441,7 @@ test("編集中にリンクで別の会話を開くと、書きかけの質問�
   await composer(page).fill("書きかけの質問");
   await edit(page, 0).click();
   await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理");
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
   await expect(turns(page)).toContainText("別の会話の質問");
   await expect(composer(page)).toHaveValue("書きかけの質問");
   await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");
@@ -469,7 +469,7 @@ test("編集中に検索・回答プロファイルを変えると、書きか�
 test("リンクで開いた分岐は、履歴から開き直すと最後に使った分岐に戻る", { tag: "@responsive" }, async ({ page }) => {
   const { server } = await setup(page);
   server.add("やり直した質問", "root");
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-q-2-answer");
   await expect(turns(page)).toHaveCount(3);
   await (await openChatHistory(page)).getByRole("button", { name: /^別の会話/ }).click();
   await expect(turns(page)).toContainText("別の会話の質問");
@@ -491,7 +491,7 @@ test("「個人用の資料も検索」は、編集すると元の質問のも�
   await toggle.click();
   await edit(page, 1).click();
   await expect(toggle).toBeChecked();
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-2");
   await expect(turns(page)).toContainText("別の会話の質問");
   await expect(toggle).not.toBeChecked();
   await toggle.click();
@@ -738,7 +738,7 @@ test("共有された会話は閲覧だけで、取り消された後は中身�
   await expectNoPageOverflow(page);
 
   sharing.revoked = true;
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await expect(page.getByTestId("shared-chat-error")).toContainText("会話が見つかりません。");
   await expect(shown).toHaveCount(0);
   // 自分の会話へ戻ると、続きを質問できる。

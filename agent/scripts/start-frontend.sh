@@ -16,6 +16,9 @@ PORT="${PORT:-3002}"
 # Vite は BACKEND_URL を明示したときだけ /api を proxy する（未指定なら 404 の hermetic モード）。
 # このスクリプトはローカル backend と組み合わせる起動経路なので、接続先を明示して渡す。
 export BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:8020}"
+# チャット（Agent の画面。#7352）など、ほかの製品の API も同じ画面から呼ぶ。起動していなければ、その機能だけが使えない。
+export RAG_BACKEND_URL="${RAG_BACKEND_URL:-http://127.0.0.1:8000}"
+export NL2SQL_BACKEND_URL="${NL2SQL_BACKEND_URL:-http://127.0.0.1:8010}"
 
 # OS の CA（企業 CA を含む）も信頼する。明示された追加 CA は保持し、TLS 検証は無効化しない。
 # CA bundle の場所は Debian / Ubuntu と RHEL / Oracle Linux で違うため、読める最初のものを使う。

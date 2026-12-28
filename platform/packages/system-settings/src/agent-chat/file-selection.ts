@@ -1,7 +1,7 @@
-import type { FileScopeDocument } from "@production-ready/ui";
+import { isChatQuestionEdit, type FileScopeDocument } from "@production-ready/ui";
 
 import type { RunFileScopeBody, RunState } from "./api";
-import { removeWorkspaceValue, useWorkspaceState, writeWorkspaceValue } from "./workspace-state";
+import { readWorkspaceValue, removeWorkspaceValue, useWorkspaceState, writeWorkspaceValue } from "./workspace-state";
 
 /**
  * チャットの「選んだファイル」（D-7188・#7352）。RAG の Wiki 検索・Graph 検索と同じ 1 つの選択で、送った後も残る。
@@ -60,7 +60,12 @@ export function runSelection(run: RunState): FileSelection {
 
 /** 新しい会話で質問を始める用意（Wiki 検索・Graph 検索の「チャットで質問する」）。選んだファイルはそのまま使う。 */
 export function prepareNewChat({ agentId, question }: { agentId: string; question?: string }): void {
+  // 過去の質問を編集していたら、編集していた質問ではなく、書きかけの質問と個人用の資料の扱いに戻す（#7236）。
+  const edit = readWorkspaceValue("chat", "questionEdit", null, isChatQuestionEdit);
+  const draft = question || edit?.previousDraft;
+  const personal = (edit?.previousExtras as { includePersonal?: boolean } | undefined)?.includePersonal;
+  if (draft !== undefined) writeWorkspaceValue("chat", "draft", draft, "");
+  if (personal !== undefined) writeWorkspaceValue("chat", "includePersonalDocuments", personal, true);
   writeWorkspaceValue("chat", "agentId", agentId, "");
-  if (question) writeWorkspaceValue("chat", "draft", question, "");
   for (const field of ["threadId", "sharedChat", "modelChoice", "questionEdit"] as const) removeWorkspaceValue("chat", field);
 }

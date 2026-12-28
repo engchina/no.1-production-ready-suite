@@ -161,7 +161,7 @@ interface Screen {
 
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
-  { path: "/chat" },
+  { path: "/previous-chat" },
   { path: "/query" },
   { path: "/direct-sql" },
   { path: "/sql-to-question" },
@@ -379,7 +379,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         type: "layout-paths",
         description: JSON.stringify([...SCREENS, ...NON_NAV_SCREENS].map(({ path }) => path)),
       });
-      await page.goto("/chat");
+      await page.goto("/previous-chat");
       const sidebar = await openSidebarNav(page);
       const collapsed = sidebar.locator('button[aria-controls^="nav-section-"][aria-expanded="false"]');
       while ((await collapsed.count()) > 0) await collapsed.first().click();

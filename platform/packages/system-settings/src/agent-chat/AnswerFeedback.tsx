@@ -115,18 +115,18 @@ export function UndeliveredFeedback({ run, onSaved }: { run: RunState; onSaved: 
   if (!feedback?.undelivered?.length) return null;
   return (
     <div data-testid={`chat-feedback-undelivered-${run.id}`}>
-    <Banner
-      severity="warning"
-      action={
-        <Button size="sm" variant="secondary" icon={RotateCcw} loading={resend.isPending} onClick={() => resend.mutate(feedback)}>
-          {t("chat.feedback.redeliver")}
-        </Button>
-      }
-    >
-      {resend.error
-        ? apiErrorMessage(resend.error, t("chat.feedback.saveFailed"))
-        : t("chat.feedback.undelivered", { products: feedback.undelivered.map((item) => PRODUCT_NAMES[item]).join("・") })}
-    </Banner>
+      <Banner
+        severity="warning"
+        action={
+          <Button size="sm" variant="secondary" icon={RotateCcw} loading={resend.isPending} onClick={() => resend.mutate(feedback)}>
+            {t("chat.feedback.redeliver")}
+          </Button>
+        }
+      >
+        {resend.error
+          ? apiErrorMessage(resend.error, t("chat.feedback.saveFailed"))
+          : t("chat.feedback.undelivered", { products: feedback.undelivered.map((item) => PRODUCT_NAMES[item]).join("・") })}
+      </Banner>
     </div>
   );
 }

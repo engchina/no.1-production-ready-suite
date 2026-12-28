@@ -169,7 +169,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
   test("添付して送ると、質問の下に添付を、根拠に添付の箇所を出す", async ({ page }, testInfo) => {
     const streamBodies = await mockChatWithAttachments(page, { enabled: true });
     const sent = await mockSentChatAttachments(page, [attachmentRef], LIMITS);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await expect(page.getByTestId("chat-attachments-add")).toHaveText("ファイルを添付");
 
@@ -206,7 +206,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
       if (attempts > 1) return route.fallback();
       await route.fulfill({ status: 503, json: { data: null, error_messages: ["混み合っています。"], warning_messages: [] } });
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
@@ -229,7 +229,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
       if (route.request().method() !== "POST") return route.fallback();
       waiting = true;
     });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
@@ -249,7 +249,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
         json: envelope({ suggestions: [{ id: "faq-1", question: "合成の Q&A", answer: "合成の答え", score: 0.9 }] }),
       })
     );
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await page.getByTestId("chat-attachments-input").setInputFiles(csv);
     await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
@@ -267,7 +267,7 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
 
   test("運用設定で無効なら添付の操作を出さない", async ({ page }) => {
     await mockChatWithAttachments(page, { enabled: false });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理アシスタント");
     await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
     await expect(page.getByTestId("chat-attachments-add")).toHaveCount(0);

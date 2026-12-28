@@ -1,0 +1,129 @@
+import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
+import { apiEnvelope, expectNoPageOverflow, mockAuthUser, mockDatabaseReady } from "./_helpers";
+import { expect, test, type Page } from "./fixtures/test";
+
+// #7352: RAG の「チャット」で、Agent のチャットと同じ画面を開く（D-7348）。
+
+const FILES = { profileId: "p-A", files: [{ id: "doc-1", name: "合成の手引き.md" }, { id: "doc-2", name: "合成の規程.md" }] };
+
+async function open(page: Page, options: Parameters<typeof mockAgentChat>[1] = {}, searchable = 0) {
+  await mockDatabaseReady(page);
+  await mockAuthUser(page, { permissions: ["menu.chat", "menu.personal_documents"], is_system_admin: false });
+  await page.route("**/api/personal-documents/usage", (route) =>
+    route.fulfill({ json: apiEnvelope({ files: searchable, total_bytes: 1, searchable_files: searchable, max_files: 200, max_bytes: 10 }) })
+  );
+  return mockAgentChat(page, options);
+}
+
+/** Wiki 検索・Graph 検索で選んだファイル（同じ作業状態）。 */
+async function selectFiles(page: Page) {
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    sessionStorage.setItem("production-ready-agent.workspace.v1:owner", "11111111-1111-1111-1111-111111111111");
+    sessionStorage.setItem(
+      "production-ready-agent.workspace.v1:chat.fileSelection",
+      JSON.stringify({ value, expiresAt: Date.now() + 3_600_000 })
+    );
+  }, FILES);
+}
+
+async function send(page: Page, question: string) {
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill(question);
+  await page.getByTestId("chat-send").click();
+  await expect(page.getByTestId("chat-conversation").getByText(question)).toBeVisible();
+}
+
+for (const width of [1280, 375]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`選んだファイルの中だけの質問を、個人用の資料なしで続けて送れる（${width}px・${theme}）`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 812 });
+      await page.addInitScript((value) => {
+        window.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
+      }, theme);
+      await selectFiles(page);
+      const chat = await open(page, {}, 3);
+      await page.goto("/chat");
+      const selected = page.getByTestId("chat-selected-files");
+      await expect(selected.getByRole("listitem")).toHaveText(["合成の手引き.md", "合成の規程.md"]);
+      await expect(selected.getByTestId("selected-sources-count")).toHaveText("2 件");
+      await page.getByTestId("chat-personal-documents-switch").click();
+      await send(page, "合成の質問 1");
+      await expect(page.getByTestId("chat-file-scope")).toHaveText("選んだファイル 2 件の中だけを検索");
+      await expectNoPageOverflow(page);
+      await page.screenshot({ path: testInfo.outputPath(`agent-chat-${width}-${theme}.png`), fullPage: true });
+      // 送った後も選択が残り、1 件外すと次の質問は残りの 1 件だけを探す（D-7188）。
+      await selected.getByRole("button", { name: "合成の規程.mdを外す" }).click();
+      await send(page, "合成の質問 2");
+      expect(chat.sent.map((body) => [body.file_scope, body.include_personal_documents])).toEqual([
+        [{ method: "only", selected: [{ document_id: "doc-1", file_name: "合成の手引き.md" }, { document_id: "doc-2", file_name: "合成の規程.md" }], search_answer_profile_id: "p-A" }, false],
+        [{ method: "only", selected: [{ document_id: "doc-1", file_name: "合成の手引き.md" }], search_answer_profile_id: "p-A" }, false],
+      ]);
+      await selected.getByRole("button", { name: "すべて外す" }).click();
+      await expect(selected).toHaveCount(0);
+      await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeFocused();
+    });
+  }
+}
+
+test("個人用の資料が無ければ切り替えを出さず、何も選ばなければ範囲を付けない", async ({ page }) => {
+  const chat = await open(page);
+  await page.goto("/chat");
+  await expect(page.locator("#chat-agent")).toContainText("既定の業務 Agent");
+  await expect(page.getByTestId("chat-personal-documents-switch")).toHaveCount(0);
+  await send(page, "合成の質問");
+  expect(chat.sent).toEqual([{ goal: "合成の質問", agent_id: "default" }]);
+});
+
+test("過去の質問を編集すると、その質問の検索の範囲に戻り、やめると今の範囲に戻る（#7236）", async ({ page }) => {
+  await selectFiles(page);
+  await open(page, {}, 1);
+  await page.goto("/chat");
+  await send(page, "範囲つきの質問");
+  const selected = page.getByTestId("chat-selected-files");
+  await selected.getByRole("button", { name: "すべて外す" }).click();
+  await page.getByTestId("chat-conversation").getByText("範囲つきの質問").hover();
+  await page.getByRole("button", { name: "編集してやり直す" }).first().click();
+  await expect(selected.getByRole("listitem")).toHaveText(["合成の手引き.md", "合成の規程.md"]);
+  await page.getByRole("button", { name: "編集をやめる" }).click();
+  await expect(selected).toHaveCount(0);
+});
+
+test("最後に使った業務 Agent から始まる", async ({ page }) => {
+  await open(page, { runs: [{ id: "run-1", goal: "前の質問", agent_id: "rag-chat", status: "completed" }] });
+  await page.goto("/chat");
+  await expect(page.locator("#chat-agent")).toContainText("資料への質問");
+});
+
+test("Agent に届かないときは理由と再試行を出し、復旧すると開く", async ({ page }) => {
+  const chat = await open(page, { down: true });
+  await page.goto("/chat");
+  const error = page.getByTestId("chat-viewer-error");
+  await expect(error).toBeVisible({ timeout: 30_000 });
+  chat.down = false;
+  await error.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeVisible();
+});
+
+test("Agent のチャットの権限が無ければ、付与の依頼を案内する", async ({ page }) => {
+  await open(page, { permissions: [] });
+  await page.goto("/chat");
+  await expect(page.getByText("チャットを使えません")).toBeVisible();
+});
+
+test("修正した回答を付けた評価が RAG へ届かなければ知らせ、同じ評価をもう一度送れる", async ({ page }) => {
+  const chat = await open(page, { undelivered: ["rag"] });
+  await page.goto("/chat");
+  await send(page, "合成の質問");
+  await page.getByRole("button", { name: "解決しなかった" }).click();
+  await page.getByRole("button", { name: "情報が足りない" }).click();
+  await page.getByLabel("修正した回答").fill("合成の正しい回答");
+  await page.getByRole("button", { name: "フィードバックを保存" }).click();
+  const notice = page.getByTestId("chat-feedback-undelivered-run-1");
+  await expect(notice).toContainText("RAG の「フィードバック」に送れませんでした");
+  chat.undelivered = [];
+  await notice.getByRole("button", { name: "もう一度送る" }).click();
+  await expect(notice).toHaveCount(0);
+  const rating = { rating: "not_helpful", reason: "incomplete", comment: "", corrected_answer: "合成の正しい回答" };
+  expect(chat.rated).toEqual([rating, rating]);
+});

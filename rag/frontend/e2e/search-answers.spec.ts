@@ -273,7 +273,7 @@ test("チャットは参照 KB が 0 件の検索・回答プロファイルで�
     route.fulfill(envelope({ items: [], total: 0, limit: 1, offset: 0, has_next: false }))
   );
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "準備中ビュー");
   const banner = page.getByRole("status").filter({ hasText: "このプロファイルにナレッジベースを追加してください。" });
   await expect(banner).toBeVisible();
@@ -322,7 +322,7 @@ test("チャットは会話の回答の trace_id で保存済みの回答を引�
     );
   });
 
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   const conversations = await openChatHistory(page);
   await conversations.getByRole("list", { name: "会話の履歴" }).getByRole("button").first().click();
@@ -400,7 +400,7 @@ for (const viewport of [
 
     await page.goto("/search");
     const search = await measure("検索・回答プロファイルを選択");
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     const chat = await measure("未選択");
     // 未選択の「必須」は値の直後に共有の間隔で置き、矢印だけを右端に残す（値と矢印の中ほどに浮かせない。#5384）。
     const badgeLayout = await page.getByRole("button", { name: /検索・回答プロファイル/ }).evaluate((button) => {
@@ -438,7 +438,7 @@ for (const viewport of [
     await mockAnswerHistory(page, 0);
     await mockChat(page, "bv-1");
     const results = [];
-    for (const [path, size] of [["/search", "md"], ["/chat", "sm"]] as const) {
+    for (const [path, size] of [["/search", "md"], ["/previous-chat", "sm"]] as const) {
       await page.goto(path);
       const trigger = page.getByRole("button", { name: /検索・回答プロファイル/ });
       await expect(trigger).toBeVisible();
@@ -466,7 +466,7 @@ for (const viewport of [
     }
     expect(results).toEqual([
       { path: "/search", clipped: false, lines: 1, tooTall: false, axe: [] },
-      { path: "/chat", clipped: false, lines: 1, tooTall: false, axe: [] },
+      { path: "/previous-chat", clipped: false, lines: 1, tooTall: false, axe: [] },
     ]);
     await expectNoPageOverflow(page);
   });
@@ -505,7 +505,7 @@ test("検索とチャットの入力欄に回答するモデルを表示せず�
 
   await mockChat(page, "bv-1");
   await page.route("**/api/chat/models", (route) => route.fulfill(envelope(ANSWER_MODELS)));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   await expect(page.getByTestId("chat-answer-model")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "回答するモデルの説明" })).toHaveCount(0);
@@ -522,7 +522,7 @@ test("テキストと画像の既定が同じ場合もモデル選択行を表�
   const bodies: Record<string, unknown>[] = [];
   await mockChat(page, "bv-1");
   await page.route("**/api/chat/models", (route) => route.fulfill(envelope(shared)));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   await expect(page.getByTestId("chat-answer-model")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "回答するモデルの説明" })).toHaveCount(0);
@@ -644,7 +644,7 @@ test("モデル設定で既定を変更してもチャットのモデル選択�
   await mockChat(page, "bv-1");
   // mockChat の空の候補より後に登録し、モデル設定から作る候補を返す（後に登録した route が先に当たる）。
   const server = await mockModelSettingsWithAnswerModels(page);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   const modelRow = page.getByTestId("chat-answer-model");
   await expect(modelRow).toHaveCount(0);
@@ -657,7 +657,7 @@ test("モデル設定で既定を変更してもチャットのモデル選択�
   await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
   expect(server.defaults).toEqual({ text: "claude-opus-5", vision: "claude-opus-5" });
 
-  await navigateInApp(page, "/chat");
+  await navigateInApp(page, "/previous-chat");
   await expect(page.locator("#chat-composer")).toBeVisible();
   await expect(modelRow).toHaveCount(0);
 

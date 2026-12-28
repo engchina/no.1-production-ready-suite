@@ -116,7 +116,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   }, testInfo) => {
     await setup(page);
     await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, /経理アシスタント/);
     await expect(page.getByText(EMPTY_TEXT, { exact: true })).toBeVisible();
     const composer = page.getByRole("textbox", { name: COMPOSER, exact: true });
@@ -186,7 +186,7 @@ test("検索・回答プロファイルの一覧を読めなかったときは�
         })
       : route.fulfill(profilesPage)
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   // 取得は既定の再試行（3 回・backoff）の後に失敗になる。
   await expect(page.getByText("データベースに接続できません。")).toBeVisible({ timeout: RETRY_TIMEOUT });
   await expect(page.getByText(/公開済みの検索・回答プロファイルがありません/)).toHaveCount(0);
@@ -210,7 +210,7 @@ test("検索・回答プロファイルが 0 件のときは、会話の欄を�
   await page.route("**/api/search-answer-profiles**", (route) =>
     route.fulfill({ json: envelope({ items: [], total: 0, limit: 50, offset: 0, has_next: false }) })
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const empty = page.getByText(/公開済みの検索・回答プロファイルがありません/);
   await expect(empty).toBeVisible();
   await expect(page.getByRole("button", { name: "検索・回答プロファイルを作成", exact: true })).toBeVisible();
@@ -223,7 +223,7 @@ test("検索・回答プロファイルが 0 件のときは、会話の欄を�
 test("開いている会話の内容を読めなかったときは、失敗を出して送信しない", async ({ page }) => {
   await setup(page, { conversationFails: true });
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   // 3 製品で同じ領域の失敗の表示（原因・「再試行」・閉じた「詳細」。messaging.md §11.7。#5937）。
   const error = page.getByTestId("chat-conversation-error");
   await expect(error).toContainText("会話を取得できません。", { timeout: RETRY_TIMEOUT });
@@ -249,7 +249,7 @@ test("開いている会話の内容の読み込み中も入力欄に書け、�
   await setup(page);
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));
   const release = await holdConversation(page);
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   await expect(page.getByTestId("chat-messages-loading")).toContainText("会話の内容を読み込んでいます");
   await expect(page.getByText(EMPTY_TEXT, { exact: true })).toHaveCount(0);
   expect(await findLoadingStandardViolations(page, { expectCount: 1, skeleton: true })).toEqual([]);
@@ -274,7 +274,7 @@ test("開いている会話の内容の読み込み中も入力欄に書け、�
 test("「新しい会話」で空の会話を開いた直後から入力でき、内容の取得を待たずに送れる", async ({ page }) => {
   await setup(page);
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, /経理アシスタント/);
   // 履歴に空の会話（conv-1）があるので「新しい会話」はそれを開く。その内容の取得を止める。
   const release = await holdConversation(page);
@@ -294,7 +294,7 @@ test("「新しい会話」で空の会話を開いた直後から入力でき�
 test("「新しい会話」で会話を作った直後から入力でき、内容の取得を待たずに送れる", async ({ page }) => {
   await setup(page, { noConversations: true });
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill(profilesPage));
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, /経理アシスタント/);
   const release = await holdConversation(page);
   const createdResponse = page.waitForResponse(
@@ -331,7 +331,7 @@ test("51件目以降の検索・回答プロファイルを選び、再読込後
       items: offset === 0 ? first : [target], total: 51, limit: 50, offset, has_next: offset === 0,
     }) });
   });
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, target.name);
   const selected = page.locator("#chat-search-answer-profile");
   await expect(selected).toHaveText(target.name);
@@ -351,7 +351,7 @@ test("プロファイルの後続ページに失敗したら、不完全な候�
       data: null, error_messages: ["後続の候補を取得できませんでした。"], warning_messages: [],
     } });
   });
-  await page.goto("/chat?search_answer_profile_id=bv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1");
   await expect(page.getByText("後続の候補を取得できませんでした。", { exact: true })).toBeVisible({ timeout: RETRY_TIMEOUT });
   await expect(page.getByRole("button", { name: "送信", exact: true })).toHaveCount(0);
 });

@@ -384,7 +384,7 @@ interface Screen {
 
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
-  { path: "/chat?search_answer_profile_id=bv-1" },
+  { path: "/previous-chat?search_answer_profile_id=bv-1" },
   { path: "/search" },
   { path: "/wiki-search" },
   { path: "/graph-search" },
@@ -627,7 +627,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         type: "layout-paths",
         description: JSON.stringify([...SCREENS, ...NON_NAV_SCREENS].map(({ path }) => path)),
       });
-      await page.goto("/chat?search_answer_profile_id=bv-1");
+      await page.goto("/previous-chat?search_answer_profile_id=bv-1");
       const sidebar = await openSidebarNav(page);
       await expandSidebarSections(sidebar);
       const hrefs = await sidebar

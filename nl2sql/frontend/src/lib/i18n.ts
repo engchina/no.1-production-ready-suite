@@ -2671,6 +2671,8 @@ const nl2sqlJa = {
   "learning.error.similar": "類似履歴検索に失敗しました。",
   "learning.error.classifier": "Classifier 操作に失敗しました。",
 
+  "history.action.openChat": "会話を開く",
+  "history.action.openChatLabel": "会話を開く（この実行のチャット）",
   "history.action.openQuery": "SQL 生成で開く",
   "history.action.openQueryLabel": "SQL 生成で開く（この実行の質問と条件を入れる）",
   "history.action.clearFilters": "条件をクリア",

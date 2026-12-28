@@ -78,7 +78,7 @@ for (const width of [1280, 375]) {
   }) => {
     await mockChatWithFailedTurn(page);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
     await page.getByTestId("sql-chat-history").getByText("カテゴリ別売上", { exact: true }).click();
     if (width >= 1024) await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
@@ -115,7 +115,7 @@ for (const width of [1280, 375]) {
       detail: revalidationDetail,
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await page.getByRole("button", { name: "会話の履歴", exact: true }).click();
     await page.getByTestId("sql-chat-history").getByText("カテゴリ別売上", { exact: true }).click();
     if (width >= 1024) await page.getByRole("button", { name: "会話の履歴", exact: true }).click();

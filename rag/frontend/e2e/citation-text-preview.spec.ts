@@ -360,7 +360,7 @@ for (const extension of ["txt", "md", "markdown", "candidate.md", "unresolved.md
       await page.route("**/api/documents/doc-text/recipes/r1/preview-source?**",route=>route.fulfill({json:{data:{file_name:"synthetic.jsonl",content_type:"application/vnd.production-ready.structured-records+jsonl",is_pdf:false,is_structured_records:true}}}));
       await page.route("**/api/documents/doc-text/reader?**",route=>route.fulfill({json:{data:{...structured.window,revision:"cs1"}}}));
     }
-    await page.goto(`/chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
+    await page.goto(`/previous-chat?conversation_id=c-text&search_answer_profile_id=${PROFILE.id}`);
     await page.getByTestId("chat-answer-body").getByRole("button").filter({hasText:name}).first().click();
     const reader=page.getByTestId("evidence-reader-content");
     if(structured) {

@@ -47,7 +47,7 @@ test("チャットで質問テンプレートを選び、編集してから送�
       ),
     });
   });
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   const question = await chooseAndEditQuestionTemplate(page, expect, {
     capture: async (name) => void (await page.screenshot({ path: testInfo.outputPath(`${name}.png`) })),
   });

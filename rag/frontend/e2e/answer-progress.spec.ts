@@ -843,7 +843,7 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await mockChatPage(page);
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理ビュー");
     await page.getByRole("button", { name: "新しい会話" }).click();
     await page.getByRole("textbox").fill(userMessage.content);
@@ -982,7 +982,7 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await mockChatPage(page, [nestedChatStream]);
 
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await selectSearchAnswerProfile(page, "経理ビュー");
     await page.getByRole("button", { name: "新しい会話" }).click();
     await page.getByRole("textbox").fill(userMessage.content);
@@ -1069,7 +1069,7 @@ const compareChatStream: TimedChunk[] = [
 
 test("作成中の回答の列には回答モデルの見出しだけの枠を出さず、終わった列にだけ見出しを出す", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockChatPage(page, [compareChatStream]);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   await page.getByRole("button", { name: "新しい会話" }).click();
   await page.getByRole("textbox").fill(userMessage.content);
@@ -1195,7 +1195,7 @@ test("新規配信と保存したtraceでリランクの階層とスキップ理
   ] };
   await page.route("**/api/chat/conversations**", route => route.fulfill({ json: { data: new URL(route.request().url()).pathname.endsWith("/conversations") ? { items: [conversation], total: 1, limit: 50, offset: 0, has_next: false } : conversation, error_messages: [], warning_messages: [] } }));
   await mockTraceApi(page, { "trace-rerank": [...begin, ...finish] });
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-rerank");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-rerank");
   await expect(page.getByText(content, { exact: true })).toBeVisible();
   await page.getByTestId("chat-answer-progress-summary").click();
   await checkRows("chat-answer-progress");

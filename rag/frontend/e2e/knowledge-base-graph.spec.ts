@@ -1,4 +1,5 @@
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
+import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { expect, test, type Locator, type Page, type TestInfo } from "./fixtures/test";
 import {
   apiEnvelope as ok,
@@ -314,15 +315,6 @@ async function shot(page: Page, info: TestInfo, name: string, prefix = "") {
   if (process.env.WIKI_GRAPH_SHOTS) await page.screenshot({ path: process.env.WIKI_GRAPH_SHOTS + "/" + prefix + info.project.name + "-" + name + ".png" });
 }
 /** チャットの API（会話の作成と、中身の無い配信）。送った要求の本文は test が `waitForRequest` で読む。 */
-async function mockChatSend(page: Page) {
-  const conversation = { id: "conv-1", search_answer_profile_id: profiles[0].id, title: null, status: "ACTIVE", message_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", messages: [] };
-  await page.route("**/api/chat/conversations**", (r) => {
-    const path = new URL(r.request().url()).pathname;
-    if (path.endsWith("/messages/stream")) return r.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: "" });
-    if (path === "/api/chat/conversations" && r.request().method() !== "POST") return r.fulfill({ json: ok(paged([])) });
-    return r.fulfill({ json: ok(conversation) });
-  });
-}
 const results = (page: Page) => page.getByRole("region", { name: "検索結果の一覧" });
 /** 検索結果の行を開いて選ぶ（狭い幅では詳細のシートを閉じる）。 */
 async function pickRow(page: Page, n: number, phone: boolean) {
@@ -642,12 +634,10 @@ test("「さらに表示」で足した文書と、展開で先に入ってい�
   await expect.poll(async () => (await elements()).edges).toContain("doc-1>doc-2");
 });
 
-test("Wiki で選んだファイルをチャットでもそのまま使い、送った後も残し、プロファイルを変えると外れる (D-7188)", { tag: "@responsive" }, async ({ page }, info) => {
+test("Wiki で選んだファイルをチャットでもそのまま使い、送った後も残す (D-7188)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   await data(page);
-  await mockChatSend(page);
-  const faq: string[] = [];
-  page.on("request", (request) => { if (request.url().includes("/approved-faq")) faq.push(request.url()); });
+  const chat = await mockAgentChat(page);
   await search(page);
   const field = page.locator("#file-scope");
   await field.click();
@@ -665,25 +655,17 @@ test("Wiki で選んだファイルをチャットでもそのまま使い、送
 
   await expect(page.locator("#chat-composer")).toHaveValue("資料の確認方法");
   const selected = page.getByTestId("chat-selected-files");
-  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 / 50 件");
+  await expect(selected.getByTestId("selected-sources-count")).toHaveText("1 件");
   await expect(selected.getByRole("list", { name: "選んだファイル" }).getByRole("listitem")).toHaveText([files[0].name]);
-  await expect(selected).toContainText("選んだファイルの中だけを探して回答します。");
-  // 選んだファイルの欄がある間、空の会話の案内は会話の領域の中に収まる（375px でも切れない）。
-  const [log, hint] = [(await page.getByRole("log", { name: "会話" }).boundingBox())!, (await page.getByTestId("chat-empty-compact").boundingBox())!];
-  expect(hint.y).toBeGreaterThanOrEqual(log.y);
-  expect(hint.y + hint.height).toBeLessThanOrEqual(log.y + log.height + 0.5);
+  await expect(selected).toContainText("資料は、選んだファイルの中だけを探します。");
   await expectNoPageOverflow(page);
   await shot(page, info, "chat-selected");
 
-  const send = async () => {
-    const sent = page.waitForRequest((request) => request.url().endsWith("/messages/stream") && request.method() === "POST");
-    await page.getByTestId("chat-run-stop").click();
-    return (await sent).postDataJSON() as Record<string, unknown>;
-  };
-  const body = await send();
-  expect(body.file_scope).toEqual({ method: "only", selected: [{ document_id: "doc-0", file_name: files[0].name }], excluded: [] });
-  // ファイルの中から答えるので、登録済み Q&A の候補は照会しない。
-  expect(faq).toEqual([]);
+  await page.getByTestId("chat-send").click();
+  await expect.poll(() => chat.sent).toEqual([{
+    goal: "資料の確認方法", agent_id: "rag-chat",
+    file_scope: { method: "only", selected: [{ document_id: "doc-0", file_name: files[0].name }], search_answer_profile_id: profiles[0].id },
+  }]);
   // 送った後も選択は残り、Wiki 検索へ戻っても同じ。
   await expect(selected).toBeVisible();
   await page.goto("/wiki-search");
@@ -696,48 +678,42 @@ test("Wiki で選んだファイルをチャットでもそのまま使い、送
   await expect(selected).toHaveCount(0);
   await expect(page.locator("#chat-composer")).toBeFocused();
   await page.locator("#chat-composer").fill("合成の質問");
-  expect(await send()).not.toHaveProperty("file_scope");
+  await page.getByTestId("chat-send").click();
+  await expect.poll(() => chat.sent.length).toBe(2);
+  expect(chat.sent[1]).not.toHaveProperty("file_scope");
 });
 
 test("選んだファイルが見られなくなって送れなかった質問は、外してから再送信できる (D-7188)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
-  await mockChatSend(page);
-  const clarify: string[] = [];
-  page.on("request", (request) => { if (request.url().includes("/clarifications/suggest")) clarify.push(request.url()); });
+  const reason = "選んだファイルを使えません。選び直してください。";
+  const chat = await mockAgentChat(page, { refusal: reason });
   await search(page);
   await page.locator("#file-scope").click();
   for (const n of [0, 1]) await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(n).click();
   await page.getByRole("button", { name: "完了", exact: true }).click();
   await page.getByRole("button", { name: "チャットで質問する" }).click();
-  const scopes: unknown[] = [];
-  const reason = "選んだファイルは、見られなくなったか、この会話で外しています。";
-  await page.route("**/messages/stream", (r) => {
-    scopes.push((r.request().postDataJSON() as { file_scope?: { selected: { document_id: string }[] } }).file_scope?.selected.map((file) => file.document_id));
-    return r.fulfill({ status: 422, json: { data: null, error_messages: [reason], warning_messages: [] } });
-  });
-  await page.getByTestId("chat-run-stop").click();
+  const scopes = () => chat.sent.map((body) => (body.file_scope as { selected: { document_id: string }[] } | undefined)?.selected.map((file) => file.document_id));
+  await page.getByTestId("chat-send").click();
   await expect(page.getByText(reason)).toBeVisible();
-  // 再送信は、いま出ている選択で送る。業務ガイドの確認は聞かない。
+  // 再送信は、いま出ている選択で送る。
   const selected = page.getByTestId("chat-selected-files");
   await selected.getByRole("button", { name: files[0].name + "を外す" }).click();
   await page.getByRole("button", { name: "再送信" }).click();
-  await expect.poll(() => scopes).toEqual([["doc-0", "doc-1"], ["doc-1"]]);
+  await expect.poll(scopes).toEqual([["doc-0", "doc-1"], ["doc-1"]]);
   await expect(page.getByText(reason)).toBeVisible();
   await selected.getByRole("button", { name: "すべて外す" }).click();
   await page.getByRole("button", { name: "再送信" }).click();
-  await expect.poll(() => scopes.length).toBe(3);
-  expect(scopes[2]).toBeUndefined();
-  expect(clarify).toEqual([]);
+  await expect.poll(scopes).toEqual([["doc-0", "doc-1"], ["doc-1"], undefined]);
 });
 
-test("チャットで検索・回答プロファイルを変えると、選んだファイルを外す (D-7188)", async ({ page }, info) => {
+test("前のチャットで検索・回答プロファイルを変えると、選んだファイルを外す (D-7188)", async ({ page }, info) => {
   test.skip(info.project.name === "mobile", "動きは幅で変わらない");
   await data(page);
   await search(page);
   await page.locator("#file-scope").click();
   await page.getByRole("listbox", { name: "ファイル" }).getByRole("option").nth(0).click();
   await page.getByRole("button", { name: "完了", exact: true }).click();
-  await page.getByRole("button", { name: "チャットで質問する" }).click();
+  await page.goto(`/previous-chat?search_answer_profile_id=${profiles[0].id}`);
   await expect(page.getByTestId("chat-selected-files")).toBeVisible();
   for (const profile of [profiles[1], profiles[0]]) {
     await selectSearchAnswerProfile(page, profile.name);
@@ -1813,15 +1789,13 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
   }
 });
 
-test("Wiki で選んだ分類は検索とチャットの質問に効き、質問の記録に残る (D-7271)", { tag: "@responsive" }, async ({ page }) => {
+test("Wiki で選んだ分類は検索だけに効き、チャットの質問には付けない (D-7271)", { tag: "@responsive" }, async ({ page }) => {
   await data(page);
-  await mockChatSend(page);
+  const chat = await mockAgentChat(page);
   await mockCategories(page);
   const bodies: Record<string, unknown>[] = [];
-  const suggested: string[] = [];
   page.on("request", (request) => {
     if (/\/search\/stream/.test(request.url())) bodies.push(request.postDataJSON() as Record<string, unknown>);
-    if (/\/(approved-faq|clarifications)\/suggest/.test(request.url())) suggested.push(request.url());
   });
   await search(page, async () => {
     await page.getByTestId("wiki-category-button").click();
@@ -1837,16 +1811,8 @@ test("Wiki で選んだ分類は検索とチャットの質問に効き、質問
   await expectNoPageOverflow(page);
 
   await page.getByRole("button", { name: "チャットで質問する" }).click();
-  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: 経理、総務");
+  await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
   await expectNoPageOverflow(page);
-  const sent = page.waitForRequest((request) => request.url().endsWith("/messages/stream") && request.method() === "POST");
-  await page.getByTestId("chat-run-stop").click();
-  const body = (await sent).postDataJSON() as Record<string, unknown>;
-  expect(body.filters).toEqual(filters);
-  expect(body).not.toHaveProperty("file_scope");
-  // ファイルを選んだ質問と同じく、登録済み Q&A の候補も業務ガイドの確認も聞かない。
-  expect(suggested).toEqual([]);
-  // プロファイルを変えると外れる（選んだファイルと同じ。D-7188）。
-  await selectSearchAnswerProfile(page, profiles[1].name);
-  await expect(page.getByTestId("chat-category-button")).toHaveText("分類: すべて");
+  await page.getByTestId("chat-send").click();
+  await expect.poll(() => chat.sent).toEqual([{ goal: "資料の確認方法", agent_id: "rag-chat" }]);
 });

@@ -7,6 +7,7 @@ import {
   ChatSqlBlock,
   MarkdownText,
   SqlSafetyBadge,
+  StatusBadge,
   ResultTable as SharedResultTable,
   type ButtonLinkComponent,
   type ResultTableLabels,
@@ -91,7 +92,11 @@ export function ToolResultTable({
       {sql ? (
         <ChatSqlBlock
           sql={sql.text}
-          badges={<SqlSafetyBadge safe={sql.safe} executed={sql.executed} />}
+          badges={
+            sql.failed && sql.safe
+              ? <StatusBadge variant="danger" label={t("chat.sql.failed")} />
+              : <SqlSafetyBadge safe={sql.safe} executed={sql.executed} />
+          }
           actions={sql.safe ? <OpenDirectSqlLink sql={sql.text} /> : null}
           testId={testId ? `${testId}-sql` : undefined}
         />

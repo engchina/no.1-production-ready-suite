@@ -33,7 +33,7 @@ test("チャットで質問テンプレートを選び、編集してから送�
   await page.route("**/api/nl2sql/chats**", (route) =>
     route.fulfill({ json: { data: { items: [], next_cursor: null, total: 0, limit: 25 } } }),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const question = await chooseAndEditQuestionTemplate(page, expect, {
     capture: async (name) => void (await page.screenshot({ path: testInfo.outputPath(`${name}.png`) })),
   });

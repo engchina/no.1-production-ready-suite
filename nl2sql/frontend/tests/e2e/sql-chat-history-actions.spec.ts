@@ -74,7 +74,7 @@ async function setup(page: Page) {
 }
 
 async function openHistory(page: Page) {
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const toggle = page.getByTestId("sql-chat-history-toggle");
   await expect(toggle).toBeEnabled();
   await toggle.click();

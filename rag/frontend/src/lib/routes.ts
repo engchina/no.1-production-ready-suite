@@ -33,6 +33,8 @@ export const APP_ROUTES = {
   documentCategories: "/document-categories",
   documents: "/documents",
   chat: "/chat",
+  // 共通のチャットに替わる前の画面（#7352）。ナビには出さず、実行履歴・フィードバックの「会話を開く」だけが開く。段階 6（#7354）で消す。
+  previousChat: "/previous-chat",
   search: "/search",
   graphSearch: "/graph-search",
   wikiSearch: "/wiki-search",

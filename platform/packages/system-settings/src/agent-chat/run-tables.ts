@@ -25,6 +25,8 @@ export interface ToolResultSql {
   text: string;
   safe: boolean;
   executed: boolean;
+  /** 安全検査を通ったが、処理が失敗で終わった（#7352）。 */
+  failed?: boolean;
   /** 選んだモデルを SQL の生成に使わなかったことの知らせ（NL2SQL の `model_notice`。#7352）。 */
   modelNotice?: string;
 }
@@ -44,6 +46,7 @@ export function toolResultSql(output: Record<string, unknown> | null | undefined
     text: sql,
     safe: output.is_safe !== false,
     executed: output.status === "done",
+    ...(output.status === "error" ? { failed: true } : {}),
     ...(typeof notice === "string" && notice ? { modelNotice: notice } : {}),
   };
 }

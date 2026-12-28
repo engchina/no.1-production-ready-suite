@@ -1423,7 +1423,7 @@ test("回答前の確認は別の画面へ移って戻ると同じ確認を続�
   await expect(page.getByRole("button", { name: "新しい質問を開始" })).toBeDisabled();
 
   // SQL 生成の画面は keep-alive。別の画面へ移っても確認は中止せず、戻ると続きから答えられる。
-  await navigateInApp(page, "/chat");
+  await navigateInApp(page, "/previous-chat");
   await expect(panel).toBeHidden();
   await navigateInApp(page, "/query");
   await expect(heading).toBeVisible();

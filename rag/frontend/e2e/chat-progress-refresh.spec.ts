@@ -335,7 +335,7 @@ async function mockChatPage(page: Page, scenario: StreamScenario | null, initial
 }
 
 async function send(page: Page) {
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await selectSearchAnswerProfile(page, "経理ビュー");
   await page.getByRole("textbox").fill(QUESTION);
   await page.getByRole("button", { name: "送信" }).click();
@@ -427,7 +427,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
       test("ページを読み込み直すと、作成中の回答は作成中で出て、完了したら回答に変わる（#1175）", async ({ page }) => {
         const state = await mockChatPage(page, null, { reply: "streaming", existingUserId: "u-saved" });
-        await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+        await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
         const saved = page.getByTestId("chat-saved-streaming-turn");
         await expect(saved.getByTestId("chat-answer-progress-current")).toContainText("検索文から根拠の候補を集める", {
           timeout: 10_000,
@@ -477,7 +477,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("読み込み直した後の作成中の回答も「停止」で止められ、停止した回答が出る（#1175）", async ({ page }) => {
       const state = await mockChatPage(page, null, { reply: "streaming", existingUserId: "u-saved" });
-      await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+      await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
       const button = page.getByTestId("chat-run-stop");
       await expect(button).toHaveAccessibleName("停止", { timeout: 10_000 });
       await button.click();
@@ -548,7 +548,7 @@ test("途中の試行失敗があっても保存された成功終端を表示�
     ...log.finish("retry"), ...log.finish("root"), ...log.terminal("done"),
   ];
   await page.route("**/api/chat/conversations/conv-1/messages/a1/trace", (route) => route.fulfill({ json: { data: { events, dropped_spans: 0 } } }));
-  await page.goto("/chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
+  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
   const progress = page.getByTestId("chat-answer-progress");
   await expect(progress).toHaveAttribute("data-chat-progress-state", "done");
   await expect(progress.locator("details").first()).not.toHaveAttribute("open", "");

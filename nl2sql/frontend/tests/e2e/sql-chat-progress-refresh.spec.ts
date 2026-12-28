@@ -161,7 +161,7 @@ async function setup(page: Page): Promise<State> {
 }
 
 async function openSecondQuestion(page: Page) {
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByTestId("sql-chat-history-toggle").click();
   await page.getByTestId("sql-chat-history").getByText("カテゴリ別売上", { exact: true }).click();
   if ((page.viewportSize()?.width ?? 1280) >= 1024) await page.getByTestId("sql-chat-history-toggle").click();

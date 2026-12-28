@@ -93,6 +93,8 @@ export const historyJa = {
   "history.detail.usagePartial": "一部計測",
   "history.detail.errorStage": "止まった段",
   "history.detail.errorStageNotRecorded": "未記録",
+  "history.detail.openChat": "会話を開く",
+  "history.detail.openChatLabel": "会話を開く（この実行のチャット）",
   "history.detail.openSearch": "RAG 検索で開く",
   "history.detail.openSearchLabel": "RAG 検索で開く（この実行の質問と条件を入れる）",
   // Wiki 検索の実行（#6128）。

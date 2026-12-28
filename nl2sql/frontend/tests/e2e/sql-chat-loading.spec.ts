@@ -68,7 +68,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   }, testInfo) => {
     await setup(page);
     const release = await holdProfiles(page);
-    await page.goto("/chat");
+    await page.goto("/previous-chat");
     await applyColorScheme(page, colorScheme);
 
     // ツールバーの対象の欄は欄の形の Skeleton だけ。文言と経過時間は会話の欄の先頭に 1 か所だけ出す（#4649）。
@@ -135,7 +135,7 @@ test("読み込み中も入力欄に書いた文字は残す（作業状態）",
   await page.route("**/api/nl2sql/profiles/search**", (route) =>
     route.fulfill(profilePage),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const composer = page.getByRole("textbox", { name: "質問", exact: true });
   await composer.fill("書きかけのクエリ");
 
@@ -163,7 +163,7 @@ test("業務プロファイルの一覧を読めなかったときは、空の�
         })
       : route.fulfill(profilePage),
   );
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   const error = page.getByTestId("sql-chat-profiles-error");
   // 取得は TanStack Query の既定の再試行（3 回・1 + 2 + 4 秒）の後に失敗になる。
   await expect(error).toContainText("データベースに接続できません。", {
@@ -224,7 +224,7 @@ test("開いている会話の内容を読めなかったときは、空の状�
   await setup(page);
   let failing: "detail" | null = "detail";
   await mockSavedConversation(page, () => failing);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByTestId("sql-chat-history-toggle").click();
   await page
     .getByTestId("sql-chat-history")
@@ -249,7 +249,7 @@ test("会話の履歴の一覧を読めなかったときは、0 件ではなく
   await setup(page);
   let failing: "list" | null = "list";
   await mockSavedConversation(page, () => failing);
-  await page.goto("/chat");
+  await page.goto("/previous-chat");
   await page.getByTestId("sql-chat-history-toggle").click();
   const history = page.getByTestId("sql-chat-history");
   const error = history.getByRole("alert");

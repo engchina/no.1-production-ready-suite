@@ -133,7 +133,7 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   await expect(execution.getByText("842 ms", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "会話を開く" })).toHaveAttribute(
     "href",
-    "/chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1"
+    "/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1#message-msg-1"
   );
 
   await page.screenshot({ path: testInfo.outputPath("feedback-root-cause-desktop.png"), fullPage: true });
@@ -1059,3 +1059,24 @@ test("登録済み Q&A への登録・品質評価のケースの書き出しの
   await expect(page.getByText("登録済み Q&A に登録できませんでした。")).toHaveCount(0);
   await expect(page.getByText("操作に失敗しました。", { exact: false })).toHaveCount(0);
 });
+
+for (const [kind, label, promotable] of [
+  ["as_is", "Agent のチャットから", true],
+  ["rewritten", "Agent のチャットから（書き直した回答）", false],
+  ["combined", "Agent のチャットから（複数を使った回答）", false],
+] as const) {
+  test(`Agent のチャットから届いた評価に印を出し、そのままの回答だけを Q&A に登録できる（${kind}。#7352）`, async ({ page }) => {
+    await mockFeedback(page, []);
+    await page.route("**/api/feedback/feedback-answer", (route) => {
+      const envelope = feedbackDetailEnvelope();
+      return route.fulfill({
+        json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null, agent_answer: kind, corrected_answer: "合成の修正した回答" } },
+      });
+    });
+    await page.goto("/feedback?period=30&feedback=feedback-answer");
+    const detail = page.getByRole("region", { name: "フィードバック詳細" });
+    await expect(detail.getByText(label, { exact: true })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "登録済み Q&A に登録" })).toHaveCount(promotable ? 1 : 0);
+    await expect(detail.getByTestId("feedback-promote-unavailable")).toHaveCount(promotable ? 0 : 1);
+  });
+}
