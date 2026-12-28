@@ -37,7 +37,11 @@ export function selectionScope({ profileId, files }: FileSelection): RunFileScop
 
 /** Run が使った検索・回答プロファイル（最後の RAG の検索。分からなければ空）。 */
 function runProfileId(run: RunState): string {
-  const ids = run.steps.map((step) => step.tool_call?.arguments.search_answer_profile_id);
+  // 渡した ID が使えず RAG が選び直したときは、実際に使った方（#7352）。
+  const ids = run.steps.map((step) => {
+    const output = step.tool_result?.output as { auto_selected_search_answer_profile?: { id?: unknown } | null } | null | undefined;
+    return output?.auto_selected_search_answer_profile?.id ?? step.tool_call?.arguments.search_answer_profile_id;
+  });
   return ids.filter((id): id is string => typeof id === "string" && id !== "").at(-1) ?? "";
 }
 

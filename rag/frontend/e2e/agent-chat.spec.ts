@@ -89,9 +89,13 @@ test("過去の質問を編集すると、その質問の検索の範囲に戻�
   await expect(selected).toHaveCount(0);
 });
 
-test("最後に使った業務 Agent から始まる", async ({ page }) => {
-  await open(page, { runs: [{ id: "run-1", goal: "前の質問", agent_id: "rag-chat", status: "completed" }] });
+test("最後に使った業務 Agent から始まり、ほかのタブで別の業務 Agent を使っても変えない", async ({ page }) => {
+  const chat = await open(page, { runs: [{ id: "run-1", goal: "前の質問", agent_id: "rag-chat", status: "completed" }] });
   await page.goto("/chat");
+  await expect(page.locator("#chat-agent")).toContainText("資料への質問");
+  await send(page, "続きの質問");
+  chat.runs.push({ ...chat.runs[1], id: "run-other", goal: "ほかのタブの質問", agent_id: "default" });
+  await page.reload();
   await expect(page.locator("#chat-agent")).toContainText("資料への質問");
 });
 

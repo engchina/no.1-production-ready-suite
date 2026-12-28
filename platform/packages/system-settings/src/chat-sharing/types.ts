@@ -3,6 +3,8 @@
  * 通信（認証 cookie・CSRF・エラー形式）は製品の API client が持ち、この型を満たす `api` を部品へ渡す。
  */
 export interface ChatSharingApi {
+  /** 同じ画面で 2 つの API（共通のチャットと前のチャット）を使うときに、取得した一覧を分ける名前（#7352）。 */
+  source?: string;
   /** `path` は base の無い API の path（query つき）。 */
   get: <T>(path: string, options: { signal?: AbortSignal }) => Promise<T>;
   post: <T>(path: string, body: unknown) => Promise<T>;

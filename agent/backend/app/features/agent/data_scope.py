@@ -41,7 +41,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from app.features.agent.tools import (
     MCP_TOOL_SEPARATOR,
@@ -135,6 +142,8 @@ class AgentDataScope(BaseModel):
 
     profile_ids: list[str] = Field(default_factory=list, max_length=MAX_SCOPE_PROFILES)
     default_profile_id: str = ""
+    # 質問で選んだファイルのプロファイルに固定しただけで、業務 Agent は範囲を決めていない（#7352）。
+    _question_only: bool = PrivateAttr(default=False)
 
     @field_validator("profile_ids")
     @classmethod
@@ -189,14 +198,17 @@ def normalize_data_scopes(value: dict[str, AgentDataScope]) -> dict[str, AgentDa
 def narrowed_to_profile(
     scopes: AgentDataScopes, connection: str, profile_id: str
 ) -> AgentDataScopes:
-    """範囲を 1 つのプロファイルに狭める（#7352）。範囲の外なら変えない（広げない）。"""
+    """範囲を 1 つのプロファイルに狭める（#7352）。範囲の外なら変えない（広げない）。
+
+    業務 Agent が範囲を決めていなければ、呼び先への claim には入れない（引数だけを固定する）。
+    claim があると RAG は個人用の資料を外す（#7274）ので、選んだ個人用の資料から答えられない。
+    """
     current = scopes.get(connection)
     if current is not None and current.profile_ids and profile_id not in current.profile_ids:
         return scopes
-    return {
-        **scopes,
-        connection: AgentDataScope(profile_ids=[profile_id], default_profile_id=profile_id),
-    }
+    narrowed = AgentDataScope(profile_ids=[profile_id], default_profile_id=profile_id)
+    narrowed._question_only = current is None or not current.profile_ids
+    return {**scopes, connection: narrowed}
 
 
 def _connection_of(function_name: str) -> str | None:
@@ -479,14 +491,16 @@ def _enforce_profile(enforcement: ScopeEnforcement, argument: str) -> None:
 def token_profile_scopes(scopes: AgentDataScopes | None) -> Mapping[str, tuple[str, ...]]:
     """サービストークンの claim に入れる範囲（接続 → プロファイルの ID。#1379）。
 
-    範囲の無い接続は除く。呼び出しの文脈（`ToolInvocationContext`）にそのまま入れるので、
+    範囲の無い接続と、質問で選んだファイルのプロファイルに固定しただけの接続は除く。呼び出しの文脈（`ToolInvocationContext`）にそのまま入れるので、
     書き換えられない形で返す（#3253）。
     """
     return freeze_profile_scopes(
         {
             connection: scope.profile_ids
             for connection, scope in (scopes or {}).items()
-            if connection in DATA_SCOPE_CONNECTIONS and scope.profile_ids
+            if connection in DATA_SCOPE_CONNECTIONS
+            and scope.profile_ids
+            and not scope._question_only
         }
     )
 

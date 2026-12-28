@@ -136,9 +136,11 @@ function OpenDirectSqlLink({ sql }: { sql: string }) {
             {...props}
             href={to}
             onClick={(event) => {
+              // 新しいタブで開くときは渡さない（元のタブに残り、後で開いた画面の SQL を上書きする）。
+              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
               handOverSql(sql);
               // NL2SQL の画面の中では、読み込み直さずに移る。
-              if (!isChatHost("nl2sql") || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              if (!isChatHost("nl2sql")) return;
               event.preventDefault();
               void navigate(DIRECT_SQL_PATH);
             }}

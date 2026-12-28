@@ -32,6 +32,6 @@ for (const width of [1280, 375]) {
     await expect(page).toHaveURL(/\/direct-sql$/);
     await expect(page.locator("textarea").first()).toHaveValue(SQL);
     // 受け取った SQL は 1 回で消え、開き直しても書きかけを上書きしない。
-    expect(await page.evaluate(() => sessionStorage.getItem("production-ready.direct-sql"))).toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem("production-ready-agent.workspace.v1:directSql"))).toBeNull();
   });
 }

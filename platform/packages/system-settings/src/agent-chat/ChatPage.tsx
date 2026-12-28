@@ -320,6 +320,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     enabled: !tryTarget && !agentId,
     staleTime: Infinity,
   });
+  const agentUndecided = !tryTarget && !agentId && lastThreads.isPending;
   const lastAgentId = lastThreads.data?.items.find((item) => item.owned !== false)?.agent_id;
   // 開いている会話の業務 Agent が削除された・使えない（実行の詳細の「会話を開く」など。#3356）。既定の業務 Agent へ
   // 黙って切り替えず、会話は閲覧だけで出し、業務 Agent を選び直すか新しい会話を始めてもらう。
@@ -332,10 +333,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 選んだ Agent が使えなくなっていたら、先頭の Agent にする（開いている会話が無いときだけ）。
   const selectedAgent = tryTarget
     ? tryTarget.agent
-    : conversationAgentUnavailable
+    : conversationAgentUnavailable || agentUndecided
       ? undefined
       : (usableAgents.find((agent) => agent.id === (agentId || lastAgentId)) ?? oldestCreated(usableAgents));
   const selectedAgentId = selectedAgent?.id ?? "";
+  // 決まった業務 Agent は残す。残さないと、最後の会話が変わる（会話の削除・ほかのタブの質問）と、開いている会話が閉じる。
+  useEffect(() => {
+    if (!agentId && selectedAgentId) setAgentId(selectedAgentId);
+  }, [agentId, selectedAgentId, setAgentId]);
   // 「試す」で別の業務 Agent を開いたら、前の業務 Agent の会話と書きかけの質問を持ち越さない。
   if (tryTarget && agentId !== tryTarget.agent.id) {
     setAgentId(tryTarget.agent.id);
@@ -410,7 +415,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 無効にするのは業務 Agent の一覧の読み込み中だけ。会話の内容の読み込み中は入力欄に書ける
   // （書いている途中で無効にしてフォーカスと入力を失わせない。#1188）。
   // 会話の内容を読めなかった（一時的な失敗）ときも送信しない（内容の分からない会話に続けて送らない）。
-  const agentsLoading = !tryTarget && (agents.isLoading || lastThreads.isLoading);
+  const agentsLoading = !tryTarget && (agents.isLoading || agentUndecided);
   const threadLoading = Boolean(threadId) && thread.isLoading;
   const threadFailed = Boolean(threadId) && thread.isError && !thread.data && !threadMissing;
   const prerequisitesLoading = agentsLoading || threadLoading;

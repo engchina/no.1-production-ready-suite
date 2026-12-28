@@ -1,4 +1,7 @@
-const KEY = "production-ready.direct-sql";
+import { WORKSPACE_NAMESPACE } from "./agent-chat/workspace-state";
+
+// チャットの作業状態と一緒に、ログアウト・利用者の切り替えで消える。
+const KEY = `${WORKSPACE_NAMESPACE}directSql`;
 
 /**
  * チャットの SQL を「SELECT SQL を実行」の画面へ渡す（#7352）。同じ origin・同じタブの sessionStorage を使い、URL には

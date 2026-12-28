@@ -26,6 +26,9 @@ describe("選んだファイル（D-7188・#7352）", () => {
     // 回答から選び直した質問は、プロファイルを RAG の検索の引数から読む。
     const steps = [{ tool_call: { arguments: { search_answer_profile_id: "q" } } }];
     expect(runSelection(run({ file_scope: { method: "only", selected } }, steps)).profileId).toBe("q");
+    // RAG が選び直したプロファイルは、渡した ID より優先する。
+    const reselected = [{ ...steps[0], tool_result: { output: { auto_selected_search_answer_profile: { id: "r" } } } }];
+    expect(runSelection(run({ file_scope: { method: "only", selected } }, reselected)).profileId).toBe("r");
     expect(runSelection(run({ file_scope: { method: "mix", selected } })).files).toEqual([]);
     expect(isFileSelection({ profileId: "p", files: [{ id: 1 }] })).toBe(false);
   });

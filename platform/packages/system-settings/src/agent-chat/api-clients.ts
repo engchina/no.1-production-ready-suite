@@ -18,6 +18,7 @@ export const questionTemplatesApi: QuestionTemplatesApi = {
 
 /** 会話の共有（D-7303）。 */
 export const chatSharingApi: ChatSharingApi = {
+  source: "agent-chat",
   get: request,
   post: (path, value) => request(path, body("POST", value)),
   remove: (path) => request<unknown>(path, { method: "DELETE" }),
