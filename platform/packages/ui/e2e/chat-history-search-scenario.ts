@@ -15,6 +15,7 @@ interface Element<L> {
   fill(value: string): Promise<void>;
   click(): Promise<void>;
   first(): L;
+  evaluate<R>(read: (element: HTMLElement) => R): Promise<R>;
   locator(selector: string): L;
   filter(options: { hasText: string }): L;
   getByText(text: string, options?: { exact?: boolean }): L;
@@ -70,7 +71,7 @@ export const historySearchField = <L extends Element<L>>(history: L) =>
   history.getByRole("searchbox", { name: "会話名・質問・回答で検索" });
 
 /**
- * 共通の手順: 検索して強調と前後の文を出す → 遅れて届いた前の語の結果で上書きしない → 一致なしと「検索語をクリア」。
+ * 共通の手順: 検索している間の表示が一覧の幅に収まる（#7356）→ 検索して強調と前後の文を出す → 遅れて届いた前の語の結果で上書きしない → 一致なしと「検索語をクリア」。
  * 最後は `query` の結果を出した状態で返す。
  */
 export async function checkChatHistorySearch<L extends Element<L>>(
@@ -88,7 +89,19 @@ export async function checkChatHistorySearch<L extends Element<L>>(
   await expect(history.getByRole("listitem").filter({ hasText: listTitle }).first()).toBeVisible();
 
   await field.fill(slowQuery);
-  await wait(500);
+  // 前の一覧に重ねる「検索しています」が潰れず、一覧の幅を使って 1 行に収まる（#7356）。
+  const refreshing = await history.locator("[data-processing-label]").evaluate((element) => {
+    const frame = element.closest<HTMLElement>("[data-processing-placement]")!;
+    const list = frame.closest("div.relative")!.querySelector("ul")!;
+    return {
+      widthRatio: frame.getBoundingClientRect().width / list.getBoundingClientRect().width,
+      lines: element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight),
+      overflow: frame.scrollWidth - frame.clientWidth,
+    };
+  });
+  if (refreshing.widthRatio < 0.9 || refreshing.lines > 1.5 || refreshing.overflow > 1) {
+    throw new Error(`検索している間の表示が一覧の幅に収まらない: ${JSON.stringify(refreshing)}`);
+  }
   await field.fill(query);
   const row = history.getByRole("listitem").filter({ hasText: excerpt });
   await expect(row).toBeVisible();
