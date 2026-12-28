@@ -30,7 +30,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.runtime import runtime_repository as runs
 from app.features.agent.tools import ToolCall, ToolResult
-from app.security.permissions import APPROVALS_DECIDE, RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import APPROVALS_DECIDE, MENU_CHAT, MENU_HISTORY
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AGENT_RUN_ORACLE_INTEGRATION") != "1", reason="隔離した Oracle でのみ実行する"
@@ -164,7 +164,7 @@ def test_agent_removed_while_waiting_and_restored(session: Session) -> None:
 def test_operator_cannot_decide_after_permission_loss(session: Session) -> None:
     h = session.headers()
     run = session.pause()
-    change_scope(session, RUNS_VIEW, RUNS_OPERATE)
+    change_scope(session, MENU_CHAT, MENU_HISTORY)
     assert decide(run, h).status_code == 403
     assert client.get(f"/api/runs/{run.id}", headers=h).status_code == 200
     assert client.post(f"/api/runs/{run.id}/cancel", headers=h).status_code == 200
@@ -238,7 +238,7 @@ def test_admin_restores_creator_identity_after_operator_right_removed(session: S
     assert decide(run, h).status_code == 200
     session.reopen()
     session.scheduled.clear()
-    change_scope(session, RUNS_VIEW, APPROVALS_DECIDE)
+    change_scope(session, MENU_HISTORY, APPROVALS_DECIDE)
     assert client.post(f"/api/runs/{run.id}/resume", headers=h).status_code == 403
     assert not session.scheduled
     assert (

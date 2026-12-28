@@ -18,7 +18,7 @@ from app.features.agent.runtime import AgentProfile, runtime_repository
 from app.features.agent.skills import AgentSkillDefinition, SkillMcpRequirement, skill_registry
 from app.features.agent.tools import ToolDefinition, ToolPermissionLevel, tool_registry
 from app.security.domain import RoleRecord
-from app.security.permissions import RUNS_OPERATE, RUNS_VIEW
+from app.security.permissions import MENU_CHAT, MENU_HISTORY
 from app.security.service import SecurityService, set_security_service
 from app.security.store import InMemorySecurityStore
 from app.settings import get_settings
@@ -160,7 +160,7 @@ def build_app(*, backend: str = "memory", extra_permissions: tuple[str, ...] = (
     support.seed(
         service,
         RoleRecord,
-        permissions={RUNS_OPERATE, RUNS_VIEW, *extra_permissions},
+        permissions={MENU_CHAT, MENU_HISTORY, *extra_permissions},
         agent_ids={AGENT},
     )
 
