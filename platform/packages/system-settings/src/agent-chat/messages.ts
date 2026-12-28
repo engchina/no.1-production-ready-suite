@@ -287,7 +287,7 @@ export const AGENT_CHAT_MESSAGES = {
   "run.conversationOwner": "会話の持ち主",
   // 自分では操作できない待ち（system_admin が実行した Run の承認・Agent 自身の確認。#1928・#1954）。
   "run.waitingForExecutor": "システム管理者（{name}）の承認・回答を待っています",
-  "run.source.user": "画面",
+  "run.source.user": "チャット",
   "run.source.automation": "自動実行",
   "run.source.evaluation": "品質評価",
   "run.source.replay": "再実行",
