@@ -60,7 +60,7 @@ class SecurityService(AuthService):
     def __init__(self, store: SecurityStore, settings: Settings) -> None:
         super().__init__(store, settings)
         self.settings: Settings = settings
-        # 利用者に合わせた回答の書き方を使うか（D-7343）。
+        # 利用者に合わせた回答の書き方を使うか（D-7349）。
         self.answer_style.enabled = settings.rag_answer_style_enabled
 
     # ---- 構成管理者（共通 .env の PLATFORM_ADMIN_*。#211） ----

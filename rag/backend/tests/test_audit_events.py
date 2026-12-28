@@ -10,7 +10,7 @@ from app.security.permissions import PERMISSION_BY_CODE
 
 
 def test_every_changing_api_has_an_audit_event() -> None:
-    """回答の書き方の操作（D-7343）も、この一覧で確かめる。"""
+    """回答の書き方の操作（D-7349）も、この一覧で確かめる。"""
     missing, stale = unnamed_routes(app.openapi()["paths"], AUDIT_EVENTS)
     assert missing == [], (
         "`app/security/audit_events.py` に操作の名前か NOT_RECORDED を足してください。"

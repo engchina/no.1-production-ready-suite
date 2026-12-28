@@ -5,7 +5,7 @@ import { mockModelEndOfSupport } from "../../../platform/packages/ui/e2e/model-e
 import { expect, test } from "./fixtures/test";
 import { apiEnvelope, mockAuthUser, mockDatabaseReady } from "./_helpers";
 
-// 本人の回答の書き方（アカウントの画面のタブ）。RAG だけの画面（#7304。D-7343）。
+// 本人の回答の書き方（アカウントの画面のタブ）。RAG だけの画面（#7304。D-7349）。
 async function mockAnswerStyle(page: Page, initial: Record<string, unknown> = {}, user: { answer_style_enabled?: boolean } = {}) {
   await mockAuthUser(page, {
     is_system_admin: true,

@@ -77,7 +77,7 @@ describe("アカウントの画面（#1873）", () => {
     expect(html).not.toContain("API キーを発行");
   });
 
-  it("回答の書き方のタブは、API を渡したとき（使う設定の RAG）だけに出す（#7304・D-7343）", () => {
+  it("回答の書き方のタブは、API を渡したとき（使う設定の RAG）だけに出す（#7304・D-7349）", () => {
     auth.user = user();
     const page = (api?: typeof answerStyleApi) =>
       render(<AccountPage loginRoute="/login" answerStyleApi={api} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=answer-style");

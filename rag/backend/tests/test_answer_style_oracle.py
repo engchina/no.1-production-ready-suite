@@ -1,4 +1,4 @@
-"""回答の書き方の DDL と SQL を、一時の表を使って実 Oracle で確かめる（#7304。D-7343）。"""
+"""回答の書き方の DDL と SQL を、一時の表を使って実 Oracle で確かめる（#7304。D-7349）。"""
 
 from __future__ import annotations
 

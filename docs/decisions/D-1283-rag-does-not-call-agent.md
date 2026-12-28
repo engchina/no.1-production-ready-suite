@@ -1,13 +1,14 @@
 ---
 id: D-1283
-status: approved
+status: superseded
 decided: 2026-10-08
 issue: 1283
-guards:
-  - rag/backend/tests/test_product_boundaries.py
+guards: []
 ---
 
 # D-1283 RAG は Agent を呼ばない（向きは Agent → RAG だけ）
+
+> この決定は [D-7348](./D-7348-ai-use-one-set.md) に置き換えた（backend の規則は D-7348 が引き継ぎ、画面だけは、共通のチャットなどのためにほかの製品へのリンクと API の呼び出しを許した）。
 
 ## 決定
 

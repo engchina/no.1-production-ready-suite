@@ -9,6 +9,8 @@ guards:
 
 # D-1316 3 製品は 1 台の Compute にセットで配備し、単独では配備しない
 
+> [D-7348](./D-7348-ai-use-one-set.md) が強めた。3 製品は必ず全部配備し、製品を選ぶ設定も持たない（#7351）。
+
 ## 決定
 
 RAG・NL2SQL・Agent は 1 台の Compute にセットで配備する。製品を単独で配備する経路（製品ごとの Nginx の site・製品ごとの配備の mode）は持たない。Nginx の site は 1 つだけで、location は `platform/deploy/suite-nginx.sh` の 1 か所に書き、製品は path の prefix（`/rag/` `/nl2sql/` `/agent/`。`/platform/` は共通の内容用）で分ける。HTTPS は既定で有効にする。ローカルの開発の起動の方法は変えない。
