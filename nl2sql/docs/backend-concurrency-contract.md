@@ -1,6 +1,6 @@
 ---
 title: "Backend Concurrency Contract"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
@@ -156,6 +156,9 @@ SQL生成評価（#2059）の扱い:
 - 途中で終わった評価（`cancelled` / `failed`）の詳細と中止の応答は、完了した試行だけの集計（`engine_summaries`）を応答の
   ときに計算する（#7366）。保存した集計は、最後まで終わったときと引き継ぎのときにしか更新しない。一覧では、評価ごとに
   結果を全件読むことになるため計算しない。
+- 完了・成功・エラーの件数は、`cancelled` / `failed` で保存するときに、保存した結果から数え直す（#7370）。結果の保存と
+  件数の更新は別の処理なので、その間に終わると件数が少ないまま残るため。Oracle では状態の更新と同じ transaction で数え、
+  結果の保存も job の行を先に lock するので、数えた後に結果は増えない。
 - 画面の「現在のケース」などは、実行中の試行のうち最も前に始めた試行（時間切れに最も近い試行）を出し、診断の行に
   「同時に実行中 N / M 試行」を出す。
 - Select AI / Select AI Agent の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`NL2SQL_ORACLE_RUNTIME_POOL_MAX`、
