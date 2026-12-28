@@ -424,7 +424,7 @@ RAG / NL2SQL は標準の接続 `rag` / `nl2sql`（各製品の `POST /api/mcp`�
 
 ## 7. UI information architecture
 
-サイドナビは上に一般の利用者の画面（AI 活用：チャット / 実行履歴。承認の画面はナビに出さず URL で開く。#5834）、その下に管理者の画面（Agent 構築：業務 Agent / スキル / 自動実行、改善・運用、セキュリティ設定、ユーザーとロール、運用設定、システム設定）を置く（#791。ナビの規則は [agents/ui.md](./agents/ui.md)、画面ごとのページの型は [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md)）。業務 Agent の編集画面では指示・スキル・モデル・データの範囲を選ぶ。
+サイドナビは上に一般の利用者の画面（AI 活用：チャット、RAG と NL2SQL の画面へのリンク、質問テンプレート、実行履歴。承認の画面はナビに出さず URL で開く。#5834）、その下に管理者の画面（Agent 構築：業務 Agent / スキル / 自動実行、改善・運用、セキュリティ設定、ユーザーとロール、運用設定、システム設定）を置く（#791。ナビの規則は [agents/ui.md](./agents/ui.md)、画面ごとのページの型は [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md)）。業務 Agent の編集画面では指示・スキル・モデル・データの範囲を選ぶ。
 
 チャットの画面（会話の履歴・処理の経過・回答の節と根拠・承認）の出し方は [agent-chat-answer-flow.md](./agent-chat-answer-flow.md) §6.1・§6.2・§6.8 にある。
 
