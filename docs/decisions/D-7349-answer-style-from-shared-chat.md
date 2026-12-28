@@ -11,6 +11,8 @@ guards:
   - rag/packages/rag_engine/tests/test_answer_style.py
   - rag/backend/tests/test_answer_style.py
   - rag/backend/tests/test_answer_style_oracle.py
+  - rag/backend/tests/test_mcp_rag_chat.py
+  - agent/backend/tests/test_answer_feedback.py
   - rag/backend/tests/test_audit_events.py
   - rag/backend/tests/test_security_api.py
   - rag/frontend/e2e/answer-style.spec.ts
@@ -20,7 +22,7 @@ guards:
 
 > [D-7343](./D-7343-answer-style-env-switch.md) を置き換えた。変えたのは、RAG が共通のチャット（[D-7348](./D-7348-ai-use-one-set.md)）から MCP で呼ばれたときも使う点だけ。ほかの規則は D-7343 から全部引き継ぐ。
 >
-> #7352 が入るまで、使うのは今の RAG のチャットだけ。
+> 印は #7352 で足した。3 製品の画面が共通のチャットを開くまでは、Agent のチャットと今の RAG のチャットの両方で使う。
 
 ## 決定
 
@@ -74,8 +76,8 @@ guards:
 
 ## 守るテスト
 
-`rag_chat` の印の判定のテストは、#7352 で足す。
-
+- `rag/backend/tests/test_mcp_rag_chat.py`: `rag_chat` の印が、利用者がチャットで送った質問だけに効くこと
+- `agent/backend/tests/test_answer_feedback.py`: Agent が、利用者がチャットで送った質問だけに印を付け、モデルに見せないこと
 - `backend_core/tests/test_answer_style.py`: 空なら何も足さないこと、データの外へ出られないこと、記録に本文と思考が残らないこと
 - `system_settings_backend/tests/test_answer_style.py`: 本人の既定のオフ、機能がオフの間の動き、本人だけの API、更新の条件と同時の 1 回、本人の操作が勝つこと
 - `system-settings/tests/answer-style.test.tsx`: 本人の画面の既定・保存・自動に戻す・削除の確認

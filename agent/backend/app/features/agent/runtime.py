@@ -1733,7 +1733,12 @@ class AgentRuntimeRepositoryContract(Protocol):
     def record_context_compaction(self, run_id: str, payload: JsonObject) -> None: ...
     def record_undeclared_tool_call(self, run_id: str, payload: JsonObject) -> None: ...
     def set_run_feedback(
-        self, run_id: str, feedback: RunFeedback, *, admin: bool = False
+        self,
+        run_id: str,
+        feedback: RunFeedback,
+        *,
+        admin: bool = False,
+        replacing: datetime | None = None,
     ) -> RunState: ...
     def thread_history(self, run_id: str) -> list[ChatHistoryTurn]: ...
     def thread_previous_runs(self, run_id: str) -> list[RunState]: ...
@@ -4271,14 +4276,24 @@ class AgentRuntimeRepository:
         self._audit_tool_steps_locked(run, closed)
 
     def set_run_feedback(
-        self, run_id: str, feedback: RunFeedback, *, admin: bool = False
+        self,
+        run_id: str,
+        feedback: RunFeedback,
+        *,
+        admin: bool = False,
+        replacing: datetime | None = None,
     ) -> RunState:
         """回答への評価を保存する（上書き。#774）。完了していない Run は RunNotRatableError。
 
-        `admin` は管理者の評価（本人の評価とは別の項目）。
+        `admin` は管理者の評価（本人の評価とは別の項目）。`replacing` は置き換える評価の日時で、
+        その間に付け直されていたら何も変えない（送り先の結果を後から足すとき。#7352）。
         """
         with self._lock:
             run = self._require_run(run_id)
+            if replacing is not None and (
+                run.feedback is None or run.feedback.updated_at != replacing
+            ):
+                return run.model_copy(deep=True)
             if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
                 raise RunNotRatableError(run_id)
             if admin:

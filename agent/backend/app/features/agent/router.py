@@ -279,6 +279,7 @@ from app.features.agent.runtime import (
     AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE,
     AGENT_UNPUBLISHED_MESSAGE,
     BUILTIN_RUNTIME_ID,
+    PERSONAL_DOCUMENTS_OFF_METADATA_KEY,
     AgentNotPublishedError,
     AgentProfile,
     AgentProfileCreate,
@@ -2759,6 +2760,7 @@ async def put_run_feedback(
             runtime_repository.set_run_feedback,
             run_id,
             saved.model_copy(update={"undelivered": undelivered}),
+            replacing=saved.updated_at,
         )
     return ApiResponse(data=await _operation_run(request, updated))
 
@@ -4250,6 +4252,10 @@ async def replay_run(
                 goal=run.goal,
                 agent_id=run.agent_id,
                 metadata={"replayed_from_run_id": run.id},
+                # 使わないと選んだ資料は、再実行でも使わない（#7352）。モデルは今の既定で作る。
+                include_personal_documents=not run.metadata.get(
+                    PERSONAL_DOCUMENTS_OFF_METADATA_KEY
+                ),
             ),
             created_by_user_uuid=_run_creator_user_uuid(request),
         )

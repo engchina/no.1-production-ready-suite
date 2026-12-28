@@ -21,10 +21,13 @@ from pytest import MonkeyPatch
 from security_support import client
 
 from app.features.agent import builtin_runtime
+from app.features.agent import router as agent_router
 from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.runtime import (
     AgentProfile,
+    FeedbackRating,
     RunCreateRequest,
+    RunFeedback,
     RunState,
     RunStatus,
     runtime_repository,
@@ -195,7 +198,9 @@ def test_feedback_reaches_every_product_and_keeps_what_was_not_delivered(
     run, _ = _run(
         monkeypatch, DATA_SKILL, [RAG_CALL, NL2SQL_CALL], [assistant_message("合成のまとめ")]
     )
-    mcp.outputs["nl2sql_submit_answer_feedback"] = McpToolError("HTTP_404", "見つかりません。")
+    mcp.outputs["nl2sql_submit_answer_feedback"] = McpToolError(
+        "http_error", "処理できませんでした。", status=503
+    )
 
     # 「ツールの使い方」は Agent だけの理由なので、RAG には理由を付けない。
     feedback = _rate(run, reason="wrong_action")
@@ -207,6 +212,32 @@ def test_feedback_reaches_every_product_and_keeps_what_was_not_delivered(
     assert (sql["arguments"]["rating"], sql["arguments"]["agent_answer"]) == ("bad", "combined")
     # Agent の評価は残り、届かなかった製品だけを示す。送り直すと消える。
     assert (feedback["reason"], feedback["undelivered"]) == ("wrong_action", ["nl2sql"])
-    del mcp.outputs["nl2sql_submit_answer_feedback"]
     mcp.outputs["nl2sql_submit_answer_feedback"] = DEFAULT_OUTPUTS["nl2sql_submit_answer_feedback"]
     assert _rate(run, reason="wrong_action")["undelivered"] == []
+
+
+def test_feedback_without_a_recorded_answer_is_not_reported_as_undelivered(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """回答の記録が無い（止めた・保持期間で消えた）回答は、送り直しても届かないので案内しない。"""
+    run, _ = _run(monkeypatch, RAG_SKILL, [RAG_CALL])
+    mcp.outputs["rag_submit_answer_feedback"] = McpToolError(
+        "http_error", "見つかりません。", status=404
+    )
+    assert _rate(run, reason="incorrect")["undelivered"] == []
+
+
+def test_feedback_changed_during_delivery_is_kept(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    run, _ = _run(monkeypatch, RAG_SKILL, [RAG_CALL])
+    newer = RunFeedback(rating=FeedbackRating.NOT_HELPFUL, comment="新しい評価")
+
+    def deliver(*_args: Any, **_kwargs: Any) -> list[str]:
+        runtime_repository.set_run_feedback(run.id, newer)
+        return ["rag"]
+
+    monkeypatch.setattr(agent_router, "deliver_run_feedback", deliver)
+    response = client.put(f"/api/runs/{run.id}/feedback", json={"rating": "helpful"})
+    assert response.status_code == 200, response.text
+    assert runtime_repository.get_run(run.id).feedback == newer
