@@ -4,11 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node node_modules/@typescript/native/bin/tsc --noEmit && vite build",
     "start": "vite preview",
     "lint": "node ../../platform/scripts/frontend-lint.mjs",
-    "typecheck": "tsc --noEmit",
-    "typecheck:e2e": "tsc -p tsconfig.e2e.json",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
+    "typecheck:e2e": "node node_modules/@typescript/native/bin/tsc -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },

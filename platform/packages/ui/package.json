@@ -48,11 +48,11 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json && node ./scripts/copy-css.mjs",
+    "build": "vite build && node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.build.json && node ./scripts/copy-css.mjs",
     "dev": "vite build --watch",
     "test": "vitest run",
     "lint": "node ../../scripts/frontend-lint.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.json --noEmit && node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.test.json --noEmit",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {

@@ -275,8 +275,8 @@ updates:
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
       # 型検査は TypeScript 7（@typescript/native の `tsc`）、lint と JS の API を使うテストは TypeScript 6
-      # （typescript = @typescript/typescript6）。typescript-eslint の peer が 6 を求める間は、typescript を 7 に上げない。
-      # peer が 7 だけを許す版になったら、6 とこの上限を外す（#5569）。
+      # （typescript = @typescript/typescript6）。どちらも npm: の別名なので、Dependabot は版を上げない（手で上げる。
+      # docs/agents/ci.md）。この上限は、別名をやめて普通の typescript に戻したときの備え（#5569）。
       - dependency-name: typescript
         versions: [">=7.0.0"]
 
