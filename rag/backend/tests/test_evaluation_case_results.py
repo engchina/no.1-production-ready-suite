@@ -14,6 +14,7 @@ from openpyxl import load_workbook  # type: ignore[import-untyped]
 
 from app.clients.oracle import OracleClient
 from app.main import app
+from app.rag import evaluation
 from app.rag.evaluation import EvaluationCaseResultCallback, EvaluationRunner, SearchPipeline
 from app.rag.evaluation_jobs import (
     EVALUATION_JOB_STALE_MESSAGE,
@@ -456,6 +457,100 @@ async def test_runner_reports_each_finished_case_with_its_position() -> None:
     ]
     assert finished_when_progress_ends == [3]
     assert metrics.case_count == 3
+
+
+async def _run_until_last_case_waits(
+    service: EvaluationJobService, first_saved: asyncio.Event
+) -> str:
+    """2 ケースを並行で実行し、1 件が終わって 2 件目が終わらないまま止まる評価を始める。
+
+    次に始めるケースが無いので、1 件目が終わった後の進捗は書かれない。
+    """
+    from app.schemas.evaluation import EvaluationCase
+
+    cases = [
+        EvaluationCase.model_validate(
+            {"id": f"row-{index + 2}", "query": f"合成の質問 {index}", "relevant_document_ids": []}
+        )
+        for index in range(2)
+    ]
+
+    second_started = asyncio.Event()
+
+    class Pipeline(_Pipeline):
+        async def run(self, request: Any, trace_id: str, *args: Any, **kwargs: Any) -> Any:
+            if request.query == "合成の質問 1":
+                second_started.set()
+                await asyncio.sleep(30)
+            await second_started.wait()
+            return await super().run(request, trace_id, *args, **kwargs)
+
+    async def on_case_result(*, case_index: int, result: EvaluationCaseResult) -> None:
+        await service.save_case_result(
+            "job-a",
+            pass_index=0,
+            case_index=case_index,
+            search_answer_profile_id=None,
+            result=result,
+        )
+        first_saved.set()
+
+    async def executor(progress: Any) -> EvaluationJobOutcome:
+        await EvaluationRunner(pipeline=cast(SearchPipeline, Pipeline())).run(
+            cases=cases, top_k=5, progress=progress, on_case_result=on_case_result
+        )
+        raise AssertionError("途中で終わるはず")
+
+    return await _submit(service, executor, total=2)
+
+
+@pytest.mark.parametrize("ending", ["cancel", "stale", "shutdown"])
+async def test_unfinished_job_counts_match_saved_cases(
+    owner: AuditRequestContext, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """残りのケースが無くなった後に終わっても、完了数は保存した結果と合う（#7372）。"""
+    # conftest は並行 1 に固定する。このずれは並行のときに起きる（既定は 2）。
+    monkeypatch.setattr(evaluation, "evaluation_concurrency", lambda _settings: 2)
+    store = MemoryEvaluationJobStore()
+    service = _service(store)
+    first_saved = asyncio.Event()
+    job_id = await _run_until_last_case_waits(service, first_saved)
+    await asyncio.wait_for(first_saved.wait(), timeout=5)
+
+    reader = service
+    if ending == "cancel":
+        assert (await service.cancel(job_id)).completed_cases == 1
+    elif ending == "stale":
+        # 別のプロセスが、heartbeat の途絶えた job として失敗にする。
+        reader = EvaluationJobService(store, worker_id="worker-b", stale_seconds=-1.0)
+    else:
+        await service.shutdown()
+
+    job = await reader.get(job_id)
+    assert job.status == ("CANCELLED" if ending == "cancel" else "FAILED")
+    assert job.partial_result is not None
+    assert job.completed_cases == job.partial_result.case_count == 1
+    listed = await reader.list_jobs(offset=0, limit=10)
+    assert [item.completed_cases for item in listed[0]] == [1]
+    await service.shutdown()
+
+
+async def test_unfinished_job_keeps_progress_when_a_case_was_not_saved(
+    owner: AuditRequestContext,
+) -> None:
+    """ケースの保存に失敗しても評価は続くので、終わったケースの数は減らさない（#7372）。"""
+    service = _service()
+
+    async def executor(progress: Any) -> EvaluationJobOutcome:
+        await _save_cases(service, "job-a", 1)
+        await progress(completed_cases=2, current_case_id="row-4")
+        raise RuntimeError("合成の失敗")
+
+    job_id = await _submit(service, executor)
+    await service.wait_for(job_id)
+
+    job = await service.get(job_id)
+    assert (job.status, job.completed_cases) == ("FAILED", 2)
 
 
 @pytest.fixture

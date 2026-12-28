@@ -725,7 +725,23 @@ class QualityEvaluationService:
         if job is None:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         self._wake_quality_evaluation_job_if_needed(job)
-        return job_summary(job)
+        return self._summary_with_partial_results(job)
+
+    def _summary_with_partial_results(
+        self, job: QualityEvaluationJobRecord
+    ) -> QualityEvaluationJobSummary:
+        """詳細の応答。途中で終わった評価は、完了した試行だけの集計を付ける（#7366）。
+
+        保存した集計は、最後まで終わったときと lease の引き継ぎのときにしか更新しないので、
+        中止・失敗では空か古い。結果の無いエンジンは、測ったように見える 0% を出さないよう含めない。
+        """
+        summary = job_summary(job)
+        if job.status in {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}:
+            results = self._repository.all_results(job.job_id)
+            summary.engine_summaries = [
+                item for item in self._summaries(job, results) if item.total_attempts
+            ]
+        return summary
 
     def peek_job(self, job_id: str) -> QualityEvaluationJobSummary:
         return job_summary(self.peek_job_record(job_id))
@@ -784,7 +800,7 @@ class QualityEvaluationService:
         if job is None:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status == QualityEvaluationStatus.CANCELLED:
-            return job_summary(job)
+            return self._summary_with_partial_results(job)
         if job.status in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
                 "この SQL 生成評価 job は既に完了しているため中止できません。"
@@ -808,7 +824,7 @@ class QualityEvaluationService:
             if latest is None:
                 raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
             if latest.status == QualityEvaluationStatus.CANCELLED:
-                return job_summary(latest)
+                return self._summary_with_partial_results(latest)
             if latest.status in _TERMINAL_STATUSES:
                 raise QualityEvaluationJobStateError(
                     "この SQL 生成評価 job は既に完了しているため中止できません。"
@@ -820,7 +836,7 @@ class QualityEvaluationService:
             "quality_evaluation_cancelled",
             extra={"job_id": saved.job_id, "profile_id": saved.profile_id},
         )
-        return job_summary(saved)
+        return self._summary_with_partial_results(saved)
 
     def run_next_job(self, *, worker_id: str | None = None) -> bool:
         claimed = self._repository.claim_job(
