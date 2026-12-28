@@ -668,7 +668,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_saving_legacy_json_writes_new_keys",
             "test_saving_other_sections_is_not_blocked_by_saved_duplicate_model_ids",
             "test_saving_other_sections_is_not_blocked_by_saved_invalid_defaults",
-            "test_seed_is_not_kept",
+            "test_retired_field_is_not_kept",
             "test_shared_document_keeps_unknown_keys_and_loads_without_product_sections",
             "test_unregistered_judge_model_is_rejected_after_other_defaults",
         }
