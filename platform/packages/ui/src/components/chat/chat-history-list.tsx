@@ -222,9 +222,10 @@ function HistoryBody({
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* 前の検索語・ページの一覧を残した取り直しは、一覧の先頭に出す（`ListPicker` と同じ。#7301）。 */}
+        {/* 前の検索語・ページの一覧を残した取り直しは、一覧の先頭に出す（`ListPicker` と同じ。#7301）。
+            `ProcessingIndicator` は container query の入れ物で中身の幅を外へ伝えないので、外枠の幅を決める（#7356）。 */}
         {stale ? (
-          <div className="pointer-events-none absolute left-0 top-0 z-10 p-2">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-2">
             <ProcessingIndicator
               active
               label={query ? CHAT_HISTORY_SEARCH_LABELS.refreshing : labels.loading}
