@@ -15,7 +15,6 @@ from rag_parser_core import oci_enterprise_ai as shared_client
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient, config_from_settings
 from app.config import EnterpriseAiConfiguredModel, Settings
 from app.readiness import READINESS_MISSING_CREDENTIALS, READINESS_OK, _enterprise_ai_check
-from app.services.control import service_runtime_env
 
 PRIMARY = "https://primary.example/openai/v1"
 SECONDARY = "https://secondary.example/openai/v1"
@@ -166,15 +165,6 @@ def test_default_transport_is_built_per_connection(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(shared_client, "_DefaultEnterpriseAiTransport", Recording)
     OciEnterpriseAiClient(settings=_settings())
     assert built == [PRIMARY, SECONDARY]
-
-
-def test_parser_service_env_uses_vision_model_connection() -> None:
-    """OCI parser は VLM 抽出だけなので、既定の Vision モデルの接続を渡す。"""
-    env = service_runtime_env(_settings())
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"] == SECONDARY
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_API_KEY"] == "sk-secondary"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID"] == "ocid1.project.secondary"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL"] == "vision-b"
 
 
 def test_engine_settings_use_answer_and_vision_connections(tmp_path: Path) -> None:

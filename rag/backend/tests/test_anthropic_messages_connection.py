@@ -44,7 +44,6 @@ from app.clients.oci_enterprise_ai import (
     config_from_settings,
 )
 from app.config import EnterpriseAiConfiguredModel, Settings
-from app.services.control import service_runtime_env
 
 PRIMARY = "https://primary.example/openai/v1"
 CLAUDE_ENDPOINT = "https://claude-gateway.example"
@@ -189,13 +188,6 @@ def test_config_keeps_vision_connection_api_separate() -> None:
     vision = config.for_vision()
     assert vision.oci_enterprise_ai_model_api == MODEL_API_RESPONSES
     assert vision.oci_enterprise_ai_endpoint == PRIMARY
-
-
-def test_service_runtime_env_accepts_quaternary_vision_model() -> None:
-    """parser のサービスの env を書く処理が、Messages API の接続で失敗しない。"""
-    env = service_runtime_env(_settings(quaternary_endpoint=CLAUDE_ENDPOINT))
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"] == CLAUDE_ENDPOINT
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_API_KEY"] == "sk-ant-test"
 
 
 def test_engine_settings_pass_model_api_per_connection(tmp_path: Path) -> None:

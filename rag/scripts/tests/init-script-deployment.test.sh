@@ -194,7 +194,13 @@ run_systemd_case() (
     touch "${case_dir}/enabled/production-ready-rag-${removed}.service"
   done
   RAG_SERVICES=(preprocess-office-to-pdf preprocess-csv-to-jsonl parser-docling parser-unstructured parser-structured-records-jsonl parser-xml-tree-json)
+  # 以前の版が書いた、API key を含む実行用の env（#7340）。
+  mkdir -p "${BACKEND_DIR}"
+  echo 'PLATFORM_OCI_ENTERPRISE_AI_API_KEY="stale"' > "${BACKEND_DIR}/service-runtime.env"
   configure_systemd > "${case_dir}/first.log" 2>&1
+  if [ -e "${BACKEND_DIR}/service-runtime.env" ]; then
+    fail "再配備で service-runtime.env（API key の写し）が消えない（#7340）"
+  fi
   cp "${case_dir}/systemctl.log" "${case_dir}/first-systemctl.log"
   cp "${SUDOERS_DIR}/production-ready-rag-services" "${case_dir}/first-sudoers"
 
@@ -455,8 +461,9 @@ fi
 grep -Fqx "ExecStart=${rag_dir}/services/parsers/docling/.venv/bin/gunicorn app.main:app --worker-class uvicorn.workers.UvicornWorker --bind 127.0.0.1:18020 --workers 1 --timeout 300 --graceful-timeout 30 --error-logfile -" "${docling_unit}" \
   || fail "parser-docling が自分の venv で 127.0.0.1:18020 に bind していない"
 grep -Fqx "WorkingDirectory=${rag_dir}/services/parsers/docling" "${docling_unit}" || fail "parser-docling の作業ディレクトリが違う"
-grep -Fqx "EnvironmentFile=-${rag_dir}/backend/service-runtime.env" "${docling_unit}" \
-  || fail "parser-docling がサービス実行用の env（HF / OCI Enterprise AI）を読まない"
+if grep -q '^EnvironmentFile=' "${docling_unit}"; then
+  fail "parser-docling の unit が env ファイル（API key の写し）を読む（#7340）"
+fi
 grep -Fqx "Environment=HOME=${TEST_TMP_DIR}/systemd/service-home" "${docling_unit}" \
   || fail "parser-docling の HOME（モデルのキャッシュ）が SERVICE_HOME ではない"
 grep -Fqx "User=${service_user}" "${docling_unit}" || fail "parser-docling が SERVICE_USER で動いていない"
