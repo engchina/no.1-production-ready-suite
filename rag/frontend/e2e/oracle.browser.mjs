@@ -151,7 +151,7 @@ export async function check({ page, dir, expect, login, shot }) {
     const theme = globalThis.sessionStorage.getItem("test-next-theme");
     if (theme) {
       globalThis.sessionStorage.removeItem("test-next-theme");
-      globalThis.localStorage.setItem("production-ready-rag.ui", JSON.stringify({ state: { theme }, version: 0 }));
+      globalThis.localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme }, version: 0 }));
     }
   });
   for (const width of [1440, 375])

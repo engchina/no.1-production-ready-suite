@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """統合 OCI Resource Manager stack zip の入力契約と配備契約を検証する（#217）。
 
-1つの ADB を全製品で共有し、選んだ製品（RAG / NL2SQL / Agent）\
+1つの ADB を全製品で共有し、3 製品（RAG / NL2SQL / Agent）\
 をすべて 1 台の Compute に入れる stack（#1316）の、
 Resource Manager フォーム・Terraform・cloud-init と、platform/deploy \
 の suite の配備（Nginx の prefix・HTTPS）、
@@ -93,7 +93,7 @@ BASTION_DEFAULTS = {
     "bastion_boot_volume_vpus": "10",
 }
 BASTION_VNC_PORT = "5901"
-# 製品ごとの入力は、その製品を選んだときだけフォームに出す（group
+# 製品ごとの入力は、主 Compute を作るときだけフォームに出す（group
 # の visible と、group 内の変数の接頭辞）。
 PRODUCT_GROUPS = {
     "NL2SQL Deep Data Security": "nl2sql",
@@ -125,7 +125,7 @@ TLS_SERVER_SUBJECT_PREFIX = "/C=JP/ST=Tokyo/L=Minato-ku/O=Oracle/OU=Production R
 SUITE_DEPLOY_DIR = REPO_ROOT / "platform" / "deploy"
 # 3製品の構成管理者（system_admin。共通 .env の PLATFORM_ADMIN_*）
 # のパスワードは共通の入力（#214 / #215）。
-# 製品を選ばないとフォームから消えるため、Resource Manager
+# 主 Compute を作らないとフォームから消えるため、Resource Manager
 # では任意入力にして Terraform の precondition で必須にする。
 ADMIN_PASSWORD_VARIABLE = "app_admin_login_user_password"
 # Compute と ADB の配備を許可するリージョン。
@@ -1009,7 +1009,7 @@ def _verify_terraform(
     _require_all(
         compute,
         [
-            # 選んだ製品はすべて 1 台の Compute に入れる（#1316）。
+            # 3 製品はすべて 1 台の Compute に入れる（#1316）。
             'resource "oci_core_instance" "suite" {',
             # deploy_suite=false では作らない。count を足す前の
             # stack の Compute を作り直さない（#6430）。

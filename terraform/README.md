@@ -1140,7 +1140,7 @@ root の [README.md](../README.md)「OCI へのデプロイ」のボタンも `r
 ## 製品ごとの stack からの移行
 
 既存の製品ごとの stack で作った環境は、そのまま動き続けます。統合 stack へ移る場合は、新しい stack を作って「既存の Autonomous AI Database を選択」で
-今の ADB を指定し、配備する製品を選んで apply します（Compute は新しく作られます）。新しい Compute で動作を確認してから、古い stack の Compute を destroy してください。
+今の ADB を指定して apply します（Compute は新しく作られます）。新しい Compute で動作を確認してから、古い stack の Compute を destroy してください。
 古い stack が ADB を作っていた場合、その stack を destroy すると ADB も削除されます。
 
 入力の名前は、製品固有のものに製品名の接頭辞を付けました。

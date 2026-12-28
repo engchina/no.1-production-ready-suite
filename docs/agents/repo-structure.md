@@ -21,7 +21,7 @@ updated: 2026-12-28
 | `agent/` | Production Control Plane for AI Agents |
 | `suite/` | 製品をまたぐスイートのアプリケーション（独立の uv project。常駐のサービスは持たない）。`evaluation/`（`pr_suite_evaluation`）は製品横断の評価の CLI で、製品を公開の MCP と API キーだけで呼ぶ（[README](../../suite/evaluation/README.md)。#3240） |
 | `skills/` | 組み込みのスキル（Agent Skills の形式 `skills/<name>/SKILL.md`）。Agent が読み、Claude Code・Codex などの外部の Agent にも配る（`.claude-plugin/` の plugin marketplace。#1816。[設計](../../agent/docs/agent-control-plane-design.md)） |
-| `terraform/` | OCI Resource Manager の統合 stack（ADB 1 つ＋選んだ製品をすべて入れる 1 台の Compute。[README](../../terraform/README.md)） |
+| `terraform/` | OCI Resource Manager の統合 stack（ADB 1 つ＋3 製品をすべて入れる 1 台の Compute。[README](../../terraform/README.md)） |
 
 ## 依存の向きと連携
 

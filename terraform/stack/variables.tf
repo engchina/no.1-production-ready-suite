@@ -434,7 +434,7 @@ variable "instance_shape" {
   }
 }
 
-# 選んだ製品は 1 台の Compute に入れる（#1316）。既定は 4 OCPU / 32 GB / boot volume 200 GB（利用者の決定。
+# 3 製品を 1 台の Compute に入れる（#1316）。既定は 4 OCPU / 32 GB / boot volume 200 GB（利用者の決定。
 # メモリは 2026-10-20、#2668）。RAG の CPU の parser（Docling）が最も多く使うので、負荷に合わせて上げる。
 variable "instance_flex_shape_ocpus" {
   description = "OCPUs of the Compute instance that runs every selected product."
@@ -685,8 +685,7 @@ variable "application_git_ref" {
 }
 
 # ---------------------------------------------------------------- 配備する製品
-# 選んだ製品は 1 台の Compute に入れる（#1316）。最低1つは選ぶ（adb.tf の precondition で検証する）。
-# ADB と Wallet は1つだけ作り、選んだ製品すべてで共有する。
+# 3 製品をすべて 1 台の Compute に入れる（#1316・#7351）。ADB と Wallet は1つだけ作り、全製品で共有する。
 
 # false なら主 Compute（3 製品）を作らず、stack の ADB を AIDP・PAF・OAC だけに使う（#6430）。
 variable "deploy_suite" {

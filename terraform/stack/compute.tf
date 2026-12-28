@@ -1,4 +1,4 @@
-# 選んだ製品（RAG / NL2SQL / Agent）をすべて 1 台の Compute に入れる（#1316）。ADB と Wallet は adb.tf の1つを共有する。
+# 3 製品（RAG / NL2SQL / Agent）をすべて 1 台の Compute に入れる（#1316）。ADB と Wallet は adb.tf の1つを共有する。
 # - 3製品とも Docker を使わず、uv の venv + systemd + Nginx に直接配備する（#286 / #356）。
 # - 配備は platform/deploy/suite-init.sh が、各製品の <製品>/init_script.sh を順に呼んで行う。backend・worker・
 #   RAG の前処理 / parser は製品ごとに独立した unit と port（127.0.0.1）で動き、Nginx の site だけを 1 つにする

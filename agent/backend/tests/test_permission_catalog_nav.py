@@ -56,6 +56,15 @@ SHARED_NAV_ITEMS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
 }
 
+# 「AI 活用」の共通の項目（system-settings の `aiUseNavItems`。#7351）。製品だけの項目
+# （nav-config の `AI_USE_ITEMS`）はチャットの直後に入る。
+AI_USE_FIRST = 'labelKey: "nav.chat", permission: MENU_PERMISSIONS.chat'
+AI_USE_LAST = (
+    'labelKey: "nav.questionTemplates", permission: MENU_PERMISSIONS.questionTemplates, '
+    'labelKey: "nav.history", permission: MENU_PERMISSIONS.runs'
+)
+_AI_USE_ITEMS = re.compile(r"^const AI_USE_ITEMS: NavItem\[\] = \[\n(.*?)^\];$", re.S | re.M)
+
 _NAV_TOKEN = re.compile(
     r'\btitleKey: "(?P<title>[^"]+)"'
     r'|\blabelKey: "(?P<label>[^"]+)"'
@@ -80,6 +89,17 @@ def _i18n() -> dict[str, str]:
     return {**_entries("lib/rag-i18n.ts"), **_entries("lib/i18n.ts")}
 
 
+def _nav_source() -> str:
+    """nav-config の `aiUseNavItems(...)` を、並べる項目に置き換えた文。"""
+    source = _read("components/layout/nav-config.ts")
+    own = _AI_USE_ITEMS.search(source)
+    items = own[1] if own else ""
+    assert source.count("aiUseNavItems({") == 1
+    return _AI_USE_ITEMS.sub("", source).replace(
+        "aiUseNavItems({", f"{AI_USE_FIRST}, {items} {AI_USE_LAST}, ({{"
+    )
+
+
 def _sidebar_nav() -> list[tuple[str, list[tuple[str, str]]]]:
     """サイドナビの（見出し, [(表示名, メニュー権限の code)]）を nav-config の順に返す。
 
@@ -90,7 +110,7 @@ def _sidebar_nav() -> list[tuple[str, list[tuple[str, str]]]]:
         match["key"]: match["code"] for match in _MENU_CODE.finditer(_read("lib/permissions.ts"))
     }
     sections: list[tuple[str, list[list[str]]]] = []
-    for match in _NAV_TOKEN.finditer(_read("components/layout/nav-config.ts")):
+    for match in _NAV_TOKEN.finditer(_nav_source()):
         if match["title"]:
             sections.append((match["title"], []))
         elif match["label"]:

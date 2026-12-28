@@ -61,7 +61,7 @@ describe("製品の切り替え（#7351）", () => {
     act(() => trigger().click());
     expect(items().map((item) => [item.textContent, item.getAttribute("href"), item.getAttribute("aria-current")])).toEqual([
       ["Production Ready Agent", "/agent/", null],
-      ["Production Ready RAG", "/rag/", "true"],
+      ["Production Ready RAG", null, "true"],
       ["Production Ready NL2SQL", "/nl2sql/", null],
     ]);
     expect(document.activeElement).toBe(items()[0]);
@@ -70,9 +70,9 @@ describe("製品の切り替え（#7351）", () => {
   it("今の製品を選ぶと、画面を移らずにメニューだけを閉じる", () => {
     render();
     act(() => trigger().click());
-    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
-    act(() => { items()[1].dispatchEvent(click); });
-    expect(click.defaultPrevented).toBe(true);
+    // リンクではないので、未保存の編集の確認（リンクの click を受ける離脱のガード）も出ない。
+    expect(items()[1].closest("a")).toBeNull();
+    act(() => items()[1].click());
     expect(items()).toEqual([]);
     expect(document.activeElement).toBe(trigger());
   });

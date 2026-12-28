@@ -159,8 +159,8 @@ FULL=1 scripts/check-all.sh                                 # CI と同じく全
 ## OCI への配備（Resource Manager）
 
 3製品共通の Terraform stack（monorepo root の `terraform/stack/`）で配備します。Autonomous AI Database は RAG / NL2SQL と共有し、
-Agent Control Plane は専用の Compute 1 台に配備します。ログインは構成管理者 `system_admin`（`app_admin_login_user_password`。RAG / NL2SQL と共通）と、
-ユーザー管理で作る DB ユーザーです。「配備する製品」で Agent Control Plane を選び、入力・instance 上の構成・制約は
+Agent Control Plane はRAG / NL2SQL と同じ Compute 1 台に配備します。ログインは構成管理者 `system_admin`（`app_admin_login_user_password`。RAG / NL2SQL と共通）と、
+ユーザー管理で作る DB ユーザーです。3 製品は必ず一緒に配備します。入力・instance 上の構成・制約は
 [terraform/README.md](../terraform/README.md) を参照してください。
 
 ## 主要 API

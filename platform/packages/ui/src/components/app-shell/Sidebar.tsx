@@ -314,23 +314,29 @@ function SidebarProductMenu({
       </SidebarTooltip>
       {menu.open ? (
         <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={label} className="min-w-56 gap-0.5">
-          {products.map((product) => (
-            <a
-              key={product.id}
-              href={product.href}
-              role="menuitem"
-              aria-current={product.current ? "true" : undefined}
-              className={cn(buttonVariants({ variant: "ghost" }), "w-full justify-start px-2 no-underline")}
-              onClick={(event) => {
-                menu.closeAndRestoreFocus();
-                // 今の製品を選んだときは、開いている画面のまま閉じる（新しいタブで開く操作は既定のまま）。
-                if (product.current && isPlainClick(event)) event.preventDefault();
-              }}
-            >
-              <Check size={BUTTON_ICON_SIZE} aria-hidden className={product.current ? undefined : "invisible"} />
-              <span>{product.label}</span>
-            </a>
-          ))}
+          {products.map((product) => {
+            const itemProps = {
+              role: "menuitem",
+              className: cn(buttonVariants({ variant: "ghost" }), "w-full justify-start px-2 no-underline"),
+              onClick: menu.closeAndRestoreFocus,
+            };
+            const content = (
+              <>
+                <Check size={BUTTON_ICON_SIZE} aria-hidden className={product.current ? undefined : "invisible"} />
+                <span>{product.label}</span>
+              </>
+            );
+            // 今の製品は、開いている画面のまま閉じるだけ。リンクにすると、離脱のガードが未保存の編集の確認を出す。
+            return product.current ? (
+              <button key={product.id} type="button" aria-current="true" {...itemProps}>
+                {content}
+              </button>
+            ) : (
+              <a key={product.id} href={product.href} {...itemProps}>
+                {content}
+              </a>
+            );
+          })}
         </FloatingActionMenu>
       ) : null}
     </div>
