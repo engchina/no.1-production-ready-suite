@@ -693,6 +693,13 @@ const agentJa = {
   "appearance.theme.dark": "ダーク",
 
   "nav.chat": "チャット",
+  "nav.search": "RAG 検索",
+  "nav.wikiSearch": "Wiki 検索",
+  "nav.graphSearch": "Graph 検索",
+  "nav.personalDocuments": "個人用の資料",
+  "nav.query": "SQL 生成",
+  "nav.directSql": "SELECT SQL を実行",
+  "nav.sqlToQuestion": "SQL から質問を生成",
   "chat.title": "チャット",
   "chat.subtitle": "回答の出典と使用ツールを確認できます。",
   "chat.agent.label": "業務 Agent",
