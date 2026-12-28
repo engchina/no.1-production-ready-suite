@@ -337,7 +337,13 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
       await expandSidebarSections(sidebar);
       const hrefs = await sidebar
         .locator("nav a[href]")
-        .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
+        .evaluateAll((links) =>
+          links
+            .map((link) => new URL((link as HTMLAnchorElement).href))
+            // RAG と NL2SQL の画面（別の origin。#7351）は、それぞれの製品の同じテストが確かめる。
+            .filter((url) => url.origin === window.location.origin)
+            .map((url) => url.pathname)
+        );
       expect(hrefs).toEqual(SCREENS.map(pathOf));
     });
 

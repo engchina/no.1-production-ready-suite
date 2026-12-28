@@ -1,3 +1,4 @@
+import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { mockAuditLogs } from "../../../platform/packages/ui/e2e/audit-log-scenario";
 import { mockQuestionTemplates } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import { inspectButtonContract } from "../../../platform/packages/ui/e2e/button-contract";
@@ -382,9 +383,14 @@ interface Screen {
   act?: (page: Page) => Promise<void>;
 }
 
+/** Agent のチャット（会話はまだ無い。#7352）。 */
+async function mockEmptyAgentChat(page: Page) {
+  await mockAgentChat(page);
+}
+
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
-  { path: "/previous-chat?search_answer_profile_id=bv-1" },
+  { path: "/chat", setup: mockEmptyAgentChat },
   { path: "/search" },
   { path: "/wiki-search" },
   { path: "/graph-search" },
@@ -441,7 +447,7 @@ const SCREENS: Screen[] = [
  * サイドナビの行に無い画面（#1873。アカウントの画面はサイドナビの下部のアカウントの欄から開く）。
  * SCREENS と同じく axe と通知の置き場所を確かめ、「ナビの全項目」の比較には含めない。
  */
-const NON_NAV_SCREENS: Screen[] = [{ path: "/account" }, { path: "/account?tab=password" }, { path: "/account?tab=answer-style" }];
+const NON_NAV_SCREENS: Screen[] = [{ path: "/previous-chat?search_answer_profile_id=bv-1" }, { path: "/account" }, { path: "/account?tab=password" }, { path: "/account?tab=answer-style" }];
 
 /** 淡い色の面（選んだ行・状態の表示）が出る状態。 */
 const STATES: (Screen & { name: string })[] = [
