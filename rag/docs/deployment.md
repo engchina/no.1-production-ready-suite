@@ -1,6 +1,6 @@
 ---
 title: "デプロイメント"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: rag
 created: 2026-06-14
@@ -307,8 +307,7 @@ ADB（Oracle Autonomous AI Database）と Wallet も stack が用意し（NL2SQL
 | 前処理 / parser | `production-ready-rag-<service>.service`（サービスごとの venv の gunicorn、`127.0.0.1:<port>`）。対象は stack の `rag_services`（前処理 4 つ・parser-docling・parser-structured-records-jsonl・parser-xml-tree-json と、選べば parser-unstructured）。parser-xml-tree-json は既定は停止で、初めて配備しても起動しない（#2453）。GPU の parser は配備しない |
 | frontend | host の Node.js 24 で `platform` と `rag/frontend` を build し、Nginx が `rag/frontend/dist` を配信して `/api/` を backend へ proxy する |
 | upload の上限 | Nginx の `client_max_body_size` は backend の `RAG_MAX_UPLOAD_BYTES`（`backend/.env`。既定 100 MiB）+ 10 MiB（MiB で切り上げ。Refs #306） |
-| 設定 | `platform/.env`（`PLATFORM_*`）と `rag/backend/.env`（`RAG_*`）。どちらも `ragsvc` だけが読める 0600。前処理 / parser の unit はどちらも読まず、backend が書く実行用の env（`RAG_SERVICE_RUNTIME_ENV_FILE`）だけを EnvironmentFile で読む |
-| サービス実行用 env | `rag/backend/service-runtime.env`（0600）。サービス管理が起動 / 再起動の前に実効 OCI Enterprise AI 設定を書き、前処理 / parser の unit が EnvironmentFile で読む |
+| 設定 | `platform/.env`（`PLATFORM_*`）と `rag/backend/.env`（`RAG_*`）。どちらも `ragsvc` だけが読める 0600。前処理 / parser の unit はどちらも読まない（モデルを呼ばないので、接続や API key は渡さない。#7340） |
 | ログ | `/var/log/rag-init.log`、`journalctl -u production-ready-rag-<service>.service` |
 
 ### サービス管理画面と sudoers

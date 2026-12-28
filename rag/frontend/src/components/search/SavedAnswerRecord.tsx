@@ -37,7 +37,8 @@ export function SavedAnswerRecord({
         operationKey="search-history-detail-load"
         testId="search-history-detail-loading"
       >
-        <Skeleton className="h-24 w-full" />
+        {/* 使ったモデルと検索の件数の短い行になる（呼び出しは詳細だけの「処理の詳細」。#7341）。 */}
+        <Skeleton className="h-10 w-full" />
       </TimedLoadingState>
     );
   }

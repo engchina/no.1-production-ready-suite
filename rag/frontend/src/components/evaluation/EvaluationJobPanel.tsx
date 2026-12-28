@@ -112,7 +112,6 @@ export function EvaluationJobPanel({
           finishedAt={job.finished_at}
           label={t("evaluation.actions.running")}
           finalLabel={evaluationJobStatusLabel(job.status)}
-          showSlowMessage={active}
           placement="job"
           testId={`${testPrefix}-timing`}
           // 「中止」の要求中は、そのボタンの loading がスピナーを出す（同じ処理のスピナーは 1 つ。#416）。

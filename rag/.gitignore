@@ -264,5 +264,5 @@ USER.md
 # rag_engine の既定の出力先（RAG_ENGINE_OUTPUT_DIR 未設定時。parser サービスを起動すると作られる）
 .runs/
 
-# サービス管理が起動/再起動の前に書くサービス実行用の env ファイル（secret を含む。#286）
+# 以前の版のサービス管理が書いた env ファイル（secret を含む。今は書かない。#7340）
 backend/service-runtime.env

@@ -31,11 +31,10 @@ test("根拠の最初の読み込みは本文の領域の中に 1 行で出し�
   const content = page.getByTestId("evidence-reader-content");
   const loading = page.getByTestId("evidence-reader-loading");
   await expect(loading).toBeVisible();
-  // 本文の領域の中にあり、遅延の案内の行を予約しない。
+  // 本文の領域の中にあり、処理の名前と経過時間の 1 行だけにする。
   await expect(content.getByTestId("evidence-reader-loading")).toHaveCount(1);
-  await expect(loading.locator("[data-processing-slow]")).toHaveCount(0);
   const indicator = (await loading.getByTestId("evidence-reader-loading-processing").boundingBox())!;
-  expect(indicator.height).toBeLessThanOrEqual(page.viewportSize()!.width < 640 ? 64 : 32);
+  expect(indicator.height).toBeLessThanOrEqual(32);
   // 灰色の面は枠の 1 つだけ（本文の領域には付けない）で、枠は本文の領域の高さを埋める。
   await expect(content).not.toHaveClass(/bg-surface-sunken/);
   const contentBox = (await content.boundingBox())!;

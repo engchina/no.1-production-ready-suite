@@ -88,10 +88,10 @@ function apiWith(overrides: Partial<DatabaseSettingsApi> = {}): DatabaseSettings
   };
 }
 
-async function renderPage(api: DatabaseSettingsApi) {
+async function renderPage(api: DatabaseSettingsApi, adbInfo: AdbInfoData | null = AVAILABLE) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, SETTINGS);
-  client.setQueryData(ADB_INFO_QUERY_KEY, AVAILABLE);
+  if (adbInfo) client.setQueryData(ADB_INFO_QUERY_KEY, adbInfo);
   await act(async () => {
     root.render(
       <MemoryRouter>
@@ -317,5 +317,12 @@ describe("Autonomous Database の情報の読み込み中", () => {
     expect(host.querySelector('[data-testid="settings-adb-loading"]')).toBeNull();
     // 取得した状態（見出しの StatusBadge）へ置き換わる。
     expect(host.textContent).toContain("起動済み");
+  });
+
+  it("ADB の情報の読み込み中は 1 行だけを出す（届いた内容は見出しの状態に出るので Skeleton を置かない。#7341）", async () => {
+    await renderPage(apiWith({ getAdbInfo: never }), null);
+    const loading = host.querySelector('[data-testid="settings-adb-loading"]')!;
+    expect(loading.textContent).toContain("Autonomous Database の情報を読み込んでいます");
+    expect(loading.querySelector(".animate-pulse")).toBeNull();
   });
 });

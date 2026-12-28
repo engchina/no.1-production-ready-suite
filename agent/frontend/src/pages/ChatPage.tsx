@@ -1586,7 +1586,6 @@ function RunChatTurn({
           3 製品で同じ。#1145）。
         */}
         {/* 経過時間は Run の作成（送信の受付）から数え続ける（段階ごとに 0 に戻さない。#1176）。 */}
-        {/* 承認・回答前の確認の答えは人の操作を待つので、遅延の案内を出さない（実行の詳細と同じ。#1839）。 */}
         {legacyProgress ? (
           // span の無い古い形式の記録は、処理の経過を出せないことを同じ位置に示す（空白にしない。#3226）。
           <RunProgressCard>
@@ -1609,7 +1608,6 @@ function RunChatTurn({
             footer={<RunUsedModels models={run.usage?.model ? [{ label: "LLM", value: run.usage.model, valueKind: "identifier" as const }] : []} events={progress.events} />}
             steps={stepsWithDetails}
             startedAt={run.created_at}
-            slowAfterMs={WAITING_STATUSES.has(run.status) ? Number.POSITIVE_INFINITY : undefined}
             // 共通の span の表に書けなかった span がある（#3226 の案 A）。経過の一覧が全部ではないことを示す。
             partial={progress.partial}
             readTruncated={progress.readTruncated}

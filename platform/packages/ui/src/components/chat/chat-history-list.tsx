@@ -229,7 +229,6 @@ function HistoryBody({
               active
               label={query ? CHAT_HISTORY_SEARCH_LABELS.refreshing : labels.loading}
               placement="action"
-              showSlowMessage={false}
               revealDelayMs={REFRESH_REVEAL_DELAY_MS}
               className="shadow-sm"
             />

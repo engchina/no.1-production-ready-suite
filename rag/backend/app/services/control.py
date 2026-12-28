@@ -15,19 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
-from uuid import uuid4
 
 from app.config import (
     Settings,
-    enterprise_ai_connection_for_model,
-    enterprise_ai_default_model_id,
-    enterprise_ai_output_token_budget,
-    enterprise_ai_reasoning_effort_to_send,
-    enterprise_ai_vision_model_id,
 )
 from app.services.catalog import ServiceCatalogEntry
 from app.services.systemd import (
@@ -52,24 +44,6 @@ ServiceLogsSource = Literal["journald"]
 # failed → 502 にする。
 ServiceFailureReason = Literal["unit_not_found", "permission_denied", "unavailable", "failed"]
 
-# サービス実行用の env ファイルに書く key(値は backend の実効設定)。
-# PLATFORM_OCI_ENTERPRISE_AI_* は
-# OCI parser が読む名前。docling の Vision が読んでいた接頭辞なしの OCI_ENTERPRISE_AI_* は、
-# Vision を backend の解析後の共通の段へ移した(#497)ため渡さない(docling は LLM を呼ばない)。
-SERVICE_RUNTIME_ENV_KEYS = (
-    "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT",
-    "PLATFORM_OCI_ENTERPRISE_AI_API_KEY",
-    "PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID",
-    "PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL",
-    "PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL",
-    "PLATFORM_OCI_ENTERPRISE_AI_VLM_PATH",
-    "PLATFORM_OCI_ENTERPRISE_AI_LLM_PATH",
-    "PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT",
-    "PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT",
-    "PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS",
-    "PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS",
-)
-_RUNTIME_ENV_FILE_MODE = 0o600
 _ACTION_LABELS: dict[ServiceAction, str] = {
     "start": "起動",
     "stop": "停止",
@@ -148,85 +122,6 @@ def systemd_unavailable_message(detail: str) -> str:
     )
 
 
-def service_runtime_env(settings: Settings) -> dict[str, str]:
-    """マイクロサービスの unit に渡す実行用の環境変数(backend の実効設定)。
-
-    parser のサービスはモデル設定 JSON を読まず env からのみ OCI Enterprise AI の設定を読むため、
-    backend が解決済みの実効値(model-settings.json 由来を含む)を渡す。これで「モデル画面で設定 →
-    parser 再起動 → 稼働中」が成立する(parser は起動時に 1 回だけ env を読むため再起動が必要)。
-    parser のサービスが呼ぶのは Vision のモデルなので、接続(endpoint / API key / project)は既定の
-    Vision モデルの接続を渡す(#533。セカンダリ接続を選んだ Vision モデルでも同じ接続で呼ぶ)。
-    推論(思考)の量(#1425)は、それぞれのモデルの送る値を渡す(none は空 = 送らない)。
-    出力の上限(#1719)は、それぞれのモデルの値を渡す(platform の
-    `enterprise_ai_output_token_budget`。共通の LLM / VLM の出力の上限は無い)。
-    """
-    from app.clients.oci_enterprise_ai import connection_endpoint
-
-    vlm_model = enterprise_ai_vision_model_id(settings)
-    default_model = enterprise_ai_default_model_id(settings)
-    connection = enterprise_ai_connection_for_model(settings, vlm_model)
-    # Endpoint URL は platform の関数で base URL にして渡す(#1440。parser はそのまま使う)。
-    # クォータナリ接続(#5546)は Messages API の URL(parser のサービスはモデルを呼ばない)。
-    endpoint = connection_endpoint(connection)
-    api_key = connection.api_key
-    project = connection.project_ocid
-    text_reasoning = enterprise_ai_reasoning_effort_to_send(settings, default_model)
-    vision_reasoning = enterprise_ai_reasoning_effort_to_send(settings, vlm_model)
-    return {
-        "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT": endpoint,
-        "PLATFORM_OCI_ENTERPRISE_AI_API_KEY": api_key,
-        "PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID": project,
-        "PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL": vlm_model,
-        "PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL": default_model,
-        "PLATFORM_OCI_ENTERPRISE_AI_VLM_PATH": settings.oci_enterprise_ai_vlm_path,
-        "PLATFORM_OCI_ENTERPRISE_AI_LLM_PATH": settings.oci_enterprise_ai_llm_path,
-        "PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT": text_reasoning,
-        "PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT": vision_reasoning,
-        "PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS": str(
-            enterprise_ai_output_token_budget(settings, default_model)
-        ),
-        "PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS": str(
-            enterprise_ai_output_token_budget(settings, vlm_model)
-        ),
-    }
-
-
-def _systemd_env_value(value: str) -> str:
-    """systemd の EnvironmentFile の値として安全に書く(改行を除き、二重引用符でエスケープ)。"""
-    single_line = value.replace("\r", "").replace("\n", "")
-    escaped = single_line.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
-
-
-def render_service_runtime_env(values: dict[str, str]) -> str:
-    """サービス実行用の env ファイルの本文(systemd の EnvironmentFile 形式)。"""
-    lines = [
-        "# backend がサービスの起動/再起動の前に書く(手で編集しない)。#286",
-        "# マイクロサービスの systemd の unit が EnvironmentFile で読む。",
-    ]
-    lines += [
-        f"{key}={_systemd_env_value(values.get(key, ''))}" for key in SERVICE_RUNTIME_ENV_KEYS
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def write_service_runtime_env(settings: Settings) -> Path:
-    """サービス実行用の env ファイルを 0600 で atomic に書く(secret を含むため)。"""
-    path = Path(settings.rag_service_runtime_env_file).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.tmp-{uuid4().hex}")
-    content = render_service_runtime_env(service_runtime_env(settings))
-    try:
-        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _RUNTIME_ENV_FILE_MODE)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        tmp_path.replace(path)
-        path.chmod(_RUNTIME_ENV_FILE_MODE)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-    return path
-
-
 async def read_unit_state(settings: Settings, entry: ServiceCatalogEntry) -> UnitState:
     """``systemctl show`` で unit の状態を読む(失敗は ``_UnitError``)。"""
     timeout = float(settings.rag_service_control_timeout_seconds)
@@ -265,14 +160,6 @@ class SystemdDriver:
         timeout = float(settings.rag_service_control_timeout_seconds)
         try:
             unit = await _require_installed_unit(settings, entry)
-            if action in {"start", "restart"}:
-                # unit は起動時に 1 回だけ env を読むため、起動/再起動の前に最新の設定を書く。
-                try:
-                    write_service_runtime_env(settings)
-                except OSError as exc:
-                    raise _UnitError(
-                        f"サービス実行用の env ファイルを書けませんでした: {exc}", "failed"
-                    ) from exc
             argv = systemctl_action_argv(action, unit)
             logger.info(
                 "service_control_exec",

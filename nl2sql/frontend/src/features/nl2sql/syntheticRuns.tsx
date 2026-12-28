@@ -143,8 +143,6 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
         finalLabel={t("syntheticRun.durationHint")}
         activityIcon={error ? "none" : "spinner"}
         announceActivity={false}
-        announceSlow={false}
-        showSlowMessage={!error}
         placement="job"
         testId="synthetic-run-processing"
       />}

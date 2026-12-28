@@ -142,7 +142,6 @@ test("shared schema feedback limits live announcements to the phase badge", () =
   assert.match(header, /role="status"[\s\S]{0,80}aria-live="polite"/u);
   assert.match(header, /<span aria-hidden="true">[\s\S]{0,120}className="sr-only"/u);
   assert.match(feedback, /announceActivity=\{false\}/u);
-  assert.match(feedback, /announceSlow=\{false\}/u);
   // 既定は、押したボタンが送信中（loading）の間だけ "none"、job の間は "spinner"（durable job の規則。#821）。
   assert.match(feedback, /activityIcon \?\? \(startingOrigin \? "none" : "spinner"\)/u);
   assert.doesNotMatch(feedback, /activityIcon = "none"/u);

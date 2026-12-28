@@ -4,7 +4,7 @@ version: 1.0.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-28
 ---
 
 # 共有 UI の部品の参照: 実行履歴・処理の経過
@@ -109,11 +109,10 @@ import { ChatProgress } from "@production-ready/ui";
 | `terminalStatus` | `"done" \| "failed" \| "cancelled" \| null` | 未指定 | 実行記録の確定終端を子の試行より優先する。成功は閉じ、失敗は開く。個別の失敗履歴は維持し、終端のない旧記録は推測で成功にしない |
 | `elapsedMs` | `number \| null` | 段階の時刻から | 完了後の全体の所要時間（時刻の無い記録は最上位の段階の `durationMs` の和） |
 | `startedAt` | `string \| number \| null` | 段階の最初の開始 | 実行中の経過時間の起点（処理全体の開始。#1176）。どちらも無いときは表示が処理中になった時刻から数える |
-| `slowAfterMs` | `number` | `10000` | 今の段階がこの時間を超えたら、実行中の見出し「処理中（N ステップ完了）」の直下に遅延の案内（`labels.slow`「通常より時間がかかっています。」。段階の名前は添えない）を出す（全体の経過時間では判断しない。#1176）。一度出たら処理が終わる（`progressKey` が変わる）まで消さない（#2426）。有限でない値（承認待ちの `Number.POSITIVE_INFINITY`）の間は出さず、出ていた案内も忘れる |
-| `reconnecting` | `boolean` | `false` | 更新が途絶え、状態を取り直している（#1160）。見出しの直下の予約した行に、遅延の案内の代わりに「接続を確認しています。」を出す（#2426）。`useChatProgressStream` の `progressProps` で渡す |
-| `labels` | `Partial<ChatProgressLabels>` | `DEFAULT_CHAT_PROGRESS_LABELS` | 文言（`running(completed, current)` / `summary(count, duration)` / `steps` / `elapsed` / `slow` / `working` / `reconnecting` / `status` / `formatDuration(ms)`） |
+| `reconnecting` | `boolean` | `false` | 更新が途絶え、状態を取り直している（#1160）。実行中の見出しの同じ行に「処理中（N ステップ完了）・接続を確認しています」と添え、狭い領域では「接続を確認しています」だけにして 1 行を保つ（閉じているときも、今の段階の名前より優先する。#7341）。`useChatProgressStream` の `progressProps` で渡す |
+| `labels` | `Partial<ChatProgressLabels>` | `DEFAULT_CHAT_PROGRESS_LABELS` | 文言（`running(completed, current)` / `summary(count, duration)` / `steps` / `elapsed` / `reconnecting` / `status` / `formatDuration(ms)`） |
 | `footer` | `ReactNode` | — | 開いた中身の末尾（タイムラインの後ろ。実行中は今の段階の行の後ろ）に出す内容（#2325）。一覧と一緒に開閉し、閉じているときは出ない。段階が 0 件のときは出さない（製品が単独で出す）。処理の経過に属する技術的な詳細（RAG の「処理の詳細」）に使う |
-| `testId` | `string` | — | 根に `data-testid`。`-current`（今の段階。`data-step-id`（段階の外で処理が続くときは空）/ `data-slow` / `data-reconnecting`）・`-timer`（見出しの右の全体の経過時間）・`-notice`（見出しの直下の案内の行。`Disclosure` の `summaryFooter` で見出しの行の全幅に置き、左端を見出しの文字にそろえる。実行中は常にあり、高さを予約する。`data-slow` / `data-reconnecting`）・`-slow`・`-reconnecting`（`-notice` の中の案内の文言）・`-running`（実行中の見出し）・`-summary`（完了後の 1 行）・`-timeline`（一覧の `RunTimeline`。`data-run-timeline-bars`）・`-step-<id>`（一覧の行。`data-status` / `data-level`）を付ける・`-step-<id>-toggle`（詳細のある段の開閉のボタン）・`-step-<id>-details`（開いた詳細。#2294） |
+| `testId` | `string` | — | 根に `data-testid`。`-current`（今の段階。`data-step-id`（段階の外で処理が続くときは空）/ `data-reconnecting`）・`-timer`（見出しの右の全体の経過時間）・`-running`（実行中の見出し）・`-summary`（完了後の 1 行）・`-timeline`（一覧の `RunTimeline`。`data-run-timeline-bars`）・`-step-<id>`（一覧の行。`data-status` / `data-level`）を付ける・`-step-<id>-toggle`（詳細のある段の開閉のボタン）・`-step-<id>-details`（開いた詳細。#2294） |
 
 根の要素は `data-chat-progress-state`（`running` / `done` / `failed`）と `aria-busy` を持つ。
 
@@ -122,9 +121,8 @@ import { ChatProgress } from "@production-ready/ui";
 | 実行中は見出しの行に全体の状態（「処理中（N ステップ完了）」と処理全体の経過時間。閉じているときは今の段階の名前も）だけを出し、開いた中身は 1 本のタイムライン（始まった段階を開始順に並べ、今の段階をその位置に出す。既定で開く。#2096 / #2309 / #2840）にする | 何をしたか・どこで時間がかかったかを最初から見せる（ユーザーの指示。Perplexity の検索の過程・GitHub Actions の steps と同じく、終わった工程が順に積み上がる）。閉じれば今の 1 行だけになる |
 | 入れ子の段階は `level` で字下げし、最後に始まった実行中の末端の段階（子の段階を持たない段階）を今の段階にする。子の段階を持つ実行中の段階（親の工程）は回さず、子が途切れた間は親の 1 段下に「処理を続けています」を出す（#3436）。`meta`（LLM の回数など）は `detail` と並べて名前の後ろの括弧、右の列は失敗とスキップの文字・所要時間（#2096 / #2265） | RAG の回答フローの工程は入れ子（根拠の検索と回答の作成の中の文書の検索など）。計測値の置き場所を実行の詳細（`RunTimeline`）にそろえ、右の列を所要時間の 1 列にして時間の線と並べる |
 | 実行中の経過時間は**処理全体**（`startedAt`、省略時は最初の段階の開始）から数え、実行中の見出しの行の右の 1 か所に出し続ける。今の段階の行の右には今の段階の経過時間（秒の単位）を出す。段階が変わっても 0 に戻さない。段階ごとの所要時間は完了した段階の行に出す（#1176） | 段階ごとに 0 から数え直すと、利用者には待った時間がリセットされたように見える（#1176 の指摘）。待った時間は全体の 1 つ、段階の内訳は一覧、と役割を分ける |
-| 遅延の案内は**今の段階**の経過時間（`slowAfterMs`、既定 10 秒）で判断し、実行中の見出し「処理中（N ステップ完了）」の直下（`-running` の中の `-notice`）に「通常より時間がかかっています。」とだけ出す（段階の名前は添えない）。一度出たら処理が終わるまで消さない（`useLatchedSlow`）。取り直している間は同じ場所に「接続を確認しています。」（遅延の案内より優先）。今の段階の行（`-current`）には判断の結果（`data-slow` / `data-reconnecting`）だけを残す（#1176 / #2426） | LLM を使う処理は全体が 10 秒を超えるのが普通で、全体で判断すると毎回出て意味を失う。案内は見出し（全体の状態）に属する情報で、一覧を閉じていても見える見出しの中に置く。段階で判断したまま消すと、段階が変わるたびに出たり消えたりする（#2426 のユーザーの指示）。どの段階かは一覧の最後の行（今の段階と経過時間）で分かる |
+| 更新が途絶えて取り直している間は、見出しの同じ行に「接続を確認しています」を添える。時間がかかっていることの案内は出さない（#7341） | 見出しの下に行を足すと、出たときに下の内容が動くか、出ない間も空の行が残る。どれだけかかっているかは、全体と今の段階の経過時間で分かる（[D-7341](../../../docs/decisions/D-7341-no-slow-notice.md)） |
 | 終端でない（`active`）のに実行中・待機中の段階が無いときも、今の行（スピナー・「処理を続けています」・全体の経過時間）を出す（#1176） | 「N ステップ完了」だけが出て、止まったのか続いているのか分からない状態を作らない。製品は backend の段階を写し漏らさない（NL2SQL はジョブの全段階を写す）。これは写し漏れの最後の備え |
-| 遅延の案内の行（見出しの直下）は実行中の最初から高さを予約する（`ProcessingIndicator` の #902 と同じ） | 10 秒後に行が足されて見出し・一覧・スピナーの行が動かない |
 | 実行中の段階はタイムラインの最後の行に置き、段階が終わると同じ位置で完了の行に変わる（#2309。今の段階を一覧の外の先頭に置く形をやめた） | 時間の順に上から下へ読める（ChatGPT / Claude の思考とツールの経過・Perplexity の検索の過程・GitHub Actions の steps と同じ形）。先頭に置くと新しい段が上・古い段が下の逆順になり、段が終わるたびに上の行から下の一覧へ跳んでいた |
 | 段階は始まった時点で開始順の位置に出し、その場で状態だけを変える。今の段階（最後に始まった実行中の末端の段階）の行はその位置に置き、今の段階を包む実行中の親の工程も開始順の位置に回さない実行中の印（`RunTimeline` の `spinRunning={false}`）で出す（#2840） | 終わった段階と今の段階だけを出すと、入れ子の工程で親の行が出ないまま子だけが出て、親が終わったときに子の上へ差し込まれ、一覧が入れ替わって見えた。一度出た行は消さず、動かさない（GitHub Actions の steps・AG-UI の STEP_STARTED / STEP_FINISHED と同じ）。動くスピナーは今の段階の 1 つだけ（messaging.md §3.7） |
 | 実行中は開き、完了したら「処理の経過（N ステップ・M 秒）」の 1 行に閉じる（会話の履歴から開いた往復も閉じる。#2118 / #2121 / #2265）。製品は開閉を選べない（`collapseWhenDone` / `defaultOpen` は削除） | 実行中は何をしているかを見せ、回答ができた後は回答の本文を主にする（16〜17 行の工程の一覧が回答の上を占めない。ユーザーの指示）。失敗はどこで止まったかを見せるため開いたまま。置き場所は 3 製品とも回答の上（作成中の「N ステップ完了」の場所のまま。#2115）。開閉を prop にすると製品ごとにずれる（NL2SQL だけ開いたままだった） |
@@ -167,14 +165,14 @@ const progress = useChatProgressTracker({
 | `enabled` | false の間は追わない（keep-alive で画面が隠れている・承認待ちなど取り直さない状態） |
 | `touch()` | push の配信（SSE の event・heartbeat、WebSocket のメッセージ）を受け取ったときに呼ぶ。取り直している間に届いたときだけ描画する |
 | `refreshNow()` | 待たずに取り直す（配信が終端の前に終わった・切れたと分かったとき）。次に配信が届くまで、途絶えの時間に関係なく backoff して取り直し続ける |
-| `reconnecting` | 取り直しを始めた後に配信が届いていない。`progressProps.reconnecting` で `ChatProgress` に「接続を確認しています。」を出す |
+| `reconnecting` | 取り直しを始めた後に配信が届いていない。`progressProps.reconnecting` で `ChatProgress` に「接続を確認しています」を出す |
 
 | 決めたこと | 理由 |
 |---|---|
 | 「途絶え」は段階が進まないことではなく、配信（取得の成功・SSE のバイト）が届かないこと | 準備・生成が数分かかるのは正常（#1155）。応答が返らない取得・切れた接続だけを取り直す |
 | 取り直しは backoff して終端まで続け、あきらめない（あきらめる条件は製品のアダプタが持つ） | NL2SQL のチャットで、応答の返らない取得を待ったまま 12 分更新が止まった（#1160）。終わった結果が画面に出ないまま止まる経路を残さない |
 | タブが非表示の間は取り直さず、表示に戻ったら待たずに確かめる | polling もタブが非表示の間は止まる。戻ったときに古い状態を見せ続けない |
-| 案内は遅延の案内と同じ予約した行に出す | 案内が出ても今の段階の行・経過時間は動かない |
+| 案内は実行中の見出しの同じ行に出す（#7341） | 案内のための行を足さず、今の段階の行・経過時間の位置を変えない |
 
 - 単体テストは `packages/ui/tests/chat-progress-tracker.test.tsx`。
 - 実ブラウザは NL2SQL `tests/e2e/sql-chat-progress-refresh.spec.ts`・RAG `e2e/chat-progress-refresh.spec.ts`・Agent `e2e/chat-progress-refresh.spec.ts`。

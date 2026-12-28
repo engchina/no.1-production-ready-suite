@@ -14141,7 +14141,6 @@ test("synthetic waiting uses shared live timing beside the action and freezes du
   const pendingElapsed = await elapsedSeconds();
   expect(pendingElapsed).toBeGreaterThanOrEqual(65);
   await pollWithClock(page, elapsedSeconds, 1_000).toBeGreaterThan(pendingElapsed);
-  await expect(processing).toContainText("通常より時間がかかっています");
   const createdAt = run!.created_at;
   run = { ...run!, status: "running", started_at: new Date().toISOString() };
   // Polling updates the phase; no manual refresh or repeated generation is needed.
@@ -15960,7 +15959,6 @@ test("DB 構造再取得は旧30秒上限を超えても三つの管理画面で
 
     await page.clock.fastForward(31_000);
     await expect(processing).toBeVisible();
-    await expect(processing).toContainText("通常より時間がかかっています");
     await expect(
       page.getByText("DB 構造の再取得に時間がかかっています。完了後に一覧を自動更新します。", {
         exact: false,
@@ -16081,7 +16079,6 @@ test("実行中 DB 構造再取得を全10ルートと再読込後に復元し�
     await expect(status).toContainText("DB 構造再取得: 保存中 218/218");
     const processing = page.getByTestId(processingTestId);
     await expect(processing).toContainText("DB 構造を再取得しています");
-    await expect(processing).toContainText("通常より時間がかかっています");
     await expect(processing.getByRole("timer")).toHaveAttribute("aria-live", "off");
 
     if (hasHeaderRefreshAction) {

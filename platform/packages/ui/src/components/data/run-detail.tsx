@@ -1139,7 +1139,7 @@ export type RunJobProgressProps = Omit<ProcessingIndicatorProps, "placement" | "
 
 /**
  * 実行の詳細の概要の進行表示（durable job。`ProcessingIndicator placement="job"`。#3445）。処理の経過を開いて一覧が今の
- * 段を回している間は、回さない実行中の印（`activityIcon="static"`）にし、文言・経過時間・遅延の案内だけを出す（動く
+ * 段を回している間は、回さない実行中の印（`activityIcon="static"`）にし、文言・経過時間だけを出す（動く
  * スピナーは実行中の末端だけ。閉じている・回す段が無いときは、この表示が回す）。3 製品の実行の詳細の進行表示はこの部品
  * を使い、`RunDetailLayout` の中に置く。文言は処理の経過の今の段の名前（`runTimelineCurrentStepIndex`）にし、内部名・
  * 種類のコードを出さない。

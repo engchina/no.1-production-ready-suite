@@ -227,9 +227,6 @@ def isolated_local_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     # サービス管理の systemctl / journalctl / sudo は実行しない(手元の systemd を触らない。#286)。
     # 既定は「systemd を使えない」扱いにし、必要なテストだけ fake を差し込む。
     monkeypatch.setattr(service_control, "run_command", _systemd_unavailable)
-    monkeypatch.setattr(
-        get_settings(), "rag_service_runtime_env_file", str(tmp_path / "service-runtime.env")
-    )
 
 
 async def _systemd_unavailable(argv: list[str], timeout: float) -> object:

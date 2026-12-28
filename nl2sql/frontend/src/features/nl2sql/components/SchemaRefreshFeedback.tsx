@@ -70,7 +70,6 @@ export function SchemaRefreshProcessing({
       testId={testId}
       activityIcon={activityIcon ?? (startingOrigin ? "none" : "spinner")}
       announceActivity={false}
-      announceSlow={false}
     />
   );
 }
