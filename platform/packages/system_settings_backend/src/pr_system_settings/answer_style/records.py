@@ -1,4 +1,4 @@
-"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。#7304。D-7304）。
+"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。#7304。D-7343）。
 
 使うのは RAG のチャットだけ。利用者の登録と一緒に作り、どの製品で利用者を消しても一緒に消す。
 """
@@ -19,8 +19,7 @@ from ..auth.errors import SecurityApiError
 logger = logging.getLogger(__name__)
 
 ANSWER_STYLE_TABLE = "PLATFORM_ANSWER_STYLES"
-ANSWER_STYLE_SETTINGS_TABLE = "PLATFORM_ANSWER_STYLE_SETTINGS"
-ANSWER_STYLE_TABLES: tuple[str, ...] = (ANSWER_STYLE_TABLE, ANSWER_STYLE_SETTINGS_TABLE)
+ANSWER_STYLE_TABLES: tuple[str, ...] = (ANSWER_STYLE_TABLE,)
 # 自動の更新は、試して失敗した回も含めて 1 人につき 1 日 1 回まで。
 UPDATE_INTERVAL = timedelta(days=1)
 
@@ -28,20 +27,11 @@ type ConnectionFactory = Callable[[], AbstractContextManager[Any]]
 
 # 構成管理者・local の利用者は PLATFORM_USERS に行が無いため外部キーにせず、利用者の削除
 # （`OracleAuthStore.delete_user`）が同じ transaction で消す。日時は UTC。質問の文は保存しない。
-# - COLLECT_FROM: この時刻より後の質問だけを材料にする（オンにした・消した時刻）。
+# - COLLECT_FROM: この時刻より後の質問だけを材料にする（オンにした・消した時刻。
+#   機能がオフの間は、質問のたびに進める）。
 # - READ_AT: 材料に使った最後の質問の時刻。
 # - ATTEMPTED_AT: 自動の更新を最後に始めた時刻（1 日 1 回・同時に 1 つだけ、の判定に使う）。
 ANSWER_STYLE_DDL: tuple[str, ...] = (
-    """
-    CREATE TABLE PLATFORM_ANSWER_STYLE_SETTINGS (
-        ID NUMBER(1) DEFAULT 1 NOT NULL,
-        ENABLED NUMBER(1) DEFAULT 0 NOT NULL,
-        UPDATED_AT TIMESTAMP(6) DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
-        CONSTRAINT PK_PLATFORM_ANSWER_STYLE_SET PRIMARY KEY (ID),
-        CONSTRAINT CK_PLATFORM_ANSWER_STYLE_SET_ID CHECK (ID = 1),
-        CONSTRAINT CK_PLATFORM_ANSWER_STYLE_SET_ON CHECK (ENABLED IN (0, 1))
-    )
-    """,
     """
     CREATE TABLE PLATFORM_ANSWER_STYLES (
         USER_UUID VARCHAR2(36) NOT NULL,
@@ -89,8 +79,6 @@ class AnswerStyle:
 
 
 class AnswerStyleStore(Protocol):
-    def feature_enabled(self) -> bool: ...
-    def set_feature_enabled(self, enabled: bool, now: datetime) -> None: ...
     def get(self, user_uuid: str) -> AnswerStyle: ...
     def active_text(self, user_uuid: str) -> str: ...
     def set_enabled(self, user_uuid: str, enabled: bool, now: datetime) -> None: ...
@@ -99,6 +87,7 @@ class AnswerStyleStore(Protocol):
     ) -> bool: ...
     def resume_auto(self, user_uuid: str) -> None: ...
     def clear(self, user_uuid: str, now: datetime) -> None: ...
+    def skip_questions(self, user_uuid: str, now: datetime) -> None: ...
     def delete(self, user_uuid: str) -> None: ...
     def claim_update(self, user_uuid: str, now: datetime) -> AnswerStyle | None: ...
     def finish_update(
@@ -117,20 +106,7 @@ class InMemoryAnswerStyleStore:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._feature = False
         self._rows: dict[str, AnswerStyle] = {}
-
-    def feature_enabled(self) -> bool:
-        return self._feature
-
-    def set_feature_enabled(self, enabled: bool, now: datetime) -> None:
-        with self._lock:
-            if enabled and not self._feature:
-                self._rows = {
-                    user: replace(row, collect_from=now) if row.enabled else row
-                    for user, row in self._rows.items()
-                }
-            self._feature = enabled
 
     def get(self, user_uuid: str) -> AnswerStyle:
         with self._lock:
@@ -138,7 +114,7 @@ class InMemoryAnswerStyleStore:
 
     def active_text(self, user_uuid: str) -> str:
         style = self.get(user_uuid)
-        return style.text if self._feature and style.enabled else ""
+        return style.text if style.enabled else ""
 
     def _change(self, user_uuid: str, **changes: Any) -> None:
         row = self._rows[user_uuid]
@@ -181,6 +157,12 @@ class InMemoryAnswerStyleStore:
                     updated_at=None,
                 )
 
+    def skip_questions(self, user_uuid: str, now: datetime) -> None:
+        with self._lock:
+            row = self._rows.get(user_uuid)
+            if row is not None and row.enabled:
+                self._rows[user_uuid] = replace(row, collect_from=now)
+
     def delete(self, user_uuid: str) -> None:
         with self._lock:
             self._rows.pop(user_uuid, None)
@@ -188,7 +170,7 @@ class InMemoryAnswerStyleStore:
     def claim_update(self, user_uuid: str, now: datetime) -> AnswerStyle | None:
         with self._lock:
             row = self._rows.get(user_uuid)
-            if not self._feature or row is None or not row.can_auto_update(now):
+            if row is None or not row.can_auto_update(now):
                 return None
             self._rows[user_uuid] = replace(row, attempted_at=now)
             return self._rows[user_uuid]
@@ -204,7 +186,7 @@ class InMemoryAnswerStyleStore:
     ) -> bool:
         with self._lock:
             row = self._rows.get(user_uuid)
-            if not self._feature or row is None or not row.enabled or row.edited:
+            if row is None or not row.enabled or row.edited:
                 return False
             if row.version != expected_version:
                 return False
@@ -270,32 +252,6 @@ class OracleAnswerStyleStore:
         with self._cursor(commit=True) as cursor:
             return self._execute(cursor, sql, binds)
 
-    def feature_enabled(self) -> bool:
-        with self._cursor() as cursor:
-            cursor.execute("SELECT ENABLED FROM PLATFORM_ANSWER_STYLE_SETTINGS WHERE ID = 1")
-            row = cursor.fetchone()
-        return bool(row and row[0])
-
-    def set_feature_enabled(self, enabled: bool, now: datetime) -> None:
-        with self._cursor(commit=True) as cursor:
-            changed = self._execute(
-                cursor,
-                """MERGE INTO PLATFORM_ANSWER_STYLE_SETTINGS target
-                USING (SELECT 1 AS ID FROM DUAL) source ON (target.ID = source.ID)
-                WHEN MATCHED THEN UPDATE SET ENABLED = :enabled,
-                  UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
-                  WHERE target.ENABLED <> :enabled
-                WHEN NOT MATCHED THEN INSERT (ID, ENABLED) VALUES (1, :enabled)""",
-                {"enabled": int(enabled)},
-            )
-            if enabled and changed:
-                # オフの間の質問を材料にしない。版は変えない（本人が編集中の内容を競合にしない）。
-                self._execute(
-                    cursor,
-                    "UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = :now WHERE ENABLED = 1",
-                    {"now": _naive(now)},
-                )
-
     def get(self, user_uuid: str) -> AnswerStyle:
         with self._cursor() as cursor:
             cursor.execute(
@@ -320,9 +276,8 @@ class OracleAnswerStyleStore:
     def active_text(self, user_uuid: str) -> str:
         with self._cursor() as cursor:
             cursor.execute(
-                "SELECT p.PROFILE_TEXT FROM PLATFORM_ANSWER_STYLES p "
-                "JOIN PLATFORM_ANSWER_STYLE_SETTINGS s ON s.ID = 1 AND s.ENABLED = 1 "
-                "WHERE p.USER_UUID = :user_uuid AND p.ENABLED = 1",
+                "SELECT PROFILE_TEXT FROM PLATFORM_ANSWER_STYLES "
+                "WHERE USER_UUID = :user_uuid AND ENABLED = 1",
                 {"user_uuid": user_uuid},
             )
             row = cursor.fetchone()
@@ -372,6 +327,14 @@ class OracleAnswerStyleStore:
             {"user_uuid": user_uuid, "now": _naive(now)},
         )
 
+    def skip_questions(self, user_uuid: str, now: datetime) -> None:
+        """ここまでの質問を材料にしない。版は変えない（本人が編集中の内容を競合にしない）。"""
+        self._write(
+            "UPDATE PLATFORM_ANSWER_STYLES SET COLLECT_FROM = :now "
+            "WHERE USER_UUID = :user_uuid AND ENABLED = 1",
+            {"user_uuid": user_uuid, "now": _naive(now)},
+        )
+
     def delete(self, user_uuid: str) -> None:
         self._write(
             "DELETE FROM PLATFORM_ANSWER_STYLES WHERE USER_UUID = :user_uuid",
@@ -383,9 +346,7 @@ class OracleAnswerStyleStore:
         claimed = self._write(
             "UPDATE PLATFORM_ANSWER_STYLES SET ATTEMPTED_AT = :now "
             "WHERE USER_UUID = :user_uuid AND ENABLED = 1 AND EDITED = 0 "
-            "AND (ATTEMPTED_AT IS NULL OR ATTEMPTED_AT <= :attempted_before) "
-            "AND EXISTS (SELECT 1 FROM PLATFORM_ANSWER_STYLE_SETTINGS "
-            "WHERE ID = 1 AND ENABLED = 1)",
+            "AND (ATTEMPTED_AT IS NULL OR ATTEMPTED_AT <= :attempted_before)",
             {
                 "user_uuid": user_uuid,
                 "now": _naive(now),
@@ -408,9 +369,7 @@ class OracleAnswerStyleStore:
             "UPDATE PLATFORM_ANSWER_STYLES SET PROFILE_TEXT = :text, READ_AT = :read_at, "
             "PROFILE_UPDATED_AT = :now, VERSION_NO = VERSION_NO + 1 "
             "WHERE USER_UUID = :user_uuid AND VERSION_NO = :expected_version "
-            "AND ENABLED = 1 AND EDITED = 0 "
-            "AND EXISTS (SELECT 1 FROM PLATFORM_ANSWER_STYLE_SETTINGS "
-            "WHERE ID = 1 AND ENABLED = 1)",
+            "AND ENABLED = 1 AND EDITED = 0",
             {
                 "user_uuid": user_uuid,
                 "text": text or None,
@@ -422,14 +381,20 @@ class OracleAnswerStyleStore:
 
 
 class AnswerStyleProvider:
-    """回答の生成に渡すプロファイル。機能・本人のどちらかがオフ・空・読めないときは空の文字列。"""
+    """回答の生成に渡すプロファイル。機能・本人のどちらかがオフ・空・読めないときは空の文字列。
 
-    def __init__(self, store: AnswerStyleStore) -> None:
+    `enabled` は機能を使うか（D-7343）。使う製品（RAG）が自分の設定の値を渡す。
+    """
+
+    def __init__(self, store: AnswerStyleStore, *, enabled: bool = False) -> None:
         self.store = store
+        self.enabled = enabled
 
     def current(self, user_uuid: str) -> str:
+        if not self.enabled or not user_uuid:
+            return ""
         try:
-            return self.store.active_text(user_uuid) if user_uuid else ""
+            return self.store.active_text(user_uuid)
         except Exception as exc:  # 書き方は補助。読めなくても回答は返す
             logger.warning("answer_style_load_failed", extra={"error_type": type(exc).__name__})
             return ""

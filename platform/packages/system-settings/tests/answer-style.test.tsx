@@ -8,9 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAnswerStyleApi, type AnswerStyleApi, type AnswerStyleData } from "../src";
 import { AnswerStylePanel } from "../src/answer-style/AnswerStylePanel";
-import { AnswerStyleSettingsCard } from "../src/answer-style/AnswerStyleSettingsCard";
 
-// #7304: 本人の回答の書き方（アカウントの画面のタブ）と、機能を使うかの設定（モデル設定のカード）。
+// #7304: 本人の回答の書き方（アカウントの画面のタブ。D-7343）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,7 +29,6 @@ afterEach(() => {
 
 function style(overrides: Partial<AnswerStyleData> = {}): AnswerStyleData {
   return {
-    available: true,
     enabled: false,
     text: "",
     edited: false,
@@ -157,20 +155,6 @@ describe("AnswerStylePanel", () => {
     expect(textarea().value).toBe("");
   });
 
-  it("管理者がオフにしている間は、オフにすることと削除だけできる", async () => {
-    const api = memoryApi(style({ available: false, enabled: true, text: "短く書く" }));
-    await render(<AnswerStylePanel api={api} />);
-    expect(host.textContent).toContain("管理者がこの機能をオフにしています");
-    expect(textarea().disabled).toBe(true);
-    await click(menuButton());
-    expect(menuItem("プロファイルを削除").getAttribute("aria-disabled")).not.toBe("true");
-    await click(menuButton());
-    await click(toggle());
-    await click(button("保存"));
-    expect(api.setEnabled).toHaveBeenCalledWith(false);
-    expect(toggle().disabled).toBe(true);
-  });
-
   it("保存に失敗したら入力を残す", async () => {
     const api = memoryApi(style({ enabled: true, text: "短く書く" }));
     api.save.mockRejectedValue(new Error("保存できません。"));
@@ -252,26 +236,13 @@ it("オンにした後で本文の保存に失敗しても、オフに戻して�
 
 it("機能がオフになった後の保存は、競合と扱わずにサーバーの理由を出す", async () => {
   const api = memoryApi(style({ enabled: true, text: "短く書く" }));
-  const reason = "この機能は、システム設定でオフになっています。";
+  const reason = "この機能は、管理者がオフにしています。";
   api.save.mockRejectedValue(Object.assign(new Error(reason), { status: 409, errorCode: "ANSWER_STYLE_DISABLED" }));
   await render(<AnswerStylePanel api={api} />);
   await type("例を添える");
   await click(button("保存"));
   expect(host.textContent).toContain(reason);
   expect(button("最新の内容を読み込む")).toBeUndefined();
-});
-
-describe("AnswerStyleSettingsCard", () => {
-  it("既定のオフを出し、オンにして保存する", async () => {
-    const update = vi.fn(async (payload: { enabled: boolean }) => payload);
-    await render(<AnswerStyleSettingsCard api={{ get: async () => ({ enabled: false }), update }} />);
-    const enabled = byTestId("settings-answer-style-enabled");
-    expect(enabled.getAttribute("aria-checked")).toBe("false");
-    await click(enabled);
-    await click(button("保存"));
-    expect(update).toHaveBeenCalledWith({ enabled: true });
-    expect(enabled.getAttribute("aria-checked")).toBe("true");
-  });
 });
 
 it("API は backend の道と形で送る", async () => {

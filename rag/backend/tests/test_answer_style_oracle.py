@@ -1,4 +1,4 @@
-"""回答の書き方の DDL と SQL を、一時の表を使って実 Oracle で確かめる（#7304。D-7304）。"""
+"""回答の書き方の DDL と SQL を、一時の表を使って実 Oracle で確かめる（#7304。D-7343）。"""
 
 from __future__ import annotations
 
@@ -65,22 +65,16 @@ def store() -> Iterator[OracleAnswerStyleStore]:
         yield OracleAnswerStyleStore(connect)
     finally:
         with _connection() as connection, connection.cursor() as cursor:
-            for table in (f"{prefix}S", f"{prefix}_SETTINGS"):
-                cursor.execute(f"DROP TABLE IF EXISTS {table} PURGE")
+            cursor.execute(f"DROP TABLE IF EXISTS {prefix}S PURGE")
 
 
 def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     user, other = str(uuid4()), str(uuid4())
     # 小数秒まで残る（材料の「この時刻より後」の判定に使う）。
     now = datetime(2026, 12, 27, 1, 2, 3, 456789, tzinfo=UTC)
-    assert not store.feature_enabled()
     assert store.get(user) == AnswerStyle()
     store.set_enabled(user, True, now)
     assert store.active_text(user) == ""
-    assert store.claim_update(user, now) is None  # 機能がオフ
-    store.set_feature_enabled(True, now)
-    store.set_feature_enabled(True, now)
-    assert store.feature_enabled()
     first = store.get(user)
     assert (first.enabled, first.collect_from, first.version) == (True, now, 1)
     # 同じ状態への切り替えは、材料の始まりも版も変えない。
@@ -121,34 +115,26 @@ def test_oracle_store_round_trip(store: OracleAnswerStyleStore) -> None:
     assert store.get(user) == AnswerStyle()
 
 
-def test_the_feature_switch_decides_the_material_and_the_running_update(
+def test_skipping_questions_moves_only_the_start_of_the_material(
     store: OracleAnswerStyleStore,
 ) -> None:
+    """機能がオフの間の質問は、オンに戻した後も材料にしない。"""
     user, off_user = str(uuid4()), str(uuid4())
     now = datetime(2026, 12, 27, 1, 2, 3, 456789, tzinfo=UTC)
-    store.set_feature_enabled(True, now)
     for name in (user, off_user):
         store.set_enabled(name, True, now)
     store.set_enabled(off_user, False, now)
-    claimed = store.claim_update(user, now)
-    assert claimed is not None
-    # まとめている間に管理者がオフにしたら、保存しない。
-    off, on = now + timedelta(hours=1), now + timedelta(hours=2)
-    store.set_feature_enabled(False, off)
-    assert not store.finish_update(
-        user, "古い", read_at=now, expected_version=claimed.version, now=off
-    )
-    assert store.get(user).text == ""
-    # オンに戻した時刻より前の質問は使わない。すでにオンなら動かさない。
-    store.set_feature_enabled(True, on)
-    store.set_feature_enabled(True, on + timedelta(hours=1))
-    assert store.get(user).questions_after() == on
-    assert store.get(off_user).collect_from == now
+    before, off_before = store.get(user), store.get(off_user)
+    asked = now + timedelta(hours=1)
+    for name in (user, off_user, str(uuid4())):
+        store.skip_questions(name, asked)
+    assert store.get(user).questions_after() == asked
+    assert store.get(user).version == before.version
+    assert store.get(off_user) == off_before
 
 
 def test_only_one_of_the_concurrent_claims_wins(store: OracleAnswerStyleStore) -> None:
     user, now = str(uuid4()), datetime.now(UTC)
-    store.set_feature_enabled(True, now)
     store.set_enabled(user, True, now)
     with ThreadPoolExecutor(4) as pool:
         claims = list(pool.map(lambda _: store.claim_update(user, now), range(4)))

@@ -155,13 +155,11 @@ export {
   type SettingsTestResultValue,
 } from "./oci/SettingsTestResultPanel";
 
-// 回答の書き方（アカウントの画面のタブと、モデル設定のカード。#7304）
+// 回答の書き方（アカウントの画面のタブ。#7304）
 export {
   createAnswerStyleApi,
-  createAnswerStyleSettingsApi,
   type AnswerStyleApi,
   type AnswerStyleData,
-  type AnswerStyleSettingsApi,
 } from "./answer-style/types";
 
 // モデル設定（#103）

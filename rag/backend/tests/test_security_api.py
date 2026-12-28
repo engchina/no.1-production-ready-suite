@@ -46,7 +46,8 @@ from app.security.permissions import (
     expand_permissions,
     permission_for_route,
 )
-from app.security.service import SecurityApiError
+from app.security.service import SecurityApiError, SecurityService
+from app.security.store import InMemorySecurityStore
 from tests.security_support import (
     CONFIGURED_ADMIN_PASSWORD,
     USER_PASSWORD,
@@ -627,6 +628,20 @@ def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
     assert response.status_code == 403
     assert response.json()["error_messages"] == ["初回パスワード変更を完了してください。"]
     assert response.json()["error_code"] == PASSWORD_CHANGE_REQUIRED_CODE
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_current_user_tells_whether_the_answer_style_is_used(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    """アカウントの画面は、この値で「回答の書き方」のタブを出す（D-7343）。既定はオン。"""
+    assert type(get_settings()).model_fields["rag_answer_style_enabled"].default is True
+    settings = get_settings().model_copy(update={"rag_answer_style_enabled": enabled})
+    monkeypatch.setattr("app.security.router.get_settings", lambda: settings)
+    assert client.get("/api/auth/me").json()["data"]["answer_style_enabled"] is enabled
+    assert SecurityService(InMemorySecurityStore(), settings).answer_style.enabled is enabled
+    # 画面から変える API は持たない。
+    assert client.get("/api/settings/answer-style").status_code == 404
 
 
 def test_local_mode_uses_all_permissions_without_login() -> None:

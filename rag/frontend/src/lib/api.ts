@@ -280,6 +280,8 @@ export interface ChatHistoryPage<T> extends Page<T> {
  * `allowed_*_ids` が null なら制限なし（SYSTEM_ADMIN・`rag.*.manage`・ローカル DEBUG）。
  */
 export interface CurrentUser extends BaseCurrentUser {
+  /** 「回答の書き方」を使う設定か（`RAG_ANSWER_STYLE_ENABLED`）。オフなら、アカウントの画面にタブを出さない。 */
+  answer_style_enabled: boolean;
   allowed_search_answer_profile_ids: string[] | null;
   allowed_knowledge_base_ids: string[] | null;
 }

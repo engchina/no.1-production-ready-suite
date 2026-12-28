@@ -120,6 +120,7 @@ describe("利用者の対象範囲", () => {
     allowed_knowledge_base_ids: null,
     debug_mode: false,
     password_change_allowed: true,
+    answer_style_enabled: true,
   };
 
   it("identity key は権限・検索・回答プロファイル・KB の変化を検出し、並び順の違いは無視する", () => {

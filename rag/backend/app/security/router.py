@@ -53,7 +53,11 @@ router = APIRouter(tags=["security"])
 
 
 def _current_user_data(principal: PlatformPrincipal, debug_mode: bool) -> CurrentUserData:
-    return CurrentUserData.from_principal(as_principal(principal), debug_mode=debug_mode)
+    return CurrentUserData.from_principal(
+        as_principal(principal),
+        debug_mode=debug_mode,
+        answer_style_enabled=get_settings().rag_answer_style_enabled,
+    )
 
 
 def _role_data(role: PlatformRoleRecord) -> RoleData:

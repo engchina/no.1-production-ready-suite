@@ -47,7 +47,7 @@ export interface AccountPageProps {
     /** `agentScopeOptions` を読み取れなかったときの表示（共有の `DataLoadFailureState` の `layout="field"`。#4817）。 */
     agentScopeFailure?: ReactNode;
   };
-  /** 本人の回答の書き方。使う製品（RAG）だけが渡し、渡さない製品ではタブを出さない（#7304）。 */
+  /** 本人の回答の書き方。使う製品（RAG）が、使う設定のときだけ渡す。渡さなければタブを出さない（#7304・#7343）。 */
   answerStyleApi?: AnswerStyleApi;
   /** パスワードの変更の失敗の表示文言（製品の API の失敗の説明）。 */
   describePasswordError?: (cause: unknown) => string | undefined;

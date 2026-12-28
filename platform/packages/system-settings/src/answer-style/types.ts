@@ -1,7 +1,5 @@
 /** 本人の回答の書き方（`GET /api/account/answer-style`。#7304）。 */
 export interface AnswerStyleData {
-  /** 管理者がこの機能を使えるようにしているか。 */
-  available: boolean;
   enabled: boolean;
   text: string;
   /** 本人が直した内容か（自動の更新を止めている）。 */
@@ -20,18 +18,7 @@ export interface AnswerStyleApi {
   clear: () => Promise<AnswerStyleData>;
 }
 
-export interface AnswerStyleSettingsData {
-  enabled: boolean;
-}
-
-/** 機能を使うかの設定（`/api/settings/answer-style`。system_admin だけ）。 */
-export interface AnswerStyleSettingsApi {
-  get: (options?: { signal?: AbortSignal }) => Promise<AnswerStyleSettingsData>;
-  update: (payload: AnswerStyleSettingsData) => Promise<AnswerStyleSettingsData>;
-}
-
 export const ANSWER_STYLE_QUERY_KEY = ["account", "answer-style"] as const;
-export const ANSWER_STYLE_SETTINGS_QUERY_KEY = ["settings", "answer-style"] as const;
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -50,13 +37,5 @@ export function createAnswerStyleApi(request: Request): AnswerStyleApi {
     save: (payload) => request(path, send("PUT", payload)),
     resumeAuto: () => request(`${path}/auto`, send("POST")),
     clear: () => request(path, send("DELETE")),
-  };
-}
-
-export function createAnswerStyleSettingsApi(request: Request): AnswerStyleSettingsApi {
-  const path = "/api/settings/answer-style";
-  return {
-    get: ({ signal } = {}) => request(path, { signal }),
-    update: (payload) => request(path, send("PUT", payload)),
   };
 }

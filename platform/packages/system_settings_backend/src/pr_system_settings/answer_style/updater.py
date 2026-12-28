@@ -1,4 +1,4 @@
-"""本人の質問から、回答の書き方のプロファイルを裏で更新する（#7304。D-7304）。
+"""本人の質問から、回答の書き方のプロファイルを裏で更新する（#7304。D-7343）。
 
 「本人の質問を読む」「モデルを 1 回呼ぶ」の 2 つは、RAG が渡す。質問の文は表に写さないので、消した
 会話の質問は、読むときに会話の条件で除かれる。
@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pr_backend_core.answer_style import ANSWER_STYLE_MAX_CHARS
 from pydantic import BaseModel, Field, field_validator
 
-from .records import AnswerStyleStore
+from .records import AnswerStyleProvider
 
 logger = logging.getLogger(__name__)
 
@@ -81,13 +81,13 @@ class AnswerStyleUpdater:
     def __init__(
         self,
         *,
-        store: Callable[[], AnswerStyleStore],
+        provider: Callable[[], AnswerStyleProvider],
         questions: Callable[[str, datetime], Sequence[StyleQuestion]],
         generate: Callable[[str, str], str],
     ) -> None:
         """`questions(user_uuid, after)` は `after` より後の本人の質問、`generate(system, input)` は
         `SummarizedStyle` の JSON を返す既定のモデルの呼び出し。"""
-        self._store = store
+        self._provider = provider
         self._questions = questions
         self._generate = generate
         self._lock = threading.Lock()
@@ -122,9 +122,14 @@ class AnswerStyleUpdater:
     def update(self, user_uuid: str, *, now: datetime | None = None) -> bool:
         """要るときだけ 1 回更新する。更新したら True。"""
         now = now or datetime.now(UTC)
-        store = self._store()
+        provider = self._provider()
+        store = provider.store
+        if not provider.enabled:
+            # オフの間の質問は、オンに戻した後も材料にしない（切り替えの時刻は、どこにも残らない）。
+            store.skip_questions(user_uuid, now)
+            return False
         style = store.get(user_uuid)
-        if not style.can_auto_update(now) or not store.feature_enabled():
+        if not style.can_auto_update(now):
             return False
         after = style.questions_after()
         questions = sorted(self._questions(user_uuid, after), key=lambda item: item.asked_at)
@@ -135,7 +140,7 @@ class AnswerStyleUpdater:
         if claimed is None or claimed.questions_after() != after:
             return False
         text = self._summarize(claimed.text, questions[-MAX_QUESTIONS:])
-        # 作る間に本人が直した・消した、本人か管理者がオフにしたときは、保存しない。
+        # 作る間に本人が直した・消した・オフにしたときは、保存しない。
         return store.finish_update(
             user_uuid,
             text,

@@ -83,7 +83,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("PUT", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を保存"),
     ("POST", "/account/answer-style/auto"): operation(_ACCOUNT, "回答の書き方を自動に戻す"),
     ("DELETE", "/account/answer-style"): operation(_ACCOUNT, "回答の書き方を消す"),
-    ("PUT", "/settings/answer-style"): operation(_MODEL, "利用者に合わせた回答の設定を保存"),
     ("POST", "/wiki-search/profiles/{scope_id}/search/stream"): operation(_WIKI, "検索を実行"),
     # ページ送りと、図に出す隣・関係の読み出し。
     ("POST", "/wiki-search/profiles/{scope_id}/search"): NOT_RECORDED,

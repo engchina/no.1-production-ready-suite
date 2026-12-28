@@ -16,14 +16,12 @@ from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..auth.domain import Principal
-from ..auth.errors import ROUTE_FORBIDDEN_CODE, SecurityApiError
+from ..auth.errors import SecurityApiError
 from ..auth.service import AuthService
 from .updater import MIN_NEW_QUESTIONS, normalize_style_text
 
 
 class AnswerStyleData(BaseModel):
-    # 管理者が機能をオンにしているか。
-    available: bool
     enabled: bool
     text: str
     # 本人が直した（自動の更新を止めている）。
@@ -57,24 +55,18 @@ class AnswerStyleTextUpdate(BaseModel):
         return text
 
 
-class AnswerStyleSettingsData(BaseModel):
-    enabled: bool
-
-
 def build_answer_style_router(
     *,
     get_service: Callable[[], AuthService],
     current_principal: Callable[[Request], Principal],
 ) -> APIRouter:
-    """`/account/answer-style*` はログインだけで使え、`/settings/answer-style` は system_admin。"""
+    """`/account/answer-style*`。ログインだけで使える。機能がオフの間は、オンにする・直すを断る。"""
     router = APIRouter()
 
     def data(principal: Principal) -> ApiResponse[AnswerStyleData]:
-        store = get_service().answer_style.store
-        style = store.get(principal.user_uuid)
+        style = get_service().answer_style.store.get(principal.user_uuid)
         return ApiResponse(
             data=AnswerStyleData(
-                available=store.feature_enabled(),
                 enabled=style.enabled,
                 text=style.text,
                 edited=style.edited,
@@ -84,10 +76,10 @@ def build_answer_style_router(
         )
 
     def require_available() -> None:
-        if not get_service().answer_style.store.feature_enabled():
+        if not get_service().answer_style.enabled:
             raise SecurityApiError(
                 409,
-                "この機能は、システム設定でオフになっています。",
+                "この機能は、管理者がオフにしています。",
                 code="ANSWER_STYLE_DISABLED",
             )
 
@@ -138,25 +130,5 @@ def build_answer_style_router(
         principal = current_principal(request)
         get_service().answer_style.store.clear(principal.user_uuid, datetime.now(UTC))
         return data(principal)
-
-    def require_system_admin(request: Request) -> None:
-        if not current_principal(request).is_system_admin:
-            raise SecurityApiError(
-                403, "この設定は system_admin だけが扱えます。", code=ROUTE_FORBIDDEN_CODE
-            )
-
-    @router.get("/settings/answer-style", response_model=ApiResponse[AnswerStyleSettingsData])
-    def get_settings(request: Request) -> ApiResponse[AnswerStyleSettingsData]:
-        require_system_admin(request)
-        enabled = get_service().answer_style.store.feature_enabled()
-        return ApiResponse(data=AnswerStyleSettingsData(enabled=enabled))
-
-    @router.put("/settings/answer-style", response_model=ApiResponse[AnswerStyleSettingsData])
-    def update_settings(
-        payload: AnswerStyleEnabledUpdate, request: Request
-    ) -> ApiResponse[AnswerStyleSettingsData]:
-        require_system_admin(request)
-        get_service().answer_style.store.set_feature_enabled(payload.enabled, datetime.now(UTC))
-        return ApiResponse(data=AnswerStyleSettingsData(enabled=payload.enabled))
 
     return router

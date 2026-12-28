@@ -1,4 +1,4 @@
-"""利用者に合わせた回答の書き方（#7304。D-7304）。使うのは RAG だけ。
+"""利用者に合わせた回答の書き方（#7304。D-7343）。使うのは RAG だけ。
 
 チャットの最後の回答の生成にだけ使う。材料は、本人の会話の質問のうち、個人用の資料を使った会話・
 消した会話の質問と、安全チェックが止めた質問を除いたもの。
@@ -13,7 +13,7 @@ from datetime import datetime
 
 from fastapi.concurrency import run_in_threadpool
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
-from pr_system_settings.answer_style.records import AnswerStyleStore
+from pr_system_settings.answer_style.records import AnswerStyleProvider
 from pr_system_settings.answer_style.updater import (
     AnswerStyleUpdater,
     StyleQuestion,
@@ -109,8 +109,10 @@ def _generate(system: str, payload: str) -> str:
     )
 
 
-def _store() -> AnswerStyleStore:
-    return get_security_service().answer_style.store
+def _provider() -> AnswerStyleProvider:
+    return get_security_service().answer_style
 
 
-answer_style_updater = AnswerStyleUpdater(store=_store, questions=_questions, generate=_generate)
+answer_style_updater = AnswerStyleUpdater(
+    provider=_provider, questions=_questions, generate=_generate
+)

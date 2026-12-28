@@ -500,7 +500,7 @@ def test_first_registered_general_user_can_be_reset_and_deleted() -> None:
         styles.set_enabled(user_uuid, True, datetime.now(UTC))
     service.delete_user(disabled.user_uuid, expected_version=disabled.version, actor=admin)
     assert store.list_users() == []
-    # 回答の書き方（D-7304）も、消した利用者の分だけが消える。
+    # 回答の書き方（D-7343）も、消した利用者の分だけが消える。
     assert [styles.get(item).enabled for item in (disabled.user_uuid, "other")] == [False, True]
 
 

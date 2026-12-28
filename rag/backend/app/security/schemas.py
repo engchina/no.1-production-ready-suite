@@ -34,9 +34,17 @@ class CurrentUserData(DisplayTimezoneData):
     allowed_knowledge_base_ids: list[str] | None = None
     debug_mode: bool = False
     password_change_allowed: bool
+    # 「回答の書き方」を使う設定か（オフなら、アカウントの画面にタブを出さない。D-7343）。
+    answer_style_enabled: bool = False
 
     @classmethod
-    def from_principal(cls, principal: Principal, *, debug_mode: bool = False) -> CurrentUserData:
+    def from_principal(
+        cls,
+        principal: Principal,
+        *,
+        debug_mode: bool = False,
+        answer_style_enabled: bool = False,
+    ) -> CurrentUserData:
         return cls(
             user_uuid=principal.user_uuid,
             login_user_id=principal.login_user_id,
@@ -53,6 +61,7 @@ class CurrentUserData(DisplayTimezoneData):
             allowed_knowledge_base_ids=_sorted_or_none(principal.allowed_knowledge_base_ids),
             debug_mode=debug_mode,
             password_change_allowed=principal.password_change_allowed and not debug_mode,
+            answer_style_enabled=answer_style_enabled,
         )
 
 
