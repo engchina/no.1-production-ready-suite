@@ -831,7 +831,11 @@ class _FakeCursor:
         self._connection.calls.append(
             _SqlCall(statement, dict(parameters or {}), dict(self._input_sizes))
         )
-        if statement.lstrip().startswith("SELECT") and self._connection.rows:
+        if statement.rstrip().endswith("FOR UPDATE"):
+            # job の行の lock。更新できる行（rowcount）があれば返す。
+            self.description = [("job_id",)]
+            self._rows = [("job-1",)] * self._connection.rowcount
+        elif statement.lstrip().startswith("SELECT") and self._connection.rows:
             row = self._connection.rows.pop(0)
             self.description = [(key,) for key in row]
             self._rows = [tuple(row.values())]
@@ -887,6 +891,16 @@ def _oracle_store(connection: _FakeConnection) -> OracleEvaluationJobStore:
     return OracleEvaluationJobStore(client)
 
 
+def _assert_counts_after_lock(lock: str, update: str) -> None:
+    """job の行を先の文で lock してから、保存した結果を数えて閉じる（#7372）。"""
+    assert lock.startswith("SELECT job_id FROM rag_evaluation_jobs WHERE")
+    assert lock.endswith("FOR UPDATE")
+    assert (
+        "GREATEST(completed_cases, (SELECT COUNT(*) FROM rag_evaluation_job_case_results saved "
+        "WHERE saved.job_id = rag_evaluation_jobs.job_id))"
+    ) in update
+
+
 def _normalized(statement: str) -> str:
     return " ".join(statement.split())
 
@@ -933,7 +947,8 @@ async def test_oracle_store_writes_only_under_own_lease() -> None:
         error_message=None,
         evaluation_run_id="run-1",
     )
-    progress, heartbeat, finish = (_normalized(call.statement) for call in connection.calls)
+    progress, heartbeat, lock, finish = (_normalized(call.statement) for call in connection.calls)
+    _assert_counts_after_lock(lock, finish)
     for statement in (progress, heartbeat, finish):
         assert "WHERE job_id = :job_id AND status = 'RUNNING' AND lease_owner = :lease_owner" in (
             statement
@@ -943,8 +958,8 @@ async def test_oracle_store_writes_only_under_own_lease() -> None:
     assert connection.calls[0].parameters["case_started"] == 1
     assert "heartbeat_at = SYSTIMESTAMP" in heartbeat
     assert "finished_at = SYSTIMESTAMP" in finish
-    assert json.loads(cast(str, connection.calls[2].parameters["result_json"])) == {"case_count": 4}
-    assert "result_json" in connection.calls[2].input_sizes
+    assert json.loads(cast(str, connection.calls[3].parameters["result_json"])) == {"case_count": 4}
+    assert "result_json" in connection.calls[3].input_sizes
 
     connection.rowcount = 0
     assert not await store.heartbeat("job-1", lease_owner="worker-a")
@@ -986,7 +1001,8 @@ async def test_oracle_store_scopes_reads_and_cancel_to_owner() -> None:
     assert record is not None
     assert (record.kind, record.status, record.total_cases) == ("run", "CANCELLED", 6)
 
-    cancel, select = (_normalized(call.statement) for call in connection.calls)
+    lock, cancel, select = (_normalized(call.statement) for call in connection.calls)
+    _assert_counts_after_lock(lock, cancel)
     assert "SET status = 'CANCELLED'" in cancel
     assert "AND status = 'RUNNING'" in cancel
     # 取り消しの認可は service が先に確かめる（見える job の本人・system_admin。#4811）。
@@ -1006,7 +1022,7 @@ async def test_oracle_store_scopes_reads_and_cancel_to_owner() -> None:
         "search_answer_profile_id IS NULL AND (user_id_hash = :viewer_user_id_hash "
         "OR (user_id_hash IS NULL AND :viewer_user_id_hash IS NULL))"
     ) in select
-    params = connection.calls[1].parameters
+    params = connection.calls[2].parameters
     assert params["viewer_profile_id_0"] == "profile-a"
     assert params["viewer_profile_id_1"] == "profile-b"
     assert "query" not in select.lower()
@@ -1055,11 +1071,25 @@ async def test_oracle_store_fails_stale_jobs_by_database_clock() -> None:
         error_message=EVALUATION_JOB_SHUTDOWN_MESSAGE,
         lease_owner="worker-a",
     )
-    stale, leased = (_normalized(call.statement) for call in connection.calls)
+    stale_lock, stale, leased_lock, leased = (
+        _normalized(call.statement) for call in connection.calls
+    )
+    _assert_counts_after_lock(stale_lock, stale)
+    _assert_counts_after_lock(leased_lock, leased)
     assert "heartbeat_at < SYSTIMESTAMP - NUMTODSINTERVAL(:stale_seconds, 'SECOND')" in stale
     assert "SET status = 'FAILED'" in stale
     assert "lease_owner = :lease_owner" in leased
     assert "NUMTODSINTERVAL" not in leased
+
+    # 状態の取得のたびに呼ばれるので、途絶えた job が無ければ 1 文で終える。
+    idle = _FakeConnection(rowcount=0)
+    assert (
+        await _oracle_store(idle).fail_stale(
+            stale_seconds=120.0, error_message=EVALUATION_JOB_STALE_MESSAGE
+        )
+        == 0
+    )
+    assert len(idle.calls) == 1
 
 
 def test_service_uses_memory_store_without_oracle_settings(monkeypatch: pytest.MonkeyPatch) -> None:

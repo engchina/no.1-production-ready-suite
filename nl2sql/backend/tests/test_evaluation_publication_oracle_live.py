@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -27,7 +28,10 @@ from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationStatus,
 )
 from app.features.nl2sql.quality_evaluation_service import QualityEvaluationService
-from app.features.nl2sql.quality_evaluation_store import OracleQualityEvaluationRepository
+from app.features.nl2sql.quality_evaluation_store import (
+    STALE_JOB_MESSAGE,
+    OracleQualityEvaluationRepository,
+)
 from app.settings import get_settings
 
 pytestmark = pytest.mark.skipif(
@@ -160,7 +164,11 @@ def _pin(scenario: _Scenario) -> QualityEvaluationJobRecord:
 
 
 def _expire(scenario: _Scenario, job: QualityEvaluationJobRecord) -> None:
-    scenario.history.save_job(job.model_copy(update={"lease_expires_at": "2001-01-01T00:00:00Z"}))
+    _expire_at(scenario, job, datetime.now(UTC) - timedelta(seconds=1))
+
+
+def _expire_at(scenario: _Scenario, job: QualityEvaluationJobRecord, at: datetime) -> None:
+    scenario.history.save_job(job.model_copy(update={"lease_expires_at": at.isoformat()}))
 
 
 def test_two_publications_keep_original_evaluation(scenario: _Scenario) -> None:
@@ -198,6 +206,23 @@ def test_reclaimed_job_uses_original_publication(scenario: _Scenario) -> None:
     assert result.ontology_release_id == original
     assert "引き継ぐ版" in scenario.calls[0]["ontology_context"]
     assert "次の版" not in scenario.calls[0]["ontology_context"]
+
+
+def test_abandoned_job_is_interrupted_without_running(scenario: _Scenario) -> None:
+    """lease が切れて 24 時間を過ぎた job は、試行を始めずに中断とする（#7363）。"""
+    scenario.publish("合成の版")
+    abandoned = _pin(scenario)
+    _expire_at(scenario, abandoned, datetime(2001, 1, 1, tzinfo=UTC))
+
+    # 同じ schema のほかの job を取らないよう、job を指定して取得する。
+    scenario.service.run_job(job_id=abandoned.job_id)
+
+    stopped = scenario.history.get_job(abandoned.job_id)
+    assert stopped and stopped.status == QualityEvaluationStatus.FAILED
+    assert stopped.error_message == STALE_JOB_MESSAGE
+    assert stopped.lease_expires_at is None and stopped.finished_at
+    assert stopped.attempt_no == abandoned.attempt_no
+    assert scenario.calls == [] and scenario.history.all_results(abandoned.job_id) == []
 
 
 def test_draft_alone_is_not_generation_input(scenario: _Scenario) -> None:

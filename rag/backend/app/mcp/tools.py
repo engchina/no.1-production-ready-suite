@@ -142,8 +142,10 @@ from app.rag.cross_references import (
     REFERENCE_FROM_KEY,
     REFERENCE_LABEL_KEY,
     REFERENCE_RANK_KEY,
+    ReferenceSpec,
+    cited_document_rank,
+    citing_document_title,
     document_name_references,
-    document_reference_rank,
     reference_targets,
     section_path_within,
     split_section_path,
@@ -2499,17 +2501,10 @@ def _same_document_targets(chunk: RetrievedChunk) -> list[str]:
     ]
 
 
-def _referenced_document_names(chunk: RetrievedChunk) -> list[str]:
-    """chunk が本文で文書名だけで参照する別の文書の名前（「定期保守計画で確かめます」。#1400）。"""
-    names = [
-        target.document_title
-        for target in reference_targets(chunk.metadata)
-        if target.kind == "document" and target.document_title
-    ]
-    names.extend(
-        spec.document_title for spec in document_name_references(chunk.text) if spec.document_title
-    )
-    return list(dict.fromkeys(names))
+def _document_references(chunk: RetrievedChunk) -> list[ReferenceSpec]:
+    """chunk が本文で文書名だけで別の文書を指す参照（「定期保守計画で確かめます」。#1400）。"""
+    stored = [t.spec for t in reference_targets(chunk.metadata) if t.kind == "document"]
+    return [*stored, *document_name_references(chunk.text)]
 
 
 def _referenced_by_name(hit: RetrievedChunk, context: RetrievedChunk) -> bool:
@@ -2519,7 +2514,7 @@ def _referenced_by_name(hit: RetrievedChunk, context: RetrievedChunk) -> bool:
     質問に関連の高い順に選んだもの。起点が別の候補でも、文書名で参照する当たった chunk の参照の
     先として確保する。確保するのは参照先 1 つにつき最も関連の高い 1 件（``reference_rank`` が 1）
     だけ（2 件目は質問と関係の薄い節・台帳の別の行が多く、当たった chunk を上限の外へ押し出す）。
-    文書は文書名とタイトル（見出しの列の先頭）で照合する（``document_reference_rank``）。
+    文書は文書名とタイトル（見出しの列の先頭）で照合する（``cited_document_rank``）。
     """
     if (
         context.document_id == hit.document_id
@@ -2528,9 +2523,11 @@ def _referenced_by_name(hit: RetrievedChunk, context: RetrievedChunk) -> bool:
     ):
         return False
     root = split_section_path(context.metadata.get("section_path"))[:1]
+    citing = [citing_document_title([hit], hit.file_name or "")]
+    file_name = context.file_name or ""
     return any(
-        document_reference_rank(name, context.file_name or "", root) is not None
-        for name in _referenced_document_names(hit)
+        cited_document_rank(reference, citing, file_name, root) is not None
+        for reference in _document_references(hit)
     )
 
 

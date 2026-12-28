@@ -6969,9 +6969,14 @@ class OracleClient:
         """自分の lease の RUNNING job を終わらせる（成功・失敗）。書けなければ False。"""
 
         def operation(connection: OracleConnectionProtocol) -> int:
+            _lock_evaluation_jobs(
+                connection,
+                "job_id = :job_id AND status = 'RUNNING' AND lease_owner = :lease_owner",
+                {"job_id": job_id, "lease_owner": lease_owner},
+            )
             cursor_count = _execute_count_with_input_sizes(
                 connection,
-                """
+                f"""
                 UPDATE rag_evaluation_jobs
                 SET status = :status,
                     result_json = :result_json,
@@ -6979,7 +6984,7 @@ class OracleClient:
                     evaluation_run_id = :evaluation_run_id,
                     completed_cases = CASE
                         WHEN :status = 'SUCCEEDED' THEN total_cases
-                        ELSE completed_cases
+                        ELSE {_EVALUATION_JOB_FINISHED_CASES_SQL}
                     END,
                     current_case_id = NULL,
                     current_case_started_at = NULL,
@@ -7018,6 +7023,8 @@ class OracleClient:
         """自分の lease の RUNNING job に 1 ケースの結果を保存する（#4208）。書けなければ False。"""
 
         def operation(connection: OracleConnectionProtocol) -> int:
+            # 終わった job の件数を数えた後に結果が増えないよう、job の行を先に lock する（#7372）。
+            _lock_evaluation_jobs(connection, "job_id = :job_id", {"job_id": job_id})
             return _execute_count_with_input_sizes(
                 connection,
                 """
@@ -7087,12 +7094,16 @@ class OracleClient:
         """
 
         def operation(connection: OracleConnectionProtocol) -> int:
+            _lock_evaluation_jobs(
+                connection, "job_id = :job_id AND status = 'RUNNING'", {"job_id": job_id}
+            )
             return _execute_count(
                 connection,
-                """
+                f"""
                 UPDATE rag_evaluation_jobs
                 SET status = 'CANCELLED',
                     error_message = :error_message,
+                    completed_cases = {_EVALUATION_JOB_FINISHED_CASES_SQL},
                     current_case_id = NULL,
                     current_case_started_at = NULL,
                     lease_owner = NULL,
@@ -7129,12 +7140,16 @@ class OracleClient:
             binds = {"stale_seconds": float(stale_seconds)}
 
         def operation(connection: OracleConnectionProtocol) -> int:
+            # 状態の取得のたびに呼ばれる。途絶えた job が無ければ、この 1 文で終える。
+            if not _lock_evaluation_jobs(connection, f"status = 'RUNNING' AND {condition}", binds):
+                return 0
             return _execute_count(
                 connection,
                 f"""
                 UPDATE rag_evaluation_jobs
                 SET status = 'FAILED',
                     error_message = :error_message,
+                    completed_cases = {_EVALUATION_JOB_FINISHED_CASES_SQL},
                     current_case_id = NULL,
                     current_case_started_at = NULL,
                     lease_owner = NULL,
@@ -12072,6 +12087,28 @@ _EVALUATION_JOB_COLUMNS = """job_id,
                 started_at,
                 finished_at,
                 heartbeat_at"""
+
+
+# 途中で終わった品質評価の job の完了数。進捗は次のケースを始めるときに書くので、残りのケースが
+# 無くなった後に終わると、保存した結果より少ない（#7372）。結果の保存は失敗しても評価を続けるので、
+# 進捗の方が多ければ減らさない。
+_EVALUATION_JOB_FINISHED_CASES_SQL = (
+    "GREATEST(completed_cases, (SELECT COUNT(*) FROM rag_evaluation_job_case_results saved "
+    "WHERE saved.job_id = rag_evaluation_jobs.job_id))"
+)
+
+
+def _lock_evaluation_jobs(
+    connection: OracleConnectionProtocol, condition: str, binds: Mapping[str, object]
+) -> list[dict[str, object]]:
+    """品質評価の job の行を lock して返す（`condition` は呼び出し元の定数の文）。
+
+    件数を数える UPDATE より前の文で lock する。同じ文の中で lock を待つと、待つ間に確定した
+    ケースの結果を数えないことがある。
+    """
+    return _fetch_all(
+        connection, f"SELECT job_id FROM rag_evaluation_jobs WHERE {condition} FOR UPDATE", binds
+    )
 
 
 def evaluation_job_visibility_sql(viewer: EvaluationJobVisibility) -> tuple[str, dict[str, object]]:

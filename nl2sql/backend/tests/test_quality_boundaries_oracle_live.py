@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
+from typing import Any
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -130,7 +132,7 @@ def test_job_lease_cancellation_and_result_rollback(
         assert len(winners) == 1
         first = winners[0]
         expired = first.model_copy(
-            update={"lease_expires_at": (now - timedelta(days=1)).isoformat()}
+            update={"lease_expires_at": (now - timedelta(seconds=1)).isoformat()}
         )
         assert repo.save_job_if_worker_current(expired, worker_id=first.worker_id, attempt_no=1)
         current = repo.claim_job(worker_id="c", lease_seconds=120, job_id=job_id)
@@ -151,8 +153,90 @@ def test_job_lease_cancellation_and_result_rollback(
         late = duplicate.model_copy(update={"result_id": uuid4().hex})
         assert not repo.save_result_if_worker_current(late, worker_id="c", attempt_no=2)
         assert repo.save_job_if_worker_current(current, worker_id="c", attempt_no=2) is None
-        assert repo.get_job(job_id) == cancelled
+        # 件数は保存した結果から数え直す（#7370）。この結果は SQL が空なので成功に数えない。
+        assert repo.get_job(job_id) == cancelled.model_copy(update={"completed_attempts": 1})
         assert repo.all_results(job_id) == [result]
     finally:
         repo.delete_job(job_id)
     assert repo.get_job(job_id) is None and not repo.all_results(job_id)
+
+
+def test_cancel_waits_for_result_being_saved(live_catalog_adapter: OracleNl2SqlAdapter) -> None:
+    """結果の保存が確定する前に中止しても、件数は保存した結果と合う（#7370）。"""
+    adapter = live_catalog_adapter
+    repo = OracleQualityEvaluationRepository(connection_factory=adapter.connection)
+    inserted, release = Event(), Event()
+
+    class HeldCommit:
+        """結果の INSERT の後、合図があるまで commit を待つ接続。"""
+
+        def __init__(self, connection: Any) -> None:
+            self._connection = connection
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._connection, name)
+
+        def commit(self) -> None:
+            inserted.set()
+            assert release.wait(timeout=20)
+            self._connection.commit()
+
+    @contextmanager
+    def held_connection() -> Iterator[Any]:
+        with adapter.connection() as connection:
+            yield HeldCommit(connection)
+
+    slow = OracleQualityEvaluationRepository(connection_factory=held_connection)
+    job_id = uuid4().hex
+    now = datetime.now(UTC).isoformat()
+    engine = Nl2SqlEngine.SELECT_AI
+    repo.save_job(
+        QualityEvaluationJobRecord(
+            job_id=job_id,
+            profile_id=job_id,
+            profile_name="合成評価",
+            engines=[engine],
+            repeat_count=1,
+            cases=[],
+            total_attempts=2,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    result = QualityEvaluationResult(
+        result_id=uuid4().hex,
+        job_id=job_id,
+        case_no=1,
+        case_id="1",
+        excel_row=2,
+        question="番号を表示",
+        expected_sql="SELECT 1 FROM DUAL",
+        generated_sql="SELECT 1 FROM DUAL",
+        engine=engine,
+        repetition_no=1,
+        created_at=now,
+    )
+    try:
+        current = repo.claim_job(worker_id="a", lease_seconds=120, job_id=job_id)
+        assert current is not None
+        cancelled = current.model_copy(update={"status": QualityEvaluationStatus.CANCELLED})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                saving = pool.submit(
+                    slow.save_result_if_worker_current, result, worker_id="a", attempt_no=1
+                )
+                assert inserted.wait(timeout=20)
+                cancelling = pool.submit(repo.save_job_if_active, cancelled)
+                # 結果の保存が確定するまで、中止は終わらない。
+                with pytest.raises(TimeoutError):
+                    cancelling.result(timeout=2)
+            finally:
+                release.set()
+            assert saving.result(timeout=20)
+            assert cancelling.result(timeout=20)
+        saved = repo.get_job(job_id)
+        assert saved is not None and saved.status == QualityEvaluationStatus.CANCELLED
+        assert (saved.completed_attempts, saved.success_count) == (1, 1)
+        assert repo.all_results(job_id) == [result]
+    finally:
+        repo.delete_job(job_id)
