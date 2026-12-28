@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
@@ -18,6 +19,45 @@ from .quality_evaluation_models import (
     QualityEvaluationResult,
     QualityEvaluationStatus,
 )
+
+logger = logging.getLogger(__name__)
+
+# lease が切れてからこの時間を過ぎた実行中の job は引き継がず、中断として終える（#7363）。
+# 再起動・再配備・DB の夜間の停止からは続けられる長さにする。上限の中で設定が変わった場合の、
+# 設定の違う結果の混ざりは防がない。
+STALE_JOB_AFTER = timedelta(hours=24)
+STALE_JOB_MESSAGE = (
+    "SQL 生成評価の実行が長い間止まっていたため、中断しました。もう一度実行してください。"
+)
+
+
+def _interrupt_if_stale(
+    job: QualityEvaluationJobRecord, *, now: datetime
+) -> QualityEvaluationJobRecord | None:
+    """長く放置された実行中の job を、中断として終えた形にする。引き継いでよければ None。
+
+    実行中だった試行は測っていないので、結果を作らずに一覧から外す。
+    """
+    if job.status != QualityEvaluationStatus.RUNNING:
+        return None
+    stopped_at = datetime.fromisoformat(job.lease_expires_at or job.updated_at)
+    if now - stopped_at <= STALE_JOB_AFTER:
+        return None
+    logger.warning(
+        "quality_evaluation_interrupted",
+        extra={"job_id": job.job_id, "profile_id": job.profile_id},
+    )
+    return job.model_copy(
+        update={
+            "status": QualityEvaluationStatus.FAILED,
+            "error_message": STALE_JOB_MESSAGE,
+            "running_attempts": [],
+            "lease_expires_at": None,
+            "finished_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+        },
+        deep=True,
+    )
 
 
 def _canonical_json(value: Any) -> str:
@@ -71,7 +111,9 @@ class QualityEvaluationRepository(Protocol):
 
     def claim_job(
         self, *, worker_id: str, lease_seconds: float, job_id: str | None = None
-    ) -> QualityEvaluationJobRecord | None: ...
+    ) -> QualityEvaluationJobRecord | None:
+        """待機中か lease が切れた job を 1 件取得する。長く放置された job は中断にして飛ばす。"""
+        ...
 
     def save_result(self, result: QualityEvaluationResult) -> bool: ...
 
@@ -192,6 +234,10 @@ class MemoryQualityEvaluationRepository:
                 if current.status != QualityEvaluationStatus.PENDING and not (
                     current.status == QualityEvaluationStatus.RUNNING and expired
                 ):
+                    continue
+                interrupted = _interrupt_if_stale(current, now=now)
+                if interrupted is not None:
+                    self._jobs[interrupted.job_id] = interrupted
                     continue
                 claimed = current.model_copy(
                     update={
@@ -470,12 +516,28 @@ class OracleQualityEvaluationRepository:
                 # FETCH FIRST との併用を避け、内部 fetch を 1 行へ限定する。
                 cursor.prefetchrows = 0
                 cursor.arraysize = 1
-                cursor.execute(sql, select_binds)
-                row = cursor.fetchone()
-                if row is None:
+                while True:
+                    cursor.execute(sql, select_binds)
+                    row = cursor.fetchone()
+                    if row is None:
+                        connection.commit()
+                        return None
+                    current = QualityEvaluationJobRecord.model_validate_json(_read_lob(row[1]))
+                    interrupted = _interrupt_if_stale(current, now=now)
+                    if interrupted is None:
+                        break
+                    # 中断にした job は次の検索の対象から外れる（同じ job を繰り返さない）。
+                    cursor.execute(
+                        "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = :status, "
+                        "LEASE_EXPIRES_AT = NULL, PAYLOAD_JSON = :payload, "
+                        "UPDATED_AT = SYSTIMESTAMP WHERE JOB_ID = :job_id",
+                        {
+                            "status": interrupted.status.value,
+                            "payload": _canonical_json(interrupted.model_dump(mode="json")),
+                            "job_id": str(row[0]),
+                        },
+                    )
                     connection.commit()
-                    return None
-                current = QualityEvaluationJobRecord.model_validate_json(_read_lob(row[1]))
                 claimed = current.model_copy(
                     update={
                         "status": QualityEvaluationStatus.RUNNING,

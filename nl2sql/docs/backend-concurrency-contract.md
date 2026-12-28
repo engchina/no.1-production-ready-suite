@@ -117,7 +117,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 | 旧公開・推論 | deadline / 実行 ID。既に公開された revision の receipt を照合し、公開操作を繰り返さない | #637 / #642 |
 | 旧実データ検証 | deadline / 実行 ID / ETag。保存済み report receipt で回復し、SQL を再送しない | #638 / #644 |
 | 下書きの公開準備 | deadline / shutdown / ETag。解析の自動再送なし | #633 / #634、`test_nl2sql_markdown_preparation_lifecycle.py` |
-| SQL 生成評価 | lease / worker / attempt による条件付き保存。中断 attempt を timeout と記録し、遅着結果を破棄 | `test_nl2sql_quality_evaluation.py` |
+| SQL 生成評価 | lease / worker / attempt による条件付き保存。中断 attempt を timeout と記録し、遅着結果を破棄。lease が切れて 24 時間を過ぎた job は引き継がずに中断とする（#7363） | `test_nl2sql_quality_evaluation.py` |
 | 合成データ生成 | Oracle operation / session を照合。確認不能時は状態不明を表示し、生成呼び出しを再送しない | `test_nl2sql_synthetic_runs.py` |
 
 実 DB は job テーブルの SELECT 集計で確認し、回復のために生成・公開・反映操作を呼ばない。2026-09-15 12:18 JST の対象集計では、ontology / SQL job / schema refresh / DB Profile 一覧更新 / 評価 / 合成データに pending・running 等の残留はなかった。これは同時点の観測であり、将来の全外部障害を保証するものではない。
@@ -148,6 +148,11 @@ SQL生成評価（#2059）の扱い:
   の中なので表の変更は無い）。lease の再取得のときは、試行の timeout を過ぎた試行をそれぞれ時間切れの結果として記録し、
   過ぎていない試行は次の worker がもう一度実行する。job の記録の読み書きは worker の中の lock で直列にし、別の worker との
   競合は今までどおり fence（`worker_id`・`attempt_no`）が防ぐ。
+- lease が切れて 24 時間（`STALE_JOB_AFTER`）を過ぎた実行中の job は引き継がない（#7363）。`claim_job` が中断として終え
+  （`failed`。`error_message` にやり直しの案内）、次の job を探す。一覧・詳細の取得（in-process）と専用の worker は、
+  どちらも `claim_job` を通る。実行中だった試行は測っていないので結果を作らず、完了済みの結果は残す。業務プロファイルと
+  モデルの設定は試行のたびに今の値を読むため、空けて続けるほど、設定の違う結果が 1 つの評価に混ざりやすい（上限の中の
+  混ざりは防がない）。`pending` の job は結果がまだ無いので、古さに関係なく実行する。
 - 画面の「現在のケース」などは、実行中の試行のうち最も前に始めた試行（時間切れに最も近い試行）を出し、診断の行に
   「同時に実行中 N / M 試行」を出す。
 - Select AI / Select AI Agent の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`NL2SQL_ORACLE_RUNTIME_POOL_MAX`、
