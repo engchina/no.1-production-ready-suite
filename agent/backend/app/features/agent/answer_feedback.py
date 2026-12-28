@@ -86,13 +86,13 @@ def answer_sources(run: RunState) -> list[AnswerSource]:
     return list(found.values())
 
 
-def agent_answer_kind(sources: list[AnswerSource], answer: str | None) -> AgentAnswer:
-    """Agent の回答での使い方（そのまま返した・書き直した・複数を合わせた）。"""
-    if len(sources) > 1:
-        return "combined"
-    [source] = sources
-    same = source.answer is not None and source.answer.strip() == (answer or "").strip()
-    return "as_is" if same else "rewritten"
+def agent_answer_kind(
+    source: AnswerSource, sources: list[AnswerSource], answer: str | None
+) -> AgentAnswer:
+    """Agent の回答での `source` の使い方（そのまま返した・書き直した・複数を合わせた）。"""
+    if source.answer is not None and source.answer.strip() == (answer or "").strip():
+        return "as_is"
+    return "combined" if len(sources) > 1 else "rewritten"
 
 
 def _arguments(source: AnswerSource, feedback: RunFeedback, kind: AgentAnswer) -> dict[str, Any]:
@@ -117,7 +117,7 @@ def _arguments(source: AnswerSource, feedback: RunFeedback, kind: AgentAnswer) -
 
 
 def deliver_run_feedback(run: RunState, feedback: RunFeedback, *, rater: str) -> list[str]:
-    """評価を送り、届かなかった製品（接続の ID）を返す（同期。thread で呼ぶ）。
+    """評価を送り、届かなかった製品（接続の ID。送り直せるものだけ）を返す（同期。thread で呼ぶ）。
 
     品質評価・再実行の Run は送らない（利用者の質問への評価ではない）。
     """
@@ -126,9 +126,7 @@ def deliver_run_feedback(run: RunState, feedback: RunFeedback, *, rater: str) ->
     if run_source(run.metadata) in {RUN_SOURCE_EVALUATION, RUN_SOURCE_REPLAY}:
         return []
     sources = answer_sources(run)
-    if not sources:
-        return []
-    kind = agent_answer_kind(sources, run_answer_text(run))
+    answer = run_answer_text(run)
     undelivered: list[str] = []
     for source in sources:
         if source.connection_id in undelivered:
@@ -143,12 +141,15 @@ def deliver_run_feedback(run: RunState, feedback: RunFeedback, *, rater: str) ->
             )
             client.call_tool(
                 FEEDBACK_TOOLS[source.connection_id],
-                _arguments(source, feedback, kind),
+                _arguments(source, feedback, agent_answer_kind(source, sources, answer)),
                 idempotent=True,
                 trace_id=trace_id,
             )
         except (RunFigureUrlError, ExternalToolError) as exc:
             details = getattr(exc, "details", {})
+            if details.get("status") == 404:
+                # 呼び先に回答の記録が無い（止めた・保持期間で消えた）。送り直しても届かない。
+                continue
             logger.warning(
                 "agent_answer_feedback_undelivered",
                 extra={
