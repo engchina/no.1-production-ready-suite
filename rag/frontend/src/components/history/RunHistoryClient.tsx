@@ -20,7 +20,6 @@ import {
   Banner,
   ProcessFailureNotice,
   ButtonLink,
-  OpenConversationAction,
   OpenRunInputAction,
   type DataTableColumn,
   DEFAULT_PAGE_SIZE,
@@ -443,20 +442,6 @@ function RunDetailView({ run }: { run: RunDetail }) {
     MENU_PERMISSIONS.chat,
     MENU_PERMISSIONS.knowledgeBases,
   ].some((permission) => hasPermission(permission));
-  // 会話を開けるのは会話の持ち主と system_admin だけ（会話の API の見え方。#1889・#1928）。
-  // 持ち主の会話で system_admin が実行した行も、持ち主は会話を開ける（#1954）。
-  const canOpenConversation = seesAllUsers || run.owned_by_me === true;
-  const chatHref =
-    canOpenConversation &&
-    run.conversation_id &&
-    run.search_answer_profile_id &&
-    hasPermission(MENU_PERMISSIONS.chat)
-      ? `${APP_ROUTES.chat}?${new URLSearchParams({
-          search_answer_profile_id: run.search_answer_profile_id,
-          conversation_id: run.conversation_id,
-          // やり直した質問の実行は、その質問の分岐を開く（#7236）。
-        }).toString()}${run.message_id ? `#message-${encodeURIComponent(run.message_id)}` : ""}`
-      : null;
   // 「RAG 検索で開く」（#3309）: 本人の RAG 検索の実行を、質問と条件を入れて RAG 検索の画面に開く（検索はしない）。
   const searchHref = runSearchHref(run, { canOpenSearch: hasPermission(MENU_PERMISSIONS.search) });
   const statusLabels = runStatusLabels();
@@ -540,15 +525,9 @@ function RunDetailView({ run }: { run: RunDetail }) {
             ) : null
           }
           actions={
-            // 「会話を開く」（チャット。#2343）と「RAG 検索で開く」（RAG 検索。#3309）は 3 製品共通の部品で、
-            // 実行のきっかけでどちらか 1 つだけが出る。
+            // 「RAG 検索で開く」（#3309）は 3 製品共通の部品。前のチャットの実行には開く画面が無い（チャットは Agent の
+            // 1 つになった。#7352）。
             <>
-              <OpenConversationAction
-                href={chatHref}
-                linkComponent={Link}
-                labels={{ label: t("history.detail.openChat"), ariaLabel: t("history.detail.openChatLabel") }}
-                testId="run-history-open-chat"
-              />
               <OpenRunInputAction
                 href={searchHref}
                 linkComponent={Link}

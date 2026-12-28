@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceRevalidation } from "@/components/Worksp
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Play, X } from "lucide-react";
+import { takeHandedSql } from "@production-ready/system-settings";
 
 import {
   apiErrorMessage,
@@ -22,6 +23,7 @@ import { useAuth } from "@/features/security/AuthProvider";
 import { MENU_PERMISSIONS } from "@/features/security/menu-permissions";
 import { apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { APP_ROUTES } from "@/lib/routes";
 import { SqlFileInput } from "../components/DbAdminShared";
 import { QueryResultCard } from "../components/QueryResultTable";
 import { DEFAULT_SQL_ROW_LIMIT, RowLimitField, parseSqlRowLimit } from "../components/SqlRowLimitControls";
@@ -86,6 +88,12 @@ function ExecutableDirectSqlPage() {
     setSqlText(prefillSql);
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [prefillSql, location.pathname, location.search, navigate, setSqlText]);
+  // チャット（3 製品共通）から渡された SQL（#7352）。この画面は常時マウントなので、開くたびに受け取る。
+  useEffect(() => {
+    if (location.pathname !== APP_ROUTES.directSql) return;
+    const handed = takeHandedSql();
+    if (handed) setSqlText(handed);
+  }, [location.pathname, location.key, setSqlText]);
   const rowLimit = parseSqlRowLimit(rowLimitInput);
   const rowLimitError =
     rowLimit === null ? t("queryResults.rowLimit.error") : "";

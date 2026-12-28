@@ -2390,6 +2390,10 @@ const nl2sqlJa = {
   "feedbackManagement.appFeedback.history": "対象履歴",
   "feedbackManagement.appFeedback.historyList": "フィードバック履歴",
   "feedbackManagement.appFeedback.rating": "評価",
+  // Agent のチャットの回答への評価（#7352。RAG と同じ文言）。
+  "feedbackManagement.agentAnswer.as_is": "Agent のチャットから",
+  "feedbackManagement.agentAnswer.rewritten": "Agent のチャットから（書き直した回答）",
+  "feedbackManagement.agentAnswer.combined": "Agent のチャットから（複数を使った回答）",
   "feedbackManagement.appFeedback.save": "フィードバック保存",
   "feedbackManagement.appFeedback.actions": "アプリ内フィードバック操作",
   "feedbackManagement.appFeedback.saved": "フィードバックを保存しました。",
@@ -2667,8 +2671,6 @@ const nl2sqlJa = {
   "learning.error.similar": "類似履歴検索に失敗しました。",
   "learning.error.classifier": "Classifier 操作に失敗しました。",
 
-  "history.action.openChat": "会話を開く",
-  "history.action.openChatLabel": "会話を開く（この実行のチャット）",
   "history.action.openQuery": "SQL 生成で開く",
   "history.action.openQueryLabel": "SQL 生成で開く（この実行の質問と条件を入れる）",
   "history.action.clearFilters": "条件をクリア",

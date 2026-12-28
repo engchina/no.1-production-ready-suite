@@ -12,6 +12,7 @@ import {
 
 import { AppShell, PageBody, PageHeader, RenderErrorBoundary } from "@production-ready/ui";
 import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
+import { EmbeddedChatPage } from "@production-ready/system-settings/agent-chat";
 
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
 import { ragIdentityKey, useAuth } from "@/components/security/AuthProvider";
@@ -29,7 +30,6 @@ import { KnowledgeBaseDetailClient } from "@/components/knowledge-bases/Knowledg
 import { SearchAnswerProfileManagementClient } from "@/components/search-answer-profiles/SearchAnswerProfileManagementClient";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { DatabaseGate } from "@/components/system/DatabaseGate";
-import { ChatClient } from "@/components/chat/ChatClient";
 import { GraphSearchClient } from "@/components/graph-search/GraphSearchClient";
 import { WikiSearchClient } from "@/components/wiki-search/WikiSearchClient";
 import { SearchClient } from "@/components/search/SearchClient";
@@ -113,7 +113,7 @@ export function App() {
         <Route path={APP_ROUTES.searchAnswerProfiles} element={<SearchAnswerProfileManagementClient />} />
         <Route path={APP_ROUTES.documentCategories} element={<DocumentCategoriesClient />} />
         <Route path={`${APP_ROUTES.documents}/:id`} element={<DocumentDetailRoute />} />
-        <Route path={APP_ROUTES.chat} element={<ChatClient />} />
+        <Route path={APP_ROUTES.chat} element={<EmbeddedChatPage />} />
         <Route path={APP_ROUTES.search} element={<SearchClient />} />
         <Route path={APP_ROUTES.wikiSearch} element={<WikiSearchClient />} />
         <Route path={APP_ROUTES.graphSearch} element={<GraphSearchClient />} />

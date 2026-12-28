@@ -1410,6 +1410,13 @@ export function FeedbackManagementPage() {
                               variant={selectedAppFeedback.feedback_rating ? "success" : "neutral"}
                               label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
                             />
+                            {selectedAppFeedback.feedback_agent_answer ? (
+                              <StatusBadge
+                                icon={false}
+                                variant="info"
+                                label={t(`feedbackManagement.agentAnswer.${selectedAppFeedback.feedback_agent_answer}`)}
+                              />
+                            ) : null}
                           </div>
                         </div>
                         <div className="rounded-md border border-border bg-surface p-3">
@@ -2062,6 +2069,9 @@ function FeedbackHistoryList({
         variant={item.admin_feedback_rating === "good" ? "success" : "neutral"}
         label={adminFeedbackReviewBadgeLabel(item.admin_feedback_rating)}
       />
+      {item.feedback_agent_answer ? (
+        <StatusBadge icon={false} variant="info" label={t(`feedbackManagement.agentAnswer.${item.feedback_agent_answer}`)} />
+      ) : null}
     </>
   );
   return (

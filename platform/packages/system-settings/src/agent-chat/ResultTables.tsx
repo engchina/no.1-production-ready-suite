@@ -1,10 +1,14 @@
-import { ListChecks, Table2 } from "lucide-react";
+import { Info, ListChecks, SquareTerminal, Table2 } from "lucide-react";
+import { useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   AnswerBody as SharedAnswerBody,
+  ButtonLink,
   ChatSqlBlock,
   MarkdownText,
   SqlSafetyBadge,
   ResultTable as SharedResultTable,
+  type ButtonLinkComponent,
   type ResultTableLabels,
   type TabularData,
   displayFileTimestamp,
@@ -12,8 +16,14 @@ import {
 
 import { AnswerChart } from "./AnswerChart";
 import { answerCharts, CHART_SLOT } from "./answer-chart";
+import { handOverSql } from "../sql-handoff";
+import { isChatHost, productPath } from "./base-path";
 import { t } from "./messages";
 import type { ToolResultSql } from "./run-tables";
+import { DIRECT_SQL_PERMISSION, useAuth } from "./viewer";
+
+/** NL2SQL の「SELECT SQL を実行」の画面。 */
+const DIRECT_SQL_PATH = "/direct-sql";
 
 /**
  * Agent のデータの表（#1158）。ツールの結果・成果物・回答の Markdown の表を、NL2SQL のチャットと同じ共通の
@@ -70,7 +80,7 @@ export function ToolResultTable({
   sql = null,
   testId,
 }: {
-  data: TabularData;
+  data: TabularData | null;
   toolName: string;
   sql?: ToolResultSql | null;
   testId?: string;
@@ -82,6 +92,7 @@ export function ToolResultTable({
         <ChatSqlBlock
           sql={sql.text}
           badges={<SqlSafetyBadge safe={sql.safe} executed={sql.executed} />}
+          actions={sql.safe ? <OpenDirectSqlLink sql={sql.text} /> : null}
           testId={testId ? `${testId}-sql` : undefined}
         />
       ) : (
@@ -90,13 +101,52 @@ export function ToolResultTable({
           <span className="min-w-0 break-all">{name}</span>
         </p>
       )}
-      <ResultTable
-        data={data}
-        name={name}
-        csvFilename={sql ? toolResultCsvFilename() : undefined}
-        testId={testId ? `${testId}-result` : undefined}
-      />
+      {sql?.modelNotice ? (
+        <p className="flex items-start gap-1 text-xs text-fg-muted" data-testid={testId ? `${testId}-model-notice` : undefined}>
+          <Info size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span>{sql.modelNotice}</span>
+        </p>
+      ) : null}
+      {data ? (
+        <ResultTable
+          data={data}
+          name={name}
+          csvFilename={sql ? toolResultCsvFilename() : undefined}
+          testId={testId ? `${testId}-result` : undefined}
+        />
+      ) : null}
     </section>
+  );
+}
+
+/** 「SELECT SQL を実行」（NL2SQL の画面）を、この SQL を入れて開く（#7352。実行は利用者が押す）。 */
+function OpenDirectSqlLink({ sql }: { sql: string }) {
+  const navigate = useNavigate();
+  const allowed = useAuth().hasPermission(DIRECT_SQL_PERMISSION);
+  const SqlLink = useMemo<ButtonLinkComponent>(
+    () =>
+      function SqlLink({ to, ...props }) {
+        return (
+          <a
+            {...props}
+            href={to}
+            onClick={(event) => {
+              handOverSql(sql);
+              // NL2SQL の画面の中では、読み込み直さずに移る。
+              if (!isChatHost("nl2sql") || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              void navigate(DIRECT_SQL_PATH);
+            }}
+          />
+        );
+      },
+    [sql, navigate]
+  );
+  if (!allowed) return null;
+  return (
+    <ButtonLink size="sm" icon={SquareTerminal} to={productPath("nl2sql", DIRECT_SQL_PATH)} linkComponent={SqlLink} testId="chat-open-direct-sql">
+      {t("chat.sql.openDirectSql")}
+    </ButtonLink>
   );
 }
 

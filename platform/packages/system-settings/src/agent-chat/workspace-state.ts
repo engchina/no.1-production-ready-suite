@@ -19,10 +19,10 @@ const MAX_VALUE_CHARS = 20_000;
  */
 export const WORKSPACE_FIELDS = {
   // チャット（#768）: 選んだ Agent・会話と、送る前の下書き・選んだモデル・編集している過去の質問（#7236）。会話の履歴のページ（Agent と offset。#1265）。
-  // 開いている「共有された会話」（D-7303。「試す」では使わない）。
-  chat: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
+  // 開いている「共有された会話」（D-7303）・選んだファイル（D-7188。RAG の Wiki 検索・Graph 検索と共有）。「試す」では使わない。
+  chat: ["agentId", "threadId", "sharedChat", "fileSelection", "includePersonalDocuments", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
   // 業務 Agent の編集画面の「試す」（#2515）: チャットと同じ field を、下書きの会話の分として別に持つ。
-  agentTry: ["agentId", "threadId", "sharedChat", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
+  agentTry: ["agentId", "threadId", "sharedChat", "fileSelection", "includePersonalDocuments", "draft", "modelChoice", "questionEdit", "historyOpen", "historyPage", "historySearch"],
   runs: ["selectedRunId", "goal"],
   // 承認の一覧で選んだ承認（#808）。判断は確認し直すので残さない。
   approvals: ["selectedId"],
@@ -121,6 +121,14 @@ export function writeWorkspaceValue<P extends WorkspacePage>(
 
 /** 作業状態の持ち主（ログイン中の利用者の user_uuid）を記録する key。 */
 const OWNER_KEY = `${WORKSPACE_NAMESPACE}owner`;
+
+export function removeWorkspaceValue<P extends WorkspacePage>(page: P, field: WorkspaceField<P>): void {
+  try {
+    window.sessionStorage.removeItem(storageKey(page, field));
+  } catch {
+    // storage が使えない環境では消すものもない。
+  }
+}
 
 /** この製品の作業状態をすべて消す（ログアウト・認証の失効・アカウント切替で呼ぶ）。 */
 export function clearWorkspaceState(): void {

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import {
   AuthProvider as SharedAuthProvider,
+  bindChatWorkspaceOwner,
+  clearChatWorkspace,
   useAuth as useSharedAuth,
   type AuthContextValue,
 } from "@production-ready/system-settings";
@@ -25,8 +27,13 @@ export function ragIdentityKey(user: CurrentUser): string {
 
 /** 作業状態の一時保存を今の利用者に結び付け、未認証になったら消す（workspace-state.md）。 */
 export function syncWorkspaceOwner(user: CurrentUser | null): void {
-  if (user) bindWorkspaceOwner(user.user_uuid);
-  else clearWorkspace();
+  if (user) {
+    bindWorkspaceOwner(user.user_uuid);
+    bindChatWorkspaceOwner(user.user_uuid);
+  } else {
+    clearWorkspace();
+    clearChatWorkspace();
+  }
 }
 
 /**

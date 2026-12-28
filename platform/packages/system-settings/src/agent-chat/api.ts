@@ -1,7 +1,7 @@
-import { callBodyPath, sortByName, type CallBodyRequest, type ChatHistoryMatch, type FileScopeDocument, type FileScopeSummary } from "@production-ready/ui";
+import { callBodyPath, sortByName, type CallBodyRequest, type ChatHistoryMatch, type FileScopeDocument, type FileScopeSummary, type ProductId } from "@production-ready/ui";
 import { DEFAULT_API_ERROR_DETAIL_LABELS, apiErrorDetail, httpApiErrorPresentation, isAbortError, toApiTransportError, type ApiErrorDetailLabels, type ApiErrorPresentable, type ApiErrorPresentation } from "@production-ready/ui";
 import { csrfHeader, notifyAuthResponse, type BaseCurrentUser } from "../index";
-import { appPath } from "./base-path";
+import { productPath } from "./base-path";
 import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption } from "@production-ready/ui";
 
 export interface ApiResponse<T> {
@@ -431,8 +431,10 @@ export interface CreateRunPayload {
   clarification_cancel?: ClarificationKind;
   /** 質問に添付するファイル（添付の API の `attachment_id`。#2517）。 */
   attachment_ids?: string[];
-  /** 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）。 */
+  /** 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）か、選んだファイル（D-7188・#7352）。 */
   file_scope?: RunFileScopeBody;
+  /** 個人用の資料も調べるか（省略すると調べる。#7352）。 */
+  include_personal_documents?: boolean;
 }
 
 /** 資料を選んで送り直す質問の、RAG の資料の範囲（#6057）。処理は通常の送信と同じで、範囲だけが変わる。 */
@@ -441,9 +443,11 @@ export interface RunFileScopeBody {
   method: "only" | "mix";
   selected: FileScopeDocument[];
   /** 一覧に出ていて選ばなかった資料。会話で外している資料に足す（明示的に戻すまで使わない）。 */
-  excluded: FileScopeDocument[];
-  /** 資料を選んだ元の回答の実行。 */
-  source_run_id: string;
+  excluded?: FileScopeDocument[];
+  /** 資料を選んだ元の回答の実行（「選んだファイル」の質問には無い）。 */
+  source_run_id?: string;
+  /** ファイルを選んだ検索・回答プロファイル（「選んだファイル」の質問だけ）。 */
+  search_answer_profile_id?: string;
 }
 
 /** 送り直した実行に付く範囲の写し（Run の metadata `file_scope`。通常の質問は method が無い）。 */
@@ -481,6 +485,10 @@ export interface RunFeedback {
   rating: FeedbackRating;
   reason: FeedbackReason | null;
   comment: string;
+  /** 利用者が書いた正しい回答（#7352）。 */
+  corrected_answer?: string | null;
+  /** 評価が届かなかった製品（送り直せる。#7352）。 */
+  undelivered?: ("rag" | "nl2sql")[];
   user_uuid: string | null;
   updated_at: string;
 }
@@ -489,6 +497,7 @@ export interface RunFeedbackPayload {
   rating: FeedbackRating;
   reason?: FeedbackReason;
   comment?: string;
+  corrected_answer?: string;
 }
 
 export interface ThreadSummary {
@@ -703,14 +712,14 @@ function withCsrfHeaders(method: string | undefined, headers: Headers): Headers 
  * Cookie セッションで API を呼ぶ（#215）。状態を変える method には CSRF header を付け、
  * 401 / 403 は共通の認証イベントで通知する。
  */
-async function fetchWithSession(path: string, init: RequestInit = {}): Promise<Response> {
+async function fetchWithSession(path: string, init: RequestInit = {}, product: ProductId = "agent"): Promise<Response> {
   const isFormData = init.body instanceof FormData;
   const headers = new Headers(isFormData ? undefined : { "Content-Type": "application/json" });
   new Headers(init.headers).forEach((value, name) => headers.set(name, value));
   let response: Response;
   try {
     // 配信の基点（`/agent/` など。#1316）はここで付ける。各 API の path は `/api/...` のまま書く。
-    response = await fetch(appPath(path), {
+    response = await fetch(productPath(product, path), {
       ...init,
       credentials: "same-origin",
       headers: withCsrfHeaders(init.method, headers),
@@ -741,9 +750,9 @@ export function oldestCreated<T extends { created_at: string }>(items: readonly 
   return items.reduce<T | undefined>((first, item) => (!first || item.created_at < first.created_at ? item : first), undefined);
 }
 
-/** ApiResponse を展開し data のみ返す。エラー時は ApiError を投げる。 */
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetchWithSession(path, init);
+/** ApiResponse を展開し data のみ返す。エラー時は ApiError を投げる。`product` はほかの製品の API を読むとき（#7352）。 */
+export async function request<T>(path: string, init?: RequestInit, product?: ProductId): Promise<T> {
+  const response = await fetchWithSession(path, init, product);
   if (!response.ok) {
     throw await apiErrorFrom(response);
   }

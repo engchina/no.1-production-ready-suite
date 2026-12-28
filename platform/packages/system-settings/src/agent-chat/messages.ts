@@ -385,6 +385,26 @@ export const AGENT_CHAT_MESSAGES = {
   "pager.prev": "前へ",
   "pager.next": "次へ",
   "pager.range": "{start}–{end} / {total} 件",
+  // 選んだファイル・個人用の資料（RAG の画面と同じ文。D-7188・#7274）。
+  "fileScope.chatLabel": "選んだファイル",
+  "fileScope.chatNote": "資料は、選んだファイルの中だけを探します。",
+  "fileScope.chatRecord": "選んだファイル {count} 件の中だけを検索",
+  "fileScope.clear": "すべて外す",
+  "fileScope.unnamed": "ファイル名なし",
+  "fileScope.count": "{count} 件",
+  "personalDocuments.switch": "個人用の資料も検索",
+  // 評価の「修正した回答」と、評価が届かなかった製品（#7352）。
+  "chat.feedback.correctedAnswerLabel": "修正した回答",
+  "chat.feedback.correctedAnswerPlaceholder": "正しい回答が分かる場合は入力してください。",
+  "chat.feedback.correctedAnswerHelp": "管理者がこの回答を登録済み Q&A や品質評価のケースに登録するときに使います。",
+  "chat.feedback.undelivered": "評価は保存しましたが、{products} の「フィードバック」に送れませんでした。",
+  "chat.feedback.redeliver": "もう一度送る",
+  "chat.sql.openDirectSql": "SELECT SQL を実行で開く",
+  // ほかの製品でチャットを開いたとき（#7352）。
+  "chat.viewer.loading": "チャットを準備しています",
+  "chat.viewer.failed": "チャットを開けませんでした。",
+  "chat.viewer.forbidden.title": "チャットを使えません",
+  "chat.viewer.forbidden.hint": "チャットの権限の付与を、管理者に依頼してください。",
 } as const;
 
 export type I18nKey = keyof typeof AGENT_CHAT_MESSAGES;

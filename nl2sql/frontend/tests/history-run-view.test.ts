@@ -12,7 +12,6 @@ import {
   hasActiveHistoryFilters,
   hasActiveNonPeriodHistoryFilters,
   historyCancellation,
-  historyConversationHref,
   historyDetailPath,
   historyExecutor,
   historyKind,
@@ -149,30 +148,6 @@ test("history rows map to the common status, kind, executor and owner", () => {
 
 test("detail path opens the run by id", () => {
   assert.equal(historyDetailPath("/history", "run 1"), "/history?id=run+1");
-});
-
-test("「会話を開く」はチャットの往復だけ、会話を見られる人に出す (#2343)", () => {
-  const chat: HistoryItem = { ...base, id: "history-1", job_id: "job-1", kind: "chat", session_id: "conv-1", owned_by_me: true };
-  const canOpen = { seesAllUsers: false, canOpenChat: true };
-  assert.equal(historyConversationHref(chat, canOpen), `/chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`);
-  // もう一度実行した行は `chat_job_id`。往復の ID が残っていない前の行は、最後に使った分岐を開く（#7236）。
-  assert.equal(
-    historyConversationHref({ ...chat, job_id: "", chat_job_id: "job-2" }, canOpen),
-    "/chat?profile_id=sales&conversation_id=conv-1&job_id=job-2",
-  );
-  assert.equal(historyConversationHref({ ...chat, job_id: "" }, canOpen), "/chat?profile_id=sales&conversation_id=conv-1");
-  // SQL 生成・MCP・品質評価の実行は開く元の会話が無い。
-  for (const kind of ["query", "mcp", "evaluation"] as const) {
-    assert.equal(historyConversationHref({ ...chat, kind }, canOpen), null);
-  }
-  assert.equal(historyConversationHref({ ...chat, session_id: "" }, canOpen), null);
-  assert.equal(historyConversationHref({ ...chat, owned_by_me: false }, canOpen), null);
-  assert.equal(historyConversationHref(chat, { seesAllUsers: false, canOpenChat: false }), null);
-  // system_admin は他の利用者の会話も開ける。
-  assert.equal(
-    historyConversationHref({ ...chat, owned_by_me: false }, { seesAllUsers: true, canOpenChat: true }),
-    `/chat?profile_id=sales&conversation_id=conv-1&job_id=job-1`
-  );
 });
 
 test("「SQL 生成で開く」は本人の SQL 生成の実行だけ、質問と条件を入れた SQL 生成の URL にする (#3309)", () => {

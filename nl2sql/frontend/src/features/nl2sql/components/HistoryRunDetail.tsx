@@ -12,7 +12,6 @@ import {
   CardContent,
   ContentActionBar,
   EmptyState,
-  OpenConversationAction,
   OpenRunInputAction,
   PageBody,
   PageHeader,
@@ -40,7 +39,6 @@ import { useRequestScope } from "@/lib/useRequestScope";
 import { feedbackRatingLabel, userFeedbackRatingBadgeLabel } from "../feedbackLabels";
 import {
   historyCancellation,
-  historyConversationHref,
   historyExecutor,
   historyKindDisplay,
   historyOwner,
@@ -79,13 +77,7 @@ function SqlBlock({ sql, label, testId }: { sql: string; label: string; testId: 
 }
 
 function HistoryRunView({ item }: { item: HistoryItem }) {
-  const { hasPermission, user } = useAuth();
-  // 「会話を開く」（3 製品共通。チャットの往復だけ。会話を見られる人〔system_admin か持ち主〕で、チャットを開ける
-  // 権限があるとき。SQL 生成・MCP・品質評価の実行は開く元の会話が無いので出さない。再実行は置かない。#2343）。
-  const chatHref = historyConversationHref(item, {
-    seesAllUsers: user?.is_system_admin === true,
-    canOpenChat: canOpenRoute(APP_ROUTES.chat, hasPermission),
-  });
+  const { hasPermission } = useAuth();
   // 「SQL 生成で開く」（#3309）: 本人の SQL 生成の実行を、質問と条件を入れて SQL 生成の画面に開く（実行はしない）。
   const queryHref = historySqlGenerationHref(item, { canOpenQuery: canOpenRoute(APP_ROUTES.query, hasPermission) });
   const status = historyRunStatus(item);
@@ -164,15 +156,9 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
             runId={item.id}
             extraFacts={extraFacts}
             actions={
-              // 「会話を開く」（チャット。#2343）と「SQL 生成で開く」（SQL 生成。#3309）は 3 製品共通の部品で、
-              // 実行のきっかけでどちらか 1 つだけが出る。
+              // 「SQL 生成で開く」（#3309）は 3 製品共通の部品。前のチャットの実行には開く画面が無い（チャットは Agent の
+              // 1 つになった。#7352）。
               <>
-                <OpenConversationAction
-                  href={chatHref}
-                  linkComponent={Link}
-                  labels={{ label: t("history.action.openChat"), ariaLabel: t("history.action.openChatLabel") }}
-                  testId="history-detail-open-chat"
-                />
                 <OpenRunInputAction
                   href={queryHref}
                   linkComponent={Link}

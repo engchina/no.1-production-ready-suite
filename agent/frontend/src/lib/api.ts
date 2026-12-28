@@ -28,15 +28,15 @@ import {
   type RunListKindQuery,
   type RunListStatus,
   type RunState,
-  setAgentBasePath,
   type SkillPolicy,
   type ToolDefinition,
   type UngroundedAnswerPolicy,
 } from "@production-ready/system-settings/agent-chat";
+import { setChatHost } from "@production-ready/system-settings";
 import { APP_BASE_PATH } from "./base-path";
 
 // チャットと Run の API・型は、3 製品で使うチャットの画面と一緒に platform が持つ（#7352）。
-setAgentBasePath(APP_BASE_PATH);
+setChatHost("agent", APP_BASE_PATH);
 
 export {
   type ApiResponse,

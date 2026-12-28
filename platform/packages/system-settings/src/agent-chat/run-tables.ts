@@ -18,10 +18,15 @@ export interface RunToolTable {
   sql: ToolResultSql | null;
 }
 
+/** チャットの回答の下に出すツールの結果。SQL を作って実行に失敗した結果は、表が無く SQL だけ（#7352）。 */
+export type RunToolResult = Omit<RunToolTable, "data"> & { data: TabularData | null };
+
 export interface ToolResultSql {
   text: string;
   safe: boolean;
   executed: boolean;
+  /** 選んだモデルを SQL の生成に使わなかったことの知らせ（NL2SQL の `model_notice`。#7352）。 */
+  modelNotice?: string;
 }
 
 /**
@@ -34,7 +39,13 @@ export function toolResultSql(output: Record<string, unknown> | null | undefined
     (value): value is string => typeof value === "string" && value.trim() !== ""
   );
   if (!sql) return null;
-  return { text: sql, safe: output.is_safe !== false, executed: output.status === "done" };
+  const notice = output.model_notice;
+  return {
+    text: sql,
+    safe: output.is_safe !== false,
+    executed: output.status === "done",
+    ...(typeof notice === "string" && notice ? { modelNotice: notice } : {}),
+  };
 }
 
 /** ツールの結果の表（完了したツールだけ。表の形でない結果は含めない）。 */
@@ -48,17 +59,23 @@ export function stepResultTable(step: RunStep): TabularData | null {
  * `nl2sql_query` → `nl2sql_get_job`）は、最後の結果だけを残す。
  */
 export function runToolResultTables(run: RunState): RunToolTable[] {
-  const tables: RunToolTable[] = [];
+  return runToolResults(run).filter((item): item is RunToolTable => item.data !== null);
+}
+
+/** 上の表に、表の無い SQL（実行の失敗など）を足した結果。 */
+export function runToolResults(run: RunState): RunToolResult[] {
+  const tables: RunToolResult[] = [];
   const titles = runToolTitles(run);
   const indexByJob = new Map<string, number>();
   for (const step of run.steps) {
     const data = stepResultTable(step);
-    if (!data || !step.tool_call) continue;
+    const sql = toolResultSql(step.tool_result?.output);
+    if ((!data && !sql) || !step.tool_call) continue;
     const table = {
       stepId: step.id,
       toolName: titles[step.tool_call.name] || step.tool_call.name,
       data,
-      sql: toolResultSql(step.tool_result?.output ?? null),
+      sql,
     };
     const jobId = step.tool_result?.output?.job_id;
     if (typeof jobId === "string" && jobId) {

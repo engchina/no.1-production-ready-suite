@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import {
   AuthProvider as SharedAuthProvider,
+  bindChatWorkspaceOwner,
+  clearChatWorkspace,
   useAuth as useSharedAuth,
   type AuthContextValue,
   type HasPermission,
@@ -32,8 +34,13 @@ export function nl2sqlPermissionCheck(user: CurrentUser): HasPermission {
 
 /** 作業中の下書きの持ち主を記録し、未認証になったら下書きを消す。 */
 function syncWorkspaceOwner(user: CurrentUser | null) {
-  if (user) bindWorkspaceOwner(window.sessionStorage, user.user_uuid);
-  else clearWorkspaceDrafts(window.sessionStorage);
+  if (user) {
+    bindWorkspaceOwner(window.sessionStorage, user.user_uuid);
+    bindChatWorkspaceOwner(user.user_uuid);
+  } else {
+    clearWorkspaceDrafts(window.sessionStorage);
+    clearChatWorkspace();
+  }
 }
 
 /** 認証状態。実体は platform の共通 AuthProvider（#220）。 */

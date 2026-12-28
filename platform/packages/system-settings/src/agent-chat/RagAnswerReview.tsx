@@ -16,7 +16,7 @@ import {
   type RunState,
 } from "./api";
 import { t, type I18nKey } from "./messages";
-import { FEEDBACK_COMMENT_MAX_CHARS } from "./AnswerFeedback";
+import { correctedAnswerLabels, FEEDBACK_COMMENT_MAX_CHARS } from "./AnswerFeedback";
 
 export function hasRagAnswer(run: RunState) {
   return run.steps.some(
@@ -106,10 +106,12 @@ export function RagAnswerReview({
           commentLabel: t("chat.feedback.commentLabel"),
           commentPlaceholder: t("chat.feedback.commentPlaceholder"),
           commentCount: (count, max) => t("chat.feedback.commentCount", { count, max }),
+          ...correctedAnswerLabels(),
           save: t("chat.feedback.save"),
           cancel: t("common.cancel"),
         },
-        value: () => run.feedback,
+        correctedAnswer: true,
+        value: () => run.feedback && { ...run.feedback, correctedAnswer: run.feedback.corrected_answer },
         save: async (_id, submission) => {
           try {
             onSaved(
@@ -117,6 +119,7 @@ export function RagAnswerReview({
                 rating: "not_helpful",
                 reason: (submission.reason as FeedbackReason | null) ?? undefined,
                 comment: submission.comment ?? "",
+                corrected_answer: submission.correctedAnswer ?? undefined,
               }),
             );
           } catch (error) {

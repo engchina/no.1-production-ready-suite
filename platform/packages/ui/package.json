@@ -25,6 +25,10 @@
     },
     "./tokens.css": "./dist/tokens.css",
     "./styles.css": "./dist/tokens.css",
+    "./vite/product-apis": {
+      "types": "./vite/product-apis.d.mts",
+      "default": "./vite/product-apis.mjs"
+    },
     "./vite/third-party-licenses": {
       "types": "./vite/third-party-licenses.d.mts",
       "default": "./vite/third-party-licenses.mjs"

@@ -48,7 +48,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { CitationSourceSheet } from "@/components/search/CitationSourceSheet";
@@ -83,7 +83,6 @@ import { saveDownloadedFile } from "@/lib/download";
 import { toast } from "@/lib/toast";
 import { useValuesChanged } from "@/lib/render-sync";
 import { canUseDocumentWorkspace } from "@/lib/route-permissions";
-import { APP_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
@@ -447,6 +446,7 @@ function QuestionMeta({ item }: { item: FeedbackItem }) {
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
       <RatingBadge rating={item.rating} />
+      <AgentAnswerBadge item={item} />
       <span className="tabular-nums">{formatDateTime(item.created_at)}</span>
       {item.has_comment ? (
         <span className="inline-flex items-center gap-1">
@@ -499,7 +499,7 @@ function FeedbackList({
             />
           ),
         },
-        { key: "rating", header: t("feedback.filters.rating"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <RatingBadge rating={item.rating} /> },
+        { key: "rating", header: t("feedback.filters.rating"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <span className="flex flex-wrap gap-1"><RatingBadge rating={item.rating} /><AgentAnswerBadge item={item} /></span> },
         { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <ClampedText as="span" text={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])} /> : "—" },
         { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.comment_preview ? <ClampedText as="span" text={item.comment_preview} /> : (item.has_comment ? t("feedback.list.hasComment") : "—") },
         { key: "date", header: t("feedback.table.date"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
@@ -632,6 +632,10 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
   // 2 つの操作は起点（ObjectActionBar）が同じなので、失敗は 1 か所に、失敗した操作の文で出す（#6212）。
   const [failure, setFailure] = useState<{ operation: string; error: unknown } | null>(null);
   if (detail.target_type !== "answer") return null;
+  // 評価したのは Agent が書いた回答で、保存してある RAG の回答ではない（#7352。API も断る）。
+  if (detail.agent_answer && detail.agent_answer !== "as_is") {
+    return <p className="text-xs text-fg-muted" data-testid="feedback-promote-unavailable">{t("feedback.promote.agentAnswer")}</p>;
+  }
 
   async function handlePromote() {
     setFailure(null);
@@ -771,9 +775,6 @@ function EvidenceTab({ detail }: { detail: FeedbackDetail }) {
 }
 
 function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
-  const chatLink = detail.conversation_id && detail.search_answer_profile_id
-    ? `${APP_ROUTES.chat}?search_answer_profile_id=${encodeURIComponent(detail.search_answer_profile_id)}&conversation_id=${encodeURIComponent(detail.conversation_id)}${detail.message_id ? `#message-${encodeURIComponent(detail.message_id)}` : ""}`
-    : null;
   const rows = [
     [t("feedback.filters.searchAnswerProfile"), detail.search_answer_profile_name ?? "—"],
     [t("feedback.list.model"), detail.model ?? "—"],
@@ -787,7 +788,6 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
       <dl className="divide-y divide-border rounded-lg border border-border">
         {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 px-3 py-2.5 text-sm"><dt className="text-fg-muted">{label}</dt><dd className="break-all font-mono text-xs leading-5 text-fg">{value}</dd></div>)}
       </dl>
-      {chatLink ? <Link to={chatLink} className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"><MessageSquareText size={14} aria-hidden />{t("feedback.list.openConversation")}</Link> : null}
     </div>
   );
 }
@@ -796,6 +796,7 @@ function DetailSummary({ detail }: { detail: FeedbackDetail }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <RatingBadge rating={detail.rating} />
+      <AgentAnswerBadge item={detail} />
       <span className="text-xs text-fg-muted">{formatDateTime(detail.created_at)}</span>
       <span className="text-xs text-fg-muted">{detail.search_answer_profile_name ?? t("feedback.list.unknownSearchAnswerProfile")}</span>
     </div>
@@ -820,6 +821,11 @@ function RatingBadge({ rating }: { rating: CitationFeedbackRating }) {
       label={helpful ? t("feedback.rating.helpful") : t("feedback.rating.notHelpful")}
     />
   );
+}
+
+/** Agent のチャットの回答への評価の印（#7352。RAG の画面の評価には出さない）。 */
+function AgentAnswerBadge({ item }: { item: FeedbackItem }) {
+  return item.agent_answer ? <StatusBadge icon={false} variant="info" label={t(`feedback.agentAnswer.${item.agent_answer}`)} /> : null;
 }
 
 function formatRate(value: number) {

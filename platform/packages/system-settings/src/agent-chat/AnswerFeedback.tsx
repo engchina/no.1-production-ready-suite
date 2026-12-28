@@ -1,4 +1,6 @@
-import { apiErrorMessage, FeedbackControls, toast } from "@production-ready/ui";
+import { apiErrorMessage, Banner, Button, FeedbackControls, toast } from "@production-ready/ui";
+import { useMutation } from "@tanstack/react-query";
+import { RotateCcw } from "lucide-react";
 
 import {
   agentApi,
@@ -49,7 +51,8 @@ export function AnswerFeedback({
       // 管理者の評価は、上の内容（保存済みの評価の表示・節の見出し）と線で区切る。
       className={admin ? "border-t border-border pt-3" : undefined}
       commentId={`${prefix}-comment-${runId}`}
-      value={current}
+      value={current && { ...current, correctedAnswer: current.corrected_answer }}
+      correctedAnswer={!admin}
       reasons={FEEDBACK_REASONS.map((reason) => ({
         value: reason,
         label: t(`feedback.reason.${reason}` as I18nKey),
@@ -64,6 +67,7 @@ export function AnswerFeedback({
         commentLabel: t("chat.feedback.commentLabel"),
         commentPlaceholder: t("chat.feedback.commentPlaceholder"),
         commentCount: (count, max) => t("chat.feedback.commentCount", { count, max }),
+        ...correctedAnswerLabels(),
         save: t("chat.feedback.save"),
         cancel: t("common.cancel"),
         retry: t("common.retry"),
@@ -78,9 +82,51 @@ export function AnswerFeedback({
                 rating: "not_helpful",
                 reason: submission.reason ?? undefined,
                 comment: submission.comment ?? "",
+                corrected_answer: submission.correctedAnswer ?? undefined,
               }
         )
       }
     />
+  );
+}
+
+/** 「修正した回答」の文言（RAG のフィードバックと同じ。#7352）。 */
+export const correctedAnswerLabels = () => ({
+  correctedAnswerLabel: t("chat.feedback.correctedAnswerLabel"),
+  correctedAnswerPlaceholder: t("chat.feedback.correctedAnswerPlaceholder"),
+  correctedAnswerHelp: t("chat.feedback.correctedAnswerHelp"),
+});
+
+const PRODUCT_NAMES = { rag: "RAG", nl2sql: "NL2SQL" } as const;
+
+/** 評価が、回答に使った製品へ届かなかったこと（#7352）。同じ評価をもう一度送れる。 */
+export function UndeliveredFeedback({ run, onSaved }: { run: RunState; onSaved: (run: RunState) => void }) {
+  const feedback = run.feedback;
+  const resend = useMutation({
+    mutationFn: ({ rating, reason, comment, corrected_answer }: RunFeedback) =>
+      agentApi.putRunFeedback(run.id, {
+        rating,
+        reason: reason ?? undefined,
+        comment,
+        corrected_answer: corrected_answer ?? undefined,
+      }),
+    onSuccess: onSaved,
+  });
+  if (!feedback?.undelivered?.length) return null;
+  return (
+    <div data-testid={`chat-feedback-undelivered-${run.id}`}>
+    <Banner
+      severity="warning"
+      action={
+        <Button size="sm" variant="secondary" icon={RotateCcw} loading={resend.isPending} onClick={() => resend.mutate(feedback)}>
+          {t("chat.feedback.redeliver")}
+        </Button>
+      }
+    >
+      {resend.error
+        ? apiErrorMessage(resend.error, t("chat.feedback.saveFailed"))
+        : t("chat.feedback.undelivered", { products: feedback.undelivered.map((item) => PRODUCT_NAMES[item]).join("・") })}
+    </Banner>
+    </div>
   );
 }

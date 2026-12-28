@@ -16,7 +16,12 @@ export function useAuth(): ChatViewer {
 }
 
 /** 「AI 活用」の権限のうち、チャットの中で見るもの（コードは 3 製品で同じ。#7350）。 */
-export const MENU_PERMISSIONS = { questionTemplates: "menu.question_templates", runs: "menu.history" } as const;
+export const MENU_PERMISSIONS = {
+  questionTemplates: "menu.question_templates",
+  runs: "menu.history",
+  personalDocuments: "menu.personal_documents",
+} as const;
+export const DIRECT_SQL_PERMISSION = "menu.direct_sql";
 
 export const CAPABILITY_PERMISSIONS = {
   /** Run・イベント・成果物の閲覧（viewer）。 */

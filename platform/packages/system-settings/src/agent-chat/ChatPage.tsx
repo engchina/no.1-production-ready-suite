@@ -98,6 +98,7 @@ import {
   type ConfirmationRequest,
   type RunFileScopeBody,
   type RunState,
+  request,
   runFileScope,
   type ThreadData,
   type ThreadSummary,
@@ -112,7 +113,7 @@ import { runAnswerEvidence } from "./answer-evidence";
 import { answerStructureTitles, structureAnswer } from "./answer-structure";
 import { chatSubmitProgressSteps } from "./chat-progress";
 import { RagAnswerReview, hasRagAnswer, type FileScopeActions } from "./RagAnswerReview";
-import { AnswerFeedback } from "./AnswerFeedback";
+import { AnswerFeedback, UndeliveredFeedback } from "./AnswerFeedback";
 import { useAgentChatAttachments } from "./useAgentChatAttachments";
 import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
 import { RunFileArtifacts } from "./FileArtifacts";
@@ -131,7 +132,16 @@ import { TaskSteps } from "./TaskSteps";
 import { toolProgressTable } from "./ToolProgressTable";
 import { runProgressSteps } from "./run-history";
 import { useRunTraceProgress } from "./run-trace-progress";
-import { outputMissing, runOutputTable, runToolResultTables } from "./run-tables";
+import { outputMissing, runOutputTable, runToolResults } from "./run-tables";
+import {
+  isFileSelection,
+  NO_FILE_SELECTION,
+  runSelection,
+  selectionOf,
+  selectionScope,
+  type FileSelection,
+} from "./file-selection";
+import { PersonalDocumentsSwitch, SelectedFiles } from "./SearchScopeControls";
 import { runStatusView } from "./status-labels";
 import { isNullableString, isString, useWorkspaceState } from "./workspace-state";
 import { isOwnDecision } from "./approval-decision";
@@ -155,6 +165,12 @@ const NO_SENDER_NAMES: Record<string, string> = {};
 const NO_EXCLUDED_DOCUMENTS: NonNullable<ThreadData["excluded_documents"]> = [];
 /** 会話の 1 回の取得の上限（応答が返らない取得で取り直しを止めない。#1160）。 */
 const THREAD_FETCH_TIMEOUT_MS = 30_000;
+
+/** 検索の範囲（過去の質問の編集をやめたときに戻す。#7236）。 */
+interface SearchScope {
+  files: FileSelection;
+  includePersonal: boolean;
+}
 
 /** 会話の履歴のページ（どの Agent の一覧の offset か）。 */
 interface HistoryPage {
@@ -221,6 +237,24 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 会話の履歴で「共有された会話」を見ているか。
   const [receivedShown, setReceivedShown] = useState(false);
   const [draft, setDraft] = useWorkspaceState(scope, "draft", "", isString);
+  // 選んだファイル（RAG の Wiki 検索・Graph 検索と共有。送った後も残し、次の質問にも使う。D-7188）と、個人用の資料を
+  // 使うか（#7274）。業務 Agent の「試す」では使わない。
+  const [storedFiles, setSelectedFiles] = useWorkspaceState<typeof scope, FileSelection>(
+    scope,
+    "fileSelection",
+    NO_FILE_SELECTION,
+    isFileSelection
+  );
+  const selectedFiles = tryTarget ? NO_FILE_SELECTION : storedFiles;
+  const [includePersonal, setIncludePersonal] = useWorkspaceState(scope, "includePersonalDocuments", true);
+  // 検索できる個人用の資料が 1 件以上ある人だけに、切り替えを出す（RAG 検索と同じ）。読めないときも出さない。
+  const personalUsage = useQuery({
+    queryKey: ["personal-documents", "usage"],
+    queryFn: () => request<{ searchable_files: number }>("/api/personal-documents/usage", undefined, "rag"),
+    enabled: !tryTarget && hasPermission(MENU_PERMISSIONS.personalDocuments),
+    retry: false,
+  });
+  const personalAvailable = Boolean(personalUsage.data?.searchable_files);
   const [modelChoice, setModelChoice] = useWorkspaceState(scope, "modelChoice", NO_CHAT_MODEL_CHOICE, isChatModelChoice);
   // 過去の質問の編集（3 製品共通。#7236）。下書きと同じく作業状態に置く。
   const [questionEdit, setQuestionEdit] = useWorkspaceState<typeof scope, ChatQuestionEdit | null>(
@@ -279,6 +313,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     () => (agents.data?.agents ?? []).filter(isRunnableAgent),
     [agents.data]
   );
+  // 業務 Agent を選んでいなければ、自分の最後の会話の業務 Agent から始める（会話が無ければ「既定」。#7352）。
+  const lastThreads = useQuery({
+    queryKey: ["threads", "last-agent"],
+    queryFn: () => agentApi.listThreads(undefined, { limit: 20, offset: 0 }),
+    enabled: !tryTarget && !agentId,
+    staleTime: Infinity,
+  });
+  const lastAgentId = lastThreads.data?.items.find((item) => item.owned !== false)?.agent_id;
   // 開いている会話の業務 Agent が削除された・使えない（実行の詳細の「会話を開く」など。#3356）。既定の業務 Agent へ
   // 黙って切り替えず、会話は閲覧だけで出し、業務 Agent を選び直すか新しい会話を始めてもらう。
   const conversationAgentUnavailable =
@@ -292,7 +334,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     ? tryTarget.agent
     : conversationAgentUnavailable
       ? undefined
-      : (usableAgents.find((agent) => agent.id === agentId) ?? oldestCreated(usableAgents));
+      : (usableAgents.find((agent) => agent.id === (agentId || lastAgentId)) ?? oldestCreated(usableAgents));
   const selectedAgentId = selectedAgent?.id ?? "";
   // 「試す」で別の業務 Agent を開いたら、前の業務 Agent の会話と書きかけの質問を持ち越さない。
   if (tryTarget && agentId !== tryTarget.agent.id) {
@@ -368,7 +410,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 無効にするのは業務 Agent の一覧の読み込み中だけ。会話の内容の読み込み中は入力欄に書ける
   // （書いている途中で無効にしてフォーカスと入力を失わせない。#1188）。
   // 会話の内容を読めなかった（一時的な失敗）ときも送信しない（内容の分からない会話に続けて送らない）。
-  const agentsLoading = !tryTarget && agents.isLoading;
+  const agentsLoading = !tryTarget && (agents.isLoading || lastThreads.isLoading);
   const threadLoading = Boolean(threadId) && thread.isLoading;
   const threadFailed = Boolean(threadId) && thread.isError && !thread.data && !threadMissing;
   const prerequisitesLoading = agentsLoading || threadLoading;
@@ -377,7 +419,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const retriedRunId = pending && pendingRetry?.conversationId === threadId ? pendingRetry?.turnId : null;
   const runs = turnsBeforeRetry(threadRuns, retriedRunId, runIdOf);
   // 利用者が選んだモデルは Run に保存されるので、会話の最後の質問から引き継ぐ（#7234）。
-  const chatModels = useQuery({ queryKey: ["chat-models"], queryFn: agentApi.listChatModels });
+  const chatModels = useQuery({ queryKey: ["agent-chat-models"], queryFn: agentApi.listChatModels });
   const lastRun = runs.at(-1);
   const modelSelection = useChatModelSelection({
     choice: modelChoice,
@@ -408,8 +450,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setModelChoice,
     attachments: attachments.sent,
     composerRef,
-    // 安全チェックが止めたやり直しをやめたら、元のやり取りに戻す。
-    onCancel: () => setPending((current) => (pendingRetry && current?.status === "blocked" ? null : current)),
+    onCancel: (edit) => {
+      // 安全チェックが止めたやり直しをやめたら、元のやり取りに戻す。
+      setPending((current) => (pendingRetry && current?.status === "blocked" ? null : current));
+      // 検索の範囲も、編集の前に戻す。
+      const previous = edit.previousExtras as SearchScope | undefined;
+      if (!previous) return;
+      setSelectedFiles(previous.files);
+      setIncludePersonal(previous.includePersonal);
+    },
   });
   // 処理の段階の終端が届いたら、回答・成果物を待たずに取り直す（#1359）。応答しない取得（取得中は interval が
   // 次を始めない）は打ち切って取り直す（#1160）。
@@ -474,10 +523,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       fileScope,
       parentRunId,
       modelId = modelSelection.modelId,
+      personal = includePersonal,
     }: {
       goal: string;
       /** 入力欄と違うモデルで送るとき（編集の途中の送り直し。#7236）。 */
       modelId?: string;
+      /** 画面の選択と違う、個人用の資料の扱いで送るとき（編集の途中の送り直し）。 */
+      personal?: boolean;
       /** 質問を付ける 1 つ前の Run（新しい会話は無し。#7236）。 */
       parentRunId?: string;
       /** 過去の質問のやり直しなら、その編集（#7236）。 */
@@ -485,7 +537,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       generation: number;
       clarificationCancel?: ClarificationKind;
       attachmentIds?: string[];
-      /** 資料を選んで送り直す質問の範囲（#6057）。 */
+      /** 資料を選んで送り直す質問の範囲（#6057）か、選んだファイル（D-7188）。 */
       fileScope?: RunFileScopeBody;
     }) =>
       agentApi.createRun({
@@ -498,6 +550,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         ...(clarificationCancel ? { clarification_cancel: clarificationCancel } : {}),
         ...(attachmentIds?.length ? { attachment_ids: attachmentIds } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
+        ...(personal ? {} : { include_personal_documents: false }),
       }),
     onSuccess: (run, { generation, fileScope, retryFrom }) => {
       const stopRequested = stopAfterCreateRef.current === generation;
@@ -541,7 +594,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     onError: (error, { generation, goal, clarificationCancel, attachmentIds, retryFrom }) => {
       if (stopAfterCreateRef.current === generation) stopAfterCreateRef.current = null;
       // 選んだモデルが使えなくなった失敗なら、選び直しを求める（#7234）。
-      void queryClient.invalidateQueries({ queryKey: ["chat-models"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-chat-models"] });
       if (generation !== viewGenerationRef.current) return;
       // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
       // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。確認の取り消しの定型の文は戻さない。
@@ -602,7 +655,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       question: run.goal,
       attachments: run.attachments,
       modelId: run.metadata.chat_model_id as string | undefined,
+      previousExtras: { files: selectedFiles, includePersonal } satisfies SearchScope,
     });
+    // 検索の範囲も元の質問のものにする（#7236）。切り替えを出していない間は、個人用の資料の扱いを変えない。
+    setSelectedFiles(runSelection(run));
+    if (personalAvailable) setIncludePersonal(run.metadata.personal_documents_off !== true);
   }
 
   const decide = useMutation({
@@ -685,7 +742,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       setPendingRetry(null);
       autoScroll.scrollToLatest();
       cancel.reset();
-      send.mutate({ goal: run.goal, generation, ...branchPoint(null) });
+      send.mutate({ goal: run.goal, generation, fileScope: selectionScope(selectedFiles), ...branchPoint(null) });
     },
   });
 
@@ -739,6 +796,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       goal,
       generation: viewGenerationRef.current,
       attachmentIds: sentAttachments.ids,
+      fileScope: selectionScope(selectedFiles),
       ...branchPoint(edit),
     });
   }
@@ -754,10 +812,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setPendingRetry(null);
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, generation: viewGenerationRef.current, clarificationCancel: kind, ...branchPoint(null) });
+    send.mutate({
+      goal,
+      generation: viewGenerationRef.current,
+      clarificationCancel: kind,
+      fileScope: selectionScope(selectedFiles),
+      ...branchPoint(null),
+    });
   }
 
-  /** 送れなかった質問を、そのままもう一度送る（#907）。資料を選んで送り直した質問は、同じ範囲で送る。 */
+  /**
+   * 送れなかった質問を、もう一度送る（#907）。資料を選んで送り直した質問は同じ範囲で、ほかの質問は、いま入力欄に
+   * 出ている「選んだファイル」で送る（見られなくなったファイルを外して送り直せる。D-7188）。
+   */
   function resend() {
     if (!pending || !selectedAgentId || resendBlocked) return;
     setPending(withOptimisticChatStatus(pending, "sending"));
@@ -766,14 +833,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal: pending.content,
       generation: viewGenerationRef.current,
-      ...(scoped ? { fileScope: scoped } : { attachmentIds: pendingAttachments.ids }),
+      ...(scoped
+        ? { fileScope: scoped }
+        : { attachmentIds: pendingAttachments.ids, fileScope: selectionScope(selectedFiles) }),
       ...branchPoint(pendingRetry),
     });
   }
 
   /**
    * 資料を選んで、同じ質問を送り直す（#6057）。通常の送信と同じ経路で会話の末尾に新しい実行を足し、RAG の資料の
-   * 範囲だけを変える。送れないときは理由を throw する（面の外に出る）。
+   * 範囲だけを変える。「選んだ資料だけ」で選んだ資料は次の質問にも使い、ほかの資料も探す指定では選択を外す
+   * （D-7188）。送れないときは理由を throw する（面の外に出る）。
    */
   function resendWithScope(goal: string, scope: RunFileScopeBody) {
     if (
@@ -793,10 +863,13 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setPendingRetry(null);
     // 編集の途中でも、画面に出している会話の末尾に、編集の前のモデルで足す（D-6053・#7236）。
     const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
+    const personal = (retry.edit?.previousExtras as SearchScope | undefined)?.includePersonal ?? includePersonal;
     retry.close();
+    const source = threadRuns.find((run) => run.id === scope.source_run_id);
+    setSelectedFiles(scope.method === "only" && source ? selectionOf(source, scope.selected) : NO_FILE_SELECTION);
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, modelId, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
+    send.mutate({ goal, modelId, personal, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */
@@ -1132,6 +1205,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 running={stoppable}
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
                 options={
+                  <>
                   <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
                     {/* 業務 Agent の「試す」は、「AI 活用」の権限が無くても使える（#7350）。 */}
                     {hasPermission(MENU_PERMISSIONS.questionTemplates) ? (
@@ -1145,7 +1219,17 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                       />
                     ) : null}
                     <ChatModelSelect selection={modelSelection} disabled={stoppable} />
+                    {personalAvailable ? (
+                      <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={stoppable} />
+                    ) : null}
                   </div>
+                  <SelectedFiles
+                    selection={selectedFiles}
+                    onChange={setSelectedFiles}
+                    disabled={stoppable}
+                    onEmpty={() => composerRef.current?.focus()}
+                  />
+                  </>
                 }
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
@@ -1466,9 +1550,14 @@ function RunChatTurn({
 }) {
   const answer = answerText(run.artifacts);
   const scopeSummary = runFileScope(run);
+  // 「選んだファイル」の質問は、送り直しと違う文にする（D-7188）。
+  const scopeLabel =
+    scopeSummary && (run.metadata.file_scope as { source_run_id?: unknown }).source_run_id
+      ? fileScopeLabel(t, scopeSummary)
+      : scopeSummary && t("fileScope.chatRecord", { count: scopeSummary.selected });
   // 回答の根拠（AI に渡した根拠・回答で引用した根拠。RAG のチャットと同じ塊。#2328）。
   const evidence = useMemo(() => runAnswerEvidence(run.artifacts), [run.artifacts]);
-  const toolTables = runToolResultTables(run);
+  const toolTables = runToolResults(run);
   // 業務 Agent が記録した出力の項目（#2549）。
   const outputTable = useMemo(() => runOutputTable(run), [run]);
   // ツールが作ったファイル（#5837）。
@@ -1566,13 +1655,13 @@ function RunChatTurn({
       testId={`chat-turn-${run.id}`}
     >
       {/* 資料を選んで送り直した質問の資料の範囲（#6057）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
-      {scopeSummary ? (
+      {scopeLabel ? (
         <p
           className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
           data-testid="chat-file-scope"
         >
           <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>{fileScopeLabel(t, scopeSummary)}</span>
+          <span>{scopeLabel}</span>
         </p>
       ) : null}
       {agentRecords.map((record) => (
@@ -1822,11 +1911,14 @@ function RunChatTurn({
             ) : null
           }
           feedback={
-            run.status === "completed" && answer && hasRagAnswer(run) ? (
+            <>
+            {run.status === "completed" && answer && hasRagAnswer(run) ? (
               <RagAnswerReview key={run.id} run={run} readOnly={!canRate} onSaved={onFeedbackSaved} fileScope={canRate ? fileScope : null} />
             ) : canRate && run.status === "completed" && answer ? (
               <AnswerFeedback runId={run.id} current={run.feedback ?? null} onSaved={onFeedbackSaved} />
-            ) : null
+            ) : null}
+            {canRate ? <UndeliveredFeedback run={run} onSaved={onFeedbackSaved} /> : null}
+            </>
           }
           testId={`chat-answer-footer-${run.id}`}
         />

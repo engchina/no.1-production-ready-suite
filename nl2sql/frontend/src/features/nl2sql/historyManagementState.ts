@@ -232,23 +232,6 @@ export function historyDetailPath(basePath: string, id: string) {
 }
 
 /**
- * 実行の詳細の「会話を開く」の URL（3 製品で同じ規則。#2343）。チャットの往復（`kind` が chat）で会話の ID があり、
- * 会話を見られる人（system_admin か会話の持ち主）がチャットを開けるときだけ。SQL 生成・MCP・品質評価の実行は
- * 開く元の会話が無いので null（操作を出さない）。開いた会話は backend が見え方を確かめる（見えなければ 404）。
- */
-export function historyConversationHref(
-  item: HistoryItem,
-  { seesAllUsers, canOpenChat }: { seesAllUsers: boolean; canOpenChat: boolean }
-): string | null {
-  if (!canOpenChat || historyKind(item) !== "chat" || !item.session_id) return null;
-  if (!seesAllUsers && item.owned_by_me !== true) return null;
-  // その往復の分岐を開く（#7236）。往復の ID が残っていない行は、最後に使った分岐。
-  const jobId = item.job_id || item.chat_job_id;
-  const query = { profile_id: item.profile_id, conversation_id: item.session_id, ...(jobId ? { job_id: jobId } : {}) };
-  return `${APP_ROUTES.chat}?${new URLSearchParams(query).toString()}`;
-}
-
-/**
  * 実行の詳細の「SQL 生成で開く」の URL（#3309。run-history.md「詳細」）。SQL 生成の画面の実行（`kind` が query）を、
  * 質問・業務プロファイル・生成の方式を入れて SQL 生成の画面に開く（SQL の生成と実行はしない）。出すのは実行した本人で、
  * SQL 生成の画面の権限があるときだけ（system_admin でも他の人の実行には出さない。#3244）。チャット・MCP・品質評価の
