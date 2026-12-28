@@ -199,7 +199,7 @@ test("広い画面でも、確認中の表示は画面と同じ全幅で出す�
   await expect(loading).toHaveCount(0);
 });
 
-test("確認が 10 秒を超えて遅延の案内が出ても、読み込みのカードとスピナーは動かない（#902）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("確認が 10 秒を超えても案内の行を足さず、読み込みのカードとスピナーは動かない（#902）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await page.clock.install();
   await routeAuth(page);
   await page.route("**/api/ready/database", () => new Promise<void>(() => undefined));

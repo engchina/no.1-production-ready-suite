@@ -109,7 +109,7 @@ import { ChatProgress } from "@production-ready/ui";
 | `terminalStatus` | `"done" \| "failed" \| "cancelled" \| null` | 未指定 | 実行記録の確定終端を子の試行より優先する。成功は閉じ、失敗は開く。個別の失敗履歴は維持し、終端のない旧記録は推測で成功にしない |
 | `elapsedMs` | `number \| null` | 段階の時刻から | 完了後の全体の所要時間（時刻の無い記録は最上位の段階の `durationMs` の和） |
 | `startedAt` | `string \| number \| null` | 段階の最初の開始 | 実行中の経過時間の起点（処理全体の開始。#1176）。どちらも無いときは表示が処理中になった時刻から数える |
-| `reconnecting` | `boolean` | `false` | 更新が途絶え、状態を取り直している（#1160）。実行中の見出しの同じ行に「処理中（N ステップ完了）・接続を確認しています」と添える（閉じているときも、今の段階の名前より優先する。#7341）。`useChatProgressStream` の `progressProps` で渡す |
+| `reconnecting` | `boolean` | `false` | 更新が途絶え、状態を取り直している（#1160）。実行中の見出しの同じ行に「処理中（N ステップ完了）・接続を確認しています」と添え、狭い領域では「接続を確認しています」だけにして 1 行を保つ（閉じているときも、今の段階の名前より優先する。#7341）。`useChatProgressStream` の `progressProps` で渡す |
 | `labels` | `Partial<ChatProgressLabels>` | `DEFAULT_CHAT_PROGRESS_LABELS` | 文言（`running(completed, current)` / `summary(count, duration)` / `steps` / `elapsed` / `reconnecting` / `status` / `formatDuration(ms)`） |
 | `footer` | `ReactNode` | — | 開いた中身の末尾（タイムラインの後ろ。実行中は今の段階の行の後ろ）に出す内容（#2325）。一覧と一緒に開閉し、閉じているときは出ない。段階が 0 件のときは出さない（製品が単独で出す）。処理の経過に属する技術的な詳細（RAG の「処理の詳細」）に使う |
 | `testId` | `string` | — | 根に `data-testid`。`-current`（今の段階。`data-step-id`（段階の外で処理が続くときは空）/ `data-reconnecting`）・`-timer`（見出しの右の全体の経過時間）・`-running`（実行中の見出し）・`-summary`（完了後の 1 行）・`-timeline`（一覧の `RunTimeline`。`data-run-timeline-bars`）・`-step-<id>`（一覧の行。`data-status` / `data-level`）を付ける・`-step-<id>-toggle`（詳細のある段の開閉のボタン）・`-step-<id>-details`（開いた詳細。#2294） |
@@ -165,7 +165,7 @@ const progress = useChatProgressTracker({
 | `enabled` | false の間は追わない（keep-alive で画面が隠れている・承認待ちなど取り直さない状態） |
 | `touch()` | push の配信（SSE の event・heartbeat、WebSocket のメッセージ）を受け取ったときに呼ぶ。取り直している間に届いたときだけ描画する |
 | `refreshNow()` | 待たずに取り直す（配信が終端の前に終わった・切れたと分かったとき）。次に配信が届くまで、途絶えの時間に関係なく backoff して取り直し続ける |
-| `reconnecting` | 取り直しを始めた後に配信が届いていない。`progressProps.reconnecting` で `ChatProgress` に「接続を確認しています。」を出す |
+| `reconnecting` | 取り直しを始めた後に配信が届いていない。`progressProps.reconnecting` で `ChatProgress` に「接続を確認しています」を出す |
 
 | 決めたこと | 理由 |
 |---|---|

@@ -109,7 +109,10 @@ for (const theme of ["light", "dark"] as const) {
     // 取得を待ったまま取り直しが止まった。
     control.hang = 3;
     // 案内は見出しの同じ行に出す（#7341）。
-    await expect(turn.getByTestId("chat-progress-running")).toContainText("・接続を確認しています", { timeout: 30_000 });
+    const heading = turn.getByTestId("chat-progress-running");
+    const headingHeight = (await heading.boundingBox())!.height;
+    await expect(heading).toContainText("・接続を確認しています", { timeout: 30_000 });
+    expect((await heading.boundingBox())!.height).toBe(headingHeight);
     await expect(current).toHaveAttribute("data-reconnecting", "true");
     await expect(turn.getByTestId("chat-progress-timer")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`progress-reconnecting-${theme}.png`) });

@@ -104,7 +104,7 @@ function documentHidden(): boolean {
 /**
  * チャットの回答の処理の状態を追う（3 製品共通。#1160）。
  *
- * - 段階の一覧・経過時間・遅延の案内は `ChatProgress` が出す。この hook は終端の判定（`active`）と、
+ * - 段階の一覧・経過時間は `ChatProgress` が出す。この hook は終端の判定（`active`）と、
  *   配信が途絶えたときの扱いを持つ。
  * - 配信（polling の応答・SSE のイベント）が `staleAfterMs` 届かなければ `refresh` を呼び、
  *   「接続を確認しています」を出す。失敗・時間切れは 1 秒・2 秒・4 秒 … `maxBackoffMs` の間隔で続け、

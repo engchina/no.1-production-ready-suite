@@ -221,7 +221,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       state.hangChats = 2;
       // 案内は見出しの同じ行に出す（#7341）。
       const heading = turn.getByTestId("sql-chat-progress-running");
+      const headingHeight = (await heading.boundingBox())!.height;
       await expect(heading).toContainText("・接続を確認しています", { timeout: 20_000 });
+      expect((await heading.boundingBox())!.height).toBe(headingHeight);
       // 今の段階の行は残す。
       await expect(turn.getByTestId("sql-chat-progress-current")).toContainText("質問と参照できる表を整理しています");
       await expect(turn.getByTestId("sql-chat-progress-current")).toHaveAttribute("data-reconnecting", "true");

@@ -515,9 +515,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       const current = await send(page);
       // 案内は見出しの同じ行に出し、今の段階の行は残す（#7341）。
       const heading = page.getByTestId("chat-answer-progress-running");
-      const before = (await current.boundingBox())!;
+      const headingHeight = (await heading.boundingBox())!.height;
       await expect(heading).toContainText("ステップ完了）・接続を確認しています", { timeout: 40_000 });
-      expect(Math.abs((await current.boundingBox())!.y - before.y)).toBeLessThanOrEqual(1);
+      // 375px でも見出しは 1 行のままで、下の内容は動かない。
+      expect((await heading.boundingBox())!.height).toBe(headingHeight);
       await expect(current).toContainText("検索文から根拠の候補を集める");
       await expect(current).toHaveAttribute("data-reconnecting", "true");
       await current.scrollIntoViewIfNeeded();

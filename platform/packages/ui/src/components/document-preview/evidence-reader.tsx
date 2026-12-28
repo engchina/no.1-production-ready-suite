@@ -200,7 +200,7 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlig
     <div ref={viewport} role="region" aria-label={labels.body} tabIndex={0} aria-busy={state.pending} data-surface-tint={state.pending && blocks.length ? "neutral" : undefined} className={`${outline.key === readingKey && outline.open && !state.pending ? "min-h-[min(16rem,30dvh)]" : "min-h-0"} flex-1 space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] ${state.pending && blocks.length ? "bg-surface-sunken" : ""}`} data-testid="evidence-reader-content">
       {state.pending && !blocks.length ? (
         // 本文が出る場所を 1 つの灰色の枠で埋め、処理名と経過時間の 1 行と本文の行の形の Skeleton を置く（その場の占位。#5435）。
-        // 灰色は枠だけに持たせ（領域には付けない）、領域は残りの高さを占めるので遅延の案内は予約せず遅延したときだけ足す。
+        // 灰色は枠だけに持たせる（領域には付けない）。
         <TimedLoadingState label={labels.loading} operationKey={`${readingKey}:${request.serial}`} testId="evidence-reader-loading" className="h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
           <div className="space-y-2 overflow-hidden" aria-hidden="true">{Array.from({ length: 4 }, () => ["w-full", "w-11/12", "w-full", "w-3/4"]).flat().map((width, index) => <Skeleton key={index} className={`h-4 ${width}`} />)}</div>
         </TimedLoadingState>

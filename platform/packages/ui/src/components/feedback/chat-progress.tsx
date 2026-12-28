@@ -520,7 +520,15 @@ export function ChatProgress({
           className="@container/progress"
           summary={
             <SummaryText icon={ListChecks}>
-              {labels.running(finished.length, reconnecting ? labels.reconnecting : summaryIsOpen ? null : currentLabel)}
+              {reconnecting ? (
+                // 狭い領域では案内だけにし、見出しを 1 行のまま保つ（出たり消えたりで下の内容を動かさない。#7341）。
+                <>
+                  <span className="hidden @md/progress:inline">{labels.running(finished.length, labels.reconnecting)}</span>
+                  <span className="@md/progress:hidden">{labels.reconnecting}</span>
+                </>
+              ) : (
+                labels.running(finished.length, summaryIsOpen ? null : currentLabel)
+              )}
             </SummaryText>
           }
           meta={<HeaderTimer startedAt={overallStartedAt} labels={labels} testId={testId} />}
