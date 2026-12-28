@@ -1418,7 +1418,9 @@ test("関係の読み込みの表示が消えて図が上へ動いた後も、�
     const node = cy.getElementById(id);
     const from = node.renderedPosition();
     const others = cy.nodes().filter((n) => n.id() !== id);
-    return [[90, 60], [90, -60], [-90, 60], [-90, -60], [0, 110], [0, -110], [110, 0], [-110, 0]].map(([x, y]) => ({ x, y })).find((by) => {
+    // 近い順に、15 度ずつ全部の向きを調べる（向きが少ないと、配置によっては全部ふさがる）。
+    const moves = [100, 140, 180, 240, 300].flatMap((far) => Array.from({ length: 24 }, (_, i) => ({ x: Math.round(far * Math.cos((i * Math.PI) / 12)), y: Math.round(far * Math.sin((i * Math.PI) / 12)) })));
+    return moves.find((by) => {
       const to = { x: from.x + by.x, y: from.y + by.y };
       return to.x > 40 && to.y > 100 && to.x < cy.width() - 40 && to.y < cy.height() - 40
         && others.every((n) => Math.hypot(n.renderedPosition().x - to.x, n.renderedPosition().y - to.y) > (n.renderedOuterWidth() + node.renderedOuterWidth()) / 2 + 8);
