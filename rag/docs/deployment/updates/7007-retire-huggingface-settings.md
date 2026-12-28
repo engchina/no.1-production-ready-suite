@@ -17,7 +17,7 @@ token を保存していた場合は、平文の写しを残さないために�
 sudo -u ragsvc HOME=/var/lib/production-ready-rag .venv/bin/python -m app.rag.system_schema_cli initialize --allow-destructive
 ```
 
-旧版は token を `rag/backend/service-runtime.env` にも `HF_TOKEN` として書いた。更新だけでは消えないので、サービス管理で「有効」なサービスを 1 つ再起動して書き直す（ほかの値も今の設定で書き直される）。以前の更新で作られた `recovery/` の写しに残ることもある。token をほかで使っていなければ、HuggingFace の側で無効にするのが確実。
+旧版は token を `rag/backend/service-runtime.env` にも `HF_TOKEN` として書いた。#7340 より前の版では、更新だけでは消えないので、サービス管理で「有効」なサービスを 1 つ再起動して書き直す（ほかの値も今の設定で書き直される）。#7340 以降は、[再配備がファイルごと消す](./7340-remove-service-runtime-env.md)。以前の更新で作られた `recovery/` の写しに残ることもある。token をほかで使っていなければ、HuggingFace の側で無効にするのが確実。
 
 ## 確認
 

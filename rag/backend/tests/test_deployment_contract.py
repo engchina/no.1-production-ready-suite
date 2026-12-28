@@ -297,8 +297,8 @@ def test_systemd_sudoers_matches_backend_argv() -> None:
 
 
 def test_native_deployment_defaults_match_backend_settings() -> None:
-    """init_script.sh が前提にする既定値(upload 上限・実行用 env・保存先)は Settings と同じ。"""
-    from app.config import BACKEND_ROOT, DEFAULT_LOCAL_STORAGE_DIR, Settings
+    """init_script.sh が前提にする既定値(upload 上限・保存先)は Settings と同じ。"""
+    from app.config import DEFAULT_LOCAL_STORAGE_DIR, Settings
 
     init_script = (REPO_ROOT / "init_script.sh").read_text(encoding="utf-8")
     suite_init = (REPO_ROOT.parent / "platform" / "deploy" / "suite-init.sh").read_text(
@@ -307,10 +307,6 @@ def test_native_deployment_defaults_match_backend_settings() -> None:
     fields = Settings.model_fields
     # Nginx の upload の上限の元は suite の配備(#1316)。
     assert f"RAG_DEFAULT_MAX_UPLOAD_BYTES={fields['max_upload_bytes'].default}" in suite_init
-    assert fields["rag_service_runtime_env_file"].default == str(
-        BACKEND_ROOT / "service-runtime.env"
-    )
-    assert 'SERVICE_RUNTIME_ENV_FILE="${BACKEND_DIR}/service-runtime.env"' in init_script
     assert f'DATA_DIR="${{DATA_DIR:-{DEFAULT_LOCAL_STORAGE_DIR}}}"' in init_script
     # 配備は Docker を入れず、サービスごとの venv を Python 3.12 で作る。
     assert "docker-ce" not in init_script

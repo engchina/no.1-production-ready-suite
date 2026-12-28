@@ -14,12 +14,10 @@ import pytest
 from rag_engine.adapters import oci as engine_oci
 from rag_engine.config import get_settings as engine_get_settings
 from rag_engine.models.llm import TextOutput
-from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiConfig
 
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient, config_from_settings
 from app.config import EnterpriseAiConfiguredModel, Settings
 from app.rag.answer_engine import build_engine_settings
-from app.services.control import SERVICE_RUNTIME_ENV_KEYS, service_runtime_env
 from tests.test_oci_enterprise_ai import FakeEnterpriseAiTransport, _oci_settings
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -107,17 +105,6 @@ def test_config_carries_effort_of_each_model() -> None:
     assert config.for_vision().vision_reasoning_effort == "medium"
     # none は送る値が空（送らない）。
     assert config_from_settings(_settings("none", "none")).text_reasoning_effort == ""
-
-
-def test_parser_service_env_carries_effort() -> None:
-    """parser（OCI の VLM）は env から読むので、backend が値を書く。"""
-    env = service_runtime_env(_settings("low", "high"))
-
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT"] == "low"
-    assert env["PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT"] == "high"
-    assert set(env) <= set(SERVICE_RUNTIME_ENV_KEYS)
-    config = OciEnterpriseAiConfig.from_env(env)
-    assert (config.text_reasoning_effort, config.vision_reasoning_effort) == ("low", "high")
 
 
 @pytest.mark.parametrize(

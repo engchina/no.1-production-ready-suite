@@ -3,7 +3,7 @@
 ⚠️ 重要: LLM / VLM は **OCI Enterprise AI** を使う。
 OCI Generative AI の chat 推論 API は使わない（docs/agents/tech-stack.md 参照）。
 
-backend `Settings` には依存せず、`OciEnterpriseAiConfig`(env からも構築可能)で駆動する。
+backend `Settings` には依存せず、`OciEnterpriseAiConfig` で駆動する。
 backend は `app.clients.oci_enterprise_ai` の Settings→config adapter / re-export shim 経由で
 従来の import パスを維持する。
 """
@@ -16,7 +16,6 @@ import contextlib
 import dataclasses
 import json
 import logging
-import os
 import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -127,66 +126,6 @@ class OciEnterpriseAiConfig:
     def uses_anthropic_messages(self) -> bool:
         """この接続を Messages API で呼ぶか(クォータナリ接続。#5546)。"""
         return uses_anthropic_messages(self.oci_enterprise_ai_model_api)
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> OciEnterpriseAiConfig:
-        """環境変数(backend と同じ共通設定の PLATFORM_OCI_ENTERPRISE_AI_* キー。#211)から構築する。
-
-        microservice は VLM 抽出のみを行うため、vision_model_id は
-        `PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL`、default_model_id は
-        `PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL`(無ければ既定の Vision モデル)で
-        解決する(#499。backend と同じ規則)。
-        接続(`PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT` / `_API_KEY` / `_PROJECT_OCID`)は、backend が
-        サービス実行用の env に「既定の Vision モデルの接続」を書く(#533。
-        `app.services.control.service_runtime_env`)。
-        推論の量(#1425)は `PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT` /
-        `PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT`(同じく backend が書く)。
-        出力の上限(#1719)は `PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS` /
-        `PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS`(同じく backend がモデルごとの
-        値を書く。無ければ 32768)。
-        """
-        src = os.environ if env is None else env
-
-        def _get(name: str, default: str = "") -> str:
-            return str(src.get(name, default) or default)
-
-        vision_model_id = _get("PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_VISION_MODEL")
-        return cls(
-            oci_enterprise_ai_endpoint=_get("PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT"),
-            oci_enterprise_ai_api_key=_get("PLATFORM_OCI_ENTERPRISE_AI_API_KEY"),
-            oci_enterprise_ai_project_ocid=_get("PLATFORM_OCI_ENTERPRISE_AI_PROJECT_OCID"),
-            oci_compartment_id=_get("PLATFORM_OCI_COMPARTMENT_ID"),
-            vision_model_id=vision_model_id,
-            default_model_id=_get("PLATFORM_OCI_ENTERPRISE_AI_DEFAULT_TEXT_MODEL")
-            or vision_model_id,
-            oci_enterprise_ai_llm_path=_get("PLATFORM_OCI_ENTERPRISE_AI_LLM_PATH", "/responses"),
-            oci_enterprise_ai_vlm_path=_get("PLATFORM_OCI_ENTERPRISE_AI_VLM_PATH", "/responses"),
-            oci_enterprise_ai_llm_response_path=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_LLM_RESPONSE_PATH"
-            ),
-            oci_enterprise_ai_vlm_response_path=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VLM_RESPONSE_PATH"
-            ),
-            oci_enterprise_ai_llm_payload_template=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE"
-            ),
-            oci_enterprise_ai_timeout_seconds=_float(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_TIMEOUT_SECONDS"), 600.0
-            ),
-            oci_enterprise_ai_max_retries=_int(_get("PLATFORM_OCI_ENTERPRISE_AI_MAX_RETRIES"), 3),
-            text_max_output_tokens=_int(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_TEXT_MAX_OUTPUT_TOKENS"),
-                DEFAULT_MAX_OUTPUT_TOKENS,
-            ),
-            vision_max_output_tokens=_int(
-                _get("PLATFORM_OCI_ENTERPRISE_AI_VISION_MAX_OUTPUT_TOKENS"),
-                DEFAULT_MAX_OUTPUT_TOKENS,
-            ),
-            text_reasoning_effort=_get("PLATFORM_OCI_ENTERPRISE_AI_TEXT_REASONING_EFFORT").strip(),
-            vision_reasoning_effort=_get(
-                "PLATFORM_OCI_ENTERPRISE_AI_VISION_REASONING_EFFORT"
-            ).strip(),
-        )
 
 
 DEFAULT_MIME_TYPE = "application/octet-stream"
@@ -1387,19 +1326,3 @@ def _extract_json_object_text(value: str) -> str | None:
             if depth == 0:
                 return value[start : index + 1]
     return None
-
-
-def _float(value: str, default: float) -> float:
-    """env 文字列を float に変換する(失敗時は default)。"""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _int(value: str, default: int) -> int:
-    """env 文字列を int に変換する(失敗時は default)。"""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default

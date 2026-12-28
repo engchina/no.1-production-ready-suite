@@ -14,10 +14,8 @@ from unittest import mock
 from rag_engine.adapters import oci as engine_oci
 from rag_engine.config import get_settings as engine_get_settings
 from rag_engine.models.llm import TextOutput
-from rag_parser_core.oci_enterprise_ai import OciEnterpriseAiConfig
 
 from app.clients.oci_enterprise_ai import OciEnterpriseAiClient, config_from_settings
-from app.services.control import SERVICE_RUNTIME_ENV_KEYS, service_runtime_env
 from tests.test_oci_enterprise_ai import FakeEnterpriseAiTransport, _oci_settings
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -35,13 +33,9 @@ async def test_text_and_image_calls_do_not_send_seed() -> None:
     assert all("seed" not in call["payload"] for call in transport.calls)
 
 
-def test_config_and_parser_env_have_no_seed() -> None:
-    """共有 client の config と、parser（OCI の VLM。env から読む）の env に seed が無い。"""
+def test_config_has_no_seed() -> None:
+    """共有 client の config に seed が無い。"""
     assert not hasattr(config_from_settings(_oci_settings()), "seed")
-    assert not hasattr(OciEnterpriseAiConfig.from_env({}), "seed")
-    env = service_runtime_env(_oci_settings())
-    assert not any("SEED" in key for key in env)
-    assert not any("SEED" in key for key in SERVICE_RUNTIME_ENV_KEYS)
 
 
 class _Responses:

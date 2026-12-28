@@ -2264,14 +2264,6 @@ class Settings(
             "systemctl / journalctl の subprocess の timeout(秒)。超過は失敗として構造化返却する。"
         ),
     )
-    rag_service_runtime_env_file: str = Field(
-        default=str(BACKEND_ROOT / "service-runtime.env"),
-        description=(
-            "マイクロサービスの unit が EnvironmentFile で読む実行用の env ファイル。"
-            "backend が起動/再起動の前に 実効 OCI Enterprise AI 設定"
-            "(model-settings.json 由来を含む)を書く(0600)。unit 側の path と一致させる。"
-        ),
-    )
     rag_service_status_probe_timeout_seconds: float = Field(
         default=5.0,
         gt=0,
