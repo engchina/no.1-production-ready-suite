@@ -32,7 +32,6 @@ import functools
 import json
 import logging
 import re
-import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext, suppress
@@ -343,6 +342,7 @@ from app.features.agent.support_task import (
     nl2sql_next_step,
     nl2sql_query_of_job,
     nl2sql_skip_step,
+    question_scope_schema,
     rag_next_step,
     record_codes,
     repeated_query_note,
@@ -405,22 +405,6 @@ from app.settings import get_settings
 logger = logging.getLogger(__name__)
 # RAG に渡す利用者の元の質問の文字数の上限（RAG の入力の上限と同じ。#2261）。
 _ORIGINAL_QUESTION_MAX_CHARS = 8000
-_SENTENCE_END = re.compile(r"[。．？！?!\n]+")
-
-
-def _sentences(text: str) -> list[str]:
-    """文の終わりの記号で分けた文（字の幅と空白の違いは同じとみなす）。"""
-    parts = _SENTENCE_END.split(unicodedata.normalize("NFKC", text))
-    return [part for part in ("".join(item.split()) for item in parts) if part]
-
-
-def _is_part_of_question(query: object, question: str) -> bool:
-    """`query` が、質問の文の一部（全部ではない）をそのまま取り出したものか。"""
-    if not isinstance(query, str):
-        return False
-    asked, whole = _sentences(query), _sentences(question)
-    return bool(asked) and set(asked) < set(whole)
-
 
 BUILTIN_RUNTIME_ID = "builtin"
 SDK_PACKAGE = "openai-agents"
@@ -2297,18 +2281,7 @@ class _ToolRecorder:
         if scoped is not None:
             call_arguments = scoped.arguments
         original_question = self._original_question(name, definition)
-        if (
-            original_question is not None
-            and self.environment_tools
-            and _is_part_of_question(call_arguments.get("query"), self.goal)
-        ):
-            # 業務データのツールも使える Run で、質問の一部の文をそのまま取り出した呼び出しには、
-            # 質問の全文を送らない（モデルが付けた値も外す）。言い換えていないので小問は落ちず、
-            # 送ると RAG が業務データで答える問いにも「資料に記載が無い」と答える（#7386）。
-            call_arguments = {
-                key: value for key, value in call_arguments.items() if key != "original_question"
-            }
-        elif original_question is not None and not call_arguments.get("original_question"):
+        if original_question is not None and not call_arguments.get("original_question"):
             call_arguments = {**call_arguments, "original_question": original_question}
         call = ToolCall(
             name=name,
@@ -3181,6 +3154,12 @@ def build_function_tools(
     seen: set[str] = set()
     conflicts = _conflicting_tool_names(entries)
     _note_tool_name_conflicts(run_id, conflicts)
+    # 業務データ（NL2SQL）も調べる Run か。RAG に答えさせる範囲の説明を変える（#7386）。
+    asks_business_data = any(
+        definition.mcp_server_id == data_scope.NL2SQL_CONNECTION_ID
+        and not is_declined_tool(definition.name, declined)
+        for definition, _ in entries
+    )
     for definition, handler in entries:
         if definition.name in conflicts:
             recorder.excluded[definition.name] = UNDECLARED_CALL_NAME_CONFLICT
@@ -3223,6 +3202,8 @@ def build_function_tools(
         if not image_input:
             schema = image_input_schema(definition.name, schema)
         schema = search_limit_schema(definition.name, schema)
+        if asks_business_data:
+            schema = question_scope_schema(definition.name, schema)
         # 登録済みQ&Aの選択の引数は実行環境が付ける（#5134。モデルに見せない）。
         schema = approved_faq_schema(definition.name, schema)
         # 資料の範囲は利用者が選び、実行環境が付ける（#6057。モデルに見せない）。
