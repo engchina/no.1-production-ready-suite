@@ -26,7 +26,9 @@ for (const viewport of [
     await expect(items).toHaveText(["Production Ready Agent", "Production Ready RAG", "Production Ready NL2SQL"]);
     await expect(page.getByRole("menuitem", { name: "Production Ready RAG" })).toHaveAttribute("aria-current", "true");
     await expect(items.first()).toBeFocused();
-    expect(await items.evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).port))).toEqual(["3002", "3000", "3001"]);
+    // 今の製品はリンクにしない（閉じるだけ）。
+    const others = page.locator('a[role="menuitem"]');
+    expect(await others.evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).port))).toEqual(["3002", "3001"]);
     // ドロワーは滑り込むので、止まった位置で確かめる。
     await expect(async () => {
       const menu = await page.getByRole("menu").boundingBox();
