@@ -885,9 +885,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/settings/model/test"): _any(MENU_SETTINGS_MODEL),
     # 使っている所の名前と切り替えは、処理の中でプロファイルの管理の権限も確かめる（#7235）。
     ("GET", "/settings/model/usages"): _any(MENU_SETTINGS_MODEL),
-    # 回答の書き方の機能を使うか（router が system_admin だけに絞る。#7304）。
-    ("GET", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
-    ("PUT", "/settings/answer-style"): _any(MENU_SETTINGS_MODEL),
     ("POST", "/settings/model/usages/switch"): _any(MENU_SETTINGS_MODEL),
     ("GET", "/settings/database"): _any(MENU_SETTINGS_DATABASE),
     ("PATCH", "/settings/database"): _any(MENU_SETTINGS_DATABASE),

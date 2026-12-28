@@ -1,4 +1,4 @@
-"""利用者ごとの回答の書き方（D-7304）: 本人だけの API・自動の更新・消し方。"""
+"""利用者ごとの回答の書き方（D-7343）: 本人だけの API・自動の更新・消し方。"""
 
 from __future__ import annotations
 
@@ -60,7 +60,8 @@ PRINCIPALS = {"a": _principal("a"), "b": _principal("b"), "admin": _principal("a
 class _Api:
     def __init__(self) -> None:
         self.store = InMemoryAnswerStyleStore()
-        service = SimpleNamespace(answer_style=AnswerStyleProvider(self.store))
+        self.provider = AnswerStyleProvider(self.store, enabled=True)
+        service = SimpleNamespace(answer_style=self.provider)
         app = FastAPI()
 
         @app.exception_handler(SecurityApiError)
@@ -80,7 +81,6 @@ class _Api:
         return response.status_code, response.json().get("data"), response.json().get("code")
 
     def turn_on(self, user: str) -> Any:
-        self.store.set_feature_enabled(True, NOW)
         return self.call(user, "PUT", "/account/answer-style/enabled", {"enabled": True})[1]
 
 
@@ -89,23 +89,31 @@ def api() -> _Api:
     return _Api()
 
 
-def test_it_is_off_until_the_admin_and_the_user_turn_it_on(api: _Api) -> None:
+def test_it_is_off_until_the_user_turns_it_on(api: _Api) -> None:
+    """機能の既定がオンでも、本人が選ぶまで使わない。"""
     _, data, _ = api.call("a", "GET", "/account/answer-style")
-    assert not data["available"] and not data["enabled"] and data["text"] == ""
-    assert api.call("a", "PUT", "/account/answer-style/enabled", {"enabled": True})[::2] == (
-        409,
-        "ANSWER_STYLE_DISABLED",
-    )
-    assert api.call("admin", "PUT", "/settings/answer-style", {"enabled": True})[0] == 200
-    _, data, _ = api.call("a", "GET", "/account/answer-style")
-    # 管理者がオンにしても、本人が選ぶまで使わない。
-    assert data["available"] and not data["enabled"]
+    assert not data["enabled"] and data["text"] == ""
+    assert api.turn_on("a")["enabled"]
 
 
-def test_only_the_system_admin_changes_the_feature(api: _Api) -> None:
-    for method, body in (("GET", None), ("PUT", {"enabled": True})):
-        assert api.call("a", method, "/settings/answer-style", body)[0] == 403
-    assert not api.store.feature_enabled()
+def test_the_user_cannot_turn_it_on_or_edit_while_the_feature_is_off(api: _Api) -> None:
+    version = api.turn_on("a")["version"]
+    api.provider.enabled = False
+    for path, body in (
+        ("/account/answer-style/enabled", {"enabled": True}),
+        ("/account/answer-style", {"text": TEXT, "version": version}),
+    ):
+        assert api.call("a", "PUT", path, body)[::2] == (409, "ANSWER_STYLE_DISABLED")
+    # オフにする・消すは、いつでもできる。
+    off = api.call("a", "PUT", "/account/answer-style/enabled", {"enabled": False})[1]
+    assert not off["enabled"]
+    assert api.call("a", "DELETE", "/account/answer-style")[0] == 200
+
+
+def test_products_that_do_not_use_it_leave_it_off(api: _Api) -> None:
+    version = api.turn_on("a")["version"]
+    api.store.save_edited("a", TEXT, expected_version=version, now=NOW)
+    assert AnswerStyleProvider(api.store).current("a") == ""
 
 
 def test_nobody_else_can_reach_the_profile(api: _Api) -> None:
@@ -141,14 +149,15 @@ def test_edit_resume_and_clear(api: _Api) -> None:
 
 
 def test_the_answer_uses_it_only_while_both_are_on(api: _Api) -> None:
-    provider = AnswerStyleProvider(api.store)
+    provider = api.provider
     version = api.turn_on("a")["version"]
     api.store.save_edited("a", TEXT, expected_version=version, now=NOW)
     assert provider.current("a") == TEXT and provider.current("b") == provider.current("") == ""
     api.store.set_enabled("a", False, NOW)
     assert provider.current("a") == ""
     api.store.set_enabled("a", True, NOW)
-    api.store.set_feature_enabled(False, NOW)
+    assert provider.current("a") == TEXT
+    provider.enabled = False
     assert provider.current("a") == ""
 
 
@@ -157,8 +166,17 @@ def test_a_failed_read_does_not_fail_the_answer(caplog: pytest.LogCaptureFixture
         def active_text(self, user_uuid: str) -> str:
             raise RuntimeError(TEXT)
 
-    assert AnswerStyleProvider(_Broken()).current("a") == ""
+    assert AnswerStyleProvider(_Broken(), enabled=True).current("a") == ""
     assert "answer_style_load_failed" in caplog.text and TEXT not in caplog.text
+
+
+def test_a_failed_skip_does_not_fail_the_question(caplog: pytest.LogCaptureFixture) -> None:
+    class _Broken(InMemoryAnswerStyleStore):
+        def skip_questions(self, user_uuid: str, until: datetime) -> None:
+            raise RuntimeError(TEXT)
+
+    AnswerStyleProvider(_Broken()).skip_while_off("a", NOW)
+    assert "answer_style_skip_failed" in caplog.text and TEXT not in caplog.text
 
 
 # ---- 自動の更新 ----
@@ -170,8 +188,9 @@ class _Worker:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.reply = json.dumps({"profile": TEXT}, ensure_ascii=False)
         self.during: Any = lambda: None
+        self.provider = AnswerStyleProvider(store, enabled=True)
         self.updater = AnswerStyleUpdater(
-            store=lambda: store, questions=self._read, generate=self._generate
+            provider=lambda: self.provider, questions=self._read, generate=self._generate
         )
 
     def ask(self, count: int, start: datetime) -> None:
@@ -193,7 +212,6 @@ class _Worker:
 @pytest.fixture
 def store() -> InMemoryAnswerStyleStore:
     value = InMemoryAnswerStyleStore()
-    value.set_feature_enabled(True, NOW)
     value.set_enabled("a", True, NOW)
     return value
 
@@ -224,15 +242,13 @@ def test_ten_new_questions_make_one_update_a_day(store: InMemoryAnswerStyleStore
     assert not first.updater.update("a", now=later + timedelta(days=2))
 
 
-@pytest.mark.parametrize("off", ["feature", "user", "edited"])
+@pytest.mark.parametrize("off", ["user", "edited"])
 def test_no_update_and_no_reading_while_it_is_off(
     store: InMemoryAnswerStyleStore, off: str
 ) -> None:
     worker = _Worker(store)
     worker.ask(10, NOW)
-    if off == "feature":
-        store.set_feature_enabled(False, NOW)
-    elif off == "user":
+    if off == "user":
         store.set_enabled("a", False, NOW)
     else:
         assert store.save_edited("a", "本人の文", expected_version=1, now=NOW)
@@ -244,23 +260,35 @@ def test_no_update_and_no_reading_while_it_is_off(
 def test_questions_asked_while_the_feature_was_off_are_not_used(
     store: InMemoryAnswerStyleStore,
 ) -> None:
+    """オフの間は、質問のたびに材料の始まりを進める。版は変えず、始まりは戻さない。"""
     worker = _Worker(store)
-    off, on = NOW + timedelta(hours=1), NOW + timedelta(hours=2)
-    store.set_feature_enabled(False, off)
-    worker.ask(MIN_NEW_QUESTIONS, off)
+    asked, on = NOW + timedelta(hours=1), NOW + timedelta(hours=2)
+    version = store.get("a").version
+    worker.ask(MIN_NEW_QUESTIONS, NOW)
+    worker.provider.enabled = False
+    for asked_at in (asked, NOW + timedelta(minutes=30)):
+        worker.provider.skip_while_off("a", asked_at)
+    assert not worker.updater.update("a", now=asked) and not worker.calls
+    assert (store.get("a").collect_from, store.get("a").version) == (asked, version)
+    # 本人がオフの行・行が無い利用者は変えない。
     store.set_enabled("b", True, NOW)
     store.set_enabled("b", False, NOW)
-    store.set_feature_enabled(True, on)
-    assert not worker.updater.update("a", now=on + timedelta(hours=1)) and not worker.calls
-    assert store.get("b").collect_from == NOW  # 本人がオフの行は、本人がオンにしたときに決める
-    # すでにオンのときの保存では、始まりを動かさない。
+    for user in ("b", "c"):
+        before = store.get(user)
+        worker.provider.skip_while_off(user, asked)
+        assert store.get(user) == before
+
+    # オンの間は動かさない。
+    worker.provider.enabled = True
+    worker.provider.skip_while_off("a", on)
+    assert store.get("a").collect_from == asked
+    assert not worker.updater.update("a", now=on) and not worker.calls
     worker.ask(MIN_NEW_QUESTIONS, on)
-    store.set_feature_enabled(True, on + timedelta(hours=1))
     assert worker.updater.update("a", now=on + timedelta(hours=1))
     assert len(worker.calls[0][1]["new_questions"]) == MIN_NEW_QUESTIONS
 
 
-@pytest.mark.parametrize("action", ["edit", "clear", "off", "feature_off"])
+@pytest.mark.parametrize("action", ["edit", "clear", "off"])
 def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, action: str) -> None:
     worker = _Worker(store)
     worker.ask(10, NOW)
@@ -270,10 +298,8 @@ def test_the_user_wins_over_a_running_update(store: InMemoryAnswerStyleStore, ac
             store.save_edited("a", "本人の文", expected_version=store.get("a").version, now=NOW)
         elif action == "clear":
             store.clear("a", NOW + timedelta(hours=1))
-        elif action == "off":
-            store.set_enabled("a", False, NOW)
         else:
-            store.set_feature_enabled(False, NOW)
+            store.set_enabled("a", False, NOW)
 
     worker.during = act
     assert not worker.updater.update("a", now=NOW + timedelta(hours=1))
@@ -440,25 +466,6 @@ def test_deleting_the_user_deletes_the_profile_in_the_same_transaction(error: st
     assert committed == [len(cursor.calls)]
 
 
-@pytest.mark.parametrize(("enabled", "changed"), [(True, 1), (True, 0), (False, 1)])
-def test_turning_the_feature_on_moves_the_start_in_the_same_transaction(
-    monkeypatch: pytest.MonkeyPatch, enabled: bool, changed: int
-) -> None:
-    monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP="timestamp"))
-    cursor, committed = _Cursor(rowcount=changed), list[int]()
-
-    @contextmanager
-    def connect() -> Iterator[Any]:
-        yield SimpleNamespace(
-            cursor=lambda: cursor, commit=lambda: committed.append(len(cursor.calls))
-        )
-
-    OracleAnswerStyleStore(connect).set_feature_enabled(enabled, NOW)
-    moved = enabled and bool(changed)
-    assert committed == [1 + moved]
-    assert ("COLLECT_FROM = :now WHERE ENABLED = 1" in cursor.calls[-1][0]) is moved
-
-
 def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_TIMESTAMP="timestamp"))
     cursor = _Cursor()
@@ -471,8 +478,9 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
     store.clear("a", NOW)
     store.claim_update("a", NOW)
     store.finish_update("a", TEXT, read_at=NOW, expected_version=1, now=NOW)
+    store.skip_questions("a", NOW)
     store.delete("a")
-    assert len(cursor.calls) == 9
+    assert len(cursor.calls) == 10
     for sql, binds in cursor.calls:
         assert ":user_uuid" in sql and binds["user_uuid"] == "a" and TEXT not in sql
     claim = cursor.calls[6][0]
@@ -481,17 +489,18 @@ def test_every_statement_is_limited_to_one_user(monkeypatch: pytest.MonkeyPatch)
     finish = cursor.calls[7][0]
     for condition in (
         "AND ENABLED = 1 AND EDITED = 0",  # 本人のスイッチ・本人が直した
-        "WHERE ID = 1 AND ENABLED = 1",  # 機能の設定
         "VERSION_NO = :expected_version",
     ):
         assert condition in finish
-    # 日時は小数秒を落とさない型で渡す（set_enabled・save_edited・clear・claim・finish）。
+    assert "AND ENABLED = 1" in cursor.calls[8][0] and "VERSION_NO" not in cursor.calls[8][0]
+    # 日時は小数秒を落とさない型で渡す（set_enabled・save_edited・clear・claim・finish・skip）。
     assert [set(sizes) for sizes in cursor.sizes] == [
         {"now"},
         {"now"},
         {"now"},
         {"now", "attempted_before"},
         {"now", "read_at"},
+        {"until"},
     ]
 
 

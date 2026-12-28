@@ -1,7 +1,6 @@
 import {
   ApiErrorBanner,
   ApiErrorState,
-  Banner,
   Card,
   CardContent,
   CardDescription,
@@ -170,7 +169,6 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
     if (accepted) reload.mutate();
   }
 
-  const locked = !data?.available;
   return (
     <Card data-testid="account-answer-style">
       <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
@@ -225,8 +223,6 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
           >
             {clear.isError ? (
               <ApiErrorBanner error={clear.error} fallback={m.retryHint} summary={m.deleteError} testId="answer-style-action-error" />
-            ) : locked ? (
-              <Banner severity="info"><MessageText text={m.unavailable} /></Banner>
             ) : null}
             <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
               <div data-fieldset-body className="space-y-5">
@@ -241,8 +237,6 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                   </div>
                   <Switch
                     checked={enabled}
-                    // 機能がオフの間も、本人はオフにできる。
-                    disabled={locked && !enabled}
                     aria-labelledby={labelId}
                     aria-describedby={hintId}
                     onCheckedChange={(value) => change({ enabled: value })}
@@ -259,16 +253,13 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                     helper={
                       <>
                         <MessageText text={m.helperText} />
-                        {/* 機能がオフのときは、案内の枠が同じことを書いている。 */}
-                        {locked ? null : (
-                          <span className="mt-1 block" data-testid="answer-style-state">
-                            <MessageText text={stateText(data, enabled, draft)} />
-                          </span>
-                        )}
+                        <span className="mt-1 block" data-testid="answer-style-state">
+                          <MessageText text={stateText(data, enabled, draft)} />
+                        </span>
                       </>
                     }
                     error={textError}
-                    disabled={locked || !enabled}
+                    disabled={!enabled}
                     rows={5}
                     maxLength={data.max_chars}
                     showCount

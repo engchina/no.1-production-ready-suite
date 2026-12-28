@@ -1,11 +1,10 @@
-/** 回答の書き方（RAG のアカウントの画面とモデル設定。#7304）。 */
+/** 回答の書き方（RAG のアカウントの画面。#7304）。 */
 export const ANSWER_STYLE_MESSAGES = {
   title: "回答の書き方",
   description: "説明の詳しさと用語を、あなたに合わせます。",
   loading: "回答の書き方を読み込んでいます",
   loadError: "回答の書き方を読み込めませんでした。",
   retry: "再試行",
-  unavailable: "管理者がこの機能をオフにしています。オンになるまで、回答には使いません。",
   enabledLabel: "自分に合わせた書き方にする",
   enabledHint: "既定はオフです。オンにすると、その後の質問からプロファイルを作り、RAG のチャットの回答に使います。",
   fieldText: "プロファイル",
@@ -33,17 +32,4 @@ export const ANSWER_STYLE_MESSAGES = {
   deleteError: "プロファイルを削除できませんでした。",
   retryHint: "しばらくしてから、もう一度お試しください。",
   actionsLabel: "回答の書き方の操作",
-};
-
-export const ANSWER_STYLE_SETTINGS_MESSAGES = {
-  title: "回答の書き方",
-  description: "利用者が自分でオンにすると、その人の質問から作ったプロファイルを RAG のチャットの回答の書き方に使います。",
-  loading: "回答の書き方の設定を読み込んでいます",
-  loadError: "回答の書き方の設定を読み込めませんでした。",
-  retry: "再試行",
-  enabledLabel: "利用者に合わせた書き方を許可する",
-  enabledHint: "既定はオフです。オフにすると、次の回答から使いません。",
-  save: "保存",
-  saved: "保存しました。次の回答から反映します。",
-  saveError: "回答の書き方の設定を保存できませんでした。",
 };

@@ -5,19 +5,20 @@ import { mockModelEndOfSupport } from "../../../platform/packages/ui/e2e/model-e
 import { expect, test } from "./fixtures/test";
 import { apiEnvelope, mockAuthUser, mockDatabaseReady } from "./_helpers";
 
-// 本人の回答の書き方（アカウントの画面のタブ）と、機能を使うかの設定（モデル設定のカード）。RAG だけの画面（#7304）。
-async function mockAnswerStyle(page: Page, initial: Record<string, unknown> = {}) {
-  await mockAuthUser(page, { is_system_admin: true, role_codes: ["SYSTEM_ADMIN"], permissions: ["menu.search", "menu.settings_model"] });
+// 本人の回答の書き方（アカウントの画面のタブ）。RAG だけの画面（#7304。D-7343）。
+async function mockAnswerStyle(page: Page, initial: Record<string, unknown> = {}, user: { answer_style_enabled?: boolean } = {}) {
+  await mockAuthUser(page, {
+    is_system_admin: true,
+    role_codes: ["SYSTEM_ADMIN"],
+    permissions: ["menu.search", "menu.settings_model"],
+    ...user,
+  });
   await mockDatabaseReady(page);
   await page.route("**/api/account/api-keys", (route) => route.fulfill({ json: apiEnvelope({ keys: [], public_base_url: "" }) }));
   const style: Record<string, unknown> = {
-    available: false, enabled: false, text: "", edited: false, updated_at: null, version: 1,
+    enabled: false, text: "", edited: false, updated_at: null, version: 1,
     max_chars: 500, questions_per_update: 10, ...initial,
   };
-  await page.route("**/api/settings/answer-style", (route) => {
-    if (route.request().method() === "PUT") style.available = route.request().postDataJSON().enabled;
-    return route.fulfill({ json: apiEnvelope({ enabled: style.available }) });
-  });
   await page.route(/\/api\/account\/answer-style(\/enabled|\/auto)?$/, (route) => {
     const method = route.request().method();
     const path = new URL(route.request().url()).pathname;
@@ -39,20 +40,11 @@ for (const viewport of [
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
     });
 
-    test("機能がオフの間は使えず、管理者がモデル設定でオンにすると本人がオンにできる", async ({ page }) => {
+    test("本人の既定はオフで、オンにして保存するとプロファイルを直せる", async ({ page }) => {
       await mockAnswerStyle(page);
-      await mockModelEndOfSupport(page, { usages: [] });
-      await page.goto("/account?tab=answer-style");
+      await page.goto("/account");
+      await page.getByRole("tab", { name: "回答の書き方" }).click();
       const toggle = page.getByTestId("answer-style-enabled");
-      await expect(page.getByText("管理者がこの機能をオフにしています。")).toBeVisible();
-      await expect(toggle).toBeDisabled();
-
-      await page.goto("/settings/model");
-      await page.getByTestId("settings-answer-style-enabled").click();
-      await page.getByRole("button", { name: "回答の書き方: 保存" }).click();
-      await expect(page.getByText("保存しました。次の回答から反映します。").first()).toBeVisible();
-
-      await page.goto("/account?tab=answer-style");
       await expect(toggle).toHaveAttribute("aria-checked", "false");
       await expect(page.getByLabel("プロファイル")).toBeDisabled();
       await toggle.click();
@@ -63,9 +55,23 @@ for (const viewport of [
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
+    test("使わない設定（RAG_ANSWER_STYLE_ENABLED=false）では、タブを出さない", async ({ page }) => {
+      await mockAnswerStyle(page, {}, { answer_style_enabled: false });
+      await page.goto("/account?tab=answer-style");
+      await expect(page.getByRole("tab", { name: "API キー" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "回答の書き方" })).toHaveCount(0);
+    });
+
+    test("モデル設定に「回答の書き方」のカードを出さない", async ({ page }) => {
+      await mockAnswerStyle(page);
+      await mockModelEndOfSupport(page, { usages: [] });
+      await page.goto("/settings/model");
+      await expect(page.getByText("OCI Generative AI", { exact: true }).first()).toBeVisible();
+      await expect(page.getByText("回答の書き方")).toHaveCount(0);
+    });
+
     test("自分で直すと自動の更新を止め、「自動に戻す」で戻し、確認してから削除する", async ({ page }) => {
       await mockAnswerStyle(page, {
-        available: true,
         enabled: true,
         text: "結論を先に書き、手順は番号で示す。",
         updated_at: "2026-12-26T01:00:00Z",

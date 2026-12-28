@@ -1590,6 +1590,14 @@ class Settings(
         default=False,
         description="登録した用語・同義語と説明を回答生成の補助情報に使用する。全体設定だけで決める。",
     )
+    rag_answer_style_enabled: bool = Field(
+        default=True,
+        description=(
+            "利用者に合わせた回答の書き方を使うか(D-7343)。使うのは、アカウントの画面で本人がオンにした"
+            "ときだけ(本人の既定はオフ)。false の間はアカウントの画面にタブを出さず、"
+            "保存した内容も使わない。"
+        ),
+    )
     rag_neighbor_child_count: int = Field(
         default=1,
         ge=1,

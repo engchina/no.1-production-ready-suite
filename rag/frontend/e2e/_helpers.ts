@@ -77,6 +77,7 @@ export interface CurrentUserPayload {
   allowed_knowledge_base_ids: string[] | null;
   debug_mode: boolean;
   password_change_allowed: boolean;
+  answer_style_enabled: boolean;
 }
 
 /** ローカル DEBUG（`auth_mode=local`）の利用者。ログインなしで全画面を使える（backend の local_debug_principal と同じ）。 */
@@ -94,6 +95,7 @@ export const LOCAL_CURRENT_USER: CurrentUserPayload = {
   allowed_knowledge_base_ids: null,
   debug_mode: true,
   password_change_allowed: false,
+  answer_style_enabled: true,
 };
 
 export function apiEnvelope<T>(data: T) {
@@ -128,6 +130,7 @@ export function dbUser(overrides: Partial<CurrentUserPayload> = {}): CurrentUser
     allowed_knowledge_base_ids: [],
     debug_mode: false,
     password_change_allowed: true,
+    answer_style_enabled: true,
     ...overrides,
     // ロールの表示名を渡さずに role_codes だけを変えた利用者は、表示名を code にする（表示名の無いロールと同じ）。
     role_display_names: overrides.role_display_names ?? [...(overrides.role_codes ?? ["RAG_USER"])],

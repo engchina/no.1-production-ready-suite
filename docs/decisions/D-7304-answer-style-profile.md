@@ -1,20 +1,14 @@
 ---
 id: D-7304
-status: approved
+status: superseded
 decided: 2026-12-27
 issue: 7304
-guards:
-  - platform/packages/backend_core/tests/test_answer_style.py
-  - platform/packages/system_settings_backend/tests/test_answer_style.py
-  - platform/packages/system-settings/tests/answer-style.test.tsx
-  - platform/packages/system-settings/tests/account-page.test.tsx
-  - rag/packages/rag_engine/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style_oracle.py
-  - rag/backend/tests/test_audit_events.py
+guards: []
 ---
 
 # D-7304 利用者ごとのプロファイルは、RAG のチャットの回答の書き方だけに使う
+
+> この決定は [D-7343](./D-7343-answer-style-env-switch.md) に置き換えた（下の規則は D-7343 が引き継ぎ、機能全体の設定を画面から `.env` へ移して既定をオンにした）。
 
 ## 決定
 

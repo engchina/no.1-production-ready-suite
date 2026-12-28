@@ -370,7 +370,7 @@ async function mockHistoryAndApiKeys(page: Page) {
 
 // 本人の回答の書き方（自動で作られた後。#7304）。
 const ANSWER_STYLE = {
-  available: true, enabled: true, text: "結論を先に書き、手順は番号で示す。", edited: false,
+  enabled: true, text: "結論を先に書き、手順は番号で示す。", edited: false,
   updated_at: "2026-12-26T01:00:00Z", version: 1, max_chars: 500, questions_per_update: 10,
 };
 
