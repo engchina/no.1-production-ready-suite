@@ -7,8 +7,9 @@
 
 - 書き込み: Runtime repository が Run の事実が変わる時点（作成・状態の変化・利用量・評価）で
   `record_run` を呼ぶ。ここでは事実を作ってキューに入れるだけで、バックグラウンドのスレッドが
-  まとめて MERGE する（Run の実行を待たせない・止めない）。失敗はログに残して捨てる
-  （次の起動の backfill で、Runtime repository にある Run の事実を書き直す）。
+  まとめて MERGE する（Run の実行を待たせない・止めない）。失敗はログに残し、間隔を空けて
+  書き直す（#7353。捨てると、終わった Run が一覧で「実行中」のまま、消した会話が本人に見えたまま
+  残る）。テーブル・列が無いときだけ捨てる（次の起動の backfill で書き直す）。
 - 起動時: `backfill` が Runtime repository の Run の事実をすべて MERGE する
   （既存の Run の集計を消さない）。
 - 日時は UTC の `TIMESTAMP`（タイムゾーンなし）で保存する。session のタイムゾーンに左右されず、
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from importlib import import_module
@@ -73,6 +75,8 @@ logger = logging.getLogger(__name__)
 RUN_FACTS_TABLE = "AGENT_RUN_FACTS"
 # 1 回の MERGE（executemany）の行数。
 WRITE_BATCH_SIZE = 200
+# 保存に失敗した事実を書き直すまでの間隔（秒）。
+WRITE_RETRY_SECONDS = 5.0
 # Oracle の IN 句の上限（ORA-01795）。超えるときは OR でつなぐ。
 _IN_LIST_LIMIT = 1000
 # 列の長さ（DDL と合わせる。CHAR の長さ）。
@@ -661,6 +665,16 @@ def _is_column_missing(exc: Exception) -> bool:
     return "ORA-00904" in text or "invalid identifier" in text
 
 
+def _is_schema_missing(exc: Exception) -> bool:
+    """作成・更新の前（待っても書けない）。共有の一覧の保存先は code で知らせる。"""
+    return (
+        isinstance(exc, RunFactsUnavailableError)
+        or _is_table_missing(exc)
+        or _is_column_missing(exc)
+        or getattr(exc, "code", "") == "SECURITY_SCHEMA_MIGRATION_REQUIRED"
+    )
+
+
 def _merge_input_sizes() -> dict[str, Any]:
     """MERGE の bind の型（executemany は先頭の行の値で型を決めるため、None の列も型を固定する）。
 
@@ -967,6 +981,8 @@ class RunFactsWriter[RowT: _HasRunId]:
         self._pending: dict[str, RowT] = {}
         self._busy = False
         self._thread: threading.Thread | None = None
+        # 失敗の後は 1 行ずつ書き、書けない行がほかの行を止めないようにする。
+        self._one_by_one = False
 
     def submit(self, facts: Iterable[RowT]) -> None:
         with self._condition:
@@ -995,20 +1011,29 @@ class RunFactsWriter[RowT: _HasRunId]:
             with self._condition:
                 while not self._pending:
                     self._condition.wait()
-                keys = list(self._pending)[: self._batch_size]
+                keys = list(self._pending)[: 1 if self._one_by_one else self._batch_size]
                 batch = [self._pending.pop(key) for key in keys]
                 self._busy = True
             try:
                 self._store.upsert(batch)
+                self._one_by_one = False
             except Exception as exc:  # noqa: BLE001 - 保存の失敗で Run を止めない（次の起動で書き直す）
+                retry = not _is_schema_missing(exc)
                 logger.warning(
                     "agent_run_facts_not_saved",
                     extra={
                         "count": len(batch),
                         "error_type": type(exc).__name__,
-                        "table_missing": _is_table_missing(exc),
+                        "table_missing": not retry,
                     },
                 )
+                if retry:
+                    self._one_by_one = True
+                    with self._condition:
+                        # 待っている間に届いた新しい事実を、古い事実で上書きしない。
+                        for fact in batch:
+                            self._pending.setdefault(fact.run_id, fact)
+                    time.sleep(WRITE_RETRY_SECONDS)
             finally:
                 with self._condition:
                     self._busy = False

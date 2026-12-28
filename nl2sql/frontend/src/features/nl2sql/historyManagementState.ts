@@ -26,7 +26,8 @@ export function historyRunStatus(item: HistoryItem): RunStatus {
   // MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030）。文言は `historyRunStatusLabel`。
   if (item.run_status === "needs_clarification") return "waiting";
   if (item.run_status === "unanswerable") return "failed";
-  return item.safety_is_safe ? "succeeded" : "blocked";
+  if (!item.safety_is_safe) return "blocked";
+  return item.execution_failed ? "failed" : "succeeded";
 }
 
 /** 確認待ち・回答不可の行の詳細に出す、SQL を作らなかった理由（#6030）。ほかの行は null。 */

@@ -222,7 +222,8 @@ function RunHistoryList({
     },
     // 終わっていない実行が見えている間だけ、状態を取り直す。
     refetchInterval: (query) =>
-      query.state.data?.items.some((run) => ["queued", "running", "waiting"].includes(run.status)) ? 5000 : false,
+      // 変わるのは Agent の実行だけ。RAG・NL2SQL は終わった実行だけを書く。
+      query.state.data?.items.some((run) => run.product === "agent" && ["queued", "running", "waiting"].includes(run.status)) ? 5000 : false,
     // ページ・絞り込みを変えている間は今のページを出したまま取り直す（表を Skeleton に戻さない）。
     placeholderData: keepPreviousData,
   });

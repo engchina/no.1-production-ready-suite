@@ -95,7 +95,7 @@ updated: 2026-12-28
 - **失敗**: 一覧の位置に領域の読み取りの失敗の表示（`ApiErrorState` / `DataLoadFailureState`。左揃えの帯・「再試行」・閉じた「詳細」。messaging.md §3.6 / §3.6.1）。`ApiErrorBanner`（処理・操作の失敗の面）は使わない（#5937）。前に読めた一覧があれば、一覧を出したまま、その上に `StaleDataNotice`（いつの内容か・「再試行」）を出す。詳細の読み取りの失敗も同じ部品で出す（対象が無い・見えない 404 / 403 は §3 の「この実行は見つかりません」）。
 
 - **見える範囲**: 自分が実行した行と、自分の会話で実行された行。system_admin は全員の行（`auth/visibility.py`）。製品の対象範囲では絞らず、質問（先頭 300 文字）と対象の名前だけを出す。詳細は持ち主の製品が、今の権限と対象範囲で確かめる。会話を削除した実行は、system_admin の一覧だけに残る（D-7300）。
-- **製品をまたぐ失敗**: Agent に届かなくても、一覧と RAG・NL2SQL の詳細は開ける。チャットの詳細だけが失敗の表示になる。チャットを使う権限が無い利用者がチャットの詳細を開いたら、理由と一覧へ戻る操作を出す。
+- **製品をまたぐ失敗**: Agent に届かなくても、一覧と RAG・NL2SQL の詳細は開ける。チャットの詳細だけが失敗の表示になる。「実行履歴」の権限があれば、チャットの詳細も開ける（「会話を開く」だけは「チャット」の権限が要る）。
 
 ### 状態の写し方
 
@@ -106,7 +106,7 @@ updated: 2026-12-28
 | `waiting` | 応答待ち（一覧は「承認・確認待ち」） | warning / `CirclePause` | — | 質問の確認が要る | `waiting_approval`・確認の回答待ち |
 | `succeeded` | 完了 | success / `CircleCheck` | `success` | SQL を実行・生成できた | `completed` |
 | `blocked` | ブロック | warning / `ShieldAlert` | `blocked`（ガードレール） | 安全性の判定で止めた | — |
-| `failed` | 失敗 | danger / `CircleX` | `error` | 生成・実行の失敗・回答不可 | `failed` |
+| `failed` | 失敗 | danger / `CircleX` | `error` | 実行の失敗・回答不可（SQL の生成の途中で失敗した実行は、記録を残さない） | `failed` |
 | `cancelled` | 停止 | neutral / `CircleSlash` | 利用者が止めた | 利用者が止めた | `cancelled` |
 
 回答の質（RAG の回答の対応・検証、NL2SQL の評価）は状態に混ぜず、詳細の概要のバッジ（`badges`）に出す。

@@ -52,10 +52,11 @@ test("見られないチャットの実行と、Agent に届かないときは�
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).last().click();
   await expect(page).toHaveURL(/\/history$/);
 
-  // 実行履歴だけの利用者は、一覧は見えるが、チャットの実行を見る権限が無い。
-  chat.permissions = [];
+  // 実行履歴だけの利用者も詳細を見られる。会話は開けない。
+  chat.permissions = ["menu.history", "agent.runs.view"];
   await page.goto("/history?run=run-106");
-  await expect(page.getByText("チャットを使えません")).toBeVisible();
+  await expect(page.getByTestId("run-summary")).toBeVisible();
+  await expect(page.getByRole("link", { name: /会話を開く/ })).toHaveCount(0);
 
   // Agent に届かなくても、一覧は開ける。
   chat.down = true;

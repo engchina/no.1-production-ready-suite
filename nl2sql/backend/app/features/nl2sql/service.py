@@ -4700,7 +4700,12 @@ def shared_run_record(job: StoredJob, item: HistoryItem) -> RunRecord | None:
         # 外部の MCP クライアントの実行は、今までどおり「MCP」で残す。
         kind=item.run_source or "sql_generation",
         status=_SHARED_RUN_STATUSES.get(
-            item.run_status, "succeeded" if item.safety_is_safe else "blocked"
+            item.run_status,
+            "blocked"
+            if not item.safety_is_safe
+            else "failed"
+            if item.execution_failed
+            else "succeeded",
         ),
         question=item.question,
         started_at=_parse_job_time(job.started_at or job.created_at) or datetime.now(UTC),
@@ -12531,6 +12536,13 @@ class Nl2SqlService:
                     exc=exc,
                     operation_error_code="feedback_delete_failed",
                 )
+        try:
+            from app.security.service import get_security_service
+
+            get_security_service().run_history.delete("nl2sql", sorted(ids))
+        except Exception:
+            # 一覧は補助。この製品の記録の削除は終わっている。
+            logger.warning("nl2sql_shared_run_history_not_deleted", exc_info=True)
         with self._lock:
             self._history = [item for item in self._history if item.id not in ids]
             for item_id in ids:
@@ -25422,6 +25434,7 @@ class Nl2SqlService:
             rewritten_question=rewritten,
             executable_sql=result.executable_sql,
             safety_is_safe=result.safety.is_safe,
+            execution_failed=execution_error is not None,
             result_row_count=(
                 chat_execution.results.total if chat_execution is not None else result.results.total
             ),

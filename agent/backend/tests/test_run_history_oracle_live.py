@@ -111,3 +111,6 @@ def test_oracle_store_round_trip(store: OracleRunHistoryStore) -> None:
     store.upsert([replace(others[0], conversation_deleted=True, status="cancelled")])
     assert store.search(mine, limit=1, offset=0).total == 115
     assert store.search(everyone, limit=1, offset=0).total == 231
+    store.delete("agent", ["r-001", "r-none"])
+    store.delete("rag", ["r-002"])
+    assert store.search(everyone, limit=1, offset=0).total == 230

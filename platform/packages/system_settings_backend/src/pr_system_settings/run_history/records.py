@@ -132,6 +132,7 @@ class RunHistoryResult:
 
 class RunHistoryStore(Protocol):
     def upsert(self, records: Sequence[RunRecord], *, known_only: bool = False) -> None: ...
+    def delete(self, product: RunProduct, run_ids: Sequence[str]) -> None: ...
     def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult: ...
 
 
@@ -174,6 +175,11 @@ class InMemoryRunHistoryStore:
                 known = key in self._rows or (first is not None and row.started_at >= first)
                 if known or not known_only:
                     self._rows[key] = row
+
+    def delete(self, product: RunProduct, run_ids: Sequence[str]) -> None:
+        with self._lock:
+            for run_id in run_ids:
+                self._rows.pop((product, run_id), None)
 
     @staticmethod
     def _visible(row: RunRecord, query: RunHistoryQuery) -> bool:
@@ -396,6 +402,17 @@ class OracleRunHistoryStore:
             )
             cursor.executemany(
                 _merge_sql(known_only=known_only), [run_binds(record) for record in records]
+            )
+
+    def delete(self, product: RunProduct, run_ids: Sequence[str]) -> None:
+        """製品が自分の記録を消したときに、一覧からも消す。"""
+        if not run_ids:
+            return
+        with self._cursor(commit=True) as cursor:
+            cursor.executemany(
+                f"DELETE FROM {RUN_HISTORY_TABLE} "  # nosec B608
+                "WHERE PRODUCT = :product AND RUN_ID = :run_id",
+                [{"product": product, "run_id": run_id} for run_id in run_ids],
             )
 
     def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult:

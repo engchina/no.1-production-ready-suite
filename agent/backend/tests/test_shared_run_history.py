@@ -38,6 +38,32 @@ def shared(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemoryRunHistoryStore]
     run_facts_store.reset()
 
 
+def test_a_failed_write_is_retried_until_the_last_state_is_saved(
+    shared: InMemoryRunHistoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_facts_store, "WRITE_RETRY_SECONDS", 0.01)
+    repository = AgentRuntimeRepository()
+    runs = [
+        repository.create_builtin_run(
+            RunCreateRequest(agent_id="default", goal="合成の質問"), created_by_user_uuid=ALICE
+        )
+        for _ in range(3)
+    ]
+    assert {row.status for row in _rows(shared, admin=True)} == {"queued"}
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("DPY-4011: the database closed the connection")
+
+    with monkeypatch.context() as outage:
+        outage.setattr(shared, "upsert", unavailable)
+        for run in runs:
+            repository.complete_builtin_run(run.id, "回答")
+        repository.delete_thread(runs[0].thread_id, user_uuid=ALICE)
+        assert not run_facts_store.flush(0.05)
+    assert {row.status for row in _rows(shared, admin=True)} == {"succeeded"}
+    assert {row.run_id for row in _rows(shared, ALICE, admin=False)} == {run.id for run in runs[1:]}
+
+
 def _rows(store: InMemoryRunHistoryStore, viewer: str = "", *, admin: bool) -> list[RunRecord]:
     assert run_facts_store.flush()
     return store.search(RunHistoryQuery(viewer, admin), limit=100, offset=0).items

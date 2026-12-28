@@ -73,6 +73,19 @@ def test_screen_and_external_mcp_runs_are_written_but_agent_runs_are_not(
     assert row.started_at.isoformat() <= item.created_at
 
 
+def test_a_failed_execution_is_failed_and_a_deleted_record_leaves_the_list(
+    shared: InMemoryRunHistoryStore,
+) -> None:
+    service = _worker(_repository())
+    _run(service)
+    item = service._history[-1]
+    job = service._jobs[item.job_id]
+    failed = shared_run_record(job, item.model_copy(update={"execution_failed": True}))
+    assert failed is not None and failed.status == "failed"
+    service.delete_feedback_entries([item.id])
+    assert _rows(shared) == []
+
+
 def test_turns_of_the_previous_chat_are_not_written(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _worker(_repository())
     monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)

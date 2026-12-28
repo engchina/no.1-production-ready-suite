@@ -844,6 +844,8 @@ export interface HistoryItem {
    * SQL を作らずに終えた行（確認待ち・回答不可。#6030）は SQL・実行結果・評価を持たない。
    */
   run_status?: "" | "cancelled" | "needs_clarification" | "unanswerable";
+  /** SQL を作ったが、実行に失敗した（#7353）。 */
+  execution_failed?: boolean;
   /** 取り消した人と入口（停止の行だけ。backend の `HistoryCancellation`。#3348）。 */
   cancellation?: HistoryCancellation | null;
   /**
