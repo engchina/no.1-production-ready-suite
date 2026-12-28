@@ -7423,15 +7423,16 @@ class OracleClient:
                     f.personal_documents=COALESCE(
                         TO_NUMBER(:personal_documents), f.personal_documents,
                         :personal_documents_unknown),
+                    f.agent_answer=:agent_answer,
                     f.created_at=SYSTIMESTAMP
                 WHEN NOT MATCHED THEN INSERT (
                     feedback_id,trace_id,search_answer_profile_id,target_type,source_surface,
                     document_id,chunk_id,tenant_id_hash,user_id_hash,rating,reason,
-                    comment_hash,comment_chars,personal_documents
+                    comment_hash,comment_chars,agent_answer,personal_documents
                 ) VALUES (:feedback_id,:trace_id,:search_answer_profile_id,
                     :target_type,:source_surface,
                     :document_id,:chunk_id,:tenant_id_hash,:user_id_hash,:rating,:reason,
-                    :comment_hash,:comment_chars,
+                    :comment_hash,:comment_chars,:agent_answer,
                     COALESCE(TO_NUMBER(:personal_documents), :personal_documents_unknown))
             """,
                 binds,
@@ -7676,6 +7677,7 @@ class OracleClient:
                 bv.name AS search_answer_profile_name,
                 f.target_type,
                 f.source_surface,
+                f.agent_answer,
                 f.document_id,
                 f.chunk_id,
                 d.file_name,
@@ -7810,6 +7812,7 @@ class OracleClient:
                     bv.name AS search_answer_profile_name,
                     f.target_type,
                     f.source_surface,
+                    f.agent_answer,
                     f.document_id,
                     f.chunk_id,
                     d.file_name,
@@ -13977,6 +13980,7 @@ def _citation_feedback_binds(
         "reason": _audit_optional_str(feedback, "reason"),
         "comment_hash": _audit_optional_str(feedback, "comment_hash"),
         "comment_chars": _audit_int(feedback, "comment_chars"),
+        "agent_answer": _audit_optional_str(feedback, "agent_answer"),
     }
 
 
@@ -19246,6 +19250,7 @@ CREATE TABLE {table_name} (
     comment_hash      CHAR(64),
     comment_chars     NUMBER(10) DEFAULT 0 NOT NULL,
     personal_documents NUMBER(1),
+    agent_answer      VARCHAR2(16),
     created_at        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT {table_name}_rating_ck
         CHECK (rating IN ('helpful', 'not_helpful')),

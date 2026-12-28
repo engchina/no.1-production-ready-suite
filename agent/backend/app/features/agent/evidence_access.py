@@ -38,7 +38,7 @@ from app.features.agent.rag_figures import (
     EVIDENCE_ARTIFACT_KINDS,
     RAG_CONNECTION_ID,
     RunFigureUrlError,
-    _rag_service_client,
+    service_client,
 )
 from app.features.agent.runtime import Artifact, RunEvent, RunState, RunStep
 from app.features.agent.tools import MCP_TOOL_SEPARATOR, ExternalToolError
@@ -140,7 +140,7 @@ def unreadable_documents(
     if not document_ids:
         return frozenset()
     try:
-        client, trace_id = _rag_service_client(run, viewer_user_uuid, EVIDENCE_ACCESS_PURPOSE)
+        client, trace_id = service_client(run, viewer_user_uuid, EVIDENCE_ACCESS_PURPOSE)
     except RunFigureUrlError:
         logger.warning(
             "agent_evidence_access_check_failed",

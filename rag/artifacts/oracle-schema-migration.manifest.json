@@ -1107,10 +1107,17 @@
       "sha256": "39774909152972d84ea9f9d53228dabaced6636bd9a821e703dbd480cbed6ec3",
       "statement_count": 1,
       "table_name": "rag_conversations"
+    },
+    {
+      "destructive": false,
+      "name": "20261228_7352_feedback_agent_answer",
+      "sha256": "d55d59c2e3b10eba5d59a6c57f4e36dd33bcd5e93da33760205939279ac4b4b3",
+      "statement_count": 1,
+      "table_name": "rag_citation_feedback"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "2587087d0cc9bcf224e22058c5cbe25b318158db95d3b4b59ce74927ab76ff00",
-  "statement_count": 223
+  "sha256": "645ca78be660f2ce69268c2715d09a0b58981d613f9d6b1080a54690267d7513",
+  "statement_count": 224
 }

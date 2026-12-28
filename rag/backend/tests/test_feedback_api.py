@@ -151,6 +151,7 @@ def test_submit_feedback_keeps_metadata_compatible(monkeypatch: pytest.MonkeyPat
             "reason": "incorrect",
             "comment_hash": None,
             "comment_chars": 0,
+            "agent_answer": None,
         }
     ]
     assert fake.saved_details == [None]

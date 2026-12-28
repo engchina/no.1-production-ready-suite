@@ -10,17 +10,23 @@ import asyncio
 from typing import Any
 
 import pytest
+from pr_system_settings.model import EnterpriseAiConfiguredModel
 from pytest import MonkeyPatch
 from rag_engine.knowledge.approved_faq import ApprovedFaqRecord, ApprovedFaqSuggestion
 
+from app.api.routes import feedback as feedback_route
 from app.api.routes import search as search_route
 from app.config import get_settings
 from app.mcp import tools as mcp_tools
 from app.rag.answer_timeout import run_answer_with_timeout
 from app.rag.pipeline import EXPANDED_FLOW
+from app.rag.request_context import current_audit_request_context, user_id_hash_for
 from app.schemas.search import SearchDiagnostics, SearchRequest, SearchResponse
+from tests import test_mcp_api
 from tests.search_answer_profile_support import FakeKnowledgeOracle
-from tests.test_mcp_api import _call, _token, auth  # noqa: F401 - fixture
+from tests.test_mcp_api import _call, _token
+
+auth = test_mcp_api.auth
 
 FAQ = ApprovedFaqRecord(
     id="faq-1", question="合成の質問 A", approved_answer="合成の回答 A", status="approved"
@@ -86,7 +92,7 @@ def _chatter(production_auth: Any, permissions: list[str] | None = None) -> dict
 
 
 def test_chat_uses_the_expanded_flow_without_history(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
@@ -114,7 +120,7 @@ def test_chat_uses_the_expanded_flow_without_history(
 
 
 def test_chat_returns_clarification_and_skip_answers_by_branches(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
@@ -144,7 +150,7 @@ def test_chat_returns_clarification_and_skip_answers_by_branches(
 
 
 def test_chat_returns_approved_faq_candidates_then_the_chosen_answer(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
@@ -175,7 +181,7 @@ def test_chat_returns_approved_faq_candidates_then_the_chosen_answer(
 
 
 def test_chat_selects_the_profile_when_omitted(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
@@ -212,7 +218,7 @@ def test_chat_selects_the_profile_when_omitted(
     ids=["knowledge_base_ids", "filters", "top_k"],
 )
 def test_chat_rejects_search_scope_arguments(
-    auth: Any,  # noqa: F811
+    auth: Any,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
     extra: dict[str, Any],
 ) -> None:
@@ -223,7 +229,7 @@ def test_chat_rejects_search_scope_arguments(
 
 
 def test_chat_requires_the_chat_permission(
-    auth: Any,  # noqa: F811
+    auth: Any,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
     searcher = _chatter(auth, ["menu.search"])
@@ -234,7 +240,7 @@ def test_chat_requires_the_chat_permission(
 
 
 def test_chat_is_unavailable_when_chat_is_disabled(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
 ) -> None:
@@ -252,7 +258,7 @@ def test_chat_is_unavailable_when_chat_is_disabled(
 
 @pytest.mark.parametrize("tool", ["rag_chat", "rag_search"])
 def test_answer_tools_stop_at_one_deadline_around_the_whole_handler(
-    auth: Any,  # noqa: F811
+    auth: Any,
     monkeypatch: MonkeyPatch,
     runs: list[tuple[SearchRequest, dict[str, Any]]],
     tool: str,
@@ -298,3 +304,161 @@ def test_answer_generation_uses_the_remaining_time_and_reports_the_whole_limit()
 
     asyncio.run(run())
     assert search_route._deadline_options(None, settings) == {}
+
+
+def _run_headers(auth: Any, run_source: str) -> dict[str, str]:
+    user = auth.user_with_permissions(f"chatter-{run_source}", ["menu.chat"])
+    return _token(user.user_uuid, claims={"run_id": "run-1", "run_source": run_source})
+
+
+def test_chat_passes_the_choices_of_the_user_and_keeps_the_defaults(
+    auth: Any,
+    monkeypatch: MonkeyPatch,
+    runs: list[tuple[SearchRequest, dict[str, Any]]],
+) -> None:
+    """選んだモデル（#7352）。渡さない呼び出しは今までと同じ要求になる。"""
+    _no_candidates(monkeypatch, [])
+    monkeypatch.setattr(
+        get_settings(),
+        "oci_enterprise_ai_models",
+        [
+            EnterpriseAiConfiguredModel(model_id="chosen", chat_selectable=True),
+            EnterpriseAiConfiguredModel(model_id="hidden"),
+        ],
+    )
+    headers = _chatter(auth)
+
+    _call("rag_chat", {"query": "合成の質問", **PROFILE}, headers)
+    plain, options = runs[-1]
+    assert plain.model_id is None and plain.include_personal_documents is True
+    assert options["answer_style"] == ""
+
+    _call("rag_chat", {"query": "合成の質問", **PROFILE, "model_id": "chosen"}, headers)
+    assert runs[-1][0].model_id == "chosen"
+
+    count = len(runs)
+    refused = _call("rag_chat", {"query": "合成の質問", **PROFILE, "model_id": "hidden"}, headers)
+    assert refused["isError"] is True
+    error = refused["structuredContent"]
+    assert (error["error_code"], error["status"]) == (mcp_tools.ANSWER_MODEL_UNAVAILABLE_CODE, 422)
+    assert len(runs) == count
+
+
+@pytest.mark.parametrize("run_source", ["user", "evaluation", "automation", "mcp", "replay"])
+def test_chat_uses_the_answer_style_only_for_questions_the_user_sent(
+    auth: Any,
+    monkeypatch: MonkeyPatch,
+    runs: list[tuple[SearchRequest, dict[str, Any]]],
+    run_source: str,
+) -> None:
+    """本人の書き方は、利用者が Agent のチャットで送った質問だけに効く（D-7349）。"""
+    _no_candidates(monkeypatch, [])
+
+    async def style() -> str:
+        return "合成の書き方"
+
+    monkeypatch.setattr(mcp_tools, "current_answer_style", style)
+    headers = _run_headers(auth, run_source)
+    arguments = {"query": "合成の質問", **PROFILE}
+
+    _call("rag_chat", {**arguments, "use_answer_style": True}, headers)
+    assert runs[-1][1]["answer_style"] == ("合成の書き方" if run_source == "user" else "")
+    # 印の無い呼び出しでは、利用者の質問でも使わない。
+    _call("rag_chat", arguments, headers)
+    assert runs[-1][1]["answer_style"] == ""
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_personal_documents_are_off_for_every_tool_when_the_user_turned_them_off(
+    auth: Any,
+    monkeypatch: MonkeyPatch,
+    runs: list[tuple[SearchRequest, dict[str, Any]]],
+    off: bool,
+) -> None:
+    """個人用の資料のオフは token の claim で渡り、要求の範囲そのものから外す（#7352）。"""
+    user = auth.user_with_permissions("personal", ["menu.chat", "menu.personal_documents"])
+    owners: list[str | None] = []
+
+    async def candidates(*_args: object) -> tuple[list[ApprovedFaqSuggestion], None]:
+        owners.append(current_audit_request_context().personal.owner_user_uuid)
+        return [], None
+
+    monkeypatch.setattr(mcp_tools, "approved_faq_candidates", candidates)
+    claims = {"run_id": "run-1", **({"personal_documents": "off"} if off else {})}
+
+    _call("rag_chat", {"query": "合成の質問", **PROFILE}, _token(user.user_uuid, claims=claims))
+
+    assert owners == [None if off else user.user_uuid]
+
+
+class _FeedbackOracle(FakeKnowledgeOracle):
+    """回答の記録 1 件（`owner` の回答）と、保存した評価を持つ fake。"""
+
+    owner = ""
+    saved: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    async def get_search_answer_profile(self, _profile_id: str) -> Any:
+        return object()
+
+    async def chat_answer_deleted(self, _trace_id: str) -> bool:
+        return False
+
+    async def answer_owner_for_feedback(self, trace_id: str) -> dict[str, object] | None:
+        return {"user_id_hash": self.owner} if trace_id == "trace-1" else None
+
+    async def get_chat_answer_owner_hash(self, _trace_id: str) -> str | None:
+        return None
+
+    async def get_answer_record(self, _trace_id: str) -> dict[str, object]:
+        return {
+            "surface": "search",
+            "question": "合成の質問",
+            "answer": "合成の回答",
+            "search_answer_profile_id": "bv-1",
+            "citations_json": [],
+        }
+
+    async def save_feedback(self, payload: Any, *, details: Any) -> str:
+        self.saved.append((dict(payload), dict(details)))
+        return "feedback-1"
+
+
+FEEDBACK = {
+    "trace_id": "trace-1",
+    "rating": "not_helpful",
+    "comment": "合成のコメント",
+    "agent_answer": "combined",
+}
+
+
+def test_answer_feedback_is_saved_only_for_the_owner_and_the_screen_operation(
+    auth: Any,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    owner = auth.user_with_permissions("rater", ["menu.chat"])
+    other = auth.user_with_permissions("other", ["menu.chat"])
+    monkeypatch.setattr(_FeedbackOracle, "owner", user_id_hash_for(owner.user_uuid))
+    monkeypatch.setattr(_FeedbackOracle, "saved", [])
+    monkeypatch.setattr(feedback_route, "OracleClient", _FeedbackOracle)
+    claims = {"purpose": mcp_tools.ANSWER_FEEDBACK_PURPOSE}
+    tool = "rag_submit_answer_feedback"
+
+    saved = _call(tool, FEEDBACK, _token(owner.user_uuid, claims=claims))
+    assert saved["structuredContent"]["feedback_id"] == "feedback-1"
+    [(payload, details)] = _FeedbackOracle.saved
+    assert payload["agent_answer"] == "combined"
+    assert payload["search_answer_profile_id"] == "bv-1"
+    assert details["question_text"] == "合成の質問"
+    assert details["comment_text"] == "合成のコメント"
+
+    # Run の中の呼び出し（purpose 無し）・他人の回答・記録に無い回答は保存しない。
+    cases = [
+        (FEEDBACK, _token(owner.user_uuid), 403),
+        (FEEDBACK, _token(other.user_uuid, claims=claims), 403),
+        ({**FEEDBACK, "trace_id": "missing"}, _token(owner.user_uuid, claims=claims), 404),
+    ]
+    for arguments, headers, status in cases:
+        refused = _call(tool, arguments, headers)
+        assert refused["isError"] is True
+        assert refused["structuredContent"]["status"] == status
+    assert len(_FeedbackOracle.saved) == 1

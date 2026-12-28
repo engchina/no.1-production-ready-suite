@@ -180,6 +180,8 @@ def test_promote_helpful_feedback_uses_saved_answer(monkeypatch: pytest.MonkeyPa
             404,
             "フィードバックが見つかりません",
         ),
+        # Agent がまとめ直した回答への評価は、RAG の回答の評価として反映しない（#7352）。
+        (_detail(agent_answer="combined"), None, 409, "Agent が書き直した・まとめた回答"),
     ],
 )
 def test_promote_feedback_follows_rag_poc_skip_rules(

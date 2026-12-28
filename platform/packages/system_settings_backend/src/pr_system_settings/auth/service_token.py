@@ -37,6 +37,9 @@ SERVICE_TOKEN_MIN_SECRET_LENGTH = 32
 _HEADER = {"alg": "HS256", "typ": "JWT"}
 # 呼び出しで使ってよいプロファイルの ID の claim（#1379）。無ければ範囲なし。
 PROFILE_SCOPE_CLAIM = "profile_ids"
+# 利用者がチャットで個人用の資料をオフにした質問の claim（RAG のどのツールでも使わない。#7352）。
+PERSONAL_DOCUMENTS_CLAIM = "personal_documents"
+PERSONAL_DOCUMENTS_OFF = "off"
 # claim に入れられるプロファイルの数と ID の長さの上限（Agent の範囲の上限にそろえる）。
 PROFILE_SCOPE_MAX_IDS = 50
 PROFILE_SCOPE_MAX_ID_CHARS = 128

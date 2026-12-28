@@ -110,6 +110,7 @@ def _job(status: JobStatus, notice: str | None) -> Any:
         job_id="job-1",
         status=status,
         profile_id="p-1",
+        model_id=None,
         error_code=None,
         error_message=None,
         error_detail=None,

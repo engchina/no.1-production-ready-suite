@@ -21,6 +21,7 @@ from app.rag.support_guide_runtime import is_guide_preview_trace
 from app.schemas.common import ApiResponse
 from app.schemas.evaluation import STANDARD_ANSWER_MAX_CHARS
 from app.schemas.feedback import (
+    AgentAnswerKind,
     CurrentFeedbackItem,
     FeedbackApprovedFaqPromotion,
     FeedbackCitationSnapshot,
@@ -42,12 +43,33 @@ from app.schemas.feedback import (
 router = APIRouter()
 
 
+async def save_agent_chat_feedback(
+    http_request: Request, request: FeedbackRequest, *, agent_answer: AgentAnswerKind
+) -> FeedbackSubmissionResponse:
+    """Agent のチャットの回答への評価を、回答に使った RAG の回答の記録に保存する（#7352）。
+
+    会話は Agent にあるので、持ち主を確かめられるのは回答の記録だけ。記録が無ければ保存しない。
+    """
+    if await OracleClient().answer_owner_for_feedback(request.trace_id) is None:
+        raise HTTPException(status_code=404, detail="評価対象の回答が見つかりません。")
+    return await _save_feedback(http_request, request, agent_answer=agent_answer)
+
+
 @router.post("", response_model=ApiResponse[FeedbackSubmissionResponse])
 async def submit_feedback(
     http_request: Request,
     request: FeedbackRequest,
 ) -> ApiResponse[FeedbackSubmissionResponse]:
     """この版の回答に対する利用者の判定を保存する。"""
+    return ApiResponse(data=await _save_feedback(http_request, request))
+
+
+async def _save_feedback(
+    http_request: Request,
+    request: FeedbackRequest,
+    *,
+    agent_answer: AgentAnswerKind | None = None,
+) -> FeedbackSubmissionResponse:
     enforce_rate_limit("search", http_request)
     if is_guide_preview_trace(request.trace_id):
         # 業務ガイドの下書きで試した回答は、利用者のフィードバックに混ぜない（#1288）。
@@ -81,29 +103,36 @@ async def submit_feedback(
             "question_text": saved.get("question"),
             "answer_text": saved.get("answer"),
             "citations": _feedback_citations(saved.get("citations_json")),
+            "comment_text": request.comment,
+            "corrected_answer_text": request.corrected_answer,
         }
+        request = request.model_copy(
+            update={
+                "search_answer_profile_id": request.search_answer_profile_id
+                or saved.get("search_answer_profile_id")
+            }
+        )
     payload = request.model_dump(
         mode="json",
         exclude={"message_id", "content_snapshot", "comment", "corrected_answer"},
     )
     payload["comment_hash"] = request.comment_hash
     payload["comment_chars"] = request.comment_chars
+    payload["agent_answer"] = agent_answer
     feedback_id = await oracle.save_feedback(payload, details=details)
-    return ApiResponse(
-        data=FeedbackSubmissionResponse(
-            feedback_id=feedback_id,
-            trace_id=request.trace_id,
-            search_answer_profile_id=request.search_answer_profile_id,
-            target_type=request.target_type,
-            source_surface=request.source_surface,
-            document_id=request.document_id,
-            chunk_id=request.chunk_id,
-            message_id=request.message_id,
-            rating=request.rating,
-            reason=request.reason,
-            comment=request.comment,
-            corrected_answer=request.corrected_answer,
-        )
+    return FeedbackSubmissionResponse(
+        feedback_id=feedback_id,
+        trace_id=request.trace_id,
+        search_answer_profile_id=request.search_answer_profile_id,
+        target_type=request.target_type,
+        source_surface=request.source_surface,
+        document_id=request.document_id,
+        chunk_id=request.chunk_id,
+        message_id=request.message_id,
+        rating=request.rating,
+        reason=request.reason,
+        comment=request.comment,
+        corrected_answer=request.corrected_answer,
     )
 
 
@@ -275,6 +304,12 @@ async def _promotable_feedback(oracle: OracleClient, feedback_id: str) -> Feedba
     detail = await _scoped_feedback_detail(oracle, feedback_id)
     if detail.target_type != FeedbackTargetType.ANSWER:
         raise HTTPException(status_code=409, detail="回答のフィードバックだけを昇格できます。")
+    if detail.agent_answer not in (None, AgentAnswerKind.AS_IS):
+        # 評価したのは Agent が書いた回答で、保存してある RAG の回答ではない（#7352）。
+        raise HTTPException(
+            status_code=409,
+            detail="Agent が書き直した・まとめた回答への評価は、共通の資料に反映できません。",
+        )
     if await oracle.feedback_used_personal_documents(detail.feedback_id):
         # 登録済みQ&A と評価のケースは共通の資料。個人用の資料の内容を写さない（#7274）。印は
         # フィードバックと一緒に残す（回答の記録は保持期間で消える）。

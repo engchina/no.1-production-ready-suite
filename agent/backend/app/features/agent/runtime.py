@@ -182,6 +182,8 @@ _BUILTIN_STATE_KEY = "_builtin_sdk_state"
 # 利用者がチャットで選んだモデル（#7234）。要求の metadata からは受け取らず、
 # 検査した `model_id` から入れる。
 CHAT_MODEL_METADATA_KEY = "chat_model_id"
+# 利用者がこの質問で個人用の資料をオフにした印（#7352。モデルと同じく要求の項目から入れる）。
+PERSONAL_DOCUMENTS_OFF_METADATA_KEY = "personal_documents_off"
 # backend の再起動で実行が中断した Run の失敗（#1894。in_process の実行は backend のプロセスの
 # task だけで、再起動の後に拾い直す仕組みが無い）。
 INTERRUPTED_ERROR_CODE = "runtime.interrupted"
@@ -625,6 +627,8 @@ class RunCreateRequest(BaseModel):
     draft: bool = False
     # 利用者がチャットで選んだモデル（#7234）。無ければ業務 Agent のモデル。
     model_id: str | None = Field(default=None, max_length=256)
+    # 個人用の資料も調べるか（#7352。利用者がチャットで切り替える）。
+    include_personal_documents: bool = True
     # 会話（スレッド）を続けるときの ID（#768）。省略すると新しい会話を始める。
     thread_id: str | None = Field(default=None, pattern=r"^thread_[0-9a-f]{32}$")
     # 質問を付ける、1 つ前の Run（#7236）。`root` は会話の最初（最初の質問のやり直し）。省略すると、
@@ -668,6 +672,8 @@ class FeedbackReason(StrEnum):
 
 
 FEEDBACK_COMMENT_MAX_CHARS = 1000
+# 利用者が書いた正しい回答の上限（RAG のフィードバックと同じ）。
+FEEDBACK_CORRECTED_ANSWER_MAX_CHARS = 20_000
 
 
 class RunFeedbackRequest(BaseModel):
@@ -676,15 +682,18 @@ class RunFeedbackRequest(BaseModel):
     rating: FeedbackRating
     reason: FeedbackReason | None = None
     comment: str = Field(default="", max_length=FEEDBACK_COMMENT_MAX_CHARS)
+    corrected_answer: str = Field(default="", max_length=FEEDBACK_CORRECTED_ANSWER_MAX_CHARS)
 
     @model_validator(mode="after")
     def _reason_for_not_helpful(self) -> RunFeedbackRequest:
         if self.rating == FeedbackRating.NOT_HELPFUL:
             self.comment = self.comment.strip()
+            self.corrected_answer = self.corrected_answer.strip()
         else:
             # 解決した評価には理由・コメントを残さない（RAG と同じ）。
             self.reason = None
             self.comment = ""
+            self.corrected_answer = ""
         return self
 
 
@@ -694,6 +703,9 @@ class RunFeedback(BaseModel):
     rating: FeedbackRating
     reason: FeedbackReason | None = None
     comment: str = ""
+    corrected_answer: str = ""
+    # 回答に使った製品のうち、評価が届かなかったもの（接続の ID。`answer_feedback`。#7352）。
+    undelivered: list[str] = Field(default_factory=list)
     user_uuid: str | None = None
     updated_at: datetime = Field(default_factory=_now)
 
@@ -2875,6 +2887,9 @@ class AgentRuntimeRepository:
                     parent_run_id=run.id,
                     # 利用者が質問で選んだモデルで、確認の後の回答も作る（#7234）。
                     model_id=run.metadata.get(CHAT_MODEL_METADATA_KEY),
+                    include_personal_documents=not run.metadata.get(
+                        PERSONAL_DOCUMENTS_OFF_METADATA_KEY
+                    ),
                 ),
                 # 次の Run は答えた利用者として実行する（答えるのは会話の持ち主だけ。呼ぶ側が
                 # 確かめる。#3244）。
@@ -3118,9 +3133,15 @@ class AgentRuntimeRepository:
                         REPORT_PREVIEWS_METADATA_KEY,
                         REPORT_FIELDS_KEY,
                         CHAT_MODEL_METADATA_KEY,
+                        PERSONAL_DOCUMENTS_OFF_METADATA_KEY,
                     }
                 },
                 **({CHAT_MODEL_METADATA_KEY: request.model_id} if request.model_id else {}),
+                **(
+                    {}
+                    if request.include_personal_documents
+                    else {PERSONAL_DOCUMENTS_OFF_METADATA_KEY: True}
+                ),
                 "agent_version": used_version,
                 **(
                     {CANCEL_METADATA_KEY: [button_record(request.clarification_cancel)]}
@@ -5272,6 +5293,7 @@ class AgentRuntimeRepository:
             user_uuid=run.created_by_user_uuid,
             # 呼び先の実行履歴で品質評価の Run の実行を区別する（#1986）。
             run_source=run_source(run.metadata),
+            personal_documents_off=bool(run.metadata.get(PERSONAL_DOCUMENTS_OFF_METADATA_KEY)),
         )
 
     def _append_guardrail_events(

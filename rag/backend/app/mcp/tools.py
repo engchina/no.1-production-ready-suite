@@ -20,6 +20,8 @@
 - `rag_outline` / `rag_read_document`（`menu.search`）: 文書の章節の構成と、頁・章節・定位子・
   続きの位置から本文を順に読む（検索と同じ見え方の条件。#1332）。章節は文書の詳細の
   「章節ナビゲーション」が正本（#1438。`app.rag.section_map_service`）
+- `rag_submit_answer_feedback`（`menu.search` か `menu.chat`）: Agent のチャットの回答への評価を保存
+  する。Agent の backend だけが利用者の操作で呼ぶ（一覧に出さない。#7352）
 - `rag_read_section`（`menu.search`）: 章節（section_id か、根拠の chunk の所属の章節。`up` で
   親の章節）の本文を章節の終わりまで順に読む（#1438）
 - `rag_grep`（`menu.search`）: 文書の本文から語を字のとおりに探し、一致した行と前後の行を、文書と
@@ -75,6 +77,7 @@ from pr_backend_core.source_text import (
 )
 from pr_backend_core.token_estimate import estimate_input_tokens
 from pr_system_settings.auth.service_token import PROFILE_SCOPE_FORBIDDEN_CODE
+from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -106,6 +109,7 @@ from app.api.errors import SOURCE_NOT_FOUND_CODE as SOURCE_NOT_FOUND_CODE
 from app.api.errors import SOURCE_STALE_CODE as SOURCE_STALE_CODE
 from app.api.errors import DocumentFileMissingError
 from app.api.routes import documents as documents_route
+from app.api.routes import feedback as feedback_route
 from app.api.routes import search as search_route
 from app.api.routes import search_answer_profiles as search_answer_profiles_route
 from app.clients.chunk_carryover_store import ChunkCarryoverStore
@@ -131,6 +135,7 @@ from app.mcp.profile_scope import (
 )
 from app.mcp.wiki_tools import wiki_search_tool
 from app.rag.answer_failure import ANSWER_API_FAILED_ERROR_CODE, describe_answer_api_failure
+from app.rag.answer_style import current_answer_style
 from app.rag.answer_threads import answer_deadline
 from app.rag.answer_timeout import answer_timeout_message, answer_timeout_seconds
 from app.rag.approved_faq_answer import approved_faq_candidates, is_approved_faq_answer
@@ -199,6 +204,16 @@ from app.rag.stored_answer import (
     stored_citation_metadata,
 )
 from app.schemas.document import DocumentPreprocessArtifact
+from app.schemas.feedback import (
+    ANSWER_REASONS,
+    CORRECTED_ANSWER_MAX_CHARS,
+    AgentAnswerKind,
+    FeedbackRating,
+    FeedbackReason,
+    FeedbackRequest,
+    FeedbackSourceSurface,
+    FeedbackTargetType,
+)
 from app.schemas.search import (
     INCLUDE_SUPERSEDED_FILTER_KEY,
     SEARCH_TOP_K_MAX,
@@ -401,6 +416,8 @@ IMAGE_MIME_TYPE: Literal["image/png"] = "image/png"
 IMAGE_NOT_AVAILABLE_CODE = "image_not_available"
 IMAGE_TOO_LARGE_CODE = "image_too_large"
 IMAGE_SOURCE_MISSING_CODE = "image_source_missing"
+# Agent の画面の操作でない評価（rag_submit_answer_feedback。#7352）。
+FEEDBACK_NOT_ALLOWED_CODE = "feedback_not_allowed"
 # 図をブラウザで開く短命の URL（rag_read_source の include_image_url。#1311）。
 IMAGE_URL_NOT_ALLOWED_CODE = "image_url_not_allowed"
 IMAGE_URL_UNAVAILABLE_CODE = "image_url_unavailable"
@@ -449,8 +466,10 @@ MCP_ERROR_CODES: dict[str, str] = {
     DOCUMENT_FILE_UNAVAILABLE_CODE: "文書の原本の URL を今は作れない（署名の鍵が無い）。",
     CHAT_DISABLED_CODE: "RAG のチャットが無効に設定されている（rag_chat は使えない）。",
     ANSWER_MODEL_UNAVAILABLE_CODE: (
-        "検索・回答プロファイルの回答のモデルが登録されていない（設定の誤り。message に直し方）。"
+        "検索・回答プロファイルの回答のモデルが登録されていないか、渡した model_id がチャットで"
+        "選べない（message に直し方）。"
     ),
+    FEEDBACK_NOT_ALLOWED_CODE: "評価をこの呼び出しでは付けられない（画面の操作だけ）。",
 }
 # ブラウザで開く URL（図・原文のプレビュー）を作ってよい呼び出し（Agent の画面の操作）の、
 # サービストークンの
@@ -458,6 +477,10 @@ MCP_ERROR_CODES: dict[str, str] = {
 FIGURE_URL_PURPOSE = "figure_url"
 SOURCE_PREVIEW_PURPOSE = "source_preview"
 BROWSER_URL_PURPOSES = frozenset({FIGURE_URL_PURPOSE, SOURCE_PREVIEW_PURPOSE})
+# 利用者が Agent の画面で送った質問の Run の、サービストークンの claim `run_source` の値。
+AGENT_USER_RUN_SOURCE = "user"
+# 利用者が Agent の画面で付けた評価の、サービストークンの claim `purpose` の値。
+ANSWER_FEEDBACK_PURPOSE = "answer_feedback"
 # 図の画像の読み取りの path（`app.api.routes.figures`。/api の下）。
 FIGURE_URL_PATH_PREFIX = "/api/figures"
 # 原文のプレビューの読み取りの path（`app.api.routes.source_previews`。/api の下）。
@@ -742,6 +765,21 @@ class ChatInput(BaseModel):
         description=(
             "true なら、業務ガイドの条件が分からなくても確認（needs_clarification）を返さず、条件"
             "ごとに分けて答える（利用者に確かめられないとき）。既定（false）は確認を返す。"
+        ),
+    )
+    model_id: OptionalText = Field(
+        default=None,
+        max_length=256,
+        description=(
+            "利用者が選んだ回答のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。"
+            "省略すると、検索・回答プロファイルか既定のモデルで答える。"
+        ),
+    )
+    use_answer_style: bool = Field(
+        default=False,
+        description=(
+            "利用者ごとの回答の書き方を使うか。利用者が Agent の画面のチャットで送った質問の"
+            "ときだけ効き、ほかの呼び出しでは true でも使わない。"
         ),
     )
 
@@ -1087,6 +1125,35 @@ class PersonalDocumentUsageOutput(VersionedOutput):
     registered: bool = Field(
         description="呼び出した利用者が、個人用の資料を登録したことがあるか（消した後も true）。"
     )
+
+
+class AnswerFeedbackInput(BaseModel):
+    """Agent のチャットの回答への評価（回答に使った rag_search・rag_chat の trace_id ごと）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trace_id: str = Field(min_length=1, max_length=64)
+    rating: FeedbackRating
+    reason: FeedbackReason | None = None
+    comment: str | None = Field(default=None, max_length=1000)
+    corrected_answer: str | None = Field(default=None, max_length=CORRECTED_ANSWER_MAX_CHARS)
+    agent_answer: AgentAnswerKind = Field(
+        description=(
+            "Agent の回答での使い方。as_is=この回答をそのまま返した / rewritten=Agent が書き直した"
+            " / combined=ほかの回答・データと合わせた。"
+        )
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def _answer_reason(cls, value: FeedbackReason | None) -> FeedbackReason | None:
+        if value is not None and value not in ANSWER_REASONS:
+            raise ValueError("回答の評価に使えない理由です。")
+        return value
+
+
+class AnswerFeedbackOutput(VersionedOutput):
+    feedback_id: str
 
 
 class OutlineSection(BaseModel):
@@ -3846,7 +3913,24 @@ def _chat_request(arguments: ChatInput) -> SearchRequest:
         payload["search_answer_profile_id"] = arguments.search_answer_profile_id
     if arguments.conditions:
         payload["conditions"] = arguments.conditions
+    if arguments.model_id is not None:
+        payload["model_id"] = arguments.model_id
     return _selected_request(payload, arguments.file_selection)
+
+
+def _agent_user_call(http_request: Request) -> bool:
+    """利用者が Agent の画面で操作した呼び出しか（署名を確かめたサービストークンの claim だけで
+    決める。引数は使わない）。API キー・品質評価・自動実行・外部の MCP クライアントの Run は False。
+    local（認証なし）は確かめない。
+    """
+    if get_settings().local_debug_enabled:
+        return True
+    claims = getattr(http_request.state, "service_token_claims", None)
+    return (
+        not called_with_api_key(http_request)
+        and isinstance(claims, dict)
+        and claims.get("run_source") == AGENT_USER_RUN_SOURCE
+    )
 
 
 def _selected_request(payload: dict[str, Any], selection: FileSelection | None) -> SearchRequest:
@@ -4378,6 +4462,12 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
         # RAG のチャットと同じ経路（登録済みQ&A・業務ガイド・根拠の拡張）で、会話の履歴と添付を
         # 使わずに 1 問に答える（#5339）。会話・実行履歴は残さない（監査は残る）。
         request = _chat_request(arguments)
+        try:
+            ensure_chat_model_selectable(get_settings(), arguments.model_id)
+        except HTTPException as exc:
+            raise McpToolError(
+                ANSWER_MODEL_UNAVAILABLE_CODE, str(exc.detail), status=exc.status_code
+            ) from exc
         enforce_rate_limit("search", http_request)
         # 回答の前に登録済みQ&Aの候補を照会し、あれば候補だけを返す（#5134。画面と同じ入口の順:
         # 安全チェック → 照合）。
@@ -4393,13 +4483,51 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 evidence=[],
                 evidence_omitted=0,
             )
+        # 本人の書き方は、利用者が Agent の画面のチャットで送った質問だけ（D-7349）。
+        answer_style = (
+            await current_answer_style()
+            if arguments.use_answer_style and _agent_user_call(http_request)
+            else ""
+        )
         # 確認を返さない呼び出しは、チャットの画面と同じく残った条件を分岐で答える。
         result = await _run_search(
-            request, flow=EXPANDED_FLOW, interactive=arguments.skip_clarification
+            request,
+            flow=EXPANDED_FLOW,
+            interactive=arguments.skip_clarification,
+            answer_style=answer_style,
         )
         return await answer_output(
             ChatOutput, arguments, request, result, {"approved_faq": _approved_faq_ref(result)}
         )
+
+    async def answer_feedback(arguments: AnswerFeedbackInput) -> AnswerFeedbackOutput:
+        # 画面の評価と同じ保存と判定（持ち主・削除した会話・上限）を通す。評価は利用者の操作だけで、
+        # Run の中でモデルが呼んだ token（purpose 無し）と API キーでは付けない。
+        claims = getattr(http_request.state, "service_token_claims", None)
+        if not get_settings().local_debug_enabled and (
+            called_with_api_key(http_request)
+            or not isinstance(claims, dict)
+            or claims.get("purpose") != ANSWER_FEEDBACK_PURPOSE
+        ):
+            raise McpToolError(
+                FEEDBACK_NOT_ALLOWED_CODE,
+                "評価は、利用者が Agent の画面で付けたときだけ保存します。",
+                status=403,
+            )
+        saved = await feedback_route.save_agent_chat_feedback(
+            http_request,
+            FeedbackRequest(
+                trace_id=arguments.trace_id,
+                target_type=FeedbackTargetType.ANSWER,
+                source_surface=FeedbackSourceSurface.CHAT,
+                rating=arguments.rating,
+                reason=arguments.reason,
+                comment=arguments.comment,
+                corrected_answer=arguments.corrected_answer,
+            ),
+            agent_answer=arguments.agent_answer,
+        )
+        return AnswerFeedbackOutput(feedback_id=saved.feedback_id)
 
     async def grep(arguments: GrepInput) -> GrepOutput:
         # 見られる文書の全部の本文を読むことがあるので、検索と同じ上限で守る。
@@ -4563,6 +4691,19 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
                 handler=personal_document_usage,
                 output_model=PersonalDocumentUsageOutput,
                 permissions=(ANSWER_READ_PERMISSIONS,),
+                listed=False,
+            ),
+            McpTool(
+                name="rag_submit_answer_feedback",
+                title="回答の評価の保存",
+                # Agent の backend が、利用者の評価の操作で名前で呼ぶ内部のツール（#7352）。
+                # モデル・外部の MCP クライアントには見せない。
+                description="Agent のチャットの回答への評価を、使った RAG の回答に保存します。",
+                input_model=AnswerFeedbackInput,
+                handler=answer_feedback,
+                output_model=AnswerFeedbackOutput,
+                permissions=(ANSWER_READ_PERMISSIONS,),
+                read_only=False,
                 listed=False,
             ),
             McpTool(

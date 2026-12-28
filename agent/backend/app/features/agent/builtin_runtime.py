@@ -307,10 +307,12 @@ from app.features.agent.skills import (
 )
 from app.features.agent.support_task import (
     ADJUSTED_LIMITS_HINT,
+    ANSWER_STYLE_ARGUMENT,
     APPROVED_FAQ_ARGUMENTS,
     BUDGET_EXCEEDED_CODE,
     DATA_LOOKUP_HINT,
     KIND_SANDBOX,
+    MODEL_ID_ARGUMENT,
     NL2SQL_GET_JOB,
     NL2SQL_NEEDS_CLARIFICATION,
     NL2SQL_QUERY,
@@ -323,6 +325,7 @@ from app.features.agent.support_task import (
     RAG_READ_SOURCE,
     RAG_SEARCH,
     SKIP_CLARIFICATION_ARGUMENT,
+    USER_CHOICE_ARGUMENTS,
     SupportTaskBudget,
     adjusted_search_limits,
     agent_confirmation_answers,
@@ -350,6 +353,7 @@ from app.features.agent.support_task import (
     tool_clarification_pending,
     unresolved_hops,
     unresolved_hops_message,
+    user_choice_schema,
 )
 from app.features.agent.task_steps import TASK_STEPS_TOOL, task_steps_tool
 from app.features.agent.tool_arguments import (
@@ -1578,12 +1582,14 @@ def _run_tool_context(run: Any) -> ToolInvocationContext:
     """Run の利用者として MCP を呼ぶ文脈（きっかけは呼び先の実行履歴の種類。#1986）。"""
     # run_facts は runtime を import するため、ここで読む（循環の import を避ける）。
     from app.features.agent.run_facts import run_source
+    from app.features.agent.runtime import PERSONAL_DOCUMENTS_OFF_METADATA_KEY
 
     return ToolInvocationContext(
         run_id=run.id,
         agent_id=run.agent_id,
         user_uuid=run.created_by_user_uuid,
         run_source=run_source(run.metadata),
+        personal_documents_off=bool(run.metadata.get(PERSONAL_DOCUMENTS_OFF_METADATA_KEY)),
     )
 
 
@@ -1938,6 +1944,36 @@ class _ToolRecorder:
             return {**cleaned, SKIP_CLARIFICATION_ARGUMENT: True}
         return cleaned
 
+    def _user_choice_arguments(
+        self, name: str, definition: ToolDefinition | None, arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """利用者がチャットで選んだモデルと、本人の書き方を使う印を付ける（#7352。モデルに見せない
+        引数）。
+
+        標準の接続の、引数を持つツールだけ。印は利用者がチャットで送った質問の Run だけに付け、
+        本文は RAG だけが読む（D-7349）。モデルが渡した同じ名前の引数は使わない。
+        """
+        if definition is None or definition.mcp_server_id not in data_scope.DATA_SCOPE_CONNECTIONS:
+            return arguments
+        properties = (definition.input_schema or {}).get("properties")
+        names = [
+            argument
+            for argument in USER_CHOICE_ARGUMENTS.get(mcp_base_tool_name(name), ())
+            if isinstance(properties, dict) and argument in properties
+        ]
+        if not names:
+            return arguments
+        from app.features.agent.run_facts import RUN_SOURCE_USER, run_source
+        from app.features.agent.runtime import CHAT_MODEL_METADATA_KEY, runtime_repository
+
+        metadata = runtime_repository.get_run(self.run_id).metadata
+        chosen: dict[str, Any] = {}
+        if MODEL_ID_ARGUMENT in names and metadata.get(CHAT_MODEL_METADATA_KEY):
+            chosen[MODEL_ID_ARGUMENT] = metadata[CHAT_MODEL_METADATA_KEY]
+        if ANSWER_STYLE_ARGUMENT in names and run_source(metadata) == RUN_SOURCE_USER:
+            chosen[ANSWER_STYLE_ARGUMENT] = True
+        return {**{key: item for key, item in arguments.items() if key not in names}, **chosen}
+
     def _without_asking(self, next_step: dict[str, Any] | None) -> dict[str, Any] | None:
         if self.confirmation is None or self.confirmation.asks:
             return next_step
@@ -2222,6 +2258,7 @@ class _ToolRecorder:
         # 回答プロファイルも範囲で確かめる）。
         call_arguments = self._approved_faq_arguments(name, definition, call_arguments)
         call_arguments = self._clarification_arguments(name, definition, call_arguments)
+        call_arguments = self._user_choice_arguments(name, definition, call_arguments)
         # 資料の範囲（#6057）: 会話で外した資料と、送り直しで選んだ資料を、RAG のツールの呼び出しに
         # 掛ける。範囲の外の文書を指した呼び出しは呼び先へ送らない。
         call_arguments, out_of_scope = self._file_scope_arguments(definition, call_arguments)
@@ -3163,6 +3200,9 @@ def build_function_tools(
         # 資料の範囲は利用者が選び、実行環境が付ける（#6057。モデルに見せない）。
         if definition.mcp_server_id == data_scope.RAG_CONNECTION_ID:
             schema = file_scope.visible_schema(schema)
+        # 選んだモデル・本人の書き方の印は実行環境が付ける（#7352。モデルに見せない）。
+        if definition.mcp_server_id in data_scope.DATA_SCOPE_CONNECTIONS:
+            schema = user_choice_schema(definition.name, schema)
         tool = FunctionTool(
             name=definition.name,
             description=definition.description,

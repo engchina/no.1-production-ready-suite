@@ -234,6 +234,7 @@ platform の `docs/backend-standard.md`「製品間の連携（MCP とサービ�
 | `nl2sql_get_job` | `nl2sql.query.generate` | `GET /api/nl2sql/jobs/{job_id}`。本人のジョブだけ（フィードバック管理などの製品の管理権限があっても他人・不明は 404。system_admin は全員のジョブ）。読むたびに claim の範囲外・利用者が今は使えない業務プロファイルのジョブは 403（#3318） |
 | `nl2sql_cancel_job` | `nl2sql.query.generate` | `POST /api/nl2sql/jobs/{job_id}/cancel` と同じ協調の取消（実行中の段階の区切りで止まり、`status=error`・`error_code=JOB_CANCELLED`）。判定は `nl2sql_get_job` と同じ（本人と system_admin。#3244 の運用の操作）。冪等で、終わったジョブもエラーにせず `result`（`cancelled` / `already_cancelled` / `already_finished`）で返す。取消の要求のドキュメント（`job_cancel_requests`）に操作した人（`actor_user_uuid`）と入口（`via=mcp`・API キーなら `api_key_id`・サービストークンなら `agent_run_id`）を残し、2 回目以降の要求は最初の記録を上書きしない。annotations は `destructiveHint` / `idempotentHint`（#3318） |
 | `nl2sql_cancel_requirement` | `nl2sql.query.generate` | `POST /api/nl2sql/query-sessions/{session_id}/cancel`。本人の回答前の確認の session だけ（管理権限があっても他人・不明は 404）。claim の範囲外の業務プロファイルの session は 403 |
+| `nl2sql_submit_answer_feedback`（一覧に出さない） | `nl2sql.feedback.write` か `nl2sql.feedback.manage` | `POST /api/nl2sql/feedback` と同じ（実行した本人だけ・コメントの安全チェック）。Agent の画面の操作（claim `purpose` = `answer_feedback`）だけで、モデルの呼び出しと API キーは 403（#7352） |
 
 `nl2sql_query` は SQL を作る前に回答前の確認（`POST /api/nl2sql/query-sessions` の guided と同じ。#1441）を行い、確認の要る項目があれば
 `status=needs_clarification` と `requirement.question` を返す。確認はジョブの中で行い（#6030）、ジョブは SQL を作らずに確認待ち

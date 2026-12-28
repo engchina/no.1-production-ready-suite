@@ -741,6 +741,7 @@ def test_readable_documents_tool_is_not_listed_for_models() -> None:
         "rag_readable_documents",
         "rag_file_review_limits",
         "rag_personal_document_usage",
+        "rag_submit_answer_feedback",
     }
     assert all(server.tools[name].listed is False for name in internal)
     assert all(tool.listed for name, tool in server.tools.items() if name not in internal)

@@ -134,6 +134,7 @@ from app.features.agent import (
     sandbox,
 )
 from app.features.agent.a2a import is_aidp_gateway_host
+from app.features.agent.answer_feedback import deliver_run_feedback
 from app.features.agent.approval_transaction import approval_stack
 from app.features.agent.artifact_file_store import attachment_disposition
 from app.features.agent.automations import (
@@ -2721,6 +2722,7 @@ async def put_run_feedback(
 ) -> ApiResponse[RunState]:
     """チャットの回答への評価（#774）。
 
+    回答に使った RAG・NL2SQL の回答にも同じ評価を送る（`answer_feedback`）。
     Run の持ち主（会話の持ち主。会話の無い Run は実行した利用者）が付け、付け直すと上書きする。
     評価した利用者を `feedback.user_uuid` に残す。system_admin は他の利用者の Run を読めるが、評価は
     付けられない（403。#3244）。ほかの利用者の Run は 404。RAG を使った回答は、評価だけを先に
@@ -2736,21 +2738,28 @@ async def put_run_feedback(
 
     if feedback.rating == "not_helpful" and feedback.reason is None and not source_tasks(run):
         raise HTTPException(422, "解決しなかった理由を選んでください。")
+    saved = RunFeedback(
+        rating=feedback.rating,
+        reason=feedback.reason,
+        comment=feedback.comment,
+        corrected_answer=feedback.corrected_answer,
+        user_uuid=user_uuid,
+    )
     try:
-        updated = await run_in_threadpool(
-            runtime_repository.set_run_feedback,
-            run_id,
-            RunFeedback(
-                rating=feedback.rating,
-                reason=feedback.reason,
-                comment=feedback.comment,
-                user_uuid=user_uuid,
-            ),
-        )
+        updated = await run_in_threadpool(runtime_repository.set_run_feedback, run_id, saved)
     except RunNotRatableError as exc:
         raise HTTPException(
             status_code=409, detail="回答が出た Run にだけフィードバックを付けられます。"
         ) from exc
+    # Agent に保存した後に、回答に使った RAG・NL2SQL へも送る（#7352）。届かなかった製品は評価に
+    # 残し、画面が送り直しを案内する。
+    undelivered = await run_in_threadpool(deliver_run_feedback, updated, saved, rater=user_uuid)
+    if undelivered:
+        updated = await run_in_threadpool(
+            runtime_repository.set_run_feedback,
+            run_id,
+            saved.model_copy(update={"undelivered": undelivered}),
+        )
     return ApiResponse(data=await _operation_run(request, updated))
 
 

@@ -864,6 +864,7 @@ async def _run_search_with_timeout(
     deadline: float | None = None,
     attachment_conversation_id: str | None = None,
     history_used_personal_documents: bool = False,
+    answer_style: str = "",
 ) -> SearchResponse:
     """検索・回答の pipeline を回答生成の上限（`rag_answer_timeout_seconds`。#375）付きで実行する。
 
@@ -876,6 +877,7 @@ async def _run_search_with_timeout(
     HTTP の要求に依らない実行の入口（画面の RAG 検索・MCP・業務ガイドの下書きの試答が呼ぶ）。
     ``flow`` は回答の経路（#5332。``AnswerFlow``）で、入口の解決と pipeline に同じ値を渡す。
     ``history_used_personal_documents`` は、質問に個人用の資料の内容が入り得るか（MCP。#7274）。
+    ``answer_style`` は本人の回答の書き方（MCP の rag_chat だけ。D-7349）。
     ``interactive`` は業務ガイドの残った不明の条件を分岐で答えるか（既定は確認の質問を返す）。
     工程の開始を MCP の進み具合で知らせ、呼び出し元の取消は監査に残して送り直す。
     ``deadline`` は呼び出し元の通しの期限（event loop の時刻。MCP の rag_search・rag_chat は
@@ -915,6 +917,7 @@ async def _run_search_with_timeout(
                 answer_notice=current_answer_notice,
                 flow=flow,
                 history_used_personal_documents=history_used_personal_documents,
+                answer_style=answer_style,
             ).run(
                 request,
                 trace_id=trace_id,

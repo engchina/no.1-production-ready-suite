@@ -79,6 +79,8 @@ from .models import (
     HISTORY_RUN_STATUS_CANCELLED,
     AdminFeedbackReviewData,
     AdminFeedbackReviewRequest,
+    AgentAnswerFeedback,
+    AgentAnswerKind,
     AgentConversationCreateData,
     AgentConversationCreateRequest,
     AgentPrivilegeCheckData,
@@ -2425,6 +2427,16 @@ def feedback(req: FeedbackRequest, request: Request) -> ApiResponse[FeedbackData
     評価できるのは実行した本人だけ（#3244）。見える他の利用者の履歴（system_admin）は 403、
     見えない履歴は 404。評価した人を履歴の `feedback_actor_user_uuid` に残す。
     """
+    return ApiResponse(data=save_user_feedback(req, request))
+
+
+def save_user_feedback(
+    req: FeedbackRequest | AgentAnswerFeedback,
+    request: Request,
+    *,
+    agent_answer: AgentAnswerKind | None = None,
+) -> FeedbackData:
+    """本人の評価の保存（画面と、Agent のチャットの評価を受け取る MCP の内部のツール）。"""
     # 利用者のコメントは保存の後に類似履歴の embedding へ入るので、先に安全チェック（#5110）。
     req = checked_fields(req, "comment")
     try:
@@ -2436,6 +2448,7 @@ def feedback(req: FeedbackRequest, request: Request) -> ApiResponse[FeedbackData
             actor_user_uuid=access.actor_user_uuid,
             actor_can_manage=access.actor_can_manage,
             allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            agent_answer=agent_answer,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="対象の SQL 履歴が見つかりません。") from exc
@@ -2450,7 +2463,7 @@ def feedback(req: FeedbackRequest, request: Request) -> ApiResponse[FeedbackData
     except HistoryNotRatableError as exc:
         # 停止の行は評価できない（#3348）。
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return ApiResponse(data=data)
+    return data
 
 
 @router.post("/feedback/admin-review", response_model=ApiResponse[AdminFeedbackReviewData])

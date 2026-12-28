@@ -5813,3 +5813,16 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261228_7352_feedback_agent_answer
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_CITATION_FEEDBACK' AND column_name = 'AGENT_ANSWER';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_citation_feedback ADD (agent_answer VARCHAR2(16))';
+    END IF;
+END;
+/

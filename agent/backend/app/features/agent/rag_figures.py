@@ -256,16 +256,25 @@ def _is_same_origin_prefix(public_base: str) -> bool:
     return public_base.startswith("/") and not public_base.startswith("//")
 
 
-def _rag_service_client(
-    run: RunState, viewer_user_uuid: str, purpose: str
+def service_client(
+    run: RunState,
+    viewer_user_uuid: str,
+    purpose: str,
+    *,
+    connection_id: str = RAG_CONNECTION_ID,
+    timeout_seconds: float | None = None,
 ) -> tuple[McpConnectionClient, str]:
-    """RAG の接続（画面を見ている利用者を ``sub``、画面の操作の印 ``purpose`` を入れる）。"""
+    """標準の接続（画面を見ている利用者を ``sub``、画面の操作の印 ``purpose`` を入れる）。"""
     try:
-        config = runtime_config_store.get_mcp(RAG_CONNECTION_ID)
+        config = runtime_config_store.get_mcp(connection_id)
     except KeyError:
         raise RunFigureUrlError(409, NOT_SUPPORTED_MESSAGE) from None
     if config.effective_auth_mode() != "service_token":
         raise RunFigureUrlError(409, NOT_SUPPORTED_MESSAGE)
+    if timeout_seconds is not None:
+        config = config.model_copy(
+            update={"timeout_seconds": min(config.timeout_seconds, timeout_seconds)}
+        )
     trace_id = f"{purpose}_{uuid4().hex}"
     client = McpConnectionClient(
         config,
@@ -292,7 +301,7 @@ def issue_run_source_preview(
     if not run_has_rag_evidence(run, artifacts, document_id=document_id, chunk_id=chunk_id):
         raise RunFigureUrlError(404, PREVIEW_NOT_IN_RUN_MESSAGE)
     try:
-        client, trace_id = _rag_service_client(run, viewer_user_uuid, SOURCE_PREVIEW_PURPOSE)
+        client, trace_id = service_client(run, viewer_user_uuid, SOURCE_PREVIEW_PURPOSE)
     except RunFigureUrlError as exc:
         raise RunFigureUrlError(exc.status_code, PREVIEW_NOT_SUPPORTED_MESSAGE) from None
     try:
@@ -358,7 +367,7 @@ def issue_run_figure_url(
     """画面を見ている利用者として RAG に図の URL を作らせる（同期。thread で呼ぶ）。"""
     if not run_has_figure_evidence(run, artifacts, document_id=document_id, chunk_id=chunk_id):
         raise RunFigureUrlError(404, NOT_IN_RUN_MESSAGE)
-    client, trace_id = _rag_service_client(run, viewer_user_uuid, FIGURE_URL_PURPOSE)
+    client, trace_id = service_client(run, viewer_user_uuid, FIGURE_URL_PURPOSE)
     try:
         output = client.call_tool(
             READ_SOURCE_TOOL,

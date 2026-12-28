@@ -46,7 +46,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -111,7 +111,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -741,7 +741,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -969,6 +969,19 @@
             "default": null,
             "description": "利用者に回答を示すときは、末尾にこの文をそのまま添える。",
             "title": "Notice"
+          },
+          "model_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
+            "title": "Model Notice"
           }
         },
         "required": [
@@ -1246,7 +1259,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -1327,7 +1340,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1465,6 +1478,20 @@
             "description": "利用者が確認せずに SQL を生成するよう選んだとき true。新しい質問は原質問と業務プロファイルから生成し、確認の続きでは反映できる要件を使います。利用者が選んでいないのに true にしない。answer と一緒には指定しない",
             "title": "Skip Clarification",
             "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ生成のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。省略すると既定のモデルを使う。Select AI で生成する業務プロファイルでは使わず、結果の model_notice で知らせる",
+            "title": "Model Id"
           }
         },
         "required": [
@@ -2052,7 +2079,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -2280,6 +2307,19 @@
             "default": null,
             "description": "利用者に回答を示すときは、末尾にこの文をそのまま添える。",
             "title": "Notice"
+          },
+          "model_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
+            "title": "Model Notice"
           }
         },
         "required": [
@@ -2379,7 +2419,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 5,
+            "default": 6,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -2420,6 +2460,86 @@
           "candidates"
         ],
         "title": "RecommendProfileOutput",
+        "type": "object"
+      }
+    },
+    {
+      "name": "nl2sql_submit_answer_feedback",
+      "title": "回答の評価の保存",
+      "description": "Agent のチャットの回答への評価を、使った SQL の実行履歴に保存します。",
+      "inputSchema": {
+        "$defs": {
+          "AgentAnswerKind": {
+            "description": "Agent のチャットの回答での、SQL の結果の使い方（RAG の評価の印と同じ値）。",
+            "enum": [
+              "as_is",
+              "rewritten",
+              "combined"
+            ],
+            "title": "AgentAnswerKind",
+            "type": "string"
+          },
+          "FeedbackRating": {
+            "description": "実行結果へのフィードバック。",
+            "enum": [
+              "good",
+              "bad"
+            ],
+            "title": "FeedbackRating",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Agent のチャットの回答への評価（回答に使った SQL の実行履歴ごと）。\n\n画面の評価と違い、「違う」にコメントが無くても受け取る（Agent のチャットの評価と同じ）。",
+        "properties": {
+          "history_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "History Id",
+            "type": "string"
+          },
+          "rating": {
+            "$ref": "#/$defs/FeedbackRating"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Comment",
+            "type": "string"
+          },
+          "agent_answer": {
+            "$ref": "#/$defs/AgentAnswerKind",
+            "description": "Agent の回答での使い方。as_is=この結果をそのまま返した / rewritten=Agent が書き直した / combined=ほかの回答・データと合わせた。"
+          }
+        },
+        "required": [
+          "history_id",
+          "rating",
+          "agent_answer"
+        ],
+        "title": "AgentAnswerFeedback",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "outputSchema": {
+        "properties": {
+          "schema_version": {
+            "default": 6,
+            "description": "出力の形の版（変わったら上がる）。",
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "history_id": {
+            "title": "History Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "history_id"
+        ],
+        "title": "AnswerFeedbackOutput",
         "type": "object"
       }
     }

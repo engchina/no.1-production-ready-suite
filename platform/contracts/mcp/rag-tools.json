@@ -144,6 +144,26 @@
             "description": "true なら、業務ガイドの条件が分からなくても確認（needs_clarification）を返さず、条件ごとに分けて答える（利用者に確かめられないとき）。既定（false）は確認を返す。",
             "title": "Skip Clarification",
             "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "利用者が選んだ回答のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。省略すると、検索・回答プロファイルか既定のモデルで答える。",
+            "title": "Model Id"
+          },
+          "use_answer_style": {
+            "default": false,
+            "description": "利用者ごとの回答の書き方を使うか。利用者が Agent の画面のチャットで送った質問のときだけ効き、ほかの呼び出しでは true でも使わない。",
+            "title": "Use Answer Style",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7953,6 +7973,132 @@
       }
     },
     {
+      "name": "rag_submit_answer_feedback",
+      "title": "回答の評価の保存",
+      "description": "Agent のチャットの回答への評価を、使った RAG の回答に保存します。",
+      "inputSchema": {
+        "$defs": {
+          "AgentAnswerKind": {
+            "description": "Agent のチャットの回答での、RAG の回答の使い方（Agent 以外の評価は None）。",
+            "enum": [
+              "as_is",
+              "rewritten",
+              "combined"
+            ],
+            "title": "AgentAnswerKind",
+            "type": "string"
+          },
+          "FeedbackRating": {
+            "description": "フィードバック評価。",
+            "enum": [
+              "helpful",
+              "not_helpful"
+            ],
+            "title": "FeedbackRating",
+            "type": "string"
+          },
+          "FeedbackReason": {
+            "description": "改善箇所を特定する低機密理由カテゴリ。",
+            "enum": [
+              "incorrect",
+              "incomplete",
+              "missing_evidence",
+              "not_relevant",
+              "answer_untrusted",
+              "missing_knowledge",
+              "outdated_source",
+              "ambiguous_question"
+            ],
+            "title": "FeedbackReason",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Agent のチャットの回答への評価（回答に使った rag_search・rag_chat の trace_id ごと）。",
+        "properties": {
+          "trace_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "rating": {
+            "$ref": "#/$defs/FeedbackRating"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FeedbackReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Comment"
+          },
+          "corrected_answer": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Corrected Answer"
+          },
+          "agent_answer": {
+            "$ref": "#/$defs/AgentAnswerKind",
+            "description": "Agent の回答での使い方。as_is=この回答をそのまま返した / rewritten=Agent が書き直した / combined=ほかの回答・データと合わせた。"
+          }
+        },
+        "required": [
+          "trace_id",
+          "rating",
+          "agent_answer"
+        ],
+        "title": "AnswerFeedbackInput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "outputSchema": {
+        "properties": {
+          "schema_version": {
+            "default": 51,
+            "description": "出力の形の版（変わったら上がる）。",
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "feedback_id": {
+            "title": "Feedback Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feedback_id"
+        ],
+        "title": "AnswerFeedbackOutput",
+        "type": "object"
+      }
+    },
+    {
       "name": "rag_wiki_search",
       "title": "Wiki の検索",
       "description": "文書の構成を把握したり、関連する章節をまとめて読んだりするときに使います。Wiki から章節の階層、文書 ID、原文を返します。回答は作りません。続きの候補は next_offset を offset に指定します。truncated が true のときは原文の一部が省かれています。",
@@ -8172,7 +8318,7 @@
     },
     {
       "code": "answer_model_unavailable",
-      "description": "検索・回答プロファイルの回答のモデルが登録されていない（設定の誤り。message に直し方）。"
+      "description": "検索・回答プロファイルの回答のモデルが登録されていないか、渡した model_id がチャットで選べない（message に直し方）。"
     },
     {
       "code": "chat_disabled",
@@ -8197,6 +8343,10 @@
     {
       "code": "document_file_unsupported",
       "description": "原本を渡せない形式の文書（Excel・CSV でない）。"
+    },
+    {
+      "code": "feedback_not_allowed",
+      "description": "評価をこの呼び出しでは付けられない（画面の操作だけ）。"
     },
     {
       "code": "image_not_available",

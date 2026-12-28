@@ -76,6 +76,8 @@ class RagChatIn(_ContractInput):
     approved_faq_id: str | None = Field(default=None, max_length=200)
     skip_approved_faq: bool = False
     skip_clarification: bool = False
+    model_id: str | None = Field(default=None, max_length=256)
+    use_answer_style: bool = False
 
 
 class RagReadSourceIn(_ContractInput):
@@ -148,6 +150,23 @@ class RagPersonalDocumentUsageIn(_ContractInput):
     pass
 
 
+class RagAnswerFeedbackIn(_ContractInput):
+    # Agent のチャットの評価を受け取る内部のツール（#7352。画面の操作だけ）。
+    trace_id: str = Field(min_length=1, max_length=64)
+    rating: str
+    reason: str | None = None
+    comment: str | None = Field(default=None, max_length=1000)
+    corrected_answer: str | None = Field(default=None, max_length=20000)
+    agent_answer: str
+
+
+class Nl2SqlAnswerFeedbackIn(_ContractInput):
+    history_id: str = Field(min_length=1, max_length=128)
+    rating: str
+    comment: str = Field(default="", max_length=2000)
+    agent_answer: str
+
+
 class RagAnswerRangeIn(_ContractInput):
     start: int = Field(ge=0, le=20000)
     end: int = Field(ge=0, le=20000)
@@ -183,6 +202,7 @@ class Nl2SqlQueryIn(_ContractInput):
     answer: Nl2SqlRequirementAnswerIn | None = None
     # 利用者が確認せずに SQL を生成するよう選んだ（#1839）。answer と一緒には指定しない。
     skip_clarification: bool = False
+    model_id: str | None = Field(default=None, max_length=256)
 
     @model_validator(mode="after")
     def _skip_without_answer(self) -> Nl2SqlQueryIn:
@@ -223,7 +243,7 @@ class Nl2SqlRecommendProfileIn(_ContractInput):
 
 
 # NL2SQL の MCP の出力の形の版（nl2sql-tools.json の schema_version。#3240）。
-NL2SQL_OUTPUT_SCHEMA_VERSION = 5
+NL2SQL_OUTPUT_SCHEMA_VERSION = 6
 
 
 def nl2sql_requirement(status: str = "applied", **extra: Any) -> dict[str, Any]:
@@ -391,6 +411,11 @@ DEFAULT_OUTPUTS: dict[str, Any] = {
         "result": "cancelled",
         "message": "ジョブの取消を受け付けました。実行中の段階の区切りで止まります。",
     },
+    # チャットの評価（#7352。利用者の操作で Agent の backend が呼ぶ）。
+    "nl2sql_submit_answer_feedback": lambda argument: {
+        "schema_version": NL2SQL_OUTPUT_SCHEMA_VERSION,
+        "history_id": getattr(argument, "history_id", ""),
+    },
     # SQL の生成前の確認の取り消し（#1441。Agent の Control Plane が呼ぶ）。
     "nl2sql_cancel_requirement": lambda argument: {
         "schema_version": NL2SQL_OUTPUT_SCHEMA_VERSION,
@@ -514,6 +539,12 @@ class FakeProductMcp:
                         self._tool("rag_personal_document_usage", RagPersonalDocumentUsageIn),
                         listed=False,
                     ),
+                    replace(
+                        self._tool(
+                            "rag_submit_answer_feedback", RagAnswerFeedbackIn, read_only=False
+                        ),
+                        listed=False,
+                    ),
                 ],
             ),
             "nl2sql": McpServer(
@@ -529,6 +560,12 @@ class FakeProductMcp:
                         "nl2sql_cancel_requirement", Nl2SqlCancelRequirementIn, read_only=False
                     ),
                     self._tool("nl2sql_cancel_job", Nl2SqlCancelJobIn, read_only=False),
+                    replace(
+                        self._tool(
+                            "nl2sql_submit_answer_feedback", Nl2SqlAnswerFeedbackIn, read_only=False
+                        ),
+                        listed=False,
+                    ),
                 ],
             ),
         }

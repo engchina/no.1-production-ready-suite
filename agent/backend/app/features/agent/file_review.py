@@ -47,10 +47,10 @@ def selection_limit(run: RunState, viewer: str) -> int | None:
     内部のツールで読み、そのまま画面へ渡す。読めないとき（RAG の接続が無い・失敗した・値の形が
     違う）は None（画面は予備の値で選ばせ、選んだ資料つきの送り直しは実行を作る API が止める）。
     """
-    from app.features.agent.rag_figures import RunFigureUrlError, _rag_service_client
+    from app.features.agent.rag_figures import RunFigureUrlError, service_client
 
     try:
-        client, trace = _rag_service_client(run, viewer, FILE_REVIEW_PURPOSE)
+        client, trace = service_client(run, viewer, FILE_REVIEW_PURPOSE)
         output = client.call_tool(FILE_REVIEW_LIMITS_TOOL, {}, idempotent=True, trace_id=trace)
     except RunFigureUrlError:
         logger.warning(
@@ -108,14 +108,14 @@ async def read_review(run: RunState, viewer: str) -> FileReviewView:
 
 async def original_passages(run: RunState, viewer: str, document_id: str) -> dict[str, str]:
     """MCP が長さを制限した根拠だけを、見ている利用者の権限で読み直す。"""
-    from app.features.agent.rag_figures import SOURCE_PREVIEW_PURPOSE, _rag_service_client
+    from app.features.agent.rag_figures import SOURCE_PREVIEW_PURPOSE, service_client
 
     citations = [
         hit for hit in await _readable_citations(run, viewer) if hit["document_id"] == document_id
     ]
     if not citations:
         raise HTTPException(404, "資料が見つかりません。")
-    client, trace = _rag_service_client(run, viewer, SOURCE_PREVIEW_PURPOSE)
+    client, trace = service_client(run, viewer, SOURCE_PREVIEW_PURPOSE)
     texts = {}
     for hit in citations:
         if not hit.get("truncated"):
