@@ -224,15 +224,24 @@ def extract_references(
     found.extend(_extract_japanese(normalized, aliases, partial))
     found.extend(_extract_english(normalized))
     found.extend(_extract_document_names(normalized))
-    unique: dict[tuple[str, str, str, str], ReferenceSpec] = {}
+    unique: dict[tuple[str, ...], ReferenceSpec] = {}
     for spec in found:
         key = spec.key
         if spec.declared_alias or (keep_paragraphs and spec.kind == "article"):
             key += ":" + spec.label
         unique.setdefault(
-            (spec.kind, key, spec.document_title or "", spec.declared_alias or ""), spec
+            (
+                spec.kind,
+                key,
+                spec.document_title or "",
+                spec.declared_alias or "",
+                described_name(spec) or "",
+            ),
+            spec,
         )
-    return list(unique.values())[:MAX_REFERENCES_PER_CHUNK]
+    # 「〜の文書」は後ろに置く。取込で残さない参照が、ほかの参照を上限から押し出さない(#7368)。
+    ordered = sorted(unique.values(), key=lambda spec: described_name(spec) is not None)
+    return ordered[:MAX_REFERENCES_PER_CHUNK]
 
 
 def may_have_article_alias(text: str) -> bool:
@@ -570,13 +579,43 @@ def _extract_named_documents(text: str) -> list[ReferenceSpec]:
             ),
             default=start,
         )
-        segment = text[boundary : predicate.start()]
-        match = grammar.document_name_before.search(segment)
+        end = predicate.start()
+        # 切り出さずに元の本文に当てる(遡りの途中で切れた名前の後半を、名前にしない。#7368)。
+        listed = list(grammar.document_name_listed.finditer(text, boundary, end))
+        # 「保守モードの文書を参照」は「文書」でなく「保守モード」を名前にする(#7368)。
+        described = bool(listed and listed[-1]["noun"] and listed[-1].end() == end)
+        match = (
+            listed[-1] if described else grammar.document_name_before.search(text, boundary, end)
+        )
         if match is None:
             continue
         names = [match]
+        # 「保守モードの文書と安全基準を参照」: つなぎの語で並べた前の名前も拾う(#7368)。
+        # 名前だけでは一般の語と区別できないので、「〜の文書」か文書の種類の語尾のあるものだけ。
+        # 「〜における第3章」のように名前が後ろの表記に掛かる形は、列挙ではないので拾わない。
+        cursor = match.start() if _document_name_spec(match) else 0
+        for found in reversed(listed):
+            if found.end() >= cursor:
+                continue
+            gap = text[found.end() : cursor]
+            if (
+                not grammar.connector.fullmatch(gap)
+                or grammar.name_label_tail.match(gap)
+                or not (
+                    found["noun"]
+                    or (
+                        grammar.document_kind_tail.search(found["name"])
+                        and not grammar.excluded_name_ending.search(found["name"])
+                    )
+                )
+            ):
+                break
+            names.insert(0, found)
+            cursor = found.start()
         if predicate.group(0).startswith(grammar.vocabulary.coordination_particles):
-            names[:0] = list(grammar.document_name_coordinated.finditer(segment[: match.start()]))
+            names[:0] = list(
+                grammar.document_name_coordinated.finditer(text[boundary : match.start()])
+            )
         for found in names:
             spec = _document_name_spec(found)
             if spec is not None:
@@ -605,7 +644,10 @@ def _document_name_spec(match: re.Match[str]) -> ReferenceSpec | None:
     opening = match.group("open")
     closing = current_grammar().document_title_brackets.get(opening or "", "")
     label = f"{opening}{name}{closing}" if opening else name
-    return ReferenceSpec(label, "document", "", name)
+    # 「〜の文書」は名詞も名前に残す。照合は ``cited_document_rank`` が決める(#7368)。
+    # 『〜』の文書は、括弧の中が題名なので残さない。
+    noun = "" if opening else re.sub(r"\s+", "", match.groupdict().get("noun") or "")
+    return ReferenceSpec(label + noun, "document", "", name + noun)
 
 
 # 拡張子つきのファイル名の形(#5208)。名前の文字(英数字・かな漢字・``_-+~#&``、間の ``.``)と、
@@ -660,8 +702,8 @@ def title_heading(heading: str) -> bool:
     return bool(text) and current_grammar().head_numbering.match(text) is None
 
 
-def document_name_aliases(value: str) -> set[str]:
-    """文書のタイトル・ファイル名の、照合に使う形(``title_key``)の集合。
+def _name_variants(value: str) -> set[str]:
+    """文書のタイトル・ファイル名の、照合に使う表記の集合(語の間の空白は残す)。
 
     そのままの形に加えて、括弧書き・年度や版の表記・先頭の会社名・拡張子を外した形を別名にする
     (「定期保守計画 2026年度」→「定期保守計画」、
@@ -685,7 +727,12 @@ def document_name_aliases(value: str) -> set[str]:
                 trailing.sub("", leading.sub("", company.sub("", item))),
             ):
                 variants.add(stripped.strip())
-    return {key for key in (title_key(item) for item in variants) if len(key) >= 2}
+    return variants
+
+
+def document_name_aliases(value: str) -> set[str]:
+    """文書のタイトル・ファイル名の、照合に使う形(``title_key``)の集合(``_name_variants`` の形)。"""
+    return {key for key in map(title_key, _name_variants(value)) if len(key) >= 2}
 
 
 def document_name_keys(file_name: str, headings: Iterable[str] = ()) -> tuple[frozenset[str], str]:
@@ -743,6 +790,83 @@ def document_reference_rank(
     if len(key) < 2:
         return None
     return document_name_rank(key, keys or document_name_keys(file_name, headings))
+
+
+def described_name(reference: ReferenceSpec | ReferenceTarget) -> str | None:
+    """「保守モードの文書を参照」の「保守モード」(#7368)。その形の参照でなければ None。
+
+    『設備更新の計画』のような括弧の題名と、番号つきの参照の文書名からは外さない。
+    """
+    name = reference.document_title or ""
+    if reference.kind != "document" or reference.label != name:
+        return None
+    base = current_grammar().described_tail.sub("", name)
+    return base if base != name and len(title_key(base)) >= MIN_DOCUMENT_NAME_CHARS else None
+
+
+def cited_document_rank(
+    reference: ReferenceSpec | ReferenceTarget,
+    citing_titles: Sequence[str],
+    file_name: str,
+    headings: Sequence[str] = (),
+) -> tuple[int, int] | None:
+    """参照が文書に当たるか(回答の参照の補充と MCP の根拠の並びが使う)。小さいほど確か(#7368)。
+
+    - 0: 名前が題名・ファイル名の別名と一致する。
+    - 1: 名前が、参照元の題名と共通の先頭の語を省いた題名と一致する(共通の語の多い順)。
+    - 2: ファイル名が名前を含む。
+    - 3・4: 「〜の文書」の「〜」が 0・1 と同じ形で一致する(題名とは限らない語なので、
+      名前のままで当たる文書を先にし、ファイル名の部分一致は使わない)。
+    """
+    name = reference.document_title or ""
+    rank = document_reference_rank(name, file_name, headings)
+    if rank == 0:
+        return 0, 0
+    if words := omitted_title_words(name, citing_titles, file_name, headings):
+        return 1, -words
+    if rank is not None:
+        return 2, 0
+    if (base := described_name(reference)) is None:
+        return None
+    if document_reference_rank(base, file_name, headings) == 0:
+        return 3, 0
+    if words := omitted_title_words(base, citing_titles, file_name, headings):
+        return 4, -words
+    return None
+
+
+def omitted_title_words(
+    name: str, citing_titles: Iterable[str], file_name: str, headings: Iterable[str] = ()
+) -> int:
+    """題名の先頭の語を省いた名前が文書に当たるとき、参照元の題名と共通の語の数。0 は当たらない。
+
+    同じ系列の文書は題名の先頭の語(系列の名前)が共通で、本文では省いて呼ぶ(「サンプル系列
+    交換手順」が「サンプル系列 安全基準」を「安全基準」と呼ぶ。#7368)。題名を空白・「_」で語に
+    分け、先頭の語が参照元の題名(``citing_titles``)と同じで、残りの全体が名前と一致するものだけを
+    当てる。語の途中からは当てない(「保守計画」で「定期保守計画」を指さない)。数の多いものが確か。
+    """
+    key = title_key(name)
+    if len(key) < 2 or is_file_name_reference(name):
+        return 0
+    citing = [_title_words(title) for title in citing_titles]
+    best = 0
+    for title in (file_name, *(item for item in dict.fromkeys(headings) if title_heading(item))):
+        for words in map(_title_words, _name_variants(title)):
+            for count in range(1, len(words)):
+                # 字の間に空白の入った題名(PDF の抽出)は語に分けられない。1 字の語だけでは見ない。
+                if (
+                    "".join(words[count:]) == key
+                    and any(len(word) > 1 for word in words[:count])
+                    and any(
+                        count < len(other) and other[:count] == words[:count] for other in citing
+                    )
+                ):
+                    best = max(best, count)
+    return best
+
+
+def _title_words(title: str) -> list[str]:
+    return [key for key in map(title_key, re.split(r"[\s_]+", normalize_text(title))) if key]
 
 
 def reference_name_key(name: str) -> str | None:
@@ -1038,6 +1162,9 @@ def annotate_cross_references(chunks: Sequence[Any], *, document_title: str = ""
         specs = extract_references(chunk.text, aliases=aliases)
         if not specs:
             continue
+        # 「〜の文書」は残さない。題名とは限らない語で、Wiki の図に開けない参照として出るため。
+        # 回答のときは本文から足す(``_document_name_targets``。#7368)。
+        specs = [spec for spec in specs if described_name(spec) is None]
         targets = resolve_reference_specs(
             expand_abbreviation_specs(specs, citing_title),
             index,
@@ -1236,6 +1363,8 @@ __all__ = [
     "ReferenceTarget",
     "SectionIndex",
     "annotate_cross_references",
+    "cited_document_rank",
+    "described_name",
     "document_name_aliases",
     "document_name_match",
     "document_name_references",
@@ -1243,6 +1372,7 @@ __all__ = [
     "extract_references",
     "heading_keys",
     "is_file_name_reference",
+    "omitted_title_words",
     "reference_targets",
     "resolve_reference_specs",
     "same_document_title",
