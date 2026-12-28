@@ -29,6 +29,7 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase,
     QualityEvaluationDeterministicAnalysis,
+    QualityEvaluationEngineSummary,
     QualityEvaluationJobRecord,
     QualityEvaluationJudge,
     QualityEvaluationResult,
@@ -43,6 +44,8 @@ from app.features.nl2sql.quality_evaluation_service import (
     QualityEvaluationValidationError,
 )
 from app.features.nl2sql.quality_evaluation_store import (
+    STALE_JOB_AFTER,
+    STALE_JOB_MESSAGE,
     MemoryQualityEvaluationRepository,
     OracleQualityEvaluationRepository,
 )
@@ -1155,6 +1158,358 @@ def test_expired_lease_reclaim_times_out_each_running_attempt(
     assert job.status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
     assert job.completed_attempts == 3
     assert job.running_attempts == []
+
+
+def _stale_job_service(
+    *, stopped_for: timedelta
+) -> tuple[QualityEvaluationService, MemoryQualityEvaluationRepository, list[str]]:
+    """2 ケースのうち 1 つを終え、もう 1 つの実行中に worker が止まった評価（#7363）。"""
+    repository = MemoryQualityEvaluationRepository()
+    executed: list[str] = []
+
+    def engine(question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+        executed.append(question)
+        return "SELECT 1 FROM dual"
+
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()),
+        repository=repository,
+        engine_runner=engine,
+        judge_runner=_judge,
+    )
+    lease_expired_at = datetime.now(UTC) - stopped_for
+    started_at = lease_expired_at - timedelta(minutes=40)
+    base = _evaluation_job(
+        "stopped",
+        status=QualityEvaluationStatus.RUNNING,
+        created_at=started_at,
+        lease_expires_at=lease_expired_at.isoformat(),
+    )
+    done = base.cases[0]
+    running = done.model_copy(update={"case_no": 2, "case_id": "B", "excel_row": 3})
+    repository.save_job(
+        base.model_copy(
+            update={
+                "cases": [done, running],
+                "total_attempts": 2,
+                "completed_attempts": 1,
+                "success_count": 1,
+                "running_attempts": [
+                    QualityEvaluationRunningAttempt(
+                        case_no=2,
+                        case_id="B",
+                        engine=Nl2SqlEngine.SELECT_AI,
+                        repetition_no=1,
+                        started_at=started_at.isoformat(),
+                    )
+                ],
+            }
+        )
+    )
+    repository.save_result(
+        QualityEvaluationResult(
+            result_id="done",
+            job_id="stopped",
+            case_no=1,
+            case_id="A",
+            excel_row=2,
+            question="q",
+            expected_sql="SELECT 1 FROM dual",
+            engine=Nl2SqlEngine.SELECT_AI,
+            repetition_no=1,
+            generated_sql="SELECT 1 FROM dual",
+            verdict=QualityEvaluationVerdict.CORRECT,
+            created_at=started_at.isoformat(),
+        )
+    )
+    return service, repository, executed
+
+
+@pytest.mark.parametrize("read", ["list", "detail"])
+def test_reading_abandoned_evaluation_interrupts_it_without_model_calls(
+    monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """長く放置された評価は、一覧・詳細を読んでも再開せず中断になる（#7363）。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "inprocess")
+    service, repository, executed = _stale_job_service(stopped_for=timedelta(days=14))
+    # 本番の起動の経路（取得 → 実行）を、別の thread にせずその場で流す。
+    monkeypatch.setattr(service, "_dispatch", lambda job_id: service.run_job(job_id=job_id))
+
+    if read == "list":
+        service.list_jobs(limit=10)
+    else:
+        service.get_job("stopped")
+
+    job = repository.get_job("stopped")
+    assert job is not None
+    assert job.status == QualityEvaluationStatus.FAILED
+    assert job.error_message == STALE_JOB_MESSAGE
+    assert job.running_attempts == []
+    assert job.lease_expires_at is None
+    assert job.finished_at
+    assert executed == []
+    # 完了済みの結果は残り、測っていない試行の結果（時間切れ）は作らない。
+    assert [item.case_id for item in repository.all_results("stopped")] == ["A"]
+    assert job.completed_attempts == 1
+    _, content = service.results_workbook("stopped")
+    assert content
+
+
+def test_worker_interrupts_abandoned_evaluation_and_runs_next_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """専用の worker は放置された評価を実行せずに中断とし、後ろの評価を実行する（#7363）。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
+    service, repository, executed = _stale_job_service(stopped_for=timedelta(days=14))
+    # 待っている評価は、放置された評価より後・上限より前に作られたもの。古さでは中断しない。
+    repository.save_job(
+        _evaluation_job("waiting", created_at=datetime.now(UTC) - STALE_JOB_AFTER * 2)
+    )
+
+    assert service.run_next_job(worker_id="worker") is True
+    assert service.run_next_job(worker_id="worker") is False
+
+    stopped = repository.get_job("stopped")
+    waiting = repository.get_job("waiting")
+    assert stopped is not None and stopped.status == QualityEvaluationStatus.FAILED
+    assert waiting is not None and waiting.status == QualityEvaluationStatus.COMPLETED
+    assert executed == ["q"]
+    assert len(repository.all_results("stopped")) == 1
+
+
+@pytest.mark.parametrize(
+    ("margin", "expected"),
+    [
+        (timedelta(minutes=-1), QualityEvaluationStatus.COMPLETED_WITH_ERRORS),
+        (timedelta(minutes=1), QualityEvaluationStatus.FAILED),
+    ],
+)
+def test_evaluation_is_taken_over_until_stale_limit(
+    monkeypatch: pytest.MonkeyPatch, margin: timedelta, expected: QualityEvaluationStatus
+) -> None:
+    """上限までは今までどおり引き継ぎ（#2059）、過ぎたら中断とする（#7363）。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
+    service, repository, _executed = _stale_job_service(stopped_for=STALE_JOB_AFTER + margin)
+
+    service.run_job(job_id="stopped")
+
+    job = repository.get_job("stopped")
+    assert job is not None
+    assert job.status == expected
+
+
+def test_oracle_repository_interrupts_abandoned_job_and_claims_next() -> None:
+    """Oracle でも放置された job を中断として保存し、次の job を取得する（#7363）。"""
+    now = datetime.now(UTC)
+    abandoned = _evaluation_job(
+        "abandoned",
+        status=QualityEvaluationStatus.RUNNING,
+        lease_expires_at=(now - timedelta(days=14)).isoformat(),
+        current_attempt_started_at=(now - timedelta(days=14)).isoformat(),
+    )
+    waiting = _evaluation_job("waiting")
+    factory = _QualityEvaluationOracleConnectionFactory(
+        [
+            [
+                [("abandoned", _LobPayload(abandoned.model_dump_json()))],
+                [(_LobPayload(_saved_result("abandoned").model_dump_json()),)],
+                [("waiting", _LobPayload(waiting.model_dump_json()))],
+            ]
+        ]
+    )
+
+    claimed = OracleQualityEvaluationRepository(connection_factory=factory).claim_job(
+        worker_id="worker", lease_seconds=60
+    )
+
+    assert claimed is not None
+    assert claimed.job_id == "waiting"
+    connection = factory.connections[0]
+    executed = connection.cursors[0].executed
+    assert [sql.split()[0] for sql, _ in executed] == ["SELECT", "UPDATE", "SELECT", "UPDATE"]
+    interrupted_binds = executed[1][1]
+    assert interrupted_binds["job_id"] == "abandoned"
+    assert interrupted_binds["status"] == "failed"
+    saved = QualityEvaluationJobRecord.model_validate_json(interrupted_binds["payload"])
+    assert saved.error_message == STALE_JOB_MESSAGE
+    assert saved.running_attempts == []
+    # 中断の確定と同じ transaction で、件数を保存した結果に合わせる（#7370）。
+    recount = connection.cursors[1].executed
+    assert [sql.split()[0] for sql, _ in recount] == ["SELECT", "UPDATE"]
+    counted = QualityEvaluationJobRecord.model_validate_json(recount[1][1]["payload"])
+    assert (counted.completed_attempts, counted.success_count) == (1, 1)
+    assert connection.commits == 2
+
+
+def _saved_result(job_id: str, *, case_no: int = 1) -> QualityEvaluationResult:
+    return QualityEvaluationResult(
+        result_id=f"{job_id}-{case_no}",
+        job_id=job_id,
+        case_no=case_no,
+        case_id=str(case_no),
+        excel_row=case_no + 1,
+        question="番号を表示",
+        expected_sql="SELECT 1 FROM dual",
+        generated_sql="SELECT 1 FROM dual",
+        engine=Nl2SqlEngine.SELECT_AI,
+        repetition_no=1,
+        created_at=datetime.now(UTC).isoformat(),
+    )
+
+
+@pytest.mark.parametrize("progress_updated", [False, True], ids=["before-progress", "stale-read"])
+def test_cancelled_evaluation_counts_match_saved_results(
+    monkeypatch: pytest.MonkeyPatch, progress_updated: bool
+) -> None:
+    """中止が job を読んだ後に結果が増えても、件数は保存した結果と合う（#7370）。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
+    service, repository, _executed = _stale_job_service(stopped_for=timedelta(0))
+    read = repository.get_job
+    raced = False
+
+    def read_then_finish_attempt(job_id: str) -> QualityEvaluationJobRecord | None:
+        nonlocal raced
+        job = read(job_id)
+        if job is not None and not raced:
+            raced = True
+            assert repository.save_result(_saved_result(job_id, case_no=2))
+            if progress_updated:
+                repository.save_job(
+                    job.model_copy(update={"completed_attempts": 2, "success_count": 2})
+                )
+        return job
+
+    monkeypatch.setattr(repository, "get_job", read_then_finish_attempt)
+    cancelled = service.cancel_job("stopped")
+
+    assert raced
+    detail = service.get_job("stopped")
+    listed = service.list_jobs(limit=10).items[0]
+    for job in (cancelled, detail, listed):
+        assert job.status == QualityEvaluationStatus.CANCELLED
+        assert (job.completed_attempts, job.success_count, job.error_count) == (2, 2, 0)
+    assert sum(item.total_attempts for item in detail.engine_summaries) == 2
+
+
+def test_failed_and_interrupted_evaluation_counts_match_saved_results() -> None:
+    """結果を保存した直後の失敗・中断でも、件数は保存した結果と合う（#7370）。"""
+    _service, repository, _executed = _stale_job_service(stopped_for=timedelta(days=14))
+    assert repository.save_result(_saved_result("stopped", case_no=2))
+    assert repository.claim_job(worker_id="worker", lease_seconds=60) is None
+
+    running = _evaluation_job("running")
+    repository.save_job(running)
+    claimed = repository.claim_job(worker_id="worker", lease_seconds=60)
+    assert claimed is not None
+    failed_attempt = _saved_result("running").model_copy(
+        update={"generated_sql": "", "generation_error": "生成に失敗しました。"}
+    )
+    assert repository.save_result(failed_attempt)
+    assert repository.save_job_if_worker_current(
+        claimed.model_copy(update={"status": QualityEvaluationStatus.FAILED}),
+        worker_id="worker",
+        attempt_no=claimed.attempt_no,
+    )
+
+    interrupted = repository.get_job("stopped")
+    failed = repository.get_job("running")
+    assert interrupted is not None and failed is not None
+    assert (interrupted.completed_attempts, interrupted.success_count) == (2, 2)
+    assert (failed.completed_attempts, failed.success_count, failed.error_count) == (1, 0, 1)
+
+
+def test_oracle_repository_recounts_cancelled_job_in_one_transaction() -> None:
+    """Oracle では、中止の保存と件数の数え直しを 1 つの transaction で行う（#7370）。"""
+    factory = _QualityEvaluationOracleConnectionFactory(
+        [[[(_LobPayload(_saved_result("job-1").model_dump_json()),)]], [], [[(1,)]]]
+    )
+    repository = OracleQualityEvaluationRepository(connection_factory=factory)
+
+    saved = repository.save_job_if_active(
+        _evaluation_job("job-1", status=QualityEvaluationStatus.CANCELLED)
+    )
+    running = repository.save_job_if_active(
+        _evaluation_job("job-1", status=QualityEvaluationStatus.RUNNING)
+    )
+    assert repository.save_result_if_worker_current(
+        _saved_result("job-1"), worker_id="worker", attempt_no=1
+    )
+
+    assert saved is not None and saved.completed_attempts == 1
+    assert factory.connections[0].commits == 1
+    # 実行中の保存（heartbeat・進捗）では結果を読まない。
+    assert running is not None and len(factory.connections[1].cursors) == 1
+    # 結果の保存は job の行を先に lock し、中止の確定と前後しない。
+    lock_sql = factory.connections[2].cursors[0].executed[0][0]
+    assert "FROM NL2SQL_EVALUATION_JOBS" in lock_sql and lock_sql.endswith("FOR UPDATE")
+
+
+def _add_unmeasured_engine(repository: MemoryQualityEvaluationRepository) -> None:
+    """結果がまだ 1 件も無いエンジンを足し、保存した集計を引き継ぎの時点の古い値にする。"""
+    job = repository.get_job("stopped")
+    assert job is not None
+    repository.save_job(
+        job.model_copy(
+            update={
+                "engines": [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
+                "total_attempts": 4,
+                "engine_summaries": [
+                    QualityEvaluationEngineSummary(
+                        engine=engine,
+                        total_attempts=0,
+                        generation_successes=0,
+                        generation_success_rate=0.0,
+                    )
+                    for engine in (Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT)
+                ],
+            }
+        )
+    )
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "interrupted", "failed"])
+def test_unfinished_evaluation_detail_summarizes_completed_attempts(
+    monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """途中で終わった評価の詳細に、完了した試行だけの集計が入る（#7366）。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
+    stopped_for = timedelta(days=14) if ending == "interrupted" else timedelta(seconds=-60)
+    service, repository, _executed = _stale_job_service(stopped_for=stopped_for)
+    _add_unmeasured_engine(repository)
+
+    if ending == "cancelled":
+        # 画面は中止の応答をそのまま詳細として表示する。
+        assert service.cancel_job("stopped") == service.get_job("stopped")
+        assert service.cancel_job("stopped") == service.get_job("stopped")
+    elif ending == "interrupted":
+        service.run_job(job_id="stopped")
+    else:
+        job = repository.get_job("stopped")
+        assert job is not None
+        repository.save_job(
+            job.model_copy(
+                update={"status": QualityEvaluationStatus.FAILED, "error_message": "合成の失敗"}
+            )
+        )
+
+    detail = service.get_job("stopped")
+
+    assert detail.status in {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}
+    assert [
+        (item.engine, item.total_attempts, item.generation_success_rate, item.correct)
+        for item in detail.engine_summaries
+    ] == [(Nl2SqlEngine.SELECT_AI, 1, 1.0, 1)]
+
+
+def test_evaluation_ended_without_results_has_no_summary() -> None:
+    """結果が 0 件で終わった評価は、集計を出さない（#7366）。"""
+    repository = MemoryQualityEvaluationRepository()
+    repository.save_job(_evaluation_job("empty", status=QualityEvaluationStatus.FAILED))
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()), repository=repository
+    )
+
+    assert service.get_job("empty").engine_summaries == []
 
 
 class _HttpFailure(Exception):
