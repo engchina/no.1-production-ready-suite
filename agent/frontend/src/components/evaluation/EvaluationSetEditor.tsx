@@ -27,6 +27,7 @@ import {
   apiErrorMessage,
   ListToolbar,
 } from "@production-ready/ui";
+import { downloadBlob } from "@production-ready/system-settings/agent-chat";
 
 import {
   ClarificationAnswersField,
@@ -212,14 +213,6 @@ function toPayload(draft: SetDraft, fields: AgentOutputField[]): EvaluationSetIn
   };
 }
 
-export function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 /**
  * 評価セットの全画面エディタ（A 型。`?id=new` / `?id=<評価セット ID>`。#776）。

@@ -4,7 +4,7 @@
  * Agent の frontend は Vitest を持たないため、画面を開かずに Playwright の test で関数を確かめる。
  */
 import type { Artifact, RunState, RunStep } from "../src/lib/api";
-import { artifactTable, runToolResultTables } from "../src/lib/run-tables";
+import { artifactTable, runToolResultTables } from "../../../platform/packages/system-settings/src/agent-chat/run-tables";
 
 import { expect, test } from "./fixtures/test";
 

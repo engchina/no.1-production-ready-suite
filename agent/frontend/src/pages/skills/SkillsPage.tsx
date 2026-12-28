@@ -36,6 +36,7 @@ import {
   compareNames,
   dataLoadView,
 } from "@production-ready/ui";
+import { downloadBlob } from "@production-ready/system-settings/agent-chat";
 import { agentApi, type AgentSkill } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { PagedDataTable, QueryState } from "@/components/ListViews";
@@ -54,7 +55,6 @@ import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
 import { JsonPanel } from "@/pages/shared/page-helpers";
 import { skillSourceLabel, skillSourceVariant } from "@/pages/skills/skill-labels";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
-import { downloadBlob } from "@/components/evaluation/EvaluationSetEditor";
 
 interface SkillFormState {
   id: string;

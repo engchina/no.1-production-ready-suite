@@ -9,9 +9,13 @@ export default defineConfig({
   plugins: [react()],
   build: {
     lib: {
-      entry: resolve(import.meta.dirname, "src/index.ts"),
+      // `agent-chat` は 3 製品で使う Agent のチャットの画面（#7352）。使う画面だけが読み込む。
+      entry: {
+        index: resolve(import.meta.dirname, "src/index.ts"),
+        "agent-chat/index": resolve(import.meta.dirname, "src/agent-chat/index.ts"),
+      },
       formats: ["es"],
-      fileName: () => "index.js",
+      fileName: (_format, name) => `${name}.js`,
     },
     rollupOptions: {
       external: [

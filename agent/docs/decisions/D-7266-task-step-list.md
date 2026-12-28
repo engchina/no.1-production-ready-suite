@@ -5,7 +5,7 @@ decided: 2026-12-26
 issue: 7266
 guards:
   - agent/backend/tests/test_task_steps.py
-  - agent/frontend/src/lib/task-steps.test.ts
+  - platform/packages/system-settings/tests/agent-chat/task-steps.test.ts
   - agent/frontend/e2e/chat-task-steps.spec.ts
 ---
 
@@ -43,5 +43,5 @@ guards:
 ## 守るテスト
 
 - `agent/backend/tests/test_task_steps.py`: 上限の検証、状態を受け取らない、宣言した業務 Agent だけに渡る、作業として数えない。
-- `agent/frontend/src/lib/task-steps.test.ts`: 最後に受け付けた一覧を使う。
+- `platform/packages/system-settings/tests/agent-chat/task-steps.test.ts`: 最後に受け付けた一覧を使う。
 - `agent/frontend/e2e/chat-task-steps.spec.ts`: 処理の経過の上に出る、手順の名前だけを出す（完了・停止・失敗でも）、書いていない実行では出さない。

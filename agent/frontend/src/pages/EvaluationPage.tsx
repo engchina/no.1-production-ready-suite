@@ -53,12 +53,21 @@ import {
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
-import { AnswerBody } from "@/components/chat/ResultTables";
+import {
+  agentPaginationLabels,
+  AnswerBody,
+  downloadBlob,
+  formatDateTime,
+  formatNumber,
+  isNullableString,
+  isString,
+  useWorkspaceState,
+} from "@production-ready/system-settings/agent-chat";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listTotal } from "@/components/ListFilters";
-import { agentPaginationLabels, listScrollLabel, PagedDataTable, usePersistedServerPaging } from "@/components/ListViews";
+import { listScrollLabel, PagedDataTable, usePersistedServerPaging } from "@/components/ListViews";
 import { EvaluationCompare } from "@/components/evaluation/EvaluationCompare";
-import { EvaluationSetEditor, downloadBlob } from "@/components/evaluation/EvaluationSetEditor";
+import { EvaluationSetEditor } from "@/components/evaluation/EvaluationSetEditor";
 import {
   EvaluationVersionField,
   evaluatedVersionLabel,
@@ -85,9 +94,7 @@ import {
   type EvaluationTarget,
 } from "@/lib/api";
 import { useEditorRoute } from "@/lib/editor-route";
-import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { isNullableString, isString, useWorkspaceState } from "@/lib/workspace-state";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 

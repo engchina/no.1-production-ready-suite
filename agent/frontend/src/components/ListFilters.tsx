@@ -2,7 +2,11 @@ import { ClearActionButton, EmptyState, SearchField, type ListCountProps } from 
 
 import { listCountLabels } from "@/components/ListViews";
 import { t } from "@/lib/i18n";
-import { isString, useWorkspaceState, type WorkspaceField } from "@/lib/workspace-state";
+import {
+  isString,
+  useWorkspaceState,
+  type WorkspaceField,
+} from "@production-ready/system-settings/agent-chat";
 
 /**
  * 一覧の絞り込みの検索（UX 契約 page-archetypes.md「一覧の絞り込みの検索（#535）」「一覧のツールバー（#600）」。#808）。

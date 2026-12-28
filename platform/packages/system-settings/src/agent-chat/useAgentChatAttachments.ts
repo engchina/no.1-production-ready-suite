@@ -1,0 +1,36 @@
+import { useMemo } from "react";
+import {
+  useChatComposerAttachments,
+  type ChatAttachmentConversation,
+  type ChatComposerAttachmentsApi,
+  type ChatComposerAttachmentTexts,
+} from "@production-ready/ui";
+
+import { ApiError, request } from "./api";
+import { appPath } from "./base-path";
+import { t } from "./messages";
+
+const ATTACHMENTS_API: ChatComposerAttachmentsApi = { request, url: (path) => appPath(path) };
+
+/**
+ * チャットの添付（#2517・#7123）。仕組みは共通の `useChatComposerAttachments`、ここは API の呼び方と文言だけ。
+ * 製品の「運用設定 › チャットの添付」で無効なら `composer` は undefined（入力欄に添付の操作を出さない）。
+ */
+export function useAgentChatAttachments(conversation: ChatAttachmentConversation) {
+  const texts = useMemo<ChatComposerAttachmentTexts>(
+    () => ({
+      add: t("chat.attachments.add"),
+      drop: t("chat.attachments.drop"),
+      list: t("chat.attachments.list"),
+      remove: (name) => t("chat.attachments.remove", { name }),
+      uploading: t("chat.attachments.uploading"),
+      hint: ({ size, count, hours }) => t("chat.attachments.hint", { size, count, hours }),
+      tooLarge: (size) => t("chat.attachments.tooLarge", { size }),
+      tooMany: (count) => t("chat.attachments.tooMany", { count }),
+      unsupported: t("chat.attachments.unsupported"),
+      uploadFailed: (error) => (error instanceof ApiError ? error.message : t("chat.attachments.failed")),
+    }),
+    []
+  );
+  return useChatComposerAttachments(ATTACHMENTS_API, texts, conversation);
+}

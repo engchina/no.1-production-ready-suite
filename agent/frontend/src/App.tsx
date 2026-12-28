@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
 import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
+import { ChatPage, questionTemplatesApi } from "@production-ready/system-settings/agent-chat";
 
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { ForbiddenPage, LoginPage, PasswordChangePage } from "@/components/security/AuthPages";
@@ -12,13 +13,11 @@ import { DatabaseGate } from "@/components/system/DatabaseGate";
 import { useCapabilities, type AgentCapabilities } from "@/lib/permissions";
 import { canOpenRoute, defaultEntryRoute, firstAllowedRoute, routeRequiredPermissions } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { auditLogApi, questionTemplatesApi, recordPageView } from "@/lib/security-api";
+import { auditLogApi, recordPageView } from "@/lib/security-api";
 import { t, type I18nKey } from "@/lib/i18n";
 
 // 画面は route ごとに分けて読む（NL2SQL と同じ。#818）。最初に開いた画面のコードだけを読み、残りは移動したときに読む。
-const ChatPage = lazy(() =>
-  import("@/pages/ChatPage").then((module) => ({ default: module.ChatPage }))
-);
+// チャットは、部品をほかの画面と共有していて分けられないので、初めから読む（#7352）。
 const AccountRoute = lazy(() =>
   import("@/components/security/AccountPage").then((module) => ({ default: module.AccountRoute }))
 );

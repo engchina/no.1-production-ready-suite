@@ -33,7 +33,7 @@ import { PagedDataTable, QueryState } from "@/components/ListViews";
 import { ListSearchField, listCount, matchesSearch, NoMatchState, useListSearch } from "@/components/ListFilters";
 import { t } from "@/lib/i18n";
 import { useValuesChanged } from "@/lib/render-sync";
-import { permissionView, policyDecisionView } from "@/lib/status-labels";
+import { permissionView, policyDecisionView } from "@production-ready/system-settings/agent-chat";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { sameDraft, useSettingsLeaveGuard } from "@/lib/leave-guard";

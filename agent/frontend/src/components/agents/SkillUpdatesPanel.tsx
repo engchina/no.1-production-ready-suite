@@ -16,8 +16,9 @@ import {
   useConfirm,
   apiErrorMessage,
 } from "@production-ready/ui";
+import { agentPaginationLabels } from "@production-ready/system-settings/agent-chat";
 
-import { agentPaginationLabels, usePersistedServerPaging } from "@/components/ListViews";
+import { usePersistedServerPaging } from "@/components/ListViews";
 import { listTotal } from "@/components/ListFilters";
 import { SkillUpdateDiffDisclosure } from "@/components/agents/SkillUpdateDiff";
 import { agentApi, type AgentProfile, type AgentSkill, type SkillUpdatePublishResult } from "@/lib/api";

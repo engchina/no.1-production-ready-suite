@@ -1,4 +1,4 @@
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/agent-chat";
 import { t } from "@/lib/i18n";
 
 // フィードバックの 2 つの見方（利用者の評価・確かめるべき実行。#774 / #1822）で共通の、集計の増減の文言。タイルは共有の MetricTile（#6319）。

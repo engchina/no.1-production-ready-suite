@@ -62,17 +62,19 @@ import {
   type AutomationToolCheck,
   type ScheduleFrequency,
 } from "@/lib/api";
-import { isRunnableAgent } from "@/lib/agent-availability";
+import {
+  formatDateTime,
+  isRunnableAgent,
+  runStatusView,
+} from "@production-ready/system-settings/agent-chat";
 import { useEditorRoute } from "@/lib/editor-route";
 import { focusFirstInvalidField } from "@/lib/field-validation";
-import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
 import { useCapabilities } from "@/lib/permissions";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { isValidTimezone } from "@/lib/timezones";
-import { runStatusView } from "@/lib/status-labels";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 

@@ -15,10 +15,6 @@ export const ja = {
   "nav.settingsDatabase.sidebar": "データベース",
   "nav.section.toggle.collapse": "{section} を折りたたむ",
   "nav.section.toggle.expand": "{section} を展開",
-
-  "pager.prev": "前へ",
-  "pager.next": "次へ",
-  "pager.range": "{start}–{end} / {total} 件",
 } as const;
 
 export type I18nKey = keyof typeof ja;

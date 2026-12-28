@@ -61,7 +61,7 @@ import {
   type McpConnectionSettings,
 } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
-import { agentPaginationLabels, listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
+import { listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
 import {
   ListSearchField,
   listCount,
@@ -72,7 +72,7 @@ import {
 } from "@/components/ListFilters";
 import { useEditorRoute } from "@/lib/editor-route";
 import { focusFirstInvalidField, numberFieldError } from "@/lib/field-validation";
-import { formatNumber } from "@/lib/format";
+import { agentPaginationLabels, formatNumber } from "@production-ready/system-settings/agent-chat";
 import {
   a2aAgentCardOf,
   mcpAuthModesFor,

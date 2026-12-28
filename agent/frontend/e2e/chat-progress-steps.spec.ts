@@ -7,7 +7,7 @@
  */
 import { chatProgressStepsFromEvents, chatProgressTerminalOf, parseChatProgressEvents, type ChatProgressStep } from "@production-ready/ui";
 
-import { AGENT_CHAT_PROGRESS_STEPS, chatSubmitProgressSteps } from "../src/lib/chat-progress";
+import { AGENT_CHAT_PROGRESS_STEPS, chatSubmitProgressSteps } from "../../../platform/packages/system-settings/src/agent-chat/chat-progress";
 
 import { EXECUTE_SPAN, ProgressLog, SYNTHETIC_MODEL } from "./fixtures/chat-progress-events";
 import { expect, test } from "./fixtures/test";

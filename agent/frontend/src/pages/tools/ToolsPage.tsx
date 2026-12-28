@@ -27,7 +27,7 @@ import {
   useListSearch,
 } from "@/components/ListFilters";
 import { t } from "@/lib/i18n";
-import { permissionView } from "@/lib/status-labels";
+import { permissionView } from "@production-ready/system-settings/agent-chat";
 import { JsonPanel } from "@/pages/shared/page-helpers";
 
 export function ToolsPage() {
