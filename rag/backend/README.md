@@ -79,7 +79,7 @@ Backend は常に以下の OCI / Oracle 実装を使います。local / oci の�
 
 `OciEnterpriseAiClient` は Enterprise AI の実 endpoint / model deployment / gateway が返す JSON envelope の揺れを吸収します。図・画像の読み取り（Vision）も同じ規則で text を取り出します。解析サービスの出力の `StructuredExtraction` は `raw_text` と `elements` を持ち、ページ、読み順、見出し、本文、リスト、表、図、header/footer などを同じ JSON で表せます。LLM は `answer`、`text`、`output_text`、`generated_text`、`choices[].message.content`、`inference_response` などから回答 text を取り出します。独自 gateway がさらに深い envelope を返す場合は `PLATFORM_OCI_ENTERPRISE_AI_LLM_RESPONSE_PATH` / `PLATFORM_OCI_ENTERPRISE_AI_VLM_RESPONSE_PATH` に JSON Pointer 形式(`/payload/results/0/text` など)を設定して候補 node を明示できます。いずれも OCI Generative AI chat API には接続しません。
 
-LLM の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` に JSON object template を設定できます。`${prompt}`、`${context}` などの文字列 placeholder と、`"${messages}"`、`"${parameters}"` などの object placeholder を使えます。未設定なら標準 payload を使います。RAG の図・画像の読み取りは常に標準 payload です（`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` は NL2SQL だけが使います）。
+LLM の request shape が標準 payload と異なる場合は、`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` に JSON object template を設定できます。`${prompt}`、`${context}` などの文字列 placeholder と、`"${messages}"`、`"${parameters}"` などの object placeholder を使えます。未設定なら標準 payload を使います。RAG の図・画像の読み取りは常に標準 payload です（`PLATFORM_OCI_ENTERPRISE_AI_VLM_PAYLOAD_TEMPLATE` は、NL2SQL と Agent の接続テストが使います）。
 
 画像は inline data URL として `/responses` の要求に入れて送ります（Files API は使いません。#7338）。接続とモデルは、設定画面の「登録モデル」の「テスト」で確かめます。
 
