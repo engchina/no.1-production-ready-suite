@@ -63,6 +63,7 @@ from app.features.agent.confirmation import (
     response_record,
     validate_answers,
 )
+from app.features.agent.file_scope import RunFileScope, ScopedDocument
 from app.features.agent.runtime import (
     EVALUATION_DRY_RUN_KEY,
     AgentProfile,
@@ -191,6 +192,7 @@ def _run(
     metadata: dict[str, Any] | None = None,
     model_id: str | None = None,
     include_personal_documents: bool = True,
+    file_scope: RunFileScope | None = None,
 ) -> RunState:
     run = runtime_repository.create_builtin_run(
         RunCreateRequest(
@@ -200,6 +202,7 @@ def _run(
             metadata=metadata or {},
             model_id=model_id,
             include_personal_documents=include_personal_documents,
+            file_scope=file_scope,
         ),
         created_by_user_uuid=USER_UUID,
     )
@@ -759,7 +762,14 @@ def test_rag_clarification_becomes_a_card_and_the_answer_is_passed_as_conditions
         [assistant_message("どの画面の操作ですか？（受注入力 / 請求）")],
     )
     first = _run(
-        "受注を取り消す手順は？", model_id="chosen-model", include_personal_documents=False
+        "受注を取り消す手順は？",
+        model_id="chosen-model",
+        include_personal_documents=False,
+        file_scope=RunFileScope(
+            method="only",
+            selected=[ScopedDocument(document_id="A")],
+            search_answer_profile_id="bv-a",
+        ),
     )
     assert first.status == RunStatus.COMPLETED
     [confirmation] = first.confirmations
@@ -781,6 +791,8 @@ def test_rag_clarification_becomes_a_card_and_the_answer_is_passed_as_conditions
     assert next_run.metadata["chat_model_id"] == "chosen-model"
     # 質問で使わないと選んだ個人用の資料は、確認の後も使わない（#7352）。
     assert next_run.metadata["personal_documents_off"] is True
+    # 選んだファイルの中だけを、確認の後も探す（D-7188・#7352）。
+    assert next_run.metadata["file_scope"] == first.metadata["file_scope"]
     response = next_run.metadata[RESPONSE_METADATA_KEY]
     assert (response["source"], response["action"], response["outcome"]) == (
         "rag",

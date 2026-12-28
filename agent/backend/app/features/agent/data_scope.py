@@ -186,6 +186,19 @@ def normalize_data_scopes(value: dict[str, AgentDataScope]) -> dict[str, AgentDa
     }
 
 
+def narrowed_to_profile(
+    scopes: AgentDataScopes, connection: str, profile_id: str
+) -> AgentDataScopes:
+    """範囲を 1 つのプロファイルに狭める（#7352）。範囲の外なら変えない（広げない）。"""
+    current = scopes.get(connection)
+    if current is not None and current.profile_ids and profile_id not in current.profile_ids:
+        return scopes
+    return {
+        **scopes,
+        connection: AgentDataScope(profile_ids=[profile_id], default_profile_id=profile_id),
+    }
+
+
 def _connection_of(function_name: str) -> str | None:
     if MCP_TOOL_SEPARATOR not in function_name:
         return None

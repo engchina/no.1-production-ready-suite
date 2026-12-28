@@ -176,6 +176,7 @@ from app.features.agent.control_plane_store import (
 )
 from app.features.agent.data_scope import (
     DATA_SCOPE_CONNECTIONS,
+    RAG_CONNECTION_ID,
     AgentDataScopes,
     DataScopeCandidate,
     DataScopeCandidatesData,
@@ -251,7 +252,7 @@ from app.features.agent.feedback import (
     FeedbackReport,
     build_feedback_report,
 )
-from app.features.agent.file_scope import ScopedDocument
+from app.features.agent.file_scope import ScopedDocument, selected_files
 from app.features.agent.guardrails import GuardrailBlockedError, checked_input
 from app.features.agent.mcp_url import (
     mask_url_credentials,
@@ -2181,7 +2182,7 @@ async def create_run(
             _raise_others_content_forbidden()
         ensure_chat_model_selectable(get_settings(), run_request.model_id)
         if run_request.file_scope is not None:
-            await _check_file_scope(request, run_request)
+            await _check_file_scope(request, run_request, agent)
         # 添付（#2517）は Run を作る前に確かめ（見えない添付は 404・別の会話の添付は 409）、会話が
         # 決まった後に会話へ結び付ける（新しい会話の ID は Run を作るときに決まる）。
         attachments: list[ChatAttachmentReference] = []
@@ -2263,8 +2264,16 @@ async def create_run(
         ) from exc
 
 
-async def _check_file_scope(request: Request, run_request: RunCreateRequest) -> None:
-    """資料を選んで送り直す質問（#6057）の、選んだ資料の数を RAG の上限で確かめる。
+SELECTED_PROFILE_FORBIDDEN_MESSAGE = (
+    "選んだファイルの検索・回答プロファイルは、この業務 Agent では使えません。"
+    "業務 Agent を選び直すか、選んだファイルを外してください。"
+)
+
+
+async def _check_file_scope(
+    request: Request, run_request: RunCreateRequest, agent: AgentProfile
+) -> None:
+    """資料を選んだ質問（#6057・#7352）の、選んだ資料の数を RAG の上限で確かめる。
 
     上限は RAG の設定 1 つ（Agent は自分の設定を持たない）。資料を選んだ元の回答を読める利用者として
     RAG から読み、読めないまま選んだ資料を検索へ持ち越さない（RAG に届かないので、検索も失敗する）。
@@ -2275,7 +2284,12 @@ async def _check_file_scope(request: Request, run_request: RunCreateRequest) -> 
     scope = run_request.file_scope
     if scope is None or not scope.selected:
         return
-    source = _readable_run(request, scope.source_run_id)
+    if scope.search_answer_profile_id is not None:
+        version = agent if run_request.draft else agent.published() or agent
+        rag_scope = version.data_scopes.get(RAG_CONNECTION_ID)
+        if rag_scope is not None and scope.search_answer_profile_id not in rag_scope.profile_ids:
+            raise HTTPException(status_code=422, detail=SELECTED_PROFILE_FORBIDDEN_MESSAGE)
+    source = _readable_run(request, scope.source_run_id) if scope.source_run_id else None
     viewer = _run_creator_user_uuid(request) or ""
     limit = await run_in_threadpool(selection_limit, source, viewer)
     if limit is None:
@@ -4256,6 +4270,7 @@ async def replay_run(
                 include_personal_documents=not run.metadata.get(
                     PERSONAL_DOCUMENTS_OFF_METADATA_KEY
                 ),
+                file_scope=selected_files(run.metadata),
             ),
             created_by_user_uuid=_run_creator_user_uuid(request),
         )

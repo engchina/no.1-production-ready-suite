@@ -257,7 +257,7 @@ def _is_same_origin_prefix(public_base: str) -> bool:
 
 
 def service_client(
-    run: RunState,
+    run: RunState | None,
     viewer_user_uuid: str,
     purpose: str,
     *,
@@ -280,8 +280,8 @@ def service_client(
         config,
         context=ToolInvocationContext(
             trace_id=trace_id,
-            agent_id=run.agent_id,
-            run_id=run.id,
+            agent_id=run.agent_id if run else None,
+            run_id=run.id if run else None,
             user_uuid=viewer_user_uuid,
         ),
         extra_claims={"purpose": purpose},

@@ -40,12 +40,13 @@ def source_tasks(run: RunState) -> dict[str, RunStep]:
     }
 
 
-def selection_limit(run: RunState, viewer: str) -> int | None:
+def selection_limit(run: RunState | None, viewer: str) -> int | None:
     """資料を選び直す面で一度に選べる資料の数の上限（同期。thread で呼ぶ。#5981）。
 
     上限は RAG の設定 1 つで、Agent は自分の設定を持たない。画面を見ている利用者として RAG の
     内部のツールで読み、そのまま画面へ渡す。読めないとき（RAG の接続が無い・失敗した・値の形が
     違う）は None（画面は予備の値で選ばせ、選んだ資料つきの送り直しは実行を作る API が止める）。
+    `run` は元の回答の実行（「選んだファイル」の質問は None。#7352）。
     """
     from app.features.agent.rag_figures import RunFigureUrlError, service_client
 
@@ -55,13 +56,16 @@ def selection_limit(run: RunState, viewer: str) -> int | None:
     except RunFigureUrlError:
         logger.warning(
             "agent_file_review_limit_unavailable",
-            extra={"run_id": run.id, "error_code": "rag_connection_unavailable"},
+            extra={"run_id": run.id if run else None, "error_code": "rag_connection_unavailable"},
         )
         return None
     except ExternalToolError as exc:
         logger.warning(
             "agent_file_review_limit_unavailable",
-            extra={"run_id": run.id, "error_code": exc.details.get("error_code") or exc.code},
+            extra={
+                "run_id": run.id if run else None,
+                "error_code": exc.details.get("error_code") or exc.code,
+            },
         )
         return None
     value = output.get("selection_limit")
@@ -69,7 +73,7 @@ def selection_limit(run: RunState, viewer: str) -> int | None:
         return value
     logger.warning(
         "agent_file_review_limit_unavailable",
-        extra={"run_id": run.id, "error_code": "invalid_output"},
+        extra={"run_id": run.id if run else None, "error_code": "invalid_output"},
     )
     return None
 
