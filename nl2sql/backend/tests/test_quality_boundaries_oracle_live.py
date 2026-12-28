@@ -130,7 +130,7 @@ def test_job_lease_cancellation_and_result_rollback(
         assert len(winners) == 1
         first = winners[0]
         expired = first.model_copy(
-            update={"lease_expires_at": (now - timedelta(days=1)).isoformat()}
+            update={"lease_expires_at": (now - timedelta(seconds=1)).isoformat()}
         )
         assert repo.save_job_if_worker_current(expired, worker_id=first.worker_id, attempt_no=1)
         current = repo.claim_job(worker_id="c", lease_seconds=120, job_id=job_id)
