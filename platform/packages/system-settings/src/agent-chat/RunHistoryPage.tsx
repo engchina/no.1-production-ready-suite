@@ -40,7 +40,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { request, type Page, type RunState } from "./api";
-import { chatHost, hostPath, productPath } from "./base-path";
+import { chatHost, hostPath, productScreen } from "./base-path";
 import { ChatRunPage } from "./ChatRunPage";
 import { t } from "./messages";
 import { QueryView } from "./QueryView";
@@ -245,7 +245,7 @@ function RunHistoryList({
     id: run.run_id,
     title: run.question || t("run.questionMissing"),
     target: run.target_name || null,
-    href: opensHere(run) ? hostPath(detailPath(run, pathname)) : productPath(run.product, detailPath(run, pathname)),
+    href: opensHere(run) ? hostPath(detailPath(run, pathname)) : productScreen(run.product, detailPath(run, pathname)),
     status: run.status,
     kind: kindLabel(run.kind),
     models: run.models,
@@ -257,7 +257,7 @@ function RunHistoryList({
   const open = (run: RunHistoryRow) => {
     onSelect(run.run_id);
     if (opensHere(run)) navigate(detailPath(run, pathname));
-    else window.location.assign(productPath(run.product, detailPath(run, pathname)));
+    else window.location.assign(productScreen(run.product, detailPath(run, pathname)));
   };
 
   const empty =

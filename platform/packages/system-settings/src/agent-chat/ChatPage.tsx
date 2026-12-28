@@ -101,6 +101,7 @@ import {
   request,
   runFileScope,
   type ThreadData,
+  type ThreadsData,
   type ThreadSummary,
 } from "./api";
 import { isRunnableAgent } from "./agent-availability";
@@ -158,6 +159,8 @@ const STOPPABLE_STATUSES = new Set<RunState["status"]>(["queued", "running", "wa
 /** 利用者の操作（承認・回答前の確認の答え）を待っている Run。次の質問は送らない。 */
 const WAITING_STATUSES = new Set<RunState["status"]>(["waiting_approval", "waiting_confirmation"]);
 const POLL_INTERVAL_MS = 1500;
+/** 会話の一覧の取り直しの間隔（実行履歴の一覧と同じ）。 */
+const THREADS_POLL_INTERVAL_MS = 5000;
 const runIdOf = (run: RunState) => run.id;
 /** 処理の段階の記録が無い Run（同じ参照を渡し、描画ごとに積み直さない）。 */
 // 持ち主以外が送った往復の無い会話（#1928）。
@@ -369,6 +372,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         { draft: Boolean(tryTarget), query, signal }
       ),
     enabled: Boolean(selectedAgentId),
+    // 終わっていない会話が見えている間だけ、状態を取り直す（別の会話へ移った後に終わったものも。#7383）。
+    refetchInterval: (current: { state: { data?: ThreadsData } }) =>
+      current.state.data?.items.some((item) => ACTIVE_STATUSES.has(item.last_status)) ? THREADS_POLL_INTERVAL_MS : false,
     // 次のページ・検索の結果を取得している間は、表示中のページを出したままにする。
     placeholderData: keepPreviousData,
   });

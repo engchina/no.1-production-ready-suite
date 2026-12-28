@@ -59,6 +59,7 @@ uv run uvicorn app.main:app --reload    # http://localhost:8000/api/health
 cd frontend
 npm ci
 BACKEND_URL=http://localhost:8000 npm run dev   # http://localhost:3000（BACKEND_URL 未指定なら /api は 404）
+# チャット（Agent の画面）も使うときは AGENT_BACKEND_URL=http://127.0.0.1:8020 も渡す（#7352）
 
 # 前処理 / CPU parser(サービスごとの uv の venv + systemd の unit。rag/ で実行。#286)
 scripts/rag-services.sh install            # 前処理と既定の parser(docling・structured-records-jsonl・xml-tree-json。xml-tree-json は登録だけで起動しない)。--unstructured で足す

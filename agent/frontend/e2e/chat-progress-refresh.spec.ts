@@ -248,3 +248,20 @@ test("深いリランク要求とSDKの親子を一覧内でたどれ、保存�
   await verify();
   await screenshots("saved");
 });
+
+test("回答が終わると、操作をしなくても会話の一覧の「回答中」が消える（#7383）", async ({ page, mockApi }) => {
+  const { run, progress } = seedRunningRun(mockApi);
+  await page.goto("/chat");
+  await page.getByTestId("chat-history-toggle").click();
+  const badge = page.getByTestId("chat-history").getByText("回答中", { exact: true });
+  await expect(badge).toBeVisible();
+  complete(run, progress);
+  await expect(badge).toHaveCount(0, { timeout: 15_000 });
+  // 終わっていない会話が無くなったら、取り直しを止める。
+  let requests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/threads") requests += 1;
+  });
+  await page.waitForTimeout(6_000);
+  expect(requests).toBe(0);
+});
