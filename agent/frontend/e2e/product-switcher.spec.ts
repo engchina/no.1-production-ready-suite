@@ -40,7 +40,7 @@ for (const viewport of [
 test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出し、その製品へ移る（#7351）", async ({ page, mockApi }) => {
   await page.goto("/settings/appearance");
   const sidebar = await openSidebarNav(page);
-  const links = sidebar.locator("#sidebar-section-nav\\.section\\.use").or(sidebar.getByRole("navigation").getByRole("list").first()).getByRole("link");
+  const links = sidebar.getByRole("navigation").getByRole("list").first().getByRole("link");
   await expect(links).toHaveText([
     "チャット", "RAG 検索", "Wiki 検索", "Graph 検索", "個人用の資料", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "質問テンプレート", "実行履歴",
   ]);
