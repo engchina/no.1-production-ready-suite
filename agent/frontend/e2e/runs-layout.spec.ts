@@ -346,11 +346,11 @@ test("RAG・NL2SQL の実行も同じ一覧に出し、押すとその製品の�
   await expect(page.locator("a[data-run-id]")).toHaveCount(3);
   await expect(page.getByTestId("run-row-history-1")).toContainText("（質問の記録なし）");
   await expect(page.getByTestId("run-row-history-1")).toContainText("SQL 生成");
-  await expect(page.locator('a[data-run-id="trace-1"]')).toHaveAttribute("href", /\/rag\/history\/trace-1$/);
-  await expect(page.locator('a[data-run-id="history-1"]')).toHaveAttribute("href", /\/nl2sql\/history\?id=history-1$/);
-  await page.route(/\/rag\/history\/trace-1$/, (route) => route.fulfill({ contentType: "text/html", body: "<h1>RAG</h1>" }));
+  await expect(page.locator('a[data-run-id="trace-1"]')).toHaveAttribute("href", /:3000\/history\/trace-1$/);
+  await expect(page.locator('a[data-run-id="history-1"]')).toHaveAttribute("href", /:3001\/history\?id=history-1$/);
+  await page.route(/:3000\/history\/trace-1$/, (route) => route.fulfill({ contentType: "text/html", body: "<h1>RAG</h1>" }));
   await page.locator('a[data-run-id="trace-1"]').click();
-  await expect(page).toHaveURL(/\/rag\/history\/trace-1$/);
+  await expect(page).toHaveURL(/:3000\/history\/trace-1$/);
 });
 
 // #875: 分割ペインではなく、一覧 → 全幅の詳細を URL で開く。

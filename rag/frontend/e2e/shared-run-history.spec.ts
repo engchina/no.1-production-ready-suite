@@ -23,7 +23,7 @@ for (const width of [1280, 375]) {
       await page.goto("/history");
       const pagination = page.getByTestId("run-history-pagination");
       await expect(pagination).toContainText("1–100 / 150 件");
-      await expect(page.locator('a[data-run-id="run-003"]')).toHaveAttribute("href", /\/nl2sql\/history\?id=run-003$/);
+      await expect(page.locator('a[data-run-id="run-003"]')).toHaveAttribute("href", /:3001\/history\?id=run-003$/);
       await expect(page.locator('a[data-run-id="run-002"]')).toHaveAttribute("href", "/history/run-002");
       await page.screenshot({ path: testInfo.outputPath(`run-list-${width}-${theme}.png`) });
       await pagination.getByRole("button", { name: "次へ", exact: true }).click();
