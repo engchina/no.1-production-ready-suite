@@ -1,22 +1,14 @@
 ---
 id: D-7343
-status: approved
+status: superseded
 decided: 2026-12-28
 issue: 7343
-guards:
-  - platform/packages/backend_core/tests/test_answer_style.py
-  - platform/packages/system_settings_backend/tests/test_answer_style.py
-  - platform/packages/system-settings/tests/answer-style.test.tsx
-  - platform/packages/system-settings/tests/account-page.test.tsx
-  - rag/packages/rag_engine/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style.py
-  - rag/backend/tests/test_answer_style_oracle.py
-  - rag/backend/tests/test_audit_events.py
-  - rag/backend/tests/test_security_api.py
-  - rag/frontend/e2e/answer-style.spec.ts
+guards: []
 ---
 
 # D-7343 利用者ごとのプロファイルは、RAG のチャットの回答の書き方だけに使い、機能全体は `.env` で決める
+
+> この決定は [D-7349](./D-7349-answer-style-from-shared-chat.md) に置き換えた（下の規則は D-7349 が引き継ぎ、共通のチャットから RAG が呼ばれたときも使うようにした）。
 
 > [D-7304](./D-7304-answer-style-profile.md) を置き換えた。変えたのは、機能全体の設定の場所（画面 → `.env`）と既定（オフ → オン）、オフの間の画面。ほかの規則は D-7304 から全部引き継ぐ。
 

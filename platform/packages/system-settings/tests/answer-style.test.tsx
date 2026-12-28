@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAnswerStyleApi, type AnswerStyleApi, type AnswerStyleData } from "../src";
 import { AnswerStylePanel } from "../src/answer-style/AnswerStylePanel";
 
-// #7304: 本人の回答の書き方（アカウントの画面のタブ。D-7343）。
+// #7304: 本人の回答の書き方（アカウントの画面のタブ。D-7349）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

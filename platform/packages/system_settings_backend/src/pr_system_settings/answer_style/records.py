@@ -1,4 +1,4 @@
-"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。#7304。D-7343）。
+"""利用者ごとの回答の書き方の 1 人分と保存先（`PLATFORM_ANSWER_STYLES`。#7304。D-7349）。
 
 使うのは RAG のチャットだけ。利用者の登録と一緒に作り、どの製品で利用者を消しても一緒に消す。
 """
@@ -384,7 +384,7 @@ class OracleAnswerStyleStore:
 class AnswerStyleProvider:
     """回答の生成に渡すプロファイル。機能・本人のどちらかがオフ・空・読めないときは空の文字列。
 
-    `enabled` は機能を使うか（D-7343）。使う製品（RAG）が自分の設定の値を渡す。
+    `enabled` は機能を使うか（D-7349）。使う製品（RAG）が自分の設定の値を渡す。
     """
 
     def __init__(self, store: AnswerStyleStore, *, enabled: bool = False) -> None:

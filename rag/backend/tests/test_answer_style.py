@@ -1,4 +1,4 @@
-"""利用者に合わせた回答の書き方（#7304。D-7343）を、チャットの最後の回答の生成だけに使う。
+"""利用者に合わせた回答の書き方（#7304。D-7349）を、チャットの最後の回答の生成だけに使う。
 
 質問・資料・プロファイルはすべて合成。LLM・検索・DB は決定論の代役。
 """
@@ -144,7 +144,7 @@ def test_chat_passes_the_style_of_the_asking_user_only_while_it_is_on(
 def test_a_stopped_question_while_the_feature_is_off_is_not_material(
     monkeypatch: pytest.MonkeyPatch, store: InMemoryAnswerStyleStore
 ) -> None:
-    """回答が終わらなくても（停止・時間切れ・再起動）、オフの間の質問は材料に入らない（D-7343）。"""
+    """回答が終わらなくても（停止・時間切れ・再起動）、オフの間の質問は材料に入らない（D-7349）。"""
     oracle = FakeChatOracle()
     _chat_conversation(oracle, "conv-b")
     _stub_stream(monkeypatch, oracle, ["m1"])
