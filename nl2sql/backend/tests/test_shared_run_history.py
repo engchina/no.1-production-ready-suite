@@ -44,6 +44,11 @@ def _run(service: Nl2SqlService, **values: Any) -> None:
     raise AssertionError("実行履歴の行が残っていない")
 
 
+def _keep_pending(service: Nl2SqlService, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ジョブを実行しない。実行だけを空にすると、差し替えが戻った後に worker が本当に実行する。"""
+    monkeypatch.setattr(service, "_dispatch_nl2sql_queue_worker", lambda **_kwargs: False)
+
+
 def test_screen_and_external_mcp_runs_are_written_but_agent_runs_are_not(
     shared: InMemoryRunHistoryStore,
 ) -> None:
@@ -88,7 +93,7 @@ def test_a_failed_execution_is_failed_and_a_deleted_record_leaves_the_list(
 
 def test_turns_of_the_previous_chat_are_not_written(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _worker(_repository())
-    monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)
+    _keep_pending(service, monkeypatch)
     created = service.start_job(_request(), actor_user_uuid="user-1")
     job = service._jobs[created.job_id]
     item = service._unexecuted_job_history_item(job, "cancelled")
@@ -101,7 +106,7 @@ def test_a_cancelled_run_is_written_as_cancelled(
     shared: InMemoryRunHistoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service = _worker(_repository())
-    monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)
+    _keep_pending(service, monkeypatch)
     created = service.start_job(_request(), actor_user_uuid="user-1")
     history = service._unexecuted_job_history_item(
         service._jobs[created.job_id],
