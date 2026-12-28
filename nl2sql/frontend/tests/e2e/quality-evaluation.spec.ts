@@ -421,8 +421,17 @@ async function mockQualityApi(
         lease_expires_at: null,
         finished_at: "2026-07-22T08:06:01Z",
         updated_at: "2026-07-22T08:06:01Z",
-        // 結果のあるエンジンだけの集計を返す（#7366）。
-        engine_summaries: summary.slice(0, 1),
+        // 中止した時点の結果（results の 1 件目だけ）の集計（#7366）。
+        engine_summaries: [
+          {
+            ...summary[0],
+            total_attempts: 1,
+            generation_successes: 1,
+            correct: 1,
+            incorrect: 0,
+            normalized_sql_consistency: 1,
+          },
+        ],
         error_message: "利用者の操作で SQL 生成評価 job を中止しました。",
       };
       if (!cancelledJobIds.includes(jobId)) cancelledJobIds.push(jobId);
@@ -948,6 +957,7 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   const state = await mockQualityApi(page, {
     currentJob: staleJob,
     recentJobs: [staleJob],
+    resultItems: results.slice(0, 1),
   });
   await page.goto("/evaluation?job=job-001");
 
@@ -976,6 +986,10 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   const overview = page.locator("section", { has: page.getByRole("heading", { name: "評価概要" }) }).last();
   await expect(overview.getByRole("heading", { name: "Select AI", exact: true })).toBeVisible();
   await expect(overview.getByText("結果明細はまだありません")).toHaveCount(0);
+  // 評価概要の件数と結果明細の件数が合う。
+  await expect(overview.getByText("正しい 1", { exact: true })).toBeVisible();
+  await expect(overview.getByText("誤り 0", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("quality-evaluation-results-count")).toHaveText("全 1 件");
 });
 
 async function openJobActions(page: Page, jobId: string) {
