@@ -185,7 +185,7 @@ def mounted(
         yield repo, profile
     finally:
         for doc in repo.list_documents("jobs", profile_id=profile, limit=20):
-            for collection in ("job_cancel_requests", "chat_results", "jobs"):
+            for collection in ("job_cancel_requests", "jobs"):
                 repo.delete_document(collection, doc["job_id"])
         for row in repo.list_documents("history", profile_id=profile, limit=20):
             repo.delete_document("history", row["id"])
@@ -262,27 +262,6 @@ def test_natural_completion_wins_against_late_cancel(run: Run) -> None:
     assert response["result"]["results"]["rows"] == [{"ID": 742001}]
     assert response["result"]["history_id"] == run.history(key)["id"]
     assert run.repo.get_document("job_cancel_requests", key) is None
-
-
-def test_cancelled_chat_has_no_one_time_result(run: Run) -> None:
-    key = run.submit(chat=True)
-    with run.active(key):
-        run.cancel(key)
-    run.cancelled(key)
-    assert run.repo.get_document("chat_results", key) is None
-    assert run.client.post(f"{_PATH}/{key}/execution-result").status_code == 404
-
-
-def test_completed_chat_late_cancel_preserves_one_time_result(run: Run) -> None:
-    key = run.submit(chat=True)
-    with run.active(key):
-        assert run.client.post(f"{_PATH}/{key}/execution-result").status_code == 404
-    assert run.cancel(key)["status"] == "done"
-    assert "'ID': 742001" not in str(run.view(key))
-    path = f"{_PATH}/{key}/execution-result"
-    assert run.client.post(path, headers={"actor": "admin"}).status_code == 404
-    assert run.client.post(path).json()["data"]["results"]["rows"] == [{"ID": 742001}]
-    assert run.client.post(path).status_code == 404
 
 
 def test_timeout_is_not_user_cancellation(run: Run) -> None:

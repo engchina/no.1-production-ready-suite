@@ -22,7 +22,7 @@ MAX_STEP_REFERENCES = 10
 MAX_PAGE_NUMBER = 100_000
 # 表計算の行の番号の上限（Excel のシートの行の数）。
 MAX_SHEET_ROW = 1_048_576
-# チャットの確認に並べられる選択肢の数（``GuideConditionClarification`` と同じ）。
+# 確認に並べられる選択肢の数（``GuideConditionClarification`` と同じ）。
 MIN_QUESTION_OPTIONS = 2
 MAX_QUESTION_OPTIONS = 8
 MAX_QUESTIONS = 5

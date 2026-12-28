@@ -415,7 +415,7 @@ import { Search } from "lucide-react";
 ```jsx
 // ボタン: 値（単一は選んだ名前、複数は「A、B 他 3 件」の 1 行の要約。未選択は placeholder・「未選択」）と開閉の印だけ。
 // 開くと上の層（Portal）の popover の最上部の SearchField（虫眼鏡つき）へフォーカスが移る。
-<SearchableSelectField id="sql-chat-profile" label="業務プロファイル" required width="full"
+<SearchableSelectField id="sql-profile" label="業務プロファイル" required width="full"
   placeholder="業務プロファイルを検索して選択…" value={id} options={options} onValueChange={setId} />
 <SearchableMultiSelect id="kb-scope" label="参照するナレッジベース" required width="lg"
   options={options} value={ids} onValueChange={setIds} />

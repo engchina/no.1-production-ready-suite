@@ -6,7 +6,6 @@ issue: 7234
 guards:
   - platform/packages/system_settings_backend/tests/test_chat_model.py
   - platform/packages/ui/tests/chat-model-select.test.tsx
-  - rag/backend/tests/test_chat_api.py
   - agent/backend/tests/test_chat_model.py
   - nl2sql/backend/tests/test_chat_model.py
 ---
@@ -14,6 +13,8 @@ guards:
 # D-7234 利用者は、チャットの質問ごとに回答のモデルを 1 つ選べる
 
 > チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだモデルは MCP の任意の引数で RAG / NL2SQL へも渡し、渡さない呼び出しは変えない。
+>
+> RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）で保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
 
 ## 決定
 

@@ -26,10 +26,6 @@ from pr_backend_core.chat_history import (
     CHAT_HISTORY_MIN_CHARS,
     CHAT_HISTORY_MIN_CHARS_PER_TURN,
 )
-from pr_backend_core.chat_history_window import (
-    CHAT_HISTORY_DAYS_LIMIT,
-    CHAT_HISTORY_DEFAULT_DAYS,
-)
 from pr_backend_core.config import (
     GuardrailSettings,
     PlatformEnvSourcesMixin,
@@ -59,24 +55,9 @@ from pr_system_settings.audit_log.writer import (
 from pr_system_settings.auth.domain import DEFAULT_CSRF_COOKIE_NAME, DEFAULT_SESSION_COOKIE_NAME
 from pr_system_settings.auth.user_import import DEFAULT_USER_IMPORT_COLUMNS, UserImportColumns
 from pr_system_settings.chat_attachments.limits import (
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
-    CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
     CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
-    CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
-    CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
-    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
-    CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
-    CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
-    CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
-    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
-    CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
     CHAT_ATTACHMENT_MAX_BYTES_MAX,
     CHAT_ATTACHMENT_MAX_BYTES_MIN,
-    CHAT_ATTACHMENT_MAX_FILES_MAX,
-    CHAT_ATTACHMENT_MAX_FILES_MIN,
-    CHAT_ATTACHMENT_TTL_HOURS_MAX,
-    CHAT_ATTACHMENT_TTL_HOURS_MIN,
 )
 from pr_system_settings.model import EnterpriseAiConfiguredModel as EnterpriseAiConfiguredModel
 from pr_system_settings.model import EnterpriseAiConnection as EnterpriseAiConnection
@@ -660,7 +641,7 @@ class Settings(
     oci_enterprise_ai_max_retries: int = Field(default=3, ge=0, le=5)
     # 出力の上限は登録モデルごとの `max_output_tokens`(#1719。platform の
     # `enterprise_ai_output_token_budget`)。共通の LLM / VLM の出力の上限は持たない。
-    # チャットで同じ会話の前のターンを LLM に渡す予算（共通の設定。#1818）。
+    # 同じ会話の前のターンを LLM に渡す予算（品質評価の往復。共通の設定。#1818）。
     # 解釈は pr_backend_core.chat_history（新しいターンから詰め、古いターンを落とす）。
     chat_history_max_turns: int = Field(
         default=CHAT_HISTORY_DEFAULT_MAX_TURNS, ge=0, le=CHAT_HISTORY_MAX_TURNS_LIMIT
@@ -675,48 +656,18 @@ class Settings(
         ge=CHAT_HISTORY_MIN_CHARS,
         le=CHAT_HISTORY_MAX_CHARS_LIMIT,
     )
-    # チャットの「会話の履歴」に出す期間（日。共通の設定。#2340）。0 は期間で絞らない。
-    # 解釈は pr_backend_core.chat_history_window（最後の更新が直近 N 日の会話だけを一覧に出す）。
-    chat_history_days: int = Field(
-        default=CHAT_HISTORY_DEFAULT_DAYS, ge=0, le=CHAT_HISTORY_DAYS_LIMIT
-    )
     # 監査ログを残す日数（共通の設定。#7231）。0 は無期限。
     audit_log_retention_days: int = Field(
         default=AUDIT_LOG_DEFAULT_RETENTION_DAYS, ge=0, le=AUDIT_LOG_RETENTION_DAYS_LIMIT
     )
     # CSV からユーザーを取り込むときの列名（共通の設定。#7233）。
     user_import_columns: UserImportColumns = DEFAULT_USER_IMPORT_COLUMNS
-    # 会話の添付（共通の設定。#2517）。解釈は pr_system_settings.chat_attachments.limits。
-    chat_attachment_ttl_hours: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_TTL_HOURS,
-        ge=CHAT_ATTACHMENT_TTL_HOURS_MIN,
-        le=CHAT_ATTACHMENT_TTL_HOURS_MAX,
-    )
+    # MCP のファイルのツール（document_files）が読むファイルの上限（共通の設定。#7123）。
+    # 解釈は pr_system_settings.chat_attachments.limits。
     chat_attachment_max_bytes: int = Field(
         default=CHAT_ATTACHMENT_DEFAULT_MAX_BYTES,
         ge=CHAT_ATTACHMENT_MAX_BYTES_MIN,
         le=CHAT_ATTACHMENT_MAX_BYTES_MAX,
-    )
-    chat_attachment_max_files: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_MAX_FILES,
-        ge=CHAT_ATTACHMENT_MAX_FILES_MIN,
-        le=CHAT_ATTACHMENT_MAX_FILES_MAX,
-    )
-    # 画像の頁・文書の中の画像を 1 回の質問で読む数・同時に読む数・待つ時間（秒。#7123）。
-    chat_attachment_image_max_count: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_MAX_COUNT,
-        ge=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_MAX_COUNT_MAX,
-    )
-    chat_attachment_image_parallel: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_PARALLEL,
-        ge=CHAT_ATTACHMENT_IMAGE_PARALLEL_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_PARALLEL_MAX,
-    )
-    chat_attachment_image_timeout_seconds: int = Field(
-        default=CHAT_ATTACHMENT_DEFAULT_IMAGE_TIMEOUT_SECONDS,
-        ge=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MIN,
-        le=CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS_MAX,
     )
     # 図に出す数（共通の設定。#7176）。上限で打ち切らず、続きは 1 回ずつ足す。
     graph_display_initial_nodes: int = Field(
@@ -1345,7 +1296,7 @@ class Settings(
     rag_graph_search_enabled: bool = Field(
         default=False, description="KB の Graph でも原文を探し、明示参照を二段まで辿る。"
     )
-    # チャットは公開済み Wiki の索引順位と同じ文書の依存から、現在の原文を取得する（#5733）。
+    # rag_chat は公開済み Wiki の索引順位と同じ文書の依存から、現在の原文を取得する（#5733）。
     rag_wiki_search_enabled: bool = Field(
         default=False,
         description=(
@@ -1572,7 +1523,7 @@ class Settings(
     rag_history_rewrite_enabled: bool = Field(
         default=True,
         description=(
-            "チャットで回答するとき、毎回の発話で LLM を 1 回呼び、会話履歴から最新の質問を"
+            "前の往復がある質問(品質評価の往復)で、毎回 LLM を 1 回呼び、前の往復から最新の質問を"
             "単独の質問へ書き換え、検索の要らない発話(挨拶・雑談)かを分ける(#4787)。"
             "1 回目(履歴なし)の発話でも呼ぶ。挨拶・雑談は検索を飛ばして根拠なしの短い応答にする。"
         ),
@@ -1581,7 +1532,7 @@ class Settings(
         default=SEARCH_TOP_K_DEFAULT,
         ge=SEARCH_TOP_K_DEFAULT_MIN,
         le=SEARCH_TOP_K_MAX,
-        description="検索・チャット・MCP で top_k を省略したときの基準件数。",
+        description="検索・MCP で top_k を省略したときの基準件数。",
     )
     rag_runtime_terms_search_enabled: bool = Field(
         default=False, description="登録した用語・同義語による検索文の追加。全体設定だけで決める。"
@@ -1593,9 +1544,9 @@ class Settings(
     rag_answer_style_enabled: bool = Field(
         default=True,
         description=(
-            "利用者に合わせた回答の書き方を使うか(D-7349)。使うのは、アカウントの画面で本人がオンにした"
-            "ときだけ(本人の既定はオフ)。false の間はアカウントの画面にタブを出さず、"
-            "保存した内容も使わない。"
+            "利用者に合わせた回答の書き方を使うか(D-7354)。使うのは MCP の rag_chat だけで、"
+            "アカウントの画面で本人がオンにしたときだけ(本人の既定はオフ)。false の間は"
+            "アカウントの画面にタブを出さず、保存した内容も使わない。"
         ),
     )
     rag_neighbor_child_count: int = Field(
@@ -1697,7 +1648,7 @@ class Settings(
     rag_llm_stall_detection_enabled: bool = Field(
         default=True,
         description=(
-            "(#1926)回答(検索の回答・チャット)の LLM の呼び出しを streaming で受け、"
+            "(#1926)回答の LLM の呼び出しを streaming で受け、"
             "応答の event が来なくなった呼び出しを打ち切って送り直す(#4736。"
             "止まった判定は無音だけで、出力の速さでは打ち切らない。"
             "送り直しはやり直しの共通の枠で数える)。"
@@ -1731,7 +1682,7 @@ class Settings(
         ge=0,
         le=3650,
         description=(
-            "回答の記録・実行履歴・利用者が削除した会話の保持日数。"
+            "回答の記録・実行履歴の保持日数。"
             "既定の 0 は無期限で、自動では削除しない(#3235)。"
             "正の値にすると、回答保存時と設定変更時に期限切れを削除する。"
         ),
@@ -1861,7 +1812,7 @@ class Settings(
         ge=RAG_ANSWER_TIMEOUT_MIN_SECONDS,
         le=RAG_ANSWER_TIMEOUT_MAX_SECONDS,
         description=(
-            "LLM を呼ぶ回答生成（チャット・RAG 検索の回答。ストリーム・非ストリーム・MCP。"
+            "LLM を呼ぶ回答生成（RAG 検索の回答。ストリーム・非ストリーム・MCP。"
             "品質評価の 1 ケース）の通しの上限（秒。#375 / #383）。検索の計画・追加の検索の再分解・"
             "参照の補充・分割読取・回答の生成で LLM を複数回呼ぶ。既定 1200 秒、150〜1200 秒"
             "（画面では 150 / 300 / 600 / 1200 秒から選ぶ。#5280）。LLM 1 回の timeout"
@@ -1877,7 +1828,7 @@ class Settings(
         ge=1.0,
         le=RAG_ANSWER_TIMEOUT_MAX_SECONDS,
         description=(
-            "回答の経路（チャット・RAG 検索・MCP・品質評価の 1 ケースの検索と回答）の DB の"
+            "回答の経路（RAG 検索・MCP・品質評価の 1 ケースの検索と回答）の DB の"
             "呼出し 1 回の上限（秒。#5381。既定 60、1〜1200）。超えると python-oracledb の"
             " call_timeout で DB の側の SQL も止める（DPY-4024）。任意の段（実体の拡張など）は"
             "その段を飛ばして回答を続け、degraded_steps に残す。取込・索引の保守など回答の外の"
@@ -2356,27 +2307,12 @@ class Settings(
         description="CHUNK 完了後に CHUNKED で止めず、INDEX job を自動投入する。",
     )
 
-    # --- チャット（会話 / マルチモデル比較）---
+    # --- MCP の rag_chat ---
     rag_chat_enabled: bool = Field(
         default=True,
         description=(
-            "チャット(会話)機能の有効化。True で会話 API を提供し UI に項目を出す。"
-            "False のとき会話 API は 404 を返す(運用キルスイッチ)。"
-        ),
-    )
-    rag_chat_max_compare_models: int = Field(
-        default=3,
-        ge=1,
-        le=5,
-        description="マルチモデル比較で同時に回答生成する OCI モデルの最大数。",
-    )
-    rag_chat_max_active_answers_per_user: int = Field(
-        default=3,
-        ge=1,
-        le=20,
-        description=(
-            "同じ利用者が同時に作成できるチャットの回答の数（backend のプロセスごと。#1175）。"
-            "回答の作成は SSE の接続が切れても続くので、送信を重ねて LLM を使い過ぎないよう抑える。"
+            "MCP のツール rag_chat（登録済み Q&A・業務ガイド・根拠の拡張ありの回答）の有効化。"
+            "false のとき rag_chat は使えない理由を返す(運用キルスイッチ)。"
         ),
     )
 

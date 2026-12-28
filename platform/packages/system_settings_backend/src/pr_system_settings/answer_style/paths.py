@@ -9,7 +9,6 @@ ANSWER_STYLE_ACCOUNT_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         ("PUT", "/account/answer-style"),
         ("DELETE", "/account/answer-style"),
         ("PUT", "/account/answer-style/enabled"),
-        ("POST", "/account/answer-style/auto"),
     }
 )
 ANSWER_STYLE_ACCOUNT_PATHS: frozenset[str] = frozenset(

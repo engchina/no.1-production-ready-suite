@@ -88,27 +88,17 @@ def test_root_and_list_capture_withhold_all_raw_fields() -> None:
 
 
 @pytest.mark.asyncio
-async def test_attachment_policy_unchanged_without_document_acl_query() -> None:
-    value = {"capture": capture("attachment:synthetic-a")}
-    oracle = ReadableDocuments(set())
-    citations = [citation("attachment:synthetic-a")]
-    assert await withhold_saved_answer(oracle, citations, value) == (citations, 0, value)
-    assert oracle.calls == []
-    assert referenced_document_ids(value) == set()
-
-
-@pytest.mark.asyncio
 async def test_single_acl_query_unions_capture_citations_and_other_diagnostics() -> None:
     oracle = ReadableDocuments({"doc-a", "doc-c"})
     value = {
-        "capture": capture("doc-b", "doc-a", "attachment:synthetic-a"),
+        "capture": capture("doc-b", "doc-a"),
         "other": {"document_id": "doc-c", "status": "not_run"},
     }
     original = deepcopy(value)
-    citations = [citation("doc-a"), citation("doc-b"), citation("attachment:synthetic-a")]
+    citations = [citation("doc-a"), citation("doc-b")]
     kept, count, result = await withhold_saved_answer(oracle, citations, value)
     assert oracle.calls == [["doc-a", "doc-b", "doc-c"]]
-    assert [item.document_id for item in kept] == ["doc-a", "attachment:synthetic-a"]
+    assert [item.document_id for item in kept] == ["doc-a"]
     assert count == 1
     assert result == {"other": value["other"]}
     assert value == original

@@ -226,7 +226,7 @@ export declare const DEFAULT_TAB_INVALID_LABEL: string;
 
 ## SideSheet — **新規**（#664）
 
-画面の中の補助的な一覧・詳細（RAG のチャットの会話の履歴など）を、狭い画面で本文の上に重ねて出すモーダルの side sheet です。振る舞いの表は README §4「`SideSheet`」。広い画面では製品が同じ中身を本文の横にインラインで置き、狭い画面だけ `SideSheet` で開きます（どちらか一方だけを描く）。
+画面の中の補助的な一覧・詳細（チャットの会話の履歴など）を、狭い画面で本文の上に重ねて出すモーダルの side sheet です。振る舞いの表は README §4「`SideSheet`」。広い画面では製品が同じ中身を本文の横にインラインで置き、狭い画面だけ `SideSheet` で開きます（どちらか一方だけを描く）。
 
 ```tsx
 import { Button, SideSheet } from "@production-ready/ui";
@@ -307,7 +307,7 @@ export interface SideSheetProps {
   footer?: React.ReactNode;
 ```
 
-- 単体テストは `packages/ui/tests/side-sheet.test.tsx`・`list-picker-sheet.test.tsx`、実ブラウザは RAG の `e2e/chat.spec.ts`（375px の開閉・Esc・外側・フォーカスの戻り）と `e2e/knowledge-bases.spec.ts`（「文書を追加」のシート）。
+- 単体テストは `packages/ui/tests/side-sheet.test.tsx`・`list-picker-sheet.test.tsx`、実ブラウザは Agent の `e2e/chat.spec.ts`（375px の開閉・Esc・外側・フォーカスの戻り）と RAG の `e2e/knowledge-bases.spec.ts`（「文書を追加」のシート）。
 
 ---
 

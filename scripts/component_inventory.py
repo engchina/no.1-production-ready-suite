@@ -116,16 +116,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_create_run_value_error_is_japanese_and_keeps_reason_in_details",
         }
     ),
-    "agent/backend/tests/test_run_list_paging.py": frozenset(
-        {
-            "test_approval_list_and_detail",
-            "test_run_list_filters_by_kind_period_and_waiting",
-            "test_run_list_filters_by_status_and_search",
-            "test_run_list_hides_evaluation_runs_with_not_evaluation",
-            "test_run_list_is_paged_summaries",
-            "test_run_summary_has_duration_and_tokens",
-        }
-    ),
+    "agent/backend/tests/test_approval_list.py": frozenset({"test_approval_list_and_detail"}),
     "agent/backend/tests/test_skill_editor_api.py": frozenset(
         {
             "test_skill_api_errors_are_japanese",
@@ -149,11 +140,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_blocked_nl2sql_db_admin_route_does_not_block_security_api",
             "test_blocked_schema_objects_route_does_not_block_security_api",
             "test_blocked_settings_namespace_route_does_not_block_security_api",
-        }
-    ),
-    "nl2sql/backend/tests/test_chat_attachments.py": frozenset(
-        {
-            "test_job_api_does_not_show_validation_error_as_bad_request",
         }
     ),
     "nl2sql/backend/tests/test_database_persistence.py": frozenset(
@@ -722,24 +708,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_example_ping",
             "test_health",
             "test_ready",
-        }
-    ),
-    "rag/backend/tests/test_chat_answer_runs.py": frozenset(
-        {
-            "test_active_answers_per_user_are_limited",
-            "test_cancel_before_start_cancels_when_the_answer_starts",
-            "test_cancel_from_another_process_closes_streaming_answer",
-            "test_cancel_stops_answer_and_marks_it_cancelled",
-            "test_disconnect_does_not_stop_answer_and_saves_it",
-            "test_duplicate_client_message_id_is_rejected",
-            "test_heartbeat_during_committed_answer_delivers_saved_result",
-            "test_heartbeat_stops_the_task_when_cancelled_elsewhere",
-            "test_interrupted_streaming_answers_become_errors_on_get",
-            "test_resume_stream_continues_after_last_event_id",
-            "test_resume_stream_is_404_when_not_running_here",
-            "test_saved_legacy_progress_is_shown_as_legacy",
-            "test_shutdown_marks_running_answers_interrupted",
-            "test_start_event_carries_the_streaming_message_ids",
         }
     ),
     "rag/backend/tests/test_evaluation_case_results.py": frozenset(

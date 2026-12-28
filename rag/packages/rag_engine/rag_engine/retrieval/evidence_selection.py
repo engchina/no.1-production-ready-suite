@@ -13,7 +13,6 @@ from rag_parser_core.language import current_pack
 from rag_parser_core.non_source_text import NON_SOURCE_RANGES_KEY, TextRanges, join_ranges, load_ranges, slice_ranges
 
 from rag_engine.parsing.structural_text import structural_only
-from rag_engine.retrieval.attachment_evidence import is_attachment_evidence
 from rag_engine.retrieval.character_forms import find_width_folded
 from rag_engine.retrieval.evidence_cues import evidence_cues
 from rag_engine.retrieval.table_header_lines import TABLE_HEADER_LINES_KEY, header_lines, header_lines_in
@@ -626,8 +625,6 @@ def evidence_spans(
                     "page": getattr(record, "page", 0),
                     # 新しい版に置き換えた文書（旧版）の根拠（backend の document_superseded。#1492）。
                     "superseded": (getattr(record, "metadata", {}) or {}).get("document_superseded") is True,
-                    # 会話の添付から選んだ根拠（利用者が明示した入力。#3228）。要求の根拠計画の照合に掛けない。
-                    "conversation_attachment": is_attachment_evidence(record),
                     # 条で構成された文書の条の根拠（#3526）。回答はこの根拠を出典にして説明する。
                     ARTICLE_UNIT_KEY: (getattr(record, "metadata", {}) or {}).get(ARTICLE_UNIT_KEY) is True,
                     # 頁の無い根拠（Excel の行の記録）の場所。出典の行・根拠の見出しは頁の代わりにこれを出す（#1224）。

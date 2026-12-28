@@ -113,7 +113,7 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 
 | API | 必要な権限（いずれか） | router の追加の判定 |
 |---|---|---|
-| `GET /runs` | `menu.history` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run と自分の会話の Run だけ（§4.1）。要約のページ（#1897） |
+| `GET /run-history`（3 製品で共通の一覧。#7353） | `menu.history` | system_admin 以外は、自分が実行した Run と、自分の会話の Run だけ（§4.1）。業務 Agent の対象範囲は一覧では絞らず、詳細で判定する |
 | `GET /approvals`・`GET /approvals/{id}`（#1897） | `menu.history` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run の承認だけ（§4.1。範囲外・ほかの利用者・無い承認の詳細は 404） |
 | `POST /agents/draft-suggestion`（#2519。業務の説明から下書きを提案。保存しない） | `agent.admin` / `agent.agents.build` | 候補は有効なスキルと、編集者が使えるプロファイル（データの範囲の候補と同じく編集者のサービストークンで取得）。候補に無い ID・形の正しくない出力の項目はコードで外す |
 | `POST /agents`・`PATCH`・`DELETE /agents/{id}`・`POST /agents/{id}/publish`・`POST /agents/{id}/versions/{version}/restore`（#770・#2523） | `agent.admin` / `agent.agents.build` | `agent.agents.build` だけの利用者は自分の個人の業務 Agent だけ（ほかは 403、見えない Agent は 404）。作った Agent の持ち主は作った人（Agent 管理が作れば組織の業務 Agent）。下書きで実行（`POST /runs` の `draft=true`）と下書きの評価、下書きの会話の一覧（`GET /threads?draft=true`。編集画面の「試す」。#2515）も Agent 管理と持ち主だけ。会話は始めた Run の種類（下書き / 公開中の版）に固定し、種類をまたぐ続きは 409 |
@@ -162,12 +162,12 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 
 - Run の持ち主は Run を実行した利用者（actor。`RunState.created_by_user_uuid`）。自動実行の Run は実行する利用者（`run_as_user_uuid`）、品質評価の Run は評価を始めた利用者。持ち主の無い古い Run は system_admin だけが見られる。
 - 会話の持ち主は会話を始めた利用者（`RunState.thread_owner_user_uuid`。記録の無い既存の Run は会話の最初の Run の `created_by_user_uuid`）。#3244 より前に system_admin が続けた往復があっても、会話の持ち主は変わらない。
-- 「AI 活用」の API（実行履歴の `GET /runs`、Run の詳細・監査・成果物・図の URL・イベント・処理の段階、取消・再開・再実行・回答前の確認への回答・評価、チャットの会話）は、自分が実行した Run・自分の会話の Run か system_admin だけ（system_admin が他の利用者のデータにできる操作は下の「system_admin の操作」）。ほかの利用者の Run は 404 で、存在を漏らさない。対象範囲（業務 Agent）の判定はその上に重ねてかかる（自分の Run でも範囲外は 403）。
+- 「AI 活用」の API（実行履歴の `GET /run-history`、Run の詳細・監査・成果物・図の URL・イベント・処理の段階、取消・再開・再実行・回答前の確認への回答・評価、チャットの会話）は、自分が実行した Run・自分の会話の Run か system_admin だけ（system_admin が他の利用者のデータにできる操作は下の「system_admin の操作」）。ほかの利用者の Run は 404 で、存在を漏らさない。対象範囲（業務 Agent）の判定はその上に重ねてかかる（自分の Run でも範囲外は 403）。
 - `agent.admin`（Agent 管理）・`agent.audit.view`・`agent.approvals.decide` は、「AI 活用」の画面で全員を見る理由にしない。
-- **実行履歴（#1954。3 製品で同じ規則）**: 行は実行した人と会話の持ち主の両方に出る（system_admin は全件）。一般の利用者には、自分が実行した Run と、自分の会話で他の人（system_admin）が実行した Run だけ（判定は `can_access_run` と同じ範囲。Agent は in-memory の store を router の `_run_visible_to` で絞る）。
-  - API（`GET /runs` の行・`GET /runs/{id}`・会話の Run）: `executed_by_me`・`executor_display_name`（実行した人の表示名。見る人を問わず返す。引けなければ空）・`can_decide`（待ちの操作をできるか）。詳細と会話の Run は `owned_by_me`・`conversation_owner_display_name`（会話の無い Run は null）も返す（`RunViewer` / `RunView`。保存はしない）。
-  - 絞り込み `GET /runs?executor=all|mine|others`（既定 `all`。`run_executor_matches`。`total` も同じ条件、`unfiltered_total` は見られる全件）。
-  - 画面: 「実行者」の列（全員。system_admin の旧「利用者」の列を置き換えた。system_admin には `RunsData.creator_display_names` も返す）、実行した人が自分でない行の目標の下に「〈名前〉 が実行」、ツールバーに「実行者で絞り込み」（すべて / 自分が実行 / 他の人が実行。作業状態 `listFilter.runsExecutor`）、詳細に「実行者」「会話の持ち主」。
+- **実行履歴（#1954。3 製品で同じ規則）**: 行は実行した人と会話の持ち主の両方に出る（system_admin は全件）。一般の利用者には、自分が実行した Run と、自分の会話で他の人（system_admin）が実行した Run だけ（判定は `can_access_run` と同じ範囲。一覧は 3 製品で共有する表を platform の `run_history` が絞り、詳細は router の `_run_visible_to` で判定する。#7353）。
+  - API（`GET /runs/{id}`・会話の Run）: `executed_by_me`・`executor_display_name`（実行した人の表示名。見る人を問わず返す。引けなければ空）・`can_decide`（待ちの操作をできるか）。`owned_by_me`・`conversation_owner_display_name`（会話の無い Run は null）も返す（`RunViewer` / `RunView`。保存はしない）。
+  - 絞り込み `GET /run-history?executor=all|mine|others`（既定 `all`。`total` も同じ条件、`unfiltered_total` は見られる全件）。
+  - 画面: 「実行者」の列、実行した人が自分でない行の目標の下に「〈名前〉 が実行」、ツールバーに「実行者で絞り込み」（すべて / 自分が実行 / 他の人が実行。作業状態 `listFilter.runsExecutor`）、詳細に「実行者」「会話の持ち主」。
   - 利用量・API キーの上限・監査は実行した人（`created_by_user_uuid`）に数える。
 - **承認（ユーザーの指示による設計の変更）**: 承認の権限（`agent.approvals.decide`）を持つ利用者は、自分が実行した Run の承認だけを見て判断する。以前は、業務 Agent の範囲のほかの利用者の Run も判断できた。ほかの利用者の Run の承認は system_admin だけが判断する。承認したツールは Run の利用者の権限（サービストークンの `sub`）で実行するため、自分の会話でも system_admin が実行した Run の承認は判断しない（一覧・詳細・決定は 404。画面は判断のボタンを出さない）。#3244 より前に system_admin が他の利用者の会話で始めた Run の承認は、system_admin の承認の一覧に出る（#1954）。
 - **持ち主の側の待ち（#1954。#3244 より前のデータ）**: 再開・Agent 自身の確認への回答も承認と同じく実行した人と system_admin だけ（`can_decide=false`）。持ち主のチャット・実行の詳細は、system_admin が実行して承認・確認の待ちで止まった Run に「システム管理者（〈名前〉）の承認・回答を待っています」（info の Banner）を出し、操作のボタンは出さない（実行履歴の行メニューも承認・却下・再開を出さない）。チャットの「自分で質問し直す」は、その Run を止め（取消は持ち主もできる）、同じ質問を同じ会話で送る。新しい Run は持ち主の権限（`created_by_user_uuid`・業務 Agent の範囲・サービストークンの `sub`）で動く。持ち主の「再実行」（`POST /runs/{id}/replay`）も操作した持ち主の権限で、新しい会話の Run を作る。

@@ -1,6 +1,6 @@
 import { useWorkspaceState, useWorkspaceRevalidation } from "@/components/WorkspaceState";
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { Play, X } from "lucide-react";
 import { takeHandedSql } from "@production-ready/system-settings";
 
@@ -27,7 +27,6 @@ import { APP_ROUTES } from "@/lib/routes";
 import { SqlFileInput } from "../components/DbAdminShared";
 import { QueryResultCard } from "../components/QueryResultTable";
 import { DEFAULT_SQL_ROW_LIMIT, RowLimitField, parseSqlRowLimit } from "../components/SqlRowLimitControls";
-import { directSqlPrefill } from "../chatSqlExecution";
 import { sqlExecutePayload } from "../previewState";
 import type { QueryResults } from "../types";
 import { emptySelection, toAllowedObjects } from "../workbenchState";
@@ -80,14 +79,6 @@ function ExecutableDirectSqlPage() {
   const [error, setError] = useState("");
   const [sqlError, setSqlError] = useState("");
   const location = useLocation();
-  const navigate = useNavigate();
-  const prefillSql = directSqlPrefill(location.state);
-  // 渡された SQL は入力欄に入れて実行は利用者に任せ、履歴の state から外す（戻る・再読込で入れ直さない）。
-  useEffect(() => {
-    if (!prefillSql) return;
-    setSqlText(prefillSql);
-    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-  }, [prefillSql, location.pathname, location.search, navigate, setSqlText]);
   // チャット（3 製品共通）から渡された SQL（#7352）。この画面は常時マウントなので、開くたびに受け取る。
   useEffect(() => {
     if (location.pathname !== APP_ROUTES.directSql) return;

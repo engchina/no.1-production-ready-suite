@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 
-from pr_system_settings.audit_log.events import COMMON_AUDIT_EVENTS
 from pr_system_settings.auth.domain import Principal, RoleRecord, UserRecord
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
@@ -379,12 +378,6 @@ def test_audit_target_has_ids_only(api: _Api) -> None:
     assert (api.audit.target_id, api.audit.target_name) == ("c1", "")
     api.call("owner", "DELETE", "/chat-shares/c1/users/viewer")
     assert (api.audit.target_id, api.audit.target_name) == ("c1", "viewer")
-    names = {
-        route[1]: event.operation
-        for route, event in COMMON_AUDIT_EVENTS.items()
-        if event is not None and route[1].startswith("/chat-shares")
-    }
-    assert len(names) == 3
 
 
 def test_ddl_is_registered_and_only_adds_objects() -> None:

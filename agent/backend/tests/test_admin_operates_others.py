@@ -235,9 +235,6 @@ def test_existing_turns_of_the_system_admin_keep_the_sender_name(people: People)
     assert own["sender_display_names"] == {by_admin.id: "管理 花子"}
     detail = client.get(f"/api/threads/{thread_id}", headers=admin).json()["data"]
     assert (detail["owned"], detail["sender_display_names"]) == (False, {by_admin.id: "管理 花子"})
-    # 持ち主の実行履歴にも、自分の会話の system_admin の Run が出る。
-    history = client.get("/api/runs?limit=100", headers=alice).json()["data"]["items"]
-    assert by_admin.id in {item["id"] for item in history}
     # 持ち主は、自分の会話の system_admin の往復も評価できる（自分の会話の内容）。system_admin は
     # 自分が実行した往復でも、他の利用者の会話の中なら評価できない。
     assert (
@@ -510,65 +507,22 @@ def test_owner_sees_who_the_waiting_run_of_the_system_admin_waits_for(people: Pe
     assert replayed.json()["data"]["created_by_user_uuid"] == people.alice
 
 
-def test_run_history_shows_runs_to_the_executor_and_the_conversation_owner(
-    people: People,
+def test_run_detail_shows_the_executor_and_the_conversation_owner(
+    people: People, monkeypatch: MonkeyPatch
 ) -> None:
-    """実行履歴（#1954）: 行は実行した人と会話の持ち主に出て、実行者で絞れる（件数も同じ条件）。"""
-    alice, bob, admin = (
-        login(people.alice_login),
-        login(people.bob_login),
-        login(people.admin_login),
-    )
+    """実行の詳細は、実行した人と会話の持ち主を返す。別の一般の利用者には 404（#1954）。"""
+    alice, bob = login(people.alice_login), login(people.bob_login)
     own = _ask(alice, people.agent_id, "自分の質問").json()["data"]
     # #3244 より前に system_admin が持ち主の会話で続けた Run（既存のデータ）。
-    in_alice = _legacy_admin_turn(people, own["thread_id"], "管理者の続き").model_dump(mode="json")
-    admin_own = _ask(admin, people.agent_id, "管理者の自分の会話").json()["data"]
-
-    def history(headers: dict[str, str], executor: str | None = None) -> dict[str, Any]:
-        url = "/api/runs?limit=100" + (f"&executor={executor}" if executor else "")
-        response = client.get(url, headers=headers)
-        assert response.status_code == 200, response.text
-        data: dict[str, Any] = response.json()["data"]
-        return data
-
-    ours = {own["id"], in_alice["id"], admin_own["id"]}
-    seen = {item["id"]: item for item in history(alice)["items"]}
-    assert set(seen) & ours == {own["id"], in_alice["id"]}
-    assert (seen[own["id"]]["executed_by_me"], seen[own["id"]]["executor_display_name"]) == (
-        True,
-        "アリス",
-    )
-    assert (
-        seen[in_alice["id"]]["executed_by_me"],
-        seen[in_alice["id"]]["executor_display_name"],
-    ) == (False, "管理 花子")
-    mine = history(alice, "mine")
-    assert ({item["id"] for item in mine["items"]}, mine["total"]) == ({own["id"]}, 1)
-    others = history(alice, "others")
-    assert ({item["id"] for item in others["items"]}, others["total"]) == ({in_alice["id"]}, 1)
-    assert others["unfiltered_total"] == 2
-    # 他の人が実行した Run を見られる利用者だけに「実行者」の列と絞り込みを出す（#1955）。
-    assert history(alice)["has_other_executors"] is True
-    # 詳細: 実行者と会話の持ち主。
-    detail = client.get(f"/api/runs/{in_alice['id']}", headers=alice).json()["data"]
+    in_alice = _legacy_admin_turn(people, own["thread_id"], "管理者の続き")
+    detail = client.get(f"/api/runs/{in_alice.id}", headers=alice).json()["data"]
     assert (
         detail["executor_display_name"],
         detail["conversation_owner_display_name"],
         detail["owned_by_me"],
         detail["executed_by_me"],
     ) == ("管理 花子", "アリス", True, False)
-
-    # system_admin: 全員の Run。自分が実行 / 他の人が実行で絞れる。
-    admin_mine = {item["id"] for item in history(admin, "mine")["items"]}
-    assert admin_mine & ours == {in_alice["id"], admin_own["id"]}
-    admin_others = {item["id"] for item in history(admin, "others")["items"]}
-    assert admin_others & ours == {own["id"]}
-
-    # 別の一般の利用者には、どれも出ない・詳細は 404。
-    assert {item["id"] for item in history(bob)["items"]} & ours == set()
-    assert history(admin)["has_other_executors"] is True
-    assert client.get(f"/api/runs/{in_alice['id']}", headers=bob).status_code == 404
-    assert client.get("/api/runs?executor=everyone", headers=alice).status_code == 422
+    assert client.get(f"/api/runs/{in_alice.id}", headers=bob).status_code == 404
 
 
 # ---- 外部の MCP（API キー）-------------------------------------------------------------------

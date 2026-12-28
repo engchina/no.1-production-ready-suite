@@ -16,8 +16,7 @@ from app.schemas.feedback import FeedbackSummary
 
 
 @pytest.mark.usefixtures("oracle_db")
-@pytest.mark.parametrize("surface", ["chat", "search"])
-async def test_resent_answers_link_to_the_first_answer_and_count_once(surface: str) -> None:
+async def test_resent_answers_link_to_the_first_answer_and_count_once() -> None:
     client = OracleClient()
     owner = sha256(uuid4().bytes).hexdigest()
     first, second, third = uuid4().hex, uuid4().hex, uuid4().hex
@@ -26,12 +25,12 @@ async def test_resent_answers_link_to_the_first_answer_and_count_once(surface: s
     )
     record: dict[str, object] = {
         "trace_id": first,
-        "surface": surface,
+        "surface": "search",
         "answer_engine": "grounded",
         "question": "合成の質問",
         "answer": "最初の回答",
     }
-    vote = {"trace_id": first, "source_surface": surface, "target_type": "answer"}
+    vote = {"trace_id": first, "source_surface": "search", "target_type": "answer"}
     details = {
         "content_source": "search_snapshot",
         "question_text": "合成の質問",

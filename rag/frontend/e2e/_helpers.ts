@@ -37,7 +37,6 @@ export const MENU_PERMISSION_CODES = [
   "menu.security_roles",
   "menu.security_api_keys",
   "menu.settings_system_tables",
-  "menu.settings_chat_attachments",
   "menu.settings_answer_notice",
   "menu.settings_graph_credential",
   "menu.settings_services",
@@ -421,7 +420,7 @@ export async function expectedControlHeight(page: Page, size: keyof typeof CONTR
 }
 
 /**
- * RAG 検索・チャットの「対象の検索・回答プロファイル」を 1 つ選ぶ（#635。共有の SearchableSelectField）。
+ * RAG 検索の「対象の検索・回答プロファイル」を 1 つ選ぶ（#635。共有の SearchableSelectField）。
  * ボタンを押して候補の一覧を開き、候補を選ぶ（選ぶと一覧は閉じてボタンへ戻る）。
  */
 export async function selectSearchAnswerProfile(page: Page, name: RegExp | string) {
@@ -459,9 +458,9 @@ export async function enableSearchAnswer(page: Page) {
 }
 
 /**
- * 回答（チャット・RAG 検索）の「処理の詳細」を開き、その領域を返す（#2325）。「処理の詳細」は処理の経過の中の末尾に
+ * 回答の「処理の詳細」を開き、その領域を返す（#2325）。「処理の詳細」は処理の経過の中の末尾に
  * あり、完了後は閉じた処理の経過を開いてから押す。段階の記録の無い回答は処理の経過の行が無く、単独で出る。
- * `testIdPrefix` は `AnswerProcess` の testId（チャットは `chat-answer-progress`、RAG 検索は `search-run-progress`）。
+ * `testIdPrefix` は `AnswerProcess` の testId（RAG 検索は `search-run-progress`）。
  */
 export async function openAnswerProcessDetails(page: Page, testIdPrefix: string) {
   const summary = page.getByTestId(`${testIdPrefix}-summary`);
@@ -474,16 +473,35 @@ export async function openAnswerProcessDetails(page: Page, testIdPrefix: string)
 }
 
 /**
- * チャットの会話の履歴を開き、その領域を返す（#664）。履歴は既定で閉じている。
- * lg 以上はチャットの左のパネル（`complementary`）、lg 未満はモーダルの side sheet（`dialog`）。
+ * RAG 検索で合成の回答（根拠つき）を作り、回答の本文を返す。検索・回答プロファイルの一覧と、本文・根拠を返す配信も mock する。
  */
-export async function openChatHistory(page: Page) {
-  const toggle = page.getByTestId("chat-history-toggle");
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const history = page.getByTestId("chat-history");
-  await expect(history).toBeVisible();
-  return history;
+export async function openSearchAnswer(
+  page: Page,
+  { profile, answer, citations }: { profile: { name: string }; answer: string; citations: unknown[] }
+) {
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill({ json: apiEnvelope({ items: [profile], total: 1, limit: 50, offset: 0, has_next: false }) })
+  );
+  await page.route("**/api/search/stream", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: [
+        ["metadata", { trace_id: "trace-answer", elapsed_ms: 10, guardrail_warnings: [], diagnostics: {} }],
+        ["delta", { text: answer }],
+        ["citations", citations],
+        ["done", { trace_id: "trace-answer" }],
+      ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
+    })
+  );
+  await page.goto("/search");
+  await selectSearchAnswerProfile(page, profile.name);
+  await enableSearchAnswer(page);
+  await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  const text = page.getByTestId("answer-text");
+  await expect(text).toBeVisible();
+  return text;
 }
 
 /**

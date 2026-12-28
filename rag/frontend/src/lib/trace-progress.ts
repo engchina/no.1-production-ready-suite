@@ -4,7 +4,7 @@ import { useCallback } from "react";
  * 定義を渡す（実行中の読み直し・1 回の読み出しの上限・終わった直後の書き終わりを待つ読み直し・書けなかった span の数
  * `dropped_spans` からの `partial` は共通の hook が持つ）。
  *
- * snapshot の API は記録ごと（チャットの回答・実行履歴・RAG 検索の実行）にあり、画面は記録の判定を通した API だけを
+ * snapshot の API は記録ごと（実行履歴・RAG 検索の実行）にあり、画面は記録の判定を通した API だけを
  * 読む（任意の trace id を渡さない）。
  */
 import { useTraceProgressSnapshot, callBodyPath, type CallBodyLoader, type TraceProgressSnapshot } from "@production-ready/ui";

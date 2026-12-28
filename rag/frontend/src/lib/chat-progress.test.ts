@@ -1,10 +1,7 @@
 import { chatProgressStepsFromEvents, type ChatProgressEvent } from "@production-ready/ui";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { CHAT_PROGRESS_DEFINITIONS, chatSubmitProgressSteps } from "./chat-progress";
-import { streamChatMessage } from "./chat-stream";
-
-afterEach(() => vi.unstubAllGlobals());
+import { CHAT_PROGRESS_DEFINITIONS } from "./chat-progress";
 
 const TARGET = "a".repeat(32);
 let seq = 0;
@@ -63,28 +60,6 @@ describe("CHAT_PROGRESS_DEFINITIONS", () => {
     expect(chatProgressStepsFromEvents([step("new_step", "running")], CHAT_PROGRESS_DEFINITIONS)).toEqual([
       { id: "new_step", label: "new_step", status: "running" },
     ]);
-  });
-
-  it("送信の応答待ちは「質問を送信しています」を送った時刻から出す", () => {
-    expect(chatSubmitProgressSteps(Date.parse("2026-10-04T00:00:00.000Z"))).toEqual([
-      { id: "submit", label: "質問を送信しています", status: "running", startedAt: "2026-10-04T00:00:00.000Z" },
-    ]);
-  });
-
-  it("チャットの SSE の chat_progress（古い配信）は受け取らない（処理の経過は trace の API で読む。Issue 3226）", async () => {
-    seq = 0;
-    const event = step("retrieve", "running");
-    const body = [
-      `event: chat_progress\ndata: ${JSON.stringify({ model_id: "m1", message_id: TARGET, event })}\n\n`,
-      `event: all_done\ndata: ${JSON.stringify({ conversation_id: "c1" })}\n\n`,
-    ].join("");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }))
-    );
-    const onAllDone = vi.fn();
-    await expect(streamChatMessage("c1", { content: "質問" }, { onAllDone })).resolves.toEqual({ completed: true });
-    expect(onAllDone).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -96,7 +96,7 @@ def test_profile_default_engine_is_saved_updated_and_shown(service: Nl2SqlServic
     assert renamed is not None
     assert renamed.default_engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
 
-    # AI 活用の画面（SQL 生成・チャット）の初期の選択に使う。
+    # AI 活用の画面（SQL 生成）の初期の選択に使う。
     context = nl2sql_router.get_profile_usage_context(created.id, _anon_request(), Response())
     assert not isinstance(context, Response)
     assert context.data is not None
@@ -286,9 +286,9 @@ def _service_with_default_engine(
     return service, used
 
 
-def _run_without_engine(service: Nl2SqlService, *, chat: bool) -> JobData:
+def _run_without_engine(service: Nl2SqlService) -> JobData:
     created = service.start_job(
-        JobCreateRequest(question="注文一覧を確認したい", profile_id=_PROFILE_ID, chat=chat),
+        JobCreateRequest(question="注文一覧を確認したい", profile_id=_PROFILE_ID),
         actor_user_uuid="user-1",
         actor_is_system_admin=True,
     )
@@ -307,13 +307,12 @@ def _step_status(job: JobData, stage: str) -> JobStepStatus:
     [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
     ids=lambda engine: engine.value,
 )
-@pytest.mark.parametrize("chat", [False, True], ids=["sql-generation", "chat"])
 def test_select_ai_default_engine_skips_the_safety_check(
-    monkeypatch: pytest.MonkeyPatch, default_engine: Nl2SqlEngine, chat: bool
+    monkeypatch: pytest.MonkeyPatch, default_engine: Nl2SqlEngine
 ) -> None:
     service, used = _service_with_default_engine(monkeypatch, default_engine)
 
-    job = _run_without_engine(service, chat=chat)
+    job = _run_without_engine(service)
 
     assert used == [default_engine]
     assert job.status == JobStatus.DONE, job.error_message
@@ -326,13 +325,12 @@ def test_select_ai_default_engine_skips_the_safety_check(
     assert _job_result(job).safety_check == "skipped"
 
 
-@pytest.mark.parametrize("chat", [False, True], ids=["sql-generation", "chat"])
 def test_enterprise_ai_direct_default_engine_keeps_the_safety_check(
-    monkeypatch: pytest.MonkeyPatch, chat: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service, used = _service_with_default_engine(monkeypatch, Nl2SqlEngine.ENTERPRISE_AI_DIRECT)
 
-    job = _run_without_engine(service, chat=chat)
+    job = _run_without_engine(service)
 
     assert used == [Nl2SqlEngine.ENTERPRISE_AI_DIRECT]
     assert job.status == JobStatus.ERROR

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
-// #1158: チャットと実行履歴の詳細で、表の形のツールの結果・成果物・回答の Markdown の表を、NL2SQL のチャットと
+// #1158: チャットと実行履歴の詳細で、表の形のツールの結果・成果物・回答の Markdown の表を、NL2SQL の画面と
 // 同じ共通の結果の表（ResultTable。#1154 / #1178）で出す。表でない結果は今までどおり（チャットは出さない・詳細は JSON）。
 
 const THREAD_ID = `thread_${"b".repeat(32)}`;
@@ -210,7 +210,7 @@ for (const viewport of VIEWPORTS) {
       await expect(turn.locator('section[data-testid^="chat-tool-table-"]')).toHaveCount(2);
       await expect(turn.getByTestId("chat-tool-table-step-rag")).toHaveCount(0);
       const query = turn.getByTestId("chat-tool-table-step-query");
-      // 業務データの照会の結果は、NL2SQL のチャットと同じ共有の部品で SQL の塊 → 結果の表の順（#2346）。
+      // 業務データの照会の結果は、NL2SQL の画面と同じ共有の部品で SQL の塊 → 結果の表の順（#2346）。
       await expect(query).toHaveAttribute("aria-label", "SQL の実行結果");
       await expect(query.getByTestId("chat-tool-table-step-query-sql")).toHaveText("select department, amount, note from sales");
       await expect(query.locator("[data-status-variant]").first()).toHaveText("安全検査済み・実行済み");

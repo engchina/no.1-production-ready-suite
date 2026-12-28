@@ -1,7 +1,6 @@
 import { TRACE_DETAILS_JA, FILE_REVIEW_JA } from "@production-ready/ui";
 import { commonJa } from "./i18n/common";
 import { answerJa } from "./i18n/answer";
-import { chatJa } from "./i18n/chat";
 import { documentCategoriesJa } from "./i18n/documentCategories";
 import { documentsJa } from "./i18n/documents";
 import { evaluationJa } from "./i18n/evaluation";
@@ -42,7 +41,6 @@ export const ja = {
   ...TRACE_DETAILS_JA,
   ...commonJa,
   ...answerJa,
-  ...chatJa,
   ...documentCategoriesJa,
   ...documentsJa,
   ...evaluationJa,

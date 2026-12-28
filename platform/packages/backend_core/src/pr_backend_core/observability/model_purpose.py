@@ -38,7 +38,6 @@ MODEL_CALL_PURPOSES = frozenset(
         "ontology.build",
         "ontology.review",
         "requirement.clarify",
-        "answer_style.summarize",
         "evaluation.judge",
         "document.read",
         "wiki.select",

@@ -162,121 +162,26 @@ NL2SQL 固有の `NL2SQL_APP_ROLE_PERMISSIONS` / `NL2SQL_APP_ROLE_PROFILES` / `N
 3 製品共通の規則（[backend-standard.md](../../platform/docs/backend-standard.md)「「AI 活用」の下の機能のデータの見え方」）:
 **system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**。判定は `pr_system_settings.auth.visibility`。
 `nl2sql.feedback.manage` などの製品の管理権限は、「AI 活用」の画面で全員を見る理由にしない。他人のデータの詳細・操作は 404。
-system_admin が他の利用者のデータにできるのは閲覧と運用の操作（停止・削除）だけで、新しい実行・内容を足す操作（続きの質問・SQL の実行・回答前の確認・評価・名前の変更）は持ち主だけ（見える他人のデータは 403 で `OTHERS_CONTENT_FORBIDDEN_MESSAGE`。#3244。#1928 を置き換え）。
-実行履歴の行は、実行した人と会話の持ち主の両方に見える（#1954。判定は `can_access_run` と同じ範囲）。利用量・API キーの
+system_admin が他の利用者のデータにできるのは閲覧と運用の操作（停止・削除）だけで、新しい実行・内容を足す操作（DB 管理チャットの続きの質問・SQL の実行・回答前の確認・評価・名前の変更）は持ち主だけ（見える他人のデータは 403 で `OTHERS_CONTENT_FORBIDDEN_MESSAGE`。#3244。#1928 を置き換え）。
+実行履歴の行は、実行した人に見える（#1954。判定は `can_access_run` と同じ範囲）。利用量・API キーの
 上限（キーごと）・監査（実行履歴の `actor_user_uuid`・実行のログ）は実行した人に数える。
 
 | 画面 | API | 一般の利用者 | system_admin |
 |---|---|---|---|
-| チャット | `GET /nl2sql/chats` | 本人の会話 | 全員の会話。応答の `actor_display_name`（共通の表示名。#1696）を、他の利用者の会話（`owned=false`）の履歴の日時に添える。`owned` で本人の会話かを返す（持ち主の UUID は出さない） |
-| チャット・DB 管理チャット | `POST /nl2sql/chats/search`・`POST /nl2sql/db-admin-chat/conversations/search`（会話の検索。#7301） | 本人の会話 | 本人の会話だけ（一覧と違い、他の利用者の会話の本文は探さない） |
-| チャット | `GET`・`DELETE /nl2sql/chats/{id}` | 本人の会話（他人は 404） | 全員の会話を見て、削除ができる |
-| チャット | `PATCH /nl2sql/chats/{id}`（名前の変更）・`POST /nl2sql/chats/{id}/branch`（表示する分岐の選択。#7236） | 本人の会話（他人は 404） | 本人の会話だけ。他の利用者の会話は 403（#3244） |
-| チャット | `GET /nl2sql/chats/{id}`（入力欄） | — | 他の利用者の会話（`conversation.owned=false`）を開いているときは、入力欄・「実行」・履歴の名前の変更を出さず、入力欄の代わりに閲覧だけの案内（処理中なら「停止」）を出す（#3244） |
-| チャット | `GET /nl2sql/chats/{id}` のターン | 本人の会話のすべてのターン（#3244 より前に system_admin が送ったターンを含む） | 同じ。持ち主以外が送ったターンには `sender_display_name`（共通の表示名。引けない利用者は空、持ち主のターンは null）を付け、画面は質問の吹き出しの上に「〈名前〉 が送信」と出す（送り手の UUID は出さない） |
-| チャット | `POST /nl2sql/jobs`（続き）・`POST /jobs/{id}/execute` | 本人の会話（他人は 404）。持ち主は #3244 より前に system_admin が送ったターンの後にも続けられ、そのターンの SQL を自分の接続で実行できる | 本人の会話だけ。他の利用者の会話は 403（#3244。判定は `_assert_chat_owner_adds`。ジョブも実行も作らない） |
-| チャット | `POST /jobs/{id}/execution-result`（ジョブの中で実行した結果の行） | 本人が送ったターン（ほかは 404） | 同じ。行は送った人の権限と接続で取ったものなので、送った人だけが受け取る（ほかの人は 404 で、「もう一度実行」で自分の権限と接続で実行する。受け取らない人の要求で送った人の行を消さない） |
-| チャット・SQL 生成 | `GET /nl2sql/jobs/{id}`・`/trace`・`POST /jobs/{id}/cancel` | 本人の job（他人は 404） | 全員の job（チャットの job を含む。停止は運用の操作） |
+| DB 管理チャット | `POST /nl2sql/db-admin-chat/conversations/search`（会話の検索。#7301） | 本人の会話 | 本人の会話だけ（一覧と違い、他の利用者の会話の本文は探さない） |
+| SQL 生成 | `GET /nl2sql/jobs/{id}`・`/trace`・`POST /jobs/{id}/cancel` | 本人の job（他人は 404） | 全員の job（停止は運用の操作） |
 | SQL 生成 | `POST /nl2sql/feedback`（実行結果の評価） | 本人の履歴（他人・持ち主の無い履歴は 404） | 本人の履歴だけ。他の利用者・持ち主の無い履歴は 403（#3244）。評価した人を `feedback_actor_user_uuid` に残す |
-| SQL 生成・チャット | `/nl2sql/query-sessions/*`（回答前の確認） | 本人の session（他人・持ち主の無い session は 404。確認の経過 `GET …/{client_job_id}/progress` は本人の記録だけを返す） | 全員の session を見て（`GET`）取り消せる（`/cancel`）。回答・反映・意図の変更・SQL の生成・確定・実行・改善提案は本人の session だけで、他の利用者・持ち主の無い session は 403。他の利用者の会話の続きで確認を始める（`POST /query-sessions` の `previous_job_id`）のも 403（#3244） |
+| SQL 生成 | `/nl2sql/query-sessions/*`（回答前の確認） | 本人の session（他人・持ち主の無い session は 404。確認の経過 `GET …/{client_job_id}/progress` は本人の記録だけを返す） | 全員の session を見て（`GET`）取り消せる（`/cancel`）。回答・反映・意図の変更・SQL の生成・確定・実行・改善提案は本人の session だけで、他の利用者・持ち主の無い session は 403（#3244） |
 | SQL 生成 | `/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`（回答前の確認の入口。業務プロファイルの推薦の確定） | 本人が作った推薦だけ（他人・作成者の無い推薦・不明の id は 404） | 確定できるのは本人が作った推薦だけ。他の利用者・作成者の無い推薦は 403（内容を足す操作。#3244・#6206） |
 | DB 管理チャット | `/nl2sql/db-admin-chat/*` | 本人の会話（他人は 404） | 全員の会話を見て（会話・ターンの処理の経過）、削除できる。続きの質問（`/generate`）・実行（`/execute`）・SQL の置き換え（`PUT .../plan`）・エラーの分析（`.../analyze-error`）・名前の変更は本人の会話だけで、他の利用者の会話は 403（#3244） |
-| 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行と、本人の会話で他の人（system_admin）が実行した行（#1954）。SQL 生成・SQL 直接実行など会話の無い実行は実行した人だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
-| チャットの共有（3 製品共通） | `/chat-shares/{id}*`・`/shared-chats*`（#7303） | 共有するのは `ai_use.chat.share` を持つ人の、本人の会話だけ（他人は 404）。共有された人は `GET /shared-chats/{id}` で質問・SQL・説明だけを見る（結果の行・経過は無い） | 本人の会話だけ。他の利用者の会話は 403 |
+| 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
 | 質問テンプレート（3 製品共通） | `/question-templates*`（#7273） | 「共通」の全部と、本人の「個人」（他人は 404）。「共通」の変更は `ai_use.question_templates.manage` | 全員の「個人」を見て、削除できる。変更は 403 |
 | SQL 直接実行・SQL から質問 | `POST /nl2sql/execute`・`/reverse*` | 保存しない（利用者のデータを返さない） | 同じ |
 
-- 実行履歴（#1954）: 行に実行した人（`actor_user_uuid`）とチャットの往復なら会話の持ち主（`conversation_owner_user_uuid`。
-  最初のターンの actor。行を書くときに残す。会話の無い実行は空）を保存し、一覧は
-  `actor_user_uuid = :me OR conversation_owner_user_uuid = :me`（state document の JSON の条件。index は足さない）で絞る。
-  応答の各行に `executed_by_me`・`executor_display_name`（実行した人の共通の表示名。見る人を問わず返す）・
-  `conversation_owner_display_name`・`owned_by_me`（会話の無い実行は null）を添える。`executor=all|mine|others`
-  （既定 all。`others` は実行した人の記録の無い行を含む）で絞り、`total` も同じ条件、`unfiltered_total` は見られる範囲。
-  詳細は一覧の行のため、見られない行は一覧に出ない。行の評価（`POST /nl2sql/feedback`）は実行した人だけ（#3244）。
-  #1954 より前に書いた行は持ち主を持たないため、実行した人にだけ出る。
-- SQL の実行の接続は、要求した利用者で system_admin / それ以外に分ける（#904）。この規則は「だれのデータを扱えるか」で、
-  接続の選び方は変えない（実行は要求した利用者の接続で、他の利用者の権限・接続を借りない。system_admin は他の利用者の会話では実行できない。#3244）。
-- 規則の外: フィードバック管理（`GET /nl2sql/feedback`・`/feedback/admin-review`・`DELETE /feedback/{id}`）・品質評価・
-  利用状況などの「改善・運用」は、それぞれの権限のまま。`POST /nl2sql/similar-history`（管理者が良いと評価した
-  過去の SQL の候補）は、管理者が確かめた共有の知識なので、業務プロファイルの範囲で全員の物を返す。
-- SQL 生成評価の結果の Excel（`GET /nl2sql/quality-evaluations/{job_id}/results.xlsx`）は、投入した Excel のケースの行の右に
-  結果の列を足したファイル（#4221）。原本は job と同じ transaction で `NL2SQL_EVALUATION_WORKBOOKS` に保存し、job を消すと一緒に
-  消える。見える範囲は評価の結果と同じ（`menu.evaluation` と、評価した業務プロファイルの利用権限。投入した本人に限らない）なので、
-  **評価に使わないシート・列も、結果をダウンロードできる人に見える**。安全チェックが質問の個人情報を伏せた評価は、伏せる前の
-  文を残さないため原本を保存せず、結果だけのファイル（「概要」「評価結果」）を返す。安全チェックが見るのは、評価に使った行の質問の列だけ。
-- MCP（`nl2sql_get_job`・`nl2sql_cancel_job`・`nl2sql_cancel_requirement`）も同じ規則: 本人のジョブ・session だけ、キー（または
-  サービストークン）の利用者が system_admin なら全員のジョブ・session を見て、ジョブ・確認を取り消せる（運用の操作。#3244。
-  キーの製品・業務プロファイルの範囲の制限は残す）。
-  `nl2sql_query` の `requirement_session_id` で確認を続ける（回答して SQL を作る）のは本人だけで、system_admin でも他の利用者の
-  session は 403（#3244）。
-
-## Agent からの呼び出し（MCP、#231）
-
-Agent は NL2SQL を `POST /api/mcp`（MCP の Streamable HTTP、JSON 応答）で呼ぶ。共通の仕組みは
-platform の `docs/backend-standard.md`「製品間の連携（MCP とサービストークン、#230）」を正とする。
-
-- 認証: Cookie ではなく `Authorization: Bearer <サービストークン>`（audience `nl2sql`、署名鍵は共通 `.env` の
-  `PLATFORM_SERVICE_TOKEN_SECRET`。空なら 503）。token の `sub`（Run の利用者の `user_uuid`）を
-  `principal_for_worker` で現在のロール・権限・業務プロファイル利用権限から組み立てる。token なし・不正・
-  期限切れ・audience 違いは 401、無効・初回パスワード変更待ちの利用者は 403。CSRF は照合しない。
-- route manifest は `/mcp` を「認証済みなら通す」（`permission_for_route` が None）にし、権限はツールごとに
-  判定する（`tools/list` は利用者が使えるツールだけを返す）。
-- 利用者: ツールは Run の利用者として実行する。DeepSec の actor も同じ認可経路（`enter_actor`）で入り、
-  ジョブの `actor_user_uuid` に残るので、SELECT の行はその利用者の Data Grant で絞られる。
-- `PLATFORM_AUTH_MODE=local` かつ `PLATFORM_ENVIRONMENT=local` のローカル実行モードは、token なしで全権限の
-  ローカル DEBUG 管理者として通す（他の API と同じ）。
-
-| ツール | 必要な権限 | 画面の route と同じ判定 |
-|---|---|---|
-| `nl2sql_list_profiles` | `nl2sql.profiles.read` | `GET /api/nl2sql/profiles/search` と同じ業務プロファイルの範囲（claim があれば claim との積） |
-| `nl2sql_recommend_profile` | `nl2sql.query.generate` | `POST /api/nl2sql/recommend-profile`。任意の `profile_ids`（候補の一覧）を渡すとその中からだけ推薦する（候補は利用者の範囲・claim との積。積が空なら推薦なし）。範囲外・しきい値未満の推薦は `null` |
-| `nl2sql_query` | `nl2sql.query.generate` と `nl2sql.sql.execute` の両方 | `POST /api/nl2sql/jobs`。**`profile_id` を省略・空白・使えない ID にしても `"default"` に切り替えない**（#1379）。利用者の権限 ∩ claim の中の業務プロファイルが 1 つならそれ、そうでなければ質問の推薦で選び、結果の `auto_selected_profile` に示す（決まらなければ 404 `NL2SQL_PROFILE_NOT_SELECTED` と候補。#2355）。明示した ID が claim の範囲外なら 403（`PROFILE_SCOPE_FORBIDDEN`）。`row_limit`（既定 100、上限 1000）を必ずジョブに渡す。`wait_seconds`（既定 40、上限 45）まで待ち、終わらなければ `pending` / `running` と `job_id` を返す |
-| `nl2sql_get_job` | `nl2sql.query.generate` | `GET /api/nl2sql/jobs/{job_id}`。本人のジョブだけ（フィードバック管理などの製品の管理権限があっても他人・不明は 404。system_admin は全員のジョブ）。読むたびに claim の範囲外・利用者が今は使えない業務プロファイルのジョブは 403（#3318） |
-| `nl2sql_cancel_job` | `nl2sql.query.generate` | `POST /api/nl2sql/jobs/{job_id}/cancel` と同じ協調の取消（実行中の段階の区切りで止まり、`status=error`・`error_code=JOB_CANCELLED`）。判定は `nl2sql_get_job` と同じ（本人と system_admin。#3244 の運用の操作）。冪等で、終わったジョブもエラーにせず `result`（`cancelled` / `already_cancelled` / `already_finished`）で返す。取消の要求のドキュメント（`job_cancel_requests`）に操作した人（`actor_user_uuid`）と入口（`via=mcp`・API キーなら `api_key_id`・サービストークンなら `agent_run_id`）を残し、2 回目以降の要求は最初の記録を上書きしない。annotations は `destructiveHint` / `idempotentHint`（#3318） |
-| `nl2sql_cancel_requirement` | `nl2sql.query.generate` | `POST /api/nl2sql/query-sessions/{session_id}/cancel`。本人の回答前の確認の session だけ（管理権限があっても他人・不明は 404）。claim の範囲外の業務プロファイルの session は 403 |
-| `nl2sql_submit_answer_feedback`（一覧に出さない） | `nl2sql.feedback.write` か `nl2sql.feedback.manage` | `POST /api/nl2sql/feedback` と同じ（実行した本人だけ・コメントの安全チェック）。Agent の画面の操作（claim `purpose` = `answer_feedback`）だけで、モデルの呼び出しと API キーは 403（#7352） |
-
-`nl2sql_query` は SQL を作る前に回答前の確認（`POST /api/nl2sql/query-sessions` の guided と同じ。#1441）を行い、確認の要る項目があれば
-`status=needs_clarification` と `requirement.question` を返す。確認はジョブの中で行い（#6030）、ジョブは SQL を作らずに確認待ち
-（`needs_clarification`）か回答不可（`unanswerable`）で終わる。確認が `wait_seconds` を超えたときは `nl2sql_get_job` が同じ形で返す。
-持ち主・業務プロファイルの範囲・終わった確認の続きは、ジョブを作る前に入口で確かめる（ジョブの作成の画面の API は確認の指定を受け付けない）。続きの `requirement_session_id` は本人の session だけで、
-業務プロファイルは同じ `profile_id` に限る。業務プロファイルは呼び出し元が `profile_id` で明示して選ぶため、画面の推薦の確認（確認の token）は
-求めない。OCI Enterprise AI を設定していない構成（`REQUIREMENT_AI_NOT_CONFIGURED`）の
-ときは確かめずにジョブを作り、`requirement.status=skipped` を返す（質問が SQL の文でも飛ばさずに同じに確かめる。#1727）。
-ジョブの `question` は利用者の質問のままにし、確かめた質問の文は生成にだけ使う（#1727）。回答前の確認の LLM の失敗（`REQUIREMENT_AI_FAILED` /
-`REQUIREMENT_AI_INVALID_OUTPUT`）は、`structuredContent` の `details` に失敗の種類・HTTP ステータス・モデル ID・所要時間・request id を添える（#1715）。
-
-`menu.query` はすべてのツールを使える。`menu.direct_sql` だけのロールはどのツールも使えない
-（生成できないため）。`menu.evaluation` のように生成だけできるロールには `nl2sql_query` を出さない。
-
-### 業務 Agent のデータの範囲（サービストークンの claim、#1379）
-
-Agent の業務 Agent の定義でデータの範囲（使える業務プロファイル）を設定したとき、Agent はサービストークンの
-任意の claim `profile_ids` にその業務プロファイルの ID を入れる（範囲を設定していない Agent は claim を付けない）。
-NL2SQL は Agent の Runtime の強制とは別に、呼び先でも同じ範囲を強制する（多層の防御）。
-
-- 使える業務プロファイルは「利用者の権限（`allowed_profile_ids_for_request`）∩ claim」。claim は利用者の権限を
-  広げない（claim にあっても利用者が使えない業務プロファイルは、今までどおり権限の 403）。
-- `nl2sql_query` の claim の範囲外の `profile_id` は 403（`structuredContent.error_code` が
-  `PROFILE_SCOPE_FORBIDDEN`）。ジョブは作らない。
-- `nl2sql_list_profiles` と `nl2sql_recommend_profile` は範囲で絞る（範囲の外を一覧・推薦しない）。
-- `nl2sql_get_job`・`nl2sql_cancel_job` も、読む・止めるたびにその時点の claim で判定する（#3318）。ジョブの業務プロファイルが
-  claim の範囲外なら、本人のジョブでも 403（`PROFILE_SCOPE_FORBIDDEN`。確認の session と同じ）。利用者の業務プロファイルの
-  権限（`assert_profile_access`）も同じく読むたびに確かめる。持ち主の判定（他人・不明は 404）が先なので、403 で存在が分かるのは
-  本人と system_admin だけ。
-  - 決定の理由: #1379 では「本人のジョブだけの判定のまま」とだけ決め、claim を当てない理由（壊れる経路）は書いていなかった。
-    OWASP API Security Top 10 の API1（Broken Object Level Authorization。物を読むたびにその時点の権限で判定する）に合わせ、
-    `nl2sql_query`・確認の session と同じ範囲をジョブにも当てる（範囲の外の業務プロファイルの実行結果を、範囲を狭めた
-    業務 Agent が読めないようにする）。
-  - 壊れる経路の確認: Agent の Run は 1 回の Run の中で同じ版のデータの範囲を使い（`nl2sql_query` とジョブの続きの取得
-    〔`tools.wait_for_product_job`〕・Run の取消のジョブの取消は同じ claim）、作ったジョブを同じ claim で読む。業務 Agent の範囲を
-    変えた後の別の Run が、前の範囲で作ったジョブを読めなくなるのは、この決定の意図した振る舞い（新しい範囲の外の結果を
-    返さない）で、続きは新しい範囲で `nl2sql_query` を呼び直す。claim の無い呼び出し（範囲を設定していない Agent・API キー）は
-    利用者の権限だけで判定する。
-- claim の無い呼び出し（範囲を設定していない Agent・画面の API）の判定は変えない。DeepSec・Data Grant の判定も
-  変えない。
-- claim の形（1〜50 件の 128 文字以内の ID の一覧）が違う token は 401（壊れた範囲を「範囲なし」として通さない）。
-  名前・形の正本は `pr_system_settings.auth.service_token`（`PROFILE_SCOPE_CLAIM`）。
+- 実行履歴（#1954）: 行に実行した人（`actor_user_uuid`）を保存し、一覧は `actor_user_uuid = :me`（state document の
+  JSON の条件。index は足さない）で絞る。応答の各行に `executed_by_me`・`executor_display_name`（実行した人の共通の
+  表示名）を添える。`executor=all|mine|others`（既定 all。`others` は実行した人の記録の無い行を含む）で絞り、`total` も
+  同じ条件、`unfiltered_total` は見られる範囲。行の評価（`POST /nl2sql/feedback`）は実行した人だけ（#3244）。
 
 ### 実行履歴の種類（MCP・品質評価、#1986）
 
@@ -285,17 +190,17 @@ MCP の入口（`nl2sql_query` が作るジョブ）は、呼び出し元の認�
 
 | 呼び出し元 | `run_source` | 実行履歴の種類 | 呼び出し元の記録 |
 |---|---|---|---|
-| 画面（SQL 生成・チャット） | 空 | SQL 生成 / チャット | — |
+| 画面（SQL 生成） | 空 | SQL 生成 | — |
 | 外部の MCP クライアント（API キー `prak_…`） | `mcp` | MCP（〈キーの名前〉） | `api_key_name` |
 | Agent の Run（サービストークン。claim `run_source` が `evaluation` 以外か無い） | `mcp` | MCP（Agent） | `agent_run_id`（claim `run_id`） |
 | Agent の品質評価の Run（claim `run_source` = `evaluation`） | `evaluation` | 品質評価 | `agent_run_id` |
 
-- 実行履歴（`GET /nl2sql/history`）の `kind` は `all` / `not_evaluation`（画面の既定）/ `chat` / `query` / `mcp` /
+- 実行履歴（`GET /nl2sql/history`）の `kind` は `all` / `not_evaluation`（画面の既定）/ `query` / `mcp` /
   `evaluation`。`not_evaluation` と品質評価を含まない種類は、「全 M 件」（`unfiltered_total`）も品質評価の行を除いて
   数える。既定で見える行が 0 件のときだけ、隠している品質評価の行の数（`hidden_evaluation_total`）を返す。
 - 値は見え方（種類）だけに使い、権限・業務プロファイル・DeepSec・利用量の判定には使わない。きっかけはジョブの作成の
   API（`JobCreateRequest`）の項目にせず、MCP のツールの引数からも決めない（画面・API キーの利用者が品質評価と偽れない）。
-- 既存の行（#1986 より前）は移行で埋めない（`run_source` は空のまま。種類は会話の持ち主の有無で決まる）。JSON の
+- 既存の行（#1986 より前）は移行で埋めない（`run_source` は空のままで、種類は「SQL 生成」）。JSON の
   payload の項目なので DB の列・migration は足さない。
 
 ## ユーザー・ロールの物理削除
@@ -392,7 +297,7 @@ bind の placeholder・未承認の関数・他製品のシステムの表・業
 （#1523。ユーザーの決定。生成する SQL は既定で SELECT 文）。業務プロファイルの列の制限は、Select AI の
 profile の `object_list` が表の単位のため、この 2 方式では効かない。実行は上の読み取り専用の data
 connection のままなので、非 `system_admin` の行・列は DeepSec の Data Grant で守る。OCI Enterprise AI で
-生成した SQL と、利用者が入力・編集した SQL は従来どおりすべてを確かめる（[sql-chat.md](./sql-chat.md)
+生成した SQL と、利用者が入力・編集した SQL は従来どおりすべてを確かめる（[sql-generation-job.md](./sql-generation-job.md)
 「生成の方式ごとの安全確認」）。
 
 ## 主要な安全境界

@@ -1816,13 +1816,6 @@ def _verify_nginx_limits() -> None:
             r"(?m)^CHAT_PROGRESS_SSE_HEARTBEAT_SECONDS = ([0-9.]+)",
             context="chat_progress",
         ),
-        "rag chat SSE": _python_number(
-            (REPO_ROOT / "rag" / "backend" / "app" / "api" / "routes" / "chat.py").read_text(
-                encoding="utf-8"
-            ),
-            r"(?m)^SSE_HEARTBEAT_SECONDS = ([0-9.]+)",
-            context="rag chat",
-        ),
         "agent run SSE": _python_number(
             (
                 REPO_ROOT / "agent" / "backend" / "app" / "features" / "agent" / "runtime.py"

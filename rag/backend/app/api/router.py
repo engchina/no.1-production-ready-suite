@@ -6,12 +6,9 @@
 """
 
 from fastapi import APIRouter, Depends
-from pr_system_settings.chat_model import build_chat_model_router
 
 from app.api.removed_fields import reject_removed_profile_fields
 from app.api.routes import (
-    chat,
-    chat_attachments,
     document_categories,
     documents,
     evaluation,
@@ -35,14 +32,12 @@ from app.api.routes import (
     search_answer_profiles,
     services,
     settings,
-    shared_chats,
     source_previews,
     support_guides,
     wiki,
     wiki_graph,
     wiki_search,
 )
-from app.config import get_settings
 from app.rag.prompt_runtime import published_prompt_dependency
 from app.rag.published_language_runtime import published_language_dependency
 from app.security.dependencies import authorize_api_request
@@ -119,21 +114,6 @@ api_router.include_router(
     dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
     prefix="/search-answer-profiles",
     tags=["search-answer-profiles"],
-)
-api_router.include_router(
-    chat.router,
-    dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
-    prefix="/chat",
-    tags=["chat"],
-)
-# 会話の共有（3 製品共通の `/chat-shares`・`/shared-chats`。D-7303）。
-api_router.include_router(shared_chats.router)
-# チャットで選べるモデル（3 製品共通。#7234。`/api/chat-models`）。
-api_router.include_router(build_chat_model_router(get_settings=lambda: get_settings()))
-# チャットの添付（#2517。`/api/chat-attachments`）。
-api_router.include_router(
-    chat_attachments.router,
-    dependencies=[Depends(published_language_dependency), Depends(published_prompt_dependency)],
 )
 api_router.include_router(
     search.router,

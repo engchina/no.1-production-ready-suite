@@ -1,14 +1,13 @@
-// チャットのターンの SQL の実行（#1154）の、NL2SQL 固有の変換と文言。
+// DB 管理チャットのターンの SQL の実行の、NL2SQL 固有の変換と文言。
 //
 // 結果の表の表示（要約・プレビュー・打ち切りの明示・すべての行・CSV・NULL・数値の右寄せ）は 3 製品で共通の
 // `ResultTable`（@production-ready/ui。旧名 `ChatResultTable`）が持つ。ここは NL2SQL の API の形（列名をキーにした行）を
-// 部品の形（列の順の値の配列）にする変換と、会話を開き直したときの要約・「SELECT SQL を実行」への受け渡しだけ。
+// 部品の形（列の順の値の配列）にする変換と、会話を開き直したときの要約だけ。
 
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import { parseApiDateTime } from "@production-ready/ui";
 import { t } from "../../lib/i18n";
 import { queryResultCsvFilename } from "./queryResultTable";
-import type { SqlChatExecutionSummary } from "./types";
 
 const integerFormatter = new Intl.NumberFormat("ja-JP");
 
@@ -22,7 +21,7 @@ export { isIncompleteResult, toResultTableData as toChatResultTable } from "./qu
 
 /** 会話を開き直したときの前回の実行の要約（行は保存していない）。 */
 export function lastExecutionText(
-  summary: Pick<SqlChatExecutionSummary, "status" | "row_count" | "column_count" | "has_more">,
+  summary: { status: "done" | "error"; row_count: number; column_count: number; has_more: boolean },
   executedAtLabel: string,
   { readOnly = false }: { readOnly?: boolean } = {},
 ): string {
@@ -39,16 +38,4 @@ export function lastExecutionText(
 /** CSV のファイル名（例: nl2sql-chat-result-20261005-140312.csv）。時刻は利用者の地域の時刻。 */
 export function chatResultCsvFilename(executedAt: string): string {
   return queryResultCsvFilename("nl2sql-chat-result", parseApiDateTime(executedAt) ?? new Date(Number.NaN));
-}
-
-/** 「SELECT SQL を実行」へ SQL を渡す履歴の state（URL には載せない）。 */
-export function directSqlPrefillState(sql: string): { prefillSql: string } {
-  return { prefillSql: sql };
-}
-
-/** 他の画面（チャットの「SELECT SQL を実行で開く」）から渡された SQL（無ければ空文字）。 */
-export function directSqlPrefill(state: unknown): string {
-  if (!state || typeof state !== "object") return "";
-  const sql = (state as { prefillSql?: unknown }).prefillSql;
-  return typeof sql === "string" ? sql.trim() : "";
 }

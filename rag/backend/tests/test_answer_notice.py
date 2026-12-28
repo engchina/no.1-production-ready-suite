@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -16,13 +15,10 @@ from pr_system_settings.answer_notice import (
     AnswerNoticeParts,
     AnswerNoticeRecord,
 )
-from pr_system_settings.guardrails import GuardrailPolicy
 from pytest import MonkeyPatch
 
 import app.rag.pipeline as pipeline_module
-from app.api.routes import chat as chat_route
 from app.api.routes import search as search_route
-from app.clients.oracle import StoredMessage
 from app.config import Settings, get_settings
 from app.main import app
 from app.rag.answer_notice import answer_outcome_takes_notice
@@ -146,41 +142,6 @@ def test_notice_goes_to_answers_and_refusals_but_not_clarifications(
     outcome: str, expected: bool
 ) -> None:
     assert answer_outcome_takes_notice({"outcome": outcome}) is expected
-
-
-def _message(**overrides: Any) -> StoredMessage:
-    values: dict[str, Any] = {
-        "id": "m-2",
-        "conversation_id": "c-1",
-        "role": "ASSISTANT",
-        "content": "回答の本文",
-        "created_at": datetime(2026, 10, 18, tzinfo=UTC),
-        "reply_to_message_id": "m-1",
-        "answer_notice": "注意書きの文",
-    }
-    values.update(overrides)
-    return StoredMessage(**values)
-
-
-def test_chat_message_returns_notice_only_for_completed_answers() -> None:
-    assert chat_route._to_chat_message(_message()).notice == "注意書きの文"
-    for status in ("ERROR", "CANCELLED", "STREAMING"):
-        assert chat_route._to_chat_message(_message(status=status)).notice is None
-
-
-async def test_chat_history_for_the_model_does_not_include_the_notice() -> None:
-    user = StoredMessage(
-        id="m-1",
-        conversation_id="c-1",
-        role="USER",
-        content="最初の質問",
-        created_at=datetime(2026, 10, 18, tzinfo=UTC),
-    )
-    turns = await chat_route._build_safe_history(
-        [user, _message()], GuardrailPolicy(get_settings())
-    )
-    assert [turn.content for turn in turns] == ["最初の質問", "回答の本文"]
-    assert all("注意書きの文" not in turn.content for turn in turns)
 
 
 def _rag_search_call(headers: dict[str, str] | None = None) -> dict[str, Any]:

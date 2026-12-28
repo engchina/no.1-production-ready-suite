@@ -151,7 +151,7 @@ test("使える業務 Agent が 0 件のときは、会話の欄を出さず白�
   // 会話の欄（入力欄）と業務 Agent の選択欄は出さない。
   await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
   await expect(page.locator("#chat-agent")).toHaveCount(0);
-  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（3 製品のチャットで同じ形。#6248）。
+  // 灰色の地に直接置かず、白い箱（共有の Card。1 重）に入れる（チャットで同じ形。#6248）。
   await expect(page.locator("[data-card]").filter({ has: empty })).toHaveCount(1);
 });
 

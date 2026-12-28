@@ -45,18 +45,8 @@ def test_feedback_request_validates_target_and_reason() -> None:
 
 
 def test_feedback_request_validates_content_source_shape() -> None:
-    """chat message と search snapshot を混在させない。"""
+    """画面の snapshot は RAG 検索の評価だけに付けられる。"""
     snapshot = {"question": "質問", "answer": "回答", "citations": []}
-    with pytest.raises(ValidationError, match="同時に指定できません"):
-        FeedbackRequest(
-            trace_id="trace-1",
-            search_answer_profile_id="bv-1",
-            target_type="answer",
-            source_surface="chat",
-            message_id="message-1",
-            content_snapshot=snapshot,
-            rating="helpful",
-        )
     with pytest.raises(ValidationError, match="RAG 検索の評価だけ"):
         FeedbackRequest(
             trace_id="trace-1",
@@ -187,7 +177,6 @@ def test_submit_feedback_saves_search_snapshot_and_optional_comment(
     assert fake.saved[0]["comment_chars"] == 8
     assert fake.saved_details == [
         {
-            "message_id": None,
             "content_source": "search_snapshot",
             "question_text": "最新規程は？",
             "answer_text": "2024年版です。",
@@ -274,45 +263,12 @@ def test_submit_search_snapshot_does_not_depend_on_the_search_audit(
     assert fake.saved[0]["trace_id"] == "trace-without-audit"
 
 
-def test_submit_feedback_resolves_chat_content_server_side(
+def test_only_the_answer_owner_rates_recorded_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = FakeFeedbackClient()
-    fake.message_context = {
-        "message_id": "message-1",
-        # 評価するのは会話の持ち主（呼んだ利用者。#3244）。
-        "conversation_user_id_hash": user_id_hash_for(TEST_USER_ID),
-        "question_text": "質問",
-        "answer_text": "回答",
-        "citations": [],
-        "content_source": "chat_message",
-    }
-    monkeypatch.setattr(feedback_route, "OracleClient", lambda: fake)
-
-    response = client.post(
-        "/api/feedback",
-        json={
-            "trace_id": "trace-1",
-            "search_answer_profile_id": "bv-1",
-            "target_type": "answer",
-            "source_surface": "chat",
-            "message_id": "message-1",
-            "rating": "helpful",
-        },
-    )
-
-    assert response.status_code == 200
-    assert fake.message_lookup == ("message-1", "trace-1")
-    assert fake.saved_details[0] == {**fake.message_context, "comment_text": None}
-
-
-def test_only_the_conversation_owner_rates_chat_answers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """チャットの回答を評価できるのは会話の持ち主だけ（system_admin でも 403。#3244）。"""
+    """記録のある回答を評価できるのは持ち主だけ（system_admin でも 403。#3244）。"""
     fake = FakeFeedbackClient()
     monkeypatch.setattr(feedback_route, "OracleClient", lambda: fake)
-    caller = user_id_hash_for(TEST_USER_ID)
     body = {
         "trace_id": "trace-1",
         "search_answer_profile_id": "bv-1",
@@ -320,43 +276,26 @@ def test_only_the_conversation_owner_rates_chat_answers(
         "source_surface": "chat",
         "rating": "helpful",
     }
-    context = {
-        "message_id": "message-1",
-        "question_text": "質問",
-        "answer_text": "回答",
-        "citations": [],
-        "content_source": "chat_message",
-    }
 
-    # 他の利用者の会話の回答（メッセージ ID あり・なし）は 403 で、何も保存しない。
-    fake.message_context = {**context, "conversation_user_id_hash": "other-owner-hash"}
-    refused = client.post("/api/feedback", json={**body, "message_id": "message-1"})
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["error_messages"] == [OTHERS_CONTENT_FORBIDDEN_MESSAGE]
-    fake.chat_answer_owner = "other-owner-hash"
-    assert client.post("/api/feedback", json=body).status_code == 403
+    # 他の利用者の回答と、持ち主の分からない古い回答は 403 で、何も保存しない。
+    for owner in ("other-owner-hash", None):
+        fake.answer_owner = {"user_id_hash": owner}
+        refused = client.post("/api/feedback", json=body)
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["error_messages"] == [OTHERS_CONTENT_FORBIDDEN_MESSAGE]
     assert fake.saved == []
 
-    # 自分の会話の回答は今どおり保存し、持ち主の hash は評価の記録に入れない。
-    fake.message_context = {**context, "conversation_user_id_hash": caller}
-    own = client.post("/api/feedback", json={**body, "message_id": "message-1"})
+    # 自分の回答は、記録にある質問・回答と一緒に保存する。
+    fake.answer_owner = {"user_id_hash": user_id_hash_for(TEST_USER_ID)}
+    own = client.post("/api/feedback", json=body)
     assert own.status_code == 200, own.text
     saved = fake.saved_details[0]
-    assert saved is not None and saved["message_id"] == "message-1"
-    assert "conversation_user_id_hash" not in saved
-    fake.chat_answer_owner = caller
+    assert saved is not None
+    assert (saved["question_text"], saved["answer_text"]) == ("質問", "回答")
+    # 記録の無い回答は持ち主で絞らない。
+    fake.answer_owner = None
     assert client.post("/api/feedback", json=body).status_code == 200
-    # 会話に無い trace（RAG 検索など）は持ち主で絞らない。
-    fake.chat_answer_owner = None
-    assert client.post("/api/feedback", json=body).status_code == 200
-    assert len(fake.saved) == 3
-    # 持ち主の分からない古い会話の回答には誰も評価を足せない（メッセージ ID あり・なし）。
-    fake.chat_answer_owner = ""
-    assert client.post("/api/feedback", json=body).status_code == 403
-    fake.message_context = {**context, "conversation_user_id_hash": None}
-    ownerless = client.post("/api/feedback", json={**body, "message_id": "message-1"})
-    assert ownerless.status_code == 403
-    assert len(fake.saved) == 3
+    assert len(fake.saved) == 2
 
 
 def test_submit_feedback_rejects_unknown_search_answer_profile(
@@ -609,7 +548,10 @@ def test_feedback_permissions_split_view_and_approved_faq(
 
 class FakeFeedbackClient:
     async def answer_owner_for_feedback(self, trace_id: str) -> dict[str, object] | None:
-        return None
+        return self.answer_owner
+
+    async def get_answer_record(self, trace_id: str) -> dict[str, object] | None:
+        return {"question": "質問", "answer": "回答", "citations_json": []}
 
     def __init__(self, *, view_exists: bool = True) -> None:
         self.view_exists = view_exists
@@ -624,10 +566,8 @@ class FakeFeedbackClient:
             list[dict[str, object]],
             list[dict[str, object]],
         ] = ([], 0, [], [])
-        self.message_context: dict[str, object] | None = None
-        self.message_lookup: tuple[str, str] | None = None
-        # trace の回答の会話の持ち主（メッセージ ID の無いチャットの評価。#3244）。
-        self.chat_answer_owner: str | None = None
+        # 回答の記録の持ち主（記録が無ければ None。#3244）。
+        self.answer_owner: dict[str, object] | None = None
         self.detail: dict[str, object] | None = None
 
     async def get_search_answer_profile(self, search_answer_profile_id: str) -> object | None:
@@ -643,20 +583,6 @@ class FakeFeedbackClient:
         self.saved.append(payload)
         self.saved_details.append(details)
         return "feedback-1"
-
-    async def get_feedback_message_context(
-        self,
-        message_id: str,
-        trace_id: str,
-    ) -> dict[str, object] | None:
-        self.message_lookup = (message_id, trace_id)
-        return self.message_context
-
-    async def get_chat_answer_owner_hash(self, trace_id: str) -> str | None:
-        return self.chat_answer_owner
-
-    async def chat_answer_deleted(self, trace_id: str) -> bool:
-        return False
 
     async def list_current_feedback(self, trace_id: str) -> list[dict[str, object]]:
         self.current_trace = trace_id

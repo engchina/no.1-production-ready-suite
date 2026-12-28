@@ -8,7 +8,7 @@ import { usePersonalDocumentUsage } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
- * チャットと RAG 検索の「個人用の資料も検索」（#7274）。検索できる資料が 1 件以上ある人だけに出す。
+ * RAG 検索の「個人用の資料も検索」（#7274）。検索できる資料が 1 件以上ある人だけに出す。
  * 件数を読めないときも出さない（backend の既定はオンなので、検索の範囲は変わらない）。
  */
 export function PersonalDocumentsSwitch({ checked, onChange, disabled, testId, className }: {

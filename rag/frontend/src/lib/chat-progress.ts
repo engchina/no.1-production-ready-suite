@@ -1,5 +1,5 @@
 /**
- * 回答（チャット・RAG 検索・実行の詳細）の処理の経過の工程の定義（3 製品共通の段階のイベント。#1359 / #3226）。
+ * 回答・検索（RAG 検索・Wiki 検索・実行の詳細）の処理の経過の工程の定義（3 製品共通の段階のイベント。#1359 / #3226）。
  *
  * 処理の経過は回答の trace（span の木）の投影（#3226）。backend（`app/rag/chat_progress.py`）は span の開始・終了を
  * 段のイベントとして記録し、工程を測る span に表示用のデータ（種類と値。`app/rag/span_display.py`）を付ける。
@@ -18,7 +18,6 @@
 import { executionStepDetails } from "./step-outcome";
 import {
   type ChatProgressParams,
-  type ChatProgressStep,
   type ChatProgressStepDefinitions,
 } from "@production-ready/ui";
 
@@ -52,18 +51,3 @@ export const CHAT_PROGRESS_DEFINITIONS: ChatProgressStepDefinitions = {
   },
   ...PIPELINE_DEFINITIONS,
 };
-
-/**
- * 送った質問（サーバーの `start` の前）の段階。送信が遅いとき、回答の作成ではなく送信で待っていることが分かる。
- * `start` の後、最初の段階のイベントが届くまでも同じ段階を出す。
- */
-export function chatSubmitProgressSteps(sentAtMs: number): ChatProgressStep[] {
-  return [
-    {
-      id: "submit",
-      label: t("chat.progress.submit.running"),
-      status: "running",
-      startedAt: new Date(sentAtMs).toISOString(),
-    },
-  ];
-}

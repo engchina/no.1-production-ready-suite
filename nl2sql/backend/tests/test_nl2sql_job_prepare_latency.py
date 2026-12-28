@@ -1,7 +1,7 @@
 """ジョブの準備（`prepare_context`）が、オントロジーの版のグラフの読み込みと runtime の lock を
 待たないこと（#1155）。
 
-チャットと SQL 生成の画面のジョブは、同じ worker の `_run_job` を通る。準備の段階は、
+SQL 生成の画面と MCP のジョブは、同じ worker の `_run_job` を通る。準備の段階は、
 業務プロファイルの公開版（business_release_id）を確定する。以前は `ontology_markdown_state` で
 確定しており、下書き・公開の Markdown の成果物が指す版ごとに、版のグラフ（nodes / edges /
 embedding。1 版で約 3,000 行）を DB から読み、その間オントロジーの runtime の lock を持ち続けて
@@ -57,8 +57,8 @@ def runtime(
     return bound
 
 
-def _chat_request() -> JobCreateRequest:
-    return _request().model_copy(update={"generation_only": True, "use_ontology_context": True})
+def _ontology_request() -> JobCreateRequest:
+    return _request().model_copy(update={"use_ontology_context": True})
 
 
 def _save_revision(
@@ -192,7 +192,7 @@ def test_prepare_resolves_release_without_reading_revision_graphs(
     calls = _record_graph_reads(monkeypatch, runtime)
     before_generation, _ = _calls_until_generation(monkeypatch, service, calls)
 
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="prepare-test", job_id=created.job_id)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert job is not None
@@ -211,7 +211,7 @@ def test_prepare_does_not_wait_for_ontology_runtime_lock(
 
     _seed_profile_with_unpublished_history(store)
     _, generation_started = _calls_until_generation(monkeypatch, service, [])
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
 
     held = threading.Event()
     release = threading.Event()
@@ -362,7 +362,7 @@ def test_worker_pins_release_resolved_without_graphs(
         revision_id="ontology_revision_global",
         artifact_type=_PUBLISHED,
     )
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="prepare-test", job_id=created.job_id)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert job is not None
@@ -377,7 +377,7 @@ def test_prepare_logs_each_step_with_elapsed_time(
     """段階の中の処理ごとの所要時間を、job_id 付きの INFO で出す（質問の本文は出さない）。"""
 
     caplog.set_level(logging.INFO, logger="app.features.nl2sql.service")
-    created = service.start_job(_chat_request(), actor_user_uuid="user-1")
+    created = service.start_job(_ontology_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="prepare-test", job_id=created.job_id)
 
     steps = [
@@ -393,7 +393,7 @@ def test_prepare_logs_each_step_with_elapsed_time(
         ("prepare_context", "allowed_objects"),
         ("prepare_context", "row_limit"),
         ("prepare_context", "ontology_context"),
-        # 結果の整形の中で、オントロジーの接地確認のグラフを作る時間（チャットでは約 15 秒あった）。
+        # 結果の整形の中で、オントロジーの接地確認のグラフを作る時間（約 15 秒あった）。
         ("format_results", "ontology_graph"),
     ]
     for record in steps:
@@ -401,5 +401,5 @@ def test_prepare_logs_each_step_with_elapsed_time(
         assert getattr(record, "job_id", None) == created.job_id
         assert getattr(record, "attempt", None) == 1
         assert isinstance(getattr(record, "elapsed_ms", None), int)
-    question = _chat_request().question
+    question = _ontology_request().question
     assert all(question not in str(value) for record in steps for value in record.__dict__.values())

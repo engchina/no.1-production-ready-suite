@@ -25,8 +25,8 @@ from .enterprise_ai_client import (
 )
 
 _SUBJECT = "回答前の確認"
-# 次の操作（「もう一度確認」「確認せずに SQL を生成」）は画面が出す（チャットと SQL 生成の画面で
-# 選べる操作が違う。MCP は呼び出し元が決める）。ここでは何が起きたか（理由）だけを書く。
+# 次の操作（「もう一度確認」「確認せずに SQL を生成」）は画面が出す（MCP は呼び出し元が
+# 決める）。ここでは何が起きたか（理由）だけを書く。
 
 
 def _find_direct_error(exc: BaseException | None) -> EnterpriseAiDirectError | None:

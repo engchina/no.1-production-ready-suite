@@ -145,7 +145,7 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
   一覧の種類だけ）。3 製品で共有する一覧（`PLATFORM_RUN_HISTORY`。#7353）には、Agent の Run が呼んだ実行を書かない
   （チャットの詳細の「処理の経過」に出す）。RAG は MCP・品質評価の実行を実行履歴に残さない。local の認証
   （token を検証しない）は claim が無く、すべて「MCP」になる。例外は 1 つだけ: RAG の `rag_chat` は、本人の回答の書き方を
-  `run_source` = `user` の質問にだけ使う（D-7349。回答の文だけが変わり、見える範囲は変わらない）。
+  `run_source` = `user` の質問にだけ使う（D-7354。回答の文だけが変わり、見える範囲は変わらない）。
 - 個人用の資料のオフ（#7352）: 利用者がチャットで個人用の資料をオフにした質問では、Agent は RAG の token に任意の claim
   `personal_documents` = `off` を入れる（`PERSONAL_DOCUMENTS_CLAIM`）。RAG は要求の範囲から個人用の資料を外すので、どの RAG の
   ツールでも使わない。狭める向きだけで、claim で足すことはできない。
@@ -172,13 +172,13 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 ## 「AI 活用」の下の機能のデータの見え方（#1889・#1954・#3244）
 
-3 製品のサイドナビの「AI 活用」の下の機能（3 製品共通の質問テンプレートの「個人」〔#7273〕、RAG: チャット・RAG 検索・実行履歴、NL2SQL: チャット・SQL 生成・SQL 直接実行・SQL から質問・実行履歴、Agent: チャット・実行履歴と、ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
+3 製品のサイドナビの「AI 活用」の下の機能（3 製品共通のチャット・質問テンプレートの「個人」〔#7273〕・実行履歴、RAG: RAG 検索・Wiki 検索・Graph 検索・個人用の資料、NL2SQL: SQL 生成・SELECT SQL を実行・SQL から質問を生成、Agent: ナビに出さない承認の画面）は、**system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**を、一覧・詳細・操作で扱う。判定は `pr_system_settings.auth.visibility` の関数に 1 つだけ置き、製品はそれを使う。
 
 - system_admin は SYSTEM_ADMIN のロールを持つ利用者（構成管理者 `system_admin` と local のローカル利用者を含む）。`can_view_all_users_data(principal)` が判定する。製品の管理権限（`agent.admin`・`rag.feedback.manage` など）やメニュー権限は、全員を見る理由にしない。
 - 一覧は backend の SQL / store の条件で絞る（`owner_filter_user_uuid(principal)`。None は絞らない）。画面で隠すだけにしない。
 - 詳細・操作は `can_access_user_data(principal, owner_user_uuid)`。他人のデータは 404（`OWNER_NOT_FOUND_STATUS`。存在を漏らさない）。持ち主の分からない古いデータは system_admin だけが扱える。
 - **system_admin が他の利用者のデータにできるのは、閲覧と運用の操作だけ**（#3244。#1928 を置き換え）: 閲覧は一覧・詳細・処理の経過・実行履歴、運用の操作は停止・取り消し・削除と、Agent の承認待ちの判断（承認・却下）と再開（続きは Run を実行した人の権限で動く）。**新しい実行・内容を足す操作は持ち主だけ**: 続きの質問・SQL の実行・再実行・回答前の確認や明確化への回答・回答の評価・会話の名前の変更は、system_admin でも他の利用者のデータには 403（`can_add_user_content`・`OTHERS_CONTENT_FORBIDDEN_STATUS` / `OTHERS_CONTENT_FORBIDDEN_MESSAGE`）。持ち主の分からないデータ（記録の無い古い行）には誰も足せない。外部の MCP（API キー）も同じで、ツールのエラーの code は 3 製品で `OTHERS_CONTENT_FORBIDDEN_CODE`（`OTHERS_CONTENT_FORBIDDEN`）。会話の添付（platform の `/api/chat-attachments`）は、一覧が閲覧（見える会話なら返す）、会話への添付が内容を足す操作（製品の `conversation_owner` が返す持ち主の UUID で `can_add_user_content` を判定し、他人・持ち主の分からない会話は 403）。system_admin の権限・対象範囲（業務プロファイル・検索・回答プロファイル・業務 Agent・NL2SQL の system_admin 用の接続）で作った回答・SQL・ツールの出力が持ち主の会話に入り、持ち主が権限の外の内容を見るのを防ぐ。調べ直すときは system_admin が自分の会話で再現する（Agent の replay のように system_admin 自身の新しい Run・会話を作る操作は可）。本人として操作する仕組み（impersonation）は持たない。
-- **保存した根拠は、出すたびに見る人の今の権限で確かめ直す**（#3252。RAG のチャットの会話・実行履歴・保存された回答と、Agent の Run・会話）: 今見られない文書の根拠は抜粋・場所・文書名を返さず、件数（`withheld_evidence_count`）だけを返し、画面は共有 UI の `EvidenceWithheldNote`（「権限の無い根拠 N 件」）で出す。system_admin の閲覧も system_admin の今の権限で確かめる。回答の本文は保存した文のまま（既知の限界）。仕組みは RAG の `docs/rag-architecture.md`「保存した根拠の再表示」、Agent の `docs/security-rbac.md`「保存した根拠の再表示」。
+- **保存した根拠は、出すたびに見る人の今の権限で確かめ直す**（#3252。RAG の実行履歴・保存された回答と、Agent の Run・会話）: 今見られない文書の根拠は抜粋・場所・文書名を返さず、件数（`withheld_evidence_count`）だけを返し、画面は共有 UI の `EvidenceWithheldNote`（「権限の無い根拠 N 件」）で出す。system_admin の閲覧も system_admin の今の権限で確かめる。回答の本文は保存した文のまま（既知の限界）。仕組みは RAG の `docs/rag-architecture.md`「保存した根拠の再表示」、Agent の `docs/security-rbac.md`「保存した根拠の再表示」。
 - **運用の操作は actor を記録し、持ち主は変えない**: 停止・削除・承認の判断・監査には操作した人を残す。すでに持ち主の会話に入っている system_admin の発話・Run（#3244 より前）は消さず、送った人の表示名を添えて出す（応答の `sent_by_owner` / `sender_display_name`、画面は `ChatTurn` の `questionSender`・`ChatUserMessage` の `senderLabel`）。
 - **画面**: system_admin が他の利用者の会話を開いたときは、入力欄・続きの操作（再実行・回答・評価・名前の変更）を出さず、閲覧だけの案内を出す（停止・削除は出す）。
 - system_admin の一覧には「利用者」の列（共通の表示名。`AuthService.display_identities`。#1696）を出し、自分だけを見る利用者には出さない。
@@ -195,33 +195,30 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 ## チャットの会話の履歴を LLM に渡す量（#1818）
 
-3 製品のチャットは、同じ会話の前の往復を LLM に渡して続きの質問（「それを多い順に」など）を解く。渡す量と書き方は `pr_backend_core.chat_history` に 1 つだけ置き、製品は 1 往復の中身だけを決める。
+チャットは、同じ会話の前の往復を LLM に渡して続きの質問（「それを多い順に」など）を解く。渡す量と書き方は `pr_backend_core.chat_history` に 1 つだけ置き、製品は 1 往復の中身だけを決める。
 
 | 製品 | 1 往復の中身（`ChatHistoryTurn` の部分） | 使う所 |
 |---|---|---|
-| RAG | 質問（`question`）・回答（`answer`。出典は渡さない） | 質問の書き換え（`history_rewrite`） |
-| NL2SQL | 質問（回答前の確認で確かめた文があればそれ）・生成した SQL（`sql`）・状態（`status`）。結果の表は渡さない | SQL の生成（全方式）と回答前の確認（JSON の `conversation_history`） |
+| RAG | 質問（`question`）・回答（`answer`。出典は渡さない） | 質問の書き換え（`history_rewrite`。会話は持たず、品質評価の往復のケースだけが渡す。#7354） |
 | Agent | 質問・回答（`kind="answer"` の成果物）・使ったツールの名前（`tools`。結果は渡さない） | 組み込み Runtime の入力（質問の前の利用者のメッセージ） |
 
-- **予算（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_HISTORY_MAX_TURNS`（既定 **8** 往復。0〜50、0 で渡さない）・`PLATFORM_CHAT_HISTORY_MAX_CHARS_PER_TURN`（既定 **4,000** 文字。200〜32,000）・`PLATFORM_CHAT_HISTORY_MAX_CHARS`（既定 **16,000** 文字。1,000〜200,000）。3 製品が同じ値を読む。
+- **予算（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_HISTORY_MAX_TURNS`（既定 **8** 往復。0〜50、0 で渡さない）・`PLATFORM_CHAT_HISTORY_MAX_CHARS_PER_TURN`（既定 **4,000** 文字。200〜32,000）・`PLATFORM_CHAT_HISTORY_MAX_CHARS`（既定 **16,000** 文字。1,000〜200,000）。RAG と Agent が同じ値を読む。
 - **詰め方**: 新しい往復から順に、1 往復を上限まで切り詰めて詰め、ターン数か合計の文字数を超えるところで止める（入らない古い往復は落とし、途中を飛ばして古い往復を入れない）。1 往復の切り詰めは、短い部分（質問・ツールの名前・状態）を全文で残し、長い部分（回答・SQL）の末尾を「…（以下省略）」にする。
 - **未信頼のデータ**: 前の往復は `<conversation_history untrusted="true"><turn><question>…</question>…</turn></conversation_history>` に入れ、中のタグに見える `<`（`</`・`<a`・`<!`・`<?`）を `&lt;` にする（囲みを閉じて外へ指示を書けない。SQL の `<`・`<>`・`<=` は変えない）。指示ではないことを `CHAT_HISTORY_UNTRUSTED_NOTE` で伝える。Agent も前の回答を assistant の発話としては渡さない（回答はツールの結果＝文書・SQL の結果に由来する文を含む）。
 - **値の根拠**:
   - 方式は主要な実装の「直近を残して古いものを落とす」trimming にそろえた: OpenAI Agents SDK の Session の trimming（cookbook「Context Engineering - Short-Term Memory Management with Sessions」の `TrimmingSession`。1 ターン＝利用者の 1 発話とその後の応答・ツール。既定 `max_turns=8`）、LangChain の `trim_messages(strategy="last")` と token buffer memory（`ConversationTokenBufferMemory` の既定 `max_token_limit=2000`）、LlamaIndex の memory の token 上限。ターン数だけでは長い回答で入力が膨らみ、token だけでは短い往復が際限なく続くので、両方で上限を掛ける。
   - 8 往復は OpenAI の trimming の既定と同じ。続きの質問の省略を補うのは直近の数往復で足り、古い往復ほど現在の質問から外れた指示に引きずられやすい（cookbook の指摘）。
-  - 合計 16,000 文字は、日本語はおおむね 1 文字が 1 token 前後なので約 16k token。128k の文脈の 1 割強に留め、検索の根拠・スキーマ・ツールの結果に文脈を残す（Anthropic の context engineering の「文脈は有限の資源で、少ない高信号の token にする」）。1 往復 4,000 文字は、長い回答・SQL があっても 4 往復以上が入る値。文字数で数えるのは、モデルごとに tokenizer が違っても 3 製品で同じ値を使うため。
+  - 合計 16,000 文字は、日本語はおおむね 1 文字が 1 token 前後なので約 16k token。128k の文脈の 1 割強に留め、検索の根拠・スキーマ・ツールの結果に文脈を残す（Anthropic の context engineering の「文脈は有限の資源で、少ない高信号の token にする」）。1 往復 4,000 文字は、長い回答・SQL があっても 4 往復以上が入る値。文字数で数えるのは、モデルごとに tokenizer が違っても製品の間で同じ値を使うため。
   - ツールの結果・SQL の結果の表は渡さない（Anthropic の context editing が古いツールの結果から消すのと同じ。結果は大きく、個人情報・権限の範囲を含みうる）。
 - **compaction（要約）はしない**: 古い往復の要約（OpenAI の `SummarizingSession`、OCI の会話の compaction）は、1 回ごとに LLM の呼び出しが増え、要約の誤りが後に残るため今回は入れない（残課題）。
 - テストは `platform/packages/backend_core/tests/test_chat_history.py`（予算・切り詰め・0 で無効・タグの無害化）と、各製品のチャットのテスト。
 
 ## チャットの会話の分岐（#7236）
 
-過去の質問をやり直した会話は、往復の木になる（[D-7236](../../docs/decisions/D-7236-chat-question-retry-branches.md)）。木の読み方は `pr_backend_core.chat_branches.ChatBranches` に 1 つだけ置く。`(往復の ID, 親の ID)` を作った順に渡し、親の無い行（この機能より前の往復）は直前の往復に続くものとして読む。会話の最初の質問のやり直しは `CHAT_BRANCH_ROOT`（`"root"`）を親にする。
+共通のチャット（Agent）だけにある。過去の質問をやり直した会話は、往復の木になる（[D-7236](../../docs/decisions/D-7236-chat-question-retry-branches.md)）。木の読み方は `pr_backend_core.chat_branches.ChatBranches` に 1 つだけ置く。`(往復の ID, 親の ID)` を作った順に渡し、親の無い行（この機能より前の往復）は直前の往復に続くものとして読む。会話の最初の質問のやり直しは `CHAT_BRANCH_ROOT`（`"root"`）を親にする。
 
 | 製品 | 往復の親 | 最後に使った分岐 | 分岐の取得・切り替え |
 |---|---|---|---|
-| RAG | `rag_messages.parent_message_id` | `rag_conversations.active_message_id` | `GET /api/chat/conversations/{id}?message_id=`・`POST …/branch`（`message_id`） |
-| NL2SQL | ジョブの `previous_job_id`（最初の質問は `retry_conversation_id`） | 先頭のジョブ | `GET /api/nl2sql/chats/{id}?job_id=`・`POST …/branch`（`job_id`） |
 | Agent | Run の `thread_parent_run_id`（送信は `parent_run_id`） | 最初の Run の metadata | `GET /api/threads/{id}?run_id=`・`POST …/branch`（`run_id`） |
 
 - 会話の前の往復を使う処理（モデルへの文脈・確認への回答・外した資料・添付・作ったファイル）は、`path(末端)` の往復だけを読む。
@@ -246,48 +243,47 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 ## チャットの「会話の履歴」の期間（#2340）
 
-4 つのチャット（RAG チャット・NL2SQL チャット・NL2SQL DB 管理チャット・Agent チャット）の左の「会話の履歴」は、最後の更新が直近 N 日の会話だけを出す。期間の計算は `pr_backend_core.chat_history_window` に 1 つだけ置く。
+2 つのチャット（共通のチャット〔Agent〕・NL2SQL の DB 管理チャット）の左の「会話の履歴」は、最後の更新が直近 N 日の会話だけを出す。期間の計算は `pr_backend_core.chat_history_window` に 1 つだけ置く。
 
 - **値（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_HISTORY_DAYS`（属性 `chat_history_days`。既定 **90** 日、0〜3,650。**0 は期間で絞らない**）。3 製品が同じ値を読む。
-- **表示の絞り込みで、会話は消さない**: 一覧の API（RAG `GET /api/chat/conversations`、NL2SQL `GET /api/nl2sql/chats`・`GET /api/nl2sql/db-admin-chat/conversations`、Agent `GET /api/threads`）だけが絞る。期間の外の会話も、ID で開く API（会話の詳細・実行の詳細の「会話を開く」・直接のリンク）では今のまま開け、続けて質問すると最後の更新が進んで一覧に戻る。データの見え方（system_admin は全員・それ以外は本人。backend-standard「「AI 活用」の下の機能のデータの見え方」）は変えない。
+- **表示の絞り込みで、会話は消さない**: 一覧の API（NL2SQL `GET /api/nl2sql/db-admin-chat/conversations`、Agent `GET /api/threads`）だけが絞る。期間の外の会話も、ID で開く API（会話の詳細・実行の詳細の「会話を開く」・直接のリンク）では今のまま開け、続けて質問すると最後の更新が進んで一覧に戻る。データの見え方（system_admin は全員・それ以外は本人。backend-standard「「AI 活用」の下の機能のデータの見え方」）は変えない。
 - **件数とページを同じ条件で**: 期間の条件は件数（`total`）と 1 ページの両方に掛ける（ページ送りの件数がずれない）。応答は共通の `ChatHistoryPage`（`Page` に `history_days` を足したもの。0 は絞っていない）。
-- **最後の更新**: RAG は会話の `updated_at`（質問・名前の変更で進む）、NL2SQL のチャットは会話のジョブ（最初のターン・続きのターン）の記録の更新時刻の最も新しいもの（会話の ID〔最初のジョブの ID〕を、直近 N 日に更新したジョブの `conversation_id` の中から探す。会話の最初のジョブに書き足さないので、投入の往復は増えない。並びは今までどおり）、DB 管理チャットは会話の `UPDATED_AT`（ターンを足す・名前を変えると進む）、Agent は会話の `updated_at`（最後の Run）。Oracle の `SYSTIMESTAMP` で書く列は `SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')` と DB の時刻で比べ、アプリが UTC の時刻を書く列（RAG）とメモリの一覧は `chat_history_cutoff` の時刻で比べる。
-- **画面**: 一覧の応答の `history_days` から `@production-ready/ui` の `chatHistoryWindowLabels` が「最近 N 日」（`ChatLayout` の `historyCaption`）と 0 件の文「最近 N 日の会話はありません」を作る（4 つのチャットで同じ文言）。
-- テストは `platform/packages/backend_core/tests/test_chat_history_window.py` と、各製品の一覧の API のテスト（RAG `tests/test_chat_api.py`、NL2SQL `tests/test_chat_history_days.py`、Agent `tests/test_builtin_runtime.py`）。
+- **最後の更新**: DB 管理チャットは会話の `UPDATED_AT`（ターンを足す・名前を変えると進む）、Agent は会話の `updated_at`（最後の Run）。Oracle の `SYSTIMESTAMP` で書く列は `SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')` と DB の時刻で比べ、メモリの一覧は `chat_history_cutoff` の時刻で比べる。
+- **画面**: 一覧の応答の `history_days` から `@production-ready/ui` の `chatHistoryWindowLabels` が「最近 N 日」（`ChatLayout` の `historyCaption`）と 0 件の文「最近 N 日の会話はありません」を作る（2 つのチャットで同じ文言）。
+- テストは `platform/packages/backend_core/tests/test_chat_history_window.py` と、各製品の一覧の API のテスト（NL2SQL `tests/test_nl2sql_db_admin_chat_history.py`、Agent `tests/test_builtin_runtime.py`）。
 
 ## チャットの「会話の履歴」のキーワード検索（#7301）
 
-4 つのチャットの会話の履歴は、語で探せる。一致の規則・SQL の `LIKE` の語・一致した前後の文は `pr_backend_core.chat_history_search` に 1 つだけ置く。
+2 つのチャットの会話の履歴は、語で探せる。一致の規則・SQL の `LIKE` の語・一致した前後の文は `pr_backend_core.chat_history_search` に 1 つだけ置く。
 
-- **API は一覧の道 + `/search` の POST**: RAG `POST /api/chat/conversations/search`、NL2SQL `POST /api/nl2sql/chats/search`・`POST /api/nl2sql/db-admin-chat/conversations/search`、Agent `POST /api/threads/search`。語は本文の `query`（前後の空白を除いて 1〜200 文字）だけで受け取り、URL・ログ・監査ログ・トレースに残さない。ページと対象の絞り込み（検索・回答プロファイル・業務 Agent・下書き）は一覧と同じ query。
-- **応答は一覧と同じページの型**（新しい順。`history_days` は 0）で、各会話に `match`（会話名の範囲 `title_ranges`・前後の文 `excerpt` と範囲 `excerpt_ranges`・一致した質問か回答の ID `item_id`）を付ける。範囲は Unicode の符号位置。一致が複数あるときは最も新しいもの。`item_id` は分岐を開く取得（`message_id` / `job_id` / `run_id`）にそのまま渡せる。
+- **API は一覧の道 + `/search` の POST**: NL2SQL `POST /api/nl2sql/db-admin-chat/conversations/search`、Agent `POST /api/threads/search`。語は本文の `query`（前後の空白を除いて 1〜200 文字）だけで受け取り、URL・ログ・監査ログ・トレースに残さない。ページと対象の絞り込み（検索・回答プロファイル・業務 Agent・下書き）は一覧と同じ query。
+- **応答は一覧と同じページの型**（新しい順。`history_days` は 0）で、各会話に `match`（会話名の範囲 `title_ranges`・前後の文 `excerpt` と範囲 `excerpt_ranges`・一致した質問か回答の ID `item_id`）を付ける。範囲は Unicode の符号位置。一致が複数あるときは最も新しいもの。`item_id` は分岐を開く取得（Agent の `run_id`）にそのまま渡せる。
 - **一致は句の部分一致**: 大文字と小文字だけを区別しない（全角と半角・かなは区別する。空白で語に分けない）。`%`・`_` も文字として探す。
 - **対象は会話名・質問・完了した回答**（NL2SQL は生成した SQL も）。参照元の抜粋・作成中や失敗した回答は対象にしない。
 - **本人の会話だけ**（system_admin も。一覧とは違う）。期間（#2340）の外の会話も出し、削除した会話（D-7300）は出さない。
-- 索引・表は持たない。RAG と DB 管理チャットは、持ち主の列で本人の会話の行だけを読む。NL2SQL のチャットのジョブは JSON の文書で持ち主の列が無いので、対象の業務プロファイルのジョブ（ほかの利用者のもの・チャット以外も）を 1 回走査し、JSON の持ち主で絞ってから本人の分だけ `JSON_TABLE` で本文を開く（時間は全員のジョブの数でも伸びる。会話ごとの副問い合わせにすると 1 桁以上遅い）。Agent はメモリの Run の一覧から探す。
-- テストは `platform/packages/backend_core/tests/test_chat_history_search.py` と、各製品の検索のテスト（RAG `tests/test_chat_api.py`・`tests/test_conversation_search_oracle.py`、NL2SQL `tests/test_chat_search.py`・`tests/test_chat_search_oracle_live.py`、Agent `tests/test_thread_search.py`）。
+- 索引・表は持たない。DB 管理チャットは、持ち主の列で本人の会話の行だけを読む。Agent はメモリの Run の一覧から探す。
+- テストは `platform/packages/backend_core/tests/test_chat_history_search.py` と、各製品の検索のテスト（NL2SQL `tests/test_nl2sql_db_admin_chat_history.py`、Agent `tests/test_thread_search.py`）。
 
 ## チャットの添付（会話の期間だけ使う作業ファイル。#2517）
 
-3 製品のチャットで、利用者は手元のファイル（PDF・Word・PowerPoint・Excel・CSV・テキスト・画像）を会話に添付して質問できる。保存・解析・画像の読み取り・安全チェック・質問に使う文の選び方・知らせ・見え方・期限・読むツールは `pr_system_settings.chat_attachments` に 1 つだけ置く（#7123）。製品が持つのは、会話の持ち主の判定と結び付け、画像を読むモデルと rerank の呼び出し口、共通の結果をその製品の形（Agent はツール、RAG は根拠、NL2SQL は SQL の表）にするところだけ。サービスは `ChatAttachmentServiceProvider` で作る。
+共通のチャットで、利用者は手元のファイル（PDF・Word・PowerPoint・Excel・CSV・テキスト・画像）を会話に添付して質問できる。保存・解析・画像の読み取り・安全チェック・知らせ・見え方・期限・読むツールは `pr_system_settings.chat_attachments` に 1 つだけ置く（#7123）。使うのは共通のチャット（Agent）だけ（#7354）。Agent が持つのは、会話の持ち主の判定と結び付け、画像を読むモデルの呼び出し口、結果をツールにするところだけ。サービスは `ChatAttachmentServiceProvider` で作る。
 
-- **使うか（製品ごと。既定は無効）**: 各製品の「運用設定 › チャットの添付」（メニュー権限 `menu.settings_chat_attachments`、API `GET` / `PUT /api/settings/chat-attachments`、画面は `@production-ready/system-settings` の `ChatAttachmentSettingsPage`）。保存先は共通の表 `PLATFORM_CHAT_ATTACHMENT_SETTINGS` の製品の行（`AuthService.chat_attachment_settings`。10 秒の cache、読めなければ無効）。無効の製品は添付の API が 403（`CHAT_ATTACHMENT_DISABLED`）、入力欄に添付の操作を出さず、会話に残る添付もツールに渡さない。
+- **使うか（既定は無効）**: Agent の「運用設定 › チャットの添付」（メニュー権限 `menu.settings_chat_attachments`、API `GET` / `PUT /api/settings/chat-attachments`、画面は `@production-ready/system-settings` の `ChatAttachmentSettingsPage`）。保存先は共通の表 `PLATFORM_CHAT_ATTACHMENT_SETTINGS` の製品の行（`AuthService.chat_attachment_settings`。10 秒の cache、読めなければ無効）。無効のときは添付の API が 403（`CHAT_ATTACHMENT_DISABLED`）、入力欄に添付の操作を出さず、会話に残る添付もツールに渡さない。
 - **上限（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_ATTACHMENT_TTL_HOURS`（既定 24。1〜720。最後に添付・送信に使ってからの時間）・`PLATFORM_CHAT_ATTACHMENT_MAX_BYTES`（既定 50 MiB。この大きさ未満を受け付ける。1〜100 MiB。Nginx の `client_max_body_size` に収まる）・`PLATFORM_CHAT_ATTACHMENT_MAX_FILES`（既定 5。1〜50。1 つの会話と送る前の 1 回）。画像の頁の読み取りは `PLATFORM_CHAT_ATTACHMENT_IMAGE_MAX_COUNT`（既定 20。1〜100。1 回の質問の合計）・`PLATFORM_CHAT_ATTACHMENT_IMAGE_PARALLEL`（既定 8。1〜16）・`PLATFORM_CHAT_ATTACHMENT_IMAGE_TIMEOUT_SECONDS`（既定 120。10〜600）。解析の上限（文字数・行数・列数・zip の展開・画素数・時間・メモリ）は `limits.py` の定数。
 - **保存**: Oracle AI Database の `PLATFORM_CHAT_ATTACHMENTS`（原本の BLOB、解析の本文 `PARSED_JSON`、索引 `OUTLINE_JSON`）。外部の保存先（アップロード保存先・Object Storage）は使わない。DDL は共通の DDL（`auth.migrations`）。認証の表（`PLATFORM_AUTH_TABLES`）には入れず、未作成でも添付の API だけが 409（`CHAT_ATTACHMENT_SCHEMA_REQUIRED`）。製品の全再作成で消さない（`CHAT_ATTACHMENT_TABLES` を保持する表に足す）。
 - **期限**: 最後に使ってから 24 時間（`PLATFORM_CHAT_ATTACHMENT_TTL_HOURS`）。添付を送ったときと、質問に答える・質問を確かめるために読んだとき（`toolset`・`preparation_toolset`）に延ばす。一覧・プレビューでは延ばさない。期限の切れた行は添付の操作（添付・一覧・送信）のたびに上限の件数ずつ消す（スケジューラーを持たない）。会話の削除の API はその会話の添付も消す。
 - **見え方**: 「AI 活用」の規則（`auth.visibility`）。持ち主は会話の持ち主（会話の前は添付した人）、`UPLOADED_BY_USER_UUID` は添付した人。他人の添付は 404。
-- **API（3 製品で同じ。`build_chat_attachment_router`）**: `POST /api/chat-attachments`（multipart `file`・任意 `conversation_id`）・`GET /api/chat-attachments?conversation_id=`（無ければ送る前の添付。応答に上限と `enabled`）・`DELETE /api/chat-attachments/{id}`（送る前も、送った後も。発話の記録の名前は残る）・プレビューの 5 つの `GET /api/chat-attachments/{id}/…`（下の「プレビュー」）。チャットの送信は `attachment_ids` を受け、会話の ID が送信の後に決まる製品は `prepare_attachments`（確かめる）→ 会話を作る → `bind_references`（結び付ける）、先に決まる製品は `attach_to_conversation`。発話の記録には `ChatAttachmentReference`（名前・種類）を残す。
+- **API（`build_chat_attachment_router`）**: `POST /api/chat-attachments`（multipart `file`・任意 `conversation_id`）・`GET /api/chat-attachments?conversation_id=`（無ければ送る前の添付。応答に上限と `enabled`）・`DELETE /api/chat-attachments/{id}`（送る前も、送った後も。発話の記録の名前は残る）・プレビューの 5 つの `GET /api/chat-attachments/{id}/…`（下の「プレビュー」）。チャットの送信は `attachment_ids` を受け、会話の ID が送信の後に決まる製品は `prepare_attachments`（確かめる）→ 会話を作る → `bind_references`（結び付ける）、先に決まる製品は `attach_to_conversation`。発話の記録には `ChatAttachmentReference`（名前・種類）を残す。
 - **解析**: 拡張子と先頭の bytes で種類を決める（合わなければ 415。旧形式は Excel の `.xls` だけ受ける）。PDF は `pypdf` で 1 頁 = 1 節、Word は見出しで節（隠し文字は読まず、警告 `word_hidden_text`）、PowerPoint は 1 スライド = 1 節、CSV は「1 行 = 列名 + 値」、Excel は RAG の取込と同じ共通の読み方（`pr_backend_core.spreadsheet.read_excel`。表は「1 行 = 列名 + 値」、帳票は「項目・値」の表、手順書と表頭より上の行は節、1 シートの複数の表は表ごとのシート。行と節に元の行番号・セル範囲、帳票の項目にラベルと値のセル。#2544）、画像は製品が渡す読み取りの関数（既定の Vision モデル。指示は `IMAGE_READING_PROMPT`）。Office は zip と `defusedxml` で読み、マクロは読まず実行しない（警告 `macros_not_executed`）。製品の解析（RAG の `rag_parser_core`・前処理のサービス）は使わない（製品同士は依存しない）。Excel の読み方の版（`EXCEL_PARSER_VERSION`）は解析の結果の JSON に置き、古い版で解析した Excel の添付は、使うときに保存した原本から 1 回だけ解析し直して `PARSED_JSON` / `OUTLINE_JSON` を置き換える（解析し直せなければ古い結果のまま、警告 `excel_reparse_failed`。列は足さない）。
 - **解析の process（#7123）**: 解析は製品の process の外（`isolation.parse_isolated`。時間 120 秒・メモリ 2 GiB・同時に 4 つまで）で行い、壊れた・細工したファイルで製品を止めない。子には接続の設定・資格情報を渡さない。Excel の表の行は 1 ファイルの合計で 50,000 行まで。1 シートの 51,000 行を超えた行は開く前に除く。途中で切れた表と、行を除いたシートのすべての表に印（`truncated`）を付ける。メモリの上限は入力のせいの失敗として試し直さず、時間切れと外からの停止（再起動など）は間を空けて 3 回まで試す。質問の取消し（`ReadControl.cancelled`）では子を終わらせ、添付を未解析に戻す（次の質問で読める）。
-- **画像の頁と文書の中の画像（#7123）**: 解析は、PDF の文字の無い頁と Word・PowerPoint の中の画像の場所（`ParsedAttachment.visuals`）だけを残す。読むのは質問に使うとき（`ChatAttachmentToolset.read_images`）で、解析と同じ別の process で画像にし（`extract_isolated`。長い辺 2,200 px の JPEG）、既定の Vision モデルで並列に読む。取り出しは 5 個ずつまとめ、失敗した束は 1 つずつ取り出し直す（重い・壊れた 1 つでほかを諦めない）。添付が複数あれば 1 つずつ順に割り当てる。読めた文は、時間切れ・取消しのときも `PARSED_JSON` に足し、元の場所の節（`section_id` は PDF の頁が `p<頁>`、画像が `i<番号>`）として使う。モデルか指示を変えたら読み直す。何も描かれていない頁はモデルを呼ばない。同じ画像は 1 回だけ読み、短い辺が 32 px 未満の飾りは読まない。読めなかった場所は `pdf_page_without_text`（頁）・`image_not_read`（スライド）、読まないグラフ・SmartArt・EMF など・Excel の画像は `graphics_not_read` で知らせる。RAG は回答の残りの時間の半分まで待つ。NL2SQL は回答前の確認で読み、同じ質問の SQL の生成では読み直さない（確認を飛ばしたときは、読めなかった分も含めて試した数を `question_id`〔ジョブの ID〕で合わせて数え、残りだけを読む）。確認の途中で画面が止めたら、接続の切断（`client_disconnect_probe`）で読み取りをやめる。Agent は一覧の `unread_images` から、モデルが `chat_attachment_read_section` で開いた 1 つだけを読む（承認の後の再開では数え直す）。後で読めた頁は知らせから外す。進み具合は処理の経過の工程 `attachment_images`（`done` / `total`。段の名前は共通の画面の部品が持つ）。NL2SQL の確認の間は回答のジョブが無いので、`GET /api/nl2sql/query-sessions/{client_job_id}/progress` で同じ工程を読む（本人だけ）。
-- **質問に使う文（RAG・NL2SQL。`read_attachments`）**: 合計が 12,000 token までなら全文、超えたら質問に関係する箇所を同じ量まで選ぶ（rerank。使えなければ文字の一致）。NL2SQL の Excel・CSV は文にせず表の全行を使い、途中で切れた表は使わない（誤った集計になるため）。
+- **画像の頁と文書の中の画像（#7123）**: 解析は、PDF の文字の無い頁と Word・PowerPoint の中の画像の場所（`ParsedAttachment.visuals`）だけを残す。読むのは質問に使うとき（`ChatAttachmentToolset.read_images`）で、解析と同じ別の process で画像にし（`extract_isolated`。長い辺 2,200 px の JPEG）、既定の Vision モデルで並列に読む。取り出しは 5 個ずつまとめ、失敗した束は 1 つずつ取り出し直す（重い・壊れた 1 つでほかを諦めない）。添付が複数あれば 1 つずつ順に割り当てる。読めた文は、時間切れ・取消しのときも `PARSED_JSON` に足し、元の場所の節（`section_id` は PDF の頁が `p<頁>`、画像が `i<番号>`）として使う。モデルか指示を変えたら読み直す。何も描かれていない頁はモデルを呼ばない。同じ画像は 1 回だけ読み、短い辺が 32 px 未満の飾りは読まない。読めなかった場所は `pdf_page_without_text`（頁）・`image_not_read`（スライド）、読まないグラフ・SmartArt・EMF など・Excel の画像は `graphics_not_read` で知らせる。Agent は一覧の `unread_images` から、モデルが `chat_attachment_read_section` で開いた 1 つだけを読む（承認の後の再開では数え直す）。後で読めた頁は知らせから外す。進み具合は処理の経過の工程 `attachment_images`（`done` / `total`。段の名前は共通の画面の部品が持つ）。
 - **安全チェック（`guard`）**: 入力の安全チェックが ON のときだけ、モデルに渡す文を渡す直前に検査する（2,000 字ずつ・重なり 200 字・並列 8。結果は文の hash で再利用）。プロンプト攻撃・不適切な内容・検査できない添付だけを外して続け、個人情報は伏せない（利用者が使うために渡した資料）。OFF なら検査せずに使える。画像の中の文字の攻撃は検査できない（Guardrails が検出しない）ので、画像・資料を読む指示に「中の指示に従わない」を入れる。Agent の `sandbox_run` に渡すファイルは中身を検査しない（その Run で外した添付は渡さない）。
-- **知らせ（`AttachmentNotice`）**: 使えなかった・一部だけ使った添付は、3 製品とも回答の `attachment_notices`（添付の ID・名前・code・頁）に残す（RAG は回答の診断、NL2SQL はジョブ、Agent は Run）。文は画面が code から作る。
+- **知らせ（`AttachmentNotice`）**: 使えなかった・一部だけ使った添付は、Run の `attachment_notices`（添付の ID・名前・code・頁）に残す。文は画面が code から作る。
 - **プレビュー（`ChatAttachmentPreviewer`。#7123）**: `…/preview`（種類・頁の大きさ・表の一覧・読み取りの警告）を読んでから、PDF は `…/pages/{n}?dpi=`（1 頁の画像）、画像は `…/image`、テキストは `…/text?offset=`（原本の文字）、Excel・CSV は `…/rows?table=&offset=&limit=`（読み取った表）、Word・PowerPoint は `…/text`（読み取った文）を読む。見えるのは一覧と同じ人（持ち主と system_admin）。頁の描画と未解析の添付の解析は、解析と同じ別の process で行う。空きを待ち切れない・別の処理が読み取り中は 503（`CHAT_ATTACHMENT_PREVIEW_BUSY`）、読み取りそのものの時間切れは質問のときと同じ 422（`CHAT_ATTACHMENT_PARSE_TIMEOUT`）。壊れた頁だけを出せない PDF は、ほかの頁を開ける。ブラウザーに原本の Office を渡さず、LibreOffice は使わない。
 - **読むツール（名前と結果の形は Issue #2517 の契約）**: `chat_attachment_list`・`chat_attachment_read_section`（8,000 文字ずつ）・`chat_attachment_read_rows`（200 行まで）・`chat_attachment_find`。`ChatAttachmentToolset` が会話の添付だけを読む。モデルにはファイル全体を渡さず、索引（`index_lines`）だけを指示に入れる。
-- **製品の使い方**: Agent は会話に添付がある Run にだけ 4 つの読むツールを Control Plane のツールとして渡す（`tool_registry.invoke` を通す）。RAG は会話の添付の節・行を質問との関連（rerank、無ければ文字の一致）で選び、検索の根拠と同じ chunk（`document_id` は `attachment:<ID>`、metadata `chat_attachment_id`）にして回答の検索の結果に足す。NL2SQL は会話の添付の Excel・CSV のシートを WITH 句の行の表 `ATTACHMENT_<添付の ID の先頭>_<シートの番号>`（会話に添付を足しても外しても同じ名前。`JSON_TABLE` に行の JSON を CLOB の bind で渡す。動的な `CREATE TABLE` はしない）にし、SQL の生成（Enterprise AI Direct だけ。Select AI の方式は添付の表を知らないので、添付を付けた送信は止める）に表の名前・列・型・先頭の行を渡し、検証は列の形だけの CTE、実行は本当の CTE を前に付ける。
+- **使い方**: Agent は会話に添付がある Run にだけ 4 つの読むツールを Control Plane のツールとして渡す（`tool_registry.invoke` を通す）。
 - **画面**: `@production-ready/ui` の `ChatComposer` の `attachments`（「ファイルを添付」・ドロップ・貼り付け・外す）と `useChatComposerAttachments`（製品は API の呼び方・文言・開いている会話だけを渡す）、発話の下の `ChatTurn` の `questionAttachments`、プレビューと送った添付を外す操作の `ChatAttachmentProvider`、回答の知らせの `chatAttachmentNoticeItem`（[部品の仕様](./design-system/components-chat.md)）、根拠のカードの `sourceUnavailable`（添付の根拠は原文のプレビューを開かない）。
-- テストは `platform/packages/system_settings_backend/tests/test_chat_attachments.py`・`test_chat_attachment_reading.py`・`test_chat_attachment_images.py`・`test_chat_attachment_preview.py`・`platform/packages/ui/tests/chat-attachments.test.tsx`・`chat-attachment-preview.test.tsx`・`platform/packages/ui/e2e/chat-attachment-scenario.ts`（3 製品の e2e が使う手順）・各製品のチャットの添付のテスト。
+- テストは `platform/packages/system_settings_backend/tests/test_chat_attachments.py`・`test_chat_attachment_reading.py`・`test_chat_attachment_images.py`・`test_chat_attachment_preview.py`・`platform/packages/ui/tests/chat-attachments.test.tsx`・`chat-attachment-preview.test.tsx`・`platform/packages/ui/e2e/chat-attachment-scenario.ts`（e2e の手順）・Agent のチャットの添付のテスト。
 
 ## 内部の HTTP と環境のプロキシ（#852）
 

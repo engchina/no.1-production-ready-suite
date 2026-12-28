@@ -1,4 +1,4 @@
-"""回答の記録・会話の回答に保存する引用と評価の入力を、使う項目だけにする（#1371）。
+"""回答の記録に保存する引用と評価の入力を、使う項目だけにする（#1371）。
 
 検索の結果（``RetrievedChunk``）の ``metadata`` には、索引の内部の項目
 （``engine_metadata_json`` / ``engine_search_text`` / ``source_record_refs_json`` など）と
@@ -10,10 +10,10 @@
 
 - 画面の引用カード・根拠のプレビュー（``frontend/src/lib/chunk-metadata.ts`` / ``answer-text.ts`` /
   ``bbox.ts`` / ``components/search/CitationCard.tsx`` / ``CitationSourceSheet.tsx``）。
-  保存済みの回答の詳細・会話の回答の再表示で同じ部品を使う。
+  保存済みの回答の詳細で同じ部品を使う。
 - 保存した回答の評価の決定的な指標（``app/rag/answer_metrics.py`` /
   ``file_processing_evaluation.citation_traceability_coverage``）。
-- 会話の回答へのフィードバックの引用の控え
+- 回答へのフィードバックの引用の控え
   （``app/api/routes/feedback.py`` の ``_feedback_citations``）。
 
 親子階層（small-to-big）の要素の表示領域は ``engine_metadata_json.layout.display_regions`` から
@@ -25,11 +25,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import suppress
 from typing import Any
-
-from pr_system_settings.chat_attachments import AttachmentNotice
-from pydantic import ValidationError
 
 from app.schemas.search import RetrievedChunk
 
@@ -102,8 +98,6 @@ _EVIDENCE_KEYS = (
     # どの版の chunk かが分かる）と、ベクトル検索と全文検索を統合した値。
     "chunk_set_id",
     "rrf_score",
-    # チャットの添付の根拠の印（添付の ID。#2517。画面は原文のプレビュー・文書を開かない）。
-    "chat_attachment_id",
 )
 _PREVIEW_KEYS = (
     # 本人の個人用の資料の根拠（画面の「個人用」の印。#7274）。
@@ -209,37 +203,6 @@ _EVALUATION_EVIDENCE_KEYS = (
 ANSWER_RECORD_WARN_CHARS = 512 * 1024
 
 
-def answer_format_record(value: object) -> dict[str, str] | None:
-    """生成時の表示形式だけを返す。現在の設定で過去の回答を再解釈しない。"""
-    if not isinstance(value, Mapping):
-        return None
-    entries = {
-        key: item for key, item in value.items() if isinstance(key, str) and isinstance(item, str)
-    }
-    return entries or None
-
-
-def attachment_notices_record(value: object) -> list[dict[str, Any]]:
-    """回答の診断の ``attachment_notices``（添付の知らせ。#7123）。形の違う要素は捨てる。"""
-    notices: list[dict[str, Any]] = []
-    for item in value if isinstance(value, list) else []:
-        with suppress(ValidationError):
-            notices.append(AttachmentNotice.model_validate(item).model_dump(mode="json"))
-    return notices
-
-
-def other_response_models(llm: object) -> list[str]:
-    """回答の診断の ``models.llm`` から、要求したモデルと違う、応答で返ったモデル（#5699）。"""
-    if not isinstance(llm, Mapping) or not isinstance(llm.get("response_model_ids"), list):
-        return []
-    requested = llm.get("model_id")
-    return [
-        model
-        for model in llm["response_model_ids"]
-        if isinstance(model, str) and model and model != requested
-    ]
-
-
 def stored_citation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     """引用の metadata から保存する項目だけを残す（要素の表示領域は ``display_regions``）。"""
     stored = {
@@ -261,7 +224,7 @@ def stored_citation(chunk: RetrievedChunk) -> RetrievedChunk:
 
 
 def stored_citations(chunks: Iterable[RetrievedChunk]) -> list[dict[str, Any]]:
-    """保存する引用の JSON（回答の記録・会話の回答の ``citations_json``）。"""
+    """保存する引用の JSON（回答の記録の ``citations_json``）。"""
     return [stored_citation(chunk).model_dump(mode="json") for chunk in chunks]
 
 

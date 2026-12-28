@@ -1,9 +1,16 @@
 """会話履歴による質問補完の共有契約。"""
 
+import hashlib
+import json
 from typing import Literal
 
 from pr_backend_core.chat_history import CHAT_HISTORY_UNTRUSTED_NOTE
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def context_digest(value: object) -> str:
+    """確認の質問が同じかを、文を持ち回らずに比べるための値。"""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
 class HistoryConfirmation(BaseModel):

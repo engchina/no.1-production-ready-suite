@@ -146,8 +146,13 @@ def _all_pages(path: str, headers: dict[str, str]) -> list[dict[str, Any]]:
         offset += data["limit"]
 
 
-def _run_ids(headers: dict[str, str]) -> set[str]:
-    return {item["id"] for item in _all_pages("/api/runs", headers)}
+def _readable_runs(headers: dict[str, str], *runs: RunState) -> set[str]:
+    """詳細を開ける Run（ほかの利用者の Run は 404、業務 Agent の範囲の外は 403）。"""
+    return {
+        run.id
+        for run in runs
+        if client.get(f"/api/runs/{run.id}", headers=headers).status_code == 200
+    }
 
 
 def _approval_ids(headers: dict[str, str]) -> set[str]:
@@ -166,13 +171,10 @@ def test_run_list_and_detail_are_scoped_by_principal(
         "X-Agent-Roles": "admin",
         "X-Agent-Business-Views": "*",
     }
-    ids = _run_ids(headers)
-    assert scope_data.run_a1.id in ids
-    assert scope_data.run_a_no_view.id in ids
-    assert scope_data.run_a2.id in ids
-    assert scope_data.run_b.id not in ids
-
-    assert client.get(f"/api/runs/{scope_data.run_a1.id}", headers=headers).status_code == 200
+    in_scope_runs = (scope_data.run_a1, scope_data.run_a2, scope_data.run_a_no_view)
+    assert _readable_runs(headers, *in_scope_runs, scope_data.run_b) == {
+        run.id for run in in_scope_runs
+    }
     # 承認の一覧・詳細も同じ対象範囲（#1897）。範囲外の承認は詳細も 404。
     approval_ids = _approval_ids(headers)
     assert scope_data.run_a1.approvals[0].id in approval_ids
@@ -201,7 +203,6 @@ def test_run_list_and_detail_are_scoped_by_principal(
     # 同じ範囲の、ほかの利用者の Run は一覧に出さず、詳細・成果物・イベントは 404（#1889）。
     _scoped_user(auth, "scoped-peer", ["menu.chat", "menu.history"])
     peer = login("scoped-peer")
-    assert _run_ids(peer) == set()
     for path in ("", "/artifacts", "/events", "/trace"):
         assert (
             client.get(f"/api/runs/{scope_data.run_a1.id}{path}", headers=peer).status_code == 404
@@ -214,27 +215,9 @@ def test_run_list_and_detail_are_scoped_by_principal(
 def test_only_system_admin_sees_all_runs(auth: ProductionAuth, scope_data: ScopeData) -> None:
     """全員の Run を見られるのは system_admin だけ（`agent.admin` は理由にしない。#1889）。"""
     auth.user_with_permissions("agent-admin", ["agent.admin"])
-    expected = {
-        scope_data.run_a1.id,
-        scope_data.run_a2.id,
-        scope_data.run_b.id,
-        scope_data.run_a_no_view.id,
-    }
-    assert not expected & _run_ids(login("agent-admin"))
-    admin = login_configured_admin()
-    assert expected <= _run_ids(admin)
-    runs = _all_pages("/api/runs", admin)
-    # 持ち主の分からない古い Run（created_by なし）は表示名の対応表に入らない（画面は削除済み）。
-    assert all(run["created_by_user_uuid"] is None for run in runs if run["id"] in expected)
-    # 一般の利用者には「利用者」の対応表を返さない。
-    owner = _scoped_user(auth, "owner-1889", ["menu.history"], owns=scope_data)
-    auth.store.users[owner].display_name = "持ち主 太郎"
-    assert all(
-        run["creator_display_names"] == {} for run in _all_pages("/api/runs", login("owner-1889"))
-    )
-    # 対応表はページの行の分（#1897）。この利用者の Run の行のページで確かめる。
-    owned = [run for run in _all_pages("/api/runs", admin) if run["id"] in expected]
-    assert owned and all(run["creator_display_names"][owner] == "持ち主 太郎" for run in owned)
+    runs = (scope_data.run_a1, scope_data.run_a2, scope_data.run_b, scope_data.run_a_no_view)
+    assert _readable_runs(login("agent-admin"), *runs) == set()
+    assert _readable_runs(login_configured_admin(), *runs) == {run.id for run in runs}
 
 
 def test_audit_is_scoped_by_principal(auth: ProductionAuth, scope_data: ScopeData) -> None:

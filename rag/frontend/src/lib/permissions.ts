@@ -13,7 +13,7 @@ export const MENU_PERMISSIONS = {
   chat: "menu.chat",
   // 自分だけの資料の登録・表示・削除と、その資料の検索（#7274）。
   personalDocuments: "menu.personal_documents",
-  // 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
+  // 実行履歴（3 製品の実行の一覧と、RAG の実行の詳細。#1890）。
   questionTemplates: "menu.question_templates",
   history: "menu.history",
   searchAnswerProfiles: "menu.search_answer_profiles",
@@ -47,7 +47,6 @@ export const MENU_PERMISSIONS = {
   settingsGraphCredential: "menu.settings_graph_credential",
   settingsAuditLogs: "menu.audit_logs",
   settingsTraceRecording: "menu.settings_trace_recording",
-  settingsChatAttachments: "menu.settings_chat_attachments",
   securityUsers: "menu.security_users",
   securityRoles: "menu.security_roles",
   // 全員の API キー（管理の画面）。自分のキーはメニュー権限なしで使える（#1805）。

@@ -10,7 +10,6 @@
    "span": {
     "adjacent_texts": [],
     "article_unit": false,
-    "conversation_attachment": false,
     "document_scope": [
      "synthetic-0.txt",
      "",
@@ -123,7 +122,6 @@
    "span": {
     "adjacent_texts": [],
     "article_unit": false,
-    "conversation_attachment": false,
     "document_scope": [
      "synthetic-1.txt",
      "",

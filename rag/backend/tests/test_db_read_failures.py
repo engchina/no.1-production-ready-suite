@@ -14,7 +14,6 @@ from app.api.errors import (
     DatabaseReadTimeoutError,
     DatabaseUnavailableError,
 )
-from app.api.routes import chat as chat_route
 from app.api.routes import documents as documents_route
 from app.api.routes import knowledge_bases as knowledge_bases_route
 from app.api.routes import search_answer_profiles as search_answer_profiles_route
@@ -55,7 +54,6 @@ LIST_ROUTES = [
     ("/api/documents/ingestion-jobs", documents_route),
     ("/api/knowledge-bases", knowledge_bases_route),
     ("/api/search-answer-profiles", search_answer_profiles_route),
-    ("/api/chat/conversations?search_answer_profile_id=profile-a", chat_route),
 ]
 
 

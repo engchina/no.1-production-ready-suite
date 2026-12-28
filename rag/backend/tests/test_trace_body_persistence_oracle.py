@@ -6,7 +6,6 @@ import asyncio
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -23,7 +22,7 @@ from pr_backend_core.observability.trace_bodies import (
 from pr_backend_core.observability.trace_body_persistence import TraceBodyPersistence
 from pr_backend_core.observability.trace_body_registry import write_registered_body
 
-from app.clients.oracle import OracleClient, StoredMessage, _execute
+from app.clients.oracle import OracleClient, _execute
 from app.clients.oracle_run_history import RunHistoryStore
 from app.config import get_settings
 from app.rag import trace_bodies
@@ -34,9 +33,7 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     oracle = OracleClient()
-    run_id, message_id = uuid4().hex, uuid4().hex
-    profile = await oracle.ensure_default_search_answer_profile()
-    conversation = await oracle.create_conversation(search_answer_profile_id=profile.id)
+    run_id = uuid4().hex
 
     @contextmanager
     def connection() -> Iterator[Any]:
@@ -54,7 +51,6 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
     content = None
     text = "合成の保存対象本文。" * 10000 + "最終条件。"
     owners = [
-        BodyOwner("rag", "message", message_id),
         BodyOwner("rag", "history", run_id),
         BodyOwner("rag", "answer_record", run_id),
     ]
@@ -66,20 +62,10 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
                 "trace_id": uuid4().hex,
                 "span_details": {"a" * 16: {"call": {"input": content.model_dump(mode="json")}}},
             }
-            await oracle.append_message(
-                StoredMessage(
-                    id=message_id,
-                    conversation_id=conversation.id,
-                    role="ASSISTANT",
-                    content="合成の回答",
-                    progress=trace,
-                    created_at=datetime.now(UTC),
-                )
-            )
             await RunHistoryStore(oracle).save_run(
                 {
                     "run_id": run_id,
-                    "surface": "chat",
+                    "surface": "search",
                     "status": "success",
                     "stages": {"trace": trace},
                 }
@@ -87,7 +73,7 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
             await oracle.save_answer_record(
                 {
                     "trace_id": run_id,
-                    "surface": "chat",
+                    "surface": "search",
                     "answer_engine": "grounded",
                     "question": "合成の質問",
                     "answer": "合成の回答",
@@ -99,7 +85,7 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
             position, restored = 0, ""
             while True:
                 page = read_body_page(
-                    cursor, owners[1], content.body_reference, first_part=position
+                    cursor, owners[0], content.body_reference, first_part=position
                 )
                 assert page is not None and page.status == "complete", page
                 restored += "".join(part.text for part in page.parts)
@@ -107,22 +93,6 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
                     break
                 position = page.next_part
             assert restored == text
-        await oracle.delete_conversation(conversation.id)
-        with connection() as native, native.cursor() as cursor:
-            # 会話を削除しても、残した記録本文は消さない。保持期間で一緒に消す（D-7300）。
-            assert read_body_page(cursor, owners[0], content.body_reference) is not None
-        await oracle._run_transaction(
-            lambda native: _execute(
-                native,
-                "UPDATE rag_conversations SET deleted_at = SYSTIMESTAMP "
-                "- NUMTODSINTERVAL(36501, 'DAY') WHERE conversation_id = :conversation_id",
-                {"conversation_id": conversation.id},
-            )
-        )
-        assert await oracle.purge_deleted_conversations(36500) >= 1
-        with connection() as native, native.cursor() as cursor:
-            assert read_body_page(cursor, owners[0], content.body_reference) is None
-            assert read_body_page(cursor, owners[1], content.body_reference) is not None
 
         def age_records(native: Any) -> None:
             for table, identifier in (
@@ -139,8 +109,8 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
         await oracle._run_transaction(age_records)  # noqa: SLF001
         assert await RunHistoryStore(oracle).purge_runs(36500) >= 1
         with connection() as native, native.cursor() as cursor:
-            assert read_body_page(cursor, owners[1], content.body_reference) is None
-            assert read_body_page(cursor, owners[2], content.body_reference) is not None
+            assert read_body_page(cursor, owners[0], content.body_reference) is None
+            assert read_body_page(cursor, owners[1], content.body_reference) is not None
         assert await oracle.purge_answer_records(36500) >= 1
         with connection() as native, native.cursor() as cursor:
             cursor.execute(
@@ -157,10 +127,8 @@ async def test_rag_body_roundtrip_and_real_primary_lifetimes(
         await asyncio.to_thread(persistence.stop)
         with connection() as native, native.cursor() as cursor:
             for table, identifier, key in (
-                ("rag_messages", "message_id", message_id),
                 ("rag_run_history", "run_id", run_id),
                 ("rag_answer_records", "trace_id", run_id),
-                ("rag_conversations", "conversation_id", conversation.id),
             ):
                 cursor.execute(f"DELETE FROM {table} WHERE {identifier} = :key", {"key": key})
             release_body_owners(cursor, owners)

@@ -47,7 +47,6 @@ from app.settings import get_settings
 
 _STAGES = [
     "nl2sql.queue",
-    "nl2sql.attachment_evidence",
     "nl2sql.prepare_context",
     "nl2sql.generate_sql",
     "nl2sql.safety_check",
@@ -95,7 +94,7 @@ def test_job_generation_retry_and_execution_nest_under_their_stages(
     client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
     service = _worker(_repository(), client)  # type: ignore[arg-type]
     created = service.start_job(
-        _request().model_copy(update={"chat": True}),
+        _request(),
         actor_user_uuid="user-1",
         actor_is_system_admin=True,
     )

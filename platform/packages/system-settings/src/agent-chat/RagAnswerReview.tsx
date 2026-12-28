@@ -28,7 +28,7 @@ export function hasRagAnswer(run: RunState) {
   );
 }
 
-/** 資料を選んで質問を送り直すための、会話の側の操作（#6057。RAG のチャットと同じ形）。 */
+/** 資料を選んで質問を送り直すための、会話の側の操作（#6057。RAG 検索と同じ形）。 */
 export interface FileScopeActions {
   /** 会話で外している資料。 */
   excluded: FileScopeDocument[];

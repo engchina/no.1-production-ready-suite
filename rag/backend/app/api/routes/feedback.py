@@ -83,23 +83,16 @@ async def _save_feedback(
         and await oracle.get_search_answer_profile(request.search_answer_profile_id) is None
     ):
         raise HTTPException(status_code=404, detail="検索・回答プロファイルが見つかりません。")
-    if await oracle.chat_answer_deleted(request.trace_id):
-        # 削除した会話の回答は、メッセージ ID の無い送信でも評価できない（D-7300）。
-        raise HTTPException(status_code=404, detail="評価対象の回答が見つかりません。")
     record_owner = await oracle.answer_owner_for_feedback(request.trace_id)
     if record_owner is not None:
-        _ensure_conversation_owner(record_owner.get("user_id_hash"))
-    details = await _resolve_feedback_details(oracle, request)
+        _ensure_answer_owner(record_owner.get("user_id_hash"))
+    details = _resolve_feedback_details(request)
     if details is None and record_owner is not None:
         saved = await oracle.get_answer_record(request.trace_id)
         if saved is None:
             raise HTTPException(403, "この回答を利用する権限がありません。")
         details = {
-            "content_source": (
-                FeedbackContentSource.CHAT_MESSAGE.value
-                if saved["surface"] == "chat"
-                else FeedbackContentSource.SEARCH_SNAPSHOT.value
-            ),
+            "content_source": FeedbackContentSource.SEARCH_SNAPSHOT.value,
             "question_text": saved.get("question"),
             "answer_text": saved.get("answer"),
             "citations": _feedback_citations(saved.get("citations_json")),
@@ -114,7 +107,7 @@ async def _save_feedback(
         )
     payload = request.model_dump(
         mode="json",
-        exclude={"message_id", "content_snapshot", "comment", "corrected_answer"},
+        exclude={"content_snapshot", "comment", "corrected_answer"},
     )
     payload["comment_hash"] = request.comment_hash
     payload["comment_chars"] = request.comment_chars
@@ -128,7 +121,6 @@ async def _save_feedback(
         source_surface=request.source_surface,
         document_id=request.document_id,
         chunk_id=request.chunk_id,
-        message_id=request.message_id,
         rating=request.rating,
         reason=request.reason,
         comment=request.comment,
@@ -344,62 +336,36 @@ async def _answer_feedback_record(
     }
 
 
-async def _resolve_feedback_details(
-    oracle: OracleClient,
-    request: FeedbackRequest,
-) -> dict[str, object] | None:
-    """chat は server record、検索は画面の snapshot を保存する。
+def _resolve_feedback_details(request: FeedbackRequest) -> dict[str, object] | None:
+    """画面が送った snapshot を保存する（無ければ None。呼び出し元が回答の記録から補う）。
 
-    検索の snapshot は画面が送る内容なので、trace の存在は確かめない
-    （監査の保存先に依存させない。#457）。検索・回答プロファイルの利用範囲は呼び出し元が確かめ、
-    一覧・詳細はフィードバックを送った本人の会話・監査だけを結び付ける。
+    Agent のチャットの評価（MCP）は、本文を必ず回答の記録から取る。snapshot は画面が送る内容
+    なので、trace の存在は確かめない（監査の保存先に依存させない。#457）。検索・回答プロファイルの
+    利用範囲は呼び出し元が確かめる。
     """
-    details: dict[str, object] | None = None
-    if request.message_id:
-        details = await oracle.get_feedback_message_context(request.message_id, request.trace_id)
-        if details is None:
-            raise HTTPException(status_code=404, detail="評価対象のメッセージが見つかりません。")
-        _ensure_conversation_owner(details.pop("conversation_user_id_hash", None))
-        details["citations"] = _feedback_citations(details.get("citations"))
-    elif request.source_surface == FeedbackSourceSurface.CHAT:
-        # メッセージ ID の無いチャットの評価も、trace の回答の会話の持ち主だけ（#3244）。会話に無い
-        # trace（None）は持ち主で絞らない。
-        owner = await oracle.get_chat_answer_owner_hash(request.trace_id)
-        if owner is not None:
-            _ensure_conversation_owner(owner)
-    elif request.content_snapshot is not None:
-        details = {
-            "message_id": None,
-            "content_source": FeedbackContentSource.SEARCH_SNAPSHOT.value,
-            "question_text": request.content_snapshot.question,
-            "answer_text": request.content_snapshot.answer,
-            "citations": [
-                citation.model_dump(mode="json") for citation in request.content_snapshot.citations
-            ],
-        }
-    elif request.comment is not None or request.corrected_answer is not None:
-        details = {
-            "message_id": None,
-            "content_source": (
-                FeedbackContentSource.CHAT_MESSAGE.value
-                if request.source_surface.value == "chat"
-                else FeedbackContentSource.SEARCH_SNAPSHOT.value
-            ),
-            "question_text": None,
-            "answer_text": None,
-            "citations": [],
-        }
-
-    if details is not None:
-        details["comment_text"] = request.comment
-        details["corrected_answer_text"] = request.corrected_answer
-    return details
+    if request.source_surface == FeedbackSourceSurface.CHAT:
+        return None
+    snapshot = request.content_snapshot
+    if snapshot is None and request.comment is None and request.corrected_answer is None:
+        return None
+    return {
+        "content_source": FeedbackContentSource.SEARCH_SNAPSHOT.value,
+        "question_text": snapshot.question if snapshot else None,
+        "answer_text": snapshot.answer if snapshot else None,
+        "citations": (
+            [citation.model_dump(mode="json") for citation in snapshot.citations]
+            if snapshot
+            else []
+        ),
+        "comment_text": request.comment,
+        "corrected_answer_text": request.corrected_answer,
+    }
 
 
-def _ensure_conversation_owner(owner_user_id_hash: object) -> None:
-    """チャットの回答を評価するのは会話の持ち主だけ（system_admin でも他の利用者は 403。#3244）。
+def _ensure_answer_owner(owner_user_id_hash: object) -> None:
+    """回答を評価するのは持ち主だけ（system_admin でも他の利用者は 403。#3244）。
 
-    持ち主の分からない会話の回答には誰も評価を足せない（チャットの `owned` と同じ `caller_owns`）。
+    持ち主の分からない回答には誰も評価を足せない（`caller_owns`）。
     """
     owner = owner_user_id_hash if isinstance(owner_user_id_hash, str) else None
     if not caller_owns(owner):
@@ -409,7 +375,7 @@ def _ensure_conversation_owner(owner_user_id_hash: object) -> None:
 
 
 def _feedback_citations(value: object) -> list[dict[str, object]]:
-    """StoredMessage の RetrievedChunk JSON を小さな feedback snapshot へ落とす。"""
+    """回答の記録の RetrievedChunk JSON を小さな feedback snapshot へ落とす。"""
     if not isinstance(value, Sequence) or isinstance(value, str | bytes | bytearray):
         return []
     snapshots: list[dict[str, object]] = []

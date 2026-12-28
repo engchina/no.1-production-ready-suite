@@ -35,7 +35,7 @@ from app.features.nl2sql.models import (
     DbAdminChatGenerateRequest,
     DbAdminChatPlanUpdateRequest,
     DbAdminChatTurnExecuteRequest,
-    SqlChatUpdateRequest,
+    DbAdminChatUpdateRequest,
 )
 from app.features.nl2sql.service import (
     DB_ADMIN_CHAT_TURN_LIMIT,
@@ -349,7 +349,9 @@ def test_other_users_conversations_are_404_and_system_admin_sees_all(
     turn_id = bob.turn.turn_id
     for call in (
         lambda: router.get_db_admin_chat(other, _http(ALICE)),
-        lambda: router.rename_db_admin_chat(other, SqlChatUpdateRequest(title="x"), _http(ALICE)),
+        lambda: router.rename_db_admin_chat(
+            other, DbAdminChatUpdateRequest(title="x"), _http(ALICE)
+        ),
         lambda: router.delete_db_admin_chat(other, _http(ALICE)),
         lambda: router.db_admin_chat_execute(
             DbAdminChatTurnExecuteRequest(
@@ -409,7 +411,7 @@ def test_system_admin_views_and_deletes_but_cannot_add_to_other_users_conversati
             conversation_id, turn_id, DbAdminChatAnalyzeRequest(statement_index=1), _http(ADMIN)
         ),
         lambda: router.rename_db_admin_chat(
-            conversation_id, SqlChatUpdateRequest(title="x"), _http(ADMIN)
+            conversation_id, DbAdminChatUpdateRequest(title="x"), _http(ADMIN)
         ),
     ):
         with pytest.raises(HTTPException) as denied:
@@ -455,7 +457,7 @@ def test_rename_and_delete_conversation(
     ai.responses.append(_answer("SELECT 1 FROM DUAL"))
     sent = _send(ALICE, "版")
     renamed = router.rename_db_admin_chat(
-        sent.conversation.id, SqlChatUpdateRequest(title="  新しい名前  "), _http(ALICE)
+        sent.conversation.id, DbAdminChatUpdateRequest(title="  新しい名前  "), _http(ALICE)
     ).data
     assert renamed is not None and renamed.title == "新しい名前"
     router.delete_db_admin_chat(sent.conversation.id, _http(ALICE))
@@ -479,7 +481,9 @@ def test_deleted_conversation_is_gone_everywhere_but_kept_as_a_record(
 
     calls: list[Callable[[], object]] = [
         lambda: router.get_db_admin_chat(chat, _http(viewer)),
-        lambda: router.rename_db_admin_chat(chat, SqlChatUpdateRequest(title="x"), _http(viewer)),
+        lambda: router.rename_db_admin_chat(
+            chat, DbAdminChatUpdateRequest(title="x"), _http(viewer)
+        ),
         lambda: router.delete_db_admin_chat(chat, _http(viewer)),
         lambda: router.db_admin_chat_execute(
             DbAdminChatTurnExecuteRequest(conversation_id=chat, turn_id=turn, statement_index=1),
@@ -658,7 +662,7 @@ def test_db_admin_chat_never_appears_in_the_run_history(
         ),
         _http(ALICE),
     )
-    for kind in ("all", "not_evaluation", "chat", "query"):
+    for kind in ("all", "not_evaluation", "query"):
         listed = service.list_history(all_users=True, kind=kind)
         assert (listed.total, listed.unfiltered_total, listed.items) == (0, 0, [])
     page = router.history(_http(ADMIN), PAGE, kind="all").data

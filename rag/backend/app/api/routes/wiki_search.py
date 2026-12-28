@@ -117,10 +117,9 @@ async def run_trace(run_id: str) -> ApiResponse[TraceSnapshot]:
     実行履歴の行があれば、その見え方で開いて読む。まだ無い（実行中）ときは、表を実行の id で引く
     （system_admin 以外は自分が実行した span だけ）。
     """
-    oracle = OracleClient()
-    row = await RunHistoryStore(oracle).get_run(run_id)
+    row = await RunHistoryStore(OracleClient()).get_run(run_id)
     if row is not None:
-        return ApiResponse(data=await run_trace_snapshot(oracle, row))
+        return ApiResponse(data=await run_trace_snapshot(row))
     return ApiResponse(
         data=await trace_snapshot(None, target_id=run_id, terminal=None, lookup_operation_id=run_id)
     )

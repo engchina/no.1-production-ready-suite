@@ -209,7 +209,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const scope = tryTarget ? "agentTry" : "chat";
   const capabilities = useCapabilities();
   const { user, hasPermission } = useAuth();
-  // 会話の履歴は既定で閉じ、チャットを全幅にする（RAG のチャットと同じ型。#664 / #889）。
+  // 会話の履歴は既定で閉じ、チャットを全幅にする（RAG 検索と同じ型。#664 / #889）。
   // lg 以上のインラインのパネルの開閉は作業状態に残す。lg 未満のモーダルの side sheet は残さない
   // （戻ったとき・再読込で画面を塞がない。workspace-state.md）。
   // 開閉の判定・シートの開閉は共通の useChatHistoryPanel（3 製品共通。#1161）。
@@ -1467,7 +1467,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             targetSelector
           ) : (
             // 使える業務 Agent が無い案内は会話の欄の外に単独で出る。灰色の地に直接置かず、白い箱に入れる
-            // （3 製品のチャットで同じ形。#6248）。
+            // （チャットで同じ形。#6248）。
             <Card>
               <CardContent className="pt-5">{targetSelector}</CardContent>
             </Card>
@@ -1560,7 +1560,7 @@ function RunChatTurn({
     scopeSummary && (run.metadata.file_scope as { source_run_id?: unknown }).source_run_id
       ? fileScopeLabel(t, scopeSummary)
       : scopeSummary && t("fileScope.chatRecord", { count: scopeSummary.selected });
-  // 回答の根拠（AI に渡した根拠・回答で引用した根拠。RAG のチャットと同じ塊。#2328）。
+  // 回答の根拠（AI に渡した根拠・回答で引用した根拠。RAG 検索と同じ塊。#2328）。
   const evidence = useMemo(() => runAnswerEvidence(run.artifacts), [run.artifacts]);
   const toolTables = runToolResults(run);
   // 業務 Agent が記録した出力の項目（#2549）。
@@ -1574,7 +1574,7 @@ function RunChatTurn({
   const missingOutput = !outputTable && outputMissing(run);
   // 回答の確認事項（回答の対応のバッジと、確かめた条件・確認待ちの質問・業務ガイド。#1286・#2361）。作成中は出さない。
   const review = ACTIVE_STATUSES.has(run.status) ? null : answerReview(run.artifacts);
-  // 回答の本文の節（要約 →「資料により確認できた事項」と根拠の行 →「資料から確認できなかった事項」。RAG のチャットと
+  // 回答の本文の節（要約 →「資料により確認できた事項」と根拠の行 →「資料から確認できなかった事項」。RAG 検索と
   // 同じ形。#2328）。段落に根拠を結び付けられないときは今までの Markdown の描き方にする。
   const answerBlocks = useMemo(
     () =>
@@ -1898,7 +1898,7 @@ function RunChatTurn({
         ) : null}
 
         {/*
-          回答のカードの末尾は RAG のチャットと同じ共通の並び（#2707）: 回答の注意書き（#2405）→ 回答の根拠
+          回答のカードの末尾は RAG 検索と同じ共通の並び（#2707）: 回答の注意書き（#2405）→ 回答の根拠
           （「AI に渡した N 件 ／ 回答で引用 M 件」。#2328）→ 回答の評価。
         */}
         <AnswerFooter

@@ -1,5 +1,5 @@
 import {
-  apiEnvelope, expectNoPageOverflow, expandSidebarSections, mockAuthUser, mockDatabaseReady, openSidebarNav, selectSearchAnswerProfile,
+  apiEnvelope, expectNoPageOverflow, expandSidebarSections, mockAuthUser, mockDatabaseReady, openSearchAnswer, openSidebarNav, selectSearchAnswerProfile,
 } from "./_helpers";
 import { expect, type Page, test } from "./fixtures/test";
 import { mockUploadPolicy } from "./_upload-policy";
@@ -147,39 +147,13 @@ test("取り込めなかった資料は、詳細に理由を出す", { tag: "@re
   await expectNoPageOverflow(page);
 });
 
-// ---- 検索とチャットの切り替え ----
+// ---- 検索の切り替え ----
 
 const PROFILE = { id: "bv-1", name: "プロファイル A", description: "", status: "ACTIVE", knowledge_base_count: 1, created_at: TIME, updated_at: TIME };
 
-export async function mockAnswering(page: Page) {
+async function mockAnswering(page: Page) {
   const bodies: Record<string, unknown>[] = [];
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: page1([PROFILE], 50) }));
-  await page.route("**/api/chat/models", (route) => route.fulfill({ json: apiEnvelope([]) }));
-  const conversation = { id: "conv-1", search_answer_profile_id: "bv-1", title: "合成の会話", status: "ACTIVE", message_count: 2, created_at: TIME, updated_at: TIME };
-  const message = { conversation_id: "conv-1", citations: [], guardrail_warnings: [], status: "COMPLETE", created_at: TIME };
-  const citation = (id: string, name: string, personal: boolean) => ({
-    chunk_id: `${id}:0`, document_id: id, text: "合成の本文です。", score: 0.9, file_name: name, metadata: personal ? { personal: true } : {},
-  });
-  await page.route("**/api/chat/conversations**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/messages/stream")) {
-      bodies.push(route.request().postDataJSON() as Record<string, unknown>);
-      return route.fulfill({ status: 500, json: apiEnvelope(null) });
-    }
-    if (path === "/api/chat/conversations") return route.fulfill({ json: page1([conversation], 25) });
-    return route.fulfill({
-      json: apiEnvelope({
-        ...conversation,
-        messages: [
-          { ...message, message_id: "q-1", role: "USER", content: "合成の質問", personal_documents: true },
-          {
-            ...message, message_id: "a-1", role: "ASSISTANT", content: "合成の回答", reply_to_message_id: "q-1",
-            citations: [citation("p-1", "メモ A.txt", true), citation("d-1", "手引き A.txt", false)],
-          },
-        ],
-      }),
-    });
-  });
   await page.route("**/api/search/stream", (route) => {
     bodies.push(route.request().postDataJSON() as Record<string, unknown>);
     return route.fulfill({ status: 500, json: apiEnvelope(null) });
@@ -190,35 +164,20 @@ export async function mockAnswering(page: Page) {
 const LABEL = "個人用の資料も検索";
 const USER = [PERSONAL, "menu.chat", "menu.search"];
 
-test("チャットは既定で個人用の資料も使い、切り替えで外せる", { tag: "@responsive" }, async ({ page }) => {
+test("RAG 検索の根拠は、個人用の資料だけに印を付ける", { tag: "@responsive" }, async ({ page }) => {
   await mockPersonal(page, [personalRow(1, "INDEXED")], { permissions: USER });
-  const bodies = await mockAnswering(page);
-  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-1");
-  // 使った質問の記録と、根拠の印（共通の資料には付かない）。
-  await expect(page.getByTestId("chat-personal-documents")).toHaveText(LABEL);
+  const citation = (id: string, name: string, personal: boolean) => ({
+    chunk_id: `${id}:0`, document_id: id, text: "合成の本文です。", score: 0.9, file_name: name, metadata: personal ? { personal: true } : {},
+  });
+  await openSearchAnswer(page, {
+    profile: PROFILE,
+    answer: "合成の回答",
+    citations: [citation("p-1", "メモ A.txt", true), citation("d-1", "手引き A.txt", false)],
+  });
   await page.locator("summary").filter({ hasText: "AI に渡した 2 件" }).click();
   await expect(page.getByText("個人用", { exact: true })).toHaveCount(1);
   await expect(page.getByText("個人用", { exact: true })).toBeVisible();
-  const toggle = page.getByRole("switch", { name: LABEL });
-  await expect(toggle).toBeChecked();
   await expectNoPageOverflow(page);
-  // 広い画面では「分類」のボタンと同じ行に並ぶ（375px では下の行に折り返す）。
-  if (page.viewportSize()!.width >= 1024) {
-    const [category, control] = await Promise.all([page.getByTestId("chat-category-button").boundingBox(), toggle.boundingBox()]);
-    expect(Math.abs(category!.y + category!.height / 2 - control!.y - control!.height / 2)).toBeLessThan(2);
-  }
-  const ask = async () => {
-    await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
-    const count = bodies.length;
-    await page.getByRole("button", { name: "送信", exact: true }).click();
-    await expect.poll(() => bodies.length).toBeGreaterThan(count);
-    return bodies.at(-1)?.include_personal_documents;
-  };
-  expect(await ask()).toBeUndefined();
-  await page.reload();
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
-  expect(await ask()).toBe(false);
 });
 
 test("RAG 検索の切り替え", { tag: "@responsive" }, async ({ page }) => {

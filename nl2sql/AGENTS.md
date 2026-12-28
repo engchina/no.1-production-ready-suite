@@ -23,8 +23,6 @@
 
 Oracle AI Database の業務データに、自然言語で SQL を生成・検証・実行する SQL 専用の NL2SQL の参照実装。特定の業務ドメインに固定しない。機能（AI 活用 / データ準備 / 改善・運用）は [docs/agents/structure.md](./docs/agents/structure.md)。
 
-- チャットは SQL を作る前に回答前の確認を自動で行い、確認のカード（3 製品共通の `ClarificationCard`。SQL 生成の画面と同じ部品・文言）で「この内容で SQL を生成して実行」を押すまで SQL を作らない。
-
 ## 用語
 
 細則（「検索」のままでよいもの・変えない文言）は [docs/agents/ui.md](./docs/agents/ui.md)「用語」。

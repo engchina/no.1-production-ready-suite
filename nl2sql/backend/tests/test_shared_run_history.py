@@ -91,17 +91,6 @@ def test_a_failed_execution_is_failed_and_a_deleted_record_leaves_the_list(
     assert _rows(shared) == []
 
 
-def test_turns_of_the_previous_chat_are_not_written(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _worker(_repository())
-    _keep_pending(service, monkeypatch)
-    created = service.start_job(_request(), actor_user_uuid="user-1")
-    job = service._jobs[created.job_id]
-    item = service._unexecuted_job_history_item(job, "cancelled")
-    assert shared_run_record(job, item) is not None
-    turn = item.model_copy(update={"conversation_owner_user_uuid": "user-1"})
-    assert shared_run_record(job, turn) is None
-
-
 def test_a_cancelled_run_is_written_as_cancelled(
     shared: InMemoryRunHistoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

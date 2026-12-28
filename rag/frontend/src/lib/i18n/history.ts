@@ -3,9 +3,8 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const historyJa = {
-  // 実行履歴（チャット・RAG 検索の実行の一覧と詳細。#1890）。
+  // 実行履歴（RAG 検索・Wiki 検索・Graph 検索の実行の詳細。#1890）。
   "history.refresh": "最新情報を取得",
-  "history.surface.chat": "チャット",
   "history.surface.search": "RAG 検索",
   "history.surface.graph": "Graph 検索",
   "history.graph.seeds": "探索の起点候補",
@@ -72,13 +71,9 @@ export const historyJa = {
   "history.detail.usagePartial": "一部計測",
   "history.detail.errorStage": "止まった段",
   "history.detail.errorStageNotRecorded": "未記録",
-  "history.detail.openChat": "会話を開く",
-  "history.detail.openChatLabel": "会話を開く（この実行のチャット）",
   "history.detail.openSearch": "RAG 検索で開く",
   "history.detail.openSearchLabel": "RAG 検索で開く（この実行の質問と条件を入れる）",
   // Wiki 検索の実行（#6128）。
-  "history.detail.openWikiRun": "元の Wiki 検索を開く",
-  "history.detail.openWikiRunLabel": "元の Wiki 検索を開く（この回答の原文を選んだ検索の実行）",
   "history.detail.wikiKnowledgeBases": "ナレッジベース",
   "history.detail.wikiTotal": "該当した原文",
   "history.detail.fileScope": "絞り込んだファイル",

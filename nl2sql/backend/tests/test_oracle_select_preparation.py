@@ -223,60 +223,6 @@ def test_adapter_never_parses_non_query(monkeypatch: pytest.MonkeyPatch, sql: st
         adapter.prepare_select(sql)
 
 
-def test_attachment_prepares_composed_sql_and_retains_bound_values(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.features.nl2sql.chat_attachments import (
-        AttachmentColumn,
-        AttachmentContext,
-        AttachmentTable,
-        use_attachment_context,
-    )
-
-    repository = _repository()
-    service = _worker(repository)
-    sql = 'SELECT "ID" FROM ATTACHMENT_1'
-    parsed: list[str] = []
-
-    def generate(*args: Any, **kwargs: Any) -> GeneratedSql:
-        return GeneratedSql(
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql=sql,
-            explanation="",
-            engine_meta={},
-            schema_catalog=repository.load_catalog(),
-        )
-
-    monkeypatch.setattr(service, "_generate_sql_with_engine", generate)
-    monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
-    monkeypatch.setattr(service._oracle_adapter, "prepare_select", parsed.append)
-    context = AttachmentContext(
-        tables=(
-            AttachmentTable(
-                name="ATTACHMENT_1",
-                attachment_id="a",
-                file_name="a.csv",
-                sheet="a",
-                columns=(AttachmentColumn(name="ID", sql_type="NUMBER"),),
-                rows=((1,),),
-            ),
-        )
-    )
-    with use_attachment_context(context):
-        service._generate_sql(
-            Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            "一覧",
-            repository.list_profiles(include_archived=False)[0],
-            AllowedObjects(table_names=["APP.ORDERS"]),
-            10,
-            [],
-            prepare_for_execution=True,
-        )
-    assert len(parsed) == 1
-    assert "JSON_TABLE" in parsed[0] and ":attachment_1" in parsed[0]
-    assert "[[1]]" not in parsed[0]
-
-
 @pytest.mark.parametrize("where", ["connection", "timezone", "parse"])
 def test_infrastructure_failure_keeps_typed_cause(
     monkeypatch: pytest.MonkeyPatch, where: str
@@ -367,9 +313,8 @@ def test_cancellation_during_prepare_stops_repair(monkeypatch: pytest.MonkeyPatc
     assert calls == [1]
 
 
-@pytest.mark.parametrize("generation_only,chat", [(False, False), (False, True), (True, False)])
 def test_job_passes_explicit_execution_intent(
-    monkeypatch: pytest.MonkeyPatch, generation_only: bool, chat: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from test_nl2sql_job_runtime import _request
 
@@ -386,57 +331,8 @@ def test_job_passes_explicit_execution_intent(
 
     monkeypatch.setattr(service, "_generate_sql", generate)
     created = service.start_job(
-        _request().model_copy(
-            update={"use_ontology_context": False, "generation_only": generation_only, "chat": chat}
-        ),
+        _request().model_copy(update={"use_ontology_context": False}),
         actor_user_uuid="user-1",
     )
     assert service.run_next_nl2sql_job(worker_id="prepare", job_id=created.job_id)
-    assert flags == [not generation_only]
-
-
-def test_unknown_attachment_column_remains_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.features.nl2sql.chat_attachments import (
-        AttachmentColumn,
-        AttachmentContext,
-        AttachmentTable,
-        use_attachment_context,
-    )
-
-    repository = _repository()
-    service = _worker(repository)
-
-    def generate(*args: Any, **kwargs: Any) -> GeneratedSql:
-        return GeneratedSql(
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql='SELECT "UNKNOWN" FROM ATTACHMENT_1',
-            explanation="",
-            engine_meta={},
-            schema_catalog=repository.load_catalog(),
-        )
-
-    monkeypatch.setattr(service, "_generate_sql_with_engine", generate)
-    context = AttachmentContext(
-        tables=(
-            AttachmentTable(
-                name="ATTACHMENT_1",
-                attachment_id="a",
-                file_name="a.csv",
-                sheet="a",
-                columns=(AttachmentColumn(name="ID", sql_type="NUMBER"),),
-                rows=((1,),),
-            ),
-        )
-    )
-    with (
-        use_attachment_context(context),
-        pytest.raises(SqlGenerationValidationError, match="UNKNOWN"),
-    ):
-        service._generate_sql(
-            Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            "一覧",
-            repository.list_profiles(include_archived=False)[0],
-            AllowedObjects(table_names=["APP.ORDERS"]),
-            10,
-            [],
-        )
+    assert flags == [True]

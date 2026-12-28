@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
@@ -66,18 +66,6 @@ class SelectedGuide:
     match: GuideMatch | None = None
     failed: bool = False
 
-    def claims(self) -> dict[str, Any]:
-        """確認の前に選んだ結果を送信へ渡す形（質問の token に署名して入れる）。"""
-        if self.match is None:
-            return {"guide_id": ""}
-        return {
-            "guide_id": self.match.guide_id,
-            "revision": self.match.revision,
-            "answers": {
-                key: [answer.option.id, answer.source] for key, answer in self.match.answers.items()
-            },
-        }
-
 
 def guide_client(settings: Settings) -> OciEnterpriseAiClient:
     return OciEnterpriseAiClient(settings=settings)
@@ -128,24 +116,14 @@ async def select_guide(
     settings: Settings,
     *,
     interactive: bool = False,
-    just_answered: bool = False,
 ) -> SelectedGuide:
     """質問に使う業務ガイドを選ぶ。
 
-    ``provided`` は確認の id → 答え。``just_answered``（チャットで確認に答えた直後）なら、
-    その確認を出したガイドを使い続ける。MCP などでは前の質問の答えの
-    こともあるので、ガイドは質問で選び直す。
+    ``provided`` は確認の id → 答え。前の質問への答えのこともあるので、ガイドは質問で選び直す。
     """
     answered = {guide[0]: _provided(guide, provided) for guide in guides}
-    pinned = next((g for g in guides if just_answered and any(answered[g[0]])), None)
-    candidates = [pinned] if pinned is not None else list(guides)
-    if not candidates:
+    if not guides:
         return SelectedGuide()
-    base: GuideMatch | None = None
-    if pinned is not None:
-        base = GuideMatch(*pinned, answers=answered[pinned[0]][0], interactive=interactive)
-        if not base.unknown:
-            return SelectedGuide(base)
     # ponytail: 公開のガイドを全部 1 回の入力に並べる。数百件で入力が大きすぎるようになったら、
     # 先に検索で絞る。
     context = json.dumps(
@@ -157,13 +135,13 @@ async def select_guide(
                     "question": question.question,
                     "answer": provided[condition_id(guide_id, question.id)].strip(),
                 }
-                for number, (guide_id, _, content) in enumerate(candidates, start=1)
+                for number, (guide_id, _, content) in enumerate(guides, start=1)
                 for question in content.questions
                 if any(question.id in answers for answers in answered[guide_id])
             ],
             "guides": [
                 _guide_payload(number, content)
-                for number, (_, _, content) in enumerate(candidates, start=1)
+                for number, (_, _, content) in enumerate(guides, start=1)
             ],
         },
         ensure_ascii=False,
@@ -184,10 +162,10 @@ async def select_guide(
         output = GuideSelection.model_validate_json(raw)
     except Exception:  # 業務ガイドは補助。選べなくても回答は続ける。質問は記録しない。
         logger.warning("support guide selection failed")
-        return SelectedGuide(base, failed=base is None)
-    if pinned is None and not 1 <= output.guide_number <= len(candidates):
+        return SelectedGuide(failed=True)
+    if not 1 <= output.guide_number <= len(guides):
         return SelectedGuide()
-    guide_id, revision, content = pinned or candidates[output.guide_number - 1]
+    guide_id, revision, content = guides[output.guide_number - 1]
     exact, free = answered[guide_id]
     answers: dict[str, GuideAnswer] = {}
     for item in output.answers:
@@ -198,32 +176,3 @@ async def select_guide(
             source: Literal["user", "question"] = "user" if question.id in free else "question"
             answers[question.id] = GuideAnswer(question.options[item.option_number - 1], source)
     return SelectedGuide(GuideMatch(guide_id, revision, content, {**answers, **exact}, interactive))
-
-
-def restore_guide(
-    guides: Sequence[GuideTriple],
-    claims: Mapping[str, Any],
-    provided: Mapping[str, str],
-    *,
-    interactive: bool,
-) -> SelectedGuide | None:
-    """確認の前に選んだ結果（``SelectedGuide.claims``）に、確認の答えを足す（モデルを呼び直さない）。
-
-    その後にガイドの公開の版が変わった・答えが自由入力で読み取りが要るなら None（選び直す）。
-    """
-    guide_id = claims.get("guide_id")
-    if not guide_id:
-        return SelectedGuide()
-    guide = next((g for g in guides if g[0] == guide_id and g[1] == claims.get("revision")), None)
-    if guide is None:
-        return None
-    exact, free = _provided(guide, provided)
-    if free:
-        return None
-    match = GuideMatch(*guide, interactive=interactive)
-    options = {q.id: {o.id: o for o in q.options} for q in match.content.questions}
-    answers = {
-        key: GuideAnswer(options[key][option_id], source)
-        for key, (option_id, source) in claims.get("answers", {}).items()
-    }
-    return SelectedGuide(replace(match, answers={**answers, **exact}))

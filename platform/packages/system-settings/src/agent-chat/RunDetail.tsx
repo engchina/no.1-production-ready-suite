@@ -673,7 +673,7 @@ function StructuredArtifactSummary({ artifact }: { artifact: Artifact }) {
         </div>
       )}
       {sql ? (
-        // SQL は NL2SQL のチャットと同じ共有の部品（安全検査・実行の状態・コピー。#2346）。
+        // SQL は NL2SQL の画面と同じ共有の部品（安全検査・実行の状態・コピー。#2346）。
         <ChatSqlBlock
           sql={sql}
           badges={<SqlSafetyBadge safe={artifact.content.is_safe !== false} executed={artifact.content.status === "done"} />}

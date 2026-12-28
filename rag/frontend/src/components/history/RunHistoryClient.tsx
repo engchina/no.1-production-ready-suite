@@ -1,16 +1,13 @@
 "use client";
 
 /**
- * 実行履歴（`/history`・`/history/<run_id>`。#1890・#1955）。チャット・RAG 検索・Wiki 検索（#6128）の実行を一覧し、全幅の詳細で
- * 回答・根拠・処理の経過を確かめる。
+ * 実行の詳細（`/history/<run_id>`。#1890・#1955）。RAG 検索・Wiki 検索（#6128）・Graph 検索の 1 回の実行を全幅で開き、
+ * 回答・根拠・処理の経過を確かめる。一覧（`/history`）は 3 製品共通の画面（`RunHistoryPage`。#7353）。
  *
- * - 型は 3 製品で共通（UX 契約 run-history.md）。一覧は `RunHistoryToolbar`（検索 → 状態 → 種類 → 期間 → 実行者）
- *   → `RunHistoryTable` → `OffsetPagination`、詳細は `RunDetailLayout`（概要 → 処理の経過 → 回答 → 根拠 →
+ * - 型は 3 製品で共通（UX 契約 run-history.md）。詳細は `RunDetailLayout`（概要 → 処理の経過 → 回答 → 根拠 →
  *   フィードバック → 技術的な詳細）を縦に 1 枚で並べる。RAG が持つのはデータの取得と節の中身（回答・根拠）だけ。
  * - 詳細は URL の run_id を唯一の情報源にし、戻ると一覧の検索・絞り込み・ページ・開いた行を保つ（workspace-state.md）。
- * - 見え方は backend が決める（system_admin は全員。それ以外は自分が実行した実行と、自分の会話で
- *   他の人〔system_admin〕が実行した実行。#1889・#1954）。「実行者」の列と絞り込みは、他の人の実行が
- *   見える利用者（system_admin と、他の人が実行した行を持つ利用者）だけに出す。
+ * - 見え方は backend が決める（system_admin は全員。それ以外は自分が実行した実行だけ。#1889）。
  */
 
 import {
@@ -20,7 +17,6 @@ import {
   Banner,
   ProcessFailureNotice,
   ButtonLink,
-  OpenConversationAction,
   OpenRunInputAction,
   type DataTableColumn,
   DataTable,
@@ -44,7 +40,7 @@ import {
   ListToolbar,
   INFORMATION_TABLE_VISIBLE_ROWS,
 } from "@production-ready/ui";
-import { ExternalLink, Network, RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { GraphRunEvidence } from "./GraphRunEvidence";
@@ -67,8 +63,6 @@ import { APP_ROUTES } from "@/lib/routes";
 import { useRagTraceProgress } from "@/lib/trace-progress";
 
 import {
-  runConversationOwner,
-  runDetailPath,
   runExecutorLabel,
   runOutcomeView,
   runProfileLabel,
@@ -143,20 +137,6 @@ function RunDetailView({ run }: { run: RunDetail }) {
     MENU_PERMISSIONS.chat,
     MENU_PERMISSIONS.knowledgeBases,
   ].some((permission) => hasPermission(permission));
-  // 会話を開けるのは会話の持ち主と system_admin だけ（会話の API の見え方。#1889・#1928）。
-  // 持ち主の会話で system_admin が実行した行も、持ち主は会話を開ける（#1954）。
-  const canOpenConversation = seesAllUsers || run.owned_by_me === true;
-  const chatHref =
-    canOpenConversation &&
-    run.conversation_id &&
-    run.search_answer_profile_id &&
-    hasPermission(MENU_PERMISSIONS.chat)
-      ? `${APP_ROUTES.previousChat}?${new URLSearchParams({
-          search_answer_profile_id: run.search_answer_profile_id,
-          conversation_id: run.conversation_id,
-          // やり直した質問の実行は、その質問の分岐を開く（#7236）。
-        }).toString()}${run.message_id ? `#message-${encodeURIComponent(run.message_id)}` : ""}`
-      : null;
   // 「RAG 検索で開く」（#3309）: 本人の RAG 検索の実行を、質問と条件を入れて RAG 検索の画面に開く（検索はしない）。
   const searchHref = runSearchHref(run, { canOpenSearch: hasPermission(MENU_PERMISSIONS.search) });
   const statusLabels = runStatusLabels();
@@ -164,7 +144,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
   const succeeded = run.status === "success";
   // 保存した根拠のうち、今の権限で見られない根拠の数（#3252）。
   const withheld = run.withheld_evidence_count ?? 0;
-  // 失敗は 3 製品共通の失敗のカード（チャットと同じ 1 文目・次の操作。#2342）。
+  // 失敗は 3 製品共通の失敗のカード（1 文目・次の操作。#2342）。
   const failure = runFailure(run);
 
   // モデル・token・モデルの呼び出し（実行のときに記録した値。Agent の実行の詳細と同じ形。#3419）。
@@ -200,7 +180,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
   });
   const timeline = runTimeline(trace);
   // 処理の詳細（#2325）: 回答の記録の詳細と技術的な識別子を、処理の経過のタイムラインの後ろに 1 か所で畳む。
-  // チャット・RAG 検索の処理の経過の「処理の詳細」と同じ名前・同じ部品（`RunProcessDetails`）・同じ位置。
+  // RAG 検索の処理の経過の「処理の詳細」と同じ名前・同じ部品（`RunProcessDetails`）・同じ位置。
   const processDetails = <AnswerDetailsPanel diagnostics={run.answer_diagnostics} recordedModels={run.usage?.models ?? (run.model_id ? [run.model_id] : [])} />;
 
   return (
@@ -218,7 +198,6 @@ function RunDetailView({ run }: { run: RunDetail }) {
           durationMs={run.elapsed_ms}
           kind={runSurfaceLabel(run.surface)}
           executor={{ name: runExecutorLabel(run), isSelf: run.executed_by_me }}
-          owner={runConversationOwner(run)}
           target={{ label: t("history.detail.profile"), value: runProfileLabel(run) }}
           model={usageView.model}
           usage={usageView.usage}
@@ -240,33 +219,14 @@ function RunDetailView({ run }: { run: RunDetail }) {
             ) : null
           }
           actions={
-            // 「会話を開く」（チャット。#2343）と「RAG 検索で開く」（RAG 検索。#3309）は 3 製品共通の部品で、
-            // 実行のきっかけでどちらか 1 つだけが出る。
+            // 「RAG 検索で開く」（#3309）は 3 製品共通の部品で、RAG 検索の実行だけに出る。
             <>
-              <OpenConversationAction
-                href={chatHref}
-                linkComponent={Link}
-                labels={{ label: t("history.detail.openChat"), ariaLabel: t("history.detail.openChatLabel") }}
-                testId="run-history-open-chat"
-              />
               <OpenRunInputAction
                 href={searchHref}
                 linkComponent={Link}
                 labels={{ label: t("history.detail.openSearch"), ariaLabel: t("history.detail.openSearchLabel") }}
                 testId="run-history-open-search"
               />
-              {/* Wiki で選んだ原文からのチャットは、元の Wiki 検索の実行へ移れる（一方向。#6128）。 */}
-              {run.wiki_run_id ? (
-                <ButtonLink
-                  to={runDetailPath(run.wiki_run_id)}
-                  linkComponent={Link}
-                  icon={Network}
-                  aria-label={t("history.detail.openWikiRunLabel")}
-                  testId="run-history-open-wiki-run"
-                >
-                  {t("history.detail.openWikiRun")}
-                </ButtonLink>
-              ) : null}
             </>
           }
         />
@@ -281,7 +241,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
                   citations={canPreview ? run.citations : []}
                   diagnostics={run.answer_diagnostics}
                 />
-                {/* 本文に引用を対応付けられなかった回答の案内（チャット・RAG 検索と同じ項目。#5391）。 */}
+                {/* 本文に引用を対応付けられなかった回答の案内（RAG 検索と同じ項目。#5391）。 */}
                 <CombinedBanner testId="answer-notices" items={[citationMissingNoticeItem(run.answer_diagnostics)]} />
                 {/* 回答に付けた注意書き（そのときの文。#2405）。 */}
                 <AnswerNotice notice={run.answer_notice} label={t("answer.notice.label")} />
@@ -319,7 +279,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
               </TimedLoadingState>
             )
           }
-          processDetailsProps={{ metadata: { conversationId: run.conversation_id ?? null, messageId: run.message_id ?? null }, title: t("answer.process.details"), testId: "run-history-technical", summaryTestId: "run-history-process-details" }}
+          processDetailsProps={{ title: t("answer.process.details"), testId: "run-history-technical", summaryTestId: "run-history-process-details" }}
           processDetails={processDetails}
           // 表に書けなかった span がある（#3226。3 製品共通の案内を段の一覧の後ろに出す）。
           partial={trace.partial}
@@ -343,14 +303,14 @@ function RunDetailView({ run }: { run: RunDetail }) {
         ) : succeeded ? (
           <RunDetailSection
             title={
-              // 回答を作った実行は回答の根拠（件数と内訳はチャットと同じ折りたたみの見出し。#2328）、検索だけの実行は
+              // 回答を作った実行は回答の根拠（件数と内訳は RAG 検索と同じ折りたたみの見出し。#2328）、検索だけの実行は
               // 検索結果の件数（RAG 検索と同じ。#2040）。
               run.answer_generated ? t("history.result.evidence") : `${t("search.results")}（${run.citations.length}）`
             }
             testId="run-history-evidence"
           >
             {(run.citations.length || withheld) && run.answer_generated ? (
-              // チャットと同じ部品（「AI に渡した N 件 ／ 回答で引用 M 件」の折りたたみ・一定の高さの中のスクロール）。
+              // RAG 検索と同じ部品（「AI に渡した N 件 ／ 回答で引用 M 件」の折りたたみ・一定の高さの中のスクロール）。
               // 今の権限で見られない根拠は数だけ（#3252）。
               <AnswerCitations
                 citations={run.citations}

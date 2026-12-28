@@ -53,7 +53,6 @@ SYSTEM_STATUS_READ_PERMISSION = "nl2sql.system_status.read"
 PERSISTENCE_RECOVER_PERMISSION = "nl2sql.persistence.recover"
 # 「AI 活用」の権限は 3 製品で共通（コード・名前・説明は platform。#7350）。
 QUESTION_TEMPLATES_MANAGE_PERMISSION = ai_use.QUESTION_TEMPLATES_MANAGE
-CHAT_SHARE_PERMISSION = ai_use.CHAT_SHARE
 
 
 # メニュー権限のグループ・名前・並び順は左のナビ（frontend の nav-config.ts と、
@@ -247,10 +246,8 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     ),
     # アクセスログ・操作ログ（3 製品で共有。#7231）。
     _menu_permission("menu.audit_logs", "運用設定", "監査ログ"),
-    # チャットの添付を使うか（設定は製品ごと。運用設定のシステムテーブルの下。#2517・#2546）。
     _menu_permission("menu.settings_trace_recording", "運用設定", "軌跡の記録"),
-    _menu_permission("menu.settings_chat_attachments", "運用設定", "チャットの添付"),
-    # 回答の注意書き（設定は製品ごと。運用設定のチャットの添付の下。#2405・#2449・#2546）。
+    # 回答の注意書き（設定は製品ごと。運用設定の軌跡の記録の下。#2405・#2449・#2546）。
     _menu_permission("menu.settings_answer_notice", "運用設定", "回答の注意書き"),
     # データベース設定から分けた運用の操作（#658）。
     _menu_permission("menu.settings_select_ai_credential", "運用設定", "Select AI Credential"),
@@ -763,7 +760,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- 運用設定: 回答の注意書き（設定は製品ごと。#2449） ----
     ("GET", "/settings/answer-notice"): _allowed("menu.settings_answer_notice"),
     ("PUT", "/settings/answer-notice"): _allowed("menu.settings_answer_notice"),
-    # ---- 運用設定: チャットの添付（設定は製品ごと。#2517） ----
     ("GET", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     ("PATCH", "/settings/guardrail"): _allowed("menu.settings_guardrail"),
     # 質問テンプレート。共通の変更の権限は router が確かめる（#7273）。
@@ -775,14 +771,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
     ("DELETE", "/question-templates/{template_id}"): _allowed("menu.question_templates"),
     ("GET", "/question-templates/{template_id}/export"): _allowed("menu.question_templates"),
-    # 会話の共有（D-7303）。持ち主か・見せてよい相手かは API が判定する。
-    ("GET", "/chat-shares/{conversation_id}"): _allowed(CHAT_SHARE_PERMISSION),
-    ("GET", "/chat-shares/{conversation_id}/candidates"): _allowed(CHAT_SHARE_PERMISSION),
-    ("POST", "/chat-shares/{conversation_id}/users"): _allowed(CHAT_SHARE_PERMISSION),
-    ("POST", "/chat-shares/{conversation_id}/refresh"): _allowed(CHAT_SHARE_PERMISSION),
-    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): _allowed(CHAT_SHARE_PERMISSION),
-    ("GET", "/shared-chats"): _allowed("menu.chat"),
-    ("GET", "/shared-chats/{conversation_id}"): _allowed("menu.chat"),
     ("GET", "/audit-logs"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/export.csv"): _allowed("menu.audit_logs"),
     ("GET", "/audit-logs/{log_id}"): _allowed("menu.audit_logs"),
@@ -792,8 +780,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/trusted-ca"): _allowed("menu.settings_appearance"),
     ("POST", "/settings/trusted-ca"): _allowed("menu.settings_appearance"),
     ("DELETE", "/settings/trusted-ca/{fingerprint}"): _allowed("menu.settings_appearance"),
-    ("GET", "/settings/chat-attachments"): _allowed("menu.settings_chat_attachments"),
-    ("PUT", "/settings/chat-attachments"): _allowed("menu.settings_chat_attachments"),
     ("POST", "/settings/database/password/reveal"): _SETTINGS_DATABASE,
     # Select AI Credential は運用設定の専用の画面（#658）。
     ("GET", "/settings/database/select-ai-credential"): _SETTINGS_SELECT_AI_CREDENTIAL,
@@ -818,35 +804,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/jobs"): _QUERY_GENERATE,
     # この環境で使える生成の方式（業務プロファイルの既定の生成方式の選択肢。#1524）。
     ("GET", "/nl2sql/engines"): _allowed(PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION),
-    ("GET", "/nl2sql/chats"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/chats/search"): _QUERY_GENERATE,
-    # チャットの添付（#2517）。会話の権限（持ち主・system_admin）は API が判定する。
-    ("GET", "/chat-models"): _QUERY_GENERATE,
-    ("POST", "/chat-attachments"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments"): _QUERY_GENERATE,
-    ("DELETE", "/chat-attachments/{attachment_id}"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments/{attachment_id}/image"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments/{attachment_id}/pages/{page_number}"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments/{attachment_id}/preview"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments/{attachment_id}/rows"): _QUERY_GENERATE,
-    ("GET", "/chat-attachments/{attachment_id}/text"): _QUERY_GENERATE,
-    ("GET", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
-    # 会話と回答のダウンロード（#7302）。本人の会話だけ。
-    ("GET", "/nl2sql/chats/{conversation_id}/export"): _QUERY_GENERATE,
-    ("GET", "/nl2sql/chats/{conversation_id}/turns/{job_id}/export"): _QUERY_GENERATE,
-    # 会話の名前の変更・削除（#1817）。本人の会話だけ（handler が利用者で絞る）。
-    ("PATCH", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/chats/{conversation_id}/branch"): _QUERY_GENERATE,
-    ("DELETE", "/nl2sql/chats/{conversation_id}"): _QUERY_GENERATE,
     ("GET", "/nl2sql/jobs/{job_id}"): _QUERY_HISTORY_READ,
     # 処理の段階のイベント（polling・SSE。#1359）。ジョブの取得と同じ権限。
     ("GET", "/nl2sql/jobs/{job_id}/trace"): _QUERY_HISTORY_READ,
     ("GET", "/nl2sql/jobs/{job_id}/trace/spans/{span_id}/{slot}/body"): _QUERY_HISTORY_READ,
     ("POST", "/nl2sql/jobs/{job_id}/cancel"): _QUERY_HISTORY_READ,
-    # チャットのターンの SQL の実行（#1154）。SQL 生成のジョブ・SELECT SQL の実行と同じ実行の権限。
-    ("POST", "/nl2sql/jobs/{job_id}/execute"): _SQL_EXECUTE,
-    # チャットのジョブの中で実行した結果の行の受け取り（#1176）。実行と同じ権限。
-    ("POST", "/nl2sql/jobs/{job_id}/execution-result"): _SQL_EXECUTE,
     ("POST", "/nl2sql/execute"): _SQL_EXECUTE,
     ("POST", "/nl2sql/analyze"): _SQL_EXECUTE,
     ("POST", "/nl2sql/rewrite"): _QUERY_GENERATE,
@@ -862,7 +824,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions"): _QUERY_GENERATE,
     ("GET", "/nl2sql/query-sessions/{session_id}"): _QUERY_GENERATE,
-    ("GET", "/nl2sql/query-sessions/{client_job_id}/progress"): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions/{session_id}/apply"): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions/{session_id}/cancel"): _QUERY_GENERATE,
     ("POST", "/nl2sql/query-sessions/{session_id}/clarification-answers"): _QUERY_GENERATE,
@@ -1046,7 +1007,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/ontology/revisions/{revision_id}/drafts"): _ONTOLOGY_BUILD,
     # ---- Oracle への同期 ----
     # Select AI の Credential が作成済みか（#1683 / #1688）。業務プロファイルの保存（Oracle 反映）・
-    # SQL 生成とチャット・合成データ・SQL 生成評価・Select AI の資産の画面が、操作の前に読む。
+    # SQL 生成・合成データ・SQL 生成評価・Select AI の資産の画面が、操作の前に読む。
     ("GET", "/nl2sql/select-ai/credential-readiness"): _SELECT_AI_CREDENTIAL_READINESS,
     ("GET", "/nl2sql/oracle-sync-jobs/{job_id}"): _ORACLE_SYNC,
     ("POST", "/nl2sql/oracle-sync-jobs/{job_id}/retry"): _ORACLE_SYNC,

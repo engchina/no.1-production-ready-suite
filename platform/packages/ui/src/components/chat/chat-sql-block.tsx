@@ -4,7 +4,7 @@ import { StatusBadge } from "../data/status-badge";
 import { CopyButton } from "../ui/copy-button";
 
 /**
- * 回答の中の SQL（状態のバッジ・コピー・操作と、SQL の本文）。NL2SQL のチャット・DB 管理チャットと、Agent のチャットの
+ * 回答の中の SQL（状態のバッジ・コピー・操作と、SQL の本文）。DB 管理チャットと、Agent のチャットの
  * NL2SQL の照会の結果で同じ部品を使う（#2264・#2346）。操作（「実行」など）は吹き出しの中の操作なので secondary の sm を渡す。
  */
 

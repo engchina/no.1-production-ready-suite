@@ -128,7 +128,7 @@ declare function combinedBannerItems(items: CombinedBannerProps["items"]): Combi
 | `elementId` は項目の要素（1 つなら `div`、2 つ以上なら `li`）の DOM の `id` | 押せなくした操作の `aria-describedby` を、枠の中の前提の項目に結ぶ |
 
 - 単体テストは `packages/ui/tests/combined-banner.test.tsx`。
-- 使う画面: 3 製品のシステムテーブルのカード（`SystemTablesCard`。状態・削除の migration・参照先のない行・前回 / 今回の失敗・再起動・閲覧専用・製品の案内（Agent の保存先））、Agent の Run の詳細の概要（失敗・通知の途切れ・待ち・結果の不明な書き込み）、NL2SQL の SQL 生成評価（LLM Judge の案内と Select AI Credential の前提）、RAG のチャットの 1 つの回答（失敗・保存の失敗・回答の案内・安全チェックの注意）など。
+- 使う画面: 3 製品のシステムテーブルのカード（`SystemTablesCard`。状態・削除の migration・参照先のない行・前回 / 今回の失敗・再起動・閲覧専用・製品の案内（Agent の保存先））、Agent の Run の詳細の概要（失敗・通知の途切れ・待ち・結果の不明な書き込み）、NL2SQL の SQL 生成評価（LLM Judge の案内と Select AI Credential の前提）、チャットの 1 つの回答（失敗・保存の失敗・回答の案内・安全チェックの注意）など。
 
 ---
 
@@ -224,7 +224,7 @@ export function FormSkeleton({ fields = 4, title = true, actions = true, classNa
 export function FieldSkeleton({ width = "full", size = "md", fieldLabel, helperText, helperLines, label, className, testId }: FieldSkeletonProps);
 
 /** チャットの会話の形（#1153）。右寄せの質問の吹き出し（h-12・最大 85%）と左の回答の塊（h-32）を turns 組。
- *  3 製品のチャットの会話の欄で、前提の読み込み中に空の状態の代わりに出す（UX 契約 messaging.md §11.7）。 */
+ *  チャットの会話の欄で、前提の読み込み中に空の状態の代わりに出す（UX 契約 messaging.md §11.7）。 */
 export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps);
 ```
 

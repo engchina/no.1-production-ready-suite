@@ -23,7 +23,7 @@ updated: 2026-12-07
 | [profile-ontology-capabilities.md](./profile-ontology-capabilities.md) | 業務プロファイルのオントロジーの 13 分類・AI 構築・下書きの公開・診断・統合の規則の設計 | オントロジーの構築・公開・検証を変える前 |
 | [sample-data.md](./sample-data.md) | 「サンプルデータ管理」の 3 種の取り込み・削除の動作、API、同名オブジェクトの扱い | サンプルデータの取り込み・削除を変える前 |
 | [security-rbac-deepsec.md](./security-rbac-deepsec.md) | 認証・RBAC・データの見え方・MCP の権限・SQL 実行画面の安全境界（Deep Data Security と識別子の引用の規則は分けた文書へのリンク） | 認証・権限・データの見え方・MCP の認可を変える前 |
-| [sql-chat.md](./sql-chat.md) | 「チャット」（SQL の生成と実行）の画面・ジョブ・処理の経過・結果の受け渡し・API・安全確認の設計 | チャットの生成・実行・履歴を変える前 |
+| [sql-generation-job.md](./sql-generation-job.md) | SQL 生成のジョブ（生成と実行・処理の経過・生成方法ごとの安全確認）の設計。SQL 生成の画面・MCP・SQL 生成評価が使う | SQL の生成・実行・安全確認・処理の経過を変える前 |
 | [sql-structure-roundtrip.md](./sql-structure-roundtrip.md) | 「SQL から質問を生成」の 3 段階の生成、論理構造・質問からの SQL の再生成、段階ごとの再試行の設計 | SQL から質問を生成する機能を変える前 |
 | [synthetic-data-generation.md](./synthetic-data-generation.md) | 合成データの生成・確認・適用の仕様（受付・worker の実行・Oracle の記録との照合・一時表での確認・適用と破棄・保持・配置） | 合成データの受付・worker・確認・適用・破棄を変える前 |
 
@@ -44,7 +44,7 @@ updated: 2026-12-07
 | [backend-concurrency-contract.md](./backend-concurrency-contract.md) | event loop を塞がない規約と、job の期限・lease・再実行、一括の LLM 呼び出しの並行の契約 | backend の route・job・一括の LLM 呼び出しを書く前 |
 | [enterprise-ai-structured-outputs.md](./enterprise-ai-structured-outputs.md) | Enterprise AI の構造化出力（json_schema・strict）の通信契約・適用範囲・失敗と再試行 | LLM の構造化出力の Schema・検証・再試行を変える前 |
 | [frontend-button-spec.md](./frontend-button-spec.md) | ボタンの共通規約に対する NL2SQL の割り当て・グラフ操作部の例外・リセット操作の命名 | NL2SQL の画面のボタンを足す・文言を変える前 |
-| [frontend-messaging-spec.md](./frontend-messaging-spec.md) | メッセージの共通規約に対する NL2SQL の差分と、回答前の確認（SQL 生成・チャット共通）の仕様 | NL2SQL の通知・エラー表示・回答前の確認を変える前 |
+| [frontend-messaging-spec.md](./frontend-messaging-spec.md) | メッセージの共通規約に対する NL2SQL の差分と、SQL 生成の画面の回答前の確認の仕様 | NL2SQL の通知・エラー表示・回答前の確認を変える前 |
 | [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md) | NL2SQL の各ページの型（A〜D）の割り当てと、一覧 + 詳細・分割ペインの使い分け | NL2SQL の画面を足す・一覧や詳細の構成を変える前 |
 | [frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md) | NL2SQL の作業状態の保存の境界・namespace と期限・画面ごとの復元する内容・検証の spec | 画面の作業状態に残す field を足す・変える前 |
 | [nl2sql-route-access-checks.md](./nl2sql-route-access-checks.md) | 運用系 API と MCP が業務プロファイル単位のデータの境界を確かめる規則と、確認済みの route の表 | 業務プロファイルに関わる route・MCP のツールを足す前 |

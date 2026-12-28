@@ -61,15 +61,12 @@ from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
 from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.visibility import (
-    DEFAULT_RUN_EXECUTOR_FILTER,
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
     OWNER_NOT_FOUND_STATUS,
-    RunExecutorFilter,
     can_access_user_data,
     can_add_user_content,
     can_view_all_users_data,
-    run_executor_matches,
 )
 from pr_system_settings.chat_attachments import (
     ChatAttachmentReference,
@@ -307,7 +304,6 @@ from app.features.agent.runtime import (
     RunFeedback,
     RunFeedbackRequest,
     RunNotRatableError,
-    RunsData,
     RunState,
     RunStatus,
     RunSummary,
@@ -1905,31 +1901,9 @@ def _schedule_nl2sql_job_cancel(before: RunStatus, run: RunState) -> None:
         task.add_done_callback(_builtin_tasks.discard)
 
 
-# 実行履歴・承認の一覧のページング（`limit` / `offset`。上限を超えると 422。#1266・#1897）。
-_runs_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100)
+# 承認の一覧のページング（`limit` / `offset`。上限を超えると 422。#1266・#1897）。
 _approvals_paging = offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100)
 
-# 実行履歴の状態の絞り込み。`active` は実行中・待機中（queued / running / waiting_confirmation）、
-# `waiting` は人の応答待ち（承認待ち・回答前の確認待ち。画面の共通の状態「応答待ち」。#1955）。
-RunStatusFilter = Literal[
-    "active",
-    "waiting",
-    "queued",
-    "running",
-    "waiting_approval",
-    "waiting_confirmation",
-    "completed",
-    "failed",
-    "cancelled",
-]
-_ACTIVE_RUN_STATUSES = frozenset(
-    {RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_CONFIRMATION}
-)
-_WAITING_RUN_STATUSES = frozenset({RunStatus.WAITING_APPROVAL, RunStatus.WAITING_CONFIRMATION})
-# 実行履歴の種類（きっかけ。`run_facts.run_source`）の絞り込み（#1955）。`not_evaluation` は
-# 品質評価の Run（`source = "evaluation"`）を除く（画面の既定「種類: 品質評価以外」。#1983）。
-RunKindFilter = Literal["user", "automation", "evaluation", "mcp", "replay", "not_evaluation"]
-_EVALUATION_RUN_SOURCE = "evaluation"
 # 承認の状態の絞り込み。`decided` は判断済み（承認・却下・取り消し）。
 ApprovalStatusFilter = Literal["pending", "decided"]
 
@@ -1944,126 +1918,6 @@ def _matches_terms(terms: list[str], fields: Iterable[str | None]) -> bool:
         return True
     haystack = unicodedata.normalize("NFKC", "\n".join(field for field in fields if field)).lower()
     return all(term in haystack for term in terms)
-
-
-def _run_status_matches(summary: RunSummary, status: RunStatusFilter | None) -> bool:
-    if status is None:
-        return True
-    if status == "active":
-        return summary.status in _ACTIVE_RUN_STATUSES
-    if status == "waiting":
-        return summary.status in _WAITING_RUN_STATUSES
-    return summary.status.value == status
-
-
-def _run_kind_matches(summary: RunSummary, kind: RunKindFilter | None) -> bool:
-    if kind is None:
-        return True
-    if kind == "not_evaluation":
-        return summary.source != _EVALUATION_RUN_SOURCE
-    return summary.source == kind
-
-
-def _run_since_matches(summary: RunSummary, since: datetime | None) -> bool:
-    """期間の絞り込み（`since` 以後に始めた Run）。タイムゾーンの無い値は UTC とみなす。"""
-    if since is None:
-        return True
-    bound = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
-    started = (
-        summary.created_at
-        if summary.created_at.tzinfo is not None
-        else summary.created_at.replace(tzinfo=UTC)
-    )
-    return started >= bound
-
-
-@router.get("/runs", response_model=ApiResponse[RunsData])
-async def list_runs(
-    request: Request,
-    paging: Annotated[OffsetParams, Depends(_runs_paging)],
-    status: RunStatusFilter | None = None,
-    q: str | None = Query(default=None, max_length=500),
-    executor: RunExecutorFilter = DEFAULT_RUN_EXECUTOR_FILTER,
-    kind: RunKindFilter | None = None,
-    since: datetime | None = None,
-    _: None = Depends(require_viewer),
-) -> ApiResponse[RunsData]:
-    """実行履歴の一覧（新しい順・サーバー側のページング。#1897）。
-
-    行は一覧に要る項目だけの要約（`RunSummary`）。step・Event・成果物は詳細
-    （`GET /api/runs/{run_id}`）で読む。検索は目標・実行 ID・業務 Agent の ID と名前。
-    system_admin は全員の Run（実行した利用者の表示名つき）、それ以外は自分が実行した Run と、
-    自分の会話で他の人（system_admin）が実行した Run。どちらも業務 Agent の対象範囲で絞る
-    （#1889・#1928・#1954）。`executor` は「すべて / 自分が実行 / 他の人が実行」（件数も同じ条件）。
-    各行に実行した人の表示名・自分が実行したか・待ちの操作をできるかを付ける（#1954）。
-    `kind` は種類（きっかけ）、`since` は期間（その日時以後に始めた Run）。`has_other_executors` は
-    他の人が実行した Run を 1 件でも見られるか（画面の「実行者」の列と絞り込みを出す。#1955）。
-    `kind=not_evaluation`（画面の既定「品質評価以外」）のときと、評価以外の 1 つの種類のときは、
-    `unfiltered_total`（「全 N 件」）も品質評価の Run を除いて数える（既定の範囲で数える。#1983）。
-    `evaluation_total` は見られる品質評価の Run の数（既定で隠れている数）。
-    """
-    runs = _ai_use_runs_for_actor(
-        request, await run_in_threadpool(runtime_repository.list_run_summaries)
-    )
-    principal = _request_principal(request)
-    terms = _search_terms(q)
-    agent_names = (
-        {agent.id: agent.name for agent in await run_in_threadpool(runtime_repository.list_agents)}
-        if terms
-        else {}
-    )
-    matched = [
-        run
-        for run in runs
-        if _run_status_matches(run, status)
-        and _run_kind_matches(run, kind)
-        and _run_since_matches(run, since)
-        and (
-            principal is None or run_executor_matches(principal, run.created_by_user_uuid, executor)
-        )
-        and _matches_terms(terms, (run.goal, run.id, run.agent_id, agent_names.get(run.agent_id)))
-    ]
-    evaluation_total = sum(1 for run in runs if run.source == _EVALUATION_RUN_SOURCE)
-    page = paginate_slice(matched, paging)
-    names = await _run_people_names(page.items)
-    creators: dict[str, str] = {}
-    if _sees_all_users(request):
-        creators = {
-            run.created_by_user_uuid: names[run.created_by_user_uuid]
-            for run in page.items
-            if run.created_by_user_uuid and names.get(run.created_by_user_uuid)
-        }
-    return ApiResponse(
-        data=RunsData(
-            items=[
-                run.model_copy(
-                    update=_run_viewer(request, run, names).model_dump(
-                        include={"executed_by_me", "executor_display_name", "can_decide"}
-                    )
-                )
-                for run in page.items
-            ],
-            total=page.total,
-            limit=page.limit,
-            offset=page.offset,
-            has_next=page.has_next,
-            unfiltered_total=(
-                len(runs)
-                if kind in (None, _EVALUATION_RUN_SOURCE)
-                else len(runs) - evaluation_total
-            ),
-            evaluation_total=evaluation_total,
-            creator_display_names=creators,
-            has_other_executors=_sees_all_users(request)
-            or (
-                principal is not None
-                and any(
-                    run_executor_matches(principal, run.created_by_user_uuid, "others")
-                    for run in runs
-                )
-            ),
-        )
-    )
 
 
 @router.get("/approvals", response_model=ApiResponse[ApprovalsData])
@@ -5554,7 +5408,7 @@ def _sees_all_users(connection: object) -> bool:
     return can_view_all_users_data(_request_principal(connection))
 
 
-def _run_visible_to(connection: object, run: RunState | RunSummary) -> bool:
+def _run_visible_to(connection: object, run: RunState) -> bool:
     """「AI 活用」の画面で Run を見て、運用の操作（停止・削除）をしてよいか（#1889・#1954）。
 
     実行した利用者・その会話の持ち主（system_admin が持ち主の会話で実行した Run も、持ち主の
@@ -5565,11 +5419,11 @@ def _run_visible_to(connection: object, run: RunState | RunSummary) -> bool:
     principal = _request_principal(connection)
     if can_access_user_data(principal, run.created_by_user_uuid):
         return True
-    owner = run_thread_owner(run) if isinstance(run, RunState) else run.thread_owner_user_uuid
+    owner = run_thread_owner(run)
     return owner is not None and can_access_user_data(principal, owner)
 
 
-def _run_approvable_by(connection: object, run: RunState | RunSummary | ApprovalSummary) -> bool:
+def _run_approvable_by(connection: object, run: RunState | ApprovalSummary) -> bool:
     """Run の承認を見て判断してよいか（実行した利用者か system_admin。#1889・#1928）。
 
     承認したツールは Run の利用者の権限（サービストークンの `sub`）で実行するため、会話の持ち主
@@ -5626,24 +5480,15 @@ def _raise_file_not_delivered() -> NoReturn:
     )
 
 
-def _run_owner_of(run: RunState | RunSummary) -> str | None:
-    """Run の会話の持ち主（会話の無い Run・古い Run は実行した利用者。#1928）。"""
-    if isinstance(run, RunState):
-        return run_thread_owner(run)
-    return run.thread_owner_user_uuid or run.created_by_user_uuid
-
-
-async def _run_people_names(runs: Sequence[RunState | RunSummary]) -> dict[str, str]:
+async def _run_people_names(runs: Sequence[RunState]) -> dict[str, str]:
     """Run を実行した人と会話の持ち主の表示名（UUID → 表示名。引けない利用者は入らない）。"""
     wanted = sorted(
-        {uuid for run in runs for uuid in (run.created_by_user_uuid, _run_owner_of(run)) if uuid}
+        {uuid for run in runs for uuid in (run.created_by_user_uuid, run_thread_owner(run)) if uuid}
     )
     return await run_in_threadpool(user_display_names, wanted) if wanted else {}
 
 
-def _run_viewer(
-    connection: object, run: RunState | RunSummary, names: Mapping[str, str]
-) -> RunViewer:
+def _run_viewer(connection: object, run: RunState, names: Mapping[str, str]) -> RunViewer:
     """見ている利用者から見た Run の事実（実行者・会話の持ち主・待ちの操作の可否。#1954）。
 
     実行した人の表示名は見る人を問わず返す（持ち主の画面の「〈名前〉が実行」と、待っている相手）。
@@ -5651,7 +5496,7 @@ def _run_viewer(
     principal = _request_principal(connection)
     me = principal.user_uuid if principal is not None else None
     executor = run.created_by_user_uuid
-    owner = _run_owner_of(run)
+    owner = run_thread_owner(run)
     in_thread = run.thread_id is not None
     return RunViewer(
         executed_by_me=bool(executor) and executor == me,
@@ -5666,17 +5511,6 @@ def _actor_login_id(connection: object) -> str | None:
     """操作した利用者のログイン ID（イベント・ログに残す actor。#1928）。"""
     principal = _request_principal(connection)
     return principal.login_user_id if principal is not None else None
-
-
-def _ai_use_runs_for_actor[RunLike: (RunState, RunSummary)](
-    request: Request, runs: list[RunLike]
-) -> list[RunLike]:
-    """実行履歴の一覧の Run（業務 Agent の範囲と、system_admin でなければ自分の Run・自分の
-    会話の Run。#1889・#1928）。
-
-    改善・運用（フィードバック・利用状況）の集計は `_filter_runs_for_actor` のまま。
-    """
-    return [run for run in _filter_runs_for_actor(request, runs) if _run_visible_to(request, run)]
 
 
 def _require_agent_access(request: Request, agent_id: str) -> None:

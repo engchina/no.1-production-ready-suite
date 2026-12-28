@@ -41,7 +41,6 @@ export const MENU_PERMISSIONS = {
   settingsAnswerNotice: "menu.settings_answer_notice",
   settingsAuditLogs: "menu.audit_logs",
   settingsTraceRecording: "menu.settings_trace_recording",
-  settingsChatAttachments: "menu.settings_chat_attachments",
 } as const;
 
 export const CAPABILITY_PERMISSIONS = {
@@ -51,8 +50,6 @@ export const CAPABILITY_PERMISSIONS = {
   schemaRefresh: "nl2sql.schema.refresh",
   queryGenerate: "nl2sql.query.generate",
   sqlExecute: "nl2sql.sql.execute",
-  // 会話の共有（D-7303）。既定はどのロールにも付けない。
-  chatShare: "ai_use.chat.share",
   feedbackWrite: "nl2sql.feedback.write",
   feedbackManage: "nl2sql.feedback.manage",
   selectAiAssetsRead: "nl2sql.select_ai_assets.read",

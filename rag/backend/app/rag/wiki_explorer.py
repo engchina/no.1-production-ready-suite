@@ -30,7 +30,7 @@ from app.schemas.wiki_graph import WikiOriginal, WikiSearchHit, WikiSearchHits, 
 def _stage(name: str) -> AbstractContextManager[object]:
     """Wiki 検索の段を、回答の工程と同じ span で記録する（処理の経過に出す。#6247）。
 
-    名前は ``span_display.ANSWER_STEP_DISPLAY_NAMES`` に登録する。同じ仕事はチャットの Wiki の経路
+    名前は ``span_display.ANSWER_STEP_DISPLAY_NAMES`` に登録する。同じ仕事は回答の Wiki の経路
     （``wiki_retrieval``）・RAG 検索と同じ名前にする。
     """
     return observed_span(

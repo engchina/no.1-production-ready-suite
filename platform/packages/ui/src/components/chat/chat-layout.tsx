@@ -95,7 +95,7 @@ export interface ChatLayoutProps {
    * 固定し、残りの高さに伸ばさない。既定はチャットの画面の全体を占める形。
    */
   embedded?: boolean;
-  /** testid の接頭辞（RAG・Agent は `chat`、NL2SQL は `sql-chat`）。 */
+  /** testid の接頭辞（既定は `chat`、NL2SQL の DB 管理チャットは `db-admin-chat`）。 */
   testIdPrefix?: string;
   testIds?: ChatLayoutTestIds;
 }

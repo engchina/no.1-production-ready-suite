@@ -181,7 +181,7 @@ _USAGE_ITEMS = [
         _history(4, "user-1"),
         {"measurement": "unmeasured", "unmeasured_sources": ["select_ai"]},
     ),
-    # LLM を呼ばなかった実行（チャットの「SQL を実行」）は実測の 0。
+    # LLM を呼ばなかった実行は実測の 0。
     _with_usage(_history(5, "user-1"), {}),
 ]
 

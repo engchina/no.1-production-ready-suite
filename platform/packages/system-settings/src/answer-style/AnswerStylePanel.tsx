@@ -20,7 +20,7 @@ import {
   useConfirm,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, RefreshCw, Save, Trash2 } from "lucide-react";
+import { RefreshCw, Save, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
@@ -41,16 +41,11 @@ const dateTimeFormat = displayDateTimeFormat({
 interface Draft {
   enabled?: boolean;
   text?: string;
-  /** 「自動に戻す」を押した（保存で確定する）。 */
-  auto?: boolean;
 }
 
-function stateText(data: AnswerStyleData, enabled: boolean, draft: Draft): string {
+function stateText(data: AnswerStyleData, enabled: boolean): string {
   if (!enabled) return m.stateOff;
-  if (draft.auto) return m.stateResume;
-  if (!data.text) return formatMessage(m.stateEmpty, { count: data.questions_per_update });
-  const date = data.updated_at ? dateTimeFormat.format(data.updated_at) : "—";
-  return formatMessage(data.edited ? m.stateEdited : m.stateAuto, { date });
+  return data.updated_at ? formatMessage(m.stateUpdated, { date: dateTimeFormat.format(data.updated_at) }) : "";
 }
 
 /** 製品の `ApiError` と同じ形の、版の競合。ほかの 409（機能がオフ・表が無い）は、サーバーの理由をそのまま出す。 */
@@ -71,13 +66,13 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
   const [draft, setDraft] = useState<Draft>({});
   const [textError, setTextError] = useState<string>();
   // 編集を始めたときの内容。編集の間に読み直しても、送る版と比べる相手を変えない（相手の変更を上書きしない）。
-  // stale は、その間に本文が別の操作で変わったこと（読み込み直すまで、本文と「自動に戻す」を送らない）。
+  // stale は、その間に本文が別の操作で変わったこと（読み込み直すまで、本文を送らない）。
   const [base, setBase] = useState<AnswerStyleData & { stale?: boolean }>();
   const data = base ?? query.data;
   const enabled = draft.enabled ?? data?.enabled ?? false;
   const text = draft.text ?? data?.text ?? "";
   const textDirty = data !== undefined && text.trim() !== data.text;
-  const dirty = data !== undefined && (enabled !== data.enabled || textDirty || draft.auto === true);
+  const dirty = data !== undefined && (enabled !== data.enabled || textDirty);
 
   function applied(next: AnswerStyleData) {
     queryClient.setQueryData(ANSWER_STYLE_QUERY_KEY, next);
@@ -94,9 +89,8 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
         stale ||= next.text !== data!.text;
         setBase({ ...data!, enabled: next.enabled, version: next.version, stale });
       }
-      if (stale && (textDirty || draft.auto)) throw CONFLICT;
-      if (draft.auto) next = await api.resumeAuto();
-      else if (textDirty) next = await api.save({ text: text.trim(), version: next.version });
+      if (stale && textDirty) throw CONFLICT;
+      if (textDirty) next = await api.save({ text: text.trim(), version: next.version });
       return next;
     },
     onSuccess: (next) => {
@@ -158,7 +152,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
     clear.mutate();
   }
 
-  // 裏の更新・別の画面の変更と重なったら、相手の内容を見ないまま上書きさせない。
+  // 別の画面の変更と重なったら、相手の内容を見ないまま上書きさせない。
   async function confirmReload() {
     const accepted = await confirm({
       title: m.reloadTitle,
@@ -212,7 +206,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
             onSubmit={(event) => {
               event.preventDefault();
               if (!dirty || busy) return;
-              if (textDirty && !draft.auto && !text.trim()) {
+              if (textDirty && !text.trim()) {
                 setTextError(m.validationRequired);
                 textRef.current?.focus();
                 return;
@@ -249,13 +243,15 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                     id="answer-style-text"
                     label={m.fieldText}
                     value={text}
-                    onValueChange={(value) => change({ text: value, auto: undefined })}
+                    onValueChange={(value) => change({ text: value })}
                     helper={
                       <>
                         <MessageText text={m.helperText} />
-                        <span className="mt-1 block" data-testid="answer-style-state">
-                          <MessageText text={stateText(data, enabled, draft)} />
-                        </span>
+                        {stateText(data, enabled) ? (
+                          <span className="mt-1 block" data-testid="answer-style-state">
+                            <MessageText text={stateText(data, enabled)} />
+                          </span>
+                        ) : null}
                       </>
                     }
                     error={textError}
@@ -287,13 +283,6 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                     ]
                   : []),
               ]}
-              restoreDefaultsAction={{
-                id: "auto",
-                label: m.resumeAuto,
-                icon: History,
-                disabled: !data.edited || draft.auto === true || busy,
-                onClick: () => change({ text: undefined, auto: true }),
-              }}
               status={settingsFormStatus({
                 dirty,
                 error: reload.isError

@@ -60,7 +60,6 @@ export function AnswerText({
   text,
   streaming = false,
   cursor = null,
-  live = false,
   citations = [],
   unreadSections = [],
   diagnostics,
@@ -69,8 +68,6 @@ export function AnswerText({
   streaming?: boolean;
   /** 生成中に本文の後ろに出すカーソル。 */
   cursor?: ReactNode;
-  /** 本文の更新を読み上げる（チャット）。 */
-  live?: boolean;
   /** この回答の引用。根拠の行から原文のプレビューを開くのに使う。 */
   citations?: readonly RetrievedChunk[];
   /**
@@ -96,11 +93,11 @@ export function AnswerText({
   if (!blocks) {
     // 生成中の未完の記法は文字列のまま。表の形がそろった場合と完成本文は共有の描画に渡す。
     if (streaming && !hasTable(text)) {
-      return <AnswerPlainText text={text} live={live}>{cursor}</AnswerPlainText>;
+      return <AnswerPlainText text={text}>{cursor}</AnswerPlainText>;
     }
     return (
       <AnswerSections
-        live={live}
+       
         blocks={[{ kind: "content", key: "body", content: <AnswerMarkdownBody text={text} />, passageText: text }]}
       >
         {cursor}
@@ -110,7 +107,7 @@ export function AnswerText({
   // 節・段落・根拠の行の見た目は 3 製品で共通の AnswerSections（#2328）。
   return (
     <AnswerSections
-      live={live}
+     
       blocks={blocks.map((block, index): AnswerSectionsBlock =>
         block.kind === "paragraph" && block.citations?.length
           ? sourcedParagraph(block.text, numberedCitations(block.citations, block.citationLines), index)

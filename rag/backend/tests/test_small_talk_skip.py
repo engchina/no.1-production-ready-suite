@@ -18,13 +18,11 @@ from pr_system_settings.guardrails import GuardrailResult
 
 from app.config import Settings
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome, AnswerScope
-from app.rag.chat_question_token import issue_question_token, read_history_intent
 from app.rag.history_question import EMPTY_CONVERSATION_HISTORY, HistoryRewrite
-from app.rag.pipeline import ChatTurn, PreparedHistoryRewrite, RagPipeline
+from app.rag.pipeline import ChatTurn, RagPipeline
 from app.schemas.search import SearchRequest
 from tests.test_answer_engine import FakeGenAi, SavingOracle
 
-SECRET = "synthetic-signing-key-" * 3
 HISTORY = [
     ChatTurn(role="USER", content="合成の質問 A"),
     ChatTurn(role="ASSISTANT", content="合成の回答 A"),
@@ -71,7 +69,6 @@ async def _run(
     llm: FakeLlm,
     *,
     settings: Settings | None = None,
-    prepared: PreparedHistoryRewrite | None = None,
     scope: AnswerScope | None = None,
     history: list[ChatTurn] | None = HISTORY,
 ) -> tuple[Any, TraceSummary, list[str]]:
@@ -89,8 +86,6 @@ async def _run(
         oracle=cast(Any, SavingOracle()),
         genai=cast(Any, FakeGenAi()),
         llm=cast(Any, llm),
-        history_question_prepared=prepared is not None,
-        prepared_history_rewrite=prepared,
         scope=scope,
     )
     request = SearchRequest(query="合成の挨拶", search_answer_profile_id="profile-a")
@@ -167,33 +162,9 @@ async def test_retrieval_runs_when_not_safely_skippable(
         assert "small_talk_reply" not in llm.calls
 
 
-async def test_prepared_small_talk_skips_without_calling_rewrite_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    llm = FakeLlm()
-    response, summary, engine_queries = await _run(
-        monkeypatch,
-        llm,
-        prepared=PreparedHistoryRewrite(window=(0, 500_000_000), intent="greeting"),
-    )
-    assert llm.calls == ["small_talk_reply"]
-    assert engine_queries == []
-    assert response.citations == []
-    assert _stage(summary, "history_rewrite").status == "done"
-
-
 def test_rewrite_without_intent_means_search() -> None:
     parsed = HistoryRewrite.model_validate_json('{"question": "合成の質問"}')
     assert parsed.intent == "search"
-
-
-def test_token_carries_only_known_small_talk_intent() -> None:
-    binding = {"owner": "owner-a"}
-    token = issue_question_token(SECRET, binding, "合成の挨拶", history_intent="greeting")
-    assert read_history_intent(SECRET, token) == "greeting"
-    assert read_history_intent(SECRET, issue_question_token(SECRET, binding, "合成の質問")) == (
-        "search"
-    )
 
 
 async def test_first_turn_goes_through_the_same_single_call(
@@ -245,41 +216,3 @@ async def test_paths_without_rewrite_do_not_classify(
     assert _stage(summary, "history_rewrite") is None
     assert engine_queries == ["合成の挨拶"]
     assert response.answer == "合成の根拠つき回答"
-
-
-@pytest.mark.parametrize("intent", ["greeting", "search"])
-async def test_faq_candidates_are_not_offered_for_small_talk(
-    monkeypatch: pytest.MonkeyPatch, intent: str
-) -> None:
-    """送信の前の準備で挨拶・雑談と分けたら、登録済みQ&Aの候補を出さない（#5774）。"""
-    from app.rag import approved_faq_answer
-
-    settings = Settings(_env_file=None, app_service_token_secret=SECRET)
-    matched: list[str] = []
-
-    async def load(*args: Any) -> Any:
-        return {"enabled": True}, ["合成の FAQ"]
-
-    async def checked(query: str, _settings: Any) -> GuardrailResult:
-        return GuardrailResult(allowed=True, sanitized_text=query, findings=[])
-
-    async def suggest(oracle: Any, profile: str, question: str, **kwargs: Any) -> list[Any]:
-        matched.append(question)
-        return ["合成の候補"]
-
-    async def prepare(question: str, _checked: Any) -> tuple[str, str]:
-        token = issue_question_token(SECRET, {"owner": "owner-a"}, question, history_intent=intent)
-        return question, token
-
-    monkeypatch.setattr(approved_faq_answer, "load_approved_faq", load)
-    monkeypatch.setattr(approved_faq_answer, "approved_faq_enabled", lambda payload: True)
-    monkeypatch.setattr(approved_faq_answer, "check_question_text", checked)
-    monkeypatch.setattr(approved_faq_answer, "suggest_approved_faq", suggest)
-    suggestions, token = await approved_faq_answer.approved_faq_candidates(
-        cast(Any, None), "profile-a", "合成の挨拶", settings, prepare=prepare
-    )
-    assert token
-    if intent == "greeting":
-        assert suggestions == [] and matched == []
-    else:
-        assert cast(list[Any], suggestions) == ["合成の候補"] and matched == ["合成の挨拶"]

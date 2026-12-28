@@ -57,10 +57,8 @@ export const failureJa = {
   "failure.diagnosis.truncated.next": "管理者に、出力の上限と応答の記録の確認を依頼してください。",
   "failure.summary": "回答を作成できませんでした。",
   "failure.summaryAt": "「{step}」で処理が止まりました。",
-  "failure.answer.next": "もう一度送信してください。続くときは、詳細のトレース ID を添えて管理者に連絡してください。",
-  "failure.run.next": "チャットまたは RAG 検索でもう一度質問してください。続くときは、実行 ID を添えて管理者に連絡してください。",
+  "failure.run.next": "RAG 検索でもう一度質問してください。続くときは、実行 ID を添えて管理者に連絡してください。",
   "failure.storage.summary": "回答は表示していますが、一部を保存できませんでした。",
   "failure.storage.answerRecordSave": "回答の記録を保存できなかったため、実行の詳細に回答と根拠が残らず、評価にも使えません。",
-  "failure.storage.chatMessageSave": "会話に保存できなかったため、画面を読み込み直すとこの回答は表示されません。必要なら内容をコピーしてください。",
   "failure.storage.next": "続くときは、詳細のトレース ID を添えて管理者に連絡してください。",
 } as const;

@@ -313,28 +313,6 @@ describe("api.request envelope", () => {
     expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ method: "POST" }));
   });
 
-  it("listAnswerRecords はページングと trace_id の絞り込みを query string にする", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      jsonResponse({
-        data: { items: [], total: 0, limit: 10, offset: 20, has_next: false },
-        error_messages: [],
-        warning_messages: [],
-      })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const page = await api.listAnswerRecords({ searchAnswerProfileId: "bv-1", limit: 10, offset: 20 });
-    await api.listAnswerRecords({ searchAnswerProfileId: "bv-1", limit: 2, traceIds: ["t-1", "t-2"] });
-
-    expect(page.total).toBe(0);
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/search/answers?search_answer_profile_id=bv-1&limit=10&offset=20"
-    );
-    expect(fetchMock.mock.calls[1][0]).toBe(
-      "/api/search/answers?search_answer_profile_id=bv-1&limit=2&offset=0&trace_id=t-1&trace_id=t-2"
-    );
-  });
-
   it("listDocuments は query string を組み立てる", async () => {
     const fetchMock = vi.fn().mockImplementation(async () =>
       jsonResponse({ data: { items: [], total: 0, limit: 50, offset: 0, has_next: false }, error_messages: [], warning_messages: [] })

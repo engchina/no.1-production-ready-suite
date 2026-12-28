@@ -1,28 +1,14 @@
 """検索・回答プロファイル単位の知識 API(登録済み Q&A・用語・同義語)。"""
 
 import asyncio
-from time import time_ns
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
-from pr_system_settings.guardrails import GuardrailResult
 from rag_engine.knowledge.approved_faq import ApprovedFaqImportRow
 
-from app.api.routes.search import load_published_guides
 from app.clients.oracle import OracleClient
 from app.config import get_settings
-from app.rag.approved_faq_answer import PrepareQuestion, approved_faq_candidates
-from app.rag.chat_question_token import (
-    CLARIFICATION_CANDIDATES_STAGE,
-    add_guide_selection,
-    add_prepared_stage,
-    read_history_intent,
-)
 from app.rag.evaluation_excel import XLSX_MEDIA_TYPE
-from app.rag.input_guardrail import check_question_text
-from app.rag.model_call_record import collect_model_calls
-from app.rag.profile_language import profile_language_scope
-from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.search_answer_profile_knowledge import (
     APPROVED_FAQ_PREVIEW_ROWS,
     APPROVED_FAQ_TEMPLATE_FILE_NAME,
@@ -38,9 +24,6 @@ from app.rag.search_answer_profile_knowledge import (
     read_approved_faq_excel,
     save_approved_faq_settings,
 )
-from app.rag.small_talk import skips_retrieval
-from app.rag.support_guide_runtime import guide_clarification
-from app.rag.support_guide_select import SelectedGuide, select_guide
 from app.schemas.common import ApiResponse
 from app.schemas.search_answer_profile import SearchAnswerProfileDetail
 from app.schemas.search_answer_profile_knowledge import (
@@ -52,12 +35,6 @@ from app.schemas.search_answer_profile_knowledge import (
     ApprovedFaqMutationData,
     ApprovedFaqRecordData,
     ApprovedFaqSettingsRequest,
-    ApprovedFaqSuggestionData,
-    ApprovedFaqSuggestionsData,
-    ApprovedFaqSuggestRequest,
-    ClarificationSuggestionData,
-    ClarificationSuggestionsData,
-    ClarificationSuggestRequest,
     RuntimeKnowledgeData,
     RuntimeKnowledgeEditRequest,
 )
@@ -237,61 +214,6 @@ async def import_search_answer_profile_approved_faq(
     return ApiResponse(data=await _faq_mutation_data(oracle, search_answer_profile_id, mutation))
 
 
-@router.post(
-    "/{search_answer_profile_id}/approved-faq/suggest",
-    response_model=ApiResponse[ApprovedFaqSuggestionsData],
-)
-async def suggest_search_answer_profile_approved_faq(
-    search_answer_profile_id: str, request: ApprovedFaqSuggestRequest
-) -> ApiResponse[ApprovedFaqSuggestionsData]:
-    """回答の前に提示する登録済みQ&Aの候補を返す(#5107)。
-
-    権限は検索・回答プロファイルの権限だけで判定する（ナレッジベースの権限では判定しない）。
-    ``conversation_id``（チャット）を渡すと、安全チェックの後に質問を会話の履歴で補完してから
-    照合し、補完の token を返す（確認の照会と送信が補完を呼び直さない）。
-    """
-    oracle = OracleClient()
-    view = await _require_search_answer_profile(oracle, search_answer_profile_id)
-    settings = get_settings()
-    prepare: PrepareQuestion | None = None
-    if request.conversation_id is not None:
-        from app.api.routes.chat import prepare_chat_question
-
-        conversation_id = request.conversation_id
-        profile_settings, _ = resolve_search_answer_profile_settings(settings, view.config)
-
-        async def prepare(question: str, checked: GuardrailResult) -> tuple[str, str | None]:
-            with profile_language_scope(profile_settings):
-                return await prepare_chat_question(
-                    oracle,
-                    conversation_id,
-                    search_answer_profile_id,
-                    question,
-                    profile_settings,
-                    parent_message_id=request.parent_message_id,
-                    force_token=True,
-                    prechecked=checked,
-                )
-
-    suggestions, context_token = await approved_faq_candidates(
-        oracle, search_answer_profile_id, request.query, settings, prepare=prepare
-    )
-    return ApiResponse(
-        data=ApprovedFaqSuggestionsData(
-            suggestions=[
-                ApprovedFaqSuggestionData(
-                    id=item.record.id,
-                    question=item.record.question,
-                    answer=item.record.approved_answer,
-                    score=round(item.score, 4),
-                )
-                for item in suggestions
-            ],
-            question_context_token=context_token,
-        )
-    )
-
-
 # --- 用語・同義語(runtime knowledge)-------------------------------------------
 
 
@@ -340,98 +262,3 @@ async def post_runtime_knowledge_edit(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ApiResponse(data=_runtime_knowledge_data(search_answer_profile_id, payload))
-
-
-@router.post(
-    "/{search_answer_profile_id}/clarifications/suggest",
-    response_model=ApiResponse[ClarificationSuggestionsData],
-)
-async def post_clarification_suggest(
-    search_answer_profile_id: str, request: ClarificationSuggestRequest
-) -> ApiResponse[ClarificationSuggestionsData]:
-    """質問に合う業務ガイドを選び、質問から分からない最初の確認を返す(#1238・#7229)。"""
-    oracle = OracleClient()
-    view = await _require_search_answer_profile(oracle, search_answer_profile_id)
-    from app.api.routes.chat import _guide_user_context, load_branch, prepare_chat_question
-
-    settings, _ = resolve_search_answer_profile_settings(get_settings(), view.config)
-    # 質問の文を使う最初の処理として入力の安全チェックを行い、止めた質問は補完・照合しない
-    # （#5099）。送信の側も同じ伏せた後の文で補完の token を照合する。
-    checked = await check_question_text(request.query, settings)
-    if not checked.allowed:
-        return ApiResponse(data=ClarificationSuggestionsData())
-    with profile_language_scope(settings):
-        # FAQ の候補の照会が済ませた補完の token があれば、補完を呼び直さない（#5107）。
-        query, context_token = await prepare_chat_question(
-            oracle,
-            request.conversation_id,
-            search_answer_profile_id,
-            checked.sanitized_text,
-            settings,
-            parent_message_id=request.parent_message_id,
-            token=request.question_context_token,
-            force_token=True,
-            prechecked=checked,
-        )
-
-        def response(
-            data: ClarificationSuggestionsData,
-        ) -> ApiResponse[ClarificationSuggestionsData]:
-            data.question_context_token = context_token
-            return ApiResponse(data=data)
-
-        # 方針が「前提を示して回答する」なら確認を出さない（#1839）。
-        if view.config.clarification_policy == "assume":
-            return response(ClarificationSuggestionsData())
-        # 補完が検索の要らない発話（挨拶・雑談）と分けたら、送信の側で検索を飛ばすので確認も
-        # 出さない（#5774。ガイドを選ぶモデルは、送信の側でも呼ばない）。
-        if context_token and skips_retrieval(
-            read_history_intent(settings.app_service_token_secret, context_token)
-        ):
-            context_token = add_guide_selection(
-                settings.app_service_token_secret, context_token, SelectedGuide().claims()
-            )
-            return response(ClarificationSuggestionsData())
-        if not settings.rag_support_guide_enabled:
-            return response(ClarificationSuggestionsData())
-        started = time_ns()
-        # ガイドを選ぶモデルは回答の記録の前に呼ぶので、token で送信の記録へ渡す
-        # （#5776）。
-        with collect_model_calls() as calls:
-            guides, guides_failed = await load_published_guides(oracle, search_answer_profile_id)
-            # 文面の補完を OFF にしても、前の発話を含めて選ぶ（選んでいる分岐だけ。#7236）。
-            conversation = (
-                await oracle.get_conversation(request.conversation_id)
-                if request.conversation_id and not settings.rag_history_rewrite_enabled
-                else None
-            )
-            if conversation is not None:
-                branch, _ = await load_branch(oracle, conversation, request.parent_message_id)
-                query = "\n".join([*_guide_user_context(branch.messages), query])
-            selected = await select_guide(guides, query, {}, settings)
-        if context_token:
-            context_token = add_prepared_stage(
-                settings.app_service_token_secret,
-                context_token,
-                CLARIFICATION_CANDIDATES_STAGE,
-                (started, time_ns()),
-                calls,
-            )
-            if not guides_failed and not selected.failed:
-                # 送信でモデルに選び直させない（#7229）。
-                context_token = add_guide_selection(
-                    settings.app_service_token_secret, context_token, selected.claims()
-                )
-        guide = guide_clarification(selected.match) if selected.match is not None else None
-        if guide is None:
-            return response(ClarificationSuggestionsData())
-        guide_condition_id, title, guide_question = guide
-        return response(
-            ClarificationSuggestionsData(
-                suggestion=ClarificationSuggestionData(
-                    guide_condition_id=guide_condition_id,
-                    guide_title=title,
-                    clarification=guide_question,
-                )
-            )
-        )

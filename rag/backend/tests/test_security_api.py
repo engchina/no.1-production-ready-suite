@@ -634,7 +634,7 @@ def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
 def test_current_user_tells_whether_the_answer_style_is_used(
     monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
-    """アカウントの画面は、この値で「回答の書き方」のタブを出す（D-7349）。既定はオン。"""
+    """アカウントの画面は、この値で「回答の書き方」のタブを出す（D-7354）。既定はオン。"""
     assert type(get_settings()).model_fields["rag_answer_style_enabled"].default is True
     settings = get_settings().model_copy(update={"rag_answer_style_enabled": enabled})
     monkeypatch.setattr("app.security.router.get_settings", lambda: settings)

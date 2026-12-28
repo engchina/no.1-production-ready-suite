@@ -34,7 +34,7 @@ function user(overrides: Partial<BaseCurrentUser> = {}): BaseCurrentUser {
 
 const pending = () => new Promise<never>(() => undefined);
 const myApi = { list: pending, create: pending, revoke: pending };
-const answerStyleApi = { get: pending, setEnabled: pending, save: pending, resumeAuto: pending, clear: pending };
+const answerStyleApi = { get: pending, setEnabled: pending, save: pending, clear: pending };
 
 function render(node: ReactNode, path = "/account"): string {
   const client = new QueryClient();
@@ -77,7 +77,7 @@ describe("アカウントの画面（#1873）", () => {
     expect(html).not.toContain("API キーを発行");
   });
 
-  it("回答の書き方のタブは、API を渡したとき（使う設定の RAG）だけに出す（#7304・D-7349）", () => {
+  it("回答の書き方のタブは、API を渡したとき（使う設定の RAG）だけに出す（#7304・D-7354）", () => {
     auth.user = user();
     const page = (api?: typeof answerStyleApi) =>
       render(<AccountPage loginRoute="/login" answerStyleApi={api} apiKeys={{ api: myApi, endpoints: [] }} />, "/account?tab=answer-style");

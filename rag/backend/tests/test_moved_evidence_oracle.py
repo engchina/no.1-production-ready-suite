@@ -4,7 +4,6 @@ import asyncio
 import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -13,10 +12,9 @@ import pytest
 import uvicorn
 from fastapi import Depends, FastAPI, Request
 
-from app.api.routes import chat, documents, history, search
-from app.clients.oracle import OracleClient, StoredMessage, _execute_count
+from app.api.routes import documents, history, search
+from app.clients.oracle import OracleClient, _execute_count
 from app.clients.oracle_run_history import RunHistoryStore
-from app.config import get_settings
 from app.rag.request_context import (
     current_audit_request_context,
     reset_audit_request_context,
@@ -74,7 +72,6 @@ class Move:
     moved: Evidence
     fixed: Evidence
     trace: str
-    conv: str
 
     @property
     def answer(self) -> str:
@@ -83,10 +80,6 @@ class Move:
     @property
     def run(self) -> str:
         return f"history/runs/{self.trace}"
-
-    @property
-    def thread(self) -> str:
-        return f"chat/conversations/{self.conv}"
 
     async def assign(
         self, *ids: str, actor: str = "all", status: int = 200, doc: str | None = None
@@ -108,8 +101,6 @@ class Move:
     async def visible(self, path: str, actor: str, *expected: Evidence) -> dict[str, Any]:
         reply = await self.read(path, actor)
         data = reply.json()["data"]
-        if path == self.thread:
-            [data] = data["messages"]
         assert [(row["chunk_id"], row["text"]) for row in data["citations"]] == [
             (item.chunk, item.text) for item in expected
         ]
@@ -123,7 +114,6 @@ class Move:
 
 @pytest.fixture
 async def move(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Move]:
-    monkeypatch.setattr(get_settings(), "rag_chat_enabled", True)
     db = OracleClient()
     a, b = [(await db.create_knowledge_base(name=uuid4().hex)).id for _ in range(2)]
     moved, fixed = await _source(db, a), await _source(db, a)
@@ -160,7 +150,6 @@ async def move(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
 
     app = FastAPI(dependencies=[Depends(actor)])
     for name, module in (
-        ("chat", chat),
         ("history", history),
         ("search", search),
         ("documents", documents),
@@ -169,20 +158,8 @@ async def move(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     context = set_audit_request_context(owner)
     trace = uuid4().hex
     citations = [moved.citation(), fixed.citation()]
-    conv = await db.create_conversation(search_answer_profile_id=profile.id)
-    message = await db.append_message(
-        StoredMessage(
-            id=uuid4().hex,
-            conversation_id=conv.id,
-            role="ASSISTANT",
-            content="合成回答",
-            citations=citations,
-            trace_id=trace,
-            created_at=datetime.now(UTC),
-        )
-    )
     fields = {
-        "surface": "chat",
+        "surface": "search",
         "search_answer_profile_id": profile.id,
         "question": "合成質問",
         "citations": citations,
@@ -202,8 +179,6 @@ async def move(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
             "run_id": trace,
             "answer_generated": True,
             "status": "success",
-            "conversation_id": conv.id,
-            "message_id": message.id,
             "citation_count": 2,
         }
     )
@@ -225,12 +200,11 @@ async def move(oracle_db: None, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
                 timeout=30,
                 trust_env=False,
             ) as client:
-                yield Move(client, a, b, moved, fixed, trace, conv.id)
+                yield Move(client, a, b, moved, fixed, trace)
         finally:
             server.should_exit = True
             await task
             try:
-                await db.delete_conversation(conv.id)
                 await db._run_transaction(
                     lambda c: _execute_count(
                         c, "DELETE FROM rag_run_history WHERE run_id=:rid", {"rid": trace}
@@ -269,12 +243,11 @@ async def test_history_reloads_diagnostics_for_new_scope(move: Move) -> None:
     assert saved["answer_diagnostics"]["sources"][0]["document_id"] == move.moved.doc
 
 
-async def test_chat_citations_restore_without_resaving(move: Move) -> None:
+async def test_saved_citations_restore_without_resaving(move: Move) -> None:
     await move.assign(move.b)
-    after = await move.visible(move.thread, "a", move.fixed)
+    await move.visible(move.run, "a", move.fixed)
     await move.assign(move.a)
-    restored = await move.visible(move.thread, "a", move.moved, move.fixed)
-    assert after["message_id"] == restored["message_id"]
+    await move.visible(move.run, "a", move.moved, move.fixed)
 
 
 async def test_source_link_moves_without_reindex(move: Move) -> None:
@@ -288,8 +261,8 @@ async def test_source_link_moves_without_reindex(move: Move) -> None:
 
 async def test_shared_membership_does_not_duplicate_source(move: Move) -> None:
     await move.assign(move.a, move.b)
-    await move.visible(move.thread, "all", move.moved, move.fixed)
-    await move.visible(move.thread, "b", move.moved)
+    await move.visible(move.run, "all", move.moved, move.fixed)
+    await move.visible(move.run, "b", move.moved)
     assert [
         item["id"] for item in (await move.read(move.moved.membership, "b")).json()["data"]
     ] == [move.b]
@@ -325,16 +298,15 @@ async def test_old_manager_cannot_reclaim_moved_source(move: Move) -> None:
     await move.visible(move.answer, "b", move.moved)
 
 
-async def test_raw_source_access_does_not_grant_conversation(move: Move) -> None:
+async def test_raw_source_access_does_not_grant_saved_answer(move: Move) -> None:
     await move.assign(move.b)
     assert (await move.read(move.moved.source, "peer")).json()["data"]["text"] == move.moved.text
-    for endpoint in (move.thread, move.run, move.answer):
+    for endpoint in (move.run, move.answer):
         move.moved.assert_hidden(await move.read(endpoint, "peer", 404))
 
 
 async def test_history_reviewer_is_still_scoped_to_documents(move: Move) -> None:
     await move.assign(move.b)
-    await move.visible(move.thread, "audit", move.moved)
     await move.visible(move.run, "audit", move.moved)
     await move.visible(move.answer, "audit", move.moved)
 
@@ -357,7 +329,7 @@ async def test_document_whitelist_does_not_union_with_membership(move: Move) -> 
 async def test_category_restriction_follows_source_to_new_membership(move: Move) -> None:
     await move.assign(move.b)
     await move.read(move.moved.source, "b")
-    await move.visible(move.thread, "no_category")
+    await move.visible(move.run, "no_category")
     await move.read(move.moved.source, "no_category", 404)
 
 

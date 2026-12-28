@@ -66,7 +66,6 @@ _DATABASE = "データベース"
 _TABLES = "システムテーブル"
 _APPEARANCE = "外観と証明書"
 _QUESTION_TEMPLATES = "質問テンプレート"
-_CHAT = "チャット"
 
 # 3 製品で同じ route（`pr_system_settings` の router）。
 COMMON_AUDIT_EVENTS: AuditEvents = {
@@ -87,11 +86,6 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ),
     ("GET", "/question-templates/{template_id}/export"): operation(
         _QUESTION_TEMPLATES, "テンプレートをダウンロード"
-    ),
-    ("POST", "/chat-shares/{conversation_id}/users"): operation(_CHAT, "会話を共有"),
-    ("POST", "/chat-shares/{conversation_id}/refresh"): operation(_CHAT, "会話の共有を更新"),
-    ("DELETE", "/chat-shares/{conversation_id}/users/{user_uuid}"): operation(
-        _CHAT, "会話の共有を取り消し"
     ),
     ("POST", "/auth/password/change"): operation(_ACCOUNT, "自分のパスワードを変更"),
     ("POST", "/account/api-keys"): operation(_ACCOUNT, "自分の API キーを発行"),
@@ -116,7 +110,6 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ("POST", "/security/roles/{role_id}/restore"): operation(_ROLES, "ロールを復元"),
     ("PATCH", "/settings/guardrail"): operation("安全チェック", "設定を保存"),
     ("PUT", "/settings/trace-recording"): operation("軌跡の記録", "設定を保存"),
-    ("PUT", "/settings/chat-attachments"): operation("チャットの添付", "設定を保存"),
     ("PUT", "/settings/answer-notice"): operation("回答の注意書き", "設定を保存"),
     ("PATCH", "/settings/oci"): operation(_OCI, "設定を保存"),
     ("POST", "/settings/oci/key-file"): operation(_OCI, "秘密鍵を登録"),

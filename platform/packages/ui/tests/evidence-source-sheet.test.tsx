@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvidenceSourceSheet, useEvidenceSource, type EvidenceListItem } from "../src";
 
-// #2360: 回答の根拠を右のサイドパネルで開く共通の部品（RAG のチャット・RAG 検索・Agent のチャットで同じ）。
+// #2360: 回答の根拠を右のサイドパネルで開く共通の部品（RAG 検索・Agent のチャットで同じ）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

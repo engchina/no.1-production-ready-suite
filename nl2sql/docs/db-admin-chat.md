@@ -9,7 +9,7 @@ updated: 2026-12-27
 
 # DB 管理チャット（#2264）
 
-「データ準備」の「管理 SQL を実行」の上の「DB 管理チャット」（`/db-admin-chat`）は、DBA の役割の利用者が自然言語の質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL のすべて）を作り、確かめてから実行する画面。「チャット」（[sql-chat.md](./sql-chat.md)）は業務プロファイルの範囲の SELECT だけ、「管理 SQL を実行」は SQL を手で書く。DB 管理チャットはその間を埋める。
+「データ準備」の「管理 SQL を実行」の上の「DB 管理チャット」（`/db-admin-chat`）は、DBA の役割の利用者が自然言語の質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL のすべて）を作り、確かめてから実行する画面。「SQL 生成」（[sql-generation-job.md](./sql-generation-job.md)）は業務プロファイルの範囲の SELECT だけ、「管理 SQL を実行」は SQL を手で書く。DB 管理チャットはその間を埋める。
 
 ## 確定した仕様
 
@@ -88,10 +88,10 @@ updated: 2026-12-27
 
 - **保存先**: 製品の専用の表 `NL2SQL_DB_ADMIN_CHATS`（会話。持ち主・名前・時刻）と `NL2SQL_DB_ADMIN_CHAT_TURNS`（ターン。会話の FK の ON DELETE CASCADE。内容は JSON）。migration 024（`backend/migrations/024_db_admin_chat_conversations.sql`）と 032（会話を削除した時刻 `DELETED_AT`）、保存の実装は `backend/app/features/nl2sql/db_admin_chat_store.py`（Oracle を使わない構成は同じ契約の memory）。
 - **チャットのジョブを流用しない理由**: チャットの会話は SQL 生成のジョブ（`NL2SQL_STATE_DOCUMENTS` の `jobs`）で、実行履歴・フィードバック・品質評価・業務プロファイルの範囲・worker と結び付く。DB 管理チャットは業務プロファイルを持たず、生成は同期の API で、実行の記録は監査の表（migration 023）にあるので、同じ印で混ぜると実行履歴などに DB 管理の往復が出る。専用の表なら持ち主・時刻の索引を持てる。
-- **ターンに残すもの**: 質問・送った時刻・生成した時刻・説明・警告・生成に渡した表・モデル・生成した SQL とサーバーの文ごとの分類（`plan`）・版（`revision`）と AI で直したか・文ごとの最後の実行の要約（`statement_executions`: 文の番号・時刻・1 文か「すべて実行」か・`batch_id`・確認語を入れたか・状態（succeeded / failed / blocked / not_run）・行数・列数・打ち切り・続きの質問の文脈の要約・その文の結果と commit / rollback）・最後の「すべて実行」の要約（`last_run_all`: 成功の数・止めた文・commit / rollback・警告）・持ち主以外が送ったときの送り手。**結果の行と確認語は残さない**（チャットと同じく、開き直したら文ごとに「前回の実行（…）: N 行・M 列。…」と「もう一度実行」。確認語は 1 回ごと）。
+- **ターンに残すもの**: 質問・送った時刻・生成した時刻・説明・警告・生成に渡した表・モデル・生成した SQL とサーバーの文ごとの分類（`plan`）・版（`revision`）と AI で直したか・文ごとの最後の実行の要約（`statement_executions`: 文の番号・時刻・1 文か「すべて実行」か・`batch_id`・確認語を入れたか・状態（succeeded / failed / blocked / not_run）・行数・列数・打ち切り・続きの質問の文脈の要約・その文の結果と commit / rollback）・最後の「すべて実行」の要約（`last_run_all`: 成功の数・止めた文・commit / rollback・警告）・持ち主以外が送ったときの送り手。**結果の行と確認語は残さない**（開き直したら文ごとに「前回の実行（…）: N 行・M 列。…」と「もう一度実行」。確認語は 1 回ごと）。
 - **見え方**: 「AI 活用」と同じ（system_admin は全員の会話、それ以外は自分の会話だけ。他人の会話は一覧に出さず、詳細・操作は 404）。system_admin が他の利用者の会話にできるのは閲覧と削除だけで、続きの質問・実行・SQL の置き換え・エラーの分析・名前の変更は持ち主だけ（403。#3244）。#3244 より前に持ち主以外が送った質問には送り手を添える。メニュー権限は `menu.db_admin_chat` のまま。
 - **削除（#7300。[D-7300](../../docs/decisions/D-7300-deleted-conversations-keep-records.md)）**: `DELETED_AT` を書き、会話とターンの行は残す。削除した会話は、本人にも system_admin にも出さない（一覧・件数に入れず、取得・続き・実行・名前の変更は 404）。SQL を作っている間に削除したら、そのターンは保存しない。最初の質問の送り直しでも、同じ会話を作り直さない。残した会話を見る画面は無い（実行した SQL は監査ログで見る）。
-- **保持**: チャットと同じく期限で消さない（保持期間の設定は無い。削除した会話も同じ）。
+- **保持**: 期限で消さない（保持期間の設定は無い。削除した会話も同じ）。
 - **監査**: 監査ログの意味は変えない。会話を削除しても監査の行は残る。
 
 生成と分析は LLM を同期で呼ぶので、Nginx の長い待ち時間の API（`platform/deploy/suite-nginx.sh` の `SUITE_NL2SQL_LONG_API_PATHS`）に入れる。画面の待ち時間は `API_TIMEOUT_MS.longRunningJob`。
@@ -101,10 +101,10 @@ updated: 2026-12-27
 「チャット」と同じ部品・同じ文言で描く（2 つの画面で書き写さない。`frontend/src/features/nl2sql/components/ChatScaffold.tsx`）。
 
 - 骨格は共通の `ChatLayout`、入力欄は共通の `ChatComposer`（Enter で送信・Shift+Enter で改行・生成中は停止。停止した生成は保存しない）、送った質問は `ChatPendingTurn`（生成の失敗は質問を残して同じターンの ID で「再送信」）。
-- 会話の履歴はチャットと同じ（#2319）: 会話の欄の上端の行の左端にアイコンだけの開閉ボタン、デスクトップ（lg 以上）は左のパネル・狭い画面は `SideSheet`、一覧は共通の `ChatHistoryList`（チャットと共通の `Nl2SqlChatHistoryList`。日時・system_admin には持ち主の表示名・offset 型のページング 100 件）、名前の変更・削除は共通の `useChatHistoryActions`、右端に「新しい会話」。選んだ会話の名前を上端に出し、system_admin が他の利用者の会話を開いたときは、入力欄・実行・分析・名前の変更を出さず、入力欄の代わりに閲覧だけの案内を出す（削除は出す。#3244）。画面はチャットと同じく常時マウントし、会話 ID・履歴の開閉とページ・会話ごとの下書きを作業状態に残す（[frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md)）。
-- 回答は `ChatTurn` / `ChatAnswer`。処理の経過は共通の `ChatProgress` で、段階の名前はチャットと同じ定義（生成 → SQL の安全性の確認（サーバーの分類））。**「実行」「もう一度実行」「すべて実行」は処理の経過に足さない**（#2333。経過は生成したときのまま。段の数・合計時間を変えない）。実行中の経過時間と結果の要約（N 行・M 列・時間、失敗）はその文の区画（「すべて実行」は「すべて実行」の区画）に出し、もう一度実行するとその区画だけを差し替える。開き直した会話は、元の経過と前回の実行の要約を別に出す。説明と AI の分析の文は共通の `MarkdownText` で描く（Markdown の記号を生で出さない）。
-- SQL は文ごとの区画に `ChatSqlBlock`（番号「文 N」（2 文以上のとき）・分類のバッジ（読み取り専用 / 変更あり / 実行できない。アイコンつき）・文の種類・コピー・実行・本文）。SELECT の「実行」は SQL の横（チャットと同じ位置）、確認語の要る文は警告（変更すること・DDL は暗黙に commit されて元に戻せないこと）と共通の `ExecutionConfirmationField` の横。止める文はその区画に理由の `Banner` を出し、実行の操作を出さない（ほかの文の区画は実行できる）。
-- 結果はその文の区画の直下に出す。SELECT の結果はチャットと同じ `ChatQueryResult`（共通の `ChatResultTable`。要約・プレビュー・すべての行・CSV）。更新系の結果・失敗は「管理 SQL を実行」と同じ `DbAdminExecutionResult`（状態・影響行数・commit / rollback。SQL はすぐ上にあるので繰り返さない）。「すべて実行」で実行しなかった文は「実行しなかった」。DDL の後の DB 構造の同期の案内はターンの末尾。開き直した会話の SELECT は、結果の行を保存しないので前回の実行の要約（チャットと共通の `ChatLastExecutionText`）と「もう一度実行」を出す。
+- 会話の履歴（#2319）: 会話の欄の上端の行の左端にアイコンだけの開閉ボタン、デスクトップ（lg 以上）は左のパネル・狭い画面は `SideSheet`、一覧は共通の `ChatHistoryList`（`Nl2SqlChatHistoryList`。日時・system_admin には持ち主の表示名・offset 型のページング 100 件）、名前の変更・削除は共通の `useChatHistoryActions`、右端に「新しい会話」。選んだ会話の名前を上端に出し、system_admin が他の利用者の会話を開いたときは、入力欄・実行・分析・名前の変更を出さず、入力欄の代わりに閲覧だけの案内を出す（削除は出す。#3244）。画面は常時マウントし、会話 ID・履歴の開閉とページ・会話ごとの下書きを作業状態に残す（[frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md)）。
+- 回答は `ChatTurn` / `ChatAnswer`。処理の経過は共通の `ChatProgress` で、段階の名前は SQL 生成と同じ定義（生成 → SQL の安全性の確認（サーバーの分類））。**「実行」「もう一度実行」「すべて実行」は処理の経過に足さない**（#2333。経過は生成したときのまま。段の数・合計時間を変えない）。実行中の経過時間と結果の要約（N 行・M 列・時間、失敗）はその文の区画（「すべて実行」は「すべて実行」の区画）に出し、もう一度実行するとその区画だけを差し替える。開き直した会話は、元の経過と前回の実行の要約を別に出す。説明と AI の分析の文は共通の `MarkdownText` で描く（Markdown の記号を生で出さない）。
+- SQL は文ごとの区画に `ChatSqlBlock`（番号「文 N」（2 文以上のとき）・分類のバッジ（読み取り専用 / 変更あり / 実行できない。アイコンつき）・文の種類・コピー・実行・本文）。SELECT の「実行」は SQL の横、確認語の要る文は警告（変更すること・DDL は暗黙に commit されて元に戻せないこと）と共通の `ExecutionConfirmationField` の横。止める文はその区画に理由の `Banner` を出し、実行の操作を出さない（ほかの文の区画は実行できる）。
+- 結果はその文の区画の直下に出す。SELECT の結果は `ChatQueryResult`（共通の `ChatResultTable`。要約・プレビュー・すべての行・CSV）。更新系の結果・失敗は「管理 SQL を実行」と同じ `DbAdminExecutionResult`（状態・影響行数・commit / rollback。SQL はすぐ上にあるので繰り返さない）。「すべて実行」で実行しなかった文は「実行しなかった」。DDL の後の DB 構造の同期の案内はターンの末尾。開き直した会話の SELECT は、結果の行を保存しないので前回の実行の要約（`ChatLastExecutionText`）と「もう一度実行」を出す。
 - 2 文以上のターンは、文の区画の上に「すべて実行」の区画を出す（文の数と「1 文ずつ実行するか、すべて実行で上から順に実行（最初のエラーで止める）」の案内）。SELECT だけならボタンだけ（確認語なし）。変える文を含むなら、トランザクションの扱いの警告と、確認語の欄（1 回だけ入れる）の横に「すべて実行」。止める文を含むなら「すべて実行」は押せず、ボタンの直下に止める文の番号と理由を出す。結果の要約（すべて成功 / 文 N で停止・commit / rollback・成功と実行しなかった文の数・警告）はこの区画に、文ごとの結果は各文の区画に出す。
 
 ## アプリ用の DB ユーザーの権限

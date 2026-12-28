@@ -8,10 +8,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
-import threading
 from collections.abc import Iterator
 
 import pytest
@@ -146,30 +144,6 @@ async def test_failed_answer_step_is_failed_with_summary_line() -> None:
     assert step.status == "failed"
     assert step.details is not None
     assert step.details.lines[0] == "この工程でエラーが発生しました。"
-
-
-async def test_thread_spans_notify_changes_on_the_loop() -> None:
-    """回答の thread の span の知らせは、ループの中で変更を知らせる（作成中の記録の保存の予約）。"""
-    notified_on: list[int] = []
-    tracker = AnswerTrace(MESSAGE_ID, owner_user_uuid=None)
-    tracker.attach(on_change=lambda: notified_on.append(threading.get_ident()))
-    loop_thread = threading.get_ident()
-
-    def work() -> None:
-        with answer_step("根拠確認") as step:
-            step.field("検索文", "合成の検索文")
-
-    with answer_trace(tracker):
-        await asyncio.to_thread(work)
-        await asyncio.sleep(0)
-    # root の trace id が分かった（ループの thread）・工程の詳細が増えた（回答の thread → ループ）。
-    assert notified_on and set(notified_on) == {loop_thread}
-    record = tracker.record()
-    assert record["trace_id"] == tracker.trace_id
-    assert len(record["span_details"]) == 1
-    (details,) = record["span_details"].values()
-    assert {"label": "検索文", "value": "合成の検索文"} in details["fields"]
-    assert record["trace_dropped_spans"] == 0
 
 
 class _FakeConnection:

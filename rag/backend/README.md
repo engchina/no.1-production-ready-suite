@@ -61,7 +61,7 @@ uv run bandit -r app          # セキュリティ
 | `POST /api/evaluation/jobs/run` | golden set 評価を job として投入（#390） |
 | `GET /api/evaluation/jobs/{job_id}` | 評価の job の進捗と結果（`POST .../cancel` で取り消し） |
 | `POST /api/evaluation/run` | golden set 評価（同期。互換のため残す。評価全体を 1200 秒で打ち切る） |
-| `POST /api/mcp` | Agent 向けの MCP サーバー（Streamable HTTP の JSON 応答）。サービストークンの利用者として検索・回答を呼ぶ（下記「MCP」。#232。チャットは提供しない。#787） |
+| `POST /api/mcp` | Agent 向けの MCP サーバー（Streamable HTTP の JSON 応答）。サービストークンの利用者として検索・回答を呼ぶ（下記「MCP」。#232。会話は提供しない。#787） |
 | `GET /metrics` | Prometheus metrics |
 
 ## OCI / Oracle 実装
@@ -99,7 +99,7 @@ Object Storage は `PLATFORM_OBJECT_STORAGE_REGION` / `PLATFORM_OBJECT_STORAGE_N
 - セッション: Cookie `pr_session`（HttpOnly）と `pr_csrf`（名前は共通 `.env` の `PLATFORM_AUTH_SESSION_COOKIE_NAME` / `PLATFORM_AUTH_CSRF_COOKIE_NAME`）。3 製品で共有し、1 回のログインで NL2SQL / Agent も使えます。ログアウトは全製品で共通です（#1565）。更新系の API は `X-CSRF-Token` header に `pr_csrf` の値が必要です。期限・ロック・パスワード方針・`Secure` 属性は共通 `.env` の `PLATFORM_AUTH_*`。
 - 認可: 全 API は router の dependency で確認し、`app/security/permissions.py` の manifest に登録されていない API は拒否します（公開は `/health`・`/ready`・`/ready/database`・`/auth/login` だけ）。
 - 権限: ロールごとにメニュー権限（`menu.*`）と、`rag.documents.view`（文書の一覧・詳細・プレビュー・原本のダウンロードだけ。#7272）、`rag.search_answer_profiles.manage`（全検索・回答プロファイル・検索・回答プロファイルの作成とアーカイブ）、`rag.knowledge_bases.manage`（全ナレッジベース・KB の作成とアーカイブ。次の `rag.wiki.build` と `rag.graph.*` を含む）、`rag.wiki.build`（Wiki の構築の開始。#7048・#7162）、`rag.graph.edit` / `rag.graph.display` / `rag.graph.build` / `rag.graph.publish`（KB の Graph の抽出の設定・色の設定・構築・削除。#6660・#7174）、`rag.feedback.manage`（承認 FAQ への反映と、他の利用者の保存済みの回答の表示・評価・削除。#304）、`rag.system_tables.manage`（システムテーブルの初期化・再作成）を付けます。`rag.wiki.build` と `rag.graph.*` には、`menu.knowledge_bases` と対象の KB の利用権限も要ります。「RAG セキュリティ > 権限管理」で編集し、`RAG_ROLE_PERMISSIONS` / `RAG_ROLE_SEARCH_ANSWER_PROFILES` / `RAG_ROLE_KNOWLEDGE_BASES` に保存します。
-- 対象範囲: 検索・回答プロファイル・ナレッジベースを割り当てたロールの利用者は、その検索・回答プロファイル・ナレッジベース（と、そこに属する文書・回答履歴・フィードバック・会話）だけを使えます。範囲外の検索・回答プロファイルは 404、検索・回答プロファイルの KB を 1 つも許可されていない検索・チャットは 403（`error_code: RAG_SCOPE_FORBIDDEN`。画面はその場で理由を表示する。#224）です。検索・回答プロファイルで検索させるには、その検索・回答プロファイルのナレッジベースも許可してください。
+- 対象範囲: 検索・回答プロファイル・ナレッジベースを割り当てたロールの利用者は、その検索・回答プロファイル・ナレッジベース（と、そこに属する文書・回答履歴・フィードバック）だけを使えます。範囲外の検索・回答プロファイルは 404、検索・回答プロファイルの KB を 1 つも許可されていない検索・チャットは 403（`error_code: RAG_SCOPE_FORBIDDEN`。画面はその場で理由を表示する。#224）です。検索・回答プロファイルで検索させるには、その検索・回答プロファイルのナレッジベースも許可してください。
 - 保存済みの回答: 回答履歴（`GET /api/search/answers`。総件数つきのページング）・詳細・評価は、回答を生成した利用者（持ち主）の回答だけが対象です。SYSTEM_ADMIN と `rag.feedback.manage` を持つ利用者は全員の回答を扱えます（検索・回答プロファイルの範囲の制限は別にかかる）。参照するナレッジベースが 0 件の検索・回答プロファイルでの検索・チャットは 409 です（#304）。
 
 ## MCP（Agent からの呼び出し）
@@ -116,7 +116,7 @@ Object Storage は `PLATFORM_OBJECT_STORAGE_REGION` / `PLATFORM_OBJECT_STORAGE_N
 | `rag_recommend_search_answer_profile` | `menu.search` | 質問から検索・回答プロファイルを推薦する（#1850。`question`・候補の `profile_ids`・`limit`）。利用者が使える（業務 Agent のデータの範囲がある時はその中の）プロファイルの参照先を 1 回 hybrid 検索し（質問の埋め込みは 1 回、LLM は呼ばない）、当たった資料が属するプロファイルを順位で点を付け（上位 10 件の本文だけ。#1865）、名前・説明の重なりを少し足す。`recommended_profile_id`（1 位と近い候補が 1 位と同じ資料に 1 つも当たっていないとき（同じ資料の写しは割れにしない。#1865）・当たりが無いときは `null`）と `candidates`（`id`・`name`・`description`・`reason`・相対の `score`・当たった資料名 `documents`。最大 8 件）を返す。`null` で候補が複数なら、呼び出し元が候補を選択肢にして利用者に確かめる（回答前の確認） |
 | `rag_search` | `menu.search` | `POST /api/search` と同じ検索・回答（検索・回答プロファイル / KB の範囲、rate limit、`RAG_ANSWER_TIMEOUT_SECONDS`）。根拠 `citations` の本文は先頭 1000 文字。検索・回答プロファイルのルールの回答前の確認はチャットと同じ判定で、聞くときは検索・回答をせずに `outcome=needs_clarification` と `clarifications`（`condition_id` は `rule:<ルールの id>`）を返す。答えは `conditions` の `rule:<id>`（選択肢の表示名・自由入力を「、」で区切る）、確認しないときは `skip_clarification: true`（#2117） |
 
-RAG のチャット（会話の作成・送信・取得）は画面の機能で、MCP では提供しません（#787）。MCP で提供するのは検索（`rag_search`）と、その対象を選ぶための検索・回答プロファイルの一覧だけです。
+会話（作成・送信・取得）は Agent のチャットの機能で、RAG は会話の API も MCP のツールも持ちません（#787・#7354）。
 
 新しい版に置き換えた文書（旧版。#1248）は、既定では検索しません。旧版・変更点を尋ねるときは、`rag_search` / `rag_chat` の真偽値の引数 `include_superseded: true` を渡します（既定 `false`。`filters` に `include_superseded` を書くと入力の誤り `MCP_TOOL_ARGUMENTS_INVALID`。#1392）。旧版を含めても検索の範囲（検索・回答プロファイル・ナレッジベース・業務 Agent のデータの範囲）は変わらず、範囲の中の旧版だけが加わります。旧版の根拠は `superseded: true` で返します（`rag_read_source` は旧版の根拠も読めます）。旧版を含めずに検索したとき、当たった今の版の文書に旧版があれば、結果の `older_versions` に旧版（`document_id`・`file_name`・`title`（先頭の見出し。「定期保守計画 2025年度」のように版・年度を含むことが多い）・`superseded_by_document_id`。旧版を含めた検索と同じ範囲の中だけ、最大 10 件）を返します。旧版の年度を名指しする質問（「2025 年度と 2026 年度では」）で `include_superseded` を渡す手がかりです（#1405。Agent はこれと質問の年度・版を照らして、旧版も含めた検索し直しを案内します）。
 
@@ -214,7 +214,7 @@ Hybrid retrieval は Reciprocal Rank Fusion を使います。`RAG_RRF_K` で RR
 
 検索レスポンスの `diagnostics` は、`retrieval_strategy`（常に `hybrid`）、`retrieval_strategy_adapter`（`grounded` / `retrieval_only` / `blocked`）、`answer`（回答フローの診断。工程ごとの実行記録 `execution_steps` など）、安全チェックの `guardrails_input_enabled` / `guardrail_degraded`、filter key、ナレッジベースの件数、適用した KB / 検索・回答プロファイルの設定、非機密の RAG 設定 fingerprint を返します。query 本文や secret は含めず、評価回帰の原因調査に使います（検索の内訳・候補・context の件数などの旧 standard の診断は #595 で削除しました）。
 
-`RAG_ANSWER_TIMEOUT_SECONDS`（既定 600 秒、画面で 150 / 300 / 600 / 1200 秒から選ぶ。上限 1200 秒。LLM 1 回の timeout の上限 600 秒とは別。#1425・#5280）で、LLM を呼ぶ回答生成（`/api/search`・`/api/search/stream`・チャットの送信・MCP の `rag_search`・品質評価の 1 ケース）の pipeline 実行時間を制限します（#375 / #383）。回答フローが質問の理解・回答の生成・監査で LLM を複数回呼ぶためです（以前の検索だけの上限 `RAG_SEARCH_TIMEOUT_SECONDS` は #383 で削除しました）。品質評価はケースの時間切れを工程とともにケースの結果に残して評価を続け、評価全体を job の上限（回答の回数 × `RAG_ANSWER_TIMEOUT_SECONDS` と `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`〔最小値。既定 3600 秒〕の大きいほうで、86400 秒まで。#1430。同期の API は 1200 秒）で打ち切ります（`docs/evaluation-observability-guardrails.md`）。timeout 時は `ApiResponse` 形式の 504（SSE は `error` event、チャットは ERROR の回答として保存）を返し、文言には時間切れになった工程（例: 回答フローの「文書検索（1回目）」）と再試行の案内を含めます。`rag_search_audit` には `outcome=error` / `error_stage=timeout` を残します。
+`RAG_ANSWER_TIMEOUT_SECONDS`（既定 600 秒、画面で 150 / 300 / 600 / 1200 秒から選ぶ。上限 1200 秒。LLM 1 回の timeout の上限 600 秒とは別。#1425・#5280）で、LLM を呼ぶ回答生成（`/api/search`・`/api/search/stream`・MCP の `rag_search` / `rag_chat`・品質評価の 1 ケース）の pipeline 実行時間を制限します（#375 / #383）。回答フローが質問の理解・回答の生成・監査で LLM を複数回呼ぶためです（以前の検索だけの上限 `RAG_SEARCH_TIMEOUT_SECONDS` は #383 で削除しました）。品質評価はケースの時間切れを工程とともにケースの結果に残して評価を続け、評価全体を job の上限（回答の回数 × `RAG_ANSWER_TIMEOUT_SECONDS` と `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`〔最小値。既定 3600 秒〕の大きいほうで、86400 秒まで。#1430。同期の API は 1200 秒）で打ち切ります（`docs/evaluation-observability-guardrails.md`）。timeout 時は `ApiResponse` 形式の 504（SSE は `error` event）を返し、文言には時間切れになった工程（例: 回答フローの「文書検索（1回目）」）と再試行の案内を含めます。`rag_search_audit` には `outcome=error` / `error_stage=timeout` を残します。
 
 安全チェックは `PLATFORM_GUARDRAILS_INPUT_ENABLED`（質問）と `PLATFORM_GUARDRAILS_OUTPUT_ENABLED`（回答）を独立に選びます。既定は両方 false で、有効な側だけ OCI Guardrails を呼びます。PII の検出位置はアプリでマスクし、攻撃・不適切な内容・検査失敗は処理を止めます。Local 検査と根拠の一致率による方針は使いません。詳しくは `docs/evaluation-observability-guardrails.md` を参照してください。
 
@@ -242,8 +242,6 @@ uv run python -m app.rag.staging_smoke --query "確認用キーワード {marker
 ## 検索ストリーミング
 
 `POST /api/search/stream` は `text/event-stream` を返します。進捗の `stage`（`history_rewrite`・`answer` と入れ子の `answer_step:<工程名>`、検索だけの経路の `retrieval`）を流し、回答を完全生成し、機微情報マスク・回答検査が完了した後だけ `metadata`、`delta`、`citations`、`done` を返します。`RAG_STREAM_REALTIME_ENABLED` は #595 で削除しました（検査前の token は配信しません）。フロントエンドは旧サービスの `replace` event を引き続き解析できますが、新 backend は使用しません。
-
-既存チャット履歴は、まず `uv run python -m app.rag.chat_history_sanitization --dry-run` で件数だけを確認し、Oracle バックアップ後に `--apply` を実行します。出力は会話・走査・更新・マスク・阻止・失敗件数だけで、原文や検出値を記録しません。
 
 ## 監査ログ
 

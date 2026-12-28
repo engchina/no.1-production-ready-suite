@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 
 class FileCount(BaseModel):
-    """検索に当たったファイル。`id` は原文の文書 ID で、チャットの検索の条件と同じ。"""
+    """検索に当たったファイル。`id` は原文の文書 ID で、Agent のチャットの検索の条件と同じ。"""
 
     id: str
     # 名前を出せない（正本だけが当たった）ときは None。

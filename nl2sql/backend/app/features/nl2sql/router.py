@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -44,12 +44,11 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_STATUS,
     OWNER_NOT_FOUND_STATUS,
     RunExecutorFilter,
-    can_access_run,
+    can_access_user_data,
     can_view_all_users_data,
 )
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
 from pr_system_settings.chat_model import ensure_chat_model_selectable
-from pr_system_settings.chat_sharing.service import forget_chat_share
 from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
@@ -63,7 +62,7 @@ from app.security.permissions import (
 from app.security.service import get_security_service
 from app.settings import get_settings
 
-from .chat_export import db_admin_chat_export, sql_chat_export
+from .chat_export import db_admin_chat_export
 from .client_disconnect import client_disconnect_probe
 from .enterprise_ai_client import (
     EnterpriseAiDirectError,
@@ -125,6 +124,7 @@ from .models import (
     DbAdminChatSummary,
     DbAdminChatTurn,
     DbAdminChatTurnExecuteRequest,
+    DbAdminChatUpdateRequest,
     DbAdminCsvUploadData,
     DbAdminCsvUploadRequest,
     DbAdminDataPreviewData,
@@ -216,12 +216,6 @@ from .models import (
     SelectAiProfilesImportRequest,
     SimilarHistoryData,
     SimilarHistoryRequest,
-    SqlChatBranchRequest,
-    SqlChatData,
-    SqlChatExecuteData,
-    SqlChatPage,
-    SqlChatSummary,
-    SqlChatUpdateRequest,
     StructureToSqlData,
     StructureToSqlRequest,
     SyntheticDataGenerateRequest,
@@ -261,12 +255,10 @@ from .select_ai_readiness import (
 )
 from .service import (
     _SCHEMA_EMPTY_MESSAGE,
-    ChatConversationBusyError,
     DbAdminChatConversationFullError,
     DbAdminChatGenerationError,
     HistoryNotRatableError,
     JobIdConflictError,
-    JobTraceData,
     OthersContentForbiddenError,
     ProfileNameConflict,
     ProfileOracleCleanupFailed,
@@ -475,7 +467,7 @@ def _chat_not_found() -> HTTPException:
 
 
 def _others_content_forbidden() -> HTTPException:
-    """他の利用者の会話・実行に新しい実行・内容を足そうとした system_admin への 403（#3244）。"""
+    """他の利用者の実行・会話に内容を足そうとした system_admin への 403（#3244）。"""
     return HTTPException(
         status_code=OTHERS_CONTENT_FORBIDDEN_STATUS, detail=OTHERS_CONTENT_FORBIDDEN_MESSAGE
     )
@@ -491,13 +483,8 @@ def _chat_owner_names(owners: list[str]) -> dict[str, str]:
     return {uuid: identity.display_name for uuid, identity in identities.items()}
 
 
-def _with_chat_owners[PageT: (SqlChatPage, DbAdminChatPage)](
-    page: PageT, *, actor: str, all_users: bool
-) -> PageT:
-    """会話の一覧に、本人の会話かと、system_admin には利用者の表示名を足す（#1889・#1696）。
-
-    チャットと DB 管理チャット（#2319）の会話の一覧で同じ見え方にする。
-    """
+def _with_chat_owners(page: DbAdminChatPage, *, actor: str, all_users: bool) -> DbAdminChatPage:
+    """会話の一覧に、本人の会話かと、system_admin には利用者の表示名を足す（#1889・#1696）。"""
     owners = sorted({item.actor_user_uuid for item in page.items if item.actor_user_uuid})
     names = _chat_owner_names(owners) if all_users and owners else {}
     return page.model_copy(
@@ -510,13 +497,13 @@ def _with_chat_owners[PageT: (SqlChatPage, DbAdminChatPage)](
     )
 
 
-def _with_chat_owner[SummaryT: (SqlChatSummary, DbAdminChatSummary)](
-    item: SummaryT,
+def _with_chat_owner(
+    item: DbAdminChatSummary,
     *,
     actor: str,
     all_users: bool,
     names: dict[str, str] | None = None,
-) -> SummaryT:
+) -> DbAdminChatSummary:
     owner = item.actor_user_uuid
     if names is None:
         names = _chat_owner_names([owner]) if all_users and owner else {}
@@ -524,27 +511,6 @@ def _with_chat_owner[SummaryT: (SqlChatSummary, DbAdminChatSummary)](
         update={
             "owned": owner == actor,
             "actor_display_name": names.get(owner, "") if all_users else "",
-        }
-    )
-
-
-def _with_turn_senders(data: SqlChatData) -> SqlChatData:
-    """持ち主以外（system_admin）が送ったターンに、送り手の表示名を足す（#1928・#1696）。
-
-    引けない利用者（削除済みなど）は空にし、画面が「削除済みのユーザー」と出す。
-    """
-    senders = sorted({turn.sender_user_uuid for turn in data.turns if turn.sender_user_uuid})
-    names = _chat_owner_names(senders) if senders else {}
-    return data.model_copy(
-        update={
-            "turns": [
-                turn
-                if turn.sender_user_uuid is None
-                else turn.model_copy(
-                    update={"sender_display_name": names.get(turn.sender_user_uuid, "")}
-                )
-                for turn in data.turns
-            ]
         }
     )
 
@@ -691,8 +657,6 @@ def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequ
 
     session を検査し（本人・同じ業務プロファイル・反映済み・同じ質問の文）、構造化した要件を
     `sql_requirement` に、要件で選んだ表を `allowed_objects` の範囲にする。
-    チャットのターン（#1442）は、チャットで確かめた session・同じ会話の続き・利用者が送った
-    質問の文と同じものだけを受け付ける。
     """
 
     req = req.model_copy(update={"sql_requirement": None})
@@ -710,9 +674,6 @@ def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequ
             or bool(getattr(principal, "is_system_admin", False)),
             profile_id=req.profile_id or "",
             question=req.question,
-            chat=req.is_chat_turn,
-            previous_job_id=req.previous_job_id,
-            retry_conversation_id=req.retry_conversation_id,
         )
     except OntologyNotFoundError as exc:
         raise HTTPException(status_code=404, detail=exc.message_ja) from exc
@@ -741,25 +702,17 @@ def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequ
 def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreateData]:
     """NL2SQL の SQL 生成・実行の job を開始する。
 
-    チャットの続き（`previous_job_id`）は会話の持ち主だけ（#3244）。他の利用者の会話は、見えない
-    一般の利用者には 404、見える system_admin には 403。ジョブの actor は送った利用者で、権限・
-    業務プロファイル・SQL の実行の接続（#904）もその人で決める。
+    ジョブの actor は送った利用者で、権限・業務プロファイル・SQL の実行の接続（#904）もその人で
+    決める。
     """
     principal = getattr(request.state, "principal", None)
     # ジョブの中の SQL の生成前の確認は MCP の入口だけが使う（入口が範囲を確かめる。#6030）。
     req = req.model_copy(update={"requirement_step": None})
     # job は生成に加えて SQL を実行する。manifest（生成）に加えて実行の権限も要求する（#242）。
-    if (
-        not req.generation_only
-        and isinstance(principal, Principal)
-        and not principal.has_permission(SQL_EXECUTE_PERMISSION)
-    ):
-        if not req.chat:
-            raise SecurityApiError(
-                403, "この機能を利用する権限がありません。", code=ROUTE_FORBIDDEN_CODE
-            )
-        # チャットは実行の権限が無ければ生成だけにする（画面は実行しない理由を出す。#1176）。
-        req = req.model_copy(update={"generation_only": True})
+    if isinstance(principal, Principal) and not principal.has_permission(SQL_EXECUTE_PERMISSION):
+        raise SecurityApiError(
+            403, "この機能を利用する権限がありません。", code=ROUTE_FORBIDDEN_CODE
+        )
     _assert_profile_access(request, req.profile_id, default_profile=True)
     ensure_chat_model_selectable(get_settings(), req.model_id)
     # 質問を使う最初の処理は安全チェック（#5110）。回答前の確認の照合（`_with_requirement`）は、
@@ -775,11 +728,6 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
                 input_checked=True,
             )
         )
-    except OthersContentForbiddenError as exc:
-        raise _others_content_forbidden() from exc
-    except PermissionError as exc:
-        # 見えない他の利用者の会話は存在を漏らさない 404。
-        raise _chat_not_found() from exc
     except SelectAiCredentialMissingError as exc:
         # Select AI / Select AI Agent の生成は Credential が前提（#1688）。
         raise _select_ai_credential_missing_exception(exc) from exc
@@ -790,350 +738,11 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
         # （code: GUARDRAIL_BLOCKED。#5081・#5191）。
         raise
     except ValidationError:
-        # 保存した値（添付など）を読めないのは入力の誤りではない。pydantic の原文を 400 の本文に
-        # 出さず、想定外のエラーとして返す（#2548）。
+        # 保存した値を読めないのは入力の誤りではない。pydantic の原文を 400 の本文に出さず、
+        # 想定外のエラーとして返す（#2548）。
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/jobs/{job_id}/execute", response_model=ApiResponse[SqlChatExecuteData])
-def execute_chat_turn(job_id: str, request: Request) -> ApiResponse[SqlChatExecuteData]:
-    """チャットのターンで生成した SQL を実行する（#1154）。
-
-    SQL は画面から受け取らず、ターンのジョブに保存した生成 SQL を、SQL 生成のジョブの実行の段階と
-    同じ経路（業務プロファイルの範囲・安全検査・接続の分離・実行履歴）で実行する。権限は SQL の実行
-    （route の権限）、実行できる会話（会話の持ち主だけ。#3244。見える他の利用者の会話は 403、
-    見えない会話は 404）、ターンの業務プロファイルの利用権限を確かめる。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor_user_uuid = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        # 見える会話のターンか（管理の権限は理由にしない）と、業務プロファイルの利用権限を、
-        # 実行の前に確かめる。実行できるのは会話の持ち主だけ（#3244。service が確かめる）で、
-        # 要求した利用者の権限と接続（#904）で行う。
-        job = nl2sql_service.get_job(
-            job_id, actor_user_uuid=actor_user_uuid, actor_can_manage=all_users
-        )
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=OWNER_NOT_FOUND_STATUS, detail=_CHAT_TURN_NOT_FOUND_DETAIL
-        ) from exc
-    if job is None:
-        raise HTTPException(status_code=404, detail="指定された会話のターンが見つかりません。")
-    _assert_profile_access(request, job.profile_id)
-    try:
-        data = nl2sql_service.execute_chat_turn(
-            job_id,
-            actor_user_uuid=actor_user_uuid,
-            actor_is_system_admin=bool(getattr(principal, "is_system_admin", False)),
-        )
-    except OthersContentForbiddenError as exc:
-        raise _others_content_forbidden() from exc
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=OWNER_NOT_FOUND_STATUS, detail=_CHAT_TURN_NOT_FOUND_DETAIL
-        ) from exc
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=404, detail="指定された会話のターンが見つかりません。"
-        ) from exc
-    except SchemaCatalogEmptyError:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ApiResponse(data=data)
-
-
-@router.post("/jobs/{job_id}/execution-result", response_model=ApiResponse[SqlChatExecuteData])
-def take_chat_execution_result(job_id: str, request: Request) -> ApiResponse[SqlChatExecuteData]:
-    """チャットのジョブの中で実行した結果（行を含む）を 1 回だけ受け取る（#1176）。
-
-    行は会話に残さず、受け取ったら消す。期限を過ぎた・受け取り済みの結果は 404（画面は要約と
-    「もう一度実行」を出す）。権限は SQL の実行（route の権限）、見える会話（会話の持ち主か
-    system_admin）、ターンの業務プロファイルの利用権限（`/execute` と同じ）。行を受け取れる
-    のは実行した利用者だけ（その人の権限と接続で取った行。ほかの人は 404 で、「もう一度実行」で
-    自分の権限で実行する）。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor_user_uuid = str(getattr(principal, "user_uuid", ""))
-    try:
-        job = nl2sql_service.get_job(
-            job_id, actor_user_uuid=actor_user_uuid, actor_can_manage=_chat_all_users(request)
-        )
-    except PermissionError as exc:
-        raise HTTPException(
-            status_code=OWNER_NOT_FOUND_STATUS, detail=_CHAT_TURN_NOT_FOUND_DETAIL
-        ) from exc
-    if job is None:
-        raise HTTPException(status_code=404, detail="指定された会話のターンが見つかりません。")
-    _assert_profile_access(request, job.profile_id)
-    try:
-        data = nl2sql_service.take_chat_execution_result(
-            job_id,
-            actor_user_uuid=actor_user_uuid,
-            actor_is_system_admin=_chat_all_users(request),
-        )
-    except (PermissionError, LookupError) as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="実行の結果はもう受け取れません。もう一度実行してください。",
-        ) from exc
-    return ApiResponse(data=data)
-
-
-@router.get("/chats", response_model=ApiResponse[SqlChatPage])
-def list_sql_chats(
-    request: Request,
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
-    ],
-) -> ApiResponse[SqlChatPage]:
-    """会話の一覧を、現在利用できる業務プロファイルの範囲で返す。
-
-    system_admin は全員の会話（利用者の表示名つき）、それ以外は本人の会話だけ（#1889）。
-    会話の履歴は 1 ページずつ返す（新しい順。任意のページへ移る offset 型。#1265・#1891）。
-    最後の更新が会話の履歴の期間（共通の設定 `PLATFORM_CHAT_HISTORY_DAYS`）の中の会話だけを返す
-    （期間の外の会話も `GET /chats/{conversation_id}` では開ける。#2340）。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        page = nl2sql_service.list_sql_chats(
-            actor=actor,
-            profile_ids=_allowed_profile_ids_for_request(request),
-            offset=paging.offset,
-            limit=paging.limit,
-            all_users=all_users,
-            history_days=chat_history_days(get_settings()),
-        )
-        return ApiResponse(data=_with_chat_owners(page, actor=actor, all_users=all_users))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-
-
-@router.post("/chats/search", response_model=ApiResponse[SqlChatPage])
-def search_sql_chats(
-    request: Request,
-    payload: ChatHistorySearchRequest,
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
-    ],
-) -> ApiResponse[SqlChatPage]:
-    """本人の会話を、会話名・質問・説明・SQL の語で探す（#7301）。
-
-    範囲とページは会話の一覧と同じ。system_admin も本人の会話だけ。会話の履歴の期間の外の会話も
-    返す。語はログ・監査に残さない（`pr_backend_core.chat_history_search`）。
-    """
-    principal = getattr(request.state, "principal", None)
-    try:
-        page = nl2sql_service.search_sql_chats(
-            payload.query,
-            actor=str(getattr(principal, "user_uuid", "")),
-            profile_ids=_allowed_profile_ids_for_request(request),
-            offset=paging.offset,
-            limit=paging.limit,
-        )
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return ApiResponse(data=page)
-
-
-@router.get("/chats/{conversation_id}", response_model=ApiResponse[SqlChatData])
-def get_sql_chat(
-    conversation_id: str,
-    request: Request,
-    job_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
-) -> ApiResponse[SqlChatData]:
-    """会話の内容。system_admin は全員の会話、それ以外は本人の会話だけ（他人は 404。#1889）。
-
-    最後に使った分岐を返す。`job_id` を渡すと、そのターンを含む分岐を返す（最後に使った分岐は
-    変えない。他の利用者の会話の閲覧で使う。#7236）。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        data = nl2sql_service.get_sql_chat(
-            conversation_id, actor=actor, all_users=all_users, job_id=job_id
-        )
-    except PermissionError as exc:
-        raise _chat_not_found() from exc
-    if data is None:
-        raise _chat_not_found()
-    _assert_profile_access(request, data.conversation.profile_id)
-    return _chat_response(data, actor=actor, all_users=all_users)
-
-
-@router.get("/chats/{conversation_id}/export", response_class=Response)
-def export_sql_chat(
-    conversation_id: str,
-    request: Request,
-    export_format: Annotated[ChatExportFormat, Query(alias="format")],
-    job_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
-) -> Response:
-    """会話を Word か Excel で返す（#7302）。本人の会話だけ（system_admin でも他人の会話は 404）。
-
-    `job_id` は画面に出ている最後のターン。そのターンまでの分岐だけを書き出す（無ければ最後に
-    使った分岐）。
-    """
-    data = _own_sql_chat(conversation_id, request, job_id)
-    ids = [turn.job_id for turn in data.turns]
-    turns = data.turns[: ids.index(job_id) + 1] if job_id else data.turns
-    return _sql_chat_file(data, turns, export_format, single=False)
-
-
-@router.get("/chats/{conversation_id}/turns/{job_id}/export", response_class=Response)
-def export_sql_chat_answer(
-    conversation_id: str,
-    job_id: str,
-    request: Request,
-    export_format: Annotated[ChatExportFormat, Query(alias="format")],
-) -> Response:
-    """1 つの回答とその質問を Word か Excel で返す（#7302）。本人の会話だけ。"""
-    data = _own_sql_chat(conversation_id, request, job_id)
-    turns = [turn for turn in data.turns if turn.job_id == job_id]
-    return _sql_chat_file(data, turns, export_format, single=True)
-
-
-def _own_sql_chat(conversation_id: str, request: Request, job_id: str | None) -> SqlChatData:
-    """本人の会話の、`job_id` を含む分岐（他人の会話・無いターンは 404）。"""
-    actor = str(getattr(getattr(request.state, "principal", None), "user_uuid", ""))
-    try:
-        data = nl2sql_service.get_sql_chat(conversation_id, actor=actor, job_id=job_id)
-    except PermissionError as exc:
-        raise _chat_not_found() from exc
-    if data is None or (job_id and job_id not in {turn.job_id for turn in data.turns}):
-        raise _chat_not_found()
-    _assert_profile_access(request, data.conversation.profile_id)
-    return data
-
-
-def _sql_chat_file(
-    data: SqlChatData, turns: Sequence[JobData], export_format: ChatExportFormat, *, single: bool
-) -> Response:
-    models = nl2sql_service.chat_model_names(data, turns)
-    export = sql_chat_export(data, turns, models, single=single)
-    return chat_export_response(export, export_format, get_settings())
-
-
-def _chat_response(data: SqlChatData, *, actor: str, all_users: bool) -> ApiResponse[SqlChatData]:
-    return ApiResponse(
-        data=_with_turn_senders(data).model_copy(
-            update={
-                "conversation": _with_chat_owner(
-                    data.conversation, actor=actor, all_users=all_users
-                )
-            }
-        )
-    )
-
-
-@router.post("/chats/{conversation_id}/branch", response_model=ApiResponse[SqlChatData])
-def select_sql_chat_branch(
-    conversation_id: str, payload: SqlChatBranchRequest, request: Request
-) -> ApiResponse[SqlChatData]:
-    """表示する分岐を選び、最後に使った分岐として残す（#7236）。
-
-    会話の持ち主だけ（system_admin が他の利用者の会話で選ぶのは 403、見えない会話は 404。#3244）。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        current = nl2sql_service.get_sql_chat(conversation_id, actor=actor, all_users=all_users)
-        if current is None:
-            raise LookupError(conversation_id)
-        _assert_profile_access(request, current.conversation.profile_id)
-        data = nl2sql_service.select_sql_chat_branch(
-            conversation_id, payload.job_id, actor=actor, all_users=all_users
-        )
-    except OthersContentForbiddenError as exc:
-        raise _others_content_forbidden() from exc
-    except PermissionError as exc:
-        raise _chat_not_found() from exc
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=_CHAT_NOT_FOUND_DETAIL) from exc
-    return _chat_response(data, actor=actor, all_users=all_users)
-
-
-@router.patch("/chats/{conversation_id}", response_model=ApiResponse[SqlChatSummary])
-def rename_sql_chat(
-    conversation_id: str, update: SqlChatUpdateRequest, request: Request
-) -> ApiResponse[SqlChatSummary]:
-    """会話の名前を変える（#1817）。持ち主だけ（#3244。system_admin が他の利用者の会話を変えるのは
-    403、見えない会話は 404）。"""
-    principal = getattr(request.state, "principal", None)
-    actor = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        current = nl2sql_service.get_sql_chat(conversation_id, actor=actor, all_users=all_users)
-        if current is None:
-            raise LookupError(conversation_id)
-        _assert_profile_access(request, current.conversation.profile_id)
-        data = nl2sql_service.rename_sql_chat(
-            conversation_id, actor=actor, title=update.title, all_users=all_users
-        )
-    except OthersContentForbiddenError as exc:
-        raise _others_content_forbidden() from exc
-    except PermissionError as exc:
-        raise _chat_not_found() from exc
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=_CHAT_NOT_FOUND_DETAIL) from exc
-    except ChatConversationBusyError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="SQL の生成中は会話名を変更できません。生成が終わってから変更してください。",
-        ) from exc
-    return ApiResponse(data=_with_chat_owner(data, actor=actor, all_users=all_users))
-
-
-def _delete_chat_attachments(conversation_id: str) -> None:
-    from app.features.nl2sql.chat_attachments import chat_attachment_service
-
-    try:
-        chat_attachment_service().delete_conversation(conversation_id)
-    except Exception as exc:  # noqa: BLE001 - 会話の削除は止めない
-        logger.warning(
-            "nl2sql_chat_attachments_delete_failed",
-            extra={"conversation_id": conversation_id, "error_type": type(exc).__name__},
-        )
-
-
-@router.delete("/chats/{conversation_id}", response_model=ApiResponse[None])
-def delete_sql_chat(conversation_id: str, request: Request) -> ApiResponse[None]:
-    """会話を消す（#1817）。system_admin は全員の会話、それ以外は本人の会話だけ（#1889）。
-
-    ジョブは監査・フィードバック・実行履歴のために残し、会話の一覧・詳細・続きから外す。
-    SQL の生成中のターンがある会話は 409（停止してから消す）。
-    """
-    principal = getattr(request.state, "principal", None)
-    actor = str(getattr(principal, "user_uuid", ""))
-    all_users = _chat_all_users(request)
-    try:
-        current = nl2sql_service.get_sql_chat(conversation_id, actor=actor, all_users=all_users)
-        if current is None:
-            raise LookupError(conversation_id)
-        _assert_profile_access(request, current.conversation.profile_id)
-        nl2sql_service.delete_sql_chat(conversation_id, actor=actor, all_users=all_users)
-        # 会話の添付も消す（#2517。消せなくても期限で消える）。
-        _delete_chat_attachments(conversation_id)
-        forget_chat_share(get_security_service, conversation_id)
-    except PermissionError as exc:
-        raise _chat_not_found() from exc
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=_CHAT_NOT_FOUND_DETAIL) from exc
-    except ChatConversationBusyError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "SQL の生成中の会話は削除できません。"
-                "停止するか、生成が終わってから削除してください。"
-            ),
-        ) from exc
-    return ApiResponse(data=None)
 
 
 @router.get("/jobs/{job_id}", response_model=ApiResponse[JobData])
@@ -1155,8 +764,6 @@ def get_job(job_id: str, request: Request) -> ApiResponse[JobData]:
         ) from exc
     if job is None:
         raise HTTPException(status_code=404, detail="指定されたジョブが見つかりません。")
-    if job.chat:
-        _assert_profile_access(request, job.profile_id)
     return ApiResponse(data=job)
 
 
@@ -1172,10 +779,13 @@ def _trace_read_unavailable(exc: TraceSpanReadError) -> HTTPException:
     return HTTPException(status_code=503, detail=_TRACE_READ_FAILED_DETAIL)
 
 
-def _job_trace_for_request(job_id: str, request: Request) -> JobTraceData:
-    """ジョブの処理の経過（span の表の snapshot）。
+@router.get("/jobs/{job_id}/trace", response_model=ApiResponse[TraceProgressData])
+def get_job_trace(job_id: str, request: Request) -> ApiResponse[TraceProgressData]:
+    """ジョブの処理の経過（共通の span の表の snapshot。#3226 の案 A）。
 
-    アクセスの判定は `GET /jobs/{job_id}` と同じ（本人のジョブか system_admin・業務プロファイル）。
+    span は worker（別の process）が書くので、実行中も段の中の span（モデルの呼び出し・Select AI）
+    まで読める。画面は実行中に 1 秒ごとに読み直す。最終の状態はジョブの状態（正本）で決める。
+    アクセスの判定は `GET /jobs/{job_id}` と同じ（本人のジョブか system_admin）。
     """
     try:
         access = _ai_use_access(request)
@@ -1192,19 +802,7 @@ def _job_trace_for_request(job_id: str, request: Request) -> JobTraceData:
         raise _trace_read_unavailable(exc) from exc
     if progress is None:
         raise HTTPException(status_code=404, detail=_JOB_PROGRESS_NOT_FOUND_DETAIL)
-    if progress.chat:
-        _assert_profile_access(request, progress.profile_id)
-    return progress
-
-
-@router.get("/jobs/{job_id}/trace", response_model=ApiResponse[TraceProgressData])
-def get_job_trace(job_id: str, request: Request) -> ApiResponse[TraceProgressData]:
-    """ジョブの処理の経過（共通の span の表の snapshot。#3226 の案 A）。
-
-    span は worker（別の process）が書くので、実行中も段の中の span（モデルの呼び出し・Select AI）
-    まで読める。画面は実行中に 1 秒ごとに読み直す。最終の状態はジョブの状態（正本）で決める。
-    """
-    return ApiResponse(data=_job_trace_for_request(job_id, request).trace)
+    return ApiResponse(data=progress)
 
 
 def _body_page_or_not_found(page: BodyPage | None) -> ApiResponse[BodyPage]:
@@ -1225,16 +823,13 @@ def get_job_trace_body(
 ) -> ApiResponse[BodyPage]:
     access = _ai_use_access(request)
     try:
-        source = nl2sql_service.job_trace_body_source(
+        details = nl2sql_service.job_trace_body_source(
             job_id, actor_user_uuid=access.actor_user_uuid, actor_can_manage=access.actor_can_manage
         )
     except PermissionError as exc:
         raise HTTPException(status_code=404, detail=_JOB_PROGRESS_NOT_FOUND_DETAIL) from exc
-    if source is None:
+    if details is None:
         raise HTTPException(status_code=404, detail=_JOB_PROGRESS_NOT_FOUND_DETAIL)
-    details, profile_id, chat = source
-    if chat:
-        _assert_profile_access(request, profile_id)
     return _body_page_or_not_found(
         read_saved_body(
             "jobs",
@@ -1724,7 +1319,7 @@ def _assert_select_ai_credential_ready() -> None:
 def get_select_ai_credential_readiness() -> ApiResponse[SelectAiCredentialReadinessData]:
     """Select AI の Credential が作成済みかを返す（#1683 / #1688）。
 
-    業務プロファイルの保存（Oracle 反映）・SQL 生成とチャットの Select AI / Select AI Agent・
+    業務プロファイルの保存（Oracle 反映）・SQL 生成の Select AI / Select AI Agent・
     合成データ・SQL 生成評価の画面が、操作の前に事前条件を示すのに使う。運用設定の
     Select AI Credential 管理の権限が無い利用者でも読める。秘密は返さない。
     """
@@ -2135,12 +1730,11 @@ def history(
 ) -> ApiResponse[HistoryData]:
     """NL2SQL の実行履歴（任意のページへ移る offset 型。既定は新しい順。#1891）。
 
-    system_admin は全員の履歴、それ以外は自分が実行した行と、自分の会話で他の人（system_admin）が
-    実行した行（#1889・#1954）。`executor`（`all` / `mine` / `others`）は「実行者」の絞り込み。
-    各行に `executed_by_me`・`executor_display_name`（実行した人の表示名）と、チャットの往復なら
-    `conversation_owner_display_name`・`owned_by_me` を添える（会話の無い実行は None）。
-    `status`（`all` / `succeeded` / `blocked`）・`kind`（`all` / `not_evaluation` / `chat` /
-    `query` / `mcp` / `evaluation`）・`since`（実行日時の下限。ISO 8601）は 3 製品の実行履歴の
+    system_admin は全員の履歴、それ以外は自分が実行した行（#1889・#1954）。`executor`
+    （`all` / `mine` / `others`）は「実行者」の絞り込み。各行に `executed_by_me`・
+    `executor_display_name`（実行した人の表示名）を添える。
+    `status`（`all` / `succeeded` / `blocked`）・`kind`（`all` / `not_evaluation` / `query` /
+    `mcp` / `evaluation`）・`since`（実行日時の下限。ISO 8601）は 3 製品の実行履歴の
     共通の絞り込み（#1955・#1986。run-history.md）。画面の既定は `kind=not_evaluation`（Agent の
     品質評価の Run が MCP で呼んだ実行を隠す）。
     `unfiltered_total` は絞り込みを掛けない、見られる範囲の件数（品質評価を含まない種類なら
@@ -2181,20 +1775,17 @@ def history(
             sort_key=sort,
             direction=direction,
         )
-        is_system_admin = principal is not None and principal.is_system_admin
-        others_visible = is_system_admin or nl2sql_service.history_has_other_executors(
-            viewer_user_uuid=viewer_user_uuid
-        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    is_system_admin = principal is not None and principal.is_system_admin
     return ApiResponse(
         data=data.model_copy(
             update={
-                "others_visible": others_visible,
+                "others_visible": is_system_admin,
                 "items": _with_history_people(
                     data.items,
                     viewer_user_uuid=viewer_user_uuid,
-                    is_system_admin=principal is not None and principal.is_system_admin,
+                    is_system_admin=is_system_admin,
                     resolve_names=principal is not None,
                     principal=principal,
                 ),
@@ -2210,18 +1801,13 @@ _HISTORY_NOT_FOUND_DETAIL = "実行履歴が見つかりません。"
 def history_item(request: Request, history_id: str) -> ApiResponse[HistoryItem]:
     """実行履歴の 1 行（一覧の `?id=<run_id>` の全幅の詳細。#1955）。
 
-    見え方は一覧と同じ（実行した人・会話の持ち主・system_admin。#1954）。見えない行と無い行は
-    どちらも 404（存在を漏らさない）。認証の無い要求（認証無効）はすべての行を見られる。
+    見え方は一覧と同じ（実行した人・system_admin。#1954）。見えない行と無い行はどちらも 404
+    （存在を漏らさない）。認証の無い要求（認証無効）はすべての行を見られる。
     """
     principal = getattr(request.state, "principal", None)
     item = nl2sql_service.get_history_item(history_id)
     if item is None or (
-        principal is not None
-        and not can_access_run(
-            principal,
-            executor_user_uuid=item.actor_user_uuid,
-            owner_user_uuid=item.conversation_owner_user_uuid or None,
-        )
+        principal is not None and not can_access_user_data(principal, item.actor_user_uuid)
     ):
         raise HTTPException(status_code=OWNER_NOT_FOUND_STATUS, detail=_HISTORY_NOT_FOUND_DETAIL)
     viewer_user_uuid = str(getattr(principal, "user_uuid", "") or "") if principal else ""
@@ -2249,12 +1835,7 @@ def history_item_trace_body(
     principal = getattr(request.state, "principal", None)
     item = nl2sql_service.get_history_item(history_id)
     if item is None or (
-        principal is not None
-        and not can_access_run(
-            principal,
-            executor_user_uuid=item.actor_user_uuid,
-            owner_user_uuid=item.conversation_owner_user_uuid or None,
-        )
+        principal is not None and not can_access_user_data(principal, item.actor_user_uuid)
     ):
         raise HTTPException(status_code=OWNER_NOT_FOUND_STATUS, detail=_HISTORY_NOT_FOUND_DETAIL)
     return _body_page_or_not_found(
@@ -2279,12 +1860,7 @@ def history_item_trace(request: Request, history_id: str) -> ApiResponse[TracePr
     principal = getattr(request.state, "principal", None)
     item = nl2sql_service.get_history_item(history_id)
     if item is None or (
-        principal is not None
-        and not can_access_run(
-            principal,
-            executor_user_uuid=item.actor_user_uuid,
-            owner_user_uuid=item.conversation_owner_user_uuid or None,
-        )
+        principal is not None and not can_access_user_data(principal, item.actor_user_uuid)
     ):
         raise HTTPException(status_code=OWNER_NOT_FOUND_STATUS, detail=_HISTORY_NOT_FOUND_DETAIL)
     try:
@@ -2305,11 +1881,10 @@ def _with_history_people(
     resolve_names: bool = True,
     principal: Any = None,
 ) -> list[HistoryItem]:
-    """実行履歴の行に、実行した人と会話の持ち主の表示名と、見ている利用者との関係を添える（#1954）。
+    """実行履歴の行に、実行した人の表示名と、見ている利用者との関係を添える（#1954）。
 
-    保存した行は変えず、応答だけに補完する。実行した人の表示名は見る人を問わず返す（持ち主の
-    会話で system_admin が実行した行に「〈名前〉が実行」を出すため）。ログイン ID
-    （`actor_login_user_id`）は今までどおり system_admin にだけ返す（#1696）。
+    保存した行は変えず、応答だけに補完する。ログイン ID（`actor_login_user_id`）は system_admin に
+    だけ返す（#1696）。
     利用者の無い要求（認証無効）は、すべての行を自分の実行とみなし、表示名を引かない。
     """
     if not items:
@@ -2318,11 +1893,7 @@ def _with_history_people(
         {
             uuid
             for item in items
-            for uuid in (
-                item.actor_user_uuid,
-                item.conversation_owner_user_uuid,
-                item.cancelled_by_user_uuid,
-            )
+            for uuid in (item.actor_user_uuid, item.cancelled_by_user_uuid)
             if uuid
         }
     )
@@ -2340,7 +1911,6 @@ def _with_history_people(
     result: list[HistoryItem] = []
     for item in items:
         executor = item.actor_user_uuid
-        owner = item.conversation_owner_user_uuid
         identity = identities.get(executor) if is_system_admin else None
         total_tokens, usage_measurement = run_usage_summary_fields(item.usage)
         result.append(
@@ -2348,13 +1918,8 @@ def _with_history_people(
                 update={
                     "executed_by_me": not viewer_user_uuid or executor == viewer_user_uuid,
                     "executor_display_name": name_of(executor) if executor else "",
-                    "conversation_owner_display_name": name_of(owner) if owner else None,
-                    "owned_by_me": (
-                        (not viewer_user_uuid or owner == viewer_user_uuid) if owner else None
-                    ),
-                    # 種類はきっかけ（MCP・品質評価。#1986）、無ければチャットの往復（会話の
-                    # 持ち主あり）か SQL 生成か（#1955）。
-                    "kind": item.run_source or ("chat" if owner else "query"),
+                    # 種類はきっかけ（MCP・品質評価。#1986）、無ければ SQL 生成（#1955）。
+                    "kind": item.run_source or "query",
                     "actor_login_user_id": identity.login_user_id if identity else "",
                     "actor_display_name": identity.display_name if identity else "",
                     # 工程の詳細は処理の経過（`GET /history/{history_id}/trace`）だけが返す。
@@ -3486,7 +3051,7 @@ def _db_admin_chat_actor(request: Request) -> tuple[str, bool]:
 
 
 def _with_db_admin_chat_senders(turns: list[DbAdminChatTurn]) -> list[DbAdminChatTurn]:
-    """持ち主以外（system_admin）が送ったターンに、送り手の表示名を足す（チャットと同じ。#1928）。"""
+    """持ち主以外（system_admin）が送ったターンに、送り手の表示名を足す（#1928）。"""
     senders = sorted({turn.sender_user_uuid for turn in turns if turn.sender_user_uuid})
     names = _chat_owner_names(senders) if senders else {}
     # 工程の詳細は処理の経過（`GET .../turns/{turn_id}/trace`）だけが返す。
@@ -3536,7 +3101,10 @@ def search_db_admin_chats(
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
 ) -> ApiResponse[DbAdminChatPage]:
-    """本人の DB 管理チャットの会話を、語で探す（`POST /chats/search` と同じ形。#7301）。"""
+    """本人の DB 管理チャットの会話を、語で探す（#7301）。
+
+    語はログ・監査に残さない（`pr_backend_core.chat_history_search`）。
+    """
     actor, _all_users = _db_admin_chat_actor(request)
     try:
         page = nl2sql_service.search_db_admin_chats(
@@ -3668,7 +3236,7 @@ def _own_db_admin_chat(conversation_id: str, request: Request) -> DbAdminChatDat
     response_model=ApiResponse[DbAdminChatSummary],
 )
 def rename_db_admin_chat(
-    conversation_id: str, update: SqlChatUpdateRequest, request: Request
+    conversation_id: str, update: DbAdminChatUpdateRequest, request: Request
 ) -> ApiResponse[DbAdminChatSummary]:
     """DB 管理チャットの会話の名前を変える（チャットと同じ規則: 1〜80 文字）。"""
     actor, all_users = _db_admin_chat_actor(request)

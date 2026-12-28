@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAnswerStyleApi, type AnswerStyleApi, type AnswerStyleData } from "../src";
 import { AnswerStylePanel } from "../src/answer-style/AnswerStylePanel";
 
-// #7304: 本人の回答の書き方（アカウントの画面のタブ。D-7349）。
+// #7304: 本人の回答の書き方（アカウントの画面のタブ。D-7354）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,11 +31,9 @@ function style(overrides: Partial<AnswerStyleData> = {}): AnswerStyleData {
   return {
     enabled: false,
     text: "",
-    edited: false,
     updated_at: null,
     version: 1,
     max_chars: 500,
-    questions_per_update: 10,
     ...overrides,
   };
 }
@@ -47,9 +45,8 @@ function memoryApi(initial: AnswerStyleData) {
   return {
     get: vi.fn<AnswerStyleApi["get"]>(async () => current),
     setEnabled: vi.fn<AnswerStyleApi["setEnabled"]>(async (enabled) => apply({ enabled })),
-    save: vi.fn<AnswerStyleApi["save"]>(async ({ text }) => apply({ text, edited: true })),
-    resumeAuto: vi.fn<AnswerStyleApi["resumeAuto"]>(async () => apply({ edited: false })),
-    clear: vi.fn<AnswerStyleApi["clear"]>(async () => apply({ text: "", edited: false, updated_at: null })),
+    save: vi.fn<AnswerStyleApi["save"]>(async ({ text }) => apply({ text, updated_at: "2026-12-27T01:00:00Z" })),
+    clear: vi.fn<AnswerStyleApi["clear"]>(async () => apply({ text: "", updated_at: null })),
   };
 }
 
@@ -78,7 +75,7 @@ async function render(node: ReactNode) {
 const byTestId = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)!;
 const toggle = () => byTestId<HTMLButtonElement>("answer-style-enabled");
 const textarea = () => host.querySelector<HTMLTextAreaElement>("#answer-style-text")!;
-const state = () => byTestId("answer-style-state").textContent ?? "";
+const state = () => byTestId("answer-style-state")?.textContent ?? "";
 const button = (name: string, scope: ParentNode = host) =>
   [...scope.querySelectorAll("button")].find((item) => item.textContent?.trim() === name)!;
 
@@ -107,10 +104,9 @@ describe("AnswerStylePanel", () => {
     await render(<AnswerStylePanel api={api} />);
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(textarea().disabled).toBe(true);
-    // オフの間は集めないので、「作ります」「更新します」とは書かない。
     expect(state()).toContain("オフの間は");
     await click(toggle());
-    expect(state()).toContain("質問が 10 件たまると作ります");
+    expect(state()).toBe("");
     expect(api.setEnabled).not.toHaveBeenCalled();
     await click(button("保存"));
     expect(api.setEnabled).toHaveBeenCalledWith(true);
@@ -125,22 +121,16 @@ describe("AnswerStylePanel", () => {
     await type("例を添える");
     await click(button("保存"));
     expect(api.save).toHaveBeenCalledWith({ text: "例を添える", version: 4 });
-    expect(state()).toContain("自動では更新しません");
+    expect(state()).toContain("最終更新");
   });
 
-  it("空では保存せず、「自動に戻す」は保存で確定する", async () => {
-    const api = memoryApi(style({ enabled: true, text: "短く書く", edited: true }));
+  it("空では保存しない", async () => {
+    const api = memoryApi(style({ enabled: true, text: "短く書く" }));
     await render(<AnswerStylePanel api={api} />);
     await type("  ");
     await click(button("保存"));
     expect(api.save).not.toHaveBeenCalled();
     expect(host.textContent).toContain("プロファイルを入力してください。");
-    await click(button("自動に戻す"));
-    expect(textarea().value).toBe("短く書く");
-    expect(api.resumeAuto).not.toHaveBeenCalled();
-    await click(button("保存"));
-    expect(api.resumeAuto).toHaveBeenCalledOnce();
-    expect(state()).toContain("自動で更新します");
   });
 
   it("削除は確認してから行う", async () => {
@@ -208,17 +198,6 @@ it("スイッチと一緒に直している間に内容が変わっていたら�
   expect(button("最新の内容を読み込む")).toBeDefined();
 });
 
-it("スイッチと一緒の「自動に戻す」も、内容が変わっていたら送らない", async () => {
-  const api = memoryApi(style({ enabled: true, text: "短く書く", edited: true }));
-  await render(<AnswerStylePanel api={api} />);
-  await click(button("自動に戻す"));
-  await click(toggle());
-  api.setEnabled.mockResolvedValue(style({ text: "別の画面の内容", edited: true, version: 3 }));
-  await click(button("保存"));
-  await click(button("保存"));
-  expect(api.resumeAuto).not.toHaveBeenCalled();
-});
-
 it("オンにした後で本文の保存に失敗しても、オフに戻して保存できる", async () => {
   const api = memoryApi(style({ text: "短く書く" }));
   api.save.mockRejectedValueOnce(new Error("保存できません。"));
@@ -253,12 +232,10 @@ it("API は backend の道と形で送る", async () => {
   });
   await api.setEnabled(true);
   await api.save({ text: "短く書く", version: 2 });
-  await api.resumeAuto();
   await api.clear();
   expect(calls).toEqual([
     ["/api/account/answer-style/enabled", "PUT", { enabled: true }],
     ["/api/account/answer-style", "PUT", { text: "短く書く", version: 2 }],
-    ["/api/account/answer-style/auto", "POST", undefined],
     ["/api/account/answer-style", "DELETE", undefined],
   ]);
 });

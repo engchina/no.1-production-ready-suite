@@ -7,7 +7,7 @@
 """
 
 import json
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
@@ -690,7 +690,7 @@ async def test_retrieval_only_reports_query_embedding_failure(fail: bool) -> Non
     assert response.diagnostics.answer == (expected if fail else None)
 
 
-# ---- 回答エンジンの前の段(会話の書き換え・抽出項目の条件・会話の添付。#3286) ----
+# ---- 回答エンジンの前の段(会話の書き換え。#3286) ----
 
 
 @pytest.mark.parametrize("fail", [True, False], ids=["error", "not-needed"])
@@ -715,132 +715,6 @@ async def test_history_rewrite_failure_reaches_answer_diagnostics(
     steps = cast(list[dict[str, Any]], answer.get("degraded_steps", []))
     expected = {"kind": "history_rewrite", "count": 1, "exc_type": "Boom"}
     assert (expected in steps) is fail
-    assert SECRET not in json.dumps(answer, ensure_ascii=False, default=str)
-
-
-@pytest.fixture
-def attachment_service() -> Iterator[Any]:
-    from app.rag import chat_attachments
-    from tests.test_chat_attachments import _service
-
-    created = _service()
-    chat_attachments.set_chat_attachment_service(created)
-    yield created
-    chat_attachments.set_chat_attachment_service(None)
-
-
-@pytest.mark.parametrize("fail", [True, False], ids=["error", "ok"])
-def test_chat_attachment_rerank_failure_is_recorded(attachment_service: Any, fail: bool) -> None:
-    import asyncio
-
-    from app.rag.chat_attachments import attachment_evidence
-    from app.rag.degraded_steps import DegradedSteps
-    from tests.test_chat_attachments import CSV, _upload
-
-    _upload(attachment_service, "b.csv", CSV * 40, "conv-large")
-
-    async def rerank(question: str, documents: list[str], top_n: int) -> list[tuple[int, float]]:
-        if fail:
-            raise Boom(SECRET)
-        return [(0, 0.9)]
-
-    degraded = DegradedSteps()
-    selected = asyncio.run(
-        attachment_evidence(
-            "A-25", "conv-large", rerank=rerank, report_degraded=degraded.record_degraded
-        )
-    )
-
-    # 失敗しても文字の一致で選んで続ける。
-    assert selected
-    expected = [{"kind": "chat_attachment_rerank", "count": 1, "exc_type": "Boom"}]
-    assert degraded.steps() == (expected if fail else [])
-
-
-def test_unreadable_chat_attachment_is_recorded(attachment_service: Any) -> None:
-    """解析できない添付は根拠に入れずに続け、読めなかったことを記録する(読めた添付は記録しない)。"""
-    import asyncio
-    import io
-    import zipfile
-
-    from app.rag.chat_attachments import attachment_evidence
-    from app.rag.degraded_steps import DegradedSteps
-    from tests.test_chat_attachments import ALICE, TEXT, _upload
-
-    _upload(attachment_service, "a.md", TEXT, "conv-e")
-    readable = DegradedSteps()
-    first = asyncio.run(
-        attachment_evidence(
-            "保管の期限", "conv-e", rerank=None, report_degraded=readable.record_degraded
-        )
-    )
-    assert first and readable.steps() == []
-
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("word/document.xml", "<w:document>")
-    broken = asyncio.run(
-        attachment_service.upload(ALICE, file_name="b.docx", data=buffer.getvalue())
-    )
-    attachment_service.attach_to_conversation(
-        ALICE, [broken.attachment_id], conversation_id="conv-e", owner_user_uuid=ALICE.user_uuid
-    )
-    degraded = DegradedSteps()
-
-    chunks = asyncio.run(
-        attachment_evidence(
-            "保管の期限", "conv-e", rerank=None, report_degraded=degraded.record_degraded
-        )
-    )
-
-    assert {chunk.file_name for chunk in chunks} == {"a.md"}
-    steps = degraded.steps()
-    assert [step["kind"] for step in steps] == ["chat_attachments"]
-    assert steps[0]["count"] == 1
-
-
-@pytest.mark.parametrize("fail", [True, False], ids=["error", "no-attachment"])
-async def test_chat_attachments_failure_reaches_answer_diagnostics(
-    monkeypatch: pytest.MonkeyPatch, fail: bool
-) -> None:
-    """会話の添付を読めないときは添付なしで回答を続け、回答の診断に出す(添付が無いときは出さない)。"""
-    import rag_engine.adapters.oci as engine_oci
-    from pr_system_settings.chat_attachments import ChatAttachmentToolset
-
-    from app.rag import chat_attachments
-    from app.rag.pipeline import RagPipeline
-    from tests.test_answer_engine import QueryRecordingOracle, RewriteLlm
-
-    class Service:
-        def reading_status(self) -> str:
-            return "done"
-
-        def toolset(self, conversation_id: str, **_options: Any) -> Any:
-            if fail:
-                raise Boom(SECRET)
-            return ChatAttachmentToolset([], cast(Any, None))
-
-    monkeypatch.setattr(engine_oci, "parse_text_response", _fake_llm)
-    chat_attachments.set_chat_attachment_service(Service())  # type: ignore[arg-type]
-    try:
-        pipeline = RagPipeline(
-            settings=Settings(),
-            oracle=QueryRecordingOracle(),  # type: ignore[arg-type]
-            genai=FakeGenAi(),  # type: ignore[arg-type]
-            llm=RewriteLlm("unused"),  # type: ignore[arg-type]
-            attachment_conversation_id="conv-1",
-        )
-        response = await pipeline.run(SearchRequest(query="受注の登録方法は？"))
-    finally:
-        chat_attachments.set_chat_attachment_service(None)
-
-    assert response.answer
-    answer = cast(dict[str, Any], response.diagnostics.answer)
-    steps = cast(list[dict[str, Any]], answer.get("degraded_steps", []))
-    expected = {"kind": "chat_attachments", "count": 1, "exc_type": "Boom"}
-    assert (expected in steps) is fail
-    notices = cast(list[dict[str, Any]], answer.get("attachment_notices", []))
-    assert [notice["code"] for notice in notices] == (["unavailable"] if fail else [])
     assert SECRET not in json.dumps(answer, ensure_ascii=False, default=str)
 
 

@@ -263,24 +263,22 @@ def _progress(
     table.flush()
     progress = service.get_job_trace(job.job_id, actor_user_uuid="user-1")
     assert progress is not None
-    fold = fold_chat_progress_events(progress.trace.events)
+    fold = fold_chat_progress_events(progress.events)
     [step] = [item for item in fold.step_list() if item.kind == kind]
     return step.status, dict(step.params or {})
 
 
 @pytest.mark.usefixtures("worker_mode")
 @pytest.mark.parametrize("engine", _SELECT_AI_ENGINES, ids=_engine_id)
-@pytest.mark.parametrize("chat", [False, True], ids=["sql-generation", "chat"])
 def test_select_ai_job_records_the_safety_check_as_skipped(
     monkeypatch: pytest.MonkeyPatch,
     engine: Nl2SqlEngine,
-    chat: bool,
     trace_table: TraceTable,  # noqa: F811
 ) -> None:
     service = _worker(_repository())
     _generated_by(service, monkeypatch, engine, _DANGEROUS_SQL)
 
-    job = _run(service, _request().model_copy(update={"engine": engine, "chat": chat}))
+    job = _run(service, _request().model_copy(update={"engine": engine}))
 
     assert job.status == JobStatus.DONE, job.error_message
     assert _step_status(job, "safety_check") == JobStepStatus.SKIPPED

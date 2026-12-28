@@ -1,8 +1,9 @@
-"""回答の注意書き（設定は製品ごと。#2405・#2449）を、NL2SQL のチャット・DB 管理チャット・MCP で
+"""回答の注意書き（設定は製品ごと。#2405・#2449）を、SQL 生成のジョブ・DB 管理チャット・MCP で
 確かめる。
 
-文は backend が回答の確定の後に、回答とは別の項目（`notice`）として付ける。モデルに渡す会話の
-履歴（前の質問と SQL）には入れない。MCP は API キーで呼んだ外部のクライアントにだけ返す。
+文は backend が回答の確定の後に、回答とは別の項目（`notice`）として付ける。モデルに渡す DB 管理
+DB 管理チャットの会話の履歴（前の質問と SQL）には入れない。MCP は API キーで呼んだ外部の
+クライアントにだけ返す。
 LLM・Oracle は決定論のスタブ（memory の保存先）。
 """
 
@@ -17,8 +18,8 @@ from fastapi import Request
 from pr_system_settings.answer_notice import DEFAULT_ANSWER_NOTICE_TEXT, AnswerNoticeRecord
 from test_nl2sql_db_admin_chat_history import ALICE, _answer, _send
 from test_nl2sql_db_admin_chat_history import setup as setup  # noqa: F401 - fixture
-from test_sql_chat import ChatFixture, request, run
-from test_sql_chat import chat as chat  # noqa: F401 - fixture
+from test_sql_job import JobFixture, request, run
+from test_sql_job import jobs as jobs
 
 from app.features.mcp import tools as mcp_tools
 from app.features.nl2sql.models import JobStatus, QueryResults
@@ -33,23 +34,17 @@ def _fresh_security_service() -> Iterator[None]:
     reset_security_service()
 
 
-def test_chat_answer_gets_notice_and_history_for_the_model_does_not(chat: ChatFixture) -> None:
-    service, _, client = chat
+def test_job_result_gets_notice_outside_the_explanation(jobs: JobFixture) -> None:
+    service, _, _ = jobs
     first = run(service, request())
     assert first.status == JobStatus.DONE
     assert first.result is not None
     assert first.result.notice == DEFAULT_ANSWER_NOTICE_TEXT
     assert DEFAULT_ANSWER_NOTICE_TEXT not in first.result.explanation
 
-    second = run(service, request("多い順にして", first.job_id))
-    assert second.status == JobStatus.DONE
-    # 続きの質問でモデルに渡す文（前の質問と SQL）に注意書きを入れない。
-    assert "注文一覧" in client.prompts[-1]
-    assert DEFAULT_ANSWER_NOTICE_TEXT.splitlines()[0] not in client.prompts[-1]
 
-
-def test_chat_uses_saved_text_and_omits_when_disabled(chat: ChatFixture) -> None:
-    service, _, _ = chat
+def test_job_uses_saved_text_and_omits_when_disabled(jobs: JobFixture) -> None:
+    service, _, _ = jobs
     notice = get_security_service().answer_notice
     notice.save(AnswerNoticeRecord(enabled=True, text="独自の注意書き"))
     job = run(service, request())
@@ -64,10 +59,8 @@ def test_chat_uses_saved_text_and_omits_when_disabled(chat: ChatFixture) -> None
     assert job.result is not None and job.result.notice is None
 
 
-def test_blocked_sql_does_not_get_notice(
-    chat: ChatFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service, _, client = chat
+def test_blocked_sql_does_not_get_notice(jobs: JobFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    service, _, client = jobs
     client.text = '{"sql":"DELETE FROM APP.ORDERS","explanation":"削除"}'
     monkeypatch.setattr(
         service, "execute_sql", lambda *args, **kwargs: pytest.fail("危険 SQL を実行")

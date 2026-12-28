@@ -20,7 +20,7 @@ export type WorkspaceField =
   // Graph 検索の入力（結果は残さない。#7155）
   | "graph.search"
   // 検索を絞るファイル（Graph 検索と Wiki 検索で共有。#7187）
-  // 検索を絞る分類（Graph 検索・Wiki 検索・チャットで共有。#7271）
+  // 検索を絞る分類（Graph 検索・Wiki 検索で共有。#7271）
   | "categoryScope.selection"
   | "search.query"
   | "search.searchAnswerProfileId"
@@ -29,20 +29,6 @@ export type WorkspaceField =
   | "search.advancedOpen"
   | "search.generateAnswer"
   | "search.includePersonalDocuments"
-  | "chat.includePersonalDocuments"
-  | "chat.searchAnswerProfileId"
-  | "chat.conversationId"
-  // 開いている「共有された会話」（D-7303）
-  | "chat.sharedChat"
-  | "chat.composer"
-  // 選んで、まだ質問と一緒に保存されていない回答のモデル（#7234）
-  | "chat.modelChoice"
-  | "chat.questionEdit"
-  | "chat.historySearch"
-  | "chat.conversationsPage"
-  | "chat.historyOpen"
-  | "chat.faqChoice"
-  | "chat.clarifyChoice"
   | "fileList.view"
   | "knowledgeBases.view"
   | "knowledgeBases.documentsPage"
@@ -107,7 +93,6 @@ function migrateWorkspaceNames(store: Storage): void {
   store.removeItem(`${WORKSPACE_NAMESPACE}search.topK`);
   const migrations: Record<string, string> = {
     "search.businessViewId": "search.searchAnswerProfileId",
-    "chat.businessViewId": "chat.searchAnswerProfileId",
     "businessViews.view": "searchAnswerProfiles.view",
     "businessViews.draft": "searchAnswerProfiles.draft",
   };

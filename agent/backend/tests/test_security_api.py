@@ -239,7 +239,8 @@ def test_manifest_key_assignments() -> None:
         "agent.approvals.decide",
         "agent.admin",
     }
-    assert _perm("GET", "/runs") == {"menu.history", "menu.approvals"}
+    assert _perm("GET", "/run-history") == {"menu.history"}
+    assert _perm("GET", "/approvals") == {"menu.history", "menu.approvals"}
     assert _perm("GET", "/tools") == {"agent.admin"}
     assert _perm("GET", "/observability/status") == {"agent.audit.view", "agent.admin"}
     assert _perm("GET", "/settings/mcp-connections") == {
@@ -327,13 +328,13 @@ def test_unclassified_route_is_denied_even_for_system_admin(
 ) -> None:
     """manifest が未登録を返す route は、ログイン済みでも 403（SYSTEM_ADMIN も同じ）。"""
     headers = login_configured_admin()
-    assert client.get("/api/runs", headers=headers).status_code == 200
+    assert client.get("/api/run-history", headers=headers).status_code == 200
     monkeypatch.setattr(
         security_dependencies,
         "permission_for_route",
         lambda method, path: frozenset({UNCLASSIFIED_PERMISSION}),
     )
-    response = client.get("/api/runs", headers=headers)
+    response = client.get("/api/run-history", headers=headers)
     assert response.status_code == 403
     assert response.json()["error_messages"] == ["この API は権限一覧に登録されていません。"]
 
@@ -346,7 +347,7 @@ def test_unclassified_route_is_denied_even_for_system_admin(
 def test_production_without_cookie_is_401(auth: ProductionAuth) -> None:
     """production で Cookie がなければ、どの保護 API も 401（全開放にしない）。"""
     for method, path in (
-        ("GET", "/api/runs"),
+        ("GET", "/api/run-history"),
         ("GET", "/api/agents"),
         ("GET", "/api/tools"),
         ("GET", "/api/observability/status"),
@@ -358,7 +359,7 @@ def test_production_without_cookie_is_401(auth: ProductionAuth) -> None:
     ):
         response = client.request(method, path, headers={"X-Agent-Roles": "admin"})
         assert response.status_code == 401, (method, path, response.text)
-    assert client.get("/api/runs").json()["error_messages"] == ["ログインしてください。"]
+    assert client.get("/api/run-history").json()["error_messages"] == ["ログインしてください。"]
 
 
 def test_production_public_paths_do_not_require_login(
@@ -467,7 +468,7 @@ def test_configured_system_admin_login_has_all_permissions_and_no_scope(
     # 構成管理者の token は 3 製品で共通の接頭辞（ほかの製品でも同じ token で使える。#1565）。
     assert str(response.cookies.get("pr_session")).startswith("platform-system-admin-v1.")
     headers = session_headers(response)
-    assert client.get("/api/runs", headers=headers).status_code == 200
+    assert client.get("/api/run-history", headers=headers).status_code == 200
     assert client.get("/api/settings/tool-policy", headers=headers).status_code == 200
 
 
@@ -478,7 +479,7 @@ def test_invalid_session_cookie_is_401_and_headers_are_not_trusted(auth: Product
         {"X-Agent-Roles": "admin", "X-Agent-Business-Views": "*"},
         {"X-Agent-Actor": "ops"},
     ):
-        assert client.get("/api/runs", headers=headers).status_code == 401, headers
+        assert client.get("/api/run-history", headers=headers).status_code == 401, headers
     assert (
         client.post("/api/runs", json={"goal": "x"}, headers={"X-Agent-Roles": "admin"}).status_code
         == 401
@@ -501,11 +502,11 @@ def test_history_reads_runs_but_approvals_menu_alone_does_not(auth: ProductionAu
     """「実行履歴」は自分の Run を読める。承認の画面だけの権限では読めない（capability が必要）。"""
     auth.user_with_permissions("history-only", ["menu.history"])
     history = login("history-only")
-    assert client.get("/api/runs", headers=history).status_code == 200
+    assert client.get("/api/run-history", headers=history).status_code == 200
     assert client.post("/api/runs", json={"goal": "q"}, headers=history).status_code == 403
     auth.user_with_permissions("menu-only", ["menu.approvals"])
     headers = login("menu-only")
-    response = client.get("/api/runs", headers=headers)
+    response = client.get("/api/approvals", headers=headers)
     assert response.status_code == 403
     assert response.json()["error_messages"][0].startswith("この操作を行う権限がありません。")
 
@@ -518,7 +519,7 @@ def test_runtime_status_is_readable_with_the_runtimes_menu(auth: ProductionAuth)
     assert client.get("/api/runtime/status", headers=ops).status_code == 200
     assert client.get("/api/runtime/storage", headers=ops).status_code == 200
     # Run の実データは従来どおり capability が要る。
-    assert client.get("/api/runs", headers=ops).status_code == 403
+    assert client.get("/api/run-history", headers=ops).status_code == 403
     assert client.get("/api/runtime/status", headers=login("tables-only")).status_code == 403
 
 
@@ -528,7 +529,7 @@ def test_user_without_roles_is_denied_everything_except_auth(auth: ProductionAut
     headers = login("nobody")
     assert client.get("/api/auth/me", headers=headers).status_code == 200
     for method, path in (
-        ("GET", "/api/runs"),
+        ("GET", "/api/run-history"),
         ("GET", "/api/agents"),
         ("GET", "/api/skills"),
         ("GET", "/api/tools"),
@@ -562,7 +563,7 @@ def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
     auth.create_user("new-user", [role], force_password_change=True)
     headers = login("new-user")
     assert client.get("/api/auth/me", headers=headers).status_code == 200
-    response = client.get("/api/runs", headers=headers)
+    response = client.get("/api/run-history", headers=headers)
     assert response.status_code == 403
     assert response.json()["error_messages"] == ["初回パスワード変更を完了してください。"]
     changed = client.post(
@@ -572,7 +573,7 @@ def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
     )
     assert changed.status_code == 200
     relogin = login("new-user", "NewPassword!2026x")
-    assert client.get("/api/runs", headers=relogin).status_code == 200
+    assert client.get("/api/run-history", headers=relogin).status_code == 200
 
 
 def test_local_mode_uses_all_permissions_without_login() -> None:
@@ -588,7 +589,7 @@ def test_local_mode_uses_all_permissions_without_login() -> None:
     assert data["allowed_agent_ids"] is None
     assert data["password_change_allowed"] is False
     # 従来どおり API はログインなしで使える。
-    assert client.get("/api/runs").status_code == 200
+    assert client.get("/api/run-history").status_code == 200
 
 
 def test_local_mode_uses_oracle_security_store(monkeypatch: MonkeyPatch) -> None:
@@ -857,7 +858,7 @@ def test_retired_permission_code_left_in_db_is_ignored(auth: ProductionAuth) -> 
         me = client.get("/api/auth/me", headers=stale_headers)
         assert me.status_code == 200
         assert set(me.json()["data"]["permissions"]) == {"agent.runs.view", "menu.history"}
-        assert client.get("/api/runs", headers=stale_headers).status_code == 200
+        assert client.get("/api/run-history", headers=stale_headers).status_code == 200
 
         # 権限管理の画面は廃止コードを表示せず、表示どおりに保存すれば DB からも消える。
         headers = login_configured_admin()

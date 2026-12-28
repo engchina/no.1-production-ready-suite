@@ -49,15 +49,15 @@ describe("ChatReadOnlyNotice", () => {
     act(() =>
       root.render(
         <ChatReadOnlyNotice
-          testIdPrefix="sql-chat-read-only"
+          testIdPrefix="db-admin-chat-read-only"
           labels={{ stop: "止める" }}
           onStop={() => undefined}
           footer={<p data-testid="footer">停止できませんでした。</p>}
         />
       )
     );
-    expect(host.querySelector('[data-testid="sql-chat-read-only-notice"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="sql-chat-read-only-stop"]')!.textContent).toContain("止める");
+    expect(host.querySelector('[data-testid="db-admin-chat-read-only-notice"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="db-admin-chat-read-only-stop"]')!.textContent).toContain("止める");
     expect(host.querySelector('[data-testid="footer"]')).not.toBeNull();
   });
 });

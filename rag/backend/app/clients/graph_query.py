@@ -27,7 +27,7 @@ from app.clients.oracle import (
 from app.clients.oracle_read_stats import read_rows_per_round_trip
 from app.rag.graph_search import item_key
 
-# チャット・画面・MCP で同じ件数にする。件数を渡さないと、関数は関係を返さない（実機で確認）。
+# 画面・MCP で同じ件数にする。件数を渡さないと、関数は関係を返さない（実機で確認）。
 TOPK = {"topk_entities": 10, "topk_relationships": 20}
 # 読めないものを除いた分を補うときと、ファイルで絞るときに受け取る数。Graph の全部が入り、
 # 多くしても速さは変わらない（実機で確認）。

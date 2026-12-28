@@ -12,7 +12,7 @@ from tests.record_fixtures import child as context_child
 from tests.record_fixtures import parent
 
 
-def child(index: int, *, attachment: bool = False) -> AnswerRecord:
+def child(index: int) -> AnswerRecord:
     return AnswerRecord(
         id=str(index),
         engine="text",
@@ -26,7 +26,7 @@ def child(index: int, *, attachment: bool = False) -> AnswerRecord:
         chunk_id=str(index),
         chunk_uid=f"uid:{index}",
         source_run_id="run",
-        metadata={"is_attachment_chunk": True} if attachment else {},
+        metadata={},
     )
 
 
@@ -101,12 +101,3 @@ def test_candidate_ranked_beyond_twelve_reaches_the_context_within_top_k(monkeyp
     # 34 位（id "33"）を含め、下限を通った 36 件がすべて起点として文脈に入る。
     assert anchors == [str(i) for i in range(36)]
     assert [r.id for r in bundle.records] == [f"p{i}" for i in range(36)]
-
-
-def test_attachment_below_the_minimum_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
-    records = [child(0), child(1, attachment=True), child(2)]
-    settings = get_settings(environ={}, dotenv_path=None, rerank_model="test", rerank_min_relevance_score=0.5)
-    _scores(monkeypatch, [0.9, 0.1, 0.2])
-    result = rerank_records("合成の質問", records, settings, enabled=True)
-    # 明示の添付は下限で外さない（位置は rerank の工程が決めたまま）。
-    assert [r.id for r in result] == ["0", "1"]

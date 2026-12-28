@@ -132,11 +132,11 @@ export async function check({ page, dir, expect, login, shot }) {
         expect(ids(result.citations)).toEqual([docs.A]);
       }
       const detail = await history(result.trace_id);
-      const saved = (await api(page, "history/runs")).items.find((row) => row.run_id === result.trace_id);
-      for (const item of [saved, detail]) {
-        expect(item.question).toBe(blocked ? null : "Synthetic [機微情報]");
-        expect(item.status).toBe(blocked ? "blocked" : "success");
-      }
+      // 一覧は 3 製品で共通の API（#7353）。状態の呼び名は詳細と違う。
+      const saved = (await api(page, "run-history")).items.find((row) => row.run_id === result.trace_id);
+      for (const item of [saved, detail]) expect(item.question).toBe(blocked ? null : "Synthetic [機微情報]");
+      expect(saved.status).toBe(blocked ? "blocked" : "succeeded");
+      expect(detail.status).toBe(blocked ? "blocked" : "success");
       const audit = read("audit")
         .trim()
         .split("\n")

@@ -27,7 +27,6 @@ from app.api.router import api_router
 from app.clients.oracle import close_oracle_pool, warm_oracle_pool
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
-from app.rag.chat_answer_runs import get_chat_answer_run_service
 from app.rag.evaluation_jobs import get_evaluation_job_service
 from app.rag.observability import (
     close_trace_exporter,
@@ -176,8 +175,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await wiki_jobs.shutdown()
             with suppress(asyncio.CancelledError):
                 await expiration_task
-            # このプロセスで作成中のチャットの回答を打ち切り、中断として保存する（#1175）。
-            await get_chat_answer_run_service().shutdown()
             if worker_task is not None:
                 if worker_stop is not None:
                     worker_stop.set()

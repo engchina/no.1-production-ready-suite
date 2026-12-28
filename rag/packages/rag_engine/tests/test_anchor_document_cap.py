@@ -11,7 +11,6 @@ from rag_engine.config import Settings, get_settings
 from rag_engine.generation import answering as a
 from rag_engine.generation.answer_models import AnswerRecord
 from rag_engine.resources.tracing import CallObservation, bind_trace_observer
-from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from rag_engine.retrieval.scope import RETRIEVAL_SCOPE_KNOWLEDGE_BASE
 from tests.record_fixtures import child, parent
 
@@ -133,15 +132,6 @@ class AnchorDocumentCapTest(unittest.TestCase):
         self.assertEqual(get_settings(environ={}, dotenv_path=None).max_anchors_per_document, 0)
         environ = {"RAG_ENGINE_MAX_ANCHORS_PER_DOCUMENT": "3"}
         self.assertEqual(get_settings(environ=environ, dotenv_path=None).max_anchors_per_document, 3)
-
-    def test_attachments_keep_their_position_and_are_not_counted(self) -> None:
-        # 会話の添付は位置を保ち、文書ごとの上限に数えない。検索拡張の根拠は候補に入らない（#5162）。
-        ranked = self.ranked()
-        attached = child("a-att", 7, "A の添付", "A.pdf", "pa-att")
-        attached.metadata[ATTACHMENT_EVIDENCE_KEY] = True
-        ranked.insert(2, attached)
-        capped = a.cap_anchors_per_document(ranked, settings(2))
-        self.assertEqual([r.id for r in capped], ["a1", "a2", "a-att", "b1"])
 
 
 if __name__ == "__main__":

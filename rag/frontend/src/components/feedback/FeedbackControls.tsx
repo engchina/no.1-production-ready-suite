@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   type FeedbackContentSnapshot,
-  type FeedbackSourceSurface,
   type RetrievedChunk,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -16,10 +15,7 @@ import { fileScopeLimitsQuery, useFileScope } from "./file-scope";
 interface FeedbackControlsProps {
   traceId: string | null | undefined;
   searchAnswerProfileId: string | null | undefined;
-  sourceSurface: FeedbackSourceSurface;
-  messageId?: string | null;
   contentSnapshot?: FeedbackContentSnapshot | null;
-  readOnly?: boolean;
   /** この回答の質問（資料を選んで送り直すときに、同じ質問を送る。#6053）。 */
   question: string;
   /** この回答で AI に渡した資料（面に出す一覧）。 */
@@ -29,19 +25,16 @@ interface FeedbackControlsProps {
 export function FeedbackControls({
   traceId,
   searchAnswerProfileId,
-  sourceSurface,
-  messageId,
   contentSnapshot,
-  readOnly,
   question,
   citations,
 }: FeedbackControlsProps) {
-  const current = useCurrentFeedback(!readOnly && traceId ? traceId : null);
+  const current = useCurrentFeedback(traceId ?? null);
   const mutation = useSubmitFeedback();
   const queryClient = useQueryClient();
   const fileScope = useFileScope();
   if (!traceId) return null;
-  if (!readOnly && current.isError && current.data === undefined) {
+  if (current.isError && current.data === undefined) {
     return (
       <DataLoadFailure
         error={current.error}
@@ -52,7 +45,7 @@ export function FeedbackControls({
       />
     );
   }
-  // 面の状態は画面で組み立てる（#6053）: 一覧はこの回答で AI に渡した資料、外している資料は画面（会話・検索）の
+  // 面の状態は画面で組み立てる（#6053）: 一覧はこの回答で AI に渡した資料、外している資料は画面の
   // もの。検索と回答は面の中で行わず、同じ質問の送り直しとして画面に任せる。
   const reviewState = (excluded: Record<string, string>, selectionLimit: number): FileReviewState => ({
     citations: citations as ReviewCitation[],
@@ -66,7 +59,7 @@ export function FeedbackControls({
   const load = async () => reviewState(fileScope?.excluded ?? {}, await selectionLimit());
   return (
     <>
-      {!readOnly && current.isError ? (
+      {current.isError ? (
         <DataLoadStaleNotice
           error={current.error}
           dataUpdatedAt={current.dataUpdatedAt}
@@ -78,9 +71,8 @@ export function FeedbackControls({
         key={traceId}
         rootId={traceId}
         t={t}
-        readOnly={readOnly}
         disabled={current.isError}
-        loadingRating={!readOnly && current.isLoading}
+        loadingRating={current.isLoading}
         load={load}
         initialRating={current.data?.find((item) => item.target_type === "answer")?.rating}
         change={async (action) => {
@@ -101,11 +93,10 @@ export function FeedbackControls({
           await mutation.mutateAsync({
             trace_id: id,
             search_answer_profile_id: searchAnswerProfileId ?? null,
-            source_surface: sourceSurface,
+            source_surface: "search",
             target_type: "answer",
             rating,
-            message_id: id === traceId ? messageId : undefined,
-            content_snapshot: id === traceId && sourceSurface === "search" ? contentSnapshot : undefined,
+            content_snapshot: id === traceId ? contentSnapshot : undefined,
           });
         }}
         details={{
@@ -141,14 +132,13 @@ export function FeedbackControls({
               await mutation.mutateAsync({
                 trace_id: id,
                 search_answer_profile_id: searchAnswerProfileId ?? null,
-                source_surface: sourceSurface,
+                source_surface: "search",
                 target_type: "answer",
                 rating: "not_helpful",
                 reason: submission.reason as (typeof FEEDBACK_ANSWER_REASONS)[number] | null,
                 comment: submission.comment,
                 corrected_answer: submission.correctedAnswer,
-                message_id: id === traceId ? messageId : undefined,
-                content_snapshot: id === traceId && sourceSurface === "search" ? contentSnapshot : undefined,
+                content_snapshot: id === traceId ? contentSnapshot : undefined,
               });
             } catch (error) {
               throw new Error(error instanceof ApiError ? error.message : t("feedback.controls.saveError"), {

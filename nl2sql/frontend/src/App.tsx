@@ -53,7 +53,6 @@ const Nl2SqlWorkbench = lazy(() =>
     default: module.Nl2SqlWorkbench,
   }))
 );
-const SqlChatPage = lazy(() => import("@/features/nl2sql/SqlChatPage").then((module) => ({ default: module.SqlChatPage })));
 // チャットは 3 製品で同じ画面（Agent のチャット。D-7348・#7352）。
 const EmbeddedChatPage = lazy(() =>
   import("@production-ready/system-settings/agent-chat").then((module) => ({ default: module.EmbeddedChatPage }))
@@ -184,11 +183,6 @@ const GuardrailSettingsClient = lazy(() =>
 const TraceRecordingSettingsClient = lazy(() =>
   import("@/components/settings/TraceRecordingSettingsClient").then((module) => ({default: module.TraceRecordingSettingsClient})),
 );
-const ChatAttachmentSettingsClient = lazy(() =>
-  import("@/components/settings/ChatAttachmentSettingsClient").then((module) => ({
-    default: module.ChatAttachmentSettingsClient,
-  }))
-);
 const AnswerNoticeSettingsClient = lazy(() =>
   import("@/components/settings/AnswerNoticeSettingsClient").then((module) => ({
     default: module.AnswerNoticeSettingsClient,
@@ -240,8 +234,7 @@ const SecurityDeepSecPage = lazy(() =>
  * module 直下で JSX を一度だけ生成し、同一 instance を維持する(再マウント=state破棄を防ぐ)。
  */
 const KEEP_ALIVE_PAGES = [
-  { path: APP_ROUTES.previousChat, element: <SqlChatPage /> },
-  // DB 管理チャット（#2319）も会話の履歴を持つので、チャットと同じく常時マウントする。
+  // DB 管理チャット（#2319）は会話の履歴を持つので、常時マウントする。
   { path: APP_ROUTES.dbAdminChat, element: <DbAdminChatPage /> },
   { path: APP_ROUTES.query, element: <Nl2SqlWorkbench /> },
   { path: APP_ROUTES.sqlToQuestion, element: <SqlToQuestionPage /> },
@@ -375,7 +368,6 @@ function AuthorizedApplication() {
             <Route path={APP_ROUTES.questionTemplates} element={<QuestionTemplatesPage api={questionTemplatesApi} />} />
             <Route path={APP_ROUTES.settingsAuditLogs} element={<AuditLogPage api={auditLogApi} />} />
             <Route path={APP_ROUTES.settingsTraceRecording} element={<SettingsTraceRecordingRoute />} />
-            <Route path={APP_ROUTES.settingsChatAttachments} element={<SettingsChatAttachmentsRoute />} />
             <Route path={APP_ROUTES.securityUsers} element={<SecurityUsersPage />} />
             <Route path={APP_ROUTES.securityRoles} element={<SecurityRolesPage />} />
             <Route path={APP_ROUTES.securityApiKeys} element={<SecurityApiKeysPage />} />
@@ -559,15 +551,6 @@ function SettingsTraceRecordingRoute() {
     <>
       <PageHeader wide title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
-    </>
-  );
-}
-
-function SettingsChatAttachmentsRoute() {
-  return (
-    <>
-      <PageHeader wide title={t("nav.settingsChatAttachments")} subtitle={t("settings.chatAttachments.subtitle")} />
-      <ChatAttachmentSettingsClient />
     </>
   );
 }

@@ -232,7 +232,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 ### `SideSheet`（新規）— ★ 画面の中の補助的な一覧を、狭い画面で本文の上に重ねる（#664）
 
-画面の中の補助的なパネル（RAG のチャットの会話の履歴など、多くの利用者は使わないが、切り替えに要る一覧）は、**既定で閉じ、開閉ボタンで開く**（ChatGPT・Claude・Gemini・Microsoft Copilot の会話の履歴と同じ型）。広い画面（製品が決める。RAG のチャットは lg 以上）では製品が本文の横にインラインで置き（Material 3 の standard side sheet）、狭い画面ではこの `SideSheet` で本文の上に重ねる（modal side sheet）。製品でドロワー・シートを手書きしない。
+画面の中の補助的なパネル（チャットの会話の履歴など、多くの利用者は使わないが、切り替えに要る一覧）は、**既定で閉じ、開閉ボタンで開く**（ChatGPT・Claude・Gemini・Microsoft Copilot の会話の履歴と同じ型）。広い画面（製品が決める。チャットは lg 以上）では製品が本文の横にインラインで置き（Material 3 の standard side sheet）、狭い画面ではこの `SideSheet` で本文の上に重ねる（modal side sheet）。製品でドロワー・シートを手書きしない。
 
 | 決めたこと | 理由 |
 |---|---|

@@ -4,7 +4,6 @@
   検索の読み出し（``POST …/search``）は残さず、KB の範囲（プロファイルの無い Wiki）に配信は無い。
 - 記録: 質問・プロファイル・KB の範囲・該当件数・所要時間・状態・上位 10 件の原文・処理の経過
   （trace と利用量。#6247）。配信は最初に実行の id を送る。
-- Wiki で選んだ原文からのチャットの実行は、元の Wiki 検索の run id を持つ。
 """
 
 from __future__ import annotations
@@ -195,7 +194,7 @@ def test_failed_stream_is_a_failure_in_the_audit_log(
     assert target.failed
 
 
-def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: MonkeyPatch) -> None:
+def test_detail_api_returns_the_wiki_scope(monkeypatch: MonkeyPatch) -> None:
     auth = enable_production_auth(monkeypatch)
     auth.user_with_permissions("viewer", ["menu.history"])
     viewer = login(client, "viewer")
@@ -205,7 +204,7 @@ def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: Monke
             [
                 {
                     **_row("run-wiki", surface="wiki"),
-                    "question_full": "合成の質問",
+                    "question": "合成の質問",
                     "error_type": None,
                     "stages_json": {
                         "conditions": {
@@ -230,35 +229,4 @@ def test_detail_api_returns_the_wiki_scope_and_the_source_run(monkeypatch: Monke
         "files": 0,
         "filters": {},
     }
-    assert data["search_conditions"] is None and data["wiki_run_id"] is None
-
-    _capture(
-        monkeypatch,
-        [
-            [
-                {
-                    **_row("run-chat", surface="chat"),
-                    "question_full": "合成の質問",
-                    "error_type": None,
-                    "stages_json": {"wiki_run_id": "run-wiki"},
-                    "citations_json": None,
-                }
-            ],
-            [],
-        ],
-    )
-    detail = client.get("/api/history/runs/run-chat", headers=viewer)
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["data"]["wiki_run_id"] == "run-wiki"
-    assert detail.json()["data"]["wiki_search"] is None
-
-
-def test_history_list_accepts_the_wiki_surface(monkeypatch: MonkeyPatch) -> None:
-    auth = enable_production_auth(monkeypatch)
-    auth.user_with_permissions("viewer", ["menu.history"])
-    viewer = login(client, "viewer")
-    pool = _capture(monkeypatch, [[_row("run-wiki", surface="wiki")], [{"count_value": 1}]])
-    response = client.get("/api/history/runs", params={"surface": "wiki"}, headers=viewer)
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["items"][0]["surface"] == "wiki"
-    assert all(call.parameters["run_surface"] == "wiki" for call in pool.connection.calls)
+    assert data["search_conditions"] is None

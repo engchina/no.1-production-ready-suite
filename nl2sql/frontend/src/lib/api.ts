@@ -113,8 +113,6 @@ import type {
 import type {
   AnswerNoticeSettingsData,
   AnswerNoticeSettingsUpdate,
-  ChatAttachmentSettingsData,
-  ChatAttachmentSettingsUpdate,
 } from "@production-ready/system-settings";
 
 // アップロード保存先 API の型は platform の共有パッケージが正本（#97）。
@@ -1030,7 +1028,6 @@ export const api = {
     }),
 
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
-  // 運用設定: チャットの添付（設定は製品ごと。#2517）
   getGuardrailSettings: (options: ApiRequestOptions = {}) =>
     settingsRequest<GuardrailSettingsData>("/api/settings/guardrail", { signal: options.signal }),
   updateGuardrailSettings: (body: GuardrailSettingsUpdate) =>
@@ -1043,14 +1040,6 @@ export const api = {
     settingsRequest<TraceRecordingSettingsData>("/api/settings/trace-recording", { signal: options.signal }),
   updateTraceRecordingSettings: (body: { enabled: boolean }) =>
     settingsRequest<TraceRecordingSettingsData>("/api/settings/trace-recording", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  getChatAttachmentSettings: (options: ApiRequestOptions = {}) =>
-    settingsRequest<ChatAttachmentSettingsData>("/api/settings/chat-attachments", { signal: options.signal }),
-  updateChatAttachmentSettings: (body: ChatAttachmentSettingsUpdate) =>
-    settingsRequest<ChatAttachmentSettingsData>("/api/settings/chat-attachments", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

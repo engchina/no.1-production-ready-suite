@@ -1,23 +1,8 @@
-// 回答前の確認（#1439 / #1442）を使えるか・次にどうするかの判定。SQL 生成の画面（ボタンで開く）とチャット（送信の
-// ときに自動）が同じ関数で決める（#1715。画面ごとの差は入口だけ）。入力が SQL の文かどうかでは分けない
-// （判断は SQL を 1 つに決める最低限の情報があるかだけ。#1727）。
+// 回答前の確認（#1439 / #1442）の、検査の後の次の扱いの判定。入力が SQL の文かどうかでは分けない（判断は SQL を
+// 1 つに決める最低限の情報があるかだけ。#1727）。
 //
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import type { QuerySession } from "./ontology/types";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** 要件の検査を使えない設定（OCI Enterprise AI が無い）。このときは確認せずに SQL を作る。 */
-export function isRequirementCheckUnavailable(error: unknown): boolean {
-  return (
-    isRecord(error) &&
-    error.status === 503 &&
-    typeof error.message === "string" &&
-    error.message.includes("REQUIREMENT_AI_NOT_CONFIGURED")
-  );
-}
 
 /**
  * session の次の扱い。

@@ -49,7 +49,6 @@ from rag_engine.resources.context_expansion_trace import context_read_receipt
 from rag_engine.resources.deadline import Deadline, check_deadline, current_deadline
 from rag_engine.resources.runtime import saved_prompt_overrides
 from rag_engine.resources.tracing import CallObservation, observe_call
-from rag_engine.retrieval.attachment_evidence import ATTACHMENT_EVIDENCE_KEY
 from rag_engine.retrieval.evidence_selection import ARTICLE_UNIT_KEY
 from rag_engine.retrieval.expansion_merge import EXPANSION_EVIDENCE_REASON
 from rag_engine.retrieval.search_stages import (
@@ -95,7 +94,6 @@ from app.rag.candidate_cap import (
     cap_candidates_per_document,
     summarize_candidate_caps,
 )
-from app.rag.chat_attachments import is_attachment_chunk
 from app.rag.chunking_small_to_big import engine_search_text
 from app.rag.context_page_scope import CONTEXT_PAGE_SCOPE, contained, positive
 from app.rag.cross_references import (
@@ -503,12 +501,10 @@ def build_engine_settings(
 ) -> Any:
     """backend Settings から rag_engine の Settings を作る(env や .env は読まない)。
 
-    ``answer_model_id`` を渡すと、回答のモデル(とその接続)をそのモデルにする。チャットの
-    モデル比較で、列ごとのモデルで答えるために使う(#593)。省略時は既定のモデル。回答の実行の
-    LLM の呼び出しはすべてこのモデルで行い、根拠の画像はこのモデルが読めるときだけ添付する
-    (#3444)。既定の Vision モデル(``OCI_ENTERPRISE_AI_VLM_*``)は取り込みの処理(図の説明など)
-    だけが使う。
-
+    ``answer_model_id`` を渡すと、回答のモデル(とその接続)をそのモデルにする(#593)。省略時は
+    既定のモデル。回答の実行の LLM の呼び出しはすべてこのモデルで行い、根拠の画像はこの
+    モデルが読めるときだけ添付する(#3444)。既定の Vision モデル(``OCI_ENTERPRISE_AI_VLM_*``)
+    は取り込みの処理(図の説明など)だけが使う。
     """
     from rag_engine.config import get_settings as engine_get_settings
 
@@ -745,7 +741,6 @@ class AnswerEngine:
         answer_model_id: str | None = None,
         scope: AnswerScope | None = None,
         entity_store: EntityExpansionStore | None = None,
-        attachment_chunks: Sequence[RetrievedChunk] = (),
         selected_chunks: Sequence[RetrievedChunk] = (),
         degraded: DegradedSteps | None = None,
         materialize_images: bool = True,
@@ -760,9 +755,6 @@ class AnswerEngine:
             settings = settings.model_copy(update={"rag_support_guide": {}})
         self._settings = settings
         self._oracle = oracle
-        # チャットの会話の添付から選んだ根拠の候補（#2517。`app.rag.chat_attachments`）。検索の
-        # 結果の先頭に足し、rerank・文脈・引用は検索の chunk と同じに扱う。
-        self._attachment_chunks = list(attachment_chunks)
         # 必ず根拠に渡す chunk（資料の再検索で選んだ資料に絞った検索の根拠。#6051）。検索の結果に
         # 関わらず根拠に足す。
         self._selected_chunks = [_without_answer_marks(chunk) for chunk in selected_chunks]
@@ -770,7 +762,7 @@ class AnswerEngine:
         self._entity_store = entity_store
         self._genai = genai
         self._runtime_knowledge_payload = runtime_knowledge_payload
-        # 回答のモデル(チャットのモデル比較の列のモデル。#593)。None は既定のモデル。
+        # 回答のモデル(#593)。None は既定のモデル。
         self._answer_model_id = answer_model_id or None
         # 回答のモデルが画像を読めるなら、根拠の chunk の画像を切り出して回答の入力に添付する
         # (#3444)。
@@ -1597,7 +1589,7 @@ class AnswerEngine:
             await self._materialize_images([*anchors, *siblings], state)
             anchors = [state.chunks[chunk.chunk_id] for chunk in anchors]
             siblings = [state.chunks.get(chunk.chunk_id, chunk) for chunk in siblings]
-        _require_projected_vision_chunks([*anchors, *siblings, *self._attachment_chunks])
+        _require_projected_vision_chunks([*anchors, *siblings])
         children = []
         for chunk in anchors:
             child = _stored_child(
@@ -1617,19 +1609,6 @@ class AnswerEngine:
                     retrieval_channels=state.retrieval_channels.get(sibling.chunk_id),
                 ),
             )
-        if self._attachment_chunks:
-            # 会話の添付の根拠の候補（#2517）を先頭に足す（何度検索しても同じ chunk を 1 回だけ）。
-            base_score = max(fused.values(), default=1.0)
-            attached = []
-            for chunk in self._attachment_chunks:
-                state.chunks.setdefault(chunk.chunk_id, chunk)
-                if chunk.chunk_id in all_children:
-                    continue
-                stored = _stored_child(chunk, rrf_score=base_score * max(chunk.score, 0.1))
-                stored.metadata["retrieval_admission_stage"] = "attachment"
-                all_children[stored.chunk_uid] = stored
-                attached.append(stored)
-            children = [*attached, *children]
         children = [_with_context_scope(child, context_scope) for child in children]
         all_children = {
             uid: _with_context_scope(child, context_scope) for uid, child in all_children.items()
@@ -1669,21 +1648,16 @@ class AnswerEngine:
         page_ranges: Sequence[Mapping[str, Any]] = (),
         **_: object,
     ) -> list[Any]:
-        """⑦ 切った起点からの検索拡張(Chat の経路だけ。#5389)。
+        """⑦ 切った起点からの検索拡張(拡張ありの経路だけ。#5389)。
 
         rag_engine が検索ごとに rerank・下限・文書ごとの上限・``top_k`` の切りの後に、切った起点の
-        ID(``anchors``。rerank の後の順)と、その検索の条件で呼ぶ。会話の添付は起点にしない。集めた
+        ID(``anchors``。rerank の後の順)と、その検索の条件で呼ぶ。集めた
         chunk は rerank にかけず、最後の根拠の並びへ合わせる(#5162)。頁に絞った検索は ``_search`` と
         同じく参照・目次・実体を辿らない。
         """
         from rag_engine.retrieval.weighted_rrf import unique_queries
 
-        attached = {chunk.chunk_id for chunk in self._attachment_chunks}
-        seeds = [
-            state.chunks[chunk_id]
-            for chunk_id in anchors
-            if chunk_id in state.chunks and chunk_id not in attached
-        ]
+        seeds = [state.chunks[chunk_id] for chunk_id in anchors if chunk_id in state.chunks]
         queries = unique_queries(retrieval_queries)
         if not queries or state.filters is None:
             return []
@@ -3872,12 +3846,7 @@ class AnswerEngine:
         for chunk in anchors:
             chunk_set_id = str(chunk.metadata.get("chunk_set_id") or "")
             key = (chunk.document_id, chunk_set_id)
-            if (
-                not chunk_set_id
-                or is_derived_chunk(chunk)
-                or is_attachment_chunk(chunk.metadata)
-                or key in candidates
-            ):
+            if not chunk_set_id or is_derived_chunk(chunk) or key in candidates:
                 continue
             candidates.append(key)
             if len(candidates) >= settings.rag_outline_selection_max_documents:
@@ -5065,11 +5034,6 @@ def _stored_child(
                 "question_relevance_score": float(score),
                 "question_score_explicit": True,
             }
-    if is_attachment_chunk(chunk.metadata):
-        # 会話の添付から選んだ箇所(#2517)。rag_engine は関連度の下限で外さず、文書ごとの
-        # 上限で数えない(#3100)。backend の印(`chat_attachment_id`)は engine の metadata に
-        # 入らないので、engine の印に写す(#3126)。
-        metadata[ATTACHMENT_EVIDENCE_KEY] = True
     chunk_set_id = str(chunk.metadata.get("chunk_set_id") or "")
     artifact_id = chunk_set_id or str(chunk.metadata.get("recipe_id") or "")
     parent_uid = ":".join(

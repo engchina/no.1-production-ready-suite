@@ -51,22 +51,20 @@ export function AnswerDetailsPanel({ diagnostics, recordedModels = [] }: { diagn
  */
 export function AnswerNotices({
   diagnostics,
-  savedMessage = null,
   extra = [],
 }: {
   diagnostics: unknown;
-  savedMessage?: unknown;
   extra?: ReadonlyArray<CombinedBannerItem | null | false | undefined>;
 }) {
-  return <CombinedBanner testId="answer-notices" items={[...answerNoticeItems(diagnostics, savedMessage), ...extra]} />;
+  return <CombinedBanner testId="answer-notices" items={[...answerNoticeItems(diagnostics), ...extra]} />;
 }
 
 /**
  * 資料で答えた本文に、再試行の後も引用の印が無かった回答の案内（#5391）。取得した資料を引用とは見せず、根拠の一覧で
- * 確かめてもらう。チャット・RAG 検索・実行履歴の回答の下に出す。該当しなければ null。
+ * 確かめてもらう。RAG 検索・実行の詳細の回答の下に出す。該当しなければ null。
  */
-export function citationMissingNoticeItem(diagnostics: unknown, savedMessage: unknown = null): CombinedBannerItem | null {
-  if (!answerCitationMissing(diagnostics, savedMessage)) return null;
+export function citationMissingNoticeItem(diagnostics: unknown): CombinedBannerItem | null {
+  if (!answerCitationMissing(diagnostics)) return null;
   return {
     id: "citation-missing",
     severity: "warning",
@@ -77,10 +75,10 @@ export function citationMissingNoticeItem(diagnostics: unknown, savedMessage: un
 }
 
 /** 回答の診断から、回答を読むときに要る案内の項目を作る。 */
-export function answerNoticeItems(diagnostics: unknown, savedMessage: unknown = null): CombinedBannerItem[] {
+export function answerNoticeItems(diagnostics: unknown): CombinedBannerItem[] {
   const data = parseAnswerDiagnostics(diagnostics);
-  // 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答（保存した回答は会話のメッセージから読む。#5107）。
-  const fromFaq = answerFromApprovedFaq(diagnostics, savedMessage);
+  // 利用者が選んだ登録済みQ&Aの回答をそのまま返した回答（#5107）。
+  const fromFaq = answerFromApprovedFaq(diagnostics);
   const items: CombinedBannerItem[] = [];
   if (fromFaq) {
     // 検索と回答の生成をしていないこと（引用が無い理由）を、見出しと文で示す。
@@ -92,7 +90,7 @@ export function answerNoticeItems(diagnostics: unknown, savedMessage: unknown = 
       children: <p className="break-words">{t("search.answerDetails.faqDirect.body")}</p>,
     });
   }
-  const citationMissing = citationMissingNoticeItem(diagnostics, savedMessage);
+  const citationMissing = citationMissingNoticeItem(diagnostics);
   if (citationMissing) items.push(citationMissing);
   if (data?.guideLoadFailed) {
     // 公開の業務ガイドを読めず、使わずに答えた（ガイドが無かったときと区別する。#1278 / #1287）。

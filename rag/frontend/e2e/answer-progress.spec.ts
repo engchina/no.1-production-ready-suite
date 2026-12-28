@@ -37,7 +37,7 @@ interface TimedChunk {
   text: string;
 }
 
-type StreamScenarios = Record<"search" | "chat", TimedChunk[][]>;
+type StreamScenarios = Record<"search", TimedChunk[][]>;
 
 function sse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -317,11 +317,7 @@ async function mockStreams(page: Page, scenarios: StreamScenarios): Promise<void
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const key = url.includes("/api/search/stream")
-        ? "search"
-        : url.includes("/messages/stream")
-          ? "chat"
-          : null;
+      const key = url.includes("/api/search/stream") ? "search" : null;
       if (!key) return originalFetch(input, init);
       w.__sseRequests.push({ key, body: init?.body ? JSON.parse(String(init.body)) : null });
       const index = w.__sseRequests.filter((request) => request.key === key).length - 1;
@@ -359,7 +355,7 @@ async function mockStreams(page: Page, scenarios: StreamScenarios): Promise<void
   }, scenarios);
 }
 
-async function streamRequests(page: Page, key: "search" | "chat") {
+async function streamRequests(page: Page, key: "search") {
   return page.evaluate(
     (requestKey) =>
       (
@@ -381,7 +377,7 @@ async function mockSearchPage(page: Page, scenarios: TimedChunk[][]) {
       },
     })
   );
-  await mockStreams(page, { search: scenarios, chat: [[]] });
+  await mockStreams(page, { search: scenarios });
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
 }
@@ -397,12 +393,14 @@ for (const viewport of [
     await enableSearchAnswer(page);
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("自分の銀行の得点はなんですか");
     await page.getByRole("button", { name: "検索", exact: true }).click();
+    // 経過時間は処理全体の通算で、段階が変わっても減らない（#1176）。
+    await startProgressTimerSampler(page, "search-run-progress");
 
     const progress = page.getByTestId("search-run-progress");
     await expect.poll(() => progressCardLayout(progress)).toEqual({card:true,separateFromAnswer:true,explorerTopRight:true,detailsAfterSteps:true,bordered:true,padded:true,rounded:true});
     const current = page.getByTestId("search-run-progress-current");
     const timer = page.getByTestId("search-run-progress-timer");
-    // 処理の経過（#2096。チャットと同じ ChatProgress）: 回答の中の工程（LLM）の間も今の工程と経過時間を出す。
+    // 処理の経過（#2096）: 回答の中の工程（LLM）の間も今の工程と経過時間を出す。
     await expect(current).toContainText("質問から対象と条件を読み取る");
     await expect(timer).toContainText("経過時間");
     const firstElapsed = await timer.textContent();
@@ -442,6 +440,7 @@ for (const viewport of [
     const summary = page.getByTestId("search-run-progress-summary");
     // 包む段（質問の条件を整理して回答を作る）も span の行になる（実行の全体の span は行にしない。#3226）。
     await expect(summary).toHaveText(/^処理の経過（4 ステップ・3\.6 秒）$/, { timeout: 4_000 });
+    await expectProgressTimerMonotonic(page, 2);
     await expect(page.getByTestId("search-run-progress")).toHaveAttribute("data-chat-progress-state", "done");
     await expect(page.getByText("銀行の得点は 82 点です。").first()).toBeVisible();
     // 完了したら一覧を閉じ（チャットと同じ。#2118）、押すと開く。
@@ -619,48 +618,6 @@ for (const viewport of [
 
 // --- チャット ---
 
-const userMessage = {
-  message_id: "u1",
-  conversation_id: "conv-1",
-  role: "USER",
-  content: "自分の銀行の得点はなんですか",
-  model: null,
-  citations: [],
-  guardrail_warnings: [],
-  trace_id: null,
-  status: "COMPLETE",
-  reply_to_message_id: null,
-  created_at: "2026-01-01T00:00:00Z",
-};
-
-const errorReply = {
-  message_id: "a1",
-  conversation_id: "conv-1",
-  role: "ASSISTANT",
-  content: TIMEOUT_MESSAGE,
-  model: "m1",
-  citations: [],
-  guardrail_warnings: [],
-  trace_id: "t1",
-  status: "ERROR",
-  reply_to_message_id: "u1",
-  created_at: "2026-01-01T00:00:01Z",
-};
-
-const retryUserMessage = { ...userMessage, message_id: "u2", created_at: "2026-01-01T00:01:00Z" };
-const okReply = {
-  ...errorReply,
-  message_id: "a2",
-  content: "銀行の得点は 82 点です。",
-  citations: [citation],
-  trace_id: "t2",
-  status: "COMPLETE",
-  reply_to_message_id: "u2",
-  created_at: "2026-01-01T00:01:05Z",
-};
-
-
-/** ライト・ダークの両方の画面を残す（処理の段階の色は共有のトークン。#1146）。 */
 async function screenshotBothThemes(page: Page, path: (theme: string) => string) {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
@@ -673,428 +630,7 @@ async function screenshotBothThemes(page: Page, path: (theme: string) => string)
   }
 }
 
-/**
- * 回答（`messageId`）の処理の経過（span のイベント。#3226）を、配信の chunk を送ったときに表へ書いたものとして
- * 記録する（回答の trace の API が返す）。時刻は配信した時刻に置き換える（mockStreams）。
- */
-function chatProgressStream(messageId: string) {
-  const recorder = spanProgressRecorder(messageId, () => "__NOW__", spanStartMark);
-  const send = traceSse;
-  return {
-    start: (key: string, spec: SpanSpec) => send(recorder.start(key, spec)),
-    finish: (...args: Parameters<typeof recorder.finish>) => send(recorder.finish(...args)),
-    terminal: (status: "done" | "failed" | "cancelled") => send(recorder.terminal(status)),
-  };
-}
-
-const timedOutProgress = chatProgressStream("a1");
-const okProgress = chatProgressStream("a2");
-
-const timedOutChatStream: TimedChunk[] = [
-  {
-    afterMs: 0,
-    text: [
-      sse("start", {
-        conversation_id: "conv-1",
-        user_message: userMessage,
-        columns: [{ model_id: "m1", label: "MODEL 1", message_id: "a1" }],
-      }),
-      timedOutProgress.start("root", ragSpan.root()),
-      timedOutProgress.start("rewrite", ragSpan.stage("history_rewrite")),
-    ].join(""),
-  },
-  {
-    afterMs: 1500,
-    text: [
-      // 終わった段の詳細は、終わったときのイベントで届く（後の段の実行中から開ける。#2373）。
-      timedOutProgress.finish("rewrite", "done", { details: { fields: [{ label: "答える要求", value: "1 件" }] } }),
-      timedOutProgress.start("answer", ragSpan.stage("answer")),
-      timedOutProgress.start("search", ragSpan.step("文書検索")),
-    ].join(""),
-  },
-  {
-    afterMs: 1500,
-    text: [
-      timedOutProgress.finish("search", "failed"),
-      timedOutProgress.finish("answer", "failed"),
-      timedOutProgress.finish("root", "failed"),
-      timedOutProgress.terminal("failed"),
-      sse("error", {
-        model_id: "m1",
-        message: TIMEOUT_MESSAGE,
-        error_type: "AnswerTimeoutError",
-        stage: "answer_step:文書検索",
-      }),
-    ].join(""),
-  },
-  {
-    // 失敗した段を確かめる間をとってから、会話を取り直す。
-    afterMs: 1500,
-    text: sse("all_done", { conversation_id: "conv-1" }),
-  },
-];
-
-const okChatStream: TimedChunk[] = [
-  {
-    afterMs: 0,
-    text: [
-      sse("start", {
-        conversation_id: "conv-1",
-        user_message: retryUserMessage,
-        columns: [{ model_id: "m1", label: "MODEL 1", message_id: "a2" }],
-      }),
-      okProgress.start("root", ragSpan.root()),
-      okProgress.start("rewrite", ragSpan.stage("history_rewrite")),
-    ].join(""),
-  },
-  {
-    afterMs: 500,
-    text: [
-      okProgress.finish("rewrite"),
-      okProgress.start("answer", ragSpan.stage("answer")),
-      okProgress.start("search", ragSpan.step("文書検索")),
-      // LLM の回数・結果の説明は値で届き、画面が i18n で補足にする。
-      okProgress.finish("search", "done", { params: { llm_calls: 1, note: "根拠 1 件" } }),
-      okProgress.finish("answer"),
-      okProgress.start("guardrail", ragSpan.stage("answer_guardrail")),
-      okProgress.finish("guardrail"),
-      okProgress.finish("root"),
-      okProgress.terminal("done"),
-      sse("metadata", {
-        model_id: "m1",
-        message_id: "a2",
-        trace_id: "t2",
-        elapsed_ms: 500,
-        guardrail_warnings: [],
-      }),
-      sse("delta", { model_id: "m1", text: okReply.content }),
-      sse("citations", { model_id: "m1", citations: [citation] }),
-      sse("done", { model_id: "m1", message_id: "a2" }),
-      sse("all_done", { conversation_id: "conv-1" }),
-    ].join(""),
-  },
-];
-
-async function mockChatPage(page: Page, chat: TimedChunk[][] = [timedOutChatStream, okChatStream]) {
-  await mockDatabaseReady(page);
-  await mockLocalAuth(page);
-  await page.route("**/api/feedback/current?**", route => route.fulfill({json:{data:[],error_messages:[],warning_messages:[]}}));
-  await page.route("**/api/search-answer-profiles**", (route) =>
-    route.fulfill({
-      json: {
-        data: { items: [searchAnswerProfile], total: 1, limit: 50, offset: 0, has_next: false },
-        error_messages: [],
-        warning_messages: [],
-      },
-    })
-  );
-  await page.route("**/api/chat/models", (route) =>
-    route.fulfill({ json: { data: [], error_messages: [], warning_messages: [] } })
-  );
-  let created = false;
-  await page.route("**/api/chat/conversations**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    const sent = (await streamRequests(page, "chat").catch(() => [])).length;
-    const messages =
-      sent >= 2
-        ? [userMessage, errorReply, retryUserMessage, okReply]
-        : sent === 1
-          ? [userMessage, errorReply]
-          : [];
-    const detail = {
-      id: "conv-1",
-      search_answer_profile_id: "bv-1",
-      title: sent ? userMessage.content : null,
-      status: "ACTIVE",
-      message_count: messages.length,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:02Z",
-      messages,
-    };
-    if (path === "/api/chat/conversations" && request.method() === "POST") {
-      created = true;
-      await route.fulfill({ json: { data: detail, error_messages: [], warning_messages: [] } });
-      return;
-    }
-    if (path === "/api/chat/conversations") {
-      const items = created ? [{ ...detail, messages: undefined }] : [];
-      await route.fulfill({
-        json: {
-          data: { items, total: items.length, limit: 50, offset: 0, has_next: false },
-          error_messages: [],
-          warning_messages: [],
-        },
-      });
-      return;
-    }
-    await route.fulfill({ json: { data: detail, error_messages: [], warning_messages: [] } });
-  });
-  await mockStreams(page, { search: [[]], chat });
-}
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900 },
-  { name: "mobile", width: 375, height: 812 },
-]) {
-  test(`チャットは回答生成の工程と経過時間を出し、時間切れを再送できる (${viewport.name})`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await mockChatPage(page);
-
-    await page.goto("/previous-chat");
-    await selectSearchAnswerProfile(page, "経理ビュー");
-    await page.getByRole("button", { name: "新しい会話" }).click();
-    await page.getByRole("textbox").fill(userMessage.content);
-    // #1176: 段階が進む間、右上の経過時間（送信からの通算）が減らないことを記録する。
-    await startProgressTimerSampler(page, "chat-answer-progress");
-    await page.getByRole("button", { name: "送信" }).click();
-
-    // 処理の段階（3 製品共通の ChatProgress。#1146）。今の段階を 1 行で出し、段階が進むと入れ替わる。
-    const progress = page.getByTestId("chat-answer-progress");
-    const current = page.getByTestId("chat-answer-progress-current");
-    const timer = page.getByTestId("chat-answer-progress-timer");
-    await expect(current).toContainText("質問を補い、検索が要るかを分ける");
-    await expect(progress).toHaveAttribute("data-run-progress-card", "");
-    await expect(page.locator("[data-chat-answer-card] [data-run-progress-card]")).toHaveCount(0);
-    await expect(timer).toContainText("経過時間");
-    const firstElapsed = await timer.textContent();
-    await expect(current).toContainText("検索文から根拠の候補を集める", { timeout: 4_000 });
-    await expect(page.getByTestId("chat-answer-progress-running")).toContainText("処理中（1 ステップ完了）");
-    // 終わった段の詳細は、後の段の実行中から開ける（回答の完了・失敗を待たない。#2373）。
-    const rewriteId = spanStepId("rewrite");
-    const liveToggle = page.getByTestId(`chat-answer-progress-step-${rewriteId}-toggle`);
-    await liveToggle.click();
-    await expect(liveToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId(`chat-answer-progress-step-${rewriteId}-details`)).toContainText("答える要求");
-    await expect(current).toContainText("検索文から根拠の候補を集める");
-    await expect.poll(() => timer.textContent(), { timeout: 4_000 }).not.toBe(firstElapsed);
-    await progress.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/answer-progress-chat-${viewport.name}.png`,
-      fullPage: false,
-    });
-
-    // 時間切れの文言（工程と再試行の案内）は ERROR の回答として残り、同じ質問を送り直せる。
-    const error = page.getByRole("alert").filter({ hasText: "時間切れになった工程: 文書検索" });
-    await expect(error).toBeVisible({ timeout: 5_000 });
-    // 質問の整理・検索文から根拠の候補を集めるの段階を通る間、経過時間は減らない（段階ごとに 0 に戻さない。#1176）。
-    await expectProgressTimerMonotonic(page, 2);
-    // 止まった段階を開いて出す（原因は段階ではなく Banner に出す）。
-    await expect(progress).toHaveAttribute("data-chat-progress-state", "failed");
-    await expect(page.getByTestId(`chat-answer-progress-step-${spanStepId("search")}`)).toHaveAttribute(
-      "data-status",
-      "failed"
-    );
-    await progress.scrollIntoViewIfNeeded();
-    await screenshotBothThemes(page, (theme) => `test-results/answer-progress-chat-failed-${viewport.name}-${theme}.png`);
-    // 会話を取り直すと保存した失敗の回答に置き換わり、処理の経過は表の span（回答の trace の API）から同じ失敗で
-    // 出し直す（#3226）。
-    await expect(page.getByTestId("chat-live-turn")).toHaveCount(0, { timeout: 5_000 });
-    await expect(progress).toHaveAttribute("data-chat-progress-state", "failed");
-    await expect(error).toBeVisible();
-    await error.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: `test-results/answer-progress-chat-timeout-${viewport.name}.png`,
-      fullPage: false,
-    });
-    await expectNoPageOverflow(page);
-
-    await error.getByRole("button", { name: "もう一度送信" }).click();
-    await expect(page.getByText(okReply.content).first()).toBeVisible({ timeout: 5_000 });
-    // 完了した回答の上（作成中の「N ステップ完了」の場所のまま）に「処理の経過」を閉じて残す（#1146 / #2115 / #2118）。
-    // 失敗した前の回答（a1）も、表の span から処理の経過（失敗）を出したまま残る（#3226）。
-    const okAnswer = page.locator("#message-a2");
-    const summary = okAnswer.getByTestId("chat-answer-progress-summary");
-    await expect(summary).toContainText("処理の経過（4 ステップ・");
-    await expect(page.locator("#message-a1").getByTestId("chat-answer-progress")).toHaveAttribute(
-      "data-chat-progress-state",
-      "failed"
-    );
-    await summary.click();
-    await expect(okAnswer.getByTestId(`chat-answer-progress-step-${spanStepId("search")}`)).not.toContainText(
-      "根拠 1 件 · LLM 1 回"
-    );
-    const answerBox = await page.getByText(okReply.content).first().boundingBox();
-    const summaryBox = await summary.boundingBox();
-    expect(answerBox && summaryBox && summaryBox.y < answerBox.y).toBeTruthy();
-    await summary.scrollIntoViewIfNeeded();
-    await screenshotBothThemes(page, (theme) => `test-results/answer-progress-chat-done-${viewport.name}-${theme}.png`);
-    await okAnswer.screenshot({path:`test-results/progress-answer-pair-${viewport.name}-dark.png`, animations:"disabled"});
-    await expectNoPageOverflow(page);
-    const requests = await streamRequests(page, "chat");
-    expect(requests).toHaveLength(2);
-    expect(requests[1].body).toMatchObject({ content: userMessage.content });
-    // 再送に成功したら、最新のターンではなくなった失敗には再送の操作を出さない。
-    await expect(page.getByRole("button", { name: "もう一度送信" })).toHaveCount(0);
-  });
-}
-
-// --- 処理の経過の実行中の段のアイコン（#3436） ---
-
-const nestedProgress = chatProgressStream("a3");
-
-/**
- * 回答フローの中の検索文から根拠の候補を集めるで、子の段（埋め込み → ベクトル検索 → 子が途切れた間 → 全文検索）が順に進むチャットの SSE。
- * 子の段を持つ親の工程（質問の条件を整理して回答を作る・根拠を検索して回答を作る・検索文から根拠の候補を集める）は回さず、実行中の
- * 末端の段だけが回ることを確かめる。最後の chunk は送らない（確かめる間は作成中のまま）。
- */
-const nestedChatStream: TimedChunk[] = [
-  {
-    afterMs: 0,
-    text: [
-      sse("start", {
-        conversation_id: "conv-1",
-        user_message: userMessage,
-        columns: [{ model_id: "m1", label: "MODEL 1", message_id: "a3" }],
-      }),
-      nestedProgress.start("root", ragSpan.root()),
-      nestedProgress.start("answer", ragSpan.stage("answer")),
-      nestedProgress.start("flow", ragSpan.step("回答生成フロー")),
-      nestedProgress.start("search", ragSpan.step("文書検索", "flow")),
-      nestedProgress.start(
-        "embed",
-        ragSpan.technical("gen_ai.embeddings", "search", {
-          "gen_ai.operation.name": "embeddings",
-          "gen_ai.request.model": "cohere.embed-v4.0",
-        })
-      ),
-    ].join(""),
-  },
-  {
-    afterMs: 2500,
-    text: [nestedProgress.finish("embed"), nestedProgress.start("vector", ragSpan.step("ベクトル検索", "search"))].join(""),
-  },
-  // ベクトル検索が終わり、次の子がまだ始まっていない間（親の工程の中で子が途切れた間）。
-  { afterMs: 4000, text: nestedProgress.finish("vector") },
-  { afterMs: 4000, text: nestedProgress.start("text", ragSpan.step("全文検索", "search")) },
-  { afterMs: 60_000, text: sse("all_done", { conversation_id: "conv-1" }) },
-];
-
-for (const viewport of [
-  { name: "desktop", width: 1280, height: 900 },
-  { name: "mobile", width: 375, height: 812 },
-]) {
-  test(`チャットの処理の経過は子の段を持つ親の工程を回さず、実行中の末端の段だけを回す (${viewport.name})`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await mockChatPage(page, [nestedChatStream]);
-
-    await page.goto("/previous-chat");
-    await selectSearchAnswerProfile(page, "経理ビュー");
-    await page.getByRole("button", { name: "新しい会話" }).click();
-    await page.getByRole("textbox").fill(userMessage.content);
-    await page.getByRole("button", { name: "送信" }).click();
-
-    const progress = page.getByTestId("chat-answer-progress");
-    const current = page.getByTestId("chat-answer-progress-current");
-    const row = (key: string) => page.getByTestId(`chat-answer-progress-step-${spanStepId(key)}`);
-    const parentsAreStill = async (running = true) => {
-      for (const key of ["answer", "flow", "search"]) {
-        await expect(row(key)).toHaveAttribute("data-status", "running");
-        await expect(row(key).locator("svg.animate-spin")).toHaveCount(0);
-        await expect(row(key).locator("svg.lucide-circle-play")).toHaveCount(1);
-      }
-      // 動くスピナーは今の行の 1 つだけ。
-      await expect(progress.locator("svg.animate-spin")).toHaveCount(running ? 1 : 0);
-      if (running) await expect(current.locator("svg.animate-spin")).toHaveCount(1);
-    };
-
-    // 1. 埋め込みが終わり、ベクトル検索が今の段階（検索文から根拠の候補を集めるの子）。
-    await expect(current).toContainText("質問に意味が近い文書の箇所を探す", { timeout: 6_000 });
-    await expect(current).toHaveAttribute("data-step-id", spanStepId("vector"));
-    await expect(row("embed")).toHaveAttribute("data-status", "done");
-    await parentsAreStill();
-    await progress.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `test-results/answer-progress-nested-leaf-${viewport.name}.png`, fullPage: false });
-
-    // 子の間には実在しない処理行を足さない。
-    await expect(row("vector")).toHaveAttribute("data-status", "done", { timeout: 6_000 });
-    await expect(current).toHaveCount(0);
-    await parentsAreStill(false);
-    await page.screenshot({ path: `test-results/answer-progress-nested-gap-${viewport.name}.png`, fullPage: false });
-
-    // 3. 次の子（全文検索）が始まると、それが今の段階になる。
-    await expect(current).toContainText("検索語を含む文書の箇所を探す", { timeout: 6_000 });
-    await expect(current).toHaveAttribute("data-step-id", spanStepId("text"));
-    await parentsAreStill();
-    await expectNoPageOverflow(page);
-  });
-}
-
-
-// --- 回答の列の見出し（回答モデル）は列が終わってから出す（#5753） ---
-
-const compareFirst = chatProgressStream("c1");
-const compareSecond = chatProgressStream("c2");
-
-/**
- * 2 つのモデルで比べるチャットの SSE。両方の列が処理中の間を確かめてから、1 列目だけを終える。2 列目は終えない
- * （確かめる間は作成中のまま）。
- */
-const compareChatStream: TimedChunk[] = [
-  {
-    afterMs: 0,
-    text: [
-      sse("start", {
-        conversation_id: "conv-1",
-        user_message: userMessage,
-        columns: [
-          { model_id: "m1", label: "MODEL 1", message_id: "c1" },
-          { model_id: "m2", label: "MODEL 2", message_id: "c2" },
-        ],
-      }),
-      compareFirst.start("root", ragSpan.root()),
-      compareFirst.start("rewrite", ragSpan.stage("history_rewrite")),
-      compareSecond.start("root", ragSpan.root()),
-      compareSecond.start("rewrite", ragSpan.stage("history_rewrite")),
-    ].join(""),
-  },
-  {
-    afterMs: 3000,
-    text: [
-      compareFirst.finish("rewrite"),
-      compareFirst.finish("root"),
-      compareFirst.terminal("done"),
-      sse("metadata", { model_id: "m1", message_id: "c1", trace_id: "tc1", elapsed_ms: 3000, guardrail_warnings: [] }),
-      sse("delta", { model_id: "m1", text: okReply.content }),
-      sse("citations", { model_id: "m1", citations: [citation] }),
-      sse("done", { model_id: "m1", message_id: "c1" }),
-    ].join(""),
-  },
-  { afterMs: 60_000, text: sse("all_done", { conversation_id: "conv-1" }) },
-];
-
-test("作成中の回答の列には回答モデルの見出しだけの枠を出さず、終わった列にだけ見出しを出す", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockChatPage(page, [compareChatStream]);
-  await page.goto("/previous-chat");
-  await selectSearchAnswerProfile(page, "経理ビュー");
-  await page.getByRole("button", { name: "新しい会話" }).click();
-  await page.getByRole("textbox").fill(userMessage.content);
-  await page.getByRole("button", { name: "送信" }).click();
-
-  const live = page.getByTestId("chat-live-turn");
-  const headings = live.getByTestId("chat-answer-model-heading");
-  const progress = live.getByTestId("chat-answer-progress");
-  // 両方の列が処理中: 処理の経過だけを出し、見出し・本文の無い回答の枠は出さない。
-  await expect(progress).toHaveCount(2);
-  await expect(headings).toHaveCount(0);
-  await expect(live.locator("[data-chat-answer-card]:visible")).toHaveCount(0);
-  await live.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath("chat-compare-streaming.png") });
-
-  // 1 列目が終わる: 終わった列にだけ見出し（回答モデル）を出す。2 列目は処理中のまま見出しを出さない。
-  await expect(live.getByTestId("chat-answer-body")).toBeVisible({ timeout: 6_000 });
-  await expect(headings).toHaveCount(1);
-  await expect(headings).toContainText("MODEL 1");
-  await expect(live.locator("[data-chat-answer-card]:visible")).toHaveCount(1);
-  await expectNoPageOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("chat-compare-one-done.png") });
-});
-
-test("新規配信と保存したtraceでリランクの階層とスキップ理由の表示を保つ", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("リランクの階層とスキップ理由の表示を保つ", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const recorder = spanProgressRecorder("trace-rerank");
   const begin = [
     ...recorder.start("root", ragSpan.root()),
@@ -1186,22 +722,7 @@ test("新規配信と保存したtraceでリランクの階層とスキップ理
   await checkRows("search-run-progress");
   await screenshotBothThemes(page, (theme) => testInfo.outputPath(`rerank-live-${theme}.png`));
 
-  // 同じ保存済みイベントを会話のtrace APIから再読込する。記録は書き換えない。
-  await page.route("**/api/chat/models", route => route.fulfill({ json: { data: [], error_messages: [], warning_messages: [] } }));
-  const base = { conversation_id: "conv-rerank", model: null, citations: [], guardrail_warnings: [], status: "COMPLETE", created_at: new Date().toISOString() };
-  const conversation = { id: "conv-rerank", search_answer_profile_id: "bv-1", title: "合成の質問", status: "ACTIVE", message_count: 2, created_at: base.created_at, updated_at: base.created_at, messages: [
-    { ...base, message_id: "user-rerank", role: "USER", content: "合成の質問", reply_to_message_id: null, trace_id: null },
-    { ...base, message_id: "trace-rerank", role: "ASSISTANT", content, reply_to_message_id: "user-rerank", trace_id: "0123456789abcdef0123456789abcdef" },
-  ] };
-  await page.route("**/api/chat/conversations**", route => route.fulfill({ json: { data: new URL(route.request().url()).pathname.endsWith("/conversations") ? { items: [conversation], total: 1, limit: 50, offset: 0, has_next: false } : conversation, error_messages: [], warning_messages: [] } }));
-  await mockTraceApi(page, { "trace-rerank": [...begin, ...finish] });
-  await page.goto("/previous-chat?search_answer_profile_id=bv-1&conversation_id=conv-rerank");
-  await expect(page.getByText(content, { exact: true })).toBeVisible();
-  await page.getByTestId("chat-answer-progress-summary").click();
-  await checkRows("chat-answer-progress");
-  await screenshotBothThemes(page, (theme) => testInfo.outputPath(`rerank-saved-${theme}.png`));
 });
-
 
 test("同じ呼び出しのやり直しで回復した試行は赤の失敗にせず「再試行して成功」と出す（#4736）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const recorder = spanProgressRecorder("trace-retry");

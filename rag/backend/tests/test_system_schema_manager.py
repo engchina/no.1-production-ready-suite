@@ -16,6 +16,11 @@ from unittest.mock import Mock
 import pytest
 from pr_system_settings.system_schema import ForeignKeySpec, foreign_keys_from_create_table
 
+from app.clients.chat_retired_schema import (
+    RETIRE_CHAT_MIGRATION,
+    RETIRED_CHAT_INDEXES,
+    RETIRED_CHAT_TABLES,
+)
 from app.clients.graph_delete import GraphsRemain
 from app.clients.graph_job_store import BuildConflict
 from app.clients.oracle import oracle_vector_index_create_sql
@@ -54,6 +59,9 @@ class _FakeCursor:
         self.database = database
         self.rows: list[tuple[Any, ...]] = []
         self.rowcount = 0
+
+    def close(self) -> None:
+        pass
 
     def __enter__(self) -> _FakeCursor:
         return self
@@ -848,6 +856,74 @@ def test_pending_old_audit_migration_gets_its_table_back_before_it_runs() -> Non
     assert not any((name, "TABLE") in database.objects for name in RETIRED_AUDIT_TABLES)
 
 
+def test_update_retires_chat_tables_only_with_approval() -> None:
+    """古いチャットの表は、承認付きの更新でだけ消え、回答の記録は残る（#7354・D-619）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    # 未初期化の DB には作らない。
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_CHAT_TABLES)
+    for name in RETIRED_CHAT_TABLES:
+        database.objects[(name, "TABLE")] = datetime.now(UTC)
+    database.migrations.pop(RETIRE_CHAT_MIGRATION)
+
+    pending = manager.status()["pending_destructive_migrations"]
+    assert [item["name"] for item in pending] == [RETIRE_CHAT_MIGRATION]
+    assert all(name in pending[0]["description"] for name in RETIRED_CHAT_TABLES)
+    with pytest.raises(SystemSchemaError) as error:
+        manager.initialize()
+    assert error.value.code == DESTRUCTIVE_MIGRATIONS_CONFIRMATION_REQUIRED
+    assert all((name, "TABLE") in database.objects for name in RETIRED_CHAT_TABLES)
+    assert RETIRE_CHAT_MIGRATION not in database.migrations
+
+    result = manager.initialize(allow_destructive=True)
+
+    assert result["status"] == "ready"
+    assert RETIRE_CHAT_MIGRATION in database.migrations
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_CHAT_TABLES)
+    for name in ("RAG_ANSWER_RECORDS", "RAG_RUN_HISTORY", "RAG_FEEDBACK_DETAILS"):
+        assert (name, "TABLE") in database.objects
+
+
+def test_recreate_drops_retired_chat_tables_and_indexes() -> None:
+    """全再作成は migration を記録だけするので、チャットの物は退役一覧から消す（#7354）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    retired = [
+        *((name, "TABLE") for name in RETIRED_CHAT_TABLES),
+        *((name, "INDEX") for name in RETIRED_CHAT_INDEXES),
+    ]
+    for item in retired:
+        database.objects[item] = datetime.now(UTC)
+
+    result = manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+
+    assert result["status"] == "ready"
+    assert not any(item in database.objects for item in retired)
+
+
+def test_pending_old_chat_migration_gets_its_tables_back_before_it_runs() -> None:
+    """会話の表を変える過去の migration が未適用なら、表を先に作り、最後に消す（#7354）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    database.migrations.pop("20261227_7300_conversation_deleted_at")
+    database.migrations.pop(RETIRE_CHAT_MIGRATION)
+    executed = len(database.executed)
+
+    result = manager.initialize(allow_destructive=True)
+
+    created = [
+        sql
+        for sql in database.executed[executed:]
+        if sql.upper().startswith(("CREATE TABLE RAG_CONVERSATIONS", "CREATE TABLE RAG_MESSAGES"))
+    ]
+    assert len(created) == 2
+    assert result["status"] == "ready"
+    assert not any((name, "TABLE") in database.objects for name in RETIRED_CHAT_TABLES)
+
+
 # データを消す SQL（テーブルの DROP・列の DROP・行の DELETE・TRUNCATE・JSON の項目の REMOVE）。
 # `ON DELETE CASCADE` は含めない。
 _DATA_LOSS_SQL = re.compile(
@@ -915,6 +991,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
         "20261225_7184_retire_graph_relation_types",
         "20261226_7229_simple_support_guides",
         _RETIRE_AUDIT_MIGRATION,
+        RETIRE_CHAT_MIGRATION,
     } == marked
     assert all(migration.destructive_note for migration in MIGRATIONS if migration.destructive)
     # 印は checksum（SQL だけ）に影響しない（適用済みの DB を outdated にしない）。
@@ -1563,7 +1640,7 @@ def test_language_release_fresh_schema_and_incremental_upgrade_share_complete_co
     assert not any(statement.startswith("DROP") for statement in database.executed[start:])
 
 
-def test_retired_query_history_requires_explicit_migration_and_keeps_chat_records() -> None:
+def test_retired_query_history_requires_explicit_migration_and_keeps_answer_records() -> None:
     database = _FakeDatabase()
     manager = SystemSchemaManager(database.connection)
     manager.initialize()
@@ -1580,7 +1657,7 @@ def test_retired_query_history_requires_explicit_migration_and_keeps_chat_record
     manager.initialize(allow_destructive=True)
     assert ("RAG_QUERY_HISTORY", "TABLE") not in database.objects
     assert ("RAG_QUERY_HISTORY_PROFILE_IDX", "INDEX") not in database.objects
-    for table in ("RAG_CONVERSATIONS", "RAG_MESSAGES", "RAG_ANSWER_RECORDS", "RAG_RUN_HISTORY"):
+    for table in ("RAG_ANSWER_RECORDS", "RAG_RUN_HISTORY"):
         assert (table, "TABLE") in database.objects
     assert manager.initialize()["status"] == "ready"
 

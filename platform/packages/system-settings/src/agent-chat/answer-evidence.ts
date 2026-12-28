@@ -7,7 +7,7 @@ import { t } from "./messages";
 
 /**
  * 回答の根拠（成果物 kind=`answer_evidence`。#2328）。backend の `answer_evidence.answer_evidence` が回答の確定の
- * ときに作る（AI に渡した根拠・回答で引用した根拠・根拠の ID の印・段落ごとの根拠）。画面は RAG のチャットと同じ
+ * ときに作る（AI に渡した根拠・回答で引用した根拠・根拠の ID の印・段落ごとの根拠）。画面は RAG 検索と同じ
  * 共有の部品（`AnswerEvidence`・`AnswerSections`）で出す。読めない項目は無いものとして扱う。
  */
 
@@ -106,7 +106,7 @@ export function answerEvidenceData(content: Record<string, unknown> | null | und
     const answerUse = item.answer_use === "confirmed" || item.answer_use === "reference" ? item.answer_use : null;
     const fileName = text(item.file_name) || documentId;
     const page = pageLabel(locator);
-    // 会話の添付の根拠（backend の `chat_attachment_id` の印。#2554）。RAG のチャットの添付の根拠と同じ扱い。
+    // 会話の添付の根拠（backend の `chat_attachment_id` の印。#2554）。資料の根拠と同じ扱い。
     const attachment = text(item.chat_attachment_id) !== "";
     // 利用者が選んだ登録済みQ&A（backend の `approved_faq_id` の印。#5136）。
     const approvedFaq = text(item.approved_faq_id) !== "";

@@ -35,7 +35,6 @@ import {
   AUDIT_LOGS_NAV_ITEM,
   aiUseNavItems,
   TRACE_RECORDING_SETTINGS_NAV_ITEM,
-  CHAT_ATTACHMENT_SETTINGS_NAV_ITEM,
   SYSTEM_SETTINGS_NAV_ITEMS,
   API_KEY_ADMIN_NAV_ITEM,
   USER_ROLE_NAV_ITEMS,
@@ -319,18 +318,11 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: AUDIT_LOGS_NAV_ITEM.icon as LucideIcon,
         permission: MENU_PERMISSIONS.settingsAuditLogs,
       },
-      // チャットの添付（設定は製品ごと。3 製品で同じ位置。回答の注意書きの上。#2517・#2546）。
       {
         href: TRACE_RECORDING_SETTINGS_NAV_ITEM.href,
         labelKey: "nav.settingsTraceRecording",
         icon: TRACE_RECORDING_SETTINGS_NAV_ITEM.icon as LucideIcon,
         permission: MENU_PERMISSIONS.settingsTraceRecording,
-      },
-      {
-        href: CHAT_ATTACHMENT_SETTINGS_NAV_ITEM.href,
-        labelKey: "nav.settingsChatAttachments",
-        icon: CHAT_ATTACHMENT_SETTINGS_NAV_ITEM.icon as LucideIcon,
-        permission: MENU_PERMISSIONS.settingsChatAttachments,
       },
       // 回答の注意書き（設定は製品ごと。3 製品で同じ位置。#2449）。
       {

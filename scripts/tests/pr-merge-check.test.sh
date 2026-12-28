@@ -160,8 +160,8 @@ set_pr rag/a.py
 run_case "main の platform のソースの変更は全体に効くファイルではない" ready-to-merge 0 1
 
 # 全体に効くファイルに似ているが当たらないもの。
-set_main rag/frontend/e2e/chat.spec.ts .github/ISSUE_TEMPLATE/issue.md .github/dependabot.yml \
-  platform/scripts/log_viewer.py rag/frontend/src/package-info.ts nl2sql/frontend/tests/e2e/chat.spec.ts \
+set_main rag/frontend/e2e/agent-chat.spec.ts .github/ISSUE_TEMPLATE/issue.md .github/dependabot.yml \
+  platform/scripts/log_viewer.py rag/frontend/src/package-info.ts nl2sql/frontend/tests/e2e/agent-chat.spec.ts \
   rag/backend/pyproject.md
 set_pr terraform/a.tf
 run_case "全体に効くファイルに似た名前は重ならない" ready-to-merge 0 1

@@ -138,7 +138,7 @@ ANSWER_JUDGE_ERROR_MESSAGE = "標準回答による評価を完了できませ�
 VERDICT_TIMEOUT_MESSAGE = "回答の判定の読み取りが時間内に終わりませんでした。"
 VERDICT_ERROR_MESSAGE = "回答の判定を読み取れませんでした。"
 # 返答の往復で、業務ガイドの照合に足す前の質問の数
-# （チャットの GUIDE_CONTEXT_TURNS と同じ。#1238 / #1284）。
+# （#1238 / #1284）。
 EVALUATION_GUIDE_CONTEXT_TURNS = 3
 logger = logging.getLogger(__name__)
 
@@ -303,7 +303,7 @@ async def _resolve_profile_context(
 ) -> tuple[SearchRequest, Settings]:
     """検索・回答と同じ解決で、プロファイルの KB・回答の設定・業務ガイドを当てる（#1249）。
 
-    ``flow`` は回答の方法の経路（#5340）。返答の往復（#1284）では、チャットと同じく前の質問も業務
+    ``flow`` は回答の方法の経路（#5340）。返答の往復（#1284）では、前の質問も業務
     ガイドの照合に使う。確認の質問は回答として測るため、検索の API と同じく ``interactive`` に
     しない（不明の条件は確認の質問になる）。
     """
@@ -338,7 +338,7 @@ class EvaluationAnswerRoute:
         return RagPipeline(settings=settings, flow=self.flow)
 
 
-# 回答の方法 → 経路。chat は RAG チャットと同じ経路（登録済みQ&A・業務ガイドの照合・
+# 回答の方法 → 経路。chat は MCP の rag_chat と同じ経路（登録済みQ&A・業務ガイドの照合・
 # 根拠の拡張あり）、search は画面の RAG 検索と同じ基本の RAG（#5332）。
 EVALUATION_ANSWER_ROUTES: Mapping[EvaluationAnswerMode, EvaluationAnswerRoute] = {
     "chat": EvaluationAnswerRoute(mode="chat", flow=EXPANDED_FLOW, conversational=True),
@@ -481,7 +481,8 @@ class EvaluationRunner:
 
         `search_answer_profile_id` を渡すと、ケースごとに検索・回答と同じ解決（参照 KB・回答の
         設定・用語・同義語・業務ガイド）をしてから回答する（#1249）。渡さなければ全体の既定（#301）。
-        `answer_mode` は回答の方法（#5340。chat は RAG チャットと同じ経路、search は基本の RAG）。
+        `answer_mode` は回答の方法（#5340。chat は MCP の rag_chat と同じ経路、
+        search は基本の RAG）。
         """
         return await self._run(
             cases,
@@ -630,7 +631,7 @@ class EvaluationRunner:
             # 評価全体の上限に達した。残りのケースは pipeline を呼ばずに失敗として記録する。
             return _case_skipped_result(case=case, trace_id=trace_id)
         case_started_at = perf_counter()
-        # 最初の質問と、確認の質問への返答（#1284）を順に送る。返答はチャットと同じく、
+        # 最初の質問と、確認の質問への返答（#1284）を順に送る。返答は
         # 前の往復を会話の履歴と業務ガイドの照合の文脈にし、分かった条件を足して渡す。
         turn_runs: list[_TurnRun] = []
         history: list[ChatTurn] = []
@@ -693,7 +694,7 @@ class EvaluationRunner:
                         trace_ids.append(new_trace_id())
                     run_case: Any = partial(case_pipeline.run, request, trace_ids[-1])
                     if turn_history:
-                        # 返答はチャットと同じく、会話の履歴を踏まえて単独の質問に
+                        # 返答は、会話の履歴を踏まえて単独の質問に
                         # 書き換えてから答える。
                         run_case = partial(run_case, history=list(turn_history))
                     # 工程を記録する tracker は、3 番目の引数（progress_callback）として渡る。

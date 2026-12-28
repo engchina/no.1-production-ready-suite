@@ -37,7 +37,7 @@ export function SystemTablesCard() {
       databaseMessages={databaseGateMessages()}
       messages={systemTablesMessages()}
       describeOperationError={(cause) => (cause instanceof ApiError ? cause.message : null)}
-      // RAG は文書・chunk・会話など業務データを消すため、確認語に加えて確認ダイアログでも承認させる。
+      // RAG は文書・chunk など業務データを消すため、確認語に加えて確認ダイアログでも承認させる。
       confirmRecreate={() =>
         confirm({
           title: t("settings.database.systemTables.confirm.title"),

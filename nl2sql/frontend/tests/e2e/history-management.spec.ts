@@ -91,10 +91,7 @@ const historyItems: HistoryRecord[] = [
     actor_user_uuid: "me",
     executed_by_me: true,
     executor_display_name: "システム管理者",
-    conversation_owner_display_name: "システム管理者",
-    owned_by_me: true,
-    kind: "chat",
-    session_id: "conversation-finance-1",
+    kind: "mcp",
     // Select AI Agent（DB の中の呼び出しは計測できない）と Enterprise AI Direct の呼び出しが混ざる実行（#3543）。
     usage: {
       models: ["test-text-model"],
@@ -139,8 +136,6 @@ const historyItems: HistoryRecord[] = [
     actor_user_uuid: "me",
     executed_by_me: true,
     executor_display_name: "システム管理者",
-    conversation_owner_display_name: null,
-    owned_by_me: null,
     kind: "query",
   },
   {
@@ -167,8 +162,6 @@ const historyItems: HistoryRecord[] = [
     actor_user_uuid: "me",
     executed_by_me: true,
     executor_display_name: "システム管理者",
-    conversation_owner_display_name: null,
-    owned_by_me: null,
     kind: "query",
   },
 ];
@@ -289,7 +282,7 @@ test("実行履歴は共通の表で質問・状態・種類・開始日時・�
   await page.screenshot({ path: testInfo.outputPath("history-list.png"), fullPage: true });
 });
 
-test("実行の詳細はチャットの往復だけ「会話を開く」を出し、再実行は出さない (#2343)", { tag: "@responsive" }, async ({ page }) => {
+test("実行の詳細は本人の SQL 生成の実行に「SQL 生成で開く」を出し、再実行は出さない (#2343・#3309)", { tag: "@responsive" }, async ({ page }) => {
   let permissions = ["menu.history"];
   await page.route("**/api/auth/me", (route) => fulfillJson(route, {
     ...systemAdminMe, is_system_admin: false, role_codes: ["ANALYST"], permissions,
@@ -302,26 +295,17 @@ test("実行の詳細はチャットの往復だけ「会話を開く」を出�
   await titleLink(page, "未入金の顧客を確認").click();
   await expect(page.getByTestId("history-detail-summary")).toBeVisible();
   await expect(page.getByRole("button", { name: "この質問で再実行" })).toHaveCount(0);
-  // チャットを開けない利用者には「会話を開く」も出さない。
-  await expect(page.getByTestId("history-detail-open-chat")).toHaveCount(0);
 
-  permissions = ["menu.history", "menu.chat", "menu.query"];
+  permissions = ["menu.history", "menu.query"];
   await page.reload();
-  const openChat = page.getByTestId("history-detail-open-chat");
-  await expect(openChat).toHaveText("会話を開く");
-  // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
-  await expect(openChat).toHaveAccessibleName("会話を開く（この実行のチャット）");
-  await expect(openChat).toHaveAttribute("href", /\/previous-chat\?profile_id=finance&conversation_id=conversation-finance-1&job_id=job-new$/);
-  await expect(page.getByRole("button", { name: "この質問で再実行" })).toHaveCount(0);
-
-  // チャットの実行に「SQL 生成で開く」は出さない（どちらか 1 つ。#3309）。
+  await expect(page.getByTestId("history-detail-summary")).toBeVisible();
+  // MCP の実行には出さない（開くのは SQL 生成の画面の実行だけ）。
   await expect(page.getByTestId("history-detail-open-query")).toHaveCount(0);
 
-  // SQL 生成の画面の実行は、開く元の会話が無いので「会話を開く」は出さず、本人の実行は「SQL 生成で開く」（#3309）。
+  // 「SQL 生成で開く」は、質問と条件を入れた SQL 生成の画面を開く（#3309）。
   await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
   await titleLink(page, "請求金額を確認").click();
   await expect(page.getByTestId("history-detail-summary")).toBeVisible();
-  await expect(page.getByTestId("history-detail-open-chat")).toHaveCount(0);
   await expect(page.getByTestId("history-detail-open-query")).toHaveAccessibleName("SQL 生成で開く（この実行の質問と条件を入れる）");
   await expect(page.getByTestId("history-detail-open-query")).toHaveAttribute(
     "href",
@@ -399,7 +383,7 @@ test("詳細は概要 → 処理の経過（処理の詳細を含む）→ SQL �
   await expect(summary.locator('[data-run-fact="target"] dd')).toHaveText("経理プロファイル");
   await expect(summary.locator('[data-run-fact="startedAt"] time')).toHaveAttribute("datetime", "2026-06-22T10:00:00.000Z");
 
-  // 処理の経過: 既定は「N ステップ・合計 M 秒」の 1 行に閉じる（回答の根拠・チャットの処理の経過と同じ開閉。#2473）。
+  // 処理の経過: 既定は「N ステップ・合計 M 秒」の 1 行に閉じる（#2473）。
   // 開くとチャットの処理の経過と同じ span の木（#3226）。実行の全体は行にせず、生成の中のモデルの呼び出しは入れ子。
   const timeline = page.getByTestId("history-detail-timeline");
   const timelineSummary = page.getByTestId("history-detail-timeline-summary");

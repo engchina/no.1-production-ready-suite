@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { AnswerNotice, answerNoticeSegments } from "../src";
 
-// #2405: 回答の注意書き（4 つのチャットと RAG 検索で共通）。
+// #2405: 回答の注意書き（2 つのチャットと RAG 検索で共通）。
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -54,7 +54,7 @@ EVALUATION_UNCATEGORIZED = "uncategorized"
 # holdout は調整に使わず最後の確認だけに使うケース。同じ業務の流れ・資料の族のケースは同じ区分に
 # する（言い換えの漏れを防ぐ）。区分の無いケースは内訳で unassigned にする。
 EvaluationCaseSplit = Literal["dev", "holdout"]
-# 品質評価の回答の方法（#5340）。chat は RAG チャットと同じ経路（登録済みQ&A・業務ガイド・根拠の
+# 品質評価の回答の方法（#5340）。chat は MCP の rag_chat と同じ経路（登録済みQ&A・業務ガイド・根拠の
 # 拡張あり）、search は基本の RAG（画面の RAG 検索と同じ。拡張なし）。
 EvaluationAnswerMode = Literal["chat", "search"]
 EVALUATION_ANSWER_MODES: tuple[EvaluationAnswerMode, ...] = ("chat", "search")
@@ -219,9 +219,9 @@ class EvaluationHandlingExpectation(BaseModel):
 class EvaluationTurn(EvaluationHandlingExpectation):
     """確認の質問への返答の 1 往復（#1284。handoff §14.1「允许的澄清回应」）。
 
-    ランナーはチャットと同じく、`reply` を次の質問にし、前の往復（質問と回答）を会話の履歴として
-    渡す。`conditions` は返答で分かった条件の値で、前までの条件に足して渡す（チャットの確認の答え・
-    MCP の `conditions` と同じ）。期待（手順・条件）は、この往復の回答だけを採点する。
+    ランナーは `reply` を次の質問にし、前の往復（質問と回答）を会話の履歴として
+    渡す。`conditions` は返答で分かった条件の値で、前までの条件に足して渡す（MCP の `conditions` と
+    同じ）。期待（手順・条件）は、この往復の回答だけを採点する。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -402,7 +402,7 @@ class EvaluationCase(EvaluationHandlingExpectation):
     group: EvaluationLabel = None
     # 区分（任意。#1284）。結果の区分ごとの内訳に使う。採点の方法は変えない。
     split: EvaluationCaseSplit | None = None
-    # 質問と一緒に渡す既知の条件の値（条件の id → 値。#1284）。チャットの確認の答え・MCP の
+    # 質問と一緒に渡す既知の条件の値（条件の id → 値。#1284）。MCP の
     # conditions と同じく SearchRequest.conditions に渡す。業務ガイドの条件の id に合わせて書き、
     # 業務ガイドを使わない評価（検索・回答プロファイルを指定しない評価）では回答に影響しない。
     conditions: dict[str, str] = Field(default_factory=dict, max_length=EVALUATION_MAX_CONDITIONS)
@@ -914,7 +914,7 @@ class EvaluationRunRequest(BaseModel):
     testset_id: str | None = Field(default=None, min_length=1, max_length=64)
     testset_revision: int | None = Field(default=None, ge=1)
     answer_model_id: str | None = Field(default=None, min_length=1, max_length=200)
-    # 回答の方法（#5340）。省略時は RAG チャットと同じ経路。
+    # 回答の方法（#5340）。省略時は MCP の rag_chat と同じ経路。
     answer_mode: EvaluationAnswerMode = DEFAULT_EVALUATION_ANSWER_MODE
 
     @model_validator(mode="after")
@@ -928,7 +928,7 @@ class EvaluationRunRequest(BaseModel):
             raise ValueError("評価するケースを指定してください。")
         return self
 
-    # 省略時はチャット・RAG 検索と同じ既定(#3512)。
+    # 省略時はRAG 検索と同じ既定(#3512)。
     top_k: int = Field(
         default_factory=search_top_k_default,
         ge=1,

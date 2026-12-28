@@ -109,7 +109,7 @@ def test_reclaimed_sql_job_restarts_steps_from_the_beginning(
     """#1358: 引き継いだ実行は前の実行の段階を残さず、段階を初めから進める。
 
     前の実行の段階（生成は完了、安全性の確認は実行中）を残すと、引き継いだ実行が準備から
-    やり直す間、後の段階が実行中のまま残り、チャットの段階の一覧が前後していた。
+    やり直す間、後の段階が実行中のまま残り、段階の一覧が前後していた。
     """
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     repo = _repository()

@@ -144,7 +144,7 @@ export const AGENT_CHAT_MESSAGES = {
   "evidence.chip.page": "ページ",
   "evidence.chip.section": "見出し名",
   "evidence.chip.sectionPath": "見出しの階層",
-  // 回答の本文の節（RAG のチャットの回答と同じ見出し。#2328）。
+  // 回答の本文の節（RAG の回答と同じ見出し。#2328）。
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
   "answer.notice.label": "回答の注意書き",
   "chat.answer.reference": "参考情報",

@@ -29,7 +29,7 @@ from pr_backend_core.observability.trace_body_registry import (
 from app.config import Settings
 from app.rag.request_context import current_audit_request_context
 
-type RagBodyOwnerKind = Literal["message", "history", "answer_record"]
+type RagBodyOwnerKind = Literal["history", "answer_record"]
 
 _PERSISTENCE: TraceBodyPersistence | None = None
 _LOCK = threading.Lock()
@@ -131,12 +131,11 @@ def trace_with_body_failures(trace: object, faults: Mapping[str, BodyFailure]) -
 def release_deleted_trace_body_owners(connection: Any, kind: RagBodyOwnerKind) -> None:
     """削除SQLの後、同じ取引で本当に正本が無くなった所属だけを解放する。
 
-    FKのcascadeやTTL削除の直前にIDを列挙する方式では、同時追加された行を取りこぼす。
+    TTL削除の直前にIDを列挙する方式では、同時追加された行を取りこぼす。
     所属は正本保存と同じ取引でのみ作るため、未commitの別の保存をここで消すことはない。
     writerの起動状態には依存せず、再起動後の削除でも共有本文を正しく保持する。
     """
     table, identifier = {
-        "message": ("rag_messages", "message_id"),
         "history": ("rag_run_history", "run_id"),
         "answer_record": ("rag_answer_records", "trace_id"),
     }[kind]

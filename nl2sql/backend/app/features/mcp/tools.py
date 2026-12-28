@@ -536,7 +536,7 @@ class AnswerFeedbackOutput(VersionedOutput):
 
 
 def _others_content_forbidden() -> McpToolError:
-    """system_admin が他の利用者の確認・会話に内容を足そうとしたときのツールのエラー。
+    """system_admin が他の利用者の確認・実行に内容を足そうとしたときのツールのエラー。
 
     code は 3 製品の MCP で同じ（#3244）。
     """
@@ -562,7 +562,7 @@ def _translate_domain_errors[A, R](
         except SchemaCatalogEmptyError as exc:
             raise McpToolError(SCHEMA_CATALOG_EMPTY_ERROR_CODE, str(exc)) from exc
         except OthersContentForbiddenError as exc:
-            # 他の利用者の会話・実行に内容を足す system_admin（画面の 403 と同じ。code は 3 製品の
+            # 他の利用者の実行に内容を足す system_admin（画面の 403 と同じ。code は 3 製品の
             # MCP で同じ。#3244）。
             raise _others_content_forbidden() from exc
         except SelectAiCredentialMissingError as exc:
