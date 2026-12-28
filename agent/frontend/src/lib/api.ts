@@ -23,10 +23,7 @@ import {
   requestBlob,
   requestDownload,
   requestRun,
-  type RunExecutorFilter,
   type RunFeedback,
-  type RunListKindQuery,
-  type RunListStatus,
   type RunState,
   type SkillPolicy,
   type ToolDefinition,
@@ -85,10 +82,6 @@ export {
   type RunFeedbackPayload,
   type ThreadSummary,
   type ThreadsData,
-  type RunListStatus,
-  type RunListKind,
-  type RunListKindQuery,
-  type RunExecutorFilter,
   type ThreadData,
   type ApprovalDecisionPayload,
   type CurrentUser,
@@ -717,34 +710,6 @@ export interface UsageReport {
   by_day: (UsageTotals & { day: string })[];
 }
 
-export interface ToolAuditRecord {
-  step_id: string;
-  tool_name: string;
-  status: string;
-  approval_id?: string | null;
-  approval_status?: string | null;
-  policy_decision?: string | null;
-  permission_level?: string | null;
-  side_effects?: boolean | null;
-  started_at?: string | null;
-  completed_at?: string | null;
-  duration_ms?: number | null;
-  success?: boolean | null;
-  error?: string | null;
-  error_code?: string | null;
-  guardrail_warnings: string[];
-  trace_id?: string | null;
-  artifact_ids: string[];
-  audit_metadata: Record<string, unknown>;
-}
-
-export interface RunAuditData {
-  run_id: string;
-  goal: string;
-  status: string;
-  records: ToolAuditRecord[];
-}
-
 /** データの範囲に選べるプロファイル（編集者が使えるもの。#1378）。 */
 export interface DataScopeCandidate {
   id: string;
@@ -1182,33 +1147,6 @@ export interface RunSummary {
   models?: string[];
 }
 
-export interface RunListFilters {
-  status?: RunListStatus;
-  /** 既定（all）は送らない。 */
-  executor?: Exclude<RunExecutorFilter, "all">;
-  /** 「すべて」は送らない。 */
-  kind?: RunListKindQuery;
-  /** 期間の始まり（ISO 8601。`runPeriodSince`）。 */
-  since?: string;
-  q?: string;
-  limit: number;
-  offset: number;
-}
-
-/**
- * 実行履歴の一覧の 1 ページ。`total` は絞り込んだ件数、`unfiltered_total` は見られる全件数。
- * `creator_display_names` は Run を実行した利用者（UUID）→ 表示名。system_admin が全員の Run を見るときだけ（#1889）。
- */
-export type RunsPage = Page<RunSummary> & {
-  /** 見られる全件数。種類の絞り込みが品質評価を含まない（既定の「品質評価以外」など）ときは品質評価の Run を除く（#1983）。 */
-  unfiltered_total: number;
-  /** 見られる品質評価の Run の数（既定で隠れている数。#1983）。 */
-  evaluation_total?: number;
-  creator_display_names?: Record<string, string>;
-  /** 他の人が実行した Run を 1 件でも見られるか（「実行者」の列と絞り込みを出す。#1955）。 */
-  has_other_executors?: boolean;
-};
-
 /** 承認の一覧の 1 行（#1897）。引数などの詳細は `getApproval`。 */
 export interface ApprovalSummary {
   id: string;
@@ -1373,8 +1311,6 @@ export const agentApi = {
   getSandbox: () => request<SandboxData>("/api/runtime/sandbox"),
   putSandbox: (payload: SandboxSettings) =>
     request<SandboxData>("/api/runtime/sandbox", { method: "PUT", body: JSON.stringify(payload) }),
-  /** 実行履歴の一覧（サーバー側のページングと絞り込み。行は要約。#1897）。 */
-  listRuns: (filters: RunListFilters) => request<RunsPage>(`/api/runs${listQuery(filters)}`),
   /** 承認の一覧（サーバー側のページングと絞り込み。#1897）。 */
   listApprovals: (filters: ApprovalListFilters) => request<ApprovalsPage>(`/api/approvals${listQuery(filters)}`),
   getApproval: (approvalId: string) => request<ApprovalDetail>(`/api/approvals/${encodeURIComponent(approvalId)}`),
@@ -1439,9 +1375,6 @@ export const agentApi = {
     if (filters.limit) query.set("limit", String(filters.limit));
     return request<SignalReport>(`/api/feedback/signals?${query.toString()}`);
   },
-  getRun: (runId: string) => requestRun(`/api/runs/${runId}`),
-  getRunAudit: (runId: string) =>
-    request<RunAuditData>(`/api/runs/${runId}/audit`),
   listAgentTemplates: () => request<{ templates: AgentTemplate[] }>("/api/agent-templates"),
   /** 業務の説明から下書きを提案する（#2519。Agent 管理だけ。保存はしない）。 */
   suggestAgentDraft: (description: string) =>
@@ -1541,8 +1474,6 @@ export const agentApi = {
     request<{ artifacts: Artifact[] }>(`/api/runs/${runId}/artifacts`),
   getRunArtifact: (runId: string, artifactId: string) =>
     request<Artifact>(`/api/runs/${runId}/artifacts/${artifactId}`),
-  resumeRun: (runId: string) =>
-    requestRun(`/api/runs/${runId}/resume`, { method: "POST" }),
   replayRun: (runId: string) =>
     requestRun(`/api/runs/${runId}/replay`, { method: "POST" }),
   listTools: () =>

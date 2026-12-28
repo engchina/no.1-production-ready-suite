@@ -4334,18 +4334,6 @@ export const api = {
   },
   // 実行履歴（チャット・RAG 検索の実行。#1890）。見え方は backend が決める（system_admin は全員、
   // それ以外は自分が実行した実行と、自分の会話で他の人が実行した実行。#1889・#1954）。
-  listRuns: (params: RunHistoryListParams) => {
-    const search = new URLSearchParams({
-      limit: String(params.limit),
-      offset: String(params.offset),
-    });
-    if (params.q) search.set("q", params.q);
-    if (params.surface) search.set("surface", params.surface);
-    if (params.status) search.set("status", params.status);
-    if (params.executor && params.executor !== "all") search.set("executor", params.executor);
-    if (params.since) search.set("since", params.since);
-    return request<Page<RunSummary>>(`/api/history/runs?${search.toString()}`);
-  },
   getRun: (runId: string) =>
     request<RunDetail>(`/api/history/runs/${encodeURIComponent(runId)}`),
   /** 実行の処理の経過（実行の詳細と同じ見え方。共通の span の表の snapshot。#3226）。 */
@@ -5190,20 +5178,6 @@ export interface SupportGuideDraftTryData {
 /** 実行の種類（wiki = Wiki 検索の検索ボタンの 1 回。#6128）。 */
 export type RunSurface = "search" | "chat" | "wiki" | "graph";
 export type RunStatus = "success" | "blocked" | "error";
-
-/** 実行履歴の「実行者」の絞り込み（すべて / 自分が実行 / 他の人が実行。#1954）。 */
-export type RunExecutorFilter = "all" | "mine" | "others";
-
-export interface RunHistoryListParams {
-  q?: string;
-  surface?: RunSurface;
-  status?: RunStatus;
-  executor?: RunExecutorFilter;
-  /** 開始日時がこの時刻以後の実行だけ（ISO 8601。期間の絞り込み。#1955）。 */
-  since?: string;
-  limit: number;
-  offset: number;
-}
 
 export interface RunSummary {
   run_id: string;

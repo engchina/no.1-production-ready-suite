@@ -1,10 +1,10 @@
 ---
 title: "実行履歴（Run history）の型"
-version: 1.1.0
+version: 2.0.0
 status: approved
 owner: platform
 created: 2026-10-15
-updated: 2026-12-07
+updated: 2026-12-28
 ---
 
 # 実行履歴（Run history）の型
@@ -12,6 +12,8 @@ updated: 2026-12-07
 > 3 製品（RAG・NL2SQL・Agent）の「実行履歴」（サイドナビの「AI 活用」の下。アイコン `History`）の一覧と詳細の正本（#1955）。
 > 部品は `@production-ready/ui` の `RunHistoryTable` / `RunHistoryToolbar` / `RunStatusBadge` / `RunSummary` / `RunTimeline` / `RunDetailSection` / `RunDetailLayout`（design-system README §4「実行履歴」、components-reference「実行履歴」）。
 > 一覧の基準（件数・ページ送り・ツールバー・読み込み中）は [page-archetypes.md](./page-archetypes.md)、絞り込みの部品は #1933（`FilterSelect`）、見え方（実行者・会話の持ち主）は #1954 と backend-standard.md「「AI 活用」の下の機能のデータの見え方」。
+
+> **一覧は 3 製品で 1 つ**（#7353、[D-7348](../../../docs/decisions/D-7348-ai-use-one-set.md)）。画面は `packages/system-settings/src/agent-chat/RunHistoryPage.tsx`、記録は共通の表 `PLATFORM_RUN_HISTORY`、API は `GET /api/run-history`（`pr_system_settings.run_history`）。
 
 ## 0. なぜ決めたか
 
@@ -50,10 +52,12 @@ updated: 2026-12-07
 | 時刻 | **絶対時刻**「2026/10/15 09:12」（詳細は秒まで）。`<time dateTime>` | 相対時刻（「3 分前」）: 監査の記録・ほかの画面の時刻と見比べる業務で、相対時刻は書き写せない |
 | 状態 | 共通の 7 つ（待機中・実行中・応答待ち・完了・ブロック・失敗・停止）を `RunStatusBadge`（色 + 形の違うアイコン + 文言）。実行中もアイコンは回さない | 実行中のバッジに `Spinner`: 一覧に動くものが並ぶと読みにくく、5 秒ごとの再取得で十分に変わる。処理の経過の実行中の末端の段（子の段を持たない段）だけ `Spinner`（子の段を持つ実行中の段は `CirclePlay`。#3436） |
 | 絞り込み | **検索（`SearchField`）→ 状態 → 種類 → 期間 → 実行者**。検索の右はすべて `FilterSelect`（#1933。「状態: すべて」の形）。条件はすぐ適用し、作業状態（URL か sessionStorage）に残す | 状態の `ToggleChip` の並び: Agent は 6 つで `FILTER_CHIP_MAX_OPTIONS`（5）を超え、3 製品で形が分かれる。**条件の保存（saved views）**: 3 製品の利用規模では要らない |
-| 種類の既定 | **品質評価の実行を残す製品は「品質評価以外」**（Agent `GET /api/runs?kind=not_evaluation`、NL2SQL `GET /api/nl2sql/history?kind=not_evaluation`。#1986）。選択肢は「品質評価以外（既定）/ すべて / 各種類（… / 品質評価）」で、「すべて」か「品質評価」を選べば出る。件数（「全 N 件」）と「条件をクリア」はこの既定を基準にする（既定のままなら「全 N 件」は品質評価を除いた数、「条件をクリア」は出さない）。品質評価の実行しか無いときは、空の状態に隠している件数と出し方を出す（#1983。NL2SQL は絞り込みを出したまま表の空の状態に出す）。NL2SQL の品質評価の実行は、Agent の品質評価の Run が MCP で呼んだ SQL の生成と実行（サービストークンの claim `run_source` = `evaluation`。backend-standard.md「製品間の連携」。NL2SQL 自身の SQL 生成評価はジョブを作らない）。RAG は品質評価・MCP の実行を実行履歴に書かない（`RunRecorder` を渡さない）ので、既定は「すべて」のまま | 既定の「すべて」: 品質評価を 1 回流すと評価のケースの実行が数十件並び、利用者の実行が埋もれる。品質評価の実行を一覧から除く（別の画面だけで見る）: 評価の実行の処理の経過を同じ詳細で確かめられなくなる |
+| 種類 | チャット / RAG 検索 / Wiki 検索 / Graph 検索 / SQL 生成 / 自動実行 / MCP / 品質評価。既定は「品質評価以外」で、件数（「全 N 件」）と「条件をクリア」はこの既定を基準にする。品質評価の実行しか無いときは、隠している件数と出し方を空の状態に出す（#1983・#1986） | 既定の「すべて」: 品質評価を 1 回流すと評価のケースの実行が数十件並び、利用者の実行が埋もれる。品質評価の実行を一覧から除く: 評価の実行の処理の経過を同じ詳細で確かめられなくなる |
+| 載せる実行（#7353） | チャット（Agent の Run）・RAG 検索・Wiki 検索・Graph 検索・SQL 生成。**Agent が MCP で呼んだ RAG / NL2SQL は行にせず、チャットの詳細の「処理の経過」に出す。** NL2SQL を呼んだ外部の MCP クライアントの実行は「MCP」で載せる。SELECT SQL を実行・SQL から質問を生成は載せない。一覧ができる前の実行は載せない | 呼び出しごとの行: 1 つの質問が何行にもなり、件数も質問の数と合わなくなる |
+| 詳細を開く場所（#7353） | チャット・自動実行・Agent の MCP / 品質評価は、**開いている製品の中**で共通の詳細（`ChatRunPage`）を開く。RAG の検索・SQL 生成は**持ち主の製品の詳細**へ移る。URL は Agent の実行が Agent `/runs?id=`・RAG と NL2SQL `/history?run=`、RAG の実行が `/history/<run_id>`、NL2SQL の実行が `/history?id=` | 3 製品の詳細を 1 つにまとめる: 根拠・SQL・評価の節と権限の確認を、持ち主でない製品にも作ることになる |
 | 期間 | すべて / **過去 24 時間（既定）** / 過去 7 日 / 過去 30 日。既定は 3 製品で共通の `DEFAULT_RUN_PERIOD`（#7189。以前は過去 7 日。#3386）で、初期値・「条件をクリア」の戻り先・「既定と違う条件か」の基準にする（過去 24 時間のままなら「条件をクリア」を出さず、「すべて」を選ぶと既定からの変更として数える）。選んだ期間は作業状態に残し、明示の「すべて」も再読込・戻る・進むで保つ。backend には `since`（ISO 8601、`runPeriodSince`）で渡し、backend の API の既定（`since` なし = 全期間）は変えない。件数は期間で絞っていれば既定の 24 時間でも「N 件（全 M 件）」（M は期間を掛けない見える範囲の件数）。期間だけで絞って 0 件で、それより前の実行があるときは `RunHistoryPeriodEmptyState`（「過去 24 時間の実行はありません」と「すべての期間を表示」） | 既定の「すべて」（#1955 の当初）: 一覧は直近の実行を確かめる場面が多く、全期間を毎回読むと古い実行に埋もれる。期間を隠して黙って絞る: 件数の「全 M 件」と期間の空の状態で、隠れている実行があることを伝える。任意の範囲（日付の欄 2 つ）: 一覧の 1 行に収まらない。要るなら段 2〜4 の後で足す |
 | 件数・ページ送り | `ListToolbar` の `ListCount`（「全 N 件」「N 件（全 M 件）」）+ 表の直下の `OffsetPagination`（サーバーの offset 型、表示件数 10 / 25 / 50 / 100、既定 `DEFAULT_PAGE_SIZE` = 100。#7208）。新しい順 | カーソルの「さらに読み込む」: 総数とページ番号の入力が無く、監査で「何件目」を指せない |
-| 行の操作 | `RowActionMenu` 1 つ（停止・承認など。再実行は置かない。#2343）。詳細の概要の `ObjectActionBar` と同じ定義 | 行の中のボタン: 行の高さと表の幅を取る |
+| 行の操作 | 置かない（#7353）。取消・再開・承認・却下は詳細で行う（内容を確かめてから押せる。3 製品の行が混ざる一覧で、行ごとに操作の有無が変わらない） | 行のメニュー（#7353 まで）: 質問の全文と承認の内容を見ないまま押せてしまう |
 | 詳細の構成 | **概要 → 処理の経過（タイムラインと、その後ろの畳んだ「処理の詳細」。#2325）→ 回答 → 根拠 / SQL / 検証 → フィードバック →（Agent の監査ログ）** を縦に 1 枚（`RunDetailLayout`） | **タブ**（RAG・NL2SQL の今の形）: 根拠・処理の経過が隠れ、ページ内検索・印刷・読み上げで届かない。長い Agent の処理の経過は、段の中身を畳んで短くする |
 | 処理の経過 | `RunTimeline`: 1 行 = 1 段（ツールの呼び出しは字下げ）、状態のアイコン・名前・所要時間（文字）と、全体の中の位置と長さの線（ウォーターフォール）。中身（引数と結果・SQL・エラー）は行を開く。失敗した段は最初から開く | 段の表（RAG の今の形）: 時間の比較が数字の読み比べになる。**グラフ・ズーム**（Langfuse・OpenAI）: 3 製品の段は数〜数十で、1 画面に収まる |
 | 狭い画面（375px） | 一覧は表のまま 2 列（題名・操作）にし、状態・開始日時・所要時間・種類・実行者を題名の下の 1 行にまとめる（container query 56rem）。処理の経過は線を隠す（40rem）。概要の事実は 1 段 | カードのリストに作り替える: 表と別の DOM を持つと、e2e・読み上げの規則が 2 つになる |
@@ -63,10 +67,10 @@ updated: 2026-12-07
 ```text
 ┌ PageHeader「実行履歴」 ───────────────────────────────── [最新情報を取得] ┐
 ┌ Card「実行履歴」 ─────────────────────────────────────────────────────────┐
-│ [🔍 質問・実行 ID を検索] [状態: すべて▾] [種類: 品質評価以外▾] [期間: 過去 24 時間▾] [実行者: すべて▾]  12 件（全 123 件） │
+│ [🔍 質問・対象・実行 ID で検索] [状態: すべて▾] [種類: 品質評価以外▾] [期間: 過去 24 時間▾] [実行者: すべて▾]  12 件（全 123 件） │
 │ ┌ RunHistoryTable ──────────────────────────────────────────────────────┐ │
-│ │ 質問              │ 状態   │ 種類   │ 実行者 │ 開始日時         │ 所要時間 │ … │ │
-│ │ 先月の売上は？    │ ✓ 完了 │ チャット│ 自分   │ 2026/10/15 09:12 │   3.2 秒 │ ⋯ │ │
+│ │ 質問              │ 状態   │ 種類   │ 実行者 │ 開始日時         │ 所要時間 │   │ │
+│ │ 先月の売上は？    │ ✓ 完了 │ チャット│ 自分   │ 2026/10/15 09:12 │   3.2 秒 │   │ │
 │ │ 販売分析          │        │        │        │                  │          │   │ │
 │ └───────────────────────────────────────────────────────────────────────┘ │
 │ [1–100 / 123 件] [表示件数 100 件▾]           [«] [‹ 前へ] [ 1 ] / 2 ページ [次へ ›] [»] │
@@ -77,18 +81,21 @@ updated: 2026-12-07
 
 ```text
 │ 質問                                   │    │
-│ 先月の売上は？（2 行まで）             │ ⋯  │
+│ 先月の売上は？（2 行まで）             │    │
 │ 販売分析                               │    │
 │ [✓ 完了] 2026/10/15 09:12  3.2 秒  チャット │    │
 ```
 
-- **列**（`RunHistoryTable`）: 質問（`RowTitleButton`。`href` 付きのリンク、2 行で切り詰め、全文は Tooltip と詳細。下に対象の名前）/ 状態 / 種類（1 種類しかない一覧は出さない）/ 実行者（他の人の実行が見える利用者だけ。自分は「自分」）/ 開始日時 / 所要時間（右寄せ・等幅数字、実行中・記録なしは「—」）/ token / 費用（記録している製品だけ。Agent・RAG・NL2SQL は見出し「token」で合計の token を右寄せ・桁区切り。記録なしは「—」で 0 にしない。利用量を数える製品（RAG・NL2SQL）は詳細の概要と同じ注記を `usage.note` で渡し（共通の `runListUsage`）、計測していない実行は「未計測」、一部の呼び出しの利用量が無い実行は数の下に「一部計測」、LLM を呼ばなかった実行は実測の「0 token」。一覧の API は合計と計測の状態だけを返す。#3466・#3543。狭い画面では出さない）/ 製品の列（2 つまで。RAG の回答の対応、NL2SQL の行数など。狭い画面では出さない）/ 操作。
-- **状態**: 製品の状態を共通の 7 つに写す（下の表）。製品に固有の言い方は文言だけを上書きする（Agent の waiting →「承認待ち」）。
-- **絞り込み**: `RunHistoryToolbar`（`ListToolbar` を包み、並び・既定・「条件をクリア」・3 つ以上のシートを固定する）。左に検索欄（質問・実行 ID。debounce・IME は `SearchField`）、その右に `FilterSelect` を「状態 → 種類 → 期間 → 実行者」の順（無い条件は飛ばす）。選択肢は共通の値（`RUN_PERIODS` / `RUN_EXECUTOR_FILTERS` と各製品の状態・種類）、既定は「すべて」（Agent・NL2SQL の種類だけ「品質評価以外」。`RunHistoryToolbar` の `kind.defaultValue`。既定の文言が長いので欄は `md`。#1983・#1986。期間だけ `DEFAULT_RUN_PERIOD` の過去 24 時間。#7189）。条件を変えたら 1 ページ目へ戻す。0 件は「条件に一致する実行がありません」と条件のクリア（#1933）、期間だけで絞って 0 件でそれより前の実行があるときは `RunHistoryPeriodEmptyState`（期間を「すべて」にする操作。#3386）、そもそも 0 件は `EmptyState`（「まだ実行がありません」と、実行を始める画面の案内）。
+- **列**（`RunHistoryTable`）: 質問（`RowTitleButton`。`href` 付きのリンク、2 行で切り詰め、全文は Tooltip と詳細。下に対象の名前）/ 状態 / 種類（1 種類しかない一覧は出さない）/ 実行者（他の人の実行が見える利用者だけ。自分は「自分」）/ 開始日時 / 所要時間（右寄せ・等幅数字、実行中・記録なしは「—」）/ token / 費用（記録している製品だけ。Agent・RAG・NL2SQL は見出し「token」で合計の token を右寄せ・桁区切り。記録なしは「—」で 0 にしない。利用量を数える製品（RAG・NL2SQL）は詳細の概要と同じ注記を `usage.note` で渡し（共通の `runListUsage`）、計測していない実行は「未計測」、一部の呼び出しの利用量が無い実行は数の下に「一部計測」、LLM を呼ばなかった実行は実測の「0 token」。一覧の API は合計と計測の状態だけを返す。#3466・#3543。狭い画面では出さない）。製品だけの列（RAG の回答の対応、NL2SQL の評価・行数）は置かず、詳細で見る（#7353）。
+- **状態**: 製品の状態を共通の 7 つに写す（下の表）。一覧の文言は 3 製品で同じ（waiting は「承認・確認待ち」。詳細は承認と確認の回答を分けて書く）。
+- **絞り込み**: `RunHistoryToolbar`（`ListToolbar` を包み、並び・既定・「条件をクリア」・3 つ以上のシートを固定する）。左に検索欄（質問・対象の名前・実行 ID。debounce・IME は `SearchField`）、その右に `FilterSelect` を「状態 → 種類 → 期間 → 実行者」の順（無い条件は飛ばす）。選択肢は共通の値（`RUN_PERIODS` / `RUN_EXECUTOR_FILTERS` と各製品の状態・種類）、既定は「すべて」（種類だけ「品質評価以外」。`RunHistoryToolbar` の `kind.defaultValue`。既定の文言が長いので欄は `md`。#1983・#1986。期間だけ `DEFAULT_RUN_PERIOD` の過去 24 時間。#7189）。条件を変えたら 1 ページ目へ戻す。0 件は「条件に一致する実行がありません」と条件のクリア（#1933）、期間だけで絞って 0 件でそれより前の実行があるときは `RunHistoryPeriodEmptyState`（期間を「すべて」にする操作。#3386）、そもそも 0 件は `EmptyState`（「まだ実行がありません」と、実行を始める画面の案内）。
 - **件数・ページ**: 上の表のとおり。5 秒などの自動の再取得で行が変わってもページは戻さない（戻すのは条件を変えたときだけ）。
 - **行**: 題名のリンク（Tab → Enter）が主な導線、行のクリックは補助（`onRowClick`）。詳細から戻ったら、開いていた行に `aria-current` と選択の面を付ける（`selectedRunId`）。
 - **読み込み中**: 初回は `TimedLoadingState`（「実行履歴を読み込んでいます」+ 経過時間）+ `TableSkeleton`（列は 4）。再取得は前の一覧を出したまま、`PageHeader` の「最新情報を取得」の `loading`。
-- **失敗**: 一覧の位置に領域の読み取りの失敗の表示（`ApiErrorState` / `DataLoadFailureState`。左揃えの帯・「再試行」・閉じた「詳細」。messaging.md §3.6 / §3.6.1）。`ApiErrorBanner`（処理・操作の失敗の面）は使わない（#5937）。前の一覧を残す製品（NL2SQL・Agent）は、一覧を出したまま、その上に `StaleDataNotice`（いつの内容か・「再試行」）を出す。詳細の読み取りの失敗も同じ部品で出す（対象が無い・見えない 404 / 403 は §3 の「この実行は見つかりません」）。
+- **失敗**: 一覧の位置に領域の読み取りの失敗の表示（`ApiErrorState` / `DataLoadFailureState`。左揃えの帯・「再試行」・閉じた「詳細」。messaging.md §3.6 / §3.6.1）。`ApiErrorBanner`（処理・操作の失敗の面）は使わない（#5937）。前に読めた一覧があれば、一覧を出したまま、その上に `StaleDataNotice`（いつの内容か・「再試行」）を出す。詳細の読み取りの失敗も同じ部品で出す（対象が無い・見えない 404 / 403 は §3 の「この実行は見つかりません」）。
+
+- **見える範囲**: 自分が実行した行と、自分の会話で実行された行。system_admin は全員の行（`auth/visibility.py`）。製品の対象範囲では絞らず、質問（先頭 300 文字）と対象の名前だけを出す。詳細は持ち主の製品が、今の権限と対象範囲で確かめる。会話を削除した実行は、system_admin の一覧だけに残る（D-7300）。
+- **製品をまたぐ失敗**: Agent に届かなくても、一覧と RAG・NL2SQL の詳細は開ける。チャットの詳細だけが失敗の表示になる。「実行履歴」の権限があれば、チャットの詳細も開ける（「会話を開く」だけは「チャット」の権限が要る）。
 
 ### 状態の写し方
 
@@ -96,13 +103,13 @@ updated: 2026-12-07
 |---|---|---|---|---|---|
 | `queued` | 待機中 | neutral / `Clock` | — | — | `queued` |
 | `running` | 実行中 | info / `CirclePlay` | （実行中の記録があれば） | — | `running` |
-| `waiting` | 応答待ち | warning / `CirclePause` | — | — | `waiting_approval`（「承認待ち」）・確認の回答待ち |
+| `waiting` | 応答待ち（一覧は「承認・確認待ち」） | warning / `CirclePause` | — | 質問の確認が要る | `waiting_approval`・確認の回答待ち |
 | `succeeded` | 完了 | success / `CircleCheck` | `success` | SQL を実行・生成できた | `completed` |
 | `blocked` | ブロック | warning / `ShieldAlert` | `blocked`（ガードレール） | 安全性の判定で止めた | — |
-| `failed` | 失敗 | danger / `CircleX` | `error` | 生成・実行の失敗 | `failed` |
+| `failed` | 失敗 | danger / `CircleX` | `error` | 実行の失敗・回答不可（SQL の生成の途中で失敗した実行は、記録を残さない） | `failed` |
 | `cancelled` | 停止 | neutral / `CircleSlash` | 利用者が止めた | 利用者が止めた | `cancelled` |
 
-回答の質（RAG の回答の対応・検証、NL2SQL の評価）は状態に混ぜず、詳細の概要のバッジ（`badges`）と、要るなら一覧の製品の列に出す。
+回答の質（RAG の回答の対応・検証、NL2SQL の評価）は状態に混ぜず、詳細の概要のバッジ（`badges`）に出す。
 
 ## 3. 詳細
 
@@ -167,13 +174,15 @@ updated: 2026-12-07
 
 ## 6. 部品と製品の分担
 
-| `packages/ui` | 製品 |
+| 共通（一覧は `packages/system-settings`、部品は `packages/ui`） | 製品 |
 |---|---|
-| `RunHistoryTable`（列・順・狭い画面・リンク・行の操作の置き場所）、`RunHistoryToolbar`（絞り込みの並び・既定・クリア・狭い画面のシート）、`RunStatusBadge`（7 つの状態の色と形）、`formatRunDateTime` / `formatRunDuration` / `formatRunTokens`、絞り込みの値（`RUN_PERIODS` / `runPeriodSince` / `RUN_EXECUTOR_FILTERS`）と既定の文言 | データの取得（サーバーの絞り込み・offset のページ）、製品の行 → `RunHistoryItem` の写し、状態の写し、i18n の文言、行・詳細の操作の定義（`EntityAction`） |
+| `RunHistoryPage`（一覧の取得・絞り込み・ページ送り・状態・行の写し・行き先）、`ChatRunPage`（チャットの実行の詳細） | 自分の実行の詳細（`detail`）、ヘッダーに足す操作（Agent の「実行を作成」）、自分の記録ができたときの `PLATFORM_RUN_HISTORY` への書き込み（失敗しても実行は止めない） |
+| `RunHistoryTable`（列・順・狭い画面・リンク・行の操作の置き場所）、`RunHistoryToolbar`（絞り込みの並び・既定・クリア・狭い画面のシート）、`RunStatusBadge`（7 つの状態の色と形）、`formatRunDateTime` / `formatRunDuration` / `formatRunTokens`、絞り込みの値（`RUN_PERIODS` / `runPeriodSince` / `RUN_EXECUTOR_FILTERS`）と既定の文言 | 状態の写し（backend で書くとき）、詳細の操作の定義（`EntityAction`） |
 | `RunSummary`・`RunDetailSection`・`RunTimeline`・`RunDetailLayout`・`RunFactList`・`RunDetailSkeleton` | 節の中身（RAG の回答と根拠、NL2SQL の SQL と結果の要約、Agent のツールの結果・承認・成果物）、段の名前（チャットの処理の経過と同じ i18n） |
 
-## 7. 確かめること（段 2〜4 の e2e）
+## 7. 確かめること（e2e）
 
+- 一覧の mock は 3 製品で共通の `platform/packages/ui/e2e/run-history-scenario.ts`。一覧の動きは Agent `runs-layout.spec.ts` と RAG `run-history.spec.ts`、製品の中で開くチャットの詳細は RAG・NL2SQL の `shared-run-history.spec.ts` が見る。
 - 1280 / 1920 / 375px・ライト / ダークで、横あふれが無い（`measureHorizontalOverflow`）、`PageHeader` と本文の左端がそろう。
 - 一覧: 読み込み中（`TimedLoadingState` + Skeleton）・0 件・条件で 0 件・2 ページ以上（`jumpToPage`）・表示件数の既定 100。
 - 375px（`@responsive`）: 表が 2 列で、状態・日時・所要時間が題名の下に出る（`[data-run-history-compact-meta]` が見える）。

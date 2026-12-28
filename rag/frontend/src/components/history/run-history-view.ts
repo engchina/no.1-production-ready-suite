@@ -7,15 +7,11 @@
  *   （#3226）。span の無い古い形式の記録は行を作らず、古い形式の案内を出す。
  */
 import {
-  formatRunDuration,
   chatProgressTimelineStep,
-  runListUsage as sharedRunListUsage,
   runUsageView as sharedRunUsageView,
   type RunUsageView,
   type ChatProgressStep,
-  type RunExecutorFilter as SharedRunExecutorFilter,
   type RunStatus as SharedRunStatus,
-  type RunStatusFilter as SharedRunStatusFilter,
   type RunStatusLabels,
   type RunTimelineStep,
   type StatusVariant,
@@ -25,12 +21,10 @@ import {
 import { outcomeBadge, type AnswerOutcome } from "@/lib/answer-diagnostics";
 import type {
   RunDetail,
-  RunExecutorFilter,
   RunStatus,
   RunSummary,
   RunSurface,
 } from "@/lib/api";
-import { appPath } from "@/lib/base-path";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import { searchPrefillHref } from "@/components/search/search-prefill";
@@ -40,21 +34,10 @@ export function runDetailPath(runId: string): string {
   return `${APP_ROUTES.history}/${encodeURIComponent(runId)}`;
 }
 
-/**
- * 実行の詳細の文書の URL（一覧の題名の `href`。新しいタブ・URL のコピーで開く）。`/rag/` の下の配備では base を
- * 付ける（#4560。`lib/base-path.ts`）。
- */
-export function runDetailHref(runId: string): string {
-  return appPath(runDetailPath(runId));
-}
-
 export interface BadgeView {
   variant: StatusVariant;
   label: string;
 }
-
-/** RAG の実行が取りうる共通の状態（一覧の「状態」の絞り込みの選択肢）。 */
-export const RUN_STATUS_OPTIONS = ["succeeded", "blocked", "failed"] as const satisfies readonly SharedRunStatus[];
 
 const TO_SHARED_STATUS: Record<RunStatus, SharedRunStatus> = {
   success: "succeeded",
@@ -62,25 +45,9 @@ const TO_SHARED_STATUS: Record<RunStatus, SharedRunStatus> = {
   error: "failed",
 };
 
-const FROM_SHARED_STATUS: Partial<Record<SharedRunStatus, RunStatus>> = {
-  succeeded: "success",
-  blocked: "blocked",
-  failed: "error",
-};
-
 /** RAG の状態 → 共通の状態。 */
 export function toRunStatus(status: RunStatus): SharedRunStatus {
   return TO_SHARED_STATUS[status] ?? "failed";
-}
-
-/** 「状態」の絞り込み → API の `status`（すべては付けない）。 */
-export function runStatusParam(filter: SharedRunStatusFilter): RunStatus | undefined {
-  return filter === "all" ? undefined : FROM_SHARED_STATUS[filter];
-}
-
-/** 「実行者」の絞り込み（共通の self / others）→ API の `executor`（RAG は mine / others。#1954）。 */
-export function runExecutorParam(filter: SharedRunExecutorFilter): RunExecutorFilter {
-  return filter === "self" ? "mine" : filter;
 }
 
 /** 状態の文言の RAG の上書き（ブロックは安全チェックで止めた実行）。 */
@@ -91,10 +58,6 @@ export function runStatusLabels(): Partial<RunStatusLabels> {
     failed: t("history.status.error"),
   };
 }
-
-/** 種類の絞り込みの値（すべて / チャット / RAG 検索 / Wiki 検索。#6128）。 */
-export const RUN_SURFACE_FILTERS = ["all", "chat", "search", "wiki", "graph"] as const;
-export type RunSurfaceFilter = (typeof RUN_SURFACE_FILTERS)[number];
 
 export function runSurfaceLabel(surface: RunSurface): string {
   return t(`history.surface.${surface}`);
@@ -201,12 +164,7 @@ export function runTimeline(snapshot: {
   return { steps: snapshot.steps.map(chatProgressTimelineStep), traceId: snapshot.traceId, legacy: false };
 }
 
-/** 所要時間（ミリ秒）の表記（共通の書式。「1.2 秒」「2 分 5 秒」、記録なしは「—」）。 */
-export function formatRunElapsed(elapsedMs: number | null | undefined): string {
-  return formatRunDuration(elapsedMs, t("history.notRecorded"));
-}
-
-/** 利用量の文言（RAG の i18n。表示の規則は 3 製品で共通の `runUsageView` / `runListUsage`。#3419・#3543）。 */
+/** 利用量の文言（RAG の i18n。表示の規則は 3 製品で共通の `runUsageView`。#3419・#3543）。 */
 function usageLabels() {
   return {
     unmeasured: t("history.detail.usageUnmeasured"),
@@ -226,12 +184,3 @@ export function runUsageView(run: Pick<RunDetail, "model_id" | "usage">): RunUsa
   return sharedRunUsageView(run.usage, { fallbackModel: run.model_id, labels: usageLabels() });
 }
 
-/**
- * 一覧の「token」の列（#3466）。一覧の API は利用量の全体ではなく合計と計測の状態だけを返す。規則は詳細の概要と同じ
- * （共通の `runListUsage`）。
- */
-export function runListUsage(
-  run: Pick<RunSummary, "total_tokens" | "usage_measurement">
-): { tokens: number | null; note: string | null } {
-  return sharedRunListUsage(run.total_tokens, run.usage_measurement, usageLabels());
-}

@@ -721,6 +721,7 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_AUDIT_LOGS",
         # 質問テンプレート（3 製品で共有。#7273）。
         "PLATFORM_QUESTION_TEMPLATES",
+        "PLATFORM_RUN_HISTORY",
         # 会話の共有（3 製品で共有。D-7303）。
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",

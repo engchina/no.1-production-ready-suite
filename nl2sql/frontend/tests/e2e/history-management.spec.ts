@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRow } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { expectRunValueTypography } from "../../../../platform/packages/ui/e2e/run-value-typography";
 import { confirmTraceExplorer, inspectTraceStep } from "../../../../platform/packages/ui/e2e/trace-explorer";
 import { syntheticFullCallBody, syntheticCallDetails, syntheticStageDetails } from "../../../../platform/packages/ui/e2e/call-fixture";
@@ -172,17 +173,8 @@ const historyItems: HistoryRecord[] = [
   },
 ];
 
-/**
- * モックの backend の今の時刻（#3386）。画面は端末の今の時刻から期間の開始（since）を求めるので、モックは
- * 「今から何 ms 前か」を受け取り、この時刻から同じ幅だけ前を期間の開始として比べる（記録の日時は固定のまま）。
- */
+/** 記録の日時（固定）の基準の時刻。 */
 const MOCK_HISTORY_NOW = Date.parse("2026-06-22T12:00:00.000Z");
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function mockSince(since: string | null): string | null {
-  if (!since) return null;
-  return new Date(MOCK_HISTORY_NOW - (Date.now() - Date.parse(since))).toISOString();
-}
 
 function manyItems(count: number): HistoryRecord[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -196,67 +188,6 @@ function manyItems(count: number): HistoryRecord[] {
 
 interface MockOptions {
   items?: readonly HistoryRecord[];
-  othersVisible?: boolean;
-  requests?: URL[];
-  /** 一覧の応答を待たせる（読み込み中を確かめる）。 */
-  gate?: Promise<void>;
-  /** 一覧の取得を失敗させる。 */
-  fail?: () => boolean;
-}
-
-/** 種類の絞り込み（backend の `history_kind_filters`。`not_evaluation` は品質評価を除く。#1986）。 */
-function kindMatches(item: HistoryRecord, kind: string) {
-  if (kind === "all") return true;
-  if (kind === "not_evaluation") return item.kind !== "evaluation";
-  return item.kind === kind;
-}
-
-/** backend と同じく、絞り込み（q・status・kind・since・executor）→ 新しい順 → offset / limit で返す。 */
-function historyPage(url: URL, items: readonly HistoryRecord[], othersVisible: boolean) {
-  const q = (url.searchParams.get("q") ?? "").trim().toLocaleLowerCase("ja-JP");
-  const status = url.searchParams.get("status") ?? "all";
-  const kind = url.searchParams.get("kind") ?? "all";
-  const since = mockSince(url.searchParams.get("since"));
-  const executor = url.searchParams.get("executor") ?? "all";
-  const filtered = items.filter((item) => {
-    // SQL を実行せずに終わった行（停止 #3348・確認待ち・回答不可 #6030）は安全性の判定を持たず、完了・ブロックに
-    // 数えない。
-    const unexecuted = Boolean(item.run_status);
-    if (status === "cancelled" && item.run_status !== "cancelled") return false;
-    if (status === "succeeded" && (unexecuted || item.safety_is_safe !== true)) return false;
-    if (status === "blocked" && (unexecuted || item.safety_is_safe !== false)) return false;
-    if (!kindMatches(item, kind)) return false;
-    if (since && String(item.created_at) < since) return false;
-    if (executor === "mine" && item.executed_by_me === false) return false;
-    if (executor === "others" && item.executed_by_me !== false) return false;
-    const text = [item.question, item.generated_sql, item.feedback_comment].join("\n").toLocaleLowerCase("ja-JP");
-    return !q || text.includes(q);
-  });
-  const sorted = [...filtered].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1));
-  const limit = Number(url.searchParams.get("limit") ?? "100");
-  const offset = Number(url.searchParams.get("offset") ?? "0");
-  // 一覧の行は backend と同じく合計の token と計測の状態を持つ（記録の無い行はどちらも null。#3543）。
-  const pageItems = sorted.slice(offset, offset + limit).map((item) => {
-    const usage = item.usage as { total_tokens: number; measurement: string } | undefined;
-    return {
-      ...item,
-      total_tokens: usage && usage.measurement !== "unmeasured" ? usage.total_tokens : null,
-      usage_measurement: usage ? usage.measurement : null,
-    };
-  });
-  // 「全 M 件」は種類の範囲で数える（品質評価を含まない種類なら品質評価を除く。#1986）。
-  const evaluations = items.filter((item) => item.kind === "evaluation").length;
-  const unfilteredTotal = kind === "all" || kind === "evaluation" ? items.length : items.length - evaluations;
-  return {
-    items: pageItems,
-    total: sorted.length,
-    limit,
-    offset,
-    has_next: offset + pageItems.length < sorted.length,
-    unfiltered_total: unfilteredTotal,
-    others_visible: othersVisible,
-    hidden_evaluation_total: kind === "not_evaluation" && unfilteredTotal === 0 ? evaluations : 0,
-  };
 }
 
 async function mockHistory(page: Page, options: MockOptions = {}) {
@@ -269,19 +200,38 @@ async function mockHistory(page: Page, options: MockOptions = {}) {
       // 処理の経過（span）は mock の span の表に書き、行の処理の経過の API が返す（#3226 の案 A）。
       return item ? fulfillJson(route, withRecordedTrace(item.id, item)) : fulfillJson(route, "実行履歴が見つかりません。", 404);
     }
-    options.requests?.push(url);
-    if (options.gate) await options.gate;
-    if (options.fail?.()) return fulfillJson(route, "履歴更新テストエラー", 503);
-    return fulfillJson(route, historyPage(url, items, options.othersVisible ?? false));
+    return route.fallback();
   });
+  // 一覧は 3 製品で共有する記録（#7353）。記録の日時は固定なので、期間の既定（過去 24 時間）に入る時刻へずらす。
+  return mockRunHistory(page, items.map((item) => {
+    const usage = item.usage as { models: string[]; total_tokens: number; measurement: string } | undefined;
+    const runStatus = item.run_status as string | undefined;
+    return runHistoryRow({
+      product: "nl2sql",
+      run_id: item.id,
+      kind: item.kind === "query" ? "sql_generation" : "mcp",
+      status: runStatus
+        ? ({ cancelled: "cancelled", needs_clarification: "waiting", unanswerable: "failed" }[runStatus] ?? "failed")
+        : item.safety_is_safe ? "succeeded" : "blocked",
+      question: String(item.question),
+      target_name: String(item.profile_name),
+      models: usage?.models ?? [],
+      total_tokens: usage && usage.measurement !== "unmeasured" ? usage.total_tokens : null,
+      usage_measurement: usage?.measurement ?? null,
+      executed_by_me: item.executed_by_me !== false,
+      executor_display_name: String(item.executor_display_name ?? ""),
+      started_at: new Date(Date.parse(String(item.created_at)) + Date.now() - MOCK_HISTORY_NOW).toISOString(),
+      elapsed_ms: Number(item.elapsed_ms),
+    });
+  }));
 }
 
 function table(page: Page) {
-  return page.getByTestId("history-table");
+  return page.getByTestId("run");
 }
 
 function row(page: Page, id: string) {
-  return page.getByTestId(`history-table-row-${id}`);
+  return page.getByTestId(`run-row-${id}`);
 }
 
 function titleLink(page: Page, question: string) {
@@ -290,16 +240,16 @@ function titleLink(page: Page, question: string) {
 
 /** 375px は絞り込みをシートにまとめる（3 つ以上）。広い画面はツールバーの中の選択欄。 */
 async function chooseFilter(page: Page, name: "status" | "kind" | "period" | "executor", value: string) {
-  const toolbar = page.getByTestId("history-toolbar");
+  const toolbar = page.getByTestId("run-list-toolbar");
   const sheetMode = (await toolbar.getAttribute("data-list-toolbar-filters-layout")) === "sheet";
   if (sheetMode) await toolbar.getByRole("button", { name: /^絞り込み/ }).click();
-  await chooseSelectFieldOption(page.getByTestId(`history-toolbar-${name}`), value);
+  await chooseSelectFieldOption(page.getByTestId(`run-list-toolbar-${name}`), value);
   if (sheetMode) await page.keyboard.press("Escape");
 }
 
 async function expectAlignedHeader(page: Page) {
   const title = await page.getByRole("heading", { level: 1 }).boundingBox();
-  const card = await page.getByTestId("history-list-card").boundingBox();
+  const card = await page.getByTestId("run-list-toolbar").locator("xpath=ancestor::*[@data-card][1]").boundingBox();
   expect(title).not.toBeNull();
   expect(card).not.toBeNull();
   expect(Math.abs(title!.x - card!.x)).toBeLessThanOrEqual(1);
@@ -311,7 +261,7 @@ test("実行履歴は共通の表で質問・状態・種類・開始日時・�
   await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
   // 期間の既定は過去 24 時間（#7189）。期間で絞っているので件数は「N 件（全 M 件）」。
-  await expect(page.getByTestId("history-list-count")).toHaveText("3 件（全 3 件）");
+  await expect(page.getByTestId("run-list-toolbar").locator("[data-list-count]")).toHaveText("3 件（全 3 件）");
 
   const newRow = row(page, "history-new");
   await expect(newRow.locator("[data-run-status]:visible")).toHaveAttribute("data-run-status", "succeeded");
@@ -323,76 +273,20 @@ test("実行履歴は共通の表で質問・状態・種類・開始日時・�
   if (isMobile) {
     // 375px は題名と操作の 2 列で、状態・日時・所要時間・種類を題名の下の 1 行にまとめる。
     await expect(compact).toBeVisible();
-    await expect(compact).toContainText("2026/06/22");
-    await expect(compact).toContainText("チャット");
+    await expect(compact).toContainText("MCP");
     await expect(table(page).getByRole("columnheader", { name: "状態" })).toBeHidden();
   } else {
     await expect(compact).toBeHidden();
-    for (const header of ["質問", "状態", "種類", "開始日時", "所要時間", "評価", "行数"]) {
+    for (const header of ["質問", "状態", "種類", "モデル", "トークン数", "開始日時", "所要時間"]) {
       await expect(table(page).getByRole("columnheader", { name: header, exact: true })).toBeVisible();
     }
-    await expect(newRow).toContainText("チャット");
+    await expect(newRow).toContainText("MCP");
     await expect(row(page, "history-middle")).toContainText("SQL 生成");
-    await expect(row(page, "history-old")).toContainText("未実行");
   }
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   expect(await findToolbarMisalignment(page)).toEqual([]);
   expect(await findClippedPlaceholders(page)).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("history-list.png"), fullPage: true });
-});
-
-test("管理者と、自分の会話で他の人が実行した行を持つ利用者には実行者の列と絞り込みを出す（#1954）", { tag: "@responsive" }, async ({ page, isMobile }) => {
-  await page.route("**/api/auth/me", (route) => fulfillJson(route, {
-    ...systemAdminMe, is_system_admin: false, role_codes: ["ANALYST"], permissions: ["menu.history"],
-  }));
-  const requests: URL[] = [];
-  const [own, byAdmin, standalone] = historyItems;
-  await mockHistory(page, {
-    othersVisible: true,
-    requests,
-    items: [
-      { ...own, executor_display_name: "アリス", conversation_owner_display_name: "アリス" },
-      {
-        ...byAdmin, actor_user_uuid: "admin", executed_by_me: false, executor_display_name: "管理者 太郎",
-        conversation_owner_display_name: "アリス", owned_by_me: true, kind: "chat",
-      },
-      { ...standalone, executor_display_name: "アリス" },
-    ],
-  });
-  await page.goto("/history");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  if (!isMobile) {
-    await expect(table(page).getByRole("columnheader", { name: "実行者", exact: true })).toBeVisible();
-    await expect(row(page, "history-middle")).toContainText("管理者 太郎");
-    // 自分の実行は「自分」（UUID・ログイン ID を出さない）。
-    await expect(row(page, "history-new")).toContainText("自分");
-  } else {
-    await expect(row(page, "history-middle").locator("[data-run-history-compact-meta]")).toContainText("管理者 太郎");
-  }
-  await expect(page.getByText("admin", { exact: true })).toHaveCount(0);
-
-  // 実行者の絞り込み（既定 すべて）。サーバーへ executor を渡し、件数は「N 件（全 M 件）」。
-  expect(requests.at(-1)?.searchParams.get("executor")).toBeNull();
-  await chooseFilter(page, "executor", "others");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("executor")).toBe("others");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
-  await expect(page.getByTestId("history-list-count")).toHaveText("1 件（全 3 件）");
-  await chooseFilter(page, "executor", "self");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("executor")).toBe("mine");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(2);
-  // 絞り込みは作業状態に残り、再読み込みの後も同じ条件で取り直す。
-  await page.reload();
-  await expect.poll(() => requests.at(-1)?.searchParams.get("executor")).toBe("mine");
-
-  // 詳細は実行者と、実行者と違うときだけ会話の持ち主を出す。
-  await chooseFilter(page, "executor", "all");
-  await titleLink(page, "請求金額を確認").click();
-  const summary = page.getByTestId("history-detail-summary");
-  await expect(summary.locator('[data-run-fact="executor"] dd')).toHaveText("管理者 太郎");
-  await expect(summary.locator('[data-run-fact="owner"] dd')).toHaveText("自分");
-  await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
-  await titleLink(page, "監査ログを削除").click();
-  await expect(page.getByTestId("history-detail-summary").locator('[data-run-fact="owner"]')).toHaveCount(0);
 });
 
 test("実行の詳細はチャットの往復だけ「会話を開く」を出し、再実行は出さない (#2343)", { tag: "@responsive" }, async ({ page }) => {
@@ -404,7 +298,7 @@ test("実行の詳細はチャットの往復だけ「会話を開く」を出�
   await page.goto("/history");
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
   // 一覧の行にも再実行を置かない（RAG の実行履歴と同じ）。
-  await expect(page.getByTestId("history-table-row-actions-history-new")).toHaveCount(0);
+  await expect(page.getByTestId("run-row-actions-history-new")).toHaveCount(0);
   await titleLink(page, "未入金の顧客を確認").click();
   await expect(page.getByTestId("history-detail-summary")).toBeVisible();
   await expect(page.getByRole("button", { name: "この質問で再実行" })).toHaveCount(0);
@@ -440,212 +334,15 @@ test("実行の詳細はチャットの往復だけ「会話を開く」を出�
   await expect(page.getByTestId("history-detail-open-query")).toHaveCount(0);
 });
 
-test("検索・状態・種類・期間の絞り込みはサーバーへ渡し、0 件なら条件のクリアを案内する", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const requests: URL[] = [];
-  await mockHistory(page, { requests });
-  await page.goto("/history");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  // 期間の既定は 3 製品で共通の過去 24 時間（#7189）。既定のままなら「条件をクリア」を出さない。
-  const since = requests.at(-1)?.searchParams.get("since");
-  expect(Date.now() - Date.parse(String(since))).toBeGreaterThan(DAY_MS - 60 * 60 * 1000);
-  expect(Date.now() - Date.parse(String(since))).toBeLessThan(DAY_MS + 60 * 60 * 1000);
-  await expect(page.getByRole("button", { name: "条件をクリア", exact: true })).toHaveCount(0);
-
-  await chooseFilter(page, "status", "blocked");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("status")).toBe("blocked");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
-  await expect(page.getByTestId("history-list-count")).toHaveText("1 件（全 3 件）");
-
-  await chooseFilter(page, "status", "all");
-  await chooseFilter(page, "kind", "chat");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("kind")).toBe("chat");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
-
-  // 期間は今の時刻からの ISO 8601（since）。
-  await chooseFilter(page, "period", "7d");
-  await expect
-    .poll(() => Date.now() - Date.parse(String(requests.at(-1)?.searchParams.get("since"))))
-    .toBeGreaterThan(7 * DAY_MS - 60 * 60 * 1000);
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
-  await chooseFilter(page, "status", "blocked");
-  await expect(page.getByText("条件に一致する実行がありません")).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("history-no-results.png"), fullPage: true });
-  // 0 件の取り直しの間も、絞り込みの欄を残す（スケルトンに置き換えない。#739）。
-  await expect(page.getByTestId("history-toolbar")).toBeVisible();
-  await page.getByRole("button", { name: "条件をクリア" }).first().click();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  // 「条件をクリア」は期間を既定（過去 24 時間）、種類を既定（品質評価以外。#1986）へ戻す。
-  expect(Date.now() - Date.parse(String(requests.at(-1)?.searchParams.get("since")))).toBeGreaterThan(DAY_MS - 60 * 60 * 1000);
-  expect(requests.at(-1)?.searchParams.get("kind")).toBe("not_evaluation");
-
-  // 「すべて」は既定からの変更として数え、since を送らない。
-  await chooseFilter(page, "period", "all");
-  await expect.poll(() => requests.at(-1)?.searchParams.has("since")).toBe(false);
-  await expect(page.getByTestId("history-list-count")).toHaveText("全 3 件");
-  await expect(page.getByRole("button", { name: "条件をクリア", exact: true }).first()).toBeVisible();
-
-  // 検索欄（debounce・IME は SearchField）。
-  await page.getByRole("searchbox", { name: "実行履歴を検索" }).fill("AUDIT_LOG");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("q")).toBe("AUDIT_LOG");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(1);
-});
-
-test("過去 24 時間に実行が無く、それより前にはあるときは、期間を「すべて」にする操作を出す（#3386）", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const requests: URL[] = [];
-  const old = historyItems.map((item, index) => ({
-    ...item,
-    created_at: new Date(MOCK_HISTORY_NOW - (20 + index) * DAY_MS).toISOString(),
-  }));
-  await mockHistory(page, { items: old, requests });
-  await page.goto("/history");
-  const empty = page.getByTestId("history-period-empty");
-  await expect(empty).toContainText("過去 24 時間の実行はありません");
-  await expect(empty).toContainText("期間を「すべて」にすると表示します");
-  await expect(page.getByTestId("history-empty")).toHaveCount(0);
-  await expect(page.getByTestId("history-toolbar")).toBeVisible();
-  await expect(page.getByTestId("history-list-count")).toHaveText("0 件（全 3 件）");
-  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: testInfo.outputPath("history-period-empty.png"), fullPage: true });
-  await empty.getByRole("button", { name: "すべての期間を表示" }).click();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  expect(requests.at(-1)?.searchParams.has("since")).toBe(false);
-  // 選んだ「すべて」は再読込の後も残す。
-  await page.reload();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  expect(requests.at(-1)?.searchParams.has("since")).toBe(false);
-});
-
-// #1986: Agent の品質評価の Run が MCP で呼んだ実行は既定で隠し、「種類: 品質評価」「すべて」で出す。
-// MCP（外部のクライアント・Agent の Run）は種類に呼び出し元を添える。件数と「条件をクリア」は既定が基準。
-const originItems: HistoryRecord[] = [
-  ...historyItems,
-  {
-    ...historyItems[1],
-    id: "history-mcp",
-    question: "MCP で売上を確認",
-    created_at: "2026-06-23T10:00:00.000Z",
-    run_source: "mcp",
-    api_key_name: "Claude Code",
-    kind: "mcp",
-  },
-  {
-    ...historyItems[1],
-    id: "history-eval-1",
-    question: "品質評価のケース 1",
-    created_at: "2026-06-24T10:00:00.000Z",
-    run_source: "evaluation",
-    agent_run_id: "run-eval-1",
-    kind: "evaluation",
-  },
-  {
-    ...historyItems[1],
-    id: "history-eval-2",
-    question: "品質評価のケース 2",
-    created_at: "2026-06-24T11:00:00.000Z",
-    run_source: "evaluation",
-    agent_run_id: "run-eval-2",
-    kind: "evaluation",
-  },
-];
-
-test("品質評価の実行は既定で隠し、種類で品質評価・すべてを選ぶと出る（#1986）", { tag: "@responsive" }, async ({ page, isMobile }) => {
-  const requests: URL[] = [];
-  await mockHistory(page, { items: originItems, requests });
-  await page.goto("/history");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(4);
-  await expect(table(page).locator('[data-run-id^="history-eval-"]')).toHaveCount(0);
-  expect(requests.at(-1)?.searchParams.get("kind")).toBe("not_evaluation");
-  await expect(page.getByTestId("history-list-count")).toHaveText("4 件（全 4 件）");
-  await expect(page.getByRole("button", { name: "条件をクリア", exact: true })).toHaveCount(0);
-  const mcpKind = isMobile ? row(page, "history-mcp").locator("[data-run-history-compact-meta]") : row(page, "history-mcp");
-  await expect(mcpKind).toContainText("MCP（Claude Code）");
-
-  await chooseFilter(page, "kind", "evaluation");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("kind")).toBe("evaluation");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(2);
-  await expect(page.getByTestId("history-list-count")).toHaveText("2 件（全 6 件）");
-  await chooseFilter(page, "kind", "all");
-  await expect.poll(() => requests.at(-1)?.searchParams.has("kind")).toBe(false);
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(6);
-
-  // 品質評価の実行の詳細は種類「品質評価」と、処理の経過の中の「処理の詳細」に Agent の実行 ID（#2325）。
-  await titleLink(page, "品質評価のケース 1").click();
-  const summary = page.getByTestId("history-detail-summary");
-  await expect(summary.locator('[data-run-fact="kind"] dd')).toHaveText("品質評価");
-  // span の記録の無い（古い形式の）実行は開閉の見出しを出さず、古い形式の案内と処理の詳細を節の中に直接置く
-  // （#2473・#3226。空白にしない）。
-  await expect(page.getByTestId("history-detail-timeline-summary")).toHaveCount(0);
-  await expect(page.getByTestId("history-detail-timeline-legacy")).toHaveText(
-    "この実行は古い形式の記録のため、処理の経過を表示できません。",
-  );
-  await page.getByTestId("history-detail-process-details").click();
-  await expect(page.getByTestId("history-detail-caller")).toHaveCount(0);
-  await expect(page.getByTestId("history-detail-technical").locator("[data-process-identifier]")).toHaveCount(3);
-  await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
-
-  await page.getByRole("button", { name: "条件をクリア", exact: true }).first().click();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(4);
-  expect(requests.at(-1)?.searchParams.get("kind")).toBe("not_evaluation");
-});
-
-test("品質評価の実行だけがあるときは、絞り込みを残して既定で隠していることと出し方を出す（#1986）", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockHistory(page, { items: originItems.filter((item) => item.kind === "evaluation") });
-  await page.goto("/history");
-  await expect(page.getByText("品質評価の実行（2 件）は既定で表示しません。")).toBeVisible();
-  await expect(page.getByTestId("history-empty")).toHaveCount(0);
-  await expect(page.getByTestId("history-toolbar")).toBeVisible();
-  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: testInfo.outputPath("history-evaluation-hidden.png"), fullPage: true });
-  await chooseFilter(page, "kind", "evaluation");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(2);
-});
-
-test("実行履歴は初回の読み込み中を経過時間とスケルトンで示し、実行が無いときは空の状態を出す", async ({ page }) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await mockHistory(page, { items: [], gate });
-  await page.goto("/history");
-  await expect(page.getByTestId("history-list-loading")).toContainText("実行履歴を読み込んでいます");
-  await expect(page.getByTestId("history-list-skeleton")).toBeVisible();
-  release();
-  await expect(page.getByTestId("history-empty")).toContainText("まだ実行がありません");
-  await expect(page.getByTestId("history-toolbar")).toHaveCount(0);
-});
-
-test("実行履歴は 100 件ずつのサーバーのページを表の直下で移り、ページ番号の入力・表示件数を残す (#1891)", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const requests: URL[] = [];
-  await mockHistory(page, { items: manyItems(210), requests });
-  await page.goto("/history");
-  const pagination = page.getByTestId("history-pagination");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(100);
-  await expect(pagination).toContainText("1–100 / 210 件");
-  await jumpToPage(pagination, 3);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("200");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(10);
-  await expect(pagination).toContainText("201–210 / 210 件");
-  await page.screenshot({ path: testInfo.outputPath("history-page-3.png"), fullPage: true });
-  // 再読み込みの後も同じページ。
-  await page.reload();
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("200");
-  // 表示件数を変えると 1 ページ目へ戻る。
-  await chooseSelectFieldOption(pagination.getByRole("combobox"), "10");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("limit")).toBe("10");
-  expect(requests.at(-1)?.searchParams.get("offset")).toBe("0");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(10);
-});
-
 test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧へ戻ると条件・ページ・開いた行が戻る", { tag: "@responsive" }, async ({ page }) => {
-  const requests: URL[] = [];
   const items = manyItems(140);
-  await mockHistory(page, { items, requests });
+  const { requests } = await mockHistory(page, { items });
   await page.goto("/history");
-  await jumpToPage(page.getByTestId("history-pagination"), 2);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
+  await jumpToPage(page.getByTestId("run-history-pagination"), 2);
+  await expect.poll(() => requests.at(-1)?.get("offset")).toBe("100");
   await chooseFilter(page, "status", "succeeded");
-  await jumpToPage(page.getByTestId("history-pagination"), 2);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
+  await jumpToPage(page.getByTestId("run-history-pagination"), 2);
+  await expect.poll(() => requests.at(-1)?.get("offset")).toBe("100");
 
   const target = items[110];
   const link = titleLink(page, String(target.question));
@@ -655,22 +352,20 @@ test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧�
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/history\\?id=${target.id}$`));
   await expect(page.getByRole("heading", { level: 1, name: "実行の詳細" })).toBeVisible();
-  await expect(page.getByTestId("history-list-view")).toBeHidden();
-  const requestCount = requests.length;
+  await expect(page.getByTestId("run-list-toolbar")).toHaveCount(0);
 
   await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
   await expect(page).toHaveURL(/\/history$/);
   await expect(link).toBeVisible();
-  // 一覧は作り直さず、同じ条件・同じページのまま（取り直さない）。
-  expect(requests.length).toBe(requestCount);
-  await expect(page.getByTestId("history-pagination")).toContainText("101–140 / 140 件");
-  await expect(page.getByTestId("history-toolbar-status").or(page.getByTestId("history-toolbar").getByRole("button", { name: /^絞り込み（1）/ })).first()).toBeVisible();
+  // 同じ条件・同じページのまま。
+  await expect(page.getByTestId("run-history-pagination")).toContainText("101–140 / 140 件");
+  await expect(page.getByTestId("run-list-toolbar-status").or(page.getByTestId("run-list-toolbar").getByRole("button", { name: /^絞り込み（1）/ })).first()).toBeVisible();
   await expect(link).toHaveAttribute("aria-current", "true");
 
   // ブラウザの戻る・進むでも同じ。
-  await page.goForward();
-  await expect(page.getByRole("heading", { level: 1, name: "実行の詳細" })).toBeVisible();
   await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "実行の詳細" })).toBeVisible();
+  await page.goForward();
   await expect(link).toBeVisible();
 
   // URL を直接開ける（再読み込みの後も詳細）。
@@ -678,8 +373,8 @@ test("詳細は題名のリンクで ?id= の全幅の画面に開き、一覧�
   await expect(page.getByTestId("history-detail-summary")).toContainText(String(target.question));
   await page.getByRole("button", { name: "実行履歴の一覧へ戻る" }).click();
   await expect(page).toHaveURL(/\/history$/);
-  await expect.poll(() => requests.at(-1)?.searchParams.get("offset")).toBe("100");
-  expect(requests.at(-1)?.searchParams.get("status")).toBe("succeeded");
+  await expect.poll(() => requests.at(-1)?.get("offset")).toBe("100");
+  expect(requests.at(-1)?.get("status")).toBe("succeeded");
 });
 
 test("詳細は概要 → 処理の経過（処理の詳細を含む）→ SQL と結果 → フィードバックを 1 枚に並べ、段は Enter で開閉できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -859,112 +554,6 @@ test("ブロックした実行は概要に理由を出し、無い実行・見�
   await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
 });
 
-test("一覧の読み込みに失敗したら一覧の位置に再試行付きの失敗を出し、前の一覧があれば残す", async ({ page }) => {
-  let failing = true;
-  await mockHistory(page, { fail: () => failing });
-  await page.goto("/history");
-  const error = page.getByTestId("history-list-error");
-  await expect(error).toBeVisible();
-  // 3 製品で同じ領域の失敗の表示（帯・「再試行」・閉じた「詳細」。messaging.md §3.6.1。#5937）。
-  const alert = error.getByRole("alert");
-  await expect(alert).toContainText("履歴更新テストエラー");
-  await expect(alert).toHaveAttribute("data-failure-layout", "region");
-  await expect(alert.locator("details")).not.toHaveAttribute("open", "");
-  // 取得できていない条件の結果を「0 件」と取り違えさせない。
-  await expect(page.getByText("条件に一致する実行がありません")).toHaveCount(0);
-  // 行の無い表の見出しも残さない（一覧の位置は失敗の表示だけ。#5963）。
-  await expect(table(page)).toHaveCount(0);
-  failing = false;
-  await error.getByRole("button", { name: "再試行" }).click();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  await expect(error).toHaveCount(0);
-
-  // 前の一覧があれば残し、いつの内容かを示す（前回の内容は読めるので warning）。
-  failing = true;
-  await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
-  const stale = page.getByTestId("history-list-card").locator("[data-failure-kind]");
-  await expect(stale).toContainText("時点の内容を表示しています");
-  await expect(stale).toContainText("履歴更新テストエラー");
-  await expect(error).toHaveCount(0);
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  failing = false;
-  await stale.getByRole("button", { name: "再試行" }).click();
-  await expect(stale).toHaveCount(0);
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-});
-
-test("一覧の「再試行」の取り直しの間は失敗の表示を残し、押した「再試行」だけが回る", async ({ page }, testInfo) => {
-  // 応答を止めるための鍵（再試行の取り直しの間の画面を確かめる。#5955）。
-  let failing = true;
-  let hold: Promise<void> | undefined;
-  let release = () => {};
-  const holdNext = () => {
-    hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-  };
-  await mockHistory(page, { fail: () => failing });
-  // 後から登録した route が先に呼ばれる。止める間だけ待ってから mockHistory の応答に渡す。
-  await page.route((url) => url.pathname === "/api/nl2sql/history", async (route) => {
-    const waiting = hold;
-    if (waiting) {
-      hold = undefined;
-      await waiting;
-    }
-    await route.fallback();
-  });
-  const card = page.getByTestId("history-list-card");
-  const spinners = page.locator(".pr-spinner");
-  const header = page.getByRole("button", { name: "最新情報を取得", exact: true });
-
-  // 一覧が無いままの失敗: 再試行の間も失敗の表示と「再試行」を残し、スピナーは押した「再試行」の 1 つだけ。
-  await page.goto("/history");
-  const error = page.getByTestId("history-list-error");
-  await expect(error).toBeVisible();
-  failing = false;
-  holdNext();
-  const retry = error.getByRole("button", { name: "再試行" });
-  await retry.click();
-  await expect(retry).toHaveAttribute("aria-busy", "true");
-  await expect(error).toBeVisible();
-  await expect(page.getByTestId("history-list-loading")).toHaveCount(0);
-  await expect(retry.locator(".pr-spinner")).toHaveCount(1);
-  await expect(spinners).toHaveCount(1);
-  await card.screenshot({ path: testInfo.outputPath("history-retry-unavailable.png") });
-  release();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  await expect(error).toHaveCount(0);
-  await expect(spinners).toHaveCount(0);
-
-  // 一覧を出したままの失敗: 前の一覧と古い内容の案内を残し、スピナーは押した「再試行」の 1 つだけ。
-  failing = true;
-  await header.click();
-  const stale = card.locator("[data-failure-kind]");
-  await expect(stale).toContainText("時点の内容を表示しています");
-  failing = false;
-  holdNext();
-  const staleRetry = stale.getByRole("button", { name: "再試行" });
-  await staleRetry.click();
-  await expect(staleRetry).toHaveAttribute("aria-busy", "true");
-  await expect(stale).toBeVisible();
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  await expect(staleRetry.locator(".pr-spinner")).toHaveCount(1);
-  await expect(spinners).toHaveCount(1);
-  await expect(header).not.toHaveAttribute("aria-busy", "true");
-  await card.screenshot({ path: testInfo.outputPath("history-retry-stale.png") });
-  release();
-  await expect(stale).toHaveCount(0);
-  await expect(spinners).toHaveCount(0);
-
-  // 「最新情報を取得」の取り直しはヘッダーのボタンの 1 つだけ（変えない）。
-  holdNext();
-  await header.click();
-  await expect(header).toHaveAttribute("aria-busy", "true");
-  await expect(spinners).toHaveCount(1);
-  release();
-  await expect(header).not.toHaveAttribute("aria-busy", "true");
-});
-
 test("詳細の読み込みに失敗したら再試行付きの失敗を出し、前の内容があれば残す", async ({ page }) => {
   await mockHistory(page);
   let failing = true;
@@ -1004,7 +593,7 @@ for (const theme of ["light", "dark"] as const) {
       profile_name: "プロファイル_WITH_A_VERY_LONG_UNBROKEN_IDENTIFIER_0123456789",
       executable_sql: `SELECT "VERY_LONG_UNBROKEN_FILTER_IDENTIFIER_0123456789" FROM "V_EMP_DEPT"`,
     };
-    await mockHistory(page, { items: [long, ...historyItems.slice(1)], othersVisible: true });
+    await mockHistory(page, { items: [long, ...historyItems.slice(1)] });
     await page.goto("/history");
     await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
     for (const width of isMobile ? [375] : [1280, 1920]) {
@@ -1063,27 +652,6 @@ const CANCELLED_ITEMS = [
   cancelledItem("history-cancel-screen", { via: "screen", actor_display_name: "" }),
 ];
 
-test("停止した実行は一覧で「停止」になり、状態の絞り込みで選べ、評価と行数を持たない (#3348)", async ({ page }) => {
-  const requests: URL[] = [];
-  await mockHistory(page, { items: [...CANCELLED_ITEMS, ...historyItems], requests });
-  await page.goto("/history");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(6);
-  const cancelledRow = row(page, "history-cancel-mcp");
-  await expect(cancelledRow.locator("[data-run-status]:visible")).toHaveAttribute("data-run-status", "cancelled");
-  // 評価の列は「—」（評価できない）、行数は「未実行」。
-  await expect(cancelledRow).toContainText("—");
-  await expect(cancelledRow).toContainText("未実行");
-  await expect(cancelledRow).not.toContainText("未評価");
-
-  await chooseFilter(page, "status", "cancelled");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("status")).toBe("cancelled");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(3);
-  await expect(page.getByTestId("history-list-count")).toHaveText("3 件（全 6 件）");
-  await chooseFilter(page, "status", "succeeded");
-  await expect(table(page).locator("[data-run-id]")).toHaveCount(2);
-  await expect(row(page, "history-cancel-mcp")).toHaveCount(0);
-});
-
 for (const [id, text] of [
   ["history-cancel-mcp", "管理 花子 · MCP（合成のキー A）"],
   ["history-cancel-agent", "自分 · Agent の実行から"],
@@ -1128,20 +696,12 @@ const UNEXECUTED_ITEMS = [
   unexecutedItem("history-unanswerable", "unanswerable"),
 ];
 
-test("確認待ち・回答不可の行は一覧と詳細でその状態を出し、評価と SQL を持たない (#6030)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("確認待ち・回答不可の行は一覧に状態を出し、詳細に評価と SQL を持たない (#6030)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockHistory(page, { items: [...UNEXECUTED_ITEMS, ...historyItems] });
   await page.goto("/history");
   await expect(table(page).locator("[data-run-id]")).toHaveCount(5);
-  for (const [id, status, label] of [
-    ["history-needs-clarification", "waiting", "確認待ち"],
-    ["history-unanswerable", "failed", "回答不可"],
-  ] as const) {
-    const item = row(page, id);
-    const badge = item.locator("[data-run-status]:visible");
-    await expect(badge).toHaveAttribute("data-run-status", status);
-    await expect(badge).toHaveText(label);
-    await expect(item).toContainText("未実行");
-    await expect(item).not.toContainText("未評価");
+  for (const [id, status] of [["history-needs-clarification", "waiting"], ["history-unanswerable", "failed"]] as const) {
+    await expect(row(page, id).locator("[data-run-status]:visible")).toHaveAttribute("data-run-status", status);
   }
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath(`history-unexecuted-list-${testInfo.project.name}.png`) });

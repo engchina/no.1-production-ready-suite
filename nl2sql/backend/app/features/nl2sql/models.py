@@ -2332,6 +2332,8 @@ class HistoryItem(BaseModel):
     # 停止で終わった実行（#3348）。空は SQL を実行した行（完了・ブロックは `safety_is_safe`）。
     # 停止の行は SQL・実行結果・評価を持たない。
     run_status: HistoryRunStatus = ""
+    # SQL を作ったが、実行に失敗した（安全性の判定とは別。#7353）。
+    execution_failed: bool = False
     # 取り消した人と入口（停止の行だけ。取消の要求の記録から写す。#3348）。入口は MCP の
     # `nl2sql_cancel_job`（`mcp`。API キーの ID か Agent の Run の ID）か画面（空）。応答では
     # `cancellation` に置き換え、この 4 つは返さない（`_with_history_people`）。

@@ -68,8 +68,6 @@ async function mockApi(page: Page, currentUser: CurrentUser = SYSTEM_ADMIN_USER)
             }
           : path === "/api/security/users" || path === "/api/security/roles"
             ? []
-          : path === "/api/nl2sql/history"
-            ? { items: [] }
             : null;
     await route.fulfill({
       status: 200,

@@ -1,3 +1,4 @@
+import { mockRunHistory, runHistoryRows } from "../../../platform/packages/ui/e2e/run-history-scenario";
 import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { mockAuditLogs } from "../../../platform/packages/ui/e2e/audit-log-scenario";
 import { mockQuestionTemplates } from "../../../platform/packages/ui/e2e/question-templates-scenario";
@@ -313,36 +314,8 @@ async function mockSettingsAndFeedback(page: Page) {
 
 /** 実行履歴（#1890）の一覧と詳細、API キー（全員の一覧・自分のキー。#1805・#1873）。 */
 async function mockHistoryAndApiKeys(page: Page) {
-  // 状態の表示（success / blocked / error）と、チャット・検索の両方を並べる。
-  const runs = (["success", "blocked", "error"] as const).map((status, index) => ({
-    run_id: `run-${index + 1}`,
-    surface: index % 2 === 0 ? "chat" : "search",
-    search_answer_profile_id: "bv-1",
-    search_answer_profile_name: "経理アシスタント",
-    question: `経費申請の期限 ${index + 1}`,
-    answer_generated: index % 2 === 0,
-    status,
-    answer_outcome: index % 2 === 0 ? "answered" : null,
-    confidence: index % 2 === 0 ? "high" : null,
-    needs_human_review: index % 2 === 0 ? false : null,
-    citation_count: 1,
-    elapsed_ms: 1200,
-    error_stage: status === "error" ? "retrieval" : null,
-    model_id: null,
-    conversation_id: index % 2 === 0 ? `conv-${index + 1}` : null,
-    message_id: index % 2 === 0 ? `msg-${index + 1}` : null,
-    created_at: NOW,
-    executed_by_me: true,
-    executor_display_name: "ローカル利用者",
-  }));
-  await page.route("**/api/history/runs**", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname !== "/api/history/runs") {
-      await route.fulfill({ status: 404, json: { data: null, error_messages: ["実行が見つかりません。"], warning_messages: [] } });
-      return;
-    }
-    await route.fulfill({ json: listPage(runs) });
-  });
+  // 3 製品で共有する一覧（#7353）。状態の表示と、3 製品の実行を並べる。
+  await mockRunHistory(page, runHistoryRows(7));
 
   const apiKey = (id: string, name: string, overrides: Record<string, unknown> = {}) => ({
     id,

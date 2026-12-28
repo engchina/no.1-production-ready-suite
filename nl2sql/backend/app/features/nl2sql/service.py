@@ -63,6 +63,7 @@ from pr_backend_core.observability.model_usage import (
     ModelUsageCollector,
     RunModelUsage,
     add_run_usage,
+    run_usage_summary_fields,
 )
 from pr_backend_core.observability.request_context import bind_log_context
 from pr_backend_core.observability.tracing import (
@@ -88,6 +89,7 @@ from pr_system_settings.auth.visibility import (
 )
 from pr_system_settings.chat_attachments import AttachmentNotice, ReadControl
 from pr_system_settings.model import enterprise_ai_connection, enterprise_ai_model_catalog
+from pr_system_settings.run_history.records import RunRecord, RunStatus
 from pydantic import BaseModel, ValidationError
 from pydantic import Field as PydanticField
 
@@ -4677,6 +4679,45 @@ def _history_item_matches_payload_filters(
 # （画面）・MCP・品質評価（#1986）。`not_evaluation` は品質評価の行を除く（画面の既定
 # 「品質評価以外」）。
 HISTORY_KIND_NOT_EVALUATION = "not_evaluation"
+_SHARED_RUN_STATUSES: dict[HistoryRunStatus, RunStatus] = {
+    "cancelled": "cancelled",
+    "needs_clarification": "waiting",
+    "unanswerable": "failed",
+}
+
+
+def shared_run_record(job: StoredJob, item: HistoryItem) -> RunRecord | None:
+    """実行履歴の行を、3 製品で共有する一覧の行にする（#7353）。
+
+    Agent の Run が呼んだ実行と、この製品の前のチャットは None（一覧に出さない）。
+    """
+    if item.agent_run_id or item.conversation_owner_user_uuid:
+        return None
+    total_tokens, measurement = run_usage_summary_fields(item.usage)
+    return RunRecord(
+        product="nl2sql",
+        run_id=item.id,
+        # 外部の MCP クライアントの実行は、今までどおり「MCP」で残す。
+        kind=item.run_source or "sql_generation",
+        status=_SHARED_RUN_STATUSES.get(
+            item.run_status,
+            "blocked"
+            if not item.safety_is_safe
+            else "failed"
+            if item.execution_failed
+            else "succeeded",
+        ),
+        question=item.question,
+        started_at=_parse_job_time(job.started_at or job.created_at) or datetime.now(UTC),
+        target_name=item.profile_name,
+        models=tuple(item.usage.models) if item.usage is not None else (),
+        total_tokens=total_tokens,
+        usage_measurement=measurement,
+        executor_user_uuid=item.actor_user_uuid,
+        elapsed_ms=item.elapsed_ms,
+    )
+
+
 HISTORY_KIND_FILTERS = ("all", HISTORY_KIND_NOT_EVALUATION, "chat", "query", "mcp", "evaluation")
 HISTORY_STATUS_FILTERS = ("all", "succeeded", "blocked", HISTORY_RUN_STATUS_CANCELLED)
 # 停止の行（#3348）。安全性の判定・評価を持たないので、完了・ブロック・フィードバックの一覧から
@@ -5925,6 +5966,7 @@ class Nl2SqlService:
         repository = self._incremental_repository
         if repository is None or (job.status == JobStatus.PENDING and job.attempt == 0):
             self._persist_entities(documents)
+            self._record_shared_run(job, history)
             return
         owner = self._job_execution_owner(job)
         if owner is None or job.execution_owner != owner:
@@ -5960,6 +6002,26 @@ class Nl2SqlService:
         # 読む。その文書のキャンセル要求の印を、直後の stage の境界の確認に使う（往復を省く。
         # #904）。
         self._remember_job_probe(job.job_id, bool(saved.get(_JOB_CANCEL_MARK)))
+        self._record_shared_run(job, history)
+
+    def _record_shared_run(self, job: StoredJob, history: HistoryItem | None) -> None:
+        """3 製品で共有する実行履歴の一覧に、SQL 生成の実行を書く（#7353）。
+
+        Agent が呼んだ実行はチャットの詳細に出るので書かない。失敗しても結果は返す。
+        """
+        if history is None or (record := shared_run_record(job, history)) is None:
+            return
+        try:
+            from app.security.service import get_security_service
+
+            get_security_service().run_history.upsert([record])
+        except Exception:
+            # 一覧は補助。SQL の生成と、この製品の記録を止めない。
+            logger.warning(
+                "nl2sql_shared_run_history_not_saved",
+                exc_info=True,
+                extra={"job_id": job.job_id},
+            )
 
     def _remember_job_probe(self, job_id: str, cancel_requested: bool) -> None:
         probes: dict[str, tuple[float, bool]] = getattr(self._job_execution_context, "probes", {})
@@ -12474,6 +12536,13 @@ class Nl2SqlService:
                     exc=exc,
                     operation_error_code="feedback_delete_failed",
                 )
+        try:
+            from app.security.service import get_security_service
+
+            get_security_service().run_history.delete("nl2sql", sorted(ids))
+        except Exception:
+            # 一覧は補助。この製品の記録の削除は終わっている。
+            logger.warning("nl2sql_shared_run_history_not_deleted", exc_info=True)
         with self._lock:
             self._history = [item for item in self._history if item.id not in ids]
             for item_id in ids:
@@ -25365,6 +25434,7 @@ class Nl2SqlService:
             rewritten_question=rewritten,
             executable_sql=result.executable_sql,
             safety_is_safe=result.safety.is_safe,
+            execution_failed=execution_error is not None,
             result_row_count=(
                 chat_execution.results.total if chat_execution is not None else result.results.total
             ),

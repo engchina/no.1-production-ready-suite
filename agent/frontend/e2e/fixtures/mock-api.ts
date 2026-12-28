@@ -26,6 +26,7 @@ import {
   type CurrentUserPayload,
 } from "./auth";
 import { maskUrlCredentials, mcpUrlCredentialProblem } from "../../src/lib/mcp-url";
+import { runHistoryPage, type RunHistoryMockRow } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { SYNTHETIC_TRACE_ID, progressEventsForStatus } from "./chat-progress-events";
 
 type Json = Record<string, unknown>;
@@ -797,6 +798,8 @@ function createState() {
     // 保存先（`GET /api/runtime/storage`。#839）。既定は Oracle に保存している状態。
     runtimeStorage: clone(RUNTIME_STORAGE_PERSISTENT) as Json,
     runs: [] as Json[],
+    // 共有の実行履歴の、Agent のほかの行（#7353）。
+    runHistory: [] as RunHistoryMockRow[],
     // 会話の一覧（`GET /api/threads`）の期間の日数（`history_days`。#2340）。null は応答に付けない（期間の表示なし）。
     chatHistoryDays: null as number | null,
     // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `user_display_names`。#1696）。
@@ -1112,13 +1115,6 @@ function findRole(state: MockApiState, roleId: string): Json {
   return findOr404(state.security.roles, "role_id", roleId, "role");
 }
 
-/** 実行履歴の種類の絞り込み（backend の `_run_kind_matches`。`not_evaluation` は品質評価を除く。#1983）。 */
-function runKindMatches(source: string, kind: string | null): boolean {
-  if (!kind) return true;
-  if (kind === "not_evaluation") return source !== "evaluation";
-  return source === kind;
-}
-
 function skillFromPayload(payload: Json, source: string, current?: Json): Json {
   return {
     description: "",
@@ -1292,15 +1288,6 @@ function termsMatch(terms: string[], fields: unknown[]): boolean {
   return terms.every((term) => haystack.includes(term));
 }
 
-/** 実行履歴の状態の絞り込み（`active` は queued / running / waiting_confirmation。backend と同じ）。 */
-function runStatusMatches(status: string, filter: string | null): boolean {
-  if (!filter) return true;
-  if (filter === "active") return ["queued", "running", "waiting_confirmation"].includes(status);
-  // 応答待ち（承認待ち・確認待ち。実行履歴の共通の状態。#1955）。
-  if (filter === "waiting") return ["waiting_approval", "waiting_confirmation"].includes(status);
-  return status === filter;
-}
-
 /** 終わった Run の終了日時（backend の `run_finished_at`。終わりの Event の時刻）。 */
 function runFinishedAt(run: Json): string | null {
   if (!["completed", "failed", "cancelled"].includes(String(run.status))) return null;
@@ -1397,6 +1384,29 @@ function runSummaryOf(run: Json): Json {
     })(),
     total_tokens: typeof (run.usage as Json | undefined)?.total_tokens === "number" ? (run.usage as Json).total_tokens : null,
     models: typeof (run.usage as Json | undefined)?.model === "string" && (run.usage as Json).model ? [(run.usage as Json).model] : [],
+  };
+}
+
+/** 共有の実行履歴の行（backend の `shared_run_record`。#7353）。 */
+function runHistoryRowOf(state: MockApiState, run: Json): RunHistoryMockRow {
+  const summary = runSummaryOf(run);
+  const source = String(summary.source);
+  const status = String(run.status);
+  const tokens = summary.total_tokens as number | null;
+  return {
+    product: "agent",
+    run_id: String(run.id),
+    kind: ["automation", "mcp", "evaluation"].includes(source) ? source : "chat",
+    status: status.startsWith("waiting") ? "waiting" : status === "completed" ? "succeeded" : status,
+    question: String(run.goal ?? ""),
+    target_name: String(state.agents.find((agent) => agent.id === run.agent_id)?.name ?? ""),
+    models: summary.models as string[],
+    total_tokens: tokens,
+    usage_measurement: tokens === null ? null : "complete",
+    executed_by_me: isViewer(state, run.created_by_user_uuid ?? "local"),
+    executor_display_name: viewerDisplayName(state, run.created_by_user_uuid ?? "local"),
+    started_at: new Date(String(run.created_at)).toISOString(),
+    elapsed_ms: summary.duration_ms as number | null,
   };
 }
 
@@ -1796,61 +1806,18 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   // --- Run / 承認 / 監査 ---
   // 一覧は利用者の対象範囲の業務 Agent の Run だけ（backend の `_filter_runs_for_actor`）。行は要約で、
   // 状態・検索語で絞り、limit / offset で切り出す（#1897）。並びは state の順（spec が並べた順）。
-  if (method === "GET" && at("runs")) {
-    const visible = state.runs.filter((run) => agentAllowed(state, run.agent_id));
-    const status = query.get("status");
-    const terms = searchTerms(query.get("q"));
-    const agentNames = new Map(state.agents.map((agent) => [String(agent.id), String(agent.name)]));
-    // 実行者の絞り込み（すべて / 自分が実行 / 他の人が実行。#1954）。
-    const executor = query.get("executor") ?? "all";
-    // 種類（きっかけ）と期間（`since` 以後に始めた Run。#1955）。
-    const kind = query.get("kind");
-    const since = query.get("since");
+  // 3 製品で共有する実行履歴の一覧（#7353）。Agent の Run に、テストが足したほかの製品の行（`state.runHistory`）を混ぜる。
+  if (method === "GET" && at("run-history")) {
     // 画面は端末の今の時刻から期間の開始を求める。モックの記録は MOCK_NOW の時刻なので、backend の時計が
     // MOCK_NOW にあるとみなし、今から同じ幅だけ前を期間の開始として比べる（既定の過去 24 時間。#7189）。
-    const sinceMs = since ? Date.parse(MOCK_NOW) - (Date.now() - Date.parse(since)) : null;
-    const matched = visible.filter(
-      (run) =>
-        runStatusMatches(String(run.status), status) &&
-        runKindMatches(String(runSummaryOf(run).source), kind) &&
-        (sinceMs === null || Date.parse(String(run.created_at)) >= sinceMs) &&
-        (executor === "all" || isViewer(state, run.created_by_user_uuid ?? "local") === (executor === "mine")) &&
-        termsMatch(terms, [run.goal, run.id, run.agent_id, agentNames.get(String(run.agent_id))]),
+    const params = new URLSearchParams(query);
+    const since = params.get("since");
+    if (since) params.set("since", new Date(Date.parse(MOCK_NOW) - (Date.now() - Date.parse(since))).toISOString());
+    const page = runHistoryPage(
+      [...state.runs.map((run) => runHistoryRowOf(state, run)), ...state.runHistory],
+      params
     );
-    const page = pageOfItems(
-      matched.map((run): Json => {
-        const viewer = runViewerOf(state, run);
-        return {
-          ...runSummaryOf(run),
-          executed_by_me: viewer.executed_by_me,
-          executor_display_name: viewer.executor_display_name,
-          can_decide: viewer.can_decide,
-        };
-      }),
-      pageOf(query)
-    );
-    // system_admin には実行した利用者の表示名（「利用者」の列。#1889）を返す。持ち主での絞り込みは backend のテストで確かめる。
-    const creatorDisplayNames = state.auth.currentUser?.is_system_admin
-      ? Object.fromEntries(
-          page.items
-            .map((run) => String(run.created_by_user_uuid ?? ""))
-            .filter((uuid) => uuid && state.creatorDisplayNames[uuid])
-            .map((uuid) => [uuid, state.creatorDisplayNames[uuid]])
-        )
-      : {};
-    // 他の人が実行した Run を見られるか（「実行者」の列と絞り込み。#1955）。
-    const hasOtherExecutors =
-      Boolean(state.auth.currentUser?.is_system_admin) ||
-      visible.some((run) => !isViewer(state, run.created_by_user_uuid ?? "local"));
-    // 「全 N 件」は種類の範囲で数える（品質評価を含まない種類のときは品質評価の Run を除く。#1983）。
-    const evaluationTotal = visible.filter((run) => runSummaryOf(run).source === "evaluation").length;
-    return {
-      ...page,
-      unfiltered_total: !kind || kind === "evaluation" ? visible.length : visible.length - evaluationTotal,
-      evaluation_total: evaluationTotal,
-      creator_display_names: creatorDisplayNames,
-      has_other_executors: hasOtherExecutors,
-    };
+    return { ...page, others_visible: page.others_visible || Boolean(state.auth.currentUser?.is_system_admin) };
   }
   // 承認の一覧（#1897）。状態（pending / decided）・検索語で絞り、limit / offset で切り出す。
   if (method === "GET" && at("approvals")) {

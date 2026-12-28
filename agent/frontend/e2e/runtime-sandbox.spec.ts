@@ -165,22 +165,6 @@ for (const [name, path, bar] of [
   });
 }
 
-test("実行履歴の一覧: 行の操作から承認するときも、確認の中にコマンドを出す", async ({ page, mockApi }) => {
-  seedApproval(mockApi);
-  await page.goto("/runs");
-  const row = page.getByRole("row").filter({ hasText: "合計を計算して" });
-  const trigger = row.getByRole("button", { name: /操作/ }).last();
-  await trigger.click();
-  await page.getByRole("menuitem", { name: "承認", exact: true }).click();
-  const dialog = page.getByRole("alertdialog");
-  await expect(dialog.getByRole("region", { name: "実行するコマンド" })).toHaveText(COMMAND, { useInnerText: true });
-  // 開いた直後の Escape は、ダイアログがフォーカスを受け取る前だと届かない。
-  await expect(dialog.locator(":focus")).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-});
-
 test("承認の画面とチャットに、コマンドを改行のまま出す", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedApproval(mockApi);
   await page.goto("/approvals?id=approval-sandbox");

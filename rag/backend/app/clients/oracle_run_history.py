@@ -17,11 +17,23 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.logging import safe_exception_fields
+from pr_backend_core.observability.model_usage import run_usage_totals
 from pr_system_settings.auth.visibility import RunExecutorFilter
+from pr_system_settings.run_history.records import (
+    RUN_HISTORY_MERGE_SQL,
+    RunKind,
+    RunRecord,
+    RunStatus,
+    run_binds,
+)
+from pr_system_settings.run_history.records import (
+    RUN_HISTORY_TABLE as SHARED_RUN_HISTORY_TABLE,
+)
 
 from app.clients.oracle import (
     OracleClient,
@@ -29,6 +41,7 @@ from app.clients.oracle import (
     _execute,
     _execute_count,
     _feedback_owner_scope,
+    _fetch_one,
     _json_bind,
     _json_input_sizes,
     _like_pattern,
@@ -250,6 +263,90 @@ def _json_value(value: object) -> Any:
     return value
 
 
+# 3 製品で共有する一覧（`PLATFORM_RUN_HISTORY`。#7353）に書く種類。前のチャットは書かない。
+_SHARED_KINDS: dict[object, RunKind] = {
+    "search": "rag_search",
+    "wiki": "wiki_search",
+    "graph": "graph_search",
+}
+_SHARED_STATUSES: dict[object, RunStatus] = {
+    "success": "succeeded",
+    "blocked": "blocked",
+    "error": "failed",
+}
+
+
+def shared_run_record(
+    record: Mapping[str, object], *, user_uuid: str | None, target_name: str
+) -> RunRecord | None:
+    """実行を、3 製品で共有する一覧の行にする（一覧に出さない種類は None）。"""
+    kind = _SHARED_KINDS.get(record["surface"])
+    if kind is None:
+        return None
+    stages = record.get("stages")
+    usage = stages.get("usage") if isinstance(stages, Mapping) else None
+    usage = usage if isinstance(usage, Mapping) else {}
+    total_tokens, measurement = run_usage_totals(
+        usage.get("total_tokens"), usage.get("measurement")
+    )
+    recorded = usage.get("models")
+    models = [str(model) for model in recorded] if isinstance(recorded, list) else []
+    if not models and record.get("model_id"):
+        models = [str(record["model_id"])]
+    question, elapsed = record.get("question"), record.get("elapsed_ms")
+    elapsed_ms = float(elapsed) if isinstance(elapsed, int | float) else None
+    return RunRecord(
+        product="rag",
+        run_id=str(record["run_id"]),
+        kind=kind,
+        status=_SHARED_STATUSES[record["status"]],
+        question=str(question) if question else None,
+        # 記録は実行の終わりに作る。
+        started_at=datetime.now(UTC) - timedelta(milliseconds=elapsed_ms or 0),
+        target_name=target_name,
+        models=tuple(models),
+        total_tokens=total_tokens,
+        usage_measurement=measurement,
+        executor_user_uuid=user_uuid,
+        elapsed_ms=None if elapsed_ms is None else round(elapsed_ms),
+    )
+
+
+def _save_shared_run(
+    connection: OracleConnectionProtocol, record: Mapping[str, object], user_uuid: str | None
+) -> None:
+    """共有する一覧に書く。失敗しても、この製品の記録は残す。"""
+    try:
+        profile = _fetch_one(
+            connection,
+            "SELECT name FROM rag_search_answer_profiles "
+            "WHERE search_answer_profile_id = :profile_id",
+            {"profile_id": record.get("search_answer_profile_id")},
+        )
+        shared = shared_run_record(
+            record,
+            user_uuid=user_uuid,
+            # 名前を変えた・消した後も読めるように、実行のときの名前を残す。
+            target_name=str(profile["name"]) if profile else "",
+        )
+        if shared is not None:
+            import oracledb
+
+            _execute(
+                connection,
+                RUN_HISTORY_MERGE_SQL,
+                run_binds(shared),
+                # datetime の既定の型（DATE）は秒までしか持たない。
+                input_sizes={"started_at": oracledb.DB_TYPE_TIMESTAMP},
+            )
+    except Exception as exc:
+        # 一覧は補助。検索と、この製品の記録を止めない。
+        logger.warning(
+            "shared run history record failed",
+            extra={"trace_id": record["run_id"], **safe_exception_fields(exc)},
+        )
+
+
 class RunHistoryStore:
     """実行履歴の読み書き（OracleClient の接続と transaction を使う）。"""
 
@@ -343,6 +440,8 @@ class RunHistoryStore:
                     )
                 except Exception:
                     logger.warning("trace_body_failure_snapshot_save_failed")
+            if record["surface"] in _SHARED_KINDS:
+                _save_shared_run(connection, record, context.user_uuid)
 
         await self._oracle._run_transaction(operation)  # noqa: SLF001
         confirm_trace_body_saved(saved_trace)
@@ -449,9 +548,24 @@ class RunHistoryStore:
             )
             if deleted:
                 release_deleted_trace_body_owners(connection, "history")
+                _delete_purged_shared_runs(connection)
             return deleted
 
         return await self._oracle._run_transaction(operation)  # noqa: SLF001
+
+
+def _delete_purged_shared_runs(connection: OracleConnectionProtocol) -> None:
+    """保持期間を過ぎて消した実行を、共有する一覧からも消す（失敗しても清掃は続ける）。"""
+    try:
+        _execute(
+            connection,
+            f"DELETE FROM {SHARED_RUN_HISTORY_TABLE} s WHERE s.PRODUCT = 'rag' AND NOT EXISTS "
+            f"(SELECT 1 FROM {RUN_HISTORY_TABLE} r WHERE r.run_id = s.RUN_ID)",
+            {},
+        )
+    except Exception as exc:
+        # 一覧は補助。清掃を止めない。
+        logger.warning("shared run history purge failed", extra=safe_exception_fields(exc))
 
 
 def owner_user_uuids(rows: Sequence[Mapping[str, object]]) -> list[str]:

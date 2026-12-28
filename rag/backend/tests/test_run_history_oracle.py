@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import uuid4
 
 import pytest
 from pr_system_settings.auth.visibility import RunExecutorFilter
+from pr_system_settings.run_history.records import (
+    RUN_HISTORY_DDL,
+    RUN_HISTORY_MERGE_SQL,
+    RUN_HISTORY_TABLE,
+)
 
 from app.clients.oracle import OracleClient, OracleConnectionProtocol, _execute
 from app.clients.oracle_run_history import RunHistoryStore
@@ -482,3 +488,90 @@ async def test_feedback_detail_reads_execution_from_the_run_history() -> None:
     assert own == {"outcome": "success", "elapsed_ms": 842.5, "citation_count": 3}
     # 他人の実行は結び付けない（#457）。
     assert foreign == {"outcome": None, "elapsed_ms": None, "citation_count": None}
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_searches_are_written_to_the_shared_list_on_real_oracle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """検索の実行だけを、3 製品で共有する一覧に書き、清掃で一緒に消す（#7353）。"""
+    from app.clients import oracle_run_history as module
+
+    oracle = OracleClient()
+    store = RunHistoryStore(oracle)
+    suffix = uuid4().hex[:12]
+    table = f"TMP_RH_{suffix}".upper()
+    run_ids = {surface: f"pytest-shared-{surface}-{suffix}" for surface in module.RUN_SURFACES}
+
+    async def execute(*statements: str) -> None:
+        def operation(connection: OracleConnectionProtocol) -> None:
+            for statement in statements:
+                _execute(connection, statement, {})
+
+        await oracle._run_transaction(operation)
+
+    async def save(surface: str) -> None:
+        await store.save_run(
+            {
+                "run_id": run_ids[surface],
+                "surface": surface,
+                "question": "合成の質問 " + "あ" * 5000,
+                "status": "success",
+                "elapsed_ms": 1500.4,
+                "model_id": "model-a",
+                "stages": {"usage": {"total_tokens": 7, "measurement": "partial"}},
+            }
+        )
+
+    async def shared() -> list[dict[str, object]]:
+        return await oracle._fetch_all(
+            f"SELECT run_id, kind, status, models, total_tokens, elapsed_ms, executor_user_uuid,"
+            f" DBMS_LOB.GETLENGTH(question) AS length, started_at FROM {table} ORDER BY kind",
+            {},
+        )
+
+    names = ", ".join(f"'{run_id}'" for run_id in run_ids.values())
+    token = set_audit_request_context(
+        AuditRequestContext(request_id="shared", user_id_hash="a" * 64, user_uuid="uuid-a")
+    )
+    try:
+        # 表が無い間も、この製品の記録は残る。
+        monkeypatch.setattr(
+            module,
+            "RUN_HISTORY_MERGE_SQL",
+            RUN_HISTORY_MERGE_SQL.replace(RUN_HISTORY_TABLE, table),
+        )
+        monkeypatch.setattr(module, "SHARED_RUN_HISTORY_TABLE", table)
+        await save("search")
+        assert await store.get_run(run_ids["search"]) is not None
+
+        await execute(
+            *(statement.replace("PLATFORM_RUN_HISTORY", table) for statement in RUN_HISTORY_DDL)
+        )
+        before = datetime.now(UTC)
+        for surface in run_ids:
+            await save(surface)
+        rows = await shared()
+        assert [row["kind"] for row in rows] == ["graph_search", "rag_search", "wiki_search"]
+        started = cast(datetime, rows[0]["started_at"]).replace(tzinfo=UTC)
+        assert before - timedelta(seconds=2) < started < datetime.now(UTC)
+        assert {key: rows[1][key] for key in rows[1] if key != "started_at"} == {
+            "run_id": run_ids["search"],
+            "kind": "rag_search",
+            "status": "succeeded",
+            "models": "model-a",
+            "total_tokens": 7,
+            "elapsed_ms": 1500,
+            "executor_user_uuid": "uuid-a",
+            "length": 5006,
+        }
+
+        await execute(f"DELETE FROM rag_run_history WHERE run_id = '{run_ids['wiki']}'")
+        await oracle._run_transaction(module._delete_purged_shared_runs)
+        assert [row["kind"] for row in await shared()] == ["graph_search", "rag_search"]
+    finally:
+        reset_audit_request_context(token)
+        await execute(
+            f"DELETE FROM rag_run_history WHERE run_id IN ({names})",
+            f"DROP TABLE IF EXISTS {table} PURGE",
+        )

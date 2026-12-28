@@ -10,6 +10,16 @@ export function setChatHost(product: ProductId, base: string): void {
   current = { product, base };
 }
 
+/** チャット・実行履歴を開いている製品。 */
+export function chatHost(): ProductId {
+  return current.product;
+}
+
+/** 開いている製品の画面の path に配信の基点を付ける（リンクの `href` 用）。 */
+export function hostPath(path: string): string {
+  return productPath(current.product, path);
+}
+
 /** チャットを開いている製品か。 */
 export function isChatHost(product: ProductId): boolean {
   return current.product === product;
