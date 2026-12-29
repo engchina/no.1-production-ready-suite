@@ -553,6 +553,27 @@ def test_oracle_synthetic_prompt_states_what_each_table_accepts(
         assert "- NAME: 5 文字以内" in prompts[1] and "CODE" not in prompts[1]
 
 
+def test_oracle_synthetic_dictionary_failure_happens_before_session_is_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """session を記録した後に失敗すると、生成を呼んでいない run が unknown のまま残る。"""
+    adapter = OracleNl2SqlAdapter(Settings(_env_file=None, oracle_user="APP"))
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value.execute.side_effect = RuntimeError("lost")
+
+    @contextmanager
+    def connection(**_kw: Any) -> Iterator[Any]:
+        yield conn
+
+    monkeypatch.setattr(adapter, "connection", connection)
+    recorded = Mock()
+    with pytest.raises(RuntimeError, match="lost"):
+        adapter.generate_synthetic_data(
+            table_name="APP.T", row_count=1, profile_name="P", on_connection=recorded
+        )
+    recorded.assert_not_called()
+
+
 PROMPT_REJECTION = (
     "DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA に失敗しました: "
     "ORA-20000: Missing value for user_prompt in "

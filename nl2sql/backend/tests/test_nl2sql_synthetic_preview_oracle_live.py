@@ -226,8 +226,9 @@ def test_preview_oracle_char_length_columns_apply_to_original_type() -> None:
                 f"REFERENCES {qualified(parent)}(CD))"
             )
             made.append(child)
-            cur.execute(f"INSERT INTO {qualified(parent)} VALUES ('参考')")
-            cur.execute(f"INSERT INTO {qualified(child)} VALUES (1, '参考')")
+            # 空白だけの値も、参考行として一時表の NOT NULL の列に入る。
+            cur.execute(f"INSERT INTO {qualified(parent)} VALUES (' ')")
+            cur.execute(f"INSERT INTO {qualified(child)} VALUES (1, ' ')")
             conn.commit()
             ids = {}
             for name in [parent, child]:

@@ -3696,9 +3696,11 @@ class OracleNl2SqlAdapter:
             ) as conn,
             conn.cursor() as cursor,
         ):
+            # 辞書の照会は session の記録より先にする。後で失敗すると、生成を呼んでいないのに
+            # 「結果が不明」の run が残り、終わらない（#7403）。
+            sql, params = procedure(cursor)
             if on_connection is not None:
                 on_connection(conn)
-            sql, params = procedure(cursor)
             try:
                 cursor.execute(sql, params)
                 conn.commit()

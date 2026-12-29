@@ -100,17 +100,28 @@ def character_length_columns(cur: Any, name: str) -> dict[str, int]:
     return {str(column): int(length) for column, length in cur.fetchall()}
 
 
-def reject_external_char_references(staging: dict[str, dict[str, Any]]) -> None:
-    """一時表で型を変える列は、対象外の表の CHAR 列を参照できない（ORA-02267）。生成の前に断る。"""
+def reject_mismatched_char_references(staging: dict[str, dict[str, Any]]) -> None:
+    """外部キーの片方だけ一時表で型が変わると、外部キーを作れない（ORA-02267）。生成の前に断る。"""
     for name, stage in staging.items():
         for c in stage["metadata"]["constraints"]:
-            columns = [col for col in c["columns"] if col in stage["char_columns"]]
-            if c["kind"] == "R" and columns and c["reference"] not in staging:
-                raise HTTPException(
-                    409,
-                    f"{name}: CHAR 列（{', '.join(columns)}）が参照する {c['reference']} も"
-                    "生成の対象に含めてください。",
-                )
+            if c["kind"] != "R":
+                continue
+            parent = staging.get(c["reference"])
+            parent_chars = parent["char_columns"] if parent else {}
+            columns = [
+                column
+                for column, ref in zip(c["columns"], c["ref_columns"], strict=True)
+                if (column in stage["char_columns"]) != (ref in parent_chars)
+            ]
+            if not columns:
+                continue
+            target = f"{name}: CHAR 列（{', '.join(columns)}）が参照する {c['reference']}"
+            raise HTTPException(
+                409,
+                f"{target} と、長さの単位（CHAR / BYTE）が異なるため生成できません。"
+                if parent
+                else f"{target} も生成の対象に含めてください。",
+            )
 
 
 def ordered_tables(staging: dict[str, dict[str, Any]]) -> list[str]:
@@ -151,7 +162,7 @@ class SyntheticPreview:
                 for i, target in enumerate(run.targets)
             }
             ordered_tables(plan)
-            reject_external_char_references(plan)
+            reject_mismatched_char_references(plan)
             return plan
 
     def prepare(self, run: SyntheticRun, persist: Any) -> None:
@@ -180,7 +191,11 @@ class SyntheticPreview:
                 if samples:
                     names = [c[0] for c in stage["metadata"]["columns"]]
                     values = ",".join(
-                        f"RTRIM({quote(col)})" if col in chars else quote(col) for col in names
+                        # 空白だけの値は RTRIM で NULL になるので、空白 1 文字を残す。
+                        f"NVL2({quote(col)},NVL(RTRIM({quote(col)}),' '),NULL)"
+                        if col in chars
+                        else quote(col)
+                        for col in names
                     )
                     cur.execute(
                         f"INSERT INTO {table} ({','.join(map(quote, names))}) "  # nosec B608

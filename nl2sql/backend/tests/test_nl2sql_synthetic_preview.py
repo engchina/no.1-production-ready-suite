@@ -16,7 +16,7 @@ from app.features.nl2sql.synthetic_preview import (
     INTERRUPTED_MESSAGE,
     SyntheticPreview,
     ordered_tables,
-    reject_external_char_references,
+    reject_mismatched_char_references,
 )
 from app.settings import Settings
 
@@ -459,14 +459,27 @@ def test_staging_uses_varchar2_for_char_length_columns_before_sample_rows() -> N
     sample = next(i for i, sql in enumerate(oracle.sql) if sql.startswith("INSERT INTO"))
     assert alter < sample
     # CHAR の空白が参考行に残ると、生成した値と外部キーで一致しない。
-    assert 'SELECT "ID",RTRIM("GRADE") FROM "APP"."T"' in oracle.sql[sample]
+    assert """NVL2("GRADE",NVL(RTRIM("GRADE"),' '),NULL)""" in oracle.sql[sample]
 
 
 def test_char_reference_outside_targets_is_rejected_before_generation() -> None:
-    reference = {"kind": "R", "columns": ["GRADE"], "reference": "APP.P"}
+    reference = {
+        "kind": "R",
+        "columns": ["GRADE"],
+        "reference": "APP.P",
+        "ref_columns": ["GRADE"],
+    }
     child = char_stage("C", reference)
     with pytest.raises(HTTPException, match="APP.P も生成の対象に含めてください"):
-        reject_external_char_references({"APP.C": child})
-    reject_external_char_references({"APP.C": child, "APP.P": char_stage("P")})
+        reject_mismatched_char_references({"APP.C": child})
+    parent = char_stage("P")
+    reject_mismatched_char_references({"APP.C": child, "APP.P": parent})
+    # 片方だけ CHAR(n BYTE) なら、一時表では片方だけ型が変わる。
+    byte_parent = {**parent, "char_columns": {}}
+    with pytest.raises(HTTPException, match="長さの単位"):
+        reject_mismatched_char_references({"APP.C": child, "APP.P": byte_parent})
+    with pytest.raises(HTTPException, match="長さの単位"):
+        reject_mismatched_char_references({"APP.C": {**child, "char_columns": {}}, "APP.P": parent})
     # 型を変えない列の外部キーは、対象外の表を参照してよい。
-    reject_external_char_references({"APP.C": char_stage("C", {**reference, "columns": ["ID"]})})
+    plain = {**reference, "columns": ["ID"], "ref_columns": ["ID"]}
+    reject_mismatched_char_references({"APP.C": char_stage("C", plain)})
