@@ -362,7 +362,9 @@ class _FakeRuntimeOracleAdapter(OracleNl2SqlAdapter):
         return super().get_select_ai_profile_detail(profile_name=profile_name)
 
     @contextmanager
-    def connection(self, *, call_timeout_seconds: float | None = None) -> Iterator[Any]:
+    def connection(
+        self, *, call_timeout_seconds: float | None = None, retry_count: int = 2
+    ) -> Iterator[Any]:
         with self.db.connection() as conn:
             if call_timeout_seconds is not None:
                 conn.call_timeout = int(max(1.0, float(call_timeout_seconds)) * 1000)

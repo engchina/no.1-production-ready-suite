@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from pr_backend_core.config import settings_env_names
+from pr_backend_core.oracle_dsn import CONNECT_RETRY_DELAY_SECONDS, CONNECT_TEST_RETRY_COUNT
 from pydantic import ValidationError
 from rag_pipeline_core.chunking import (
     CHUNK_OVERLAP_MAX_CHARS,
@@ -835,8 +836,12 @@ def test_oracle_connection_timeouts_are_bounded() -> None:
     """Oracle 接続テストは UI を長時間待たせない短い timeout を持つ。"""
     settings = Settings()
 
-    assert settings.oracle_tcp_connect_timeout_seconds == 10.0
+    assert settings.oracle_tcp_connect_timeout_seconds == 5.0
     assert settings.oracle_db_test_timeout_seconds == 15.0
+    # つなぎ直しを含めた接続テストの最長の時間が、全体の上限に収まる（#7416）。
+    longest = (CONNECT_TEST_RETRY_COUNT + 1) * settings.oracle_tcp_connect_timeout_seconds
+    longest += CONNECT_TEST_RETRY_COUNT * CONNECT_RETRY_DELAY_SECONDS
+    assert longest < settings.oracle_db_test_timeout_seconds
     assert (
         Settings(
             oracle_tcp_connect_timeout_seconds=5, oracle_db_test_timeout_seconds=20

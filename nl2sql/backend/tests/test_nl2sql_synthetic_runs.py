@@ -895,10 +895,8 @@ def test_worker_does_not_retry_revoked_actor_as_configuration_outage(service: An
     service.preview.prepare.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "case", ["recover", "exhausted", "credentials", "statement", "lost", "default"]
-)
-def test_synthetic_connection_retries_only_establishment_timeouts(
+@pytest.mark.parametrize("case", ["connect", "statement", "lost"])
+def test_synthetic_connection_never_resends_statements(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     from app.features.nl2sql import oracle_adapter as oracle
@@ -910,31 +908,21 @@ def test_synthetic_connection_retries_only_establishment_timeouts(
         oracle_dsn="localhost/FREEPDB1",
         oracle_connection_security="walletless_tls",
     )
-    adapter = OracleNl2SqlAdapter(settings, connect_attempts=1 if case == "default" else 3)
+    adapter = OracleNl2SqlAdapter(settings)
     conn = MagicMock()
     timeout = RuntimeError("DPY-6005: cannot connect to database. timed out")
     driver = Mock()
-    if case == "recover":
-        driver.connect.side_effect = [timeout, timeout, conn]
-    elif case in {"statement", "lost"}:
+    if case in {"statement", "lost"}:
         driver.connect.return_value = conn
         if (
             case == "lost"
         ):  # 時間切れで切れた接続の rollback も失敗する。元のエラーを返す（#7403）。
             conn.rollback.side_effect = RuntimeError("DPY-1001: not connected to database")
-    elif case == "credentials":
-        driver.connect.side_effect = RuntimeError("ORA-01017: invalid credential")
     else:
         driver.connect.side_effect = timeout
     monkeypatch.setattr(adapter, "_load_oracledb", lambda: driver)
     monkeypatch.setattr(adapter, "_init_client", lambda _: None)
-    monkeypatch.setattr("app.features.nl2sql.oracle_adapter.time.sleep", Mock())
-    if case == "recover":
-        with adapter.connection() as result:
-            assert result is conn
-        assert driver.connect.call_count == 3
-        conn.close.assert_called_once()
-    elif case in {"statement", "lost"}:
+    if case in {"statement", "lost"}:
         with pytest.raises(RuntimeError, match="DPY-6005"), adapter.connection():
             raise timeout
         assert driver.connect.call_count == 1
@@ -943,4 +931,5 @@ def test_synthetic_connection_retries_only_establishment_timeouts(
     else:
         with pytest.raises(oracle.OracleAdapterError), adapter.connection():
             pytest.fail("connection must not yield on failure")
-        assert driver.connect.call_count == (3 if case == "exhausted" else 1)
+        # つなぎ直しは driver の `retry_count` に任せる（#7416）。
+        driver.connect.assert_called_once()

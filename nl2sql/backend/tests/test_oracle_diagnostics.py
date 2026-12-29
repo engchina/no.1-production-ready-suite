@@ -68,9 +68,8 @@ def test_suppressed_context_does_not_override_current_error() -> None:
     assert oracle_connection_diagnostics(error)["oracle_error_codes"] == ["DPY-6005"]
 
 
-@pytest.mark.parametrize("recover", [True, False])
-def test_connect_logs_only_final_failure(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, recover: bool
+def test_connect_leaves_retry_to_the_driver_and_logs_the_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     adapter = OracleNl2SqlAdapter(
         Settings(
@@ -80,28 +79,24 @@ def test_connect_logs_only_final_failure(
             oracle_dsn="localhost/FREEPDB1",
             oracle_connection_security="walletless_tls",
         ),
-        connect_attempts=2,
     )
     error = RuntimeError("DPY-6005: timed out fixture-secret")
     driver = MagicMock()
-    driver.connect.side_effect = [error, MagicMock() if recover else error]
+    driver.connect.side_effect = error
     monkeypatch.setattr(adapter, "_load_oracledb", lambda: driver)
     monkeypatch.setattr(adapter, "_init_client", lambda _: None)
-    monkeypatch.setattr("app.features.nl2sql.oracle_adapter.time.sleep", lambda _: None)
-    if recover:
-        with adapter.connection():
-            pass
-    else:
-        with pytest.raises(OracleAdapterError), adapter.connection():
-            pytest.fail("failed connection must not yield")
+    with pytest.raises(OracleAdapterError), adapter.connection():
+        pytest.fail("failed connection must not yield")
+    # つなぎ直しは driver に任せ、二重に再試行しない（#7416）。
+    driver.connect.assert_called_once()
+    assert driver.connect.call_args.kwargs["retry_count"] == 2
     records = [r for r in caplog.records if getattr(r, "event", "") == "oracle_connection_failed"]
-    assert len(records) == (0 if recover else 1)
-    if not recover:
-        record = records[0]
-        assert record.__dict__["attempts"] == 2
-        assert record.__dict__["diagnostic_category"] == "connection_timeout"
-        assert "制限時間" in record.getMessage()
-        assert "fixture-secret" not in str(record.__dict__)
+    assert len(records) == 1
+    record = records[0]
+    assert record.__dict__["retry_count"] == 2
+    assert record.__dict__["diagnostic_category"] == "connection_timeout"
+    assert "制限時間" in record.getMessage()
+    assert "fixture-secret" not in str(record.__dict__)
 
 
 @pytest.mark.asyncio

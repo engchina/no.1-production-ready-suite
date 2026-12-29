@@ -1148,6 +1148,9 @@ def test_platform_oracle_connection_uses_platform_settings() -> None:
     )
     kwargs = platform_oracle_connect_kwargs(settings)
     assert kwargs["user"] == "ADMIN"
+    # 上限 5 秒・つなぎ直し 2 回（3 製品で共通。#7416）。
+    assert kwargs["tcp_connect_timeout"] == 5.0
+    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (2, 1)
     assert kwargs["dsn"] == "suiteadb_high"
     assert kwargs["wallet_location"] == "/opt/instantclient/network/admin"
     assert kwargs["wallet_password"] == "wallet-secret"  # nosec B105 - テスト用
@@ -1156,7 +1159,7 @@ def test_platform_oracle_connection_uses_platform_settings() -> None:
 
 
 def test_wallet_alias_is_connected_without_the_descriptor_retry(tmp_path: Path) -> None:
-    """Wallet の別名の `(retry_count=20)(retry_delay=3)` で、DB の停止中に長く待たない（#1212）。"""
+    """Wallet の別名の `(retry_count=20)` を使わず、共通の回数でつなぎ直す（#7416）。"""
     from app.oracle_connection import oracle_connect_kwargs
 
     (tmp_path / "tnsnames.ora").write_text(
@@ -1181,16 +1184,15 @@ def test_wallet_alias_is_connected_without_the_descriptor_retry(tmp_path: Path) 
     assert "retry_count" not in dsn
     assert "retry_delay" not in dsn
     assert "service_name=x_suiteadb_high.adb.oraclecloud.com" in dsn
-    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (0, 0)
+    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (2, 1)
     assert kwargs["config_dir"] == str(tmp_path)
 
 
 @pytest.mark.parametrize("cli", [False, True], ids=["server", "cli"])
-def test_pool_kwargs_strip_descriptor_retry_only_in_cli(cli: bool) -> None:
-    """常駐の server の pool は接続記述子の DSN をそのまま使う（一時の切断に強いまま）。
+def test_pool_kwargs_retry_only_in_the_server(cli: bool) -> None:
+    """常駐の server の pool は 2 回つなぎ直す（記述子の `retry_count=20` は使わない。#7416）。
 
-    CLI（`enable_cli_connect_mode`）だけ、記述子の `(retry_count=20)(retry_delay=3)` も外し、短い
-    `tcp_connect_timeout` にする（DB の停止中に長く待たない。#1779）。
+    CLI（`enable_cli_connect_mode`）は再試行せず、短い `tcp_connect_timeout` にする（#1779）。
     """
     from pr_backend_core.oracle_dsn import CLI_TCP_CONNECT_TIMEOUT_SECONDS, enable_cli_connect_mode
 
@@ -1209,19 +1211,19 @@ def test_pool_kwargs_strip_descriptor_retry_only_in_cli(cli: bool) -> None:
         oracle_dsn=descriptor,
         oracle_client_lib_dir="",
         oracle_wallet_dir="",
-        oracle_tcp_connect_timeout_seconds=10.0,
+        oracle_tcp_connect_timeout_seconds=7.0,
     )
     if cli:
         enable_cli_connect_mode()
     kwargs = _pool_kwargs(settings)
 
-    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (0, 0)
+    assert kwargs["dsn"] == descriptor.replace("(retry_count=20)(retry_delay=3)", "")
     if cli:
-        assert kwargs["dsn"] == descriptor.replace("(retry_count=20)(retry_delay=3)", "")
+        assert (kwargs["retry_count"], kwargs["retry_delay"]) == (0, 0)
         assert kwargs["tcp_connect_timeout"] == CLI_TCP_CONNECT_TIMEOUT_SECONDS
     else:
-        assert kwargs["dsn"] == descriptor
-        assert kwargs["tcp_connect_timeout"] == 10.0
+        assert (kwargs["retry_count"], kwargs["retry_delay"]) == (2, 1)
+        assert kwargs["tcp_connect_timeout"] == 7.0
 
 
 def _read_missing_oci_config(headers: dict[str, str], tmp_path: Any) -> int:

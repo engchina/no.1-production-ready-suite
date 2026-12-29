@@ -1352,8 +1352,9 @@ def test_database_connection_test_uses_oracledb_like_rag(
         "user": "ADMIN",
         # Wallet の別名は、再試行の設定を外した接続記述子にする（RAG の接続テストと同じ。#1212）。
         "dsn": "(DESCRIPTION=...)",
-        "retry_count": 0,
-        "retry_delay": 0,
+        # 接続テストのつなぎ直しは 1 回（全体の上限に収める。#7416）。
+        "retry_count": 1,
+        "retry_delay": 1,
         "tcp_connect_timeout": 3.0,
         "password": "secret",
         # readiness が Wallet を確認するため、接続にも Wallet を渡す（#108）。

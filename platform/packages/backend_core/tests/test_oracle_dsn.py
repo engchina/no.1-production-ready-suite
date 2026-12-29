@@ -9,8 +9,10 @@ import pytest
 
 from pr_backend_core.oracle_dsn import (
     CLI_TCP_CONNECT_TIMEOUT_SECONDS,
+    CONNECT_RETRY_COUNT,
     apply_cli_connect_mode,
     cli_connect_mode_enabled,
+    connect_kwargs_with_retry,
     connect_kwargs_without_retry,
     disable_cli_connect_mode,
     dsn_without_retry,
@@ -19,6 +21,7 @@ from pr_backend_core.oracle_dsn import (
     strip_tns_retry_settings,
     tns_alias_descriptor,
 )
+from pr_backend_core.oracle_pool import DEFAULT_WAIT_TIMEOUT_MS
 
 _HIGH = (
     "(description= (retry_count=20)(retry_delay=3)(address=(protocol=tcps)(port=1522)"
@@ -117,6 +120,28 @@ def test_connect_kwargs_without_retry_caps_tcp_timeout(tmp_path: Path) -> None:
     assert connect_kwargs_without_retry({"dsn": "x"})["tcp_connect_timeout"] == (
         CLI_TCP_CONNECT_TIMEOUT_SECONDS
     )
+
+
+def test_connect_kwargs_with_retry_replaces_the_tns_retry(tmp_path: Path) -> None:
+    """常駐の接続は 2 回つなぎ直し、DSN の `retry_count=20` に上書きされない（#7416）。"""
+    wallet = str(_wallet(tmp_path))
+    for base in ({"dsn": "mydb_high", "config_dir": wallet}, {"dsn": _HIGH}):
+        kwargs = connect_kwargs_with_retry({**base, "tcp_connect_timeout": 5.0})
+        assert "retry_" not in str(kwargs["dsn"]) and "x_mydb_high" in str(kwargs["dsn"])
+        assert (kwargs["retry_count"], kwargs["retry_delay"]) == (2, 1)
+        assert kwargs["tcp_connect_timeout"] == 5.0
+    # 設定が長くても、つなぎ直しの合計は pool の空きを待つ上限に収まる。
+    longest = connect_kwargs_with_retry({"dsn": "h:1/s", "tcp_connect_timeout": 120.0})
+    timeout = longest["tcp_connect_timeout"]
+    assert isinstance(timeout, float)
+    assert (
+        timeout * (CONNECT_RETRY_COUNT + 1) + CONNECT_RETRY_COUNT < DEFAULT_WAIT_TIMEOUT_MS / 1000
+    )
+    assert connect_kwargs_with_retry({"dsn": "h:1/s"}, retry_count=1) == {
+        "dsn": "h:1/s",
+        "retry_count": 1,
+        "retry_delay": 1,
+    }
 
 
 @pytest.mark.usefixtures("_cli_mode_reset")

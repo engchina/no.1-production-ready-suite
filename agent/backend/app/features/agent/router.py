@@ -58,6 +58,7 @@ from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
+from pr_backend_core.oracle_dsn import CONNECT_TEST_RETRY_COUNT
 from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.visibility import (
@@ -1310,7 +1311,7 @@ async def _test_database_connection(candidate: Any) -> None:
             oracle_wallet_dir=_settings_str_from(candidate, "resolved_oracle_wallet_dir"),
             oracle_wallet_password=_settings_str_from(candidate, "oracle_wallet_password"),
             oracle_tcp_connect_timeout_seconds=getattr(
-                candidate, "oracle_tcp_connect_timeout_seconds", 10.0
+                candidate, "oracle_tcp_connect_timeout_seconds", 5.0
             ),
             oracle_db_test_timeout_seconds=getattr(
                 candidate, "oracle_db_test_timeout_seconds", 15.0
@@ -1390,7 +1391,7 @@ def _test_oracle_connection_sync(settings: SimpleNamespace) -> None:
 
 def _oracle_connect_kwargs(settings: SimpleNamespace) -> dict[str, object]:
     """接続テストの引数（共通の `app.oracle_connection` と同じ規則。#215）。"""
-    return oracle_connect_kwargs(settings)
+    return oracle_connect_kwargs(settings, retry_count=CONNECT_TEST_RETRY_COUNT)
 
 
 class OracleConnectionTimeoutError(RuntimeError):

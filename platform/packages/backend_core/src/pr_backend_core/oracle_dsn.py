@@ -9,11 +9,15 @@ python-oracledb は接続記述子の値を `connect()` / `create_pool()` の `r
   文字列・記述子の DSN もそのまま）。
 - 接続先・資格情報はログに出さない。
 
+常駐の server・worker の接続は、3 製品とも `connect_kwargs_with_retry` で作る（#7416）。新しい接続は
+まれに TCP の段階で止まり、待っても約 35 秒戻らないが、つなぎ直すとすぐつながる。短い上限
+（`PLATFORM_ORACLE_TCP_CONNECT_TIMEOUT_SECONDS`）で打ち切り、python-oracledb の `retry_count` で
+つなぎ直す。接続を作るところだけの再試行で、SQL は再送しない。
+
 1 回で終わる CLI（system schema の CLI など。配備が retry する）は、DB の停止中・届かないときに
 待たずに失敗を返す（#1779）。`enable_cli_connect_mode()` を最初に呼ぶと、製品の接続 pool の
 接続引数（`apply_cli_connect_mode`）が、別名・記述子の TNS の再試行を外し（`dsn_without_retry`）、
-`retry_count=0`・短い `tcp_connect_timeout` になる。常駐の server は呼ばない（接続の設定は
-今までどおりで、一時の切断に強いまま）。
+`retry_count=0`・短い `tcp_connect_timeout` になる。常駐の server は呼ばない。
 """
 
 from __future__ import annotations
@@ -29,6 +33,15 @@ _RETRY_DELAY_RE = re.compile(r"\(\s*retry_delay\s*=\s*\d+\s*\)", re.IGNORECASE)
 
 # CLI の接続の TCP の接続の上限（秒）。設定の値がこれより長くても、CLI ではこれで打ち切る（#1779）。
 CLI_TCP_CONNECT_TIMEOUT_SECONDS = 5.0
+
+# 常駐の server・worker の接続のつなぎ直しの回数と間隔（秒）。上限 5 秒なら最長 17 秒（#7416）。
+CONNECT_RETRY_COUNT = 2
+CONNECT_RETRY_DELAY_SECONDS = 1
+# つなぎ直す接続の 1 回の上限の最大。合計（最長 26 秒）が pool の空きを待つ上限（30 秒）を超えると、
+# DB に届かないことが pool の混雑（DPY-4005）に見え、作り直しでさらに待つ（#7416）。
+MAX_RETRIED_TCP_CONNECT_TIMEOUT_SECONDS = 8.0
+# 画面の接続テストのつなぎ直しの回数。全体の上限（既定 15 秒）に収める（上限 5 秒なら最長 11 秒）。
+CONNECT_TEST_RETRY_COUNT = 1
 
 _cli_connect_mode = threading.Event()
 
@@ -80,6 +93,32 @@ def dsn_without_retry(dsn: str, wallet_dir: str | Path | None) -> str:
     return resolved
 
 
+def connect_kwargs_with_retry(
+    connect_kwargs: Mapping[str, object], *, retry_count: int = CONNECT_RETRY_COUNT
+) -> dict[str, object]:
+    """接続引数の再試行を、3 製品で同じ回数と間隔にする（#7416）。
+
+    接続記述子の値は引数より優先されるため、Wallet の別名と記述子の TNS の再試行は外す。
+    1 回の上限は `MAX_RETRIED_TCP_CONNECT_TIMEOUT_SECONDS` までにする。
+    """
+    kwargs = _without_tns_retry(connect_kwargs)
+    timeout = kwargs.get("tcp_connect_timeout")
+    if isinstance(timeout, int | float) and timeout > MAX_RETRIED_TCP_CONNECT_TIMEOUT_SECONDS:
+        kwargs["tcp_connect_timeout"] = MAX_RETRIED_TCP_CONNECT_TIMEOUT_SECONDS
+    kwargs["retry_count"] = retry_count
+    kwargs["retry_delay"] = CONNECT_RETRY_DELAY_SECONDS
+    return kwargs
+
+
+def _without_tns_retry(connect_kwargs: Mapping[str, object]) -> dict[str, object]:
+    kwargs = dict(connect_kwargs)
+    dsn = kwargs.get("dsn")
+    if isinstance(dsn, str) and dsn.strip():
+        wallet_dir = kwargs.get("config_dir") or kwargs.get("wallet_location")
+        kwargs["dsn"] = dsn_without_retry(dsn, wallet_dir if isinstance(wallet_dir, str) else None)
+    return kwargs
+
+
 def connect_kwargs_without_retry(
     connect_kwargs: Mapping[str, object],
     *,
@@ -90,11 +129,7 @@ def connect_kwargs_without_retry(
     `tcp_connect_timeout` は、設定の値と `max_tcp_connect_timeout_seconds` の短い方にする（無い・
     不正なら上限の値）。ほかの引数（資格情報・Wallet・pool の引数）はそのまま。
     """
-    kwargs = dict(connect_kwargs)
-    dsn = kwargs.get("dsn")
-    if isinstance(dsn, str) and dsn.strip():
-        wallet_dir = kwargs.get("config_dir") or kwargs.get("wallet_location")
-        kwargs["dsn"] = dsn_without_retry(dsn, wallet_dir if isinstance(wallet_dir, str) else None)
+    kwargs = _without_tns_retry(connect_kwargs)
     kwargs["retry_count"] = 0
     kwargs["retry_delay"] = 0
     limit = float(max_tcp_connect_timeout_seconds)
@@ -149,8 +184,13 @@ def _balanced_parenthesized_text(content: str, start: int) -> str | None:
 
 __all__ = [
     "CLI_TCP_CONNECT_TIMEOUT_SECONDS",
+    "CONNECT_RETRY_COUNT",
+    "CONNECT_RETRY_DELAY_SECONDS",
+    "CONNECT_TEST_RETRY_COUNT",
+    "MAX_RETRIED_TCP_CONNECT_TIMEOUT_SECONDS",
     "apply_cli_connect_mode",
     "cli_connect_mode_enabled",
+    "connect_kwargs_with_retry",
     "connect_kwargs_without_retry",
     "disable_cli_connect_mode",
     "dsn_without_retry",
