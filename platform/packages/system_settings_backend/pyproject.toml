@@ -10,6 +10,8 @@ dependencies = [
   "pydantic>=2.11",
   "python-multipart>=0.0.20",
   "cryptography>=50.0.0",
+  # 外部の MCP クライアントの OAuth の access token の検証（#6022）。oci も使う。
+  "pyjwt>=2.10,<3",
   "python-dotenv>=1.0",
   # 共通認証のパスワード hash（Argon2id。#212）
   "pwdlib[argon2]>=0.3,<1.0",

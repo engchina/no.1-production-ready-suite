@@ -12,6 +12,7 @@ from pr_backend_core import ApiResponse, configure_logging, create_app
 from pr_backend_core.observability.tracing import tracing_lifecycle
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
+from pr_system_settings.auth.oauth import install_mcp_oauth_metadata
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
 
@@ -143,6 +144,8 @@ app = create_app(
     readiness_checks_getter=lambda: readiness_checks(get_settings()),
     lifespan=lifespan,
 )
+# 外部の MCP クライアントへの OAuth の案内（RFC 9728。#6022）。
+install_mcp_oauth_metadata(app, product="agent", get_settings=get_settings)
 # アクセスログ・操作ログ（3 製品共通。#7231）。
 app.add_middleware(
     AuditLogMiddleware,

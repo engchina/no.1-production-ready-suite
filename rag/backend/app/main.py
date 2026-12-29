@@ -18,6 +18,7 @@ from pr_backend_core.observability.tracing import tracing_lifecycle
 from pr_backend_core.security.cors import configure_cors
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
+from pr_system_settings.auth.oauth import install_mcp_oauth_metadata
 from prometheus_client import make_asgi_app
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
@@ -405,6 +406,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(api_router, prefix="/api")
+    install_mcp_oauth_metadata(app, product="rag", get_settings=get_settings)
     app.mount("/metrics", make_asgi_app())
     return app
 

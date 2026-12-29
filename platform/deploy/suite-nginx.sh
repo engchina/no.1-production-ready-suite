@@ -277,6 +277,13 @@ EOF
   cat <<EOF
     }
 
+    # MCP の入口の OAuth の案内（RFC 9728 の決まった場所。認証なし。無効なら backend が 404。#6022）。
+    location = /.well-known/oauth-protected-resource/${product}/api/mcp {
+        proxy_pass http://127.0.0.1:${port};
+        proxy_set_header Host \$host;
+        access_log off;
+    }
+
     location = /${product}/health {
         proxy_pass http://127.0.0.1:${port}/api/health;
         proxy_set_header Host \$host;

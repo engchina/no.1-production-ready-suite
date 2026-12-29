@@ -41,7 +41,12 @@ from ..env_file import write_env_values
 from ..question_templates.records import InMemoryQuestionTemplateStore, QuestionTemplateStore
 from ..run_history.records import InMemoryRunHistoryStore, RunHistoryStore
 from ..trace_recording import InMemoryTraceRecordingStore, TraceRecordingProvider
-from ..users_roles import PasswordPolicyError, generate_temporary_password, validate_password
+from ..users_roles import (
+    PasswordPolicyError,
+    generate_temporary_password,
+    is_valid_login_user_id,
+    validate_password,
+)
 from .api_keys import (
     API_KEY_MAX_PER_USER,
     DEFAULT_API_KEY_CALLS_PER_MINUTE,
@@ -78,6 +83,16 @@ from .errors import (
     SecurityNotFound,
 )
 from .login_throttle import LoginThrottle, LoginThrottleLimits
+from .oauth import (
+    OAUTH_TOKEN_INVALID_CODE,
+    OAUTH_TOKEN_INVALID_MESSAGE,
+    OAUTH_USER_UNKNOWN_MESSAGE,
+    McpOAuthConfig,
+    mcp_oauth_config,
+    oauth_record,
+    oauth_record_user,
+    verify_oauth_token,
+)
 from .passwords import hash_password, verify_dummy_password, verify_password
 from .service_token import verify_service_token
 from .store import (
@@ -1164,7 +1179,13 @@ class AuthService:
                 csrf_token_hash="",  # nosec B106 - worker は browser session を作成しない
             )
         user = self.store.get_user(user_uuid)
-        if user is None or user.status != "ACTIVE" or user.force_password_change:
+        # OAuth の利用者は Suite のパスワードを使わないので、初回の変更を求めない（#6022）。OAuth で
+        # 始めた Run・製品間の呼び出しもここを通る。API キーは `_api_key_principal` が別に断る。
+        if (
+            user is None
+            or user.status != "ACTIVE"
+            or (user.force_password_change and self.mcp_oauth_config() is None)
+        ):
             raise SecurityApiError(403, "生成を受け付けたユーザーの実行権限を確認できません。")
         return self.principal_for_user(user)
 
@@ -1340,6 +1361,8 @@ class AuthService:
         発行した別の資格情報を読むときに、そのキーが今も有効か（削除・期限切れ・製品・利用者）を
         確かめ直すために使う。呼び出しの回数の上限は同じく数え、最後に使った日時は変えない。
         """
+        if oauth_record_user(key_id) is not None:
+            return self._principal_for_oauth_record(key_id)
         record = self._api_key_call(lambda: self.api_key_store.get(key_id))
         if record is None:
             raise SecurityApiError(401, API_KEY_INVALID_MESSAGE, code=API_KEY_INVALID_CODE)
@@ -1380,6 +1403,8 @@ class AuthService:
         else:
             try:
                 principal = self.principal_for_worker(record.owner_user_uuid)
+                if principal.force_password_change:
+                    raise SecurityApiError(403, "初回のパスワード変更が済んでいません。")
             except SecurityApiError as exc:
                 if exc.status_code != 403:
                     raise
@@ -1388,6 +1413,59 @@ class AuthService:
                     "API キーで動く利用者が無効か、初回のパスワード変更が済んでいません。",
                 ) from None
         return dataclass_replace(principal, session_id=f"api-key:{key_id}"), record
+
+    # ---- OAuth（#6022） ----
+
+    def mcp_oauth_config(self) -> McpOAuthConfig | None:
+        """この製品の MCP の入口の OAuth の設定（無効なら None）。"""
+        return mcp_oauth_config(self.settings, self.product_key)
+
+    def authenticate_oauth_token(self, token: str) -> tuple[Principal, ApiKeyRecord]:
+        """OAuth の access token の利用者（権限は API キーと同じく、今のロールから組み立てる）。
+
+        設定した claim と、ログインユーザー ID が同じ有効な利用者だけを通す。登録はしない。固定の
+        管理者（`system_admin`）は、認可サーバーに同じ名前の人を作るだけで使えてしまうため通さない。
+        """
+        config = self.mcp_oauth_config()
+        if config is None:
+            raise SecurityApiError(401, OAUTH_TOKEN_INVALID_MESSAGE, code=OAUTH_TOKEN_INVALID_CODE)
+        claims = verify_oauth_token(config, token)
+        login_user_id = claims.get(config.user_claim)
+        user = None
+        if (
+            isinstance(login_user_id, str)
+            and is_valid_login_user_id(login_user_id)
+            and login_user_id.casefold() != FIXED_ADMIN_LOGIN_USER_ID
+        ):
+            normalized = login_user_id.casefold()
+            user = self._api_key_call(lambda: self.store.get_user_by_login_user_id(normalized))
+        if user is None:
+            logger.info("mcp_oauth_user_not_found", extra={"claim": config.user_claim})
+            raise SecurityApiError(401, OAUTH_USER_UNKNOWN_MESSAGE, code=OAUTH_TOKEN_INVALID_CODE)
+        return self._oauth_principal(oauth_record(user.user_uuid, self.product_key, claims))
+
+    def _principal_for_oauth_record(self, key_id: str) -> tuple[Principal, ApiKeyRecord]:
+        """OAuth の呼び出しが発行したファイルの URL などを読むときに、利用者を確かめ直す。
+
+        token は持たないので、OAuth が今も有効な設定で、利用者が有効かを見る。
+        """
+        user_uuid = oauth_record_user(key_id)
+        if user_uuid is None or self.mcp_oauth_config() is None:
+            raise SecurityApiError(401, OAUTH_TOKEN_INVALID_MESSAGE, code=OAUTH_TOKEN_INVALID_CODE)
+        record = dataclass_replace(oauth_record(user_uuid, self.product_key, {}), key_id=key_id)
+        return self._oauth_principal(record)
+
+    def _oauth_principal(self, record: ApiKeyRecord) -> tuple[Principal, ApiKeyRecord]:
+        self._limit_api_key_calls(record)
+        try:
+            principal = self.principal_for_worker(record.owner_user_uuid)
+        except SecurityApiError as exc:
+            if exc.status_code != 403:
+                raise
+            raise SecurityApiError(
+                401, OAUTH_USER_UNKNOWN_MESSAGE, code=OAUTH_TOKEN_INVALID_CODE
+            ) from None
+        return dataclass_replace(principal, session_id=record.key_id), record
 
     def _limit_api_key_calls(self, record: ApiKeyRecord) -> None:
         """キーごとの 1 分あたりの呼び出しの回数（`PLATFORM_API_KEY_CALLS_PER_MINUTE`。#1874）。
@@ -1403,7 +1481,8 @@ class AuthService:
             return
         raise SecurityApiError(
             429,
-            f"この API キーの呼び出しが多すぎます（1 分あたり {limit} 回まで）。"
+            f"この{'クライアント' if oauth_record_user(record.key_id) else ' API キー'}の"
+            f"呼び出しが多すぎます（1 分あたり {limit} 回まで）。"
             f"{retry_after} 秒ほど待ってから呼び直してください。",
             code=API_KEY_RATE_LIMITED_CODE,
             retryable=True,
