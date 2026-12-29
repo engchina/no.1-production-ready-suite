@@ -110,7 +110,7 @@ function GroundingMatchRows({
       ) : (
         <ul className="grid gap-1 text-xs leading-5">
           {values.slice(0, 5).map((value) => (
-            <li key={`${title}:${value.sql}`} className="min-w-0 [overflow-wrap:anywhere]">
+            <li key={JSON.stringify([value.sql, value.ontologyLabels])} className="min-w-0 [overflow-wrap:anywhere]">
               <span className="font-mono text-fg">{value.sql}</span>
               <span className="text-fg-muted"> → {value.ontologyLabels.join("、") || "-"}</span>
             </li>
