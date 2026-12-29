@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -545,11 +546,33 @@ def test_target_object_detail_returns_columns_from_live_metadata() -> None:
         },
     ]
     assert "FROM ALL_TAB_COLUMNS" in pool.executed[-1][0]
+    assert all('"ALL_TABLES"' not in sql and "ALL_TABLES " not in sql for sql, _ in pool.executed)
 
 
 def test_verify_fails_when_predicate_table_grants_are_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # 件数の SQL は実際に数える（#7408）。1 つの grant は列・付与先ごとに複数の行を持つ。
+    role, user = "NL2SQL_APP_DATA_ROLE", "DEEPSEC_DATA_USER"
+    data_grants = sqlite3.connect(":memory:")
+    data_grants.execute("CREATE TABLE DBA_DATA_GRANTS (OWNER, GRANT_NAME, GRANTEE, GRANTEE_TYPE)")
+    data_grants.executemany(
+        "INSERT INTO DBA_DATA_GRANTS VALUES (?, ?, ?, ?)",
+        [
+            ("APP_OWNER", "NL2SQL_DG_1", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_1", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_2", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_3", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_3", user, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_4", user, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_5", role, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_6", user, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_7", None, None),
+            ("APP_OWNER", "OTHER_GRANT", role, "DATA ROLE"),
+            ("OTHER", "NL2SQL_DG_8", role, "DATA ROLE"),
+        ],
+    )
+
     class StatusCursor:
         def __init__(self) -> None:
             self.sql = ""
@@ -567,7 +590,7 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
 
         def fetchone(self) -> tuple[int, ...]:
             if "DBA_DATA_GRANTS" in self.sql:
-                return (5, 3, 2)
+                return cast(tuple[int, ...], data_grants.execute(self.sql, self.params).fetchone())
             if "DBA_TAB_PRIVS" not in self.sql:
                 return (1,)
             table_name = str(self.params.get("table_name") or "")
@@ -608,7 +631,7 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
             "managed_data_grants_data_role",
             "managed_data_grants_direct_end_user",
         )
-    ] == [5, 3, 2]
+    ] == [7, 3, 2]
     assert result["passed"] is False
     predicate_check = next(
         item
