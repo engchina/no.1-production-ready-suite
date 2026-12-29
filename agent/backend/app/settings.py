@@ -111,6 +111,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     app_public_base_url: str = ""
     # 外部の MCP クライアントの OAuth（#6022。共通 `.env`）。発行元が空なら OAuth は無効。
     app_mcp_oauth_issuer: str = ""
+    app_mcp_oauth_token_issuer: str = ""
     app_mcp_oauth_user_claim: str = "preferred_username"
     app_mcp_oauth_audiences: str = ""
     # システム設定（3製品共通）。

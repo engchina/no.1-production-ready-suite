@@ -5,6 +5,7 @@ Domains・Keycloak など）1 つが発行する。ここでは設定の読み�
 期限の検証、クライアントへの案内（RFC 9728）を行う。利用者との対応づけと権限は `AuthService`。
 
 - 設定（共通 `.env`）: `PLATFORM_MCP_OAUTH_ISSUER`（空なら OAuth は無効）・
+  `PLATFORM_MCP_OAUTH_TOKEN_ISSUER`（token の `iss` が上の URL と違うときだけ）・
   `PLATFORM_MCP_OAUTH_USER_CLAIM`・`PLATFORM_MCP_OAUTH_AUDIENCES`。
 - 宛先は製品ごと。`PLATFORM_PUBLIC_BASE_URL` から決まる MCP の URL と、設定に書いた値だけを認める。
   要求の Host からは決めない（呼び出し元が書けるため、別の宛先の token を通してしまう）。
@@ -24,7 +25,7 @@ from functools import lru_cache
 from http.client import HTTPException
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener
 
 import jwt
 from fastapi import FastAPI, Request
@@ -111,6 +112,8 @@ class McpOAuthConfig:
     user_claim: str
     # この製品宛てと認める `aud`。先頭が公開の URL（無ければ設定に書いた値）。
     audiences: tuple[str, ...]
+    # token の `iss` が `issuer`（認可サーバーの URL）と違うときの値。同じなら空。
+    token_issuer: str = ""
 
     @property
     def resource(self) -> str | None:
@@ -148,16 +151,29 @@ def mcp_oauth_config(settings: Any, product: str) -> McpOAuthConfig | None:
         if name == product and value not in audiences:
             audiences.append(value)
     claim = str(getattr(settings, "app_mcp_oauth_user_claim", "") or "").strip()
-    return McpOAuthConfig(issuer, claim or DEFAULT_MCP_OAUTH_USER_CLAIM, tuple(audiences))
+    token_issuer = str(getattr(settings, "app_mcp_oauth_token_issuer", "") or "").strip()
+    return McpOAuthConfig(
+        issuer, claim or DEFAULT_MCP_OAUTH_USER_CLAIM, tuple(audiences), token_issuer
+    )
 
 
 # ---- 公開鍵 -----------------------------------------------------------------------
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """転送に従わない（確かめた https の宛先から、http や内部の宛先へ移さない）。"""
+
+    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+
+_opener = build_opener(_NoRedirect)
+
+
 def _fetch_json(url: str) -> dict[str, Any]:
     if not _is_safe_url(url):
         raise ValueError("https の URL ではありません。")
-    with urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as response:  # nosec B310 - 上で scheme を確認
+    with _opener.open(url, timeout=_FETCH_TIMEOUT_SECONDS) as response:
         body = response.read(_FETCH_MAX_BYTES + 1)
     if len(body) > _FETCH_MAX_BYTES:
         raise ValueError("応答が大きすぎます。")
@@ -170,64 +186,92 @@ def _fetch_json(url: str) -> dict[str, Any]:
 class _Provider:
     """認可サーバー 1 つの、発行元の名前と公開鍵（プロセスの中で使い回す）。"""
 
-    def __init__(self, issuer: str, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, issuer: str, token_issuer: str, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self._configured_issuer = issuer
+        self._token_issuer = token_issuer
         self._clock = clock
         self._lock = threading.Lock()
         self._issuer = ""
         self._keys: list[jwt.PyJWK] = []
         self._fetched_at = 0.0
         self._attempted_at: float | None = None
+        self._fetching = False
 
     def signing_key(self, kid: str | None) -> tuple[str, jwt.PyJWK]:
-        """token の `iss` と比べる名前と、署名を確かめる鍵。"""
+        """token の `iss` と比べる名前と、署名を確かめる鍵。
+
+        通信は lock の外で 1 本だけ行い、ほかの要求は待たせない。認証はどれも同じスレッドの枠を
+        使うので、待たせると API キーや画面のサインインまで止まる。
+        """
         with self._lock:
             now = self._clock()
-            key = self._find(kid)
-            stale = now - self._fetched_at >= _KEYS_TTL
-            may_fetch = (
-                self._attempted_at is None or now - self._attempted_at >= _KEYS_RETRY_INTERVAL
+            due = self._find(kid) is None or now - self._fetched_at >= _KEYS_TTL
+            fetch = (
+                due
+                and not self._fetching
+                and (self._attempted_at is None or now - self._attempted_at >= _KEYS_RETRY_INTERVAL)
             )
-            if (key is None or stale) and may_fetch:
-                self._attempted_at = now
-                try:
-                    self._refresh()
-                    self._fetched_at = now
-                except _FETCH_ERRORS:
-                    logger.warning("mcp_oauth_keys_fetch_failed", exc_info=True)
-                key = self._find(kid)
-            if not self._keys or now - self._fetched_at >= _KEYS_MAX_AGE:
+            if fetch:
+                self._fetching, self._attempted_at = True, now
+        if fetch:
+            self._refresh(now)
+        with self._lock:
+            key = self._find(kid)
+            usable = bool(self._keys) and now - self._fetched_at < _KEYS_MAX_AGE
+            if usable and key is not None:
+                return self._issuer, key
+            if self._fetching:
+                # 鍵の交代の途中かもしれないので、401（サインインのやり直し）にしない。
                 raise _unavailable(
-                    "OAuth の認可サーバーの公開鍵を取得できません。"
-                    "PLATFORM_MCP_OAUTH_ISSUER と、認可サーバーへの接続を確認してください。"
+                    "OAuth の認可サーバーの公開鍵を取得しています。少し待って再試行してください。"
                 )
-            if key is None:
+            if usable:
                 raise _invalid()
-            return self._issuer, key
+            raise _unavailable(
+                "OAuth の認可サーバーの公開鍵を取得できません。"
+                "PLATFORM_MCP_OAUTH_ISSUER と、認可サーバーへの接続を確認してください。"
+            )
+
+    def _refresh(self, now: float) -> None:
+        try:
+            issuer, keys = self._load()
+            with self._lock:
+                self._issuer, self._keys, self._fetched_at = issuer, keys, now
+        except _FETCH_ERRORS:
+            logger.warning("mcp_oauth_keys_fetch_failed", exc_info=True)
+        finally:
+            with self._lock:
+                self._fetching = False
 
     def _find(self, kid: str | None) -> jwt.PyJWK | None:
         if kid is None:
             return self._keys[0] if len(self._keys) == 1 else None
         return next((key for key in self._keys if key.key_id == kid), None)
 
-    def _refresh(self) -> None:
+    def _load(self) -> tuple[str, list[jwt.PyJWK]]:
         base = self._configured_issuer.rstrip("/")
         metadata = _fetch_json(f"{base}/.well-known/openid-configuration")
         issuer = metadata.get("issuer")
         # 別の発行元の案内を信じない（OpenID Connect Discovery 4.3）。末尾の `/` だけは設定の
-        # 書き方の違いとして許し、token の `iss` とは案内の値をそのまま比べる。
-        if not isinstance(issuer, str) or issuer.rstrip("/") != base:
+        # 書き方の違いとして許し、token の `iss` とは案内の値をそのまま比べる。URL と発行元が違う
+        # 認可サーバー（OCI IAM の Identity Domains）は、設定に書いた発行元だけを認める。
+        if not isinstance(issuer, str) or issuer.rstrip("/") not in {
+            base,
+            self._token_issuer.rstrip("/") or base,
+        }:
             raise ValueError("案内の issuer が設定と違います。")
         key_set = jwt.PyJWKSet.from_dict(_fetch_json(str(metadata.get("jwks_uri") or "")))
         keys = [key for key in key_set if key.public_key_use in (None, "sig")]
         if not keys:
             raise ValueError("署名の鍵がありません。")
-        self._issuer, self._keys = issuer, keys
+        return self._token_issuer or issuer, keys
 
 
 @lru_cache(maxsize=4)
-def _provider(issuer: str) -> _Provider:
-    return _Provider(issuer)
+def _provider(issuer: str, token_issuer: str) -> _Provider:
+    return _Provider(issuer, token_issuer)
 
 
 # ---- 検証 -------------------------------------------------------------------------
@@ -264,7 +308,7 @@ def verify_oauth_token(config: McpOAuthConfig, token: str) -> dict[str, Any]:
         header = jwt.get_unverified_header(token)
         if header.get("alg") not in OAUTH_ALGORITHMS:
             raise jwt.InvalidAlgorithmError("公開鍵の署名ではありません。")
-        issuer, key = _provider(config.issuer).signing_key(header.get("kid"))
+        issuer, key = _provider(config.issuer, config.token_issuer).signing_key(header.get("kid"))
         return jwt.decode(
             token,
             key,

@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import hmac
 import json
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import nullcontext
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 from typing import Any
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from jwt.utils import base64url_encode
 from test_auth import _admin, _grant, _ProductService, _service
 
 from pr_system_settings.auth import oauth
@@ -231,10 +236,15 @@ def test_rejected_tokens_get_401_and_the_metadata_url(idp: _Idp, name: str) -> N
 
 def test_shared_secret_token_signed_with_the_public_key_is_not_accepted(idp: _Idp) -> None:
     """公開鍵を共通鍵に見立てた HS256 の token（algorithm confusion）は通らない。"""
+    assert not [name for name in oauth.OAUTH_ALGORITHMS if name == "none" or name.startswith("HS")]
     service, store = _service()
     _enable(service)
     _user(service, store)
-    token = _token("p" * 64, alg="HS256")
+    # PyJWT は公開鍵を共通鍵として受け取らないので、署名を手で作る。
+    pem = KEY.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    header = base64url_encode(json.dumps({"alg": "HS256", "typ": "JWT", "kid": "k1"}).encode())
+    signed = header + b"." + _token().split(".")[1].encode()
+    token = b".".join([signed, base64url_encode(hmac.digest(pem, signed, "sha256"))]).decode()
     for service_tokens in (True, False):
         assert _post(_client(service, service_tokens=service_tokens), token).status_code == 401
 
@@ -354,7 +364,7 @@ def test_issued_file_urls_check_the_user_again(idp: _Idp) -> None:
     with pytest.raises(SecurityApiError) as unknown:
         read(f"oauth:{'0' * 36}:{'0' * 16}")
     assert unknown.value.status_code == 401
-    service.settings.app_mcp_oauth_issuer = ""
+    _enable(service, app_mcp_oauth_issuer="")
     with pytest.raises(SecurityApiError) as disabled:
         read(key_id)
     assert disabled.value.status_code == 401
@@ -419,9 +429,28 @@ def test_unusable_provider_is_503(idp: _Idp, failure: str) -> None:
     assert _post(_client(service), _token()).status_code == 503
 
 
+def test_token_issuer_can_differ_from_the_provider_url(idp: _Idp) -> None:
+    """URL と発行元が違う認可サーバー（OCI IAM など）は、書いた発行元だけを認める。"""
+    shared = "https://identity.example.com/"
+    idp.issuer = shared
+    service, store = _service()
+    _enable(service, app_mcp_oauth_token_issuer=shared)
+    _user(service, store)
+    client = _client(service)
+    assert _post(client, _token(iss=shared)).status_code == 200
+    assert _post(client, _token(iss=ISSUER)).status_code == 401
+    # 案内するのは、クライアントが接続できる認可サーバーの URL。
+    metadata = client.get("/.well-known/oauth-protected-resource/rag/api/mcp").json()
+    assert metadata["authorization_servers"] == [ISSUER]
+    # 書いた値とも URL とも違う発行元の案内は信じない。
+    oauth._provider.cache_clear()
+    idp.issuer = "https://evil.example.com"
+    assert _post(client, _token(iss=shared)).status_code == 503
+
+
 def test_keys_are_refetched_for_rotation_but_not_on_every_unknown_key(idp: _Idp) -> None:
     now = [1000.0]
-    provider = oauth._Provider(ISSUER, clock=lambda: now[0])
+    provider = oauth._Provider(ISSUER, "", clock=lambda: now[0])
     assert provider.signing_key("k1")[0] == ISSUER
     fetched = idp.fetches
     idp.keys = [_jwk(OTHER_KEY, "k2")]
@@ -446,3 +475,64 @@ def test_fetch_refuses_urls_that_are_not_https() -> None:
     for url in ("http://idp.example.com/x", "file:///etc/passwd", ""):
         with pytest.raises(ValueError):
             oauth._fetch_json(url)
+
+
+def test_slow_provider_does_not_block_other_calls(
+    idp: _Idp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """取り直しの間も、持っている鍵はすぐ使え、知らない鍵は待たせずに 503 で返す。"""
+    now = [1000.0]
+    provider = oauth._Provider(ISSUER, "", clock=lambda: now[0])
+    provider.signing_key("k1")
+    now[0] += oauth._KEYS_TTL
+    started, release = threading.Event(), threading.Event()
+
+    def slow(url: str) -> dict[str, Any]:
+        started.set()
+        assert release.wait(10)
+        return idp.fetch(url)
+
+    monkeypatch.setattr(oauth, "_fetch_json", slow)
+    fetching = threading.Thread(target=provider.signing_key, args=("k1",))
+    fetching.start()
+    try:
+        assert started.wait(10)
+        # 通信はまだ終わっていない（待つ実装なら、ここで止まって release の時間切れになる）。
+        assert provider.signing_key("k1")[1].key_id == "k1"
+        with pytest.raises(SecurityApiError) as unknown:
+            provider.signing_key("k2")
+        assert unknown.value.status_code == 503
+        assert fetching.is_alive()
+    finally:
+        release.set()
+        fetching.join(10)
+    with pytest.raises(SecurityApiError) as after:
+        provider.signing_key("k2")
+    assert after.value.status_code == 401
+
+
+def test_fetch_does_not_follow_redirects() -> None:
+    paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            paths.append(self.path)
+            self.send_response(302 if self.path == "/moved" else 200)
+            self.send_header("Location", "/target")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+        assert oauth._fetch_json(f"{base}/ok") == {}
+        with pytest.raises(OSError):
+            oauth._fetch_json(f"{base}/moved")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert paths == ["/ok", "/moved"]

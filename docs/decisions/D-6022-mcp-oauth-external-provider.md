@@ -5,6 +5,7 @@ decided: 2026-12-29
 issue: 6022
 guards:
   - platform/packages/system_settings_backend/tests/test_auth_oauth.py
+  - platform/packages/system_settings_backend/tests/test_chat_sharing.py
   - platform/deploy/tests/suite-nginx.test.sh
 ---
 
@@ -29,5 +30,7 @@ guards:
 
 - 認可サーバーの側だけで利用者を止めても、token の期限まで使える。すぐ止めるときは Suite の利用者を無効にする。期限は 1 時間以内をすすめる。
 - `system_admin` を通すと、認可サーバーに同じ名前の人を作るだけで最も強い権限を取れる。
+- 認可サーバーの URL と token の発行元が違うもの（OCI IAM の Identity Domains）は、発行元を設定に書いたときだけ認める。案内の値を無条件に信じない。
+- 公開鍵の取得は、ほかの要求を待たせない。認証の処理は同じスレッドの枠を使うので、待たせると API キーや画面のサインインも止まる。
 - 宛先を要求の Host から決めると、別の宛先の token を通す。案内の URL も設定から決める。
 - 手順と応答は [platform/docs/mcp-api-keys.md](../../platform/docs/mcp-api-keys.md) の「OAuth」。

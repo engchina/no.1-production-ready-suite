@@ -154,6 +154,7 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "app_api_key_runs_per_day",
         # 外部の MCP クライアントの OAuth の access token の検証（3 製品の MCP。#6022）
         "app_mcp_oauth_issuer",
+        "app_mcp_oauth_token_issuer",
         "app_mcp_oauth_user_claim",
         "app_mcp_oauth_audiences",
         # チャットの同じ会話の前のターンを LLM に渡す予算（3 製品で同じ値。#1818）

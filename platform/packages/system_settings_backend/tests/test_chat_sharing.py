@@ -224,6 +224,13 @@ def test_visibility_follows_the_current_accounts_and_permissions(api: _Api) -> N
         lambda: setattr(owner, "status", "ACTIVE"),
     )
     hidden_while(lambda: users.pop("owner"), lambda: users.update(owner=owner))
+    # 一時パスワードのままの持ち主。MCP の OAuth を有効にしても変わらない（#6022）。
+    for issuer in ("", "https://idp.example.com"):
+        cast(Any, api.service.settings).app_mcp_oauth_issuer = issuer
+        hidden_while(
+            lambda: setattr(owner, "force_password_change", True),
+            lambda: setattr(owner, "force_password_change", False),
+        )
     # 持ち主が「チャットの共有」を失う・見る人が対象の権限を失う。
     hidden_while(
         lambda: setattr(owner, "role_ids", ["chat"]),

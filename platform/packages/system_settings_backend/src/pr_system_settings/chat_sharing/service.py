@@ -93,11 +93,13 @@ class ChatSharing:
     def _owner(self, user_uuid: str) -> Principal | None:
         """持ち主の今の権限。無効・削除済み・一時パスワードのままなら None。"""
         try:
-            return self.service.principal_for_worker(user_uuid)
+            owner = self.service.principal_for_worker(user_uuid)
         except SecurityApiError as exc:
             if exc.status_code == 403:
                 return None
             raise
+        # OAuth が有効なときは `principal_for_worker` が通すので、ここでも確かめる（#6022）。
+        return None if owner.force_password_change else owner
 
     def _visible(self, viewer: Principal, owner: Principal | None, share: ChatShare) -> bool:
         return can_view_shared_chat(

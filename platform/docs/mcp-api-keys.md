@@ -153,6 +153,7 @@ NL2SQL の読み取りのツールの例は `nl2sql_list_profiles`、Agent は `
 | 変数 | 意味 |
 |---|---|
 | `PLATFORM_MCP_OAUTH_ISSUER` | 認可サーバーの発行元の URL。空なら無効。https だけ（`localhost` は http も可）。`<発行元>/.well-known/openid-configuration` から公開鍵の場所を読む |
+| `PLATFORM_MCP_OAUTH_TOKEN_ISSUER` | token の発行元（`iss`）が上の URL と違う認可サーバーだけに書く。token の `iss` の値を、末尾の `/` までそのまま写す。空なら上の URL と同じ |
 | `PLATFORM_MCP_OAUTH_USER_CLAIM` | token のどの項目を **ログインユーザー ID** と突き合わせるか（既定 `preferred_username`） |
 | `PLATFORM_MCP_OAUTH_AUDIENCES` | 認める宛先（`aud`）を足すとき、`<製品>=<宛先>` をカンマ区切りで書く。例 `rag=https://<gateway>/suite/rag/api/mcp,nl2sql=<認可サーバーで決めた名前>` |
 
@@ -166,12 +167,16 @@ NL2SQL の読み取りのツールの例は `nl2sql_list_profiles`、Agent は `
 3. `PLATFORM_MCP_OAUTH_USER_CLAIM` の項目に、Suite のログインユーザー ID と同じ値が入るようにする。**利用者が自分で変えられる項目・使い回す名前は使わない**（別の人として動く）。メールアドレスは `@` を含むので、ログインユーザー ID にならない。
 4. access token の期限は **1 時間以内** にする。認可サーバーの側だけで止めた利用者は、token の期限まで使える。すぐに止めるときは、Suite の利用者を無効にする（次の呼び出しから 401）。
 
-OCI IAM の Identity Domains の access token の項目に、公式の文書では `preferred_username` が無い。利用者のログイン名が入る項目を、実際の token で確かめて設定する（この repo では実物を確かめていない）。
+OCI IAM の Identity Domains で使うとき（公式の文書から書いた。この repo では実物を確かめていない）:
+
+- `PLATFORM_MCP_OAUTH_ISSUER` はドメインの URL。`iss` は全部のドメインで共通の `https://identity.oraclecloud.com/` になることがあるので、実際の token の値を `PLATFORM_MCP_OAUTH_TOKEN_ISSUER` に書く。発行元の一致を必ず求めるクライアントは、この形のドメインにつながらないことがある。
+- ドメインの設定の **Access signing certificate › Configure client access** をオンにする。オフだと公開鍵を読めず、OAuth の呼び出しがすべて 503 になる。
+- access token の項目の一覧に `preferred_username` が無い。利用者のログイン名が入る項目を、実際の token で確かめて設定する。
 
 ### 動き
 
 - **先に Suite へ登録した、有効な利用者だけ** が使える。自動では登録しない。権限とデータの範囲は、API キーと同じく今のロールから決める（token の scope・group は見ない）。
-- パスワードが未発行・初回の変更が済んでいない利用者も使える。OAuth が有効な間は、その利用者の受け付け済みの処理（Agent の Run・ジョブ・自動実行）も止めない。
+- パスワードが未発行・初回の変更が済んでいない利用者も使える。OAuth が有効な間は、その利用者の受け付け済みの処理（Agent の Run・ジョブ・自動実行）も止めない（NL2SQL の合成データ生成のジョブだけは、今までどおり止まる）。その利用者が持ち主の会話の共有は、今までどおり相手に見せない。
 - 固定の管理者 `system_admin` は使えない。
 - 人のいないバッチ（`client_credentials`）は、token の項目と同じ名前の利用者を登録したときだけ使える（Keycloak は `service-account-<クライアントの ID>`）。
 - 呼び出しの上限は API キーと同じ値を、利用者とクライアントの組ごとに数える。監査ログの API キーの欄は「OAuth（クライアントの名前）」。
@@ -190,7 +195,7 @@ API Gateway 経由では案内を出さない（Gateway は MCP の入口しか�
 | 状況 | status | `error_code` |
 |---|---|---|
 | 署名・発行元・宛先が違う、期限切れ、利用者がいない・無効 | 401（`WWW-Authenticate`） | `SECURITY_OAUTH_TOKEN_INVALID` |
-| 設定が足りない、認可サーバーの公開鍵を取れない | 503 | `SECURITY_OAUTH_UNAVAILABLE` |
+| 設定が足りない、認可サーバーの公開鍵を取れない・取得の途中 | 503 | `SECURITY_OAUTH_UNAVAILABLE` |
 | 1 分あたりの呼び出しの回数を超えた | 429（`Retry-After`） | `SECURITY_API_KEY_RATE_LIMITED` |
 
 401 の理由は応答に出さず、backend のログの `mcp_oauth_token_rejected`（`reason`）・`mcp_oauth_user_not_found` に残す。
