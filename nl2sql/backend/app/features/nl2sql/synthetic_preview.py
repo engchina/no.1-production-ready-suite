@@ -342,4 +342,6 @@ class SyntheticPreview:
                     target.status = "failed"
                     target.error = target.error or INTERRUPTED_MESSAGE
         run.status = "partial" if any(t.loaded_rows for t in run.targets) else "failed"
-        run.message = run.message or INTERRUPTED_MESSAGE
+        # 呼び出しのエラー以外（照合の途中の「確認を続けています」など）は、終わった理由にしない。
+        if not run.execution_returned or not run.message:
+            run.message = INTERRUPTED_MESSAGE

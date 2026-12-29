@@ -115,10 +115,16 @@ def inspect_operation(
         owner = str(run.session["username"])
         owner = owner.replace('"', '""')
         cur.execute(
-            "SELECT NAME, STATUS, ROWS_LOADED, ERROR_CODE, ERROR_MESSAGE "  # nosec B608
+            "SELECT NAME, STATUS, ROWS_LOADED, ERROR_CODE, ERROR_MESSAGE, SID, SERIAL# "  # nosec B608
             f'FROM "{owner}"."{status_table}"'
         )  # owner is quoted, status table is restricted to Oracle-generated names
         chunks = cur.fetchall()
+        # Oracle は chunk を別の session で動かすことがある。書き込み中の表を確定・削除しない。
+        ended = ended and all(
+            session_ended(cur, {"sid": chunk[5], "serial": chunk[6]})
+            for chunk in chunks
+            if chunk[5] is not None
+        )
     run.operation_ids = [int(operation_id)]
     by_table: dict[str, list[Any]] = {}
     for chunk in chunks:

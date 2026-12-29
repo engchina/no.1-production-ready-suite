@@ -12,7 +12,7 @@ from test_nl2sql_synthetic_runs import actor, request
 from test_nl2sql_synthetic_runs import service as service_fixture
 
 from app.features.nl2sql.synthetic_models import SyntheticRun
-from app.features.nl2sql.synthetic_preview import ordered_tables
+from app.features.nl2sql.synthetic_preview import INTERRUPTED_MESSAGE, ordered_tables
 from app.settings import Settings
 
 service = service_fixture
@@ -255,8 +255,11 @@ def test_recovery_seals_only_after_original_oracle_execution_stops(
 class InterruptedOracle:
     """operation が RUNNING のまま残った Oracle（session・一時表の行・operation は可変）。"""
 
-    def __init__(self, *, session: bool, rows: int, operation: str = "RUNNING") -> None:
+    def __init__(
+        self, *, session: bool, rows: int, operation: str = "RUNNING", chunk_session: bool = False
+    ) -> None:
         self.session, self.rows, self.operation = session, rows, operation
+        self.chunk_session = chunk_session
         self.settings = Settings(_env_file=None, oracle_user="APP")
         self.sql: list[str] = []
 
@@ -268,20 +271,22 @@ class InterruptedOracle:
     def cursor(self) -> Iterator[Any]:
         yield self
 
-    def execute(self, sql: str, _params: Any = None) -> None:
+    def execute(self, sql: str, params: Any = None) -> None:
         self.sql.append(sql)
+        self.params = params
         self.pending = self.rows
 
     def fetchone(self) -> Any:
         if "$SESSION" in self.sql[-1]:
-            return (1,) if self.session else None
+            alive = self.chunk_session if self.params["sid"] == 70 else self.session
+            return (1,) if alive else None
         return (99,)  # ALL_OBJECTS の OBJECT_ID
 
     def fetchall(self) -> Any:
         if "DBA_LOAD_OPERATIONS" in self.sql[-1]:
             return [(42, self.operation, "SYNTHETIC_DATA$42_STATUS")]
         done = self.operation == "COMPLETED"
-        return [("APP.STAGE", self.operation, self.rows if done else None, None, None)]
+        return [("APP.STAGE", self.operation, self.rows if done else None, None, None, 70, 90)]
 
     def fetchmany(self, _size: int) -> Any:
         rows, self.pending = self.pending, 0
@@ -350,7 +355,28 @@ def test_active_call_stays_running_and_lost_worker_is_settled(service: Any) -> N
     service.adapter = service.preview.adapter = InterruptedOracle(session=False, rows=0)
     service.reconcile(latest)
     latest = service.store.get(latest.run_id)
-    assert latest.status == "failed" and latest.message and latest.execution_returned
+    assert latest.status == "failed" and latest.execution_returned
+    assert latest.message == INTERRUPTED_MESSAGE
+
+
+def test_interrupted_generation_waits_for_parallel_chunk_session(service: Any) -> None:
+    """元の session が終わっても、chunk を動かす別の session が残る間は確定しない。"""
+    oracle = InterruptedOracle(session=False, rows=1, chunk_session=True)
+    latest = interrupted(service, oracle)
+    assert latest.status == "unknown" and latest.finished_at is None
+    oracle.chunk_session = False
+    service.reconcile(latest)
+    assert service.store.get(latest.run_id).status == "partial"
+
+
+def test_settled_reason_replaces_interim_reconcile_message(service: Any) -> None:
+    latest = interrupted(
+        service,
+        InterruptedOracle(session=False, rows=0),
+        execution_returned=False,
+        message="Oracle の生成状況を取得できません。処理を再送せず確認を続けています。",
+    )
+    assert latest.status == "failed" and latest.message == INTERRUPTED_MESSAGE
 
 
 def test_completed_operation_is_not_treated_as_interrupted(service: Any) -> None:
