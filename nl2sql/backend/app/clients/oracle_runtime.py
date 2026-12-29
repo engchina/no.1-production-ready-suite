@@ -111,19 +111,30 @@ class OraclePoolManager:
 
     @contextmanager
     def control_connection(self) -> Iterator[Any]:
-        """アプリの利用者の接続（管理の処理）。
+        """アプリの利用者の接続（DDL・PL/SQL・ALTER SESSION を実行する管理の処理）。
 
-        DDL・PL/SQL を実行するため、呼び出しの timeout は付けない。
+        呼び出しの timeout を付けず session の状態も変えるので、pool から借りず単発の接続にする。
+        この中の認証・状態の読み書きは、今までどおり pool から借りる。
+        """
+        ensure_deepsec_thin_mode(self.settings)
+        with OracleNl2SqlAdapter(self.settings).connection() as connection:
+            prepare_borrowed_connection(connection, call_timeout_ms=0)
+            yield connection
+
+    @contextmanager
+    def control_read_connection(self) -> Iterator[Any]:
+        """アプリの利用者の接続（辞書ビューなどの読み取りだけの管理の処理）。pool から借りる。
+
+        認証・状態と同じ pool なので、借りている間に認証・状態を読まない（入れ子は単発になる）。
         """
         if app_pool_borrowed():
             with OracleNl2SqlAdapter(self.settings).connection() as connection:
-                prepare_borrowed_connection(connection, call_timeout_ms=0)
                 yield connection
             return
         connection = self._get_pool(data_plane=False).acquire()
         try:
             with holding_pool(_APP_CONNECTION_POOL):
-                prepare_borrowed_connection(connection, call_timeout_ms=0)
+                prepare_borrowed_connection(connection, call_timeout_ms=self._call_timeout_ms())
                 yield connection
         finally:
             connection.close()
@@ -236,12 +247,12 @@ class OraclePoolManager:
         if getattr(oracledb, "is_thin_mode", lambda: True)():
             oracledb.init_oracle_client(lib_dir=self.settings.oracle_client_lib_dir)
 
+    def _call_timeout_ms(self) -> int:
+        return int(max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000)
+
     def _apply_call_timeout(self, connection: Any) -> None:
-        call_timeout_ms = int(
-            max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000
-        )
         if hasattr(connection, "call_timeout"):
-            connection.call_timeout = call_timeout_ms
+            connection.call_timeout = self._call_timeout_ms()
 
     def _clear_context_or_drop(self, pool: Any, connection: Any) -> None:
         try:

@@ -16,6 +16,7 @@ Oracle Deep Data Security では、`USE DATA GRANTS ONLY` が無効な表は従�
 from __future__ import annotations
 
 import re
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,7 @@ def _service(
     security.bootstrap()
     manager = OraclePoolManager(settings)
     monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _ModelPool(model))
+    monkeypatch.setattr(manager, "control_connection", lambda: closing(_ModelPool(model).acquire()))
     monkeypatch.setattr(DeepSecService, "_validate_data_entitlement", lambda *_args, **_kw: None)
     monkeypatch.setattr("app.security.deepsec.close_oracle_pools", lambda: None)
     return DeepSecService(settings, security, manager)

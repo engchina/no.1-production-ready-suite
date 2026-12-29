@@ -1295,7 +1295,7 @@ def test_cli_check_requires_system_and_security_tables(
 
     class _Pool:
         @contextlib.contextmanager
-        def control_connection(self) -> Any:
+        def control_read_connection(self) -> Any:
             yield object()
 
     class _Manager:

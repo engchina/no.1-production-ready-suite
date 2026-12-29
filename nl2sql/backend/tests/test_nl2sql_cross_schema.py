@@ -131,7 +131,7 @@ def test_schema_owner_discovery_excludes_maintained_and_intersects_allowlist(
         update={"nl2sql_schema_owner_allowlist": ["SH", "RMAN$CATALOG"], "oracle_user": "APP"}
     )
     adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", connection)
+    monkeypatch.setattr(adapter, "pooled_connection", connection)
 
     discovered = adapter.fetch_schema_owners()
 

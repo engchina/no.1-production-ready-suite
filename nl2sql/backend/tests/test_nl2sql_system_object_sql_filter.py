@@ -203,7 +203,7 @@ class _Database:
         yield _SqliteConnection(self.connection, self.executed, self.fetched)
 
     # DeepSecService の pool の代わり。
-    control_connection = connect
+    control_read_connection = connect
 
 
 def _business_names() -> list[str]:

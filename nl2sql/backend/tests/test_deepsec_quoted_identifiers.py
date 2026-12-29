@@ -403,7 +403,7 @@ class _CatalogPools:
         self.cursor = _CatalogCursor()
 
     @contextmanager
-    def control_connection(self) -> Iterator[Any]:
+    def control_read_connection(self) -> Iterator[Any]:
         cursor = self.cursor
 
         class _Connection:

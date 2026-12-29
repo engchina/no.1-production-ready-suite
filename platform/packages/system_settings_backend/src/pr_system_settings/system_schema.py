@@ -1243,14 +1243,19 @@ class SystemSchemaManagerBase(ABC):
         *,
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
         ddl_lock_timeout_seconds: int,
+        read_connection_factory: ConnectionFactory | None = None,
     ) -> None:
         self._connection_factory = connection_factory
+        # 状態の確認だけの接続（DDL の接続と分ける製品だけが渡す）。
+        self._read_connection_factory = read_connection_factory or connection_factory
         self._lease_seconds = max(MIN_LEASE_SECONDS, int(lease_seconds))
         self._ddl_lock_timeout_seconds = clamp_ddl_lock_timeout(ddl_lock_timeout_seconds)
         # 後台の操作（`start_initialize_in_background`）の直近の結果の要約と thread（テスト用）。
         self._last_operation: dict[str, Any] | None = None
         self._background_thread: threading.Thread | None = None
-        self._vector_memory = VectorMemoryEstimator(connection_factory, self.managed_hnsw_indexes)
+        self._vector_memory = VectorMemoryEstimator(
+            self._read_connection_factory, self.managed_hnsw_indexes
+        )
 
     # ---- 製品が実装するもの -------------------------------------------------
 
@@ -1286,7 +1291,7 @@ class SystemSchemaManagerBase(ABC):
     def status(self) -> dict[str, Any]:
         """USER_* dictionary と台帳だけを読む。DDL は実行しない。"""
 
-        with self._connection_factory() as connection:
+        with self._read_connection_factory() as connection:
             return self._status_on(connection)
 
     def is_ready(self) -> bool:

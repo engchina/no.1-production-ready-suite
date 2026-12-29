@@ -239,7 +239,7 @@ def test_oracle_admin_list_filters_both_markers_in_sql_and_response(
         yield Connection(cursor)
 
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", connection)
+    monkeypatch.setattr(adapter, "pooled_connection", connection)
 
     items = adapter.list_db_admin_objects("table")
 

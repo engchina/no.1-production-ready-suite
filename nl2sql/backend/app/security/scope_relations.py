@@ -75,29 +75,13 @@ def relation_catalog(
     if target not in objects:
         raise SecurityApiError(400, "対象テーブルが業務プロファイルの範囲にありません。")
     if cursor is None:
-        with service.pools.control_connection() as conn, conn.cursor() as db_cursor:
-            return relation_catalog(service, profile_id, target, cursor=db_cursor)
-    owner, name = _split_target(target)
-    cursor.execute(
-        """
-        SELECT fk.OWNER, fk.CONSTRAINT_NAME, fk.TABLE_NAME, pk.OWNER, pk.TABLE_NAME,
-               fc.COLUMN_NAME, pc.COLUMN_NAME, fc.POSITION
-          FROM ALL_CONSTRAINTS fk
-          JOIN ALL_CONSTRAINTS pk ON pk.OWNER = fk.R_OWNER
-            AND pk.CONSTRAINT_NAME = fk.R_CONSTRAINT_NAME
-          JOIN ALL_CONS_COLUMNS fc ON fc.OWNER = fk.OWNER
-            AND fc.CONSTRAINT_NAME = fk.CONSTRAINT_NAME
-          JOIN ALL_CONS_COLUMNS pc ON pc.OWNER = pk.OWNER
-            AND pc.CONSTRAINT_NAME = pk.CONSTRAINT_NAME AND pc.POSITION = fc.POSITION
-         WHERE fk.CONSTRAINT_TYPE = 'R' AND fk.STATUS = 'ENABLED' AND fk.VALIDATED = 'VALIDATED'
-           AND ((fk.OWNER = :owner AND fk.TABLE_NAME = :object_name)
-             OR (pk.OWNER = :owner AND pk.TABLE_NAME = :object_name))
-         ORDER BY fk.OWNER, fk.CONSTRAINT_NAME, fc.POSITION
-    """,
-        {"owner": owner, "object_name": name},
-    )
+        # 接続は意味層を読む前に返す（同じ pool の入れ子を作らない）。
+        with service.pools.control_read_connection() as conn, conn.cursor() as db_cursor:
+            foreign_keys = _foreign_key_rows(db_cursor, target)
+    else:
+        foreign_keys = _foreign_key_rows(cursor, target)
     grouped: dict[str, dict[str, Any]] = {}
-    for row in cursor.fetchall():
+    for row in foreign_keys:
         child, parent = (
             _catalog_qualified_name(row[0], row[2]),
             _catalog_qualified_name(row[3], row[4]),
@@ -127,6 +111,29 @@ def relation_catalog(
         "objects": [value for value in objects if value != target],
         "relations": relations,
     }
+
+
+def _foreign_key_rows(cursor: Any, target: str) -> list[Any]:
+    owner, name = _split_target(target)
+    cursor.execute(
+        """
+        SELECT fk.OWNER, fk.CONSTRAINT_NAME, fk.TABLE_NAME, pk.OWNER, pk.TABLE_NAME,
+               fc.COLUMN_NAME, pc.COLUMN_NAME, fc.POSITION
+          FROM ALL_CONSTRAINTS fk
+          JOIN ALL_CONSTRAINTS pk ON pk.OWNER = fk.R_OWNER
+            AND pk.CONSTRAINT_NAME = fk.R_CONSTRAINT_NAME
+          JOIN ALL_CONS_COLUMNS fc ON fc.OWNER = fk.OWNER
+            AND fc.CONSTRAINT_NAME = fk.CONSTRAINT_NAME
+          JOIN ALL_CONS_COLUMNS pc ON pc.OWNER = pk.OWNER
+            AND pc.CONSTRAINT_NAME = pk.CONSTRAINT_NAME AND pc.POSITION = fc.POSITION
+         WHERE fk.CONSTRAINT_TYPE = 'R' AND fk.STATUS = 'ENABLED' AND fk.VALIDATED = 'VALIDATED'
+           AND ((fk.OWNER = :owner AND fk.TABLE_NAME = :object_name)
+             OR (pk.OWNER = :owner AND pk.TABLE_NAME = :object_name))
+         ORDER BY fk.OWNER, fk.CONSTRAINT_NAME, fc.POSITION
+    """,
+        {"owner": owner, "object_name": name},
+    )
+    return list(cursor.fetchall())
 
 
 def _ontology_relations(profile_id: str, target: str, objects: list[str]) -> list[dict[str, Any]]:

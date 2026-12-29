@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -38,6 +39,8 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
+from app.security import scope_relations
+from app.security.deepsec import DeepSecService
 from app.security.request_actor import actor_scope
 from app.settings import Settings
 
@@ -201,10 +204,10 @@ def test_reused_connection_does_not_keep_previous_settings(
     with adapter.state_connection():
         assert shared.outputtypehandler is not None
         assert shared.call_timeout == 7000
-    with manager.control_connection():
-        # 管理の DDL は時間の上限を付けない。CLOB は LOB のまま受け取る。
+    with manager.control_read_connection():
+        # 管理の読み取りにも時間の上限を付ける。CLOB は LOB のまま受け取る。
         assert shared.outputtypehandler is None
-        assert shared.call_timeout == 0
+        assert shared.call_timeout == 7000
     with adapter.pooled_connection():
         assert shared.outputtypehandler is None
         assert shared.call_timeout == 7000
@@ -212,21 +215,72 @@ def test_reused_connection_does_not_keep_previous_settings(
     assert len(fake_oracledb.pools) == 1
 
 
-def test_nested_control_connection_does_not_wait_for_itself(
+def test_control_ddl_does_not_use_the_pool(
     fake_oracledb: _FakeOracledb, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """管理・状態・認証は同じ pool を使うので、互いの入れ子でも単発の接続にする（#7417）。"""
+    """DDL は単発の接続で実行し、その間も状態・認証は pool から借りる（#7417）。"""
     adapter = _adapter(fake_oracledb, monkeypatch)
     manager = OraclePoolManager(adapter.settings)
     monkeypatch.setattr(OracleNl2SqlAdapter, "_load_oracledb", lambda _self: fake_oracledb)
 
-    with adapter.state_connection() as outer, manager.control_connection() as inner:
+    with manager.control_connection() as ddl:
+        assert ddl.call_timeout == 0
+        with adapter.pooled_connection() as state:
+            assert state.call_timeout == 7000
+
+    assert fake_oracledb.connects == 1
+    assert fake_oracledb.acquisitions == 1
+
+
+def test_nested_control_read_does_not_wait_for_itself(
+    fake_oracledb: _FakeOracledb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """管理の読み取り・状態・認証は同じ pool を使うので、互いの入れ子は単発の接続（#7417）。"""
+    adapter = _adapter(fake_oracledb, monkeypatch)
+    manager = OraclePoolManager(adapter.settings)
+    monkeypatch.setattr(OracleNl2SqlAdapter, "_load_oracledb", lambda _self: fake_oracledb)
+
+    with adapter.state_connection() as outer, manager.control_read_connection() as inner:
         assert inner is not outer
-    with manager.control_connection() as outer, adapter.pooled_connection() as inner:
+    with manager.control_read_connection() as outer, adapter.pooled_connection() as inner:
         assert inner is not outer
 
     assert fake_oracledb.connects == 2
     assert fake_oracledb.acquisitions == 2
+
+
+def test_control_reads_release_the_pool_before_reading_state(
+    fake_oracledb: _FakeOracledb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DeepSec の状態と関係の一覧は、認証・意味層を読むために新しい接続を作らない（#7417）。"""
+    adapter = _adapter(
+        fake_oracledb, monkeypatch, oracle_deepsec_enabled=True, oracle_driver_mode="thin"
+    )
+    manager = OraclePoolManager(adapter.settings)
+    monkeypatch.setattr(OracleNl2SqlAdapter, "_load_oracledb", lambda _self: fake_oracledb)
+
+    def read_state(result: Any) -> Any:
+        with adapter.pooled_connection():
+            return result
+
+    cursor = MagicMock()
+    cursor.__enter__.return_value.fetchone.return_value = (1, 1, 1)
+    monkeypatch.setattr(_Connection, "cursor", lambda _self: cursor)
+    service = DeepSecService(adapter.settings, MagicMock(), manager)
+    monkeypatch.setattr(service, "_managed_target_keys", lambda: read_state({("APP", "T")}))
+    assert service.status()["configured"] is True
+
+    monkeypatch.setattr(
+        scope_relations,
+        "scope_profiles",
+        lambda: [{"id": "p", "objects": ["APP.T"], "object_scope_version": 1}],
+    )
+    monkeypatch.setattr(scope_relations, "_foreign_key_rows", lambda _cursor, _target: [])
+    monkeypatch.setattr(scope_relations, "_ontology_relations", lambda *_args: read_state([]))
+    scope_relations.relation_catalog(service, "p", "APP.T")
+
+    assert fake_oracledb.connects == 0
+    assert fake_oracledb.acquisitions == 4
 
 
 def test_business_sql_and_state_never_share_a_pool(
