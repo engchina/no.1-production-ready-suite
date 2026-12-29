@@ -1,3 +1,4 @@
+import { matchesAllTerms } from "../../lib/text-match";
 import { Check } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -114,11 +115,6 @@ export const DEFAULT_SEARCHABLE_SELECT_LABELS: SearchableMultiSelectLabels = {
   create: (query) => `「${query}」を追加`,
 };
 
-/** 照合用の正規化（全角半角・大文字小文字を区別しない）。 */
-export function normalizeSearchableText(text: string) {
-  return text.normalize("NFKC").toLocaleLowerCase();
-}
-
 /**
  * 画面側の絞り込み（部分一致）。検索語は空白で区切った語をすべて含む候補だけを残す。
  * 検索語が空なら options をそのまま返す。
@@ -127,14 +123,10 @@ export function filterSearchableOptions<T extends SearchableSelectOption>(
   options: readonly T[],
   query: string
 ): readonly T[] {
-  const terms = normalizeSearchableText(query).split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return options;
-  return options.filter((option) => {
-    const text = normalizeSearchableText(
-      option.searchText ?? `${option.label} ${option.description ?? ""}`
-    );
-    return terms.every((term) => text.includes(term));
-  });
+  if (!query.trim()) return options;
+  return options.filter((option) =>
+    matchesAllTerms(query, option.searchText ?? `${option.label} ${option.description ?? ""}`)
+  );
 }
 
 /** 強調中の候補を ↑↓ で動かした次の位置（端で止める。候補がなければ -1）。 */

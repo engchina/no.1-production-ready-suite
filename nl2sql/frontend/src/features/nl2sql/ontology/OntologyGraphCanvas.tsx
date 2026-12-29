@@ -33,8 +33,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
-import { Button, fieldControlClassName, CollapsedListToggle, TabPanel, Tabs, useCollapsedList } from "@production-ready/ui";
-import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, normalizeGraphSearch, selectGraphEdgeHandles, type GraphEdgeHandleSelection, type GraphNodeDimensions, type GraphRect } from "@production-ready/ui/graph";
+import { Button, fieldControlClassName, CollapsedListToggle, TabPanel, Tabs, useCollapsedList, normalizeForMatch } from "@production-ready/ui";
+import { GRAPH_OVERVIEW_MIN_ZOOM, GRAPH_READABLE_MIN_ZOOM, graphReadableViewport, directedGraphBundles, applyGraphNodeDimensionChanges, applyGraphNodePositionChanges, GRAPH_EDGE_LABEL_PROPS, GRAPH_EDGE_MARKER, GRAPH_NODE_CARD_SIZE, GraphCanvas, GraphCanvasFrame, GraphCanvasProvider, GraphCanvasControls, graphEdgeStyle, GraphLegend, GraphLegendSwatch, graphNeighborIds, GraphNodeCard, GraphPointNode, GraphParallelEdge, GraphSearchNavigation, selectGraphEdgeHandles, type GraphEdgeHandleSelection, type GraphNodeDimensions, type GraphRect } from "@production-ready/ui/graph";
 import { useValuesChanged } from "@/lib/render-sync";
 
 import { t } from "@/lib/i18n";
@@ -285,7 +285,7 @@ function OntologyGraphLegend({
   );
 }
 
-const normalize = normalizeGraphSearch;
+const normalize = normalizeForMatch;
 
 function objectNodeStats(graph: OntologyGraph): Map<string, { columnCount: number; joinCount: number }> {
   const stats = new Map<string, { columnCount: number; joinCount: number }>();

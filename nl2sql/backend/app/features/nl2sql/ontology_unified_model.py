@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
+from pr_backend_core.text_match import match_key
 from pydantic import TypeAdapter
 
 from .object_identity import catalog_match_key, object_match_key, object_part_name
@@ -1628,8 +1629,8 @@ def _owned(values: list[BusinessDefinition], name: str) -> list[PropertyDefiniti
 
 
 def _name_keys(d: BusinessDefinition) -> set[str]:
-    keys = {concept_name_key(d.api_name), d.name_ja.strip().casefold()}
-    keys.update(a.strip().casefold() for a in d.aliases)
+    keys = {concept_name_key(d.api_name), match_key(d.name_ja)}
+    keys.update(match_key(a) for a in d.aliases)
     return {k for k in keys if k}
 
 

@@ -7,7 +7,8 @@
   `offset`）は一覧と同じ query、語だけは body の `query`（`ChatHistorySearchRequest`）で受け取る。
   語は会話の中身に当たるので、アクセスのログ・エラーのログに残る URL に入れない。ログ・監査・
   トレースにも書かない。応答は一覧と同じページの型で、各会話に `match`（`ChatHistoryMatch`）を足す。
-- **一致**: 句の部分一致。大文字と小文字は区別しない。`%` `_` `\\` もただの文字として探す。
+- **一致**: 句の部分一致。表記の違い（全角と半角・大文字と小文字・空白など）は区別しない
+  （`text_match`。#7419）。`%` `_` `\\` もただの文字として探す。
 - **対象**: 本人の会話だけ（system_admin も同じ）。削除した会話は出さない。期間
   （`chat_history_window`）の外の会話も出す。
 - **一致した前後の文**: 画面に出ている質問・回答だけから作る。何を渡すかは製品が決める（保存用の文・
@@ -21,6 +22,8 @@ from collections.abc import Iterable
 from typing import Final
 
 from pydantic import BaseModel, Field, field_validator
+
+from .text_match import find_match
 
 # 検索語の長さの上限（ほかの一覧の検索と同じ）。
 CHAT_HISTORY_QUERY_MAX_LENGTH: Final = 200
@@ -51,7 +54,7 @@ class ChatHistorySearchRequest(BaseModel):
     query: str = Field(
         min_length=1,
         max_length=CHAT_HISTORY_QUERY_MAX_LENGTH,
-        description="探す語（会話名・質問・回答の部分一致。大文字と小文字は区別しない）",
+        description="探す語（会話名・質問・回答の部分一致。全角と半角・大文字と小文字は区別しない）",
     )
 
     @field_validator("query", mode="before")
@@ -76,24 +79,17 @@ class ChatHistoryMatch(BaseModel):
     )
 
 
-def chat_history_like_pattern(query: str) -> str:
-    """部分一致の LIKE のパターン。`LOWER(列) LIKE LOWER(:p) ESCAPE '\\'` で使う。"""
-    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def chat_history_match(
     query: str, *, title: str, texts: Iterable[tuple[str, str]] = ()
 ) -> ChatHistoryMatch | None:
     """会話名と本文（`(ID, 文)`。先に出したいものから）を調べる。一致しなければ None。"""
-    pattern = re.compile(re.escape(query), re.IGNORECASE)
-    in_title = pattern.search(title)
-    title_ranges = [in_title.span()] if in_title else []
+    in_title = find_match(query, title)
+    title_ranges = [in_title] if in_title else []
     for item_id, text in texts:
-        found = pattern.search(text)
+        found = find_match(query, text)
         if found is None:
             continue
-        before, matched, after = _around(text, *found.span())
+        before, matched, after = _around(text, *found)
         return ChatHistoryMatch(
             title_ranges=title_ranges,
             excerpt=f"{before}{matched}{after}",
@@ -143,6 +139,5 @@ __all__ = [
     "CHAT_HISTORY_QUERY_MAX_LENGTH",
     "ChatHistoryMatch",
     "ChatHistorySearchRequest",
-    "chat_history_like_pattern",
     "chat_history_match",
 ]

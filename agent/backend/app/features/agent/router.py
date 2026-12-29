@@ -12,7 +12,6 @@ import json
 import logging
 import re
 import stat
-import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
@@ -59,6 +58,7 @@ from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
 from pr_backend_core.oracle_dsn import CONNECT_TEST_RETRY_COUNT
+from pr_backend_core.text_match import match_key, match_terms
 from pr_backend_core.trusted_ca import httpx_verify
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.visibility import (
@@ -1910,15 +1910,13 @@ ApprovalStatusFilter = Literal["pending", "decided"]
 
 
 def _search_terms(query: str | None) -> list[str]:
-    """検索語（空白区切り）。大文字・小文字と全角・半角は区別しない（画面の検索と同じ）。"""
-    return unicodedata.normalize("NFKC", query or "").lower().split()
+    """検索語（空白区切り）。表記の違いは区別しない（画面の検索と同じ）。"""
+    return match_terms(query)
 
 
 def _matches_terms(terms: list[str], fields: Iterable[str | None]) -> bool:
-    if not terms:
-        return True
-    haystack = unicodedata.normalize("NFKC", "\n".join(field for field in fields if field)).lower()
-    return all(term in haystack for term in terms)
+    haystack = [match_key(field) for field in fields]
+    return all(any(term in field for field in haystack) for term in terms)
 
 
 @router.get("/approvals", response_model=ApiResponse[ApprovalsData])

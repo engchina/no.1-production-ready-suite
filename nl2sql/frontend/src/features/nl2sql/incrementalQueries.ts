@@ -1,6 +1,6 @@
 import { useWorkspaceActive } from "@/components/WorkspaceState";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { compareNames } from "@production-ready/ui";
+import { compareNames, matchesQuery } from "@production-ready/ui";
 
 import { ApiError, apiGet, apiGetWithMetadata, apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -282,16 +282,12 @@ export function useSchemaObjects(
       }).then(filterUserVisibleSchemaObjectPage).catch(async (error: unknown) => {
         if (!isLegacyCompatibilityError(error)) throw error;
         const catalog = await legacyCatalog(signal);
-        const normalizedQuery = query.trim().toLowerCase();
         const items = catalog.tables
           .filter(
             (table) =>
               isUserVisibleSchemaObject(table.owner, table.table_name) &&
               (!objectType || table.table_type.toUpperCase() === objectType.toUpperCase()) &&
-              (!normalizedQuery ||
-                `${table.owner} ${table.table_name} ${table.logical_name} ${table.comment}`
-                  .toLowerCase()
-                  .includes(normalizedQuery))
+              matchesQuery(query, table.owner, table.table_name, table.logical_name, table.comment)
           )
           .map((table) => ({
             owner: table.owner,
@@ -359,18 +355,14 @@ export function useDbAdminObjects(
 
 /** Catalog 検索と同じ突合対象で 1 object を判定する(legacy fallback 用)。 */
 function legacySchemaObjectMatchesQuery(table: SchemaTable, query: string) {
-  if (!query) return true;
-  return [
+  return matchesQuery(
+    query,
     table.owner,
     table.table_name,
     table.logical_name,
     table.comment,
-    ...table.columns.map((column) => column.column_name),
-    ...table.columns.map((column) => column.logical_name),
-  ]
-    .join(" ")
-    .toLowerCase()
-    .includes(query);
+    ...table.columns.flatMap((column) => [column.column_name, column.logical_name])
+  );
 }
 
 export async function getSchemaObjectSnapshot(
@@ -413,7 +405,6 @@ export async function getSchemaObjectSnapshot(
   } catch (error) {
     if (!isLegacyCompatibilityError(error)) throw error;
     const catalog = await legacyCatalog(signal);
-    const legacyQuery = normalizedQuery.toLowerCase();
     return catalog.tables
       .filter(
         (table) =>
@@ -422,7 +413,7 @@ export async function getSchemaObjectSnapshot(
           (objectType.toUpperCase() === "VIEW"
             ? ["VIEW", "MATERIALIZED VIEW"].includes(table.table_type.toUpperCase())
             : table.table_type.toUpperCase() === objectType.toUpperCase()) &&
-          legacySchemaObjectMatchesQuery(table, legacyQuery)
+          legacySchemaObjectMatchesQuery(table, normalizedQuery)
       )
       .map((table) => formatDbObjectName({ owner: table.owner, name: table.table_name }))
       .sort((left, right) => compareNames(left, right));

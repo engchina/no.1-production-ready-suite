@@ -32,6 +32,7 @@ from pr_backend_core.oracle_name_order import (
     names_order_by_sql,
     natural_name_order_sql,
 )
+from pr_backend_core.text_match import match_contains_sql, match_key
 
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
@@ -385,8 +386,8 @@ def _state_document_matches_query(
         return True
     if collection == "history":
         haystack = " ".join(str(value.get(field) or "") for field in _HISTORY_QUERY_FIELDS)
-        return query_key in haystack.casefold()
-    return query_key in _canonical_json(value).casefold()
+        return query_key in match_key(haystack)
+    return query_key in match_key(_canonical_json(value))
 
 
 def _state_document_status_value(
@@ -717,10 +718,6 @@ def _allowed_schema_object_pairs(allowed_names: Iterable[str]) -> list[tuple[str
     return sorted(pairs)
 
 
-def _profile_search_key(value: str) -> str:
-    return str(value or "").upper()
-
-
 PROFILE_SORT_KEYS = ("name", "tables", "views")
 PROFILE_SORT_DIRECTIONS = ("asc", "desc")
 # 件数 sort でも cursor を文字列 tuple のまま扱えるようゼロ埋めする(辞書順=数値順)。
@@ -803,17 +800,18 @@ def paginate_sorted_profiles(
     return selected, next_cursor
 
 
+def _any_column_matches(*expressions: str) -> str:
+    """bind `query`（`match_key` を通した語）を、どれかの `VARCHAR2` の式が含む条件。"""
+    return "(" + " OR ".join(match_contains_sql(item, "query") for item in expressions) + ")"
+
+
 def _profile_matches_query(profile: Nl2SqlProfile, query_key: str) -> bool:
     if not query_key:
         return True
     return any(
-        query_key in _profile_search_key(value)
+        query_key in match_key(value)
         for value in (profile.name, profile.category, profile.description)
     )
-
-
-def _escape_oracle_like_pattern(value: str) -> str:
-    return _profile_search_key(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _profile_payload(profile: Nl2SqlProfile) -> dict[str, Any]:
@@ -1150,7 +1148,7 @@ class MemoryIncrementalNl2SqlRepository:
         direction: str = "asc",
     ) -> ProfileSummaryPage:
         after = decode_keyset_cursor(cursor, 2)
-        query_key = _profile_search_key(query.strip())
+        query_key = match_key(query)
         with self._lock:
             profiles = [
                 profile
@@ -1257,7 +1255,7 @@ class MemoryIncrementalNl2SqlRepository:
         include_counts: bool = True,
     ) -> SchemaObjectPage:
         after = decode_keyset_cursor(cursor, 2)
-        query_key = query.casefold().strip()
+        query_key = match_key(query)
         query_scope_key = query_scope.lower().strip()
         # owner は辞書ビュー上の名前（大文字小文字を保持、#563）。
         owner_key = owner.strip()
@@ -1294,18 +1292,20 @@ class MemoryIncrementalNl2SqlRepository:
                 and (
                     not query_key
                     or query_key
-                    in " ".join(
-                        [table.table_name, table.comment]
-                        if query_scope_key == "name_comment"
-                        else [
-                            table.owner,
-                            table.table_name,
-                            table.logical_name,
-                            table.comment,
-                            *(column.column_name for column in table.columns),
-                            *(column.logical_name for column in table.columns),
-                        ]
-                    ).casefold()
+                    in match_key(
+                        " ".join(
+                            [table.table_name, table.comment]
+                            if query_scope_key == "name_comment"
+                            else [
+                                table.owner,
+                                table.table_name,
+                                table.logical_name,
+                                table.comment,
+                                *(column.column_name for column in table.columns),
+                                *(column.logical_name for column in table.columns),
+                            ]
+                        )
+                    )
                 )
             ]
             tables.sort(key=lambda item: _schema_sort_key(item.owner, item.table_name))
@@ -1757,7 +1757,7 @@ class MemoryIncrementalNl2SqlRepository:
         created_since: str = "",
     ) -> list[dict[str, Any]]:
         """`list_documents_page` / `count_documents` の条件に合う文書（lock を持って呼ぶ）。"""
-        query_key = query.casefold().strip()
+        query_key = match_key(query)
         filters = {key: value for key, value in (payload_filters or {}).items() if value}
         scoped_profile_ids = _normalize_profile_id_filter(profile_ids)
         if scoped_profile_ids is not None and not scoped_profile_ids:
@@ -1972,13 +1972,9 @@ class OracleIncrementalNl2SqlRepository:
             "include_archived": 1 if include_archived else 0,
             "limit": limit + 1,
         }
-        if query.strip():
-            where.append(
-                "(UPPER(NAME) LIKE :query ESCAPE '\\' "
-                "OR UPPER(CATEGORY) LIKE :query ESCAPE '\\' "
-                "OR UPPER(DESCRIPTION) LIKE :query ESCAPE '\\')"
-            )
-            binds["query"] = f"%{_escape_oracle_like_pattern(query.strip())}%"
+        if query_key := match_key(query):
+            where.append(_any_column_matches("NAME", "CATEGORY", "DESCRIPTION"))
+            binds["query"] = query_key
         if after:
             where.append(
                 f"({sort_expression} {comparison} {after_expression} OR "
@@ -1998,13 +1994,9 @@ class OracleIncrementalNl2SqlRepository:
             rows = db_cursor.fetchall()
             count_where = ["(:include_archived = 1 OR ARCHIVED = 0)"]
             count_binds: dict[str, Any] = {"include_archived": binds["include_archived"]}
-            if query.strip():
-                count_where.append(
-                    "(UPPER(NAME) LIKE :query ESCAPE '\\' "
-                    "OR UPPER(CATEGORY) LIKE :query ESCAPE '\\' "
-                    "OR UPPER(DESCRIPTION) LIKE :query ESCAPE '\\')"
-                )
-                count_binds["query"] = binds["query"]
+            if query_key:
+                count_where.append(_any_column_matches("NAME", "CATEGORY", "DESCRIPTION"))
+                count_binds["query"] = query_key
             db_cursor.execute(
                 "SELECT COUNT(*) FROM NL2SQL_PROFILES WHERE " + " AND ".join(count_where),  # nosec B608
                 count_binds,
@@ -2316,28 +2308,23 @@ class OracleIncrementalNl2SqlRepository:
             else:
                 where.append("o.OBJECT_TYPE = :object_type")
                 binds["object_type"] = normalized_type
-        if query.strip():
-            if query_scope == "physical":
-                where.append(
-                    "(UPPER(o.OWNER_NAME) LIKE :query OR "
-                    "UPPER(o.OWNER_NAME || '.' || o.OBJECT_NAME) LIKE :query OR "
-                    "UPPER(o.OBJECT_NAME) LIKE :query OR EXISTS (SELECT 1 "
-                    "FROM NL2SQL_SCHEMA_COLUMNS c WHERE c.OWNER_NAME = o.OWNER_NAME "
-                    "AND c.OBJECT_NAME = o.OBJECT_NAME AND UPPER(c.COLUMN_NAME) LIKE :query))"
+        if query_key := match_key(query):
+            columns = ["o.OWNER_NAME || '.' || o.OBJECT_NAME"]
+            child_columns = ["c.COLUMN_NAME"]
+            if query_scope.lower().strip() == "name_comment":
+                columns, child_columns = ["o.OBJECT_NAME", "o.COMMENTS"], []
+            elif query_scope != "physical":
+                columns += ["o.LOGICAL_NAME", "o.COMMENTS"]
+                child_columns.append("c.LOGICAL_NAME")
+            matches = _any_column_matches(*columns)
+            if child_columns:
+                matches = (
+                    f"({matches} OR EXISTS (SELECT 1 FROM NL2SQL_SCHEMA_COLUMNS c "  # nosec B608
+                    "WHERE c.OWNER_NAME = o.OWNER_NAME AND c.OBJECT_NAME = o.OBJECT_NAME "
+                    f"AND {_any_column_matches(*child_columns)}))"
                 )
-            elif query_scope.lower().strip() == "name_comment":
-                where.append("(UPPER(o.OBJECT_NAME) LIKE :query OR UPPER(o.COMMENTS) LIKE :query)")
-            else:
-                where.append(
-                    "(UPPER(o.OWNER_NAME) LIKE :query OR "
-                    "UPPER(o.OWNER_NAME || '.' || o.OBJECT_NAME) LIKE :query OR "
-                    "UPPER(o.OBJECT_NAME) LIKE :query OR UPPER(o.LOGICAL_NAME) LIKE :query "
-                    "OR UPPER(o.COMMENTS) LIKE :query OR EXISTS (SELECT 1 "
-                    "FROM NL2SQL_SCHEMA_COLUMNS c WHERE c.OWNER_NAME = o.OWNER_NAME "
-                    "AND c.OBJECT_NAME = o.OBJECT_NAME AND "
-                    "(UPPER(c.COLUMN_NAME) LIKE :query OR UPPER(c.LOGICAL_NAME) LIKE :query)))"
-                )
-            binds["query"] = f"%{query.strip().upper()}%"
+            where.append(matches)
+            binds["query"] = query_key
         normalized_row_state = row_state.strip().lower()
         if query_scope == "physical":
             if normalized_row_state in {"with_rows", "empty_rows"}:
@@ -3241,16 +3228,19 @@ class OracleIncrementalNl2SqlRepository:
             filter_binds["status"] = status
         if query.strip():
             if collection == "history":
-                query_predicates = [
-                    "INSTR(LOWER(JSON_VALUE(PAYLOAD_JSON, "
-                    f"'$.{field}' RETURNING VARCHAR2(4000) NULL ON ERROR)), "
-                    "LOWER(:query)) > 0"
-                    for field in _HISTORY_QUERY_FIELDS
-                ]
-                where.append("(" + " OR ".join(query_predicates) + ")")
+                where.append(
+                    _any_column_matches(
+                        *(
+                            f"JSON_VALUE(PAYLOAD_JSON, '$.{field}' "
+                            "RETURNING VARCHAR2(4000) NULL ON ERROR)"
+                            for field in _HISTORY_QUERY_FIELDS
+                        )
+                    )
+                )
+                filter_binds["query"] = match_key(query)
             else:
                 where.append("DBMS_LOB.INSTR(LOWER(PAYLOAD_JSON), LOWER(:query)) > 0")
-            filter_binds["query"] = query.strip()
+                filter_binds["query"] = query.strip()
         where.extend(_payload_filter_predicates(payload_filters, filter_binds))
         where.extend(_payload_any_filter_predicates(payload_any_filters, filter_binds))
         where.extend(_payload_exclude_filter_predicates(payload_exclude_filters, filter_binds))

@@ -33,6 +33,7 @@ import {
   PAGE_SIZE_OPTIONS,
   TextareaField,
   ListScrollRegion,
+  matchesQuery,
 } from "@production-ready/ui";
 import {
   useEffect,
@@ -201,15 +202,9 @@ export function QuestionClassifierModelsPage() {
   const { abortAll, run: runScopedRequest } = useRequestScope();
 
   const filteredExamples = useMemo(() => {
-    const query = trainingSearch.trim().toLowerCase();
     const examples = classifierTrainingData?.examples ?? [];
-    if (!query) return examples;
-    return examples.filter(
-      (example) =>
-        example.category.toLowerCase().includes(query) ||
-        (example.profile_name ?? "").toLowerCase().includes(query) ||
-        example.text.toLowerCase().includes(query) ||
-        (example.source ?? "").toLowerCase().includes(query)
+    return examples.filter((example) =>
+      matchesQuery(trainingSearch, example.category, example.profile_name, example.text, example.source)
     );
   }, [classifierTrainingData, trainingSearch]);
 

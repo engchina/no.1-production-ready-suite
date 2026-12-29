@@ -17,6 +17,7 @@ from typing import Any, NoReturn
 from uuid import uuid4
 
 from pr_backend_core.observability.model_usage import RunModelUsage, add_run_usage
+from pr_backend_core.text_match import match_key
 from pydantic import BaseModel, ValidationError
 
 from .object_identity import (
@@ -1487,7 +1488,7 @@ class OntologyQuerySessionService:
         view: ProfileOntologyView,
     ) -> Any:
 
-        question_key = request.question.casefold()
+        question_key = match_key(request.question)
         visible_nodes = [
             self._nodes[request.ontology_revision_id][node_id]
             for node_id in view.node_ids
@@ -1496,7 +1497,7 @@ class OntologyQuerySessionService:
         matched: list[OntologyNode] = []
         for node in visible_nodes:
             terms = [node.business_name_ja, node.technical_name, *node.aliases]
-            if any(term and term.casefold() in question_key for term in terms):
+            if any((key := match_key(term)) and key in question_key for term in terms):
                 matched.append(node)
 
         entities = [

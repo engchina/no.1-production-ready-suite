@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any
 
+from pr_backend_core.text_match import match_key
+
 from app.clients.oci_genai import OciGenAiClient
 from app.settings import get_settings
 
@@ -149,12 +151,13 @@ async def _rank(
         await _fill_missing_vectors(candidates, len(vector), client)
     scores = [_similarity(vector, item.embedding) for item in candidates]
     nearest = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:size]
-    folded = question.casefold()
+    question_key = match_key(question)
     matches = [
         i
         for i, item in enumerate(candidates)
         if any(
-            name and (name.casefold() in folded or folded in name.casefold()) for name in item.names
+            (key := match_key(name)) and (key in question_key or question_key in key)
+            for name in item.names
         )
     ]
     matches.sort(key=lambda i: scores[i], reverse=True)

@@ -6,10 +6,12 @@
 """
 
 import pytest
+from pr_backend_core.text_match import match_key_sql
 
 from app.clients.oracle import (
     KnowledgeBaseNameConflictError,
     OracleClient,
+    SearchAnswerProfileNameConflictError,
     _knowledge_base_name_conflict_guard,
     _oracle_document_where,
     _oracle_retrieval_where,
@@ -30,16 +32,16 @@ def _knowledge_base_row(knowledge_base_id: str, name: str) -> dict[str, object]:
 
 
 async def test_create_knowledge_base_rejects_duplicate_name() -> None:
-    """同じ名前（大文字小文字を区別しない）の KB があると INSERT せず 409 用の例外にする。"""
-    pool = FakeOraclePool(execute_results=[[_knowledge_base_row("kb-1", "社内規程")]])
+    """同じ名前（表記の違いを区別しない。#7419）の KB があると INSERT せず 409 用の例外にする。"""
+    pool = FakeOraclePool(execute_results=[[{"taken": 1}]])
     client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
 
     with pytest.raises(KnowledgeBaseNameConflictError, match="同じ名前"):
-        await client.create_knowledge_base(name="社内規程")
+        await client.create_knowledge_base(name="社内 規程Ａ")
 
     lookup = pool.connection.calls[0]
-    assert "LOWER(name) = :knowledge_base_name" in lookup.statement
-    assert lookup.parameters["knowledge_base_name"] == "社内規程"
+    assert f"{match_key_sql('name')} = :name_key" in lookup.statement
+    assert lookup.parameters["name_key"] == "社内規程a"
     assert not any(
         "INSERT INTO rag_knowledge_bases" in call.statement for call in pool.connection.calls
     )
@@ -52,7 +54,7 @@ async def test_rename_knowledge_base_rejects_name_of_another_knowledge_base() ->
         execute_results=[
             [{"knowledge_base_id": "kb-1"}],
             [_knowledge_base_row("kb-1", "社内規程")],
-            [_knowledge_base_row("kb-2", "設計資料")],
+            [{"taken": 1}],
         ]
     )
     client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
@@ -61,10 +63,23 @@ async def test_rename_knowledge_base_rejects_name_of_another_knowledge_base() ->
         await client.update_knowledge_base("kb-1", name="設計資料", update_fields={"name"})
 
     assert not any("UPDATE rag_knowledge_bases" in call.statement for call in pool.connection.calls)
+    assert pool.connection.calls[-1].parameters["except_id"] == "kb-1"
+
+
+async def test_create_search_answer_profile_rejects_duplicate_name() -> None:
+    """表記だけが違う検索・回答プロファイルの名前も 409 用の例外にする（#7419）。"""
+    pool = FakeOraclePool(execute_results=[[{"taken": 1}]])
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    with pytest.raises(SearchAnswerProfileNameConflictError, match="同じ名前"):
+        await client.create_search_answer_profile(name="ＦＡＱ 用")
+
+    assert pool.connection.calls[0].parameters["name_key"] == "faq用"
+    assert pool.connection.commits == 0
 
 
 async def test_rename_knowledge_base_allows_case_change_of_own_name() -> None:
-    """自分の名前の大文字小文字だけを変える改名は重複扱いしない（名前の検索もしない）。"""
+    """自分の名前の大文字小文字だけを変える改名は重複扱いしない（自分を除いて数える）。"""
     pool = FakeOraclePool(
         execute_results=[[{"knowledge_base_id": "kb-1"}], [_knowledge_base_row("kb-1", "faq")]]
     )

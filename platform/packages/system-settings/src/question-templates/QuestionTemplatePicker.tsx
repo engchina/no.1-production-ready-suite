@@ -17,6 +17,7 @@ import {
   TableSkeleton,
   TimedLoadingState,
   useConfirm,
+  matchesAllTerms,
 } from "@production-ready/ui";
 
 import { QUESTION_TEMPLATES_PATH } from "../paths";
@@ -99,8 +100,7 @@ export function QuestionTemplatePicker({
     enabled: open,
   });
 
-  const terms = keyword.toLowerCase().split(/\s+/).filter(Boolean);
-  const matchedBuiltIns = builtIns.filter(({ name }) => terms.every((term) => name.toLowerCase().includes(term)));
+  const matchedBuiltIns = builtIns.filter(({ name }) => matchesAllTerms(keyword, name));
   const stored = templates.data?.pages.flatMap((page) => page.items) ?? [];
   const choices: Choice[] = stored.map((item) => ({
     ...item,

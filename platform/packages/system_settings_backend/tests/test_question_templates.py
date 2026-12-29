@@ -325,8 +325,8 @@ def test_oracle_search_limits_the_owner_and_binds_values() -> None:
     assert binds == {
         "owner_user_uuid": "a",
         "product": "rag",
-        "term0": "%50\\%'%",
-        "term1": "%A\\_B%",
+        "term0": "50%'",
+        "term1": "a_b",
         "page_offset": 20,
         "page_limit": 10,
     }

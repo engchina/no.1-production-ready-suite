@@ -4,6 +4,7 @@ import { canonicalExpression, entitlementExpression, expressionError, expression
 import {
   DEFAULT_PAGE_SIZE,
   MessageText,
+  matchesQuery,
   apiErrorMessage,
   Button,
   Banner,
@@ -277,9 +278,7 @@ function entitlementRoleSearchText(role: DeepSecRoleEntitlements) {
         ...(filter.values ?? []),
       ]),
     ]),
-  ]
-    .join(" ")
-    .toLowerCase();
+  ].join(" ");
 }
 
 function targetQualifiedName(item: Pick<DeepSecTargetObject, "name" | "owner" | "qualified_name">) {
@@ -767,9 +766,8 @@ export function SecurityDeepSecPage() {
   const actionBlocked = operationBusy || statusLoading || planLoading || entitlementLoading || relatedMetadataRefreshing;
 
   const filteredEntitlementRoles = useMemo(() => {
-    const q = entitlementSearch.trim().toLowerCase();
     return entitlementRoles
-      .filter((role) => (q ? entitlementRoleSearchText(role).includes(q) : true))
+      .filter((role) => matchesQuery(entitlementSearch, entitlementRoleSearchText(role)))
       // ロール名を出すため、ロール名で並べる（#1682）。
       .sort(compareRoleDisplayNames);
   }, [entitlementRoles, entitlementSearch]);

@@ -15,6 +15,7 @@ from typing import Any
 
 from pr_backend_core.api import InvalidCursorError, decode_cursor, encode_cursor
 from pr_backend_core.oracle_name_order import names_keyset_after_sql, names_order_by_sql
+from pr_backend_core.text_match import match_contains_sql, match_key
 
 from app.clients.oracle_runtime import (
     OraclePoolManager,
@@ -1289,16 +1290,15 @@ class DeepSecService:
                 prefix="",
                 suffix="%",
             )
-        normalized_query = q.strip().upper()
-        if normalized_query:
+        if query_key := match_key(q):
             # 対象の選択は検索できる選択欄 1 つで探す（#608）。
             # スキーマ名・`OWNER.OBJECT` でも見つかるよう、
             # 所有者を付けた名前とコメントを照合する（オブジェクト名だけの部分一致も含む）。
             filters.append(
-                "(UPPER(o.owner || '.' || o.object_name) LIKE :object_query ESCAPE '\\' "
-                "OR UPPER(NVL(tc.comments, '')) LIKE :object_query ESCAPE '\\')"
+                f"({match_contains_sql("o.owner || '.' || o.object_name", 'object_query')} "
+                f"OR {match_contains_sql('tc.comments', 'object_query')})"
             )
-            binds["object_query"] = _like_pattern(normalized_query, prefix="%", suffix="%")
+            binds["object_query"] = query_key
         base_filter_sql = " AND ".join(filters)
         page_filters = list(filters)
         if cursor:

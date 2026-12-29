@@ -48,6 +48,7 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   apiErrorMessage,
   cn,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { formatMessage } from "../auth/messages";
@@ -427,17 +428,14 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         ...targetSummaries(role).map(({ target, grantsAll, items }) =>
           grantsAll ? target.messages.all : items.map(targetItemLabel).join(" "),
         ),
-      ]
-        .join(" ")
-        .toLowerCase();
+      ].join(" ");
     },
     [permissionByCode, targetSummaries],
   );
 
   const filteredRoles = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return roles
-      .filter((role) => (q ? roleSearchText(role).includes(q) : true))
+      .filter((role) => matchesQuery(search, roleSearchText(role)))
       .sort((left, right) => {
         if (sort.key === "permissions") {
           return compareNumber(
@@ -1246,12 +1244,11 @@ function TargetPicker<R extends PermissionRole>({
     knownById.get(id) ?? (custom?.customStatus ? { id, name: id, status: custom.customStatus } : { id, name: id });
   // 直接入力で足した ID のうち、サーバーの候補に無いものを先頭に出す（検索語があれば画面側で絞る）。
   const loadedIds = new Set(result.items.map((item) => item.id));
-  const q = search.trim().toLowerCase();
   const extraItems = custom
     ? addedIds
         .filter((id) => !loadedIds.has(id))
         .map(itemFor)
-        .filter((item) => !q || [item.id, item.name].join(" ").toLowerCase().includes(q))
+        .filter((item) => matchesQuery(search, item.id, item.name))
     : [];
   const visibleItems = [...extraItems, ...result.items];
   const selectedSet = new Set(selectedIds);

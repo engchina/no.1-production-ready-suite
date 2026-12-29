@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from pr_backend_core.source_text import prose_boundaries
+from pr_backend_core.text_match import match_key
 from pr_system_settings.model import estimate_input_tokens, input_token_budget
 from rag_parser_core.extraction import is_derived_content
 from rag_parser_core.xml_tree_json import element_paragraphs
@@ -198,11 +199,11 @@ def merge_field_candidates(
     値には書かれた要素(と頁)を出典として付ける。見つからなければ単位の頁(1 頁のときだけ)。
     """
     names = list(field_names)
-    groups: dict[str, dict[str, _ValueGroup]] = {name.casefold(): {} for name in names}
+    groups: dict[str, dict[str, _ValueGroup]] = {match_key(name): {} for name in names}
     candidate_count = 0
     for result in sorted(results, key=lambda item: item.unit.order):
         for candidate in result.candidates:
-            name_key = candidate.field.name.casefold()
+            name_key = match_key(candidate.field.name)
             if name_key not in groups:
                 continue
             candidate_count += 1
@@ -224,7 +225,7 @@ def merge_field_candidates(
     fields: list[ExtractionField] = []
     conflicts: list[str] = []
     for name in names:
-        values = groups.get(name.casefold()) or {}
+        values = groups.get(match_key(name)) or {}
         if not values:
             continue
         chosen = min(values.values(), key=lambda item: (-len(item.evidence), item.first_order))

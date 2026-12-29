@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from pr_backend_core import ApiResponse
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.observability.model_usage import RunModelUsage, collect_model_usage
+from pr_backend_core.text_match import match_key
 from pr_backend_core.timezones import local_today
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
@@ -2320,10 +2321,6 @@ class OntologyApiRuntime:
         profile = getattr(self.legacy_service, "profile", None)
         return [profile] if isinstance(profile, Nl2SqlProfile) and not profile.archived else []
 
-    @staticmethod
-    def _recommendation_key(value: str) -> str:
-        return "".join(value.casefold().split())
-
     def recommend_profiles(
         self,
         request: OntologyProfileRecommendationRequest,
@@ -2333,7 +2330,7 @@ class OntologyApiRuntime:
     ) -> ProfileRecommendation:
         with self._lock:
             ontology = self._runtime_structure_graph()
-            question_key = self._recommendation_key(request.question)
+            question_key = match_key(request.question)
             entries: list[tuple[Nl2SqlProfile, ProfileOntologyView, list[str], list[str]]] = []
             revision_by_profile: dict[str, str] = {}
             for profile in self._active_profiles():
@@ -2425,16 +2422,14 @@ class OntologyApiRuntime:
                     {
                         term
                         for term in view.activation_scenarios_ja
-                        if len(self._recommendation_key(term)) >= 2
-                        and self._recommendation_key(term) in question_key
+                        if len(match_key(term)) >= 2 and match_key(term) in question_key
                     }
                 )
                 matched_terms = sorted(
                     {
                         term
                         for term in [*scenario_terms, *node_terms]
-                        if len(self._recommendation_key(term)) >= 2
-                        and self._recommendation_key(term) in question_key
+                        if len(match_key(term)) >= 2 and match_key(term) in question_key
                     },
                     key=lambda value: (-len(value), value),
                 )[:12]

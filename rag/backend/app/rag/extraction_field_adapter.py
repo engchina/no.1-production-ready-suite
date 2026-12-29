@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Literal
 
 from pr_backend_core.bounded_calls import BoundedCallFailed, ErrorKind
+from pr_backend_core.text_match import match_key
 from pydantic import BaseModel, Field, field_validator
 from rag_parser_core.extraction import (
     EXTRACTED_FIELD_CONTENT_KIND,
@@ -265,8 +266,8 @@ def load_field_schema() -> FieldSchemaStore:
 
 
 def validate_field_schema(fields: list[FieldDefinition]) -> FieldSchemaStore:
-    """項目の定義を検証する(name の重複は大文字小文字を区別せず不可、上限は 50 項目)。"""
-    names = [field.name.casefold() for field in fields]
+    """項目の定義を検証する(name の重複は表記の違いを区別せず不可、上限は 50 項目)。"""
+    names = [match_key(field.name) for field in fields]
     if len(names) != len(set(names)):
         raise ValueError("field name は重複できません。")
     if len(fields) > MAX_FIELD_DEFINITIONS:
@@ -321,7 +322,7 @@ def resolve_field_definitions(
     seen: set[str] = set()
     for fields in knowledge_base_fields:
         for field in default_fields if fields is None else fields:
-            key = field.name.casefold()
+            key = match_key(field.name)
             if key in seen:
                 continue
             seen.add(key)
@@ -457,14 +458,14 @@ def parse_extraction_candidates(
     自己申告を信用しない)。応答が項目の一覧として読めなければ `FieldExtractionResponseError`
     (正常な 0 件と区別する。#2481)。
     """
-    allowed = {definition.name.casefold(): definition for definition in field_defs}
+    allowed = {match_key(definition.name): definition for definition in field_defs}
     candidates: list[FieldValueCandidate] = []
     seen: set[str] = set()
     for item in _response_items(raw):
         if not isinstance(item, dict):
             continue
         name = str(item.get("name", "")).strip()
-        key = name.casefold()
+        key = match_key(name)
         if key not in allowed or key in seen:
             continue
         value = item.get("value")

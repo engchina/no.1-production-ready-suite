@@ -16,6 +16,7 @@ import {
   apiErrorMessage,
   toast,
   useConfirm,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { ApiKeysTable } from "./ApiKeysTable";
@@ -28,11 +29,7 @@ export interface ApiKeysAdminPageProps {
 }
 
 function matches(key: ApiKey, query: string): boolean {
-  const needle = query.trim().toLocaleLowerCase();
-  if (!needle) return true;
-  return [key.name, key.owner_display_name, key.token_prefix].some((value) =>
-    value.toLocaleLowerCase().includes(needle)
-  );
+  return matchesQuery(query, key.name, key.owner_display_name, key.token_prefix);
 }
 
 /**

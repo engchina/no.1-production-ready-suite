@@ -34,6 +34,7 @@ import {
   FormStatus,
   isFilterActive,
   useActionPending,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
@@ -288,18 +289,13 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
     ) : null;
 
   const filteredTargets = useMemo(() => {
-    const q = targetSearch.trim().toLowerCase();
     const ownerPrefixKey = targetOwnerPrefix.trim().toUpperCase();
     return allTargets
       .filter((item) => {
         if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
         if (targetFilter === "view" && !isViewLikeTarget(item.object_type)) return false;
         if (targetFilter === "table" && item.object_type !== "table") return false;
-        if (!q) return true;
-        return (
-          item.object_name.toLowerCase().includes(q) ||
-          item.comment.toLowerCase().includes(q)
-        );
+        return matchesQuery(targetSearch, item.object_name, item.comment);
       })
       // 候補の一覧（ListPicker）は名前の順に並べる（列の並べ替えは持たない。#608）。
       .sort((left, right) => compareNames(left.qualifiedName, right.qualifiedName));
