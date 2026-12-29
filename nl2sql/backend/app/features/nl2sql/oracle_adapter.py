@@ -1346,6 +1346,51 @@ class OracleNl2SqlAdapter:
             rows = cursor.fetchall()
         return {str(row[0]): _domain_column_type(row[1:]) for row in rows}
 
+    def fetch_object_columns(self, object_keys: set[tuple[str, str]]) -> SchemaCatalog:
+        """表・ビューの種類と列名だけを読む（対象の範囲は `fetch_catalog` と同じ。#7408）。"""
+
+        owner_filter, owner_binds = self._schema_owner_filter("c.owner")
+        target_filter, target_binds = self._object_key_filter(
+            "c.owner", "c.table_name", object_keys, prefix="columns_target"
+        )
+        # owner_filter / target_filter は固定 fragment と bind だけで組み立てる。
+        sql = (
+            "SELECT c.owner, c.table_name, NVL(o.object_type, 'TABLE'),\n"  # nosec B608
+            "       c.column_name, c.data_type\n"
+            "FROM all_tab_columns c\n"
+            "LEFT JOIN all_objects o\n"
+            "  ON o.owner = c.owner\n"
+            " AND o.object_name = c.table_name\n"
+            " AND o.object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')\n"
+            f"WHERE {owner_filter}\n"
+            f"  AND {_CATALOG_VISIBLE_SQL}\n"
+            f"  {target_filter}\n"
+            "ORDER BY c.owner, c.table_name, c.column_id"
+        )
+        tables: dict[tuple[str, str], SchemaTable] = {}
+        with self.connection() as conn, conn.cursor() as cursor:
+            cursor.execute(sql, {**owner_binds, **target_binds})
+            for owner, table_name, object_type, column_name, data_type in cursor:
+                table = tables.setdefault(
+                    (str(owner), str(table_name)),
+                    SchemaTable(
+                        table_name=str(table_name),
+                        logical_name=str(table_name),
+                        owner=str(owner),
+                        table_type=str(object_type).lower(),
+                    ),
+                )
+                table.columns.append(
+                    SchemaColumn(
+                        column_name=str(column_name),
+                        logical_name=str(column_name),
+                        data_type=str(data_type),
+                    )
+                )
+        return filter_user_visible_catalog(
+            SchemaCatalog(refreshed_at=datetime.now(UTC).isoformat(), tables=list(tables.values()))
+        )
+
     def fetch_catalog_objects(self, object_keys: set[tuple[str, str]]) -> SchemaCatalog:
         """変更された object だけを詳細取得する（Oracle bind 数を bounded に保つ）。"""
 

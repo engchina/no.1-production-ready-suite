@@ -352,8 +352,8 @@ class _CatalogCursor:
     """大文字の同名表と引用名の表が並存するカタログ。bind は大文字小文字を区別して比べる。"""
 
     objects = [
-        ("SALES", "MIXED_CASE", "TABLE", 3, "upper"),
-        ("SALES", "Mixed_Case", "TABLE", 5, "quoted"),
+        ("SALES", "MIXED_CASE", "TABLE", "upper"),
+        ("SALES", "Mixed_Case", "TABLE", "quoted"),
     ]
     columns = {
         ("SALES", "MIXED_CASE"): [("AMOUNT", "NUMBER", "Y", "")],

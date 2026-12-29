@@ -191,7 +191,7 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     service = make_service()
     adapter = MagicMock()
     definition = SAMPLE_DATASETS[dataset]
-    adapter.fetch_catalog.return_value = sample_catalog(service, dataset)
+    adapter.fetch_object_columns.return_value = sample_catalog(service, dataset)
     adapter.fetch_domain_types.return_value = dict(definition.domains)
     adapter.execute_admin_statements.side_effect = lambda statements, **kwargs: [
         {"index": i, "statement_type": sql.split()[0], "status": "success", "sql": sql}
@@ -205,9 +205,11 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     monkeypatch.setattr(service, "_record_admin_audit", audit)
     info = service.sample_data_info(dataset)
     assert info.imported_objects == list(definition.objects)
-    adapter.fetch_catalog.assert_called_once_with(
-        object_keys={("APP", name) for name in definition.objects},
+    adapter.fetch_object_columns.assert_called_once_with(
+        {("APP", name) for name in definition.objects},
     )
+    # 状態の確認で、制約・注釈まで読む重い取得を使わない（#7408）。
+    adapter.fetch_catalog.assert_not_called()
     request = SampleDataMutationRequest(
         dataset=dataset, step=step, confirmation=SAMPLE_DATA_CONFIRMATION
     )
@@ -327,7 +329,7 @@ def _oracle_service(
 ) -> tuple[Nl2SqlService, MagicMock]:
     service = make_service()
     adapter = MagicMock()
-    adapter.fetch_catalog.return_value = catalog
+    adapter.fetch_object_columns.return_value = catalog
     adapter.fetch_domain_types.return_value = {}
     adapter.execute_admin_statements.side_effect = lambda statements, **kwargs: [
         {"index": i, "statement_type": sql.split()[0], "status": "success", "sql": sql}
@@ -397,7 +399,7 @@ def test_oracle_metadata_failure_fails_closed(monkeypatch: pytest.MonkeyPatch) -
     from app.features.nl2sql.oracle_adapter import OracleAdapterError
 
     service, adapter = _oracle_service(monkeypatch, SchemaCatalog(refreshed_at="", tables=[]))
-    adapter.fetch_catalog.side_effect = OracleAdapterError("ORA-12541")
+    adapter.fetch_object_columns.side_effect = OracleAdapterError("ORA-12541")
     request = SampleDataMutationRequest(
         dataset=SampleDataset.SALES, confirmation=SAMPLE_DATA_CONFIRMATION
     )

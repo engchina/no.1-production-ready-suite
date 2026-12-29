@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 from pr_backend_core.oracle_name_order import natural_name_order_sql
@@ -360,6 +361,49 @@ def test_db_admin_table_and_view_lists_select_only_business_objects(
     _assert_system_filters_in(
         database.executed[-1], object_column=name_column, owner_column=f"{prefix}.owner"
     )
+
+
+def test_object_columns_read_only_kind_and_columns_of_business_objects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """サンプルデータの状態の確認は、行数・制約・注釈を読まずに種類と列名だけを読む（#7408）。"""
+
+    executed: list[str] = []
+
+    class _Cursor:
+        def __enter__(self) -> _Cursor:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def execute(self, sql: str, binds: dict[str, str]) -> None:
+            executed.append(sql)
+            assert set(binds.values()) == {OWNER, "ORDERS", "V_ORDERS"}
+
+        def __iter__(self) -> Iterator[tuple[str, ...]]:
+            return iter(
+                [
+                    (OWNER, "ORDERS", "TABLE", "ORDER_ID", "NUMBER"),
+                    (OWNER, "ORDERS", "TABLE", "AMOUNT", "NUMBER"),
+                    (OWNER, "V_ORDERS", "VIEW", "ORDER_ID", "NUMBER"),
+                ]
+            )
+
+    connection = MagicMock()
+    connection.__enter__.return_value.cursor.return_value = _Cursor()
+    adapter = OracleNl2SqlAdapter(get_settings())
+    monkeypatch.setattr(adapter, "connection", lambda: connection)
+
+    catalog = adapter.fetch_object_columns({(OWNER, "ORDERS"), (OWNER, "V_ORDERS")})
+
+    assert [
+        (table.table_name, table.table_type, [column.column_name for column in table.columns])
+        for table in catalog.tables
+    ] == [("ORDERS", "table", ["ORDER_ID", "AMOUNT"]), ("V_ORDERS", "view", ["ORDER_ID"])]
+    assert len(executed) == 1
+    assert "all_tables" not in executed[0].lower()
+    _assert_system_filters_in(executed[0], object_column="c.table_name", owner_column="c.owner")
 
 
 def test_schema_manifest_selects_only_business_objects(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -550,7 +550,6 @@ class DeepSecTargetObjectData(BaseModel):
     owner: str = ""
     qualified_name: str = ""
     object_type: str
-    row_count: int | None = None
     comment: str = ""
 
     @model_validator(mode="after")
