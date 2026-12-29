@@ -691,6 +691,24 @@ test("columns[] is the single source so projections[] does not double count grou
   assert.deepEqual(result.unmatchedColumns, []);
 });
 
+test("a column used in several clauses is listed once and leaves room for the others", () => {
+  const { ontologyGraph, sqlGraph } = unqualifiedSingleTableFixture();
+  const [first, ...rest] = sqlGraph.columns;
+  assert.ok(first);
+  const columns = [first, first, first, first, first, ...rest];
+
+  const result = groundSqlSemanticGraphOnOntologyGraph(
+    { ...sqlGraph, columns, tables: [...sqlGraph.tables, ...sqlGraph.tables] },
+    ontologyGraph
+  );
+  const expected = groundSqlSemanticGraphOnOntologyGraph(sqlGraph, ontologyGraph);
+
+  assert.equal(result.status, "matched");
+  assert.deepEqual(result.matchedTables, expected.matchedTables);
+  // 画面は先頭の 5 件だけを出す。重複が残ると、ほかの列が押し出される（#7414）。
+  assert.deepEqual(result.matchedColumns.slice(0, 5), expected.matchedColumns);
+});
+
 test("unqualified columns absent from the FROM scope are reported as unmatched", () => {
   const { ontologyGraph, sqlGraph } = unqualifiedSingleTableFixture();
   sqlGraph.columns = [

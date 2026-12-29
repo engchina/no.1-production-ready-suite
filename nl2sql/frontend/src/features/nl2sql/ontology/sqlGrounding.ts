@@ -283,6 +283,11 @@ function dedupe<T>(values: T[]): T[] {
   return [...new Set(values)];
 }
 
+/** 同じ列・表・結合が SQL の複数の句に出ても、画面の行と件数は 1 つにする（#7414）。 */
+function dedupeMatches<T extends { sql: string; ontologyLabels: string[] }>(values: T[]): T[] {
+  return [...new Map(values.map((value) => [JSON.stringify([value.sql, value.ontologyLabels]), value])).values()];
+}
+
 function nodeLabels(index: GroundingIndex, nodeIds: string[]): string[] {
   return dedupe(nodeIds.map((nodeId) => index.nodesById.get(nodeId)?.business_name_ja || nodeId));
 }
@@ -718,9 +723,9 @@ export function groundSqlSemanticGraphOnOntologyGraph(
     status,
     highlightNodeIds: [...highlightedNodes],
     highlightEdgeIds: [...highlightedEdges],
-    matchedTables,
-    matchedColumns,
-    matchedJoins,
+    matchedTables: dedupeMatches(matchedTables),
+    matchedColumns: dedupeMatches(matchedColumns),
+    matchedJoins: dedupeMatches(matchedJoins),
     unmatchedTables: dedupe(unmatchedTables),
     unmatchedColumns: dedupe(unmatchedColumns),
     unmatchedJoins: dedupe(unmatchedJoins),
