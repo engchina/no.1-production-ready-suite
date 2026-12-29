@@ -330,7 +330,9 @@ def test_list_and_recommendation_are_narrowed_to_the_scope(
     run_id = _run()
 
     run = runtime_repository.get_run(run_id)
-    listed, recommended = run.steps
+    # 同じ応答のツールは並行に動き、step は始まった順に並ぶ。順は決まらないので呼び出しで引く。
+    steps = {step.tool_call.trace_id: step for step in run.steps if step.tool_call is not None}
+    listed, recommended = steps["call-1"], steps["call-2"]
     # 一覧は範囲で絞ってから、モデルが求めた件数に切る（呼び先には上限まで求める）。
     [list_call] = mcp.calls_of("nl2sql_list_profiles")
     assert list_call["arguments"]["limit"] == 100
