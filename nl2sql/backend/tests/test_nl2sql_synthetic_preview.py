@@ -16,6 +16,7 @@ from app.features.nl2sql.synthetic_preview import (
     INTERRUPTED_MESSAGE,
     SyntheticPreview,
     ordered_tables,
+    primary_key_seed,
     reject_mismatched_char_references,
 )
 from app.settings import Settings
@@ -424,7 +425,7 @@ def test_worker_cleans_up_staging_of_interrupted_generation(service: Any, monkey
 
 
 def char_stage(name: str, *constraints: dict[str, Any]) -> dict[str, Any]:
-    columns = [["ID"], ["GRADE"]]
+    columns = [["ID", "NUMBER", 22, 2, 0], ["GRADE", "CHAR", 4, None, None]]
     return {
         "name": f"APP.{name}",
         "metadata": {"columns": columns, "constraints": list(constraints)},
@@ -460,6 +461,58 @@ def test_staging_uses_varchar2_for_char_length_columns_before_sample_rows() -> N
     assert alter < sample
     # CHAR の空白が参考行に残ると、生成した値と外部キーで一致しない。
     assert """NVL2("GRADE",NVL(RTRIM("GRADE"),' '),NULL)""" in oracle.sql[sample]
+
+
+@pytest.mark.parametrize(
+    ("sample_rows", "keys", "expected"),
+    [(0, ["ID", "GRADE"], 1), (3, ["ID", "GRADE"], 3), (3, [], 3), (0, [], None)],
+)
+def test_staging_starts_from_the_largest_existing_primary_key(
+    sample_rows: int, keys: list[str], expected: int | None
+) -> None:
+    """一時表が空だと主キーが 1 から始まり、適用で既存の行と重なる（#7405）。"""
+
+    class SeedOracle(InterruptedOracle):
+        def commit(self) -> None: ...
+
+        def execute(self, sql: str, params: Any = None) -> None:
+            super().execute(sql, params)
+            if sql.startswith("INSERT INTO"):
+                self.seed = (sql, params)
+
+        def fetchall(self) -> list[Any]:
+            return [("ROW1",)] if "ROWIDTOCHAR" in self.sql[-1] else []
+
+    oracle = SeedOracle(session=True, rows=0)
+    primary = [{"kind": "P", "columns": keys}] if keys else []
+    run = SyntheticRun(
+        run_id="r",
+        actor_id="a",
+        context_id="c",
+        idempotency_key="k",
+        request_hash="h",
+        preview=True,
+        request={"sample_rows": sample_rows},
+        targets=[],
+        staging={"APP.T": char_stage("NL2SQL_SP_X_0", *primary)},
+    )
+    SyntheticPreview(cast(Any, oracle)).prepare(run, lambda _: None)
+    # 入れた既存の行は、確認と適用の対象から外す。
+    assert run.staging["APP.T"]["seeds"] == (["ROW1"] if expected else [])
+    if expected is None:
+        assert not hasattr(oracle, "seed")
+        return
+    sql, params = oracle.seed
+    assert params == {"n": expected}
+    assert ('ORDER BY "ID" DESC,"GRADE" DESC' in sql) == bool(keys)
+
+
+def test_primary_key_seed_leaves_room_for_the_requested_rows() -> None:
+    """99 の続きは NUMBER(2) に入らないので、3 行の生成では 96 以下の行から続ける。"""
+    meta = char_stage("T", {"kind": "P", "columns": ["ID"]})["metadata"]
+    assert primary_key_seed(meta, 3) == (["ID"], ' WHERE "ID"<=96 ORDER BY "ID" DESC')
+    meta["columns"][0][3] = None  # 桁の指定が無い NUMBER には上限が無い
+    assert primary_key_seed(meta, 3) == (["ID"], ' ORDER BY "ID" DESC')
 
 
 def test_char_reference_outside_targets_is_rejected_before_generation() -> None:

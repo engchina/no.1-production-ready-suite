@@ -212,7 +212,7 @@ def test_preview_oracle_char_length_columns_apply_to_original_type() -> None:
             idempotency_key="test",
             request_hash="test",
             preview=True,
-            request={"sample_rows": 1},
+            request={"sample_rows": 0},
             targets=[SyntheticTarget(table_name=n, requested_rows=1, loaded_rows=1) for n in names],
         )
 
@@ -228,7 +228,9 @@ def test_preview_oracle_char_length_columns_apply_to_original_type() -> None:
             made.append(child)
             # 空白だけの値も、参考行として一時表の NOT NULL の列に入る。
             cur.execute(f"INSERT INTO {qualified(parent)} VALUES (' ')")
-            cur.execute(f"INSERT INTO {qualified(child)} VALUES (1, ' ')")
+            cur.execute(
+                f"INSERT INTO {qualified(child)} SELECT LEVEL, ' ' FROM DUAL CONNECT BY LEVEL<=7"
+            )
             conn.commit()
             ids = {}
             for name in [parent, child]:
@@ -245,14 +247,17 @@ def test_preview_oracle_char_length_columns_apply_to_original_type() -> None:
         preview.prepare(run, lambda _: None)
         with adapter.connection() as conn, conn.cursor() as cur:
             cur.execute(f"INSERT INTO {qualified(run.staging[parent]['name'])} VALUES ('東')")
-            cur.execute(f"INSERT INTO {qualified(run.staging[child]['name'])} VALUES (2, '東')")
+            cur.execute(f"INSERT INTO {qualified(run.staging[child]['name'])} VALUES (8, '東')")
             conn.commit()
+            # 参考行が 0 件の指定でも、番号の続きを決める最大の主キーの行だけが入っている。
+            cur.execute(f"SELECT ID FROM {qualified(run.staging[child]['name'])} ORDER BY ID")
+            assert [row[0] for row in cur.fetchall()] == [7, 8]
         preview.seal(run)
-        assert preview.results(run, child, 100)["results"]["rows"] == [{"ID": 2, "CD": "東"}]
+        assert preview.results(run, child, 100)["results"]["rows"] == [{"ID": 8, "CD": "東"}]
         with adapter.connection() as conn, conn.cursor() as cur:
             preview.apply(conn, run)
             conn.commit()
-            cur.execute(f"SELECT CD FROM {qualified(child)} WHERE ID=2")
+            cur.execute(f"SELECT CD FROM {qualified(child)} WHERE ID=8")
             assert cur.fetchone()[0] == "東  "  # 元の CHAR(3 CHAR) の長さまで Oracle が埋める
     finally:
         if run.staging:

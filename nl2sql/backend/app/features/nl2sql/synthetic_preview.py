@@ -100,6 +100,23 @@ def character_length_columns(cur: Any, name: str) -> dict[str, int]:
     return {str(column): int(length) for column, length in cur.fetchall()}
 
 
+def primary_key_seed(meta: dict[str, Any], rows: int) -> tuple[list[str], str]:
+    """主キーの列と、番号の続きを決める行を先頭にする WHERE / ORDER BY。
+
+    桁の上限に近い番号（99 など）の続きは列に入らず、モデルを呼び直し続ける。数値 1 列の主キーでは、
+    生成する件数だけ空きのある行から選ぶ。
+    """
+    key: list[str] = next((c["columns"] for c in meta["constraints"] if c["kind"] == "P"), [])
+    if not key:
+        return [], ""
+    where = ""
+    column = next(c for c in meta["columns"] if c[0] == key[0])
+    if len(key) == 1 and column[1] == "NUMBER" and column[3] is not None:
+        limit = 10 ** (int(column[3]) - int(column[4] or 0)) - 1 - rows
+        where = f" WHERE {quote(key[0])}<={limit}"
+    return key, where + " ORDER BY " + ",".join(f"{quote(c)} DESC" for c in key)
+
+
 def reject_mismatched_char_references(staging: dict[str, dict[str, Any]]) -> None:
     """外部キーの片方だけ一時表で型が変わると、外部キーを作れない（ORA-02267）。生成の前に断る。"""
     for name, stage in staging.items():
@@ -166,6 +183,7 @@ class SyntheticPreview:
             return plan
 
     def prepare(self, run: SyntheticRun, persist: Any) -> None:
+        requested = {target.table_name: target.requested_rows for target in run.targets}
         # Persist names before DDL (implicit commit), so cleanup can find every table.
         with self.adapter.connection() as conn, conn.cursor() as cur:
             for name, stage in run.staging.items():
@@ -187,7 +205,10 @@ class SyntheticPreview:
                     cur.execute(
                         f"ALTER TABLE {table} MODIFY ({quote(column)} VARCHAR2({length} CHAR))"
                     )
-                samples = int(run.request.get("sample_rows", 0))
+                # Select AI は一時表の最大の主キーの続きから番号を付ける。空の一時表では 1 から
+                # 始まり、適用で既存の行と重なるので、参考行が 0 件の指定でも 1 行入れる（#7405）。
+                key, seed_order = primary_key_seed(stage["metadata"], requested.get(name, 0))
+                samples = int(run.request.get("sample_rows", 0)) or min(len(key), 1)
                 if samples:
                     names = [c[0] for c in stage["metadata"]["columns"]]
                     values = ",".join(
@@ -199,7 +220,8 @@ class SyntheticPreview:
                     )
                     cur.execute(
                         f"INSERT INTO {table} ({','.join(map(quote, names))}) "  # nosec B608
-                        f"SELECT {values} FROM {qualified(name)} WHERE ROWNUM<=:n",
+                        f"SELECT {values} FROM {qualified(name)}{seed_order} "
+                        "FETCH FIRST :n ROWS ONLY",
                         {"n": samples},
                     )  # nosec B608
                     cur.execute(f"SELECT ROWIDTOCHAR(ROWID) FROM {table}")  # nosec B608
