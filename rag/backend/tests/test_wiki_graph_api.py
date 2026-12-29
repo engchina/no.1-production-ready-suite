@@ -16,6 +16,7 @@ from typing import Any, cast
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from pr_backend_core.text_match import contains_match
 from rag_parser_core.language import bind_pack, builtin_pack
 
 from app.api.routes import wiki_graph as routes
@@ -355,11 +356,11 @@ class FakeOracle:
                 for nid in ids[binds["graph_offset"] :][: binds["graph_limit"]]
             ]
         if "COUNT(*) OVER ()" in statement:
-            needle = str(binds["graph_pattern"]).strip("%")
+            needle = str(binds["graph_query"])
             found = [
                 page
                 for _, page in pages
-                if needle in page.unit.title.casefold() or needle in page.navigation.context
+                if contains_match(needle, page.unit.title, page.navigation.context)
             ]
             return [
                 {
@@ -646,7 +647,7 @@ async def test_graph_ignores_dependencies_and_references_from_outside_the_scope(
 
 async def test_search_matches_unit_titles_and_guidance() -> None:
     store = WikiGraphStore(FakeOracle())  # type: ignore[arg-type]
-    found = await store.search(KB, "単位 A3", offset=0, limit=25)
+    found = await store.search(KB, "単位　Ａ3", offset=0, limit=25)
     assert found["total"] == 1 and found["items"][0]["id"] == U["a3"]
     assert (await store.search(KB, "  ", offset=0, limit=25))["total"] == 0
 

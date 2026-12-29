@@ -14,6 +14,7 @@ import {
   ListToolbar,
   SearchField,
   INFORMATION_LIST_SCROLL_CLASS,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
@@ -167,23 +168,17 @@ export function SchemaReferencePanel({
   }, [catalog, allowedSet]);
 
   const filteredTables = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return scopedTables;
     // controlled query は server-side 検索済み。summary に未取得の列が無くても結果を隠さない。
-    if (onSearchQueryChange) return scopedTables;
-    return scopedTables.filter((table) => {
-      return (
-        table.owner.toLowerCase().includes(normalized) ||
-        schemaTableQualifiedName(table).toLowerCase().includes(normalized) ||
-        table.table_name.toLowerCase().includes(normalized) ||
-        table.logical_name.toLowerCase().includes(normalized) ||
-        table.columns.some(
-          (column) =>
-            column.column_name.toLowerCase().includes(normalized) ||
-            column.logical_name.toLowerCase().includes(normalized)
-        )
-      );
-    });
+    if (!query.trim() || onSearchQueryChange) return scopedTables;
+    return scopedTables.filter((table) =>
+      matchesQuery(
+        query,
+        table.owner,
+        schemaTableQualifiedName(table),
+        table.logical_name,
+        ...table.columns.flatMap((column) => [column.column_name, column.logical_name])
+      )
+    );
   }, [onSearchQueryChange, scopedTables, query]);
 
   // 絞り込む前の全件（「N 件（全 M 件）」の M）。検索語の無いときに全件を読み終えた件数を覚えておく

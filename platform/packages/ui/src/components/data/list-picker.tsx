@@ -1,3 +1,4 @@
+import { matchesQuery } from "../../lib/text-match";
 import { Check, Link } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -322,9 +323,7 @@ export function ListPicker({
   // 表示する候補。「選択中だけ表示」では選択中の候補を、検索語で絞って出す（読み込みの範囲の外の選択も確かめられる）。
   const visibleItems = useMemo(() => {
     if (!selectedView) return items;
-    const query = searchValue.trim().toLowerCase();
-    const selected = selectedItems ?? [];
-    return query ? selected.filter((item) => item.textValue.toLowerCase().includes(query)) : selected;
+    return (selectedItems ?? []).filter((item) => matchesQuery(searchValue, item.textValue));
   }, [items, searchValue, selectedItems, selectedView]);
 
   const segments = useMemo<Segment[]>(() => buildSegments(visibleItems, groups), [visibleItems, groups]);

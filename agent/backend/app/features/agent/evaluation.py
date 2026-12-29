@@ -69,6 +69,7 @@ from pr_backend_core.bounded_calls import (
     BoundedCallFailed,
     ErrorKind,
 )
+from pr_backend_core.text_match import match_key
 from pr_evaluation_scoring import (
     CaseTrials,
     PairedDifference,
@@ -1021,13 +1022,13 @@ class EvaluationSetStore:
         return updated.model_copy(deep=True)
 
     def append_case(self, set_id: str, case: EvaluationCase) -> EvaluationSet:
-        """ケースを 1 件足す（同じ質問は断り、件数の上限を守る。#810）。"""
+        """ケースを 1 件足す（同じ質問は、表記だけの違いも断る。件数の上限を守る。#810・#7419）。"""
         with self._lock:
             current = self._sets.get(set_id)
             if current is None:
                 raise KeyError(set_id)
-            question = normalize_question(case.question)
-            if any(normalize_question(item.question) == question for item in current.cases):
+            question = match_key(case.question)
+            if any(match_key(item.question) == question for item in current.cases):
                 raise EvaluationCaseDuplicateError(set_id)
             if len(current.cases) >= EVALUATION_MAX_CASES:
                 raise EvaluationSetFullError(set_id)
@@ -1047,13 +1048,13 @@ class EvaluationSetStore:
 
     def sets_with_question(self, agent_id: str, question: str) -> tuple[str, ...]:
         """同じ質問のケースを持つ、業務 Agent の評価セットの ID。"""
-        normalized = normalize_question(question)
+        normalized = match_key(question)
         with self._lock:
             return tuple(
                 item.id
                 for item in self._sets.values()
                 if item.agent_id == agent_id
-                and any(normalize_question(case.question) == normalized for case in item.cases)
+                and any(match_key(case.question) == normalized for case in item.cases)
             )
 
     def delete(self, set_id: str) -> None:
@@ -2163,13 +2164,13 @@ def _option_labels(
     """答えの候補を、Run が出した候補の表示名にする（id か表示名で当てる）。"""
     labels: list[str] = []
     for option in answer.option_ids:
-        normalized = normalize_question(option)
+        normalized = match_key(option)
         labels.append(
             next(
                 (
                     label or candidate_id
                     for candidate_id, label in candidates
-                    if option == candidate_id or normalized == normalize_question(label)
+                    if option == candidate_id or normalized == match_key(label)
                 ),
                 option,
             )

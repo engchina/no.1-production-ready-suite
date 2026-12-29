@@ -19,6 +19,7 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from pr_backend_core.api import CursorParams
+from pr_backend_core.text_match import match_contains_sql
 
 from app.features.nl2sql.incremental_store import (
     IncrementalVersionConflict,
@@ -2201,13 +2202,13 @@ def test_oracle_profile_search_orders_and_pages_by_requested_sort() -> None:
     assert "PROFILE_ID DESC" in select_sql
 
 
-def test_oracle_profile_search_escapes_like_wildcards() -> None:
+def test_oracle_profile_search_treats_symbols_as_characters_and_ignores_width() -> None:
     repository, connections = _oracle_repository([[], [(0,)], [(7,)]])
 
     page = repository.search_profiles(
         cursor=None,
         limit=10,
-        query="_%",
+        query="＿％ Ａ",
         include_archived=False,
     )
 
@@ -2215,10 +2216,11 @@ def test_oracle_profile_search_escapes_like_wildcards() -> None:
     assert page.total == 0
     select_sql, select_binds = connections[0].executed[0]
     count_sql, count_binds = connections[0].executed[1]
-    assert "ESCAPE '\\'" in select_sql
-    assert "ESCAPE '\\'" in count_sql
-    assert select_binds["query"] == "%\\_\\%%"
-    assert count_binds["query"] == "%\\_\\%%"
+    for sql in (select_sql, count_sql):
+        assert match_contains_sql("NAME", "query") in sql
+        assert "LIKE :query" not in sql
+    # `LIKE` ではないので、`%` と `_` もそのままの文字として探す（#7419）。
+    assert select_binds["query"] == count_binds["query"] == "_%a"
 
 
 def test_state_document_page_uses_stable_keyset_cursor() -> None:
@@ -3427,7 +3429,7 @@ def test_oracle_schema_object_search_aggregates_before_joining_catalog_head() ->
     assert connections[0].executed[1][1] == {
         "owner": "APP",
         "object_type": "TABLE",
-        "query": "%受注%",
+        "query": "受注",
     }
 
 
@@ -3539,14 +3541,15 @@ def test_oracle_schema_object_search_name_comment_scope_uses_only_object_fields(
 
     assert [item.object_name for item in page.items] == ["BILLING_ORDERS"]
     sql, binds = connections[0].executed[0]
-    assert "UPPER(o.OBJECT_NAME) LIKE :query OR UPPER(o.COMMENTS) LIKE :query" in sql
-    assert "UPPER(o.OWNER_NAME) LIKE :query" not in sql
-    assert "UPPER(o.LOGICAL_NAME) LIKE :query" not in sql
+    assert match_contains_sql("o.OBJECT_NAME", "query") in sql
+    assert match_contains_sql("o.COMMENTS", "query") in sql
+    assert "PASSING o.OWNER_NAME" not in sql
+    assert "PASSING o.LOGICAL_NAME" not in sql
     assert "NL2SQL_SCHEMA_COLUMNS c" not in sql
     assert binds == {
         "limit": 11,
         "object_type": "TABLE",
-        "query": "%BILLING%",
+        "query": "billing",
     }
 
 

@@ -842,7 +842,7 @@ async def update_extraction_fields_settings(
 ) -> ApiResponse[ExtractionFieldsSettingsData]:
     """field 抽出 schema 定義を保存する（文書解析の「解析後の処理」で編集する。#528）。
 
-    name の重複（大文字小文字を区別しない）は 422。保存先は extraction-fields.json で、
+    name の重複（表記の違いを区別しない）は 422。保存先は extraction-fields.json で、
     取込は毎回ファイルから読むため、ほかのプロセスにも次の取込から効く。
     """
     definitions = [

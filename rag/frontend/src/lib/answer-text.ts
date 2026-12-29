@@ -1,3 +1,4 @@
+import { normalizeForMatch } from "@production-ready/ui";
 import type { RetrievedChunk } from "./api";
 import { integerMetadataValue } from "./table-cell-focus";
 
@@ -345,7 +346,7 @@ export function displayCitationLine(
 }
 
 function normalizedFileName(value: string): string {
-  return value.normalize("NFKC").trim().toLowerCase();
+  return normalizeForMatch(value);
 }
 
 function chunkPages(chunk: RetrievedChunk): [number, number] {

@@ -48,6 +48,7 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   apiErrorMessage,
   cn,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { formatMessage } from "../auth/messages";
@@ -417,27 +418,24 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         });
 
   // 一覧の検索（useMemo）から使うため、権限定義・対象の候補が変わったときだけ作り直す。
-  const roleSearchText = useCallback(
+  const roleSearchTexts = useCallback(
     (role: R) => {
       const effectiveCodes = effectivePermissionCodes(role.permissions, permissionByCode);
       return [
         role.role_code,
         role.display_name,
         ...[...effectiveCodes].map((code) => permissionByCode.get(code)?.label ?? code),
-        ...targetSummaries(role).map(({ target, grantsAll, items }) =>
-          grantsAll ? target.messages.all : items.map(targetItemLabel).join(" "),
+        ...targetSummaries(role).flatMap(({ target, grantsAll, items }) =>
+          grantsAll ? target.messages.all : items.map(targetItemLabel),
         ),
-      ]
-        .join(" ")
-        .toLowerCase();
+      ];
     },
     [permissionByCode, targetSummaries],
   );
 
   const filteredRoles = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return roles
-      .filter((role) => (q ? roleSearchText(role).includes(q) : true))
+      .filter((role) => matchesQuery(search, ...roleSearchTexts(role)))
       .sort((left, right) => {
         if (sort.key === "permissions") {
           return compareNumber(
@@ -449,7 +447,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         // 1 列目はロール名を出すため、ロール名で並べる（#1682）。
         return compareText(roleDisplayName(left), roleDisplayName(right), sort.direction);
       });
-  }, [permissionByCode, roleSearchText, roles, search, sort]);
+  }, [permissionByCode, roleSearchTexts, roles, search, sort]);
 
   // 一覧は 100 件ずつのページ（表示件数は選べる）。検索語・並べ替えが変わったら 1 ページ目へ戻す（#1891）。
   const roleList = usePagedSelectionList({
@@ -1246,12 +1244,11 @@ function TargetPicker<R extends PermissionRole>({
     knownById.get(id) ?? (custom?.customStatus ? { id, name: id, status: custom.customStatus } : { id, name: id });
   // 直接入力で足した ID のうち、サーバーの候補に無いものを先頭に出す（検索語があれば画面側で絞る）。
   const loadedIds = new Set(result.items.map((item) => item.id));
-  const q = search.trim().toLowerCase();
   const extraItems = custom
     ? addedIds
         .filter((id) => !loadedIds.has(id))
         .map(itemFor)
-        .filter((item) => !q || [item.id, item.name].join(" ").toLowerCase().includes(q))
+        .filter((item) => matchesQuery(search, item.id, item.name))
     : [];
   const visibleItems = [...extraItems, ...result.items];
   const selectedSet = new Set(selectedIds);

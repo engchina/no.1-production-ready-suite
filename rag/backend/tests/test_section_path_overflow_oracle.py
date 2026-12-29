@@ -7,6 +7,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.text_match import match_contains_sql
 
 from app.clients.oracle import OracleClient, _metadata_text_filter, _oracle_retrieval_where
 from app.config import Settings
@@ -174,15 +175,16 @@ async def test_section_filter_accepts_value_over_bind_limit() -> None:
 
 
 def test_section_filter_uses_like_for_short_value_and_instr_for_large_value() -> None:
-    """短い語は従来の LIKE のまま超えた行だけ CLOB でも比べ、CLOB の bind は LIKE に渡さない。"""
-    clause, bind = _metadata_text_filter("section_path", "A_b%")
-    assert bind == "%a\\_b\\%%"
-    assert "LOWER(JSON_VALUE(c.metadata_json, '$.section_path')) LIKE" in clause
-    assert "RETURNING CLOB)) LIKE :filter_section_path" in clause
+    """短い語は表記の違いを区別せず、超えた行だけ CLOB で比べ、CLOB の bind は LIKE に渡さない。"""
+    clause, binds = _metadata_text_filter("section_path", "Ａ_b%")
+    assert binds == {"filter_section_path": "a_b%", "filter_section_path_long": "%ａ\\_b\\%%"}
+    column = "JSON_VALUE(c.metadata_json, '$.section_path')"
+    assert match_contains_sql(column, "filter_section_path") in clause
+    assert "RETURNING CLOB)) LIKE :filter_section_path_long" in clause
 
     word = "合" * 1400
-    clause, bind = _metadata_text_filter("section_title", "Ａ" + word)
-    assert bind == ("Ａ" + word).casefold()
+    clause, binds = _metadata_text_filter("section_title", "Ａ" + word)
+    assert binds == {"filter_section_title": ("Ａ" + word).casefold()}
     assert clause.startswith("INSTR(LOWER(JSON_VALUE(c.metadata_json, '$.section_title'")
     assert "LIKE" not in clause
 

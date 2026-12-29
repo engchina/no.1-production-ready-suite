@@ -1,3 +1,4 @@
+import { normalizeForMatch } from "@production-ready/ui";
 import type { ExtractionFieldDefinition, ExtractionFieldValueType } from "@/lib/api";
 
 /** backend の `MAX_FIELD_DEFINITIONS` / `FieldDefinitionData` と同じ上限（#528）。 */
@@ -57,7 +58,7 @@ export function sameDefinitions(
 }
 
 /**
- * 行ごとの入力の誤り。backend と同じ判定（項目名は必須、大文字小文字を区別せず重複不可）。
+ * 行ごとの入力の誤り。backend と同じ判定（項目名は必須、表記の違いを区別せず重複不可）。
  * 重複は後から出てきた行に付ける（先の行は正しい入力として残す）。
  */
 export function validateExtractionFieldRows(
@@ -71,7 +72,7 @@ export function validateExtractionFieldRows(
       errors[row.key] = "nameRequired";
       continue;
     }
-    const folded = name.toLocaleLowerCase();
+    const folded = normalizeForMatch(name);
     if (seen.has(folded)) {
       errors[row.key] = "nameDuplicate";
       continue;

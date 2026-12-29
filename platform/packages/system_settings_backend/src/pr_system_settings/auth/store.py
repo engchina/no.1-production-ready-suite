@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import uuid4
 
+from pr_backend_core.text_match import contains_match, match_contains_sql, match_terms
+
 from ..answer_notice import ANSWER_NOTICE_TABLE, OracleAnswerNoticeStore, answer_notice_setting_key
 from ..answer_style.records import ANSWER_STYLE_TABLE, OracleAnswerStyleStore
 from ..audit_log.records import OracleAuditLogStore
@@ -279,7 +281,7 @@ class InMemoryAuthStore:
         def matches(user: UserRecord) -> bool:
             values = (user.login_user_id, user.display_name, user.department, user.group_name)
             return user.status == "ACTIVE" and all(
-                any(term in value.upper() for value in values) for term in keyword.upper().split()
+                contains_match(term, *values) for term in match_terms(keyword)
             )
 
         return [user for user in self.list_users() if matches(user)][:limit]
@@ -770,13 +772,11 @@ class OracleAuthStore:
         """名前・ログイン ID・所属の一部で、有効なユーザーを探す（先頭の `limit` 人。D-7303）。"""
         binds: dict[str, Any] = {"row_limit": limit}
         clauses = ["STATUS = 'ACTIVE'"]
-        for index, term in enumerate(keyword.upper().split()):
+        for index, term in enumerate(match_terms(keyword)):
             bind = f"term{index}"
-            for char in ("\\", "%", "_"):
-                term = term.replace(char, "\\" + char)
-            binds[bind] = f"%{term}%"
+            binds[bind] = term
             columns = ("LOGIN_USER_ID", "DISPLAY_NAME", "DEPARTMENT", "GROUP_NAME")
-            matches = [f"UPPER({column}) LIKE :{bind} ESCAPE '\\'" for column in columns]
+            matches = [match_contains_sql(column, bind) for column in columns]
             clauses.append(f"({' OR '.join(matches)})")
         with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
             cursor.execute(

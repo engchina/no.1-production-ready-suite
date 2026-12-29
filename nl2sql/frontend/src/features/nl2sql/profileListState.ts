@@ -1,4 +1,4 @@
-import { compareNames } from "@production-ready/ui";
+import { compareNames, matchesQuery } from "@production-ready/ui";
 
 import type { Nl2SqlProfile, ProfileSummary, ProfileSummaryPage } from "./types";
 
@@ -32,14 +32,10 @@ export function profileSummaryPageFromLegacyList(
   query: string,
   sort: ProfileListSortState = { key: "name", direction: "asc" }
 ): ProfileSummaryPage {
-  const normalizedQuery = query.trim().toLowerCase();
   const items = profiles
     .filter(
       (profile) =>
-        !profile.archived &&
-        (!normalizedQuery ||
-          profile.name.toLowerCase().includes(normalizedQuery) ||
-          (profile.category ?? "").toLowerCase().includes(normalizedQuery))
+        !profile.archived && matchesQuery(query, profile.name, profile.category)
     )
     .map(profileSummary);
   // legacy 一覧 API は 1 ページで全件返るため、ここでの並べ替えは全体順になる。

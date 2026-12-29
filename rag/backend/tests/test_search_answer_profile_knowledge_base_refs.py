@@ -6,12 +6,22 @@
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
-from app.clients.oracle import OracleClient, _oracle_knowledge_base_where
+from app.clients.oracle import (
+    OracleClient,
+    SearchAnswerProfileNameConflictError,
+    _oracle_knowledge_base_where,
+)
 from app.schemas.knowledge_base import KnowledgeBaseStatus
-from tests.test_oracle_adapter import FakeOraclePool, _oci_settings, _run_inline
+from tests.test_oracle_adapter import (
+    FakeOracleCursor,
+    FakeOraclePool,
+    _oci_settings,
+    _run_inline,
+)
 
 
 def _search_answer_profile_row(
@@ -148,4 +158,31 @@ async def test_update_archived_search_answer_profile_is_rejected() -> None:
     assert not any(
         "UPDATE rag_search_answer_profiles" in call.statement for call in pool.connection.calls
     )
+    assert pool.connection.commits == 0
+
+
+@pytest.mark.parametrize("race", [False, True])
+async def test_rename_search_answer_profile_rejects_a_taken_name(
+    race: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """改名先の名前が使われていれば、事前の検査でも、同時の改名の一意制約違反でも断る（D-7419）。"""
+    execute = FakeOracleCursor.execute
+
+    def run(self: FakeOracleCursor, statement: str, parameters: Any = None) -> None:
+        if race and "UPDATE rag_search_answer_profiles" in statement:
+            raise RuntimeError("ORA-00001: unique constraint violated")
+        execute(self, statement, parameters)
+
+    monkeypatch.setattr(FakeOracleCursor, "execute", run)
+    pool = FakeOraclePool(
+        execute_results=[
+            [],
+            [_search_answer_profile_row("bv-1", ["kb-1"])],
+            [{"taken": 0 if race else 1}],
+        ]
+    )
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    with pytest.raises(SearchAnswerProfileNameConflictError):
+        await client.update_search_answer_profile("bv-1", name="ＦＡＱ", update_fields={"name"})
     assert pool.connection.commits == 0
