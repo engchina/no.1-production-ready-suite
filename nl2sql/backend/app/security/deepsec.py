@@ -1312,21 +1312,18 @@ class DeepSecService:
             binds["cursor_owner"] = cursor_owner
             binds["cursor_name"] = cursor_name
         binds["fetch_limit"] = normalized_limit + 1
-        # filter SQL は固定 fragment と bind だけで組み立てる。
+        # filter SQL は固定 fragment と bind だけで組み立てる。行数は画面で使わない。ALL_TABLES を
+        # 結合すると 1 回 17 秒以上かかるため、読まない（#7408）。
         sql = (
-            "SELECT owner_name, object_name, object_type, row_count, comments\n"  # nosec B608
+            "SELECT owner_name, object_name, object_type, comments\n"  # nosec B608
             "  FROM (\n"
             "    SELECT o.owner AS owner_name,\n"
             "           o.object_name,\n"
             "           o.object_type,\n"
-            "           t.num_rows AS row_count,\n"
             "           NVL(tc.comments, '') AS comments\n"
             "      FROM ALL_OBJECTS o\n"
             "      JOIN ALL_USERS u\n"
             "        ON u.username = o.owner\n"
-            "      LEFT JOIN ALL_TABLES t\n"
-            "        ON t.owner = o.owner\n"
-            "       AND t.table_name = o.object_name\n"
             "      LEFT JOIN ALL_TAB_COMMENTS tc\n"
             "        ON tc.owner = o.owner\n"
             "       AND tc.table_name = o.object_name\n"
@@ -1367,17 +1364,15 @@ class DeepSecService:
                 "owner": owner,
                 "qualified_name": qualified_object_name(owner, object_name),
                 "object_type": object_type,
-                "row_count": int(row_count) if row_count is not None else None,
                 "comment": comment,
             }
             for row in page_rows
-            for owner, object_name, object_type, row_count, comment in [
+            for owner, object_name, object_type, comment in [
                 (
                     str(row[0] or ""),
                     str(row[1] or ""),
                     str(row[2] or "").upper(),
-                    row[3],
-                    str(row[4] or ""),
+                    str(row[3] or ""),
                 )
             ]
             if owner and object_name and _deepsec_target_visible(owner, object_name)
@@ -1440,14 +1435,10 @@ class DeepSecService:
                 "SELECT o.owner,\n"  # nosec B608
                 "       o.object_name,\n"
                 "       o.object_type,\n"
-                "       t.num_rows,\n"
                 "       NVL(tc.comments, '')\n"
                 "  FROM ALL_OBJECTS o\n"
                 "  JOIN ALL_USERS u\n"
                 "    ON u.username = o.owner\n"
-                "  LEFT JOIN ALL_TABLES t\n"
-                "    ON t.owner = o.owner\n"
-                "   AND t.table_name = o.object_name\n"
                 "  LEFT JOIN ALL_TAB_COMMENTS tc\n"
                 "    ON tc.owner = o.owner\n"
                 "   AND tc.table_name = o.object_name\n"
@@ -1492,14 +1483,12 @@ class DeepSecService:
         actual_owner = str(object_row[0] or "")
         actual_name = str(object_row[1] or "")
         actual_type = str(object_row[2] or "").upper()
-        row_count = object_row[3]
-        comment = str(object_row[4] or "")
+        comment = str(object_row[3] or "")
         return {
             "name": actual_name,
             "owner": actual_owner,
             "qualified_name": qualified_object_name(actual_owner, actual_name),
             "object_type": actual_type,
-            "row_count": int(row_count) if row_count is not None else None,
             "comment": comment,
             "columns": [
                 {
@@ -1957,26 +1946,32 @@ class DeepSecService:
                         "AND OBJECT_TYPE = 'PACKAGE' AND STATUS = 'VALID'",
                         {"owner": owner},
                     ),
-                    "managed_data_grants": (
-                        "SELECT COUNT(DISTINCT GRANT_NAME) FROM DBA_DATA_GRANTS "
-                        "WHERE OWNER = :owner AND GRANT_NAME LIKE 'NL2SQL_DG_%'",
-                        {"owner": owner},
-                    ),
-                    "managed_data_grants_data_role": (
-                        "SELECT COUNT(DISTINCT GRANT_NAME) FROM DBA_DATA_GRANTS "
-                        "WHERE OWNER = :owner AND GRANT_NAME LIKE 'NL2SQL_DG_%' "
-                        "AND GRANTEE = :grantee AND GRANTEE_TYPE = 'DATA ROLE'",
-                        {"owner": owner, "grantee": DEEPSEC_DATA_ROLE},
-                    ),
-                    "managed_data_grants_direct_end_user": (
-                        "SELECT COUNT(DISTINCT GRANT_NAME) FROM DBA_DATA_GRANTS "
-                        "WHERE OWNER = :owner AND GRANT_NAME LIKE 'NL2SQL_DG_%' "
-                        "AND GRANTEE = :grantee AND GRANTEE_TYPE = 'END USER'",
-                        {"owner": owner, "grantee": legacy_direct_grantee},
-                    ),
                 }
+                objects: dict[str, int] = {}
+                for key, (sql, params) in checks.items():
+                    cursor.execute(sql, params)
+                    objects[key] = int(cursor.fetchone()[0])
+                # DBA_DATA_GRANTS の読み取りは数秒かかるため、1 本の SQL で数える（#7408）。
+                cursor.execute(
+                    "SELECT COUNT(DISTINCT GRANT_NAME), "
+                    "COUNT(DISTINCT CASE WHEN GRANTEE = :data_role "
+                    "AND GRANTEE_TYPE = 'DATA ROLE' THEN GRANT_NAME END), "
+                    "COUNT(DISTINCT CASE WHEN GRANTEE = :end_user "
+                    "AND GRANTEE_TYPE = 'END USER' THEN GRANT_NAME END) "
+                    "FROM DBA_DATA_GRANTS "
+                    "WHERE OWNER = :owner AND GRANT_NAME LIKE 'NL2SQL_DG_%'",
+                    {
+                        "owner": owner,
+                        "data_role": DEEPSEC_DATA_ROLE,
+                        "end_user": legacy_direct_grantee,
+                    },
+                )
+                grant_counts = cursor.fetchone()
+                objects["managed_data_grants"] = int(grant_counts[0])
+                objects["managed_data_grants_data_role"] = int(grant_counts[1])
+                objects["managed_data_grants_direct_end_user"] = int(grant_counts[2])
                 for key, table_name in _DEEPSEC_PREDICATE_TABLE_GRANTS:
-                    checks[key] = (
+                    cursor.execute(
                         "SELECT COUNT(*) FROM DBA_TAB_PRIVS "
                         "WHERE OWNER = :owner AND TABLE_NAME = :table_name "
                         "AND GRANTEE = :grantee AND PRIVILEGE = 'SELECT'",
@@ -1986,9 +1981,6 @@ class DeepSecService:
                             "grantee": DEEPSEC_DB_ROLE,
                         },
                     )
-                objects: dict[str, int] = {}
-                for key, (sql, params) in checks.items():
-                    cursor.execute(sql, params)
                     objects[key] = int(cursor.fetchone()[0])
                 managed_target_vpd_policies = 0
                 for target_owner, target_object in sorted(self._managed_target_keys()):

@@ -7587,7 +7587,9 @@ class Nl2SqlService:
     ) -> _SampleObjectState:
         definition = SAMPLE_DATASETS[dataset]
         object_keys = {(current_owner, name) for name in definition.objects}
-        catalog = self._oracle_adapter.fetch_catalog(object_keys=object_keys)
+        # 判定に使うのは種類と列名だけ。制約・注釈まで読む `fetch_catalog` は
+        # 10 秒以上かかる（#7408）。
+        catalog = self._oracle_adapter.fetch_object_columns(object_keys)
         return self._sample_object_state_from_catalog(
             catalog,
             dataset=dataset,

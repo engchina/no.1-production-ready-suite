@@ -522,6 +522,9 @@ class _SampleAdminOracleAdapter(_FakeRuntimeOracleAdapter):
             tables=tables,
         )
 
+    def fetch_object_columns(self, object_keys: set[tuple[str, str]]) -> SchemaCatalog:
+        return self.fetch_catalog(object_keys=object_keys)
+
 
 class _FakeEmbeddingClient:
     def is_configured(self) -> bool:

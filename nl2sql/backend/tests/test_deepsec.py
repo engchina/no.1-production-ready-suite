@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -159,7 +160,7 @@ class _TargetObjectCursor:
                 for row in rows
                 # SQL と同じく `OWNER.OBJECT` とコメントを照合する（#608）。
                 if query in f"{str(row[0] or '').upper()}.{str(row[1] or '').upper()}"
-                or query in str(row[4] or "").upper()
+                or query in str(row[3] or "").upper()
             ]
         cursor_owner = str(binds.get("cursor_owner") or "").upper()
         cursor_name = str(binds.get("cursor_name") or "").upper()
@@ -354,10 +355,10 @@ def test_v001_plan_contains_foundation_only_without_probe_flow() -> None:
 def test_target_objects_read_live_metadata_and_filter_owner_search() -> None:
     pool = _TargetObjectPools(
         object_rows=[
-            ("HR", "EMPLOYEES", "TABLE", 12, "Employees master"),
-            ("HR", "V_EMPLOYEES", "VIEW", None, "Employee view"),
-            ("SALES", "ORDERS", "TABLE", 34, "Sales orders"),
-            ("SALES", "MV_ORDER_SUMMARY", "MATERIALIZED VIEW", 8, "Order summary"),
+            ("HR", "EMPLOYEES", "TABLE", "Employees master"),
+            ("HR", "V_EMPLOYEES", "VIEW", "Employee view"),
+            ("SALES", "ORDERS", "TABLE", "Sales orders"),
+            ("SALES", "MV_ORDER_SUMMARY", "MATERIALIZED VIEW", "Order summary"),
         ],
     )
     service = _target_object_service(_settings(), pool)
@@ -379,7 +380,6 @@ def test_target_objects_read_live_metadata_and_filter_owner_search() -> None:
             "owner": "SALES",
             "qualified_name": "SALES.MV_ORDER_SUMMARY",
             "object_type": "MATERIALIZED VIEW",
-            "row_count": 8,
             "comment": "Order summary",
         }
     ]
@@ -387,6 +387,8 @@ def test_target_objects_read_live_metadata_and_filter_owner_search() -> None:
     _second_sql, second_binds = pool.executed[1]
     assert "ALL_OBJECTS" in first_sql
     assert "NL2SQL_SCHEMA_OBJECTS" not in first_sql
+    # 行数は使わない。結合すると 1 回 17 秒以上かかる（#7408）。
+    assert "ALL_TABLES" not in first_sql
     assert first_binds["fetch_limit"] == 11
     assert second_binds["owner_prefix"] == "SAL%"
     assert second_binds["object_query"] == "%SUMMARY%"
@@ -408,12 +410,12 @@ def test_target_objects_exclude_system_objects_and_allowlist_owners() -> None:
     )
     pool = _TargetObjectPools(
         object_rows=[
-            ("SYS", "DUAL", "TABLE", None, "Oracle maintained"),
-            ("MDSYS", "SPATIAL_TABLE", "TABLE", None, "Oracle maintained"),
-            ("APP_OWNER", "PLATFORM_USERS", "TABLE", 3, "internal table"),
-            ("APP_OWNER", "BUSINESS_VIEW", "VIEW", None, "business view"),
-            ("OTHER", "CUSTOMERS", "TABLE", 4, "not allowlisted"),
-            ("SALES", "ORDERS", "TABLE", 7, "orders"),
+            ("SYS", "DUAL", "TABLE", "Oracle maintained"),
+            ("MDSYS", "SPATIAL_TABLE", "TABLE", "Oracle maintained"),
+            ("APP_OWNER", "PLATFORM_USERS", "TABLE", "internal table"),
+            ("APP_OWNER", "BUSINESS_VIEW", "VIEW", "business view"),
+            ("OTHER", "CUSTOMERS", "TABLE", "not allowlisted"),
+            ("SALES", "ORDERS", "TABLE", "orders"),
         ],
         oracle_maintained_owners={"MDSYS"},
     )
@@ -442,16 +444,16 @@ def test_target_objects_fill_page_with_views_after_system_tables() -> None:
     """
 
     system_rows = [
-        ("ADMIN", f"{prefix}{index:02d}", "TABLE", 0, "")
+        ("ADMIN", f"{prefix}{index:02d}", "TABLE", "")
         for prefix in ("AGENT_RUNS_", "PLATFORM_USERS_", "RAG_CHUNKS_")
         for index in range(20)
     ]
     business_rows = [
-        ("ADMIN", "DEPARTMENT", "TABLE", 5, ""),
-        ("ADMIN", "EMPLOYEE", "TABLE", 20, ""),
-        ("ADMIN", "PROJECT", "TABLE", 8, ""),
-        ("ADMIN", "V_DEPT_PROJECT", "VIEW", None, ""),
-        ("ADMIN", "V_EMP_DEPT", "VIEW", None, ""),
+        ("ADMIN", "DEPARTMENT", "TABLE", ""),
+        ("ADMIN", "EMPLOYEE", "TABLE", ""),
+        ("ADMIN", "PROJECT", "TABLE", ""),
+        ("ADMIN", "V_DEPT_PROJECT", "VIEW", ""),
+        ("ADMIN", "V_EMP_DEPT", "VIEW", ""),
     ]
     rows = sorted([*system_rows, *business_rows], key=lambda row: (row[0], row[1]))
     pool = _TargetObjectPools(object_rows=rows, count_result=len(business_rows))
@@ -482,11 +484,11 @@ def test_target_objects_cursor_continues_past_rows_hidden_in_python() -> None:
 
     pool = _TargetObjectPools(
         object_rows=[
-            ("APP", "ORDERS", "TABLE", 1, ""),
-            ("APP", "PLATFORM_A", "TABLE", 0, ""),
-            ("APP", "PLATFORM_B", "TABLE", 0, ""),
-            ("APP", "PLATFORM_C", "TABLE", 0, ""),
-            ("APP", "V_ORDERS", "VIEW", None, ""),
+            ("APP", "ORDERS", "TABLE", ""),
+            ("APP", "PLATFORM_A", "TABLE", ""),
+            ("APP", "PLATFORM_B", "TABLE", ""),
+            ("APP", "PLATFORM_C", "TABLE", ""),
+            ("APP", "V_ORDERS", "VIEW", ""),
         ],
         # SQL の除外が効かない行（カタログの名前の揺れなど）を Python だけが落とす場合を再現する。
         apply_prefix_filters=False,
@@ -508,7 +510,7 @@ def test_target_objects_cursor_continues_past_rows_hidden_in_python() -> None:
 
 def test_target_object_detail_returns_columns_from_live_metadata() -> None:
     pool = _TargetObjectPools(
-        object_rows=[("SALES", "ORDERS", "TABLE", 34, "Sales orders")],
+        object_rows=[("SALES", "ORDERS", "TABLE", "Sales orders")],
         column_rows=[
             ("ORDER_ID", "NUMBER(10)", "N", "注文ID"),
             ("CUSTOMER_NAME", "VARCHAR2(128)", "Y", "顧客名"),
@@ -544,11 +546,33 @@ def test_target_object_detail_returns_columns_from_live_metadata() -> None:
         },
     ]
     assert "FROM ALL_TAB_COLUMNS" in pool.executed[-1][0]
+    assert all('"ALL_TABLES"' not in sql and "ALL_TABLES " not in sql for sql, _ in pool.executed)
 
 
 def test_verify_fails_when_predicate_table_grants_are_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # 件数の SQL は実際に数える（#7408）。1 つの grant は列・付与先ごとに複数の行を持つ。
+    role, user = "NL2SQL_APP_DATA_ROLE", "DEEPSEC_DATA_USER"
+    data_grants = sqlite3.connect(":memory:")
+    data_grants.execute("CREATE TABLE DBA_DATA_GRANTS (OWNER, GRANT_NAME, GRANTEE, GRANTEE_TYPE)")
+    data_grants.executemany(
+        "INSERT INTO DBA_DATA_GRANTS VALUES (?, ?, ?, ?)",
+        [
+            ("APP_OWNER", "NL2SQL_DG_1", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_1", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_2", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_3", role, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_3", user, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_4", user, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_5", role, "END USER"),
+            ("APP_OWNER", "NL2SQL_DG_6", user, "DATA ROLE"),
+            ("APP_OWNER", "NL2SQL_DG_7", None, None),
+            ("APP_OWNER", "OTHER_GRANT", role, "DATA ROLE"),
+            ("OTHER", "NL2SQL_DG_8", role, "DATA ROLE"),
+        ],
+    )
+
     class StatusCursor:
         def __init__(self) -> None:
             self.sql = ""
@@ -564,7 +588,9 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
             self.sql = sql
             self.params = dict(params or {})
 
-        def fetchone(self) -> tuple[int]:
+        def fetchone(self) -> tuple[int, ...]:
+            if "DBA_DATA_GRANTS" in self.sql:
+                return cast(tuple[int, ...], data_grants.execute(self.sql, self.params).fetchone())
             if "DBA_TAB_PRIVS" not in self.sql:
                 return (1,)
             table_name = str(self.params.get("table_name") or "")
@@ -597,6 +623,15 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
 
     assert status["configured"] is False
     assert status["objects"]["predicate_user_roles_grant"] == 0  # type: ignore[index]
+    objects = cast(dict[str, int], status["objects"])
+    assert [
+        objects[key]
+        for key in (
+            "managed_data_grants",
+            "managed_data_grants_data_role",
+            "managed_data_grants_direct_end_user",
+        )
+    ] == [7, 3, 2]
     assert result["passed"] is False
     predicate_check = next(
         item
