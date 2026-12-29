@@ -6,6 +6,8 @@ issue: 7423
 guards:
   - rag/backend/tests/test_graph_candidate.py
   - rag/backend/tests/test_graph_source_evidence.py
+  - rag/backend/tests/test_graph_diff.py
+  - rag/backend/tests/test_graph_dispatch.py
 ---
 
 # D-7423 Graph を構築するとき、Oracle に渡す写しの表記をそろえる
@@ -17,7 +19,7 @@ guards:
 - 構築と「差分を反映」で Oracle に渡す原文の写し（`<Graph の名前>_S`）だけ、検索の索引と同じ `fold_text`（NFKC・波線・ダッシュ・書式文字）でそろえる。
 - 保存した原文・根拠の表示・hash・権限の確認は、原文のまま使う。質問も変えない。
 - 空白の有無、大文字と小文字、略称・旧称が違う名前はまとめない。まとめるための設定も持たない。
-- この決定の前に構築した Graph は、「Graph を再構築」するまで変わらない。「差分を反映」では、足した行だけがそろった表記になる。
+- この決定の前に構築した Graph は、そのまま検索に使える。「差分を反映」は断り、「Graph を再構築」だけを出す（[D-7325](./D-7325-graph-diff.md) の「モデルを変えた後」と同じ扱い）。
 
 ## 理由
 
@@ -27,13 +29,15 @@ guards:
 
 - 構築の後に、名前が近いエンティティをまとめる: Oracle の表を直接変えることになり、検索の結果と合わなくなる。
 - `CREATE_KNOWLEDGE_GRAPH` の分割の `normalize`: 断片と原文の照合ができなくなる。
+- 以前の Graph にも差分を反映する: 足した行だけ表記が変わり、今までつながっていた全角の名前が切れる。
 - 質問の側もそろえる: 結果にはっきりした差が無かった。
 
 ## AI への指示
 
-原文を Oracle の写しと同じ形に書き換えない。照合は、そろえた本文か、以前の構築の原文のどちらか一方で、全部の断片を順に確かめる。
+原文を Oracle の写しと同じ形に書き換えない。写しの本文の作り方（`graph_text`）を変えるときは、`GRAPH_TEXT_FORM` の名前も変える。変えないと、違う表記の行が 1 つの Graph に混ざる。
 
 ## 守るテスト
 
-- `rag/backend/tests/test_graph_candidate.py` で、写しだけがそろうこと、hash が原文のままなこと、以前の構築の断片も受け付けること、混ざった断片を断ることを確かめる。
+- `rag/backend/tests/test_graph_candidate.py` で、写しだけがそろうこと、hash が原文のままなこと、原文の表記の断片を断ることを確かめる。
+- `rag/backend/tests/test_graph_diff.py` で、差分で足す行も同じ形になることを、`test_graph_dispatch.py` で、本文の渡し方が違う Graph に差分を反映しないことを確かめる。
 - `rag/backend/tests/test_graph_source_evidence.py` で、そろえた後に文字が残らない本文は元のまま渡すことを確かめる。

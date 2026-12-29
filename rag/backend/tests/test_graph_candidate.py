@@ -163,16 +163,8 @@ def test_notation_is_unified_only_in_the_copy_for_oracle(db: MagicMock) -> None:
     assert row[6] == sha256(raw.text.encode()).hexdigest()
 
 
-def test_fragments_of_a_graph_built_before_unifying_are_still_accepted(db: MagicMock) -> None:
-    raw = CHUNK.model_copy(update={"text": "ＡＢＣの担当は乙。"})
-    cur = db.cursor.return_value.__enter__.return_value
-    key, _, *rest = cur.__iter__.return_value[0]
-    cur.__iter__.return_value = [(key, raw.text, *rest)]
-    assert build(db, chunks=[raw]).fragments == 1
-
-
-@pytest.mark.parametrize("parts", [("ABCの", "ＡＢＣの担当は乙。"), ("ABCの",)])
-def test_mixed_or_missing_notation_is_rejected(db: MagicMock, parts: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("parts", [("ＡＢＣの担当は乙。",), ("ABCの",)])
+def test_original_or_missing_notation_is_rejected(db: MagicMock, parts: tuple[str, ...]) -> None:
     raw = CHUNK.model_copy(update={"text": "ＡＢＣの担当は乙。"})
     cur = db.cursor.return_value.__enter__.return_value
     key, _, *rest = cur.__iter__.return_value[0]

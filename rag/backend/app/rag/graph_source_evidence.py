@@ -60,6 +60,10 @@ class GraphSourceScope:
         return value if type(value) is int and value > 0 else None
 
 
+# 写しの本文の作り方。変えたら新しい名前にする。前の作り方の Graph には差分を反映しない（D-7423）。
+GRAPH_TEXT_FORM = "fold_text"
+
+
 def graph_text(text: str) -> str:
     """Oracle に渡す写しの本文。全角・半角などの表記だけが違う名前を、1 つのエンティティにする。
 
@@ -111,8 +115,7 @@ class GraphSourceRow:
 @dataclass(frozen=True, slots=True)
 class GraphSourceEvidence:
     source: GraphSourceRow
-    # 断片を見つけた本文（`graph_text` か、以前の構築では原文）の中の文字位置。
-    # 先頭は 0、終端を含まない。文書全体の位置ではない。
+    # 写しの本文（`graph_text`）の中の文字位置（先頭 0、終端を含まない）。文書全体の位置ではない。
     span: tuple[int, int] | None
 
 
@@ -137,11 +140,10 @@ def verify_graph_fragment(
         return None
     if actual != source:
         return None
-    # 表記をそろえる前に構築した Graph は、原文のままの断片を持つ。
-    text = next((t for t in (graph_text(current.text), current.text) if fragment in t), None)
-    if text is None:
-        return None
+    text = graph_text(current.text)
     start = text.find(fragment)
+    if start < 0:
+        return None
     # 重なった一致も数える。片の通番や並びだけで位置を推定しない。
     if text.find(fragment, start + 1) >= 0:
         return GraphSourceEvidence(source, None)

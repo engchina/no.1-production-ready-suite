@@ -44,9 +44,10 @@ def verify(
 def test_rechunked_unicode_uses_original_offsets_in_reading_order() -> None:
     assert ROW.text_sha256 == sha256(CHUNK.text.encode("utf-8")).hexdigest()
     assert ROW.element_ids == ("a", "b")
-    assert verify("先頭🌱\r\n") == GraphSourceEvidence(ROW, (0, 5))
+    # 写しの本文では `\r` は空白になる。文字の数は変わらない。
+    assert verify("先頭🌱 \n") == GraphSourceEvidence(ROW, (0, 5))
     assert verify() == GraphSourceEvidence(ROW, (5, 8))
-    assert verify(CHUNK.text) == GraphSourceEvidence(ROW, (0, 8))
+    assert verify(graph_text(CHUNK.text)) == GraphSourceEvidence(ROW, (0, 8))
     assert verify("先頭🌱\n") is None
 
 
