@@ -1,6 +1,7 @@
 """合成した原文と DB 応答による未公開候補の検査。"""
 
 import json
+from hashlib import sha256
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -14,9 +15,10 @@ from app.schemas.document import DocumentChunkView
 CHUNK = DocumentChunkView(
     document_id="doc", chunk_id="c", metadata={"chunk_set_id": "v1"}, text="甲の担当は乙。"
 )
+GRAPH = {"chunk_count": 1, "entity_count": 2, "relationship_count": 1}
 STATUS = {
     "kg_status": "READY",
-    "graph": {"chunk_count": 1, "entity_count": 2, "relationship_count": 1},
+    "graph": GRAPH,
     "failed_llm_extraction_count": 0,
     "failed_llm_summary_count": 0,
     "failed_dml_work_count": 0,
@@ -141,6 +143,44 @@ def test_incomplete_or_reordered(db: MagicMock, parts: tuple[str, ...]) -> None:
     cur.__iter__.return_value = [(key, part, *rest) for part in parts]
     with pytest.raises(CandidateError, match="coverage"):
         build(db)
+
+
+def test_notation_is_unified_only_in_the_copy_for_oracle(db: MagicMock) -> None:
+    """Oracle に渡す写しだけ、全角・半角などをそろえる。hash は原文のまま（D-7423）。"""
+    raw = CHUNK.model_copy(update={"text": "ＡＢＣ－１の担当は、ｶﾞｲﾄﾞ課。"})
+    cur = db.cursor.return_value.__enter__.return_value
+    key, _, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value = [(key, part, *rest) for part in ("ABC-1の担当は、", "ガイド課。")]
+    cur.fetchone.side_effect = [
+        ("OWNER",),
+        (json.dumps(STATUS | {"graph": GRAPH | {"chunk_count": 2}}),),
+        (2, 0),
+        (1, 0),
+    ]
+    assert build(db, chunks=[raw]).fragments == 2
+    row = cur.executemany.call_args.args[1][0]
+    assert row[1] == "ABC-1の担当は、ガイド課。"
+    assert row[6] == sha256(raw.text.encode()).hexdigest()
+
+
+def test_fragments_of_a_graph_built_before_unifying_are_still_accepted(db: MagicMock) -> None:
+    raw = CHUNK.model_copy(update={"text": "ＡＢＣの担当は乙。"})
+    cur = db.cursor.return_value.__enter__.return_value
+    key, _, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value = [(key, raw.text, *rest)]
+    assert build(db, chunks=[raw]).fragments == 1
+
+
+@pytest.mark.parametrize("parts", [("ABCの", "ＡＢＣの担当は乙。"), ("ABCの",)])
+def test_mixed_or_missing_notation_is_rejected(db: MagicMock, parts: tuple[str, ...]) -> None:
+    raw = CHUNK.model_copy(update={"text": "ＡＢＣの担当は乙。"})
+    cur = db.cursor.return_value.__enter__.return_value
+    key, _, *rest = cur.__iter__.return_value[0]
+    cur.__iter__.return_value = [(key, part, *rest) for part in parts]
+    graph = GRAPH | {"chunk_count": len(parts)}
+    cur.fetchone.side_effect = [("OWNER",), (json.dumps(STATUS | {"graph": graph}),)]
+    with pytest.raises(CandidateError, match="coverage"):
+        build(db, chunks=[raw])
 
 
 def test_preexisting_table_is_never_removed(db: MagicMock) -> None:

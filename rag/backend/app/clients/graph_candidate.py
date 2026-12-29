@@ -12,7 +12,12 @@ from app.clients.graph_candidate_cleanup import (
     reserve_candidate,
 )
 from app.rag.graph_build_config import GraphBuildConfig
-from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope, verify_graph_fragment
+from app.rag.graph_source_evidence import (
+    GraphSourceRow,
+    GraphSourceScope,
+    graph_text,
+    verify_graph_fragment,
+)
 from app.schemas.document import DocumentChunkView
 
 
@@ -65,6 +70,20 @@ def _counts(status: dict[str, Any], name: str, *, partial: bool = False) -> tupl
     return graph["chunk_count"], graph["entity_count"], graph["relationship_count"]
 
 
+def _covers(text: str, fragments: Sequence[str]) -> bool:
+    """断片を順に並べると本文の全部になるか。句の欠落や重複も拒否する。
+
+    Oracle は区切りの位置の改行を断片に含めない。空白だけの差は許す（#7018）。
+    """
+    offset = 0
+    for fragment in fragments:
+        start = text.find(fragment, offset)
+        if start < 0 or text[offset:start].strip():
+            return False
+        offset = start + len(fragment)
+    return not text[offset:].strip()
+
+
 def _verify(
     cursor: Any,
     name: str,
@@ -86,7 +105,7 @@ def _verify(
     cursor.execute(f"""SELECT json_serialize(json(doc_key) returning clob),chunk_text,status,
         source_id,vector_dimension_count(chunk_embedding)
         FROM "AI$GRAPH$CH_{name}" ORDER BY chunk_pk""")
-    offsets = dict.fromkeys(rows, 0)
+    pieces: dict[int, list[str]] = {row_id: [] for row_id in rows}
     failed: set[int] = set()
     count = 0
     for key, text, state, source_id, dimensions in cursor:
@@ -103,13 +122,7 @@ def _verify(
             failed.add(row_id)
         row = rows[row_id]
         fragment = _read(text)
-        # 重なりなし・正規化なしの契約を確認する。句の欠落や重複も拒否する。
-        # Oracle は区切りの位置の改行を断片に含めない。空白だけの差は許す（#7018）。
-        original, offset = chunks[row_id].text, offsets[row_id]
-        start = original.find(fragment, offset)
-        if start < 0 or original[offset:start].strip():
-            raise CandidateError("coverage", name)
-        offsets[row_id] = start + len(fragment)
+        pieces[row_id].append(fragment)
         if (
             verify_graph_fragment(
                 scope=scope,
@@ -123,8 +136,10 @@ def _verify(
         ):
             raise CandidateError("evidence", name)
         count += 1
-    if count != fragments or any(
-        chunks[row_id].text[offset:].strip() for row_id, offset in offsets.items()
+    # 表記をそろえる前に構築した行は、差分を反映した後も原文のままの断片を持つ（D-7423）。
+    if count != fragments or not all(
+        _covers(graph_text(chunks[row_id].text), found) or _covers(chunks[row_id].text, found)
+        for row_id, found in pieces.items()
     ):
         raise CandidateError("coverage", name)
     for table, link, column, expected in (
@@ -238,7 +253,7 @@ def build_candidate(
                 [
                     (
                         r.row_id,
-                        c.text,
+                        graph_text(c.text),
                         r.document_id,
                         r.chunk_set_id,
                         r.chunk_id,
