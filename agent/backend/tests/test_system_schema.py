@@ -328,6 +328,23 @@ def _manager(database: _FakeDatabase) -> SystemSchemaManager:
     return SystemSchemaManager(factory)
 
 
+def test_pending_saved_data_rewrites_names_only_migrations_that_rewrite_saved_data() -> None:
+    """読み込みの前に止めるのは、保存データを書き換える更新が未適用のときだけ（#7409）。"""
+    database = _FakeDatabase()
+    manager = _manager(database)
+    # 未初期化の DB は、今までどおり空の状態で起動する。
+    assert manager.pending_saved_data_rewrites() == []
+
+    manager.initialize()
+    assert manager.pending_saved_data_rewrites() == []
+
+    del database.migrations["20261127_020_answer_file_review"]
+    assert manager.pending_saved_data_rewrites() == []
+
+    del database.migrations["20261214_022_clarification_max_rounds"]
+    assert manager.pending_saved_data_rewrites() == ["20261214_022_clarification_max_rounds"]
+
+
 def _legacy_database() -> _FakeDatabase:
     """#751 より前に `agent_security_migrate` で作った DB（台帳と制御テーブルが無い）。"""
     database = _FakeDatabase()

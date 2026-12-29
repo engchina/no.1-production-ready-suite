@@ -7495,10 +7495,27 @@ class AgentRuntimeStorageUnavailableError(RuntimeError):
 
 
 class AgentRuntimeMigrationRequiredError(AgentRuntimeStorageUnavailableError):
-    """保存先が Run ごとの行に移す前の形（システムテーブルの更新が要る。#1939）。
+    """保存データを書き換えるシステムテーブルの更新が未適用（#1939・#7409）。
 
     業務の API は 503 で、この文を返す。システムテーブルの更新を適用すると、再起動せずに読み込む。
     """
+
+
+def _require_saved_data_migrations() -> None:
+    """保存データを書き換える更新が未適用なら、読み込まずに止める（#7409）。
+
+    古い形のまま読むと、今の検証に合わない Run・業務 Agent を退避して保存先の行を空にする。更新は
+    空の行を直さないので、後から適用しても戻らない。
+    """
+    from app.system_schema import system_schema_manager
+
+    pending = system_schema_manager.pending_saved_data_rewrites()
+    if pending:
+        raise AgentRuntimeMigrationRequiredError(
+            "Agent の保存データの更新が済んでいません。運用設定 > システムテーブルで"
+            "「作成・更新」を実行してください。適用すると、再起動せずに読み込みます"
+            f"（未適用: {', '.join(pending)}）。"
+        )
 
 
 def build_runtime_repository() -> AgentRuntimeRepositoryContract:
@@ -7513,6 +7530,7 @@ def build_runtime_repository() -> AgentRuntimeRepositoryContract:
     if backend in storage_backend.ORACLE_BACKENDS:
         # 共通の PLATFORM_ORACLE_* で接続する（#764。旧 AGENT_RUNTIME_ORACLE_* は読まない）。
         try:
+            _require_saved_data_migrations()
             if backend == "oracle_normalized":
                 return AgentRuntimeOracleNormalizedRepository(
                     projection_retention_days=settings.agent_runtime_projection_retention_days,
