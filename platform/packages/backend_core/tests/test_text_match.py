@@ -37,8 +37,8 @@ def test_sql_uses_the_given_expression_only() -> None:
 
     assert 'PASSING d.file_name AS "x"' in sql
     assert sql.isascii()
-    assert "PASSING d.file_name AS" in match_contains_sql("d.file_name", "term")
-    assert ':term AS "q"' in match_contains_sql("d.file_name", "term")
+    # `XMLEXISTS` は `OR` でつなぐと、含まない行まで返す。
+    assert match_contains_sql("d.file_name", "term") == f"INSTR({sql}, :term) > 0"
 
 
 @pytest.mark.parametrize(

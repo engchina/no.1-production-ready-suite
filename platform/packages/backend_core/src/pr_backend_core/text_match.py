@@ -98,11 +98,9 @@ def match_contains_sql(expression: str, bind: str) -> str:
     """`expression` が bind の値（`match_key` を通した語）を含むかの条件。
 
     制限は `match_key_sql` と同じ。`LIKE` ではないので、`%` `_` の escape は要らない。
+    `XMLEXISTS` は使わない。`OR` でつなぐと、含まない行まで返す（Oracle 23.26 で確認。#7419）。
     """
-    return (
-        f"XMLEXISTS('$x[contains({_key_xquery('.')},$q)]' "
-        f'PASSING {expression} AS "x", :{bind} AS "q")'
-    )
+    return f"INSTR({match_key_sql(expression)}, :{bind}) > 0"
 
 
 __all__ = [
