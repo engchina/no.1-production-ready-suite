@@ -100,11 +100,11 @@ def character_length_columns(cur: Any, name: str) -> dict[str, int]:
     return {str(column): int(length) for column, length in cur.fetchall()}
 
 
-def primary_key_seed(meta: dict[str, Any], rows: int) -> tuple[list[str], str]:
+def primary_key_seed(name: str, meta: dict[str, Any], rows: int) -> tuple[list[str], str]:
     """主キーの列と、番号の続きを決める行を先頭にする WHERE / ORDER BY。
 
-    桁の上限に近い番号（99 など）の続きは列に入らず、モデルを呼び直し続ける。数値 1 列の主キーでは、
-    生成する件数だけ空きのある行から選ぶ。
+    桁の上限に近い番号（99 など）の続きは列に入らず、モデルを呼び直し続ける。桁の決まった数値
+    1 列の主キーでは、続きに生成する件数だけ空きのある番号のうち、最大のものから始める。
     """
     key: list[str] = next((c["columns"] for c in meta["constraints"] if c["kind"] == "P"), [])
     if not key:
@@ -113,7 +113,12 @@ def primary_key_seed(meta: dict[str, Any], rows: int) -> tuple[list[str], str]:
     column = next(c for c in meta["columns"] if c[0] == key[0])
     if len(key) == 1 and column[1] == "NUMBER" and column[3] is not None:
         limit = 10 ** (int(column[3]) - int(column[4] or 0)) - 1 - rows
-        where = f" WHERE {quote(key[0])}<={limit}"
+        pk, table = quote(key[0]), qualified(name)
+        where = (
+            f" WHERE {pk}<=NVL((SELECT MAX(a.{pk}) FROM {table} a WHERE a.{pk}<={limit} "  # nosec B608
+            f"AND NOT EXISTS (SELECT 1 FROM {table} b WHERE b.{pk}>a.{pk} "
+            f"AND b.{pk}<=a.{pk}+{rows})),{limit})"
+        )
     return key, where + " ORDER BY " + ",".join(f"{quote(c)} DESC" for c in key)
 
 
@@ -207,7 +212,7 @@ class SyntheticPreview:
                     )
                 # Select AI は一時表の最大の主キーの続きから番号を付ける。空の一時表では 1 から
                 # 始まり、適用で既存の行と重なるので、参考行が 0 件の指定でも 1 行入れる（#7405）。
-                key, seed_order = primary_key_seed(stage["metadata"], requested.get(name, 0))
+                key, seed_order = primary_key_seed(name, stage["metadata"], requested.get(name, 0))
                 samples = int(run.request.get("sample_rows", 0)) or min(len(key), 1)
                 if samples:
                     names = [c[0] for c in stage["metadata"]["columns"]]

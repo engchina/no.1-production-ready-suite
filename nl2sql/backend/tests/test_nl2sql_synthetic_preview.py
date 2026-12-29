@@ -1,5 +1,6 @@
 """確認・再送・認可・破棄の境界。Oracle transaction は live test でも検証する。"""
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,7 @@ from fastapi import HTTPException
 from test_nl2sql_synthetic_runs import actor, request
 from test_nl2sql_synthetic_runs import service as service_fixture
 
-from app.features.nl2sql.synthetic_models import SyntheticRun
+from app.features.nl2sql.synthetic_models import SyntheticRun, SyntheticTarget
 from app.features.nl2sql.synthetic_preview import (
     INTERRUPTED_MESSAGE,
     SyntheticPreview,
@@ -493,7 +494,7 @@ def test_staging_starts_from_the_largest_existing_primary_key(
         request_hash="h",
         preview=True,
         request={"sample_rows": sample_rows},
-        targets=[],
+        targets=[SyntheticTarget(table_name="APP.T", requested_rows=3)],
         staging={"APP.T": char_stage("NL2SQL_SP_X_0", *primary)},
     )
     SyntheticPreview(cast(Any, oracle)).prepare(run, lambda _: None)
@@ -504,15 +505,37 @@ def test_staging_starts_from_the_largest_existing_primary_key(
         return
     sql, params = oracle.seed
     assert params == {"n": expected}
-    assert ('ORDER BY "ID" DESC,"GRADE" DESC' in sql) == bool(keys)
+    assert ('ORDER BY "ID" DESC,"GRADE" DESC' in sql) == (len(keys) == 2)
+    assert ('a."ID"<=96' in sql and 'a."ID"+3' in sql) == (keys == ["ID"])
 
 
-def test_primary_key_seed_leaves_room_for_the_requested_rows() -> None:
-    """99 の続きは NUMBER(2) に入らないので、3 行の生成では 96 以下の行から続ける。"""
+@pytest.mark.parametrize(
+    ("existing", "samples", "seeds"),
+    [
+        ([1, 2, 3], 1, [3]),
+        ([1, 2, 3], 3, [3, 2, 1]),  # 連番の表でも、指定した件数の参考行を入れる
+        ([1, 2, 3, 99], 1, [3]),  # 100 は NUMBER(2) に入らない
+        ([*range(1, 21), *range(95, 100)], 1, [20]),  # 96 の続きは既存の行と重なる
+        ([], 1, []),
+    ],
+)
+def test_primary_key_seed_leaves_room_for_the_requested_rows(
+    existing: list[int], samples: int, seeds: list[int]
+) -> None:
     meta = char_stage("T", {"kind": "P", "columns": ["ID"]})["metadata"]
-    assert primary_key_seed(meta, 3) == (["ID"], ' WHERE "ID"<=96 ORDER BY "ID" DESC')
+    key, clause = primary_key_seed("APP.T", meta, 3)
+    assert key == ["ID"]
+    # 選ばれる行を、同じ SQL を実行して確かめる（NVL だけ SQLite の IFNULL に読み替える）。
+    with sqlite3.connect(":memory:") as db:
+        db.execute("ATTACH ':memory:' AS APP")
+        db.execute('CREATE TABLE APP."T" ("ID" INTEGER)')
+        db.executemany('INSERT INTO APP."T" VALUES (?)', [(value,) for value in existing])
+        rows = db.execute(
+            f'SELECT "ID" FROM "APP"."T"{clause.replace("NVL(", "IFNULL(")} LIMIT {samples}'
+        ).fetchall()
+    assert [row[0] for row in rows] == seeds
     meta["columns"][0][3] = None  # 桁の指定が無い NUMBER には上限が無い
-    assert primary_key_seed(meta, 3) == (["ID"], ' ORDER BY "ID" DESC')
+    assert primary_key_seed("APP.T", meta, 3) == (["ID"], ' ORDER BY "ID" DESC')
 
 
 def test_char_reference_outside_targets_is_rejected_before_generation() -> None:
