@@ -929,9 +929,9 @@ class OracleNl2SqlAdapter:
             try:
                 yield conn
             except Exception:
-                rollback = getattr(conn, "rollback", None)
-                if callable(rollback):
-                    rollback()
+                # 時間切れで切れた接続の rollback の失敗で、元のエラーを隠さない（#7403）。
+                with suppress(Exception):
+                    conn.rollback()
                 raise
         finally:
             conn.close()
@@ -3545,6 +3545,49 @@ class OracleNl2SqlAdapter:
             )
             return checks
 
+    @staticmethod
+    def _synthetic_prompt(cursor: Any, identity: OracleObjectIdentity, user_prompt: str) -> str:
+        """利用者の指示に、表が受け付ける値の範囲を足す。
+
+        Select AI は列の長さ・桁数・CHECK をモデルに伝えない。範囲外の値が 1 つでもあると全行の
+        INSERT が失敗し、モデルを呼び直し続ける（#7405）。
+        """
+        binds = {"owner": identity.owner, "name": identity.object_name}
+        cursor.execute(
+            "SELECT COLUMN_NAME, DATA_TYPE, CHAR_LENGTH, DATA_LENGTH, CHAR_USED, "
+            "DATA_PRECISION, DATA_SCALE FROM ALL_TAB_COLS WHERE OWNER=:owner "
+            "AND TABLE_NAME=:name AND HIDDEN_COLUMN='NO' ORDER BY COLUMN_ID",
+            binds,
+        )
+        limits = []
+        for name, data_type, chars, length, used, precision, scale in cursor.fetchall():
+            if used == "C":
+                limits.append(f"- {name}: {chars} 文字以内")
+            elif used == "B":
+                limits.append(f"- {name}: UTF-8 で {length} バイト以内（日本語は 1 文字 3 バイト）")
+            elif data_type == "NUMBER" and precision is not None:
+                limits.append(f"- {name}: NUMBER({precision},{scale or 0}) に収まる数値")
+        cursor.execute(
+            "SELECT SEARCH_CONDITION_VC FROM ALL_CONSTRAINTS WHERE OWNER=:owner "
+            "AND TABLE_NAME=:name AND CONSTRAINT_TYPE='C' AND STATUS='ENABLED' "
+            "ORDER BY CONSTRAINT_NAME",
+            binds,
+        )
+        limits.extend(
+            f"- 条件: {condition}"
+            for (condition,) in cursor.fetchall()
+            if condition and not re.fullmatch(r'"[^"]+" IS NOT NULL', condition)
+        )
+        if not limits:
+            return user_prompt
+        steps = [f"## Step 1: 利用者の指示を読む\n\n{user_prompt}"] if user_prompt.strip() else []
+        steps.append(
+            f"## Step {len(steps) + 1}: 表に登録できる値を作る\n\n"
+            "すべての行の値を、次の範囲に収める。コードや番号も、この長さに合わせて短く作る。\n\n"
+            + "\n".join(limits)
+        )
+        return "\n\n".join(steps)
+
     def generate_synthetic_data(
         self,
         *,
@@ -3588,10 +3631,10 @@ class OracleNl2SqlAdapter:
             },
             ensure_ascii=False,
         )
-        procedure_candidates: list[tuple[str, dict[str, Any]]] = []
-        if object_identities and table_identity is None:
-            procedure_candidates.append(
-                (
+
+        def procedure(cursor: Any) -> tuple[str, dict[str, Any]]:
+            if object_identities and table_identity is None:
+                return (
                     """
                     BEGIN
                         DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA(
@@ -3608,20 +3651,20 @@ class OracleNl2SqlAdapter:
                                 {
                                     **select_ai_object_list_entry(identity),
                                     "record_count": int(row_count),
-                                    **({"user_prompt": user_prompt} if user_prompt.strip() else {}),
+                                    **({"user_prompt": prompt} if prompt.strip() else {}),
                                 }
                                 for identity in object_identities
+                                for prompt in [
+                                    self._synthetic_prompt(cursor, identity, user_prompt)
+                                ]
                             ],
                             ensure_ascii=False,
                         ),
                         "params": params_json,
                     },
                 )
-            )
-        else:
-            procedure_candidates.append(
-                (
-                    """
+            return (
+                """
                     BEGIN
                         DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA(
                             profile_name => :profile_name,
@@ -3633,46 +3676,52 @@ class OracleNl2SqlAdapter:
                         );
                     END;
                     """,
-                    {
-                        "profile_name": normalized_profile_name,
-                        # DBMS_CLOUD_AI は SQL 識別子として解釈する。引用しない `Mixed_Case` は
-                        # 大文字の同名表 `MIXED_CASE` に生成する（#564 で実 Oracle を確認）。
-                        "object_name": format_object_part(target_identity.object_name),
-                        "owner_name": format_object_part(target_identity.owner),
-                        "row_count": int(row_count),
-                        "user_prompt": user_prompt or None,
-                        "params": params_json,
-                    },
-                )
+                {
+                    "profile_name": normalized_profile_name,
+                    # DBMS_CLOUD_AI は SQL 識別子として解釈する。引用しない `Mixed_Case` は
+                    # 大文字の同名表 `MIXED_CASE` に生成する（#564 で実 Oracle を確認）。
+                    "object_name": format_object_part(target_identity.object_name),
+                    "owner_name": format_object_part(target_identity.owner),
+                    "row_count": int(row_count),
+                    "user_prompt": self._synthetic_prompt(cursor, target_identity, user_prompt)
+                    or None,
+                    "params": params_json,
+                },
             )
-        errors: list[str] = []
-        with self.connection() as conn, conn.cursor() as cursor:
+
+        # LLM を何度も呼ぶ 1 回の同期の呼び出しなので、通常の SQL の上限では足りない（#7403）。
+        with (
+            self.connection(
+                call_timeout_seconds=self.settings.nl2sql_synthetic_call_timeout_seconds
+            ) as conn,
+            conn.cursor() as cursor,
+        ):
+            # 辞書の照会は session の記録より先にする。後で失敗すると、生成を呼んでいないのに
+            # 「結果が不明」の run が残り、終わらない（#7403）。
+            sql, params = procedure(cursor)
             if on_connection is not None:
                 on_connection(conn)
-            for sql, params in procedure_candidates:
-                try:
-                    cursor.execute(sql, params)
-                    conn.commit()
-                    return {
-                        "runtime": "oracle",
-                        "package": "DBMS_CLOUD_AI",
-                        "mode": "procedure",
-                        "table_name": target_identity.qualified_name,
-                        "object_list": safe_objects,
-                        "row_count": int(row_count),
-                    }
-                except Exception as exc:
-                    message = str(exc)
-                    if self._looks_like_signature_error(message):
-                        errors.append(message)
-                        continue
-                    raise OracleAdapterError(
-                        f"DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA に失敗しました: {message}"
-                    ) from exc
-        raise OracleAdapterError(
-            "DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA の対応 signature が見つかりません: "
-            + "; ".join(errors)
-        )
+            try:
+                cursor.execute(sql, params)
+                conn.commit()
+            except Exception as exc:
+                message = str(exc)
+                reason = (
+                    "の対応 signature が見つかりません"
+                    if self._looks_like_signature_error(message)
+                    else "に失敗しました"
+                )
+                raise OracleAdapterError(
+                    f"DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA {reason}: {message}"
+                ) from exc
+        return {
+            "runtime": "oracle",
+            "package": "DBMS_CLOUD_AI",
+            "mode": "procedure",
+            "table_name": target_identity.qualified_name,
+            "object_list": safe_objects,
+            "row_count": int(row_count),
+        }
 
     def _feedback_vector_create_table_sql(self, quoted_table: str) -> str:
         return (

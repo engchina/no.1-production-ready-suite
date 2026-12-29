@@ -184,6 +184,89 @@ def test_preview_oracle_staging_and_atomic_apply() -> None:
                 cur.execute(f"DROP TABLE {qualified(name)} CASCADE CONSTRAINTS PURGE")
 
 
+@pytest.mark.skipif(os.getenv("NL2SQL_SYNTHETIC_LIVE_TEST") != "1", reason="isolated Oracle opt-in")
+def test_preview_oracle_char_length_columns_apply_to_original_type() -> None:
+    """CHAR(n CHAR) は一時表で VARCHAR2 にし、適用すると元の CHAR に戻る（#7405）。"""
+    from dotenv import dotenv_values
+
+    env = dotenv_values(Path(__file__).parents[3] / "platform" / ".env")
+    connection_settings: dict[str, Any] = {
+        k.removeprefix("PLATFORM_").lower(): v
+        for k, v in env.items()
+        if k.startswith("PLATFORM_ORACLE_")
+        and k.removeprefix("PLATFORM_").lower() in Settings.model_fields
+        and v is not None
+    }
+    settings = Settings(_env_file=None, **connection_settings)
+    adapter = OracleNl2SqlAdapter(settings)
+    preview = SyntheticPreview(adapter)
+    prefix = f"{settings.oracle_user.upper()}.NL2SQL_PT_{uuid4().hex[:12].upper()}"
+    parent, child = f"{prefix}_P", f"{prefix}_C"
+    made: list[str] = []
+
+    def run_for(*names: str) -> SyntheticRun:
+        return SyntheticRun(
+            run_id=str(uuid4()),
+            actor_id="test",
+            context_id="test",
+            idempotency_key="test",
+            request_hash="test",
+            preview=True,
+            request={"sample_rows": 0},
+            targets=[SyntheticTarget(table_name=n, requested_rows=1, loaded_rows=1) for n in names],
+        )
+
+    run = run_for(child, parent)
+    try:
+        with adapter.connection() as conn, conn.cursor() as cur:
+            cur.execute(f"CREATE TABLE {qualified(parent)} (CD CHAR(3 CHAR) PRIMARY KEY)")
+            made.append(parent)
+            cur.execute(
+                f"CREATE TABLE {qualified(child)} (ID NUMBER PRIMARY KEY, CD CHAR(3 CHAR) NOT NULL "
+                f"REFERENCES {qualified(parent)}(CD))"
+            )
+            made.append(child)
+            # 空白だけの値も、参考行として一時表の NOT NULL の列に入る。
+            cur.execute(f"INSERT INTO {qualified(parent)} VALUES (' ')")
+            cur.execute(
+                f"INSERT INTO {qualified(child)} SELECT LEVEL, ' ' FROM DUAL CONNECT BY LEVEL<=7"
+            )
+            conn.commit()
+            ids = {}
+            for name in [parent, child]:
+                cur.execute(
+                    "SELECT OBJECT_ID FROM USER_OBJECTS WHERE OBJECT_NAME=:name "
+                    "AND OBJECT_TYPE='TABLE'",
+                    {"name": name.split(".")[1]},
+                )
+                ids[name] = int(cur.fetchone()[0])
+            run.request["_object_ids"] = ids
+        with pytest.raises(HTTPException, match="も生成の対象に含めてください"):
+            preview.plan(run_for(child))
+        run.staging = preview.plan(run)
+        preview.prepare(run, lambda _: None)
+        with adapter.connection() as conn, conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {qualified(run.staging[parent]['name'])} VALUES ('東')")
+            cur.execute(f"INSERT INTO {qualified(run.staging[child]['name'])} VALUES (8, '東')")
+            conn.commit()
+            # 参考行が 0 件の指定でも、番号の続きを決める最大の主キーの行だけが入っている。
+            cur.execute(f"SELECT ID FROM {qualified(run.staging[child]['name'])} ORDER BY ID")
+            assert [row[0] for row in cur.fetchall()] == [7, 8]
+        preview.seal(run)
+        assert preview.results(run, child, 100)["results"]["rows"] == [{"ID": 8, "CD": "東"}]
+        with adapter.connection() as conn, conn.cursor() as cur:
+            preview.apply(conn, run)
+            conn.commit()
+            cur.execute(f"SELECT CD FROM {qualified(child)} WHERE ID=8")
+            assert cur.fetchone()[0] == "東  "  # 元の CHAR(3 CHAR) の長さまで Oracle が埋める
+    finally:
+        if run.staging:
+            preview.cleanup(run)
+        with adapter.connection() as conn, conn.cursor() as cur:
+            for name in reversed(made):
+                cur.execute(f"DROP TABLE {qualified(name)} CASCADE CONSTRAINTS PURGE")
+
+
 @pytest.mark.skipif(
     os.getenv("NL2SQL_SYNTHETIC_LLM_LIVE_TEST") != "1", reason="isolated Select AI opt-in"
 )
@@ -224,7 +307,11 @@ def test_select_ai_generates_into_staging_only() -> None:
             row = cur.fetchone()
             assert row, "Configured OCI Select AI profile is required"
             profile = str(row[0])
-            cur.execute(f"CREATE TABLE {qualified(name)} (ID NUMBER, NOTE VARCHAR2(100))")
+            # CHAR(n CHAR) の列があると、Select AI は 1 行も INSERT できなかった（#7405）。
+            cur.execute(
+                f"CREATE TABLE {qualified(name)} (ID NUMBER, NOTE VARCHAR2(100), "
+                "GRADE CHAR(1 CHAR) NOT NULL CHECK (GRADE IN ('A','B','C')))"
+            )
             made = True
         run.staging = preview.plan(run)
         preview.prepare(run, lambda _: None)

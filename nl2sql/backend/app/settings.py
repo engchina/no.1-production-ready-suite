@@ -184,6 +184,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_job_max_concurrency: int = Field(default=4, ge=1, le=64)
     # inprocess: local/CI 用 bounded worker、external: API は永続 queue への投入だけを行う。
     nl2sql_synthetic_worker_mode: Literal["inprocess", "external"] = "inprocess"
+    # 合成データの生成（LLM を何度も呼ぶ 1 回の同期の呼び出し）の時間の上限（#7403）。
+    nl2sql_synthetic_call_timeout_seconds: float = Field(default=1800.0, gt=0)
     nl2sql_job_worker_mode: Literal["inprocess", "external"] = "inprocess"
     nl2sql_job_worker_poll_seconds: float = 1.0
     nl2sql_job_lease_seconds: float = 900.0

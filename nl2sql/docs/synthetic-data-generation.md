@@ -1,10 +1,10 @@
 ---
 title: "合成データの生成・確認・適用"
-version: 1.1.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-09-10
-updated: 2026-12-06
+updated: 2026-12-29
 ---
 
 # 合成データの生成・確認・適用
@@ -120,19 +120,41 @@ Oracle 終端状態と全対象の chunk 件数を確認して初めて完了と
 
 worker 再起動時は既に claim した生成を再実行せず、Oracle 記録との照合だけを再開する。
 書込み開始後の応答切断は `unknown` とし、同じ run は再実行しない。照合が復旧すれば最終状態へ移行する。
+
+**時間切れ・切断・worker の消失で途中で切れた生成**（#7403）: Oracle の operation は `RUNNING` のまま残ることがあるので、operation の状態だけで生成中とは扱わない。
+
+- 呼び出しが戻っていて元の session が残っている間は `unknown`（`running` に戻さない）。
+- 元の session と、状態表に記録された chunk ごとの session が、どのインスタンスにも無ければ（`GV$SESSION`）、一時表の実際の行数で確定する（Oracle が終了を記録したのに件数が欠けているときも同じ）。0 行は `failed`、1 行以上は `partial`（要求の件数に達していても、Oracle の完了の記録が無いので適用はできない）。理由は `message` に残す。
+- session は operation より先に読む（間に完了した生成を、途中で切れたと誤らないため）。
+- 一時表を持たない旧記録（`preview=false`）と、対応する operation が無い・一意でない記録は確定しない。
+
+生成の呼び出しは、モデルを何度も呼ぶ 1 回の同期の処理なので、時間の上限を通常の SQL と分ける（`NL2SQL_SYNTHETIC_CALL_TIMEOUT_SECONDS`、既定 1800 秒）。生成した行の INSERT が失敗すると、Oracle はパッケージの中でモデルを呼び直してから失敗を返す（アプリは再送していない。回数を変える引数は無い）。上限が短いと、その失敗の理由が時間切れに隠れる。
+
+**生成した行の INSERT を失敗させないための準備**（#7405）: 1 つの値でも列に入らないと、Oracle は全行の INSERT を取り消してモデルを呼び直す。生成の前に、次の準備をする。
+
+- **表が受け付ける範囲を `user_prompt` に足す**（表ごと）。辞書から、文字列の長さ・数値の桁数・CHECK の条件を読む。Select AI はこれらをモデルに伝えないので、足さないと `VARCHAR2(10 CHAR)` の列に 14 文字の値などを作る（ORA-12899）。モデルへの指示なので、範囲に収まることの保証ではない。
+- **`CHAR(n CHAR)` の列は、一時表だけ `VARCHAR2(n CHAR)` にする**。Select AI の INSERT は、多バイトの文字集合でこの型の列に 1 行も入らない（`CHAR(n BYTE)`・`NCHAR`・`VARCHAR2` は入る）。適用では元の `CHAR` の列へ INSERT するので、空白は Oracle が埋める。
+
+**主キーを既存の行の続きから付ける**: Select AI は、一時表にある最大の主キーの続きから番号を付ける。空の一時表では 1 から始まり、適用で既存の行と重なる。そこで、主キーのある表では `sample_rows` が 0 でも、主キーが最大の既存の行を 1 行、参考行として入れる。
+
+- `sample_rows` が 1 以上のときも、主キーの大きい順に選ぶ。
+- 桁の決まった数値 1 列の主キーでは、続きに生成する件数だけ空きのある番号のうち、最大のものから始める（99 のような番号の続きは `NUMBER(2)` に入らず、INSERT が失敗し続けるため）。
+- 入れた行は、ほかの参考行と同じく、確認・適用の対象にしない。破棄・cleanup で一時表と一緒に消える。
+- 生成の後に業務の表へ行が増えたとき、件数ぶん続いた番号の空きが無いとき、主キー以外の一意の列が重なったときは、今までどおり適用を拒否する。
+
 Oracle が結果を一意に返せない場合は自動再実行しない。新しい明示的な生成要求は別 run として受理できる。
 管理者が実行記録を調査する必要がある。現時点では中止・部分実行の自動再試行 UI は提供しない。
 
-監視には接続ユーザーによる `DBA_LOAD_OPERATIONS`、現在セッションの `V$SESSION`、生成状態表の参照が必要。
+監視には接続ユーザーによる `DBA_LOAD_OPERATIONS`、`V$SESSION`、`GV$SESSION`、生成状態表の参照が必要。
 監視できない構成では生成前に失敗させる。Oracle runtime / Oracle persistence が必須。
 
 ## 確認用データ（一時表）・認可・トランザクション
 
-一時表は接続 schema の `NL2SQL_SP_<run UUID>_<対象番号>`。一般の業務 object 一覧には表示しない。作成予定の名前を DDL より先に run に保存し、作成した object ID、列定義、制約、参考行の ROWID、生成行の checksum と件数を保持する。表・列コメント、主キー・一意・CHECK・外部キーを複製する。複数対象間の外部キーは一時表へ写像し、対象外の参照先は元の表を参照する。参考行は最大 `sample_rows` 件であり、既存参考行だけに未検証の親参照を許す `ENABLE NOVALIDATE` を使用する。
+一時表は接続 schema の `NL2SQL_SP_<run UUID>_<対象番号>`。一般の業務 object 一覧には表示しない。作成予定の名前を DDL より先に run に保存し、作成した object ID、列定義、制約、参考行の ROWID、生成行の checksum と件数を保持する。表・列コメント、主キー・一意・CHECK・外部キーを複製する。複数対象間の外部キーは一時表へ写像し、対象外の参照先は元の表を参照する。参考行は最大 `sample_rows` 件（主キーのある表では 0 の指定でも 1 件）であり、既存参考行だけに未検証の親参照を許す `ENABLE NOVALIDATE` を使用する。
 
 取得・適用・破棄では user / DB context / Profile 権限を確認する。適用は run 行を `FOR UPDATE` でロックし、対象表と一時表をロックした後に object ID、列・制約定義、全生成行の checksum と件数を再検証する。親から子の順に明示列付き INSERT を行い、全表の INSERT と適用済み receipt を同一 transaction で commit する。制約違反などの失敗は全表 rollback。応答消失後の再送は適用済み receipt を返し、二重挿入しない。
 
-一時表を Oracle が更新している間は適用・破棄できない。worker が失われた場合も、Oracle operation の終了と元 session の消滅を確認するまで結果を確定しない。自動で生成や適用を再送しない。
+一時表を Oracle が更新している間は適用・破棄できない。worker が失われた場合も、元 session と chunk の session の消滅を確認するまで結果を確定しない。自動で生成や適用を再送しない。
 
 ## 保持とクリーンアップ
 
@@ -148,6 +170,7 @@ DDL 完了直後かつ object ID 保存前に worker が消失した場合、ま
 - 仮想列・IDENTITY 列、有効なトリガー、対象間の循環・自己参照 FK は生成前に理由付きで拒否する。確認値と適用値の同一性、挿入順序を保証するため。
 - 従来から非対応の LOB / RAW / VECTOR 等は引き続き拒否する。
 - 全対象の生成件数が確認できた `completed` のみ適用可能。一部生成は閲覧と破棄を提供する。
+- `CHAR(n CHAR)` の列が外部キーで対象外の表を参照するときは、生成前に理由付きで拒否する（一時表の `VARCHAR2` は `CHAR` を参照できない。ORA-02267）。参照先も対象に含めれば生成できる。ただし、参照先の列が `CHAR(n BYTE)` のように長さの単位が違うときは、対象に含めても拒否する。
 - 既存の主キーとの競合や、生成後の対象表変更は適用時に拒否する。既存行の上書きやキーの自動置換はしない。
 - 接続 schema に一時表を作成できる権限・容量と、外部 FK の参照権限が必要。未充足の場合は対象表へ書き込まず生成失敗として表示する。
 
@@ -165,7 +188,7 @@ backend は受理・開始・結果変化時に `synthetic_run_state run_id=... 
 
 過去の `unknown` も、この特定の引数拒否・呼出しからの戻り・対応 operation の不在・
 元 session の終了を確認でき、過去に operation / 書込み件数を観測していない場合に限り
-`failed` / 0 件 (`failure_phase=validation`) に確定する。旧版の表 lock が残る場合は通常の終端処理で片付ける。汎用 ORA-20000・timeout・監視失敗はこの処理の対象外。
+`failed` / 0 件 (`failure_phase=validation`) に確定する。旧版の表 lock が残る場合は通常の終端処理で片付ける。汎用 ORA-20000・timeout・監視失敗はこの処理の対象外（operation がある timeout は「Oracle と worker」の規則で確定する）。
 新規生成はユーザーの再実行操作を必要とし、worker は失敗記録を自動再送しない。
 
 ## 複数の生成を継続する
@@ -207,4 +230,5 @@ Playwright は desktop / mobile-375 で再読込、状態、通知、空結果�
   受付キー競合の rollback、旧 lock の互換 cleanup、後始末の対象の読み出し（`list_cleanup_candidates`）を検証する（CI の Oracle integration の Free で実行する）。ADB だけにある `DBA_LOAD_OPERATIONS` を読む `capture_session` は `NL2SQL_SYNTHETIC_ADB_LIVE_TEST=1` のときだけ確かめる。
   このテストは業務表・生成プロシージャを変更/実行しない。
 - `NL2SQL_SYNTHETIC_LIVE_TEST=1 .venv/bin/pytest tests/test_nl2sql_synthetic_preview_oracle_live.py -k atomic_apply` はランダムな隔離テスト表だけを作成し、実 Oracle の主外キー、参考行除外、全体 rollback、原子的 receipt、再送、改変拒否、cleanup を検証する（CI の Oracle integration の Free で実行する）。
+- 同じファイルの `-k char_length` は、`CHAR(n CHAR)` の列の一時表の型・外部キー・適用後の値と、対象外の表を参照するときの拒否を検証する（同じく Free で実行する）。
 - `NL2SQL_SYNTHETIC_LLM_LIVE_TEST=1 .venv/bin/pytest tests/test_nl2sql_synthetic_preview_oracle_live.py -k select_ai` は既存 OCI Select AI Profile を使い、一時表への実 API 生成を1行だけ検証する。テスト後に一時表を削除する。CI の Oracle integration では skip する（Select AI は Free に無い）。

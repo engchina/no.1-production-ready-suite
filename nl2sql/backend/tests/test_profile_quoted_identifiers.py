@@ -329,7 +329,7 @@ def test_synthetic_data_passes_quoted_table_names_as_sql_identifier_tokens(
     cursor = conn.cursor.return_value.__enter__.return_value
 
     @contextmanager
-    def connection() -> Iterator[Any]:
+    def connection(**_kw: Any) -> Iterator[Any]:
         yield conn
 
     monkeypatch.setattr(adapter, "connection", connection)

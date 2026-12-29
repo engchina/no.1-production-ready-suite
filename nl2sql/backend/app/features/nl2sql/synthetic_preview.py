@@ -11,6 +11,9 @@ from fastapi import HTTPException
 from .object_identity import OracleObjectIdentity, parse_object_identity
 from .oracle_adapter import OracleNl2SqlAdapter, _coerce_result_value
 from .synthetic_models import SyntheticRun
+from .synthetic_oracle import session_ended
+
+INTERRUPTED_MESSAGE = "Oracle の処理が途中で切れたため、生成を完了できませんでした。"
 
 
 def quote(value: str) -> str:
@@ -81,6 +84,68 @@ def metadata(cur: Any, name: str) -> dict[str, Any]:
     return {"columns": columns, "constraints": constraints}
 
 
+def character_length_columns(cur: Any, name: str) -> dict[str, int]:
+    """長さを文字数で指定した CHAR 列（`CHAR(n CHAR)`）と、その文字数。
+
+    Select AI の INSERT は、多バイトの文字集合ではこの列に 1 行も入らず、モデルを呼び直し続ける
+    （`CHAR(n BYTE)`・`NCHAR`・`VARCHAR2` は入る。開発の ADB で確認。#7405）。
+    """
+    identity = parse_object_identity(name)
+    cur.execute(
+        "SELECT COLUMN_NAME, CHAR_LENGTH FROM ALL_TAB_COLS WHERE OWNER=:owner "
+        "AND TABLE_NAME=:name AND HIDDEN_COLUMN='NO' AND DATA_TYPE='CHAR' "
+        "AND CHAR_USED='C' AND DATA_LENGTH>CHAR_LENGTH ORDER BY COLUMN_ID",
+        {"owner": identity.owner, "name": identity.object_name},
+    )
+    return {str(column): int(length) for column, length in cur.fetchall()}
+
+
+def primary_key_seed(name: str, meta: dict[str, Any], rows: int) -> tuple[list[str], str]:
+    """主キーの列と、番号の続きを決める行を先頭にする WHERE / ORDER BY。
+
+    桁の上限に近い番号（99 など）の続きは列に入らず、モデルを呼び直し続ける。桁の決まった数値
+    1 列の主キーでは、続きに生成する件数だけ空きのある番号のうち、最大のものから始める。
+    """
+    key: list[str] = next((c["columns"] for c in meta["constraints"] if c["kind"] == "P"), [])
+    if not key:
+        return [], ""
+    where = ""
+    column = next(c for c in meta["columns"] if c[0] == key[0])
+    if len(key) == 1 and column[1] == "NUMBER" and column[3] is not None:
+        limit = 10 ** (int(column[3]) - int(column[4] or 0)) - 1 - rows
+        pk, table = quote(key[0]), qualified(name)
+        where = (
+            f" WHERE {pk}<=NVL((SELECT MAX(a.{pk}) FROM {table} a WHERE a.{pk}<={limit} "  # nosec B608
+            f"AND NOT EXISTS (SELECT 1 FROM {table} b WHERE b.{pk}>a.{pk} "
+            f"AND b.{pk}<=a.{pk}+{rows})),{limit})"
+        )
+    return key, where + " ORDER BY " + ",".join(f"{quote(c)} DESC" for c in key)
+
+
+def reject_mismatched_char_references(staging: dict[str, dict[str, Any]]) -> None:
+    """外部キーの片方だけ一時表で型が変わると、外部キーを作れない（ORA-02267）。生成の前に断る。"""
+    for name, stage in staging.items():
+        for c in stage["metadata"]["constraints"]:
+            if c["kind"] != "R":
+                continue
+            parent = staging.get(c["reference"])
+            parent_chars = parent["char_columns"] if parent else {}
+            columns = [
+                column
+                for column, ref in zip(c["columns"], c["ref_columns"], strict=True)
+                if (column in stage["char_columns"]) != (ref in parent_chars)
+            ]
+            if not columns:
+                continue
+            target = f"{name}: CHAR 列（{', '.join(columns)}）が参照する {c['reference']}"
+            raise HTTPException(
+                409,
+                f"{target} と、長さの単位（CHAR / BYTE）が異なるため生成できません。"
+                if parent
+                else f"{target} も生成の対象に含めてください。",
+            )
+
+
 def ordered_tables(staging: dict[str, dict[str, Any]]) -> list[str]:
     remaining = set(staging)
     ordered: list[str] = []
@@ -113,14 +178,17 @@ class SyntheticPreview:
                 target.table_name: {
                     "name": f"{prefix}_{i}",
                     "metadata": metadata(cur, target.table_name),
+                    "char_columns": character_length_columns(cur, target.table_name),
                     "seeds": [],
                 }
                 for i, target in enumerate(run.targets)
             }
             ordered_tables(plan)
+            reject_mismatched_char_references(plan)
             return plan
 
     def prepare(self, run: SyntheticRun, persist: Any) -> None:
+        requested = {target.table_name: target.requested_rows for target in run.targets}
         # Persist names before DDL (implicit commit), so cleanup can find every table.
         with self.adapter.connection() as conn, conn.cursor() as cur:
             for name, stage in run.staging.items():
@@ -136,10 +204,29 @@ class SyntheticPreview:
                 )
                 stage["object_id"] = int(cur.fetchone()[0])
                 persist(run.staging)
-                samples = int(run.request.get("sample_rows", 0))
-                if samples:
+                # 適用のときは元の CHAR 列へ INSERT するので、空白は Oracle が埋め直す。
+                chars = stage["char_columns"]
+                for column, length in chars.items():
                     cur.execute(
-                        f"INSERT INTO {table} SELECT * FROM {qualified(name)} WHERE ROWNUM<=:n",  # nosec B608
+                        f"ALTER TABLE {table} MODIFY ({quote(column)} VARCHAR2({length} CHAR))"
+                    )
+                # Select AI は一時表の最大の主キーの続きから番号を付ける。空の一時表では 1 から
+                # 始まり、適用で既存の行と重なるので、参考行が 0 件の指定でも 1 行入れる（#7405）。
+                key, seed_order = primary_key_seed(name, stage["metadata"], requested.get(name, 0))
+                samples = int(run.request.get("sample_rows", 0)) or min(len(key), 1)
+                if samples:
+                    names = [c[0] for c in stage["metadata"]["columns"]]
+                    values = ",".join(
+                        # 空白だけの値は RTRIM で NULL になるので、空白 1 文字を残す。
+                        f"NVL2({quote(col)},NVL(RTRIM({quote(col)}),' '),NULL)"
+                        if col in chars
+                        else quote(col)
+                        for col in names
+                    )
+                    cur.execute(
+                        f"INSERT INTO {table} ({','.join(map(quote, names))}) "  # nosec B608
+                        f"SELECT {values} FROM {qualified(name)}{seed_order} "
+                        "FETCH FIRST :n ROWS ONLY",
                         {"n": samples},
                     )  # nosec B608
                     cur.execute(f"SELECT ROWIDTOCHAR(ROWID) FROM {table}")  # nosec B608
@@ -325,8 +412,20 @@ class SyntheticPreview:
         if not run.session:
             return False
         with self.adapter.connection() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT 1 FROM V$SESSION WHERE SID=:sid AND SERIAL#=:serial",
-                {"sid": run.session["sid"], "serial": run.session["serial"]},
-            )
-            return cur.fetchone() is None
+            return session_ended(cur, run.session)
+
+    def settle_interrupted(self, run: SyntheticRun) -> None:
+        """途中で切れた生成を、一時表の実際の行数で確定する（要求件数から推定しない）。
+
+        全件が入っていても Oracle の完了の記録が無いので `completed` にはしない（適用できない）。
+        """
+        with self.adapter.connection() as conn, conn.cursor() as cur:
+            for target in run.targets:
+                _, target.loaded_rows, _ = self.snapshot(cur, run.staging[target.table_name])
+                if target.status != "completed":
+                    target.status = "failed"
+                    target.error = target.error or INTERRUPTED_MESSAGE
+        run.status = "partial" if any(t.loaded_rows for t in run.targets) else "failed"
+        # 呼び出しのエラー以外（照合の途中の「確認を続けています」など）は、終わった理由にしない。
+        if not run.execution_returned or not run.message:
+            run.message = INTERRUPTED_MESSAGE
