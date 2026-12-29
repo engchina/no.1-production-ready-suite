@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -12,7 +12,12 @@ from test_nl2sql_synthetic_runs import actor, request
 from test_nl2sql_synthetic_runs import service as service_fixture
 
 from app.features.nl2sql.synthetic_models import SyntheticRun
-from app.features.nl2sql.synthetic_preview import INTERRUPTED_MESSAGE, ordered_tables
+from app.features.nl2sql.synthetic_preview import (
+    INTERRUPTED_MESSAGE,
+    SyntheticPreview,
+    ordered_tables,
+    reject_external_char_references,
+)
 from app.settings import Settings
 
 service = service_fixture
@@ -416,3 +421,52 @@ def test_worker_cleans_up_staging_of_interrupted_generation(service: Any, monkey
     service.tick()
     drop.assert_called_once()
     assert service.store.get(latest.run_id).staging == {}
+
+
+def char_stage(name: str, *constraints: dict[str, Any]) -> dict[str, Any]:
+    columns = [["ID"], ["GRADE"]]
+    return {
+        "name": f"APP.{name}",
+        "metadata": {"columns": columns, "constraints": list(constraints)},
+        "char_columns": {"GRADE": 1},
+        "seeds": [],
+    }
+
+
+def test_staging_uses_varchar2_for_char_length_columns_before_sample_rows() -> None:
+    """Select AI が INSERT できない CHAR(n CHAR) を、一時表だけ VARCHAR2 にする（#7405）。"""
+
+    class EmptyOracle(InterruptedOracle):
+        def commit(self) -> None: ...
+
+        def fetchall(self) -> list[Any]:
+            return []
+
+    oracle = EmptyOracle(session=True, rows=0)
+    run = SyntheticRun(
+        run_id="r",
+        actor_id="a",
+        context_id="c",
+        idempotency_key="k",
+        request_hash="h",
+        preview=True,
+        request={"sample_rows": 3},
+        targets=[],
+        staging={"APP.T": char_stage("NL2SQL_SP_X_0")},
+    )
+    SyntheticPreview(cast(Any, oracle)).prepare(run, lambda _: None)
+    alter = oracle.sql.index('ALTER TABLE "APP"."NL2SQL_SP_X_0" MODIFY ("GRADE" VARCHAR2(1 CHAR))')
+    sample = next(i for i, sql in enumerate(oracle.sql) if sql.startswith("INSERT INTO"))
+    assert alter < sample
+    # CHAR の空白が参考行に残ると、生成した値と外部キーで一致しない。
+    assert 'SELECT "ID",RTRIM("GRADE") FROM "APP"."T"' in oracle.sql[sample]
+
+
+def test_char_reference_outside_targets_is_rejected_before_generation() -> None:
+    reference = {"kind": "R", "columns": ["GRADE"], "reference": "APP.P"}
+    child = char_stage("C", reference)
+    with pytest.raises(HTTPException, match="APP.P も生成の対象に含めてください"):
+        reject_external_char_references({"APP.C": child})
+    reject_external_char_references({"APP.C": child, "APP.P": char_stage("P")})
+    # 型を変えない列の外部キーは、対象外の表を参照してよい。
+    reject_external_char_references({"APP.C": char_stage("C", {**reference, "columns": ["ID"]})})

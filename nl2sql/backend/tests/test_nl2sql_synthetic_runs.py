@@ -497,6 +497,62 @@ def test_oracle_synthetic_optional_prompt_contract(
     assert timeouts[0] != adapter.settings.nl2sql_oracle_call_timeout_seconds
 
 
+@pytest.mark.parametrize("multiple", [False, True])
+def test_oracle_synthetic_prompt_states_what_each_table_accepts(
+    monkeypatch: pytest.MonkeyPatch, multiple: bool
+) -> None:
+    """長すぎる値で全行の INSERT が失敗しないように、表の定義をモデルへ渡す（#7405）。"""
+    columns = {
+        "T": [
+            ("CODE", "VARCHAR2", 10, 40, "C", None, None),
+            ("MEMO", "VARCHAR2", 9, 9, "B", None, None),
+            ("PRICE", "NUMBER", 0, 22, None, 12, 2),
+            ("ANY_NUMBER", "NUMBER", 0, 22, None, None, None),
+            ("CREATED", "DATE", 0, 7, None, None, None),
+        ],
+        "U": [("NAME", "NVARCHAR2", 5, 10, "C", None, None)],
+    }
+    checks = {"T": [('"CODE" IS NOT NULL',), ("PRICE > 0",)], "U": []}
+    adapter = OracleNl2SqlAdapter(Settings(_env_file=None, oracle_user="APP"))
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+
+    def execute(sql: str, binds: dict[str, Any]) -> None:
+        if "GENERATE_SYNTHETIC_DATA" not in sql:
+            source: dict[str, Any] = columns if "ALL_TAB_COLS" in sql else checks
+            cursor.fetchall.return_value = source[binds["name"]]
+
+    cursor.execute.side_effect = execute
+
+    @contextmanager
+    def connection(**_kw: Any) -> Iterator[Any]:
+        yield conn
+
+    monkeypatch.setattr(adapter, "connection", connection)
+    adapter.generate_synthetic_data(
+        table_name="" if multiple else "APP.T",
+        object_list=["APP.T", "APP.U"] if multiple else [],
+        row_count=2,
+        profile_name="P",
+        user_prompt="架空の値にしてください。",
+    )
+    binds = cursor.execute.call_args.args[1]
+    prompts = (
+        [item["user_prompt"] for item in json.loads(binds["object_list"])]
+        if multiple
+        else [binds["user_prompt"]]
+    )
+    assert all("架空の値にしてください。" in prompt for prompt in prompts)
+    assert [line for line in prompts[0].splitlines() if line.startswith("- ")] == [
+        "- CODE: 10 文字以内",
+        "- MEMO: UTF-8 で 9 バイト以内（日本語は 1 文字 3 バイト）",
+        "- PRICE: NUMBER(12,2) に収まる数値",
+        "- 条件: PRICE > 0",
+    ]
+    if multiple:
+        assert "- NAME: 5 文字以内" in prompts[1] and "CODE" not in prompts[1]
+
+
 PROMPT_REJECTION = (
     "DBMS_CLOUD_AI.GENERATE_SYNTHETIC_DATA に失敗しました: "
     "ORA-20000: Missing value for user_prompt in "
@@ -785,7 +841,9 @@ def test_worker_does_not_retry_revoked_actor_as_configuration_outage(service: An
     service.preview.prepare.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["recover", "exhausted", "credentials", "statement", "default"])
+@pytest.mark.parametrize(
+    "case", ["recover", "exhausted", "credentials", "statement", "lost", "default"]
+)
 def test_synthetic_connection_retries_only_establishment_timeouts(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -804,8 +862,12 @@ def test_synthetic_connection_retries_only_establishment_timeouts(
     driver = Mock()
     if case == "recover":
         driver.connect.side_effect = [timeout, timeout, conn]
-    elif case == "statement":
+    elif case in {"statement", "lost"}:
         driver.connect.return_value = conn
+        if (
+            case == "lost"
+        ):  # 時間切れで切れた接続の rollback も失敗する。元のエラーを返す（#7403）。
+            conn.rollback.side_effect = RuntimeError("DPY-1001: not connected to database")
     elif case == "credentials":
         driver.connect.side_effect = RuntimeError("ORA-01017: invalid credential")
     else:
@@ -818,7 +880,7 @@ def test_synthetic_connection_retries_only_establishment_timeouts(
             assert result is conn
         assert driver.connect.call_count == 3
         conn.close.assert_called_once()
-    elif case == "statement":
+    elif case in {"statement", "lost"}:
         with pytest.raises(RuntimeError, match="DPY-6005"), adapter.connection():
             raise timeout
         assert driver.connect.call_count == 1

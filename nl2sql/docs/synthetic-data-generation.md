@@ -1,6 +1,6 @@
 ---
 title: "合成データの生成・確認・適用"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-09-10
@@ -129,6 +129,12 @@ worker 再起動時は既に claim した生成を再実行せず、Oracle 記�
 - 一時表を持たない旧記録（`preview=false`）と、対応する operation が無い・一意でない記録は確定しない。
 
 生成の呼び出しは、モデルを何度も呼ぶ 1 回の同期の処理なので、時間の上限を通常の SQL と分ける（`NL2SQL_SYNTHETIC_CALL_TIMEOUT_SECONDS`、既定 1800 秒）。生成した行の INSERT が失敗すると、Oracle はパッケージの中でモデルを呼び直してから失敗を返す（アプリは再送していない。回数を変える引数は無い）。上限が短いと、その失敗の理由が時間切れに隠れる。
+
+**生成した行の INSERT を失敗させないための準備**（#7405）: 1 つの値でも列に入らないと、Oracle は全行の INSERT を取り消してモデルを呼び直す。生成の前に、次の 2 つをする。
+
+- **表が受け付ける範囲を `user_prompt` に足す**（表ごと）。辞書から、文字列の長さ・数値の桁数・CHECK の条件を読む。Select AI はこれらをモデルに伝えないので、足さないと `VARCHAR2(10 CHAR)` の列に 14 文字の値などを作る（ORA-12899）。モデルへの指示なので、範囲に収まることの保証ではない。
+- **`CHAR(n CHAR)` の列は、一時表だけ `VARCHAR2(n CHAR)` にする**。Select AI の INSERT は、多バイトの文字集合でこの型の列に 1 行も入らない（`CHAR(n BYTE)`・`NCHAR`・`VARCHAR2` は入る）。適用では元の `CHAR` の列へ INSERT するので、空白は Oracle が埋める。
+
 Oracle が結果を一意に返せない場合は自動再実行しない。新しい明示的な生成要求は別 run として受理できる。
 管理者が実行記録を調査する必要がある。現時点では中止・部分実行の自動再試行 UI は提供しない。
 
@@ -157,6 +163,7 @@ DDL 完了直後かつ object ID 保存前に worker が消失した場合、ま
 - 仮想列・IDENTITY 列、有効なトリガー、対象間の循環・自己参照 FK は生成前に理由付きで拒否する。確認値と適用値の同一性、挿入順序を保証するため。
 - 従来から非対応の LOB / RAW / VECTOR 等は引き続き拒否する。
 - 全対象の生成件数が確認できた `completed` のみ適用可能。一部生成は閲覧と破棄を提供する。
+- `CHAR(n CHAR)` の列が外部キーで対象外の表を参照するときは、生成前に理由付きで拒否する（一時表の `VARCHAR2` は `CHAR` を参照できない。ORA-02267）。参照先も対象に含めれば生成できる。
 - 既存の主キーとの競合や、生成後の対象表変更は適用時に拒否する。既存行の上書きやキーの自動置換はしない。
 - 接続 schema に一時表を作成できる権限・容量と、外部 FK の参照権限が必要。未充足の場合は対象表へ書き込まず生成失敗として表示する。
 
@@ -216,4 +223,5 @@ Playwright は desktop / mobile-375 で再読込、状態、通知、空結果�
   受付キー競合の rollback、旧 lock の互換 cleanup、後始末の対象の読み出し（`list_cleanup_candidates`）を検証する（CI の Oracle integration の Free で実行する）。ADB だけにある `DBA_LOAD_OPERATIONS` を読む `capture_session` は `NL2SQL_SYNTHETIC_ADB_LIVE_TEST=1` のときだけ確かめる。
   このテストは業務表・生成プロシージャを変更/実行しない。
 - `NL2SQL_SYNTHETIC_LIVE_TEST=1 .venv/bin/pytest tests/test_nl2sql_synthetic_preview_oracle_live.py -k atomic_apply` はランダムな隔離テスト表だけを作成し、実 Oracle の主外キー、参考行除外、全体 rollback、原子的 receipt、再送、改変拒否、cleanup を検証する（CI の Oracle integration の Free で実行する）。
+- 同じファイルの `-k char_length` は、`CHAR(n CHAR)` の列の一時表の型・外部キー・適用後の値と、対象外の表を参照するときの拒否を検証する（同じく Free で実行する）。
 - `NL2SQL_SYNTHETIC_LLM_LIVE_TEST=1 .venv/bin/pytest tests/test_nl2sql_synthetic_preview_oracle_live.py -k select_ai` は既存 OCI Select AI Profile を使い、一時表への実 API 生成を1行だけ検証する。テスト後に一時表を削除する。CI の Oracle integration では skip する（Select AI は Free に無い）。

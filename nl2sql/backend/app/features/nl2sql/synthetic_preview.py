@@ -84,6 +84,35 @@ def metadata(cur: Any, name: str) -> dict[str, Any]:
     return {"columns": columns, "constraints": constraints}
 
 
+def character_length_columns(cur: Any, name: str) -> dict[str, int]:
+    """長さを文字数で指定した CHAR 列（`CHAR(n CHAR)`）と、その文字数。
+
+    Select AI の INSERT は、多バイトの文字集合ではこの列に 1 行も入らず、モデルを呼び直し続ける
+    （`CHAR(n BYTE)`・`NCHAR`・`VARCHAR2` は入る。開発の ADB で確認。#7405）。
+    """
+    identity = parse_object_identity(name)
+    cur.execute(
+        "SELECT COLUMN_NAME, CHAR_LENGTH FROM ALL_TAB_COLS WHERE OWNER=:owner "
+        "AND TABLE_NAME=:name AND HIDDEN_COLUMN='NO' AND DATA_TYPE='CHAR' "
+        "AND CHAR_USED='C' AND DATA_LENGTH>CHAR_LENGTH ORDER BY COLUMN_ID",
+        {"owner": identity.owner, "name": identity.object_name},
+    )
+    return {str(column): int(length) for column, length in cur.fetchall()}
+
+
+def reject_external_char_references(staging: dict[str, dict[str, Any]]) -> None:
+    """一時表で型を変える列は、対象外の表の CHAR 列を参照できない（ORA-02267）。生成の前に断る。"""
+    for name, stage in staging.items():
+        for c in stage["metadata"]["constraints"]:
+            columns = [col for col in c["columns"] if col in stage["char_columns"]]
+            if c["kind"] == "R" and columns and c["reference"] not in staging:
+                raise HTTPException(
+                    409,
+                    f"{name}: CHAR 列（{', '.join(columns)}）が参照する {c['reference']} も"
+                    "生成の対象に含めてください。",
+                )
+
+
 def ordered_tables(staging: dict[str, dict[str, Any]]) -> list[str]:
     remaining = set(staging)
     ordered: list[str] = []
@@ -116,11 +145,13 @@ class SyntheticPreview:
                 target.table_name: {
                     "name": f"{prefix}_{i}",
                     "metadata": metadata(cur, target.table_name),
+                    "char_columns": character_length_columns(cur, target.table_name),
                     "seeds": [],
                 }
                 for i, target in enumerate(run.targets)
             }
             ordered_tables(plan)
+            reject_external_char_references(plan)
             return plan
 
     def prepare(self, run: SyntheticRun, persist: Any) -> None:
@@ -139,10 +170,21 @@ class SyntheticPreview:
                 )
                 stage["object_id"] = int(cur.fetchone()[0])
                 persist(run.staging)
+                # 適用のときは元の CHAR 列へ INSERT するので、空白は Oracle が埋め直す。
+                chars = stage["char_columns"]
+                for column, length in chars.items():
+                    cur.execute(
+                        f"ALTER TABLE {table} MODIFY ({quote(column)} VARCHAR2({length} CHAR))"
+                    )
                 samples = int(run.request.get("sample_rows", 0))
                 if samples:
+                    names = [c[0] for c in stage["metadata"]["columns"]]
+                    values = ",".join(
+                        f"RTRIM({quote(col)})" if col in chars else quote(col) for col in names
+                    )
                     cur.execute(
-                        f"INSERT INTO {table} SELECT * FROM {qualified(name)} WHERE ROWNUM<=:n",  # nosec B608
+                        f"INSERT INTO {table} ({','.join(map(quote, names))}) "  # nosec B608
+                        f"SELECT {values} FROM {qualified(name)} WHERE ROWNUM<=:n",
                         {"n": samples},
                     )  # nosec B608
                     cur.execute(f"SELECT ROWIDTOCHAR(ROWID) FROM {table}")  # nosec B608
