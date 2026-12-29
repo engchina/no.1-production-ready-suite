@@ -1,10 +1,10 @@
 ---
 title: "共通の仕組みと製品固有の仕組みの分け方"
-version: 3.1.0
+version: 4.0.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # 共通の仕組みと製品固有の仕組みの分け方
@@ -15,6 +15,7 @@ updated: 2026-12-28
 - **Oracle AI Data Platform の連携の情報は「システム設定 › データベース」の読み取り専用の区画**（#5931。画面 `AidpIntegrationCard`、API `GET /api/settings/database/aidp`＝`pr_system_settings.aidp`）。`PLATFORM_AIDP_OCID` があるときだけ出し、AIDP の URL（新しいタブのリンク）・OCID・リージョンと、External Catalog の登録に要る値（ADB の DB 名・サービス名・AIDP 用の DB ユーザーの名前）、そのユーザーが ADB に在るかを出す。登録・編集の操作とパスワードは持たない（登録は AIDP の画面で行う）。AIDP の API・OCI の API は呼ばず、製品は接続を借りる hook（`run_on_connection`）と権限（データベースの画面と同じ）だけを渡す。
 - **サイドナビの下部は 3 製品で同じ並びと名前**: 業務のセクション →「改善・運用」（あれば）→「セキュリティ設定」→「ユーザーとロール」→「運用設定」（システムテーブルが先頭、その下に監査ログ・軌跡の記録・チャットの添付〔Agent だけ〕・回答の注意書き）→「システム設定」。**区分の中は、3 製品で共通の項目が上、製品だけの項目が下**（#7134。「改善・運用」は 評価 → フィードバック が先頭）。「AI 活用」は D-7348（下）に従い、業務のセクションは対象外（実行履歴は 3 製品とも最後）。backend の権限カタログの `group` と並びもそろえる。
 - **外部の MCP クライアント向けの API キーは 3 製品で共通**（発行の既定は 3 製品すべて。#1805・#1874）。発行時の選択肢、本人・管理者の一覧、削除の確認、MCP の接続先は Agent → RAG → NL2SQL の順に表示する。発行時に送る製品の順は RAG → NL2SQL → Agent のまま（#6903）。Agent のキーは使える業務 Agent を絞れ（共通の表の `RESOURCE_SCOPES`）、キーごとに呼び出しの回数（`PLATFORM_API_KEY_CALLS_PER_MINUTE`）と Agent の Run の数（`PLATFORM_API_KEY_RUNS_PER_DAY`）の上限がある。仕組みは platform の共通（表 `PLATFORM_API_KEYS`・`authorize_request` の `api_key_paths`・`build_auth_router(api_keys=True)`・画面 `MyApiKeysPanel` / `ApiKeysAdminPage`）。キーは各利用者がアカウントの画面（下の「アカウントの画面」）の「API キー」のタブから自分で発行し（メニュー権限を要しない）、全員のキーの一覧と削除は「ユーザーとロール」の末尾の「API キー」（`menu.security_api_keys`）。キーは MCP の入口（`POST /api/mcp`）だけで使え、画面用の Cookie / CSRF の API には使わせない。
+- **外部の MCP クライアントの OAuth も 3 製品で共通**（#6022。[D-6022](../decisions/D-6022-mcp-oauth-external-provider.md)）: 外部の認可サーバーの access token を `POST /api/mcp` だけで受け付け、登録済みの利用者の今のロールで動かす。設定は `platform/.env` の `PLATFORM_MCP_OAUTH_*`（空なら無効。画面は持たない）。仕組みは `pr_system_settings.auth.oauth`。
 - **アカウントの画面は 3 製品で同じ**（`/account`。共通の `AccountPage`。#1873）: サイドナビの下部の利用者の欄（アイコン・ログイン名・ロール名）を押すと上に「アカウント」「ログアウト」のメニューが開き（折りたたみ時はアイコンを押す。ログイン省略の環境は「アカウント」だけ。#4724）、「アカウント」からこの画面を開く。画面はタブ「API キー」「パスワード変更」（`?tab=api-keys` / `?tab=password`）を持つ。RAG だけ「回答の書き方」（`?tab=answer-style`）が続く。個人の操作（API キー・パスワード変更）はサイドナビの行に置かない。初回・リセット後のパスワードの強制の変更は単独の画面（`/password/change`）のまま。ログインの画面の「パスワードを忘れた場合」は管理者に一時パスワードの発行を依頼する案内（メールの送信は無い）。
 - **ナビのアイコンは、同じ機能なら 3 製品で同じ、違う機能なら違うもの**（1 製品の中で重ねない）。共通の項目は `packages/system-settings` のアイコン、製品間で同じ機能は 権限管理 `LockKeyhole`・システムテーブル `TableProperties`・品質評価 `FlaskConical`・フィードバック `ThumbsUp`・検索・回答プロファイル / 業務プロファイル `BriefcaseBusiness`・実行履歴 `History`（RAG の文書の分類は `FolderTree`）。各製品のテスト（RAG `src/lib/route-permissions.test.ts`、NL2SQL `tests/nav-config-icons.test.ts`、Agent `e2e/appearance.spec.ts`）が検出する。
 - **「AI 活用」のチャット・質問テンプレート・実行履歴・権限は、3 製品で 1 つ**（[D-7348](../decisions/D-7348-ai-use-one-set.md)。#7349〜#7354）: チャットは 3 製品とも Agent のチャット（`packages/system-settings/src/agent-chat/`。RAG と NL2SQL は `EmbeddedChatPage` で開き、`/agent/api` を呼ぶ。#7352）。RAG と NL2SQL は自分のチャットの画面・API・会話を持たない（#7354）。**実行履歴の一覧も 3 製品で 1 つ**（#7353。表 `PLATFORM_RUN_HISTORY`・`GET /api/run-history`・`RunHistoryPage`。載せる実行と詳細の行き先は [run-history.md](../../platform/docs/ux-contracts/run-history.md)。実行の種類を足すときは `RunKind` と CHECK 制約・書き込み・`run.kind.*` をそろえる）。**RAG と NL2SQL に製品だけのチャットを作り直さない**（チャットの機能は共通のチャットに足す）。

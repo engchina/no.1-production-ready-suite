@@ -78,6 +78,7 @@ for product in rag nl2sql agent; do
   assert_contains "${site_all_https}" "location /${product}/api/ {" "${product} の API"
   assert_contains "${site_all_https}" "location = /${product}/api/auth/login {" "${product} のログインの上限"
   assert_contains "${site_all_https}" "location = /${product}/health {" "${product} の health"
+  assert_contains "${site_all_https}" "location = /.well-known/oauth-protected-resource/${product}/api/mcp {" "${product} の OAuth の案内"
   assert_contains "${site_all_https}" "alias /srv/suite/${product}/frontend/dist/;" "${product} の frontend"
   assert_contains "${site_all_https}" "location /${product}/assets/ {" "${product} の build の出力"
   assert_contains "${site_all_https}" "alias /srv/suite/${product}/frontend/dist/assets/;" "${product} の build の出力の場所"
@@ -120,7 +121,7 @@ assert_not_contains "${site_all_https}" 'Upgrade' "WebSocket の Upgrade を渡�
 assert_not_contains "${site_all_https}" 'pr_suite_connection_upgrade' "WebSocket の Connection の map を持たない"
 assert_not_contains "${site_all_https}" '$http_host' "Host は 3 製品で同じ"
 [ "$(count_of "${site_all_https}" 'proxy_set_header Connection "";')" = 9 ] || fail "API の location の Connection"
-[ "$(count_of "${site_all_https}" 'proxy_set_header Host $host;')" = 12 ] || fail "API と health の location の Host"
+[ "$(count_of "${site_all_https}" 'proxy_set_header Host $host;')" = 15 ] || fail "API・health・OAuth の案内の location の Host"
 # ストリーム: API の location（製品ごとに login・長い API・API 全体の 3 つ）は buffering・cache・gzip を切る。
 for directive in "proxy_buffering off;" "proxy_cache off;" "gzip off;"; do
   [ "$(count_of "${site_all_https}" "${directive}")" = 9 ] || fail "API の location の ${directive}"
@@ -390,6 +391,10 @@ for product in ("rag", "nl2sql", "agent"):
     assert backend(f"/{product}/health")["path"] == "/api/health", product
     # MCP（他製品・外部から呼ぶ。Agent → RAG / NL2SQL は 127.0.0.1 の backend を直接呼ぶ）。
     assert backend(f"/{product}/api/mcp", "POST")["path"] == "/api/mcp", product
+    # OAuth の案内は、決まった場所の URI のまま製品の backend へ渡す（#6022）。
+    well_known = f"/.well-known/oauth-protected-resource/{product}/api/mcp"
+    reply = backend(well_known)
+    assert (reply["backend"], reply["path"]) == (product, well_known), reply
 
 def echo_headers(path, headers):
     status, _, data = call(path, headers=headers)

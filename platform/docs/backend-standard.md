@@ -1,10 +1,10 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 2.0.0
+version: 3.0.0
 status: approved
 owner: platform
 created: 2026-06-20
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 
 # Backend standard（RAG を正本）
@@ -114,7 +114,7 @@ FastAPI の API ドキュメント（Swagger UI `/docs`・ReDoc `/redoc`・`/ope
 
 Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP の Streamable HTTP、JSON 応答）を使う。製品同士はコードで依存しない。
 
-外部の MCP クライアント（Claude Code など）は、同じ `POST /api/mcp` を利用者が自分で発行した API キー（`Authorization: Bearer prak_…`）で呼ぶ（3 製品。Agent は業務 Agent へのチャットのツール。#1874）。手順と仕組みは [mcp-api-keys.md](./mcp-api-keys.md)（#1805）。
+外部の MCP クライアント（Claude Code など）は、同じ `POST /api/mcp` を利用者が自分で発行した API キー（`Authorization: Bearer prak_…`）で呼ぶ（3 製品。Agent は業務 Agent へのチャットのツール。#1874）。手順と仕組みは [mcp-api-keys.md](./mcp-api-keys.md)（#1805）。 外部の認可サーバーの OAuth の access token も、設定したときだけ同じ入口で受け付ける（[D-6022](../../docs/decisions/D-6022-mcp-oauth-external-provider.md)）。
 
 - サーバー: `pr_backend_core.mcp` の `McpServer` / `McpTool`（入力は Pydantic model、`permissions` はグループをすべて満たす・グループ内はどれか）と `mcp_http_response`。`initialize` / `ping` / `tools/list` / `tools/call` だけを扱う。`listed=False` のツールは `tools/list` に出さず名前でだけ呼べる（製品間の画面の操作の内部のツール。RAG の `rag_readable_documents`。#3252）。`annotations` は `readOnlyHint`（`read_only`）を常に出し、`destructiveHint` / `idempotentHint` / `openWorldHint` は `destructive` / `idempotent` / `open_world` を指定したツールだけ出す（Agent の `agent_cancel_run`。#3240。NL2SQL の `nl2sql_cancel_job`。#3318）。`HTTPException` / `SecurityApiError` は `isError: true` の `structuredContent.error_code` / `message` / `status` になる。長くかかるツールは、client が `tools/call` の `params._meta.progressToken` を渡し `Accept` に `text/event-stream` を含めたときだけ、応答を SSE にして進み具合（`notifications/progress`。10 秒ごとと、ツールが `report_tool_progress(段階の名前)` で知らせたとき）を送り、最後に結果を送る（#1864。RAG の `rag_search` は回答フローの工程の名前を知らせる）。progressToken の無い呼び出しは今までどおり JSON で応答する。
 - 認証: 呼び出し元は `pr_system_settings.auth.service_token.issue_service_token` で `sub` = 利用者の `user_uuid`、`aud` = 呼び先（`rag` / `nl2sql`）の短命の token（HS256、既定 60 秒）を作り、`Authorization: Bearer` で送る。鍵は共通 `.env` の `PLATFORM_SERVICE_TOKEN_SECRET`（32 文字以上。空なら 503）。

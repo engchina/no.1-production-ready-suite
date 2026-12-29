@@ -1,15 +1,15 @@
 ---
-title: "外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）"
-version: 1.2.0
+title: "外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー・OAuth）"
+version: 2.0.0
 status: approved
 owner: platform
 created: 2026-10-14
-updated: 2026-12-16
+updated: 2026-12-29
 ---
 
-# 外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー）
+# 外部の MCP クライアントから RAG / NL2SQL / Agent を使う（API キー・OAuth）
 
-RAG（非構造化データ）・NL2SQL（構造化データ）・Agent（業務 Agent へのチャット）は、標準の MCP（Streamable HTTP の `POST /api/mcp`。`initialize` / `tools/list` / `tools/call`）を公開している。Claude Code・Codex・Cursor などの外部の MCP クライアントは、利用者が自分で発行した **API キー** で接続する（#1805・#1874）。
+RAG（非構造化データ）・NL2SQL（構造化データ）・Agent（業務 Agent へのチャット）は、標準の MCP（Streamable HTTP の `POST /api/mcp`。`initialize` / `tools/list` / `tools/call`）を公開している。Claude Code・Codex・Cursor などの外部の MCP クライアントは、利用者が自分で発行した **API キー** で接続する（#1805・#1874）。会社の認可サーバーがあれば、**OAuth 2.1** のサインインでも接続できる（下の「OAuth」。#6022）。
 
 - RAG / NL2SQL: 資料の検索・業務データの照会のツール（契約は `platform/contracts/mcp/rag-tools.json` / `nl2sql-tools.json`）。
 - Agent: 業務 Agent を「専門家」として呼ぶチャットのツール（`agent_list` / `agent_chat` / `agent_get_run` / `agent_answer_confirmation` / `agent_cancel_run` / `agent_get_run_observation` / `agent_skill_export`。契約は `platform/contracts/mcp/agent-tools.json`）。下の「Agent のツール」。
@@ -144,6 +144,57 @@ curl -sS "${H[@]}" "$URL" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","par
 
 NL2SQL の読み取りのツールの例は `nl2sql_list_profiles`、Agent は `agent_list`。
 
+## OAuth
+
+会社の認可サーバー（OpenID Connect に従うもの。OCI IAM の Identity Domains・Keycloak など）が発行した access token でも、3 製品の `POST /api/mcp` を呼べる（[D-6022](../../docs/decisions/D-6022-mcp-oauth-external-provider.md)）。Suite は token を発行しない。既定は無効で、API キーとサービストークンの動きは変わらない。
+
+### 設定（`platform/.env`。変えたら 3 製品の backend を再起動する）
+
+| 変数 | 意味 |
+|---|---|
+| `PLATFORM_MCP_OAUTH_ISSUER` | 認可サーバーの発行元の URL。空なら無効。https だけ（`localhost` は http も可）。`<発行元>/.well-known/openid-configuration` から公開鍵の場所を読む |
+| `PLATFORM_MCP_OAUTH_USER_CLAIM` | token のどの項目を **ログインユーザー ID** と突き合わせるか（既定 `preferred_username`） |
+| `PLATFORM_MCP_OAUTH_AUDIENCES` | 認める宛先（`aud`）を足すとき、`<製品>=<宛先>` をカンマ区切りで書く。例 `rag=https://<gateway>/suite/rag/api/mcp,nl2sql=<認可サーバーで決めた名前>` |
+
+- `PLATFORM_PUBLIC_BASE_URL` があれば、その `/<製品>/api/mcp` は書かなくても認める。宛先は製品ごとに確かめるので、RAG 宛ての token で NL2SQL は呼べない。
+- backend から認可サーバーへ https で届く必要がある。自作の CA の認可サーバーは、OS の CA に足す。
+
+### 認可サーバーの側の準備
+
+1. MCP クライアントごとにクライアントを登録する（認可コード + PKCE の S256）。クライアントの自動の登録を使うかは、認可サーバーの設定で決める。
+2. access token の `aud` に、上の宛先が入るようにする。Keycloak は Audience の mapper の **Included Custom Audience** に MCP の URL を書く。
+3. `PLATFORM_MCP_OAUTH_USER_CLAIM` の項目に、Suite のログインユーザー ID と同じ値が入るようにする。**利用者が自分で変えられる項目・使い回す名前は使わない**（別の人として動く）。メールアドレスは `@` を含むので、ログインユーザー ID にならない。
+4. access token の期限は **1 時間以内** にする。認可サーバーの側だけで止めた利用者は、token の期限まで使える。すぐに止めるときは、Suite の利用者を無効にする（次の呼び出しから 401）。
+
+OCI IAM の Identity Domains の access token の項目に、公式の文書では `preferred_username` が無い。利用者のログイン名が入る項目を、実際の token で確かめて設定する（この repo では実物を確かめていない）。
+
+### 動き
+
+- **先に Suite へ登録した、有効な利用者だけ** が使える。自動では登録しない。権限とデータの範囲は、API キーと同じく今のロールから決める（token の scope・group は見ない）。
+- パスワードが未発行・初回の変更が済んでいない利用者も使える。OAuth が有効な間は、その利用者の受け付け済みの処理（Agent の Run・ジョブ・自動実行）も止めない。
+- 固定の管理者 `system_admin` は使えない。
+- 人のいないバッチ（`client_credentials`）は、token の項目と同じ名前の利用者を登録したときだけ使える（Keycloak は `service-account-<クライアントの ID>`）。
+- 呼び出しの上限は API キーと同じ値を、利用者とクライアントの組ごとに数える。監査ログの API キーの欄は「OAuth（クライアントの名前）」。
+- ログインを省略する local でも、OAuth の token を付けた要求は検証する。
+
+### クライアントの設定
+
+401 の `WWW-Authenticate` と `/.well-known/oauth-protected-resource/<製品>/api/mcp` で認可サーバーを案内するので、対応するクライアントは MCP の URL とクライアントの ID だけで始められる。Claude Code の例:
+
+```bash
+claude mcp add --scope user --transport http --client-id <クライアントの ID> --callback-port 8765 rag https://<host>/rag/api/mcp
+```
+
+API Gateway 経由では案内を出さない（Gateway は MCP の入口しか転送しない）。Oracle AI Data Platform のように認可の URL を手で入れるクライアントで使い、Gateway の URL を `PLATFORM_MCP_OAUTH_AUDIENCES` に足す。
+
+| 状況 | status | `error_code` |
+|---|---|---|
+| 署名・発行元・宛先が違う、期限切れ、利用者がいない・無効 | 401（`WWW-Authenticate`） | `SECURITY_OAUTH_TOKEN_INVALID` |
+| 設定が足りない、認可サーバーの公開鍵を取れない | 503 | `SECURITY_OAUTH_UNAVAILABLE` |
+| 1 分あたりの呼び出しの回数を超えた | 429（`Retry-After`） | `SECURITY_API_KEY_RATE_LIMITED` |
+
+401 の理由は応答に出さず、backend のログの `mcp_oauth_token_rejected`（`reason`）・`mcp_oauth_user_not_found` に残す。
+
 ## local の認証モード
 
 `PLATFORM_AUTH_MODE=local` などログインを省略する開発の構成でも、`Authorization: Bearer prak_…` を付けた要求はキーを検証する（素通りにしない）。local の画面（ローカル利用者）で発行したキーはローカル利用者として動き、local でだけ使える（production では 401）。キーを付けない要求は、従来どおり全権限のローカル利用者になる。そのため local では、MCP クライアントの接続の確認（`claude mcp list` の Connected）だけではキーを確かめられない。キーが使われたかは「API キー」の最終利用日時で確かめる。
@@ -151,8 +202,9 @@ NL2SQL の読み取りのツールの例は `nl2sql_list_profiles`、Agent は `
 ## 実装（開発者向け）
 
 - 共通: `pr_system_settings.auth.api_keys`（形式・保存・入出力・製品ごとの範囲 `resource_scopes`・1 分あたりの回数 `ApiKeyRateLimiter`）、`AuthService.create_api_key` / `list_api_keys` / `revoke_api_key` / `authenticate_api_key`、`authorize_request(..., api_key_paths={"/mcp"})`、`build_auth_router(..., api_keys=True)`（`/account/api-keys*` と `/security/api-keys*`）。DDL は共通認証の `PLATFORM_AUTH_DDL`。
+- OAuth: `pr_system_settings.auth.oauth`（設定・公開鍵・token の検証・案内）、`AuthService.authenticate_oauth_token`。呼び出しは保存しない `ApiKeyRecord`（ID は `oauth:<利用者>:<クライアントの hash>`）として `request.state.api_key` に載せ、上限・監査・外部のクライアントの扱いを API キーと同じにする。
 - 画面: `@production-ready/system-settings` の `AccountPage`（`ACCOUNT_PATH`。「API キー」のタブの中身は `MyApiKeysPanel`）・`ApiKeysAdminPage`（`API_KEY_ADMIN_NAV_ITEM`）・`mcpEndpoints`。アカウントの画面へは `SidebarAccountSection` のアカウントの欄のメニュー（`routes.account`）から移る（#1873・#4724）。
 - 製品の manifest: `/account/api-keys*` はログインだけ（`OPEN_API_OPERATIONS`）、`/security/api-keys*` は RAG / NL2SQL が `menu.security_api_keys`、Agent は Agent 管理（`agent.admin`。画面は RAG / NL2SQL）。
 - Agent: `features/agent/mcp_server.py`（ツールとキーの範囲・Run の数の上限）、`runtime.is_mcp_run`（承認の要るツールを呼ばない）。画面で業務 Agent を絞るのは `AccountPage` の `apiKeys.agentScopeOptions`（Agent の画面が、業務 Agent を読める利用者に渡す。#1873）。
 - Agent → RAG / NL2SQL の連携は今までどおりサービストークン（`backend-standard.md`「製品間の連携」）。
-- 残課題: 連携用の利用者（ログインできない利用者）として動くキー・RAG / NL2SQL のプロファイルでキーを絞る機能・worker をまたいだ回数の上限・OAuth 2.1（MCP の authorization 仕様）・A2A（Agent2Agent）の server（自分を A2A の Agent として公開すること。Agent は client として外部の A2A の Agent を呼べる。#5932。[agent/docs/agent-control-plane-design.md](../../agent/docs/agent-control-plane-design.md) §4.3）。
+- 残課題: 連携用の利用者（ログインできない利用者）として動くキー・RAG / NL2SQL のプロファイルでキーを絞る機能・worker をまたいだ回数の上限・A2A（Agent2Agent）の server（自分を A2A の Agent として公開すること。Agent は client として外部の A2A の Agent を呼べる。#5932。[agent/docs/agent-control-plane-design.md](../../agent/docs/agent-control-plane-design.md) §4.3）。

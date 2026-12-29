@@ -18,6 +18,7 @@ from pr_backend_core.api.validation import (
 )
 from pr_backend_core.observability.tracing import tracing_lifecycle
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
+from pr_system_settings.auth.oauth import install_mcp_oauth_metadata
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
@@ -145,6 +146,8 @@ app = create_app(
     lifespan=lifespan,
     enable_metrics=settings.enable_metrics,
 )
+# 外部の MCP クライアントへの OAuth の案内（RFC 9728。#6022）。
+install_mcp_oauth_metadata(app, product="nl2sql", get_settings=get_settings)
 # アクセスログ・操作ログ（3 製品共通。#7231）。
 app.add_middleware(
     AuditLogMiddleware,

@@ -23,6 +23,7 @@ from .errors import (
     ROUTE_UNCLASSIFIED_CODE,
     SecurityApiError,
 )
+from .oauth import bearer_oauth_token, with_oauth_challenge
 from .service import AuthService
 from .service_token import profile_scope_from_claims
 
@@ -100,6 +101,8 @@ async def authorize_request(
       `Authorization: Bearer prak_…`（API キー）を local を含めて最初に検証し、キーの実行する
       利用者として認証する。`api_key_paths` 以外の API にキーを付けたら 401。渡さないと
       キーを扱わない（Cookie の通常の認証になる）。
+    - 同じ `api_key_paths` で、`PLATFORM_MCP_OAUTH_ISSUER` があれば OAuth の access token も検証する
+      （#6022）。401 には `WWW-Authenticate` を付け、クライアントに認可サーバーを案内する。
     - `open_operations`（method × path）を渡すと、公開 path でも集合にある操作だけ認証を飛ばす。
       同じ path に method を足しても黙って公開されない（集合にない操作は通常の認証と権限の判定）。
       渡さないときは path 単位（従来どおり。#490）。
@@ -120,6 +123,42 @@ async def authorize_request(
             unclassified_permission=unclassified_permission,
             api_key_paths=api_key_paths,
         )
+        request.state.principal = principal
+        token = enter_actor(principal)
+        try:
+            yield
+        finally:
+            exit_actor(token)
+        return
+    # 外部の MCP クライアントの OAuth の token（#6022）。API キーと同じ MCP の入口だけで、local でも
+    # 検証する。設定が無ければ None で、下の認証は今までと変わらない。
+    oauth = (
+        service.mcp_oauth_config()
+        if permission_route_path(request) in api_key_paths
+        and not _is_open_public_operation(
+            request, public_paths=public_paths, open_operations=open_operations
+        )
+        else None
+    )
+    oauth_token = (
+        bearer_oauth_token(
+            request.headers.get("authorization", ""),
+            service_tokens=permission_route_path(request) in service_token_paths,
+        )
+        if oauth is not None
+        else None
+    )
+    if oauth_token is not None:
+        try:
+            authenticated = await run_sync(service.authenticate_oauth_token, oauth_token)
+            principal = _accept_external_client(
+                request,
+                *authenticated,
+                permission_for_route=permission_for_route,
+                unclassified_permission=unclassified_permission,
+            )
+        except SecurityApiError as exc:
+            raise with_oauth_challenge(exc, oauth, request) from None
         request.state.principal = principal
         token = enter_actor(principal)
         try:
@@ -160,7 +199,13 @@ async def authorize_request(
             cookie_csrf = request.cookies.get(settings.app_auth_csrf_cookie_name, "")
             header_csrf = request.headers.get("X-CSRF-Token", "")
             await run_sync(service.verify_csrf, principal, cookie_csrf, header_csrf)
-        if principal.force_password_change and route_path not in authenticated_without_permission:
+        # サービストークンの利用者は `principal_for_worker` が確かめている（OAuth で始めた Run の
+        # 利用者は、Suite のパスワードを変えていなくても通す。#6022）。
+        if (
+            principal.force_password_change
+            and route_path not in service_token_paths
+            and route_path not in authenticated_without_permission
+        ):
             raise SecurityApiError(
                 403, "初回パスワード変更を完了してください。", code=PASSWORD_CHANGE_REQUIRED_CODE
             )
@@ -173,9 +218,9 @@ async def authorize_request(
             raise SecurityApiError(
                 403, "この機能を利用する権限がありません。", code=ROUTE_FORBIDDEN_CODE
             )
-    except SecurityApiError:
+    except SecurityApiError as exc:
         # error_code を落とさないよう、製品の SecurityApiError の handler で返す（#224）。
-        raise
+        raise with_oauth_challenge(exc, oauth, request) from None
     token = enter_actor(principal)
     try:
         yield
@@ -229,12 +274,28 @@ async def _authenticate_api_key(
             local_enabled=settings.local_debug_enabled,
         )
     )
-    principal, record = authenticated
+    return _accept_external_client(
+        request,
+        *authenticated,
+        permission_for_route=permission_for_route,
+        unclassified_permission=unclassified_permission,
+    )
+
+
+def _accept_external_client(
+    request: Request,
+    principal: Principal,
+    record: ApiKeyRecord,
+    *,
+    permission_for_route: Callable[[str, str], frozenset[str] | None],
+    unclassified_permission: str,
+) -> Principal:
+    """外部の MCP クライアント（API キー・OAuth）の記録を要求に残し、route の権限を確かめる。"""
     request.state.api_key_id = record.key_id
     # キーの名前・製品ごとの対象の範囲（#1874）。呼び先の MCP のツールが範囲で絞り、
     # 監査にキーの名前を残す。
     request.state.api_key = record
-    permissions = permission_for_route(request.method, route_path)
+    permissions = permission_for_route(request.method, permission_route_path(request))
     if permissions and unclassified_permission in permissions:
         raise SecurityApiError(
             403, "この API は権限一覧に登録されていません。", code=ROUTE_UNCLASSIFIED_CODE
