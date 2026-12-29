@@ -11,6 +11,7 @@ import contextvars
 import copy
 import functools
 import os
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
@@ -155,10 +156,18 @@ def _restore_settings_singleton() -> Iterator[None]:
 def _reset_cli_connect_mode() -> Iterator[None]:
     """CLI の main が有効にする CLI の接続（#1779）を、テストごとに戻す（順序に依らない）。"""
     from pr_backend_core.oracle_dsn import disable_cli_connect_mode
+    from pr_backend_core.oracle_pool import disable_server_pools
 
     disable_cli_connect_mode()
+    disable_server_pools()
     yield
     disable_cli_connect_mode()
+    disable_server_pools()
+    # 接続 pool はプロセスで共有する。代役の pool を次のテストに残さない（#7417）。
+    runtime = sys.modules.get("app.clients.oracle_runtime")
+    if runtime is not None:
+        runtime.close_connection_pools()
+        runtime._DATA_USER_CONNECTION_POOL.close()
 
 
 @pytest.fixture(autouse=True)

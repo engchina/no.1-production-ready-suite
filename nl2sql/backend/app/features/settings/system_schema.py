@@ -518,6 +518,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     ) -> None:
         super().__init__(
             connection_factory or self._default_connection,
+            read_connection_factory=connection_factory or self._default_read_connection,
             lease_seconds=lease_seconds,
             ddl_lock_timeout_seconds=(
                 get_settings().nl2sql_system_schema_ddl_lock_timeout_seconds
@@ -532,6 +533,12 @@ class SystemSchemaManager(SystemSchemaManagerBase):
         with get_oracle_pool_manager().control_connection() as connection:
             yield connection
 
+    @staticmethod
+    @contextmanager
+    def _default_read_connection() -> Iterator[Any]:
+        with get_oracle_pool_manager().control_read_connection() as connection:
+            yield connection
+
     def _migration_key(self, value: Any) -> int:
         return int(value)
 
@@ -541,7 +548,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     def current_epoch(self) -> int | None:
         """別 replica の cache invalidation 用 epoch。control table 未作成時は None。"""
 
-        with self._connection_factory() as connection:
+        with self._read_connection_factory() as connection:
             objects = self._load_objects(connection)
             if (CONTROL_TABLE, "TABLE") not in objects:
                 return None

@@ -12,9 +12,11 @@ import asyncio
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pr_backend_core.oracle_pool import SharedOraclePool, enable_server_pools
 from rag_engine.generation import step_details
 from rag_engine.generation.answer_records import _stored_chunk_answer_record
 from rag_engine.resources.tracing import bind_trace_observer
@@ -540,36 +542,6 @@ async def test_search_passes_one_native_scope_reuse_per_answer() -> None:
     assert other.native_scope_reuse is not state.native_scope_reuse
 
 
-def test_pool_max_uses_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    created: list[dict[str, object]] = []
-
-    def fake_create_pool(**kwargs: object) -> object:
-        created.append(kwargs)
-        return object()
-
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    fake_oracledb: Callable[[str], object] = lambda name: type(  # noqa: E731
-        "FakeOracledb",
-        (),
-        {"create_pool": staticmethod(fake_create_pool), "POOL_GETMODE_TIMEDWAIT": 3},
-    )
-    monkeypatch.setattr("app.clients.oracle.importlib.import_module", fake_oracledb)
-    settings = Settings.model_construct(
-        oracle_user="rag_app",
-        oracle_password="db-secret",
-        oracle_dsn="ragdb_high",
-        oracle_client_lib_dir="",
-        oracle_wallet_dir="",
-        oracle_wallet_password="",
-        oracle_pool_max=16,
-    )
-
-    OracleClient(settings=settings).connection_pool()
-
-    assert created[0]["max"] == 16
-    assert Settings.model_fields["oracle_pool_max"].default == 16
-
-
 # 検索文をまとめた検索(#1498)の代役の DB。branch ごとの候補(chunk の番号と score の順)を持つ。
 _VECTOR_HITS: dict[float, list[tuple[int, float]]] = {
     1.0: [(1, 0.91), (2, 0.82), (3, 0.82), (5, 0.4)],
@@ -807,34 +779,40 @@ def _pool_settings(**values: Any) -> Settings:
 def _capture_pool_creation(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     created: list[dict[str, object]] = []
 
-    def fake_create_pool(**kwargs: object) -> object:
-        created.append(kwargs)
-        return object()
+    class FakePool:
+        def acquire(self) -> Any:
+            return SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL_MIN", 1)
-    fake_oracledb: Callable[[str], object] = lambda name: type(  # noqa: E731
-        "FakeOracledb",
-        (),
-        {"create_pool": staticmethod(fake_create_pool), "POOL_GETMODE_TIMEDWAIT": 3},
+        def close(self) -> None:
+            return None
+
+    def fake_create_pool(**kwargs: object) -> FakePool:
+        created.append(kwargs)
+        return FakePool()
+
+    fake_oracledb = SimpleNamespace(create_pool=fake_create_pool, POOL_GETMODE_TIMEDWAIT=3)
+    monkeypatch.setattr(
+        oracle_module,
+        "_SHARED_ORACLE_POOL",
+        SharedOraclePool(name="rag", oracledb_loader=lambda: fake_oracledb),
     )
-    monkeypatch.setattr("app.clients.oracle.importlib.import_module", fake_oracledb)
+    monkeypatch.setattr("app.clients.oracle.importlib.import_module", lambda name: fake_oracledb)
     return created
 
 
-def test_warm_oracle_pool_opens_min_connections(monkeypatch: pytest.MonkeyPatch) -> None:
-    """backend の起動時は ``RAG_ORACLE_POOL_MIN`` 本、それ以外のプロセスは 1 本から(#1498)。"""
+def test_pool_size_is_fixed_in_server_and_grows_in_other_processes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """常駐の backend は最初から全部の接続を持ち、取込のプロセスは 1 本から始める（#7417）。"""
     created = _capture_pool_creation(monkeypatch)
+    settings = _pool_settings(oracle_pool_size=6)
 
-    OracleClient(settings=_pool_settings(oracle_pool_max=16, oracle_pool_min=4)).connection_pool()
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    assert oracle_module.warm_oracle_pool(_pool_settings(oracle_pool_max=16, oracle_pool_min=4))
-    # 作り直す pool も同じ min。上限を超える min は上限にする。
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    OracleClient(settings=_pool_settings(oracle_pool_max=2, oracle_pool_min=4)).connection_pool()
+    OracleClient(settings=settings).acquire_connection().close()
+    enable_server_pools()
+    assert oracle_module.warm_oracle_pool(settings)
 
-    assert [kwargs["min"] for kwargs in created] == [1, 4, 2]
-    assert Settings.model_fields["oracle_pool_min"].default == 4
+    assert [(kwargs["min"], kwargs["max"]) for kwargs in created] == [(1, 6), (6, 6)]
+    assert Settings.model_fields["oracle_pool_size"].default == 8
 
 
 def test_warm_oracle_pool_skips_without_connection_settings(
@@ -846,7 +824,6 @@ def test_warm_oracle_pool_skips_without_connection_settings(
         Settings.model_construct(oracle_user="", oracle_password="", oracle_dsn="")
     )
     assert created == []
-    assert oracle_module._SHARED_ORACLE_POOL_MIN == 1
 
 
 async def test_search_collapses_chunks_with_same_text(monkeypatch: pytest.MonkeyPatch) -> None:

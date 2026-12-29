@@ -281,6 +281,8 @@ class InterruptedOracle:
     def connection(self) -> Iterator[Any]:
         yield self
 
+    pooled_connection = connection
+
     @contextmanager
     def cursor(self) -> Iterator[Any]:
         yield self

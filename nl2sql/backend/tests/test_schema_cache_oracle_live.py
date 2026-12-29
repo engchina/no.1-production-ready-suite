@@ -10,7 +10,7 @@ from app.features.nl2sql.incremental_store import MemoryIncrementalNl2SqlReposit
 from app.features.nl2sql.oracle_adapter import (
     OracleAdapterError,
     OracleNl2SqlAdapter,
-    close_runtime_connection_pool,
+    close_connection_pools,
 )
 from app.security.request_actor import actor_scope
 
@@ -71,5 +71,5 @@ def test_permission_and_schema_changes_after_cache_warmup(
                 reader.execute_select(old_sql, 1)
             assert reader.execute_select(new_sql, 1).rows == [{"VAL": 17}]
         finally:
-            close_runtime_connection_pool()
+            close_connection_pools()
             cur.execute(f"DROP TABLE {name} PURGE")

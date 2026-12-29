@@ -13,8 +13,7 @@ import pytest
 from app.features.nl2sql.oracle_adapter import (
     OracleAdapterError,
     OracleNl2SqlAdapter,
-    close_runtime_connection_pool,
-    close_state_connection_pool,
+    close_connection_pools,
 )
 from app.security.request_actor import actor_scope
 
@@ -26,14 +25,11 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def adapter(live_catalog_adapter: OracleNl2SqlAdapter) -> Iterator[OracleNl2SqlAdapter]:
     # 上限を 1 にして、同じ接続を続けて借りた場合の状態を調べる。
-    settings = live_catalog_adapter.settings.model_copy(
-        update={"nl2sql_oracle_state_pool_max": 1, "nl2sql_oracle_runtime_pool_max": 1}
-    )
+    settings = live_catalog_adapter.settings.model_copy(update={"oracle_pool_size": 1})
     try:
         yield OracleNl2SqlAdapter(settings)
     finally:
-        close_runtime_connection_pool()
-        close_state_connection_pool()
+        close_connection_pools()
 
 
 @pytest.fixture

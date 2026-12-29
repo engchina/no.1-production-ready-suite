@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import logging
 import re
@@ -14,15 +13,20 @@ from functools import lru_cache
 from typing import Any
 
 from pr_backend_core.oracle_dsn import apply_cli_connect_mode
+from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
 
 from app.features.nl2sql.oracle_adapter import (
+    _APP_CONNECTION_POOL,
     OracleAdapterError,
-    close_auth_connection_pool,
-    close_runtime_connection_pool,
-    close_state_connection_pool,
+    OracleNl2SqlAdapter,
+    app_connection_pool,
+    app_pool_borrowed,
+    close_connection_pools,
     ensure_deepsec_thin_mode,
+    holding_pool,
     oracle_connect_kwargs,
+    prepare_borrowed_connection,
 )
 from app.settings import Settings, get_settings
 
@@ -45,46 +49,14 @@ DEEPSEC_DATA_USER_LOCKED_MESSAGE = (
 DATA_USER_LOGIN_FAILURE_BACKOFF_SECONDS = 60.0
 # 時刻の取得（テストで差し替える）。
 _monotonic = time.monotonic
-# pool が埋まっているときに待つ上限（ミリ秒）。無期限に待たない（`SharedOraclePool` と同じ）。
-_POOL_WAIT_TIMEOUT_MS = 30_000
-# 貸し出し中で閉じられなかった共有の pool（次に閉じるときに閉じ直す。#6104）。設定の保存で
-# manager ごと捨てる（`close_oracle_pools`）ため、module に持つ。
-_RETIRED_POOLS: list[Any] = []
-_RETIRED_POOLS_LOCK = threading.Lock()
-
-
-def _close_shared_pools(*pools: Any) -> None:
-    """共有の pool を閉じる（None は飛ばす）。貸し出し中で閉じられなければ残し、次に閉じるときに
-    閉じ直す。
-
-    `force=True` では閉じない（別のスレッドがその接続で SQL を実行中だと python-oracledb が
-    プロセスごと落ちる。#6104）。
-    """
-    with _RETIRED_POOLS_LOCK:
-        targets = [*_RETIRED_POOLS, *(pool for pool in pools if pool is not None)]
-        _RETIRED_POOLS.clear()
-    busy: list[Any] = []
-    for candidate in targets:
-        try:
-            candidate.close()
-        except Exception:  # noqa: BLE001 - 貸し出し中
-            busy.append(candidate)
-    with _RETIRED_POOLS_LOCK:
-        _RETIRED_POOLS.extend(busy)
+# DeepSec の DATA USER の接続 pool（利用者の context を借りるたびに設定し、返すときに消す）。
+_DATA_USER_CONNECTION_POOL = SharedOraclePool(name="nl2sql-deepsec-data")
 
 
 class OraclePoolManager:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._oracledb: Any | None = None
-        self._control_pool: Any | None = None
-        self._data_pool: Any | None = None
-        # DATA USER の pool を作ったときの認証情報（#1022）。別 worker が DeepSec 画面で
-        # pool を作ったときの接続の設定の指紋。DATA USER の password の保存（#1022）・別の製品や
-        # 別の worker が保存したデータベースの設定（#2102）で `get_settings()` が値を読み直したら、
-        # 古い pool を作り直す。
-        self._data_pool_identity: str | None = None
-        self._control_pool_identity: str | None = None
         self._lock = threading.RLock()
         # DATA USER のログインの失敗（時刻・利用者に出す文）。期間内は再接続せずに失敗させる。
         self._data_login_failure: tuple[float, str] | None = None
@@ -139,10 +111,31 @@ class OraclePoolManager:
 
     @contextmanager
     def control_connection(self) -> Iterator[Any]:
-        pool = self._get_pool(data_plane=False)
-        connection = pool.acquire()
-        try:
+        """アプリの利用者の接続（DDL・PL/SQL・ALTER SESSION を実行する管理の処理）。
+
+        呼び出しの timeout を付けず session の状態も変えるので、pool から借りず単発の接続にする。
+        この中の認証・状態の読み書きは、今までどおり pool から借りる。
+        """
+        ensure_deepsec_thin_mode(self.settings)
+        with OracleNl2SqlAdapter(self.settings).connection() as connection:
+            prepare_borrowed_connection(connection, call_timeout_ms=0)
             yield connection
+
+    @contextmanager
+    def control_read_connection(self) -> Iterator[Any]:
+        """アプリの利用者の接続（辞書ビューなどの読み取りだけの管理の処理）。pool から借りる。
+
+        認証・状態と同じ pool なので、借りている間に認証・状態を読まない（入れ子は単発になる）。
+        """
+        if app_pool_borrowed():
+            with OracleNl2SqlAdapter(self.settings).connection() as connection:
+                yield connection
+            return
+        connection = self._get_pool(data_plane=False).acquire()
+        try:
+            with holding_pool(_APP_CONNECTION_POOL):
+                prepare_borrowed_connection(connection, call_timeout_ms=self._call_timeout_ms())
+                yield connection
         finally:
             connection.close()
 
@@ -150,28 +143,27 @@ class OraclePoolManager:
     def data_connection(self, actor_user_uuid: str) -> Iterator[Any]:
         if not actor_user_uuid:
             raise OracleAdapterError("データ接続には認証済み actor_user_uuid が必要です。")
-        with self._data_connection_raw() as connection:
+        with self._data_connection_raw() as (pool, connection):
             try:
                 with connection.cursor() as cursor:
                     cursor.callproc("NL2SQL_DEEPSEC_CTX_PKG.SET_APP_USER_UUID", [actor_user_uuid])
                 yield connection
             finally:
-                self._clear_context_or_drop(connection)
+                self._clear_context_or_drop(pool, connection)
 
     @contextmanager
     def unscoped_data_connection(self) -> Iterator[Any]:
         """DeepSec verification の no-context probe 専用。"""
-        with self._data_connection_raw() as connection:
-            self._clear_context_or_drop(connection)
+        with self._data_connection_raw() as (pool, connection):
+            self._clear_context_or_drop(pool, connection)
             yield connection
 
     @contextmanager
-    def _data_connection_raw(self) -> Iterator[Any]:
+    def _data_connection_raw(self) -> Iterator[tuple[Any, Any]]:
         self.validate_deepsec_configuration()
         if not self.settings.oracle_deepsec_enabled:
             raise OracleAdapterError("Deep Data Security が有効ではありません。")
         self._raise_if_data_login_recently_failed()
-        pool: Any | None = None
         try:
             pool = self._get_pool(data_plane=True)
             connection = pool.acquire()
@@ -179,12 +171,12 @@ class OraclePoolManager:
             message = _data_user_login_failure_message(exc)
             if message is None:
                 raise
-            self._remember_data_login_failure(pool, message, exc)
+            self._remember_data_login_failure(message, exc)
             raise OracleAdapterError(message) from exc
         self._data_login_failure = None
         self._apply_call_timeout(connection)
         try:
-            yield connection
+            yield pool, connection
         finally:
             try:
                 connection.close()
@@ -193,13 +185,8 @@ class OraclePoolManager:
                 self._drop_connection_once(pool, connection)
 
     def close(self) -> None:
-        with self._lock:
-            _close_shared_pools(self._data_pool, self._control_pool)
-            self._data_pool = None
-            self._data_pool_identity = None
-            self._control_pool = None
-            self._control_pool_identity = None
-            self._data_login_failure = None
+        _DATA_USER_CONNECTION_POOL.close()
+        self._data_login_failure = None
 
     def _raise_if_data_login_recently_failed(self) -> None:
         """直前の DATA USER のログインの失敗から間もなければ、接続を試さずに同じ文で失敗させる。"""
@@ -212,18 +199,11 @@ class OraclePoolManager:
             raise OracleAdapterError(message)
         self._data_login_failure = None
 
-    def _remember_data_login_failure(
-        self, pool: Any | None, message: str, exc: BaseException
-    ) -> None:
+    def _remember_data_login_failure(self, message: str, exc: BaseException) -> None:
         """ログインの失敗を覚え、作った pool を捨てる（次は新しい pool で 1 回だけ試す）。"""
 
         self._data_login_failure = (_monotonic(), message)
-        with self._lock:
-            if pool is not None and self._data_pool is pool:
-                self._data_pool = None
-            else:
-                pool = None
-        _close_shared_pools(pool)
+        _DATA_USER_CONNECTION_POOL.close()
         logger.warning(
             "oracle_deepsec_data_user_login_failed",
             extra={
@@ -233,86 +213,25 @@ class OraclePoolManager:
             },
         )
 
-    def _pool_identity(self, *, data_plane: bool) -> str:
-        """pool の接続の設定の指紋（資格情報を含むため、生値は保持・出力しない）。"""
-        settings = self.settings
-        user, password = (
-            (settings.oracle_deepsec_data_user, settings.oracle_deepsec_data_user_password)
-            if data_plane
-            else (settings.oracle_user, settings.oracle_password)
-        )
-        values = (
-            user,
-            password,
-            settings.oracle_dsn,
-            settings.oracle_connection_security,
-            settings.resolved_oracle_wallet_dir,
-            settings.oracle_wallet_password,
-            settings.oracle_tcp_connect_timeout_seconds,
-        )
-        return hashlib.sha256(repr(values).encode("utf-8")).hexdigest()
-
-    def _get_pool(self, *, data_plane: bool) -> Any:
+    def _get_pool(self, *, data_plane: bool) -> BoundOraclePool:
+        """pool の借り口（pool は最初に借りるときに作り、接続の設定が変わったら作り直す）。"""
         with self._lock:
-            current = self._data_pool if data_plane else self._control_pool
-            current_identity = (
-                self._data_pool_identity if data_plane else self._control_pool_identity
-            )
-            # 指紋の記録が無い pool（ここで作っていない。テストが差し込んだもの）は作り直さない。
-            if (
-                current is not None
-                and current_identity is not None
-                and current_identity != self._pool_identity(data_plane=data_plane)
-            ):
-                # 接続の設定が変わった。古い設定の接続を使い続けないよう、古い pool を閉じる
-                # （DATA USER の password の保存の後と同じ。#1022）。
-                if data_plane:
-                    self._data_pool = None
-                    self._data_pool_identity = None
-                else:
-                    self._control_pool = None
-                    self._control_pool_identity = None
-                _close_shared_pools(current)
-                logger.info(
-                    "oracle_pool_settings_changed",
-                    extra={"pool": "nl2sql-deepsec-data" if data_plane else "nl2sql-control"},
-                )
-            current = self._data_pool if data_plane else self._control_pool
-            if current is not None:
-                return current
             ensure_deepsec_thin_mode(self.settings)
-            oracledb = self._load_oracledb()
-            self._initialize_driver(oracledb)
-            if data_plane:
-                kwargs = oracle_connect_kwargs(
+            self._initialize_driver(self._load_oracledb())
+        if not data_plane:
+            return app_connection_pool(self.settings)
+        _DATA_USER_CONNECTION_POOL.resize(
+            OraclePoolSize.for_process(self.settings.oracle_pool_size)
+        )
+        return _DATA_USER_CONNECTION_POOL.bind(
+            apply_cli_connect_mode(
+                oracle_connect_kwargs(
                     self.settings,
                     user=self.settings.oracle_deepsec_data_user,
                     password=self.settings.oracle_deepsec_data_user_password,
                 )
-            else:
-                kwargs = oracle_connect_kwargs(self.settings)
-            # CLI（`enable_cli_connect_mode` を呼んだプロセス）だけ、接続記述子の TNS の再試行も
-            # 外し、短い tcp_connect_timeout にする（#1779）。常駐の server の接続引数は変わらない。
-            kwargs = apply_cli_connect_mode(kwargs)
-            # result cache を使わない（ADB の内部エラーと接続断を避ける。#333）。
-            kwargs.update(min=1, max=4, increment=1, session_callback=init_oracle_session)
-            timed_wait = getattr(oracledb, "POOL_GETMODE_TIMEDWAIT", None)
-            if timed_wait is not None:
-                # 接続を借りる待ちを無期限にしない（要求・worker のスレッドを止め続けない）。
-                kwargs.update(getmode=timed_wait, wait_timeout=_POOL_WAIT_TIMEOUT_MS)
-            try:
-                pool = oracledb.create_pool(**kwargs)
-            except Exception as exc:
-                if data_plane and _is_invalid_data_user_credential_error(exc):
-                    raise OracleAdapterError(DEEPSEC_DATA_USER_INVALID_CREDENTIAL_MESSAGE) from exc
-                raise
-            if data_plane:
-                self._data_pool = pool
-                self._data_pool_identity = self._pool_identity(data_plane=True)
-            else:
-                self._control_pool = pool
-                self._control_pool_identity = self._pool_identity(data_plane=False)
-            return pool
+            )
+        )
 
     def _load_oracledb(self) -> Any:
         if self._oracledb is None:
@@ -328,22 +247,20 @@ class OraclePoolManager:
         if getattr(oracledb, "is_thin_mode", lambda: True)():
             oracledb.init_oracle_client(lib_dir=self.settings.oracle_client_lib_dir)
 
-    def _apply_call_timeout(self, connection: Any) -> None:
-        call_timeout_ms = int(
-            max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000
-        )
-        if hasattr(connection, "call_timeout"):
-            connection.call_timeout = call_timeout_ms
+    def _call_timeout_ms(self) -> int:
+        return int(max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000)
 
-    def _clear_context_or_drop(self, connection: Any) -> None:
+    def _apply_call_timeout(self, connection: Any) -> None:
+        if hasattr(connection, "call_timeout"):
+            connection.call_timeout = self._call_timeout_ms()
+
+    def _clear_context_or_drop(self, pool: Any, connection: Any) -> None:
         try:
             with connection.cursor() as cursor:
                 cursor.callproc("NL2SQL_DEEPSEC_CTX_PKG.CLEAR_APP_USER")
         except Exception as exc:
             logger.warning("oracle_deepsec_context_clear_failed", exc_info=True)
-            pool = self._data_pool
-            if pool is not None:
-                self._drop_connection_once(pool, connection)
+            self._drop_connection_once(pool, connection)
             raise OracleAdapterError(
                 "DeepSec context を消去できないため接続を破棄しました。"
             ) from exc
@@ -385,9 +302,4 @@ def close_oracle_pools() -> None:
     if get_oracle_pool_manager.cache_info().currsize:
         get_oracle_pool_manager().close()
     get_oracle_pool_manager.cache_clear()
-    # 共通認証の接続 pool も閉じる（DB 設定の保存時・終了時。#793）。
-    close_auth_connection_pool()
-    # 状態の保存先の接続 pool も閉じる（#830）。
-    close_state_connection_pool()
-    # 業務データの読み取り・Select AI の生成の接続 pool も閉じる（#904）。
-    close_runtime_connection_pool()
+    close_connection_pools()

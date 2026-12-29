@@ -94,7 +94,7 @@ class SyntheticService:
             raise HTTPException(409, "合成データ生成には Oracle runtime が必要です。")
         identities = [self.adapter._db_admin_identity(name) for name in names]
         result: dict[str, int] = {}
-        with self.adapter.connection() as conn, conn.cursor() as cur:
+        with self.adapter.pooled_connection() as conn, conn.cursor() as cur:
             for identity in identities:
                 binds = {"owner": identity.owner, "name": identity.object_name}
                 cur.execute(

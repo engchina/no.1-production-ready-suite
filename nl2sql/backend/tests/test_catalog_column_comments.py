@@ -65,7 +65,7 @@ def catalog(comment: str | None = "測定値。単位はm", object_type: str = "
 
     adapter = OracleNl2SqlAdapter(Settings(_env_file=None))
     with (
-        patch.object(adapter, "connection", connection),
+        patch.object(adapter, "pooled_connection", connection),
         patch.object(adapter, "_load_column_domains"),
         patch.object(adapter, "_load_annotations"),
         patch.object(adapter, "_load_view_definitions"),

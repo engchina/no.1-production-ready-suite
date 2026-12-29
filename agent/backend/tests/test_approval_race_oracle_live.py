@@ -97,7 +97,7 @@ def test_approval_policy_and_checkpoint_commit_together(
     from app.features.agent.runtime import RunState
     from app.settings import get_settings
 
-    monkeypatch.setattr(get_settings(), "oracle_pool_max_connections", 1)
+    monkeypatch.setattr(get_settings(), "oracle_pool_size", 1)
 
     original = get_runtime_repository()
     api = Repository(checkpoint_key=live_key)

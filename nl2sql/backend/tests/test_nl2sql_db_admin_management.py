@@ -2816,7 +2816,7 @@ def test_oracle_adapter_lists_quoted_catalog_objects(monkeypatch: pytest.MonkeyP
         yield _Connection()
 
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", fake_connection)
+    monkeypatch.setattr(adapter, "pooled_connection", fake_connection)
 
     objects = adapter.list_db_admin_objects("table")
 
@@ -2887,6 +2887,7 @@ def test_oracle_adapter_uses_oracle_comment_syntax_for_view_ddl(
 
     adapter = OracleNl2SqlAdapter(get_settings())
     monkeypatch.setattr(adapter, "connection", fake_connection)
+    monkeypatch.setattr(adapter, "pooled_connection", fake_connection)
 
     detail = adapter.get_db_admin_object_detail(
         object_name="V1",
@@ -3459,7 +3460,7 @@ def test_oracle_adapter_explain_uses_normal_connection_when_deepsec_enabled(
 
     settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
     adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
+    monkeypatch.setattr(adapter, "runtime_connection", normal_connection)
     monkeypatch.setattr(adapter, "user_data_connection", forbidden_data_connection)
 
     with actor_scope("business-user", is_system_admin=False):

@@ -11,6 +11,8 @@ from pr_backend_core.oracle_pool import (
     OraclePoolSize,
     SharedOraclePool,
     connect_kwargs_fingerprint,
+    disable_server_pools,
+    enable_server_pools,
 )
 from pr_backend_core.oracle_session import init_oracle_session
 
@@ -174,17 +176,62 @@ def test_resize_recreates_pool_with_new_size() -> None:
     pool = _pool(fake)
     with pool.connection(KWARGS):
         pass
-    pool.resize(OraclePoolSize.of(2, 8))
+    pool.resize(OraclePoolSize(2, 8))
     with pool.connection(KWARGS):
         pass
 
-    assert [(p.kwargs["min"], p.kwargs["max"]) for p in fake.pools] == [(1, 4), (2, 8)]
+    assert [(p.kwargs["min"], p.kwargs["max"]) for p in fake.pools] == [(1, 8), (2, 8)]
 
 
-def test_pool_size_is_clamped() -> None:
-    assert OraclePoolSize.of(0, 0) == OraclePoolSize(min=1, max=1)
-    assert OraclePoolSize.of(3, 2) == OraclePoolSize(min=3, max=3)
-    assert OraclePoolSize.of("2", "x") == OraclePoolSize(min=2, max=4)
+def test_pool_size_is_fixed_only_in_server_process() -> None:
+    """常駐の backend は固定、取り込みなどのプロセスは 1 本から始める（#7417）。"""
+    assert OraclePoolSize.for_process(8) == OraclePoolSize(min=1, max=8)
+    enable_server_pools()
+    try:
+        assert OraclePoolSize.for_process(8) == OraclePoolSize(min=8, max=8)
+    finally:
+        disable_server_pools()
+
+
+def test_drop_removes_connection_from_its_pool() -> None:
+    """状態が残った接続は pool に戻さず捨てる。入れ替えた古い pool の接続も捨てられる（#7417）。"""
+
+    class Pool:
+        def __init__(self) -> None:
+            self.lent: list[object] = []
+            self.dropped: list[object] = []
+
+        def acquire(self) -> object:
+            self.lent.append(object())
+            return self.lent[-1]
+
+        def drop(self, connection: object) -> None:
+            self.lent.remove(connection)  # 別の pool の接続なら失敗する
+            self.dropped.append(connection)
+
+        def close(self) -> None:
+            if self.lent:
+                raise RuntimeError("DPY-1005: connection pool cannot be closed")
+
+    pools: list[Pool] = []
+
+    class Db:
+        POOL_GETMODE_TIMEDWAIT = 3
+
+        def create_pool(self, **_kwargs: object) -> Pool:
+            pools.append(Pool())
+            return pools[-1]
+
+    shared = SharedOraclePool(name="test", oracledb_loader=Db)
+    before = shared.bind({"user": "a", "dsn": "d1"})
+    old = before.acquire()
+    after = shared.bind({"user": "a", "dsn": "d2"})
+    new = after.acquire()
+
+    after.drop(new)
+    before.drop(old)
+
+    assert [pool.dropped for pool in pools] == [[old], [new]]
 
 
 def test_fingerprint_does_not_contain_secret() -> None:

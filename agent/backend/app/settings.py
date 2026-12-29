@@ -236,9 +236,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     aidp_db_user: str = ""
     oracle_tcp_connect_timeout_seconds: float = 5.0
     oracle_db_test_timeout_seconds: float = 15.0
-    # PLATFORM_ORACLE_* の接続 pool の大きさ（Agent 固有。`app.oracle_connection`。#793）。
-    oracle_pool_min_connections: int = 1
-    oracle_pool_max_connections: int = 8
+    # 接続 pool の大きさ（3 製品で共通。#7417）。
+    oracle_pool_size: int = Field(default=8, ge=1, le=64)
     # MCP 接続（#757）。RAG / NL2SQL は各製品の MCP（`POST /api/mcp`）で、接続 `rag` / `nl2sql`
     # の URL の初期値になる（例: http://rag-host/api/mcp）。Run の利用者のサービストークン
     # （共通 `.env` の PLATFORM_SERVICE_TOKEN_SECRET で署名）で呼ぶ（#233）。タイムアウト（秒）は

@@ -13,7 +13,6 @@ import logging
 import math
 import random
 import re
-import threading
 import time
 from array import array
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
@@ -38,12 +37,7 @@ from pr_backend_core.oracle_dsn import (
 )
 from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
-from pr_backend_core.oracle_pool import (
-    DEFAULT_WAIT_TIMEOUT_MS,
-    PoolCloser,
-    close_in_background,
-    recover_pool_error,
-)
+from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
 from pr_backend_core.text_match import match_contains_sql, match_key, match_key_sql
 from pydantic import ValidationError
@@ -398,21 +392,9 @@ class StoredSearchAnswerProfile:
     archived_at: datetime | None = None
 
 
-_SHARED_ORACLE_POOL: OraclePoolProtocol | None = None
-# 共有 pool を作ったときの (pool の id, 接続の設定の指紋)（#2102）。別の製品・別の worker が
-# データベースの設定を保存し、`get_settings()` が読み直したら、次に借りるときに新しい設定で pool を
-# 作り直す。ここで作っていない pool（テストが差し込んだもの）は作り直さない。
-_SHARED_ORACLE_POOL_KEY: tuple[int, str] | None = None
-# 共有 pool の作成・入れ替え（#820）。捨てた pool のうち貸し出し中で閉じられなかったものは、
-# 終了時（`close_oracle_pool`）に閉じる。
-_SHARED_ORACLE_POOL_LOCK = threading.Lock()
-_RETIRED_ORACLE_POOLS: list[OraclePoolProtocol] = []
-# 捨てた pool を閉じる処理を走らせる（既定は別のスレッド。テストは同期にする）。
-_ORACLE_POOL_CLOSER: PoolCloser = close_in_background
+# プロセスで 1 つの共有 pool。作り方・大きさ・作り直しは 3 製品で共通（#7417）。
+_SHARED_ORACLE_POOL = SharedOraclePool(name="rag")
 _ORACLE_CLIENT_INITIALIZED_LIB_DIR: str | None = None
-# 共有 pool の min(開いておく接続の数)。backend の API は起動時に ``warm_oracle_pool`` で
-# ``RAG_ORACLE_POOL_MIN`` にし、作り直す pool も同じにする。取込の job のプロセスなどは 1(#1498)。
-_SHARED_ORACLE_POOL_MIN = 1
 _DB_TEST_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="oracle_db_test_")
 
 
@@ -11652,29 +11634,9 @@ class OracleClient:
     def acquire_connection(self) -> OracleConnectionProtocol:
         """共有 pool から connection を借りる（返すのは呼び出し側の `close()`）。
 
-        DB の停止中に作った pool が起動後も接続を返さない（`DPY-4005`）ときは、その pool を捨てて
-        新しい pool で 1 回だけやり直す。接続できないときは pool を捨てて例外を返す（次の要求は
-        新しい pool から始める）。判定は 3 製品共通の `recover_pool_error`（#820）。
+        壊れた pool の作り直しは、3 製品で共通の `SharedOraclePool` が持つ（#820）。
         """
-        pool = self._pool()
-        try:
-            return pool.acquire()
-        except Exception as exc:
-            if self._pool_instance is not None:
-                raise  # 明示の pool（テスト・呼び出し側の管理）は作り直さない
-            action = recover_pool_error(pool, exc)
-            if action == "raise":
-                raise
-            _discard_shared_pool(pool, reason=action, exc=exc)
-            if action == "discard":
-                raise
-        fresh = self._pool()
-        try:
-            return fresh.acquire()
-        except Exception as exc:
-            if recover_pool_error(fresh, exc) != "raise":
-                _discard_shared_pool(fresh, reason="retry_failed", exc=exc)
-            raise
+        return self._pool().acquire()
 
     def open_dedicated_connection(self) -> OracleConnectionProtocol:
         """共有 pool を通さない専用の接続を開く（閉じるのは呼び出し側の `close()`）。
@@ -11701,53 +11663,14 @@ class OracleClient:
         return self._pool()
 
     def _pool(self) -> OraclePoolProtocol:
-        """python-oracledb connection pool を遅延初期化する。"""
+        """共有 pool の借り口（pool は最初に借りるときに作る）。"""
         if self._pool_instance is not None:
             return self._pool_instance
-        global _SHARED_ORACLE_POOL, _SHARED_ORACLE_POOL_KEY
-        key = _shared_pool_settings_key(self._settings)
-        stale: OraclePoolProtocol | None = None
-        try:
-            with _SHARED_ORACLE_POOL_LOCK:
-                if _SHARED_ORACLE_POOL is not None:
-                    recorded = _SHARED_ORACLE_POOL_KEY
-                    if (
-                        recorded is None
-                        or recorded[0] != id(_SHARED_ORACLE_POOL)
-                        or recorded[1] == key
-                    ):
-                        return _SHARED_ORACLE_POOL
-                    # 接続の設定が変わった（別の製品・別の worker が保存した。#2102）。古い pool は
-                    # 貸し出し中の接続を止めずに閉じ、新しい設定で作り直す。
-                    stale, _SHARED_ORACLE_POOL = _SHARED_ORACLE_POOL, None
-                    _SHARED_ORACLE_POOL_KEY = None
-                return self._create_shared_pool_locked(key)
-        finally:
-            if stale is not None:
-                _retire_shared_pool(stale)
-
-    def _create_shared_pool_locked(self, key: str) -> OraclePoolProtocol:
-        """共有 pool を作る（`_SHARED_ORACLE_POOL_LOCK` の中で呼ぶ）。"""
-        global _SHARED_ORACLE_POOL, _SHARED_ORACLE_POOL_KEY
-        oracledb = importlib.import_module("oracledb")
-        _init_oracle_client(oracledb, self._settings)
-        pool_kwargs = shared_pool_connect_kwargs(self._settings)
-        pool_kwargs.update(
-            {
-                "min": min(_SHARED_ORACLE_POOL_MIN, self._settings.oracle_pool_max),
-                "max": self._settings.oracle_pool_max,
-                "increment": 1,
-                # 接続を返せないときに無期限に待たない（壊れた pool を作り直すため。#820）。
-                "getmode": oracledb.POOL_GETMODE_TIMEDWAIT,
-                "wait_timeout": DEFAULT_WAIT_TIMEOUT_MS,
-                # result cache（ADB の内部エラーと接続断。#333）と並列 DML（#5314）を使わない。
-                "session_callback": init_oracle_session,
-            }
+        _init_oracle_client(importlib.import_module("oracledb"), self._settings)
+        _SHARED_ORACLE_POOL.resize(OraclePoolSize.for_process(self._settings.oracle_pool_size))
+        return cast(
+            OraclePoolProtocol, _SHARED_ORACLE_POOL.bind(shared_pool_connect_kwargs(self._settings))
         )
-        pool: OraclePoolProtocol = oracledb.create_pool(**pool_kwargs)
-        _SHARED_ORACLE_POOL = pool
-        _SHARED_ORACLE_POOL_KEY = (id(pool), key)
-        return pool
 
     def _validate_embedding_width(self, embedding: list[float], label: str) -> None:
         """Oracle VECTOR(1536, FLOAT32) に保存/検索できる幅か検証する。"""
@@ -16776,111 +16699,21 @@ def _bounded_int_literal(value: int, *, name: str, minimum: int, maximum: int) -
 
 
 def warm_oracle_pool(settings: Settings | None = None) -> bool:
-    """backend の API の起動時に共有 pool を作り、接続を ``RAG_ORACLE_POOL_MIN`` 本開く(#1498)。
+    """backend の API の起動時に共有 pool を作り、接続を開いておく(#1498)。
 
-    起動直後の問で接続の作成(1 本 0.5〜1 秒)を待たないため。このプロセスで作り直す pool も同じ
-    min にする。python-oracledb の Thin mode は min までの接続を pool の中のスレッドで開くため、
-    ここでは待たない(Thick mode は作る間だけ待つ。呼び出し側はスレッドで呼ぶ)。接続の設定が
-    無ければ何もせず False を返す。
+    起動直後の問で接続の作成(1 本 0.5〜1 秒)を待たないため。残りの接続は、1 本借りて返す間に
+    python-oracledb が pool の中のスレッドで開く。接続の設定が無ければ何もせず False を返す。
     """
-    global _SHARED_ORACLE_POOL_MIN
-    settings = settings or get_settings()
-    client = OracleClient(settings)
+    client = OracleClient(settings or get_settings())
     if not client.is_connection_configured():
         return False
-    _SHARED_ORACLE_POOL_MIN = max(1, min(settings.oracle_pool_min, settings.oracle_pool_max))
-    client.connection_pool()
+    client.acquire_connection().close()
     return True
 
 
 def close_oracle_pool() -> None:
-    """共有 Oracle pool を閉じる。アプリ終了時・DB 設定の保存時に呼び出す。
-
-    貸し出し中の接続がある pool は閉じずに残し、次に呼ばれたときに閉じ直す。`force=True` では
-    閉じない（別のスレッドがその接続で SQL を実行中だと python-oracledb がプロセスごと
-    落ちる。#6104）。
-    """
-    global _SHARED_ORACLE_POOL, _SHARED_ORACLE_POOL_KEY
-    with _SHARED_ORACLE_POOL_LOCK:
-        pools = [*_RETIRED_ORACLE_POOLS]
-        _RETIRED_ORACLE_POOLS.clear()
-        if _SHARED_ORACLE_POOL is not None:
-            pools.append(_SHARED_ORACLE_POOL)
-        _SHARED_ORACLE_POOL = None
-        _SHARED_ORACLE_POOL_KEY = None
-    busy: list[OraclePoolProtocol] = []
-    for pool in pools:
-        try:
-            pool.close()
-        except Exception:  # noqa: BLE001 - 貸し出し中。次に呼ばれたときに閉じ直す
-            busy.append(pool)
-    with _SHARED_ORACLE_POOL_LOCK:
-        _RETIRED_ORACLE_POOLS.extend(busy)
-
-
-def _shared_pool_settings_key(settings: Settings) -> str:
-    """共有 pool の接続の設定の指紋（資格情報を含むため、生値は保持・出力しない。#2102）。
-
-    `get_settings()` が `.env` を読み直して接続先・資格情報・Wallet が変わったら、pool を
-    作り直す。接続引数（`shared_pool_connect_kwargs`）は Wallet のファイルを見るので、借りるたびに
-    作らず、元の設定の値で比べる。
-    """
-    payload = json.dumps(
-        [
-            settings.oracle_user,
-            settings.oracle_password,
-            settings.oracle_dsn,
-            settings.resolved_oracle_wallet_dir,
-            settings.oracle_wallet_password,
-            settings.oracle_client_lib_dir,
-            getattr(settings, "oracle_tcp_connect_timeout_seconds", None),
-            settings.oracle_pool_max,
-        ],
-        ensure_ascii=False,
-        default=str,
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _retire_shared_pool(pool: OraclePoolProtocol) -> None:
-    """設定が変わって使わなくなった共有 pool を閉じる（貸し出し中なら終了時に閉じる。#2102）。"""
-
-    def close() -> None:
-        try:
-            pool.close()
-        except Exception:  # noqa: BLE001 - 貸し出し中。終了時に閉じる
-            with _SHARED_ORACLE_POOL_LOCK:
-                _RETIRED_ORACLE_POOLS.append(pool)
-
-    _ORACLE_POOL_CLOSER(close)
-    logger.info("oracle_pool_settings_changed", extra={"pool": "rag"})
-
-
-def _discard_shared_pool(pool: OraclePoolProtocol, *, reason: str, exc: BaseException) -> None:
-    """壊れた共有 pool を捨てる（次に借りるときに作り直す。#820）。
-
-    閉じるのは別のスレッド。貸し出し中の接続があって閉じられなければ、その接続を使っている処理は
-    止めずに終了時に閉じる。
-    """
-    global _SHARED_ORACLE_POOL
-    with _SHARED_ORACLE_POOL_LOCK:
-        if _SHARED_ORACLE_POOL is not pool:
-            return  # 別のスレッドが入れ替え済み
-        _SHARED_ORACLE_POOL = None
-
-    def close() -> None:
-        try:
-            pool.close()
-        except Exception:  # noqa: BLE001 - 貸し出し中。終了時に閉じる
-            with _SHARED_ORACLE_POOL_LOCK:
-                _RETIRED_ORACLE_POOLS.append(pool)
-
-    # `pool.close()` は試している接続が終わるまで戻らないことがあるため、要求と lock を止めない。
-    _ORACLE_POOL_CLOSER(close)
-    logger.warning(
-        "oracle_pool_discarded",
-        extra={"pool": "rag", "reason": reason, **oracle_error_log_fields(exc)},
-    )
+    """共有 Oracle pool を閉じる。アプリ終了時・DB 設定の保存時に呼び出す。"""
+    _SHARED_ORACLE_POOL.close()
 
 
 async def test_oracle_connection(
@@ -16986,10 +16819,8 @@ def _init_oracle_client(oracledb: Any, settings: Settings) -> None:
 def _oracle_connection_configured(client: OracleClient) -> bool:
     """実 DB に接続する設定または明示 pool があるかを返す。"""
     settings = client._settings
-    return (
-        client._pool_instance is not None
-        or bool(settings.oracle_user.strip() and settings.oracle_dsn.strip())
-        or _SHARED_ORACLE_POOL is not None
+    return client._pool_instance is not None or bool(
+        settings.oracle_user.strip() and settings.oracle_dsn.strip()
     )
 
 

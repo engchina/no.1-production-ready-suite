@@ -138,6 +138,8 @@ class _FakeOracleDb:
     def connection(self) -> "_FakeOracleConnection":
         return _FakeOracleConnection(self)
 
+    pooled_connection = connection
+
 
 class _FakeOracleConnection:
     def __init__(self, db: _FakeOracleDb) -> None:
@@ -370,6 +372,8 @@ class _FakeRuntimeOracleAdapter(OracleNl2SqlAdapter):
                 conn.call_timeout = int(max(1.0, float(call_timeout_seconds)) * 1000)
                 self.db.call_timeouts.append(conn.call_timeout)
             yield conn
+
+    pooled_connection = connection
 
     @contextmanager
     def runtime_connection(self, *, call_timeout_seconds: float | None = None) -> Iterator[Any]:

@@ -27,7 +27,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, MagicMock, MagicMock]
     synthetic.get.return_value.targets = [MagicMock(table_name="APP.T")]
     synthetic.get.return_value.request = {"_object_ids": {"APP.T": 7}}
     synthetic.adapter._db_admin_identity.return_value = MagicMock(owner="APP", object_name="T")
-    cursor = synthetic.adapter.connection.return_value.__enter__.return_value.cursor
+    cursor = synthetic.adapter.pooled_connection.return_value.__enter__.return_value.cursor
     cursor.return_value.__enter__.return_value.fetchone.return_value = (7,)
     synthetic.adapter.execute_select.return_value = QueryResults(columns=[], rows=[], total=0)
     synthetic.get.return_value.targets[0].model_dump.return_value = {}

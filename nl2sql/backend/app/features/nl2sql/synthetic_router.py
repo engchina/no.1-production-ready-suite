@@ -84,7 +84,7 @@ def get_results(
             raise HTTPException(403, "業務プロファイルの利用権限が変更されています。")
         return ApiResponse(data=service.preview.results(run, table_name, limit))
     identity = service.adapter._db_admin_identity(table_name)
-    with service.adapter.connection() as conn, conn.cursor() as cur:
+    with service.adapter.pooled_connection() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT OBJECT_ID FROM ALL_OBJECTS WHERE OWNER=:owner "
             "AND OBJECT_NAME=:name AND OBJECT_TYPE='TABLE'",

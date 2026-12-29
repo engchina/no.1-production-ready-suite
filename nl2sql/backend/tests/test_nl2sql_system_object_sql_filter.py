@@ -203,7 +203,7 @@ class _Database:
         yield _SqliteConnection(self.connection, self.executed, self.fetched)
 
     # DeepSecService の pool の代わり。
-    control_connection = connect
+    control_read_connection = connect
 
 
 def _business_names() -> list[str]:
@@ -322,7 +322,7 @@ def test_schema_owner_counts_only_business_objects(monkeypatch: pytest.MonkeyPat
 
     database = _Database()
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", database.connect)
+    monkeypatch.setattr(adapter, "pooled_connection", database.connect)
 
     owners = adapter.fetch_schema_owners()
 
@@ -349,7 +349,7 @@ def test_db_admin_table_and_view_lists_select_only_business_objects(
 
     database = _Database()
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", database.connect)
+    monkeypatch.setattr(adapter, "pooled_connection", database.connect)
 
     items = adapter.list_db_admin_objects(object_type)
 
@@ -393,7 +393,7 @@ def test_object_columns_read_only_kind_and_columns_of_business_objects(
     connection = MagicMock()
     connection.__enter__.return_value.cursor.return_value = _Cursor()
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", lambda: connection)
+    monkeypatch.setattr(adapter, "pooled_connection", lambda: connection)
 
     catalog = adapter.fetch_object_columns({(OWNER, "ORDERS"), (OWNER, "V_ORDERS")})
 
@@ -411,7 +411,7 @@ def test_schema_manifest_selects_only_business_objects(monkeypatch: pytest.Monke
 
     database = _Database()
     adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", database.connect)
+    monkeypatch.setattr(adapter, "pooled_connection", database.connect)
     monkeypatch.setattr(adapter, "_schema_owner_filter", lambda _column: ("1 = 1", {}))
 
     manifest = adapter.fetch_schema_manifest()

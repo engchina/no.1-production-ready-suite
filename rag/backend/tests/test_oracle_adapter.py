@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pr_backend_core.oracle_pool import SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
 
 import app.clients.oracle as oracle_module
@@ -72,20 +73,20 @@ def test_close_oracle_pool_keeps_busy_shared_pool_without_force(
     閉じられなかった pool は残し、次に呼ばれたときに閉じ直す。
     """
     pool = BusyPool()
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", pool)
-    monkeypatch.setattr(oracle_module, "_RETIRED_ORACLE_POOLS", [])
+    monkeypatch.setattr(oracle_module._SHARED_ORACLE_POOL, "_pool", pool)
 
     oracle_module.close_oracle_pool()
 
-    assert pool.close_forces == [False]
-    assert oracle_module._SHARED_ORACLE_POOL is None
-    assert [pool] == oracle_module._RETIRED_ORACLE_POOLS
+    assert pool.close_forces and not any(pool.close_forces)
 
     pool.busy = False
     oracle_module.close_oracle_pool()
+    closed = list(pool.close_forces)
+    oracle_module.close_oracle_pool()
 
-    assert pool.close_forces == [False, False]
-    assert oracle_module._RETIRED_ORACLE_POOLS == []
+    # 閉じられたら、もう閉じ直さない。
+    assert pool.close_forces == closed
+    assert not any(closed)
 
 
 class _RecoveringDb:
@@ -129,8 +130,11 @@ def test_shared_pool_created_while_db_down_recovers_after_start(
 ) -> None:
     """DB の停止中に作った共有 pool を、起動後はプロセスを再起動せずに作り直して使う（#820）。"""
     db = _RecoveringDb()
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    monkeypatch.setattr(oracle_module, "_ORACLE_POOL_CLOSER", lambda task: task())
+    monkeypatch.setattr(
+        oracle_module,
+        "_SHARED_ORACLE_POOL",
+        SharedOraclePool(name="rag", oracledb_loader=lambda: db, pool_closer=lambda task: task()),
+    )
     monkeypatch.setattr("app.clients.oracle.importlib.import_module", lambda name: db)
     settings = Settings.model_construct(
         oracle_user="rag_app",
@@ -141,13 +145,15 @@ def test_shared_pool_created_while_db_down_recovers_after_start(
         oracle_wallet_password="",
     )
     client = OracleClient(settings=settings)
-    client.connection_pool()  # 停止中に作られた pool
+    with pytest.raises(RuntimeError):
+        client.acquire_connection()  # 停止中に作られた pool
+    created = len(db.pools)
 
     db.up = True
     connection = client.acquire_connection()
 
     assert connection is not None
-    assert len(db.pools) == 2
+    assert len(db.pools) == created + 1
     assert db.pools[0].closed == 1
     # 無期限に待たない（壊れた pool を作り直せるように）。
     assert db.kwargs[0]["getmode"] == db.POOL_GETMODE_TIMEDWAIT
@@ -165,8 +171,11 @@ def test_shared_pool_is_recreated_when_database_settings_change(
     """
     db = _RecoveringDb()
     db.up = True
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    monkeypatch.setattr(oracle_module, "_ORACLE_POOL_CLOSER", lambda task: task())
+    monkeypatch.setattr(
+        oracle_module,
+        "_SHARED_ORACLE_POOL",
+        SharedOraclePool(name="rag", oracledb_loader=lambda: db, pool_closer=lambda task: task()),
+    )
     monkeypatch.setattr("app.clients.oracle.importlib.import_module", lambda name: db)
     settings = Settings.model_construct(
         oracle_user="rag_app",
@@ -177,31 +186,19 @@ def test_shared_pool_is_recreated_when_database_settings_change(
         oracle_wallet_password="",
     )
     client = OracleClient(settings=settings)
-    first = client.connection_pool()
-    assert client.connection_pool() is first
+    client.acquire_connection()
+    client.acquire_connection()
+    assert len(db.pools) == 1
 
     # `get_settings()` が `.env` を読み直すと、同じ Settings の値が書き換わる。
     settings.oracle_dsn = "otherdb_high"
-    second = client.connection_pool()
+    client.acquire_connection()
+    client.acquire_connection()
 
-    assert second is not first
     assert [kwargs["dsn"] for kwargs in db.kwargs] == ["ragdb_high", "otherdb_high"]
     assert db.pools[0].closed == 1
-    assert client.connection_pool() is second
 
     oracle_module.close_oracle_pool()
-
-
-def test_shared_pool_injected_without_settings_key_is_kept(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """ここで作っていない pool（テストが差し込んだもの）は、設定の指紋で作り直さない。"""
-    pool = object()
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", pool)
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL_KEY", (0, "other"))
-    client = OracleClient(settings=Settings.model_construct(oracle_user="u", oracle_dsn="d"))
-
-    assert client.connection_pool() is pool
 
 
 def test_datetime_value_attaches_utc_to_naive_database_values() -> None:
@@ -241,11 +238,8 @@ async def test_vector_index_build_params_unknown_when_unreadable(
     assert await client.get_vector_index_build_params() is None
 
 
-async def test_vector_index_build_params_unknown_without_connection_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_vector_index_build_params_unknown_without_connection_settings() -> None:
     """接続設定がなければ DB に接続せず None を返す。"""
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
     client = OracleClient(
         settings=Settings.model_construct(oracle_user="", oracle_dsn=""),
         db_call_runner=_run_inline,
@@ -555,11 +549,13 @@ def test_shared_pool_retries_only_for_the_server(
         created.append(kwargs)
         return pool
 
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
+    fake_oracledb = SimpleNamespace(create_pool=fake_create_pool, POOL_GETMODE_TIMEDWAIT=3)
     monkeypatch.setattr(
-        "app.clients.oracle.importlib.import_module",
-        lambda name: SimpleNamespace(create_pool=fake_create_pool, POOL_GETMODE_TIMEDWAIT=3),
+        oracle_module,
+        "_SHARED_ORACLE_POOL",
+        SharedOraclePool(name="rag", oracledb_loader=lambda: fake_oracledb),
     )
+    monkeypatch.setattr("app.clients.oracle.importlib.import_module", lambda name: fake_oracledb)
     settings = Settings.model_construct(
         oracle_user="rag_app",
         oracle_password="db-secret",
@@ -568,12 +564,12 @@ def test_shared_pool_retries_only_for_the_server(
         oracle_wallet_dir=str(tmp_path),
         oracle_wallet_password="",
         oracle_tcp_connect_timeout_seconds=7.0,
-        oracle_pool_max=4,
+        oracle_pool_size=4,
     )
     if cli:
         enable_cli_connect_mode()
 
-    assert OracleClient(settings=settings).connection_pool() is pool
+    assert OracleClient(settings=settings).acquire_connection() is pool.connection
 
     kwargs = created[0]
     assert kwargs["config_dir"] == str(tmp_path) and kwargs["getmode"] == 3
@@ -594,7 +590,7 @@ def test_oracle_pool_initializes_instant_client_when_configured(
 ) -> None:
     """共有 pool 作成も thin ではなく nl2sql と同じ thick client に寄せる。"""
     calls: list[tuple[str, object]] = []
-    pool = FakeOraclePool()
+    connection = object()
 
     def fake_init_oracle_client(*, lib_dir: str) -> None:
         calls.append(("init", lib_dir))
@@ -602,18 +598,20 @@ def test_oracle_pool_initializes_instant_client_when_configured(
     def fake_create_pool(**kwargs: object) -> object:
         calls.append(("create_pool", kwargs["dsn"]))
         calls.append(("session_callback", kwargs.get("session_callback")))
-        return pool
+        return SimpleNamespace(acquire=lambda: connection)
 
-    monkeypatch.setattr(oracle_module, "_SHARED_ORACLE_POOL", None)
-    monkeypatch.setattr(oracle_module, "_ORACLE_CLIENT_INITIALIZED_LIB_DIR", None)
-    monkeypatch.setattr(
-        "app.clients.oracle.importlib.import_module",
-        lambda name: SimpleNamespace(
-            create_pool=fake_create_pool,
-            init_oracle_client=fake_init_oracle_client,
-            POOL_GETMODE_TIMEDWAIT=3,
-        ),
+    fake_oracledb = SimpleNamespace(
+        create_pool=fake_create_pool,
+        init_oracle_client=fake_init_oracle_client,
+        POOL_GETMODE_TIMEDWAIT=3,
     )
+    monkeypatch.setattr(
+        oracle_module,
+        "_SHARED_ORACLE_POOL",
+        SharedOraclePool(name="rag", oracledb_loader=lambda: fake_oracledb),
+    )
+    monkeypatch.setattr(oracle_module, "_ORACLE_CLIENT_INITIALIZED_LIB_DIR", None)
+    monkeypatch.setattr("app.clients.oracle.importlib.import_module", lambda name: fake_oracledb)
     settings = Settings.model_construct(
         oracle_user="rag_app",
         oracle_password="db-secret",
@@ -625,7 +623,7 @@ def test_oracle_pool_initializes_instant_client_when_configured(
 
     client = OracleClient(settings=settings)
 
-    assert client.connection_pool() is pool
+    assert client.acquire_connection() is connection
     assert calls[0] == ("init", str(tmp_path / "instantclient_23_26"))
     assert calls[1] == ("create_pool", "ragdb_high")
     # 新しい接続ごとに共通の初期化で result cache と並列 DML を無効にする（#333・#5314・#5595）。

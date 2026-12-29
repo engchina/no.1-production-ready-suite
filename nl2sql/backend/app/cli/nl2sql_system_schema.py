@@ -95,7 +95,7 @@ def _check() -> int:
 
     try:
         ok, summary = deployment_check_summary(system_schema_manager.status())
-        with get_oracle_pool_manager().control_connection() as connection:
+        with get_oracle_pool_manager().control_read_connection() as connection:
             missing = missing_security_tables(connection)
     except Exception as exc:
         print(deployment_check_error_summary(exc, connect_kwargs=_connect_kwargs))  # noqa: T201

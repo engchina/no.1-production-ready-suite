@@ -16,6 +16,7 @@ Oracle Deep Data Security では、`USE DATA GRANTS ONLY` が無効な表は従�
 from __future__ import annotations
 
 import re
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ import app.clients.oracle_runtime as oracle_runtime
 import app.settings as app_settings
 from app.clients.oracle_runtime import OraclePoolManager
 from app.clients.oracle_statement_executor import OracleStatementExecutor
+from app.features.nl2sql import oracle_adapter
 from app.security.deepsec import (
     DEEPSEC_APPLY_CONFIRMATION,
     DEEPSEC_RESET_CONFIRMATION,
@@ -223,6 +225,7 @@ def _service(
     security.bootstrap()
     manager = OraclePoolManager(settings)
     monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _ModelPool(model))
+    monkeypatch.setattr(manager, "control_connection", lambda: closing(_ModelPool(model).acquire()))
     monkeypatch.setattr(DeepSecService, "_validate_data_entitlement", lambda *_args, **_kw: None)
     monkeypatch.setattr("app.security.deepsec.close_oracle_pools", lambda: None)
     return DeepSecService(settings, security, manager)
@@ -601,11 +604,16 @@ def test_data_pool_is_recreated_when_data_user_password_changes(
         def __init__(self, password: object) -> None:
             self.password = password
 
+        def acquire(self) -> Pool:
+            return self
+
         def close(self, *, force: bool = False) -> None:
             _ = force
             closed.append(str(self.password))
 
     class OracleDb:
+        POOL_GETMODE_TIMEDWAIT = 3
+
         @staticmethod
         def create_pool(**kwargs: object) -> Pool:
             created.append(kwargs)
@@ -613,16 +621,18 @@ def test_data_pool_is_recreated_when_data_user_password_changes(
 
     manager = OraclePoolManager(settings)
     monkeypatch.setattr(manager, "_load_oracledb", lambda: OracleDb())
+    for shared in (oracle_adapter._APP_CONNECTION_POOL, oracle_runtime._DATA_USER_CONNECTION_POOL):
+        monkeypatch.setattr(shared, "_oracledb_loader", lambda: OracleDb())
     monkeypatch.setattr(
         "app.clients.oracle_runtime.oracle_connect_kwargs",
         lambda _settings, **kwargs: dict(kwargs),
     )
 
-    first = manager._get_pool(data_plane=True)
-    assert manager._get_pool(data_plane=True) is first
+    first = manager._get_pool(data_plane=True).acquire()
+    assert manager._get_pool(data_plane=True).acquire() is first
 
     settings.oracle_deepsec_data_user_password = "Rotated!Secret123"
-    second = manager._get_pool(data_plane=True)
+    second = manager._get_pool(data_plane=True).acquire()
 
     assert second is not first
     assert closed == ["DeepSecret!123"]
@@ -641,11 +651,16 @@ def test_control_pool_is_recreated_when_database_settings_change(
         def __init__(self, dsn: object) -> None:
             self.dsn = dsn
 
+        def acquire(self) -> Pool:
+            return self
+
         def close(self, *, force: bool = False) -> None:
             _ = force
             closed.append(self.dsn)
 
     class OracleDb:
+        POOL_GETMODE_TIMEDWAIT = 3
+
         @staticmethod
         def create_pool(**kwargs: object) -> Pool:
             created.append(kwargs)
@@ -653,55 +668,20 @@ def test_control_pool_is_recreated_when_database_settings_change(
 
     manager = OraclePoolManager(settings)
     monkeypatch.setattr(manager, "_load_oracledb", lambda: OracleDb())
-    monkeypatch.setattr(
-        "app.clients.oracle_runtime.oracle_connect_kwargs",
-        lambda current, **kwargs: {"dsn": current.oracle_dsn, **kwargs},
-    )
-
-    first = manager._get_pool(data_plane=False)
-    data = manager._get_pool(data_plane=True)
-    assert manager._get_pool(data_plane=False) is first
+    for shared in (oracle_adapter._APP_CONNECTION_POOL, oracle_runtime._DATA_USER_CONNECTION_POOL):
+        monkeypatch.setattr(shared, "_oracledb_loader", lambda: OracleDb())
+    first = manager._get_pool(data_plane=False).acquire()
+    data = manager._get_pool(data_plane=True).acquire()
+    assert manager._get_pool(data_plane=False).acquire() is first
 
     settings.oracle_dsn = "other_high"
-    second = manager._get_pool(data_plane=False)
+    second = manager._get_pool(data_plane=False).acquire()
 
     assert second is not first
     assert closed == ["test"]
     assert [item["dsn"] for item in created] == ["test", "test", "other_high"]
     # DATA USER の pool も、接続先が変わったら作り直す
-    assert manager._get_pool(data_plane=True) is not data
-
-
-def test_busy_pool_is_kept_without_force_and_closed_later(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """貸し出し中の pool は force で閉じず残し、次に閉じるときに閉じ直す（#6104）。
-
-    force で閉じると、その接続で SQL を実行中の別スレッドごとプロセスが落ちる。
-    """
-    monkeypatch.setattr(oracle_runtime, "_RETIRED_POOLS", [])
-    forces: list[bool] = []
-
-    class Pool:
-        busy = True
-
-        def close(self, *, force: bool = False) -> None:
-            forces.append(force)
-            if self.busy and not force:
-                raise RuntimeError("DPY-1005: connection pool cannot be closed")
-
-    manager = OraclePoolManager(_settings())
-    pool = Pool()
-    manager._control_pool = pool
-
-    manager.close()
-    assert forces == [False]
-    assert [pool] == oracle_runtime._RETIRED_POOLS
-
-    pool.busy = False
-    OraclePoolManager(_settings()).close()
-    assert forces == [False, False]
-    assert oracle_runtime._RETIRED_POOLS == []
+    assert manager._get_pool(data_plane=True).acquire() is not data
 
 
 def test_deepsec_is_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from app.clients import oracle_runtime
 from app.clients.oracle_runtime import OraclePoolManager
+from app.features.nl2sql import oracle_adapter
 from app.features.nl2sql.oracle_adapter import OracleAdapterError
 from app.security.deepsec import (
     DEEPSEC_APPLY_CONFIRMATION,
@@ -219,8 +220,25 @@ class _TargetObjectPools:
         self.executed: list[tuple[str, dict[str, object]]] = []
 
     @contextmanager
-    def control_connection(self) -> Iterator[Any]:
+    def control_read_connection(self) -> Iterator[Any]:
         yield _TargetObjectConnection(self)
+
+
+def _use_pool(
+    monkeypatch: pytest.MonkeyPatch, manager: OraclePoolManager, pool: Callable[[], Any]
+) -> None:
+    """読み取り（pool）と DDL（単発）の接続を、同じ代役から出す。"""
+
+    @contextmanager
+    def control_connection() -> Iterator[Any]:
+        connection = pool().acquire()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool())
+    monkeypatch.setattr(manager, "control_connection", control_connection)
 
 
 def _target_object_service(
@@ -616,7 +634,7 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
     security = SecurityService(store, settings)
     security.bootstrap()
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: StatusPool())
+    _use_pool(monkeypatch, manager, lambda: StatusPool())
     service = DeepSecService(settings, security, manager)
 
     status = service.status()
@@ -706,7 +724,7 @@ def test_verify_requires_managed_data_grant_on_data_role(
         data_grant_name="NL2SQL_DG_VERIFY",
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: VerifyPool())
+    _use_pool(monkeypatch, manager, lambda: VerifyPool())
     service = DeepSecService(settings, security, manager)
     monkeypatch.setattr(
         service,
@@ -794,7 +812,7 @@ def test_verify_fails_when_target_has_enabled_vpd_policy(
         data_grant_name="NL2SQL_DG_VERIFY",
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: VerifyPool())
+    _use_pool(monkeypatch, manager, lambda: VerifyPool())
     service = DeepSecService(settings, security, manager)
     monkeypatch.setattr(
         service,
@@ -1367,7 +1385,7 @@ def test_data_entitlement_apply_rejects_predicate_over_4000_before_oracle(
         lambda *_args, **_kwargs: executed.append(True),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     with pytest.raises(SecurityApiError, match="4000"):
@@ -1481,7 +1499,7 @@ def test_apply_role_step_creates_missing_end_user_before_data_role_grant(
     monkeypatch.setattr("app.security.deepsec.close_oracle_pools", lambda: None)
     monkeypatch.setattr("app.security.deepsec.oracle_statement_executor.execute", fake_execute)
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     result = service.apply_step(
@@ -1593,7 +1611,7 @@ def test_apply_maps_ora_52516_to_next_action_guidance(
         ],
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     with pytest.raises(SecurityApiError) as exc_info:
@@ -1703,7 +1721,7 @@ def test_data_entitlement_apply_executes_generated_sql_and_marks_applied(
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
     monkeypatch.setattr(service, "_managed_oracle_data_grants", lambda _cursor: [])
 
@@ -1754,7 +1772,7 @@ def test_data_entitlement_apply_allows_empty_policy_sync_without_sql(
         lambda _conn, statements, **_kwargs: executed.extend(list(statements)),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
     monkeypatch.setattr(service, "_managed_oracle_data_grants", lambda _cursor: [])
 
@@ -1792,7 +1810,7 @@ def test_data_entitlement_apply_all_deleted_drops_stale_grants_and_disables_targ
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
     result = service.apply_data_entitlements(
         "role-sales",
@@ -1839,7 +1857,7 @@ def test_data_entitlement_apply_replaces_deleted_grant_with_new_grant_on_same_ta
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
     result = service.apply_data_entitlements(
         "role-sales",
@@ -1892,7 +1910,7 @@ def test_data_entitlement_preview_and_apply_cover_all_role_grants(
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     preview = service.preview_data_entitlements(
@@ -1964,7 +1982,7 @@ def test_data_entitlement_preview_includes_role_scoped_deletion_without_other_ro
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     preview = service.preview_data_entitlements(
@@ -2044,7 +2062,7 @@ def test_data_entitlement_apply_failure_preserves_previous_role_snapshot(
         lambda *_args, **_kwargs: [{"status": "error", "index": 1, "error_message": "ORA-20000"}],
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     with pytest.raises(SecurityApiError, match="ORA-20000"):
@@ -2105,7 +2123,7 @@ def test_data_entitlement_preview_generates_sql_without_store_or_oracle_executio
         lambda *_args, **_kwargs: pytest.fail("preview must not update apply state"),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     result = service.preview_data_entitlements(
@@ -2157,7 +2175,7 @@ def test_data_entitlement_preview_id_keeps_saved_apply_sql_stable(
     )
     monkeypatch.setattr(DeepSecService, "_validate_data_entitlement", lambda *_args: None)
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     preview = service.preview_data_entitlements(  # type: ignore[index]
@@ -2180,7 +2198,9 @@ def test_data_entitlement_preview_id_keeps_saved_apply_sql_stable(
     assert preview["checksum"] == _data_grant_checksum_for_test(apply_sql)
 
 
-def test_data_entitlement_preview_rejects_invalid_columns() -> None:
+def test_data_entitlement_preview_rejects_invalid_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class PreviewCursor:
         def __init__(self) -> None:
             self.sql = ""
@@ -2220,7 +2240,8 @@ def test_data_entitlement_preview_rejects_invalid_columns() -> None:
         entitlements=[],
     )
     manager = OraclePoolManager(settings)
-    manager._control_pool = _FakePool(PreviewConnection())  # type: ignore[arg-type]  # noqa: SLF001
+    pool = _FakePool(cast(Any, PreviewConnection()))
+    _use_pool(monkeypatch, manager, lambda: pool)
     service = DeepSecService(settings, SecurityService(store, settings), manager)
 
     with pytest.raises(SecurityApiError, match="対象 object に存在しない列"):
@@ -2332,7 +2353,7 @@ def test_apply_application_context_after_stale_checksum_closes_pools(
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     result = service.apply_step(
@@ -2391,7 +2412,7 @@ def test_apply_application_context_compile_error_marks_step_failed(
         ],
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     with pytest.raises(SecurityApiError, match="compile error") as exc_info:
@@ -2479,7 +2500,7 @@ def test_reset_executes_fixed_teardown_and_clears_states_without_data_password(
         ),
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     result = service.reset("V001", DEEPSEC_RESET_CONFIRMATION, _principal())
@@ -2532,7 +2553,7 @@ def test_reset_failure_keeps_states_and_does_not_close_pools(
         ],
     )
     manager = OraclePoolManager(settings)
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: _FakePool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: _FakePool(_FakeConnection([])))
     service = DeepSecService(settings, security, manager)
 
     with pytest.raises(SecurityApiError, match="ORA-01031") as exc_info:
@@ -3239,6 +3260,13 @@ class _FakeOracleDb:
         return _FakePool(_FakeConnection([]))
 
 
+def _use_driver(monkeypatch: pytest.MonkeyPatch, manager: OraclePoolManager, fake: Any) -> None:
+    """manager と共有の pool の両方に、代役の driver を使わせる。"""
+    manager._oracledb = fake
+    for pool in (oracle_adapter._APP_CONNECTION_POOL, oracle_runtime._DATA_USER_CONNECTION_POOL):
+        monkeypatch.setattr(pool, "_oracledb_loader", lambda: fake)
+
+
 def test_deepsec_configuration_accepts_thin() -> None:
     OraclePoolManager(_settings(driver_mode="thin")).validate_deepsec_configuration()
 
@@ -3295,15 +3323,16 @@ def test_data_user_login_probe_uses_data_credentials_without_context_calls() -> 
     assert calls == []
     assert connection.closed == 1
     assert pool.closed_force_values == [True]
-    assert manager._data_pool is None
 
 
-def test_data_pool_uses_thin_driver_and_data_user_credentials() -> None:
+def test_data_pool_uses_thin_driver_and_data_user_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     manager = OraclePoolManager(_settings(driver_mode="thin"))
     fake_oracledb = _FakeOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
-    manager._get_pool(data_plane=True)
+    manager._get_pool(data_plane=True).acquire()
 
     assert fake_oracledb.init_calls == []
     assert fake_oracledb.pool_kwargs == [
@@ -3315,16 +3344,20 @@ def test_data_pool_uses_thin_driver_and_data_user_credentials() -> None:
             "retry_count": 2,
             "retry_delay": 1,
             "min": 1,
-            "max": 4,
+            "max": 8,
             "increment": 1,
             "session_callback": init_oracle_session,
             "getmode": 3,
             "wait_timeout": 30_000,
+            "timeout": 300,
+            "ping_interval": 60,
         }
     ]
 
 
-def test_data_pool_invalid_credentials_points_to_data_user_password_sync() -> None:
+def test_data_pool_invalid_credentials_points_to_data_user_password_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class FailingOracleDb(_FakeOracleDb):
         def create_pool(self, **kwargs: object) -> _FakePool:
             self.pool_kwargs.append(kwargs)
@@ -3332,10 +3365,10 @@ def test_data_pool_invalid_credentials_points_to_data_user_password_sync() -> No
 
     manager = OraclePoolManager(_settings(driver_mode="thin"))
     fake_oracledb = FailingOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
-    with pytest.raises(OracleAdapterError) as exc_info:
-        manager._get_pool(data_plane=True)
+    with pytest.raises(OracleAdapterError) as exc_info, manager.data_connection("user-a"):
+        pass
 
     message = str(exc_info.value)
     assert "DeepSec DATA USER の Oracle ログインに失敗しました" in message
@@ -3346,24 +3379,28 @@ def test_data_pool_invalid_credentials_points_to_data_user_password_sync() -> No
     assert fake_oracledb.pool_kwargs[0]["session_callback"] is init_oracle_session
 
 
-def test_deepsec_pool_rejects_thick_before_driver_initialization() -> None:
+def test_deepsec_pool_rejects_thick_before_driver_initialization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     manager = OraclePoolManager(_settings(driver_mode="thick"))
     fake_oracledb = _FakeOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
     with pytest.raises(OracleAdapterError, match="Thin mode"):
-        manager._get_pool(data_plane=True)
+        manager._get_pool(data_plane=True).acquire()
 
     assert fake_oracledb.init_calls == []
     assert fake_oracledb.pool_kwargs == []
 
 
-def test_thick_control_pool_initializes_oracle_client_when_deepsec_disabled() -> None:
+def test_thick_control_pool_initializes_oracle_client_when_deepsec_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     manager = OraclePoolManager(_settings(driver_mode="thick", deepsec_enabled=False))
     fake_oracledb = _FakeOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
-    manager._get_pool(data_plane=False)
+    manager._get_pool(data_plane=False).acquire()
 
     assert fake_oracledb.init_calls == ["/opt/oracle/instantclient"]
     assert fake_oracledb.pool_kwargs == [
@@ -3375,16 +3412,20 @@ def test_thick_control_pool_initializes_oracle_client_when_deepsec_disabled() ->
             "retry_count": 2,
             "retry_delay": 1,
             "min": 1,
-            "max": 4,
+            "max": 8,
             "increment": 1,
             "session_callback": init_oracle_session,
             "getmode": 3,
             "wait_timeout": 30_000,
+            "timeout": 300,
+            "ping_interval": 60,
         }
     ]
 
 
-def test_control_and_data_pools_share_wallet_mtls_network_settings(tmp_path: Path) -> None:
+def test_control_and_data_pools_share_wallet_mtls_network_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     wallet_dir = tmp_path / "wallet"
     wallet_dir.mkdir()
     for file_name in ("tnsnames.ora", "sqlnet.ora", "cwallet.sso", "ewallet.pem"):
@@ -3393,10 +3434,10 @@ def test_control_and_data_pools_share_wallet_mtls_network_settings(tmp_path: Pat
         _settings(connection_security="wallet_mtls", wallet_dir=str(wallet_dir))
     )
     fake_oracledb = _FakeOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
-    manager._get_pool(data_plane=False)
-    manager._get_pool(data_plane=True)
+    manager._get_pool(data_plane=False).acquire()
+    manager._get_pool(data_plane=True).acquire()
 
     assert fake_oracledb.pool_kwargs == [
         {
@@ -3410,11 +3451,13 @@ def test_control_and_data_pools_share_wallet_mtls_network_settings(tmp_path: Pat
             "wallet_location": str(wallet_dir),
             "wallet_password": "ControlPass!123",
             "min": 1,
-            "max": 4,
+            "max": 8,
             "increment": 1,
             "session_callback": init_oracle_session,
             "getmode": 3,
             "wait_timeout": 30_000,
+            "timeout": 300,
+            "ping_interval": 60,
         },
         {
             "user": "DEEPSEC_DATA_USER",
@@ -3427,11 +3470,13 @@ def test_control_and_data_pools_share_wallet_mtls_network_settings(tmp_path: Pat
             "wallet_location": str(wallet_dir),
             "wallet_password": "ControlPass!123",
             "min": 1,
-            "max": 4,
+            "max": 8,
             "increment": 1,
             "session_callback": init_oracle_session,
             "getmode": 3,
             "wait_timeout": 30_000,
+            "timeout": 300,
+            "ping_interval": 60,
         },
     ]
 
@@ -3443,7 +3488,7 @@ def test_data_pool_sets_and_clears_each_actor_without_cross_user_leak(
     connection = _FakeConnection(calls)
     pool = _FakePool(connection)
     manager = OraclePoolManager(_settings(call_timeout_seconds=7.5))
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool)
+    _use_pool(monkeypatch, manager, lambda: pool)
 
     with manager.data_connection("user-a"):
         pass
@@ -3466,7 +3511,7 @@ def test_unscoped_data_connection_applies_call_timeout(
     connection = _FakeConnection(calls)
     pool = _FakePool(connection)
     manager = OraclePoolManager(_settings(call_timeout_seconds=2.25))
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool)
+    _use_pool(monkeypatch, manager, lambda: pool)
 
     with manager.unscoped_data_connection():
         assert connection.call_timeout == 2_250
@@ -3481,8 +3526,7 @@ def test_context_clear_failure_drops_connection_and_fails_closed(
     connection = _FakeConnection(calls, fail_clear=True)
     pool = _FakePool(connection)
     manager = OraclePoolManager(_settings())
-    manager._data_pool = pool
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool)
+    _use_pool(monkeypatch, manager, lambda: pool)
 
     with pytest.raises(Exception, match="context"), manager.data_connection("user-a"):
         pass
@@ -3496,8 +3540,7 @@ def test_context_clear_failure_is_not_masked_by_close_failure(
     connection = _FakeConnection(calls, fail_clear=True, fail_close=True)
     pool = _FakePool(connection)
     manager = OraclePoolManager(_settings())
-    manager._data_pool = pool
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool)
+    _use_pool(monkeypatch, manager, lambda: pool)
 
     with (
         pytest.raises(OracleAdapterError, match="DeepSec context"),
@@ -3516,8 +3559,7 @@ def test_data_connection_close_failure_after_success_drops_without_failing_reque
     connection = _FakeConnection(calls, fail_close=True)
     pool = _FakePool(connection)
     manager = OraclePoolManager(_settings())
-    manager._data_pool = pool
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: pool)
+    _use_pool(monkeypatch, manager, lambda: pool)
 
     with manager.data_connection("user-a"):
         pass
@@ -3570,7 +3612,7 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
     monkeypatch.setattr(oracle_runtime, "_monotonic", lambda: clock[0])
     manager = OraclePoolManager(_settings())
     fake_oracledb = LockedOracleDb()
-    manager._oracledb = fake_oracledb
+    _use_driver(monkeypatch, manager, fake_oracledb)
 
     with pytest.raises(OracleAdapterError) as first, manager.data_connection("user-a"):
         pass
@@ -3578,7 +3620,6 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
     assert "DeepSecret" not in str(first.value)
     # 失敗した pool は捨てる（次は新しい pool で試す）。共有の pool は force で閉じない（#6104）。
     assert fake_oracledb.pools[0].closed_force_values == [False]
-    assert manager._data_pool is None
 
     # 期間内の要求は、接続を試さずにすぐ同じ文で失敗する（ログインの失敗の回数を増やさない）。
     clock[0] += oracle_runtime.DATA_USER_LOGIN_FAILURE_BACKOFF_SECONDS - 1
@@ -3613,7 +3654,7 @@ def test_data_connection_other_errors_are_not_remembered(monkeypatch: pytest.Mon
             raise RuntimeError("DPY-4005: timed out waiting for the connection pool")
 
     manager = OraclePoolManager(_settings())
-    monkeypatch.setattr(manager, "_get_pool", lambda *, data_plane: BusyPool(_FakeConnection([])))
+    _use_pool(monkeypatch, manager, lambda: BusyPool(_FakeConnection([])))
 
     with pytest.raises(RuntimeError, match="DPY-4005"), manager.data_connection("user-a"):
         pass

@@ -180,7 +180,7 @@ class _FakeOracledb:
 
 def test_auth_store_borrows_from_one_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _FakeOracledb()
-    pool = oracle_adapter._AUTH_CONNECTION_POOL  # noqa: SLF001
+    pool = oracle_adapter._APP_CONNECTION_POOL
     pool.close()
     monkeypatch.setattr(pool, "_oracledb_loader", lambda: fake)
     store = OracleSecurityStore(_settings())

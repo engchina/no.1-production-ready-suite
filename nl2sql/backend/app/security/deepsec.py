@@ -1342,7 +1342,7 @@ class DeepSecService:
             "   AND tc.table_name = o.object_name\n"
             f" WHERE {base_filter_sql}"
         )
-        with self.pools.control_connection() as conn, conn.cursor() as db_cursor:
+        with self.pools.control_read_connection() as conn, conn.cursor() as db_cursor:
             db_cursor.execute(sql, binds)
             rows = list(db_cursor.fetchall())
             total: int | None = None
@@ -1429,7 +1429,7 @@ class DeepSecService:
         if requested_type:
             filters.append("o.object_type = :object_type")
             binds["object_type"] = requested_type
-        with self.pools.control_connection() as conn, conn.cursor() as db_cursor:
+        with self.pools.control_read_connection() as conn, conn.cursor() as db_cursor:
             # filter SQL は固定 fragment と bind だけで組み立てる。
             detail_sql = (
                 "SELECT o.owner,\n"  # nosec B608
@@ -1920,7 +1920,9 @@ class DeepSecService:
         owner = _strict_identifier(self.settings.oracle_user)
         legacy_direct_grantee = _legacy_direct_end_user_data_grant_grantee(self.settings)
         try:
-            with self.pools.control_connection() as conn, conn.cursor() as cursor:
+            # 認証の表は、接続を借りる前に読む（同じ pool の入れ子を作らない）。
+            managed_target_keys = sorted(self._managed_target_keys())
+            with self.pools.control_read_connection() as conn, conn.cursor() as cursor:
                 checks: dict[str, tuple[str, dict[str, object]]] = {
                     "data_user": (
                         "SELECT COUNT(*) FROM DBA_END_USERS WHERE USERNAME = :name",
@@ -1983,7 +1985,7 @@ class DeepSecService:
                     )
                     objects[key] = int(cursor.fetchone()[0])
                 managed_target_vpd_policies = 0
-                for target_owner, target_object in sorted(self._managed_target_keys()):
+                for target_owner, target_object in managed_target_keys:
                     cursor.execute(
                         """
                         SELECT COUNT(*)
@@ -2598,7 +2600,7 @@ class DeepSecService:
                     ),
                 }
             )
-            with self.pools.control_connection() as conn, conn.cursor() as cursor:
+            with self.pools.control_read_connection() as conn, conn.cursor() as cursor:
                 if not entitlements:
                     checks.append(
                         {

@@ -411,7 +411,7 @@ class SyntheticPreview:
         """Recover a lost worker only after Oracle confirms the original session is gone."""
         if not run.session:
             return False
-        with self.adapter.connection() as conn, conn.cursor() as cur:
+        with self.adapter.pooled_connection() as conn, conn.cursor() as cur:
             return session_ended(cur, run.session)
 
     def settle_interrupted(self, run: SyntheticRun) -> None:

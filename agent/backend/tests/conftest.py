@@ -64,10 +64,13 @@ def _in_memory_security_service() -> Iterator[None]:
 def _reset_cli_connect_mode() -> Iterator[None]:
     """CLI の main が有効にする CLI の接続（#1779）を、テストごとに戻す（順序に依らない）。"""
     from pr_backend_core.oracle_dsn import disable_cli_connect_mode
+    from pr_backend_core.oracle_pool import disable_server_pools
 
     disable_cli_connect_mode()
+    disable_server_pools()
     yield
     disable_cli_connect_mode()
+    disable_server_pools()
 
 
 @pytest.fixture(autouse=True)

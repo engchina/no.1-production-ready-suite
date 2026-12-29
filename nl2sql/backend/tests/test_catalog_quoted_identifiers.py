@@ -334,7 +334,7 @@ def _adapter(cursor: _Cursor) -> OracleNl2SqlAdapter:
     def connection() -> Iterator[_Connection]:
         yield _Connection(cursor)
 
-    adapter.connection = connection  # type: ignore[method-assign,assignment]
+    vars(adapter)["pooled_connection"] = connection
     return adapter
 
 

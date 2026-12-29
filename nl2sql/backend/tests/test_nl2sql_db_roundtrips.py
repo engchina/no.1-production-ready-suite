@@ -700,26 +700,16 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Harness]]
         app = FakeOracledb(recorder, "app-connect", responder=_runtime_responder)
         runtime_admin = FakeOracledb(recorder, "runtime-admin", responder=_runtime_responder)
         runtime_user = FakeOracledb(recorder, "runtime-user", responder=_runtime_responder)
-        deepsec = FakeOracledb(
-            recorder,
-            "deepsec",
-            responder=_runtime_responder,
-            plane_for=lambda kwargs: (
-                "deepsec-data"
-                if kwargs.get("user") == settings.oracle_deepsec_data_user
-                else "deepsec-control"
-            ),
-        )
+        deepsec = FakeOracledb(recorder, "deepsec-data", responder=_runtime_responder)
         for pool, fake in (
             (oracle_adapter._RUNTIME_ADMIN_CONNECTION_POOL, runtime_admin),  # noqa: SLF001
             (oracle_adapter._RUNTIME_USER_CONNECTION_POOL, runtime_user),  # noqa: SLF001
+            (oracle_adapter._APP_CONNECTION_POOL, state),
+            (oracle_runtime._DATA_USER_CONNECTION_POOL, deepsec),
         ):
             pool.close()
             created_pools.append(pool)
             monkeypatch.setattr(pool, "_oracledb_loader", lambda fake=fake: fake)
-        state_pool = oracle_adapter._STATE_CONNECTION_POOL  # noqa: SLF001
-        state_pool.close()
-        monkeypatch.setattr(state_pool, "_oracledb_loader", lambda: state)
         manager = oracle_runtime.OraclePoolManager(settings)
         manager._oracledb = deepsec  # noqa: SLF001
         monkeypatch.setattr(oracle_runtime, "get_oracle_pool_manager", lambda: manager)
@@ -770,7 +760,6 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Harness]]
     try:
         yield build
     finally:
-        oracle_adapter._STATE_CONNECTION_POOL.close()  # noqa: SLF001
         for pool in created_pools:
             pool.close()
 

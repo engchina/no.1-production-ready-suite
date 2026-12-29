@@ -195,7 +195,8 @@ def test_schema_cli_reports_settings_failure_hint_without_secret(
         OracleClient()  # get_settings() が壊れたファイルを読み直して失敗する
         yield _FakeConnection()
 
-    monkeypatch.setattr(system_schema_manager, "_connection_factory", broken_connection)
+    # `status` は読み取り用の接続を使う（#7417）。
+    monkeypatch.setattr(system_schema_manager, "_read_connection_factory", broken_connection)
 
     try:
         assert system_schema_cli.main(["status"]) == 1

@@ -6,8 +6,8 @@
   Run の repository の別の接続設定（旧 `AGENT_RUNTIME_ORACLE_*`）は #764 で削除した。
 - 接続テスト以外は、プロセスで 1 つの接続 pool（`pr_backend_core.oracle_pool`）から借りる（#793）。
   Wallet / mTLS の ADB へ要求のたびに接続し直すと、1 回ごとに handshake と認証の往復がかかるため。
-  pool は接続引数が変わると作り直し、DB 設定の保存時と終了時に閉じる。大きさは
-  `AGENT_ORACLE_POOL_MIN_CONNECTIONS` / `AGENT_ORACLE_POOL_MAX_CONNECTIONS`。
+  pool は接続引数が変わると作り直し、DB 設定の保存時と終了時に閉じる。大きさは 3 製品で共通の
+  `PLATFORM_ORACLE_POOL_SIZE`（#7417）。
 - システム設定 > データベース の接続テストは、保存前の候補の値を試すため pool を使わない。
 """
 
@@ -26,15 +26,7 @@ from pr_backend_core.oracle_dsn import (
 )
 from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 
-DEFAULT_POOL_MIN_CONNECTIONS = 1
-# 共通認証・システムテーブル・Run の保存・定義の保存がすべてこの pool を使うため、RAG / NL2SQL の
-# pool（4）より少し大きくする。
-DEFAULT_POOL_MAX_CONNECTIONS = 8
-
-_PLATFORM_POOL = SharedOraclePool(
-    name="agent-platform",
-    size=OraclePoolSize(DEFAULT_POOL_MIN_CONNECTIONS, DEFAULT_POOL_MAX_CONNECTIONS),
-)
+_PLATFORM_POOL = SharedOraclePool(name="agent-platform")
 
 
 def oracle_connect_kwargs(
@@ -99,12 +91,7 @@ def _pool_kwargs(settings: Any) -> dict[str, object]:
     する（#1779）。
     """
     kwargs = apply_cli_connect_mode(platform_oracle_connect_kwargs(settings))
-    _PLATFORM_POOL.resize(
-        OraclePoolSize.of(
-            getattr(settings, "oracle_pool_min_connections", DEFAULT_POOL_MIN_CONNECTIONS),
-            getattr(settings, "oracle_pool_max_connections", DEFAULT_POOL_MAX_CONNECTIONS),
-        )
-    )
+    _PLATFORM_POOL.resize(OraclePoolSize.for_process(settings.oracle_pool_size))
     return kwargs
 
 
