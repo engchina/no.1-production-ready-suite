@@ -12,7 +12,6 @@ import json
 import logging
 import re
 import threading
-import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
@@ -25,7 +24,11 @@ from pr_backend_core.api import DEFAULT_PAGE_LIMIT, offset_fetch_binds, offset_f
 from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_backend_core.observability.model_usage import UNMEASURED_SOURCE_ATTRIBUTE
 from pr_backend_core.observability.tracing import observed_span
-from pr_backend_core.oracle_dsn import dsn_without_tns_retry
+from pr_backend_core.oracle_dsn import (
+    CONNECT_RETRY_COUNT,
+    CONNECT_TEST_RETRY_COUNT,
+    connect_kwargs_with_retry,
+)
 from pr_backend_core.oracle_errors import is_oracle_connection_error
 from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session, local_session_time_zone
@@ -612,32 +615,23 @@ def oracle_connect_kwargs(
     user: str | None = None,
     password: str | None = None,
 ) -> dict[str, object]:
-    """python-oracledb connect に渡す共通 kwargs を作る。"""
+    """python-oracledb connect に渡す共通 kwargs を作る（つなぎ直しは 3 製品で共通。#7416）。"""
     ensure_deepsec_thin_mode(settings)
     kwargs: dict[str, object] = {
         "user": user if user is not None else settings.oracle_user,
-        "dsn": _oracle_connection_test_dsn(settings),
-        "tcp_connect_timeout": settings.nl2sql_oracle_connect_timeout_seconds,
+        "dsn": settings.oracle_dsn,
+        "tcp_connect_timeout": settings.oracle_tcp_connect_timeout_seconds,
     }
     resolved_password = password if password is not None else settings.oracle_password
     if resolved_password.strip():
         kwargs["password"] = resolved_password
     _add_wallet_kwargs(settings, kwargs)
-    return kwargs
+    return connect_kwargs_with_retry(kwargs)
 
 
 def _oracle_connect_kwargs(settings: Settings) -> dict[str, object]:
     """後方互換 wrapper。"""
     return oracle_connect_kwargs(settings)
-
-
-def _oracle_connection_test_dsn(settings: Settings) -> str:
-    """Wallet alias の descriptor が取れれば、長い retry 設定を外して接続テストする（#1214）。"""
-    if _oracle_connection_security(settings) == "walletless_tls":
-        return settings.oracle_dsn
-    return dsn_without_tns_retry(
-        settings.oracle_dsn, settings.resolved_oracle_wallet_dir.strip() or None
-    )
 
 
 def _add_wallet_kwargs(settings: Settings, kwargs: dict[str, object]) -> None:
@@ -844,9 +838,8 @@ class OracleNl2SqlAdapter:
     deterministic / oracle runtime を切り替える。
     """
 
-    def __init__(self, settings: Settings, *, connect_attempts: int = 1) -> None:
+    def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.connect_attempts = max(1, min(connect_attempts, 3))
         self._oracledb: Any | None = None
         self._client_initialized = False
 
@@ -876,7 +869,10 @@ class OracleNl2SqlAdapter:
         if not self.is_configured():
             return False, "Oracle 接続情報が不足しています。"
         try:
-            with self.connection() as conn, conn.cursor() as cursor:
+            with (
+                self.connection(retry_count=CONNECT_TEST_RETRY_COUNT) as conn,
+                conn.cursor() as cursor,
+            ):
                 cursor.execute("SELECT 1 FROM DUAL")
                 cursor.fetchone()
             return True, "Oracle 接続に成功しました。"
@@ -884,39 +880,37 @@ class OracleNl2SqlAdapter:
             return False, f"Oracle 接続に失敗しました: {exc}"
 
     @contextmanager
-    def connection(self, *, call_timeout_seconds: float | None = None) -> Iterator[Any]:
+    def connection(
+        self,
+        *,
+        call_timeout_seconds: float | None = None,
+        retry_count: int = CONNECT_RETRY_COUNT,
+    ) -> Iterator[Any]:
         oracledb = self._load_oracledb()
         self._init_client(oracledb)
         if not self.is_configured():
             raise OracleAdapterError("Oracle 接続情報が不足しています。")
-        for attempt in range(self.connect_attempts):
-            try:
-                conn = oracledb.connect(**_oracle_connect_kwargs(self.settings))
-                break
-            except OracleAdapterError:
-                raise
-            except Exception as exc:  # 接続確立前だけ再試行し、yield 後の SQL は再送しない。
-                message = str(exc)
-                if (
-                    "DPY-6005" in message
-                    and "timed out" in message.lower()
-                    and attempt + 1 < self.connect_attempts
-                ):
-                    time.sleep(0.25 * (attempt + 1))
-                    continue
-                diagnostics = oracle_connection_diagnostics(exc)
-                logger.error(
-                    "%s %s",
-                    diagnostics["summary"],
-                    diagnostics["suggested_action"],
-                    extra={
-                        **diagnostics,
-                        "event": "oracle_connection_failed",
-                        "operation": "connect",
-                        "attempts": attempt + 1,
-                    },
-                )
-                raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
+        try:
+            # 接続を作るところだけ driver がつなぎ直す。yield の後の SQL は再送しない。
+            conn = oracledb.connect(
+                **{**_oracle_connect_kwargs(self.settings), "retry_count": retry_count}
+            )
+        except OracleAdapterError:
+            raise
+        except Exception as exc:
+            diagnostics = oracle_connection_diagnostics(exc)
+            logger.error(
+                "%s %s",
+                diagnostics["summary"],
+                diagnostics["suggested_action"],
+                extra={
+                    **diagnostics,
+                    "event": "oracle_connection_failed",
+                    "operation": "connect",
+                    "retry_count": retry_count,
+                },
+            )
+            raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
         try:
             # python-oracledb call_timeout は 1 round-trip 単位の millisecond。
             # 0 (無期限) を避け、DBMS_CLOUD_AI/Agent PL/SQL が worker を占有し続けないようにする。

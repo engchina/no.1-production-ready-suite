@@ -31,7 +31,7 @@ async def test_oracle_connection(
     settings: Settings | None = None,
     db_call_runner: DbCallRunner | None = None,
 ) -> None:
-    """Oracle へ 1 回だけ接続し、最小クエリで疎通を確認する。"""
+    """Oracle へ接続し、最小クエリで疎通を確認する。"""
     effective_settings = settings or get_settings()
     runner = db_call_runner or _run_db_test_call_in_thread
     timeout_seconds = float(getattr(effective_settings, "oracle_db_test_timeout_seconds", 15.0))

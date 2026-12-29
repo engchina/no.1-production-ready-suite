@@ -758,7 +758,7 @@ class Settings(
         ),
     )
     oracle_tcp_connect_timeout_seconds: float = Field(
-        default=10.0,
+        default=5.0,
         gt=0.0,
         le=120.0,
         description="Oracle TCP 接続の待機秒数。ADB/Wallet 疎通確認を長時間ブロックしない。",

@@ -2529,7 +2529,7 @@ def test_oracle_adapter_wallet_only_connection_uses_wallet_kwargs(
         oracle_dsn="mydb_high",
         oracle_client_lib_dir="",
         oracle_wallet_dir=str(wallet_dir),
-        nl2sql_oracle_connect_timeout_seconds=3,
+        oracle_tcp_connect_timeout_seconds=3,
     )
 
     ok, message = OracleNl2SqlAdapter(settings).test_connection()
@@ -2542,6 +2542,8 @@ def test_oracle_adapter_wallet_only_connection_uses_wallet_kwargs(
     assert kwargs["wallet_location"] == str(wallet_dir)
     assert kwargs["tcp_connect_timeout"] == 3
     assert "retry_count" not in str(kwargs["dsn"]).lower()
+    # 接続テストのつなぎ直しは 1 回（全体の上限に収める。#7416）。
+    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (1, 1)
     assert captured["sql"] == "SELECT 1 FROM DUAL"
     assert captured["closed"] is True
 
@@ -2556,7 +2558,7 @@ def test_oracle_connect_kwargs_walletless_tls_skips_wallet_kwargs(tmp_path: Path
         oracle_dsn="adb.example.oraclecloud.com:1522/mydb_high",
         oracle_connection_security="walletless_tls",
         oracle_wallet_dir=str(wallet_dir),
-        nl2sql_oracle_connect_timeout_seconds=3,
+        oracle_tcp_connect_timeout_seconds=3,
     )
 
     kwargs = oracle_connect_kwargs(settings)
@@ -2565,6 +2567,7 @@ def test_oracle_connect_kwargs_walletless_tls_skips_wallet_kwargs(tmp_path: Path
     assert kwargs["password"] == "database-secret"
     assert kwargs["dsn"] == "adb.example.oraclecloud.com:1522/mydb_high"
     assert kwargs["tcp_connect_timeout"] == 3
+    assert (kwargs["retry_count"], kwargs["retry_delay"]) == (2, 1)
     assert "config_dir" not in kwargs
     assert "wallet_location" not in kwargs
     assert "wallet_password" not in kwargs

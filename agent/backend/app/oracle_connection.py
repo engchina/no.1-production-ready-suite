@@ -19,7 +19,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from pr_backend_core.oracle_dsn import apply_cli_connect_mode, dsn_without_tns_retry
+from pr_backend_core.oracle_dsn import (
+    CONNECT_RETRY_COUNT,
+    apply_cli_connect_mode,
+    connect_kwargs_with_retry,
+)
 from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 
 DEFAULT_POOL_MIN_CONNECTIONS = 1
@@ -33,19 +37,18 @@ _PLATFORM_POOL = SharedOraclePool(
 )
 
 
-def oracle_connect_kwargs(settings: Any) -> dict[str, object]:
+def oracle_connect_kwargs(
+    settings: Any, *, retry_count: int = CONNECT_RETRY_COUNT
+) -> dict[str, object]:
     """`oracledb.connect` の引数（Thin mode。Wallet があれば mTLS）。
 
-    再試行しない（`retry_count=0`）。Wallet の別名の接続記述子の `(retry_count=20)(retry_delay=3)`
-    は引数より優先されるため、別名を再試行の設定を外した記述子に置き換える（DB の停止中に 1 回の
-    接続で 1 分以上待たない。RAG / NL2SQL の接続テストと同じ。#1212）。
+    つなぎ直しは 3 製品で共通（`connect_kwargs_with_retry`。#7416）。Wallet の別名の接続記述子の
+    `(retry_count=20)(retry_delay=3)` は外す（DB の停止中に 1 回の接続で 1 分以上待たない。#1212）。
     """
     wallet_dir = str(settings.oracle_wallet_dir or "").strip()
     kwargs: dict[str, object] = {
         "user": settings.oracle_user,
-        "dsn": dsn_without_tns_retry(str(settings.oracle_dsn or ""), wallet_dir or None),
-        "retry_count": 0,
-        "retry_delay": 0,
+        "dsn": str(settings.oracle_dsn or ""),
     }
     tcp_connect_timeout = float(settings.oracle_tcp_connect_timeout_seconds)
     if tcp_connect_timeout > 0:
@@ -57,7 +60,7 @@ def oracle_connect_kwargs(settings: Any) -> dict[str, object]:
         kwargs["wallet_location"] = str(Path(wallet_dir).expanduser())
     if str(settings.oracle_wallet_password or "").strip():
         kwargs["wallet_password"] = settings.oracle_wallet_password
-    return kwargs
+    return connect_kwargs_with_retry(kwargs, retry_count=retry_count)
 
 
 def platform_oracle_connect_kwargs(settings: Any) -> dict[str, object]:
@@ -92,8 +95,8 @@ def _current_settings(settings: Any | None) -> Any:
 def _pool_kwargs(settings: Any) -> dict[str, object]:
     """接続引数（未設定なら RuntimeError。pool は作らない）。pool の大きさも設定にそろえる。
 
-    CLI（`enable_cli_connect_mode` を呼んだプロセス）だけ、接続記述子の TNS の再試行も外し、短い
-    `tcp_connect_timeout` にする（#1779）。常駐の server の接続引数は変わらない。
+    CLI（`enable_cli_connect_mode` を呼んだプロセス）だけ、再試行せず、短い `tcp_connect_timeout` に
+    する（#1779）。
     """
     kwargs = apply_cli_connect_mode(platform_oracle_connect_kwargs(settings))
     _PLATFORM_POOL.resize(

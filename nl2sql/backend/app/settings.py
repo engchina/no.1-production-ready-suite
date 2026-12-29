@@ -282,8 +282,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_schema_profiling_pii_llm_enabled: bool = False
     nl2sql_schema_profiling_query_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     oracle_db_test_timeout_seconds: float = 15.0
-    oracle_tcp_connect_timeout_seconds: float = 10.0
-    nl2sql_oracle_connect_timeout_seconds: int = 5
+    oracle_tcp_connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=120.0)
     # 状態の保存先（業務プロファイル・ジョブ・履歴・オントロジー・評価）の接続 pool の上限（#830）。
     # ジョブの worker・heartbeat・API の要求が短く借りて返す。
     # 業務データ・Select AI の接続は含まない。

@@ -31,7 +31,11 @@ from typing import Any, Protocol, TypeVar, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
-from pr_backend_core.oracle_dsn import apply_cli_connect_mode, dsn_without_tns_retry
+from pr_backend_core.oracle_dsn import (
+    CONNECT_TEST_RETRY_COUNT,
+    apply_cli_connect_mode,
+    connect_kwargs_with_retry,
+)
 from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
 from pr_backend_core.oracle_pool import (
@@ -16827,7 +16831,7 @@ async def test_oracle_connection(
     settings: Settings | None = None,
     db_call_runner: DbCallRunner | None = None,
 ) -> None:
-    """Oracle へ 1 回だけ接続し、最小クエリで疎通を確認する。"""
+    """Oracle へ接続し、最小クエリで疎通を確認する。"""
     effective_settings = settings or get_settings()
     runner = db_call_runner or _run_db_test_call_in_thread
     timeout_seconds = float(getattr(effective_settings, "oracle_db_test_timeout_seconds", 15.0))
@@ -16847,14 +16851,10 @@ def _test_oracle_connection_sync(settings: Settings) -> None:
     """同期 SDK で Oracle 接続を検証する。"""
     oracledb = importlib.import_module("oracledb")
     _init_oracle_client(oracledb, settings)
-    connect_kwargs = _oracle_connect_kwargs(
-        settings,
-        extra={
-            "dsn": _oracle_connection_test_dsn(settings),
-            "retry_count": 0,
-            "retry_delay": 0,
-        },
-    )
+    connect_kwargs = {
+        **_oracle_connect_kwargs(settings),
+        "retry_count": CONNECT_TEST_RETRY_COUNT,
+    }
 
     connection = oracledb.connect(**connect_kwargs)
     try:
@@ -16890,9 +16890,8 @@ async def run_on_oracle_connection[T](
 def shared_pool_connect_kwargs(settings: Settings | None = None) -> dict[str, object]:
     """共有 pool の接続引数（pool の引数を除く）。接続の失敗の診断の直接の接続も使う（#1744）。
 
-    常駐の server は設定の DSN のまま（Wallet の別名の TNS の再試行を持ち、一時の切断に強い）。
-    CLI（`enable_cli_connect_mode` を呼んだプロセス）は、TNS の再試行を外し、短い
-    `tcp_connect_timeout` にする（DB の停止中に 1〜2 分待たない。#1779）。
+    常駐の server のつなぎ直しは 3 製品で共通（#7416）。CLI（`enable_cli_connect_mode` を呼んだ
+    プロセス）は再試行せず、短い `tcp_connect_timeout` にする（#1779）。
     資格情報を含むため、ログ・応答に出さない。
     """
     return apply_cli_connect_mode(_oracle_connect_kwargs(settings or get_settings()))
@@ -16900,23 +16899,19 @@ def shared_pool_connect_kwargs(settings: Settings | None = None) -> dict[str, ob
 
 def _oracle_connect_kwargs(
     settings: Settings,
-    *,
-    extra: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """python-oracledb connect/create_pool に渡す共通 kwargs を作る。"""
     kwargs: dict[str, object] = {
         "user": settings.oracle_user,
         "dsn": settings.oracle_dsn,
     }
-    if extra:
-        kwargs.update(extra)
-    tcp_connect_timeout = float(getattr(settings, "oracle_tcp_connect_timeout_seconds", 10.0))
+    tcp_connect_timeout = float(getattr(settings, "oracle_tcp_connect_timeout_seconds", 5.0))
     if tcp_connect_timeout > 0:
         kwargs["tcp_connect_timeout"] = tcp_connect_timeout
     if settings.oracle_password.strip():
         kwargs["password"] = settings.oracle_password
     _add_wallet_kwargs(settings, kwargs)
-    return kwargs
+    return connect_kwargs_with_retry(kwargs)
 
 
 def _init_oracle_client(oracledb: Any, settings: Settings) -> None:
@@ -16939,13 +16934,6 @@ def _oracle_connection_configured(client: OracleClient) -> bool:
         client._pool_instance is not None
         or bool(settings.oracle_user.strip() and settings.oracle_dsn.strip())
         or _SHARED_ORACLE_POOL is not None
-    )
-
-
-def _oracle_connection_test_dsn(settings: Settings) -> str:
-    """接続テストでは Wallet alias の長い retry 設定を外した descriptor を使う（#1214）。"""
-    return dsn_without_tns_retry(
-        settings.oracle_dsn, settings.resolved_oracle_wallet_dir.strip() or None
     )
 
 

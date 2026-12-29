@@ -75,7 +75,7 @@ class SyntheticService:
     ):
         self.context = context_id(settings)
         self.settings = settings
-        self.adapter = adapter or OracleNl2SqlAdapter(settings, connect_attempts=3)
+        self.adapter = adapter or OracleNl2SqlAdapter(settings)
         self.store = store or SyntheticStore(
             self.adapter.connection if settings.nl2sql_persistence_mode == "oracle" else None
         )
