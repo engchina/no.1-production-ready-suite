@@ -27,6 +27,7 @@ from app.security.permissions import (
     permission_for_route,
 )
 from app.settings import get_settings
+from app.system_schema import system_schema_manager
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +40,7 @@ def _database(monkeypatch: MonkeyPatch, *, configured: bool) -> None:
     monkeypatch.setattr(
         storage_backend, "database_readiness", lambda _settings: "ok" if configured else "missing"
     )
+    monkeypatch.setattr(system_schema_manager, "pending_saved_data_rewrites", lambda: [])
 
 
 def test_memory_with_database_configured_points_to_the_backend_setting(

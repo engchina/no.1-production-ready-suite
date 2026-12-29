@@ -43,6 +43,7 @@ from app.features.agent.runtime import (
 )
 from app.features.agent.tools import ToolCall
 from app.settings import get_settings
+from app.system_schema import system_schema_manager
 
 # --------------------------------------------------------------------------------------------
 # fake の Oracle（Run・業務 Agent の保存先。head と 1 件 = 1 行。#1939）
@@ -144,6 +145,7 @@ def _oracle(monkeypatch: MonkeyPatch, store: _Checkpoints, backend: str) -> None
     monkeypatch.setattr(get_settings(), "agent_runtime_repository_backend", backend)
     monkeypatch.setattr(storage_backend, "database_readiness", lambda _settings: "ok", raising=True)
     monkeypatch.setattr(runtime, "connect_platform_oracle", store.connect)
+    monkeypatch.setattr(system_schema_manager, "pending_saved_data_rewrites", lambda: [])
 
 
 # --------------------------------------------------------------------------------------------
@@ -233,6 +235,42 @@ def test_consistent_snapshot_is_loaded_without_repairs_or_writes(monkeypatch: Mo
 # --------------------------------------------------------------------------------------------
 # 直せない Run の退避
 # --------------------------------------------------------------------------------------------
+
+
+def test_agents_are_not_quarantined_before_the_saved_data_is_migrated(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """更新の前に起動しても、古い形の業務 Agent を退避しない。適用すると元の内容で読む（#7409）。"""
+    agent = AgentProfile(id="agent_custom", name="業務 Agent A", instructions="指示")
+    data = json.loads(AgentRuntimeSnapshot(agents=[agent]).model_dump_json())
+    data["agents"][0]["clarification_max_rounds"] = 0
+    store = _Checkpoints(json.dumps(data))
+    _oracle(monkeypatch, store, "auto")
+    pending = ["20261214_022_clarification_max_rounds"]
+    monkeypatch.setattr(system_schema_manager, "pending_saved_data_rewrites", lambda: pending)
+    before = store.entities[("default", "agent", "agent_custom")].text
+
+    with pytest.raises(runtime.AgentRuntimeMigrationRequiredError, match="「作成・更新」"):
+        runtime.build_runtime_repository()
+
+    assert store.connects == 0
+    assert storage_backend.fell_back_to_memory() is False
+
+    # 更新の適用（0 → 3）。
+    assert before is not None
+    store.entities[("default", "agent", "agent_custom")].text = before.replace(
+        '"clarification_max_rounds": 0', '"clarification_max_rounds": 3'
+    )
+    pending.clear()
+    repository = runtime.build_runtime_repository()
+
+    loaded = next(item for item in repository.list_agents() if item.id == "agent_custom")
+    assert (loaded.name, loaded.instructions, loaded.clarification_max_rounds) == (
+        "業務 Agent A",
+        "指示",
+        3,
+    )
+    assert repository.storage_health().skipped_agents == 0
 
 
 def test_unrepairable_runs_are_quarantined_and_kept_on_the_next_save(

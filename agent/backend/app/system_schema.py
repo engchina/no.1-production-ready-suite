@@ -1182,6 +1182,19 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             )
             return {(str(row[0]).upper(), str(row[1]).upper()): row[2] for row in cursor.fetchall()}
 
+    def pending_saved_data_rewrites(self) -> list[str]:
+        """保存済みのデータを書き換える、未適用の migration（未初期化の DB は無し。#7409）。"""
+        with self._connection_factory() as connection:
+            objects = self._load_objects(connection)
+            applied = self._load_migrations(connection, objects)
+        if classify_system_schema_status(set(objects), applied) == "missing":
+            return []
+        return [
+            migration.name
+            for migration in MIGRATIONS
+            if migration.rewrites and applied.get(migration.name) != migration.checksum
+        ]
+
     # ---- 作成・更新 ---------------------------------------------------------
 
     def _ensure_control_schema(self) -> None:
