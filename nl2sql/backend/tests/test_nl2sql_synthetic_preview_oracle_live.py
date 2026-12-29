@@ -300,12 +300,14 @@ def test_select_ai_generates_into_staging_only() -> None:
         with adapter.connection() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT PROFILE_NAME FROM USER_CLOUD_AI_PROFILE_ATTRIBUTES "
-                "WHERE ATTRIBUTE_NAME='provider' "
-                "AND DBMS_LOB.SUBSTR(ATTRIBUTE_VALUE, 100, 1)='oci' "
-                "ORDER BY PROFILE_NAME FETCH FIRST 1 ROWS ONLY"
+                "WHERE ATTRIBUTE_NAME='credential_name' "
+                "AND UPPER(DBMS_LOB.SUBSTR(ATTRIBUTE_VALUE, 200, 1))=UPPER(:credential) "
+                "ORDER BY PROFILE_NAME FETCH FIRST 1 ROWS ONLY",
+                # conftest が設定を空にするので、製品の既定の名前を使う（#7412）。
+                {"credential": Settings.model_fields["nl2sql_select_ai_credential_name"].default},
             )
             row = cur.fetchone()
-            assert row, "Configured OCI Select AI profile is required"
+            assert row, "製品の資格情報を使う Select AI profile が必要"
             profile = str(row[0])
             # CHAR(n CHAR) の列があると、Select AI は 1 行も INSERT できなかった（#7405）。
             cur.execute(

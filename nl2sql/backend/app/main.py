@@ -37,6 +37,7 @@ from app.features.nl2sql.ontology_router import (
     ontology_build_service,
     ontology_runtime,
 )
+from app.features.nl2sql.oracle_adapter import InvalidObjectNameError
 from app.features.nl2sql.profile_sync import profile_sync_service
 from app.features.nl2sql.service import (
     SCHEMA_CATALOG_EMPTY_ERROR_CODE,
@@ -170,6 +171,15 @@ async def schema_catalog_empty_handler(
         detail=str(exc),
         code=SCHEMA_CATALOG_EMPTY_ERROR_CODE,
     )
+
+
+@app.exception_handler(InvalidObjectNameError)
+async def invalid_object_name_handler(
+    request: Request,
+    exc: InvalidObjectNameError,
+) -> JSONResponse:
+    """使えない表・ビューの名前は入力の誤りなので、500 ではなく理由つきの 400 にする（#7412）。"""
+    return api_problem_response(request, status_code=400, detail=str(exc))
 
 
 @app.exception_handler(OthersContentForbiddenError)

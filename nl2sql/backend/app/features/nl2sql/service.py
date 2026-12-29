@@ -15637,7 +15637,11 @@ class Nl2SqlService:
                     results=results,
                     warnings=warnings,
                 )
-            except OracleAdapterError:
+            except OracleAdapterError as exc:
+                if "ORA-00942" in oracle_error_codes(exc):
+                    raise ValueError(
+                        f"{safe_table_name}: 対象テーブルが存在しないか参照権限がありません。"
+                    ) from exc
                 raise
         return SyntheticDataResultsData(
             table_name=safe_table_name,
