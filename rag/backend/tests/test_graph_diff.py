@@ -94,6 +94,15 @@ def test_only_changed_rows_are_replaced_and_numbers_are_not_reused(db: Mock) -> 
     db.jobs.return_value._event.assert_called_once_with("new", "DIFF_APPLIED")
 
 
+def test_added_rows_use_the_unified_notation_and_the_original_digest(db: Mock) -> None:
+    """足す行の本文だけ表記をそろえ、hash は原文のまま（D-7423）。"""
+    db.rows = []
+    raw = _chunk("new", "ＡＢＣ－１はｶﾞｲﾄﾞ課")
+    _apply([raw])
+    (row,) = db.write.call_args.args[2]
+    assert (row["content"], row["digest"]) == ("ABC-1はガイド課", stored_digest(raw))
+
+
 def test_repeating_after_an_interruption_changes_nothing_more(db: Mock) -> None:
     db.rows = [_row(5, _chunk("doc"))]
     _apply([_chunk("doc")])

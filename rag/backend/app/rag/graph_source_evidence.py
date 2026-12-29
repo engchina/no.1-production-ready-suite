@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 
+from rag_engine.retrieval.character_forms import fold_text
 from rag_parser_core.extraction import is_derived_content
 
 from app.schemas.document import DocumentChunkView
@@ -59,6 +60,19 @@ class GraphSourceScope:
         return value if type(value) is int and value > 0 else None
 
 
+# 写しの本文の作り方。変えたら新しい名前にする。前の作り方の Graph には差分を反映しない（D-7423）。
+GRAPH_TEXT_FORM = "fold_text"
+
+
+def graph_text(text: str) -> str:
+    """Oracle に渡す写しの本文。全角・半角などの表記だけが違う名前を、1 つのエンティティにする。
+
+    検索の索引と同じ形にそろえる（D-7423）。原文・hash・根拠の表示は変えない。
+    """
+    folded = fold_text(text)
+    return folded if folded.strip() else text
+
+
 @dataclass(frozen=True, slots=True)
 class GraphSourceRow:
     scope: GraphSourceScope
@@ -101,7 +115,7 @@ class GraphSourceRow:
 @dataclass(frozen=True, slots=True)
 class GraphSourceEvidence:
     source: GraphSourceRow
-    # 原文 chunk 内の文字位置（先頭 0、終端を含まない）。文書全体の位置ではない。
+    # 写しの本文（`graph_text`）の中の文字位置（先頭 0、終端を含まない）。文書全体の位置ではない。
     span: tuple[int, int] | None
 
 
@@ -126,10 +140,11 @@ def verify_graph_fragment(
         return None
     if actual != source:
         return None
-    start = current.text.find(fragment)
+    text = graph_text(current.text)
+    start = text.find(fragment)
     if start < 0:
         return None
     # 重なった一致も数える。片の通番や並びだけで位置を推定しない。
-    if current.text.find(fragment, start + 1) >= 0:
+    if text.find(fragment, start + 1) >= 0:
         return GraphSourceEvidence(source, None)
     return GraphSourceEvidence(source, (start, start + len(fragment)))

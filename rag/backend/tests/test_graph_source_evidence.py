@@ -9,6 +9,7 @@ from app.rag.graph_source_evidence import (
     GraphSourceEvidence,
     GraphSourceRow,
     GraphSourceScope,
+    graph_text,
     verify_graph_fragment,
 )
 from app.schemas.document import DocumentChunkView
@@ -43,10 +44,16 @@ def verify(
 def test_rechunked_unicode_uses_original_offsets_in_reading_order() -> None:
     assert ROW.text_sha256 == sha256(CHUNK.text.encode("utf-8")).hexdigest()
     assert ROW.element_ids == ("a", "b")
-    assert verify("先頭🌱\r\n") == GraphSourceEvidence(ROW, (0, 5))
+    # 写しの本文では `\r` は空白になる。文字の数は変わらない。
+    assert verify("先頭🌱 \n") == GraphSourceEvidence(ROW, (0, 5))
     assert verify() == GraphSourceEvidence(ROW, (5, 8))
-    assert verify(CHUNK.text) == GraphSourceEvidence(ROW, (0, 8))
+    assert verify(graph_text(CHUNK.text)) == GraphSourceEvidence(ROW, (0, 8))
     assert verify("先頭🌱\n") is None
+
+
+def test_text_without_visible_characters_is_kept() -> None:
+    assert graph_text("ＡＢ　ｶﾞ〜") == "AB ガ~"
+    assert graph_text("\u200b") == "\u200b"
 
 
 def test_identical_text_in_another_row_never_substitutes_for_the_source() -> None:
