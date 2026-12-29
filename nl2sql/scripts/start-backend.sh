@@ -25,20 +25,35 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-# 同じポートの listener だけを停止する（接続側の client / readiness は停止しない）。
-kill_port() {
-  local port="$1"
-  local pids
-  pids="$(lsof -nP -t -a -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true)"
-  if [ -n "${pids}" ]; then
-    echo "[backend] ポート ${port} を使用中のプロセスを停止します (PID: ${pids//$'\n'/ })..."
-    kill ${pids} 2>/dev/null || true
-    sleep 1
-    pids="$(lsof -nP -t -a -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true)"
-    if [ -n "${pids}" ]; then
-      echo "[backend] 強制停止します (kill -9)..."
-      kill -9 ${pids} 2>/dev/null || true
+# 止める対象: 同じポートの listener と、この backend の uvicorn の親子（接続側の client は含めない）。
+# worker の起動に失敗した --reload の親は、待ち受けないままポートを確保して残り、listener としては
+# 見つからない。残すと server が二重になり、要求に応答しなくなる（#7406）。
+backend_pids() {
+  local port="$1" pid
+  lsof -nP -t -a -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true
+  for pid in $(pgrep -f "^([^ ]*/)?(uv|python[0-9.]*) .*uvicorn app\.main:app .*--port ${port}( |\$)" || true); do
+    if [ "/proc/${pid}/cwd" -ef "${BACKEND_DIR}" ]; then
+      echo "${pid}"
+      pgrep -P "${pid}" || true
     fi
+  done
+}
+
+kill_port() {
+  local port="$1" pids waited=0
+  pids="$(backend_pids "${port}" | sort -un)"
+  [ -n "${pids}" ] || return 0
+  echo "[backend] ポート ${port} を使用中のプロセスを停止します (PID: ${pids//$'\n'/ })..."
+  kill ${pids} 2>/dev/null || true
+  # 終わる前に起動すると、古い worker が保存先やポートを持ったままになる。最大 10 秒待つ
+  # （Z は終了済みで、親の回収を待つだけの process）。
+  while [ "${waited}" -lt 50 ] && ps -o stat= -p "${pids//$'\n'/,}" | grep -qv '^Z'; do
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+  if [ "${waited}" -ge 50 ]; then
+    echo "[backend] 強制停止します (kill -9)..."
+    kill -9 ${pids} 2>/dev/null || true
   fi
 }
 

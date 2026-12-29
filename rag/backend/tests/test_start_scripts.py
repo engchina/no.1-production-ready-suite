@@ -4,6 +4,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -112,6 +113,43 @@ def test_slow_dependency_preparation_does_not_consume_health_timeout(
     assert events.count("sync-start") == 1
     assert events.index("server") < events.index("frontend")
     assert all("/api/ready" not in event for event in events)
+
+
+def test_backend_stops_leftover_reloader_that_is_not_listening(
+    startup: tuple[Path, dict[str, str]],
+) -> None:
+    """worker を失った --reload の親は listener に出ない。残すと server が二重になる（#7406）。"""
+    scripts, env = startup
+    backend = scripts.parent / "backend"
+    other = Path(env["TEST_DIR"]) / "other"
+    other.mkdir()
+    server = Path(env["TEST_DIR"]) / "bin" / "uvicorn"
+    server.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+
+    def reloader(cwd: Path, port: str) -> subprocess.Popen[bytes]:
+        command = [sys.executable, str(server), "app.main:app", "--reload", "--port", port]
+        return subprocess.Popen(command, cwd=cwd)
+
+    leftover = reloader(backend, "18020")
+    kept = [reloader(other, "18020"), reloader(backend, "18021")]
+    env.update(PORT="18020", TEST_SERVER_FAIL="1")
+    try:
+        result = subprocess.run(
+            ["bash", str(scripts / "start-backend.sh"), "--no-sync"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        # 24 は偽の server の終了コード。古い親を止めた後に、起動まで進んだことを示す。
+        assert result.returncode == 24, result.stdout + result.stderr
+        assert leftover.wait(timeout=5) == -signal.SIGTERM
+        assert [process.poll() for process in kept] == [None, None]
+    finally:
+        for process in [leftover, *kept]:
+            process.kill()
+            process.wait()
 
 
 def test_readiness_does_not_use_the_proxy_from_the_environment(
