@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pr_backend_core.api import OffsetParams, offset_params, paginate
 from pr_backend_core.observability.audit_target import set_audit_target
 
-from app.clients.oracle import OracleClient
+from app.clients.oracle import OracleClient, SearchAnswerProfileNameConflictError
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.search_answer_profile_config import validate_profile_answer_model
@@ -62,11 +62,14 @@ async def create_search_answer_profile(
     """検索・回答プロファイルを作成する。"""
     validate_profile_answer_model(get_settings(), request.config)
     oracle = OracleClient()
-    created = await oracle.create_search_answer_profile(
-        name=request.name,
-        description=request.description,
-        config=request.config,
-    )
+    try:
+        created = await oracle.create_search_answer_profile(
+            name=request.name,
+            description=request.description,
+            config=request.config,
+        )
+    except SearchAnswerProfileNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     # 参照 KB 名を解決した詳細を返す。
     detail = await oracle.get_search_answer_profile(created.id)
     set_audit_target(target_id=created.id, name=created.name)

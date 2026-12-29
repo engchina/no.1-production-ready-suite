@@ -4,11 +4,12 @@
 """
 
 import logging
-import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+
+from pr_backend_core.text_match import match_key, match_terms
 
 from app.clients.graph_authorized import (
     AuthorizedGraph,
@@ -290,10 +291,6 @@ def overview(
     )
 
 
-def _plain(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).casefold()
-
-
 @dataclass
 class Named:
     """名前で見つけたノード。`order` は、当たりに続けて直接つながるノードを並べる。"""
@@ -310,13 +307,13 @@ def named(conn: OracleConnectionProtocol, kb: str, name: str, limit: int, most: 
 
     直接つながるノードも、当たりと合わせて `most` 件まで選ぶ。
     """
-    words = _plain(name).split()
+    words = match_terms(name)
     graph = readable_graph(conn, kb) if words else None
     if graph is None:
         return Named()
     # ponytail: 読めるノードの名前を全部読んで比べる。数万件で遅ければ索引で探す。
-    titles = {number: _plain(node.title) for number, node in graph.nodes.items()}
-    whole = " ".join(words)
+    titles = {number: match_key(node.title) for number, node in graph.nodes.items()}
+    whole = "".join(words)
     hits = {number for number, title in titles.items() if all(word in title for word in words)}
     edges = [set(ends) for ends in graph.edges]
     weights = Counter(end for ends in edges for end in ends)

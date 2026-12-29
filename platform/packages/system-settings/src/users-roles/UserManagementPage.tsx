@@ -40,6 +40,7 @@ import {
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   RowTitleButton,
+  matchesQuery,
 } from "@production-ready/ui";
 import {
   useCallback,
@@ -381,17 +382,16 @@ export function UserManagementPage({
   }, [assignedRoles]);
 
   const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return users
       .filter((user) => {
         if (passwordFilter !== "all" && passwordStateLabel(user) !== PASSWORD_FILTER_LABELS[passwordFilter]) return false;
-        if (!q) return true;
-        return (
-          user.display_name.toLowerCase().includes(q) ||
-          user.login_user_id.toLowerCase().includes(q) ||
-          userAffiliation(user).toLowerCase().includes(q) ||
-          userStatusSummary(user).toLowerCase().includes(q) ||
-          roleSummary(user).toLowerCase().includes(q)
+        return matchesQuery(
+          search,
+          user.display_name,
+          user.login_user_id,
+          userAffiliation(user),
+          userStatusSummary(user),
+          roleSummary(user)
         );
       })
       .sort((left, right) => {

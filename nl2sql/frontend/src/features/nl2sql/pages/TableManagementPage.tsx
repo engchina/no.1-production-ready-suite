@@ -26,6 +26,7 @@ import {
   useActionPending,
   ListScrollRegion,
   type EntityAction,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
@@ -544,16 +545,11 @@ export function TableManagementPage() {
   };
 
   const filteredTables = useMemo(() => {
-    const q = tableSearch.trim().toLowerCase();
     const ownerPrefixKey = tableOwnerPrefix.trim().toUpperCase();
     return tableItems
       .filter((item) => {
         if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
-        if (!q) return true;
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.comment.toLowerCase().includes(q)
-        );
+        return matchesQuery(tableSearch, item.name, item.comment);
       })
       .sort((left, right) => {
         return compareDbObjectSortValues(

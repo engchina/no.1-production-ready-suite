@@ -239,7 +239,8 @@ def test_oracle_search_binds_every_value_and_keeps_the_scope() -> None:
     assert binds == {
         "viewer": "a",
         "status": "failed",
-        "term0": "%50\\%'%",
+        "term0": "50%'",
+        "written0": "%50\\%'%",
         "run_id0": "50%'",
         "page_offset": 20,
         "page_limit": 10,

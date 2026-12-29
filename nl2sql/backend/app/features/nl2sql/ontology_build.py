@@ -18,6 +18,7 @@ from typing import Any, cast, get_args
 from uuid import uuid4
 
 from pr_backend_core.bounded_calls import BoundedCallAborted
+from pr_backend_core.text_match import match_key
 from sqlglot import parse_one
 
 from app.features.nl2sql.models import Nl2SqlProfile, SchemaCatalog, SchemaTable
@@ -416,7 +417,7 @@ def qa_sql_examples_from_markdown(markdown: str) -> list[QaPair]:
 
 
 def _normalize_question_for_example_match(value: str) -> str:
-    return "".join(character.lower() for character in value if not character.isspace())
+    return match_key(value)
 
 
 def _question_ngrams(value: str) -> set[str]:

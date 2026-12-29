@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
+from pr_backend_core.text_match import contains_match, match_contains_sql, match_key
+
 from ..auth.errors import SecurityApiError
 from ..auth.visibility import RunExecutorFilter
 
@@ -191,7 +193,6 @@ class InMemoryRunHistoryStore:
     @staticmethod
     def _matches(row: RunRecord, query: RunHistoryQuery) -> bool:
         mine = row.executor_user_uuid == query.viewer_user_uuid
-        text = f"{row.question or ''}\n{row.target_name}".upper()
         return (
             query.status in (None, row.status)
             and (
@@ -200,7 +201,10 @@ class InMemoryRunHistoryStore:
             )
             and (query.since is None or row.started_at >= _utc(query.since))
             and (query.executor == "all" or mine == (query.executor == "mine"))
-            and all(term.upper() in text or term == row.run_id for term in query.terms())
+            and all(
+                contains_match(term, row.question, row.target_name) or term == row.run_id
+                for term in query.terms()
+            )
         )
 
     def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult:
@@ -291,6 +295,11 @@ def run_binds(record: RunRecord) -> dict[str, Any]:
     }
 
 
+# 表記の違いは質問の先頭だけで無視する（SQL の式が 4,000 バイトまでのため。`text_match`）。
+# それより後ろは、大文字と小文字の違いだけを無視して探す。
+_QUESTION_HEAD_SQL = "DBMS_LOB.SUBSTR(QUESTION, 1300, 1)"
+
+
 def _like(value: str) -> str:
     for char in ("\\", "%", "_"):
         value = value.replace(char, "\\" + char)
@@ -330,11 +339,13 @@ def _filters(query: RunHistoryQuery) -> tuple[str, dict[str, Any]]:
         binds["viewer"] = query.viewer_user_uuid
     for index, term in enumerate(query.terms()):
         clauses.append(
-            f"(UPPER(QUESTION) LIKE UPPER(:term{index}) ESCAPE '\\'"
-            f" OR UPPER(TARGET_NAME) LIKE UPPER(:term{index}) ESCAPE '\\'"
+            f"({match_contains_sql(_QUESTION_HEAD_SQL, f'term{index}')}"
+            f" OR {match_contains_sql('TARGET_NAME', f'term{index}')}"
+            f" OR UPPER(QUESTION) LIKE UPPER(:written{index}) ESCAPE '\\'"
             f" OR RUN_ID = :run_id{index})"
         )
-        binds[f"term{index}"] = _like(term)
+        binds[f"term{index}"] = match_key(term)
+        binds[f"written{index}"] = _like(term)
         binds[f"run_id{index}"] = term
     return " AND ".join(clauses), binds
 

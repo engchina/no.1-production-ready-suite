@@ -1,3 +1,4 @@
+import { matchesQuery } from "../../lib/text-match";
 import { BookOpen, CheckCircle2, Info, MessageSquareText, PencilLine, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -131,8 +132,7 @@ export function AnswerFileReview({
     () => files(state?.citations ?? []).filter((file) => !Object.hasOwn(state?.excluded ?? {}, file.id)),
     [state?.citations, state?.excluded],
   );
-  const normalize = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase();
-  const matching = groups.filter((f) => normalize(f.name).includes(normalize(query)));
+  const matching = groups.filter((f) => matchesQuery(query, f.name));
   const shown = new Set(matching.map((f) => f.id));
   const dropping = groups.filter((f) => !checked.includes(f.id));
   const hidden = dropping.filter((f) => !shown.has(f.id)).length;

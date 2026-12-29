@@ -10,12 +10,12 @@
 from __future__ import annotations
 
 import asyncio
-import unicodedata
 from collections import Counter, OrderedDict
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from pr_backend_core.text_match import match_contains_sql, match_key
 from rag_parser_core.language import current_pack
 
 from app.clients.oracle import (
@@ -23,7 +23,6 @@ from app.clients.oracle import (
     _int_value,
     _json_list,
     _json_loads,
-    _like_pattern,
     _oracle_in_predicate,
     _oracle_retrieval_where,
 )
@@ -518,9 +517,13 @@ class WikiGraphStore:
         filters: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """原文単位の見出し・章節・案内の部分一致（文書の名前と文書の順）。"""
-        text = unicodedata.normalize("NFKC", query).strip().casefold()
+        text = match_key(query)
         if not text:
             return {"items": [], "total": 0, "offset": offset}
+        matches = " OR ".join(
+            match_contains_sql(column, "graph_query")
+            for column in ("title", "path_text", "file_name", "unit_id", "context")
+        )
         where, binds = graph_scope(kb_id, filters)
         rows = await self.oracle._fetch_all(
             f"""SELECT matched.*,COUNT(*) OVER () AS total_count FROM (
@@ -529,16 +532,12 @@ class WikiGraphStore:
                 JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING VARCHAR2(4000)) AS path_text,
                 JSON_VALUE(p.page_json,'$.navigation.context' RETURNING VARCHAR2(4000)) AS context
                 {WIKI_PAGE_FROM} WHERE {where}) matched
-            WHERE LOWER(title) LIKE :graph_pattern ESCAPE '\\'
-               OR LOWER(path_text) LIKE :graph_pattern ESCAPE '\\'
-               OR LOWER(file_name) LIKE :graph_pattern ESCAPE '\\'
-               OR LOWER(unit_id) LIKE :graph_pattern ESCAPE '\\'
-               OR LOWER(context) LIKE :graph_pattern ESCAPE '\\'
+            WHERE {matches}
             ORDER BY file_name,document_id,chunk_index,unit_id
             OFFSET :graph_skip ROWS FETCH NEXT :graph_take ROWS ONLY""",
             {
                 **binds,
-                "graph_pattern": _like_pattern(text),
+                "graph_query": text,
                 "graph_skip": offset,
                 "graph_take": limit,
             },

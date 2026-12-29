@@ -37,6 +37,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
+from pr_backend_core.text_match import match_key
 from pydantic import BaseModel, ValidationError, field_validator
 from sqlglot import exp, parse_one
 from sqlglot.errors import ParseError
@@ -989,18 +990,16 @@ def _relevant_tables(
 
     if len(tables) <= _MAX_CONTEXT_TABLES:
         return tables
-    normalized = question.casefold()
+    question_key = match_key(question)
 
     def score(info: TableInfo) -> int:
         terms = [info.name, info.logical_name, info.comment]
         for column in info.columns.values():
             terms.extend([column.name, column.logical_name])
-        value = sum(
-            1 for term in terms if term and len(term) >= 2 and term.casefold() in normalized
-        )
+        value = sum(1 for term in terms if len(key := match_key(term)) >= 2 and key in question_key)
         for concept in concepts:
             names = [str(concept.get("name_ja") or ""), *map(str, concept.get("aliases", []))]
-            if any(name and name.casefold() in normalized for name in names) and any(
+            if any((key := match_key(name)) and key in question_key for name in names) and any(
                 str(ref).startswith(info.name) or str(ref) == info.key
                 for ref in concept.get("physical", [])
             ):

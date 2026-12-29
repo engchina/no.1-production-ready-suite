@@ -71,6 +71,7 @@ from pr_backend_core.observability.tracing import (
 )
 from pr_backend_core.oci_genai_regions import GENAI_REGIONS, genai_endpoint
 from pr_backend_core.oracle_errors import oracle_error_codes
+from pr_backend_core.text_match import contains_match, match_key
 from pr_system_settings.audit_log.writer import AuditLog
 from pr_system_settings.auth.visibility import (
     DEFAULT_RUN_EXECUTOR_FILTER,
@@ -192,7 +193,6 @@ from .incremental_store import (
     SchemaRefreshExecutionLost,
     VersionedTtlCache,
     _profile_matches_query,
-    _profile_search_key,
     _state_document_matches_fence,
     _state_document_sort_value,
     decode_keyset_cursor,
@@ -3409,9 +3409,9 @@ def _decode_tabular_text_content(content: bytes) -> tuple[str, str]:
 
 
 def _similarity_tokens(value: str) -> set[str]:
-    normalized = value.upper()
+    normalized = unicodedata.normalize("NFKC", value).upper()
     tokens = {match.group(0) for match in re.finditer(r"[A-Z0-9_]{2,}", normalized)}
-    cjk = [char for char in value if "\u3040" <= char <= "\u9fff"]
+    cjk = [char for char in normalized if "\u3040" <= char <= "\u9fff"]
     tokens.update(cjk)
     tokens.update("".join(cjk[index : index + 2]) for index in range(max(len(cjk) - 1, 0)))
     return {token for token in tokens if token.strip()}
@@ -4608,10 +4608,6 @@ def history_visibility_filters(
         # 利用者の無い要求（認証無効）はすべての行を自分の実行とみなす（「他の人が実行」は 0 件）。
         any_filters = {"actor_user_uuid": ""}
     return filters, any_filters, exclude_filters
-
-
-def _history_item_search_text(item: HistoryItem) -> str:
-    return " ".join([item.question, item.generated_sql, item.feedback_comment])
 
 
 # reverse deep で LLM から受け取る処理手順の上限(長大な配列をそのまま保持しない)。
@@ -8327,7 +8323,7 @@ class Nl2SqlService:
         direction: str = "asc",
     ) -> ProfileSummaryPage:
         after = decode_keyset_cursor(cursor, 2)
-        query_key = _profile_search_key(query.strip())
+        query_key = match_key(query)
         filtered = [
             profile
             for profile in profiles
@@ -10009,7 +10005,6 @@ class Nl2SqlService:
         allowed_profile_ids: set[str] | None = None,
     ) -> list[HistoryItem]:
         """メモリの read model から条件に合う実行履歴（新しい順。複製しない）。"""
-        query_key = query.casefold().strip()
         payload_filters = dict(filters or {})
         with self._lock:
             return [
@@ -10020,7 +10015,7 @@ class Nl2SqlService:
                     not status
                     or (item.feedback_rating.value if item.feedback_rating else "unrated") == status
                 )
-                and (not query_key or query_key in _history_item_search_text(item).casefold())
+                and contains_match(query, item.question, item.generated_sql, item.feedback_comment)
                 and _history_item_matches_payload_filters(
                     item,
                     payload_filters,
@@ -11444,20 +11439,18 @@ class Nl2SqlService:
         attention_count = sum(
             item.status in {"conflict", "profile_missing", "source_changed"} for item in candidates
         )
-        query_key = query.casefold().strip()
         filtered = [
             item
             for item in candidates
             if (not status or status == "all" or item.status == status)
             and (not profile_id or item.profile_id == profile_id)
             and (not history_id or item.history_id == history_id)
-            and (
-                not query_key
-                or query_key
-                in (
-                    f"{item.question} {item.profile_name} "
-                    f"{item.profile_category} {item.feedback_comment}"
-                ).casefold()
+            and contains_match(
+                query,
+                item.question,
+                item.profile_name,
+                item.profile_category,
+                item.feedback_comment,
             )
         ]
         page = paginate_slice(filtered, OffsetParams(limit=limit, offset=offset))
@@ -12675,23 +12668,19 @@ class Nl2SqlService:
         return profile.id if profile else ""
 
     def _exact_profile_for_classifier_label(self, label: str) -> Nl2SqlProfile | None:
-        normalized = label.strip().casefold()
-        if normalized in {"標準業務プロファイル", "default profile"}:
-            normalized = "default"
+        if match_key(label) in {"標準業務プロファイル", "defaultprofile"}:
+            label = "default"
         profiles = self.list_profiles(include_archived=False)
-        direct = [
-            profile
-            for profile in profiles
-            if normalized in {profile.id.casefold(), profile.name.casefold()}
-        ]
-        if len(direct) == 1:
-            return direct[0]
-        category_matches = [
-            profile
-            for profile in profiles
-            if profile.category and normalized == profile.category.casefold()
-        ]
-        return category_matches[0] if len(category_matches) == 1 else None
+        # 表記だけが違う 2 つがあるときは、書いたとおりの名前を先に当てる（#7419）。
+        for key in (lambda text: text.strip().casefold(), match_key):
+            normalized = key(label)
+            direct = [p for p in profiles if normalized in {key(p.id), key(p.name)}]
+            if len(direct) == 1:
+                return direct[0]
+            category_matches = [p for p in profiles if p.category and normalized == key(p.category)]
+            if len(category_matches) == 1:
+                return category_matches[0]
+        return None
 
     def _profile_for_classifier_category(self, category: str) -> Nl2SqlProfile | None:
         exact = self._exact_profile_for_classifier_label(category)
@@ -21983,7 +21972,8 @@ class Nl2SqlService:
             if (
                 term_text
                 and replacement_text
-                and term_text in base_question
+                and contains_match(term_text, base_question)
+                # 置き換え先は DB の値の表記を伝えるので、表記だけが違っても付ける（#7419）。
                 and replacement_text not in base_question
             ):
                 annotations.append(f"{term_text}={replacement_text}")
@@ -22299,7 +22289,6 @@ class Nl2SqlService:
     def _score_profile_for_question(
         self, profile: Nl2SqlProfile, question: str
     ) -> tuple[float, list[str]]:
-        normalized_question = question.upper()
         question_tokens = _profile_recommendation_tokens(question)
         matched_terms: list[str] = []
         score = 0.0
@@ -22310,9 +22299,7 @@ class Nl2SqlService:
 
         def add_match(term: str, weight: float) -> bool:
             nonlocal score
-            if not term:
-                return False
-            if term.upper() in normalized_question or term in question:
+            if match_key(term) and contains_match(term, question):
                 score += weight
                 remember_match(term)
                 return True

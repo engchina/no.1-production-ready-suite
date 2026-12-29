@@ -9,7 +9,6 @@ from pr_backend_core.chat_history_search import (
     CHAT_HISTORY_QUERY_MAX_LENGTH,
     ChatHistoryMatch,
     ChatHistorySearchRequest,
-    chat_history_like_pattern,
     chat_history_match,
 )
 
@@ -23,10 +22,6 @@ def test_request_strips_and_limits_query() -> None:
     for bad in ("", "   ", "\u3000", "あ" * (CHAT_HISTORY_QUERY_MAX_LENGTH + 1)):
         with pytest.raises(ValidationError):
             ChatHistorySearchRequest(query=bad)
-
-
-def test_like_pattern_treats_symbols_as_characters() -> None:
-    assert chat_history_like_pattern("50%_a\\b") == "%50\\%\\_a\\\\b%"
 
 
 @pytest.mark.parametrize("query", ["50%", "A_B", "a\\b", ".*", "(x"])

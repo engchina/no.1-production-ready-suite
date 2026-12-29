@@ -24,6 +24,7 @@ from pr_backend_core.api import (
 )
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.observability.audit_target import set_audit_target
+from pr_backend_core.text_match import contains_match
 from pr_system_settings.audit_log.router import build_audit_log_router
 from pr_system_settings.auth.domain import Principal as PlatformPrincipal
 from pr_system_settings.auth.domain import RoleRecord as PlatformRoleRecord
@@ -106,9 +107,8 @@ def permission_catalog() -> ApiResponse[list[PermissionData]]:
 
 
 def _matches_target_query(query: str, *values: str | None) -> bool:
-    """権限管理の候補の検索（名前・ID・説明の部分一致。大文字と小文字を区別しない）。"""
-    needle = query.strip().casefold()
-    return not needle or any(needle in (value or "").casefold() for value in values)
+    """権限管理の候補の検索（名前・ID・説明の部分一致。表記の違いを区別しない）。"""
+    return contains_match(query, *values)
 
 
 @router.get("/security/access-targets/agents", response_model=ApiResponse[Page[AgentTargetData]])

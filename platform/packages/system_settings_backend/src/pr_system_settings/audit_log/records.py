@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
+from pr_backend_core.text_match import contains_match, match_contains_sql, match_terms
+
 from ..auth.errors import SecurityApiError
 
 AUDIT_LOG_TABLE = "PLATFORM_AUDIT_LOGS"
@@ -165,7 +167,7 @@ class AuditLogQuery:
     keyword: str = ""
 
     def terms(self) -> list[str]:
-        return self.keyword.upper().split()
+        return match_terms(self.keyword)
 
 
 _SEARCH_COLUMNS = (
@@ -206,7 +208,7 @@ class InMemoryAuditLogStore:
             self.entries.extend(entries)
 
     def _matches(self, entry: AuditLogEntry, query: AuditLogQuery) -> bool:
-        texts = [getattr(entry, name).upper() for name in _SEARCH_COLUMNS]
+        texts = [getattr(entry, name) for name in _SEARCH_COLUMNS]
         return (
             entry.category == query.category
             and (query.occurred_from is None or entry.occurred_at >= query.occurred_from)
@@ -214,7 +216,7 @@ class InMemoryAuditLogStore:
             and query.product in (None, entry.product)
             and query.action in (None, entry.action)
             and query.result in (None, entry.result)
-            and all(any(term in text for text in texts) for term in query.terms())
+            and all(contains_match(term, *texts) for term in query.terms())
         )
 
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
@@ -244,13 +246,6 @@ class InMemoryAuditLogStore:
             return before - len(self.entries)
 
 
-def _like(value: str) -> str:
-    escaped = value
-    for char in ("\\", "%", "_"):
-        escaped = escaped.replace(char, "\\" + char)
-    return f"%{escaped}%"
-
-
 def _where(query: AuditLogQuery) -> tuple[str, dict[str, Any]]:
     """WHERE 句と bind（値はすべて bind。SQL の文字列に値を入れない）。"""
     clauses, binds = ["CATEGORY = :category"], {"category": query.category}
@@ -269,11 +264,9 @@ def _where(query: AuditLogQuery) -> tuple[str, dict[str, Any]]:
             result[f"q_{name}"] = value
     for index, term in enumerate(query.terms()):
         bind = f"q_term{index}"
-        matches = " OR ".join(
-            f"UPPER({c.upper()}) LIKE :{bind} ESCAPE '\\'" for c in _SEARCH_COLUMNS
-        )
+        matches = " OR ".join(match_contains_sql(c.upper(), bind) for c in _SEARCH_COLUMNS)
         clauses.append(f"({matches})")
-        result[bind] = _like(term)
+        result[bind] = term
     return " AND ".join(clauses), result
 
 

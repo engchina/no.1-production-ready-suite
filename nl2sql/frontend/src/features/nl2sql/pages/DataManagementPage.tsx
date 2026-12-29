@@ -39,6 +39,7 @@ import {
   useActionPending,
   FilterSelect,
   isFilterActive,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { SyntheticRunPanel, useSyntheticRuns, reviewExpired, type SyntheticRun } from "../syntheticRuns";
@@ -1373,14 +1374,12 @@ function filterPreviewObjects(
   ownerPrefix: string,
   kindFilter: PreviewObjectKindFilter
 ) {
-  const q = search.trim().toLowerCase();
   const ownerPrefixKey = ownerPrefix.trim().toUpperCase();
   return objects.filter((item) => {
     const kind: PreviewObjectKind = item.object_type === "view" ? "view" : "table";
     if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
     if (kindFilter !== "all" && kind !== kindFilter) return false;
-    if (!q) return true;
-    return [item.name, item.comment].join(" ").toLowerCase().includes(q);
+    return matchesQuery(search, item.name, item.comment);
   });
 }
 
@@ -2055,12 +2054,9 @@ function SyntheticWorkspace({
     syntheticSelectedTables.length === 1 ? syntheticSelectedTables[0] : "ADMIN_EXECUTE";
   const resultTableOptions = syntheticResultTables;
   const hasValidResultTable = resultTableOptions.includes(syntheticResultTable);
-  const normalizedSyntheticTableSearch = syntheticTableSearch.trim().toLowerCase();
-  const filteredSyntheticTables = normalizedSyntheticTableSearch
-    ? syntheticAvailableTables.filter((tableName) =>
-        tableName.toLowerCase().includes(normalizedSyntheticTableSearch)
-      )
-    : syntheticAvailableTables;
+  const filteredSyntheticTables = syntheticAvailableTables.filter((tableName) =>
+    matchesQuery(syntheticTableSearch, tableName)
+  );
   const selectedSyntheticTableSet = new Set(syntheticSelectedTables);
   // 一覧の再取得を求める状態は構造化した項目（`profile_list_refresh_required`）から案内に出す。backend は同じ文を
   // warnings に入れない（#2034）。
