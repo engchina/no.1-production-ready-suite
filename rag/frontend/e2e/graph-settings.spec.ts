@@ -737,7 +737,7 @@ test("変更が無ければ、差分の反映を押せない理由を示す", as
 for (const [why, text] of [
   ["REBUILD_ONCE", "一度再構築すると、次から差分だけを反映できます。"],
   ["SETTINGS_CHANGED", "構築設定が変わったため、差分では反映できません。再構築してください。"],
-  ["MODEL_CHANGED", "モデルの設定が変わったため、差分では反映できません。再構築してください。"],
+  ["MODEL_CHANGED", "モデルか構築の条件が変わったため、差分では反映できません。再構築してください。"],
 ]) {
   test("差分を使えないときは、理由と再構築だけを出す " + why, { tag: "@responsive" }, async ({ page }) => {
     const { root, calls, apply, start } = await setupDiff(page, { diff_blocked: why });

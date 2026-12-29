@@ -136,6 +136,11 @@ def test_limits_change_only_the_acceptance_digest(
     jobs = Mock(kb_id="kb", active=True)
     before = gate.execution(jobs)
     assert before == gate.execution(jobs)
+    # 本文の渡し方が変わる前の Graph には、差分を反映しない（D-7423）。
+    with monkeypatch.context() as patch:
+        patch.setattr(gate, "GRAPH_TEXT_FORM", "previous")
+        previous = gate.execution(jobs)
+    assert before and previous and previous.result_digest != before.result_digest
 
     values = dict(change)
     settings.oci_genai_embedding_model = values.pop("embedding", "embed")

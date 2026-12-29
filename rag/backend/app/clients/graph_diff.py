@@ -28,6 +28,7 @@ from app.clients.oracle import (
     _json_bind,
     _json_input_sizes,
 )
+from app.rag.graph_source_evidence import graph_text
 from app.schemas.graph_jobs import DiffBlocked, GraphDiff
 from app.schemas.graph_overview import member_digests
 
@@ -162,7 +163,7 @@ def apply_diff(
             VALUES (:content,:document,:version,:chunk,:elements,:digest)""",
             [
                 {
-                    "content": chunk.text,
+                    "content": graph_text(chunk.text),
                     "document": document,
                     "version": version,
                     "chunk": chunk_id,

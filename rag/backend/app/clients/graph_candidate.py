@@ -12,7 +12,12 @@ from app.clients.graph_candidate_cleanup import (
     reserve_candidate,
 )
 from app.rag.graph_build_config import GraphBuildConfig
-from app.rag.graph_source_evidence import GraphSourceRow, GraphSourceScope, verify_graph_fragment
+from app.rag.graph_source_evidence import (
+    GraphSourceRow,
+    GraphSourceScope,
+    graph_text,
+    verify_graph_fragment,
+)
 from app.schemas.document import DocumentChunkView
 
 
@@ -86,6 +91,7 @@ def _verify(
     cursor.execute(f"""SELECT json_serialize(json(doc_key) returning clob),chunk_text,status,
         source_id,vector_dimension_count(chunk_embedding)
         FROM "AI$GRAPH$CH_{name}" ORDER BY chunk_pk""")
+    texts = {row_id: graph_text(chunks[row_id].text) for row_id in rows}
     offsets = dict.fromkeys(rows, 0)
     failed: set[int] = set()
     count = 0
@@ -103,9 +109,9 @@ def _verify(
             failed.add(row_id)
         row = rows[row_id]
         fragment = _read(text)
-        # 重なりなし・正規化なしの契約を確認する。句の欠落や重複も拒否する。
+        # 渡した写しの本文と、重なりなしの契約を確認する。句の欠落や重複も拒否する。
         # Oracle は区切りの位置の改行を断片に含めない。空白だけの差は許す（#7018）。
-        original, offset = chunks[row_id].text, offsets[row_id]
+        original, offset = texts[row_id], offsets[row_id]
         start = original.find(fragment, offset)
         if start < 0 or original[offset:start].strip():
             raise CandidateError("coverage", name)
@@ -124,7 +130,7 @@ def _verify(
             raise CandidateError("evidence", name)
         count += 1
     if count != fragments or any(
-        chunks[row_id].text[offset:].strip() for row_id, offset in offsets.items()
+        texts[row_id][offset:].strip() for row_id, offset in offsets.items()
     ):
         raise CandidateError("coverage", name)
     for table, link, column, expected in (
@@ -238,7 +244,7 @@ def build_candidate(
                 [
                     (
                         r.row_id,
-                        c.text,
+                        graph_text(c.text),
                         r.document_id,
                         r.chunk_set_id,
                         r.chunk_id,

@@ -36,7 +36,7 @@ export const knowledgeBasesJa = {
   "knowledgeBases.graph.unchanged": "反映する変更はありません。",
   "knowledgeBases.graph.rebuildOnly.REBUILD_ONCE": "一度再構築すると、次から差分だけを反映できます。",
   "knowledgeBases.graph.rebuildOnly.SETTINGS_CHANGED": "構築設定が変わったため、差分では反映できません。再構築してください。",
-  "knowledgeBases.graph.rebuildOnly.MODEL_CHANGED": "モデルの設定が変わったため、差分では反映できません。再構築してください。",
+  "knowledgeBases.graph.rebuildOnly.MODEL_CHANGED": "モデルか構築の条件が変わったため、差分では反映できません。再構築してください。",
   "knowledgeBases.graph.failedFiles": "{count} 件のファイルで、一部の内容を取り込めませんでした。",
   "knowledgeBases.graph.failedMore": "ほか {count} 件",
   "knowledgeBases.graph.unfinished": "前の反映が途中で終わりました。「再試行」で続きから反映します。",

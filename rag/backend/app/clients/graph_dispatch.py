@@ -20,6 +20,7 @@ from app.clients.oracle import (
     _with_tenant_bind,
 )
 from app.config import get_settings
+from app.rag.graph_source_evidence import GRAPH_TEXT_FORM
 from app.schemas.graph_jobs import BuildConfirmation, GraphBuild, GraphEstimate
 
 
@@ -76,6 +77,8 @@ def execution(jobs: GraphJobs) -> Execution | None:
         config.digest,
         generation,
         embedding,
+        # 本文の渡し方が違う Graph に、差分を混ぜない（D-7423）。
+        GRAPH_TEXT_FORM,
     ]
     return Execution(
         generation,
