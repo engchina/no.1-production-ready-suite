@@ -7511,10 +7511,10 @@ def _require_saved_data_migrations() -> None:
 
     pending = system_schema_manager.pending_saved_data_rewrites()
     if pending:
+        logger.warning("agent_runtime_saved_data_migration_pending", extra={"pending": pending})
         raise AgentRuntimeMigrationRequiredError(
             "Agent の保存データの更新が済んでいません。運用設定 > システムテーブルで"
-            "「作成・更新」を実行してください。適用すると、再起動せずに読み込みます"
-            f"（未適用: {', '.join(pending)}）。"
+            "「作成・更新」を実行してください。"
         )
 
 

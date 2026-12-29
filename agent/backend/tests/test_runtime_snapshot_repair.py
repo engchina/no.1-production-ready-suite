@@ -250,7 +250,7 @@ def test_agents_are_not_quarantined_before_the_saved_data_is_migrated(
     monkeypatch.setattr(system_schema_manager, "pending_saved_data_rewrites", lambda: pending)
     before = store.entities[("default", "agent", "agent_custom")].text
 
-    with pytest.raises(runtime.AgentRuntimeMigrationRequiredError, match="「作成・更新」.*022"):
+    with pytest.raises(runtime.AgentRuntimeMigrationRequiredError, match="「作成・更新」"):
         runtime.build_runtime_repository()
 
     assert store.connects == 0

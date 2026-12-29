@@ -116,16 +116,16 @@ memory backend は process 間共有されないため production dispatcher に
   以前の全体の snapshot を行に移す。元の snapshot は `AGENT_RUNTIME_ENTITIES` の `ENTITY_KIND = 'legacy_snapshot'` の行に
   そのまま残し（アプリは読まない。全再作成で消える）、`runs` / `agents` の要素を id ごとに 1 行にする（id の無い要素・
   同じ id の 2 つ目以降は移さず、元の snapshot に残る）。head の `SNAPSHOT_JSON` は `runs` / `agents` を除いた header
-  （`storage = "entities"`）にし、版を 1 つ進める。適用の前（移す前の形・`VERSION_NO` の列や行の表が無い DB）は
-  Run の repository を読み込まず、業務の API は 503 で「運用設定 > システムテーブルで更新（migration 20261015_016）を
-  適用してください」と返す（`AgentRuntimeMigrationRequiredError`）。適用すると、再起動せずに読み込む。
-- **保存データを書き換える更新（`rewrites`）が 1 つでも未適用なら、Run の repository を読み込まない**（#7409。
-  `runtime._require_saved_data_migrations`）。古い形のまま読むと、今の検証に合わない Run・業務 Agent を退避して行を
-  空にし、後から更新を適用しても戻らないため。業務の API は 503 で未適用の名前と「作成・更新」の案内を返し、適用すると
-  再起動せずに読み込む。書き換えない更新だけが未適用のとき・DB が未初期化のときは止めない。
+  （`storage = "entities"`）にし、版を 1 つ進める。適用の前は、次の項の確認で
+  止める。台帳は適用済みなのに保存先が古い形（移す前の形・`VERSION_NO` の列や行の表が無い）のときは、
+  `AgentRuntimeMigrationRequiredError`（migration 20261015_016 の適用の案内。503）で読み込まない。
   - 起動を止める lease（1 つの保存先に 1 つの backend）は持たない。再起動（`--reload` を含む）のたびに前のプロセスの
     lease の期限を待つことになり、dispatcher は正当な 2 つ目の書き手のため。2 つ目の backend の起動は開発の手引き
     （`agent/AGENTS.md`「開発・検証」）で止める。
+- **保存データを書き換える更新（`rewrites`）が 1 つでも未適用なら、Run の repository を読み込まない**（#7409。
+  `runtime._require_saved_data_migrations`）。古い形のまま読むと、今の検証に合わない Run・業務 Agent を退避して行を
+  空にし、後から更新を適用しても戻らないため。業務の API は 503 で「作成・更新」を案内し（未適用の名前はログ
+  `agent_runtime_saved_data_migration_pending`）、適用すると再起動せずに読み込む。書き換えない更新だけが未適用のとき・DB が未初期化のときは止めない。
 
 ### 5.1.1 保存先の読み込みと再試行（#853 / #1212）
 
