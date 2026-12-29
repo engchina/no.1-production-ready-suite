@@ -244,7 +244,7 @@ class DbAdminChatStore:
         """
 
         stored: list[tuple[DbAdminChatSummary, list[tuple[str, dict[str, Any]]]]]
-        if self.connection is None:
+        if (connection := self.connection) is None:
             with self._lock:
                 stored = [
                     (
@@ -258,7 +258,7 @@ class DbAdminChatStore:
                     if not item.deleted and item.summary.actor_user_uuid == owner_user_uuid
                 ]
         else:
-            stored = self._stored_conversations(owner_user_uuid)
+            stored = self._stored_conversations(connection, owner_user_uuid)
         found = [
             summary.model_copy(update={"match": match})
             for summary, turns in stored
@@ -268,15 +268,14 @@ class DbAdminChatStore:
         return found[offset : offset + limit], len(found)
 
     def _stored_conversations(
-        self, owner_user_uuid: str
+        self, connection: Callable[[], Any], owner_user_uuid: str
     ) -> list[tuple[DbAdminChatSummary, list[tuple[str, dict[str, Any]]]]]:
         """持ち主の会話と、そのターン（新しいものから）。
 
         ponytail: 本人の全ターンを読んで Python で照合する。Oracle の SQL では 4,000 バイトを
         超える本文の表記をそろえられないため。1 人の会話が数千件になったら、そろえた本文の列を持つ。
         """
-        assert self.connection is not None
-        with self.connection() as conn, conn.cursor() as cursor:
+        with connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 "SELECT CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT "
                 "FROM NL2SQL_DB_ADMIN_CHATS "

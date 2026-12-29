@@ -834,6 +834,25 @@ def test_profile_value_is_kept_unless_one_candidate_name_matches(value: str, exp
     assert (rag["search_answer_profile_id"], rag_note) == ("売上", None)
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("売上分析", "p-2"),
+        ("売上 分析", "p-1"),
+        ("ＦＡＱ", "p-3"),
+        ("売上　　分析", "売上　　分析"),
+    ],
+)
+def test_profile_name_ignores_notation_but_prefers_the_exact_name(
+    value: str, expected: str, monkeypatch: MonkeyPatch
+) -> None:
+    """表記の違いは区別せず、表記だけが違う 2 つがあれば書いたとおりの名前に当てる（D-7419）。"""
+    names = [("p-1", "売上 分析"), ("p-2", "売上分析"), ("p-3", "faq")]
+    monkeypatch.setattr(data_scope, "_profile_candidates", lambda *_: names)
+    resolved, _ = data_scope.resolve_profile_name("nl2sql__nl2sql_query", {"profile_id": value}, [])
+    assert resolved["profile_id"] == expected
+
+
 # ---------------------------------------------------------------------------
 # 呼び出しの文脈（主体・範囲）の不変（#3253）
 # ---------------------------------------------------------------------------

@@ -8790,23 +8790,24 @@ class OracleClient:
                         profile_config=dump_search_answer_profile_config(requested_config),
                     )
                 updated = updated_copy_search_answer_profile(updated, updated_at=now)
-                _execute(
-                    connection,
-                    _render_sql(
-                        """
-                    UPDATE rag_search_answer_profiles
-                    SET
-                        name = :name,
-                        description = :description,
-                        profile_config = :profile_config,
-                        updated_at = :updated_at
-                    WHERE search_answer_profile_id = :search_answer_profile_id
-                      AND {tenant_sql}
-                    """,
-                        tenant_sql=_oracle_tenant_predicate(),
-                    ),
-                    _search_answer_profile_binds(updated),
-                )
+                with _search_answer_profile_name_conflict_guard():
+                    _execute(
+                        connection,
+                        _render_sql(
+                            """
+                        UPDATE rag_search_answer_profiles
+                        SET
+                            name = :name,
+                            description = :description,
+                            profile_config = :profile_config,
+                            updated_at = :updated_at
+                        WHERE search_answer_profile_id = :search_answer_profile_id
+                          AND {tenant_sql}
+                        """,
+                            tenant_sql=_oracle_tenant_predicate(),
+                        ),
+                        _search_answer_profile_binds(updated),
+                    )
             return _to_search_answer_profile_detail(updated)
 
         return await self._run_transaction(operation)
@@ -13742,7 +13743,11 @@ def _select_search_answer_profile(
 def _knowledge_base_name_taken(
     connection: OracleConnectionProtocol, name: str, *, except_id: str = "-"
 ) -> bool:
-    """表記の違いを区別せずに、同じ名前のナレッジベースがあるか（#7419）。"""
+    """表記の違いを区別せずに、同じ名前のナレッジベースがあるか（#7419）。
+
+    ponytail: 表記だけが違う 2 つを同時に登録すると両方が通る（一意索引は `LOWER(name)`）。
+    起きるなら、索引を `match_key` の値の列に替える。
+    """
     row = _fetch_one(
         connection,
         f"""SELECT COUNT(*) AS taken FROM rag_knowledge_bases

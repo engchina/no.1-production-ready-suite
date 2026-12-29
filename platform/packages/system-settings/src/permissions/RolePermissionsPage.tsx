@@ -418,24 +418,24 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         });
 
   // 一覧の検索（useMemo）から使うため、権限定義・対象の候補が変わったときだけ作り直す。
-  const roleSearchText = useCallback(
+  const roleSearchTexts = useCallback(
     (role: R) => {
       const effectiveCodes = effectivePermissionCodes(role.permissions, permissionByCode);
       return [
         role.role_code,
         role.display_name,
         ...[...effectiveCodes].map((code) => permissionByCode.get(code)?.label ?? code),
-        ...targetSummaries(role).map(({ target, grantsAll, items }) =>
-          grantsAll ? target.messages.all : items.map(targetItemLabel).join(" "),
+        ...targetSummaries(role).flatMap(({ target, grantsAll, items }) =>
+          grantsAll ? target.messages.all : items.map(targetItemLabel),
         ),
-      ].join(" ");
+      ];
     },
     [permissionByCode, targetSummaries],
   );
 
   const filteredRoles = useMemo(() => {
     return roles
-      .filter((role) => matchesQuery(search, roleSearchText(role)))
+      .filter((role) => matchesQuery(search, ...roleSearchTexts(role)))
       .sort((left, right) => {
         if (sort.key === "permissions") {
           return compareNumber(
@@ -447,7 +447,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         // 1 列目はロール名を出すため、ロール名で並べる（#1682）。
         return compareText(roleDisplayName(left), roleDisplayName(right), sort.direction);
       });
-  }, [permissionByCode, roleSearchText, roles, search, sort]);
+  }, [permissionByCode, roleSearchTexts, roles, search, sort]);
 
   // 一覧は 100 件ずつのページ（表示件数は選べる）。検索語・並べ替えが変わったら 1 ページ目へ戻す（#1891）。
   const roleList = usePagedSelectionList({

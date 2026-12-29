@@ -32,7 +32,7 @@ from pr_backend_core.oracle_name_order import (
     names_order_by_sql,
     natural_name_order_sql,
 )
-from pr_backend_core.text_match import match_contains_sql, match_key
+from pr_backend_core.text_match import contains_match, match_contains_sql, match_key
 
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
@@ -385,8 +385,7 @@ def _state_document_matches_query(
     if not query_key:
         return True
     if collection == "history":
-        haystack = " ".join(str(value.get(field) or "") for field in _HISTORY_QUERY_FIELDS)
-        return query_key in match_key(haystack)
+        return contains_match(query_key, *(value.get(field) for field in _HISTORY_QUERY_FIELDS))
     return query_key in match_key(_canonical_json(value))
 
 
@@ -1290,21 +1289,19 @@ class MemoryIncrementalNl2SqlRepository:
                     or catalog_match_key(table.owner, table.table_name) in allowed_names
                 )
                 and (
-                    not query_key
-                    or query_key
-                    in match_key(
-                        " ".join(
+                    contains_match(
+                        query_key,
+                        *(
                             [table.table_name, table.comment]
                             if query_scope_key == "name_comment"
                             else [
-                                table.owner,
-                                table.table_name,
+                                f"{table.owner}.{table.table_name}",
                                 table.logical_name,
                                 table.comment,
                                 *(column.column_name for column in table.columns),
                                 *(column.logical_name for column in table.columns),
                             ]
-                        )
+                        ),
                     )
                 )
             ]

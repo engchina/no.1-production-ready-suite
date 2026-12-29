@@ -74,7 +74,7 @@ DDL の正本は `rag/artifacts/oracle-schema.sql` の `-- section: knowledge_ba
 
 | 表 | 主な列 |
 |---|---|
-| `rag_knowledge_bases` | `knowledge_base_id`・`tenant_id_hash`・`name`（tenant の中で大文字小文字を区別せず一意）・`description`・`status`（`ACTIVE` / `ARCHIVED`）・`extraction_fields`（項目抽出の定義。§8.4.1a）・`wiki_build_actor_uuid`（使っていない。Wiki の構築の実行者は `rag_wiki_documents.owner_user_uuid`。#7162）・`created_at`・`updated_at`・`archived_at`。`retrieval_config`（JSON。使っていない。§6.1）。`default_search_mode` は保存値を返すだけで、検索には使わない |
+| `rag_knowledge_bases` | `knowledge_base_id`・`tenant_id_hash`・`name`（tenant の中で一意。索引は大文字小文字だけを、登録・改名の検査は表記の違いを区別しない。[D-7419](../../docs/decisions/D-7419-ignore-notation-when-matching.md)）・`description`・`status`（`ACTIVE` / `ARCHIVED`）・`extraction_fields`（項目抽出の定義。§8.4.1a）・`wiki_build_actor_uuid`（使っていない。Wiki の構築の実行者は `rag_wiki_documents.owner_user_uuid`。#7162）・`created_at`・`updated_at`・`archived_at`。`retrieval_config`（JSON。使っていない。§6.1）。`default_search_mode` は保存値を返すだけで、検索には使わない |
 | `rag_document_knowledge_bases` | `knowledge_base_id`・`document_id`（2 つで主キー）・`tenant_id_hash`・`assigned_at`・`assigned_by_user_id_hash`。索引は `(document_id, knowledge_base_id)` と `(tenant_id_hash, knowledge_base_id, assigned_at DESC)` |
 | `rag_role_knowledge_bases` | ロールが使えるナレッジベース（対象範囲。§7.1） |
 
@@ -108,7 +108,7 @@ migration `20260930_001_default_descriptions` も説明が空の DEFAULT に同�
 | `PATCH` | `/api/knowledge-bases/{knowledge_base_id}` | 名前、説明を更新。 |
 | `POST` | `/api/knowledge-bases/{knowledge_base_id}/archive` | アーカイブ。文書と chunk は削除しない。 |
 
-- 名前は tenant 内で一意（大文字小文字を区別せず、アーカイブ済みを含む）。作成・改名で重複すると 409 と理由を返す（#282）。
+- 名前は tenant 内で一意（全角と半角・大文字小文字・空白などの表記の違いを区別せず、アーカイブ済みを含む。D-7419）。作成・改名で重複すると 409 と理由を返す（#282）。
 - 変更系（`PATCH` / `archive` / 文書の追加・外す）の応答は、文書数・索引済み数などの集計列を取り直した詳細を返す（#282）。
 - アーカイブ済みの KB でも所属文書の一覧（`GET /api/documents?knowledge_base_id=`）は所属を返す。検索対象から外すのは検索の SQL だけ（#282）。
 - アーカイブ済みの KB は変更しない。`PATCH`・文書の追加（`POST .../documents`）・外す（`DELETE .../documents/{document_id}`）・項目抽出の定義の保存は 409 を返す（画面の読み取り専用と同じ。#961）。
@@ -349,7 +349,7 @@ X-RAG-Allowed-Knowledge-Base-Ids: kb_1,kb_2
 - 説明が必須になる前に作った説明の空の KB・検索・回答プロファイルも一覧・詳細で読める。編集して保存するときに説明の入力を求める
   （変更がなくても閉じない）。
 - DEFAULT は名前を読み取り専用にし、説明だけを送る。
-- 同名（大文字小文字を区別せず、アーカイブ済みを含む）の 409 は、名前の欄の下に理由を出す。その他の失敗はフォームの下の `FormStatus`。
+- 同名（表記の違いを区別せず、アーカイブ済みを含む）の 409 は、名前の欄の下に理由を出す。その他の失敗はフォームの下の `FormStatus`。
 - 変更があるときは離脱ガードで確認する。変更がなければ Esc でも閉じる。
 - 構築設定（`adapter_config`）は API でも受け付けない（§6.1）。
 
@@ -397,7 +397,7 @@ KB の選択は、共有 UI の検索できる選択部品（`SearchableMultiSel
   `DELETE /api/settings/extraction-fields`（画面の「標準の項目に戻す」）は保存した定義のファイルを消し、標準の項目に戻す。
   `PUT` の `fields: null` で全体の既定に戻す。空の定義（`fields: []`）は「この KB では項目を抽出しない」。
 - 取込は、文書が属する有効な KB の定義を使う。**複数の KB に属する文書は、各 KB の定義（無ければ全体の既定）の
-  和集合**で抽出する。同じ項目名（大文字小文字を区別しない）は、作成の古い KB の定義（説明・型）を使う。
+  和集合**で抽出する。同じ項目名（表記の違いを区別しない）は、作成の古い KB の定義（説明・型）を使う。
   所属する有効な KB が無い文書は全体の既定を使う（`resolve_field_definitions`）。
 - 定義の検証は全体の既定と同じ（項目名は必須・重複不可・50 項目まで）。アーカイブ済みの KB は変更できない（409）。
 - 定義を変えても既存の文書の抽出値は変わらない。次の取込（再解析）から効く（既存文書の再抽出は #550）。

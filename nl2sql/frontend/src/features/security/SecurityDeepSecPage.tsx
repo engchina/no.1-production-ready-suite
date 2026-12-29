@@ -256,7 +256,7 @@ function entitlementRoleStatus(role: DeepSecRoleEntitlements) {
   return { variant: "success" as const, label: t("security.deepsec.entitlements.editable") };
 }
 
-function entitlementRoleSearchText(role: DeepSecRoleEntitlements) {
+function entitlementRoleSearchTexts(role: DeepSecRoleEntitlements) {
   return [
     role.role_code,
     role.display_name,
@@ -278,7 +278,7 @@ function entitlementRoleSearchText(role: DeepSecRoleEntitlements) {
         ...(filter.values ?? []),
       ]),
     ]),
-  ].join(" ");
+  ];
 }
 
 function targetQualifiedName(item: Pick<DeepSecTargetObject, "name" | "owner" | "qualified_name">) {
@@ -767,7 +767,7 @@ export function SecurityDeepSecPage() {
 
   const filteredEntitlementRoles = useMemo(() => {
     return entitlementRoles
-      .filter((role) => matchesQuery(entitlementSearch, entitlementRoleSearchText(role)))
+      .filter((role) => matchesQuery(entitlementSearch, ...entitlementRoleSearchTexts(role)))
       // ロール名を出すため、ロール名で並べる（#1682）。
       .sort(compareRoleDisplayNames);
   }, [entitlementRoles, entitlementSearch]);

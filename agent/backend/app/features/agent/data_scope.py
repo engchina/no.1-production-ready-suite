@@ -273,8 +273,12 @@ def resolve_profile_name(
     candidates = _profile_candidates(connection, steps)
     if any(profile_id == value for profile_id, _name in candidates):
         return arguments, None
-    key = match_key(value)
-    matched = {profile_id for profile_id, name in candidates if match_key(name) == key}
+    # 表記だけが違う 2 つがあるときは、書いたとおりの名前を先に当てる（#7419）。
+    matched: set[str] = set()
+    for key in (lambda text: text.strip().casefold(), match_key):
+        matched = {profile_id for profile_id, name in candidates if key(name) == key(value)}
+        if matched:
+            break
     if len(matched) != 1:
         return arguments, None
     [profile_id] = matched

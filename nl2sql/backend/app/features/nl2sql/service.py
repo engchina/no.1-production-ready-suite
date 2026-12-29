@@ -4610,10 +4610,6 @@ def history_visibility_filters(
     return filters, any_filters, exclude_filters
 
 
-def _history_item_search_text(item: HistoryItem) -> str:
-    return " ".join([item.question, item.generated_sql, item.feedback_comment])
-
-
 # reverse deep で LLM から受け取る処理手順の上限(長大な配列をそのまま保持しない)。
 _REVERSE_DEEP_MAX_STEPS = 20
 
@@ -10019,7 +10015,7 @@ class Nl2SqlService:
                     not status
                     or (item.feedback_rating.value if item.feedback_rating else "unrated") == status
                 )
-                and contains_match(query, _history_item_search_text(item))
+                and contains_match(query, item.question, item.generated_sql, item.feedback_comment)
                 and _history_item_matches_payload_filters(
                     item,
                     payload_filters,
@@ -12672,23 +12668,19 @@ class Nl2SqlService:
         return profile.id if profile else ""
 
     def _exact_profile_for_classifier_label(self, label: str) -> Nl2SqlProfile | None:
-        normalized = match_key(label)
-        if normalized in {"標準業務プロファイル", "defaultprofile"}:
-            normalized = "default"
+        if match_key(label) in {"標準業務プロファイル", "defaultprofile"}:
+            label = "default"
         profiles = self.list_profiles(include_archived=False)
-        direct = [
-            profile
-            for profile in profiles
-            if normalized in {match_key(profile.id), match_key(profile.name)}
-        ]
-        if len(direct) == 1:
-            return direct[0]
-        category_matches = [
-            profile
-            for profile in profiles
-            if profile.category and normalized == match_key(profile.category)
-        ]
-        return category_matches[0] if len(category_matches) == 1 else None
+        # 表記だけが違う 2 つがあるときは、書いたとおりの名前を先に当てる（#7419）。
+        for key in (lambda text: text.strip().casefold(), match_key):
+            normalized = key(label)
+            direct = [p for p in profiles if normalized in {key(p.id), key(p.name)}]
+            if len(direct) == 1:
+                return direct[0]
+            category_matches = [p for p in profiles if p.category and normalized == key(p.category)]
+            if len(category_matches) == 1:
+                return category_matches[0]
+        return None
 
     def _profile_for_classifier_category(self, category: str) -> Nl2SqlProfile | None:
         exact = self._exact_profile_for_classifier_label(category)
@@ -21981,7 +21973,8 @@ class Nl2SqlService:
                 term_text
                 and replacement_text
                 and contains_match(term_text, base_question)
-                and not contains_match(replacement_text, base_question)
+                # 置き換え先は DB の値の表記を伝えるので、表記だけが違っても付ける（#7419）。
+                and replacement_text not in base_question
             ):
                 annotations.append(f"{term_text}={replacement_text}")
         if not annotations:

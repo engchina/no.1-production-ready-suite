@@ -227,7 +227,7 @@ async def update_knowledge_base_extraction_fields(
 ) -> ApiResponse[KnowledgeBaseExtractionFieldsData]:
     """ナレッジベースの項目抽出の定義を保存する。`fields` が null なら全体の既定に戻す(#548)。
 
-    name の重複(大文字小文字を区別しない)は 422、アーカイブ済みの KB は 409。保存した定義は
+    name の重複(表記の違いを区別しない)は 422、アーカイブ済みの KB は 409。保存した定義は
     次の取込から効く(既存の文書の抽出値は変えない)。
     """
     oracle = OracleClient()
