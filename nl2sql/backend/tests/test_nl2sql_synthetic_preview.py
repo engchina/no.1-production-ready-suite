@@ -256,8 +256,15 @@ class InterruptedOracle:
     """operation が RUNNING のまま残った Oracle（session・一時表の行・operation は可変）。"""
 
     def __init__(
-        self, *, session: bool, rows: int, operation: str = "RUNNING", chunk_session: bool = False
+        self,
+        *,
+        session: bool,
+        rows: int,
+        operation: str = "RUNNING",
+        chunk_session: bool = False,
+        counted: bool = True,
     ) -> None:
+        self.counted = counted
         self.session, self.rows, self.operation = session, rows, operation
         self.chunk_session = chunk_session
         self.settings = Settings(_env_file=None, oracle_user="APP")
@@ -285,7 +292,7 @@ class InterruptedOracle:
     def fetchall(self) -> Any:
         if "DBA_LOAD_OPERATIONS" in self.sql[-1]:
             return [(42, self.operation, "SYNTHETIC_DATA$42_STATUS")]
-        done = self.operation == "COMPLETED"
+        done = self.operation == "COMPLETED" and self.counted
         return [("APP.STAGE", self.operation, self.rows if done else None, None, None, 70, 90)]
 
     def fetchmany(self, _size: int) -> Any:
@@ -367,6 +374,17 @@ def test_interrupted_generation_waits_for_parallel_chunk_session(service: Any) -
     oracle.chunk_session = False
     service.reconcile(latest)
     assert service.store.get(latest.run_id).status == "partial"
+
+
+@pytest.mark.parametrize("operation", ["FAILED", "COMPLETED"])
+@pytest.mark.parametrize("session,status", [(True, "unknown"), (False, "failed")])
+def test_finished_operation_without_counts_is_settled_after_session_ends(
+    service: Any, operation: str, session: bool, status: str
+) -> None:
+    oracle = InterruptedOracle(session=session, rows=0, operation=operation, counted=False)
+    latest = interrupted(service, oracle)
+    assert latest.status == status
+    assert latest.message == "DPY-4024: call timeout"  # 呼び出しが返した理由を消さない
 
 
 def test_settled_reason_replaces_interim_reconcile_message(service: Any) -> None:

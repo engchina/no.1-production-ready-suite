@@ -124,7 +124,7 @@ worker 再起動時は既に claim した生成を再実行せず、Oracle 記�
 **時間切れ・切断・worker の消失で途中で切れた生成**（#7403）: Oracle の operation は `RUNNING` のまま残ることがあるので、operation の状態だけで生成中とは扱わない。
 
 - 呼び出しが戻っていて元の session が残っている間は `unknown`（`running` に戻さない）。
-- 元の session と、状態表に記録された chunk ごとの session が、どのインスタンスにも無ければ（`GV$SESSION`）、一時表の実際の行数で確定する。0 行は `failed`、1 行以上は `partial`（要求の件数に達していても、Oracle の完了の記録が無いので適用はできない）。理由は `message` に残す。
+- 元の session と、状態表に記録された chunk ごとの session が、どのインスタンスにも無ければ（`GV$SESSION`）、一時表の実際の行数で確定する（Oracle が終了を記録したのに件数が欠けているときも同じ）。0 行は `failed`、1 行以上は `partial`（要求の件数に達していても、Oracle の完了の記録が無いので適用はできない）。理由は `message` に残す。
 - session は operation より先に読む（間に完了した生成を、途中で切れたと誤らないため）。
 - 一時表を持たない旧記録（`preview=false`）と、対応する operation が無い・一意でない記録は確定しない。
 

@@ -181,13 +181,16 @@ def inspect_operation(
         else:
             run.status = "no_data"
         run.message = ""
+    elif ended and settle:
+        # 時間切れ・切断・worker の消失では、Oracle の operation が RUNNING のまま残る（#7403）。
+        # 終了の記録に件数が欠けているときも、一時表の行数で確定する。
+        settle(run)
     elif done:
         run.status = "unknown"
-        run.message = "Oracle は処理を終了しましたが、対象表の書込み件数を確認できません。"
+        run.message = (
+            run.message or "Oracle は処理を終了しましたが、対象表の書込み件数を確認できません。"
+        )
     else:
-        # 時間切れ・切断・worker の消失では、Oracle の operation が RUNNING のまま残る（#7403）。
-        # operation の状態だけで実行中とは扱わない。
+        # operation の状態だけで実行中とは扱わない（呼び出しが戻った後も RUNNING で残る）。
         run.status = "unknown" if run.execution_returned else "running"
-        if ended and settle:
-            settle(run)
     return run
