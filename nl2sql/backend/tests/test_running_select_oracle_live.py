@@ -10,7 +10,7 @@ import pytest
 
 from app.features.nl2sql.oracle_adapter import (
     OracleNl2SqlAdapter,
-    close_runtime_connection_pool,
+    close_connection_pools,
 )
 from app.security.request_actor import actor_scope
 
@@ -34,7 +34,7 @@ def test_running_select_releases_runtime_slot(
     live_catalog_adapter: OracleNl2SqlAdapter, cancel: bool
 ) -> None:
     settings = live_catalog_adapter.settings.model_copy(
-        update={"nl2sql_oracle_runtime_pool_max": 1, "nl2sql_oracle_call_timeout_seconds": 15}
+        update={"oracle_pool_size": 1, "nl2sql_oracle_call_timeout_seconds": 15}
     )
     adapter = OracleNl2SqlAdapter(settings)
     try:
@@ -67,4 +67,4 @@ def test_running_select_releases_runtime_slot(
                 assert next_conn.call_timeout == 15_000
             assert adapter.execute_select("SELECT 42 AS K FROM DUAL", 1).rows == [{"K": 42}]
     finally:
-        close_runtime_connection_pool()
+        close_connection_pools()

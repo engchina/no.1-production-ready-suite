@@ -57,7 +57,7 @@ def test_dictionary_returns_only_verified_visible_checks(monkeypatch: pytest.Mon
     )
     connection = Mock()
     connection.cursor.return_value = nullcontext(cursor)
-    monkeypatch.setattr(adapter, "connection", lambda: nullcontext(connection))
+    monkeypatch.setattr(adapter, "pooled_connection", lambda: nullcontext(connection))
     records = adapter.evaluation_check_constraints([_table()])
     assert [item["condition"] for item in records] == ["N > 0"]
     query, binds = cursor.execute.call_args.args

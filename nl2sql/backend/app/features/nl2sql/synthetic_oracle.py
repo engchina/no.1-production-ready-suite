@@ -75,7 +75,7 @@ def inspect_operation(
     """
     if not run.session:
         return run
-    with adapter.connection() as conn, conn.cursor() as cur:
+    with adapter.pooled_connection() as conn, conn.cursor() as cur:
         # operation より先に見る。後に見ると、間に完了した生成を「途中で切れた」と誤る。
         ended = settle is not None and run.preview and session_ended(cur, run.session)
         cur.execute(

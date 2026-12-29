@@ -125,6 +125,7 @@ PLATFORM_SETTING_FIELDS = frozenset(
         "aidp_db_user",
         "oracle_tcp_connect_timeout_seconds",
         "oracle_db_test_timeout_seconds",
+        "oracle_pool_size",
         # 共通認証（構成管理者・認証ポリシー・ログインの Cookie 名。環境と認証方式も共通）。
         # Cookie 名を 3 製品で共通にし、1 回のログインで全製品を使えるようにする（#1565）。
         "app_admin_login_user_id",

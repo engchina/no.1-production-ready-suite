@@ -769,24 +769,14 @@ class Settings(
         le=180.0,
         description="Oracle 接続テスト API 全体の待機秒数。",
     )
-    oracle_pool_max: int = Field(
-        default=16,
+    oracle_pool_size: int = Field(
+        default=8,
         ge=1,
-        le=128,
+        le=64,
         description=(
-            "backend の Oracle の接続 pool の上限(接続の数)。回答の検索は 1 問の中で"
-            "検索文をまとめた vector / keyword の SQL を並行に読み(#1498)、1 問で 2 本程度の"
-            "接続を使うため、同時に答える問の数に合わせる。"
-        ),
-    )
-    oracle_pool_min: int = Field(
-        default=4,
-        ge=1,
-        le=128,
-        description=(
-            "backend(API)の起動時に開いておく Oracle の接続の数(接続 pool の min。#1498)。"
-            "起動直後の問で接続の作成を待たない。取込の job のプロセスは 1 本から始める。"
-            "RAG_ORACLE_POOL_MAX より大きければ RAG_ORACLE_POOL_MAX にする。"
+            "DB の利用者ごとの接続 pool の大きさ(3 製品で共通。#7417)。回答の検索は 1 問で"
+            "2 本程度の接続を使う(#1498)。常駐の backend はこの数に固定し、取込の job などの"
+            "プロセスは 1 本から始める。"
         ),
     )
     oracle_vector_target_accuracy: int = Field(

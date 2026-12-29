@@ -1115,7 +1115,7 @@ def test_platform_oracle_connection_reuses_one_pool(monkeypatch: MonkeyPatch) ->
         oracle_password="secret",  # nosec B106 - テスト用
         oracle_dsn="suiteadb_high",
         oracle_client_lib_dir="",
-        oracle_pool_max_connections=6,
+        oracle_pool_size=6,
     )
     monkeypatch.setattr(oracle_connection, "_current_settings", lambda value: value or settings)
     try:

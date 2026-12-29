@@ -15,6 +15,7 @@ from pr_backend_core.api.validation import validation_error_response
 from pr_backend_core.observability.metrics import MetricsMiddleware
 from pr_backend_core.observability.request_context import generate_request_id
 from pr_backend_core.observability.tracing import tracing_lifecycle
+from pr_backend_core.oracle_pool import enable_server_pools
 from pr_backend_core.security.cors import configure_cors
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
@@ -72,7 +73,7 @@ def _warn_pending_legacy_local_storage_dir(settings: Settings) -> None:
 async def _warm_search(settings: Settings) -> None:
     """回答の検索が最初の問で待つものを、起動時に用意する(#1498)。
 
-    - 接続 pool を作り、``RAG_ORACLE_POOL_MIN`` 本の接続を開く。
+    - 接続 pool を作り、``PLATFORM_ORACLE_POOL_SIZE`` 本の接続を開く。
     - vector index の検索の設定(target accuracy)を解決する(backend の中の計算。メモ化する)。
     用意できなければ最初の問で作る(起動は続ける)。DB の接続の設定が無ければ何もしない。
     """
@@ -86,6 +87,7 @@ async def _warm_search(settings: Settings) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """起動・終了時の初期化/後始末。"""
+    enable_server_pools()
     with tracing_lifecycle(
         get_settings(),
         service_name=get_settings().service_name,

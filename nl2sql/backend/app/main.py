@@ -17,6 +17,7 @@ from pr_backend_core.api.validation import (
     validation_error_messages,
 )
 from pr_backend_core.observability.tracing import tracing_lifecycle
+from pr_backend_core.oracle_pool import enable_server_pools
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.oauth import install_mcp_oauth_metadata
 from pr_system_settings.auth.visibility import (
@@ -90,6 +91,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     # Startup is intentionally DB-free. A fresh Compute can boot before the
     # database, wallet, or any application table is ready; those failures belong
     # to readiness probes or the first operation that actually needs them.
+    enable_server_pools()
     with tracing_lifecycle(
         get_settings(),
         service_name=get_settings().service_name,

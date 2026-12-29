@@ -1427,6 +1427,7 @@ def test_control_pool_strips_descriptor_retry_only_in_cli(
     from pr_backend_core.oracle_dsn import CLI_TCP_CONNECT_TIMEOUT_SECONDS, enable_cli_connect_mode
 
     from app.clients import oracle_runtime
+    from app.features.nl2sql import oracle_adapter
     from app.settings import get_settings
 
     descriptor = (
@@ -1441,23 +1442,24 @@ def test_control_pool_strips_descriptor_retry_only_in_cli(
 
         def create_pool(self, **kwargs: Any) -> Any:
             created.append(kwargs)
-            return object()
+            return SimpleNamespace(acquire=object, close=lambda: None)
 
     base_kwargs = {"user": "APP", "dsn": descriptor, "tcp_connect_timeout": 10}
     monkeypatch.setattr(
-        oracle_runtime, "oracle_connect_kwargs", lambda *_a, **_k: dict(base_kwargs)
+        oracle_adapter, "oracle_connect_kwargs", lambda *_a, **_k: dict(base_kwargs)
     )
     monkeypatch.setattr(oracle_runtime, "ensure_deepsec_thin_mode", lambda _settings: None)
     manager = oracle_runtime.OraclePoolManager(get_settings())
     monkeypatch.setattr(manager, "_load_oracledb", lambda: _Oracledb())
+    monkeypatch.setattr(oracle_adapter._APP_CONNECTION_POOL, "_oracledb_loader", _Oracledb)
     monkeypatch.setattr(manager, "_initialize_driver", lambda _oracledb: None)
     if cli:
         enable_cli_connect_mode()
 
-    manager._get_pool(data_plane=False)
+    manager._get_pool(data_plane=False).acquire()
 
     kwargs = created[0]
-    assert kwargs["getmode"] == 3 and kwargs["max"] == 4
+    assert kwargs["getmode"] == 3 and kwargs["max"] == 8
     if cli:
         assert kwargs["dsn"] == descriptor.replace("(retry_count=20)(retry_delay=3)", "")
         assert (kwargs["retry_count"], kwargs["retry_delay"]) == (0, 0)

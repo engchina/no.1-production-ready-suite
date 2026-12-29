@@ -161,5 +161,5 @@ SQL生成評価（#2059）の扱い:
   結果の保存も job の行を先に lock するので、数えた後に結果は増えない。
 - 画面の「現在のケース」などは、実行中の試行のうち最も前に始めた試行（時間切れに最も近い試行）を出し、診断の行に
   「同時に実行中 N / M 試行」を出す。
-- Select AI / Select AI Agent の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`NL2SQL_ORACLE_RUNTIME_POOL_MAX`、
+- Select AI / Select AI Agent の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`PLATFORM_ORACLE_POOL_SIZE`、
   既定 8）より小さくする。

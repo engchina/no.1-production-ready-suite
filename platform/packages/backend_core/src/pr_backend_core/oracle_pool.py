@@ -5,6 +5,9 @@ python-oracledb に直接依存しない（`oracledb` は使うときに import 
 
 - 接続引数（DSN・ユーザー・パスワード・Wallet / TLS の引数を含む）の指紋ごとに pool を 1 つだけ
   持ち、最初に借りるときに作る。引数が変わったら（DB の設定を保存したとき等）作り直す
+- 大きさは 3 製品で同じ設定（`PLATFORM_ORACLE_POOL_SIZE`）を使う。常駐の backend
+  （`enable_server_pools` を呼んだプロセス）は最小と最大を同じにして、混んだときに接続を作らない。
+  ほかのプロセス（取り込み・CLI など）は 1 本から始め、要るときだけ増やす（#7417）
 - 新しい接続ごとに `init_oracle_session`（session_callback）を当てる
 - 借りた接続は、例外のときは rollback してから返す。返すと python-oracledb が未コミットの変更を
   rollback する（呼び出し側は今までどおり自分で commit する）
@@ -38,15 +41,28 @@ from .oracle_session import init_oracle_session
 
 logger = logging.getLogger(__name__)
 
-# 既定の大きさ。共通認証・システムテーブル・DB の状態確認のような短い処理を前提にする。
-DEFAULT_POOL_MIN = 1
-DEFAULT_POOL_MAX = 4
+# pool の大きさの既定（`PLATFORM_ORACLE_POOL_SIZE`。#7417）。
+DEFAULT_POOL_SIZE = 8
 # pool が埋まっているときに待つ上限（ミリ秒）。無期限に待たない。
 DEFAULT_WAIT_TIMEOUT_MS = 30_000
 # 使われていない接続（min を超える分）を閉じるまでの秒数。
 DEFAULT_IDLE_TIMEOUT_SECONDS = 300
 # 借りるとき、この秒数より長く使っていない接続だけを ping で確かめる（python-oracledb の既定）。
 DEFAULT_PING_INTERVAL_SECONDS = 60
+
+# このプロセスが常駐の backend か（`enable_server_pools`）。
+_server_pools = threading.Event()
+
+
+def enable_server_pools() -> None:
+    """このプロセスの pool を、最小と最大が同じ大きさにする（backend の起動時に呼ぶ。#7417）。"""
+    _server_pools.set()
+
+
+def disable_server_pools() -> None:
+    """常駐の backend の大きさをやめる（テスト用）。"""
+    _server_pools.clear()
+
 
 OracledbLoader = Callable[[], Any]
 SessionCallback = Callable[[Any, str | None], None]
@@ -79,29 +95,15 @@ def connect_kwargs_fingerprint(connect_kwargs: Mapping[str, object]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class OraclePoolSize:
-    """pool の大きさ（min ≤ max、どちらも 1 以上に丸める）。"""
+    """pool の大きさ。"""
 
-    min: int = DEFAULT_POOL_MIN
-    max: int = DEFAULT_POOL_MAX
+    min: int
+    max: int
 
     @classmethod
-    def of(cls, minimum: object, maximum: object) -> OraclePoolSize:
-        low = max(1, _as_int(minimum, DEFAULT_POOL_MIN))
-        high = max(low, _as_int(maximum, DEFAULT_POOL_MAX))
-        return cls(min=low, max=high)
-
-
-def _as_int(value: object, default: int) -> int:
-    if isinstance(value, bool):
-        return default
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float | str):
-        try:
-            return int(value)
-        except ValueError:
-            return default
-    return default
+    def for_process(cls, size: int = DEFAULT_POOL_SIZE) -> OraclePoolSize:
+        """常駐の backend は `size` 本に固定し、ほかのプロセスは 1 本から `size` 本まで。"""
+        return cls(min=size if _server_pools.is_set() else 1, max=size)
 
 
 class SharedOraclePool:
@@ -120,7 +122,7 @@ class SharedOraclePool:
         pool_closer: PoolCloser = close_in_background,
     ) -> None:
         self.name = name
-        self._size = size or OraclePoolSize()
+        self._size = size or OraclePoolSize.for_process()
         self._wait_timeout_ms = max(0, int(wait_timeout_ms))
         self._idle_timeout_seconds = max(0, int(idle_timeout_seconds))
         self._ping_interval_seconds = int(ping_interval_seconds)
@@ -176,9 +178,13 @@ class SharedOraclePool:
         1 回だけやり直す（#820）。やり直しも失敗したら、新しい pool の例外（本当の接続エラー）を
         返す。
         """
+        return self._acquire(connect_kwargs)[1]
+
+    def _acquire(self, connect_kwargs: Mapping[str, object]) -> tuple[Any, Any]:
+        """借りた接続と、それを貸した pool を返す。"""
         pool = self._pool_for(connect_kwargs)
         try:
-            return pool.acquire()
+            return pool, pool.acquire()
         except Exception as exc:
             action = recover_pool_error(pool, exc)
             if action == "raise":
@@ -188,12 +194,16 @@ class SharedOraclePool:
                 raise
         fresh = self._pool_for(connect_kwargs)
         try:
-            return fresh.acquire()
+            return fresh, fresh.acquire()
         except Exception as exc:
             if recover_pool_error(fresh, exc) != "raise":
                 # 次の要求は、また新しい pool から始める（壊れた pool を使い続けない）。
                 self._discard(fresh, reason="retry_failed", exc=exc)
             raise
+
+    def bind(self, connect_kwargs: Mapping[str, object]) -> BoundOraclePool:
+        """接続引数を決めた借り口を返す。"""
+        return BoundOraclePool(self, connect_kwargs)
 
     def close(self) -> None:
         """pool を閉じる（終了時・DB の設定の保存時）。次に借りるときに作り直す。
@@ -291,6 +301,28 @@ class SharedOraclePool:
         self._retired = remaining
 
 
+class BoundOraclePool:
+    """`SharedOraclePool` の、接続引数を決めた借り口。1 回の貸し借りに 1 つ使う。"""
+
+    def __init__(self, shared: SharedOraclePool, connect_kwargs: Mapping[str, object]) -> None:
+        self._shared = shared
+        self._connect_kwargs = connect_kwargs
+        self._lender: Any | None = None
+
+    def acquire(self) -> Any:
+        self._lender, connection = self._shared._acquire(self._connect_kwargs)
+        return connection
+
+    def drop(self, connection: Any) -> None:
+        """借りた接続を pool に返さず捨てる（次の利用者に渡してはいけない状態が残ったとき）。
+
+        貸した pool にだけ渡す。別の pool の `drop` は失敗しても、python-oracledb がその pool の
+        接続の数を狂わせる。
+        """
+        if self._lender is not None:
+            self._lender.drop(connection)
+
+
 PoolRecovery = Literal["retry", "discard", "raise"]
 
 
@@ -327,10 +359,12 @@ def _release(connection: Any) -> None:
 
 
 __all__ = [
-    "DEFAULT_POOL_MAX",
+    "DEFAULT_POOL_SIZE",
+    "BoundOraclePool",
     "PoolCloser",
     "close_in_background",
-    "DEFAULT_POOL_MIN",
+    "disable_server_pools",
+    "enable_server_pools",
     "OraclePoolSize",
     "PoolRecovery",
     "SharedOraclePool",

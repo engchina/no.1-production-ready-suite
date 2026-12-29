@@ -283,14 +283,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_schema_profiling_query_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     oracle_db_test_timeout_seconds: float = 15.0
     oracle_tcp_connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=120.0)
-    # 状態の保存先（業務プロファイル・ジョブ・履歴・オントロジー・評価）の接続 pool の上限（#830）。
-    # ジョブの worker・heartbeat・API の要求が短く借りて返す。
-    # 業務データ・Select AI の接続は含まない。
-    nl2sql_oracle_state_pool_max: int = Field(default=8, ge=1, le=64)
-    # アプリの接続で業務データを読む（SELECT の実行）・Select AI で生成するときの接続 pool の上限
-    # （#904）。system_admin 用と非 system_admin 用の 2 つの pool に、それぞれこの上限を使う。
-    # DeepSec の DATA USER の接続・状態の保存先の接続は含まない。
-    nl2sql_oracle_runtime_pool_max: int = Field(default=8, ge=1, le=64)
+    # DB の利用者ごとの接続 pool の大きさ（3 製品で共通。#7417）。
+    oracle_pool_size: int = Field(default=8, ge=1, le=64)
     nl2sql_csv_import_max_rows: int = 5000
     # 新規取込の文字列列は、追記の余地を持たせる。
     nl2sql_csv_import_text_min_chars: int = Field(default=255, ge=1, le=4000)

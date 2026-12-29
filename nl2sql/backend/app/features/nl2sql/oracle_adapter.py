@@ -27,10 +27,11 @@ from pr_backend_core.observability.tracing import observed_span
 from pr_backend_core.oracle_dsn import (
     CONNECT_RETRY_COUNT,
     CONNECT_TEST_RETRY_COUNT,
+    apply_cli_connect_mode,
     connect_kwargs_with_retry,
 )
 from pr_backend_core.oracle_errors import is_oracle_connection_error
-from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
+from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session, local_session_time_zone
 from pr_backend_core.timezones import session_time_zone_offset
 from pr_system_settings.oracle_credential import (
@@ -630,8 +631,12 @@ def oracle_connect_kwargs(
 
 
 def _oracle_connect_kwargs(settings: Settings) -> dict[str, object]:
-    """後方互換 wrapper。"""
-    return oracle_connect_kwargs(settings)
+    """アプリの利用者の接続引数。
+
+    CLI（`enable_cli_connect_mode` を呼んだプロセス）だけ、接続記述子の TNS の再試行も外し、短い
+    `tcp_connect_timeout` にする（#1779）。同じ pool を使う処理で引数を変えない（作り直すため）。
+    """
+    return apply_cli_connect_mode(oracle_connect_kwargs(settings))
 
 
 def _add_wallet_kwargs(settings: Settings, kwargs: dict[str, object]) -> None:
@@ -712,54 +717,75 @@ def _pem_file_is_encrypted(path: Path) -> bool:
     return "BEGIN ENCRYPTED PRIVATE KEY" in text or "PROC-TYPE: 4,ENCRYPTED" in text
 
 
-# 共通認証（PLATFORM_*）の store が使う接続 pool（#793）。認証は要求のたびに通るため、毎回
-# Wallet / mTLS の handshake と認証をやり直さない。接続引数が変わると作り直し、DB 設定の保存時・
-# 終了時に `close_auth_connection_pool`（`close_oracle_pools` から）で閉じる。
-_AUTH_CONNECTION_POOL = SharedOraclePool(name="nl2sql-auth")
-
-
-def close_auth_connection_pool() -> None:
-    """共通認証の接続 pool を閉じる（次に借りるときに作り直す）。"""
-    _AUTH_CONNECTION_POOL.close()
-
-
-# NL2SQL の状態の保存先（業務プロファイル・ジョブ・履歴・オントロジー・評価。`NL2SQL_*` の表）が使う
-# 接続 pool（#830）。1 回の問い合わせのジョブは状態を数十回読み書きするため、そのたびに
-# Wallet / mTLS の handshake と認証をやり直さない。業務データの SQL・Select AI（`DBMS_CLOUD_AI`）・
-# DeepSec の接続はこの pool に混ぜない（業務データの読み取りと Select AI の生成は下の
-# `nl2sql-runtime-admin` / `nl2sql-runtime-user` の pool、それ以外は単発の接続 `connection()`）。
-_STATE_CONNECTION_POOL = SharedOraclePool(name="nl2sql-state")
-# アプリの接続（DB の利用者は `PLATFORM_ORACLE_USER`）で業務データを読む（SELECT の実行）・
-# Select AI で生成する（`DBMS_CLOUD_AI.GENERATE`）ときに借りる接続 pool（#904）。1 回のジョブで
-# 1〜2 回使い、そのたびに Wallet / mTLS の handshake と認証（遅延の大きいネットワークで約 3 秒）を
-# やり直さない。
-# 使うのは session の状態を変えない処理だけ（`OracleNl2SqlAdapter.runtime_connection`）。
+# アプリの利用者（`PLATFORM_ORACLE_USER`）の接続 pool（#7417）。共通認証の store（#793）・状態の
+# 保存先（業務プロファイル・ジョブ・履歴・オントロジー・評価。#830）・管理の処理（DeepSec の設定・
+# システムテーブル・DB の構造の読み取り）が短く借りて返す。
+_APP_CONNECTION_POOL = SharedOraclePool(name="nl2sql-app")
+# アプリの利用者で業務データを読む（SELECT の実行）・Select AI で生成する
+# （`DBMS_CLOUD_AI.GENERATE`）ときに借りる接続 pool（#904）。
 # - system_admin 用と非 system_admin 用で pool を分け、同じ pool・同じ接続を共有しない
 #   （資格情報は同じアプリの利用者でも、actor の種類の境界を接続で保つ。利用者の要件）
 # - DeepSec の DATA USER の接続（利用者の context を設定する。`OraclePoolManager`）とは別の pool
-#   （DeepSec 有効の非 system_admin はそちらを使い、ここの user 用の pool は使わない）
-# - 状態の保存先の pool（`nl2sql-state`）とも分け、業務データの SQL と状態の読み書きを混ぜない
-# - ALTER SESSION・`DBMS_CLOUD_AI.SET_PROFILE`・DDL / DML・Select AI Agent・オントロジーの操作の
-#   トランザクションは今までどおり単発の接続（`connection()`）
+#   （DeepSec 有効の非 system_admin の SELECT はそちらで実行する）
+# - 上の `nl2sql-app` とも分け、業務データの SQL と状態の読み書きを混ぜない
+# どの pool も、session の状態を変えない処理だけが借りる。ALTER SESSION・
+# `DBMS_CLOUD_AI.SET_PROFILE`・DDL・利用者が書いた管理 SQL・Select AI Agent と、長く借り続ける
+# 処理（値の採取・DB 管理チャットの検査）は単発の接続（`connection()`）。
 _RUNTIME_ADMIN_CONNECTION_POOL = SharedOraclePool(name="nl2sql-runtime-admin")
 _RUNTIME_USER_CONNECTION_POOL = SharedOraclePool(name="nl2sql-runtime-user")
-# 同じスレッドが状態の接続を借りたまま、もう 1 本借りようとしたか
-# （pool の上限で自分を待たないため）。
-_STATE_CONNECTION_DEPTH = threading.local()
+# 今のスレッドが接続を借りている pool の名前（入れ子で借りて、pool の上限で自分を待たないため）。
+_BORROWED = threading.local()
 
 
-def close_state_connection_pool() -> None:
-    """状態の保存先の接続 pool を閉じる（次に借りるときに作り直す）。"""
-    _STATE_CONNECTION_POOL.close()
+def _borrowed_pools() -> set[str]:
+    names: set[str] = _BORROWED.__dict__.setdefault("names", set())
+    return names
 
 
-def close_runtime_connection_pool() -> None:
-    """業務データの読み取り・Select AI の生成の接続 pool（admin 用・user 用）を閉じる。
+def app_pool_borrowed() -> bool:
+    """今のスレッドが `nl2sql-app` の接続を借りたままか。"""
+    return _APP_CONNECTION_POOL.name in _borrowed_pools()
 
-    次に借りるときに作り直す。
+
+@contextmanager
+def holding_pool(pool: SharedOraclePool) -> Iterator[None]:
+    """今のスレッドが `pool` の接続を借りていることを記録する。"""
+    names = _borrowed_pools()
+    names.add(pool.name)
+    try:
+        yield
+    finally:
+        names.discard(pool.name)
+
+
+def prepare_borrowed_connection(
+    conn: Any, *, call_timeout_ms: int, clob_as_text: bool = False
+) -> None:
+    """借りた接続に、呼び出しの timeout と CLOB の受け取り方を設定し直す（#7417）。
+
+    どちらも pool に返した後の接続に残るため、借りるたびに両方を設定する。
     """
-    _RUNTIME_ADMIN_CONNECTION_POOL.close()
-    _RUNTIME_USER_CONNECTION_POOL.close()
+    if hasattr(conn, "call_timeout"):
+        conn.call_timeout = call_timeout_ms
+    conn.outputtypehandler = None
+    if clob_as_text:
+        configure_connection_clob_fetch_as_text(conn)
+
+
+def app_connection_pool(settings: Settings) -> BoundOraclePool:
+    """`nl2sql-app` の借り口。"""
+    _APP_CONNECTION_POOL.resize(OraclePoolSize.for_process(settings.oracle_pool_size))
+    return _APP_CONNECTION_POOL.bind(_oracle_connect_kwargs(settings))
+
+
+def close_connection_pools() -> None:
+    """アプリの利用者の接続 pool をすべて閉じる（次に借りるときに作り直す）。"""
+    for pool in (
+        _APP_CONNECTION_POOL,
+        _RUNTIME_ADMIN_CONNECTION_POOL,
+        _RUNTIME_USER_CONNECTION_POOL,
+    ):
+        pool.close()
 
 
 class OracleAdminSqlDescriber:
@@ -935,152 +961,32 @@ class OracleNl2SqlAdapter:
             conn.close()
 
     @contextmanager
-    def pooled_connection(self) -> Iterator[Any]:
-        """共通認証の store 用に、pool から接続を借りる（#793）。
+    def _borrow(
+        self,
+        pool: SharedOraclePool,
+        *,
+        call_timeout_seconds: float | None = None,
+        clob_as_text: bool = False,
+    ) -> Iterator[Any]:
+        """`pool` から接続を借りる。
 
-        `connection()` と同じく、未コミットの変更を持たない（例外時は rollback して返す）。
-        呼び出しの timeout は借りるたびに `connection()` と同じ値を設定する。業務データ・DeepSec の
-        接続には使わない。
+        `connection()` と同じく、返すときに未コミットの変更を持たない（commit は呼び出し側）。
+        result cache の無効化は pool の session callback が新しい接続ごとに当てる。同じスレッドが
+        同じ pool の接続を借りたまま入れ子で借りるときは、pool の上限で自分を待たないよう単発の
+        接続にする。
         """
-        oracledb = self._load_oracledb()
-        self._init_client(oracledb)
-        if not self.is_configured():
-            raise OracleAdapterError("Oracle 接続情報が不足しています。")
-        try:
-            conn = _AUTH_CONNECTION_POOL.acquire(_oracle_connect_kwargs(self.settings))
-        except OracleAdapterError:
-            raise
-        except Exception as exc:
-            diagnostics = oracle_connection_diagnostics(exc)
-            logger.error(
-                "%s %s",
-                diagnostics["summary"],
-                diagnostics["suggested_action"],
-                extra={
-                    **diagnostics,
-                    "event": "oracle_connection_failed",
-                    "operation": "acquire",
-                    "pool": _AUTH_CONNECTION_POOL.name,
-                },
-            )
-            raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
-        try:
-            if hasattr(conn, "call_timeout"):
-                conn.call_timeout = int(
-                    max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000
-                )
-            yield conn
-        except BaseException:
-            with suppress(Exception):
-                conn.rollback()
-            raise
-        finally:
-            # pool に返す（未コミットの変更は rollback される。切れた接続は pool が捨てる）。
-            with suppress(Exception):
-                conn.close()
-
-    @contextmanager
-    def state_connection(self) -> Iterator[Any]:
-        """状態の保存先（`NL2SQL_*` の表）の読み書きに、pool から接続を借りる（#830）。
-
-        `connection()` と同じく、返すときに未コミットの変更を持たない（例外のときは rollback し、
-        正常に抜けても pool に返すときに python-oracledb が rollback する。commit は呼び出し側）。
-        呼び出しの timeout は借りるたびに `connection()` と同じ値を設定し、result cache の無効化
-        （`init_oracle_session`）は pool の session callback が新しい接続ごとに当てる。
-        同じスレッドが借りたまま入れ子で借りるときは、pool の上限で自分を待たないよう単発の接続に
-        する。業務データ・Select AI・DeepSec の接続には使わない（session の状態を持ち得る）。
-        CLOB 列は文字列で fetch する（`configure_connection_clob_fetch_as_text`。#904）。
-        """
-        depth = int(getattr(_STATE_CONNECTION_DEPTH, "value", 0))
-        if depth > 0:
-            logger.debug("nl2sql_state_connection_nested", extra={"depth": depth})
-            with self.connection() as conn:
-                configure_connection_clob_fetch_as_text(conn)
+        if pool.name in _borrowed_pools():
+            logger.debug("nl2sql_pool_connection_nested", extra={"pool": pool.name})
+            with self._single_connection(call_timeout_seconds) as conn:
+                if clob_as_text:
+                    configure_connection_clob_fetch_as_text(conn)
                 yield conn
             return
         oracledb = self._load_oracledb()
         self._init_client(oracledb)
         if not self.is_configured():
             raise OracleAdapterError("Oracle 接続情報が不足しています。")
-        _STATE_CONNECTION_POOL.resize(
-            OraclePoolSize.of(1, self.settings.nl2sql_oracle_state_pool_max)
-        )
-        try:
-            conn = _STATE_CONNECTION_POOL.acquire(_oracle_connect_kwargs(self.settings))
-        except OracleAdapterError:
-            raise
-        except Exception as exc:
-            diagnostics = oracle_connection_diagnostics(exc)
-            logger.error(
-                "%s %s",
-                diagnostics["summary"],
-                diagnostics["suggested_action"],
-                extra={
-                    **diagnostics,
-                    "event": "oracle_connection_failed",
-                    "operation": "acquire",
-                    "pool": _STATE_CONNECTION_POOL.name,
-                },
-            )
-            raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
-        _STATE_CONNECTION_DEPTH.value = depth + 1
-        try:
-            if hasattr(conn, "call_timeout"):
-                conn.call_timeout = int(
-                    max(1.0, float(self.settings.nl2sql_oracle_call_timeout_seconds)) * 1000
-                )
-            # JSON CLOB は行と一緒に文字列で受け取る（行ごとの LOB の read の往復を無くす。#904）。
-            configure_connection_clob_fetch_as_text(conn)
-            yield conn
-        except BaseException:
-            with suppress(Exception):
-                conn.rollback()
-            raise
-        finally:
-            _STATE_CONNECTION_DEPTH.value = depth
-            # pool に返す（未コミットの変更は rollback される。切れた接続は pool が捨てる）。
-            with suppress(Exception):
-                conn.close()
-
-    @contextmanager
-    def runtime_connection(self, *, call_timeout_seconds: float | None = None) -> Iterator[Any]:
-        """アプリの接続で業務データを読む・Select AI で生成するときに、pool から借りる（#904）。
-
-        DB の利用者は `connection()` と同じアプリの利用者（`PLATFORM_ORACLE_USER`）。使うのは
-        session の状態を変えない処理（SELECT の実行・`DBMS_CLOUD_AI.GENERATE`・類似履歴の
-        ベクトル検索）だけで、DeepSec の DATA USER の接続（利用者の context を設定する）・
-        状態の保存先の pool とは混ぜない。
-        `connection()` と同じく、呼び出しの timeout は借りるたびに設定し、result cache の無効化は
-        pool の session callback が新しい接続ごとに当てる。例外のときと、未確定のトランザクションが
-        残っているときは rollback してから返す。
-
-        pool は今の actor（`current_actor_context()`。worker ではジョブの actor の `actor_scope`）で
-        選ぶ。system_admin は `nl2sql-runtime-admin`、それ以外の認証済みの利用者は
-        `nl2sql-runtime-user` で、同じ pool・同じ接続を共有しない。actor が無いとき（システムの
-        処理・認証が無効のとき）は、どちらの actor の接続とも混ぜないよう pool を使わず、
-        今までどおり単発の接続（`connection()`）にする。
-        """
-        from app.security.request_actor import current_actor_context
-
-        actor = current_actor_context()
-        if not actor.is_system_admin and not actor.user_uuid:
-            with (
-                self.connection(call_timeout_seconds=call_timeout_seconds)
-                if call_timeout_seconds is not None
-                else self.connection()
-            ) as single:
-                yield single
-            return
-        pool = (
-            _RUNTIME_ADMIN_CONNECTION_POOL
-            if actor.is_system_admin
-            else _RUNTIME_USER_CONNECTION_POOL
-        )
-        oracledb = self._load_oracledb()
-        self._init_client(oracledb)
-        if not self.is_configured():
-            raise OracleAdapterError("Oracle 接続情報が不足しています。")
-        pool.resize(OraclePoolSize.of(1, self.settings.nl2sql_oracle_runtime_pool_max))
+        pool.resize(OraclePoolSize.for_process(self.settings.oracle_pool_size))
         try:
             conn = pool.acquire(_oracle_connect_kwargs(self.settings))
         except OracleAdapterError:
@@ -1099,15 +1005,19 @@ class OracleNl2SqlAdapter:
                 },
             )
             raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
+        timeout_seconds = (
+            call_timeout_seconds
+            if call_timeout_seconds is not None
+            else self.settings.nl2sql_oracle_call_timeout_seconds
+        )
         try:
-            timeout_seconds = (
-                call_timeout_seconds
-                if call_timeout_seconds is not None
-                else self.settings.nl2sql_oracle_call_timeout_seconds
-            )
-            if hasattr(conn, "call_timeout"):
-                conn.call_timeout = int(max(1.0, float(timeout_seconds)) * 1000)
-            yield conn
+            with holding_pool(pool):
+                prepare_borrowed_connection(
+                    conn,
+                    call_timeout_ms=int(max(1.0, float(timeout_seconds)) * 1000),
+                    clob_as_text=clob_as_text,
+                )
+                yield conn
             if getattr(conn, "transaction_in_progress", False):
                 conn.rollback()
         except BaseException:
@@ -1118,6 +1028,60 @@ class OracleNl2SqlAdapter:
             # pool に返す（切れた接続は pool が捨てる）。
             with suppress(Exception):
                 conn.close()
+
+    def _single_connection(self, call_timeout_seconds: float | None) -> AbstractContextManager[Any]:
+        if call_timeout_seconds is None:
+            return self.connection()
+        return self.connection(call_timeout_seconds=call_timeout_seconds)
+
+    @contextmanager
+    def pooled_connection(self) -> Iterator[Any]:
+        """共通認証の store と、DB の構造などの短い読み取りに借りる（#793・#7417）。
+
+        業務データ・DeepSec の DATA USER の接続には使わない。
+        """
+        with self._borrow(_APP_CONNECTION_POOL) as conn:
+            yield conn
+
+    @contextmanager
+    def state_connection(self) -> Iterator[Any]:
+        """状態の保存先（`NL2SQL_*` の表）の読み書きに借りる（#830）。
+
+        JSON CLOB は行と一緒に文字列で受け取る（行ごとの LOB の read の往復を無くす。#904）。
+        業務データ・Select AI・DeepSec の接続には使わない（session の状態を持ち得る）。
+        """
+        with self._borrow(_APP_CONNECTION_POOL, clob_as_text=True) as conn:
+            yield conn
+
+    @contextmanager
+    def runtime_connection(self, *, call_timeout_seconds: float | None = None) -> Iterator[Any]:
+        """アプリの接続で業務データを読む・Select AI で生成するときに、pool から借りる（#904）。
+
+        DB の利用者は `connection()` と同じアプリの利用者（`PLATFORM_ORACLE_USER`）。使うのは
+        session の状態を変えない処理（SELECT の実行・`DBMS_CLOUD_AI.GENERATE`・類似履歴の
+        ベクトル検索）だけで、DeepSec の DATA USER の接続（利用者の context を設定する）・
+        状態の保存先の pool とは混ぜない。
+
+        pool は今の actor（`current_actor_context()`。worker ではジョブの actor の `actor_scope`）で
+        選ぶ。system_admin は `nl2sql-runtime-admin`、それ以外の認証済みの利用者は
+        `nl2sql-runtime-user` で、同じ pool・同じ接続を共有しない。actor が無いとき（システムの
+        処理・認証が無効のとき）は、どちらの actor の接続とも混ぜないよう pool を使わず、
+        今までどおり単発の接続（`connection()`）にする。
+        """
+        from app.security.request_actor import current_actor_context
+
+        actor = current_actor_context()
+        if not actor.is_system_admin and not actor.user_uuid:
+            with self._single_connection(call_timeout_seconds) as single:
+                yield single
+            return
+        pool = (
+            _RUNTIME_ADMIN_CONNECTION_POOL
+            if actor.is_system_admin
+            else _RUNTIME_USER_CONNECTION_POOL
+        )
+        with self._borrow(pool, call_timeout_seconds=call_timeout_seconds) as conn:
+            yield conn
 
     @contextmanager
     def user_data_connection(self, *, read_only: bool = False) -> Iterator[Any]:
@@ -1213,7 +1177,7 @@ class OracleNl2SqlAdapter:
             "ORDER BY c.owner, c.table_name, c.column_id"
         )
         tables: dict[str, SchemaTable] = {}
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             cursor.execute(sql, {**owner_binds, **target_binds})
             for row in cursor:
                 owner = str(row[0] or "APP")
@@ -1291,7 +1255,7 @@ class OracleNl2SqlAdapter:
         owners: list[SchemaOwnerSummary] = []
         excluded_maintained: set[str] = set()
         current_owner = self.settings.oracle_user.strip().upper()
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             cursor.execute(sql)
             for row in cursor:
                 # 小文字を含む user（引用付きで作成）を大文字の同名 user と取り違えない（#563）。
@@ -1338,7 +1302,7 @@ class OracleNl2SqlAdapter:
             " WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')\n"
             f"   AND domain_name IN ({placeholders})"
         )
-        with self.connection() as connection:
+        with self.pooled_connection() as connection:
             cursor = connection.cursor()
             cursor.execute(sql, binds)
             rows = cursor.fetchall()
@@ -1366,7 +1330,7 @@ class OracleNl2SqlAdapter:
             "ORDER BY c.owner, c.table_name, c.column_id"
         )
         tables: dict[tuple[str, str], SchemaTable] = {}
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             cursor.execute(sql, {**owner_binds, **target_binds})
             for owner, table_name, object_type, column_name, data_type in cursor:
                 table = tables.setdefault(
@@ -1437,7 +1401,7 @@ class OracleNl2SqlAdapter:
             f"  {target_filter}\n"
             "ORDER BY o.owner, o.object_name"
         )
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             cursor.execute(sql, {**owner_binds, **target_binds})
             return {
                 (str(owner), str(object_name)): (
@@ -1497,7 +1461,7 @@ class OracleNl2SqlAdapter:
             return []
         records = []
         try:
-            with self.connection() as connection, connection.cursor() as cursor:
+            with self.pooled_connection() as connection, connection.cursor() as cursor:
                 visible = {(t.owner, t.table_name): t for t in tables}
                 for batch in batched(visible, 100):
                     scope, binds = self._object_key_filter(
@@ -1892,7 +1856,7 @@ class OracleNl2SqlAdapter:
         domain_keys: list[tuple[str, str]] = []
         domains: list[dict[str, Any]] = []
         try:
-            with self.connection() as conn, conn.cursor() as cursor:
+            with self.pooled_connection() as conn, conn.cursor() as cursor:
                 for target in targets:
                     identity = parse_object_identity(
                         str(target.get("object_name") or ""),
@@ -2240,7 +2204,7 @@ class OracleNl2SqlAdapter:
         statement_id = f"NL2SQL_{hashlib.sha256(sql.encode()).hexdigest()[:20].upper()}"
         normalized = sql.strip().rstrip(";")
         try:
-            with self.connection() as conn, conn.cursor() as cursor:
+            with self.runtime_connection() as conn, conn.cursor() as cursor:
                 cursor.execute(
                     "DELETE FROM PLAN_TABLE WHERE statement_id = :statement_id",
                     {"statement_id": statement_id},
@@ -2327,7 +2291,7 @@ class OracleNl2SqlAdapter:
                   AND {owner_filter}
                 ORDER BY t.owner, t.table_name
             """
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             visible_filter = _VIEW_VISIBLE_SQL if normalized_type == "view" else _TABLE_VISIBLE_SQL
             cursor.execute(
                 sql.format(owner_filter=owner_filter, visible_filter=visible_filter),
@@ -2350,7 +2314,7 @@ class OracleNl2SqlAdapter:
     def find_db_admin_object_type(self, object_name: str, owner: str = "") -> str | None:
         """同名オブジェクトの実種別を、エラー表示の補足用に取得する。"""
         identity = self._db_admin_identity(object_name, owner)
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT object_type FROM all_objects
@@ -3009,7 +2973,7 @@ class OracleNl2SqlAdapter:
             """,
         ]
         errors: list[str] = []
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             for sql in candidates:
                 try:
                     cursor.execute(sql)
@@ -3047,7 +3011,7 @@ class OracleNl2SqlAdapter:
                 binds[bind_name] = name
             target_filter = f"WHERE UPPER(PROFILE_NAME) IN ({', '.join(placeholders)})"
         sql = f"SELECT PROFILE_NAME FROM USER_CLOUD_AI_PROFILES {target_filter}"  # nosec B608
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             try:
                 cursor.execute(sql, binds)
                 rows = cursor.fetchall() if hasattr(cursor, "fetchall") else list(cursor)
@@ -3081,7 +3045,7 @@ class OracleNl2SqlAdapter:
             """,
         ]
         errors: list[str] = []
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             row: Any = None
             for sql in candidates:
                 try:
@@ -3168,7 +3132,7 @@ class OracleNl2SqlAdapter:
         count_query = f"SELECT COUNT(*) FROM {quoted_table}"  # nosec B608
         page_limit = max(1, int(limit))
         page_offset = max(0, int(offset))
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             try:
                 cursor.execute(count_query)
                 count_row = cursor.fetchone()
@@ -3419,7 +3383,7 @@ class OracleNl2SqlAdapter:
         safe_name = credential_name.strip().upper()
         if not safe_name:
             raise OracleAdapterError("credential_name が空です。")
-        with self.connection() as conn, conn.cursor() as cursor:
+        with self.pooled_connection() as conn, conn.cursor() as cursor:
             return credential_status(cursor, safe_name)
 
     def create_select_ai_credential(

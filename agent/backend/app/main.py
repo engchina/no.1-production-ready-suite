@@ -49,7 +49,9 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     from pr_backend_core.oracle_errors import is_oracle_connection_error
+    from pr_backend_core.oracle_pool import enable_server_pools
 
+    enable_server_pools()
     storage_owner.enabled = True
     try:
         try:

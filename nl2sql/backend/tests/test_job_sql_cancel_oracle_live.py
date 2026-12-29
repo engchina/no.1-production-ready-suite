@@ -25,7 +25,7 @@ from app.features.nl2sql.models import Nl2SqlProfile, QueryResults
 from app.features.nl2sql.oracle_adapter import (
     OracleAdapterError,
     OracleNl2SqlAdapter,
-    close_runtime_connection_pool,
+    close_connection_pools,
 )
 from app.features.nl2sql.service import JOB_CANCELLED_ERROR_CODE
 from app.security.domain import SYSTEM_ADMIN_ROLE_CODE
@@ -190,7 +190,7 @@ def mounted(
         for row in repo.list_documents("history", profile_id=profile, limit=20):
             repo.delete_document("history", row["id"])
         repo.delete_profile(profile, expected_etag=saved.etag)
-        close_runtime_connection_pool()
+        close_connection_pools()
 
 
 server = live.server
@@ -206,7 +206,7 @@ def run(
     actor = uuid4().hex
     adapter = OracleNl2SqlAdapter(
         live_catalog_adapter.settings.model_copy(
-            update={"nl2sql_oracle_runtime_pool_max": 1, "nl2sql_oracle_call_timeout_seconds": 40}
+            update={"oracle_pool_size": 1, "nl2sql_oracle_call_timeout_seconds": 40}
         )
     )
     try:
