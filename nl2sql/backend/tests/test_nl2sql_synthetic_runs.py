@@ -394,6 +394,39 @@ async def test_api_returns_202_without_work_and_scopes_reads(
     service.adapter.generate_synthetic_data.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_api_returns_400_for_unusable_table_names(
+    service: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """使えない名前・無い表は 400 と理由。DB の実行時エラーは 400 にしない（#7412）。"""
+    import httpx
+
+    from app.features.nl2sql import synthetic_router
+    from app.features.nl2sql.oracle_adapter import OracleAdapterError
+    from app.features.nl2sql.service import nl2sql_service
+    from app.main import app
+
+    monkeypatch.setattr(synthetic_router, "get_synthetic_service", lambda: service)
+    monkeypatch.setattr(nl2sql_service, "_use_oracle_runtime", lambda: True)
+    select = Mock(side_effect=OracleAdapterError("ORA-00942: table or view does not exist"))
+    monkeypatch.setattr(nl2sql_service._oracle_adapter, "execute_select", select)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
+        for name, reason in (("APP.NL2SQL_JOBS", "業務データではない"), ('"bad', "識別子が不正")):
+            response = await client.post(
+                "/api/nl2sql/synthetic-data/runs", json=request(table_name=name).model_dump()
+            )
+            assert response.status_code == 400, response.text
+            assert reason in response.json()["error_messages"][0]
+        results = "/api/nl2sql/synthetic-data/results?table_name=APP.MISSING"
+        response = await client.get(results)
+        assert response.status_code == 400, response.text
+        assert "存在しない" in response.json()["error_messages"][0]
+        select.side_effect = OracleAdapterError("ORA-03113: end-of-file on communication channel")
+        assert (await client.get(results)).status_code == 500
+
+
 def test_store_decodes_oracle_json_dict_text_and_lob() -> None:
     value = run()
     for payload in (

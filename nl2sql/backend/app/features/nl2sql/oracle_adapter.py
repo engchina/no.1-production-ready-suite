@@ -89,6 +89,10 @@ class OracleAdapterError(RuntimeError):
     """Oracle adapter の実行時エラー。"""
 
 
+class InvalidObjectNameError(OracleAdapterError):
+    """対象の表・ビューの名前が使えない（入力の誤り。API は 400 にする。#7412）。"""
+
+
 class OracleSelectPreparationError(OracleAdapterError):
     """SELECT の非実行解析で得た Oracle 診断。分類不能な失敗は修正対象にしない。"""
 
@@ -1484,11 +1488,11 @@ class OracleNl2SqlAdapter:
                 default_owner=requested_owner or self.settings.oracle_user,
             )
         except ValueError as exc:
-            raise OracleAdapterError(str(exc)) from exc
+            raise InvalidObjectNameError(str(exc)) from exc
         if requested_owner and identity.owner != requested_owner:
-            raise OracleAdapterError("owner と object_name の owner 指定が一致しません。")
+            raise InvalidObjectNameError("owner と object_name の owner 指定が一致しません。")
         if not is_user_visible_schema_object(identity.owner, identity.object_name):
-            raise OracleAdapterError(SYSTEM_OBJECT_BLOCKED_MESSAGE)
+            raise InvalidObjectNameError(SYSTEM_OBJECT_BLOCKED_MESSAGE)
         return identity
 
     def evaluation_check_constraints(self, tables: list[SchemaTable]) -> list[dict[str, Any]]:
