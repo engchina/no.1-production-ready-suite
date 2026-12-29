@@ -1,5 +1,7 @@
 """確認・再送・認可・破棄の境界。Oracle transaction は live test でも検証する。"""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
@@ -11,6 +13,7 @@ from test_nl2sql_synthetic_runs import service as service_fixture
 
 from app.features.nl2sql.synthetic_models import SyntheticRun
 from app.features.nl2sql.synthetic_preview import ordered_tables
+from app.settings import Settings
 
 service = service_fixture
 
@@ -235,7 +238,7 @@ def test_recovery_seals_only_after_original_oracle_execution_stops(
     run.session = {"sid": 7, "serial": 9}
     assert service.store.save(run)
 
-    def inspect(_: Any, value: SyntheticRun) -> SyntheticRun:
+    def inspect(_: Any, value: SyntheticRun, **_kw: Any) -> SyntheticRun:
         value.status = "completed"
         return value
 
@@ -247,3 +250,125 @@ def test_recovery_seals_only_after_original_oracle_execution_stops(
     latest = service.store.get(run.run_id)
     assert latest.status == ("completed" if stopped else "unknown")
     assert seal.call_count == int(stopped)
+
+
+class InterruptedOracle:
+    """operation が RUNNING のまま残った Oracle（session・一時表の行・operation は可変）。"""
+
+    def __init__(self, *, session: bool, rows: int, operation: str = "RUNNING") -> None:
+        self.session, self.rows, self.operation = session, rows, operation
+        self.settings = Settings(_env_file=None, oracle_user="APP")
+        self.sql: list[str] = []
+
+    @contextmanager
+    def connection(self) -> Iterator[Any]:
+        yield self
+
+    @contextmanager
+    def cursor(self) -> Iterator[Any]:
+        yield self
+
+    def execute(self, sql: str, _params: Any = None) -> None:
+        self.sql.append(sql)
+        self.pending = self.rows
+
+    def fetchone(self) -> Any:
+        if "$SESSION" in self.sql[-1]:
+            return (1,) if self.session else None
+        return (99,)  # ALL_OBJECTS の OBJECT_ID
+
+    def fetchall(self) -> Any:
+        if "DBA_LOAD_OPERATIONS" in self.sql[-1]:
+            return [(42, self.operation, "SYNTHETIC_DATA$42_STATUS")]
+        done = self.operation == "COMPLETED"
+        return [("APP.STAGE", self.operation, self.rows if done else None, None, None)]
+
+    def fetchmany(self, _size: int) -> Any:
+        rows, self.pending = self.pending, 0
+        return [(i,) for i in range(rows)]
+
+
+def interrupted(service: Any, oracle: InterruptedOracle, **updates: Any) -> SyntheticRun:
+    """実行中に時間切れで戻った run を作り、Oracle の状態と照合した後の記録を返す。"""
+    run: SyntheticRun = service.create(request(row_count=2), actor())
+    run.status, run.execution_returned, run.message = "unknown", True, "DPY-4024: call timeout"
+    run.session = {
+        "sid": 7,
+        "serial": 9,
+        "username": "APP",
+        "since": datetime.now(UTC).isoformat(),
+    }
+    run.staging = {
+        "APP.T": {
+            "name": "APP.STAGE",
+            "object_id": 99,
+            "metadata": {"columns": [["ID"]], "constraints": []},
+            "seeds": [],
+        }
+    }
+    for key, value in updates.items():
+        setattr(run, key, value)
+    assert service.store.save(run)
+    service.adapter = service.preview.adapter = oracle
+    service.reconcile(service.store.get(run.run_id))
+    latest: SyntheticRun = service.store.get(run.run_id)
+    return latest
+
+
+@pytest.mark.parametrize(
+    "rows,status,review",
+    [(0, "failed", "pending"), (1, "partial", "ready"), (2, "partial", "ready")],
+)
+def test_interrupted_generation_ends_with_actual_staging_rows(
+    service: Any, rows: int, status: str, review: str
+) -> None:
+    """時間切れの後に operation が RUNNING のまま残っても、session の終了後に確定する（#7403）。"""
+    oracle = InterruptedOracle(session=False, rows=rows)
+    latest = interrupted(service, oracle)
+    assert (latest.status, latest.review_status) == (status, review)
+    assert latest.targets[0].loaded_rows == rows
+    assert latest.targets[0].status == "failed" and latest.targets[0].error
+    assert latest.message == "DPY-4024: call timeout" and latest.finished_at
+    # 別のインスタンスの session を「終了」と誤らない。operation より先に見る。
+    assert "GV$SESSION" in oracle.sql[0] and "DBA_LOAD_OPERATIONS" in oracle.sql[1]
+
+
+def test_interrupted_generation_waits_while_session_remains(service: Any) -> None:
+    oracle = InterruptedOracle(session=True, rows=0)
+    latest = interrupted(service, oracle)
+    assert latest.status == "unknown" and latest.finished_at is None
+    # 次の照合でも「生成中」に戻さない。
+    service.reconcile(service.store.get(latest.run_id))
+    assert service.store.get(latest.run_id).status == "unknown"
+
+
+def test_active_call_stays_running_and_lost_worker_is_settled(service: Any) -> None:
+    active = InterruptedOracle(session=True, rows=0)
+    latest = interrupted(service, active, status="running", execution_returned=False, message="")
+    assert latest.status == "running"
+    # worker が消えて呼び出しの戻りを記録できなくても、session の終了で確定する。
+    service.adapter = service.preview.adapter = InterruptedOracle(session=False, rows=0)
+    service.reconcile(latest)
+    latest = service.store.get(latest.run_id)
+    assert latest.status == "failed" and latest.message and latest.execution_returned
+
+
+def test_completed_operation_is_not_treated_as_interrupted(service: Any) -> None:
+    latest = interrupted(service, InterruptedOracle(session=False, rows=2, operation="COMPLETED"))
+    assert latest.status == "completed" and latest.review_status == "ready"
+    assert latest.targets[0].error == ""
+
+
+def test_direct_generation_history_is_not_settled(service: Any) -> None:
+    """一時表を持たない旧記録（preview=false）は、行数を確かめられないので確定しない。"""
+    latest = interrupted(service, InterruptedOracle(session=False, rows=0), preview=False)
+    assert latest.status == "unknown" and latest.targets[0].loaded_rows is None
+
+
+def test_worker_cleans_up_staging_of_interrupted_generation(service: Any, monkeypatch: Any) -> None:
+    latest = interrupted(service, InterruptedOracle(session=False, rows=0))
+    drop = Mock()
+    monkeypatch.setattr(service.preview, "cleanup", drop)
+    service.tick()
+    drop.assert_called_once()
+    assert service.store.get(latest.run_id).staging == {}

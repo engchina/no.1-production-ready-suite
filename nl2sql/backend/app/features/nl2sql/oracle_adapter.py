@@ -3646,7 +3646,13 @@ class OracleNl2SqlAdapter:
                 )
             )
         errors: list[str] = []
-        with self.connection() as conn, conn.cursor() as cursor:
+        # LLM を何度も呼ぶ 1 回の同期の呼び出しなので、通常の SQL の上限では足りない（#7403）。
+        with (
+            self.connection(
+                call_timeout_seconds=self.settings.nl2sql_synthetic_call_timeout_seconds
+            ) as conn,
+            conn.cursor() as cursor,
+        ):
             if on_connection is not None:
                 on_connection(conn)
             for sql, params in procedure_candidates:

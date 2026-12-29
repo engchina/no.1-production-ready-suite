@@ -1,10 +1,10 @@
 ---
 title: "合成データの生成・確認・適用"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: nl2sql
 created: 2026-09-10
-updated: 2026-12-06
+updated: 2026-12-29
 ---
 
 # 合成データの生成・確認・適用
@@ -120,10 +120,19 @@ Oracle 終端状態と全対象の chunk 件数を確認して初めて完了と
 
 worker 再起動時は既に claim した生成を再実行せず、Oracle 記録との照合だけを再開する。
 書込み開始後の応答切断は `unknown` とし、同じ run は再実行しない。照合が復旧すれば最終状態へ移行する。
+
+**時間切れ・切断・worker の消失で途中で切れた生成**（#7403）: Oracle の operation は `RUNNING` のまま残ることがあるので、operation の状態だけで生成中とは扱わない。
+
+- 呼び出しが戻っていて元の session が残っている間は `unknown`（`running` に戻さない）。
+- 元の session がどのインスタンスにも無ければ（`GV$SESSION`）、一時表の実際の行数で確定する。0 行は `failed`、1 行以上は `partial`（要求の件数に達していても、Oracle の完了の記録が無いので適用はできない）。理由は `message` に残す。
+- session は operation より先に読む（間に完了した生成を、途中で切れたと誤らないため）。
+- 一時表を持たない旧記録（`preview=false`）と、対応する operation が無い・一意でない記録は確定しない。
+
+生成の呼び出しは、モデルを何度も呼ぶ 1 回の同期の処理なので、時間の上限を通常の SQL と分ける（`NL2SQL_SYNTHETIC_CALL_TIMEOUT_SECONDS`、既定 1800 秒）。生成した行の INSERT が失敗すると、Oracle はモデルを呼び直してから失敗を返す。上限が短いと、その失敗の理由が時間切れに隠れる。
 Oracle が結果を一意に返せない場合は自動再実行しない。新しい明示的な生成要求は別 run として受理できる。
 管理者が実行記録を調査する必要がある。現時点では中止・部分実行の自動再試行 UI は提供しない。
 
-監視には接続ユーザーによる `DBA_LOAD_OPERATIONS`、現在セッションの `V$SESSION`、生成状態表の参照が必要。
+監視には接続ユーザーによる `DBA_LOAD_OPERATIONS`、`V$SESSION`、`GV$SESSION`、生成状態表の参照が必要。
 監視できない構成では生成前に失敗させる。Oracle runtime / Oracle persistence が必須。
 
 ## 確認用データ（一時表）・認可・トランザクション
@@ -132,7 +141,7 @@ Oracle が結果を一意に返せない場合は自動再実行しない。新�
 
 取得・適用・破棄では user / DB context / Profile 権限を確認する。適用は run 行を `FOR UPDATE` でロックし、対象表と一時表をロックした後に object ID、列・制約定義、全生成行の checksum と件数を再検証する。親から子の順に明示列付き INSERT を行い、全表の INSERT と適用済み receipt を同一 transaction で commit する。制約違反などの失敗は全表 rollback。応答消失後の再送は適用済み receipt を返し、二重挿入しない。
 
-一時表を Oracle が更新している間は適用・破棄できない。worker が失われた場合も、Oracle operation の終了と元 session の消滅を確認するまで結果を確定しない。自動で生成や適用を再送しない。
+一時表を Oracle が更新している間は適用・破棄できない。worker が失われた場合も、元 session の消滅を確認するまで結果を確定しない。自動で生成や適用を再送しない。
 
 ## 保持とクリーンアップ
 
@@ -165,7 +174,7 @@ backend は受理・開始・結果変化時に `synthetic_run_state run_id=... 
 
 過去の `unknown` も、この特定の引数拒否・呼出しからの戻り・対応 operation の不在・
 元 session の終了を確認でき、過去に operation / 書込み件数を観測していない場合に限り
-`failed` / 0 件 (`failure_phase=validation`) に確定する。旧版の表 lock が残る場合は通常の終端処理で片付ける。汎用 ORA-20000・timeout・監視失敗はこの処理の対象外。
+`failed` / 0 件 (`failure_phase=validation`) に確定する。旧版の表 lock が残る場合は通常の終端処理で片付ける。汎用 ORA-20000・timeout・監視失敗はこの処理の対象外（operation がある timeout は「Oracle と worker」の規則で確定する）。
 新規生成はユーザーの再実行操作を必要とし、worker は失敗記録を自動再送しない。
 
 ## 複数の生成を継続する

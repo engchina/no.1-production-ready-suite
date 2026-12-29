@@ -410,7 +410,7 @@ class SyntheticService:
             return
         previous_state = (run.status, tuple(run.operation_ids))
         try:
-            latest = inspect_operation(self.adapter, run)
+            latest = inspect_operation(self.adapter, run, settle=self.preview.settle_interrupted)
             if latest.preview and latest.status in TERMINAL:
                 if not latest.execution_returned and self.preview.execution_stopped(latest):
                     latest.execution_returned = True

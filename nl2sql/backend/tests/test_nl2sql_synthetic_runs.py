@@ -319,7 +319,7 @@ def test_persist_session_before_write_and_recover_timeout_without_replay(
         created.run_id
     ).message
     recovered = SyntheticService(service.settings, store=service.store, adapter=service.adapter)
-    monkeypatch.setattr(module, "inspect_operation", lambda _, value: value)
+    monkeypatch.setattr(module, "inspect_operation", lambda _, value, **_kw: value)
     recovered.tick()
     assert service.adapter.generate_synthetic_data.call_count == 1
     assert service.store.get(created.run_id).targets[0].loaded_rows is None
@@ -413,7 +413,7 @@ def test_worker_return_is_only_verifying_and_claim_is_not_replayed(
     entered, release = threading.Event(), threading.Event()
     session = {"sid": 7, "serial": 8, "username": "APP", "since": datetime.now(UTC).isoformat()}
     monkeypatch.setattr(module, "capture_session", lambda _: session)
-    monkeypatch.setattr(module, "inspect_operation", lambda _, value: value)
+    monkeypatch.setattr(module, "inspect_operation", lambda _, value, **_kw: value)
 
     def write(**kwargs: Any) -> Any:
         kwargs["on_connection"](None)
@@ -461,8 +461,11 @@ def test_oracle_synthetic_optional_prompt_contract(
     conn = MagicMock()
     cursor = conn.cursor.return_value.__enter__.return_value
 
+    timeouts: list[float | None] = []
+
     @contextmanager
-    def connection() -> Iterator[Any]:
+    def connection(*, call_timeout_seconds: float | None = None) -> Iterator[Any]:
+        timeouts.append(call_timeout_seconds)
         yield conn
 
     monkeypatch.setattr(adapter, "connection", connection)
@@ -489,6 +492,9 @@ def test_oracle_synthetic_optional_prompt_contract(
         assert binds["user_prompt"] == (prompt or None)
     assert json.loads(binds["params"]) == {"comments": True, "sample_rows": 5}
     conn.commit.assert_called_once()
+    # LLM を呼ぶ同期の生成には、通常の SQL と別の時間の上限を渡す（#7403）。
+    assert timeouts == [adapter.settings.nl2sql_synthetic_call_timeout_seconds]
+    assert timeouts[0] != adapter.settings.nl2sql_oracle_call_timeout_seconds
 
 
 PROMPT_REJECTION = (
@@ -570,7 +576,7 @@ def test_worker_runs_same_table_requests_independently_without_replaying_claims(
         for sid in [1, 2]
     ]
     monkeypatch.setattr(module, "capture_session", Mock(side_effect=sessions))
-    monkeypatch.setattr(module, "inspect_operation", lambda _, value: value)
+    monkeypatch.setattr(module, "inspect_operation", lambda _, value, **_kw: value)
     lock, both_entered, release = threading.Lock(), threading.Event(), threading.Event()
     entered = []
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -16,6 +17,7 @@ def capture_session(conn: Any) -> dict[str, Any]:
     with conn.cursor() as cur:
         # 監視権限の欠落は、業務表へ書く前に検出する。
         cur.execute("SELECT ID FROM DBA_LOAD_OPERATIONS WHERE 1=0")
+        cur.execute("SELECT SID FROM GV$SESSION WHERE 1=0")
         cur.execute(
             "SELECT SID, SERIAL#, USERNAME, SYSTIMESTAMP FROM V$SESSION "
             "WHERE SID=TO_NUMBER(SYS_CONTEXT('USERENV','SID'))"
@@ -29,6 +31,19 @@ def capture_session(conn: Any) -> dict[str, Any]:
             "username": str(row[2]),
             "since": row[3].isoformat(),
         }
+
+
+def session_ended(cur: Any, session: dict[str, Any]) -> bool:
+    """生成を実行した session が、どのインスタンスにも残っていないか。
+
+    `V$SESSION` は接続先のインスタンスだけを返し、別のインスタンスで実行中の session を「終了」と
+    誤るため、`GV$SESSION` で見る。
+    """
+    cur.execute(
+        "SELECT 1 FROM GV$SESSION WHERE SID=:sid AND SERIAL#=:serial",
+        {"sid": session["sid"], "serial": session["serial"]},
+    )
+    return cur.fetchone() is None
 
 
 def is_prompt_validation_rejection(message: str) -> bool:
@@ -48,11 +63,21 @@ def is_prompt_validation_rejection(message: str) -> bool:
     )
 
 
-def inspect_operation(adapter: OracleNl2SqlAdapter, run: SyntheticRun) -> SyntheticRun:
-    """別接続から対象 session の operation/chunk を読み、実数だけを反映する。"""
+def inspect_operation(
+    adapter: OracleNl2SqlAdapter,
+    run: SyntheticRun,
+    *,
+    settle: Callable[[SyntheticRun], None] | None = None,
+) -> SyntheticRun:
+    """別接続から対象 session の operation/chunk を読み、実数だけを反映する。
+
+    `settle` は、operation が終わらないまま元の session が終了した run を確定する処理。
+    """
     if not run.session:
         return run
     with adapter.connection() as conn, conn.cursor() as cur:
+        # operation より先に見る。後に見ると、間に完了した生成を「途中で切れた」と誤る。
+        ended = settle is not None and run.preview and session_ended(cur, run.session)
         cur.execute(
             "SELECT ID, STATUS, STATUS_TABLE FROM DBA_LOAD_OPERATIONS "
             "WHERE TYPE='SYNTHETIC_DATA' AND SID=:sid AND SERIAL#=:serial "
@@ -68,18 +93,14 @@ def inspect_operation(adapter: OracleNl2SqlAdapter, run: SyntheticRun) -> Synthe
                 and not run.operation_ids
                 and all(target.loaded_rows is None for target in run.targets)
                 and is_prompt_validation_rejection(run.message)
+                and session_ended(cur, run.session)
             ):
-                cur.execute(
-                    "SELECT STATUS FROM V$SESSION WHERE SID=:sid AND SERIAL#=:serial",
-                    {"sid": run.session["sid"], "serial": run.session["serial"]},
-                )
-                if cur.fetchone() is None:
-                    run.status = "failed"
-                    run.failure_phase = "validation"
-                    for target in run.targets:
-                        target.status = "failed"
-                        target.loaded_rows = 0
-                        target.error = "Oracle に生成要求が受理されませんでした。"
+                run.status = "failed"
+                run.failure_phase = "validation"
+                for target in run.targets:
+                    target.status = "failed"
+                    target.loaded_rows = 0
+                    target.error = "Oracle に生成要求が受理されませんでした。"
             return run
         # 単一呼出しに対応しない曖昧な記録を流用しない。
         if len(operations) != 1:
@@ -158,5 +179,9 @@ def inspect_operation(adapter: OracleNl2SqlAdapter, run: SyntheticRun) -> Synthe
         run.status = "unknown"
         run.message = "Oracle は処理を終了しましたが、対象表の書込み件数を確認できません。"
     else:
-        run.status = "running"
+        # 時間切れ・切断・worker の消失では、Oracle の operation が RUNNING のまま残る（#7403）。
+        # operation の状態だけで実行中とは扱わない。
+        run.status = "unknown" if run.execution_returned else "running"
+        if ended and settle:
+            settle(run)
     return run

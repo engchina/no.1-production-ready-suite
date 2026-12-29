@@ -11,6 +11,9 @@ from fastapi import HTTPException
 from .object_identity import OracleObjectIdentity, parse_object_identity
 from .oracle_adapter import OracleNl2SqlAdapter, _coerce_result_value
 from .synthetic_models import SyntheticRun
+from .synthetic_oracle import session_ended
+
+INTERRUPTED_MESSAGE = "Oracle の処理が途中で切れたため、生成を完了できませんでした。"
 
 
 def quote(value: str) -> str:
@@ -325,8 +328,18 @@ class SyntheticPreview:
         if not run.session:
             return False
         with self.adapter.connection() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT 1 FROM V$SESSION WHERE SID=:sid AND SERIAL#=:serial",
-                {"sid": run.session["sid"], "serial": run.session["serial"]},
-            )
-            return cur.fetchone() is None
+            return session_ended(cur, run.session)
+
+    def settle_interrupted(self, run: SyntheticRun) -> None:
+        """途中で切れた生成を、一時表の実際の行数で確定する（要求件数から推定しない）。
+
+        全件が入っていても Oracle の完了の記録が無いので `completed` にはしない（適用できない）。
+        """
+        with self.adapter.connection() as conn, conn.cursor() as cur:
+            for target in run.targets:
+                _, target.loaded_rows, _ = self.snapshot(cur, run.staging[target.table_name])
+                if target.status != "completed":
+                    target.status = "failed"
+                    target.error = target.error or INTERRUPTED_MESSAGE
+        run.status = "partial" if any(t.loaded_rows for t in run.targets) else "failed"
+        run.message = run.message or INTERRUPTED_MESSAGE
