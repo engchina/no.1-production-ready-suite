@@ -3,6 +3,7 @@
  * 切り離して単体テストする。
  */
 
+import { normalizeForMatch } from "@production-ready/ui";
 import type {
   EvaluationCaseResult,
   EvaluationImportIssue,
@@ -107,9 +108,9 @@ function documentIdForLine(
   names: readonly [string, string][],
   relevant: readonly string[]
 ): string | null {
-  const fileName = line.split(/[|｜]/)[0]?.trim().normalize("NFKC").toLowerCase() ?? "";
+  const fileName = normalizeForMatch(line.split(/[|｜]/)[0] ?? "");
   const match = names.find(
-    ([id, name]) => relevant.includes(id) && name.trim().normalize("NFKC").toLowerCase() === fileName
+    ([id, name]) => relevant.includes(id) && normalizeForMatch(name) === fileName
   );
   return match?.[0] ?? null;
 }

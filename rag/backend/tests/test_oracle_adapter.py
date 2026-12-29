@@ -1814,7 +1814,7 @@ async def test_oracle_client_persists_knowledge_bases_through_pool() -> None:
     assert detail.retrieval_config == {}
     assert pool.connection.commits == 1
     # 作成前に tenant 内の同名 KB を確かめてから INSERT する（#282）。
-    assert "LOWER(name) = :knowledge_base_name" in pool.connection.calls[0].statement
+    assert pool.connection.calls[0].parameters["name_key"] == "社内規程"
     call = pool.connection.calls[-1]
     assert "INSERT INTO rag_knowledge_bases" in call.statement
     assert call.parameters["name"] == "社内規程"
@@ -1850,7 +1850,7 @@ async def test_oracle_client_lists_knowledge_bases_with_counts() -> None:
     assert "kb.knowledge_base_id ASC" in order
     assert "kb.status = :knowledge_base_status" in call.statement
     assert call.parameters["knowledge_base_status"] == "ACTIVE"
-    assert call.parameters["knowledge_base_query"] == "%規程%"
+    assert call.parameters["knowledge_base_query"] == "規程"
 
 
 async def test_oracle_client_knowledge_base_detail_counts_chunks_from_served_chunk_sets() -> None:
@@ -2123,8 +2123,8 @@ async def test_oci_vector_search_applies_chunk_metadata_filters() -> None:
     assert "JSON_VALUE(c.metadata_json, '$.section_title')" in call.statement
     assert "JSON_VALUE(c.metadata_json, '$.section_path')" in call.statement
     assert call.parameters["filter_content_kind"] == "table"
-    assert call.parameters["filter_section_title"] == "%料金%"
-    assert call.parameters["filter_section_path"] == "%経費申請%"
+    assert call.parameters["filter_section_title"] == "料金"
+    assert call.parameters["filter_section_path"] == "経費申請"
 
 
 async def test_upsert_extraction_artifact_preserves_existing_payload_when_omitted() -> None:

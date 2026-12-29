@@ -727,7 +727,7 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
     )
     for sql, binds in statements:
         assert "1=1" not in sql and "50" not in sql
-        assert binds["q_term0"] == "%50\\%\\_A%"
+        assert binds["q_term0"] == "50%_a"
         assert {name for name in binds if f":{name}" in sql} == set(binds)
 
 

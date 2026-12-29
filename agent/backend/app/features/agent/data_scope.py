@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+from pr_backend_core.text_match import match_key
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -272,8 +273,12 @@ def resolve_profile_name(
     candidates = _profile_candidates(connection, steps)
     if any(profile_id == value for profile_id, _name in candidates):
         return arguments, None
-    key = value.strip().casefold()
-    matched = {profile_id for profile_id, name in candidates if name.strip().casefold() == key}
+    # 表記だけが違う 2 つがあるときは、書いたとおりの名前を先に当てる（#7419）。
+    matched: set[str] = set()
+    for key in (lambda text: text.strip().casefold(), match_key):
+        matched = {profile_id for profile_id, name in candidates if key(name) == key(value)}
+        if matched:
+            break
     if len(matched) != 1:
         return arguments, None
     [profile_id] = matched

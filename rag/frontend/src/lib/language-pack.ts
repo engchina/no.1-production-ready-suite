@@ -4,6 +4,7 @@
  * 画面は項目ごとに 1 行 1 つの文字列で持ち、保存は組み込みと違う項目だけを送る。
  * 検証の規則は backend（`rag_parser_core.language`）と同じ。
  */
+import { matchesQuery } from "@production-ready/ui";
 import type { LanguagePackField, LanguagePackSections, LanguagePackValue } from "./api";
 import { t, type I18nKey } from "./i18n";
 
@@ -160,12 +161,10 @@ export function groupSections(sections: readonly string[]): { id: string; sectio
   return [...groups, { id: "other", sections: other }].filter((group) => group.sections.length > 0);
 }
 
-/** 項目の名前・説明・キーに検索語を含むか（大文字小文字を区別しない）。 */
+/** 項目の名前・説明・キーに検索語を含むか（表記の違いを区別しない）。 */
 export function matchesFieldQuery(field: LanguagePackField, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
   const label = t(`settings.language.field.${field.key}` as I18nKey);
   const help = t(`settings.language.field.${field.key}.help` as I18nKey);
-  return [label, help, field.key].some((text) => text.toLowerCase().includes(needle));
+  return matchesQuery(query, label, help, field.key);
 }
 

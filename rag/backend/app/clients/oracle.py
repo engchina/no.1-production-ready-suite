@@ -39,6 +39,7 @@ from pr_backend_core.oracle_errors import ORACLE_ERROR_CODE_RE, oracle_error_cod
 from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
 from pr_backend_core.oracle_pool import OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
+from pr_backend_core.text_match import match_contains_sql, match_key, match_key_sql
 from pydantic import ValidationError
 from rag_engine.resources.tracing import CallObservation, observe_call
 from rag_engine.retrieval.search_diagnostics import search_diagnostics
@@ -110,7 +111,6 @@ from app.rag.trace_bodies import (
 from app.rag.vector_index_adapter import default_vector_index_build, resolve_vector_index_adapter
 from app.schemas.classification import (
     CLASSIFICATION_CATEGORY_KEYS,
-    normalize_category_value,
     parse_category_filter,
 )
 from app.schemas.common import JsonValue
@@ -417,7 +417,12 @@ class OracleConnectionTimeoutError(TimeoutError):
 
 
 KNOWLEDGE_BASE_NAME_CONFLICT_MESSAGE = (
-    "同じ名前のナレッジベース（アーカイブ済みを含む）がすでにあります。別の名前を指定してください。"
+    "同じ名前のナレッジベース（アーカイブ済みと、全角・大文字・空白だけの違いを含む）が"
+    "すでにあります。別の名前を指定してください。"
+)
+SEARCH_ANSWER_PROFILE_NAME_CONFLICT_MESSAGE = (
+    "同じ名前の検索・回答プロファイル（アーカイブ済みと、全角・大文字・空白だけの違いを含む）が"
+    "すでにあります。別の名前を指定してください。"
 )
 DEFAULT_ONLY_MEMBERSHIP_REMOVE_MESSAGE = (
     "DEFAULT にだけ所属する文書は外せません。先に別のナレッジベースへ追加してください。"
@@ -482,7 +487,7 @@ class ReviewedExtractionWrite:
 
 
 class KnowledgeBaseNameConflictError(ValueError):
-    """同じ tenant に同じ名前（大文字小文字を区別しない）のナレッジベースがある。
+    """同じ tenant に同じ名前（表記の違いを区別しない。#7419）のナレッジベースがある。
 
     名前の一意制約（`rag_knowledge_bases_tenant_name_uidx`）はアーカイブ済みも含むため、
     作成・改名の前に確かめて 409 で返す（制約違反のまま 500 にしない。#282）。
@@ -490,6 +495,13 @@ class KnowledgeBaseNameConflictError(ValueError):
 
     def __init__(self) -> None:
         super().__init__(KNOWLEDGE_BASE_NAME_CONFLICT_MESSAGE)
+
+
+class SearchAnswerProfileNameConflictError(ValueError):
+    """同じ tenant に同じ名前（表記の違いを区別しない）の検索・回答プロファイルがある。"""
+
+    def __init__(self) -> None:
+        super().__init__(SEARCH_ANSWER_PROFILE_NAME_CONFLICT_MESSAGE)
 
 
 class SearchHits(list[RetrievedChunk]):
@@ -8257,7 +8269,7 @@ class OracleClient:
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
             # 名前の一意制約は tenant 全体（利用者の KB 範囲外・アーカイブ済みを含む）なので、
             # tenant だけで探して 409 にする。
-            if _select_knowledge_base_by_name(connection, name) is not None:
+            if _knowledge_base_name_taken(connection, name):
                 raise KnowledgeBaseNameConflictError()
             with _knowledge_base_name_conflict_guard():
                 _insert_knowledge_base(connection, knowledge_base)
@@ -8466,11 +8478,10 @@ class OracleClient:
             if (
                 "name" in fields
                 and name is not None
-                and name.casefold() != existing.name.casefold()
+                and name != existing.name
+                and _knowledge_base_name_taken(connection, name, except_id=existing.id)
             ):
-                conflicting = _select_knowledge_base_by_name(connection, name)
-                if conflicting is not None and conflicting.id != existing.id:
-                    raise KnowledgeBaseNameConflictError()
+                raise KnowledgeBaseNameConflictError()
             updated = existing
             now = datetime.now(UTC)
             if fields:
@@ -8569,7 +8580,10 @@ class OracleClient:
         )
 
         def operation(connection: OracleConnectionProtocol) -> SearchAnswerProfileDetail:
-            _insert_search_answer_profile(connection, view)
+            if _search_answer_profile_name_taken(connection, name):
+                raise SearchAnswerProfileNameConflictError()
+            with _search_answer_profile_name_conflict_guard():
+                _insert_search_answer_profile(connection, view)
             return _to_search_answer_profile_detail(view)
 
         return await self._run_transaction(operation)
@@ -8729,6 +8743,13 @@ class OracleClient:
             is_default = existing.name.casefold() == DEFAULT_SEARCH_ANSWER_PROFILE_NAME.casefold()
             if is_default and "name" in fields:
                 raise ValueError("DEFAULT 検索・回答プロファイルの名前は変更できません。")
+            if (
+                "name" in fields
+                and name is not None
+                and name != existing.name
+                and _search_answer_profile_name_taken(connection, name, except_id=existing.id)
+            ):
+                raise SearchAnswerProfileNameConflictError()
             if is_default and "config" in fields and requested_config is not None:
                 default_knowledge_base = _select_knowledge_base_by_name(
                     connection,
@@ -8751,23 +8772,24 @@ class OracleClient:
                         profile_config=dump_search_answer_profile_config(requested_config),
                     )
                 updated = updated_copy_search_answer_profile(updated, updated_at=now)
-                _execute(
-                    connection,
-                    _render_sql(
-                        """
-                    UPDATE rag_search_answer_profiles
-                    SET
-                        name = :name,
-                        description = :description,
-                        profile_config = :profile_config,
-                        updated_at = :updated_at
-                    WHERE search_answer_profile_id = :search_answer_profile_id
-                      AND {tenant_sql}
-                    """,
-                        tenant_sql=_oracle_tenant_predicate(),
-                    ),
-                    _search_answer_profile_binds(updated),
-                )
+                with _search_answer_profile_name_conflict_guard():
+                    _execute(
+                        connection,
+                        _render_sql(
+                            """
+                        UPDATE rag_search_answer_profiles
+                        SET
+                            name = :name,
+                            description = :description,
+                            profile_config = :profile_config,
+                            updated_at = :updated_at
+                        WHERE search_answer_profile_id = :search_answer_profile_id
+                          AND {tenant_sql}
+                        """,
+                            tenant_sql=_oracle_tenant_predicate(),
+                        ),
+                        _search_answer_profile_binds(updated),
+                    )
             return _to_search_answer_profile_detail(updated)
 
         return await self._run_transaction(operation)
@@ -12996,6 +13018,17 @@ def _is_unique_constraint_violation(exc: Exception) -> bool:
 
 
 @contextmanager
+def _search_answer_profile_name_conflict_guard() -> Iterator[None]:
+    """検索・回答プロファイル名の一意制約違反を 409 用の例外へ読み替える（同時作成の競合）。"""
+    try:
+        yield
+    except Exception as exc:
+        if _is_unique_constraint_violation(exc):
+            raise SearchAnswerProfileNameConflictError() from exc
+        raise
+
+
+@contextmanager
 def _knowledge_base_name_conflict_guard() -> Iterator[None]:
     """ナレッジベース名の一意制約違反を 409 用の例外へ読み替える（同時作成の競合）。"""
     try:
@@ -13628,6 +13661,38 @@ def _select_search_answer_profile(
         ),
     )
     return None if not rows else _stored_search_answer_profile_from_row(rows[0])
+
+
+def _knowledge_base_name_taken(
+    connection: OracleConnectionProtocol, name: str, *, except_id: str = "-"
+) -> bool:
+    """表記の違いを区別せずに、同じ名前のナレッジベースがあるか（#7419）。
+
+    ponytail: 表記だけが違う 2 つを同時に登録すると両方が通る（一意索引は `LOWER(name)`）。
+    起きるなら、索引を `match_key` の値の列に替える。
+    """
+    row = _fetch_one(
+        connection,
+        f"""SELECT COUNT(*) AS taken FROM rag_knowledge_bases
+        WHERE {match_key_sql("name")} = :name_key AND knowledge_base_id <> :except_id
+          AND owner_user_uuid IS NULL AND {_oracle_tenant_predicate()}""",
+        _with_tenant_bind({"name_key": match_key(name), "except_id": except_id}),
+    )
+    return bool(row and _int_value(row["taken"]))
+
+
+def _search_answer_profile_name_taken(
+    connection: OracleConnectionProtocol, name: str, *, except_id: str = "-"
+) -> bool:
+    """表記の違いを区別せずに、同じ名前の検索・回答プロファイルがあるか（#7419）。"""
+    row = _fetch_one(
+        connection,
+        f"""SELECT COUNT(*) AS taken FROM rag_search_answer_profiles
+        WHERE {match_key_sql("name")} = :name_key AND search_answer_profile_id <> :except_id
+          AND {_oracle_tenant_predicate()}""",
+        _with_tenant_bind({"name_key": match_key(name), "except_id": except_id}),
+    )
+    return bool(row and _int_value(row["taken"]))
 
 
 def _select_search_answer_profile_by_name(
@@ -14458,17 +14523,10 @@ def _oracle_document_where(
         clauses.append(f"{_DOCUMENT_LIST_QUEUED_PHASE_SQL} = :queued_phase")
         binds["queued_phase"] = queued_phase.value
     if query and query.strip():
-        # 分類の名前は表記をそろえて保存しているので、質問の側も同じ規則でそろえる（#7271）。
-        category_match = " OR ".join(
-            f"LOWER({column}) LIKE :category_query ESCAPE '\\'"
-            for column in _DOCUMENT_CATEGORY_VALUE_SQL
-        )
-        clauses.append(
-            "(LOWER(file_name) LIKE :query ESCAPE '\\' "
-            f"OR LOWER(category_name) LIKE :query ESCAPE '\\' OR {category_match})"
-        )
-        binds["query"] = _like_pattern(query)
-        binds["category_query"] = _like_pattern(normalize_category_value(query) or query)
+        columns = ("file_name", "category_name", *_DOCUMENT_CATEGORY_VALUE_SQL)
+        matches = " OR ".join(match_contains_sql(column, "query") for column in columns)
+        clauses.append(f"({matches})")
+        binds["query"] = match_key(query)
     knowledge_base_ids = _filter_id_values(knowledge_base_id)
     if knowledge_base_ids:
         knowledge_base_filter_sql, knowledge_base_binds = _oracle_in_predicate(
@@ -14545,10 +14603,10 @@ def _oracle_knowledge_base_where(
         binds["knowledge_base_status"] = status.value
     if query and query.strip():
         clauses.append(
-            "(LOWER(kb.name) LIKE :knowledge_base_query ESCAPE '\\' "
-            "OR LOWER(kb.description) LIKE :knowledge_base_query ESCAPE '\\')"
+            f"({match_contains_sql('kb.name', 'knowledge_base_query')} "
+            f"OR {match_contains_sql('kb.description', 'knowledge_base_query')})"
         )
-        binds["knowledge_base_query"] = _like_pattern(query)
+        binds["knowledge_base_query"] = match_key(query)
     return " AND ".join(clauses), binds
 
 
@@ -14576,10 +14634,10 @@ def _oracle_search_answer_profile_where(
         binds["search_answer_profile_status"] = status.value
     if query and query.strip():
         clauses.append(
-            "(LOWER(bv.name) LIKE :search_answer_profile_query ESCAPE '\\' "
-            "OR LOWER(bv.description) LIKE :search_answer_profile_query ESCAPE '\\')"
+            f"({match_contains_sql('bv.name', 'search_answer_profile_query')} "
+            f"OR {match_contains_sql('bv.description', 'search_answer_profile_query')})"
         )
-        binds["search_answer_profile_query"] = _like_pattern(query)
+        binds["search_answer_profile_query"] = match_key(query)
     return " AND ".join(clauses), binds
 
 
@@ -14852,11 +14910,11 @@ def _oracle_retrieval_clauses(
             clauses.append("d.status = :filter_status")
             binds["filter_status"] = cleaned
         elif key == "file_name":
-            clauses.append("LOWER(d.file_name) LIKE :filter_file_name ESCAPE '\\'")
-            binds["filter_file_name"] = _like_pattern(cleaned)
+            clauses.append(match_contains_sql("d.file_name", "filter_file_name"))
+            binds["filter_file_name"] = match_key(cleaned)
         elif key == "category_name":
-            clauses.append("LOWER(d.category_name) LIKE :filter_category_name ESCAPE '\\'")
-            binds["filter_category_name"] = _like_pattern(cleaned)
+            clauses.append(match_contains_sql("d.category_name", "filter_category_name"))
+            binds["filter_category_name"] = match_key(cleaned)
         elif key == "knowledge_base_id":
             continue
         elif key == "content_kind":
@@ -14865,11 +14923,13 @@ def _oracle_retrieval_clauses(
             )
             binds["filter_content_kind"] = cleaned.casefold()
         elif key == "section_title":
-            clause, binds["filter_section_title"] = _metadata_text_filter("section_title", cleaned)
+            clause, text_binds = _metadata_text_filter("section_title", cleaned)
             clauses.append(clause)
+            binds.update(text_binds)
         elif key == "section_path":
-            clause, binds["filter_section_path"] = _metadata_text_filter("section_path", cleaned)
+            clause, text_binds = _metadata_text_filter("section_path", cleaned)
             clauses.append(clause)
+            binds.update(text_binds)
         elif key == "source_acl":
             clauses.append(
                 "LOWER(JSON_VALUE(c.metadata_json, '$.source_acl')) = :filter_source_acl"
@@ -14959,14 +15019,13 @@ def _oracle_retrieval_clauses(
     return clauses, binds
 
 
-# 交差参照の文書名の照合で文書名から除く文字(title_key の NFKC 前の形も含む。#1280)。
-_REFERENCE_TITLE_NOISE_CHARS = " \u3000_-・:、。,.()[]「」『』【】（）＿－：，．"
-_REFERENCE_TITLE_NOISE = frozenset(_REFERENCE_TITLE_NOISE_CHARS)
+# 交差参照の文書名の照合で文書名から除く文字(#1280)。空白は `match_key` が除く。
+_REFERENCE_TITLE_NOISE = str.maketrans(dict.fromkeys("_-・:、。,.()[]「」『』【】"))
 
 
 def _reference_title_key(value: str) -> str:
-    """文書名・見出しの列を照合の形にする(小文字にし、空白と区切りの記号を除く)。"""
-    return "".join(char for char in value.lower() if char not in _REFERENCE_TITLE_NOISE)
+    """文書名・見出しの列を照合の形にする(表記の違いと区切りの記号を区別しない)。"""
+    return match_key(value).translate(_REFERENCE_TITLE_NOISE)
 
 
 def _match_reference_documents(
@@ -14974,7 +15033,7 @@ def _match_reference_documents(
 ) -> dict[str, list[tuple[str, str, tuple[str, ...]]]]:
     """範囲の (文書, 文書名, 見出しの列, 最初の chunk の番号) の行を、各文書名と照合する(#2800)。
 
-    文書名か見出しの列が文書名(全角の英数字の形も)を含む行を、文書名ごとに (文書, 見出しの列の
+    文書名か見出しの列が文書名(表記の違いを区別しない)を含む行を、文書名ごとに (文書, 見出しの列の
     先頭の見出し) でまとめ、文書名の短い順・文書・最初の chunk の順に ``limit`` 件までを返す。
     """
     candidates: list[tuple[str, str, str, str, str | None, int]] = []
@@ -14996,10 +15055,12 @@ def _match_reference_documents(
         )
     result: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {}
     for title in titles:
-        needles = (title, _full_width_ascii(title))
+        needle = _reference_title_key(title)
+        if not needle:
+            continue
         groups: dict[tuple[str, str, str | None], int] = {}
         for document_id, file_name, name_key, path_key, root, first in candidates:
-            if not any(needle in name_key or needle in path_key for needle in needles):
+            if needle not in name_key and needle not in path_key:
                 continue
             key = (document_id, file_name, root)
             groups[key] = min(first, groups.get(key, first))
@@ -15015,13 +15076,6 @@ def _match_reference_documents(
                 for document_id, (file_name, headings) in documents.items()
             ]
     return result
-
-
-def _full_width_ascii(value: str) -> str:
-    """半角の英数字を全角にした形(保存した文書名・見出しの全角の英数字と比べるため。#1400)。"""
-    return "".join(
-        chr(ord(char) + 0xFEE0) if char.isascii() and char.isalnum() else char for char in value
-    )
 
 
 # 新しい版に置き換えた文書(旧版)を除く述語(#1248)。
@@ -15819,21 +15873,23 @@ def _with_tenant_bind(
     return resolved
 
 
-def _metadata_text_filter(field: str, value: str) -> tuple[str, str]:
-    """見出しの値の部分一致の条件と bind の値(大文字小文字を区別しない。#4157)。
+def _metadata_text_filter(field: str, value: str) -> tuple[str, dict[str, object]]:
+    """見出しの値の部分一致の条件と bind(表記の違いを区別しない。#4157・#7419)。
 
     既定の VARCHAR2(4000) を超えた値は JSON_VALUE が NULL を返すので、その行は CLOB で比べる。
+    CLOB は表記をそろえられないので、大文字と小文字の違いだけを無視する(`text_match`)。
     語そのものが CLOB の bind になる長さでは LIKE が ORA-64203 になるので、INSTR で比べる。
     """
-    bind = f":filter_{field}"
+    bind = f"filter_{field}"
     pattern = _like_pattern(value)
     clob = f"LOWER({_metadata_text_clob_sql(field)})"
     if _is_large_text(pattern):
-        return f"INSTR({clob}, {bind}) > 0", value.casefold()
+        return f"INSTR({clob}, :{bind}) > 0", {bind: value.casefold()}
+    short = match_contains_sql(f"JSON_VALUE(c.metadata_json, '$.{field}')", bind)
     return (
-        f"""(LOWER(JSON_VALUE(c.metadata_json, '$.{field}')) LIKE {bind} ESCAPE '\\'
-            OR ({_metadata_long_text_sql(field)} AND {clob} LIKE {bind} ESCAPE '\\'))""",
-        pattern,
+        f"""({short}
+            OR ({_metadata_long_text_sql(field)} AND {clob} LIKE :{bind}_long ESCAPE '\\'))""",
+        {bind: match_key(value), f"{bind}_long": pattern},
     )
 
 

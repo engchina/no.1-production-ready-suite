@@ -256,15 +256,24 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 ## チャットの「会話の履歴」のキーワード検索（#7301）
 
-2 つのチャットの会話の履歴は、語で探せる。一致の規則・SQL の `LIKE` の語・一致した前後の文は `pr_backend_core.chat_history_search` に 1 つだけ置く。
+2 つのチャットの会話の履歴は、語で探せる。一致した位置と前後の文は `pr_backend_core.chat_history_search` に 1 つだけ置く。
 
 - **API は一覧の道 + `/search` の POST**: NL2SQL `POST /api/nl2sql/db-admin-chat/conversations/search`、Agent `POST /api/threads/search`。語は本文の `query`（前後の空白を除いて 1〜200 文字）だけで受け取り、URL・ログ・監査ログ・トレースに残さない。ページと対象の絞り込み（検索・回答プロファイル・業務 Agent・下書き）は一覧と同じ query。
 - **応答は一覧と同じページの型**（新しい順。`history_days` は 0）で、各会話に `match`（会話名の範囲 `title_ranges`・前後の文 `excerpt` と範囲 `excerpt_ranges`・一致した質問か回答の ID `item_id`）を付ける。範囲は Unicode の符号位置。一致が複数あるときは最も新しいもの。`item_id` は分岐を開く取得（Agent の `run_id`）にそのまま渡せる。
-- **一致は句の部分一致**: 大文字と小文字だけを区別しない（全角と半角・かなは区別する。空白で語に分けない）。`%`・`_` も文字として探す。
+- **一致は句の部分一致**: 表記の違いを区別しない（下の「検索と照合の表記のそろえ方」。空白で語に分けない）。`%`・`_` も文字として探す。
 - **対象は会話名・質問・完了した回答**（NL2SQL は生成した SQL も）。参照元の抜粋・作成中や失敗した回答は対象にしない。
 - **本人の会話だけ**（system_admin も。一覧とは違う）。期間（#2340）の外の会話も出し、削除した会話（D-7300）は出さない。
-- 索引・表は持たない。DB 管理チャットは、持ち主の列で本人の会話の行だけを読む。Agent はメモリの Run の一覧から探す。
+- 索引・表は持たない。DB 管理チャットは、持ち主の列で本人の会話とターンだけを読み、Python で比べる。Agent はメモリの Run の一覧から探す。
 - テストは `platform/packages/backend_core/tests/test_chat_history_search.py` と、各製品の検索のテスト（NL2SQL `tests/test_nl2sql_db_admin_chat_history.py`、Agent `tests/test_thread_search.py`）。
+
+## 検索と照合の表記のそろえ方（#7419）
+
+検索・絞り込み・名前の照合・重複の検査は、全角と半角・大文字と小文字・空白・波線・ダッシュの違いを区別しない。何を同じとみなすかと、かけない所の正本は [D-7419](../../docs/decisions/D-7419-ignore-notation-when-matching.md)。
+
+- **Python**: `pr_backend_core.text_match` の `contains_match(query, *texts)`（部分一致）・`match_terms`（空白区切りの語をすべて含む検索）・`match_key`（等しいか・重複）・`find_match`（原文での位置）。
+- **SQL**: 部分一致は `match_contains_sql(列, bind)`、等しいかは `match_key_sql(列) = :bind`。bind には `match_key` を通した値を渡す。`LIKE` ではないので escape は要らない。**`VARCHAR2` の列だけに使う**（4,000 バイトを超えた分はエラーなしで無視される）。長い列は、先頭だけに使うか、本人の行を読んで Python で比べる。
+- **画面**: `@production-ready/ui` の `matchesQuery`・`matchesAllTerms`・`normalizeForMatch`。
+- 一覧と件数の SQL は、同じ条件の文字列を使う。
 
 ## チャットの添付（会話の期間だけ使う作業ファイル。#2517）
 

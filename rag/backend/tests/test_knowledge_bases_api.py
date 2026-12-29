@@ -10,7 +10,11 @@ import pytest
 
 from app.api.routes import documents as documents_route
 from app.api.routes import knowledge_bases as knowledge_bases_route
-from app.clients.oracle import KnowledgeBaseConfig, KnowledgeBaseNameConflictError
+from app.clients.oracle import (
+    KNOWLEDGE_BASE_NAME_CONFLICT_MESSAGE,
+    KnowledgeBaseConfig,
+    KnowledgeBaseNameConflictError,
+)
 from app.main import app
 from app.rag import extraction_field_adapter as fields_mod
 from app.rag.extraction_field_adapter import FieldDefinition
@@ -760,9 +764,7 @@ def test_create_knowledge_base_with_duplicate_name_returns_409(
     resp = client.post("/api/knowledge-bases", json={"name": "社内規程", "description": "説明"})
 
     assert resp.status_code == 409
-    assert resp.json()["error_messages"] == [
-        "同じ名前のナレッジベース（アーカイブ済みを含む）がすでにあります。別の名前を指定してください。"
-    ]
+    assert resp.json()["error_messages"] == [KNOWLEDGE_BASE_NAME_CONFLICT_MESSAGE]
 
 
 def test_rename_to_duplicate_name_returns_409(

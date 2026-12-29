@@ -18,7 +18,7 @@ export function traceSearchText(step: RunTimelineStep): string {
     ...(step.details?.lines ?? []), ...(step.details?.code ?? []).map(block => block.text),
     ...[call?.input, call?.output, call?.schema].map(content =>
       content && (content.status === "recorded" || content.status === "truncated") ? content.text : ""),
-  ].filter(Boolean).join("\n").toLocaleLowerCase();
+  ].filter(Boolean).join("\n");
 }
 
 export { measuredRunTiming as traceMeasuredTiming } from "./run-step-presentation";

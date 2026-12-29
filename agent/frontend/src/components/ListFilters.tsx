@@ -1,4 +1,4 @@
-import { ClearActionButton, EmptyState, SearchField, type ListCountProps } from "@production-ready/ui";
+import { ClearActionButton, EmptyState, SearchField, type ListCountProps, matchesAllTerms } from "@production-ready/ui";
 
 import { listCountLabels } from "@/components/ListViews";
 import { t } from "@/lib/i18n";
@@ -20,16 +20,9 @@ export function useListSearch(key: ListSearchKey): [string, (next: string) => vo
   return [query, setQuery];
 }
 
-function normalize(value: string): string {
-  return value.normalize("NFKC").toLowerCase();
-}
-
-/** 検索語（空白区切りの語をすべて含む）が、いずれかの欄に一致するか。大文字・小文字と全角・半角は区別しない。 */
+/** 検索語（空白区切りの語をすべて含む）が、いずれかの欄に一致するか。表記の違いは区別しない。 */
 export function matchesSearch(query: string, fields: ReadonlyArray<string | null | undefined>): boolean {
-  const terms = normalize(query).split(/\s+/).filter(Boolean);
-  if (!terms.length) return true;
-  const haystack = normalize(fields.filter((field): field is string => Boolean(field)).join("\n"));
-  return terms.every((term) => haystack.includes(term));
+  return !query.trim() || matchesAllTerms(query, ...fields);
 }
 
 /**

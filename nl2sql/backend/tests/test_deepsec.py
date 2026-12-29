@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import pytest
 from pr_backend_core.oracle_session import init_oracle_session
+from pr_backend_core.text_match import match_contains_sql
 from pydantic import ValidationError
 
 from app.clients import oracle_runtime
@@ -409,7 +410,7 @@ def test_target_objects_read_live_metadata_and_filter_owner_search() -> None:
     assert "ALL_TABLES" not in first_sql
     assert first_binds["fetch_limit"] == 11
     assert second_binds["owner_prefix"] == "SAL%"
-    assert second_binds["object_query"] == "%SUMMARY%"
+    assert second_binds["object_query"] == "summary"
 
     # 対象の選択は検索できる選択欄 1 つで探すので、スキーマ名・`OWNER.OBJECT` でも見つかる（#608）。
     by_owner = cast(list[dict[str, object]], service.target_objects(limit=10, q="hr")["items"])
@@ -419,7 +420,7 @@ def test_target_objects_read_live_metadata_and_filter_owner_search() -> None:
     )
     assert [item["qualified_name"] for item in by_qualified] == ["SALES.ORDERS"]
     third_sql, _third_binds = pool.executed[2]
-    assert "UPPER(o.owner || '.' || o.object_name) LIKE :object_query" in third_sql
+    assert match_contains_sql("o.owner || '.' || o.object_name", "object_query") in third_sql
 
 
 def test_target_objects_exclude_system_objects_and_allowlist_owners() -> None:

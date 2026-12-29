@@ -1,3 +1,4 @@
+import { normalizeForMatch } from "../../lib/text-match";
 import { Check, ChevronDown } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -110,10 +111,6 @@ const LISTBOX_MAX_HEIGHT_REM = 16;
 /** PageUp / PageDown で動かす件数。 */
 const PAGE_STEP = 10;
 
-function normalizeForTypeahead(text: string) {
-  return text.normalize("NFKC").trimStart().toLocaleLowerCase();
-}
-
 /**
  * typeahead で強調する選択肢の位置。W3C APG の select-only combobox に合わせる。
  * - `startIndex` から末尾、先頭から `startIndex` の手前の順に、`query` で始まる最初の選択肢を返す
@@ -122,11 +119,11 @@ function normalizeForTypeahead(text: string) {
  */
 export function findTypeaheadIndex(labels: readonly string[], query: string, startIndex: number) {
   const count = labels.length;
-  const normalizedQuery = normalizeForTypeahead(query);
+  const normalizedQuery = normalizeForMatch(query);
   if (count === 0 || !normalizedQuery) return -1;
   const start = ((startIndex % count) + count) % count;
   const ordered = Array.from({ length: count }, (_, offset) => (start + offset) % count);
-  const normalizedLabels = labels.map(normalizeForTypeahead);
+  const normalizedLabels = labels.map(normalizeForMatch);
   const match = ordered.find((index) => normalizedLabels[index].startsWith(normalizedQuery));
   if (match !== undefined) return match;
   const chars = Array.from(normalizedQuery);

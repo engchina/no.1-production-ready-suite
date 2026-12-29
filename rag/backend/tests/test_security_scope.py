@@ -109,7 +109,7 @@ async def test_knowledge_base_page_and_count_keep_the_same_allowed_scope() -> No
         assert call.parameters["access_knowledge_base_id_0"] == "kb-1"
         assert call.parameters["access_knowledge_base_id_1"] == "kb-2"
         assert call.parameters["filter_kb_id_0"] == "kb-2"
-        assert call.parameters["knowledge_base_query"] == "%synthetic%"
+        assert call.parameters["knowledge_base_query"] == "synthetic"
         assert "rag_chunks" not in call.statement
     assert listing.statement.index("OFFSET") < listing.statement.index("document_counts AS")
     assert "rag_documents" not in counting.statement

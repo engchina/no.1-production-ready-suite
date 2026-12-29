@@ -1,3 +1,4 @@
+import { normalizeForMatch } from "../../lib/text-match";
 import { RunStepSummary } from "./run-step-summary";
 import type { CallBodyLoader } from "../../lib/call-body";
 import { RUN_TIME_TRACK, RUN_TIME_FILL, RUN_TIME_COLOR, runTimelineNameClass } from "./run-timeline-style";
@@ -66,12 +67,12 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, []);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const searchIndex = useMemo(() => new Map(steps.map(step => [step.id, traceSearchText(step)])), [steps]);
+  const searchIndex = useMemo(() => new Map(steps.map(step => [step.id, normalizeForMatch(traceSearchText(step))])), [steps]);
   const timing = useMemo(() => traceMeasuredTiming(steps), [steps]);
   const filtered = (order === "hierarchy" ? steps : traceOrderedSteps(steps, order)).filter(step =>
     (category === "all" || traceCategory(step) === category) &&
     (status === "all" || (status === "active" ? step.status === "running" || step.status === "waiting" : step.status === "failed")) &&
-    (!query || searchIndex.get(step.id)?.includes(query.toLocaleLowerCase())));
+    searchIndex.get(step.id)?.includes(normalizeForMatch(query)));
   const selected = filtered.find(step => step.id === selectedId) ?? filtered[0];
   const selectedIndex = selected ? filtered.indexOf(selected) : -1;
   useEffect(() => {

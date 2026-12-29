@@ -2347,6 +2347,29 @@ def test_rewrite_question_uses_original_question_for_glossary_annotations() -> N
     assert rewritten == "売上を表示（売上=SALES_AMOUNT 列）"
 
 
+def test_rewrite_question_ignores_notation_but_keeps_the_notation_of_values() -> None:
+    """用語は表記の違いを区別せずに当て、置き換え先は DB の値の表記のまま付ける（D-7419）。"""
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    service.create_profile(
+        Nl2SqlProfile(id="notation", name="notation", glossary={"ＨＲＭ": "ＨＲＭ", "abc": "ABC"})
+    )
+    profile = service.get_profile("notation")
+
+    assert service.rewrite_question("hrm の件数", profile) == "hrm の件数（ＨＲＭ=ＨＲＭ）"
+    assert service.rewrite_question("abc の件数", profile) == "abc の件数（abc=ABC）"
+    assert service.rewrite_question("ABC の件数", profile) == "ABC の件数"
+
+
+def test_profile_label_prefers_the_exact_name_over_a_notation_variant() -> None:
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    for profile_id, name in (("p-1", "売上 分析"), ("p-2", "売上分析")):
+        service.create_profile(Nl2SqlProfile(id=profile_id, name=name))
+
+    exact = service._exact_profile_for_classifier_label("売上分析")
+    assert exact is not None and exact.id == "p-2"
+    assert service._exact_profile_for_classifier_label("売上　　分析") is None
+
+
 def test_reverse_deep_uses_profile_context_and_glossary() -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     service.import_legacy_terms(

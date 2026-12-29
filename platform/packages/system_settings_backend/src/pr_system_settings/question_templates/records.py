@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol, get_args
 
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import name_order_by_sql
+from pr_backend_core.text_match import contains_match, match_contains_sql, match_terms
 
 from ..auth.errors import SecurityApiError
 
@@ -77,7 +78,7 @@ class QuestionTemplateQuery:
     keyword: str = ""
 
     def terms(self) -> list[str]:
-        return self.keyword.upper().split()
+        return match_terms(self.keyword)
 
 
 class QuestionTemplateStore(Protocol):
@@ -99,12 +100,11 @@ class InMemoryQuestionTemplateStore:
 
     @staticmethod
     def _matches(row: QuestionTemplate, query: QuestionTemplateQuery) -> bool:
-        text = (row.name.upper(), row.description.upper())
         return (
             (row.owner_user_uuid is None or query.owner_user_uuid in (None, row.owner_user_uuid))
             and query.kind in (None, row.kind)
             and (query.product is None or query.product in row.products)
-            and all(any(term in value for value in text) for term in query.terms())
+            and all(contains_match(term, row.name, row.description) for term in query.terms())
         )
 
     def search(
@@ -145,12 +145,6 @@ class InMemoryQuestionTemplateStore:
 _COLUMNS = "TEMPLATE_ID, OWNER_USER_UUID, NAME, DESCRIPTION, BODY, PRODUCTS, VERSION_NO, UPDATED_AT"
 
 
-def _like(value: str) -> str:
-    for char in ("\\", "%", "_"):
-        value = value.replace(char, "\\" + char)
-    return f"%{value}%"
-
-
 def _where(query: QuestionTemplateQuery) -> tuple[str, dict[str, Any]]:
     """WHERE 句と bind（値はすべて bind）。"""
     clauses: list[str] = ["1 = 1"]
@@ -166,9 +160,9 @@ def _where(query: QuestionTemplateQuery) -> tuple[str, dict[str, Any]]:
     for index, term in enumerate(query.terms()):
         bind = f"term{index}"
         clauses.append(
-            f"(UPPER(NAME) LIKE :{bind} ESCAPE '\\' OR UPPER(DESCRIPTION) LIKE :{bind} ESCAPE '\\')"
+            f"({match_contains_sql('NAME', bind)} OR {match_contains_sql('DESCRIPTION', bind)})"
         )
-        binds[bind] = _like(term)
+        binds[bind] = term
     return " AND ".join(clauses), binds
 
 

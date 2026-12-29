@@ -52,6 +52,7 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   TextareaField,
   TextField,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { useUnsavedChangesGuard } from "../guards/useUnsavedChangesGuard";
@@ -228,15 +229,9 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
   const scheduleLeave = useFocusAfterCommit(!isDirty);
 
   const filteredRoles = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return roles
       .filter((role) =>
-        q
-          ? [role.role_code, role.display_name, role.description, roleKindText(role)]
-              .join(" ")
-              .toLowerCase()
-              .includes(q)
-          : true
+        matchesQuery(search, role.role_code, role.display_name, role.description, roleKindText(role))
       )
       .sort((left, right) => {
         if (sort.key === "kind") {

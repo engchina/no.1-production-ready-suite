@@ -17,6 +17,7 @@ import {
   type ColumnBrowserColumn,
   type ColumnBrowserItem,
   type EntityAction,
+  normalizeForMatch,
 } from "@production-ready/ui";
 import { ArrowDown, ArrowUp, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -69,11 +70,6 @@ function deleteBlockedReason(node: DocumentCategory): string | undefined {
   return t(documents ? "documentCategories.delete.blocked.both" : "documentCategories.delete.blocked.children", params);
 }
 
-/** 比べる形（NFKC・小文字）。全角・半角の英数字の違いで当たり外れが変わらないようにする。 */
-function searchKey(value: string): string {
-  return value.normalize("NFKC").toLowerCase();
-}
-
 function findCategory(nodes: readonly DocumentCategory[], id: string): DocumentCategory | undefined {
   for (const node of nodes) {
     const found = node.id === id ? node : findCategory(node.children, id);
@@ -83,7 +79,7 @@ function findCategory(nodes: readonly DocumentCategory[], id: string): DocumentC
 }
 
 function isMatch(node: DocumentCategory, keyword: string): boolean {
-  return searchKey(node.name).includes(keyword);
+  return normalizeForMatch(node.name).includes(keyword);
 }
 
 /**
@@ -143,7 +139,7 @@ export function DocumentCategoriesClient() {
   const busy = create.isPending || rename.isPending || move.isPending || remove.isPending;
 
   const tree = useMemo(() => query.data ?? [], [query.data]);
-  const keyword = searchKey(search.trim());
+  const keyword = normalizeForMatch(search.trim());
   const { shown, matchedTotal, allTotal } = useMemo(() => {
     const shown = new Map<string, number>();
     return {

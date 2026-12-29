@@ -27,6 +27,7 @@ import {
   TimedLoadingState,
   useActionPending,
   type EntityAction,
+  matchesQuery,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
@@ -446,16 +447,11 @@ export function ViewManagementPage() {
   };
 
   const filteredViews = useMemo(() => {
-    const q = viewSearch.trim().toLowerCase();
     const ownerPrefixKey = viewOwnerPrefix.trim().toUpperCase();
     return viewItems
       .filter((item) => {
         if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
-        if (!q) return true;
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.comment.toLowerCase().includes(q)
-        );
+        return matchesQuery(viewSearch, item.name, item.comment);
       })
       .sort((left, right) => {
         return compareDbObjectSortValues(
