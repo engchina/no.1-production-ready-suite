@@ -164,7 +164,6 @@ def has_full_lint(path: Path) -> bool:
             "agent/backend/",
             "rag/backend/",
             "nl2sql/backend/",
-            "suite/evaluation/",
             "platform/packages/backend_core/",
             "platform/packages/system_settings_backend/",
             "platform/packages/anthropic_messages/",
@@ -172,6 +171,11 @@ def has_full_lint(path: Path) -> bool:
             "platform/packages/evaluation_scoring/",
         )
     )
+
+
+def config_removed_from_kept_code(path: Path, tracked: set[Path]) -> bool:
+    """検査設定だけを消したか。プロジェクトごと消して下にファイルが残らなければ違反にしない。"""
+    return any(item.is_relative_to(path.parent) for item in tracked)
 
 
 def main() -> int:
@@ -197,7 +201,7 @@ def main() -> int:
         if not is_config and (path.suffix not in PYTHON or path not in changed):
             continue
         if path not in tracked:
-            if is_config:
+            if is_config and config_removed_from_kept_code(path, tracked):
                 errors.append(f"{path}: 検査設定の削除")
             continue
         if path.is_symlink():

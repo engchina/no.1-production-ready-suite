@@ -72,10 +72,6 @@ OTHER_ENTRY_POINTS: dict[str, str] = {
         "migration の dry-run。生の接続でプロファイルと KB の設定の JSON を読むだけ"
         "（範囲の条件を通らない）"
     ),
-    "app.rag.answer_verify_cli": "backend の API を HTTP で呼ぶ。DB は読まない（判定の設定だけ）",
-    "app.rag.injection_quarantine_experiment": (
-        "同梱の合成の根拠で回答の生成を比べるだけ。DB は読まない（設定だけ。#2578）"
-    ),
 }
 
 # API の process の起動時に要求の外で動く処理（`app.main.lifespan`）と分類。
@@ -228,8 +224,8 @@ def test_discovery_finds_the_known_entry_points() -> None:
     assert {"app.main", "app.rag.ingestion_worker", "app.rag.system_schema_cli"} <= discovered
     assert "scripts.measure_bulk_ingestion" in discovered
     # DB を使わない CLI（HTTP だけ）は範囲の条件に届かない（閉包の判定が広すぎないこと）。
-    assert "app.rag.evaluation_cli" in discovered
-    assert "app.rag.evaluation_cli" not in _scoped_entry_points()
+    assert "app.rag.search_load_cli" in discovered
+    assert "app.rag.search_load_cli" not in _scoped_entry_points()
 
 
 def test_every_entry_point_reaching_scoped_reads_is_classified() -> None:

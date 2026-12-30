@@ -1,18 +1,17 @@
-"""製品の境界（#3240）: rag は Agent・NL2SQL・suite の内部に依存しない。
+"""製品の境界（#3240）: rag は Agent・NL2SQL の内部に依存しない。
 
 依存の向きは Agent → RAG だけで、RAG は Agent を呼ばない（root の AGENTS.md「依存の向き」）。
 製品同士はコードで依存せず、呼ぶ側が公開の MCP の契約だけを使う。rag の Python のコード
 （backend・packages・services。テストを含む）を静的に調べ、次を確かめる:
 
 - import: `app.*` は rag の backend の `app` にある module だけ（3 製品の backend は同じ `app` の
-  名前を使うので、Agent・NL2SQL の module は名前だけでは区別できない）。suite の package を
-  import しない。
-- ファイル: Agent・NL2SQL・suite のディレクトリと、rag が使わない platform の契約（Agent・NL2SQL の
-  MCP の契約・Agent の評価の共有の fixture・Agent の回答の節の事例）を読まない。rag が読む契約は
+  名前を使うので、Agent・NL2SQL の module は名前だけでは区別できない）。
+- ファイル: Agent・NL2SQL のディレクトリと、rag が使わない platform の契約（Agent・NL2SQL の
+  MCP の契約・Agent の評価の共有の fixture）を読まない。rag が読む契約は
   `rag-tools.json` と `answer-passages` の事例で、CI の `changes` の `rag_contracts` と同じ。
 - DB: Agent の表（`AGENT_RUNTIME_*` など）と NL2SQL の表を参照しない。
 - HTTP: Agent の API（`/agents`・`/skills`）と Agent の URL（`/agent/api`）を呼ばない。
-- 依存: rag の `pyproject.toml` は他の製品・suite の package と、そのディレクトリの path に依存
+- 依存: rag の `pyproject.toml` は他の製品の package と、そのディレクトリの path に依存
   しない。
 
 docstring は説明の文なので調べない（コメントも AST に入らない）。既知の例外は `KNOWN_EXCEPTIONS`
@@ -39,27 +38,23 @@ THIS_FILE = Path(__file__).resolve()
 
 # 調べないディレクトリ（仮想環境・キャッシュ・frontend）。
 SKIPPED_DIRS = frozenset({"node_modules", "frontend", "__pycache__"})
-OTHER_PRODUCT_DIRS = ("agent", "nl2sql", "suite")
-SUITE_PACKAGES = frozenset({"pr_suite_evaluation"})
+OTHER_PRODUCT_DIRS = ("agent", "nl2sql")
 OTHER_PACKAGE_NAMES = frozenset(
     {
         "production-ready-agent-backend",
         "production-ready-nl2sql-backend",
-        "production-ready-suite-evaluation",
     }
 )
-# 他の製品・suite のディレクトリ（`agent/backend`・`../nl2sql/frontend`・`suite/evaluation` など）
+# 他の製品のディレクトリ（`agent/backend`・`../nl2sql/frontend` など）
 # と、配備の URL（`/agent/api`・`/nl2sql/api`）。RAG 自身の API の path（`/api/settings/nl2sql/...`
 # の削除の確認など）は対象にしない。
 OTHER_PRODUCT_PATH = re.compile(
-    r"(?:^|/)(?:agent|nl2sql|suite)/"
+    r"(?:^|/)(?:agent|nl2sql)/"
     r"(?:backend|frontend|packages|evaluation|docs|scripts|AGENTS\.md|init_script\.sh)(?:/|$)"
     r"|(?:^|/)(?:agent|nl2sql)/api(?:/|$)"
 )
 # rag が読まない platform の契約（RAG は Agent の回答の形式・Agent の MCP を持たない）。
-FOREIGN_CONTRACTS = re.compile(
-    r"(?:agent-tools|nl2sql-tools|agent-evaluation-baseline|unverified-section)\.json"
-)
+FOREIGN_CONTRACTS = re.compile(r"(?:agent-tools|nl2sql-tools|agent-evaluation-baseline)\.json")
 # Agent・NL2SQL の DB の object（docs/agents/naming.md: 製品固有の表は製品の接頭辞で始まる）。
 # RAG 自身の列 `AGENT_MEMORY_*`（RAG の監査の旧い計測）は Agent の表ではないので、Agent の表の
 # 接頭辞だけを見る。
@@ -188,13 +183,11 @@ def _violations(path: Path) -> list[str]:
     found: list[str] = []
     for module in _imports(tree):
         root = module.split(".")[0]
-        if root in SUITE_PACKAGES:
-            found.append(f"suite の import: {module}")
-        elif root == "app" and module != "app" and not _resolves_in_rag(module, app_dir):
+        if root == "app" and module != "app" and not _resolves_in_rag(module, app_dir):
             found.append(f"rag に無い app の module: {module}")
     for text in _strings(tree):
         if OTHER_PRODUCT_PATH.search(text):
-            found.append(f"他の製品・suite のディレクトリか URL: {text!r}")
+            found.append(f"他の製品のディレクトリか URL: {text!r}")
         if FOREIGN_CONTRACTS.search(text):
             found.append(f"rag が使わない契約: {text!r}")
         if FOREIGN_DB_OBJECTS.search(text):
@@ -209,7 +202,7 @@ def _relative(path: Path) -> str:
 
 
 def test_python_code_stays_within_rag() -> None:
-    """rag の Python のコードは Agent・NL2SQL・suite の module・ファイル・表・API に依存しない。"""
+    """rag の Python のコードは Agent・NL2SQL の module・ファイル・表・API に依存しない。"""
     unexpected: dict[str, list[str]] = {}
     for path in _files(".py"):
         if path == THIS_FILE or _relative(path) in KNOWN_EXCEPTIONS:
@@ -231,8 +224,8 @@ def test_known_exceptions_still_need_the_exception() -> None:
         assert _violations(path), f"{relative} に違反が無い。KNOWN_EXCEPTIONS から外す（{issue}）"
 
 
-def test_manifests_do_not_depend_on_other_products_or_the_suite() -> None:
-    """rag の pyproject.toml は他の製品・suite の package にも、そのディレクトリにも依存しない。"""
+def test_manifests_do_not_depend_on_other_products() -> None:
+    """rag の pyproject.toml は他の製品の package にも、そのディレクトリにも依存しない。"""
     manifests = [path for path in _files("pyproject.toml") if path.name == "pyproject.toml"]
     others = [REPO / name for name in OTHER_PRODUCT_DIRS]
     for manifest in manifests:
@@ -274,17 +267,15 @@ def test_manifests_do_not_depend_on_other_products_or_the_suite() -> None:
     ("source", "expected"),
     [
         ("from app.features.agent.runtime import RunRepository", "rag に無い app の module"),
-        ("import pr_suite_evaluation.cli", "suite の import"),
-        ('ROOT = REPO / "agent" / "backend"', "他の製品・suite のディレクトリか URL"),
+        ('ROOT = REPO / "agent" / "backend"', "他の製品のディレクトリか URL"),
         ('CONTRACT = "platform/contracts/mcp/agent-tools.json"', "rag が使わない契約"),
         ('SQL = "SELECT 1 FROM AGENT_RUNTIME_RUNS"', "他の製品の DB の object"),
         ('client.get(f"/agents/{agent_id}/publish")', "Agent の API"),
-        ('URL = "https://suite.invalid/agent/api"', "他の製品・suite のディレクトリか URL"),
+        ('URL = "https://suite.invalid/agent/api"', "他の製品のディレクトリか URL"),
         ('importlib.import_module("app.features.nl2sql.service")', "rag に無い app の module"),
     ],
     ids=[
         "agent-module",
-        "suite-package",
         "agent-path",
         "agent-contract",
         "agent-table",
@@ -306,7 +297,7 @@ def test_checker_ignores_docstrings_and_rag_modules(tmp_path: Path) -> None:
     """docstring の説明と rag 自身の module・RAG 自身の列は違反にしない。"""
     path = tmp_path / "sample.py"
     path.write_text(
-        '"""Agent の adapter（`suite/evaluation`）と `agent-tools.json` の説明。"""\n'
+        '"""Agent（`agent/backend`）と `agent-tools.json` の説明。"""\n'
         "from app.rag.evaluation import score_case_answers\n"
         "from app import config\n"
         'COLUMN = "AGENT_MEMORY_RETRIEVED_COUNT"\n'

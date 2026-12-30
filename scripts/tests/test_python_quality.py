@@ -52,6 +52,12 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(quality.check_config(PROJECT, partial, CONFIG))
         self.assertTrue(quality.check_config(PROJECT, partial, partial.split(b"check_untyped")[0]))
 
+    def test_config_deletion_is_allowed_only_with_the_whole_project(self) -> None:
+        config = Path("app/pyproject.toml")
+        kept = {Path("app/src/x.py"), Path("other/y.py")}
+        self.assertTrue(quality.config_removed_from_kept_code(config, kept))
+        self.assertFalse(quality.config_removed_from_kept_code(config, {Path("other/y.py")}))
+
     def test_reduce_exceptions(self) -> None:
         extended = CONFIG + b'untyped_calls_exclude = ["example"]'
         self.assertFalse(quality.check_config(PROJECT, extended, CONFIG))
