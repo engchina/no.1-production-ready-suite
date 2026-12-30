@@ -286,7 +286,7 @@ describe("使っている所と後継への切り替え", () => {
       listModelUsages: vi.fn(async () => ({ items: [usage("1")], restricted_labels: [] })),
     });
     // 「チャットで選べる」を切り替えて、未保存の変更を作る。
-    await click(button("チャットで選べる 2"));
+    await click(button("モデル 2 のチャットで選べる"));
     await click(button("モデル a を使っている所"));
     const sheet = document.querySelector<HTMLElement>('[data-testid="model-usage-sheet"]')!;
     expect(sheet.textContent).toContain("未保存の変更があります");

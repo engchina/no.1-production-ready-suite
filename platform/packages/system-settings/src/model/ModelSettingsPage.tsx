@@ -1562,6 +1562,9 @@ function ModelCatalogEditor({
         </div>
         {models.map((model, index) => {
           const modelNumber = index + 1;
+          // どの行の欄かは読み上げ名だけで伝え、画面のラベルに番号を出さない（#7432）。
+          const ofModel = (item: string) =>
+            t("settings.model.enterprise.itemOfModel", { number: modelNumber, item });
           const trimmedModelId = model.model_id.trim();
           const testKey: ModelTestKey = `enterprise:${index}`;
           const targetType: ModelSettingsTestTargetType = model.vision_enabled
@@ -1578,7 +1581,8 @@ function ModelCatalogEditor({
             >
               <CompactTextInput
                 id={modelIdFieldId(index)}
-                label={`${t("settings.model.enterprise.modelId")} ${modelNumber}`}
+                label={t("settings.model.enterprise.modelId")}
+                accessibleLabel={ofModel(t("settings.model.enterprise.modelId"))}
                 value={model.model_id}
                 placeholder={t("settings.model.placeholder.modelId")}
                 width="md"
@@ -1587,7 +1591,8 @@ function ModelCatalogEditor({
               />
               <CompactTextInput
                 id={`enterprise-model-${index}-display-name`}
-                label={`${t("settings.model.enterprise.displayName")} ${modelNumber}`}
+                label={t("settings.model.enterprise.displayName")}
+                accessibleLabel={ofModel(t("settings.model.enterprise.displayName"))}
                 value={model.display_name}
                 placeholder={displayNamePlaceholder}
                 width="md"
@@ -1597,10 +1602,8 @@ function ModelCatalogEditor({
               />
               <SelectField
                 id={modelConnectionFieldId(index)}
-                // 行の番号は接続の名前と紛れないよう「モデル N の接続」と読ませる。
-                label={t("settings.model.enterprise.connectionOfModel", {
-                  number: modelNumber,
-                })}
+                label={t("settings.model.enterprise.connection")}
+                aria-label={ofModel(t("settings.model.enterprise.connection"))}
                 value={modelConnectionId(model)}
                 options={connectionOptions(connections)}
                 width="md"
@@ -1614,9 +1617,8 @@ function ModelCatalogEditor({
               />
               <SelectField
                 id={modelReasoningEffortFieldId(index)}
-                label={t("settings.model.enterprise.reasoningEffortOfModel", {
-                  number: modelNumber,
-                })}
+                label={t("settings.model.enterprise.reasoningEffort")}
+                aria-label={ofModel(t("settings.model.enterprise.reasoningEffort"))}
                 value={
                   model.reasoning_effort ?? DEFAULT_ENTERPRISE_AI_REASONING_EFFORT
                 }
@@ -1631,9 +1633,8 @@ function ModelCatalogEditor({
               />
               <TextField
                 id={modelMaxInputTokensFieldId(index)}
-                label={t("settings.model.enterprise.maxInputTokensOfModel", {
-                  number: modelNumber,
-                })}
+                label={t("settings.model.enterprise.maxInputTokens")}
+                aria-label={ofModel(t("settings.model.enterprise.maxInputTokens"))}
                 type="number"
                 inputMode="numeric"
                 min={ENTERPRISE_AI_MAX_INPUT_TOKENS_MIN}
@@ -1656,9 +1657,8 @@ function ModelCatalogEditor({
               {/* 出力の上限（#1719）。入力の上限の隣に置き、説明で入力の上限との違いを示す。 */}
               <TextField
                 id={modelMaxOutputTokensFieldId(index)}
-                label={t("settings.model.enterprise.maxOutputTokensOfModel", {
-                  number: modelNumber,
-                })}
+                label={t("settings.model.enterprise.maxOutputTokens")}
+                aria-label={ofModel(t("settings.model.enterprise.maxOutputTokens"))}
                 type="number"
                 inputMode="numeric"
                 min={ENTERPRISE_AI_MAX_OUTPUT_TOKENS_MIN}
@@ -1680,9 +1680,8 @@ function ModelCatalogEditor({
               {/* 画像 1 枚の入力（#5316）。画像を添付する呼び出しの入力の上限の判定で、画像 1 枚をこの値で数える。 */}
               <TextField
                 id={modelImageInputTokensFieldId(index)}
-                label={t("settings.model.enterprise.imageInputTokensOfModel", {
-                  number: modelNumber,
-                })}
+                label={t("settings.model.enterprise.imageInputTokens")}
+                aria-label={ofModel(t("settings.model.enterprise.imageInputTokens"))}
                 type="number"
                 inputMode="numeric"
                 min={ENTERPRISE_AI_IMAGE_INPUT_TOKENS_MIN}
@@ -1712,7 +1711,7 @@ function ModelCatalogEditor({
                 </span>
                 <Switch
                   checked={model.vision_enabled}
-                  aria-label={`${t("settings.model.enterprise.vision")} ${modelNumber}`}
+                  aria-label={ofModel(t("settings.model.enterprise.vision"))}
                   onCheckedChange={(checked) =>
                     onModelChange(index, { vision_enabled: checked })
                   }
@@ -1724,7 +1723,7 @@ function ModelCatalogEditor({
                 </span>
                 <Switch
                   checked={model.chat_selectable ?? false}
-                  aria-label={`${t("settings.model.enterprise.chatSelectable")} ${modelNumber}`}
+                  aria-label={ofModel(t("settings.model.enterprise.chatSelectable"))}
                   aria-describedby={CHAT_SELECTABLE_HELP_ID}
                   onCheckedChange={(checked) =>
                     onModelChange(index, { chat_selectable: checked })
@@ -1771,9 +1770,8 @@ function ModelCatalogEditor({
                 <TextField
                   id={`enterprise-model-${index}-end-of-support`}
                   type="date"
-                  label={t("settings.model.endOfSupport.date", {
-                    number: modelNumber,
-                  })}
+                  label={t("settings.model.endOfSupport.date")}
+                  aria-label={ofModel(t("settings.model.endOfSupport.date"))}
                   value={model.end_of_support_date ?? ""}
                   width="sm"
                   aria-describedby={END_OF_SUPPORT_HELP_ID}
@@ -1814,29 +1812,33 @@ function ModelCatalogEditor({
         data-testid="model-parameter-help"
         contentClassName="space-y-3 border-t border-border p-3"
       >
-        <p id={REASONING_EFFORT_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.enterprise.reasoningEffortHelp")} />
-        </p>
-        <p id={MAX_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.enterprise.maxInputTokensHelp")} />
-        </p>
-        <p id={MAX_OUTPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.enterprise.maxOutputTokensHelp")} />
-        </p>
-        <p id={IMAGE_INPUT_TOKENS_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.enterprise.imageInputTokensHelp")} />
-          {defaultImageInputTokens === undefined
-            ? null
-            : t("settings.model.enterprise.imageInputTokensDefaultHelp", {
-                value: defaultImageInputTokens,
-              })}
-        </p>
-        <p id={CHAT_SELECTABLE_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.enterprise.chatSelectableHelp")} />
-        </p>
-        <p id={END_OF_SUPPORT_HELP_ID} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("settings.model.endOfSupport.help")} />
-        </p>
+        <dl className="grid gap-x-4 gap-y-2 text-xs leading-relaxed sm:grid-cols-[8rem_minmax(0,1fr)]">
+          {(
+            [
+              [REASONING_EFFORT_HELP_ID, "settings.model.enterprise.reasoningEffort", t("settings.model.enterprise.reasoningEffortHelp")],
+              [MAX_INPUT_TOKENS_HELP_ID, "settings.model.enterprise.maxInputTokensHelpTerm", t("settings.model.enterprise.maxInputTokensHelp")],
+              [MAX_OUTPUT_TOKENS_HELP_ID, "settings.model.enterprise.maxOutputTokensHelpTerm", t("settings.model.enterprise.maxOutputTokensHelp")],
+              [
+                IMAGE_INPUT_TOKENS_HELP_ID,
+                "settings.model.enterprise.imageInputTokensHelpTerm",
+                t("settings.model.enterprise.imageInputTokensHelp") +
+                  (defaultImageInputTokens === undefined
+                    ? ""
+                    : t("settings.model.enterprise.imageInputTokensDefaultHelp", { value: defaultImageInputTokens })),
+              ],
+              [CHAT_SELECTABLE_HELP_ID, "settings.model.enterprise.chatSelectable", t("settings.model.enterprise.chatSelectableHelp")],
+              [END_OF_SUPPORT_HELP_ID, "settings.model.endOfSupport.date", t("settings.model.endOfSupport.help")],
+            ] as const
+          ).map(([id, term, text]) => (
+            <div key={id} className="sm:contents">
+              <dt className="font-medium text-fg">{t(term)}</dt>
+              {/* 各欄の aria-describedby が指す。 */}
+              <dd id={id} className="min-w-0 text-fg-muted">
+                <MessageText text={text} />
+              </dd>
+            </div>
+          ))}
+        </dl>
         <div className="flex flex-wrap gap-3 text-xs">
           <a href="https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm" target="_blank" rel="noopener noreferrer" className="text-accent-fg underline underline-offset-2">
             {t("settings.model.enterprise.modelDocs")}
@@ -2066,6 +2068,7 @@ function DefaultModelFields({
 function CompactTextInput({
   id,
   label,
+  accessibleLabel,
   value,
   placeholder,
   width,
@@ -2074,6 +2077,8 @@ function CompactTextInput({
 }: {
   id: string;
   label: string;
+  /** 行の番号を含む読み上げ名。 */
+  accessibleLabel: string;
   value: string;
   placeholder?: string;
   width?: FieldWidth;
@@ -2084,6 +2089,7 @@ function CompactTextInput({
     <TextField
       id={id}
       label={label}
+      aria-label={accessibleLabel}
       value={value}
       placeholder={placeholder}
       width={width}

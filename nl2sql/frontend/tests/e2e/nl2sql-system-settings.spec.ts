@@ -996,7 +996,7 @@ test("システム設定のテスト成功結果を共通パネルで表示す�
     path: testInfo.outputPath("settings-model-test-result-success.png"),
     fullPage: true,
   });
-  await page.getByRole("textbox", { name: "モデル ID 2" }).fill("enterprise-nl2sql-vlm-v2");
+  await page.getByRole("textbox", { name: "モデル 2 のモデル ID" }).fill("enterprise-nl2sql-vlm-v2");
   await expect(enterpriseResult).toHaveCount(0);
 
   await page.unroute("**/api/settings/database/test");
@@ -1728,7 +1728,7 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   await expect(page.locator("#enterprise-retries")).toHaveCount(0);
 
   await page.locator("#enterprise-endpoint").fill("https://changed.example.com");
-  await page.getByRole("textbox", { name: "モデル ID 1" }).fill("enterprise-unsaved-model");
+  await page.getByRole("textbox", { name: "モデル 1 のモデル ID" }).fill("enterprise-unsaved-model");
   await page.locator("#genai-embedding-model").fill("cohere.unsaved-embed");
 
   await expectLargeActionButton(page.getByRole("button", { name: "OCI Enterprise AI: 保存" }));
@@ -1759,7 +1759,7 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   expect(
     (connectionRequest.generative_ai as Record<string, unknown>).embedding_model
   ).toBe("cohere.embed-v4.0");
-  await expect(page.getByRole("textbox", { name: "モデル ID 1" })).toHaveValue(
+  await expect(page.getByRole("textbox", { name: "モデル 1 のモデル ID" })).toHaveValue(
     "enterprise-unsaved-model"
   );
   await expect(page.locator("#genai-embedding-model")).toHaveValue("cohere.unsaved-embed");
@@ -1804,7 +1804,7 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   ).toBe(65536);
 
   rejectNextSave = true;
-  await page.getByRole("textbox", { name: "モデル ID 1" }).fill("enterprise-failed-model");
+  await page.getByRole("textbox", { name: "モデル 1 のモデル ID" }).fill("enterprise-failed-model");
   await page.getByRole("button", { name: "登録モデル: 保存" }).click();
   const modelsForm = page
     .getByRole("button", { name: "登録モデル: 保存" })
@@ -1812,7 +1812,7 @@ test("モデル設定を3カードごとに独立保存し、非表示設定と�
   await expect(modelsForm.getByRole("alert")).toContainText(
     "登録モデルを保存できませんでした。"
   );
-  await expect(page.getByRole("textbox", { name: "モデル ID 1" })).toHaveValue(
+  await expect(page.getByRole("textbox", { name: "モデル 1 のモデル ID" })).toHaveValue(
     "enterprise-failed-model"
   );
 
@@ -1966,10 +1966,10 @@ test("登録モデルは入力の上限の隣に出力の上限を持ち、入�
   await expect(output).toHaveValue("32768");
   // 入力の上限と取り違えないよう、両方の説明に違いを書く。
   await expect(page.locator("#enterprise-model-max-output-tokens-help")).toContainText(
-    "モデルによっては推論の token を含みます"
+    "1 回に生成する token 数の上限"
   );
   await expect(page.locator("#enterprise-model-max-input-tokens-help")).toContainText(
-    "入力と出力を合わせたコンテキスト長"
+    "入力と出力を合わせた token 数の上限"
   );
   const isWide = (page.viewportSize()?.width ?? 0) >= 1536;
   if (isWide) {
@@ -3213,7 +3213,7 @@ test("モデルのテスト中は編集・削除・別テスト・保存を止�
       checked_at: "2026-09-11T00:00:00Z", troubleshooting: [], details: {}, raw_error: null, error_type: null });
   });
   await page.goto("/settings/model");
-  const model = page.getByRole("textbox", { name: "モデル ID 1" });
+  const model = page.getByRole("textbox", { name: "モデル 1 のモデル ID" });
   const testButton = page.getByRole("button", { name: /enterprise-nl2sql-llm.*テスト|テスト.*enterprise-nl2sql-llm/ });
   await testButton.click();
   await expect.poll(() => tests).toBe(1);
@@ -3328,9 +3328,9 @@ test("レビュー補完: モデル追加・既定のモデル 2 つ・Vision・
   });
   await page.goto("/settings/model");
   await page.getByRole("button", { name: "追加", exact: true }).click();
-  await page.getByRole("textbox", { name: "モデル ID 3", exact: true }).fill("review-model");
-  await page.getByRole("textbox", { name: "表示名 3", exact: true }).fill("レビュー用");
-  await page.getByRole("switch", { name: "画像入力に対応 3", exact: true }).click();
+  await page.getByRole("textbox", { name: "モデル 3 のモデル ID", exact: true }).fill("review-model");
+  await page.getByRole("textbox", { name: "モデル 3 の表示名", exact: true }).fill("レビュー用");
+  await page.getByRole("switch", { name: "モデル 3 の画像入力に対応", exact: true }).click();
   // 既定の画像対応モデル（Vision 対応のモデルだけ）と既定のテキストモデルを別々に選ぶ（#499）。
   const visionDefault = page.getByRole("button", { name: /^既定の画像対応モデル/ });
   const textDefault = page.getByRole("button", { name: /^既定のテキストモデル/ });
@@ -3372,10 +3372,10 @@ test("レビュー補完: モデル追加・既定のモデル 2 つ・Vision・
   await expect(remove).toBeEnabled();
   await remove.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "モデル ID 3", exact: true })).toHaveValue("review-model");
+  await expect(page.getByRole("textbox", { name: "モデル 3 のモデル ID", exact: true })).toHaveValue("review-model");
   await remove.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "モデル ID 3", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "モデル 3 のモデル ID", exact: true })).toHaveCount(0);
   // 既定に選んでいたモデルを削除すると、保存前に両方の欄でエラーを出し、保存は送らない。
   // フォーカスは画面の並びで最初の欄（テキスト。#566）。
   await expect(visionDefault).toHaveAttribute("aria-invalid", "true");
@@ -3591,11 +3591,26 @@ test("信頼する CA 証明書を登録・一覧・削除できる（system_adm
   await expect(page.getByText("CA 証明書を 1 件登録しました。次の接続から使います。")).toBeVisible();
   await expect(card.getByRole("rowheader", { name: "CN=Example Private CA,O=Example" })).toBeVisible();
   await expect(card.getByText("全 2 件")).toBeVisible();
+
+  // 主体・発行者・指紋で絞り込む。指紋は「:」の無い書き方でも当たる（#7433）。
+  const search = card.getByRole("searchbox", { name: "主体・発行者・指紋で絞り込み" });
+  await search.fill("abcdef01");
+  await expect(card.getByText("1 件（全 2 件）")).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Private CA,O=Example" })).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Old CA,O=Example" })).toHaveCount(0);
+  await search.fill("no-such-ca");
+  await expect(card.getByText("条件に合う CA 証明書はありません。")).toBeVisible();
+  await card.getByText("検索語をクリア", { exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(card.getByText("全 2 件")).toBeVisible();
+  expect(await findClippedPlaceholders(page)).toEqual([]);
+
   await expectNoPageHorizontalOverflow(page);
   await card.screenshot({ path: testInfo.outputPath("trusted-ca-desktop.png") });
 
   await page.setViewportSize({ width: 375, height: 900 });
   await expectNoPageHorizontalOverflow(page);
+  expect(await findClippedPlaceholders(page)).toEqual([]);
   await card.screenshot({ path: testInfo.outputPath("trusted-ca-375.png") });
   await page.setViewportSize({ width: 1440, height: 900 });
 

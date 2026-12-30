@@ -81,7 +81,6 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.apiKeyShow": "API key を表示",
   "settings.model.enterprise.clearApiKey": "保存済み API key を削除する",
   "settings.model.enterprise.connection": "接続",
-  "settings.model.enterprise.connectionOfModel": "モデル {number} の接続",
   "settings.model.enterprise.description": "回答生成と画像・OCR の解析に使うモデルの接続を設定します。",
   "settings.model.enterprise.displayName": "表示名",
   "settings.model.enterprise.endpoint": "Endpoint URL",
@@ -93,6 +92,8 @@ export const MODEL_MESSAGES = {
     "空なら Anthropic の公式の API（{url}）を使います。/v1/messages は含めません。",
   "settings.model.enterprise.endpointHelpTertiary":
     "API の base URL を path まで入力します（OpenAI は https://api.openai.com/v1、OpenAI 互換 API は https://api.deepseek.com/v1 など、OCI Enterprise AI は …/openai/v1）。",
+  // 行の欄の読み上げ名。画面のラベルには番号を出さない（#7432）。
+  "settings.model.enterprise.itemOfModel": "モデル {number} の{item}",
   "settings.model.enterprise.modelId": "モデル ID",
   "settings.model.enterprise.modelIdDuplicate":
     "モデル ID「{model}」はすでに登録されています。同じモデルは 1 行にまとめてください。",
@@ -102,34 +103,28 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.modelsSaved": "登録モデルを保存しました。",
   "settings.model.enterprise.project": "Project OCID",
   "settings.model.enterprise.projectHelpTertiary": "OCI Enterprise AI を使うときだけ入力します。",
-  "settings.model.enterprise.parameterHelp": "推論の量・入力と出力の上限・画像 1 枚の入力・チャットで選べるモデル・サポート終了日について",
+  "settings.model.enterprise.parameterHelp": "登録モデルの項目について",
   "settings.model.enterprise.modelDocs": "Oracle 公式: モデルの仕様",
   "settings.model.enterprise.apiDocs": "Oracle 公式: API の仕様",
   "settings.model.enterprise.reasoningEffort": "推論の量",
-  "settings.model.enterprise.reasoningEffortOfModel": "モデル {number} の推論の量",
-  "settings.model.enterprise.reasoningEffortHelp":
-    "推論に対応するモデルへ、回答の生成に使う推論の程度を指定します。none は指定を送らず、モデルの既定を使います。NL2SQL の Select AI・Select AI Agent には送りません。",
+  "settings.model.enterprise.reasoningEffortHelp": "推論の強さです。対応するモデルだけに効き、none はモデルの既定に任せます。",
   "settings.model.enterprise.reasoningEffort.none": "none（送らない）",
   "settings.model.enterprise.maxInputTokens": "入力の上限（tokens）",
-  "settings.model.enterprise.maxInputTokensOfModel": "モデル {number} の入力の上限（tokens）",
-  "settings.model.enterprise.maxInputTokensHelp":
-    "入力と出力を合わせたコンテキスト長の、このシステムでの上限です（出力の上限は別の設定です）。選択したモデルのコンテキスト上限以下にしてください。",
+  "settings.model.enterprise.maxInputTokensHelpTerm": "入力の上限",
+  "settings.model.enterprise.maxInputTokensHelp": "入力と出力を合わせた token 数の上限です。モデルのコンテキスト長以下にします。",
   "settings.model.enterprise.maxInputTokensInvalid":
     "入力の上限は 4096〜2000000 の整数で入力してください。",
   "settings.model.enterprise.maxOutputTokens": "出力の上限（tokens）",
-  "settings.model.enterprise.maxOutputTokensOfModel": "モデル {number} の出力の上限（tokens）",
-  "settings.model.enterprise.maxOutputTokensHelp":
-    "1 回の呼び出しで生成する token 数の上限です（モデルによっては推論の token を含みます）。小さすぎると回答が途中で終わります。",
+  "settings.model.enterprise.maxOutputTokensHelpTerm": "出力の上限",
+  "settings.model.enterprise.maxOutputTokensHelp": "1 回に生成する token 数の上限です。小さすぎると回答が途中で切れます。",
   "settings.model.enterprise.maxOutputTokensInvalid":
     "出力の上限は 1〜2000000 の整数で入力してください。",
   "settings.model.enterprise.maxOutputTokensOverInput":
     "出力の上限は入力の上限（{max}）以下にしてください。",
   "settings.model.enterprise.imageInputTokens": "画像 1 枚の入力（tokens）",
-  "settings.model.enterprise.imageInputTokensOfModel": "モデル {number} の画像 1 枚の入力（tokens）",
-  "settings.model.enterprise.imageInputTokensHelp":
-    "入力の上限の判定で、画像 1 枚を数える token 数です。選択したモデルの公式の文書にある、画像 1 枚の最大の token 数を入れてください。",
-  "settings.model.enterprise.imageInputTokensDefaultHelp":
-    "未入力のときは {value} を使います（OCI Generative AI の公式の文書にある、xAI Grok の画像 1 枚の上限）。",
+  "settings.model.enterprise.imageInputTokensHelpTerm": "画像 1 枚の入力",
+  "settings.model.enterprise.imageInputTokensHelp": "画像 1 枚を数える token 数です。",
+  "settings.model.enterprise.imageInputTokensDefaultHelp": "空欄なら {value} を使います。",
   "settings.model.enterprise.imageInputTokensSourceDocs": "Oracle 公式: 画像 1 枚の token（xAI Grok）",
   "settings.model.enterprise.imageInputTokensInvalid":
     "画像 1 枚の入力は 1〜2000000 の整数で入力してください。",
@@ -144,11 +139,9 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.title": "OCI Enterprise AI",
   "settings.model.enterprise.vision": "画像入力に対応",
   "settings.model.enterprise.chatSelectable": "チャットで選べる",
-  "settings.model.enterprise.chatSelectableHelp":
-    "「チャットで選べる」がオンのモデルが 2 つ以上あると、利用者がチャットで回答するモデルを選べます。",
-  "settings.model.endOfSupport.date": "サポート終了日 {number}",
-  "settings.model.endOfSupport.help":
-    "「サポート終了日」の 90 日前から警告します。過ぎても自動では止めません。",
+  "settings.model.enterprise.chatSelectableHelp": "オンにすると、利用者がチャットで回答するモデルに選べます。",
+  "settings.model.endOfSupport.date": "サポート終了日",
+  "settings.model.endOfSupport.help": "90 日前から警告します。過ぎても自動では止まりません。",
   "settings.model.endOfSupport.remaining": "終了まで {days} 日",
   "settings.model.endOfSupport.today": "今日で終了",
   "settings.model.endOfSupport.expired": "期限切れ",

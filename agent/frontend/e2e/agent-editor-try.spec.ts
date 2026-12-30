@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { dbUser } from "./fixtures/auth";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
@@ -158,4 +159,16 @@ test("変更の権限が無い利用者には「試す」のタブを出さな�
   await expect(page.getByRole("heading", { name: "Agent A", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "試す" })).toHaveCount(0);
   await expect(page.getByLabel("指示")).toBeDisabled();
+});
+
+test("「回答するモデル」の「既定」は、公開中の版でなく下書きのモデルの名前を出す（#7432）", async ({ page, mockApi }) => {
+  await mockChatModels(page, 1);
+  seedAgent(mockApi, {
+    model_id: "model-a",
+    versions: [{ version: 1, name: "Agent A", instructions: "v1 の指示", skill_ids: [], model_id: "model-b", note: "", published_at: MOCK_NOW }],
+    published_version: 1,
+  });
+  mockApi.state.modelDisplayNames = { "": "モデル C", "model-a": "モデル A", "model-b": "モデル B" };
+  await openTryTab(page);
+  await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toHaveText("既定（モデル A）");
 });

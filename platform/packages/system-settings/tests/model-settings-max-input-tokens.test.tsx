@@ -279,7 +279,7 @@ describe("ModelSettingsPage の登録モデルの画像 1 枚の入力（#5316�
       "enterprise-model-image-input-tokens-help",
     );
     expect(host.querySelector("#enterprise-model-image-input-tokens-help")?.textContent).toContain(
-      "未入力のときは 1792 を使います",
+      "空欄なら 1792 を使います",
     );
     const source = host.querySelector<HTMLAnchorElement>(
       'a[href="https://docs.example/image-input-tokens"]',
