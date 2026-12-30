@@ -2,7 +2,6 @@ import {
   BookA,
   BotMessageSquare,
   Boxes,
-  BrainCircuit,
   BriefcaseBusiness,
   Eye,
   FileCode2,
@@ -140,7 +139,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: APP_ROUTES.feedbackManagement, labelKey: "nav.feedbackManagement", icon: ThumbsUp, permission: MENU_PERMISSIONS.feedbackManagement },
       { href: APP_ROUTES.profiles, labelKey: "nav.profiles", icon: BriefcaseBusiness, permission: MENU_PERMISSIONS.profiles },
       { href: APP_ROUTES.ontologyBuild, labelKey: "nav.ontologyBuild", icon: Network, permission: MENU_PERMISSIONS.ontologyBuild },
-      { href: APP_ROUTES.questionClassifierModels, labelKey: "nav.questionClassifierModels", icon: BrainCircuit, permission: MENU_PERMISSIONS.questionClassifierModels },
     ],
   },
   {

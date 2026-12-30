@@ -1,6 +1,6 @@
 ---
 title: "no.1-sql-assist 旧版機能吸収メモ"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: nl2sql
 created: 2026-06-22
@@ -13,11 +13,6 @@ updated: 2026-12-30
 
 主要な旧版吸収 API は `/api/nl2sql` 配下に集約する。
 
-- `POST /classifier/training-data/import`: CSV/XLSX の `CATEGORY,TEXT` または `CATEGORY,QUESTION` を取り込む。
-- `POST /classifier/train`: 取り込み済みデータを OCI GenAI embedding 1536 次元に変換し、LogisticRegression を学習する。
-- `POST /classifier/predict`: 学習済み分類器で profile category を予測する。
-- `GET /classifier`: training data と classifier artifact の状態を確認する。
-- `POST /classifier/model/import`: JSON の artifact（`.json`）で唯一の classifier model を置き換える。pickle / joblib の artifact は安全上の理由で受け付けない（422）。旧 `/classifier/models/import` は互換 alias として `activate=true` の場合だけ受理する。
 - `POST /rewrite`: glossary(用語・同義語)の置換だけを決定論で行う。**LLM による自由な書き換えはしない**(件数・抽出条件など質問の意味を変える追加を裏で行わないため)。`use_glossary=false` は無変換、`extra_prompt` は未使用(client 互換のため field のみ存置)。
 - `GET /select-ai/db-profiles`: Oracle DBMS_CLOUD_AI profile 一覧を表示する。
 - `POST /select-ai/db-profiles/{profile_name}/drop`: profile 名と確認語を指定して drop を実行する。
@@ -27,20 +22,12 @@ updated: 2026-12-30
 
 LLM/VLM は OCI Enterprise AI のみ、embedding は OCI GenAI のみ、永続 state と SQL/DB 操作は Oracle に集約する。外部 LLM provider や外部 vector DB は使わない。
 
-Classifier model は `classifier_artifact` 1 件のみを保存する。学習または artifact import が成功すると
-現在の model を置き換え、model registry・version 切替・個別削除 API は提供しない。旧 snapshot に
-`classifier_model_registry` が残っていても active な `classifier_artifact` だけを引き継ぎ、履歴 version は
-次回保存時に破棄する（`backend/tests/test_database_persistence.py` の
-`test_legacy_classifier_registry_migration_keeps_only_the_active_model`・
-`test_legacy_classifier_registry_does_not_reactivate_an_archived_model` が確かめる）。
-
 ## 今の画面との対応
 
 旧版から取り込んだ機能は、今のサイドナビ（`frontend/src/components/layout/nav-config.ts`）の次の画面で使う。画面を持たない API は、API と手動の結合確認の CLI（下の「Live Smoke」）からだけ使う。
 
 | 旧版の機能 | 今の画面 | 画面が呼ぶ API |
 |---|---|---|
-| 質問の分類器（学習データの取込・編集・学習・予測・状態） | 改善・運用 › 質問分類モデル管理（`/question-classifier-models`） | `/classifier`・`/classifier/training-data*`・`/classifier/training-candidates`・`/classifier/train`・`/classifier/predict` |
 | フィードバックの一覧・レビュー・削除・設定、Select AI のフィードバックとベクトルの索引 | 改善・運用 › フィードバック管理（`/feedback-management`） | `/feedback`・`/feedback/{history_id}`・`/feedback/admin-review`・`/select-ai/feedback`・`/select-ai/feedback/delete`・`/select-ai/feedback/vector-index`・`GET /select-ai/db-profiles` |
 | 用語・同義語を使うかの切替 | AI 活用 › SQL 生成（`/query`）の実行オプション「用語・同義語を使う」 | `/rewrite`（`use_glossary`） |
 | SQL の逆生成（SQL から論理構造と質問を作り、質問から SQL を作り直す） | AI 活用 › SQL から質問を生成（`/sql-to-question`） | `/reverse/deep`・`/reverse/sql`・`/reverse/question-sql`（[sql-structure-roundtrip.md](./sql-structure-roundtrip.md)） |
@@ -51,7 +38,7 @@ Classifier model は `classifier_artifact` 1 件のみを保存する。学習�
 
 「画面が呼ぶ API」は、`nl2sql/frontend/src` の呼び出し（`git grep '/api/nl2sql/'`）で確かめたもの（route があるだけの API は入れない。2026-12-07、#6157）。
 
-画面から呼ばない API（API と CLI だけ。frontend の呼び出しは 0 件）: `/classifier/model/import`・`/classifier/models/import`、`/select-ai/db-profiles/{profile_name}/drop`、`/comments/suggest`・`/comments/apply`、`/annotations/generate`・`/annotations/apply`、`/synthetic-data/generate`、決定論の解析・逆生成の `/analyze`・`/reverse`。
+画面から呼ばない API（API と CLI だけ。frontend の呼び出しは 0 件）: `/select-ai/db-profiles/{profile_name}/drop`、`/comments/suggest`・`/comments/apply`、`/annotations/generate`・`/annotations/apply`、`/synthetic-data/generate`、決定論の解析・逆生成の `/analyze`・`/reverse`。
 
 DB を変更する画面の操作は、通常の SQL の生成と実行の導線から分け、実行確認語（`ADMIN_EXECUTE`。対象の名前の確認を求める操作は対象の名前）の入力を求める（共有の `ExecutionConfirmationField`）。
 
@@ -103,7 +90,6 @@ uv run python scripts/nl2sql_manual_integration.py \
   --require-oracle \
   --require-oracle-persistence \
   --require-feedback-embedding \
-  --require-classifier-oracle-state \
   --allowed-table YOUR_TABLE \
   --question "YOUR_QUESTION" \
   --json-report reports/nl2sql-legacy-absorption.json

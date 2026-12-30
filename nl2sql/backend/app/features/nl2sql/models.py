@@ -2173,14 +2173,7 @@ class FeedbackClearData(BaseModel):
     cleared: bool = True
 
 
-class FeedbackRecord(HistoryItem):
-    """管理画面向けのアプリ内 feedback と classifier 連携状態。"""
-
-    training_status: str = ""
-    training_example_id: str = ""
-
-
-class FeedbackListData(Page[FeedbackRecord]):
+class FeedbackListData(Page[HistoryItem]):
     """アプリ内 feedback 一覧の 1 ページ（offset 型。#1891）。
 
     `unfiltered_total` は絞り込み（評価・業務プロファイル・キーワード）を掛けない件数。
@@ -2234,7 +2227,6 @@ class ProfileRecommendationRequest(BaseModel):
     """質問から業務 profile / schema 範囲を推薦する request."""
 
     question: str = Field(min_length=1)
-    current_profile_id: str | None = None
 
 
 class ProfileRecommendationCandidate(BaseModel):
@@ -2244,219 +2236,16 @@ class ProfileRecommendationCandidate(BaseModel):
     profile_name: str
     score: float
     matched_terms: list[str] = Field(default_factory=list)
-    allowed_tables: list[str] = Field(default_factory=list)
-    category: str = ""
 
 
 class ProfileRecommendationData(BaseModel):
     """Profile recommendation response."""
 
     recommended_profile_id: str
-    recommended_profile_name: str
-    recommended_profile_category: str = ""
     confidence: float
     confidence_threshold: float = 0.3
-    reason: str
     rewritten_question: str
-    recommended_allowed_objects: AllowedObjects
     candidates: list[ProfileRecommendationCandidate] = Field(default_factory=list)
-    recommendation_source: str = "deterministic"
-    classifier_version: str = ""
-    category_scores: dict[str, float] = Field(default_factory=dict)
-    warnings: list[str] = Field(default_factory=list)
-
-
-class ClassifierTrainingExample(BaseModel):
-    """Imported classifier training example."""
-
-    id: str
-    category: str
-    text: str
-    profile_id: str = ""
-    profile_name: str = ""
-    profile_category: str = ""
-    source: str = ""
-    source_type: Literal["file", "feedback"] = "file"
-    source_history_id: str = ""
-    created_at: str = ""
-    updated_at: str = ""
-
-
-class ClassifierTrainingExampleUpdateRequest(BaseModel):
-    """Training example の質問/Profile 対応を修正する request。"""
-
-    text: str = Field(min_length=1)
-    profile_id: str = Field(min_length=1)
-
-
-class ClassifierTrainingCandidate(BaseModel):
-    """SQL feedback から導出した classifier training 候補。"""
-
-    history_id: str
-    question: str
-    profile_id: str = ""
-    profile_name: str = ""
-    profile_category: str = ""
-    feedback_rating: FeedbackRating | None = None
-    feedback_comment: str = ""
-    created_at: str = ""
-    status: Literal[
-        "pending",
-        "added",
-        "already_covered",
-        "conflict",
-        "profile_missing",
-        "source_changed",
-    ]
-    eligible: bool = False
-    training_example_id: str = ""
-    conflict_profile_ids: list[str] = Field(default_factory=list)
-
-
-class ClassifierTrainingCandidatesData(Page[ClassifierTrainingCandidate]):
-    """feedback training 候補一覧の 1 ページ（offset 型。件数の内訳を足す。#1891）。
-
-    `unfiltered_total` は絞り込み（状態・業務プロファイル・キーワード・履歴）を掛けない件数。
-    """
-
-    unfiltered_total: int = 0
-    pending_count: int = 0
-    added_count: int = 0
-    attention_count: int = 0
-
-
-class ClassifierFeedbackSelection(BaseModel):
-    """Feedback 候補の確認対象。profile_id は確認時の修正値を許可する。"""
-
-    history_id: str = Field(min_length=1)
-    profile_id: str = ""
-
-
-class ClassifierFeedbackImportRequest(BaseModel):
-    """確認済み feedback を training data に追加する request。"""
-
-    items: list[ClassifierFeedbackSelection] = Field(min_length=1, max_length=100)
-
-
-class ClassifierFeedbackImportResult(BaseModel):
-    """Feedback ごとの追加結果。"""
-
-    history_id: str
-    status: str
-    training_example_id: str = ""
-    profile_id: str = ""
-    message: str = ""
-
-
-class ClassifierFeedbackImportData(BaseModel):
-    """Feedback training data 追加 response。"""
-
-    imported_count: int = 0
-    skipped_count: int = 0
-    total_examples: int = 0
-    stale: bool = False
-    results: list[ClassifierFeedbackImportResult] = Field(default_factory=list)
-
-
-class ClassifierImportData(BaseModel):
-    """Classifier training data import response."""
-
-    imported_count: int
-    skipped_count: int = 0
-    total_examples: int
-    categories: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    examples: list[ClassifierTrainingExample] = Field(default_factory=list)
-
-
-class ClassifierTrainingDataData(BaseModel):
-    """Classifier training data listing response."""
-
-    total_examples: int = 0
-    categories: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    examples: list[ClassifierTrainingExample] = Field(default_factory=list)
-
-
-class ClassifierStatusData(BaseModel):
-    """Classifier training/runtime status."""
-
-    ready: bool = False
-    trained: bool = False
-    stale: bool = False
-    classifier_version: str = ""
-    updated_at: str = ""
-    example_count: int = 0
-    category_count: int = 0
-    categories: list[str] = Field(default_factory=list)
-    embedding_model: str = ""
-    vector_dimension: int = 1536
-    persistence_mode: str = "memory"
-    recommendation_source: str = "deterministic"
-    metrics: dict[str, float | int | str] = Field(default_factory=dict)
-    trained_example_count: int = 0
-    pending_change_count: int = 0
-    warnings: list[str] = Field(default_factory=list)
-
-
-class ClassifierModelInfo(BaseModel):
-    """Persisted current classifier model metadata."""
-
-    version: str
-    active: bool = False
-    updated_at: str = ""
-    category_count: int = 0
-    categories: list[str] = Field(default_factory=list)
-    embedding_model: str = ""
-    vector_dimension: int = 1536
-    metrics: dict[str, float | int | str] = Field(default_factory=dict)
-    source: str = "oracle_state"
-
-
-class ClassifierModelImportData(BaseModel):
-    """Single classifier model artifact import response.
-
-    ``active_version`` is retained for compatibility with the former registry API.
-    """
-
-    imported: bool = False
-    active_version: str = ""
-    model: ClassifierModelInfo | None = None
-    warnings: list[str] = Field(default_factory=list)
-
-
-class ClassifierTrainRequest(BaseModel):
-    """Train LogisticRegression classifier from imported examples."""
-
-    min_examples_per_category: int = Field(default=1, ge=1, le=100)
-
-
-class ClassifierPredictRequest(BaseModel):
-    """Classifier prediction request."""
-
-    question: str = Field(min_length=1)
-    top_k: int = Field(default=3, ge=1, le=10)
-
-
-class ClassifierPredictionCandidate(BaseModel):
-    """Classifier prediction candidate mapped to a profile when possible."""
-
-    category: str
-    score: float
-    profile_id: str = ""
-    profile_name: str = ""
-    profile_category: str = ""
-
-
-class ClassifierPredictionData(BaseModel):
-    """Classifier prediction response."""
-
-    recommendation_source: str
-    classifier_version: str = ""
-    predicted_category: str = ""
-    confidence: float = 0.0
-    candidates: list[ClassifierPredictionCandidate] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
 
 
 class RewriteRequest(BaseModel):

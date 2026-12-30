@@ -375,7 +375,6 @@ class _PooledMemoryRepository(MemoryIncrementalNl2SqlRepository):
         "patch_document_if_current",
         "put_document",
         "patch_document",
-        "replace_documents",
         "get_document",
         "get_documents",
         "delete_document",

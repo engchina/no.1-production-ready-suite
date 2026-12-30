@@ -184,7 +184,6 @@ const SCREENS: Screen[] = [
   { path: "/feedback-management" },
   { path: "/profiles" },
   { path: "/ontology-build" },
-  { path: "/question-classifier-models" },
   { path: "/settings/security/permissions" },
   // 安全チェックは 3 製品で共通の画面で、セキュリティ設定の権限管理の下（#5061・#5085）。
   { path: "/settings/guardrail" },

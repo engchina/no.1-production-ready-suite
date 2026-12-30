@@ -27,8 +27,6 @@ from app.features.nl2sql.models import (
     AnnotationApplyRequest,
     AssetCleanupData,
     AssetRefreshData,
-    ClassifierPredictRequest,
-    ClassifierTrainRequest,
     CommentApplyItem,
     CommentApplyRequest,
     CommentSuggestionRequest,
@@ -537,24 +535,16 @@ def _seed_demo_learning() -> StepResult:
 def _legacy_absorption_checks(
     *,
     profile_id: str | None,
-    question: str,
     allowed_tables: list[str],
     db_profile_drop_name: str,
     execute_db_profile_drop: bool,
     execute_comments: bool,
     execute_annotations: bool,
     execute_synthetic_data: bool,
-    require_classifier_oracle_state: bool,
 ) -> list[StepResult]:
     """Run post-absorption checks for legacy no.1-sql-assist operations."""
 
-    results = [
-        _legacy_classifier_smoke(
-            question=question,
-            require_oracle_state=require_classifier_oracle_state,
-        ),
-    ]
-    results.extend(_legacy_db_profile_smoke(execute_drop=False, drop_name=db_profile_drop_name))
+    results = _legacy_db_profile_smoke(execute_drop=False, drop_name=db_profile_drop_name)
     results.append(_legacy_comments_smoke(execute=execute_comments, allowed_tables=allowed_tables))
     results.append(
         _legacy_annotations_smoke(execute=execute_annotations, allowed_tables=allowed_tables)
@@ -567,52 +557,6 @@ def _legacy_absorption_checks(
         )
     )
     return results
-
-
-def _legacy_classifier_smoke(*, question: str, require_oracle_state: bool) -> StepResult:
-    try:
-        store_mode = str(getattr(nl2sql_service._store, "mode", "memory"))
-        if require_oracle_state and store_mode != "oracle":
-            return StepResult(
-                name="legacy_classifier",
-                ok=False,
-                message=f"Classifier Oracle state is not ready: persistence_mode={store_mode}",
-            )
-        payload = "\n".join(
-            [
-                "CATEGORY,TEXT",
-                "社員管理,社員と部署の一覧を確認したい",
-                "社員管理,部署別の社員数を確認したい",
-                "プロジェクト管理,部署別のプロジェクトを確認したい",
-                "プロジェクト管理,プロジェクトの予算を確認したい",
-            ]
-        ).encode("utf-8")
-        imported = nl2sql_service.import_classifier_training_data(
-            filename="training_data.csv",
-            content=payload,
-            replace=True,
-        )
-        trained = nl2sql_service.train_classifier(ClassifierTrainRequest())
-        predicted = nl2sql_service.predict_classifier(
-            ClassifierPredictRequest(question=question, top_k=2)
-        )
-    except Exception as exc:
-        return StepResult(name="legacy_classifier", ok=False, message=str(exc))
-    ok = (
-        imported.imported_count >= 4
-        and trained.ready
-        and predicted.recommendation_source == "classifier"
-    )
-    return StepResult(
-        name="legacy_classifier",
-        ok=ok,
-        message=(
-            f"store={store_mode}; imported={imported.imported_count}; "
-            f"ready={trained.ready}; examples={trained.example_count}; "
-            f"categories={trained.category_count}; source={predicted.recommendation_source}; "
-            f"version={trained.classifier_version or '-'}"
-        ),
-    )
 
 
 def _legacy_db_profile_smoke(*, execute_drop: bool, drop_name: str) -> list[StepResult]:
@@ -1027,7 +971,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--check-legacy-absorption",
         action="store_true",
         help=(
-            "Run no.1-sql-assist legacy absorption smoke checks: classifier, "
+            "Run no.1-sql-assist legacy absorption smoke checks: "
             "Select AI profile list/drop, comments, annotations, "
             "and synthetic DB data. Destructive DB "
             "steps are skipped unless their --execute-* flag is passed."
@@ -1116,20 +1060,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--require-feedback-embedding",
         action="store_true",
-        help="Fail if the OCI GenAI embedding for the question classifier is not configured.",
+        help="Fail if the OCI GenAI embedding is not configured.",
     )
     parser.add_argument(
         "--require-oracle-persistence",
         action="store_true",
         help="Fail if NL2SQL state persistence is not backed by Oracle.",
-    )
-    parser.add_argument(
-        "--require-classifier-oracle-state",
-        action="store_true",
-        help=(
-            "In --check-legacy-absorption, fail classifier smoke unless the "
-            "classifier artifact state store is Oracle-backed."
-        ),
     )
     parser.add_argument(
         "--require-refreshed-assets",
@@ -1289,14 +1225,12 @@ def main(argv: list[str] | None = None) -> int:
         results.extend(
             _legacy_absorption_checks(
                 profile_id=profile_id,
-                question=args.question,
                 allowed_tables=allowed.table_names,
                 db_profile_drop_name=args.db_profile_drop_name,
                 execute_db_profile_drop=args.execute_db_profile_drop,
                 execute_comments=args.execute_comments,
                 execute_annotations=args.execute_annotations,
                 execute_synthetic_data=args.execute_synthetic_data,
-                require_classifier_oracle_state=args.require_classifier_oracle_state,
             )
         )
 

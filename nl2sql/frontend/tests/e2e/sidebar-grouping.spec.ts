@@ -184,7 +184,7 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   }
   expect(adminSqlBox.y).toBeLessThan(tableManagementBox.y);
 
-  for (const label of ["フィードバック管理", "質問分類モデル管理", "SQL 生成評価"]) {
+  for (const label of ["フィードバック管理", "SQL 生成評価"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(sidebar.getByRole("link", { name: "安全境界" })).toHaveCount(0);
@@ -360,7 +360,6 @@ test("セクション折りたたみで所属項目だけを隠し、他セク�
   await expect(sidebar.getByText("テーブルの管理", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("SQL 生成", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("フィードバック管理", { exact: true })).toBeHidden();
-  await expect(sidebar.getByText("質問分類モデル管理", { exact: true })).toBeHidden();
   await expect(sidebar.getByText("OCI 認証", { exact: true })).toBeHidden();
 
   await sidebar.getByRole("button", { name: "セキュリティ設定 を展開" }).click();

@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL Route Access Checks"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: nl2sql
 created: 2026-09-03
@@ -23,12 +23,6 @@ NL2SQL の運用系 API は、ルート認可だけでなく profile 単位の�
 | Feedback | `DELETE /api/nl2sql/feedback/{history_id}` | 自分の history、または feedback 管理者だけが解除できる actor 境界を確認する。 |
 | Feedback admin | `POST /api/nl2sql/feedback/admin-review` | 管理レビュー保存前に対象 history の `profile_id` を確認する。 |
 | Feedback entries | `GET/POST /api/nl2sql/feedback-entries*` | 一覧は許可 profile に絞り、削除対象に許可外 history が含まれたら 403。 |
-| Classifier | `GET /api/nl2sql/classifier/training-data` | 許可 profile の training example だけを返す。 |
-| Classifier | `PATCH/DELETE /api/nl2sql/classifier/training-data/{example_id}` | PATCH は現在の example と更新先 profile の両方を確認する。DELETE は現在の example を確認する。 |
-| Classifier | `POST /api/nl2sql/classifier/training-data/import` | import 行は許可 profile だけを取り込み、`replace=true` は許可 profile の既存 example だけを置換する。 |
-| Classifier | `GET /api/nl2sql/classifier/training-data/export.xlsx` | 許可 profile の training example だけを出力する。 |
-| Classifier | `POST /api/nl2sql/classifier/train` | 許可 profile の training example だけで学習する。 |
-| Classifier | `GET /api/nl2sql/classifier/training-candidates` | 許可 profile の feedback history だけから候補を導出する。 |
 | Select AI assets | `POST /api/nl2sql/select-ai/profiles/refresh` | `profile_id` 省略時も default profile として確認する。 |
 | Select AI assets | `POST /api/nl2sql/select-ai/assets/cleanup` | `profile_id` 省略時も default profile として確認する。 |
 | Quality evaluation | `GET /api/nl2sql/quality-evaluations` | 許可 profile の job だけを返し、許可後にのみ in-process worker を wake する。 |

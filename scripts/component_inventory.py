@@ -268,8 +268,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "nl2sql/backend/tests/test_nl2sql_legacy_absorption.py": frozenset(
         {
-            "test_classifier_model_api_exposes_only_single_model_import",
-            "test_classifier_training_data_replace_api_returns_422_without_deleting",
             "test_db_profile_drop_endpoint_rejects_legacy_execute_and_runs_with_confirmation",
         }
     ),

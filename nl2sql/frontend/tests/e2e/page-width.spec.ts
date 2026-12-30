@@ -20,7 +20,6 @@ const NON_PAGE_ROUTES = new Set<string>([
   APP_ROUTES.forbidden,
   APP_ROUTES.home,
   APP_ROUTES.learning,
-  APP_ROUTES.questionLearning,
   APP_ROUTES.legacyNl2sqlModelLearning,
 ]);
 const PAGE_ROUTES = Object.values(APP_ROUTES).filter((route) => !NON_PAGE_ROUTES.has(route));
