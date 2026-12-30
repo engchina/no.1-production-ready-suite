@@ -154,7 +154,8 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 レビューのチェックリスト:
 
 - [ ] 主な一覧の表（本文の最後の全幅の表。後ろはページ送りだけ）に `growToViewport` があり、広い画面で下端まで伸びる（3 製品の e2e が、すべてのテストの終わりの画面で `findShortMainLists` を見る。`platform/packages/ui/e2e/main-list-height-fixture.ts`。#7055）
-- [ ] `SideSheet` の最後の表に `growToViewport` があり、広い画面でシートの下端（footer があればその直上）まで伸びる（同じ検査。#7430・#7462）
+- [ ] 固定の footer を持つ `SideSheet` の最後の表に `growToViewport` があり、広い画面で footer の直上まで伸びる（同じ検査。#7430）
+- [ ] footer の無い `SideSheet` の最後の表も、`growToViewport` があり、広い画面でシートの下端まで伸びる（同じ検査。#7462）
 
 次の一覧は、理由があって基準から外す。新しく例外を足すときは、ここに理由を書く。
 
