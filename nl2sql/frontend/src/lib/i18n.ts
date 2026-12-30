@@ -2472,6 +2472,9 @@ const nl2sqlJa = {
   "settings.database.systemTables.previousFailureLockDetail": "オブジェクトのロックが時間内に解放されませんでした。実行中の DB 構造の再取得・オントロジー・SQL 生成評価の job を終えてから、状態を再取得して再試行してください。",
   "settings.database.systemTables.recreate.sectionDescription":
     "NL2SQL の中核データを削除して migration を最初から適用します。削除したデータは復元できません。",
+  "settings.database.systemTables.confirm.title": "NL2SQL の DB データを削除しますか？",
+  "settings.database.systemTables.confirm.description":
+    "業務プロファイル・オントロジー・実行履歴・評価の結果などは復元できません。業務データの表は削除しません。",
   "dbGate.setupRequired.message": "DB 接続は正常です。システムテーブルが未作成か、更新が未適用です。運用設定の「システムテーブル」で作成・更新し、再試行してください。",
 
   "dataTools.confirmation": "確認語",

@@ -9,6 +9,7 @@ guards:
   - nl2sql/backend/tests/test_system_schema_manager.py
   - nl2sql/backend/tests/test_deepsec.py
   - agent/backend/tests/test_system_schema.py
+  - nl2sql/frontend/tests/e2e/system-tables.spec.ts
 ---
 
 # D-7448 固定の実行確認語は `ADMIN_EXECUTE` だけにする
@@ -20,6 +21,7 @@ guards:
 - 入力して実行を確かめる語は、3 製品で次の 2 つだけにする。
   - **固定の語**: `ADMIN_EXECUTE`。システムテーブルの全再作成、NL2SQL の DeepSec 構成の解除、ユーザーの取り込みでの大量の無効化もこれにする。
   - **対象の名前**: 1 つの対象の名前を入れさせる操作（表・ビューの削除、1 つの対象の DROP / TRUNCATE、CSV の取込、1 つの表への合成データの適用）。`ADMIN_EXECUTE` では代替できない。
+- システムテーブルの全再作成は、3 製品とも確認語の後に確認ダイアログで消す内容を示し、承認させる（画面）。
 - 前の語（`RECREATE_<製品>_SYSTEM_TABLES`・`ADMIN_RESET`・`無効化`）は受け付けない。画面・backend・CLI は同じ語を使う。
 
 ## 理由
@@ -38,4 +40,4 @@ guards:
 
 ## 守るテスト
 
-`guards` の 5 つのファイルの D-7448 のテスト（`ADMIN_EXECUTE` で実行でき、前の語では実行できない）。対象の名前は、NL2SQL の表・ビューの管理の既存のテストが確かめる。
+`guards` の D-7448 のテスト（backend は `ADMIN_EXECUTE` で実行でき、前の語では実行できない。NL2SQL の e2e は確認ダイアログをやめると実行しない）。RAG・Agent の確認ダイアログは、それぞれの `system-tables.spec.ts` が確かめる。対象の名前は、NL2SQL の表・ビューの管理の既存のテストが確かめる。

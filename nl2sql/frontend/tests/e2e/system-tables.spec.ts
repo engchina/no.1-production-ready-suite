@@ -595,6 +595,16 @@ test("全再作成は実行確認語の完全一致まで実行できない", { 
   await expect(confirmationField.getByText("確認済み")).toBeVisible();
   await expect(trigger).toBeEnabled();
   await trigger.click();
+
+  // 確認語の後に、消す内容を確認ダイアログでも承認させる（D-7448）。やめると実行しない。
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("NL2SQL の DB データを削除しますか？");
+  await expectNoPageHorizontalOverflow(page);
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(recreateRequests).toBe(0);
+  await trigger.click();
+  await dialog.getByRole("button", { name: "すべて再作成" }).click();
   await expect(page.getByText("システムテーブルをすべて再作成しました。")).toBeVisible();
   expect(recreateRequests).toBe(1);
   expect(requestBody).toEqual({
@@ -709,6 +719,7 @@ test("再作成確認は再取得・失敗時に解除し、取得失敗中は�
   const recreate = card.getByRole("button", { name: "すべて再作成" });
   await field.fill("ADMIN_EXECUTE");
   await recreate.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "すべて再作成" }).click();
   await expect.poll(() => operations).toBe(1);
   await expect(field).toHaveValue("");
   await expect(recreate).toBeDisabled();

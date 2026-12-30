@@ -48,6 +48,16 @@ export function SystemTablesCard() {
       messages={systemTablesMessages()}
       invalidateQueryKeys={INVALIDATE_ON_SUCCESS}
       describeOperationError={(cause) => (cause instanceof ApiError ? cause.message : null)}
+      // 確認語は 3 製品のほかの操作と同じ語なので、消す内容を確認ダイアログでも承認させる（D-7448）。
+      confirmRecreate={() =>
+        confirm({
+          title: t("settings.database.systemTables.confirm.title"),
+          description: t("settings.database.systemTables.confirm.description"),
+          confirmLabel: SYSTEM_TABLES_MESSAGES["settings.database.systemTables.action.recreate"],
+          tone: "danger",
+          dismissOnOverlay: false,
+        })
+      }
       renderObjectName={(object) => <DbObjectName object={object} size="xs" />}
       // データを消す未適用の migration（D-619）は、消える内容を示して承認させてから作成・更新する。
       confirmDestructiveMigrations={(request) => confirm({ ...request, tone: "danger", dismissOnOverlay: false })}
