@@ -1443,9 +1443,9 @@ for (const scenario of metadataScenarios) {
   });
 }
 
-test("合成データ生成は対象テーブル一覧を5行の固定高さに収める", { tag: "@responsive" }, async ({ page }) => {
+test("合成データ生成は対象テーブル一覧を 5 / 10 行の固定高さに収める", { tag: "@responsive" }, async ({ page }) => {
   const syntheticTables = Array.from(
-    { length: 8 },
+    { length: 14 },
     (_, index) => `APP.SYNTHETIC_TABLE_${String(index + 1).padStart(2, "0")}`
   );
   await mockDataManagementApi(page);
