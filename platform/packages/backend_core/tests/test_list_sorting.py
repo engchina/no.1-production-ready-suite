@@ -6,7 +6,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from pr_backend_core.api import ListSort, sort_order_by_sql, sort_params, sort_rows
+from pr_backend_core.api import ListSort, sort_order_by_sql, sort_params, sort_rows, text_sort_sql
 
 
 def test_sort_params_accept_only_listed_columns_and_omit_the_default() -> None:
@@ -57,3 +57,8 @@ def test_sort_rows_keeps_the_original_order_of_equal_rows_and_empty_last(
     ordered = sort_rows(rows, ListSort("value", descending), {"value": lambda row: row[1]})
     assert "".join(row[0] for row in ordered) == expected
     assert sort_rows(rows, None, {}) == rows
+
+
+def test_text_sort_sql_compares_only_the_start_of_the_text() -> None:
+    assert text_sort_sql("TITLE") == "NLSSORT(SUBSTR(TITLE, 1, 200), 'NLS_SORT=JAPANESE_M')"
+    assert "DBMS_LOB.SUBSTR(QUESTION, 200, 1)" in text_sort_sql("QUESTION", clob=True)

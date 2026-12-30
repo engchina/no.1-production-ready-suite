@@ -51,9 +51,18 @@ def sort_params(
     return dependency
 
 
-def text_sort_sql(expression: str) -> str:
-    """長い文を日本語の辞書順で比べる式（先頭だけを比べる）。名前は `natural_name_order_sql`。"""
-    return f"NLSSORT(SUBSTR({expression}, 1, {TEXT_SORT_PREFIX_CHARS}), 'NLS_SORT=JAPANESE_M')"
+def text_sort_sql(expression: str, *, clob: bool = False) -> str:
+    """長い文を日本語の辞書順で比べる式（先頭だけを比べる）。名前は `natural_name_order_sql`。
+
+    CLOB の列は `clob=True`。先頭だけを文字列にする（VARCHAR2 の 4000 バイトを超えて切り出すと
+    ORA-06502 になる）。
+    """
+    head = (
+        f"DBMS_LOB.SUBSTR({expression}, {TEXT_SORT_PREFIX_CHARS}, 1)"
+        if clob
+        else f"SUBSTR({expression}, 1, {TEXT_SORT_PREFIX_CHARS})"
+    )
+    return f"NLSSORT({head}, 'NLS_SORT=JAPANESE_M')"
 
 
 def sort_order_by_sql(

@@ -385,6 +385,7 @@ QA に事前共有してください。
 | 357 | **Credential の画面から、正常なときの緑の行が消える**（#7447。`OracleCredentialCard`。RAG の「Graph Credential」・NL2SQL の「Select AI Credential」） | OCI の設定がそろっているときに「サーバーの OCI 認証材料を利用できます。」（RAG は再作成の案内つき）を緑で出す → 何も出さない。接続は確かめていないのに確かめたように見えたため。足りないときの警告と「最新情報を取得」は変わらない |
 | 358 | **固定の実行確認語が `ADMIN_EXECUTE` だけになる**（#7448・D-7448。3 製品の「システムテーブル」・「ユーザーの取り込み」、NL2SQL の DeepSec の「構成解除」） | 操作ごとに `RECREATE_<製品>_SYSTEM_TABLES`・`ADMIN_RESET`・「無効化」 → どれも `ADMIN_EXECUTE`。対象の名前を入れる操作（表・ビューの削除、CSV の取込など）、欄の形は変わらない。NL2SQL の「すべて再作成」にも、RAG・Agent と同じ確認ダイアログが出る |
 | 359 | **通知の表示中のページの末尾の空白が、タブのある画面と行の多い表の画面で消える**（#7459。`<Toaster/>` の `useToastBottomReserve`） | 243 の後も、タブの枠（`TabPanel`）を操作に数えて約 260px、表の中のスクロールで隠れた行の操作を画面の外の位置で測って行の高さの合計が空いた → 押す・入力する要素だけを数え、隠れた行の操作は表の枠の下端で測る。覆う操作が無ければ 1.5rem のまま | 243 の「覆う操作があるときだけ空ける」を、タブと長い表のある画面でも保つ。末尾の右側の操作（ページ送り・行メニュー）は今までどおり通知の上に出る（§4「Toaster」） |
+| 360 | **管理と履歴の一覧を列見出しで並べ替えられるようになる**（#7461。3 製品の一覧と、共通の実行履歴・監査ログ・質問テンプレート・API キー） | 見出しは文字だけで、RAG のフィードバックは右上の選択欄「並び順」で新しい順・古い順を切り替えた → 名前・質問、状態・評価、数値、日時の見出しに並べ替えの矢印が付き、押すと全件を並べ替えて 1 ページ目へ戻る。選択欄「並び順」は無くなる。最初の並びは変わらない。狭い画面では表の上の「並べ替え」で選ぶ |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -441,6 +442,7 @@ QA に事前共有してください。
 | `AnswerBody` / `DEFAULT_ANSWER_BODY_LABELS` / `hasMarkdownTable` / `SplitMarkdownTablesOptions`（#4734） | **新規 export。** Agent の `AnswerBody` を `packages/ui` に移した（Agent の見た目は変えない）。`splitMarkdownTables` に `headerlessRows` の指定を足した（既定の動きは変えない）。`AnswerSectionEntry` に `block?` を足した |
 | `AppShell`（#367） | `navDrawerLabels` プロップ新設（md 未満のドロワーの文言）。md 未満では `sidebar` をドロワーの中に描く。新規 export `useSidebarCollapsed`（サイドバーの `footer` の部品がドロワーの中で展開して描くためのフック）・`DEFAULT_NAV_DRAWER_LABELS`・`NAV_DRAWER_QUERY` |
 | `DEFAULT_PAGE_SIZE`・`DEFAULT_PAGE_LIMIT`（#1952） | **既定値の変更。** `DEFAULT_PAGE_SIZE`（`@production-ready/ui`）は 10 → 25、`PAGE_SIZE_OPTIONS` は `[10, DEFAULT_PAGE_SIZE, 50, 100]`（値は 10 / 25 / 50 / 100 のまま）、`RESULT_PAGE_SIZES` は 25 / 50 / 100。`pr_backend_core.api.DEFAULT_PAGE_LIMIT`（`offset_params()` / `cursor_params()` / `empty_page()` の既定）は 50 → 25 |
+| `PagedDataTable` ほか（#7461） | 列に `sortValue`、`PagedDataTable` に `defaultSort` を追加（`sort` / `onSortChange` を渡さなければ部品が並べ替えの状態を持つ）。`RunHistoryTable` に `sort` / `onSortChange` を追加。**新規 export** `sortTableRows` / `isDataTableSort` / `DataTableSortSelect`。既存の呼び出しはそのまま動く |
 | `PagedDataTable`（#265） | **新規 export。** `PagedDataTable` / `PagedDataTableProps` / `PaginationLabels`。クライアント側で全件を持つ一覧の標準形（`stickyHeader` + `visibleRows` + 10 件/ページの `Pagination`）。文言は `paginationLabels` で渡す |
 | `@production-ready/system-settings`（#265） | `SECURITY_TABLE_VISIBLE_ROWS` / `SECURITY_TABLE_ROW_CLASS` / `SECURITY_LIST_SCROLL_CLASS` / `SECURITY_LIST_FOCUS_CLASS` の export を**削除。** 同じ値の `INFORMATION_TABLE_VISIBLE_ROWS` / `INFORMATION_TABLE_ROW_CLASS` / `INFORMATION_LIST_SCROLL_CLASS` / `INFORMATION_TABLE_FOCUS_CLASS`（`@production-ready/ui`）を使う |
 | `RequiredBadge` | **新規 export。** `TextField` / `SelectField` の必須表示と同じタグ。アプリ独自の必須表示（`*` など）はこれに置き換える。#531 で `label` を省略可（既定「必須」）にし、`DEFAULT_REQUIRED_LABEL` を export |
