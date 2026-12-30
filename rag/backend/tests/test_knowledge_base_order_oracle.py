@@ -1,5 +1,6 @@
 """KB の自然順とページ境界を実 Oracle で確かめる。"""
 
+import asyncio
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,8 @@ async def test_knowledge_base_list_uses_natural_name_order_before_paging() -> No
         name: await client.create_knowledge_base(name=f"{name}_{suffix}")
         for name in reversed(names)
     }
+    # 更新日時は秒までしか保存されない。同じ秒だと更新日時の並びが同順になるので、秒を変える。
+    await asyncio.sleep(1.1)
     await client.update_knowledge_base(created["21"].id, description="並べ替えのテスト")
     ids = [item.id for item in created.values()] + [default.id]
     expected = [default.id] + [created[name].id for name in names]
