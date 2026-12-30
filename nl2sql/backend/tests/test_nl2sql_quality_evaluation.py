@@ -1796,6 +1796,7 @@ def test_worker_aggregates_verdict_distribution_and_normalized_consistency(
     )
     service.run_job(job_id=submitted.job_id)
     summary = service.get_job(submitted.job_id).result_summary
+    assert summary is not None
     assert summary.generation_success_rate == 1.0
     assert summary.correct == 1
     assert summary.incorrect == 1
@@ -1832,7 +1833,9 @@ def test_normalized_sql_consistency_preserves_literal_case_and_ignores_comments(
     normalized_values = [item.normalized_sql for item in results]
     assert "COMMENT" not in normalized_values[0]
     assert normalized_values[0] != normalized_values[1]
-    assert service.get_job(submitted.job_id).result_summary.normalized_sql_consistency == 0.5
+    summary = service.get_job(submitted.job_id).result_summary
+    assert summary is not None
+    assert summary.normalized_sql_consistency == 0.5
 
 
 def test_worker_records_empty_output_as_generation_error(

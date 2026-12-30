@@ -209,7 +209,7 @@ def test_failed_empty_job_exports_no_phantom_rows(export: _Export) -> None:
     export.update(status=Status.FAILED)
     book = export.book()
     assert book["評価結果"].max_row == 1
-    assert book["評価結果"].auto_filter.ref == "A1:AA1"
+    assert book["評価結果"].auto_filter.ref == "A1:Z1"
     assert dict((row[0], row[1]) for row in book["概要"].values)["状態"] == "failed"
 
 
@@ -245,7 +245,7 @@ def test_excel_formula_like_values_are_plain_text(export: _Export) -> None:
     book = export.book()
     assert not any(cell.data_type == "f" for sheet in book for row in sheet.rows for cell in row)
     assert book["概要"]["B3"].value == "=3+3"
-    assert [book["評価結果"][cell].value for cell in ("B2", "D2", "H2", "Y2")] == [
+    assert [book["評価結果"][cell].value for cell in ("B2", "D2", "G2", "X2")] == [
         "=2+2",
         "=1+1",
         "=4+4",
@@ -364,13 +364,13 @@ def test_uploaded_workbook_is_returned_with_results_on_its_rows(export: _Export)
     assert book["別のシート"].max_row == 2_000
     sheet = book["cases"]
     columns = {cell.value: cell.column for cell in sheet[1]}
-    generated = columns["Select AI（1回目）: 生成SQL"]
+    generated = columns["1回目: 生成SQL"]
     assert [sheet.cell(row, generated).value for row in (2, 3, 4)] == [
         "SELECT 'A' FROM dual",
         None,
         "SELECT 'B' FROM dual",
     ]
-    assert sheet.cell(2, columns["Select AI（2回目）: 状態"]).value == "未実行"
+    assert sheet.cell(2, columns["2回目: 状態"]).value == "未実行"
     assert [sheet.cell(row, 1).value for row in (2, 3, 4)] == ["メモA", "空の行の前", "メモB"]
 
 
