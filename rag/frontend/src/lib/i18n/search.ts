@@ -7,13 +7,15 @@ export const searchJa = {
   "search.answerModel.heading": "回答モデル: {name}",
   "search.answerModel.headingWithImages": "回答モデル: {name}（画像も参照）",
   "search.answerModel.responded": "（応答のモデル: {models}）",
-  "search.answerModel.helpTextOnly": "図や画像は取込時の説明文を使って回答します。",
-  "search.answerModel.helpTextVision": "根拠の図や画像もモデルに送って回答します。",
 
   "search.error.questionRequired": "質問を入力してください。",
   "search.error.failed": "検索に失敗しました。再度お試しください。",
   "search.placeholder": "例：社内規程の申請フローは？（Enter で検索 / Shift+Enter で改行）",
   "search.button": "検索",
+  // RAG 検索の実行（チャットと同じ語・アイコン。Wiki 検索・Graph 検索は `search.button`。#7469）。
+  "search.send": "送信",
+  "search.sendPlaceholder": "例：社内規程の申請フローは？（Enter で送信 / Shift+Enter で改行）",
+  "search.sendPrompt": "質問を入力して「送信」を押してください。",
   "search.cancel": "停止",
   "search.cancelled": "検索ストリームを停止しました。",
   "search.stream.incomplete":
@@ -158,9 +160,6 @@ export const searchJa = {
   "search.expanded.on": "オン",
   "search.expanded.off": "オフ",
   "search.results": "検索結果",
-  "search.answerModel.label": "回答するモデル",
-  "search.answerModel.infoLabel": "回答するモデルの説明",
-  "search.answerModel.help": "未選択時は既定のテキストモデルを使います。画像対応なら図や画像も添付します。",
   "search.answerDetails.confidence": "信頼度: {value}",
   "search.answerDetails.outcome.conditional": "条件付きの回答",
   "search.answerDetails.outcome.needs_clarification": "確認が必要",

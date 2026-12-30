@@ -84,7 +84,7 @@ async function fulfillStream(route: Route, body: string) {
 async function search(page: Page, query: string) {
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill(query);
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 }
 
 test("stream の途中の timeout は該当なしではなくエラーとして再試行を出す", async ({ page }) => {
@@ -278,7 +278,7 @@ test("質問から条件を読み取らず、「自動」の条件のチップ�
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("2025年以降の10万円以上の契約");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect.poll(() => requests.length).toBe(1);
   await expect(page.getByText("自動: 金額 ≥ 100000")).toHaveCount(0);
@@ -337,7 +337,7 @@ test("詳細条件は条件を設定したままでも閉じられ、閉じる�
   await expectNoPageOverflow(page);
 });
 
-test("検索のボタンは詳細条件の下にあり、実行中は同じ位置・同じ要素のまま「停止」になる（#413）", { tag: "@responsive" }, async ({ page }) => {
+test("「送信」のボタンは詳細条件の下にあり、実行中は同じ位置・同じ要素のまま「停止」になる（#413）", { tag: "@responsive" }, async ({ page }) => {
   let calls = 0;
   let aborted = 0;
   page.on("requestfailed", (request) => {
@@ -380,7 +380,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   await expect(input).toHaveValue("交通費の上限\n");
   expect(calls).toBe(0);
   await input.fill("交通費の上限");
-  await expect(button).toHaveAccessibleName("検索");
+  await expect(button).toHaveAccessibleName("送信");
   await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
 
   // キーボードで実行 → 同じ要素のまま「停止」になり、フォーカスと位置が変わらない。
@@ -400,7 +400,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   expect(runningBox?.y).toBe(buttonBox.y);
   expect(runningBox?.width).toBe(buttonBox.width);
   // 実行中に押せる操作は 1 つだけ（押せない「検索」が並ばない）。
-  await expect(page.getByRole("button", { name: "検索", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "送信", exact: true })).toHaveCount(0);
   expect(calls).toBe(1);
 
   // 実行中の質問欄の Enter では停止しない（二重に送信もしない）。
@@ -413,7 +413,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   // 停止で中断する。フォーカスはボタンに残る。
   await button.focus();
   await page.keyboard.press("Enter");
-  await expect(button).toHaveAccessibleName("検索");
+  await expect(button).toHaveAccessibleName("送信");
   await expect(button).toBeFocused();
   await expect(page.getByText("検索ストリームを停止しました。")).toBeVisible();
   await expect.poll(() => aborted).toBe(1);
@@ -729,7 +729,7 @@ test("旧取得件数の URL・保存値を無視し、検索・再試行に top
   await expect(page.locator("#search-query")).toHaveValue("sample");
   await page.getByTestId("search-advanced-toggle").click();
   await expect(page.locator("#search-top-k")).toHaveCount(0);
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   const alert = page.getByRole("alert").filter({ hasText: "タイムアウトしました" });
   await expect(alert).toBeVisible();
   await alert.getByRole("button", { name: "再試行" }).click();

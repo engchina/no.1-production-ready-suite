@@ -5,9 +5,7 @@
 export const evaluationJa = {
   "evaluation.testsets.modelLoadError": "回答モデルの候補を読み込めませんでした。",
   "evaluation.testsets.loadError": "テストセットを読み込めませんでした。",
-  "evaluation.testsets.modelDefault": "プロファイルの既定モデル",
 
-  "evaluation.testsets.model": "回答モデル",
 
   "evaluation.testsets.pendingHelp": "内容を変更した項目は未確認に戻ります。保存と確認は別の操作です。",
 
@@ -151,6 +149,10 @@ export const evaluationJa = {
     "評価が見つかりません。削除されたか、閲覧できない評価です。過去の評価の一覧から選び直してください。",
   "evaluation.job.profile": "検索・回答プロファイル: {profile}",
   "evaluation.job.expanded": "拡張あり: {value}",
+  "evaluation.job.generateAnswer": "回答の生成: {value}",
+  "evaluation.generateAnswer.help": "オフでは検索だけを測り、回答の正確性は評価しません。",
+  "evaluation.history.column.generateAnswer": "回答の生成",
+  "evaluation.history.noAnswer": "回答の生成なし",
   "evaluation.job.actor": "実行者: {actor}",
   "evaluation.history.title": "過去の評価",
   "evaluation.history.description":
@@ -324,6 +326,7 @@ export const evaluationJa = {
   "evaluation.metric.condition_coverage": "条件への言及",
   "evaluation.metric.condition_coverage.description":
     "回答が触れるべき条件（確かめる条件・適用の前提）のうち、触れた割合。",
+  "evaluation.metric.answerNotGenerated": "回答を生成していません",
   "evaluation.metric.needsStandardAnswer": "標準回答が必要",
   "evaluation.metric.judgeIncomplete": "判定できなかった {count} 件",
   "evaluation.metric.notMeasured": "未評価（対象 0 件）",

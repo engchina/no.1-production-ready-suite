@@ -595,35 +595,38 @@ async def test_search_recorder_keeps_the_screen_conditions() -> None:
     assert store.records[0]["stages"]["conditions"] == recorder.conditions
 
 
+_CONDITION_CASES: list[tuple[str, object, object]] = [
+    (
+        "search",
+        {
+            "conditions": {
+                "top_k": 10,
+                "filters": {"as_of": "2026-04-01", "middle_category": ""},
+            }
+        },
+        {"top_k": 10, "filters": {"as_of": "2026-04-01"}, "expanded": False, "model_id": None},
+    ),
+    # この機能より前の記録・壊れた記録は、質問とプロファイルだけを戻す（条件は None）。
+    ("search", {"trace": {}}, None),
+    ("search", {"conditions": "broken"}, None),
+    (
+        "search",
+        {"conditions": {"top_k": True, "filters": ["x"]}},
+        {"top_k": None, "filters": {}, "expanded": False, "model_id": None},
+    ),
+    (
+        "search",
+        {"conditions": {"top_k": 10, "expanded": True, "model_id": "model-a"}},
+        {"top_k": 10, "filters": {}, "expanded": True, "model_id": "model-a"},
+    ),
+    # ほかの検索の実行は、RAG 検索の条件を返さない。
+    ("wiki", {"conditions": {"total": 10}}, None),
+]
+
+
 @pytest.mark.parametrize(
     ("surface", "stages", "expected"),
-    [
-        (
-            "search",
-            {
-                "conditions": {
-                    "top_k": 10,
-                    "filters": {"as_of": "2026-04-01", "middle_category": ""},
-                }
-            },
-            {"top_k": 10, "filters": {"as_of": "2026-04-01"}, "expanded": False, "model_id": None},
-        ),
-        # この機能より前の記録・壊れた記録は、質問とプロファイルだけを戻す（条件は None）。
-        ("search", {"trace": {}}, None),
-        ("search", {"conditions": "broken"}, None),
-        (
-            "search",
-            {"conditions": {"top_k": True, "filters": ["x"]}},
-            {"top_k": None, "filters": {}, "expanded": False, "model_id": None},
-        ),
-        (
-            "search",
-            {"conditions": {"top_k": 10, "expanded": True, "model_id": "model-a"}},
-            {"top_k": 10, "filters": {}, "expanded": True, "model_id": "model-a"},
-        ),
-        # ほかの検索の実行は、RAG 検索の条件を返さない。
-        ("wiki", {"conditions": {"total": 10}}, None),
-    ],
+    _CONDITION_CASES,
     ids=["search", "legacy", "broken", "wrong-types", "expanded", "wiki"],
 )
 def test_detail_api_returns_the_search_conditions(

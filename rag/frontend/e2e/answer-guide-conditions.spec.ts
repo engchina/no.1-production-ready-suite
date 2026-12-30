@@ -107,7 +107,7 @@ async function ask(page: Page) {
   await page.keyboard.press("Escape");
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("受注を取り消すには？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   // 回答の記録の詳細は、処理の経過の中の「処理の詳細」に畳む（#2096 / #2325）。
   const panel = await openAnswerProcessDetails(page, "search-run-progress");
   await expect(panel).toBeVisible();
@@ -247,7 +247,7 @@ test("入力で止めた質問は理由を一度だけ表示し、検索結果�
   await page.keyboard.press("Escape");
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成利用者Ａ。");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByTestId("search-guardrail-warning")).toHaveText(reason);
   await expect(page.getByTestId("search-answer-body")).toHaveCount(0);
   await expect(page.getByText("一致する根拠が見つかりませんでした。")).toHaveCount(0);

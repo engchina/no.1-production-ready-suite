@@ -84,6 +84,8 @@ LEGACY_JUDGEMENT_LABEL = "旧方式"
 NOT_RUN_LABEL = "未実行"
 # 画面のスイッチと同じ名前（#7456）。
 EXPANDED_LABEL = "拡張あり"
+# 画面の「LLM で回答を生成する」と同じ名前（#7469）。
+GENERATE_ANSWER_LABEL = "LLM で回答を生成する"
 UNASSESSED_LABEL = "未評価"
 JUDGE_ERROR_TYPE_LABEL = "失敗の種類"
 ANSWER_RECORD_MISSING_LABEL = "（回答の記録がありません）"
@@ -217,6 +219,7 @@ def evaluation_results_xlsx(
     partial_of_total: int | None = None,
     evidence: Mapping[str, str] | None = None,
     expanded: bool = False,
+    generate_answer: bool = True,
 ) -> bytes:
     """全ページ分の結果を出す。文字列は式として評価させない。
 
@@ -229,7 +232,9 @@ def evaluation_results_xlsx(
     _append(overview, ["指標", "値"])
     _append(overview, ["検索・回答プロファイル", inputs.profile_name or ""])
     _append(overview, [EXPANDED_LABEL, "オン" if expanded else "オフ"])
+    _append(overview, [GENERATE_ANSWER_LABEL, "オン" if generate_answer else "オフ"])
     _append(overview, ["ケース数", metrics.case_count])
+    first_metric_row = overview.max_row + 1
     for key, _, title in METRICS:
         value = getattr(metrics, key)
         _append(overview, [title, UNASSESSED_LABEL if value is None else value])
@@ -307,7 +312,7 @@ def evaluation_results_xlsx(
         [24, 48, 40, 60, 40, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
     )
     _format(overview, [36, 36])
-    for row in overview.iter_rows(min_row=5, min_col=2):
+    for row in overview.iter_rows(min_row=first_metric_row, min_col=2):
         for cell in row:
             cell.number_format = "0.0%"
     output = BytesIO()
@@ -315,8 +320,12 @@ def evaluation_results_xlsx(
     return output.getvalue()
 
 
-def _result_columns(*, expanded: bool = False) -> list[AppendedColumn]:
-    prefix = f"評価結果（{EXPANDED_LABEL}）" if expanded else "評価結果"
+def _result_columns(*, expanded: bool, generate_answer: bool) -> list[AppendedColumn]:
+    options = [
+        *([EXPANDED_LABEL] if expanded else []),
+        *([] if generate_answer else ["回答の生成なし"]),
+    ]
+    prefix = f"評価結果（{'・'.join(options)}）" if options else "評価結果"
     return [
         AppendedColumn(f"{prefix}: 回答", width=_RESULT_COLUMN_WIDTHS["answer"]),
         *[
@@ -335,14 +344,18 @@ def _result_columns(*, expanded: bool = False) -> list[AppendedColumn]:
 
 
 def _result_values(
-    item: EvaluationCaseResult | None, answers: Mapping[str, str], evidence: Mapping[str, str]
+    item: EvaluationCaseResult | None,
+    answers: Mapping[str, str],
+    evidence: Mapping[str, str],
+    *,
+    generate_answer: bool,
 ) -> list[CellValue]:
     if item is None:
         # 途中までの結果（#4208）で実行していない行。
         blank: list[CellValue] = [None] * (1 + len(METRICS) + 2)
         return [*blank, NOT_RUN_LABEL, None, None, None, None, None]
-    answer: str | None = answers.get(item.trace_id)
-    if answer is None and item.status == "success":
+    answer: str | None = answers.get(item.trace_id) if generate_answer else None
+    if generate_answer and answer is None and item.status == "success":
         answer = ANSWER_RECORD_MISSING_LABEL
     metrics: list[CellValue] = [_metric_value(item, key) for _, key, _ in METRICS]
     return [
@@ -365,11 +378,13 @@ def evaluation_workbook_with_results(
     *,
     evidence: Mapping[str, str] | None = None,
     expanded: bool = False,
+    generate_answer: bool = True,
 ) -> bytes:
     """アップロードした Excel のケースの行の右に、結果の列を足したファイルを返す。
 
     行はケースの ID（行番号から決まる。`evaluation_case_id`）で決め、質問の文字では探さない。結果の
-    無い行（途中までの結果）は状態を「未実行」にする。「拡張あり」の結果は、列の見出しに書く。
+    無い行（途中までの結果）は状態を「未実行」にする。「拡張あり」・回答を
+    生成しなかった結果は、列の見出しに書く。
     `answers` は trace の ID → 回答の本文。
     """
     parsed = parse_evaluation_workbook(data)
@@ -377,9 +392,17 @@ def evaluation_workbook_with_results(
         raise XlsxAppendError("ケースのシートを読めません。")
     results = {item.case_id: item for item in metrics.case_results}
     rows = {
-        row.row: _result_values(results.get(evaluation_case_id(row.row)), answers, evidence or {})
+        row.row: _result_values(
+            results.get(evaluation_case_id(row.row)),
+            answers,
+            evidence or {},
+            generate_answer=generate_answer,
+        )
         for row in parsed.rows
     }
     return append_columns(
-        data, sheet_title=parsed.sheet_title, columns=_result_columns(expanded=expanded), rows=rows
+        data,
+        sheet_title=parsed.sheet_title,
+        columns=_result_columns(expanded=expanded, generate_answer=generate_answer),
+        rows=rows,
     )

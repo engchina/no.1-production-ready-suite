@@ -220,7 +220,7 @@ for (const theme of ["light", "dark"] as const) {
       .screenshot({ path: test.info().outputPath(`search-extraction-fields-${theme}.png`) });
 
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("更新条件は？");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
     await expect(page.getByText("回答", { exact: true }).first()).toBeVisible();
 
     expect(JSON.parse(bodies[0].filters?.extraction_fields ?? "[]")).toEqual([
@@ -244,7 +244,7 @@ test("数値でない値の条件は誤りを出して検索しない", async ({
   await expect(page.getByText("数値を入力してください")).toBeVisible();
 
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("金額は？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByRole("button", { name: /^項目 / })).toBeFocused();
   expect(bodies).toEqual([]);
 });

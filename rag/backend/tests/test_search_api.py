@@ -174,10 +174,11 @@ def test_search_uses_selected_answer_model_only_from_choices(monkeypatch: Monkey
     monkeypatch.setattr(chat_model, "enterprise_ai_model_catalog", lambda _s: catalog)
     monkeypatch.setattr(search_route, "enterprise_ai_model_catalog", lambda _s: catalog)
 
-    for model_id in ("model-a", None):
-        response = client.post("/api/search", json={"query": "承認条件", "model_id": model_id})
-        assert response.status_code == 200
-    assert answer_models == ["model-a", None]
+    for path in ("/api/search", "/api/search/stream"):
+        for model_id in ("model-a", None):
+            response = client.post(path, json={"query": "承認条件", "model_id": model_id})
+            assert response.status_code == 200
+    assert answer_models == ["model-a", None] * 2
 
     # 選択肢はチャットと同じ「チャットで選べる」モデルだけ。「既定」は実際に使うモデルの名前。
     assert client.get("/api/search/models").json()["data"] == {
@@ -192,6 +193,15 @@ def test_search_uses_selected_answer_model_only_from_choices(monkeypatch: Monkey
     monkeypatch.setattr(search_route, "OracleClient", ProfileOracle)
     models = client.get("/api/search/models", params={"search_answer_profile_id": "profile-a"})
     assert models.json()["data"]["default_model_name"] == "vision-m"
+
+    class HiddenProfileOracle:
+        async def get_search_answer_profile(self, _profile_id: str) -> None:
+            return None
+
+    # 見られない・消えたプロファイルは、プロファイルのモデルを出さず、全体の既定の名前だけを返す。
+    monkeypatch.setattr(search_route, "OracleClient", HiddenProfileOracle)
+    models = client.get("/api/search/models", params={"search_answer_profile_id": "profile-b"})
+    assert models.json()["data"]["default_model_name"] == "text-m"
 
 
 @pytest.mark.parametrize("path", ["/api/search", "/api/search/stream"])

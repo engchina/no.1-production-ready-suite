@@ -137,9 +137,9 @@ test("参照 KB が 0 件の検索・回答プロファイルでは理由を示�
   await selectSearchAnswerProfile(page, /準備中ビュー/);
   await expect(page.getByRole("alert").filter({ hasText: NO_KB_MESSAGE })).toBeVisible();
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限は？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   // 送信せず、検索前の案内のまま（回答の生成を始めない）。
-  await expect(page.getByText("質問を入力して「検索」を押してください。")).toBeVisible();
+  await expect(page.getByText("質問を入力して「送信」を押してください。")).toBeVisible();
   await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
   expect(streamRequests).toBe(0);
   await expectNoPageOverflow(page);
@@ -161,7 +161,7 @@ test("backend が参照 KB のない検索・回答プロファイルを 409 で
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限は？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByText(NO_KB_MESSAGE)).toBeVisible();
 });
 
@@ -281,7 +281,7 @@ test("回答の生成がオンのときだけ、チャットと同じ「回答�
   });
   const send = async (question: string) => {
     await page.getByRole("textbox", { name: "RAG 検索" }).fill(question);
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
   };
 
   await page.goto("/search");
@@ -302,12 +302,20 @@ test("回答の生成がオンのときだけ、チャットと同じ「回答�
 
   await row.getByRole("combobox").click();
   await page.getByRole("option", { name: "モデル B", exact: true }).click();
+  // 送る直前に選べなくなったモデル。失敗で選択肢を読み直し、選び直すまで送らない（「再試行」も同じ）。
+  models = [models[0]];
   await send("合成の質問 B");
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1]).toMatchObject({ generate_answer: true, model_id: "model-b" });
-
-  // 使えなくなったモデルは、選び直すまで検索しない。
-  models = [models[0]];
+  await expect(row).toContainText("前に選んだモデルは使えなくなりました");
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect(row.getByRole("combobox")).toBeFocused();
+  // 回答の生成をオフにした後の「再試行」も、選択欄を出して選び直しを求める。
+  await page.getByTestId("search-generate-answer").click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect(row.getByRole("combobox")).toBeFocused();
+  // 開き直しても、残した選択を黙って「既定」に戻さない。
   await page.reload();
   await expect(row).toContainText("前に選んだモデルは使えなくなりました");
   await send("合成の質問 C");
@@ -319,6 +327,19 @@ test("回答の生成がオンのときだけ、チャットと同じ「回答�
   await send("合成の質問 D");
   await expect.poll(() => bodies.length).toBe(3);
   expect(bodies[2]).not.toHaveProperty("model_id");
+  // 選び直した後の「再試行」は、同じ質問を、選び直したモデルで送る。
+  await enableSearchAnswer(page);
+  await row.getByRole("combobox").click();
+  await page.getByRole("option", { name: "モデル A", exact: true }).click();
+  models = [{ model_id: "model-b", display_name: "モデル B" }];
+  await send("合成の質問 E");
+  await expect.poll(() => bodies.length).toBe(4);
+  await expect(row).toContainText("前に選んだモデルは使えなくなりました");
+  await row.getByRole("combobox").click();
+  await page.getByRole("option", { name: "モデル B", exact: true }).click();
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect.poll(() => bodies.length).toBe(5);
+  expect(bodies[4]).toMatchObject({ query: "合成の質問 E", model_id: "model-b" });
 });
 
 test("チャットで選べるモデルが無ければ「回答するモデル」を出さない（#7469）", async ({ page }) => {

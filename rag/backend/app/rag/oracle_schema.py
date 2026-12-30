@@ -1764,6 +1764,14 @@ BEGIN
             || 'DEFAULT 0 NOT NULL CONSTRAINT rag_evaluation_jobs_expanded_ck '
             || 'CHECK (expanded IN (0, 1)))';
     END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS' AND column_name = 'GENERATE_ANSWER';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs ADD (generate_answer NUMBER(1) '
+            || 'DEFAULT 1 NOT NULL CONSTRAINT rag_evaluation_jobs_generate_ck '
+            || 'CHECK (generate_answer IN (0, 1)))';
+    END IF;
 END;
 /"""
 

@@ -1442,6 +1442,7 @@ CREATE TABLE rag_evaluation_jobs (
     source_workbook_id      VARCHAR2(64),
     search_answer_profile_id VARCHAR2(128),
     expanded                NUMBER(1) DEFAULT 0 NOT NULL,
+    generate_answer         NUMBER(1) DEFAULT 1 NOT NULL,
     user_uuid               VARCHAR2(64),
     created_at              TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     started_at              TIMESTAMP WITH TIME ZONE,
@@ -1451,6 +1452,7 @@ CREATE TABLE rag_evaluation_jobs (
         REFERENCES rag_evaluation_source_workbooks (workbook_id) ON DELETE SET NULL,
     CONSTRAINT rag_evaluation_jobs_kind_ck CHECK (kind IN ('run')),
     CONSTRAINT rag_evaluation_jobs_expanded_ck CHECK (expanded IN (0, 1)),
+    CONSTRAINT rag_evaluation_jobs_generate_ck CHECK (generate_answer IN (0, 1)),
     CONSTRAINT rag_evaluation_jobs_status_ck
         CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'))
 );

@@ -41,6 +41,7 @@ export type WorkspaceField =
   // 保存しない）、KB スコープ、評価の job id と、その評価のケースの見出し（結果の表の質問・根拠）。
   | "evaluation.answerModelId"
   | "evaluation.expanded"
+  | "evaluation.generateAnswer"
   | "evaluation.import"
   | "evaluation.profileId"
   | "evaluation.runProfileName"

@@ -137,7 +137,8 @@ export function EvaluationHistory({
                       subtitle={
                         <span className="lg:hidden">
                           {evaluationHistoryProfileLabel(job)}
-                          {job.expanded ? ` · ${t("search.expanded.label")}` : ""} · {evaluationJobStatusLabel(job.status)}
+                          {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
+                          {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`} · {evaluationJobStatusLabel(job.status)}
                           {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
                         </span>
                       }
@@ -165,6 +166,14 @@ export function EvaluationHistory({
                   wideFrom: "lg",
                   className: "whitespace-nowrap align-top",
                   render: (job) => t(job.expanded ? "search.expanded.on" : "search.expanded.off"),
+                },
+                {
+                  key: "generateAnswer",
+                  header: t("evaluation.history.column.generateAnswer"),
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "whitespace-nowrap align-top",
+                  render: (job) => t(job.generate_answer ? "search.expanded.on" : "search.expanded.off"),
                 },
                 {
                   key: "status",

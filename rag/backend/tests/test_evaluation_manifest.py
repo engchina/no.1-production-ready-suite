@@ -187,6 +187,10 @@ async def test_manifest_detects_condition_differences() -> None:
     assert base["request"]["flow"] == "basic"
     expanded = await _manifest(oracle, _request(expanded=True))
     assert comparison_differences(await _manifest(oracle), expanded) == ["request.flow"]
+    search_only = await _manifest(oracle, _request(generate_answer=False))
+    assert comparison_differences(await _manifest(oracle), search_only) == [
+        "request.generate_answer"
+    ]
 
     # コードの版と外部の呼び出しの扱いは条件の差に入れない（同じ条件でコード・再生を比べる）。
     other_code = {**base, "code_version": "other", "external_calls": {"mode": "replay"}}

@@ -205,6 +205,31 @@ async def test_evaluation_runner_computes_metrics_by_perspective() -> None:
     assert pipeline.requests[0].filters == {"status": "INDEXED"}
 
 
+async def test_search_only_evaluation_measures_retrieval_without_judging() -> None:
+    """回答を生成しない評価は、判定を呼ばず、検索の指標だけで合否を決める（#7469）。"""
+    pipeline = StubPipeline()
+    judge = FakeJudge(_completed_judgement())
+    case = EvaluationCase(
+        id="approval",
+        query="承認条件",
+        relevant_document_ids=["doc-1"],
+        standard_answer="部長の承認が必要です。",
+    )
+    thresholds = EvaluationThresholds(mrr=0.1, answer_correctness=0.9)
+    runner = EvaluationRunner(pipeline=pipeline, answer_judge=judge)
+
+    result = await runner.run(
+        cases=[case], top_k=5, thresholds=thresholds, answer_model_id="m", generate_answer=False
+    )
+
+    assert [(item.generate_answer, item.model_id) for item in pipeline.requests] == [(False, None)]
+    assert judge.calls == []
+    assert (result.answer_correctness, result.rouge_1) == (None, None)
+    assert result.mrr is not None
+    assert result.applied_thresholds == {"mrr": 0.1}
+    assert result.passed is True
+
+
 async def test_evaluation_runner_passes_knowledge_base_scope_to_search_request() -> None:
     """評価 runner は KB スコープを SearchRequest へ伝播する。"""
     pipeline = StubPipeline()

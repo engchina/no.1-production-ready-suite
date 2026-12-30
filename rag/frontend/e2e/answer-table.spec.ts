@@ -155,7 +155,7 @@ async function ask(
   await page.keyboard.press("Escape");
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   const answer = page.getByTestId("answer-text");
   await expect(answer).toBeVisible();
   return answer;

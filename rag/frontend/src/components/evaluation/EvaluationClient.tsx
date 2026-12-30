@@ -1,4 +1,5 @@
 import {
+  ChatModelSelect,
   MessageText,
   InfoChip,
   PageBody,
@@ -25,6 +26,7 @@ import {
   PagedDataTable,
   PAGE_SIZE_OPTIONS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  type ChatModelSelection,
 } from "@production-ready/ui";
 import {
   BarChart3,
@@ -42,7 +44,7 @@ import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
-import { ExpandedSwitch } from "@/components/search/ExpandedSwitch";
+import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
@@ -71,6 +73,7 @@ import {
   useEvaluationSettings,
   useImportEvaluationCases,
   useAllSearchAnswerProfiles,
+  useSearchAnswerModels,
   useSubmitRunEvaluationJob,
 } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
@@ -219,7 +222,19 @@ export function EvaluationClient() {
   const preparedSet = useQuery({ queryKey: ["testset-prepared", savedTestsetId, selectedSet.data?.revision, profileId], queryFn: () => testsetApi.prepare(savedTestsetId!, selectedSet.data!.revision, profileId!), enabled: Boolean(savedTestsetId && selectedSet.data && profileId) });
   const [answerModelId, setAnswerModelId] = useWorkspaceState<string>("evaluation.answerModelId", "", (value): value is string => typeof value === "string");
   const [expanded, setExpanded] = useWorkspaceState("evaluation.expanded", false);
+  // オフは検索だけを測る（既定はオン。#7469）。
+  const [generateAnswer, setGenerateAnswer] = useWorkspaceState("evaluation.generateAnswer", true);
   const models = useQuery({ queryKey: ["evaluation-models"], queryFn: api.listEvaluationModels, enabled: pageTab === "run" });
+  // 「既定」で実際に使うモデルの名前。評価で選べるモデルは、登録済みのモデルのまま変えない。
+  const defaults = useSearchAnswerModels(profileId, pageTab === "run" && generateAnswer && Boolean(profileId));
+  const defaultModelName = (!defaults.isPlaceholderData && defaults.data?.default_model_name) || undefined;
+  const modelSelection: ChatModelSelection = {
+    modelId: answerModelId,
+    setModelId: setAnswerModelId,
+    modelIdOf: (choice) => choice.modelId,
+    options: models.data ?? [],
+    unavailable: Boolean(answerModelId && models.data && !models.data.some((model) => model.model_id === answerModelId)),
+  };
   const importStale =
     importResult !== null && importResult.search_answer_profile_id !== profileId;
   const shownResult = savedTestsetId ? preparedSet.data ?? null : importStale ? null : importResult;
@@ -319,13 +334,19 @@ export function EvaluationClient() {
       return;
     }
     if (!profileId) return;
+    // 選んだモデルが使えなくなったら、別のモデルに切り替えず、選び直してもらう（RAG 検索と同じ）。
+    if (generateAnswer && modelSelection.unavailable) {
+      document.getElementById("chat-model")?.focus();
+      return;
+    }
     setRunError("");
     runMutation.reset();
     try {
       const job = await runMutation.mutateAsync({
         cases: savedTestsetId ? [] : shownResult.cases,
         ...(savedTestsetId && selectedSet.data ? { testset_id: savedTestsetId, testset_revision: selectedSet.data.revision } : {}),
-        ...(answerModelId ? { answer_model_id: answerModelId } : {}),
+        ...(generateAnswer ? {} : { generate_answer: false }),
+        ...(generateAnswer && answerModelId ? { answer_model_id: answerModelId } : {}),
         ...(expanded ? { expanded: true } : {}),
         search_answer_profile_id: profileId,
         ...(!savedTestsetId && shownResult.source_workbook_id ? { source_workbook_id: shownResult.source_workbook_id } : {}),
@@ -338,6 +359,8 @@ export function EvaluationClient() {
       toast.info(t("evaluation.toast.started"));
     } catch (error) {
       setRunError(error instanceof ApiError ? error.message : t("evaluation.error.run"));
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（RAG 検索と同じ）。
+      void models.refetch();
     }
   };
 
@@ -434,10 +457,24 @@ export function EvaluationClient() {
                 onFiles={selectFiles}
                 onDownloadTemplate={() => void downloadTemplate()}
               />}
-              <FormGrid>
-                {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
-              </FormGrid>
-              <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
+              {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="evaluation-options">
+                <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
+                <SearchOptionSwitch
+                  id="evaluation-generate-answer"
+                  label={t("search.generateAnswer.label")}
+                  help={t("evaluation.generateAnswer.help")}
+                  helpLabel={t("search.generateAnswer.helpLabel")}
+                  checked={generateAnswer}
+                  onChange={setGenerateAnswer}
+                  disabled={runActive}
+                />
+                {!generateAnswer ? null : models.isError ? (
+                  <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} />
+                ) : (
+                  <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={runActive} />
+                )}
+              </div>
               <div className="grid min-w-0 gap-3">
                 <div>
                   <Button
@@ -489,7 +526,7 @@ export function EvaluationClient() {
                     profileName: baseName,
                   }}
                 >
-                  <EvaluationResult metrics={metrics} caseLabels={caseLabels} />
+                  <EvaluationResult metrics={metrics} caseLabels={caseLabels} answerGenerated={job.generate_answer} />
                 </ResultExportContext.Provider>
               );
             }}
@@ -662,6 +699,7 @@ function EvaluationJobSection({
         meta={[
           t("evaluation.job.profile", { profile: evaluationHistoryProfileLabel(job) }),
           t("evaluation.job.expanded", { value: t(job.expanded ? "search.expanded.on" : "search.expanded.off") }),
+          t("evaluation.job.generateAnswer", { value: t(job.generate_answer ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.actor", { actor: job.actor_display_name ?? "—" }),
         ]}
       />
@@ -757,8 +795,10 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
 function EvaluationResult({
   metrics,
   caseLabels,
+  answerGenerated,
 }: {
   metrics: EvaluationMetrics;
+  answerGenerated: boolean;
   caseLabels: EvaluationCaseLabels;
 }) {
   const failedMetrics = new Set(metrics.threshold_failures.map((failure) => failure.metric));
@@ -799,6 +839,7 @@ function EvaluationResult({
             metricNames={perspective.metrics}
             metrics={metrics}
             failedMetrics={failedMetrics}
+            answerGenerated={answerGenerated}
           />
         ))}
 
@@ -835,8 +876,10 @@ function MetricGroup({
   metricNames,
   metrics,
   failedMetrics,
+  answerGenerated,
 }: {
   groupId: string;
+  answerGenerated: boolean;
   title: string;
   description: string;
   metricNames: readonly EvaluationMetricName[];
@@ -884,7 +927,7 @@ function MetricGroup({
                   !(STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName) && judgeIncomplete > 0) ? (
                     <span>
                       {STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName)
-                        ? t("evaluation.metric.needsStandardAnswer")
+                        ? t(answerGenerated ? "evaluation.metric.needsStandardAnswer" : "evaluation.metric.answerNotGenerated")
                         : t("evaluation.metric.notMeasured")}
                     </span>
                   ) : null}

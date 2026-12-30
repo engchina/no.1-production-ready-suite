@@ -6805,6 +6805,7 @@ class OracleClient:
                     source_workbook_id,
                     search_answer_profile_id,
                     expanded,
+                    generate_answer,
                     user_uuid,
                     created_at,
                     started_at,
@@ -6823,6 +6824,7 @@ class OracleClient:
                     :source_workbook_id,
                     :search_answer_profile_id,
                     :expanded,
+                    :generate_answer,
                     :user_uuid,
                     SYSTIMESTAMP,
                     SYSTIMESTAMP,
@@ -6840,6 +6842,7 @@ class OracleClient:
                     "source_workbook_id": job.get("source_workbook_id"),
                     "search_answer_profile_id": job.get("search_answer_profile_id"),
                     "expanded": 1 if job.get("expanded") else 0,
+                    "generate_answer": 1 if job.get("generate_answer", True) else 0,
                     "user_uuid": job.get("user_uuid"),
                 },
             )
@@ -12023,6 +12026,7 @@ _EVALUATION_JOB_COLUMNS = """job_id,
                 source_workbook_id,
                 search_answer_profile_id,
                 expanded,
+                generate_answer,
                 user_uuid,
                 created_at,
                 started_at,
@@ -17762,6 +17766,7 @@ CREATE TABLE {table_name} (
     source_workbook_id      VARCHAR2(64),
     search_answer_profile_id VARCHAR2(128),
     expanded                NUMBER(1) DEFAULT 0 NOT NULL,
+    generate_answer         NUMBER(1) DEFAULT 1 NOT NULL,
     user_uuid               VARCHAR2(64),
     created_at              TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     started_at              TIMESTAMP WITH TIME ZONE,
@@ -17771,6 +17776,7 @@ CREATE TABLE {table_name} (
         REFERENCES rag_evaluation_source_workbooks (workbook_id) ON DELETE SET NULL,
     CONSTRAINT {table_name}_kind_ck CHECK (kind IN ('run')),
     CONSTRAINT {table_name}_expanded_ck CHECK (expanded IN (0, 1)),
+    CONSTRAINT {table_name}_generate_ck CHECK (generate_answer IN (0, 1)),
     CONSTRAINT {table_name}_status_ck
         CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'))
 );

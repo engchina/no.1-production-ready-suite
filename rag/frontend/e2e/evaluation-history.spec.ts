@@ -77,6 +77,8 @@ function summary(job: SyntheticJob) {
     search_answer_profile_name: job.profile,
     // 他の利用者の評価だけ「拡張あり」で実行した（#7456）。
     expanded: job.job_id === "jobother",
+    // この評価だけ、回答を生成しないで実行した（#7469）。
+    generate_answer: job.job_id !== "jobother",
     actor_display_name: job.actor,
     owned: job.owned,
     can_cancel: job.owned,
@@ -159,12 +161,14 @@ for (const viewport of [
       await expect(rows).toHaveCount(5);
       if (viewport.name === "desktop") {
         const header = history.getByRole("row").first();
-        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "状態", "件数", "全体の判定", "実行者"]) {
+        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "状態", "件数", "全体の判定", "実行者"]) {
           await expect(header.getByRole("columnheader", { name: column })).toBeVisible();
         }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("要改善");
-        await expect(page.getByTestId("evaluation-history-row-jobother").getByRole("cell", { name: "オン", exact: true })).toBeVisible();
-        await expect(page.getByTestId("evaluation-history-row-jobmine").getByRole("cell", { name: "オフ", exact: true })).toBeVisible();
+        // 「拡張あり」「回答の生成」の順。
+        for (const [job, values] of [["jobother", ["オン", "オフ"]], ["jobmine", ["オフ", "オン"]]] as const) {
+          await expect(page.getByTestId(`evaluation-history-row-${job}`).getByRole("cell", { name: /^オ[ンフ]$/ })).toHaveText([...values]);
+        }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("利用者 B");
         // 実行者もプロファイルも分からない古い評価は「—」。
         await expect(page.getByTestId("evaluation-history-row-joblegacy")).toContainText("—");
@@ -174,7 +178,7 @@ for (const viewport of [
       } else {
         // 375px は列を畳み、日時の下にプロファイル・状態・判定をまとめる。
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText(
-          "プロファイル A · 拡張あり · 完了 · 要改善"
+          "プロファイル A · 拡張あり · 回答の生成なし · 完了 · 要改善"
         );
       }
       await expectNoPageOverflow(page);
@@ -186,6 +190,7 @@ for (const viewport of [
       await expect(panel).toContainText("実行者: 利用者 B");
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
       await expect(panel).toContainText("拡張あり: オン");
+      await expect(panel).toContainText("回答の生成: オフ");
       await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
       const result = page.getByRole("region", { name: "評価結果", exact: true });
       await expect(result.getByText("要改善", { exact: true })).toBeVisible();

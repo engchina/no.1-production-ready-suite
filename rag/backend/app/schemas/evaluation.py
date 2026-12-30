@@ -924,6 +924,8 @@ class EvaluationRunRequest(BaseModel):
     # 画面の「拡張あり」（#7456）。False は RAG 検索の既定と同じ基本の RAG、True は業務ガイドと
     # 根拠の拡張も使う（MCP の rag_chat と同じ経路）。
     expanded: bool = False
+    # 画面の「LLM で回答を生成する」（#7469）。False は回答を作らず、検索の指標だけを測る。
+    generate_answer: bool = True
     # アップロードした Excel（`POST /cases/import` が返す ID。#4212）。結果をこのファイルに足して
     # ダウンロードする。ケースの id はこのファイルの行（`row-<行番号>`）でなければならない。
     source_workbook_id: str | None = Field(default=None, max_length=64)
@@ -1018,6 +1020,8 @@ class EvaluationJob(BaseModel):
     search_answer_profile_name: str | None = None
     # 「拡張あり」で実行したか（#7456）。
     expanded: bool = False
+    # 回答を生成したか（#7469）。
+    generate_answer: bool = True
     # 実行した利用者の表示名（分からない古い job・引けない利用者は None）。UUID は表示名を引く
     # ためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
@@ -1042,6 +1046,8 @@ class EvaluationJobSummary(BaseModel):
     search_answer_profile_name: str | None = None
     # 「拡張あり」で実行したか（#7456）。
     expanded: bool = False
+    # 回答を生成したか（#7469）。
+    generate_answer: bool = True
     # 実行した利用者の UUID は表示名を引くためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None

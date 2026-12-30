@@ -81,6 +81,13 @@ describe("RAG 検索の画面に入れる初期値（Issue 3309）", () => {
     });
   });
 
+  it("選んだ回答のモデルと「拡張あり」を戻す", () => {
+    const href = searchPrefillHref({
+      question: "q", searchAnswerProfileId: null, generateAnswer: true, modelId: "model-a", expanded: true,
+    });
+    expect(searchPrefillFromParams(paramsOf(href).params)).toMatchObject({ modelId: "model-a", expanded: true });
+  });
+
   it("質問の無い URL・選べない件数・壊れた条件は初期値にしない", () => {
     expect(searchPrefillFromParams(new URLSearchParams("search_answer_profile_id=p"))).toBeNull();
     expect(searchPrefillFromParams(new URLSearchParams("question=%20"))).toBeNull();

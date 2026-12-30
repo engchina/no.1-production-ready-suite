@@ -198,6 +198,7 @@ async def submit_run_evaluation_job(
         source_workbook_id=source_workbook_id,
         search_answer_profile_id=request.search_answer_profile_id,
         expanded=request.expanded,
+        generate_answer=request.generate_answer,
     )
     return ApiResponse(data=(await _with_job_names([job]))[0])
 
@@ -552,6 +553,7 @@ async def export_evaluation_results(job_id: str, body: EvaluationResultExportReq
         partial_of_total=job.total_cases if job.run_result is None else None,
         evidence=evidence,
         expanded=job.expanded,
+        generate_answer=job.generate_answer,
     )
     return Response(
         content,
@@ -588,6 +590,7 @@ async def _results_on_source_workbook(
             answers,
             evidence=evidence,
             expanded=job.expanded,
+            generate_answer=job.generate_answer,
         )
     except Exception as exc:  # noqa: BLE001 - 結果だけのファイルを返す
         logger.warning(
@@ -652,6 +655,7 @@ async def _submit_job(
     source_workbook_id: str | None = None,
     search_answer_profile_id: str | None = None,
     expanded: bool = False,
+    generate_answer: bool = True,
 ) -> EvaluationJob:
     try:
         return await get_evaluation_job_service().submit(
@@ -663,6 +667,7 @@ async def _submit_job(
             source_workbook_id=source_workbook_id,
             search_answer_profile_id=search_answer_profile_id,
             expanded=expanded,
+            generate_answer=generate_answer,
         )
     except EvaluationJobLimitError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -711,6 +716,7 @@ async def _execute_run(
             rag_overrides=request.rag_overrides,
             answer_model_id=request.answer_model_id,
             flow=answer_flow(request.expanded),
+            generate_answer=request.generate_answer,
             search_answer_profile_id=request.search_answer_profile_id,
             time_budget_seconds=time_budget_seconds,
             progress=progress,
@@ -767,6 +773,7 @@ def _run_request_summary(request: EvaluationRunRequest) -> dict[str, Any]:
         "knowledge_base_ids": request.knowledge_base_ids,
         "search_answer_profile_id": request.search_answer_profile_id,
         "expanded": request.expanded,
+        "generate_answer": request.generate_answer,
         "thresholds": (
             request.thresholds.model_dump(mode="json", exclude_none=True)
             if request.thresholds is not None

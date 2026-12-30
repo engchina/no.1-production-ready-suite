@@ -108,6 +108,7 @@ async def build_run_manifest(
             "answer_model_id": request.answer_model_id,
             # 回答の経路（basic は RAG 検索の既定と同じ、expanded は「拡張あり」）。
             "flow": answer_flow(request.expanded),
+            "generate_answer": request.generate_answer,
             "rag_overrides": (
                 request.rag_overrides.model_dump(mode="json", exclude_none=True)
                 if request.rag_overrides is not None

@@ -227,6 +227,8 @@ class EvaluationJobRecord:
     user_uuid: str | None = None
     # 「拡張あり」で実行したか（#7456）。
     expanded: bool = False
+    # 回答を生成したか（オフは検索だけを測る。#7469）。
+    generate_answer: bool = True
     # 一覧の行だけが持つ全体の判定（結果の本体は読まない。#4811）。
     passed: bool | None = None
     # 終わった job を読むときだけ入れる、保存したケースの結果（#4208）。
@@ -525,6 +527,7 @@ class OracleEvaluationJobStore:
                 "source_workbook_id": record.source_workbook_id,
                 "search_answer_profile_id": record.search_answer_profile_id,
                 "expanded": record.expanded,
+                "generate_answer": record.generate_answer,
                 "user_uuid": record.user_uuid,
             }
         )
@@ -670,6 +673,7 @@ def _record_from_row(row: Mapping[str, object]) -> EvaluationJobRecord:
         search_answer_profile_id=_optional_str(row.get("search_answer_profile_id")),
         user_uuid=_optional_str(row.get("user_uuid")),
         expanded=bool(row.get("expanded")),
+        generate_answer=bool(row.get("generate_answer", True)),
         passed=None if passed is None else passed in (True, 1, "true"),
         started_at=_optional_datetime(row.get("started_at")),
         finished_at=_optional_datetime(row.get("finished_at")),
@@ -723,6 +727,7 @@ def evaluation_job_response(
         source_workbook_id=record.source_workbook_id,
         search_answer_profile_id=record.search_answer_profile_id,
         expanded=record.expanded,
+        generate_answer=record.generate_answer,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record) if viewer is not None else True,
         can_cancel=viewer.can_cancel(record) if viewer is not None else True,
@@ -747,6 +752,7 @@ def evaluation_job_summary(
         passed=passed if record.status == "SUCCEEDED" else None,
         search_answer_profile_id=record.search_answer_profile_id,
         expanded=record.expanded,
+        generate_answer=record.generate_answer,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record),
         can_cancel=viewer.can_cancel(record),
@@ -828,6 +834,7 @@ class EvaluationJobService:
         source_workbook_id: str | None = None,
         search_answer_profile_id: str | None = None,
         expanded: bool = False,
+        generate_answer: bool = True,
     ) -> EvaluationJob:
         """job を作り、このプロセスの task で実行を始める。
 
@@ -861,6 +868,7 @@ class EvaluationJobService:
             source_workbook_id=source_workbook_id,
             search_answer_profile_id=search_answer_profile_id,
             expanded=expanded,
+            generate_answer=generate_answer,
             user_uuid=user_uuid,
         )
         await store.create(record)

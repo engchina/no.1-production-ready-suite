@@ -2018,6 +2018,8 @@ export interface EvaluationRunRequestBody {
   answer_model_id?: string;
   /** 「拡張あり」で評価する（省略時は false。#7456）。 */
   expanded?: boolean;
+  /** false なら回答を生成せず、検索だけを測る（省略時は true。#7469）。 */
+  generate_answer?: boolean;
   cases: EvaluationCase[];
   search_answer_profile_id: string;
   /** アップロードした Excel（#4212）。 */
@@ -2194,6 +2196,8 @@ export interface EvaluationJob {
   search_answer_profile_name: string | null;
   /** 「拡張あり」で実行したか（#7456）。 */
   expanded: boolean;
+  /** 回答を生成したか（#7469）。 */
+  generate_answer: boolean;
   /** 実行した利用者の表示名（分からない古い job は null）。 */
   actor_display_name: string | null;
   /** 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。 */
@@ -2213,6 +2217,7 @@ export interface EvaluationJobSummary {
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
   expanded: boolean;
+  generate_answer: boolean;
   actor_display_name: string | null;
   owned: boolean;
   can_cancel: boolean;
@@ -4942,9 +4947,9 @@ export interface RunWikiSearch {
 /** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */
 export interface RunSearchConditions {
   top_k: number | null;
-  /** 「拡張あり」で実行したか（#7456）。 */
   /** 利用者が選んだ回答のモデル（#7469）。 */
   model_id?: string | null;
+  /** 「拡張あり」で実行したか（#7456）。 */
   expanded?: boolean;
   filters: Record<string, string>;
 }

@@ -410,6 +410,7 @@ class EvaluationRunner:
         on_case_result: EvaluationCaseResultCallback | None = None,
         answer_model_id: str | None = None,
         flow: AnswerFlow = BASIC_FLOW,
+        generate_answer: bool = True,
     ) -> EvaluationMetrics:
         """評価ケースを実行し、集計指標を返す。
 
@@ -423,7 +424,8 @@ class EvaluationRunner:
         `search_answer_profile_id` を渡すと、ケースごとに検索・回答と同じ解決（参照 KB・回答の
         設定・用語・同義語）をしてから回答する（#1249）。渡さなければ全体の既定（#301）。
         `flow` は回答の経路。既定は RAG 検索と同じ基本の RAG で、「拡張あり」の評価は拡張の経路を
-        渡す（#7456）。
+        渡す（#7456）。`generate_answer=False` は、RAG 検索で回答の生成をオフにしたときと同じ検索
+        だけを実行し、回答の正確性は測らず、合否の条件からも外す（#7469）。
         """
         return await self._run(
             cases,
@@ -438,6 +440,7 @@ class EvaluationRunner:
             on_case_result=on_case_result,
             answer_model_id=answer_model_id,
             flow=flow,
+            generate_answer=generate_answer,
         )
 
     async def _run(
@@ -455,7 +458,10 @@ class EvaluationRunner:
         on_case_result: EvaluationCaseResultCallback | None,
         answer_model_id: str | None,
         flow: AnswerFlow,
+        generate_answer: bool,
     ) -> EvaluationMetrics:
+        if thresholds is not None and not generate_answer:
+            thresholds = thresholds.model_copy(update={"answer_correctness": None})
         deadline = _deadline(time_budget_seconds)
         cases = await self._with_same_text_equivalents(cases)
         effective_settings = evaluation_settings(self._settings, rag_overrides)
@@ -492,6 +498,7 @@ class EvaluationRunner:
                     search_answer_profile_id=search_answer_profile_id,
                     answer_model_id=answer_model_id,
                     flow=flow,
+                    generate_answer=generate_answer,
                     verdicts=verdicts,
                 )
                 results[case_index] = case_result
@@ -555,6 +562,7 @@ class EvaluationRunner:
         verdicts: Mapping[str, str],
         answer_model_id: str | None = None,
         flow: AnswerFlow = BASIC_FLOW,
+        generate_answer: bool = True,
     ) -> EvaluationCaseResult:
         """1 ケース（回答と判定）を実行して結果を返す。
 
@@ -576,7 +584,8 @@ class EvaluationRunner:
         query, conditions = _case_query(case)
         request = SearchRequest(
             query=query,
-            model_id=answer_model_id,
+            model_id=answer_model_id if generate_answer else None,
+            generate_answer=generate_answer,
             top_k=top_k,
             filters=_case_filters(case, filters),
             knowledge_base_ids=list(knowledge_base_ids or []),
@@ -674,6 +683,10 @@ class EvaluationRunner:
                 question=query if case.turns else None,
             )
         ]
+        if not generate_answer:
+            # 回答が無いので、標準回答との語の重なりも測らない。
+            unanswered = case.model_copy(update={"standard_answer": None})
+            return _case_result(unanswered, response, None, turn_runs=turn_runs)
         judgement = await self._judge(
             case,
             response,
@@ -1433,14 +1446,14 @@ def _case_timeout_message(error: AnswerTimeoutError, *, limited_by_budget: bool)
     if limited_by_budget:
         return (
             EVALUATION_TIME_BUDGET_MESSAGE_PREFIX
-            + f"評価ケースの回答生成を打ち切りました（時間切れになった工程: {stage}）。"
+            + f"評価ケースの処理を打ち切りました（時間切れになった工程: {stage}）。"
             + EVALUATION_TIME_BUDGET_MESSAGE_SUFFIX
         )
     limit = "時間内に"
     if error.timeout_seconds is not None:
         limit = f"上限の {format_timeout_limit(error.timeout_seconds)}以内に"
     return (
-        f"評価ケースの回答生成が{limit}終わりませんでした（時間切れになった工程: {stage}）。"
+        f"評価ケースの処理が{limit}終わりませんでした（時間切れになった工程: {stage}）。"
         "trace_id で監査ログを確認してください。"
     )
 

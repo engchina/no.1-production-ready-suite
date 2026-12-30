@@ -1,6 +1,8 @@
 "use client";
 
 
+import { useQueryClient } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
 import { searchProcessSteps } from "@/lib/answer-process";
 import {
   MessageText,
@@ -32,7 +34,7 @@ import {
 import {
   FileSearch,
   Plus,
-  Search as SearchIcon,
+  SendHorizontal,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -66,6 +68,7 @@ import {
   useAllSearchAnswerProfiles,
   useSearchAnswerModels,
   useSearchExtractionFields,
+  queryKeys,
 } from "@/lib/queries";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import { AnswerNotices } from "./AnswerDetailsPanel";
@@ -124,9 +127,9 @@ interface SearchRequestSnapshot {
   query: string;
   searchAnswerProfileId: string;
   generateAnswer: boolean;
-  /** 「拡張あり」で検索するか（#7456）。 */
   /** 選んだ回答のモデル（空は「既定」）。 */
   modelId: string;
+  /** 「拡張あり」で検索するか（#7456）。 */
   expanded: boolean;
   /** 自分の個人用の資料も検索するか（#7274）。 */
   includePersonal: boolean;
@@ -173,6 +176,7 @@ export function SearchClient() {
   const [citations, setCitations] = useState<RetrievedChunk[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   // 検索の失敗（要約・次の操作・「詳細」の trace_id などを出す。#2023）。
+  const queryClient = useQueryClient();
   const [searchError, setSearchError] = useState<unknown>(null);
   const [classification, setClassification] = useWorkspaceState<ClassificationFilterValues>(
     "search.classification",
@@ -409,6 +413,8 @@ export function SearchClient() {
     } catch (error) {
       if (controller.signal.aborted) return;
       setSearchError(error);
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（チャットと同じ。#7469）。
+      void queryClient.invalidateQueries({ queryKey: queryKeys.searchAnswerModels });
       finishRun();
       setPhase("error");
     } finally {
@@ -434,7 +440,16 @@ export function SearchClient() {
   const resubmit = () =>
     guardSubmit(async () => {
       if (!lastRequest) return;
-      await runRequest(lastRequest);
+      // 送ったモデルが使えなくなっていたら、同じ条件のまま、今選んでいるモデルで送り直す（#7469）。
+      const modelGone =
+        lastRequest.modelId && !modelSelection.options.some((model) => model.model_id === lastRequest.modelId);
+      if (modelGone && modelSelection.unavailable) {
+        // 回答の生成をオフにした後でも、選択欄を出して選び直せるようにする。
+        flushSync(() => setGenerateAnswer(true));
+        document.getElementById("chat-model")?.focus();
+        return;
+      }
+      await runRequest(modelGone ? { ...lastRequest, modelId } : lastRequest);
     });
 
   const cancel = () => {
@@ -813,9 +828,9 @@ export function SearchClient() {
                       running={isStreaming}
                       onRun={() => void submit()}
                       onStop={cancel}
-                      runLabel={t("search.button")}
+                      runLabel={t("search.send")}
                       stopLabel={t("search.cancel")}
-                      runIcon={SearchIcon}
+                      runIcon={SendHorizontal}
                       size="lg"
                       testId="search-run-stop"
                     />
@@ -837,7 +852,7 @@ export function SearchClient() {
                     }}
                     // 質問の入力欄は 3 製品で 3.5 行（チャット・NL2SQL の質問・Agent の実行の目標と同じ。#2008）。
                     rows={3.5}
-                    placeholder={t("search.placeholder")}
+                    placeholder={t("search.sendPlaceholder")}
                     // ラベルは読み上げだけ（sr-only）なので、欄の上に余白を空けない。
                     className="space-y-0"
                   />
@@ -850,7 +865,7 @@ export function SearchClient() {
           {phase === "idle" ? (
             <Card>
               <CardContent className="pt-5">
-                <EmptyState title={t("search.initialPrompt")} />
+                <EmptyState title={t("search.sendPrompt")} />
               </CardContent>
             </Card>
           ) : phase === "error" ? (
