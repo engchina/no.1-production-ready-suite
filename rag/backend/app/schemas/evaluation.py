@@ -918,6 +918,9 @@ class EvaluationJob(BaseModel):
     expanded: bool = False
     # 回答を生成したか（#7469）。
     generate_answer: bool = True
+    # 回答したモデル（#7472。生成しない・分からない評価は None）。名前は登録が無ければ ID。
+    answer_model_id: str | None = None
+    answer_model_name: str | None = None
     # 実行した利用者の表示名（分からない古い job・引けない利用者は None）。UUID は表示名を引く
     # ためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
@@ -944,6 +947,9 @@ class EvaluationJobSummary(BaseModel):
     expanded: bool = False
     # 回答を生成したか（#7469）。
     generate_answer: bool = True
+    # 回答したモデル（#7472。生成しない・分からない評価は None）。名前は登録が無ければ ID。
+    answer_model_id: str | None = None
+    answer_model_name: str | None = None
     # 実行した利用者の UUID は表示名を引くためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None

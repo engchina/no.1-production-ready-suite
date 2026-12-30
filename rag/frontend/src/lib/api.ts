@@ -2190,6 +2190,8 @@ export interface EvaluationJob {
   expanded: boolean;
   /** 回答を生成したか（#7469）。 */
   generate_answer: boolean;
+  /** 回答したモデルの名前（登録が無ければ ID。生成しない・分からない評価は null。#7472）。 */
+  answer_model_name: string | null;
   /** 実行した利用者の表示名（分からない古い job は null）。 */
   actor_display_name: string | null;
   /** 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。 */
@@ -2210,6 +2212,7 @@ export interface EvaluationJobSummary {
   search_answer_profile_name: string | null;
   expanded: boolean;
   generate_answer: boolean;
+  answer_model_name: string | null;
   actor_display_name: string | null;
   owned: boolean;
   can_cancel: boolean;

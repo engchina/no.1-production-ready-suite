@@ -122,9 +122,13 @@ def test_results_follow_the_row_number_even_when_questions_repeat() -> None:
 
 def test_expanded_result_is_named_in_the_column_headers() -> None:
     result = evaluation_workbook_with_results(
-        _workbook(), _metrics(_case("row-2")), {}, expanded=True
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True, answer_model="回答モデル A"
     )
-    columns = _headers(load_workbook(BytesIO(result))["評価リクエスト"])
+    sheet = load_workbook(BytesIO(result))["評価リクエスト"]
+    columns = _headers(sheet)
+    # 回答したモデル（#7472）。結果の無い行には書かない。
+    model = columns["評価結果（拡張あり）: 回答するモデル"]
+    assert [sheet.cell(row, model).value for row in (2, 3)] == ["回答モデル A", None]
     assert "評価結果（拡張あり）: 状態" in columns
     assert "評価結果: 状態" not in columns
 
@@ -138,6 +142,9 @@ def test_result_without_answers_leaves_the_answer_blank() -> None:
     columns = _headers(sheet)
     assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 状態"]).value == "成功"
     assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 回答"]).value is None
+    assert (
+        sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 回答するモデル"]).value is None
+    )
 
 
 def test_rows_without_results_are_marked_not_run_in_a_partial_result() -> None:

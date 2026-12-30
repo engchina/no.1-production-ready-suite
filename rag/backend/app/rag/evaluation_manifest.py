@@ -137,6 +137,23 @@ async def build_run_manifest(
     }
 
 
+async def evaluation_answer_model_id(
+    request: EvaluationRunRequest, *, settings: Settings, oracle: ManifestOracle
+) -> str | None:
+    """評価の回答に使うモデルの ID（#7472。manifest の ``models.answer`` と同じ解決）。
+
+    回答を生成しない評価と、プロファイルを読めずに分からない評価は None。
+    """
+    if not request.generate_answer:
+        return None
+    profile_id = request.search_answer_profile_id
+    profile = (
+        await _profile(oracle, profile_id) if profile_id and not request.answer_model_id else None
+    )
+    model_id = _answer_models(settings, profile, request.answer_model_id)["answer"]
+    return None if model_id == UNVERIFIED else model_id
+
+
 def _answer_models(
     settings: Settings, profile: Mapping[str, Any] | None, model_id: str | None = None
 ) -> dict[str, str]:

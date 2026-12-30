@@ -146,12 +146,13 @@ export function EvaluationHistory({
                   render: (job) => (
                     <RowTitleButton
                       title={formatDateTime(job.created_at)}
-                      // 375px では列を畳み、プロファイル・状態・判定を日時の下にまとめる。
+                      // 375px では列を畳み、プロファイル・モデル・状態・判定を日時の下にまとめる。
                       subtitle={
                         <span className="lg:hidden">
                           {evaluationHistoryProfileLabel(job)}
                           {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
-                          {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`} · {evaluationJobStatusLabel(job.status)}
+                          {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`}
+                          {job.answer_model_name ? ` · ${job.answer_model_name}` : ""} · {evaluationJobStatusLabel(job.status)}
                           {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
                         </span>
                       }
@@ -188,6 +189,14 @@ export function EvaluationHistory({
                   wideFrom: "lg",
                   className: "whitespace-nowrap align-top",
                   render: (job) => t(job.generate_answer ? "search.expanded.on" : "search.expanded.off"),
+                },
+                {
+                  key: "answerModel",
+                  header: t("evaluation.history.column.answerModel"),
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "break-words align-top",
+                  render: (job) => job.answer_model_name ?? "—",
                 },
                 {
                   key: "status",
