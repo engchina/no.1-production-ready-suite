@@ -44,6 +44,8 @@ export interface SelectFieldOption<T extends string = string> {
 interface SelectFieldProps<T extends string> {
   id: string;
   label: string;
+  /** 画面のラベルと違う読み上げ名（翻訳済み。TextField の `aria-label` と同じ。例: 行の番号を含む名前）。画面のラベルの文字を含める。 */
+  "aria-label"?: string;
   value: T;
   options: readonly SelectFieldOption<T>[];
   /** 展開した選択肢の長いラベルを省略せず折り返す。既定は単一行。 */
@@ -186,6 +188,7 @@ export { selectPortalContainer };
 export function SelectField<T extends string>({
   id,
   label,
+  "aria-label": ariaLabel,
   value,
   options,
   onValueChange,
@@ -451,7 +454,8 @@ export function SelectField<T extends string>({
             ref={listboxRef}
             id={listboxId}
             role="listbox"
-            aria-labelledby={labelId}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabel ? undefined : labelId}
             data-floating-menu-placement={position?.placement}
             className={cn(
               // 幅は欄の幅以上で、選択肢の名前が入る幅（w-max。上限は画面の幅。floating-menu の stretch。#5264）。
@@ -577,7 +581,8 @@ export function SelectField<T extends string>({
           aria-haspopup="listbox"
           aria-invalid={Boolean(error)}
           aria-required={required || undefined}
-          aria-labelledby={labelId}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : labelId}
           aria-describedby={describedBy}
           aria-activedescendant={open && activeIndex >= 0 ? optionId(id, activeIndex) : undefined}
           disabled={disabled}

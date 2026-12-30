@@ -55,3 +55,42 @@ test("前に選んだモデルが使えなくなったら、選び直すまで�
   await chooseChatModel(page, "モデル A");
   expect((await sendAndReadBody(page, isSend)).model_id).toBe("model-a");
 });
+
+test("選べるモデルが 1 つでも選べ、「既定」の名前は業務 Agent の切り替えに追従する（#7432）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  await mockChatModels(page, 1);
+  const [base] = mockApi.state.agents;
+  const agent = (id: string, name: string, published: string, draft = published) => ({
+    ...structuredClone(base),
+    id,
+    name,
+    model_id: draft,
+    versions: [{ ...structuredClone((base.versions as object[])[0]), version: 1, model_id: published }],
+    published_version: 1,
+  });
+  mockApi.state.agents = [
+    agent("default", "合成 Agent A", ""),
+    // 下書きのモデルを変えても、公開中の版のモデルで実行する。
+    agent("agent-b", "合成 Agent B", "model-b", "model-a"),
+    agent("agent-c", "合成 Agent C", "removed"),
+  ];
+  mockApi.state.modelDisplayNames = { "": "モデル C", "model-a": "モデル A", "model-b": "モデル B" };
+  await page.goto("/chat?agent_id=default");
+  const model = page.getByTestId("chat-model-row").getByRole("combobox");
+  await expect(model).toHaveText("既定（モデル C）");
+  await model.click();
+  await expect(page.getByRole("option")).toHaveText(["既定（モデル C）", "モデル A"]);
+  await page.keyboard.press("Escape");
+
+  for (const [name, label] of [
+    ["合成 Agent B", "既定（モデル B）"],
+    // 登録に無いモデルの名前は分からない。
+    ["合成 Agent C", "既定"],
+  ]) {
+    await page.locator("#chat-agent").click();
+    await page.getByRole("option", { name }).click();
+    await expect(model).toHaveText(label);
+  }
+  await chooseChatModel(page, "モデル A");
+  const isSend = (request: Request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/runs";
+  expect((await sendAndReadBody(page, isSend)).model_id).toBe("model-a");
+});

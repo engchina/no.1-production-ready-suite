@@ -439,6 +439,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     models: chatModels.data,
     lastModelId: lastRun && ((lastRun.metadata.chat_model_id as string | undefined) ?? null),
   });
+  // 「既定」で使うモデル。実行と同じく公開中の版（「試す」は下書き）のモデルで、空なら既定のテキストモデル（#7432）。
+  const defaultModelId =
+    (tryTarget
+      ? undefined
+      : selectedAgent?.versions?.find((version) => version.version === selectedAgent.published_version)?.model_id) ??
+    selectedAgent?.model_id ??
+    "";
+  const defaultModelName = selectedAgent && agents.data?.model_display_names?.[defaultModelId];
   // 持ち主以外（system_admin）が送った往復の、送った人の表示名（#1928）。#3244 より前に system_admin が他の利用者の
   // 会話で送った往復は消さずに、送った人を添えて出す。
   const senderNames = thread.data?.sender_display_names ?? NO_SENDER_NAMES;
@@ -1229,7 +1237,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                         disabled={agentsLoading}
                       />
                     ) : null}
-                    <ChatModelSelect selection={modelSelection} disabled={stoppable} />
+                    <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={stoppable} />
                     {personalAvailable ? (
                       <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={stoppable} />
                     ) : null}

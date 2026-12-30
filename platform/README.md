@@ -279,7 +279,7 @@ API は 422 で「既定のテキストモデルを選択してください。�
 
 - 既定は **1792**（`pr_backend_core.token_estimate.DEFAULT_IMAGE_INPUT_TOKENS`。数値の正本はここだけ）。このシステムの LLM / VLM は OCI Generative AI 経由なので、OCI の公式文書の値に合わせた（2026-11-17 に確認）: xAI Grok 4.3（https://docs.oracle.com/en-us/iaas/Content/generative-ai/xai-grok-4-3.htm ）と Grok 4.20 Multi-Agent（https://docs.oracle.com/en-us/iaas/Content/generative-ai/xai-grok-4-20-multi-agent.htm ）は「each converted image is more than 256 and less than 1,792 tokens」、512 x 512 は約 1,610。Cohere Command A Vision も 512 x 512 は約 1,610。
 - **モデルごとに上書きできる**: 欄に値を入れたモデルはその値（1〜2000000 の整数。範囲外は保存（422）・読み込みとも検証エラー）、空欄のモデルは値を保存せず（`null`）既定を使う。既定を変えると、値の無いモデルすべてに効く。モデルの公式文書の画像 1 枚の最大の token 数を入れる。値の解釈は `pr_system_settings.model.image_input_tokens_to_use` / `enterprise_ai_image_input_tokens` の 1 か所（登録に無い ID も既定）。
-- 画面: 空欄の欄は placeholder に「<既定>（既定）」、説明（「推論の量・入力と出力の上限・画像 1 枚の入力について」）に「未入力のときは <既定> を使います」と出典へのリンクを出す。既定と出典の URL はモデル設定の API（`ModelSettingsData.default_image_input_tokens` / `default_image_input_tokens_source_url`）の値で、画面に書き写さない。
+- 画面: 空欄の欄は placeholder に「<既定>（既定）」、説明（「登録モデルの項目について」）に「空欄なら <既定> を使います」と出典へのリンクを出す。既定と出典の URL はモデル設定の API（`ModelSettingsData.default_image_input_tokens` / `default_image_input_tokens_source_url`）の値で、画面に書き写さない。
 - 使う製品: RAG（根拠の画像を添付する回答の生成の入力の上限の判定。backend が回答・Vision のモデルの値を `rag_engine` に渡す）、Agent（ツールの結果の画像を含む入力の予算。`context_window` が Run のモデルの値で数える）。
 - 保存の形式: `model-settings.json` は version 7 で、`enterprise_ai.models[].image_input_tokens` を書く（空欄は `null`）。version 6 は項目なし = 既定として読める。
 
@@ -304,7 +304,7 @@ API は 422 で「既定のテキストモデルを選択してください。�
     `OCI_ENTERPRISE_AI_REASONING_EFFORT` / `OCI_ENTERPRISE_AI_VLM_REASONING_EFFORT`。回答・評価・検証）。env・config で渡す値は「送る値」（`none` は空）。
   - NL2SQL: `enterprise_ai_client`（SQL 生成・評価・オントロジーの VLM など、テキストと画像のすべての呼び出しと接続テスト）。
   - Agent: 組み込み Runtime の SDK の `ModelSettings(reasoning=…)`（Run と品質評価の判定）とモデルの接続テスト。
-- NL2SQL の Select AI・Select AI Agent には効かない（AI profile（`DBMS_CLOUD_AI`）に推論の量の属性が無い。画面の推論の量の説明と、
+- NL2SQL の Select AI・Select AI Agent には効かない（AI profile（`DBMS_CLOUD_AI`）に推論の量の属性が無い。
   業務プロファイルの Select AI 設定に書いている）。
 - `max_output_tokens` は思考の token も含むので、推論の量を減らすと出力上限での未完了（#987）も減る。
 - 推論型のモデルの 1 回の呼び出しが数十秒になり、回答は LLM を複数回呼ぶ（分割読取・参照の補充）ため、RAG の回答の通しの上限
