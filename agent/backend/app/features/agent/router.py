@@ -91,6 +91,8 @@ from pr_system_settings.model import (
     ModelSettingsTestRequest,
     build_model_router,
     enterprise_ai_connection_for_model,
+    enterprise_ai_default_model_id,
+    enterprise_ai_model_catalog,
     model_payload,
     output_token_budget,
     reasoning_payload,
@@ -4247,6 +4249,25 @@ async def list_agents(request: Request) -> ApiResponse[AgentsData]:
     return ApiResponse(data=data)
 
 
+def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
+    """業務 Agent の model_id → 実行で使うモデルの表示名（`resolve_model_target` と同じ決め方）。"""
+    settings = get_settings()
+    default_id = enterprise_ai_default_model_id(settings)
+    names = {
+        model.model_id: model.display_name or model.model_id
+        for model in enterprise_ai_model_catalog(settings)
+    }
+    used = {""}
+    for agent in agents:
+        published = agent.published()
+        used.update({agent.model_id, published.model_id if published else ""})
+    return {
+        model_id: names[resolved]
+        for model_id in sorted(used)
+        if (resolved := model_id.strip() or default_id) in names
+    }
+
+
 async def _agents_data(agents: list[AgentProfile]) -> AgentsData:
     """業務 Agent の一覧と、版の公開者の表示名（画面は表示名で出す。#1696）。"""
     publishers = sorted(
@@ -4265,6 +4286,7 @@ async def _agents_data(agents: list[AgentProfile]) -> AgentsData:
         user_display_names=names,
         max_published_versions=max_published_versions(),
         owner_display_names=owner_names,
+        model_display_names=_model_display_names(agents),
     )
 
 
