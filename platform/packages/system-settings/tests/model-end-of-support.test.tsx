@@ -147,7 +147,10 @@ describe("使っている所と後継への切り替え", () => {
       usage("5", { blocked_reason: "手で直してください。" }),
     ];
     let failures = new Set(["2"]);
+    let linksWhileSwitching: number | undefined;
     const switchModelUsages = vi.fn<ModelSettingsApi["switchModelUsages"]>(async (payload) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      linksWhileSwitching ??= document.querySelectorAll('[data-testid="model-usage-manual-list"] a').length;
       const results = payload.items.map((item) => ({
         ...item,
         status: failures.has(item.id) ? ("failed" as const) : ("switched" as const),
@@ -209,6 +212,10 @@ describe("使っている所と後継への切り替え", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["choices"] });
     // 全体の既定も読み直す（画面に古いモデルを残さない）。
     expect(host.querySelector("#enterprise-default-text-model")?.textContent).toContain("モデル b");
+
+    // 処理中は、結果を見る前に画面を移らせない。
+    expect(linksWhileSwitching).toBe(0);
+    expect(manual().querySelectorAll("a")).toHaveLength(2);
 
     // 失敗した所だけが選ばれたまま残り、やり直せる。
     expect(submit.textContent).toContain("1 件を切り替え");

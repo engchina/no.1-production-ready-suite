@@ -216,7 +216,8 @@ export function ModelUsageSheet({
       rowHeader: true,
       className: "min-w-28",
       render: (row) => {
-        const href = usageHref?.(row);
+        // 結果をシートの中に出すので、処理中は画面を移らせない（閉じないのと同じ）。
+        const href = mutation.isPending ? undefined : usageHref?.(row);
         return href ? (
           <Link
             to={href}
