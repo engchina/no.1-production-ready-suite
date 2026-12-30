@@ -8,7 +8,6 @@
 | いつ読むか | 読む文書 |
 |---|---|
 | `platform/` `rag/` `nl2sql/` `agent/` の下で作業する前（repo の直下で起動したときも） | その下の `AGENTS.md` |
-| `suite/` の下で作業する前 | [docs/agents/repo-structure.md](./docs/agents/repo-structure.md) と [suite/evaluation/README.md](./suite/evaluation/README.md) |
 | `terraform/` の下で作業する前 | [docs/agents/deploy.md](./docs/agents/deploy.md) と [terraform/README.md](./terraform/README.md) |
 | `skills/` の下で作業する前 | [docs/agents/prompts.md](./docs/agents/prompts.md) と [skills/README.md](./skills/README.md) |
 | repo の構成・package の場所・製品間の連携の方法を確かめるとき | [docs/agents/repo-structure.md](./docs/agents/repo-structure.md) |
@@ -43,7 +42,7 @@
 
 ## 依存の向き
 
-- **依存の向きは `platform/` → 各製品・`suite/` の一方向。** platform は製品・suite を、製品は suite を import しない。suite は platform の公開の package だけに依存する。製品同士はコードで依存せず、HTTP API（呼び先の `POST /api/mcp`）で連携する。RAG / NL2SQL の backend は Agent を呼ばない（向きは外部のクライアント → Agent → RAG / NL2SQL）。画面だけは、「AI 活用」の画面と製品の切り替えのために、ほかの製品へのリンクと API の呼び出しをしてよい（[D-7348](./docs/decisions/D-7348-ai-use-one-set.md)）。連携の方法と境界のテストは [docs/agents/repo-structure.md](./docs/agents/repo-structure.md)。
+- **依存の向きは `platform/` → 各製品の一方向。** platform は製品を import しない。製品同士はコードで依存せず、HTTP API（呼び先の `POST /api/mcp`）で連携する。RAG / NL2SQL の backend は Agent を呼ばない（向きは外部のクライアント → Agent → RAG / NL2SQL）。画面だけは、「AI 活用」の画面と製品の切り替えのために、ほかの製品へのリンクと API の呼び出しをしてよい（[D-7348](./docs/decisions/D-7348-ai-use-one-set.md)）。連携の方法と境界のテストは [docs/agents/repo-structure.md](./docs/agents/repo-structure.md)。
 
 ## 開発の流れ
 

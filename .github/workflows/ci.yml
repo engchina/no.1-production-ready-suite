@@ -15,13 +15,12 @@ name: CI
 # frontend が読む frontend の外のファイル・backend が読む frontend のファイルが filter に入っていることは
 # platform/scripts/ci_frontend_paths.py が確かめる。
 # MCP ツールの契約（platform/contracts/mcp/）は 3 製品の backend のテストだけが読むので、backend の job だけを動かす（#1531）。
-# RAG の job は、RAG が読む契約（rag_contracts: rag-tools.json と、Agent の回答の節の事例を除く answer-passages）の
+# RAG の job は、RAG が読む契約（rag_contracts: rag-tools.json と answer-passages）の
 # 変更と、RAG の出力の合成の例（fixtures/rag-tool-outputs.json）の変更でだけ動く。Agent・NL2SQL の MCP の契約と
 # Agent の評価の共有の fixture は RAG が読まない（#3240。
 # rag/backend/tests/test_product_boundaries.py が rag のコードから読まないことを確かめる）。
-# 製品横断の評価（suite/evaluation。独立の uv project）は Suite / Evaluation が、platform の採点の部品
-# （platform/packages/evaluation_scoring）は Platform / evaluation_scoring と、それを使う RAG / Backend・Agent / Backend・Suite / Evaluation が
-# 確かめる（#3240）。採点の部品は platform_other から外し、ほかの製品の job は動かさない。
+# platform の採点の部品（platform/packages/evaluation_scoring）は Platform / evaluation_scoring と、それを使う
+# RAG / Backend・Agent / Backend が確かめる（#3240）。採点の部品は platform_other から外し、ほかの製品の job は動かさない。
 # Anthropic Claude の Messages API の呼び出しの部品（platform/packages/anthropic_messages。#5546）は
 # Platform / anthropic_messages が確かめる。pr_system_settings（モデルの接続テスト）が依存するので、platform_backend にも
 # 入れ、system_settings_backend と 3 製品の backend の job も動かす（platform_other からは外す）。
@@ -146,7 +145,7 @@ jobs:
       # `--skip-editable`: 自分たちの package（editable で入る backend と platform の package）は PyPI に無いので問い合わせない。
       # PyPI が存在しない名前に 404 ではなく 503 を返し続け、pip-audit が失敗したため（#344）。
       platform_backend_core_deps: ${{ steps.filter.outputs.platform_backend_core_deps == 'true' || steps.filter.outputs.ci == 'true' }}
-      # platform の採点の部品（#3240）。RAG / Backend と Suite / Evaluation も動かす。
+      # platform の採点の部品（#3240）。RAG / Backend と Agent / Backend も動かす。
       platform_evaluation_scoring: >-
         ${{ steps.filter.outputs.platform_evaluation_scoring == 'true' || steps.filter.outputs.ci == 'true' }}
       platform_enterprise_ai_deps: >-
@@ -159,10 +158,6 @@ jobs:
       platform_evaluation_scoring_deps: >-
         ${{ steps.filter.outputs.platform_evaluation_scoring_deps == 'true' || steps.filter.outputs.ci == 'true' }}
       env_examples: ${{ steps.filter.outputs.env_examples }}
-      # 製品横断の評価（suite/evaluation。#3240）と、そのテストが読む platform・製品の評価セットのファイル。
-      suite_evaluation: ${{ steps.filter.outputs.suite_evaluation == 'true' || steps.filter.outputs.ci == 'true' }}
-      suite_evaluation_deps: >-
-        ${{ steps.filter.outputs.suite_evaluation_deps == 'true' || steps.filter.outputs.ci == 'true' }}
       platform_system_settings_deps: ${{ steps.filter.outputs.platform_system_settings_deps == 'true' || steps.filter.outputs.ci == 'true' }}
       rag_deps: ${{ steps.filter.outputs.rag_deps == 'true' || steps.filter.outputs.ci == 'true' }}
       nl2sql_deps: ${{ steps.filter.outputs.nl2sql_deps == 'true' || steps.filter.outputs.ci == 'true' }}
@@ -243,7 +238,7 @@ jobs:
               - "platform/packages/enterprise_ai/**"
               # Anthropic Claude の Messages API の呼び出しの部品（pr_system_settings の接続テストが使う。#5546）。
               - "platform/packages/anthropic_messages/**"
-            # 製品の評価と suite の評価が共有する採点の部品（#3240）。使うのは RAG / Agent の backend と suite
+            # RAG と Agent の評価が共有する採点の部品（#3240）。使うのは RAG / Agent の backend
             # （Agent は品質評価の反復試行の集計と区間。#2582）。
             platform_evaluation_scoring:
               - "platform/packages/evaluation_scoring/**"
@@ -263,43 +258,22 @@ jobs:
             # 製品の設定の見本。Platform / system_settings_backend のテストが区分を確かめる（#7214）。
             env_examples:
               - "*/backend/.env.example"
-            # 製品横断の評価（#3240・#3417）。テストは Agent と RAG の MCP の契約と共有の fixture、Agent の回答の節の契約、
-            # 製品の評価セット（rag/evaluation の JSON）、製品と platform の package の依存（suite に依存しないこと）を読む。
-            suite_evaluation:
-              - "suite/evaluation/**"
-              - "platform/packages/evaluation_scoring/**"
-              # LLM による判定が使う OCI Enterprise AI の呼び方（#3418）。
-              - "platform/packages/enterprise_ai/**"
-              - "platform/contracts/mcp/agent-tools.json"
-              - "platform/contracts/mcp/rag-tools.json"
-              - "platform/contracts/mcp/fixtures/**"
-              - "platform/contracts/answer-passages/unverified-section.json"
-              - "rag/evaluation/*/*.json"
-              - "platform/packages/*/pyproject.toml"
-              - "rag/backend/pyproject.toml"
-              - "nl2sql/backend/pyproject.toml"
-              - "agent/backend/pyproject.toml"
-            suite_evaluation_deps:
-              - "suite/evaluation/uv.lock"
-              - "suite/evaluation/pyproject.toml"
             # NL2SQL / Frontend のロジックテスト（tests/*-contract.test.ts）が読む、共通設定 API の backend の定義。
             nl2sql_frontend_contract:
               - "platform/packages/system_settings_backend/src/pr_system_settings/model.py"
               - "platform/packages/system_settings_backend/src/pr_system_settings/database.py"
-            # RAG / Engine・RAG / Backend（rag_contracts）・Agent / Backend のテストが読む、回答の出典の行・段落の分け方・Agent の回答の節の事例（#1370・#1455・#1456）と、
+            # RAG / Engine・RAG / Backend（rag_contracts）・Agent / Backend のテストが読む、回答の出典の行・段落の分け方（#1370・#1455）と、
             # 両方の backend が実行のときに読む段落の分け方の語（vocabulary.json。#2197）。
             answer_passages_contract:
               - "platform/contracts/answer-passages/**"
             mcp_contract:
               - "platform/contracts/mcp/**"
-            # RAG が読む契約（#3240）。Agent の回答の節の事例（unverified-section.json）は Agent と suite だけが読み、
-            # RAG は Agent の回答の形式を持たない。
+            # RAG が読む契約（#3240）。
             rag_contracts:
               - "platform/contracts/mcp/rag-tools.json"
               # RAG の出力の合成の例（Agent の fake が使い、RAG のテストが RAG の出力の型で読めることを確かめる）。
               - "platform/contracts/mcp/fixtures/rag-tool-outputs.json"
               - "platform/contracts/answer-passages/**"
-              - "!platform/contracts/answer-passages/unverified-section.json"
             # 製品の backend（frontend を除く製品のすべて。#1592）。
             rag_backend:
               - "rag/**"
@@ -971,7 +945,7 @@ jobs:
           echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
           exit "$rc"
 
-  # 製品の評価と suite の評価が共有する採点の部品（#3240）。標準 library だけ。
+  # RAG と Agent の評価が共有する採点の部品（#3240）。標準 library だけ。
   platform-evaluation-scoring:
     name: Platform / evaluation_scoring (pr_evaluation_scoring)
     needs: changes
@@ -2362,69 +2336,6 @@ jobs:
 
   # 1 台の Compute の配備の検証（#1592）。RAG / NL2SQL / Agent の init_script.sh と配備のスクリプト・Terraform の
   # stack・platform/deploy を 1 つの job で検査する（以前の 4 つの job。中身は suite-deploy.yml。release も再利用する）。
-  # 製品横断の評価（suite/evaluation。#3240）。製品は公開の MCP の台本（MockTransport）で再生し、実サービスは呼ばない。
-  suite-evaluation:
-    name: Suite / Evaluation
-    needs: changes
-    if: needs.changes.outputs.suite_evaluation == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: suite/evaluation
-    outputs:
-      counts: ${{ steps.measure.outputs.counts }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          prune-cache: true
-          cache-dependency-glob: suite/evaluation/uv.lock
-          save-cache: ${{ github.event_name == 'push' }}
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: uv sync --locked --dev
-
-      - name: Format check
-        run: uv run ruff format --check .
-
-      - name: Lint
-        run: uv run ruff check .
-
-      - name: Type check
-        run: uv run mypy src tests
-
-      - name: Test
-        run: uv run pytest -n auto --durations=20 --junitxml="$RUNNER_TEMP/tests.xml"
-
-      - name: Security scan
-        run: uv run bandit -r src
-
-      - name: Dependency audit
-        if: needs.changes.outputs.suite_evaluation_deps == 'true'
-        run: uv run pip-audit --skip-editable
-
-      - name: Record test counts
-        if: always()
-        id: measure
-        working-directory: .
-        run: |
-          rc=0
-          python3 scripts/integration_results.py junit "$RUNNER_TEMP/tests.xml" "$RUNNER_TEMP/counts.json" || rc=$?
-          echo "counts=$(cat "$RUNNER_TEMP/counts.json")" >> "$GITHUB_OUTPUT"
-          exit "$rc"
-
   suite-deploy:
     name: Suite / Deploy
     needs: changes
@@ -2767,7 +2678,6 @@ jobs:
       - rag-browser-oracle
       - nl2sql-browser-oracle
       - http-integration
-      - suite-evaluation
       - rag-oracle
       - nl2sql-oracle
       - agent-oracle
@@ -2789,7 +2699,7 @@ jobs:
             rag-engine rag-parser-docling rag-parser-unstructured rag-e2e \
             agent-e2e nl2sql-e2e http-integration agent-oracle \
             rag-oracle nl2sql-oracle agent-browser-oracle rag-browser-oracle \
-            nl2sql-browser-oracle suite-evaluation >> "$GITHUB_STEP_SUMMARY"
+            nl2sql-browser-oracle >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check results
         if: always()

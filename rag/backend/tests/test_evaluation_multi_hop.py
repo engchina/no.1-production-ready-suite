@@ -24,10 +24,10 @@ from app.rag.evaluation import _case_error_result, score_case_answers, summarize
 from app.schemas.evaluation import (
     EvaluationCase,
     EvaluationCaseResult,
-    EvaluationMetrics,
     EvaluationRunRequest,
 )
 from app.schemas.search import RetrievedChunk, SearchDiagnostics, SearchResponse
+from tests.evaluation_set_support import referenced_files
 
 RAG_DIR = Path(__file__).resolve().parents[2]
 CORPUS = RAG_DIR / "evaluation" / "multi-hop"
@@ -128,11 +128,9 @@ def test_multi_hop_evidence_is_written_in_its_sources_and_corpus() -> None:
     """必要な根拠の語句は、指した資料の原稿と、同梱の PDF / xlsx に実際に書いてある。"""
     from pypdf import PdfReader
 
-    from app.rag.evaluation_corpus_cli import referenced_files
-
     payload, request = _load_set()
     names = referenced_files(payload)
-    # 紛らわしい資料（旧版・別の会社・似た承認の規程）も、評価の CLI が取り込むよう 1 問は参照する。
+    # 紛らわしい資料（旧版・別の会社・似た承認の規程）も、1 問は参照する。
     assert len(names) == 16
     assert all((CORPUS / name).is_file() for name in names)
     pdf_text = {
@@ -512,49 +510,6 @@ def test_answer_keywords_ignore_width_case_and_spaces(
     case = EvaluationCase(id="k", query="q", required_evidence=evidence)
     result = _scored(case, _response([("doc", answer)], answer=answer))
     assert result.required_evidence_recall == (1.0 if hit else 0.0)
-
-
-# ---- CLI -----------------------------------------------------------------------------------
-
-
-def _metrics_with_breakdowns() -> EvaluationMetrics:
-    bridge = _scored(
-        _chain_case("b1", "bridge", 2),
-        _response(
-            [("ledger", "SYS-101"), ("org", "経理部の承認者は管理本部長です")],
-            answer="管理本部長です。",
-        ),
-    )
-    single = _scored(
-        _chain_case("s1", "comparison", 1, split="holdout"),
-        _response([("ledger", "SYS-101")], answer="不明"),
-    )
-    return summarize_case_results([bridge, single])
-
-
-def test_evaluation_cli_surfaces_chain_rate_and_breakdowns(tmp_path: Path) -> None:
-    from app.rag.evaluation_cli import (
-        _gate_summary,
-        _load_evaluation_request,
-        _metrics_trend,
-    )
-
-    metrics = _metrics_with_breakdowns()
-    trend = _metrics_trend(metrics)
-    assert trend["required_evidence_recall"] == 0.75
-    assert trend["reasoning_type_breakdown"]["bridge"]["metrics"]["required_evidence_recall"] == 1.0
-    assert trend["hops_breakdown"]["1"]["case_count"] == 1
-    summary = _gate_summary(metrics, passed=False)
-    assert "required_evidence_recall=0.75" in summary
-    assert "reasoning_type=bridge: cases=1, errors=0" in summary
-    assert "hops=2: cases=1" in summary
-
-    golden = tmp_path / "set.json"
-    golden.write_text((CORPUS / "multi-hop.json").read_text(encoding="utf-8"), encoding="utf-8")
-    loaded = _load_evaluation_request(golden, split="dev")
-    assert loaded["cases"]
-    assert {case["split"] for case in loaded["cases"]} == {"dev"}
-    assert {case["reasoning_type"] for case in loaded["cases"]} >= {"bridge"}
 
 
 # ---- 資料の生成 ----------------------------------------------------------------------------

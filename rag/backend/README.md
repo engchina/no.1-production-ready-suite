@@ -222,9 +222,7 @@ Hybrid retrieval は Reciprocal Rank Fusion を使います。`RAG_RRF_K` で RR
 
 `POST /api/evaluation/run` は aggregate metrics に加えて `passed`、`error_count`、`threshold_failures`、`case_results` を返します。`thresholds` を指定すると precision / recall / MRR / 回答キーワード命中率 / groundedness pass rate の最低値を CI gate として評価できます。検索の方式（`mode`）と rerank の件数（`rerank_top_n`）は受け付けません（#591）。各 case の `trace_id`、`status`、取得 document id、関連 document id、hit document id、case 単位の precision / recall / reciprocal rank、回答キーワード命中、groundedness pass / score / overlap count、guardrail warning、diagnostics、error type を含むため、CI や nightly 評価で失敗した golden case を追跡できます。1 case の検索失敗や timeout は batch 全体を中断せず `status=error` として返し、`passed=false` にします。評価 runner が捕捉した case 失敗は `rag_search_audit` にも残し、timeout は `error_stage=timeout`、その他の case 例外は `error_stage=evaluation` として trace できます。
 
-`evaluation/golden-set.example.json` は評価 API の request schema に合うテンプレートです。実データ投入後に document id と期待キーワードを差し替え、`evaluation/golden-set.json` として CI / staging gate に使います。
-
-CI / nightly では `python -m app.rag.evaluation_cli` を使うと、golden set を評価 API に POST し、レスポンス JSON を artifact として保存しつつ終了コードで gate できます。exit `0` は成功、exit `1` は品質 gate 失敗、exit `2` は golden set / 引数不備、exit `3` は評価 API 接続・HTTP・レスポンス形式の問題です。
+`evaluation/golden-set.example.json` は評価 API の request schema に合うテンプレートです。実データ投入後に document id と期待キーワードを差し替え、`evaluation/golden-set.json` として使います。評価は「品質評価」の画面で実行します（評価の CLI は持ちません。#7470）。
 
 ## Staging smoke test
 

@@ -1,6 +1,6 @@
 """外部の AI の呼び出し（生成・判定・質問の拡張・埋め込み・再ランク）の記録と再生（#59）。
 
-評価の CLI だけが ``use_external_calls`` で文脈（``ContextVar``）に記録・再生の session を置く。session が
+``use_external_calls`` で文脈（``ContextVar``）に記録・再生の session を置く。session が
 無い文脈（通常の質問・取込・job の評価）は何もしない（実の API を呼ぶ）。worker thread は文脈を引き継ぐ
 （``asyncio.to_thread`` / ``contextvars.copy_context``）ので、回答の thread の中の呼び出しも同じ session を見る。
 

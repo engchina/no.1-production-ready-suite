@@ -1943,21 +1943,6 @@ async def test_split_breakdown_reports_metrics_per_split() -> None:
     assert plain.split_breakdown == {}
 
 
-def test_trend_includes_split_breakdown_and_evidence_recall() -> None:
-    from app.rag.evaluation_cli import _metrics_trend
-    from app.schemas.evaluation import EvaluationSplitSummary
-
-    trend = _metrics_trend(
-        EvaluationMetrics(
-            case_count=1,
-            required_evidence_recall=0.5,
-            split_breakdown={"holdout": EvaluationSplitSummary(case_count=1, metrics={"mrr": 1.0})},
-        )
-    )
-    assert trend["required_evidence_recall"] == 0.5
-    assert trend["split_breakdown"]["holdout"]["metrics"] == {"mrr": 1.0}
-
-
 def test_summarize_answer_judgement_keeps_judge_diagnostics() -> None:
     """判定の診断（呼び出しと再試行の回数）は、採点できなかったケースにも残す（#3570）。"""
     diagnostics: dict[str, object] = {

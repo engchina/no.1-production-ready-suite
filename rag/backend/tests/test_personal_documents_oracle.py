@@ -30,7 +30,6 @@ from app.config import get_settings
 from app.main import app
 from app.mcp import tools as mcp_tools
 from app.mcp.tools import _caller_registered_personal_documents
-from app.rag import evaluation_run_cli
 from app.rag.document_file_url import issue_document_file_token
 from app.rag.personal_documents import PERSONAL_DOCUMENT_LABEL
 from app.rag.request_context import (
@@ -40,6 +39,7 @@ from app.rag.request_context import (
     current_audit_request_context,
     reset_audit_request_context,
     set_audit_request_context,
+    system_access_context,
 )
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.document import IngestionJob, IngestionJobPhase, IngestionJobStatus
@@ -642,22 +642,14 @@ def test_feedback_without_any_record_is_not_promoted(world: World) -> None:
         world.headers["owner"] = owner
 
 
-def test_evaluation_cli_does_not_search_personal_documents(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """評価の CLI の範囲。検索の条件そのものを流し、個人用の chunk が 0 件なことを確かめる。"""
-    seen: list[AuditRequestContext] = []
-
-    def capture(_args: object) -> int:
-        seen.append(current_audit_request_context())
-        return 0
-
-    monkeypatch.setattr(evaluation_run_cli, "_run", capture)
-    assert evaluation_run_cli.main(["run", "golden.json"]) == 0
+def test_system_access_does_not_search_personal_documents(world: World) -> None:
+    """CLI の範囲。検索の条件そのものを流し、個人用の chunk が 0 件なことを確かめる。"""
+    with system_access_context():
+        system = current_audit_request_context()
 
     async def found() -> set[str]:
         # `oracle_db` は印の無い context を差し替えるので、request_id だけを足す。
-        token = set_audit_request_context(replace(seen[0], request_id="evaluation-cli"))
+        token = set_audit_request_context(replace(system, request_id="system-access"))
         try:
             where, binds = _oracle_retrieval_where({})
             rows = await OracleClient()._fetch_all(

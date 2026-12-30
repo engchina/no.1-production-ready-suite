@@ -59,7 +59,7 @@ LOGISTICS_ORGANIZATION = "logistics-organization-rules.pdf"
 LOGISTICS_LEDGER = "logistics-system-ledger.xlsx"
 # 複数ページの章節を持つ資料（#1438）。
 INSPECTION = "server-room-inspection.pdf"
-# 文書の版（#1366）: 旧版 → 置き換えた新しい版。取り込み（`evaluation_corpus_cli`）が旧版を
+# 文書の版（#1366）: 旧版 → 置き換えた新しい版。画面で評価するときは、文書詳細の「版」で旧版を
 # 「新しい版に置き換えた文書」として登録し、既定の検索から外す（製品で旧版を扱うときと同じ）。
 DOCUMENT_VERSIONS: tuple[tuple[str, str], ...] = (
     (APPROVAL_2023, APPROVAL),
@@ -2475,7 +2475,7 @@ def build_golden_set(documents: Sequence[Document]) -> dict[str, Any]:
     referenced = {name for case in cases for name in case["relevant_document_ids"]}
     unused = [doc.file_name for doc in documents if f"file:{doc.file_name}" not in referenced]
     if unused:
-        # 評価の CLI は評価セットが参照するファイルだけを取り込む。紛らわしい資料も 1 問は参照する。
+        # 紛らわしい資料も 1 問は参照する。
         raise ValueError(f"どの問も参照しない資料があります: {unused}")
     return {
         "top_k": TOP_K,
