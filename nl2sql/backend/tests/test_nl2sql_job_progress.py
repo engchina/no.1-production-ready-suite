@@ -71,6 +71,13 @@ def jobs(monkeypatch: pytest.MonkeyPatch, trace_table: TraceTable) -> Fixture:  
     return _worker(repository), repository
 
 
+# Select AI の SQL は安全確認を省く（#1523）。
+_DONE_STATES = [f"{step}:{'skipped' if step == 'safety_check' else 'done'}" for step in _STEPS]
+# 生成した SQL を止めるのは、空欄の抽出条件に WHERE が付いたときなど。
+_EMPTY_FILTER_REQUEST = _request().model_copy(update={"question": "注文一覧\n抽出条件："})
+_FILTERED = '{"sql":"SELECT ID FROM APP.ORDERS WHERE ID = 1","explanation":"一覧"}'
+
+
 def start(service: Nl2SqlService, req: JobCreateRequest | None = None) -> str:
     created = service.start_job(
         req or _request(), actor_user_uuid="user-1", actor_is_system_admin=True
@@ -163,7 +170,7 @@ def test_done_job_writes_the_span_tree_to_the_table(
     # snapshot: span ごとに 1 件と終端。番号はこの一覧の中の番号。
     assert [event.seq for event in events] == list(range(1, len(events) + 1))
     assert {event.target_id for event in events} == {job.job_id}
-    assert states(events) == [f"{step}:done" for step in _STEPS]
+    assert states(events) == _DONE_STATES
     fold = fold_chat_progress_events(events)
     assert fold.terminal == "done"
     top = root(events)
@@ -174,8 +181,12 @@ def test_done_job_writes_the_span_tree_to_the_table(
         assert step.span["parent_id"] == top.step_id
         assert step.span["trace_id"] == job.trace_id
     # 補足の値: 生成方法・参照した表・取得した行数（名前と文言は画面が付ける）。
-    assert params(events, "generate_sql") == {"engine": "enterprise_ai_direct"}
-    assert params(events, "safety_check") == {"tables": "APP.ORDERS", "table_count": 1}
+    assert params(events, "generate_sql") == {}
+    assert params(events, "safety_check") == {
+        "tables": "APP.ORDERS",
+        "table_count": 1,
+        "safety_check_skipped": True,
+    }
     assert params(events, "execute_sql") == {"rows": job.result.results.total}
     # 段を開いて見る詳細（#2294）はジョブの記録から足す。
     found = stages(events)
@@ -184,7 +195,7 @@ def test_done_job_writes_the_span_tree_to_the_table(
     assert generate.code[0].text == job.result.generated_sql
     safety = found["safety_check"].details
     assert safety is not None
-    assert {field.label: field.value for field in safety.fields}["結果"] == "安全"
+    assert {field.label: field.value for field in safety.fields}["結果"] == "確認を省略"
     execute = found["execute_sql"].details
     assert execute is not None and execute.fields[0].label == "取得した行数"
     assert found["queue"].details is None
@@ -241,7 +252,7 @@ def test_inner_spans_reach_the_table_before_the_job_is_saved(
     service, _ = jobs
     job_id = start(service)
     seen: dict[str, Any] = {}
-    generate = service._generate_selected_engine  # noqa: SLF001
+    generate = service._generate_sql
 
     def observe(*args: Any, **kwargs: Any) -> Any:
         trace_table.flush()
@@ -250,7 +261,7 @@ def test_inner_spans_reach_the_table_before_the_job_is_saved(
         seen["states"] = states(progress.events)
         return generate(*args, **kwargs)
 
-    monkeypatch.setattr(service, "_generate_selected_engine", observe)
+    monkeypatch.setattr(service, "_generate_sql", observe)
     run(service, job_id)
     assert seen["states"] == [
         "queue:done",
@@ -266,9 +277,9 @@ def test_blocked_sql_fails_safety_check_and_ends_failed(
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     service = _worker(
         _repository(),
-        _FakeEnterpriseAiClient('{"sql":"DELETE FROM APP.ORDERS","explanation":"削除します。"}'),
+        _FakeEnterpriseAiClient(_FILTERED),
     )
-    job = run(service, start(service))
+    job = run(service, start(service, _EMPTY_FILTER_REQUEST))
     assert job.status == JobStatus.ERROR
     events = events_of(service, trace_table, job.job_id)
     assert states(events) == [
@@ -293,7 +304,7 @@ def test_failed_stage_fails_its_span_and_the_rest_do_not_start(
     def failing_generate(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("想定外の失敗")
 
-    monkeypatch.setattr(service, "_generate_selected_engine", failing_generate)
+    monkeypatch.setattr(service, "_generate_sql", failing_generate)
     job = run(service, start(service))
     assert job.status == JobStatus.ERROR
     events = events_of(service, trace_table, job.job_id)
@@ -372,7 +383,7 @@ def test_reclaimed_job_shows_only_the_latest_attempt(
     assert {row["attempt"] for row in trace_table.db.spans(trace_id=job.trace_id)} == {1}
     events = events_of(service, trace_table, "job-orphan")
     assert "c" * 16 not in fold_chat_progress_events(events).steps
-    assert states(events) == [f"{step}:done" for step in _STEPS]
+    assert states(events) == _DONE_STATES
 
 
 def test_finished_job_without_trace_id_reads_as_legacy(jobs: Fixture) -> None:
@@ -546,7 +557,7 @@ def test_execution_metadata_never_persists_result_rows(
     if mode == "blocked":
         service = _worker(
             repository,
-            _FakeEnterpriseAiClient('{"sql":"DELETE FROM APP.ORDERS","explanation":"合成の遮断"}'),
+            _FakeEnterpriseAiClient(_FILTERED),
         )
     original = service.execute_sql
     calls: list[str] = []
@@ -567,7 +578,7 @@ def test_execution_metadata_never_persists_result_rows(
         )
 
     monkeypatch.setattr(service, "execute_sql", execute)
-    job = run(service, start(service))
+    job = run(service, start(service, _EMPTY_FILTER_REQUEST if mode == "blocked" else None))
     assert job.result is not None
     trace_table.flush()
     seen = service.get_job_trace(job.job_id, actor_user_uuid="user-1", actor_can_manage=True)
@@ -664,7 +675,7 @@ def test_failed_generation_keeps_actual_input_without_inventing_output(
         questions.append(kwargs["question"])
         raise RuntimeError("synthetic")
 
-    monkeypatch.setattr(service, "_generate_selected_engine", fail)
+    monkeypatch.setattr(service, "_generate_sql", fail)
     job = run(service, job_id)
     assert job.status == JobStatus.ERROR
     assert len(questions) == 1

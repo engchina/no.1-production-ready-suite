@@ -246,7 +246,6 @@ def test_ontology_history_reads_profile_outside_service_lock(
         session_id="session-lock",
         question="注文一覧",
         rewritten_question="注文一覧",
-        engine=_request().engine,
         generated_sql="SELECT ID FROM APP.ORDERS",
         executable_sql="SELECT ID FROM APP.ORDERS",
         profile_id=_request().profile_id or "default",
@@ -257,25 +256,23 @@ def test_ontology_history_reads_profile_outside_service_lock(
     assert held_during_read == [False]
 
 
-def test_job_steps_carry_start_and_finish_times_and_engine(service: Nl2SqlService) -> None:
-    """段階の表示（#1145）が使う、段階の開始・終了の時刻と生成方法を返す。"""
+def test_job_steps_carry_start_and_finish_times(service: Nl2SqlService) -> None:
+    """段階の表示（#1145）が使う、段階の開始・終了の時刻を返す。"""
 
     request = _request()
     created = service.start_job(request, actor_user_uuid="user-1")
     pending = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert pending is not None
-    assert pending.engine == request.engine
     assert all(step.started_at is None and step.finished_at is None for step in pending.steps)
 
     assert service.run_next_nl2sql_job(worker_id="latency-test", job_id=created.job_id)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")
     assert job is not None
     assert job.status == JobStatus.DONE
-    assert job.engine == request.engine
     by_stage = {step.stage: step for step in job.steps}
     for stage in ("prepare_context", "generate_sql", "safety_check"):
         step = by_stage[stage]
-        assert step.status.value == "done"
+        assert step.status.value == ("skipped" if stage == "safety_check" else "done")
         started, finished = step.started_at, step.finished_at
         assert started is not None and finished is not None
         assert started <= finished
@@ -297,7 +294,7 @@ def test_failed_step_records_finish_time(
     def fail(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("生成に失敗")
 
-    monkeypatch.setattr(service, "_generate_selected_engine", fail)
+    monkeypatch.setattr(service, "_generate_sql", fail)
     created = service.start_job(_request(), actor_user_uuid="user-1")
     assert service.run_next_nl2sql_job(worker_id="latency-test", job_id=created.job_id)
     job = service.get_job(created.job_id, actor_user_uuid="user-1")

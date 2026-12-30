@@ -16,7 +16,6 @@ import app.features.nl2sql.router as nl2sql_router_module
 from app.features.nl2sql.models import (
     AllowedObjects,
     AssetRefreshData,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SampleDataMutationRequest,
     SampleDataStep,
@@ -29,10 +28,10 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase,
     QualityEvaluationDeterministicAnalysis,
-    QualityEvaluationEngineSummary,
     QualityEvaluationJobRecord,
     QualityEvaluationJudge,
     QualityEvaluationResult,
+    QualityEvaluationResultSummary,
     QualityEvaluationRunningAttempt,
     QualityEvaluationStatus,
     QualityEvaluationVerdict,
@@ -49,7 +48,7 @@ from app.features.nl2sql.quality_evaluation_store import (
     MemoryQualityEvaluationRepository,
     OracleQualityEvaluationRepository,
 )
-from app.features.nl2sql.service import Nl2SqlService
+from app.features.nl2sql.service import GeneratedSql, Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
 from app.settings import get_settings
@@ -127,7 +126,6 @@ def _evaluation_job(
         job_id=job_id,
         profile_id=profile_id,
         profile_name=profile_id,
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         cases=[
             QualityEvaluationCase(
@@ -145,7 +143,6 @@ def _evaluation_job(
                 QualityEvaluationRunningAttempt(
                     case_no=1,
                     case_id="A",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     repetition_no=1,
                     started_at=current_attempt_started_at,
                 )
@@ -171,7 +168,6 @@ def _evaluation_result(job_id: str) -> QualityEvaluationResult:
         excel_row=2,
         question="q",
         expected_sql="SELECT 1 FROM dual",
-        engine=Nl2SqlEngine.SELECT_AI,
         repetition_no=1,
         generated_sql="SELECT 1 FROM dual",
         normalized_sql="SELECT 1 FROM DUAL",
@@ -214,18 +210,12 @@ class _FakeEnterpriseAiClient:
         return self.text
 
 
-def _configure_strict_engine_runtime(
-    service: Nl2SqlService, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _configure_select_ai_runtime(service: Nl2SqlService, monkeypatch: pytest.MonkeyPatch) -> None:
     settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_select_ai_enabled", True)
-    monkeypatch.setattr(settings, "nl2sql_select_ai_agent_enabled", True)
-    monkeypatch.setattr(settings, "nl2sql_enterprise_ai_direct_enabled", True)
     monkeypatch.setattr(settings, "nl2sql_select_ai_provider", "oci")
     monkeypatch.setattr(settings, "nl2sql_select_ai_credential_name", "NL2SQL_CRED")
     monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
     monkeypatch.setattr(service._oracle_adapter, "is_configured", lambda: True)
-    monkeypatch.setattr(service._enterprise_ai_client, "is_configured", lambda: True)
 
 
 class _LobPayload:
@@ -376,9 +366,9 @@ def test_parse_cases_auto_case_ids_skip_explicit_case_ids() -> None:
     assert [case.case_id for case in cases] == ["CASE-0003", "CASE-0001", "CASE-0002"]
 
 
-def test_parse_cases_reads_limits_without_engine_readiness_probe() -> None:
-    def fail_readiness(_profile_id: str | None) -> dict[Nl2SqlEngine, tuple[bool, str]]:
-        raise AssertionError("parse_cases must not probe engine readiness")
+def test_parse_cases_reads_limits_without_readiness_probe() -> None:
+    def fail_readiness(_profile_id: str | None) -> tuple[bool, str]:
+        raise AssertionError("parse_cases must not probe readiness")
 
     cases = _service(readiness_provider=fail_readiness).parse_cases(
         _xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
@@ -433,23 +423,14 @@ def test_parse_cases_enforces_case_limit(monkeypatch: pytest.MonkeyPatch) -> Non
         )
 
 
-def test_submit_validates_engines_repeat_profile_and_attempt_limit(
+def test_submit_validates_repeat_profile_and_attempt_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
     workbook = _xlsx([["A", "質問", "SELECT 1 FROM dual"]])
-    with pytest.raises(QualityEvaluationValidationError, match="1 つ以上"):
-        service.submit(
-            profile_id="default",
-            engines=[],
-            repeat_count=1,
-            content=workbook,
-            filename="cases.xlsx",
-        )
     with pytest.raises(QualityEvaluationValidationError, match="1〜10"):
         service.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=11,
             content=workbook,
             filename="cases.xlsx",
@@ -457,7 +438,6 @@ def test_submit_validates_engines_repeat_profile_and_attempt_limit(
     with pytest.raises(QualityEvaluationValidationError, match="業務プロファイル"):
         service.submit(
             profile_id="missing",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=1,
             content=workbook,
             filename="cases.xlsx",
@@ -467,24 +447,22 @@ def test_submit_validates_engines_repeat_profile_and_attempt_limit(
     with pytest.raises(QualityEvaluationValidationError, match="総試行回数"):
         service.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-            repeat_count=1,
+            repeat_count=2,
             content=workbook,
             filename="cases.xlsx",
         )
 
 
-def test_submit_accepts_repeat_boundaries_and_rejects_unavailable_engine(
+def test_submit_accepts_repeat_boundaries_and_rejects_unavailable_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     workbook = _xlsx([["A", "質問", "SELECT 1 FROM dual"]])
-    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
     assert (
         service.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=1,
             content=workbook,
             filename="cases.xlsx",
@@ -494,7 +472,6 @@ def test_submit_accepts_repeat_boundaries_and_rejects_unavailable_engine(
     assert (
         service.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=10,
             content=workbook,
             filename="cases.xlsx",
@@ -503,16 +480,13 @@ def test_submit_accepts_repeat_boundaries_and_rejects_unavailable_engine(
     )
 
     unavailable = _service(
-        engine_runner=lambda *_args: "SELECT 1 FROM dual",
+        generation_runner=lambda *_args: "SELECT 1 FROM dual",
         judge_runner=_judge,
-        readiness_provider=lambda _profile_id: {
-            Nl2SqlEngine.SELECT_AI: (False, "Select AI profile が未構成です。")
-        },
+        readiness_provider=lambda _profile_id: (False, "Select AI profile が未構成です。"),
     )
     with pytest.raises(QualityEvaluationValidationError, match="未構成"):
         unavailable.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=1,
             content=workbook,
             filename="cases.xlsx",
@@ -681,7 +655,6 @@ def test_quality_evaluation_summary_exposes_current_attempt_deadline() -> None:
 
     assert summary.current_attempt_deadline_at == "2026-07-22T08:10:00+00:00"
     assert summary.current_case_id == "A"
-    assert summary.current_engine == Nl2SqlEngine.SELECT_AI
     assert summary.current_repetition == 1
     assert [item.deadline_at for item in summary.running_attempts] == ["2026-07-22T08:10:00+00:00"]
     assert completed.current_attempt_deadline_at is None
@@ -701,14 +674,12 @@ def test_quality_evaluation_summary_reports_oldest_of_running_attempts() -> None
                 QualityEvaluationRunningAttempt(
                     case_no=1,
                     case_id="B",
-                    engine=Nl2SqlEngine.SELECT_AI_AGENT,
                     repetition_no=2,
                     started_at="2026-07-22T08:01:00+00:00",
                 ),
                 QualityEvaluationRunningAttempt(
                     case_no=1,
                     case_id="A",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     repetition_no=1,
                     started_at="2026-07-22T08:00:00+00:00",
                 ),
@@ -800,7 +771,7 @@ def test_quality_evaluation_capabilities_exposes_attempt_timeout(
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
-    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
 
     capabilities = service.capabilities(profile_id="default")
 
@@ -811,7 +782,7 @@ def test_quality_evaluation_worker_lease_uses_settings_and_retry_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = get_settings()
-    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
 
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_lease_seconds", 900.0)
@@ -859,7 +830,7 @@ def _use_fake_clock(monkeypatch: pytest.MonkeyPatch) -> _FakeClock:
     return clock
 
 
-def test_worker_records_select_ai_agent_timeout_as_error_result(
+def test_worker_records_generation_timeout_as_error_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = get_settings()
@@ -867,16 +838,14 @@ def test_worker_records_select_ai_agent_timeout_as_error_result(
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
     clock = _use_fake_clock(monkeypatch)
 
-    def engine(_question: str, selected: Nl2SqlEngine, _profile: str) -> str:
-        assert selected == Nl2SqlEngine.SELECT_AI_AGENT
+    def generate(_question: str, _profile: str) -> str:
         # 試行の期限まで待ってから timeout した。
         clock.now += 300.2
         raise RuntimeError("DPI-1067: call timeout of 300000 ms exceeded")
 
-    service = _service(engine_runner=engine, judge_runner=_judge)
+    service = _service(generation_runner=generate, judge_runner=_judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI_AGENT],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -886,7 +855,6 @@ def test_worker_records_select_ai_agent_timeout_as_error_result(
 
     result = service.list_results(job_id=submitted.job_id, limit=1).items[0]
     assert result.verdict == QualityEvaluationVerdict.NOT_ANALYZED
-    assert "Select AI Agent" in result.generation_error
     assert "300 秒以内に完了しなかった" in result.generation_error
     assert "タイムアウト" in result.generation_error
     assert service.get_job(submitted.job_id).status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
@@ -901,14 +869,13 @@ def test_worker_does_not_report_attempt_deadline_for_early_connection_timeout(
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_attempt_timeout_seconds", 300.0)
     clock = _use_fake_clock(monkeypatch)
 
-    def engine(_question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+    def generate(_question: str, _profile: str) -> str:
         clock.now += 5.023
         raise RuntimeError("DPY-4011: connection timed out")
 
-    service = _service(engine_runner=engine, judge_runner=_judge)
+    service = _service(generation_runner=generate, judge_runner=_judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI_AGENT],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -947,10 +914,9 @@ def test_worker_judge_timeout_message_follows_elapsed_time(
         clock.now += judge_seconds
         raise TimeoutError("request timed out")
 
-    service = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=judge)
+    service = _service(generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -972,18 +938,17 @@ def test_evaluation_worker_discards_result_after_expired_lease_is_reclaimed(
     service = QualityEvaluationService(
         Nl2SqlService(store=MemoryNl2SqlStore()),
         repository=repository,
-        engine_runner=lambda *_args: "SELECT 1 FROM dual",
+        generation_runner=lambda *_args: "SELECT 1 FROM dual",
         judge_runner=_judge,
     )
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
     )
 
-    def engine(_question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+    def generate(_question: str, _profile: str) -> str:
         current = repository.get_job(submitted.job_id)
         assert current is not None
         expired = current.model_copy(
@@ -1001,7 +966,7 @@ def test_evaluation_worker_discards_result_after_expired_lease_is_reclaimed(
         assert reclaimed.attempt_no == 2
         return "SELECT 1 FROM dual"
 
-    service._engine_runner = engine  # noqa: SLF001
+    service._generation_runner = generate
 
     service.run_job(job_id=submitted.job_id, worker_id="old-worker")
 
@@ -1027,7 +992,6 @@ def test_expired_lease_reclaim_synthesizes_timeout_result(
             job_id="expired-attempt",
             profile_id="default",
             profile_name="default",
-            engines=[Nl2SqlEngine.SELECT_AI_AGENT],
             repeat_count=1,
             cases=[
                 QualityEvaluationCase(
@@ -1044,7 +1008,6 @@ def test_expired_lease_reclaim_synthesizes_timeout_result(
                 QualityEvaluationRunningAttempt(
                     case_no=1,
                     case_id="A",
-                    engine=Nl2SqlEngine.SELECT_AI_AGENT,
                     repetition_no=1,
                     started_at=(now - timedelta(seconds=360)).isoformat(),
                 )
@@ -1057,13 +1020,13 @@ def test_expired_lease_reclaim_synthesizes_timeout_result(
         )
     )
 
-    def engine(*_args: object) -> str:
+    def generate(*_args: object) -> str:
         raise AssertionError("expired attempt should not be executed again")
 
     service = QualityEvaluationService(
         Nl2SqlService(store=MemoryNl2SqlStore()),
         repository=repository,
-        engine_runner=engine,
+        generation_runner=generate,
         judge_runner=_judge,
     )
 
@@ -1103,7 +1066,6 @@ def test_expired_lease_reclaim_times_out_each_running_attempt(
         return QualityEvaluationRunningAttempt(
             case_no=case_no,
             case_id=case_id,
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
             repetition_no=1,
             started_at=(now - timedelta(seconds=seconds_ago)).isoformat(),
         )
@@ -1114,7 +1076,6 @@ def test_expired_lease_reclaim_times_out_each_running_attempt(
             job_id="expired-attempts",
             profile_id="default",
             profile_name="default",
-            engines=[Nl2SqlEngine.SELECT_AI_AGENT],
             repeat_count=1,
             cases=cases,
             status=QualityEvaluationStatus.RUNNING,
@@ -1130,14 +1091,14 @@ def test_expired_lease_reclaim_times_out_each_running_attempt(
     )
     executed: list[str] = []
 
-    def engine(question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+    def generate(question: str, _profile: str) -> str:
         executed.append(question)
         return "SELECT 1 FROM dual"
 
     service = QualityEvaluationService(
         Nl2SqlService(store=MemoryNl2SqlStore()),
         repository=repository,
-        engine_runner=engine,
+        generation_runner=generate,
         judge_runner=_judge,
     )
 
@@ -1167,14 +1128,14 @@ def _stale_job_service(
     repository = MemoryQualityEvaluationRepository()
     executed: list[str] = []
 
-    def engine(question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+    def generate(question: str, _profile: str) -> str:
         executed.append(question)
         return "SELECT 1 FROM dual"
 
     service = QualityEvaluationService(
         Nl2SqlService(store=MemoryNl2SqlStore()),
         repository=repository,
-        engine_runner=engine,
+        generation_runner=generate,
         judge_runner=_judge,
     )
     lease_expired_at = datetime.now(UTC) - stopped_for
@@ -1198,7 +1159,6 @@ def _stale_job_service(
                     QualityEvaluationRunningAttempt(
                         case_no=2,
                         case_id="B",
-                        engine=Nl2SqlEngine.SELECT_AI,
                         repetition_no=1,
                         started_at=started_at.isoformat(),
                     )
@@ -1215,7 +1175,6 @@ def _stale_job_service(
             excel_row=2,
             question="q",
             expected_sql="SELECT 1 FROM dual",
-            engine=Nl2SqlEngine.SELECT_AI,
             repetition_no=1,
             generated_sql="SELECT 1 FROM dual",
             verdict=QualityEvaluationVerdict.CORRECT,
@@ -1351,7 +1310,6 @@ def _saved_result(job_id: str, *, case_no: int = 1) -> QualityEvaluationResult:
         question="番号を表示",
         expected_sql="SELECT 1 FROM dual",
         generated_sql="SELECT 1 FROM dual",
-        engine=Nl2SqlEngine.SELECT_AI,
         repetition_no=1,
         created_at=datetime.now(UTC).isoformat(),
     )
@@ -1388,7 +1346,8 @@ def test_cancelled_evaluation_counts_match_saved_results(
     for job in (cancelled, detail, listed):
         assert job.status == QualityEvaluationStatus.CANCELLED
         assert (job.completed_attempts, job.success_count, job.error_count) == (2, 2, 0)
-    assert sum(item.total_attempts for item in detail.engine_summaries) == 2
+    assert detail.result_summary is not None
+    assert detail.result_summary.total_attempts == 2
 
 
 def test_failed_and_interrupted_evaluation_counts_match_saved_results() -> None:
@@ -1444,24 +1403,14 @@ def test_oracle_repository_recounts_cancelled_job_in_one_transaction() -> None:
     assert "FROM NL2SQL_EVALUATION_JOBS" in lock_sql and lock_sql.endswith("FOR UPDATE")
 
 
-def _add_unmeasured_engine(repository: MemoryQualityEvaluationRepository) -> None:
-    """結果がまだ 1 件も無いエンジンを足し、保存した集計を引き継ぎの時点の古い値にする。"""
+def _reset_saved_summary(repository: MemoryQualityEvaluationRepository) -> None:
+    """保存した集計を、引き継ぎの時点の古い値にする。"""
     job = repository.get_job("stopped")
     assert job is not None
     repository.save_job(
         job.model_copy(
             update={
-                "engines": [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-                "total_attempts": 4,
-                "engine_summaries": [
-                    QualityEvaluationEngineSummary(
-                        engine=engine,
-                        total_attempts=0,
-                        generation_successes=0,
-                        generation_success_rate=0.0,
-                    )
-                    for engine in (Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT)
-                ],
+                "result_summary": QualityEvaluationResultSummary(),
             }
         )
     )
@@ -1475,7 +1424,7 @@ def test_unfinished_evaluation_detail_summarizes_completed_attempts(
     monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
     stopped_for = timedelta(days=14) if ending == "interrupted" else timedelta(seconds=-60)
     service, repository, _executed = _stale_job_service(stopped_for=stopped_for)
-    _add_unmeasured_engine(repository)
+    _reset_saved_summary(repository)
 
     if ending == "cancelled":
         # 画面は中止の応答をそのまま詳細として表示する。
@@ -1495,10 +1444,9 @@ def test_unfinished_evaluation_detail_summarizes_completed_attempts(
     detail = service.get_job("stopped")
 
     assert detail.status in {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}
-    assert [
-        (item.engine, item.total_attempts, item.generation_success_rate, item.correct)
-        for item in detail.engine_summaries
-    ] == [(Nl2SqlEngine.SELECT_AI, 1, 1.0, 1)]
+    summary = detail.result_summary
+    assert summary is not None
+    assert (summary.total_attempts, summary.generation_success_rate, summary.correct) == (1, 1.0, 1)
 
 
 def test_evaluation_ended_without_results_has_no_summary() -> None:
@@ -1509,7 +1457,7 @@ def test_evaluation_ended_without_results_has_no_summary() -> None:
         Nl2SqlService(store=MemoryNl2SqlStore()), repository=repository
     )
 
-    assert service.get_job("empty").engine_summaries == []
+    assert service.get_job("empty").result_summary is None
 
 
 class _HttpFailure(Exception):
@@ -1521,7 +1469,7 @@ class _HttpFailure(Exception):
         self.headers = headers or {}
 
 
-class _SlowEngine:
+class _SlowGeneration:
     """遅延のある SQL 生成のスタブ（同時の呼び出しの数と、最初の何回かの失敗）。"""
 
     def __init__(self, *, delay: float = 0.02, failures: list[BaseException] | None = None) -> None:
@@ -1532,7 +1480,7 @@ class _SlowEngine:
         self.max_active = 0
         self.lock = threading.Lock()
 
-    def __call__(self, question: str, _engine: Nl2SqlEngine, _profile: str) -> str:
+    def __call__(self, question: str, _profile: str) -> str:
         with self.lock:
             self.calls += 1
             self.active += 1
@@ -1583,10 +1531,9 @@ def _capture_evaluation_caller(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return events
 
 
-def _submit_cases(service: QualityEvaluationService, *, cases: int, repeat: int = 2) -> str:
+def _submit_cases(service: QualityEvaluationService, *, cases: int, repeat: int = 4) -> str:
     return service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
         repeat_count=repeat,
         content=_xlsx(
             [[f"C{index}", f"質問{index}", "SELECT 1 FROM dual"] for index in range(cases)]
@@ -1601,8 +1548,8 @@ def test_attempts_run_concurrently_and_results_keep_their_positions(
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_concurrency", 3)
-    engine = _SlowEngine()
-    service = _service(engine_runner=engine, judge_runner=_judge)
+    generate = _SlowGeneration()
+    service = _service(generation_runner=generate, judge_runner=_judge)
     job_id = _submit_cases(service, cases=3)
 
     service.run_job(job_id=job_id)
@@ -1612,15 +1559,10 @@ def test_attempts_run_concurrently_and_results_keep_their_positions(
     assert job.status == QualityEvaluationStatus.COMPLETED
     assert job.completed_attempts == 12 and job.running_attempts == []
     assert job.concurrency == 3
-    assert engine.max_active == 3
-    # 結果はケース・engine・繰り返しの位置に書く（終わる順に関わらない）。
-    assert [(item.case_id, item.engine, item.repetition_no) for item in items] == [
-        (f"C{case}", selected, repetition)
-        for case in range(3)
-        for selected in sorted(
-            [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT], key=lambda e: e.value
-        )
-        for repetition in (1, 2)
+    assert generate.max_active == 3
+    # 結果はケース・繰り返しの位置に書く（終わる順に関わらない）。
+    assert [(item.case_id, item.repetition_no) for item in items] == [
+        (f"C{case}", repetition) for case in range(3) for repetition in (1, 2, 3, 4)
     ]
     assert all(item.generated_sql == f"SELECT '{item.question}' FROM dual" for item in items)
 
@@ -1632,8 +1574,8 @@ def test_rate_limited_attempts_wait_together_and_finish_without_losing_results(
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_concurrency", 4)
     events = _capture_evaluation_caller(monkeypatch)
-    engine = _SlowEngine(failures=[_HttpFailure(429, {"retry-after": "5"}) for _ in range(3)])
-    service = _service(engine_runner=engine, judge_runner=_judge)
+    generate = _SlowGeneration(failures=[_HttpFailure(429, {"retry-after": "5"}) for _ in range(3)])
+    service = _service(generation_runner=generate, judge_runner=_judge)
     job_id = _submit_cases(service, cases=2)
 
     service.run_job(job_id=job_id)
@@ -1643,8 +1585,8 @@ def test_rate_limited_attempts_wait_together_and_finish_without_losing_results(
     assert job.status == QualityEvaluationStatus.COMPLETED
     assert len(items) == 8 and all(not item.generation_error for item in items)
     # 429 の 3 回は送り直し、並行の上限を超えない。
-    assert engine.calls == 8 + 3
-    assert engine.max_active <= 4
+    assert generate.calls == 8 + 3
+    assert generate.max_active <= 4
     # 全体で待ち（Retry-After 5 秒 + jitter）、並行の数を下げる。
     assert any(wait >= 5 for wait in no_real_ai_wait)
     concurrency = [event.concurrency for event in events if event.type == "concurrency"]
@@ -1660,7 +1602,7 @@ def test_permission_error_stops_without_starting_remaining_attempts(
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_concurrency", 2)
     forbidden: list[BaseException] = [_HttpFailure(403) for _ in range(20)]
-    engine = _SlowEngine(failures=forbidden if stage == "generation" else None)
+    generate = _SlowGeneration(failures=forbidden if stage == "generation" else None)
     judge_calls = 0
     judge_lock = threading.Lock()
 
@@ -1672,7 +1614,7 @@ def test_permission_error_stops_without_starting_remaining_attempts(
             raise _HttpFailure(403)
         return _judge()
 
-    service = _service(engine_runner=engine, judge_runner=judge)
+    service = _service(generation_runner=generate, judge_runner=judge)
     job_id = _submit_cases(service, cases=3)
 
     service.run_job(job_id=job_id)
@@ -1682,9 +1624,9 @@ def test_permission_error_stops_without_starting_remaining_attempts(
     assert "403" in job.error_message
     assert job.running_attempts == []
     # 再試行せず、実行中だった試行（並行の上限まで）のほかは始めない（12 試行のうち）。
-    calls = engine.calls if stage == "generation" else judge_calls
+    calls = generate.calls if stage == "generation" else judge_calls
     assert 1 <= calls <= 2
-    assert engine.calls <= 2
+    assert generate.calls <= 2
     assert service.list_results(job_id=job_id, limit=100).total == 0
 
 
@@ -1696,14 +1638,13 @@ def test_cancelled_job_is_not_overwritten_by_late_worker_return(
     service = _service(judge_runner=_judge)
     submitted_job_id = ""
 
-    def engine(_question: str, _selected: Nl2SqlEngine, _profile: str) -> str:
+    def generate(_question: str, _profile: str) -> str:
         service.cancel_job(submitted_job_id)
         return "SELECT 1 FROM dual"
 
-    service._engine_runner = engine  # noqa: SLF001
+    service._generation_runner = generate
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -1719,66 +1660,22 @@ def test_cancelled_job_is_not_overwritten_by_late_worker_return(
     assert results.items == []
 
 
-def test_default_quality_evaluation_enterprise_ai_calls_disable_retries(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
-    nl2sql = Nl2SqlService(store=MemoryNl2SqlStore())
-    nl2sql.import_sample_data(
-        SampleDataMutationRequest(step=SampleDataStep.ALL, confirmation="ADMIN_EXECUTE")
-    )
-    _create_sample_profile(nl2sql)
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT EMPLOYEE_ID FROM EMPLOYEE","explanation":"社員IDを取得します。"}'
-    )
-    nl2sql._enterprise_ai_client = fake_client  # noqa: SLF001
-    monkeypatch.setattr(
-        nl2sql,
-        "quality_evaluation_engine_readiness",
-        lambda profile_id=None: {Nl2SqlEngine.ENTERPRISE_AI_DIRECT: (True, "")},
-    )
-    monkeypatch.setattr(nl2sql, "_use_oracle_runtime", lambda: False)
-    service = QualityEvaluationService(
-        nl2sql,
-        repository=MemoryQualityEvaluationRepository(),
-        judge_runner=_judge,
-    )
-    submitted = service.submit(
-        profile_id="sql_assist_sample",
-        engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
-        repeat_count=1,
-        content=_xlsx([["A", "社員IDを取得してください", "SELECT EMPLOYEE_ID FROM EMPLOYEE"]]),
-        filename="cases.xlsx",
-    )
-
-    service.run_job(job_id=submitted.job_id)
-
-    assert fake_client.calls[0]["timeout_seconds"] == 300.0
-    assert fake_client.calls[0]["max_retries"] == 0
-
-
-def test_quality_evaluation_readiness_allows_profile_engines_without_cached_asset_meta(
+def test_quality_evaluation_readiness_allows_profile_without_cached_asset_meta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _configure_strict_engine_runtime(service, monkeypatch)
+    _configure_select_ai_runtime(service, monkeypatch)
 
-    readiness = service.quality_evaluation_engine_readiness(profile_id="default")
-
-    assert readiness[Nl2SqlEngine.SELECT_AI] == (True, "")
-    assert readiness[Nl2SqlEngine.SELECT_AI_AGENT] == (True, "")
-    assert readiness[Nl2SqlEngine.ENTERPRISE_AI_DIRECT] == (True, "")
+    assert service.quality_evaluation_readiness(profile_id="default") == (True, "")
 
 
 def test_quality_evaluation_readiness_blocks_known_unsynced_current_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _configure_strict_engine_runtime(service, monkeypatch)
+    _configure_select_ai_runtime(service, monkeypatch)
     profile_name = service._select_ai_profile_name(service.get_profile("default"))  # noqa: SLF001
-    service._asset_meta[Nl2SqlEngine.SELECT_AI] = AssetRefreshData(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI,
+    service._select_ai_asset_meta = AssetRefreshData(
         refreshed=False,
         status="error",
         profile_name=profile_name,
@@ -1787,52 +1684,39 @@ def test_quality_evaluation_readiness_blocks_known_unsynced_current_profile(
         },
     )
 
-    readiness = service.quality_evaluation_engine_readiness(profile_id="default")
+    ready, reason = service.quality_evaluation_readiness(profile_id="default")
 
-    assert readiness[Nl2SqlEngine.SELECT_AI][0] is False
-    assert "未同期" in readiness[Nl2SqlEngine.SELECT_AI][1]
-    assert readiness[Nl2SqlEngine.SELECT_AI_AGENT][0] is False
-    assert "未同期" in readiness[Nl2SqlEngine.SELECT_AI_AGENT][1]
+    assert ready is False
+    assert "未同期" in reason
 
 
 def test_quality_evaluation_readiness_ignores_other_profile_stale_asset_meta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _configure_strict_engine_runtime(service, monkeypatch)
-    service._asset_meta[Nl2SqlEngine.SELECT_AI] = AssetRefreshData(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI,
-        refreshed=False,
-        status="error",
-        profile_name="NL2SQL_OTHER_PROFILE",
-    )
-    service._asset_meta[Nl2SqlEngine.SELECT_AI_AGENT] = AssetRefreshData(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI_AGENT,
+    _configure_select_ai_runtime(service, monkeypatch)
+    service._select_ai_asset_meta = AssetRefreshData(
         refreshed=False,
         status="error",
         profile_name="NL2SQL_OTHER_PROFILE",
     )
 
-    readiness = service.quality_evaluation_engine_readiness(profile_id="default")
-
-    assert readiness[Nl2SqlEngine.SELECT_AI] == (True, "")
-    assert readiness[Nl2SqlEngine.SELECT_AI_AGENT] == (True, "")
+    assert service.quality_evaluation_readiness(profile_id="default") == (True, "")
 
 
 def test_worker_runs_every_attempt_and_isolates_generation_and_judge_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: dict[tuple[str, Nl2SqlEngine], int] = {}
+    calls: dict[str, int] = {}
     # 試行は並行に実行する（#2059）。数えるところは lock で直列にする。
     calls_lock = threading.Lock()
 
-    def engine(question: str, selected: Nl2SqlEngine, _profile: str) -> str:
-        key = (question, selected)
+    def generate(question: str, _profile: str) -> str:
         with calls_lock:
-            calls[key] = calls.get(key, 0) + 1
-            count = calls[key]
-        if selected == Nl2SqlEngine.SELECT_AI_AGENT and count == 1:
-            raise RuntimeError("strict engine failure")
+            calls[question] = calls.get(question, 0) + 1
+            count = calls[question]
+        if count == 1:
+            raise RuntimeError("strict generation failure")
         return "SELECT 1 FROM dual"
 
     def judge(
@@ -1848,11 +1732,10 @@ def test_worker_runs_every_attempt_and_isolates_generation_and_judge_errors(
 
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
-    service = _service(engine_runner=engine, judge_runner=judge)
+    service = _service(generation_runner=generate, judge_runner=judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-        repeat_count=2,
+        repeat_count=4,
         content=_xlsx(
             [
                 ["A", "ok", "SELECT 1 FROM dual"],
@@ -1880,7 +1763,7 @@ def test_worker_aggregates_verdict_distribution_and_normalized_consistency(
     call_count = 0
     count_lock = threading.Lock()
 
-    def engine(*_args: object) -> str:
+    def generate(*_args: object) -> str:
         nonlocal call_count
         with count_lock:
             call_count += 1
@@ -1904,16 +1787,15 @@ def test_worker_aggregates_verdict_distribution_and_normalized_consistency(
             summary="比較しました。",
         )
 
-    service = _service(engine_runner=engine, judge_runner=judge)
+    service = _service(generation_runner=generate, judge_runner=judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=2,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
     )
     service.run_job(job_id=submitted.job_id)
-    summary = service.get_job(submitted.job_id).engine_summaries[0]
+    summary = service.get_job(submitted.job_id).result_summary
     assert summary.generation_success_rate == 1.0
     assert summary.correct == 1
     assert summary.incorrect == 1
@@ -1928,7 +1810,7 @@ def test_normalized_sql_consistency_preserves_literal_case_and_ignores_comments(
     call_count = 0
     count_lock = threading.Lock()
 
-    def engine(*_args: object) -> str:
+    def generate(*_args: object) -> str:
         nonlocal call_count
         with count_lock:
             call_count += 1
@@ -1937,10 +1819,9 @@ def test_normalized_sql_consistency_preserves_literal_case_and_ignores_comments(
             return "SELECT 1 FROM dual WHERE 'active' = 'active' -- generated comment"
         return "SELECT 1 FROM dual WHERE 'ACTIVE' = 'ACTIVE'"
 
-    service = _service(engine_runner=engine, judge_runner=_judge)
+    service = _service(generation_runner=generate, judge_runner=_judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=2,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -1951,18 +1832,17 @@ def test_normalized_sql_consistency_preserves_literal_case_and_ignores_comments(
     normalized_values = [item.normalized_sql for item in results]
     assert "COMMENT" not in normalized_values[0]
     assert normalized_values[0] != normalized_values[1]
-    assert service.get_job(submitted.job_id).engine_summaries[0].normalized_sql_consistency == 0.5
+    assert service.get_job(submitted.job_id).result_summary.normalized_sql_consistency == 0.5
 
 
-def test_worker_records_empty_engine_output_as_generation_error(
+def test_worker_records_empty_output_as_generation_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
-    service = _service(engine_runner=lambda *_args: "   ", judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: "   ", judge_runner=_judge)
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -2026,14 +1906,13 @@ def test_default_judge_uses_profile_schema_catalog_without_argument_error(
     service = QualityEvaluationService(
         nl2sql,
         repository=MemoryQualityEvaluationRepository(),
-        engine_runner=lambda *_args: (
+        generation_runner=lambda *_args: (
             "SELECT EMPLOYEE_ID FROM EMPLOYEE ORDER BY LAST_NAME DESC, EMPLOYEE_ID ASC"
         ),
     )
 
     submitted = service.submit(
         profile_id="sql_assist_sample",
-        engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
         repeat_count=1,
         content=_xlsx(
             [
@@ -2093,62 +1972,45 @@ def test_judge_accepts_case_variants_and_percent_confidence() -> None:
     assert judge.confidence == 0.85
 
 
-def test_strict_enterprise_ai_direct_generation_passes_timeout_override(
+def test_strict_generation_passes_timeout_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    service.import_sample_data(
+        SampleDataMutationRequest(step=SampleDataStep.ALL, confirmation="ADMIN_EXECUTE")
+    )
+    _create_sample_profile(service)
+    timeouts: list[float | None] = []
+
+    def generate(*_args: object, **kwargs: Any) -> GeneratedSql:
+        timeouts.append(kwargs["runtime_timeout_seconds"])
+        return GeneratedSql(
+            generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE", explanation="", engine_meta={}
+        )
+
+    monkeypatch.setattr(service, "quality_evaluation_readiness", lambda profile_id=None: (True, ""))
+    monkeypatch.setattr(service, "_generate_sql_once", generate)
+
+    generated = service.generate_sql_strict_for_quality_evaluation(
+        question="社員IDを取得してください",
+        profile_id="sql_assist_sample",
+        timeout_seconds=123.0,
+    )
+
+    assert generated.generated_sql == "SELECT EMPLOYEE_ID FROM EMPLOYEE"
+    assert timeouts == [123.0]
+
+
+def test_strict_generation_never_uses_deterministic_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     service.import_sample_data(
         SampleDataMutationRequest(step=SampleDataStep.ALL, confirmation="ADMIN_EXECUTE")
     )
-    _create_sample_profile(service)
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT EMPLOYEE_ID FROM EMPLOYEE","explanation":"社員IDを取得します。"}'
-    )
-    service._enterprise_ai_client = fake_client  # noqa: SLF001
-    monkeypatch.setattr(
-        service,
-        "quality_evaluation_engine_readiness",
-        lambda profile_id=None: {Nl2SqlEngine.ENTERPRISE_AI_DIRECT: (True, "")},
-    )
+    monkeypatch.setattr(service, "quality_evaluation_readiness", lambda profile_id=None: (True, ""))
     monkeypatch.setattr(service, "_use_oracle_runtime", lambda: False)
-
-    generated = service.generate_sql_strict_for_quality_evaluation(
-        question="社員IDを取得してください",
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-        profile_id="sql_assist_sample",
-        timeout_seconds=123.0,
-    )
-
-    assert generated.generated_sql == "SELECT EMPLOYEE_ID FROM EMPLOYEE"
-    assert fake_client.calls[0]["timeout_seconds"] == 123.0
-
-
-@pytest.mark.parametrize(
-    "engine",
-    [
-        Nl2SqlEngine.SELECT_AI,
-        Nl2SqlEngine.SELECT_AI_AGENT,
-        Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-    ],
-)
-def test_strict_generation_never_uses_deterministic_fallback(
-    engine: Nl2SqlEngine, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service.import_sample_data(
-        SampleDataMutationRequest(step=SampleDataStep.ALL, confirmation="ADMIN_EXECUTE")
-    )
-    monkeypatch.setattr(
-        service,
-        "quality_evaluation_engine_readiness",
-        lambda profile_id=None: {engine: (True, "")},
-    )
-    monkeypatch.setattr(service, "_use_oracle_runtime", lambda: False)
-    monkeypatch.setattr(service._enterprise_ai_client, "is_configured", lambda: False)
     with pytest.raises(RuntimeError):
         service.generate_sql_strict_for_quality_evaluation(
             question="社員一覧",
-            engine=engine,
             profile_id="default",
         )
 
@@ -2160,7 +2022,6 @@ def test_memory_repository_reclaims_expired_lease_and_preserves_result_idempoten
         job_id="job-1",
         profile_id="default",
         profile_name="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         cases=[
             QualityEvaluationCase(
@@ -2201,7 +2062,6 @@ def test_oracle_repository_materializes_quality_evaluation_lobs_before_connectio
         job_id="job-1",
         profile_id="default",
         profile_name="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         cases=[
             QualityEvaluationCase(
@@ -2224,7 +2084,6 @@ def test_oracle_repository_materializes_quality_evaluation_lobs_before_connectio
         excel_row=2,
         question="q",
         expected_sql="SELECT 1 FROM dual",
-        engine=Nl2SqlEngine.SELECT_AI,
         repetition_no=1,
         generated_sql="SELECT 1 FROM dual",
         normalized_sql="SELECT 1 FROM DUAL",
@@ -2384,12 +2243,11 @@ def test_results_workbook_preserves_sql_text_and_strips_illegal_characters(
         )
 
     service = _service(
-        engine_runner=lambda *_args: "-- generated\x0b comment\nSELECT 1 FROM dual",
+        generation_runner=lambda *_args: "-- generated\x0b comment\nSELECT 1 FROM dual",
         judge_runner=judge,
     )
     submitted = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
         repeat_count=1,
         content=_xlsx([["+CASE", "+question", "-- expected comment\nSELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -2408,10 +2266,10 @@ def test_results_workbook_preserves_sql_text_and_strips_illegal_characters(
     assert details.cell(2, 2).value == "+CASE"
     assert details.cell(2, 4).value == "+question"
     assert details.cell(2, 5).value == "-- expected comment\nSELECT 1 FROM dual"
-    assert details.cell(2, 8).value == "-- generated comment\nSELECT 1 FROM dual"
-    assert details.cell(2, 20).value == "-judgesummary"
-    assert details.cell(2, 23).value == "=1+1"
-    assert details.cell(2, 23).data_type == "s"
+    assert details.cell(2, 7).value == "-- generated comment\nSELECT 1 FROM dual"
+    assert details.cell(2, 19).value == "-judgesummary"
+    assert details.cell(2, 22).value == "=1+1"
+    assert details.cell(2, 22).data_type == "s"
 
 
 @pytest.mark.asyncio
@@ -2423,7 +2281,7 @@ async def test_quality_evaluation_http_statuses_for_missing_workbook_and_bad_pag
     service = QualityEvaluationService(
         Nl2SqlService(store=MemoryNl2SqlStore()),
         repository=repository,
-        engine_runner=lambda *_args: "SELECT 1 FROM dual",
+        generation_runner=lambda *_args: "SELECT 1 FROM dual",
         judge_runner=_judge,
     )
     monkeypatch.setattr(get_settings(), "auth_mode", "local")
@@ -2462,19 +2320,17 @@ def test_result_and_job_pagination_use_offsets(
     settings = get_settings()
     monkeypatch.setattr(settings, "nl2sql_quality_evaluation_worker_mode", "external")
     service = _service(
-        engine_runner=lambda *_args: "SELECT 1 FROM dual",
+        generation_runner=lambda *_args: "SELECT 1 FROM dual",
         judge_runner=_judge,
     )
     first = service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=2,
         content=_xlsx([["A", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
     )
     service.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["B", "質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",

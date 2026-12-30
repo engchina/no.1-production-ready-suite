@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.features.nl2sql.structured_outputs import TextOutput, response_format
 from app.settings import Settings, get_settings
 
@@ -27,7 +27,7 @@ class OciEnterpriseAiClient:
         sync_call_runner: SyncCallRunner | None = None,
     ) -> None:
         self._settings = settings or get_settings()
-        self._client = OciEnterpriseAiDirectClient(self._settings)
+        self._client = OciEnterpriseAiHttpClient(self._settings)
         self._sync_call_runner = sync_call_runner
 
     async def generate(self, prompt: str, context: str = "") -> str:

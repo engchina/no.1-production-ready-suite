@@ -515,7 +515,6 @@ interface MockApiState {
   adminExecutePayload: Record<string, unknown> | null;
   feedbackPayload: Record<string, unknown> | null;
   adminFeedbackPayload: Record<string, unknown> | null;
-  feedbackConfigPayload: Record<string, unknown> | null;
   feedbackEntriesDeletePayload: Record<string, unknown> | null;
   selectAiFeedbackAddPayload: Record<string, unknown> | null;
   selectAiFeedbackDeletePayload: Record<string, unknown> | null;
@@ -676,7 +675,6 @@ const historySql =
 const historyItem = {
   id: "hist-001",
   question: "履歴から再実行したい請求金額",
-  engine: "select_ai_agent",
   generated_sql: historySql,
   executable_sql: historySql,
   created_at: "2026-06-21T10:00:00.000Z",
@@ -851,7 +849,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
     adminExecutePayload: null,
     feedbackPayload: null,
     adminFeedbackPayload: null,
-    feedbackConfigPayload: null,
     feedbackEntriesDeletePayload: null,
     selectAiFeedbackAddPayload: null,
     selectAiFeedbackDeletePayload: null,
@@ -933,7 +930,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       description: "保存済み請求ケース",
       profile_id: "default",
       profile_name: "既定プロファイル",
-      engine: "select_ai",
       cases: [
         {
           question: "保存済み請求金額",
@@ -954,7 +950,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       evaluation_set_name: "請求ベンチマーク",
       profile_id: "default",
       profile_name: "既定プロファイル",
-      engine: "select_ai",
       cases: [
         {
           question: "保存済み請求金額",
@@ -1769,15 +1764,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       rating,
       saved: true,
       feedback_content: content,
-      similar_history_publish: {
-        history_id: state.adminFeedbackPayload.history_id ?? "hist-001",
-        status: rating === "good" ? "published" : "unpublished",
-        runtime: "deterministic",
-        executed: false,
-        table_name: "",
-        index_name: "",
-        warnings: [],
-      },
       select_ai_feedback: registerSelectAi
         ? {
             runtime: "oracle",
@@ -1819,69 +1805,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       message: "Demo 学習データを投入しました。",
     })
   );
-  await page.route("**/api/nl2sql/feedback-index", (route) =>
-    fulfillJson(route, {
-      operation: "status",
-      status: "stale",
-      executed: false,
-      runtime: "deterministic",
-      source_history_count: 1,
-      indexable_count: 1,
-      indexed_count: 0,
-      vector_dimension: 1536,
-      vector_backend: "oracle_26ai",
-      embedding_provider: "oci_genai",
-      embedding_model: "cohere.embed-v4.0",
-      embedding_configured: false,
-      ddl: [
-        "CREATE TABLE NL2SQL_FEEDBACK_VECTORS (EMBEDDING VECTOR(1536, FLOAT32))",
-        "CREATE VECTOR INDEX NL2SQL_FEEDBACK_VEC_IDX ON NL2SQL_FEEDBACK_VECTORS (EMBEDDING)",
-      ],
-      warnings: [],
-      timing,
-    })
-  );
-  await page.route("**/api/nl2sql/feedback-index/rebuild", (route) =>
-    fulfillJson(route, {
-      operation: "rebuild",
-      status: "ready",
-      executed: false,
-      runtime: "deterministic",
-      source_history_count: 1,
-      indexable_count: 1,
-      indexed_count: 1,
-      vector_dimension: 1536,
-      vector_backend: "oracle_26ai",
-      embedding_provider: "oci_genai",
-      embedding_model: "cohere.embed-v4.0",
-      embedding_configured: false,
-      ddl: [
-        "CREATE TABLE NL2SQL_FEEDBACK_VECTORS (EMBEDDING VECTOR(1536, FLOAT32))",
-        "CREATE VECTOR INDEX NL2SQL_FEEDBACK_VEC_IDX ON NL2SQL_FEEDBACK_VECTORS (EMBEDDING)",
-      ],
-      warnings: ["Feedback vector index の rebuild 実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
-      timing,
-    })
-  );
-  await page.route("**/api/nl2sql/feedback-index/clear", (route) =>
-    fulfillJson(route, {
-      operation: "clear",
-      status: "empty",
-      executed: false,
-      runtime: "deterministic",
-      source_history_count: 1,
-      indexable_count: 1,
-      indexed_count: 0,
-      vector_dimension: 1536,
-      vector_backend: "oracle_26ai",
-      embedding_provider: "oci_genai",
-      embedding_model: "cohere.embed-v4.0",
-      embedding_configured: false,
-      ddl: ["CREATE TABLE NL2SQL_FEEDBACK_VECTORS (EMBEDDING VECTOR(1536, FLOAT32))"],
-      warnings: ["Feedback vector index の clear 実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"],
-      timing,
-    })
-  );
   await page.route("**/api/nl2sql/feedback-entries", (route) =>
     fulfillJson(route, {
       items: [
@@ -1910,17 +1833,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       items: [],
       total: 0,
       indexed_count: 0,
-    });
-  });
-  await page.route("**/api/nl2sql/feedback-config", (route) => {
-    if (route.request().method() === "PATCH") {
-      state.feedbackConfigPayload = route.request().postDataJSON() as Record<string, unknown>;
-      return fulfillJson(route, route.request().postDataJSON() as Record<string, unknown>);
-    }
-    // 未保存の環境の既定（#1721）。
-    return fulfillJson(route, {
-      similarity_threshold: 0.9,
-      match_limit: 3,
     });
   });
   await page.route("**/api/nl2sql/classifier", (route) =>
@@ -2113,7 +2025,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
   );
   await page.route("**/api/nl2sql/select-ai/profiles/refresh**", (route) =>
     fulfillJson(route, {
-      engine: "select_ai",
       refreshed: true,
       status: "ready",
       refreshed_at: "2026-06-21T10:00:00.000Z",
@@ -2124,34 +2035,15 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       engine_meta: { runtime: "mock" },
     })
   );
-  await page.route("**/api/nl2sql/select-ai-agent/assets/refresh**", (route) =>
-    fulfillJson(route, {
-      engine: "select_ai_agent",
-      refreshed: true,
-      status: "ready",
-      refreshed_at: "2026-06-21T10:00:00.000Z",
-      profile_name: "既定プロファイル",
-      team_name: "NL2SQL_DEFAULT_TEAM",
-      warning: "",
-      asset_names: {
-        profile: "NL2SQL_DEFAULT_AGENT_PROFILE",
-        tool: "NL2SQL_DEFAULT_TOOL",
-        team: "NL2SQL_DEFAULT_TEAM",
-      },
-      engine_meta: { runtime: "mock" },
-    })
-  );
   await page.route("**/api/nl2sql/select-ai/assets/cleanup", (route) =>
     fulfillJson(route, [
       {
-        engine: "select_ai_agent",
         executed: true,
         status: "cleaned",
         cleaned_at: "2026-06-21T10:00:00.000Z",
         profile_name: "NL2SQL_DEFAULT_PROFILE",
-        team_name: "NL2SQL_DEFAULT_TEAM",
         warning: "",
-        asset_names: { profile: "NL2SQL_DEFAULT_PROFILE", team: "NL2SQL_DEFAULT_TEAM" },
+        asset_names: { profile: "NL2SQL_DEFAULT_PROFILE" },
         engine_meta: { runtime: "mock" },
       },
     ])
@@ -2355,28 +2247,9 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       warnings: [],
     });
   });
-  await page.route("**/api/nl2sql/select-ai-agent/assets", (route) =>
-    fulfillJson(route, {
-      runtime: "deterministic",
-      items: [
-        {
-          profile_id: "default",
-          profile_name: "NL2SQL_DEFAULT_PROFILE",
-          tool_name: "NL2SQL_DEFAULT_TOOL",
-          agent_name: "NL2SQL_DEFAULT_AGENT",
-          task_name: "NL2SQL_DEFAULT_TASK",
-          team_name: "NL2SQL_DEFAULT_TEAM",
-          source: "derived",
-          attributes: {},
-        },
-      ],
-      warnings: [],
-    })
-  );
   await page.route("**/api/nl2sql/select-ai/db-profiles/*/drop", (route) => {
     state.dbProfileDropPayload = route.request().postDataJSON() as Record<string, unknown>;
     return fulfillJson(route, {
-      engine: "select_ai",
       executed: true,
       status: "cleaned",
       cleaned_at: "2026-06-21T10:00:00.000Z",
@@ -2387,38 +2260,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       engine_meta: { runtime: "mock" },
     });
   });
-  await page.route("**/api/nl2sql/select-ai-agent/run-team", (route) =>
-    fulfillJson(route, {
-      team_name: "NL2SQL_DEFAULT_TEAM",
-      prompt: "請求金額が大きい取引先を見たい",
-      generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
-      conversation_id: "conversation-001",
-      runtime: "deterministic",
-      warnings: [],
-      engine_meta: {},
-    })
-  );
-  await page.route("**/api/nl2sql/select-ai-agent/conversations**", (route) =>
-    fulfillJson(route, {
-      runtime: "deterministic",
-      items: [],
-      warnings: [],
-    })
-  );
-  await page.route("**/api/nl2sql/select-ai-agent/privileges/check", (route) =>
-    fulfillJson(route, {
-      runtime: "deterministic",
-      status: "warning",
-      checks: [
-        {
-          name: "nl2sql_runtime_mode",
-          status: "warning",
-          message: "NL2SQL_RUNTIME_MODE=oracle ではないため Oracle 権限を確認していません。",
-        },
-      ],
-      warnings: ["Oracle runtime ではないため Select AI Agent 権限は未確認です。"],
-    })
-  );
   await page.route("**/api/nl2sql/rewrite", (route) => {
     // 入力質問を反映した決定論変換で返す(rewrite を ON にしても payload の質問を判別できる)。
     const body = route.request().postDataJSON() as { question?: string };
@@ -2451,21 +2292,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
           score: 0.94,
           matched_terms: ["請求金額"],
           allowed_tables: ["INVOICES"],
-        },
-      ],
-    })
-  );
-  await page.route("**/api/nl2sql/similar-history", (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          history_id: historyItem.id,
-          question: historyItem.question,
-          sql: historyItem.executable_sql || historyItem.generated_sql,
-          profile_id: historyItem.profile_id,
-          profile_name: historyItem.profile_name,
-          score: 0.9,
-          reason: "請求金額の履歴と近い質問です。管理者レビュー結果が良い履歴です。",
         },
       ],
     })
@@ -2525,7 +2351,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
   await page.route("**/api/nl2sql/evaluate", (route) => {
     const payload = route.request().postDataJSON() as {
       cases?: Record<string, unknown>[];
-      engine?: string;
       profile_id?: string;
       evaluation_set_id?: string;
     };
@@ -2544,7 +2369,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
         evaluation_set_name: payload.evaluation_set_id ? "請求ベンチマーク" : "",
         profile_id: payload.profile_id ?? "default",
         profile_name: "既定プロファイル",
-        engine: payload.engine ?? "select_ai",
         cases: payload.cases ?? [],
         result,
         report: "NL2SQL deterministic evaluation\nSuite: deterministic_mock\nCases: 1",
@@ -2596,7 +2420,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       description: "保存済み請求ケース",
       profile_id: "default",
       profile_name: "既定プロファイル",
-      engine: "select_ai",
       cases: [],
       created_at: "2026-06-21T10:00:00.000Z",
       updated_at: "2026-06-21T10:09:00.000Z",
@@ -2739,9 +2562,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       is_safe: true,
       row_limit: 0,
       note: "mock preview",
-      engine: "select_ai_agent",
-      engine_meta: { profile: "mock_agent_profile" },
-      fallback_reason: "",
+      engine_meta: { profile: "mock_profile" },
       rewritten_question: "請求金額を一覧で見たい",
       executable_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
       safety,
@@ -2776,7 +2597,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
   });
   await page.route("**/api/nl2sql/jobs/job-default-001", (route) => {
     const question = String(state.jobPayload?.question ?? "請求金額を一覧で見たい");
-    const engine = String(state.jobPayload?.engine ?? "select_ai");
     return fulfillJson(route, {
       job_id: "job-default-001",
       ...(state.progressEvents ? { progress_events: state.progressEvents } : {}),
@@ -2796,9 +2616,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       timing: null,
       result: {
         history_id: "hist-001",
-        engine,
-        engine_meta: engine === "select_ai" ? { profile: "mock_agent_profile" } : {},
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: question,
         rewritten_question: question,
         generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
@@ -2817,109 +2635,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       },
     });
   });
-  await page.route("**/api/nl2sql/compare-history**", (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          id: "cmp-001",
-          created_at: "2026-06-21T10:00:00.000Z",
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          question: "履歴の請求比較",
-          engines: ["select_ai_agent", "select_ai"],
-          execute: true,
-          report: "NL2SQL engine comparison\nQuestion: 履歴の請求比較",
-          comparison: {
-            question: "履歴の請求比較",
-            recommendation: "履歴では Select AI Agent が安定していました。",
-            results: [
-              {
-                sql: "SELECT CUSTOMER_NAME FROM INVOICES",
-                is_safe: true,
-                row_limit: 100,
-                note: "history",
-                engine: "select_ai_agent",
-                engine_meta: { team: "mock_team" },
-                fallback_reason: "",
-                rewritten_question: "履歴の請求比較",
-                executable_sql: "SELECT CUSTOMER_NAME FROM INVOICES FETCH FIRST 100 ROWS ONLY",
-                safety,
-                recommendations: ["履歴記録です。"],
-                repaired_sql: "",
-                optimization_hints: [],
-                timing,
-              },
-            ],
-            execution_results: [],
-            error_rate: 0,
-          },
-        },
-      ],
-    })
-  );
-  await page.route("**/api/nl2sql/compare", (route) =>
-    fulfillJson(route, {
-      question: "今月の請求金額が大きい取引先を表示して",
-      recommendation: "Select AI Agent が最短で安全な SQL を生成しました。",
-      results: [
-        {
-          sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
-          is_safe: true,
-          row_limit: 100,
-          note: "agent",
-          engine: "select_ai_agent",
-          engine_meta: { team: "mock_team" },
-          fallback_reason: "",
-          rewritten_question: "今月の請求金額が大きい取引先",
-          executable_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES FETCH FIRST 100 ROWS ONLY",
-          safety,
-          recommendations: ["Agent profile は最新です。"],
-          repaired_sql: "",
-          optimization_hints: [],
-          timing,
-        },
-        {
-          sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
-          is_safe: true,
-          row_limit: 100,
-          note: "select ai",
-          engine: "select_ai",
-          engine_meta: { profile: "mock_select_ai" },
-          fallback_reason: "",
-          rewritten_question: "今月の請求金額が大きい取引先",
-          executable_sql: "SELECT TOTAL_AMOUNT FROM INVOICES FETCH FIRST 100 ROWS ONLY",
-          safety,
-          recommendations: ["Select AI profile は利用可能です。"],
-          repaired_sql: "",
-          optimization_hints: [],
-          timing: { ...timing, elapsed_ms: 260 },
-        },
-      ],
-      execution_results: [
-        {
-          engine: "select_ai_agent",
-          executed: true,
-          row_count: 1,
-          error_message: "",
-          elapsed_ms: 18,
-          results: {
-            columns: ["CUSTOMER_NAME", "TOTAL_AMOUNT"],
-            rows: [{ CUSTOMER_NAME: "架空商事", TOTAL_AMOUNT: 1200000 }],
-            total: 1,
-          },
-        },
-        {
-          engine: "select_ai",
-          executed: false,
-          row_count: 0,
-          error_message: "ORA-00942 mock",
-          elapsed_ms: 20,
-          results: null,
-        },
-      ],
-      error_rate: 0.5,
-    })
-  );
 
   return state;
 }
@@ -2952,14 +2667,6 @@ async function expectMainScrollDoesNotExposeTrailingBlank(panel: Locator) {
   if (metrics!.scrollHeight > metrics!.clientHeight + 48) {
     expect(metrics!.trailingBlank).toBeLessThanOrEqual(48);
   }
-}
-
-async function expectNoElementHorizontalOverflow(locator: Locator) {
-  const size = await locator.evaluate((element) => ({
-    clientWidth: element.clientWidth,
-    scrollWidth: element.scrollWidth,
-  }));
-  expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth + 1);
 }
 
 async function expectQuestionClamp(locator: Locator, fullText: string, lines: number) {
@@ -3586,60 +3293,6 @@ test("スキーマ参照の表と列の行は、長い論理名と修飾名を�
     `"${longTable.logical_name}"\n"${longTable.logical_name}"."${longColumn.logical_name}"`
   );
   await expectNoHorizontalScroll(page);
-});
-
-test("実行エンジンは選び方と各方式を説明し Select AI を既定にする", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  await page.goto("/query");
-  // 「自動」オプションは削除
-  await expect(page.getByRole("button", { name: /Agent → Select AI → Direct/ })).toHaveCount(0);
-  // 既定は Select AI（先頭・押下状態）
-  const selectAi = page.getByRole("button", { name: /^Select AI 質問に表や項目/ });
-  await expect(selectAi).toHaveAttribute("aria-pressed", "true");
-  // 3 択（select_ai / agent / direct）
-  const engineGroup = page.getByRole("group", { name: "実行エンジン" });
-  await expect(engineGroup.getByRole("button")).toHaveCount(3);
-  const help = "初めての方は「Select AI」からお試しください。";
-  await expect(engineGroup.getByText(help, { exact: true })).toBeVisible();
-  await expect(engineGroup).toHaveAccessibleDescription(help);
-  const descriptions = [
-    "質問に表や項目の情報を添えて、AI に SQL 生成を依頼します。",
-    "AI エージェントが SQL 生成ツールを呼び出して SQL を生成します。",
-    "OCI Enterprise AI で SQL を生成します。モデルはシステム設定 › モデル の既定のテキストモデルです。",
-  ];
-  for (const description of descriptions) {
-    const text = engineGroup.getByText(description, { exact: true });
-    await expect(text).toBeVisible();
-    await expect(text).toHaveCSS("font-size", "14px");
-    const contained = await text.evaluate((element) => {
-      const button = element.closest("button")!;
-      const textRect = element.getBoundingClientRect();
-      const buttonRect = button.getBoundingClientRect();
-      return textRect.left >= buttonRect.left && textRect.right <= buttonRect.right
-        && textRect.top >= buttonRect.top && textRect.bottom <= buttonRect.bottom;
-    });
-    expect(contained).toBe(true);
-  }
-  await engineGroup.screenshot({ path: testInfo.outputPath("engine-guidance.png") });
-  await expectNoHorizontalScroll(page);
-
-  const question = nl2sqlQuestionInput(page);
-  await question.fill("請求金額を一覧で見たい");
-  const agent = engineGroup.getByRole("button", { name: /^Select AI Agent/ });
-  await agent.focus();
-  await page.keyboard.press("Enter");
-  await expect(agent).toHaveAttribute("aria-pressed", "true");
-  await expect(selectAi).toHaveAttribute("aria-pressed", "false");
-  await page.keyboard.press("Tab");
-  const direct = engineGroup.getByRole("button", { name: /^Enterprise AI Direct/ });
-  await expect(direct).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(direct).toHaveAttribute("aria-pressed", "true");
-  await expect(agent).toHaveAttribute("aria-pressed", "false");
-  await selectAi.click();
-  await expect(selectAi).toHaveAttribute("aria-pressed", "true");
-  await expect(direct).toHaveAttribute("aria-pressed", "false");
-  await expect(question).toHaveValue("請求金額を一覧で見たい");
 });
 
 test("SQL 系の必須入力欄は共有の必須バッジと required 属性で統一する", async ({ page }) => {
@@ -4946,27 +4599,26 @@ test("query workbench generates SQL through the job flow and shows results", { t
 
 test("query workbench shows job action errors below the execution buttons", { tag: "@responsive" }, async ({ page }) => {
   await mockNl2SqlApi(page);
-  const agentError =
-    "Oracle Select AI Agent 実行に失敗しました: Select AI Agent conversation_id を作成できませんでした。";
+  const selectAiError =
+    "Oracle Select AI の実行に失敗しました。";
   await page.route("**/api/nl2sql/jobs", (route) =>
     route.fulfill({
       status: 502,
       contentType: "application/json",
-      body: JSON.stringify({ detail: agentError }),
+      body: JSON.stringify({ detail: selectAiError }),
     })
   );
 
   await page.goto("/query");
-  await page.getByRole("button", { name: /Select AI Agent/ }).click();
   await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
   const runButton = page.getByRole("button", { name: "SQL を生成して実行" });
   await runButton.click();
 
   const actionError = page.getByTestId("nl2sql-action-feedback-error");
-  await expect(actionError).toContainText(agentError);
+  await expect(actionError).toContainText(selectAiError);
   await expect(actionError).toContainText("入力内容と接続状態を確認して再試行してください。");
-  await expect(page.getByText(agentError)).toHaveCount(1);
-  // 参考履歴の遅延挿入や自動スクロールで 2 回の boundingBox が別レイアウトを見るレースを避け、
+  await expect(page.getByText(selectAiError)).toHaveCount(1);
+  // 自動スクロールで 2 回の boundingBox が別レイアウトを見るレースを避け、
   // 単一 evaluate で原子的に上下関係を検証する。
   await expect
     .poll(() =>
@@ -5151,9 +4803,7 @@ test("ジョブの投入の応答が届かなくても、作られたジョブ�
       timing: null,
       result: {
         history_id: "hist-001",
-        engine: "select_ai",
         engine_meta: {},
-        fallback_reason: "",
         original_question: String(created.question),
         rewritten_question: String(created.question),
         generated_sql: "SELECT CUSTOMER_NAME FROM INVOICES",
@@ -5246,9 +4896,7 @@ for (const failure of [
         timing: null,
         result: {
           history_id: "hist-001",
-          engine: "select_ai",
           engine_meta: {},
-          fallback_reason: "",
           original_question: "請求金額を一覧で見たい",
           rewritten_question: "請求金額を一覧で見たい",
           generated_sql: "SELECT TOTAL FROM INVOICES",
@@ -5387,31 +5035,12 @@ test("query workbench keeps schema detail errors inside the schema panel when sc
   );
 
   await page.goto("/query");
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
   await page.getByLabel("表・項目検索").fill("請求");
 
   const schemaDetailError = page.getByTestId("nl2sql-schema-detail-error");
   await expect(schemaDetailError).toContainText(schemaEmptyError);
   await expect(page.getByText("スキーマ未取得です。「DB 構造を再取得」")).toHaveCount(1);
   await expect(page.getByTestId("nl2sql-schema-reference")).toContainText("請求");
-  await expectNoHorizontalScroll(page);
-});
-
-test("Enterprise AI Direct job does not show schema-empty when schema reference is populated", async ({ page }) => {
-  const api = await mockNl2SqlApi(page);
-
-  await page.goto("/query");
-  await expect(page.getByTestId("nl2sql-schema-reference")).toBeVisible();
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-
-  await expect.poll(() => api.jobPayload?.engine).toBe("enterprise_ai_direct");
-  await expect(page.getByTestId("nl2sql-job-progress")).toContainText(
-    "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES"
-  );
-  await expect(page.getByText("スキーマ未取得です。「DB 構造を再取得」")).toHaveCount(0);
-  await expect(page.getByTestId("nl2sql-action-feedback-error")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 });
 
@@ -5462,7 +5091,6 @@ test("SQL の生成と実行の開始時に前回の生成 SQL・実行結果を
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         original_question: "請求金額だけを確認したい",
         rewritten_question: "請求金額だけを確認したい",
         generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
@@ -5540,9 +5168,7 @@ test("SQL の生成と実行の開始時に前回の結果表を先に消す", a
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         engine_meta: {},
-        fallback_reason: "",
         original_question: "請求件数を数えたい",
         rewritten_question: "請求件数を数えたい",
         generated_sql: "SELECT COUNT(*) AS INVOICE_COUNT FROM INVOICES",
@@ -5626,7 +5252,6 @@ test("SQL の生成と実行の開始時に前回の生成結果を先に消し�
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         original_question: "請求金額を業務用語で解釈したい",
         rewritten_question: "請求金額を業務用語で解釈したい",
         generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
@@ -5661,7 +5286,6 @@ test("SQL の生成と実行の開始時に前回の生成結果を先に消し�
   expect(jobPayload).toMatchObject({
     question: "請求金額を業務用語で解釈したい",
     profile_id: "default",
-    engine: "select_ai",
   });
 });
 
@@ -5703,427 +5327,6 @@ test("SQL 生成の業務プロファイルの読み込み中は、領域の先�
   expect(Math.abs(reservedField.width - loadedField.width)).toBeLessThanOrEqual(1);
 });
 
-test("参考履歴の検索中は見出しの直下に経過時間を出し、開くと結果の一覧の形の Skeleton で覆う (#4649)", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  const gate = createRequestGate();
-  let requests = 0;
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", async (route) => {
-    requests += 1;
-    if (requests === 1) {
-      return fulfillJson(route, { used_for_generation: true, engine: "enterprise_ai_direct", items: [] });
-    }
-    await gate.promise;
-    return fulfillJson(route, {
-      used_for_generation: true,
-      engine: "enterprise_ai_direct",
-      items: [0.9, 0.88].map((score, index) => ({
-        history_id: `hist-loading-${index + 1}`,
-        question: `参考履歴 ${index + 1}`,
-        sql: historySql,
-        profile_id: historyItem.profile_id,
-        profile_name: historyItem.profile_name,
-        score,
-        reason: "請求金額の履歴と近い質問です。",
-      })),
-    });
-  });
-  await page.goto("/query");
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  const question = nl2sqlQuestionInput(page);
-  await question.fill("請求金額を一覧で見たい");
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(header).toContainText("0 件");
-  await header.click();
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeVisible();
-
-  // 次の検索は応答を止める。前の結果が無いので、開いた一覧は結果の形の Skeleton で覆い、空の案内は出さない。
-  await question.fill("請求金額を部署別に見たい");
-  const loading = page.getByTestId("nl2sql-similar-history-loading");
-  await expect(loading).toContainText("参考履歴を検索しています");
-  await expect(loading.getByTestId("nl2sql-similar-history-skeleton")).toBeVisible();
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeHidden();
-  await expect(page.getByText("参考履歴はありません")).toHaveCount(0);
-  await loading.scrollIntoViewIfNeeded();
-  expect(await findLoadingStandardViolations(page, { expectCount: 1, skeleton: true })).toEqual([]);
-  await expectNoHorizontalScroll(page);
-  await page.screenshot({ path: testInfo.outputPath("query-similar-history-loading.png") });
-  const skeletonRowHeight = await loading
-    .getByTestId("nl2sql-similar-history-skeleton")
-    .locator("[data-skeleton-row]")
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().height);
-
-  gate.release();
-  await expect(loading).toHaveCount(0);
-  const items = page.getByTestId("nl2sql-similar-history-item");
-  await expect(items).toHaveCount(2);
-  // Skeleton の行は読み込み後の 1 件とおおむね同じ高さ（低すぎて下の内容が押し下がる・高すぎて縮む、をしない）。
-  const itemHeight = await items.first().evaluate((element) => element.getBoundingClientRect().height);
-  expect(Math.abs(itemHeight - skeletonRowHeight)).toBeLessThanOrEqual(24);
-});
-
-test("参考履歴は件数を表示し、候補があれば自動で展開する", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  let similarHistoryPayload: Record<string, unknown> | null = null;
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", (route) => {
-    similarHistoryPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return fulfillJson(route, {
-      used_for_generation: true,
-      engine: "enterprise_ai_direct",
-      items: [0.9, 0.88, 0.86].map((score, index) => ({
-        history_id: `hist-direct-${index + 1}`,
-        question: `Direct 参考履歴 ${index + 1}`,
-        sql: historySql,
-        profile_id: historyItem.profile_id,
-        profile_name: historyItem.profile_name,
-        score,
-        reason: "請求金額の履歴と近い質問です。",
-      })),
-    });
-  });
-
-  await page.goto("/query");
-  await expect(page.getByRole("region", { name: "SQL 生成ワークスペース" })).toBeVisible();
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-
-  // 4 文字以上の質問を入力すると参考履歴を取得する（debounce 650ms）。
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  await expect.poll(() => similarHistoryPayload).toMatchObject({
-    question: "請求金額を一覧で見たい",
-    profile_id: "default",
-    engine: "enterprise_ai_direct",
-  });
-  expect(similarHistoryPayload ?? {}).not.toHaveProperty("limit");
-
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(header).toBeVisible();
-  await expect(header).toContainText("3 件");
-  await expect(header).toContainText("管理者レビュー結果: 良いのみ");
-  // 候補がある検索完了後は自動で展開する。
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeAttached();
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeVisible();
-  await expect(page.getByText("類似度 90%")).toBeVisible();
-  await expect(page.getByText("類似度 88%")).toBeVisible();
-  await expect(page.getByText("類似度 86%")).toBeVisible();
-  await expect(page.getByTestId("nl2sql-similar-history-item")).toHaveCount(3);
-  await expect(page.getByText("請求金額の履歴と近い質問です。")).toHaveCount(3);
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeHidden();
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-
-  const jobsGate = createRequestGate();
-  await page.unroute("**/api/nl2sql/jobs");
-  await page.route("**/api/nl2sql/jobs", async (route) => {
-    await jobsGate.promise;
-    return fulfillJson(route, { job_id: "job-default-001", status: "running", steps: [] });
-  });
-
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect(nl2sqlQuestionInput(page)).toBeDisabled();
-  await expect(header).toBeVisible();
-  await expect(header).toBeDisabled();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("類似度 90%")).toBeVisible();
-  await expectNoHorizontalScroll(page);
-  jobsGate.release();
-});
-
-for (const { engine, name } of [
-  { engine: "select_ai", name: /^Select AI 質問に表や項目/ },
-  { engine: "select_ai_agent", name: /Select AI Agent/ },
-]) {
-  test(`${engine} は参考履歴を表示・取得せず、Direct への切替で再開する`, async ({ page }, testInfo) => {
-    await mockNl2SqlApi(page);
-    const requests: Record<string, unknown>[] = [];
-    await page.unroute("**/api/nl2sql/similar-history");
-    await page.route("**/api/nl2sql/similar-history", (route) => {
-      requests.push(route.request().postDataJSON() as Record<string, unknown>);
-      return fulfillJson(route, {
-        used_for_generation: true,
-        engine: "enterprise_ai_direct",
-        items: [{
-          history_id: "hist-direct",
-          question: "請求金額の参考例",
-          sql: "SELECT 1 FROM DUAL",
-          profile_id: "default",
-          profile_name: "既定",
-          score: 0.9,
-          reason: "管理者確認済み",
-        }],
-      });
-    });
-
-    await page.goto("/query");
-    const engineButton = page.getByRole("button", { name });
-    await engineButton.focus();
-    await page.keyboard.press("Enter");
-    await expect(engineButton).toHaveAttribute("aria-pressed", "true");
-    const question = nl2sqlQuestionInput(page);
-    await question.fill("請求金額を一覧で見たい");
-    // debounce (650ms) を超えても送信されないことを確認する。
-    await page.waitForTimeout(900);
-    expect(requests).toEqual([]);
-    const header = page.getByRole("button", { name: /参考履歴/ });
-    await expect(header).toHaveCount(0);
-    await expect(page.getByTestId("nl2sql-similar-history")).toHaveCount(0);
-
-    await page.reload();
-    await expect(question).toHaveValue("請求金額を一覧で見たい");
-    await expect(engineButton).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(900);
-    expect(requests).toEqual([]);
-    await expect(header).toHaveCount(0);
-
-    await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-    await expect(header).toContainText("1 件");
-    await expect(header).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("nl2sql-similar-history-item")).toHaveCount(1);
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ engine: "enterprise_ai_direct" });
-
-    await engineButton.click();
-    await expect(header).toHaveCount(0);
-    await question.fill("部署情報を一覧で見たい");
-    await page.waitForTimeout(900);
-    expect(requests).toHaveLength(1);
-    await expect(page.getByTestId("nl2sql-similar-history")).toHaveCount(0);
-    await expectNoHorizontalScroll(page);
-    await question.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath(`${engine}-without-similar-history.png`) });
-
-    await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-    await expect.poll(() => requests.length).toBe(2);
-    await expect(header).toContainText("1 件");
-    expect(requests[1]).toMatchObject({
-      question: "部署情報を一覧で見たい",
-      engine: "enterprise_ai_direct",
-    });
-  });
-
-  test(`${engine} への切替は参考履歴の debounce と進行中リクエストをキャンセルする`, async ({ page }) => {
-    await mockNl2SqlApi(page);
-    let requestCount = 0;
-    const gate = createRequestGate();
-    await page.unroute("**/api/nl2sql/similar-history");
-    await page.route("**/api/nl2sql/similar-history", async (route) => {
-      requestCount += 1;
-      await gate.promise;
-      return fulfillJson(route, { items: [], used_for_generation: true });
-    });
-    await page.goto("/query");
-    await expect(nl2sqlQuestionInput(page)).toBeVisible();
-    await page.clock.install();
-    // Node 側の new Date() はブラウザの時計より遅れることがあり「過去へは進めない」で落ちるため、ブラウザの現在時刻から少し先で止める。
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
-    const direct = page.getByRole("button", { name: /Enterprise AI Direct/ });
-    const selectAi = page.getByRole("button", { name });
-    await direct.click();
-    await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-    await selectAi.click();
-    await page.clock.runFor(900);
-    expect(requestCount).toBe(0);
-
-    await direct.click();
-    await page.clock.runFor(900);
-    await expect.poll(() => requestCount).toBe(1);
-    const header = page.getByRole("button", { name: /参考履歴/ });
-    await expect(page.getByTestId("nl2sql-similar-history-loading")).toContainText("参考履歴を検索しています");
-    const failedRequest = page.waitForEvent("requestfailed", {
-      predicate: (request) => request.url().endsWith("/api/nl2sql/similar-history"),
-    });
-    await selectAi.click();
-    await failedRequest;
-    await expect(header).toHaveCount(0);
-    gate.release();
-    await page.clock.runFor(900);
-    expect(requestCount).toBe(1);
-    await expect(page.getByTestId("nl2sql-similar-history")).toHaveCount(0);
-    await expect(page.getByTestId("nl2sql-similar-history-loading")).toHaveCount(0);
-  });
-}
-
-test("参考履歴は API が空の場合も表示し、空状態を展開できる", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  let requested = false;
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", (route) => {
-    requested = true;
-    return fulfillJson(route, { items: [] });
-  });
-
-  await page.goto("/query");
-  await expect(page.getByRole("region", { name: "SQL 生成ワークスペース" })).toBeVisible();
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-
-  await nl2sqlQuestionInput(page).fill('対象テーブル："PROJECT"\n抽出項目：PROJECT_ID\n抽出条件：');
-
-  await expect.poll(() => requested).toBe(true);
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(header).toBeVisible();
-  await expect(header).toContainText("0 件");
-  await expect(header).toContainText("管理者レビュー結果: 良いのみ");
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-
-  const panel = page.getByTestId("nl2sql-similar-history");
-  await expect(panel).toBeAttached();
-  await expect(panel).toBeHidden();
-  await expect(panel.getByTestId("nl2sql-similar-history-item")).toHaveCount(0);
-
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(panel).toBeVisible();
-  await expect(panel).toContainText("参考履歴はありません");
-  await expect(panel).toContainText("質問か業務プロファイルを変えると探し直します。");
-  await expect(panel.getByTestId("nl2sql-similar-history-item")).toHaveCount(0);
-
-  const jobsGate = createRequestGate();
-  await page.unroute("**/api/nl2sql/jobs");
-  await page.route("**/api/nl2sql/jobs", async (route) => {
-    await jobsGate.promise;
-    return fulfillJson(route, { job_id: "job-default-001", status: "running", steps: [] });
-  });
-
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect(nl2sqlQuestionInput(page)).toBeDisabled();
-  await expect(header).toBeVisible();
-  await expect(header).toBeDisabled();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(panel).toBeVisible();
-  await expect(panel).toContainText("参考履歴はありません");
-  jobsGate.release();
-});
-
-test("参考履歴の「検索中」は SQL 生成の実行中に固まって残らない", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  // 参考履歴の応答を握って in-flight のまま実行へ進める（abort で .finally が走らない経路）。
-  const similarGate = createRequestGate();
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", async (route) => {
-    await similarGate.promise;
-    return fulfillJson(route, { items: [] });
-  });
-  const jobsGate = createRequestGate();
-  await page.route("**/api/nl2sql/jobs", async (route) => {
-    await jobsGate.promise;
-    return fulfillJson(route, { job_id: "job-similar-stuck", status: "running", steps: [] });
-  });
-
-  await page.goto("/query");
-  await expect(page.getByRole("region", { name: "SQL 生成ワークスペース" })).toBeVisible();
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(page.getByTestId("nl2sql-similar-history-loading")).toContainText("参考履歴を検索しています");
-
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  // 実行中は入力系が無効化される。参考履歴は「検索中」のまま残らず、非活性で表示を維持する。
-  await expect(nl2sqlQuestionInput(page)).toBeDisabled();
-  await expect(page.getByTestId("nl2sql-similar-history-loading")).toHaveCount(0);
-  await expect(header).toBeVisible();
-  await expect(header).toBeDisabled();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeAttached();
-  await expect(page.getByTestId("nl2sql-similar-history")).toBeHidden();
-
-  similarGate.release();
-  jobsGate.release();
-});
-
-test("参考履歴の取得失敗後も Select AI 系では取得せず、Direct に戻ると再取得する", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  const requests: string[] = [];
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", (route) => {
-    requests.push(route.request().postDataJSON().engine as string);
-    if (requests.length === 1) {
-      return route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "取得失敗" }),
-      });
-    }
-    return fulfillJson(route, { items: [] });
-  });
-  await page.goto("/query");
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  await expect.poll(() => requests.length).toBe(1);
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(header).toHaveCount(0);
-  for (const name of [/^Select AI 質問に表や項目/, /Select AI Agent/]) {
-    await page.getByRole("button", { name }).click();
-    await page.waitForTimeout(900);
-    expect(requests).toEqual(["enterprise_ai_direct"]);
-    await expect(header).toHaveCount(0);
-  }
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  await expect(header).toContainText("0 件");
-  expect(requests).toEqual(["enterprise_ai_direct", "enterprise_ai_direct"]);
-});
-
-test("参考履歴は管理者レビュー結果が良い履歴だけを表示する", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await mockNl2SqlApi(page);
-  await page.unroute("**/api/nl2sql/similar-history");
-  await page.route("**/api/nl2sql/similar-history", (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          history_id: "hist-good",
-          question: longHistoryItem.question,
-          sql: longHistoryItem.executable_sql || longHistoryItem.generated_sql,
-          profile_id: longHistoryItem.profile_id,
-          profile_name: longHistoryItem.profile_name,
-          score: 0.92,
-          reason: "請求金額が一致し、管理者レビュー結果が良い履歴です。",
-        },
-      ],
-    })
-  );
-
-  await page.goto("/query");
-  const workspace = page.getByRole("region", { name: "SQL 生成ワークスペース" });
-  await expect(workspace).toBeVisible();
-
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  const header = page.getByRole("button", { name: /参考履歴/ });
-  await expect(header).toBeVisible();
-  await expect(header).toContainText("管理者レビュー結果: 良いのみ");
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-
-  const panel = page.getByTestId("nl2sql-similar-history");
-  const rows = panel.getByTestId("nl2sql-similar-history-item");
-  const similarQuestion = rows.first().getByTestId("nl2sql-similar-history-question");
-  await expect(rows).toHaveCount(1);
-  await expect(similarQuestion).toContainText("対象テーブル");
-  await expectQuestionClamp(similarQuestion, longHistoryItem.question, 1);
-  await expect(panel).toContainText("類似度 92%");
-  await expect(panel).not.toContainText("利用者だけ良い評価の請求金額");
-  await expect(panel).not.toContainText("違う評価の請求金額");
-  await expect(panel).not.toContainText("未評価の請求金額");
-  await expectNoHorizontalScroll(page);
-  await expectNoElementHorizontalOverflow(header);
-  await expectNoElementHorizontalOverflow(panel);
-  await expectNoElementHorizontalOverflow(rows.first());
-  await expectNoElementHorizontalOverflow(similarQuestion);
-
-  await page.setViewportSize({ width: 375, height: 900 });
-  await expect(header).toBeVisible();
-  await expect(panel).toBeVisible();
-  await expectNoHorizontalScroll(page);
-  await expectNoElementHorizontalOverflow(header);
-  await expectNoElementHorizontalOverflow(panel);
-  await expectNoElementHorizontalOverflow(rows.first());
-  await expectNoElementHorizontalOverflow(similarQuestion);
-});
-
 test("実行結果は要約・表の中のスクロールのプレビューと、すべての行のシート（100 件ごとのページ送り）・CSV で出す（#1178）", async ({ page }) => {
   await mockNl2SqlApi(page);
   // 実行結果を 102 件へ上書き（後勝ちルートで mockNl2SqlApi の job result を差し替える）
@@ -6149,7 +5352,6 @@ test("実行結果は要約・表の中のスクロールのプレビューと�
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         original_question: "請求金額を一覧で見たい",
         rewritten_question: "請求金額を一覧で見たい",
         generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
@@ -6293,7 +5495,7 @@ test("SQL を生成して実行すると実処理の段階別進捗と結果を�
     steps: {
       queue: { status: "done", startedAt: createdAt, finishedAt: finishedTiming.started_at },
       prepare_context: { status: "done", ...spanTimes.prepare_context, details: stageDetails.prepare_context },
-      generate_sql: { status: "running", startedAt: spanTimes.generate_sql.startedAt, params: { engine: "select_ai" } },
+      generate_sql: { status: "running", startedAt: spanTimes.generate_sql.startedAt },
     },
   });
   const doneEvents = jobProgressEvents("job-step-001", {
@@ -6307,7 +5509,6 @@ test("SQL を生成して実行すると実処理の段階別進捗と結果を�
           {
             status: "done",
             ...spanTimes[item.stage],
-            ...(item.stage === "generate_sql" ? { params: { engine: "select_ai" } } : {}),
             ...(stageDetails[item.stage] ? { details: stageDetails[item.stage] } : {}),
           },
         ])
@@ -6351,9 +5552,7 @@ test("SQL を生成して実行すると実処理の段階別進捗と結果を�
       timing: finishedTiming,
       result: {
         history_id: "hist-run-001",
-        engine: "select_ai_agent",
-        engine_meta: { team_name: "mock_team" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
@@ -6407,7 +5606,6 @@ test("SQL を生成して実行すると実処理の段階別進捗と結果を�
     expect(jobPayload).toMatchObject({
       // 用語・同義語を ON にしたため、job runner 側で一度だけ辞書適用する。
       question: questionText,
-      engine: "select_ai",
       profile_id: "default",
       allowed_objects: { table_names: [], columns: {} },
       use_glossary: true,
@@ -6558,9 +5756,7 @@ test("結果整形が完了した job は SQL 実行ステップを処理中の�
       },
       result: {
         history_id: "hist-format-done-execute-running",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES WHERE CUSTOMER_NAME = '該当なし'",
@@ -6643,9 +5839,7 @@ test("保存警告がある完了 job は結果を表示し、赤エラーでは
       timing,
       result: {
         history_id: "hist-warning-001",
-        engine: "select_ai",
         engine_meta: { profile: "mock_profile" },
-        fallback_reason: "",
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: "SELECT CUSTOMER_NAME, TOTAL_AMOUNT FROM INVOICES",
@@ -6799,7 +5993,6 @@ test("補助フラグ ON のとき、SQL を生成して実行すると原文と
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         original_question: questionText,
         rewritten_question: rewrittenText,
         generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
@@ -6825,7 +6018,6 @@ test("補助フラグ ON のとき、SQL を生成して実行すると原文と
   // ジョブへ渡す question は原文のままにし、server 側で 1 回だけ glossary を適用する。
   expect(jobPayload).toMatchObject({
     question: questionText,
-    engine: "select_ai",
     use_glossary: true,
   });
   // 入力欄は書き換えずユーザー入力のまま保持する
@@ -6892,7 +6084,6 @@ test("空の抽出条件では rewrite カードを出さず、条件を増や�
       ],
       timing: null,
       result: {
-        engine: "select_ai",
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: `SELECT "DEPARTMENT_ID", "DEPARTMENT_NAME" FROM "ADMIN"."DEPARTMENT" WHERE ${generatedWhere}`,
@@ -6957,7 +6148,6 @@ test("空の抽出条件では rewrite カードを出さず、条件を増や�
   await expect(page.getByText("deterministic", { exact: true })).toHaveCount(0);
   expect(jobPayload).toMatchObject({
     question: questionText,
-    engine: "select_ai",
     use_glossary: true,
   });
   const submittedJobPayload = jobPayload as Record<string, unknown> | null;
@@ -7329,9 +6519,7 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
       timing: null,
       result: {
         history_id: "hist-ontology-grounding-001",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: generatedSql,
@@ -7727,9 +6915,7 @@ test("公開されたオントロジーが無い業務プロファイルでは�
       timing: null,
       result: {
         history_id: "hist-grounding-not-published-001",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: generatedSql,
@@ -7990,9 +7176,7 @@ test("未修飾列の単一表 SELECT は FROM 句の表だけを接地する", 
       timing: null,
       result: {
         history_id: "hist-unqualified-grounding-001",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: generatedSql,
@@ -8252,9 +7436,7 @@ test("別名.* の全列の SELECT は表の接地として数え、未接地の
       timing: null,
       result: {
         history_id: "hist-wildcard-grounding-001",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: generatedSql,
@@ -8500,9 +7682,7 @@ test("引用名の表を参照する生成 SQL は大文字の同名表・同名
       timing: null,
       result: {
         history_id: "hist-quoted-grounding-573",
-        engine: "select_ai",
-        engine_meta: { profile: "mock_agent_profile" },
-        fallback_reason: "",
+        engine_meta: { profile: "mock_profile" },
         original_question: questionText,
         rewritten_question: questionText,
         generated_sql: generatedSql,
@@ -8824,7 +8004,6 @@ test("Select AI の今回だけの生成条件を job に渡し、reset で消�
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto("/query");
 
-  await page.getByRole("button", { name: /^Select AI 質問に表や項目/ }).click();
   const disclosure = page.getByRole("button", { name: "今回だけの生成条件" });
   await expectButtonBelowInput(nl2sqlQuestionInput(page), disclosure);
   await expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -8848,39 +8027,12 @@ test("Select AI の今回だけの生成条件を job に渡し、reset で消�
   // 用語・同義語は既定 off なので、入力そのままの質問で job を作る。
   await expect.poll(() => api.jobPayload?.question).toBe("前四半期の売上を確認したい");
   expect(api.jobPayload).toMatchObject({
-    engine: "select_ai",
     select_ai_overrides: {
       role: "CFO 向け財務 SQL アシスタント",
       additional_instructions: "現在日付を基準に四半期を計算する。",
     },
   });
   await expect(page.getByTestId("nl2sql-job-progress")).toHaveAttribute("data-job-status", "done");
-
-  api.jobPayload = null;
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  const executionOptionsDisclosure = page.getByRole("button", { name: /実行オプション/ });
-  await expect(executionOptionsDisclosure).toContainText("条件あり");
-  await executionOptionsDisclosure.click();
-  await expect(page.getByText("今回だけの生成条件は Select AI 実行時のみ適用されます。")).toBeVisible();
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect.poll(() => api.jobPayload?.engine).toBe("enterprise_ai_direct");
-  expect(api.jobPayload).toMatchObject({
-    engine: "enterprise_ai_direct",
-    select_ai_overrides: null,
-  });
-
-  api.jobPayload = null;
-  await page.getByRole("button", { name: /^Select AI 質問に表や項目/ }).click();
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect.poll(() => api.jobPayload?.engine).toBe("select_ai");
-  expect(api.jobPayload).toMatchObject({
-    engine: "select_ai",
-    select_ai_overrides: {
-      role: "CFO 向け財務 SQL アシスタント",
-      additional_instructions: "現在日付を基準に四半期を計算する。",
-    },
-  });
 
   await page.getByRole("button", { name: "新しい質問を開始", exact: true }).click();
   await page.getByRole("alertdialog", { name: "未保存の入力を破棄しますか？" }).getByRole("button", { name: "新しい質問を開始" }).click();
@@ -10119,7 +9271,7 @@ test("history detail shows the SQL without a rerun action (#2343)", async ({ pag
 test("本人の SQL 生成の実行は「SQL 生成で開く」で質問と業務プロファイルを入れた画面を開き、実行はしない (#3309)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await mockNl2SqlApi(page);
   const question = "合成の質問 A を確認";
-  const own = { ...historyItem, question, engine: "enterprise_ai_direct", kind: "query", executed_by_me: true };
+  const own = { ...historyItem, question, kind: "query", executed_by_me: true };
   // system_admin が見る他の人の実行（#3244）には出さない。
   const others = { ...own, id: "hist-other", executed_by_me: false };
   await page.route("**/api/nl2sql/history/*", (route) =>
@@ -10313,9 +9465,6 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
 
   const heading = page.getByRole("heading", { name: "質問から SQL を生成して実行", exact: true });
   const question = nl2sqlQuestionInput(page);
-  const selectedEngine = page.getByRole("button", {
-    name: /^Select AI 質問に表や項目/u,
-  });
   const executeButton = page.getByRole("button", { name: "SQL を生成して実行" });
   const activeQueryLink = page
     .getByRole("complementary", { name: "サイドナビゲーション" })
@@ -10324,9 +9473,7 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   // コンポーネントの実測値から独立して、承認したダーク用の役割ごとの色を検証する。
   const dark = {
     heading: "rgb(255, 255, 255)",
-    foreground: "rgb(244, 247, 251)",
     controlBorder: "rgb(129, 144, 165)",
-    accentForeground: "rgb(168, 207, 255)",
     sidebarAccent: "rgb(35, 85, 141)",
     sidebarCurrent: "rgb(227, 239, 255)",
     disabledSurface: "rgb(34, 42, 54)",
@@ -10335,10 +9482,6 @@ test("dark theme keeps the SQL workbench text, controls and active states legibl
   };
   await expect(heading).toHaveCSS("color", dark.heading);
   await expect(question).toHaveCSS("border-color", dark.controlBorder);
-  // 選択したエンジンは枠線で示し、文字は本文色を保つ（button spec §0.2）。
-  await expect(selectedEngine).toHaveAttribute("aria-pressed", "true");
-  await expect(selectedEngine).toHaveCSS("border-color", dark.accentForeground);
-  await expect(selectedEngine).toHaveCSS("color", dark.foreground);
   // 375px ではナビがドロワー（#367）。開いて現在地の色を確かめ、閉じてから本文を操作する。
   await openSidebarNav(page);
   await expect(activeQueryLink).toHaveCSS("background-color", dark.sidebarAccent);
@@ -10838,7 +9981,6 @@ test("feedback management defaults to app feedback and keeps explicit tab deep l
     "アプリ内フィードバック",
     "Select AI feedback",
     "Select AI ベクトルインデックス",
-    "類似検索インデックス",
   ]);
   await expect(page.getByRole("tab", { name: "アプリ内フィードバック" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Select AI feedback" })).toHaveAttribute("aria-selected", "false");
@@ -11053,30 +10195,6 @@ test("feedback management profile switch shows the entries skeleton instead of t
   await expect(page.getByTestId("feedback-management-entries-processing")).toHaveCount(0);
 });
 
-test("admin good feedback is available as similar history without manual index rebuild", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  let rebuildRequested = false;
-  await page.route("**/api/nl2sql/feedback-index/rebuild", async (route) => {
-    rebuildRequested = true;
-    await route.fallback();
-  });
-
-  await page.goto("/feedback-management?tab=appFeedback&feedback=hist-001");
-  await chooseSelectFieldOption(page.getByRole("combobox", { name: "管理者レビュー結果", exact: true }), "good");
-  await page.getByRole("button", { name: "フィードバック保存" }).click();
-  await expect(page.getByText("管理者レビューを保存し、類似検索に公開しました。")).toBeVisible();
-  expect(rebuildRequested).toBe(false);
-
-  await page.goto("/query");
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  await nl2sqlQuestionInput(page).fill("履歴から再実行したい請求金額");
-  const similarHistoryHeader = page.getByRole("button", { name: /参考履歴/ });
-  await expect(similarHistoryHeader).toBeVisible();
-  await expect(similarHistoryHeader).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("nl2sql-similar-history-item")).toContainText(historySql);
-  expect(rebuildRequested).toBe(false);
-});
-
 test("feedback management page mirrors Select AI feedback operations", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await mockNl2SqlApi(page);
 
@@ -11086,12 +10204,10 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
     "アプリ内フィードバック",
     "Select AI feedback",
     "Select AI ベクトルインデックス",
-    "類似検索インデックス",
   ]);
   await expect(page.getByRole("tab", { name: "Select AI feedback" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Select AI ベクトルインデックス" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "アプリ内フィードバック" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "類似検索インデックス" })).toBeVisible();
   const profileSelect = page.getByRole("button", { name: /^DBMS_CLOUD_AI profile(?:\s|$)/ });
   await expectSelectFieldValue(profileSelect, "NL2SQL_DEFAULT_PROFILE");
   const profileOptions = await openSelectFieldOptions(profileSelect);
@@ -11231,7 +10347,7 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(registerSelectAiCheckbox).not.toBeChecked();
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "管理者レビュー結果", exact: true }), "good");
   await page.getByRole("button", { name: "フィードバック保存" }).click();
-  await expect(page.getByText("管理者レビューを保存し、類似検索に公開しました。")).toBeVisible();
+  await expect(page.getByText("管理者レビューを保存しました。")).toBeVisible();
   expect(api.adminFeedbackPayload).toEqual({
     history_id: "hist-001",
     rating: "good",
@@ -11350,39 +10466,11 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(filterProcessing).toHaveCount(0);
   await expect(page.getByText("一致する履歴がありません")).toBeVisible();
 
-  await page.getByRole("tab", { name: "類似検索インデックス" }).click();
-  await expect(page.getByRole("heading", { name: "類似検索インデックス" })).toBeVisible();
-  await expect(page.getByText("SQL 実行画面に出す類似履歴候補の絞り込み条件を管理します。")).toBeVisible();
-  await expect(page.getByLabel("Oracle AI Database DDL plan")).toHaveCount(0);
-  await expect(page.getByText("CREATE TABLE NL2SQL_FEEDBACK_VECTORS", { exact: false })).toHaveCount(0);
-  await expect(page.getByText("CREATE VECTOR INDEX NL2SQL_FEEDBACK_VEC_IDX", { exact: false })).toHaveCount(0);
-  await expect(page.getByText("現在の状態", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("索引候補", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("対象外履歴", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("更新待ち", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("技術詳細", { exact: true })).toHaveCount(0);
-  const similarityConfigSave = page.getByRole("button", { name: "設定保存" });
-  const similarityIndexActions = page.getByTestId("feedback-similarity-index-actions");
-  await expectLargeActionButton(similarityConfigSave);
-  await expect(similarityConfigSave).toHaveClass(/\bbg-accent-emphasis\b/);
-  await expect(similarityIndexActions).toHaveClass(/\bborder-t\b/);
-  await expect(similarityIndexActions.getByRole("button", { name: "インデックスを更新" })).toHaveCount(0);
-  await expect(similarityIndexActions.getByRole("button", { name: "インデックスを削除" })).toHaveCount(0);
-  await expect(similarityIndexActions.getByRole("button", { name: "その他の操作" })).toHaveCount(0);
-  await page.getByLabel("最低スコア", { exact: true }).fill("0.85");
-  await page.getByLabel("最大候補数", { exact: true }).fill("4");
-  await similarityConfigSave.click();
-  await expect(page.getByText("Feedback 類似検索設定を保存しました。")).toBeVisible();
-  expect(api.feedbackConfigPayload).toEqual({
-    similarity_threshold: 0.85,
-    match_limit: 4,
-  });
-
   await page.setViewportSize({ width: 375, height: 900 });
   await expectNoHorizontalScroll(page);
 });
 
-test("feedback management keeps long query text contained in app feedback and similarity settings", async ({ page }, testInfo) => {
+test("feedback management keeps long query text contained in app feedback", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop project covers split-pane resizing and mobile stacking");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await mockNl2SqlApi(page);
@@ -11428,19 +10516,7 @@ test("feedback management keeps long query text contained in app feedback and si
   await expect(questionCollapseButton.locator('svg[data-state]')).toHaveAttribute("data-state", "expanded");
   await expectNoHorizontalScroll(page);
 
-  await page.getByRole("tab", { name: "類似検索インデックス" }).click();
-  const similarityPanel = page.locator("#feedback-management-panel-similarityIndex");
-  await expect(similarityPanel.getByLabel("最低スコア", { exact: true })).toBeVisible();
-  // 未保存の環境の既定は 0.9（#1721）。
-  await expect(similarityPanel.getByLabel("最低スコア", { exact: true })).toHaveValue("0.9");
-  await expect(similarityPanel.getByLabel("最大候補数", { exact: true })).toBeVisible();
-  await expect(similarityPanel.getByText("索引候補", { exact: true })).toHaveCount(0);
-  await expect(similarityPanel.getByTestId("feedback-vector-entry")).toHaveCount(0);
-  await expectNoHorizontalScroll(page);
-
   await page.setViewportSize({ width: 375, height: 900 });
-  await expect(similarityPanel.getByLabel("最低スコア", { exact: true })).toBeVisible();
-  await expect(similarityPanel.getByLabel("最大候補数", { exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
 
@@ -11484,16 +10560,13 @@ test("feedback missing-table warning hides the Oracle physical table name", asyn
 
 test("Select AI feedback reserves the master-detail workspace during initial loading", async ({ page }, testInfo) => {
   await mockNl2SqlApi(page);
-  let releaseConfig: (() => void) | undefined;
-  const configGate = new Promise<void>((resolve) => {
-    releaseConfig = resolve;
+  let releaseProfiles: (() => void) | undefined;
+  const profilesGate = new Promise<void>((resolve) => {
+    releaseProfiles = resolve;
   });
-  await page.route("**/api/nl2sql/feedback-config", async (route) => {
-    await configGate;
-    await fulfillJson(route, {
-      similarity_threshold: 0.9,
-      match_limit: 3,
-    });
+  await page.route("**/api/nl2sql/profiles/search**", async (route) => {
+    await profilesGate;
+    await route.fallback();
   });
 
   await page.goto("/feedback-management?tab=entries");
@@ -11517,7 +10590,7 @@ test("Select AI feedback reserves the master-detail workspace during initial loa
   expect(await findLoadingStandardViolations(page, { expectCount: 1 })).toEqual([]);
   await expectNoHorizontalScroll(page);
   await page.screenshot({ path: testInfo.outputPath("feedback-entries-initial-loading.png") });
-  releaseConfig?.();
+  releaseProfiles?.();
   await expect(page.getByTestId("feedback-management-entries-table")).toBeVisible();
   await expect(loadingState).toHaveCount(0);
   await expect(workspace.getByTestId("feedback-management-entry-count")).toBeVisible();
@@ -11639,7 +10712,7 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
   await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 201");
 
   await page.getByRole("button", { name: "フィードバック保存" }).click();
-  await expect(page.getByText("管理者レビューを保存し、類似検索に公開しました。")).toBeVisible();
+  await expect(page.getByText("管理者レビューを保存しました。")).toBeVisible();
   await expect(page.getByTestId("app-feedback-selected-question")).toContainText("ページング対象 201");
   expect(api.adminFeedbackPayload).toMatchObject({
     history_id: "cursor-feedback-201",
@@ -11667,17 +10740,17 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
 
 test("feedback management keeps utility actions usable in empty and load error states", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockNl2SqlApi(page);
-  await page.route("**/api/nl2sql/feedback-config", (route) =>
+  await page.route("**/api/nl2sql/profiles/search**", (route) =>
     route.fulfill({
       status: 500,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "Feedback 類似検索設定を取得できません。" }),
+      body: JSON.stringify({ detail: "業務プロファイルを取得できません。" }),
     })
   );
 
   await page.goto("/feedback-management?tab=entries");
 
-  await expect(page.getByRole("alert")).toContainText("Feedback 類似検索設定を取得できません。");
+  await expect(page.getByRole("alert")).toContainText("業務プロファイルを取得できません。");
   // 読み取れなかったので 0 件とは言わない（#4217）。
   await expect(page.getByTestId("feedback-entries-load-failed")).toBeVisible();
   await expect(page.getByText("Select AI feedback はありません")).toHaveCount(0);
@@ -12107,26 +11180,6 @@ test("question classifier model management shows the training failure under the 
   const trainButtonBox = await trainPanel.getByRole("button", { name: "Classifier 学習" }).boundingBox();
   const alertBox = await trainPanel.getByRole("alert").boundingBox();
   expect(trainButtonBox && alertBox && alertBox.y > trainButtonBox.y).toBeTruthy();
-  await expectNoHorizontalScroll(page);
-});
-
-test("feedback management shows the similarity config save failure in its action row", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  const saveError = "Feedback 類似検索設定を保存できません。";
-  await page.route("**/api/nl2sql/feedback-config", (route) =>
-    route.request().method() === "PATCH"
-      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: saveError }) })
-      : route.fallback()
-  );
-
-  await page.goto("/feedback-management?tab=similarityIndex");
-  await page.getByLabel("最低スコア", { exact: true }).fill("0.85");
-  await page.getByRole("button", { name: "設定保存" }).click();
-
-  // 保存の失敗は操作の行（FormActionBar の status）に出し、ページ先頭の通知には出さない（messaging.md §10.1、#724）。
-  const actions = page.getByTestId("feedback-similarity-index-actions");
-  await expect(actions.getByRole("alert")).toContainText(saveError);
-  await expect(page.locator("main").getByRole("alert")).toHaveCount(1);
   await expectNoHorizontalScroll(page);
 });
 
@@ -17781,12 +16834,11 @@ test("件数の数値の欄は、空にしても入力中の文字を残し、�
   expect(api.syntheticDataPayload?.sample_rows).toBe(7);
 });
 
-test("legacy model-learning URL opens Select AI settings and preserves asset refresh", async ({ page }) => {
+test("legacy model-learning URL opens Select AI settings and follows the Oracle sync", async ({ page }) => {
   const api = await mockNl2SqlApi(page);
   let legacySyncPhase:
     | "queued"
     | "syncing_oracle_profile"
-    | "rebuilding_agent_assets"
     | "verifying"
     | "succeeded" = "queued";
   await page.route("**/api/nl2sql/profiles/default/oracle-sync-jobs", (route) =>
@@ -17796,7 +16848,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: true,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-23T00:00:00Z",
@@ -17805,7 +16856,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
   await page.route("**/api/nl2sql/oracle-sync-jobs/legacy-profile-sync", (route) => {
     const succeeded = legacySyncPhase === "succeeded";
     const oracleCompleted =
-      legacySyncPhase === "rebuilding_agent_assets" ||
       legacySyncPhase === "verifying" ||
       succeeded;
     return fulfillJson(route, {
@@ -17814,7 +16864,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
       profile_etag: "etag-default",
       status: succeeded ? "succeeded" : legacySyncPhase === "queued" ? "queued" : "running",
       phase: legacySyncPhase,
-      rebuild_agent_assets: true,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-23T00:00:00Z",
@@ -17833,25 +16882,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
             engine_meta: {},
           }
         : null,
-      agent_result: succeeded
-        ? {
-            engine: "select_ai_agent",
-            refreshed: true,
-            status: "ready",
-            refreshed_at: "2026-07-23T00:00:01Z",
-            profile_name: "既定プロファイル",
-            team_name: "NL2SQL_DEFAULT_TEAM",
-            warning: "",
-            asset_names: {
-              profile: "NL2SQL_DEFAULT_AGENT_PROFILE",
-              tool: "NL2SQL_DEFAULT_TOOL",
-              agent: "NL2SQL_DEFAULT_AGENT",
-              task: "NL2SQL_DEFAULT_TASK",
-              team: "NL2SQL_DEFAULT_TEAM",
-            },
-            engine_meta: { runtime: "mock" },
-          }
-        : null,
     });
   });
 
@@ -17866,8 +16896,7 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
   await page
     .locator("#profile-select-ai-additional-instructions")
     .fill("粗利は INVOICES.PROFIT を使う。");
-  // ADMIN_EXECUTE ゲート + Agent アセット再構築チェックを付けて保存 1 クリックに集約。
-  await page.getByRole("checkbox", { name: /Select AI Agent アセット/ }).check();
+  // ADMIN_EXECUTE ゲートを付けて保存 1 クリックに集約。
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   const profileSaveButton = page.getByRole("button", { name: "保存", exact: true });
   await profileSaveButton.click();
@@ -17896,12 +16925,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
     "running"
   );
 
-  legacySyncPhase = "rebuilding_agent_assets";
-  await expect(page.getByTestId("profile-save-step-rebuild_agent_assets")).toHaveAttribute(
-    "data-step-status",
-    "running"
-  );
-
   legacySyncPhase = "verifying";
   await expect(page.getByTestId("profile-save-step-verify")).toHaveAttribute(
     "data-step-status",
@@ -17909,9 +16932,7 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
   );
 
   legacySyncPhase = "succeeded";
-  await expect(page.getByText("NL2SQL_DEFAULT_AGENT_PROFILE")).toBeVisible();
   const saveResultRegion = page.getByTestId("profile-save-result-region");
-  const agentAssetStatus = page.getByTestId("profile-asset-status-select_ai_agent");
   const resultFollowsConfirmation = () =>
     saveResultRegion.evaluate((region) => {
       const previous = region.previousElementSibling;
@@ -17926,18 +16947,6 @@ test("legacy model-learning URL opens Select AI settings and preserves asset ref
   await expect(saveProgress).toHaveAttribute("data-job-status", "succeeded");
   await expect(saveProgress).not.toHaveAttribute("role", "status");
   await expect(saveProgress.getByRole("timer")).toHaveAccessibleName(/処理時間/u);
-  await expect(agentAssetStatus).toBeVisible();
-  const saveResultOrder = await saveResultRegion.evaluate((region) =>
-    Array.from(
-      region.querySelectorAll(
-        '[data-testid="profile-save-progress"], [data-testid="profile-asset-status-select_ai_agent"]'
-      )
-    ).map((node) => node.getAttribute("data-testid"))
-  );
-  expect(saveResultOrder).toEqual([
-    "profile-save-progress",
-    "profile-asset-status-select_ai_agent",
-  ]);
   await expectNoHorizontalScroll(page);
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -17965,7 +16974,6 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: true,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-08-13T00:00:00Z",
@@ -17978,7 +16986,6 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
       profile_etag: "etag-default",
       status: "succeeded",
       phase: "succeeded",
-      rebuild_agent_assets: true,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-08-13T00:00:00Z",
@@ -17996,23 +17003,6 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
         profile_list_refresh_job_id: "targeted-db-profile-refresh",
         profile_list_refresh_required: false,
         profile_list_refresh_reason_code: "",
-      },
-      agent_result: {
-        engine: "select_ai_agent",
-        refreshed: true,
-        status: "ready",
-        refreshed_at: "2026-08-13T00:00:01Z",
-        profile_name: "既定プロファイル",
-        team_name: "NL2SQL_DEFAULT_TEAM",
-        warning: "",
-        asset_names: {
-          profile: "NL2SQL_DEFAULT_AGENT_PROFILE",
-          tool: "NL2SQL_DEFAULT_TOOL",
-          agent: "NL2SQL_DEFAULT_AGENT",
-          task: "NL2SQL_DEFAULT_TASK",
-          team: "NL2SQL_DEFAULT_TEAM",
-        },
-        engine_meta: { runtime: "mock" },
       },
     })
   );
@@ -18090,11 +17080,9 @@ test("profile sync keeps result visible while DB Profile targeted refresh asks f
   await page.goto("/profiles?profile=default");
   await page.getByLabel("名称").fill("DEFAULT_PROFILE");
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
-  await page.getByRole("checkbox", { name: /Select AI Agent アセット/ }).check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
   await expect.poll(() => api.profilePatchPayload?.name).toBe("DEFAULT_PROFILE");
-  await expect(page.getByText("NL2SQL_DEFAULT_AGENT_PROFILE")).toBeVisible();
   // 反映の後の差分同期の進行は、反映の結果の直下に 1 か所だけ出す（作業領域の先頭に重ねない。#2034）。
   const saveResult = page.getByTestId("profile-save-result-region");
   await expect(saveResult.getByTestId("profile-db-profile-sync-processing")).toContainText(
@@ -18128,7 +17116,6 @@ test("反映が範囲の不一致で失敗しても、DB Profile 一覧の再取
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-08-13T00:00:00Z",
@@ -18142,7 +17129,6 @@ test("反映が範囲の不一致で失敗しても、DB Profile 一覧の再取
       status: "failed",
       phase: "failed",
       failed_phase: "syncing_oracle_profile",
-      rebuild_agent_assets: false,
       error_code: "PROFILE_SYNC_FAILED",
       error_message_ja: "DBMS_CLOUD_AI Profile の対象の範囲が一致しません。",
       created_at: "2026-08-13T00:00:00Z",
@@ -19750,7 +18736,7 @@ test("SQL から質問のスキーマ参照は別 owner の同名表を区別す
 
 test("クエリ初期値だけを消費し他の URL 条件と編集後の草稿を保持する", async ({ page }, testInfo) => {
   const api = await mockNl2SqlApi(page);
-  const params = new URLSearchParams({ question: "初期クエリ", engine: "enterprise_ai_direct", profile_id: "default", review: "keep" });
+  const params = new URLSearchParams({ question: "初期クエリ", profile_id: "default", review: "keep" });
   await page.goto(`/query?${params}`);
   await expect(nl2sqlQuestionInput(page)).toHaveValue("初期クエリ");
   await expect(page).toHaveURL(/\/query\?review=keep$/);
@@ -19772,11 +18758,6 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   await comment.fill("未保存のレビューを保持");
   await clickPageHeaderAction(page, "feedback-management-actions", "最新情報を取得");
   await expect(comment).toHaveValue("未保存のレビューを保持");
-  await page.getByRole("tab", { name: "類似検索インデックス", exact: true }).click();
-  await page.getByLabel("最大候補数", { exact: true }).fill("7");
-  await clickPageHeaderAction(page, "feedback-management-actions", "最新情報を取得");
-  await expect(page.getByLabel("最大候補数", { exact: true })).toHaveValue("7");
-  await page.getByRole("tab", { name: "アプリ内フィードバック" }).click();
   await page.getByRole("link", { name: "学習候補で確認" }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
@@ -19788,7 +18769,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   });
   await page.getByRole("button", { name: "フィードバック保存", exact: true }).click();
   await expect(comment).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "類似検索インデックス", exact: true })).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "Select AI feedback", exact: true })).toBeDisabled();
   gate.release();
   await expect(page.getByText("レビュー保存失敗", { exact: true })).toBeVisible();
   await expect(comment).toBeEnabled();
@@ -19806,11 +18787,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
     select_ai_feedback: null,
   }));
   await page.getByRole("button", { name: "フィードバック保存", exact: true }).click();
-  await expect(page.getByText("管理者レビューを保存し、類似検索に公開しました。", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "類似検索インデックス", exact: true }).click();
-  await page.getByRole("button", { name: "設定保存", exact: true }).click();
-  await expect(page.getByText("Feedback 類似検索設定を保存しました。", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "アプリ内フィードバック" }).click();
+  await expect(page.getByText("管理者レビューを保存しました。", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "学習候補で確認" }).click();
   await expect(page).toHaveURL(/question-classifier-models\?tab=candidates&history_id=hist-001/);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -20650,7 +19627,7 @@ test.describe("query snapshot ownership", () => {
         return fulfillJson(route, {
           ...runningJob(requested), status: done.has(requested) ? "done" : "running",
           result: done.has(requested) ? {
-            engine: "select_ai", engine_meta: {}, fallback_reason: "", original_question: "請求金額を一覧で見たい",
+            engine_meta: {}, original_question: "請求金額を一覧で見たい",
             rewritten_question: "請求金額を一覧で見たい", generated_sql: "SELECT CUSTOMER_NAME FROM INVOICES",
             executable_sql: "SELECT CUSTOMER_NAME FROM INVOICES", explanation: "請求情報", safety, timing,
             recommendations: [], repaired_sql: "", optimization_hints: [],
@@ -21021,7 +19998,7 @@ test("Select AI の SQL は安全性の確認の工程を「省略」と出す�
       steps: {
         queue: "done",
         prepare_context: "done",
-        generate_sql: { status: "done", params: { engine: "select_ai" } },
+        generate_sql: "done",
         safety_check: {
           status: "skipped",
           params: { tables: "INVOICES", table_count: 1, safety_check_skipped: true },
@@ -21034,9 +20011,7 @@ test("Select AI の SQL は安全性の確認の工程を「省略」と出す�
     timing,
     result: {
       history_id: "hist-skip-001",
-      engine: "select_ai",
       engine_meta: {},
-      fallback_reason: "",
       original_question: "今月の請求金額を確認したい",
       rewritten_question: "今月の請求金額を確認したい",
       generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
@@ -21163,7 +20138,7 @@ test("SQL 生成の処理の経過は span の木で、段の中のモデルの�
   api.progressEvents = jobProgressEvents("job-default-001", { at: "2026-06-21T10:00:00.050Z", terminal: "done", steps: {
     queue: "done",
     prepare_context: "done",
-    generate_sql: { status: "done", params: { engine: "select_ai" }, children: [{ name: "gen_ai.chat", status: "done", attributes: { "gen_ai.request.model": "synthetic-model" } }] },
+    generate_sql: { status: "done", children: [{ name: "gen_ai.chat", status: "done", attributes: { "gen_ai.request.model": "synthetic-model" } }] },
     safety_check: "done",
     execute_sql: { status: "done", params: { rows: 1 } },
     format_results: "done",
@@ -21209,12 +20184,12 @@ for (const scenario of ["正常", "プレビュー", "安全性の確認の省�
       return [stage, {
         status: skipped ? "skipped" : stage === "safety_check" && blocked ? "failed" : "done",
         ...(!skipped ? {startedAt: new Date(Date.parse(start) + index * 100).toISOString(), finishedAt: new Date(Date.parse(start) + index * 100 + 50).toISOString()} : {}),
-        params: {engine: "enterprise_ai_direct", rows: 1, ...(skippedSafety ? {safety_check_skipped: true} : {}), ...(cancelled ? {stopped: true} : {})},
+        params: {rows: 1, ...(skippedSafety ? {safety_check_skipped: true} : {}), ...(cancelled ? {stopped: true} : {})},
       }];
     }));
     const events = jobProgressEvents("synthetic-3198", {at: end, steps: eventSteps, terminal: cancelled ? "cancelled" : blocked ? "failed" : "done"});
     const result = {
-      history_id: "synthetic-3198", engine: "enterprise_ai_direct", engine_meta: {}, fallback_reason: "",
+      history_id: "synthetic-3198", engine_meta: {},
       original_question: "合成の質問", rewritten_question: "合成の質問", generated_sql: "SELECT 1 AS VALUE FROM DUAL", executable_sql: "SELECT 1 AS VALUE FROM DUAL",
       explanation: "合成の回答", safety: {...safety, is_safe: !blocked, safety_checked: !skippedSafety, referenced_tables: [], referenced_columns: [], blocked_reason: blocked ? "合成の停止理由" : ""},
       results: {columns: ["VALUE"], rows: [{VALUE: 1}], total: 1}, recommendations: [], repaired_sql: "", optimization_hints: [], timing: {...timing, elapsed_ms: 600},
@@ -21257,8 +20232,8 @@ for (const scenario of ["正常", "プレビュー", "安全性の確認の省�
       return;
     }
     await page.route("**/api/nl2sql/history/synthetic-3198", (route) => fulfillJson(route, {
-      id: "synthetic-3198", question: "合成の質問", engine: "enterprise_ai_direct", generated_sql: result.generated_sql, executable_sql: result.executable_sql,
-      created_at: start, elapsed_ms: 600, generation_only: preview, engine_timings: [], stage_timings: [], profile_id: "default", profile_name: "プロファイル A",
+      id: "synthetic-3198", question: "合成の質問", generated_sql: result.generated_sql, executable_sql: result.executable_sql,
+      created_at: start, elapsed_ms: 600, generation_only: preview, stage_timings: [], profile_id: "default", profile_name: "プロファイル A",
       rewritten_question: "合成の質問", safety_is_safe: !blocked, result_row_count: preview || blocked ? 0 : 1, result_columns: ["VALUE"], feedback_comment: "", feedback_updated_at: "", progress_events: events,
     }));
     await page.goto("/history?id=synthetic-3198");

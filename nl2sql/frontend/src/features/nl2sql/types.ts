@@ -2,8 +2,6 @@ import type { ChatHistoryMatch, RunModelUsageRecord, RunUsageMeasurement } from 
 
 import type { OntologyGraph } from "./ontology/types";
 
-export type Nl2SqlEngine = "select_ai" | "select_ai_agent" | "enterprise_ai_direct";
-
 export type JobStatus = "pending" | "running" | "done" | "error";
 export type JobStepStatus = "pending" | "running" | "done" | "error" | "skipped";
 
@@ -19,13 +17,6 @@ export interface JobStepData {
 export interface StageTiming {
   stage: string;
   elapsed_ms: number;
-}
-
-export interface EngineTiming {
-  engine: string;
-  elapsed_ms: number;
-  status: "success" | "failed" | "skipped";
-  error?: string;
 }
 
 export interface TimingEnvelope {
@@ -171,10 +162,6 @@ export interface Nl2SqlProfile {
   safety_policy: string;
   few_shot_examples: Array<Record<string, string>>;
   select_ai_config: ProfileSelectAiConfig;
-  /** 既定の生成方式（#1524）。SQL 生成の初期の選択と、方式を指定しないジョブ（Agent の MCP）が使う。 */
-  default_engine?: Nl2SqlEngine;
-  /** 保存（Oracle 反映）のたびに Select AI Agent アセットも再構築するか（#1690）。 */
-  rebuild_agent_assets_on_save?: boolean;
   /**
    * 回答前の確認（#1839）の方針。`confirm` は曖昧な質問を確認してから SQL を生成し、`assume` は確認せずに
    * 前提を示して生成する（Agent のチャットと MCP。SQL 生成の画面の「回答前の確認」のボタンは変えない）。
@@ -218,8 +205,6 @@ export interface ProfileUsageContext {
   description: string;
   allowed_tables: string[];
   allowed_views: string[];
-  /** 既定の生成方式（#1524）。SQL 生成の初期の選択。 */
-  default_engine?: Nl2SqlEngine;
   /** 回答前の確認の方針（#1839）。`assume` なら Agent のチャットと MCP は確認事項を聞かずに作る。 */
   clarification_policy?: ClarificationPolicy;
   archived: boolean;
@@ -227,17 +212,6 @@ export interface ProfileUsageContext {
   version: number;
   etag: string;
   updated_at: string;
-}
-
-/** この環境で使える生成の方式（`GET /api/nl2sql/engines`。#1524）。 */
-export interface Nl2SqlEngineAvailability {
-  engine: Nl2SqlEngine;
-  available: boolean;
-  reason: string;
-}
-
-export interface Nl2SqlEnginesData {
-  engines: Nl2SqlEngineAvailability[];
 }
 
 export interface SchemaCatalogHead {
@@ -328,8 +302,6 @@ export interface ProfileUpsertPayload {
   safety_policy: string;
   few_shot_examples?: Array<Record<string, string>>;
   select_ai_config: ProfileSelectAiConfig;
-  default_engine: Nl2SqlEngine;
-  rebuild_agent_assets_on_save: boolean;
   clarification_policy: ClarificationPolicy;
   clarification_max_rounds: number;
 }
@@ -525,7 +497,7 @@ export interface SafetyReport {
   warnings: string[];
   referenced_tables: string[];
   referenced_columns: string[];
-  /** 安全性の確認をしたか。Select AI / Select AI Agent の SQL は省略する（#1523）。旧い結果には無い。 */
+  /** 安全性の確認をしたか。Select AI の SQL は省略する（#1523）。旧い結果には無い。 */
   safety_checked?: boolean;
   /** 安全性の確認を省略した理由（省略しなかったときは空）。 */
   safety_check_skip_reason?: string;
@@ -612,7 +584,6 @@ export interface Nl2SqlInterpretationArtifact {
 
 export interface Nl2SqlShowPromptArtifact {
   available: boolean;
-  engine: Nl2SqlEngine;
   action: string;
   prompt: string;
   unavailable_reason: string;
@@ -621,9 +592,7 @@ export interface Nl2SqlShowPromptArtifact {
 
 export interface Nl2SqlResult {
   history_id?: string;
-  engine: Nl2SqlEngine;
   engine_meta: Record<string, unknown>;
-  fallback_reason: string;
   original_question: string;
   rewritten_question: string;
   generated_sql: string;
@@ -644,9 +613,7 @@ export interface Nl2SqlResult {
 }
 
 export interface GeneratedSqlPanelData {
-  engine: Nl2SqlEngine;
   engine_meta: Record<string, unknown>;
-  fallback_reason: string;
   generated_sql: string;
   executable_sql: string;
   explanation: string;
@@ -664,9 +631,7 @@ export interface PreviewData {
   is_safe: boolean;
   row_limit: number;
   note: string;
-  engine: Nl2SqlEngine;
   engine_meta: Record<string, unknown>;
-  fallback_reason: string;
   rewritten_question: string;
   executable_sql: string;
   safety?: SafetyReport | null;
@@ -696,10 +661,6 @@ export interface JobData {
   /** 回答前の確認で確かめた質問の文（反映したジョブだけ。#1442）。 */
   requirement_question?: string;
   profile_id?: string;
-  /** 生成方法（#1145）。 */
-  engine?: Nl2SqlEngine;
-  /** 利用者が Agent のチャットで選んだモデル（#7234）。 */
-  model_id?: string | null;
   status: JobStatus;
   created_at: string;
   started_at?: string | null;
@@ -729,12 +690,10 @@ export interface HistoryItem {
   generation_only?: boolean;
   id: string;
   question: string;
-  engine: Nl2SqlEngine;
   generated_sql: string;
   created_at: string;
   elapsed_ms?: number | null;
   generation_elapsed_ms?: number | null;
-  engine_timings?: EngineTiming[];
   stage_timings?: StageTiming[];
   feedback_rating?: "good" | "bad" | null;
   /** Agent のチャットの回答への評価なら、NL2SQL の結果の使い方（#7352）。 */
@@ -832,24 +791,6 @@ export interface FeedbackClearData {
   cleared: boolean;
 }
 
-export interface FeedbackIndexData {
-  operation: string;
-  status: string;
-  executed: boolean;
-  runtime: string;
-  source_history_count: number;
-  indexable_count: number;
-  indexed_count: number;
-  vector_dimension: number;
-  vector_backend: string;
-  embedding_provider: string;
-  embedding_model: string;
-  embedding_configured: boolean;
-  ddl: string[];
-  warnings: string[];
-  timing: TimingEnvelope;
-}
-
 export interface FeedbackVectorEntry {
   history_id: string;
   question: string;
@@ -862,20 +803,13 @@ export interface FeedbackVectorEntry {
   admin_feedback_rating?: FeedbackRating | null;
   admin_feedback_content?: string;
   admin_feedback_updated_at?: string;
-  indexed: boolean;
   created_at: string;
 }
 
 export interface FeedbackEntriesData {
   items: FeedbackVectorEntry[];
   total: number;
-  indexed_count: number;
   warnings?: string[];
-}
-
-export interface FeedbackSearchConfigData {
-  similarity_threshold: number;
-  match_limit: number;
 }
 
 export interface DemoLearningData {
@@ -886,23 +820,6 @@ export interface DemoLearningData {
   message: string;
 }
 
-export interface SimilarHistoryItem {
-  history_id: string;
-  question: string;
-  sql: string;
-  profile_id: string;
-  profile_name: string;
-  score: number;
-  reason: string;
-}
-
-export interface SimilarHistoryData {
-  items: SimilarHistoryItem[];
-  used_for_generation?: boolean;
-  engine?: Nl2SqlEngine | null;
-}
-
-export type QualityEvaluationEngine = Nl2SqlEngine;
 export type QualityEvaluationStatus =
   | "pending"
   | "running"
@@ -916,15 +833,11 @@ export type QualityEvaluationVerdict =
   | "uncertain"
   | "not_analyzed";
 
-export interface QualityEvaluationEngineCapability {
-  engine: QualityEvaluationEngine;
-  label: string;
-  available: boolean;
-  reason: string;
-}
-
 export interface QualityEvaluationCapabilities {
-  engines: QualityEvaluationEngineCapability[];
+  generation: {
+    available: boolean;
+    reason: string;
+  };
   judge: {
     available: boolean;
     reason: string;
@@ -940,8 +853,7 @@ export interface QualityEvaluationCapabilities {
   };
 }
 
-export interface QualityEvaluationEngineSummary {
-  engine: QualityEvaluationEngine;
+export interface QualityEvaluationResultSummary {
   total_attempts: number;
   generation_successes: number;
   generation_success_rate: number;
@@ -957,7 +869,6 @@ export interface QualityEvaluationEngineSummary {
 export interface QualityEvaluationRunningAttempt {
   case_no: number;
   case_id: string;
-  engine: QualityEvaluationEngine;
   repetition_no: number;
   started_at: string;
   deadline_at?: string | null;
@@ -968,7 +879,6 @@ export interface QualityEvaluationJobSummary {
   profile_id: string;
   profile_name: string;
   profile_category?: string;
-  engines: QualityEvaluationEngine[];
   repeat_count: number;
   case_count: number;
   total_attempts: number;
@@ -977,7 +887,6 @@ export interface QualityEvaluationJobSummary {
   error_count: number;
   status: QualityEvaluationStatus;
   current_case_id: string;
-  current_engine?: QualityEvaluationEngine | null;
   current_repetition: number;
   current_attempt_started_at?: string | null;
   current_attempt_deadline_at?: string | null;
@@ -985,7 +894,8 @@ export interface QualityEvaluationJobSummary {
   running_attempts?: QualityEvaluationRunningAttempt[];
   /** 試行を同時に実行する数の上限（#2059）。 */
   concurrency?: number;
-  engine_summaries: QualityEvaluationEngineSummary[];
+  /** 結果の集計。終わった評価の詳細だけが持つ。 */
+  result_summary?: QualityEvaluationResultSummary | null;
   error_message: string;
   heartbeat_at?: string | null;
   lease_expires_at?: string | null;
@@ -1016,7 +926,6 @@ export interface QualityEvaluationResult {
   excel_row: number;
   question: string;
   expected_sql: string;
-  engine: QualityEvaluationEngine;
   repetition_no: number;
   generated_sql: string;
   normalized_sql: string;
@@ -1164,12 +1073,10 @@ export interface DiagnosticCheck {
 }
 
 export interface AssetRefreshData {
-  engine: Nl2SqlEngine;
   refreshed: boolean;
   status: string;
   refreshed_at: string;
   profile_name: string;
-  team_name: string;
   warning: string;
   asset_names: Record<string, string>;
   engine_meta: Record<string, unknown>;
@@ -1185,7 +1092,6 @@ export type ProfileSyncJobStatus =
 export type ProfileSyncJobPhase =
   | "queued"
   | "syncing_oracle_profile"
-  | "rebuilding_agent_assets"
   | "verifying"
   | "succeeded"
   | "failed"
@@ -1206,9 +1112,7 @@ export interface ProfileSyncJobData {
   profile_etag: string;
   status: ProfileSyncJobStatus;
   phase: ProfileSyncJobPhase;
-  rebuild_agent_assets: boolean;
   oracle_result?: SelectAiDbProfileMutationData | null;
-  agent_result?: AssetRefreshData | null;
   error_code: string;
   error_message_ja: string;
   /** 失敗した工程（失敗時に phase は failed になるため別に持つ）。古い job には無い。 */
@@ -1220,12 +1124,10 @@ export interface ProfileSyncJobData {
 }
 
 export interface AssetCleanupData {
-  engine: Nl2SqlEngine;
   executed: boolean;
   status: string;
   cleaned_at: string;
   profile_name: string;
-  team_name: string;
   warning: string;
   asset_names: Record<string, string>;
   engine_meta: Record<string, unknown>;
@@ -1838,17 +1740,6 @@ export interface AdminFeedbackReviewData {
   saved: boolean;
   feedback_content: string;
   select_ai_feedback?: SelectAiFeedbackAddData | null;
-  similar_history_publish?: SimilarHistoryPublishData | null;
-}
-
-export interface SimilarHistoryPublishData {
-  history_id: string;
-  status: "published" | "unpublished" | "skipped" | "warning";
-  runtime: string;
-  executed: boolean;
-  table_name: string;
-  index_name: string;
-  warnings: string[];
 }
 
 export interface SelectAiFeedbackMutationData {
@@ -1860,46 +1751,6 @@ export interface SelectAiFeedbackMutationData {
   table_name: string;
   warnings: string[];
   engine_meta: Record<string, unknown>;
-}
-
-export interface AgentTeamRunData {
-  team_name: string;
-  prompt: string;
-  generated_sql: string;
-  conversation_id: string;
-  runtime: string;
-  warnings: string[];
-  engine_meta: Record<string, unknown>;
-}
-
-export interface SelectAiAgentAsset {
-  profile_id: string;
-  profile_name: string;
-  tool_name: string;
-  agent_name: string;
-  task_name: string;
-  team_name: string;
-  source: string;
-  attributes: Record<string, unknown>;
-}
-
-export interface SelectAiAgentAssetsData {
-  runtime: string;
-  items: SelectAiAgentAsset[];
-  warnings: string[];
-}
-
-export interface AgentConversationCreateData {
-  conversation_id: string;
-  runtime: string;
-  warnings: string[];
-}
-
-export interface AgentPrivilegeCheckData {
-  runtime: string;
-  status: string;
-  checks: DiagnosticCheck[];
-  warnings: string[];
 }
 
 export interface SyntheticDataOperationData {

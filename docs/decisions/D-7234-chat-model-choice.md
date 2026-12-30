@@ -7,12 +7,11 @@ guards:
   - platform/packages/system_settings_backend/tests/test_chat_model.py
   - platform/packages/ui/tests/chat-model-select.test.tsx
   - agent/backend/tests/test_chat_model.py
-  - nl2sql/backend/tests/test_chat_model.py
 ---
 
 # D-7234 利用者は、チャットの質問ごとに回答のモデルを 1 つ選べる
 
-> チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだモデルは MCP の任意の引数で RAG / NL2SQL へも渡し、渡さない呼び出しは変えない。
+> チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだモデルは MCP の任意の引数で RAG へも渡し、渡さない呼び出しは変えない。
 >
 > RAG と NL2SQL の前のチャットは、会話ごと #7354 で消した。この決定は、共通のチャット（Agent）で保つ。下の RAG・NL2SQL のチャットの記述は、決めたときの範囲を示す。
 
@@ -23,7 +22,7 @@ guards:
 - 初めは「既定」で、これまでの決め方（RAG は検索・回答プロファイル、Agent は業務 Agent、無ければ既定のテキストモデル）を使う。同じ会話では、最後の質問で選んだモデルを引き継ぐ。
 - 質問が保存される前の選択は、下書きと同じ作業状態に残す。画面を離れたり再読込したりしても、送ったときと同じモデルで回答する。新しい会話・別の会話に移ったら「既定」に戻す。
 - 選んだモデルが使えなくなったら、別のモデルへ切り替えず、選び直すまで送信を止める。API もオフ・未登録のモデルを 422 で拒む。
-- NL2SQL は、生成方法が Enterprise AI のときだけ選べる（Select AI は DB のプロファイルのモデルを使う）。回答前の確認は既定のモデルで行う。
+- NL2SQL の SQL の生成には使わない。SQL は業務プロファイルの「LLM Model」で作り、回答前の確認は既定のモデルで行う。使わないことの知らせは出さない（[D-7429](../../nl2sql/docs/decisions/D-7429-select-ai-only.md)、2026-12-30）。
 - RAG の質問の書き直しなど、回答の前の処理は既定のモデルで行う（検索・回答プロファイルで回答モデルを選んだときと同じ）。
 - MCP・品質評価・RAG 検索のモデルの決め方は変えない。
 

@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -21,17 +20,13 @@ from app import settings as app_settings_module
 from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
-    AgentConversationCreateRequest,
-    AgentTeamRunRequest,
     AllowedObjects,
     ExecuteRequest,
-    FeedbackIndexRequest,
     FeedbackRating,
     HistoryItem,
     JobCreateRequest,
     JobStatus,
     JobStepStatus,
-    Nl2SqlEngine,
     Nl2SqlOntologyGraphSnapshot,
     Nl2SqlProfile,
     PreviewRequest,
@@ -42,12 +37,9 @@ from app.features.nl2sql.models import (
     SampleDataset,
     SampleDataStep,
     SchemaCatalog,
-    SchemaColumn,
-    SchemaTable,
     SelectAiFeedbackAddRequest,
     SelectAiFeedbackDeleteRequest,
     SelectAiFeedbackVectorIndexRequest,
-    SimilarHistoryRequest,
     SqlRequirementSpec,
     SqlRequirementSpecItem,
 )
@@ -87,8 +79,6 @@ class _FakeOracleDb:
     def __init__(self) -> None:
         self.connection_open = False
         self.state_json: object = ""
-        self.run_tool_response = "SELECT TOTAL_AMOUNT FROM INVOICES"
-        self.run_team_response = '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES"}'
         self.executed: list[str] = []
         self.executed_params: list[dict[str, object] | None] = []
         self.input_sizes: list[dict[str, object]] = []
@@ -99,37 +89,9 @@ class _FakeOracleDb:
         self.sample_values: dict[tuple[str, str], list[object]] = {}
         # ALL_ANNOTATIONS_USAGE の行（#6355）。列は 26ai の辞書ビューと同じ。
         self.annotation_rows: list[tuple[object, ...]] = []
-        self.feedback_vector_rows: list[tuple[object, ...]] = []
         self.select_ai_feedback_rows: list[tuple[object, ...]] = []
         self.select_ai_feedback_missing = False
         self.select_ai_feedback_error = ""
-        self.unsupported_agent_runtime = False
-        self.run_team_signature_failures = 0
-        self.run_team_calls = 0
-        self.run_team_selection_failed = False
-        self.run_team_selection_failures = 0
-        self.run_team_profile_loss = False
-        function, definition = OracleNl2SqlAdapter._showsql_function(
-            "NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL"
-        )
-        self.showsql_name = function
-        self.showsql_source = definition
-        self.agent_attributes = {
-            "user_ai_agent_team_attributes": {
-                "agents": '[{"name":"NL2SQL_DEFAULT_AGENT","task":"NL2SQL_DEFAULT_TASK"}]'
-            },
-            "user_ai_agent_attributes": {
-                "profile_name": "NL2SQL_DEFAULT_PROFILE",
-                "tools": '["NL2SQL_DEFAULT_TOOL"]',
-            },
-            "user_ai_agent_task_attributes": {"tools": '["NL2SQL_DEFAULT_TOOL"]'},
-            "user_ai_agent_tool_attributes": {"function": function},
-        }
-        self.agent_conversation_id = "conversation-001"
-        self.create_conversation_error = ""
-        self.run_tool_error = ""
-        self.create_team_profile_exists_failures = 0
-        self.create_team_calls = 0
         self.synthetic_function_signature_failures = 0
         self.synthetic_procedure_calls = 0
         self.show_prompt_text = "PROMPT: Select AI will generate SQL for the question."
@@ -180,23 +142,6 @@ class _FakeOracleCursor:
         self.db.executed_params.append(dict(params) if params is not None else None)
         self._row = None
         self._rows = []
-        if self.db.unsupported_agent_runtime and "DBMS_CLOUD_AI_AGENT" in normalized_sql:
-            raise RuntimeError("ORA-00904: invalid identifier")
-        if "DBMS_CLOUD_AI_AGENT.CREATE_TEAM" in normalized_sql:
-            self.db.create_team_calls += 1
-            if self.db.create_team_calls <= self.db.create_team_profile_exists_failures:
-                raise RuntimeError("ORA-20046: Profile AGENT$NL2SQL_DEFAULT_TEAM already exists.")
-        if normalized_sql.startswith("SELECT attribute_name, attribute_value FROM user_ai_agent"):
-            attrs = self.db.agent_attributes[normalized_sql.split(" FROM ")[1].split()[0]]
-            self._rows = list(attrs.items())
-            return
-        if normalized_sql.startswith("SELECT text FROM user_source"):
-            self._rows = (
-                [(self.db.showsql_source,)]
-                if params and params.get("name") == self.db.showsql_name
-                else []
-            )
-            return
         if normalized_sql.startswith("MERGE INTO"):
             if params is not None and "state_json" in params:
                 self.db.state_json = str(params["state_json"])
@@ -232,8 +177,6 @@ class _FakeOracleCursor:
         elif normalized_sql.startswith("SELECT CLOB_COL FROM"):
             self.description = [("CLOB_COL",)]
             self._rows = [(_FakeLob("long text"),)]
-        elif "VECTOR_DISTANCE" in normalized_sql:
-            self._rows = self.db.feedback_vector_rows
         elif "FEEDBACK_VECINDEX$VECTAB" in normalized_sql:
             if self.db.select_ai_feedback_missing:
                 raise RuntimeError("ORA-00942: table or view does not exist")
@@ -254,10 +197,6 @@ class _FakeOracleCursor:
                 raise RuntimeError("ORA-00942: table or view does not exist")
             if self.db.select_ai_feedback_error and "DBMS_CLOUD_AI.FEEDBACK" in normalized_sql:
                 raise RuntimeError(self.db.select_ai_feedback_error)
-        elif "DBMS_CLOUD_AI.CREATE_CONVERSATION" in normalized_sql:
-            if self.db.create_conversation_error:
-                raise RuntimeError(self.db.create_conversation_error)
-            self._row = (self.db.agent_conversation_id,)
         elif "DBMS_CLOUD_AI.GENERATE(" in normalized_sql:
             if str((params or {}).get("action") or "").lower() == "showprompt":
                 self._row = (self.db.show_prompt_text,)
@@ -273,24 +212,6 @@ class _FakeOracleCursor:
                 self._row = ("operation-001",)
             else:
                 self.db.synthetic_procedure_calls += 1
-        elif "DBMS_CLOUD_AI_AGENT.RUN_TEAM" in normalized_sql:
-            self.db.run_team_calls += 1
-            if (
-                self.db.run_team_selection_failed
-                or self.db.run_team_calls <= self.db.run_team_selection_failures
-            ):
-                raise RuntimeError("ORA-20052: Invalid qualified name - name cannot be NULL")
-            if self.db.run_team_profile_loss:
-                raise RuntimeError("ORA-20046: Invalid profile")
-            if self.db.run_team_calls <= self.db.run_team_signature_failures:
-                raise RuntimeError(
-                    "ORA-06553: PLS-306: wrong number or types of arguments in call to 'RUN_TEAM'"
-                )
-            self._row = (self.db.run_team_response,)
-        elif "DBMS_CLOUD_AI_AGENT.RUN_TOOL" in normalized_sql:
-            if self.db.run_tool_error:
-                raise RuntimeError(self.db.run_tool_error)
-            self._row = (self.db.run_tool_response,)
 
     def setinputsizes(self, **kwargs: object) -> None:
         self.db.input_sizes.append(kwargs)
@@ -389,7 +310,6 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         super().__init__(db)
         self.generated_sql = generated_sql
         self.questions: list[str] = []
-        self.retry_tool_selection: list[bool] = []
         self.attributes: list[dict[str, Any] | None] = []
         self.actions: list[str] = []
 
@@ -421,22 +341,6 @@ class _QuestionCaptureOracleAdapter(_FakeRuntimeOracleAdapter):
         self.attributes.append(attributes)
         self.actions.append("showprompt")
         return "PROMPT: Select AI will generate SQL for the question."
-
-    def run_select_ai_agent_team(
-        self,
-        *,
-        team_name: str,
-        question: str,
-        expected_profile: str | None = None,
-        tool_name: str | None = None,
-        conversation_id: str | None = None,
-        call_timeout_seconds: float | None = None,
-        retry_tool_selection: bool = True,
-    ) -> tuple[str, str]:
-        del team_name, tool_name, conversation_id, call_timeout_seconds
-        self.questions.append(question)
-        self.retry_tool_selection.append(retry_tool_selection)
-        return "SELECT TOTAL_AMOUNT FROM INVOICES", "conversation-001"
 
 
 class _FailingSelectAiOracleAdapter(_QuestionCaptureOracleAdapter):
@@ -541,51 +445,6 @@ class _FakeEmbeddingClient:
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         return [[0.01 for _ in range(1536)] for _text in texts]
-
-
-def _similar_history_sample_catalog() -> SchemaCatalog:
-    return SchemaCatalog(
-        refreshed_at="2026-08-17T00:00:00+00:00",
-        current_owner="APP",
-        tables=[
-            SchemaTable(
-                table_name="DEPARTMENT",
-                logical_name="部署",
-                owner="APP",
-                comment="部署情報を管理するテーブル",
-                columns=[
-                    SchemaColumn(
-                        column_name="DEPARTMENT_ID",
-                        logical_name="部署ID",
-                        data_type="NUMBER",
-                    ),
-                    SchemaColumn(
-                        column_name="DEPARTMENT_NAME",
-                        logical_name="部署名",
-                        data_type="VARCHAR2",
-                    ),
-                ],
-            ),
-            SchemaTable(
-                table_name="PROJECT",
-                logical_name="プロジェクト",
-                owner="APP",
-                comment="プロジェクト情報を管理するテーブル",
-                columns=[
-                    SchemaColumn(
-                        column_name="PROJECT_ID",
-                        logical_name="プロジェクトID",
-                        data_type="NUMBER",
-                    ),
-                    SchemaColumn(
-                        column_name="PROJECT_NAME",
-                        logical_name="プロジェクト名",
-                        data_type="VARCHAR2",
-                    ),
-                ],
-            ),
-        ],
-    )
 
 
 class _OracleRuntimeNl2SqlService(Nl2SqlService):
@@ -757,18 +616,13 @@ async def test_sample_import_enables_preview_and_delete() -> None:
     data = resp.json()["data"]
     assert data["is_safe"] is True
     assert data["sql"].lower().startswith("select")
-    assert data["engine"] == "select_ai"
     assert data["timing"]["elapsed_ms"] >= 0
     assert delete_resp.status_code == 200
     assert delete_resp.json()["data"]["executed"] is True
 
 
-@pytest.mark.parametrize(
-    "engine",
-    [Nl2SqlEngine.ENTERPRISE_AI_DIRECT, Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-)
 async def test_public_preview_retrieves_by_question_and_ignores_historical_client_context(
-    monkeypatch: pytest.MonkeyPatch, engine: Nl2SqlEngine
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.features.nl2sql.service import GeneratedSql
 
@@ -781,24 +635,22 @@ async def test_public_preview_retrieves_by_question_and_ignores_historical_clien
 
     def retrieve(**kw: Any) -> str:
         assert kw["question"] == question and kw["profile"].id == profile.id
-        assert kw["business_release_id"] is None and kw["engine"] == engine
+        assert kw["business_release_id"] is None
         assert kw["allowed"].table_names == ["APP.EMPLOYEE"]
         return expected
 
     def generate(**kw: Any) -> GeneratedSql:
-        assert kw["engine"] == engine
         captured.append(kw["ontology_context"])
-        return GeneratedSql(engine, "SELECT COUNT(*) FROM EMPLOYEE", "", {})
+        return GeneratedSql("SELECT COUNT(*) FROM EMPLOYEE", "", {})
 
     monkeypatch.setattr(service, "published_generation_ontology_context", retrieve)
-    monkeypatch.setattr(service, "_generate_selected_engine", generate)
+    monkeypatch.setattr(service, "_generate_sql", generate)
     async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
         for extra in ({}, {"ontology_context": {"llm_context": "旧版の全文"}}):
             response = await client.post(
                 "/api/nl2sql/preview",
                 json={
                     "profile_id": profile.id,
-                    "engine": engine.value,
                     "question": question,
                     "allowed_objects": {"table_names": ["EMPLOYEE"]},
                     **extra,
@@ -806,107 +658,6 @@ async def test_public_preview_retrieves_by_question_and_ignores_historical_clien
             )
             assert response.status_code == 200, response.text
     assert captured == [expected, expected]
-
-
-def test_enterprise_ai_direct_preview_uses_configured_client() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample_with_profile(service)
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT EMPLOYEE_NAME, DEPARTMENT_NAME FROM V_EMP_DEPT",'
-        '"explanation":"社員と部署を取得します。"}'
-    )
-    service._enterprise_ai_client = fake_client
-
-    preview = service.preview(
-        PreviewRequest(
-            question="社員と部署を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id="sql_assist_sample",
-        )
-    )
-
-    assert preview.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-    assert preview.sql == "SELECT EMPLOYEE_NAME, DEPARTMENT_NAME FROM V_EMP_DEPT"
-    assert preview.engine_meta["provider"] == "oci_enterprise_ai"
-    assert preview.engine_meta["runtime"] == "oci_enterprise_ai"
-    assert preview.engine_meta["model"] == "enterprise-nl2sql-model"
-    # 件数未指定時は total result maximum を設定せず、SQL にも fetch 上限を足さない。
-    assert preview.executable_sql == "SELECT EMPLOYEE_NAME, DEPARTMENT_NAME FROM V_EMP_DEPT"
-    assert fake_client.calls
-    assert "EMPLOYEE" in fake_client.calls[0]["context"]
-    assert "V_EMP_DEPT" in fake_client.calls[0]["context"]
-    assert "SELECT または WITH" in fake_client.calls[0]["system_prompt"]
-    assert "FETCH FIRST 100" not in fake_client.calls[0]["system_prompt"]
-    assert "勝手に付けないでください" in fake_client.calls[0]["system_prompt"]
-
-
-def test_enterprise_ai_direct_preview_reports_the_called_api_of_the_model_connection() -> None:
-    """クォータナリ接続（Anthropic Claude）のモデルでは、provider・runtime に呼んだ API を入れる
-    （#5593）。"""
-
-    class _AnthropicConnectionClient(_FakeEnterpriseAiClient):
-        def connection(self, model_id: str) -> SimpleNamespace:
-            assert model_id == "enterprise-nl2sql-model"
-            return SimpleNamespace(uses_anthropic_messages=True)
-
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample_with_profile(service)
-    service._enterprise_ai_client = _AnthropicConnectionClient(
-        '{"sql":"SELECT EMPLOYEE_NAME FROM EMPLOYEE","explanation":"社員を取得します。"}'
-    )
-
-    preview = service.preview(
-        PreviewRequest(
-            question="社員一覧を見たい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id="sql_assist_sample",
-        )
-    )
-
-    assert preview.engine_meta["provider"] == "anthropic_messages"
-    assert preview.engine_meta["runtime"] == "anthropic_messages"
-    assert preview.engine_meta["model"] == "enterprise-nl2sql-model"
-
-
-def test_enterprise_ai_direct_preview_respects_use_glossary_flag() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample(service)
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="direct_glossary",
-            name="Direct glossary",
-            allowed_tables=["EMPLOYEE"],
-            glossary={"社員": "EMPLOYEE.EMPLOYEE_NAME"},
-        )
-    )
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT EMPLOYEE_NAME FROM EMPLOYEE","explanation":"社員を取得します。"}'
-    )
-    service._enterprise_ai_client = fake_client
-
-    off = service.preview(
-        PreviewRequest(
-            question="社員一覧を見たい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id=profile.id,
-            use_glossary=False,
-        )
-    )
-    on = service.preview(
-        PreviewRequest(
-            question="社員一覧を見たい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id=profile.id,
-            use_glossary=True,
-        )
-    )
-
-    assert off.rewritten_question == "社員一覧を見たい"
-    assert on.rewritten_question == "社員一覧を見たい（社員=EMPLOYEE.EMPLOYEE_NAME）"
-    assert fake_client.calls[0]["prompt"] == "社員一覧を見たい"
-    assert "- 社員: EMPLOYEE.EMPLOYEE_NAME" not in fake_client.calls[0]["context"]
-    assert fake_client.calls[1]["prompt"] == "社員一覧を見たい（社員=EMPLOYEE.EMPLOYEE_NAME）"
-    assert "- 社員: EMPLOYEE.EMPLOYEE_NAME" in fake_client.calls[1]["context"]
 
 
 def test_oracle_runtime_question_does_not_include_custom_learning_examples() -> None:
@@ -928,7 +679,6 @@ def test_oracle_runtime_question_does_not_include_custom_learning_examples() -> 
     preview = service.preview(
         PreviewRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         )
     )
@@ -959,7 +709,6 @@ def test_select_ai_job_failure_is_logged_with_stage_metadata(
         created = service.start_job(
             JobCreateRequest(
                 question="請求を確認したい",
-                engine=Nl2SqlEngine.SELECT_AI,
                 profile_id=profile.id,
             )
         )
@@ -986,7 +735,6 @@ def test_select_ai_job_failure_is_logged_with_stage_metadata(
     assert record.exc_info is not None
     assert record.job_id == created.job_id  # type: ignore[attr-defined]
     assert record.failure_stage == "generate_sql"  # type: ignore[attr-defined]
-    assert record.engine == "select_ai"  # type: ignore[attr-defined]
     assert record.profile_id == profile.id  # type: ignore[attr-defined]
     assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
 
@@ -1012,7 +760,6 @@ def test_select_ai_job_blocks_where_when_filter_slot_is_empty() -> None:
     created = service.start_job(
         JobCreateRequest(
             question=question,
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         )
     )
@@ -1048,7 +795,6 @@ def test_select_ai_allows_where_when_filter_slot_has_value() -> None:
     preview = service.preview(
         PreviewRequest(
             question="対象テーブル：部署\n抽出項目：\n抽出条件：部署名 = '管理部門'",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         )
     )
@@ -1074,7 +820,6 @@ def test_interpretation_separates_empty_input_filter_from_sql_filter() -> None:
     artifact = cast(Any, service)._build_interpretation_artifact(
         request=JobCreateRequest(
             question=question,
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         ),
         profile=profile,
@@ -1107,7 +852,6 @@ def test_interpretation_uses_only_explicit_template_filter_for_question_filters(
     artifact = cast(Any, service)._build_interpretation_artifact(
         request=JobCreateRequest(
             question=question,
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         ),
         profile=profile,
@@ -1136,7 +880,6 @@ def test_interpretation_does_not_infer_question_filters_from_free_text() -> None
     artifact = cast(Any, service)._build_interpretation_artifact(
         request=JobCreateRequest(
             question="管理部門の部署を検索したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         ),
         profile=profile,
@@ -1172,7 +915,6 @@ def test_select_ai_request_overrides_use_effective_profile_context() -> None:
     preview = service.preview(
         PreviewRequest(
             question="前四半期の売上を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             select_ai_overrides={
                 "role": "今回だけ CFO 向けに説明するアシスタント",
@@ -1218,7 +960,6 @@ def test_select_ai_job_passes_request_overrides_to_oracle() -> None:
     created = service.start_job(
         JobCreateRequest(
             question="請求を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             select_ai_overrides={
                 "role": "ジョブ専用ロール",
@@ -1273,7 +1014,6 @@ def test_select_ai_job_respects_use_glossary_false() -> None:
     created = service.start_job(
         JobCreateRequest(
             question="社員の一覧",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_glossary=False,
         )
@@ -1308,7 +1048,6 @@ def test_select_ai_job_applies_chained_glossary_once() -> None:
     created = service.start_job(
         JobCreateRequest(
             question="社員の一覧",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_glossary=True,
         )
@@ -1340,17 +1079,16 @@ def test_job_published_ontology_disabled_passes_none_to_generation(
     _import_sample_with_profile(service)
     captured_contexts: list[Any | None] = []
 
-    def fake_generate_selected_engine(*_args: Any, **kwargs: Any) -> GeneratedSql:
+    def fake_generate_sql(*_args: Any, **kwargs: Any) -> GeneratedSql:
         captured_contexts.append(kwargs.get("ontology_context"))
         return GeneratedSql(
-            engine=Nl2SqlEngine.SELECT_AI,
             generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE",
             explanation="deterministic",
             engine_meta={"runtime": "deterministic"},
             schema_catalog=service.get_catalog(),
         )
 
-    monkeypatch.setattr(service, "_generate_selected_engine", fake_generate_selected_engine)
+    monkeypatch.setattr(service, "_generate_sql", fake_generate_sql)
     created = service.start_job(
         JobCreateRequest(
             question="社員一覧を確認したい",
@@ -1459,17 +1197,16 @@ def test_job_empty_published_ontology_passes_none_to_generation(
         lambda _profile_id: SimpleNamespace(published_layer_json=""),
     )
 
-    def fake_generate_selected_engine(*_args: Any, **kwargs: Any) -> GeneratedSql:
+    def fake_generate_sql(*_args: Any, **kwargs: Any) -> GeneratedSql:
         captured_contexts.append(kwargs.get("ontology_context"))
         return GeneratedSql(
-            engine=Nl2SqlEngine.SELECT_AI,
             generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE",
             explanation="deterministic",
             engine_meta={"runtime": "deterministic"},
             schema_catalog=service.get_catalog(),
         )
 
-    monkeypatch.setattr(service, "_generate_selected_engine", fake_generate_selected_engine)
+    monkeypatch.setattr(service, "_generate_sql", fake_generate_sql)
     created = service.start_job(
         JobCreateRequest(
             question="社員一覧を確認したい",
@@ -1553,7 +1290,6 @@ def test_select_ai_showprompt_uses_ontology_attributes(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_ontology_context=True,
             include_show_prompt=True,
@@ -1600,7 +1336,6 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             select_ai_overrides={"additional_instructions": "最新月だけを対象にする。"},
             use_ontology_context=True,
@@ -1626,94 +1361,6 @@ def test_select_ai_request_and_ontology_instructions_are_separate(
     assert job.result.engine_meta["select_ai_additional_instructions_length"] == len(
         "最新月だけを対象にする。"
     )
-
-
-@pytest.mark.parametrize(("max_retries", "expected"), [(None, True), (0, False)])
-def test_select_ai_agent_tool_selection_retry_follows_runtime_retries(
-    max_retries: int | None, expected: bool
-) -> None:
-    # 品質評価の 1 試行（max_retries=0）ではツール選択の再試行も切る（#6481）。
-    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
-    service = _OracleRuntimeNl2SqlService(adapter)
-    profile = service.create_profile(
-        Nl2SqlProfile(id="agent_retry_profile", name="Agent retry", allowed_tables=["INVOICES"])
-    )
-    service._generate_oracle_sql(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI_AGENT,
-        question="合成の質問",
-        profile=profile,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        runtime_max_retries=max_retries,
-    )
-    assert adapter.retry_tool_selection == [expected]
-
-
-def test_select_ai_agent_receives_published_markdown_in_user_prompt() -> None:
-    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
-    service = _OracleRuntimeNl2SqlService(adapter)
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="agent_markdown_profile",
-            name="Agent Markdown profile",
-            allowed_tables=["INVOICES"],
-        )
-    )
-    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
-
-    generated = service._generate_oracle_sql(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI_AGENT,
-        question="請求金額を確認したい",
-        profile=profile,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        ontology_context=published_layer_json,
-    )
-
-    assert generated.engine == Nl2SqlEngine.SELECT_AI_AGENT
-    assert len(adapter.questions) == 1
-    assert adapter.questions[0].startswith("請求金額を確認したい\n\n")
-    assert "値全体が一致する行" in adapter.questions[0]
-    assert "包含、前方一致、後方一致" in adapter.questions[0]
-    assert "格納値と指定値をそのまま比較" in adapter.questions[0]
-    assert "大文字と小文字を区別しない照合が求められた場合" in adapter.questions[0]
-    assert adapter.questions[0].endswith(
-        "確認済み Ontology コンテキスト:\n\n" + published_layer_json
-    )
-    assert "question_effective:" not in adapter.questions[0]
-
-
-def test_enterprise_ai_direct_receives_published_markdown_in_context() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample_with_profile(service)
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES","explanation":"請求金額"}'
-    )
-    service._enterprise_ai_client = fake_client  # noqa: SLF001
-    profile = service.get_profile("sql_assist_sample")
-    allowed = service.resolve_allowed_objects(profile.id, AllowedObjects())
-    published_layer_json = "# 請求オントロジー\n\n- 請求金額は INVOICES.TOTAL_AMOUNT。"
-
-    generated = service._generate_enterprise_ai_direct_sql(  # noqa: SLF001
-        question="請求金額を確認したい",
-        profile=profile,
-        allowed=allowed,
-        row_limit=100,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        catalog=service.get_catalog(),
-        ontology_context=published_layer_json,
-    )
-
-    assert generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-    assert len(fake_client.calls) == 1
-    assert fake_client.calls[0]["context"].endswith(
-        "ontology_generation_context:\n" + published_layer_json
-    )
-    assert "question_effective:" not in fake_client.calls[0]["context"]
 
 
 def _invoice_requirement(tables: list[str]) -> SqlRequirementSpec:
@@ -1745,35 +1392,6 @@ def _invoice_requirement(tables: list[str]) -> SqlRequirementSpec:
     )
 
 
-def test_enterprise_ai_direct_receives_requirement_as_mandatory_conditions() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample_with_profile(service)
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT SUM(TOTAL_AMOUNT) FROM INVOICES","explanation":"請求金額"}'
-    )
-    service._enterprise_ai_client = fake_client  # noqa: SLF001
-    profile = service.get_profile("sql_assist_sample")
-    allowed = service.resolve_allowed_objects(profile.id, AllowedObjects())
-
-    service._generate_enterprise_ai_direct_sql(  # noqa: SLF001
-        question="INVOICES.TOTAL_AMOUNT の合計を確認したい",
-        profile=profile,
-        allowed=allowed,
-        row_limit=100,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        catalog=service.get_catalog(),
-        sql_requirement=_invoice_requirement(["APP.INVOICES"]),
-    )
-
-    context = fake_client.calls[0]["context"]
-    assert "回答前の確認で利用者と確かめた SQL の要件（必ず守る条件）" in context
-    assert "使う表（FROM）: APP.INVOICES（これ以外の表を使わない）" in context
-    assert "SQL: SUM(INVOICES.TOTAL_AMOUNT)" in context
-    assert "2026-04-01〜2027-03-31" in context
-
-
 def test_select_ai_receives_clear_question_and_narrowed_object_list() -> None:
     adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
     service = _OracleRuntimeNl2SqlService(adapter)
@@ -1787,12 +1405,12 @@ def test_select_ai_receives_clear_question_and_narrowed_object_list() -> None:
     table = service.profile_allowed_object_names(profile)[0]
 
     service._generate_oracle_sql(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI,
         question="請求金額を確認したい",
         profile=profile,
-        fallback_messages=[],
         meta={},
-        learning_examples=[],
+        select_ai_overrides=None,
+        ontology_context=None,
+        runtime_timeout_seconds=None,
         sql_requirement=_invoice_requirement([table]),
     )
 
@@ -1804,34 +1422,6 @@ def test_select_ai_receives_clear_question_and_narrowed_object_list() -> None:
     assert len(object_list) == 1
     assert object_list[0]["name"] == table.split(".")[-1]
     assert "必ず守る条件" in attributes["additional_instructions"]
-
-
-def test_select_ai_agent_receives_requirement_in_question() -> None:
-    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
-    service = _OracleRuntimeNl2SqlService(adapter)
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="requirement_agent_profile",
-            name="Requirement Agent profile",
-            allowed_tables=["INVOICES"],
-        )
-    )
-    table = service.profile_allowed_object_names(profile)[0]
-
-    service._generate_oracle_sql(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI_AGENT,
-        question="請求金額を確認したい",
-        profile=profile,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        sql_requirement=_invoice_requirement([table]),
-    )
-
-    question = adapter.questions[0]
-    assert "必ず守る条件:" in question
-    assert "回答前の確認で利用者と確かめた SQL の要件（必ず守る条件）" in question
-    assert "SUM(INVOICES.TOTAL_AMOUNT)" in question
 
 
 def test_ontology_generation_context_prompt_includes_qa_sql_examples() -> None:
@@ -1922,7 +1512,6 @@ def test_select_ai_job_returns_interpretation_and_showprompt_artifacts(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             include_interpretation=True,
             include_show_prompt=True,
@@ -1988,7 +1577,6 @@ def test_interpretation_flags_split_logical_steps_and_ontology_grounding(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_ontology_context=False,
             include_interpretation=True,
@@ -2007,7 +1595,6 @@ def test_interpretation_flags_split_logical_steps_and_ontology_grounding(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_ontology_context=True,
             include_interpretation=False,
@@ -2026,7 +1613,6 @@ def test_interpretation_flags_split_logical_steps_and_ontology_grounding(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             use_ontology_context=False,
             include_interpretation=False,
@@ -2059,7 +1645,6 @@ def test_interpretation_ontology_graph_failure_keeps_job_done(
     created = service.start_job(
         JobCreateRequest(
             question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
             include_interpretation=True,
         )
@@ -2098,83 +1683,6 @@ def test_interpretation_failure_keeps_job_done(monkeypatch: pytest.MonkeyPatch) 
     assert job.result.interpretation is not None
     assert job.result.interpretation.available is False
     assert "artifact boom" in " ".join(job.result.interpretation.warnings)
-
-
-def test_showprompt_is_unavailable_without_select_ai_engine() -> None:
-    adapter = _QuestionCaptureOracleAdapter(_FakeOracleDb())
-    service = _OracleRuntimeNl2SqlService(adapter)
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="agent_artifact_profile",
-            name="Agent artifact profile",
-            allowed_tables=["INVOICES"],
-        )
-    )
-
-    created = service.start_job(
-        JobCreateRequest(
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
-            profile_id=profile.id,
-            include_show_prompt=True,
-        )
-    )
-    job = _wait_for_job(service, created.job_id)
-
-    assert job is not None
-    assert job.status == JobStatus.DONE
-    assert job.result is not None
-    assert job.result.show_prompt is not None
-    assert job.result.show_prompt.available is False
-    assert "Select AI" in job.result.show_prompt.unavailable_reason
-    assert "showprompt" not in adapter.actions
-
-
-def test_job_marks_execution_skipped_when_safety_check_blocks_sql() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    _import_sample_with_profile(service)
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="safe_scope",
-            name="安全範囲",
-            allowed_tables=["EMPLOYEE"],
-        )
-    )
-    # 安全性の確認は LLM（enterprise_ai_direct）の SQL に掛ける（Select AI は省略する。#1523）。
-    service._generate_selected_engine = lambda **_kwargs: GeneratedSql(  # type: ignore[method-assign]
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-        generated_sql="SELECT PROJECT_ID FROM PROJECT",
-        explanation="許可範囲外の表を参照するテスト SQL",
-        engine_meta={},
-    )
-
-    created = service.start_job(
-        JobCreateRequest(
-            question="許可範囲外のプロジェクトを確認",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id=profile.id,
-        )
-    )
-    job = service.get_job(created.job_id)
-    for _ in range(100):
-        if job is not None and job.status not in {JobStatus.PENDING, JobStatus.RUNNING}:
-            break
-        time.sleep(0.01)
-        job = service.get_job(created.job_id)
-
-    assert job is not None
-    assert job.status == JobStatus.ERROR
-    assert [step.stage for step in job.steps] == EXPECTED_NL2SQL_JOB_STAGES
-    assert [step.status.value for step in job.steps] == [
-        "done",
-        "done",
-        "error",
-        "skipped",
-        "done",
-    ]
-    assert job.result is not None
-    assert job.result.safety.is_safe is False
-    assert job.result.results.total == 0
 
 
 def test_legacy_job_snapshot_is_normalized_to_current_steps() -> None:
@@ -2277,44 +1785,6 @@ def test_oracle_adapter_generate_select_ai_prompt_uses_showprompt_action() -> No
     params = fake_db.executed_params[-1] or {}
     assert params["action"] == "showprompt"
     assert "attributes => :attributes" in fake_db.executed[-1]
-
-
-async def test_select_ai_overrides_require_select_ai_engine() -> None:
-    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        preview_resp = await client.post(
-            "/api/nl2sql/preview",
-            json={
-                "question": "売上を確認したい",
-                "engine": "select_ai_agent",
-                "select_ai_overrides": {"role": "財務アシスタント"},
-            },
-        )
-        job_resp = await client.post(
-            "/api/nl2sql/jobs",
-            json={
-                "question": "売上を確認したい",
-                "engine": "enterprise_ai_direct",
-                "select_ai_overrides": {"additional_instructions": "円で表示"},
-            },
-        )
-
-    assert preview_resp.status_code == 422
-    assert job_resp.status_code == 422
-
-
-async def test_auto_engine_is_not_accepted_by_preview_or_job_api() -> None:
-    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        preview_resp = await client.post(
-            "/api/nl2sql/preview",
-            json={"question": "売上を確認したい", "engine": "auto"},
-        )
-        job_resp = await client.post(
-            "/api/nl2sql/jobs",
-            json={"question": "売上を確認したい", "engine": "auto"},
-        )
-
-    assert preview_resp.status_code == 422
-    assert job_resp.status_code == 422
 
 
 def test_oracle_select_ai_extracts_sql_from_error_wrapped_response() -> None:
@@ -2475,13 +1945,11 @@ def test_fail_trigger_words_in_question_are_ignored_on_oracle_runtime() -> None:
     preview = service.preview(
         PreviewRequest(
             question="select_ai_fail を含む請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         )
     )
 
     assert preview.sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert preview.fallback_reason == ""
 
 
 def test_preview_without_row_limit_stays_unspecified() -> None:
@@ -2538,13 +2006,13 @@ def test_job_cancel_requested_stops_at_stage_boundary(
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     _import_sample(service)
     release = threading.Event()
-    original = service._generate_selected_engine  # noqa: SLF001
+    original = service._generate_sql
 
     def blocking_generate(*args: Any, **kwargs: Any) -> Any:
         release.wait(timeout=5)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(service, "_generate_selected_engine", blocking_generate)
+    monkeypatch.setattr(service, "_generate_sql", blocking_generate)
     created = service.start_job(JobCreateRequest(question="請求金額を確認したい"))
 
     cancelled = service.request_job_cancel(created.job_id)
@@ -2654,7 +2122,6 @@ def test_history_pruning_caps_in_memory_entries() -> None:
             HistoryItem(
                 id=f"hist-{index:04d}",
                 question="q",
-                engine=Nl2SqlEngine.SELECT_AI,
                 generated_sql="SELECT 1 FROM DUAL",
                 executable_sql="SELECT 1 FROM DUAL",
                 created_at="2026-08-30T00:00:00+00:00",
@@ -2846,14 +2313,13 @@ def test_sample_data_import_does_not_create_profile_in_deterministic_runtime() -
     assert service.sample_data_info().profile_id == ""
 
 
-def test_explicit_select_ai_job_tracks_timing() -> None:
+def test_select_ai_job_tracks_timing() -> None:
     service = Nl2SqlService()
     _import_sample(service)
 
     created = service.start_job(
         JobCreateRequest(
             question="社員一覧を見たい",
-            engine=Nl2SqlEngine.SELECT_AI,
             allowed_objects={
                 "table_names": ["EMPLOYEE"],
                 "columns": {"EMPLOYEE": ["EMPLOYEE_ID"]},
@@ -2875,16 +2341,10 @@ def test_explicit_select_ai_job_tracks_timing() -> None:
     ]
     assert all(step.elapsed_ms is not None for step in data.steps)
     assert data.result is not None
-    assert data.result.engine == Nl2SqlEngine.SELECT_AI
-    assert data.result.engine_meta["engine_timings"][0]["engine"] == "deterministic"
-    assert data.result.engine_meta["engine_timings"][0]["status"] == "success"
     assert data.result.engine_meta["generation_elapsed_ms"] >= 0
     assert data.result.timing.elapsed_ms >= 0
     history_item = service.list_history().items[0]
     assert history_item.generation_elapsed_ms == data.result.engine_meta["generation_elapsed_ms"]
-    assert [
-        item.model_dump(mode="json") for item in history_item.engine_timings
-    ] == data.result.engine_meta["engine_timings"]
     assert [item.stage for item in history_item.stage_timings] == EXPECTED_NL2SQL_JOB_STAGES
 
 
@@ -2895,14 +2355,6 @@ def test_schema_objects_invalid_profile_returns_400() -> None:
         )
     assert exc.value.status_code == 400
     assert "業務プロファイル" in str(exc.value.detail)
-
-
-def test_explicit_select_ai_agent_without_oracle_runtime_returns_error() -> None:
-    service = Nl2SqlService()
-    _import_sample(service)
-
-    with pytest.raises(RuntimeError, match="Oracle runtime"):
-        service.preview(PreviewRequest(question="社員一覧", engine=Nl2SqlEngine.SELECT_AI_AGENT))
 
 
 async def test_execute_rejects_unsafe_sql() -> None:
@@ -3114,17 +2566,6 @@ async def test_analyze_repairs_first_select_from_multi_statement() -> None:
     assert "修復候補" in " ".join(data["recommendations"])
 
 
-async def test_asset_refresh() -> None:
-    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        await _api_import_sample(client)
-        profile_resp = await client.post("/api/nl2sql/select-ai-agent/assets/refresh")
-        assert profile_resp.status_code == 200
-        asset_data = profile_resp.json()["data"]
-        assert asset_data["team_name"]
-        assert asset_data["status"] == "ready"
-        assert {"profile", "tool", "agent", "task", "team"} <= set(asset_data["asset_names"])
-
-
 def test_feedback_rating_has_no_needs_review() -> None:
     assert {member.value for member in FeedbackRating} == {"good", "bad"}
 
@@ -3135,7 +2576,6 @@ def test_history_item_drops_legacy_needs_review_rating() -> None:
         {
             "id": "h1",
             "question": "社員一覧",
-            "engine": Nl2SqlEngine.SELECT_AI,
             "generated_sql": "SELECT 1 FROM DUAL",
             "created_at": "2026-07-14T00:00:00Z",
             "feedback_rating": "needs_review",
@@ -3309,97 +2749,6 @@ async def test_recommend_profile_returns_business_profile_and_rewrite() -> None:
         assert archive_resp.status_code == 200
 
 
-async def test_feedback_history_is_retrieved_as_similar_few_shot() -> None:
-    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        await _api_import_sample(client)
-        # 最低スコアの既定（0.9。#1721）ではなく、管理者の GOOD の有無で候補が変わることを確かめる。
-        config_resp = await client.patch(
-            "/api/nl2sql/feedback-config", json={"similarity_threshold": 0.0}
-        )
-        assert config_resp.status_code == 200
-        job_resp = await client.post(
-            "/api/nl2sql/jobs",
-            json={"question": "社員一覧を確認したい", "engine": "select_ai"},
-        )
-        assert job_resp.status_code == 200
-        job_id = job_resp.json()["data"]["job_id"]
-        data = {}
-        for _ in range(10):
-            job_result = await client.get(f"/api/nl2sql/jobs/{job_id}")
-            data = job_result.json()["data"]
-            if data["status"] == "done":
-                break
-            await asyncio.sleep(0.01)
-        assert data["status"] == "done"
-
-        history_resp = await client.get("/api/nl2sql/history")
-        assert history_resp.status_code == 200
-        history_item = history_resp.json()["data"]["items"][0]
-        assert history_item["profile_id"] == "default"
-        assert "profile_category" in history_item
-        assert history_item["result_columns"]
-
-        feedback_resp = await client.post(
-            "/api/nl2sql/feedback",
-            json={
-                "history_id": history_item["id"],
-                "rating": "good",
-                "comment": "few-shot に使える",
-            },
-        )
-        assert feedback_resp.status_code == 200
-        assert feedback_resp.json()["data"]["comment"] == "few-shot に使える"
-
-        similar_before_admin_resp = await client.post(
-            "/api/nl2sql/similar-history",
-            json={"question": "社員一覧をもう一度確認したい", "profile_id": "default"},
-        )
-        assert similar_before_admin_resp.status_code == 200
-        assert similar_before_admin_resp.json()["data"]["items"] == []
-
-        admin_feedback_resp = await client.post(
-            "/api/nl2sql/feedback/admin-review",
-            json={
-                "history_id": history_item["id"],
-                "rating": "good",
-                "feedback_content": "管理者確認済み",
-                "register_select_ai_feedback": False,
-            },
-        )
-        assert admin_feedback_resp.status_code == 200
-        admin_data = admin_feedback_resp.json()["data"]
-        assert admin_data["feedback_content"] == "管理者確認済み"
-        assert admin_data["similar_history_publish"]["status"] == "published"
-        assert admin_data["similar_history_publish"]["runtime"] == "deterministic"
-
-        similar_resp = await client.post(
-            "/api/nl2sql/similar-history",
-            json={"question": "社員一覧をもう一度確認したい", "profile_id": "default"},
-        )
-        assert similar_resp.status_code == 200
-        similar = similar_resp.json()["data"]["items"]
-        assert similar
-        assert similar[0]["history_id"] == history_item["id"]
-        assert similar[0]["question"] == history_item["question"]
-        assert similar[0]["sql"]
-        assert "item" not in similar[0]
-        assert "feedback_rating" not in similar[0]
-        assert "admin_feedback_rating" not in similar[0]
-        assert similar[0]["score"] > 0
-
-        preview_resp = await client.post(
-            "/api/nl2sql/preview",
-            json={
-                "question": "社員一覧をもう一度確認したい",
-                "engine": "enterprise_ai_direct",
-                "profile_id": "default",
-            },
-        )
-        assert preview_resp.status_code == 200
-        examples = preview_resp.json()["data"]["engine_meta"]["similar_history_examples"]
-        assert examples[0]["history_id"] == history_item["id"]
-
-
 async def test_demo_learning_seed_no_longer_creates_fixed_business_history() -> None:
     async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
         seed_resp = await client.post("/api/nl2sql/demo/learning")
@@ -3415,10 +2764,6 @@ async def test_demo_learning_seed_no_longer_creates_fixed_business_history() -> 
         assert history_resp.status_code == 200
         history_items = history_resp.json()["data"]["items"]
         assert not any(str(item["id"]).startswith("demo-learning-") for item in history_items)
-
-        index_resp = await client.get("/api/nl2sql/feedback-index")
-        assert index_resp.status_code == 200
-        assert index_resp.json()["data"]["indexable_count"] >= 0
 
 
 async def test_reverse_comments_and_diagnostics() -> None:
@@ -3519,7 +2864,6 @@ async def test_reverse_comments_and_diagnostics() -> None:
             "PLATFORM_OCI_GENAI_EMBEDDING_REGION",
             "PLATFORM_OCI_GENAI_EMBED_MODEL_ID",
             "NL2SQL_SELECT_AI_PROFILE_REFRESHED",
-            "NL2SQL_SELECT_AI_AGENT_ASSETS_REFRESHED",
         } <= check_names
         readiness = diagnostics_data["readiness"]
         assert readiness
@@ -3527,8 +2871,7 @@ async def test_reverse_comments_and_diagnostics() -> None:
         assert {
             "oracle_adb",
             "select_ai",
-            "select_ai_agent",
-            "enterprise_ai_direct",
+            "enterprise_ai",
             "feedback_embedding",
             "persistence",
         } <= readiness_areas
@@ -3537,26 +2880,17 @@ async def test_reverse_comments_and_diagnostics() -> None:
         smoke_ids = {item["id"] for item in smoke_checks}
         assert {
             "refresh_select_ai_profile",
-            "refresh_select_ai_agent_assets",
             "preview_select_ai",
-            "preview_select_ai_agent",
-            "preview_enterprise_ai_direct",
-            "feedback_vector_rebuild",
             "manual_integration_script",
         } <= smoke_ids
-        agent_smoke = next(item for item in smoke_checks if item["id"] == "preview_select_ai_agent")
-        assert agent_smoke["endpoint"] == "/api/nl2sql/preview"
-        assert "conversation_id" in agent_smoke["expected"]
         config_guides = diagnostics_data["config_guides"]
         guide_ids = {item["id"] for item in config_guides}
         assert {
-            "enterprise_ai_direct",
+            "enterprise_ai",
             "feedback_embedding",
             "production_release_gate",
         } <= guide_ids
-        enterprise_guide = next(
-            item for item in config_guides if item["id"] == "enterprise_ai_direct"
-        )
+        enterprise_guide = next(item for item in config_guides if item["id"] == "enterprise_ai")
         assert (
             "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT=<enterprise-ai-endpoint>"
             in enterprise_guide["env_template"]
@@ -3614,7 +2948,6 @@ async def test_nl2sql_store_persists_profiles_jobs_history_and_feedback() -> Non
     job_info = service.start_job(
         JobCreateRequest(
             question="社員一覧を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id=profile.id,
         )
     )
@@ -3640,7 +2973,6 @@ async def test_nl2sql_store_persists_profiles_jobs_history_and_feedback() -> Non
     assert [item.stage for item in job.timing.stage_timings] == EXPECTED_NL2SQL_JOB_STAGES
     history_item = service.list_history().items[0]
     assert history_item.generation_elapsed_ms is not None
-    assert history_item.engine_timings
     assert [item.stage for item in history_item.stage_timings] == EXPECTED_NL2SQL_JOB_STAGES
     service.save_feedback(history_item.id, FeedbackRating.GOOD, "永続化された feedback")
     service.save_admin_feedback_review(
@@ -3661,7 +2993,6 @@ async def test_nl2sql_store_persists_profiles_jobs_history_and_feedback() -> Non
     restored_history = reloaded.list_history().items[0]
     assert restored_history.id == history_item.id
     assert restored_history.generation_elapsed_ms == history_item.generation_elapsed_ms
-    assert restored_history.engine_timings == history_item.engine_timings
     assert restored_history.stage_timings == history_item.stage_timings
     assert restored_history.feedback_rating == FeedbackRating.GOOD
     assert restored_history.feedback_comment == "永続化された feedback"
@@ -3814,376 +3145,6 @@ def test_oracle_adapter_apply_comment_statements_strips_semicolon() -> None:
     assert fake_db.commits == 1
 
 
-def test_similar_history_returns_only_admin_good_feedback() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    for suffix, user_rating, admin_rating in (
-        ("user-good", FeedbackRating.GOOD, None),
-        ("admin-good", FeedbackRating.BAD, FeedbackRating.GOOD),
-        ("admin-bad", FeedbackRating.GOOD, FeedbackRating.BAD),
-        ("none", None, None),
-    ):
-        service._history.append(
-            HistoryItem(
-                id=f"hist-{suffix}",
-                question="請求金額を確認したい",
-                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-                generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-                created_at="2026-06-21T10:00:00+00:00",
-                feedback_rating=user_rating,
-                admin_feedback_rating=admin_rating,
-                profile_id="default",
-                profile_name="既定プロファイル",
-            )
-        )
-
-    items = service.similar_history(
-        SimilarHistoryRequest(question="請求金額をもう一度確認したい", profile_id="default")
-    ).items
-
-    assert [entry.history_id for entry in items] == ["hist-admin-good"]
-
-
-def test_similar_history_excludes_admin_good_when_target_table_mismatches() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._catalog = _similar_history_sample_catalog()
-    service._history.append(
-        HistoryItem(
-            id="hist-department-good",
-            question='対象テーブル："部署情報を管理するテーブル"\n抽出項目：\n抽出条件：',
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql='SELECT "DEPARTMENT_ID", "DEPARTMENT_NAME" FROM "APP"."DEPARTMENT"',
-            created_at="2026-08-17T00:00:00Z",
-            feedback_rating=FeedbackRating.GOOD,
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="project",
-            profile_name="PROFILE_PRJ",
-        )
-    )
-
-    items = service.similar_history(
-        SimilarHistoryRequest(
-            question='対象テーブル："PROJECT"\n抽出項目：\n抽出条件：',
-            profile_id="project",
-        )
-    ).items
-
-    assert items == []
-
-
-def test_similar_history_keeps_matching_project_without_good_profile_score_inflation() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    service._catalog = _similar_history_sample_catalog()
-    service._history.append(
-        HistoryItem(
-            id="hist-project-good",
-            question='対象テーブル："PROJECT"\n抽出項目：PROJECT_ID\n抽出条件：',
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql='SELECT "PROJECT_ID", "PROJECT_NAME" FROM "APP"."PROJECT"',
-            created_at="2026-08-17T00:00:00Z",
-            feedback_rating=FeedbackRating.GOOD,
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="project",
-            profile_name="PROFILE_PRJ",
-        )
-    )
-
-    items = service.similar_history(
-        SimilarHistoryRequest(
-            question='対象テーブル："PROJECT"\n抽出項目：PROJECT_ID\n抽出条件：',
-            profile_id="project",
-        )
-    ).items
-
-    assert [entry.history_id for entry in items] == ["hist-project-good"]
-    assert 0 < items[0].score < 1.0
-    assert "対象テーブルが一致" in items[0].reason
-
-
-def test_similar_history_resolves_target_table_from_catalog_comment() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._catalog = _similar_history_sample_catalog()
-    service._history.append(
-        HistoryItem(
-            id="hist-department-comment",
-            question='対象テーブル："部署情報を管理するテーブル"\n抽出項目：部署名\n抽出条件：',
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql='SELECT "DEPARTMENT_NAME" FROM "APP"."DEPARTMENT"',
-            created_at="2026-08-17T00:00:00Z",
-            feedback_rating=FeedbackRating.GOOD,
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="department",
-            profile_name="PROFILE_DEPT",
-        )
-    )
-
-    items = service.similar_history(
-        SimilarHistoryRequest(
-            question='対象テーブル："部署情報を管理するテーブル"\n抽出項目：部署名\n抽出条件：',
-            profile_id="department",
-        )
-    ).items
-
-    assert [entry.history_id for entry in items] == ["hist-department-comment"]
-
-
-def test_service_similar_history_filters_oracle_vector_result_by_target_table(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    fake_db = _FakeOracleDb()
-    fake_db.feedback_vector_rows = [
-        (
-            "hist-department-vector",
-            "project",
-            "部署一覧を確認したい",
-            "SELECT DEPARTMENT_ID FROM APP.DEPARTMENT",
-            "good",
-            0.01,
-        ),
-        (
-            "hist-project-vector",
-            "project",
-            "プロジェクト一覧を確認したい",
-            "SELECT PROJECT_ID FROM APP.PROJECT",
-            "good",
-            0.2,
-        ),
-    ]
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    service._catalog = _similar_history_sample_catalog()
-    service._history = [
-        HistoryItem(
-            id="hist-department-vector",
-            question="部署一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT DEPARTMENT_ID FROM APP.DEPARTMENT",
-            created_at="2026-08-17T00:00:00Z",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="project",
-            profile_name="PROFILE_PRJ",
-        ),
-        HistoryItem(
-            id="hist-project-vector",
-            question="プロジェクト一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT PROJECT_ID FROM APP.PROJECT",
-            created_at="2026-08-17T00:00:01Z",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="project",
-            profile_name="PROFILE_PRJ",
-        ),
-    ]
-
-    similar = service.similar_history(
-        SimilarHistoryRequest(
-            question='対象テーブル："PROJECT"\n抽出項目：PROJECT_ID\n抽出条件：',
-            profile_id="project",
-        )
-    )
-
-    assert [entry.history_id for entry in similar.items] == ["hist-project-vector"]
-    assert similar.items[0].score == 0.8
-
-
-def test_service_feedback_index_rebuild_uses_embedding_and_oracle_vector_table() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    service._embedding_client = _FakeEmbeddingClient()
-    service._history.append(
-        HistoryItem(
-            id="hist-vector-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-06-21T10:00:00+00:00",
-            feedback_rating=FeedbackRating.GOOD,
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-            rewritten_question="請求金額を確認したい",
-            feedback_comment="正しい SQL",
-            admin_feedback_content="管理者確認済み",
-        )
-    )
-
-    data = service.rebuild_feedback_index(FeedbackIndexRequest())
-
-    assert data.executed is True
-    assert data.status == "ready"
-    assert data.indexed_count == 1
-    assert data.embedding_configured is True
-    assert any(
-        re.search(r'CREATE TABLE "NL2SQL_FEEDBACK_VECTORS_STG_[A-F0-9]{16}"', sql)
-        for sql in fake_db.executed
-    )
-    assert any(
-        re.search(
-            r'CREATE VECTOR INDEX "NL2SQL_FEEDBACK_VEC_IDX_STG_[A-F0-9]{16}"',
-            sql,
-        )
-        for sql in fake_db.executed
-    )
-    assert any(
-        re.search(
-            r'ALTER TABLE "NL2SQL_FEEDBACK_VECTORS_STG_[A-F0-9]{16}" '
-            r'RENAME TO "NL2SQL_FEEDBACK_VECTORS"',
-            sql,
-        )
-        for sql in fake_db.executed
-    )
-    assert any(
-        re.search(
-            r'ALTER INDEX "NL2SQL_FEEDBACK_VEC_IDX_STG_[A-F0-9]{16}" '
-            r'RENAME TO "NL2SQL_FEEDBACK_VEC_IDX"',
-            sql,
-        )
-        for sql in fake_db.executed
-    )
-    assert fake_db.insert_batches
-    insert_sql, rows = fake_db.insert_batches[0]
-    assert "TO_VECTOR(:embedding_json)" in insert_sql
-    assert rows[0]["history_id"] == "hist-vector-001"
-    assert str(rows[0]["embedding_json"]).startswith("[0.01")
-
-
-def test_admin_good_feedback_publishes_single_oracle_feedback_vector(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    service._history.append(
-        HistoryItem(
-            id="hist-publish-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-06-21T10:00:00+00:00",
-            feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-        )
-    )
-
-    data = service.save_admin_feedback_review(
-        AdminFeedbackReviewRequest(
-            history_id="hist-publish-001",
-            rating=FeedbackRating.GOOD,
-            feedback_content="管理者確認済み",
-        )
-    )
-
-    assert data.saved is True
-    assert data.similar_history_publish is not None
-    assert data.similar_history_publish.status == "published"
-    assert data.similar_history_publish.executed is True
-    assert any('CREATE TABLE "NL2SQL_FEEDBACK_VECTORS"' in sql for sql in fake_db.executed)
-    assert any('MERGE INTO "NL2SQL_FEEDBACK_VECTORS"' in sql for sql in fake_db.executed)
-    assert any('CREATE VECTOR INDEX "NL2SQL_FEEDBACK_VEC_IDX"' in sql for sql in fake_db.executed)
-    assert service.list_feedback_entries().items[0].indexed is True
-
-
-def test_admin_bad_feedback_unpublishes_oracle_feedback_vector(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    service._history.append(
-        HistoryItem(
-            id="hist-unpublish-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-06-21T10:00:00+00:00",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-        )
-    )
-    service._feedback_indexed_ids.add("hist-unpublish-001")
-
-    data = service.save_admin_feedback_review(
-        AdminFeedbackReviewRequest(
-            history_id="hist-unpublish-001",
-            rating=FeedbackRating.BAD,
-            feedback_content="条件が違う",
-        )
-    )
-
-    assert data.saved is True
-    assert data.similar_history_publish is not None
-    assert data.similar_history_publish.status == "unpublished"
-    assert data.similar_history_publish.executed is True
-    assert any('DELETE FROM "NL2SQL_FEEDBACK_VECTORS"' in sql for sql in fake_db.executed)
-    assert service.list_feedback_entries().items[0].indexed is False
-    similar = service.similar_history(
-        SimilarHistoryRequest(question="請求金額を確認したい", profile_id="default")
-    )
-    assert similar.items == []
-
-
-def test_admin_good_feedback_publish_warning_keeps_deterministic_similar_history(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-
-    class _FailingPublishOracleAdapter(_QuestionCaptureOracleAdapter):
-        def upsert_feedback_vector_entry(
-            self,
-            *,
-            table_name: str,
-            index_name: str,
-            row: dict[str, Any],
-        ) -> dict[str, Any]:
-            del table_name, index_name, row
-            raise OracleAdapterError("feedback vector publish failed")
-
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FailingPublishOracleAdapter(fake_db))
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    service._history.append(
-        HistoryItem(
-            id="hist-warning-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-06-21T10:00:00+00:00",
-            feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-        )
-    )
-
-    data = service.save_admin_feedback_review(
-        AdminFeedbackReviewRequest(
-            history_id="hist-warning-001",
-            rating=FeedbackRating.GOOD,
-            feedback_content="管理者確認済み",
-        )
-    )
-
-    assert data.saved is True
-    assert data.similar_history_publish is not None
-    assert data.similar_history_publish.status == "warning"
-    assert "feedback vector publish failed" in " ".join(data.similar_history_publish.warnings)
-    similar = service.similar_history(
-        SimilarHistoryRequest(question="請求金額を見たい", profile_id="default")
-    )
-    assert [item.history_id for item in similar.items] == ["hist-warning-001"]
-
-
 def test_service_select_ai_feedback_management_uses_dbms_cloud_ai() -> None:
     fake_db = _FakeOracleDb()
     fake_db.select_ai_feedback_rows = [
@@ -4324,16 +3285,6 @@ def test_service_add_select_ai_feedback_explains_unmatched_sql() -> None:
     assert "V$MAPPED_SQL" in added.warnings[0]
 
 
-def test_oracle_adapter_agent_privilege_check_includes_create_conversation() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    checks = adapter.check_select_ai_agent_privileges()
-
-    assert "dbms_cloud_ai_create_conversation" in [check["name"] for check in checks]
-    assert any("PROCEDURE_NAME = 'CREATE_CONVERSATION'" in sql for sql in fake_db.executed)
-
-
 def test_oracle_adapter_materializes_select_ai_feedback_lobs_before_disconnect() -> None:
     fake_db = _FakeOracleDb()
     fake_db.select_ai_feedback_rows = [
@@ -4466,605 +3417,11 @@ def test_select_ai_feedback_add_negative_requires_response() -> None:
         )
 
 
-def test_service_similar_history_uses_oracle_vector_search(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    fake_db = _FakeOracleDb()
-    fake_db.feedback_vector_rows = [
-        (
-            "hist-vector-001",
-            "default",
-            "請求金額を確認したい",
-            "SELECT TOTAL_AMOUNT FROM INVOICES",
-            "good",
-            0.08,
-        )
-    ]
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    service._embedding_client = _FakeEmbeddingClient()
-    service._history = [
-        HistoryItem(
-            id="hist-vector-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-06-21T10:00:00+00:00",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-        ),
-        HistoryItem(
-            id="hist-deterministic-001",
-            question="請求金額の明細を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT, INVOICE_ID FROM INVOICES",
-            created_at="2026-06-21T10:01:00+00:00",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-            profile_name="既定プロファイル",
-        ),
-    ]
-
-    similar = service.similar_history(
-        SimilarHistoryRequest(question="請求金額を見たい", profile_id="default")
-    )
-
-    assert similar.items
-    assert similar.items[0].history_id == "hist-vector-001"
-    assert similar.items[0].score == 0.92
-    assert "Oracle AI Vector Search" in similar.items[0].reason
-    assert "hist-deterministic-001" in [item.history_id for item in similar.items]
-    assert any("VECTOR_DISTANCE" in sql for sql in fake_db.executed)
-    vector_queries = [sql for sql in fake_db.executed if "VECTOR_DISTANCE" in sql]
-    assert vector_queries
-    assert all("FEEDBACK_RATING = :feedback_rating" in sql for sql in vector_queries)
-    assert all("FEEDBACK_RATING <> 'bad'" not in sql for sql in vector_queries)
-    vector_query_params = [
-        params
-        for sql, params in zip(fake_db.executed, fake_db.executed_params, strict=False)
-        if "VECTOR_DISTANCE" in sql
-    ]
-    assert vector_query_params
-    assert all((params or {}).get("feedback_rating") == "good" for params in vector_query_params)
-    assert any("TO_VECTOR(:embedding_json)" in sql for sql in fake_db.executed)
-
-
-def test_oracle_feedback_vector_search_filters_multiple_profile_ids() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    adapter.search_feedback_vector_index(
-        table_name="NL2SQL_FEEDBACK_VECTOR",
-        embedding=[1.0, 0.0],
-        profile_id=None,
-        profile_ids={"sales", "finance"},
-        include_bad=False,
-        limit=5,
-    )
-
-    vector_query = next(sql for sql in fake_db.executed if "VECTOR_DISTANCE" in sql)
-    vector_params = fake_db.executed_params[fake_db.executed.index(vector_query)] or {}
-    assert "PROFILE_ID IN (:profile_id_0, :profile_id_1)" in vector_query
-    assert vector_params["profile_id_0"] == "finance"
-    assert vector_params["profile_id_1"] == "sales"
-
-
-def test_service_preview_marks_oracle_vector_few_shot_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    fake_db = _FakeOracleDb()
-    fake_db.feedback_vector_rows = [
-        (
-            "hist-vector-001",
-            "default",
-            "請求金額を確認したい",
-            "SELECT TOTAL_AMOUNT FROM INVOICES",
-            "good",
-            0.1,
-        )
-    ]
-    service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
-    service._embedding_client = _FakeEmbeddingClient()
-    # oracle runtime では deterministic fallback が無いので、生成器を明示的に用意する。
-    service._enterprise_ai_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES","explanation":"請求金額を取得します。"}'
-    )
-    service._history = [
-        HistoryItem(
-            id="hist-vector-001",
-            question="請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql="SELECT TOTAL_AMOUNT FROM INVOICES",
-            created_at="2026-08-13T00:00:00Z",
-            admin_feedback_rating=FeedbackRating.GOOD,
-            profile_id="default",
-        )
-    ]
-    service._catalog = SchemaCatalog(
-        refreshed_at="2026-08-13T00:00:00Z",
-        tables=[
-            SchemaTable(
-                table_name="INVOICES",
-                logical_name="請求",
-                columns=[
-                    SchemaColumn(
-                        column_name="TOTAL_AMOUNT",
-                        logical_name="請求金額",
-                        data_type="NUMBER",
-                    ),
-                ],
-            )
-        ],
-    )
-
-    preview = service.preview(
-        PreviewRequest(question="請求金額を見たい", engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT)
-    )
-
-    assert preview.engine_meta["similar_history_source"] == "oracle_vector"
-    assert preview.engine_meta["similar_history_examples"][0]["history_id"] == "hist-vector-001"
-
-
-def test_oracle_adapter_refresh_select_ai_agent_assets_executes_dbms_cloud_ai_agent() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    meta = adapter.refresh_select_ai_agent_assets(
-        profile_name="NL2SQL_DEFAULT_PROFILE",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        agent_name="NL2SQL_DEFAULT_AGENT",
-        task_name="NL2SQL_DEFAULT_TASK",
-        team_name="NL2SQL_DEFAULT_TEAM",
-        allowed_tables=["SH.INVOICES"],
-        row_limit=100,
-        description="請求 agent",
-    )
-
-    assert meta["package"] == "DBMS_CLOUD_AI_AGENT"
-    assert meta["runtime"] == "oracle"
-    assert meta["select_ai_profile_meta"]["package"] == "DBMS_CLOUD_AI"
-    assert meta["profile_attributes"]["object_list"] == [{"owner": "SH", "name": "INVOICES"}]
-    assert (
-        meta["tool_attributes"]["function"]
-        == adapter._showsql_function("NL2SQL_DEFAULT_PROFILE", "NL2SQL_DEFAULT_TOOL")[0]
-    )
-    assert "tool_inputs" not in meta["tool_attributes"]
-    assert meta["agent_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
-    assert meta["agent_attributes"]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
-    assert meta["agent_attributes"]["role"]
-    assert meta["task_attributes"]["tools"] == ["NL2SQL_DEFAULT_TOOL"]
-    assert "最終回答だけ" in meta["task_attributes"]["instruction"]
-    assert meta["task_attributes"]["enable_human_tool"] is False
-    assert meta["team_attributes"] == {
-        "agents": [{"name": "NL2SQL_DEFAULT_AGENT", "task": "NL2SQL_DEFAULT_TASK"}],
-        "process": "sequential",
-    }
-    for procedure in [
-        "CREATE_TOOL",
-        "CREATE_AGENT",
-        "CREATE_TASK",
-        "CREATE_TEAM",
-    ]:
-        assert any(f"DBMS_CLOUD_AI_AGENT.{procedure}" in sql for sql in fake_db.executed)
-    assert any("DBMS_CLOUD_AI.CREATE_PROFILE" in sql for sql in fake_db.executed)
-
-
-def test_oracle_adapter_drop_select_ai_agent_assets_executes_best_effort_drops() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    meta = adapter.drop_select_ai_agent_assets(
-        profile_name="NL2SQL_DEFAULT_PROFILE",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        agent_name="NL2SQL_DEFAULT_AGENT",
-        task_name="NL2SQL_DEFAULT_TASK",
-        team_name="NL2SQL_DEFAULT_TEAM",
-    )
-
-    assert meta["package"] == "DBMS_CLOUD_AI_AGENT"
-    assert meta["runtime"] == "oracle"
-    assert fake_db.commits == 1
-    for procedure in [
-        "DROP_TEAM",
-        "DROP_TASK",
-        "DROP_AGENT",
-        "DROP_TOOL",
-    ]:
-        assert any(f"DBMS_CLOUD_AI_AGENT.{procedure}" in sql for sql in fake_db.executed)
-    assert sum("DBMS_CLOUD_AI.DROP_PROFILE" in sql for sql in fake_db.executed) >= 2
-    assert any("DBMS_SQL_TRANSLATOR.DROP_PROFILE" in sql for sql in fake_db.executed)
-
-
-def test_oracle_adapter_create_agent_conversation_uses_dbms_cloud_ai() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    conversation_id = adapter.create_agent_conversation()
-
-    # 会話の API は DBMS_CLOUD_AI にあり、DBMS_CLOUD_AI_AGENT には無い（#1681）。
-    assert conversation_id == "conversation-001"
-    assert fake_db.executed == ["SELECT DBMS_CLOUD_AI.CREATE_CONVERSATION() FROM DUAL"]
-
-
-def test_oracle_adapter_wraps_missing_create_conversation() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_conversation_error = (
-        'ORA-00904: "DBMS_CLOUD_AI"."CREATE_CONVERSATION": invalid identifier'
-    )
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    with pytest.raises(OracleAdapterError, match="DBMS_CLOUD_AI.CREATE_CONVERSATION を使えません"):
-        adapter.create_agent_conversation()
-
-
-def test_oracle_adapter_run_select_ai_agent_team_uses_conversation() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    sql, conversation_id = adapter.run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM",
-        question="請求金額を確認したい",
-    )
-
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert conversation_id == "conversation-001"
-    assert "SELECT DBMS_CLOUD_AI.CREATE_CONVERSATION() FROM DUAL" in fake_db.executed
-    run_team = [
-        (sql, params)
-        for sql, params in zip(fake_db.executed, fake_db.executed_params, strict=True)
-        if "DBMS_CLOUD_AI_AGENT.RUN_TEAM" in sql
-    ]
-    # 公式の文書の引数 (team_name, user_prompt, params) で 1 回だけ呼び、
-    # conversation_id は params の JSON に入れる。
-    assert len(run_team) == 1
-    run_team_sql, run_team_params = run_team[0]
-    assert "conversation_id =>" not in run_team_sql
-    assert "params => :params" in run_team_sql
-    assert run_team_params is not None
-    assert run_team_params["params"] == '{"conversation_id":"conversation-001"}'
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_oracle_adapter_run_select_ai_agent_team_continues_given_conversation() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    sql, conversation_id = adapter.run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM",
-        question="そのうち東日本だけにして",
-        conversation_id="5DB53170-76E5-8A91-E063-EE17000AACE1",
-    )
-
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert conversation_id == "5DB53170-76E5-8A91-E063-EE17000AACE1"
-    assert not any("CREATE_CONVERSATION" in sql for sql in fake_db.executed)
-    assert any(
-        (params or {}).get("params") == '{"conversation_id":"5DB53170-76E5-8A91-E063-EE17000AACE1"}'
-        for params in fake_db.executed_params
-    )
-
-
-def test_oracle_adapter_run_select_ai_agent_team_applies_call_timeout_override() -> None:
-    fake_db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    sql, conversation_id = adapter.run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM",
-        question="請求金額を確認したい",
-        call_timeout_seconds=300.0,
-    )
-
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert conversation_id == "conversation-001"
-    assert fake_db.call_timeouts == [300000]
-
-
-def test_oracle_adapter_run_select_ai_agent_team_reports_signature_error_without_retry() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.run_team_signature_failures = 1
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    with pytest.raises(OracleAdapterError, match="Select AI Agent runtime API"):
-        adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            question="請求金額を確認したい",
-        )
-
-    assert fake_db.run_team_calls == 1
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_generation_team_selection_failure_retries_once_then_reports_oracle_error() -> None:
-    # ツールを選ぶ前の ORA-20052 は新しい会話で 1 回だけ再試行し、RUN_TOOL へ切り替えない（#6481）。
-    db = _FakeOracleDb()
-    db.run_team_selection_failed = True
-    with pytest.raises(OracleAdapterError, match="ORA-20052"):
-        _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            expected_profile="NL2SQL_DEFAULT_PROFILE",
-            question="合成の質問",
-        )
-    assert db.run_team_calls == 2
-    assert sum("CREATE_CONVERSATION" in stmt for stmt in db.executed) == 2
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in stmt for stmt in db.executed)
-
-
-def test_generation_team_selection_failure_succeeds_on_single_retry() -> None:
-    db = _FakeOracleDb()
-    db.run_team_selection_failures = 1
-    sql, _ = _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        expected_profile="NL2SQL_DEFAULT_PROFILE",
-        question="合成の質問",
-    )
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert db.run_team_calls == 2
-
-
-def test_team_selection_failure_does_not_retry_given_conversation() -> None:
-    # 呼び出し元の会話は変えない。再試行を切ったとき・生成専用 team でないときも再試行しない。
-    for kwargs in (
-        {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "conversation_id": "conversation-009"},
-        {"expected_profile": "NL2SQL_DEFAULT_PROFILE", "retry_tool_selection": False},
-        {},
-    ):
-        db = _FakeOracleDb()
-        db.run_team_selection_failures = 1
-        with pytest.raises(OracleAdapterError, match="ORA-20052"):
-            _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
-                team_name="NL2SQL_DEFAULT_TEAM",
-                tool_name="NL2SQL_DEFAULT_TOOL",
-                question="合成の質問",
-                **kwargs,
-            )
-        assert db.run_team_calls == 1
-
-
-def test_oracle_adapter_run_select_ai_agent_team_uses_explicit_tool_on_profile_loss() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.run_team_profile_loss = True
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    sql, conversation_id = adapter.run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM_VABC12345",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        question="請求金額を確認したい",
-    )
-
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert conversation_id == "run_tool:NL2SQL_DEFAULT_TOOL"
-    assert any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_oracle_adapter_run_select_ai_agent_team_fails_when_conversation_unavailable() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_conversation_error = "ORA-01031: insufficient privileges"
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    # 会話を作れないとき、黙って RUN_TOOL に切り替えない（#1681）。
-    with pytest.raises(OracleAdapterError, match="会話（conversation_id）を作成できませんでした"):
-        adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            question="請求金額を確認したい",
-        )
-
-    assert any("DBMS_CLOUD_AI.CREATE_CONVERSATION" in sql for sql in fake_db.executed)
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TEAM" in sql for sql in fake_db.executed)
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_oracle_adapter_run_select_ai_agent_team_rejects_empty_conversation_without_tool() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.agent_conversation_id = ""
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    with pytest.raises(OracleAdapterError, match="conversation_id"):
-        adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            question="請求金額を確認したい",
-        )
-
-    assert any("DBMS_CLOUD_AI.CREATE_CONVERSATION" in sql for sql in fake_db.executed)
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TEAM" in sql for sql in fake_db.executed)
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_service_run_select_ai_agent_team_does_not_fallback_when_conversation_fails() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_conversation_error = "ORA-01031: insufficient privileges"
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    with pytest.raises(OracleAdapterError, match="insufficient privileges"):
-        service.run_select_ai_agent_team(
-            AgentTeamRunRequest(
-                profile_id="default",
-                team_name="NL2SQL_DEFAULT_TEAM",
-                prompt="請求金額を確認したい",
-            )
-        )
-
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-@pytest.mark.parametrize(
-    "mismatch", ["legacy_tool", "another_profile", "additional_tool", "function", "team"]
-)
-def test_agent_rejects_unverified_assets_before_submitting_question(mismatch: str) -> None:
-    db = _FakeOracleDb()
-    if mismatch == "legacy_tool":
-        db.agent_attributes["user_ai_agent_tool_attributes"] = {"tool_type": "SQL"}
-    elif mismatch == "another_profile":
-        db.agent_attributes["user_ai_agent_attributes"]["profile_name"] = "ANOTHER"
-    elif mismatch == "additional_tool":
-        db.agent_attributes["user_ai_agent_task_attributes"]["tools"] = (
-            '["NL2SQL_DEFAULT_TOOL","EXTRA"]'
-        )
-    elif mismatch == "function":
-        db.showsql_source = ""
-    else:
-        db.agent_attributes["user_ai_agent_team_attributes"]["agents"] = "[]"
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(db))
-    with pytest.raises(OracleAdapterError, match="再同期"):
-        service.run_select_ai_agent_team(AgentTeamRunRequest(prompt="合成の質問"))
-    assert not any(
-        "RUN_TEAM(" in sql or "RUN_TOOL(" in sql or "CREATE_CONVERSATION" in sql
-        for sql in db.executed
-    )
-
-
-@pytest.mark.parametrize(
-    ("failure", "expected", "clear_calls"),
-    [
-        ("set", "original-set-error", 0),
-        ("run", "original-tool-error", 1),
-        ("clear", "一時状態を解除できなかった", 1),
-    ],
-)
-def test_standalone_tool_preserves_its_first_error(
-    monkeypatch: pytest.MonkeyPatch, failure: str, expected: str, clear_calls: int
-) -> None:
-    db = _FakeOracleDb()
-    adapter = _FakeRuntimeOracleAdapter(db)
-    execute = _FakeOracleCursor.execute
-    cleared = []
-
-    def simulate(
-        cursor: _FakeOracleCursor, sql: str, params: dict[str, object] | None = None
-    ) -> None:
-        if "SET_VARIABLE" in sql and "value=>NULL" in sql:
-            cleared.append(True)
-            raise RuntimeError("cleanup-error")
-        if "SET_VARIABLE" in sql and failure == "set":
-            raise RuntimeError("original-set-error")
-        if "RUN_TOOL" in sql and failure == "run":
-            raise RuntimeError("original-tool-error")
-        execute(cursor, sql, params)
-
-    monkeypatch.setattr(_FakeOracleCursor, "execute", simulate)
-    with pytest.raises(OracleAdapterError, match=expected):
-        adapter.run_select_ai_agent_tool(
-            tool_name="NL2SQL_DEFAULT_TOOL", question="合成", generation_only=True
-        )
-    assert len(cleared) == clear_calls
-    assert not db.connection_open
-
-
-def test_service_run_select_ai_agent_team_passes_request_conversation_id() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    result = service.run_select_ai_agent_team(
-        AgentTeamRunRequest(
-            prompt="請求金額を確認したい",
-            conversation_id=" conversation-777 ",
-        )
-    )
-
-    assert result.conversation_id == "conversation-777"
-    assert result.engine_meta["agent_run_mode"] == "run_team"
-    assert result.warnings == []
-    assert not any("CREATE_CONVERSATION" in sql for sql in fake_db.executed)
-
-
-def test_service_run_select_ai_agent_team_records_run_tool_fallback() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.run_team_profile_loss = True
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    result = service.run_select_ai_agent_team(AgentTeamRunRequest(prompt="請求金額を確認したい"))
-
-    assert result.conversation_id == "run_tool:NL2SQL_DEFAULT_TOOL"
-    assert result.engine_meta["agent_run_mode"] == "run_tool"
-    assert any("RUN_TOOL" in warning for warning in result.warnings)
-
-
-def test_service_create_select_ai_agent_conversation_does_not_return_fake_id_on_oracle() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    created = service.create_select_ai_agent_conversation(AgentConversationCreateRequest())
-
-    assert created.conversation_id == "conversation-001"
-    assert created.runtime == "oracle"
-
-    fake_db.create_conversation_error = (
-        'ORA-00904: "DBMS_CLOUD_AI"."CREATE_CONVERSATION": invalid identifier'
-    )
-    # RUN_TEAM は CREATE_CONVERSATION で作っていない id を受け付けないため、偽の id を返さない。
-    with pytest.raises(OracleAdapterError, match="CREATE_CONVERSATION"):
-        service.create_select_ai_agent_conversation(AgentConversationCreateRequest())
-
-
-def test_service_preview_select_ai_agent_returns_oracle_conversation_meta() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    preview = service.preview(
-        PreviewRequest(question="請求金額を確認したい", engine=Nl2SqlEngine.SELECT_AI_AGENT)
-    )
-
-    assert preview.engine == Nl2SqlEngine.SELECT_AI_AGENT
-    assert preview.sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert preview.engine_meta["runtime"] == "oracle"
-    assert preview.engine_meta["conversation_id"] == "conversation-001"
-    assert preview.engine_meta["agent_run_mode"] == "run_team"
-    assert preview.fallback_reason == ""
-
-
-def test_service_preview_select_ai_agent_fails_when_conversation_unavailable() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_conversation_error = "ORA-01031: insufficient privileges"
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    with pytest.raises(RuntimeError, match="会話（conversation_id）を作成できませんでした"):
-        service.preview(
-            PreviewRequest(question="請求金額を確認したい", engine=Nl2SqlEngine.SELECT_AI_AGENT)
-        )
-
-    assert not any("DBMS_CLOUD_AI_AGENT.RUN_TOOL" in sql for sql in fake_db.executed)
-
-
-def test_service_preview_select_ai_agent_records_run_tool_fallback() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.run_team_profile_loss = True
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    preview = service.preview(
-        PreviewRequest(question="請求金額を確認したい", engine=Nl2SqlEngine.SELECT_AI_AGENT)
-    )
-
-    assert preview.sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert preview.engine_meta["agent_run_mode"] == "run_tool"
-    assert "RUN_TOOL" in preview.fallback_reason
-
-
-def test_service_preview_explicit_select_ai_agent_does_not_deterministic_fallback() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.unsupported_agent_runtime = True
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    with pytest.raises(RuntimeError, match="Select AI Agent runtime API"):
-        service.preview(
-            PreviewRequest(question="請求金額を確認したい", engine=Nl2SqlEngine.SELECT_AI_AGENT)
-        )
-
-
 def test_service_refresh_uses_oracle_adapter_when_runtime_is_oracle() -> None:
     fake_db = _FakeOracleDb()
     service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
 
     select_ai = service.refresh_select_ai_profile(None)
-    agent = service.refresh_select_ai_agent_assets(None)
 
     assert select_ai.status == "ready"
     assert select_ai.engine_meta["runtime"] == "oracle"
@@ -5077,90 +3434,7 @@ def test_service_refresh_uses_oracle_adapter_when_runtime_is_oracle() -> None:
     oracle_attributes = select_ai.engine_meta["attributes"]
     assert "additional_instructions" not in oracle_attributes
     assert oracle_attributes["additional_instructions_applied"] is False
-    assert agent.status == "ready"
-    assert agent.engine_meta["runtime"] == "oracle"
-    assert agent.asset_names == {
-        "profile": "NL2SQL_DEFAULT_PROFILE",
-        "tool": "NL2SQL_DEFAULT_TOOL",
-        "agent": "NL2SQL_DEFAULT_AGENT",
-        "task": "NL2SQL_DEFAULT_TASK",
-        "team": "NL2SQL_DEFAULT_TEAM",
-    }
-    assert agent.asset_names["team"].endswith("_TEAM")
     assert any("DBMS_CLOUD_AI.CREATE_PROFILE" in sql for sql in fake_db.executed)
-    assert any("DBMS_CLOUD_AI_AGENT.CREATE_TEAM" in sql for sql in fake_db.executed)
-
-
-def test_service_refresh_agent_sanitizes_uuid_profile_id_for_oracle_assets() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-    profile = service.create_profile(
-        Nl2SqlProfile(
-            id="65e2dacb-a70b-4754-a9ce-c1ca9e7b06bb",
-            name="HR_PROFILE",
-            allowed_tables=["INVOICES"],
-            select_ai_config={"profile_name": "HR_PROFILE"},
-        )
-    )
-
-    agent = service.refresh_select_ai_agent_assets(profile.id)
-
-    expected_stem = "NL2SQL_65E2DACB_A70B_4754_A9CE_C1CA9E7B06BB"
-    assert agent.status == "ready"
-    assert agent.asset_names == {
-        "profile": "HR_PROFILE",
-        "tool": f"{expected_stem}_TOOL",
-        "agent": f"{expected_stem}_AGENT",
-        "task": f"{expected_stem}_TASK",
-        "team": f"{expected_stem}_TEAM",
-    }
-    for name in agent.asset_names.values():
-        assert "-" not in name
-        assert re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", name)
-
-    created_asset_names = {
-        str(params.get("name"))
-        for sql, params in zip(fake_db.executed, fake_db.executed_params, strict=True)
-        if params is not None and "DBMS_CLOUD_AI_AGENT.CREATE_" in sql
-    }
-    assert {
-        f"{expected_stem}_TOOL",
-        f"{expected_stem}_AGENT",
-        f"{expected_stem}_TASK",
-        f"{expected_stem}_TEAM",
-    } <= created_asset_names
-
-
-def test_service_refresh_agent_uses_versioned_team_when_generated_profile_remains() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_team_profile_exists_failures = 2
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    data = service.refresh_select_ai_agent_assets(None)
-    preview = service.preview(
-        PreviewRequest(question="請求金額を確認したい", engine=Nl2SqlEngine.SELECT_AI_AGENT)
-    )
-
-    assert data.status == "ready"
-    assert data.team_name.startswith("NL2SQL_DEFAULT_TEAM_V")
-    assert "versioned team" in data.warning
-    assert preview.engine_meta["team_name"] == data.team_name
-
-
-def test_service_run_agent_team_uses_runtime_team_name() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_team_profile_exists_failures = 2
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    assets = service.refresh_select_ai_agent_assets(None)
-    result = service.run_select_ai_agent_team(AgentTeamRunRequest(prompt="請求金額を確認したい"))
-
-    assert assets.team_name.startswith("NL2SQL_DEFAULT_TEAM_V")
-    assert result.runtime == "oracle"
-    assert result.team_name == assets.team_name
-    assert any(
-        params and params.get("team_name") == assets.team_name for params in fake_db.executed_params
-    )
 
 
 def test_oracle_adapter_generate_synthetic_data_blocks_nl2sql_system_namespace() -> None:
@@ -5236,75 +3510,6 @@ def test_oracle_adapter_signature_detection_does_not_mask_ora_06550_only() -> No
     assert adapter._looks_like_signature_error("ORA-06550: PLS-00306: wrong number") is True
 
 
-def test_service_refresh_agent_cleans_previous_versioned_team() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_team_profile_exists_failures = 2
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    first = service.refresh_select_ai_agent_assets(None)
-    second = service.refresh_select_ai_agent_assets(None)
-
-    assert first.team_name.startswith("NL2SQL_DEFAULT_TEAM_V")
-    assert second.status == "ready"
-    assert any(
-        params and params.get("name") == first.team_name for params in fake_db.executed_params
-    )
-    assert "cleanup" in second.warning
-
-
-def test_oracle_adapter_refresh_agent_retries_when_generated_profile_exists() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.create_team_profile_exists_failures = 1
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    meta = adapter.refresh_select_ai_agent_assets(
-        profile_name="NL2SQL_DEFAULT_PROFILE",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        agent_name="NL2SQL_DEFAULT_AGENT",
-        task_name="NL2SQL_DEFAULT_TASK",
-        team_name="NL2SQL_DEFAULT_TEAM",
-        allowed_tables=["INVOICES"],
-        row_limit=20,
-    )
-
-    assert meta["runtime"] == "oracle"
-    assert fake_db.create_team_calls == 2
-    assert sum("DBMS_CLOUD_AI.DROP_PROFILE" in sql for sql in fake_db.executed) >= 2
-    assert any("DBMS_SQL_TRANSLATOR.DROP_PROFILE" in sql for sql in fake_db.executed)
-
-
-def test_service_cleanup_assets_requires_confirmation_without_oracle_calls() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    cleanup = service.cleanup_select_ai_assets(
-        profile_id=None,
-        engines=[Nl2SqlEngine.SELECT_AI_AGENT],
-    )
-
-    assert len(cleanup) == 1
-    assert cleanup[0].status == "confirmation_required"
-    assert cleanup[0].executed is False
-    assert cleanup[0].asset_names == {}
-    assert fake_db.executed == []
-
-
-def test_service_cleanup_assets_executes_oracle_drops_when_confirmed() -> None:
-    fake_db = _FakeOracleDb()
-    service = _OracleRuntimeNl2SqlService(_FakeRuntimeOracleAdapter(fake_db))
-
-    cleanup = service.cleanup_select_ai_assets(
-        profile_id=None,
-        engines=[Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-        confirmation="ADMIN_EXECUTE",
-    )
-
-    assert [item.status for item in cleanup] == ["cleaned", "cleaned"]
-    assert all(item.executed for item in cleanup)
-    assert any("DBMS_CLOUD_AI_AGENT.DROP_TEAM" in sql for sql in fake_db.executed)
-    assert any("DBMS_CLOUD_AI.DROP_PROFILE" in sql for sql in fake_db.executed)
-
-
 async def test_schema_import_csv_route_was_removed() -> None:
     async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
         resp = await client.post(
@@ -5328,57 +3533,6 @@ async def test_schema_refresh_sync_route_was_removed_from_runtime_and_openapi() 
     assert "/api/schema/refresh-jobs" in app.openapi()["paths"]
 
 
-@pytest.mark.parametrize("literal_layout", [True, False])
-def test_generation_agent_preserves_layout_inside_json_sql(literal_layout: bool) -> None:
-    db = _FakeOracleDb()
-    sql = """SELECT "Mixed Name", 'a;b' AS "Label"\r\nFROM "Rows"\nWHERE\t"X" = 1"""
-    raw = json.dumps({"explanation": "SELECT 9 FROM dual", "sql": sql})
-    if literal_layout:
-        raw = raw.replace(r"\r", "\r").replace(r"\n", "\n").replace(r"\t", "\t")
-        assert _extract_select_statement(raw) == ""
-    db.run_team_response = raw
-    result, _ = _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
-        team_name="NL2SQL_DEFAULT_TEAM",
-        tool_name="NL2SQL_DEFAULT_TOOL",
-        expected_profile="NL2SQL_DEFAULT_PROFILE",
-        question="合成の質問",
-    )
-    assert result == sql
-    assert db.run_team_calls == 1
-
-
-@pytest.mark.parametrize("operation", ["RUN_TEAM", "RUN_TOOL"])
-@pytest.mark.parametrize(
-    ("raw", "reason"),
-    [
-        ("  ", "応答が空"),
-        ('{"sql":"SELECT 1\nFROM dual"', "SQL を取り出せません"),
-        ('{"sql":"SELECT 1\x00 FROM dual"}', "SQL を取り出せません"),
-        ('{"sql":"SELECT 1\x0b FROM dual"}', "SQL を取り出せません"),
-        ('{"explanation":"SELECT 9 FROM dual"}', "SQL を取り出せません"),
-    ],
-)
-def test_generation_agent_reports_stage_without_response_text(
-    raw: str, reason: str, operation: str
-) -> None:
-    db = _FakeOracleDb()
-    db.run_team_response = raw
-    db.run_tool_response = raw
-    db.run_team_profile_loss = operation == "RUN_TOOL"
-    with pytest.raises(OracleAdapterError, match=f"{operation} の.*{reason}") as caught:
-        _FakeRuntimeOracleAdapter(db).run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            expected_profile="NL2SQL_DEFAULT_PROFILE",
-            question="合成の質問",
-        )
-    assert "SELECT" not in str(caught.value) and "合成の質問" not in str(caught.value)
-    assert db.run_team_calls == 1
-    assert sum("DBMS_CLOUD_AI_AGENT.RUN_TOOL(" in stmt.upper() for stmt in db.executed) == (
-        operation == "RUN_TOOL"
-    )
-
-
 @pytest.mark.usefixtures("trace_body_enabled")
 def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
     from pr_backend_core.observability.tracing import operation_trace
@@ -5387,23 +3541,12 @@ def test_select_ai_call_snapshot_records_database_boundary_only() -> None:
     adapter = _FakeRuntimeOracleAdapter(db)
     question = '複数行の合成資料。\n{"example":"SQL"}' * 280
     with operation_trace("synthetic", operation_id="a") as trace:
-        adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            expected_profile="NL2SQL_DEFAULT_PROFILE",
-            question=question,
-        )
-    request = next(params for params in db.executed_params if params and "user_prompt" in params)
-    prompt = str(request["user_prompt"])
-    assert prompt.splitlines()[-2:] == ["Action: NL2SQL_DEFAULT_TOOL", "Action Input: {}"]
-    assert "JSON" not in prompt
-    assert "```" not in prompt
-    assert question not in prompt
-    assert json.loads(str(request["params"]))["state_variables"] == {"nl2sql_question": question}
+        adapter.generate_select_ai_sql(profile_name="NL2SQL_DEFAULT_PROFILE", question=question)
+    [request] = [params for params in db.executed_params if params and "prompt" in params]
+    assert request["prompt"] == question
     span = next(s for s in trace.spans if s.operation_name == "oracle.select_ai")
     assert span.display and span.display.details and span.display.details.call
-    assert "合成資料" not in span.display.details.call.input.text
-    assert json.loads(span.display.details.call.input.text)["input_chars"] == len(question)
+    assert "NL2SQL_DEFAULT_PROFILE" in span.display.details.call.input.text
     assert span.display.details.call.output.status == "recorded"
     assert span.display.details.call.schema_.status == "not_recorded"
 

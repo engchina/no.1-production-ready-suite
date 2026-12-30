@@ -19,7 +19,7 @@ from pr_system_settings.enterprise_ai_errors import (
 )
 
 from .enterprise_ai_client import (
-    EnterpriseAiDirectError,
+    EnterpriseAiError,
     enterprise_ai_configuration_failure_message,
     find_enterprise_ai_error,
 )
@@ -29,7 +29,7 @@ _SUBJECT = "回答前の確認"
 # 決める）。ここでは何が起きたか（理由）だけを書く。
 
 
-def _find_direct_error(exc: BaseException | None) -> EnterpriseAiDirectError | None:
+def _find_enterprise_ai_error(exc: BaseException | None) -> EnterpriseAiError | None:
     """例外（原因の連鎖を含む）から Enterprise AI の失敗を探す（HTTP 以外の失敗も含む）。"""
 
     found = find_enterprise_ai_error(exc)
@@ -39,7 +39,7 @@ def _find_direct_error(exc: BaseException | None) -> EnterpriseAiDirectError | N
     current = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, EnterpriseAiDirectError):
+        if isinstance(current, EnterpriseAiError):
             return current
         current = current.__cause__ or current.__context__
     return None
@@ -56,7 +56,7 @@ def requirement_failure_message(
 ) -> tuple[str, dict[str, Any]]:
     """LLM の呼び出しの失敗の `(利用者向けの文, 詳細)`。"""
 
-    error = _find_direct_error(exc)
+    error = _find_enterprise_ai_error(exc)
     model = (error.model_id if error is not None else "") or model_id
     model_label = f"（{model}）" if model else ""
     # 「回答前の確認の LLM（xai.grok-4.3）の応答」「回答前の確認の LLM の応答」

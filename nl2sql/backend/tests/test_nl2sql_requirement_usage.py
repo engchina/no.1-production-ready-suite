@@ -6,7 +6,7 @@
 （#6030）。
 
 - 確認の LLM は決定論のスタブで、`gen_ai.chat` の span と合成の usage を出す。
-- ジョブは Enterprise AI Direct の実の client を httpx の mock で動かす（usage は合成）。
+- ジョブの中の LLM の呼び出しは、実の client を httpx の mock で動かす（usage は合成）。
 """
 
 from __future__ import annotations
@@ -49,7 +49,6 @@ from app.features.nl2sql.models import (
     JobCreateRequest,
     JobRequirementStep,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SqlRequirementSpec,
 )
@@ -90,7 +89,7 @@ def _clear_output() -> dict[str, Any]:
 def _run_job(
     monkeypatch: pytest.MonkeyPatch, request: JobCreateRequest, usage: dict[str, int]
 ) -> HistoryItem:
-    """Enterprise AI Direct の SQL 生成のジョブを 1 回実行し、実行履歴の行を返す。"""
+    """Enterprise AI を 1 回呼ぶ SQL 生成のジョブを 1 回実行し、実行履歴の行を返す。"""
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     pending = [httpx.Response(200, json={"output_text": _GENERATED, "usage": usage})]
 
@@ -98,7 +97,7 @@ def _run_job(
         return pending.pop(0)
 
     _mock_http(monkeypatch, handler)
-    client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
+    client = enterprise_ai_client.OciEnterpriseAiHttpClient(_direct_settings())
     service = _worker(_repository(), client)  # type: ignore[arg-type]
     created = service.start_job(request, actor_user_uuid="user-1", actor_is_system_admin=True)
     assert service.run_next_nl2sql_job(worker_id="requirement-usage", job_id=created.job_id)
@@ -116,7 +115,7 @@ def _spec(usage: RunModelUsage | None = None, *, session_id: str = "s") -> SqlRe
 
 
 def _job_with(spec: SqlRequirementSpec | None) -> JobCreateRequest:
-    """確認を反映した要件を、この test の Enterprise AI Direct のジョブに付ける。"""
+    """確認を反映した要件を、この test のジョブに付ける。"""
     return _job_request().model_copy(update={"sql_requirement": spec})
 
 
@@ -274,7 +273,7 @@ def test_mcp_requirement_in_job_counts_the_draft_call_in_the_job_usage(
         return pending.pop(0)
 
     _mock_http(monkeypatch, handler)
-    client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
+    client = enterprise_ai_client.OciEnterpriseAiHttpClient(_direct_settings())
     repository = _repository()
     repository.save_profile(
         Nl2SqlProfile(id="sales", name="合成の業務", allowed_tables=["APP.ORDERS"]),
@@ -377,7 +376,6 @@ def test_job_request_with_requirement_usage_round_trips_through_storage() -> Non
     usage = RunModelUsage(requests=1, input_tokens=3, output_tokens=1, total_tokens=4)
     request = JobCreateRequest(
         question="合成の質問",
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         profile_id=_PROFILE_ID,
         allowed_objects=AllowedObjects(),
         sql_requirement=_spec(usage),

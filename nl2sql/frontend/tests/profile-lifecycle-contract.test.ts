@@ -44,7 +44,6 @@ test("profile save queues Oracle sync without touching Ontology or detail refres
   assert.doesNotMatch(profilePage, /BUSINESS_SELECT_AI_DB_PROFILES_DETAIL_URL/u);
   assert.doesNotMatch(profilePage, /\/ontology-view/u);
   assert.doesNotMatch(profilePage, /\/select-ai-profile/u);
-  assert.doesNotMatch(profilePage, /select-ai-agent\/assets\/refresh/u);
 });
 
 test("profile Oracle sync exposes progress, failure recovery and retry", () => {
@@ -56,7 +55,6 @@ test("profile Oracle sync exposes progress, failure recovery and retry", () => {
   assert.match(profileSaveProgress, /testId: `profile-save-step-\$\{step\.id\}`/u);
   assert.match(profileSyncPresentation, /submission_failed/u);
   assert.match(profileSyncPresentation, /job\.oracle_result/u);
-  assert.match(profileSyncPresentation, /job\.agent_result/u);
   assert.match(profilePage, /\/oracle-sync-jobs\/\$\{oracleSyncJob\.job_id\}\/retry/u);
   assert.match(messages, /業務プロファイルは保存されましたが、Oracle 反映に失敗しました/u);
   assert.doesNotMatch(profilePage, /function OracleMutationResult/u);
@@ -142,7 +140,7 @@ test("Grounding graph remains the single user-facing ontology graph", () => {
 test("all profiles share the physical delete flow and retained-state confirmation", () => {
   assert.match(
     messages,
-    /そのすべてのオントロジー範囲設定、Oracle DBMS_CLOUD_AI Profile、Select AI Agent 関連アセットを完全に削除/u
+    /そのすべてのオントロジー範囲設定、Oracle DBMS_CLOUD_AI Profile を完全に削除/u
   );
   assert.match(messages, /監査履歴は削除されません/u);
   assert.doesNotMatch(profilePage, /profile\.id !== "default"/u);

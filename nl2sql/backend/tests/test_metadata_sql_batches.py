@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pr_system_settings.enterprise_ai_errors import EnterpriseAiIncomplete
 
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.metadata_sql_batches import (
     metadata_fallback_reason,
     metadata_sql_output_tokens,
@@ -16,7 +16,7 @@ def test_output_tokens_grow_with_columns() -> None:
 
 
 def test_fallback_reason_names_output_limit() -> None:
-    error = EnterpriseAiDirectError(
+    error = EnterpriseAiError(
         "未完了",
         code="incomplete",
         incomplete=EnterpriseAiIncomplete(status="incomplete", reason="max_output_tokens"),

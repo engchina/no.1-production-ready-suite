@@ -22,13 +22,15 @@ from pr_system_settings.auth.visibility import (
 
 from app.features.mcp import tools as mcp_tools
 from app.features.nl2sql import ontology_router
+from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.models import (
+    FeedbackRating,
+    HistoryItem,
     JobCreateData,
     JobCreateRequest,
     JobData,
     JobOrigin,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     Nl2SqlResult,
     ProfileRecommendationCandidate,
@@ -55,6 +57,7 @@ from app.features.nl2sql.ontology_router import (
     RequirementApplyRequest,
 )
 from app.features.nl2sql.service import JobCancelOutcome, Nl2SqlService, StoredJob
+from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
 from app.security.domain import UserRecord
 from app.security.passwords import hash_password
@@ -158,11 +161,9 @@ class _FakeNl2SqlService:
         input_checked: bool = False,
     ) -> JobCreateData:
         job_id = str(uuid.uuid4())
-        # 実装と同じく、生成の方式を省略したジョブは業務プロファイルの既定にする（#1524）。
         profile = next(
             item for item in self.profiles if item.id == (request.profile_id or "default")
         )
-        request = request.with_profile_default_engine(profile.default_engine)
         job = StoredJob(job_id=job_id, request=request, actor_user_uuid=actor_user_uuid)
         self.jobs[job_id] = job
         # worker と同じく、ジョブの中で SQL の生成前の確認を行う（#6030）。SQL を作るジョブだけを
@@ -258,7 +259,6 @@ class _FakeNl2SqlService:
 def _result(request: JobCreateRequest) -> Nl2SqlResult:
     return Nl2SqlResult(
         history_id="history-1",
-        engine=Nl2SqlEngine.SELECT_AI,
         original_question=request.question,
         rewritten_question=request.question,
         generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE",
@@ -893,7 +893,6 @@ def test_query_passes_row_limit_and_actor_and_returns_result(
         "is_safe": True,
         "safety_issues": ["行数を制限しました。"],
         "safety_check": "checked",
-        "generation_diagnostics": None,
         "column_metadata": [],
         "columns": ["EMPLOYEE_ID"],
         "rows": [{"EMPLOYEE_ID": 1}, {"EMPLOYEE_ID": 2}],
@@ -920,7 +919,6 @@ def test_query_passes_row_limit_and_actor_and_returns_result(
         "auto_selected_profile": None,
         # API キーではない呼び出し（local）には回答の注意書きを返さない（#2405）。
         "notice": None,
-        "model_notice": None,
     }
 
     _run(
@@ -938,25 +936,6 @@ def test_query_passes_row_limit_and_actor_and_returns_result(
         assert is_error is True
         assert content["error_code"] == "MCP_TOOL_ARGUMENTS_INVALID"
     assert len(fake_service.started) == 2
-
-
-def test_query_uses_profile_default_engine(users: _Users, fake_service: _FakeNl2SqlService) -> None:
-    """nl2sql_query は生成の方式を指定せず、業務プロファイルの既定の生成方式で作る（#1524）。"""
-
-    user = users.create("mcp.engine", permissions={"menu.query"}, allowed_profile_ids={"sales"})
-    token = _token(user.user_uuid)
-    for engine in Nl2SqlEngine:
-        fake_service.profiles[1] = fake_service.profiles[1].model_copy(
-            update={"default_engine": engine}
-        )
-        is_error, _content = _structured(
-            _run(
-                _call("nl2sql_query", {"question": "売上一覧", "profile_id": "sales"}), token=token
-            )
-        )
-        assert is_error is False
-        assert fake_service.started[-1][0].engine == engine
-    assert len(fake_service.started) == len(Nl2SqlEngine)
 
 
 @pytest.mark.parametrize(
@@ -1411,3 +1390,47 @@ def test_api_key_rejections(users: _Users, fake_service: _FakeNl2SqlService) -> 
         401,
         "SECURITY_API_KEY_NOT_ALLOWED",
     )
+
+
+def test_agent_feedback_is_saved_only_for_the_owner_and_the_screen_operation(
+    monkeypatch: pytest.MonkeyPatch,
+    users: _Users,
+) -> None:
+    owner = users.create("rater", permissions={"menu.query"}, allowed_profile_ids={"default"})
+    other = users.create("other", permissions={"menu.query"}, allowed_profile_ids={"default"})
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    service._history = [
+        HistoryItem(
+            id="history-1",
+            question="合成の質問",
+            generated_sql="SELECT 1 FROM DUAL",
+            created_at="2026-12-28T00:00:00+00:00",
+            profile_id="default",
+            actor_user_uuid=owner.user_uuid,
+        )
+    ]
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
+    monkeypatch.setattr(mcp_tools, "nl2sql_service", service)
+    claims = {"purpose": mcp_tools.ANSWER_FEEDBACK_PURPOSE}
+    # コメントの無い「違う」も受け取る（Agent のチャットの評価と同じ）。
+    arguments = {"history_id": "history-1", "rating": "bad", "agent_answer": "combined"}
+    call = _call("nl2sql_submit_answer_feedback", arguments)
+
+    # Run の中の呼び出し（purpose 無し）と、他人の履歴は保存しない。
+    for token, status in (
+        (_token(owner.user_uuid), 403),
+        (_token(other.user_uuid, claims=claims), 404),
+    ):
+        is_error, content = _structured(_run(call, token=token))
+        assert is_error is True
+        assert content["status"] == status
+    [row] = service._history
+    assert row.feedback_rating is None
+
+    is_error, content = _structured(_run(call, token=_token(owner.user_uuid, claims=claims)))
+    assert is_error is False, content
+    [row] = service._history
+    assert (row.feedback_rating, row.feedback_agent_answer) == (FeedbackRating.BAD, "combined")
+    # 画面で付け直した評価には、Agent の印を残さない。
+    service.save_feedback("history-1", FeedbackRating.GOOD, actor_user_uuid=owner.user_uuid)
+    assert service._history[0].feedback_agent_answer is None

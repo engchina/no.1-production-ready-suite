@@ -91,7 +91,10 @@ def test_job_executes_and_restores_across_workers(
     job = run(service, request())
 
     assert job.status == JobStatus.DONE
-    assert [step.status for step in job.steps] == [JobStepStatus.DONE] * 5
+    # Select AI の SQL は安全確認を省く（#1523）。
+    assert {step.stage: step.status for step in job.steps if step.status != JobStepStatus.DONE} == {
+        "safety_check": JobStepStatus.SKIPPED
+    }
     assert calls == ["SELECT ID FROM APP.ORDERS"]
     assert job.result is not None and job.result.results.total > 0
     history = repository.get_document("history", job.result.history_id)
@@ -102,15 +105,15 @@ def test_job_executes_and_restores_across_workers(
     assert restored is not None and restored.result == job.result
 
 
-def test_job_blocks_write_sql_without_executing(
+def test_job_blocks_a_condition_for_an_empty_filter_without_executing(
     jobs: JobFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service, _, client = jobs
-    client.text = '{"sql":"DELETE FROM APP.ORDERS","explanation":"削除"}'
+    client.text = '{"sql":"SELECT ID FROM APP.ORDERS WHERE ID = 1","explanation":"一覧"}'
     monkeypatch.setattr(
-        service, "execute_sql", lambda *args, **kwargs: pytest.fail("危険 SQL を実行")
+        service, "execute_sql", lambda *args, **kwargs: pytest.fail("止めた SQL を実行")
     )
-    job = run(service, request())
+    job = run(service, request("注文一覧\n抽出条件："))
     assert (job.status, job.error_code) == (JobStatus.ERROR, "SQL_BLOCKED")
     assert job.result is not None and not job.result.safety.is_safe
     assert _step(job, "safety_check") == JobStepStatus.ERROR
@@ -189,9 +192,6 @@ def test_client_job_id_never_overwrites_another_job(jobs: JobFixture) -> None:
         service.start_job(
             owned.model_copy(update={"question": "別の質問"}), actor_user_uuid="user-1"
         )
-    # モデルを選び直した再送信に、前のモデルのジョブを返さない（#7234）。
-    with pytest.raises(JobIdConflictError):
-        service.start_job(owned.model_copy(update={"model_id": "other"}), actor_user_uuid="user-1")
     job = service.get_job(str(client_job_id), actor_user_uuid="user-1")
     assert job is not None and job.question == "注文一覧"
 

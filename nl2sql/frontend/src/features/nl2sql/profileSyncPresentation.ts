@@ -3,7 +3,6 @@ import type { ProfileSyncJobData, ProfileSyncJobStatus } from "./types";
 export const PROFILE_SAVE_PROGRESS_STEP_IDS = [
   "save_profile",
   "sync_oracle_profile",
-  "rebuild_agent_assets",
   "verify",
 ] as const;
 
@@ -27,14 +26,10 @@ export interface ProfileSaveProgressPresentation {
   steps: ProfileSaveProgressStep[];
 }
 
-function initialSteps(rebuildAgentAssets: boolean): ProfileSaveProgressStep[] {
+function initialSteps(): ProfileSaveProgressStep[] {
   return [
     { id: "save_profile", status: "done" },
     { id: "sync_oracle_profile", status: "pending" },
-    {
-      id: "rebuild_agent_assets",
-      status: rebuildAgentAssets ? "pending" : "skipped",
-    },
     { id: "verify", status: "pending" },
   ];
 }
@@ -57,28 +52,21 @@ function cancelledSteps(
     "sync_oracle_profile",
     job.oracle_result ? "done" : "skipped",
   );
-  if (job.rebuild_agent_assets) {
-    next = updateStep(next, "rebuild_agent_assets", job.agent_result ? "done" : "skipped");
-  }
   return updateStep(next, "verify", "skipped");
 }
 
 /**
- * 保存APIと永続Oracle同期jobを、SQL生成と同じ4段階の表示モデルへ正規化する。
+ * 保存APIと永続Oracle同期jobを、SQL生成と同じ形の表示モデルへ正規化する。
  * failed phase はterminal保存時に失われるため、永続化済みresultから失敗工程を復元する。
  */
 export function profileSaveProgressPresentation(
   job: ProfileSyncJobData | null,
-  options: {
-    rebuildAgentAssets: boolean;
-    submissionError?: string;
-  },
+  submissionError?: string,
 ): ProfileSaveProgressPresentation | null {
-  const rebuildAgentAssets = job?.rebuild_agent_assets ?? options.rebuildAgentAssets;
-  let steps = initialSteps(rebuildAgentAssets);
+  let steps = initialSteps();
 
   if (!job) {
-    if (!options.submissionError) return null;
+    if (!submissionError) return null;
     steps = updateStep(steps, "sync_oracle_profile", "error");
     return { active: false, status: "submission_failed", steps };
   }
@@ -89,21 +77,14 @@ export function profileSaveProgressPresentation(
 
   if (job.status === "succeeded") {
     steps = updateStep(steps, "sync_oracle_profile", "done");
-    if (rebuildAgentAssets) steps = updateStep(steps, "rebuild_agent_assets", "done");
     steps = updateStep(steps, "verify", "done");
     return { active: false, status: job.status, steps };
   }
 
   if (job.status === "failed") {
     // backend が失敗した工程を残していれば、それを正とする（結果の有無からの推定より確か）。
-    if (job.failed_phase === "rebuilding_agent_assets" && rebuildAgentAssets) {
-      steps = updateStep(steps, "sync_oracle_profile", "done");
-      steps = updateStep(steps, "rebuild_agent_assets", "error");
-      return { active: false, status: job.status, steps };
-    }
     if (job.failed_phase === "verifying") {
       steps = updateStep(steps, "sync_oracle_profile", "done");
-      if (rebuildAgentAssets) steps = updateStep(steps, "rebuild_agent_assets", "done");
       steps = updateStep(steps, "verify", "error");
       return { active: false, status: job.status, steps };
     }
@@ -113,12 +94,8 @@ export function profileSaveProgressPresentation(
     }
     if (!job.oracle_result) {
       steps = updateStep(steps, "sync_oracle_profile", "error");
-    } else if (rebuildAgentAssets && !job.agent_result) {
-      steps = updateStep(steps, "sync_oracle_profile", "done");
-      steps = updateStep(steps, "rebuild_agent_assets", "error");
     } else {
       steps = updateStep(steps, "sync_oracle_profile", "done");
-      if (rebuildAgentAssets) steps = updateStep(steps, "rebuild_agent_assets", "done");
       steps = updateStep(steps, "verify", "error");
     }
     return { active: false, status: job.status, steps };
@@ -132,12 +109,8 @@ export function profileSaveProgressPresentation(
     };
   }
 
-  if (job.phase === "rebuilding_agent_assets") {
+  if (job.phase === "verifying") {
     steps = updateStep(steps, "sync_oracle_profile", "done");
-    steps = updateStep(steps, "rebuild_agent_assets", "running");
-  } else if (job.phase === "verifying") {
-    steps = updateStep(steps, "sync_oracle_profile", "done");
-    if (rebuildAgentAssets) steps = updateStep(steps, "rebuild_agent_assets", "done");
     steps = updateStep(steps, "verify", "running");
   } else {
     steps = updateStep(steps, "sync_oracle_profile", "running");

@@ -108,7 +108,7 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.reasoningEffort": "推論の量",
   "settings.model.enterprise.reasoningEffortOfModel": "モデル {number} の推論の量",
   "settings.model.enterprise.reasoningEffortHelp":
-    "推論に対応するモデルへ、回答の生成に使う推論の程度を指定します。none は指定を送らず、モデルの既定を使います。NL2SQL の Select AI・Select AI Agent には送りません。",
+    "推論に対応するモデルへ、回答の生成に使う推論の程度を指定します。none は指定を送らず、モデルの既定を使います。NL2SQL の Select AI には送りません。",
   "settings.model.enterprise.reasoningEffort.none": "none（送らない）",
   "settings.model.enterprise.maxInputTokens": "入力の上限（tokens）",
   "settings.model.enterprise.maxInputTokensOfModel": "モデル {number} の入力の上限（tokens）",

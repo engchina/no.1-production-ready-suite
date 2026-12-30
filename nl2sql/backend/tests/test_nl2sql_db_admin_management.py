@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from pr_system_settings.audit_log.records import AuditLogEntry
 from pydantic import ValidationError
 
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import (
     AllowedObjects,
     AnnotationApplyRequest,
@@ -39,7 +39,6 @@ from app.features.nl2sql.models import (
     DomainInventoryRequest,
     MetadataInputsRequest,
     MetadataSqlGenerateRequest,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     ProfileSelectAiProfileRequest,
     QueryResults,
@@ -682,20 +681,11 @@ def test_select_ai_db_profiles_filter_also_applies_to_asset_metadata_fallback() 
             select_ai_config={"profile_name": "FINANCE_SELECT_AI"},
         )
     )
-    cast(Any, service)._asset_meta = {
-        Nl2SqlEngine.SELECT_AI: AssetRefreshData(
-            engine=Nl2SqlEngine.SELECT_AI,
-            refreshed=True,
-            status="ready",
-            profile_name="FINANCE_SELECT_AI",
-        ),
-        Nl2SqlEngine.SELECT_AI_AGENT: AssetRefreshData(
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
-            refreshed=True,
-            status="ready",
-            profile_name="MANUAL_SELECT_AI",
-        ),
-    }
+    cast(Any, service)._select_ai_asset_meta = AssetRefreshData(
+        refreshed=True,
+        status="ready",
+        profile_name="FINANCE_SELECT_AI",
+    )
 
     data = service.list_select_ai_db_profiles(business_profiles_only=True)
 
@@ -3266,166 +3256,6 @@ def test_oracle_adapter_system_admin_select_ai_generation_uses_normal_connection
     assert any("DBMS_CLOUD_AI.GENERATE" in call for call in calls)
 
 
-def test_oracle_adapter_non_admin_select_ai_agent_team_uses_normal_connection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-
-    @contextmanager
-    def normal_connection() -> Iterator[_SelectAiConnection]:
-        yield _SelectAiConnection(calls)
-
-    class _PoolManager:
-        def data_connection(self, _actor_user_uuid: str) -> Iterator[_SelectAiConnection]:
-            raise AssertionError("Select AI Agent generation must use normal Oracle connection")
-
-    settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
-    adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
-    monkeypatch.setattr(
-        "app.clients.oracle_runtime.get_oracle_pool_manager",
-        lambda: _PoolManager(),
-    )
-
-    with actor_scope("business-user", is_system_admin=False):
-        sql, conversation_id = adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_TEAM",
-            question="一覧",
-            tool_name="NL2SQL_TOOL",
-        )
-
-    assert sql == "SELECT ID FROM T1"
-    assert conversation_id == "conversation-1"
-    assert any("CREATE_CONVERSATION" in call for call in calls)
-    assert any("RUN_TEAM" in call for call in calls)
-
-
-def test_oracle_adapter_non_admin_select_ai_agent_tool_uses_normal_connection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-
-    @contextmanager
-    def normal_connection() -> Iterator[_SelectAiConnection]:
-        yield _SelectAiConnection(calls)
-
-    class _PoolManager:
-        def data_connection(self, _actor_user_uuid: str) -> Iterator[_SelectAiConnection]:
-            raise AssertionError("Select AI Agent tool must use normal Oracle connection")
-
-    settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
-    adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
-    monkeypatch.setattr(
-        "app.clients.oracle_runtime.get_oracle_pool_manager",
-        lambda: _PoolManager(),
-    )
-
-    with actor_scope("business-user", is_system_admin=False):
-        sql, conversation_id = adapter.run_select_ai_agent_tool(
-            tool_name="NL2SQL_TOOL",
-            question="一覧",
-        )
-
-    assert sql == "SELECT ID FROM T1"
-    assert conversation_id == "run_tool:NL2SQL_TOOL"
-    assert any("RUN_TOOL" in call for call in calls)
-
-
-def test_oracle_adapter_non_admin_select_ai_agent_conversation_uses_normal_connection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-
-    @contextmanager
-    def normal_connection() -> Iterator[_SelectAiConnection]:
-        yield _SelectAiConnection(calls)
-
-    class _PoolManager:
-        def data_connection(self, _actor_user_uuid: str) -> Iterator[_SelectAiConnection]:
-            raise AssertionError("Select AI Agent conversation must use normal Oracle connection")
-
-    settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
-    adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
-    monkeypatch.setattr(
-        "app.clients.oracle_runtime.get_oracle_pool_manager",
-        lambda: _PoolManager(),
-    )
-
-    with actor_scope("business-user", is_system_admin=False):
-        conversation_id = adapter.create_agent_conversation()
-
-    assert conversation_id == "conversation-1"
-    assert any("CREATE_CONVERSATION" in call for call in calls)
-
-
-def test_select_ai_agent_generation_then_select_execution_keeps_deepsec_data_plane(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    generation_calls: list[str] = []
-    data_calls: list[str] = []
-
-    @contextmanager
-    def normal_connection() -> Iterator[_SelectAiConnection]:
-        yield _SelectAiConnection(generation_calls)
-
-    class _DataCursor:
-        description = [("ID",)]
-
-        def __enter__(self) -> _DataCursor:
-            return self
-
-        def __exit__(self, *_exc: object) -> None:
-            return None
-
-        def execute(self, sql: str) -> None:
-            data_calls.append(sql)
-
-        def fetchmany(self, _max_rows: int) -> list[tuple[int]]:
-            return [(1,)]
-
-    class _DataConnection:
-        def cursor(self) -> _DataCursor:
-            return _DataCursor()
-
-    class _PoolManager:
-        def __init__(self) -> None:
-            self.actor_ids: list[str] = []
-
-        @contextmanager
-        def data_connection(self, actor_user_uuid: str) -> Iterator[_DataConnection]:
-            self.actor_ids.append(actor_user_uuid)
-            yield _DataConnection()
-
-    manager = _PoolManager()
-    settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
-    adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "connection", normal_connection)
-    monkeypatch.setattr("app.clients.oracle_runtime.get_oracle_pool_manager", lambda: manager)
-
-    with actor_scope("business-user", is_system_admin=False):
-        sql, conversation_id = adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_TEAM",
-            question="一覧",
-            tool_name="NL2SQL_TOOL",
-        )
-        result = adapter.execute_select(sql, 100)
-
-    assert conversation_id == "conversation-1"
-    assert sql == "SELECT ID FROM T1"
-    assert any("CREATE_CONVERSATION" in call for call in generation_calls)
-    assert any("RUN_TEAM" in call for call in generation_calls)
-    assert data_calls == [
-        "ALTER SESSION SET TIME_ZONE = '+09:00'",
-        "SELECT ID FROM T1",
-        "ALTER SESSION SET TIME_ZONE = '+00:00'",
-    ]
-    assert manager.actor_ids == ["business-user"]
-    assert result.execution_context == "deepsec_data_plane"
-    assert result.vpd_context_enforced is True
-
-
 def test_oracle_adapter_explain_uses_normal_connection_when_deepsec_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5080,9 +4910,7 @@ def test_analyze_error_uses_enterprise_ai_and_falls_back() -> None:
     assert analyzed.source == "oci_enterprise_ai"
     assert "エラー原因" in analyzed.analysis
 
-    cast(Any, service)._enterprise_ai_client = FakeEnterpriseAiClient(
-        EnterpriseAiDirectError("boom")
-    )
+    cast(Any, service)._enterprise_ai_client = FakeEnterpriseAiClient(EnterpriseAiError("boom"))
     fallback = service.analyze_db_admin_failure(
         DbAdminAiAnalysisRequest(
             sql="CREATE TABLE T1 (ID NUMBER)",

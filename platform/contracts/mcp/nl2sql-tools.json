@@ -46,7 +46,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -111,7 +111,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -207,313 +207,6 @@
               "method"
             ],
             "title": "AutoSelectedProfile",
-            "type": "object"
-          },
-          "BindingDiagnostic": {
-            "properties": {
-              "source": {
-                "const": "schema_catalog",
-                "title": "Source",
-                "type": "string"
-              },
-              "reference": {
-                "$ref": "#/$defs/MissingPhysicalColumn"
-              },
-              "exact_candidates": {
-                "items": {
-                  "$ref": "#/$defs/ExactColumnCandidate"
-                },
-                "maxItems": 16,
-                "title": "Exact Candidates",
-                "type": "array"
-              },
-              "truncated": {
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "source",
-              "reference",
-              "exact_candidates",
-              "truncated"
-            ],
-            "title": "BindingDiagnostic",
-            "type": "object"
-          },
-          "ExactColumnCandidate": {
-            "properties": {
-              "owner": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Owner",
-                "type": "string"
-              },
-              "table": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Table",
-                "type": "string"
-              },
-              "column": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Column",
-                "type": "string"
-              },
-              "sql_identifier": {
-                "maxLength": 512,
-                "minLength": 1,
-                "title": "Sql Identifier",
-                "type": "string"
-              }
-            },
-            "required": [
-              "owner",
-              "table",
-              "column",
-              "sql_identifier"
-            ],
-            "title": "ExactColumnCandidate",
-            "type": "object"
-          },
-          "GenerationDiagnostics": {
-            "properties": {
-              "schema_version": {
-                "const": 1,
-                "default": 1,
-                "title": "Schema Version",
-                "type": "integer"
-              },
-              "status": {
-                "default": "recorded",
-                "enum": [
-                  "recorded",
-                  "unavailable"
-                ],
-                "title": "Status",
-                "type": "string"
-              },
-              "unavailable_reason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "invalid_saved_diagnostics",
-                      "diagnostic_build_failed",
-                      "diagnostic_size_exceeded"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Unavailable Reason"
-              },
-              "repairs": {
-                "items": {
-                  "$ref": "#/$defs/GenerationRepair"
-                },
-                "maxItems": 1,
-                "title": "Repairs",
-                "type": "array"
-              },
-              "truncated": {
-                "default": false,
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "title": "GenerationDiagnostics",
-            "type": "object"
-          },
-          "GenerationRepair": {
-            "properties": {
-              "rejected_attempt": {
-                "const": 1,
-                "default": 1,
-                "title": "Rejected Attempt",
-                "type": "integer"
-              },
-              "accepted_attempt": {
-                "const": 2,
-                "default": 2,
-                "title": "Accepted Attempt",
-                "type": "integer"
-              },
-              "reason_codes": {
-                "default": [
-                  "SQL_COLUMN_BINDING_INVALID"
-                ],
-                "items": {
-                  "const": "SQL_COLUMN_BINDING_INVALID",
-                  "type": "string"
-                },
-                "maxItems": 1,
-                "title": "Reason Codes",
-                "type": "array"
-              },
-              "binding_diagnostics": {
-                "items": {
-                  "$ref": "#/$defs/BindingDiagnostic"
-                },
-                "maxItems": 16,
-                "title": "Binding Diagnostics",
-                "type": "array"
-              },
-              "projection_changes": {
-                "$ref": "#/$defs/ProjectionChanges"
-              }
-            },
-            "required": [
-              "projection_changes"
-            ],
-            "title": "GenerationRepair",
-            "type": "object"
-          },
-          "MissingPhysicalColumn": {
-            "properties": {
-              "qualifier": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Qualifier",
-                "type": "string"
-              },
-              "column": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Column",
-                "type": "string"
-              },
-              "quoted": {
-                "title": "Quoted",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "qualifier",
-              "column",
-              "quoted"
-            ],
-            "title": "MissingPhysicalColumn",
-            "type": "object"
-          },
-          "ProjectionChange": {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "expression_changed",
-                  "position_changed",
-                  "output_name_changed"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "before": {
-                "$ref": "#/$defs/ProjectionReference"
-              },
-              "after": {
-                "$ref": "#/$defs/ProjectionReference"
-              }
-            },
-            "required": [
-              "kind",
-              "before",
-              "after"
-            ],
-            "title": "ProjectionChange",
-            "type": "object"
-          },
-          "ProjectionChanges": {
-            "properties": {
-              "status": {
-                "enum": [
-                  "compared",
-                  "unavailable"
-                ],
-                "title": "Status",
-                "type": "string"
-              },
-              "unavailable_reason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "unsupported_projection_scope",
-                      "projection_comparison_failed"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Unavailable Reason"
-              },
-              "removed": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionReference"
-                },
-                "maxItems": 16,
-                "title": "Removed",
-                "type": "array"
-              },
-              "added": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionReference"
-                },
-                "maxItems": 16,
-                "title": "Added",
-                "type": "array"
-              },
-              "changed": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionChange"
-                },
-                "maxItems": 16,
-                "title": "Changed",
-                "type": "array"
-              },
-              "truncated": {
-                "default": false,
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "status"
-            ],
-            "title": "ProjectionChanges",
-            "type": "object"
-          },
-          "ProjectionReference": {
-            "properties": {
-              "ordinal": {
-                "maximum": 4096,
-                "minimum": 1,
-                "title": "Ordinal",
-                "type": "integer"
-              },
-              "output_name": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Output Name",
-                "type": "string"
-              },
-              "expression_kind": {
-                "maxLength": 64,
-                "minLength": 1,
-                "title": "Expression Kind",
-                "type": "string"
-              }
-            },
-            "required": [
-              "ordinal",
-              "output_name",
-              "expression_kind"
-            ],
-            "title": "ProjectionReference",
             "type": "object"
           },
           "QueryStatus": {
@@ -741,7 +434,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -834,19 +527,8 @@
               }
             ],
             "default": null,
-            "description": "SQL の安全確認。checked（確かめた）/ skipped（Select AI・Select AI Agent が生成した SELECT 文のため省略。業務プロファイルの表・列の範囲の照合も行わない）",
+            "description": "SQL の安全確認。checked（確かめた）/ skipped（Select AI が生成した SELECT 文のため省略。業務プロファイルの表・列の範囲の照合も行わない）",
             "title": "Safety Check"
-          },
-          "generation_diagnostics": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/GenerationDiagnostics"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "column_metadata": {
             "items": {
@@ -919,7 +601,7 @@
               }
             ],
             "default": null,
-            "description": "失敗の分類。status が error のときは必ず入る。Oracle のエラーなら ORA-xxxxx / DPY-xxxx、それ以外は SQL_BLOCKED（安全性の判定で止めた）・SQL_GENERATION_VALIDATION_FAILED（生成 SQL の列・構文を解決できない）・SQL_EXECUTION_FAILED・SCHEMA_CATALOG_EMPTY・JOB_CANCELLED・JOB_INTERRUPTED・NL2SQL_JOB_FAILED・NL2SQL_PROFILE_REVALIDATION_REQUIRED（公開の後に業務プロファイルか Schema が変わり、管理者が業務定義を再検証して公開するまで再試行しても直らない）、OCI Enterprise AI の HTTP の失敗なら ENTERPRISE_AI_AUTHORIZATION_FAILED・ENTERPRISE_AI_AUTHENTICATION_FAILED・ENTERPRISE_AI_MODEL_NOT_FOUND（設定の誤りで、再試行しても直らない）・ENTERPRISE_AI_RATE_LIMITED・ENTERPRISE_AI_UNAVAILABLE・ENTERPRISE_AI_REQUEST_REJECTED など",
+            "description": "失敗の分類。status が error のときは必ず入る。Oracle のエラーなら ORA-xxxxx / DPY-xxxx、それ以外は SQL_BLOCKED（安全性の判定で止めた）・SQL_EXECUTION_FAILED・SCHEMA_CATALOG_EMPTY・JOB_CANCELLED・JOB_INTERRUPTED・NL2SQL_JOB_FAILED・NL2SQL_PROFILE_REVALIDATION_REQUIRED（公開の後に業務プロファイルか Schema が変わり、管理者が業務定義を再検証して公開するまで再試行しても直らない）、OCI Enterprise AI の HTTP の失敗なら ENTERPRISE_AI_AUTHORIZATION_FAILED・ENTERPRISE_AI_AUTHENTICATION_FAILED・ENTERPRISE_AI_MODEL_NOT_FOUND（設定の誤りで、再試行しても直らない）・ENTERPRISE_AI_RATE_LIMITED・ENTERPRISE_AI_UNAVAILABLE・ENTERPRISE_AI_REQUEST_REJECTED など",
             "title": "Error Code"
           },
           "error_message": {
@@ -969,19 +651,6 @@
             "default": null,
             "description": "利用者に回答を示すときは、末尾にこの文をそのまま添える。",
             "title": "Notice"
-          },
-          "model_notice": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
-            "title": "Model Notice"
           }
         },
         "required": [
@@ -1259,7 +928,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -1340,7 +1009,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1478,20 +1147,6 @@
             "description": "利用者が確認せずに SQL を生成するよう選んだとき true。新しい質問は原質問と業務プロファイルから生成し、確認の続きでは反映できる要件を使います。利用者が選んでいないのに true にしない。answer と一緒には指定しない",
             "title": "Skip Clarification",
             "type": "boolean"
-          },
-          "model_id": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "利用者が選んだ生成のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。省略すると既定のモデルを使う。Select AI で生成する業務プロファイルでは使わず、結果の model_notice で知らせる",
-            "title": "Model Id"
           }
         },
         "required": [
@@ -1545,313 +1200,6 @@
               "method"
             ],
             "title": "AutoSelectedProfile",
-            "type": "object"
-          },
-          "BindingDiagnostic": {
-            "properties": {
-              "source": {
-                "const": "schema_catalog",
-                "title": "Source",
-                "type": "string"
-              },
-              "reference": {
-                "$ref": "#/$defs/MissingPhysicalColumn"
-              },
-              "exact_candidates": {
-                "items": {
-                  "$ref": "#/$defs/ExactColumnCandidate"
-                },
-                "maxItems": 16,
-                "title": "Exact Candidates",
-                "type": "array"
-              },
-              "truncated": {
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "source",
-              "reference",
-              "exact_candidates",
-              "truncated"
-            ],
-            "title": "BindingDiagnostic",
-            "type": "object"
-          },
-          "ExactColumnCandidate": {
-            "properties": {
-              "owner": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Owner",
-                "type": "string"
-              },
-              "table": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Table",
-                "type": "string"
-              },
-              "column": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Column",
-                "type": "string"
-              },
-              "sql_identifier": {
-                "maxLength": 512,
-                "minLength": 1,
-                "title": "Sql Identifier",
-                "type": "string"
-              }
-            },
-            "required": [
-              "owner",
-              "table",
-              "column",
-              "sql_identifier"
-            ],
-            "title": "ExactColumnCandidate",
-            "type": "object"
-          },
-          "GenerationDiagnostics": {
-            "properties": {
-              "schema_version": {
-                "const": 1,
-                "default": 1,
-                "title": "Schema Version",
-                "type": "integer"
-              },
-              "status": {
-                "default": "recorded",
-                "enum": [
-                  "recorded",
-                  "unavailable"
-                ],
-                "title": "Status",
-                "type": "string"
-              },
-              "unavailable_reason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "invalid_saved_diagnostics",
-                      "diagnostic_build_failed",
-                      "diagnostic_size_exceeded"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Unavailable Reason"
-              },
-              "repairs": {
-                "items": {
-                  "$ref": "#/$defs/GenerationRepair"
-                },
-                "maxItems": 1,
-                "title": "Repairs",
-                "type": "array"
-              },
-              "truncated": {
-                "default": false,
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "title": "GenerationDiagnostics",
-            "type": "object"
-          },
-          "GenerationRepair": {
-            "properties": {
-              "rejected_attempt": {
-                "const": 1,
-                "default": 1,
-                "title": "Rejected Attempt",
-                "type": "integer"
-              },
-              "accepted_attempt": {
-                "const": 2,
-                "default": 2,
-                "title": "Accepted Attempt",
-                "type": "integer"
-              },
-              "reason_codes": {
-                "default": [
-                  "SQL_COLUMN_BINDING_INVALID"
-                ],
-                "items": {
-                  "const": "SQL_COLUMN_BINDING_INVALID",
-                  "type": "string"
-                },
-                "maxItems": 1,
-                "title": "Reason Codes",
-                "type": "array"
-              },
-              "binding_diagnostics": {
-                "items": {
-                  "$ref": "#/$defs/BindingDiagnostic"
-                },
-                "maxItems": 16,
-                "title": "Binding Diagnostics",
-                "type": "array"
-              },
-              "projection_changes": {
-                "$ref": "#/$defs/ProjectionChanges"
-              }
-            },
-            "required": [
-              "projection_changes"
-            ],
-            "title": "GenerationRepair",
-            "type": "object"
-          },
-          "MissingPhysicalColumn": {
-            "properties": {
-              "qualifier": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Qualifier",
-                "type": "string"
-              },
-              "column": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Column",
-                "type": "string"
-              },
-              "quoted": {
-                "title": "Quoted",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "qualifier",
-              "column",
-              "quoted"
-            ],
-            "title": "MissingPhysicalColumn",
-            "type": "object"
-          },
-          "ProjectionChange": {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "expression_changed",
-                  "position_changed",
-                  "output_name_changed"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "before": {
-                "$ref": "#/$defs/ProjectionReference"
-              },
-              "after": {
-                "$ref": "#/$defs/ProjectionReference"
-              }
-            },
-            "required": [
-              "kind",
-              "before",
-              "after"
-            ],
-            "title": "ProjectionChange",
-            "type": "object"
-          },
-          "ProjectionChanges": {
-            "properties": {
-              "status": {
-                "enum": [
-                  "compared",
-                  "unavailable"
-                ],
-                "title": "Status",
-                "type": "string"
-              },
-              "unavailable_reason": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "unsupported_projection_scope",
-                      "projection_comparison_failed"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Unavailable Reason"
-              },
-              "removed": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionReference"
-                },
-                "maxItems": 16,
-                "title": "Removed",
-                "type": "array"
-              },
-              "added": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionReference"
-                },
-                "maxItems": 16,
-                "title": "Added",
-                "type": "array"
-              },
-              "changed": {
-                "items": {
-                  "$ref": "#/$defs/ProjectionChange"
-                },
-                "maxItems": 16,
-                "title": "Changed",
-                "type": "array"
-              },
-              "truncated": {
-                "default": false,
-                "title": "Truncated",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "status"
-            ],
-            "title": "ProjectionChanges",
-            "type": "object"
-          },
-          "ProjectionReference": {
-            "properties": {
-              "ordinal": {
-                "maximum": 4096,
-                "minimum": 1,
-                "title": "Ordinal",
-                "type": "integer"
-              },
-              "output_name": {
-                "maxLength": 128,
-                "minLength": 1,
-                "title": "Output Name",
-                "type": "string"
-              },
-              "expression_kind": {
-                "maxLength": 64,
-                "minLength": 1,
-                "title": "Expression Kind",
-                "type": "string"
-              }
-            },
-            "required": [
-              "ordinal",
-              "output_name",
-              "expression_kind"
-            ],
-            "title": "ProjectionReference",
             "type": "object"
           },
           "QueryStatus": {
@@ -2079,7 +1427,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -2172,19 +1520,8 @@
               }
             ],
             "default": null,
-            "description": "SQL の安全確認。checked（確かめた）/ skipped（Select AI・Select AI Agent が生成した SELECT 文のため省略。業務プロファイルの表・列の範囲の照合も行わない）",
+            "description": "SQL の安全確認。checked（確かめた）/ skipped（Select AI が生成した SELECT 文のため省略。業務プロファイルの表・列の範囲の照合も行わない）",
             "title": "Safety Check"
-          },
-          "generation_diagnostics": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/GenerationDiagnostics"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "column_metadata": {
             "items": {
@@ -2257,7 +1594,7 @@
               }
             ],
             "default": null,
-            "description": "失敗の分類。status が error のときは必ず入る。Oracle のエラーなら ORA-xxxxx / DPY-xxxx、それ以外は SQL_BLOCKED（安全性の判定で止めた）・SQL_GENERATION_VALIDATION_FAILED（生成 SQL の列・構文を解決できない）・SQL_EXECUTION_FAILED・SCHEMA_CATALOG_EMPTY・JOB_CANCELLED・JOB_INTERRUPTED・NL2SQL_JOB_FAILED・NL2SQL_PROFILE_REVALIDATION_REQUIRED（公開の後に業務プロファイルか Schema が変わり、管理者が業務定義を再検証して公開するまで再試行しても直らない）、OCI Enterprise AI の HTTP の失敗なら ENTERPRISE_AI_AUTHORIZATION_FAILED・ENTERPRISE_AI_AUTHENTICATION_FAILED・ENTERPRISE_AI_MODEL_NOT_FOUND（設定の誤りで、再試行しても直らない）・ENTERPRISE_AI_RATE_LIMITED・ENTERPRISE_AI_UNAVAILABLE・ENTERPRISE_AI_REQUEST_REJECTED など",
+            "description": "失敗の分類。status が error のときは必ず入る。Oracle のエラーなら ORA-xxxxx / DPY-xxxx、それ以外は SQL_BLOCKED（安全性の判定で止めた）・SQL_EXECUTION_FAILED・SCHEMA_CATALOG_EMPTY・JOB_CANCELLED・JOB_INTERRUPTED・NL2SQL_JOB_FAILED・NL2SQL_PROFILE_REVALIDATION_REQUIRED（公開の後に業務プロファイルか Schema が変わり、管理者が業務定義を再検証して公開するまで再試行しても直らない）、OCI Enterprise AI の HTTP の失敗なら ENTERPRISE_AI_AUTHORIZATION_FAILED・ENTERPRISE_AI_AUTHENTICATION_FAILED・ENTERPRISE_AI_MODEL_NOT_FOUND（設定の誤りで、再試行しても直らない）・ENTERPRISE_AI_RATE_LIMITED・ENTERPRISE_AI_UNAVAILABLE・ENTERPRISE_AI_REQUEST_REJECTED など",
             "title": "Error Code"
           },
           "error_message": {
@@ -2307,19 +1644,6 @@
             "default": null,
             "description": "利用者に回答を示すときは、末尾にこの文をそのまま添える。",
             "title": "Notice"
-          },
-          "model_notice": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
-            "title": "Model Notice"
           }
         },
         "required": [
@@ -2419,7 +1743,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -2526,7 +1850,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 6,
+            "default": 7,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"

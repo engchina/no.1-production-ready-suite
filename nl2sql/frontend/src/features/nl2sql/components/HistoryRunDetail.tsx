@@ -47,7 +47,6 @@ import {
   historyUsageView,
   isUnexecutedHistory,
 } from "../historyManagementState";
-import { engineLabel } from "../labels";
 import { profileRecordDisplayLabel } from "../profileDisplay";
 import type { HistoryItem } from "../types";
 import { useNl2SqlTraceProgress } from "../useTraceProgress";
@@ -100,7 +99,6 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
     ...(usageView.unmeasuredCalls
       ? [{ id: "unmeasuredCalls", label: t("history.detail.unmeasuredCalls"), value: usageView.unmeasuredCalls }]
       : []),
-    { id: "engine", label: t("history.detail.engine"), value: engineLabel(item.engine) },
     {
       id: "rows",
       label: t("history.detail.rows"),

@@ -88,12 +88,12 @@ def test_unmeasured_calls_with_llm_calls_are_partial() -> None:
     collector = ModelUsageCollector()
     with operation_trace("run", operation_id="usage-mixed", listener=collector.observe):
         _llm_call("model-a", {"input_tokens": 10, "output_tokens": 2})
-        _unmeasured_call("select_ai_agent")
+        _unmeasured_call("select_ai")
 
     usage = collector.summary()
     assert usage is not None
     assert usage.measurement == "partial"
-    assert usage.unmeasured_sources == ["select_ai_agent"]
+    assert usage.unmeasured_sources == ["select_ai"]
     assert (usage.requests, usage.measured_requests, usage.total_tokens) == (1, 1, 12)
     assert run_usage_summary_fields(usage) == (12, "partial")
 

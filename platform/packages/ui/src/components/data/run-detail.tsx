@@ -284,7 +284,7 @@ export interface RunSummaryProps {
   /** costは記録した金額の書式化済み表示。欠測は代替文でなくnull/未指定にする。 */
   usage?: { tokens?: number | null; note?: string | null; cost?: string | null } | null;
   runId: string;
-  /** 製品に固有の事実（NL2SQL の実行エンジン・行数など）。共通の事実の後、実行 ID の前に並べる。 */
+  /** 製品に固有の事実（NL2SQL の業務プロファイル・行数など）。共通の事実の後、実行 ID の前に並べる。 */
   extraFacts?: readonly RunFact[];
   /** 対象への操作（`ObjectActionBar`。再実行・停止・フィードバックなど）。見出しの右に 1 か所。 */
   actions?: ReactNode;

@@ -12,13 +12,12 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from pr_backend_core.api import DEFAULT_PAGE_LIMIT, offset_fetch_binds, offset_fetch_clause
 from pr_backend_core.observability.model_purpose import model_purpose_attributes
@@ -30,7 +29,6 @@ from pr_backend_core.oracle_dsn import (
     apply_cli_connect_mode,
     connect_kwargs_with_retry,
 )
-from pr_backend_core.oracle_errors import is_oracle_connection_error
 from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session, local_session_time_zone
 from pr_backend_core.timezones import session_time_zone_offset
@@ -76,14 +74,7 @@ from .object_visibility import (
     is_user_visible_schema_object,
     user_visible_object_sql_predicate,
 )
-from .oracle_keyword_metadata import (
-    MAX_NATIVE_KEYWORD_ROWS,
-    NativeKeywordMetadata,
-    native_keyword_metadata_from_rows,
-    unavailable_native_keyword_metadata,
-)
 from .oracle_lob import configure_clob_fetch_as_text, configure_connection_clob_fetch_as_text
-from .oracle_sql_diagnostics import OracleOffsetBasis
 from .sql_lexing import _tokens as sql_tokens
 
 logger = logging.getLogger(__name__)
@@ -95,35 +86,6 @@ class OracleAdapterError(RuntimeError):
 
 class InvalidObjectNameError(OracleAdapterError):
     """対象の表・ビューの名前が使えない（入力の誤り。API は 400 にする。#7412）。"""
-
-
-class OracleSelectPreparationError(OracleAdapterError):
-    """SELECT の非実行解析で得た Oracle 診断。分類不能な失敗は修正対象にしない。"""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: int = 0,
-        offset: int = 0,
-        offset_basis: OracleOffsetBasis | None = None,
-    ) -> None:
-        super().__init__(f"{message} (offset={offset})")
-        self.code = code
-        self.offset = offset
-        self.offset_basis = offset_basis
-
-    @property
-    def allows_generation_repair(self) -> bool:
-        # ORA-00942 は存在しない表と権限不足を区別できないため、生成の修正へ渡さない。
-        cause: BaseException | None = self
-        seen: set[int] = set()
-        while cause is not None and id(cause) not in seen and len(seen) < 10:
-            seen.add(id(cause))
-            if is_oracle_connection_error(cause):
-                return False
-            cause = cause.__cause__ or cause.__context__
-        return 900 <= self.code <= 999 and self.code != 942
 
 
 class SelectAiFeedbackNotFoundError(OracleAdapterError):
@@ -209,10 +171,6 @@ DEEPSEC_THIN_ONLY_ERROR = (
 THIN_WALLET_MTLS_REQUIRED_FILES = frozenset({"tnsnames.ora", "ewallet.pem"})
 THICK_WALLET_MTLS_REQUIRED_FILES = frozenset({"tnsnames.ora", "sqlnet.ora", "cwallet.sso"})
 WALLET_MTLS_REQUIRED_FILES = THIN_WALLET_MTLS_REQUIRED_FILES
-FEEDBACK_VECTOR_DB_LOCK_ID = (
-    int(hashlib.sha256(b"nl2sql_feedback_vector_index").hexdigest()[:12], 16) % 1_073_741_823
-) + 1
-FEEDBACK_VECTOR_DB_LOCK_TIMEOUT_SECONDS = 60
 SELECT_FETCH_BATCH_SIZE = 1000
 
 
@@ -507,12 +465,11 @@ def _plausible_select_statement(statement: str) -> bool:
     return re.search(r"[.。!?！?](\s|$)", select_list) is None
 
 
-def _extract_select_statement(text: str, *, agent_json: bool = False) -> str:
+def _extract_select_statement(text: str) -> str:
     """LLM/Select AI response から最初の妥当な SELECT/WITH statement を抽出する。
 
     前置き prose(「Sorry, ... SELECT statement could not be generated. SELECT ...」等)を
     飛ばしつつ、サブクエリ/CTE を含む statement を先頭から丸ごと保全する。
-    service.py の `_extract_select_from_text`(Enterprise AI Direct 用)と対の関係。
     """
     cleaned = text.strip()
     fence = re.match(r"^```(?:json)?[ \t]*\r?\n", cleaned, re.IGNORECASE)
@@ -521,12 +478,8 @@ def _extract_select_statement(text: str, *, agent_json: bool = False) -> str:
         # 構造化応答では、説明に含まれる SQL を自由文の候補として拾わない。
         if fence:
             body = body.removesuffix("```").rstrip()
-        # Agent が SQL フィールド内の改行をそのまま返す場合も、JSON の文字列境界を保つ。
-        # strict=False が受け入れる制御文字のうち、SQL の整形に使う TAB・LF・CR だけを許す。
-        if agent_json and re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", body):
-            return ""
         try:
-            payload = json.loads(body, strict=not agent_json)
+            payload = json.loads(body)
         except json.JSONDecodeError:
             return ""
         if isinstance(payload, dict):
@@ -552,18 +505,6 @@ def _extract_select_statement(text: str, *, agent_json: bool = False) -> str:
             return normalized
     # 全候補が妥当性検査に落ちた場合は従来挙動(最後の候補)へフォールバックする。
     return _normalize_statement_candidate(candidates[-1])
-
-
-def _generation_agent_sql(text: str, operation: str) -> str:
-    """専用 Agent の取得と抽出の失敗を、質問や SQL を返さずに区別する。"""
-    if not text.strip():
-        raise OracleAdapterError(f"Select AI Agent の {operation} の応答が空です。")
-    sql = _extract_select_statement(text, agent_json=True)
-    if not sql:
-        raise OracleAdapterError(
-            f"Select AI Agent の {operation} の応答から SQL を取り出せません。"
-        )
-    return sql
 
 
 def _quote_identifier(identifier: str) -> str:
@@ -594,11 +535,6 @@ def _strict_sql_name(value: str) -> str:
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", normalized):
         raise OracleAdapterError(f"安全でない Oracle object name です: {value}")
     return normalized
-
-
-def _staging_sql_name(base_name: str) -> str:
-    suffix = f"_STG_{uuid4().hex[:16].upper()}"
-    return _strict_sql_name(f"{base_name[: 128 - len(suffix)]}{suffix}")
 
 
 def _select_ai_feedback_index_names(profile_name: str) -> tuple[str, str, str]:
@@ -729,7 +665,7 @@ _APP_CONNECTION_POOL = SharedOraclePool(name="nl2sql-app")
 #   （DeepSec 有効の非 system_admin の SELECT はそちらで実行する）
 # - 上の `nl2sql-app` とも分け、業務データの SQL と状態の読み書きを混ぜない
 # どの pool も、session の状態を変えない処理だけが借りる。ALTER SESSION・
-# `DBMS_CLOUD_AI.SET_PROFILE`・DDL・利用者が書いた管理 SQL・Select AI Agent と、長く借り続ける
+# `DBMS_CLOUD_AI.SET_PROFILE`・DDL・利用者が書いた管理 SQL と、長く借り続ける
 # 処理（値の採取・DB 管理チャットの検査）は単発の接続（`connection()`）。
 _RUNTIME_ADMIN_CONNECTION_POOL = SharedOraclePool(name="nl2sql-runtime-admin")
 _RUNTIME_USER_CONNECTION_POOL = SharedOraclePool(name="nl2sql-runtime-user")
@@ -939,7 +875,7 @@ class OracleNl2SqlAdapter:
             raise OracleAdapterError(f"Oracle 接続に失敗しました: {exc}") from exc
         try:
             # python-oracledb call_timeout は 1 round-trip 単位の millisecond。
-            # 0 (無期限) を避け、DBMS_CLOUD_AI/Agent PL/SQL が worker を占有し続けないようにする。
+            # 0 (無期限) を避け、DBMS_CLOUD_AI の PL/SQL が worker を占有し続けないようにする。
             timeout_seconds = (
                 call_timeout_seconds
                 if call_timeout_seconds is not None
@@ -1058,8 +994,8 @@ class OracleNl2SqlAdapter:
         """アプリの接続で業務データを読む・Select AI で生成するときに、pool から借りる（#904）。
 
         DB の利用者は `connection()` と同じアプリの利用者（`PLATFORM_ORACLE_USER`）。使うのは
-        session の状態を変えない処理（SELECT の実行・`DBMS_CLOUD_AI.GENERATE`・類似履歴の
-        ベクトル検索）だけで、DeepSec の DATA USER の接続（利用者の context を設定する）・
+        session の状態を変えない処理（SELECT の実行・`DBMS_CLOUD_AI.GENERATE`）
+        だけで、DeepSec の DATA USER の接続（利用者の context を設定する）・
         状態の保存先の pool とは混ぜない。
 
         pool は今の actor（`current_actor_context()`。worker ではジョブの actor の `actor_scope`）で
@@ -2022,64 +1958,6 @@ class OracleNl2SqlAdapter:
             seen.add(annotation_name.upper())
             annotations.append({"name": annotation_name, "value": _coerce_text(row[value_index])})
         return annotations
-
-    def read_native_keyword_metadata(self, keyword: str) -> NativeKeywordMetadata:
-        """同じ actor のデータ接続で native の事実だけを読む。別の権限へ切り替えない。"""
-        try:
-            with self.user_data_connection(read_only=True) as conn, conn.cursor() as cursor:
-                cursor.execute(
-                    "SELECT KEYWORD, RESERVED, RES_TYPE, RES_ATTR, RES_SEMI "
-                    "FROM SYS.V_$RESERVED_WORDS WHERE KEYWORD = :keyword "
-                    "ORDER BY KEYWORD, RESERVED, RES_TYPE, RES_ATTR, RES_SEMI",
-                    {"keyword": keyword.upper()},
-                )
-                columns = [column[0] for column in cursor.description or []]
-                rows = cursor.fetchmany(MAX_NATIVE_KEYWORD_ROWS + 1)
-            return native_keyword_metadata_from_rows(keyword, columns, rows)
-        except Exception:
-            # 補助参照の失敗は元の parse エラーを隠さず、本文や接続情報も出さない。
-            return unavailable_native_keyword_metadata("query_failed")
-
-    def prepare_select(self, sql: str) -> None:
-        """安全性・対象範囲を確認済みの SELECT を、実行と同じ actor の接続で解析する。
-
-        parse は DDL を実行し得るため、ここでも SELECT 系の単一 AST に限定する。
-        行の取得や実行はしない。接続の取得・権限・timeout の失敗は SQL 修正で隠さない。
-        """
-        from .sql_semantics import parse_oracle_sql
-
-        if parse_oracle_sql(sql).graph is None:
-            raise OracleAdapterError("SELECT の単一文だけを実行前に解析できます。")
-        try:
-            with (
-                self.user_data_connection(read_only=True) as conn,
-                self._business_session_time_zone(conn, admin_control_plane=False),
-                conn.cursor() as cursor,
-            ):
-                try:
-                    connection_mode = getattr(conn, "thin", None)
-                except Exception:
-                    connection_mode = None
-                try:
-                    cursor.parse(sql)
-                except Exception as exc:
-                    error = exc.args[0] if exc.args else None
-                    code = getattr(error, "code", 0)
-                    offset = getattr(error, "offset", 0)
-                    # Thin の wire SQL と Thick の statement buffer は UTF-8。
-                    # 両 driver は server / ODPI の byte offset をそのまま返す。
-                    raise OracleSelectPreparationError(
-                        f"SELECT の実行前解析に失敗しました: {exc}",
-                        code=code if isinstance(code, int) else 0,
-                        offset=offset if isinstance(offset, int) else 0,
-                        offset_basis=(
-                            "utf8_bytes_zero_based" if isinstance(connection_mode, bool) else None
-                        ),
-                    ) from exc
-        except OracleAdapterError:
-            raise
-        except Exception as exc:
-            raise OracleAdapterError(f"SELECT の実行前解析に失敗しました: {exc}") from exc
 
     def execute_select(
         self,
@@ -3436,122 +3314,6 @@ class OracleNl2SqlAdapter:
         row = cursor.fetchone()
         return bool(row and int(row[0] or 0) > 0)
 
-    def check_select_ai_agent_privileges(self) -> list[dict[str, str]]:
-        """Run side-effect-free Select AI Agent privilege checks."""
-
-        def check_count(
-            cursor: Any,
-            *,
-            name: str,
-            sql: str,
-            params: dict[str, Any] | None = None,
-            ok_message: str,
-            warning_message: str,
-        ) -> dict[str, str]:
-            try:
-                cursor.execute(sql, params or {})
-                row = cursor.fetchone()
-                count = int(row[0] or 0) if row else 0
-                return {
-                    "name": name,
-                    "status": "ok" if count > 0 else "warning",
-                    "message": ok_message if count > 0 else warning_message,
-                }
-            except Exception as exc:
-                return {
-                    "name": name,
-                    "status": "warning",
-                    "message": f"{warning_message}: {exc}",
-                }
-
-        def check_access(
-            cursor: Any,
-            *,
-            name: str,
-            sql: str,
-            ok_message: str,
-            warning_message: str,
-        ) -> dict[str, str]:
-            try:
-                cursor.execute(sql)
-                cursor.fetchone()
-                return {"name": name, "status": "ok", "message": ok_message}
-            except Exception as exc:
-                return {
-                    "name": name,
-                    "status": "warning",
-                    "message": f"{warning_message}: {exc}",
-                }
-
-        with self.connection() as conn, conn.cursor() as cursor:
-            checks: list[dict[str, str]] = []
-            try:
-                cursor.execute("SELECT 1 FROM DUAL")
-                checks.append(
-                    {
-                        "name": "oracle_connection",
-                        "status": "ok",
-                        "message": "Oracle へ接続できます。",
-                    }
-                )
-            except Exception as exc:
-                raise OracleAdapterError(f"Oracle 接続確認に失敗しました: {exc}") from exc
-            checks.append(
-                check_count(
-                    cursor,
-                    name="dbms_cloud_ai_package",
-                    sql="""
-                    SELECT COUNT(*)
-                    FROM ALL_PROCEDURES
-                    WHERE OBJECT_NAME = 'DBMS_CLOUD_AI'
-                    """,
-                    ok_message="DBMS_CLOUD_AI package が参照可能です。",
-                    warning_message="DBMS_CLOUD_AI package を参照できません。",
-                )
-            )
-            checks.append(
-                check_count(
-                    cursor,
-                    name="dbms_cloud_ai_agent_package",
-                    sql="""
-                    SELECT COUNT(*)
-                    FROM ALL_PROCEDURES
-                    WHERE OBJECT_NAME = 'DBMS_CLOUD_AI_AGENT'
-                    """,
-                    ok_message="DBMS_CLOUD_AI_AGENT package が参照可能です。",
-                    warning_message="DBMS_CLOUD_AI_AGENT package を参照できません。",
-                )
-            )
-            checks.append(
-                check_count(
-                    cursor,
-                    name="dbms_cloud_ai_create_conversation",
-                    sql="""
-                    SELECT COUNT(*)
-                    FROM ALL_PROCEDURES
-                    WHERE OBJECT_NAME = 'DBMS_CLOUD_AI'
-                      AND PROCEDURE_NAME = 'CREATE_CONVERSATION'
-                    """,
-                    ok_message=(
-                        "DBMS_CLOUD_AI.CREATE_CONVERSATION（Select AI Agent の会話）を使えます。"
-                    ),
-                    warning_message=(
-                        "DBMS_CLOUD_AI.CREATE_CONVERSATION を参照できません。"
-                        "Select AI Agent の会話を作れません"
-                    ),
-                )
-            )
-            checks.append(
-                check_access(
-                    cursor,
-                    name="user_cloud_ai_profiles",
-                    sql="SELECT PROFILE_NAME FROM USER_CLOUD_AI_PROFILES WHERE 1 = 0",
-                    ok_message="USER_CLOUD_AI_PROFILES を参照できます。",
-                    warning_message="USER_CLOUD_AI_PROFILES を参照できません。",
-                )
-            )
-            return checks
-
     @staticmethod
     def _synthetic_prompt(cursor: Any, identity: OracleObjectIdentity, user_prompt: str) -> str:
         """利用者の指示に、表が受け付ける値の範囲を足す。
@@ -3730,334 +3492,6 @@ class OracleNl2SqlAdapter:
             "row_count": int(row_count),
         }
 
-    def _feedback_vector_create_table_sql(self, quoted_table: str) -> str:
-        return (
-            f"CREATE TABLE {quoted_table} ("  # nosec B608
-            "HISTORY_ID VARCHAR2(64) PRIMARY KEY, "
-            "PROFILE_ID VARCHAR2(128), "
-            "QUESTION CLOB, "
-            "GENERATED_SQL CLOB, "
-            "FEEDBACK_RATING VARCHAR2(32), "
-            "EMBEDDING VECTOR(1536, FLOAT32), "
-            "CREATED_AT TIMESTAMP WITH TIME ZONE)"
-        )
-
-    def _feedback_vector_create_index_sql(self, *, quoted_table: str, quoted_index: str) -> str:
-        return (
-            f"CREATE VECTOR INDEX {quoted_index} "  # nosec B608
-            f"ON {quoted_table} (EMBEDDING) "
-            "ORGANIZATION INMEMORY NEIGHBOR GRAPH DISTANCE COSINE"
-        )
-
-    @contextmanager
-    def _feedback_vector_operation_lock(self, cursor: Any) -> Iterator[None]:
-        """feedback VECTOR table の rebuild / publish / clear を DB session 間で直列化する。"""
-        binds = {
-            "lock_id": FEEDBACK_VECTOR_DB_LOCK_ID,
-            "lock_timeout": FEEDBACK_VECTOR_DB_LOCK_TIMEOUT_SECONDS,
-        }
-        try:
-            cursor.execute(
-                """
-                DECLARE
-                    lock_result PLS_INTEGER;
-                BEGIN
-                    lock_result := DBMS_LOCK.REQUEST(
-                        id => :lock_id,
-                        lockmode => DBMS_LOCK.X_MODE,
-                        timeout => :lock_timeout,
-                        release_on_commit => FALSE
-                    );
-                    IF lock_result NOT IN (0, 4) THEN
-                        RAISE_APPLICATION_ERROR(
-                            -20051,
-                            'Feedback vector index 操作 lock を取得できません。'
-                        );
-                    END IF;
-                END;
-                """,
-                binds,
-            )
-        except Exception as exc:
-            raise OracleAdapterError(
-                f"Feedback vector index 操作 lock を取得できません: {exc}"
-            ) from exc
-        try:
-            yield
-        finally:
-            try:
-                cursor.execute(
-                    """
-                    DECLARE
-                        lock_result PLS_INTEGER;
-                    BEGIN
-                        lock_result := DBMS_LOCK.RELEASE(id => :lock_id);
-                    END;
-                    """,
-                    {"lock_id": FEEDBACK_VECTOR_DB_LOCK_ID},
-                )
-            except Exception as exc:
-                logger.warning("feedback vector operation lock release failed: %s", exc)
-
-    def rebuild_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        rows: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        """Recreate the NL2SQL feedback VECTOR table and vector index."""
-        safe_table = _strict_sql_name(table_name)
-        safe_index = _strict_sql_name(index_name)
-        quoted_table = _quote_identifier(safe_table)
-        quoted_index = _quote_identifier(safe_index)
-        stage_table = _staging_sql_name(safe_table)
-        stage_index = _staging_sql_name(safe_index)
-        quoted_stage_table = _quote_identifier(stage_table)
-        quoted_stage_index = _quote_identifier(stage_index)
-        create_table = self._feedback_vector_create_table_sql(quoted_stage_table)
-        insert_sql = (
-            f"INSERT INTO {quoted_stage_table} "  # nosec B608
-            "(HISTORY_ID, PROFILE_ID, QUESTION, GENERATED_SQL, "
-            "FEEDBACK_RATING, EMBEDDING, CREATED_AT) "
-            "VALUES (:history_id, :profile_id, :question, :generated_sql, :feedback_rating, "
-            "TO_VECTOR(:embedding_json), SYSTIMESTAMP)"
-        )
-        create_index = self._feedback_vector_create_index_sql(
-            quoted_table=quoted_stage_table,
-            quoted_index=quoted_stage_index,
-        )
-        bind_rows = [
-            {
-                "history_id": str(row["history_id"]),
-                "profile_id": str(row.get("profile_id") or ""),
-                "question": str(row.get("question") or ""),
-                "generated_sql": str(row.get("generated_sql") or ""),
-                "feedback_rating": str(row.get("feedback_rating") or ""),
-                "embedding_json": json.dumps(row.get("embedding") or []),
-            }
-            for row in rows
-        ]
-        old_replaced = False
-        try:
-            with self.connection() as conn, conn.cursor() as cursor:
-                with self._feedback_vector_operation_lock(cursor):
-                    self._drop_best_effort(cursor, f"DROP INDEX {quoted_stage_index}", {})
-                    self._drop_best_effort(cursor, f"DROP TABLE {quoted_stage_table} PURGE", {})
-                    self._execute_plsql_like(cursor, create_table, {})
-                    if bind_rows:
-                        cursor.executemany(insert_sql, bind_rows)
-                    self._execute_plsql_like(cursor, create_index, {})
-                    old_replaced = True
-                    self._drop_best_effort(cursor, f"DROP INDEX {quoted_index}", {})
-                    self._drop_best_effort(cursor, f"DROP TABLE {quoted_table} PURGE", {})
-                    self._execute_plsql_like(
-                        cursor,
-                        f"ALTER TABLE {quoted_stage_table} RENAME TO {quoted_table}",  # nosec B608
-                        {},
-                    )
-                    self._execute_plsql_like(
-                        cursor,
-                        f"ALTER INDEX {quoted_stage_index} RENAME TO {quoted_index}",  # nosec B608
-                        {},
-                    )
-                conn.commit()
-        except OracleAdapterError:
-            if not old_replaced:
-                with suppress(Exception), self.connection() as conn, conn.cursor() as cursor:
-                    self._drop_best_effort(cursor, f"DROP INDEX {quoted_stage_index}", {})
-                    self._drop_best_effort(cursor, f"DROP TABLE {quoted_stage_table} PURGE", {})
-                    conn.commit()
-            raise
-        except Exception as exc:
-            if not old_replaced:
-                with suppress(Exception), self.connection() as conn, conn.cursor() as cursor:
-                    self._drop_best_effort(cursor, f"DROP INDEX {quoted_stage_index}", {})
-                    self._drop_best_effort(cursor, f"DROP TABLE {quoted_stage_table} PURGE", {})
-                    conn.commit()
-            raise OracleAdapterError(
-                f"Feedback vector index の rebuild に失敗しました: {exc}"
-            ) from exc
-        return {
-            "runtime": "oracle",
-            "table_name": safe_table,
-            "index_name": safe_index,
-            "row_count": len(bind_rows),
-        }
-
-    def upsert_feedback_vector_entry(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        row: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Upsert one approved NL2SQL feedback item into the VECTOR table."""
-        safe_table = _strict_sql_name(table_name)
-        safe_index = _strict_sql_name(index_name)
-        quoted_table = _quote_identifier(safe_table)
-        quoted_index = _quote_identifier(safe_index)
-        merge_sql = (
-            f"MERGE INTO {quoted_table} target "  # nosec B608
-            "USING (SELECT :history_id AS HISTORY_ID FROM DUAL) src "
-            "ON (target.HISTORY_ID = src.HISTORY_ID) "
-            "WHEN MATCHED THEN UPDATE SET "
-            "PROFILE_ID = :profile_id, "
-            "QUESTION = :question, "
-            "GENERATED_SQL = :generated_sql, "
-            "FEEDBACK_RATING = :feedback_rating, "
-            "EMBEDDING = TO_VECTOR(:embedding_json), "
-            "CREATED_AT = SYSTIMESTAMP "
-            "WHEN NOT MATCHED THEN INSERT "
-            "(HISTORY_ID, PROFILE_ID, QUESTION, GENERATED_SQL, FEEDBACK_RATING, "
-            "EMBEDDING, CREATED_AT) "
-            "VALUES (:history_id, :profile_id, :question, :generated_sql, :feedback_rating, "
-            "TO_VECTOR(:embedding_json), SYSTIMESTAMP)"
-        )
-        params = {
-            "history_id": str(row["history_id"]),
-            "profile_id": str(row.get("profile_id") or ""),
-            "question": str(row.get("question") or ""),
-            "generated_sql": str(row.get("generated_sql") or ""),
-            "feedback_rating": str(row.get("feedback_rating") or ""),
-            "embedding_json": json.dumps(row.get("embedding") or []),
-        }
-        with self.connection() as conn, conn.cursor() as cursor:
-            with self._feedback_vector_operation_lock(cursor):
-                self._execute_ddl_allow_existing(
-                    cursor,
-                    self._feedback_vector_create_table_sql(quoted_table),
-                    {},
-                )
-                self._execute_plsql_like(cursor, merge_sql, params)
-                self._execute_ddl_allow_existing(
-                    cursor,
-                    self._feedback_vector_create_index_sql(
-                        quoted_table=quoted_table,
-                        quoted_index=quoted_index,
-                    ),
-                    {},
-                )
-            conn.commit()
-        return {
-            "runtime": "oracle",
-            "table_name": safe_table,
-            "index_name": safe_index,
-            "history_id": params["history_id"],
-            "executed": True,
-        }
-
-    def delete_feedback_vector_entry(self, *, table_name: str, history_id: str) -> dict[str, Any]:
-        """Remove one NL2SQL feedback item from the VECTOR table if it exists."""
-        safe_table = _strict_sql_name(table_name)
-        quoted_table = _quote_identifier(safe_table)
-        delete_sql = f"DELETE FROM {quoted_table} WHERE HISTORY_ID = :history_id"  # nosec B608
-        with self.connection() as conn, conn.cursor() as cursor:
-            try:
-                with self._feedback_vector_operation_lock(cursor):
-                    cursor.execute(delete_sql, {"history_id": history_id})
-                conn.commit()
-            except Exception as exc:
-                message = str(exc)
-                if "ORA-00942" in message or "ORA-04043" in message:
-                    return {
-                        "runtime": "oracle",
-                        "table_name": safe_table,
-                        "history_id": history_id,
-                        "executed": False,
-                    }
-                raise OracleAdapterError(
-                    f"Feedback vector entry の削除に失敗しました: {exc}"
-                ) from exc
-        return {
-            "runtime": "oracle",
-            "table_name": safe_table,
-            "history_id": history_id,
-            "executed": True,
-        }
-
-    def clear_feedback_vector_index(self, *, table_name: str, index_name: str) -> dict[str, Any]:
-        """Drop the NL2SQL feedback VECTOR index/table if present."""
-        safe_table = _strict_sql_name(table_name)
-        safe_index = _strict_sql_name(index_name)
-        quoted_table = _quote_identifier(safe_table)
-        quoted_index = _quote_identifier(safe_index)
-        with self.connection() as conn, conn.cursor() as cursor:
-            with self._feedback_vector_operation_lock(cursor):
-                self._drop_best_effort(cursor, f"DROP INDEX {quoted_index}", {})
-                self._drop_best_effort(cursor, f"DROP TABLE {quoted_table} PURGE", {})
-            conn.commit()
-        return {
-            "runtime": "oracle",
-            "table_name": safe_table,
-            "index_name": safe_index,
-        }
-
-    def search_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        embedding: list[float],
-        profile_id: str | None,
-        profile_ids: Iterable[str] | None = None,
-        include_bad: bool,
-        limit: int,
-    ) -> list[dict[str, Any]]:
-        """Search feedback history with Oracle AI Vector Search similarity."""
-        safe_table = _strict_sql_name(table_name)
-        quoted_table = _quote_identifier(safe_table)
-        filters = ["1 = 1"]
-        binds: dict[str, Any] = {
-            "embedding_json": json.dumps(embedding),
-            "limit": max(limit, 1),
-        }
-        scoped_profile_ids = sorted(
-            {str(profile_id or "").strip()}
-            | {str(item or "").strip() for item in profile_ids or []}
-        )
-        scoped_profile_ids = [item for item in scoped_profile_ids if item]
-        if len(scoped_profile_ids) == 1:
-            filters.append("PROFILE_ID = :profile_id")
-            binds["profile_id"] = scoped_profile_ids[0]
-        elif scoped_profile_ids:
-            names: list[str] = []
-            for index, scoped_profile_id in enumerate(scoped_profile_ids):
-                name = f"profile_id_{index}"
-                names.append(f":{name}")
-                binds[name] = scoped_profile_id
-            filters.append(f"PROFILE_ID IN ({', '.join(names)})")
-        if not include_bad:
-            filters.append("FEEDBACK_RATING = :feedback_rating")
-            binds["feedback_rating"] = "good"
-        where_clause = " AND ".join(filters)
-        query = (
-            "SELECT HISTORY_ID, PROFILE_ID, QUESTION, GENERATED_SQL, FEEDBACK_RATING, "
-            "VECTOR_DISTANCE(EMBEDDING, TO_VECTOR(:embedding_json), COSINE) AS DISTANCE "
-            f"FROM {quoted_table} "  # nosec B608
-            f"WHERE {where_clause} "
-            "ORDER BY DISTANCE FETCH FIRST :limit ROWS ONLY"
-        )
-        with self.runtime_connection() as conn, conn.cursor() as cursor:
-            # QUESTION / GENERATED_SQL の CLOB は行と一緒に文字列で受け取る（#904）。
-            configure_clob_fetch_as_text(cursor)
-            cursor.execute(query, binds)
-            rows = cursor.fetchall() if hasattr(cursor, "fetchall") else list(cursor)
-        results: list[dict[str, Any]] = []
-        for row in rows:
-            distance = float(row[5] or 0)
-            results.append(
-                {
-                    "history_id": str(row[0] or ""),
-                    "profile_id": str(row[1] or ""),
-                    "question": _coerce_text(row[2]),
-                    "generated_sql": _coerce_text(row[3]),
-                    "feedback_rating": str(row[4] or ""),
-                    "distance": distance,
-                    "score": round(max(0.0, 1.0 - distance), 3),
-                }
-            )
-        return results
-
     def generate_select_ai_text(
         self,
         *,
@@ -4220,529 +3654,6 @@ class OracleNl2SqlAdapter:
             "profile_name": profile_name,
         }
 
-    @staticmethod
-    def _showsql_function(profile_name: str, tool_name: str) -> tuple[str, str]:
-        digest = hashlib.sha256(
-            f"state:{profile_name.upper()}:{tool_name.upper()}".encode()
-        ).hexdigest()
-        name = "NL2SQL_SHOW_" + digest[:18].upper()
-        profile_literal = profile_name.replace("'", "''")
-        source = (
-            f"FUNCTION {name} RETURN CLOB AUTHID CURRENT_USER IS\n"
-            "  question CLOB;\n"
-            "BEGIN\n"
-            "  question := DBMS_CLOUD_AI_AGENT.GET_VARIABLE("
-            "namespace => 'state_variables', name => 'nl2sql_question');\n"
-            "  IF question IS NULL THEN RAISE_APPLICATION_ERROR(-20001, "
-            "'Missing SQL generation request'); END IF;\n"
-            "  RETURN DBMS_CLOUD_AI.GENERATE(prompt => question, "
-            f"profile_name => '{profile_literal}', action => 'showsql');\n"
-            "END;"
-        )
-        return name, source
-
-    @staticmethod
-    def _installed_function(cursor: Any, name: str) -> str:
-        cursor.execute(
-            "SELECT text FROM user_source WHERE name = :name AND type = 'FUNCTION' ORDER BY line",
-            {"name": name},
-        )
-        return "".join(_coerce_text(row[0]) for row in cursor.fetchall()).strip()
-
-    def _require_generation_team(
-        self, cursor: Any, team_name: str, tool_name: str, profile_name: str
-    ) -> None:
-        """管理側で同期した、指定 profile の SQL 生成だけを許す team を確かめる。"""
-
-        def attributes(sql: str, name: str) -> dict[str, str]:
-            cursor.execute(sql, {"name": name.upper()})
-            return {str(k).lower(): _coerce_text(v) for k, v in cursor.fetchall()}
-
-        message = "SQL 生成専用の Agent 資産を業務プロファイルの管理画面から再同期してください。"
-        try:
-            team = attributes(
-                "SELECT attribute_name, attribute_value FROM user_ai_agent_team_attributes "
-                "WHERE agent_team_name = :name",
-                team_name,
-            )
-            links = json.loads(team.get("agents", "[]"))
-            if len(links) != 1:
-                raise ValueError
-            link = links[0]
-            agent = attributes(
-                "SELECT attribute_name, attribute_value FROM user_ai_agent_attributes "
-                "WHERE agent_name = :name",
-                link["name"],
-            )
-            task = attributes(
-                "SELECT attribute_name, attribute_value FROM user_ai_agent_task_attributes "
-                "WHERE task_name = :name",
-                link["task"],
-            )
-            tool = attributes(
-                "SELECT attribute_name, attribute_value FROM user_ai_agent_tool_attributes "
-                "WHERE tool_name = :name",
-                tool_name,
-            )
-            name, source = self._showsql_function(profile_name, tool_name)
-            if (
-                agent.get("profile_name", "").upper() != profile_name.upper()
-                or any(
-                    [str(t).upper() for t in json.loads(item.get("tools", "[]"))]
-                    != [tool_name.upper()]
-                    for item in (agent, task)
-                )
-                or "tool_type" in tool
-                or task.get("enable_human_tool", "false").lower() != "false"
-                or tool.get("function", "").upper() != name
-                or self._installed_function(cursor, name) != source
-            ):
-                raise ValueError
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise OracleAdapterError(message) from exc
-
-    def refresh_select_ai_agent_assets(
-        self,
-        *,
-        profile_name: str,
-        tool_name: str,
-        agent_name: str,
-        task_name: str,
-        team_name: str,
-        allowed_tables: list[str],
-        row_limit: int | None,
-        description: str = "",
-        refresh_profile: bool = True,
-    ) -> dict[str, Any]:
-        """Create or replace Oracle Select AI Agent profile/tool/agent/task/team assets."""
-        profile_meta = (
-            self.refresh_select_ai_profile(
-                profile_name=profile_name,
-                allowed_tables=allowed_tables,
-                row_limit=row_limit,
-                description=description,
-            )
-            if refresh_profile
-            else {
-                "runtime": "oracle",
-                "package": "DBMS_CLOUD_AI",
-                "profile_name": profile_name,
-                "reused": True,
-            }
-        )
-        profile_attributes = self._select_ai_profile_attributes(
-            allowed_tables=allowed_tables,
-            row_limit=row_limit,
-            description=description,
-        )
-        function_name, function_source = self._showsql_function(profile_name, tool_name)
-        tool_attributes = {
-            "function": function_name,
-            "instruction": "現在の質問と公開資料から SQL を生成します。引数はありません。",
-        }
-        agent_attributes = {
-            "profile_name": profile_name,
-            "role": description.strip()
-            or "## Step 1: 業務データを分析する\nOracle SQL による業務データ分析を支援します。",
-            "tools": [tool_name],
-        }
-        task_attributes = {
-            "instruction": (
-                "## Step 1: SQL ツールで質問を処理する\n"
-                f"登録済みの {tool_name} を引数なしで呼び出してください。"
-                "この実行に渡された元の質問と資料は、ツールがそのまま読み取ります。"
-                "\n\n## Step 2: SQL と説明を返す\n"
-                "ツールが成功した後の最終回答だけを、sql と explanation の JSON で返します。\n"
-                "- sql must be a single SELECT/WITH statement without markdown, comments, "
-                "or trailing narration.\n- explanation must be concise and written in Japanese."
-            ),
-            "tools": [tool_name],
-            "enable_human_tool": False,
-        }
-        team_attributes = {
-            "agents": [{"name": agent_name, "task": task_name}],
-            "process": "sequential",
-        }
-        with self.connection() as conn, conn.cursor() as cursor:
-            installed = self._installed_function(cursor, function_name)
-            if not installed:
-                cursor.execute("CREATE " + function_source)
-            elif installed != function_source:
-                raise OracleAdapterError("SQL 生成用関数の定義が異なるため同期できません。")
-            for procedure, name_param, name in [
-                ("DROP_TEAM", "team_name", team_name),
-                ("DROP_TASK", "task_name", task_name),
-                ("DROP_AGENT", "agent_name", agent_name),
-                ("DROP_TOOL", "tool_name", tool_name),
-            ]:
-                self._drop_best_effort(
-                    cursor,
-                    f"""
-                    BEGIN
-                        DBMS_CLOUD_AI_AGENT.{procedure}({name_param} => :name, force => TRUE);
-                    END;
-                    """,
-                    {"name": name},
-                )
-            self._drop_cloud_ai_profile_best_effort(cursor, f"AGENT${team_name}")
-            self._drop_sql_translator_profile_best_effort(cursor, f"AGENT${team_name}")
-            conn.commit()
-            self._execute_agent_create(
-                cursor,
-                procedure="CREATE_TOOL",
-                name_param="tool_name",
-                name=tool_name,
-                attributes=tool_attributes,
-            )
-            self._execute_agent_create(
-                cursor,
-                procedure="CREATE_AGENT",
-                name_param="agent_name",
-                name=agent_name,
-                attributes=agent_attributes,
-            )
-            self._execute_agent_create(
-                cursor,
-                procedure="CREATE_TASK",
-                name_param="task_name",
-                name=task_name,
-                attributes=task_attributes,
-            )
-            try:
-                self._execute_agent_create(
-                    cursor,
-                    procedure="CREATE_TEAM",
-                    name_param="team_name",
-                    name=team_name,
-                    attributes=team_attributes,
-                )
-            except OracleAdapterError as exc:
-                if not self._looks_like_profile_already_exists(str(exc)):
-                    raise
-                self._drop_cloud_ai_profile_best_effort(cursor, f"AGENT${team_name}")
-                self._drop_sql_translator_profile_best_effort(cursor, f"AGENT${team_name}")
-                conn.commit()
-                self._execute_agent_create(
-                    cursor,
-                    procedure="CREATE_TEAM",
-                    name_param="team_name",
-                    name=team_name,
-                    attributes=team_attributes,
-                )
-            conn.commit()
-        return {
-            "runtime": "oracle",
-            "package": "DBMS_CLOUD_AI_AGENT",
-            "select_ai_profile_meta": profile_meta,
-            "profile_attributes": profile_attributes,
-            "tool_attributes": tool_attributes,
-            "agent_attributes": agent_attributes,
-            "task_attributes": task_attributes,
-            "team_attributes": team_attributes,
-        }
-
-    def drop_select_ai_agent_assets(
-        self,
-        *,
-        profile_name: str,
-        tool_name: str,
-        agent_name: str,
-        task_name: str,
-        team_name: str,
-    ) -> dict[str, Any]:
-        """Drop Oracle Select AI Agent assets if they exist."""
-        with self.connection() as conn, conn.cursor() as cursor:
-            for procedure, name_param, name in [
-                ("DROP_TEAM", "team_name", team_name),
-                ("DROP_TASK", "task_name", task_name),
-                ("DROP_AGENT", "agent_name", agent_name),
-                ("DROP_TOOL", "tool_name", tool_name),
-            ]:
-                self._drop_best_effort(
-                    cursor,
-                    f"""
-                    BEGIN
-                        DBMS_CLOUD_AI_AGENT.{procedure}({name_param} => :name, force => TRUE);
-                    END;
-                    """,
-                    {"name": name},
-                )
-            function_name, source = self._showsql_function(profile_name, tool_name)
-            if self._installed_function(cursor, function_name) == source:
-                cursor.execute(f"DROP FUNCTION {function_name}")
-            for name in [f"AGENT${team_name}", profile_name]:
-                self._drop_cloud_ai_profile_best_effort(cursor, name)
-            self._drop_sql_translator_profile_best_effort(cursor, f"AGENT${team_name}")
-            conn.commit()
-        return {
-            "runtime": "oracle",
-            "package": "DBMS_CLOUD_AI_AGENT",
-            "profile_name": profile_name,
-            "tool_name": tool_name,
-            "agent_name": agent_name,
-            "task_name": task_name,
-            "team_name": team_name,
-        }
-
-    def run_select_ai_agent_team(
-        self,
-        *,
-        team_name: str,
-        question: str,
-        tool_name: str | None = None,
-        expected_profile: str | None = None,
-        conversation_id: str | None = None,
-        call_timeout_seconds: float | None = None,
-        retry_tool_selection: bool = True,
-    ) -> tuple[str, str]:
-        """Select AI Agent の team を実行する。ツールを選べなかったときだけ 1 回再試行する。
-
-        ORA-20052 はツールを呼ぶ前の task の失敗で、SQL の生成も実行もしていない（#6422・#6481。
-        同じ入力でも断続して起き、原因の応答は Oracle に残らない）。新しい会話で同じ入力を
-        もう 1 回だけ送る。呼び出し元が会話を渡したとき・再試行を切ったとき
-        （``retry_tool_selection=False``。品質評価の 1 試行）は再試行しない。
-        RUN_TOOL・別のエンジンへは切り替えない。最初の失敗は RUN_TEAM の span とログに残る。
-        """
-        kwargs: dict[str, Any] = {
-            "team_name": team_name,
-            "question": question,
-            "tool_name": tool_name,
-            "expected_profile": expected_profile,
-            "conversation_id": conversation_id,
-            "call_timeout_seconds": call_timeout_seconds,
-        }
-        try:
-            return self._run_select_ai_agent_team_once(**kwargs)
-        except OracleAdapterError as exc:
-            retry_allowed = (
-                retry_tool_selection
-                and expected_profile
-                and tool_name
-                and not (conversation_id or "").strip()
-            )
-            if not retry_allowed or "ORA-20052" not in str(exc).upper():
-                raise
-            logger.warning(
-                "Select AI Agent がツールを選べなかったため、新しい会話で 1 回だけ再試行します。",
-                extra={
-                    "event": "select_ai_agent_tool_selection_retry",
-                    "team_name": team_name,
-                    "error": str(exc)[:500],
-                },
-            )
-        return self._run_select_ai_agent_team_once(**kwargs)
-
-    def _run_select_ai_agent_team_once(
-        self,
-        *,
-        team_name: str,
-        question: str,
-        tool_name: str | None,
-        expected_profile: str | None,
-        conversation_id: str | None,
-        call_timeout_seconds: float | None,
-    ) -> tuple[str, str]:
-        """Select AI Agent の team を、会話（conversation_id）を付けて RUN_TEAM で実行する。
-
-        conversation_id は ``DBMS_CLOUD_AI.CREATE_CONVERSATION`` で作る（渡されたらそれを続ける）。
-        作れなければ、RUN_TOOL に切り替えずに失敗を返す（RUN_TOOL は team の agent・task の
-        指示を通らず、利用者が選んだ方式と違う結果になるため）。RUN_TEAM の引数は公式の文書の
-        ``(team_name, user_prompt, params)`` で、conversation_id は ``params`` の JSON に入れる。
-        team の profile が消えて RUN_TOOL に切り替えるときは、RUN_TEAM の span を失敗で閉じてから
-        RUN_TOOL を呼ぶ（2 つの呼び出しを生成の工程の下の兄弟にする。#3477）。
-        """
-        with observed_span(
-            "oracle.select_ai",
-            kind="client",
-            attributes={
-                "db.system.name": "oracle.db",
-                "db.operation.name": "SELECT_AI",
-                **model_purpose_attributes(default="sql.generate"),
-                # DB の中でモデルを呼ぶので、アプリは利用量を受け取れない（実行履歴は数を作らず
-                # 未計測にする。#3543）。
-                UNMEASURED_SOURCE_ATTRIBUTE: "select_ai_agent",
-            },
-        ) as team_trace:
-            connection = (
-                self.connection(call_timeout_seconds=call_timeout_seconds)
-                if call_timeout_seconds is not None
-                else self.connection()
-            )
-            with connection as conn, conn.cursor() as cursor:
-                if expected_profile:
-                    if not tool_name:
-                        raise OracleAdapterError("SQL 生成専用の Agent tool が指定されていません。")
-                    self._require_generation_team(cursor, team_name, tool_name, expected_profile)
-                active_conversation_id = (
-                    conversation_id or ""
-                ).strip() or self._new_agent_conversation(cursor)
-                run_params: dict[str, Any] = {"conversation_id": active_conversation_id}
-                prompt = question
-                if expected_profile and tool_name:
-                    run_params["state_variables"] = {"nl2sql_question": question}
-                    prompt = (
-                        "## Step 1: 登録済みの SQL 生成ツールを呼ぶ\n"
-                        "最初の応答本文には、次の 2 行をプレーンテキストでそのまま返してください。"
-                        "ツールが結果を返した後はタスクの指示に従います。\n"
-                        f"Action: {tool_name}\nAction Input: {{}}"
-                    )
-                    cursor.setinputsizes(params=self._load_oracledb().DB_TYPE_CLOB)
-                params = json.dumps(run_params, ensure_ascii=False, separators=(",", ":"))
-                team_trace.set_call_input({"team_name": team_name, "input_chars": len(question)})
-                try:
-                    cursor.execute(
-                        """
-                        SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(
-                            team_name => :team_name,
-                            user_prompt => :user_prompt,
-                            params => :params
-                        )
-                        FROM DUAL
-                        """,
-                        {"team_name": team_name, "user_prompt": prompt, "params": params},
-                    )
-                    row = cursor.fetchone()
-                    text = _coerce_text(row[0] if row else "")
-                    team_trace.set_call_output({"output_chars": len(text)})
-                except Exception as exc:
-                    message = str(exc)
-                    if not self._looks_like_agent_profile_loss(message):
-                        raise self._agent_runtime_error(exc) from exc
-                    team_trace.set_call_output({"error_type": type(exc).__name__})
-                    team_trace.set_attributes({"error.type": type(exc).__name__})
-                    team_trace.set_status("failed")
-                else:
-                    sql = (
-                        _generation_agent_sql(text, "RUN_TEAM")
-                        if expected_profile
-                        else _extract_select_statement(text)
-                    )
-                    return sql, active_conversation_id
-        # team が参照する profile（AGENT$<team>）が消えたときだけ、tool を直接呼んで復旧する。
-        # conversation_id は直接実行の名前になり、service が復旧を記録する。
-        fallback_tool = tool_name or self._tool_name_from_team_name(team_name)
-        logger.warning(
-            "Select AI Agent team の profile が見つからないため RUN_TOOL に切り替えます。",
-            extra={
-                "event": "select_ai_agent_run_tool_fallback",
-                "team_name": team_name,
-                "tool_name": fallback_tool,
-            },
-        )
-        return self.run_select_ai_agent_tool(
-            tool_name=fallback_tool,
-            question=question,
-            **({"generation_only": True} if expected_profile else {}),
-            call_timeout_seconds=call_timeout_seconds,
-        )
-
-    def run_select_ai_agent_tool(
-        self,
-        *,
-        tool_name: str,
-        question: str,
-        generation_only: bool = False,
-        call_timeout_seconds: float | None = None,
-    ) -> tuple[str, str]:
-        with observed_span(
-            "oracle.select_ai",
-            kind="client",
-            attributes={
-                "db.system.name": "oracle.db",
-                "db.operation.name": "SELECT_AI",
-                **model_purpose_attributes(default="sql.generate"),
-                # DB の中でモデルを呼ぶので、アプリは利用量を受け取れない（実行履歴は数を作らず
-                # 未計測にする。#3543）。
-                UNMEASURED_SOURCE_ATTRIBUTE: "select_ai_agent",
-            },
-        ) as call_trace:
-            payload = json.dumps(
-                {}
-                if generation_only
-                else {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
-                ensure_ascii=False,
-            )
-            call_trace.set_call_input({"tool_name": tool_name, "input_chars": len(question)})
-            connection = (
-                self.connection(call_timeout_seconds=call_timeout_seconds)
-                if call_timeout_seconds is not None
-                else self.connection()
-            )
-            with connection as conn, conn.cursor() as cursor:
-                state_set = False
-                tool_succeeded = False
-                try:
-                    if generation_only:
-                        cursor.setinputsizes(question=self._load_oracledb().DB_TYPE_CLOB)
-                        cursor.execute(
-                            "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
-                            "namespace=>'state_variables', name=>'nl2sql_question', "
-                            "value=>:question); END;",
-                            {"question": question},
-                        )
-                        state_set = True
-                    cursor.execute(
-                        "SELECT DBMS_CLOUD_AI_AGENT.RUN_TOOL("
-                        "tool_name=>:tool_name, input=>:input) FROM DUAL",
-                        {"tool_name": tool_name, "input": payload},
-                    )
-                    row = cursor.fetchone()
-                    text = _coerce_text(row[0] if row else "")
-                    tool_succeeded = True
-                except Exception as exc:
-                    raise self._agent_runtime_error(exc) from exc
-                finally:
-                    if state_set:
-                        try:
-                            cursor.execute(
-                                "BEGIN DBMS_CLOUD_AI_AGENT.SET_VARIABLE("
-                                "namespace=>'state_variables', name=>'nl2sql_question', "
-                                "value=>NULL); END;"
-                            )
-                        except Exception as cleanup_error:
-                            # 専用接続は必ず閉じ、生成失敗の理由を保つ。
-                            if tool_succeeded:
-                                raise OracleAdapterError(
-                                    "一時状態を解除できなかったため、接続を終了しました。"
-                                ) from cleanup_error
-                            logger.warning("select_ai_agent_state_cleanup_failed")
-            call_trace.set_call_output({"output_chars": len(text)})
-            sql = (
-                _generation_agent_sql(text, "RUN_TOOL")
-                if generation_only
-                else _extract_select_statement(text)
-            )
-            return sql, f"run_tool:{tool_name}"
-
-    def create_agent_conversation(self, *, call_timeout_seconds: float | None = None) -> str:
-        """Select AI Agent の会話の id を ``DBMS_CLOUD_AI.CREATE_CONVERSATION`` で作る（#1681）。
-
-        会話の API は ``DBMS_CLOUD_AI`` にあり、``DBMS_CLOUD_AI_AGENT`` には無い（公式の文書と
-        実 ADB で確かめた）。Select AI Agent（2025-10）は Select AI Conversations（2025-09）
-        より後に入ったため、Agent を使える ADB では必ず使える。
-        """
-        connection = (
-            self.connection(call_timeout_seconds=call_timeout_seconds)
-            if call_timeout_seconds is not None
-            else self.connection()
-        )
-        with connection as conn, conn.cursor() as cursor:
-            return self._new_agent_conversation(cursor)
-
-    def _new_agent_conversation(self, cursor: Any) -> str:
-        try:
-            cursor.execute("SELECT DBMS_CLOUD_AI.CREATE_CONVERSATION() FROM DUAL")
-        except Exception as exc:
-            raise self._agent_conversation_error(exc) from exc
-        row = cursor.fetchone()
-        conversation_id = _coerce_text(row[0] if row else "").strip()
-        if not conversation_id:
-            raise OracleAdapterError(
-                "Select AI Agent の会話（conversation_id）を作成できませんでした。"
-                "DBMS_CLOUD_AI.CREATE_CONVERSATION が空の値を返しました。"
-            )
-        return conversation_id
-
     def _select_ai_profile_attributes(
         self, *, allowed_tables: list[str], row_limit: int | None, description: str
     ) -> dict[str, Any]:
@@ -4788,44 +3699,6 @@ class OracleNl2SqlAdapter:
             objects.append(select_ai_object_list_entry(identity))
         return objects
 
-    def _execute_agent_create(
-        self,
-        cursor: Any,
-        *,
-        procedure: str,
-        name_param: str,
-        name: str,
-        attributes: dict[str, Any],
-    ) -> None:
-        attributes_json = json.dumps(attributes, ensure_ascii=False)
-        self._execute_first_supported_plsql(
-            cursor,
-            [
-                (
-                    f"""
-                    BEGIN
-                        DBMS_CLOUD_AI_AGENT.{procedure}(
-                            {name_param} => :name,
-                            attributes => :attributes
-                        );
-                    END;
-                    """,
-                    {"name": name, "attributes": attributes_json},
-                ),
-                (
-                    f"""
-                    BEGIN
-                        DBMS_CLOUD_AI_AGENT.{procedure}(
-                            name => :name,
-                            attributes => :attributes
-                        );
-                    END;
-                    """,
-                    {"name": name, "attributes": attributes_json},
-                ),
-            ],
-        )
-
     def _execute_first_supported_plsql(
         self, cursor: Any, candidates: list[tuple[str, dict[str, Any]]]
     ) -> None:
@@ -4851,16 +3724,6 @@ class OracleNl2SqlAdapter:
             cursor.execute(sql, params)
         except Exception as exc:
             raise OracleAdapterError(f"Oracle SQL 実行に失敗しました: {exc}") from exc
-
-    def _execute_ddl_allow_existing(self, cursor: Any, sql: str, params: dict[str, Any]) -> bool:
-        try:
-            cursor.execute(sql, params)
-        except Exception as exc:
-            message = str(exc)
-            if "ORA-00955" in message or "ORA-01408" in message:
-                return False
-            raise OracleAdapterError(f"Oracle SQL 実行に失敗しました: {exc}") from exc
-        return True
 
     def _drop_best_effort(self, cursor: Any, sql: str, params: dict[str, Any]) -> bool:
         try:
@@ -4910,27 +3773,6 @@ class OracleNl2SqlAdapter:
             if self._drop_best_effort(cursor, sql, params):
                 break
 
-    def _drop_sql_translator_profile_best_effort(self, cursor: Any, profile_name: str) -> None:
-        for sql, params in [
-            (
-                """
-                BEGIN
-                    DBMS_SQL_TRANSLATOR.DROP_PROFILE(profile_name => :name);
-                END;
-                """,
-                {"name": profile_name},
-            ),
-            (
-                """
-                BEGIN
-                    DBMS_SQL_TRANSLATOR.DROP_PROFILE(:name);
-                END;
-                """,
-                {"name": profile_name},
-            ),
-        ]:
-            self._drop_best_effort(cursor, sql, params)
-
     def _looks_like_signature_error(self, message: str) -> bool:
         normalized = message.upper()
         return (
@@ -4939,42 +3781,6 @@ class OracleNl2SqlAdapter:
             or "PLS-00302" in normalized
             or "ORA-00904" in normalized
         )
-
-    def _looks_like_profile_already_exists(self, message: str) -> bool:
-        normalized = message.upper()
-        return "PROFILE" in normalized and "ALREADY EXISTS" in normalized
-
-    def _agent_runtime_error(self, exc: Exception) -> OracleAdapterError:
-        message = str(exc)
-        if self._looks_like_signature_error(message):
-            return OracleAdapterError(
-                "Oracle Select AI Agent runtime API がこの database では利用できません。"
-                f"DBMS_CLOUD_AI_AGENT の version / 権限を確認してください: {message}"
-            )
-        return OracleAdapterError(f"Oracle Select AI Agent 実行に失敗しました: {message}")
-
-    def _agent_conversation_error(self, exc: Exception) -> OracleAdapterError:
-        message = str(exc)
-        if self._looks_like_signature_error(message):
-            return OracleAdapterError(
-                "Select AI Agent の会話（conversation_id）を作成できませんでした。"
-                "この database では DBMS_CLOUD_AI.CREATE_CONVERSATION を使えません。"
-                "Select AI の会話に対応した Oracle Autonomous AI Database と、"
-                f"DBMS_CLOUD_AI の EXECUTE 権限を確認してください: {message}"
-            )
-        return OracleAdapterError(
-            "Select AI Agent の会話（conversation_id）を作成できませんでした。"
-            f"DBMS_CLOUD_AI の権限と接続状態を確認してください: {message}"
-        )
-
-    def _looks_like_agent_profile_loss(self, message: str) -> bool:
-        normalized = message.upper()
-        return "INVALID PROFILE" in normalized or "ORA-20046" in normalized
-
-    def _tool_name_from_team_name(self, team_name: str) -> str:
-        if team_name.endswith("_TEAM"):
-            return f"{team_name[: -len('_TEAM')]}_TOOL"
-        return f"{team_name}_TOOL"
 
     def _admin_statement_type(self, statement: str) -> str:
         stripped = str(statement or "").strip()

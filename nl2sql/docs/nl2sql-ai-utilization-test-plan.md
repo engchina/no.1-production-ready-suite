@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # NL2SQL AI 活用 全機能テスト仕様・テストデータ
@@ -18,7 +18,7 @@ updated: 2026-12-07
 | メニュー | 画面 URL | 主な対象 |
 | --- | --- | --- |
 | チャット | `/chat` | **このテスト仕様の対象外**（サイドナビの導線の AI-COM-001 だけ）。3 製品で同じ Agent のチャット（[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）で、NL2SQL の画面で開けることは `frontend/tests/e2e/agent-chat.spec.ts` が確かめる |
-| SQL 生成 | `/query` | 実行エンジン・業務プロファイルの選択と推薦、スキーマ参照からの挿入、用語の書き換え、参考履歴、回答前の確認、SQL の生成と実行の job、実行の中止、サンプルデータの投入、アプリ内フィードバック |
+| SQL 生成 | `/query` | 業務プロファイルの選択と推薦、スキーマ参照からの挿入、用語の書き換え、回答前の確認、SQL の生成と実行の job、実行の中止、サンプルデータの投入、アプリ内フィードバック |
 | SELECT SQL を実行 | `/direct-sql` | SELECT / WITH の直接実行、SQL ファイル読込、取得件数上限、SELECT-only 安全境界 |
 | SQL から質問を生成 | `/sql-to-question` | SQL 分析・質問生成（deep 逆生成）、SQL 論理構造からの SQL の再生成、質問からの SQL の生成、業務プロファイル・スキーマ情報の参照 |
 | 実行履歴 | `/history` | 一覧、検索、状態・種類・期間の絞り込み、詳細、SQL 生成で開く、再読込 |
@@ -61,13 +61,11 @@ updated: 2026-12-07
 
 - `GET /api/nl2sql/profiles/search`
 - `GET /api/nl2sql/profiles/{profile_id}`
-- `GET /api/nl2sql/engines`
 - `GET /api/nl2sql/select-ai/credential-readiness`
 - `GET /api/schema/catalog/head`
 - `GET /api/schema/objects`
 - `GET /api/schema/objects/{owner}/{object_name}`
 - `POST /api/nl2sql/recommend-profile`
-- `POST /api/nl2sql/similar-history`
 - `POST /api/nl2sql/rewrite`
 - `POST /api/nl2sql/jobs`
 - `GET /api/nl2sql/jobs/{job_id}`
@@ -83,20 +81,17 @@ updated: 2026-12-07
 - `POST /api/nl2sql/query-sessions/{session_id}/apply`
 - `POST /api/nl2sql/query-sessions/{session_id}/cancel`
 
-`jobs`・`recommend-profile`・`similar-history`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
+`jobs`・`recommend-profile`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
 `/api/nl2sql/preview`・`/api/nl2sql/select-ai/feedback/add`・`query-sessions/{session_id}/intent`・`generate-sql`・`confirm-sql`・`execute` は route があるが、今の SQL 生成の画面からは呼ばない。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| QRY-001 | 初期表示 | `/query` を開く | 「実行エンジン」、「業務プロファイル」と「プロファイルを自動判定」、「質問」、「回答前の確認」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
-| QRY-002 | profile 自動選択 | profile list 取得後、既定 profile が選択される | 一覧の先頭の業務プロファイルが選ばれ、「実行エンジン」はその業務プロファイルの既定の生成方式になり、「スキーマ参照」はその業務プロファイルの表に絞られる（e2e: `nl2sql-workflows.spec.ts`〔profile id の確定を待って詳細とスキーマを取る〕、`nl2sql-execution-options.spec.ts`〔既定の生成方式〕） | `mock-responses/profile-detail.default.json` |
+| QRY-001 | 初期表示 | `/query` を開く | 「業務プロファイル」と「プロファイルを自動判定」、「質問」、「回答前の確認」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
+| QRY-002 | profile 自動選択 | profile list 取得後、既定 profile が選択される | 一覧の先頭の業務プロファイルが選ばれ、「スキーマ参照」はその業務プロファイルの表に絞られる（e2e: `nl2sql-workflows.spec.ts`〔profile id の確定を待って詳細とスキーマを取る〕） | `mock-responses/profile-detail.default.json` |
 | QRY-003 | profile 推薦 | 質問を 4 文字以上入力し 500ms 待つ。次に「プロファイルを自動判定」を押す | `POST /api/nl2sql/recommend-profile` が呼ばれ、信頼度が閾値以上で別の業務プロファイルなら「推薦: … に切替できます（信頼度 …%）」と「切替」が出る。「プロファイルを自動判定」は信頼度が閾値以上ならその業務プロファイルを選び、閾値未満なら選択を変えずに警告を出す（e2e: `nl2sql-workflows.spec.ts`〔自動判定・低信頼度〕） | `api/recommend-profile.request.json`、`mock-responses/recommend-profile.success.json` |
 | QRY-004 | schema 参照挿入 | 「スキーマ参照」の表を開き、表・列をクリック | 「質問」のカーソル位置へ日本語論理名が挿入され、続けて挿入すると改行で区切られる（e2e: `nl2sql-workflows.spec.ts`〔表名の挿入・連続挿入〕） | `mock-responses/schema-object-detail.orders.json` |
-| QRY-005 | engine 切替 | 「実行エンジン」で「Select AI」・「Select AI Agent」・「Enterprise AI Direct」を選び、「SQL を生成して実行」 | `POST /api/nl2sql/jobs` の payload の `engine` が選択値（`select_ai` / `select_ai_agent` / `enterprise_ai_direct`）になる（e2e: `nl2sql-workflows.spec.ts`〔3 つの選択肢と既定〕、`nl2sql-execution-options.spec.ts`〔`select_ai_agent` の payload〕） | `api/job-create.request.json` |
-| QRY-006 | Select AI override | 「Select AI」で「今回だけの生成条件」を開き、「今回の追加条件」と「ロールを上書き」の「アシスタントロール」を入力して「SQL を生成して実行」 | job の payload に `select_ai_overrides`（`role`・`additional_instructions`）が含まれ、「条件あり」が表示される（e2e: `nl2sql-workflows.spec.ts`） | `api/preview-select-ai-overrides.request.json`（`select_ai_overrides` の形） |
-| QRY-007 | override 不正組合せ | 「Select AI」で生成条件を入力した後に「Enterprise AI Direct」へ切り替える。別に、`engine=enterprise_ai_direct` と `select_ai_overrides` を付けた payload を `POST /api/nl2sql/jobs` へ直接送る | 画面は「今回だけの生成条件は Select AI 実行時のみ適用されます。」を出し、job の payload の `select_ai_overrides` は `null` になる。API へ直接送ると 422 で `select_ai_overrides は engine=select_ai の場合のみ指定できます。` を返す（e2e: `nl2sql-execution-options.spec.ts`〔画面の案内〕） | `api/preview-invalid-overrides.request.json`（`engine` と `select_ai_overrides` の組合せ） |
+| QRY-006 | Select AI override | 「今回だけの生成条件」を開き、「今回の追加条件」と「ロールを上書き」の「アシスタントロール」を入力して「SQL を生成して実行」 | job の payload に `select_ai_overrides`（`role`・`additional_instructions`）が含まれ、「条件あり」が表示される（e2e: `nl2sql-workflows.spec.ts`） | `api/preview-select-ai-overrides.request.json`（`select_ai_overrides` の形） |
 | QRY-008 | 質問 rewrite(用語置換のみ) | 「実行オプション」の「用語・同義語を使う」を ON にして「SQL を生成して実行」 | `POST /api/nl2sql/rewrite` の後に job を投入する。用語の置換が起きたときだけ書き換えカード（「変更前の質問」・「生成に使用される質問」・「変更を適用」）が出る。無変換ならカードは出ず、件数表現などは追加されない。job には元の質問と `use_glossary: true` を送る（e2e: `nl2sql-execution-options.spec.ts`、`nl2sql-workflows.spec.ts`〔原文と glossary flag で投入〕） | `api/rewrite.request.json`、`mock-responses/rewrite.success.json` |
-| QRY-009 | similar history | 「Enterprise AI Direct」を選び、質問を 4 文字以上入力して 650ms 待つ | 「参考履歴」に件数、「管理者レビュー結果: 良いのみ」、管理者レビューが良い履歴だけの「類似度 …%」・理由・SQL が表示される。「Select AI」・「Select AI Agent」では参考履歴を検索・表示しない（e2e: `nl2sql-workflows.spec.ts`） | `api/similar-history.request.json`、`mock-responses/similar-history.success.json` |
 | QRY-011 | 生成 SQL のブロック | DML を誘導する質問で「SQL を生成して実行」し、job が安全検査で止まる（`error_code=SQL_BLOCKED`） | 進行状況に失敗とブロックの理由が表示され、実行していない SQL の結果を「0 件」として表示しない（e2e: `nl2sql-workflows.spec.ts`〔安全検査での遮断〕） | `mock-responses/preview.blocked.json`（`safety` の形） |
 | QRY-013 | 非同期 run | 「SQL を生成して実行」を押す | `POST /api/nl2sql/jobs` で job を作成し、`GET /api/nl2sql/jobs/{job_id}` の polling 中は段階ごとの進行状況（`OperationStatusStrip`）と「実行を中止」が表示され、done で生成 SQL（「安全」）・「実行結果（… 行）」と「アプリ内フィードバック」が表示される（e2e: `nl2sql-workflows.spec.ts`〔job の流れ・段階別の進捗〕） | `mock-responses/jobs.created.json`、`mock-responses/job.running.json`、`mock-responses/job.done.json` |
 | QRY-014 | job error | job が error で返る | 進行状況（`OperationStatusStrip`）に失敗した段階とエラーの文が出て、結果表は表示されない。「質問」は残り、「SQL を生成して実行」をもう一度押せる（e2e: `nl2sql-workflows.spec.ts`〔失敗段階・入力の保持〕） | `mock-responses/job.error.json` |
@@ -161,8 +156,8 @@ updated: 2026-12-07
 | HIS-002 | 空状態 | history が空 | 「まだ実行がありません」と「SQL 生成を開く」が表示される（e2e: `history-management.spec.ts`） | `mock-responses/history.empty.json` |
 | HIS-003 | 検索 filter | 「実行履歴を検索」に語を入力 | 検索語が `GET /api/nl2sql/history` へ渡り、サーバーが返した行だけ表示される。0 件なら「条件に一致する実行がありません」と「条件をクリア」が出る（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
 | HIS-005 | 状態の絞り込み | 「状態」で「完了」・「ブロック」・「停止」を切り替える | 条件が API へ渡り、ブロックした実行が分けて表示される（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
-| HIS-007 | 詳細 | 一覧の質問のリンクを押す | `?id=` の全幅の「実行の詳細」が開き、概要（業務プロファイル・生成の方式・結果の行数など）→「処理の経過」→「SQL と結果」（実行した SQL）→「フィードバック」の順に表示される。「一覧へ戻る」で条件とページが戻る（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
-| HIS-008 | SQL 生成で開く | 自分の SQL 生成の実行の詳細で「SQL 生成で開く」を押す | `/query` に遷移し、質問・実行エンジン・業務プロファイルが入る。SQL の生成と実行はしない。他の人の実行と MCP の実行には出ない（e2e: `nl2sql-workflows.spec.ts`） | `mock-responses/history.success.json` |
+| HIS-007 | 詳細 | 一覧の質問のリンクを押す | `?id=` の全幅の「実行の詳細」が開き、概要（業務プロファイル・結果の行数など）→「処理の経過」→「SQL と結果」（実行した SQL）→「フィードバック」の順に表示される。「一覧へ戻る」で条件とページが戻る（e2e: `history-management.spec.ts`） | `mock-responses/history.success.json` |
+| HIS-008 | SQL 生成で開く | 自分の SQL 生成の実行の詳細で「SQL 生成で開く」を押す | `/query` に遷移し、質問・業務プロファイルが入る。SQL の生成と実行はしない。他の人の実行と MCP の実行には出ない（e2e: `nl2sql-workflows.spec.ts`） | `mock-responses/history.success.json` |
 | HIS-009 | refresh | 「最新情報を取得」を押す | 押したボタンが処理中になり、取得の後に「最新の状態に更新しました。」の通知が出る | `mock-responses/history.success.json` |
 | HIS-010 | load error | history GET を 500 にする | 一覧の位置に「実行履歴を読み込めませんでした。」と「再試行」が表示され、前の一覧があれば残す（e2e: `history-management.spec.ts`） | `mock-responses/error.persistence-unavailable.json` |
 

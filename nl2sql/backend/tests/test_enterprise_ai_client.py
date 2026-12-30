@@ -82,8 +82,8 @@ def test_reverse_retry_uses_typed_http_errors(monkeypatch: pytest.MonkeyPatch) -
             "Client",
             lambda transport=transport, **kwargs: real_client(transport=transport, **kwargs),
         )
-        with pytest.raises(module.EnterpriseAiDirectError) as error:
-            client = module.OciEnterpriseAiDirectClient(settings)
+        with pytest.raises(module.EnterpriseAiError) as error:
+            client = module.OciEnterpriseAiHttpClient(settings)
             client._post_json(
                 {}, connection=client.connection(""), path="/responses", max_retries=0
             )
@@ -159,8 +159,8 @@ def test_configuration_failures_are_classified_and_not_retried(
         return httpx.Response(status, text=body)
 
     _mock_http(monkeypatch, handler)
-    client = module.OciEnterpriseAiDirectClient(_direct_settings())
-    with pytest.raises(module.EnterpriseAiDirectError) as raised:
+    client = module.OciEnterpriseAiHttpClient(_direct_settings())
+    with pytest.raises(module.EnterpriseAiError) as raised:
         client.generate(prompt="社員一覧", context="", system_prompt="SQL", max_retries=3)
 
     error = raised.value
@@ -192,8 +192,8 @@ def test_unavailable_is_still_retried(monkeypatch: pytest.MonkeyPatch) -> None:
 
     _mock_http(monkeypatch, handler)
     monkeypatch.setattr("time.sleep", lambda _seconds: None)
-    client = module.OciEnterpriseAiDirectClient(_direct_settings())
-    with pytest.raises(module.EnterpriseAiDirectError) as raised:
+    client = module.OciEnterpriseAiHttpClient(_direct_settings())
+    with pytest.raises(module.EnterpriseAiError) as raised:
         client.generate(prompt="社員一覧", context="", system_prompt="SQL", max_retries=2)
 
     assert len(calls) == 3
@@ -225,7 +225,7 @@ def test_direct_call_uses_system_default_text_model_and_its_connection(
         return httpx.Response(200, json={"output_text": '{"text":"ok"}'})
 
     _mock_http(monkeypatch, handler)
-    client = module.OciEnterpriseAiDirectClient(_direct_settings())
+    client = module.OciEnterpriseAiHttpClient(_direct_settings())
     client.generate(prompt="社員一覧", context="", system_prompt="SQL")
 
     url, payload, project = seen[0]
@@ -249,7 +249,7 @@ def test_model_call_snapshot_includes_schema_and_returned_output(
         monkeypatch,
         lambda request: httpx.Response(200, json={"output_text": '{"text":"synthetic-result"}'}),
     )
-    client = module.OciEnterpriseAiDirectClient(_direct_settings())
+    client = module.OciEnterpriseAiHttpClient(_direct_settings())
     with operation_trace("synthetic", operation_id="a") as trace:
         client.generate(prompt="synthetic-input", context="", system_prompt="synthetic-system")
     span = next(s for s in trace.spans if s.operation_name == "gen_ai.chat")

@@ -1,10 +1,10 @@
 ---
 title: "Enterprise AI の Responses Structured Outputs（Issue #431）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-09-11
-updated: 2026-09-11
+updated: 2026-12-30
 ---
 
 # Enterprise AI の Responses Structured Outputs（Issue #431）
@@ -23,7 +23,7 @@ LLM/VLM の接続先は既存の OCI Enterprise AI を維持し、Responses 互�
 |---|---|
 | SQL → 物理構造、業務論理構造 | `StructureOutput.logical_structure`（Markdown 本文） |
 | 業務論理構造 → 自然言語の質問 | `QuestionOutput.question` |
-| 論理構造 / 質問 → SQL、Enterprise AI Direct SQL 生成 | `SqlOutput.sql`, `explanation` |
+| 論理構造 / 質問 → SQL、DB 管理チャットの SQL | `SqlOutput.sql`, `explanation` |
 | SQL 詳細解析 | `_SqlAnalysisLlmPayload` |
 | COMMENT 候補 | `CommentsOutput.suggestions` |
 | COMMENT / ANNOTATIONS SQL 生成 | `SqlOutput` |

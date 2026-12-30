@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import pytest
 
-from app.features.nl2sql.models import Nl2SqlEngine
 from app.features.nl2sql.service import GeneratedSql, Nl2SqlService
 from app.features.nl2sql.sql_lexing import use_session_current_datetime
 from app.features.nl2sql.store import MemoryNl2SqlStore
@@ -80,7 +79,6 @@ _UNUSED = cast(Any, None)
 
 def _generated(sql: str) -> GeneratedSql:
     return GeneratedSql(
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         generated_sql=sql,
         explanation="",
         engine_meta={"provider": "stub"},
@@ -93,36 +91,34 @@ def test_generated_sql_uses_session_current_datetime(monkeypatch: pytest.MonkeyP
     def generate(*_args: Any, **_kwargs: Any) -> GeneratedSql:
         return _generated("SELECT ID FROM APP.ORDERS WHERE DUE_DATE < TRUNC(SYSDATE)")
 
-    monkeypatch.setattr(service, "_generate_sql_with_engine", generate)
+    monkeypatch.setattr(service, "_generate_sql_once", generate)
     generated = service._generate_sql(  # noqa: SLF001
-        Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         "q",
         _UNUSED,
         _UNUSED,
         None,
-        [],
     )
 
     # 画面・履歴・実行の SQL は同じ（置き換えた後の SQL）。
     assert generated.generated_sql == (
         "SELECT ID FROM APP.ORDERS WHERE DUE_DATE < TRUNC(CURRENT_DATE)"
     )
+    generated.engine_meta.pop("generation_elapsed_ms")
     assert generated.engine_meta == {"provider": "stub", "session_current_datetime": True}
 
 
 def test_generated_sql_without_db_clock_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     original = _generated("SELECT ID FROM APP.ORDERS WHERE ORDER_DATE >= DATE '2026-10-01'")
-    monkeypatch.setattr(service, "_generate_sql_with_engine", lambda *_a, **_k: original)
+    monkeypatch.setattr(service, "_generate_sql_once", lambda *_a, **_k: original)
 
     generated = service._generate_sql(  # noqa: SLF001
-        Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         "q",
         _UNUSED,
         _UNUSED,
         None,
-        [],
     )
 
     assert generated.generated_sql == original.generated_sql
+    generated.engine_meta.pop("generation_elapsed_ms")
     assert generated.engine_meta == {"provider": "stub"}

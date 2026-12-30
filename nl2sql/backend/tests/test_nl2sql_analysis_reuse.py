@@ -16,7 +16,6 @@ from app.features.nl2sql.models import (
     AllowedObjects,
     JobCreateRequest,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SafetyReport,
     SchemaCatalog,
@@ -120,7 +119,6 @@ def test_job_analyzes_generated_sql_only_once(monkeypatch: pytest.MonkeyPatch) -
     created = service.start_job(
         JobCreateRequest(
             question="注文一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
             profile_id=_PROFILE_ID,
         ),
         actor_user_uuid="user-1",

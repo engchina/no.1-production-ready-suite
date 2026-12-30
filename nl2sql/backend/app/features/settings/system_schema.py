@@ -50,6 +50,7 @@ _CREATE_OBJECT_PATTERN = re.compile(
     r"(TABLE|INDEX|SEQUENCE|PACKAGE(?:\s+BODY)?)\s+([A-Z][A-Z0-9_$#]*)",
     flags=re.IGNORECASE,
 )
+_ALTER_TABLE_PATTERN = re.compile(r"\bALTER\s+TABLE\s+([A-Z][A-Z0-9_$#]*)", flags=re.IGNORECASE)
 _ADD_CONSTRAINT_PATTERN = re.compile(
     r"^\s*ALTER\s+TABLE\s+([A-Z][A-Z0-9_$#]*)\s+" r"ADD\s+CONSTRAINT\s+([A-Z][A-Z0-9_$#]*)\b",
     flags=re.IGNORECASE | re.DOTALL,
@@ -81,6 +82,15 @@ class MigrationArtifact:
             for object_type, name in _CREATE_OBJECT_PATTERN.findall(
                 self.path.read_text(encoding="utf-8")
             )
+        )
+
+    @property
+    def altered_tables(self) -> frozenset[tuple[str, str]]:
+        """この artifact が形を変える表。"""
+
+        return frozenset(
+            (name.upper(), "TABLE")
+            for name in _ALTER_TABLE_PATTERN.findall(self.path.read_text(encoding="utf-8"))
         )
 
 
@@ -177,6 +187,15 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
             "チャットを 3 製品で 1 つにしたため、NL2SQL の前のチャットの会話・添付・共有と、"
             "その実行履歴を削除します。評価の付いた実行履歴は残ります。DB 管理チャット・SQL 生成・"
             "MCP・品質評価のデータは削除しません。"
+        ),
+    ),
+    MigrationArtifact(
+        34,
+        "034_evaluation_select_ai_only.sql",
+        "keep only the Select AI results of the quality evaluation",
+        destructive_note=(
+            "SQL の生成を Select AI だけにしたため、SQL 生成評価のうち、ほかの 2 つの方式で"
+            "測った結果を削除します。Select AI の結果は残ります。"
         ),
     ),
 )
@@ -288,7 +307,6 @@ PRESERVED_TABLES = frozenset(
         "NL2SQL_APP_ROLE_PROFILES",
         "NL2SQL_APP_DATA_ENTITLEMENTS",
         "NL2SQL_DEEPSEC_MIGRATIONS",
-        "NL2SQL_FEEDBACK_VECTORS",
     }
 )
 
@@ -646,7 +664,10 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             )
 
     def _plan_migrations(self, status: dict[str, Any]) -> list[MigrationArtifact]:
-        """未適用/checksum 不一致と欠損 object の所有 migration だけを選ぶ。"""
+        """未適用/checksum 不一致と欠損 object の所有 migration だけを選ぶ。
+
+        作り直す表には、その形を後から変えた migration も当てる（古い形のまま ready にしない）。
+        """
 
         pending_versions = {int(version) for version in status["pending_versions"]}
         missing_objects = {
@@ -667,7 +688,9 @@ class SystemSchemaManager(SystemSchemaManagerBase):
             migration
             for migration in MIGRATIONS
             if migration.version in pending_versions
-            or bool(migration.created_objects.intersection(missing_objects))
+            or bool(
+                (migration.created_objects | migration.altered_tables).intersection(missing_objects)
+            )
         ]
 
     def _status_on(self, connection: Any) -> dict[str, Any]:

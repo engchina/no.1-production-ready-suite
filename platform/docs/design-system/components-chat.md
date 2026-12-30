@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.0.0
+version: 3.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # 共有 UI の部品の参照: チャット
@@ -327,11 +327,11 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
   sendTestId="chat-send"
   options={
     <ChatComposerOption
-      label={t("chat.engine")}        // 「生成方法」
+      label={t("chat.agent")}         // 「業務 Agent」
       labelDecorative                 // 中の SelectField が同じ名前を labelHidden で持つ
-      info={{ label: t("chat.engine.infoLabel"), content: description, contentId }}
+      info={{ label: t("chat.agent.infoLabel"), content: description, contentId }}
     >
-      <SelectField id="engine" label={t("chat.engine")} labelHidden size="sm" width="sm" … />
+      <SelectField id="agent" label={t("chat.agent")} labelHidden size="sm" width="sm" … />
     </ChatComposerOption>
   }
   notices={credentialBlocked ? <SelectAiCredentialPrecondition … /> : null}  // 送信の前の案内（入力欄の上）
@@ -347,12 +347,12 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 | 入力欄は 3.5 行から入力の量に合わせて伸びる（`TextareaField` の `autoGrow`）。上限は 10 行と、画面の高さから決めた値（lg 以上は 1/4、lg 未満は 30dvh − 7rem）の小さい方で、超えたら欄の中でスクロールする（#7299） | 会話の欄は残りの高さなので、低い画面・375px・拡大では伸びを抑えて会話を読めるように残す |
 | 入力欄の名前は「質問」に 3 製品でそろえ、画面には出さない（placeholder で目的を示す） | 製品ごとに「メッセージを入力…」「クエリ」「質問」と違っていた。目的は会話の領域から分かる |
 | 設定の行は「名前・info アイコン・選択」。説明は常設しない | 入力欄の上を説明の文で埋めない（#901） |
-| 送信の前の案内（送ると失敗しうる・送れない条件。Agent の削除されたスキル、NL2SQL の Select AI の認証の前提・添付を使わないエンジン）は `notices`（入力欄の領域の先頭）に出す（#5412） | 案内は起点の操作の前・原因の近くに読ませる。入力欄・送信のボタンの下に出すと、送った後に気づく（NN/g のエラー表示の指針、Carbon の inline notification。チャットの送信の欄の直上は Slack・Teams・ChatGPT と同じ） |
+| 送信の前の案内（送ると失敗しうる・送れない条件。Agent の削除されたスキル、DB 管理チャットの事前条件）は `notices`（入力欄の領域の先頭）に出す（#5412） | 案内は起点の操作の前・原因の近くに読ませる。入力欄・送信のボタンの下に出すと、送った後に気づく（NN/g のエラー表示の指針、Carbon の inline notification。チャットの送信の欄の直上は Slack・Teams・ChatGPT と同じ） |
 | 停止の失敗などの操作の後の通知は `footer`（入力欄の下）に出す | 起点の操作（送信 / 停止のボタン）の直下（messaging.md §10） |
 | 閲覧だけの会話（system_admin が開いた他の利用者の会話）では、この部品を置かず `ChatReadOnlyNotice` を置く（#3244。#1954 の送る前の案内 `notice` は外した） | 他の利用者の会話には送れない（backend も 403）。送れない入力欄を無効にして残さない |
 
 - 単体テストは `packages/ui/tests/chat-composer.test.tsx`。伸び縮みの実ブラウザは 3 製品の `composer-auto-grow.spec.ts`（操作は共通の `packages/ui/e2e/composer-auto-grow-scenario.ts`）。
-- 使う所: RAG・NL2SQL（「生成方法」の `SelectField`、上限 10,000 文字）・Agent。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 2 つ以上のときだけ出す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 生成方法〔NL2SQL〕・分類〔RAG〕 → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
+- 使う所: 3 製品で共通のチャットと、NL2SQL の DB 管理チャット。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 2 つ以上のときだけ出す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
 
 ---
 

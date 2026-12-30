@@ -185,14 +185,11 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_allowed_objects_rejects_wildcard_when_columns_are_limited",
             "test_analyze_repairs_first_select_from_multi_statement",
             "test_analyze_reports_limit_clause_without_default_fetch_first",
-            "test_asset_refresh",
-            "test_auto_engine_is_not_accepted_by_preview_or_job_api",
             "test_demo_learning_seed_no_longer_creates_fixed_business_history",
             "test_diagnostics_reads_platform_env_file_not_current_working_directory",
             "test_execute_on_empty_catalog_returns_schema_empty_error_code",
             "test_execute_oracle_adapter_error_returns_http_502",
             "test_execute_rejects_unsafe_sql",
-            "test_feedback_history_is_retrieved_as_similar_few_shot",
             "test_health",
             "test_nl2sql_starts_with_empty_business_catalog_and_profile",
             "test_profile_crud_create_update_archive_delete",
@@ -205,7 +202,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_schema_catalog_returns_tables_for_picker",
             "test_schema_import_csv_route_was_removed",
             "test_schema_refresh_sync_route_was_removed_from_runtime_and_openapi",
-            "test_select_ai_overrides_require_select_ai_engine",
         }
     ),
     "nl2sql/backend/tests/test_mcp.py": frozenset(
@@ -228,7 +224,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_query_requires_generate_and_execute_permissions",
             "test_query_returns_pending_job_after_wait_and_get_job_continues",
             "test_query_selects_the_only_usable_profile_for_an_unusable_id",
-            "test_query_uses_profile_default_engine",
             "test_query_with_sql_statement_runs_requirement_check_like_any_question",
             "test_query_without_a_decided_profile_returns_candidates",
             "test_query_without_profile_id_uses_the_recommended_profile",
@@ -333,7 +328,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
     "nl2sql/backend/tests/test_nl2sql_select_ai_credential_ops.py": frozenset(
         {
             "test_credential_readiness_api_reports_the_state",
-            "test_quality_evaluation_with_select_ai_engine_returns_409_before_submit",
+            "test_quality_evaluation_returns_409_before_submit",
             "test_select_ai_asset_refresh_returns_409_without_credential",
             "test_synthetic_run_returns_409_before_creating_run",
         }

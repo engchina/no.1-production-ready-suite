@@ -135,14 +135,14 @@ def test_data_measured_unique_column_counts_as_key() -> None:
     assert report.violations == [] and report.unchecked == []
 
 
-# --- 生成と実行の前の検査（3 エンジンとも 1 回の差し戻し、2 回目は SQL を見せて止める） ---
+# --- 生成と実行の前の検査（1 回の差し戻し、2 回目は SQL を見せて止める） ---
 
 BAD = "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID"
 GOOD = "SELECT SUM(p.AMOUNT) FROM XP p WHERE EXISTS (SELECT 1 FROM XC c WHERE c.PARENT_ID = p.ID)"
 
 
 def _service(
-    monkeypatch: pytest.MonkeyPatch, outputs: list[str], engine: Any
+    monkeypatch: pytest.MonkeyPatch, outputs: list[str]
 ) -> tuple[Any, list[dict[str, Any]]]:
     from app.features.nl2sql.models import SchemaCatalog
     from app.features.nl2sql.service import GeneratedSql, Nl2SqlService
@@ -157,52 +157,40 @@ def _service(
     def generate(*args: Any, **kwargs: Any) -> Any:
         calls.append(kwargs)
         return GeneratedSql(
-            engine=engine,
             generated_sql=outputs[min(len(calls), len(outputs)) - 1],
             explanation="",
             engine_meta={},
             schema_catalog=catalog,
         )
 
-    monkeypatch.setattr(service, "_generate_sql_with_engine", generate)
+    monkeypatch.setattr(service, "_generate_sql_once", generate)
     return service, calls
 
 
-ENGINES = ["select_ai", "select_ai_agent", "enterprise_ai_direct"]
+def test_generation_is_repeated_once_with_reasons(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.models import AllowedObjects, Nl2SqlProfile
 
-
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_each_engine_regenerates_once_with_reasons(
-    monkeypatch: pytest.MonkeyPatch, engine_name: str
-) -> None:
-    from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine, Nl2SqlProfile
-
-    engine = Nl2SqlEngine(engine_name)
-    service, calls = _service(monkeypatch, [BAD, GOOD], engine)
+    service, calls = _service(monkeypatch, [BAD, GOOD])
     result = service._generate_sql(
-        engine, "合成の質問", Nl2SqlProfile(id="p", name="p"), AllowedObjects(), 10, []
+        "合成の質問", Nl2SqlProfile(id="p", name="p"), AllowedObjects(), 10
     )
     assert result.generated_sql == GOOD
     assert len(calls) == 2
-    feedback = calls[1]["generation_feedback"]
-    assert feedback["fanout"] is True and feedback["rejected_sql"] == BAD
-    assert feedback["violations"][0].startswith("SQL_FANOUT_DUPLICATE_COUNT")
+    assert calls[0]["fanout_repair"] == ""
+    assert BAD in calls[1]["fanout_repair"]
+    assert "SQL_FANOUT_DUPLICATE_COUNT" in calls[1]["fanout_repair"]
     assert result.engine_meta["fanout_regenerated"] is True
 
 
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_second_violation_is_shown_but_not_executed(
-    monkeypatch: pytest.MonkeyPatch, engine_name: str
-) -> None:
-    from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine, Nl2SqlProfile
+def test_second_violation_is_shown_but_not_executed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.features.nl2sql.models import AllowedObjects, Nl2SqlProfile
 
-    engine = Nl2SqlEngine(engine_name)
-    service, calls = _service(monkeypatch, [BAD, BAD], engine)
+    service, calls = _service(monkeypatch, [BAD, BAD])
     profile = Nl2SqlProfile(id="p", name="p")
-    result = service._generate_sql(engine, "合成の質問", profile, AllowedObjects(), 10, [])
+    result = service._generate_sql("合成の質問", profile, AllowedObjects(), 10)
     assert len(calls) == 2 and result.generated_sql == BAD
     assert result.engine_meta["fanout_violations"]
-    analysis = service.analyze_sql(BAD, AllowedObjects(), 10, engine=engine)
+    analysis = service.analyze_sql(BAD, AllowedObjects(), 10, skip_safety_check=True)
     guarded = service._apply_fanout_guard(analysis, result.engine_meta)
     assert guarded.safety.is_safe is False
     assert guarded.executable_sql == ""
@@ -212,21 +200,17 @@ def test_second_violation_is_shown_but_not_executed(
 def test_guard_keeps_correct_sql_and_reports_unchecked_as_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine, Nl2SqlProfile
+    from app.features.nl2sql.models import AllowedObjects, Nl2SqlProfile
 
     unknown = "SELECT SUM(x.A) FROM NOT_IN_PROFILE x JOIN XP p ON 1 = 1"
-    service, _ = _service(monkeypatch, [GOOD], Nl2SqlEngine.SELECT_AI)
+    service, _ = _service(monkeypatch, [GOOD])
     profile = Nl2SqlProfile(id="p", name="p")
-    good = service._generate_sql(
-        Nl2SqlEngine.SELECT_AI, "合成の質問", profile, AllowedObjects(), 10, []
-    )
-    analysis = service.analyze_sql(GOOD, AllowedObjects(), 10, engine=Nl2SqlEngine.SELECT_AI)
+    good = service._generate_sql("合成の質問", profile, AllowedObjects(), 10)
+    analysis = service.analyze_sql(GOOD, AllowedObjects(), 10)
     assert service._apply_fanout_guard(analysis, good.engine_meta) == analysis
-    service, _ = _service(monkeypatch, [unknown], Nl2SqlEngine.SELECT_AI)
-    result = service._generate_sql(
-        Nl2SqlEngine.SELECT_AI, "合成の質問", profile, AllowedObjects(), 10, []
-    )
-    analysis = service.analyze_sql(unknown, AllowedObjects(), 10, engine=Nl2SqlEngine.SELECT_AI)
+    service, _ = _service(monkeypatch, [unknown])
+    result = service._generate_sql("合成の質問", profile, AllowedObjects(), 10)
+    analysis = service.analyze_sql(unknown, AllowedObjects(), 10)
     guarded = service._apply_fanout_guard(analysis, result.engine_meta)
     assert guarded.safety.is_safe == analysis.safety.is_safe
     assert any("未検査" in w for w in guarded.safety.warnings)
@@ -235,9 +219,7 @@ def test_guard_keeps_correct_sql_and_reports_unchecked_as_warning(
 def test_select_ai_receives_repair_block_after_question() -> None:
     from app.features.nl2sql.service import _fanout_repair_block
 
-    block = _fanout_repair_block(
-        {"rejected_sql": BAD, "violations": ["SQL_FANOUT_DUPLICATE_COUNT: 理由"], "fanout": True}
-    )
+    block = _fanout_repair_block(BAD, ["SQL_FANOUT_DUPLICATE_COUNT: 理由"])
     assert block.startswith("## 前回の SQL を直す")
     assert f"<rejected_sql>\n{BAD}\n</rejected_sql>" in block
     assert "- SQL_FANOUT_DUPLICATE_COUNT: 理由" in block
@@ -361,10 +343,9 @@ def test_left_join_without_null_filter_still_violates() -> None:
 def test_keys_come_from_profile_catalog_not_model_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Direct のモデル用の辞書は列の採取を外すので、業務プロファイルの辞書のキーを使う。"""
+    """生成の結果に付いた辞書ではなく、業務プロファイルの辞書のキーを使う。"""
     from app.features.nl2sql.models import (
         AllowedObjects,
-        Nl2SqlEngine,
         Nl2SqlProfile,
         SchemaCatalog,
         SchemaColumnProfile,
@@ -373,16 +354,14 @@ def test_keys_come_from_profile_catalog_not_model_catalog(
     children = _table("XC", ["ID", "PARENT_ID", "QTY"], [["ID"]])
     children.columns[1].profile = SchemaColumnProfile(is_unique=True)
     sql = "SELECT SUM(p.AMOUNT) FROM XP p JOIN XC c ON c.PARENT_ID = p.ID"
-    service, _ = _service(monkeypatch, [sql], Nl2SqlEngine.ENTERPRISE_AI_DIRECT)
+    service, _ = _service(monkeypatch, [sql])
     full = SchemaCatalog(refreshed_at="2026-01-01", tables=[PARENTS, children])
     monkeypatch.setattr(service, "_generation_schema_catalog", lambda *a, **k: full)
     result = service._generate_sql(
-        Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         "合成の質問",
         Nl2SqlProfile(id="p", name="p"),
         AllowedObjects(),
         10,
-        [],
     )
     assert "fanout_violations" not in result.engine_meta
 

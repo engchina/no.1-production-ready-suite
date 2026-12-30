@@ -7,13 +7,11 @@
     "finished_at": "2026-08-12T00:00:02Z",
     "elapsed_ms": 980,
     "result": {
-      "engine": "select_ai",
       "engine_meta": {
         "runtime": "deterministic",
         "profile_id": "default",
         "model": "cohere.command-r-plus"
       },
-      "fallback_reason": "",
       "original_question": "今月の受注金額上位5件を表示してください",
       "rewritten_question": "今月の受注金額上位5件を表示",
       "generated_sql": "SELECT ORDER_ID, CUSTOMER_ID, TOTAL_AMOUNT FROM APP.ORDERS WHERE ORDER_DATE >= DATE '2026-08-01' ORDER BY TOTAL_AMOUNT DESC FETCH FIRST 5 ROWS ONLY",

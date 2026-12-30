@@ -9,8 +9,6 @@ from typing import Any, Literal
 from pr_backend_core import Page
 from pydantic import BaseModel, Field, field_validator
 
-from .models import Nl2SqlEngine
-
 
 class QualityEvaluationStatus(StrEnum):
     PENDING = "pending"
@@ -83,7 +81,7 @@ class QualityEvaluationJudge(BaseModel):
 class QualityEvaluationDeterministicAnalysis(BaseModel):
     is_safe: bool = False
     is_select_only: bool = False
-    # 安全確認をしたか。Select AI / Select AI Agent の SQL は省略する（#1523）。
+    # 安全確認をしたか。Select AI の SQL は省略する（#1523）。
     safety_checked: bool = True
     referenced_objects: list[str] = Field(default_factory=list)
     structure_summary: str = ""
@@ -98,7 +96,6 @@ class QualityEvaluationResult(BaseModel):
     excel_row: int = Field(ge=2)
     question: str
     expected_sql: str
-    engine: Nl2SqlEngine
     repetition_no: int = Field(ge=1, le=10)
     generated_sql: str = ""
     normalized_sql: str = ""
@@ -119,8 +116,7 @@ class QualityEvaluationResult(BaseModel):
         return bool(self.generated_sql) and not self.generation_error
 
 
-class QualityEvaluationEngineSummary(BaseModel):
-    engine: Nl2SqlEngine
+class QualityEvaluationResultSummary(BaseModel):
     total_attempts: int = 0
     generation_successes: int = 0
     generation_success_rate: float = 0.0
@@ -133,7 +129,7 @@ class QualityEvaluationEngineSummary(BaseModel):
 
 
 class QualityEvaluationRunningAttempt(BaseModel):
-    """実行中の 1 つの試行（ケース・engine・繰り返しの位置と開始時刻。#2059）。
+    """実行中の 1 つの試行（ケース・繰り返しの位置と開始時刻。#2059）。
 
     試行は上限つきの並行で実行するため、job の記録は実行中の試行を複数持つ。lease の再取得の
     ときは、時間切れになった試行をそれぞれ時間切れの結果として記録する。
@@ -141,12 +137,11 @@ class QualityEvaluationRunningAttempt(BaseModel):
 
     case_no: int = Field(ge=1)
     case_id: str
-    engine: Nl2SqlEngine
     repetition_no: int = Field(ge=1, le=10)
     started_at: str
 
-    def key(self) -> tuple[int, str, int]:
-        return (self.case_no, self.engine.value, self.repetition_no)
+    def key(self) -> tuple[int, int]:
+        return (self.case_no, self.repetition_no)
 
 
 class QualityEvaluationRunningAttemptSummary(QualityEvaluationRunningAttempt):
@@ -160,7 +155,6 @@ class QualityEvaluationJobRecord(BaseModel):
     profile_id: str
     profile_name: str
     profile_category: str = ""
-    engines: list[Nl2SqlEngine]
     repeat_count: int = Field(ge=1, le=10)
     cases: list[QualityEvaluationCase]
     status: QualityEvaluationStatus = QualityEvaluationStatus.PENDING
@@ -171,7 +165,6 @@ class QualityEvaluationJobRecord(BaseModel):
     # 実行中の試行（開始の順。#2059）と、試行を同時に実行する数の上限。
     running_attempts: list[QualityEvaluationRunningAttempt] = Field(default_factory=list)
     concurrency: int = Field(default=1, ge=1)
-    engine_summaries: list[QualityEvaluationEngineSummary] = Field(default_factory=list)
     actor_user_uuid: str = ""
     input_filename: str = ""
     worker_id: str = ""
@@ -201,7 +194,6 @@ class QualityEvaluationJobSummary(BaseModel):
     profile_id: str
     profile_name: str
     profile_category: str = ""
-    engines: list[Nl2SqlEngine]
     repeat_count: int
     case_count: int
     total_attempts: int
@@ -211,14 +203,14 @@ class QualityEvaluationJobSummary(BaseModel):
     status: QualityEvaluationStatus
     # 実行中の試行のうち最も前に始めたもの（時間切れに最も近い試行。#2059）。
     current_case_id: str = ""
-    current_engine: Nl2SqlEngine | None = None
     current_repetition: int = 0
     current_attempt_started_at: str | None = None
     current_attempt_deadline_at: str | None = None
     # 実行中の試行（開始の順）と、試行を同時に実行する数の上限（#2059）。
     running_attempts: list[QualityEvaluationRunningAttemptSummary] = Field(default_factory=list)
     concurrency: int = 1
-    engine_summaries: list[QualityEvaluationEngineSummary] = Field(default_factory=list)
+    # 結果の集計。終わった評価の詳細だけが持つ（結果の明細から数える）。
+    result_summary: QualityEvaluationResultSummary | None = None
     error_message: str = ""
     heartbeat_at: str | None = None
     lease_expires_at: str | None = None
@@ -243,9 +235,7 @@ class QualityEvaluationResultPage(Page[QualityEvaluationResult]):
     """SQL 生成評価の結果明細のページ（任意のページへ移る offset 型。#1891）。"""
 
 
-class QualityEvaluationEngineCapability(BaseModel):
-    engine: Nl2SqlEngine
-    label: str
+class QualityEvaluationGenerationCapability(BaseModel):
     available: bool
     reason: str = ""
 
@@ -266,7 +256,7 @@ class QualityEvaluationLimits(BaseModel):
 
 
 class QualityEvaluationCapabilities(BaseModel):
-    engines: list[QualityEvaluationEngineCapability]
+    generation: QualityEvaluationGenerationCapability
     judge: QualityEvaluationJudgeCapability
     limits: QualityEvaluationLimits
 
@@ -305,7 +295,6 @@ def job_summary(job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
         profile_id=job.profile_id,
         profile_name=job.profile_name,
         profile_category=job.profile_category,
-        engines=job.engines,
         repeat_count=job.repeat_count,
         case_count=len(job.cases),
         total_attempts=job.total_attempts,
@@ -314,13 +303,11 @@ def job_summary(job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
         error_count=job.error_count,
         status=job.status,
         current_case_id=oldest.case_id if oldest else "",
-        current_engine=oldest.engine if oldest else None,
         current_repetition=oldest.repetition_no if oldest else 0,
         current_attempt_started_at=oldest.started_at if oldest else None,
         current_attempt_deadline_at=oldest.deadline_at if oldest else None,
         running_attempts=running,
         concurrency=job.concurrency,
-        engine_summaries=job.engine_summaries,
         error_message=job.error_message,
         heartbeat_at=job.heartbeat_at,
         lease_expires_at=job.lease_expires_at,

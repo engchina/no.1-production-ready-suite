@@ -30,7 +30,6 @@ from app.features.nl2sql.incremental_store import (
 from app.features.nl2sql.models import (
     JobCreateRequest,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SchemaCatalog,
     SchemaColumn,
@@ -449,7 +448,6 @@ def _run_query_job(service: Nl2SqlService) -> Counter[str]:
     created = service.start_job(
         JobCreateRequest(
             question="注文一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
             profile_id="orders-profile",
         ),
         actor_user_uuid="user-1",

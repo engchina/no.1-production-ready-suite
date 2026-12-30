@@ -66,16 +66,11 @@ from pr_system_settings.auth.visibility import (
     can_add_user_content,
     can_view_all_users_data,
 )
-from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.concurrency import run_sync_io
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql import router as nl2sql_router
-from app.features.nl2sql.generation_diagnostics import (
-    GenerationDiagnostics,
-    recorded_generation_diagnostics,
-)
 from app.features.nl2sql.guardrails import checked_fields
 from app.features.nl2sql.job_requirement import CLOSED_SESSION_STATUSES, RequirementOutput
 from app.features.nl2sql.models import (
@@ -105,7 +100,6 @@ from app.features.nl2sql.profile_access import (
 )
 from app.features.nl2sql.profile_schema import ProfileSchemaInput, ProfileSchemaPage
 from app.features.nl2sql.select_ai_readiness import (
-    SELECT_AI_CREDENTIAL_ENGINES,
     select_ai_credential_missing_message,
 )
 from app.features.nl2sql.service import (
@@ -137,7 +131,9 @@ SERVER_NAME = "production-ready-nl2sql"
 #    nl2sql_get_job も needs_clarification / unanswerable と requirement を返す。
 # 6: 選んだモデルを使わなかった理由（model_notice）と、Agent のチャットの評価を受け取る内部の
 #    ツールを足した（#7352）。
-MCP_OUTPUT_SCHEMA_VERSION = 6
+# 7: SQL の生成を Select AI だけにしたので、generation_diagnostics と model_notice を消した
+#    （D-7429）。
+MCP_OUTPUT_SCHEMA_VERSION = 7
 # 業務プロファイルを自動で 1 つに決められなかった nl2sql_query のエラー（#2355）。
 PROFILE_NOT_SELECTED_CODE = "NL2SQL_PROFILE_NOT_SELECTED"
 # そのエラーの message に示す推薦の候補の数。
@@ -150,10 +146,6 @@ MAX_WAIT_SECONDS = 45
 JOB_POLL_INTERVAL_SECONDS = 0.5
 _TERMINAL_STATUSES = frozenset({JobStatus.DONE, JobStatus.ERROR})
 _JOB_NOT_FOUND_MESSAGE = "指定されたジョブが見つかりません。"
-# 選んだモデルを使えない生成方法（D-7234。Select AI は DB のプロファイルのモデルを使う）。
-_MODEL_NOT_USED_MESSAGE = (
-    "この業務プロファイルは Select AI で SQL を生成するため、選んだモデルは使っていません。"
-)
 # 利用者が Agent の画面で付けた評価の、サービストークンの claim `purpose` の値（RAG と同じ）。
 ANSWER_FEEDBACK_PURPOSE = "answer_feedback"
 FEEDBACK_NOT_ALLOWED_CODE = "NL2SQL_FEEDBACK_NOT_ALLOWED"
@@ -336,15 +328,6 @@ class QueryInput(_Input):
             "利用者が選んでいないのに true にしない。answer と一緒には指定しない"
         ),
     )
-    model_id: str | None = Field(
-        default=None,
-        max_length=256,
-        description=(
-            "利用者が選んだ生成のモデル（モデルの設定で「チャットで選べる」にしたものだけ）。"
-            "省略すると既定のモデルを使う。Select AI で生成する業務プロファイルでは使わず、"
-            "結果の model_notice で知らせる"
-        ),
-    )
 
     @model_validator(mode="after")
     def _answer_needs_session(self) -> QueryInput:
@@ -481,11 +464,10 @@ class Nl2SqlJobResult(VersionedOutput):
     safety_check: Literal["checked", "skipped"] | None = Field(
         default=None,
         description=(
-            "SQL の安全確認。checked（確かめた）/ skipped（Select AI・Select AI Agent が生成した "
+            "SQL の安全確認。checked（確かめた）/ skipped（Select AI が生成した "
             "SELECT 文のため省略。業務プロファイルの表・列の範囲の照合も行わない）"
         ),
     )
-    generation_diagnostics: GenerationDiagnostics | None = None
     column_metadata: list[ResultColumnMetadata] = Field(default_factory=list)
     columns: list[str] = Field(default_factory=list)
     rows: list[dict[str, Any]] = Field(default_factory=list)
@@ -499,7 +481,6 @@ class Nl2SqlJobResult(VersionedOutput):
         description=(
             "失敗の分類。status が error のときは必ず入る。Oracle のエラーなら ORA-xxxxx / "
             "DPY-xxxx、それ以外は SQL_BLOCKED（安全性の判定で止めた）・"
-            "SQL_GENERATION_VALIDATION_FAILED（生成 SQL の列・構文を解決できない）・"
             "SQL_EXECUTION_FAILED・"
             "SCHEMA_CATALOG_EMPTY・JOB_CANCELLED・JOB_INTERRUPTED・NL2SQL_JOB_FAILED・"
             "NL2SQL_PROFILE_REVALIDATION_REQUIRED（公開の後に業務プロファイルか Schema が変わり、"
@@ -524,10 +505,6 @@ class Nl2SqlJobResult(VersionedOutput):
     # トークンで呼んだときは返さず、Agent の回答の末尾には Agent が付ける 1 つだけを出す）。
     notice: str | None = Field(
         default=None, description="利用者に回答を示すときは、末尾にこの文をそのまま添える。"
-    )
-    model_notice: str | None = Field(
-        default=None,
-        description="model_id で選んだモデルを使わなかったときの理由（それ以外は null）。",
     )
 
 
@@ -566,7 +543,7 @@ def _translate_domain_errors[A, R](
             # MCP で同じ。#3244）。
             raise _others_content_forbidden() from exc
         except SelectAiCredentialMissingError as exc:
-            # Select AI / Select AI Agent の生成は Credential が前提（画面の 409 と同じ。#1688）。
+            # Select AI の生成は Credential が前提（画面の 409 と同じ。#1688）。
             raise McpToolError(exc.code, select_ai_credential_missing_message(exc)) from exc
         except OntologyServiceError as exc:
             # SQL の生成前の確認の業務エラー（Schema が読めない・LLM が使えない・session の
@@ -677,9 +654,6 @@ def _job_result(job: JobData, *, include_notice: bool = False) -> Nl2SqlJobResul
     output.is_safe = safety.is_safe
     output.safety_issues = [*issues, *safety.warnings]
     output.safety_check = "checked" if safety.safety_checked else "skipped"
-    output.generation_diagnostics = recorded_generation_diagnostics(
-        result.engine_meta.get("generation_diagnostics")
-    )
     output.column_metadata = list(result.results.column_metadata)
     output.columns = list(result.results.columns)
     output.rows = list(result.results.rows)
@@ -688,8 +662,6 @@ def _job_result(job: JobData, *, include_notice: bool = False) -> Nl2SqlJobResul
     output.has_more = result.results.has_more
     output.truncated = result.results.truncated
     output.history_id = result.history_id or None
-    if job.model_id and result.engine in SELECT_AI_CREDENTIAL_ENGINES:
-        output.model_notice = _MODEL_NOT_USED_MESSAGE
     if include_notice and job.status == JobStatus.DONE:
         output.notice = result.notice
     return output
@@ -992,7 +964,6 @@ def build_mcp_server(request: Request) -> McpServer:
         if scoped is not None and profile_id not in scoped:
             raise _profile_scope_forbidden(profile_id)
         assert_profile_access(request, profile_id)
-        ensure_chat_model_selectable(get_settings(), arguments.model_id)
         if arguments.requirement_session_id is not None:
             # 確認の続きは持ち主だけ・同じ業務プロファイル・終わっていない確認（LLM を呼ばない
             # 検査なので、ジョブを作る前に呼び出しのエラーで返す）。
@@ -1008,7 +979,6 @@ def build_mcp_server(request: Request) -> McpServer:
                 profile_id=profile_id,
                 row_limit=arguments.row_limit,
                 use_glossary=arguments.use_glossary,
-                model_id=arguments.model_id,
                 requirement_step=JobRequirementStep(
                     session_id=arguments.requirement_session_id or "",
                     answer=JobRequirementAnswer.model_validate(answer.model_dump())

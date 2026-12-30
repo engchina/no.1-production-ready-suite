@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL の文書の一覧"
-version: 1.1.0
+version: 1.1.1
 status: approved
 owner: nl2sql
 created: 2026-12-06
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # NL2SQL の文書の一覧
@@ -23,7 +23,7 @@ updated: 2026-12-07
 | [profile-ontology-capabilities.md](./profile-ontology-capabilities.md) | 業務プロファイルのオントロジーの 13 分類・AI 構築・下書きの公開・診断・統合の規則の設計 | オントロジーの構築・公開・検証を変える前 |
 | [sample-data.md](./sample-data.md) | 「サンプルデータ管理」の 3 種の取り込み・削除の動作、API、同名オブジェクトの扱い | サンプルデータの取り込み・削除を変える前 |
 | [security-rbac-deepsec.md](./security-rbac-deepsec.md) | 認証・RBAC・データの見え方・MCP の権限・SQL 実行画面の安全境界（Deep Data Security と識別子の引用の規則は分けた文書へのリンク） | 認証・権限・データの見え方・MCP の認可を変える前 |
-| [sql-generation-job.md](./sql-generation-job.md) | SQL 生成のジョブ（生成と実行・処理の経過・生成方法ごとの安全確認）の設計。SQL 生成の画面・MCP・SQL 生成評価が使う | SQL の生成・実行・安全確認・処理の経過を変える前 |
+| [sql-generation-job.md](./sql-generation-job.md) | SQL 生成のジョブ（生成と実行・処理の経過・SQL の安全確認）の設計。SQL 生成の画面・MCP・SQL 生成評価が使う | SQL の生成・実行・安全確認・処理の経過を変える前 |
 | [sql-structure-roundtrip.md](./sql-structure-roundtrip.md) | 「SQL から質問を生成」の 3 段階の生成、論理構造・質問からの SQL の再生成、段階ごとの再試行の設計 | SQL から質問を生成する機能を変える前 |
 | [synthetic-data-generation.md](./synthetic-data-generation.md) | 合成データの生成・確認・適用の仕様（受付・worker の実行・Oracle の記録との照合・一時表での確認・適用と破棄・保持・配置） | 合成データの受付・worker・確認・適用・破棄を変える前 |
 

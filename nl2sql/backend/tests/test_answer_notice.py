@@ -23,6 +23,7 @@ from test_sql_job import jobs as jobs
 
 from app.features.mcp import tools as mcp_tools
 from app.features.nl2sql.models import JobStatus, QueryResults
+from app.features.nl2sql.oracle_adapter import OracleAdapterError
 from app.security.service import get_security_service, reset_security_service
 
 
@@ -59,12 +60,15 @@ def test_job_uses_saved_text_and_omits_when_disabled(jobs: JobFixture) -> None:
     assert job.result is not None and job.result.notice is None
 
 
-def test_blocked_sql_does_not_get_notice(jobs: JobFixture, monkeypatch: pytest.MonkeyPatch) -> None:
-    service, _, client = jobs
-    client.text = '{"sql":"DELETE FROM APP.ORDERS","explanation":"削除"}'
-    monkeypatch.setattr(
-        service, "execute_sql", lambda *args, **kwargs: pytest.fail("危険 SQL を実行")
-    )
+def test_failed_execution_does_not_get_notice(
+    jobs: JobFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, _ = jobs
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise OracleAdapterError("合成の実行失敗 ORA-00942")
+
+    monkeypatch.setattr(service, "execute_sql", fail)
     job = run(service, request())
     assert job.status == JobStatus.ERROR
     assert job.result is not None and job.result.notice is None

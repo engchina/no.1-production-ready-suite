@@ -1,19 +1,15 @@
-import { ArrowRight, Bot, FileKey, RefreshCw } from "lucide-react";
+import { ArrowRight, FileKey, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
   Banner,
   Button,
   ButtonLink,
-  StatusBadge,
-  DISPLAY_DATE_TIME_SECONDS,
-  formatDisplayDateTime,
 } from "@production-ready/ui";
 
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 
-import { engineLabel } from "../labels";
 import {
   profileSaveProgressPresentation,
   type ProfileSaveProgressStatus,
@@ -21,7 +17,7 @@ import {
   type ProfileSaveProgressStepStatus,
 } from "../profileSyncPresentation";
 import { SELECT_AI_CREDENTIAL_MISSING_CODE } from "../selectAiCredentialReadiness";
-import type { AssetRefreshData, ProfileSyncJobData } from "../types";
+import type { ProfileSyncJobData } from "../types";
 import { WorkflowProgressStrip, type WorkflowProgressTone } from "./WorkflowProgressStrip";
 
 type StatusBadgeVariant = "neutral" | "info" | "success" | "danger" | "warning";
@@ -52,9 +48,6 @@ function progressMessage(
   if (status === "submission_failed") return t("profiles.oracle.progress.message.submissionFailed");
   if (status === "succeeded") return t("profiles.oracle.progress.message.succeeded");
   // DBMS_CLOUD_AI Profile の反映は済み、後の工程だけが失敗した「一部の成功」は、済んだことを先に書く。
-  if (status === "failed" && failedStep === "rebuild_agent_assets") {
-    return t("profiles.oracle.progress.message.agentFailed");
-  }
   if (status === "failed" && failedStep === "verify") {
     return t("profiles.oracle.progress.message.verifyFailed");
   }
@@ -79,56 +72,16 @@ function failureMessage(
   const detail = submissionError || job?.error_message_ja || "";
   const summary = submissionError
     ? t("profiles.oracle.sync.savedButFailed")
-    : failedStep === "rebuild_agent_assets"
-      ? t("profiles.oracle.sync.agentFailed")
-      : failedStep === "verify"
-        ? t("profiles.oracle.sync.verifyFailed")
-        : t("profiles.oracle.sync.failed");
+    : failedStep === "verify"
+      ? t("profiles.oracle.sync.verifyFailed")
+      : t("profiles.oracle.sync.failed");
   return detail ? `${summary} ${detail}` : summary;
-}
-
-function AgentAssetDetails({ result }: { result: AssetRefreshData }) {
-  return (
-    <section
-      className="mt-3 grid min-w-0 gap-3 border-l border-border pl-3"
-      aria-label={t("profiles.oracle.assets.lastRefresh")}
-      data-testid={`profile-asset-status-${result.engine}`}
-    >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-2">
-          {/* 見出しの 1 行目の中心にそろえる（#2371）。 */}
-          <span className="pr-icon-line text-accent-fg">
-            <Bot size={16} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="break-words font-semibold text-fg">{engineLabel(result.engine)}</p>
-            <p className="mt-1 break-words text-xs text-fg-muted">
-              {result.refreshed_at ? formatDisplayDateTime(result.refreshed_at, DISPLAY_DATE_TIME_SECONDS, "-") : "-"}
-            </p>
-          </div>
-        </div>
-        <StatusBadge variant={result.refreshed ? "success" : "warning"} label={result.status} />
-      </div>
-      <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
-        {Object.entries(result.asset_names).map(([name, value]) => (
-          <div key={name} className="grid min-w-0 gap-1 rounded-md bg-surface p-2 text-sm">
-            <dt className="break-words text-xs font-medium uppercase text-fg-muted">{name}</dt>
-            <dd className="min-w-0 break-all font-mono text-xs leading-5 text-fg">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {result.warning ? <Banner severity="warning">{result.warning}</Banner> : null}
-    </section>
-  );
 }
 
 export function ProfileSaveProgress({
   job,
   submissionError,
   submissionErrorCode = "",
-  rebuildAgentAssets,
   retrying,
   onRetry,
 }: {
@@ -136,14 +89,10 @@ export function ProfileSaveProgress({
   submissionError: string;
   /** 反映の開始の失敗の code（409 `SELECT_AI_CREDENTIAL_MISSING` など）。 */
   submissionErrorCode?: string;
-  rebuildAgentAssets: boolean;
   retrying: boolean;
   onRetry: () => void;
 }) {
-  const presentation = profileSaveProgressPresentation(job, {
-    rebuildAgentAssets,
-    submissionError,
-  });
+  const presentation = profileSaveProgressPresentation(job, submissionError);
   if (!presentation) return null;
 
   const failed = presentation.status === "failed" || presentation.status === "submission_failed";
@@ -184,16 +133,9 @@ export function ProfileSaveProgress({
         description: t(`profiles.oracle.progress.${step.id}.description`),
         status: step.status,
         statusLabel: stepStatusLabel(step.status),
-        open:
-          step.status === "running" ||
-          step.status === "error" ||
-          (step.id === "rebuild_agent_assets" && Boolean(job?.agent_result)),
+        open: step.status === "running" || step.status === "error",
         testId: `profile-save-step-${step.id}`,
         dataStatus: step.status,
-        content:
-          step.id === "rebuild_agent_assets" && job?.agent_result ? (
-            <AgentAssetDetails result={job.agent_result} />
-          ) : undefined,
       }))}
       footer={
         failed ? (

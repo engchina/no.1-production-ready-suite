@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from pr_backend_core.api import CursorParams
 from pr_backend_core.text_match import match_contains_sql
+from test_nl2sql_job_runtime import stub_generation
 
 from app.features.nl2sql.incremental_store import (
     IncrementalVersionConflict,
@@ -29,32 +30,24 @@ from app.features.nl2sql.incremental_store import (
     _read_lob,
 )
 from app.features.nl2sql.models import (
-    DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD,
     AdminFeedbackReviewRequest,
     ClassifierTrainingExample,
-    FeedbackIndexRequest,
     FeedbackRating,
-    FeedbackSearchConfigRequest,
     HistoryItem,
     JobCreateRequest,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
-    PreviewRequest,
     ProfilePatchRequest,
-    SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
-    SchemaConstraintDetail,
     SchemaRefreshJob,
     SchemaRefreshJobStatus,
     SchemaRefreshMode,
     SchemaRefreshTargetObject,
     SchemaTable,
     SchemaViewDependency,
-    SimilarHistoryRequest,
 )
-from app.features.nl2sql.oracle_adapter import OracleAdapterError, OracleNl2SqlAdapter
+from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import (
     Nl2SqlPersistenceUnavailable,
     Nl2SqlRepositoryOperationFailed,
@@ -96,7 +89,6 @@ def _history(index: int, *, admin: FeedbackRating | None = None) -> HistoryItem:
     return HistoryItem(
         id=f"hist-{index:03d}",
         question=f"請求金額を確認したい {index}",
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         generated_sql="SELECT TOTAL_AMOUNT FROM APP.INVOICES",
         created_at=f"2026-09-02T00:{index // 60:02d}:{index % 60:02d}+00:00",
         profile_id="default",
@@ -137,94 +129,6 @@ class _FeedbackEmbeddingClient:
             vector[index % 1536] = 1.0
             vectors.append(vector)
         return vectors
-
-
-class _FeedbackVectorAdapter:
-    def __init__(self) -> None:
-        self.rebuild_rows: list[dict[str, Any]] = []
-        self.clear_calls: list[tuple[str, str]] = []
-        self.deleted_history_ids: list[str] = []
-        self.vector_history_ids: set[str] = set()
-
-    def rebuild_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        rows: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        del table_name, index_name
-        self.rebuild_rows = list(rows)
-        self.vector_history_ids = {str(row["history_id"]) for row in rows}
-        return {"runtime": "oracle", "row_count": len(rows)}
-
-    def upsert_feedback_vector_entry(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        row: dict[str, Any],
-    ) -> dict[str, Any]:
-        del table_name, index_name
-        history_id = str(row["history_id"])
-        self.vector_history_ids.add(history_id)
-        return {"runtime": "oracle", "history_id": history_id, "executed": True}
-
-    def clear_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-    ) -> dict[str, Any]:
-        self.clear_calls.append((table_name, index_name))
-        self.vector_history_ids = set()
-        return {"runtime": "oracle"}
-
-    def delete_feedback_vector_entry(
-        self,
-        *,
-        table_name: str,
-        history_id: str,
-    ) -> dict[str, Any]:
-        del table_name
-        self.deleted_history_ids.append(history_id)
-        self.vector_history_ids.discard(history_id)
-        return {"runtime": "oracle", "history_id": history_id, "executed": True}
-
-
-class _FailingFeedbackVectorAdapter(_FeedbackVectorAdapter):
-    def rebuild_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        rows: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        del table_name, index_name, rows
-        raise OracleAdapterError("rebuild failed")
-
-
-class _BlockingFeedbackVectorAdapter(_FeedbackVectorAdapter):
-    def __init__(self) -> None:
-        super().__init__()
-        self.entered = threading.Event()
-        self.release = threading.Event()
-
-    def rebuild_feedback_vector_index(
-        self,
-        *,
-        table_name: str,
-        index_name: str,
-        rows: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        self.entered.set()
-        if not self.release.wait(timeout=5):
-            raise AssertionError("blocking rebuild was not released")
-        return super().rebuild_feedback_vector_index(
-            table_name=table_name,
-            index_name=index_name,
-            rows=rows,
-        )
 
 
 class _FakeEnterpriseAiClient:
@@ -479,201 +383,6 @@ def test_incremental_legacy_import_preserves_counterpart_and_other_singletons() 
     assert repository.get_document("singletons", "feedback_search_config") == feedback_config
 
 
-def test_incremental_feedback_rebuild_uses_repository_history_after_restart(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    histories = [_history(index, admin=FeedbackRating.GOOD) for index in range(200)]
-    _seed_history(repository, histories)
-    service = _incremental_service(repository)
-    cast(Any, service)._embedding_client = _FeedbackEmbeddingClient()
-    adapter = _FeedbackVectorAdapter()
-    cast(Any, service)._oracle_adapter = adapter
-
-    assert service._history == []  # noqa: SLF001
-
-    data = service.rebuild_feedback_index(FeedbackIndexRequest())
-
-    assert data.executed is True
-    assert data.source_history_count == 200
-    assert data.indexable_count == 200
-    assert data.indexed_count == 200
-    assert data.status == "ready"
-    assert len(adapter.rebuild_rows) == 200
-    assert {row["history_id"] for row in adapter.rebuild_rows} == {item.id for item in histories}
-    indexed = repository.get_document("singletons", "feedback_indexed_ids")
-    assert indexed is not None
-    assert len(indexed["value"]) == 200
-
-
-def test_incremental_feedback_rebuild_excludes_unsafe_history(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    safe = _history(1, admin=FeedbackRating.GOOD)
-    unsafe = _history(2, admin=FeedbackRating.GOOD).model_copy(update={"safety_is_safe": False})
-    _seed_history(repository, [safe, unsafe])
-    service = _incremental_service(repository)
-    cast(Any, service)._embedding_client = _FeedbackEmbeddingClient()
-    adapter = _FeedbackVectorAdapter()
-    cast(Any, service)._oracle_adapter = adapter
-
-    data = service.rebuild_feedback_index(FeedbackIndexRequest())
-
-    assert data.executed is True
-    assert data.indexable_count == 1
-    assert data.indexed_count == 1
-    assert {row["history_id"] for row in adapter.rebuild_rows} == {safe.id}
-    assert adapter.vector_history_ids == {safe.id}
-
-
-def test_incremental_feedback_publish_waits_for_rebuild_and_keeps_index_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    monkeypatch.setattr(settings, "nl2sql_feedback_embedding_enabled", True)
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    indexed = _history(1, admin=FeedbackRating.GOOD)
-    pending = _history(2).model_copy(
-        update={
-            "admin_feedback_rating": None,
-            "admin_feedback_content": "",
-            "admin_feedback_updated_at": "",
-        }
-    )
-    _seed_history(repository, [indexed, pending])
-    service = _incremental_service(repository)
-    cast(Any, service)._embedding_client = _FeedbackEmbeddingClient()
-    adapter = _BlockingFeedbackVectorAdapter()
-    cast(Any, service)._oracle_adapter = adapter
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        rebuild = executor.submit(service.rebuild_feedback_index, FeedbackIndexRequest())
-        assert adapter.entered.wait(timeout=5)
-        publish = executor.submit(
-            service.save_admin_feedback_review,
-            AdminFeedbackReviewRequest(
-                history_id=pending.id,
-                rating=FeedbackRating.GOOD,
-                feedback_content="管理者確認済み",
-            ),
-        )
-        time.sleep(0.05)
-        assert not publish.done()
-        adapter.release.set()
-        rebuild_data = rebuild.result(timeout=5)
-        publish_data = publish.result(timeout=5)
-
-    assert rebuild_data.executed is True
-    assert publish_data.similar_history_publish is not None
-    assert publish_data.similar_history_publish.status == "published"
-    assert adapter.vector_history_ids == {indexed.id, pending.id}
-    stored_index = repository.get_document("singletons", "feedback_indexed_ids")
-    assert stored_index == {"value": [indexed.id, pending.id]}
-
-
-def test_incremental_feedback_double_rebuild_keeps_index_state_consistent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    histories = [_history(1, admin=FeedbackRating.GOOD), _history(2, admin=FeedbackRating.GOOD)]
-    _seed_history(repository, histories)
-    first = _incremental_service(repository)
-    second = _incremental_service(repository)
-    adapter = _FeedbackVectorAdapter()
-    for service in [first, second]:
-        cast(Any, service)._embedding_client = _FeedbackEmbeddingClient()
-        cast(Any, service)._oracle_adapter = adapter
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(
-            executor.map(
-                lambda service: service.rebuild_feedback_index(FeedbackIndexRequest()),
-                [first, second],
-            )
-        )
-
-    assert all(result.executed for result in results)
-    expected_ids = {item.id for item in histories}
-    assert adapter.vector_history_ids == expected_ids
-    stored_index = repository.get_document("singletons", "feedback_indexed_ids")
-    assert stored_index == {"value": sorted(expected_ids)}
-
-
-def test_incremental_feedback_state_is_restored_lazily_after_restart() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    histories = [_history(1, admin=FeedbackRating.GOOD), _history(2, admin=FeedbackRating.GOOD)]
-    _seed_history(repository, histories)
-    repository.put_document(
-        "singletons",
-        "feedback_search_config",
-        {"value": {"similarity_threshold": 0.65, "match_limit": 9}},
-    )
-    repository.put_document(
-        "singletons",
-        "feedback_indexed_ids",
-        {"value": [item.id for item in histories]},
-    )
-
-    restarted = _incremental_service(repository)
-
-    assert restarted._feedback_similarity_threshold == DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD  # noqa: SLF001
-    assert restarted._feedback_indexed_ids == set()  # noqa: SLF001
-    config = restarted.feedback_search_config()
-    entries = restarted.list_feedback_entries()
-
-    assert config.similarity_threshold == 0.65
-    assert config.match_limit == 9
-    assert entries.indexed_count == 2
-    assert {item.history_id for item in entries.items if item.indexed} == {
-        item.id for item in histories
-    }
-
-
-def test_incremental_feedback_search_config_defaults_to_0_9_when_not_saved() -> None:
-    # 未保存の環境と、最低スコアを持たない保存値では、最低スコアの既定 0.9 を使う（#1721）。
-    assert DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD == 0.9
-    unsaved = _incremental_service(MemoryIncrementalNl2SqlRepository(seed_default=False))
-    assert unsaved.feedback_search_config().similarity_threshold == 0.9
-    assert unsaved.feedback_search_config().match_limit == 3
-
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    repository.put_document("singletons", "feedback_search_config", {"value": {"match_limit": 5}})
-    partial = _incremental_service(repository).feedback_search_config()
-    assert partial.similarity_threshold == 0.9
-    assert partial.match_limit == 5
-
-
-def test_incremental_feedback_search_config_patch_preserves_omitted_fields() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    repository.put_document(
-        "singletons",
-        "feedback_search_config",
-        {"value": {"similarity_threshold": 0.65, "match_limit": 9}},
-    )
-    service = _incremental_service(repository)
-
-    first = service.update_feedback_search_config(FeedbackSearchConfigRequest(match_limit=5))
-    second = service.update_feedback_search_config(
-        FeedbackSearchConfigRequest(similarity_threshold=0.8)
-    )
-
-    assert first.similarity_threshold == 0.65
-    assert first.match_limit == 5
-    assert second.similarity_threshold == 0.8
-    assert second.match_limit == 5
-    assert repository.get_document("singletons", "feedback_search_config") == {
-        "value": {"similarity_threshold": 0.8, "match_limit": 5}
-    }
-
-
 def test_incremental_user_feedback_and_admin_review_preserve_each_other() -> None:
     class _StaleHistoryReadRepository(MemoryIncrementalNl2SqlRepository):
         def __init__(self, stale_document: dict[str, Any]) -> None:
@@ -885,48 +594,6 @@ def test_incremental_feedback_list_pushes_allowed_profiles_into_page_query() -> 
     assert repository.count_scopes == [({"profile-a"}, None)]
 
 
-def test_incremental_singleton_save_does_not_overwrite_feedback_config() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    feedback_config = {"value": {"similarity_threshold": 0.7, "match_limit": 8}}
-    repository.put_document("singletons", "feedback_search_config", feedback_config)
-    service = _incremental_service(repository)
-
-    service._replace_classifier_artifact({"version": "classifier-1"})  # noqa: SLF001
-
-    assert repository.get_document("singletons", "feedback_search_config") == feedback_config
-    classifier = repository.get_document("singletons", "classifier_artifact")
-    assert classifier == {"value": {"version": "classifier-1"}}
-
-
-def test_incremental_feedback_delete_removes_oracle_vector_entry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    keep = _history(1, admin=FeedbackRating.GOOD)
-    delete = _history(2, admin=FeedbackRating.GOOD)
-    _seed_history(repository, [keep, delete])
-    repository.put_document(
-        "singletons",
-        "feedback_indexed_ids",
-        {"value": [keep.id, delete.id]},
-    )
-    service = _incremental_service(repository)
-    adapter = _FeedbackVectorAdapter()
-    cast(Any, service)._oracle_adapter = adapter
-
-    data = service.delete_feedback_entries([delete.id])
-
-    assert adapter.deleted_history_ids == [delete.id]
-    assert repository.get_document("history", delete.id) is None
-    assert repository.get_document("history", keep.id) is not None
-    indexed = repository.get_document("singletons", "feedback_indexed_ids")
-    assert indexed == {"value": [keep.id]}
-    assert data.indexed_count == 1
-    assert [item.history_id for item in data.items] == [keep.id]
-
-
 def test_incremental_feedback_delete_removes_classifier_examples() -> None:
     repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
     history = _history(1)
@@ -954,28 +621,6 @@ def test_incremental_feedback_delete_removes_classifier_examples() -> None:
     assert repository.get_document("history", history.id) is None
     assert repository.get_document("classifier_examples", example.id) is None
     assert service.classifier_training_data().examples == []
-
-
-def test_incremental_feedback_rebuild_failure_preserves_indexed_ids(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_runtime_mode", "oracle")
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    history = _history(1, admin=FeedbackRating.GOOD)
-    _seed_history(repository, [history])
-    repository.put_document("singletons", "feedback_indexed_ids", {"value": [history.id]})
-    service = _incremental_service(repository)
-    cast(Any, service)._embedding_client = _FeedbackEmbeddingClient()
-    cast(Any, service)._oracle_adapter = _FailingFeedbackVectorAdapter()
-
-    data = service.rebuild_feedback_index(FeedbackIndexRequest())
-
-    assert data.executed is False
-    assert data.status == "ready"
-    assert data.indexed_count == 1
-    assert any("rebuild failed" in warning for warning in data.warnings)
-    assert repository.get_document("singletons", "feedback_indexed_ids") == {"value": [history.id]}
 
 
 def test_incremental_generation_context_loads_global_material_without_page_read() -> None:
@@ -1006,106 +651,6 @@ def test_incremental_generation_context_loads_global_material_without_page_read(
         "SELECT のみ",
         "上限 100 件",
     ]
-
-
-def test_enterprise_ai_direct_uses_incremental_schema_when_legacy_catalog_is_empty() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    _apply_incremental_catalog(
-        repository,
-        SchemaCatalog(
-            refreshed_at="2026-08-14T00:00:00+00:00",
-            schema_fingerprint="incremental-schema-v1",
-            current_owner="APP",
-            tables=[_table("ORDERS", comment="注文"), _table("PAYMENTS", comment="支払")],
-        ),
-    )
-    repository.save_profile(
-        Nl2SqlProfile(
-            id="orders-profile",
-            name="注文管理",
-            allowed_tables=["APP.ORDERS"],
-        ),
-        expected_etag=None,
-    )
-    service = _incremental_service(repository)
-    service._catalog = SchemaCatalog(refreshed_at="legacy-empty", tables=[])  # noqa: SLF001
-    fake_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT ID FROM APP.ORDERS","explanation":"注文 ID を取得します。"}'
-    )
-    service._enterprise_ai_client = fake_client  # noqa: SLF001
-
-    preview = service.preview(
-        PreviewRequest(
-            question="注文一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id="orders-profile",
-        )
-    )
-
-    assert preview.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-    assert preview.sql == "SELECT ID FROM APP.ORDERS"
-    # row_limit(既定 100)は取得時の fetch 上限だけで効かせ、SQL へは書き足さない。
-    assert preview.executable_sql == "SELECT ID FROM APP.ORDERS"
-    assert fake_client.calls
-    context = fake_client.calls[0]["context"]
-    assert "table APP.ORDERS" in context
-    assert "column ID" in context
-    assert "APP.PAYMENTS" not in context
-
-
-@pytest.mark.parametrize("deepsec", [False, True])
-@pytest.mark.parametrize("comments", [False, True])
-@pytest.mark.parametrize("annotations", [False, True])
-@pytest.mark.parametrize("constraints", [False, True])
-def test_direct_prompt_uses_profile_dictionary_switches(
-    monkeypatch: pytest.MonkeyPatch,
-    deepsec: bool,
-    comments: bool,
-    annotations: bool,
-    constraints: bool,
-) -> None:
-    from app.settings import get_settings
-
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", deepsec)
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    table = _table("T1", comment="table_comment_value")
-    table.logical_name = "legacy_table_label"
-    table.columns[0].logical_name = "legacy_column_label"
-    table.constraint_details = [
-        SchemaConstraintDetail(
-            constraint_name="T1_PK", constraint_type="P", table_name="T1", columns=["ID"]
-        )
-    ]
-    table.annotations = [SchemaAnnotation(name="table_note", value="table_annotation_value")]
-    table.columns[0].comment = "column_comment_value"
-    table.columns[0].annotations = [
-        SchemaAnnotation(name="col_note", value="column_annotation_value")
-    ]
-    table.columns[0].sample_values = ["management_sample_value"]
-    _apply_incremental_catalog(repository, SchemaCatalog(refreshed_at="now", tables=[table]))
-    profile = Nl2SqlProfile(id="profile-a", name="A", allowed_tables=["APP.T1"])
-    profile.select_ai_config.comments = comments
-    profile.select_ai_config.annotations = annotations
-    profile.select_ai_config.constraints = constraints
-    repository.save_profile(profile, expected_etag=None)
-    service = _incremental_service(repository)
-    client = _FakeEnterpriseAiClient('{"sql":"SELECT ID FROM APP.T1","explanation":"一覧"}')
-    service._enterprise_ai_client = client  # noqa: SLF001
-    service.preview(
-        PreviewRequest(
-            question="一覧", engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT, profile_id=profile.id
-        )
-    )
-    context = client.calls[0]["context"]
-    assert ("primary_key" in context) == constraints
-    assert "legacy_table_label" not in context
-    assert "legacy_column_label" not in context
-    assert ("table_comment_value" in context) == comments
-    assert ("column_comment_value" in context) == comments
-    assert ("table_annotation_value" in context) == annotations
-    assert ("column_annotation_value" in context) == annotations
-    assert "management_sample_value" not in context
-    assert "APP.T1" in context
 
 
 def test_job_history_records_actor_user_uuid_in_incremental_store() -> None:
@@ -1161,14 +706,16 @@ def test_job_history_records_actor_user_uuid_in_incremental_store() -> None:
     )
     service = _incremental_service(repository)
     service._catalog = repository.load_catalog()  # noqa: SLF001
-    service._enterprise_ai_client = _FakeEnterpriseAiClient(  # noqa: SLF001
-        '{"sql":"SELECT ID FROM APP.ORDERS","explanation":"注文 ID を取得します。"}'
+    stub_generation(
+        service,
+        _FakeEnterpriseAiClient(
+            '{"sql":"SELECT ID FROM APP.ORDERS","explanation":"注文 ID を取得します。"}'
+        ),
     )
 
     created = service.start_job(
         JobCreateRequest(
             question="注文一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
             profile_id="orders-profile",
         ),
         actor_user_uuid="user-1",
@@ -1258,12 +805,14 @@ def test_completed_job_stays_done_when_final_result_persistence_fails() -> None:
     )
     service = _incremental_service(repository)
     service._catalog = repository.load_catalog()  # noqa: SLF001
-    service._enterprise_ai_client = _FakeEnterpriseAiClient(  # noqa: SLF001
-        '{"sql":"SELECT ID FROM APP.ORDERS","explanation":"注文 ID を取得します。"}'
+    stub_generation(
+        service,
+        _FakeEnterpriseAiClient(
+            '{"sql":"SELECT ID FROM APP.ORDERS","explanation":"注文 ID を取得します。"}'
+        ),
     )
     request = JobCreateRequest(
         question="注文一覧を確認したい",
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         profile_id="orders-profile",
     )
     job_id = "job-final-result-persist-fails"
@@ -1287,78 +836,6 @@ def test_completed_job_stays_done_when_final_result_persistence_fails() -> None:
     assert "履歴/ジョブ保存に失敗しました" in job.warning_message
     assert job.result is not None
     assert job.result.generated_sql == "SELECT ID FROM APP.ORDERS"
-
-
-def test_enterprise_ai_direct_reports_profile_scope_when_incremental_object_is_missing() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    _apply_incremental_catalog(
-        repository,
-        SchemaCatalog(
-            refreshed_at="2026-08-14T00:00:00+00:00",
-            schema_fingerprint="incremental-schema-v1",
-            current_owner="APP",
-            tables=[_table("ORDERS", comment="注文")],
-        ),
-    )
-    repository.save_profile(
-        Nl2SqlProfile(
-            id="missing-profile",
-            name="削除済み許可表",
-            allowed_tables=["APP.MISSING_TABLE"],
-        ),
-        expected_etag=None,
-    )
-    service = _incremental_service(repository)
-    service._catalog = SchemaCatalog(refreshed_at="legacy-empty", tables=[])  # noqa: SLF001
-    service._enterprise_ai_client = _FakeEnterpriseAiClient(
-        '{"sql":"SELECT ID FROM APP.MISSING_TABLE","explanation":"should not run"}'
-    )  # noqa: SLF001
-
-    with pytest.raises(ValueError, match="業務 Profile の許可表"):
-        service.preview(
-            PreviewRequest(
-                question="削除済み表を見たい",
-                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-                profile_id="missing-profile",
-            )
-        )
-
-
-def test_enterprise_ai_direct_deterministic_fallback_uses_incremental_schema_snapshot() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    _apply_incremental_catalog(
-        repository,
-        SchemaCatalog(
-            refreshed_at="2026-08-14T00:00:00+00:00",
-            schema_fingerprint="incremental-schema-v1",
-            current_owner="APP",
-            tables=[_table("ORDERS", comment="注文")],
-        ),
-    )
-    repository.save_profile(
-        Nl2SqlProfile(
-            id="orders-profile",
-            name="注文管理",
-            allowed_tables=["APP.ORDERS"],
-        ),
-        expected_etag=None,
-    )
-    service = _incremental_service(repository)
-    service._catalog = SchemaCatalog(refreshed_at="legacy-empty", tables=[])  # noqa: SLF001
-    service._enterprise_ai_client = _FakeEnterpriseAiClient("説明だけで SQL はありません。")  # noqa: SLF001
-
-    preview = service.preview(
-        PreviewRequest(
-            question="注文一覧を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id="orders-profile",
-        )
-    )
-
-    assert preview.sql == "SELECT ID FROM APP.ORDERS"
-    # row_limit(既定 100)は取得時の fetch 上限だけで効かせ、SQL へは書き足さない。
-    assert preview.executable_sql == "SELECT ID FROM APP.ORDERS"
-    assert "enterprise_ai_direct:" in preview.fallback_reason
 
 
 def test_incremental_legacy_material_missing_document_returns_empty() -> None:
@@ -1819,83 +1296,6 @@ def test_memory_state_document_offset_pages_match_the_keyset_order(direction: st
     assert (beyond, beyond_total) == ([], 7)
     assert repository.count_documents("history", query="質問 1") == 2
     assert repository.count_documents("history") == 7
-
-
-@pytest.mark.asyncio
-async def test_similar_history_lob_read_does_not_block_following_job(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.features.nl2sql import router as nl2sql_router
-    from app.settings import get_settings
-
-    history_payload = json.dumps(
-        {
-            "id": "history-1",
-            "question": "部署名を検索",
-            "engine": "select_ai",
-            "generated_sql": "SELECT DEPARTMENT_NAME FROM ADMIN.DEPARTMENT",
-            "created_at": "2026-07-20T00:00:00+00:00",
-            "feedback_rating": "good",
-            "admin_feedback_rating": "good",
-            "profile_id": "default",
-            "profile_name": "標準プロファイル",
-            "safety_is_safe": True,
-        },
-        ensure_ascii=False,
-    )
-    repository, connections = _oracle_repository(
-        [[]],
-        [[]],
-        [
-            [(1,)],
-            [
-                (
-                    _LobPayload(history_payload),
-                    datetime(2026, 7, 20, tzinfo=UTC),
-                    "history-1",
-                )
-            ],
-        ],
-    )
-    service = _incremental_service(repository)
-    # 最低スコアの既定（0.9。#1721）ではなく、候補の絞り込み・並びを確かめるため 0 にする。
-    service._feedback_similarity_threshold = 0.0  # noqa: SLF001
-    profile = Nl2SqlProfile(
-        id="default",
-        name="標準プロファイル",
-        object_scope_version=2,
-    )
-    service._profile_cache.put(profile.id, profile)  # noqa: SLF001
-    service._cache_token_checked_at["profiles"] = time.monotonic()  # noqa: SLF001
-    service._cache_token_poll_seconds = 60.0  # noqa: SLF001
-    # similar-history 経路の glossary 読込が追加接続を消費しないようキャッシュを温める
-    service._legacy_learning_material_loaded = True  # noqa: SLF001
-    service._legacy_learning_material_checked_at = time.monotonic()  # noqa: SLF001
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", False)
-    monkeypatch.setattr(service._embedding_client, "is_configured", lambda: False)
-    monkeypatch.setattr(service, "list_profiles", lambda include_archived=False: [profile])
-    monkeypatch.setattr(service, "_persist_job", lambda _job_id: None)
-    monkeypatch.setattr(service, "_run_job_safely", lambda _job_id: None)
-    monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
-    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
-    similar_response = nl2sql_router.similar_history(
-        SimilarHistoryRequest(question="部署名を検索", profile_id="default", limit=3),
-        cast(Request, SimpleNamespace(state=SimpleNamespace(principal=None))),
-    )
-    persistence_after_similar = service.persistence_status()
-    job_response = nl2sql_router.create_job(
-        JobCreateRequest(
-            question="部署名を検索",
-            engine="select_ai",
-            profile_id="default",
-        ),
-        cast(Request, SimpleNamespace(state=SimpleNamespace(principal=None))),
-    )
-
-    assert len(similar_response.data.items) == 1  # type: ignore[union-attr]
-    assert persistence_after_similar.ready is True
-    assert job_response.data.status == "pending"  # type: ignore[union-attr]
-    assert all(connection.closed for connection in connections)
 
 
 def test_oracle_schema_lobs_are_materialized_before_connection_closes() -> None:

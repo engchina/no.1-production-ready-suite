@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 
-from .enterprise_ai_client import EnterpriseAiDirectClient, EnterpriseAiDirectError
+from .enterprise_ai_client import EnterpriseAiClient, EnterpriseAiError
 from .structured_outputs import QuestionOutput, StructureOutput, response_format
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ class ReverseStageError(ValueError):
 
 def generate_stage[T](
     *,
-    client: EnterpriseAiDirectClient,
+    client: EnterpriseAiClient,
     stage: str,
     prompt: str,
     context: str,
@@ -108,9 +108,9 @@ def generate_stage[T](
                 max_retries=0,
             )
             return parse(raw)
-        except (EnterpriseAiDirectError, ValueError) as exc:
-            reason = exc.code if isinstance(exc, EnterpriseAiDirectError) else "response_format"
-            retryable = exc.retryable if isinstance(exc, EnterpriseAiDirectError) else True
+        except (EnterpriseAiError, ValueError) as exc:
+            reason = exc.code if isinstance(exc, EnterpriseAiError) else "response_format"
+            retryable = exc.retryable if isinstance(exc, EnterpriseAiError) else True
             if reason not in REASONS:
                 reason = "provider_error"
             logger.warning(
@@ -125,7 +125,7 @@ def generate_stage[T](
             if not retryable or attempt == limit:
                 actions = (
                     tuple(exc.failure_actions())
-                    if isinstance(exc, EnterpriseAiDirectError) and exc.anthropic_messages
+                    if isinstance(exc, EnterpriseAiError) and exc.anthropic_messages
                     else ()
                 )
                 raise ReverseStageError(stage, reason, attempt, actions=actions) from exc

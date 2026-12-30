@@ -22,7 +22,6 @@ function feedbackItem(id: string, question: string) {
   return {
     id,
     question,
-    engine: "select_ai",
     profile_id: "sales",
     profile_name: "売上",
     profile_category: "販売",
@@ -44,7 +43,6 @@ interface MockState {
   feedbackQueries: string[];
   feedbackRequests: URL[];
   vectorIndexPayload: unknown;
-  feedbackConfigPayload: unknown;
   adminReviewPayload: Record<string, unknown> | null;
   selectAiFeedbackRequests: URL[];
 }
@@ -75,7 +73,6 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
     feedbackQueries: [],
     feedbackRequests: [],
     vectorIndexPayload: null,
-    feedbackConfigPayload: null,
     adminReviewPayload: null,
     selectAiFeedbackRequests: [],
   };
@@ -123,13 +120,6 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
       total: 1,
     })
   );
-  await page.route("**/api/nl2sql/feedback-config", (route) => {
-    if (route.request().method() === "PATCH") {
-      state.feedbackConfigPayload = route.request().postDataJSON();
-      return envelope(route, state.feedbackConfigPayload);
-    }
-    return envelope(route, { similarity_threshold: 0.8, match_limit: 3 });
-  });
   await page.route(/\/api\/nl2sql\/feedback\?.*$/, async (route) => {
     const url = new URL(route.request().url());
     const q = url.searchParams.get("q") ?? "";
@@ -168,7 +158,6 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
       rating: state.adminReviewPayload.rating,
       saved: true,
       feedback_content: state.adminReviewPayload.feedback_content,
-      similar_history_publish: { history_id: "hist-sales-1", status: "published", runtime: "oracle", warnings: [] },
       select_ai_feedback: {
         runtime: "oracle",
         executed: true,
@@ -250,17 +239,6 @@ test("ベクトルインデックスと類似検索の数値欄にキーボー�
   await expect(threshold).toHaveValue("3");
   await matchLimit.click();
   await expect(threshold).toHaveValue("0.5");
-
-  await page.getByRole("tab", { name: "類似検索インデックス" }).click();
-  const similarityMatchLimit = page.locator("#feedback-similarity-match-limit");
-  await similarityMatchLimit.click();
-  await similarityMatchLimit.press("ControlOrMeta+a");
-  await page.keyboard.press("Backspace");
-  await expect(similarityMatchLimit).toHaveValue("");
-  await page.keyboard.type("12");
-  await expect(similarityMatchLimit).toHaveValue("12");
-  await page.getByRole("button", { name: "設定保存" }).click();
-  await expect.poll(() => state.feedbackConfigPayload).toEqual({ similarity_threshold: 0.8, match_limit: 12 });
 });
 
 test("管理者レビューからの Select AI feedback の登録先は対象の履歴の業務プロファイルで決める (#968)", async ({
@@ -297,7 +275,6 @@ const LONG_QUESTIONS = [
 function manyFeedbackItems(count: number) {
   return Array.from({ length: count }, (_, index) => ({
     ...feedbackItem(`hist-${String(index + 1).padStart(2, "0")}`, `${index + 1}: ${LONG_QUESTIONS[index % LONG_QUESTIONS.length]}`),
-    engine: index % 2 ? "select_ai" : "enterprise_ai_direct",
     feedback_rating: index % 3 === 0 ? "bad" : "good",
     feedback_comment: index % 3 === 0 ? "集計条件が違います" : "",
     admin_feedback_rating: index % 4 === 0 ? "good" : null,
@@ -342,12 +319,12 @@ test("フィードバック履歴は全幅の表で、desktop は質問・評価
     });
     expect(lines.visible).toBeGreaterThanOrEqual(Math.min(lines.full, 2) - 0.1);
   }
-  // コメント・実行エンジンは一覧の行に出さず、選んだ詳細で読む。
+  // コメント・処理時間は一覧の行に出さず、選んだ詳細で読む。
   await expect(rows.first()).not.toContainText("集計条件が違います");
   await rows.first().click();
   await expect(page.getByTestId("list-detail-feedback-management-list")).toBeHidden();
   await expect(page.getByTestId("app-feedback-detail-back")).toBeVisible();
-  await expect(page.getByTestId("app-feedback-selected-engine")).toBeVisible();
+  await expect(page.getByTestId("app-feedback-selected-elapsed")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "利用者コメント（feedback_content）" })).toHaveValue("集計条件が違います");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feedback-history-rows.png"), fullPage: true });
@@ -550,7 +527,7 @@ test("再読込の失敗の「再試行」は案内を残したまま押した�
   const retryGate = new Promise<void>((resolve) => {
     releaseRetry = resolve;
   });
-  await page.route("**/api/nl2sql/feedback-config", async (route) => {
+  await page.route("**/api/nl2sql/profiles/search**", async (route) => {
     if (mode === "fail") {
       mode = "gate";
       await route.fulfill({
@@ -561,7 +538,7 @@ test("再読込の失敗の「再試行」は案内を残したまま押した�
       return;
     }
     if (mode === "gate") await retryGate;
-    await envelope(route, { similarity_threshold: 0.8, match_limit: 3 });
+    await route.fallback();
   });
   await page.goto("/feedback-management");
   const header = page.getByTestId("feedback-management-actions");

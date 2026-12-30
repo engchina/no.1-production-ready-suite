@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_cross_schema_select_ai_profile_and_agent_round_trip() -> None:
+def test_cross_schema_select_ai_profile_round_trip() -> None:
     adapter = OracleNl2SqlAdapter(get_settings())
     owners = adapter.fetch_schema_owners()
     external_owners = [item.owner for item in owners.owners if not item.is_current]
@@ -48,10 +48,6 @@ def test_cross_schema_select_ai_profile_and_agent_round_trip() -> None:
 
     suffix = uuid.uuid4().hex[:8].upper()
     profile_name = f"CX_XS_{suffix}_PROFILE"
-    tool_name = f"CX_XS_{suffix}_TOOL"
-    agent_name = f"CX_XS_{suffix}_AGENT"
-    task_name = f"CX_XS_{suffix}_TASK"
-    team_name = f"CX_XS_{suffix}_TEAM"
     qualified_name = f"{target.owner.upper()}.{target.table_name.upper()}"
     attributes = adapter._select_ai_profile_attributes(  # noqa: SLF001
         allowed_tables=[qualified_name],
@@ -81,7 +77,7 @@ def test_cross_schema_select_ai_profile_and_agent_round_trip() -> None:
         if not attributes.get("credential_name"):
             pytest.skip(
                 "Select AI profile の cross-schema scope は確認済みですが、"
-                "NL2SQL_SELECT_AI_CREDENTIAL_NAME が未設定のため生成/Agent は実行できません。"
+                "NL2SQL_SELECT_AI_CREDENTIAL_NAME が未設定のため生成は実行できません。"
             )
 
         select_ai_sql = adapter.generate_select_ai_sql(
@@ -98,40 +94,5 @@ def test_cross_schema_select_ai_profile_and_agent_round_trip() -> None:
             and table.name.upper() == target.table_name.upper()
             for table in select_ai_graph.tables
         )
-
-        adapter.refresh_select_ai_agent_assets(
-            profile_name=profile_name,
-            tool_name=tool_name,
-            agent_name=agent_name,
-            task_name=task_name,
-            team_name=team_name,
-            allowed_tables=[qualified_name],
-            row_limit=10,
-            description="cross-schema read-only SQL assistant",
-        )
-        agent_sql, _conversation_id = adapter.run_select_ai_agent_team(
-            team_name=team_name,
-            tool_name=tool_name,
-            question=(
-                f"{qualified_name} から利用可能な列を使って先頭の行を取得してください。"
-                "owner を必ず明示してください。"
-            ),
-        )
-        agent_graph = parse_oracle_sql(agent_sql).graph
-        assert agent_graph is not None
-        assert any(
-            table.owner.upper() == target.owner.upper()
-            and table.name.upper() == target.table_name.upper()
-            for table in agent_graph.tables
-        )
     finally:
-        try:
-            adapter.drop_select_ai_agent_assets(
-                profile_name=profile_name,
-                tool_name=tool_name,
-                agent_name=agent_name,
-                task_name=task_name,
-                team_name=team_name,
-            )
-        finally:
-            adapter.drop_select_ai_profile(profile_name=profile_name)
+        adapter.drop_select_ai_profile(profile_name=profile_name)

@@ -79,7 +79,7 @@ def test_long_generation_renews_lease_and_stops_heartbeat_after_completion(
     entered, release = threading.Event(), threading.Event()
     condition = threading.Condition()
     ticks: list[tuple[datetime, bool]] = []
-    original_generate = service._generate_selected_engine
+    original_generate = service._generate_sql
     original_heartbeat = service._heartbeat_job
 
     def generate(**kwargs: Any) -> Any:
@@ -97,7 +97,7 @@ def test_long_generation_renews_lease_and_stops_heartbeat_after_completion(
             condition.notify_all()
             return saved
 
-    monkeypatch.setattr(service, "_generate_selected_engine", generate)
+    monkeypatch.setattr(service, "_generate_sql", generate)
     monkeypatch.setattr(service, "_heartbeat_job", heartbeat)
     job = service.start_job(_request())
     runner = threading.Thread(target=service.run_next_nl2sql_job, kwargs={"job_id": job.job_id})

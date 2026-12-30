@@ -31,7 +31,7 @@ from app.features.nl2sql.db_profiling.profiling import (
     SamplingCircuitBreaker,
     profile_table,
 )
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.incremental_store import (
     MemoryIncrementalNl2SqlRepository,
     _schema_detail_fields,
@@ -1293,7 +1293,7 @@ def test_annotation_generation_builds_owner_qualified_sql_and_reports_overwrites
 def test_metadata_generation_falls_back_per_table_with_reason_and_detail() -> None:
     def describe(prompt: str) -> Any:
         if "表: APP.B_TABLE" in prompt:
-            return EnterpriseAiDirectError("synthetic incomplete", code="incomplete")
+            return EnterpriseAiError("synthetic incomplete", code="incomplete")
         return {"table_description": "AI の表", "descriptions": []}
 
     tables = [
@@ -1321,7 +1321,7 @@ def test_metadata_generation_falls_back_per_table_with_reason_and_detail() -> No
     assert partial.fallback_detail.startswith("APP.B_TABLE: ")
 
     service._enterprise_ai_client = _StructuredAi(  # type: ignore[assignment]  # noqa: SLF001
-        {"ColumnDescriptionResult": EnterpriseAiDirectError("x", code="incomplete")}
+        {"ColumnDescriptionResult": EnterpriseAiError("x", code="incomplete")}
     )
     failed = service.generate_annotation_sql(
         MetadataSqlGenerateRequest(targets=_targets("A_TABLE"))
@@ -1489,7 +1489,7 @@ def test_domain_generation_builds_ai_proposals_and_falls_back_on_failure() -> No
     assert "表: APP.SALES_V" not in ai.calls[0]["prompt"]
 
     service._enterprise_ai_client = _StructuredAi(  # type: ignore[assignment]  # noqa: SLF001
-        {"DomainProposalResult": EnterpriseAiDirectError("x", code="incomplete")}
+        {"DomainProposalResult": EnterpriseAiError("x", code="incomplete")}
     )
     fallback = service.generate_domain_sql(MetadataSqlGenerateRequest(targets=_DOMAIN_TARGETS))
     assert fallback.source == "deterministic"

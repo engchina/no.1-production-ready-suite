@@ -45,21 +45,7 @@ async function expectVerticalOrder(locators: Locator[]) {
 }
 
 const capabilities = {
-  engines: [
-    { engine: "select_ai", label: "Select AI", available: true, reason: "" },
-    {
-      engine: "select_ai_agent",
-      label: "Select AI Agent",
-      available: true,
-      reason: "",
-    },
-    {
-      engine: "enterprise_ai_direct",
-      label: "Enterprise AI Direct",
-      available: true,
-      reason: "",
-    },
-  ],
+  generation: { available: true, reason: "" },
   judge: { available: true, reason: "", provider: "OCI Enterprise AI" },
   limits: {
     max_file_bytes: 10 * 1024 * 1024,
@@ -71,32 +57,17 @@ const capabilities = {
   },
 };
 
-const summary = [
-  {
-    engine: "select_ai",
-    total_attempts: 2,
-    generation_successes: 2,
-    generation_success_rate: 1,
-    correct: 1,
-    incorrect: 1,
-    uncertain: 0,
-    not_analyzed: 0,
-    normalized_sql_consistency: 0.5,
-    error_count: 0,
-  },
-  {
-    engine: "enterprise_ai_direct",
-    total_attempts: 2,
-    generation_successes: 1,
-    generation_success_rate: 0.5,
-    correct: 1,
-    incorrect: 0,
-    uncertain: 0,
-    not_analyzed: 1,
-    normalized_sql_consistency: 1,
-    error_count: 1,
-  },
-];
+const summary = {
+  total_attempts: 4,
+  generation_successes: 3,
+  generation_success_rate: 0.75,
+  correct: 2,
+  incorrect: 1,
+  uncertain: 0,
+  not_analyzed: 1,
+  normalized_sql_consistency: 0.5,
+  error_count: 1,
+};
 
 const longEvaluationQuestion =
   '対象テーブル："部署情報を管理するテーブル" 抽出項目："DEPARTMENT_ID", "DEPARTMENT_NAME", "LOCATION", "CREATED_AT" 抽出条件：未入金の請求金額を確認し、VERY_LONG_UNBROKEN_EVALUATION_QUERY_IDENTIFIER_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ を含めて取得してください';
@@ -143,16 +114,14 @@ function job(
     profile_id: "default",
     profile_name: overrides.profile_name ?? "標準プロファイル",
     profile_category: overrides.profile_category ?? "SQL 生成評価",
-    engines: ["select_ai", "enterprise_ai_direct"],
     repeat_count: 2,
-    case_count: 1,
+    case_count: 2,
     total_attempts: 4,
     completed_attempts: terminal ? 4 : status === "running" ? 1 : 0,
     success_count: terminal ? 3 : status === "running" ? 1 : 0,
     error_count: terminal ? 1 : 0,
     status,
     current_case_id: status === "running" ? "CASE-001" : "",
-    current_engine: status === "running" ? "select_ai" : null,
     current_repetition: status === "running" ? 2 : 0,
     current_attempt_started_at:
       overrides.current_attempt_started_at ??
@@ -167,15 +136,13 @@ function job(
             {
               case_no: 1,
               case_id: "CASE-001",
-              engine: "select_ai",
               repetition_no: 2,
               started_at: overrides.current_attempt_started_at ?? "2026-07-22T08:00:01Z",
               deadline_at: overrides.current_attempt_deadline_at ?? "2026-07-22T08:10:01Z",
             },
             {
-              case_no: 1,
-              case_id: "CASE-001",
-              engine: "enterprise_ai_direct",
+              case_no: 2,
+              case_id: "CASE-002",
               repetition_no: 1,
               started_at: "2026-07-22T08:00:03Z",
               deadline_at: "2026-07-22T08:10:03Z",
@@ -184,7 +151,7 @@ function job(
         : [],
     concurrency: 2,
     // 中止・失敗でも、完了した試行の集計を返す（#7366）。
-    engine_summaries: terminal ? summary : [],
+    result_summary: terminal ? summary : null,
     error_message:
       status === "failed"
         ? "worker の初期化に失敗しました。"
@@ -213,7 +180,6 @@ const results = [
     excel_row: 2,
     question: longEvaluationQuestion,
     expected_sql: "SELECT TOTAL_AMOUNT FROM INVOICES WHERE STATUS = 'UNPAID'",
-    engine: "select_ai",
     repetition_no: 1,
     generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES WHERE STATUS = 'UNPAID'",
     normalized_sql: "SELECT TOTAL_AMOUNT FROM INVOICES WHERE STATUS = 'UNPAID'",
@@ -248,7 +214,6 @@ const results = [
     excel_row: 2,
     question: longEvaluationQuestion,
     expected_sql: "SELECT TOTAL_AMOUNT FROM INVOICES WHERE STATUS = 'UNPAID'",
-    engine: "enterprise_ai_direct",
     repetition_no: 2,
     generated_sql: "",
     normalized_sql: "",
@@ -299,7 +264,7 @@ async function mockQualityApi(
   options: {
     judgeAvailable?: boolean;
     fixedStatus?: "completed" | "completed_with_errors" | "failed";
-    engines?: typeof capabilities.engines;
+    generation?: typeof capabilities.generation;
     resultItems?: typeof results;
     currentJob?: ReturnType<typeof job>;
     recentJobs?: ReturnType<typeof job>[];
@@ -356,7 +321,7 @@ async function mockQualityApi(
     if (path.endsWith("/capabilities")) {
       return envelope(route, {
         ...capabilities,
-        engines: options.engines ?? capabilities.engines,
+        generation: options.generation ?? capabilities.generation,
         judge:
           options.judgeAvailable === false
             ? {
@@ -414,7 +379,6 @@ async function mockQualityApi(
         ...target,
         status: "cancelled" as const,
         current_case_id: "",
-        current_engine: null,
         current_repetition: 0,
         current_attempt_started_at: null,
         heartbeat_at: "2026-07-22T08:06:01Z",
@@ -422,16 +386,14 @@ async function mockQualityApi(
         finished_at: "2026-07-22T08:06:01Z",
         updated_at: "2026-07-22T08:06:01Z",
         // 中止した時点の結果（results の 1 件目だけ）の集計（#7366）。
-        engine_summaries: [
-          {
-            ...summary[0],
-            total_attempts: 1,
-            generation_successes: 1,
-            correct: 1,
-            incorrect: 0,
-            normalized_sql_consistency: 1,
-          },
-        ],
+        result_summary: {
+          ...summary,
+          total_attempts: 1,
+          generation_successes: 1,
+          correct: 1,
+          incorrect: 0,
+          normalized_sql_consistency: 1,
+        },
         error_message: "利用者の操作で SQL 生成評価 job を中止しました。",
       };
       if (!cancelledJobIds.includes(jobId)) cancelledJobIds.push(jobId);
@@ -554,7 +516,7 @@ test("節の見出しは共有の Section で、見出しの横に独自の印�
   await page.screenshot({ path: testInfo.outputPath("evaluation-sections.png"), fullPage: true });
 });
 
-test("desktop executes two engines twice, restores the job URL and downloads Excel", async ({
+test("desktop runs each case twice, restores the job URL and downloads Excel", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop flow");
@@ -565,7 +527,6 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
   const inputRow = page.getByTestId("quality-evaluation-input-row");
   const profileField = page.getByTestId("quality-evaluation-profile-field");
   const fileField = page.getByTestId("quality-evaluation-file");
-  const engineFieldset = page.getByTestId("quality-evaluation-engine-fieldset");
   const repeatLabel = page.getByTestId("quality-evaluation-repeat-field").locator("label");
   const repeatInput = page.getByLabel("繰り返し回数");
   const estimateSummary = page.getByTestId("quality-evaluation-estimate-summary");
@@ -576,7 +537,6 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
     inputRowBox,
     profileBox,
     fileBox,
-    engineBox,
     repeatLabelBox,
     repeatInputBox,
     estimateBox,
@@ -588,7 +548,6 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
       visibleBox(inputRow),
       visibleBox(profileField),
       visibleBox(fileField),
-      visibleBox(engineFieldset),
       visibleBox(repeatLabel),
       visibleBox(repeatInput),
       visibleBox(estimateSummary),
@@ -597,7 +556,7 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
       visibleBox(actionFooter),
     ]);
   expect(Math.abs(profileBox.y - fileBox.y)).toBeLessThanOrEqual(3);
-  expect(engineBox.y).toBeGreaterThanOrEqual(inputRowBox.y + inputRowBox.height - 1);
+  expect(repeatLabelBox.y).toBeGreaterThanOrEqual(inputRowBox.y + inputRowBox.height - 1);
   expect(Math.abs(repeatLabelBox.y - estimateLabelBox.y)).toBeLessThanOrEqual(3);
   expect(Math.abs(repeatInputBox.y - estimateValueBox.y)).toBeLessThanOrEqual(3);
   expect(estimateValueBox.height).toBeLessThanOrEqual(repeatInputBox.height + 8);
@@ -625,35 +584,8 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
     page.getByText("標準プロファイル（SQL 生成評価）").filter({ visible: true }).first()
   ).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
-  const checkboxes = page.getByRole("checkbox");
-  const engineBulkActions = page.getByTestId("quality-evaluation-engine-selection-actions");
-  const engineGrid = page.getByTestId("quality-evaluation-engine-grid");
-  await expect
-    .poll(async () => {
-      const [actionsBox, gridBox] = await Promise.all([
-        engineBulkActions.boundingBox(),
-        engineGrid.boundingBox(),
-      ]);
-      if (!actionsBox || !gridBox) return Number.POSITIVE_INFINITY;
-      return Math.abs(actionsBox.x - gridBox.x);
-    })
-    .toBeLessThanOrEqual(1);
-  await expect(engineBulkActions.getByRole("button", { name: "すべて選択" })).toBeEnabled();
-  await expect(engineBulkActions.getByRole("button", { name: "選択をすべて解除" })).toBeDisabled();
-  await engineBulkActions.getByRole("button", { name: "すべて選択" }).click();
-  await expect(checkboxes.nth(0)).toBeChecked();
-  await expect(checkboxes.nth(1)).toBeEnabled();
-  await expect(checkboxes.nth(1)).toBeChecked();
-  await expect(checkboxes.nth(2)).toBeChecked();
-  await expect(engineBulkActions.getByRole("button", { name: "選択をすべて解除" })).toBeEnabled();
-  await engineBulkActions.getByRole("button", { name: "選択をすべて解除" }).click();
-  await expect(checkboxes.nth(0)).not.toBeChecked();
-  await expect(checkboxes.nth(1)).not.toBeChecked();
-  await expect(checkboxes.nth(2)).not.toBeChecked();
-  await checkboxes.nth(0).focus();
-  await page.keyboard.press("Space");
-  await checkboxes.nth(2).check();
-  await expect(checkboxes.nth(1)).toBeEnabled();
+  // 方式は Select AI だけなので、選ぶ欄を置かない（D-7429）。
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   await page.getByLabel("繰り返し回数").fill("2");
   await dropFiles(page, page.getByTestId("quality-evaluation-file-dropzone"), [
     {
@@ -705,8 +637,7 @@ test("desktop executes two engines twice, restores the job URL and downloads Exc
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   ).toBe(true);
-  expect(state.submittedBody()).toContain("select_ai");
-  expect(state.submittedBody()).toContain("enterprise_ai_direct");
+  expect(state.submittedBody()).not.toContain('name="engines"');
   expect(state.submittedBody()).toContain("repeat_count");
 
   // テンプレートのダウンロード中は、押したテンプレートのボタンだけが回り、結果のボタンは無効にするだけ。
@@ -984,7 +915,7 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   await expect(page.getByText("中止").first()).toBeVisible();
   // 中止した時点までの集計を、開き直さずに評価概要へ出す（#7366）。
   const overview = page.locator("section", { has: page.getByRole("heading", { name: "評価概要" }) }).last();
-  await expect(overview.getByRole("heading", { name: "Select AI", exact: true })).toBeVisible();
+  await expect(overview.getByTestId("quality-evaluation-result-summary")).toBeVisible();
   await expect(overview.getByText("結果明細はまだありません")).toHaveCount(0);
   // 評価概要の件数と結果明細の件数が合う。
   await expect(overview.getByText("正しい 1", { exact: true })).toBeVisible();
@@ -1127,7 +1058,6 @@ test("start validation errors stay in the action footer", { tag: "@responsive" }
   await mockQualityApi(page, { startValidationErrors: [validationError] });
   await page.goto("/evaluation");
 
-  await page.getByRole("checkbox").nth(0).check();
   await dropFiles(page, page.getByTestId("quality-evaluation-file-dropzone"), [
     {
       name: "quality-cases.xlsx",
@@ -1154,25 +1084,14 @@ test("start validation errors stay in the action footer", { tag: "@responsive" }
   expect(noHorizontalOverflow).toBe(true);
 });
 
-test("unavailable engines remain disabled when capabilities mark them unavailable", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "desktop unavailable engine state");
-  await mockQualityApi(page, {
-    engines: capabilities.engines.map((engine) =>
-      engine.engine === "select_ai_agent"
-        ? { ...engine, available: false, reason: "Agent team が未構成です。" }
-        : engine
-    ),
-  });
+test("SQL を生成できない環境では理由を示して開始を止める", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "desktop unavailable generation state");
+  await mockQualityApi(page, { generation: { available: false, reason: "SQL の生成が未構成です。" } });
   await page.goto("/evaluation");
 
-  const checkboxes = page.getByRole("checkbox");
-  await expect(checkboxes.nth(0)).toBeEnabled();
-  await expect(checkboxes.nth(1)).toBeDisabled();
-  await expect(checkboxes.nth(2)).toBeEnabled();
-  await expect(page.getByText("Agent team が未構成です。")).toBeVisible();
-  await expect(page.getByText("利用不可")).toBeVisible();
+  await expect(page.getByText("SQL を生成できません", { exact: true })).toBeVisible();
+  await expect(page.getByText("SQL の生成が未構成です。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "評価を開始" })).toBeDisabled();
 });
 
 test("mobile restores completed results as cards without page overflow", { tag: "@responsive" }, async ({
@@ -1182,23 +1101,9 @@ test("mobile restores completed results as cards without page overflow", { tag: 
   await mockQualityApi(page, { fixedStatus: "completed_with_errors" });
   await page.goto("/evaluation?job=job-001");
 
-  const engineBulkActions = page.getByTestId("quality-evaluation-engine-selection-actions");
-  const engineGrid = page.getByTestId("quality-evaluation-engine-grid");
-  await expect
-    .poll(async () => {
-      const [actionsBox, gridBox] = await Promise.all([
-        engineBulkActions.boundingBox(),
-        engineGrid.boundingBox(),
-      ]);
-      if (!actionsBox || !gridBox) return Number.POSITIVE_INFINITY;
-      return Math.abs(actionsBox.x - gridBox.x);
-    })
-    .toBeLessThanOrEqual(1);
-
   await expectVerticalOrder([
     page.getByTestId("quality-evaluation-profile-field"),
     page.getByTestId("quality-evaluation-file"),
-    page.getByTestId("quality-evaluation-engine-fieldset"),
     page.getByTestId("quality-evaluation-repeat-field"),
     page.getByTestId("quality-evaluation-estimate-summary"),
     page.getByTestId("quality-evaluation-judge-note"),
@@ -1277,7 +1182,7 @@ test("mobile constrains result cards to an internal vertical scroll region", { t
   expect(noHorizontalOverflow).toBe(true);
 });
 
-test("form errors, unavailable engines, Judge readiness and failed jobs are explicit", async ({
+test("form errors, Judge readiness and failed jobs are explicit", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop validation states");
@@ -1285,7 +1190,6 @@ test("form errors, unavailable engines, Judge readiness and failed jobs are expl
   await page.goto("/evaluation");
   await page.getByRole("button", { name: "評価を開始" }).click();
   await expect(page.getByText(".xlsx ファイルを選択してください。")).toBeVisible();
-  await expect(page.getByText("利用可能な実行エンジンを 1 つ以上選択してください。")).toBeVisible();
   await expect(page.getByTestId("quality-evaluation-file-input")).toHaveAttribute(
     "accept",
     ".xlsx"
@@ -1328,12 +1232,10 @@ test("evaluation submission locks conditions and preserves them after rejection"
     name: "pending-cases.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     content: "mock xlsx",
   }]);
-  await page.getByTestId("quality-evaluation-engine-fieldset").getByRole("checkbox").first().check();
   const start = page.getByRole("button", { name: "評価を開始", exact: true });
   await start.click();
   await expect(repeat).toBeDisabled();
   await expect(page.locator("#quality-evaluation-profile")).toBeDisabled();
-  await expect(page.getByTestId("quality-evaluation-engine-fieldset").getByRole("checkbox").first()).toBeDisabled();
   await expect(page.getByTestId("quality-evaluation-file-input")).toBeDisabled();
   await expect(start).toBeDisabled();
   gate.release();
@@ -1376,7 +1278,6 @@ test("業務プロファイルを切り替えても評価条件のフォーム�
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     content: "mock xlsx",
   }]);
-  await page.getByTestId("quality-evaluation-engine-fieldset").getByRole("checkbox").first().check();
   const start = page.getByRole("button", { name: "評価を開始", exact: true });
   await expect(start).toBeEnabled();
 
@@ -1391,7 +1292,6 @@ test("業務プロファイルを切り替えても評価条件のフォーム�
   salesGate.release();
   await expect(start).toBeEnabled();
   await expect(page.getByText("cases.xlsx", { exact: false }).first()).toBeVisible();
-  await expect(page.getByTestId("quality-evaluation-engine-fieldset").getByRole("checkbox").first()).toBeChecked();
 });
 
 test("job の削除・中止の失敗は backend の理由を起点の近くに残す (#995)", async ({ page }, testInfo) => {
@@ -1447,7 +1347,7 @@ test("job の削除・中止の失敗は backend の理由を起点の近くに�
   await progress.screenshot({ path: testInfo.outputPath("evaluation-cancel-failure.png") });
 });
 
-test("Select AI Credential が無いと Select AI の評価の開始を止めて事前条件を示し、Enterprise AI だけなら開始できる (#1688)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("Select AI Credential が無いと評価の開始を止めて事前条件を示し、作成後は開始できる (#1688)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const state = await mockQualityApi(page);
   const readiness = { exists: false };
   await page.route("**/api/nl2sql/select-ai/credential-readiness", (route) =>
@@ -1467,9 +1367,6 @@ test("Select AI Credential が無いと Select AI の評価の開始を止めて
   ]);
   const precondition = page.getByTestId("quality-evaluation-credential-precondition");
   const start = page.getByRole("button", { name: "評価を開始" });
-  // Select AI を選ぶまでは出さない（選んだ方式が Credential を使うときだけ）。
-  await expect(precondition).toHaveCount(0);
-  await page.getByRole("checkbox").nth(0).check();
   await expect(precondition).toContainText("Select AI Credential が作成されていません");
   await expect(precondition).toContainText("作成するまで評価を開始できません。");
   await expect(start).toBeDisabled();
@@ -1496,12 +1393,11 @@ test("Select AI Credential が無いと Select AI の評価の開始を止めて
     });
   }
 
-  // Enterprise AI だけなら Credential を使わないので開始できる。
-  await page.getByRole("checkbox").nth(0).uncheck();
-  await page.getByRole("checkbox").nth(2).check();
+  // Credential を作った後に「再試行」すると開始できる。
+  readiness.exists = true;
+  await precondition.getByRole("button", { name: "再試行" }).click();
   await expect(precondition).toHaveCount(0);
   await expect(start).toBeEnabled();
   await start.click();
-  await expect.poll(() => state.submittedBody()).toContain("enterprise_ai_direct");
-  expect(state.submittedBody()).not.toContain('name="engines"\r\n\r\nselect_ai\r\n');
+  await expect.poll(() => state.submittedBody()).toContain("repeat_count");
 });

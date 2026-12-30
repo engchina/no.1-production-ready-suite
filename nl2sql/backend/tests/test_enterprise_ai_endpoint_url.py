@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.settings import EnterpriseAiConfiguredModel, Settings
 
 # (Endpoint URL, 呼ぶ URL)。RAG・Agent の test_enterprise_ai_endpoint_url.py と同じ表。
@@ -64,7 +64,7 @@ def recorded_urls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_text_and_vision_call_endpoint_as_is(
     recorded_urls: list[str], endpoint: str, expected: str
 ) -> None:
-    client = OciEnterpriseAiDirectClient(_settings(endpoint))
+    client = OciEnterpriseAiHttpClient(_settings(endpoint))
 
     client.generate(prompt="質問", context="", system_prompt="日本語で答える")
     client.generate_from_image(b"jpeg", "説明してください")

@@ -1081,7 +1081,7 @@ for (const viewport of [
     // 推論の量が Select AI に効かない注記は読める。
     await expect(
       page.getByRole("combobox", { name: "モデル 1 の推論の量" })
-    ).toHaveAccessibleDescription(/Select AI・Select AI Agent には送りません/);
+    ).toHaveAccessibleDescription(/NL2SQL の Select AI には送りません/);
 
     // 変更が無いと保存は押せない（#6313）。
     await page.getByLabel("表示名 1").fill("標準 LLM（更新）");

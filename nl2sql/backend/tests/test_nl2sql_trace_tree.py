@@ -3,14 +3,12 @@
 画面の処理の経過は span の木の投影なので、工程の中で起きた処理（LLM・DB の呼び出し・再試行・
 切り替え）が、その工程の span の子になっていることを主な経路で確かめる。
 
-- ジョブ（生成 + 実行）: 工程の span は実行の全体（`nl2sql.execute`）の子で、SQL の生成の LLM の
-  呼び出し（`gen_ai.chat`。HTTP の再試行は試行ごと）は `nl2sql.generate_sql` の子。
-- Select AI Agent の team が使えず tool の直接の実行に切り替えたとき、2 つの呼び出し
-  （`oracle.select_ai`）は生成の工程の下の兄弟で、切り替える前の呼び出しは失敗。
+- ジョブ（生成 + 実行）: 工程の span は実行の全体（`nl2sql.execute`）の子で、Select AI の呼び出し
+  （`oracle.select_ai`）は `nl2sql.generate_sql` の子。
 - MCP の `nl2sql_query`: 回答前の確認の LLM の呼び出しは確認の工程（`nl2sql.requirement`）の子、
   ジョブは確認の工程の外（ツールの span の子）で作る。
 
-LLM は OCI Enterprise AI の実の client を httpx の mock で、DB は fake の接続で動かす。
+DB と LLM は fake で動かす。
 """
 
 from __future__ import annotations
@@ -22,10 +20,7 @@ import pytest
 from pr_backend_core.observability.tracing import (
     capture_trace_context,
     observed_span,
-    operation_trace,
 )
-from test_enterprise_ai_client import _direct_settings, _mock_http
-from test_health import _FakeOracleDb, _FakeRuntimeOracleAdapter
 from test_mcp import (  # noqa: F401 - fixture
     _call,
     _FakeNl2SqlService,
@@ -37,10 +32,11 @@ from test_mcp import (  # noqa: F401 - fixture
     fake_service,
     users,
 )
-from test_nl2sql_job_runtime import _GENERATED, _repository, _request, _worker
+from test_nl2sql_job_runtime import _repository, _request, _worker
 from trace_span_fake import TraceTable, trace_table  # noqa: F401 - fixture
 
-from app.features.nl2sql import enterprise_ai_client, ontology_router
+from app.features.nl2sql import ontology_router
+from app.features.nl2sql.service import GeneratedSql
 from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
 from app.features.nl2sql.trace_spans import MCP_STAGE_DISPLAY_NAMES, REQUIREMENT_STAGE
 from app.settings import get_settings
@@ -72,27 +68,18 @@ def _children(rows: list[Row], parent: Row, name: str | None = None) -> list[Row
     return sorted(found, key=lambda row: (row["started_at"], row["span_id"]))
 
 
-def test_job_generation_retry_and_execution_nest_under_their_stages(
+def test_job_generation_and_execution_nest_under_their_stages(
     monkeypatch: pytest.MonkeyPatch,
     trace_table: TraceTable,  # noqa: F811
 ) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
-    calls: list[int] = []
+    service = _worker(_repository())
 
-    def handler(request: Any) -> Any:
-        import httpx
+    def generate(*_args: Any, **_kwargs: Any) -> GeneratedSql:
+        with observed_span("oracle.select_ai", kind="client"):
+            return GeneratedSql("SELECT ID FROM APP.ORDERS", "", {})
 
-        json.loads(request.content)
-        calls.append(1)
-        if len(calls) == 1:
-            # 1 回目は一時的な失敗（再試行する）。
-            return httpx.Response(503, text="busy")
-        return httpx.Response(200, json={"output_text": _GENERATED})
-
-    _mock_http(monkeypatch, handler)
-    monkeypatch.setattr("time.sleep", lambda _seconds: None)
-    client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
-    service = _worker(_repository(), client)  # type: ignore[arg-type]
+    monkeypatch.setattr(service, "_generate_sql_once", generate)
     created = service.start_job(
         _request(),
         actor_user_uuid="user-1",
@@ -108,55 +95,11 @@ def test_job_generation_retry_and_execution_nest_under_their_stages(
     assert root["name"] == "nl2sql.execute"
     # 工程は実行の全体の子で、順に並ぶ。
     assert [row["name"] for row in _children(rows, root)] == _STAGES
-    [generate] = _children(rows, root, "nl2sql.generate_sql")
-    # SQL の生成の LLM の呼び出しは、再試行も含めて生成の工程の子（試行ごとの兄弟）。
-    chats = [row for row in rows if row["name"] == "gen_ai.chat"]
-    scope_chats = [
-        row for row in chats if _attributes(row).get("pr.gen_ai.purpose") == "query.subjects"
-    ]
-    assert not scope_chats
-    assert len(chats) == 2 and len(calls) == 2
-    assert {_attributes(row)["pr.gen_ai.purpose"] for row in chats} == {"sql.generate"}
-    assert {row["parent_span_id"] for row in chats} == {generate["span_id"]}
-    attempts = sorted(chats, key=lambda row: _attributes(row)["pr.attempt"])
-    assert [(_attributes(row)["pr.attempt"], row["status"]) for row in attempts] == [
-        (1, "failed"),
-        (2, "done"),
-    ]
-    assert generate["status"] == "done"
-
-
-def test_select_ai_agent_fallback_is_a_sibling_of_the_failed_team_call() -> None:
-    fake_db = _FakeOracleDb()
-    fake_db.run_team_profile_loss = True
-    adapter = _FakeRuntimeOracleAdapter(fake_db)
-
-    with (
-        operation_trace("nl2sql.execute", operation_id="tree-select-ai") as summary,
-        observed_span("nl2sql.generate_sql") as generate,
-    ):
-        sql, conversation_id = adapter.run_select_ai_agent_team(
-            team_name="NL2SQL_DEFAULT_TEAM_VABC12345",
-            tool_name="NL2SQL_DEFAULT_TOOL",
-            question="合成の質問",
-        )
-
-    assert sql == "SELECT TOTAL_AMOUNT FROM INVOICES"
-    assert conversation_id == "run_tool:NL2SQL_DEFAULT_TOOL"
-    generate_id = f"{generate.span.get_span_context().span_id:016x}"
-    calls = sorted(
-        (span for span in summary.spans if span.operation_name == "oracle.select_ai"),
-        key=lambda span: span.started_at,
-    )
-    # RUN_TEAM（失敗）と切り替えた RUN_TOOL は、生成の工程の下の兄弟。
-    assert [(span.parent_span_id, span.status) for span in calls] == [
-        (generate_id, "failed"),
-        (generate_id, "done"),
-    ]
-    assert {span.attributes["pr.gen_ai.purpose"] for span in calls} == {"sql.generate"}
-    assert calls[0].attributes["error.type"] == "RuntimeError"
-    assert calls[0].finished_at is not None
-    assert calls[0].finished_at <= calls[1].started_at
+    [generate_row] = _children(rows, root, "nl2sql.generate_sql")
+    # SQL の生成の呼び出しは、生成の工程の子。
+    [call] = [row for row in rows if row["name"] == "oracle.select_ai"]
+    assert call["parent_span_id"] == generate_row["span_id"]
+    assert generate_row["status"] == "done"
 
 
 class _LlmRequirementRuntime(_ReadyRequirementRuntime):

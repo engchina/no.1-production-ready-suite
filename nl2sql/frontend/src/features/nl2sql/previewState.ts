@@ -19,9 +19,7 @@ function previewFallbackSafety(preview: PreviewData): SafetyReport {
  */
 export function previewToJob(preview: PreviewData, question: string): JobData {
   const result: Nl2SqlResult = {
-    engine: preview.engine,
     engine_meta: preview.engine_meta,
-    fallback_reason: preview.fallback_reason,
     original_question: question,
     rewritten_question: preview.rewritten_question,
     generated_sql: preview.sql,
@@ -45,7 +43,7 @@ export function previewToJob(preview: PreviewData, question: string): JobData {
     steps: [
       { stage: "prepare_context", status: "done" },
       { stage: "generate_sql", status: "done" },
-      // Select AI / Select AI Agent の SQL は安全性の確認を省略する（#1523）。
+      // Select AI の SQL は安全性の確認を省略する（#1523）。
       { stage: "safety_check", status: result.safety.safety_checked === false ? "skipped" : "done" },
       { stage: "execute_sql", status: "skipped" },
       { stage: "format_results", status: "skipped" },

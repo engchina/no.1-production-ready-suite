@@ -21,7 +21,7 @@ from pr_system_settings.auth.ai_use import AI_USE_PERMISSION_CODES
 from app.cli.app_security_migrate import main as security_migrate_main
 from app.cli.app_security_migrate import split_ddl
 from app.features.nl2sql import router as nl2sql_router
-from app.features.nl2sql.models import HistoryItem, Nl2SqlEngine, Nl2SqlProfile
+from app.features.nl2sql.models import HistoryItem, Nl2SqlProfile
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import _assert_route_manifest, app
@@ -2367,10 +2367,10 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     """
 
     mounted = _mounted_api_operations()
-    # ジョブの処理の経過（#1359）はジョブの取得と同じ権限。生成の方式の選択肢（#1524）は
-    # 業務プロファイルの管理と SQL の生成の権限。業務プロファイルの保存（Oracle 反映）の事前条件の
-    # Select AI の Credential の状態（#1683 / #1688）は、Credential が前提の操作のいずれかの権限で
-    # 読める。実行履歴の 1 行（全幅の詳細。#1955）は一覧と同じ権限。DB 管理チャット（#2264）の生成・
+    # ジョブの処理の経過（#1359）はジョブの取得と同じ権限。業務プロファイルの保存
+    # （Oracle 反映）の事前条件の Select AI の Credential の状態（#1683 / #1688）は、
+    # Credential が前提の操作のいずれかの権限で読める。
+    # 実行履歴の 1 行（全幅の詳細。#1955）は一覧と同じ権限。DB 管理チャット（#2264）の生成・
     # 実行・失敗の分析と会話の履歴（#2319）・検索（#7301）・ダウンロード（#7302）は
     # menu.db_admin_chat だけ。回答の注意書きの取得・保存（#2405）は menu.settings_answer_notice。
     # 軌跡の本文記録は menu.settings_trace_recording。安全チェック（#5063）は
@@ -2380,8 +2380,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
     # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
     # 確かめる）。
-    assert len(mounted) == 303
-    assert len(ROUTE_PERMISSIONS) == 290
+    assert len(mounted) == 289
+    assert len(ROUTE_PERMISSIONS) == 276
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2398,9 +2398,6 @@ def test_route_permissions_cover_every_mounted_route() -> None:
             "menu.data_management",
             "menu.evaluation",
         }
-    )
-    assert ROUTE_PERMISSIONS[("GET", "/nl2sql/engines")] == frozenset(
-        {PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION}
     )
     # 処理の経過（#3226 の案 A）は記録と同じ権限。
     for path, record in (
@@ -2561,14 +2558,7 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
     ("GET", "/nl2sql/select-ai/profiles/export.json", {"nl2sql.select_ai_assets.manage"}),
     ("POST", "/nl2sql/select-ai/profiles/import-json", {"nl2sql.select_ai_assets.manage"}),
     ("POST", "/nl2sql/select-ai/assets/cleanup", {"nl2sql.select_ai_assets.manage"}),
-    ("POST", "/nl2sql/select-ai-agent/assets/refresh", {"nl2sql.select_ai_assets.refresh"}),
-    ("POST", "/nl2sql/select-ai-agent/assets/cleanup", {"nl2sql.select_ai_assets.manage"}),
-    ("POST", "/nl2sql/select-ai-agent/run-team", {"nl2sql.select_ai_assets.manage"}),
-    ("POST", "/nl2sql/select-ai-agent/conversations/create", {"nl2sql.select_ai_assets.manage"}),
-    ("GET", "/nl2sql/select-ai-agent/privileges/check", {"nl2sql.select_ai_assets.read"}),
     ("POST", "/nl2sql/feedback/admin-review", {"nl2sql.feedback.manage"}),
-    ("POST", "/nl2sql/feedback-index/rebuild", {"nl2sql.feedback.manage"}),
-    ("PATCH", "/nl2sql/feedback-config", {"nl2sql.feedback.manage"}),
     ("GET", "/nl2sql/feedback", {"nl2sql.feedback.manage"}),
     ("POST", "/nl2sql/feedback", {"nl2sql.feedback.manage", "nl2sql.feedback.write"}),
     (
@@ -2594,7 +2584,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
     ),
     ("POST", "/nl2sql/query-sessions/{session_id}/execute", {"nl2sql.sql.execute"}),
     ("PATCH", "/nl2sql/query-sessions/{session_id}/intent", {"nl2sql.query.generate"}),
-    ("POST", "/nl2sql/similar-history", {"nl2sql.query.generate"}),
     ("POST", "/nl2sql/recommend-profile", {"nl2sql.query.generate"}),
     (
         "POST",
@@ -3084,7 +3073,6 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
         HistoryItem(
             id="query-history",
             question="社員一覧",
-            engine=Nl2SqlEngine.SELECT_AI,
             generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE",
             created_at="2026-08-20T00:00:00+00:00",
             actor_user_uuid=query_user.user_uuid,
@@ -3092,7 +3080,6 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
         HistoryItem(
             id="other-history",
             question="部署一覧",
-            engine=Nl2SqlEngine.SELECT_AI,
             generated_sql="SELECT DEPARTMENT_ID FROM DEPARTMENT",
             created_at="2026-08-20T00:01:00+00:00",
             actor_user_uuid="other-user",
@@ -3204,7 +3191,6 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
                 },
             )
             assert manager_feedback.status_code == 404  # 「AI 活用」は本人だけ（#1889）
-            assert (await client.get("/api/nl2sql/feedback-index")).status_code == 200
 
             await _login_api(client, "data.manager", "DataManagerPass!123")
             assert (await client.get("/api/nl2sql/select-ai/db-profiles")).status_code == 200
@@ -5497,14 +5483,12 @@ def test_history_api_scopes_items_to_actor_except_system_admin(
                 HistoryItem(
                     id="legacy-history",
                     question="所有者不明",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     generated_sql="SELECT 1 FROM DUAL",
                     created_at="2026-08-17T00:00:00+00:00",
                 ),
                 HistoryItem(
                     id="admin-history",
                     question="管理者履歴",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     generated_sql="SELECT 1 FROM DUAL",
                     created_at="2026-08-17T00:01:00+00:00",
                     actor_user_uuid=admin_user_id,
@@ -5512,7 +5496,6 @@ def test_history_api_scopes_items_to_actor_except_system_admin(
                 HistoryItem(
                     id="viewer-history",
                     question="自分の履歴",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     generated_sql="SELECT 1 FROM DUAL",
                     created_at="2026-08-17T00:02:00+00:00",
                     actor_user_uuid=viewer_user_id,
@@ -5520,7 +5503,6 @@ def test_history_api_scopes_items_to_actor_except_system_admin(
                 HistoryItem(
                     id="other-history",
                     question="他人の履歴",
-                    engine=Nl2SqlEngine.SELECT_AI,
                     generated_sql="SELECT 1 FROM DUAL",
                     created_at="2026-08-17T00:03:00+00:00",
                     actor_user_uuid="other-user",

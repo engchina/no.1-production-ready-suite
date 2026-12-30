@@ -9,7 +9,7 @@ from test_nl2sql_reverse_access import _principal, _request, _service
 from test_nl2sql_structure_roundtrip import StagedClient
 
 from app.features.nl2sql import router
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import QuestionToSqlRequest
 from app.security.permissions import permission_for_route
 
@@ -107,7 +107,7 @@ def test_empty_sql_returns_actionable_reason_and_provider_failure_is_502(
     cast(Any, service)._enterprise_ai_client = StagedClient(
         [
             {"sql": "", "explanation": "質問に取得する項目を指定してください。"},
-            EnterpriseAiDirectError("unavailable"),
+            EnterpriseAiError("unavailable"),
         ]
     )
     monkeypatch.setattr(router, "nl2sql_service", service)

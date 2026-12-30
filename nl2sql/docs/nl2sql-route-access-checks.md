@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL Route Access Checks"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-09-03
-updated: 2026-10-27
+updated: 2026-12-30
 ---
 
 # NL2SQL Route Access Checks
@@ -22,7 +22,6 @@ NL2SQL の運用系 API は、ルート認可だけでなく profile 単位の�
 | Feedback | `GET /api/nl2sql/feedback` | `profile_id` 指定時は 403、未指定時は許可 profile の history だけを返す。 |
 | Feedback | `DELETE /api/nl2sql/feedback/{history_id}` | 自分の history、または feedback 管理者だけが解除できる actor 境界を確認する。 |
 | Feedback admin | `POST /api/nl2sql/feedback/admin-review` | 管理レビュー保存前に対象 history の `profile_id` を確認する。 |
-| Feedback index | `GET/POST /api/nl2sql/feedback-index*` | status/rebuild/clear は許可 profile の履歴・indexed id だけを集計/更新する。 |
 | Feedback entries | `GET/POST /api/nl2sql/feedback-entries*` | 一覧は許可 profile に絞り、削除対象に許可外 history が含まれたら 403。 |
 | Classifier | `GET /api/nl2sql/classifier/training-data` | 許可 profile の training example だけを返す。 |
 | Classifier | `PATCH/DELETE /api/nl2sql/classifier/training-data/{example_id}` | PATCH は現在の example と更新先 profile の両方を確認する。DELETE は現在の example を確認する。 |
@@ -31,9 +30,7 @@ NL2SQL の運用系 API は、ルート認可だけでなく profile 単位の�
 | Classifier | `POST /api/nl2sql/classifier/train` | 許可 profile の training example だけで学習する。 |
 | Classifier | `GET /api/nl2sql/classifier/training-candidates` | 許可 profile の feedback history だけから候補を導出する。 |
 | Select AI assets | `POST /api/nl2sql/select-ai/profiles/refresh` | `profile_id` 省略時も default profile として確認する。 |
-| Select AI assets | `POST /api/nl2sql/select-ai-agent/assets/refresh` | `profile_id` 省略時も default profile として確認する。 |
 | Select AI assets | `POST /api/nl2sql/select-ai/assets/cleanup` | `profile_id` 省略時も default profile として確認する。 |
-| Select AI assets | `POST /api/nl2sql/select-ai-agent/assets/cleanup` | `profile_id` 省略時も default profile として確認する。 |
 | Quality evaluation | `GET /api/nl2sql/quality-evaluations` | 許可 profile の job だけを返し、許可後にのみ in-process worker を wake する。 |
 | Quality evaluation | `GET /api/nl2sql/quality-evaluations/{job_id}*` | job record を wake せず peek して profile 確認後、必要な read のみ wake する。 |
 | Quality evaluation | `POST/DELETE /api/nl2sql/quality-evaluations/{job_id}*` | profile 確認に加え、profile 管理者以外は `actor_user_uuid` の所有者一致を要求する。 |

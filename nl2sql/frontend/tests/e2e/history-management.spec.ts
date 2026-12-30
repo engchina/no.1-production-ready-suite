@@ -40,16 +40,11 @@ const historyItems: HistoryRecord[] = [
     id: "history-new",
     job_id: "job-new",
     question: "未入金の顧客を確認",
-    engine: "select_ai_agent",
     generated_sql: "SELECT CUSTOMER_NAME FROM INVOICES WHERE PAID_AT IS NULL",
     executable_sql: "SELECT CUSTOMER_NAME FROM INVOICES WHERE PAID_AT IS NULL FETCH FIRST 100 ROWS ONLY",
     created_at: "2026-06-22T10:00:00.000Z",
     elapsed_ms: 250,
     generation_elapsed_ms: 180,
-    engine_timings: [
-      { engine: "select_ai_agent", elapsed_ms: 80, status: "failed", error: "team execution failed" },
-      { engine: "enterprise_ai_direct", elapsed_ms: 100, status: "success", error: "" },
-    ],
     // 処理の経過は実行の span の木（#3226）。生成の中のモデルの呼び出しの 1 回目は失敗。
     progress_events: jobProgressEvents("history-new", {
       at: "2026-06-22T10:00:00.250Z",
@@ -66,7 +61,6 @@ const historyItems: HistoryRecord[] = [
           status: "done",
           startedAt: "2026-06-22T10:00:00.030Z",
           finishedAt: "2026-06-22T10:00:00.210Z",
-          params: { engine: "select_ai_agent" },
           children: [{ name: "gen_ai.chat", status: "failed", attributes: { "gen_ai.request.model": "test-text-model", "error.type": "TimeoutError" } }],
         },
         safety_check: { status: "done", startedAt: "2026-06-22T10:00:00.210Z", finishedAt: "2026-06-22T10:00:00.225Z", params: { tables: "APP.INVOICES", table_count: 1 } },
@@ -92,7 +86,7 @@ const historyItems: HistoryRecord[] = [
     executed_by_me: true,
     executor_display_name: "システム管理者",
     kind: "mcp",
-    // Select AI Agent（DB の中の呼び出しは計測できない）と Enterprise AI Direct の呼び出しが混ざる実行（#3543）。
+    // Select AI（DB の中の呼び出しは計測できない）と Enterprise AI の呼び出しが混ざる実行（#3543）。
     usage: {
       models: ["test-text-model"],
       requests: 2,
@@ -103,13 +97,12 @@ const historyItems: HistoryRecord[] = [
       reasoning_output_tokens: null,
       measurement: "partial",
       measured_requests: 1,
-      unmeasured_sources: ["select_ai_agent"],
+      unmeasured_sources: ["select_ai"],
     },
   },
   {
     id: "history-middle",
     question: "請求金額を確認",
-    engine: "select_ai",
     generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
     executable_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
     created_at: "2026-06-22T09:00:00.000Z",
@@ -141,7 +134,6 @@ const historyItems: HistoryRecord[] = [
   {
     id: "history-old",
     question: "監査ログを削除",
-    engine: "select_ai",
     generated_sql: "DELETE FROM AUDIT_LOG",
     executable_sql: "",
     created_at: "2026-06-22T08:00:00.000Z",
@@ -309,7 +301,7 @@ test("実行の詳細は本人の SQL 生成の実行に「SQL 生成で開く�
   await expect(page.getByTestId("history-detail-open-query")).toHaveAccessibleName("SQL 生成で開く（この実行の質問と条件を入れる）");
   await expect(page.getByTestId("history-detail-open-query")).toHaveAttribute(
     "href",
-    /\/query\?question=%E8%AB%8B%E6%B1%82%E9%87%91%E9%A1%8D%E3%82%92%E7%A2%BA%E8%AA%8D&engine=select_ai&profile_id=default$/
+    /\/query\?question=%E8%AB%8B%E6%B1%82%E9%87%91%E9%A1%8D%E3%82%92%E7%A2%BA%E8%AA%8D&profile_id=default$/
   );
   // SQL 生成の画面の権限が無ければ出さない。
   permissions = ["menu.history", "menu.chat"];
@@ -436,7 +428,7 @@ test("詳細は概要 → 処理の経過（処理の詳細を含む）→ SQL �
   await expect(sql.getByRole("button", { name: "SQL をコピー" })).toBeVisible();
   await expect(sql.locator('[data-run-fact="columns"]')).toContainText("CUSTOMER_NAME");
   await expect(page.getByTestId("history-detail-feedback")).toContainText("期待通りです");
-  // 処理の詳細（呼び出し元・生成した SQL・エンジンの試行）は、処理の経過の節の中のタイムラインの後ろに既定で閉じて置く
+  // 処理の詳細（呼び出し元・生成した SQL・試行）は、処理の経過の節の中のタイムラインの後ろに既定で閉じて置く
   // （チャットの処理の経過と同じ名前・部品・位置。ページの末尾に別の節として出さない。#2325）。
   const technical = timeline.getByTestId("history-detail-technical");
   const processDetails = page.getByTestId("history-detail-process-details");
@@ -495,7 +487,7 @@ test("一覧の token の列と詳細の概要は、記録した利用量・一�
     await summary.screenshot({ path: testInfo.outputPath(`token-labels-${theme}.png`) });
   }
   await expect(fact("modelCalls")).toHaveText("2 回（うち 1 回を計測。入力 12,000 / 出力 345 トークン）");
-  await expect(fact("unmeasuredCalls")).toHaveText("Select AI Agent（データベースの中で呼ぶモデル）");
+  await expect(fact("unmeasuredCalls")).toHaveText("Select AI（データベースの中で呼ぶモデル）");
   // 並びは RAG の概要と同じ（モデル → token → モデルの呼び出し）。
   const order = await summary.locator("[data-run-fact]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-run-fact")));
   expect(order.slice(order.indexOf("model"), order.indexOf("model") + 4)).toEqual(["model", "tokens", "modelCalls", "unmeasuredCalls"]);

@@ -45,7 +45,7 @@ guards:
 ### チャットの機能
 
 - 最初に開く業務 Agent は最後に使ったもの、初めてなら「既定」。Wiki 検索・Graph 検索の「チャットで質問する」は `rag-chat`。
-- RAG から引き継ぐ: 選んだファイルの範囲（[D-7188](./D-7188-chat-uses-selected-files.md)）、個人用の資料の切り替え、モデルの選択（RAG の回答と SQL の生成にも使う。SQL は下の D-7234 の条件のとき）、本人の回答の書き方（[D-7354](./D-7354-answer-style-written-by-user.md)）。
+- RAG から引き継ぐ: 選んだファイルの範囲（[D-7188](./D-7188-chat-uses-selected-files.md)）、個人用の資料の切り替え、モデルの選択（RAG の回答にも使う）、本人の回答の書き方（[D-7354](./D-7354-answer-style-written-by-user.md)）。
 - 持たない: 分類の絞り込み、利用者による検索・回答プロファイルの選択、添付を RAG の根拠に混ぜること、毎回の実行前の確認（あいまいなときだけ確認する）、SQL の生成方法の選択、添付と DB の表の結合。
 - SQL の「もう一度実行」は「SELECT SQL を実行で開く」に替える。実行に失敗したときも SQL を見せる。結果の行の保存と伏せ字は、Agent の今の形にする。
 - 評価は、回答に使った製品すべてへ Agent の backend が MCP で送る。モデルには見せない。「Agent のチャットから」「複数を使った回答」の印を付ける。「正しい回答」を登録済み Q&A に反映できるのは、RAG の回答をそのまま返したときだけ。
@@ -55,7 +55,7 @@ guards:
 次の決定は保つ。「3 製品のチャット」「4 つのチャット」と書いた所は、古いチャットを消した後は、共通のチャットと NL2SQL の DB 管理チャットと読む。
 
 - [D-7188](./D-7188-chat-uses-selected-files.md): 選んだファイルを Agent のチャットへ渡す。
-- [D-7234](./D-7234-chat-model-choice.md): 選んだモデルを MCP の任意の引数で RAG / NL2SQL へも渡す。渡さない MCP の呼び出しのモデルの決め方は変えない。選んだモデルが SQL の生成に効くのは、今と同じく、使う業務プロファイルの既定の生成方法が Enterprise AI のときだけ（Select AI は DB のプロファイルのモデルを使う）。
+- [D-7234](./D-7234-chat-model-choice.md): 選んだモデルを MCP の任意の引数で RAG へも渡す。渡さない MCP の呼び出しのモデルの決め方は変えない。NL2SQL の SQL の生成には使わない（SQL は業務プロファイルの「LLM Model」で作る。[D-7429](../../nl2sql/docs/decisions/D-7429-select-ai-only.md)）。
 - [D-7273](./D-7273-question-templates.md)・[D-7303](./D-7303-share-chat-with-selected-people.md): 共通を作る権限と「チャットの共有」の権限を、3 製品で 1 つにする。
 - [D-7123](./D-7123-chat-attachments.md)・[D-7300](./D-7300-deleted-conversations-keep-records.md)・[D-7302](./D-7302-chat-export.md): 添付・会話の削除・ダウンロードの規則は変えない。RAG と NL2SQL の古いチャットの会話を最後の段階で DB から消すのは、この決定による 1 回だけの例外。
 - [D-7236](./D-7236-chat-question-retry-branches.md): 編集してやり直す・分岐の規則は変えない。入力欄に戻す設定から、分類と生成方法が無くなる。

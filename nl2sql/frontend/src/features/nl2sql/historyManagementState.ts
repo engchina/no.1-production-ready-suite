@@ -106,7 +106,7 @@ export function historyExecutor(item: HistoryItem) {
 
 /**
  * 実行の詳細の「SQL 生成で開く」の URL（#3309。run-history.md「詳細」）。SQL 生成の画面の実行（`kind` が query）を、
- * 質問・業務プロファイル・生成の方式を入れて SQL 生成の画面に開く（SQL の生成と実行はしない）。出すのは実行した本人で、
+ * 質問・業務プロファイルを入れて SQL 生成の画面に開く（SQL の生成と実行はしない）。出すのは実行した本人で、
  * SQL 生成の画面の権限があるときだけ（system_admin でも他の人の実行には出さない。#3244）。MCP・品質評価の実行は null。
  */
 export function historySqlGenerationHref(
@@ -131,7 +131,6 @@ function historyUsageLabels(): RunUsageLabels {
 /** 利用量を計測できない呼び出しの出どころの表示名（DB の中でモデルを呼ぶ Select AI。知らない値は ID のまま）。 */
 function historyUsageSourceLabel(source: string): string {
   if (source === "select_ai") return t("history.usage.source.selectAi");
-  if (source === "select_ai_agent") return t("history.usage.source.selectAiAgent");
   return source;
 }
 

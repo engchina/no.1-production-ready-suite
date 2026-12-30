@@ -143,8 +143,6 @@ test("利用者の自然言語の入力とその実行を「検索」と呼ば�
     "nl2sql.schema.description",
     "nl2sql.sample.importHint",
     "nl2sql.ontology.nodeKind.queryPlan",
-    "feedbackManagement.similarityIndex.summaryHint",
-    "feedbackManagement.similarityIndex.indexedHint",
   ] as const;
   const keyViolations = questionKeys.filter((key) => t(key).includes("検索"));
   assert.deepEqual(

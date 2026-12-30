@@ -1,10 +1,10 @@
 ---
 title: "対象識別子の引用規則（Data Grant・業務プロファイル・schema catalog・オントロジー）"
-version: 1.0.0
+version: 1.0.1
 status: approved
 owner: nl2sql
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # 対象識別子の引用規則（Data Grant・業務プロファイル・schema catalog・オントロジー）
@@ -117,7 +117,7 @@ Oracle のドキュメント（`DBMS_CLOUD_AI` の profile 属性 `object_list`�
 
 - `select_ai_object_list_entry`（`oracle_adapter.py`）は、カタログ上の名前を `format_object_part` の token
   （引用が必要な部分だけ `"..."`）で渡す。引用が不要な名前は従来と同じ値になる。
-  Select AI / Select AI Agent の Profile 同期は引用名の表でも通常どおり行い、`PROFILE_OBJECT_LIST_UNSUPPORTED` は廃止した。
+  Select AI の Profile 同期は引用名の表でも通常どおり行い、`PROFILE_OBJECT_LIST_UNSUPPORTED` は廃止した。
 - `generate_synthetic_data` も owner / 表名を同じ token で渡す。修正前はカタログ上の名前（`Mixed_Case`）をそのまま
   渡していたため、**引用名の表を対象にすると大文字の同名表に行を生成する**経路があった（現行の受付は必ずプレビュー経由で
   `NL2SQL_SP_…` の一時表を生成対象にするため該当しない。`preview=false` で受け付けた旧履歴の実行と

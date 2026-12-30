@@ -9,7 +9,6 @@ import pytest
 from app.features.nl2sql.models import (
     AllowedObjects,
     AssetRefreshData,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SampleDataStep,
     SchemaCatalog,
@@ -292,7 +291,7 @@ def test_owner_qualified_column_restriction_does_not_confuse_duplicate_tables() 
     assert accepted.safety.is_safe is True
 
 
-def test_unsynchronized_select_ai_scope_blocks_agent_use() -> None:
+def test_unsynchronized_select_ai_scope_blocks_generation() -> None:
     service = _service(_table("SH", "ORDERS"))
     profile = Nl2SqlProfile(
         id="sales",
@@ -301,8 +300,7 @@ def test_unsynchronized_select_ai_scope_blocks_agent_use() -> None:
         object_scope_version=2,
     )
     profile_name = service._select_ai_profile_name(profile)  # noqa: SLF001
-    service._asset_meta[Nl2SqlEngine.SELECT_AI] = AssetRefreshData(  # noqa: SLF001
-        engine=Nl2SqlEngine.SELECT_AI,
+    service._select_ai_asset_meta = AssetRefreshData(
         refreshed=False,
         status="error",
         profile_name=profile_name,

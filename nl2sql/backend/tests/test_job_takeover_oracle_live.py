@@ -106,7 +106,7 @@ def _delayed_worker(channel: Connection, key: str, user: str, pause: str) -> Non
     )
     worker = _service(repo)
     generate, execute, persist = (
-        worker._generate_selected_engine,
+        worker._generate_sql,
         worker.execute_sql,
         worker._persist_job_snapshot,
     )
@@ -135,7 +135,7 @@ def _delayed_worker(channel: Connection, key: str, user: str, pause: str) -> Non
         persist(snapshot, history, **kwargs)
 
     with channel, pytest.MonkeyPatch.context() as patch:
-        patch.setattr(worker, "_generate_selected_engine", delay)
+        patch.setattr(worker, "_generate_sql", delay)
         patch.setattr(worker, "execute_sql", count)
         patch.setattr(worker, "_persist_job_snapshot", commit)
         assert worker.run_next_nl2sql_job(job_id=key, worker_id="old")
@@ -273,13 +273,13 @@ def test_reclaim_discards_old_steps(case: Case, monkeypatch: pytest.MonkeyPatch)
     case.expire()
     new = _service(case.repo)
     seen = []
-    generate = new._generate_selected_engine
+    generate = new._generate_sql
 
     def observe(**kwargs: Any) -> Any:
         seen.append([step["status"] for step in case.read()["steps"]])
         return generate(**kwargs)
 
-    monkeypatch.setattr(new, "_generate_selected_engine", observe)
+    monkeypatch.setattr(new, "_generate_sql", observe)
     assert new.run_next_nl2sql_job(job_id=case.key)
     assert seen == [["done", "running", "pending", "pending", "pending"]]
     assert case.read()["status"] == "done"

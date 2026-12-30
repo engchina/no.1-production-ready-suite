@@ -1,11 +1,11 @@
-"""Manual Oracle Select AI / Select AI Agent integration smoke test.
+"""Manual Oracle Select AI integration smoke test.
 
 Run from `backend/`:
 
     uv run python scripts/nl2sql_manual_integration.py --require-oracle --refresh-assets
 
 The script intentionally prints only non-secret summaries. Asset refresh is opt-in because it
-creates/replaces Select AI / Select AI Agent objects in Oracle.
+creates/replaces the Select AI profile in Oracle.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from app.features.nl2sql.models import (
-    AgentTeamRunRequest,
     AllowedObjects,
     AnnotationApplyItem,
     AnnotationApplyRequest,
@@ -33,18 +32,15 @@ from app.features.nl2sql.models import (
     CommentApplyItem,
     CommentApplyRequest,
     CommentSuggestionRequest,
-    FeedbackIndexRequest,
     JobCreateRequest,
     JobData,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     PreviewData,
     PreviewRequest,
     SampleDataMutationRequest,
     SampleDataStep,
     SchemaRefreshJobStatus,
-    SimilarHistoryRequest,
     SyntheticDataGenerateRequest,
 )
 from app.features.nl2sql.service import nl2sql_service
@@ -58,25 +54,6 @@ class StepResult:
     name: str
     ok: bool
     message: str
-
-
-def _parse_engines(value: str) -> list[Nl2SqlEngine]:
-    engines: list[Nl2SqlEngine] = []
-    for raw in value.split(","):
-        normalized = raw.strip()
-        if not normalized:
-            continue
-        try:
-            engine = Nl2SqlEngine(normalized)
-        except ValueError as exc:
-            allowed = ", ".join(engine.value for engine in Nl2SqlEngine)
-            raise argparse.ArgumentTypeError(
-                f"Unknown engine '{normalized}'. Choose from: {allowed}"
-            ) from exc
-        engines.append(engine)
-    if not engines:
-        raise argparse.ArgumentTypeError("At least one engine is required.")
-    return engines
 
 
 def _parse_tables(values: list[str]) -> list[str]:
@@ -105,7 +82,6 @@ def _diagnostics(
     require_feedback_embedding: bool = False,
     require_oracle_persistence: bool = False,
     require_refreshed_assets: bool = False,
-    engines: Iterable[Nl2SqlEngine] | None = None,
 ) -> StepResult:
     settings = get_settings()
     diagnostics = nl2sql_service.diagnostics()
@@ -125,7 +101,7 @@ def _diagnostics(
         message = oracle_ready.message if oracle_ready else "ORACLE_RUNTIME_READY check missing."
         return StepResult(name="diagnostics", ok=False, message=message)
     enterprise_ready = next(
-        (item for item in diagnostics.readiness if item.area == "enterprise_ai_direct"), None
+        (item for item in diagnostics.readiness if item.area == "enterprise_ai"), None
     )
     if require_enterprise_ai and (enterprise_ready is None or enterprise_ready.status != "ok"):
         missing = [
@@ -139,7 +115,7 @@ def _diagnostics(
         return StepResult(
             name="diagnostics",
             ok=False,
-            message=f"Enterprise AI Direct is not ready: {detail}",
+            message=f"OCI Enterprise AI is not ready: {detail}",
         )
     feedback_ready = next(
         (item for item in diagnostics.readiness if item.area == "feedback_embedding"), None
@@ -176,18 +152,15 @@ def _diagnostics(
             message=f"Oracle persistence is not ready: {detail}",
         )
     if require_refreshed_assets:
-        readiness_by_area = {item.area: item for item in diagnostics.readiness}
-        required_areas = _required_asset_readiness_areas(engines)
-        missing_assets = [
-            f"{area}:{item.status if (item := readiness_by_area.get(area)) else 'missing'}"
-            for area in required_areas
-            if readiness_by_area.get(area) is None or readiness_by_area[area].status != "ok"
-        ]
-        if missing_assets:
+        select_ai = next((item for item in diagnostics.readiness if item.area == "select_ai"), None)
+        if select_ai is None or select_ai.status != "ok":
             return StepResult(
                 name="diagnostics",
                 ok=False,
-                message=f"Select AI assets are not ready: {','.join(missing_assets)}",
+                message=(
+                    "Select AI assets are not ready: "
+                    f"select_ai:{select_ai.status if select_ai else 'missing'}"
+                ),
             )
     warning_text = ",".join(warnings) if warnings else "none"
     return StepResult(
@@ -197,25 +170,12 @@ def _diagnostics(
     )
 
 
-def _required_asset_readiness_areas(
-    engines: Iterable[Nl2SqlEngine] | None,
-) -> list[str]:
-    concrete = list(engines or [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT])
-    areas: list[str] = []
-    if Nl2SqlEngine.SELECT_AI in concrete:
-        areas.append("select_ai")
-    if Nl2SqlEngine.SELECT_AI_AGENT in concrete:
-        areas.append("select_ai_agent")
-    return areas
-
-
 def _diagnostics_worker(
     require_oracle: bool,
     require_enterprise_ai: bool,
     require_feedback_embedding: bool,
     require_oracle_persistence: bool,
     require_refreshed_assets: bool,
-    engine_values: list[str],
     queue: Any,
 ) -> None:
     try:
@@ -226,7 +186,6 @@ def _diagnostics_worker(
                 require_feedback_embedding,
                 require_oracle_persistence,
                 require_refreshed_assets,
-                [Nl2SqlEngine(value) for value in engine_values],
             )
         )
     except Exception as exc:  # pragma: no cover - subprocess safety boundary
@@ -240,7 +199,6 @@ def _diagnostics_with_timeout(
     require_feedback_embedding: bool = False,
     require_oracle_persistence: bool = False,
     require_refreshed_assets: bool = False,
-    engines: Iterable[Nl2SqlEngine] | None = None,
 ) -> StepResult:
     if not require_oracle or timeout_seconds <= 0:
         return _diagnostics(
@@ -249,7 +207,6 @@ def _diagnostics_with_timeout(
             require_feedback_embedding,
             require_oracle_persistence,
             require_refreshed_assets,
-            engines,
         )
     method = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
     context: Any = mp.get_context(method)
@@ -262,7 +219,6 @@ def _diagnostics_with_timeout(
             require_feedback_embedding,
             require_oracle_persistence,
             require_refreshed_assets,
-            [engine.value for engine in (engines or [])],
             queue,
         ),
     )
@@ -358,7 +314,7 @@ def _prepare_profile(
     profile = Nl2SqlProfile(
         id=resolved_profile_id,
         name="Manual integration",
-        description="Manual Oracle Select AI / Agent integration profile",
+        description="Manual Oracle Select AI integration profile",
         allowed_tables=allowed_tables,
         glossary={},
         sql_rules=["SELECT/WITH のみ", "Oracle runtime manual integration"],
@@ -386,38 +342,27 @@ def _prepare_profile(
     )
 
 
-def _refresh_asset(engine: Nl2SqlEngine, profile_id: str | None) -> StepResult:
+def _refresh_asset(profile_id: str | None) -> StepResult:
     try:
-        if engine == Nl2SqlEngine.SELECT_AI:
-            data = nl2sql_service.refresh_select_ai_profile(profile_id)
-        elif engine == Nl2SqlEngine.SELECT_AI_AGENT:
-            data = nl2sql_service.refresh_select_ai_agent_assets(profile_id)
-        else:
-            return StepResult(
-                name=f"refresh_{engine.value}",
-                ok=True,
-                message="no Oracle asset refresh is required for this engine",
-            )
+        data = nl2sql_service.refresh_select_ai_profile(profile_id)
     except Exception as exc:
-        return StepResult(name=f"refresh_{engine.value}", ok=False, message=str(exc))
-    return _asset_result(engine, data)
+        return StepResult(name="refresh_select_ai", ok=False, message=str(exc))
+    return _asset_result(data)
 
 
-def _asset_result(engine: Nl2SqlEngine, data: AssetRefreshData) -> StepResult:
+def _asset_result(data: AssetRefreshData) -> StepResult:
     asset_names = ", ".join(f"{kind}={name}" for kind, name in sorted(data.asset_names.items()))
     message = f"status={data.status}; refreshed={data.refreshed}; {asset_names or 'assets=-'}"
     if data.warning:
         message = f"{message}; warning={data.warning}"
     return StepResult(
-        name=f"refresh_{engine.value}",
+        name="refresh_select_ai",
         ok=data.refreshed and data.status != "error",
         message=message,
     )
 
 
-def _cleanup_assets(
-    *, engines: list[Nl2SqlEngine], profile_id: str | None, confirm: bool
-) -> list[StepResult]:
+def _cleanup_assets(*, profile_id: str | None, confirm: bool) -> list[StepResult]:
     if not confirm:
         return [
             StepResult(
@@ -428,7 +373,6 @@ def _cleanup_assets(
         ]
     cleanup_results = nl2sql_service.cleanup_select_ai_assets(
         profile_id=profile_id,
-        engines=engines,
         confirmation="ADMIN_EXECUTE",
         reason="manual-integration-cleanup",
     )
@@ -441,7 +385,7 @@ def _cleanup_result(data: AssetCleanupData) -> StepResult:
     if data.warning:
         message = f"{message}; warning={data.warning}"
     return StepResult(
-        name=f"cleanup_{data.engine.value}",
+        name="cleanup_select_ai",
         ok=data.status != "error",
         message=message,
     )
@@ -449,34 +393,29 @@ def _cleanup_result(data: AssetCleanupData) -> StepResult:
 
 def _preview(
     *,
-    engine: Nl2SqlEngine,
     profile_id: str | None,
     question: str,
     allowed: AllowedObjects,
     row_limit: int,
     require_oracle: bool,
-    require_enterprise_ai: bool,
 ) -> tuple[StepResult, PreviewData | None]:
     try:
         data = nl2sql_service.preview(
             PreviewRequest(
                 question=question,
-                engine=engine,
                 profile_id=profile_id,
                 allowed_objects=allowed,
                 row_limit=row_limit,
             )
         )
     except Exception as exc:
-        return StepResult(name=f"preview_{engine.value}", ok=False, message=str(exc)), None
+        return StepResult(name="preview_select_ai", ok=False, message=str(exc)), None
     runtime = str(data.engine_meta.get("runtime") or "deterministic")
     ok = data.is_safe
-    if require_oracle and engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}:
-        ok = ok and runtime == "oracle" and not data.fallback_reason
-    if require_enterprise_ai and engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT:
-        ok = ok and runtime == "oci_enterprise_ai" and not data.fallback_reason
+    if require_oracle:
+        ok = ok and runtime == "oracle"
     message = (
-        f"engine={data.engine.value}; runtime={runtime}; safe={data.is_safe}; "
+        f"runtime={runtime}; safe={data.is_safe}; "
         f"row_limit={data.row_limit}; meta={_engine_meta_summary(data.engine_meta)}; "
         f"sql={_one_line(data.sql)}"
     )
@@ -487,27 +426,22 @@ def _preview(
             message = f"{message}; tables={','.join(data.safety.referenced_tables)}"
         if data.safety.warnings:
             message = f"{message}; warnings={len(data.safety.warnings)}"
-    if data.fallback_reason:
-        message = f"{message}; fallback={data.fallback_reason}"
-    return StepResult(name=f"preview_{engine.value}", ok=ok, message=message), data
+    return StepResult(name="preview_select_ai", ok=ok, message=message), data
 
 
 def _job(
     *,
-    engine: Nl2SqlEngine,
     profile_id: str | None,
     question: str,
     allowed: AllowedObjects,
     row_limit: int,
     timeout_seconds: float,
     require_oracle: bool,
-    require_enterprise_ai: bool,
 ) -> StepResult:
     try:
         created = nl2sql_service.start_job(
             JobCreateRequest(
                 question=question,
-                engine=engine,
                 profile_id=profile_id,
                 allowed_objects=allowed,
                 row_limit=row_limit,
@@ -515,10 +449,10 @@ def _job(
         )
         data = _wait_for_job(created.job_id, timeout_seconds)
     except Exception as exc:
-        return StepResult(name=f"job_{engine.value}", ok=False, message=str(exc))
+        return StepResult(name="job_select_ai", ok=False, message=str(exc))
     if data is None:
         return StepResult(
-            name=f"job_{engine.value}",
+            name="job_select_ai",
             ok=False,
             message=f"timeout after {timeout_seconds:.1f}s",
         )
@@ -526,14 +460,8 @@ def _job(
         str(data.result.engine_meta.get("runtime") or "deterministic") if data.result else "-"
     )
     ok = data.status == JobStatus.DONE and data.result is not None and data.result.safety.is_safe
-    if require_oracle and engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}:
-        ok = ok and result_runtime == "oracle" and not (data.result and data.result.fallback_reason)
-    if require_enterprise_ai and engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT:
-        ok = (
-            ok
-            and result_runtime == "oci_enterprise_ai"
-            and not (data.result and data.result.fallback_reason)
-        )
+    if require_oracle:
+        ok = ok and result_runtime == "oracle"
     message = (
         f"status={data.status.value}; runtime={result_runtime}; "
         f"elapsed_ms={data.elapsed_ms}; rows={data.result.results.total if data.result else 0}; "
@@ -541,9 +469,7 @@ def _job(
     )
     if data.error_message:
         message = f"{message}; error={data.error_message}"
-    if data.result and data.result.fallback_reason:
-        message = f"{message}; fallback={data.result.fallback_reason}"
-    return StepResult(name=f"job_{engine.value}", ok=ok, message=message)
+    return StepResult(name="job_select_ai", ok=ok, message=message)
 
 
 def _supporting_features() -> list[StepResult]:
@@ -590,20 +516,6 @@ def _supporting_features() -> list[StepResult]:
             StepResult(name="support_comment_sql_generation", ok=False, message=str(exc))
         )
 
-    try:
-        status = nl2sql_service.feedback_index_status()
-        results.append(
-            StepResult(
-                name="support_feedback_index",
-                ok=not status.executed and status.vector_dimension == 1536,
-                message=(
-                    f"status={status.status}; indexable={status.indexable_count}; "
-                    f"backend={status.vector_backend}; ddl={len(status.ddl)}"
-                ),
-            )
-        )
-    except Exception as exc:
-        results.append(StepResult(name="support_feedback_index", ok=False, message=str(exc)))
     return results
 
 
@@ -622,28 +534,6 @@ def _seed_demo_learning() -> StepResult:
     )
 
 
-def _feedback_index_smoke(*, include_bad: bool) -> StepResult:
-    try:
-        data = nl2sql_service.rebuild_feedback_index(FeedbackIndexRequest(include_bad=include_bad))
-    except Exception as exc:
-        return StepResult(name="feedback_index_rebuild", ok=False, message=str(exc))
-    ok = (
-        data.vector_dimension == 1536
-        and data.vector_backend == "oracle_26ai"
-        and data.executed
-        and not data.warnings
-    )
-    message = (
-        f"executed={data.executed}; runtime={data.runtime}; "
-        f"status={data.status}; indexable={data.indexable_count}; "
-        f"indexed={data.indexed_count}; backend={data.vector_backend}; "
-        f"embedding_configured={data.embedding_configured}; warnings={len(data.warnings)}"
-    )
-    if data.warnings:
-        message = f"{message}; first_warning={_one_line(data.warnings[0], 180)}"
-    return StepResult(name="feedback_index_rebuild", ok=ok, message=message)
-
-
 def _legacy_absorption_checks(
     *,
     profile_id: str | None,
@@ -654,7 +544,6 @@ def _legacy_absorption_checks(
     execute_comments: bool,
     execute_annotations: bool,
     execute_synthetic_data: bool,
-    execute_feedback_index: bool,
     require_classifier_oracle_state: bool,
 ) -> list[StepResult]:
     """Run post-absorption checks for legacy no.1-sql-assist operations."""
@@ -666,7 +555,6 @@ def _legacy_absorption_checks(
         ),
     ]
     results.extend(_legacy_db_profile_smoke(execute_drop=False, drop_name=db_profile_drop_name))
-    results.extend(_legacy_agent_smoke(profile_id=profile_id, question=question))
     results.append(_legacy_comments_smoke(execute=execute_comments, allowed_tables=allowed_tables))
     results.append(
         _legacy_annotations_smoke(execute=execute_annotations, allowed_tables=allowed_tables)
@@ -676,13 +564,6 @@ def _legacy_absorption_checks(
             profile_id=profile_id,
             allowed_tables=allowed_tables,
             execute=execute_synthetic_data,
-        )
-    )
-    results.extend(
-        _legacy_feedback_vector_smoke(
-            question=question,
-            profile_id=profile_id,
-            execute_index=execute_feedback_index,
         )
     )
     return results
@@ -773,42 +654,6 @@ def _legacy_db_profile_smoke(*, execute_drop: bool, drop_name: str) -> list[Step
         return [list_result, drop_result]
     except Exception as exc:
         return [StepResult(name="legacy_db_profile_list", ok=False, message=str(exc))]
-
-
-def _legacy_agent_smoke(*, profile_id: str | None, question: str) -> list[StepResult]:
-    results: list[StepResult] = []
-    try:
-        privileges = nl2sql_service.check_select_ai_agent_privileges()
-        results.append(
-            StepResult(
-                name="legacy_agent_privileges",
-                ok=privileges.status != "error",
-                message=(
-                    f"runtime={privileges.runtime}; status={privileges.status}; "
-                    f"checks={len(privileges.checks)}; warnings={len(privileges.warnings)}"
-                ),
-            )
-        )
-    except Exception as exc:
-        results.append(StepResult(name="legacy_agent_privileges", ok=False, message=str(exc)))
-    try:
-        run = nl2sql_service.run_select_ai_agent_team(
-            AgentTeamRunRequest(prompt=question, profile_id=profile_id)
-        )
-        results.append(
-            StepResult(
-                name="legacy_agent_run_team",
-                ok=bool(run.generated_sql or run.warnings),
-                message=(
-                    f"runtime={run.runtime}; team={run.team_name}; "
-                    f"conversation={run.conversation_id or '-'}; "
-                    f"sql={_one_line(run.generated_sql, 120)}; warnings={len(run.warnings)}"
-                ),
-            )
-        )
-    except Exception as exc:
-        results.append(StepResult(name="legacy_agent_run_team", ok=False, message=str(exc)))
-    return results
 
 
 def _legacy_comments_smoke(*, execute: bool, allowed_tables: list[str]) -> StepResult:
@@ -944,57 +789,12 @@ def _legacy_synthetic_data_smoke(
     )
 
 
-def _legacy_feedback_vector_smoke(
-    *, question: str, profile_id: str | None, execute_index: bool
-) -> list[StepResult]:
-    results: list[StepResult] = []
-    try:
-        seeded = nl2sql_service.seed_demo_learning_data()
-        rebuild = (
-            nl2sql_service.rebuild_feedback_index(FeedbackIndexRequest(include_bad=False))
-            if execute_index
-            else nl2sql_service.feedback_index_status()
-        )
-        results.append(
-            StepResult(
-                name="legacy_feedback_rebuild",
-                ok=rebuild.vector_dimension == 1536 and rebuild.vector_backend == "oracle_26ai",
-                message=(
-                    f"execute={execute_index}; executed={rebuild.executed}; "
-                    f"runtime={rebuild.runtime}; status={rebuild.status}; "
-                    f"seeded_history={seeded.seeded_history_count}; "
-                    f"indexed={rebuild.indexed_count}; warnings={len(rebuild.warnings)}"
-                ),
-            )
-        )
-    except Exception as exc:
-        results.append(StepResult(name="legacy_feedback_rebuild", ok=False, message=str(exc)))
-    try:
-        history = nl2sql_service.similar_history(
-            SimilarHistoryRequest(question=question, profile_id=profile_id, limit=3)
-        )
-        results.append(
-            StepResult(
-                name="legacy_feedback_search",
-                ok=True,
-                message=f"matches={len(history.items)}; profile={profile_id or 'default'}",
-            )
-        )
-    except Exception as exc:
-        results.append(StepResult(name="legacy_feedback_search", ok=False, message=str(exc)))
-    return results
-
-
 def _debug_raw_preview(*, profile_id: str | None, question: str) -> list[StepResult]:
     """Print truncated raw Oracle package responses without exposing env values."""
     results: list[StepResult] = []
     try:
         profile = nl2sql_service.get_profile(profile_id)
         profile_name = nl2sql_service._select_ai_profile_name(profile)
-        asset_names = nl2sql_service._select_ai_agent_asset_names(profile)
-        asset_meta = nl2sql_service._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-        if asset_meta and asset_meta.profile_name == profile_name and asset_meta.team_name:
-            asset_names["team"] = asset_meta.team_name
         adapter = nl2sql_service._oracle_adapter
     except Exception as exc:
         return [StepResult(name="debug_raw_preview_setup", ok=False, message=str(exc))]
@@ -1021,53 +821,6 @@ def _debug_raw_preview(*, profile_id: str | None, question: str) -> list[StepRes
             )
         )
 
-    try:
-        raw, conversation_id, signature = _agent_run_team_raw(
-            adapter=adapter,
-            team_name=asset_names["team"],
-            question=question,
-        )
-        results.append(
-            StepResult(
-                name="debug_select_ai_agent_run_team_raw",
-                ok=True,
-                message=(
-                    f"team={asset_names['team']}; conversation_id={conversation_id or '-'}; "
-                    f"signature={signature}; {_raw_summary(raw)}"
-                ),
-            )
-        )
-    except Exception as exc:
-        results.append(
-            StepResult(
-                name="debug_select_ai_agent_run_team_raw",
-                ok=True,
-                message=f"team={asset_names['team']}; warning={_one_line(str(exc), 600)}",
-            )
-        )
-
-    try:
-        raw = _agent_run_tool_raw(
-            adapter=adapter,
-            tool_name=asset_names["tool"],
-            question=question,
-        )
-        results.append(
-            StepResult(
-                name="debug_select_ai_agent_run_tool_raw",
-                ok=True,
-                message=f"tool={asset_names['tool']}; {_raw_summary(raw)}",
-            )
-        )
-    except Exception as exc:
-        results.append(
-            StepResult(
-                name="debug_select_ai_agent_run_tool_raw",
-                ok=True,
-                message=f"tool={asset_names['tool']}; warning={_one_line(str(exc), 600)}",
-            )
-        )
-
     return results
 
 
@@ -1083,120 +836,6 @@ def _select_ai_generate_raw(*, adapter: Any, profile_name: str, question: str) -
             FROM DUAL
             """,
             {"prompt": question, "profile_name": profile_name, "action": "showsql"},
-        )
-        row = cursor.fetchone()
-        return _db_text(row[0] if row else "")
-
-
-def _agent_run_team_raw(*, adapter: Any, team_name: str, question: str) -> tuple[str, str, str]:
-    conversation_id = ""
-    try:
-        conversation_id = adapter.create_agent_conversation()
-    except Exception:
-        conversation_id = ""
-    params = json.dumps(
-        {"conversation_id": conversation_id} if conversation_id else {},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    candidates = [
-        (
-            "named_conversation_params",
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(
-                team_name => :team_name,
-                user_prompt => :user_prompt,
-                conversation_id => :conversation_id,
-                params => :params
-            )
-            FROM DUAL
-            """,
-            {
-                "team_name": team_name,
-                "user_prompt": question,
-                "conversation_id": conversation_id,
-                "params": params,
-            },
-        ),
-        (
-            "named_params",
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(
-                team_name => :team_name,
-                user_prompt => :user_prompt,
-                params => :params
-            )
-            FROM DUAL
-            """,
-            {"team_name": team_name, "user_prompt": question, "params": params},
-        ),
-        (
-            "positional_params",
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(:team_name, :user_prompt, :params)
-            FROM DUAL
-            """,
-            {"team_name": team_name, "user_prompt": question, "params": params},
-        ),
-        (
-            "positional_conversation_params",
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(
-                :team_name,
-                :user_prompt,
-                :conversation_id,
-                :params
-            )
-            FROM DUAL
-            """,
-            {
-                "team_name": team_name,
-                "user_prompt": question,
-                "conversation_id": conversation_id,
-                "params": params,
-            },
-        ),
-        (
-            "positional_prompt",
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TEAM(:team_name, :user_prompt)
-            FROM DUAL
-            """,
-            {"team_name": team_name, "user_prompt": question},
-        ),
-    ]
-    errors: list[str] = []
-    with adapter.connection() as conn, conn.cursor() as cursor:
-        for signature, sql, bindings in candidates:
-            try:
-                cursor.execute(sql, bindings)
-                row = cursor.fetchone()
-                return _db_text(row[0] if row else ""), conversation_id, signature
-            except Exception as exc:
-                message = str(exc)
-                if adapter._looks_like_signature_error(message):
-                    errors.append(f"{signature}: {message}")
-                    continue
-                raise
-    raise RuntimeError("; ".join(errors) if errors else "RUN_TEAM did not return a row")
-
-
-def _agent_run_tool_raw(*, adapter: Any, tool_name: str, question: str) -> str:
-    payload = json.dumps(
-        {"TOOL_NAME": tool_name, "QUERY": question, "ACTION": "SHOWSQL"},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    with adapter.connection() as conn, conn.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT DBMS_CLOUD_AI_AGENT.RUN_TOOL(
-                tool_name => :tool_name,
-                input => :input
-            )
-            FROM DUAL
-            """,
-            {"tool_name": tool_name, "input": payload},
         )
         row = cursor.fetchone()
         return _db_text(row[0] if row else "")
@@ -1250,8 +889,6 @@ def _engine_meta_summary(meta: dict[str, object]) -> str:
         "mode",
         "model",
         "select_ai_profile",
-        "team_name",
-        "conversation_id",
     ]
     parts = [f"{key}={_one_line(str(meta[key]), 80)}" for key in keys if meta.get(key)]
     return ",".join(parts) if parts else "-"
@@ -1262,7 +899,6 @@ def _print_results(
     *,
     json_report_path: str | None = None,
     release_gate: bool = False,
-    engines: Iterable[Nl2SqlEngine] | None = None,
     profile_id: str | None = None,
     allowed_tables: Iterable[str] | None = None,
     started_at: datetime | None = None,
@@ -1279,7 +915,6 @@ def _print_results(
             results=result_list,
             exit_code=exit_code,
             release_gate=release_gate,
-            engines=engines,
             profile_id=profile_id,
             allowed_tables=allowed_tables,
             started_at=started_at,
@@ -1296,7 +931,6 @@ def _write_json_report(
     results: list[StepResult],
     exit_code: int,
     release_gate: bool,
-    engines: Iterable[Nl2SqlEngine] | None,
     profile_id: str | None,
     allowed_tables: Iterable[str] | None,
     started_at: datetime | None,
@@ -1315,7 +949,6 @@ def _write_json_report(
         "ok": exit_code == 0,
         "exit_code": exit_code,
         "profile_id": profile_id or "default",
-        "engines": [engine.value for engine in engines or []],
         "allowed_tables": list(allowed_tables or []),
         "summary": {
             "total": len(results),
@@ -1339,16 +972,10 @@ def _write_json_report(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Manual NL2SQL Select AI / Select AI Agent integration smoke test.",
+        description="Manual NL2SQL Select AI integration smoke test.",
     )
     parser.add_argument("--profile-id", default=None, help="NL2SQL profile id. Default: default")
     parser.add_argument("--question", default=DEFAULT_QUESTION, help="Natural language question.")
-    parser.add_argument(
-        "--engines",
-        type=_parse_engines,
-        default=_parse_engines("select_ai,select_ai_agent"),
-        help="Comma-separated concrete engines. Default: select_ai,select_ai_agent",
-    )
     parser.add_argument(
         "--allowed-table",
         action="append",
@@ -1372,14 +999,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--refresh-assets",
         action="store_true",
-        help="Create/replace Select AI profile and Select AI Agent assets. Mutates Oracle.",
+        help="Create/replace the Select AI profile. Mutates Oracle.",
     )
     parser.add_argument(
         "--cleanup-assets",
         action="store_true",
         help=(
-            "Drop Select AI / Agent assets. Requires --confirm-cleanup and exits "
-            "before query preview."
+            "Drop the Select AI profile. Requires --confirm-cleanup and exits before query preview."
         ),
     )
     parser.add_argument(
@@ -1395,15 +1021,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-supporting-features",
         action="store_true",
-        help=("Run non-mutating checks for comment suggestions and feedback index status."),
+        help="Run non-mutating checks for comment suggestions.",
     )
     parser.add_argument(
         "--check-legacy-absorption",
         action="store_true",
         help=(
             "Run no.1-sql-assist legacy absorption smoke checks: classifier, "
-            "Select AI profile list/drop, Agent ops, comments, annotations, "
-            "synthetic DB data, and feedback vector search. Destructive DB "
+            "Select AI profile list/drop, comments, annotations, "
+            "and synthetic DB data. Destructive DB "
             "steps are skipped unless their --execute-* flag is passed."
         ),
     )
@@ -1460,7 +1086,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Production gate alias for --full-smoke plus --require-oracle "
-            "and --require-oracle-persistence. Requires ready Select AI / Agent "
+            "and --require-oracle-persistence. Requires ready Select AI "
             "assets after refresh."
         ),
     )
@@ -1475,38 +1101,22 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--seed-demo-learning",
         action="store_true",
-        help="Seed demo history/feedback items before feedback vector index checks.",
-    )
-    parser.add_argument(
-        "--execute-feedback-index",
-        action="store_true",
-        help=(
-            "Execute feedback vector index rebuild. Requires Oracle runtime and "
-            "OCI GenAI embedding configuration."
-        ),
+        help="Seed demo history/feedback items.",
     )
     parser.add_argument(
         "--require-oracle",
         action="store_true",
-        help=(
-            "Fail if runtime is not Oracle or if an Oracle engine falls back to deterministic mode."
-        ),
+        help=("Fail if runtime is not Oracle or if Select AI falls back to deterministic mode."),
     )
     parser.add_argument(
         "--require-enterprise-ai",
         action="store_true",
-        help=(
-            "Fail if Enterprise AI Direct is not configured or if enterprise_ai_direct "
-            "falls back to deterministic mode."
-        ),
+        help="Fail if OCI Enterprise AI is not configured.",
     )
     parser.add_argument(
         "--require-feedback-embedding",
         action="store_true",
-        help=(
-            "Fail if OCI GenAI feedback embedding is not configured. "
-            "Use with --execute-feedback-index for live Oracle AI Vector Search smoke."
-        ),
+        help="Fail if the OCI GenAI embedding for the question classifier is not configured.",
     )
     parser.add_argument(
         "--require-oracle-persistence",
@@ -1525,7 +1135,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--require-refreshed-assets",
         action="store_true",
         help=(
-            "Fail if selected Select AI / Select AI Agent assets are not marked ready. "
+            "Fail if Select AI assets are not marked ready. "
             "Use after --refresh-assets to verify Oracle-persisted asset metadata."
         ),
     )
@@ -1547,10 +1157,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--debug-raw-preview",
         action="store_true",
-        help=(
-            "Print truncated raw DBMS_CLOUD_AI / DBMS_CLOUD_AI_AGENT preview responses. "
-            "Does not print env values."
-        ),
+        help=("Print truncated raw DBMS_CLOUD_AI preview responses. Does not print env values."),
     )
     return parser
 
@@ -1601,7 +1208,6 @@ def main(argv: list[str] | None = None) -> int:
         args.require_feedback_embedding,
         require_oracle_persistence,
         require_refreshed_assets and not refresh_assets,
-        args.engines,
     )
     results: list[StepResult] = [diagnostics_result]
     if args.diagnostics_only:
@@ -1609,7 +1215,6 @@ def main(argv: list[str] | None = None) -> int:
             results,
             json_report_path=args.json_report,
             release_gate=release_gate,
-            engines=args.engines,
             profile_id=args.profile_id,
             allowed_tables=allowed.table_names,
             started_at=started_at,
@@ -1625,7 +1230,6 @@ def main(argv: list[str] | None = None) -> int:
             results,
             json_report_path=args.json_report,
             release_gate=release_gate,
-            engines=args.engines,
             profile_id=args.profile_id,
             allowed_tables=allowed.table_names,
             started_at=started_at,
@@ -1646,7 +1250,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.cleanup_assets:
         results.extend(
             _cleanup_assets(
-                engines=args.engines,
                 profile_id=profile_id,
                 confirm=args.confirm_cleanup,
             )
@@ -1655,15 +1258,13 @@ def main(argv: list[str] | None = None) -> int:
             results,
             json_report_path=args.json_report,
             release_gate=release_gate,
-            engines=args.engines,
             profile_id=profile_id,
             allowed_tables=allowed.table_names,
             started_at=started_at,
         )
 
     if refresh_assets:
-        for engine in args.engines:
-            results.append(_refresh_asset(engine, profile_id))
+        results.append(_refresh_asset(profile_id))
         results.append(
             _rename_result(
                 _diagnostics_with_timeout(
@@ -1673,7 +1274,6 @@ def main(argv: list[str] | None = None) -> int:
                     args.require_feedback_embedding,
                     require_oracle_persistence,
                     require_refreshed_assets,
-                    args.engines,
                 ),
                 "diagnostics_after_refresh",
             )
@@ -1696,43 +1296,33 @@ def main(argv: list[str] | None = None) -> int:
                 execute_comments=args.execute_comments,
                 execute_annotations=args.execute_annotations,
                 execute_synthetic_data=args.execute_synthetic_data,
-                execute_feedback_index=args.execute_feedback_index,
                 require_classifier_oracle_state=args.require_classifier_oracle_state,
             )
         )
 
-    if args.execute_feedback_index:
-        results.append(_feedback_index_smoke(include_bad=True))
-
     if args.debug_raw_preview:
         results.extend(_debug_raw_preview(profile_id=profile_id, question=args.question))
 
-    for engine in args.engines:
-        result, _preview_data = _preview(
-            engine=engine,
-            profile_id=profile_id,
-            question=args.question,
-            allowed=allowed,
-            row_limit=args.row_limit,
-            require_oracle=require_oracle,
-            require_enterprise_ai=args.require_enterprise_ai,
-        )
-        results.append(result)
+    result, _preview_data = _preview(
+        profile_id=profile_id,
+        question=args.question,
+        allowed=allowed,
+        row_limit=args.row_limit,
+        require_oracle=require_oracle,
+    )
+    results.append(result)
 
     if execute_jobs:
-        for engine in args.engines:
-            results.append(
-                _job(
-                    engine=engine,
-                    profile_id=profile_id,
-                    question=args.question,
-                    allowed=allowed,
-                    row_limit=args.row_limit,
-                    timeout_seconds=args.timeout,
-                    require_oracle=require_oracle,
-                    require_enterprise_ai=args.require_enterprise_ai,
-                )
+        results.append(
+            _job(
+                profile_id=profile_id,
+                question=args.question,
+                allowed=allowed,
+                row_limit=args.row_limit,
+                timeout_seconds=args.timeout,
+                require_oracle=require_oracle,
             )
+        )
 
     if args.execute_db_profile_drop:
         drop_results = _legacy_db_profile_smoke(
@@ -1749,7 +1339,6 @@ def main(argv: list[str] | None = None) -> int:
         results,
         json_report_path=args.json_report,
         release_gate=release_gate,
-        engines=args.engines,
         profile_id=profile_id,
         allowed_tables=allowed.table_names,
         started_at=started_at,

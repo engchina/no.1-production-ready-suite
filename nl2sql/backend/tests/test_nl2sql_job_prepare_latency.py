@@ -168,7 +168,7 @@ def _calls_until_generation(
 
     before_generation: list[str] = []
     generation_started = threading.Event()
-    original = service._generate_selected_engine  # noqa: SLF001
+    original = service._generate_sql
 
     def generate(*args: Any, **kwargs: Any) -> Any:
         if not generation_started.is_set():
@@ -176,7 +176,7 @@ def _calls_until_generation(
             generation_started.set()
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(service, "_generate_selected_engine", generate)
+    monkeypatch.setattr(service, "_generate_sql", generate)
     return before_generation, generation_started
 
 
