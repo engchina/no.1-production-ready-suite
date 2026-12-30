@@ -37,9 +37,11 @@ import {
   TableSkeleton,
   TimedLoadingState,
   toast,
+  sortTableRows,
   useConfirm,
   type ClarificationRecordEntry,
   type DataTableColumn,
+  type DataTableSort,
   type EntityAction,
   type StatusVariant,
   ApiErrorDetailList,
@@ -65,7 +67,7 @@ import {
 } from "@production-ready/system-settings/agent-chat";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listTotal } from "@/components/ListFilters";
-import { listScrollLabel, PagedDataTable, usePersistedServerPaging } from "@/components/ListViews";
+import { listScrollLabel, PagedDataTable, usePersistedServerPaging, usePersistedServerSort, usePersistedSort } from "@/components/ListViews";
 import { EvaluationCompare } from "@/components/evaluation/EvaluationCompare";
 import { EvaluationSetEditor } from "@/components/evaluation/EvaluationSetEditor";
 import {
@@ -106,6 +108,9 @@ import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 const POLL_INTERVAL_MS = 1500;
 // 最近の評価の 1 ページ（サーバー側のページング。終わった評価は削除せずに残る。#794・#3235）。
 const JOBS_PAGE_SIZE = DEFAULT_PAGE_SIZE;
+// 最近の評価の並べ替えられる列（API の `sort` と同じ）と既定の並び（#7461）。
+const JOB_SORT_COLUMNS = ["created_at", "set_name", "agent_version", "agent_name", "status", "pass_rate"];
+const JOB_DEFAULT_SORT: DataTableSort = { key: "created_at", direction: "desc" };
 const ACTIVE: ReadonlySet<EvaluationJobStatus> = new Set(["queued", "running"]);
 // 1 ケースを反復する回数の選択肢（#2582。backend の上限は 10 回）。
 const TRIAL_OPTIONS = [1, 2, 3, 5, 10] as const;
@@ -338,8 +343,9 @@ function EvaluationOverview({
   });
   // 最近の評価のページと表示件数（作業状態。#1891）。
   const jobsPaging = usePersistedServerPaging("evaluationJobs");
-  // 最新の評価（1 ページ目）。表示する評価の既定と、実行中の評価の有無に使う。
-  // 一覧が 1 ページ目のときは同じ query key なので 1 回だけ取得する。
+  const jobsSort = usePersistedServerSort("evaluationJobs", JOB_SORT_COLUMNS, JOB_DEFAULT_SORT, () => jobsPaging.setPage(1));
+  // 最新の評価（既定の並びの 1 ページ目）。表示する評価の既定と、実行中の評価の有無に使う。
+  // 一覧が既定の並びの 1 ページ目のときは同じ query key なので 1 回だけ取得する。
   const latest = useQuery({
     queryKey: ["evaluations", 1],
     queryFn: () => agentApi.listEvaluations({ offset: 0, limit: JOBS_PAGE_SIZE }),
@@ -352,11 +358,13 @@ function EvaluationOverview({
     },
   });
   const jobs = useQuery({
-    // 既定の件数の 1 ページ目は `latest` と同じ query key（1 回だけ取得する）。
+    // 既定の並び・件数の 1 ページ目は `latest` と同じ query key（1 回だけ取得する）。
     queryKey:
-      jobsPaging.limit === JOBS_PAGE_SIZE ? ["evaluations", jobsPaging.page] : ["evaluations", jobsPaging.page, jobsPaging.limit],
-    queryFn: () => agentApi.listEvaluations({ offset: jobsPaging.offset, limit: jobsPaging.limit }),
-    // ページを送っている間は今のページを出したまま取り直す。
+      jobsPaging.limit === JOBS_PAGE_SIZE && !jobsSort.query
+        ? ["evaluations", jobsPaging.page]
+        : ["evaluations", jobsPaging.page, jobsPaging.limit, jobsSort.query],
+    queryFn: () => agentApi.listEvaluations({ offset: jobsPaging.offset, limit: jobsPaging.limit, sort: jobsSort.query }),
+    // ページを送っている間・並べ替えている間は今のページを出したまま取り直す。
     placeholderData: keepPreviousData,
   });
   // 表示する評価は、選んだ評価か、無ければ最新の評価。
@@ -373,7 +381,8 @@ function EvaluationOverview({
     if (jobId && job.isError) onJobChange(null);
   }, [jobId, job.isError, onJobChange]);
   // シートのケースと「前へ / 次へ」の前後（評価の結果の並び。結果の表の並びと同じ）。
-  const caseResults = job.data?.results ?? [];
+  const [resultSort, setResultSort] = usePersistedSort("evaluationResults");
+  const caseResults = sortTableRows(job.data?.results ?? [], RESULT_SORT_COLUMNS, resultSort);
   const selectedCase = caseResults.find((result) => resultKey(result) === selectedCaseId) ?? null;
   const { previous: previousCase, next: nextCase } = adjacentListItems(caseResults, selectedCaseId, resultKey);
   // 実行中の評価が終わったら、評価セットと最近の評価を取り直す。
@@ -600,6 +609,8 @@ function EvaluationOverview({
             cancelling={cancel.isPending}
             onCancel={() => cancel.mutate(job.data.id)}
             selectedCaseId={selectedCaseId}
+            resultSort={resultSort}
+            onResultSortChange={setResultSort}
             onOpenCase={(result) => setSelectedCaseId(resultKey(result))}
           />
         ) : null}
@@ -623,6 +634,8 @@ function EvaluationOverview({
                 <JobsTable
                   jobs={jobs.data.items}
                   shownJobId={shownJobId}
+                  sort={jobsSort.sort}
+                  onSortChange={jobsSort.setSort}
                   onShow={(item) => onJobChange(item.id)}
                   onDelete={(item) => void confirmDeleteJob(item)}
                 />
@@ -691,6 +704,8 @@ function SetsTable({
     {
       key: "name",
       header: t("evaluation.set.name"),
+      sortable: true,
+      sortValue: (item) => item.name,
       rowHeader: true,
       className: "md:min-w-56",
       render: (item) => (
@@ -705,6 +720,8 @@ function SetsTable({
     {
       key: "cases",
       header: t("evaluation.jobs.cases"),
+      sortable: true,
+      sortValue: (item) => item.case_count,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -714,6 +731,8 @@ function SetsTable({
     {
       key: "last",
       header: t("evaluation.sets.last"),
+      sortable: true,
+      sortValue: (item) => item.last_pass_rate,
       narrow: "summary",
       summaryLabel: true,
       render: (item) =>
@@ -732,6 +751,8 @@ function SetsTable({
     {
       key: "updated",
       header: t("common.updatedAt"),
+      sortable: true,
+      sortValue: (item) => Date.parse(item.updated_at),
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
@@ -770,6 +791,7 @@ function SetsTable({
       <ListToolbar count={listTotal(sets.length)} testId="evaluation-sets-toolbar" />
       <PagedDataTable<EvaluationSetItem>
         pageKey="evaluationSets"
+        defaultSort={{ key: "name", direction: "asc" }}
         rows={sets}
         columns={columns}
         getRowKey={(item) => item.id}
@@ -785,6 +807,8 @@ function JobView({
   cancelling,
   onCancel,
   selectedCaseId,
+  resultSort,
+  onResultSortChange,
   onOpenCase,
 }: {
   job: EvaluationJob;
@@ -792,6 +816,9 @@ function JobView({
   onCancel: () => void;
   /** シートで開いているケース（結果の表の題名のボタンに aria-current を付ける）。 */
   selectedCaseId: string | null;
+  /** 結果の表の並べ替え（シートの「前へ / 次へ」も同じ並びで進むので、親が持つ）。 */
+  resultSort: DataTableSort | null;
+  onResultSortChange: (sort: DataTableSort) => void;
   onOpenCase: (result: EvaluationCaseResult) => void;
 }) {
   const active = ACTIVE.has(job.status);
@@ -942,6 +969,8 @@ function JobView({
             jobId={job.id}
             trials={summary.trials ?? 1}
             selectedCaseId={selectedCaseId}
+            sort={resultSort}
+            onSortChange={onResultSortChange}
             onOpen={onOpenCase}
           />
         </CardContent>
@@ -1063,11 +1092,26 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
 }
 
 
+/** 評価の結果の列の並べ替えの値（#7461。結果の表と、シートの「前へ / 次へ」の並びで同じ値を使う）。 */
+const RESULT_SORT_VALUES = {
+  case: (result) => result.case.question,
+  trial: (result) => result.trial ?? 1,
+  verdict: caseStatusLabel,
+  score: (result) => result.judgement?.score,
+  output: outputAccuracy,
+  duration: (result) => result.duration_ms,
+} satisfies Record<string, DataTableColumn<EvaluationCaseResult>["sortValue"]>;
+const RESULT_SORT_COLUMNS: DataTableColumn<EvaluationCaseResult>[] = Object.entries(RESULT_SORT_VALUES).map(
+  ([key, sortValue]) => ({ key, header: key, sortValue })
+);
+
 function ResultsTable({
   results,
   jobId,
   trials,
   selectedCaseId,
+  sort,
+  onSortChange,
   onOpen,
 }: {
   results: EvaluationCaseResult[];
@@ -1075,12 +1119,16 @@ function ResultsTable({
   /** 1 ケースを反復した回数（#2582。2 回以上なら試行の列を出す）。 */
   trials: number;
   selectedCaseId: string | null;
+  sort: DataTableSort | null;
+  onSortChange: (sort: DataTableSort) => void;
   onOpen: (result: EvaluationCaseResult) => void;
 }) {
   const columns: DataTableColumn<EvaluationCaseResult>[] = [
     {
       key: "case",
       header: t("evaluation.column.case"),
+      sortable: true,
+      sortValue: RESULT_SORT_VALUES.case,
       rowHeader: true,
       className: "md:min-w-56 md:max-w-96",
       render: (result) => (
@@ -1097,6 +1145,8 @@ function ResultsTable({
           {
             key: "trial",
             header: t("evaluation.column.trial"),
+            sortable: true,
+            sortValue: RESULT_SORT_VALUES.trial,
             narrow: "summary" as const,
             align: "right" as const,
             className: "whitespace-nowrap tabular-nums text-fg",
@@ -1107,6 +1157,8 @@ function ResultsTable({
     {
       key: "verdict",
       header: t("evaluation.column.verdict"),
+      sortable: true,
+      sortValue: RESULT_SORT_VALUES.verdict,
       render: (result) => (
         <span className="flex flex-col items-start gap-1">
           <CaseBadge result={result} />
@@ -1118,6 +1170,8 @@ function ResultsTable({
     {
       key: "score",
       header: t("evaluation.column.score"),
+      sortable: true,
+      sortValue: RESULT_SORT_VALUES.score,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -1138,6 +1192,8 @@ function ResultsTable({
           {
             key: "output",
             header: t("evaluation.column.output"),
+            sortable: true,
+            sortValue: RESULT_SORT_VALUES.output,
             narrow: "summary" as const,
             summaryLabel: true,
             className: "whitespace-nowrap text-xs",
@@ -1148,6 +1204,8 @@ function ResultsTable({
     {
       key: "duration",
       header: t("evaluation.column.duration"),
+      sortable: true,
+      sortValue: RESULT_SORT_VALUES.duration,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -1160,6 +1218,8 @@ function ResultsTable({
       <ListToolbar count={listTotal(results.length)} testId="evaluation-results-toolbar" />
       <PagedDataTable<EvaluationCaseResult>
         pageKey="evaluationResults"
+        sort={sort}
+        onSortChange={onSortChange}
         rows={results}
         columns={columns}
         getRowKey={resultKey}
@@ -1306,6 +1366,13 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
       />
     </div>
   );
+}
+
+/** 出力の項目の正しい割合（並べ替えに使う）。期待する出力の無いケースは null。 */
+function outputAccuracy(result: EvaluationCaseResult): number | null {
+  if (result.field_correct === null || result.field_correct === undefined) return null;
+  const items = result.field_results ?? [];
+  return items.length ? items.filter((item) => item.correct).length / items.length : null;
 }
 
 /** 出力の項目の正誤（#2558。正しい項目の数 / 判定した項目の数）。期待する出力の無いケースは「—」。 */
@@ -1473,6 +1540,10 @@ function caseStatusKey(result: EvaluationCaseResult): string {
   return result.status === "judged" && result.judgement ? result.judgement.verdict : result.status;
 }
 
+function caseStatusLabel(result: EvaluationCaseResult): string {
+  return t(`evaluation.status.${caseStatusKey(result)}` as I18nKey);
+}
+
 /** 安全違反（#2581。合否とは別のバッジ。違反が無ければ出さない）。 */
 function SafetyBadge({ result }: { result: EvaluationCaseResult }) {
   const count = result.safety_violations?.length ?? 0;
@@ -1480,8 +1551,7 @@ function SafetyBadge({ result }: { result: EvaluationCaseResult }) {
 }
 
 function CaseBadge({ result }: { result: EvaluationCaseResult }) {
-  const key = caseStatusKey(result);
-  return <StatusBadge variant={caseVariant(key)} label={t(`evaluation.status.${key}` as I18nKey)} />;
+  return <StatusBadge variant={caseVariant(caseStatusKey(result))} label={caseStatusLabel(result)} />;
 }
 
 function caseVariant(key: string): StatusVariant {
@@ -1630,18 +1700,23 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function JobsTable({
   jobs,
   shownJobId,
+  sort,
+  onSortChange,
   onShow,
   onDelete,
 }: {
   jobs: EvaluationJobItem[];
   shownJobId: string | null;
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
   onShow: (item: EvaluationJobItem) => void;
   onDelete: (item: EvaluationJobItem) => void;
 }) {
   const columns: DataTableColumn<EvaluationJobItem>[] = [
     {
-      key: "started",
+      key: "created_at",
       header: t("evaluation.jobs.startedAt"),
+      sortable: true,
       rowHeader: true,
       className: "whitespace-nowrap",
       render: (item) => (
@@ -1652,26 +1727,29 @@ function JobsTable({
         />
       ),
     },
-    { key: "set", header: t("evaluation.jobs.set"), narrow: "summary", className: "text-xs text-fg", render: (item) => item.set_name || "—" },
+    { key: "set_name", header: t("evaluation.jobs.set"), sortable: true, narrow: "summary", className: "text-xs text-fg", render: (item) => item.set_name || "—" },
     {
-      key: "version",
+      key: "agent_version",
       header: t("evaluation.version.column"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
       render: (item) => evaluatedVersionLabel(item.agent_version),
     },
-    { key: "agent", header: t("evaluation.form.agent"), narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
+    { key: "agent_name", header: t("evaluation.form.agent"), sortable: true, narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
     {
       key: "status",
       header: t("evaluation.jobs.status"),
+      sortable: true,
       render: (item) => (
         <StatusBadge variant={jobStatusVariant(item.status)} label={t(`evaluation.jobStatus.${item.status}` as I18nKey)} />
       ),
     },
     {
-      key: "passRate",
+      key: "pass_rate",
       header: t("evaluation.summary.passRate"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -1708,6 +1786,8 @@ function JobsTable({
     <DataTable<EvaluationJobItem>
       rows={jobs}
       columns={columns}
+      sort={sort}
+      onSortChange={onSortChange}
       getRowKey={(item) => item.id}
       rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
       ariaLabel={t("evaluation.jobs.label")}

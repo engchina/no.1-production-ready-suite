@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
+from pr_backend_core.api import ListSort, sort_order_by_sql, sort_rows
 from pr_backend_core.text_match import contains_match, match_contains_sql, match_key
 
 from ..auth.errors import SecurityApiError
@@ -135,7 +136,9 @@ class RunHistoryResult:
 class RunHistoryStore(Protocol):
     def upsert(self, records: Sequence[RunRecord], *, known_only: bool = False) -> None: ...
     def delete(self, product: RunProduct, run_ids: Sequence[str]) -> None: ...
-    def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult: ...
+    def search(
+        self, query: RunHistoryQuery, *, limit: int, offset: int, sort: ListSort | None = None
+    ) -> RunHistoryResult: ...
 
 
 def _result(
@@ -207,13 +210,19 @@ class InMemoryRunHistoryStore:
             )
         )
 
-    def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult:
+    def search(
+        self, query: RunHistoryQuery, *, limit: int, offset: int, sort: ListSort | None = None
+    ) -> RunHistoryResult:
         with self._lock:
             visible = [row for row in self._rows.values() if self._visible(row, query)]
-        rows = sorted(
-            (row for row in visible if self._matches(row, query)),
-            key=lambda row: (row.started_at, row.run_id),
-            reverse=True,
+        rows = sort_rows(
+            sorted(
+                (row for row in visible if self._matches(row, query)),
+                key=lambda row: (row.started_at, row.run_id),
+                reverse=True,
+            ),
+            sort,
+            {"started_at": lambda row: row.started_at, "elapsed_ms": lambda row: row.elapsed_ms},
         )
         return _result(
             query,
@@ -426,9 +435,16 @@ class OracleRunHistoryStore:
                 [{"product": product, "run_id": run_id} for run_id in run_ids],
             )
 
-    def search(self, query: RunHistoryQuery, *, limit: int, offset: int) -> RunHistoryResult:
+    def search(
+        self, query: RunHistoryQuery, *, limit: int, offset: int, sort: ListSort | None = None
+    ) -> RunHistoryResult:
         scope, scope_binds = _scope(query)
         where, binds = _filters(query)
+        order_by = sort_order_by_sql(
+            sort,
+            {"started_at": "STARTED_AT", "elapsed_ms": "ELAPSED_MS"},
+            default="STARTED_AT DESC, RUN_ID DESC",
+        )
         # 質問の全文は運ばず、一覧に出す長さだけを読む。
         columns = ", ".join(
             f"DBMS_LOB.SUBSTR(QUESTION, {QUESTION_PREVIEW_CHARS}, 1)"
@@ -451,7 +467,7 @@ class OracleRunHistoryStore:
             total = int(cursor.fetchone()[0])
             cursor.execute(
                 f"SELECT {columns} FROM {RUN_HISTORY_TABLE} WHERE {where} "  # nosec B608
-                "ORDER BY STARTED_AT DESC, RUN_ID DESC "
+                f"ORDER BY {order_by} "
                 "OFFSET :page_offset ROWS FETCH NEXT :page_limit ROWS ONLY",
                 {**binds, "page_offset": offset, "page_limit": limit},
                 fetch_lobs=False,

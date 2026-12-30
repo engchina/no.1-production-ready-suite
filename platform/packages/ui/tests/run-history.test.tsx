@@ -250,6 +250,29 @@ function toItem(row: ProductRow): RunHistoryItem {
 }
 
 describe("RunHistoryTable", () => {
+  it("並べ替えられる列は開始日時と所要時間だけ（#7461）", () => {
+    const onSortChange = vi.fn();
+    act(() =>
+      root.render(
+        <RunHistoryTable
+          rows={ROWS}
+          toItem={toItem}
+          onOpen={() => undefined}
+          sort={{ key: "startedAt", direction: "desc" }}
+          onSortChange={onSortChange}
+        />
+      )
+    );
+    const headers = [...container.querySelectorAll<HTMLButtonElement>("th button")];
+    expect(headers.map((header) => header.textContent)).toEqual(["開始日時", "所要時間"]);
+    expect(headers[0].closest("th")!.getAttribute("aria-sort")).toBe("descending");
+    act(() => headers[1].click());
+    expect(onSortChange).toHaveBeenCalledWith({ key: "duration", direction: "asc" });
+    expect(container.querySelector("[role='combobox'], select")).toBeNull();
+    act(() => root.render(<RunHistoryTable rows={ROWS} toItem={toItem} onOpen={() => undefined} />));
+    expect(container.querySelector("th button")).toBeNull();
+  });
+
   it("列の順は 質問 → 状態 → 種類 → 実行者 → 開始日時 → 所要時間 → 製品の列 → 操作", () => {
     render(
       <RunHistoryTable

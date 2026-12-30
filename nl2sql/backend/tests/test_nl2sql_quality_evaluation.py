@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
+from pr_backend_core.api import ListSort
 
 import app.features.nl2sql.quality_evaluation_service as quality_evaluation_service_module
 import app.features.nl2sql.router as nl2sql_router_module
@@ -736,6 +737,75 @@ def test_quality_evaluation_delete_terminal_job_removes_job_and_results() -> Non
     results, total = repository.list_results(job_id="completed-job", offset=0, limit=10)
     assert results == []
     assert total == 0
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (None, ["Q10-1", "Q10-2", "Q2-1", "Q2-2"]),
+        (ListSort("case", False), ["Q2-1", "Q2-2", "Q10-1", "Q10-2"]),
+        (ListSort("case", True), ["Q10-1", "Q10-2", "Q2-1", "Q2-2"]),
+        (ListSort("repetition", True), ["Q10-2", "Q2-2", "Q10-1", "Q2-1"]),
+        (ListSort("judgement", False), ["Q10-2", "Q2-1", "Q10-1", "Q2-2"]),
+        (ListSort("elapsed", True), ["Q2-1", "Q10-2", "Q2-2", "Q10-1"]),
+    ],
+)
+def test_list_results_sorts_all_results_before_paging(
+    sort: ListSort | None, expected: list[str]
+) -> None:
+    """結果明細は、列見出しの並べ替えをページングの前の全件に掛ける（#7461）。"""
+    repository = MemoryQualityEvaluationRepository()
+    repository.save_job(_evaluation_job("job-1", status=QualityEvaluationStatus.COMPLETED))
+    for case_no, case_id, repetition_no, verdict, elapsed in (
+        (1, "Q10", 1, QualityEvaluationVerdict.INCORRECT, 5),
+        (1, "Q10", 2, QualityEvaluationVerdict.CORRECT, 30),
+        (2, "Q2", 1, QualityEvaluationVerdict.CORRECT, 200),
+        (2, "Q2", 2, QualityEvaluationVerdict.NOT_ANALYZED, 10),
+    ):
+        repository.save_result(
+            _evaluation_result("job-1").model_copy(
+                update={
+                    "result_id": f"{case_id}-{repetition_no}",
+                    "case_no": case_no,
+                    "case_id": case_id,
+                    "repetition_no": repetition_no,
+                    "verdict": verdict,
+                    "total_elapsed_ms": elapsed,
+                }
+            )
+        )
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()), repository=repository
+    )
+
+    pages = [
+        service.list_results(job_id="job-1", offset=offset, limit=3, sort=sort) for offset in (0, 3)
+    ]
+
+    assert [item.result_id for page in pages for item in page.items] == expected
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (None, "CASE_NO, REPETITION_NO"),
+        (ListSort("judgement", True), "VERDICT DESC NULLS LAST, CASE_NO, REPETITION_NO"),
+        (
+            ListSort("elapsed", False),
+            "JSON_VALUE(PAYLOAD_JSON, '$.total_elapsed_ms' RETURNING NUMBER NULL ON ERROR) "
+            "ASC NULLS LAST, CASE_NO, REPETITION_NO",
+        ),
+    ],
+)
+def test_oracle_list_results_sorts_in_the_order_by(sort: ListSort | None, expected: str) -> None:
+    factory = _QualityEvaluationOracleConnectionFactory([[[(0,)], []]])
+
+    OracleQualityEvaluationRepository(connection_factory=factory).list_results(
+        job_id="job-1", offset=0, limit=10, sort=sort
+    )
+
+    page_sql = factory.connections[0].cursors[0].executed[1][0]
+    assert page_sql.split("ORDER BY ", 1)[1].startswith(f"{expected} OFFSET ")
 
 
 def test_quality_evaluation_delete_missing_job_raises_not_found() -> None:

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort, sort_rows
 
 from app.api.routes import search_answer_profiles as search_answer_profiles_route
 from app.main import app
@@ -93,6 +94,7 @@ class FakeSearchAnswerProfileOracle:
         query: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        sort: ListSort | None = None,
     ) -> list[SearchAnswerProfileDetail]:
         items = [
             view
@@ -103,6 +105,7 @@ class FakeSearchAnswerProfileOracle:
         items.sort(
             key=lambda view: view.name.casefold() != DEFAULT_SEARCH_ANSWER_PROFILE_NAME.casefold()
         )
+        items = sort_rows(items, sort, {"name": lambda view: view.name})
         return items[offset : (offset + limit) if limit is not None else None]
 
     async def count_search_answer_profiles(
@@ -325,6 +328,21 @@ def test_list_search_answer_profiles(fake_oracle: FakeSearchAnswerProfileOracle)
     page = client.get("/api/search-answer-profiles?q=経理").json()["data"]
     assert page["total"] == 1
     assert page["items"][0]["name"] == "経理アシスタント"
+
+
+def test_list_sorts_all_rows_before_paging(fake_oracle: FakeSearchAnswerProfileOracle) -> None:
+    """既定は DEFAULT が先頭。並べ替えはページングの前に全件へ行う（#7461）。"""
+    for name in ("A", "Z"):
+        client.post("/api/search-answer-profiles", json={"name": name, "description": "合成の説明"})
+
+    def names(query: str) -> list[str]:
+        page = client.get(f"/api/search-answer-profiles?{query}").json()["data"]
+        return [item["name"] for item in page["items"]]
+
+    assert names("limit=1") == names("sort=name&order=asc&limit=1") == ["DEFAULT"]
+    assert names("sort=name&order=desc&limit=2") == ["Z", "DEFAULT"]
+    assert names("sort=name&order=desc&limit=2&offset=2") == ["A"]
+    assert client.get("/api/search-answer-profiles?sort=description").status_code == 422
 
 
 def test_list_ensures_default_search_answer_profile(

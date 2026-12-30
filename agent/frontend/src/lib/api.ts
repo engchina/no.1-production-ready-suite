@@ -1,4 +1,4 @@
-import { sortByName } from "@production-ready/ui";
+import { sortByName, type DataTableSort } from "@production-ready/ui";
 import type { GuardrailSettingsData, GuardrailSettingsUpdate, TraceRecordingSettingsData, TrustedCaCertificate, TrustedCaUploadResult } from "@production-ready/system-settings";
 import type { AdbInfoData, AdbSettingsUpdate, AidpIntegrationData, DatabaseConnectionTestResult, DatabaseSettingsData, DatabaseSettingsUpdate, DatabaseStatusData, DatabaseWalletDownloadData } from "@production-ready/system-settings";
 import { SYSTEM_TABLES_INITIALIZE_TIMEOUT_MS, type SystemTablesInitializeRequest, type SystemTablesStatusData } from "@production-ready/system-settings";
@@ -1044,6 +1044,8 @@ export interface FeedbackFilters {
   reason?: FeedbackReason;
   offset?: number;
   limit?: number;
+  /** 列見出しの並べ替え（既定の並びのときは渡さない。#7461）。 */
+  sort?: DataTableSort;
 }
 
 /**
@@ -1115,6 +1117,8 @@ export interface SignalFilters {
   kind?: SignalKind;
   offset?: number;
   limit?: number;
+  /** 列見出しの並べ替え（既定の並びのときは渡さない。#7461）。 */
+  sort?: DataTableSort;
 }
 
 /** 承認の詳細に付ける実行の要約（step・Event・成果物は持たない。詳細は `getRun`。#1897）。 */
@@ -1280,6 +1284,13 @@ function listQuery(filters: object): string {
   return query ? `?${query}` : "";
 }
 
+/** 一覧の列見出しの並べ替え（#7461）。既定の並びのときは渡さない（送らない）。 */
+function setSortQuery(query: URLSearchParams, sort: DataTableSort | undefined) {
+  if (!sort) return;
+  query.set("sort", sort.key);
+  query.set("order", sort.direction);
+}
+
 export const agentApi = {
   ...chatApi,
   // 組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル。#754）。
@@ -1340,6 +1351,7 @@ export const agentApi = {
     if (filters.agentId) query.set("agent_id", filters.agentId);
     if (filters.rating) query.set("rating", filters.rating);
     if (filters.reason) query.set("reason", filters.reason);
+    setSortQuery(query, filters.sort);
     if (filters.offset) query.set("offset", String(filters.offset));
     if (filters.limit) query.set("limit", String(filters.limit));
     return request<FeedbackReport>(`/api/feedback?${query.toString()}`);
@@ -1349,6 +1361,7 @@ export const agentApi = {
     const query = new URLSearchParams({ days: String(filters.days) });
     if (filters.agentId) query.set("agent_id", filters.agentId);
     if (filters.kind) query.set("kind", filters.kind);
+    setSortQuery(query, filters.sort);
     if (filters.offset) query.set("offset", String(filters.offset));
     if (filters.limit) query.set("limit", String(filters.limit));
     return request<SignalReport>(`/api/feedback/signals?${query.toString()}`);
@@ -1431,10 +1444,11 @@ export const agentApi = {
   createEvaluation: (payload: { set_id: string; agent_version?: EvaluationTarget; agent_id?: string; trials?: number }) =>
     request<EvaluationJob>("/api/evaluations", { method: "POST", body: JSON.stringify(payload) }),
   /** 評価の履歴（新しい順のページ。終わった評価は削除せずに残る。#794・#3235）。 */
-  listEvaluations: (page: { offset: number; limit: number }) =>
-    request<EvaluationJobsPage>(
-      `/api/evaluations?${new URLSearchParams({ offset: String(page.offset), limit: String(page.limit) }).toString()}`
-    ),
+  listEvaluations: (page: { offset: number; limit: number; sort?: DataTableSort }) => {
+    const query = new URLSearchParams({ offset: String(page.offset), limit: String(page.limit) });
+    setSortQuery(query, page.sort);
+    return request<EvaluationJobsPage>(`/api/evaluations?${query.toString()}`);
+  },
   /** 2 つの評価をケースごとに並べて比べる（業務 Agent をまたいでよい。#1845）。 */
   compareEvaluations: (baseJobId: string, targetJobId: string) =>
     request<EvaluationComparison>(

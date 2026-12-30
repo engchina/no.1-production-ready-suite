@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "@production-ready/ui";
+import { DEFAULT_PAGE_SIZE, isDataTableSort, PAGE_SIZE_OPTIONS, type DataTableSort } from "@production-ready/ui";
 
 /**
- * 共通の画面の一覧のページ番号と表示件数の作業状態（UX 契約 workspace-state.md・#1891）。
+ * 共通の画面の一覧のページ番号・表示件数・並べ替えの作業状態（UX 契約 workspace-state.md・#1891）。
  *
- * - 保存先は同じタブの `sessionStorage` だけ（ブラウザを閉じれば消える）。保存するのはページ番号と表示件数だけで、
+ * - 保存先は同じタブの `sessionStorage` だけ（ブラウザを閉じれば消える）。保存するのはページ番号・表示件数・並べ替えだけで、
  *   一覧の中身・検索語・秘密は保存しない。
  * - 利用者が変わったら（ログアウト・別の利用者のログイン）消す（`AuthProvider` が `bindListPagingOwner` を呼ぶ）。
  * - storage が使えない環境（プライベートモード等）でも既定値（1 ページ目・100 件）で動く（読み書きはすべて try/catch）。
@@ -18,6 +18,8 @@ export type ListPagingKey = "users" | "roles" | "permissionRoles" | "apiKeysAdmi
 interface StoredPaging {
   page: number;
   pageSize: number;
+  /** 利用者が選んだ並べ替え（選んでいなければ無い。#7461）。 */
+  sort?: DataTableSort;
 }
 
 const DEFAULT_PAGING: StoredPaging = { page: 1, pageSize: DEFAULT_PAGE_SIZE };
@@ -38,6 +40,7 @@ export function readListPaging(key: ListPagingKey): StoredPaging {
     return {
       page: isPage(value?.page) ? value.page : DEFAULT_PAGING.page,
       pageSize: isPageSize(value?.pageSize) ? value.pageSize : DEFAULT_PAGING.pageSize,
+      sort: isDataTableSort(value?.sort) ? value.sort : undefined,
     };
   } catch {
     return DEFAULT_PAGING;
@@ -47,7 +50,7 @@ export function readListPaging(key: ListPagingKey): StoredPaging {
 function writeListPaging(key: ListPagingKey, value: StoredPaging) {
   try {
     const storageKey = `${LIST_PAGING_NAMESPACE}${key}`;
-    if (value.page === DEFAULT_PAGING.page && value.pageSize === DEFAULT_PAGING.pageSize) {
+    if (value.page === DEFAULT_PAGING.page && value.pageSize === DEFAULT_PAGING.pageSize && !value.sort) {
       window.sessionStorage.removeItem(storageKey);
     } else {
       window.sessionStorage.setItem(storageKey, JSON.stringify(value));
@@ -87,8 +90,8 @@ export function bindListPagingOwner(owner: string) {
 }
 
 /**
- * 一覧のページ番号と表示件数（作業状態に残す）。一覧 → 別の画面 → 一覧、再読込でも同じページ・件数に戻る。
- * 表示件数を変えたら 1 ページ目へ戻す。行が減って範囲外になったページは、部品（`usePagination`）が表示だけ末尾に寄せる。
+ * 一覧のページ番号・表示件数・並べ替え（作業状態に残す）。一覧 → 別の画面 → 一覧、再読込でも同じページ・件数に戻る。
+ * 表示件数・並べ替えを変えたら 1 ページ目へ戻す。行が減って範囲外になったページは、部品（`usePagination`）が表示だけ末尾に寄せる。
  */
 export function usePersistedListPaging(key: ListPagingKey) {
   const [state, setState] = useState<StoredPaging>(() => readListPaging(key));
@@ -104,13 +107,23 @@ export function usePersistedListPaging(key: ListPagingKey) {
   );
   const setPageSize = useCallback(
     (pageSize: number) => {
-      setState(() => {
-        const next = { page: 1, pageSize: isPageSize(pageSize) ? pageSize : DEFAULT_PAGE_SIZE };
+      setState((current) => {
+        const next = { ...current, page: 1, pageSize: isPageSize(pageSize) ? pageSize : DEFAULT_PAGE_SIZE };
         writeListPaging(key, next);
         return next;
       });
     },
     [key]
   );
-  return { page: state.page, pageSize: state.pageSize, setPage, setPageSize };
+  const setSort = useCallback(
+    (sort: DataTableSort) => {
+      setState((current) => {
+        const next = { ...current, page: 1, sort };
+        writeListPaging(key, next);
+        return next;
+      });
+    },
+    [key]
+  );
+  return { page: state.page, pageSize: state.pageSize, sort: state.sort ?? null, setPage, setPageSize, setSort };
 }

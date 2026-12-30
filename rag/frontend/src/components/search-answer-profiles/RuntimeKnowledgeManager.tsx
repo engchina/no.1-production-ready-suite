@@ -227,6 +227,8 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         {
           key: "name",
           header: t("searchAnswerProfiles.runtime.term"),
+          sortable: true,
+          sortValue: rowKey,
           rowHeader: true,
           // 名前のボタンと行のクリックで編集のシートを開く（page-archetypes.md §0-7）。
           render: (row) => (
@@ -246,6 +248,9 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         {
           key: "status",
           header: t("searchAnswerProfiles.runtime.status"),
+          sortable: true,
+          sortValue: (row) =>
+            t(ACTIVE_STATUSES.has(text(row.status)) ? "searchAnswerProfiles.runtime.enabled" : "searchAnswerProfiles.runtime.disabled"),
           render: (row) =>
             ACTIVE_STATUSES.has(text(row.status)) ? (
               <StatusBadge

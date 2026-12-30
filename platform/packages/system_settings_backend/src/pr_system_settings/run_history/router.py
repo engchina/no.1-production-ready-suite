@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pr_backend_core import ApiResponse
-from pr_backend_core.api import OffsetParams, offset_params
+from pr_backend_core.api import ListSort, OffsetParams, offset_params, sort_params
 from pr_backend_core.schemas import Page
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel
@@ -75,6 +75,14 @@ def build_run_history_router(
         paging: Annotated[
             OffsetParams, Depends(offset_params(default=MAX_PAGE_SIZE, max_limit=MAX_PAGE_SIZE))
         ],
+        sort: Annotated[
+            ListSort | None,
+            Depends(
+                sort_params(
+                    "started_at", "elapsed_ms", default="started_at", default_descending=True
+                )
+            ),
+        ],
     ) -> ApiResponse[RunHistoryPage]:
         principal = current_principal(request)
         service = get_service()
@@ -90,6 +98,7 @@ def build_run_history_router(
             ),
             limit=paging.limit,
             offset=paging.offset,
+            sort=sort,
         )
         names = service.display_identities(
             sorted({row.executor_user_uuid for row in result.items if row.executor_user_uuid})

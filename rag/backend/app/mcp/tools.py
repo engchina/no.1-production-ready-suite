@@ -4068,6 +4068,7 @@ async def _active_profiles(query: str | None, limit: int) -> list[SearchAnswerPr
     """利用者が使える（今の監査 context の範囲の）ACTIVE の検索・回答プロファイル。"""
     response = await search_answer_profiles_route.list_search_answer_profiles(
         OffsetParams(limit=limit, offset=0),
+        sort=None,
         status=SearchAnswerProfileStatus.ACTIVE,
         q=query,
     )

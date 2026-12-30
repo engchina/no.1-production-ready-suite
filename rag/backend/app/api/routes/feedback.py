@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
@@ -33,7 +33,6 @@ from app.schemas.feedback import (
     FeedbackReason,
     FeedbackReasonCount,
     FeedbackRequest,
-    FeedbackSortOrder,
     FeedbackSourceSurface,
     FeedbackSubmissionResponse,
     FeedbackSummary,
@@ -140,13 +139,20 @@ async def current_feedback(
 @router.get("", response_model=ApiResponse[FeedbackDashboard])
 async def list_feedback(
     paging: Annotated[OffsetParams, Depends(offset_params(max_limit=100))],
+    sort: Annotated[
+        ListSort | None,
+        Depends(
+            sort_params(
+                "question", "rating", "created_at", default="created_at", default_descending=True
+            )
+        ),
+    ],
     search_answer_profile_id: str | None = Query(default=None, min_length=1, max_length=64),
     rating: FeedbackRating | None = None,
     reason: FeedbackReason | None = None,
     # 省略したときは期間で絞らない（全期間）。画面は「すべて」のとき送らない（#978）。
     period_days: int | None = Query(default=None, ge=1, le=3650),
     q: str | None = Query(default=None, max_length=200),
-    sort_order: FeedbackSortOrder = FeedbackSortOrder.NEWEST,
 ) -> ApiResponse[FeedbackDashboard]:
     """有効な最新票を集計・一覧表示する。
 
@@ -160,7 +166,7 @@ async def list_feedback(
         reason=reason.value if reason else None,
         period_days=period_days,
         search_query=q.strip() if q and q.strip() else None,
-        sort_order=sort_order.value,
+        sort=sort,
         limit=paging.limit,
         offset=paging.offset,
     )

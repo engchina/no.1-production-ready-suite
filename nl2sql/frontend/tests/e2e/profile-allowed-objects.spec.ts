@@ -3120,7 +3120,7 @@ test("業務プロファイル一覧の並べ替えはサーバ順をそのま�
     .toBe("tables:desc");
 });
 
-test("375px の業務プロファイル一覧は、畳んだ許可表の件数の順に表の上の選択で並べ替えられる", async ({ page }) => {
+test("375px の業務プロファイル一覧は、見えている名称の見出しだけで並べ替え、並べ替えの選択欄を出さない（#7461）", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await mockProfileApi(page);
   const requestedSorts: string[] = [];
@@ -3129,16 +3129,11 @@ test("375px の業務プロファイル一覧は、畳んだ許可表の件数�
 
   const grid = page.getByTestId("profile-management-grid");
   await expect(grid.locator("tbody tr")).toHaveCount(3);
-  // 許可表の列は名前の下の補足に畳む（#6297）。見出しの代わりに表の上の選択で並べ替え、今の並べ替えを出す。
+  // 許可表の列は名前の下の補足に畳む（#6297）。
   await expect(grid.getByRole("button", { name: "許可表" })).toHaveCount(0);
-  const sortSelect = page.getByRole("combobox", { name: "並べ替え" });
-  await expect(sortSelect).toContainText("名称（昇順）");
-  await sortSelect.click();
-  await page.getByRole("option", { name: "許可表（降順）" }).click();
-  await expect.poll(() => requestedSorts.at(-1)).toBe("tables:desc");
-  await expect(sortSelect).toContainText("許可表（降順）");
-  // 補足の許可表の項目に向きの印が付く。
-  await expect(grid.locator('[data-table-narrow-summary-item="tables"] [data-table-narrow-sort-mark="desc"]').first()).toBeAttached();
+  await expect(page.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
+  await grid.getByRole("columnheader", { name: "名称" }).getByRole("button").click();
+  await expect.poll(() => requestedSorts.at(-1)).toBe("name:desc");
 });
 
 test("業務プロファイル検索は打鍵ごとに API を呼ばない", async ({ page }) => {

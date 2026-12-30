@@ -300,6 +300,8 @@ function AutomationList({
     {
       key: "name",
       header: t("automation.column.name"),
+      sortable: true,
+      sortValue: (item) => item.name,
       rowHeader: true,
       className: "md:min-w-56",
       render: (item) => (
@@ -315,6 +317,8 @@ function AutomationList({
     {
       key: "status",
       header: t("automation.column.status"),
+      sortable: true,
+      sortValue: (item) => (item.enabled ? t("automation.enabled") : t("automation.disabled")),
       render: (item) => (
         <StatusBadge
           variant={item.enabled ? "success" : "neutral"}
@@ -325,6 +329,8 @@ function AutomationList({
     {
       key: "next",
       header: t("automation.column.next"),
+      sortable: true,
+      sortValue: (item) => (item.next_run_at ? Date.parse(item.next_run_at) : null),
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
@@ -333,6 +339,8 @@ function AutomationList({
     {
       key: "last",
       header: t("automation.column.last"),
+      sortable: true,
+      sortValue: (item) => (item.last_result && item.last_run_at ? Date.parse(item.last_run_at) : null),
       narrow: "summary",
       summaryLabel: true,
       render: (item) => renderLastResult(item) ?? <span className="text-xs text-fg-muted">—</span>,
@@ -437,6 +445,7 @@ function AutomationList({
                 />
                 <PagedDataTable<Automation>
                   pageKey="automations"
+                  defaultSort={{ key: "name", direction: "asc" }}
                   resetKey={query}
                   rows={visibleItems}
                   columns={columns}

@@ -17,6 +17,7 @@ import {
   FilterSelect,
   IdentifierText,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  isDataTableSort,
   isFilterActive,
   ListToolbar,
   OffsetPagination,
@@ -32,6 +33,7 @@ import {
   apiErrorMessage,
   toast,
   type DataTableColumn,
+  type DataTableSort,
 } from "@production-ready/ui";
 
 import { usePersistedListPaging } from "../lists/listPaging";
@@ -53,6 +55,8 @@ import {
   type AuditLogProduct,
   type AuditLogResult,
 } from "./types";
+
+const DEFAULT_SORT: DataTableSort = { key: "occurred_at", direction: "desc" };
 
 const TAB_ID_PREFIX = "audit-log";
 
@@ -208,6 +212,7 @@ function columns(
     {
       key: "occurred_at",
       header: m.columnOccurredAt,
+      sortable: true,
       narrow: "summary",
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
       render: (item) => dateTimeFormat.format(item.occurred_at),
@@ -299,6 +304,7 @@ function columns(
       ? {
           key: "duration",
           header: m.columnDuration,
+          sortable: true,
           align: "right",
           narrow: "summary",
           summaryLabel: true,
@@ -353,14 +359,24 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
   const category = AUDIT_LOG_CATEGORIES.find((value) => value === requested) ?? "access";
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [detailItem, setDetailItem] = useState<AuditLogItem | null>(null);
-  const { page, pageSize, setPage, setPageSize } = usePersistedListPaging("auditLogs");
+  const paging = usePersistedListPaging("auditLogs");
+  const { page, pageSize, setPage, setPageSize } = paging;
+  // 所要時間の列は「AI の実行」だけ。ほかのタブでは日時の新しい順に戻す。
+  const sort = isDataTableSort(paging.sort, category === "ai" ? ["occurred_at", "duration"] : ["occurred_at"])
+    ? paging.sort
+    : DEFAULT_SORT;
   const offset = (page - 1) * pageSize;
 
   const apiFilters = toApiFilters(category, filters);
   const periodInvalid = Boolean(
     apiFilters.date_from && apiFilters.date_to && apiFilters.date_from > apiFilters.date_to
   );
-  const listPath = auditLogPath("", { ...apiFilters, limit: pageSize, offset });
+  const listPath = auditLogPath("", {
+    ...apiFilters,
+    ...(sort === DEFAULT_SORT ? {} : { sort: sort.key, order: sort.direction }),
+    limit: pageSize,
+    offset,
+  });
   const logs = useQuery({
     queryKey: [...AUDIT_LOG_QUERY_KEY, category, listPath],
     queryFn: ({ signal }) => api.list(listPath, { signal }),
@@ -549,6 +565,8 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
                 <>
                   <DataTable
                     columns={columns(category, { runHref, onOpenDetail: setDetailItem })}
+                    sort={sort}
+                    onSortChange={paging.setSort}
                     rows={periodInvalid ? [] : (logs.data?.items ?? [])}
                     getRowKey={(item) => item.log_id}
                     empty={empty}

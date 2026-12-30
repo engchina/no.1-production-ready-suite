@@ -28,9 +28,11 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 from pr_backend_core import Page
-from pr_backend_core.api import DEFAULT_PAGE_LIMIT, paginate
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT, ListSort, paginate, sort_rows
+from pr_backend_core.name_order import natural_name_key
 from pydantic import BaseModel, Field
 
 from app.features.agent.answer_outcome import INSUFFICIENT_EVIDENCE, NEEDS_HUMAN
@@ -116,6 +118,13 @@ def in_signal_scope(fact: RunFact) -> bool:
     return fact.status in SIGNAL_RUN_STATUSES and fact.source != RUN_SOURCE_EVALUATION
 
 
+# 一覧の列見出しでの並べ替え（#7461。SQL は `run_facts_store.SIGNAL_SORT_SQL`）。
+SIGNAL_SORT_VALUES: dict[str, Callable[[RunFact], Any]] = {
+    "question": lambda fact: natural_name_key(fact.question) if fact.question else None,
+    "created_at": lambda fact: fact.created_at,
+}
+
+
 class SignalCount(BaseModel):
     kind: SignalKind
     count: int = 0
@@ -156,8 +165,8 @@ class SignalItem(BaseModel):
 class SignalReport(Page[SignalItem]):
     """確かめるべき実行の集計と一覧（共通の `Page` に集計を足した形）。
 
-    `items` は絞り込み（種類）に合う実行のうち `offset` から `limit` 件（新しい順）、`total` は
-    絞り込みに合う実行の件数（ページングの総数）。
+    `items` は絞り込み（種類）に合う実行のうち `offset` から `limit` 件（既定は新しい順）、
+    `total` は絞り込みに合う実行の件数（ページングの総数）。
     """
 
     days: int
@@ -207,6 +216,7 @@ def build_signal_report(
     user_names: Callable[[list[str]], Mapping[str, str]],
     offset: int = 0,
     limit: int = SIGNAL_PAGE_SIZE,
+    sort: ListSort | None = None,
     source: ReportSource = "memory",
 ) -> SignalReport:
     since = now - timedelta(days=days)
@@ -228,6 +238,7 @@ def build_signal_report(
     ]
     # 新しい順（同じ日時は Run の ID の降順。SQL の ORDER BY と同じ）。
     matched.sort(key=lambda fact: (fact.created_at, fact.run_id), reverse=True)
+    matched = sort_rows(matched, sort, SIGNAL_SORT_VALUES)
     return SignalReport(
         days=days,
         source=source,
@@ -286,6 +297,7 @@ __all__ = [
     "SIGNAL_PAGE_SIZE",
     "SIGNAL_PAGE_SIZE_MAX",
     "SIGNAL_SCOPE_CONDITION",
+    "SIGNAL_SORT_VALUES",
     "SignalCount",
     "SignalItem",
     "SignalKind",

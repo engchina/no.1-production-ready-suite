@@ -1,4 +1,4 @@
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, type ListCountProps } from "@production-ready/ui";
+import { type DataTableSort, DEFAULT_PAGE_SIZE, isDataTableSort, PAGE_SIZE_OPTIONS, type ListCountProps } from "@production-ready/ui";
 
 import { listCountLabels } from "./pagination-labels";
 import { useWorkspaceState, type WorkspaceField } from "./workspace-state";
@@ -40,12 +40,26 @@ export function listCountProps({
   return { total: Math.max(allTotal, matchedTotal), matched: matchedTotal, labels: listCountLabels(), live };
 }
 
-/** クライアント側で全件を持つ一覧（`PagedDataTable`）のページと表示件数の作業状態。 */
+/** サーバー側で並べ替える一覧の API の引数（#7461）。既定の並びのときは送らない。 */
+export interface ListSortParams {
+  sort?: string;
+  order?: DataTableSort["direction"];
+}
+
+export function listSortParams(sort: DataTableSort, defaultSort: DataTableSort): ListSortParams {
+  return sort.key === defaultSort.key && sort.direction === defaultSort.direction
+    ? {}
+    : { sort: sort.key, order: sort.direction };
+}
+
+/** クライアント側で全件を持つ一覧（`PagedDataTable`）のページ・表示件数・並べ替えの作業状態。 */
 export interface ClientListPaging {
   /** どの一覧の分か（検索・回答プロファイルの ID・絞り込みなど）。変わったら 1 ページ目から。 */
   scope: string;
   page: number;
   pageSize: number;
+  /** 利用者が見出しで選んだ並べ替え（選んでいなければ無い。#7461）。一覧に無い列は `PagedDataTable` が既定に戻す。 */
+  sort?: DataTableSort;
 }
 
 function isClientListPaging(value: unknown): value is ClientListPaging {
@@ -61,9 +75,10 @@ function isClientListPaging(value: unknown): value is ClientListPaging {
 }
 
 /**
- * `PagedDataTable` のページ番号と表示件数を作業状態（sessionStorage）に残す（docs/agents/ui.md「ページ番号は作業状態に残す」。
- * #1891）。`scope`（対象・絞り込み）が変わったら 1 ページ目に戻し、表示件数は保つ。
- * 戻り値はそのまま `PagedDataTable` に渡す（`page` / `onPageChange` / `pageSize` / `onPageSizeChange` / `resetKey`）。
+ * `PagedDataTable` のページ番号・表示件数・並べ替えを作業状態（sessionStorage）に残す（docs/agents/ui.md「ページ番号は作業状態に残す」。
+ * #1891）。`scope`（対象・絞り込み）が変わったら 1 ページ目に戻し、表示件数と並べ替えは保つ。
+ * 戻り値はそのまま `PagedDataTable` に渡す（`page` / `onPageChange` / `pageSize` / `onPageSizeChange` / `sort` /
+ * `onSortChange` / `resetKey`）。
  */
 export function useClientListPaging(field: WorkspaceField, scope: string) {
   const [paging, setPaging] = useWorkspaceState<ClientListPaging>(
@@ -76,7 +91,10 @@ export function useClientListPaging(field: WorkspaceField, scope: string) {
     page,
     onPageChange: (next: number) => setPaging((current) => ({ ...current, scope, page: next })),
     pageSize: paging.pageSize,
-    onPageSizeChange: (next: number) => setPaging({ scope, page: 1, pageSize: next }),
+    onPageSizeChange: (next: number) => setPaging((current) => ({ ...current, scope, page: 1, pageSize: next })),
+    // 壊れた並べ替えだけを捨てる（ページと表示件数は保つ）。
+    sort: isDataTableSort(paging.sort) ? paging.sort : null,
+    onSortChange: (next: DataTableSort) => setPaging((current) => ({ ...current, scope, page: 1, sort: next })),
     resetKey: scope,
   };
 }

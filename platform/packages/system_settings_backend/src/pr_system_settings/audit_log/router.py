@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pr_backend_core import ApiResponse
+from pr_backend_core.api import ListSort, sort_params
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.schemas import Page
 from pr_backend_core.timezones import UtcDatetime, configured_timezone
@@ -174,10 +175,18 @@ def build_audit_log_router(
     @router.get("", response_model=ApiResponse[Page[AuditLogItem]])
     def list_audit_logs(
         query: Annotated[AuditLogQuery, Depends(query_from)],
+        sort: Annotated[
+            ListSort | None,
+            Depends(
+                sort_params(
+                    "occurred_at", "duration", default="occurred_at", default_descending=True
+                )
+            ),
+        ],
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = MAX_PAGE_SIZE,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> ApiResponse[Page[AuditLogItem]]:
-        entries, total = audit_log().search(query, limit=limit, offset=offset)
+        entries, total = audit_log().search(query, limit=limit, offset=offset, sort=sort)
         return ApiResponse(
             data=Page(
                 items=[AuditLogItem.model_validate(entry) for entry in entries],

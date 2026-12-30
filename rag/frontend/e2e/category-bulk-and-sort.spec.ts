@@ -44,16 +44,12 @@ async function mockList(page: Page, rows: Row[], reject: string[] = []) {
 }
 const ROWS = () => [row("d1", "手引き A.txt", "経理", "申請", 3), row("d2", "手引き B.txt", null, null, 2), row("d3", "手引き C.txt", "人事", null, 1)];
 
-test("並べ替えると、全件の並べ替えをサーバーに頼み、開き直しても残る", { tag: "@responsive" }, async ({ page, isMobile }) => {
+test("並べ替えると、全件の並べ替えをサーバーに頼み、開き直しても残る", async ({ page, isMobile }) => {
+  test.skip(isMobile, "「更新日時」の見出しは広い画面だけに出る（狭い画面に選択欄は置かない。#7461）");
   const { lists } = await mockList(page, ROWS());
   const heading = page.getByRole("columnheader", { name: /^更新日時/ });
-  // 狭い画面は列を補足に畳むので、表の上の「並べ替え」で選ぶ。
-  const select = page.getByRole("combobox", { name: "並べ替え" });
   const sortBy = async (order: "asc" | "desc") => {
-    if (isMobile) {
-      await select.click();
-      await page.getByRole("option", { name: order === "asc" ? /^更新日時.*昇順/ : /^更新日時.*降順/ }).click();
-    } else await heading.getByRole("button").click();
+    await heading.getByRole("button").click();
     await expect.poll(() => [lists.at(-1)?.get("sort"), lists.at(-1)?.get("order")]).toEqual(["updated_at", order]);
   };
   await page.goto("/file-list");
@@ -62,8 +58,7 @@ test("並べ替えると、全件の並べ替えをサーバーに頼み、開�
   await sortBy("asc");
   await sortBy("desc");
   await page.reload();
-  if (isMobile) await expect(select).toContainText("更新日時");
-  else await expect(heading).toHaveAttribute("aria-sort", "descending");
+  await expect(heading).toHaveAttribute("aria-sort", "descending");
   expect([lists.at(-1)?.get("sort"), lists.at(-1)?.get("order")]).toEqual(["updated_at", "desc"]);
   await expectNoPageOverflow(page);
 });

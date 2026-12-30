@@ -338,6 +338,7 @@ in-process へ縮退せず、MCP の `rag_search` が止まった）。
 
 - カーソルの文字列は `encode_cursor(dict)` / `decode_cursor(cursor, required=(...))`（base64url の JSON）か、offset をそのまま続きの印にする `encode_offset_cursor` / `decode_offset_cursor` / `next_offset_cursor`。壊れたカーソルは `InvalidCursorError` で、router が 422 にする。
 - Oracle の `OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY` は `offset_fetch_clause()`（bind 名は `offset_bind` / `limit_bind` で変えられる）と `offset_fetch_binds()`。
+- 列見出しで並べ替える一覧は、`sort: Annotated[ListSort | None, Depends(sort_params("name", "updated_at", default="name"))]` で `sort` / `order` を受け取る（一覧に無い列は 422。既定の並びと同じなら None）。並べ替えはページングの前に全件へ行う: Oracle は `sort_order_by_sql`、メモリ上の一覧は `sort_rows`。値の無い行は末尾、同じ値の行は既定の順にする（#7461）。
 - 画面の一覧の既定の `limit` は共通の `DEFAULT_PAGE_LIMIT`（100 件。frontend の `DEFAULT_PAGE_SIZE` と同じ。#7208）。画面の一覧の endpoint は `offset_params(…)` にし、製品で 10 などの数を書かない。
 - 権限管理の「利用できる対象」の一覧の上限は共通の `ACCESS_TARGET_PAGE_LIMIT_MAX`（100）。
 - frontend は共通の `OffsetPagination` / `CursorPagination`（ルートの `docs/agents/ui.md`「読み込み中・一覧・ページング」）。

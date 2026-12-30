@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.clients.oracle import OracleClient
 from app.schemas.search_answer_profile import SearchAnswerProfileStatus
@@ -49,6 +50,15 @@ async def test_profile_list_uses_natural_name_order_before_paging() -> None:
         )
         == []
     )
+    # 見出しの並べ替え（#7461）。参照の無いプロファイルは 0 件どうしで名前の順のまま。
+    counted = await client.list_search_answer_profiles(
+        search_answer_profile_ids=ids, limit=3, sort=ListSort("knowledge_base_count", True)
+    )
+    assert [item.id for item in counted] == expected[:3]
+    reverse = await client.list_search_answer_profiles(
+        search_answer_profile_ids=ids[:-1], limit=3, sort=ListSort("name", True)
+    )
+    assert [item.id for item in reverse] == expected[:-4:-1]
     # 検索・状態の絞り込みでも全体の名前順を保つ。
     archived = await client.create_search_answer_profile(
         name=f"19_{suffix}", description="並べ替えのテスト"

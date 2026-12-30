@@ -53,6 +53,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 
+from pr_backend_core.api import ListSort, sort_rows
 from pr_backend_core.bounded_calls import BoundedCallAborted
 
 from app.clients.oracle import OracleClient, oracle_error_log_fields
@@ -292,7 +293,12 @@ class EvaluationJobStore(Protocol):
     ) -> EvaluationJobRecord | None: ...
 
     async def list_visible(
-        self, *, viewer: EvaluationJobViewer, offset: int, limit: int
+        self,
+        *,
+        viewer: EvaluationJobViewer,
+        offset: int,
+        limit: int,
+        sort: ListSort | None = None,
     ) -> tuple[list[EvaluationJobRecord], int]: ...
 
     async def update_progress(
@@ -366,12 +372,27 @@ class MemoryEvaluationJobStore:
         return replace(record)
 
     async def list_visible(
-        self, *, viewer: EvaluationJobViewer, offset: int, limit: int
+        self,
+        *,
+        viewer: EvaluationJobViewer,
+        offset: int,
+        limit: int,
+        sort: ListSort | None = None,
     ) -> tuple[list[EvaluationJobRecord], int]:
-        visible = sorted(
-            (record for record in self._jobs.values() if viewer.can_view(record)),
-            key=lambda record: (record.created_at, record.job_id),
-            reverse=True,
+        visible = sort_rows(
+            sorted(
+                (record for record in self._jobs.values() if viewer.can_view(record)),
+                key=lambda record: (record.created_at, record.job_id),
+                reverse=True,
+            ),
+            sort,
+            {
+                "created_at": lambda record: record.created_at,
+                "profile": lambda record: record.search_answer_profile_id,
+                "status": lambda record: record.status,
+                "case_count": lambda record: record.total_cases,
+                "passed": lambda record: evaluation_job_summary(record, viewer).passed,
+            },
         )
         return [replace(record) for record in visible[offset : offset + limit]], len(visible)
 
@@ -539,10 +560,15 @@ class OracleEvaluationJobStore:
         return _record_from_row(row)
 
     async def list_visible(
-        self, *, viewer: EvaluationJobViewer, offset: int, limit: int
+        self,
+        *,
+        viewer: EvaluationJobViewer,
+        offset: int,
+        limit: int,
+        sort: ListSort | None = None,
     ) -> tuple[list[EvaluationJobRecord], int]:
         rows, total = await self._client.list_evaluation_jobs(
-            viewer=viewer, offset=offset, limit=limit
+            viewer=viewer, offset=offset, limit=limit, sort=sort
         )
         return [_record_from_row(row) for row in rows], total
 
@@ -899,14 +925,18 @@ class EvaluationJobService:
         record = await self._visible_record(job_id, viewer)
         return evaluation_job_response(record, viewer), (record.tenant_id_hash, record.user_id_hash)
 
-    async def list_jobs(self, *, offset: int, limit: int) -> tuple[list[EvaluationJobSummary], int]:
-        """見える job を新しい順に返す（#4811。結果の本体は読まない）。"""
+    async def list_jobs(
+        self, *, offset: int, limit: int, sort: ListSort | None = None
+    ) -> tuple[list[EvaluationJobSummary], int]:
+        """見える job を新しい順（`sort` があればその順）に返す（#4811。結果の本体は読まない）。"""
         store = self._resolve_store()
         await store.fail_stale(
             stale_seconds=self._stale_seconds, error_message=EVALUATION_JOB_STALE_MESSAGE
         )
         viewer = current_evaluation_job_viewer()
-        records, total = await store.list_visible(viewer=viewer, offset=offset, limit=limit)
+        records, total = await store.list_visible(
+            viewer=viewer, offset=offset, limit=limit, sort=sort
+        )
         return [evaluation_job_summary(record, viewer) for record in records], total
 
     async def _visible_record(
