@@ -36,7 +36,7 @@ from app.rag.search_answer_profile_config import (
     resolve_search_answer_profile_settings,
 )
 from app.rag.support_guide_select import SelectedGuide
-from app.schemas.search import RetrievedChunk, SearchMode, SearchRequest
+from app.schemas.search import RetrievedChunk, SearchMode, SearchRequest, SearchResponse
 from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support_guide_support import GUIDES
 from tests.test_answer_engine import (
@@ -460,21 +460,35 @@ async def test_entry_resolves_the_fields_and_matches_guides_on_the_user_question
 
 
 @pytest.mark.usefixtures("system_access")
-@pytest.mark.parametrize("mode", ["search", "chat"])
-async def test_evaluation_route_resolves_the_fields_for_its_pipeline(
-    monkeypatch: pytest.MonkeyPatch, mode: str
+@pytest.mark.parametrize("flow", [BASIC_FLOW, EXPANDED_FLOW])
+async def test_evaluation_resolves_the_fields_for_its_pipeline(
+    monkeypatch: pytest.MonkeyPatch, flow: AnswerFlow
 ) -> None:
     """品質評価の job は検索・回答と同じ解決を通り、その Settings で pipeline を作る。"""
-    from app.rag.evaluation import EVALUATION_ANSWER_ROUTES
+    from app.rag import evaluation as evaluation_module
+    from app.schemas.evaluation import EvaluationCase
+
+    seen: list[tuple[str, str, str, str]] = []
+
+    class Pipeline:
+        def __init__(self, *, settings: Any, flow: str) -> None:
+            self.fields = (flow, settings.rag_question_suffix, settings.rag_answer_instruction)
+
+        async def run(self, request: SearchRequest, trace_id: str, *_args: Any) -> SearchResponse:
+            seen.append((request.query, *self.fields))
+            return SearchResponse(
+                answer="合成の回答", citations=[], trace_id=trace_id, elapsed_ms=1.0
+            )
 
     monkeypatch.setattr(search_route, "OracleClient", lambda: _ProfileOracle())
-    route = EVALUATION_ANSWER_ROUTES[cast(Any, mode)]
-    request = SearchRequest(query=QUESTION, search_answer_profile_id="bv-1")
-    resolved, settings = await route.resolve(request, get_settings(), ())
-    assert resolved.query == QUESTION
-    pipeline = route.pipeline(settings)
-    assert pipeline._settings.rag_question_suffix == SUFFIX
-    assert pipeline._settings.rag_answer_instruction == INSTRUCTION
+    monkeypatch.setattr(evaluation_module, "RagPipeline", Pipeline)
+    await evaluation_module.EvaluationRunner().run(
+        cases=[EvaluationCase(id="c1", query=QUESTION)],
+        top_k=3,
+        search_answer_profile_id="bv-1",
+        flow=flow,
+    )
+    assert seen == [(QUESTION, flow, SUFFIX, INSTRUCTION)]
 
 
 def test_instruction_step_is_listed_between_the_role_and_the_fixed_part() -> None:

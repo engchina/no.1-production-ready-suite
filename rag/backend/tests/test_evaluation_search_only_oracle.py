@@ -70,9 +70,9 @@ def test_migration_keeps_only_search_evaluations_without_comparison(
     for name in ("retired", "kept", "shared", "unused"):
         cursor.execute(
             "INSERT INTO rag_evaluation_source_workbooks "
-            "(workbook_id, storage_uri, file_name, file_size_bytes, sha256) "
-            "VALUES (:id, :uri, 'synthetic.xlsx', 1, :sha256)",
-            {"id": prefix + name, "uri": f"local://{prefix}{name}", "sha256": "0" * 64},
+            "(workbook_id, file_name, content_sha256, byte_size, object_storage_path) "
+            "VALUES (:id, 'synthetic.xlsx', :sha256, 1, :path)",
+            {"id": prefix + name, "sha256": "0" * 64, "path": f"{prefix}{name}"},
         )
     # (名前, 回答の方法, 比較したプロファイル, 元の Excel)
     jobs = (

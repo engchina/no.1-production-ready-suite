@@ -4,7 +4,6 @@ import type { EvaluationJob, EvaluationMetrics } from "@/lib/api";
 
 import {
   EVALUATION_JOB_STATUS_VARIANT,
-  evaluationAnswerModeLabel,
   evaluationCaseErrorSummary,
   evaluationHistoryProfileLabel,
   evaluationJobCountLabel,
@@ -38,9 +37,7 @@ function job(overrides: Partial<EvaluationJob> = {}): EvaluationJob {
     partial_result: null,
     source_workbook_id: null,
     search_answer_profile_id: null,
-    compare_search_answer_profile_id: null,
     search_answer_profile_name: null,
-    compare_search_answer_profile_name: null,
     actor_display_name: null,
     owned: true,
     can_cancel: true,
@@ -151,8 +148,7 @@ describe("評価 job の失敗の文", () => {
 });
 
 describe("途中までの結果（Issue 4208）", () => {
-  const metrics = (caseCount: number, comparison?: EvaluationMetrics["comparison"]) =>
-    ({ case_count: caseCount, comparison: comparison ?? null }) as EvaluationMetrics;
+  const metrics = (caseCount: number) => ({ case_count: caseCount }) as EvaluationMetrics;
 
   it("結果の領域には成功の結果を優先し、無ければ途中までの結果を出す", () => {
     const partial = metrics(2);
@@ -162,23 +158,11 @@ describe("途中までの結果（Issue 4208）", () => {
     expect(evaluationJobShownResult(job())).toBeNull();
   });
 
-  it("範囲の文言は比べるプロファイルの分も数え、途中までの結果が無ければ出さない", () => {
-    const comparison = { search_answer_profile_id: "p", metrics: metrics(1) };
-    const label = evaluationJobPartialLabel(
-      job({ total_cases: 10, partial_result: metrics(2, comparison as EvaluationMetrics["comparison"]) })
-    );
+  it("範囲の文言は保存した件数と全件数を出し、途中までの結果が無ければ出さない", () => {
+    const label = evaluationJobPartialLabel(job({ total_cases: 10, partial_result: metrics(3) }));
     expect(label).toContain("3 件");
     expect(label).toContain("全 10 件");
     expect(evaluationJobPartialLabel(job())).toBeNull();
-  });
-});
-
-describe("回答の方法の表示（Issue 5340）", () => {
-  it("チャット・RAG 検索を出し、記録の無い古い評価は「未記録」", () => {
-    expect(evaluationAnswerModeLabel("chat")).toBe("チャット");
-    expect(evaluationAnswerModeLabel("search")).toBe("RAG 検索");
-    expect(evaluationAnswerModeLabel(null)).toBe("未記録");
-    expect(evaluationAnswerModeLabel(undefined)).toBe("未記録");
   });
 });
 
@@ -191,17 +175,5 @@ describe("過去の評価のプロファイルの表示（Issue 4811）", () => 
     ).toBe("プロファイル A");
     expect(evaluationHistoryProfileLabel(job({ search_answer_profile_id: "p-1" }))).toBe("p-1");
     expect(evaluationHistoryProfileLabel(job())).toBe("—");
-  });
-
-  it("比べるプロファイルを括弧で添える", () => {
-    expect(
-      evaluationHistoryProfileLabel(
-        job({
-          search_answer_profile_name: "プロファイル A",
-          compare_search_answer_profile_id: "p-2",
-          compare_search_answer_profile_name: "プロファイル B",
-        })
-      )
-    ).toBe("プロファイル A（比較: プロファイル B）");
   });
 });

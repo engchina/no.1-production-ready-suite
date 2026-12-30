@@ -19,6 +19,7 @@ export const ANSWER_STEP_STAGE_PREFIX = "answer_step:";
 
 /** 回答フローの外の工程のうち、行にするもの（工程の名前 → 名前の i18n）。 */
 export const PIPELINE_STEP_LABEL: Readonly<Record<string, I18nKey>> = {
+  // 次の 2 つは廃止した工程（#7456）。過去の実行の詳細の表示にだけ使う。
   history_rewrite: "search.stage.historyRewrite",
   small_talk_reply: "search.stage.smallTalkReply",
   approved_faq_answer: "search.stage.approvedFaqAnswer",

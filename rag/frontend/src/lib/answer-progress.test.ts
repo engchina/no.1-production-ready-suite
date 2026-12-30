@@ -16,12 +16,12 @@ import { t } from "./i18n";
 describe("answer-progress（Issue 375）", () => {
   it("今の工程は、終わっていない最後の工程（入れ子の内側が終われば外側）", () => {
     const events: AnswerStageEvent[] = [
-      { stage: "history_rewrite", outcome: "started" },
-      { stage: "history_rewrite", outcome: "success" },
+      { stage: "query_guardrail", outcome: "started" },
+      { stage: "query_guardrail", outcome: "success" },
       { stage: "answer", outcome: "started" },
     ];
     expect(currentAnswerStage([])).toBeNull();
-    expect(currentAnswerStage(events.slice(0, 1))).toBe("history_rewrite");
+    expect(currentAnswerStage(events.slice(0, 1))).toBe("query_guardrail");
     expect(currentAnswerStage(events)).toBe("answer");
     const nested: AnswerStageEvent[] = [
       ...events,
@@ -38,8 +38,8 @@ describe("answer-progress（Issue 375）", () => {
   it("処理中の文言に今の工程を入れる。未開始は検索の準備", () => {
     expect(answerProgressLabel([])).toBe("回答を生成しています（検索の準備）");
     expect(answerProgressLabel([], { generateAnswer: false })).toBe("検索しています（検索の準備）");
-    expect(answerProgressLabel([{ stage: "history_rewrite", outcome: "started" }])).toBe(
-      "回答を生成しています（質問を補い、検索が要るかを分ける）"
+    expect(answerProgressLabel([{ stage: "query_guardrail", outcome: "started" }])).toBe(
+      "回答を生成しています（質問に安全上の問題がないか検査する）"
     );
     expect(answerProgressLabel([{ stage: "retrieval", outcome: "started" }])).toBe(
       "回答を生成しています（文書から根拠の候補を検索する）"
@@ -64,7 +64,10 @@ describe("answer-progress（Issue 375）", () => {
       [...block.matchAll(/"([a-z_]+)": "([^"]+)"/g)].map((match) => [match[1], match[2]])
     );
     // backend が送る工程と画面が名前を持つ工程は同じ集合（片方だけに残る工程を作らない。#595）。
-    expect(Object.keys(ANSWER_STAGE_LABEL).sort()).toEqual(Object.keys(backendLabels).sort());
+    // 廃止した工程（#7456）は、過去の実行の詳細のために画面だけが名前を持つ。
+    expect(Object.keys(ANSWER_STAGE_LABEL).sort()).toEqual(
+      [...Object.keys(backendLabels), "history_rewrite", "small_talk_reply"].sort()
+    );
     for (const [stage, label] of Object.entries(backendLabels)) {
       expect(answerStageLabel(stage), stage).toBe(label);
     }

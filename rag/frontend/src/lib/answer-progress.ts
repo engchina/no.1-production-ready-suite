@@ -1,7 +1,7 @@
 /**
  * 回答生成（RAG 検索）の進捗の工程の名前と、今の工程の判定（#375）。
  *
- * backend は SSE の `stage` で、会話を踏まえた質問の書き換え（`history_rewrite`）・根拠の検索と
+ * backend は SSE の `stage` で、根拠の検索と
  * 回答の生成（`answer`。中の各工程は `answer_step:` で入れ子に送る）・回答側の安全チェック（`answer_guardrail`）・
  * 回答を作らない RAG 検索の全体（`evidence`。回答と同じ流れを回答の生成の手前で止める。#3506）・レシピの検索比較の
  * 検索だけ（`retrieval`）を送る。
@@ -19,8 +19,8 @@ export interface AnswerStageEvent {
 export const ANSWER_STAGE_LABEL: Record<string, I18nKey> = {
   retrieval: "search.stage.retrieval",
   evidence: "search.stage.evidence",
+  // 会話の履歴での質問の書き換えと、挨拶・雑談への応答は廃止した（#7456）。過去の実行の詳細にだけ使う。
   history_rewrite: "search.stage.historyRewrite",
-  // 検索の要らない発話（挨拶・雑談）への応答（#4787）
   small_talk_reply: "search.stage.smallTalkReply",
   // 利用者が選んだ登録済みQ&Aの回答をそのまま返す（#5107）
   approved_faq_answer: "search.stage.approvedFaqAnswer",
