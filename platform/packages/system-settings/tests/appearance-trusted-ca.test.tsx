@@ -76,6 +76,48 @@ describe("信頼する CA 証明書", () => {
     expect(card?.textContent).toContain("全 1 件");
   });
 
+  it("主体・発行者・指紋で絞り込み、0 件から検索語をクリアして戻れる（#7433）", async () => {
+    const other: TrustedCaCertificate = {
+      ...expired,
+      fingerprint_sha256: "CC:DD:EE",
+      subject: "CN=Other Issuing CA",
+      issuer: "CN=Other Root CA",
+    };
+    const api: TrustedCaApi = { list: vi.fn(async () => [expired, other]), upload: vi.fn(), remove: vi.fn() };
+    await render(api);
+    const input = host.querySelector<HTMLInputElement>("#trusted-ca-search")!;
+    const search = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      // Enter は待たずに絞り込む。
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+    };
+    const subjects = () =>
+      ["Test Private CA", "Other Issuing CA"].filter((name) =>
+        host.querySelector('[data-testid="trusted-ca-table"]')?.textContent?.includes(name),
+      );
+
+    // 主体・発行者・「:」のある指紋・「:」の無い小文字の指紋・全角。
+    for (const query of ["issuing", "Other Root", "DD:EE", "ccddee", "Ｏｔｈｅｒ"]) {
+      await search(query);
+      expect(subjects(), query).toEqual(["Other Issuing CA"]);
+      expect(host.querySelector('[data-testid="trusted-ca-list-toolbar"]')?.textContent).toContain("1 件（全 2 件）");
+    }
+
+    await search("該当なし");
+    expect(subjects()).toEqual([]);
+    expect(host.textContent).toContain("条件に合う CA 証明書はありません。");
+    const clear = [...host.querySelectorAll("button")].find((button) => button.textContent === "検索語をクリア")!;
+    await act(async () => clear.click());
+    expect(subjects()).toHaveLength(2);
+    expect(input.value).toBe("");
+    expect(host.textContent).toContain("全 2 件");
+  });
+
   it("登録が無いときは空の表示を出す", async () => {
     const api: TrustedCaApi = { list: vi.fn(async () => []), upload: vi.fn(), remove: vi.fn() };
     await render(api);

@@ -3591,11 +3591,26 @@ test("信頼する CA 証明書を登録・一覧・削除できる（system_adm
   await expect(page.getByText("CA 証明書を 1 件登録しました。次の接続から使います。")).toBeVisible();
   await expect(card.getByRole("rowheader", { name: "CN=Example Private CA,O=Example" })).toBeVisible();
   await expect(card.getByText("全 2 件")).toBeVisible();
+
+  // 主体・発行者・指紋で絞り込む。指紋は「:」の無い書き方でも当たる（#7433）。
+  const search = card.getByRole("searchbox", { name: "主体・発行者・指紋で絞り込み" });
+  await search.fill("abcdef01");
+  await expect(card.getByText("1 件（全 2 件）")).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Private CA,O=Example" })).toBeVisible();
+  await expect(card.getByRole("rowheader", { name: "CN=Example Old CA,O=Example" })).toHaveCount(0);
+  await search.fill("no-such-ca");
+  await expect(card.getByText("条件に合う CA 証明書はありません。")).toBeVisible();
+  await card.getByText("検索語をクリア", { exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(card.getByText("全 2 件")).toBeVisible();
+  expect(await findClippedPlaceholders(page)).toEqual([]);
+
   await expectNoPageHorizontalOverflow(page);
   await card.screenshot({ path: testInfo.outputPath("trusted-ca-desktop.png") });
 
   await page.setViewportSize({ width: 375, height: 900 });
   await expectNoPageHorizontalOverflow(page);
+  expect(await findClippedPlaceholders(page)).toEqual([]);
   await card.screenshot({ path: testInfo.outputPath("trusted-ca-375.png") });
   await page.setViewportSize({ width: 1440, height: 900 });
 
