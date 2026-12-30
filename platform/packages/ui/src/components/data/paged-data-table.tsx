@@ -33,13 +33,13 @@ export type PagedDataTableProps<T> = Omit<DataTableProps<T>, "stickyHeader" | "v
   showSinglePagePagination?: boolean;
   paginationTestId?: string;
   paginationAriaLabel?: string;
-  /** list は実測の 5 / 8 行。bounded は長いセルも共通の高さ上限で止める。page は親でスクロールする。 */
+  /** list は実測の 5 / 10 行。bounded は長いセルも共通の高さ上限で止める。page は親でスクロールする。 */
   viewport?: "list" | "page" | "bounded";
 };
 
 /**
  * クライアント側で全件を持つ一覧の標準形（#265、NL2SQL が基準）。
- * 表頭を固定し、md 未満 5 行・md 以上 8 行で表の中を縦スクロールにして、直下に共通の Pagination（既定 100 件/ページ）を置く。
+ * 表頭を固定し、md 未満 5 行・md 以上 10 行で表の中を縦スクロールにして、直下に共通の Pagination（既定 100 件/ページ）を置く。
  * 1 ページしかないときは Pagination を出さない（表示件数の選択があるときは範囲と選択だけ）。行の最小高さは
  * `INFORMATION_TABLE_ROW_CLASS`。件数は表の上の `ListToolbar` の `ListCount` が出す（#1891）。
  */

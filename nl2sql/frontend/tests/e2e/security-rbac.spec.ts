@@ -3322,7 +3322,7 @@ test("SYSTEM_ADMIN は権限管理で業務プロファイル利用権限を設�
   await expect(profileListbox).toHaveAttribute("tabindex", "0");
   const desktopScrollState = await readProfileAccessScrollState();
   expect(desktopScrollState.maxHeight).toBeCloseTo(
-    28 * desktopScrollState.rootFontSize,
+    35 * desktopScrollState.rootFontSize,
     0
   );
   expect(desktopScrollState.clientHeight).toBeLessThanOrEqual(
@@ -6070,6 +6070,12 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
           key: "vpd_policy:department",
           passed: true,
           detail: "ADMIN.DEPARTMENT: enabled VPD/RLS policies are not present.",
+        },
+        // 一覧の高さ（10 行ぶん）を超えてスクロールする件数にする。
+        {
+          key: "vpd_policy:employee",
+          passed: true,
+          detail: "ADMIN.EMPLOYEE: enabled VPD/RLS policies are not present.",
         },
         {
           key: "data_grant:department",

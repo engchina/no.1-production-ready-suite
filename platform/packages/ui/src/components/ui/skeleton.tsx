@@ -35,7 +35,7 @@ function columnClass(column: number) {
 const COLUMN_BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-1/3", "w-3/5", "w-2/5"] as const;
 
 export interface TableSkeletonProps {
-  /** 行数。既定は一覧の表示行数（md 未満 5 行・md 以上 8 行）で、読み込み後の DataTable の高さを予約する。 */
+  /** 行数。既定は一覧の表示行数（md 未満 5 行・md 以上 10 行）で、読み込み後の DataTable の高さを予約する。 */
   rows?: SkeletonRows;
   /** 列数（既定 4）。読み込み後の表の列数に合わせる。 */
   columns?: number;
@@ -92,7 +92,7 @@ export function TableSkeleton({
 }
 
 export interface ListSkeletonProps {
-  /** 行数。既定は一覧の表示行数（md 未満 5 行・md 以上 8 行）。 */
+  /** 行数。既定は一覧の表示行数（md 未満 5 行・md 以上 10 行）。 */
   rows?: SkeletonRows;
   /** 1 行の高さの class（既定は一覧の行の高さ 3.5rem）。行が高いカードの一覧は `h-20` などを渡す。 */
   rowClassName?: string;
