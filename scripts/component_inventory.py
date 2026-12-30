@@ -196,7 +196,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_profile_training_examples_update",
             "test_public_preview_retrieves_by_question_and_ignores_historical_client_context",
             "test_ready",
-            "test_recommend_profile_returns_business_profile_and_rewrite",
             "test_reverse_comments_and_diagnostics",
             "test_sample_import_enables_preview_and_delete",
             "test_schema_catalog_returns_tables_for_picker",

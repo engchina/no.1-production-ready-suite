@@ -105,6 +105,8 @@ def test_deterministic_recommend_confident_for_matching_question() -> None:
     assert 0.3 <= recommendation.confidence <= 1.0
     # 候補スコアは 0..1 の相対シェア（「スコア X%」が 0-100% に収まる）
     assert all(0.0 <= c.score <= 1.0 for c in recommendation.candidates)
+    # 用語を物理名に置き換えた質問も返す。
+    assert "EMPLOYEE.FULL_NAME" in recommendation.rewritten_question
 
 
 def test_deterministic_recommend_prefers_narrow_scope_over_all_scope_for_table_name() -> None:

@@ -463,6 +463,40 @@ def test_incremental_feedback_review_keeps_created_at_order_and_offset_page() ->
     assert second_after.items[0].admin_feedback_content == "2 ページ目で確認"
 
 
+def test_incremental_feedback_rating_filter_pages_beyond_the_recent_fifty() -> None:
+    """評価の絞り込みは検索語・ページ送りと組み合わせても、件数と行がずれない。"""
+
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    _seed_history(
+        repository,
+        [
+            _history(index).model_copy(
+                update={
+                    "feedback_rating": FeedbackRating.GOOD if index % 2 == 0 else FeedbackRating.BAD
+                }
+            )
+            for index in range(75)
+        ],
+    )
+    service = _incremental_service(repository)
+
+    def page(offset: int = 0, rating: str = "good", query: str = "請求") -> Any:
+        return service.list_feedback(
+            offset=offset, limit=20, rating=rating, profile_id="", query=query
+        )
+
+    first, second, beyond = page(), page(20), page(100)
+    assert (first.total, first.unfiltered_total, len(first.items)) == (38, 75, 20)
+    assert first.has_next is True
+    assert (len(second.items), second.has_next) == (18, False)
+    # 2 ページの間に抜け・重なりが無い。
+    assert len({item.id for item in [*first.items, *second.items]}) == 38
+    assert (beyond.items, beyond.total, beyond.has_next) == ([], 38, False)
+    assert page(rating="bad").total == 37
+    assert page(rating="all", query="").total == 75
+    assert page(query="該当なし").total == 0
+
+
 def test_incremental_feedback_list_pushes_allowed_profiles_into_page_query() -> None:
     class _ScopedPageRepository(MemoryIncrementalNl2SqlRepository):
         def __init__(self) -> None:

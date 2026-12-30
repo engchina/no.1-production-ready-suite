@@ -17,7 +17,6 @@ const migratedPages = [
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
   "../src/features/nl2sql/components/HistoryRunDetail.tsx",
   "../src/features/nl2sql/pages/FeedbackManagementPage.tsx",
-  "../src/features/nl2sql/pages/QuestionLearningPage.tsx",
   "../src/features/nl2sql/pages/SampleDataPage.tsx",
   "../src/features/nl2sql/pages/SqlToQuestionPage.tsx",
   "../../../platform/packages/system-settings/src/users-roles/UserManagementPage.tsx",
@@ -33,7 +32,6 @@ const pageHeaderStatusPages = [
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
-  "../src/features/nl2sql/pages/QuestionLearningPage.tsx",
 ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
 const profileManagementPage = readFileSync(
   new URL("../src/features/nl2sql/pages/ProfileManagementPage.tsx", import.meta.url),

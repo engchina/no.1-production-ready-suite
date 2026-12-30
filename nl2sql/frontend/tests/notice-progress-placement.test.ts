@@ -146,8 +146,6 @@ test("案内の中のボタンの進行は同じ案内の中に出し、ペー�
   }
   const feedback = source("../src/features/nl2sql/pages/FeedbackManagementPage.tsx");
   assert.match(feedback, /if \(origin === "header"\) setMessage\(""\)/u);
-  const learning = source("../src/features/nl2sql/pages/QuestionLearningPage.tsx");
-  assert.match(learning, /if \(origin === "header"\) setMessage\(""\)/u);
   const deepSec = source("../src/features/security/SecurityDeepSecPage.tsx");
   assert.match(deepSec, /loadStatus\(\{ keepError: true \}\)/u);
 

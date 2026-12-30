@@ -285,10 +285,6 @@ def _select_workbook_sheet_name(
     return sheet_names[0], warnings
 
 
-def _available_sheet_names_message(sheets: list[TabularSheet]) -> str:
-    return _available_sheet_names_text([sheet.title for sheet in sheets])
-
-
 def _available_sheet_names_text(sheet_names: list[str]) -> str:
     joined = "、".join(sheet_names)
     return f"利用可能な Sheet: {joined}。" if joined else ""

@@ -367,9 +367,7 @@ const nl2sqlJa = {
   "executionActivity.execute.success": "SQL 実行が完了しました。",
   "executionActivity.execute.error": "SQL 実行に失敗しました。",
   "common.selection.selectAll": "すべて選択",
-  "common.selection.selectVisible": "表示中をすべて選択",
   "common.selection.clearAll": "選択をすべて解除",
-  "common.selection.clearVisible": "表示中の選択をすべて解除",
   "common.selection.selectGroup": "{name} をすべて選択",
   "common.selection.clearGroup": "{name} の選択をすべて解除",
   // ファイルのドロップ領域は共有の部品（`@production-ready/system-settings` の `FileDropzone`）で、既定の文言も
