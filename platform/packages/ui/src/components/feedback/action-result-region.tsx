@@ -55,8 +55,14 @@ export function ActionResultRegion({
       : undefined;
 
   useLayoutEffect(() => {
+    if (loading) return;
+    // 入力の変更などで結果を消したら、次の実行で前の結果の高さを空けない（#7427）。
+    if (!shouldRender) {
+      setReservedMinHeight(0);
+      return;
+    }
     const element = regionRef.current;
-    if (!element || loading || !shouldRender) return;
+    if (!element) return;
     const nextHeight = Math.ceil(element.getBoundingClientRect().height);
     if (nextHeight > 0) setReservedMinHeight(nextHeight);
   }, [children, errorMessage, loading, shouldRender]);
@@ -73,7 +79,8 @@ export function ActionResultRegion({
     activeOperationRef.current = operation;
     completedSequenceRef.current = null;
 
-    const element = regionRef.current;
+    // 最初の実行では領域がまだ無いので、押したボタン（フォーカスのある要素）からスクロールの領域を探す（#7427）。
+    const element = regionRef.current ?? document.activeElement;
     const scroller = element ? getScrollableAncestor(element) : window;
     const initialScrollTop = getScrollTop(scroller);
     const handleScroll = () => {
@@ -98,7 +105,7 @@ export function ActionResultRegion({
 
     const animationFrame = window.requestAnimationFrame(() => {
       const element = regionRef.current;
-      if (!element || isRegionStartVisible(element)) return;
+      if (!element || isRegionVisible(element)) return;
       element.scrollIntoView({
         block: "nearest",
         inline: "nearest",
@@ -132,8 +139,9 @@ export function ActionResultRegion({
   );
 }
 
-function getScrollableAncestor(element: HTMLElement): HTMLElement | Window {
-  let current = element.parentElement;
+/** 要素自身か、いちばん近い祖先の、縦にスクロールする領域。 */
+function getScrollableAncestor(element: Element): Element | Window {
+  let current: Element | null = element;
   while (current) {
     const style = window.getComputedStyle(current);
     if (
@@ -147,22 +155,24 @@ function getScrollableAncestor(element: HTMLElement): HTMLElement | Window {
   return window;
 }
 
-function getScrollTop(scroller: HTMLElement | Window) {
+function getScrollTop(scroller: Element | Window) {
   return isWindowScroller(scroller) ? window.scrollY : scroller.scrollTop;
 }
 
-function addScrollListener(scroller: HTMLElement | Window, listener: () => void) {
+function addScrollListener(scroller: Element | Window, listener: () => void) {
   scroller.addEventListener("scroll", listener, { passive: true });
 }
 
-function removeScrollListener(scroller: HTMLElement | Window, listener: () => void) {
+function removeScrollListener(scroller: Element | Window, listener: () => void) {
   scroller.removeEventListener("scroll", listener);
 }
 
-function isRegionStartVisible(element: HTMLElement) {
+/** 全体が見えているか。画面より長い結果は、先頭が見えていればよい。 */
+function isRegionVisible(element: HTMLElement) {
   const boundary = visibleBoundary(element);
   const rect = element.getBoundingClientRect();
-  return rect.top >= boundary.top && rect.top <= boundary.bottom;
+  if (rect.top < boundary.top || rect.top > boundary.bottom) return false;
+  return rect.bottom <= boundary.bottom || rect.height > boundary.bottom - boundary.top;
 }
 
 function visibleBoundary(element: HTMLElement) {
@@ -181,6 +191,6 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function isWindowScroller(scroller: HTMLElement | Window): scroller is Window {
+function isWindowScroller(scroller: Element | Window): scroller is Window {
   return scroller === window;
 }

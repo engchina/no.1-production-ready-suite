@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   MessageText,
   FormActionBar,
   FormGrid,
@@ -317,15 +318,17 @@ function ConnectionTestFeedback({
         </p>
       ) : null}
       {/* 結果は操作の行の下に全幅で出し、入力を変えたら消す（messaging.md §10）。 */}
-      {!dirty && !statusQuery.isFetching && (statusQuery.data || statusQuery.isError) ? (
-        <ConnectionTestResult
-          backend={backend}
-          data={statusQuery.isError ? undefined : statusQuery.data}
-          error={statusQuery.isError ? statusQuery.error : null}
-          elapsedMs={elapsedMs}
-          checkedAt={statusQuery.isError ? statusQuery.errorUpdatedAt : statusQuery.dataUpdatedAt}
-        />
-      ) : null}
+      <ActionResultRegion loading={statusQuery.isFetching} operationKey={`external-parser-status-${backend}`}>
+        {!dirty && (statusQuery.data || statusQuery.isError) ? (
+          <ConnectionTestResult
+            backend={backend}
+            data={statusQuery.isError ? undefined : statusQuery.data}
+            error={statusQuery.isError ? statusQuery.error : null}
+            elapsedMs={elapsedMs}
+            checkedAt={statusQuery.isError ? statusQuery.errorUpdatedAt : statusQuery.dataUpdatedAt}
+          />
+        ) : null}
+      </ActionResultRegion>
     </div>
   );
 }

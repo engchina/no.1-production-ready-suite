@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   MessageText,
   Banner,
   Button,
@@ -2196,31 +2197,33 @@ function ModelTestResultPanel({
   model?: string;
   className?: string;
 }) {
-  if (testing) {
-    return (
-      <ProcessingIndicator
-        active
-        label={t("settings.model.test.running", { model: model ?? "" })}
-        operationKey={model ?? null}
-        placement="action"
-        activityIcon="none"
-        className={className}
-        testId="settings-model-test-processing"
-      />
-    );
-  }
-  if (!result) return null;
+  if (!testing && !result) return null;
   return (
-    <SettingsTestResultPanel
-      tone={result.status === "success" ? "success" : "danger"}
-      message={result.message}
-      elapsedMs={result.elapsed_ms}
-      details={toSettingsTestResultDetails(result.details)}
-      troubleshooting={result.troubleshooting}
-      errorType={result.error_type}
-      rawError={result.raw_error}
-      className={className}
-    />
+    <div className={cn("min-w-0", className)}>
+      {testing ? (
+        <ProcessingIndicator
+          active
+          label={t("settings.model.test.running", { model: model ?? "" })}
+          operationKey={model ?? null}
+          placement="action"
+          activityIcon="none"
+          testId="settings-model-test-processing"
+        />
+      ) : null}
+      <ActionResultRegion loading={testing} operationKey="model-test">
+        {result ? (
+          <SettingsTestResultPanel
+            tone={result.status === "success" ? "success" : "danger"}
+            message={result.message}
+            elapsedMs={result.elapsed_ms}
+            details={toSettingsTestResultDetails(result.details)}
+            troubleshooting={result.troubleshooting}
+            errorType={result.error_type}
+            rawError={result.raw_error}
+          />
+        ) : null}
+      </ActionResultRegion>
+    </div>
   );
 }
 
