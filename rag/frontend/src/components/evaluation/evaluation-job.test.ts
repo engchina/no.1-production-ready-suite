@@ -26,6 +26,8 @@ function job(overrides: Partial<EvaluationJob> = {}): EvaluationJob {
     total_cases: 10,
     completed_cases: 3,
     current_case_id: "case-4",
+    expanded: false,
+    generate_answer: true,
     current_case_started_at: "2026-09-28T00:00:00Z",
     time_limit_seconds: 3600,
     error_message: null,
@@ -89,11 +91,11 @@ describe("評価 job の表示（Issue 390）", () => {
         status: "error",
         error_type: "TimeoutError",
         error_stage: "answer",
-        error_message: "評価ケースの回答生成が上限の 10 分以内に終わりませんでした",
+        error_message: "評価ケースの処理が上限の 10 分以内に終わりませんでした",
       })
     ).toEqual({
       stageLabel: "質問の条件を整理して回答を作る",
-      message: "評価ケースの回答生成が上限の 10 分以内に終わりませんでした",
+      message: "評価ケースの処理が上限の 10 分以内に終わりませんでした",
     });
     expect(
       evaluationCaseErrorSummary({

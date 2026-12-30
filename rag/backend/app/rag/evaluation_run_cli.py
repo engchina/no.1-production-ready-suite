@@ -62,7 +62,6 @@ from app.rag.evaluation_paired import (
     DEFAULT_SEED,
     compare_paired,
 )
-from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow
 from app.rag.request_context import with_system_access
 from app.schemas.evaluation import (
     EvaluationMetrics,
@@ -108,7 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--expanded",
         action="store_true",
-        help="根拠の拡張のある経路で答える（未指定は画面の RAG 検索と同じ基本の RAG）。",
+        help="画面の「拡張あり」と同じ経路で答える（未指定は評価セットの expanded）。",
     )
     mode = run.add_mutually_exclusive_group()
     mode.add_argument("--record", type=Path, help="外部の AI の応答を残す先（実データを含む）。")
@@ -163,6 +162,8 @@ def _run(args: argparse.Namespace) -> int:
     request = EvaluationRunRequest.model_validate(
         _load_evaluation_request(args.golden_set, split=args.split)
     )
+    if args.expanded:
+        request = request.model_copy(update={"expanded": True})
     settings = get_settings()
     session: ExternalCallSession | None = None
     recorded_manifest: Mapping[str, Any] = {}
@@ -181,7 +182,6 @@ def _run(args: argparse.Namespace) -> int:
         request,
         session,
         today=date.fromisoformat(recorded_as_of) if recorded_as_of else None,
-        flow=EXPANDED_FLOW if args.expanded else BASIC_FLOW,
     )
     manifest = dict(metrics.run_manifest or {})
     problems: list[str] = []
@@ -244,10 +244,9 @@ def _ablate(args: argparse.Namespace) -> int:
             session = ExternalCallSession("record")
         print(f"構成 {config.name} を流します。", file=sys.stderr)
         metrics, _, wall_seconds = _execute(
-            request.model_copy(update={"rag_overrides": config.overrides}),
+            request.model_copy(update={"rag_overrides": config.overrides, "expanded": True}),
             session,
             today=as_of,
-            flow=EXPANDED_FLOW,
         )
         manifest = dict(metrics.run_manifest or {})
         if args.replay:
@@ -335,7 +334,6 @@ def _execute(
     session: ExternalCallSession | None,
     *,
     today: date | None,
-    flow: AnswerFlow,
 ) -> tuple[EvaluationMetrics, str | None, float]:
     """評価を流す（job と同じ ``_execute_run``）。結果・評価の id・wall-clock の秒を返す。"""
     from app.api.routes.evaluation import _execute_run
@@ -345,7 +343,7 @@ def _execute(
     try:
         with use_external_calls(session), fixed_today(today) if today else nullcontext():
             metrics, evaluation_run_id = asyncio.run(
-                _execute_run(request, time_budget_seconds=time_limit, flow=flow)
+                _execute_run(request, time_budget_seconds=time_limit)
             )
     except ExternalCallMismatch as exc:
         # ふつうはケースの失敗として結果に残る。評価の外（条件の読み取りなど）で起きたら止める。

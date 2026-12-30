@@ -190,7 +190,7 @@ test("RAG 検索の切り替え", { tag: "@responsive" }, async ({ page }) => {
   await toggle.click();
   await expectNoPageOverflow(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect.poll(() => bodies.at(-1)?.include_personal_documents).toBe(false);
 });
 

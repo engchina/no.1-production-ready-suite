@@ -31,6 +31,8 @@ export type AnswerGuide = {
   known: { id: string; label: string; value: string; source: "user" | "question" | null }[];
   /** 分からなかった条件。 */
   unknown: { id: string; label: string }[];
+  /** 条件が足りず、手順を使う前に確認が要る。 */
+  needsConditions: boolean;
 };
 
 export type AnswerDiagnostics = {
@@ -258,6 +260,7 @@ function parseGuide(value: unknown): AnswerGuide | null {
     revision,
     known,
     unknown,
+    needsConditions: raw.decision === "clarify",
   };
 }
 

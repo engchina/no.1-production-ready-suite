@@ -73,7 +73,7 @@ async function search(page: Page) {
   await selectSearchAnswerProfile(page, /プロファイル A/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByTestId("evidence-card")).toHaveCount(2);
 }
 

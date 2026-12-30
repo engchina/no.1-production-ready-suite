@@ -392,7 +392,7 @@ for (const viewport of [
 
     await enableSearchAnswer(page);
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("自分の銀行の得点はなんですか");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
     // 経過時間は処理全体の通算で、段階が変わっても減らない（#1176）。
     await startProgressTimerSampler(page, "search-run-progress");
 
@@ -492,7 +492,7 @@ for (const viewport of [
 
     await enableSearchAnswer(page);
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
 
     // 実行中: 一致する用語の別名を検索文に加えるが終わり、次の工程が今の工程（#3451）。
     const current = page.getByTestId("search-run-progress-current");
@@ -523,7 +523,7 @@ for (const viewport of [
     await mockSearchPage(page, [retrievalOnlySearchStream]);
 
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("自分の銀行の得点はなんですか");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
 
     const results = page.getByRole("heading", { name: "検索結果（2）" });
     await expect(results).toBeVisible();
@@ -560,7 +560,7 @@ for (const viewport of [
 
     await enableSearchAnswer(page);
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("自分の銀行の得点はなんですか");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
 
     await expect(page.getByTestId("search-run-progress")).toContainText("検索文から根拠の候補を集める");
     const error = page.getByRole("alert").filter({ hasText: "時間切れになった工程: 文書検索" });
@@ -587,7 +587,7 @@ for (const viewport of [
 
     await enableSearchAnswer(page);
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("条件の多い質問");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
 
     const error = page.getByRole("alert").filter({ hasText: "出力の上限に達して途中で止まりました" });
     await expect(error).toBeVisible({ timeout: 4_000 });
@@ -662,7 +662,7 @@ test("リランクの階層とスキップ理由の表示を保つ", { tag: "@re
   await mockSearchPage(page, [stream]);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByTestId(`search-run-progress-step-${spanStepId("rank-request")}`)).toContainText("候補の並べ替えを要求する");
   await expect(page.getByTestId("search-run-progress-summary")).toBeVisible();
   await expect(page.getByText(content, { exact: true })).toBeVisible();
@@ -759,7 +759,7 @@ test("同じ呼び出しのやり直しで回復した試行は赤の失敗に�
   ]]);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   const prefix = "search-run-progress";
   const row = (key: string) => page.getByTestId(`${prefix}-step-${spanStepId(key)}`);
   // 次の試行を待つ間も赤にしない。
@@ -794,7 +794,7 @@ test("多様性補充の実績と未実行理由を検索の経過と軌跡で�
   await mockSearchPage(page, [[{afterMs: 0, text: sse("run", {trace_id: "trace-diversity"}) + traceSse(events) + sse("metadata", {trace_id: "trace-diversity", elapsed_ms: 100, guardrail_warnings: [], diagnostics: {}}) + sse("delta", {text: content}) + sse("done", {answer: content, citations: []})}]]);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", {name: "RAG 検索"}).fill("合成の質問");
-  await page.getByRole("button", {name: "検索", exact: true}).click();
+  await page.getByRole("button", {name: "送信", exact: true}).click();
   await expect(page.getByText(content, {exact: true})).toBeVisible();
   await page.getByTestId("search-run-progress-summary").click();
   const progress = page.getByTestId("search-run-progress");
@@ -825,7 +825,7 @@ test("補助工程の実行判断は検索の経過と軌跡で状態・理由�
   await mockSearchPage(page, [[{afterMs: 0, text: sse("run", {trace_id: "trace-outcomes"}) + traceSse(events) + sse("metadata", {trace_id: "trace-outcomes", elapsed_ms: 100, guardrail_warnings: [], diagnostics: {}}) + sse("delta", {text: content}) + sse("done", {answer: content, citations: []})}]]);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", {name: "RAG 検索"}).fill("合成の質問");
-  await page.getByRole("button", {name: "検索", exact: true}).click();
+  await page.getByRole("button", {name: "送信", exact: true}).click();
   await expect(page.getByText(content, {exact: true})).toBeVisible();
   await page.getByTestId("search-run-progress-summary").click();
   const progress = page.getByTestId("search-run-progress");
@@ -851,7 +851,7 @@ test("検索の読取上限と書込欠落を別々に表示する", {tag:"@resp
   await mockTraceApi(page,{"synthetic-read-limit":{events,readTruncated:true,droppedSpans:7}});
   await enableSearchAnswer(page);
   await page.getByRole("textbox",{name:"RAG 検索"}).fill("合成の質問");
-  await page.getByRole("button",{name:"検索",exact:true}).click();
+  await page.getByRole("button",{name:"送信",exact:true}).click();
   await page.getByTestId("search-run-progress-summary").click();
   const partial=page.getByTestId("search-run-progress-partial");
   await expect(partial.locator('[data-testid$="-read-truncated"]')).toBeVisible();

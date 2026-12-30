@@ -139,7 +139,7 @@ export const MODEL_MESSAGES = {
   "settings.model.enterprise.title": "OCI Enterprise AI",
   "settings.model.enterprise.vision": "画像入力に対応",
   "settings.model.enterprise.chatSelectable": "チャットで選べる",
-  "settings.model.enterprise.chatSelectableHelp": "オンにすると、利用者がチャットで回答するモデルに選べます。",
+  "settings.model.enterprise.chatSelectableHelp": "オンにすると、利用者がチャットと RAG 検索で回答するモデルに選べます。",
   "settings.model.endOfSupport.date": "サポート終了日",
   "settings.model.endOfSupport.help": "90 日前から警告します。過ぎても自動では止まりません。",
   "settings.model.endOfSupport.remaining": "終了まで {days} 日",

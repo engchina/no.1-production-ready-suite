@@ -101,6 +101,8 @@ export function runSearchHref(
     question: run.question,
     searchAnswerProfileId: run.search_answer_profile_id,
     generateAnswer: run.answer_generated,
+    modelId: run.search_conditions?.model_id,
+    expanded: run.search_conditions?.expanded ?? false,
     filters: run.search_conditions?.filters ?? {},
   });
 }

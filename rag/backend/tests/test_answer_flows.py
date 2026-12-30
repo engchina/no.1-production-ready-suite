@@ -1,7 +1,8 @@
 """回答の経路（#5332）。合成の質問と stub の依存で確かめる。
 
-RAG 検索（画面の `/api/search`・`/stream`・検索だけ）は基本の RAG（⑤⑥ 検索と文脈の補完 →
-⑧ 回答）で、登録済みQ&A・業務ガイドの照合（③）・⑦ 根拠の拡張をしない。品質評価も同じ（#7456）。
+RAG 検索（画面の `/api/search`・`/stream`・検索だけ）と品質評価は、既定では基本の RAG（⑤⑥ 検索と
+文脈の補完 → ⑧ 回答）で、登録済みQ&A・業務ガイドの照合（③）・⑦ 根拠の拡張をしない。画面の
+「拡張あり」（#7456）をオンにしたときと、
 業務ガイドの下書きの試答・MCP は ③・FAQ・⑦ を含む経路。⑤⑥ と ⑧ は両方の経路で同じ関数を通る。
 """
 
@@ -21,6 +22,7 @@ from app.config import get_settings
 from app.rag import evaluation as evaluation_module
 from app.rag.answer_engine import AnswerEngine
 from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow
+from app.rag.support_guide_runtime import GUIDE_LOAD_FAILED_KEY
 from app.schemas.evaluation import EvaluationCase, EvaluationTurn
 from app.schemas.search import SearchRequest, SearchResponse
 from tests.support import AsgiTestClient
@@ -36,7 +38,14 @@ def _response() -> SearchResponse:
     return SearchResponse(answer="", citations=[], trace_id="trace-flow", elapsed_ms=1.0)
 
 
-def test_search_route_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("body", "expected_flow"),
+    [({}, BASIC_FLOW), ({"expanded": True}, EXPANDED_FLOW)],
+    ids=["default", "expanded"],
+)
+def test_search_route_uses_the_flow_of_the_switch(
+    monkeypatch: MonkeyPatch, body: dict[str, object], expected_flow: AnswerFlow
+) -> None:
     from app.main import app
 
     captured: list[object] = []
@@ -46,13 +55,20 @@ def test_search_route_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> None:
         return _response()
 
     monkeypatch.setattr(search_route, "_run_search_with_timeout", fake_run)
-    response = AsgiTestClient(app).post("/api/search", json={"query": QUESTION})
+    response = AsgiTestClient(app).post("/api/search", json={"query": QUESTION, **body})
 
     assert response.status_code == 200
-    assert captured == [BASIC_FLOW]
+    assert captured == [expected_flow]
 
 
-def test_search_stream_route_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("body", "expected_flow"),
+    [({}, BASIC_FLOW), ({"expanded": True}, EXPANDED_FLOW)],
+    ids=["default", "expanded"],
+)
+def test_search_stream_route_uses_the_flow_of_the_switch(
+    monkeypatch: MonkeyPatch, body: dict[str, object], expected_flow: AnswerFlow
+) -> None:
     from app.main import app
 
     captured: list[tuple[str, object]] = []
@@ -67,10 +83,10 @@ def test_search_stream_route_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> No
 
     monkeypatch.setattr(search_route, "_checked_query_context", fake_checked)
     monkeypatch.setattr(search_route, "_stream_search_events_with_timeout", fake_stream)
-    response = AsgiTestClient(app).post("/api/search/stream", json={"query": QUESTION})
+    response = AsgiTestClient(app).post("/api/search/stream", json={"query": QUESTION, **body})
 
     assert response.status_code == 200
-    assert captured == [("resolve", BASIC_FLOW), ("pipeline", BASIC_FLOW)]
+    assert captured == [("resolve", expected_flow), ("pipeline", expected_flow)]
 
 
 async def test_guide_preview_uses_the_expanded_flow(monkeypatch: MonkeyPatch) -> None:
@@ -357,3 +373,44 @@ async def test_resend_source_reaches_the_saved_answer_record(monkeypatch: Monkey
             monkeypatch, SearchRequest(query=QUESTION, resend_of_trace_id=source)
         )
         assert oracle.saved[-1]["resend_of_trace_id"] == source
+
+
+@pytest.mark.parametrize(
+    ("guide", "key", "expected"),
+    [
+        ({GUIDE_LOAD_FAILED_KEY: True}, GUIDE_LOAD_FAILED_KEY, True),
+        (
+            {
+                "guide_id": "guide-a",
+                "title": "合成のガイド",
+                "revision": 1,
+                "decision": "clarify",
+                "short_answer": "条件 A を教えてください。",
+                "unknown_conditions": [{"id": "a", "label": "条件 A"}],
+            },
+            "guide",
+            {
+                "guide_id": "guide-a",
+                "title": "合成のガイド",
+                "revision": 1,
+                "decision": "clarify",
+                "unknown_conditions": [{"id": "a", "label": "条件 A"}],
+            },
+        ),
+    ],
+    ids=["load_failed", "clarify"],
+)
+async def test_expanded_search_without_an_answer_keeps_the_guide_state(
+    monkeypatch: MonkeyPatch, guide: dict[str, Any], key: str, expected: object
+) -> None:
+    """回答を作らない「拡張あり」の検索でも、業務ガイドの失敗・足りない条件を画面に伝える（#7456）。"""
+    response, _, _, _ = await _run_with_progress(
+        monkeypatch,
+        SearchRequest(query=QUESTION, generate_answer=False),
+        flow=EXPANDED_FLOW,
+        guide=guide,
+    )
+
+    assert response.citations
+    assert response.diagnostics is not None
+    assert response.diagnostics.model_dump()["answer"][key] == expected

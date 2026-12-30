@@ -80,7 +80,7 @@ async function ask(page: Page) {
   await page.keyboard.press("Escape");
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問です。");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 }
 
 test.describe("RAG 検索の回答の見出しと段落の印の節", { tag: "@responsive" }, () => {
@@ -251,7 +251,7 @@ test("検索の回答で資料を選ぶと、面を閉じて同じ質問を範�
   await expect(notice).toHaveCount(0);
 
   // 質問を打ち直して「検索」を押すと、範囲の無い新しい検索になる。
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect.poll(() => searches.length).toBe(4);
   expect(searches[3].filters).toBeUndefined();
   expect(searches[3].required_document_ids).toBeUndefined();
