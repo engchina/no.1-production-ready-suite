@@ -25,7 +25,7 @@ test("サポート終了日を警告し、使っている業務 Agent をまと�
     failOnce: ["b"],
   });
   await page.goto("/settings/model");
-  await expect(page.getByLabel("サポート終了日 1")).toHaveValue("2026-12-31");
+  await expect(page.getByLabel("モデル 1 のサポート終了日")).toHaveValue("2026-12-31");
   await expect(page.getByText("期限切れ", { exact: true })).toBeVisible();
   await expect(page.getByText("終了まで 90 日", { exact: true })).toBeVisible();
 

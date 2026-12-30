@@ -15,6 +15,9 @@ const SECONDARY_CONNECTION = {
   clear_api_key: false,
 };
 
+/** 登録モデルの表頭（2xl 以上だけ出る。行の欄のラベルも同じ文字）。 */
+const catalogHeader = (page: Page) => page.locator("#enterprise-model-catalog > div").first();
+
 type ModelSettingsOptions = { secondary?: boolean; textModel?: string; embeddingRegion?: string };
 
 function createModelSettings({
@@ -113,16 +116,16 @@ for (const viewport of [
     );
     await expect(page.getByRole("textbox", { name: "API key" })).toBeVisible();
     await expect(page.getByText("保存済み", { exact: true }).first()).toBeVisible();
-    await expect(page.getByLabel("モデル ID 1")).toHaveValue("enterprise-llm");
-    await expect(page.getByLabel("表示名 1")).toHaveValue("標準 LLM");
-    await expect(page.getByLabel("モデル ID 2")).toHaveValue("enterprise-vision");
+    await expect(page.getByLabel("モデル 1 のモデル ID")).toHaveValue("enterprise-llm");
+    await expect(page.getByLabel("モデル 1 の表示名")).toHaveValue("標準 LLM");
+    await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveValue("enterprise-vision");
     // 登録モデルの一覧は登録と画像入力（Vision）対応の指定だけ。既定の選択は一覧の下（#499）。
     await expect(page.getByRole("radio", { name: /既定/ })).toHaveCount(0);
-    await expect(page.getByRole("switch", { name: "画像入力に対応 1" })).toHaveAttribute(
+    await expect(page.getByRole("switch", { name: "モデル 1 の画像入力に対応" })).toHaveAttribute(
       "aria-checked",
       "false"
     );
-    await expect(page.getByRole("switch", { name: "画像入力に対応 2" })).toHaveAttribute(
+    await expect(page.getByRole("switch", { name: "モデル 2 の画像入力に対応" })).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -173,7 +176,7 @@ for (const viewport of [
     await expect(page.getByPlaceholder("業務 RAG 標準").first()).toBeVisible();
 
     await expectControlContentToBeVerticallyCentered(
-      page.getByRole("switch", { name: "画像入力に対応 2" }),
+      page.getByRole("switch", { name: "モデル 2 の画像入力に対応" }),
       "span[aria-hidden='true']"
     );
     const enterpriseSave = page.getByRole("button", { name: "OCI Enterprise AI: 保存" });
@@ -217,7 +220,7 @@ test("モデル設定は節ごとに保存し、画面にない項目は保存�
   });
   await page.goto("/settings/model");
 
-  await page.getByLabel("モデル ID 2").fill("enterprise-vision-v2");
+  await page.getByLabel("モデル 2 のモデル ID").fill("enterprise-vision-v2");
   await page.getByPlaceholder("https://…oraclecloud.com/openai/v1").fill("https://unsaved.example");
   await page.getByRole("button", { name: "登録モデル: 保存" }).click();
 
@@ -385,7 +388,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(text).toContainText("Vision LLM");
 
     // 選んでいたモデルの Vision 対応を外すと、保存前にフィールドのエラーを出す。
-    await page.getByRole("switch", { name: "画像入力に対応 2" }).click();
+    await page.getByRole("switch", { name: "モデル 2 の画像入力に対応" }).click();
     await expect(vision).toHaveAttribute("aria-invalid", "true");
     await expect(
       page.getByText("画像入力に対応したモデルがありません。", { exact: false })
@@ -397,8 +400,8 @@ for (const scheme of ["light", "dark"] as const) {
     expect(patches).toHaveLength(0);
 
     // Vision 対応を戻して保存すると、既定のモデル 2 つと「チャットで選べる」（#7234）を送る。
-    await page.getByRole("switch", { name: "画像入力に対応 2" }).click();
-    await page.getByRole("switch", { name: "チャットで選べる 1" }).click();
+    await page.getByRole("switch", { name: "モデル 2 の画像入力に対応" }).click();
+    await page.getByRole("switch", { name: "モデル 1 のチャットで選べる" }).click();
     await expect(vision).not.toHaveAttribute("aria-invalid", "true");
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
@@ -901,7 +904,7 @@ for (const viewport of [
     await expect(effort1).toHaveText("low");
     if (viewport.width >= 1536) {
       // 広い画面（2xl。#1437 で 8 列になり xl から変えた）は表頭に「推論の量」を出し、接続の右に並べる。
-      const header = page.locator("#enterprise-model-catalog").getByText("推論の量", { exact: true });
+      const header = catalogHeader(page).getByText("推論の量", { exact: true });
       await expect(header).toBeVisible();
       const connectionBox = await page.getByRole("combobox", { name: "モデル 1 の接続" }).boundingBox();
       const effortBox = await effort1.boundingBox();
@@ -909,7 +912,7 @@ for (const viewport of [
       expect(Math.abs(effortBox!.y - connectionBox!.y)).toBeLessThan(1);
     }
     // 説明（none は送らない・保存の前にテスト）を欄から読める。
-    await expect(effort1).toHaveAccessibleDescription(/none は指定を送らず、モデルの既定を使います/);
+    await expect(effort1).toHaveAccessibleDescription(/none はモデルの既定に任せます/);
     await effort1.click();
     await expect(
       page.getByRole("listbox", { name: "モデル 1 の推論の量" }).getByRole("option")
@@ -929,7 +932,7 @@ for (const viewport of [
     await expect(page.getByRole("combobox", { name: "モデル 3 の推論の量" })).toHaveText("low");
     await page.getByRole("combobox", { name: "モデル 3 の推論の量" }).click();
     await page.getByRole("option", { name: "high", exact: true }).click();
-    await page.getByRole("textbox", { name: "モデル ID 3" }).fill("claude-opus-5");
+    await page.getByRole("textbox", { name: "モデル 3 のモデル ID" }).fill("claude-opus-5");
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
     expect(savedPayload?.enterprise_ai.models.map((model) => model.reasoning_effort)).toEqual([
@@ -959,7 +962,7 @@ for (const viewport of [
     const limit1 = page.getByRole("spinbutton", { name: "モデル 1 の入力の上限（tokens）" });
     // 値の無い保存済みのモデルは既定の 128000。
     await expect(limit1).toHaveValue("128000");
-    await expect(limit1).toHaveAccessibleDescription(/入力と出力を合わせたコンテキスト長.*出力の上限は別の設定です/);
+    await expect(limit1).toHaveAccessibleDescription(/入力と出力を合わせた token 数の上限です/);
     if (viewport.name === "desktop") {
       // xl〜2xl は 1 つのモデルの欄を 2 列に並べる（表の形は 2xl から）。入力の上限は接続の下の左の列。
       const connectionBox = await page.getByRole("combobox", { name: "モデル 1 の接続" }).boundingBox();
@@ -967,14 +970,12 @@ for (const viewport of [
       expect(Math.abs(limitBox!.x - connectionBox!.x)).toBeLessThan(1);
       expect(limitBox!.y).toBeGreaterThan(connectionBox!.y);
       await expect(
-        page.locator("#enterprise-model-catalog").getByText("入力の上限（tokens）", { exact: true })
+        catalogHeader(page).getByText("入力の上限（tokens）", { exact: true })
       ).toBeHidden();
     }
     if (viewport.name === "wide") {
       // 広い画面（2xl）は表頭に「入力の上限（tokens）」を出し、推論の量の右に同じ行で並べる。
-      const header = page
-        .locator("#enterprise-model-catalog")
-        .getByText("入力の上限（tokens）", { exact: true });
+      const header = catalogHeader(page).getByText("入力の上限（tokens）", { exact: true });
       await expect(header).toBeVisible();
       const effortBox = await page.getByRole("combobox", { name: "モデル 1 の推論の量" }).boundingBox();
       const limitBox = await limit1.boundingBox();
@@ -1027,13 +1028,13 @@ for (const viewport of [
     await expect(image2).toHaveValue("");
     await expect(image2).toHaveAttribute("placeholder", "1792");
     await expect(image2).toHaveAccessibleDescription(/画像 1 枚を数える token 数/);
-    await expect(image2).toHaveAccessibleDescription(/未入力のときは 1792 を使います/);
+    await expect(image2).toHaveAccessibleDescription(/空欄なら 1792 を使います/);
     // placeholder は欄の幅に収める（#5395）。
     expect(await findClippedPlaceholders(page, { root: "#enterprise-model-catalog" })).toEqual([]);
     if (viewport.name === "wide") {
       // 広い画面（2xl）は表頭に出し、出力の上限の右に同じ行・同じ高さで並べる。
       await expect(
-        page.locator("#enterprise-model-catalog").getByText("画像 1 枚の入力（tokens）", { exact: true })
+        catalogHeader(page).getByText("画像 1 枚の入力（tokens）", { exact: true })
       ).toBeVisible();
       const outputBox = await page.getByRole("spinbutton", { name: "モデル 2 の出力の上限（tokens）" }).boundingBox();
       const imageBox = await image2.boundingBox();
@@ -1078,13 +1079,9 @@ for (const viewport of [
 
     await expect(page.getByRole("button", { name: "登録モデル: 保存" })).toBeVisible();
     await expect(page.getByRole("spinbutton", { name: "seed" })).toHaveCount(0);
-    // 推論の量が Select AI に効かない注記は読める。
-    await expect(
-      page.getByRole("combobox", { name: "モデル 1 の推論の量" })
-    ).toHaveAccessibleDescription(/NL2SQL の Select AI には送りません/);
 
     // 変更が無いと保存は押せない（#6313）。
-    await page.getByLabel("表示名 1").fill("標準 LLM（更新）");
+    await page.getByLabel("モデル 1 の表示名").fill("標準 LLM（更新）");
     await page.getByRole("button", { name: "登録モデル: 保存" }).click();
     await expect(page.getByText("登録モデルを保存しました。").first()).toBeVisible();
     expect(savedEnterprise).toHaveLength(1);
@@ -1304,13 +1301,19 @@ test("モデルの説明は初期状態で閉じ、クリックとキーボー�
   await toggle.click();
   await expect(help).toHaveAttribute("data-state", "open");
   await expect(inputHelp).toBeVisible();
-  await expect(inputHelp).toContainText("入力と出力を合わせたコンテキスト長");
-  await expect(help).toContainText("none は指定を送らず、モデルの既定を使います");
-  await expect(help).toContainText("モデルによっては推論の token を含みます");
+  await expect(inputHelp).toContainText("入力と出力を合わせた token 数の上限です");
+  await expect(help.getByRole("term")).toHaveText([
+    "推論の量",
+    "入力の上限",
+    "出力の上限",
+    "画像 1 枚の入力",
+    "チャットで選べる",
+    "サポート終了日",
+  ]);
   await expect(help).not.toContainText(/xai\.|openai\.|claude-|128000|32768/);
   await expect(help.getByRole("link", { name: "Oracle 公式: モデルの仕様" })).toHaveAttribute("href", "https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm");
   // 画像 1 枚の入力の既定は API の値と出典で示す（#5334。画面に値を書き写さない）。
-  await expect(help.locator("#enterprise-model-image-input-tokens-help")).toContainText("未入力のときは 1792 を使います");
+  await expect(help.locator("#enterprise-model-image-input-tokens-help")).toContainText("空欄なら 1792 を使います");
   const imageSource = help.getByRole("link", { name: "Oracle 公式: 画像 1 枚の token（xAI Grok）" });
   await expect(imageSource).toHaveAttribute("href", "https://docs.example/image-input-tokens");
   await expect(imageSource).toBeVisible();

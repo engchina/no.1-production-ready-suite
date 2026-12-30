@@ -159,13 +159,18 @@ describe("ModelSettingsPage の登録モデルの出力の上限（#1719）", ()
     expect(help?.open).toBe(false);
     await act(async () => help?.querySelector("summary")?.click());
     expect(help?.open).toBe(true);
-    // 入力の上限と取り違えないよう、両方の説明に違いを書く。
-    expect(host.querySelector("#enterprise-model-max-output-tokens-help")?.textContent).toContain(
-      "モデルによっては推論の token を含みます",
-    );
-    expect(host.querySelector("#enterprise-model-max-input-tokens-help")?.textContent).toContain(
-      "出力の上限は別の設定です",
-    );
+    // 項目名と短い文を並べる（#7432）。API の既定が無いときは、画像 1 枚の入力の既定を書かない。
+    expect(help?.querySelector("summary")?.textContent).toBe("登録モデルの項目について");
+    expect(
+      [...(help?.querySelectorAll("dt") ?? [])].map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    ).toEqual([
+      ["推論の量", "推論の強さです。対応するモデルだけに効き、none はモデルの既定に任せます。"],
+      ["入力の上限", "入力と出力を合わせた token 数の上限です。モデルのコンテキスト長以下にします。"],
+      ["出力の上限", "1 回に生成する token 数の上限です。小さすぎると回答が途中で切れます。"],
+      ["画像 1 枚の入力", "画像 1 枚を数える token 数です。"],
+      ["チャットで選べる", "オンにすると、利用者がチャットで回答するモデルに選べます。"],
+      ["サポート終了日", "90 日前から警告します。過ぎても自動では止まりません。"],
+    ]);
     await act(async () => buttonByText("追加").click());
     expect(input("enterprise-model-max-output-tokens-1")?.value).toBe("32768");
     await setInputValue("enterprise-model-1-model-id", "xai.grok-4.3");
@@ -182,6 +187,34 @@ describe("ModelSettingsPage の登録モデルの出力の上限（#1719）", ()
     // 共通の LLM / VLM の出力の上限は送らない。
     expect(sent).not.toHaveProperty("llm_max_output_tokens");
     expect(sent).not.toHaveProperty("vlm_max_output_tokens");
+  });
+
+  it("行の番号は画面のラベルに出さず、読み上げ名で行を区別する（#7432）", async () => {
+    await renderPage({
+      getModelSettings: async () => data(["model-a", "model-b"]),
+      updateModelSettings: pending,
+      testModelSettings: pending,
+    });
+
+    const items = [
+      "モデル ID", "表示名", "接続", "推論の量", "入力の上限（tokens）", "出力の上限（tokens）",
+      "画像 1 枚の入力（tokens）", "画像入力に対応", "チャットで選べる", "サポート終了日",
+    ];
+    const rows = [...host.querySelectorAll("#enterprise-model-catalog > div")].slice(1);
+    expect(rows).toHaveLength(2);
+    rows.forEach((row, index) => {
+      const fields = [...row.querySelectorAll('input, [role="combobox"], [role="switch"]')];
+      expect(fields.map((field) => field.getAttribute("aria-label"))).toEqual(
+        items.map((item) => `モデル ${index + 1} の${item}`),
+      );
+      expect([...row.querySelectorAll("label")].map((label) => label.textContent)).toEqual(
+        items.filter((item) => !["画像入力に対応", "チャットで選べる"].includes(item)),
+      );
+      // 説明のある欄は、すべて今ある要素を指す。
+      const described = fields.flatMap((field) => field.getAttribute("aria-describedby")?.split(" ") ?? []);
+      expect(described).toHaveLength(6);
+      for (const id of described) expect(document.getElementById(id)?.tagName).toBe("DD");
+    });
   });
 
   it("入力の上限が既定より小さいモデルは、値が無ければ入力の上限を出す", async () => {

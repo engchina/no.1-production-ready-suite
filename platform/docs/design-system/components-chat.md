@@ -352,7 +352,7 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 | 閲覧だけの会話（system_admin が開いた他の利用者の会話）では、この部品を置かず `ChatReadOnlyNotice` を置く（#3244。#1954 の送る前の案内 `notice` は外した） | 他の利用者の会話には送れない（backend も 403）。送れない入力欄を無効にして残さない |
 
 - 単体テストは `packages/ui/tests/chat-composer.test.tsx`。伸び縮みの実ブラウザは 3 製品の `composer-auto-grow.spec.ts`（操作は共通の `packages/ui/e2e/composer-auto-grow-scenario.ts`）。
-- 使う所: 3 製品で共通のチャットと、NL2SQL の DB 管理チャット。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 2 つ以上のときだけ出す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
+- 使う所: 3 製品で共通のチャットと、NL2SQL の DB 管理チャット。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 1 つ以上のときだけ出す。「既定」で使うモデルの名前を `defaultModelName` で渡す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
 
 ---
 

@@ -25,14 +25,14 @@ let selection: ChatModelSelection;
 /** 製品の作業状態の代わり（画面を作り直しても残る）。 */
 let stored: ChatModelChoice;
 let clearChoice: () => void;
-type HarnessProps = Omit<Parameters<typeof useChatModelSelection>[0], "choice" | "setChoice">;
+type HarnessProps = Omit<Parameters<typeof useChatModelSelection>[0], "choice" | "setChoice"> & { defaultModelName?: string };
 
-function Harness(props: HarnessProps) {
+function Harness({ defaultModelName, ...props }: HarnessProps) {
   const [choice, setChoice] = useState(stored);
   stored = choice;
   clearChoice = () => setChoice(NO_CHAT_MODEL_CHOICE);
   selection = useChatModelSelection({ choice, setChoice, ...props });
-  return <ChatModelSelect selection={selection} />;
+  return <ChatModelSelect selection={selection} defaultModelName={defaultModelName} />;
 }
 
 const render = (props: HarnessProps) => act(() => root.render(<Harness {...props} />));
@@ -49,14 +49,35 @@ afterEach(() => {
   host.remove();
 });
 
-it("選べるモデルが 2 つ以上のときだけ出す", () => {
-  render({ conversationId: null, models: undefined });
+/** 一覧を開いて選択肢の名前を読み、閉じる。 */
+function optionLabels() {
+  const button = host.querySelector<HTMLElement>('[role="combobox"]')!;
+  act(() => button.click());
+  const labels = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+  act(() => button.click());
+  return labels;
+}
+
+// D-7234（#7432 で「2 つ以上」から変えた）
+it.each([undefined, []])("選べるモデルが無い間は出さない（%j）", (models) => {
+  render({ conversationId: null, models });
   expect(row()).toBeNull();
-  render({ conversationId: null, models: MODELS.slice(0, 1) });
-  expect(row()).toBeNull();
-  render({ conversationId: null, models: MODELS });
-  expect(row()?.textContent).toContain("既定");
+});
+
+it.each([1, 2])("選べるモデルが %i つなら「既定」とそのモデルから選び、初めは「既定」", (count) => {
+  render({ conversationId: null, models: MODELS.slice(0, count) });
+  expect(optionLabels()).toEqual(["既定", "モデル A", "モデル B"].slice(0, count + 1));
   expect(selection.modelId).toBe("");
+});
+
+it("「既定」に実際に使うモデルの名前を出し、分からない間は「既定」とだけ出す", () => {
+  const button = () => host.querySelector('[role="combobox"]')?.textContent;
+  render({ conversationId: null, models: MODELS });
+  expect(button()).toBe("既定");
+  render({ conversationId: null, models: MODELS, defaultModelName: "モデル C" });
+  expect(button()).toBe("既定（モデル C）");
+  render({ conversationId: null, models: MODELS, defaultModelName: "モデル D" });
+  expect(button()).toBe("既定（モデル D）");
 });
 
 it("選択は会話ごとで、選び直すまで会話の最後の質問のモデルを使う", () => {
