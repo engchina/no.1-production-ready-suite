@@ -14,7 +14,6 @@ export interface TestSetItem extends TestSetFields {
   source_kind?: "evaluation" | "manual" | "excel";
   source_job_id: string;
   source_case_id: string;
-  source_pass: number;
   original: TestSetFields;
   reference_answer: string;
   reference_evidence: Record<string, unknown>[];
@@ -66,5 +65,5 @@ export const testsetApi = {
 
 export function blankTestSetItem(): TestSetItem {
   const fields: TestSetFields = { question: "", standard_answer: "", evidence: [], expected_verdict: "", group: "" };
-  return { ...fields, item_id: crypto.randomUUID(), confirmed: false, source_kind: "manual", source_job_id: "", source_case_id: "", source_pass: 0, original: { ...fields }, reference_answer: "", reference_evidence: [], source_notice: null };
+  return { ...fields, item_id: crypto.randomUUID(), confirmed: false, source_kind: "manual", source_job_id: "", source_case_id: "", original: { ...fields }, reference_answer: "", reference_evidence: [], source_notice: null };
 }

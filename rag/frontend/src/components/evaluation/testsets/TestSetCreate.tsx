@@ -69,7 +69,7 @@ export function CreateDraft({ onCreated, onCancel }: { onCreated: (draft: TestSe
           columns={[
             { key: "select", header: t("evaluation.testsets.select"), render: row => <input type="checkbox" disabled={create.isPending} aria-label={t("evaluation.testsets.selectItem", { question: row.question || row.source_case_id })} checked={selected.includes(row.item_id)} onChange={() => setSelected(toggle(selected, row.item_id))} /> },
             { key: "question", header: t("evaluation.testsets.question"), render: row => row.question || t("evaluation.testsets.missingQuestion") },
-            { key: "source", header: t("evaluation.testsets.source"), render: row => <span className="break-all font-mono text-xs">{row.source_job_id} / {row.source_case_id}{row.source_pass ? t("evaluation.testsets.comparison") : ""}</span> },
+            { key: "source", header: t("evaluation.testsets.source"), render: row => <span className="break-all font-mono text-xs">{row.source_job_id} / {row.source_case_id}</span> },
           ]} />
       </> : null}
       </> : null}

@@ -126,7 +126,6 @@ def patch_ai_clients(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oci_enterprise_ai_default_text_model", "stub-model")
     monkeypatch.setattr("app.rag.ingestion.OciEnterpriseAiClient", DeterministicEnterpriseAi)
     monkeypatch.setattr("app.rag.ingestion.OciGenAiClient", DeterministicGenAi)
-    monkeypatch.setattr("app.rag.pipeline.OciEnterpriseAiClient", DeterministicEnterpriseAi)
     monkeypatch.setattr("app.rag.pipeline.OciGenAiClient", DeterministicGenAi)
     # 取込の後段の文書全体の要約（#4793。テスト既定は無効で、専用テストが有効にする）。
     monkeypatch.setattr("app.rag.document_summary.OciEnterpriseAiClient", DeterministicEnterpriseAi)

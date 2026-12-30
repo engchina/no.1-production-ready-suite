@@ -11,8 +11,6 @@ from app.rag.answer_engine import (
     _confirmed_validation_premises,
     build_engine_settings,
 )
-from app.rag.history_question import HistoryConfirmation
-from app.rag.pipeline import scope_with_history_confirmations
 
 LABEL = "操作担当の種別"
 VALUE = "担当A"
@@ -78,22 +76,4 @@ def test_scope_source_is_preserved_without_promoting_untrusted_source(
     assert settings.confirmed_premise_sources == (((LABEL, VALUE, source),) if accepted else ())
     assert _confirmed_validation_premises(Settings(), scope) == (
         [{"question": LABEL, "answer": VALUE}] if accepted else []
-    )
-
-
-def test_history_preserves_question_source_and_marks_actual_confirmation_user(
-    tmp_path: Path,
-) -> None:
-    scope = scope_with_history_confirmations(
-        AnswerScope(
-            context="現質問",
-            confirmed_premises=((LABEL, VALUE),),
-            confirmed_premise_sources=((LABEL, VALUE, "question"),),
-        ),
-        [HistoryConfirmation(id="saved-1", question="確認項目B", answer="選択B")],
-    )
-    settings = build_engine_settings(Settings(), output_dir=tmp_path, scope=scope)
-    assert settings.confirmed_premise_sources == (
-        ("確認項目B", "選択B", "user"),
-        (LABEL, VALUE, "question"),
     )

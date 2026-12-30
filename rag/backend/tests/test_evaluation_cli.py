@@ -105,28 +105,6 @@ def test_evaluation_gate_cli_returns_one_when_gate_fails(
     assert response["data"]["threshold_failures"]
 
 
-@pytest.mark.parametrize(
-    ("argv", "expected"),
-    [([], "chat"), (["--answer-mode", "search"], "search")],
-    ids=["default", "flag"],
-)
-def test_evaluation_gate_cli_sends_answer_mode(
-    tmp_path: Path, monkeypatch: MonkeyPatch, argv: list[str], expected: str
-) -> None:
-    """回答の方法（#5340）は --answer-mode で評価ファイルの値を置き換えて送る。"""
-    golden_set = _write_golden_set(tmp_path)
-    observed: dict[str, Any] = {}
-
-    def fake_post(*, payload: dict[str, Any], **_kwargs: Any) -> dict[str, Any]:
-        observed.update(payload)
-        return {"data": _metrics_payload(passed=True)}
-
-    monkeypatch.setattr(evaluation_cli, "_post_evaluation_request", fake_post)
-
-    assert evaluation_cli.main([str(golden_set), *argv]) == 0
-    assert observed["answer_mode"] == expected
-
-
 def test_evaluation_gate_cli_writes_redacted_trend_output(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
@@ -486,7 +464,6 @@ def test_post_evaluation_request_polls_job_until_result(
 def test_post_evaluation_request_cancels_job_after_timeout() -> None:
     """待つ時間を超えたら job を取り消し、exit 3 の失敗にする。"""
     import httpx
-    import pytest
 
     server = _FakeJobServer([_job("RUNNING", 0)])
     now = [0.0]
@@ -514,7 +491,6 @@ def test_post_evaluation_request_cancels_job_after_timeout() -> None:
 def test_post_evaluation_request_waits_job_time_limit_without_timeout() -> None:
     """timeout が None なら、job の上限 + 余裕まで待ってから取り消す（#1430）。"""
     import httpx
-    import pytest
 
     server = _FakeJobServer([_job("RUNNING", 0, time_limit_seconds=12000)])
     now = [0.0]
@@ -543,7 +519,6 @@ def test_post_evaluation_request_waits_job_time_limit_without_timeout() -> None:
 
 def test_post_evaluation_request_fails_when_job_is_not_succeeded() -> None:
     import httpx
-    import pytest
 
     server = _FakeJobServer(
         [_job("RUNNING", 0), _job("FAILED", 1, error_message="品質評価の実行に失敗しました。")]

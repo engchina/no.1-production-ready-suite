@@ -65,7 +65,6 @@ class TestSetItem(TestSetEdit):
     source_kind: Literal["evaluation", "manual", "excel"] = "evaluation"
     source_job_id: str = ""
     source_case_id: str = ""
-    source_pass: int = 0
     reference_answer: str = ""
     reference_evidence: list[dict[str, object]] = Field(default_factory=list)
     original: TestSetFields

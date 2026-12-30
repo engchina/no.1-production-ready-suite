@@ -264,7 +264,7 @@ for (const width of [1280, 375]) {
   test(`検索プロンプトは処理順・使用条件・読み取り専用で確認できる (${width}px)`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await mockAuthUser(page, { permissions: ["menu.settings_retrieval"] });
-    const displayStages = FLOW_STAGES.map((stage) => stage.id === "history_rewrite" ? {
+    const displayStages = FLOW_STAGES.map((stage) => stage.id === "reference_sections" ? {
       ...stage, prompts: [{ id: "system", content: "## 目的と手順\n\n- 合成の対象名を補います。\n- 質問だけを 1 行で返します。" }],
     } : stage);
     await mockRetrievalCards(page, undefined, displayStages);
@@ -277,7 +277,7 @@ for (const width of [1280, 375]) {
     expect(Math.abs(bounds!.width-reference!.width)).toBeLessThanOrEqual(1);
     expect(await card.evaluate(node => parseFloat(getComputedStyle(node).borderTopWidth))).toBeGreaterThan(0);
 
-    await expect(prompts.getByRole("heading", { level: 3 })).toHaveText(["質問の解釈"]);
+    await expect(prompts.getByRole("heading", { level: 3 })).toHaveText(["検索"]);
     const expected = displayStages.filter((stage) => stage.id !== "support_guide_select" && ["question", "retrieval"].includes(stage.phase));
     await expect(prompts.locator("details")).toHaveCount(expected.length);
     for (const stage of expected) {
@@ -292,16 +292,16 @@ for (const width of [1280, 375]) {
     await expect(prompts.getByRole("button", { name: "プロンプトを保存" })).toHaveCount(0);
     await expect(prompts.getByTestId("answer-prompt-stage-generation")).toHaveCount(0);
     await expect(prompts.getByTestId("answer-prompt-stage-support_guide_select")).toHaveCount(0);
-    await expect(prompts.getByTestId("answer-prompt-stage-history_rewrite")).toContainText("書き換えを有効にしたとき");
+    await expect(prompts.getByTestId("answer-prompt-stage-reference_sections")).toContainText("文書の全体を参照しているとき");
     await expect(prompts.getByTestId("answer-prompt-stage-section_extraction")).toHaveCount(0);
     await expect(prompts.getByTestId("answer-prompt-stage-rule_selection")).toHaveCount(0);
     await expect(prompts.getByTestId("answer-prompt-stage-field_filter")).toHaveCount(0);
-    const rewrite = prompts.getByTestId("answer-prompt-stage-history_rewrite");
-    await rewrite.locator("summary").click();
-    await expect(rewrite.getByRole("textbox")).toHaveValue(/\n- .+\n- /);
-    await rewrite.getByRole("textbox").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("history-rewrite-bullets.png") });
-    await rewrite.locator("summary").click();
+    const bullets = prompts.getByTestId("answer-prompt-stage-reference_sections");
+    await bullets.locator("summary").click();
+    await expect(bullets.getByRole("textbox")).toHaveValue(/\n- .+\n- /);
+    await bullets.getByRole("textbox").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("prompt-bullets.png") });
+    await bullets.locator("summary").click();
     await prompts.getByRole("heading", { level: 2 }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("retrieval-prompts.png") });
     await expectNoPageOverflow(page);

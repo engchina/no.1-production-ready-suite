@@ -58,7 +58,6 @@ async def _create(
     job_ids: list[str],
     *,
     profile: str | None,
-    compare: str | None = None,
 ) -> str:
     job_id = f"pytest-{uuid4().hex}"
     job_ids.append(job_id)
@@ -74,7 +73,6 @@ async def _create(
             user_id_hash=_OWNER,
             lease_owner=_LEASE,
             search_answer_profile_id=profile,
-            compare_search_answer_profile_id=compare,
             user_uuid="owner-uuid",
         )
     )
@@ -84,7 +82,7 @@ async def _create(
 async def test_visibility_follows_profiles_and_owner(job_ids: list[str]) -> None:
     store = OracleEvaluationJobStore()
     known = await _create(store, job_ids, profile="profile-a")
-    compared = await _create(store, job_ids, profile="profile-a", compare="profile-b")
+    other = await _create(store, job_ids, profile="profile-b")
     legacy = await _create(store, job_ids, profile=None)
     assert await store.finish(
         known,
@@ -98,16 +96,16 @@ async def test_visibility_follows_profiles_and_owner(job_ids: list[str]) -> None
     cases: list[tuple[EvaluationJobViewer, set[str]]] = [
         (_viewer(_OWNER, profiles={"profile-a"}), {known, legacy}),
         (_viewer(_OTHER, profiles={"profile-a"}), {known}),
-        (_viewer(_OTHER, profiles={"profile-a", "profile-b"}), {known, compared}),
+        (_viewer(_OTHER, profiles={"profile-a", "profile-b"}), {known, other}),
         (_viewer(_OTHER, profiles=set()), set()),
-        (_viewer(_OTHER), {known, compared}),
-        (_viewer(_OTHER, admin=True), {known, compared, legacy}),
+        (_viewer(_OTHER), {known, other}),
+        (_viewer(_OTHER, admin=True), {known, other, legacy}),
     ]
     for viewer, expected in cases:
         rows, total = await store.list_visible(viewer=viewer, offset=0, limit=25)
         assert {row.job_id for row in rows} == expected, viewer
         assert total == len(expected)
-        for job_id in (known, compared, legacy):
+        for job_id in (known, other, legacy):
             assert (await store.get(job_id, viewer=viewer) is not None) is (job_id in expected)
 
     rows, _ = await store.list_visible(viewer=_viewer(_OTHER, admin=True), offset=0, limit=25)
@@ -116,7 +114,6 @@ async def test_visibility_follows_profiles_and_owner(job_ids: list[str]) -> None
     assert listed[known].passed is False
     assert listed[known].result is None
     assert listed[known].user_uuid == "owner-uuid"
-    assert listed[compared].compare_search_answer_profile_id == "profile-b"
     # 新しい順。
     assert [row.job_id for row in rows] == sorted(
         listed, key=lambda job_id: (listed[job_id].created_at, job_id), reverse=True
@@ -130,7 +127,10 @@ def _apply_migration(cursor: Any) -> None:
 
 
 async def test_migration_fills_profiles_of_existing_rows(job_ids: list[str]) -> None:
-    """既存の行のプロファイルを、保存した結果の実行条件とケースごとの結果から埋める。"""
+    """既存の行のプロファイルを、保存した結果の実行条件とケースごとの結果から埋める。
+
+    足した列のうち比較の列は後の migration（#7456）で外したので、確かめた後に外して今の形に戻す。
+    """
     store = OracleEvaluationJobStore()
     from_manifest = await _create(store, job_ids, profile=None)
     from_cases = await _create(store, job_ids, profile=None)
@@ -159,15 +159,20 @@ async def test_migration_fills_profiles_of_existing_rows(job_ids: list[str]) -> 
                 {"id": from_cases, "pass_index": pass_index, "profile": profile},
             )
         connection.commit()
-        _apply_migration(cursor)
-        _apply_migration(cursor)  # 流し直しても同じ（冪等）
-        connection.commit()
-        cursor.execute(
-            "SELECT job_id, search_answer_profile_id, compare_search_answer_profile_id "
-            "FROM rag_evaluation_jobs WHERE tenant_id_hash = :tenant",
-            {"tenant": _TENANT},
-        )
-        filled = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+        try:
+            _apply_migration(cursor)
+            _apply_migration(cursor)  # 流し直しても同じ（冪等）
+            connection.commit()
+            cursor.execute(
+                "SELECT job_id, search_answer_profile_id, compare_search_answer_profile_id "
+                "FROM rag_evaluation_jobs WHERE tenant_id_hash = :tenant",
+                {"tenant": _TENANT},
+            )
+            filled = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+        finally:
+            cursor.execute(
+                "ALTER TABLE rag_evaluation_jobs DROP (compare_search_answer_profile_id)"
+            )
     assert filled[from_manifest] == ("profile-a", "profile-b")
     assert filled[from_cases] == ("profile-c", "profile-d")
     assert filled[unknown] == (None, None)

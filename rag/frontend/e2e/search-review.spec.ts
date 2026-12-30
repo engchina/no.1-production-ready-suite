@@ -528,8 +528,8 @@ test("RAG 検索の処理の経過は span の木で、2 つ目の「トレー�
     "synthetic-a",
     [
       { key: "root", spec: ragSpan.root(), at: [0, 2] },
-      { key: "rewrite", spec: ragSpan.stage("history_rewrite"), at: [0, 2] },
-      { key: "chat", spec: ragSpan.technical("gen_ai.chat", "rewrite", { "gen_ai.request.model": "synthetic-model", "pr.gen_ai.purpose": "query.rewrite" }), at: [0, 2] },
+      { key: "understand", spec: ragSpan.step("質問の理解", "root"), at: [0, 2] },
+      { key: "chat", spec: ragSpan.technical("gen_ai.chat", "understand", { "gen_ai.request.model": "synthetic-model", "pr.gen_ai.purpose": "query.subjects" }), at: [0, 2] },
     ],
     { terminal: "done", base: "2026-01-01T00:00:00Z" }
   );
@@ -544,7 +544,7 @@ test("RAG 検索の処理の経過は span の木で、2 つ目の「トレー�
   await page.getByTestId("search-run-progress-summary").click();
   const process = page.getByTestId("search-run-progress");
   // 段の名前と技術の span の日本語の名前・モデル名。入れ子は span の親子（root は行にしない）。
-  await expect(process.locator("[data-run-timeline-label]")).toHaveText(["質問を補い、検索が要るかを分ける", "質問を書き換え、検索が要るかを分ける"]);
+  await expect(process.locator("[data-run-timeline-label]")).toHaveText(["質問から対象と条件を読み取る", "質問から対象の名前を取り出す"]);
   await expect(process.locator("[data-run-timeline-step]").nth(1)).toHaveAttribute("data-level", "1");
   await expect(process.locator("[data-run-timeline-step]").nth(1)).toContainText("2.0 秒");
   const modelStep = process.locator("[data-run-timeline-step]").nth(1);

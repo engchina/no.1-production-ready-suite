@@ -9,7 +9,7 @@ export async function mockTestSetPage(page: Page, itemCount = 2) {
   await page.route("**/api/settings/evaluation-suite", route => route.fulfill({ json: { data: { suite: "standard", thresholds: {}, suites: [], config_source: "runtime" }, error_messages: [], warning_messages: [] } }));
   let saved: TestSetDraft | null = null;
   const inputs: TestSetItem[] = Array.from({ length: itemCount }, (_, index) => ({
-    item_id: `item-${index}`, source_job_id: index % 2 ? "job-two" : "job-one", source_case_id: "row-2", source_pass: 0,
+    item_id: `item-${index}`, source_job_id: index % 2 ? "job-two" : "job-one", source_case_id: "row-2",
     question: "合成の同じ質問", standard_answer: "", evidence: [], expected_verdict: "", group: "",
     confirmed: false, source_notice: null,
     original: { question: "合成の同じ質問", standard_answer: "", evidence: [], expected_verdict: "", group: "" },

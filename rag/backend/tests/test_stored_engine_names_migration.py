@@ -187,6 +187,7 @@ def test_renamed_values_match_the_code() -> None:
         "rag_query_strategy",
         "rag_answer_flow",
         "rag_screen_linking_enabled",
+        "rag_history_rewrite_enabled",
     }
     assert all(name in Settings.model_fields for name in news - removed if name.startswith("rag_"))
     assert not removed & set(Settings.model_fields)

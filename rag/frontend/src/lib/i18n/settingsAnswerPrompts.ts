@@ -76,16 +76,12 @@ export const settingsAnswerPromptsJa = {
   "settings.answerPrompts.stage.support_guide_select": "質問に使う業務ガイドを選ぶ",
   "settings.answerPrompts.stage.support_guide_select.condition":
     "業務ガイドを使う設定で、公開した業務ガイドがあるとき",
-  "settings.answerPrompts.stage.history_rewrite": "会話を踏まえた質問の書き換え",
-  "settings.answerPrompts.stage.history_rewrite.condition": "会話を踏まえた質問の書き換えを有効にしたとき（チャットの発話ごとに 1 回。最初の発話も含む）",
   "settings.answerPrompts.stage.reference_sections": "参照先の文書の目次から読む章節を選ぶ",
   "settings.answerPrompts.stage.reference_sections.condition":
     "検索の根拠が文書名・ファイル名だけで別の文書の全体を参照しているとき（参照先が複数でも 1 回）",
   "settings.answerPrompts.stage.outline_sections": "起点の文書の目次から読む章節を選ぶ",
   "settings.answerPrompts.stage.outline_sections.condition":
     "検索方法の「起点の文書の目次から章節をモデルが選ぶ」を有効にしたとき（回答ごとに 1 回）",
-  "settings.answerPrompts.stage.small_talk": "挨拶・雑談への応答",
-  "settings.answerPrompts.stage.small_talk.condition": "会話を踏まえた質問の書き換えが、発話を挨拶・雑談と分けたとき（検索しない）",
   "settings.answerPrompts.stage.generation": "回答の生成",
   "settings.answerPrompts.stage.generation.condition":
     "検索した根拠から回答を生成するとき。検索だけの実行、回答前の確認、登録済み Q&A を選んだときは使いません",

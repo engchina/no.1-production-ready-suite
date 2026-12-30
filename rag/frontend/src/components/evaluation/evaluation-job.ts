@@ -5,7 +5,6 @@
 import type { StatusVariant } from "@production-ready/ui";
 
 import type {
-  EvaluationAnswerMode,
   EvaluationCaseResult,
   EvaluationJob,
   EvaluationJobStatus,
@@ -66,27 +65,15 @@ export function evaluationJobTimeLimitLabel(job: Pick<EvaluationJob, "time_limit
   });
 }
 
-/** 回答の方法の表示（#5340）。記録の無い古い評価は「未記録」。 */
-export function evaluationAnswerModeLabel(mode: EvaluationAnswerMode | null | undefined): string {
-  return mode ? t(`evaluation.answerMode.${mode}`) : t("evaluation.answerMode.unrecorded");
-}
-
 type ProfileFields = Pick<
   EvaluationJobSummary,
   | "search_answer_profile_id"
   | "search_answer_profile_name"
-  | "compare_search_answer_profile_id"
-  | "compare_search_answer_profile_name"
 >;
 
-/**
- * 評価に使った検索・回答プロファイルの表示（#4811）。名前を引けなければ ID、記録の無い古い評価は「—」。
- * 比べるプロファイルがあれば「A（比較: B）」。
- */
+/** 評価に使った検索・回答プロファイルの表示（#4811）。名前を引けなければ ID、記録の無い古い評価は「—」。 */
 export function evaluationHistoryProfileLabel(job: ProfileFields): string {
-  const base = job.search_answer_profile_name ?? job.search_answer_profile_id ?? "—";
-  const compared = job.compare_search_answer_profile_name ?? job.compare_search_answer_profile_id;
-  return compared ? t("evaluation.history.profileWithCompare", { profile: base, compare: compared }) : base;
+  return job.search_answer_profile_name ?? job.search_answer_profile_id ?? "—";
 }
 
 /** workspace に保存した job id の検証（空文字は「job なし」）。 */
@@ -101,14 +88,14 @@ export function evaluationJobShownResult(
   return job.run_result ?? job.partial_result ?? null;
 }
 
-/** 途中までの結果の範囲の文言（比べるプロファイルの分も数える）。途中までの結果が無ければ null。 */
+/** 途中までの結果の範囲の文言。途中までの結果が無ければ null。 */
 export function evaluationJobPartialLabel(
   job: Pick<EvaluationJob, "partial_result" | "total_cases">
 ): string | null {
   const partial = job.partial_result;
   if (!partial) return null;
   return t("evaluation.job.partialResult", {
-    saved: partial.case_count + (partial.comparison?.metrics.case_count ?? 0),
+    saved: partial.case_count,
     total: job.total_cases,
   });
 }

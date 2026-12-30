@@ -241,11 +241,11 @@ uv run python -m app.rag.staging_smoke --query "確認用キーワード {marker
 
 ## 検索ストリーミング
 
-`POST /api/search/stream` は `text/event-stream` を返します。進捗の `stage`（`history_rewrite`・`answer` と入れ子の `answer_step:<工程名>`、検索だけの経路の `retrieval`）を流し、回答を完全生成し、機微情報マスク・回答検査が完了した後だけ `metadata`、`delta`、`citations`、`done` を返します。`RAG_STREAM_REALTIME_ENABLED` は #595 で削除しました（検査前の token は配信しません）。フロントエンドは旧サービスの `replace` event を引き続き解析できますが、新 backend は使用しません。
+`POST /api/search/stream` は `text/event-stream` を返します。進捗の `stage`（`answer` と入れ子の `answer_step:<工程名>`、検索だけの経路の `retrieval`）を流し、回答を完全生成し、機微情報マスク・回答検査が完了した後だけ `metadata`、`delta`、`citations`、`done` を返します。`RAG_STREAM_REALTIME_ENABLED` は #595 で削除しました（検査前の token は配信しません）。フロントエンドは旧サービスの `replace` event を引き続き解析できますが、新 backend は使用しません。
 
 ## 監査ログ
 
-Prometheus metrics は `/metrics` で公開します。RAG 全体の latency は `rag_search_duration_seconds`、stage 別 latency（`history_rewrite`・`answer`・検索だけの経路の `retrieval`）は `rag_search_stage_duration_seconds{mode,stage,outcome}` で確認できます。回答フローの中の工程ごとの時間は `diagnostics.answer.execution_steps` に残ります。stage outcome は `success` / `error` / `cancelled` です。評価 case は `rag_evaluation_cases_total{mode,status}` と `rag_evaluation_case_duration_seconds{mode,status}` で記録します。guardrail finding は `rag_guardrail_findings_total{surface,code,severity,action}` で記録し、label に query 本文や回答本文は含めません。
+Prometheus metrics は `/metrics` で公開します。RAG 全体の latency は `rag_search_duration_seconds`、stage 別 latency（`answer`・検索だけの経路の `retrieval`）は `rag_search_stage_duration_seconds{mode,stage,outcome}` で確認できます。回答フローの中の工程ごとの時間は `diagnostics.answer.execution_steps` に残ります。stage outcome は `success` / `error` / `cancelled` です。評価 case は `rag_evaluation_cases_total{mode,status}` と `rag_evaluation_case_duration_seconds{mode,status}` で記録します。guardrail finding は `rag_guardrail_findings_total{surface,code,severity,action}` で記録し、label に query 本文や回答本文は含めません。
 
 RAG 検索は `app.audit` logger に `rag_search_audit` を構造化ログとして出します。`trace_id`、`request_id`、`outcome`、guardrail code、filter key、検索件数・citation 件数、設定 fingerprint、引用 document id を含みます（旧 standard の検索・context の内訳の項目は #595 以降は既定値。DB には保存しません。#7232）。`X-Tenant-ID` / `X-User-ID` がある場合は raw 値ではなく `tenant_id_hash` / `user_id_hash` として記録します。`RAG_AUDIT_CONTEXT_HASH_SALT` を `.env` から注入すると hash に salt を加えられます。`outcome=error` では `error_stage` と `error_type` だけを記録します。query/回答本文/例外 message は保存せず、query は SHA-256 hash と文字数だけを記録します。
 

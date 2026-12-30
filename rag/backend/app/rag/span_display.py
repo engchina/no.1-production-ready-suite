@@ -9,9 +9,8 @@
   種類 ``answer_step``。値は工程名 ``name``・
   LLM の回数 ``llm_calls``（送り直しで送信が多ければ ``llm_sends``）・結果の説明
   ``note``（「該当なし」など）。
-- 回答フローの外の工程（会話を踏まえた質問の書き換え・質問から条件の読み取り・
-  回答の安全チェック・回答の記録の保存）: 工程の名前（``history_rewrite`` など）を
-  種類にする。
+- 回答フローの外の工程（安全チェック・回答の記録の保存など）: 工程の名前
+  （``answer_guardrail`` など）を種類にする。
 
 全体を包む工程（`answer` / `evidence` / `retrieval`）と技術の span（モデルの呼び出し・埋め込み・
 並べ替え）は種類を付けず、画面が共通の規則（段の名前・技術の span の名前）で名前を付ける。
@@ -37,8 +36,6 @@ ANSWER_STEP_KIND = "answer_step"
 # 回答フローの外の工程のうち、種類を付けるもの（工程の名前を種類にする）。
 PIPELINE_STEP_KINDS: frozenset[str] = frozenset(
     {
-        "history_rewrite",
-        "small_talk_reply",
         "approved_faq_answer",
         "query_guardrail",
         "answer_guardrail",
@@ -67,8 +64,6 @@ type DisplayParams = dict[str, str | int | float | bool]
 # 名前にする（frontend の `answer-process.test.ts` が照合する）。
 ANSWER_STAGE_LABELS: dict[str, str] = {
     "retrieval": "文書から根拠の候補を検索する",
-    "history_rewrite": "質問を補い、検索が要るかを分ける",
-    "small_talk_reply": "検索せずに短く応じる",
     "approved_faq_answer": "選んだ登録済み Q&A の回答を返す",
     "answer": "質問の条件を整理して回答を作る",
     "evidence": "質問の条件を整理して根拠を探す",

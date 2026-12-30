@@ -1707,7 +1707,55 @@ END;
             ),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261230_7456_evaluation_search_only",
+            table_name="rag_evaluation_jobs",
+            sql=evaluation_search_only_sql(),
+            destructive_note=(
+                "RAG の品質評価を、RAG 検索だけを測る形にしました。回答の方法が「チャット」か"
+                "「未記録」の過去の評価と、別の検索・回答プロファイルと比較した過去の評価を、"
+                "結果ごと削除します（RAG_EVALUATION_JOBS・RAG_EVALUATION_JOB_CASE_RESULTS・"
+                "RAG_EVALUATION_RUNS）。比較していない RAG 検索の評価・テストセット・"
+                "回答の記録は残ります。必要な結果は先に Excel でダウンロードしてください"
+                "（適用せずに旧版へ戻し、旧版の「品質評価」の「過去の評価」から取れます）。"
+                "削除後は復元できません。"
+            ),
+        )
+    )
     return sections
+
+
+def evaluation_search_only_sql() -> str:
+    """RAG 検索以外の評価と比較した評価を消し、使わない 2 つの列を外す（#7456）。
+
+    2 つの列は 1 文で外すので、途中で止まっても流し直せる（列が残っていれば最初から）。消した評価の
+    元の Excel は、使われていないファイルの片付け（``purge_unreferenced``）が、Object Storage の
+    ファイルと一緒に消す。ここで行だけを消すと、ファイルを片付けられなくなる。
+    """
+    retired = (
+        "answer_mode IS NULL OR answer_mode <> ''search'' "
+        "OR compare_search_answer_profile_id IS NOT NULL"
+    )
+    return f"""DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS'
+      AND column_name IN ('ANSWER_MODE', 'COMPARE_SEARCH_ANSWER_PROFILE_ID');
+    IF v_count = 2 THEN
+        EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_runs r '
+            || 'WHERE JSON_VALUE(r.request_json, ''$.answer_mode'') IS NULL '
+            || 'OR JSON_VALUE(r.request_json, ''$.answer_mode'') <> ''search'' '
+            || 'OR JSON_VALUE(r.request_json, ''$.compare_search_answer_profile_id'') IS NOT NULL';
+        EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_jobs '
+            || 'WHERE {retired}';
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs '
+            || 'DROP (answer_mode, compare_search_answer_profile_id)';
+    END IF;
+END;
+/"""
 
 
 def run_history_graph_surface_migration_sql() -> str:

@@ -72,8 +72,8 @@ describe("workspace-state", () => {
   });
 
   it("型が合わない値・壊れた JSON は初期値に戻す", () => {
-    writeWorkspace("evaluation.answerMode", 20);
-    expect(readWorkspace("evaluation.answerMode", "chat", isOneOf(["chat", "search"] as const))).toBe("chat");
+    writeWorkspace("evaluation.answerModelId", 20);
+    expect(readWorkspace("evaluation.answerModelId", "chat", isOneOf(["chat", "search"] as const))).toBe("chat");
     storage.setItem(`${WORKSPACE_NAMESPACE}search.query`, "{broken");
     expect(readWorkspace("search.query", "fallback")).toBe("fallback");
     writeWorkspace("search.searchAnswerProfileId", ["bv-1", "bv-2"]);

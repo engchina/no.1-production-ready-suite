@@ -10,7 +10,6 @@ from pr_system_settings.guardrails import GuardrailPolicy, OciGuardrailsClient
 from app.config import Settings
 from app.rag.step_details import (
     answer_guardrail_details,
-    history_rewrite_details,
     step_details_payload,
 )
 
@@ -38,25 +37,6 @@ def test_payload_bounds_and_redacts() -> None:
     assert payload["truncated"] is True
     redacted = step_details_payload({"fields": [{"label": "接続", "value": "password=hunter2"}]})
     assert redacted == {"fields": [{"label": "接続", "value": "password=***"}]}
-
-
-def test_history_rewrite_details() -> None:
-    history = [
-        SimpleNamespace(role="USER", content="a"),
-        SimpleNamespace(role="ASSISTANT", content="b"),
-    ]
-    assert history_rewrite_details("合成の書き換えた質問", history) == {
-        "fields": [
-            {"label": "参照した会話", "value": "2 件の発言"},
-            {"label": "書き換えた質問", "value": "合成の書き換えた質問"},
-        ]
-    }
-    assert history_rewrite_details("", history) == {
-        "fields": [
-            {"label": "参照した会話", "value": "2 件の発言"},
-            {"label": "結果", "value": "書き換えなし（元の質問のまま）"},
-        ]
-    }
 
 
 @pytest.mark.parametrize(

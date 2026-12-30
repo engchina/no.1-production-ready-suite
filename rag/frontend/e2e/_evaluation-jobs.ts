@@ -73,12 +73,7 @@ export async function mockEvaluationJobs(
           : null,
       source_workbook_id: (job.payload.source_workbook_id as string | undefined) ?? null,
       search_answer_profile_id: (job.payload.search_answer_profile_id as string | undefined) ?? null,
-      compare_search_answer_profile_id:
-        (job.payload.compare_search_answer_profile_id as string | undefined) ?? null,
       search_answer_profile_name: null,
-      compare_search_answer_profile_name: null,
-      // 回答の方法（#5340）。投入した値を記録として返す。
-      answer_mode: (job.payload.answer_mode as string | undefined) ?? null,
       actor_display_name: "ローカル利用者",
       owned: true,
       can_cancel: true,
@@ -90,17 +85,13 @@ export async function mockEvaluationJobs(
     return {
       job_id: job.job_id,
       status: job.status,
-      case_count: job.total_cases,
       total_cases: job.total_cases,
       completed_cases: job.completed_cases,
       created_at: job.started_at,
       finished_at: job.finished_at,
       passed: result?.passed ?? null,
       search_answer_profile_id: detail.search_answer_profile_id,
-      compare_search_answer_profile_id: detail.compare_search_answer_profile_id,
       search_answer_profile_name: null,
-      compare_search_answer_profile_name: null,
-      answer_mode: detail.answer_mode,
       actor_display_name: detail.actor_display_name,
       owned: true,
       can_cancel: true,
@@ -245,13 +236,13 @@ export async function mockEvaluationImport(
   return { requests };
 }
 
-/** 品質評価で主条件の検索・回答プロファイルを一つ選ぶ。 */
+/** 品質評価で使う検索・回答プロファイルを選ぶ。 */
 export async function chooseEvaluationProfile(page: Page, name: RegExp = /プロファイル A/) {
   await page.locator("#evaluation-profile").click();
   await page.getByRole("listbox").getByRole("option", { name }).click();
 }
 
-/** 評価ページの主条件・比較対象の合成プロファイル。 */
+/** 評価ページの合成の検索・回答プロファイル（A・B）。 */
 export async function mockEvaluationProfiles(page: Page) {
   await page.route("**/api/evaluation/models", route => route.fulfill({ json: { data: [], error_messages: [], warning_messages: [] } }));
   await page.route("**/api/search-answer-profiles**", route => route.fulfill({json: {

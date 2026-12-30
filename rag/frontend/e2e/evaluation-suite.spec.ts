@@ -23,6 +23,43 @@ test.beforeEach(async ({ page }) => {
   await mockEvaluationJobList(page);
 });
 
+test("候補の後続ページの失敗から再試行し、末尾を選べる", { tag: "@responsive" }, async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const items = Array.from({ length: 52 }, (_, index) => ({
+    id: `synthetic-profile-${index}`, name: `合成プロファイル ${String(index + 1).padStart(3, "0")}`,
+    description: "", status: "ACTIVE", knowledge_base_count: 1,
+    created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", archived_at: null,
+  }));
+  let failing = true;
+  const offsets: number[] = [];
+  await page.route("**/api/search-answer-profiles**", route => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    offsets.push(offset);
+    if (failing && offset > 0) return route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の後続ページの失敗"] } });
+    return route.fulfill({ json: { data: { items: items.slice(offset, offset + limit), offset, limit, total: items.length, has_next: offset + limit < items.length }, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/evaluation");
+  const failure = page.getByTestId("evaluation-profiles-load-failed");
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  failing = false;
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await page.locator("#evaluation-profile").click();
+  await page.getByRole("listbox").getByRole("option", { name: /合成プロファイル 052/ }).click();
+  expect(offsets).toContain(50);
+  await expect(page.locator("#evaluation-profile")).toContainText("合成プロファイル 052");
+  await page.screenshot({ path: info.outputPath("all-profile-choices.png"), fullPage: true });
+  failing = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#evaluation-profile")).toContainText("合成プロファイル 052");
+  failing = false;
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`評価結果と読み込み中を共有カードへ収める (${theme})`, { tag: "@responsive" }, async ({ page }, info) => {
     await page.addInitScript((value) => {
@@ -81,9 +118,10 @@ for (const viewport of [
       const conditions = page.getByRole("form", { name: "評価の条件" });
       await expect(conditions.getByText("必須", { exact: true })).toHaveCount(2);
       await expect(page.getByRole("button", { name: "テンプレートをダウンロード" })).toBeVisible();
-      await expect(conditions).toContainText("評価は 2 回実行します");
-      await expect(conditions).not.toContainText("約 2 倍");
-      await expect(conditions.getByRole("switch", { name: "別の検索・回答プロファイルでも評価して比較する" })).toBeVisible();
+      // 評価は RAG 検索だけで、回答の方法とプロファイルの比較は持たない（#7456）。
+      await expect(conditions.getByRole("radiogroup")).toHaveCount(0);
+      await expect(conditions.getByRole("switch")).toHaveCount(0);
+      await expect(conditions).not.toContainText("比較");
       // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
       const guide = page.getByTestId("evaluation-excel-guide");
       await expect(guide).toHaveAttribute("data-state", "closed");
@@ -383,8 +421,6 @@ for (const viewport of [
       await expect.poll(() => jobs.runPayloads.length).toBe(1);
       expect(jobs.runPayloads[0]).toEqual({
         cases: evaluationImportResult().cases,
-        // 回答の方法の既定はチャット（#5340）。
-        answer_mode: "chat",
         search_answer_profile_id: "profile-base",
       });
 

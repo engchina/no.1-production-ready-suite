@@ -1274,6 +1274,14 @@ for (const count of [14, 101]) {
     await expect(pagination.getByRole("button", { name: "次へ" })).toBeInViewport();
     await expect(sheet.locator("tbody tr")).toHaveCount(Math.min(count, 100));
     if (count > 100) {
+      // 広い画面では、表をシートの下端まで伸ばしてページ送りだけを残す（#7462）。
+      if (testInfo.project.name === "desktop") {
+        await expect.poll(async () => {
+          const [box, pager] = [await sheet.boundingBox(), await pagination.boundingBox()];
+          return Math.round(box!.y + box!.height - pager!.y - pager!.height);
+        }).toBeLessThanOrEqual(24);
+      }
+      await sheet.screenshot({ path: testInfo.outputPath("result-sheet-full.png") });
       await pagination.getByRole("button", { name: "次へ" }).click();
       await expect(pagination).toContainText("101–101 / 101 件");
       await expect(sheet.locator("tbody tr")).toHaveCount(1);

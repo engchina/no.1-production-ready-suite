@@ -17,7 +17,7 @@ curl -X POST http://localhost:8000/api/evaluation/jobs/run \
 curl http://localhost:8000/api/evaluation/jobs/<job_id>
 ```
 
-job 全体の時間の上限は、投入時の回答の回数（ケース × 往復）× 回答生成の上限で、
+job 全体の時間の上限は、投入時のケースの数 × 回答生成の上限で、
 `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`（既定 3600 秒）を最小値、86400 秒を最大値にします（#1430。例: 20 問なら
 20 × 600 = 12000 秒）。上限は job の `time_limit_seconds` で返ります。1 ケースは回答生成の上限
 （`RAG_ANSWER_TIMEOUT_SECONDS`、既定 600 秒）で打ち切り、時間切れになった工程を `error_stage` / `error_message` に
@@ -79,12 +79,15 @@ uv run python -m app.rag.evaluation_cli \
 | `evaluation_set` | 評価セット（ケース）の sha256 と件数 |
 | `request` | top_k・条件の key と値の hash・ナレッジベース・検索・回答プロファイル・`rag_overrides` |
 | `settings` | 検索・回答の結果に効く全体設定（候補の上限などの検索の予算を含む）の fingerprint（`rag_config_fingerprint`）・プロンプトの版（`answer_prompt_version`） |
-| `models` | 回答（検索・回答プロファイルの解決後の値。`answer_source` は `search_answer_profile` / `global_default`。比較のプロファイルの pass は `compare`）・判定・埋め込み（次元）・再ランクのモデル。プロファイルが読めなければ回答は `unverified`。提供側の重みの版は API で取れないため `snapshot: unverified` |
+| `models` | 回答（検索・回答プロファイルの解決後の値。`answer_source` は `search_answer_profile` / `global_default`）・判定・埋め込み（次元）・再ランクのモデル。プロファイルが読めなければ回答は `unverified`。提供側の重みの版は API で取れないため `snapshot: unverified` |
 | `profiles` | 検索・回答プロファイルの更新時刻・設定の sha256・回答のモデルの指定・用語の sha256・参照 KB |
 | `corpus` | 検索に出る（配信中の）chunk_set の id・件数と、レシピの版・抽出の元の hash と更新時刻を含む行の sha256。active の切替・抽出の更新・削除・権限の剥奪で変わる |
 | `code_version` / `external_calls` | backend の git の commit（手元の変更は `+dirty`）と、外部の AI の応答の扱い（`live` / `record` / `replay`）。この 2 つは条件の比較に入れない |
 
 秘密（API キー）・質問と根拠の原文は入れません（条件の値は hash）。読めなかった条件は `unverified` にします。
+
+評価は RAG 検索（基本の経路）を測ります。開発で `rag_chat` の拡張の経路を測るときだけ、`evaluation_run_cli run` に
+`--expanded` を付けます（除去実験の `ablate` はいつも拡張の経路。[D-7456](../docs/decisions/D-7456-evaluation-search-only.md)）。
 
 評価を backend の process の中で流す CLI（`evaluation_run_cli`。job と同じ処理）で、生成・判定・質問の拡張・埋め込み・
 再ランクの応答を記録し、API キー・外部のネットワーク無しで同じ評価を再生できます。Oracle は設定どおりに接続します
@@ -116,8 +119,7 @@ uv run python -m app.rag.evaluation_run_cli diff ../../tmp/eval/live.json ../../
 
 平均の数ポイントの差だけでは、改善とケースの少なさ・生成の揺れを区別できません。`compare` は、同じ評価セットの
 同じ `case_id` を対にし、指標ごとに改善・悪化・同値の件数と、差（target − base）の平均の区間を出します。
-検索・回答プロファイルと比べる評価（`compare_search_answer_profile_id`）の結果にも、同じ比較が
-`comparison.paired` として入ります（全体の既定 → プロファイル）。
+検索・回答プロファイルを比べるときは、プロファイルごとに評価を流し、その 2 つの結果を渡します（画面の比較は #7456 で廃止）。
 
 ```bash
 cd backend

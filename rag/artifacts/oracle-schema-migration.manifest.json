@@ -1121,10 +1121,17 @@
       "sha256": "d95b3048126fda2ead0f003fd6fbcd250794b22521c6e24447f66acb76328b7b",
       "statement_count": 1,
       "table_name": "rag_conversations"
+    },
+    {
+      "destructive": true,
+      "name": "20261230_7456_evaluation_search_only",
+      "sha256": "b2ee00fed7a262e8deb7311778d95ca9eeb940e6775b59eb296a3ef66752747b",
+      "statement_count": 1,
+      "table_name": "rag_evaluation_jobs"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "f3b53a5760bee8000e4ab96e83d00f83ad7659a55867c8174e133c7667de0bd7",
-  "statement_count": 225
+  "sha256": "e50add2d4d7dd0c6dcdc6ab7e7f7c4b92bfb89f65fc7c597725905e64a1b823d",
+  "statement_count": 226
 }

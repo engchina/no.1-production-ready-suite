@@ -44,7 +44,7 @@ FIXED_KEYS = {
     "generation.fixed": 422,
     "generation.template": 422,
     "generation.evidenceReading": 422,
-    "history_rewrite.system": 422,
+    "history_rewrite.system": 404,
     "picture_description.system": 422,
     "picture_description.picture": 422,
     "picture_description.table": 422,

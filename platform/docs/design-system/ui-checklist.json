@@ -1071,5 +1071,17 @@
       ]
     ],
     "review": "テストの終わりに開いていないシートと、対象外にした表の理由"
+  },
+  {
+    "id": "UI-074",
+    "requirement": "footer の無い `SideSheet` の最後の表も、`growToViewport` があり、広い画面でシートの下端まで伸びる（同じ検査。#7462）",
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/layout-checks.ts",
+        "[data-state=\"open\"] > [data-side-sheet-body] [data-table-height=\"rows\"]"
+      ]
+    ],
+    "review": "テストの終わりに開いていないシートと、対象外にした表の理由"
   }
 ]

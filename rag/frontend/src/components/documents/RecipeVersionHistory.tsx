@@ -336,7 +336,7 @@ export function RecipeVersionHistory({
       closeLabel={t("common.dismiss")}
       id="recipe-version-history"
     >
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" data-testid="recipe-version-history">
+      <div className="space-y-4" data-testid="recipe-version-history">
         {data ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {data.retained_versions > 0 && data.retention_days > 0
@@ -394,6 +394,8 @@ export function RecipeVersionHistory({
               ariaLabel={t("documents.versions.title")}
               scrollAriaLabel={t("documents.versions.scrollLabel")}
               scrollTestId="recipe-version-scroll-region"
+              // 差分を下に開いている間は、差分が見えるように下端まで伸ばさない。
+              growToViewport={!compared}
             />
           </>
         ) : null}

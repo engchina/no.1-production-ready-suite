@@ -439,9 +439,7 @@ async def test_saved_set_run_uses_confirmed_revision_and_persists_immutable_inpu
         evaluation_routes, "_evaluation_profile_knowledge_bases", profile_knowledge_bases
     )
 
-    async def resolve_profile(
-        request: SearchRequest, settings: Any, history: Any
-    ) -> tuple[SearchRequest, Any]:
+    async def resolve_profile(request: SearchRequest, settings: Any) -> tuple[SearchRequest, Any]:
         return request, settings
 
     runner = EvaluationRunner(

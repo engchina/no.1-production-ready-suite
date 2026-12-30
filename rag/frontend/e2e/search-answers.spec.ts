@@ -39,7 +39,6 @@ const summary = (index: number) => ({
   surface: "search",
   answer_engine: "grounded",
   question: `質問 ${index} 番`,
-  rewritten_question: null,
   confidence: null,
   created_at: "2026-09-25T01:00:00Z",
 });
