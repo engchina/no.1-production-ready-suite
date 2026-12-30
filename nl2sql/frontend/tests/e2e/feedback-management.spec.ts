@@ -433,6 +433,21 @@ test("フィードバック履歴は見出しで全件を並べ替え、1 ペー
   await page.screenshot({ path: testInfo.outputPath("feedback-sort.png") });
 });
 
+test("利用者評価「違う」は、一覧と詳細のどちらでも警告の種類で出す (#7467)", { tag: "@responsive" }, async ({ page }) => {
+  // manyFeedbackItems は 1 件目が「違う」、2 件目が「良い」。
+  await mockFeedbackApi(page, { items: () => manyFeedbackItems(2) });
+  await page.goto("/feedback-management?tab=appFeedback");
+  const rows = page.getByTestId("feedback-history-row");
+  await expect(rows).toHaveCount(2);
+  const badge = (text: string) => historyList(page).locator("[data-status-variant]:visible").filter({ hasText: text });
+  await expect(badge("利用者評価: 違う")).toHaveAttribute("data-status-variant", "warning");
+  await expect(badge("利用者評価: 良い")).toHaveAttribute("data-status-variant", "success");
+
+  await rows.first().click();
+  const detail = page.getByTestId("list-detail-feedback-management-detail");
+  await expect(detail.locator("[data-status-variant]").filter({ hasText: /^違う$/ })).toHaveAttribute("data-status-variant", "warning");
+});
+
 test("フィードバック履歴は応答を待つ間に続けて変えた並べ替えと絞り込みを、どちらも残す (#7461)", async ({ page, isMobile }) => {
   test.skip(isMobile, "見出しは広い画面だけに出る");
   let release: (() => void) | undefined;
