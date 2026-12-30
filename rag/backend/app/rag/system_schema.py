@@ -410,6 +410,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     # RAG の前のチャットの表と、残る表に張った索引（#7354）。
     *((name, "TABLE") for name in RETIRED_CHAT_TABLES),
     *((name, "INDEX") for name in RETIRED_CHAT_INDEXES),
+    # 品質評価のテストセットの表（#7476）。
+    ("RAG_EVALUATION_TESTSETS", "TABLE"),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}

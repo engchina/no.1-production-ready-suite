@@ -913,6 +913,19 @@ def test_recreate_drops_retired_chat_tables_and_indexes() -> None:
     assert not any(item in database.objects for item in retired)
 
 
+def test_recreate_drops_retired_evaluation_testsets() -> None:
+    """全再作成は migration を記録だけするので、テストセットの表は退役一覧から消す（#7476）。"""
+    database = _FakeDatabase()
+    manager = SystemSchemaManager(database.connection)
+    manager.initialize()
+    database.objects[("RAG_EVALUATION_TESTSETS", "TABLE")] = datetime.now(UTC)
+
+    result = manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
+
+    assert result["status"] == "ready"
+    assert ("RAG_EVALUATION_TESTSETS", "TABLE") not in database.objects
+
+
 def test_pending_old_chat_migration_gets_its_tables_back_before_it_runs() -> None:
     """会話の表を変える過去の migration が未適用なら、表を先に作り、最後に消す（#7354）。"""
     database = _FakeDatabase()

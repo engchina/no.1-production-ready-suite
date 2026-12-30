@@ -15,7 +15,7 @@ _CREATE = "20261105_4396_evaluation_testsets"
 _RETIRE = "20261230_7476_retire_evaluation_testsets"
 
 
-def test_migration_drops_only_the_testsets(oracle_db: None) -> None:
+def test_migration_drops_only_the_testsets(oracle_schema_locked: None) -> None:
     sections = {item.name: item for item in oracle_schema_migration_sections()}
     prefix = f"pytest-{uuid4().hex[:12]}-"
     with _oracle_test_db._schema_connection() as connection:
