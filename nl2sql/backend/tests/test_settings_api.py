@@ -38,7 +38,6 @@ from app.features.nl2sql.oracle_adapter import (
 )
 from app.features.settings import router as settings_router
 from app.main import app
-from app.schemas.settings import SelectAiCredentialCreateRequest
 from app.security.permissions import permission_for_route
 from app.settings import Settings, get_settings, load_persisted_model_settings
 
@@ -143,11 +142,6 @@ def test_select_ai_credential_create_and_recreate_persist_safe_settings(
         "nl2sql_select_ai_credential_name",
         settings.nl2sql_select_ai_credential_name,
     )
-    monkeypatch.setattr(
-        settings,
-        "nl2sql_select_ai_region",
-        settings.nl2sql_select_ai_region,
-    )
     env_file = tmp_path / ".env"
     env_file.write_text("KEEP_ME=1\n", encoding="utf-8")
     fake_adapter = _FakeSelectAiCredentialAdapter(exists=initial_exists)
@@ -161,7 +155,6 @@ def test_select_ai_credential_create_and_recreate_persist_safe_settings(
     response = client.post(
         "/api/settings/database/select-ai-credential",
         json={
-            "region": "us-chicago-1",
             "confirmation": "ADMIN_EXECUTE",
             "recreate": recreate,
         },
@@ -178,9 +171,8 @@ def test_select_ai_credential_create_and_recreate_persist_safe_settings(
     env_text = env_file.read_text(encoding="utf-8")
     assert "KEEP_ME=1" in env_text
     assert "NL2SQL_SELECT_AI_CREDENTIAL_NAME=NL2SQL_OCI_CRED" in env_text
-    assert "NL2SQL_SELECT_AI_REGION=us-chicago-1" in env_text
+    assert "NL2SQL_SELECT_AI_REGION" not in env_text
     assert settings.nl2sql_select_ai_credential_name == "NL2SQL_OCI_CRED"
-    assert settings.nl2sql_select_ai_region == "us-chicago-1"
     secret_body = b"".join(
         line for line in key_content.splitlines() if not line.startswith(b"-----")
     ).decode("ascii")
@@ -198,7 +190,6 @@ def test_select_ai_credential_create_succeeds_when_final_status_read_fails(
     monkeypatch.setattr(
         settings, "nl2sql_select_ai_credential_name", settings.nl2sql_select_ai_credential_name
     )
-    monkeypatch.setattr(settings, "nl2sql_select_ai_region", settings.nl2sql_select_ai_region)
     env_file = tmp_path / ".env"
     env_file.write_text("", encoding="utf-8")
 
@@ -214,7 +205,7 @@ def test_select_ai_credential_create_succeeds_when_final_status_read_fails(
 
     response = client.post(
         "/api/settings/database/select-ai-credential",
-        json={"region": "ap-osaka-1", "confirmation": "ADMIN_EXECUTE", "recreate": False},
+        json={"confirmation": "ADMIN_EXECUTE", "recreate": False},
     )
 
     assert response.status_code == 200, response.text
@@ -222,7 +213,6 @@ def test_select_ai_credential_create_succeeds_when_final_status_read_fails(
     assert data["operation"] == "created"
     assert data["exists"] is True
     assert data["schema_name"] == "ADMIN"
-    assert data["region"] == "ap-osaka-1"
     assert "ORA-03113" not in response.text
 
 
@@ -276,7 +266,6 @@ def test_select_ai_credential_existing_requires_explicit_recreate(
         "/api/settings/database/select-ai-credential",
         headers={"X-Request-ID": "select-ai-exists-request"},
         json={
-            "region": "ap-osaka-1",
             "confirmation": "ADMIN_EXECUTE",
             "recreate": False,
         },
@@ -306,7 +295,6 @@ def test_select_ai_credential_rejects_wrong_confirmation_before_reading_key(
         "/api/settings/database/select-ai-credential",
         headers={"X-Request-ID": "select-ai-confirmation-request"},
         json={
-            "region": "ap-osaka-1",
             "confirmation": "WRONG",
             "recreate": False,
         },
@@ -373,7 +361,6 @@ def test_select_ai_credential_status_reports_missing_or_invalid_key_without_secr
         "/api/settings/database/select-ai-credential",
         headers={"X-Request-ID": f"select-ai-key-{expected_field}"},
         json={
-            "region": "ap-osaka-1",
             "confirmation": "ADMIN_EXECUTE",
             "recreate": False,
         },
@@ -422,7 +409,6 @@ def test_select_ai_credential_create_reports_incomplete_oci_config(
         "/api/settings/database/select-ai-credential",
         headers={"X-Request-ID": "select-ai-oci-config-request"},
         json={
-            "region": "ap-osaka-1",
             "confirmation": "ADMIN_EXECUTE",
             "recreate": False,
         },
@@ -438,17 +424,6 @@ def test_select_ai_credential_create_reports_incomplete_oci_config(
 def test_select_ai_credential_routes_keep_sync_oracle_io_off_asgi_event_loop() -> None:
     assert asyncio.iscoroutinefunction(settings_router.get_select_ai_credential) is False
     assert asyncio.iscoroutinefunction(settings_router.create_select_ai_credential) is False
-
-
-def test_select_ai_credential_defaults_to_chicago_when_unconfigured(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_select_ai_region", "")
-    monkeypatch.setattr(settings, "oci_region", "")
-
-    assert settings_router._select_ai_region(settings) == "us-chicago-1"
-    assert SelectAiCredentialCreateRequest().region == "us-chicago-1"
 
 
 def test_read_object_storage_namespace_uses_oci_sdk(
@@ -1955,7 +1930,7 @@ def test_settings_read_platform_env_then_product_env(tmp_path: Path) -> None:
     backend_env.write_text(
         "NL2SQL_LOG_LEVEL=WARNING\n"
         "NL2SQL_ORACLE_DEEPSEC_DATA_USER=PRODUCT_DATA_USER\n"
-        "NL2SQL_SELECT_AI_REGION=ap-osaka-1\n",
+        "NL2SQL_SELECT_AI_PROFILE_PREFIX=PRODUCT\n",
         encoding="utf-8",
     )
 
@@ -1965,7 +1940,7 @@ def test_settings_read_platform_env_then_product_env(tmp_path: Path) -> None:
     assert settings.oci_config_profile == "SHARED"
     assert settings.log_level == "WARNING"
     assert settings.oracle_deepsec_data_user == "PRODUCT_DATA_USER"
-    assert settings.nl2sql_select_ai_region == "ap-osaka-1"
+    assert settings.nl2sql_select_ai_profile_prefix == "PRODUCT"
 
 
 def test_settings_ignore_legacy_env_names(

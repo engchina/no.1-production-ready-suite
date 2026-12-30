@@ -25,11 +25,7 @@ const profileProgressSource = readFileSync(
   "utf8",
 );
 
-test("Select AI Credential API keeps the fixed name and supported region contract", () => {
-  assert.match(
-    apiSource,
-    /export type SelectAiCredentialRegion = "ap-osaka-1" \| "us-chicago-1"/u,
-  );
+test("Select AI Credential API keeps the fixed name", () => {
   assert.match(apiSource, /credential_name: "NL2SQL_OCI_CRED"/u);
   assert.match(apiSource, /getSelectAiCredential/u);
   assert.match(apiSource, /createSelectAiCredential/u);
@@ -41,10 +37,6 @@ test("database settings exposes create, explicit recreate, readiness and fixed f
   assert.match(cardWrapperSource, /id="select-ai-credential"/u);
   assert.match(databaseSettingsSource, /data-testid=\{`\$\{id\}-card`\}/u);
   assert.match(databaseSettingsSource, /CONFIRMATION = "ADMIN_EXECUTE"/u);
-  assert.match(
-    cardWrapperSource,
-    /useState<SelectAiCredentialRegion>\("us-chicago-1"\)/u,
-  );
   assert.match(databaseSettingsSource, /data\.oci_auth_ready/u);
   assert.match(databaseSettingsSource, /data\.exists \? "danger" : "primary"/u);
   assert.doesNotMatch(databaseSettingsSource, /useConfirm/u);
@@ -57,9 +49,10 @@ test("database settings exposes create, explicit recreate, readiness and fixed f
   assert.match(databaseSettingsSource, /data-testid=\{`\$\{id\}-success`\}/u);
 });
 
-test("new Profiles use the Select AI default while existing explicit regions remain mapped", () => {
+test("new Profiles use the fixed defaults while existing explicit regions remain mapped", () => {
   assert.doesNotMatch(profilePageSource, /useSelectAiCredential\(\)/u);
   assert.match(profilePageSource, /const SELECT_AI_DEFAULT_REGION = "us-chicago-1"/u);
+  assert.match(profilePageSource, /const SELECT_AI_DEFAULT_MODEL = "xai\.grok-4\.7"/u);
   assert.match(
     profilePageSource,
     /function emptyProfileForm\(\)/u,

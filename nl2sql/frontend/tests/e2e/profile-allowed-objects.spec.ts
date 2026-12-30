@@ -270,7 +270,6 @@ async function mockProfileApi(
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: false,
-      region: "us-chicago-1",
       oci_auth_ready: true,
       missing_fields: [],
       operation: null,
@@ -1496,7 +1495,7 @@ test("新規保存直後の Oracle 反映再試行は保存時の確認語を再
     select_ai_config: {
       ...selectAiConfig,
       profile_name: "SALES_PROFILE",
-      model: "xai.grok-4.6",
+      model: "xai.grok-4.7",
       constraints: true,
     },
     etag: "etag-sales-profile",
@@ -1577,7 +1576,7 @@ test("新規保存直後の Oracle 反映再試行は保存時の確認語を再
 
   await expect(page).toHaveURL(/profile=sales-profile/);
   expect(savedPayload?.select_ai_config).toMatchObject({
-    model: "xai.grok-4.6",
+    model: "xai.grok-4.7",
     constraints: true,
   });
   const status = page.getByTestId("profile-save-progress");
@@ -1713,7 +1712,6 @@ test("Credential が Osaka でも新規 Region は Chicago で未編集の破棄
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: true,
-      region: "ap-osaka-1",
       oci_auth_ready: true,
       missing_fields: [],
       operation: null,
@@ -1744,6 +1742,30 @@ test("保存済み Region は Osaka を保持しキーボードで変更でき�
   await expect(region).toContainText("us-chicago-1");
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   await expect(page.getByRole("alertdialog", { name: "変更を破棄しますか" })).toBeVisible();
+});
+
+test("LLM Model が空の保存済みプロファイルは既定のモデルを見せ、そのまま保存できる (#7441)", async ({ page }) => {
+  await mockProfileApi(page, {
+    profileItems: [
+      { ...profiles[0], name: "SALES_PROFILE", select_ai_config: { ...selectAiConfig, model: "" } },
+    ],
+  });
+  let savedPayload: { select_ai_config?: { model?: string } } = {};
+  await page.route("**/api/nl2sql/profiles/default", async (route) => {
+    if (route.request().method() === "PATCH") savedPayload = route.request().postDataJSON() as typeof savedPayload;
+    await route.fallback();
+  });
+
+  await page.goto("/profiles?profile=default");
+  await expect(page.getByLabel("LLM Model")).toHaveValue("xai.grok-4.7");
+  await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
+  await expect(page.locator("#profile-management-panel-list")).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "変更を破棄しますか" })).toHaveCount(0);
+
+  await page.goto("/profiles?profile=default");
+  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => savedPayload.select_ai_config?.model).toBe("xai.grok-4.7");
 });
 
 test("回答前の確認の方針と確認の上限（往復）を業務プロファイルに保存する (#1839)", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -1853,7 +1875,6 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: credentialCreated,
-      region: "ap-osaka-1",
       oci_auth_ready: true,
       missing_fields: [],
       operation: credentialCreated ? "created" : null,
@@ -2319,7 +2340,7 @@ test("Select AI 設定は requested order で並び狭い幅でも重ならな�
   await page.getByRole("option", { name: "us-chicago-1" }).click();
   await expect(region).toContainText("us-chicago-1");
   await expect(model).toBeVisible();
-  await expect(model).toHaveValue("xai.grok-4.6");
+  await expect(model).toHaveValue("xai.grok-4.7");
   const constraints = page.getByRole("checkbox", { name: "制約を利用", exact: true });
   await expect(constraints).toBeChecked();
   await constraints.focus();

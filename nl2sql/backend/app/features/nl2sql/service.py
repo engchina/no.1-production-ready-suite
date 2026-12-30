@@ -205,6 +205,8 @@ from .models import (
     HISTORY_RUN_STATUS_CANCELLED,
     RUN_SOURCE_EVALUATION,
     RUN_SOURCE_MCP,
+    SELECT_AI_DEFAULT_MODEL,
+    SELECT_AI_DEFAULT_REGION,
     STORED_JOB_REQUEST_CONTEXT,
     AdminFeedbackReviewData,
     AdminFeedbackReviewRequest,
@@ -7856,12 +7858,8 @@ class Nl2SqlService:
             "object_list": self._select_ai_object_list(self.profile_allowed_object_names(profile)),
         }
         credential_name = settings.nl2sql_select_ai_credential_name.strip()
-        region = (
-            config.region.strip()
-            or settings.nl2sql_select_ai_region.strip()
-            or settings.oci_region.strip()
-        )
-        model = config.model.strip() or settings.nl2sql_select_ai_model.strip()
+        region = config.region.strip() or SELECT_AI_DEFAULT_REGION
+        model = config.model.strip() or SELECT_AI_DEFAULT_MODEL
         embedding_model = (
             config.embedding_model.strip()
             or settings.oci_genai_embed_model_id.strip()
@@ -7871,10 +7869,8 @@ class Nl2SqlService:
             attributes["credential_name"] = credential_name
         if settings.oci_compartment_id.strip():
             attributes["oci_compartment_id"] = settings.oci_compartment_id.strip()
-        if region:
-            attributes["region"] = region
-        if model:
-            attributes["model"] = model
+        attributes["region"] = region
+        attributes["model"] = model
         if embedding_model:
             attributes["embedding_model"] = embedding_model
         role = config.role.strip()
@@ -13541,13 +13537,11 @@ class Nl2SqlService:
                 ],
                 optional_env_vars=[
                     env_var("NL2SQL_SELECT_AI_PROFILE_PREFIX", required=False),
-                    env_var("NL2SQL_SELECT_AI_MODEL", required=False),
                 ],
                 env_template=(
                     "NL2SQL_RUNTIME_MODE=oracle\n"
                     "NL2SQL_PERSISTENCE_MODE=oracle\n"
-                    "NL2SQL_SELECT_AI_CREDENTIAL_NAME=<dbms-cloud-ai-credential>\n"
-                    "NL2SQL_SELECT_AI_MODEL=<select-ai-model>"
+                    "NL2SQL_SELECT_AI_CREDENTIAL_NAME=<dbms-cloud-ai-credential>"
                 ),
                 smoke_command=(
                     "uv run python scripts/nl2sql_manual_integration.py "

@@ -267,8 +267,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_select_ai_profile_prefix: str = "NL2SQL"
     nl2sql_select_ai_provider: str = "oci"
     nl2sql_select_ai_credential_name: str = "NL2SQL_OCI_CRED"
-    nl2sql_select_ai_region: str = "us-chicago-1"
-    nl2sql_select_ai_model: str = ""
     nl2sql_schema_owner_allowlist: list[str] = Field(default_factory=list)
     # DB 構造の再取得・データ準備の「情報を取得」で、表の値を採取する（auto-ontology の取り方。
     # #6355）。個人情報の列は規則で判定して採らない。規則で決まらない列を LLM でも判定するかは

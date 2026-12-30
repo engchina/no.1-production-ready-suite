@@ -446,26 +446,22 @@ def test_native_profile_uses_only_matching_model_limit(
     assert profile.select_ai_config.max_tokens == 32000
 
 
-def test_select_ai_region_prefers_profile_then_select_ai_default_then_oci(
+def test_select_ai_region_and_model_prefer_profile_then_fixed_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(settings, "nl2sql_select_ai_region", "us-chicago-1")
-    monkeypatch.setattr(settings, "oci_region", "ap-tokyo-1")
+    # OCI のリージョンには引きずられない（#7441）。
+    monkeypatch.setattr(get_settings(), "oci_region", "ap-tokyo-1")
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    base = Nl2SqlProfile(id="region-default", name="リージョン既定")
+    base = Nl2SqlProfile(id="default-values", name="既定")
 
-    assert service.build_select_ai_profile_attributes(base)["region"] == "us-chicago-1"
+    attributes = service.build_select_ai_profile_attributes(base)
+    assert (attributes["region"], attributes["model"]) == ("us-chicago-1", "xai.grok-4.7")
 
     explicit = base.model_copy(
-        update={
-            "select_ai_config": ProfileSelectAiConfig(region="ap-osaka-1"),
-        }
+        update={"select_ai_config": ProfileSelectAiConfig(region="ap-osaka-1", model="model-a")}
     )
-    assert service.build_select_ai_profile_attributes(explicit)["region"] == "ap-osaka-1"
-
-    monkeypatch.setattr(settings, "nl2sql_select_ai_region", "")
-    assert service.build_select_ai_profile_attributes(base)["region"] == "ap-tokyo-1"
+    attributes = service.build_select_ai_profile_attributes(explicit)
+    assert (attributes["region"], attributes["model"]) == ("ap-osaka-1", "model-a")
 
 
 def test_select_ai_profile_upsert_preserves_credential_missing_exception() -> None:

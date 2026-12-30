@@ -76,7 +76,6 @@ Select AI:
 
 ```bash
 NL2SQL_SELECT_AI_CREDENTIAL_NAME=...
-NL2SQL_SELECT_AI_MODEL=...
 ```
 
 ## Live Smoke
