@@ -361,8 +361,8 @@ async def test_list_api_returns_page_with_names(
     for key in ("created_at", "profile", "status", "case_count", "passed"):
         sorted_page = await api_client.get("/api/evaluation/jobs", params={"sort": key})
         assert sorted_page.status_code == 200, key
-    # 「拡張あり」・回答の生成・実行者の列では並べ替えない（#7461）。
-    for key in ("expanded", "generate_answer", "actor"):
+    # 「拡張あり」・回答の生成・回答するモデル・実行者の列では並べ替えない（#7461）。
+    for key in ("expanded", "generate_answer", "answer_model", "actor"):
         rejected = await api_client.get("/api/evaluation/jobs", params={"sort": key})
         assert rejected.status_code == 422, key
 
@@ -400,3 +400,31 @@ def test_list_permission_is_registered() -> None:
     from app.security.permissions import MENU_EVALUATION, permission_for_route
 
     assert permission_for_route("GET", "/evaluation/jobs") == frozenset({MENU_EVALUATION})
+
+
+async def test_answer_model_name_is_the_registered_name_or_the_id(
+    api_client: httpx.AsyncClient,
+    store: MemoryEvaluationJobStore,
+    names: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """登録済みのモデルは選択欄と同じ名前、登録が無いモデルは ID、記録が無ければ None（#7472）。"""
+    monkeypatch.setattr(
+        "app.api.routes.search.registered_answer_model_choices",
+        lambda settings: [
+            {"model_id": "synthetic.model-a", "display_name": "回答モデル A", "kind": "text"}
+        ],
+    )
+    models = {"job-a": "synthetic.model-a", "job-b": "synthetic.model-b", "job-c": None}
+    for job_id, model_id in models.items():
+        record = _record(job_id)
+        record.answer_model_id = model_id
+        await _seed(store, record)
+    _as_viewer(monkeypatch, _OTHER_WITH_PROFILE)
+
+    page = (await api_client.get("/api/evaluation/jobs")).json()["data"]
+    assert {item["job_id"]: item["answer_model_name"] for item in page["items"]} == {
+        "job-a": "回答モデル A",
+        "job-b": "synthetic.model-b",
+        "job-c": None,
+    }

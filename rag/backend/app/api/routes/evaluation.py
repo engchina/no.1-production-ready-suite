@@ -79,7 +79,11 @@ from app.rag.evaluation_jobs import (
     evaluation_job_time_limit_seconds,
     get_evaluation_job_service,
 )
-from app.rag.evaluation_manifest import build_run_manifest, with_run_check
+from app.rag.evaluation_manifest import (
+    build_run_manifest,
+    evaluation_answer_model_id,
+    with_run_check,
+)
 from app.rag.evaluation_result_storage import without_answer_diagnostics
 from app.rag.evaluation_results_excel import (
     evaluation_results_xlsx,
@@ -206,6 +210,9 @@ async def submit_run_evaluation_job(
         search_answer_profile_id=request.search_answer_profile_id,
         expanded=request.expanded,
         generate_answer=request.generate_answer,
+        answer_model_id=await evaluation_answer_model_id(
+            request, settings=get_settings(), oracle=OracleClient()
+        ),
     )
     return ApiResponse(data=(await _with_job_names([job]))[0])
 
@@ -491,7 +498,7 @@ async def get_evaluation_job(job_id: str) -> ApiResponse[EvaluationJob]:
 async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
     jobs: list[JobT],
 ) -> list[JobT]:
-    """job に検索・回答プロファイルの名前と、実行した利用者の表示名を足す（#4811）。
+    """job に検索・回答プロファイル・回答したモデル・実行した利用者の名前を足す（#4811・#7472）。
 
     名前は表示の補助なので、引けなければ空のまま返す（画面は ID・「—」を出す）。
     """
@@ -501,15 +508,29 @@ async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
     profile_names = await evaluation_profile_names(profile_ids) if profile_ids else {}
     user_uuids = sorted({job.actor_user_uuid for job in jobs if job.actor_user_uuid})
     user_names = await evaluation_user_names(user_uuids) if user_uuids else {}
+    model_names = _answer_model_names()
     return [
         job.model_copy(
             update={
+                "answer_model_name": model_names.get(
+                    job.answer_model_id or "", job.answer_model_id
+                ),
                 "search_answer_profile_name": profile_names.get(job.search_answer_profile_id or ""),
                 "actor_display_name": user_names.get(job.actor_user_uuid or ""),
             }
         )
         for job in jobs
     ]
+
+
+def _answer_model_names() -> dict[str, str]:
+    """登録済みのモデルの ID → 名前（評価の「回答するモデル」の選択肢と同じ。#7472）。"""
+    from app.api.routes.search import registered_answer_model_choices
+
+    return {
+        choice["model_id"]: choice["display_name"]
+        for choice in registered_answer_model_choices(get_settings())
+    }
 
 
 async def evaluation_profile_names(profile_ids: Sequence[str]) -> dict[str, str]:
@@ -552,7 +573,10 @@ async def export_evaluation_results(job_id: str, body: EvaluationResultExportReq
             status_code=409, detail="結果のある品質評価（終わったもの）だけを書き出せます。"
         )
     evidence = await _case_evidence(metrics)
-    uploaded = await _results_on_source_workbook(job, metrics, owner, evidence=evidence)
+    answer_model = _answer_model_names().get(job.answer_model_id or "", job.answer_model_id)
+    uploaded = await _results_on_source_workbook(
+        job, metrics, owner, evidence=evidence, answer_model=answer_model
+    )
     if uploaded is not None:
         content, file_name = uploaded
         return Response(
@@ -574,6 +598,7 @@ async def export_evaluation_results(job_id: str, body: EvaluationResultExportReq
         evidence=evidence,
         expanded=job.expanded,
         generate_answer=job.generate_answer,
+        answer_model=answer_model,
     )
     return Response(
         content,
@@ -591,6 +616,7 @@ async def _results_on_source_workbook(
     owner: tuple[str | None, str | None],
     *,
     evidence: dict[str, str] | None = None,
+    answer_model: str | None = None,
 ) -> tuple[bytes, str] | None:
     """元の Excel に結果の列を足す。元の Excel が無い・足せないときは None（ログだけ）。
 
@@ -611,6 +637,7 @@ async def _results_on_source_workbook(
             evidence=evidence,
             expanded=job.expanded,
             generate_answer=job.generate_answer,
+            answer_model=answer_model,
         )
     except Exception as exc:  # noqa: BLE001 - 結果だけのファイルを返す
         logger.warning(
@@ -676,6 +703,7 @@ async def _submit_job(
     search_answer_profile_id: str | None = None,
     expanded: bool = False,
     generate_answer: bool = True,
+    answer_model_id: str | None = None,
 ) -> EvaluationJob:
     try:
         return await get_evaluation_job_service().submit(
@@ -688,6 +716,7 @@ async def _submit_job(
             search_answer_profile_id=search_answer_profile_id,
             expanded=expanded,
             generate_answer=generate_answer,
+            answer_model_id=answer_model_id,
         )
     except EvaluationJobLimitError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

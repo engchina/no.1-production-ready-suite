@@ -13,6 +13,7 @@ import pytest
 from openpyxl import load_workbook  # type: ignore[import-untyped]
 
 from app.clients.oracle import OracleClient
+from app.config import get_settings
 from app.main import app
 from app.rag import evaluation
 from app.rag.evaluation import EvaluationCaseResultCallback, EvaluationRunner, SearchPipeline
@@ -596,6 +597,7 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     monkeypatch.setattr(EvaluationRunner, "run", fake_run)
     monkeypatch.setattr(OracleClient, "save_evaluation_artifact", fake_save)
     monkeypatch.setattr("app.api.routes.evaluation.build_run_manifest", manifest)
+    monkeypatch.setattr(get_settings(), "oci_enterprise_ai_default_text_model", "synthetic.default")
 
     job = (await api_client.post("/api/evaluation/jobs/run", json={**_run_body(), **body})).json()[
         "data"
@@ -607,6 +609,10 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     done = (await api_client.get(f"/api/evaluation/jobs/{job['job_id']}")).json()["data"]
     assert [listed[0]["expanded"], done["expanded"]] == [flow == "expanded"] * 2
     assert [listed[0]["generate_answer"], done["generate_answer"]] == [generate_answer] * 2
+    # 失敗した評価にも、始めたときのモデルが残る（#7472）。生成しない評価には無い。
+    model = "synthetic.default" if generate_answer else None
+    assert [job["answer_model_name"], listed[0]["answer_model_name"]] == [model] * 2
+    assert done["answer_model_id"] == model
     assert done["status"] == "FAILED"
     assert done["run_result"] is None
     assert done["partial_result"]["case_count"] == 2
@@ -619,4 +625,5 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     assert [row[0].value for row in book["概要"].iter_rows()][-1] == "途中までの結果"
     assert book["概要"]["B3"].value == label
     assert book["概要"]["B4"].value == ("オン" if generate_answer else "オフ")
-    assert book["概要"]["B21"].value == "全 2 ケースのうち 2 ケース"
+    assert book["概要"]["B5"].value == (model or "—")
+    assert book["概要"]["B22"].value == "全 2 ケースのうち 2 ケース"

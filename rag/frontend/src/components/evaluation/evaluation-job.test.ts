@@ -28,6 +28,7 @@ function job(overrides: Partial<EvaluationJob> = {}): EvaluationJob {
     current_case_id: "case-4",
     expanded: false,
     generate_answer: true,
+    answer_model_name: null,
     current_case_started_at: "2026-09-28T00:00:00Z",
     time_limit_seconds: 3600,
     error_message: null,

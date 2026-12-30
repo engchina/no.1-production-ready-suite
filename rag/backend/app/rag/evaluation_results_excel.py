@@ -86,6 +86,8 @@ NOT_RUN_LABEL = "未実行"
 EXPANDED_LABEL = "拡張あり"
 # 画面の「LLM で回答を生成する」と同じ名前（#7469）。
 GENERATE_ANSWER_LABEL = "LLM で回答を生成する"
+# 画面の選択欄と同じ名前（#7472）。
+ANSWER_MODEL_LABEL = "回答するモデル"
 UNASSESSED_LABEL = "未評価"
 JUDGE_ERROR_TYPE_LABEL = "失敗の種類"
 ANSWER_RECORD_MISSING_LABEL = "（回答の記録がありません）"
@@ -220,6 +222,7 @@ def evaluation_results_xlsx(
     evidence: Mapping[str, str] | None = None,
     expanded: bool = False,
     generate_answer: bool = True,
+    answer_model: str | None = None,
 ) -> bytes:
     """全ページ分の結果を出す。文字列は式として評価させない。
 
@@ -233,6 +236,7 @@ def evaluation_results_xlsx(
     _append(overview, ["検索・回答プロファイル", inputs.profile_name or ""])
     _append(overview, [EXPANDED_LABEL, "オン" if expanded else "オフ"])
     _append(overview, [GENERATE_ANSWER_LABEL, "オン" if generate_answer else "オフ"])
+    _append(overview, [ANSWER_MODEL_LABEL, answer_model or "—"])
     _append(overview, ["ケース数", metrics.case_count])
     first_metric_row = overview.max_row + 1
     for key, _, title in METRICS:
@@ -320,6 +324,7 @@ def _result_columns(*, expanded: bool, generate_answer: bool) -> list[AppendedCo
     prefix = f"評価結果（{'・'.join(options)}）" if options else "評価結果"
     return [
         AppendedColumn(f"{prefix}: 回答", width=_RESULT_COLUMN_WIDTHS["answer"]),
+        AppendedColumn(f"{prefix}: {ANSWER_MODEL_LABEL}", width=24),
         *[
             AppendedColumn(f"{prefix}: {label}", kind="percent", width=_METRIC_COLUMN_WIDTH)
             for _, _, label in METRICS
@@ -341,10 +346,11 @@ def _result_values(
     evidence: Mapping[str, str],
     *,
     generate_answer: bool,
+    answer_model: str | None,
 ) -> list[CellValue]:
     if item is None:
         # 途中までの結果（#4208）で実行していない行。
-        blank: list[CellValue] = [None] * (1 + len(METRICS) + 2)
+        blank: list[CellValue] = [None] * (2 + len(METRICS) + 2)
         return [*blank, NOT_RUN_LABEL, None, None, None, None, None]
     answer: str | None = answers.get(item.trace_id) if generate_answer else None
     if generate_answer and answer is None and item.status == "success":
@@ -352,6 +358,7 @@ def _result_values(
     metrics: list[CellValue] = [_metric_value(item, key) for _, key, _ in METRICS]
     return [
         answer,
+        answer_model,
         *metrics,
         *_judgement_values(item),
         CASE_STATUSES.get(item.status, item.status),
@@ -371,6 +378,7 @@ def evaluation_workbook_with_results(
     evidence: Mapping[str, str] | None = None,
     expanded: bool = False,
     generate_answer: bool = True,
+    answer_model: str | None = None,
 ) -> bytes:
     """アップロードした Excel のケースの行の右に、結果の列を足したファイルを返す。
 
@@ -389,6 +397,7 @@ def evaluation_workbook_with_results(
             answers,
             evidence or {},
             generate_answer=generate_answer,
+            answer_model=answer_model,
         )
         for row in parsed.rows
     }
