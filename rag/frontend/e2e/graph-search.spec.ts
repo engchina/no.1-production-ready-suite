@@ -1166,7 +1166,8 @@ test("全画面の一覧と経路では右の詳細と下端をそろえ、長�
   await expect(root.locator("[data-graph-screen]")).toHaveCount(0);
   await expect(full).toBeFocused();
   const list = root.locator(".pr-graph-workspace [data-list-scroll-region]");
-  await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(480);
+  // 全画面を閉じると、共通の行リストの上限（35rem）に戻る。
+  await expect.poll(() => list.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(document.documentElement).fontSize))).toBeLessThanOrEqual(35);
   await expectNoPageOverflow(page);
 });
 

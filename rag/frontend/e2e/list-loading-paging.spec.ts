@@ -116,7 +116,7 @@ async function expectScrollsInsideTable(page: Page, region: Locator) {
   expect(metrics.sticky).toBe("sticky");
   expect(metrics.scrollable).toBe(true);
   if (expectedRows === 5) expect(metrics.visibleRows).toBe(5);
-  else expect(metrics.visibleRows).toBeGreaterThanOrEqual(8);
+  else expect(metrics.visibleRows).toBeGreaterThanOrEqual(expectedRows);
   // 表の中をスクロールしても表頭は上端に残る。
   await region.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
   const headerOffset = await region.evaluate(

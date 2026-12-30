@@ -498,7 +498,7 @@ test("監査ログはツールの記録と内部の記録を 1 行ずつ並べ�
     wide: window.innerWidth >= 768,
   }));
   expect(box.scrollHeight).toBeGreaterThan(box.height);
-  expect(box.height).toBeLessThanOrEqual((box.wide ? 28 : 17.5) * box.rem + 2);
+  expect(box.height).toBeLessThanOrEqual((box.wide ? 35 : 17.5) * box.rem + 2);
 
   // ツールの記録の行は ツール名・状態・処理時間。判断・権限・ID・メタデータは行を開いた詳細に出す。
   const tool = page.getByTestId("run-audit-log-event-tool-step-0");
@@ -964,7 +964,7 @@ test("/runs の主一覧は表示領域に合わせて伸び、小画面は標�
   const scroll = page.getByTestId("run-scroll-region");
   await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
-    const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
+    const count = window.matchMedia("(min-width: 768px)").matches ? 10 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;
   });
   if (mobile) await expect.poll(async () => Math.abs(await delta())).toBeLessThanOrEqual(3);
