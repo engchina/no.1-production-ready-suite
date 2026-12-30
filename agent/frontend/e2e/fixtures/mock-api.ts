@@ -802,9 +802,10 @@ function createState() {
     runHistory: [] as RunHistoryMockRow[],
     // 会話の一覧（`GET /api/threads`）の期間の日数（`history_days`。#2340）。null は応答に付けない（期間の表示なし）。
     chatHistoryDays: null as number | null,
+    // 業務 Agent の model_id（空は既定のテキストモデル）→ 表示名（`GET /api/agents` の `model_display_names`。#7432）。
+    modelDisplayNames: {} as Record<string, string>,
     // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `user_display_names`。#1696）。
     // ここに無いログイン ID は削除済みの利用者として扱う。
-    modelDisplayNames: {} as Record<string, string>,
     userDisplayNames: {
       local: "ローカル利用者",
       system_admin: "システム管理者",
