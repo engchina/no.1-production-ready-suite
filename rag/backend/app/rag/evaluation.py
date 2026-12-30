@@ -2,13 +2,12 @@
 
 必要な根拠は本文・位置、MRR は重複を除いた引用文書の順位、回答は標準回答に照らした意味上の
 正確性を測る（回答・確認・保留の期待も標準回答の文で比べる）。前提不足は None とし平均に入れない。
-会話の履歴・条件・区分・種類別の内訳を保ち、実行エラーと評価の未完了を合格にしない。"""
+実行エラーと評価の未完了を合格にしない。"""
 
 import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from time import perf_counter
@@ -86,32 +85,22 @@ from app.schemas.evaluation import (
     ANSWER_GENERATION_FALLBACK,
     EVALUATION_METRIC_NAMES,
     EVALUATION_METRICS_VERSION,
-    EVALUATION_REASONING_METRIC_NAMES,
     EVALUATION_REPORT_ONLY_METRIC_NAMES,
-    EVALUATION_UNASSIGNED_SPLIT,
-    EVALUATION_UNCATEGORIZED,
-    EVALUATION_UNSPECIFIED_REASONING,
     EvaluationAnswerJudgement,
     EvaluationCase,
     EvaluationCaseResult,
-    EvaluationCategorySummary,
     EvaluationCoveredPoint,
     EvaluationEvidence,
     EvaluationGroupSummary,
     EvaluationJudgedClaim,
     EvaluationJudgeDiagnostics,
     EvaluationMetrics,
-    EvaluationRagOverrides,
-    EvaluationReasoningSummary,
-    EvaluationSplitSummary,
     EvaluationThresholdFailure,
     EvaluationThresholds,
-    EvaluationTurnResult,
     EvaluationVerdictReading,
     EvaluationVerdictSummary,
 )
 from app.schemas.search import (
-    INCLUDE_SUPERSEDED_FILTER_KEY,
     RetrievedChunk,
     SearchRequest,
     SearchResponse,
@@ -272,16 +261,6 @@ def _aggregate() -> MetricAggregate:
     return MetricAggregate(names=_AGGREGATED_METRIC_NAMES)
 
 
-@dataclass(frozen=True)
-class _TurnRun:
-    """1 回の回答と、その質問・返答までに渡した条件（#1284）。"""
-
-    response: SearchResponse
-    conditions: Mapping[str, str] = field(default_factory=dict)
-    # 送った質問（RAG 検索の方法で往復をつないだ 1 問。#5340）。None はケースの質問・返答のまま。
-    question: str | None = None
-
-
 # (検索・回答の request, Settings) → 解決した request と Settings。
 ProfileResolver = Callable[[SearchRequest, Settings], Awaitable[tuple[SearchRequest, Settings]]]
 
@@ -300,25 +279,6 @@ async def _resolve_profile_context(
         request, settings, flow=flow
     )
     return resolved, resolved_settings
-
-
-def _case_query(case: EvaluationCase) -> tuple[str, dict[str, str]]:
-    """最初の質問と返答（#1284）を改行でつないだ 1 問と、すべての発話で分かった条件。
-
-    RAG 検索は会話の履歴・確認の往復を持たないため、往復のケースも 1 問にして送る（#5340）。
-    """
-    conditions = dict(case.conditions)
-    for turn in case.turns:
-        conditions.update(turn.conditions)
-    return "\n".join([case.query, *(turn.reply for turn in case.turns)]), conditions
-
-
-def _case_filters(case: EvaluationCase, filters: Mapping[str, str] | None) -> dict[str, str]:
-    """ケースの検索条件。旧版も検索するケース（#1366）は include_superseded=true を足す。"""
-    case_filters = dict(filters or {})
-    if case.include_superseded:
-        case_filters[INCLUDE_SUPERSEDED_FILTER_KEY] = "true"
-    return case_filters
 
 
 # 文書 ID の列から、解析後の本文が同じ別の文書の ID を引く（#5325。文書 ID → 別の文書の ID の列）。
@@ -367,7 +327,7 @@ def with_same_text_equivalents(
 
 
 class EvaluationRunner:
-    """小規模な golden set を使って検索・根拠・回答の品質を評価する。"""
+    """評価のケースを使って検索・根拠・回答の品質を評価する。"""
 
     def __init__(
         self,
@@ -399,11 +359,7 @@ class EvaluationRunner:
     async def run(
         self,
         cases: list[EvaluationCase],
-        top_k: int,
-        filters: dict[str, str] | None = None,
-        knowledge_base_ids: Sequence[str] | None = None,
         thresholds: EvaluationThresholds | None = None,
-        rag_overrides: EvaluationRagOverrides | None = None,
         *,
         search_answer_profile_id: str | None = None,
         time_budget_seconds: float | None = None,
@@ -430,11 +386,7 @@ class EvaluationRunner:
         """
         return await self._run(
             cases,
-            top_k,
-            filters,
-            knowledge_base_ids,
             thresholds,
-            rag_overrides,
             search_answer_profile_id=search_answer_profile_id,
             time_budget_seconds=time_budget_seconds,
             progress=progress,
@@ -447,11 +399,7 @@ class EvaluationRunner:
     async def _run(
         self,
         cases: list[EvaluationCase],
-        top_k: int,
-        filters: dict[str, str] | None,
-        knowledge_base_ids: Sequence[str] | None,
         thresholds: EvaluationThresholds | None,
-        rag_overrides: EvaluationRagOverrides | None,
         *,
         search_answer_profile_id: str | None,
         time_budget_seconds: float | None,
@@ -465,8 +413,10 @@ class EvaluationRunner:
             thresholds = thresholds.model_copy(update={"answer_correctness": None})
         deadline = _deadline(time_budget_seconds)
         cases = await self._with_same_text_equivalents(cases)
-        effective_settings = evaluation_settings(self._settings, rag_overrides)
-        pipeline = self._pipeline or RagPipeline(settings=effective_settings, flow=flow)
+        # 設定の保存は get_settings() の実体をその場で書き換える。途中で変えても、1 回の評価の
+        # 全ケースが開始時の設定で答えるよう、写しを使う（#7479）。
+        settings = self._settings.model_copy()
+        pipeline = self._pipeline or RagPipeline(settings=settings, flow=flow)
         verdicts = verdict_options(cases)
 
         concurrency = evaluation_concurrency(self._settings)
@@ -489,13 +439,10 @@ class EvaluationRunner:
                         raise _EvaluationStopped from None
                 case_result = await self._run_case(
                     case,
+                    settings=settings,
                     caller=caller,
                     pipeline=pipeline,
-                    effective_settings=effective_settings,
                     deadline=deadline,
-                    top_k=top_k,
-                    filters=filters,
-                    knowledge_base_ids=knowledge_base_ids,
                     search_answer_profile_id=search_answer_profile_id,
                     answer_model_id=answer_model_id,
                     flow=flow,
@@ -552,13 +499,10 @@ class EvaluationRunner:
         self,
         case: EvaluationCase,
         *,
+        settings: Settings,
         caller: BoundedCaller,
         pipeline: Any,
-        effective_settings: Settings,
         deadline: float | None,
-        top_k: int,
-        filters: dict[str, str] | None,
-        knowledge_base_ids: Sequence[str] | None,
         search_answer_profile_id: str | None,
         verdicts: Mapping[str, str],
         answer_model_id: str | None = None,
@@ -568,7 +512,6 @@ class EvaluationRunner:
         """1 ケース（回答と判定）を実行して結果を返す。
 
         回答は ``flow`` の経路で作る（プロファイルの解決と pipeline に同じ経路を渡す）。
-        往復のケースは 1 問にまとめて送る（``_case_query``）。
 
         回答が流量の制限（429）で失敗したら、共通の実行器が全体で待って送り直す（#2004）。
         ほかの失敗はケースの失敗にする（今までと同じ）。権限・設定の誤り・割り当ての使い切りは
@@ -581,18 +524,14 @@ class EvaluationRunner:
             return _case_skipped_result(case=case, trace_id=trace_id)
         case_started_at = perf_counter()
         # 回答に使った設定（プロファイルの pass はプロファイルの回答のモデルを当てた設定。#3574）。
-        answer_settings = effective_settings
-        query, conditions = _case_query(case)
+        answer_settings = settings
         request = SearchRequest(
-            query=query,
+            query=case.query,
+            top_k=settings.rag_search_top_k_default,
             model_id=answer_model_id if generate_answer else None,
             generate_answer=generate_answer,
-            top_k=top_k,
-            filters=_case_filters(case, filters),
-            knowledge_base_ids=list(knowledge_base_ids or []),
-            conditions=dict(conditions),
         )
-        case_limit = answer_timeout_seconds(effective_settings)
+        case_limit = answer_timeout_seconds(settings)
         limited_by_budget = remaining is not None and remaining < case_limit
         attempt_trace_ids = [trace_id]
         try:
@@ -606,7 +545,7 @@ class EvaluationRunner:
                     request.model_copy(
                         update={"search_answer_profile_id": search_answer_profile_id}
                     ),
-                    effective_settings,
+                    settings,
                 )
                 case_pipeline = self._pipeline or RagPipeline(settings=answer_settings, flow=flow)
 
@@ -617,7 +556,7 @@ class EvaluationRunner:
                 # 工程を記録する tracker は、3 番目の引数（progress_callback）として渡る。
                 answer: SearchResponse = await run_answer_with_timeout(
                     partial(case_pipeline.run, request, attempt_trace_ids[-1]),
-                    effective_settings,
+                    settings,
                     timeout_seconds=_remaining_seconds(deadline) if limited_by_budget else None,
                 )
                 return answer
@@ -634,7 +573,7 @@ class EvaluationRunner:
                 elapsed=elapsed,
                 # 監査と結果の error_type は、従来どおり元の TimeoutError にする。
                 error=exc.original_error,
-                settings=effective_settings,
+                settings=settings,
                 error_stage="timeout",
             )
             return _case_error_result(
@@ -657,7 +596,7 @@ class EvaluationRunner:
                 request=request,
                 elapsed=elapsed,
                 error=exc,
-                settings=effective_settings,
+                settings=settings,
                 error_stage="evaluation",
             )
             # LLM の応答が送り直しても未完了なら、理由と直し方の文と工程を残す（#2023）。
@@ -677,39 +616,31 @@ class EvaluationRunner:
             "success",
             elapsed_ms(case_started_at) / 1000,
         )
-        turn_runs = [
-            _TurnRun(
-                response=response,
-                conditions=conditions,
-                question=query if case.turns else None,
-            )
-        ]
         if not generate_answer:
             # 回答が無いので、標準回答との語の重なりも測らない。
             unanswered = case.model_copy(update={"standard_answer": None})
-            return _case_result(unanswered, response, None, turn_runs=turn_runs)
+            return _case_result(unanswered, response, None)
         judgement = await self._judge(
             case,
             response,
             deadline,
             caller,
             judge_model_id=_judge_model_id(self._settings, response, answer_settings),
-            turn_runs=turn_runs,
         )
         verdict = await self._read_verdict(
             case,
-            turn_runs,
+            response,
             verdicts,
             deadline,
             caller,
             judge_model_id=_judge_model_id(self._settings, response, answer_settings),
         )
-        return _case_result(case, response, judgement, turn_runs=turn_runs, verdict=verdict)
+        return _case_result(case, response, judgement, verdict=verdict)
 
     async def _read_verdict(
         self,
         case: EvaluationCase,
-        turn_runs: Sequence[_TurnRun],
+        response: SearchResponse,
         verdicts: Mapping[str, str],
         deadline: float | None,
         caller: BoundedCaller,
@@ -729,7 +660,7 @@ class EvaluationRunner:
             expected=verdicts[case.expected_verdict.casefold()],
             judge_model_id=judge_model_id,
         )
-        if (turn_runs[-1].response.diagnostics.answer or {}).get("generation_failure"):
+        if (response.diagnostics.answer or {}).get("generation_failure"):
             return base
         remaining = _remaining_seconds(deadline)
         timeout = min(
@@ -742,7 +673,7 @@ class EvaluationRunner:
         reader = self._verdict_reader
         evaluation_input = {
             "question": case.query,
-            "actual_responses": _actual_responses(case, turn_runs),
+            "actual_responses": _actual_responses(case, response),
         }
 
         async def read_once(_attempt: Attempt) -> Mapping[str, object]:
@@ -789,29 +720,24 @@ class EvaluationRunner:
         caller: BoundedCaller | None = None,
         *,
         judge_model_id: str,
-        turn_runs: Sequence[_TurnRun] | None = None,
     ) -> EvaluationAnswerJudgement | None:
         """標準回答のあるケースの回答を、主張ごとの正確性と要点の網羅で評価する（#5262）。
 
-        正確性は標準回答だけと比べる。必須の回答要点と確かめる条件は標準回答に結合せず、網羅の要点
-        （``answer_points``）として渡す（無ければ判定が標準回答の文を要点にする）。標準回答の無いケースは
+        正確性は標準回答と比べ、網羅の要点は判定が標準回答の文から取る。標準回答の無いケースは
         判定を呼ばず、正確性・網羅は未評価にする。
 
         ``judge_model_id`` は判定のモデル(#3574)。判定を完了できなかったケースにも残す。
         """
         standard_answer = (case.standard_answer or "").strip()
-        answer_points = [*case.required_answer_points, *case.required_conditions]
         evaluation_input = response.evaluation_input or {
             "question": case.query,
             "answer_text": response.answer,
         }
-        runs = list(turn_runs or [_TurnRun(response=response, conditions={})])
         if not standard_answer:
             return None
         evaluation_input = {
             **evaluation_input,
-            "actual_responses": _actual_responses(case, runs),
-            "answer_points": answer_points,
+            "actual_responses": _actual_responses(case, response),
         }
         if self._answer_judge is None:
             return None
@@ -902,15 +828,9 @@ class EvaluationRunner:
         )
 
 
-def _actual_responses(case: EvaluationCase, runs: Sequence[_TurnRun]) -> list[dict[str, str]]:
+def _actual_responses(case: EvaluationCase, response: SearchResponse) -> list[dict[str, str]]:
     """評価用のモデルに渡す、実際の質問と回答の列。"""
-    return [
-        {
-            "question": run.question if run.question is not None else case.query,
-            "answer_text": run.response.answer,
-        }
-        for run in runs
-    ]
+    return [{"question": case.query, "answer_text": response.answer}]
 
 
 def verdict_options(cases: Sequence[EvaluationCase]) -> dict[str, str]:
@@ -1080,44 +1000,12 @@ def _judged_rows[RowT: BaseModel](value: object, model: type[RowT]) -> list[RowT
     return rows
 
 
-def evaluation_settings(
-    settings: Settings,
-    overrides: EvaluationRagOverrides | None,
-) -> Settings:
-    """評価に使う設定。評価の上書き（rag_overrides）を一時適用する。
-
-    評価は検索・回答プロファイルを受け取らず、全体の既定で動く(#301)。回答は根拠付き回答(回答の記録を
-    残す回答フロー)だけなので(#594)、回答エンジンの指定は要らない(#591 では固定していた)。
-    """
-    update: dict[str, object] = {}
-    if overrides is not None:
-        mapping = {
-            "neighbor_child_count": "rag_neighbor_child_count",
-            "rerank_enabled": "rag_rerank_enabled",
-            "rrf_k": "rag_rrf_k",
-            "context_group_max_chunks": "rag_context_group_max_chunks",
-            "reference_expansion_enabled": "rag_reference_expansion_enabled",
-            "entity_expansion_enabled": "rag_entity_expansion_enabled",
-            "entity_expansion_max_chunks": "rag_entity_expansion_max_chunks",
-            "section_expansion_enabled": "rag_section_expansion_enabled",
-            "section_expansion_max_levels": "rag_section_expansion_max_levels",
-            "max_anchors_per_document": "rag_max_anchors_per_document",
-            "retrieval_max_candidates_per_document": "rag_retrieval_max_candidates_per_document",
-            "oracle_vector_target_accuracy": "oracle_vector_target_accuracy",
-            "generation_reasoning_effort": "rag_generation_reasoning_effort",
-        }
-        update.update(
-            {mapping[key]: value for key, value in overrides.model_dump(exclude_none=True).items()}
-        )
-    return settings.model_copy(update=update)
-
-
 def summarize_case_results(
     case_results: Sequence[EvaluationCaseResult],
     *,
     thresholds: EvaluationThresholds | None = None,
 ) -> EvaluationMetrics:
-    """ケースの結果を集計して評価の結果にする（評価ランナーと `score_case_answers` で共通）。
+    """ケースの結果を集計して評価の結果にする。
 
     指標は成功したケースのうち測れたものだけの平均。失敗したケースや、標準回答で評価できなかった
     ケース、回答文を生成できず参考情報へ退避したケースがあれば合格にしない。
@@ -1147,10 +1035,6 @@ def summarize_case_results(
         error_count=error_count,
         verdict_summary=_verdict_summary(results),
         group_breakdown=group_breakdown(results),
-        category_breakdown=category_breakdown(results),
-        split_breakdown=split_breakdown(results),
-        reasoning_type_breakdown=reasoning_type_breakdown(results),
-        hops_breakdown=hops_breakdown(results),
         # 回答文を生成できず参考情報へ退避したケース（この問は不合格。#5320）があれば、
         # 全体も合格にしない。
         passed=overall_passed(
@@ -1173,25 +1057,6 @@ def summarize_case_results(
         case_results=results,
         **aggregate_values,
     )
-
-
-def score_case_answers(
-    case: EvaluationCase,
-    answers: Sequence[tuple[SearchResponse, Mapping[str, str]]],
-    judgement: EvaluationAnswerJudgement | None = None,
-) -> EvaluationCaseResult:
-    """得た RAG の回答を、評価ランナーと同じ採点にかける（ケースの採点の入口）。
-
-    `answers` は最初の質問から順の（回答, その発話までに渡した既知の条件）。採点（回答の正確性・
-    正解の文書・必要な根拠）は `EvaluationRunner.run` のケースと同じ関数で行う。
-    RAG の回答（`SearchResponse`）だけを扱う。
-    """
-    if not answers:
-        raise ValueError("採点する回答がありません。")
-    runs = [
-        _TurnRun(response=response, conditions=dict(conditions)) for response, conditions in answers
-    ]
-    return _case_result(case, runs[-1].response, judgement, turn_runs=runs)
 
 
 def _ranking_metrics(retrieved_ids: list[str], relevant: set[str]) -> dict[str, float]:
@@ -1244,16 +1109,9 @@ def _case_result(
     response: SearchResponse,
     judgement: EvaluationAnswerJudgement | None,
     *,
-    turn_runs: Sequence[_TurnRun] | None = None,
     verdict: EvaluationVerdictReading | None = None,
 ) -> EvaluationCaseResult:
-    """1 ケースの回答から、測れる指標と失敗理由を求める。
-
-    `response` は最後の回答。`turn_runs`（#1284）は最初の質問からの全部の回答で、省略したときは
-    `response` だけの 1 往復とみなす。`screen_score`（#2402）は判定器も使った案内した画面の採点で、
-    省略したときは決定的な判定だけで採点する（決められなければ未判定）。
-    """
-    runs = list(turn_runs) if turn_runs else [_TurnRun(response, dict(case.conditions))]
+    """1 ケースの回答から、測れる指標と失敗理由を求める。"""
     # 同じ文書とみなす文書（同じ名前の文書・解析後の本文が同じ文書。#2086・#5325）は、正解の
     # 文書の ID にそろえて数える。そろえた引用の文書は結果に残す。
     retrieved_ids = unique_in_order(
@@ -1282,25 +1140,8 @@ def _case_result(
     evidence_recall, missing_evidence = _evidence_scores(case, response)
     observed = observed_outcome(response.diagnostics.answer, abstained=abstained)
 
-    turn_results = []
-    for index, run in enumerate(runs):
-        actual = observed_outcome(
-            run.response.diagnostics.answer, abstained=is_abstained(run.response)
-        )
-        # 自己申告の応答ラベルは記録にだけ残す。本文の採点は独立した全体評価が持つ。
-        turn_results.append(
-            EvaluationTurnResult(
-                turn=index,
-                trace_id=run.response.trace_id,
-                observed_outcome=actual.outcome,
-                outcome_source=actual.source,
-                elapsed_ms=run.response.elapsed_ms,
-            )
-        )
     # 退避した回答（#4104）は、回答の記録の構造の印で決める（本文の語では判定しない）。
-    generation_fallback = any(
-        (run.response.diagnostics.answer or {}).get("generation_failure") for run in runs
-    )
+    generation_fallback = bool((response.diagnostics.answer or {}).get("generation_failure"))
     if generation_fallback and judgement is not None and judgement.status == "completed":
         # 参考情報の原文は標準回答と合う主張になり得るので、この問は正確性に関わらず
         # 不合格（#5320）。正確性・網羅の値は判定のまま残す。
@@ -1321,11 +1162,7 @@ def _case_result(
     return EvaluationCaseResult(
         case_id=case.id,
         trace_id=response.trace_id,
-        category=case.category,
         group=case.group,
-        split=case.split,
-        reasoning_type=case.reasoning_type,
-        hops=case.hops,
         retrieved_document_ids=retrieved_ids,
         relevant_document_ids=list(case.relevant_document_ids),
         hit_document_ids=unique_in_order(hits),
@@ -1337,7 +1174,6 @@ def _case_result(
         outcome_source=observed.source,
         required_evidence_recall=evidence_recall,
         missing_evidence=missing_evidence,
-        turn_results=turn_results if case.turns else [],
         answer_evaluation=judgement,
         verdict_accuracy=float(verdict.stated == verdict.expected)
         if verdict is not None and verdict.status == "completed"
@@ -1346,7 +1182,7 @@ def _case_result(
         guardrail_warnings=response.guardrail_warnings,
         failure_reasons=list(failure_reasons),
         diagnostics=response.diagnostics,
-        elapsed_ms=round(sum(run.response.elapsed_ms for run in runs), 3),
+        elapsed_ms=round(response.elapsed_ms, 3),
         **reference_metrics,
     )
 
@@ -1381,8 +1217,7 @@ def evidence_matches_chunk(
 
     #2065・#2086。`document_id` は chunk の文書の ID の代わりに比べる ID（同じ文書とみなす文書を
     正解の文書の ID にそろえたもの）。照合は platform の採点の部品（#3240）。行の条件は MCP の根拠の
-    場所と同じ行の番号の基準と行（`row_basis`・`row_start`・`row_end`）で照合する（#3547。suite の
-    評価と同じ）。
+    場所と同じ行の番号の基準と行（`row_basis`・`row_start`・`row_end`）で照合する（#3547）。
     """
     # MCP の層は検索・回答の多くを読むので、使うときに読む（循環の import を避ける）。
     from app.mcp.tools import evidence_row_location
@@ -1471,11 +1306,7 @@ def _case_error_result(
     """評価 case の失敗を query 本文なしの診断結果に変換する。"""
     return EvaluationCaseResult(
         case_id=case.id,
-        category=case.category,
         group=case.group,
-        split=case.split,
-        reasoning_type=case.reasoning_type,
-        hops=case.hops,
         trace_id=trace_id,
         status="error",
         relevant_document_ids=list(case.relevant_document_ids),
@@ -1492,11 +1323,7 @@ def _case_skipped_result(*, case: EvaluationCase, trace_id: str) -> EvaluationCa
     skipped = "このケースは実行していません。"
     return EvaluationCaseResult(
         case_id=case.id,
-        category=case.category,
         group=case.group,
-        split=case.split,
-        reasoning_type=case.reasoning_type,
-        hops=case.hops,
         trace_id=trace_id,
         status="error",
         relevant_document_ids=list(case.relevant_document_ids),
@@ -1560,19 +1387,6 @@ def _optional_float(value: object) -> float | None:
         return None
 
 
-def category_breakdown(results: list[EvaluationCaseResult]) -> dict[str, EvaluationCategorySummary]:
-    """ケース分類別の件数。指標は全体の指標の集計に統一する。"""
-    if not any(item.category for item in results):
-        return {}
-    grouped: dict[str, list[EvaluationCaseResult]] = {}
-    for item in results:
-        grouped.setdefault(item.category or EVALUATION_UNCATEGORIZED, []).append(item)
-    return {
-        name: EvaluationCategorySummary(**_metric_breakdown(members))
-        for name, members in grouped.items()
-    }
-
-
 def _metric_breakdown(members: Sequence[EvaluationCaseResult]) -> dict[str, Any]:
     """内訳の 1 行の件数と指標。"""
     aggregate = _aggregate()
@@ -1611,94 +1425,5 @@ def group_breakdown(results: Sequence[EvaluationCaseResult]) -> dict[str, Evalua
         verdicts = _verdict_summary(members)
         breakdown[name] = EvaluationGroupSummary(
             **_metric_breakdown(members), verdict_macro_f1=verdicts.macro_f1 if verdicts else None
-        )
-    return breakdown
-
-
-def split_breakdown(results: list[EvaluationCaseResult]) -> dict[str, EvaluationSplitSummary]:
-    """区分（dev / holdout）ごとの結果（#1284）。区分のあるケースが 1 つも無ければ空にする。
-
-    指標は全体と同じく、成功したケースのうち測れたものだけの平均。区分の無いケースは unassigned。
-    """
-    if not any(result.split for result in results):
-        return {}
-    grouped: dict[str, list[EvaluationCaseResult]] = {}
-    for result in results:
-        grouped.setdefault(result.split or EVALUATION_UNASSIGNED_SPLIT, []).append(result)
-    breakdown: dict[str, EvaluationSplitSummary] = {}
-    for split, members in grouped.items():
-        aggregate = _aggregate()
-        failure_reason_counts: dict[str, int] = {}
-        for result in members:
-            if result.status == "success":
-                _accumulate_case_metrics(aggregate, result)
-            count_reasons(failure_reason_counts, result.failure_reasons)
-        breakdown[split] = EvaluationSplitSummary(
-            case_count=len(members),
-            error_count=sum(1 for result in members if result.status != "success"),
-            metrics=aggregate.means(),
-            metric_case_counts=aggregate.counts(),
-            failure_reason_counts=failure_reason_counts,
-            reasoning_type_breakdown=reasoning_type_breakdown(members),
-            hops_breakdown=hops_breakdown(members),
-        )
-    return breakdown
-
-
-def reasoning_type_breakdown(
-    results: Sequence[EvaluationCaseResult],
-) -> dict[str, EvaluationReasoningSummary]:
-    """多段の質問の種類ごとの結果（#1335）。種類のあるケースが 1 つも無ければ空にする。
-
-    種類の無いケースは unspecified。
-    """
-    if not any(result.reasoning_type for result in results):
-        return {}
-    return _reasoning_breakdown(
-        results, lambda result: result.reasoning_type or EVALUATION_UNSPECIFIED_REASONING
-    )
-
-
-def hops_breakdown(
-    results: Sequence[EvaluationCaseResult],
-) -> dict[str, EvaluationReasoningSummary]:
-    """段の数ごとの結果（#1335。key は "1"・"2" などで、段の数の順）。
-
-    段の数のあるケースが 1 つも無ければ空にする。段の数の無いケースは unspecified（最後）。
-    """
-    if not any(result.hops is not None for result in results):
-        return {}
-    ordered = sorted(results, key=lambda result: (result.hops is None, result.hops or 0))
-    return _reasoning_breakdown(
-        ordered,
-        lambda result: (
-            str(result.hops) if result.hops is not None else EVALUATION_UNSPECIFIED_REASONING
-        ),
-    )
-
-
-def _reasoning_breakdown(
-    results: Sequence[EvaluationCaseResult],
-    key: Callable[[EvaluationCaseResult], str],
-) -> dict[str, EvaluationReasoningSummary]:
-    """ケースを key で分け、根拠と回答の指標を成功したケースのうち測れたものだけで求める。"""
-    grouped: dict[str, list[EvaluationCaseResult]] = {}
-    for result in results:
-        grouped.setdefault(key(result), []).append(result)
-    breakdown: dict[str, EvaluationReasoningSummary] = {}
-    for name, members in grouped.items():
-        aggregate = _aggregate()
-        for result in members:
-            if result.status == "success":
-                _accumulate_case_metrics(aggregate, result)
-        means = aggregate.means()
-        counts = aggregate.counts()
-        breakdown[name] = EvaluationReasoningSummary(
-            case_count=len(members),
-            error_count=sum(1 for result in members if result.status != "success"),
-            metrics={metric: means[metric] for metric in EVALUATION_REASONING_METRIC_NAMES},
-            metric_case_counts={
-                metric: counts[metric] for metric in EVALUATION_REASONING_METRIC_NAMES
-            },
         )
     return breakdown

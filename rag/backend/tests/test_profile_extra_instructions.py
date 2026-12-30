@@ -484,7 +484,6 @@ async def test_evaluation_resolves_the_fields_for_its_pipeline(
     monkeypatch.setattr(evaluation_module, "RagPipeline", Pipeline)
     await evaluation_module.EvaluationRunner().run(
         cases=[EvaluationCase(id="c1", query=QUESTION)],
-        top_k=3,
         search_answer_profile_id="bv-1",
         flow=flow,
     )

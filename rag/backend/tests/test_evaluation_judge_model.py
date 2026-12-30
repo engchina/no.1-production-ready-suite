@@ -138,8 +138,6 @@ async def _run(
     )
     metrics = await runner.run(
         cases=[EvaluationCase(id="case-1", query="手順", standard_answer=BODY)],
-        top_k=3,
-        knowledge_base_ids=["kb-1"],
         search_answer_profile_id="profile-1" if profile else None,
     )
     judgement = metrics.case_results[0].answer_evaluation

@@ -85,7 +85,7 @@ async def _run(
 ) -> EvaluationMetrics:
     pipeline = _Pipeline(dict(zip([case.query for case in cases], answers, strict=True)))
     runner = EvaluationRunner(pipeline=pipeline, verdict_reader=reader)
-    return await runner.run(cases=cases, top_k=5, **options)
+    return await runner.run(cases=cases, **options)
 
 
 async def test_reversed_conclusion_changes_the_verdict_match_but_not_the_pass() -> None:

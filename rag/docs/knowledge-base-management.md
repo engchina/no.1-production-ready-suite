@@ -285,7 +285,7 @@ GET /api/documents?knowledge_base_id=kb_1&status=INDEXED&q=規程&limit=50&offse
 
 ### 6.6 評価 API
 
-品質評価（`POST /api/evaluation/jobs/run`。同期の `POST /api/evaluation/run` も同じ要求）は、範囲を要求の `knowledge_base_ids`（か `filters.knowledge_base_id`）と `search_answer_profile_id` で受ける。ケース（`cases[]`）は `id`・`query`・`relevant_document_ids`・`standard_answer` などを持ち、ケースごとの範囲は持たない。評価の指標と基準は [evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md)。
+品質評価（`POST /api/evaluation/jobs/run`）は、範囲を `search_answer_profile_id`（プロファイルの参照するナレッジベース）で受ける。ケース（`cases[]`）は `id`・`query`・`relevant_document_ids`・`standard_answer` などを持ち、ケースごとの範囲は持たない。評価の指標と基準は [evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md)。
 
 ## 7. 認可・tenant・監査
 

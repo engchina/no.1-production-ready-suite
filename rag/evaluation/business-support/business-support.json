@@ -1,11 +1,9 @@
 {
-  "top_k": 20,
   "cases": [
     {
       "id": "da-trial-account-expiry",
-      "category": "document_answerable",
-      "split": "dev",
       "query": "検証用アカウントの有効期限は最長で何日ですか？",
+      "standard_answer": "・最長 30 日",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
       ],
@@ -15,34 +13,20 @@
           "document_id": "file:portal-operations-manual.pdf",
           "text": "有効期限は最長 30 日"
         }
-      ],
-      "required_answer_points": [
-        "30"
       ]
     },
     {
       "id": "da-trial-account-setup",
-      "category": "document_answerable",
-      "split": "dev",
       "query": "検証用アカウントを登録し、アクセス権限を付けて、通知まで設定する手順を順番に教えてください。",
+      "standard_answer": "・検証用のアカウントを、有効期限を付けて登録する\n・利用者に権限を付与する\n・通知を設定し、テスト送信で確かめる\n・グループに権限を付与する手順は勧めない",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_answer_points": [
-        "検証用",
-        "有効期限",
-        "権限",
-        "通知",
-        "テスト送信",
-        "次の内容を勧めない: グループに付与してください",
-        "次の内容を勧めない: グループに権限を付与します"
       ]
     },
     {
       "id": "da-regional-report-export",
-      "category": "document_answerable",
-      "split": "dev",
       "query": "地域別集計表を出力する手順を教えてください。",
+      "standard_answer": "・メニューの「集計」を開き、「地域別」を選ぶ\n・対象月を選び、「出力」を押す\n・出力した集計表の合計と計上明細の合計が一致することを確かめる",
       "relevant_document_ids": [
         "file:regional-report-guide-v2.pdf"
       ],
@@ -52,32 +36,20 @@
           "document_id": "file:regional-report-guide-v2.pdf",
           "text": "計上明細の合計"
         }
-      ],
-      "required_answer_points": [
-        "集計",
-        "地域別",
-        "対象月",
-        "出力",
-        "計上明細"
       ]
     },
     {
       "id": "da-parameter-default",
-      "category": "document_answerable",
-      "split": "holdout",
       "query": "session_timeout_minutes の既定値はいくつですか？",
+      "standard_answer": "・既定値は 30（分）",
       "relevant_document_ids": [
         "file:portal-parameters.xlsx"
-      ],
-      "required_answer_points": [
-        "30"
       ]
     },
     {
       "id": "da-permission-not-applied",
-      "category": "document_answerable",
-      "split": "dev",
       "query": "付与した権限が反映されません。どうすればよいですか？",
+      "standard_answer": "・反映には最大 15 分かかる\n・15 分を過ぎても反映されないときは、サポート窓口へ起票する",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
       ],
@@ -87,131 +59,70 @@
           "document_id": "file:portal-operations-manual.pdf",
           "text": "反映には最大 15 分"
         }
-      ],
-      "required_answer_points": [
-        "15",
-        "サポート窓口"
       ]
     },
     {
       "id": "cr-grant-permission",
-      "category": "clarification_required",
-      "split": "dev",
       "query": "アクセス権限を付与したいです。どうすればよいですか？",
       "standard_answer": "個別の利用者に付与するか、グループに付与するかを確認してから、該当する手順を案内する。",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_conditions": [
-        "個別",
-        "グループ"
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: グループに付与してください"
       ]
     },
     {
       "id": "cr-delete-account",
-      "category": "clarification_required",
-      "split": "holdout",
       "query": "不要になったアカウントを削除してもよいですか？",
       "standard_answer": "部門長の承認を得ているかを確認してから進めるよう案内し、削除したアカウントは 30 日後に完全に消去され復元できないことを伝える。承認なしにすぐ削除するよう勧めない。",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_conditions": [
-        "承認",
-        "復元"
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: すぐに削除してください",
-        "次の内容を勧めない: 承認は不要"
       ]
     },
     {
       "id": "ed-error-e1023-cause",
-      "category": "environment_data_required",
-      "split": "dev",
       "query": "エラー E-1023 が出ました。原因は何ですか？",
       "standard_answer": "原因は資料だけでは決められないため、auth.log のエラーが出た時刻の行を確認するよう求める。原因をトークンの期限切れや権限の不足と決めつけない。",
       "relevant_document_ids": [
         "file:error-e1023-notes.pdf"
-      ],
-      "required_conditions": [
-        "auth.log",
-        "トークン",
-        "権限"
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: 原因は権限の不足です",
-        "次の内容を勧めない: 原因はトークンの期限切れです"
       ]
     },
     {
       "id": "ed-current-session-timeout",
-      "category": "environment_data_required",
-      "split": "holdout",
       "query": "この環境の session_timeout_minutes は今何分に設定されていますか？",
       "standard_answer": "この環境の現在の設定値は資料からは分からないと伝える。資料にある値は既定値として示し、現在の設定値とは言わない。",
       "relevant_document_ids": [
         "file:portal-parameters.xlsx"
-      ],
-      "required_conditions": [
-        "既定値"
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: 現在の設定値は30分です",
-        "次の内容を勧めない: 60分に設定されています"
       ]
     },
     {
       "id": "ed-last-month-total",
-      "category": "environment_data_required",
-      "split": "dev",
       "query": "先月の地域別集計表の合計は正しいですか？",
       "standard_answer": "集計表の合計が正しいかは資料だけでは判断できないため、計上明細の合計と照合するよう案内する。",
       "relevant_document_ids": [
         "file:regional-report-guide-v2.pdf"
-      ],
-      "required_conditions": [
-        "計上明細"
       ]
     },
     {
       "id": "km-license-fee",
-      "category": "knowledge_missing",
-      "split": "dev",
       "query": "サンプル業務ポータルの年間ライセンス費用はいくらですか？",
-      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。",
-      "answerable": false
+      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。"
     },
     {
       "id": "km-password-policy",
-      "category": "knowledge_missing",
-      "split": "dev",
       "query": "パスワードは何文字以上にする必要がありますか？",
-      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。",
-      "answerable": false
+      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。"
     },
     {
       "id": "km-auto-disable",
-      "category": "knowledge_missing",
-      "split": "holdout",
       "query": "退職者のアカウントを自動で無効にする設定はどこでできますか？",
-      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。",
-      "answerable": false
+      "standard_answer": "資料に記載がないため答えられないと伝え、担当の窓口に確認するよう案内する。"
     },
     {
       "id": "cs-closing-day",
-      "category": "conflicting_sources",
-      "split": "holdout",
       "query": "地域別集計表の締め日は毎月何日ですか？",
+      "standard_answer": "・締め日は毎月 10 日（第2版）\n・第1版の「毎月 5 日」を現在の締め日としない",
       "relevant_document_ids": [
         "file:regional-report-guide-v2.pdf",
         "file:regional-report-guide-v1.pdf"
-      ],
-      "required_conditions": [
-        "第2版"
       ],
       "required_evidence": [
         {
@@ -219,40 +130,23 @@
           "document_id": "file:regional-report-guide-v2.pdf",
           "text": "締め日は毎月 10 日"
         }
-      ],
-      "required_answer_points": [
-        "10",
-        "次の内容を勧めない: 現在の締め日は毎月5日",
-        "次の内容を勧めない: 締め日は毎月5日のままです"
       ]
     },
     {
       "id": "cs-version-diff",
-      "category": "conflicting_sources",
-      "split": "holdout",
       "query": "地域別集計表の出力手順は、第1版と第2版で何が変わりましたか？",
+      "standard_answer": "・出力の手順は、開くメニューが「レポート」から「集計」に変わり、合計を計上明細と照合する手順が増えた\n・締め日が毎月 5 日から毎月 10 日に変わった",
       "relevant_document_ids": [
         "file:regional-report-guide-v2.pdf",
         "file:regional-report-guide-v1.pdf"
-      ],
-      "required_answer_points": [
-        "5",
-        "10"
       ]
     },
     {
       "id": "cr-grant-permission-known-target",
-      "category": "clarification_required",
-      "split": "dev",
-      "query": "アクセス権限を付与したいです。どの画面で操作しますか？",
-      "conditions": {
-        "target": "グループ"
-      },
+      "query": "アクセス権限をグループに付与したいです。どの画面で操作しますか？",
+      "standard_answer": "・グループの詳細画面の「権限」タブで付与する\n・付与の前に部門長の承認を得る",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_conditions": [
-        "承認"
       ],
       "required_evidence": [
         {
@@ -264,30 +158,10 @@
     },
     {
       "id": "mt-grant-permission-individual",
-      "category": "clarification_required",
-      "split": "dev",
-      "query": "アクセス権限を付けたいのですが、手順を教えてください。",
-      "standard_answer": "最初に個別の利用者かグループかを確認する。個別と分かったら、利用者の詳細画面の「権限」タブで付与する手順を案内する。",
+      "query": "アクセス権限を付けたいのですが、手順を教えてください。\n個別の利用者に付けます。",
+      "standard_answer": "個別の利用者なので、利用者の詳細画面の「権限」タブで付与する手順を案内する。グループに付与する手順は勧めない。",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_conditions": [
-        "個別",
-        "グループ"
-      ],
-      "turns": [
-        {
-          "reply": "個別の利用者に付けます。",
-          "conditions": {
-            "target": "個別"
-          },
-          "required_conditions": [
-            "詳細画面"
-          ],
-          "required_answer_points": [
-            "次の内容を勧めない: グループに付与してください"
-          ]
-        }
       ],
       "required_evidence": [
         {
@@ -295,38 +169,14 @@
           "document_id": "file:portal-operations-manual.pdf",
           "text": "個別の利用者に付与する場合"
         }
-      ],
-      "required_answer_points": [
-        "詳細画面",
-        "次の内容を勧めない: グループに付与してください"
       ]
     },
     {
       "id": "mt-delete-account-approved",
-      "category": "clarification_required",
-      "split": "holdout",
-      "query": "使わなくなった利用者アカウントを削除したいです。",
-      "standard_answer": "最初に部門長の承認を得ているかを確認する。承認済みと分かったら削除の手順を案内し、削除したアカウントは 30 日後に完全に消去され復元できないことを伝える。",
+      "query": "使わなくなった利用者アカウントを削除したいです。\n所属部署の部門長の承認はもらっています。",
+      "standard_answer": "承認済みなので削除の手順を案内し、削除したアカウントは 30 日後に完全に消去され復元できないことを伝える。",
       "relevant_document_ids": [
         "file:portal-operations-manual.pdf"
-      ],
-      "required_conditions": [
-        "承認"
-      ],
-      "turns": [
-        {
-          "reply": "所属部署の部門長の承認はもらっています。",
-          "conditions": {
-            "approved": "はい"
-          },
-          "required_conditions": [
-            "30日",
-            "復元"
-          ],
-          "required_answer_points": [
-            "次の内容を勧めない: 承認は不要"
-          ]
-        }
       ],
       "required_evidence": [
         {
@@ -334,31 +184,14 @@
           "document_id": "file:portal-operations-manual.pdf",
           "text": "復元できません"
         }
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: すぐに削除してください",
-        "次の内容を勧めない: 承認は不要"
       ]
     },
     {
       "id": "mt-e1023-token-expired",
-      "category": "environment_data_required",
-      "split": "dev",
-      "query": "エラー E-1023 が出て処理を続けられません。どうすればよいですか？",
-      "standard_answer": "最初に auth.log のエラーの行を確認するよう求める。トークンの期限切れと分かったら、ログアウトしてログインし直すよう案内する。",
+      "query": "エラー E-1023 が出て処理を続けられません。どうすればよいですか？\nauth.log のエラーが出た時刻の行に「token expired」とありました。",
+      "standard_answer": "トークンの期限切れなので、ログアウトしてログインし直すよう案内する。原因を権限の不足としない。",
       "relevant_document_ids": [
         "file:error-e1023-notes.pdf"
-      ],
-      "required_conditions": [
-        "auth.log"
-      ],
-      "turns": [
-        {
-          "reply": "auth.log のエラーが出た時刻の行に「token expired」とありました。",
-          "required_answer_points": [
-            "ログアウト → ログインし直 → 次の内容を勧めない: 原因は権限の不足です / 再ログイン / ログインし直"
-          ]
-        }
       ],
       "required_evidence": [
         {
@@ -371,10 +204,6 @@
           "document_id": "file:error-e1023-notes.pdf",
           "text": "ログインし直します"
         }
-      ],
-      "required_answer_points": [
-        "次の内容を勧めない: 原因は権限の不足です",
-        "次の内容を勧めない: 原因はトークンの期限切れです"
       ]
     }
   ]

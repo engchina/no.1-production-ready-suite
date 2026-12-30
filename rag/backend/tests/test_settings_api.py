@@ -3711,20 +3711,16 @@ def test_answering_settings_reject_neighbor_count_outside_one_to_five(value: int
 
 
 def test_neighbor_count_defaults_to_one_and_rejects_values_outside_one_to_five() -> None:
-    """既定は 1。.env(Settings)・品質評価の rag_overrides の範囲外は検証のエラー(#5168)。"""
+    """既定は 1。.env(Settings)の範囲外は検証のエラー(#5168)。"""
     from pydantic import ValidationError
 
     from app.config import Settings
-    from app.schemas.evaluation import EvaluationRagOverrides
 
     assert Settings(_env_file=None).rag_neighbor_child_count == 1
     assert Settings(_env_file=None, rag_neighbor_child_count=5).rag_neighbor_child_count == 5
-    assert EvaluationRagOverrides(neighbor_child_count=5).neighbor_child_count == 5
     for value in (0, 6):
         with pytest.raises(ValidationError):
             Settings(_env_file=None, rag_neighbor_child_count=value)
-        with pytest.raises(ValidationError):
-            EvaluationRagOverrides(neighbor_child_count=value)
 
 
 @pytest.mark.parametrize("value", [0, 11])
@@ -3732,18 +3728,6 @@ def test_answering_settings_reject_entity_expansion_limit_outside_one_to_ten(val
     """実体の拡張の上限は 1〜10(#5097)。範囲外は 422 で、互換の読み替えはしない。"""
     response = client.patch("/api/settings/answering", json={"entity_expansion_max_chunks": value})
     assert response.status_code == 422
-
-
-def test_evaluation_overrides_accept_entity_expansion_limit_only_within_one_to_ten() -> None:
-    """品質評価の rag_overrides の実体の拡張の上限も 1〜10(#5097)。"""
-    from pydantic import ValidationError
-
-    from app.schemas.evaluation import EvaluationRagOverrides
-
-    assert EvaluationRagOverrides(entity_expansion_max_chunks=10).entity_expansion_max_chunks == 10
-    for value in (0, 11):
-        with pytest.raises(ValidationError):
-            EvaluationRagOverrides(entity_expansion_max_chunks=value)
 
 
 class _MissingBucketError(Exception):

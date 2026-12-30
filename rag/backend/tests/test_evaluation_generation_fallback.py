@@ -18,7 +18,7 @@ from rag_engine.generation.answering import synthesize_grounded_answer
 from rag_engine.models.llm import GroundedApplication
 
 from app.rag.answer_engine import _outcome_from_result, _SearchState
-from app.rag.evaluation import EvaluationRunner, score_case_answers
+from app.rag.evaluation import EvaluationRunner, _case_result
 from app.rag.pipeline import SearchStageProgressCallback
 from app.schemas.evaluation import (
     EvaluationAnswerJudgement,
@@ -108,7 +108,7 @@ class _Pipeline:
 
 
 async def _result(pipeline: _Pipeline) -> Any:
-    metrics = await EvaluationRunner(pipeline=pipeline).run(cases=[_case()], top_k=5)
+    metrics = await EvaluationRunner(pipeline=pipeline).run(cases=[_case()])
     return metrics, metrics.case_results[0]
 
 
@@ -226,7 +226,6 @@ async def _judged_metrics(
     ]
     return await EvaluationRunner(pipeline=_Pipelines(), answer_judge=_SupportedJudge()).run(
         cases=cases,
-        top_k=5,
         thresholds=EvaluationThresholds(answer_correctness=threshold),
     )
 
@@ -287,7 +286,7 @@ def test_an_incomplete_judgement_of_a_fallback_case_stays_unassessed() -> None:
     )
     judgement = EvaluationAnswerJudgement(status="timeout", message="合成の時間切れ")
     case = EvaluationCase(id="case-a", query=QUESTION, standard_answer=STANDARD_ANSWER)
-    result = score_case_answers(case, [(response, {})], judgement)
+    result = _case_result(case, response, judgement)
 
     assert result.answer_evaluation == judgement
     assert result.failure_reasons == ["answer_evaluation_error", "answer_generation_fallback"]

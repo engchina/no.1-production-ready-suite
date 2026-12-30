@@ -140,7 +140,6 @@ async def test_artifact_is_saved_without_answer_diagnostics(
     run_id = await evaluation_routes._save_evaluation_artifact(
         request_summary={"kind": "run"},
         result_summary=_result_with_source_text(),
-        knowledge_base_ids=[],
         passed=True,
     )
 
@@ -164,7 +163,6 @@ async def test_artifact_save_failure_logs_oracle_code(
         run_id = await evaluation_routes._save_evaluation_artifact(
             request_summary={"kind": "run"},
             result_summary=_result(),
-            knowledge_base_ids=[],
             passed=True,
         )
 

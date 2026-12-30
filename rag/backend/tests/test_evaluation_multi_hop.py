@@ -2,7 +2,7 @@
 
 - 評価セット（`rag/evaluation/multi-hop/multi-hop.json`）が今の評価のスキーマで読め、必要な根拠の
   語句が、指した資料の原稿（HTML / 表の原稿）と同梱の PDF / xlsx に実際に書いてある。
-- 必要な根拠の取得率（`evidence_chain_complete_rate`）と、種類別・段の数別の内訳。
+- 必要な根拠の取得率。
 - 資料の生成の script（`rag/scripts/generate_evaluation_corpus.py`）が、表の原稿から同梱と同じ
   xlsx を作る。多段の資料の原稿と評価セットは、実体のデータ（`rag/scripts/multi_hop_corpus.py`）から
   同梱と同じものができる（#1352）。
@@ -18,9 +18,8 @@ from typing import Any
 
 import pytest
 from pr_evaluation_scoring import contains_normalized
-from pydantic import ValidationError
 
-from app.rag.evaluation import _case_error_result, score_case_answers, summarize_case_results
+from app.rag.evaluation import _case_error_result, _case_result, summarize_case_results
 from app.schemas.evaluation import (
     EvaluationCase,
     EvaluationCaseResult,
@@ -88,35 +87,15 @@ def _xlsx_cells(path: Path) -> list[tuple[str, list[list[tuple[Any, str]]]]]:
 # ---- 評価セット ----------------------------------------------------------------------------
 
 
-def test_multi_hop_set_has_every_reasoning_type_and_both_splits() -> None:
-    """60 問以上で、種類（対照の 1 段を含む）と区分がそろい、各ケースが段ごとの根拠を持つ。"""
+def test_multi_hop_set_has_answers_and_evidence_in_every_case() -> None:
+    """60 問以上で、どのケースも期待する回答の要点と必要な根拠を持つ。"""
     _payload, request = _load_set()
     cases = request.cases
     assert 60 <= len(cases) <= 90
     assert len({case.id for case in cases}) == len(cases)
-    assert {case.reasoning_type for case in cases} == {
-        "single_hop",
-        "bridge",
-        "comparison",
-        "intra_document_reference",
-        "table_lookup",
-        "section_read",
-        "document_read",
-    }
-    for split in ("dev", "holdout"):
-        members = [case for case in cases if case.split == split]
-        # 区分のどちらにも、すべての種類がある（dev の結果だけで基準を決められるように）。
-        assert {case.reasoning_type for case in members} == {
-            case.reasoning_type for case in cases
-        }, split
-    holdout = [case for case in cases if case.split == "holdout"]
-    assert 0.3 <= len(holdout) / len(cases) <= 0.45
-    # 多段の質問が中心で、1 段の対照は数問。3 段以上の橋渡しもある。
-    assert sum(case.reasoning_type == "single_hop" for case in cases) <= 6
-    assert any(case.reasoning_type == "bridge" and (case.hops or 0) >= 3 for case in cases)
     for case in cases:
-        assert case.hops is not None and case.required_evidence, case.id
-        assert case.required_answer_points, case.id
+        assert case.required_evidence, case.id
+        assert case.standard_answer, case.id
         # 正解の文書は、必要な根拠の文書と同じ（多段は複数の文書をまたぐ）。
         assert set(case.relevant_document_ids) == {
             item.document_id for item in case.required_evidence
@@ -179,9 +158,8 @@ def test_section_read_cases_need_every_page_of_one_section() -> None:
     [inspection] = [doc for doc in builder.build_documents() if doc.file_name == builder.INSPECTION]
     reader = PdfReader(CORPUS / builder.INSPECTION)
     page_text = [page.extract_text() for page in reader.pages]
-    cases = [case for case in request.cases if case.reasoning_type == "section_read"]
+    cases = [case for case in request.cases if case.id.startswith(builder.SECTION_READ_PREFIX)]
     assert 4 <= len(cases) <= 6
-    assert {case.split for case in cases} == {"dev", "holdout"}
     chapter_of_page: dict[int, str] = {}
     current = ""
     for number, text in enumerate(page_text, start=1):
@@ -212,8 +190,8 @@ def test_document_read_cases_need_evidence_from_several_chapters() -> None:
     [inspection] = [doc for doc in builder.build_documents() if doc.file_name == builder.INSPECTION]
     reader = PdfReader(CORPUS / builder.INSPECTION)
     page_text = [page.extract_text() for page in reader.pages]
-    cases = [case for case in request.cases if case.reasoning_type == "document_read"]
-    assert {case.split for case in cases} == {"dev", "holdout"}
+    cases = [case for case in request.cases if case.id.startswith(builder.DOCUMENT_READ_PREFIX)]
+    assert cases
     html_text = _html_text(builder.INSPECTION)
     for case in cases:
         assert case.relevant_document_ids == [f"file:{builder.INSPECTION}"], case.id
@@ -251,70 +229,6 @@ def test_multi_hop_corpus_has_notation_variants_and_references() -> None:
     assert "第 4 章を参照してください" in organization
 
 
-# ---- スキーマ ------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("reasoning_type", "hops", "evidence_count"),
-    [
-        ("single_hop", 1, 1),
-        ("bridge", 3, 3),
-        ("comparison", 1, 2),
-        ("table_lookup", 1, 1),
-        ("intra_document_reference", 2, 2),
-        ("bridge", None, 1),
-    ],
-    ids=["single", "bridge", "comparison-1", "table-1", "intra", "type-only"],
-)
-def test_case_accepts_reasoning_type_and_hops(
-    reasoning_type: str, hops: int | None, evidence_count: int
-) -> None:
-    case = EvaluationCase.model_validate(
-        {
-            "id": "c",
-            "query": "q",
-            "reasoning_type": reasoning_type,
-            "hops": hops,
-            "required_evidence": [{"id": f"e{i}", "text": "t"} for i in range(evidence_count)],
-        }
-    )
-    assert (case.reasoning_type, case.hops) == (reasoning_type, hops)
-
-
-@pytest.mark.parametrize(
-    ("overrides", "message"),
-    [
-        ({"hops": 2}, "reasoning_type と一緒に"),
-        ({"reasoning_type": "single_hop", "hops": 2}, "single_hop"),
-        ({"reasoning_type": "bridge", "hops": 1}, "2 以上"),
-        ({"reasoning_type": "intra_document_reference", "hops": 1}, "2 以上"),
-        ({"reasoning_type": "bridge", "hops": 3}, "段ごとに"),
-        ({"reasoning_type": "bridge", "hops": 0}, "greater than or equal"),
-        ({"reasoning_type": "bridge", "hops": 11}, "less than or equal"),
-        ({"reasoning_type": "two_hop"}, "reasoning_type"),
-    ],
-    ids=[
-        "hops-without-type",
-        "single-hop-2",
-        "bridge-1",
-        "intra-1",
-        "fewer-evidence",
-        "zero",
-        "too-many",
-        "unknown-type",
-    ],
-)
-def test_case_rejects_inconsistent_reasoning(overrides: dict[str, Any], message: str) -> None:
-    payload: dict[str, Any] = {
-        "id": "c",
-        "query": "q",
-        "required_evidence": [{"id": "e1", "text": "a"}, {"id": "e2", "text": "b"}],
-        **overrides,
-    }
-    with pytest.raises(ValidationError, match=message):
-        EvaluationCase.model_validate(payload)
-
-
 # ---- 指標 ----------------------------------------------------------------------------------
 
 
@@ -332,32 +246,27 @@ def _response(chunks: Sequence[tuple[str, str]], answer: str = "回答", **detai
     )
 
 
-def _chain_case(case_id: str, reasoning_type: str, hops: int, **extra: Any) -> EvaluationCase:
+def _chain_case(case_id: str) -> EvaluationCase:
     return EvaluationCase.model_validate(
         {
             "id": case_id,
             "query": "q",
-            "split": "dev",
-            "reasoning_type": reasoning_type,
-            "hops": hops,
-            "required_answer_points": ["管理本部長"],
             "required_evidence": [
                 {"id": "ledger", "document_id": "ledger", "text": "SYS-101"},
                 {"id": "org", "document_id": "org", "text": "経理部の承認者は管理本部長です"},
             ],
-            **extra,
         }
     )
 
 
 def _scored(case: EvaluationCase, response: SearchResponse) -> EvaluationCaseResult:
-    return score_case_answers(case, [(response, {})])
+    return _case_result(case, response, None)
 
 
 def test_evidence_chain_complete_rate_counts_cases_with_all_evidence() -> None:
     """全部そろう・1 つ欠ける・対象外（根拠の無いケース・検索をしない回答）・失敗のケース。"""
     complete = _scored(
-        _chain_case("all", "bridge", 2),
+        _chain_case("all"),
         _response(
             [
                 ("ledger", "SYS-101 経費精算ポータル 経"),
@@ -367,19 +276,19 @@ def test_evidence_chain_complete_rate_counts_cases_with_all_evidence() -> None:
         ),
     )
     partial = _scored(
-        _chain_case("one-missing", "bridge", 2),
+        _chain_case("one-missing"),
         _response([("ledger", "SYS-101")], answer="経理部長が承認します。"),
     )
     no_evidence = _scored(
-        EvaluationCase(id="none", query="q", required_answer_points=["x"]),
+        EvaluationCase(id="none", query="q"),
         _response([("ledger", "x")], answer="x"),
     )
     clarification = _scored(
-        _chain_case("clarify", "table_lookup", 1),
+        _chain_case("clarify"),
         _response([], answer="どのシステムですか？", outcome="needs_clarification"),
     )
     failed = _case_error_result(
-        case=_chain_case("error", "bridge", 2),
+        case=_chain_case("error"),
         trace_id="t",
         elapsed=0.0,
         error=RuntimeError("失敗"),
@@ -390,14 +299,12 @@ def test_evidence_chain_complete_rate_counts_cases_with_all_evidence() -> None:
     assert partial.missing_evidence == ["org"]
     assert no_evidence.required_evidence_recall is None
     assert clarification.required_evidence_recall is None
-    assert (failed.reasoning_type, failed.hops) == ("bridge", 2)
 
     metrics = summarize_case_results([complete, partial, no_evidence, clarification, failed])
     # 再現率の平均（0.75）とは別に、全部そろったケースの割合（0.5）を見る。
     assert metrics.required_evidence_recall == 0.75
     assert "evidence_chain_complete_rate" not in metrics.model_dump()
     assert metrics.metric_case_counts["required_evidence_recall"] == 2
-    assert metrics.split_breakdown["dev"].metrics["required_evidence_recall"] == 0.75
 
 
 def test_required_evidence_matches_only_the_document_of_the_evaluation_set() -> None:
@@ -408,7 +315,7 @@ def test_required_evidence_matches_only_the_document_of_the_evaluation_set() -> 
     数えずに欠けとして出す(ファイル名・内容のハッシュで同じとみなすと、旧版の登録の無い文書の漏れが
     隠れる)。
     """
-    case = _chain_case("other-kb", "bridge", 2)
+    case = _chain_case("other-kb")
     leaked = _scored(
         case,
         _response(
@@ -422,72 +329,6 @@ def test_required_evidence_matches_only_the_document_of_the_evaluation_set() -> 
 
     assert (leaked.required_evidence_recall, leaked.missing_evidence) == (0.5, ["org"])
     assert "evidence_miss" in leaked.failure_reasons
-
-
-def test_reasoning_and_hops_breakdowns() -> None:
-    """種類別・段の数別に、根拠の再現率・連鎖の完全率・期待する語の一致率と件数を出す。"""
-    bridge_ok = _scored(
-        _chain_case("b1", "bridge", 2),
-        _response(
-            [("ledger", "SYS-101"), ("org", "経理部の承認者は管理本部長です")],
-            answer="管理本部長です。",
-        ),
-    )
-    bridge_miss = _scored(
-        _chain_case("b2", "bridge", 2), _response([("ledger", "SYS-101")], answer="わかりません")
-    )
-    comparison = _scored(
-        _chain_case("c1", "comparison", 1, split="holdout"),
-        _response(
-            [("ledger", "SYS-101"), ("org", "経理部の承認者は管理本部長です")],
-            answer="管理本部長",
-        ),
-    )
-    single = _scored(
-        EvaluationCase(id="s1", query="q", required_answer_points=["x"]),
-        _response([("ledger", "x")], answer="x"),
-    )
-    failed = _case_error_result(
-        case=_chain_case(
-            "b3", "bridge", 3, required_evidence=[{"id": f"e{i}", "text": "t"} for i in range(3)]
-        ),
-        trace_id="t",
-        elapsed=0.0,
-        error=RuntimeError("失敗"),
-    )
-    metrics = summarize_case_results([bridge_ok, bridge_miss, comparison, single, failed])
-
-    assert list(metrics.reasoning_type_breakdown) == ["bridge", "comparison", "unspecified"]
-    bridge = metrics.reasoning_type_breakdown["bridge"]
-    assert (bridge.case_count, bridge.error_count) == (3, 1)
-    from app.schemas.evaluation import EVALUATION_METRIC_NAMES
-
-    assert set(bridge.metrics) == set(EVALUATION_METRIC_NAMES)
-    assert bridge.metrics["required_evidence_recall"] == 0.75
-    assert bridge.metric_case_counts["required_evidence_recall"] == 2
-    assert metrics.reasoning_type_breakdown["comparison"].metrics["required_evidence_recall"] == 1
-    unspecified = metrics.reasoning_type_breakdown["unspecified"]
-    assert unspecified.metrics["required_evidence_recall"] is None
-    assert unspecified.metrics["answer_correctness"] is None
-    # 段の数の順（無いケースは最後）。
-    assert list(metrics.hops_breakdown) == ["1", "2", "3", "unspecified"]
-    assert metrics.hops_breakdown["2"].metrics["required_evidence_recall"] == 0.75
-    assert metrics.hops_breakdown["3"].error_count == 1
-    # 区分の中の内訳。
-    dev = metrics.split_breakdown["dev"]
-    assert set(dev.reasoning_type_breakdown) == {"bridge"}
-    assert metrics.split_breakdown["holdout"].hops_breakdown["1"].case_count == 1
-
-
-def test_breakdowns_are_empty_without_reasoning_fields() -> None:
-    result = _scored(
-        EvaluationCase(id="s", query="q", required_answer_points=["x"]),
-        _response([("doc", "x")], answer="x"),
-    )
-    metrics = summarize_case_results([result])
-    assert metrics.reasoning_type_breakdown == {}
-    assert metrics.hops_breakdown == {}
-    assert "evidence_chain_complete_rate" not in metrics.model_dump()
 
 
 @pytest.mark.parametrize(
@@ -594,26 +435,24 @@ def test_generator_sources_only_writes_sources_and_set(tmp_path: Path) -> None:
 
 
 def test_multi_hop_set_keeps_the_original_cases() -> None:
-    """#1335 の 33 問が先頭に同じ順で残り、#1352 の問は dev / holdout の両方にある。"""
+    """#1335 の 33 問が先頭に同じ順で残り、#1352 の問が続く。"""
     builder = _source_builder()
     _payload, request = _load_set()
     original = [spec.id for spec in builder.ORIGINAL_CASES]
     assert len(original) == ORIGINAL_CASE_COUNT
     assert [case.id for case in request.cases[:ORIGINAL_CASE_COUNT]] == original
     for spec, case in zip(builder.ORIGINAL_CASES, request.cases, strict=False):
-        assert (case.query, case.required_answer_points) == (spec.query, list(spec.keywords))
+        assert case.query == spec.query
+        assert case.standard_answer == "\n".join(f"・{keyword}" for keyword in spec.keywords)
     added = request.cases[ORIGINAL_CASE_COUNT:]
     assert len(added) >= 30
-    assert {case.split for case in added} == {"dev", "holdout"}
 
 
 def test_multi_hop_corpus_is_larger_than_the_default_context() -> None:
     """既定の top_k で資料の全部が文脈に入らない大きさ（子 chunk の見積もりが 200 以上）。"""
     builder = _source_builder()
-    payload, _request = _load_set()
     counts = builder.estimate_chunks(builder.build_documents())
     assert sum(counts.values()) >= 200
-    assert sum(counts.values()) >= 10 * payload["top_k"]
     # システム台帳は 50〜100 行。
     assert 50 <= len(builder.SYSTEMS) <= 100
 
@@ -641,7 +480,7 @@ def test_multi_hop_corpus_has_confusing_entities_and_documents() -> None:
 def test_multi_hop_set_declares_superseded_versions() -> None:
     """旧版の 2 文書は、新しい版に置き換えた文書として取り込む（#1366）。
 
-    旧版の文を根拠にする問（版の比較）だけが、旧版も検索する（`include_superseded`）。
+    旧版の文を根拠にする問は、版の比較の 2 問だけ。
     """
     payload, request = _load_set()
     assert payload["document_versions"] == [
@@ -652,13 +491,12 @@ def test_multi_hop_set_declares_superseded_versions() -> None:
         },
     ]
     superseded = {entry["document_id"] for entry in payload["document_versions"]}
-    marked = {case.id for case in request.cases if case.include_superseded}
     uses_old = {
         case.id
         for case in request.cases
         if superseded & {item.document_id for item in case.required_evidence}
     }
-    assert marked == uses_old == {"cmp-approval-deadline-versions", "cmp-hrm-maintenance-versions"}
+    assert uses_old == {"cmp-approval-deadline-versions", "cmp-hrm-maintenance-versions"}
 
 
 def test_severity_comparison_requires_the_ranking_written_in_the_ledger() -> None:

@@ -1,17 +1,14 @@
 ---
 id: D-7456
-status: approved
+status: superseded
 decided: 2026-12-30
 issue: 7456
-guards:
-  - rag/backend/tests/test_evaluation_search_only_oracle.py
-  - rag/backend/tests/test_oracle_schema_cli.py
-  - rag/backend/tests/test_answer_flows.py
-  - rag/frontend/e2e/evaluation-suite.spec.ts
-  - rag/frontend/e2e/search-review.spec.ts
+guards: []
 ---
 
 # D-7456 RAG の品質評価は RAG 検索を測り、「拡張あり」はスイッチで選ぶ
+
+> この決定は [D-7479](./D-7479-evaluation-screen-fields-only.md) に置き換えた（評価セットと実行の項目を画面で使うものだけにした。ほかの規則は D-7479 が引き継ぐ）。
 
 ## 決定
 

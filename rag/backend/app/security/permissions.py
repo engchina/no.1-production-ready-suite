@@ -731,7 +731,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/search/answers/{trace_id}/trace"): _ANSWER_USE,
     ("GET", "/search/answers/{trace_id}/trace/spans/{span_id}/{slot}/body"): _ANSWER_USE,
     # ---- 検索・回答プロファイル: 品質評価 ----
-    ("POST", "/evaluation/run"): _any(MENU_EVALUATION),
     # 評価リクエストの Excel のテンプレートと検証（#2065。保存しない）。
     ("GET", "/evaluation/cases/template"): _any(MENU_EVALUATION),
     ("POST", "/evaluation/cases/import"): _any(MENU_EVALUATION),

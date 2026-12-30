@@ -28,18 +28,18 @@
 | `logistics-organization-rules.pdf` | **別の会社**（サンプル物流社）の組織規程（略号「経」「総」「情」がサンプル社と衝突する） |
 | `logistics-system-ledger.xlsx` | **別の会社**のシステム台帳（20 行。略称 `OMS`・`BMS`・`DMS` がサンプル社と衝突する） |
 | `server-room-inspection.pdf` | サーバー室の定期点検要領（13 ページ。準備・設備ごとの点検・中止の条件・記録・点検の後の作業の章を改ページで 2〜3 ページに分ける。#1438。下の「章節の読み切り」） |
-| `multi-hop.json` | 評価セット（77 問。dev 45 問・holdout 32 問。先頭の 33 問は #1335 のまま、後ろの 5 問は #1438 の章節の読み切り、最後の 3 問は #1503 の件数・章の範囲を示した網羅の問）。`relevant_document_ids` と `required_evidence[].document_id` は `file:<ファイル名>`。文書の版（旧版 → 新しい版）は `document_versions`（#1366） |
+| `multi-hop.json` | 評価セット（77 問。先頭の 33 問は #1335 のまま、後ろの 5 問は #1438 の章節の読み切り、最後の 3 問は #1503 の件数・章の範囲を示した網羅の問）。`relevant_document_ids` と `required_evidence[].document_id` は `file:<ファイル名>`。文書の版（旧版 → 新しい版）は `document_versions`（#1366） |
 | `sources/*.html` | PDF の原稿（`multi_hop_corpus.py` が作る） |
 | `sources/*.workbook.json` | xlsx の原稿（シートの前書き・表頭・行。`multi_hop_corpus.py` が作る） |
 
 ### 資料の大きさ
 
-既定の検索（`top_k` = 20）で資料の全部が文脈に入らない大きさにしています（#1335 は 7 文書・31 chunk で、A の文脈が
+1 回の検索で資料の全部が文脈に入らない大きさにしています（#1335 は 7 文書・31 chunk で、A の文脈が
 全ケースで資料の全部になり、当時の根拠の完全集計が天井だった）。
 
 - 子 chunk は 241（PDF 139・xlsx 102）。PDF は Docling の解析と既定の親子階層の分割での実測（ローカルの Docling
   サービスで確認）。xlsx は Excel を 1 行 = 1 chunk に分ける #1349 の後の数（行と前書きの 1 つ）で、#1349 の前は
-  複数の行が 1 つの chunk になるため少なくなります（それでも PDF だけで `top_k` の 7 倍）。
+  複数の行が 1 つの chunk になるため少なくなります。
   `multi_hop_corpus.estimate_chunks` が同じ数を見積もり、テストが 200 以上を確かめます。
 - PDF の大半は運用要領（82）で、ほかの規程は章ごとに 1 chunk（4〜6）です。台帳の行（計 100）と運用要領の章が、
   橋渡しの実体（システム）をまぎらわしくします。
@@ -83,53 +83,47 @@
   - 資料を増やしても #1335 の問の正解が変わらないこと（例: 重要度 A かつ極秘のシステムは今も 2 つ、情報システム部が
     担当するシステムは 1 つ）は、`multi_hop_corpus.py` が作るときに確かめます（変わると作らずに止まる）。
 
-## 質問の種類と段の数
+## 質問の種類
 
-各ケースは種類（`reasoning_type`）と段の数（`hops`。根拠をたどる回数。比べる質問は 1 つの実体あたりの回数）を
-持ち、`required_evidence` に**段ごとの根拠**を全部書いています（`hops` 以上の件数）。
+質問の種類は ID の先頭で分かります。各ケースは `required_evidence` に**段ごとの根拠**を全部書いています。
 
-| 種類 | 内容 | dev | holdout |
-|---|---|---|---|
-| `bridge` | 橋渡し（A の属性で B を引き、B の属性で答える。2〜5 段） | 19 | 14 |
-| `comparison` | 2 つの実体の属性を比べる（略称が衝突する 2 つ・旧版との比較を含む） | 6 | 5 |
-| `intra_document_reference` | 同じ文書の中の参照をたどる | 6 | 3 |
-| `table_lookup` | 本文の実体で表の行を引く（表の中の絞り込み・別の会社の台帳を含む） | 6 | 4 |
-| `single_hop` | 1 つの根拠で答えられる（対照） | 3 | 3 |
-| `section_read` | 複数ページの章節を読み切る（必要な根拠が同じ章節の別々のページにある。#1438・#1503） | 4 | 2 |
-| `document_read` | 文書全体の複数の章に散らばる記載を、件数・章の範囲を示して網羅させる（#1503） | 1 | 1 |
+| ID の先頭 | 内容 | 問の数 |
+|---|---|---|
+| `br-` | 橋渡し（A の属性で B を引き、B の属性で答える。2〜5 段） | 33 |
+| `cmp-` | 2 つの実体の属性を比べる（略称が衝突する 2 つ・旧版との比較を含む） | 11 |
+| `ir-` | 同じ文書の中の参照をたどる | 9 |
+| `tl-` | 本文の実体で表の行を引く（表の中の絞り込み・別の会社の台帳を含む） | 10 |
+| `sh-` | 1 つの根拠で答えられる（対照） | 6 |
+| `sr-` | 複数ページの章節を読み切る（必要な根拠が同じ章節の別々のページにある。#1438・#1503） | 6 |
+| `dr-` | 文書全体の複数の章に散らばる記載を、件数・章の範囲を示して網羅させる（#1503） | 2 |
 
-- 段の数は 1 段 12 問・2 段 35 問・3 段 13 問・4 段 13 問・5 段 4 問です。
 - 先頭の 33 問は #1335 のまま（ID・質問・期待する語・根拠の文を変えていない）で、#1335 の結果と比べられます。
-  #1352 で足した 36 問（dev 20・holdout 16）は、足した実体（名前の似たシステム・部署、略称の衝突、表記ゆれ、旧版・
+  #1352 で足した 36 問は、足した実体（名前の似たシステム・部署、略称の衝突、表記ゆれ、旧版・
   別の会社）を使います。
-- 区分は、dev・holdout のどちらにもすべての種類が入るように分け、同じ質問の言い換えを両方に入れていません
-  （holdout は dev と同じ型の質問を、別の実体・別の資料の組み合わせで聞きます）。holdout の結果を見て評価セットを
-  直したら、そのケースは dev に移します。
 - 結論に要る規則は資料に書きます。重要度の高低を比べる問（`cmp-pms-severity`）は、台帳の前書きの重要度の順位（`ledger-severity-order`）も必要な根拠です。
 - 必要な根拠の語句は、指した資料の原稿に実際に書いてある文です（テストが原稿と同梱の PDF / xlsx で照合します）。
   台帳（xlsx）の根拠は、行を指すシステム ID のセル（`SYS-101` など）にしています。前処理 `excel_to_jsonl` は 1 行を
   1 記録にするため、その行を引用で取れたかを測れます。
-- すべて答えられる質問です。確認済みの必須要点（`required_answer_points`）は、正確性の意味上の比較に使います。
+- すべて答えられる質問です。期待する語は、期待する回答の要点（`standard_answer`）に 1 行 1 つで書いています。
 
 ## 章節の読み切り（#1438）
 
 手順・一覧・条件のまとまりが複数ページの章節にあり、検索で当たった 1 つの根拠（chunk の抜粋）では全部の項目がそろわない
-問を 5 問（dev 3・holdout 2。種類 `section_read`）入れています。資料は `server-room-inspection.pdf`（サーバー室の定期点検
+問を 5 問（`sr-`）入れています。資料は `server-room-inspection.pdf`（サーバー室の定期点検
 要領。ほかの資料と実体を共有せず、#1335・#1352 の問の正解を変えない）で、章の中を改ページで 2〜3 ページに分け、各ページの
 終わりに点検表の欄の表を置きます（表が本文の子 chunk を区切るので、ページごとの本文が別々の chunk になる）。
 
-| ID | 区分 | 章節 | 必要な根拠のページ |
-|---|---|---|---|
-| `sr-inspection-preparation` | dev | 第 2 章 点検の前の準備（3 ページ） | p.2・p.3・p.4 |
-| `sr-inspection-equipment-values` | dev | 第 3 章 設備ごとの点検（3.1〜3.3 の節が 1 ページずつ。節を 1 つ読んでも足りず、親の章を読む） | p.5・p.6・p.7 |
-| `sr-inspection-record-items` | dev | 第 5 章 点検の記録（2 ページ） | p.10・p.11 |
-| `sr-inspection-stop-conditions` | holdout | 第 4 章 点検を中止する条件（2 ページ） | p.8・p.9 |
-| `sr-inspection-after-tasks` | holdout | 第 6 章 点検の後の作業（2 ページ） | p.12・p.13 |
+| ID | 章節 | 必要な根拠のページ |
+|---|---|---|
+| `sr-inspection-preparation` | 第 2 章 点検の前の準備（3 ページ） | p.2・p.3・p.4 |
+| `sr-inspection-equipment-values` | 第 3 章 設備ごとの点検（3.1〜3.3 の節が 1 ページずつ。節を 1 つ読んでも足りず、親の章を読む） | p.5・p.6・p.7 |
+| `sr-inspection-record-items` | 第 5 章 点検の記録（2 ページ） | p.10・p.11 |
+| `sr-inspection-stop-conditions` | 第 4 章 点検を中止する条件（2 ページ） | p.8・p.9 |
+| `sr-inspection-after-tasks` | 第 6 章 点検の後の作業（2 ページ） | p.12・p.13 |
 
 - 必要な根拠（`required_evidence`）は同じ章の別々のページの文で、テストが原稿の改ページ（`multi_hop_corpus.py` の
   `Document.pages`）と同梱の PDF のページで照合します（`test_section_read_cases_need_every_page_of_one_section`）。
-- 見る値: `reasoning_type=section_read` の `required_evidence_recall`（必要な箇所の取得率）と
-  `requirement_coverage`。A（RAG の回答）は検索の上位に章節の全部のページが入らないと欠け、D（業務 Agent）は根拠の
+- 見る値: `sr-` の問の `required_evidence_recall`（必要な箇所の取得率）。A（RAG の回答）は検索の上位に章節の全部のページが入らないと欠け、D（業務 Agent）は根拠の
   `section`（属する章節の頁の範囲・文字数）を見て `rag_read_section` で章節を読み切ると取れます（読んだ chunk は D の引用
   に入る）。章節の読み切りが効いたかは、D の Run の `rag_read_section` の呼び出しと、`sr-inspection-equipment-values` で
   `up` を使ったか（節から親の章へ上がったか）で確かめます。
@@ -142,25 +136,24 @@
 「すべて挙げて」の問で、見えている数件の根拠で章節の拡張が足りなくなった
 （#1503）。件数・章の範囲を示した網羅の問を 3 問足しています（資料は同じ `server-room-inspection.pdf`）。
 
-| ID | 区分 | 種類 | 必要な根拠 |
-|---|---|---|---|
-| `sr-inspection-stop-six` | dev | `section_read` | 第 4 章の中止の条件 6 つ（p.8・p.9 に 3 つずつ） |
-| `dr-inspection-business-day-five` | dev | `document_read` | 「営業日」で期限が決められた作業 5 つ（第 2 章 p.2〜4 の 3 つ・第 6 章 p.13 の 2 つ） |
-| `dr-inspection-sheet-columns` | holdout | `document_read` | 第 2〜6 章の点検表の欄の表（9 ページ分） |
+| ID | 必要な根拠 |
+|---|---|
+| `sr-inspection-stop-six` | 第 4 章の中止の条件 6 つ（p.8・p.9 に 3 つずつ） |
+| `dr-inspection-business-day-five` | 「営業日」で期限が決められた作業 5 つ（第 2 章 p.2〜4 の 3 つ・第 6 章 p.13 の 2 つ） |
+| `dr-inspection-sheet-columns` | 第 2〜6 章の点検表の欄の表（9 ページ分） |
 
 - 点検表の欄の表の根拠（`sheet-<項目の ID>`）は、表の「書くこと」の値のうち、資料の中で表にしか現れない値です
   （本文にも現れる値は本文の chunk の引用でも一致するので使わない。p.7・p.9・p.11 の表は該当の値が無く、根拠に入れて
   いない）。`test_document_read_cases_need_evidence_from_several_chapters` が、根拠が 2 つ以上の章にあることと、
   値が表にしか現れないことを確かめます。
-- 見る値: 拡張 on / off の `reasoning_type=document_read`・`section_read` の `required_evidence_recall` と、回答の診断の
-  `section_expansion`（段・止めた理由）。検索の上位に全部の根拠が入る top_k（既定の 20）では拡張が要らないことがあるため、
-  拡張の効き目は top_k 1 でも比べます。
+- 見る値: 拡張 on / off の `dr-`・`sr-` の問の `required_evidence_recall` と、回答の診断の
+  `section_expansion`（段・止めた理由）。検索の上位に全部の根拠が入ると、拡張が要らないことがあります。
 
 ## 指標
 
 [../README.md](../README.md#評価の指標)と同じ指標だけを使います。
 必要な根拠は `required_evidence_recall`、回答の要点は意味上の正確性で測ります。
-`reasoning_type_breakdown` / `hops_breakdown`と`split_breakdown`の内訳も同じ指標と対象件数です。
+種類ごとに見るときは、Excel の「分類」に書きます（下の「取り込んで評価する」）。
 
 ## 資料を作り直す
 
@@ -187,9 +180,8 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 文書詳細の「文書の置き換え」で登録します。旧版は既定で回答の検索から外れるため、今の版を尋ねる問に旧版の期限・
 保守枠が混ざりません（#1335 の再評価では、登録していなかったために旧版を使った誤答が A 2 件・D 2 件あった）。
 
-- 旧版の文を根拠にする問（版の比較: `cmp-approval-deadline-versions`・`cmp-hrm-maintenance-versions`）は
-  `include_superseded: true` を持ち、A はそのケースだけ利用者が旧版・変更点を尋ねるときと同じく `filters` の
-  `include_superseded=true` で旧版も検索します。D（業務 Agent）は、質問から旧版が要ると判断して `rag_chat` /
+- 旧版の文を根拠にする問（版の比較: `cmp-approval-deadline-versions`・`cmp-hrm-maintenance-versions`）は、RAG の
+  「品質評価」では旧版を検索しないため、旧版の根拠が欠けます。D（業務 Agent）は、質問から旧版が要ると判断して `rag_chat` /
   `rag_search` の真偽値の引数 `include_superseded: true` を自分で渡す必要があります（渡さなければ旧版の
   根拠が欠けます。#1392 より前は `filters` に真偽値を渡して入力の検証で拒否されていました）。旧版を含めない検索の
   結果には当たった文書の旧版（`older_versions`）が出て、質問の年度・版が旧版のタイトル・文書名に当たると、Agent が
@@ -207,15 +199,12 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 [業務支援の評価セット](../business-support/README.md#取り込んで評価する)と同じで、索引の後に旧版の 2 文書を文書詳細の
 「文書の置き換え」で登録します（上の「旧版の扱い」）。
 
-- 種類・区分ごとに見るときは、Excel の「分類」の列に `dev / bridge` のように書きます。結果に分類ごとの指標が出ます
-  （Excel に `split`・`reasoning_type`・`hops` の列は無い）。
-- 版の比較の 2 問（`include_superseded: true`）は、画面では旧版を検索に含められないため、旧版の根拠が欠けます。この 2 問は
-  外すか、API（`POST /api/evaluation/jobs/run`）で文書 ID に置き換えた評価セットを渡します。
-
+- 種類ごとに見るときは、Excel の「分類」の列に `bridge` のように書きます。結果に分類ごとの指標が出ます。
+- 版の比較の 2 問は、旧版を検索に含められないため外します（上の「旧版の扱い」）。
 - 実体の層（[rag-engine.md](../../docs/rag-engine.md) の `RAG_ENTITY_INDEX_ENABLED`）の効果は、文書レシピの「実体の抽出」の
   有り / 無しで別のナレッジベースに取り込み、「拡張あり」をオンにして比べます（同じナレッジベースに両方を入れると、
   実体を持つ文書が両方の検索範囲に入る。オフのままでは拡張が動かない。#1362・#7456）。
-- 見る値は、分類 `dev / bridge` の `required_evidence_recall` と、1 段の対照（`single_hop`）が下がらないことです。足した根拠は
+- 見る値は、橋渡し（`br-`）の `required_evidence_recall` と、1 段の対照（`sh-`）が下がらないことです。足した根拠は
   回答の診断の `entity_expansion` で確かめます。
 - 決定論の確認（CI）: `rag/backend/tests/test_entity_layer.py` が、この資料の原稿から作った chunk で、bridge の
   全問の台帳の行・組織規程の略号と承認者の根拠が 1 段の拡張で足されることを確かめます。取れないのは、運用要領の連携元から
@@ -231,11 +220,11 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 全角 / 半角の名寄せ（#1336・#1350）・評価セットを大きくする（#1352。この資料）を行ってから、同じ評価で判断し直す
 ことにしました。
 
-- **判断し直す条件**: 上の後に、この大きさの資料（241 chunk）で dev の `bridge` の `required_evidence_recall` が
-  A（既定の `top_k` = 20）と D の両方で選んだ基準の閾値未満で、欠けた根拠（`missing_evidence`）の過半が、同じ質問のかけ直しで
+- **判断し直す条件**: 上の後に、この大きさの資料（241 chunk）で橋渡し（`br-`）の `required_evidence_recall` が
+  A と D の両方で選んだ基準の閾値未満で、欠けた根拠（`missing_evidence`）の過半が、同じ質問のかけ直しで
   「検索の結果（citations）に出ない」（`evidence_limit` で切れたのではない）ものなら、実体の層の Issue を作ります。
-- 資料の全部が文脈に入らないため、A の `bridge` が 1.00 にならないことを先に確かめます（1.00 なら資料がまだ小さい）。
+- 資料の全部が文脈に入らないため、A の橋渡し（`br-`）が 1.00 にならないことを先に確かめます（1.00 なら資料がまだ小さい）。
 - #1335 の 33 問だけの値（先頭の 33 問）も出し、1 回目の評価と比べます。増えた資料で #1335 の問だけが下がったなら、
   まぎらわしい実体（似た名前・略称の衝突・旧版）に検索が引かれています。
-- 1 段の対照（`single_hop`）も低いときは、多段ではなく検索そのものの問題として先に切り分けます。表記ゆれ（全角 /
+- 1 段の対照（`sh-`）も低いときは、多段ではなく検索そのものの問題として先に切り分けます。表記ゆれ（全角 /
   半角・略称）を含むケースだけが低いときは、名寄せ（NFKC・別名）の効果を見込めます。

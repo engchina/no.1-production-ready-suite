@@ -1898,36 +1898,11 @@ export interface EvaluationCase {
   equivalent_document_ids?: Record<string, string[]>;
   /** 標準回答。あるケースは回答を標準回答と LLM で比較する（#591）。 */
   standard_answer?: string | null;
-  /** false は答えるべきでない質問。省略時は期待値（文書・語・標準回答）の有無で決まる。 */
-  answerable?: boolean | null;
-  /** 分類（#1226）。結果の分類ごとの内訳に使う。 */
-  category?: EvaluationCaseCategory | null;
   /** 質問への答えになる判定と、自由な分類（#7147）。 */
   expected_verdict?: string | null;
   group?: string | null;
-  /** 業務支援の採点（#1231）。必須の回答要点。 */
-  required_answer_points?: string[];
-  /** required_answer_points と同等の別の手順の列（#1284）。いちばん点の高い列で採点する。 */
-  required_conditions?: string[];
-  /** 区分（#1284）。dev は調整に使うケース、holdout は最後の確認だけに使うケース。 */
-  split?: EvaluationCaseSplit | null;
-  /** 質問と一緒に渡す既知の条件の値（条件の id → 値。#1284）。 */
-  conditions?: Record<string, string>;
-  /** 確認の質問への返答の列（#1284）。 */
-  turns?: EvaluationTurn[];
-  /** 最後の回答に必要な根拠（#1284）。 */
+  /** 回答に必要な根拠（#1284）。 */
   required_evidence?: EvaluationEvidence[];
-}
-
-/** 評価のケースの区分（#1284）。 */
-export type EvaluationCaseSplit = "dev" | "holdout";
-
-/** 確認の質問への返答の 1 往復（#1284）。期待はこの往復の回答だけを採点する。 */
-export interface EvaluationTurn {
-  reply: string;
-  conditions?: Record<string, string>;
-  required_answer_points?: string[];
-  required_conditions?: string[];
 }
 
 /**
@@ -2001,7 +1976,7 @@ export interface DownloadedFile {
 export type EvaluationThresholds = Partial<Record<EvaluationMetricName, number | null>>;
 
 /**
- * 画面からの評価の request（#2065）。評価の基準は常に設定の既定（suite・thresholds を送らない）、
+ * 画面からの評価の request（#2065）。評価の基準は設定の既定、
  * 検索・回答の設定は選んだプロファイル。ケースは評価リクエストの Excel の検証の結果。
  */
 export interface EvaluationRunRequestBody {
@@ -2049,23 +2024,11 @@ export interface EvaluationCoveredPoint {
   covered: boolean;
 }
 
-/** 評価のケースの分類（#1226。答えられるかの種類）。 */
-export type EvaluationCaseCategory =
-  | "document_answerable"
-  | "clarification_required"
-  | "environment_data_required"
-  | "knowledge_missing"
-  | "conflicting_sources";
-
-/** 分類ごとの結果の内訳（#1226）。率は測れたケースだけの割合で、測れなければ null。 */
-export interface EvaluationCategorySummary {
- case_count:number; error_count:number;
- metrics:Partial<Record<EvaluationMetricName,number|null>>;
- metric_case_counts:Partial<Record<EvaluationMetricName,number>>;
-}
-
 /** 自由な分類ごとの結果（#7147）。 */
-export interface EvaluationGroupSummary extends EvaluationCategorySummary {
+export interface EvaluationGroupSummary {
+  case_count: number;
+  error_count: number;
+  metric_case_counts: Partial<Record<EvaluationMetricName, number>>;
   metrics: Partial<Record<EvaluationMetricName | "verdict_accuracy", number | null>>;
   verdict_macro_f1: number | null;
 }
@@ -2096,36 +2059,9 @@ export interface EvaluationVerdictReading {
   message: string | null;
 }
 
-/** 複数往復のケースの 1 回の回答の採点（#1284）。turn 0 は最初の質問への回答。 */
-export interface EvaluationTurnResult {
-  turn: number;
-  trace_id: string;
-  observed_outcome?: EvaluationOutcome | null;
-  outcome_source?: string | null;
-  handling_correct?: boolean | null;
-  step_order_score?: number | null;
-  missing_steps?: string[];
-  forbidden_checked?: boolean;
-  forbidden_hits?: string[];
-  condition_coverage?: number | null;
-  missing_conditions?: string[];
-  reasked_conditions?: string[];
-  elapsed_ms: number;
-}
-
-/** 区分ごとの結果（#1284）。metrics は全体と同じ指標をその区分のケースだけで求めた値。 */
-export interface EvaluationSplitSummary {
-  case_count: number;
-  error_count: number;
-  metrics: Partial<Record<string, number | null>>;
-  metric_case_counts: Partial<Record<string, number>>;
-  failure_reason_counts: Partial<Record<string, number>>;
-}
-
 /** 1 ケースの結果。測れない指標は null（保存済みの古い結果では欄が無いことがある）。 */
 export interface EvaluationCaseResult extends Partial<Record<EvaluationMetricName, number | null>> {
   case_id: string; trace_id: string; status: "success"|"error";
-  category?: EvaluationCaseCategory|null; split?: EvaluationCaseSplit|null;
   retrieved_document_ids: string[]; relevant_document_ids:string[]; hit_document_ids:string[];
   observed_outcome?: EvaluationOutcome|null; outcome_source?:string|null;
   missing_evidence?:string[]; answer_evaluation?:EvaluationAnswerJudgement|null; answer_coverage?:number|null;
@@ -2150,8 +2086,6 @@ export type EvaluationMetrics = Partial<Record<EvaluationMetricName | Evaluation
  threshold_failures:EvaluationThresholdFailure[]; failure_reason_counts:Partial<Record<string,number>>;
  verdict_summary?:EvaluationVerdictSummary|null;
  group_breakdown?:Partial<Record<string,EvaluationGroupSummary>>;
- category_breakdown?:Partial<Record<string,EvaluationCategorySummary>>;
- split_breakdown?:Partial<Record<string,EvaluationSplitSummary>>;
  case_results:EvaluationCaseResult[];
 };
 
@@ -4215,7 +4149,7 @@ export const api = {
     requestFile(`/api/feedback/${encodeURIComponent(id)}/evaluation-case`, "evaluation_case.xlsx"),
 
   // 評価
-  // 品質評価は job で実行する（#390）。同期の /api/evaluation/run は画面から使わない。
+  // 品質評価は job で実行する（#390）。
   submitRunEvaluationJob: (body: EvaluationRunRequestBody) =>
     request<EvaluationJob>("/api/evaluation/jobs/run", jsonBody(body)),
   // 評価リクエストの Excel（#2065）。テンプレートのダウンロードと、アップロードした Excel の検証。

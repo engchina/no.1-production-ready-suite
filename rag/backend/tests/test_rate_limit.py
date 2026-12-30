@@ -83,13 +83,12 @@ def test_evaluation_rate_limit_protects_golden_set_runs(monkeypatch: MonkeyPatch
                 "relevant_document_ids": [],
             }
         ],
-        "top_k": 1,
     }
 
-    first = client.post("/api/evaluation/run", json=payload)
-    second = client.post("/api/evaluation/run", json=payload)
+    first = client.post("/api/evaluation/jobs/run", json=payload)
+    second = client.post("/api/evaluation/jobs/run", json=payload)
 
-    assert first.status_code == 200
+    assert first.status_code == 202
     assert second.status_code == 429
     assert second.json()["error_messages"] == [RATE_LIMIT_MESSAGE]
 

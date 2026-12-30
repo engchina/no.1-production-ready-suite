@@ -346,7 +346,6 @@ def _run_body(workbook_id: str | None, *case_ids: str) -> dict[str, Any]:
             {"id": case_id, "query": "合成の質問", "relevant_document_ids": []}
             for case_id in case_ids
         ],
-        "top_k": 5,
         **({"source_workbook_id": workbook_id} if workbook_id else {}),
     }
 

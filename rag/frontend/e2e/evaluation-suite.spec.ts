@@ -821,7 +821,7 @@ function evaluationMetrics(suite:string) {
  case_count:2,error_count:0,evaluation_suite:suite,passed:null,
  required_evidence_recall:1,mrr:0.5,answer_correctness:null,
  metric_case_counts:{required_evidence_recall:1,mrr:1,answer_correctness:0},
- threshold_failures:[],failure_reason_counts:{},category_breakdown:{},
+ threshold_failures:[],failure_reason_counts:{},
  case_results:[{case_id:"row-2",trace_id:"trace-1",status:"success",retrieved_document_ids:["doc-1"],relevant_document_ids:["doc-1"],hit_document_ids:["doc-1"],required_evidence_recall:1,mrr:1,answer_correctness:null,guardrail_warnings:[],missing_evidence:["evidence-2"],failure_reasons:[],diagnostics:{},elapsed_ms:1,error_type:null,error_message:null}],
  };
 }
@@ -974,19 +974,18 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
 }
 
 for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",width:375,height:812}]) {
- test(`三指標の閾値未達・対象件数・分類別内訳を表示する (${viewport.name})`,async({page})=>{
+ test(`三指標の閾値未達・対象件数を表示する (${viewport.name})`,async({page})=>{
   await page.setViewportSize({width:viewport.width,height:viewport.height});
   const base=evaluationMetrics("standard");
   const values={required_evidence_recall:0.5,mrr:0.5,answer_correctness:0};
   const counts=Object.fromEntries(Object.keys(values).map(key=>[key,1]));
-  await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>({...base,...values,passed:false,metric_case_counts:counts,threshold_failures:[{metric:"mrr",actual:0.5,threshold:0.6}],failure_reason_counts:{retrieval_miss:1},category_breakdown:{clarification_required:{case_count:1,error_count:0,metrics:values,metric_case_counts:counts}}})});
+  await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>({...base,...values,passed:false,metric_case_counts:counts,threshold_failures:[{metric:"mrr",actual:0.5,threshold:0.6}],failure_reason_counts:{retrieval_miss:1}})});
   await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
   const mrr=page.getByTestId("evaluation-metric-mrr");
   await expect(page.getByTestId("evaluation-threshold-mrr")).toHaveText(" / 60%");
   await expect(page.getByRole("alert").filter({hasText:"閾値未達"})).toHaveCount(0);
   await expect(mrr).toContainText("50%");await expect(mrr).toContainText("対象 1 件");await expect(mrr.locator("[data-status-variant]")).toHaveText("閾値未達");
   await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("0%");
-  await expect(page.getByTestId("evaluation-category-breakdown").getByRole("row",{name:/条件の確認が要る/})).toContainText("50%");
   await expect(page.getByTestId("evaluation-failure-reasons")).toContainText("1");
   await expectNoPageOverflow(page);
  });

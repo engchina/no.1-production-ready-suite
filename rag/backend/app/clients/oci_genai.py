@@ -12,7 +12,7 @@ import logging
 import math
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from numbers import Real
 from typing import Any, Literal, Protocol, cast
 
@@ -27,7 +27,6 @@ from pr_backend_core.chat_progress import chat_progress_details
 from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_backend_core.observability.tracing import observed_span
 from pr_backend_core.oci_genai_regions import genai_config, genai_endpoint
-from rag_engine.resources.external_calls import builtin_external_error, external_call
 from rag_engine.resources.rerank_diagnostics import (
     RerankCallReceipt,
     bind_rerank_attempt,
@@ -346,21 +345,8 @@ class OciGenAiClient:
             },
         ) as span:
             span.set_call_input(lambda: oci_call_snapshot(details), restricted=True)
-            # 評価の記録・再生の対象（#2574）。session が無ければそのまま SDK を呼ぶので、
-            # 本番の経路は変わらない。記録に残すのは入力の hash と埋め込みの値だけ。
             embeddings = await self._sdk_call_runner(
-                lambda: external_call(
-                    "embeddings",
-                    {
-                        "model": self._settings.oci_genai_embedding_model,
-                        "input_type": str(input_type),
-                        "dimensions": self._settings.oci_genai_embedding_dim,
-                        "inputs": texts,
-                    },
-                    lambda: self._embed_text_vectors(details, span),
-                    label=self._settings.oci_genai_embedding_model,
-                    build_error=_replayed_sdk_error,
-                )
+                lambda: self._embed_text_vectors(details, span)
             )
         if not isinstance(embeddings, list):
             raise ValueError("OCI embedding response に embeddings がありません。")
@@ -446,22 +432,7 @@ class OciGenAiClient:
         ) as span:
             span.set_call_input(lambda: oci_call_snapshot(details), restricted=True)
             try:
-                # 評価の記録・再生の対象（#4089）。session が無ければそのまま SDK を呼ぶ。再生では
-                # SDK を呼ばないので試行の記録は作らず、rerank.status は not_run のままになる。
-                ranks = await self._sdk_call_runner(
-                    lambda: external_call(
-                        "rerank",
-                        {
-                            "model": self._settings.oci_genai_rerank_model,
-                            "top_n": top_n,
-                            "query": query,
-                            "documents": documents,
-                        },
-                        invoke_sdk,
-                        label=self._settings.oci_genai_rerank_model,
-                        build_error=_replayed_sdk_error,
-                    )
-                )
+                ranks = await self._sdk_call_runner(invoke_sdk)
             finally:
                 if receipt is not None:
                     span.set_attributes(receipt.attributes())
@@ -563,7 +534,7 @@ class OciGenAiClient:
 
 
 def _flat_document_ranks(data: object) -> list[dict[str, object]]:
-    """rerank の応答を、使う値だけの JSON にできる形にする（#4089 の記録の単位）。"""
+    """rerank の応答を、使う値だけの形にする。"""
     document_ranks = getattr(data, "document_ranks", None)
     if not isinstance(document_ranks, list):
         raise ValueError("OCI rerank response に document_ranks がありません。")
@@ -574,16 +545,6 @@ def _flat_document_ranks(data: object) -> list[dict[str, object]]:
         }
         for rank in document_ranks
     ]
-
-
-def _replayed_sdk_error(error: Mapping[str, Any]) -> BaseException:
-    """記録した SDK の失敗を、再試行の判定が記録のときと同じになる例外に戻す。"""
-    status = error.get("status")
-    message = str(error.get("message", ""))
-    if error.get("type") == "ServiceError" and isinstance(status, int):
-        exceptions = importlib.import_module("oci.exceptions")
-        return exceptions.ServiceError(status, None, {}, message)  # type: ignore[no-any-return]
-    return builtin_external_error(error)
 
 
 async def _unwrapped_item_failure[T](awaitable: Awaitable[T]) -> T:

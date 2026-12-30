@@ -424,18 +424,6 @@ def test_token_estimate_and_default_limit_match_platform() -> None:
         assert estimate_tokens(text) == estimate_input_tokens(text)
 
 
-def test_evaluation_overrides_switch_section_expansion() -> None:
-    from app.rag.evaluation import evaluation_settings
-    from app.schemas.evaluation import EvaluationRagOverrides
-
-    settings = evaluation_settings(
-        Settings(),
-        EvaluationRagOverrides(section_expansion_enabled=False),
-    )
-
-    assert settings.rag_section_expansion_enabled is False
-
-
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_section_completion_reaches_generation(
     enabled: bool, section_map: SectionMapStub, monkeypatch: pytest.MonkeyPatch

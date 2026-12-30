@@ -22,13 +22,12 @@ client = AsgiTestClient(app)
             {"cases": [{"id": "a", "query": "q", "relevant_document_ids": "doc"}]},
             "cases[0].relevant_document_ids: 配列（[ ]）で指定してください。",
         ),
-        ({"cases": [{"id": "a", "query": "q"}], "top_k": "x"}, "top_k: 整数で入力してください。"),
         (
-            {"cases": [{"id": "a", "query": "q"}], "suite": "loose"},
-            "suite: 指定できる値ではありません（指定できる値: 'standard'、'strict'）。",
+            {"cases": [{"id": "a", "query": "q", "required_evidence": [{"page_start": "x"}]}]},
+            "cases[0].required_evidence[0].page_start: 整数で入力してください。",
         ),
     ],
-    ids=["missing", "list-type", "int-parsing", "literal"],
+    ids=["missing", "list-type", "int-parsing"],
 )
 def test_evaluation_validation_errors_are_japanese(body: dict[str, Any], expected: str) -> None:
     """JSON を直接書く品質評価の入力の誤りを、JSON の位置と日本語の文で返す。"""

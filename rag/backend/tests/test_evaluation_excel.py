@@ -394,7 +394,7 @@ def test_build_cases_resolves_file_names_in_the_knowledge_bases() -> None:
     ]
     assert lodging.standard_answer == "1 泊 1 万円までです。"
     # 根拠も標準回答も無い行は、資料に答えが無い質問（拒答の正しさを測る）。
-    assert cases[2].expects_answer is False
+    assert (cases[2].required_evidence, cases[2].standard_answer) == ([], None)
 
 
 def test_build_cases_reports_unknown_and_superseded_documents() -> None:
@@ -989,7 +989,6 @@ def test_import_reads_the_previous_heading_and_ignores_the_required_points_colum
     assert data["errors"] == [] and data["warnings"] == []
     [case] = data["cases"]
     assert (case["standard_answer"], case["group"]) == ("合成の回答", "甲")
-    assert case["required_answer_points"] == []
     assert "合成の要点" not in str(data)
 
 

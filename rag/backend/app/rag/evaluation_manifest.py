@@ -3,12 +3,12 @@
 評価の開始時に、結果に効く条件（基準日・評価セット・解決した設定とプロンプトの版・モデル・検索・
 回答プロファイルの版・検索に出る chunk_set と内容の版・コードの版）を 1 つの JSON にして、評価の
 結果（``EvaluationMetrics.run_manifest``）に残す。終わった後にもう一度作って比べ、実行中に変わった条件を
-``changed_during_run`` に出す（変わったら ``comparable`` を false にする）。2 つの結果の条件の差は
+``changed_during_run`` に出す（変わったら ``comparable`` を false にする）。条件の差は
 ``comparison_differences`` で求める。
 
 - 既存の追跡を使う: 設定の fingerprint（``rag_config_fingerprint``）・プロンプトの版
   （``answer_prompt_version``）・プロファイルの版（``search_answer_profile_revision``）。
-- 秘密（API キー・接続の情報）・質問や根拠の原文は入れない。条件の値（filters）は hash だけを残す。
+- 秘密（API キー・接続の情報）・質問や根拠の原文は入れない。
 - 回答のモデルは検索・回答プロファイルの解決後の値を残し、全体の既定と ``answer_source`` で
   区別する。
 - モデルの snapshot（提供側の重みの版）は API から取れないため ``unverified`` と書く。
@@ -28,7 +28,6 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel
-from rag_engine.resources.external_calls import external_call_mode
 
 from app.config import (
     Settings,
@@ -37,22 +36,24 @@ from app.config import (
 )
 from app.rag.answer_provenance import answer_prompt_version, search_answer_profile_revision
 from app.rag.diagnostics import rag_config_fingerprint
-from app.rag.evaluation import evaluation_settings
 from app.rag.pipeline import answer_flow
 from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND
-from app.schemas.evaluation import EvaluationCase, EvaluationRunRequest
+from app.schemas.evaluation import EvaluationRunRequest
 
 # 3: request.answer_mode（回答の方法。#5340）を足した。
 # 4: profiles から domain_keywords_sha256 を外した（#7057）。
 # 5: request.answer_mode と、比べるプロファイルの項目（request・models.compare）を外し、request.flow
 #    （回答の経路）を足した（#7456）。
-MANIFEST_VERSION = 5
+# 6: external_calls（記録・再生の区別）・as_of_source と、画面から送れない項目（request の top_k・
+#    filters・knowledge_base_ids・rag_overrides）を外した。ケースの項目も減り、同じ評価セットでも
+#    evaluation_set.sha256 は前の版と変わる（#7479）。
+MANIFEST_VERSION = 6
 UNVERIFIED = "unverified"
 ANSWER_MODEL_FROM_PROFILE = "search_answer_profile"
 ANSWER_MODEL_FROM_GLOBAL_DEFAULT = "global_default"
 # 2 つの結果の条件の比較に入れない項目（同じ条件で別の実行・別のコードの版を比べるため）。
 NON_CONDITION_KEYS = frozenset(
-    {"code_version", "external_calls", "changed_during_run", "comparable", "manifest_version"}
+    {"code_version", "changed_during_run", "comparable", "manifest_version"}
 )
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger(__name__)
@@ -80,12 +81,11 @@ async def build_run_manifest(
     settings: Settings,
     oracle: ManifestOracle,
     as_of: date,
-    as_of_source: str,
 ) -> dict[str, Any]:
-    """評価の実行条件の manifest を作る（``as_of_source`` は request / run_start / recording）。"""
+    """評価の実行条件の manifest を作る。"""
     profile_id = request.search_answer_profile_id
     profiles = {profile_id: await _profile(oracle, profile_id)} if profile_id else {}
-    knowledge_base_ids = set(request.knowledge_base_ids)
+    knowledge_base_ids: set[str] = set()
     for profile in profiles.values():
         knowledge_base_ids.update(profile.get("knowledge_base_ids") or [])
     answer_models = _answer_models(
@@ -94,32 +94,19 @@ async def build_run_manifest(
     return {
         "manifest_version": MANIFEST_VERSION,
         "as_of": as_of.isoformat(),
-        "as_of_source": as_of_source,
         "evaluation_set": {
-            "sha256": _sha256([_case_identity(case) for case in request.cases]),
+            "sha256": _sha256([case.model_dump(mode="json") for case in request.cases]),
             "case_count": len(request.cases),
         },
         "request": {
-            "top_k": request.top_k,
-            "filter_keys": sorted(request.filters),
-            "filters_sha256": _sha256(request.filters),
-            "knowledge_base_ids": sorted(request.knowledge_base_ids),
             "search_answer_profile_id": request.search_answer_profile_id,
             "answer_model_id": request.answer_model_id,
             # 回答の経路（basic は RAG 検索の既定と同じ、expanded は「拡張あり」）。
             "flow": answer_flow(request.expanded),
             "generate_answer": request.generate_answer,
-            "rag_overrides": (
-                request.rag_overrides.model_dump(mode="json", exclude_none=True)
-                if request.rag_overrides is not None
-                else {}
-            ),
         },
         "settings": {
-            # 評価の上書き（rag_overrides）を当てた設定（ケースの回答と同じ）。
-            "rag_config_fingerprint": rag_config_fingerprint(
-                evaluation_settings(settings, request.rag_overrides)
-            ),
+            "rag_config_fingerprint": rag_config_fingerprint(settings),
             "prompt_version": await _prompt_version(oracle),
         },
         "models": {
@@ -132,8 +119,6 @@ async def build_run_manifest(
         "profiles": profiles,
         "corpus": await _corpus(oracle, sorted(knowledge_base_ids)),
         "code_version": code_version(),
-        # 外部の AI の応答を実の API で得たか、記録・再生したか（再生は live の評価と区別する）。
-        "external_calls": {"mode": external_call_mode()},
     }
 
 
@@ -263,18 +248,6 @@ async def _corpus(oracle: ManifestOracle, knowledge_base_ids: list[str]) -> dict
         "chunk_count": sum(int(str(row.get("chunk_count") or 0)) for row in rows),
         "vector_count": sum(int(str(row.get("vector_count") or 0)) for row in rows),
     }
-
-
-def _case_identity(case: EvaluationCase) -> dict[str, object]:
-    """ケースの中身。後から足した任意の項目（#7147）は、書いていなければ入れない。
-
-    前の版で保存した結果と、同じ評価セットの結果を比べられるようにする。
-    """
-    data = case.model_dump(mode="json")
-    for name in ("expected_verdict", "group"):
-        if data[name] is None:
-            del data[name]
-    return data
 
 
 def _sha256(payload: object) -> str:

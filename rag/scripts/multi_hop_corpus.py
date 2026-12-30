@@ -38,8 +38,9 @@ from typing import Any
 
 SOURCES_DIRNAME = "sources"
 GOLDEN_SET_NAME = "multi-hop.json"
-# 評価セットの検索の件数（RAG の既定の top_k）。資料はこの件数で全部が文脈に入らない大きさにする。
-TOP_K = 20
+# 問の ID の先頭で、章節の読み切り（#1438）と文書全体の網羅（#1503）の問を区別する。
+SECTION_READ_PREFIX = "sr-"
+DOCUMENT_READ_PREFIX = "dr-"
 
 LEDGER = "system-ledger.xlsx"
 ORGANIZATION = "organization-rules.pdf"
@@ -1610,9 +1611,6 @@ class CaseSpec:
     """評価セットの 1 問（根拠は資料の根拠の ID で指す）。"""
 
     id: str
-    split: str
-    reasoning_type: str
-    hops: int
     query: str
     keywords: tuple[str, ...]
     evidence: tuple[str, ...]
@@ -1620,117 +1618,114 @@ class CaseSpec:
 
 def _case(
     case_id: str,
-    split: str,
-    reasoning_type: str,
-    hops: int,
     query: str,
     keywords: Sequence[str],
     evidence: Sequence[str],
 ) -> CaseSpec:
-    return CaseSpec(case_id, split, reasoning_type, hops, query, tuple(keywords), tuple(evidence))
+    return CaseSpec(case_id, query, tuple(keywords), tuple(evidence))
 
 
 # #1335 の 33 問（ID・質問・期待する語は変えない。根拠の文は資料の原稿から引く）。
 ORIGINAL_CASES: tuple[CaseSpec, ...] = (
-    _case("sh-approval-record-retention", "dev", "single_hop", 1,
+    _case("sh-approval-record-retention",
           "承認の記録は何年間保管しますか？", ["5年"], ["ap-record"]),
-    _case("sh-confidential-retention", "dev", "single_hop", 1,
+    _case("sh-confidential-retention",
           "社外秘のデータは何年間保管しますか？", ["7年"], ["dr-shagaihi"]),
-    _case("sh-severity-c-report", "holdout", "single_hop", 1,
+    _case("sh-severity-c-report",
           "重要度 C のシステムで障害が起きたら、いつまでにどこへ報告しますか？",
           ["翌営業日", "担当部署"], ["in-c"]),
-    _case("sh-ledger-sys107", "holdout", "single_hop", 1,
+    _case("sh-ledger-sys107",
           "システム ID が SYS-107 のシステムの略称と担当部署の略号を教えてください。",
           ["AMS", "情"], ["ledger-107"]),
-    _case("tl-second-saturday-confidentiality", "dev", "table_lookup", 2,
+    _case("tl-second-saturday-confidentiality",
           "定期保守計画で毎月第 2 土曜日に保守するシステムの機密区分は何ですか？",
           ["極秘"], ["mt-hrm", "ledger-103"]),
-    _case("tl-wednesday-department", "dev", "table_lookup", 2,
+    _case("tl-wednesday-department",
           "毎週水曜日に定期保守をするシステムは、どの部署の略号で台帳に載っていますか？",
           ["総"], ["mt-doc", "ledger-105"]),
-    _case("tl-severity-a-top-secret", "dev", "table_lookup", 1,
+    _case("tl-severity-a-top-secret",
           "重要度が A で、機密区分が極秘のシステムをすべて挙げてください。",
           ["人事評価システム", "予算管理システム"], ["ledger-103", "ledger-108"]),
-    _case("tl-sales-escalation-system", "holdout", "table_lookup", 2,
+    _case("tl-sales-escalation-system",
           "障害連絡規程で、営業本部長にも連絡するとされているシステムの正式名は何ですか？",
           ["受発注管理システム"], ["in-oms", "ledger-104"]),
-    _case("tl-it-department-system", "holdout", "table_lookup", 2,
+    _case("tl-it-department-system",
           "情報システム部が担当するシステムの正式名と機密区分を教えてください。",
           ["資産管理システム", "社外秘"], ["org-code-jo", "ledger-107"]),
-    _case("br-expense-approver-deadline", "dev", "bridge", 4,
+    _case("br-expense-approver-deadline",
           "経費精算ポータルの変更の申請は、誰が承認し、受付から何営業日以内に承認されますか？",
           ["管理本部長", "5営業日"],
           ["ledger-101", "org-code-kei", "org-appr-kei", "ap-honbucho"]),
-    _case("br-attendance-deadline", "dev", "bridge", 4,
+    _case("br-attendance-deadline",
           "勤怠管理システムの変更を申請したら、受付から何営業日以内に承認されますか？",
           ["3営業日"], ["ledger-102", "org-code-jin", "org-appr-jin", "ap-bucho"]),
-    _case("br-order-approver-deadline", "holdout", "bridge", 4,
+    _case("br-order-approver-deadline",
           "受発注管理システムの変更の承認者と、承認の期限を教えてください。",
           ["営業本部長", "5営業日"],
           ["ledger-104", "org-code-ei", "org-appr-ei", "ap-honbucho"]),
-    _case("br-room-booking-department", "dev", "bridge", 2,
+    _case("br-room-booking-department",
           "会議室予約システムを担当する部署の正式名は何ですか？",
           ["総務部"], ["ledger-106", "org-code-so"]),
-    _case("br-hr-evaluation-retention", "dev", "bridge", 2,
+    _case("br-hr-evaluation-retention",
           "人事評価システムのデータは何年間保管しますか？", ["10年"], ["ledger-103", "dr-gokuhi"]),
-    _case("br-document-portal-retention", "holdout", "bridge", 2,
+    _case("br-document-portal-retention",
           "ドキュメントポータルのデータの保管期間は何年ですか？",
           ["3年"], ["ledger-105", "dr-shanai"]),
-    _case("br-budget-incident-contact", "dev", "bridge", 4,
+    _case("br-budget-incident-contact",
           "予算管理システムで障害が起きたら、何分以内に誰へ連絡しますか？",
           ["30分", "管理本部長"], ["ledger-108", "in-a", "org-code-kei", "org-appr-kei"]),
-    _case("br-asset-recovery-target", "holdout", "bridge", 2,
+    _case("br-asset-recovery-target",
           "資産管理システムで障害が起きたときの復旧の目標はどれくらいですか？",
           ["1営業日"], ["ledger-107", "in-recover-b"]),
-    _case("br-hr-evaluation-change-window", "dev", "bridge", 3,
+    _case("br-hr-evaluation-change-window",
           "人事評価システムの本番の変更は、いつ作業できますか？",
           ["第2土曜"], ["ledger-103", "ch-window-a", "mt-hrm"]),
-    _case("br-budget-change-window", "dev", "bridge", 4,
+    _case("br-budget-change-window",
           "予算管理システムの本番の変更は、いつ作業できますか？",
           ["最終金曜"], ["ledger-108", "ch-window-a", "mt-common-ref", "mt-common"]),
-    _case("br-order-change-window", "holdout", "bridge", 3,
+    _case("br-order-change-window",
           "受発注管理システムの変更作業ができる時間帯はいつですか？",
           ["第4日曜"], ["ledger-104", "ch-window-a", "mt-oms"]),
-    _case("br-room-booking-proxy", "holdout", "bridge", 3,
+    _case("br-room-booking-proxy",
           "会議室予約システムの変更の承認者が 3 営業日以上不在のとき、だれが代理で承認しますか？",
           ["管理本部長"], ["ledger-106", "org-code-so", "org-proxy"]),
-    _case("br-expense-approver-proxy", "dev", "bridge", 5,
+    _case("br-expense-approver-proxy",
           "経費精算ポータルの変更を承認する人が不在のときは、だれが代理で承認しますか？",
           ["担当役員"],
           ["ledger-101", "org-code-kei", "org-appr-kei", "org-proxy-ref", "org-proxy-exec"]),
-    _case("ir-overdue-approval", "dev", "intra_document_reference", 2,
+    _case("ir-overdue-approval",
           "申請が承認の期限までに承認されないとき、申請者は何をすればよいですか？",
           ["催促"], ["ap-overdue-ref", "ap-overdue"]),
-    _case("ir-room-booking-maintenance", "dev", "intra_document_reference", 2,
+    _case("ir-room-booking-maintenance",
           "会議室予約システムの定期保守はいつ行いますか？",
           ["最終金曜"], ["mt-common-ref", "mt-common"]),
-    _case("ir-change-application-items", "dev", "intra_document_reference", 2,
+    _case("ir-change-application-items",
           "本番環境の設定を変えるときの申請には、何を書けばよいですか？",
           ["切り戻し"], ["ch-items-ref", "ch-item-rollback"]),
-    _case("ir-incident-phone-unreachable", "dev", "intra_document_reference", 2,
+    _case("ir-incident-phone-unreachable",
           "障害の最初の連絡で、電話がつながらないときはどうしますか？",
           ["#incident"], ["in-means-ref", "in-means"]),
-    _case("ir-emergency-change", "holdout", "intra_document_reference", 2,
+    _case("ir-emergency-change",
           "緊急の変更を承認の前に作業したときは、そのあと何をしますか？",
           ["24時間", "事後"], ["ap-emergency-ref", "ap-emergency"]),
-    _case("ir-expired-data-erasure", "holdout", "intra_document_reference", 2,
+    _case("ir-expired-data-erasure",
           "保管期間を過ぎたデータは、どのように消せばよいですか？",
           ["承認", "総務部"], ["dr-erase-ref", "dr-erase", "dr-erase-report"]),
-    _case("cmp-expense-vs-attendance-deadline", "dev", "comparison", 4,
+    _case("cmp-expense-vs-attendance-deadline",
           "経費精算ポータルと勤怠管理システムでは、変更の承認の期限はどちらが長いですか？",
           ["経費精算ポータル"],
           ["ledger-101", "ledger-102", "org-code-kei", "org-code-jin", "org-appr-kei",
            "org-appr-jin", "ap-honbucho", "ap-bucho"]),
-    _case("cmp-hr-vs-attendance-retention", "dev", "comparison", 2,
+    _case("cmp-hr-vs-attendance-retention",
           "人事評価システムと勤怠管理システムでは、どちらのデータを長く保管しますか？",
           ["人事評価システム", "10年"], ["ledger-103", "ledger-102", "dr-gokuhi", "dr-shagaihi"]),
-    _case("cmp-hrm-vs-oms-maintenance", "dev", "comparison", 1,
+    _case("cmp-hrm-vs-oms-maintenance",
           "HRM と OMS では、どちらの定期保守が月の早い時期にありますか？",
           ["HRM"], ["mt-hrm", "mt-oms"]),
-    _case("cmp-hr-vs-asset-first-contact", "holdout", "comparison", 2,
+    _case("cmp-hr-vs-asset-first-contact",
           "人事評価システムと資産管理システムでは、障害のときの最初の連絡の期限はどちらが短いですか？",
           ["人事評価システム", "30分"], ["ledger-103", "ledger-107", "in-a", "in-b"]),
-    _case("cmp-document-vs-room-recovery", "holdout", "comparison", 2,
+    _case("cmp-document-vs-room-recovery",
           "ドキュメントポータルと会議室予約システムでは、障害からの復旧の目標はどちらが短いですか？",
           ["ドキュメントポータル", "1営業日"],
           ["ledger-105", "ledger-106", "in-recover-b", "in-recover-c"]),
@@ -1761,9 +1756,9 @@ def _approval_chain(system: System) -> tuple[list[str], str, int]:
     return evidence, dept.approver, ROLE_DEADLINE_DAYS[role]
 
 
-def _approver_deadline_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _approver_deadline_case(case_id: str, number: int, query: str) -> CaseSpec:
     evidence, approver, days = _approval_chain(_system(number))
-    return _case(case_id, split, "bridge", 4, query, [approver, f"{days}営業日"], evidence)
+    return _case(case_id, query, [approver, f"{days}営業日"], evidence)
 
 
 def _window_chain(system: System) -> tuple[list[str], str]:
@@ -1783,38 +1778,32 @@ def _window_chain(system: System) -> tuple[list[str], str]:
     ], window_keyword(MAINTENANCE_COMMON_2026)
 
 
-def _change_window_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _change_window_case(case_id: str, number: int, query: str) -> CaseSpec:
     evidence, keyword = _window_chain(_system(number))
-    return _case(case_id, split, "bridge", len(evidence), query, [keyword], evidence)
+    return _case(case_id, query, [keyword], evidence)
 
 
-def _retention_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _retention_case(case_id: str, number: int, query: str) -> CaseSpec:
     system = _system(number)
     return _case(
         case_id,
-        split,
-        "bridge",
-        2,
         query,
         [f"{RETENTION_YEARS[system.confidentiality]}年"],
         [f"ledger-{number}", RETENTION_EVIDENCE[system.confidentiality]],
     )
 
 
-def _backup_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _backup_case(case_id: str, number: int, query: str) -> CaseSpec:
     system = _system(number)
     return _case(
         case_id,
-        split,
-        "bridge",
-        2,
         query,
         [BACKUP_RULES[system.severity][1]],
         [f"ledger-{number}", f"bk-{system.severity.lower()}"],
     )
 
 
-def _proxy_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _proxy_case(case_id: str, number: int, query: str) -> CaseSpec:
     """承認者が部長の部署 → 所属の本部の本部長、承認者が担当役員の部署 → 代表取締役。"""
     system = _system(number)
     dept = _dept(system)
@@ -1823,9 +1812,6 @@ def _proxy_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
     if role == "部長" and dept.division:
         return _case(
             case_id,
-            split,
-            "bridge",
-            3,
             query,
             [f"{dept.division}長"],
             [ledger, f"org-code-{dept.slug}", "org-proxy"],
@@ -1838,41 +1824,38 @@ def _proxy_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
             "org-proxy-ref",
             "org-proxy-direct",
         ]
-        return _case(case_id, split, "bridge", 5, query, ["代表取締役"], evidence)
+        return _case(case_id, query, ["代表取締役"], evidence)
     raise ValueError(f"{system.sys_id} の代理の問は作れません。")
 
 
-def _incident_contact_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _incident_contact_case(case_id: str, number: int, query: str) -> CaseSpec:
     system = _system(number)
     dept = _dept(system)
     key, _text, keyword = FIRST_CONTACT[system.severity]
     evidence = [f"ledger-{number}", key, f"org-code-{dept.slug}", f"org-appr-{dept.slug}"]
-    return _case(case_id, split, "bridge", 4, query, [keyword, dept.approver], evidence)
+    return _case(case_id, query, [keyword, dept.approver], evidence)
 
 
-def _department_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _department_case(case_id: str, number: int, query: str) -> CaseSpec:
     system = _system(number)
     dept = _dept(system)
     return _case(
         case_id,
-        split,
-        "bridge",
-        2,
         query,
         [dept.name],
         [f"ledger-{number}", f"org-code-{dept.slug}"],
     )
 
 
-def _link_department_case(case_id: str, split: str, target: int, query: str) -> CaseSpec:
+def _link_department_case(case_id: str, target: int, query: str) -> CaseSpec:
     """運用要領の連携元 → 台帳の担当部署 → 部署の正式名。"""
     source = _system(LINKS[target][0])
     dept = _dept(source)
     evidence = [f"guide-{target}-link", f"ledger-{source.number}", f"org-code-{dept.slug}"]
-    return _case(case_id, split, "bridge", 3, query, [dept.name], evidence)
+    return _case(case_id, query, [dept.name], evidence)
 
 
-def _access_approver_case(case_id: str, split: str, number: int, query: str) -> CaseSpec:
+def _access_approver_case(case_id: str, number: int, query: str) -> CaseSpec:
     """機密区分 → 権限の承認者（極秘は担当部署の承認者と情セキ部長 = 情報セキュリティ部長）。"""
     system = _system(number)
     dept = _dept(system)
@@ -1889,10 +1872,10 @@ def _access_approver_case(case_id: str, split: str, number: int, query: str) -> 
         keywords.append(security.approver)
     elif system.confidentiality != "社外秘":
         raise ValueError(f"{system.sys_id} の権限の承認者は担当部署で決まりません。")
-    return _case(case_id, split, "bridge", len(evidence), query, keywords, evidence)
+    return _case(case_id, query, keywords, evidence)
 
 
-def _compare_deadline_case(case_id: str, split: str, numbers: tuple[int, int]) -> CaseSpec:
+def _compare_deadline_case(case_id: str, numbers: tuple[int, int]) -> CaseSpec:
     chains = [_approval_chain(_system(number)) for number in numbers]
     if chains[0][2] == chains[1][2]:
         raise ValueError(f"{case_id}: 期限が同じです。")
@@ -1905,10 +1888,10 @@ def _compare_deadline_case(case_id: str, split: str, numbers: tuple[int, int]) -
     names = "と".join(_system(number).name for number in numbers)
     query = f"{names}では、変更の承認の期限はどちらが長いですか？"
     keywords = [winner.name, f"{max(chain[2] for chain in chains)}営業日"]
-    return _case(case_id, split, "comparison", 4, query, keywords, evidence)
+    return _case(case_id, query, keywords, evidence)
 
 
-def _compare_retention_case(case_id: str, split: str, numbers: tuple[int, int]) -> CaseSpec:
+def _compare_retention_case(case_id: str, numbers: tuple[int, int]) -> CaseSpec:
     systems = [_system(number) for number in numbers]
     years = [RETENTION_YEARS[item.confidentiality] for item in systems]
     if years[0] == years[1]:
@@ -1919,14 +1902,14 @@ def _compare_retention_case(case_id: str, split: str, numbers: tuple[int, int]) 
         RETENTION_EVIDENCE[item.confidentiality] for item in systems
     ]
     keywords = [winner.name, f"{max(years)}年"]
-    return _case(case_id, split, "comparison", 2, query, keywords, evidence)
+    return _case(case_id, query, keywords, evidence)
 
 
 def _systems_with_alias(alias: str) -> list[System]:
     return [item for item in SYSTEMS if alias in item.alias.split("、")]
 
 
-def _compare_alias_recovery_case(case_id: str, split: str, alias: str) -> CaseSpec:
+def _compare_alias_recovery_case(case_id: str, alias: str) -> CaseSpec:
     """略称が衝突する 2 つのシステムの復旧の目標を比べる。"""
     systems = _systems_with_alias(alias)
     order = "ABC"
@@ -1938,10 +1921,10 @@ def _compare_alias_recovery_case(case_id: str, split: str, alias: str) -> CaseSp
         RECOVERY_EVIDENCE[item.severity] for item in systems
     ]
     keyword = normalize(RECOVERY[winner.severity]).removesuffix("以内")
-    return _case(case_id, split, "comparison", 2, query, [winner.name, keyword], evidence)
+    return _case(case_id, query, [winner.name, keyword], evidence)
 
 
-def _compare_alias_severity_case(case_id: str, split: str, alias: str) -> CaseSpec:
+def _compare_alias_severity_case(case_id: str, alias: str) -> CaseSpec:
     systems = _systems_with_alias(alias)
     order = "ABC"
     if len(systems) != 2 or systems[0].severity == systems[1].severity:
@@ -1950,10 +1933,10 @@ def _compare_alias_severity_case(case_id: str, split: str, alias: str) -> CaseSp
     query = f"略称が {alias} のシステムは 2 つあります。重要度が高いのはどちらですか？"
     # 2 つの行と、どちらが高いかを決める重要度の順位（台帳の前書き。#1406）。
     evidence = [f"ledger-{item.number}" for item in systems] + ["ledger-severity-order"]
-    return _case(case_id, split, "comparison", 1, query, [winner.name], evidence)
+    return _case(case_id, query, [winner.name], evidence)
 
 
-def _window_lookup_case(case_id: str, split: str, window_prefix: str, query: str) -> CaseSpec:
+def _window_lookup_case(case_id: str, window_prefix: str, query: str) -> CaseSpec:
     """2026 年度の保守枠の曜日 → 台帳の行 → 担当部署の正式名（正式名も答えに入れる）。"""
     matches = [item for item in MAINTENANCE_2026 if item.window.startswith(window_prefix)]
     if len(matches) != 1:
@@ -1962,21 +1945,19 @@ def _window_lookup_case(case_id: str, split: str, window_prefix: str, query: str
     system = _system(item.system)
     dept = _dept(system)
     evidence = [f"mt-{item.slug}", f"ledger-{system.number}", f"org-code-{dept.slug}"]
-    return _case(case_id, split, "table_lookup", 3, query, [system.name, dept.name], evidence)
+    return _case(case_id, query, [system.name, dept.name], evidence)
 
 
-def _escalation_case(case_id: str, split: str, contact: str) -> CaseSpec:
+def _escalation_case(case_id: str, contact: str) -> CaseSpec:
     matches = [item for item in ESCALATIONS if item[3] == contact]
     if len(matches) != 1:
         raise ValueError(f"{case_id}: {contact}にも連絡するシステムが 1 つではありません。")
     key, number, _reason, _contact = matches[0]
     query = f"障害連絡規程で、{contact}にも連絡するとされているシステムの正式名は何ですか？"
-    return _case(
-        case_id, split, "table_lookup", 2, query, [_system(number).name], [key, f"ledger-{number}"]
-    )
+    return _case(case_id, query, [_system(number).name], [key, f"ledger-{number}"])
 
 
-def _department_filter_case(case_id: str, split: str, code: str, severity: str) -> CaseSpec:
+def _department_filter_case(case_id: str, code: str, severity: str) -> CaseSpec:
     dept = DEPARTMENT_BY_CODE[code]
     systems = [item for item in SYSTEMS if item.dept == code and item.severity == severity]
     if not systems:
@@ -1985,109 +1966,92 @@ def _department_filter_case(case_id: str, split: str, code: str, severity: str) 
         f"{dept.name}が担当するシステムのうち、重要度が {severity} のものをすべて挙げてください。"
     )
     evidence = [f"org-code-{dept.slug}"] + [f"ledger-{item.number}" for item in systems]
-    return _case(
-        case_id, split, "table_lookup", 2, query, [item.name for item in systems], evidence
-    )
+    return _case(case_id, query, [item.name for item in systems], evidence)
 
 
-def _logistics_alias_case(case_id: str, split: str, alias: str) -> CaseSpec:
+def _logistics_alias_case(case_id: str, alias: str) -> CaseSpec:
     matches = [item for item in LOGISTICS_SYSTEMS if alias in item.alias.split("、")]
     if len(matches) != 1:
         raise ValueError(f"{case_id}: サンプル物流社の略称 {alias} が 1 つではありません。")
     system = matches[0]
     query = f"サンプル物流社のシステム台帳で、略称が {alias} のシステムの正式名は何ですか？"
-    return _case(
-        case_id, split, "table_lookup", 1, query, [system.name], [f"lg-ledger-{system.number}"]
-    )
+    return _case(case_id, query, [system.name], [f"lg-ledger-{system.number}"])
 
 
-def _logistics_approver_case(case_id: str, split: str, number: int) -> CaseSpec:
+def _logistics_approver_case(case_id: str, number: int) -> CaseSpec:
     system = next(item for item in LOGISTICS_SYSTEMS if item.number == number)
     dept = next(item for item in LOGISTICS_DEPARTMENTS if item.code == system.dept)
     query = f"サンプル物流社の{system.name}の変更は、だれが承認しますか？"
     evidence = [f"lg-ledger-{number}", f"lg-org-code-{dept.slug}", f"lg-org-appr-{dept.slug}"]
-    return _case(case_id, split, "bridge", 3, query, [dept.approver], evidence)
+    return _case(case_id, query, [dept.approver], evidence)
 
 
-def _version_maintenance_case(case_id: str, split: str, slug: str) -> CaseSpec:
+def _version_maintenance_case(case_id: str, slug: str) -> CaseSpec:
     now = next(item for item in MAINTENANCE_2026 if item.slug == slug)
     old = next(item for item in MAINTENANCE_2025 if item.slug == slug)
     query = f"定期保守計画の 2025 年度と 2026 年度では、{now.label} の保守枠はどう変わりましたか？"
     keywords = [window_keyword(old.window), window_keyword(now.window)]
-    return _case(case_id, split, "comparison", 1, query, keywords, [f"mt-{slug}", f"mt2025-{slug}"])
+    return _case(case_id, query, keywords, [f"mt-{slug}", f"mt2025-{slug}"])
 
 
 def _new_cases() -> list[CaseSpec]:
     """#1352 で足した問（名前の似たシステム・部署、略称の衝突、表記ゆれ、旧版・別の会社）。"""
     return [
-        # -- dev ---------------------------------------------------------------------------
         _approver_deadline_case(
             "br-mes-approver-deadline",
-            "dev",
             124,
             "製造実行システムの変更の申請は、誰が承認し、受付から何営業日以内に承認されますか？",
         ),
         _approver_deadline_case(
             "br-audit-record-approver-deadline",
-            "dev",
             137,
             "監査記録システムの変更の承認者と、承認の期限を教えてください。",
         ),
         _department_case(
             "br-supplier-portal-department",
-            "dev",
             127,
             "Supplier Portal を担当する部署の正式名は何ですか？",
         ),
         _change_window_case(
             "br-wms-change-window",
-            "dev",
             121,
             "倉庫管理システムの本番の変更は、いつ作業できますか？",
         ),
         _change_window_case(
             "br-purchase-pms-change-window",
-            "dev",
             119,
             "購買管理システムの本番の変更は、いつ作業できますか？",
         ),
         _retention_case(
-            "br-crm-retention", "dev", 129, "問い合わせ管理システムのデータは何年間保管しますか？"
+            "br-crm-retention", 129, "問い合わせ管理システムのデータは何年間保管しますか？"
         ),
         _incident_contact_case(
             "br-idm-incident-contact",
-            "dev",
             139,
             "ＩＤ管理システムで障害が起きたら、何分以内に誰へ連絡しますか？",
         ),
         _proxy_case(
             "br-audit-record-proxy",
-            "dev",
             137,
             "監査記録システムの変更を承認する人が不在のときは、だれが代理で承認しますか？",
         ),
         _link_department_case(
             "br-wms-link-department",
-            "dev",
             121,
             "倉庫管理システムに受注データを送る連携元のシステムを担当する部署の正式名は何ですか？",
         ),
         _backup_case(
-            "br-siem-backup", "dev", 140, "ログ監視システムのバックアップは、1 日に何回取りますか？"
+            "br-siem-backup", 140, "ログ監視システムのバックアップは、1 日に何回取りますか？"
         ),
         _access_approver_case(
             "br-contract-access-approver",
-            "dev",
             131,
             "契約書管理システムの利用権限の申請は、だれが承認しますか？",
         ),
-        _compare_alias_severity_case("cmp-pms-severity", "dev", "PMS"),
-        _compare_deadline_case("cmp-mes-vs-qms-deadline", "dev", (124, 125)),
+        _compare_alias_severity_case("cmp-pms-severity", "PMS"),
+        _compare_deadline_case("cmp-mes-vs-qms-deadline", (124, 125)),
         _case(
             "cmp-approval-deadline-versions",
-            "dev",
-            "comparison",
-            1,
             "今の承認規程と 2023 年度版の承認規程では、本部長が承認する申請の期限は"
             "どう変わりましたか？",
             [f"{ROLE_DEADLINE_DAYS['本部長']}営業日", "7営業日"],
@@ -2095,115 +2059,89 @@ def _new_cases() -> list[CaseSpec]:
         ),
         _window_lookup_case(
             "tl-first-tuesday-department",
-            "dev",
             "毎月第 1 火曜日",
             "2026 年度の定期保守計画で毎月第 1 火曜日に保守するシステムの正式名と、担当する部署の"
             "正式名を教えてください。",
         ),
-        _logistics_alias_case("tl-logistics-oms", "dev", "OMS"),
-        _escalation_case("tl-production-escalation-system", "dev", "生産本部長"),
+        _logistics_alias_case("tl-logistics-oms", "OMS"),
+        _escalation_case("tl-production-escalation-system", "生産本部長"),
         _case(
             "ir-backup-restore",
-            "dev",
-            "intra_document_reference",
-            2,
             "システムのデータをバックアップから戻したいときは、どうすればよいですか？",
             ["情シス"],
             ["bk-restore-ref", "bk-restore"],
         ),
         _case(
             "ir-access-review",
-            "dev",
-            "intra_document_reference",
-            2,
             "極秘のシステムの利用権限は、どれくらいの間隔で見直しますか？",
             ["半年"],
             ["ac-review-ref", "ac-review-gokuhi"],
         ),
         _case(
             "sh-purchase-large-approver",
-            "dev",
-            "single_hop",
-            1,
             "金額が 500 万円以上の購買の申請は、だれが承認しますか？",
             ["担当役員"],
             ["pu-exec"],
         ),
-        # -- holdout -----------------------------------------------------------------------
         _approver_deadline_case(
             "br-gl-approver-deadline",
-            "holdout",
             157,
             "会計システムの変更の申請は、誰が承認し、受付から何営業日以内に承認されますか？",
         ),
         _approver_deadline_case(
             "br-payroll-approver-deadline",
-            "holdout",
             111,
             "人事給与システムの変更の承認者と、承認の期限を教えてください。",
         ),
         _change_window_case(
             "br-customer-portal-change-window",
-            "holdout",
             128,
             "Customer Portal の本番の変更は、いつ作業できますか？",
         ),
         _change_window_case(
             "br-sales-change-window",
-            "holdout",
             153,
             "販売管理システムの変更作業ができる時間帯はいつですか？",
         ),
         _retention_case(
             "br-delivery-retention",
-            "holdout",
             122,
             "配送管理システムのデータの保管期間は何年ですか？",
         ),
         _backup_case(
             "br-shipping-backup",
-            "holdout",
             160,
             "入出荷管理システムのバックアップは、どれくらいの頻度で取りますか？",
         ),
         _proxy_case(
             "br-quality-record-proxy",
-            "holdout",
             125,
             "品質記録システムの変更の承認者が 3 営業日以上不在のとき、だれが代理で承認しますか？",
         ),
         _link_department_case(
             "br-mes-link-department",
-            "holdout",
             124,
             "製造実行システムに生産計画を送る連携元のシステムを担当する部署の正式名は何ですか？",
         ),
-        _logistics_approver_case("br-logistics-oms-approver", "holdout", 201),
-        _compare_retention_case("cmp-crm-vs-faq-retention", "holdout", (129, 172)),
-        _compare_alias_recovery_case("cmp-tms-recovery", "holdout", "TMS"),
-        _version_maintenance_case("cmp-hrm-maintenance-versions", "holdout", "hrm"),
-        _department_filter_case("tl-security-severity-a", "holdout", "安", "A"),
+        _logistics_approver_case("br-logistics-oms-approver", 201),
+        _compare_retention_case("cmp-crm-vs-faq-retention", (129, 172)),
+        _compare_alias_recovery_case("cmp-tms-recovery", "TMS"),
+        _version_maintenance_case("cmp-hrm-maintenance-versions", "hrm"),
+        _department_filter_case("tl-security-severity-a", "安", "A"),
         _window_lookup_case(
             "tl-third-sunday-system",
-            "holdout",
             "毎月第 3 日曜日",
             "2026 年度の定期保守計画で毎月第 3 日曜日に保守するシステムの正式名と、担当する部署の"
             "正式名を教えてください。",
         ),
         _case(
             "ir-purchase-overdue",
-            "holdout",
-            "intra_document_reference",
-            2,
             "購買の申請が期限までに承認されないときは、どうなりますか？",
             ["購買部"],
             ["pu-overdue-ref", "pu-overdue"],
         ),
         _case(
             "sh-backup-c-frequency",
-            "holdout",
-            "single_hop",
-            1,
             "重要度 C のシステムのバックアップは、どれくらいの頻度で取りますか？",
             [BACKUP_RULES["C"][1]],
             ["bk-c"],
@@ -2221,36 +2159,24 @@ def _section_cases() -> list[CaseSpec]:
     return [
         _case(
             "sr-inspection-preparation",
-            "dev",
-            "section_read",
-            2,
             "サーバー室の定期点検の前に行う準備をすべて挙げてください。",
             ["入室の予約", "監視の一時停止", "予備部品"],
             ["sv-prep-reserve", "sv-prep-monitor", "sv-prep-parts"],
         ),
         _case(
             "sr-inspection-equipment-values",
-            "dev",
-            "section_read",
-            3,
             "サーバー室の定期点検で、設備ごとに確かめる値の範囲をすべて教えてください。",
             ["210", "27", "緑の範囲"],
             ["sv-power-range", "sv-air-range", "sv-fire-range"],
         ),
         _case(
             "sr-inspection-record-items",
-            "dev",
-            "section_read",
-            2,
             "サーバー室の定期点検の記録には、何を書きますか？すべて挙げてください。",
             ["氏名", "交換した部品"],
             ["sv-record-name", "sv-record-parts"],
         ),
         _case(
             "sr-inspection-stop-conditions",
-            "holdout",
-            "section_read",
-            2,
             "サーバー室の定期点検を途中で中止しなければならないのは、どのようなときですか？"
             "すべて挙げてください。",
             ["漏水", "警報"],
@@ -2258,9 +2184,6 @@ def _section_cases() -> list[CaseSpec]:
         ),
         _case(
             "sr-inspection-after-tasks",
-            "holdout",
-            "section_read",
-            2,
             "サーバー室の定期点検が終わった後に行う作業をすべて挙げてください。",
             ["監視の再開", "補充"],
             ["sv-after-monitor", "sv-after-refill"],
@@ -2268,9 +2191,6 @@ def _section_cases() -> list[CaseSpec]:
         # #1503: 件数を示した網羅の問。第 4 章の 2 ページに 3 つずつある中止の条件を 6 つそろえる。
         _case(
             "sr-inspection-stop-six",
-            "dev",
-            "section_read",
-            2,
             "サーバー室の定期点検要領の第 4 章には、点検を中止する条件が 6 つ書かれています。"
             "6 つすべてと、それぞれ点検表に書くことを挙げてください。",
             ["漏水", "におい", "32 度", "警報", "バッテリー", "1 人"],
@@ -2296,9 +2216,6 @@ def _document_read_cases() -> list[CaseSpec]:
     return [
         _case(
             "dr-inspection-business-day-five",
-            "dev",
-            "document_read",
-            2,
             "サーバー室の定期点検要領の全体を通して、「営業日」で期限が決められている作業を "
             "5 つすべて挙げてください。",
             ["5 営業日", "3 営業日", "10 営業日"],
@@ -2312,9 +2229,6 @@ def _document_read_cases() -> list[CaseSpec]:
         ),
         _case(
             "dr-inspection-sheet-columns",
-            "holdout",
-            "document_read",
-            5,
             "サーバー室の定期点検要領の第 2 章から第 6 章までの各章で、点検表の欄に書くことを"
             "章ごとにすべて挙げてください。",
             [
@@ -2333,7 +2247,7 @@ def _check_section_cases(specs: Sequence[CaseSpec], documents: Sequence[Document
     """章節の読み切りの問は、根拠が同じ資料の 2 ページ以上にまたがる（#1438）。"""
     pages = {key: page for document in documents for key, page in document.pages.items()}
     for spec in specs:
-        if spec.reasoning_type != "section_read":
+        if not spec.id.startswith(SECTION_READ_PREFIX):
             continue
         placed = [pages.get(key) for key in spec.evidence]
         if None in placed or len(set(placed)) < 2:
@@ -2345,7 +2259,7 @@ def _check_document_read_cases(specs: Sequence[CaseSpec], documents: Sequence[Do
     [inspection] = [document for document in documents if document.file_name == INSPECTION]
     text = _document_text(inspection)
     for spec in specs:
-        if spec.reasoning_type != "document_read":
+        if not spec.id.startswith(DOCUMENT_READ_PREFIX):
             continue
         pages = [inspection.pages.get(key) for key in spec.evidence]
         if None in pages:
@@ -2419,22 +2333,14 @@ def _case_payload(spec: CaseSpec, evidence: Mapping[str, tuple[str, str]]) -> di
             documents.append(document)
     payload: dict[str, Any] = {
         "id": spec.id,
-        "category": "document_answerable",
-        "split": spec.split,
-        "reasoning_type": spec.reasoning_type,
-        "hops": spec.hops,
         "query": spec.query,
         "relevant_document_ids": documents,
-        "required_answer_points": list(spec.keywords),
+        "standard_answer": "\n".join(f"・{keyword}" for keyword in spec.keywords),
         "required_evidence": [
             {"id": key, "document_id": f"file:{evidence[key][0]}", "text": evidence[key][1]}
             for key in spec.evidence
         ],
     }
-    superseded = {f"file:{old}" for old, _ in DOCUMENT_VERSIONS}
-    if superseded & set(documents):
-        # 旧版の文を根拠にする問（版の比較）は、利用者が旧版を尋ねるときと同じく旧版も検索する。
-        payload["include_superseded"] = True
     return payload
 
 
@@ -2478,7 +2384,6 @@ def build_golden_set(documents: Sequence[Document]) -> dict[str, Any]:
         # 紛らわしい資料も 1 問は参照する。
         raise ValueError(f"どの問も参照しない資料があります: {unused}")
     return {
-        "top_k": TOP_K,
         "document_versions": [
             {"document_id": f"file:{old}", "superseded_by": f"file:{new}"}
             for old, new in DOCUMENT_VERSIONS

@@ -298,7 +298,7 @@ def test_checker_ignores_docstrings_and_rag_modules(tmp_path: Path) -> None:
     path = tmp_path / "sample.py"
     path.write_text(
         '"""Agent（`agent/backend`）と `agent-tools.json` の説明。"""\n'
-        "from app.rag.evaluation import score_case_answers\n"
+        "from app.rag.evaluation import summarize_case_results\n"
         "from app import config\n"
         'COLUMN = "AGENT_MEMORY_RETRIEVED_COUNT"\n'
         'HEADER = "x-rag-agent-id"\n',
