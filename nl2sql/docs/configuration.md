@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL 設定ソース"
-version: 2.1.0
+version: 2.1.1
 status: approved
 owner: nl2sql
 created: 2026-07-21
@@ -32,7 +32,7 @@ updated: 2026-12-30
 | モデルの非 secret 設定 | `PLATFORM_MODEL_SETTINGS_FILE`（既定 `model-settings.json`。相対パスは共通 `.env` の場所から解決し、3製品で共有する） |
 | 構成管理者のパスワード変更 | 共通 `.env` の `PLATFORM_ADMIN_LOGIN_USER_PASSWORD` |
 | Deep Data Security の DATA USER パスワード | 製品 `.env` の `NL2SQL_ORACLE_DEEPSEC_*` |
-| Select AI Credential の作成 | 製品 `.env` の `NL2SQL_SELECT_AI_CREDENTIAL_NAME` / `NL2SQL_SELECT_AI_REGION` |
+| Select AI Credential の作成 | 製品 `.env` の `NL2SQL_SELECT_AI_CREDENTIAL_NAME` |
 
 ## 優先順位と secret
 

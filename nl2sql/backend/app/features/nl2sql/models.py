@@ -335,6 +335,12 @@ def validate_profile_identifier(value: str) -> str:
     return value
 
 
+# 業務プロファイルの Region と LLM Model の既定。空で保存されたものもこの値で動かす（#7441）。
+# 画面の初期値（ProfileManagementPage.tsx）と同じ値にする。
+SELECT_AI_DEFAULT_REGION = "us-chicago-1"
+SELECT_AI_DEFAULT_MODEL = "xai.grok-4.7"
+
+
 class ProfileSelectAiConfig(BaseModel):
     """業務 profile から Oracle DBMS_CLOUD_AI profile を作るための設定。"""
 

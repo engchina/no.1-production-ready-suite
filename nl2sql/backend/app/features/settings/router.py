@@ -11,7 +11,7 @@ import time
 from collections.abc import Mapping
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pr_backend_core import ApiResponse
@@ -38,6 +38,7 @@ from pr_system_settings.model_usage import (
 from pr_system_settings.oci import build_oci_router
 from pr_system_settings.oracle_credential import (
     OciSigningMaterial,
+    OracleCredentialCreateRequest,
     OracleCredentialError,
     OracleCredentialSpec,
     change_credential,
@@ -63,6 +64,7 @@ from app.clients.oracle import (
 )
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.env_file import locked_env_file, replace_env_file
+from app.features.nl2sql.models import SELECT_AI_DEFAULT_MODEL
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import nl2sql_service
 from app.features.settings.system_schema import SystemSchemaError, system_schema_manager
@@ -70,7 +72,6 @@ from app.features.settings.system_schema_runtime import reset_system_schema_runt
 from app.readiness import deepsec_readiness
 from app.schemas.settings import (
     ModelSettingsTestRequest,
-    SelectAiCredentialCreateRequest,
     SelectAiCredentialData,
     SystemTablesInitializeRequest,
     SystemTablesStatusData,
@@ -218,9 +219,7 @@ def get_select_ai_credential(
         )
     except OracleCredentialError as exc:
         return _select_ai_credential_error_response(request, exc)
-    return ApiResponse(
-        data=SelectAiCredentialData(**data.model_dump(), region=_select_ai_region(settings))
-    )
+    return ApiResponse(data=SelectAiCredentialData(**data.model_dump()))
 
 
 @router.post(
@@ -228,7 +227,7 @@ def get_select_ai_credential(
     response_model=ApiResponse[SelectAiCredentialData],
 )
 def create_select_ai_credential(
-    payload: SelectAiCredentialCreateRequest,
+    payload: OracleCredentialCreateRequest,
     request: Request,
 ) -> ApiResponse[SelectAiCredentialData] | JSONResponse:
     """管理者の明示操作で OCI signing key Credential を作成または再作成する。"""
@@ -241,12 +240,11 @@ def create_select_ai_credential(
             payload,
             request,
             diagnostics=oracle_connection_diagnostics,
-            on_created=lambda: _persist_select_ai_credential_settings(settings, payload.region),
-            log_extra={"region": payload.region},
+            on_created=lambda: _persist_select_ai_credential_settings(settings),
         )
     except OracleCredentialError as exc:
         return _select_ai_credential_error_response(request, exc)
-    return ApiResponse(data=SelectAiCredentialData(**data.model_dump(), region=payload.region))
+    return ApiResponse(data=SelectAiCredentialData(**data.model_dump()))
 
 
 @router.get(
@@ -311,12 +309,11 @@ async def _profile_model_usages(request: Request) -> list[ModelUsage] | None:
     """Select AI のモデルを使っている業務プロファイル（共有 router の hook。#7235）。"""
     if not current_principal(request).has_permission(PROFILE_MANAGE_PERMISSION):
         return None
-    default_model = get_settings().nl2sql_select_ai_model.strip()
     return [
         ModelUsage(
             id=profile.id,
             name=profile.name,
-            model_id=model_id,
+            model_id=profile.select_ai_config.model.strip() or SELECT_AI_DEFAULT_MODEL,
             blocked_reason=(
                 "データベースへの反映が必要なため、業務プロファイルの画面で"
                 "「LLM Model」を変更してください。"
@@ -325,7 +322,6 @@ async def _profile_model_usages(request: Request) -> list[ModelUsage] | None:
             registered_only=False,
         )
         for profile in await run_in_threadpool(nl2sql_service.list_profiles)
-        if (model_id := profile.select_ai_config.model.strip() or default_model)
     ]
 
 
@@ -374,25 +370,14 @@ async def _run_model_settings_test(
     return {"ranked_count": len(ranks), "top_score": top_score}
 
 
-def _select_ai_region(settings: Settings) -> Literal["ap-osaka-1", "us-chicago-1"]:
-    candidate = (
-        settings.nl2sql_select_ai_region.strip() or settings.oci_region.strip() or "us-chicago-1"
-    )
-    return "ap-osaka-1" if candidate == "ap-osaka-1" else "us-chicago-1"
-
-
-def _persist_select_ai_credential_settings(settings: Settings, region: str) -> None:
+def _persist_select_ai_credential_settings(settings: Settings) -> None:
     _write_env_values(
         app_settings.BACKEND_ENV_FILE,
-        {
-            "NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL.name,
-            "NL2SQL_SELECT_AI_REGION": region,
-        },
+        {"NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL.name},
         section_comment="# Select AI Credential",
         error_detail="Select AI Credential 設定を backend/.env へ保存できませんでした。",
     )
     settings.nl2sql_select_ai_credential_name = SELECT_AI_CREDENTIAL.name
-    settings.nl2sql_select_ai_region = region
 
 
 def _select_ai_credential_error_response(

@@ -189,7 +189,6 @@ def test_terraform_backend_env_renders_select_ai_credential_name() -> None:
     assert "NL2SQL_SELECT_AI_CREDENTIAL_NAME=NL2SQL_OCI_CRED" in _terraform_env_body(
         "nl2sql_backend_env"
     )
-    assert "NL2SQL_SELECT_AI_REGION=us-chicago-1" in _terraform_env_body("nl2sql_backend_env")
 
 
 def test_terraform_env_keys_are_known_settings_in_the_right_file() -> None:

@@ -596,7 +596,6 @@ export interface SettingsApiResponse<T> {
   request_id?: string;
 }
 
-export type SelectAiCredentialRegion = "ap-osaka-1" | "us-chicago-1";
 export type SelectAiCredentialOperation =
   "created" | "recreated" | "already_exists";
 
@@ -604,14 +603,12 @@ export interface SelectAiCredentialData {
   credential_name: "NL2SQL_OCI_CRED";
   schema_name: string;
   exists: boolean;
-  region: SelectAiCredentialRegion;
   oci_auth_ready: boolean;
   missing_fields: string[];
   operation: SelectAiCredentialOperation | null;
 }
 
 export interface SelectAiCredentialCreateRequest {
-  region: SelectAiCredentialRegion;
   confirmation: string;
   recreate: boolean;
 }
