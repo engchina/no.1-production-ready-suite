@@ -94,11 +94,8 @@ class _FakeNl2SqlService:
         self.cancels: list[tuple[str, str, dict[str, str]]] = []
         self.recommendation = ProfileRecommendationData(
             recommended_profile_id="sales",
-            recommended_profile_name="売上",
             confidence=0.9,
-            reason="売上の語に一致しました。",
             rewritten_question="営業部の今月の売上",
-            recommended_allowed_objects={"table_names": [], "view_names": []},
             candidates=[
                 ProfileRecommendationCandidate(
                     profile_id="sales", profile_name="売上", score=0.9, matched_terms=["売上"]

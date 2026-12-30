@@ -251,7 +251,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_ontology_build_concurrency: int = Field(default=4, ge=1, le=16)
     # コメント・アノテーションの SQL の生成の組（ドメインは前の組の結果を使うため順に呼ぶ）。
     nl2sql_metadata_sql_concurrency: int = Field(default=4, ge=1, le=16)
-    # Embedding の要求（96 件ずつ。質問分類の学習・オントロジーの埋め込み）。
+    # Embedding の要求（96 件ずつ。オントロジーの埋め込み）。
     nl2sql_embedding_concurrency: int = Field(default=2, ge=1, le=8)
     # 公開前の下書きの確認は自動再送せず、待機時間を含む期限を永続化する。
     nl2sql_ontology_preparation_timeout_seconds: float = Field(default=600.0, gt=0)
@@ -269,8 +269,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_select_ai_profile_prefix: str = "NL2SQL"
     nl2sql_select_ai_provider: str = "oci"
     nl2sql_select_ai_credential_name: str = "NL2SQL_OCI_CRED"
-    nl2sql_select_ai_region: str = "us-chicago-1"
-    nl2sql_select_ai_model: str = ""
     nl2sql_schema_owner_allowlist: list[str] = Field(default_factory=list)
     # DB 構造の再取得・データ準備の「情報を取得」で、表の値を採取する（auto-ontology の取り方。
     # #6355）。個人情報の列は規則で判定して採らない。規則で決まらない列を LLM でも判定するかは

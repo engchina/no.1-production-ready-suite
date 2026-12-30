@@ -9,7 +9,6 @@ const source = readFileSync(
 
 const migratedPages = [
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
-  "../src/features/nl2sql/pages/QuestionLearningPage.tsx",
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../../../platform/packages/system-settings/src/permissions/RolePermissionsPage.tsx",

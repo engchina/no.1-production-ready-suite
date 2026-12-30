@@ -80,8 +80,8 @@ test("前置きが /nl2sql/ なら appPath は 1 回だけ付け、外部の URL
     assert.equal(appPath("/api/nl2sql/jobs"), "/nl2sql/api/nl2sql/jobs");
     assert.equal(appPath(appPath("/api/nl2sql/jobs")), "/nl2sql/api/nl2sql/jobs");
     assert.equal(
-      appPath("/question-classifier-models?tab=candidates"),
-      "/nl2sql/question-classifier-models?tab=candidates"
+      appPath("/feedback-management?feedback=hist-001"),
+      "/nl2sql/feedback-management?feedback=hist-001"
     );
     assert.equal(appPath("https://docs.oracle.com/x"), "https://docs.oracle.com/x");
     assert.equal(appPath("blob:http://localhost/1"), "blob:http://localhost/1");
@@ -168,19 +168,11 @@ test("ブラウザが直接開く URL（<a href>）と router の basename は�
   const main = read("../src/main.tsx");
   assert.match(main, /createBrowserRouter\([\s\S]*basename: ROUTER_BASENAME/);
 
-  const questionLearning = read("../src/features/nl2sql/pages/QuestionLearningPage.tsx");
-  assert.match(questionLearning, /href=\{appPath\("\/api\/nl2sql\/classifier\/training-data\/export\.xlsx"\)\}/);
-  assert.match(questionLearning, /href=\{appPath\(`\$\{APP_ROUTES\.feedbackManagement\}/);
-
-  const feedback = read("../src/features/nl2sql/pages/FeedbackManagementPage.tsx");
-  assert.match(feedback, /href: appPath\(`\$\{APP_ROUTES\.questionClassifierModels\}/);
-
   const profiles = read("../src/features/nl2sql/pages/ProfileManagementPage.tsx");
   assert.match(profiles, /profileHref=\{\(profile\) => appPath\(/);
 
   // 画面のコードから、前置きを通さない生の href="/api/..." を書かない。
   for (const path of [
-    "../src/features/nl2sql/pages/QuestionLearningPage.tsx",
     "../src/features/nl2sql/pages/EvaluationPage.tsx",
     "../src/features/nl2sql/pages/FeedbackManagementPage.tsx",
   ]) {

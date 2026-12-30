@@ -13,7 +13,6 @@ import {
   Code2,
   Copy,
   DatabaseZap,
-  Link2,
   MessageSquareText,
   RefreshCw,
   Save,
@@ -79,8 +78,6 @@ import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { listCountLabels, listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { APP_ROUTES } from "@/lib/routes";
-import { appPath } from "@/lib/base-path";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import { useRequestScope } from "@/lib/useRequestScope";
 import {
@@ -105,7 +102,7 @@ import type {
   FeedbackClearData,
   FeedbackRating,
   FeedbackListData,
-  FeedbackRecord,
+  HistoryItem,
   ProfileSummary,
   ProfileSummaryPage,
   SelectAiDbProfile,
@@ -159,7 +156,7 @@ function profileOptionLabel(profile: SelectAiDbProfile) {
   return profile.owner ? `${profile.name} (${profile.owner})` : profile.name;
 }
 
-function defaultSelectAiResponse(item: FeedbackRecord) {
+function defaultSelectAiResponse(item: HistoryItem) {
   return item.executable_sql || item.generated_sql;
 }
 
@@ -189,7 +186,7 @@ export function FeedbackManagementPage() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [similarityThreshold, setSimilarityThreshold] = useState(0.9);
   const [matchLimit, setMatchLimit] = useState(3);
-  const [history, setHistory] = useState<FeedbackRecord[]>([]);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [appProfiles, setAppProfiles] = useState<ProfileSummary[]>([]);
   // フィードバック履歴で選んだ履歴は URL の `?feedback=` が唯一の情報源（共有 ListDetailLayout。#2283）。
   // 先頭の行を自動で選ばない。keep-alive の間はほかの画面の URL を読まない（useWorkspaceUrlSelection）。
@@ -1339,9 +1336,6 @@ export function FeedbackManagementPage() {
                           <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-elapsed">
                             {formatElapsed(selectedAppFeedback.elapsed_ms)}
                           </p>
-                          {selectedAppFeedback.training_status && (
-                            <div className="mt-2"><StatusBadge variant="info" label={t(`qcm.candidates.status.${selectedAppFeedback.training_status}`)} /></div>
-                          )}
                         </div>
                       </div>
                       <TextareaField
@@ -1498,19 +1492,6 @@ export function FeedbackManagementPage() {
                             onClick: () => void saveAppFeedback(),
                           },
                         ]}
-                        secondaryActions={
-                          selectedAppFeedback.admin_feedback_rating === "good"
-                            ? [
-                                {
-                                  id: "open-candidate",
-                                  label: t("feedbackManagement.appFeedback.openCandidate"),
-                                  icon: Link2,
-                                  // FormActionBar の href は `<a>` のまま描く（router を通らない）ため、配信の前置きを付ける（#1316）。
-                                  href: appPath(`${APP_ROUTES.questionClassifierModels}?tab=candidates&history_id=${encodeURIComponent(selectedAppFeedback.id)}`),
-                                },
-                              ]
-                            : []
-                        }
                         dangerActions={[
                           {
                             id: "clear",
@@ -1926,12 +1907,12 @@ function FeedbackHistoryList({
   selectedId,
   onSelect,
 }: {
-  items: FeedbackRecord[];
+  items: HistoryItem[];
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
-  const ratedAt = (item: FeedbackRecord) => formatDateTime(item.feedback_updated_at || item.created_at);
-  const badges = (item: FeedbackRecord) => (
+  const ratedAt = (item: HistoryItem) => formatDateTime(item.feedback_updated_at || item.created_at);
+  const badges = (item: HistoryItem) => (
     <>
       <StatusBadge
         variant={item.feedback_rating ? "success" : "neutral"}
@@ -1947,7 +1928,7 @@ function FeedbackHistoryList({
     </>
   );
   return (
-    <DataTable<FeedbackRecord>
+    <DataTable<HistoryItem>
       columns={[
         {
           key: "question",

@@ -5,11 +5,8 @@ import importlib
 import io
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
 
 import pytest
-from fastapi import HTTPException, Request
 
 from app.features.nl2sql.models import DbAdminCsvUploadRequest, DbAdminImportTabularRequest
 from app.features.nl2sql.ontology_sources import (
@@ -22,10 +19,8 @@ from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.features.nl2sql.tabular_files import (
     TabularFileReadError,
-    TabularSheetSelectionError,
     read_workbook_sheet,
     read_workbook_sheets,
-    select_workbook_sheet,
 )
 
 _FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tabular-import.xls.b64"
@@ -60,18 +55,6 @@ def test_real_xls_reader_preserves_sheets_and_scalar_types_case_insensitively() 
         datetime(2026, 7, 30, 9, 15),
     ]
     assert sheets[0].rows[2][0] == 2.5
-    selected, warnings = select_workbook_sheet(sheets, "Secondary")
-    assert selected.rows[1] == ["商品一覧を取得", "SELECT * FROM PRODUCTS"]
-    assert warnings == []
-    fallback, warnings = select_workbook_sheet(sheets, "Missing")
-    assert fallback.title == "ImportData"
-    assert warnings == [
-        "Missing: Sheet が見つからないため active または先頭 Sheet を使用しました。"
-    ]
-    with pytest.raises(TabularSheetSelectionError, match="Missing: Sheet が見つかりません"):
-        select_workbook_sheet(sheets, "Missing", require_requested_name=True)
-    with pytest.raises(TabularSheetSelectionError, match="Sheet 名は必須"):
-        select_workbook_sheet(sheets, require_requested_name=True)
 
 
 def test_read_workbook_sheet_loads_only_requested_openxml_rows(
@@ -179,14 +162,6 @@ def test_real_xls_flows_cover_table_upload_learning_material_and_ontology() -> N
     assert uploaded.row_count == 2
     assert uploaded.sample_rows[1]["NAME"] == "見本物産"
 
-    classifier_warnings: list[str] = []
-    classifier_rows, classifier_skipped = service._parse_classifier_training_file(
-        "training.xls", content, classifier_warnings
-    )
-    assert classifier_skipped == 0
-    assert classifier_warnings == []
-    assert classifier_rows[0] == ("監査", "監査ログを確認したい", "audit")
-
     material_warnings: list[str] = []
     material, skipped = service._parse_profile_learning_material_file(
         "learning.xls", content, material_warnings
@@ -286,41 +261,9 @@ def test_binary_disguised_as_csv_and_corrupt_learning_workbook_are_rejected() ->
                 filename="spoofed.csv",
             )
         )
-    with pytest.raises(ValueError, match="xlsx テンプレート"):
-        service.import_classifier_training_data(
-            filename="broken.xls",
-            content=b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1broken",
-        )
     with pytest.raises(TabularFileReadError, match="破損、暗号化"):
-        service.import_classifier_training_data(
+        service.import_profile_learning_material(
+            profile_id="default",
             filename="broken.xlsx",
             content=b"not-a-workbook",
         )
-
-
-@pytest.mark.asyncio
-async def test_corrupt_classifier_workbook_returns_japanese_400(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def reject_import(*_: object, **__: object) -> None:
-        raise TabularFileReadError(
-            "XLSX の読込に失敗しました。"
-            "ファイルが破損、暗号化、または拡張子と内容が不一致でないか確認してください。"
-        )
-
-    monkeypatch.setattr(nl2sql_router, "run_sync_io", reject_import)
-
-    class Upload:
-        filename = "broken.xlsx"
-
-        async def read(self) -> bytes:
-            return b"not-a-workbook"
-
-    with pytest.raises(HTTPException) as exc_info:
-        await nl2sql_router.import_classifier_training_data(
-            cast(Request, SimpleNamespace(state=SimpleNamespace(principal=None))),
-            Upload(),
-        )
-
-    assert exc_info.value.status_code == 400
-    assert "破損、暗号化" in str(exc_info.value.detail)

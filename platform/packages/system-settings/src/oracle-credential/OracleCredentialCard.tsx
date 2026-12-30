@@ -43,8 +43,6 @@ export interface OracleCredentialCardProps {
   /** API エラーから画面に出すメッセージを取り出す。undefined なら既定の文言。 */
   errorMessage: (error: unknown) => string | undefined;
   messages?: Partial<OracleCredentialMessages>;
-  /** 要約の横に置く製品だけの欄。値を変えたら `onEdit` を呼ぶ（確認語と前の結果を消す）。 */
-  renderField?: (onEdit: () => void) => ReactNode;
   /** 使えるかを確かめる操作と結果（製品だけの欄。OCI 認証材料の状態の下に置く）。 */
   check?: ReactNode;
 }
@@ -58,7 +56,6 @@ export function OracleCredentialCard({
   onExecute,
   errorMessage,
   messages,
-  renderField,
   check,
 }: OracleCredentialCardProps) {
   const copy = { ...ORACLE_CREDENTIAL_MESSAGES, ...messages };
@@ -164,20 +161,7 @@ export function OracleCredentialCard({
               </Banner>
             ) : null}
 
-            {/* 広い画面では要約と製品の欄を同じ行に置き、カード幅を使う。 */}
-            {renderField ? (
-              <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
-                {summary}
-                <fieldset disabled={status.isFetching || change.isPending} className="min-w-0">
-                  {renderField(() => {
-                    setConfirmation("");
-                    change.reset();
-                  })}
-                </fieldset>
-              </div>
-            ) : (
-              summary
-            )}
+            {summary}
 
             {/* そろっているときは何も出さない。鍵の形式しか見ておらず、接続できるかは分からない（#7447）。 */}
             {data.oci_auth_ready ? null : (

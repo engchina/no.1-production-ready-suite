@@ -2713,42 +2713,6 @@ async def test_profile_training_examples_update() -> None:
         assert archive_resp.status_code == 200
 
 
-async def test_recommend_profile_returns_business_profile_and_rewrite() -> None:
-    payload = {
-        "name": "payment_profile",
-        "category": "入金",
-        "description": "入金と支払状況を確認する profile",
-        "allowed_tables": ["PAYMENTS"],
-        "glossary": {"入金": "PAYMENTS.PAID_AMOUNT"},
-        "sql_rules": ["SELECT/WITH のみ"],
-        "default_row_limit": 30,
-        "safety_policy": "select_only",
-        "few_shot_examples": [
-            {"question": "入金方法ごとの金額", "sql": "SELECT PAYMENT_METHOD FROM PAYMENTS"}
-        ],
-    }
-    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
-        create_resp = await client.post("/api/nl2sql/profiles", json=payload)
-        assert create_resp.status_code == 200
-        profile_id = create_resp.json()["data"]["id"]
-
-        recommend_resp = await client.post(
-            "/api/nl2sql/recommend-profile",
-            json={"question": "入金方法ごとの入金額を見たい"},
-        )
-        assert recommend_resp.status_code == 200
-        data = recommend_resp.json()["data"]
-        assert data["recommended_profile_id"] == profile_id
-        assert data["recommended_profile_category"] == "入金"
-        assert data["recommended_allowed_objects"]["table_names"] == ["APP.PAYMENTS"]
-        assert "PAYMENTS.PAID_AMOUNT" in data["rewritten_question"]
-        assert data["candidates"]
-        assert data["candidates"][0]["category"] == "入金"
-
-        archive_resp = await client.post(f"/api/nl2sql/profiles/{profile_id}/archive")
-        assert archive_resp.status_code == 200
-
-
 async def test_demo_learning_seed_no_longer_creates_fixed_business_history() -> None:
     async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
         seed_resp = await client.post("/api/nl2sql/demo/learning")

@@ -1,5 +1,3 @@
-import type { SelectFieldOption } from "@production-ready/ui";
-
 export interface ProfileDisplaySource {
   name?: string | null;
   category?: string | null;
@@ -8,10 +6,6 @@ export interface ProfileDisplaySource {
 export interface ProfileRecordDisplaySource {
   profile_name?: string | null;
   profile_category?: string | null;
-}
-
-export interface ProfileOptionSource extends ProfileDisplaySource {
-  id: string;
 }
 
 function cleaned(value?: string | null) {
@@ -38,12 +32,4 @@ export function profileRecordDisplayLabel(profile: ProfileRecordDisplaySource) {
     name: profile.profile_name,
     category: profile.profile_category,
   });
-}
-
-export function profileSelectOption(profile: ProfileOptionSource): SelectFieldOption {
-  return {
-    value: profile.id,
-    label: profileNameLabel(profile.name),
-    description: profileCategoryLabel(profile.category),
-  };
 }

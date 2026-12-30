@@ -6,7 +6,6 @@ import hashlib
 import logging
 import uuid
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import (
@@ -88,18 +87,6 @@ from .models import (
     AssetCleanupData,
     AssetCleanupRequest,
     AssetRefreshData,
-    ClassifierFeedbackImportData,
-    ClassifierFeedbackImportRequest,
-    ClassifierImportData,
-    ClassifierModelImportData,
-    ClassifierPredictionData,
-    ClassifierPredictRequest,
-    ClassifierStatusData,
-    ClassifierTrainingCandidatesData,
-    ClassifierTrainingDataData,
-    ClassifierTrainingExample,
-    ClassifierTrainingExampleUpdateRequest,
-    ClassifierTrainRequest,
     CommentApplyData,
     CommentApplyRequest,
     CommentSuggestionData,
@@ -163,8 +150,6 @@ from .models import (
     ProfileDeleteData,
     ProfileLearningMaterialImportData,
     ProfilePatchRequest,
-    ProfileRecommendationData,
-    ProfileRecommendationRequest,
     ProfileSelectAiConfig,
     ProfileSelectAiProfileRequest,
     ProfileSummaryPage,
@@ -252,7 +237,6 @@ from .service import (
 from .service import (
     is_select_only as _is_select_only,
 )
-from .tabular_files import TabularFileReadError
 from .trace_bodies import read_saved_body
 from .trace_spans import TraceSpanReadError
 
@@ -260,20 +244,6 @@ logger = logging.getLogger(__name__)
 LEARNING_MATERIAL_UPLOAD_MAX_BYTES = 5 * 1024 * 1024
 _LEARNING_MATERIAL_UPLOAD_TOO_LARGE_DETAIL = (
     "学習資材 .xlsx ファイルのサイズが上限 5 MB を超えています。"
-)
-CLASSIFIER_UPLOAD_MAX_BYTES = 5 * 1024 * 1024
-_CLASSIFIER_TRAINING_UPLOAD_TOO_LARGE_DETAIL = (
-    "classifier training data .xlsx ファイルのサイズが上限 5 MB を超えています。"
-)
-_CLASSIFIER_MODEL_UPLOAD_TOO_LARGE_DETAIL = (
-    "classifier model artifact .json ファイルのサイズが上限 5 MB を超えています。"
-)
-_CLASSIFIER_TRAINING_UPLOAD_TYPE_DETAIL = (
-    "classifier training data は .xlsx テンプレートを指定してください。"
-)
-_CLASSIFIER_MODEL_UPLOAD_TYPE_DETAIL = (
-    "pickle/joblib artifact は安全上の理由で import できません。"
-    "coef / intercept / classes を含む JSON artifact を指定してください。"
 )
 
 
@@ -343,44 +313,6 @@ async def _read_learning_material_upload(file: UploadFile) -> bytes:
         file,
         maximum_bytes=LEARNING_MATERIAL_UPLOAD_MAX_BYTES,
         too_large_detail=_LEARNING_MATERIAL_UPLOAD_TOO_LARGE_DETAIL,
-    )
-
-
-def _require_upload_suffix(
-    filename: str,
-    allowed_suffixes: set[str],
-    detail: str,
-    *,
-    status_code: int = 400,
-) -> None:
-    if Path(filename).suffix.lower() not in allowed_suffixes:
-        raise HTTPException(status_code=status_code, detail=detail)
-
-
-async def _read_classifier_training_upload(file: UploadFile) -> bytes:
-    _require_upload_suffix(
-        file.filename or "",
-        {".xlsx"},
-        _CLASSIFIER_TRAINING_UPLOAD_TYPE_DETAIL,
-    )
-    return await _read_bounded_upload(
-        file,
-        maximum_bytes=CLASSIFIER_UPLOAD_MAX_BYTES,
-        too_large_detail=_CLASSIFIER_TRAINING_UPLOAD_TOO_LARGE_DETAIL,
-    )
-
-
-async def _read_classifier_model_upload(file: UploadFile) -> bytes:
-    _require_upload_suffix(
-        file.filename or "",
-        {".json"},
-        _CLASSIFIER_MODEL_UPLOAD_TYPE_DETAIL,
-        status_code=422,
-    )
-    return await _read_bounded_upload(
-        file,
-        maximum_bytes=CLASSIFIER_UPLOAD_MAX_BYTES,
-        too_large_detail=_CLASSIFIER_MODEL_UPLOAD_TOO_LARGE_DETAIL,
     )
 
 
@@ -2047,265 +1979,6 @@ def delete_feedback_entries(
         )
     except PermissionError as exc:
         raise _profile_access_denied() from exc
-
-
-@router.get("/classifier", response_model=ApiResponse[ClassifierStatusData])
-def classifier_status(request: Request) -> ApiResponse[ClassifierStatusData]:
-    """Embedding + LogisticRegression classifier の状態を返す。"""
-    return ApiResponse(
-        data=nl2sql_service.classifier_status(
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
-        )
-    )
-
-
-@router.get("/classifier/training-data", response_model=ApiResponse[ClassifierTrainingDataData])
-def classifier_training_data(request: Request) -> ApiResponse[ClassifierTrainingDataData]:
-    """Classifier training data 一覧を返す。"""
-    return ApiResponse(
-        data=nl2sql_service.classifier_training_data(
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
-        )
-    )
-
-
-@router.get(
-    "/classifier/training-candidates",
-    response_model=ApiResponse[ClassifierTrainingCandidatesData],
-)
-def classifier_training_candidates(
-    request: Request,
-    paging: Annotated[
-        OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
-    ],
-    status: str = "all",
-    profile_id: str = "",
-    q: str = "",
-    history_id: str = "",
-) -> ApiResponse[ClassifierTrainingCandidatesData]:
-    """good feedback から質問/Profile training 候補を導出する（offset 型。#1891）。"""
-    allowed_statuses = {
-        "all",
-        "pending",
-        "added",
-        "already_covered",
-        "conflict",
-        "profile_missing",
-        "source_changed",
-    }
-    if status not in allowed_statuses:
-        raise HTTPException(status_code=422, detail="status が不正です。")
-    if profile_id.strip():
-        _assert_profile_access(request, profile_id.strip())
-    try:
-        data = nl2sql_service.classifier_training_candidates(
-            offset=paging.offset,
-            limit=paging.limit,
-            status=status,
-            profile_id=profile_id.strip(),
-            query=q.strip(),
-            history_id=history_id.strip(),
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return ApiResponse(data=data)
-
-
-@router.post(
-    "/classifier/training-data/from-feedback",
-    response_model=ApiResponse[ClassifierFeedbackImportData],
-)
-def import_classifier_training_data_from_feedback(
-    req: ClassifierFeedbackImportRequest,
-    request: Request,
-) -> ApiResponse[ClassifierFeedbackImportData]:
-    """確認済み feedback の質問/Profile 対応を training data に追加する。"""
-    for item in req.items:
-        if item.profile_id:
-            _assert_profile_access(request, item.profile_id)
-    return ApiResponse(data=nl2sql_service.import_classifier_feedback_examples(req))
-
-
-@router.patch(
-    "/classifier/training-data/{example_id}",
-    response_model=ApiResponse[ClassifierTrainingExample],
-)
-def update_classifier_training_example(
-    example_id: str,
-    req: ClassifierTrainingExampleUpdateRequest,
-    request: Request,
-) -> ApiResponse[ClassifierTrainingExample]:
-    try:
-        current = next(
-            (
-                item
-                for item in nl2sql_service.classifier_training_data().examples
-                if item.id == example_id
-            ),
-            None,
-        )
-        if current is None:
-            raise KeyError(example_id)
-        _assert_profile_access(request, current.profile_id)
-        _assert_profile_access(request, req.profile_id)
-        data = nl2sql_service.update_classifier_training_example(example_id, req)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Training data が見つかりません。") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return ApiResponse(data=data)
-
-
-@router.delete(
-    "/classifier/training-data/{example_id}",
-    response_model=ApiResponse[ClassifierTrainingDataData],
-)
-def delete_classifier_training_example(
-    example_id: str,
-    request: Request,
-) -> ApiResponse[ClassifierTrainingDataData]:
-    try:
-        current = next(
-            (
-                item
-                for item in nl2sql_service.classifier_training_data().examples
-                if item.id == example_id
-            ),
-            None,
-        )
-        if current is None:
-            raise KeyError(example_id)
-        _assert_profile_access(request, current.profile_id)
-        data = nl2sql_service.delete_classifier_training_example(example_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Training data が見つかりません。") from exc
-    return ApiResponse(data=data)
-
-
-@router.post("/classifier/training-data/import", response_model=ApiResponse[ClassifierImportData])
-async def import_classifier_training_data(
-    request: Request,
-    file: Annotated[UploadFile, File()],
-    replace: Annotated[bool, Form()] = False,
-    profile_id: Annotated[str | None, Form()] = None,
-) -> ApiResponse[ClassifierImportData]:
-    """CATEGORY/TEXT の .xlsx training data テンプレートを取り込む。"""
-    if profile_id:
-        _assert_profile_access(request, profile_id)
-    content = await _read_classifier_training_upload(file)
-    try:
-        return ApiResponse(
-            data=await run_sync_io(
-                nl2sql_service.import_classifier_training_data,
-                filename=file.filename or "training_data.xlsx",
-                content=content,
-                replace=replace,
-                profile_id=profile_id,
-                allowed_profile_ids=_allowed_profile_ids_for_request(request),
-            )
-        )
-    except TabularFileReadError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.get("/classifier/training-data/export.xlsx")
-def export_classifier_training_data_xlsx(request: Request) -> Response:
-    """Classifier training data を Excel workbook として出力する。"""
-    filename, content = nl2sql_service.export_classifier_training_data_xlsx(
-        allowed_profile_ids=_allowed_profile_ids_for_request(request)
-    )
-    return Response(
-        content=content,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
-@router.post("/classifier/train", response_model=ApiResponse[ClassifierStatusData])
-def train_classifier(
-    req: ClassifierTrainRequest,
-    request: Request,
-) -> ApiResponse[ClassifierStatusData]:
-    """Imported training data から LogisticRegression classifier を学習する。"""
-    try:
-        return ApiResponse(
-            data=nl2sql_service.train_classifier(
-                req,
-                allowed_profile_ids=_allowed_profile_ids_for_request(request),
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.post("/classifier/model/import", response_model=ApiResponse[ClassifierModelImportData])
-async def import_classifier_model(
-    file: Annotated[UploadFile, File()],
-) -> ApiResponse[ClassifierModelImportData]:
-    """唯一の classifier model を安全な JSON artifact で置き換える。"""
-    content = await _read_classifier_model_upload(file)
-    try:
-        return ApiResponse(
-            data=await run_sync_io(
-                nl2sql_service.import_classifier_model_artifact,
-                filename=file.filename or "classifier.json",
-                content=content,
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.post("/classifier/models/import", response_model=ApiResponse[ClassifierModelImportData])
-async def import_classifier_model_legacy(
-    file: Annotated[UploadFile, File()],
-    # 送られない bool の form は False（FastAPI 0.147 から）。`activate=true` を送ったときだけ
-    # 受理する。
-    activate: Annotated[bool, Form()] = False,
-) -> ApiResponse[ClassifierModelImportData]:
-    """旧複数形 URL。単一モデルとして置き換える場合（`activate=true`）のみ受理する。"""
-    if not activate:
-        raise HTTPException(
-            status_code=422,
-            detail="単一モデル管理では activate=false を指定できません。",
-        )
-    return await import_classifier_model(file)
-
-
-@router.post("/classifier/predict", response_model=ApiResponse[ClassifierPredictionData])
-def predict_classifier(
-    req: ClassifierPredictRequest,
-) -> ApiResponse[ClassifierPredictionData]:
-    """質問を classifier category/profile 候補へ分類する。"""
-    req = checked_fields(req, "question")
-    return ApiResponse(data=nl2sql_service.predict_classifier(req))
-
-
-@router.post("/recommend-profile", response_model=ApiResponse[ProfileRecommendationData])
-def recommend_profile(
-    req: ProfileRecommendationRequest,
-    request: Request,
-) -> ApiResponse[ProfileRecommendationData]:
-    """質問から profile / schema 範囲と query rewrite を推薦する。"""
-    if req.current_profile_id:
-        _assert_profile_access(request, req.current_profile_id)
-    # 入力途中の推薦（debounce）と「自動で選ぶ」の操作。質問を使う最初の処理は安全チェック（#5110。
-    # 止めたら 422 で、入力途中なら画面は推薦を出さず、操作なら止めた理由を出す）。
-    req = checked_fields(req, "question")
-    try:
-        return ApiResponse(
-            data=nl2sql_service.recommend_profile(
-                req,
-                allowed_profile_ids=_allowed_profile_ids_for_request(request),
-            )
-        )
-    except ValueError as exc:
-        if "権限" in str(exc):
-            raise _profile_access_denied() from exc
-        raise
 
 
 @router.post("/rewrite", response_model=ApiResponse[RewriteData])

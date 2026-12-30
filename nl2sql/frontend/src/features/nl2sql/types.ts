@@ -327,68 +327,6 @@ export interface LegacyLearningMaterialData {
   warnings?: string[];
 }
 
-export interface ProfileRecommendationCandidate {
-  profile_id: string;
-  profile_name: string;
-  score: number;
-  matched_terms: string[];
-  allowed_tables: string[];
-  category?: string;
-}
-
-export interface ProfileRecommendationData {
-  recommended_profile_id: string;
-  recommended_profile_name: string;
-  recommended_profile_category?: string;
-  confidence: number;
-  confidence_threshold?: number;
-  reason: string;
-  rewritten_question: string;
-  recommended_allowed_objects: AllowedObjects;
-  candidates: ProfileRecommendationCandidate[];
-  recommendation_source?: string;
-  classifier_version?: string;
-  category_scores?: Record<string, number>;
-  warnings?: string[];
-}
-
-export interface ClassifierTrainingExample {
-  id: string;
-  category: string;
-  text: string;
-  profile_id: string;
-  profile_name: string;
-  profile_category?: string;
-  source: string;
-  source_type: "file" | "feedback";
-  source_history_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export type ClassifierTrainingCandidateStatus =
-  | "pending"
-  | "added"
-  | "already_covered"
-  | "conflict"
-  | "profile_missing"
-  | "source_changed";
-
-export interface ClassifierTrainingCandidate {
-  history_id: string;
-  question: string;
-  profile_id: string;
-  profile_name: string;
-  profile_category?: string;
-  feedback_rating?: FeedbackRating | null;
-  feedback_comment: string;
-  created_at: string;
-  status: ClassifierTrainingCandidateStatus;
-  eligible: boolean;
-  training_example_id: string;
-  conflict_profile_ids: string[];
-}
-
 /**
  * offset 型の一覧の 1 ページ（backend の `pr_backend_core.schemas.Page`。#1891）。任意のページへ移れる一覧
  * （共通の `OffsetPagination`）で使う。
@@ -405,80 +343,6 @@ export interface OffsetPage<T> {
 /** 会話の履歴の 1 ページ。`history_days` は一覧を絞った期間（最後の更新が直近 N 日。0 は絞らない。#2340）。 */
 export interface ChatHistoryOffsetPage<T> extends OffsetPage<T> {
   history_days?: number;
-}
-
-export interface ClassifierTrainingCandidatesData extends OffsetPage<ClassifierTrainingCandidate> {
-  /** 絞り込み（状態・業務プロファイル・検索語）の前の全件（「N 件（全 M 件）」。#1891）。 */
-  unfiltered_total: number;
-  pending_count: number;
-  added_count: number;
-  attention_count: number;
-}
-
-export interface ClassifierFeedbackImportData {
-  imported_count: number;
-  skipped_count: number;
-  total_examples: number;
-  stale: boolean;
-  results: Array<{
-    history_id: string;
-    status: string;
-    training_example_id: string;
-    profile_id: string;
-    message: string;
-  }>;
-}
-
-export interface ClassifierImportData {
-  imported_count: number;
-  skipped_count: number;
-  total_examples: number;
-  categories: string[];
-  warnings: string[];
-  examples: ClassifierTrainingExample[];
-}
-
-export interface ClassifierTrainingDataData {
-  total_examples: number;
-  categories: string[];
-  warnings: string[];
-  examples: ClassifierTrainingExample[];
-}
-
-export interface ClassifierStatusData {
-  ready: boolean;
-  trained: boolean;
-  stale: boolean;
-  classifier_version: string;
-  updated_at: string;
-  example_count: number;
-  category_count: number;
-  categories: string[];
-  embedding_model: string;
-  vector_dimension: number;
-  persistence_mode: string;
-  recommendation_source: string;
-  metrics: Record<string, string | number>;
-  trained_example_count: number;
-  pending_change_count: number;
-  warnings: string[];
-}
-
-export interface ClassifierPredictionCandidate {
-  category: string;
-  score: number;
-  profile_id: string;
-  profile_name: string;
-  profile_category?: string;
-}
-
-export interface ClassifierPredictionData {
-  recommendation_source: string;
-  classifier_version: string;
-  predicted_category: string;
-  confidence: number;
-  candidates: ClassifierPredictionCandidate[];
-  warnings: string[];
 }
 
 export interface RewriteData {
@@ -776,12 +640,7 @@ export interface FeedbackData {
   feedback_content: string;
 }
 
-export interface FeedbackRecord extends HistoryItem {
-  training_status: ClassifierTrainingCandidateStatus | "";
-  training_example_id: string;
-}
-
-export interface FeedbackListData extends OffsetPage<FeedbackRecord> {
+export interface FeedbackListData extends OffsetPage<HistoryItem> {
   /** 絞り込み（評価・業務プロファイル・検索語）の前の全件（「N 件（全 M 件）」。#1891）。 */
   unfiltered_total: number;
 }

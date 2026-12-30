@@ -35,8 +35,6 @@ export const APP_ROUTES = {
   directSql: "/direct-sql",
   feedbackManagement: "/feedback-management",
   learning: "/learning",
-  questionLearning: "/question-learning",
-  questionClassifierModels: "/question-classifier-models",
   history: "/history",
   evaluation: "/evaluation",
   settingsOci: "/settings/oci",

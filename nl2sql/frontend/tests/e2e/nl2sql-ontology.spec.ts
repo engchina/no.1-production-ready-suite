@@ -569,17 +569,6 @@ async function mockApi(
       return fulfill(route, profile);
     }
     if (path === "/api/nl2sql/history") return fulfill(route, { items: [] });
-    if (path === "/api/nl2sql/recommend-profile") {
-      return fulfill(route, {
-        recommended_profile_id: "default",
-        recommended_profile_name: "標準プロファイル",
-        confidence: 1,
-        reason: "受注",
-        rewritten_question: "受注件数を表示",
-        recommended_allowed_objects: { table_names: ["ORDERS"], columns: {} },
-        candidates: [],
-      });
-    }
     if (path === "/api/nl2sql/ontology/profile-recommendations") {
       await waitForMockDelay(guidedStartDelayMs);
       return fulfill(route, {

@@ -509,61 +509,6 @@ def test_recovery_reloads_existing_snapshot_before_reopening() -> None:
     }
 
 
-def test_legacy_classifier_registry_migration_keeps_only_the_active_model() -> None:
-    active_artifact = {
-        "version": "active-model",
-        "updated_at": "2026-07-19T08:00:00+00:00",
-        "model_base64": "YWN0aXZl",
-        "categories": ["監査", "標準業務プロファイル"],
-        "embedding_model": "deterministic-hash-1536",
-        "vector_dimension": 1536,
-        "metrics": {},
-    }
-    store = _ControllableStore(
-        {
-            "classifier_artifact": active_artifact,
-            "classifier_model_registry": {
-                "active-model": active_artifact,
-                "archived-model": {
-                    **active_artifact,
-                    "version": "archived-model",
-                },
-            },
-        }
-    )
-
-    service = Nl2SqlService(store=store)
-
-    assert service.classifier_status().classifier_version == "active-model"
-    assert store.snapshot is not None
-    assert store.snapshot["classifier_artifact"]["version"] == "active-model"
-    assert "classifier_model_registry" not in store.snapshot
-    assert not hasattr(service, "_classifier_model_registry")
-
-
-def test_legacy_classifier_registry_does_not_reactivate_an_archived_model() -> None:
-    store = _ControllableStore(
-        {
-            "classifier_artifact": None,
-            "classifier_model_registry": {
-                "archived-model": {
-                    "version": "archived-model",
-                    "model_base64": "YXJjaGl2ZWQ=",
-                    "categories": ["監査", "標準業務プロファイル"],
-                }
-            },
-        }
-    )
-
-    service = Nl2SqlService(store=store)
-
-    assert service.classifier_status().ready is False
-    assert service.classifier_status().classifier_version == ""
-    assert store.snapshot is not None
-    assert store.snapshot["classifier_artifact"] is None
-    assert "classifier_model_registry" not in store.snapshot
-
-
 @pytest.mark.asyncio
 async def test_profile_api_returns_retryable_503_without_ghost_state(
     monkeypatch: pytest.MonkeyPatch,

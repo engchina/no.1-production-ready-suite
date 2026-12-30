@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
@@ -65,7 +65,6 @@ updated: 2026-12-30
 - `GET /api/schema/catalog/head`
 - `GET /api/schema/objects`
 - `GET /api/schema/objects/{owner}/{object_name}`
-- `POST /api/nl2sql/recommend-profile`
 - `POST /api/nl2sql/rewrite`
 - `POST /api/nl2sql/jobs`
 - `GET /api/nl2sql/jobs/{job_id}`
@@ -81,14 +80,13 @@ updated: 2026-12-30
 - `POST /api/nl2sql/query-sessions/{session_id}/apply`
 - `POST /api/nl2sql/query-sessions/{session_id}/cancel`
 
-`jobs`・`recommend-profile`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
+`jobs`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
 `/api/nl2sql/preview`・`/api/nl2sql/select-ai/feedback/add`・`query-sessions/{session_id}/intent`・`generate-sql`・`confirm-sql`・`execute` は route があるが、今の SQL 生成の画面からは呼ばない。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| QRY-001 | 初期表示 | `/query` を開く | 「業務プロファイル」と「プロファイルを自動判定」、「質問」、「回答前の確認」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
+| QRY-001 | 初期表示 | `/query` を開く | 「業務プロファイル」、「質問」、「回答前の確認」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
 | QRY-002 | profile 自動選択 | profile list 取得後、既定 profile が選択される | 一覧の先頭の業務プロファイルが選ばれ、「スキーマ参照」はその業務プロファイルの表に絞られる（e2e: `nl2sql-workflows.spec.ts`〔profile id の確定を待って詳細とスキーマを取る〕） | `mock-responses/profile-detail.default.json` |
-| QRY-003 | profile 推薦 | 質問を 4 文字以上入力し 500ms 待つ。次に「プロファイルを自動判定」を押す | `POST /api/nl2sql/recommend-profile` が呼ばれ、信頼度が閾値以上で別の業務プロファイルなら「推薦: … に切替できます（信頼度 …%）」と「切替」が出る。「プロファイルを自動判定」は信頼度が閾値以上ならその業務プロファイルを選び、閾値未満なら選択を変えずに警告を出す（e2e: `nl2sql-workflows.spec.ts`〔自動判定・低信頼度〕） | `api/recommend-profile.request.json`、`mock-responses/recommend-profile.success.json` |
 | QRY-004 | schema 参照挿入 | 「スキーマ参照」の表を開き、表・列をクリック | 「質問」のカーソル位置へ日本語論理名が挿入され、続けて挿入すると改行で区切られる（e2e: `nl2sql-workflows.spec.ts`〔表名の挿入・連続挿入〕） | `mock-responses/schema-object-detail.orders.json` |
 | QRY-006 | Select AI override | 「今回だけの生成条件」を開き、「今回の追加条件」と「ロールを上書き」の「アシスタントロール」を入力して「SQL を生成して実行」 | job の payload に `select_ai_overrides`（`role`・`additional_instructions`）が含まれ、「条件あり」が表示される（e2e: `nl2sql-workflows.spec.ts`） | `api/preview-select-ai-overrides.request.json`（`select_ai_overrides` の形） |
 | QRY-008 | 質問 rewrite(用語置換のみ) | 「実行オプション」の「用語・同義語を使う」を ON にして「SQL を生成して実行」 | `POST /api/nl2sql/rewrite` の後に job を投入する。用語の置換が起きたときだけ書き換えカード（「変更前の質問」・「生成に使用される質問」・「変更を適用」）が出る。無変換ならカードは出ず、件数表現などは追加されない。job には元の質問と `use_glossary: true` を送る（e2e: `nl2sql-execution-options.spec.ts`、`nl2sql-workflows.spec.ts`〔原文と glossary flag で投入〕） | `api/rewrite.request.json`、`mock-responses/rewrite.success.json` |

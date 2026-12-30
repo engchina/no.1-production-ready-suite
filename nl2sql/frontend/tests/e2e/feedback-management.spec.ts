@@ -34,8 +34,6 @@ function feedbackItem(id: string, question: string) {
     created_at: "2026-07-19T00:00:00Z",
     feedback_updated_at: "2026-07-19T00:00:00Z",
     elapsed_ms: 120,
-    training_status: "",
-    training_example_id: "",
   };
 }
 
