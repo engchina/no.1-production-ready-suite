@@ -1,6 +1,6 @@
 ---
 title: "Agent の MCP 接続・外部への公開・A2A の設計"
-version: 1.0.1
+version: 1.0.2
 status: approved
 owner: agent
 created: 2026-12-07
@@ -109,7 +109,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   `AGENT_NL2SQL_JOB_WAIT_SECONDS`（既定 300 秒、0 で待たない）で、1 回の待ちごとに Run がキャンセル・終了していないかを
   確かめる。上限を超えた・Run が終わった・続きの取得に失敗したときは最後の結果（`running` と `job_id`）を返す。
   SDK の function tool の timeout は待つ分を足した値にする。外部の MCP 接続のツールは対象外。
-- **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認（NL2SQL の SQL 生成の画面の回答前の確認と同じ session）で
+- **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認で
   要件を確かめ、足りない・明確でない情報があれば SQL を作らずに `status=needs_clarification` と `requirement.question`
   （質問・候補・理由。表・列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
   モデルが呼んだ `nl2sql_get_job` の結果で返る。Agent はその結果を、ジョブを作った `nl2sql_query` の引数（`question`・

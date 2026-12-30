@@ -12,7 +12,6 @@ from typing import Any, cast
 
 import pytest
 from sqlglot import exp
-from test_nl2sql_ontology_core import _session_ready_for_sql
 
 from app.features.nl2sql.models import (
     AllowedObjects,
@@ -56,8 +55,6 @@ from app.features.nl2sql.ontology_models import (
 from app.features.nl2sql.ontology_published_context import _allowed_scope
 from app.features.nl2sql.ontology_service import (
     OntologyQuerySessionService,
-    _sql_alias_map,
-    _sql_column_variants,
 )
 from app.features.nl2sql.ontology_sql_validation import physical_column, physical_table
 from app.features.nl2sql.ontology_unified_model import physical_node_index, project_graph
@@ -363,20 +360,6 @@ def test_sql_semantic_referenced_columns_keep_quotes() -> None:
     assert graph.joins[0].referenced_columns == ["m.ID", "u.id"]
 
 
-def test_ontology_sql_grounding_variants_distinguish_quoted_names() -> None:
-    graph = parse_oracle_sql(
-        'SELECT m."Amount", u.AMOUNT FROM SALES."Mixed_Case" m JOIN SALES.MIXED_CASE u ON 1 = 1'
-    ).graph
-    assert graph is not None
-    aliases = _sql_alias_map(graph)
-
-    quoted = _sql_column_variants('m."Amount"', aliases)
-    upper = _sql_column_variants("u.AMOUNT", aliases)
-
-    assert f'{QUOTED}."Amount"' in quoted and f"{UPPER}.AMOUNT" not in quoted
-    assert f"{UPPER}.AMOUNT" in upper and f'{QUOTED}."Amount"' not in upper
-
-
 def test_reverse_labels_use_exact_quoted_table_and_column() -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     catalog = _catalog()
@@ -496,38 +479,3 @@ def _quoted_query_session_service() -> OntologyQuerySessionService:
         )
     )
     return service
-
-
-@pytest.mark.parametrize(
-    ("sql", "expected_codes", "valid"),
-    [
-        (
-            'SELECT o.CUSTOMER_ID, SUM(o."Amount") AS TOTAL_AMOUNT FROM APP."Orders" o '
-            "GROUP BY o.CUSTOMER_ID FETCH FIRST 100 ROWS ONLY",
-            set(),
-            True,
-        ),
-        (
-            "SELECT o.CUSTOMER_ID, SUM(o.AMOUNT) AS TOTAL_AMOUNT FROM APP.ORDERS o "
-            "GROUP BY o.CUSTOMER_ID FETCH FIRST 100 ROWS ONLY",
-            {"SQL_OBJECT_OUTSIDE_PROFILE"},
-            False,
-        ),
-        (
-            'SELECT o.CUSTOMER_ID, SUM(o.AMOUNT) AS TOTAL_AMOUNT FROM APP."Orders" o '
-            "GROUP BY o.CUSTOMER_ID FETCH FIRST 100 ROWS ONLY",
-            {"SQL_METRIC_AGGREGATION_MISSING"},
-            False,
-        ),
-    ],
-)
-def test_three_way_gate_distinguishes_quoted_objects_and_columns(
-    sql: str, expected_codes: set[str], valid: bool
-) -> None:
-    service = _quoted_query_session_service()
-    session_id = _session_ready_for_sql(service)
-
-    report = service.register_generated_sql(session_id, sql).sql_artifacts[-1].validation_report
-
-    assert report.is_valid is valid, report.findings
-    assert expected_codes <= {finding.code for finding in report.findings}

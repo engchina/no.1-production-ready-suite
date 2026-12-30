@@ -1,6 +1,6 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 2.2.0
+version: 2.3.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
@@ -36,14 +36,6 @@ schema refresh は `nl2sql.schema.refresh`、schema 参照は `nl2sql.schema.rea
 `nl2sql.select_ai_assets.read` / `refresh` / `manage`、sample data は
 `nl2sql.sample_data.manage`、legacy learning material は `nl2sql.learning_material.manage`、
 diagnostics は `nl2sql.system_status.read`、persistence recover は `nl2sql.persistence.recover` で制御する。
-Ontology query-session 系も同じ境界に従う。`/api/nl2sql/query-sessions`、`generate-sql`、
-`confirm-sql` と、回答前の確認の入口の `ontology/profile-recommendations`・その `confirm`（#6196）は
-`nl2sql.query.generate` を要求し、実 DB へ SELECT を発行する
-`/api/nl2sql/query-sessions/{session_id}/execute` は `POST /api/nl2sql/execute` と同じく
-`nl2sql.sql.execute` を要求する。
-`ontology/profile-recommendations` の `confirm` は、推薦を作った本人だけが呼べる（#6206）。推薦の
-document に作成者を保存し、回答前の確認の session に内容を足す操作と同じ `visibility` の判定に
-する（他の利用者・作成者の無い推薦は 404。system_admin はそれらが見えるが足せないので 403。D-3244）。
 ただし `GET /api/nl2sql/persistence` は業務画面起動時の readiness gate が利用する粗粒度状態であり、
 ログイン済みユーザーなら capability なしで参照できる。
 
@@ -162,7 +154,7 @@ NL2SQL 固有の `NL2SQL_APP_ROLE_PERMISSIONS` / `NL2SQL_APP_ROLE_PROFILES` / `N
 3 製品共通の規則（[backend-standard.md](../../platform/docs/backend-standard.md)「「AI 活用」の下の機能のデータの見え方」）:
 **system_admin は全員のデータ、それ以外の利用者は自分のデータだけ**。判定は `pr_system_settings.auth.visibility`。
 `nl2sql.feedback.manage` などの製品の管理権限は、「AI 活用」の画面で全員を見る理由にしない。他人のデータの詳細・操作は 404。
-system_admin が他の利用者のデータにできるのは閲覧と運用の操作（停止・削除）だけで、新しい実行・内容を足す操作（DB 管理チャットの続きの質問・SQL の実行・回答前の確認・評価・名前の変更）は持ち主だけ（見える他人のデータは 403 で `OTHERS_CONTENT_FORBIDDEN_MESSAGE`。#3244。#1928 を置き換え）。
+system_admin が他の利用者のデータにできるのは閲覧と運用の操作（停止・削除）だけで、新しい実行・内容を足す操作（DB 管理チャットの続きの質問・SQL の実行・評価・名前の変更）は持ち主だけ（見える他人のデータは 403 で `OTHERS_CONTENT_FORBIDDEN_MESSAGE`。#3244。#1928 を置き換え）。
 実行履歴の行は、実行した人に見える（#1954。判定は `can_access_run` と同じ範囲）。利用量・API キーの
 上限（キーごと）・監査（実行履歴の `actor_user_uuid`・実行のログ）は実行した人に数える。
 
@@ -171,8 +163,6 @@ system_admin が他の利用者のデータにできるのは閲覧と運用の�
 | DB 管理チャット | `POST /nl2sql/db-admin-chat/conversations/search`（会話の検索。#7301） | 本人の会話 | 本人の会話だけ（一覧と違い、他の利用者の会話の本文は探さない） |
 | SQL 生成 | `GET /nl2sql/jobs/{id}`・`/trace`・`POST /jobs/{id}/cancel` | 本人の job（他人は 404） | 全員の job（停止は運用の操作） |
 | SQL 生成 | `POST /nl2sql/feedback`（実行結果の評価） | 本人の履歴（他人・持ち主の無い履歴は 404） | 本人の履歴だけ。他の利用者・持ち主の無い履歴は 403（#3244）。評価した人を `feedback_actor_user_uuid` に残す |
-| SQL 生成 | `/nl2sql/query-sessions/*`（回答前の確認） | 本人の session（他人・持ち主の無い session は 404。確認の経過 `GET …/{client_job_id}/progress` は本人の記録だけを返す） | 全員の session を見て（`GET`）取り消せる（`/cancel`）。回答・反映・意図の変更・SQL の生成・確定・実行・改善提案は本人の session だけで、他の利用者・持ち主の無い session は 403（#3244） |
-| SQL 生成 | `/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`（回答前の確認の入口。業務プロファイルの推薦の確定） | 本人が作った推薦だけ（他人・作成者の無い推薦・不明の id は 404） | 確定できるのは本人が作った推薦だけ。他の利用者・作成者の無い推薦は 403（内容を足す操作。#3244・#6206） |
 | DB 管理チャット | `/nl2sql/db-admin-chat/*` | 本人の会話（他人は 404） | 全員の会話を見て（会話・ターンの処理の経過）、削除できる。続きの質問（`/generate`）・実行（`/execute`）・SQL の置き換え（`PUT .../plan`）・エラーの分析（`.../analyze-error`）・名前の変更は本人の会話だけで、他の利用者の会話は 403（#3244） |
 | 実行履歴 | `GET /nl2sql/history`・`GET /nl2sql/history/{history_id}`（詳細。見えない行は 404。#1955） | 本人が実行した行だけ | 全員の行。ログイン ID（`actor_login_user_id`・`actor_display_name`）は system_admin の応答だけ |
 | 質問テンプレート（3 製品共通） | `/question-templates*`（#7273） | 「共通」の全部と、本人の「個人」（他人は 404）。「共通」の変更は `ai_use.question_templates.manage` | 全員の「個人」を見て、削除できる。変更は 403 |

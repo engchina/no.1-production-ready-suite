@@ -13,17 +13,13 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
-from app.features.nl2sql.ontology_router import _raise_domain_error
 from app.features.nl2sql.sql_requirement import (
     RequirementAiUnavailableError,
     RequirementContext,
     call_requirement_llm,
 )
-from app.main import http_exception_problem_handler
 from app.settings import EnterpriseAiConfiguredModel, Settings
 
 ENDPOINT = "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1"
@@ -372,48 +368,6 @@ def test_requirement_output_limit_setting_bounds() -> None:
     )
     with pytest.raises(ValidationError):
         Settings(_env_file=None, nl2sql_requirement_max_output_tokens=4096)
-
-
-# --- 3. API の応答（problem と error_details） ----------------------------------------
-
-
-async def test_api_returns_reason_and_details() -> None:
-    app = FastAPI()
-    app.add_exception_handler(StarletteHTTPException, http_exception_problem_handler)  # type: ignore[arg-type]
-
-    @app.post("/fail")
-    def fail() -> None:
-        _raise_domain_error(
-            RequirementAiUnavailableError(
-                "REQUIREMENT_AI_FAILED",
-                "回答前の確認で OCI Enterprise AI がサーバーのエラーを返しました（HTTP 500）。",
-                details={"kind": "unavailable", "http_status": 500, "model_id": MODEL},
-            )
-        )
-
-    @app.post("/not-configured")
-    def not_configured() -> None:
-        _raise_domain_error(
-            RequirementAiUnavailableError("REQUIREMENT_AI_NOT_CONFIGURED", "未設定です。")
-        )
-
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/fail")
-        legacy = await client.post("/not-configured")
-
-    assert response.status_code == 503
-    body = response.json()
-    assert body["error_messages"] == [
-        "回答前の確認で OCI Enterprise AI がサーバーのエラーを返しました（HTTP 500）。"
-    ]
-    assert body["error_code"] == "REQUIREMENT_AI_FAILED"
-    assert body["problem"]["code"] == "REQUIREMENT_AI_FAILED"
-    assert body["error_details"] == {"kind": "unavailable", "http_status": 500, "model_id": MODEL}
-    # 未設定（画面が確認せずに SQL を作る判定に使う）は、これまでどおり文に code を含める。
-    assert legacy.status_code == 503
-    assert "REQUIREMENT_AI_NOT_CONFIGURED" in legacy.json()["error_messages"][0]
-    assert "error_details" not in legacy.json()
 
 
 # --- 4. 最低限の要件だけを確かめる方針（#1715） ---------------------------------------

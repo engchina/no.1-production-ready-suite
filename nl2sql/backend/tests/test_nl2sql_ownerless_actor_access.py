@@ -13,7 +13,6 @@ from typing import Any, cast
 import pytest
 from fastapi import HTTPException, Request
 
-from app.features.nl2sql import ontology_router
 from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.models import FeedbackRating, HistoryItem
 from app.features.nl2sql.service import Nl2SqlService, OthersContentForbiddenError
@@ -102,69 +101,6 @@ def _session_data(owner: str) -> Any:
 
 def _request(principal: Principal | None) -> Request:
     return cast(Request, SimpleNamespace(state=SimpleNamespace(principal=principal)))
-
-
-@pytest.mark.parametrize("owner", ["", "user-a"], ids=["ownerless", "other-owner"])
-def test_query_session_rejects_session_not_owned_by_actor(owner: str) -> None:
-    with pytest.raises(HTTPException) as exc_info:
-        ontology_router._ensure_query_session_access(  # noqa: SLF001
-            _session_data(owner), _request(_principal("user-b"))
-        )
-
-    assert exc_info.value.status_code == 404  # 存在を漏らさない（#1889）
-
-
-def test_query_session_keeps_owner_admin_and_auth_disabled_access() -> None:
-    owned = _session_data("user-b")
-    assert (
-        ontology_router._ensure_query_session_access(  # noqa: SLF001
-            owned, _request(_principal("user-b"))
-        )
-        is owned
-    )
-    ownerless = _session_data("")
-    assert (
-        ontology_router._ensure_query_session_access(  # noqa: SLF001
-            ownerless, _request(_principal("admin", admin=True))
-        )
-        is ownerless
-    )
-    assert ontology_router._ensure_query_session_access(ownerless, _request(None)) is ownerless  # noqa: SLF001
-
-
-def test_query_session_answers_are_owner_only_even_for_system_admin() -> None:
-    """確認への回答・反映など session に内容を足す操作は持ち主だけ（#3244）。
-
-    system_admin は他の利用者の session・持ち主の無い session を見られるが、足すのは 403。
-    """
-    admin = _request(_principal("admin", admin=True))
-    for owner in ("user-a", ""):
-        data = _session_data(owner)
-        assert ontology_router._ensure_query_session_access(data, admin) is data  # noqa: SLF001
-        with pytest.raises(HTTPException) as denied:
-            ontology_router._ensure_query_session_access(data, admin, adding=True)  # noqa: SLF001
-        assert denied.value.status_code == 403
-    owned = _session_data("user-b")
-    assert (
-        ontology_router._ensure_query_session_access(  # noqa: SLF001
-            owned, _request(_principal("user-b")), adding=True
-        )
-        is owned
-    )
-    mine = _session_data("admin")
-    assert ontology_router._ensure_query_session_access(mine, admin, adding=True) is mine  # noqa: SLF001
-    # 見えない他の利用者の session は、足す操作でも 404（存在を漏らさない）。
-    with pytest.raises(HTTPException) as hidden:
-        ontology_router._ensure_query_session_access(  # noqa: SLF001
-            _session_data("user-a"), _request(_principal("user-b")), adding=True
-        )
-    assert hidden.value.status_code == 404
-    # 認証を無効にしたときは制約しない。
-    ownerless = _session_data("")
-    assert (
-        ontology_router._ensure_query_session_access(ownerless, _request(None), adding=True)  # noqa: SLF001
-        is ownerless
-    )
 
 
 class _QualityEvaluationService:

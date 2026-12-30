@@ -5,7 +5,6 @@ export const ORACLE_CREDENTIAL_MESSAGES = {
   notCreated: "未作成",
   name: "Credential 名",
   schema: "Oracle schema",
-  ociReady: "サーバーの OCI 認証材料を利用できます。",
   ociMissing:
     "OCI 認証材料を準備できません（不足・要修正: {fields}）。OCI 認証設定を直してから、状態を再取得してください。",
   missingConfigFile: "OCI config",

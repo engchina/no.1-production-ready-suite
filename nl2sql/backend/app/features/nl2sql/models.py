@@ -409,7 +409,7 @@ class Nl2SqlProfile(BaseModel):
     select_ai_config: ProfileSelectAiConfig = Field(default_factory=ProfileSelectAiConfig)
     # 回答前の確認（#1839。旧名「AI要件確認」）の業務プロファイルの方針。`confirm` は曖昧な質問を
     # 確認してから SQL を生成し、`assume` は確認せずに前提を示して生成する（MCP の
-    # `nl2sql_query`。SQL 生成の画面の「回答前の確認」のボタンは利用者の明示の操作なので変えない）。
+    # `nl2sql_query`。SQL 生成の画面は確かめずに生成するので使わない。D-7445）。
     clarification_policy: ClarificationPolicy = "confirm"
     # 確認の上限（往復。最初の確認を 1 回目に数える）。AI の再検査の上限はこの値 - 1 で、1 回なら
     # 答えの後に再検査せず、決まらない点は前提を示して SQL を生成する（#6455）。
@@ -797,29 +797,6 @@ class QueryResults(BaseModel):
         if self.returned_count is None:
             self.returned_count = len(self.rows)
         return self
-
-
-class ExplainPlanOperation(BaseModel):
-    """Oracle PLAN_TABLE の安全な要約行。"""
-
-    operation: str
-    options: str = ""
-    owner: str = ""
-    object_name: str = ""
-    cost: int | None = None
-    cardinality: int | None = None
-    bytes: int | None = None
-
-
-class ExplainPlanData(BaseModel):
-    """意味 gate と独立した性能 check。利用不可でも実行許可は変更しない。"""
-
-    available: bool = False
-    total_cost: int | None = None
-    estimated_cardinality: int | None = None
-    full_table_scans: list[str] = Field(default_factory=list)
-    operations: list[ExplainPlanOperation] = Field(default_factory=list)
-    warning: str = ""
 
 
 class DbAdminObjectSummary(BaseModel):
@@ -1676,7 +1653,7 @@ class SqlRequirementSpecItem(BaseModel):
 class SqlRequirementSpec(BaseModel):
     """SQL の生成に渡す、回答前の確認の構造化した要件（#1439）。
 
-    画面からは受け取らない。job の作成の API が、反映済みの回答前の確認の session から作る。
+    API では受け取らない。`job_requirement.py` がジョブの中で、反映済みの session から作る。
     """
 
     session_id: str
@@ -1858,8 +1835,8 @@ class JobCreateRequest(BaseModel):
     # 画面が送信の前に決める job ID（UUID。#900）。送信の応答が届かなかった（timeout・通信断）
     # ときも、画面はこの ID でジョブを取り直して表示を続けられる。同じ ID の再送は同じジョブを返す。
     client_job_id: UUID | None = None
-    # 回答前の確認で反映した session（#1439）。job の作成の API が session を検査し、構造化した
-    # 要件を `sql_requirement` に入れる（画面が送った `sql_requirement` は使わない）。
+    # SQL の生成前の確認で反映した session と、その構造化した要件（#1439）。ジョブが入れる
+    # （画面の API が受け取った値は消す。D-7445）。
     requirement_session_id: str | None = Field(default=None, max_length=128)
     sql_requirement: SqlRequirementSpec | None = None
     # ジョブの中で行う SQL の生成前の確認（MCP の入口だけが入れる。画面の API は消す。#6030）。

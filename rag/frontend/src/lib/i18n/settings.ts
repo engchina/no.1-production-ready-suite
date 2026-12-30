@@ -487,8 +487,6 @@ export const settingsJa = {
   "settings.evaluation.loadError": "評価の基準を取得できませんでした。",
   "settings.evaluation.saveError": "評価の基準を保存できませんでした。",
   "settings.graphCredential.subtitle": "Graph の構築と検索に使う OCI 認証情報を管理します。",
-  "settings.graphCredential.ociReady":
-    "サーバーの OCI 認証材料を利用できます。作成した後に OCI 認証設定かコンパートメントを変えたら、再作成してください。",
   "settings.graphCredential.ociMissing":
     "OCI 認証材料を準備できません（不足・要修正: {fields}）。OCI 認証設定とサーバーの設定を直してから、状態を再取得してください。",
   "settings.graphCredential.recreateHelper":

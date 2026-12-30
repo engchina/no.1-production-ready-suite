@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -10,7 +8,6 @@ from pytest import MonkeyPatch
 from app.features.nl2sql.models import (
     AllowedObjects,
     Nl2SqlProfile,
-    QueryResults,
     SchemaCatalog,
     SchemaColumn,
     SchemaTable,
@@ -172,39 +169,6 @@ def test_unknown_profile_never_falls_back_to_default() -> None:
         service.get_profile("does-not-exist")
 
 
-def test_oracle_explain_plan_uses_safe_literal_and_summarizes_full_scan(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    cursor = _ExplainCursor(
-        [
-            ("SELECT STATEMENT", None, None, None, 42, 1200, 4096),
-            ("TABLE ACCESS", "FULL", "SALES", "ORDERS", 40, 1200, 4096),
-        ]
-    )
-    connection = _ExplainConnection(cursor)
-
-    @contextmanager
-    def fake_connection() -> Iterator[_ExplainConnection]:
-        yield connection
-
-    adapter = OracleNl2SqlAdapter(get_settings())
-    monkeypatch.setattr(adapter, "connection", fake_connection)
-
-    result = adapter.explain_select("SELECT ORDER_ID FROM SALES.ORDERS;")
-
-    assert result.available is True
-    assert result.total_cost == 42
-    assert result.estimated_cardinality == 1200
-    assert result.full_table_scans == ["ORDERS"]
-    explain_sql, explain_params = next(
-        item for item in cursor.executed if item[0].startswith("EXPLAIN PLAN")
-    )
-    assert "SET STATEMENT_ID = 'NL2SQL_" in explain_sql
-    assert explain_sql.endswith("SELECT ORDER_ID FROM SALES.ORDERS")
-    assert explain_params is None
-    assert connection.committed is True
-
-
 @pytest.mark.parametrize(
     "sql",
     [
@@ -218,45 +182,6 @@ def test_sql_ast_blocks_select_side_effects(sql: str) -> None:
     assert analysis.graph is None
     assert analysis.validation.is_valid is False
     assert analysis.validation.findings[0].code == "SQL_QUERY_HAS_SIDE_EFFECT"
-
-
-def test_query_session_history_keeps_trace_and_is_idempotent() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    trace = {
-        "ontology_revision_id": "revision-1",
-        "intent_version": 2,
-        "sql_hash": "sql-hash",
-        "validation_hash": "validation-hash",
-    }
-
-    first = service.record_ontology_history(
-        session_id="session-1",
-        question="受注件数を表示",
-        rewritten_question="受注の件数を表示",
-        generated_sql="SELECT COUNT(*) FROM ORDERS",
-        executable_sql="SELECT COUNT(*) FROM ORDERS FETCH FIRST 100 ROWS ONLY",
-        profile_id="default",
-        result=QueryResults(columns=["COUNT"], rows=[{"COUNT": 3}], total=1),
-        ontology_trace_summary=trace,
-        elapsed_ms=12,
-    )
-    second = service.record_ontology_history(
-        session_id="session-1",
-        question="差し替えを許可しない",
-        rewritten_question="差し替えを許可しない",
-        generated_sql="SELECT 1 FROM DUAL",
-        executable_sql="SELECT 1 FROM DUAL",
-        profile_id="default",
-        result=QueryResults(columns=["X"], rows=[], total=0),
-        ontology_trace_summary={},
-    )
-
-    assert second.id == first.id
-    history = service.list_history().items
-    assert len(history) == 1
-    assert history[0].session_id == "session-1"
-    assert history[0].ontology_trace_summary == trace
-    assert history[0].result_columns == ["COUNT"]
 
 
 def test_connection_wraps_connect_failure_as_oracle_adapter_error(

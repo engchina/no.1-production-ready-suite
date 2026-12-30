@@ -251,7 +251,7 @@
             "type": "object"
           },
           "RequirementOutput": {
-            "description": "SQL の生成前の確認の状態（#1441。画面の回答前の確認と同じ session）。",
+            "description": "SQL の生成前の確認の状態（#1441）。",
             "properties": {
               "session_id": {
                 "title": "Session Id",
@@ -1244,7 +1244,7 @@
             "type": "object"
           },
           "RequirementOutput": {
-            "description": "SQL の生成前の確認の状態（#1441。画面の回答前の確認と同じ session）。",
+            "description": "SQL の生成前の確認の状態（#1441）。",
             "properties": {
               "session_id": {
                 "title": "Session Id",

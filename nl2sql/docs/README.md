@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL の文書の一覧"
-version: 1.1.1
+version: 1.1.2
 status: approved
 owner: nl2sql
 created: 2026-12-06
@@ -44,7 +44,7 @@ updated: 2026-12-30
 | [backend-concurrency-contract.md](./backend-concurrency-contract.md) | event loop を塞がない規約と、job の期限・lease・再実行、一括の LLM 呼び出しの並行の契約 | backend の route・job・一括の LLM 呼び出しを書く前 |
 | [enterprise-ai-structured-outputs.md](./enterprise-ai-structured-outputs.md) | Enterprise AI の構造化出力（json_schema・strict）の通信契約・適用範囲・失敗と再試行 | LLM の構造化出力の Schema・検証・再試行を変える前 |
 | [frontend-button-spec.md](./frontend-button-spec.md) | ボタンの共通規約に対する NL2SQL の割り当て・グラフ操作部の例外・リセット操作の命名 | NL2SQL の画面のボタンを足す・文言を変える前 |
-| [frontend-messaging-spec.md](./frontend-messaging-spec.md) | メッセージの共通規約に対する NL2SQL の差分と、SQL 生成の画面の回答前の確認の仕様 | NL2SQL の通知・エラー表示・回答前の確認を変える前 |
+| [frontend-messaging-spec.md](./frontend-messaging-spec.md) | メッセージの共通規約に対する NL2SQL の差分と、SQL の生成前の確認（チャット・MCP）の仕様 | NL2SQL の通知・エラー表示・SQL の生成前の確認を変える前 |
 | [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md) | NL2SQL の各ページの型（A〜D）の割り当てと、一覧 + 詳細・分割ペインの使い分け | NL2SQL の画面を足す・一覧や詳細の構成を変える前 |
 | [frontend-workspace-state-spec.md](./frontend-workspace-state-spec.md) | NL2SQL の作業状態の保存の境界・namespace と期限・画面ごとの復元する内容・検証の spec | 画面の作業状態に残す field を足す・変える前 |
 | [nl2sql-route-access-checks.md](./nl2sql-route-access-checks.md) | 運用系 API と MCP が業務プロファイル単位のデータの境界を確かめる規則と、確認済みの route の表 | 業務プロファイルに関わる route・MCP のツールを足す前 |

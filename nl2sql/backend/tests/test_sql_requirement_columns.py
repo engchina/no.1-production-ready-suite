@@ -20,7 +20,6 @@ from app.features.nl2sql.models import (
     SchemaTable,
 )
 from app.features.nl2sql.ontology_models import (
-    ClarificationMode,
     RequirementPhase,
     RequirementSection,
     RequirementStatus,
@@ -33,7 +32,6 @@ from app.features.nl2sql.sql_requirement import (
     build_draft,
     build_requirement_context,
 )
-from app.settings import get_settings
 
 QUESTION = "APP.TABLE_A の VALUE_A を CATEGORY ごとに合計し、CATEGORY の昇順で表示する"
 
@@ -182,7 +180,6 @@ def test_relevance_filter_does_not_make_duplicate_columns_unique() -> None:
 
 
 def _runtime(monkeypatch: pytest.MonkeyPatch) -> OntologyApiRuntime:
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
     legacy = _LegacyService()
     legacy.profile = Nl2SqlProfile(
         id="profile-a", name="プロファイル A", allowed_tables=["APP.TABLE_A"]
@@ -197,9 +194,7 @@ def _runtime(monkeypatch: pytest.MonkeyPatch) -> OntologyApiRuntime:
 def test_guided_session_with_unqualified_columns_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _runtime(monkeypatch)
     created = runtime.create_session(
-        QuerySessionApiCreate(
-            question=QUESTION, profile_id="profile-a", clarification_mode=ClarificationMode.GUIDED
-        ),
+        QuerySessionApiCreate(question=QUESTION, profile_id="profile-a"),
         actor_user_uuid="user-a",
     )
     assert created.requirement_state is not None

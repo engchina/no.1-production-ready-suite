@@ -85,6 +85,17 @@ it.each([
   }
 });
 
+it("OCI 認証材料がそろっているときは、その状態の文を出さない（#7447）", async () => {
+  const card = await mount({ exists: true }, vi.fn<Create>());
+  try {
+    expect(card.button("Credential を再作成")).toBeTruthy();
+    expect(card.host.textContent).not.toContain("OCI 認証材料");
+    expect(card.host.querySelector('[data-testid="execution-confirmation-field"]')?.textContent).toContain("ADMIN_EXECUTE");
+  } finally {
+    card.cleanup();
+  }
+});
+
 it("OCI 認証材料が足りないときは不足の項目を出し、実行できない", async () => {
   const create = vi.fn<Create>();
   const card = await mount({ oci_auth_ready: false, missing_fields: ["compartment", "unknown_field"] }, create);

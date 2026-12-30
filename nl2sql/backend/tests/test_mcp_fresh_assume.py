@@ -24,7 +24,6 @@ from app.features.nl2sql.models import (
     SchemaColumn,
     SchemaTable,
 )
-from app.features.nl2sql.ontology_models import ClarificationMode
 from app.features.nl2sql.ontology_router import QuerySessionApiCreate, RequirementApplyRequest
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
@@ -43,11 +42,8 @@ def test_fresh_automatic_request_keeps_original_question_and_scope(
     runtime = cast(Any, ontology_router.ontology_runtime)
     question = "項目 A、B、C、D を表示してください。"
     ready = runtime.create_session(
-        QuerySessionApiCreate(
-            question=question, profile_id="default", clarification_mode=ClarificationMode.GUIDED
-        ),
+        QuerySessionApiCreate(question=question, profile_id="default"),
         actor_user_uuid=user.user_uuid,
-        profile_confirmed=True,
     )
     assert ready.requirement_state.can_apply is True
     ready.session.requirement.sql_skeleton = "SELECT VALUE_A, VALUE_B FROM APP.EMPLOYEE"
@@ -117,11 +113,8 @@ def test_explicit_session_is_not_bypassed_under_assume(
     )
     runtime = cast(Any, ontology_router.ontology_runtime)
     data = runtime.create_session(
-        QuerySessionApiCreate(
-            question="合成の表示", profile_id="default", clarification_mode=ClarificationMode.GUIDED
-        ),
+        QuerySessionApiCreate(question="合成の表示", profile_id="default"),
         actor_user_uuid=user.user_uuid,
-        profile_confirmed=True,
     )
     stub.profiles[0] = stub.profiles[0].model_copy(update={"clarification_policy": "assume"})
     args: dict[str, Any] = {
@@ -165,11 +158,8 @@ def test_fresh_guard_does_not_bypass_cross_user_session(
     )
     runtime = cast(Any, ontology_router.ontology_runtime)
     data = runtime.create_session(
-        QuerySessionApiCreate(
-            question="合成の表示", profile_id="default", clarification_mode=ClarificationMode.GUIDED
-        ),
+        QuerySessionApiCreate(question="合成の表示", profile_id="default"),
         actor_user_uuid=owner.user_uuid,
-        profile_confirmed=True,
     )
     stub.profiles[0] = stub.profiles[0].model_copy(update={"clarification_policy": "assume"})
     error, _result = _structured(
@@ -212,11 +202,8 @@ def test_assume_does_not_bypass_session_profile_mismatch(request: pytest.Fixture
     )
     runtime = cast(Any, ontology_router.ontology_runtime)
     data = runtime.create_session(
-        QuerySessionApiCreate(
-            question="合成の表示", profile_id="default", clarification_mode=ClarificationMode.GUIDED
-        ),
+        QuerySessionApiCreate(question="合成の表示", profile_id="default"),
         actor_user_uuid=user.user_uuid,
-        profile_confirmed=True,
     )
     stub.profiles[1] = stub.profiles[1].model_copy(update={"clarification_policy": "assume"})
     error, _result = _structured(

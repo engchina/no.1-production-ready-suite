@@ -2005,12 +2005,6 @@ def test_every_api_route_is_classified_by_manifest() -> None:
     assert permission_for_route("POST", "/nl2sql/jobs") == frozenset({QUERY_GENERATE_PERMISSION})
     assert permission_for_route("POST", "/nl2sql/rewrite") == frozenset({QUERY_GENERATE_PERMISSION})
     assert permission_for_route("POST", "/nl2sql/analyze") == frozenset({SQL_EXECUTE_PERMISSION})
-    assert permission_for_route("POST", "/nl2sql/query-sessions/{session_id}/execute") == frozenset(
-        {SQL_EXECUTE_PERMISSION}
-    )
-    assert permission_for_route(
-        "POST", "/nl2sql/query-sessions/{session_id}/generate-sql"
-    ) == frozenset({QUERY_GENERATE_PERMISSION})
     assert permission_for_route("POST", "/nl2sql/db-admin/execute") == frozenset({"menu.admin_sql"})
     assert permission_for_route("POST", "/nl2sql/db-admin/extract-join-where") == frozenset(
         {"menu.view_management"}
@@ -2398,8 +2392,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
     # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
     # 確かめる）。
-    assert len(mounted) == 276
-    assert len(ROUTE_PERMISSIONS) == 263
+    assert len(mounted) == 264
+    assert len(ROUTE_PERMISSIONS) == 251
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2595,8 +2589,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
         "/nl2sql/jobs/{job_id}/cancel",
         {"menu.history", "nl2sql.feedback.manage", "nl2sql.query.generate"},
     ),
-    ("POST", "/nl2sql/query-sessions/{session_id}/execute", {"nl2sql.sql.execute"}),
-    ("PATCH", "/nl2sql/query-sessions/{session_id}/intent", {"nl2sql.query.generate"}),
     (
         "POST",
         "/nl2sql/demo/learning",
@@ -6354,23 +6346,3 @@ def test_user_manager_cannot_assign_role_with_profiles_or_data_grants_outside_ow
         assert created.role_ids == [subset_role.role_id]
     finally:
         reset_security_service()
-
-
-def test_guided_clarification_routes_are_reachable_with_menu_query_only() -> None:
-    """「回答前の確認」の route は、`menu.query` だけのロールで全部通る（#6196）。"""
-
-    effective = expand_permissions({"menu.query"})
-    assert "menu.ontology_build" not in effective
-    for route in (
-        ("POST", "/nl2sql/ontology/profile-recommendations"),
-        ("POST", "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm"),
-        ("POST", "/nl2sql/query-sessions"),
-        ("GET", "/nl2sql/query-sessions/{session_id}"),
-        ("POST", "/nl2sql/query-sessions/{session_id}/clarification-answers"),
-        ("POST", "/nl2sql/query-sessions/{session_id}/apply"),
-        ("POST", "/nl2sql/query-sessions/{session_id}/cancel"),
-    ):
-        assert ROUTE_PERMISSIONS[route] & effective, route
-    # 構築の権限だけのロールは、SQL 生成の入口の 2 つを使えない（続く query session も使えない）。
-    build_only = expand_permissions({"menu.ontology_build"})
-    assert not ROUTE_PERMISSIONS[("POST", "/nl2sql/ontology/profile-recommendations")] & build_only

@@ -1,4 +1,4 @@
-// 実際のブラウザーで作ったセッションとジョブを、その利用者の Cookie で照合する。
+// 実際のブラウザーで作ったジョブを、その利用者の Cookie で照合する。
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -29,8 +29,6 @@ export async function check({ page, login, dir, expect, shot }) {
   };
   const profile = page.locator("#nl2sql-profile-select");
   const question = page.locator("#nl2sql-question-input");
-  const apply = "この内容で SQL を生成して実行";
-  const confirm = "回答前の確認";
   const run = "SQL を生成して実行";
   const count = () => readFileSync(join(dir, "executed"), "utf8").length;
   const jobs = () =>
@@ -58,10 +56,8 @@ export async function check({ page, login, dir, expect, shot }) {
   globalThis.console.log("D1 OK");
 
   await question.fill("番号を昇順で表示");
-  const session = await clickPost(confirm, "/query-sessions");
-  await expect(button(apply)).toBeEnabled();
   expect(jobs()).toHaveLength(0);
-  const job = await clickPost(apply, "/jobs");
+  const job = await clickPost(run, "/jobs");
   const path = "/jobs/" + job.job_id;
   await expect.poll(async () => (await get(path)).status).toBe("done");
   const done = await get(path);
@@ -136,13 +132,6 @@ export async function check({ page, login, dir, expect, shot }) {
   expect(count()).toBe(1);
   globalThis.console.log("D3 OK");
 
-  await question.fill("番号を確認");
-  const open = await clickPost(confirm, "/query-sessions");
-  const id = open.session.id;
-  expect(id).not.toBe(session.session.id);
-  await expect(button(apply)).toBeEnabled();
-  await page.goto("/history");
-  await expect.poll(async () => (await get("/query-sessions/" + id)).session.status).toBe("cancelled");
   expect(jobs()).toEqual([job, pending].map((j) => "started-" + j.job_id).sort());
   expect(count()).toBe(1);
   globalThis.console.log("D4 OK");
