@@ -1,6 +1,6 @@
 ---
 title: "no.1-sql-assist 旧版機能吸収メモ"
-version: 1.2.0
+version: 1.2.1
 status: approved
 owner: nl2sql
 created: 2026-06-22
@@ -89,7 +89,6 @@ Select AI:
 
 ```bash
 NL2SQL_SELECT_AI_CREDENTIAL_NAME=...
-NL2SQL_SELECT_AI_MODEL=...
 ```
 
 ## Live Smoke

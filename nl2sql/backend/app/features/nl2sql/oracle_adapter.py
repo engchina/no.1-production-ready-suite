@@ -44,6 +44,8 @@ from app.settings import Settings
 
 from .db_profiling.profiling import QueryFunction
 from .models import (
+    SELECT_AI_DEFAULT_MODEL,
+    SELECT_AI_DEFAULT_REGION,
     CsvImportColumn,
     ExplainPlanData,
     ExplainPlanOperation,
@@ -3668,13 +3670,8 @@ class OracleNl2SqlAdapter:
         }
         if self.settings.nl2sql_select_ai_credential_name:
             attributes["credential_name"] = self.settings.nl2sql_select_ai_credential_name
-        if self.settings.nl2sql_select_ai_model:
-            attributes["model"] = self.settings.nl2sql_select_ai_model
-        select_ai_region = (
-            self.settings.nl2sql_select_ai_region.strip() or self.settings.oci_region.strip()
-        )
-        if select_ai_region:
-            attributes["region"] = select_ai_region
+        attributes["model"] = SELECT_AI_DEFAULT_MODEL
+        attributes["region"] = SELECT_AI_DEFAULT_REGION
         if self.settings.oci_compartment_id:
             attributes["oci_compartment_id"] = self.settings.oci_compartment_id
         return attributes

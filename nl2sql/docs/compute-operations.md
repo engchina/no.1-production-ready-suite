@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL on OCI Compute — runtime and operations"
-version: 1.2.0
+version: 1.2.1
 status: approved
 owner: nl2sql
 created: 2026-06-22
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # NL2SQL on OCI Compute — runtime and operations
@@ -92,11 +92,9 @@ To use it, open `セキュリティ設定 > Deep Data Security` after deployment
 DATA USER password there also writes `NL2SQL_ORACLE_DEEPSEC_ENABLED=true` to
 `backend/.env`), apply the V001 steps in order, then run the Data Grant verification.
 
-The stack reserves a fixed Oracle Select AI credential name and the default
-Select AI region:
+The stack reserves a fixed Oracle Select AI credential name:
 
 - `NL2SQL_SELECT_AI_CREDENTIAL_NAME=NL2SQL_OCI_CRED`
-- `NL2SQL_SELECT_AI_REGION=us-chicago-1`
 
 After deployment, open `運用設定 > Select AI Credential`.
 The administrator explicitly creates `NL2SQL_OCI_CRED` for the current Oracle schema

@@ -47,7 +47,6 @@ from pr_system_settings.oci import OciPrivateKeyUploadData as OciPrivateKeyUploa
 from pr_system_settings.oci import OciSettingsData as OciSettingsData
 from pr_system_settings.oci import OciSettingsUpdate as OciSettingsUpdate
 from pr_system_settings.oracle_credential import (
-    OracleCredentialCreateRequest,
     OracleCredentialData,
 )
 from pr_system_settings.system_schema import SystemSchemaOperation, SystemSchemaStatus
@@ -74,7 +73,6 @@ from pr_system_settings.upload_storage import (
 from pr_system_settings.vector_memory import VectorMemoryData as VectorMemoryData
 from pydantic import BaseModel, Field
 
-SelectAiCredentialRegion = Literal["ap-osaka-1", "us-chicago-1"]
 # 状態・操作の型と、操作の状態・初期化の request は 3 製品共通（#325）。
 SystemTableSchemaStatus = SystemSchemaStatus
 SystemTableOperationResult = SystemSchemaOperation
@@ -84,13 +82,6 @@ class SelectAiCredentialData(OracleCredentialData):
     """Select AI Credential の安全な表示用状態。秘密鍵本文は含めない。"""
 
     credential_name: Literal["NL2SQL_OCI_CRED"] = "NL2SQL_OCI_CRED"
-    region: SelectAiCredentialRegion
-
-
-class SelectAiCredentialCreateRequest(OracleCredentialCreateRequest):
-    """Credential 作成・再作成の明示操作 payload。"""
-
-    region: SelectAiCredentialRegion = "us-chicago-1"
 
 
 class SystemTableMissingObject(BaseModel):
