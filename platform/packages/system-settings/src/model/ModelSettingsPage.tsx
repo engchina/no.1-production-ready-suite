@@ -120,6 +120,7 @@ import {
   type EnterpriseAiModelSettings,
   type GenerativeAiModelSettings,
   type ModelSettingsApi,
+  type ModelUsageItem,
   type ModelSettingsData,
   type ModelSettingsPayload,
   type ModelSettingsTestRequest,
@@ -147,6 +148,8 @@ export interface ModelSettingsPageProps {
    * 画面を戻ったときに保存前のモデルを出す（`staleTime` の無い query は開き直すと取り直すので要らない）。
    */
   invalidateQueryKeys?: readonly QueryKey[];
+  /** 「使っている所」の「手動で変更する」の名前から移る、製品の画面の URL（#7430）。無ければ名前だけを出す。 */
+  usageHref?: (item: ModelUsageItem) => string | undefined;
 }
 
 /**
@@ -167,6 +170,7 @@ export function ModelSettingsPage({
   placeholders,
   draftGuardMessages,
   invalidateQueryKeys = [],
+  usageHref,
 }: ModelSettingsPageProps) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -1158,6 +1162,7 @@ export function ModelSettingsPage({
           open={usage.open}
           onClose={() => setUsage((current) => ({ ...current, open: false }))}
           onSwitched={reloadAfterSwitch}
+          usageHref={usageHref}
         />
       ) : null}
     </PageBody>

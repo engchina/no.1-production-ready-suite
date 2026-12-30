@@ -109,7 +109,7 @@ export interface DataTableProps<T> {
    * 2 行セルなどで行高が変わっても N 行ちょうどが見える（固定 rem の計算は行高が変わると行数がずれる）。
    */
   visibleRows?: DataTableVisibleRows;
-  /** desktop ではページ送りの領域を残し、表示行数の高さから画面の余白へ拡張する。 */
+  /** desktop では後ろのページ送りなどを残し、表示行数の高さから画面（SideSheet の中では本文）の下端まで拡張する。 */
   growToViewport?: boolean;
   /** 縦横のスクロールを親に任せる（全高のシートの本文など）。 */
   scrollWithinParent?: boolean;
@@ -347,6 +347,28 @@ export function topInPage(element: Element) {
   return top;
 }
 
+/**
+ * スクロール領域を下端まで伸ばしたときの高さ（px。`growToViewport`）。自分の高さには依らない（測り直しで循環しない）。
+ *
+ * - SideSheet の中: 本文の下端（footer があればその直上）まで。表の後ろの内容（ページ送り・操作）の高さを残す（#7430）。
+ * - ページ: 画面の下端まで。ページ送り（4.5rem）と PageBody の通常の下余白（1.5rem）を残す。通知の表示中だけ足す余白
+ *   （#5388）は数えない（通知の表示中に測り直しても表が低くならず、通知が消えた後に低いまま残らない）。
+ */
+export function roomToBottom(scroller: Element) {
+  const sheet = scroller.closest("[data-side-sheet-body]");
+  if (sheet) {
+    const own = scroller.getBoundingClientRect();
+    const contentBottom = Math.max(...Array.from(sheet.children, (child) => child.getBoundingClientRect().bottom));
+    const padding = Number.parseFloat(getComputedStyle(sheet).paddingBottom) || 0;
+    const sheetBottom = sheet.getBoundingClientRect().top + sheet.clientHeight - padding;
+    return Math.floor(sheetBottom - (own.top + sheet.scrollTop) - (contentBottom - own.bottom));
+  }
+  const rootRem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const body = scroller.closest("[data-page-body]");
+  const bodyBottom = body ? pageBodyRestingBottomInset(body) : 1.5 * rootRem;
+  return window.innerHeight - topInPage(scroller) - 4.5 * rootRem - bodyBottom;
+}
+
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(false);
   useLayoutEffect(() => {
@@ -465,8 +487,8 @@ export function DataTable<T>({
     );
   }
 
-  // growToViewport で高さを決めたときの、スクロール領域の上端のページの中の位置（px）。
-  const measuredPageTop = useRef(0);
+  // growToViewport で高さを決めたときの、下端までの高さ（px）。
+  const measuredRoom = useRef(0);
   const measure = useCallback(() => {
     const scroller = scrollRef.current;
     const table = tableRef.current;
@@ -497,15 +519,8 @@ export function DataTable<T>({
       fill: Boolean(fillVisibleRows),
     });
     if (growToViewport && isMd && next != null) {
-      const pageTop = topInPage(scroller);
-      measuredPageTop.current = pageTop;
-      const rootRem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-      // ページ送り（4.5rem）と PageBody の通常の下余白（1.5rem）を確保する。通知の表示中だけ足す余白（#5388）は数えない
-      // （通知の表示中に測り直しても表が低くならず、通知が消えた後に低いまま残らない）。
-      const body = scroller.closest("[data-page-body]");
-      const bodyBottom = body ? pageBodyRestingBottomInset(body) : 1.5 * rootRem;
-      const available = window.innerHeight - pageTop - 4.5 * rootRem - bodyBottom;
-      next = Math.max(next, available);
+      measuredRoom.current = roomToBottom(scroller);
+      next = Math.max(next, measuredRoom.current);
     }
     setMeasuredHeight((current) => {
       const stable = stabilizeMeasuredHeight(current, next);
@@ -525,14 +540,16 @@ export function DataTable<T>({
     if (tableRef.current) observer.observe(tableRef.current);
     if (scroller) observer.observe(scroller);
     window.addEventListener("resize", measure);
-    // 画面の下端まで伸ばす表は、上の内容（後から出る通知・折り返したツールバー）で押し下げられたら測り直す（#7055）。
-    // 本文の高さは表自身の伸び縮みでも変わるので、表の上端が動いたときだけにする（自分の書き込みで循環しない）。
-    // 狭い画面は上端の位置を高さに使わないので見ない。
-    const pageBody = growToViewport && isMd ? scroller?.closest("[data-page-body]") : null;
+    // 下端まで伸ばす表は、上の内容（後から出る通知・折り返したツールバー）で押し下げられたら測り直す（#7055）。
+    // 本文の高さは表自身の伸び縮みでも変わるので、下端までの高さが変わったときだけにする（自分の書き込みで循環しない）。
+    // 狭い画面は下端までの高さを使わないので見ない。
+    const container = growToViewport && isMd ? scroller?.closest("[data-side-sheet-body], [data-page-body]") : null;
     const bodyObserver = new ResizeObserver(() => {
-      if (scroller && Math.abs(topInPage(scroller) - measuredPageTop.current) > 1) measure();
+      if (scroller && Math.abs(roomToBottom(scroller) - measuredRoom.current) > 1) measure();
     });
-    if (pageBody) bodyObserver.observe(pageBody);
+    if (container) bodyObserver.observe(container);
+    // シートの本文は中身が増えても高さが変わらないので、中身も見る。
+    if (container?.matches("[data-side-sheet-body]")) for (const child of container.children) bodyObserver.observe(child);
     return () => {
       observer.disconnect();
       bodyObserver.disconnect();
@@ -606,7 +623,7 @@ export function DataTable<T>({
         className
       )}
       data-data-table=""
-      // 高さの決め方。rows: 表示行数で止まる / viewport: 画面の下端まで伸びる（e2e の共通の検査が、伸びない主な一覧を見つける。#7055）。
+      // 高さの決め方。rows: 表示行数で止まる / viewport: 画面・シートの本文の下端まで伸びる（e2e の共通の検査が、伸びない主な一覧を見つける。#7055）。
       data-table-height={rowLimit == null ? undefined : growToViewport ? "viewport" : "rows"}
       data-narrow-layout={narrowLayout}
     >

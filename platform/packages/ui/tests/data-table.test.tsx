@@ -8,6 +8,7 @@ import {
   DataTable,
   measureVisibleRowsHeight,
   resolveVisibleRows,
+  roomToBottom,
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
   type DataTableColumn,
@@ -132,6 +133,30 @@ describe("DataTable の一覧向け機能", () => {
     expect(height({ visibleRows: 8, growToViewport: true })).toBe("viewport");
     // 表示行数が無ければ高さを決めない（growToViewport だけでは効かない）。
     expect(height({ growToViewport: true })).toBeUndefined();
+  });
+
+  it("SideSheet の中では、表の後ろの内容を残して本文の下端（footer の直上）まで伸ばす（#7430）", () => {
+    // 本文は 100〜700px（footer はその下）。表は 200〜300px、後ろのページ送りの下端は 340px。
+    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    const build = (scrollTop: number) => {
+      const body = document.createElement("div");
+      body.dataset.sideSheetBody = "";
+      body.style.paddingBottom = "10px";
+      body.innerHTML = "<div><div></div></div>";
+      const list = body.firstElementChild!;
+      const scroller = list.firstElementChild!;
+      Object.defineProperty(body, "clientHeight", { value: 600 });
+      body.scrollTop = scrollTop;
+      body.getBoundingClientRect = () => box(100, 700);
+      list.getBoundingClientRect = () => box(110 - scrollTop, 340 - scrollTop);
+      scroller.getBoundingClientRect = () => box(200 - scrollTop, 300 - scrollTop);
+      document.body.append(body);
+      return scroller;
+    };
+    expect(roomToBottom(build(0))).toBe(700 - 10 - 200 - 40);
+    // 本文を下へ送った後に測り直しても変わらない。
+    expect(roomToBottom(build(50))).toBe(700 - 10 - 200 - 40);
+    document.body.innerHTML = "";
   });
 
   it("読込中は loadingRows 行のスケルトンを出す", () => {

@@ -118,6 +118,23 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
   });
   expect(await findShortMainLists(page)).toEqual([]);
   await page.evaluate(() => document.getElementById("after-list")!.remove());
+  // 固定の footer を持つ SideSheet の最後の表も見る。footer が無いシートは見ない（#7430）。
+  await scroller.evaluate((node) => {
+    const sheet = Object.assign(document.createElement("div"), { id: "sample-sheet", role: "dialog" });
+    sheet.dataset.state = "open";
+    sheet.style.cssText = "position:fixed;inset:0 0 0 auto;width:800px;display:flex;flex-direction:column";
+    sheet.innerHTML = '<div data-side-sheet-body style="flex:1"></div><div id="sample-footer" data-side-sheet-footer>操作</div><div role="menu">行のメニュー</div>';
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.setAttribute("data-table-height", "rows");
+    sheet.firstElementChild!.append(copy);
+    document.body.append(sheet);
+    node.setAttribute("data-table-height", "viewport");
+  });
+  expect(await findShortMainLists(page)).toHaveLength(1);
+  await page.evaluate(() => document.getElementById("sample-footer")!.remove()); // 行のメニューは footer ではない
+  expect(await findShortMainLists(page)).toEqual([]);
+  await page.evaluate(() => document.getElementById("sample-sheet")!.remove());
+  await scroller.evaluate((node) => node.setAttribute("data-table-height", "rows"));
   // 狭い画面は 5 行のままなので見ない。
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await findShortMainLists(page)).toEqual([]);
