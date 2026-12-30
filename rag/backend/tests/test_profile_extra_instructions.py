@@ -26,7 +26,7 @@ from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome
 from app.rag.answer_provenance import answer_prompt_version
-from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow, ChatTurn, RagPipeline
+from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow, RagPipeline
 from app.rag.search_answer_profile_config import (
     ANSWER_INSTRUCTION_MAX_CHARS,
     QUESTION_SUFFIX_MAX_CHARS,
@@ -41,12 +41,10 @@ from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support_guide_support import GUIDES
 from tests.test_answer_engine import (
     FakeGenAi,
-    RewriteLlm,
     SavingQueryOracle,
     _fake_llm,
     _nfkc,
 )
-from tests.test_small_talk_skip import FakeLlm
 
 QUESTION = "受注の登録方法は？"
 SUFFIX = "根拠の章の番号を書いてください。"
@@ -186,8 +184,6 @@ class Run:
         request: SearchRequest,
         *,
         flow: AnswerFlow = BASIC_FLOW,
-        history: list[ChatTurn] | None = None,
-        llm: Any = None,
         **settings: Any,
     ) -> Any:
         pipeline = RagPipeline(
@@ -200,10 +196,9 @@ class Run:
             ),
             oracle=cast(Any, self.oracle),
             genai=cast(Any, self.genai),
-            llm=cast(Any, llm),
             flow=flow,
         )
-        return await pipeline.run(request, trace_id="trace-1", history=history)
+        return await pipeline.run(request, trace_id="trace-1")
 
     def question_step(self) -> str:
         """最後の生成の入力の「問い合わせ」の Step の本文。"""
@@ -244,10 +239,8 @@ async def test_suffix_reaches_every_search_stage_and_generation_but_not_the_save
     # (a) 返す・保存する質問は利用者の質問のまま。
     answer = _answer(response)
     assert answer["original_question"] == QUESTION
-    assert answer["rewritten_question"] == ""
     (saved,) = run.oracle.saved
     assert saved["question"] == QUESTION
-    assert saved["rewritten_question"] == ""
     assert saved["evaluation_input"]["question"] == QUESTION
     # 診断にそのときの値と、検索に使った質問を残す。
     assert answer["question_suffix"] == SUFFIX
@@ -283,78 +276,6 @@ async def test_empty_fields_keep_the_flow_unchanged(monkeypatch: pytest.MonkeyPa
     assert not {"question_suffix", "effective_question", "answer_instruction"} & set(answer)
     assert SUFFIX_STEP not in _step_names(response)
     assert answer["provenance"]["prompt_version"] == answer_prompt_version({})
-
-
-async def test_history_rewrite_reads_the_user_question_and_the_suffix_is_added_after_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """会話: 履歴による補完は利用者の質問で行い、足す文は補完の後にターンごとに 1 回だけ足す。"""
-    rewritten = "受注入力画面での受注の登録方法は？"
-    llm = RewriteLlm(json.dumps({"question": rewritten}))
-    run = Run(monkeypatch)
-    turns = [
-        ChatTurn(role="USER", content="受注入力画面の使い方は？"),
-        ChatTurn(role="ASSISTANT", content="受注番号を入力して登録します。"),
-    ]
-    user_question = "それの登録方法は？"
-    response = await run.run(
-        SearchRequest(query=user_question, search_answer_profile_id="profile-a"),
-        flow=EXPANDED_FLOW,
-        history=turns,
-        llm=llm,
-        rag_question_suffix=SUFFIX,
-    )
-
-    # 補完の入力（質問と履歴）に足す文は無い。
-    assert llm.calls == [(user_question, llm.calls[0][1])]
-    assert SUFFIX not in llm.calls[0][1]
-    # 検索は補完した質問 + 足す文、回答の生成は利用者の質問 + 足す文。
-    assert run.oracle.queries == [_nfkc(rewritten) + " " + SUFFIX]
-    assert run.backend_queries["wiki"] == [with_question_suffix(rewritten, SUFFIX)]
-    assert run.question_step() == _nfkc(user_question) + "\n" + SUFFIX
-    # 保存する質問は利用者の質問、補完の質問は足す文を含まない。
-    answer = _answer(response)
-    (saved,) = run.oracle.saved
-    assert (saved["question"], saved["rewritten_question"]) == (user_question, rewritten)
-    assert (answer["original_question"], answer["rewritten_question"]) == (user_question, rewritten)
-    assert answer["effective_question"] == with_question_suffix(rewritten, SUFFIX)
-
-    # 次のターン: 履歴は保存した質問（利用者の質問）から作るので、足す文は積もらない。
-    next_turns = [
-        *turns,
-        ChatTurn(role="USER", content=str(saved["question"])),
-        ChatTurn(role="ASSISTANT", content=response.answer),
-    ]
-    follow_up = Run(monkeypatch)
-    next_llm = RewriteLlm(json.dumps({"question": "合成の次の質問は？"}))
-    await follow_up.run(
-        SearchRequest(query="次は？", search_answer_profile_id="profile-a"),
-        flow=EXPANDED_FLOW,
-        history=next_turns,
-        llm=next_llm,
-        rag_question_suffix=SUFFIX,
-    )
-    assert SUFFIX not in next_llm.calls[0][1]
-    assert follow_up.oracle.queries[0].count(SUFFIX) == 1
-    assert follow_up.question_step().count(SUFFIX) == 1
-
-
-async def test_history_without_a_rewrite_adds_the_suffix_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """補完が質問を変えなかったターン（書き直しなし）も同じ。"""
-    run = Run(monkeypatch)
-    response = await run.run(
-        SearchRequest(query=QUESTION, search_answer_profile_id="profile-a"),
-        flow=EXPANDED_FLOW,
-        history=[],
-        llm=RewriteLlm(json.dumps({"question": QUESTION})),
-        rag_question_suffix=SUFFIX,
-    )
-    assert run.oracle.queries == [_nfkc(QUESTION) + " " + SUFFIX]
-    assert run.question_step() == _nfkc(QUESTION) + "\n" + SUFFIX
-    assert _answer(response)["rewritten_question"] == ""
-    assert run.oracle.saved[0]["question"] == QUESTION
 
 
 async def test_caller_rewritten_search_text_and_original_question_both_get_the_suffix(
@@ -438,41 +359,6 @@ def _assert_no_extra_instruction(response: Any, saved: Mapping[str, Any]) -> Non
     assert not {"question_suffix", "effective_question", "answer_instruction"} & set(answer)
     assert SUFFIX not in json.dumps(saved, ensure_ascii=False, default=str)
     assert INSTRUCTION not in json.dumps(saved, ensure_ascii=False, default=str)
-
-
-@pytest.mark.parametrize("intent", ["greeting", "small_talk"])
-async def test_small_talk_is_judged_on_the_user_question_and_gets_no_extra_instruction(
-    monkeypatch: pytest.MonkeyPatch, intent: str
-) -> None:
-    """雑談の判定（履歴による補完の発話の種類）と応答は利用者の発話だけで行い、検索しない。"""
-    _engine_must_not_run(monkeypatch)
-    llm = FakeLlm(intent=intent)
-    oracle = SavingQueryOracle()
-    pipeline = RagPipeline(
-        settings=Settings(
-            _env_file=None,
-            rag_history_rewrite_enabled=True,
-            rag_question_suffix=SUFFIX,
-            rag_answer_instruction=INSTRUCTION,
-        ),
-        oracle=cast(Any, oracle),
-        genai=cast(Any, FakeGenAi()),
-        llm=cast(Any, llm),
-        flow=EXPANDED_FLOW,
-    )
-    response = await pipeline.run(
-        SearchRequest(query="合成の挨拶", search_answer_profile_id="profile-a"),
-        trace_id="trace-1",
-        history=[],
-    )
-    assert llm.calls == ["history_rewrite", "small_talk_reply"]
-    sent = [*llm.rewrite_contexts, *llm.reply_contexts]
-    assert all(SUFFIX not in text and INSTRUCTION not in text for text in sent)
-    assert response.answer == "合成の応答です。"
-    assert oracle.queries == []
-    (saved,) = oracle.saved
-    assert saved["question"] == "合成の挨拶"
-    _assert_no_extra_instruction(response, saved)
 
 
 @pytest.mark.parametrize("case", ["approved_faq", "guide_clarification"])

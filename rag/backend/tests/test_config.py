@@ -1170,16 +1170,6 @@ def test_platform_and_product_env_examples_load(monkeypatch: pytest.MonkeyPatch)
     assert settings.oracle_password in ("", None)
 
 
-def test_history_rewrite_env_example_matches_default() -> None:
-    """履歴の書き換えを雛形でも有効にする。"""
-    from dotenv import dotenv_values
-
-    example = config_module.BACKEND_ROOT / ".env.example"
-    values = dotenv_values(example, interpolate=False)
-    assert values["RAG_HISTORY_REWRITE_ENABLED"] == "true"
-    assert Settings.model_fields["rag_history_rewrite_enabled"].default is True
-
-
 def test_settings_today_uses_common_timezone_not_os_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """基準日の既定は共通の設定の時間帯（PLATFORM_TIMEZONE。既定 UTC）の今日（#3255）。"""
     from datetime import UTC, date, datetime

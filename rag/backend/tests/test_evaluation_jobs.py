@@ -32,7 +32,6 @@ from app.rag.evaluation_jobs import (
     EvaluationJobViewer,
     MemoryEvaluationJobStore,
     OracleEvaluationJobStore,
-    evaluation_answer_runs,
     evaluation_job_time_limit_seconds,
     set_evaluation_job_service,
 )
@@ -652,7 +651,7 @@ def _case(case_id: str, *, replies: int = 0) -> EvaluationCase:
 
 
 @pytest.mark.parametrize(
-    ("answer_runs", "floor", "answer_timeout", "expected"),
+    ("case_count", "floor", "answer_timeout", "expected"),
     [
         # 推論型のモデルの 20 問の評価: 20 × 600 秒。以前の固定の 3600 秒では打ち切られた。
         (20, 3600, 600.0, 12000),
@@ -666,20 +665,14 @@ def _case(case_id: str, *, replies: int = 0) -> EvaluationCase:
     ],
     ids=["twenty-cases", "floor", "max", "ceil", "no-cases"],
 )
-def test_evaluation_job_time_limit_is_proportional_to_answer_runs(
-    answer_runs: int, floor: int, answer_timeout: float, expected: int
+def test_evaluation_job_time_limit_is_proportional_to_case_count(
+    case_count: int, floor: int, answer_timeout: float, expected: int
 ) -> None:
-    """job の上限は回答の回数 × 回答の上限で、設定の値を最小、86400 秒を最大にする（#1430）。"""
+    """job の上限はケースの数 × 回答の上限で、設定の値を最小、86400 秒を最大にする（#1430）。"""
     settings = Settings(
         rag_evaluation_job_timeout_seconds=floor, rag_answer_timeout_seconds=answer_timeout
     )
-    assert evaluation_job_time_limit_seconds(settings, answer_runs=answer_runs) == expected
-
-
-def test_evaluation_answer_runs_counts_replies() -> None:
-    """回答の回数は、ケースごとの最初の質問と返答（#1284）の数。"""
-    cases = [_case("c1"), _case("c2", replies=2)]
-    assert evaluation_answer_runs(cases) == 1 + 3
+    assert evaluation_job_time_limit_seconds(settings, case_count=case_count) == expected
 
 
 def test_evaluation_job_timeout_setting_defaults() -> None:
@@ -1013,11 +1006,7 @@ async def test_oracle_store_scopes_reads_and_cancel_to_owner() -> None:
         "(tenant_id_hash = :viewer_tenant_id_hash "
         "OR (tenant_id_hash IS NULL AND :viewer_tenant_id_hash IS NULL))"
     ) in select
-    assert (
-        "search_answer_profile_id IN (:viewer_profile_id_0, :viewer_profile_id_1)"
-        " AND (compare_search_answer_profile_id IS NULL"
-        " OR compare_search_answer_profile_id IN (:viewer_profile_id_0, :viewer_profile_id_1))"
-    ) in select
+    assert ("search_answer_profile_id IN (:viewer_profile_id_0, :viewer_profile_id_1))") in select
     assert (
         "search_answer_profile_id IS NULL AND (user_id_hash = :viewer_user_id_hash "
         "OR (user_id_hash IS NULL AND :viewer_user_id_hash IS NULL))"

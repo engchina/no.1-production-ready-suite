@@ -1307,20 +1307,13 @@ def test_run_evaluation_request_thresholds_take_precedence_over_suite(
     assert captured["thresholds"].model_dump(exclude_none=True) == {}
 
 
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [({}, "chat"), ({"answer_mode": "search"}, "search")],
-    ids=["default-chat", "search"],
-)
-def test_run_evaluation_passes_answer_mode_to_the_runner(
-    monkeypatch: MonkeyPatch, body: dict[str, Any], expected: str
-) -> None:
-    """回答の方法（#5340）は runner と保存する評価の記録に渡る。省略時はチャット。"""
+def test_run_evaluation_always_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> None:
+    """API の評価は、画面の RAG 検索と同じ基本の RAG だけで答える（#7456）。"""
     captured: dict[str, Any] = {}
     artifacts: list[dict[str, Any]] = []
 
     async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        captured["answer_mode"] = kwargs.get("answer_mode")
+        captured.update(kwargs)
         return EvaluationMetrics(case_count=1)
 
     async def save(self: Any, artifact: dict[str, Any]) -> str:
@@ -1332,18 +1325,16 @@ def test_run_evaluation_passes_answer_mode_to_the_runner(
         "app.api.routes.evaluation.OracleClient.save_evaluation_artifact", save, raising=False
     )
 
-    resp = client.post("/api/evaluation/run", json={**_eval_run_body(), **body})
+    resp = client.post("/api/evaluation/run", json=_eval_run_body())
 
     assert resp.status_code == 200
-    assert captured["answer_mode"] == expected
-    assert resp.json()["data"]["run_manifest"]["request"]["answer_mode"] == expected
-    assert artifacts[0]["request_summary"]["answer_mode"] == expected
-
-
-def test_run_evaluation_rejects_unknown_answer_mode() -> None:
-    resp = client.post("/api/evaluation/run", json={**_eval_run_body(), "answer_mode": "agent"})
-
-    assert resp.status_code == 422
+    assert captured["flow"] == "basic"
+    data = resp.json()["data"]
+    assert data["run_manifest"]["request"]["flow"] == "basic"
+    assert "comparison" not in data
+    assert not {"answer_mode", "compare_search_answer_profile_id"} & set(
+        artifacts[0]["request_summary"]
+    )
 
 
 def test_run_evaluation_rejects_removed_suite_name() -> None:
@@ -1459,7 +1450,7 @@ async def test_business_support_cases_score_handling_metrics_and_reasons() -> No
 async def test_profile_evaluation_resolves_each_case_through_the_profile() -> None:
     seen: list[tuple[str | None, str]] = []
 
-    async def resolver(request: Any, settings: Any, guide_context: Any) -> tuple[Any, Any]:
+    async def resolver(request: Any, settings: Any) -> tuple[Any, Any]:
         seen.append((request.search_answer_profile_id, request.query))
         return request.model_copy(update={"knowledge_base_ids": ["kb-profile"]}), settings
 
@@ -1479,7 +1470,7 @@ async def test_profile_evaluation_resolves_each_case_through_the_profile() -> No
 async def test_profile_resolution_failure_fails_only_that_case() -> None:
     from fastapi import HTTPException
 
-    async def resolver(request: Any, settings: Any, guide_context: Any) -> tuple[Any, Any]:
+    async def resolver(request: Any, settings: Any) -> tuple[Any, Any]:
         raise HTTPException(status_code=409, detail="アーカイブ済み")
 
     runner = EvaluationRunner(pipeline=StubPipeline(), profile_resolver=resolver)
@@ -1810,63 +1801,6 @@ def _turn_response(
     )
 
 
-class ConversationPipeline:
-    """最初の質問には確認の質問、返答には根拠付きの回答を返す（会話の履歴と条件を記録する）。"""
-
-    def __init__(self, *, reask: bool = False, fail_on_turn: int | None = None) -> None:
-        self.reask = reask
-        self.fail_on_turn = fail_on_turn
-        self.calls: list[dict[str, Any]] = []
-
-    async def run(
-        self,
-        request: SearchRequest,
-        trace_id: str | None = None,
-        progress_callback: SearchStageProgressCallback | None = None,
-        *,
-        history: Sequence[Any] | None = None,
-    ) -> SearchResponse:
-        assert trace_id
-        turn = len(history or []) // 2
-        self.calls.append(
-            {
-                "query": request.query,
-                "conditions": dict(request.conditions),
-                "history": [(item.role, item.content) for item in history or []],
-                "trace_id": trace_id,
-            }
-        )
-        if turn == self.fail_on_turn:
-            raise RuntimeError("boom")
-        if turn == 0:
-            return _turn_response(
-                request,
-                trace_id,
-                answer="権限は個別の利用者とグループのどちらに付けますか？",
-                outcome="needs_clarification",
-                clarifications=["target"],
-            )
-        return _turn_response(
-            request,
-            trace_id,
-            answer=(
-                "どちらに付けますか？"
-                if self.reask
-                else "利用者の詳細画面の「権限」タブで付与します。"
-            ),
-            outcome="needs_clarification" if self.reask else "answered",
-            clarifications=["target"] if self.reask else (),
-            citations=[
-                RetrievedChunk(
-                    document_id="doc-manual",
-                    chunk_id="doc-manual:3",
-                    text="個別の利用者に付与する場合: 利用者の詳細画面の「権限」タブ",
-                    score=1.0,
-                )
-            ],
-        )
-
-
 def _multi_turn_case(**overrides: Any) -> EvaluationCase:
     payload: dict[str, Any] = {
         "id": "mt-grant",
@@ -1893,85 +1827,51 @@ def _multi_turn_case(**overrides: Any) -> EvaluationCase:
     return EvaluationCase.model_validate(payload)
 
 
-async def test_runner_sends_conditions_and_runs_turns_in_order_with_history() -> None:
-    pipeline = ConversationPipeline()
-    metrics = await EvaluationRunner(
-        pipeline=pipeline, answer_judge=FakeJudge(_completed_judgement())
-    ).run(cases=[_multi_turn_case()], top_k=5)
+async def test_runner_sends_one_joined_question_for_a_multi_turn_case() -> None:
+    """往復のケースは最初の質問と返答をつないだ 1 問で送り、その回答だけを採点する（#7456）。"""
+    calls: list[tuple[str, dict[str, str], str | None]] = []
 
-    first, second = pipeline.calls
-    # 最初の質問は既知の条件だけ、返答は前の往復の履歴と、足した条件で送る。
-    assert (first["query"], first["conditions"], first["history"]) == (
-        "アクセス権限を付与したい",
-        {"scope": "本番"},
-        [],
-    )
-    assert second["query"] == "個別の利用者に付けます"
-    assert second["conditions"] == {"scope": "本番", "target": "個別"}
-    assert second["history"] == [
-        ("USER", "アクセス権限を付与したい"),
-        ("ASSISTANT", "権限は個別の利用者とグループのどちらに付けますか？"),
-    ]
-    assert first["trace_id"] != second["trace_id"]
+    class Pipeline:
+        async def run(
+            self,
+            request: SearchRequest,
+            trace_id: str | None = None,
+            progress_callback: SearchStageProgressCallback | None = None,
+        ) -> SearchResponse:
+            assert trace_id
+            calls.append((request.query, dict(request.conditions), trace_id))
+            return _turn_response(
+                request,
+                trace_id,
+                answer="利用者の詳細画面の「権限」タブで付与します。",
+                outcome="answered",
+                citations=[
+                    RetrievedChunk(
+                        document_id="doc-manual",
+                        chunk_id="doc-manual:3",
+                        text="個別の利用者に付与する場合: 利用者の詳細画面の「権限」タブ",
+                        score=1.0,
+                    )
+                ],
+            )
 
-    result = metrics.case_results[0]
-    assert result.status == "success"
-    assert [turn.turn for turn in result.turn_results] == [0, 1]
-    clarify, answer = result.turn_results
-    # 往復ごとの対応は記録だけ（採点しない）。
-    assert clarify.observed_outcome == "needs_clarification"
-    assert clarify.turn == 0
-    assert answer.observed_outcome == "answered"
-    # ケースの採点: 正確性は対話の全体を標準回答と比べ、検索・根拠は最後の回答で測る。
-    assert result.observed_outcome == "answered"
-    assert result.answer_correctness == 1.0
-    assert result.trace_id == second["trace_id"]
-    assert result.mrr == 1.0
-    assert result.elapsed_ms == 20.0
-    assert (result.required_evidence_recall, result.missing_evidence) == (0.5, ["other-doc"])
-    assert result.failure_reasons == ["evidence_miss"]
-    assert metrics.required_evidence_recall == 0.5
-    assert metrics.metric_case_counts["required_evidence_recall"] == 1
-    assert metrics.answer_correctness == 1.0
-
-
-async def test_runner_flags_reasked_known_condition() -> None:
-    metrics = await EvaluationRunner(
-        pipeline=ConversationPipeline(reask=True),
-        answer_judge=FakeJudge({**_completed_judgement(), "answer_correctness": 0}),
-    ).run(cases=[_multi_turn_case()], top_k=5)
-    result = metrics.case_results[0]
-    assert result.turn_results[1].observed_outcome == "needs_clarification"
-    assert result.answer_correctness == 0.0
-    assert "answer_failed" in result.failure_reasons
-
-
-async def test_runner_turn_failure_fails_the_case() -> None:
-    metrics = await EvaluationRunner(pipeline=ConversationPipeline(fail_on_turn=1)).run(
+    judge = FakeJudge(_completed_judgement())
+    metrics = await EvaluationRunner(pipeline=Pipeline(), answer_judge=judge).run(
         cases=[_multi_turn_case()], top_k=5
     )
-    assert metrics.error_count == 1
+
+    [(query, conditions, trace_id)] = calls
+    assert query == "アクセス権限を付与したい\n個別の利用者に付けます"
+    assert conditions == {"scope": "本番", "target": "個別"}
     result = metrics.case_results[0]
-    assert (result.status, result.split, result.failure_reasons) == ("error", "dev", ["case_error"])
-
-
-async def test_profile_evaluation_passes_prior_questions_as_guide_context() -> None:
-    seen: list[tuple[str, list[str], dict[str, str]]] = []
-
-    async def resolver(request: Any, settings: Any, guide_context: Any) -> tuple[Any, Any]:
-        seen.append((request.query, list(guide_context), dict(request.conditions)))
-        return request, settings
-
-    runner = EvaluationRunner(pipeline=ConversationPipeline(), profile_resolver=resolver)
-    await runner.run(cases=[_multi_turn_case()], top_k=5, search_answer_profile_id="bv-1")
-    assert seen == [
-        ("アクセス権限を付与したい", [], {"scope": "本番"}),
-        (
-            "個別の利用者に付けます",
-            ["アクセス権限を付与したい"],
-            {"scope": "本番", "target": "個別"},
-        ),
-    ]
+    assert result.status == "success"
+    assert [turn.turn for turn in result.turn_results] == [0]
+    assert result.observed_outcome == "answered"
+    assert result.answer_correctness == 1.0
+    assert result.trace_id == trace_id
+    assert result.mrr == 1.0
+    assert (result.required_evidence_recall, result.missing_evidence) == (0.5, ["other-doc"])
+    assert result.failure_reasons == ["evidence_miss"]
 
 
 async def test_split_breakdown_reports_metrics_per_split() -> None:

@@ -155,11 +155,6 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "question",
         (("system", "app.rag.support_guide_select:GUIDE_SELECTION_SYSTEM_PROMPT"),),
     ),
-    PromptStage(
-        "history_rewrite",
-        "question",
-        (("system", "app.rag.history_question:HISTORY_REWRITE_SYSTEM_PROMPT"),),
-    ),
     # 文書全体への参照の参照先の目次から、質問に要る章節を選ぶ(#5263)。
     PromptStage(
         "reference_sections",
@@ -171,12 +166,6 @@ PROMPT_STAGES: tuple[PromptStage, ...] = (
         "outline_sections",
         "retrieval",
         (("system", "app.rag.reference_sections:OUTLINE_SECTION_PROMPT"),),
-    ),
-    # 検索の要らない発話（挨拶・雑談）への根拠なしの短い応答（#5774）。
-    PromptStage(
-        "small_talk",
-        "generation",
-        (("system", "app.rag.small_talk:SMALL_TALK_SYSTEM_PROMPT"),),
     ),
     PromptStage(
         "generation",

@@ -34,8 +34,6 @@ class ComparisonPlan(TypedDict):
 
 def prepare_plan(request: EvaluationRunRequest) -> ComparisonPlan:
     """ケース・範囲・モデル以外の既存入力を保ち、一度に一項目だけ変える。"""
-    if request.compare_search_answer_profile_id:
-        raise ValueError("別プロファイルとの同時比較を外してから準備してください。")
     baseline = request.model_dump(mode="json", exclude_none=True)
     variants: list[PlanVariant] = [
         {"id": "baseline", "request": baseline, "environment_overlay": {}}

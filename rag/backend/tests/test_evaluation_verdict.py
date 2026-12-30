@@ -223,7 +223,7 @@ async def test_results_workbook_shows_verdicts_and_groups() -> None:
     book = openpyxl.load_workbook(
         BytesIO(evaluation_results_xlsx(metrics, EvaluationResultExportRequest(cases=cases)))
     )
-    sheet = book["主条件の結果"]
+    sheet = book["結果"]
     headers = [cell.value for cell in sheet[1]]
     first = headers.index("期待する判定")
     assert headers[first:] == ["期待する判定", "回答が述べた判定", "分類"]
@@ -235,7 +235,7 @@ async def test_results_workbook_shows_verdicts_and_groups() -> None:
     overview = {row[0].value: row[1].value for row in book["概要"].iter_rows()}
     assert overview["判定の正解率（参考）"] == pytest.approx(1 / 3)
     assert overview["判定の F1 の平均（参考）"] == pytest.approx(1 / 3)
-    rows = [tuple(cell.value for cell in row[1:4]) for row in book["判定と分類"].iter_rows()]
+    rows = [tuple(cell.value for cell in row[:3]) for row in book["判定と分類"].iter_rows()]
     assert rows[1:] == [
         ("判定", "可", 1),
         ("判定", "否", 2),

@@ -1002,6 +1002,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
         "20261226_7229_simple_support_guides",
         _RETIRE_AUDIT_MIGRATION,
         RETIRE_CHAT_MIGRATION,
+        "20261230_7456_evaluation_search_only",
     } == marked
     assert all(migration.destructive_note for migration in MIGRATIONS if migration.destructive)
     # 印は checksum（SQL だけ）に影響しない（適用済みの DB を outdated にしない）。

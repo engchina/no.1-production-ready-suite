@@ -25,7 +25,7 @@ from app.api.routes import search as search_route
 from app.config import Settings, get_settings
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome
 from app.rag.approved_faq_answer import APPROVED_FAQ_ANSWER_STAGE
-from app.rag.pipeline import ChatTurn, RagPipeline
+from app.rag.pipeline import RagPipeline
 from app.rag.search_answer_profile_knowledge import add_approved_faq, save_approved_faq_settings
 from app.schemas.search import SearchRequest
 from tests.search_answer_profile_support import FakeKnowledgeOracle
@@ -180,9 +180,7 @@ def tracing() -> Any:
 async def _run(
     monkeypatch: pytest.MonkeyPatch,
     selected: dict[str, str],
-    *,
-    history: list[ChatTurn] | None = None,
-) -> tuple[Any, TraceSummary, list[str], FakeLlm, FaqOracle]:
+) -> tuple[Any, TraceSummary, list[str], FaqOracle]:
     engine_queries: list[str] = []
 
     async def answer(self: Any, request: Any, **kwargs: Any) -> AnswerOutcome:
@@ -192,17 +190,14 @@ async def _run(
         )
 
     monkeypatch.setattr(AnswerEngine, "run", answer)
-    llm = FakeLlm()
     oracle = FaqOracle()
     pipeline = RagPipeline(
         settings=Settings(
             _env_file=None,
-            rag_history_rewrite_enabled=True,
             rag_approved_faq_selected=selected,
         ),
         oracle=cast(Any, oracle),
         genai=cast(Any, StubGenAi()),
-        llm=cast(Any, llm),
     )
     request = SearchRequest(query=QUESTION, search_answer_profile_id=PROFILE)
     with (
@@ -217,10 +212,9 @@ async def _run(
                 allowed=True, sanitized_text=request.query, findings=[]
             ),
             token_callback=None,
-            history=history,
         )
     saved = TraceSummary.model_validate_json(summary.model_dump_json())
-    return response, saved, engine_queries, llm, oracle
+    return response, saved, engine_queries, oracle
 
 
 def _stage(summary: TraceSummary, name: str) -> Any:
@@ -236,10 +230,9 @@ async def test_selected_faq_answer_is_returned_verbatim_without_models(
 ) -> None:
     selected = {"id": "faq-1", "question": QUESTION, "answer": ANSWER}
 
-    response, summary, engine_queries, llm, oracle = await _run(monkeypatch, selected)
+    response, summary, engine_queries, oracle = await _run(monkeypatch, selected)
 
     # 検索・回答の生成を通さず、モデルも呼ばない（原文のまま。出典の行も足さない）。
-    assert llm.calls == []
     assert engine_queries == []
     assert response.answer == ANSWER
     assert response.citations == []
@@ -262,7 +255,7 @@ async def test_selected_faq_answer_is_returned_verbatim_without_models(
 async def test_without_a_selected_faq_the_normal_answer_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    response, summary, engine_queries, _, _ = await _run(monkeypatch, {})
+    response, summary, engine_queries, _ = await _run(monkeypatch, {})
 
     assert engine_queries == [QUESTION]
     assert response.answer.startswith("合成の根拠つき回答")
