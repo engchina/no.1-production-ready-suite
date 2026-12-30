@@ -297,6 +297,7 @@ test("回答のフィードバックを詳細から 登録済み Q&A に登録�
         data: {
           ...envelope.data,
           target_type: "answer",
+          source_surface: "search",
           document_id: null,
           chunk_id: null,
           corrected_answer: "2026年版の経費規程では翌月末です。",
@@ -356,7 +357,7 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
     return route.fulfill({
-      json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null } },
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "search", document_id: null, chunk_id: null } },
     });
   });
 
@@ -371,6 +372,31 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
   const evidence = page.getByRole("tabpanel", { name: "根拠" });
   await expect(evidence.locator("article").first()).toBeVisible();
   await expect(evidence.getByRole("button", { name: /の根拠を表示$/ })).toHaveCount(0);
+});
+
+test("権限が無い利用者のチャットの回答への評価では、操作の行を出さず余白も残さない (#7458)", async ({ page }) => {
+  await mockFeedback(page, []);
+  await mockAuthUser(page, { permissions: ["menu.feedback"], allowed_search_answer_profile_ids: ["bv-1"] });
+  await page.route("**/api/feedback/feedback-answer", (route) => {
+    const envelope = feedbackDetailEnvelope();
+    return route.fulfill({
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "chat", document_id: null, chunk_id: null } },
+    });
+  });
+
+  await page.goto("/feedback?period=30&feedback=feedback-answer");
+  const detail = page.getByRole("region", { name: "フィードバック詳細" });
+  const tabs = detail.getByRole("tablist");
+  await expect(tabs).toBeVisible();
+  await expect(detail.getByTestId("feedback-detail-actions")).toHaveCount(0);
+  // タブの直前は見出しで、間に空の枠が無い。
+  expect(
+    await tabs.evaluate((node) => {
+      let block: Element = node;
+      while (block.previousElementSibling === null && block.parentElement) block = block.parentElement;
+      return block.previousElementSibling?.textContent?.trim() ?? "";
+    })
+  ).not.toBe("");
 });
 
 test("見える範囲を案内する: SYSTEM_ADMIN はすべての利用者の分、ほかのロールは自分が送った分だけ", { tag: "@responsive" }, async ({ page }) => {
@@ -1080,7 +1106,7 @@ test("登録済み Q&A への登録・品質評価のケースの書き出しの
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
     return route.fulfill({
-      json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null, corrected_answer: "合成の修正した回答" } },
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "search", document_id: null, chunk_id: null, corrected_answer: "合成の修正した回答" } },
     });
   });
   const failed = (status: number, messages: string[]) => ({ status, json: { data: null, error_messages: messages, warning_messages: [] } });
@@ -1124,6 +1150,8 @@ for (const [kind, label, promotable] of [
     const detail = page.getByRole("region", { name: "フィードバック詳細" });
     await expect(detail.getByText(label, { exact: true })).toBeVisible();
     await expect(detail.getByRole("button", { name: "登録済み Q&A に登録" })).toHaveCount(promotable ? 1 : 0);
+    // 品質評価は RAG 検索だけを測るので、チャットの回答への評価からはケースを作らない（#7458）。
+    await expect(detail.getByRole("button", { name: "品質評価のケースを書き出す" })).toHaveCount(0);
     await expect(detail.getByTestId("feedback-promote-unavailable")).toHaveCount(promotable ? 0 : 1);
   });
 }
