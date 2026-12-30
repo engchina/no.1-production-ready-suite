@@ -1,6 +1,5 @@
 {
   "question": "今月の受注金額上位5件を表示してください",
-  "engine": "select_ai",
   "profile_id": "default",
   "allowed_objects": {
     "table_names": [

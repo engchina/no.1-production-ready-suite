@@ -1,10 +1,10 @@
 ---
 title: "ページ遷移と作業状態の仕様"
-version: 1.0.0
+version: 1.0.1
 status: approved
 owner: nl2sql
 created: 2026-09-10
-updated: 2026-10-18
+updated: 2026-12-30
 ---
 
 # ページ遷移と作業状態の仕様
@@ -29,7 +29,7 @@ updated: 2026-10-18
 
 | 画面 | 再読込で復元する主な内容 |
 |---|---|
-| SQL 生成 | engine、Profile、Profile ごとの質問／追加指示、実行オプション、Schema 検索 |
+| SQL 生成 | Profile、Profile ごとの質問／追加指示、実行オプション、Schema 検索 |
 | SELECT SQL / 管理 SQL 実行 | SQL 入力、取得行数 |
 | DB 管理チャット（#2264・#2319） | 会話 ID、会話ごとの未送信草稿、デスクトップの履歴開閉（既定で閉じる）、会話の履歴のページ（offset `historyOffset`）、会話の履歴の検索語とそのページ（`historySearch`。#7301）。常時マウントする。会話・生成した SQL・文ごとの最後の実行の要約と「すべて実行」の要約（#2333）はサーバー（migration 024 の表）から再取得し、確認語と結果の行は保存しない（結果の行は画面のメモリにだけ持ち、開き直したら要約と「もう一度実行」） |
 | SQL から質問を生成 | Tab、Profile、Profile ごとの SQL、用語利用設定 |

@@ -104,7 +104,7 @@ const conversationPath = (id: string) =>
   `/api/nl2sql/db-admin-chat/conversations/${encodeURIComponent(id)}`;
 
 /**
- * DB 管理チャット（#2264）。質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL）を Enterprise AI Direct で
+ * DB 管理チャット（#2264）。質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL）を Enterprise AI で
  * 作り、生成した SQL を必ず見せる。SELECT は「実行」で、それ以外は実行確認語を入力して実行する（自動では
  * 実行しない）。会話とターンはサーバーが保存し、「チャット」と同じ会話の履歴のパネル（開き直し・名前の
  * 変更・削除・新しい会話）を持つ（#2319）。画面の骨格・会話の履歴・入力欄・送信中の往復・SQL の表示・

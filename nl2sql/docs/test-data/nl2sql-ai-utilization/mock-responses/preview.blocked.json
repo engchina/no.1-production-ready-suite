@@ -4,12 +4,10 @@
     "is_safe": false,
     "row_limit": 100,
     "note": "SELECT/WITH 以外の SQL は実行できません。",
-    "engine": "select_ai",
     "engine_meta": {
       "runtime": "deterministic",
       "profile_id": "default"
     },
-    "fallback_reason": "",
     "rewritten_question": "古い受注を削除",
     "executable_sql": "",
     "safety": {

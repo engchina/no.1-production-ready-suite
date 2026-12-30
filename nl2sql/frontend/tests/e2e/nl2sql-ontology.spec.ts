@@ -580,7 +580,6 @@ async function mockApi(
         candidates: [],
       });
     }
-    if (path === "/api/nl2sql/similar-history") return fulfill(route, { items: [] });
     if (path === "/api/nl2sql/ontology/profile-recommendations") {
       await waitForMockDelay(guidedStartDelayMs);
       return fulfill(route, {
@@ -663,9 +662,7 @@ async function mockApi(
         },
         result: {
           history_id: "hist-ontology-1",
-          engine: "select_ai",
           engine_meta: { profile: "NL2SQL_DEFAULT_PROFILE" },
-          fallback_reason: "",
           original_question: question,
           rewritten_question: question,
           generated_sql: "SELECT COUNT(*) AS ORDER_COUNT FROM APP.ORDERS",

@@ -1,8 +1,7 @@
 """NL2SQL application service.
 
 この実装は local / CI で外部 Oracle・OCI に依存せずに動く deterministic adapter を持つ。
-実運用では `SelectAiAdapter` / `SelectAiAgentAdapter` / `EnterpriseAiDirectAdapter`
-の generate 部分を Oracle / OCI 呼び出しに差し替える。
+実運用では SQL の生成を Oracle Select AI（`DBMS_CLOUD_AI`）の呼び出しに差し替える。
 """
 
 from __future__ import annotations
@@ -155,18 +154,11 @@ from .embedding_client import (
     OciGenAiEmbeddingClient,
 )
 from .enterprise_ai_client import (
-    EnterpriseAiDirectClient,
-    EnterpriseAiDirectError,
-    OciEnterpriseAiDirectClient,
+    EnterpriseAiClient,
+    EnterpriseAiError,
+    OciEnterpriseAiHttpClient,
     enterprise_ai_configuration_failure_message,
-    enterprise_ai_direct_provider,
     find_enterprise_ai_error,
-    use_chat_model,
-)
-from .generation_diagnostics import (
-    BindingDiagnostic,
-    build_generation_diagnostics,
-    unavailable_generation_diagnostics,
 )
 from .guardrails import check_job_input, checked_explanation, checked_question
 from .incremental_observability import (
@@ -215,7 +207,6 @@ from .metadata_sql_batches import (
     metadata_sql_output_tokens,
 )
 from .models import (
-    DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD,
     HISTORY_RUN_STATUS_CANCELLED,
     RUN_SOURCE_EVALUATION,
     RUN_SOURCE_MCP,
@@ -223,12 +214,6 @@ from .models import (
     AdminFeedbackReviewData,
     AdminFeedbackReviewRequest,
     AgentAnswerKind,
-    AgentConversationCreateData,
-    AgentConversationCreateRequest,
-    AgentPrivilegeCheckData,
-    AgentTeamRunData,
-    AgentTeamRunRequest,
-    AgentToolRunRequest,
     AllowedObjects,
     AnalyzeData,
     AnnotationApplyData,
@@ -239,7 +224,6 @@ from .models import (
     AnnotationSuggestion,
     AnnotationSuggestionData,
     AssetCleanupData,
-    AssetCleanupRequest,
     AssetRefreshData,
     ClassifierFeedbackImportData,
     ClassifierFeedbackImportRequest,
@@ -317,19 +301,14 @@ from .models import (
     DomainDefinition,
     DomainInventoryData,
     DomainInventoryRequest,
-    EngineTiming,
     ExplainPlanData,
     FeedbackClearData,
     FeedbackData,
     FeedbackEntriesData,
-    FeedbackIndexData,
-    FeedbackIndexRequest,
+    FeedbackEntry,
     FeedbackListData,
     FeedbackRating,
     FeedbackRecord,
-    FeedbackSearchConfigData,
-    FeedbackSearchConfigRequest,
-    FeedbackVectorEntry,
     HistoryData,
     HistoryItem,
     HistoryRunStatus,
@@ -348,8 +327,6 @@ from .models import (
     MetadataSqlGenerateData,
     MetadataSqlGenerateRequest,
     MetadataSqlTarget,
-    Nl2SqlEngine,
-    Nl2SqlEngineAvailability,
     Nl2SqlInterpretationArtifact,
     Nl2SqlLogicalStep,
     Nl2SqlLogicalStructureItem,
@@ -407,8 +384,6 @@ from .models import (
     SchemaSamplingRuleRequest,
     SchemaTable,
     SchemaViewDependency,
-    SelectAiAgentAsset,
-    SelectAiAgentAssetsData,
     SelectAiDbProfile,
     SelectAiDbProfileDetailData,
     SelectAiDbProfileMutationData,
@@ -429,10 +404,6 @@ from .models import (
     SelectAiProfilesExportData,
     SelectAiProfilesImportRequest,
     SelectAiRequestOverrides,
-    SimilarHistoryData,
-    SimilarHistoryItem,
-    SimilarHistoryPublishData,
-    SimilarHistoryRequest,
     SqlRequirementSpec,
     StageTiming,
     StructureToSqlData,
@@ -473,15 +444,12 @@ from .ontology_service import BUSINESS_SCOPE_CHANGED_CODE, OntologyGateBlockedEr
 from .oracle_adapter import (
     OracleAdapterError,
     OracleNl2SqlAdapter,
-    OracleSelectPreparationError,
     SelectAiCredentialMissingError,
     SelectAiFeedbackNotFoundError,
     TabularImportValidationError,
     select_ai_object_list_entry,
 )
-from .oracle_dialect import OracleConversion, normalize_generated_grouping
-from .oracle_keyword_metadata import unavailable_native_keyword_metadata
-from .oracle_sql_diagnostics import OracleSqlDiagnostic, oracle_parse_diagnostic
+from .oracle_dialect import OracleConversion
 from .reverse_generation import ReverseStageError, generate_stage
 from .reverse_prompts import (
     QUESTION_TO_SQL_PROMPT,
@@ -492,8 +460,7 @@ from .reverse_prompts import (
 )
 from .sample_datasets import SAMPLE_DATA_CONFIRMATION, SAMPLE_DATASETS
 from .schema_constraint_context import schema_constraint_context
-from .select_ai_readiness import SELECT_AI_CREDENTIAL_ENGINES, assert_select_ai_credential_ready
-from .sql_binding import SqlGenerationValidationError, column_binding_findings
+from .select_ai_readiness import assert_select_ai_credential_ready
 from .sql_fanout import FanoutReport, TableKeys, fanout_report, may_fan_out
 from .sql_lexing import prepare_oracle_query, sql_without_comments, use_session_current_datetime
 from .sql_semantics import parse_oracle_sql
@@ -578,8 +545,7 @@ class ProfileOracleCleanupFailed(RuntimeError):
     """業務 profile 削除前の Oracle asset cleanup が失敗した場合の公開例外。"""
 
     public_message = (
-        "Oracle DBMS_CLOUD_AI Profile / Select AI Agent 関連アセットの削除に失敗しました。"
-        "業務プロファイルは削除していません。"
+        "Oracle DBMS_CLOUD_AI Profile の削除に失敗しました。業務プロファイルは削除していません。"
     )
 
     def __init__(self, cleanup: list[AssetCleanupData]) -> None:
@@ -889,8 +855,6 @@ def _job_failure_error_code(exc: BaseException, *, fallback: str) -> str:
     例外（原因の連鎖を含む）の Oracle のコード（`ORA-04027` など）の先頭、無ければ `fallback`。
     `null` のまま返さない（MCP の呼び出し側が失敗を分類できるようにする）。
     """
-    if isinstance(exc, SqlGenerationValidationError):
-        return "SQL_GENERATION_VALIDATION_FAILED"
     if _find_business_scope_changed(exc) is not None:
         # 時間をおいても直らない（業務定義の再検証と公開が要る）ことを MCP の呼び出し側
         # （外部の Agent）が error_code で判断し、再試行を繰り返さないようにする（#1827）。
@@ -1177,11 +1141,6 @@ _HISTORY_RETENTION_LIMIT = 1000
 # GET /nl2sql/history の 1 ページ件数(既定 / 上限)。旧実装は 50 件固定で続きが取れなかった。
 _HISTORY_PAGE_DEFAULT_LIMIT = 50
 _HISTORY_PAGE_MAX_LIMIT = 200
-# 類似履歴 / few-shot の母集団上限(管理者 GOOD の履歴を新しい順にこの件数まで読む)。
-_SIMILAR_HISTORY_POOL_LIMIT = 1000
-_PROFILE_FEW_SHOT_EXAMPLE_LIMIT = 3
-_LEARNING_EXAMPLE_LIMIT = 5
-_FEEDBACK_INDEX_OPERATION_LOCK = threading.RLock()
 # 別プロセス(gunicorn worker)からのキャンセル要求を伝える repository 上の専用 collection。
 # owner の _persist_job が job 本体を丸ごと上書きしても失われない別ドキュメントにする。
 _JOB_CANCEL_COLLECTION = "job_cancel_requests"
@@ -1254,15 +1213,15 @@ def _fanout_meta(report: FanoutReport) -> dict[str, Any]:
     return {key: value for key, value in meta.items() if value}
 
 
-def _fanout_repair_block(feedback: dict[str, Any]) -> str:
-    """Select AI / Select AI Agent に渡す差し戻し（Direct は sql_validation_feedback で渡す）。"""
+def _fanout_repair_block(rejected_sql: str, violations: Sequence[str]) -> str:
+    """Select AI に渡す差し戻し。"""
 
-    reasons = "\n".join(f"- {v}" for v in feedback.get("violations") or [])
+    reasons = "\n".join(f"- {v}" for v in violations)
     return (
         f"{_FANOUT_REPAIR_HEADING}\n"
         "前回生成した SQL は実行していません。次の理由を満たすように、同じ質問に答える SQL を"
         "生成し直してください。\n"
-        f"<rejected_sql>\n{feedback.get('rejected_sql', '')}\n</rejected_sql>\n"
+        f"<rejected_sql>\n{rejected_sql}\n</rejected_sql>\n"
         f"<reasons>\n{reasons}\n</reasons>"
     )
 
@@ -1387,10 +1346,6 @@ def _structured_question_values(question: str, label_keys: set[str]) -> list[str
 
 def _structured_question_filter_values(question: str) -> list[str]:
     return _structured_question_values(question, _QUESTION_FILTER_SLOT_LABEL_KEYS)
-
-
-def _structured_question_target_table_values(question: str) -> list[str]:
-    return _structured_question_values(question, _QUESTION_TARGET_TABLE_SLOT_LABEL_KEYS)
 
 
 def _question_with_empty_filter_guard(question: str) -> str:
@@ -3147,9 +3102,6 @@ def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
 
-_SELECT_AI_AGENT_RUN_TOOL_PREFIX = "run_tool:"
-
-
 _SELECT_AI_VALUE_COMPARISON = (
     "## Step 1: 文字列の比較条件を確認する\n"
     "- 質問で指定した名称や値で対象を特定するときは、格納値と指定値をそのまま比較し、"
@@ -3158,58 +3110,6 @@ _SELECT_AI_VALUE_COMPARISON = (
     "- 質問や業務プロファイルで大文字と小文字を区別しない照合が求められた場合は、"
     "その指定に従って比較してください。"
 )
-
-
-def _select_ai_comparison_question(question: str) -> str:
-    """既存の Agent の SHOWSQL ツールにも、元の質問と比較の基準を一緒に渡す。"""
-    return f"{question}\n\n{_SELECT_AI_VALUE_COMPARISON}"
-
-
-def _select_ai_agent_run_mode(conversation_id: str) -> tuple[str, str]:
-    """Select AI Agent の実行が RUN_TEAM か、RUN_TOOL への切り替えかと、その警告を返す（#1681）。
-
-    adapter は team の profile が消えたときだけ RUN_TOOL に切り替え、conversation_id を
-    ``run_tool:<tool>`` にする。切り替えたことを engine_meta と利用者への警告に残す。
-    """
-    if conversation_id.startswith(_SELECT_AI_AGENT_RUN_TOOL_PREFIX):
-        tool_name = conversation_id[len(_SELECT_AI_AGENT_RUN_TOOL_PREFIX) :]
-        return (
-            "run_tool",
-            "Select AI Agent の team が参照する profile が見つからないため、"
-            f"team を通さずに tool（{tool_name}）を直接実行しました（RUN_TOOL）。"
-            "Select AI Agent の資産を再作成してください。",
-        )
-    return "run_team", ""
-
-
-def _record_engine_timing(
-    engine_timings: list[dict[str, Any]],
-    *,
-    engine: str,
-    started: float,
-    status: Literal["success", "failed", "skipped"],
-    error: str = "",
-) -> None:
-    engine_timings.append(
-        EngineTiming(
-            engine=engine,
-            elapsed_ms=_elapsed_ms(started),
-            status=status,
-            error=error,
-        ).model_dump(mode="json")
-    )
-
-
-def _normalize_engine_timings(raw: object) -> list[EngineTiming]:
-    if not isinstance(raw, list):
-        return []
-    timings: list[EngineTiming] = []
-    for item in raw:
-        try:
-            timings.append(EngineTiming.model_validate(item))
-        except ValidationError:
-            continue
-    return timings
 
 
 def _normalize_stage_timings(raw: object) -> list[StageTiming]:
@@ -3224,34 +3124,11 @@ def _normalize_stage_timings(raw: object) -> list[StageTiming]:
     return timings
 
 
-def _successful_engine_elapsed_ms(raw: object) -> int | None:
-    for timing in reversed(_normalize_engine_timings(raw)):
-        if timing.status == "success":
-            return timing.elapsed_ms
-    return None
-
-
 def _generation_elapsed_ms_from_meta(meta: Mapping[str, Any]) -> int | None:
     raw_elapsed = meta.get("generation_elapsed_ms")
     if isinstance(raw_elapsed, int) and raw_elapsed >= 0:
         return raw_elapsed
-    return _successful_engine_elapsed_ms(meta.get("engine_timings"))
-
-
-def _engine_meta_with_timings(
-    meta: Mapping[str, Any],
-    engine_timings: list[dict[str, Any]],
-) -> dict[str, Any]:
-    enriched = dict(meta)
-    timings = [
-        timing.model_dump(mode="json") for timing in _normalize_engine_timings(engine_timings)
-    ]
-    if timings:
-        enriched["engine_timings"] = timings
-        generation_elapsed_ms = _successful_engine_elapsed_ms(timings)
-        if generation_elapsed_ms is not None:
-            enriched["generation_elapsed_ms"] = generation_elapsed_ms
-    return enriched
+    return None
 
 
 def _coerce_bool(value: object) -> bool:
@@ -3299,22 +3176,6 @@ def _csv_identifier(value: str, fallback: str) -> str:
     if normalized[0].isdigit():
         normalized = f"C_{normalized}"
     return normalized[:128]
-
-
-def _oracle_asset_key(value: str, fallback: str) -> str:
-    normalized = re.sub(r"[^0-9A-Za-z_]+", "_", value.strip().upper()).strip("_")
-    if not normalized:
-        normalized = fallback.strip().upper() or "PROFILE"
-    return normalized[:128]
-
-
-def _oracle_agent_asset_name(*, prefix: str, profile_key: str, suffix: str) -> str:
-    safe_prefix = _csv_identifier(prefix, "NL2SQL")
-    safe_suffix = _oracle_asset_key(suffix, "ASSET")
-    base = f"{safe_prefix}_{_oracle_asset_key(profile_key, 'PROFILE')}"
-    max_base_length = max(1, 128 - len(safe_suffix) - 1)
-    safe_base = base[:max_base_length].rstrip("_") or safe_prefix[:max_base_length].rstrip("_")
-    return f"{safe_base}_{safe_suffix}"
 
 
 def _existing_oracle_identifier(value: str) -> str:
@@ -3431,39 +3292,8 @@ def _profile_recommendation_tokens(value: str) -> set[str]:
     }
 
 
-def _similar_history_question_text_for_similarity(value: str) -> str:
-    normalized = unicodedata.normalize("NFKC", str(value or ""))
-    slots = _parse_structured_question_slots(normalized)
-    if not slots.has_template:
-        return normalized
-    parts: list[str] = []
-    for slot_value in slots.slots.values():
-        for line in slot_value.splitlines():
-            cleaned = re.sub(r"^\s*[-*・]\s*", "", line).strip()
-            cleaned = cleaned.strip("\"'`“”‘’「」『』")
-            if cleaned:
-                parts.append(cleaned)
-    return " ".join(parts)
-
-
-def _similar_history_question_tokens(value: str) -> set[str]:
-    return _similarity_tokens(_similar_history_question_text_for_similarity(value))
-
-
-# Select AI / Select AI Agent が生成した SQL の、安全確認を省略する理由（#1523）。
+# Select AI が生成した SQL の、安全確認を省略する理由（#1523）。
 SELECT_AI_SAFETY_CHECK_SKIP_REASON = "Select AI が生成した SELECT 文のため省略しました。"
-
-_SAFETY_CHECK_SKIPPED_ENGINES = frozenset({Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT})
-
-
-def engine_skips_safety_check(engine: Nl2SqlEngine | None) -> bool:
-    """生成の方式が SQL の安全確認を省略するか（#1523）。
-
-    Select AI / Select AI Agent は既定で SELECT 文を生成するため確かめない（業務プロファイルの
-    表・列の範囲の照合も含めて行わない）。LLM で生成する enterprise_ai_direct と、生成の方式の
-    無い経路（利用者の SQL・SQL の解析の画面）は確かめる。
-    """
-    return engine in _SAFETY_CHECK_SKIPPED_ENGINES
 
 
 def is_select_only(sql: str) -> bool:
@@ -3926,30 +3756,10 @@ _JOB_RESULT_PERSISTENCE_WARNING = (
 
 @dataclass
 class GeneratedSql:
-    engine: Nl2SqlEngine
     generated_sql: str
     explanation: str
     engine_meta: dict[str, Any]
-    fallback_reason: str = ""
     schema_catalog: SchemaCatalog | None = None
-
-
-@dataclass(frozen=True)
-class LearningExample:
-    source: str
-    question: str
-    sql: str
-    history_id: str | None = None
-    score: float | None = None
-    feedback: str | None = None
-    reason: str = ""
-
-
-@dataclass(frozen=True)
-class SimilarHistoryCandidate:
-    item: HistoryItem
-    score: float
-    reason: str
 
 
 class OthersContentForbiddenError(Exception):
@@ -4060,7 +3870,7 @@ def _new_job_steps() -> list[JobStepData]:
 # `kind` に段階の id を持ち、名前は画面の段階の定義が付ける。
 _JOB_PROGRESS_QUEUE_STEP = "queue"
 _JOB_PROGRESS_STAGE_KINDS = frozenset({_JOB_PROGRESS_QUEUE_STEP, *_NL2SQL_JOB_STAGES})
-# 安全性の確認を省略した印（Select AI / Select AI Agent の SQL。#1523）。
+# 安全性の確認を省略した印（Select AI の SQL。#1523）。
 _JOB_PROGRESS_SAFETY_CHECK_SKIPPED_PARAM = "safety_check_skipped"
 # 安全性の確認の補足に出す参照した表の数（残りは件数だけ。画面の「ほか N 件」）。
 _JOB_PROGRESS_TABLES_SHOWN = 3
@@ -4202,10 +4012,9 @@ def _job_progress_prepare_details(
 
 
 def _job_progress_generate_details(generated: GeneratedSql) -> ChatProgressStepDetails | None:
-    """SQL の生成の段階の詳細: 生成した SQL と、別の方法に切り替えた理由。"""
+    """SQL の生成の段階の詳細: 生成した SQL。"""
 
     return chat_progress_details(
-        fields=[("切り替えた理由", generated.fallback_reason or None)],
         code=[("生成した SQL", generated.generated_sql, "sql")],
     )
 
@@ -4265,7 +4074,7 @@ def _job_progress_execute_details(results: QueryResults) -> ChatProgressStepDeta
 def _job_safety_check_status(safety: SafetyReport) -> JobStepStatus:
     """安全性の確認の段階の状態（#1523）。
 
-    遮断は失敗。Select AI / Select AI Agent の SQL で安全確認を省略したときは「省略」。
+    遮断は失敗。Select AI の SQL で安全確認を省略したときは「省略」。
     """
 
     if not safety.is_safe:
@@ -4644,12 +4453,6 @@ def _reverse_deep_step_details(
     ]
 
 
-# OCI Enterprise AI で生成できない環境の理由（業務プロファイルの既定の生成方式の選択肢。#1524）。
-_DIRECT_ENGINE_UNAVAILABLE_REASON = (
-    "OCI Enterprise AI のモデルの接続が設定されていないか、無効になっています。"
-)
-
-
 class DbAdminChatGenerationError(RuntimeError):
     """DB 管理チャットの SQL の生成・分析ができない（#2264）。`status_code` は応答の status。"""
 
@@ -4867,7 +4670,7 @@ class Nl2SqlService:
         self._catalog = self._build_default_catalog()
         self._oracle_adapter = OracleNl2SqlAdapter(settings)
         self._embedding_client: FeedbackEmbeddingClient = OciGenAiEmbeddingClient(settings)
-        self._enterprise_ai_client: EnterpriseAiDirectClient = OciEnterpriseAiDirectClient(settings)
+        self._enterprise_ai_client: EnterpriseAiClient = OciEnterpriseAiHttpClient(settings)
         self._store: Nl2SqlStore
         self._incremental_repository: IncrementalNl2SqlRepository | None = None
         if store is None and settings.nl2sql_persistence_mode.strip().lower() == "oracle":
@@ -4949,10 +4752,6 @@ class Nl2SqlService:
         self._job_model_usage: dict[str, ModelUsageCollector] = {}
         self._history: list[HistoryItem] = []
         self._feedback: dict[str, FeedbackRating] = {}
-        self._feedback_indexed_ids: set[str] = set()
-        self._feedback_index_lock = _FEEDBACK_INDEX_OPERATION_LOCK
-        self._feedback_similarity_threshold = DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD
-        self._feedback_match_limit = 3
         self._classifier_examples: list[ClassifierTrainingExample] = []
         self._classifier_artifact: dict[str, Any] | None = None
         self._classifier_state_loaded = False
@@ -4960,7 +4759,7 @@ class Nl2SqlService:
         self._classifier_state_checked_at = 0.0
         self._classifier_model_payload_cache: tuple[str, str, dict[str, Any]] | None = None
         self._classifier_import_lock = threading.RLock()
-        self._asset_meta: dict[Nl2SqlEngine, AssetRefreshData] = {}
+        self._select_ai_asset_meta: AssetRefreshData | None = None
         # DB 管理チャットの会話の履歴（#2319）。Oracle の永続化では表（migration 024）に残す。
         self._db_admin_chat_store = DbAdminChatStore(
             self._oracle_adapter.state_connection
@@ -5125,12 +4924,7 @@ class Nl2SqlService:
             if item.get("job_id")
         }
         history = [HistoryItem.model_validate(item) for item in snapshot.get("history", [])]
-        asset_meta = {
-            Nl2SqlEngine(engine): AssetRefreshData.model_validate(data)
-            for engine, data in snapshot.get("asset_meta", {}).items()
-        }
-        feedback_indexed_ids = {str(item) for item in snapshot.get("feedback_indexed_ids", [])}
-        feedback_config = snapshot.get("feedback_search_config", {})
+        asset_meta = snapshot.get("asset_meta", {}).get("select_ai")
         classifier_examples = [
             ClassifierTrainingExample.model_validate(item)
             for item in snapshot.get("classifier_examples", [])
@@ -5154,18 +4948,15 @@ class Nl2SqlService:
                 for item in history
                 if item.feedback_rating is not None
             }
-            self._feedback_indexed_ids = feedback_indexed_ids
-            self._feedback_similarity_threshold = float(
-                feedback_config.get("similarity_threshold", DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD)
-            )
-            self._feedback_match_limit = int(feedback_config.get("match_limit", 3))
             self._classifier_examples = classifier_examples
             self._classifier_artifact = classifier_artifact
             self._classifier_state_loaded = False
             self._classifier_state_token = -1
             self._classifier_state_checked_at = 0.0
             self._classifier_model_payload_cache = None
-            self._asset_meta = asset_meta
+            self._select_ai_asset_meta = (
+                AssetRefreshData.model_validate(asset_meta) if asset_meta else None
+            )
             self._legacy_learning_material = legacy_learning_material
             self._legacy_learning_material_loaded = True
             self._legacy_learning_material_checked_at = time.monotonic()
@@ -5319,7 +5110,6 @@ class Nl2SqlService:
             self._jobs.clear()
             self._history.clear()
             self._feedback.clear()
-            self._feedback_indexed_ids.clear()
             self._classifier_examples.clear()
             self._classifier_artifact = None
             self._legacy_learning_material = LegacyLearningMaterialData()
@@ -5508,18 +5298,14 @@ class Nl2SqlService:
             self._persistence_reason_code = None
             self._persistence_checked_at = _utc_now()
 
+    def _asset_meta_payload_locked(self) -> dict[str, Any]:
+        data = self._select_ai_asset_meta
+        return {} if data is None else {"select_ai": data.model_dump(mode="json")}
+
     def _singleton_payloads_locked(self, entity_ids: Iterable[str] | None = None) -> dict[str, Any]:
         payloads: dict[str, Any] = {
-            "feedback_indexed_ids": sorted(self._feedback_indexed_ids),
-            "feedback_search_config": {
-                "similarity_threshold": self._feedback_similarity_threshold,
-                "match_limit": self._feedback_match_limit,
-            },
             "classifier_artifact": copy.deepcopy(self._classifier_artifact),
-            "asset_meta": {
-                engine.value: data.model_dump(mode="json")
-                for engine, data in self._asset_meta.items()
-            },
+            "asset_meta": self._asset_meta_payload_locked(),
             "legacy_learning_material": self._legacy_learning_material.model_dump(mode="json"),
         }
         if entity_ids is None:
@@ -5920,18 +5706,15 @@ class Nl2SqlService:
         self._persist_job(job_id)
         from .job_requirement import confirm_in_job
 
-        # 回答前の確認は、利用者がモデルを選んでも既定のモデルで行う（D-7234）。
-        with use_chat_model(None):
-            decision = confirm_in_job(
-                request,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                profile_assumes=self.get_profile(request.profile_id).clarification_policy
-                == "assume",
-                # 引き継いだ実行は答えを反映し直さない（同じ答えで次の項目に答えない）。
-                apply_answer=attempt <= 1,
-                cancellation_check=cancelled,
-            )
+        decision = confirm_in_job(
+            request,
+            actor_user_uuid=actor_user_uuid,
+            actor_is_system_admin=actor_is_system_admin,
+            profile_assumes=self.get_profile(request.profile_id).clarification_policy == "assume",
+            # 引き継いだ実行は答えを反映し直さない（同じ答えで次の項目に答えない）。
+            apply_answer=attempt <= 1,
+            cancellation_check=cancelled,
+        )
         self._raise_if_job_cancelled(job_id)
         if decision.job_request is None:
             self._finish_job_without_sql(job_id, decision)
@@ -5986,7 +5769,6 @@ class Nl2SqlService:
             business_release_id=job.business_release_id,
             id=str(uuid.uuid4()),
             question=request.question,
-            engine=request.engine,
             generated_sql="",
             created_at=finished,
             elapsed_ms=(
@@ -6014,19 +5796,11 @@ class Nl2SqlService:
             "profiles": [profile.model_dump(mode="json") for profile in self._profiles.values()],
             "jobs": [self._job_to_snapshot(job) for job in self._jobs.values()],
             "history": [item.model_dump(mode="json") for item in self._history],
-            "feedback_indexed_ids": sorted(self._feedback_indexed_ids),
-            "feedback_search_config": {
-                "similarity_threshold": self._feedback_similarity_threshold,
-                "match_limit": self._feedback_match_limit,
-            },
             "classifier_examples": [
                 item.model_dump(mode="json") for item in self._classifier_examples
             ],
             "classifier_artifact": self._classifier_artifact,
-            "asset_meta": {
-                engine.value: data.model_dump(mode="json")
-                for engine, data in self._asset_meta.items()
-            },
+            "asset_meta": self._asset_meta_payload_locked(),
             "legacy_learning_material": self._legacy_learning_material.model_dump(mode="json"),
             "saved_at": _utc_now(),
         }
@@ -8542,7 +8316,7 @@ class Nl2SqlService:
         *,
         expected_etag: str | None = None,
     ) -> ProfileDeleteData:
-        """業務 profile 削除前に紐づく Oracle Select AI / Agent assets を削除する。"""
+        """業務 profile 削除前に紐づく Oracle Select AI profile を削除する。"""
         try:
             current = self.get_profile(profile_id, include_archived=True)
         except ValueError as exc:
@@ -9002,10 +8776,7 @@ class Nl2SqlService:
         # Queue 投入前に profile と request scope を検証し、未知 profile を非同期
         # error へ隠さない。
         accepted_started = time.monotonic()
-        profile = self.get_profile(request.profile_id)
-        # 生成の方式を省略したジョブ（Agent の MCP の nl2sql_query など）は業務プロファイルの既定の
-        # 生成方式にする（#1524）。保存するジョブ・再送の照合は決めた方式で行う。
-        request = request.with_profile_default_engine(profile.default_engine)
+        self.get_profile(request.profile_id)
         # 質問と追加の指示は保存・生成の前に安全チェックを当てる。止めた質問は保存しない（422）。
         # 個人情報は伏せた文で続ける（#5063）。
         if not input_checked:
@@ -9019,10 +8790,9 @@ class Nl2SqlService:
             job_id = str(request.client_job_id)
         else:
             job_id = str(uuid.uuid4())
-        if request.engine in SELECT_AI_CREDENTIAL_ENGINES:
-            # Select AI / Select AI Agent の生成は Select AI の Credential が前提。新しいジョブを
-            # 作る前に確かめ、無ければ止める（画面・Agent の MCP とも同じ。#1688）。
-            assert_select_ai_credential_ready(self._oracle_adapter)
+        # 生成は Select AI の Credential が前提。新しいジョブを作る前に確かめ、無ければ止める
+        # （画面・Agent の MCP とも同じ。#1688）。
+        assert_select_ai_credential_ready(self._oracle_adapter)
         # 画面で有効にした値を再起動なしで使うため、写して持たずに毎回読む（#6280）。
         if get_settings().oracle_deepsec_enabled and not actor_user_uuid:
             raise ValueError("DeepSec 有効時のジョブには認証済み actor が必要です。")
@@ -9066,7 +8836,6 @@ class Nl2SqlService:
             extra={
                 "job_id": job_id,
                 "profile_id": request.profile_id or "default",
-                "engine": request.engine.value,
                 "dispatched": dispatched,
                 "elapsed_ms": _elapsed_ms(accepted_started),
             },
@@ -9090,8 +8859,6 @@ class Nl2SqlService:
             existing.actor_user_uuid == actor_user_uuid
             and previous.question == request.question
             and (previous.profile_id or "default") == (request.profile_id or "default")
-            and previous.engine == request.engine
-            and previous.model_id == request.model_id
         )
         if not same_request:
             raise JobIdConflictError()
@@ -9510,8 +9277,6 @@ class Nl2SqlService:
                 ),
                 requirement_outcome=job.requirement_outcome,
                 requirement_result=job.requirement_result,
-                engine=job.request.engine,
-                model_id=job.request.model_id,
                 created_at=job.created_at,
                 started_at=job.started_at,
                 finished_at=job.finished_at,
@@ -9544,13 +9309,11 @@ class Nl2SqlService:
                 business_release_id=None,
                 allowed=allowed,
                 use_ontology_context=True,
-                engine=request.engine,
                 question=request.question,
             )
         )
-        generated = self._generate_selected_engine(
+        generated = self._generate_sql(
             question=request.question,
-            engine=request.engine,
             profile=profile,
             allowed=allowed,
             row_limit=request.row_limit,
@@ -9564,7 +9327,7 @@ class Nl2SqlService:
             allowed,
             row_limit,
             catalog=generated.schema_catalog,
-            engine=generated.engine,
+            skip_safety_check=True,
         )
         analysis = self._apply_empty_filter_generation_guard(rewritten, analysis)
         analysis = self._apply_fanout_guard(analysis, generated.engine_meta)
@@ -9580,9 +9343,7 @@ class Nl2SqlService:
             is_safe=analysis.safety.is_safe,
             row_limit=row_limit or 0,
             note=f"質問を受領しました: {request.question[:80]}",
-            engine=generated.engine,
             engine_meta=generated.engine_meta,
-            fallback_reason=generated.fallback_reason,
             rewritten_question=rewritten,
             executable_sql=analysis.executable_sql,
             safety=analysis.safety,
@@ -9687,19 +9448,17 @@ class Nl2SqlService:
         *,
         use_llm: bool = False,
         catalog: SchemaCatalog | None = None,
-        engine: Nl2SqlEngine | None = None,
+        skip_safety_check: bool = False,
     ) -> AnalyzeData:
         """SQL の安全性・参照した表と列・構造を解析する。
 
-        `engine` は SQL を生成した方式（#1523）。Select AI / Select AI Agent が生成した SQL は
-        既定で SELECT 文なので、安全確認を一切しない（SELECT だけか・危険な関数・bind の
-        placeholder・未承認の関数・他製品のシステムの表・業務プロファイルの表と列の範囲・LLM の
-        解析の補強）。業務プロファイルの列の制限は、Select AI の profile の object_list が表の単位の
-        ため、この 2 方式では効かない。参照した表・列と構造は表示のために解析する。
-        `engine` が無い経路（利用者の SQL の実行・SQL の解析の画面）と enterprise_ai_direct は、
-        すべてを確かめる。
+        Select AI が生成した SQL（`skip_safety_check`）は既定で SELECT 文なので、安全確認を
+        一切しない（#1523。SELECT だけか・危険な関数・bind の placeholder・未承認の関数・他製品の
+        システムの表・業務プロファイルの表と列の範囲・LLM の解析の補強）。業務プロファイルの列の
+        制限は、Select AI の profile の object_list が表の単位のため効かない。参照した表・列と構造は
+        表示のために解析する。それ以外の経路（利用者の SQL の実行・SQL の解析の画面）は、すべてを
+        確かめる。
         """
-        skip_safety_check = engine_skips_safety_check(engine)
         semantic = parse_oracle_sql(sql)
         graph = semantic.graph
         current_owner = self._current_schema_owner()
@@ -9762,7 +9521,7 @@ class Nl2SqlService:
         warnings: list[str] = []
         blocked_reason = ""
         if skip_safety_check:
-            # Select AI / Select AI Agent の SQL は止めない（#1523）。
+            # Select AI の SQL は止めない（#1523）。
             pass
         elif graph is None:
             blocked_reason = semantic.validation.findings[0].message_ja
@@ -10173,42 +9932,6 @@ class Nl2SqlService:
         self._persist_entities([("history", updated.id, updated.model_dump(mode="json"))])
         return updated
 
-    def _load_feedback_state(self) -> None:
-        repository = self._incremental_repository
-        if repository is None:
-            return
-        try:
-            config_document = repository.get_document("singletons", "feedback_search_config")
-            indexed_document = repository.get_document("singletons", "feedback_indexed_ids")
-        except Exception as exc:
-            self._raise_incremental_repository_failure(
-                operation="feedback_state_load",
-                exc=exc,
-                operation_error_code="feedback_state_load_failed",
-            )
-
-        config_value = config_document.get("value") if config_document else None
-        indexed_value = indexed_document.get("value") if indexed_document else None
-        similarity_threshold: float | None = None
-        match_limit: int | None = None
-        indexed_ids: set[str] | None = None
-        if isinstance(config_value, Mapping):
-            similarity_threshold = float(
-                config_value.get("similarity_threshold", DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD)
-            )
-            match_limit = int(config_value.get("match_limit", 3))
-        if isinstance(indexed_value, Sequence) and not isinstance(
-            indexed_value, (str, bytes, bytearray)
-        ):
-            indexed_ids = {str(item) for item in indexed_value if str(item)}
-        with self._lock:
-            if similarity_threshold is not None:
-                self._feedback_similarity_threshold = similarity_threshold
-            if match_limit is not None:
-                self._feedback_match_limit = match_limit
-            if indexed_ids is not None:
-                self._feedback_indexed_ids = indexed_ids
-
     def _load_classifier_state(self) -> None:
         repository = self._incremental_repository
         if repository is None:
@@ -10408,7 +10131,6 @@ class Nl2SqlService:
         session_id: str,
         question: str,
         rewritten_question: str,
-        engine: Nl2SqlEngine,
         generated_sql: str,
         executable_sql: str,
         profile_id: str,
@@ -10416,7 +10138,6 @@ class Nl2SqlService:
         ontology_trace_summary: dict[str, Any],
         elapsed_ms: int | None = None,
         generation_elapsed_ms: int | None = None,
-        engine_timings: list[EngineTiming | dict[str, Any]] | None = None,
         stage_timings: list[StageTiming | dict[str, Any]] | None = None,
         actor_user_uuid: str = "",
     ) -> HistoryItem:
@@ -10443,12 +10164,10 @@ class Nl2SqlService:
                 business_release_id=str(ontology_trace_summary.get("business_release_id") or ""),
                 id=str(uuid.uuid4()),
                 question=question,
-                engine=engine,
                 generated_sql=generated_sql,
                 created_at=_utc_now(),
                 elapsed_ms=elapsed_ms,
                 generation_elapsed_ms=generation_elapsed_ms,
-                engine_timings=_normalize_engine_timings(engine_timings or []),
                 stage_timings=_normalize_stage_timings(stage_timings or []),
                 profile_id=profile.id,
                 profile_name=profile.name,
@@ -10524,7 +10243,7 @@ class Nl2SqlService:
             raise PermissionError(current.profile_id)
         _raise_if_history_not_ratable(current)
         feedback_content = request.feedback_content.strip()
-        updated = self._patch_history_item(
+        self._patch_history_item(
             current,
             {
                 "admin_feedback_rating": request.rating,
@@ -10532,7 +10251,6 @@ class Nl2SqlService:
                 "admin_feedback_updated_at": _utc_now(),
             },
         )
-        similar_history_publish = self._publish_admin_feedback_to_similar_history(updated)
 
         select_ai_feedback: SelectAiFeedbackAddData | None = None
         if request.register_select_ai_feedback:
@@ -10570,125 +10288,6 @@ class Nl2SqlService:
             saved=True,
             feedback_content=feedback_content,
             select_ai_feedback=select_ai_feedback,
-            similar_history_publish=similar_history_publish,
-        )
-
-    def _publish_admin_feedback_to_similar_history(
-        self, item: HistoryItem
-    ) -> SimilarHistoryPublishData:
-        self._load_feedback_state()
-        runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-        if item.admin_feedback_rating != FeedbackRating.GOOD:
-            return self._unpublish_similar_history_entry(item.id, runtime=runtime)
-        if not item.safety_is_safe:
-            with self._feedback_index_lock:
-                with self._lock:
-                    self._feedback_indexed_ids.discard(item.id)
-                self._persist_singletons("feedback_indexed_ids")
-            return SimilarHistoryPublishData(
-                history_id=item.id,
-                status="skipped",
-                runtime=runtime,
-                warnings=["安全チェックで unsafe の履歴は類似検索に公開しません。"],
-            )
-        if not self._use_oracle_runtime():
-            return SimilarHistoryPublishData(
-                history_id=item.id,
-                status="published",
-                runtime=runtime,
-            )
-
-        settings = get_settings()
-        if not settings.nl2sql_feedback_embedding_enabled:
-            return SimilarHistoryPublishData(
-                history_id=item.id,
-                status="warning",
-                runtime=runtime,
-                table_name=settings.nl2sql_feedback_vector_table,
-                index_name=settings.nl2sql_feedback_vector_index,
-                warnings=[
-                    "NL2SQL_FEEDBACK_EMBEDDING_ENABLED が無効なため、"
-                    "Oracle feedback vector table への公開をスキップしました。"
-                ],
-            )
-        if not self._embedding_client.is_configured():
-            return SimilarHistoryPublishData(
-                history_id=item.id,
-                status="warning",
-                runtime=runtime,
-                table_name=settings.nl2sql_feedback_vector_table,
-                index_name=settings.nl2sql_feedback_vector_index,
-                warnings=[
-                    "OCI GenAI embedding 設定が不足しているため、類似検索公開をスキップしました。"
-                ],
-            )
-
-        try:
-            embedding = self._embedding_client.embed_texts([self._feedback_embedding_text(item)])[0]
-            with self._feedback_index_lock:
-                meta = self._oracle_adapter.upsert_feedback_vector_entry(
-                    table_name=settings.nl2sql_feedback_vector_table,
-                    index_name=settings.nl2sql_feedback_vector_index,
-                    row={
-                        "history_id": item.id,
-                        "profile_id": item.profile_id,
-                        "question": item.question,
-                        "generated_sql": item.generated_sql,
-                        "feedback_rating": item.admin_feedback_rating.value,
-                        "embedding": embedding,
-                    },
-                )
-                with self._lock:
-                    self._feedback_indexed_ids.add(item.id)
-                self._persist_singletons("feedback_indexed_ids")
-        except (EmbeddingClientError, OracleAdapterError, IndexError, ValueError) as exc:
-            logger.warning("feedback similar-history publish warning: %s", exc)
-            return SimilarHistoryPublishData(
-                history_id=item.id,
-                status="warning",
-                runtime=runtime,
-                table_name=settings.nl2sql_feedback_vector_table,
-                index_name=settings.nl2sql_feedback_vector_index,
-                warnings=[str(exc)],
-            )
-        return SimilarHistoryPublishData(
-            history_id=item.id,
-            status="published",
-            runtime=str(meta.get("runtime") or runtime),
-            executed=bool(meta.get("executed", True)),
-            table_name=str(meta.get("table_name") or settings.nl2sql_feedback_vector_table),
-            index_name=str(meta.get("index_name") or settings.nl2sql_feedback_vector_index),
-        )
-
-    def _unpublish_similar_history_entry(
-        self, history_id: str, *, runtime: str
-    ) -> SimilarHistoryPublishData:
-        self._load_feedback_state()
-        settings = get_settings()
-        warnings: list[str] = []
-        executed = False
-        with self._feedback_index_lock:
-            if self._use_oracle_runtime():
-                try:
-                    meta = self._oracle_adapter.delete_feedback_vector_entry(
-                        table_name=settings.nl2sql_feedback_vector_table,
-                        history_id=history_id,
-                    )
-                    executed = bool(meta.get("executed", True))
-                except OracleAdapterError as exc:
-                    logger.warning("feedback similar-history unpublish warning: %s", exc)
-                    warnings.append(str(exc))
-            with self._lock:
-                self._feedback_indexed_ids.discard(history_id)
-            self._persist_singletons("feedback_indexed_ids")
-        return SimilarHistoryPublishData(
-            history_id=history_id,
-            status="warning" if warnings else "unpublished",
-            runtime=runtime,
-            executed=executed,
-            table_name=settings.nl2sql_feedback_vector_table,
-            index_name=settings.nl2sql_feedback_vector_index,
-            warnings=warnings,
         )
 
     def clear_feedback(
@@ -10894,153 +10493,16 @@ class Nl2SqlService:
             ),
         )
 
-    def feedback_index_status(
-        self, *, allowed_profile_ids: set[str] | None = None
-    ) -> FeedbackIndexData:
-        return self._feedback_index_data(
-            operation="status",
-            include_bad=False,
-            allowed_profile_ids=allowed_profile_ids,
-        )
-
-    def rebuild_feedback_index(
-        self,
-        request: FeedbackIndexRequest,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> FeedbackIndexData:
-        del request
-        return self._feedback_index_data(
-            operation="rebuild",
-            include_bad=False,
-            allowed_profile_ids=allowed_profile_ids,
-        )
-
-    def clear_feedback_index(
-        self,
-        request: FeedbackIndexRequest,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> FeedbackIndexData:
-        del request
-        self._load_feedback_state()
-        started = time.monotonic()
-        created_at = _utc_now()
-        warnings: list[str] = []
-        executed = False
-        runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-        source_count = self._feedback_source_history_count(allowed_profile_ids=allowed_profile_ids)
-        indexable_count = len(
-            self._feedback_indexable_history(False, allowed_profile_ids=allowed_profile_ids)
-        )
-        scoped_history_ids: set[str] | None = None
-        if allowed_profile_ids is not None:
-            scoped_history_ids = {
-                item.id for item in self._history_snapshot(allowed_profile_ids=allowed_profile_ids)
-            }
-        with self._lock:
-            current_indexed = (
-                len(self._feedback_indexed_ids)
-                if scoped_history_ids is None
-                else len(self._feedback_indexed_ids & scoped_history_ids)
-            )
-        if not self._use_oracle_runtime():
-            warnings.append(
-                "Feedback vector index の clear 実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"
-            )
-        else:
-            with self._feedback_index_lock:
-                try:
-                    settings = get_settings()
-                    if scoped_history_ids is None:
-                        self._oracle_adapter.clear_feedback_vector_index(
-                            table_name=settings.nl2sql_feedback_vector_table,
-                            index_name=settings.nl2sql_feedback_vector_index,
-                        )
-                        with self._lock:
-                            self._feedback_indexed_ids = set()
-                    else:
-                        with self._lock:
-                            ids_to_delete = sorted(self._feedback_indexed_ids & scoped_history_ids)
-                        for history_id in ids_to_delete:
-                            self._oracle_adapter.delete_feedback_vector_entry(
-                                table_name=settings.nl2sql_feedback_vector_table,
-                                history_id=history_id,
-                            )
-                        with self._lock:
-                            self._feedback_indexed_ids.difference_update(scoped_history_ids)
-                    with self._lock:
-                        current_indexed = (
-                            len(self._feedback_indexed_ids)
-                            if scoped_history_ids is None
-                            else len(self._feedback_indexed_ids & scoped_history_ids)
-                        )
-                    executed = True
-                    self._persist_singletons("feedback_indexed_ids")
-                except OracleAdapterError as exc:
-                    warnings.append(str(exc))
-        embedding_configured = self._embedding_client.is_configured()
-        settings = get_settings()
-        return FeedbackIndexData(
-            operation="clear",
-            status=self._feedback_index_status(current_indexed, indexable_count),
-            executed=executed,
-            runtime=runtime,
-            source_history_count=source_count,
-            indexable_count=indexable_count,
-            indexed_count=current_indexed,
-            ddl=self._feedback_index_ddl(),
-            embedding_model=settings.oci_genai_embed_model_id,
-            embedding_configured=embedding_configured,
-            warnings=warnings,
-            timing=self._timing(created_at, started, "feedback_index"),
-        )
-
-    def similar_history(
-        self,
-        request: SimilarHistoryRequest,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> SimilarHistoryData:
-        engine = request.engine or Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-        profile = self._similar_history_profile_for_examples(request.profile_id)
-        candidates = self._similar_history_candidates_for_generation(
-            question=request.question,
-            profile=profile,
-            engine=engine,
-            candidate_profile_id=request.profile_id,
-            allowed_profile_ids=allowed_profile_ids,
-            limit=request.limit,
-        )
-        return SimilarHistoryData(
-            items=[self._similar_history_item(candidate) for candidate in candidates],
-            used_for_generation=self._engine_uses_similar_history_few_shot(engine),
-            engine=engine,
-        )
-
-    def _similar_history_item(self, candidate: SimilarHistoryCandidate) -> SimilarHistoryItem:
-        item = candidate.item
-        return SimilarHistoryItem(
-            history_id=item.id,
-            question=item.question,
-            sql=(item.executable_sql or item.generated_sql).strip(),
-            profile_id=item.profile_id,
-            profile_name=item.profile_name or item.profile_id,
-            score=candidate.score,
-            reason=candidate.reason,
-        )
-
     def list_feedback_entries(
         self,
         *,
         warnings: Sequence[str] | None = None,
         allowed_profile_ids: set[str] | None = None,
     ) -> FeedbackEntriesData:
-        self._load_feedback_state()
         history = self._history_snapshot(allowed_profile_ids=allowed_profile_ids)
         with self._lock:
             items = [
-                FeedbackVectorEntry(
+                FeedbackEntry(
                     history_id=item.id,
                     question=item.question,
                     generated_sql=item.generated_sql,
@@ -11052,16 +10514,13 @@ class Nl2SqlService:
                     admin_feedback_rating=item.admin_feedback_rating,
                     admin_feedback_content=item.admin_feedback_content,
                     admin_feedback_updated_at=item.admin_feedback_updated_at,
-                    indexed=item.id in self._feedback_indexed_ids,
                     created_at=item.created_at,
                 )
                 for item in history
             ]
-            indexed_count = sum(1 for item in items if item.indexed)
         return FeedbackEntriesData(
             items=items,
             total=len(items),
-            indexed_count=indexed_count,
             warnings=list(warnings or []),
         )
 
@@ -11071,7 +10530,6 @@ class Nl2SqlService:
         *,
         allowed_profile_ids: set[str] | None = None,
     ) -> FeedbackEntriesData:
-        self._load_feedback_state()
         self._load_classifier_state()
         ids = {item.strip() for item in history_ids if item.strip()}
         if not ids:
@@ -11084,18 +10542,6 @@ class Nl2SqlService:
         ]
         if denied:
             raise PermissionError(denied[0])
-        warnings: list[str] = []
-        if self._use_oracle_runtime():
-            settings = get_settings()
-            for item_id in sorted(ids):
-                try:
-                    self._oracle_adapter.delete_feedback_vector_entry(
-                        table_name=settings.nl2sql_feedback_vector_table,
-                        history_id=item_id,
-                    )
-                except OracleAdapterError as exc:
-                    logger.warning("feedback vector delete warning: %s", exc)
-                    warnings.append(str(exc))
         with self._lock:
             classifier_example_ids = [
                 item.id for item in self._classifier_examples if item.source_history_id in ids
@@ -11128,7 +10574,6 @@ class Nl2SqlService:
             self._history = [item for item in self._history if item.id not in ids]
             for item_id in ids:
                 self._feedback.pop(item_id, None)
-            self._feedback_indexed_ids.difference_update(ids)
             if classifier_example_ids:
                 self._classifier_examples = [
                     item
@@ -11136,34 +10581,9 @@ class Nl2SqlService:
                     if item.id not in classifier_example_ids
                 ]
                 self._classifier_model_payload_cache = None
-        if self._incremental_repository is not None:
-            self._persist_singletons("feedback_indexed_ids")
-        else:
+        if self._incremental_repository is None:
             self._persist_state()
-        return self.list_feedback_entries(
-            warnings=warnings,
-            allowed_profile_ids=allowed_profile_ids,
-        )
-
-    def feedback_search_config(self) -> FeedbackSearchConfigData:
-        self._load_feedback_state()
-        with self._lock:
-            return FeedbackSearchConfigData(
-                similarity_threshold=self._feedback_similarity_threshold,
-                match_limit=self._feedback_match_limit,
-            )
-
-    def update_feedback_search_config(
-        self, request: FeedbackSearchConfigRequest
-    ) -> FeedbackSearchConfigData:
-        self._load_feedback_state()
-        with self._lock:
-            if request.similarity_threshold is not None:
-                self._feedback_similarity_threshold = request.similarity_threshold
-            if request.match_limit is not None:
-                self._feedback_match_limit = request.match_limit
-        self._persist_singletons("feedback_search_config")
-        return self.feedback_search_config()
+        return self.list_feedback_entries(allowed_profile_ids=allowed_profile_ids)
 
     def classifier_status(
         self, *, allowed_profile_ids: set[str] | None = None
@@ -12702,210 +12122,6 @@ class Nl2SqlService:
             return scored[0][1]
         return None
 
-    def _feedback_index_data(
-        self,
-        *,
-        operation: str,
-        include_bad: bool,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> FeedbackIndexData:
-        self._load_feedback_state()
-        started = time.monotonic()
-        created_at = _utc_now()
-        warnings: list[str] = []
-        runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-        indexable = self._feedback_indexable_history(
-            include_bad,
-            allowed_profile_ids=allowed_profile_ids,
-        )
-        source_count = self._feedback_source_history_count(allowed_profile_ids=allowed_profile_ids)
-        scoped_history_ids: set[str] | None = None
-        if allowed_profile_ids is not None:
-            scoped_history_ids = {
-                item.id for item in self._history_snapshot(allowed_profile_ids=allowed_profile_ids)
-            }
-        with self._lock:
-            indexed_count = (
-                len(self._feedback_indexed_ids)
-                if scoped_history_ids is None
-                else len(self._feedback_indexed_ids & scoped_history_ids)
-            )
-        executed = False
-        if operation == "rebuild":
-            if not self._use_oracle_runtime():
-                warnings.append(
-                    "Feedback vector index の rebuild 実行には "
-                    "NL2SQL_RUNTIME_MODE=oracle が必要です。"
-                )
-            elif not self._embedding_client.is_configured():
-                warnings.append(
-                    "OCI GenAI embedding が未設定です。"
-                    "NL2SQL_FEEDBACK_EMBEDDING_ENABLED と OCI 設定を確認してください。"
-                )
-            else:
-                try:
-                    texts = [self._feedback_embedding_text(item) for item in indexable]
-                    vectors = self._embedding_client.embed_texts(texts)
-                    settings = get_settings()
-                    rows = [
-                        {
-                            "history_id": item.id,
-                            "profile_id": item.profile_id,
-                            "question": item.question,
-                            "generated_sql": item.generated_sql,
-                            "feedback_rating": (
-                                item.admin_feedback_rating.value
-                                if item.admin_feedback_rating
-                                else ""
-                            ),
-                            "embedding": vector,
-                        }
-                        for item, vector in zip(indexable, vectors, strict=True)
-                    ]
-                    with self._feedback_index_lock:
-                        if scoped_history_ids is None:
-                            self._oracle_adapter.rebuild_feedback_vector_index(
-                                table_name=settings.nl2sql_feedback_vector_table,
-                                index_name=settings.nl2sql_feedback_vector_index,
-                                rows=rows,
-                            )
-                        else:
-                            indexable_ids = {item.id for item in indexable}
-                            with self._lock:
-                                obsolete_ids = sorted(
-                                    (self._feedback_indexed_ids & scoped_history_ids)
-                                    - indexable_ids
-                                )
-                            for history_id in obsolete_ids:
-                                self._oracle_adapter.delete_feedback_vector_entry(
-                                    table_name=settings.nl2sql_feedback_vector_table,
-                                    history_id=history_id,
-                                )
-                            for row in rows:
-                                self._oracle_adapter.upsert_feedback_vector_entry(
-                                    table_name=settings.nl2sql_feedback_vector_table,
-                                    index_name=settings.nl2sql_feedback_vector_index,
-                                    row=row,
-                                )
-                        with self._lock:
-                            if scoped_history_ids is None:
-                                self._feedback_indexed_ids = {item.id for item in indexable}
-                            else:
-                                self._feedback_indexed_ids.difference_update(scoped_history_ids)
-                                self._feedback_indexed_ids.update(item.id for item in indexable)
-                            indexed_count = (
-                                len(self._feedback_indexed_ids)
-                                if scoped_history_ids is None
-                                else len(self._feedback_indexed_ids & scoped_history_ids)
-                            )
-                        executed = True
-                        self._persist_singletons("feedback_indexed_ids")
-                except (EmbeddingClientError, OracleAdapterError, ValueError) as exc:
-                    warnings.append(str(exc))
-                    with self._lock:
-                        indexed_count = (
-                            len(self._feedback_indexed_ids)
-                            if scoped_history_ids is None
-                            else len(self._feedback_indexed_ids & scoped_history_ids)
-                        )
-        settings = get_settings()
-        return FeedbackIndexData(
-            operation=operation,
-            status=self._feedback_index_status(indexed_count, len(indexable)),
-            executed=executed,
-            runtime=runtime,
-            source_history_count=source_count,
-            indexable_count=len(indexable),
-            indexed_count=indexed_count,
-            ddl=self._feedback_index_ddl(),
-            embedding_model=settings.oci_genai_embed_model_id,
-            embedding_configured=self._embedding_client.is_configured(),
-            warnings=warnings,
-            timing=self._timing(created_at, started, "feedback_index"),
-        )
-
-    def _feedback_indexable_history(
-        self,
-        include_bad: bool,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> list[HistoryItem]:
-        del include_bad
-        good = FeedbackRating.GOOD.value
-        if self._incremental_repository is None:
-            with self._lock:
-                return [
-                    item.model_copy(deep=True)
-                    for item in self._history
-                    if item.admin_feedback_rating == FeedbackRating.GOOD
-                    and item.safety_is_safe
-                    and self._profile_in_allowed_profile_ids(item.profile_id, allowed_profile_ids)
-                ]
-        indexable: list[HistoryItem] = []
-        cursor: str | None = None
-        while True:
-            page, cursor, _total = self._history_page(
-                cursor=cursor or None,
-                limit=500,
-                payload_filters={"admin_feedback_rating": good},
-                allowed_profile_ids=allowed_profile_ids,
-            )
-            indexable.extend(
-                item
-                for item in page
-                if item.admin_feedback_rating == FeedbackRating.GOOD and item.safety_is_safe
-            )
-            if not cursor or not page:
-                return indexable
-
-    def _feedback_source_history_count(self, *, allowed_profile_ids: set[str] | None = None) -> int:
-        return self._history_count(allowed_profile_ids=allowed_profile_ids)
-
-    def _feedback_index_status(self, indexed_count: int, indexable_count: int) -> str:
-        if indexable_count == 0 and indexed_count == 0:
-            return "empty"
-        if indexed_count < indexable_count:
-            return "stale"
-        if indexed_count > indexable_count:
-            return "needs_cleanup"
-        return "ready"
-
-    def _feedback_index_ddl(self) -> list[str]:
-        settings = get_settings()
-        table_name = settings.nl2sql_feedback_vector_table
-        index_name = settings.nl2sql_feedback_vector_index
-        return [
-            (
-                f"CREATE TABLE {table_name} ("
-                "HISTORY_ID VARCHAR2(64) PRIMARY KEY, "
-                "PROFILE_ID VARCHAR2(128), "
-                "QUESTION CLOB, GENERATED_SQL CLOB, FEEDBACK_RATING VARCHAR2(32), "
-                "EMBEDDING VECTOR(1536, FLOAT32), CREATED_AT TIMESTAMP WITH TIME ZONE)"
-            ),
-            (
-                f"CREATE VECTOR INDEX {index_name} "
-                f"ON {table_name} (EMBEDDING) "
-                "ORGANIZATION INMEMORY NEIGHBOR GRAPH DISTANCE COSINE"
-            ),
-        ]
-
-    def _feedback_embedding_text(self, item: HistoryItem) -> str:
-        admin_feedback = item.admin_feedback_rating.value if item.admin_feedback_rating else ""
-        user_feedback = item.feedback_rating.value if item.feedback_rating else ""
-        return "\n".join(
-            [
-                f"question: {_similar_history_question_text_for_similarity(item.question)}",
-                "rewritten_question: "
-                f"{_similar_history_question_text_for_similarity(item.rewritten_question)}",
-                f"sql: {item.generated_sql}",
-                f"admin_feedback: {admin_feedback}",
-                f"admin_feedback_content: {item.admin_feedback_content}",
-                f"user_feedback: {user_feedback}",
-                f"user_feedback_content: {item.feedback_comment}",
-                f"profile: {item.profile_name or item.profile_id}",
-            ]
-        )
-
     def _timing(self, created_at: str, started: float, stage: str) -> TimingEnvelope:
         elapsed = _elapsed_ms(started)
         return TimingEnvelope(
@@ -13267,7 +12483,7 @@ class Nl2SqlService:
             return result.model_copy(update=update)
         except ReverseStageError as exc:
             return result.model_copy(update={"warnings": [exc.warning()]})
-        except (EnterpriseAiDirectError, ValueError):
+        except (EnterpriseAiError, ValueError):
             logger.warning("reverse_sql_context_failed")
             return result.model_copy(
                 update={
@@ -13370,9 +12586,7 @@ class Nl2SqlService:
         try:
             output = StructureToSqlOutput.model_validate(self._json_object_from_text(raw))
         except (ValidationError, ValueError) as exc:
-            raise EnterpriseAiDirectError(
-                "SQL 生成応答の形式が不正です。再試行してください。"
-            ) from exc
+            raise EnterpriseAiError("SQL 生成応答の形式が不正です。再試行してください。") from exc
         sql = output.sql.strip()
         if not sql:
             raise ValueError(
@@ -13868,7 +13082,7 @@ class Nl2SqlService:
                     "llm_enhanced": True,
                 }
             )
-        except (EnterpriseAiDirectError, ValueError) as exc:
+        except (EnterpriseAiError, ValueError) as exc:
             return deterministic.model_copy(
                 update={
                     "llm_warnings": [
@@ -13959,7 +13173,7 @@ class Nl2SqlService:
                 suggestions=suggestions,
                 source="oci_enterprise_ai",
             )
-        except (EnterpriseAiDirectError, ValueError, TypeError) as exc:
+        except (EnterpriseAiError, ValueError, TypeError) as exc:
             return deterministic.model_copy(
                 update={
                     "warnings": [
@@ -14277,7 +13491,7 @@ class Nl2SqlService:
 
     def _metadata_llm_json(
         self,
-        client: EnterpriseAiDirectClient,
+        client: EnterpriseAiClient,
         model: type[BaseModel],
         *,
         system_prompt: str,
@@ -14297,7 +13511,7 @@ class Nl2SqlService:
         )
 
     def _describe_metadata_table(
-        self, table: SchemaTable, client: EnterpriseAiDirectClient, extra_text: str
+        self, table: SchemaTable, client: EnterpriseAiClient, extra_text: str
     ) -> TableDescriptions:
         """共通の列の説明の段（コメントの無い列だけ、15 列ずつ）。"""
         return describe_table_columns(
@@ -14316,7 +13530,7 @@ class Nl2SqlService:
         self,
         table: SchemaTable,
         generated: TableDescriptions,
-        client: EnterpriseAiDirectClient,
+        client: EnterpriseAiClient,
         extra_text: str,
     ) -> metadata_statements.AnnotationTerms:
         """ "ALIASES"・"UNITS" の値（15 列ずつ）。MV の列は聞かない。"""
@@ -14363,21 +13577,21 @@ class Nl2SqlService:
         return terms
 
     def _run_metadata_llm_units[T, R](
-        self, units: Sequence[T], call: Callable[[T, EnterpriseAiDirectClient], R]
+        self, units: Sequence[T], call: Callable[[T, EnterpriseAiClient], R]
     ) -> list[tuple[T, R | None, BaseException | None]]:
         """表ごとの呼び出しを、共通の上限つきの並行の実行器で同時に行う（#2004）。
 
         429 は全体で待って並行の数を下げ、5xx・接続・時間切れは種類ごとに再試行する。
         失敗は表ごとに返し、呼び出し側が規則ベースに切り替える。
         """
-        errors = (EnterpriseAiDirectError, ValueError, TypeError)
+        errors = (EnterpriseAiError, ValueError, TypeError)
         settings = get_settings()
         results: list[tuple[T, R | None, BaseException | None]] = []
         if not units:
             return results
         with sync_ai_caller(settings, "metadata_sql") as bridge:
             client = cast(
-                EnterpriseAiDirectClient,
+                EnterpriseAiClient,
                 BoundedEnterpriseAiClient(self._enterprise_ai_client, bridge, unwrap_aborted=True),
             )
             workers = max(1, min(stage_concurrency(settings, "metadata_sql"), len(units)))
@@ -14499,7 +13713,7 @@ class Nl2SqlService:
 
         def call(
             unit: tuple[SchemaTable, metadata_statements.MetadataObjectKind],
-            client: EnterpriseAiDirectClient,
+            client: EnterpriseAiClient,
         ) -> tuple[TableDescriptions, metadata_statements.AnnotationTerms]:
             generated = self._describe_metadata_table(unit[0], client, request.extra_text)
             return generated, self._annotation_terms(unit[0], generated, client, request.extra_text)
@@ -14598,7 +13812,7 @@ class Nl2SqlService:
                 ["OCI Enterprise AI が未設定のため deterministic SQL を使用しました。"]
             )
 
-        def call(_unit: int, client: EnterpriseAiDirectClient) -> tuple[str, list[str]]:
+        def call(_unit: int, client: EnterpriseAiClient) -> tuple[str, list[str]]:
             if request.operation == "update":
                 return self._domain_update_sql(request, table_items, client)
             return self._domain_create_sql(request, table_items, client)
@@ -14624,7 +13838,7 @@ class Nl2SqlService:
         self,
         request: MetadataSqlGenerateRequest,
         tables: Sequence[SchemaTable],
-        client: EnterpriseAiDirectClient,
+        client: EnterpriseAiClient,
     ) -> tuple[str, list[str]]:
         prompt = "\n\n".join(metadata_statements.domain_table_lines(table) for table in tables)
         raw = self._metadata_llm_json(
@@ -14668,7 +13882,7 @@ class Nl2SqlService:
         self,
         request: MetadataSqlGenerateRequest,
         tables: Sequence[SchemaTable],
-        client: EnterpriseAiDirectClient,
+        client: EnterpriseAiClient,
     ) -> tuple[str, list[str]]:
         columns = self._domain_target_columns(tables)
         inventory = {domain.qualified_name: domain for domain in request.domains}
@@ -15664,17 +14878,11 @@ class Nl2SqlService:
         text_connection_label = connection_label(text_connection.connection_id)
         uses_oracle_runtime = self._use_oracle_runtime()
         with self._lock:
-            select_ai_asset_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI)
-            agent_asset_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
+            select_ai_asset_meta = self._select_ai_asset_meta
         select_ai_assets_ready = (
             select_ai_asset_meta is not None
             and select_ai_asset_meta.refreshed
             and select_ai_asset_meta.status == "ready"
-        )
-        agent_assets_ready = (
-            agent_asset_meta is not None
-            and agent_asset_meta.refreshed
-            and agent_asset_meta.status == "ready"
         )
         oracle_live_ok = False
         oracle_live_message = "deterministic runtime のため live 接続は未確認です。"
@@ -15734,15 +14942,6 @@ class Nl2SqlService:
                 message=persistence_message,
             ),
             DiagnosticCheck(
-                name="NL2SQL_SELECT_AI_ENABLED",
-                status="ok" if settings.nl2sql_select_ai_enabled else "warning",
-                message=(
-                    "Select AI engine は有効です。"
-                    if settings.nl2sql_select_ai_enabled
-                    else "Select AI engine は無効です。"
-                ),
-            ),
-            DiagnosticCheck(
                 name="NL2SQL_SELECT_AI_PROVIDER",
                 status="ok" if settings.nl2sql_select_ai_provider else "warning",
                 message=(
@@ -15782,28 +14981,6 @@ class Nl2SqlService:
                 ),
             ),
             DiagnosticCheck(
-                name="NL2SQL_SELECT_AI_AGENT_ENABLED",
-                status="ok" if settings.nl2sql_select_ai_agent_enabled else "warning",
-                message=(
-                    "Select AI Agent engine は有効です。"
-                    if settings.nl2sql_select_ai_agent_enabled
-                    else "Select AI Agent engine は無効です。"
-                ),
-            ),
-            DiagnosticCheck(
-                name="NL2SQL_SELECT_AI_AGENT_ASSETS_REFRESHED",
-                status="ok" if (agent_assets_ready or not uses_oracle_runtime) else "warning",
-                message=(
-                    f"Select AI Agent team は {agent_asset_meta.team_name} として更新済みです。"
-                    if agent_assets_ready and agent_asset_meta is not None
-                    else (
-                        "deterministic runtime のため Agent assets refresh は任意です。"
-                        if not uses_oracle_runtime
-                        else "Select AI Agent assets refresh がこの app state では未確認です。"
-                    )
-                ),
-            ),
-            DiagnosticCheck(
                 name="NL2SQL_RUNTIME_MODE",
                 status=(
                     "ok"
@@ -15834,9 +15011,9 @@ class Nl2SqlService:
                 name="NL2SQL_FEEDBACK_EMBEDDING_ENABLED",
                 status="ok" if settings.nl2sql_feedback_embedding_enabled else "warning",
                 message=(
-                    "feedback embedding は有効です。"
+                    "分類の埋め込みは有効です。"
                     if settings.nl2sql_feedback_embedding_enabled
-                    else "feedback embedding は無効です。"
+                    else "分類の埋め込みは無効です。"
                 ),
             ),
             DiagnosticCheck(
@@ -15864,12 +15041,12 @@ class Nl2SqlService:
                     else "warning"
                 ),
                 message=(
-                    f"feedback embedding model は {settings.oci_genai_embed_model_id} です。"
+                    f"分類の埋め込みモデルは {settings.oci_genai_embed_model_id} です。"
                     if embedding_configured and embedding_module_available
                     else (
-                        "feedback embedding は無効です。"
+                        "分類の埋め込みは無効です。"
                         if not settings.nl2sql_feedback_embedding_enabled
-                        else "feedback embedding の OCI 設定または OCI SDK が不足しています。"
+                        else "分類の埋め込みの OCI 設定または OCI SDK が不足しています。"
                     )
                 ),
             ),
@@ -15886,7 +15063,6 @@ class Nl2SqlService:
             embedding_module_available=embedding_module_available,
             enterprise_ai_configured=enterprise_ai_configured,
             select_ai_assets_ready=select_ai_assets_ready,
-            agent_assets_ready=agent_assets_ready,
         )
         smoke_checks = self._diagnostic_smoke_checks(readiness=readiness)
         config_guides = self._diagnostic_config_guides(
@@ -15939,28 +15115,14 @@ class Nl2SqlService:
                 related_readiness=["oracle_adb", "select_ai"],
             ),
             DiagnosticSmokeCheck(
-                id="refresh_select_ai_agent_assets",
-                label="Select AI Agent assets refresh",
-                category="asset_refresh",
-                status=status(["oracle_adb", "select_ai_agent"]),
-                method="POST",
-                endpoint="/api/nl2sql/select-ai-agent/assets/refresh?profile_id=<business-profile-id>",
-                expected="tool / agent / task / team 名と status=ready が返ること。",
-                next_action=next_action(
-                    ["oracle_adb", "select_ai_agent"],
-                    "Select AI profile 更新後に Agent assets refresh を実行してください。",
-                ),
-                related_readiness=["oracle_adb", "select_ai_agent"],
-            ),
-            DiagnosticSmokeCheck(
                 id="preview_select_ai",
                 label="Select AI preview",
                 category="engine_preview",
                 status=status(["oracle_adb", "select_ai"]),
                 method="POST",
                 endpoint="/api/nl2sql/preview",
-                request_hint='{"engine":"select_ai","question":"登録済みの表から主要な列を一覧したい"}',
-                expected="engine=select_ai, safety.is_safe=true, generated SQL が SELECT/WITH。",
+                request_hint='{"question":"登録済みの表から主要な列を一覧したい"}',
+                expected="safety.is_safe=true, generated SQL が SELECT/WITH。",
                 next_action=next_action(
                     ["oracle_adb", "select_ai"],
                     "Select AI profile refresh を先に完了してください。",
@@ -15968,80 +15130,21 @@ class Nl2SqlService:
                 related_readiness=["oracle_adb", "select_ai"],
             ),
             DiagnosticSmokeCheck(
-                id="preview_select_ai_agent",
-                label="Select AI Agent preview",
-                category="engine_preview",
-                status=status(["oracle_adb", "select_ai_agent"]),
-                method="POST",
-                endpoint="/api/nl2sql/preview",
-                request_hint=(
-                    '{"engine":"select_ai_agent","profile_id":"<business-profile-id>",'
-                    '"question":"登録済みの表から主要な列を一覧したい"}'
-                ),
-                expected=(
-                    "engine=select_ai_agent, engine_meta.team_name / conversation_id, "
-                    "safety.is_safe=true。"
-                ),
-                next_action=next_action(
-                    ["oracle_adb", "select_ai_agent"],
-                    "Agent tool / task / team assets refresh を先に完了してください。",
-                ),
-                related_readiness=["oracle_adb", "select_ai_agent"],
-            ),
-            DiagnosticSmokeCheck(
-                id="preview_enterprise_ai_direct",
-                label="Enterprise AI Direct preview",
-                category="engine_preview",
-                status=status(["enterprise_ai_direct"]),
-                method="POST",
-                endpoint="/api/nl2sql/preview",
-                request_hint=(
-                    '{"engine":"enterprise_ai_direct","question":"登録済みの表から主要な列を一覧したい"}'
-                ),
-                expected=(
-                    "engine=enterprise_ai_direct, provider=enterprise_ai_direct, SQL が返ること。"
-                ),
-                next_action=next_action(
-                    ["enterprise_ai_direct"],
-                    "OCI Enterprise AI endpoint / API key / model を設定してください。",
-                ),
-                related_readiness=["enterprise_ai_direct"],
-            ),
-            DiagnosticSmokeCheck(
-                id="feedback_vector_rebuild",
-                label="Feedback vector rebuild",
-                category="learning",
-                status=status(["oracle_adb", "feedback_embedding"]),
-                method="POST",
-                endpoint="/api/nl2sql/feedback-index/rebuild",
-                request_hint='{"execute":true}',
-                expected=(
-                    "executed=true, VECTOR(1536, FLOAT32) index が Oracle AI Database に"
-                    "作成されること。"
-                ),
-                next_action=next_action(
-                    ["oracle_adb", "feedback_embedding"],
-                    "Oracle runtime と OCI GenAI embedding 設定を確認してください。",
-                ),
-                related_readiness=["oracle_adb", "feedback_embedding"],
-            ),
-            DiagnosticSmokeCheck(
                 id="manual_integration_script",
                 label="Manual integration script",
                 category="manual_script",
-                status=status(["oracle_adb", "select_ai", "select_ai_agent"]),
+                status=status(["oracle_adb", "select_ai"]),
                 command=(
                     "cd backend && uv run python scripts/nl2sql_manual_integration.py "
                     "--require-oracle --refresh-assets --execute "
-                    "--check-supporting-features "
-                    "--engines select_ai_agent,select_ai,enterprise_ai_direct"
+                    "--check-supporting-features"
                 ),
                 expected="[ok] diagnostics / refresh / preview / job lines が表示されること。",
                 next_action=next_action(
-                    ["oracle_adb", "select_ai", "select_ai_agent"],
-                    "Oracle / Select AI / Agent readiness を ok にしてください。",
+                    ["oracle_adb", "select_ai"],
+                    "Oracle / Select AI readiness を ok にしてください。",
                 ),
-                related_readiness=["oracle_adb", "select_ai", "select_ai_agent"],
+                related_readiness=["oracle_adb", "select_ai"],
             ),
         ]
 
@@ -16084,15 +15187,15 @@ class Nl2SqlService:
 
         return [
             DiagnosticConfigGuide(
-                id="enterprise_ai_direct",
-                label="Enterprise AI Direct",
-                status=guide_status("enterprise_ai_direct"),
+                id="enterprise_ai",
+                label="OCI Enterprise AI",
+                status=guide_status("enterprise_ai"),
                 summary=guide_summary(
-                    "enterprise_ai_direct",
-                    "OCI Enterprise AI Direct fallback の設定状態です。",
+                    "enterprise_ai",
+                    "OCI Enterprise AI（SQL の解析・コメントの生成など）の設定状態です。",
                 ),
                 next_action=guide_next_action(
-                    "enterprise_ai_direct",
+                    "enterprise_ai",
                     "OCI Enterprise AI endpoint / API key / model を設定してください。",
                 ),
                 required_env_vars=[
@@ -16108,7 +15211,6 @@ class Nl2SqlService:
                     env_var("PLATFORM_OCI_ENTERPRISE_AI_LLM_RESPONSE_PATH", required=False),
                 ],
                 env_template=(
-                    "NL2SQL_ENTERPRISE_AI_DIRECT_ENABLED=true\n"
                     "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT=<enterprise-ai-endpoint>\n"
                     "PLATFORM_OCI_ENTERPRISE_AI_API_KEY=<enterprise-ai-api-key>\n"
                     f"{enterprise_model_name}=<enterprise-ai-model>\n"
@@ -16116,18 +15218,18 @@ class Nl2SqlService:
                 ),
                 smoke_command=(
                     "uv run python scripts/nl2sql_manual_integration.py "
-                    "--require-enterprise-ai --engines enterprise_ai_direct --execute "
-                    "--json-report reports/nl2sql-enterprise-ai-direct.json"
+                    "--require-enterprise-ai --diagnostics-only "
+                    "--json-report reports/nl2sql-enterprise-ai.json"
                 ),
-                related_readiness=["enterprise_ai_direct"],
+                related_readiness=["enterprise_ai"],
             ),
             DiagnosticConfigGuide(
                 id="feedback_embedding",
-                label="Feedback vector learning",
+                label="業務プロファイルの分類の埋め込み",
                 status=guide_status("feedback_embedding"),
                 summary=guide_summary(
                     "feedback_embedding",
-                    "Oracle AI Vector Search による feedback vector learning の設定状態です。",
+                    "質問から業務プロファイルを推薦する分類の、埋め込みの設定状態です。",
                 ),
                 next_action=guide_next_action(
                     "feedback_embedding",
@@ -16141,27 +15243,19 @@ class Nl2SqlService:
                     env_var("PLATFORM_OCI_GENAI_EMBEDDING_REGION"),
                     env_var("PLATFORM_OCI_GENAI_EMBED_MODEL_ID"),
                 ],
-                optional_env_vars=[
-                    env_var("NL2SQL_FEEDBACK_VECTOR_TABLE", required=False),
-                    env_var("NL2SQL_FEEDBACK_VECTOR_INDEX", required=False),
-                ],
                 env_template=(
                     "NL2SQL_FEEDBACK_EMBEDDING_ENABLED=true\n"
                     "PLATFORM_OCI_REGION=<oci-region>\n"
                     "PLATFORM_OCI_COMPARTMENT_ID=<compartment-ocid>\n"
                     "PLATFORM_OCI_GENAI_EMBEDDING_REGION=ap-osaka-1\n"
-                    "PLATFORM_OCI_GENAI_EMBED_MODEL_ID=cohere.embed-v4.0\n"
-                    "NL2SQL_FEEDBACK_VECTOR_TABLE=NL2SQL_FEEDBACK_VECTORS\n"
-                    "NL2SQL_FEEDBACK_VECTOR_INDEX=NL2SQL_FEEDBACK_VEC_IDX"
+                    "PLATFORM_OCI_GENAI_EMBED_MODEL_ID=cohere.embed-v4.0"
                 ),
                 smoke_command=(
                     "uv run python scripts/nl2sql_manual_integration.py "
-                    "--require-oracle --require-feedback-embedding "
-                    "--seed-demo-learning --execute-feedback-index "
-                    "--engines enterprise_ai_direct "
-                    "--json-report reports/nl2sql-feedback-vector.json"
+                    "--require-feedback-embedding --diagnostics-only "
+                    "--json-report reports/nl2sql-feedback-embedding.json"
                 ),
-                related_readiness=["oracle_adb", "feedback_embedding"],
+                related_readiness=["feedback_embedding"],
             ),
             DiagnosticConfigGuide(
                 id="production_release_gate",
@@ -16170,13 +15264,13 @@ class Nl2SqlService:
                     "ok"
                     if all(
                         readiness_by_area.get(area) and readiness_by_area[area].status == "ok"
-                        for area in ["oracle_adb", "persistence", "select_ai", "select_ai_agent"]
+                        for area in ["oracle_adb", "persistence", "select_ai"]
                     )
                     else "warning"
                 ),
-                summary=("Oracle / persistence / Select AI / Agent assets の本番 gate 設定です。"),
+                summary=("Oracle / persistence / Select AI の本番 gate 設定です。"),
                 next_action=(
-                    "Select AI / Agent assets refresh と diagnostics-only を実行してから "
+                    "Select AI profile refresh と diagnostics-only を実行してから "
                     "release gate を実行してください。"
                 ),
                 required_env_vars=[
@@ -16193,17 +15287,15 @@ class Nl2SqlService:
                 env_template=(
                     "NL2SQL_RUNTIME_MODE=oracle\n"
                     "NL2SQL_PERSISTENCE_MODE=oracle\n"
-                    "NL2SQL_SELECT_AI_ENABLED=true\n"
-                    "NL2SQL_SELECT_AI_AGENT_ENABLED=true\n"
                     "NL2SQL_SELECT_AI_CREDENTIAL_NAME=<dbms-cloud-ai-credential>\n"
                     "NL2SQL_SELECT_AI_MODEL=<select-ai-model>"
                 ),
                 smoke_command=(
                     "uv run python scripts/nl2sql_manual_integration.py "
-                    "--release-gate --engines select_ai_agent,select_ai "
-                    "--allowed-table YOUR_TABLE --json-report reports/nl2sql-release-gate.json"
+                    "--release-gate --allowed-table YOUR_TABLE "
+                    "--json-report reports/nl2sql-release-gate.json"
                 ),
-                related_readiness=["oracle_adb", "persistence", "select_ai", "select_ai_agent"],
+                related_readiness=["oracle_adb", "persistence", "select_ai"],
             ),
         ]
 
@@ -16221,26 +15313,15 @@ class Nl2SqlService:
         embedding_module_available: bool,
         enterprise_ai_configured: bool,
         select_ai_assets_ready: bool,
-        agent_assets_ready: bool,
     ) -> list[DiagnosticReadiness]:
         oracle_ready = uses_oracle_runtime and oracle_configured and oracle_live_ok
-        select_ai_config_ready = (
-            settings.nl2sql_select_ai_enabled
-            and bool(settings.nl2sql_select_ai_provider)
-            and (
-                not uses_oracle_runtime
-                or (oracle_ready and bool(settings.nl2sql_select_ai_credential_name))
-            )
+        select_ai_config_ready = bool(settings.nl2sql_select_ai_provider) and (
+            not uses_oracle_runtime
+            or (oracle_ready and bool(settings.nl2sql_select_ai_credential_name))
         )
         select_ai_ready = select_ai_config_ready and (
             select_ai_assets_ready or not uses_oracle_runtime
         )
-        agent_ready = (
-            settings.nl2sql_select_ai_agent_enabled
-            and select_ai_ready
-            and (agent_assets_ready or not uses_oracle_runtime)
-        )
-        direct_ready = settings.nl2sql_enterprise_ai_direct_enabled and enterprise_ai_configured
         embedding_ready = (
             settings.nl2sql_feedback_embedding_enabled
             and embedding_configured
@@ -16266,36 +15347,23 @@ class Nl2SqlService:
                 else "Select AI の provider / credential / Oracle runtime 設定を確認してください。"
             )
         )
-        agent_summary = (
-            "Select AI Agent assets を更新・実行できる設定です。"
-            if agent_ready
-            else (
-                "Select AI Agent assets refresh が未確認です。"
-                if (
-                    settings.nl2sql_select_ai_agent_enabled
-                    and select_ai_ready
-                    and uses_oracle_runtime
-                )
-                else "Agent は Select AI profile と credential を前提にするため未準備です。"
-            )
-        )
-        direct_summary = (
-            "Enterprise AI Direct fallback に必要な OCI 基本設定があります。"
-            if direct_ready
-            else "Enterprise AI Direct 用の endpoint / API key / model を確認してください。"
+        enterprise_ai_summary = (
+            "OCI Enterprise AI の呼び出しに必要な基本設定があります。"
+            if enterprise_ai_configured
+            else "OCI Enterprise AI の endpoint / API key / model を確認してください。"
         )
         embedding_summary = (
             (
-                f"Feedback 学習は {settings.oci_genai_embed_model_id} で "
+                f"業務プロファイルの分類は {settings.oci_genai_embed_model_id} で "
                 "1536 次元 embedding を作成できます。"
             )
             if embedding_ready
             else (
-                "Feedback embedding は無効です。必要な場合は "
+                "分類の埋め込みは無効です。必要な場合は "
                 "NL2SQL_FEEDBACK_EMBEDDING_ENABLED=true にしてください。"
                 if not settings.nl2sql_feedback_embedding_enabled
                 else (
-                    "Feedback embedding 用 OCI SDK / endpoint / region / compartment を"
+                    "分類の埋め込み用 OCI SDK / endpoint / region / compartment を"
                     "確認してください。"
                 )
             )
@@ -16346,7 +15414,6 @@ class Nl2SqlService:
                     )
                 ),
                 related_checks=[
-                    "NL2SQL_SELECT_AI_ENABLED",
                     "NL2SQL_SELECT_AI_PROVIDER",
                     "NL2SQL_SELECT_AI_CREDENTIAL_NAME",
                     "NL2SQL_SELECT_AI_PROFILE_REFRESHED",
@@ -16354,39 +15421,13 @@ class Nl2SqlService:
                 ],
             ),
             DiagnosticReadiness(
-                area="select_ai_agent",
-                label="Oracle Select AI Agent",
-                status="ok" if agent_ready else "warning",
-                summary=agent_summary,
+                area="enterprise_ai",
+                label="OCI Enterprise AI",
+                status="ok" if enterprise_ai_configured else "warning",
+                summary=enterprise_ai_summary,
                 next_action=(
                     ""
-                    if agent_ready
-                    else (
-                        "Agent tool / task / team assets を refresh してください。"
-                        if select_ai_ready
-                        else (
-                            "Select AI profile を更新後、Agent tool / task / team assets "
-                            "を refresh してください。"
-                        )
-                    )
-                ),
-                related_checks=[
-                    "NL2SQL_SELECT_AI_AGENT_ENABLED",
-                    "NL2SQL_SELECT_AI_PROFILE_REFRESHED",
-                    "NL2SQL_SELECT_AI_AGENT_ASSETS_REFRESHED",
-                    "NL2SQL_SELECT_AI_PROVIDER",
-                    "NL2SQL_SELECT_AI_CREDENTIAL_NAME",
-                    "ORACLE_RUNTIME_READY",
-                ],
-            ),
-            DiagnosticReadiness(
-                area="enterprise_ai_direct",
-                label="OCI Enterprise AI Direct",
-                status="ok" if direct_ready else "warning",
-                summary=direct_summary,
-                next_action=(
-                    ""
-                    if direct_ready
+                    if enterprise_ai_configured
                     else (
                         "PLATFORM_OCI_ENTERPRISE_AI_ENDPOINT / "
                         "PLATFORM_OCI_ENTERPRISE_AI_API_KEY / "
@@ -16401,15 +15442,15 @@ class Nl2SqlService:
             ),
             DiagnosticReadiness(
                 area="feedback_embedding",
-                label="Feedback Vector Learning",
+                label="業務プロファイルの分類の埋め込み",
                 status="ok" if embedding_ready else "warning",
                 summary=embedding_summary,
                 next_action=(
                     ""
                     if embedding_ready
                     else (
-                        "OCI GenAI embedding 設定を有効化して feedback index rebuild "
-                        "を実行してください。"
+                        "NL2SQL_FEEDBACK_EMBEDDING_ENABLED と OCI GenAI embedding 設定を"
+                        "確認してください。"
                     )
                 ),
                 related_checks=[
@@ -16921,7 +15962,7 @@ class Nl2SqlService:
             success_count=sum(succeeded),
         )
 
-    # ---- DB 管理チャット（#2264）。生成は Enterprise AI Direct、実行は管理 SQL と同じ実装 ----
+    # ---- DB 管理チャット（#2264）。生成は OCI Enterprise AI、実行は管理 SQL と同じ実装 ----
 
     @staticmethod
     def _require_db_admin_chat_permission() -> None:
@@ -17112,7 +16153,7 @@ class Nl2SqlService:
                 response_format=response_format(DbAdminChatRepairOutput, name="DbAdminChatRepair"),
             )
             output = DbAdminChatRepairOutput.model_validate_json(raw)
-        except (EnterpriseAiDirectError, ValueError) as exc:
+        except (EnterpriseAiError, ValueError) as exc:
             logger.info("nl2sql_db_admin_chat_repair_failed", extra={"error": str(exc)[:300]})
             return ""
         target_indexes = {item.index for item in targets}
@@ -17216,10 +16257,7 @@ class Nl2SqlService:
             with observed_span(
                 "nl2sql.generate_sql",
                 attributes={"pr.stage": "generate_sql"},
-                display=SpanDisplay(
-                    kind="generate_sql",
-                    params={"engine": Nl2SqlEngine.ENTERPRISE_AI_DIRECT.value},
-                ),
+                display=SpanDisplay(kind="generate_sql"),
             ) as stage_trace:
                 stage_trace.set_call_input(
                     lambda: {"質問": question, "前の往復": list(history)}, restricted=True
@@ -17328,7 +16366,7 @@ class Nl2SqlService:
                     response_format=response_format(DbAdminChatSqlOutput, name="DbAdminChatSql"),
                 )
                 output = DbAdminChatSqlOutput.model_validate_json(raw)
-            except EnterpriseAiDirectError as exc:
+            except EnterpriseAiError as exc:
                 raise DbAdminChatGenerationError(f"SQL の生成に失敗しました: {exc}") from exc
             except ValueError as exc:
                 raise DbAdminChatGenerationError(
@@ -17450,7 +16488,7 @@ class Nl2SqlService:
             else:
                 corrected_sql = ""
                 warnings.append(warning)
-        except (EnterpriseAiDirectError, ValueError) as exc:
+        except (EnterpriseAiError, ValueError) as exc:
             return DbAdminChatAnalyzeData(
                 **deterministic.model_dump(exclude={"corrected_sql"}),
                 previous_attempts=previous,
@@ -19395,7 +18433,7 @@ class Nl2SqlService:
             if not analysis:
                 raise ValueError("AI 分析結果が空です。")
             return DbAdminAiAnalysisData(analysis=analysis, source="oci_enterprise_ai")
-        except (EnterpriseAiDirectError, ValueError) as exc:
+        except (EnterpriseAiError, ValueError) as exc:
             return deterministic.model_copy(
                 update={"warnings": [f"Enterprise AI 分析に失敗したため fallback しました: {exc}"]}
             )
@@ -19499,7 +18537,7 @@ class Nl2SqlService:
                 deterministic,
                 prompt_profile,
             )
-        except (EnterpriseAiDirectError, ValueError) as exc:
+        except (EnterpriseAiError, ValueError) as exc:
             return deterministic.model_copy(
                 update={
                     "warnings": [
@@ -20060,162 +19098,13 @@ class Nl2SqlService:
         # Safe: generated SQL uses sanitized CSV identifiers; execution path uses Oracle binds.
         return f'INSERT INTO "{table_name}" ({column_names}) VALUES ({binds})'  # nosec B608
 
-    def refresh_select_ai_agent_assets(
-        self,
-        profile_id: str | None,
-        *,
-        profile_already_synced: bool = False,
-    ) -> AssetRefreshData:
-        profile = self.get_profile(profile_id)
-        profile_name = self._select_ai_profile_name(profile)
-        asset_names = self._select_ai_agent_asset_names(profile)
-        tool_name = asset_names["tool"]
-        agent_name = asset_names["agent"]
-        task_name = asset_names["task"]
-        team_name = asset_names["team"]
-        warning = ""
-        refreshed = True
-        status = "ready"
-        engine_meta: dict[str, Any] = {
-            "tool_name": tool_name,
-            "agent_name": agent_name,
-            "task_name": task_name,
-            "allowed_tables": profile.allowed_tables,
-            "allowed_views": profile.allowed_views,
-            "allowed_objects": self.profile_allowed_object_names(profile),
-            "runtime": "deterministic",
-        }
-        if self._use_oracle_runtime():
-            profile_sync = (
-                None if profile_already_synced else self.refresh_select_ai_profile(profile.id)
-            )
-            if profile_sync is not None:
-                engine_meta["select_ai_profile_sync"] = profile_sync.model_dump(mode="json")
-            if profile_sync is not None and not profile_sync.refreshed:
-                data = AssetRefreshData(
-                    engine=Nl2SqlEngine.SELECT_AI_AGENT,
-                    refreshed=False,
-                    status="error",
-                    refreshed_at=_utc_now(),
-                    profile_name=profile_name,
-                    team_name=team_name,
-                    warning=profile_sync.warning,
-                    asset_names={
-                        "profile": profile_name,
-                        "tool": tool_name,
-                        "agent": agent_name,
-                        "task": task_name,
-                        "team": team_name,
-                    },
-                    engine_meta=engine_meta,
-                )
-                with self._lock:
-                    self._asset_meta[Nl2SqlEngine.SELECT_AI_AGENT] = data
-                self._persist_singletons("asset_meta")
-                return data
-            try:
-                previous_warning = self._cleanup_previous_select_ai_agent_team(
-                    profile_name=profile_name,
-                    tool_name=tool_name,
-                    agent_name=agent_name,
-                    task_name=task_name,
-                    base_team_name=team_name,
-                )
-                if previous_warning:
-                    warning = previous_warning
-                try:
-                    engine_meta.update(
-                        self._refresh_select_ai_agent_assets_with_team(
-                            profile=profile,
-                            profile_name=profile_name,
-                            tool_name=tool_name,
-                            agent_name=agent_name,
-                            task_name=task_name,
-                            team_name=team_name,
-                        )
-                    )
-                except OracleAdapterError as exc:
-                    if not self._looks_like_agent_generated_profile_conflict(str(exc)):
-                        raise
-                    team_name = self._versioned_select_ai_team_name(team_name)
-                    version_warning = (
-                        "Oracle maintained Agent profile が残っていたため、"
-                        f"versioned team {team_name} を使用しました。"
-                    )
-                    warning = f"{warning} {version_warning}".strip()
-                    engine_meta.update(
-                        self._refresh_select_ai_agent_assets_with_team(
-                            profile=profile,
-                            profile_name=profile_name,
-                            tool_name=tool_name,
-                            agent_name=agent_name,
-                            task_name=task_name,
-                            team_name=team_name,
-                        )
-                    )
-            except OracleAdapterError as exc:
-                refreshed = False
-                status = "error"
-                warning = f"{warning} {exc}".strip()
-        data = AssetRefreshData(
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
-            refreshed=refreshed,
-            status=status,
-            refreshed_at=_utc_now(),
-            profile_name=profile_name,
-            team_name=team_name,
-            warning=warning,
-            asset_names={
-                "profile": profile_name,
-                "tool": tool_name,
-                "agent": agent_name,
-                "task": task_name,
-                "team": team_name,
-            },
-            engine_meta=engine_meta,
-        )
-        with self._lock:
-            self._asset_meta[Nl2SqlEngine.SELECT_AI_AGENT] = data
-        self._persist_singletons("asset_meta")
-        return data
-
-    def _cleanup_previous_select_ai_agent_team(
-        self,
-        *,
-        profile_name: str,
-        tool_name: str,
-        agent_name: str,
-        task_name: str,
-        base_team_name: str,
-    ) -> str:
-        previous = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-        if (
-            previous is None
-            or previous.profile_name != profile_name
-            or not previous.team_name
-            or previous.team_name == base_team_name
-        ):
-            return ""
-        try:
-            self._oracle_adapter.drop_select_ai_agent_assets(
-                profile_name=profile_name,
-                tool_name=tool_name,
-                agent_name=agent_name,
-                task_name=task_name,
-                team_name=previous.team_name,
-            )
-        except OracleAdapterError as exc:
-            return f"previous Agent team cleanup warning: {exc}"
-        return f"previous Agent team {previous.team_name} を cleanup しました。"
-
     def cleanup_select_ai_assets(
         self,
         profile_id: str | None,
-        engines: list[Nl2SqlEngine],
         confirmation: str = "",
         reason: str = "",
     ) -> list[AssetCleanupData]:
-        """Select AI / Agent assets を確認後に cleanup する。"""
+        """Oracle Select AI profile を確認後に削除する。"""
         confirmation_error = self._admin_confirmation_error(
             confirmation=confirmation,
             target="ADMIN_EXECUTE",
@@ -20223,37 +19112,17 @@ class Nl2SqlService:
         if confirmation_error:
             return [
                 AssetCleanupData(
-                    engine=engine,
                     executed=False,
                     status="confirmation_required",
                     cleaned_at=_utc_now(),
                     warning=confirmation_error,
                     engine_meta={"runtime": "deterministic"},
                 )
-                for engine in engines
             ]
-        cleaned: list[AssetCleanupData] = []
-        for engine in engines:
-            if engine == Nl2SqlEngine.SELECT_AI:
-                cleaned.append(self._cleanup_select_ai_profile(profile_id))
-            elif engine == Nl2SqlEngine.SELECT_AI_AGENT:
-                cleaned.append(self._cleanup_select_ai_agent_assets(profile_id))
-            else:
-                cleaned.append(
-                    AssetCleanupData(
-                        engine=engine,
-                        executed=False,
-                        status="skipped",
-                        cleaned_at=_utc_now(),
-                        warning="この engine に cleanup 対象の Oracle asset はありません。",
-                        engine_meta={"runtime": "deterministic"},
-                    )
-                )
+        profile = self._cleanup_profile_target(profile_id)
+        cleaned = [self._cleanup_select_ai_profile_for_profile(profile)]
         self._record_asset_cleanup_audit(
-            "select_ai_assets_cleanup",
-            self._cleanup_profile_target(profile_id),
-            cleaned,
-            reason=reason,
+            "select_ai_assets_cleanup", profile, cleaned, reason=reason
         )
         self._persist_singletons("asset_meta")
         return cleaned
@@ -20779,8 +19648,9 @@ class Nl2SqlService:
                         created_at=data.refreshed_at,
                     )
                 )
-                for data in self._asset_meta.values()
-                if data.profile_name
+                for data in [self._select_ai_asset_meta]
+                if data is not None
+                and data.profile_name
                 and self._is_business_select_ai_profile(data.profile_name, business_profile_names)
             ]
         # 名前の順（数は数値の順。#2765）。
@@ -21011,7 +19881,7 @@ class Nl2SqlService:
                 f" unexpected={sorted(actual_scope - expected_scope) or '-'}"
             )
         with self._lock:
-            previous = self._asset_meta.get(Nl2SqlEngine.SELECT_AI)
+            previous = self._select_ai_asset_meta
             previous_states = (
                 previous.engine_meta.get("profile_scope_states", {}) if previous is not None else {}
             )
@@ -21032,7 +19902,6 @@ class Nl2SqlService:
                 "actual_object_scope": sorted(actual_scope),
             }
             data = AssetRefreshData(
-                engine=Nl2SqlEngine.SELECT_AI,
                 refreshed=synchronized,
                 status="ready" if synchronized else "error",
                 refreshed_at=refreshed_at,
@@ -21045,13 +19914,13 @@ class Nl2SqlService:
                     "profile_scope_states": profile_scope_states,
                 },
             )
-            self._asset_meta[Nl2SqlEngine.SELECT_AI] = data
+            self._select_ai_asset_meta = data
         self._persist_singletons("asset_meta")
         return data
 
     def _assert_select_ai_scope_ready(self, profile: Nl2SqlProfile) -> None:
         profile_name = self._select_ai_profile_name(profile)
-        scope_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI)
+        scope_meta = self._select_ai_asset_meta
         if scope_meta is None:
             return
         raw_states = scope_meta.engine_meta.get("profile_scope_states", {})
@@ -21543,7 +20412,6 @@ class Nl2SqlService:
             except OracleAdapterError as exc:
                 warning = str(exc)
         return AssetCleanupData(
-            engine=Nl2SqlEngine.SELECT_AI,
             executed=executed,
             status=status,
             cleaned_at=cleaned_at,
@@ -21555,212 +20423,6 @@ class Nl2SqlService:
             profile_list_refresh_required=sync.required,
             profile_list_refresh_reason_code=sync.reason_code,
         )
-
-    def run_select_ai_agent_team(self, request: AgentTeamRunRequest) -> AgentTeamRunData:
-        profile = self.get_profile(request.profile_id)
-        team_name = request.team_name.strip() or self._select_ai_runtime_team_name(profile)
-        warnings: list[str] = []
-        if self._use_oracle_runtime():
-            self._assert_select_ai_scope_ready(profile)
-            sql, conversation_id = self._oracle_adapter.run_select_ai_agent_team(
-                team_name=team_name,
-                expected_profile=self._select_ai_profile_name(profile),
-                question=_select_ai_comparison_question(request.prompt),
-                tool_name=self._select_ai_agent_asset_names(profile)["tool"],
-                conversation_id=request.conversation_id.strip() or None,
-            )
-            run_mode, run_warning = _select_ai_agent_run_mode(conversation_id)
-            return AgentTeamRunData(
-                team_name=team_name,
-                prompt=request.prompt,
-                generated_sql=sql,
-                conversation_id=conversation_id,
-                runtime="oracle",
-                warnings=[run_warning] if run_warning else [],
-                engine_meta={"package": "DBMS_CLOUD_AI_AGENT", "agent_run_mode": run_mode},
-            )
-        generated = self._generate_sql(
-            Nl2SqlEngine.SELECT_AI_AGENT,
-            request.prompt,
-            profile,
-            AllowedObjects(),
-            None,
-            warnings,
-        )
-        return AgentTeamRunData(
-            team_name=team_name,
-            prompt=request.prompt,
-            generated_sql=generated.generated_sql,
-            conversation_id=str(generated.engine_meta.get("conversation_id") or ""),
-            runtime="deterministic",
-            warnings=warnings
-            or ["Oracle runtime ではないため deterministic Agent 生成を返しました。"],
-            engine_meta=generated.engine_meta,
-        )
-
-    def list_select_ai_agent_assets(self) -> SelectAiAgentAssetsData:
-        with self._lock:
-            meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-            profiles = self.list_profiles()
-        items: list[SelectAiAgentAsset] = []
-        if meta is not None:
-            items.append(
-                SelectAiAgentAsset(
-                    profile_name=meta.profile_name,
-                    tool_name=meta.asset_names.get("tool", ""),
-                    agent_name=meta.asset_names.get("agent", ""),
-                    task_name=meta.asset_names.get("task", ""),
-                    team_name=meta.asset_names.get("team", meta.team_name),
-                    source="state",
-                    attributes=meta.engine_meta,
-                )
-            )
-        for profile in profiles:
-            names = self._select_ai_agent_asset_names(profile)
-            if any(item.team_name == names["team"] for item in items):
-                continue
-            items.append(
-                SelectAiAgentAsset(
-                    profile_id=profile.id,
-                    profile_name=self._select_ai_profile_name(profile),
-                    tool_name=names["tool"],
-                    agent_name=names["agent"],
-                    task_name=names["task"],
-                    team_name=self._select_ai_runtime_team_name(profile),
-                    source="derived",
-                )
-            )
-        return SelectAiAgentAssetsData(
-            runtime="oracle" if self._use_oracle_runtime() else "deterministic",
-            items=items,
-        )
-
-    def run_select_ai_agent_tool(self, request: AgentToolRunRequest) -> AgentTeamRunData:
-        warnings: list[str] = []
-        profile = next(
-            (
-                candidate
-                for candidate in self.list_profiles()
-                if self._select_ai_agent_asset_names(candidate)["tool"].upper()
-                == request.tool_name.strip().upper()
-            ),
-            self.get_profile(None),
-        )
-        if self._use_oracle_runtime():
-            self._assert_select_ai_scope_ready(profile)
-            generation_only = (
-                self._select_ai_agent_asset_names(profile)["tool"].upper()
-                == request.tool_name.strip().upper()
-            )
-            sql, conversation_id = self._oracle_adapter.run_select_ai_agent_tool(
-                tool_name=request.tool_name,
-                question=(
-                    _select_ai_comparison_question(request.prompt)
-                    if generation_only
-                    else request.prompt
-                ),
-                generation_only=generation_only,
-            )
-            return AgentTeamRunData(
-                team_name="",
-                prompt=request.prompt,
-                generated_sql=sql,
-                conversation_id=request.conversation_id or conversation_id,
-                runtime="oracle",
-                engine_meta={
-                    "package": "DBMS_CLOUD_AI_AGENT",
-                    "tool_name": request.tool_name,
-                },
-            )
-        generated = self._generate_sql(
-            Nl2SqlEngine.SELECT_AI_AGENT,
-            request.prompt,
-            profile,
-            AllowedObjects(),
-            None,
-            warnings,
-        )
-        return AgentTeamRunData(
-            team_name="",
-            prompt=request.prompt,
-            generated_sql=generated.generated_sql,
-            conversation_id=request.conversation_id,
-            runtime="deterministic",
-            warnings=warnings
-            or ["Oracle runtime ではないため deterministic Agent tool 生成を返しました。"],
-            engine_meta={"tool_name": request.tool_name, **generated.engine_meta},
-        )
-
-    def create_select_ai_agent_conversation(
-        self, request: AgentConversationCreateRequest
-    ) -> AgentConversationCreateData:
-        del request
-        if self._use_oracle_runtime():
-            # 作れないときに偽の id（deterministic-<uuid>）を返さない。RUN_TEAM は
-            # DBMS_CLOUD_AI.CREATE_CONVERSATION で作っていない id を受け付けない（#1681。
-            # 実 ADB で ORA-06502）。失敗は OracleAdapterError のまま router が 502 にする。
-            return AgentConversationCreateData(
-                conversation_id=self._oracle_adapter.create_agent_conversation(),
-                runtime="oracle",
-            )
-        return AgentConversationCreateData(
-            conversation_id=f"deterministic-{uuid.uuid4()}",
-            runtime="deterministic",
-            warnings=["Oracle runtime ではないため deterministic conversation id を返しました。"],
-        )
-
-    def cleanup_select_ai_agent_assets_low_level(
-        self, request: AssetCleanupRequest
-    ) -> list[AssetCleanupData]:
-        return self.cleanup_select_ai_assets(
-            profile_id=request.profile_id,
-            engines=[Nl2SqlEngine.SELECT_AI_AGENT],
-            confirmation=request.confirmation,
-            reason=request.reason,
-        )
-
-    def check_select_ai_agent_privileges(self) -> AgentPrivilegeCheckData:
-        runtime = "oracle" if self._use_oracle_runtime() else "deterministic"
-        if not self._use_oracle_runtime():
-            return AgentPrivilegeCheckData(
-                runtime=runtime,
-                status="warning",
-                checks=[
-                    DiagnosticCheck(
-                        name="nl2sql_runtime_mode",
-                        status="warning",
-                        message=(
-                            "NL2SQL_RUNTIME_MODE=oracle ではないため Oracle 権限を"
-                            "確認していません。"
-                        ),
-                    )
-                ],
-                warnings=["Oracle runtime ではないため Select AI Agent 権限は未確認です。"],
-            )
-        try:
-            checks = [
-                DiagnosticCheck.model_validate(item)
-                for item in self._oracle_adapter.check_select_ai_agent_privileges()
-            ]
-            ok = bool(checks) and all(item.status == "ok" for item in checks)
-            return AgentPrivilegeCheckData(
-                runtime=runtime,
-                status="ok" if ok else "warning",
-                checks=checks,
-            )
-        except OracleAdapterError as exc:
-            return AgentPrivilegeCheckData(
-                runtime=runtime,
-                status="error",
-                checks=[
-                    DiagnosticCheck(
-                        name="select_ai_agent_privileges",
-                        status="error",
-                        message=str(exc),
-                    )
-                ],
-                warnings=[str(exc)],
-            )
 
     def _record_asset_cleanup_audit(
         self,
@@ -21783,7 +20445,6 @@ class Nl2SqlService:
             reason=reason,
             detail={
                 "profile_id": profile.id,
-                "engines": [item.engine.value for item in cleaned],
                 "success_count": sum(1 for item in cleaned if item.executed),
                 "error_count": len(failed),
             },
@@ -21797,19 +20458,13 @@ class Nl2SqlService:
         self,
         profile: Nl2SqlProfile,
     ) -> list[AssetCleanupData]:
-        cleaned = [
-            self._cleanup_select_ai_agent_assets_for_profile(profile),
-            self._cleanup_select_ai_profile_for_profile(profile),
-        ]
+        cleaned = [self._cleanup_select_ai_profile_for_profile(profile)]
         if any(item.executed for item in cleaned):
             self._record_asset_cleanup_audit(
                 "profile_delete_oracle_assets_cleanup", profile, cleaned, reason="profile_delete"
             )
             self._persist_singletons("asset_meta")
         return cleaned
-
-    def _cleanup_select_ai_profile(self, profile_id: str | None) -> AssetCleanupData:
-        return self._cleanup_select_ai_profile_for_profile(self._cleanup_profile_target(profile_id))
 
     def _cleanup_select_ai_profile_for_profile(self, profile: Nl2SqlProfile) -> AssetCleanupData:
         profile_name = self._select_ai_profile_name(profile)
@@ -21826,7 +20481,7 @@ class Nl2SqlService:
                 status = "cleaned"
                 executed = True
                 with self._lock:
-                    self._asset_meta.pop(Nl2SqlEngine.SELECT_AI, None)
+                    self._select_ai_asset_meta = None
                 sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
                     target_profiles=[
                         target
@@ -21848,7 +20503,6 @@ class Nl2SqlService:
             status = "skipped"
             warning = "cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"
         return AssetCleanupData(
-            engine=Nl2SqlEngine.SELECT_AI,
             executed=executed,
             status=status,
             cleaned_at=_utc_now(),
@@ -21859,80 +20513,6 @@ class Nl2SqlService:
             profile_list_refresh_job_id=sync.job_id,
             profile_list_refresh_required=sync.required,
             profile_list_refresh_reason_code=sync.reason_code,
-        )
-
-    def _cleanup_select_ai_agent_assets(self, profile_id: str | None) -> AssetCleanupData:
-        return self._cleanup_select_ai_agent_assets_for_profile(
-            self._cleanup_profile_target(profile_id)
-        )
-
-    def _cleanup_select_ai_agent_assets_for_profile(
-        self,
-        profile: Nl2SqlProfile,
-    ) -> AssetCleanupData:
-        profile_name = self._select_ai_profile_name(profile)
-        asset_names = self._select_ai_agent_asset_names(profile)
-        asset_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-        if asset_meta and asset_meta.profile_name == profile_name and asset_meta.team_name:
-            asset_names["team"] = asset_meta.team_name
-        warning = ""
-        status = "error"
-        executed = False
-        engine_meta: dict[str, Any] = {"runtime": "deterministic"}
-        if self._use_oracle_runtime():
-            try:
-                engine_meta.update(
-                    self._oracle_adapter.drop_select_ai_agent_assets(
-                        profile_name=profile_name,
-                        tool_name=asset_names["tool"],
-                        agent_name=asset_names["agent"],
-                        task_name=asset_names["task"],
-                        team_name=asset_names["team"],
-                    )
-                )
-                status = "cleaned"
-                executed = True
-                with self._lock:
-                    self._asset_meta.pop(Nl2SqlEngine.SELECT_AI_AGENT, None)
-            except OracleAdapterError as exc:
-                warning = str(exc)
-        else:
-            status = "skipped"
-            warning = "cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"
-        return AssetCleanupData(
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
-            executed=executed,
-            status=status,
-            cleaned_at=_utc_now(),
-            profile_name=profile_name,
-            team_name=asset_names["team"],
-            warning=warning,
-            asset_names={"profile": profile_name, **asset_names},
-            engine_meta=engine_meta,
-        )
-
-    def _refresh_select_ai_agent_assets_with_team(
-        self,
-        *,
-        profile: Nl2SqlProfile,
-        profile_name: str,
-        tool_name: str,
-        agent_name: str,
-        task_name: str,
-        team_name: str,
-    ) -> dict[str, Any]:
-        return self._oracle_adapter.refresh_select_ai_agent_assets(
-            profile_name=profile_name,
-            tool_name=tool_name,
-            agent_name=agent_name,
-            task_name=task_name,
-            team_name=team_name,
-            allowed_tables=self.profile_allowed_object_names(profile),
-            row_limit=None,
-            description="",
-            # service boundary で Profile sync を一度だけ実行する。ProfileSyncJob では
-            # 直前の phase で完了済みなので、ここでも再利用する。
-            refresh_profile=False,
         )
 
     def _cleanup_profile_target(self, profile_id: str | None) -> Nl2SqlProfile:
@@ -22038,11 +20618,11 @@ class Nl2SqlService:
         return check
 
     def _apply_fanout_guard(self, analysis: AnalyzeData, meta: dict[str, Any]) -> AnalyzeData:
-        """一対多の結合のあとの重複計数を、3 エンジンとも実行の前に止める（#6480・D-6480）。
+        """一対多の結合のあとの重複計数を、実行の前に止める（#6480・D-6480）。
 
         生成（`_generate_sql`）が付けた `fanout_violations`（差し戻した後も残った違反）と
         `fanout_notes`（強制されない一意制約だけで決まる・キーが分からない形）を使う。
-        Select AI / Select AI Agent の安全確認の省略（#1523）とは別の層。違反は SQL を見せて
+        Select AI の安全確認の省略（#1523）とは別の層。違反は SQL を見せて
         実行しない。
         """
 
@@ -22118,134 +20698,6 @@ class Nl2SqlService:
             cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
             cleaned = re.sub(r"\s*```$", "", cleaned)
         return cleaned.strip().strip('"')
-
-    def _similar_history_profile_for_examples(self, profile_id: str | None) -> Nl2SqlProfile | None:
-        try:
-            return self.get_profile(profile_id)
-        except (KeyError, ValueError):
-            return None
-
-    @staticmethod
-    def _engine_uses_similar_history_few_shot(engine: Nl2SqlEngine) -> bool:
-        return engine not in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}
-
-    def _profile_learning_examples(self, profile: Nl2SqlProfile) -> list[LearningExample]:
-        examples: list[LearningExample] = []
-        for profile_example in profile.few_shot_examples[:_PROFILE_FEW_SHOT_EXAMPLE_LIMIT]:
-            example_question = str(profile_example.get("question") or "").strip()
-            sql = str(
-                profile_example.get("sql") or profile_example.get("expected_sql") or ""
-            ).strip()
-            if example_question and sql:
-                examples.append(
-                    LearningExample(
-                        source="profile_few_shot",
-                        question=example_question,
-                        sql=sql,
-                    )
-                )
-        return examples
-
-    def _similar_history_candidates_for_generation(
-        self,
-        *,
-        question: str,
-        profile: Nl2SqlProfile | None,
-        engine: Nl2SqlEngine,
-        candidate_profile_id: str | None,
-        allowed_profile_ids: set[str] | None = None,
-        limit: int | None = None,
-    ) -> list[SimilarHistoryCandidate]:
-        if not self._engine_uses_similar_history_few_shot(engine):
-            return []
-        profile_example_count = len(self._profile_learning_examples(profile)) if profile else 0
-        remaining_slots = max(0, _LEARNING_EXAMPLE_LIMIT - profile_example_count)
-        configured_limit = max(0, self._feedback_match_limit)
-        requested_limit = configured_limit if limit is None else limit
-        effective_limit = max(0, min(requested_limit, remaining_slots))
-        if effective_limit <= 0:
-            return []
-        ranked = self._similar_history_candidates(
-            question=question,
-            profile_id=candidate_profile_id,
-            allowed_profile_ids=allowed_profile_ids,
-            include_bad=False,
-        )
-        threshold = self._feedback_similarity_threshold
-        return [
-            candidate
-            for candidate in ranked
-            if candidate.score >= threshold and candidate.item.generated_sql.strip()
-        ][:effective_limit]
-
-    def _learning_examples_for_generation(
-        self, *, question: str, profile: Nl2SqlProfile, engine: Nl2SqlEngine
-    ) -> list[LearningExample]:
-        if not self._engine_uses_similar_history_few_shot(engine):
-            return []
-        examples = self._profile_learning_examples(profile)
-        for history_candidate in self._similar_history_candidates_for_generation(
-            question=question,
-            profile=profile,
-            engine=engine,
-            candidate_profile_id=profile.id,
-        ):
-            if history_candidate.item.generated_sql.strip():
-                examples.append(
-                    LearningExample(
-                        source="similar_history",
-                        question=history_candidate.item.question,
-                        sql=history_candidate.item.generated_sql,
-                        history_id=history_candidate.item.id,
-                        score=history_candidate.score,
-                        feedback=(
-                            history_candidate.item.feedback_rating.value
-                            if history_candidate.item.feedback_rating
-                            else None
-                        ),
-                        reason=history_candidate.reason,
-                    )
-                )
-        return examples[:_LEARNING_EXAMPLE_LIMIT]
-
-    def _learning_example_meta(self, example: LearningExample) -> dict[str, Any]:
-        data: dict[str, Any] = {
-            "source": example.source,
-            "question": example.question,
-            "sql": example.sql,
-        }
-        if example.history_id:
-            data["history_id"] = example.history_id
-        if example.score is not None:
-            data["score"] = example.score
-        if example.feedback:
-            data["feedback"] = example.feedback
-        if example.reason:
-            data["reason"] = example.reason
-        return data
-
-    def _learning_examples_context(self, examples: list[LearningExample]) -> str:
-        if not examples:
-            return ""
-        lines = ["learning_examples:"]
-        for index, example in enumerate(examples, start=1):
-            lines.append(f"- example {index} source={example.source}")
-            lines.append(f"  question: {example.question}")
-            lines.append(f"  sql: {one_line_sql(example.sql)}")
-        return "\n".join(lines)
-
-    def _augment_question_with_learning_examples(
-        self, question: str, examples: list[LearningExample]
-    ) -> str:
-        context = self._learning_examples_context(examples)
-        if not context:
-            return question
-        return (
-            "以下は過去の成功例です。表・列・粒度の参考にし、危険な SQL は生成しないでください。\n"
-            f"{context}\n"
-            "今回の質問:\n"
-            f"{question}"
-        )
 
     def _relative_confidence(self, real_scores: list[float]) -> float:
         """実マッチ由来スコアから相対信頼度（0..1）を算出する。
@@ -22368,380 +20820,6 @@ class Nl2SqlService:
                 remember_match(token)
         return score, matched_terms
 
-    @staticmethod
-    def _similar_history_profile_scope(
-        profile_id: str | None,
-        allowed_profile_ids: set[str] | None,
-    ) -> set[str] | None:
-        requested = str(profile_id or "").strip()
-        if requested:
-            return {requested}
-        if allowed_profile_ids is None:
-            return None
-        return {str(item or "").strip() for item in allowed_profile_ids if str(item or "").strip()}
-
-    @staticmethod
-    def _similar_history_item_in_profile_scope(
-        item: HistoryItem,
-        profile_scope: set[str] | None,
-    ) -> bool:
-        if profile_scope is None:
-            return True
-        return item.profile_id in profile_scope
-
-    def _similar_history_pool(
-        self,
-        *,
-        profile_scope: set[str] | None = None,
-    ) -> list[HistoryItem]:
-        """類似履歴 / few-shot の母集団。
-
-        ランキングは管理者 GOOD かつ安全な履歴しか使わないため、全履歴を読んで捨てる
-        代わりに DB 側で `admin_feedback_rating=good` に絞り、新しい順に上限件数までで止める
-        (呼び出しは質問入力のデバウンスごと・job ごとに発生する)。
-        """
-
-        good = FeedbackRating.GOOD.value
-        if profile_scope is not None and not profile_scope:
-            return []
-        if self._incremental_repository is None:
-            with self._lock:
-                items = [
-                    item.model_copy(deep=True)
-                    for item in reversed(self._history)
-                    if item.admin_feedback_rating == FeedbackRating.GOOD
-                    and self._similar_history_item_in_profile_scope(item, profile_scope)
-                ]
-            return items[:_SIMILAR_HISTORY_POOL_LIMIT]
-        pool: list[HistoryItem] = []
-        cursor: str | None = None
-        page_profile_id = (
-            next(iter(profile_scope)) if profile_scope and len(profile_scope) == 1 else ""
-        )
-        while len(pool) < _SIMILAR_HISTORY_POOL_LIMIT:
-            page, cursor, _total = self._history_page(
-                cursor=cursor or None,
-                limit=min(500, _SIMILAR_HISTORY_POOL_LIMIT - len(pool)),
-                profile_id=page_profile_id,
-                payload_filters={"admin_feedback_rating": good},
-            )
-            pool.extend(
-                item
-                for item in page
-                if self._similar_history_item_in_profile_scope(item, profile_scope)
-            )
-            if not cursor or not page:
-                break
-        return pool
-
-    def _similar_history_candidates(
-        self,
-        *,
-        question: str,
-        profile_id: str | None,
-        allowed_profile_ids: set[str] | None = None,
-        include_bad: bool,
-    ) -> list[SimilarHistoryCandidate]:
-        self._load_feedback_state()
-        profile_scope = self._similar_history_profile_scope(profile_id, allowed_profile_ids)
-        if profile_scope is not None and not profile_scope:
-            return []
-        history = self._similar_history_pool(profile_scope=profile_scope)
-        target_objects = self._similar_history_query_target_objects(question)
-        vector_ranked = self._rank_oracle_vector_history(
-            question=question,
-            profile_id=profile_id,
-            profile_scope=profile_scope,
-            history=history,
-            include_bad=include_bad,
-            limit=10,
-            target_objects=target_objects,
-        )
-        deterministic_ranked = self._rank_similar_history(
-            question=question,
-            profile_id=profile_id,
-            profile_scope=profile_scope,
-            history=history,
-            include_bad=include_bad,
-            target_objects=target_objects,
-        )
-        return self._merge_similar_history_rankings(vector_ranked, deterministic_ranked)
-
-    def _merge_similar_history_rankings(
-        self,
-        vector_ranked: list[SimilarHistoryCandidate],
-        deterministic_ranked: list[SimilarHistoryCandidate],
-    ) -> list[SimilarHistoryCandidate]:
-        by_history_id: dict[str, SimilarHistoryCandidate] = {}
-        for candidate in [*vector_ranked, *deterministic_ranked]:
-            history_id = candidate.item.id
-            current = by_history_id.get(history_id)
-            if current is None or candidate.score > current.score:
-                by_history_id[history_id] = candidate
-        merged = list(by_history_id.values())
-        merged.sort(
-            key=lambda candidate: (
-                candidate.score,
-                candidate.item.admin_feedback_updated_at or candidate.item.created_at,
-            ),
-            reverse=True,
-        )
-        return merged
-
-    def _similar_history_query_target_objects(self, question: str) -> set[str]:
-        """構造化質問の対象テーブルを catalog 上の canonical object 名へ解決する。"""
-
-        target_objects: set[str] = set()
-        for raw_value in _structured_question_target_table_values(question):
-            for value in self._similar_history_target_value_candidates(raw_value):
-                target_objects.update(self._resolve_similar_history_target_object(value))
-        return target_objects
-
-    def _similar_history_target_value_candidates(self, value: str) -> list[str]:
-        cleaned = unicodedata.normalize("NFKC", str(value or "")).strip()
-        cleaned = re.sub(r"^\s*[-*・]\s*", "", cleaned).strip()
-        if not cleaned:
-            return []
-        candidates = [cleaned]
-        parts = [part.strip() for part in re.split(r"[,、;；/／]+", cleaned) if part.strip()]
-        if len(parts) > 1:
-            candidates.extend(parts)
-        seen: set[str] = set()
-        unique_candidates: list[str] = []
-        for candidate in candidates:
-            if candidate in seen:
-                continue
-            seen.add(candidate)
-            unique_candidates.append(candidate)
-        return unique_candidates
-
-    def _resolve_similar_history_target_object(self, value: str) -> set[str]:
-        cleaned = unicodedata.normalize("NFKC", str(value or "")).strip()
-        cleaned = cleaned.strip("\"'`“”‘’「」『』")
-        if not cleaned:
-            return set()
-        requested_key = self._similar_history_target_match_key(cleaned)
-        matches: set[str] = set()
-        for table in self._catalog.tables:
-            qualified = self._catalog_qualified_name(table)
-            match_keys = {
-                self._similar_history_target_match_key(qualified),
-                self._similar_history_target_match_key(table.table_name),
-                self._similar_history_target_match_key(table.logical_name),
-                self._similar_history_target_match_key(table.comment),
-            }
-            if requested_key in match_keys:
-                matches.add(qualified)
-        if matches:
-            return matches
-        try:
-            return {self._resolve_profile_object_name(cleaned)}
-        except ValueError:
-            return set()
-
-    def _similar_history_target_match_key(self, value: str) -> str:
-        normalized = unicodedata.normalize("NFKC", str(value or "")).strip().upper()
-        return re.sub(r"[\s　\"'`“”‘’「」『』（）()\[\]【】]+", "", normalized)
-
-    def _similar_history_item_matches_targets(
-        self,
-        item: HistoryItem,
-        target_objects: set[str],
-    ) -> bool:
-        if not target_objects:
-            return True
-        return bool(self._similar_history_item_target_objects(item) & target_objects)
-
-    def _similar_history_item_target_objects(self, item: HistoryItem) -> set[str]:
-        sql = (item.executable_sql or item.generated_sql).strip()
-        if not sql:
-            return set()
-        current_owner = self._current_schema_owner()
-        targets: set[str] = set()
-        for reference in _extract_referenced_tables(sql, current_owner=current_owner):
-            try:
-                targets.add(_scope_object_name(reference, current_owner=current_owner))
-            except ValueError:
-                continue
-        return targets
-
-    def _rank_oracle_vector_history(
-        self,
-        *,
-        question: str,
-        profile_id: str | None,
-        profile_scope: set[str] | None,
-        history: list[HistoryItem],
-        include_bad: bool,
-        limit: int,
-        target_objects: set[str],
-    ) -> list[SimilarHistoryCandidate]:
-        if not history:
-            return []
-        settings = get_settings()
-        if (
-            not self._use_oracle_runtime()
-            or not settings.nl2sql_feedback_embedding_enabled
-            or not self._embedding_client.is_configured()
-        ):
-            return []
-        embedding_text = _similar_history_question_text_for_similarity(question).strip()
-        if not embedding_text:
-            return []
-        try:
-            embedding = self._embedding_client.embed_texts([embedding_text])[0]
-            rows = self._oracle_adapter.search_feedback_vector_index(
-                table_name=settings.nl2sql_feedback_vector_table,
-                embedding=embedding,
-                profile_id=profile_id,
-                profile_ids=profile_scope,
-                include_bad=include_bad,
-                limit=limit,
-            )
-        except (EmbeddingClientError, OracleAdapterError, IndexError, ValueError) as exc:
-            logger.warning("oracle feedback vector search fallback: %s", exc)
-            return []
-        except Exception as exc:  # pragma: no cover - defensive SDK boundary
-            logger.warning("oracle feedback vector search fallback: %s", exc)
-            return []
-        history_by_id = {item.id: item for item in history}
-        ranked: list[SimilarHistoryCandidate] = []
-        for row in rows:
-            history_id = str(row.get("history_id") or "")
-            if not history_id:
-                continue
-            item = history_by_id.get(history_id)
-            if item is None:
-                continue
-            # 管理者が GOOD にした履歴だけを検索・few-shot 対象にする。
-            if item.admin_feedback_rating != FeedbackRating.GOOD:
-                continue
-            if not self._similar_history_item_in_profile_scope(item, profile_scope):
-                continue
-            if not item.safety_is_safe:
-                continue
-            if not self._similar_history_item_matches_targets(item, target_objects):
-                continue
-            score = float(row.get("score") or 0)
-            ranked.append(
-                SimilarHistoryCandidate(
-                    item=item,
-                    score=round(max(0.0, min(score, 1.0)), 3),
-                    reason="Oracle AI Vector Search で質問意味が近い履歴です。",
-                )
-            )
-        return ranked
-
-    def _feedback_rating_from_text(self, value: str) -> FeedbackRating | None:
-        normalized = value.strip().lower()
-        try:
-            return FeedbackRating(normalized) if normalized else None
-        except ValueError:
-            return None
-
-    def _rank_similar_history(
-        self,
-        *,
-        question: str,
-        profile_id: str | None,
-        profile_scope: set[str] | None,
-        history: list[HistoryItem],
-        include_bad: bool,
-        target_objects: set[str],
-    ) -> list[SimilarHistoryCandidate]:
-        del include_bad
-        query_tokens = _similar_history_question_tokens(question)
-        if not query_tokens:
-            return []
-        query_similarity_text = _similar_history_question_text_for_similarity(question)
-        scored: list[SimilarHistoryCandidate] = []
-        for item in history:
-            # 管理者が GOOD にした履歴だけを検索・few-shot 対象にする。
-            if item.admin_feedback_rating != FeedbackRating.GOOD:
-                continue
-            if not self._similar_history_item_in_profile_scope(item, profile_scope):
-                continue
-            if not item.safety_is_safe:
-                continue
-            if not self._similar_history_item_matches_targets(item, target_objects):
-                continue
-            item_tokens = _similarity_tokens(
-                " ".join(
-                    [
-                        _similar_history_question_text_for_similarity(item.question),
-                        _similar_history_question_text_for_similarity(item.rewritten_question),
-                        item.generated_sql,
-                        item.profile_name,
-                        " ".join(item.result_columns),
-                    ]
-                )
-            )
-            overlap = sorted(query_tokens & item_tokens)
-            if not overlap:
-                continue
-            query_overlap = len(overlap) / max(len(query_tokens), 1)
-            item_overlap = len(overlap) / max(len(item_tokens), 1)
-            base_score = (query_overlap * 0.75) + (item_overlap * 0.25)
-            score = round(min(base_score, 1.0), 3)
-            visible_terms = self._visible_similarity_terms(query_similarity_text, item, overlap)
-            reason_terms = "、".join(visible_terms[:4] or overlap[:4])
-            target_reason = "対象テーブルが一致し、" if target_objects else ""
-            reason = (
-                f"{target_reason}{reason_terms} が一致し、管理者の良い feedback が付いています。"
-            )
-            scored.append(SimilarHistoryCandidate(item=item, score=score, reason=reason))
-        scored.sort(
-            key=lambda candidate: (
-                candidate.score,
-                bool(profile_id and candidate.item.profile_id == profile_id),
-                candidate.item.admin_feedback_rating == FeedbackRating.GOOD,
-                candidate.item.created_at,
-            ),
-            reverse=True,
-        )
-        return scored
-
-    def _visible_similarity_terms(
-        self, question: str, item: HistoryItem, overlap: list[str]
-    ) -> list[str]:
-        compared = " ".join(
-            [
-                _similar_history_question_text_for_similarity(item.question),
-                _similar_history_question_text_for_similarity(item.rewritten_question),
-                item.generated_sql,
-            ]
-        ).upper()
-        candidates: list[str] = []
-        for profile in self.list_profiles():
-            glossary = self._effective_glossary(profile)
-            candidates.extend(glossary.keys())
-            candidates.extend(glossary.values())
-        for table in self._catalog.tables:
-            candidates.extend([table.logical_name, table.table_name])
-            if table.table_name in compared:
-                compared = f"{compared} {table.logical_name}"
-            candidates.extend(column.logical_name for column in table.columns)
-            candidates.extend(column.column_name for column in table.columns)
-            for column in table.columns:
-                if column.column_name in compared:
-                    compared = f"{compared} {column.logical_name}"
-
-        visible: list[str] = []
-        for term in sorted(set(candidates), key=lambda value: (-len(value), value)):
-            if not term:
-                continue
-            normalized = term.upper()
-            if (term in question or normalized in question.upper()) and normalized in compared:
-                visible.append(term)
-            if len(visible) >= 4:
-                return visible
-
-        return [
-            token
-            for token in sorted(overlap, key=lambda value: (-len(value), value))
-            if len(token) >= 2 and re.search(r"[A-Z0-9_\u4e00-\u9fff]", token)
-        ]
-
     def _job_cancel_requested(self, job_id: str) -> bool:
         """停止の要求を受け取ったジョブか（段の span を停止で終える）。"""
 
@@ -22860,7 +20938,6 @@ class Nl2SqlService:
                     return
                 actor_user_uuid = pending.actor_user_uuid
                 actor_is_system_admin = pending.actor_is_system_admin
-                model_id = pending.request.model_id
                 removed_chat = bool(pending.removed_conversation_id)
             if removed_chat:
                 # 投入したときの条件（実行の権限が無ければ生成だけ）は残っていないので、実行しない。
@@ -22868,7 +20945,6 @@ class Nl2SqlService:
             with (
                 self._keep_job_lease_alive(job_id),
                 actor_scope(actor_user_uuid, is_system_admin=actor_is_system_admin),
-                use_chat_model(model_id),
             ):
                 self._run_job(job_id)
         except JobExecutionLost:
@@ -22923,7 +20999,6 @@ class Nl2SqlService:
                 extra={
                     "job_id": job_id,
                     "failure_stage": failure_stage,
-                    "engine": request.engine.value,
                     "profile_id": request.profile_id or "",
                     "exception_type": type(exc).__name__,
                 },
@@ -22940,7 +21015,6 @@ class Nl2SqlService:
                     extra={
                         "job_id": job_id,
                         "failure_stage": failure_stage,
-                        "engine": request.engine.value,
                         "profile_id": request.profile_id or "",
                         "exception_type": type(persist_exc).__name__,
                     },
@@ -23121,16 +21195,9 @@ class Nl2SqlService:
         rewritten_question: str,
         ontology_context: Any | None = None,
     ) -> Nl2SqlShowPromptArtifact:
-        if generated.engine != Nl2SqlEngine.SELECT_AI:
-            return Nl2SqlShowPromptArtifact(
-                available=False,
-                engine=generated.engine,
-                unavailable_reason="Show Prompt は Select AI 実行時のみ利用できます。",
-            )
         if generated.engine_meta.get("runtime") != "oracle" or not self._use_oracle_runtime():
             return Nl2SqlShowPromptArtifact(
                 available=False,
-                engine=generated.engine,
                 unavailable_reason=(
                     "Show Prompt は Oracle Select AI runtime で生成された場合のみ表示できます。"
                 ),
@@ -23156,19 +21223,13 @@ class Nl2SqlService:
             if not prompt.strip():
                 return Nl2SqlShowPromptArtifact(
                     available=False,
-                    engine=generated.engine,
                     unavailable_reason="Oracle Select AI から Show Prompt が返りませんでした。",
                 )
-            return Nl2SqlShowPromptArtifact(
-                available=True,
-                engine=generated.engine,
-                prompt=prompt,
-            )
+            return Nl2SqlShowPromptArtifact(available=True, prompt=prompt)
         except Exception as exc:  # pragma: no cover - artifact must never fail the job
             logger.warning("nl2sql_showprompt_artifact_failed", exc_info=True)
             return Nl2SqlShowPromptArtifact(
                 available=False,
-                engine=generated.engine,
                 unavailable_reason="Show Prompt の取得に失敗しました。",
                 warnings=[str(exc)],
             )
@@ -23188,7 +21249,6 @@ class Nl2SqlService:
             business_release_id=business_release_id,
             allowed=allowed,
             use_ontology_context=request.use_ontology_context,
-            engine=request.engine,
             question=request.generation_question,
         )
 
@@ -23199,7 +21259,6 @@ class Nl2SqlService:
         business_release_id: str | None,
         allowed: AllowedObjects | None,
         use_ontology_context: bool,
-        engine: Nl2SqlEngine | None = None,
         question: str = "",
     ) -> str | None:
         """SQL の生成の prompt に入れる公開版の ontology の文脈（無ければ None）。
@@ -23260,17 +21319,13 @@ class Nl2SqlService:
                 business_release_id=current,
                 allowed=allowed,
                 use_ontology_context=True,
-                engine=engine,
                 question=question,
             )
         except Exception:
             logger.info(
                 "nl2sql_job_published_ontology_markdown_unavailable",
                 exc_info=True,
-                extra={
-                    "profile_id": profile.id,
-                    "engine": engine.value if engine is not None else "",
-                },
+                extra={"profile_id": profile.id},
             )
             return None
 
@@ -23408,8 +21463,7 @@ class Nl2SqlService:
         with observed_span(
             "nl2sql.generate_sql",
             attributes={"pr.stage": "generate_sql"},
-            # 生成の段階の補足は生成方法（画面が名前に変える）。
-            display=SpanDisplay(kind="generate_sql", params={"engine": request.engine.value}),
+            display=SpanDisplay(kind="generate_sql"),
             cancellation_check=cancelled,
         ) as stage_trace:
             self._transition_job_steps(
@@ -23422,7 +21476,6 @@ class Nl2SqlService:
             stage_trace.set_call_input(
                 lambda: {
                     "実際の質問": request.generation_question,
-                    "生成方法": request.engine.value,
                     "プロファイル": profile,
                     "対象": allowed,
                     "行数上限": row_limit,
@@ -23433,9 +21486,8 @@ class Nl2SqlService:
                 },
                 restricted=True,
             )
-            generated = self._generate_selected_engine(
+            generated = self._generate_sql(
                 question=request.generation_question,
-                engine=request.engine,
                 profile=profile,
                 allowed=allowed,
                 row_limit=row_limit,
@@ -23443,7 +21495,6 @@ class Nl2SqlService:
                 ontology_context=ontology_context,
                 use_glossary=request.use_glossary,
                 sql_requirement=request.sql_requirement,
-                prepare_for_execution=True,
                 before_attempt=partial(self._raise_if_job_cancelled, job_id),
             )
             stage_trace.set_display(details=_job_progress_generate_details(generated))
@@ -23451,9 +21502,7 @@ class Nl2SqlService:
                 lambda: {
                     "生成したSQL": generated.generated_sql,
                     "説明": generated.explanation,
-                    "生成方法": generated.engine.value,
                     "生成の情報": generated.engine_meta,
-                    "縮退理由": generated.fallback_reason,
                     "使用したカタログ": generated.schema_catalog,
                 }
             )
@@ -23480,7 +21529,6 @@ class Nl2SqlService:
                     "対象": allowed,
                     "行数上限": row_limit,
                     "使用したカタログ": generated.schema_catalog,
-                    "生成方法": generated.engine.value,
                     "空の条件を確認する質問": rewritten,
                 },
                 restricted=True,
@@ -23490,7 +21538,7 @@ class Nl2SqlService:
                 allowed,
                 row_limit,
                 catalog=generated.schema_catalog,
-                engine=generated.engine,
+                skip_safety_check=True,
             )
             analysis = self._apply_empty_filter_generation_guard(rewritten, analysis)
             analysis = self._apply_fanout_guard(analysis, generated.engine_meta)
@@ -23582,7 +21630,6 @@ class Nl2SqlService:
                     analysis=analysis,
                     log_extra={
                         "job_id": job_id,
-                        "engine": request.engine.value,
                         "profile_id": request.profile_id or "",
                     },
                 )
@@ -23757,7 +21804,6 @@ class Nl2SqlService:
                     logger.warning("nl2sql_showprompt_artifact_boundary_failed", exc_info=True)
                     show_prompt = Nl2SqlShowPromptArtifact(
                         available=False,
-                        engine=generated.engine,
                         unavailable_reason="Show Prompt の取得に失敗しました。",
                         warnings=[str(exc)],
                     )
@@ -23767,9 +21813,7 @@ class Nl2SqlService:
             result = Nl2SqlResult(
                 business_release_id=business_release_id,
                 history_id=history_id,
-                engine=generated.engine,
                 engine_meta=generated.engine_meta,
-                fallback_reason=generated.fallback_reason,
                 original_question=request.question,
                 rewritten_question=rewritten,
                 generated_sql=generated.generated_sql,
@@ -23790,7 +21834,6 @@ class Nl2SqlService:
                     "status": "prepared",
                     "job_id": job_id,
                     "history_id": history_id,
-                    "engine": result.engine.value,
                     "executable_sql": result.executable_sql,
                     "result_metadata": _query_results_trace_metadata(result.results)
                     if execute_planned
@@ -23874,12 +21917,10 @@ class Nl2SqlService:
             business_release_id=business_release_id,
             id=history_id,
             question=request.question,
-            engine=result.engine,
             generated_sql=result.generated_sql,
             created_at=finished,
             elapsed_ms=timing.elapsed_ms,
             generation_elapsed_ms=_generation_elapsed_ms_from_meta(result.engine_meta),
-            engine_timings=_normalize_engine_timings(result.engine_meta.get("engine_timings")),
             stage_timings=timing.stage_timings,
             profile_id=profile.id,
             profile_name=profile.name,
@@ -23928,7 +21969,6 @@ class Nl2SqlService:
                 "nl2sql_job_result_persist_failed",
                 extra={
                     "job_id": job_id,
-                    "engine": request.engine.value,
                     "profile_id": request.profile_id or "",
                     "exception_type": type(exc).__name__,
                 },
@@ -23962,7 +22002,6 @@ class Nl2SqlService:
                 "job_id": job_id,
                 "status": final_status.value,
                 "error_code": final_error_code,
-                "engine": result.engine.value,
                 "profile_id": request.profile_id or "default",
                 "attempt": attempt,
                 "elapsed_ms": timing.elapsed_ms,
@@ -24021,10 +22060,9 @@ class Nl2SqlService:
 
         return ontology_runtime.published_display_version(profile_id, release_id)
 
-    def _generate_selected_engine(
+    def _generate_sql(
         self,
         question: str,
-        engine: Nl2SqlEngine,
         profile: Nl2SqlProfile,
         allowed: AllowedObjects,
         row_limit: int | None,
@@ -24032,9 +22070,73 @@ class Nl2SqlService:
         ontology_context: Any | None = None,
         *,
         use_glossary: bool = False,
+        allow_deterministic: bool = True,
+        runtime_timeout_seconds: float | None = None,
         sql_requirement: SqlRequirementSpec | None = None,
-        prepare_for_execution: bool = False,
         before_attempt: Callable[[], None] | None = None,
+    ) -> GeneratedSql:
+        """SQL を生成する（Select AI と deterministic の共通の出口）。
+
+        生成した SQL の今の日時（`SYSDATE` / `SYSTIMESTAMP`）は、session の時間帯（共通の設定の
+        時間帯）の `CURRENT_DATE` / `CURRENT_TIMESTAMP` にそろえる（#3265）。ADB の `SYSDATE` は
+        UTC のため、日本時間の 0〜9 時に「今日」が 1 日ずれる。画面・履歴・実行の SQL は同じ。
+        重複計数の違反があれば、理由を付けて 1 回だけ作り直す（#6480）。
+        """
+
+        def attempt(fanout_repair: str = "") -> GeneratedSql:
+            if before_attempt is not None:
+                before_attempt()
+            started = time.monotonic()
+            generated = self._generate_sql_once(
+                question,
+                profile,
+                allowed,
+                row_limit,
+                select_ai_overrides,
+                ontology_context,
+                use_glossary=use_glossary,
+                allow_deterministic=allow_deterministic,
+                runtime_timeout_seconds=runtime_timeout_seconds,
+                sql_requirement=sql_requirement,
+                fanout_repair=fanout_repair,
+            )
+            generated.engine_meta["generation_elapsed_ms"] = _elapsed_ms(started)
+            session_sql = use_session_current_datetime(generated.generated_sql)
+            if session_sql != generated.generated_sql:
+                generated.generated_sql = session_sql
+                generated.engine_meta = {**generated.engine_meta, "session_current_datetime": True}
+            return generated
+
+        generated = attempt()
+        check_fanout = self._fanout_checker(profile, allowed, ontology_context)
+        fanout = check_fanout(generated.generated_sql)
+        if fanout is not None and fanout.violations:
+            rejected_sql = generated.generated_sql
+            generated = attempt(
+                _fanout_repair_block(rejected_sql, [v.message() for v in fanout.violations])
+            )
+            generated.engine_meta["fanout_regenerated"] = True
+            generated.engine_meta["fanout_rejected_sql"] = rejected_sql
+            fanout = check_fanout(generated.generated_sql)
+        if fanout is not None:
+            # 2 回目も残った違反は、実行の前の検査（_apply_fanout_guard）が止める。
+            generated.engine_meta.update(_fanout_meta(fanout))
+        return generated
+
+    def _generate_sql_once(
+        self,
+        question: str,
+        profile: Nl2SqlProfile,
+        allowed: AllowedObjects,
+        row_limit: int | None,
+        select_ai_overrides: SelectAiRequestOverrides | None,
+        ontology_context: Any | None,
+        *,
+        use_glossary: bool,
+        allow_deterministic: bool,
+        runtime_timeout_seconds: float | None,
+        sql_requirement: SqlRequirementSpec | None,
+        fanout_repair: str,
     ) -> GeneratedSql:
         if (
             self._incremental_repository is None
@@ -24042,305 +22144,23 @@ class Nl2SqlService:
             and not self._catalog.tables
         ):
             raise SchemaCatalogEmptyError(_SCHEMA_EMPTY_MESSAGE)
-        engine_timings: list[dict[str, Any]] = []
-        return self._generate_sql(
-            engine,
-            question,
-            profile,
-            allowed,
-            row_limit,
-            [],
-            select_ai_overrides,
-            ontology_context,
-            use_glossary=use_glossary,
-            allow_deterministic_fallback=engine != Nl2SqlEngine.SELECT_AI_AGENT,
-            engine_timings=engine_timings,
-            sql_requirement=sql_requirement,
-            prepare_for_execution=prepare_for_execution,
-            before_attempt=before_attempt,
-        )
-
-    def _generate_sql(
-        self,
-        engine: Nl2SqlEngine,
-        question: str,
-        profile: Nl2SqlProfile,
-        allowed: AllowedObjects,
-        row_limit: int | None,
-        fallback_messages: list[str],
-        select_ai_overrides: SelectAiRequestOverrides | None = None,
-        ontology_context: Any | None = None,
-        *,
-        use_glossary: bool = False,
-        allow_deterministic_fallback: bool = True,
-        runtime_timeout_seconds: float | None = None,
-        runtime_max_retries: int | None = None,
-        engine_timings: list[dict[str, Any]] | None = None,
-        sql_requirement: SqlRequirementSpec | None = None,
-        prepare_for_execution: bool = False,
-        before_attempt: Callable[[], None] | None = None,
-    ) -> GeneratedSql:
-        """SQL を生成する（3 つの生成方法と deterministic の共通の出口）。
-
-        生成した SQL の今の日時（`SYSDATE` / `SYSTIMESTAMP`）は、session の時間帯（共通の設定の
-        時間帯）の `CURRENT_DATE` / `CURRENT_TIMESTAMP` にそろえる（#3265）。ADB の `SYSDATE` は
-        UTC のため、日本時間の 0〜9 時に「今日」が 1 日ずれる。画面・履歴・実行の SQL は同じ。
-        """
-        feedback: dict[str, Any] | None = None
-        rejected_sql = ""
-        rejected_fanout = False
-        check_fanout: Callable[[str], FanoutReport | None] | None = None
-        rejected_bindings: list[BindingDiagnostic] | None = None
-        for attempt in range(2):
-            if before_attempt is not None:
-                before_attempt()
-            generated = self._generate_sql_with_engine(
-                engine,
-                question,
-                profile,
-                allowed,
-                row_limit,
-                fallback_messages,
-                select_ai_overrides,
-                ontology_context,
-                use_glossary=use_glossary,
-                allow_deterministic_fallback=allow_deterministic_fallback,
-                runtime_timeout_seconds=runtime_timeout_seconds,
-                runtime_max_retries=runtime_max_retries,
-                engine_timings=engine_timings,
-                sql_requirement=sql_requirement,
-                generation_feedback=feedback,
-            )
-            session_sql = use_session_current_datetime(generated.generated_sql)
-            if session_sql != generated.generated_sql:
-                generated.generated_sql = session_sql
-                generated.engine_meta = {**generated.engine_meta, "session_current_datetime": True}
-            if generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT:
-                normalized = normalize_generated_grouping(generated.generated_sql)
-                if normalized != generated.generated_sql:
-                    generated.engine_meta = {
-                        **generated.engine_meta,
-                        "grouping_dialect_normalized": True,
-                        "original_generated_sql": generated.generated_sql,
-                    }
-                    generated.generated_sql = normalized
-
-            findings: list[str] = []
-            oracle_diagnostics: list[OracleSqlDiagnostic] = []
-            binding_diagnostics: list[BindingDiagnostic] = []
-            had_binding_findings = False
-            if generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT:
-                semantic = parse_oracle_sql(generated.generated_sql)
-                findings.extend(
-                    finding.code + ": " + finding.message_ja
-                    for finding in semantic.validation.findings
-                    if finding.code == "SQL_WINDOW_PLACEMENT_INVALID"
-                )
-                if semantic.graph is not None:
-                    binding_findings = column_binding_findings(
-                        generated.generated_sql,
-                        generated.schema_catalog.tables if generated.schema_catalog else [],
-                        owner=self._current_schema_owner(),
-                        candidate_tables=self._binding_candidate_tables(
-                            profile, allowed, generated.schema_catalog
-                        ),
-                    )
-                    had_binding_findings = bool(binding_findings)
-                    findings.extend(finding.message for finding in binding_findings)
-                    binding_diagnostics.extend(
-                        diagnostic
-                        for finding in binding_findings
-                        for diagnostic in finding.diagnostics
-                    )
-            if (
-                not findings
-                and prepare_for_execution
-                and generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-                and self._use_oracle_runtime()
-            ):
-                analysis = self.analyze_sql(
-                    generated.generated_sql,
-                    allowed,
-                    row_limit,
-                    catalog=generated.schema_catalog,
-                    engine=generated.engine,
-                )
-                if analysis.safety.is_safe and analysis.safety.safety_checked:
-                    if before_attempt is not None:
-                        before_attempt()
-                    executable = normalize_executable_sql(generated.generated_sql)
-                    try:
-                        self._oracle_adapter.prepare_select(executable)
-                    except OracleSelectPreparationError as exc:
-                        if not exc.allows_generation_repair:
-                            raise
-                        findings.append(
-                            f"SQL_ORACLE_PARSE_INVALID: ORA-{exc.code:05d} "
-                            f"offset={exc.offset}: {exc}"
-                        )
-                        try:
-                            diagnostic = oracle_parse_diagnostic(
-                                executable,
-                                code=exc.code,
-                                offset=exc.offset,
-                                offset_basis=exc.offset_basis,
-                            )
-                        except Exception:
-                            # 補足の診断が作れなくても、元の解析エラーと修正回数を保持する。
-                            # SQL 片を含み得る診断の例外をログやメッセージへ出さない。
-                            diagnostic = None
-                        if diagnostic is not None:
-                            if attempt == 0:
-                                location = diagnostic["location"]
-                                token = location["token"] if location is not None else None
-                                if token is not None and not token["text_truncated"]:
-                                    if before_attempt is not None:
-                                        before_attempt()
-                                    try:
-                                        native = self._oracle_adapter.read_native_keyword_metadata(
-                                            token["text"]
-                                        )
-                                    except Exception:
-                                        native = unavailable_native_keyword_metadata("query_failed")
-                                else:
-                                    native = unavailable_native_keyword_metadata(
-                                        "token_unavailable"
-                                    )
-                                diagnostic["native_keyword_metadata"] = native
-                            oracle_diagnostics.append(diagnostic)
-            fanout: FanoutReport | None = None
-            if not findings:
-                if check_fanout is None:
-                    check_fanout = self._fanout_checker(profile, allowed, ontology_context)
-                fanout = check_fanout(generated.generated_sql)
-                if fanout is not None and fanout.violations and attempt == 0:
-                    findings = [v.message() for v in fanout.violations]
-                elif fanout is not None:
-                    # 2 回目も残った違反は、実行の前の検査（_apply_fanout_guard）が止める。
-                    generated.engine_meta.update(_fanout_meta(fanout))
-            if not findings:
-                if rejected_fanout:
-                    generated.engine_meta["fanout_regenerated"] = True
-                    generated.engine_meta["fanout_rejected_sql"] = rejected_sql
-                if generated.engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT and rejected_sql:
-                    generated.engine_meta["sql_validation_attempts"] = attempt + 1
-                    generated.engine_meta["sql_validation_rejected_sql"] = rejected_sql
-                    if rejected_bindings is not None:
-                        try:
-                            diagnostics = build_generation_diagnostics(
-                                rejected_sql, generated.generated_sql, rejected_bindings
-                            )
-                        except Exception:
-                            diagnostics = unavailable_generation_diagnostics(
-                                "diagnostic_build_failed"
-                            )
-                        generated.engine_meta["generation_diagnostics"] = diagnostics.model_dump(
-                            mode="json"
-                        )
-                return generated
-            rejected_sql = generated.generated_sql
-            rejected_fanout = bool(fanout and fanout.violations)
-            if had_binding_findings:
-                rejected_bindings = binding_diagnostics
-            feedback = {
-                "operation": "repair_rejected_sql",
-                "rejected_sql": rejected_sql,
-                "violations": findings,
-            }
-            if rejected_fanout:
-                feedback["fanout"] = True
-            if oracle_diagnostics:
-                feedback["oracle_diagnostics"] = oracle_diagnostics
-            if binding_diagnostics:
-                feedback["binding_diagnostics"] = binding_diagnostics
-        raise SqlGenerationValidationError(" / ".join(findings))
-
-    def _generate_sql_with_engine(
-        self,
-        engine: Nl2SqlEngine,
-        question: str,
-        profile: Nl2SqlProfile,
-        allowed: AllowedObjects,
-        row_limit: int | None,
-        fallback_messages: list[str],
-        select_ai_overrides: SelectAiRequestOverrides | None = None,
-        ontology_context: Any | None = None,
-        *,
-        use_glossary: bool = False,
-        allow_deterministic_fallback: bool = True,
-        runtime_timeout_seconds: float | None = None,
-        runtime_max_retries: int | None = None,
-        engine_timings: list[dict[str, Any]] | None = None,
-        sql_requirement: SqlRequirementSpec | None = None,
-        generation_feedback: dict[str, Any] | None = None,
-    ) -> GeneratedSql:
-        engine_timings = engine_timings if engine_timings is not None else []
         # テスト/デモ用の明示的 failure trigger。deterministic runtime 限定で有効化し、
         # 本番(oracle runtime)ではユーザ入力に反応させない。
-        if not self._use_oracle_runtime() and f"{engine.value}_fail" in question.lower():
-            failure_started = time.monotonic()
-            _record_engine_timing(
-                engine_timings,
-                engine=engine.value,
-                started=failure_started,
-                status="failed",
-                error="明示的な fallback テスト要求",
-            )
-            raise RuntimeError("明示的な fallback テスト要求")
-        # 本番(oracle runtime)では、エンジン失敗時に質問を無視したテンプレート SQL を
-        # 「生成結果」として返さない(deterministic fallback は local/CI デモ専用)。
-        # これにより auto も失敗した候補から次のエンジンへ進める。
-        allow_deterministic_fallback = (
-            allow_deterministic_fallback and not self._use_oracle_runtime()
-        )
+        if not self._use_oracle_runtime() and "select_ai_fail" in question.lower():
+            raise RuntimeError("明示的な失敗のテスト要求")
         effective_question = self._rewrite_question_for_generation(
             question,
             profile,
             use_glossary=use_glossary,
         )
-        runtime_question = _question_with_empty_filter_guard(effective_question)
-        is_select_ai_engine = engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}
         meta: dict[str, Any] = {
             "profile_id": profile.id,
             "profile_name": profile.name,
             "row_limit": row_limit or 0,
             "allowed_tables": allowed.table_names or self.profile_allowed_object_names(profile),
         }
-        learning_examples = (
-            []
-            if is_select_ai_engine
-            else self._learning_examples_for_generation(
-                question=effective_question,
-                profile=profile,
-                engine=engine,
-            )
-        )
-        history_examples = [
-            example for example in learning_examples if example.source == "similar_history"
-        ]
-        if learning_examples:
-            meta["learning_example_count"] = len(learning_examples)
-            meta["learning_examples"] = [
-                self._learning_example_meta(example) for example in learning_examples
-            ]
-        if history_examples:
-            meta["similar_history_source"] = (
-                "oracle_vector"
-                if history_examples[0].reason.startswith("Oracle AI Vector Search")
-                else "deterministic"
-            )
-            meta["similar_history_examples"] = [
-                {
-                    "question": example.question,
-                    "sql": example.sql,
-                    "history_id": example.history_id,
-                    "score": example.score,
-                    "feedback": example.feedback,
-                }
-                for example in history_examples
-            ]
         if sql_requirement is not None:
-            # 回答前の確認の構造化した要件（#1439）。3 つの生成方法のどれにも渡す。
+            # 回答前の確認の構造化した要件（#1439）。
             meta.update(
                 {
                     "sql_requirement_applied": True,
@@ -24359,42 +22179,22 @@ class Nl2SqlService:
                     "ontology_context_instruction_length": len(ontology_instructions),
                 }
             )
-        if (
-            generation_feedback
-            and generation_feedback.get("fanout")
-            and engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT}
-        ):
-            # 重複計数の差し戻しは 3 エンジンとも 1 回（#6480）。Select AI は質問の後に付ける。
-            runtime_question = "\n\n".join(
-                [runtime_question, _fanout_repair_block(generation_feedback)]
-            )
-        if self._use_oracle_runtime() and engine in {
-            Nl2SqlEngine.SELECT_AI,
-            Nl2SqlEngine.SELECT_AI_AGENT,
-        }:
-            timing_count = len(engine_timings)
+        if self._use_oracle_runtime():
+            runtime_question = _question_with_empty_filter_guard(effective_question)
+            if fanout_repair:
+                # 重複計数の差し戻し（#6480）は質問の後に付ける。
+                runtime_question = f"{runtime_question}\n\n{fanout_repair}"
             try:
-                generated = self._generate_oracle_sql(
-                    engine=engine,
+                return self._generate_oracle_sql(
                     question=runtime_question,
                     profile=profile,
-                    fallback_messages=fallback_messages,
-                    meta=dict(meta),
-                    learning_examples=learning_examples,
+                    meta=meta,
                     select_ai_overrides=select_ai_overrides,
                     ontology_context=ontology_context,
                     runtime_timeout_seconds=runtime_timeout_seconds,
-                    runtime_max_retries=runtime_max_retries,
-                    engine_timings=engine_timings,
                     sql_requirement=sql_requirement,
                 )
-                generated.engine_meta = _engine_meta_with_timings(
-                    generated.engine_meta,
-                    engine_timings,
-                )
-                return generated
             except Exception as exc:
-                # OCI のエラー本文は通常生成・Agent のタスク例外のどちらにも入る。
                 # 明示された値だけを案内し、共有 profile の変更は管理者の Oracle 反映に任せる。
                 detail = str(exc)
                 if "ORA-20400" in detail and "HTTP 400" in detail:
@@ -24411,117 +22211,18 @@ class Nl2SqlService:
                         ) from exc
                 if not isinstance(exc, OracleAdapterError):
                     raise
-                if len(engine_timings) == timing_count:
-                    skipped_started = time.monotonic()
-                    _record_engine_timing(
-                        engine_timings,
-                        engine=engine.value,
-                        started=skipped_started,
-                        status="skipped",
-                        error=str(exc),
-                    )
-                fallback_messages.append(f"{engine.value}: {exc}")
-                if not allow_deterministic_fallback:
-                    raise RuntimeError(str(exc)) from exc
-        elif engine in {Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT} and not (
-            allow_deterministic_fallback
-        ):
-            skipped_started = time.monotonic()
-            _record_engine_timing(
-                engine_timings,
-                engine=engine.value,
-                started=skipped_started,
-                status="skipped",
-                error="Oracle runtime が構成されていません。",
-            )
+                raise RuntimeError(detail) from exc
+        # 質問を無視したテンプレートの SQL は local / CI のデモ専用。
+        if not allow_deterministic:
             raise RuntimeError("Oracle runtime が構成されていません。")
-        generation_catalog = self._generation_schema_catalog(
-            profile, allowed, for_model=engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-        )
+        generation_catalog = self._generation_schema_catalog(profile, allowed)
         table = self._choose_table(effective_question, profile, allowed, generation_catalog)
         columns = self._choose_columns(table, allowed)
-        direct_configured = self._enterprise_ai_client.is_configured()
-        if engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT and direct_configured:
-            timing_count = len(engine_timings)
-            try:
-                generated = self._generate_enterprise_ai_direct_sql(
-                    question=runtime_question,
-                    profile=profile,
-                    allowed=allowed,
-                    row_limit=row_limit,
-                    fallback_messages=fallback_messages,
-                    meta=dict(meta),
-                    learning_examples=learning_examples,
-                    ontology_context=ontology_context,
-                    catalog=generation_catalog,
-                    use_glossary=use_glossary,
-                    runtime_timeout_seconds=runtime_timeout_seconds,
-                    runtime_max_retries=runtime_max_retries,
-                    engine_timings=engine_timings,
-                    sql_requirement=sql_requirement,
-                    generation_feedback=generation_feedback,
-                )
-                generated.engine_meta = _engine_meta_with_timings(
-                    generated.engine_meta,
-                    engine_timings,
-                )
-                return generated
-            except EnterpriseAiDirectError as exc:
-                if len(engine_timings) == timing_count:
-                    skipped_started = time.monotonic()
-                    _record_engine_timing(
-                        engine_timings,
-                        engine=engine.value,
-                        started=skipped_started,
-                        status="failed",
-                        error=str(exc),
-                    )
-                fallback_messages.append(f"{engine.value}: {exc}")
-                if not allow_deterministic_fallback:
-                    raise RuntimeError(str(exc)) from exc
-        elif engine == Nl2SqlEngine.ENTERPRISE_AI_DIRECT and not (allow_deterministic_fallback):
-            skipped_started = time.monotonic()
-            _record_engine_timing(
-                engine_timings,
-                engine=engine.value,
-                started=skipped_started,
-                status="skipped",
-                error="OCI Enterprise AI Direct が構成されていません。",
-            )
-            raise RuntimeError("OCI Enterprise AI Direct が構成されていません。")
-
-        if not allow_deterministic_fallback:
-            raise RuntimeError(f"{engine.value} の実行結果を取得できませんでした。")
-
-        deterministic_started = time.monotonic()
-        sql = self._compose_select_sql(self._catalog_qualified_name(table), columns)
-        if engine == Nl2SqlEngine.SELECT_AI:
-            meta.update({"select_ai_profile": self._select_ai_profile_name(profile)})
-        elif engine == Nl2SqlEngine.SELECT_AI_AGENT:
-            meta.update(
-                {
-                    "select_ai_profile": self._select_ai_profile_name(profile),
-                    "team_name": self._select_ai_team_name(profile),
-                    "conversation_id": str(uuid.uuid4()),
-                }
-            )
-        else:
-            provider = enterprise_ai_direct_provider(
-                self._enterprise_ai_client, self._enterprise_ai_client.model_id()
-            )
-            meta.update({"provider": provider, "mode": "direct"})
-        _record_engine_timing(
-            engine_timings,
-            engine="deterministic",
-            started=deterministic_started,
-            status="success",
-        )
+        meta["select_ai_profile"] = self._select_ai_profile_name(profile)
         return GeneratedSql(
-            engine=engine,
-            generated_sql=sql,
+            generated_sql=self._compose_select_sql(self._catalog_qualified_name(table), columns),
             explanation=f"{table.logical_name} を対象に、許可された列のみを取得します。",
-            engine_meta=_engine_meta_with_timings(meta, engine_timings),
-            fallback_reason="; ".join(fallback_messages),
+            engine_meta=meta,
             schema_catalog=generation_catalog,
         )
 
@@ -24540,7 +22241,7 @@ class Nl2SqlService:
         if profile is None:
             return ""
         profile_name = self._select_ai_profile_name(profile)
-        scope_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI)
+        scope_meta = self._select_ai_asset_meta
         if scope_meta is None:
             return ""
         raw_states = scope_meta.engine_meta.get("profile_scope_states", {})
@@ -24566,268 +22267,49 @@ class Nl2SqlService:
             )
         return ""
 
-    def _select_ai_agent_known_asset_blocking_reason(self, profile: Nl2SqlProfile | None) -> str:
-        if profile is None:
-            return ""
-        profile_name = self._select_ai_profile_name(profile)
-        asset_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-        if (
-            asset_meta is not None
-            and asset_meta.profile_name == profile_name
-            and (not asset_meta.refreshed or asset_meta.status != "ready")
-        ):
-            return (
-                "Oracle Select AI Agent assets が未同期です。"
-                "Profile を再同期してから実行してください。"
-            )
-        return ""
-
-    def engine_availability(self) -> list[Nl2SqlEngineAvailability]:
-        """この環境で使える生成の方式（業務プロファイルの既定の生成方式の選択肢。#1524）。
-
-        Select AI は基準の方式で常に選べる。Select AI Agent と OCI Enterprise AI は、その方式の
-        設定の有無で決める（Select AI の資産の状態・接続の確認はしない。実行の時に確かめる）。
-        """
-
-        settings = get_settings()
-        agent_ready = bool(
-            settings.nl2sql_select_ai_enabled and settings.nl2sql_select_ai_agent_enabled
-        )
-        direct_ready = bool(
-            settings.nl2sql_enterprise_ai_direct_enabled
-            and self._enterprise_ai_client.is_configured()
-        )
-        return [
-            Nl2SqlEngineAvailability(engine=Nl2SqlEngine.SELECT_AI, available=True),
-            Nl2SqlEngineAvailability(
-                engine=Nl2SqlEngine.SELECT_AI_AGENT,
-                available=agent_ready,
-                reason="" if agent_ready else "Select AI Agent が無効になっています。",
-            ),
-            Nl2SqlEngineAvailability(
-                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-                available=direct_ready,
-                reason="" if direct_ready else _DIRECT_ENGINE_UNAVAILABLE_REASON,
-            ),
-        ]
-
-    def assert_engine_available(self, engine: Nl2SqlEngine) -> None:
-        """この環境で使えない生成の方式を、業務プロファイルの既定にさせない（#1524）。"""
-
-        for item in self.engine_availability():
-            if item.engine == engine and not item.available:
-                raise ValueError(f"この環境では選べない生成の方式です。{item.reason}")
-
-    def quality_evaluation_engine_readiness(
-        self, profile_id: str | None = None
-    ) -> dict[Nl2SqlEngine, tuple[bool, str]]:
-        """SQL 生成評価で strict 実行を試行できる engine を公開する。"""
+    def quality_evaluation_readiness(self, profile_id: str | None = None) -> tuple[bool, str]:
+        """SQL 生成評価が Select AI で SQL を作れるかと、作れない理由。"""
 
         settings = get_settings()
         profile, profile_error = self._quality_evaluation_profile(profile_id)
-        oracle_ready = bool(
+        reason = profile_error or self._select_ai_known_scope_blocking_reason(profile)
+        if not reason and not (
             self._use_oracle_runtime()
             and self._oracle_adapter.is_configured()
             and settings.nl2sql_select_ai_provider.strip()
             and settings.nl2sql_select_ai_credential_name.strip()
-        )
-        select_ai_blocking_reason = self._select_ai_known_scope_blocking_reason(profile)
-        agent_blocking_reason = self._select_ai_agent_known_asset_blocking_reason(profile)
-        select_ai_ready = bool(
-            not profile_error
-            and settings.nl2sql_select_ai_enabled
-            and oracle_ready
-            and not select_ai_blocking_reason
-        )
-        agent_ready = bool(
-            not profile_error
-            and settings.nl2sql_select_ai_agent_enabled
-            and oracle_ready
-            and not select_ai_blocking_reason
-            and not agent_blocking_reason
-        )
-        direct_ready = bool(
-            not profile_error
-            and settings.nl2sql_enterprise_ai_direct_enabled
-            and self._enterprise_ai_client.is_configured()
-        )
-        return {
-            Nl2SqlEngine.SELECT_AI: (
-                select_ai_ready,
-                (
-                    ""
-                    if select_ai_ready
-                    else (
-                        profile_error
-                        or select_ai_blocking_reason
-                        or "Oracle Select AI の接続・credential・profile が未構成です。"
-                    )
-                ),
-            ),
-            Nl2SqlEngine.SELECT_AI_AGENT: (
-                agent_ready,
-                (
-                    ""
-                    if agent_ready
-                    else (
-                        profile_error
-                        or select_ai_blocking_reason
-                        or agent_blocking_reason
-                        or "Oracle Select AI Agent の接続・credential・team が未構成です。"
-                    )
-                ),
-            ),
-            Nl2SqlEngine.ENTERPRISE_AI_DIRECT: (
-                direct_ready,
-                (
-                    ""
-                    if direct_ready
-                    else profile_error or "OCI Enterprise AI Direct が構成されていません。"
-                ),
-            ),
-        }
+        ):
+            reason = "Oracle Select AI の接続・credential・profile が未構成です。"
+        return not reason, reason
 
     def generate_sql_strict_for_quality_evaluation(
         self,
         *,
         question: str,
-        engine: Nl2SqlEngine,
         profile_id: str,
         timeout_seconds: float | None = None,
-        max_retries: int | None = None,
         ontology_context: str | None = None,
         use_glossary: bool = False,
     ) -> GeneratedSql:
-        """fallback を一切許さず、選択された engine だけで SQL を生成する。
+        """deterministic の代わりの SQL を許さず、Select AI だけで SQL を生成する。
 
         ``ontology_context`` は SQL の生成のジョブと同じ組み立て
         （``published_generation_ontology_context``）で作った公開版の文脈を渡す（#6348）。
         """
 
-        ready, reason = self.quality_evaluation_engine_readiness(profile_id=profile_id).get(
-            engine, (False, "未対応の engine です。")
-        )
+        ready, reason = self.quality_evaluation_readiness(profile_id=profile_id)
         if not ready:
             raise RuntimeError(reason)
-        profile = self.get_profile(profile_id)
-        allowed = self._resolve_allowed_objects(profile_id, AllowedObjects())
-        row_limit = self._resolve_row_limit(profile_id, None)
         return self._generate_sql(
-            engine,
             question,
-            profile,
-            allowed,
-            row_limit,
-            [],
+            self.get_profile(profile_id),
+            self._resolve_allowed_objects(profile_id, AllowedObjects()),
+            self._resolve_row_limit(profile_id, None),
             None,
             ontology_context,
             use_glossary=use_glossary,
-            allow_deterministic_fallback=False,
+            allow_deterministic=False,
             runtime_timeout_seconds=timeout_seconds,
-            runtime_max_retries=max_retries,
-        )
-
-    def _generate_enterprise_ai_direct_sql(
-        self,
-        *,
-        question: str,
-        profile: Nl2SqlProfile,
-        allowed: AllowedObjects,
-        row_limit: int | None,
-        fallback_messages: list[str],
-        meta: dict[str, Any],
-        learning_examples: list[LearningExample],
-        catalog: SchemaCatalog,
-        ontology_context: Any | None = None,
-        use_glossary: bool = False,
-        runtime_timeout_seconds: float | None = None,
-        runtime_max_retries: int | None = None,
-        engine_timings: list[dict[str, Any]] | None = None,
-        sql_requirement: SqlRequirementSpec | None = None,
-        generation_feedback: dict[str, Any] | None = None,
-    ) -> GeneratedSql:
-        engine_timings = engine_timings if engine_timings is not None else []
-        context = self._enterprise_ai_schema_context(
-            profile=profile,
-            allowed=allowed,
-            catalog=catalog,
-            learning_examples=learning_examples,
-            use_glossary=use_glossary,
-        )
-        if ontology_context is not None:
-            context = "\n".join(
-                [
-                    context,
-                    "ontology_generation_context:",
-                    self._ontology_generation_context_prompt(ontology_context),
-                ]
-            )
-        if sql_requirement is not None:
-            # 直接の LLM: 回答前の確認の要件を、必ず守る条件として prompt に入れる（#1439）。
-            context = "\n".join([context, sql_requirement.prompt_block()])
-        if generation_feedback is not None:
-            context += "\nsql_validation_feedback:\n" + json.dumps(
-                generation_feedback, ensure_ascii=False
-            )
-        system_prompt = self._enterprise_ai_sql_system_prompt()
-        generate_kwargs: dict[str, Any] = {
-            "prompt": question,
-            "context": context,
-            "system_prompt": system_prompt,
-            "response_format": response_format(SqlOutput),
-        }
-        if runtime_timeout_seconds is not None:
-            generate_kwargs["timeout_seconds"] = runtime_timeout_seconds
-        if runtime_max_retries is not None:
-            generate_kwargs["max_retries"] = runtime_max_retries
-        call_started = time.monotonic()
-        try:
-            raw_text = call_with_model_purpose(
-                "sql.generate", self._enterprise_ai_client.generate, **generate_kwargs
-            )
-        except EnterpriseAiDirectError as exc:
-            _record_engine_timing(
-                engine_timings,
-                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT.value,
-                started=call_started,
-                status="failed",
-                error=str(exc),
-            )
-            raise
-        sql, explanation = self._extract_enterprise_ai_sql(raw_text)
-        if not sql:
-            _record_engine_timing(
-                engine_timings,
-                engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT.value,
-                started=call_started,
-                status="failed",
-                error="OCI Enterprise AI response から SQL を抽出できません。",
-            )
-            raise EnterpriseAiDirectError("OCI Enterprise AI response から SQL を抽出できません。")
-        _record_engine_timing(
-            engine_timings,
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT.value,
-            started=call_started,
-            status="success",
-        )
-        model_id = self._enterprise_ai_client.model_id()
-        provider = enterprise_ai_direct_provider(self._enterprise_ai_client, model_id)
-        meta.update(
-            {
-                "provider": provider,
-                "mode": "direct",
-                "runtime": provider,
-                "model": model_id,
-                "response_format": "json_schema",
-            }
-        )
-        return GeneratedSql(
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            generated_sql=sql,
-            explanation=explanation or "OCI Enterprise AI Direct で SQL を生成しました。",
-            engine_meta=meta,
-            fallback_reason="; ".join(fallback_messages),
-            schema_catalog=catalog,
         )
 
     def get_profile_schema(self, arguments: ProfileSchemaInput) -> ProfileSchemaPage:
@@ -25026,7 +22508,6 @@ class Nl2SqlService:
         profile: Nl2SqlProfile,
         allowed: AllowedObjects,
         catalog: SchemaCatalog,
-        learning_examples: list[LearningExample] | None = None,
         use_glossary: bool = True,
         include_constraint_evidence: bool = False,
     ) -> str:
@@ -25108,199 +22589,57 @@ class Nl2SqlService:
                 if checks:
                     lines.append("check_constraints:")
                     lines.extend("- " + json.dumps(check, ensure_ascii=False) for check in checks)
-        learning_context = self._learning_examples_context(learning_examples or [])
-        if learning_context:
-            lines.append(learning_context)
         return "\n".join(line for line in lines if line.strip())
-
-    def _enterprise_ai_sql_system_prompt(self) -> str:
-        return (
-            "## Step 1: 質問と利用できる表・列を確認する\n"
-            "あなたは Oracle AI Database 向け NL2SQL エンジンです。"
-            "\n- 与えられた schema/context の表と列だけを使用してください。"
-            "\n- FROM/JOIN の物理 object は必ず OWNER.OBJECT で修飾してください。"
-            "\n\n## Step 2: 読み取り用の SQL を組み立てる\n"
-            "DDL/DML/PLSQL/複数 statement/説明付き markdown は禁止です。"
-            "\n- 必ず SELECT または WITH で始まる 1 つの Oracle SQL を生成してください。"
-            "\n- 質問に件数の指定が無い限り、FETCH FIRST n ROWS ONLY などの行数制限を"
-            "勝手に付けないでください。"
-            "\n\n## Step 3: SQL と説明を返す\n"
-            '出力は JSON のみ: {"sql":"...", "explanation":"..."}。'
-            "説明は日本語で簡潔にしてください。"
-        )
-
-    def _extract_enterprise_ai_sql(self, raw_text: str) -> tuple[str, str]:
-        try:
-            output = SqlOutput.model_validate_json(raw_text)
-        except ValueError as exc:
-            raise EnterpriseAiDirectError(
-                "SQL 生成応答が指定 JSON Schema を満たしていません。",
-                code="response_format",
-                retryable=True,
-            ) from exc
-        return output.sql.strip(), output.explanation.strip()
-
-    def _extract_select_from_text(self, text: str) -> str:
-        match = re.search(r"\b(with|select)\b.+", text.strip(), flags=re.IGNORECASE | re.DOTALL)
-        if not match:
-            return ""
-        return match.group(0).split(";", 1)[0].strip()
 
     def _generate_oracle_sql(
         self,
         *,
-        engine: Nl2SqlEngine,
         question: str,
         profile: Nl2SqlProfile,
-        fallback_messages: list[str],
         meta: dict[str, Any],
-        learning_examples: list[LearningExample],
-        select_ai_overrides: SelectAiRequestOverrides | None = None,
-        ontology_context: Any | None = None,
-        runtime_timeout_seconds: float | None = None,
-        runtime_max_retries: int | None = None,
-        engine_timings: list[dict[str, Any]] | None = None,
-        sql_requirement: SqlRequirementSpec | None = None,
+        select_ai_overrides: SelectAiRequestOverrides | None,
+        ontology_context: Any | None,
+        runtime_timeout_seconds: float | None,
+        sql_requirement: SqlRequirementSpec | None,
     ) -> GeneratedSql:
-        engine_timings = engine_timings if engine_timings is not None else []
         self._assert_select_ai_scope_ready(profile)
-        asset_meta = self._asset_meta.get(engine)
-        expected_profile_name = self._select_ai_profile_name(profile)
-        if (
-            asset_meta is not None
-            and asset_meta.profile_name == expected_profile_name
-            and (not asset_meta.refreshed or asset_meta.status != "ready")
-        ):
-            raise OracleAdapterError(
-                "Oracle Select AI asset の object scope が未同期です。"
-                "業務プロファイルを再同期してから実行してください。"
-            )
-        runtime_question = question
+        profile_name = self._select_ai_profile_name(profile)
         if sql_requirement is not None:
-            # Select AI / Select AI Agent: 要件を明確な質問の文にする（#1439）。
-            runtime_question = sql_requirement.question_with_requirements(question)
-        ontology_instructions = (
-            self._ontology_generation_context_prompt(ontology_context)
-            if ontology_context is not None
-            else ""
+            # 要件を明確な質問の文にする（#1439）。
+            question = sql_requirement.question_with_requirements(question)
+        select_ai_kwargs: dict[str, Any] = {"profile_name": profile_name, "question": question}
+        attributes = self._select_ai_generate_attributes(
+            profile,
+            select_ai_overrides,
+            ontology_context=ontology_context,
+            sql_requirement=sql_requirement,
         )
-        if engine == Nl2SqlEngine.SELECT_AI:
-            profile_name = self._select_ai_profile_name(profile)
-            attributes = self._select_ai_generate_attributes(
-                profile,
-                select_ai_overrides,
-                ontology_context=ontology_context,
-                sql_requirement=sql_requirement,
+        if attributes:
+            select_ai_kwargs["attributes"] = attributes
+        if runtime_timeout_seconds is not None:
+            select_ai_kwargs["call_timeout_seconds"] = runtime_timeout_seconds
+        sql = self._oracle_adapter.generate_select_ai_sql(**select_ai_kwargs)
+        if not sql:
+            raise OracleAdapterError("Select AI から SQL を取得できませんでした。")
+        meta.update({"select_ai_profile": profile_name, "runtime": "oracle"})
+        if attributes:
+            request_instructions = (
+                select_ai_overrides.additional_instructions.strip()
+                if select_ai_overrides is not None
+                else ""
             )
-            if attributes:
-                select_ai_kwargs: dict[str, Any] = {
-                    "profile_name": profile_name,
-                    "question": runtime_question,
-                    "attributes": attributes,
-                }
-            else:
-                select_ai_kwargs = {
-                    "profile_name": profile_name,
-                    "question": runtime_question,
-                }
-            if runtime_timeout_seconds is not None:
-                select_ai_kwargs["call_timeout_seconds"] = runtime_timeout_seconds
-            call_started = time.monotonic()
-            try:
-                sql = self._oracle_adapter.generate_select_ai_sql(**select_ai_kwargs)
-            except OracleAdapterError as exc:
-                _record_engine_timing(
-                    engine_timings,
-                    engine=engine.value,
-                    started=call_started,
-                    status="failed",
-                    error=str(exc),
-                )
-                raise
-            meta.update({"select_ai_profile": profile_name, "runtime": "oracle"})
-            if attributes:
-                request_instructions = (
-                    select_ai_overrides.additional_instructions.strip()
-                    if select_ai_overrides is not None
-                    else ""
-                )
-                meta.update(
-                    {
-                        "select_ai_role_applied": "role" in attributes,
-                        "select_ai_role_length": len(attributes.get("role", "")),
-                        "select_ai_additional_instructions_applied": bool(request_instructions),
-                        "select_ai_additional_instructions_length": len(request_instructions),
-                    }
-                )
-        else:
-            runtime_question = _select_ai_comparison_question(runtime_question)
-            team_name = self._select_ai_runtime_team_name(profile)
-            tool_name = self._select_ai_agent_asset_names(profile)["tool"]
-            if ontology_instructions:
-                runtime_question = "\n\n".join(
-                    [
-                        runtime_question,
-                        "確認済み Ontology コンテキスト:",
-                        ontology_instructions,
-                    ]
-                )
-            if sql_requirement is not None:
-                runtime_question = "\n\n".join([runtime_question, sql_requirement.prompt_block()])
-            agent_kwargs: dict[str, Any] = {
-                "team_name": team_name,
-                "expected_profile": expected_profile_name,
-                "question": runtime_question,
-                "tool_name": tool_name,
-                # 再試行を切った呼び出し（品質評価の 1 試行）ではツール選択も再試行しない（#6481）。
-                "retry_tool_selection": runtime_max_retries != 0,
-            }
-            if runtime_timeout_seconds is not None:
-                agent_kwargs["call_timeout_seconds"] = runtime_timeout_seconds
-            call_started = time.monotonic()
-            try:
-                sql, conversation_id = self._oracle_adapter.run_select_ai_agent_team(**agent_kwargs)
-            except OracleAdapterError as exc:
-                _record_engine_timing(
-                    engine_timings,
-                    engine=engine.value,
-                    started=call_started,
-                    status="failed",
-                    error=str(exc),
-                )
-                raise
-            run_mode, run_warning = _select_ai_agent_run_mode(conversation_id)
             meta.update(
                 {
-                    "select_ai_profile": self._select_ai_profile_name(profile),
-                    "team_name": team_name,
-                    "conversation_id": conversation_id,
-                    "agent_run_mode": run_mode,
-                    "runtime": "oracle",
+                    "select_ai_role_applied": "role" in attributes,
+                    "select_ai_role_length": len(attributes.get("role", "")),
+                    "select_ai_additional_instructions_applied": bool(request_instructions),
+                    "select_ai_additional_instructions_length": len(request_instructions),
                 }
             )
-            if run_warning:
-                fallback_messages.append(run_warning)
-        if not sql:
-            _record_engine_timing(
-                engine_timings,
-                engine=engine.value,
-                started=call_started,
-                status="failed",
-                error="Oracle engine から SQL を取得できませんでした。",
-            )
-            raise OracleAdapterError("Oracle engine から SQL を取得できませんでした。")
-        _record_engine_timing(
-            engine_timings,
-            engine=engine.value,
-            started=call_started,
-            status="success",
-        )
         return GeneratedSql(
-            engine=engine,
             generated_sql=sql,
             explanation="SQL を生成しました。",
             engine_meta=meta,
-            fallback_reason="; ".join(fallback_messages),
         )
 
     def _ontology_generation_context_prompt(self, context: Any) -> str:
@@ -25489,36 +22828,6 @@ class Nl2SqlService:
         if business_profile_names is None:
             return True
         return profile_name.strip().upper() in business_profile_names
-
-    def _select_ai_team_name(self, profile: Nl2SqlProfile) -> str:
-        prefix = get_settings().nl2sql_select_ai_profile_prefix.strip() or "NL2SQL"
-        return _oracle_agent_asset_name(prefix=prefix, profile_key=profile.id, suffix="TEAM")
-
-    def _select_ai_runtime_team_name(self, profile: Nl2SqlProfile) -> str:
-        profile_name = self._select_ai_profile_name(profile)
-        asset_meta = self._asset_meta.get(Nl2SqlEngine.SELECT_AI_AGENT)
-        if asset_meta and asset_meta.profile_name == profile_name and asset_meta.team_name:
-            return asset_meta.team_name
-        return self._select_ai_team_name(profile)
-
-    def _versioned_select_ai_team_name(self, base_team_name: str) -> str:
-        suffix = uuid.uuid4().hex[:8].upper()
-        return f"{base_team_name[:118]}_V{suffix}"
-
-    def _looks_like_agent_generated_profile_conflict(self, message: str) -> bool:
-        normalized = message.upper()
-        return "AGENT$" in normalized and "PROFILE" in normalized and "ALREADY EXISTS" in normalized
-
-    def _select_ai_agent_asset_names(self, profile: Nl2SqlProfile) -> dict[str, str]:
-        prefix = get_settings().nl2sql_select_ai_profile_prefix.strip() or "NL2SQL"
-        return {
-            "tool": _oracle_agent_asset_name(prefix=prefix, profile_key=profile.id, suffix="TOOL"),
-            "agent": _oracle_agent_asset_name(
-                prefix=prefix, profile_key=profile.id, suffix="AGENT"
-            ),
-            "task": _oracle_agent_asset_name(prefix=prefix, profile_key=profile.id, suffix="TASK"),
-            "team": _oracle_agent_asset_name(prefix=prefix, profile_key=profile.id, suffix="TEAM"),
-        }
 
     def _dedupe_object_names(self, names: Sequence[str]) -> list[str]:
         seen: set[str] = set()

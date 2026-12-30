@@ -33,7 +33,7 @@ from pr_backend_core.bounded_calls import (
 
 from app.settings import Settings
 
-from .enterprise_ai_client import EnterpriseAiDirectError
+from .enterprise_ai_client import EnterpriseAiError
 
 AiCallStage = Literal["ontology_build", "metadata_sql", "embedding", "quality_evaluation"]
 
@@ -82,7 +82,7 @@ _KINDS_BY_CODE: dict[str, ErrorKind] = {
 
 def nl2sql_error_kind(exc: BaseException) -> ErrorKind | None:
     """NL2SQL の client の例外のうち、共通の分類では決まらないものの種類。"""
-    if isinstance(exc, EnterpriseAiDirectError) and exc.http_failure is None:
+    if isinstance(exc, EnterpriseAiError) and exc.http_failure is None:
         return _KINDS_BY_CODE.get(exc.code)
     return None
 

@@ -18,7 +18,6 @@ from app.features.nl2sql.incremental_store import (
     MemoryIncrementalNl2SqlRepository,
 )
 from app.features.nl2sql.models import (
-    Nl2SqlEngine,
     Nl2SqlProfile,
     ProfilePatchRequest,
     ProfileSelectAiConfig,
@@ -69,18 +68,14 @@ def _assert_raises_404(route_call: Callable[[], object]) -> None:
 
 
 class _FakeOracleCleanupAdapter:
-    def __init__(self, *, fail_agent: bool = False) -> None:
-        self.fail_agent = fail_agent
-        self.calls: list[tuple[str, dict[str, str]]] = []
-
-    def drop_select_ai_agent_assets(self, **kwargs: str) -> dict[str, str]:
-        self.calls.append(("agent", kwargs))
-        if self.fail_agent:
-            raise OracleAdapterError("agent cleanup failed")
-        return {"runtime": "oracle", "package": "DBMS_CLOUD_AI_AGENT"}
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[dict[str, str]] = []
 
     def drop_select_ai_profile(self, **kwargs: str) -> dict[str, str]:
-        self.calls.append(("profile", kwargs))
+        self.calls.append(kwargs)
+        if self.fail:
+            raise OracleAdapterError("profile cleanup failed")
         return {"runtime": "oracle", "package": "DBMS_CLOUD_AI"}
 
 
@@ -346,11 +341,7 @@ def test_default_profile_delete_uses_shared_physical_delete_and_cleanup(
 
     assert deleted is not None
     assert deleted.profile.id == "default"
-    assert [item.engine for item in deleted.oracle_cleanup] == [
-        Nl2SqlEngine.SELECT_AI_AGENT,
-        Nl2SqlEngine.SELECT_AI,
-    ]
-    assert {item.status for item in deleted.oracle_cleanup} == {"skipped"}
+    assert [item.status for item in deleted.oracle_cleanup] == ["skipped"]
     assert service.list_profiles(include_archived=True) == []
     assert cleanup_calls == [
         ("build", "default"),
@@ -437,7 +428,6 @@ def test_profile_not_found_routes_return_404_with_incremental_repository(
             request,
         ),
         lambda: nl2sql_router.refresh_select_ai_profile(request, profile_id=missing_id),
-        lambda: nl2sql_router.refresh_select_ai_agent_assets(request, profile_id=missing_id),
     ]
 
     for route_call in cases:
@@ -475,7 +465,6 @@ def test_archived_profile_active_only_routes_return_404_with_incremental_reposit
             request,
         ),
         lambda: nl2sql_router.refresh_select_ai_profile(request, profile_id="default"),
-        lambda: nl2sql_router.refresh_select_ai_agent_assets(request, profile_id="default"),
     ]
 
     for route_call in cases:
@@ -522,7 +511,7 @@ def test_restricted_profile_search_uses_current_summary_etag_after_update(
     assert second_page.items[0].etag != first_summary.etag
 
 
-def test_profile_delete_executes_oracle_agent_then_profile_cleanup(
+def test_profile_delete_executes_oracle_profile_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
@@ -533,14 +522,8 @@ def test_profile_delete_executes_oracle_agent_then_profile_cleanup(
     deleted = service.delete_profile_with_oracle_cleanup("default")
 
     assert deleted.profile.id == "default"
-    assert [item.engine for item in deleted.oracle_cleanup] == [
-        Nl2SqlEngine.SELECT_AI_AGENT,
-        Nl2SqlEngine.SELECT_AI,
-    ]
-    assert [call[0] for call in adapter.calls] == ["agent", "profile"]
-    assert adapter.calls[0][1]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
-    assert adapter.calls[0][1]["team_name"] == "NL2SQL_DEFAULT_TEAM"
-    assert adapter.calls[1][1]["profile_name"] == "NL2SQL_DEFAULT_PROFILE"
+    assert [item.status for item in deleted.oracle_cleanup] == ["cleaned"]
+    assert adapter.calls == [{"profile_name": "NL2SQL_DEFAULT_PROFILE"}]
     assert service.list_profiles(include_archived=True) == []
 
 
@@ -560,14 +543,18 @@ def test_cleanup_archived_profile_uses_stored_select_ai_profile_name(
     )
     service.archive_profile(profile.id)
 
+    # 確認語が無ければ Oracle を呼ばない。
+    unconfirmed = service.cleanup_select_ai_assets(profile_id=profile.id)
+    assert (unconfirmed[0].status, unconfirmed[0].executed) == ("confirmation_required", False)
+    assert adapter.calls == []
+
     cleanup = service.cleanup_select_ai_assets(
         profile_id=profile.id,
-        engines=[Nl2SqlEngine.SELECT_AI],
         confirmation="ADMIN_EXECUTE",
     )
 
     assert cleanup[0].profile_name == "SALES_PROFILE"
-    assert adapter.calls == [("profile", {"profile_name": "SALES_PROFILE"})]
+    assert adapter.calls == [{"profile_name": "SALES_PROFILE"}]
 
 
 def test_profile_delete_stale_etag_does_not_cleanup_oracle_assets(
@@ -589,31 +576,25 @@ def test_profile_delete_stale_etag_does_not_cleanup_oracle_assets(
 
 def test_profile_delete_oracle_cleanup_failure_keeps_profile(
     monkeypatch: pytest.MonkeyPatch,
-    admin_audits: Callable[[], list[AuditLogEntry]],
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    adapter = _FakeOracleCleanupAdapter(fail_agent=True)
+    adapter = _FakeOracleCleanupAdapter(fail=True)
     monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
     monkeypatch.setattr(service, "_oracle_adapter", adapter)
 
     with pytest.raises(ProfileOracleCleanupFailed):
         service.delete_profile_with_oracle_cleanup("default")
 
-    assert [call[0] for call in adapter.calls] == ["agent", "profile"]
+    assert len(adapter.calls) == 1
     assert service.get_profile("default").id == "default"
-    _assert_partial_cleanup_audit(admin_audits, service)
 
 
-def test_assets_cleanup_audits_a_partial_failure(
-    monkeypatch: pytest.MonkeyPatch, admin_audits: Callable[[], list[AuditLogEntry]]
+def test_assets_cleanup_warns_when_the_audit_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
     monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
-    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter(fail_agent=True))
-    engines = [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT]
-
-    service.cleanup_select_ai_assets("default", engines, confirmation="ADMIN_EXECUTE")
-    _assert_partial_cleanup_audit(admin_audits, service)
+    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter())
 
     # 資産はもう消えているので、監査を書けなくても失敗にせず、警告を添えて返す。
     class _Unwritable:
@@ -621,30 +602,19 @@ def test_assets_cleanup_audits_a_partial_failure(
             raise RuntimeError("DB に書けない")
 
     monkeypatch.setattr(service, "_admin_audit_log", _Unwritable)
-    cleaned = service.cleanup_select_ai_assets("default", engines, confirmation="ADMIN_EXECUTE")
+    cleaned = service.cleanup_select_ai_assets("default", confirmation="ADMIN_EXECUTE")
     assert cleaned[0].executed is True
     assert "監査ログに記録できませんでした" in cleaned[0].warning
 
-    monkeypatch.setattr(service, "_oracle_adapter", _FakeOracleCleanupAdapter())
     deleted = service.delete_profile_with_oracle_cleanup("default")
     assert "監査ログに記録できませんでした" in deleted.oracle_cleanup[0].warning
-
-
-def _assert_partial_cleanup_audit(
-    admin_audits: Callable[[], list[AuditLogEntry]], service: Nl2SqlService
-) -> None:
-    [entry] = admin_audits()
-    assert entry.result == "failure"
-    assert entry.detail["outcome"] == "partial"
-    assert (entry.target_id, entry.target_name) == ("default", service.get_profile("default").name)
-    assert "agent cleanup failed" in entry.restricted["error_message"]
 
 
 def test_profile_delete_oracle_cleanup_failure_returns_502(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    adapter = _FakeOracleCleanupAdapter(fail_agent=True)
+    adapter = _FakeOracleCleanupAdapter(fail=True)
     monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
     monkeypatch.setattr(service, "_oracle_adapter", adapter)
     monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)

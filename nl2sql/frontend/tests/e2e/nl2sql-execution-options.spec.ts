@@ -188,9 +188,6 @@ async function mockNl2SqlWorkbenchApi(page: Page) {
       recommended_allowed_objects: { table_names: ["APP.INVOICES"], columns: {} },
     })
   );
-  await page.route("**/api/nl2sql/similar-history", (route) =>
-    fulfillJson(route, { items: [] })
-  );
   await page.route("**/api/nl2sql/rewrite", (route) => {
     state.rewritePayload = route.request().postDataJSON() as Record<string, unknown>;
     return fulfillJson(route, {
@@ -226,9 +223,7 @@ async function mockNl2SqlWorkbenchApi(page: Page) {
         elapsed_ms: item.elapsed_ms,
       })),
       result: {
-        engine: "select_ai",
         engine_meta: { runtime: "oracle", select_ai_profile: "NL2SQL_DEFAULT_PROFILE" },
-        fallback_reason: "",
         original_question: "請求金額を確認したい",
         rewritten_question: "書き換え後の請求金額",
         generated_sql: "SELECT TOTAL_AMOUNT FROM INVOICES",
@@ -294,7 +289,6 @@ async function mockNl2SqlWorkbenchApi(page: Page) {
         },
         show_prompt: {
           available: true,
-          engine: "select_ai",
           action: "showprompt",
           prompt: "Select AI prompt body\nUse APP.INVOICES only.",
           unavailable_reason: "",
@@ -564,7 +558,6 @@ test("回答前の確認は「この内容で SQL を生成して実行」で、
   expect(calls.createPayload).toMatchObject({
     question: REQUIREMENT_QUESTION,
     profile_id: "default",
-    engine: "select_ai",
     profile_confirmation_token: "profile-confirmation-token",
     clarification_mode: "guided",
   });
@@ -615,7 +608,7 @@ test("editing the question clears the previous rewrite card", async ({ page }) =
   await expectNoHorizontalOverflow(page);
 });
 
-test("select ai overrides show inactive notice for other engines and role can collapse", async ({
+test("Select AI への今回だけの指示を job に渡し、ロールの欄は畳める", async ({
   page,
 }) => {
   const api = await mockNl2SqlWorkbenchApi(page);
@@ -633,61 +626,16 @@ test("select ai overrides show inactive notice for other engines and role can co
   await expect(roleDisclosure).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByLabel("アシスタントロール")).toBeHidden();
 
-  await page.getByRole("button", { name: /Enterprise AI Direct/ }).click();
-  const executionOptionsDisclosure = page.getByRole("button", { name: /実行オプション/ });
-  await expect(executionOptionsDisclosure).toContainText("条件あり");
-  await executionOptionsDisclosure.click();
-  await expect(page.getByText("今回だけの生成条件は Select AI 実行時のみ適用されます。")).toBeVisible();
   await page.locator("#nl2sql-question-input").fill("請求金額を確認したい");
   await page.getByRole("button", { name: "SQL を生成して実行" }).click();
   await expect.poll(() => api.jobPayload).not.toBeNull();
   expect(api.jobPayload).toMatchObject({
-    engine: "enterprise_ai_direct",
-    select_ai_overrides: null,
-  });
-
-  api.jobPayload = null;
-  await page.getByRole("button", { name: /^Select AI 質問に表や項目/ }).click();
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect.poll(() => api.jobPayload).not.toBeNull();
-  expect(api.jobPayload).toMatchObject({
-    engine: "select_ai",
     select_ai_overrides: {
       role: "財務 SQL アシスタントとして回答する。",
       additional_instructions: "最新月だけを対象にする。",
     },
   });
   await expectNoHorizontalOverflow(page);
-});
-
-test("実行エンジンの初期の選択は業務プロファイルの既定の生成方式 (#1524)", async ({ page }) => {
-  const api = await mockNl2SqlWorkbenchApi(page);
-  // 後から登録した route が先に当たる。
-  await page.route("**/api/nl2sql/profiles/default/usage-context", (route) =>
-    fulfillJson(route, {
-      id: profile.id,
-      name: profile.name,
-      category: profile.category,
-      description: profile.description,
-      allowed_tables: profile.allowed_tables,
-      allowed_views: profile.allowed_views,
-      default_engine: "select_ai_agent",
-      archived: profile.archived,
-      object_scope_version: 1,
-      version: profile.version,
-      etag: profile.etag,
-      updated_at: profile.updated_at,
-    })
-  );
-  await page.goto("/query");
-  await expect(page.getByRole("button", { name: /^Select AI Agent/ })).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
-  await page.locator("#nl2sql-question-input").fill("請求金額を確認したい");
-  await page.getByRole("button", { name: "SQL を生成して実行" }).click();
-  await expect.poll(() => api.jobPayload).not.toBeNull();
-  expect(api.jobPayload).toMatchObject({ engine: "select_ai_agent" });
 });
 
 test("execution options keep ontology toggle usable at mobile width", async ({ page }) => {
@@ -744,7 +692,7 @@ test("用語置換が起きないときは書き換えカードを表示せず�
   await expect(page.getByText("変更前の質問")).toHaveCount(0);
 });
 
-test("Select AI Credential が無いと Select AI の生成の前に事前条件を示して実行を止め、Enterprise AI は止めない (#1688)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("Select AI Credential が無いと生成の前に事前条件を示して実行を止め、作成後は実行できる (#1688)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await mockNl2SqlWorkbenchApi(page);
   const readiness = { exists: false };
   await page.route("**/api/nl2sql/select-ai/credential-readiness", (route) =>
@@ -756,13 +704,12 @@ test("Select AI Credential が無いと Select AI の生成の前に事前条件
   );
   await page.goto("/query");
   await page.locator("#nl2sql-question-input").fill("請求金額を確認したい");
-  await page.getByRole("button", { name: /^Select AI(?! Agent)/ }).click();
 
   const precondition = page.getByTestId("nl2sql-credential-precondition");
   const run = page.getByRole("button", { name: "SQL を生成して実行" });
   await expect(precondition).toContainText("Select AI Credential が作成されていません");
   await expect(precondition).toContainText(
-    "Select AI・Select AI Agent での SQL の生成には Select AI Credential（NL2SQL_OCI_CRED）が必要で、作成するまでSQL を生成して実行できません。"
+    "SQL の生成には Select AI Credential（NL2SQL_OCI_CRED）が必要で、作成するまでSQL を生成して実行できません。"
   );
   await expect(precondition.getByRole("link", { name: "Select AI Credential を開く" })).toHaveAttribute(
     "href",
@@ -777,19 +724,10 @@ test("Select AI Credential が無いと Select AI の生成の前に事前条件
   await precondition.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("query-credential-missing.png") });
 
-  // Select AI Agent も止める。OCI Enterprise AI の直接の生成は Credential を使わないので止めない。
-  await page.getByRole("button", { name: /^Select AI Agent/ }).click();
-  await expect(precondition).toBeVisible();
-  await page.getByRole("button", { name: /^Enterprise AI Direct/ }).click();
-  await expect(precondition).toHaveCount(0);
-  await expect(run).toBeEnabled();
-
-  // Credential を作った後に「再試行」すると、Select AI でも実行できる。
-  await page.getByRole("button", { name: /^Select AI(?! Agent)/ }).click();
+  // Credential を作った後に「再試行」すると、実行できる。
   readiness.exists = true;
   await precondition.getByRole("button", { name: "再試行" }).click();
   await expect(precondition).toHaveCount(0);
   await run.click();
   await expect.poll(() => api.jobPayload).not.toBeNull();
-  expect(api.jobPayload).toMatchObject({ engine: "select_ai" });
 });

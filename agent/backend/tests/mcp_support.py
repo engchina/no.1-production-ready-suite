@@ -202,7 +202,6 @@ class Nl2SqlQueryIn(_ContractInput):
     answer: Nl2SqlRequirementAnswerIn | None = None
     # 利用者が確認せずに SQL を生成するよう選んだ（#1839）。answer と一緒には指定しない。
     skip_clarification: bool = False
-    model_id: str | None = Field(default=None, max_length=256)
 
     @model_validator(mode="after")
     def _skip_without_answer(self) -> Nl2SqlQueryIn:
@@ -243,7 +242,7 @@ class Nl2SqlRecommendProfileIn(_ContractInput):
 
 
 # NL2SQL の MCP の出力の形の版（nl2sql-tools.json の schema_version。#3240）。
-NL2SQL_OUTPUT_SCHEMA_VERSION = 6
+NL2SQL_OUTPUT_SCHEMA_VERSION = 7
 
 
 def nl2sql_requirement(status: str = "applied", **extra: Any) -> dict[str, Any]:

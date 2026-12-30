@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.features.nl2sql.models import AllowedObjects, Nl2SqlEngine, Nl2SqlProfile
+from app.features.nl2sql.models import AllowedObjects, Nl2SqlProfile
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationDeterministicAnalysis,
@@ -95,12 +95,10 @@ def test_job_lease_cancellation_and_result_rollback(
     repo = OracleQualityEvaluationRepository(connection_factory=adapter.connection)
     job_id = uuid4().hex
     now = datetime.now(UTC)
-    engine = Nl2SqlEngine.SELECT_AI
     job = QualityEvaluationJobRecord(
         job_id=job_id,
         profile_id=job_id,
         profile_name="合成評価",
-        engines=[engine],
         repeat_count=1,
         cases=[],
         total_attempts=2,
@@ -121,7 +119,6 @@ def test_job_lease_cancellation_and_result_rollback(
         excel_row=2,
         question="番号を表示",
         expected_sql="SELECT 1 FROM DUAL",
-        engine=engine,
         repetition_no=1,
         created_at=now.isoformat(),
     )
@@ -189,13 +186,11 @@ def test_cancel_waits_for_result_being_saved(live_catalog_adapter: OracleNl2SqlA
     slow = OracleQualityEvaluationRepository(connection_factory=held_connection)
     job_id = uuid4().hex
     now = datetime.now(UTC).isoformat()
-    engine = Nl2SqlEngine.SELECT_AI
     repo.save_job(
         QualityEvaluationJobRecord(
             job_id=job_id,
             profile_id=job_id,
             profile_name="合成評価",
-            engines=[engine],
             repeat_count=1,
             cases=[],
             total_attempts=2,
@@ -212,7 +207,6 @@ def test_cancel_waits_for_result_being_saved(live_catalog_adapter: OracleNl2SqlA
         question="番号を表示",
         expected_sql="SELECT 1 FROM DUAL",
         generated_sql="SELECT 1 FROM DUAL",
-        engine=engine,
         repetition_no=1,
         created_at=now,
     )

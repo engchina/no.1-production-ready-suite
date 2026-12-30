@@ -24,7 +24,6 @@ import {
   FormStatus,
   ProcessingIndicator,
   FieldSkeleton,
-  ListSkeleton,
   useActionPending,
   CombinedBanner,
 } from "@production-ready/ui";
@@ -37,7 +36,6 @@ import {
   useState,
 } from "react";
 import { ListPlus,
-  BookOpenText,
   Database,
   Play,
   RefreshCw,
@@ -50,7 +48,6 @@ import { ListPlus,
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
-import { EmptyState } from "@/components/StateViews";
 import { useAuth } from "@/features/security/AuthProvider";
 import {
   CAPABILITY_PERMISSIONS,
@@ -64,8 +61,6 @@ import { formatDateTime } from "@/lib/format";
 import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { DbObjectPanelHeader } from "./components/DbObjectManagementShared";
-import { EngineSelector } from "./components/EngineSelector";
-import { useProfileEngine } from "./useProfileEngine";
 import { GuidedClarificationPanel } from "./components/GuidedClarificationPanel";
 import { Nl2SqlExecutionOptionsPanel } from "./components/Nl2SqlExecutionOptionsPanel";
 import { QueryResultCard } from "./components/QueryResultTable";
@@ -86,7 +81,6 @@ import { SelectAiFeedbackAddPanel } from "./components/SelectAiFeedbackAddPanel"
 import { isJobInFlight } from "./jobPersistence";
 import { submitNl2SqlJob } from "./jobSubmission";
 import { SelectAiCredentialPrecondition } from "./components/SelectAiCredentialPrecondition";
-import { engineUsesSelectAiCredential } from "./selectAiCredentialReadiness";
 import { useSelectAiCredentialReadiness } from "./useSelectAiCredentialReadiness";
 import { prefillFromSearchParams, type QueryPrefill } from "./queryPrefillState";
 import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
@@ -95,7 +89,6 @@ import type {
   HistoryData,
   HistoryItem,
   JobData,
-  Nl2SqlEngine,
   Nl2SqlResult,
   ProfileRecommendationData,
   RewriteData,
@@ -103,8 +96,6 @@ import type {
   SchemaCatalog,
   SchemaObjectDetail,
   SchemaTable,
-  SimilarHistoryData,
-  SimilarHistoryItem,
 } from "./types";
 import { formatDbObjectName } from "./dbObjectIdentity";
 import { useNl2SqlJobPolling } from "./useNl2SqlJobPolling";
@@ -129,16 +120,8 @@ function profileRecommendationSignature(question: string, profileId: string) {
   return `${question}\u0000${profileId}`;
 }
 
-function goodFeedbackSimilarHistory(items: SimilarHistoryItem[]): SimilarHistoryItem[] {
-  return items;
-}
-
 /** 「SQL を生成して実行」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const QUERY_CREDENTIAL_PRECONDITION_ID = "nl2sql-credential-precondition";
-
-function engineUsesSimilarHistoryFewShot(engine: Nl2SqlEngine): boolean {
-  return engine !== "select_ai" && engine !== "select_ai_agent";
-}
 
 type PageErrorSource = "profile-load" | "schema-load" | "schema-refresh" | "sample-import";
 /**
@@ -154,10 +137,8 @@ type PageError = {
 } | null;
 
 const PROFILE_RECOMMENDATION_APPLY_THRESHOLD = 0.3;
-/** 参考履歴の 1 件（質問・理由・SQL の枠〔max-h-28〕）の高さの Skeleton。狭い幅は点数が下の行に回る分だけ高い（#4649）。 */
-const SIMILAR_HISTORY_ROW_SKELETON_CLASS = "h-[13rem] sm:h-[11.25rem]";
 // URL で受け取るクエリ画面の初期値（一度だけ適用して URL から消す）。
-const QUERY_PREFILL_KEYS = ["question", "engine", "profile_id"];
+const QUERY_PREFILL_KEYS = ["question", "profile_id"];
 /** 「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。押したボタンだけを回す。#821）。 */
 /** DB 構造の再取得の失敗の案内の「DB 構造を再取得」。進行はその案内の中に出す（#2034）。 */
 const WORKBENCH_SCHEMA_REFRESH_NOTICE = "workbench-notice";
@@ -245,11 +226,6 @@ function ExecutableNl2SqlWorkbench() {
   // 生成 SQL を確かめられるよう空の results を持つ result を返すので、結果の表はこれで出し分ける（#917）。
   const [resultExecuted, setResultExecuted] = useState(false);
   const [recommendation, setRecommendation] = useState<ProfileRecommendationData | null>(null);
-  const [similarHistory, setSimilarHistory] = useState<SimilarHistoryItem[]>([]);
-  const [similarHistoryLoading, setSimilarHistoryLoading] = useState(false);
-  const [similarHistorySearchCompleted, setSimilarHistorySearchCompleted] = useState(false);
-  const [similarHistoryPanelVisible, setSimilarHistoryPanelVisible] = useState(false);
-  const [similarHistoryUsedForGeneration, setSimilarHistoryUsedForGeneration] = useState(true);
   const [rewriteData, setRewriteData] = useState<RewriteData | null>(null);
   const [rewriteUseGlossary, setRewriteUseGlossary] = useWorkspaceState("rewriteUseGlossary", false);
   const [useOntologyContext, setUseOntologyContext] = useWorkspaceState("useOntologyContext", true);
@@ -259,7 +235,6 @@ function ExecutableNl2SqlWorkbench() {
   const [executionOptionsOpen, setExecutionOptionsOpen] = useWorkspaceState("executionOptionsOpen", false);
   const [selectAiAdvancedOpen, setSelectAiAdvancedOpen] = useWorkspaceState("selectAiAdvancedOpen", false);
   const [selectAiRoleAdvancedOpen, setSelectAiRoleAdvancedOpen] = useWorkspaceState("selectAiRoleAdvancedOpen", false);
-  const [similarHistoryOpen, setSimilarHistoryOpen] = useState(false);
   const [selectAiRoleOverride, setSelectAiRoleOverride] = useWorkspaceState(`selectAiRoleOverride:${profileId}`, "");
   const [selectAiInstructionsOverride, setSelectAiInstructionsOverride] = useWorkspaceState(`selectAiInstructionsOverride:${profileId}`, "");
   const [schemaSearch, setSchemaSearch] = useWorkspaceState("schemaSearch", "");
@@ -310,13 +285,10 @@ function ExecutableNl2SqlWorkbench() {
   const [pendingPrefill, setPendingPrefill] = useState<QueryPrefill | null>(null);
   const selectedProfileQuery = useProfileUsageContext(profileId);
   const selectedProfile = selectedProfileQuery.data?.profile ?? null;
-  // 生成の方式は業務プロファイルごとに残し、選んでいなければ業務プロファイルの既定の生成方式にする（#1524）。
-  const [engine, setEngine] = useProfileEngine(profileId, selectedProfile?.default_engine);
-  // Select AI / Select AI Agent の生成は Select AI の Credential が前提（#1688）。無いと分かったら
-  // 「SQL を生成して実行」の直前に事前条件を示し、実行を止める（OCI Enterprise AI の生成は止めない）。
+  // SQL の生成は Select AI の Credential が前提（#1688）。無いと分かったら「SQL を生成して実行」の直前に
+  // 事前条件を示し、実行を止める。
   const selectAiCredential = useSelectAiCredentialReadiness();
-  const selectAiCredentialBlocked =
-    engineUsesSelectAiCredential(engine) && selectAiCredential.missing;
+  const selectAiCredentialBlocked = selectAiCredential.missing;
   const profileOptions = useMemo(() => {
     if (!selectedProfile || profiles.some((profile) => profile.id === selectedProfile.id)) {
       return profiles;
@@ -500,7 +472,7 @@ function ExecutableNl2SqlWorkbench() {
   );
   // 一覧に無いが後のページにあるかもしれない業務プロファイル。利用の情報の 404 / 403 を「使えない」として扱う。
   const [prefillProfileToVerify, setPrefillProfileToVerify] = useState("");
-  /** 初期値を入れる（別の業務プロファイルの質問・方式は、その業務プロファイルの草稿へ先に書く）。草稿の失敗で true。 */
+  /** 初期値を入れる（別の業務プロファイルの質問は、その業務プロファイルの草稿へ先に書く）。草稿の失敗で true。 */
   const applyPrefill = (prefill: QueryPrefill): boolean => {
     const otherProfile = Boolean(prefill.profileId && prefill.profileId !== profileId);
     if (prefill.question) {
@@ -510,13 +482,6 @@ function ExecutableNl2SqlWorkbench() {
           return true;
         }
       } else setQuestion(prefill.question);
-    }
-    // 生成の方式は業務プロファイルごとに残すので、別の業務プロファイルの方式はその草稿へ書く（#1524）。
-    if (prefill.engine) {
-      if (!otherProfile) setEngine(prefill.engine);
-      else if (!writeDraft(`engine:${prefill.profileId}`, prefill.engine)) {
-        setActionError(t("workspace.storageFailed"));
-      }
     }
     if (prefill.profileId) setProfileId(prefill.profileId);
     return false;
@@ -723,12 +688,6 @@ function ExecutableNl2SqlWorkbench() {
     questionTextareaRef.current?.focus();
   }, [active, guardrailBlocked]);
   const actionBusy = submitting;
-  const showSimilarHistoryPanel =
-    engineUsesSimilarHistoryFewShot(engine) &&
-    (similarHistoryPanelVisible ||
-      similarHistoryLoading ||
-      similarHistorySearchCompleted ||
-      similarHistory.length > 0);
   const beginActionFeedback = useCallback(() => {
     setActionError("");
     setActionOperationKey((current) => current + 1);
@@ -739,7 +698,6 @@ function ExecutableNl2SqlWorkbench() {
   }, []);
   const latestHistory = useMemo(() => lastMatchingHistory(history, result), [history, result]);
   const selectAiOverrides = useMemo(() => {
-    if (engine !== "select_ai") return null;
     const role = selectAiRoleOverride.trim();
     const additionalInstructions = selectAiInstructionsOverride.trim();
     if (!role && !additionalInstructions) return null;
@@ -747,7 +705,7 @@ function ExecutableNl2SqlWorkbench() {
       role,
       additional_instructions: additionalInstructions,
     };
-  }, [engine, selectAiInstructionsOverride, selectAiRoleOverride]);
+  }, [selectAiInstructionsOverride, selectAiRoleOverride]);
   // 送信 payload と結果の比較条件を同じ値から作り、実行条件の追加漏れを防ぐ。
   const requirementActive = Boolean(
     appliedRequirement
@@ -756,7 +714,6 @@ function ExecutableNl2SqlWorkbench() {
   );
   const generationRequest = {
     question: question.trim(),
-    engine,
     profile_id: profileId || null,
     ...(requirementActive && appliedRequirement
       ? { requirement_session_id: appliedRequirement.sessionId }
@@ -780,7 +737,7 @@ function ExecutableNl2SqlWorkbench() {
     return names.length > 0 ? names : null;
   }, [selectedProfile]);
 
-  // URL の初期値（question / engine / profile_id）は render 中に state へ反映し、URL からの削除は effect で行う。
+  // URL の初期値（question / profile_id）は render 中に state へ反映し、URL からの削除は effect で行う。
   // 別 Profile の質問は、その Profile の草稿（sessionStorage）へ先に書いてから Profile を切り替える。
   const [prefillDraftFailed, setPrefillDraftFailed] = useState(false);
   if (useValuesChanged([searchParams, workspaceActive])) {
@@ -889,69 +846,6 @@ function ExecutableNl2SqlWorkbench() {
       window.clearTimeout(timer);
     };
   }, [profileId, profiles.length, question]);
-
-  // 類似履歴を検索しない条件・実行中は、表示を render 中に直す（検索は下の effect で行う）。
-  const similarHistoryDisabled =
-    !engineUsesSimilarHistoryFewShot(engine) || question.trim().length < 4 || profiles.length === 0;
-  if (useValuesChanged([active, engine, profileId, profiles.length, question])) {
-    if (similarHistoryDisabled) {
-      setSimilarHistory([]);
-      setSimilarHistorySearchCompleted(false);
-      setSimilarHistoryPanelVisible(false);
-      setSimilarHistoryLoading(false);
-      setSimilarHistoryOpen(false);
-      setSimilarHistoryUsedForGeneration(true);
-    } else if (active) {
-      // 実行開始時は in-flight を abort するため .finally が走らない。
-      // 履歴パネル自体は残し、検索中ラベルだけを解除する。
-      setSimilarHistoryLoading(false);
-    }
-  }
-  useEffect(() => {
-    const trimmed = question.trim();
-    if (!engineUsesSimilarHistoryFewShot(engine) || trimmed.length < 4 || profiles.length === 0) {
-      return undefined;
-    }
-    if (active) return undefined;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSimilarHistoryPanelVisible(true);
-      setSimilarHistoryLoading(true);
-      void apiPost<SimilarHistoryData>("/api/nl2sql/similar-history", {
-        question: trimmed,
-        profile_id: profileId || null,
-        engine,
-      }, { signal: controller.signal })
-        .then((data) => {
-          if (!controller.signal.aborted) {
-            const usedForGeneration =
-              data.used_for_generation ?? engineUsesSimilarHistoryFewShot(engine);
-            const goodHistory = usedForGeneration ? goodFeedbackSimilarHistory(data.items) : [];
-            setSimilarHistory(goodHistory);
-            setSimilarHistoryUsedForGeneration(usedForGeneration);
-            setSimilarHistoryOpen(goodHistory.length > 0);
-            setSimilarHistorySearchCompleted(true);
-            setSimilarHistoryPanelVisible(true);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (!controller.signal.aborted && !isAbortError(cause)) {
-            setSimilarHistory([]);
-            setSimilarHistorySearchCompleted(false);
-            setSimilarHistoryPanelVisible(false);
-            setSimilarHistoryOpen(false);
-            setSimilarHistoryUsedForGeneration(true);
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setSimilarHistoryLoading(false);
-        });
-    }, 650);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [active, engine, profileId, profiles.length, question]);
 
   const insertSchemaText = (text: string) => {
     setRewriteData(null);
@@ -1400,14 +1294,6 @@ function ExecutableNl2SqlWorkbench() {
                       testId="nl2sql-profiles-loading"
                     />
                   ) : null}
-                  <EngineSelector
-                    value={engine}
-                    onChange={(nextEngine) => {
-                      setEngine(nextEngine);
-                      setActionError("");
-                    }}
-                    disabled={active}
-                  />
 
               <div className="grid gap-4">
                 <div className="grid gap-1">
@@ -1613,7 +1499,6 @@ function ExecutableNl2SqlWorkbench() {
                           <GuidedClarificationPanel
                             question={question.trim()}
                             profileId={profileId}
-                            engine={engine}
                             allowedObjects={toAllowedObjects(selection)}
                             onApplyRequirement={handleApplyRequirement}
                             onSkip={skipGuidedClarification}
@@ -1697,103 +1582,101 @@ function ExecutableNl2SqlWorkbench() {
                             {t("nl2sql.clarification.queryRequired")}
                           </p>
                         ) : null}
-                        {engine === "select_ai" && (
-                          <section className="overflow-hidden rounded-md border border-dashed border-border bg-surface">
-                            <Button className="w-full justify-between"
-                              type="button"
-                              variant="ghost"
-                              size="md"
-                              aria-expanded={selectAiAdvancedOpen}
-                              aria-controls="select-ai-request-overrides"
-                              onClick={() => setSelectAiAdvancedOpen((current) => !current)}
-                              disabled={active}
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <Sparkles size={16} className="shrink-0 text-fg" aria-hidden="true" />
-                                <span className="min-w-0 [overflow-wrap:anywhere]">
-                                  {t("nl2sql.selectAiOverrides.title")}
-                                </span>
-                                {hasSelectAiOverrideInputs && (
-                                  <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
-                                    {t("nl2sql.selectAiOverrides.activeBadge")}
-                                  </span>
-                                )}
+                        <section className="overflow-hidden rounded-md border border-dashed border-border bg-surface">
+                          <Button className="w-full justify-between"
+                            type="button"
+                            variant="ghost"
+                            size="md"
+                            aria-expanded={selectAiAdvancedOpen}
+                            aria-controls="select-ai-request-overrides"
+                            onClick={() => setSelectAiAdvancedOpen((current) => !current)}
+                            disabled={active}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Sparkles size={16} className="shrink-0 text-fg" aria-hidden="true" />
+                              <span className="min-w-0 [overflow-wrap:anywhere]">
+                                {t("nl2sql.selectAiOverrides.title")}
                               </span>
-                              <DisclosureChevron
-                                expanded={selectAiAdvancedOpen}
-                                size={16}
-                              />
-                            </Button>
-                            {/* aria-controls の参照先を常時レンダし、閉時は hidden にする
-                                (Nl2SqlExecutionOptionsPanel と同方式)。 */}
-                            <div
-                              id="select-ai-request-overrides"
-                              hidden={!selectAiAdvancedOpen}
-                              className="grid gap-3 border-t border-border p-3"
-                            >
-                                <p className="text-xs leading-5 text-fg-muted">
-                                  <MessageText text={t("nl2sql.selectAiOverrides.hint")} />
-                                </p>
-                                {/* Select AI への指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847・#5851）。 */}
-                                <FormGrid columns={1} width="full">
-                                  <TextareaField
-                                    id="nl2sql-select-ai-instructions-override"
-                                    label={t("nl2sql.selectAiOverrides.additionalInstructions")}
-                                    value={selectAiInstructionsOverride}
-                                    onChange={(event) => setSelectAiInstructionsOverride(event.currentTarget.value)}
-                                    disabled={active}
-                                    rows={3}
-                                    width="full"
-                                    placeholder={t("nl2sql.selectAiOverrides.additionalInstructionsPlaceholder")}
+                              {hasSelectAiOverrideInputs && (
+                                <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+                                  {t("nl2sql.selectAiOverrides.activeBadge")}
+                                </span>
+                              )}
+                            </span>
+                            <DisclosureChevron
+                              expanded={selectAiAdvancedOpen}
+                              size={16}
+                            />
+                          </Button>
+                          {/* aria-controls の参照先を常時レンダし、閉時は hidden にする
+                              (Nl2SqlExecutionOptionsPanel と同方式)。 */}
+                          <div
+                            id="select-ai-request-overrides"
+                            hidden={!selectAiAdvancedOpen}
+                            className="grid gap-3 border-t border-border p-3"
+                          >
+                              <p className="text-xs leading-5 text-fg-muted">
+                                <MessageText text={t("nl2sql.selectAiOverrides.hint")} />
+                              </p>
+                              {/* Select AI への指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847・#5851）。 */}
+                              <FormGrid columns={1} width="full">
+                                <TextareaField
+                                  id="nl2sql-select-ai-instructions-override"
+                                  label={t("nl2sql.selectAiOverrides.additionalInstructions")}
+                                  value={selectAiInstructionsOverride}
+                                  onChange={(event) => setSelectAiInstructionsOverride(event.currentTarget.value)}
+                                  disabled={active}
+                                  rows={3}
+                                  width="full"
+                                  placeholder={t("nl2sql.selectAiOverrides.additionalInstructionsPlaceholder")}
+                                />
+                              </FormGrid>
+                              <div className="overflow-hidden rounded-md border border-border bg-surface">
+                                <Button className="w-full justify-between"
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-expanded={selectAiRolePanelOpen}
+                                  aria-controls="select-ai-role-override"
+                                  onClick={() => setSelectAiRoleAdvancedOpen((current) => !current)}
+                                  disabled={active}
+                                >
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <UserCog size={14} className="shrink-0 text-fg-muted" aria-hidden="true" />
+                                    <span>{t("nl2sql.selectAiOverrides.roleToggle")}</span>
+                                    {selectAiRoleHasOverride && (
+                                      <span data-surface-tint="neutral" className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted">
+                                        {t("nl2sql.selectAiOverrides.activeBadge")}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <DisclosureChevron
+                                    expanded={selectAiRolePanelOpen}
+                                    size={16}
                                   />
-                                </FormGrid>
-                                <div className="overflow-hidden rounded-md border border-border bg-surface">
-                                  <Button className="w-full justify-between"
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-expanded={selectAiRolePanelOpen}
-                                    aria-controls="select-ai-role-override"
-                                    onClick={() => setSelectAiRoleAdvancedOpen((current) => !current)}
-                                    disabled={active}
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2">
-                                      <UserCog size={14} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                                      <span>{t("nl2sql.selectAiOverrides.roleToggle")}</span>
-                                      {selectAiRoleHasOverride && (
-                                        <span data-surface-tint="neutral" className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted">
-                                          {t("nl2sql.selectAiOverrides.activeBadge")}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <DisclosureChevron
-                                      expanded={selectAiRolePanelOpen}
-                                      size={16}
+                                </Button>
+                                <div
+                                  id="select-ai-role-override"
+                                  hidden={!selectAiRolePanelOpen}
+                                  className="border-t border-border p-3"
+                                >
+                                  {/* Select AI への役割の指示の文なので、区画の全幅を使う（#4847・#5851）。 */}
+                                  <FormGrid columns={1} width="full">
+                                    <TextareaField
+                                      id="nl2sql-select-ai-role-override-input"
+                                      label={t("nl2sql.selectAiOverrides.role")}
+                                      value={selectAiRoleOverride}
+                                      onChange={(event) => setSelectAiRoleOverride(event.currentTarget.value)}
+                                      disabled={active}
+                                      rows={2}
+                                      width="full"
+                                      placeholder={t("nl2sql.selectAiOverrides.rolePlaceholder")}
                                     />
-                                  </Button>
-                                  <div
-                                    id="select-ai-role-override"
-                                    hidden={!selectAiRolePanelOpen}
-                                    className="border-t border-border p-3"
-                                  >
-                                    {/* Select AI への役割の指示の文なので、区画の全幅を使う（#4847・#5851）。 */}
-                                    <FormGrid columns={1} width="full">
-                                      <TextareaField
-                                        id="nl2sql-select-ai-role-override-input"
-                                        label={t("nl2sql.selectAiOverrides.role")}
-                                        value={selectAiRoleOverride}
-                                        onChange={(event) => setSelectAiRoleOverride(event.currentTarget.value)}
-                                        disabled={active}
-                                        rows={2}
-                                        width="full"
-                                        placeholder={t("nl2sql.selectAiOverrides.rolePlaceholder")}
-                                      />
-                                    </FormGrid>
-                                  </div>
+                                  </FormGrid>
                                 </div>
                               </div>
-                          </section>
-                        )}
+                            </div>
+                        </section>
                       </div>
                     </div>
                     {/* スキーマ参照は枠・地を持たず、質問の欄との間を 1 本の線で分ける（並ぶ幅では左、積む幅では上。#6182）。 */}
@@ -1856,7 +1739,6 @@ function ExecutableNl2SqlWorkbench() {
 
                   <Nl2SqlExecutionOptionsPanel
                     disabled={active}
-                    engine={engine}
                     includeInterpretation={includeInterpretation}
                     includeShowPrompt={includeShowPrompt}
                     open={executionOptionsOpen}
@@ -1867,7 +1749,6 @@ function ExecutableNl2SqlWorkbench() {
                     onRewriteUseGlossaryChange={setRewriteUseGlossary}
                     onUseOntologyContextChange={setUseOntologyContext}
                     rewriteUseGlossary={rewriteUseGlossary}
-                    selectAiOverridesInactive={engine !== "select_ai" && hasSelectAiOverrideInputs}
                   />
                   {rewriteData && rewriteChanged && (
                     <div
@@ -1914,115 +1795,6 @@ function ExecutableNl2SqlWorkbench() {
                         </Button>
                       </div>
                     </div>
-                  )}
-
-                  {showSimilarHistoryPanel && (
-                    <section className="w-full min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-surface">
-                      <Button className="w-full justify-between"
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        aria-expanded={similarHistoryOpen}
-                        aria-controls="nl2sql-similar-history"
-                        onClick={() => setSimilarHistoryOpen((current) => !current)}
-                        disabled={active}
-                      >
-                        <span className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="flex min-w-0 items-center gap-2">
-                            <BookOpenText size={16} className="shrink-0 text-fg" aria-hidden="true" />
-                            <span className="truncate">{t("nl2sql.similar.title")}</span>
-                          </span>
-                          {/* 検索中は件数がまだ無いので出さない（0 件と読み違えないように）。 */}
-                          {similarHistoryLoading ? null : (
-                            <StatusBadge
-                              icon={false}
-                              variant={similarHistory.length > 0 ? "info" : "neutral"}
-                              label={t("nl2sql.similar.count", { count: similarHistory.length })}
-                            />
-                          )}
-                          <StatusBadge icon={false} variant="success" label={t("nl2sql.similar.goodOnly")} />
-                          {!similarHistoryUsedForGeneration && (
-                            <StatusBadge variant="warning" label={t("nl2sql.similar.notUsedBadge")} />
-                          )}
-                        </span>
-                        <DisclosureChevron
-                          expanded={similarHistoryOpen}
-                          size={16}
-                        />
-                      </Button>
-                      {/* 検索中は見出しの文言を差し替えず、見出しの直下に全幅で文言と経過時間を出す（#2510）。開いていて前の
-                          結果が無いときは、結果の一覧の形の Skeleton で寸法を予約する。前の結果は検索中も出したままにする（#4649）。 */}
-                      {similarHistoryLoading ? (
-                        <div className="border-t border-border p-3">
-                          <TimedLoadingState
-                            label={t("nl2sql.similar.loading")}
-                            operationKey="similar-history"
-                            placement="panel"
-                            testId="nl2sql-similar-history-loading"
-                          >
-                            {similarHistoryOpen && similarHistory.length === 0 ? (
-                              <ListSkeleton
-                                rows={2}
-                                rowClassName={SIMILAR_HISTORY_ROW_SKELETON_CLASS}
-                                testId="nl2sql-similar-history-skeleton"
-                              />
-                            ) : null}
-                          </TimedLoadingState>
-                        </div>
-                      ) : null}
-                      {/* aria-controls の参照先を常時レンダし、閉時は hidden にする。 */}
-                      <div
-                        id="nl2sql-similar-history"
-                        data-testid="nl2sql-similar-history"
-                        hidden={!similarHistoryOpen || (similarHistoryLoading && similarHistory.length === 0)}
-                        className="grid gap-3 border-t border-border p-3 text-sm text-fg"
-                      >
-                        {!similarHistoryUsedForGeneration && !similarHistoryLoading && (
-                          <Banner severity="info">{t("nl2sql.similar.notUsedHint")}</Banner>
-                        )}
-                        {similarHistory.length === 0 && !similarHistoryLoading ? (
-                          <EmptyState
-                            title={t("nl2sql.similar.emptyTitle")}
-                            hint={t("nl2sql.similar.emptyHint")}
-                          />
-                        ) : (
-                          similarHistory.map((entry) => (
-                            <article
-                              key={entry.history_id}
-                              data-testid="nl2sql-similar-history-item"
-                              className="grid w-full min-w-0 max-w-full gap-2 overflow-hidden rounded-md border border-border bg-surface p-3"
-                            >
-                              <div className="grid w-full min-w-0 max-w-full gap-2 sm:flex sm:flex-wrap sm:items-start sm:justify-between">
-                                <div className="min-w-0 sm:flex-1 sm:basis-0">
-                                  <QuestionText
-                                    value={entry.question}
-                                    variant="select"
-                                    maxLines={1}
-                                    testId="nl2sql-similar-history-question"
-                                  />
-                                  <p className="mt-1 text-xs text-fg-muted">{entry.reason}</p>
-                                </div>
-                                <span data-surface-tint="neutral" className="w-fit rounded-md bg-surface-hover px-2 py-1 text-xs font-medium text-fg sm:shrink-0">
-                                  {t("nl2sql.similar.score", {
-                                    score: Math.round(entry.score * 100),
-                                  })}
-                                </span>
-                              </div>
-                              {/* スクロール領域はキーボードでも操作できるよう focus 可能にする
-                                  (WCAG 2.1.1)。 */}
-                              <pre
-                                tabIndex={0}
-                                role="region"
-                                aria-label={t("nl2sql.similar.title")}
-                                className="max-h-28 overflow-auto rounded-md border border-border bg-surface-sunken p-2 text-sm leading-6 text-fg"
-                              >
-                                <code>{entry.sql}</code>
-                              </pre>
-                            </article>
-                          ))
-                        )}
-                      </div>
-                    </section>
                   )}
 
                   {/* Select AI の Credential の事前条件（#1688）。実行の操作の直前に全幅で出す。 */}

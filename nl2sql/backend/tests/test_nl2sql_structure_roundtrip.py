@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from test_nl2sql_reverse_access import _principal, _request, _service
 
 from app.features.nl2sql import router
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import ReverseSqlRequest, StructureToSqlRequest
 from app.features.nl2sql.reverse_prompts import (
     BUSINESS_QUESTION_CORRECTIONS,
@@ -125,7 +125,7 @@ def test_regeneration_rejects_unsafe_or_out_of_profile_sql(sql: str) -> None:
 def test_regeneration_rejects_invalid_response(output: dict[str, Any]) -> None:
     service = _service()
     cast(Any, service)._enterprise_ai_client = StagedClient([output])
-    with pytest.raises((ValueError, EnterpriseAiDirectError)):
+    with pytest.raises((ValueError, EnterpriseAiError)):
         service.structure_to_sql(
             StructureToSqlRequest(logical_structure="請求一覧", profile_id="finance")
         )
@@ -148,7 +148,7 @@ def test_failed_stage_preserves_completed_structure_or_exact_original_sql(fail_a
     service = _service()
     sql = "WITH x AS (SELECT ID, 'INVOICES;漢字' AS LABEL FROM APP.INVOICES) SELECT * FROM x"
     outputs: list[Any] = [{"logical_structure": "physical"}, {"logical_structure": "logical"}]
-    outputs[fail_at:] = [EnterpriseAiDirectError("unavailable")]
+    outputs[fail_at:] = [EnterpriseAiError("unavailable")]
     cast(Any, service)._enterprise_ai_client = StagedClient(outputs)
     result = service.reverse_sql_deep(ReverseSqlRequest(sql=sql, profile_id="finance"))
     assert result.warnings
@@ -300,7 +300,7 @@ def test_structure_endpoint_handles_provider_failure_and_retains_menu_permission
 
     service = _service()
     cast(Any, service)._enterprise_ai_client = StagedClient(
-        [EnterpriseAiDirectError("provider unavailable")]
+        [EnterpriseAiError("provider unavailable")]
     )
     monkeypatch.setattr(router, "nl2sql_service", service)
     with pytest.raises(HTTPException) as exc:

@@ -21,7 +21,6 @@
     "enforce_table_scope": true
   },
   "row_limit": 100,
-  "engine": "auto",
   "profile_confirmation_token": "confirm-token-001"
 }
 

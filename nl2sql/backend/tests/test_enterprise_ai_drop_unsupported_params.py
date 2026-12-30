@@ -1,7 +1,7 @@
 """モデルが受け付けない引数を外して送り直す（#3539）。
 
 サンプリングの引数を受け付けない推論モデルは `temperature` を HTTP 400 で拒む。
-Enterprise AI Direct はその引数を外して 1 回だけ送り直し、以後そのモデルには送らない。
+Enterprise AI の client はその引数を外して 1 回だけ送り直し、以後そのモデルには送らない。
 受け付けるモデルには今までどおり送る。
 HTTP は httpx.MockTransport（決定論。合成の 400 の本文）で受け、OCI へは接続しない。
 """
@@ -18,8 +18,8 @@ from pr_system_settings.model import ModelSettingsTestRequest, run_model_setting
 
 from app.features.nl2sql import enterprise_ai_client
 from app.features.nl2sql.enterprise_ai_client import (
-    EnterpriseAiDirectError,
-    OciEnterpriseAiDirectClient,
+    EnterpriseAiError,
+    OciEnterpriseAiHttpClient,
 )
 from app.features.settings import router as settings_router
 from app.settings import EnterpriseAiConfiguredModel, Settings
@@ -76,7 +76,7 @@ def payloads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def _generate(settings: Settings) -> str:
-    return OciEnterpriseAiDirectClient(settings).generate(
+    return OciEnterpriseAiHttpClient(settings).generate(
         prompt="質問", context="文脈", system_prompt="指示"
     )
 
@@ -109,7 +109,7 @@ def test_non_allow_listed_parameter_still_fails(
         "_build_payload",
         lambda **kwargs: {**original(**kwargs), "tools": []},
     )
-    with pytest.raises(EnterpriseAiDirectError, match="HTTP 400"):
+    with pytest.raises(EnterpriseAiError, match="HTTP 400"):
         _generate(_settings(SAMPLING_MODEL))
     assert len(payloads) == 1
 

@@ -36,13 +36,12 @@ from app.settings import get_settings
 
 from .ai_calls import stage_concurrency, sync_ai_caller
 from .guardrails import GuardrailBlockedError, checked_fields
-from .models import AllowedObjects, Nl2SqlEngine
+from .models import AllowedObjects
 from .quality_evaluation_models import (
     QualityEvaluationCapabilities,
     QualityEvaluationCase,
     QualityEvaluationDeterministicAnalysis,
-    QualityEvaluationEngineCapability,
-    QualityEvaluationEngineSummary,
+    QualityEvaluationGenerationCapability,
     QualityEvaluationJobPage,
     QualityEvaluationJobRecord,
     QualityEvaluationJobSummary,
@@ -51,6 +50,7 @@ from .quality_evaluation_models import (
     QualityEvaluationLimits,
     QualityEvaluationResult,
     QualityEvaluationResultPage,
+    QualityEvaluationResultSummary,
     QualityEvaluationRunningAttempt,
     QualityEvaluationStatus,
     QualityEvaluationVerdict,
@@ -66,12 +66,6 @@ from .structured_outputs import response_format
 
 logger = logging.getLogger(__name__)
 
-_ENGINE_LABELS = {
-    Nl2SqlEngine.SELECT_AI: "Select AI",
-    Nl2SqlEngine.SELECT_AI_AGENT: "Select AI Agent",
-    Nl2SqlEngine.ENTERPRISE_AI_DIRECT: "Enterprise AI Direct",
-}
-_ALLOWED_ENGINES = frozenset(_ENGINE_LABELS)
 _HEADER_ALIASES = {
     "case_id": {"ケースID", "CASE_ID", "CASEID"},
     "question": {"質問", "QUESTION"},
@@ -209,33 +203,29 @@ def _source_workbook_with_results(
 ) -> bytes:
     """投入した Excel のケースの行の右に、結果の列を足したファイル（#4221）。
 
-    行は投入のときの行番号（`excel_row`）で決め、質問の文字では探さない。列はエンジン × 繰り返しの
-    試行ごとに並べる。中止などで結果の無い試行は、状態を「未実行」にする。
+    行は投入のときの行番号（`excel_row`）で決め、質問の文字では探さない。列は繰り返しの試行ごとに
+    並べる。中止などで結果の無い試行は、状態を「未実行」にする。
     """
-    attempts = [
-        (engine, repetition)
-        for engine in job.engines
-        for repetition in range(1, job.repeat_count + 1)
-    ]
+    attempts = range(1, job.repeat_count + 1)
     columns: list[AppendedColumn] = []
-    for engine, repetition in attempts:
-        prefix = _ENGINE_LABELS[engine] + (f"（{repetition}回目）" if job.repeat_count > 1 else "")
-        columns.append(AppendedColumn(f"{prefix}: 状態", width=10))
+    for repetition in attempts:
+        prefix = f"{repetition}回目: " if job.repeat_count > 1 else ""
+        columns.append(AppendedColumn(f"{prefix}状態", width=10))
         columns.extend(
-            AppendedColumn(f"{prefix}: {header}", width=width) for header, width in _RESULT_COLUMNS
+            AppendedColumn(f"{prefix}{header}", width=width) for header, width in _RESULT_COLUMNS
         )
     columns.append(AppendedColumn("評価条件", width=40))
     columns.extend(AppendedColumn(header, width=width) for header, width in _REVIEW_COLUMNS)
 
-    by_attempt = {(item.case_no, item.engine, item.repetition_no): item for item in results}
+    by_attempt = {(item.case_no, item.repetition_no): item for item in results}
     conditions = "\n".join(
         f"{label}: {value}" for label, value in _generation_conditions(job) if value != ""
     )
     rows: dict[int, list[CellValue]] = {}
     for case in job.cases:
         values: list[CellValue] = []
-        for engine, repetition in attempts:
-            result = by_attempt.get((case.case_no, engine, repetition))
+        for repetition in attempts:
+            result = by_attempt.get((case.case_no, repetition))
             if result is None:
                 values.extend(["未実行", *[None] * len(_RESULT_COLUMNS)])
                 continue
@@ -374,7 +364,7 @@ class _QualityEvaluationWorkerFenceLost(RuntimeError):
     """別 worker への lease 移譲や cancel により、この worker の保存権限が失われた。"""
 
 
-EngineRunner = Callable[[str, Nl2SqlEngine, str], GeneratedSql | str]
+GenerationRunner = Callable[[str, str], GeneratedSql | str]
 JudgeRunner = Callable[
     [str, str, str, str, QualityEvaluationDeterministicAnalysis], QualityEvaluationJudge
 ]
@@ -403,15 +393,13 @@ class QualityEvaluationService:
         nl2sql: Nl2SqlService,
         *,
         repository: QualityEvaluationRepository | None = None,
-        engine_runner: EngineRunner | None = None,
+        generation_runner: GenerationRunner | None = None,
         judge_runner: JudgeRunner | None = None,
-        readiness_provider: (
-            Callable[[str | None], dict[Nl2SqlEngine, tuple[bool, str]]] | None
-        ) = None,
+        readiness_provider: Callable[[str | None], tuple[bool, str]] | None = None,
     ) -> None:
         self._nl2sql = nl2sql
         self._repository = repository or self._build_repository()
-        self._engine_runner = engine_runner
+        self._generation_runner = generation_runner
         self._judge_runner = judge_runner
         self._readiness_provider = readiness_provider
         self._dispatch_lock = threading.Lock()
@@ -433,26 +421,21 @@ class QualityEvaluationService:
         return self._repository.mode
 
     def capabilities(self, profile_id: str | None = None) -> QualityEvaluationCapabilities:
-        readiness = (
-            self._readiness_provider(profile_id)
-            if self._readiness_provider
-            else self._nl2sql.quality_evaluation_engine_readiness(profile_id=profile_id)
-        )
-        if self._engine_runner and not self._readiness_provider:
-            readiness = {engine: (True, "") for engine in _ALLOWED_ENGINES}
+        if self._readiness_provider:
+            generation_ready, generation_reason = self._readiness_provider(profile_id)
+        elif self._generation_runner:
+            generation_ready, generation_reason = True, ""
+        else:
+            generation_ready, generation_reason = self._nl2sql.quality_evaluation_readiness(
+                profile_id=profile_id
+            )
         judge_ready = bool(
             self._judge_runner or self._nl2sql._enterprise_ai_client.is_configured()  # noqa: SLF001
         )
         return QualityEvaluationCapabilities(
-            engines=[
-                QualityEvaluationEngineCapability(
-                    engine=engine,
-                    label=_ENGINE_LABELS[engine],
-                    available=readiness.get(engine, (False, "利用できません。"))[0],
-                    reason=readiness.get(engine, (False, "利用できません。"))[1],
-                )
-                for engine in _ENGINE_LABELS
-            ],
+            generation=QualityEvaluationGenerationCapability(
+                available=generation_ready, reason=generation_reason
+            ),
             judge=QualityEvaluationJudgeCapability(
                 available=judge_ready,
                 reason="" if judge_ready else "OCI Enterprise AI Judge が構成されていません。",
@@ -616,7 +599,6 @@ class QualityEvaluationService:
         self,
         *,
         profile_id: str,
-        engines: list[Nl2SqlEngine],
         repeat_count: int,
         content: bytes,
         filename: str,
@@ -629,25 +611,14 @@ class QualityEvaluationService:
             raise QualityEvaluationValidationError([capabilities.judge.reason])
         if not 1 <= repeat_count <= 10:
             raise QualityEvaluationValidationError(["繰り返し回数は 1〜10 で指定してください。"])
-        deduplicated_engines = list(dict.fromkeys(engines))
-        if not deduplicated_engines:
-            raise QualityEvaluationValidationError(["実行エンジンを 1 つ以上選択してください。"])
-        if any(engine not in _ALLOWED_ENGINES for engine in deduplicated_engines):
-            raise QualityEvaluationValidationError(["未対応の実行エンジンが指定されています。"])
-        readiness = {item.engine: item for item in capabilities.engines}
-        unavailable = [
-            readiness[engine].reason
-            for engine in deduplicated_engines
-            if not readiness[engine].available
-        ]
-        if unavailable:
-            raise QualityEvaluationValidationError(unavailable)
+        if not capabilities.generation.available:
+            raise QualityEvaluationValidationError([capabilities.generation.reason])
         try:
             profile = self._nl2sql.get_profile(profile_id)
         except ValueError as exc:
             raise QualityEvaluationValidationError([str(exc)]) from exc
         cases = self.parse_cases(content, filename)
-        total_attempts = len(cases) * len(deduplicated_engines) * repeat_count
+        total_attempts = len(cases) * repeat_count
         if total_attempts > capabilities.limits.max_attempts:
             raise QualityEvaluationValidationError(
                 [
@@ -665,7 +636,6 @@ class QualityEvaluationService:
             profile_id=profile.id,
             profile_name=profile.name,
             profile_category=profile.category,
-            engines=deduplicated_engines,
             repeat_count=repeat_count,
             cases=checked_cases,
             total_attempts=total_attempts,
@@ -683,7 +653,6 @@ class QualityEvaluationService:
             extra={
                 "job_id": job.job_id,
                 "profile_id": job.profile_id,
-                "engine_count": len(job.engines),
                 "case_count": len(job.cases),
                 "repeat_count": job.repeat_count,
             },
@@ -725,22 +694,18 @@ class QualityEvaluationService:
         if job is None:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         self._wake_quality_evaluation_job_if_needed(job)
-        return self._summary_with_partial_results(job)
+        return self._summary_with_results(job)
 
-    def _summary_with_partial_results(
-        self, job: QualityEvaluationJobRecord
-    ) -> QualityEvaluationJobSummary:
-        """詳細の応答。途中で終わった評価は、完了した試行だけの集計を付ける（#7366）。
+    def _summary_with_results(self, job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
+        """詳細の応答。終わった評価に、完了した試行の集計を付ける。
 
-        保存した集計は、最後まで終わったときと lease の引き継ぎのときにしか更新しないので、
-        中止・失敗では空か古い。結果の無いエンジンは、測ったように見える 0% を出さないよう含めない。
+        途中で終わった評価（失敗・中止）も完了した分だけを数える（#7366）。結果が 1 件も無い
+        ときは、測ったように見える 0% を出さないよう付けない。
         """
         summary = job_summary(job)
-        if job.status in {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}:
+        if job.status in _TERMINAL_STATUSES:
             results = self._repository.all_results(job.job_id)
-            summary.engine_summaries = [
-                item for item in self._summaries(job, results) if item.total_attempts
-            ]
+            summary.result_summary = self._result_summary(results) if results else None
         return summary
 
     def peek_job(self, job_id: str) -> QualityEvaluationJobSummary:
@@ -800,7 +765,7 @@ class QualityEvaluationService:
         if job is None:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status == QualityEvaluationStatus.CANCELLED:
-            return self._summary_with_partial_results(job)
+            return self._summary_with_results(job)
         if job.status in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
                 "この SQL 生成評価 job は既に完了しているため中止できません。"
@@ -824,7 +789,7 @@ class QualityEvaluationService:
             if latest is None:
                 raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
             if latest.status == QualityEvaluationStatus.CANCELLED:
-                return self._summary_with_partial_results(latest)
+                return self._summary_with_results(latest)
             if latest.status in _TERMINAL_STATUSES:
                 raise QualityEvaluationJobStateError(
                     "この SQL 生成評価 job は既に完了しているため中止できません。"
@@ -836,7 +801,7 @@ class QualityEvaluationService:
             "quality_evaluation_cancelled",
             extra={"job_id": saved.job_id, "profile_id": saved.profile_id},
         )
-        return self._summary_with_partial_results(saved)
+        return self._summary_with_results(saved)
 
     def run_next_job(self, *, worker_id: str | None = None) -> bool:
         claimed = self._repository.claim_job(
@@ -1012,23 +977,21 @@ class QualityEvaluationService:
         self,
         exc: Exception,
         *,
-        engine: Nl2SqlEngine,
         stage_label: str,
         timeout_seconds: float,
         elapsed_seconds: float,
     ) -> str:
         if not self._is_timeout_exception(exc):
             return str(exc)[:1000]
-        label = _ENGINE_LABELS.get(engine, engine.value)
         if elapsed_seconds >= timeout_seconds:
             return (
-                f"{label} の{stage_label}が "
+                f"{stage_label}が "
                 f"{timeout_seconds:.0f} 秒以内に完了しなかったためタイムアウトしました。"
             )
         # 試行の期限より先に、接続先・プロバイダの短い timeout で失敗した（#6389）。
         # 試行の期限が来たとは書かず、実測の秒数と元の理由を残す。
         return (
-            f"{label} の{stage_label}で、開始から {elapsed_seconds:.1f} 秒の時点で"
+            f"{stage_label}で、開始から {elapsed_seconds:.1f} 秒の時点で"
             f"接続先またはプロバイダがタイムアウトしました"
             f"（試行の期限 {timeout_seconds:.0f} 秒より前）: {str(exc)[:1000]}"
         )
@@ -1038,7 +1001,6 @@ class QualityEvaluationService:
         *,
         job: QualityEvaluationJobRecord,
         case: QualityEvaluationCase,
-        engine: Nl2SqlEngine,
         repetition: int,
         elapsed_ms: int,
         message: str,
@@ -1051,7 +1013,6 @@ class QualityEvaluationService:
             excel_row=case.excel_row,
             question=case.question,
             expected_sql=case.expected_sql,
-            engine=engine,
             repetition_no=repetition,
             generated_sql="",
             normalized_sql="",
@@ -1087,13 +1048,12 @@ class QualityEvaluationService:
             if case is None or self._repository.has_result(
                 job_id=job.job_id,
                 case_no=case.case_no,
-                engine=attempt.engine.value,
                 repetition_no=attempt.repetition_no,
             ):
                 continue
             elapsed_ms = max(0, round((now - started_at).total_seconds() * 1000))
             message = (
-                f"{_ENGINE_LABELS.get(attempt.engine, attempt.engine.value)} の SQL 生成が "
+                "SQL 生成が "
                 f"{timeout_seconds:.0f} 秒以内に完了しなかったため、"
                 "worker lease の再取得時にタイムアウト結果として記録しました。"
             )
@@ -1101,7 +1061,6 @@ class QualityEvaluationService:
                 self._timeout_result(
                     job=job,
                     case=case,
-                    engine=attempt.engine,
                     repetition=attempt.repetition_no,
                     elapsed_ms=elapsed_ms,
                     message=message,
@@ -1114,7 +1073,6 @@ class QualityEvaluationService:
                 extra={
                     "job_id": job.job_id,
                     "profile_id": job.profile_id,
-                    "engine": attempt.engine.value,
                     "case_no": case.case_no,
                     "repetition_no": attempt.repetition_no,
                     "timeout_seconds": timeout_seconds,
@@ -1137,15 +1095,14 @@ class QualityEvaluationService:
                     return
                 job = pinned
                 done = {
-                    (item.case_no, item.engine.value, item.repetition_no)
+                    (item.case_no, item.repetition_no)
                     for item in self._repository.all_results(job.job_id)
                 }
                 pending = [
-                    (case, engine, repetition)
+                    (case, repetition)
                     for case in job.cases
-                    for engine in job.engines
                     for repetition in range(1, job.repeat_count + 1)
-                    if (case.case_no, engine.value, repetition) not in done
+                    if (case.case_no, repetition) not in done
                 ]
                 settings = get_settings()
                 concurrency = stage_concurrency(settings, "quality_evaluation")
@@ -1179,7 +1136,6 @@ class QualityEvaluationService:
                         "completed_attempts": len(results),
                         "success_count": sum(item.generation_succeeded for item in results),
                         "error_count": errors,
-                        "engine_summaries": self._summaries(job, results),
                         "running_attempts": [],
                         "heartbeat_at": finished_at,
                         "lease_expires_at": None,
@@ -1314,7 +1270,7 @@ class QualityEvaluationService:
     ) -> str | None:
         """固定した公開版から、SQL の生成のジョブと同じ組み立てで ontology の文脈を作る（#6348）。
 
-        同じ質問の試行は全エンジンで同じ検索結果を使う。
+        同じ質問の試行は同じ検索結果を使う。
         """
 
         profile = self._nl2sql.get_profile(job.profile_id)
@@ -1337,19 +1293,19 @@ class QualityEvaluationService:
     def _run_attempts(
         self,
         job: QualityEvaluationJobRecord,
-        pending: list[tuple[QualityEvaluationCase, Nl2SqlEngine, int]],
+        pending: list[tuple[QualityEvaluationCase, int]],
         *,
         bridge: SyncBoundedCaller,
         concurrency: int,
     ) -> bool:
         """試行を ``concurrency`` まで並べて実行する（#2059）。
 
-        試行はケース・engine・繰り返しの順に始め、結果はその位置に書く（終わる順は問わない）。
+        試行はケース・繰り返しの順に始め、結果はその位置に書く（終わる順は問わない）。
         job が終わった（中止）・別の worker へ移ったときは、残りの試行を始めずに False を返す。
         評価を止める失敗（権限・設定の誤り。``BoundedCallAborted``）は、残りの試行を始めずに
         実行中の試行の終わりを待ってから送出する。
         """
-        items: Iterator[tuple[QualityEvaluationCase, Nl2SqlEngine, int]] = iter(pending)
+        items: Iterator[tuple[QualityEvaluationCase, int]] = iter(pending)
         take_lock = threading.Lock()
         stop = threading.Event()
         errors: list[BaseException] = []
@@ -1381,12 +1337,11 @@ class QualityEvaluationService:
                     item = next(items, None)
                 if item is None:
                     return
-                case, engine, repetition = item
+                case, repetition = item
                 try:
                     if not self._run_attempt(
                         job,
                         case,
-                        engine,
                         repetition,
                         bridge=bridge,
                         concurrency=concurrency,
@@ -1425,7 +1380,6 @@ class QualityEvaluationService:
         self,
         job: QualityEvaluationJobRecord,
         case: QualityEvaluationCase,
-        engine: Nl2SqlEngine,
         repetition: int,
         *,
         bridge: SyncBoundedCaller,
@@ -1433,15 +1387,12 @@ class QualityEvaluationService:
         context_for: Callable[[str], str | None],
     ) -> bool:
         """1 つの試行を始めて結果を保存する。続けてよければ True。"""
-        started = self._start_running_attempt(
-            job, case, engine, repetition, concurrency=concurrency
-        )
+        started = self._start_running_attempt(job, case, repetition, concurrency=concurrency)
         if started is None:
             return False
         result = self._evaluate_attempt(
             started,
             case,
-            engine,
             repetition,
             bridge=bridge,
             context_for=context_for,
@@ -1452,7 +1403,6 @@ class QualityEvaluationService:
         self,
         job: QualityEvaluationJobRecord,
         case: QualityEvaluationCase,
-        engine: Nl2SqlEngine,
         repetition: int,
         *,
         concurrency: int,
@@ -1470,7 +1420,6 @@ class QualityEvaluationService:
             attempt = QualityEvaluationRunningAttempt(
                 case_no=case.case_no,
                 case_id=case.case_id,
-                engine=engine,
                 repetition_no=repetition,
                 started_at=now.isoformat(),
             )
@@ -1581,7 +1530,6 @@ class QualityEvaluationService:
                 "error_count": sum(
                     bool(item.generation_error or item.judge_error) for item in results
                 ),
-                "engine_summaries": self._summaries(latest, results),
                 "running_attempts": [] if clear_running_attempts else latest.running_attempts,
                 "heartbeat_at": now.isoformat(),
                 "lease_expires_at": (
@@ -1652,7 +1600,7 @@ class QualityEvaluationService:
                 "running_attempts": [
                     item
                     for item in latest.running_attempts
-                    if item.key() != (result.case_no, result.engine.value, result.repetition_no)
+                    if item.key() != (result.case_no, result.repetition_no)
                 ],
                 "heartbeat_at": now.isoformat(),
                 "lease_expires_at": (
@@ -1700,7 +1648,6 @@ class QualityEvaluationService:
         self,
         job: QualityEvaluationJobRecord,
         case: QualityEvaluationCase,
-        engine: Nl2SqlEngine,
         repetition: int,
         *,
         bridge: SyncBoundedCaller | None = None,
@@ -1716,35 +1663,32 @@ class QualityEvaluationService:
         generation_started = time.perf_counter()
         try:
             ontology_context = context_for(case.question)
-            engine_runner = self._engine_runner
+            generation_runner = self._generation_runner
             generated = self._bounded_call(
                 bridge,
                 (
-                    (lambda: engine_runner(case.question, engine, job.profile_id))
-                    if engine_runner
+                    (lambda: generation_runner(case.question, job.profile_id))
+                    if generation_runner
                     else lambda: self._nl2sql.generate_sql_strict_for_quality_evaluation(
                         question=case.question,
-                        engine=engine,
                         profile_id=job.profile_id,
                         timeout_seconds=timeout_seconds,
-                        max_retries=0,
                         ontology_context=ontology_context,
                         use_glossary=job.use_glossary,
                     )
                 ),
-                label=f"generate:{case.case_no}:{engine.value}:{repetition}",
+                label=f"generate:{case.case_no}:{repetition}",
             )
             generated_sql = (
                 generated.generated_sql if isinstance(generated, GeneratedSql) else generated
             ).strip()
             if not generated_sql:
-                raise RuntimeError("選択された engine が SQL を返しませんでした。")
+                raise RuntimeError("Select AI が SQL を返しませんでした。")
         except (BoundedCallAborted, _QualityEvaluationWorkerFenceLost):
             raise
         except Exception as exc:
             generation_error = self._attempt_error_message(
                 exc,
-                engine=engine,
                 stage_label="SQL 生成",
                 timeout_seconds=timeout_seconds,
                 elapsed_seconds=time.perf_counter() - generation_started,
@@ -1761,8 +1705,8 @@ class QualityEvaluationService:
                     allowed,
                     self._nl2sql.get_profile(job.profile_id).default_row_limit,
                     use_llm=False,
-                    # 生成の方式ごとの安全確認（Select AI / Agent は安全確認をしない。#1523）。
-                    engine=engine,
+                    # Select AI の SQL は安全確認をしない（#1523）。
+                    skip_safety_check=True,
                 )
                 analysis = QualityEvaluationDeterministicAnalysis(
                     is_safe=local.safety.is_safe,
@@ -1806,14 +1750,13 @@ class QualityEvaluationService:
                             max_retries=0,
                         )
                     ),
-                    label=f"judge:{case.case_no}:{engine.value}:{repetition}",
+                    label=f"judge:{case.case_no}:{repetition}",
                 )
             except BoundedCallAborted:
                 raise
             except Exception as exc:
                 judge_error = self._attempt_error_message(
                     exc,
-                    engine=engine,
                     stage_label="LLM 判定",
                     timeout_seconds=timeout_seconds,
                     elapsed_seconds=time.perf_counter() - judge_started,
@@ -1828,7 +1771,6 @@ class QualityEvaluationService:
             excel_row=case.excel_row,
             question=case.question,
             expected_sql=case.expected_sql,
-            engine=engine,
             repetition_no=repetition,
             generated_sql=generated_sql,
             normalized_sql=_normalized_sql(generated_sql) if generated_sql else "",
@@ -1847,7 +1789,6 @@ class QualityEvaluationService:
             extra={
                 "job_id": job.job_id,
                 "profile_id": job.profile_id,
-                "engine": engine.value,
                 "case_no": case.case_no,
                 "repetition_no": repetition,
                 "generation_elapsed_ms": generation_elapsed_ms,
@@ -1935,45 +1876,31 @@ class QualityEvaluationService:
         payload = self._nl2sql._json_object_from_text(raw)  # noqa: SLF001
         return QualityEvaluationJudge.model_validate(payload)
 
-    def _summaries(
-        self, job: QualityEvaluationJobRecord, results: list[QualityEvaluationResult]
-    ) -> list[QualityEvaluationEngineSummary]:
-        by_engine: dict[Nl2SqlEngine, list[QualityEvaluationResult]] = defaultdict(list)
-        for result in results:
-            by_engine[result.engine].append(result)
-        summaries: list[QualityEvaluationEngineSummary] = []
-        for engine in job.engines:
-            items = by_engine[engine]
-            successes = [item for item in items if item.generation_succeeded]
-            verdicts = Counter(item.verdict for item in items)
-            by_case: dict[int, list[str]] = defaultdict(list)
-            for item in successes:
-                by_case[item.case_no].append(item.normalized_sql)
-            consistency_values = []
-            for values in by_case.values():
-                counts = Counter(values)
-                consistency_values.append(max(counts.values()) / len(values))
-            summaries.append(
-                QualityEvaluationEngineSummary(
-                    engine=engine,
-                    total_attempts=len(items),
-                    generation_successes=len(successes),
-                    generation_success_rate=(len(successes) / len(items) if items else 0.0),
-                    correct=verdicts[QualityEvaluationVerdict.CORRECT],
-                    incorrect=verdicts[QualityEvaluationVerdict.INCORRECT],
-                    uncertain=verdicts[QualityEvaluationVerdict.UNCERTAIN],
-                    not_analyzed=verdicts[QualityEvaluationVerdict.NOT_ANALYZED],
-                    normalized_sql_consistency=(
-                        sum(consistency_values) / len(consistency_values)
-                        if consistency_values
-                        else 0.0
-                    ),
-                    error_count=sum(
-                        bool(item.generation_error or item.judge_error) for item in items
-                    ),
-                )
-            )
-        return summaries
+    @staticmethod
+    def _result_summary(
+        results: list[QualityEvaluationResult],
+    ) -> QualityEvaluationResultSummary:
+        successes = [item for item in results if item.generation_succeeded]
+        verdicts = Counter(item.verdict for item in results)
+        by_case: dict[int, list[str]] = defaultdict(list)
+        for item in successes:
+            by_case[item.case_no].append(item.normalized_sql)
+        consistency_values = [
+            max(Counter(values).values()) / len(values) for values in by_case.values()
+        ]
+        return QualityEvaluationResultSummary(
+            total_attempts=len(results),
+            generation_successes=len(successes),
+            generation_success_rate=(len(successes) / len(results) if results else 0.0),
+            correct=verdicts[QualityEvaluationVerdict.CORRECT],
+            incorrect=verdicts[QualityEvaluationVerdict.INCORRECT],
+            uncertain=verdicts[QualityEvaluationVerdict.UNCERTAIN],
+            not_analyzed=verdicts[QualityEvaluationVerdict.NOT_ANALYZED],
+            normalized_sql_consistency=(
+                sum(consistency_values) / len(consistency_values) if consistency_values else 0.0
+            ),
+            error_count=sum(bool(item.generation_error or item.judge_error) for item in results),
+        )
 
     def results_workbook(self, job_id: str) -> tuple[str, bytes]:
         job = self._repository.get_job(job_id)
@@ -2023,7 +1950,6 @@ class QualityEvaluationService:
         summary.append([])
         summary.append(
             [
-                "エンジン",
                 "生成成功率",
                 "correct",
                 "incorrect",
@@ -2033,20 +1959,19 @@ class QualityEvaluationService:
                 "エラー数",
             ]
         )
-        engine_header = summary.max_row
-        for engine_summary in self._summaries(job, results):
-            summary.append(
-                [
-                    _ENGINE_LABELS[engine_summary.engine],
-                    engine_summary.generation_success_rate,
-                    engine_summary.correct,
-                    engine_summary.incorrect,
-                    engine_summary.uncertain,
-                    engine_summary.not_analyzed,
-                    engine_summary.normalized_sql_consistency,
-                    engine_summary.error_count,
-                ]
-            )
+        totals_header = summary.max_row
+        totals = self._result_summary(results)
+        summary.append(
+            [
+                totals.generation_success_rate,
+                totals.correct,
+                totals.incorrect,
+                totals.uncertain,
+                totals.not_analyzed,
+                totals.normalized_sql_consistency,
+                totals.error_count,
+            ]
+        )
         details = workbook.create_sheet("評価結果")
         headers = [
             "ケース番号",
@@ -2054,7 +1979,6 @@ class QualityEvaluationService:
             "Excel行",
             "質問",
             "期待SQL",
-            "エンジン",
             "繰り返し番号",
             *[header for header, _ in (*_RESULT_COLUMNS, *_REVIEW_COLUMNS)],
         ]
@@ -2066,25 +1990,24 @@ class QualityEvaluationService:
                 result.excel_row,
                 result.question,
                 result.expected_sql,
-                _ENGINE_LABELS[result.engine],
                 result.repetition_no,
                 *_result_values(result),
                 *[""] * len(_REVIEW_COLUMNS),
             ]
             _append_safe_excel_row(details, row)
-        self._format_workbook(summary, details, len(headers), engine_header)
+        self._format_workbook(summary, details, len(headers), totals_header)
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue()
 
     def _format_workbook(
-        self, summary: Any, details: Any, detail_columns: int, engine_header: int
+        self, summary: Any, details: Any, detail_columns: int, totals_header: int
     ) -> None:
         header_fill = PatternFill("solid", fgColor="1F4E78")
         for cell in summary[1]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = header_fill
-        for cell in summary[engine_header]:
+        for cell in summary[totals_header]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = header_fill
         summary.freeze_panes = "A2"
@@ -2099,7 +2022,7 @@ class QualityEvaluationService:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
         details.freeze_panes = "A2"
         details.auto_filter.ref = f"A1:{get_column_letter(detail_columns)}{max(details.max_row, 1)}"
-        widths = [12, 18, 10, 42, 64, 24, 12]
+        widths = [12, 18, 10, 42, 64, 12]
         widths += [width for _, width in (*_RESULT_COLUMNS, *_REVIEW_COLUMNS)]
         for index, width in enumerate(widths, start=1):
             details.column_dimensions[get_column_letter(index)].width = width

@@ -287,8 +287,7 @@ async function mockProfileManagement(
     profiles = profiles.filter((item) => item.id !== profileId);
     // 資産は消えたが、監査ログに書けなかったとき（同じ警告が 2 件でも 1 回だけ出す）。
     const oracleCleanup = options.oracleCleanupWarning
-      ? ["select_ai_agent", "select_ai"].map((engine) => ({
-          engine,
+      ? [1, 2].map(() => ({
           executed: true,
           status: "cleaned",
           cleaned_at: "2026-07-11T00:00:00Z",
@@ -658,7 +657,7 @@ test("編集画面からプロファイルを確認付きで削除できる", { 
   await expect(dialog.getByText("プロファイルを削除しますか")).toBeVisible();
   await expect(
     dialog.getByText(
-      "「営業プロファイル」とそのすべてのオントロジー範囲設定、Oracle DBMS_CLOUD_AI Profile、Select AI Agent 関連アセットを完全に削除します。監査履歴は削除されません。"
+      "「営業プロファイル」とそのすべてのオントロジー範囲設定、Oracle DBMS_CLOUD_AI Profile を完全に削除します。監査履歴は削除されません。"
     )
   ).toBeVisible();
   await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();

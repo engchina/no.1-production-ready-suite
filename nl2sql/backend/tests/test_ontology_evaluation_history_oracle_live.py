@@ -9,7 +9,6 @@ from uuid import uuid4
 import pytest
 from test_nl2sql_quality_evaluation_ontology import _PROFILE_ID, _nl2sql, _Published, _xlsx
 
-from app.features.nl2sql.models import Nl2SqlEngine
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationJudge,
@@ -50,14 +49,12 @@ def test_select_ai_evaluation_snapshots_across_publications(
         )
 
     service = QualityEvaluationService(nl2sql, repository=repo, judge_runner=judge)
-    engine = Nl2SqlEngine.SELECT_AI
     jobs = {}
     with ExitStack() as cleanup:
         for _ in range(2):
             published.release = uuid4().hex
             job = service.submit(
                 profile_id=_PROFILE_ID,
-                engines=[engine],
                 repeat_count=1,
                 content=_xlsx(
                     [
@@ -71,10 +68,7 @@ def test_select_ai_evaluation_snapshots_across_publications(
             service.run_job(job_id=job.job_id)
             jobs[job.job_id] = published.release
             assert len(calls) == 2
-            assert all(
-                call["engine"] == engine and published.release in call["ontology_context"]
-                for call in calls
-            )
+            assert all(published.release in call["ontology_context"] for call in calls)
             calls.clear()
         assert len(jobs) == 2
         fresh = OracleQualityEvaluationRepository(connection_factory=connect)
@@ -85,4 +79,4 @@ def test_select_ai_evaluation_snapshots_across_publications(
             rows = fresh.all_results(job_id)
             assert len(rows) == 2
             assert {r.case_id: r.verdict for r in rows} == {"A": correct, "B": incorrect}
-            assert all(r.engine == engine and r.generated_sql == "SELECT 1 FROM dual" for r in rows)
+            assert all(r.generated_sql == "SELECT 1 FROM dual" for r in rows)

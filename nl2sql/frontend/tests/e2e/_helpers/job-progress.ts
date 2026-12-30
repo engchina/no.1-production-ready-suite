@@ -247,7 +247,6 @@ interface MockTurn {
   created_at: string;
   started_at?: string | null;
   finished_at?: string | null;
-  engine?: unknown;
   error_code?: unknown;
   steps?: unknown[];
   result?: unknown;
@@ -309,7 +308,6 @@ export function turnProgressEvents(mock: object): Record<string, unknown>[] {
     if (index < lastDone && (status === "pending" || status === "running")) status = "done";
     if (status === "pending") return;
     const params: Params = {};
-    if (stage === "generate_sql" && typeof turn.engine === "string") params.engine = turn.engine;
     if (stage === "safety_check" && status === "done") {
       const tables = turn.referenced_tables ?? record(record(turn.result).safety).referenced_tables;
       if (Array.isArray(tables) && tables.length > 0) {
@@ -400,7 +398,7 @@ export function dbAdminChatProgressEvents(
   };
   if (statements.length === 1 && statements[0]?.requires_confirmation) params.confirmation_target = statements[0].confirmation_target ?? "";
   const root = { step_id: ROOT_SPAN_ID, name: "nl2sql.db_admin_chat", root: true, started_at: createdAt };
-  const generate = { step_id: spanId(1), kind: "generate_sql", name: "nl2sql.generate_sql", parent_id: ROOT_SPAN_ID, started_at: createdAt, params: { engine: "enterprise_ai_direct" } };
+  const generate = { step_id: spanId(1), kind: "generate_sql", name: "nl2sql.generate_sql", parent_id: ROOT_SPAN_ID, started_at: createdAt };
   const check = { step_id: spanId(2), kind: "db_admin_check", name: "nl2sql.safety_check", parent_id: ROOT_SPAN_ID, started_at: generatedAt, params };
   push({ ...root, status: "running" });
   push({ ...generate, status: "running" });

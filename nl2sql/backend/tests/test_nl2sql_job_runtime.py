@@ -8,6 +8,7 @@ gunicorn の複数 worker では、job を実行するプロセスと `GET /jobs
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,6 @@ from app.features.nl2sql.models import (
     JobCreateRequest,
     JobStatus,
     JobStepStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SchemaCatalog,
     SchemaColumn,
@@ -33,8 +33,8 @@ from app.features.nl2sql.service import (
     JOB_CANCELLED_ERROR_CODE,
     JOB_FAILED_ERROR_CODE,
     PROFILE_REVALIDATION_REQUIRED_ERROR_CODE,
-    SQL_BLOCKED_ERROR_CODE,
     SQL_EXECUTION_FAILED_ERROR_CODE,
+    GeneratedSql,
     HistoryNotRatableError,
     Nl2SqlService,
     StoredJob,
@@ -156,14 +156,26 @@ def _worker(
     service._persistence_writable = True  # noqa: SLF001
     service._cache_token_poll_seconds = 0.0  # noqa: SLF001
     service._catalog = repository.load_catalog()  # noqa: SLF001
-    service._enterprise_ai_client = client or _FakeEnterpriseAiClient(_GENERATED)  # noqa: SLF001
+    stub_generation(service, client or _FakeEnterpriseAiClient(_GENERATED))
     return service
+
+
+def stub_generation(service: Nl2SqlService, client: Any) -> None:
+    """Select AI の生成を、client の応答（`sql` と `explanation` の JSON）に差し替える。"""
+
+    def generate(question: str, *_args: Any, **_kwargs: Any) -> GeneratedSql:
+        output = json.loads(client.generate(prompt=question, context="", system_prompt=""))
+        return GeneratedSql(
+            generated_sql=output["sql"], explanation=output["explanation"], engine_meta={}
+        )
+
+    target: Any = service
+    target._generate_sql_once = generate
 
 
 def _request() -> JobCreateRequest:
     return JobCreateRequest(
         question="注文一覧を確認したい",
-        engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
         profile_id=_PROFILE_ID,
     )
 
@@ -454,7 +466,9 @@ def test_expired_running_snapshot_is_reclaimed_and_completed() -> None:
     assert job.status == JobStatus.DONE
     assert not job.error_code
     assert job.finished_at
-    assert all(step.status == JobStepStatus.DONE for step in job.steps)
+    assert {step.stage: step.status for step in job.steps} == dict.fromkeys(
+        _NL2SQL_JOB_STAGES, JobStepStatus.DONE
+    ) | {"safety_check": JobStepStatus.SKIPPED}
     persisted = repository.get_document("jobs", "job-orphan")
     assert persisted is not None
     assert persisted["status"] == "done"
@@ -507,7 +521,10 @@ def test_result_snapshot_restores_terminal_status_and_step_order(
     assert restored is not None
     assert restored.status == JobStatus.DONE
     assert [step.stage for step in restored.steps] == list(_NL2SQL_JOB_STAGES)
-    assert [step.status for step in restored.steps] == [JobStepStatus.DONE] * 5
+    assert [step.status for step in restored.steps] == [
+        JobStepStatus.SKIPPED if stage == "safety_check" else JobStepStatus.DONE
+        for stage in _NL2SQL_JOB_STAGES
+    ]
 
 
 def test_fresh_in_flight_snapshot_from_other_worker_stays_running() -> None:
@@ -590,7 +607,7 @@ def test_execute_sql_oracle_error_keeps_generated_sql_result_and_history(
     assert job.result.safety.is_safe is True
     assert job.result.results.total == 0
     steps = {step.stage: step.status for step in job.steps}
-    assert steps["safety_check"] == JobStepStatus.DONE
+    assert steps["safety_check"] == JobStepStatus.SKIPPED
     assert steps["execute_sql"] == JobStepStatus.ERROR
     assert steps["format_results"] == JobStepStatus.DONE
     history = owner._history_by_id(job.result.history_id)  # noqa: SLF001
@@ -652,7 +669,7 @@ def test_failed_job_always_has_error_code(
     def failing_generate(*_args: object, **_kwargs: object) -> None:
         raise error
 
-    monkeypatch.setattr(owner, "_generate_selected_engine", failing_generate)
+    monkeypatch.setattr(owner, "_generate_sql", failing_generate)
     job = _run_owned_job(monkeypatch, owner)
 
     assert job.status == JobStatus.ERROR
@@ -673,23 +690,10 @@ def test_long_failure_detail_is_truncated(monkeypatch: pytest.MonkeyPatch) -> No
     def failing_generate(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("x" * 5000)
 
-    monkeypatch.setattr(owner, "_generate_selected_engine", failing_generate)
+    monkeypatch.setattr(owner, "_generate_sql", failing_generate)
     job = _run_owned_job(monkeypatch, owner)
 
     assert job.error_detail == "x" * 4000 + "…"
-
-
-def test_blocked_sql_job_has_error_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    owner = _worker(
-        _repository(),
-        _FakeEnterpriseAiClient('{"sql":"DELETE FROM APP.ORDERS","explanation":"削除します。"}'),
-    )
-    job = _run_owned_job(monkeypatch, owner)
-
-    assert job.status == JobStatus.ERROR
-    assert job.result is not None
-    assert job.result.safety.is_safe is False
-    assert job.error_code == SQL_BLOCKED_ERROR_CODE
 
 
 def _scope_changed_error() -> Exception:
@@ -768,11 +772,11 @@ class _FailingEnterpriseAiClient(_FakeEnterpriseAiClient):
     def generate(self, **_kwargs: Any) -> str:
         from pr_system_settings.enterprise_ai_errors import classify_enterprise_ai_http_failure
 
-        from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+        from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 
         self.calls += 1
         failure = classify_enterprise_ai_http_failure(self.status, self.body)
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             f"OCI Enterprise AI HTTP {self.status}: {self.body}",
             code=failure.kind,
             retryable=failure.retryable,
@@ -790,7 +794,7 @@ _OCI_404_BODY = (
 def test_enterprise_ai_authorization_failure_explains_settings_not_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Enterprise AI Direct の 404（認可の失敗）は「時間をおいて」と案内しない（#1684）。"""
+    """ジョブの中の Enterprise AI の 404（認可の失敗）は「時間をおいて」と案内しない（#1684）。"""
     client = _FailingEnterpriseAiClient(404, _OCI_404_BODY)
     owner = _worker(_repository(), client)
     # 本番（oracle runtime）と同じく、生成の失敗をテンプレート SQL で埋めない。
@@ -808,7 +812,7 @@ def test_enterprise_ai_authorization_failure_explains_settings_not_retry(
     assert "HTTP 404" in message
     assert "IAM" in message
     assert "既定のテキストモデル" in message
-    assert "業務プロファイルの Region・LLM Model は Select AI・Select AI Agent 用" in message
+    assert "業務プロファイルの Region・LLM Model は Select AI 用" in message
     assert job.error_detail is not None and "Authorization failed" in job.error_detail
     steps = {step.stage: step.status for step in job.steps}
     assert steps["generate_sql"] == JobStepStatus.ERROR

@@ -23,7 +23,6 @@ from app.features.nl2sql.models import (
     FeedbackRating,
     FeedbackRequest,
     HistoryItem,
-    Nl2SqlEngine,
     Nl2SqlProfile,
 )
 from app.features.nl2sql.service import Nl2SqlService
@@ -105,7 +104,6 @@ def _history(
     return HistoryItem(
         id=history_id,
         question=question,
-        engine=Nl2SqlEngine.SELECT_AI,
         generated_sql="SELECT 1 FROM DUAL",
         created_at="2026-07-19T00:00:00+00:00",
         profile_id=profile_id,

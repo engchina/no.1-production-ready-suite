@@ -223,11 +223,11 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_quality_evaluation_max_file_bytes: int = 10 * 1024 * 1024
     nl2sql_quality_evaluation_max_cases: int = 100
     nl2sql_quality_evaluation_max_attempts: int = 1000
-    # SQL 生成評価の試行（ケース × engine × 繰り返し）を同時に実行する数の上限（#2059。共通の
+    # SQL 生成評価の試行（ケース × 繰り返し）を同時に実行する数の上限（#2059。共通の
     # 上限つきの並行の実行器）。SQL の生成と判定の呼び出しは 1 つの実行器を共有し、429 を受けたら
-    # 全体で待って並行の数を下げる（最小 1）。結果はケース・engine・繰り返しの位置に書く。
+    # 全体で待って並行の数を下げる（最小 1）。結果はケース・繰り返しの位置に書く。
     # 1 は 1 件ずつ。
-    # Select AI / Select AI Agent の試行は DB の接続を使うため、接続の pool の上限より小さくする。
+    # Select AI の試行は DB の接続を使うため、接続の pool の上限より小さくする。
     nl2sql_quality_evaluation_concurrency: int = Field(default=2, ge=1, le=8)
     # Ontology worker。typo(例: "in-process")だと job が誰にも処理されず
     # queued のまま沈黙するため、起動時に Literal で検証する。
@@ -251,7 +251,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_ontology_build_concurrency: int = Field(default=4, ge=1, le=16)
     # コメント・アノテーションの SQL の生成の組（ドメインは前の組の結果を使うため順に呼ぶ）。
     nl2sql_metadata_sql_concurrency: int = Field(default=4, ge=1, le=16)
-    # Embedding の要求（96 件ずつ。Feedback の索引・質問分類の学習・オントロジーの埋め込み）。
+    # Embedding の要求（96 件ずつ。質問分類の学習・オントロジーの埋め込み）。
     nl2sql_embedding_concurrency: int = Field(default=2, ge=1, le=8)
     # 公開前の下書きの確認は自動再送せず、待機時間を含む期限を永続化する。
     nl2sql_ontology_preparation_timeout_seconds: float = Field(default=600.0, gt=0)
@@ -264,11 +264,8 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_profile_sync_job_timeout_seconds: float = 300.0
     nl2sql_ontology_profile_confirmation_required: bool = True
     nl2sql_ontology_confirmation_ttl_seconds: int = 900
-    # ユーザ要望により Oracle Select AI / Select AI Agent を NL2SQL エンジンとして同時サポートする。
+    # SQL の生成は Oracle Select AI だけを使う（D-7429）。
     # local / CI では deterministic adapter、実運用では Oracle DB adapter に差し替える。
-    nl2sql_select_ai_enabled: bool = True
-    nl2sql_select_ai_agent_enabled: bool = True
-    nl2sql_enterprise_ai_direct_enabled: bool = True
     nl2sql_select_ai_profile_prefix: str = "NL2SQL"
     nl2sql_select_ai_provider: str = "oci"
     nl2sql_select_ai_credential_name: str = "NL2SQL_OCI_CRED"
@@ -314,8 +311,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_allowed_user_functions: str = ""
     nl2sql_csv_import_max_columns: int = 200
     nl2sql_feedback_embedding_enabled: bool = False
-    nl2sql_feedback_vector_table: str = "NL2SQL_FEEDBACK_VECTORS"
-    nl2sql_feedback_vector_index: str = "NL2SQL_FEEDBACK_VEC_IDX"
 
     # アプリケーション認証/RBAC。local/CI は PLATFORM_AUTH_MODE=local を明示する。
     app_admin_login_user_id: str = ""

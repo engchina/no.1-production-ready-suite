@@ -1,5 +1,4 @@
 import {
-  MessageText,
   ApiErrorBanner,
   apiErrorMessage,
   Button,
@@ -11,13 +10,11 @@ import {
   toast,
   StatusBadge,
   PageHeader,
-  FieldError,
   FormGrid,
   FormStatus,
   PageBody,
   Section,
   useConfirm,
-  BulkSelectionActions,
   ProcessingIndicator,
   RowActionMenu,
   ListSkeleton,
@@ -25,7 +22,6 @@ import {
   OffsetPagination,
   TableSkeleton,
   TimedLoadingState,
-  FieldLegend,
   SearchableSelectField,
   TextField,
   formatDisplayDateTime,
@@ -33,7 +29,7 @@ import {
   INFORMATION_TABLE_FOCUS_CLASS,
   CombinedBanner,
 } from "@production-ready/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useValuesChanged } from "@/lib/render-sync";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -45,7 +41,6 @@ import {
 import { useSearchParams } from "react-router-dom";
 
 import { selectAiCredentialPreconditionItem } from "../components/SelectAiCredentialPrecondition";
-import { enginesUseSelectAiCredential } from "../selectAiCredentialReadiness";
 import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
@@ -58,7 +53,6 @@ import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { engineLabel } from "../labels";
 import { profileDisplayLabel, profileRecordDisplayLabel } from "../profileDisplay";
 import { QuestionText } from "../components/QuestionText";
 import {
@@ -66,19 +60,17 @@ import {
   qualityEvaluationLastHeartbeatMs,
   qualityEvaluationLeaseExpired,
   qualityEvaluationPollingInterval,
-  toggleQualityEvaluationEngine,
   validateQualityEvaluationInput,
   type QualityEvaluationValidationCode,
 } from "../qualityEvaluationLogic";
 import type {
   ProfileSummaryPage,
   QualityEvaluationCapabilities,
-  QualityEvaluationEngine,
-  QualityEvaluationEngineSummary,
   QualityEvaluationJobPage,
   QualityEvaluationJobSummary,
   QualityEvaluationResult,
   QualityEvaluationResultPage,
+  QualityEvaluationResultSummary,
   QualityEvaluationStatus,
   QualityEvaluationVerdict,
 } from "../types";
@@ -96,7 +88,7 @@ const sectionClass = "grid min-w-0 gap-5 rounded-lg border border-border bg-surf
 /** 「評価を開始」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const EVALUATION_CREDENTIAL_PRECONDITION_ID = "quality-evaluation-credential-precondition";
 
-type FormErrors = Partial<Record<"profile" | "file" | "engines" | "repeat", string>>;
+type FormErrors = Partial<Record<"profile" | "file" | "repeat", string>>;
 /**
  * job の中止・削除の失敗（progress = 実行状況の「中止」の下、recent = 最近の job の一覧の上。#995）。
  * 文は共通の API の失敗の表示（messaging.md §10.3.1）で、backend の理由（他の利用者の job・状態の競合など）を出す。
@@ -125,7 +117,6 @@ export function EvaluationPage() {
   const [downloadError, setDownloadError] = useState<{ origin: "template" | "results"; message: string } | null>(null);
   const [profileId, setProfileId] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [engines, setEngines] = useState<QualityEvaluationEngine[]>([]);
   const [repeatCount, setRepeatCount] = useState(1);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [startError, setStartError] = useState("");
@@ -226,7 +217,6 @@ export function EvaluationPage() {
       if (!file) throw new Error(t("qualityEvaluation.file.required"));
       const form = new FormData();
       form.append("profile_id", profileId);
-      for (const engine of engines) form.append("engines", engine);
       form.append("repeat_count", String(repeatCount));
       form.append("file", file);
       return apiPostForm<QualityEvaluationJobSummary>(
@@ -285,22 +275,6 @@ export function EvaluationPage() {
   });
 
   const capabilities = capabilitiesQuery.data;
-  const selectedCapabilities = useMemo(
-    () =>
-      capabilities?.engines.filter((item) => engines.includes(item.engine)) ?? [],
-    [capabilities?.engines, engines]
-  );
-  const availableEngineIds = useMemo(
-    () =>
-      (capabilities?.engines ?? [])
-        .filter((capability) => capability.available)
-        .map((capability) => capability.engine),
-    [capabilities?.engines]
-  );
-  const selectedAvailableEngineCount = availableEngineIds.filter((engine) =>
-    engines.includes(engine)
-  ).length;
-  const selectedUnavailable = selectedCapabilities.some((item) => !item.available);
   const running = Boolean(currentJob && ACTIVE_STATUSES.has(currentJob.status));
   const conditionsLocked = running || startMutation.isPending;
   // 業務プロファイルの切り替えの取り直しの間（isPlaceholderData）は、前の profile の実行可否で開始させない。
@@ -312,10 +286,8 @@ export function EvaluationPage() {
     const codes = validateQualityEvaluationInput({
       profileId,
       file,
-      engines,
       repeatCount,
       maxFileBytes: capabilities?.limits.max_file_bytes ?? 10 * 1024 * 1024,
-      capabilities: capabilities?.engines ?? [],
     });
     const next: FormErrors = Object.fromEntries(
       Object.entries(codes).map(([field, code]) => [
@@ -327,31 +299,16 @@ export function EvaluationPage() {
     return Object.keys(next).length === 0;
   };
 
-  // Select AI / Select AI Agent の評価は Select AI の Credential が前提（#1688）。選んだ方式に含まれ、
-  // Credential が無いと分かったら「評価を開始」の直前に事前条件を示し、開始を止める。
+  // SQL の生成は Select AI の Credential が前提（#1688）。無いと分かったら「評価を開始」の直前に
+  // 事前条件を示し、開始を止める。
   const selectAiCredential = useSelectAiCredentialReadiness();
-  const selectAiCredentialBlocked =
-    enginesUseSelectAiCredential(engines) && selectAiCredential.missing;
+  const selectAiCredentialBlocked = selectAiCredential.missing;
 
   const startEvaluation = () => {
     if (conditionsLocked || selectAiCredentialBlocked) return;
     setDownloadError(null);
     setStartError("");
     if (validate()) startMutation.mutate();
-  };
-
-  const toggleEngine = (engine: QualityEvaluationEngine) => {
-    setEngines((current) => toggleQualityEvaluationEngine(current, engine));
-    setFormErrors((current) => ({ ...current, engines: undefined }));
-  };
-  const selectAllEngines = () => {
-    setEngines((current) => [...new Set([...current, ...availableEngineIds])]);
-    setFormErrors((current) => ({ ...current, engines: undefined }));
-  };
-  const clearAllEngines = () => {
-    const availableEngineSet = new Set(availableEngineIds);
-    setEngines((current) => current.filter((engine) => !availableEngineSet.has(engine)));
-    setFormErrors((current) => ({ ...current, engines: undefined }));
   };
 
   const openJob = (jobId: string) => {
@@ -533,88 +490,6 @@ export function EvaluationPage() {
                 </div>
               </FormGrid>
 
-              {/* 区切り線は外側に置く。fieldset に border-t を付けると、見える legend が線の上に重なるため（#531）。 */}
-              <div className="min-w-0 border-t border-border pt-4">
-              <fieldset
-                className="grid min-w-0 gap-3"
-                disabled={conditionsLocked}
-                aria-describedby="quality-engines-hint quality-engines-error"
-                data-testid="quality-evaluation-engine-fieldset"
-              >
-                {/* 実行エンジンは 1 つ以上の選択が必要（engine_required）。 */}
-                <FieldLegend required>{t("qualityEvaluation.engines.label")}</FieldLegend>
-                <p id="quality-engines-hint" className="mt-1 text-xs leading-5 text-fg-muted">
-                  <MessageText text={t("qualityEvaluation.engines.hint")} />
-                </p>
-                {availableEngineIds.length > 0 ? (
-                  <BulkSelectionActions
-                    selectLabel={t("common.selection.selectAll")}
-                    clearLabel={t("common.selection.clearAll")}
-                    selectDisabled={
-                      conditionsLocked || selectedAvailableEngineCount === availableEngineIds.length
-                    }
-                    clearDisabled={conditionsLocked || selectedAvailableEngineCount === 0}
-                    dataTestId="quality-evaluation-engine-selection-actions"
-                    onSelectAll={selectAllEngines}
-                    onClearAll={clearAllEngines}
-                  />
-                ) : null}
-                <div
-                  className="grid min-w-0 gap-3 md:grid-cols-3"
-                  data-testid="quality-evaluation-engine-grid"
-                >
-                  {(capabilities?.engines ?? []).map((capability) => {
-                    const selected = engines.includes(capability.engine);
-                    return (
-                      <label
-                        key={capability.engine}
-                        data-surface-tint={!capability.available ? "neutral" : selected ? "accent" : undefined}
-                        className={`grid min-h-[6.75rem] min-w-0 content-start gap-2 rounded-md border p-4 transition ${
-                          capability.available
-                            ? selected
-                              ? "border-accent-emphasis bg-accent-subtle"
-                              : "border-border bg-surface hover:border-accent-emphasis"
-                            : "cursor-not-allowed border-border bg-surface-hover opacity-70"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-start gap-3">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 size-4 accent-accent-emphasis"
-                            checked={selected}
-                            disabled={!capability.available || conditionsLocked}
-                            onChange={() => toggleEngine(capability.engine)}
-                          />
-                          <span className="min-w-0">
-                            <span className="block font-semibold text-fg [overflow-wrap:anywhere]">
-                              {capability.label}
-                            </span>
-                            {!capability.available ? (
-                              <span className="mt-1 block text-xs leading-5 text-fg-muted">
-                                {capability.reason}
-                              </span>
-                            ) : (
-                              <span className="mt-1 block text-xs text-fg-muted">
-                                {t("qualityEvaluation.engines.strict")}
-                              </span>
-                            )}
-                          </span>
-                        </span>
-                        {!capability.available ? (
-                          <StatusBadge
-                            variant="warning"
-                            label={t("qualityEvaluation.engines.unavailable")}
-                            className="justify-self-start"
-                          />
-                        ) : null}
-                      </label>
-                    );
-                  })}
-                </div>
-                <FieldError id="quality-engines-error" message={formErrors.engines} />
-              </fieldset>
-              </div>
-
               <div
                 className="grid min-w-0 gap-3 border-t border-border pt-4 lg:grid-cols-[minmax(13rem,20rem)_minmax(0,1fr)] lg:items-start"
                 data-testid="quality-evaluation-run-summary"
@@ -660,18 +535,27 @@ export function EvaluationPage() {
                           analyses: currentJob.total_attempts,
                         })
                       : t("qualityEvaluation.estimate.formula", {
-                          engines: engines.length,
                           repeats: repeatCount || 0,
                         })}
                   </p>
                 </div>
               </div>
 
-              {/* 開始の操作の前の案内（LLM Judge の使えない理由・判定の扱いと、Select AI の Credential の事前条件。#1688）は
+              {/* 開始の操作の前の案内（SQL の生成・LLM Judge の使えない理由・判定の扱いと、Select AI の Credential の事前条件。#1688）は
                   1 つの枠（messaging.md §3.4.3。#5192 / #5226）。事前条件の項目の id を開始の操作の aria-describedby に結ぶ。 */}
               <div data-testid="quality-evaluation-judge-note">
                 <CombinedBanner
                   items={[
+                    // Credential が無いときは、下の事前条件が同じ理由を示す。
+                    capabilities && !capabilities.generation.available && !selectAiCredentialBlocked
+                      ? {
+                          id: "generation-unavailable",
+                          severity: "warning",
+                          title: t("qualityEvaluation.generation.unavailableTitle"),
+                          children: capabilities.generation.reason,
+                          testId: "quality-evaluation-generation-unavailable",
+                        }
+                      : null,
                     capabilities && !capabilities.judge.available
                       ? {
                           id: "judge-unavailable",
@@ -710,8 +594,8 @@ export function EvaluationPage() {
                     running ||
                     startMutation.isPending ||
                     capabilitiesRefreshing ||
-                    !capabilities?.judge.available ||
-                    selectedUnavailable ||
+                    !capabilities?.generation.available ||
+                    !capabilities.judge.available ||
                     selectAiCredentialBlocked
                   }
                   aria-describedby={
@@ -828,17 +712,13 @@ export function EvaluationPage() {
                   title={t("qualityEvaluation.summary.waitingTitle")}
                   hint={t("qualityEvaluation.summary.waitingHint")}
                 />
-              ) : currentJob.engine_summaries.length === 0 ? (
+              ) : !currentJob.result_summary ? (
                 <EmptyState
                   title={t("qualityEvaluation.details.emptyTitle")}
                   hint={currentJob.error_message || t("qualityEvaluation.details.emptyHint")}
                 />
               ) : (
-                <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-                  {currentJob.engine_summaries.map((summary) => (
-                    <EngineSummaryCard key={summary.engine} summary={summary} />
-                  ))}
-                </div>
+                <ResultSummary summary={currentJob.result_summary} />
               )}
             </div>
           </Section>
@@ -1186,15 +1066,11 @@ function JobProgress({
           style={{ width: `${percentage}%` }}
         />
       </div>
-      <dl className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      <dl className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label={t("qualityEvaluation.progress.currentCase")}
           value={job.current_case_id || "-"}
           mono={Boolean(job.current_case_id)}
-        />
-        <Metric
-          label={t("qualityEvaluation.progress.currentEngine")}
-          value={job.current_engine ? engineLabel(job.current_engine) : "-"}
         />
         <Metric
           label={t("qualityEvaluation.progress.currentRepeat")}
@@ -1236,16 +1112,14 @@ function Metric({
   );
 }
 
-function EngineSummaryCard({ summary }: { summary: QualityEvaluationEngineSummary }) {
+function ResultSummary({ summary }: { summary: QualityEvaluationResultSummary }) {
   return (
-    <article className="grid min-w-0 gap-4 rounded-lg border border-border bg-surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-fg">{engineLabel(summary.engine)}</h3>
-        <StatusBadge
-          variant={summary.error_count ? "warning" : "success"}
-          label={t("qualityEvaluation.summary.errors", { count: summary.error_count })}
-        />
-      </div>
+    <div className="grid min-w-0 gap-4" data-testid="quality-evaluation-result-summary">
+      <StatusBadge
+        variant={summary.error_count ? "warning" : "success"}
+        label={t("qualityEvaluation.summary.errors", { count: summary.error_count })}
+        className="justify-self-start"
+      />
       <dl className="grid grid-cols-2 gap-2">
         <Metric
           label={t("qualityEvaluation.summary.successRate")}
@@ -1267,7 +1141,7 @@ function EngineSummaryCard({ summary }: { summary: QualityEvaluationEngineSummar
           <VerdictBadge verdict="not_analyzed" count={summary.not_analyzed} />
         </div>
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -1291,15 +1165,10 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
             ),
           },
           {
-            key: "engine",
-            header: t("qualityEvaluation.details.engine"),
-            className: "py-3 align-top",
-            render: (result) => (
-              <>
-                <div className="font-medium text-fg">{engineLabel(result.engine)}</div>
-                <div className="mt-1 text-fg-muted">#{result.repetition_no}</div>
-              </>
-            ),
+            key: "repetition",
+            header: t("qualityEvaluation.details.repetition"),
+            className: "whitespace-nowrap py-3 align-top text-fg-muted",
+            render: (result) => `#${result.repetition_no}`,
           },
           {
             key: "expectedSql",
@@ -1361,7 +1230,7 @@ function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
               <VerdictBadge verdict={result.verdict} />
             </div>
             <div className="text-xs font-medium text-fg-muted">
-              {engineLabel(result.engine)} / #{result.repetition_no} / {result.total_elapsed_ms} ms
+              #{result.repetition_no} / {result.total_elapsed_ms} ms
             </div>
             <div>
               <div className="mb-1 text-xs font-medium text-fg-muted">
@@ -1569,7 +1438,6 @@ function validationMessage(
       size: Math.floor((capabilities?.limits.max_file_bytes ?? 10 * 1024 * 1024) / 1024 / 1024),
     });
   }
-  if (code === "engine_required") return t("qualityEvaluation.engines.required");
   return t("qualityEvaluation.repeat.invalid");
 }
 

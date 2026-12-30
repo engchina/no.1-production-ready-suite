@@ -27,7 +27,7 @@ from test_nl2sql_embedding_client import _settings as _embedding_settings
 from app.features.nl2sql import ai_calls
 from app.features.nl2sql.ai_calls import nl2sql_error_kind
 from app.features.nl2sql.embedding_client import EmbeddingClientError, OciGenAiEmbeddingClient
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.settings import get_settings
 
 
@@ -123,12 +123,10 @@ def test_metadata_sql_permission_error_falls_back_without_retry(
 
 
 def test_nl2sql_error_kind_maps_non_http_codes() -> None:
-    assert nl2sql_error_kind(EnterpriseAiDirectError("x", code="response_format")) is (
+    assert nl2sql_error_kind(EnterpriseAiError("x", code="response_format")) is (
         ErrorKind.INVALID_OUTPUT
     )
-    assert nl2sql_error_kind(EnterpriseAiDirectError("x", code="incomplete")) is (
-        ErrorKind.TRUNCATED
-    )
+    assert nl2sql_error_kind(EnterpriseAiError("x", code="incomplete")) is (ErrorKind.TRUNCATED)
     assert nl2sql_error_kind(RuntimeError("x")) is None
 
 
@@ -212,7 +210,7 @@ def test_quality_evaluation_classifies_wrapped_enterprise_ai_rate_limit() -> Non
     from pr_system_settings.enterprise_ai_errors import classify_enterprise_ai_http_failure
 
     caller = ai_calls.make_ai_caller(get_settings(), "quality_evaluation")
-    cause = EnterpriseAiDirectError(
+    cause = EnterpriseAiError(
         "OCI Enterprise AI HTTP 429: slow down",
         http_failure=classify_enterprise_ai_http_failure(429, "slow down"),
         headers={"retry-after": "7"},

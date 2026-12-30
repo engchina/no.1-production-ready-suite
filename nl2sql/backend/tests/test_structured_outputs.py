@@ -8,7 +8,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field
 
 from app.features.nl2sql.enterprise_ai_client import (
-    EnterpriseAiDirectError,
+    EnterpriseAiError,
     _build_image_payload,
     _build_payload,
     _parse_response,
@@ -108,7 +108,7 @@ def test_json_text_field_is_preserved_and_reasoning_is_excluded() -> None:
     ],
 )
 def test_failures_are_typed_and_never_downgraded(response: dict[str, Any], code: str) -> None:
-    with pytest.raises(EnterpriseAiDirectError) as error:
+    with pytest.raises(EnterpriseAiError) as error:
         _parse_response(response, response_path="", response_format=response_format(TextOutput))
     assert error.value.code == code
     assert error.value.retryable is (code == "response_format")
@@ -211,7 +211,7 @@ def test_vision_payload_always_contains_requested_schema(template: str) -> None:
 
 
 def test_refusal_outside_configured_response_pointer_is_detected() -> None:
-    with pytest.raises(EnterpriseAiDirectError) as error:
+    with pytest.raises(EnterpriseAiError) as error:
         _parse_response(
             {"output_text": '{"text":""}', "output": [{"content": [{"type": "refusal"}]}]},
             response_path="/output_text",

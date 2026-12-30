@@ -1,7 +1,7 @@
 """NL2SQL は seed を送らない（#3529）。
 
-- Enterprise AI Direct: テキストと画像の呼び出しの payload に `seed` を入れない
-- Select AI / Select AI Agent: AI profile に `seed` 属性を入れない（保存済みの業務プロファイルの
+- Enterprise AI: テキストと画像の呼び出しの payload に `seed` を入れない
+- Select AI: AI profile に `seed` 属性を入れない（保存済みの業務プロファイルの
   `seed` は読み捨てる）
 
 HTTP は httpx.MockTransport（決定論）で受け、Oracle へは接続しない。
@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.features.nl2sql.models import Nl2SqlProfile, ProfilePatchRequest, ProfileSelectAiConfig
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import Nl2SqlService
@@ -60,7 +60,7 @@ def payloads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def test_text_and_image_calls_do_not_send_seed(payloads: list[dict[str, Any]]) -> None:
-    client = OciEnterpriseAiDirectClient(_settings())
+    client = OciEnterpriseAiHttpClient(_settings())
 
     client.generate(prompt="質問", context="文脈", system_prompt="指示")
     client.generate_from_image(b"\x89PNG", "読んで")
@@ -77,7 +77,7 @@ def test_select_ai_profile_attributes_have_no_seed() -> None:
 
 
 def test_adapter_profile_attributes_have_no_seed() -> None:
-    """Select AI Agent の assets の profile の属性（adapter が組み立てる）にも seed が無い。"""
+    """adapter が組み立てる profile の属性にも seed が無い。"""
     adapter = OracleNl2SqlAdapter(_settings())
 
     attributes = adapter._select_ai_profile_attributes(  # noqa: SLF001

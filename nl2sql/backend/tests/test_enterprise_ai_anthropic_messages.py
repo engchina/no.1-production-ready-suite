@@ -21,13 +21,12 @@ from pr_anthropic_messages import AnthropicMessagesError, anthropic_failure_acti
 from pr_backend_core.bounded_calls import BoundedCallAborted
 
 from app.features.nl2sql import enterprise_ai_client
-from app.features.nl2sql.ai_calls import BoundedEnterpriseAiClient, make_ai_caller
+from app.features.nl2sql.ai_calls import make_ai_caller
 from app.features.nl2sql.enterprise_ai_client import (
-    EnterpriseAiDirectError,
-    OciEnterpriseAiDirectClient,
+    EnterpriseAiError,
+    OciEnterpriseAiHttpClient,
     _anthropic_direct_error,
     enterprise_ai_configuration_failure_message,
-    enterprise_ai_direct_provider,
 )
 from app.features.nl2sql.reverse_generation import REASONS, ReverseStageError, generate_stage
 from app.features.nl2sql.structured_outputs import SqlOutput, TextOutput, response_format
@@ -216,22 +215,7 @@ def _generate(settings: Settings, **kwargs: Any) -> str:
         "response_format": response_format(SqlOutput),
     }
     values.update(kwargs)
-    return OciEnterpriseAiDirectClient(settings).generate(**values)
-
-
-def test_direct_provider_follows_the_model_connection() -> None:
-    """直接の生成の engine_meta の provider・runtime は、モデルの接続で決める（#5593）。"""
-    claude_client = OciEnterpriseAiDirectClient(_settings())
-    oci_client = OciEnterpriseAiDirectClient(
-        _settings(oci_enterprise_ai_default_text_model="text-a")
-    )
-    wrapped = BoundedEnterpriseAiClient(claude_client, cast(Any, None))
-
-    assert enterprise_ai_direct_provider(claude_client, CLAUDE) == "anthropic_messages"
-    assert enterprise_ai_direct_provider(wrapped, CLAUDE) == "anthropic_messages"
-    # ほかの接続（OpenAI 互換）の値は変えない。
-    assert enterprise_ai_direct_provider(oci_client, "text-a") == "oci_enterprise_ai"
-    assert enterprise_ai_direct_provider(object(), CLAUDE) == "oci_enterprise_ai"
+    return OciEnterpriseAiHttpClient(settings).generate(**values)
 
 
 # --------------------------------------------------------------------------- 成功
@@ -320,7 +304,7 @@ def test_openai_compatible_template_and_response_path_are_not_used(
 def test_image_call_sends_base64_block_before_text(claude: FakeMessagesApi) -> None:
     claude.responses.append(_stream('{"text": "画像の文字"}'))
 
-    raw = OciEnterpriseAiDirectClient(_settings()).generate_from_image(
+    raw = OciEnterpriseAiHttpClient(_settings()).generate_from_image(
         PNG_BYTES, "画像を読む", mime_type="image/png", response_format=response_format(TextOutput)
     )
 
@@ -352,7 +336,7 @@ def test_image_call_lowers_effort_after_max_tokens(claude: FakeMessagesApi) -> N
         _stream('{"text": "全文"}'),
     ]
 
-    raw = OciEnterpriseAiDirectClient(
+    raw = OciEnterpriseAiHttpClient(
         _settings(
             oci_enterprise_ai_models=[
                 EnterpriseAiConfiguredModel.model_validate(
@@ -392,7 +376,7 @@ def test_strict_generate_lowers_effort_after_max_tokens(claude: FakeMessagesApi)
 def test_online_generate_reports_output_limit(claude: FakeMessagesApi) -> None:
     claude.responses.append(_stream("", stop_reason="max_tokens", output_tokens=4096))
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings())
 
     error = caught.value
@@ -413,7 +397,7 @@ def test_rate_limit_is_retried_with_the_same_policy(claude: FakeMessagesApi) -> 
         _error(429, "rate_limit_error", "rate limited"),
     ]
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings(oci_enterprise_ai_max_retries=1))
 
     error = caught.value
@@ -432,7 +416,7 @@ def test_authentication_failure_is_a_configuration_error_and_not_retried(
 ) -> None:
     claude.responses.append(_error(401, "authentication_error", "invalid x-api-key"))
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings(oci_enterprise_ai_max_retries=2))
 
     error = caught.value
@@ -447,7 +431,7 @@ def test_refusal_is_reported_as_refusal(claude: FakeMessagesApi) -> None:
         _stream("", stop_reason="refusal", stop_details={"type": "refusal", "category": "cyber"})
     )
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings(oci_enterprise_ai_max_retries=2))
 
     assert caught.value.code == "refusal"
@@ -458,7 +442,7 @@ def test_refusal_is_reported_as_refusal(claude: FakeMessagesApi) -> None:
 def test_timeout_is_retryable_timeout(claude: FakeMessagesApi) -> None:
     claude.responses.append(httpx2.ReadTimeout("timed out"))
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings())
 
     assert caught.value.code == "timeout"
@@ -468,15 +452,15 @@ def test_timeout_is_retryable_timeout(claude: FakeMessagesApi) -> None:
 def test_schema_mismatch_is_a_response_format_error(claude: FakeMessagesApi) -> None:
     claude.responses.append(_stream('{"unexpected": 1}'))
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings())
 
     assert caught.value.code == "response_format"
 
 
 def test_unsupported_image_type_fails_before_calling(claude: FakeMessagesApi) -> None:
-    with pytest.raises(EnterpriseAiDirectError):
-        OciEnterpriseAiDirectClient(_settings()).generate_from_image(
+    with pytest.raises(EnterpriseAiError):
+        OciEnterpriseAiHttpClient(_settings()).generate_from_image(
             PNG_BYTES, "画像を読む", mime_type="image/bmp"
         )
     assert claude.requests == []
@@ -538,7 +522,7 @@ def test_failure_actions_use_the_platform_quaternary_text(
 ) -> None:
     claude.responses.append(response)
 
-    with pytest.raises(EnterpriseAiDirectError) as caught:
+    with pytest.raises(EnterpriseAiError) as caught:
         _generate(_settings())
 
     error = caught.value
@@ -557,7 +541,7 @@ def test_failure_actions_use_the_platform_quaternary_text(
             assert word not in message
 
 
-def _quaternary_authorization_error() -> EnterpriseAiDirectError:
+def _quaternary_authorization_error() -> EnterpriseAiError:
     cause = AnthropicMessagesError("失敗", kind="authorization", status_code=403)
     error = _anthropic_direct_error(
         cause,

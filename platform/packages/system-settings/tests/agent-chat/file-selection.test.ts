@@ -73,9 +73,9 @@ it("ほかの製品の画面は、開発では製品の port、配備では製�
 it("実行に失敗した SQL も結果に残し、表の一覧には入れない", () => {
   const failed = run({}, [{
     id: "s", status: "completed", tool_call: { name: "nl2sql_query", arguments: {} },
-    tool_result: { success: true, output: { status: "error", generated_sql: "SELECT 1", model_notice: "案内" } },
+    tool_result: { success: true, output: { status: "error", generated_sql: "SELECT 1" } },
   }]);
-  expect(runToolResults(failed)).toMatchObject([{ data: null, sql: { text: "SELECT 1", executed: false, failed: true, modelNotice: "案内" } }]);
+  expect(runToolResults(failed)).toMatchObject([{ data: null, sql: { text: "SELECT 1", executed: false, failed: true } }]);
   expect(runToolResultTables(failed)).toEqual([]);
 });
 

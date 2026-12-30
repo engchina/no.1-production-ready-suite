@@ -21,7 +21,6 @@ from app.features.nl2sql import ontology_published_context, ontology_router
 from app.features.nl2sql.models import (
     AllowedObjects,
     JobCreateRequest,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SampleDataMutationRequest,
     SampleDataStep,
@@ -39,11 +38,6 @@ from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.settings import get_settings
 
 _PROFILE_ID = "evaluation_ontology_profile"
-_ENGINES = [
-    Nl2SqlEngine.SELECT_AI,
-    Nl2SqlEngine.SELECT_AI_AGENT,
-    Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-]
 
 
 def _xlsx(rows: list[list[object]]) -> bytes:
@@ -118,40 +112,36 @@ def _nl2sql(monkeypatch: pytest.MonkeyPatch) -> tuple[Nl2SqlService, list[dict[s
     )
     monkeypatch.setattr(
         nl2sql,
-        "quality_evaluation_engine_readiness",
-        lambda profile_id=None: {engine: (True, "") for engine in _ENGINES},
+        "quality_evaluation_readiness",
+        lambda profile_id=None: (True, ""),
     )
     monkeypatch.setattr(nl2sql, "_use_oracle_runtime", lambda: False)
     calls: list[dict[str, Any]] = []
 
-    def generate_with_engine(
-        engine: Nl2SqlEngine,
+    def generate(
         _question: str,
         _profile: Nl2SqlProfile,
         _allowed: AllowedObjects,
         _row_limit: int | None,
-        _fallback_messages: list[str],
         _select_ai_overrides: Any = None,
         ontology_context: Any = None,
         **kwargs: Any,
     ) -> GeneratedSql:
-        # 3 つの生成方法の入口（`_generate_sql_with_engine`）に渡る文脈を記録する。
+        # 生成の入口（`_generate_sql_once`）に渡る文脈を記録する。
         calls.append(
             {
-                "engine": engine,
                 "ontology_context": ontology_context,
                 "use_glossary": kwargs["use_glossary"],
-                "allow_deterministic_fallback": kwargs["allow_deterministic_fallback"],
+                "allow_deterministic": kwargs["allow_deterministic"],
             }
         )
         return GeneratedSql(
-            engine=engine,
             generated_sql="SELECT 1 FROM dual",
             explanation="",
             engine_meta={},
         )
 
-    monkeypatch.setattr(nl2sql, "_generate_sql_with_engine", generate_with_engine)
+    monkeypatch.setattr(nl2sql, "_generate_sql_once", generate)
     return nl2sql, calls
 
 
@@ -181,17 +171,16 @@ def _external_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
 
 
-def test_evaluation_passes_production_ontology_context_to_each_engine(
+def test_evaluation_passes_production_ontology_context_to_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-6347: 評価の生成は、本番のジョブと同じ公開版の文脈を 3 つの生成方法へ渡す。"""
+    """D-6347: 評価の生成は、本番のジョブと同じ公開版の文脈を SQL の生成へ渡す。"""
 
     nl2sql, calls = _nl2sql(monkeypatch)
     published = _Published(monkeypatch, nl2sql, "snapshot-synthetic-1")
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
         repeat_count=2,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -204,11 +193,11 @@ def test_evaluation_passes_production_ontology_context_to_each_engine(
     assert expected.startswith("# 公開版 snapshot-synthetic-1")
     # 業務プロファイルの許可範囲の外の表は、本番と同じく文脈に入らない。
     assert "OUTSIDE" not in expected
-    assert sorted(call["engine"] for call in calls) == sorted(_ENGINES * 2)
+    assert len(calls) == 2
     assert {call["ontology_context"] for call in calls} == {expected}
     # 用語集は本番の SQL の生成のジョブの既定（使わない）と同じ。fallback は評価でも許さない。
     assert {call["use_glossary"] for call in calls} == {False}
-    assert {call["allow_deterministic_fallback"] for call in calls} == {False}
+    assert {call["allow_deterministic"] for call in calls} == {False}
     # 文脈は job の実行ごとに 1 回だけ作る（評価の 1 回 + 本番との比較の 1 回）。
     assert [call[1] for call in published.context_calls] == ["snapshot-synthetic-1"] * 2
     job = evaluation.get_job(submitted.job_id)
@@ -218,14 +207,13 @@ def test_evaluation_passes_production_ontology_context_to_each_engine(
     assert job.ontology_display_version == 7
 
 
-def test_each_question_retrieves_once_for_three_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_question_retrieves_once_for_all_repetitions(monkeypatch: pytest.MonkeyPatch) -> None:
     nl2sql, calls = _nl2sql(monkeypatch)
     published = _Published(monkeypatch, nl2sql, "snapshot-synthetic")
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
-        repeat_count=1,
+        repeat_count=3,
         content=_xlsx(
             [["A", "合成の質問A", "SELECT 1 FROM dual"], ["B", "合成の質問B", "SELECT 2 FROM dual"]]
         ),
@@ -234,9 +222,7 @@ def test_each_question_retrieves_once_for_three_engines(monkeypatch: pytest.Monk
     evaluation.run_job(job_id=submitted.job_id)
     assert len(published.context_calls) == 2
     for question in ("合成の質問A", "合成の質問B"):
-        assert {call["engine"] for call in calls if question in call["ontology_context"]} == set(
-            _ENGINES
-        )
+        assert sum(question in call["ontology_context"] for call in calls) == 3
 
 
 def test_evaluation_without_published_release_passes_no_context_like_production(
@@ -249,7 +235,6 @@ def test_evaluation_without_published_release_passes_no_context_like_production(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -258,7 +243,7 @@ def test_evaluation_without_published_release_passes_no_context_like_production(
     evaluation.run_job(job_id=submitted.job_id)
 
     assert _production_context(nl2sql) is None
-    assert [call["ontology_context"] for call in calls] == [None, None, None]
+    assert [call["ontology_context"] for call in calls] == [None]
     assert published.context_calls == []
     job = evaluation.get_job(submitted.job_id)
     assert job.status == QualityEvaluationStatus.COMPLETED
@@ -276,7 +261,6 @@ def test_evaluation_without_ontology_is_explicit_and_recorded(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -304,7 +288,6 @@ def test_evaluation_keeps_pinned_release_when_reclaimed(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -341,7 +324,6 @@ def test_evaluation_workbook_records_measured_ontology_release(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -414,7 +396,6 @@ def test_legacy_evaluation_record_reads_as_without_ontology(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -447,7 +428,6 @@ def test_legacy_running_evaluation_continues_without_ontology(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
         repeat_count=1,
         content=_xlsx([["A", "社員の一覧", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -456,7 +436,7 @@ def test_legacy_running_evaluation_continues_without_ontology(
 
     evaluation.run_job(job_id=submitted.job_id)
 
-    assert [call["ontology_context"] for call in calls] == [None, None, None]
+    assert [call["ontology_context"] for call in calls] == [None]
     assert published.context_calls == []
     job = evaluation.get_job(submitted.job_id)
     assert job.status == QualityEvaluationStatus.COMPLETED
@@ -471,7 +451,6 @@ def test_cancel_during_retrieval_stops_generation(monkeypatch: pytest.MonkeyPatc
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
         repeat_count=1,
         content=_xlsx([["A", "合成の質問", "SELECT 1 FROM dual"]]),
         filename="cases.xlsx",
@@ -497,7 +476,6 @@ def test_one_retrieval_error_is_recorded_only_for_its_question(
     evaluation = _evaluation(nl2sql)
     submitted = evaluation.submit(
         profile_id=_PROFILE_ID,
-        engines=_ENGINES,
         repeat_count=1,
         content=_xlsx([["A", "合成A", "SELECT 1 FROM dual"], ["B", "合成B", "SELECT 2 FROM dual"]]),
         filename="cases.xlsx",
@@ -511,6 +489,6 @@ def test_one_retrieval_error_is_recorded_only_for_its_question(
     monkeypatch.setattr(evaluation, "_generation_ontology_context", context)
     evaluation.run_job(job_id=submitted.job_id)
     results = evaluation.list_results(job_id=submitted.job_id, limit=10).items
-    assert len(results) == 6
+    assert len(results) == 2
     assert {r.case_no for r in results if r.generation_error} == {1}
-    assert len(calls) == 3
+    assert len(calls) == 1

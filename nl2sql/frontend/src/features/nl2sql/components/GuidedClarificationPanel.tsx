@@ -12,7 +12,6 @@ import {
   recommendOntologyProfiles,
 } from "../ontology/api";
 import type { OntologyProfileRecommendation, QuerySession } from "../ontology/types";
-import type { Nl2SqlEngine } from "../types";
 import {
   isSessionOpen,
   useRequirementCheck,
@@ -24,7 +23,6 @@ import { RequirementClarificationView, type RequirementStartPhase } from "./Requ
 interface GuidedClarificationPanelProps {
   question: string;
   profileId: string;
-  engine: Nl2SqlEngine;
   allowedObjects: { table_names: string[]; columns: Record<string, string[]> };
   /**
    * 「この内容で SQL を生成して実行」で要件を確定した（session は閉じた）。確かめた時の利用者の質問・確かめた
@@ -58,7 +56,6 @@ interface GuidedClarificationPanelProps {
 export function GuidedClarificationPanel({
   question,
   profileId,
-  engine,
   allowedObjects,
   onApplyRequirement,
   onSkip,
@@ -111,7 +108,6 @@ export function GuidedClarificationPanel({
       question,
       profile_id: targetProfileId,
       allowed_objects: allowedObjects,
-      engine,
       profile_confirmation_token: confirmation_token,
       clarification_mode: "guided",
     });

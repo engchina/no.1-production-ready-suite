@@ -140,7 +140,7 @@ class QualityEvaluationRepository(Protocol):
         self, result: QualityEvaluationResult, *, worker_id: str, attempt_no: int
     ) -> bool: ...
 
-    def has_result(self, *, job_id: str, case_no: int, engine: str, repetition_no: int) -> bool: ...
+    def has_result(self, *, job_id: str, case_no: int, repetition_no: int) -> bool: ...
 
     def list_results(
         self, *, job_id: str, offset: int, limit: int
@@ -155,7 +155,7 @@ class MemoryQualityEvaluationRepository:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, QualityEvaluationJobRecord] = {}
-        self._results: dict[tuple[str, int, str, int], QualityEvaluationResult] = {}
+        self._results: dict[tuple[str, int, int], QualityEvaluationResult] = {}
         self._workbooks: dict[str, bytes] = {}
 
     def save_job(
@@ -281,7 +281,7 @@ class MemoryQualityEvaluationRepository:
         return None
 
     def save_result(self, result: QualityEvaluationResult) -> bool:
-        key = (result.job_id, result.case_no, result.engine.value, result.repetition_no)
+        key = (result.job_id, result.case_no, result.repetition_no)
         with self._lock:
             if key in self._results:
                 return False
@@ -291,7 +291,7 @@ class MemoryQualityEvaluationRepository:
     def save_result_if_worker_current(
         self, result: QualityEvaluationResult, *, worker_id: str, attempt_no: int
     ) -> bool:
-        key = (result.job_id, result.case_no, result.engine.value, result.repetition_no)
+        key = (result.job_id, result.case_no, result.repetition_no)
         with self._lock:
             current = self._jobs.get(result.job_id)
             if (
@@ -305,9 +305,9 @@ class MemoryQualityEvaluationRepository:
             self._results[key] = result.model_copy(deep=True)
             return True
 
-    def has_result(self, *, job_id: str, case_no: int, engine: str, repetition_no: int) -> bool:
+    def has_result(self, *, job_id: str, case_no: int, repetition_no: int) -> bool:
         with self._lock:
-            return (job_id, case_no, engine, repetition_no) in self._results
+            return (job_id, case_no, repetition_no) in self._results
 
     def list_results(
         self, *, job_id: str, offset: int, limit: int
@@ -315,7 +315,7 @@ class MemoryQualityEvaluationRepository:
         with self._lock:
             results = sorted(
                 (item for key, item in self._results.items() if key[0] == job_id),
-                key=lambda item: (item.case_no, item.engine.value, item.repetition_no),
+                key=lambda item: (item.case_no, item.repetition_no),
             )
             return [item.model_copy(deep=True) for item in results[offset : offset + limit]], len(
                 results
@@ -623,14 +623,13 @@ class OracleQualityEvaluationRepository:
             try:
                 cursor.execute(
                     "INSERT INTO NL2SQL_EVALUATION_RESULTS "
-                    "(RESULT_ID, JOB_ID, CASE_NO, ENGINE, REPETITION_NO, RESULT_STATUS, "
-                    "VERDICT, PAYLOAD_JSON) VALUES (:result_id, :job_id, :case_no, :engine, "
+                    "(RESULT_ID, JOB_ID, CASE_NO, REPETITION_NO, RESULT_STATUS, "
+                    "VERDICT, PAYLOAD_JSON) VALUES (:result_id, :job_id, :case_no, "
                     ":repetition_no, :result_status, :verdict, :payload)",
                     {
                         "result_id": result.result_id,
                         "job_id": result.job_id,
                         "case_no": result.case_no,
-                        "engine": result.engine.value,
                         "repetition_no": result.repetition_no,
                         "result_status": (
                             "error"
@@ -662,8 +661,8 @@ class OracleQualityEvaluationRepository:
                 )
                 cursor.execute(
                     "INSERT INTO NL2SQL_EVALUATION_RESULTS "
-                    "(RESULT_ID, JOB_ID, CASE_NO, ENGINE, REPETITION_NO, RESULT_STATUS, "
-                    "VERDICT, PAYLOAD_JSON) SELECT :result_id, :job_id, :case_no, :engine, "
+                    "(RESULT_ID, JOB_ID, CASE_NO, REPETITION_NO, RESULT_STATUS, "
+                    "VERDICT, PAYLOAD_JSON) SELECT :result_id, :job_id, :case_no, "
                     ":repetition_no, :result_status, :verdict, :payload FROM DUAL WHERE EXISTS "
                     "(SELECT 1 FROM NL2SQL_EVALUATION_JOBS WHERE JOB_ID = :job_id "
                     "AND STATUS = 'running' AND WORKER_ID = :worker_id "
@@ -672,7 +671,6 @@ class OracleQualityEvaluationRepository:
                         "result_id": result.result_id,
                         "job_id": result.job_id,
                         "case_no": result.case_no,
-                        "engine": result.engine.value,
                         "repetition_no": result.repetition_no,
                         "result_status": (
                             "error"
@@ -694,16 +692,15 @@ class OracleQualityEvaluationRepository:
                     return False
                 raise
 
-    def has_result(self, *, job_id: str, case_no: int, engine: str, repetition_no: int) -> bool:
+    def has_result(self, *, job_id: str, case_no: int, repetition_no: int) -> bool:
         with self._connection_factory() as connection, connection.cursor() as cursor:
             cursor.execute(
                 "SELECT 1 FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "
-                "AND CASE_NO = :case_no AND ENGINE = :engine "
+                "AND CASE_NO = :case_no "
                 "AND REPETITION_NO = :repetition_no FETCH FIRST 1 ROWS ONLY",
                 {
                     "job_id": job_id,
                     "case_no": case_no,
-                    "engine": engine,
                     "repetition_no": repetition_no,
                 },
             )
@@ -722,7 +719,7 @@ class OracleQualityEvaluationRepository:
             cursor.execute(
                 # offset_fetch_clause は bind 名だけの定数の文（利用者の入力は bind で渡す）。
                 "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "  # nosec B608
-                "ORDER BY CASE_NO, ENGINE, REPETITION_NO " + offset_fetch_clause(),
+                "ORDER BY CASE_NO, REPETITION_NO " + offset_fetch_clause(),
                 {"job_id": job_id, **offset_fetch_binds(offset=offset, limit=limit)},
             )
             rows = cursor.fetchall()
@@ -735,7 +732,7 @@ class OracleQualityEvaluationRepository:
         configure_clob_fetch_as_text(cursor)
         cursor.execute(
             "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "
-            "ORDER BY CASE_NO, ENGINE, REPETITION_NO",
+            "ORDER BY CASE_NO, REPETITION_NO",
             {"job_id": job_id},
         )
         return [

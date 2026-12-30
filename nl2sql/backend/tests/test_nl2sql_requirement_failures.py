@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.features.nl2sql.ontology_router import _raise_domain_error
 from app.features.nl2sql.sql_requirement import (
     RequirementAiUnavailableError,
@@ -93,7 +93,7 @@ class _Transport:
 
 def _call(settings: Settings, **options: Any) -> Any:
     return call_requirement_llm(
-        OciEnterpriseAiDirectClient(settings),
+        OciEnterpriseAiHttpClient(settings),
         question=QUESTION,
         context=_context(),
         mode="draft",

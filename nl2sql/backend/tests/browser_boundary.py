@@ -87,7 +87,7 @@ def build_app() -> FastAPI:
     )
     patch.setattr(ontology_runtime, "_requirement_client", lambda: guide._ScriptedLlm(draft))
 
-    def generate(engine: Any, *args: Any, **kwargs: Any) -> GeneratedSql:
+    def generate(*args: Any, **kwargs: Any) -> GeneratedSql:
         if (directory / "pause").exists():
             (directory / "paused").touch()
             deadline = time.monotonic() + 60
@@ -102,14 +102,14 @@ def build_app() -> FastAPI:
             f"SELECT r.EMPLOYEE_ID FROM {table} r WHERE r.EMPLOYEE_ID IN (\n    "
             f"{values}\n) ORDER BY r.EMPLOYEE_ID ASC"
         )
-        return GeneratedSql(engine, sql, "番号を昇順で表示します。", {})
+        return GeneratedSql(sql, "番号を昇順で表示します。", {})
 
     def reader(**kwargs: Any) -> Any:
         return oracledb.connect(
             user="P4_READER", password=os.environ["BOUNDARY_READER_PASSWORD"], dsn=dsn
         )
 
-    patch.setattr(service, "_generate_sql_with_engine", generate)
+    patch.setattr(service, "_generate_sql_once", generate)
     patch.setattr(service._oracle_adapter, "runtime_connection", reader)
     patch.setattr(service, "_mock_execute", service._oracle_adapter.execute_select)
     return app

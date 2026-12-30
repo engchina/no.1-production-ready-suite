@@ -298,7 +298,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         QUERY_GENERATE_PERMISSION,
         "実行権限",
         "SQL 生成実行",
-        "自然言語から SQL を生成し、推薦・書き換え・類似履歴を利用できます。",
+        "自然言語から SQL を生成し、推薦・書き換えを利用できます。",
     ),
     _permission(
         SQL_EXECUTE_PERMISSION,
@@ -802,8 +802,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- SQL 生成・実行 ----
     ("POST", "/nl2sql/preview"): _QUERY_GENERATE,
     ("POST", "/nl2sql/jobs"): _QUERY_GENERATE,
-    # この環境で使える生成の方式（業務プロファイルの既定の生成方式の選択肢。#1524）。
-    ("GET", "/nl2sql/engines"): _allowed(PROFILE_MANAGE_PERMISSION, QUERY_GENERATE_PERMISSION),
     ("GET", "/nl2sql/jobs/{job_id}"): _QUERY_HISTORY_READ,
     # 処理の段階のイベント（polling・SSE。#1359）。ジョブの取得と同じ権限。
     ("GET", "/nl2sql/jobs/{job_id}/trace"): _QUERY_HISTORY_READ,
@@ -813,7 +811,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/analyze"): _SQL_EXECUTE,
     ("POST", "/nl2sql/rewrite"): _QUERY_GENERATE,
     ("POST", "/nl2sql/recommend-profile"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/similar-history"): _QUERY_GENERATE,
     # ---- Ontology の query session（実行だけ SQL 実行の権限） ----
     # 回答前の確認の最初の 2 つ（業務プロファイルの推薦と確定）。呼ぶのは SQL 生成の画面だけで、
     # 続く query session と同じ権限にする（#6196。構築の権限だけでは使えない）。
@@ -840,13 +837,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # ---- フィードバック（一覧は管理、登録は利用者も） ----
     ("GET", "/nl2sql/feedback"): _FEEDBACK_MANAGE,
     ("POST", "/nl2sql/feedback"): _FEEDBACK_WRITE,
-    ("GET", "/nl2sql/feedback-config"): _FEEDBACK_MANAGE,
-    ("PATCH", "/nl2sql/feedback-config"): _FEEDBACK_MANAGE,
     ("GET", "/nl2sql/feedback-entries"): _FEEDBACK_MANAGE,
     ("POST", "/nl2sql/feedback-entries/delete"): _FEEDBACK_MANAGE,
-    ("GET", "/nl2sql/feedback-index"): _FEEDBACK_MANAGE,
-    ("POST", "/nl2sql/feedback-index/clear"): _FEEDBACK_MANAGE,
-    ("POST", "/nl2sql/feedback-index/rebuild"): _FEEDBACK_MANAGE,
     ("POST", "/nl2sql/feedback/admin-review"): _FEEDBACK_MANAGE,
     ("DELETE", "/nl2sql/feedback/{history_id}"): _FEEDBACK_WRITE,
     # ---- データ準備: DB 管理（表・ビュー・データ・管理 SQL） ----
@@ -1011,14 +1003,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/select-ai/credential-readiness"): _SELECT_AI_CREDENTIAL_READINESS,
     ("GET", "/nl2sql/oracle-sync-jobs/{job_id}"): _ORACLE_SYNC,
     ("POST", "/nl2sql/oracle-sync-jobs/{job_id}/retry"): _ORACLE_SYNC,
-    # ---- Select AI / Select AI Agent の資産 ----
-    ("GET", "/nl2sql/select-ai-agent/assets"): _SELECT_AI_ASSETS_READ,
-    ("POST", "/nl2sql/select-ai-agent/assets/cleanup"): _SELECT_AI_ASSETS_MANAGE,
-    ("POST", "/nl2sql/select-ai-agent/assets/refresh"): _SELECT_AI_ASSETS_REFRESH,
-    ("POST", "/nl2sql/select-ai-agent/conversations/create"): _SELECT_AI_ASSETS_MANAGE,
-    ("GET", "/nl2sql/select-ai-agent/privileges/check"): _SELECT_AI_ASSETS_READ,
-    ("POST", "/nl2sql/select-ai-agent/run-team"): _SELECT_AI_ASSETS_MANAGE,
-    ("POST", "/nl2sql/select-ai-agent/run-tool"): _SELECT_AI_ASSETS_MANAGE,
+    # ---- Select AI の資産 ----
     ("POST", "/nl2sql/select-ai/assets/cleanup"): _SELECT_AI_ASSETS_MANAGE,
     ("GET", "/nl2sql/select-ai/db-profile-refresh-jobs/{job_id}"): _SELECT_AI_ASSETS_READ,
     ("GET", "/nl2sql/select-ai/db-profiles"): _SELECT_AI_ASSETS_READ,

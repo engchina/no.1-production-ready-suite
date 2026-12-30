@@ -12,7 +12,7 @@
       "売上貢献度の高い順に並べる",
       "上位5件だけを表示する"
     ],
-    "source": "enterprise_ai_direct",
+    "source": "oci_enterprise_ai",
     "warnings": [
       "顧客名を表示するには CUSTOMERS との JOIN が必要です。"
     ]

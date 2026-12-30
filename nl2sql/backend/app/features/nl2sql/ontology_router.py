@@ -49,7 +49,6 @@ from .models import (
     CLARIFICATION_DEFAULT_MAX_ROUNDS,
     AllowedObjects,
     ExplainPlanData,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     PreviewData,
     PreviewRequest,
@@ -120,7 +119,7 @@ from .ontology_models import (
     RequirementState,
     SqlConfirmationRequest,
     utc_now,
-    without_removed_chat_fields,
+    without_removed_fields,
 )
 from .ontology_observability import (
     observe_stage,
@@ -410,7 +409,6 @@ class QuerySessionApiCreate(OntologyContract):
     profile_id: str = Field(min_length=1)
     allowed_objects: AllowedObjects = Field(default_factory=AllowedObjects)
     row_limit: int | None = Field(default=None, ge=1, le=5000)
-    engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     profile_confirmation_token: str = ""
     clarification_mode: ClarificationMode = ClarificationMode.REVIEW_ONLY
 
@@ -549,14 +547,13 @@ class QueryRuntimeContext(OntologyContract):
     generation_projection: bool = False
     allowed_objects: AllowedObjects
     row_limit: int | None = Field(default=None, ge=1, le=5000)
-    engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     retrieved_node_ids: list[str] = Field(default_factory=list)
     profile_recommendation_id: str = ""
     profile_selection_source: str = "legacy"
     # 回答前の確認で、公開版のオントロジーの業務の概念を使うか（公開版が古ければ使わない。#1439）。
     requirement_ontology_current: bool = True
 
-    _drop_removed = model_validator(mode="before")(without_removed_chat_fields)
+    _drop_removed = model_validator(mode="before")(without_removed_fields)
 
 
 class OntologyGraphData(DisplayedGraph, OntologyContract):
@@ -3056,7 +3053,6 @@ class OntologyApiRuntime:
                 generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=row_limit,
-                engine=request.engine,
                 retrieved_node_ids=sorted(
                     {item.ontology_node_id for item in intent.entities if item.ontology_node_id}
                     | {item.ontology_node_id for item in intent.metrics if item.ontology_node_id}
@@ -3232,7 +3228,6 @@ class OntologyApiRuntime:
                 generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=request.row_limit,
-                engine=request.engine,
                 profile_recommendation_id=recommendation_id,
                 profile_selection_source="confirmed" if recommendation_id else "legacy",
                 requirement_ontology_current=ontology_current,
@@ -4454,7 +4449,6 @@ class OntologyApiRuntime:
             preview = self.legacy_service.preview(
                 PreviewRequest(
                     question=intent.question_effective,
-                    engine=context.engine,
                     profile_id=confirmed.profile_id,
                     allowed_objects=context.allowed_objects,
                     row_limit=(intent.limit if intent.limit is not None else context.row_limit),
@@ -4640,16 +4634,12 @@ class OntologyApiRuntime:
                     ),
                 )
             generation_elapsed_ms: int | None = None
-            engine_timings: list[dict[str, object]] = []
             stage_timings: list[object] = []
             preview = self._previews.get(session.id)
             if preview is not None:
                 raw_generation_elapsed_ms = preview.engine_meta.get("generation_elapsed_ms")
                 if isinstance(raw_generation_elapsed_ms, int):
                     generation_elapsed_ms = raw_generation_elapsed_ms
-                raw_engine_timings = preview.engine_meta.get("engine_timings")
-                if isinstance(raw_engine_timings, list):
-                    engine_timings = [item for item in raw_engine_timings if isinstance(item, dict)]
                 if preview.timing is not None:
                     stage_timings = list(preview.timing.stage_timings)
             try:
@@ -4657,7 +4647,6 @@ class OntologyApiRuntime:
                     session_id=session.id,
                     question=session.original_question,
                     rewritten_question=session.intents[-1].question_effective,
-                    engine=context.engine,
                     generated_sql=artifact.sql,
                     executable_sql=executable_sql,
                     profile_id=session.profile_id,
@@ -4665,7 +4654,6 @@ class OntologyApiRuntime:
                     ontology_trace_summary=data.ontology_trace_summary,
                     elapsed_ms=elapsed_ms,
                     generation_elapsed_ms=generation_elapsed_ms,
-                    engine_timings=engine_timings,
                     stage_timings=stage_timings,
                     actor_user_uuid=actor_user_uuid,
                 )

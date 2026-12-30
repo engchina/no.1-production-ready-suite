@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -109,12 +108,9 @@ import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
 import { schemaTableQualifiedName } from "../workbenchState";
 import { DbObjectName } from "../components/DbObjectName";
 import { formatDbObjectName, formatDbObjectPart } from "../dbObjectIdentity";
-import { NL2SQL_ENGINES_URL, defaultEngineOptions } from "../profileEngineOptions";
 import { isProfileSaveTargetCurrent } from "../profileSaveTarget";
 import type {
   ClarificationPolicy,
-  Nl2SqlEngine,
-  Nl2SqlEnginesData,
   Nl2SqlProfile,
   ProfileDeleteData,
   ProfileSummary,
@@ -155,13 +151,6 @@ interface ProfileFormState {
   allowedTables: string[];
   allowedViews: string[];
   selectAiConfig: ProfileSelectAiConfig;
-  /** 既定の生成方式（#1524）。 */
-  defaultEngine: Nl2SqlEngine;
-  /**
-   * 保存（Oracle 反映）のたびに Select AI Agent アセットも再構築するか（#1690）。業務プロファイルに
-   * 保存する設定で、開き直しても保つ（「実行設定・同期表示をリセット」の対象ではない）。
-   */
-  rebuildAgentAssetsOnSave: boolean;
   /** 回答前の確認の方針（#1839）。 */
   clarificationPolicy: ClarificationPolicy;
   /** 確認の上限（往復）。1〜6 回（#6455）。 */
@@ -194,8 +183,6 @@ const EMPTY_FORM: ProfileFormState = {
   allowedTables: [],
   allowedViews: [],
   selectAiConfig: DEFAULT_SELECT_AI_CONFIG,
-  defaultEngine: "select_ai",
-  rebuildAgentAssetsOnSave: false,
   clarificationPolicy: "confirm",
   clarificationMaxRounds: CLARIFICATION_DEFAULT_MAX_ROUNDS,
 };
@@ -320,8 +307,6 @@ function profileToForm(profile: Nl2SqlProfile): ProfileFormState {
     allowedTables: normalized.allowed_tables,
     allowedViews: normalized.allowed_views,
     selectAiConfig,
-    defaultEngine: normalized.default_engine ?? "select_ai",
-    rebuildAgentAssetsOnSave: normalized.rebuild_agent_assets_on_save ?? false,
     clarificationPolicy: normalized.clarification_policy ?? "confirm",
     clarificationMaxRounds: normalized.clarification_max_rounds ?? CLARIFICATION_DEFAULT_MAX_ROUNDS,
   };
@@ -336,8 +321,6 @@ function formToPayload(form: ProfileFormState): ProfileUpsertPayload {
     allowed_views: form.allowedViews,
     sql_rules: [],
     safety_policy: "select_only",
-    default_engine: form.defaultEngine,
-    rebuild_agent_assets_on_save: form.rebuildAgentAssetsOnSave,
     clarification_policy: form.clarificationPolicy,
     clarification_max_rounds: form.clarificationMaxRounds,
     select_ai_config: {
@@ -859,14 +842,11 @@ function ProfileEditor({
   busy,
   nameError,
   requiredErrors,
-  engineOptions,
-  engineLoadFailure,
   tableLoadError,
   viewLoadError,
   onRetryTables,
   onRetryViews,
   oracleConfirmation,
-  rebuildAgentAssets,
   canClearOracleExecution,
   oracleSyncJob,
   oracleSyncSubmissionError,
@@ -899,7 +879,6 @@ function ProfileEditor({
   onDelete,
   onOracleConfirmationChange,
   onOracleExecutionClear,
-  onRebuildAgentAssetsChange,
   onRetryOracleSync,
   dbProfileListSync,
 }: {
@@ -925,17 +904,12 @@ function ProfileEditor({
   busy: boolean;
   nameError: ProfileNameError;
   requiredErrors: ProfileRequiredErrors;
-  /** 既定の生成方式の選択肢（この環境で使える方式。#1524）。 */
-  engineOptions: readonly SelectFieldOption<Nl2SqlEngine>[];
-  /** 既定の生成方式の候補の読み取りの失敗（共有の `DataLoadFailure` の `layout="field"`。欄の直下に出す。#4817）。 */
-  engineLoadFailure?: ReactNode;
   /** 表・ビューの候補を 1 件も読み取れないままの失敗の文（「表がありません」と見せない。#4817）。 */
   tableLoadError: string;
   viewLoadError: string;
   onRetryTables: () => void;
   onRetryViews: () => void;
   oracleConfirmation: string;
-  rebuildAgentAssets: boolean;
   canClearOracleExecution: boolean;
   oracleSyncJob: ProfileSyncJobData | null;
   oracleSyncSubmissionError: string;
@@ -973,7 +947,6 @@ function ProfileEditor({
   onDelete: () => void;
   onOracleConfirmationChange: (value: string) => void;
   onOracleExecutionClear: () => void;
-  onRebuildAgentAssetsChange: (value: boolean) => void;
   onRetryOracleSync: () => void;
   /** 反映の後の DB Profile 一覧の同期（案内・進行は保存の結果の直下に出す。#2034）。 */
   dbProfileListSync: DbProfileListSync;
@@ -1061,21 +1034,6 @@ function ProfileEditor({
                   error={requiredErrors.category ? t("profiles.error.categoryRequired") : undefined}
                   className="min-w-0"
                 />
-                {/* 既定の生成方式（#1524）。SQL 生成の初期の選択と、方式を指定しない問い合わせ（Agent の MCP）が使う。 */}
-                <SelectField
-                  id="profile-default-engine"
-                  label={t("profiles.field.defaultEngine")}
-                  value={form.defaultEngine}
-                  options={engineOptions}
-                  width="md"
-                  helper={t("profiles.field.defaultEngineHint")}
-                  onValueChange={(value) => onFormChange((current) => ({ ...current, defaultEngine: value }))}
-                  className="min-w-0"
-                />
-                {/* この環境で使える方式を読み取れなかった（Select AI と今の値だけを候補なしと見せない。#4817）。 */}
-                {engineLoadFailure ? (
-                  <div className="col-span-full min-w-0">{engineLoadFailure}</div>
-                ) : null}
               </FormGrid>
             </section>
 
@@ -1216,24 +1174,6 @@ function ProfileEditor({
               onRequiredErrorClear={onRequiredErrorClear}
             />
 
-            <section className="grid gap-3" aria-labelledby="profile-engine-assets-heading">
-              <div>
-                <h3 id="profile-engine-assets-heading" className="text-sm font-semibold text-fg">
-                  {t("profiles.oracle.assets.title")}
-                </h3>
-                <p className="mt-1 text-sm text-fg-muted"><MessageText text={t("profiles.oracle.assets.hint")} /></p>
-              </div>
-              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
-                <input
-                  type="checkbox"
-                  checked={rebuildAgentAssets}
-                  onChange={(event) => onRebuildAgentAssetsChange(event.currentTarget.checked)}
-                  className="h-4 w-4 rounded-sm border-border text-accent-fg"
-                />
-                <span>{t("profiles.oracle.assets.refreshAgent")}</span>
-              </label>
-            </section>
-
             {/* 保存（Oracle 反映）の事前条件。保存の操作の直前に出し、満たすまで「保存」を無効にする
                 （DeepSec の事前条件と同じ出し方。messaging.md §10。#1683）。 */}
             {selectAiCredentialMissing ? (
@@ -1299,7 +1239,6 @@ function ProfileEditor({
               </div>
             ) : null}
             <ProfileSaveResultRegion
-              rebuildAgentAssets={rebuildAgentAssets}
               oracleSyncJob={oracleSyncJob}
               oracleSyncSubmissionError={oracleSyncSubmissionError}
               oracleSyncSubmissionErrorCode={oracleSyncSubmissionErrorCode}
@@ -1315,7 +1254,6 @@ function ProfileEditor({
 }
 
 function ProfileSaveResultRegion({
-  rebuildAgentAssets,
   oracleSyncJob,
   oracleSyncSubmissionError,
   oracleSyncSubmissionErrorCode,
@@ -1323,7 +1261,6 @@ function ProfileSaveResultRegion({
   onRetryOracleSync,
   dbProfileListSync,
 }: {
-  rebuildAgentAssets: boolean;
   oracleSyncJob: ProfileSyncJobData | null;
   oracleSyncSubmissionError: string;
   oracleSyncSubmissionErrorCode: string;
@@ -1340,8 +1277,6 @@ function ProfileSaveResultRegion({
         job={oracleSyncJob}
         submissionError={oracleSyncSubmissionError}
         submissionErrorCode={oracleSyncSubmissionErrorCode}
-        // 工程の表示は、実行したジョブが再構築を含むかで決める（保存の後にチェックを変えても変えない）。
-        rebuildAgentAssets={oracleSyncJob?.rebuild_agent_assets ?? rebuildAgentAssets}
         retrying={retryingOracleSync}
         onRetry={onRetryOracleSync}
       />
@@ -1374,11 +1309,6 @@ export function ProfileManagementPage() {
     direction: "asc",
   });
   const [oracleConfirmation, setOracleConfirmation] = useState("");
-  // 「保存時に Select AI Agent アセットも再構築する」は業務プロファイルの属性（#1690）。フォームに持ち、
-  // 保存の payload と未保存の判定に入れる。
-  const rebuildAgentAssets = form.rebuildAgentAssetsOnSave;
-  const setRebuildAgentAssets = (value: boolean) =>
-    setForm((current) => ({ ...current, rebuildAgentAssetsOnSave: value }));
   const [oracleSyncJobId, setOracleSyncJobId] = useState("");
   const [oracleSyncProfileId, setOracleSyncProfileId] = useState("");
   const [oracleSyncSubmissionError, setOracleSyncSubmissionError] = useState("");
@@ -1451,16 +1381,6 @@ export function ProfileManagementPage() {
   // 直下、一覧の削除とヘッダーの再取得の失敗はページの先頭）に 1 か所だけ出す（messaging §10.2、#2034）。
   const dbProfileListSync = useDbProfileListSync();
   const dbProfileRefreshing = dbProfileListSync.jobActive;
-  // 既定の生成方式の選択肢（この環境で使える方式。#1524）。
-  const enginesQuery = useQuery({
-    queryKey: ["nl2sql", "engines"],
-    queryFn: ({ signal }) => apiGet<Nl2SqlEnginesData>(NL2SQL_ENGINES_URL, { signal }),
-    staleTime: 60_000,
-  });
-  const engineOptions = useMemo(
-    () => defaultEngineOptions(form.defaultEngine, enginesQuery.data),
-    [form.defaultEngine, enginesQuery.data]
-  );
   const dbProfilesQuery = useQuery({
     queryKey: ["nl2sql", "select-ai", "business-profiles"],
     queryFn: () => apiGet<SelectAiDbProfilesData>(BUSINESS_SELECT_AI_DB_PROFILES_URL),
@@ -1890,7 +1810,6 @@ export function ProfileManagementPage() {
         {
           confirmation: submittedOracleConfirmation,
           reason: "ui-profile-management-save",
-          rebuild_agent_assets: rebuildAgentAssets,
         },
         {
           headers: {
@@ -1975,7 +1894,6 @@ export function ProfileManagementPage() {
             {
               confirmation: retryConfirmation,
               reason: "ui-profile-management-retry",
-              rebuild_agent_assets: rebuildAgentAssets,
             },
             { headers: { "Idempotency-Key": `profile-retry-${profileId}-${Date.now()}` } }
           );
@@ -2094,18 +2012,6 @@ export function ProfileManagementPage() {
   const editor = (
     <ProfileEditor
       selectedProfile={selectedProfile}
-      engineOptions={engineOptions}
-      engineLoadFailure={
-        enginesQuery.isError && enginesQuery.data === undefined ? (
-          <DataLoadFailure
-            error={enginesQuery.error}
-            fallback={t("profiles.field.defaultEngineLoadError")}
-            onRetry={() => void enginesQuery.refetch()}
-            layout="field"
-            testId="profile-default-engine-load-failed"
-          />
-        ) : undefined
-      }
       tableLoadError={
         tableObjectsQuery.isError && tableObjectsQuery.data === undefined ? t("profiles.objects.tablesLoadError") : ""
       }
@@ -2136,7 +2042,6 @@ export function ProfileManagementPage() {
       nameError={nameError}
       requiredErrors={requiredErrors}
       oracleConfirmation={oracleConfirmation}
-      rebuildAgentAssets={rebuildAgentAssets}
       canClearOracleExecution={canClearOracleExecution}
       oracleSyncJob={oracleSyncJob}
       oracleSyncSubmissionError={oracleSyncSubmissionError}
@@ -2175,7 +2080,6 @@ export function ProfileManagementPage() {
       }}
       onOracleConfirmationChange={setOracleConfirmation}
       onOracleExecutionClear={clearOracleExecution}
-      onRebuildAgentAssetsChange={setRebuildAgentAssets}
       onRetryOracleSync={() => void retryOracleSync()}
       dbProfileListSync={dbProfileListSync}
     />

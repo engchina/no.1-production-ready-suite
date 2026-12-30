@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  enginesUseSelectAiCredential,
-  engineUsesSelectAiCredential,
   isSelectAiCredentialMissing,
   isSelectAiCredentialMissingError,
 } from "../src/features/nl2sql/selectAiCredentialReadiness.ts";
@@ -46,15 +44,6 @@ test("Credential が要り、無いと確かめられたときだけ事前条件
     false,
   );
   assert.equal(isSelectAiCredentialMissing(undefined), false);
-});
-
-test("Select AI と Select AI Agent だけが Credential を使う", () => {
-  assert.equal(engineUsesSelectAiCredential("select_ai"), true);
-  assert.equal(engineUsesSelectAiCredential("select_ai_agent"), true);
-  assert.equal(engineUsesSelectAiCredential("enterprise_ai_direct"), false);
-  assert.equal(enginesUseSelectAiCredential(["enterprise_ai_direct", "select_ai_agent"]), true);
-  assert.equal(enginesUseSelectAiCredential(["enterprise_ai_direct"]), false);
-  assert.equal(enginesUseSelectAiCredential([]), false);
 });
 
 test("操作の開始の 409 SELECT_AI_CREDENTIAL_MISSING を見分ける", () => {

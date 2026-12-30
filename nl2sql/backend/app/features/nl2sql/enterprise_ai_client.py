@@ -1,11 +1,11 @@
-"""OCI Enterprise AI direct NL2SQL client.
+"""OCI Enterprise AI を HTTP で呼ぶ NL2SQL の client。
 
 OCI Generative AI chat API は使わず、Enterprise AI の OpenAI-compatible
 HTTP endpoint contract だけを扱う。未設定の local/CI では service 側が
 deterministic fallback を使う。
 
 クォータナリ接続（Anthropic Claude の Messages API。#5546）のモデルは、送る直前の 1 か所
-（`OciEnterpriseAiDirectClient._post_json`）で platform の `pr_anthropic_messages` に分け、
+（`OciEnterpriseAiHttpClient._post_json`）で platform の `pr_anthropic_messages` に分け、
 応答を Responses API と同じ形に写す。出力の上限・推論の量・送り直し・応答の検査は両方の接続で
 同じ処理を通る。
 """
@@ -17,9 +17,8 @@ import logging
 import re
 import time
 from base64 import b64encode
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from typing import Any, Protocol, cast
 
 import httpx
@@ -85,8 +84,8 @@ REASONING_PART_TYPES = frozenset(
 LEADING_THINKING_TAG_RE = re.compile(r"^\s*<(think|thinking)>.*?</\1>\s*", re.I | re.S)
 
 
-class EnterpriseAiDirectError(RuntimeError):
-    """Enterprise AI direct 呼び出しの実行時エラー。
+class EnterpriseAiError(RuntimeError):
+    """Enterprise AI の呼び出しの実行時エラー。
 
     HTTP の失敗は `http_failure`（platform の共通の対応表の分類。#1684）と、呼んだモデル・接続の
     ホストを持つ。ジョブの失敗の案内は、これで設定の誤り（時間をおいても直らない）を見分ける。
@@ -181,27 +180,25 @@ _CALL_FAILURE_KINDS_BY_CODE: dict[str, EnterpriseAiCallFailureKind] = {
 
 
 # アプリが直接呼ぶ OCI Enterprise AI のモデルの決め方（#1684）。失敗の案内に添える。
-ENTERPRISE_AI_DIRECT_MODEL_NOTE = (
+ENTERPRISE_AI_MODEL_NOTE = (
     "この呼び出しは、システム設定 › モデル の既定のテキストモデルとその接続を使います"
-    "（業務プロファイルの Region・LLM Model は Select AI・Select AI Agent 用で、使いません）。"
+    "（業務プロファイルの Region・LLM Model は Select AI 用で、使いません）。"
 )
 
 
-def find_enterprise_ai_error(exc: BaseException | None) -> EnterpriseAiDirectError | None:
+def find_enterprise_ai_error(exc: BaseException | None) -> EnterpriseAiError | None:
     """例外（原因の連鎖を含む）から、HTTP・未完了を含む Enterprise AI の失敗を探す。"""
     seen: set[int] = set()
     current = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, EnterpriseAiDirectError):
+        if isinstance(current, EnterpriseAiError):
             return current
         current = current.__cause__ or current.__context__
     return None
 
 
-def enterprise_ai_configuration_failure_message(
-    error: EnterpriseAiDirectError, subject: str
-) -> str:
+def enterprise_ai_configuration_failure_message(error: EnterpriseAiError, subject: str) -> str:
     """設定の誤りによる失敗の、利用者向けの文（時間をおいても直らないことと、確かめる所）。"""
     if error.anthropic_messages:
         # クォータナリ接続は OCI Enterprise AI の前提（業務プロファイルの Region など）を添えない。
@@ -217,30 +214,13 @@ def enterprise_ai_configuration_failure_message(
             f"{subject}OCI Enterprise AI の呼び出しが設定の誤りで失敗しました。"
             "時間をおいても直りません。管理者に次の確認を依頼してください。",
             *error.failure_actions(),
-            ENTERPRISE_AI_DIRECT_MODEL_NOTE,
+            ENTERPRISE_AI_MODEL_NOTE,
         ]
     )
 
 
-# 直接の生成の `engine_meta` の provider・runtime に入れる、呼んだ API の名前（#5593）。
-OCI_ENTERPRISE_AI_PROVIDER = "oci_enterprise_ai"
-ANTHROPIC_MESSAGES_PROVIDER = "anthropic_messages"
-
-
-def enterprise_ai_direct_provider(client: object, model_id: str) -> str:
-    """直接の生成でモデルを呼ぶ API の名前（モデルの接続の種類で決める。#5593）。
-
-    接続を引ける client（`OciEnterpriseAiDirectClient` と、それを包む client）はその接続で決め、
-    接続を持たない client（テストのスタブなど）は OCI Enterprise AI とする。
-    """
-    connection = getattr(client, "connection", None)
-    if callable(connection) and connection(model_id).uses_anthropic_messages:
-        return ANTHROPIC_MESSAGES_PROVIDER
-    return OCI_ENTERPRISE_AI_PROVIDER
-
-
-class EnterpriseAiDirectClient(Protocol):
-    """Service が必要とする Enterprise AI direct 境界。"""
+class EnterpriseAiClient(Protocol):
+    """Service が必要とする Enterprise AI の境界。"""
 
     def is_configured(self) -> bool:
         """Return whether the endpoint, API key, and model are configured."""
@@ -265,21 +245,7 @@ class EnterpriseAiDirectClient(Protocol):
         ...
 
 
-# 実行中のチャットのジョブで利用者が選んだモデル（#7234）。空は既定のモデル。
-_chat_model: ContextVar[str] = ContextVar("nl2sql_chat_model", default="")
-
-
-@contextmanager
-def use_chat_model(model_id: str | None) -> Iterator[None]:
-    """この中の画像を扱わない呼び出しを、利用者が選んだモデルで行う。"""
-    token = _chat_model.set(model_id or "")
-    try:
-        yield
-    finally:
-        _chat_model.reset(token)
-
-
-class OciEnterpriseAiDirectClient:
+class OciEnterpriseAiHttpClient:
     """Small synchronous HTTP client for OCI Enterprise AI LLM endpoint.
 
     接続（endpoint / API key / project）は、呼ぶモデルの接続を使う（#533）。
@@ -297,12 +263,8 @@ class OciEnterpriseAiDirectClient:
         return enterprise_ai_connection_for_model(self.settings, model_id)
 
     def model_id(self) -> str:
-        """画像を扱わない呼び出しのモデル。
-
-        チャットで利用者が選んだモデル（#7234）、無ければ既定のテキストモデル、それも無ければ
-        Vision。
-        """
-        return _chat_model.get() or enterprise_ai_default_model_id(self.settings)
+        """画像を扱わない呼び出しのモデル（既定のテキストモデル、無ければ Vision）。"""
+        return enterprise_ai_default_model_id(self.settings)
 
     def generate(
         self,
@@ -323,7 +285,7 @@ class OciEnterpriseAiDirectClient:
         回答前の確認。#2310）。
         """
         if not self.is_configured():
-            raise EnterpriseAiDirectError("OCI Enterprise AI Direct が未設定です。")
+            raise EnterpriseAiError("OCI Enterprise AI が未設定です。")
         # 既定のテキストモデル（システム設定の「モデル」）とその接続で呼ぶ。業務プロファイルの
         # LLM Model・Region は Select AI の AI profile 用で、ここでは使わない（#1684）。
         model_id = self.model_id()
@@ -381,7 +343,7 @@ class OciEnterpriseAiDirectClient:
                 )
             )
             if prompt_tokens >= enterprise_ai_max_input_tokens(self.settings, model_id):
-                raise EnterpriseAiDirectError(
+                raise EnterpriseAiError(
                     "質問と取得結果がモデルの入力上限に達しました。対象を絞ってやり直してください。",
                     code="context_budget_exceeded",
                     model_id=model_id,
@@ -404,7 +366,7 @@ class OciEnterpriseAiDirectClient:
             started = time.perf_counter()
             try:
                 if not strict and time.monotonic() >= deadline:
-                    raise EnterpriseAiDirectError(
+                    raise EnterpriseAiError(
                         "回答の処理時間の上限に達しました。質問を分けてもう一度お試しください。",
                         code="deadline_exceeded",
                         model_id=model_id,
@@ -423,14 +385,14 @@ class OciEnterpriseAiDirectClient:
                         response, max_output_tokens=budget
                     )
                     if incomplete is not None:
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             enterprise_ai_incomplete_message(incomplete, model_id=model_id),
                             code="incomplete",
                             model_id=model_id,
                             incomplete=incomplete,
                         )
                     if response.get("status") == "failed":
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             "モデルの応答が失敗しました。時間をおいてもう一度お試しください。",
                             code="model_failed",
                             model_id=model_id,
@@ -442,7 +404,7 @@ class OciEnterpriseAiDirectClient:
                     max_output_tokens=budget,
                     model_id=model_id,
                 )
-            except EnterpriseAiDirectError as exc:
+            except EnterpriseAiError as exc:
                 # 画面の「詳細」に出す値を足す（#1715）。
                 exc.model_id = exc.model_id or model_id
                 exc.elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -464,7 +426,7 @@ class OciEnterpriseAiDirectClient:
             )
         try:
             return call(budget, "")
-        except EnterpriseAiDirectError as exc:
+        except EnterpriseAiError as exc:
             if exc.incomplete is not None and exc.incomplete.output_limit_reached:
                 exc.user_message = output_limit_message(model=model_id, attempts=1, capacity=budget)
                 exc.args = (exc.user_message + " 詳細: " + exc.incomplete.detail(),)
@@ -504,7 +466,7 @@ class OciEnterpriseAiDirectClient:
         while True:
             try:
                 return call(budget, lowered)
-            except EnterpriseAiDirectError as exc:
+            except EnterpriseAiError as exc:
                 incomplete = exc.incomplete
                 if incomplete is None:
                     raise
@@ -537,7 +499,7 @@ class OciEnterpriseAiDirectClient:
                 )
                 if action:
                     continue
-                retried = EnterpriseAiDirectError(
+                retried = EnterpriseAiError(
                     enterprise_ai_incomplete_message(
                         incomplete,
                         model_id=model_id,
@@ -571,10 +533,10 @@ class OciEnterpriseAiDirectClient:
     ) -> str:
         model_id = self.vision_model_id()
         if not model_id:
-            raise EnterpriseAiDirectError("OCI Enterprise AI の既定の画像対応モデルが未設定です。")
+            raise EnterpriseAiError("OCI Enterprise AI の既定の画像対応モデルが未設定です。")
         connection = self.connection(model_id)
         if not connection.is_configured():
-            raise EnterpriseAiDirectError("OCI Enterprise AI Direct が未設定です。")
+            raise EnterpriseAiError("OCI Enterprise AI が未設定です。")
         prompt_tokens = estimate_input_tokens(prompt)
 
         def call(budget: int, effort: str) -> str:
@@ -673,7 +635,7 @@ class OciEnterpriseAiDirectClient:
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             "回答の処理時間の上限に達しました。質問を分けてもう一度お試しください。",
                             code="deadline_exceeded",
                             model_id=model_id,
@@ -685,7 +647,7 @@ class OciEnterpriseAiDirectClient:
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             "回答の処理時間の上限に達しました。質問を分けてもう一度お試しください。",
                             code="deadline_exceeded",
                             model_id=model_id,
@@ -724,7 +686,7 @@ class OciEnterpriseAiDirectClient:
                         if attempt < retry_count:
                             wait_retry(min(0.2 * (attempt + 1), 1.0))
                             continue
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             last_error,
                             code="timeout",
                             retryable=True,
@@ -742,7 +704,7 @@ class OciEnterpriseAiDirectClient:
                         if attempt < retry_count:
                             wait_retry(min(0.2 * (attempt + 1), 1.0))
                             continue
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             f"OCI Enterprise AI HTTP error: {exc}",
                             code="connection",
                             retryable=True,
@@ -768,7 +730,7 @@ class OciEnterpriseAiDirectClient:
                         # モデルが無いときは 400 になる。設定の誤りは再試行しない。
                         body = response.text[:500]
                         failure = classify_enterprise_ai_http_failure(response.status_code, body)
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             f"OCI Enterprise AI HTTP {response.status_code}: {body}",
                             code=failure.kind,
                             retryable=failure.retryable,
@@ -784,7 +746,7 @@ class OciEnterpriseAiDirectClient:
                     try:
                         parsed = response.json()
                     except ValueError as exc:
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             "OCI Enterprise AI response が JSON ではありません。",
                             code="response_format",
                             retryable=True,
@@ -792,7 +754,7 @@ class OciEnterpriseAiDirectClient:
                             attempts=attempt + 1,
                         ) from exc
                     if not isinstance(parsed, Mapping):
-                        raise EnterpriseAiDirectError(
+                        raise EnterpriseAiError(
                             "OCI Enterprise AI response が object ではありません。",
                             code="response_format",
                             retryable=True,
@@ -803,7 +765,7 @@ class OciEnterpriseAiDirectClient:
                     record_genai_usage(call_span, parsed.get("usage"))
                     # 応答の検査の失敗の「詳細」に request id を出す（#1715）。
                     return _ResponseBody(parsed, upstream_request_id=_upstream_request_id(response))
-        raise EnterpriseAiDirectError(last_error or "OCI Enterprise AI call failed.")
+        raise EnterpriseAiError(last_error or "OCI Enterprise AI call failed.")
 
     def _post_anthropic_messages(
         self,
@@ -819,7 +781,7 @@ class OciEnterpriseAiDirectClient:
 
         再試行（回数・待ち・処理時間の上限）は Responses API の経路と同じ方針。再試行で直る見込みの
         ある失敗（429・5xx・時間切れ・接続）だけを送り直し、SDK の自動の再試行は使わない。
-        未完了（出力の上限）・拒否は `EnterpriseAiDirectError` にして、呼び出し側の送り直しの判定
+        未完了（出力の上限）・拒否は `EnterpriseAiError` にして、呼び出し側の送り直しの判定
         （`_with_fixed_output_retry`・`generate`）にそのまま渡す。
         """
         request = _anthropic_request(payload, model_id=model_id)
@@ -876,7 +838,7 @@ class OciEnterpriseAiDirectClient:
                 call_span.set_call_output(body)
                 record_genai_usage(call_span, body["usage"])
                 return _ResponseBody(body, upstream_request_id=result.request_id)
-        raise EnterpriseAiDirectError("Anthropic Messages API call failed.", model_id=model_id)
+        raise EnterpriseAiError("Anthropic Messages API call failed.", model_id=model_id)
 
 
 def _openai_compatible_setting(connection: EnterpriseAiConnection, value: str) -> str:
@@ -887,8 +849,8 @@ def _openai_compatible_setting(connection: EnterpriseAiConnection, value: str) -
     return "" if connection.uses_anthropic_messages else value.strip()
 
 
-def _deadline_exceeded_error(model_id: str) -> EnterpriseAiDirectError:
-    return EnterpriseAiDirectError(
+def _deadline_exceeded_error(model_id: str) -> EnterpriseAiError:
+    return EnterpriseAiError(
         "回答の処理時間の上限に達しました。質問を分けてもう一度お試しください。",
         code="deadline_exceeded",
         model_id=model_id,
@@ -938,7 +900,7 @@ def _anthropic_request(payload: Mapping[str, Any], *, model_id: str) -> Anthropi
             max_output_tokens=int(payload.get("max_output_tokens") or 0),
         )
     except ValueError as exc:
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             f"Anthropic Messages API の要求を組めませんでした: {exc}", model_id=model_id
         ) from exc
 
@@ -968,14 +930,14 @@ def _anthropic_direct_error(
     endpoint_host: str,
     attempts: int,
     timeout_seconds: float,
-) -> EnterpriseAiDirectError:
+) -> EnterpriseAiError:
     """Messages API の失敗を、Responses API の経路と同じ code・分類の失敗にする。
 
     `code` は platform の共通の種類（HTTP の失敗は status の種類、ほかは timeout・connection・
     incomplete・refusal・response_format）。応答の形の誤りは Responses API の経路と同じく
     再試行してよい失敗にする。
     """
-    return EnterpriseAiDirectError(
+    return EnterpriseAiError(
         str(exc),
         code=exc.kind,
         retryable=exc.retryable or exc.kind == "response_format",
@@ -1185,12 +1147,12 @@ def _render_payload_template(template: str, values: Mapping[str, Any]) -> Mappin
     try:
         parsed = json.loads(template)
     except ValueError as exc:
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             "PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE は JSON object で指定してください。"
         ) from exc
     rendered = _render_template_value(parsed, values)
     if not isinstance(rendered, Mapping):
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             "PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE は JSON object を返す必要があります。"
         )
     return rendered
@@ -1229,7 +1191,7 @@ def _parse_response(
         response, max_output_tokens=max_output_tokens
     )
     if incomplete is not None:
-        error = EnterpriseAiDirectError(
+        error = EnterpriseAiError(
             enterprise_ai_incomplete_message(incomplete, model_id=model_id),
             code="incomplete",
             model_id=model_id,
@@ -1243,7 +1205,7 @@ def _parse_response(
     def check_refusal(value: object) -> None:
         if isinstance(value, Mapping):
             if value.get("type") == "refusal" or value.get("refusal"):
-                raise EnterpriseAiDirectError(
+                raise EnterpriseAiError(
                     "Enterprise AI が応答を拒否しました。入力内容を確認してください。",
                     code="refusal",
                 )
@@ -1274,7 +1236,7 @@ def _parse_response(
     try:
         return validate_json_output(text(candidate), response_format)
     except ValueError as exc:
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             str(exc),
             code="response_format",
             retryable=True,
@@ -1289,7 +1251,7 @@ def _parse_generated_text(response: Mapping[str, Any], *, response_path: str) ->
     text = _extract_text_candidate(candidate)
     if text.strip():
         return text.strip()
-    raise EnterpriseAiDirectError(
+    raise EnterpriseAiError(
         "OCI Enterprise AI response に text がありません。",
         code="response_format",
         retryable=True,
@@ -1301,7 +1263,7 @@ def _select_response_path(payload: object, path: str) -> object:
     if not cleaned:
         return payload
     if not cleaned.startswith("/"):
-        raise EnterpriseAiDirectError(
+        raise EnterpriseAiError(
             "PLATFORM_OCI_ENTERPRISE_AI_LLM_RESPONSE_PATH は / で始まる JSON Pointer 形式です。"
         )
     current = payload
@@ -1309,20 +1271,18 @@ def _select_response_path(payload: object, path: str) -> object:
         segment = raw_segment.replace("~1", "/").replace("~0", "~")
         if isinstance(current, Mapping):
             if segment not in current:
-                raise EnterpriseAiDirectError(f"response path の key が見つかりません: {segment}")
+                raise EnterpriseAiError(f"response path の key が見つかりません: {segment}")
             current = current[segment]
             continue
         if isinstance(current, list):
             if not segment.isdigit():
-                raise EnterpriseAiDirectError(f"response path の list index が不正です: {segment}")
+                raise EnterpriseAiError(f"response path の list index が不正です: {segment}")
             index = int(segment)
             if index >= len(current):
-                raise EnterpriseAiDirectError(
-                    f"response path の list index が範囲外です: {segment}"
-                )
+                raise EnterpriseAiError(f"response path の list index が範囲外です: {segment}")
             current = current[index]
             continue
-        raise EnterpriseAiDirectError("response path が object/list 以外に到達しました。")
+        raise EnterpriseAiError("response path が object/list 以外に到達しました。")
     return current
 
 
@@ -1336,7 +1296,7 @@ def _raise_for_response_error(candidate: object) -> None:
         message = str(error.get("message") or error.get("code") or error)
     else:
         message = str(error)
-    raise EnterpriseAiDirectError(f"OCI Enterprise AI response error: {message}")
+    raise EnterpriseAiError(f"OCI Enterprise AI response error: {message}")
 
 
 def _is_reasoning_part(candidate: object) -> bool:

@@ -45,7 +45,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/nl2sql/analyze"): NOT_RECORDED,
     ("POST", "/nl2sql/rewrite"): NOT_RECORDED,
     ("POST", "/nl2sql/recommend-profile"): NOT_RECORDED,
-    ("POST", "/nl2sql/similar-history"): NOT_RECORDED,
     ("POST", "/nl2sql/ontology/profile-recommendations"): NOT_RECORDED,
     ("POST", "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm"): NOT_RECORDED,
     ("POST", "/nl2sql/query-sessions"): operation(_QUERY, "質問を送信"),
@@ -122,10 +121,7 @@ _PRODUCT_EVENTS: AuditEvents = {
         _EVALUATION, "評価の結果を出力"
     ),
     ("POST", "/nl2sql/feedback/admin-review"): operation(_FEEDBACK, "管理者の評価を保存"),
-    ("PATCH", "/nl2sql/feedback-config"): operation(_FEEDBACK, "設定を保存"),
     ("POST", "/nl2sql/feedback-entries/delete"): operation(_FEEDBACK, "フィードバックを削除"),
-    ("POST", "/nl2sql/feedback-index/clear"): operation(_FEEDBACK, "索引を消去"),
-    ("POST", "/nl2sql/feedback-index/rebuild"): operation(_FEEDBACK, "索引を再構築"),
     ("POST", "/nl2sql/demo/learning"): operation(_FEEDBACK, "検証用のデータを登録"),
     ("POST", "/nl2sql/profiles"): operation(_PROFILES, "業務プロファイルを登録"),
     ("PATCH", _PROFILE): operation(_PROFILES, "業務プロファイルを更新"),
@@ -203,19 +199,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ),
     ("POST", "/nl2sql/select-ai/feedback/vector-index"): operation(
         _FEEDBACK, "Select AI の索引の設定を保存"
-    ),
-    ("POST", "/nl2sql/select-ai-agent/assets/refresh"): operation(
-        _PROFILES, "Select AI Agent を更新"
-    ),
-    ("POST", "/nl2sql/select-ai-agent/assets/cleanup"): operation(
-        _PROFILES, "Select AI Agent の資産を削除"
-    ),
-    ("POST", "/nl2sql/select-ai-agent/conversations/create"): operation(
-        _PROFILES, "Select AI Agent の会話を作成"
-    ),
-    ("POST", "/nl2sql/select-ai-agent/run-team"): operation(_PROFILES, "Select AI Agent を実行"),
-    ("POST", "/nl2sql/select-ai-agent/run-tool"): operation(
-        _PROFILES, "Select AI Agent のツールを実行"
     ),
     # ---- 権限と設定 ----
     ("PUT", "/security/roles/{role_id}/permissions"): operation("権限管理", "ロールの権限を保存"),

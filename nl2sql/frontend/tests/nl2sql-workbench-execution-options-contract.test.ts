@@ -68,10 +68,8 @@ test("execution options panel keeps glossary rewrite and removes schema rewrite"
   assert.match(optionsPanelSource, /nl2sql\.executionOptions\.useOntology/);
   assert.match(optionsPanelSource, /nl2sql\.executionOptions\.includeInterpretation/);
   assert.match(optionsPanelSource, /nl2sql\.executionOptions\.includeShowPrompt/);
-  assert.match(optionsPanelSource, /nl2sql\.executionOptions\.selectAiOverridesUnsupported/);
   assert.match(optionsPanelSource, /aria-expanded=\{open\}/);
   assert.match(optionsPanelSource, /aria-controls="nl2sql-execution-options-body"/);
-  assert.match(optionsPanelSource, /engine !== "select_ai"/);
 });
 
 test("generated SQL summary renders ontology grounding and show prompt artifact panels", () => {

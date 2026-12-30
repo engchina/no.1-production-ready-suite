@@ -21,7 +21,7 @@ import pytest
 from pr_system_settings.model import ModelSettingsStore, estimate_input_tokens
 
 from app.features.nl2sql import enterprise_ai_client as module
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import (
     MetadataSqlGenerateRequest,
     SchemaCatalog,
@@ -138,7 +138,7 @@ def _mock_http(monkeypatch: pytest.MonkeyPatch, handler: object) -> None:
 
 def _service(settings: Settings) -> Nl2SqlService:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = module.OciEnterpriseAiDirectClient(settings)
+    service._enterprise_ai_client = module.OciEnterpriseAiHttpClient(settings)
     return service
 
 
@@ -429,11 +429,11 @@ def test_client_incomplete_stops_after_one_request_with_reason_limit_and_usage(
 ) -> None:
     model = _ReasoningModel(tokens_per_target=200_000)
     _mock_http(monkeypatch, model)
-    client = module.OciEnterpriseAiDirectClient(
+    client = module.OciEnterpriseAiHttpClient(
         _settings(max_input_tokens=1_000_000, max_output_tokens=131_072)
     )
 
-    with pytest.raises(EnterpriseAiDirectError) as raised:
+    with pytest.raises(EnterpriseAiError) as raised:
         client.generate(
             prompt="COMMENT",
             context="targets: table:APP.T1",
@@ -461,8 +461,8 @@ def test_capacity_shortage_does_not_retry_the_same_budget(
 ) -> None:
     model = _ReasoningModel(tokens_per_target=200)
     _mock_http(monkeypatch, model)
-    client = module.OciEnterpriseAiDirectClient(_settings(max_output_tokens=1_200))
-    with pytest.raises(EnterpriseAiDirectError) as raised:
+    client = module.OciEnterpriseAiHttpClient(_settings(max_output_tokens=1_200))
+    with pytest.raises(EnterpriseAiError) as raised:
         client.generate(
             prompt="COMMENT",
             context="targets: table:APP.T1",
@@ -481,7 +481,7 @@ def test_budget_is_capped_by_context_room(monkeypatch: pytest.MonkeyPatch) -> No
     """
     model = _ReasoningModel(tokens_per_target=1)
     _mock_http(monkeypatch, model)
-    client = module.OciEnterpriseAiDirectClient(
+    client = module.OciEnterpriseAiHttpClient(
         _settings(max_input_tokens=8_192, max_output_tokens=8_192)
     )
     context = "targets: table:APP.T1\n" + "あ" * 3_000
@@ -539,8 +539,8 @@ def test_unstructured_online_response_rejects_partial_output_without_retry(
         raise AssertionError("未完了の応答を SQL として解析してはいけません。")
 
     monkeypatch.setattr(module, "_parse_response", reject_partial_parse)
-    client = module.OciEnterpriseAiDirectClient(settings)
-    with pytest.raises(EnterpriseAiDirectError) as raised:
+    client = module.OciEnterpriseAiHttpClient(settings)
+    with pytest.raises(EnterpriseAiError) as raised:
         client.generate(prompt="synthetic", context="", system_prompt="synthetic")
     assert raised.value.code == "incomplete"
     assert [p["max_output_tokens"] for p in payloads] == [65536]
@@ -565,8 +565,8 @@ def test_online_deadline_is_checked_before_every_transport_retry(
         return httpx.Response(503, json={"error": {"message": "busy"}})
 
     _mock_http(monkeypatch, handler)
-    client = module.OciEnterpriseAiDirectClient(_settings())
-    with pytest.raises(EnterpriseAiDirectError) as raised:
+    client = module.OciEnterpriseAiHttpClient(_settings())
+    with pytest.raises(EnterpriseAiError) as raised:
         client.generate(
             prompt="synthetic",
             context="",
@@ -583,10 +583,10 @@ def test_online_context_exhaustion_does_not_send_a_request(
 ) -> None:
     sent: list[Any] = []
     _mock_http(monkeypatch, lambda request: sent.append(request))
-    client = module.OciEnterpriseAiDirectClient(
+    client = module.OciEnterpriseAiHttpClient(
         _settings(max_input_tokens=4096, max_output_tokens=1024)
     )
-    with pytest.raises(EnterpriseAiDirectError) as raised:
+    with pytest.raises(EnterpriseAiError) as raised:
         client.generate(prompt="あ" * 4096, context="", system_prompt="synthetic")
     assert raised.value.code == "context_budget_exceeded"
     assert not sent
@@ -597,7 +597,7 @@ def test_output_incomplete_uses_a_shared_error_code_and_friendly_message() -> No
 
     from app.features.nl2sql.service import _job_failure_error_code, _job_failure_presentation
 
-    error = EnterpriseAiDirectError(
+    error = EnterpriseAiError(
         "technical",
         code="incomplete",
         model_id=_MODEL,
@@ -614,7 +614,7 @@ def test_output_incomplete_uses_a_shared_error_code_and_friendly_message() -> No
 def test_budget_exhaustion_keeps_its_friendly_reason(code: str) -> None:
     from app.features.nl2sql.service import _job_failure_error_code, _job_failure_presentation
 
-    error = EnterpriseAiDirectError("対象を絞ってやり直してください。", code=code)
+    error = EnterpriseAiError("対象を絞ってやり直してください。", code=code)
     assert _job_failure_error_code(error, fallback="fallback") == "ENTERPRISE_AI_" + code.upper()
     assert _job_failure_presentation(error)[0] == str(error)
 
@@ -625,7 +625,7 @@ def test_online_budget_uses_configured_request_limit(monkeypatch: pytest.MonkeyP
     _mock_http(monkeypatch, model)
     settings = _settings(max_input_tokens=1_000_000, max_output_tokens=131_072)
     settings.online_max_output_tokens = 24_576
-    client = module.OciEnterpriseAiDirectClient(settings)
+    client = module.OciEnterpriseAiHttpClient(settings)
     client.generate(
         prompt="COMMENT",
         context="targets: table:APP.T1",

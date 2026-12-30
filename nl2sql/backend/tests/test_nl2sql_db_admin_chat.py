@@ -896,7 +896,7 @@ def test_generate_records_the_generation_and_check_as_span_tree(
     assert "ITEM_STOCK" not in str(rows)
     assert list(steps) == ["generate_sql", "db_admin_check"]
     generate, check = steps["generate_sql"], steps["db_admin_check"]
-    assert generate.status == "done" and generate.params == {"engine": "enterprise_ai_direct"}
+    assert generate.status == "done" and not generate.params
     assert generate.span is not None and generate.span["name"] == "nl2sql.generate_sql"
     assert generate.details is not None and generate.details.code[0].language == "sql"
     # SQL の確認の補足は文の分類ごとの数（止める文があっても、ほかの文は実行できるので完了）。

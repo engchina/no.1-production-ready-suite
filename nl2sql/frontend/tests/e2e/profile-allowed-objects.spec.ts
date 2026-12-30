@@ -1,4 +1,3 @@
-import { findFieldLoadFailureViolations } from "../../../../platform/packages/ui/e2e/field-load-failure";
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { pickerOption } from "./_helpers/list-picker";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
@@ -451,7 +450,6 @@ async function mockProfileApi(
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:00Z",
@@ -464,7 +462,6 @@ async function mockProfileApi(
       profile_etag: "etag-default",
       status: "succeeded",
       phase: "succeeded",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:00Z",
@@ -1080,7 +1077,6 @@ test("業務プロファイルは表とビューを固定高リストで管理�
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:00Z",
@@ -1259,10 +1255,6 @@ test("業務プロファイルは表とビューを固定高リストで管理�
     "data-step-status",
     "done"
   );
-  await expect(page.getByTestId("profile-save-step-rebuild_agent_assets")).toHaveAttribute(
-    "data-step-status",
-    "skipped"
-  );
   await expect(page.getByTestId("profile-oracle-result")).toHaveCount(0);
   const payload = savedPayload as {
     name: string;
@@ -1286,7 +1278,6 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   expect(oracleSyncPayload).toMatchObject({
     confirmation: "ADMIN_EXECUTE",
     reason: "ui-profile-management-save",
-    rebuild_agent_assets: false,
   });
   expect(oracleSyncPayload).not.toHaveProperty("execute");
 
@@ -1326,7 +1317,6 @@ test("Oracle 反映失敗を明示し Ontology に触れず再試行できる", 
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       retry_of_job_id: "profile-sync-default",
@@ -1340,7 +1330,6 @@ test("Oracle 反映失敗を明示し Ontology に触れず再試行できる", 
       profile_etag: "etag-default",
       status: retried ? "succeeded" : "failed",
       phase: retried ? "succeeded" : "failed",
-      rebuild_agent_assets: false,
       error_code: retried ? "" : "ORACLE_TIMEOUT",
       error_message_ja: retried ? "" : "Oracle 呼出しが 120 秒でタイムアウトしました。",
       created_at: "2026-07-22T00:00:00Z",
@@ -1414,7 +1403,6 @@ test("Oracle 反映の再起動・期限切れを表示して明示的に再試�
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       retry_of_job_id: "profile-sync-default",
@@ -1428,9 +1416,8 @@ test("Oracle 反映の再起動・期限切れを表示して明示的に再試�
       profile_etag: "etag-default",
       status: retried ? "succeeded" : "failed",
       phase: retried ? "succeeded" : "failed",
-      rebuild_agent_assets: false,
       error_code: retried ? "" : "PROFILE_SYNC_TIMEOUT",
-      error_message_ja: retried ? "" : "Oracle 反映の実行期限を超えました。反映済みの可能性があるため、Oracle Profile と Agent の状態を確認してから再試行してください。",
+      error_message_ja: retried ? "" : "Oracle 反映の実行期限を超えました。反映済みの可能性があるため、Oracle Profile の状態を確認してから再試行してください。",
       created_at: "2026-07-22T00:00:00Z",
       finished_at: "2026-07-22T00:00:01Z",
       oracle_result: retried
@@ -1464,7 +1451,7 @@ test("Oracle 反映の再起動・期限切れを表示して明示的に再試�
   await expect(status).toContainText(
     "業務プロファイルは保存されましたが、Oracle 反映に失敗しました。"
   );
-  await expect(status).toContainText("Oracle 反映の実行期限を超えました。反映済みの可能性があるため、Oracle Profile と Agent の状態を確認してから再試行してください。");
+  await expect(status).toContainText("Oracle 反映の実行期限を超えました。反映済みの可能性があるため、Oracle Profile の状態を確認してから再試行してください。");
   await expect(page.getByTestId("profile-save-step-save_profile")).toHaveAttribute(
     "data-step-status",
     "done"
@@ -1548,7 +1535,6 @@ test("新規保存直後の Oracle 反映再試行は保存時の確認語を再
       profile_etag: "etag-sales-profile",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:03Z",
@@ -1561,7 +1547,6 @@ test("新規保存直後の Oracle 反映再試行は保存時の確認語を再
       profile_etag: "etag-sales-profile",
       status: "succeeded",
       phase: "succeeded",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:03Z",
@@ -1616,7 +1601,7 @@ test("新規保存直後の Oracle 反映再試行は保存時の確認語を再
   });
 });
 
-test("新規作成の最初の保存で、保存・Oracle 反映の経過を出し、Agent アセットの再構築まで最後まで追跡する (#1784)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("新規作成の最初の保存で、保存・Oracle 反映の経過を出し、検証まで追跡する (#1784)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockProfileApi(page);
   const createdProfile = {
     ...profiles[0],
@@ -1625,7 +1610,6 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
     category: "販売",
     allowed_tables: [],
     allowed_views: [],
-    rebuild_agent_assets_on_save: true,
     select_ai_config: { ...selectAiConfig, profile_name: "CREATED_PROFILE" },
     etag: "etag-created-profile",
   };
@@ -1651,7 +1635,6 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
     job_id: "profile-sync-created",
     profile_id: "created-profile",
     profile_etag: "etag-created-profile",
-    rebuild_agent_assets: true,
     error_code: "",
     error_message_ja: "",
     created_at: "2026-10-14T00:00:00Z",
@@ -1667,7 +1650,7 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
   });
   await page.route("**/api/nl2sql/oracle-sync-jobs/profile-sync-created", async (route) => {
     jobPolls += 1;
-    const phases = ["syncing_oracle_profile", "rebuilding_agent_assets", "verifying"] as const;
+    const phases = ["syncing_oracle_profile", "verifying"] as const;
     if (jobPolls <= phases.length) {
       await fulfillJson(route, { ...job, status: "running", phase: phases[jobPolls - 1] });
       return;
@@ -1694,9 +1677,6 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
   await page.goto("/profiles?profile=new");
   await page.getByLabel("名称").fill("created_profile");
   await page.getByLabel("カテゴリ").fill("販売");
-  await page
-    .getByRole("checkbox", { name: "保存時に Select AI Agent アセット(tool / agent / task / team)も再構築する" })
-    .check();
   await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
   await page.getByRole("button", { name: "保存", exact: true }).click();
 
@@ -1704,9 +1684,8 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
   const status = page.getByTestId("profile-save-progress");
   await expect(status).toBeVisible();
   await expect(status).toContainText("業務プロファイル保存・Oracle 反映");
-  await expect(page.getByTestId("profile-save-step-rebuild_agent_assets")).toBeVisible();
   await expect(status).toHaveAttribute("data-job-status", "succeeded", { timeout: 15_000 });
-  for (const step of ["save_profile", "sync_oracle_profile", "rebuild_agent_assets", "verify"]) {
+  for (const step of ["save_profile", "sync_oracle_profile", "verify"]) {
     await expect(page.getByTestId(`profile-save-step-${step}`)).toHaveAttribute("data-step-status", "done");
   }
   await expect(page.getByTestId("profile-save-error")).toHaveCount(0);
@@ -1715,10 +1694,9 @@ test("新規作成の最初の保存で、保存・Oracle 反映の経過を出�
   expect(syncSubmissions[0]).toMatchObject({
     confirmation: "ADMIN_EXECUTE",
     reason: "ui-profile-management-save",
-    rebuild_agent_assets: true,
   });
-  // 実行中の 3 工程を経てから成功を受け取るまで、ジョブを取り続けた。
-  expect(jobPolls).toBeGreaterThan(3);
+  // 実行中の 2 工程を経てから成功を受け取るまで、ジョブを取り続けた。
+  expect(jobPolls).toBeGreaterThan(2);
   await status.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: testInfo.outputPath(`profile-create-first-save-${testInfo.project.name}.png`),
@@ -1766,111 +1744,6 @@ test("保存済み Region は Osaka を保持しキーボードで変更でき�
   await expect(region).toContainText("us-chicago-1");
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   await expect(page.getByRole("alertdialog", { name: "変更を破棄しますか" })).toBeVisible();
-});
-
-test("既定の生成方式はこの環境で使える方式だけから選んで保存する (#1524)", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockProfileApi(page);
-  // Select AI Agent は使える・OCI Enterprise AI は未設定の環境。
-  await page.route("**/api/nl2sql/engines", (route) =>
-    fulfillJson(route, {
-      engines: [
-        { engine: "select_ai", available: true, reason: "" },
-        { engine: "select_ai_agent", available: true, reason: "" },
-        { engine: "enterprise_ai_direct", available: false, reason: "未設定" },
-      ],
-    })
-  );
-  let savedPayload: { default_engine?: string } | null = null;
-  await page.route("**/api/nl2sql/profiles/default", async (route) => {
-    if (route.request().method() === "GET") {
-      await route.fallback();
-      return;
-    }
-    savedPayload = route.request().postDataJSON() as { default_engine?: string };
-    await fulfillJson(route, { ...profiles[0], ...savedPayload, id: "default", etag: "etag-default-2" });
-  });
-  await page.goto("/profiles?profile=default");
-
-  const engine = page.getByRole("combobox", { name: "既定の生成方式" });
-  // 既定の生成方式を持たない業務プロファイルは Select AI。
-  await expectSelectFieldValue(engine, "select_ai");
-  await expect(page.getByText("Agent が方式を指定しない場合も使います。", { exact: false })).toBeVisible();
-  // 入力欄の高さは名称・カテゴリと同じ段（md）。
-  const [engineBox, categoryBox] = await Promise.all([
-    engine.boundingBox(),
-    page.locator("#profile-category").boundingBox(),
-  ]);
-  expect(Math.abs((engineBox?.height ?? 0) - (categoryBox?.height ?? 0))).toBeLessThanOrEqual(1);
-  // ライト / ダークの見た目を確かめるための画像（失敗の判定には使わない）。
-  for (const width of (page.viewportSize()?.width ?? 0) > 640 ? [1280, 1920] : [375]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, colorScheme);
-      await expectNoDocumentHorizontalOverflow(page);
-      await engine.locator("xpath=ancestor::section[1]").screenshot({ path: testInfo.outputPath(`default-engine-${width}-${colorScheme}.png`) });
-    }
-  }
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
-
-  await engine.click();
-  const listbox = page.locator(`[id="${await engine.getAttribute("aria-controls")}"]`);
-  await expect(listbox.getByRole("option")).toHaveText(["Select AI", "Select AI Agent"]);
-  await page.keyboard.press("Escape");
-  await chooseSelectFieldOption(engine, "select_ai_agent");
-
-  // 固定データの名称（日本語）は保存できない名称なので、保存できる名称にする。
-  await page.getByLabel("名称").fill("SALES_PROFILE");
-  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByTestId("profile-save-progress")).toHaveAttribute("data-job-status", "succeeded");
-  expect((savedPayload as { default_engine?: string } | null)?.default_engine).toBe("select_ai_agent");
-  await expectNoDocumentHorizontalOverflow(page);
-});
-
-test("既定の生成方式の候補を読み取れないときは、候補なしと見せず欄の直下に欄ごとの文の失敗と再試行を出す (#4817)", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockProfileApi(page);
-  let enginesFail = true;
-  await page.route("**/api/nl2sql/engines", (route) =>
-    enginesFail
-      ? route.fulfill({
-          status: 500,
-          json: { error: "生成の方式の一覧を読み取れませんでした。", error_code: "database_read_failed" },
-        })
-      : fulfillJson(route, {
-          engines: [
-            { engine: "select_ai", available: true, reason: "" },
-            { engine: "select_ai_agent", available: true, reason: "" },
-          ],
-        })
-  );
-  await page.goto("/profiles?profile=default");
-
-  const engine = page.getByRole("combobox", { name: "既定の生成方式" });
-  await expect(engine).toBeVisible();
-  const failure = page.getByTestId("profile-default-engine-load-failed");
-  // 取得は TanStack Query の自動の再試行の後に失敗になる。
-  await failure.scrollIntoViewIfNeeded({ timeout: 20_000 });
-  await page.screenshot({ path: testInfo.outputPath(`profile-default-engine-load-failed-${testInfo.project.name}.png`) });
-  // 見出しは欄ごとの文。backend の文は畳んだ「詳細」に入れる。
-  await expect(failure.getByRole("alert")).toHaveText("既定の生成方式の候補を読み込めませんでした。");
-  await expect(failure.getByText("生成の方式の一覧を読み取れませんでした。")).toBeHidden();
-  expect(await findFieldLoadFailureViolations(page, { expectCount: 1 })).toEqual([]);
-  // 欄の直下に出す。欄は今の値のまま残す。
-  expect((await failure.boundingBox())!.y).toBeGreaterThanOrEqual((await engine.boundingBox())!.y);
-  await failure.getByRole("button", { name: "詳細" }).click();
-  await expect(failure.getByText("生成の方式の一覧を読み取れませんでした。")).toBeVisible();
-  await expectNoDocumentHorizontalOverflow(page);
-
-  // 再試行はキーボードで押せる。読み取れたら失敗の表示を消し、使える方式を候補に出す。
-  enginesFail = false;
-  await failure.getByRole("button", { name: "再試行" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(failure).toHaveCount(0);
-  await engine.click();
-  const listbox = page.locator(`[id="${await engine.getAttribute("aria-controls")}"]`);
-  await expect(listbox.getByRole("option")).toHaveText(["Select AI", "Select AI Agent"]);
 });
 
 test("回答前の確認の方針と確認の上限（往復）を業務プロファイルに保存する (#1839)", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -1921,31 +1794,6 @@ test("回答前の確認の方針と確認の上限（往復）を業務プロ�
   await expectNoDocumentHorizontalOverflow(page);
 });
 
-test("保存済みの既定の生成方式が使えない環境でも選択を残して示す (#1524)", async ({ page }) => {
-  await mockProfileApi(page, {
-    profileItems: [{ ...profiles[0], default_engine: "enterprise_ai_direct" } as (typeof profiles)[number]],
-  });
-  await page.route("**/api/nl2sql/engines", (route) =>
-    fulfillJson(route, {
-      engines: [
-        { engine: "select_ai", available: true, reason: "" },
-        { engine: "select_ai_agent", available: false, reason: "無効" },
-        { engine: "enterprise_ai_direct", available: false, reason: "未設定" },
-      ],
-    })
-  );
-  await page.goto("/profiles?profile=default");
-  const engine = page.getByRole("combobox", { name: "既定の生成方式" });
-  await expectSelectFieldValue(engine, "enterprise_ai_direct");
-  await expect(engine).toContainText("Enterprise AI Direct（この環境では使えません）");
-  await engine.click();
-  const listbox = page.locator(`[id="${await engine.getAttribute("aria-controls")}"]`);
-  await expect(listbox.getByRole("option")).toHaveText([
-    "Select AI",
-    "Enterprise AI Direct（この環境では使えません）",
-  ]);
-});
-
 test("Credential 不足からデータベース設定で作成し、履歴 job を自動再試行しない", async ({
   page,
 }) => {
@@ -1963,7 +1811,6 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
       profile_etag: "etag-default",
       status: "queued",
       phase: "queued",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       retry_of_job_id: "profile-sync-default",
@@ -1977,7 +1824,6 @@ test("Credential 不足からデータベース設定で作成し、履歴 job �
       profile_etag: "etag-default",
       status: retried ? "succeeded" : "failed",
       phase: retried ? "succeeded" : "failed",
-      rebuild_agent_assets: false,
       error_code: retried ? "" : "SELECT_AI_CREDENTIAL_MISSING",
       error_message_ja: retried
         ? ""
@@ -2532,10 +2378,10 @@ test("Select AI 設定は requested order で並び狭い幅でも重ならな�
 
   // AI profile に seed 属性を入れないので、seed の欄は無い（#3529）。
   await expect(page.locator("#profile-select-ai-seed")).toHaveCount(0);
-  // 推論の量（共通のモデル設定）は Select AI・Select AI Agent に効かないことを常設で示す。
+  // 推論の量（共通のモデル設定）は Select AI に効かないことを常設で示す。
   // Region・LLM Model は Select AI 用（#1684）。
   await expect(page.getByTestId("profile-select-ai-reasoning-note")).toHaveText(
-    "Region・LLM Model は Select AI・Select AI Agent にだけ使い、システム設定 › モデル の推論の量はこの 2 つに効きません。Enterprise AI Direct は既定のテキストモデルを使います。"
+    "Region・LLM Model は SQL の生成に使います。システム設定 › モデル の推論の量は効きません。"
   );
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -3417,8 +3263,6 @@ test("保存が成功したら実行確認語をクリアして保存ボタン�
   await expect(saveButton).toBeEnabled();
   await expect(clearButton).toBeEnabled();
   await expectButtonsSameHeight(saveButton, clearButton);
-  const rebuild = page.getByRole("checkbox", { name: "保存時に Select AI Agent アセット(tool / agent / task / team)も再構築する" });
-  await rebuild.check();
   await expect(clearButton).toHaveText("実行設定・同期表示をリセット");
   await expect(page.getByLabel("名称")).toHaveValue("SALES_PROFILE");
   await clearButton.scrollIntoViewIfNeeded();
@@ -3426,9 +3270,6 @@ test("保存が成功したら実行確認語をクリアして保存ボタン�
   await expectNoDocumentHorizontalOverflow(page);
   await clearButton.press("Enter");
   await expect(confirmationField).toHaveValue("");
-  // 「保存時に Select AI Agent アセットも再構築する」は業務プロファイルの設定で、実行設定のリセットの
-  // 対象ではない（#1690）。
-  await expect(rebuild).toBeChecked();
   await expect(page.getByLabel("名称")).toHaveValue("SALES_PROFILE");
   await expect(page.getByLabel("カテゴリ")).toHaveValue("finance");
   await expect(saveButton).toBeDisabled();
@@ -3682,7 +3523,6 @@ test("名称を変えた保存の Oracle 反映が終わったら最新の ETag 
       original_name: "NL2SQL_DEFAULT_PROFILE",
       status: "succeeded",
       phase: "succeeded",
-      rebuild_agent_assets: false,
       error_code: "",
       error_message_ja: "",
       created_at: "2026-07-22T00:00:00Z",
@@ -3722,62 +3562,6 @@ test("名称を変えた保存の Oracle 反映が終わったら最新の ETag 
   await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page).not.toHaveURL(/profile=/);
-});
-
-test("DBMS_CLOUD_AI Profile の反映後に Agent アセットの再構築だけが失敗したら、反映が済んだことと失敗した工程を示す", async ({ page }) => {
-  await mockProfileApi(page);
-  await page.route("**/api/nl2sql/oracle-sync-jobs/*", (route) =>
-    fulfillJson(route, {
-      job_id: "profile-sync-default",
-      profile_id: "default",
-      profile_etag: "etag-default",
-      status: "failed",
-      phase: "failed",
-      rebuild_agent_assets: true,
-      error_code: "AGENT_ASSETS_REBUILD_FAILED",
-      error_message_ja:
-        "Select AI Agent アセットの再構築に失敗しました。データベース設定と Select AI Agent の構成を確認してから再試行してください。",
-      created_at: "2026-07-22T00:00:00Z",
-      finished_at: "2026-07-22T00:00:01Z",
-      oracle_result: {
-        runtime: "oracle",
-        executed: true,
-        status: "saved",
-        profile_name: "NL2SQL_DEFAULT_PROFILE",
-        original_name: "",
-        ddl: [],
-        profile: dbProfiles.profiles[0],
-        warnings: [],
-        engine_meta: {},
-      },
-      agent_result: null,
-    })
-  );
-
-  await page.goto("/profiles?profile=default");
-  await page.getByLabel("名称").fill("DEFAULT_PROFILE");
-  await page
-    .getByRole("checkbox", { name: "保存時に Select AI Agent アセット(tool / agent / task / team)も再構築する" })
-    .check();
-  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-
-  const status = page.getByTestId("profile-save-progress");
-  await expect(status).toHaveAttribute("data-job-status", "failed");
-  await expect(page.getByTestId("profile-save-step-sync_oracle_profile")).toHaveAttribute(
-    "data-step-status",
-    "done"
-  );
-  await expect(page.getByTestId("profile-save-step-rebuild_agent_assets")).toHaveAttribute(
-    "data-step-status",
-    "error"
-  );
-  // DBMS_CLOUD_AI Profile は反映済みなので、「Oracle 反映に失敗」とは書かない。
-  await expect(status).not.toContainText("Oracle 反映に失敗しました");
-  await expect(status).not.toContainText("Oracle への反映を完了できませんでした");
-  await expect(status).toContainText("DBMS_CLOUD_AI Profile への反映は完了しました");
-  await expect(status).toContainText("Select AI Agent アセットの再構築に失敗しました");
-  await expect(status.getByRole("button", { name: "Oracle 反映を再試行" })).toBeVisible();
 });
 
 // ---- 保存（Oracle 反映）の事前条件: Select AI の Credential（#1683） ----------------------------
@@ -3947,7 +3731,7 @@ test("状態を確かめられないときは保存を止めず、反映の開�
     readiness.exists = false;
     const message =
       'SELECT_AI_CREDENTIAL_MISSING: Select AI Credential "ADMIN"."NL2SQL_OCI_CRED" が存在しません。' +
-      "Select AI・Select AI Agent の処理には Select AI Credential が必要です。運用設定の「Select AI Credential」で作成してから、再試行してください。";
+      "Select AI の処理には Select AI Credential が必要です。運用設定の「Select AI Credential」で作成してから、再試行してください。";
     await route.fulfill({
       status: 409,
       contentType: "application/json",
@@ -3992,65 +3776,6 @@ test("状態を確かめられないときは保存を止めず、反映の開�
   await page.screenshot({
     path: testInfo.outputPath("credential-409.png"),
   });
-});
-
-// ---- 「保存時に Select AI Agent アセットも再構築する」は業務プロファイルに保存する（#1690） ------------
-
-test("Select AI Agent アセットの再構築のチェックは保存して開き直しても保つ (#1690)", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await mockProfileApi(page);
-  // 保存した業務プロファイルを返す（PATCH の内容を次の GET に反映する）。
-  let stored: Record<string, unknown> = { ...profiles[0], etag: "etag-default" };
-  const patchPayloads: Array<Record<string, unknown>> = [];
-  const syncPayloads: Array<Record<string, unknown>> = [];
-  await page.route("**/api/nl2sql/profiles/default", async (route) => {
-    const method = route.request().method();
-    if (method === "PATCH") {
-      const payload = route.request().postDataJSON() as Record<string, unknown>;
-      patchPayloads.push(payload);
-      stored = { ...stored, ...payload, etag: `etag-default-${patchPayloads.length}` };
-    } else if (method !== "GET") {
-      await route.fallback();
-      return;
-    }
-    await fulfillJson(route, stored);
-  });
-  await page.route("**/api/nl2sql/profiles/default/oracle-sync-jobs", async (route) => {
-    syncPayloads.push(route.request().postDataJSON() as Record<string, unknown>);
-    await route.fallback();
-  });
-
-  await page.goto("/profiles?profile=default");
-  const rebuild = page.getByRole("checkbox", {
-    name: "保存時に Select AI Agent アセット(tool / agent / task / team)も再構築する",
-  });
-  await expect(rebuild).not.toBeChecked();
-  await page.getByLabel("名称").fill("DEFAULT_PROFILE");
-  await rebuild.check();
-  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByTestId("profile-save-progress")).toBeVisible();
-  expect(patchPayloads.at(-1)?.rebuild_agent_assets_on_save).toBe(true);
-  expect(syncPayloads.at(-1)?.rebuild_agent_assets).toBe(true);
-
-  // 開き直すと、保存した値でチェックされている。
-  await page.reload();
-  await expect(page.getByLabel("名称")).toHaveValue("DEFAULT_PROFILE");
-  await expect(rebuild).toBeChecked();
-  await rebuild.scrollIntoViewIfNeeded();
-  await expectNoDocumentHorizontalOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath("agent-rebuild-reloaded.png") });
-
-  // 外して保存すると、開き直しても外れている（既存のアセットは消さない）。
-  await rebuild.uncheck();
-  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect.poll(() => patchPayloads.length).toBe(2);
-  expect(patchPayloads.at(-1)?.rebuild_agent_assets_on_save).toBe(false);
-  await expect.poll(() => syncPayloads.length).toBe(2);
-  expect(syncPayloads.at(-1)?.rebuild_agent_assets).toBe(false);
-  await page.reload();
-  await expect(page.getByLabel("名称")).toHaveValue("DEFAULT_PROFILE");
-  await expect(rebuild).not.toBeChecked();
 });
 
 test("業務プロファイルの一覧と編集のフォームは 1280 / 1920 / 375px・ライト / ダークで欄の幅と placeholder が崩れない", { tag: "@responsive" }, async ({ page }) => {
