@@ -19522,7 +19522,7 @@ class Nl2SqlService:
     ) -> str | None:
         """SQL の生成の prompt に入れる公開版の ontology の文脈（無ければ None）。
 
-        SQL の生成のジョブ（SQL 生成・MCP）と SQL 生成の評価が共有する（#6348）。
+        SQL の生成のジョブ（SQL 生成・MCP）と品質評価が共有する（#6348）。
         評価が本番と同じ文脈で測るため、組み立てをここ 1 か所に置き、写しを作らない。
         """
 
@@ -20295,7 +20295,7 @@ class Nl2SqlService:
     ) -> str:
         """SQL の生成が固定する、業務プロファイルの ontology の公開版の ID（無ければ空）。
 
-        SQL の生成のジョブと SQL 生成の評価が共有する（#6348）。
+        SQL の生成のジョブと品質評価が共有する（#6348）。
         """
 
         if not use_ontology_context:
@@ -20527,7 +20527,7 @@ class Nl2SqlService:
         return ""
 
     def quality_evaluation_readiness(self, profile_id: str | None = None) -> tuple[bool, str]:
-        """SQL 生成評価が Select AI で SQL を作れるかと、作れない理由。"""
+        """品質評価が Select AI で SQL を作れるかと、作れない理由。"""
 
         settings = get_settings()
         profile, profile_error = self._quality_evaluation_profile(profile_id)

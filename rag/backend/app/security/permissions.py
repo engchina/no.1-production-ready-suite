@@ -740,6 +740,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/evaluation/jobs/{job_id}/results.xlsx"): _any(MENU_EVALUATION),
     ("GET", "/evaluation/jobs/{job_id}"): _any(MENU_EVALUATION),
     ("POST", "/evaluation/jobs/{job_id}/cancel"): _any(MENU_EVALUATION),
+    ("DELETE", "/evaluation/jobs/{job_id}"): _any(MENU_EVALUATION),
     ("GET", "/evaluation/models"): _any(MENU_EVALUATION),
     # ---- 検索・回答プロファイル: フィードバック ----
     ("POST", "/feedback"): _ANSWER_USE,

@@ -2022,7 +2022,16 @@ export function useEvaluationJob(jobId: string | null) {
   });
 }
 
-/** 品質評価の job を取り消す。 */
+/** 終わった品質評価を結果ごと削除する（D-7494）。 */
+export function useDeleteEvaluationJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => api.deleteEvaluationJob(jobId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: evaluationJobListQueryKey }),
+  });
+}
+
+/** 品質評価の job を中止する。 */
 export function useCancelEvaluationJob() {
   const qc = useQueryClient();
   return useMutation({

@@ -81,7 +81,7 @@ export function isEvaluationJobId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{0,64}$/.test(value);
 }
 
-/** 結果の領域に出す結果（成功の結果か、失敗・取り消しの途中までの結果。#4208）。 */
+/** 結果の領域に出す結果（成功の結果か、失敗・中止の途中までの結果。#4208）。 */
 export function evaluationJobShownResult(
   job: Pick<EvaluationJob, "run_result" | "partial_result">
 ): EvaluationMetrics | null {

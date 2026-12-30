@@ -68,7 +68,7 @@ for (const theme of ["light", "dark"] as const) {
     const jobs = await mockEvaluationJobs(page, { runResult: () => evaluationMetrics("standard") });
     await page.goto("/evaluation");
     await prepareEvaluationRun(page);
-    await page.getByRole("button", { name: "評価実行", exact: true }).click();
+    await page.getByRole("button", { name: "評価を開始", exact: true }).click();
     const loading = page.getByTestId("evaluation-result-loading");
     await expectEvaluationCard(page, loading);
     await loading.scrollIntoViewIfNeeded();
@@ -135,7 +135,9 @@ for (const viewport of [
       }
       await conditions.screenshot({ path: testInfo.outputPath("evaluation-guidance.png") });
       // 結果の空の案内は、条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
-      await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
+      // 評価が 1 件も無いときの空の案内は 1 つだけ（D-7494）。
+      await expect(page.getByText("閲覧できる評価はまだありません。")).toBeVisible();
+      await expect(page.getByText("まだ評価結果がありません。")).toHaveCount(0);
       await expect(
         page.getByText("検索・回答プロファイルと Excel を選び、評価を実行してください。")
       ).toBeVisible();
@@ -147,7 +149,7 @@ for (const viewport of [
       await expectNoPageOverflow(page);
 
       // 未選択のまま実行すると、ナレッジベースの欄の直下に出してフォーカスを移す。
-      const run = page.getByRole("button", { name: "評価実行" });
+      const run = page.getByRole("button", { name: "評価を開始" });
       await expect(run).toBeEnabled();
       await run.click();
       const knowledgeBase = page.getByTestId("evaluation-profile");
@@ -204,7 +206,7 @@ for (const viewport of [
       await expect(table).toContainText("表計算の文書で、ページがありません");
       await expectNoPageOverflow(page);
 
-      await page.getByRole("button", { name: "評価実行" }).click();
+      await page.getByRole("button", { name: "評価を開始" }).click();
       await expect.poll(() => jobs.runPayloads.length).toBe(1);
     }
   );
@@ -239,7 +241,7 @@ for (const viewport of [
       await expect(table.getByRole("row", { name: /4 行目・質問/ })).toContainText("質問を入力してください。");
       await expect(table.getByRole("row", { name: /ファイル全体/ })).toBeVisible();
 
-      await page.getByRole("button", { name: "評価実行" }).click();
+      await page.getByRole("button", { name: "評価を開始" }).click();
       await expect(page.getByTestId("evaluation-request-dropzone")).toHaveAccessibleDescription(
         /Excel の誤りを直して、もう一度アップロードしてください。/
       );
@@ -422,7 +424,7 @@ for (const viewport of [
       await expect(options).toHaveText(/拡張あり.*LLM で回答を生成する/s);
       await expect(options.getByRole("switch", { name: "LLM で回答を生成する" })).toBeChecked();
       await page.getByRole("switch", { name: "拡張あり" }).click();
-      await page.getByRole("button", { name: "評価実行" }).click();
+      await page.getByRole("button", { name: "評価を開始" }).click();
       // 評価の基準は設定の既定（suite を送らない）、検索の対象は選んだ KB、ケースは検証の結果。
       await expect.poll(() => jobs.runPayloads.length).toBe(1);
       // 「拡張あり」はオンのときだけ送り、実行状況に出す（#7456）。
@@ -434,7 +436,7 @@ for (const viewport of [
       await expect(page.getByTestId("evaluation-run-job")).toContainText("拡張あり: オン");
       await expect(page.getByTestId("evaluation-run-job")).toContainText("回答の生成: オン");
 
-      // 実行状況（#390）: 状態・件数・今の行・経過時間（placement="job"）と取り消し。
+      // 実行状況（#390）: 状態・件数・今の行・経過時間（placement="job"）と中止。
       const panel = page.getByTestId("evaluation-run-job");
       await expect(panel.locator("[data-status-variant]")).toHaveText("実行中");
       await expect(page.getByTestId("evaluation-run-job-count")).toHaveText("0 / 2 件（0%）");
@@ -442,9 +444,9 @@ for (const viewport of [
       const timing = page.getByTestId("evaluation-run-job-timing");
       await expect(timing).toHaveAttribute("data-processing-placement", "job");
       await expect(timing.getByRole("timer")).toHaveAccessibleName(/経過時間 \d{2}:\d{2}/);
-      await expect(panel.getByRole("button", { name: "取り消し" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "中止" })).toBeVisible();
       // 実行中は同じ評価を重ねて投入しない。
-      await expect(page.getByRole("button", { name: "評価実行" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "評価を開始" })).toBeDisabled();
       await expect(page.getByTestId("evaluation-result-loading")).toBeVisible();
       await expectNoPageOverflow(page);
 
@@ -453,9 +455,9 @@ for (const viewport of [
       await expect(panel.locator("[data-status-variant]")).toHaveText("完了");
       await expect(page.getByTestId("evaluation-run-job-count")).toHaveText("2 / 2 件（100%）");
       await expect(timing.getByRole("timer")).toHaveAccessibleName(/処理時間 \d{2}:\d{2}/);
-      await expect(panel.getByRole("button", { name: "取り消し" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "中止" })).toHaveCount(0);
       await expect(page.getByTestId("evaluation-result-loading")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "評価実行" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "評価を開始" })).toBeEnabled();
 
       // 結果の表は Excel の行と質問、期待する根拠の照合の結果（見つかった / 見つからない）を出す。
       const table = page.getByTestId("evaluation-case-scroll-region");
@@ -484,7 +486,7 @@ for (const viewport of [
 
     await page.goto("/evaluation");
     await prepareEvaluationRun(page);
-    await page.getByRole("button", { name: "評価実行" }).click();
+    await page.getByRole("button", { name: "評価を開始" }).click();
 
     const error = page.getByTestId("evaluation-case-error");
     await expect(page.getByTestId("evaluation-case-question").first()).toContainText("2 行目");
@@ -510,7 +512,7 @@ for (const viewport of [
 
     await page.goto("/evaluation");
     await prepareEvaluationRun(page);
-    await page.getByRole("button", { name: "評価実行" }).click();
+    await page.getByRole("button", { name: "評価を開始" }).click();
     await expect(page.getByTestId("evaluation-run-job-timing")).toBeVisible();
     await expect(page.getByTestId("evaluation-result-loading")).toBeVisible();
 
@@ -568,7 +570,7 @@ test("回答を生成しない評価は、モデルを選ばず検索だけを�
   await expect(model).toHaveCount(0);
   await expectNoPageOverflow(page);
 
-  await page.getByRole("button", { name: "評価実行" }).click();
+  await page.getByRole("button", { name: "評価を開始" }).click();
   await expect.poll(() => jobs.runPayloads.length).toBe(1);
   expect(jobs.runPayloads[0]).toMatchObject({ generate_answer: false });
   expect(jobs.runPayloads[0]).not.toHaveProperty("answer_model_id");
@@ -577,24 +579,24 @@ test("回答を生成しない評価は、モデルを選ばず検索だけを�
   await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("回答を生成していません");
 });
 
-test("実行中の評価は確認してから取り消せる", async ({ page }) => {
+test("実行中の評価は確認してから中止できる", async ({ page }) => {
   const jobs = await mockEvaluationJobs(page, { runResult: () => evaluationMetrics("standard") });
 
   await page.goto("/evaluation");
   await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行" }).click();
+  await page.getByRole("button", { name: "評価を開始" }).click();
   const panel = page.getByTestId("evaluation-run-job");
-  await panel.getByRole("button", { name: "取り消し" }).click();
+  await panel.getByRole("button", { name: "中止" }).click();
 
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("評価を取り消しますか？");
-  await dialog.getByRole("button", { name: "取り消す" }).click();
+  await expect(dialog).toContainText("評価を中止しますか？");
+  await dialog.getByRole("button", { name: "中止する" }).click();
 
   await expect.poll(() => jobs.cancelled.length).toBe(1);
-  await expect(panel.locator("[data-status-variant]")).toHaveText("取り消し済み");
-  await expect(panel.getByText("評価を取り消しました。")).toBeVisible();
+  await expect(panel.locator("[data-status-variant]")).toHaveText("中止");
+  await expect(panel.getByText("評価を中止しました。")).toBeVisible();
   await expect(page.getByTestId("evaluation-result-loading")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "評価実行" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "評価を開始" })).toBeEnabled();
 });
 
 test("再読込しても検証した Excel と実行中の評価の job の状態を表示し、失敗の理由を出す", async ({ page }) => {
@@ -602,7 +604,7 @@ test("再読込しても検証した Excel と実行中の評価の job の状�
 
   await page.goto("/evaluation");
   const imports = await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行" }).click();
+  await page.getByRole("button", { name: "評価を開始" }).click();
   await expect(page.getByTestId("evaluation-run-job-count")).toHaveText("0 / 2 件（0%）");
 
   // 戻っただけで評価を送り直さず、保存した job id でサーバーの状態を確かめる（workspace-state.md）。
@@ -638,7 +640,7 @@ test("失敗した評価でも、終わったケースの結果を表示して�
   const jobs = await mockEvaluationJobs(page, { partialResult: () => partial });
   await page.goto("/evaluation");
   await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行", exact: true }).click();
+  await page.getByRole("button", { name: "評価を開始", exact: true }).click();
   await expect(page.getByTestId("evaluation-run-job-count")).toHaveText("0 / 2 件（0%）");
 
   jobs.fail(
@@ -686,7 +688,7 @@ test("アップロードした Excel に結果の列を足してダウンロー�
     evaluationImportResult({ file_name: "cases.xlsx", source_workbook_id: "workbook-1" })
   );
   await expect(page.getByTestId("evaluation-import-stored")).toContainText("本人だけ");
-  await page.getByRole("button", { name: "評価実行", exact: true }).click();
+  await page.getByRole("button", { name: "評価を開始", exact: true }).click();
   await expect(page.getByTestId("evaluation-export-helper")).toContainText(
     "アップロードした Excel の各行の右に結果の列を足して"
   );
@@ -728,7 +730,7 @@ test("実行中の評価の状態の取得が一時的に失敗しても、取�
   const jobs = await mockEvaluationJobs(page, { runResult: () => evaluationMetrics("standard") });
   await page.goto("/evaluation");
   await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行" }).click();
+  await page.getByRole("button", { name: "評価を開始" }).click();
   await expect(page.getByTestId("evaluation-run-job-count")).toHaveText("0 / 2 件（0%）");
 
   let failing = true;
@@ -740,7 +742,7 @@ test("実行中の評価の状態の取得が一時的に失敗しても、取�
     await route.fallback();
   });
   // 1 回の取得の retry（3 回）を使い切ると、パネルの直下に取得できていないことを出す。
-  const warning = page.getByText("評価の実行状況を取得できません。自動で取得し直しています。", { exact: false });
+  const warning = page.getByText("実行状況を取得できません。自動で取得し直しています。", { exact: false });
   await expect(warning).toBeVisible({ timeout: 20_000 });
   const panel = page.getByTestId("evaluation-run-job");
   await expect(panel.locator("[data-status-variant]")).toHaveText("実行中");
@@ -870,7 +872,7 @@ test("期待する回答の要点があっても判定を完了できなけれ�
     case_results:base.case_results.map(item=>({...item,answer_evaluation:failed}))};
   await mockEvaluationJobs(page,{runResult:()=>metrics,autoComplete:true});
   await page.goto("/evaluation");await prepareEvaluationRun(page);
-  await page.getByRole("button",{name:"評価実行"}).click();
+  await page.getByRole("button",{name:"評価を開始"}).click();
   const card=page.getByTestId("evaluation-metric-answer_correctness");
   await expect(card).toContainText("未評価");
   await expect(card.getByTestId("evaluation-judge-incomplete-answer_correctness")).toHaveText(`判定できなかった ${base.case_results.length} 件`);
@@ -884,7 +886,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   await page.setViewportSize({width:viewport.width,height:viewport.height});
   await mockEvaluationJobs(page,{runResult:()=>evaluationMetrics("standard"),autoComplete:true});
   await page.goto("/evaluation");await prepareEvaluationRun(page);
-  await page.getByRole("button",{name:"評価実行"}).click();
+  await page.getByRole("button",{name:"評価を開始"}).click();
   for (const [id,label,count] of [["retrieval","検索",2],["answer","回答",1]] as const) {
    const group=page.getByTestId(`evaluation-perspective-${id}`);
    await expect(group.getByRole("heading",{name:label,exact:true})).toBeVisible();
@@ -912,7 +914,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   const base=evaluationMetrics("standard");
   await mockEvaluationJobs(page,{runResult:()=>({...base,precision_at_10:0.5,bleu_1:0.25,metric_case_counts:{...base.metric_case_counts,precision_at_10:1,bleu_1:1}}),autoComplete:true});
   await page.goto("/evaluation");await prepareEvaluationRun(page);
-  await page.getByRole("button",{name:"評価実行"}).click();
+  await page.getByRole("button",{name:"評価を開始"}).click();
   const group=page.getByTestId("evaluation-perspective-reference");
   // 既定で閉じ、キーボードで開ける（#7475）。
   await expect(page.getByTestId("evaluation-reference-precision_at_10")).toBeHidden();
@@ -944,7 +946,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   const fallback={...row,case_id:"row-4",trace_id:"trace-fallback",answer_correctness:1,failure_reasons:["answer_generation_fallback"],answer_evaluation:{status:"completed",passed:false,answer_correctness:1,message:null,rubric_version:34,
    reason:"期待する回答の要点と矛盾する主張はありません。",claims:[{verdict:"supported",answer:"合成の原文。",standard:"合成の値は5。"}],points:[]}};
   await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>({...base,case_results:[judged,legacy,fallback]})});
-  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
+  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価を開始"}).click();
   const table=page.getByTestId("evaluation-case-scroll-region");
   const [first,second,third]=[0,1,2].map(index=>table.getByTestId("evaluation-case-judgement").nth(index));
   await expect(first).toContainText("不合格");
@@ -980,7 +982,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   const values={required_evidence_recall:0.5,mrr:0.5,answer_correctness:0};
   const counts=Object.fromEntries(Object.keys(values).map(key=>[key,1]));
   await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>({...base,...values,passed:false,metric_case_counts:counts,threshold_failures:[{metric:"mrr",actual:0.5,threshold:0.6}],failure_reason_counts:{retrieval_miss:1}})});
-  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
+  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価を開始"}).click();
   const mrr=page.getByTestId("evaluation-metric-mrr");
   await expect(page.getByTestId("evaluation-threshold-mrr")).toHaveText(" / 60%");
   await expect(page.getByRole("alert").filter({hasText:"閾値未達"})).toHaveCount(0);
@@ -1012,7 +1014,7 @@ for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",wi
     {verdict:"正しい",expected_count:1,stated_count:2,correct_count:1,precision:0.5,recall:1,f1:2/3},
     {verdict:"誤り",expected_count:2,stated_count:0,correct_count:0,precision:null,recall:0,f1:0}]},
    group_breakdown:{"分類 A":group,"":group}}:base});
-  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
+  await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価を開始"}).click();
   const section=page.getByTestId("evaluation-perspective-verdict");
   await expect(section.getByRole("heading",{name:"判定の一致（参考）",exact:true})).toBeVisible();
   await expect(page.getByTestId("evaluation-verdict-macroF1")).toContainText("33.3%");
@@ -1030,7 +1032,7 @@ for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",wi
   await expectNoPageOverflow(page);
   await page.getByTestId("evaluation-result-card").screenshot({path:testInfo.outputPath(`verdict-${viewport.name}.png`)});
   withVerdict=false;
-  await page.getByRole("button",{name:"評価実行"}).click();
+  await page.getByRole("button",{name:"評価を開始"}).click();
   await expect(section).toHaveCount(0);
   await expect(verdicts).toHaveCount(0);
  });
@@ -1045,7 +1047,7 @@ test("失敗の理由のチップは長い理由を「…」で切らず、カ�
   });
   await page.goto("/evaluation");
   await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行", exact: true }).click();
+  await page.getByRole("button", { name: "評価を開始", exact: true }).click();
   const reasons = page.getByTestId("evaluation-failure-reasons");
   await expect(reasons).toContainText(`${LONG_CHIP_EN}: 2`);
   await expectInfoChipsFit(page.getByTestId("evaluation-result-card"), [LONG_CHIP_EN, LONG_CHIP_JA]);
@@ -1090,7 +1092,7 @@ test("Excel の三列を全幅で表示し、長い 1 行も表の中で縦横�
   await checkBounds(preview);
   await expectNoPageOverflow(page);
   await preview.screenshot({path:testInfo.outputPath("excel-six-columns.png")});
-  await page.getByRole("button",{name:"評価実行"}).click();
+  await page.getByRole("button",{name:"評価を開始"}).click();
   const result=page.getByTestId("evaluation-case-scroll-region");
   await expect(result).toBeVisible();
   await checkBounds(result);

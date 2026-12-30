@@ -2507,7 +2507,7 @@ class ProfileSyncJobData(BaseModel):
 class SelectAiCredentialReadinessData(BaseModel):
     """Select AI の Credential の事前条件（#1683 / #1688）。秘密は含めない。
 
-    業務 Profile の Oracle 反映・Select AI での生成・合成データ・SQL 生成評価の
+    業務 Profile の Oracle 反映・Select AI での生成・合成データ・品質評価の
     前に、画面が Credential の有無を知るのに使う。
     """
 

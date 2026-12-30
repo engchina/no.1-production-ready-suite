@@ -514,7 +514,7 @@ EvaluationJobStatus = Literal["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]
 
 
 class EvaluationJob(BaseModel):
-    """品質評価の job（非同期の実行・進捗・取り消し。#390）。
+    """品質評価の job（非同期の実行・進捗・中止。#390）。
 
     進捗は、終わったケースの数と今のケースで示す。結果は、成功（`SUCCEEDED`）のときだけ
     `run_result` で返す。
@@ -556,9 +556,9 @@ class EvaluationJob(BaseModel):
     # ためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None
-    # 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。
+    # 見ている利用者が実行した job か、中止・削除できるか（本人と system_admin。#4811）。
     owned: bool = True
-    can_cancel: bool = True
+    can_manage: bool = True
 
 
 class EvaluationJobSummary(BaseModel):
@@ -585,7 +585,7 @@ class EvaluationJobSummary(BaseModel):
     actor_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None
     owned: bool = False
-    can_cancel: bool = False
+    can_manage: bool = False
 
 
 class EvaluationImportIssue(BaseModel):

@@ -17477,7 +17477,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   await comment.fill("未保存のレビューを保持");
   await clickPageHeaderAction(page, "feedback-management-actions", "最新情報を取得");
   await expect(comment).toHaveValue("未保存のレビューを保持");
-  await page.getByRole("link", { name: "SQL 生成評価", exact: true }).click();
+  await page.getByRole("link", { name: "品質評価", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
   await expect(comment).toHaveValue("未保存のレビューを保持");
@@ -17507,10 +17507,10 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   }));
   await page.getByRole("button", { name: "フィードバック保存", exact: true }).click();
   await expect(page.getByText("管理者レビューを保存しました。", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "SQL 生成評価", exact: true }).click();
+  await page.getByRole("link", { name: "品質評価", exact: true }).click();
   await expect(page).toHaveURL(/\/evaluation$/);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "SQL 生成評価", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "品質評価", exact: true })).toBeVisible();
 });
 
 for (const questionFailed of [false, true]) {

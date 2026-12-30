@@ -113,7 +113,7 @@ function job(
     job_id: overrides.job_id ?? "job-001",
     profile_id: "default",
     profile_name: overrides.profile_name ?? "標準プロファイル",
-    profile_category: overrides.profile_category ?? "SQL 生成評価",
+    profile_category: overrides.profile_category ?? "品質評価",
     repeat_count: 2,
     case_count: 2,
     total_attempts: 4,
@@ -152,11 +152,13 @@ function job(
     concurrency: 2,
     // 中止・失敗でも、完了した試行の集計を返す（#7366）。
     result_summary: terminal ? summary : null,
+    correct_rate: terminal ? 0.5 : null,
+    actor_display_name: "合成の利用者" as string | null,
     error_message:
       status === "failed"
         ? "worker の初期化に失敗しました。"
         : status === "cancelled"
-          ? "利用者の操作で SQL 生成評価 job を中止しました。"
+          ? "利用者の操作で品質評価を中止しました。"
           : "",
     heartbeat_at:
       overrides.heartbeat_at ?? (status === "running" ? "2026-07-22T08:00:02Z" : null),
@@ -285,7 +287,7 @@ async function mockQualityApi(
         {
           id: "default",
           name: "標準プロファイル",
-          category: "SQL 生成評価",
+          category: "品質評価",
           description: "",
           allowed_tables: [],
           allowed_views: [],
@@ -360,7 +362,7 @@ async function mockQualityApi(
         return route.fulfill({
           status: 404,
           contentType: "application/json",
-          body: JSON.stringify({ detail: "指定された SQL 生成評価 job が見つかりません。" }),
+          body: JSON.stringify({ detail: "指定された品質評価が見つかりません。" }),
         });
       }
       deletedJobIds.push(jobId);
@@ -394,7 +396,8 @@ async function mockQualityApi(
           incorrect: 0,
           normalized_sql_consistency: 1,
         },
-        error_message: "利用者の操作で SQL 生成評価 job を中止しました。",
+        correct_rate: 1,
+        error_message: "利用者の操作で品質評価を中止しました。",
       };
       if (!cancelledJobIds.includes(jobId)) cancelledJobIds.push(jobId);
       cancelledJobs.set(jobId, cancelled);
@@ -458,7 +461,7 @@ async function mockQualityApi(
   };
 }
 
-test("SQL 生成評価の読込状態は利用者向けの日本語ラベルを表示する", async ({ page }) => {
+test("品質評価の読込状態は利用者向けの日本語ラベルを表示する", async ({ page }) => {
   await mockQualityApi(page);
   const capabilitiesGate = createRequestGate();
   await page.route("**/api/nl2sql/quality-evaluations/capabilities**", async (route) => {
@@ -476,44 +479,138 @@ test("SQL 生成評価の読込状態は利用者向けの日本語ラベルを�
   await expect(loading).toBeHidden();
 });
 
-test("節の見出しは共有の Section で、見出しの横に独自の印の箱を置かない (#4558)", async ({ page }, testInfo) => {
-  await mockQualityApi(page);
-  await page.goto("/evaluation");
-  await expect(page.getByRole("heading", { name: "評価条件" })).toBeVisible();
+// 区画の順と見出しは 3 製品の品質評価で同じ（D-7494）。
+const SECTIONS = [
+  ["quality-evaluation-conditions", "評価の条件"],
+  ["quality-evaluation-recent", "過去の評価"],
+  ["quality-evaluation-progress", "実行状況"],
+  ["quality-evaluation-summary", "評価結果"],
+  ["quality-evaluation-details", "ケース別結果"],
+] as const;
 
-  const sections = [
-    ["quality-evaluation-conditions", "評価条件"],
-    ["quality-evaluation-progress", "実行状況"],
-    ["quality-evaluation-summary", "評価概要"],
-    ["quality-evaluation-details", "結果明細"],
-    ["quality-evaluation-recent", "最近の SQL 生成評価 job"],
-  ] as const;
-  for (const [id, title] of sections) {
-    // 節の名前は見出しを指す（aria-labelledby）。
-    const region = page.getByRole("region", { name: title, exact: true });
-    await expect(region).toHaveAttribute("aria-labelledby", id);
-    await expect(page.locator(`#${id}`)).toHaveText(title);
+const section = (page: Page, title: (typeof SECTIONS)[number][1]) =>
+  page.getByRole("region", { name: title, exact: true });
+
+test("区画は 評価の条件 → 過去の評価 → 実行状況 → 評価結果 → ケース別結果 の順に並ぶ (D-7494)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockQualityApi(page, { fixedStatus: "completed_with_errors", recentJobs: repeatedJobs(3) });
+  await page.goto("/evaluation?job=job-001");
+  await expect(page.getByRole("heading", { level: 1, name: "品質評価", exact: true })).toBeVisible();
+  await expect(page.getByTestId("quality-evaluation-results-count")).toBeVisible();
+
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(SECTIONS.map(([, title]) => title));
+  await expectVerticalOrder(SECTIONS.map(([, title]) => section(page, title)));
+  for (const [id, title] of SECTIONS) {
+    await expect(section(page, title)).toHaveAttribute("aria-labelledby", id);
   }
-  const headerIcons = await page.evaluate((ids) => {
-    return ids.flatMap((id) => {
-      const heading = document.getElementById(id);
-      const section = heading?.closest("section");
-      if (!heading || !section) return [`${id}: missing`];
-      // 見出しの行（見出しと説明・右の操作）の svg のうち、見出しより前（見出しの横の印）に置いたものと、
-      // デザインシステムの段（14 / 16 / 20 / 24px）に無い寸法のもの。
-      const header = heading.parentElement?.parentElement ?? section;
-      return Array.from(header.querySelectorAll("svg"))
-        .filter((svg) => !svg.closest(".pr-spinner"))
-        .flatMap((svg) => {
-          const size = Math.round(svg.getBoundingClientRect().width * 10) / 10;
-          const beforeHeading = Boolean(svg.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING);
-          const offScale = size > 0 && ![14, 16, 20, 24].includes(size);
-          return beforeHeading || offScale ? [`${id}: ${size}px${beforeHeading ? " (見出しの前)" : ""}`] : [];
-        });
-    });
-  }, sections.map(([id]) => id));
-  expect(headerIcons).toEqual([]);
+  // 区画の間は PageBody の既定の 1.5rem。
+  const rem = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const boxes = await Promise.all(SECTIONS.map(([, title]) => visibleBox(section(page, title))));
+  for (const [index, box] of boxes.slice(1).entries()) {
+    expect(Math.abs(box.y - boxes[index]!.y - boxes[index]!.height - rem * 1.5)).toBeLessThanOrEqual(1);
+  }
+  // 画面の文言に内部の語を出さない。
+  await expect(page.locator("main")).not.toContainText(/heartbeat|worker|lease|\bjob\b/i);
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath("evaluation-sections.png"), fullPage: true });
+});
+
+test("空の案内は 1 つだけで、空の区画を並べない (D-7494)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockQualityApi(page, { recentJobs: [] });
+  await page.goto("/evaluation");
+  await expect(section(page, "過去の評価").getByText("閲覧できる評価はまだありません。")).toBeVisible();
+  await expect(page.getByText("まだ評価結果がありません。")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["評価の条件", "過去の評価"]);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-empty.png"), fullPage: true });
+
+  // 評価があり、まだ選んでいないときは、結果の案内だけ。
+  await page.unrouteAll({ behavior: "wait" });
+  await mockDatabaseGateReady(page);
+  await mockQualityApi(page, { recentJobs: repeatedJobs(1) });
+  await page.reload();
+  await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
+  await expect(page.getByText("閲覧できる評価はまだありません。")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["評価の条件", "過去の評価"]);
+});
+
+test("過去の評価は表で、正解率・実行者を出し、並べ替えはサーバーに送って 1 ページ目に戻る (D-7494)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "表の列は広い幅だけ");
+  await mockQualityApi(page, { fixedStatus: "completed" });
+  const jobs = [
+    job("running", { job_id: "job-running", created_at: "2026-07-22T09:00:00Z" }),
+    { ...job("completed", { job_id: "job-gone" }), actor_display_name: null },
+    ...repeatedJobs(118),
+  ];
+  const requested: Array<[string | null, string | null, string | null]> = [];
+  await page.route(`**${basePath}?**`, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const params = new URL(route.request().url()).searchParams;
+    requested.push([params.get("sort"), params.get("order"), params.get("offset")]);
+    const offset = Number(params.get("offset"));
+    const limit = Number(params.get("limit"));
+    return envelope(route, { items: jobs.slice(offset, offset + limit), total: jobs.length, limit, offset, has_next: offset + limit < jobs.length });
+  });
+  await page.goto("/evaluation");
+
+  const table = section(page, "過去の評価").getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "実行日時", "業務プロファイル", "繰り返し回数", "状態", "件数", "判定の正解率", "実行者", "操作",
+  ]);
+  const cells = (jobId: string) => page.getByTestId(`quality-evaluation-recent-job-${jobId}`).getByRole("cell");
+  await expect(cells("job-gone").nth(2)).toHaveText("完了");
+  await expect(cells("job-gone").nth(4)).toHaveText("50%");
+  await expect(cells("job-gone").nth(5)).toHaveText("—");
+  await expect(cells("job-running").nth(4)).toHaveText("—");
+  await expect(cells("job-running").nth(5)).toHaveText("合成の利用者");
+  await expect(cells("job-running").nth(3)).toHaveCSS("text-align", "right");
+
+  // 既定は新しい順。
+  expect(requested[0]).toEqual([null, null, "0"]);
+  const header = (name: string) => table.getByRole("columnheader", { name });
+  await expect(header("実行日時")).toHaveAttribute("aria-sort", "descending");
+  await expect(table.locator("th[aria-sort]")).toHaveCount(5);
+  const pagination = page.getByTestId("quality-evaluation-recent-jobs-pagination");
+  await pagination.getByRole("button", { name: "次へ" }).click();
+  await expect(pagination).toContainText("101–120 / 120 件");
+  await header("判定の正解率").getByRole("button").click();
+  await expect(pagination).toContainText("1–100 / 120 件");
+  await expect(header("判定の正解率")).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(() => requested.at(-1)).toEqual(["correct_rate", "asc", "0"]);
+  // 並べ替えは再読込しても残る。
+  await page.reload();
+  await expect(header("判定の正解率")).toHaveAttribute("aria-sort", "ascending");
+});
+
+test("過去の評価の日時を選ぶと URL に残り、実行状況と結果を下に出す (D-7494)", { tag: "@responsive" }, async ({ page }) => {
+  await mockQualityApi(page, { fixedStatus: "completed", recentJobs: repeatedJobs(2) });
+  await page.goto("/evaluation");
+  const row = page.getByTestId("quality-evaluation-recent-job-job-001");
+  const open = row.getByRole("link", { name: /の評価の結果を開く/ });
+  await expect(open).toHaveAttribute("href", /\/evaluation\?job=job-001$/);
+  await expect(section(page, "実行状況")).toHaveCount(0);
+  await open.click();
+  await expect(page).toHaveURL(/\?job=job-001$/);
+  await expect(open).toHaveAttribute("aria-current", "true");
+  await expect(section(page, "実行状況")).toContainText("実行者: 合成の利用者");
+  await expect(section(page, "評価結果").getByText("50%").first()).toBeVisible();
+  await expect(section(page, "ケース別結果")).toBeVisible();
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+});
+
+test("「評価を開始」はカードの末尾に左寄せ、「中止」は実行状況の見出しの右に普通の大きさで出す (D-7494)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const running = job("running");
+  await mockQualityApi(page, { currentJob: running, recentJobs: [running] });
+  await page.goto("/evaluation?job=job-001");
+  const start = await visibleBox(page.getByRole("button", { name: "評価を開始" }));
+  const footer = await visibleBox(page.getByTestId("quality-evaluation-action-footer"));
+  expect(Math.abs(start.x - footer.x)).toBeLessThanOrEqual(1);
+  const heading = await visibleBox(section(page, "実行状況").getByRole("heading", { name: "実行状況" }));
+  const cancel = await visibleBox(section(page, "実行状況").getByRole("button", { name: "中止" }));
+  expect(cancel.x).toBeGreaterThan(heading.x + heading.width);
+  expect(Math.abs(cancel.y + cancel.height / 2 - heading.y - heading.height / 2)).toBeLessThanOrEqual(2);
+  expect(cancel.height).toBe(start.height);
+  // 実行中は、空の「評価結果」「ケース別結果」を並べない。
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["評価の条件", "過去の評価", "実行状況"]);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-running.png"), fullPage: true });
 });
 
 test("desktop runs each case twice, restores the job URL and downloads Excel", async ({
@@ -523,7 +620,7 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
   const state = await mockQualityApi(page);
   await page.goto("/evaluation");
 
-  await expect(page.getByRole("heading", { name: "評価条件" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "評価の条件" })).toBeVisible();
   const inputRow = page.getByTestId("quality-evaluation-input-row");
   const profileField = page.getByTestId("quality-evaluation-profile-field");
   const fileField = page.getByTestId("quality-evaluation-file");
@@ -579,9 +676,9 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
   expect(footerBox.y).toBeGreaterThanOrEqual(estimateBox.y + estimateBox.height - 1);
   const profileSelect = page.locator("#quality-evaluation-profile");
   await expectSelectFieldValue(profileSelect, "default");
-  await expect(profileSelect).toContainText("標準プロファイル（SQL 生成評価）");
+  await expect(profileSelect).toContainText("標準プロファイル（品質評価）");
   await expect(
-    page.getByText("標準プロファイル（SQL 生成評価）").filter({ visible: true }).first()
+    page.getByText("標準プロファイル（品質評価）").filter({ visible: true }).first()
   ).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   // 方式は Select AI だけなので、選ぶ欄を置かない（D-7429）。
@@ -598,8 +695,8 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
 
   await expect(page).toHaveURL(/\?job=job-001/);
   await expect(page.getByText("CASE-001").first()).toBeVisible();
-  await expect(page.getByText("一部エラーで完了").first()).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByRole("heading", { name: "評価概要" })).toBeVisible();
+  await expect(section(page, "実行状況").getByText("一部エラーで完了").first()).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("heading", { name: "評価結果" })).toBeVisible();
   await expect(
     page.getByTestId("quality-evaluation-timing").getByRole("timer")
   ).toHaveAccessibleName("処理時間 00:03");
@@ -668,7 +765,7 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
   );
 });
 
-test("結果明細と最近の job は、offset 型の API を共通の Pagination で送り、読み込み中は経過時間と Skeleton を出す", { tag: "@responsive" }, async ({
+test("ケース別結果と過去の評価は、offset 型の API を共通の Pagination で送り、読み込み中は経過時間と Skeleton を出す", { tag: "@responsive" }, async ({
   page,
 }) => {
   await mockQualityApi(page, { fixedStatus: "completed_with_errors", recentJobs: repeatedJobs(3) });
@@ -699,11 +796,11 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   await page.goto("/evaluation?job=job-001");
 
   const recentLoading = page.getByTestId("quality-evaluation-recent-jobs-loading");
-  await expect(recentLoading).toContainText("最近の SQL 生成評価 job を読み込んでいます");
+  await expect(recentLoading).toContainText("過去の評価を読み込んでいます");
   await expect(recentLoading.getByRole("timer")).toBeVisible();
-  await expect(recentLoading.locator('[data-skeleton="list"]')).toBeVisible();
+  await expect(recentLoading.locator('[data-skeleton="table"]')).toBeVisible();
   const resultsLoading = page.getByTestId("quality-evaluation-results-loading");
-  await expect(resultsLoading).toContainText("結果明細を読み込んでいます");
+  await expect(resultsLoading).toContainText("ケース別結果を読み込んでいます");
   await expect(resultsLoading.getByRole("timer")).toBeVisible();
   resultGate.release();
   jobGate.release();
@@ -712,7 +809,7 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   expect(requestedResultLimits[0]).toBe("100");
 
   const results = page.getByTestId("quality-evaluation-results-pagination");
-  await expect(results).toHaveAttribute("aria-label", "結果明細のページ切替");
+  await expect(results).toHaveAttribute("aria-label", "ケース別結果のページ");
   await expect(results).toContainText("1–100 / 210 件");
   await expect(results).toContainText("1 / 3 ページ");
   await expect(results.getByRole("button", { name: "前へ" })).toBeDisabled();
@@ -734,7 +831,7 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   expect(requestedResultLimits.at(-1)).toBe("50");
   // 結果表（min-w 74rem）があっても、ページ送りはセクションの枠の中に収まる（横に押し出さない）。
   const contained = await results.evaluate((nav) => {
-    const section = nav.closest("section")!;
+    const section = nav.closest("[role=region]")!;
     const sectionBox = section.getBoundingClientRect();
     const navBox = nav.getBoundingClientRect();
     return navBox.left >= sectionBox.left - 1 && navBox.right <= sectionBox.right + 1 && section.scrollWidth <= section.clientWidth + 1;
@@ -746,12 +843,12 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   await expect(page.getByTestId("quality-evaluation-recent-jobs-count")).toHaveText("全 102 件");
   await jobs.getByRole("button", { name: "次へ" }).click();
   await expect(jobs).toContainText("101–102 / 102 件");
-  await expect(page.getByTestId("quality-evaluation-recent-jobs-scroll-region").locator("article")).toHaveCount(2);
+  await expect(page.getByTestId("quality-evaluation-recent-jobs-scroll-region").locator("tbody tr")).toHaveCount(2);
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
-test("結果明細は見出しで並べ替え、サーバーに sort / order を送って 1 ページ目に戻る (#7461)", { tag: "@responsive" }, async ({
+test("ケース別結果は見出しで並べ替え、サーバーに sort / order を送って 1 ページ目に戻る (#7461)", { tag: "@responsive" }, async ({
   page,
 }, testInfo) => {
   await mockQualityApi(page, { fixedStatus: "completed_with_errors" });
@@ -801,7 +898,7 @@ test("desktop constrains result details and recent jobs to internal scroll regio
   await mockQualityApi(page, {
     fixedStatus: "completed_with_errors",
     resultItems: repeatedResults(12),
-    recentJobs: repeatedJobs(8),
+    recentJobs: repeatedJobs(12),
   });
   await page.goto("/evaluation?job=job-001");
 
@@ -809,7 +906,7 @@ test("desktop constrains result details and recent jobs to internal scroll regio
   await expect(resultRegion).toHaveAttribute("role", "region");
   await expect(resultRegion).toHaveAttribute(
     "aria-label",
-    "結果明細一覧。必要に応じて縦方向または横方向にスクロールできます。"
+    "ケース別結果の一覧"
   );
   await expect(resultRegion.locator("tbody tr").first()).toBeVisible();
   const resultMetrics = await resultRegion.evaluate((node) => {
@@ -849,29 +946,11 @@ test("desktop constrains result details and recent jobs to internal scroll regio
   await expect(recentRegion).toHaveAttribute("role", "region");
   await expect(recentRegion).toHaveAttribute(
     "aria-label",
-    "最近の SQL 生成評価 job 一覧。必要に応じて縦方向にスクロールできます。"
+    "過去の評価の一覧"
   );
-  await expect(recentRegion.locator("article")).toHaveCount(8);
-  const recentMetrics = await recentRegion.evaluate((node) => {
-    const computed = window.getComputedStyle(node);
-    const rootFontSize = Number.parseFloat(
-      window.getComputedStyle(document.documentElement).fontSize
-    );
-    return {
-      clientHeight: node.clientHeight,
-      scrollHeight: node.scrollHeight,
-      maxHeight: Number.parseFloat(computed.maxHeight),
-      overflowY: computed.overflowY,
-      // 共通の行リストの高さ（INFORMATION_LIST_SCROLL_CLASS。md 未満 17.5rem・md 以上 35rem。#4636）。
-      expectedMaxHeight: rootFontSize * (window.innerWidth >= 768 ? 35 : 17.5),
-    };
-  });
-  expect(recentMetrics.maxHeight).toBeGreaterThanOrEqual(
-    recentMetrics.expectedMaxHeight - 2
-  );
-  expect(recentMetrics.maxHeight).toBeLessThanOrEqual(recentMetrics.expectedMaxHeight + 2);
-  expect(recentMetrics.scrollHeight).toBeGreaterThan(recentMetrics.clientHeight);
-  expect(recentMetrics.overflowY).toBe("auto");
+  // 3 製品の表と同じ 10 行まで。11 行目からは表の中でスクロールする。
+  await expect(recentRegion.locator("tbody tr")).toHaveCount(12);
+  expect(await recentRegion.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
 
   await recentRegion.focus();
   await expect(recentRegion).toBeFocused();
@@ -887,8 +966,8 @@ test("recent active quality evaluation jobs keep polling until terminal", async 
   await page.goto("/evaluation");
 
   const recentRegion = page.getByTestId("quality-evaluation-recent-jobs-scroll-region");
-  await expect(recentRegion.getByText("待機中")).toBeVisible();
-  await expect(recentRegion.getByText("完了")).toBeVisible({ timeout: 6_000 });
+  await expect(recentRegion.getByText("待機中", { exact: true })).toBeVisible();
+  await expect(recentRegion.getByText("完了", { exact: true })).toBeVisible({ timeout: 6_000 });
 });
 
 test("quality evaluation job detail stops polling after the job is deleted", async ({
@@ -903,15 +982,15 @@ test("quality evaluation job detail stops polling after the job is deleted", asy
     return route.fulfill({
       status: 404,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "指定された SQL 生成評価 job が見つかりません。" }),
+      body: JSON.stringify({ detail: "指定された品質評価が見つかりません。" }),
     });
   });
 
   await page.goto("/evaluation?job=job-001");
 
-  await expect(page.getByText("実行中", { exact: true })).toBeVisible();
+  await expect(section(page, "実行状況").getByText("実行中", { exact: true })).toBeVisible();
   await expect.poll(() => jobReads, { timeout: 6_000 }).toBe(2);
-  await expect(page.getByText("SQL 生成評価データを読み込めませんでした。")).toBeVisible();
+  await expect(page.getByText("品質評価データを読み込めませんでした。")).toBeVisible();
   await page.waitForTimeout(2_200);
   expect(jobReads).toBe(2);
 });
@@ -935,44 +1014,46 @@ test("desktop shows stale attempt diagnostics and cancels a running job", async 
   });
   await page.goto("/evaluation?job=job-001");
 
-  await expect(page.getByText("試行 timeout を検知しました")).toBeVisible();
+  await expect(page.getByText("時間の上限を超えた試行があります")).toBeVisible();
   await expect(page.getByText("300 秒を超えたため、タイムアウトとして記録し、次の試行に進みます。")).toBeVisible();
-  await expect(page.getByTestId("quality-evaluation-job-diagnostics")).toContainText("300秒");
+  await expect(page.getByTestId("quality-evaluation-job-diagnostics")).toContainText("1 試行の上限 300 秒");
   // 並行の試行の数と上限（#2059）。
   await expect(page.getByTestId("quality-evaluation-running-attempts")).toHaveText(
     "同時に実行中 2 / 2 試行"
   );
-  await page
-    .getByRole("button", { name: "中止" })
-    .first()
-    .click();
-  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を中止しますか" });
+  const cancel = section(page, "実行状況").getByRole("button", { name: "中止" });
+  await cancel.click();
+  const dialog = page.getByRole("alertdialog", { name: "評価を中止しますか？" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "job を中止" }).click();
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toBeHidden();
+  expect(state.cancelledJobIds()).toEqual([]);
+  await cancel.click();
+  await dialog.getByRole("button", { name: "中止する" }).click();
 
   await expect.poll(() => state.cancelledJobIds()).toEqual(["job-001"]);
-  await expect(page.getByText("SQL 生成評価 job を中止しました。", { exact: true })).toBeVisible();
+  await expect(page.getByText("評価を中止しました。", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("利用者の操作で SQL 生成評価 job を中止しました。", { exact: true }).first()
+    page.getByText("利用者の操作で品質評価を中止しました。", { exact: true }).first()
   ).toBeVisible();
-  await expect(page.getByText("中止").first()).toBeVisible();
-  // 中止した時点までの集計を、開き直さずに評価概要へ出す（#7366）。
-  const overview = page.locator("section", { has: page.getByRole("heading", { name: "評価概要" }) }).last();
+  await expect(section(page, "実行状況").getByText("中止", { exact: true }).first()).toBeVisible();
+  // 中止した時点までの集計を、開き直さずに評価結果へ出す（#7366）。
+  const overview = section(page, "評価結果");
   await expect(overview.getByTestId("quality-evaluation-result-summary")).toBeVisible();
-  await expect(overview.getByText("結果明細はまだありません")).toHaveCount(0);
-  // 評価概要の件数と結果明細の件数が合う。
+  await expect(overview.getByText("100%").first()).toBeVisible();
+  // 評価結果の件数とケース別結果の件数が合う。
   await expect(overview.getByText("正しい 1", { exact: true })).toBeVisible();
   await expect(overview.getByText("誤り 0", { exact: true })).toBeVisible();
   await expect(page.getByTestId("quality-evaluation-results-count")).toHaveText("全 1 件");
 });
 
 async function openJobActions(page: Page, jobId: string) {
-  // 中止・削除は行内に並べず、行メニュー（その他の操作）にまとめる（platform/docs/ux-contracts/buttons.md §5.1）。
+  // 削除は行内に並べず、行メニュー（その他の操作）にまとめる（platform/docs/ux-contracts/buttons.md §5.1）。
   await page.getByTestId(`quality-evaluation-job-actions-${jobId}-trigger`).click();
   return page.getByRole("menu");
 }
 
-test("desktop keeps view inline, puts cancel/delete in the row menu and cancels without calling the API", async ({
+test("削除は行メニューだけに置き、実行中は理由を示し、キャンセルなら API を呼ばない", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop delete action layout");
@@ -993,32 +1074,27 @@ test("desktop keeps view inline, puts cancel/delete in the row menu and cancels 
   await page.goto("/evaluation");
 
   const recentRegion = page.getByTestId("quality-evaluation-recent-jobs-scroll-region");
-  const completedRow = recentRegion.locator("article").filter({ hasText: "削除対象" });
-  const runningRow = recentRegion.locator("article").filter({ hasText: "実行中対象" });
-  const viewButton = completedRow.getByRole("button", { name: "結果を表示" });
+  const completedRow = recentRegion.locator("tbody tr").filter({ hasText: "削除対象" });
+  const runningRow = recentRegion.locator("tbody tr").filter({ hasText: "実行中対象" });
   const trigger = page.getByTestId("quality-evaluation-job-actions-delete-me-trigger");
-  const viewBox = await visibleBox(viewButton);
-  const triggerBox = await visibleBox(trigger);
-  expect(triggerBox.x).toBeGreaterThanOrEqual(viewBox.x + viewBox.width - 1);
-  await expect(completedRow.getByRole("button", { name: /を削除$|^削除$/ })).toHaveCount(0);
-  await expect(runningRow.getByRole("button", { name: /を中止$|^中止$/ })).toHaveCount(0);
+  await expect(completedRow.getByRole("button", { name: "削除" })).toHaveCount(0);
+  await expect(runningRow.getByRole("button", { name: "中止" })).toHaveCount(0);
 
   const runningMenu = await openJobActions(page, "running-job");
-  await expect(runningMenu.getByRole("menuitem", { name: /実行中対象.*を中止/ })).toBeEnabled();
-  await expect(
-    runningMenu.getByRole("menuitem", { name: "実行中または待機中の job は完了後に削除できます。" })
-  ).toBeDisabled();
+  await expect(runningMenu.getByRole("menuitem")).toHaveCount(1);
+  await expect(runningMenu.getByRole("menuitem", { name: "削除" })).toBeDisabled();
+  await expect(runningMenu).toContainText("実行中の評価は、中止してから削除します。");
   await page.keyboard.press("Escape");
   await expect(runningMenu).toHaveCount(0);
 
   await trigger.focus();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: /削除対象.*を削除/ })).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: "削除" })).toBeFocused();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" });
+  const dialog = page.getByRole("alertdialog", { name: "評価を削除しますか？" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("削除対象");
+  await expect(dialog).toContainText("の評価の結果を削除します。元に戻せません。");
   await dialog.getByRole("button", { name: "キャンセル" }).click();
 
   await expect(dialog).toBeHidden();
@@ -1035,7 +1111,7 @@ test("desktop confirms delete, removes the current job URL and clears the page s
     recentJobs: [
       job("completed", {
         job_id: "job-001",
-        profile_name: "現在 job",
+        profile_name: "現在の評価",
         created_at: "2026-07-22T08:02:00Z",
       }),
     ],
@@ -1043,17 +1119,18 @@ test("desktop confirms delete, removes the current job URL and clears the page s
   await page.goto("/evaluation?job=job-001");
 
   const recentRegion = page.getByTestId("quality-evaluation-recent-jobs-scroll-region");
-  const currentRow = recentRegion.locator("article").filter({ hasText: "現在 job" });
-  await (await openJobActions(page, "job-001")).getByRole("menuitem", { name: /現在 job.*を削除/ }).click();
-  const dialog = page.getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" });
+  const currentRow = recentRegion.locator("tbody tr").filter({ hasText: "現在の評価" });
+  await (await openJobActions(page, "job-001")).getByRole("menuitem", { name: "削除" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "評価を削除しますか？" });
   await dialog.getByRole("button", { name: "削除" }).click();
 
   await expect.poll(() => state.deletedJobIds()).toEqual(["job-001"]);
-  await expect(page.getByText("SQL 生成評価 job を削除しました。")).toBeVisible();
+  await expect(page.getByText("評価を削除しました。")).toBeVisible();
   await expect(page).not.toHaveURL(/\?job=/);
   await expect(currentRow).toHaveCount(0);
-  await expect(page.getByText("SQL 生成評価 job はまだありません")).toBeVisible();
-  await expect(page.getByText("結果明細はまだありません")).toBeVisible();
+  await expect(page.getByText("閲覧できる評価はまだありません。")).toBeVisible();
+  await expect(section(page, "実行状況")).toHaveCount(0);
+  await expect(section(page, "ケース別結果")).toHaveCount(0);
 });
 
 test("mobile recent job delete actions do not create horizontal overflow", { tag: "@responsive" }, async ({
@@ -1075,16 +1152,14 @@ test("mobile recent job delete actions do not create horizontal overflow", { tag
   await page.goto("/evaluation");
 
   const recentRegion = page.getByTestId("quality-evaluation-recent-jobs-scroll-region");
-  const completedRow = recentRegion.locator("article").filter({ hasText: "モバイル削除" });
+  const completedRow = recentRegion.locator("tbody tr").filter({ hasText: "モバイル削除" });
   const rowBox = await visibleBox(completedRow);
-  const viewBox = await visibleBox(completedRow.getByRole("button", { name: "結果を表示" }));
+  const viewBox = await visibleBox(completedRow.getByRole("link", { name: /の評価の結果を開く/ }));
   const triggerBox = await visibleBox(page.getByTestId("quality-evaluation-job-actions-mobile-delete-trigger"));
   expect(viewBox.x).toBeGreaterThanOrEqual(rowBox.x - 1);
   expect(triggerBox.x + triggerBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
   const pendingMenu = await openJobActions(page, "mobile-pending");
-  await expect(
-    pendingMenu.getByRole("menuitem", { name: "実行中または待機中の job は完了後に削除できます。" })
-  ).toBeDisabled();
+  await expect(pendingMenu.getByRole("menuitem", { name: "削除" })).toBeDisabled();
   const menuBox = await visibleBox(pendingMenu);
   const viewport = page.viewportSize()!;
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
@@ -1158,7 +1233,7 @@ test("mobile restores completed results as cards without page overflow", { tag: 
       .filter({ hasText: "対象テーブル", visible: true })
       .first()
   ).toBeVisible();
-  await expect(page.locator("table")).toBeHidden();
+  await expect(page.getByTestId("quality-evaluation-results-table")).toBeHidden();
   await expect(
     page.getByText("OCI Enterprise AI timeout").filter({ visible: true }).first()
   ).toBeVisible();
@@ -1194,7 +1269,7 @@ test("mobile constrains result cards to an internal vertical scroll region", { t
   await expect(cardRegion).toHaveAttribute("role", "region");
   await expect(cardRegion).toHaveAttribute(
     "aria-label",
-    "結果明細一覧。必要に応じて縦方向または横方向にスクロールできます。"
+    "ケース別結果の一覧"
   );
   await expect(cardRegion.locator("article")).toHaveCount(8);
   // 評価ケースの ID は等幅（#5522）。
@@ -1294,11 +1369,11 @@ test("evaluation submission locks conditions and preserves them after rejection"
   await page.screenshot({ path: testInfo.outputPath("evaluation-submission-recovery.png"), fullPage: true });
 });
 
-test("業務プロファイルを切り替えても評価条件のフォームを出したままにし、取り直しの間は開始させない (#995)", async ({
+test("業務プロファイルを切り替えても評価の条件のフォームを出したままにし、取り直しの間は開始させない (#995)", async ({
   page,
 }) => {
   await mockQualityApi(page);
-  const profile = (id: string, name: string) => ({ id, name, category: "SQL 生成評価", description: "", archived: false });
+  const profile = (id: string, name: string) => ({ id, name, category: "品質評価", description: "", archived: false });
   await page.route("**/api/nl2sql/profiles/search**", (route) =>
     envelope(route, {
       items: [profile("default", "標準プロファイル"), profile("sales", "売上プロファイル")],
@@ -1337,13 +1412,13 @@ test("業務プロファイルを切り替えても評価条件のフォーム�
   await expect(page.getByText("cases.xlsx", { exact: false }).first()).toBeVisible();
 });
 
-test("job の削除・中止の失敗は backend の理由を起点の近くに残す (#995)", async ({ page }, testInfo) => {
+test("評価の削除・中止の失敗は backend の理由を起点の近くに残す (#995)", async ({ page }, testInfo) => {
   await mockQualityApi(page, {
-    currentJob: job("running", { job_id: "job-001", profile_name: "実行中の job" }),
+    currentJob: job("running", { job_id: "job-001", profile_name: "実行中の評価" }),
     recentJobs: [
       job("completed", {
         job_id: "other-user-job",
-        profile_name: "他の利用者の job",
+        profile_name: "他の利用者の評価",
         created_at: "2026-07-22T08:01:00Z",
       }),
     ],
@@ -1357,36 +1432,36 @@ test("job の削除・中止の失敗は backend の理由を起点の近くに�
     });
   await page.route("**/api/nl2sql/quality-evaluations/other-user-job", (route) =>
     route.request().method() === "DELETE"
-      ? apiFailure(route, 403, "FORBIDDEN", "他のユーザーのSQL 生成評価 job を操作する権限がありません。")
+      ? apiFailure(route, 403, "FORBIDDEN", "他のユーザーの品質評価を操作する権限がありません。")
       : route.fallback()
   );
   await page.route("**/api/nl2sql/quality-evaluations/job-001/cancel", (route) =>
-    apiFailure(route, 409, "CONFLICT", "SQL 生成評価 job はすでに完了しています。")
+    apiFailure(route, 409, "CONFLICT", "この品質評価はすでに終わっているため中止できません。")
   );
   await page.goto("/evaluation?job=job-001");
 
   await (await openJobActions(page, "other-user-job"))
-    .getByRole("menuitem", { name: /他の利用者の job.*を削除/ })
+    .getByRole("menuitem", { name: "削除" })
     .click();
   await page
-    .getByRole("alertdialog", { name: "SQL 生成評価 job を削除しますか" })
+    .getByRole("alertdialog", { name: "評価を削除しますか？" })
     .getByRole("button", { name: "削除" })
     .click();
-  const recentSection = page.locator("section[aria-labelledby='quality-evaluation-recent']");
+  const recentSection = section(page, "過去の評価");
   await expect(
-    recentSection.getByText("他のユーザーのSQL 生成評価 job を操作する権限がありません。")
+    recentSection.getByText("他のユーザーの品質評価を操作する権限がありません。")
   ).toBeVisible();
-  await expect(page.getByText("SQL 生成評価 job を削除できませんでした。", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("評価を削除できませんでした。", { exact: false })).toHaveCount(0);
 
-  const progress = page.locator("section[aria-labelledby='quality-evaluation-progress']");
+  const progress = section(page, "実行状況");
   await progress.getByRole("button", { name: "中止" }).click();
   await page
-    .getByRole("alertdialog", { name: "SQL 生成評価 job を中止しますか" })
-    .getByRole("button", { name: "job を中止" })
+    .getByRole("alertdialog", { name: "評価を中止しますか？" })
+    .getByRole("button", { name: "中止する" })
     .click();
-  await expect(progress.getByText("SQL 生成評価 job はすでに完了しています。")).toBeVisible();
+  await expect(progress.getByText("この品質評価はすでに終わっているため中止できません。")).toBeVisible();
   // 次の操作を始めたので、一覧の削除の失敗は消す。
-  await expect(page.getByText("他のユーザーのSQL 生成評価 job を操作する権限がありません。")).toHaveCount(0);
+  await expect(page.getByText("他のユーザーの品質評価を操作する権限がありません。")).toHaveCount(0);
   await progress.screenshot({ path: testInfo.outputPath("evaluation-cancel-failure.png") });
 });
 

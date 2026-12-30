@@ -52,6 +52,7 @@ from app.features.nl2sql.quality_evaluation_store import (
 from app.features.nl2sql.service import GeneratedSql, Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
+from app.security.user_names import user_display_names
 from app.settings import get_settings
 
 
@@ -808,6 +809,170 @@ def test_oracle_list_results_sorts_in_the_order_by(sort: ListSort | None, expect
     assert page_sql.split("ORDER BY ", 1)[1].startswith(f"{expected} OFFSET ")
 
 
+def _listed_evaluations() -> MemoryQualityEvaluationRepository:
+    """新しい順に running → c → b → a。名前・件数・判定がすべて違う合成の評価。"""
+    repository = MemoryQualityEvaluationRepository()
+    base = datetime(2026, 7, 22, 8, 0, tzinfo=UTC)
+    correct, incorrect = QualityEvaluationVerdict.CORRECT, QualityEvaluationVerdict.INCORRECT
+    not_analyzed = QualityEvaluationVerdict.NOT_ANALYZED
+    for minutes, (job_id, name, status, cases, verdicts) in enumerate(
+        (
+            ("a", "対象10", QualityEvaluationStatus.COMPLETED, 1, [correct]),
+            ("b", "対象2", QualityEvaluationStatus.CANCELLED, 3, [correct, incorrect]),
+            (
+                "c",
+                "対象1",
+                QualityEvaluationStatus.COMPLETED_WITH_ERRORS,
+                2,
+                [incorrect, not_analyzed, correct, not_analyzed],
+            ),
+            ("running", "対象3", QualityEvaluationStatus.RUNNING, 4, [correct]),
+            ("empty", "対象4", QualityEvaluationStatus.FAILED, 5, []),
+        )
+    ):
+        job = _evaluation_job(job_id, status=status, created_at=base + timedelta(minutes=minutes))
+        repository.save_job(
+            job.model_copy(
+                update={
+                    "profile_name": name,
+                    "cases": [
+                        job.cases[0].model_copy(update={"case_no": index + 1})
+                        for index in range(cases)
+                    ],
+                }
+            )
+        )
+        for index, verdict in enumerate(verdicts, start=1):
+            repository.save_result(
+                _evaluation_result(job_id).model_copy(update={"case_no": index, "verdict": verdict})
+            )
+    return repository
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (None, ["empty", "running", "c", "b", "a"]),
+        (ListSort("created_at", False), ["a", "b", "c", "running", "empty"]),
+        (ListSort("profile", False), ["c", "b", "running", "empty", "a"]),
+        (ListSort("status", False), ["b", "a", "c", "empty", "running"]),
+        (ListSort("case_count", True), ["empty", "running", "b", "c", "a"]),
+        # 正解率の無い評価（実行中・結果なし）は、どちらの向きでも末尾。
+        (ListSort("correct_rate", False), ["c", "b", "a", "empty", "running"]),
+        (ListSort("correct_rate", True), ["a", "b", "c", "empty", "running"]),
+    ],
+)
+def test_list_jobs_sorts_all_jobs_before_paging(sort: ListSort | None, expected: list[str]) -> None:
+    """過去の評価は、列見出しの並べ替えをページングの前の全件に掛ける（D-7494）。"""
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()), repository=_listed_evaluations()
+    )
+
+    pages = [service.list_jobs(offset=offset, limit=2, sort=sort) for offset in (0, 2, 4)]
+
+    assert [item.job_id for page in pages for item in page.items] == expected
+    assert {page.total for page in pages} == {5}
+
+
+def test_list_jobs_returns_correct_rate_over_all_attempts() -> None:
+    """判定の正解率は、正しい ÷ 全試行（未分析も分母に入る）。終わった評価の結果だけから出す。"""
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()), repository=_listed_evaluations()
+    )
+
+    listed = {item.job_id: item.correct_rate for item in service.list_jobs(limit=10).items}
+
+    assert listed == {"a": 1.0, "b": 0.5, "c": 0.25, "running": None, "empty": None}
+    # 詳細の値も一覧と同じ。
+    assert {
+        job_id: service.get_job(job_id).correct_rate for job_id in ("a", "b", "c", "empty")
+    } == {
+        "a": 1.0,
+        "b": 0.5,
+        "c": 0.25,
+        "empty": None,
+    }
+
+
+def test_oracle_list_jobs_sorts_and_aggregates_in_one_statement() -> None:
+    """正解率は、評価ごとに問い合わせず、一覧と同じ 1 つの SQL でまとめる（D-7494）。"""
+    factory = _QualityEvaluationOracleConnectionFactory([[[(0,)], []], [[(0,)], []]])
+    repository = OracleQualityEvaluationRepository(connection_factory=factory)
+
+    repository.list_jobs(offset=0, limit=10, sort=ListSort("correct_rate", True))
+    repository.list_jobs(offset=0, limit=10)
+
+    sorted_sql, default_sql = (
+        connection.cursors[0].executed[1][0] for connection in factory.connections
+    )
+    rate = "CASE WHEN jobs.STATUS NOT IN ('pending', 'running') THEN rates.CORRECT_RATE END"
+    default = "jobs.CREATED_AT DESC, jobs.JOB_ID DESC"
+    assert sorted_sql.split("ORDER BY ", 1)[1].startswith(
+        f"{rate} DESC NULLS LAST, {default} OFFSET "
+    )
+    assert default_sql.split("ORDER BY ", 1)[1].startswith(f"{default} OFFSET ")
+    assert "GROUP BY JOB_ID" in sorted_sql
+    assert [len(connection.cursors[0].executed) for connection in factory.connections] == [2, 2]
+
+
+@pytest.mark.asyncio
+async def test_list_route_sorts_and_shows_actor_names_without_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """一覧の実行者は表示名だけを返し、利用者の UUID は応答に出さない（#1696・D-7494）。"""
+    repository = _listed_evaluations()
+    for job_id, actor in (("a", "user-1"), ("b", "user-gone")):
+        job = repository.get_job(job_id)
+        assert job is not None
+        repository.save_job(job.model_copy(update={"actor_user_uuid": actor}))
+    service = QualityEvaluationService(
+        Nl2SqlService(store=MemoryNl2SqlStore()), repository=repository
+    )
+    asked: list[list[str]] = []
+
+    def names(user_uuids: list[str]) -> dict[str, str]:
+        asked.append(user_uuids)
+        return {"user-1": "合成の利用者"}
+
+    monkeypatch.setattr(get_settings(), "auth_mode", "local")
+    monkeypatch.setattr(nl2sql_router_module, "quality_evaluation_service", service)
+    monkeypatch.setattr(nl2sql_router_module, "user_display_names", names)
+    monkeypatch.setattr(service, "_dispatch", lambda _job_id: None)
+    path = "/api/nl2sql/quality-evaluations"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        listed = await client.get(path, params={"sort": "case_count", "order": "asc"})
+        detail = await client.get(f"{path}/a")
+        invalid = await client.get(path, params={"sort": "actor"})
+
+    items = listed.json()["data"]["items"]
+    assert [item["job_id"] for item in items] == ["a", "c", "b", "running", "empty"]
+    assert {item["job_id"]: item["actor_display_name"] for item in items} == {
+        "a": "合成の利用者",
+        "b": None,
+        "c": None,
+        "running": None,
+        "empty": None,
+    }
+    assert "actor_user_uuid" not in listed.text and "user-gone" not in listed.text
+    # 一覧の全員を 1 回で引く。
+    assert asked[0] == ["user-1", "user-gone"]
+    assert detail.json()["data"]["actor_display_name"] == "合成の利用者"
+    assert invalid.status_code == 422
+
+
+def test_user_display_names_failure_does_not_break_the_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Broken:
+        def display_identities(self, _user_uuids: list[str]) -> dict[str, Any]:
+            raise RuntimeError("合成の失敗")
+
+    monkeypatch.setattr("app.security.user_names.get_security_service", Broken)
+    assert user_display_names(["user-1"]) == {}
+
+
 def test_quality_evaluation_delete_missing_job_raises_not_found() -> None:
     service = _service()
 
@@ -1104,7 +1269,7 @@ def test_expired_lease_reclaim_synthesizes_timeout_result(
 
     result = service.list_results(job_id="expired-attempt", limit=1).items[0]
     job = service.get_job("expired-attempt")
-    assert "worker lease" in result.generation_error
+    assert "タイムアウトとして記録しました" in result.generation_error
     assert "タイムアウト" in result.generation_error
     assert result.verdict == QualityEvaluationVerdict.NOT_ANALYZED
     assert job.status == QualityEvaluationStatus.COMPLETED_WITH_ERRORS
@@ -1182,7 +1347,7 @@ def test_expired_lease_reclaim_times_out_each_running_attempt(
     # 時間切れの 2 つは実行し直さず、それぞれ時間切れの結果になる。
     assert executed == ["q-C"]
     for case_id in ("A", "B"):
-        assert "worker lease" in results[case_id].generation_error
+        assert "タイムアウトとして記録しました" in results[case_id].generation_error
         assert results[case_id].verdict == QualityEvaluationVerdict.NOT_ANALYZED
     assert results["C"].generation_error == ""
     assert results["C"].verdict == QualityEvaluationVerdict.CORRECT
@@ -2168,7 +2333,7 @@ def test_oracle_repository_materializes_quality_evaluation_lobs_before_connectio
     factory = _QualityEvaluationOracleConnectionFactory(
         [
             [[(_LobPayload(job_payload),)]],
-            [[(1,)], [(_LobPayload(job_payload),)]],
+            [[(1,)], [(_LobPayload(job_payload), 0.5)]],
             [[(1,)], [(_LobPayload(result_payload),)]],
             [[(_LobPayload(result_payload),)]],
             [[("job-1", _LobPayload(job_payload))]],
@@ -2185,7 +2350,7 @@ def test_oracle_repository_materializes_quality_evaluation_lobs_before_connectio
     assert fetched is not None
     assert fetched.job_id == "job-1"
     assert total_jobs == 1
-    assert [item.job_id for item in jobs] == ["job-1"]
+    assert [(item.job.job_id, item.correct_rate) for item in jobs] == [("job-1", 0.5)]
     assert total_results == 1
     assert [item.result_id for item in results] == ["result-1"]
     assert [item.result_id for item in all_results] == ["result-1"]
@@ -2206,7 +2371,7 @@ def test_oracle_repository_list_jobs_filters_profile_ids_before_paging() -> None
     job_payload = _evaluation_job("job-allowed", profile_id="allowed").model_dump_json()
     factory = _QualityEvaluationOracleConnectionFactory(
         [
-            [[(1,)], [(_LobPayload(job_payload),)]],
+            [[(1,)], [(_LobPayload(job_payload), None)]],
         ]
     )
     repository = OracleQualityEvaluationRepository(connection_factory=factory)
@@ -2224,7 +2389,7 @@ def test_oracle_repository_list_jobs_filters_profile_ids_before_paging() -> None
         "COALESCE(NULLIF(PROFILE_ID, ''), 'default') IN (:profile_id_0, :profile_id_1)"
     )
     assert total_jobs == 1
-    assert [item.job_id for item in jobs] == ["job-allowed"]
+    assert [(item.job.job_id, item.correct_rate) for item in jobs] == [("job-allowed", None)]
     assert expected_predicate in count_sql
     assert expected_predicate in page_sql
     assert count_binds == {"profile_id_0": "allowed", "profile_id_1": "default"}

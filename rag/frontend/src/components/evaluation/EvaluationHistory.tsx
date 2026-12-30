@@ -13,12 +13,13 @@ import {
   ListToolbar,
   OffsetPagination,
   PAGE_SIZE_OPTIONS,
+  RowActionMenu,
   RowTitleButton,
   StatusBadge,
   TableSkeleton,
   TimedLoadingState,
 } from "@production-ready/ui";
-import { History } from "lucide-react";
+import { History, Trash2 } from "lucide-react";
 
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import type { EvaluationJobSummary } from "@/lib/api";
@@ -71,9 +72,16 @@ export function evaluationJobHref(jobId: string): string {
 export function EvaluationHistory({
   selectedJobId,
   onSelect,
+  onDelete,
+  deletingJobId,
+  noSelection,
 }: {
   selectedJobId: string | null;
   onSelect: (jobId: string) => void;
+  onDelete: (job: EvaluationJobSummary) => void;
+  deletingJobId: string | null;
+  /** 表示する評価が無い。評価があるときだけ「選んでください」を出す（空の案内は 1 つだけ。D-7494）。 */
+  noSelection: boolean;
 }) {
   // ページと表示件数は作業状態に残す（ui.md「ページング」）。
   const [paging, setPaging] = useWorkspaceState<HistoryPaging>(
@@ -85,185 +93,218 @@ export function EvaluationHistory({
   const query = useEvaluationJobs(paging.offset, paging.size, listSortParams(sort, DEFAULT_SORT));
   const page = query.data;
   return (
-    <Card className="min-w-0" data-testid="evaluation-history">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <History size={16} className="text-accent-fg" aria-hidden />
-          {t("evaluation.history.title")}
-        </CardTitle>
-        <CardDescription>{t("evaluation.history.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid min-w-0 gap-3">
-        {query.isPending ? (
-          <TimedLoadingState
-            label={t("evaluation.history.loading")}
-            operationKey="evaluation-history-load"
-            testId="evaluation-history-loading"
-          >
-            <TableSkeleton columns={4} />
-          </TimedLoadingState>
-        ) : query.isError ? (
-          <ApiErrorState
-            error={query.error}
-            fallback={t("evaluation.history.loadError")}
-            onRetry={() => void query.refetch()}
-          />
-        ) : page && page.total === 0 ? (
-          <EmptyState
-            title={t("evaluation.history.empty")}
-            hint={t("evaluation.history.emptyHint")}
-          />
-        ) : page ? (
-          <>
-            <ListToolbar
-              count={{ total: page.total, labels: listCountLabels() }}
-              testId="evaluation-history-toolbar"
+    <>
+      <Card className="min-w-0" data-testid="evaluation-history">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <History size={16} className="text-accent-fg" aria-hidden />
+            {t("evaluation.history.title")}
+          </CardTitle>
+          <CardDescription>{t("evaluation.history.description")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid min-w-0 gap-3">
+          {query.isPending ? (
+            <TimedLoadingState
+              label={t("evaluation.history.loading")}
+              operationKey="evaluation-history-load"
+              testId="evaluation-history-loading"
+            >
+              <TableSkeleton columns={4} />
+            </TimedLoadingState>
+          ) : query.isError ? (
+            <ApiErrorState
+              error={query.error}
+              fallback={t("evaluation.history.loadError")}
+              onRetry={() => void query.refetch()}
             />
-            <DataTable<EvaluationJobSummary>
-              ariaLabel={t("evaluation.history.title")}
-              sort={sort}
-              onSortChange={(next) => setPaging((current) => ({ ...current, sort: next, offset: 0 }))}
-              rows={page.items}
-              getRowKey={(job) => job.job_id}
-              onRowClick={(job) => onSelect(job.job_id)}
-              selectedRowKey={selectedJobId}
-              rowProps={(job) => ({
-                className: INFORMATION_TABLE_ROW_CLASS,
-                "data-testid": `evaluation-history-row-${job.job_id}`,
-              })}
-              stickyHeader
-              visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-              scrollAriaLabel={t("evaluation.history.scrollLabel")}
-              scrollTestId="evaluation-history-scroll-region"
-              tableClassName="w-full"
-              columns={[
-                {
-                  key: "created_at",
-                  header: t("evaluation.history.column.createdAt"),
-                  sortable: true,
-                  rowHeader: true,
-                  className: "align-top",
-                  render: (job) => (
-                    <RowTitleButton
-                      title={formatDateTime(job.created_at)}
-                      // 375px では列を畳み、プロファイル・モデル・状態・判定を日時の下にまとめる。
-                      subtitle={
-                        <span className="lg:hidden">
-                          {evaluationHistoryProfileLabel(job)}
-                          {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
-                          {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`}
-                          {job.answer_model_name ? ` · ${job.answer_model_name}` : ""} · {evaluationJobStatusLabel(job.status)}
-                          {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
-                        </span>
-                      }
-                      href={evaluationJobHref(job.job_id)}
-                      current={job.job_id === selectedJobId}
-                      aria-label={t("evaluation.history.open", {
-                        time: formatDateTime(job.created_at),
-                      })}
-                      onClick={() => onSelect(job.job_id)}
-                    />
-                  ),
-                },
-                {
-                  key: "profile",
-                  header: t("evaluation.history.column.profile"),
-                  sortable: true,
-                  narrow: "hidden",
-                  wideFrom: "lg",
-                  className: "break-words align-top",
-                  render: (job) => evaluationHistoryProfileLabel(job),
-                },
-                {
-                  key: "expanded",
-                  header: t("search.expanded.label"),
-                  narrow: "hidden",
-                  wideFrom: "lg",
-                  className: "whitespace-nowrap align-top",
-                  render: (job) => t(job.expanded ? "search.expanded.on" : "search.expanded.off"),
-                },
-                {
-                  key: "generateAnswer",
-                  header: t("evaluation.history.column.generateAnswer"),
-                  narrow: "hidden",
-                  wideFrom: "lg",
-                  className: "whitespace-nowrap align-top",
-                  render: (job) => t(job.generate_answer ? "search.expanded.on" : "search.expanded.off"),
-                },
-                {
-                  key: "answerModel",
-                  header: t("evaluation.history.column.answerModel"),
-                  narrow: "hidden",
-                  wideFrom: "lg",
-                  className: "break-words align-top",
-                  render: (job) => job.answer_model_name ?? "—",
-                },
-                {
-                  key: "status",
-                  header: t("evaluation.history.column.status"),
-                  sortable: true,
-                  narrow: "hidden",
-                  className: "whitespace-nowrap align-top",
-                  render: (job) => (
-                    <StatusBadge
-                      variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
-                      label={evaluationJobStatusLabel(job.status)}
-                    />
-                  ),
-                },
-                {
-                  key: "case_count",
-                  header: t("evaluation.history.column.cases"),
-                  sortable: true,
-                  narrow: "hidden",
-                  className: "tnum whitespace-nowrap align-top",
-                  render: (job) => t("evaluation.history.cases", { count: job.total_cases }),
-                },
-                {
-                  key: "passed",
-                  header: t("evaluation.history.column.passed"),
-                  sortable: true,
-                  narrow: "hidden",
-                  className: "whitespace-nowrap align-top",
-                  render: (job) =>
-                    job.passed === null ? (
-                      "—"
-                    ) : (
-                      <StatusBadge
-                        variant={job.passed ? "success" : "danger"}
-                        label={passedLabel(job.passed)}
+          ) : page && page.total === 0 ? (
+            <EmptyState
+              title={t("evaluation.history.empty")}
+              hint={t("evaluation.history.emptyHint")}
+            />
+          ) : page ? (
+            <>
+              <ListToolbar
+                count={{ total: page.total, labels: listCountLabels() }}
+                testId="evaluation-history-toolbar"
+              />
+              <DataTable<EvaluationJobSummary>
+                ariaLabel={t("evaluation.history.title")}
+                sort={sort}
+                onSortChange={(next) => setPaging((current) => ({ ...current, sort: next, offset: 0 }))}
+                rows={page.items}
+                getRowKey={(job) => job.job_id}
+                onRowClick={(job) => onSelect(job.job_id)}
+                selectedRowKey={selectedJobId}
+                rowProps={(job) => ({
+                  className: INFORMATION_TABLE_ROW_CLASS,
+                  "data-testid": `evaluation-history-row-${job.job_id}`,
+                })}
+                stickyHeader
+                visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+                scrollAriaLabel={t("evaluation.history.scrollLabel")}
+                scrollTestId="evaluation-history-scroll-region"
+                tableClassName="w-full"
+                columns={[
+                  {
+                    key: "created_at",
+                    header: t("evaluation.history.column.createdAt"),
+                    sortable: true,
+                    rowHeader: true,
+                    render: (job) => (
+                      <RowTitleButton
+                        title={formatDateTime(job.created_at)}
+                        // 375px では列を畳み、プロファイル・モデル・状態・判定を日時の下にまとめる。
+                        subtitle={
+                          <span className="lg:hidden">
+                            {evaluationHistoryProfileLabel(job)}
+                            {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
+                            {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`}
+                            {job.answer_model_name ? ` · ${job.answer_model_name}` : ""} · {evaluationJobStatusLabel(job.status)}
+                            {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
+                          </span>
+                        }
+                        href={evaluationJobHref(job.job_id)}
+                        current={job.job_id === selectedJobId}
+                        aria-label={t("evaluation.history.open", {
+                          time: formatDateTime(job.created_at),
+                        })}
+                        onClick={() => onSelect(job.job_id)}
                       />
                     ),
-                },
-                {
-                  key: "actor",
-                  header: t("evaluation.history.column.actor"),
-                  narrow: "hidden",
-                  wideFrom: "lg",
-                  className: "break-words align-top",
-                  render: (job) => job.actor_display_name ?? "—",
-                },
-              ]}
-            />
-            <OffsetPagination
-              offset={paging.offset}
-              limit={paging.size}
-              total={page.total}
-              count={page.items.length}
-              onPageChange={(next) =>
-                setPaging((current) => ({ ...current, offset: (next - 1) * current.size }))
-              }
-              pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
-              onPageSizeChange={(size) => setPaging((current) => ({ ...current, size, offset: 0 }))}
-              disabled={query.isPlaceholderData}
-              labels={paginationLabels()}
-              ariaLabel={t("evaluation.history.paginationLabel")}
-              testId="evaluation-history-pagination"
-            />
-          </>
-        ) : null}
-      </CardContent>
-    </Card>
+                  },
+                  {
+                    key: "profile",
+                    header: t("evaluation.history.column.profile"),
+                    sortable: true,
+                    narrow: "hidden",
+                    wideFrom: "lg",
+                    className: "break-words",
+                    render: (job) => evaluationHistoryProfileLabel(job),
+                  },
+                  {
+                    key: "expanded",
+                    header: t("search.expanded.label"),
+                    narrow: "hidden",
+                    wideFrom: "lg",
+                    className: "whitespace-nowrap",
+                    render: (job) => t(job.expanded ? "search.expanded.on" : "search.expanded.off"),
+                  },
+                  {
+                    key: "generateAnswer",
+                    header: t("evaluation.history.column.generateAnswer"),
+                    narrow: "hidden",
+                    wideFrom: "lg",
+                    className: "whitespace-nowrap",
+                    render: (job) => t(job.generate_answer ? "search.expanded.on" : "search.expanded.off"),
+                  },
+                  {
+                    key: "answerModel",
+                    header: t("evaluation.history.column.answerModel"),
+                    narrow: "hidden",
+                    wideFrom: "lg",
+                    className: "break-words",
+                    render: (job) => job.answer_model_name ?? "—",
+                  },
+                  {
+                    key: "status",
+                    header: t("evaluation.history.column.status"),
+                    sortable: true,
+                    narrow: "hidden",
+                    className: "whitespace-nowrap",
+                    render: (job) => (
+                      <StatusBadge
+                        variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
+                        label={evaluationJobStatusLabel(job.status)}
+                      />
+                    ),
+                  },
+                  {
+                    key: "case_count",
+                    header: t("evaluation.history.column.cases"),
+                    sortable: true,
+                    align: "right",
+                    narrow: "hidden",
+                    className: "tnum whitespace-nowrap",
+                    render: (job) => t("evaluation.history.cases", { count: job.total_cases }),
+                  },
+                  {
+                    key: "passed",
+                    header: t("evaluation.history.column.passed"),
+                    sortable: true,
+                    narrow: "hidden",
+                    className: "whitespace-nowrap",
+                    render: (job) =>
+                      job.passed === null ? (
+                        "—"
+                      ) : (
+                        <StatusBadge
+                          variant={job.passed ? "success" : "danger"}
+                          label={passedLabel(job.passed)}
+                        />
+                      ),
+                  },
+                  {
+                    key: "actor",
+                    header: t("evaluation.history.column.actor"),
+                    narrow: "hidden",
+                    wideFrom: "lg",
+                    className: "break-words",
+                    render: (job) => job.actor_display_name ?? "—",
+                  },
+                  {
+                    key: "actions",
+                    header: t("evaluation.history.column.actions"),
+                    align: "right",
+                    // 削除は実行した本人と system_admin だけ（D-7494）。
+                    render: (job) =>
+                      job.can_manage ? (
+                        <RowActionMenu
+                          ariaLabel={t("common.objectActions.aria", { name: formatDateTime(job.created_at) })}
+                          testId={`evaluation-history-actions-${job.job_id}`}
+                          loading={deletingJobId === job.job_id}
+                          actions={[
+                            {
+                              id: "delete",
+                              label: t("evaluation.history.delete"),
+                              icon: Trash2,
+                              tone: "danger",
+                              disabledReason: job.status === "RUNNING" ? t("evaluation.history.deleteRunning") : undefined,
+                              onSelect: () => onDelete(job),
+                            },
+                          ]}
+                        />
+                      ) : null,
+                  },
+                ]}
+              />
+              <OffsetPagination
+                offset={paging.offset}
+                limit={paging.size}
+                total={page.total}
+                count={page.items.length}
+                onPageChange={(next) =>
+                  setPaging((current) => ({ ...current, offset: (next - 1) * current.size }))
+                }
+                pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
+                onPageSizeChange={(size) => setPaging((current) => ({ ...current, size, offset: 0 }))}
+                disabled={query.isPlaceholderData}
+                labels={paginationLabels()}
+                ariaLabel={t("evaluation.history.paginationLabel")}
+                testId="evaluation-history-pagination"
+              />
+            </>
+          ) : null}
+        </CardContent>
+      </Card>
+      {noSelection && page && page.total > 0 ? (
+        <Card>
+          <CardContent className="pt-5">
+            <EmptyState title={t("evaluation.result.empty")} hint={t("evaluation.result.emptyHint")} />
+          </CardContent>
+        </Card>
+      ) : null}
+    </>
   );
 }
 

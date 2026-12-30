@@ -1,9 +1,10 @@
 import { ApiError } from "@/lib/api";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
-import { ClipboardList, Download, Eye, FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { CircleStop, ClipboardList, Download, FlaskConical, History, ListChecks, Pencil, Plus, Trash2 } from "lucide-react";
 import {
+  Banner,
   MessageText,
   FieldSkeleton,
   Button,
@@ -45,7 +46,6 @@ import {
   type EntityAction,
   type StatusVariant,
   ApiErrorDetailList,
-  CombinedBanner,
   presentApiError,
   ApiErrorState,
   apiErrorMessage,
@@ -81,7 +81,6 @@ import {
   agentApi,
   type AgentProfile,
   type EvaluationCaseResult,
-  type EvaluationCapabilitySummary,
   type EvaluationCaseTrials,
   type EvaluationFieldResult,
   type EvaluationInterval,
@@ -90,11 +89,13 @@ import {
   type EvaluationClarificationRound,
   type EvaluationJob,
   type EvaluationJobItem,
+  type EvaluationJobsPage,
   type EvaluationJobStatus,
   type EvaluationSetItem,
   type EvaluationSummary,
   type EvaluationTarget,
 } from "@/lib/api";
+import { appPath } from "@/lib/base-path";
 import { useEditorRoute } from "@/lib/editor-route";
 import { t, type I18nKey } from "@/lib/i18n";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
@@ -103,17 +104,21 @@ import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 // 品質評価（#776）。業務 Agent ごとの評価セット（評価ケースの集まり）で業務 Agent を実行し、
 // 期待する回答の要点と比べて合否を判定する。評価の Run は承認が要るツールを実行しない（dry-run）で、
 // 期待するツールを指定したケースはツールの選択も判定する。画面の形は RAG の品質評価・NL2SQL の
-// SQL生成評価にそろえる（評価セット → 実行状況 → 評価概要（前回との比較）→ ケース別結果 → 最近の評価）。
+// 品質評価にそろえる（D-7494。評価セット → 過去の評価 → 実行状況 → 評価結果（前回との比較）→ 安定性 →
+// ケース別結果 → 比較）。比べる 2 つの評価は比較のカードの欄で選ぶので、過去の評価の表と離れていてよい。
 
 const POLL_INTERVAL_MS = 1500;
-// 最近の評価の 1 ページ（サーバー側のページング。終わった評価は削除せずに残る。#794・#3235）。
+// 過去の評価の 1 ページ（サーバー側のページング。終わった評価は削除せずに残る。#794・#3235）。
 const JOBS_PAGE_SIZE = DEFAULT_PAGE_SIZE;
-// 最近の評価の並べ替えられる列（API の `sort` と同じ）と既定の並び（#7461）。
-const JOB_SORT_COLUMNS = ["created_at", "set_name", "agent_version", "agent_name", "status", "pass_rate"];
+// 過去の評価の並べ替えられる列（API の `sort` と同じ）と既定の並び（#7461）。
+const JOB_SORT_COLUMNS = ["created_at", "set_name", "agent_version", "agent_name", "status", "case_count", "pass_rate"];
 const JOB_DEFAULT_SORT: DataTableSort = { key: "created_at", direction: "desc" };
 const ACTIVE: ReadonlySet<EvaluationJobStatus> = new Set(["queued", "running"]);
 // 1 ケースを反復する回数の選択肢（#2582。backend の上限は 10 回）。
 const TRIAL_OPTIONS = [1, 2, 3, 5, 10] as const;
+
+/** URL の `job` に入れてよい評価の ID の形（違えば API に問い合わせず「見つからない」を出す）。 */
+const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** ケース × 試行の結果のキー（#2582。反復しない評価ではケースの ID と同じ）。 */
 function resultKey(result: EvaluationCaseResult): string {
@@ -125,23 +130,56 @@ export function EvaluationPage() {
   const queryClient = useQueryClient();
   const editor = useEditorRoute();
   const [agentId, setAgentId] = useWorkspaceState("evaluation", "agentId", "", isString);
-  const [jobId, setJobId] = useWorkspaceState<"evaluation", string | null>("evaluation", "jobId", null, isNullableString);
+  // 同じタブで続けて見る評価。最新の評価を見ている間は null（次に開いたときも最新の評価を出す）。
+  const [storedJobId, setStoredJobId] = useWorkspaceState<"evaluation", string | null>("evaluation", "jobId", null, isNullableString);
   // 業務 Agent の画面の「品質評価で比べる」（`?agent=<id>`。#1867）。その業務 Agent を選び、URL からは外す。
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedAgentId = searchParams.get("agent");
   useEffect(() => {
     if (!linkedAgentId) return;
     setAgentId(linkedAgentId);
-    setJobId(null);
+    setStoredJobId(null);
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
         next.delete("agent");
+        next.delete("job");
         return next;
       },
       { replace: true }
     );
-  }, [linkedAgentId, setAgentId, setJobId, setSearchParams]);
+  }, [linkedAgentId, setAgentId, setStoredJobId, setSearchParams]);
+
+  // 表示する評価の正本は URL の `job`（共有・再読込・新しいタブで同じ評価を開ける。D-7494）。URL に無ければ、
+  // 同じタブで見ていた評価か最新の評価を開き、開けた評価を URL に入れる（履歴には積まない）。
+  const urlJobId = searchParams.get("job");
+  const changeJob = useCallback(
+    (id: string | null, options?: { replace?: boolean }) => {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (id === null) next.delete("job");
+          else next.set("job", id);
+          next.delete("id");
+          return next;
+        },
+        options
+      );
+    },
+    [setSearchParams]
+  );
+  const showJob = useCallback(
+    (id: string, isLatest: boolean) => {
+      if (linkedAgentId) return;
+      setStoredJobId(isLatest ? null : id);
+      if (urlJobId === null) changeJob(id, { replace: true });
+    },
+    [changeJob, linkedAgentId, setStoredJobId, urlJobId]
+  );
+  const forgetJob = useCallback(() => {
+    setStoredJobId(null);
+    if (urlJobId !== null) changeJob(null, { replace: true });
+  }, [changeJob, setStoredJobId, urlJobId]);
 
   const agents = useQuery({ queryKey: ["agents"], queryFn: agentApi.listAgents });
   const usableAgents = useMemo(
@@ -172,14 +210,14 @@ export function EvaluationPage() {
       }),
     onSuccess: (created) => {
       // 一覧に戻ったとき、評価セットの欄も評価した業務 Agent のものにする（#2589。評価セットを URL で開いたとき、
-      // 業務 Agent の選択は既定のままなので、評価概要と対象が食い違わないように）。
+      // 業務 Agent の選択は既定のままなので、評価結果と対象が食い違わないように）。
       setAgentId(created.agent_id);
-      setJobId(created.id);
       queryClient.setQueryData(["evaluation", created.id], created);
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
       void queryClient.invalidateQueries({ queryKey: ["evaluation-sets"] });
       toast.success(t("evaluation.form.started"));
-      editor.backToList();
+      // 一覧へ戻り、始めた評価を開く（URL は 1 回で変える）。
+      changeJob(created.id);
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
@@ -279,8 +317,11 @@ export function EvaluationPage() {
       onTrialsChange={setTrials}
       onAgentChange={setAgentId}
       agentOptions={usableAgents.map((agent) => ({ value: agent.id, label: agent.name }))}
-      jobId={jobId}
-      onJobChange={setJobId}
+      urlJobId={urlJobId}
+      storedJobId={storedJobId}
+      onJobOpen={changeJob}
+      onJobShown={showJob}
+      onJobForget={forgetJob}
       onCreate={() => editor.openNew()}
       onOpen={(set) => editor.openItem(set.id)}
       itemHref={editor.itemHref}
@@ -302,8 +343,11 @@ function EvaluationOverview({
   onTrialsChange,
   onAgentChange,
   agentOptions,
-  jobId,
-  onJobChange,
+  urlJobId,
+  storedJobId,
+  onJobOpen,
+  onJobShown,
+  onJobForget,
   onCreate,
   onOpen,
   itemHref,
@@ -323,8 +367,16 @@ function EvaluationOverview({
   onTrialsChange: (trials: number) => void;
   onAgentChange: (agentId: string) => void;
   agentOptions: { value: string; label: string }[];
-  jobId: string | null;
-  onJobChange: (jobId: string | null) => void;
+  /** URL の `job`（表示する評価の正本）。無ければ null。 */
+  urlJobId: string | null;
+  /** 同じタブで見ていた評価（URL に無いときに使う）。 */
+  storedJobId: string | null;
+  /** 利用者が選んだ評価を開く（履歴に積む）。 */
+  onJobOpen: (jobId: string) => void;
+  /** 評価を表示できた。最新の評価か（最新なら次も最新を開く）。 */
+  onJobShown: (jobId: string, isLatest: boolean) => void;
+  /** 表示中の評価を外す（最新の評価に戻る）。 */
+  onJobForget: () => void;
   onCreate: () => void;
   onOpen: (set: EvaluationSetItem) => void;
   itemHref: (id: string) => string;
@@ -341,7 +393,10 @@ function EvaluationOverview({
     queryFn: () => agentApi.listEvaluationSets(agentId),
     enabled: Boolean(agentId),
   });
-  // 最近の評価のページと表示件数（作業状態。#1891）。
+  // URL の値が ID の形でなければ問い合わせない。
+  const invalidJobId = urlJobId !== null && !JOB_ID_PATTERN.test(urlJobId);
+  const selectedJobId = urlJobId ?? storedJobId;
+  // 過去の評価のページと表示件数（作業状態。#1891）。
   const jobsPaging = usePersistedServerPaging("evaluationJobs");
   const jobsSort = usePersistedServerSort("evaluationJobs", JOB_SORT_COLUMNS, JOB_DEFAULT_SORT, () => jobsPaging.setPage(1));
   // 最新の評価（既定の並びの 1 ページ目）。表示する評価の既定と、実行中の評価の有無に使う。
@@ -353,7 +408,7 @@ function EvaluationOverview({
     // 表示中の評価は `job` が取り直す（#965）。
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
-      const shown = jobId ?? items[0]?.id;
+      const shown = selectedJobId ?? items[0]?.id;
       return items.some((item) => ACTIVE.has(item.status) && item.id !== shown) ? POLL_INTERVAL_MS : false;
     },
   });
@@ -368,7 +423,8 @@ function EvaluationOverview({
     placeholderData: keepPreviousData,
   });
   // 表示する評価は、選んだ評価か、無ければ最新の評価。
-  const shownJobId = jobId ?? latest.data?.items[0]?.id ?? null;
+  const latestJobId = latest.data?.items[0]?.id ?? null;
+  const shownJobId = invalidJobId ? null : (selectedJobId ?? latestJobId);
   const job = useQuery({
     queryKey: ["evaluation", shownJobId],
     queryFn: () => agentApi.getEvaluation(shownJobId ?? ""),
@@ -377,23 +433,28 @@ function EvaluationOverview({
     placeholderData: keepPreviousData,
     refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? POLL_INTERVAL_MS : false),
   });
+  // URL の評価が無い・見えない（404）ときは案内を出し、黙って別の評価に替えない。
+  const jobNotFound =
+    urlJobId !== null && (invalidJobId || (job.error instanceof ApiError && job.error.status === 404));
+  const loadedJobId = job.data && !job.isPlaceholderData && !job.isError ? job.data.id : null;
   useEffect(() => {
-    if (jobId && job.isError) onJobChange(null);
-  }, [jobId, job.isError, onJobChange]);
+    // 同じタブで見ていた評価が開けなければ、最新の評価に戻す。
+    if (urlJobId === null && storedJobId && job.isError) onJobForget();
+  }, [urlJobId, storedJobId, job.isError, onJobForget]);
   // シートのケースと「前へ / 次へ」の前後（評価の結果の並び。結果の表の並びと同じ）。
   const [resultSort, setResultSort] = usePersistedSort("evaluationResults");
   const caseResults = sortTableRows(job.data?.results ?? [], RESULT_SORT_COLUMNS, resultSort);
   const selectedCase = caseResults.find((result) => resultKey(result) === selectedCaseId) ?? null;
   const { previous: previousCase, next: nextCase } = adjacentListItems(caseResults, selectedCaseId, resultKey);
-  // 実行中の評価が終わったら、評価セットと最近の評価を取り直す。
+  // 表示中の評価の状態が変わったら（待機中 → 実行中 → 終了）、評価セットと過去の評価の状態もそろえる。
   const shownStatus = job.data?.status;
   useEffect(() => {
-    if (shownStatus && !ACTIVE.has(shownStatus)) {
+    if (shownStatus) {
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
       void queryClient.invalidateQueries({ queryKey: ["evaluation-sets"] });
     }
   }, [shownStatus, queryClient]);
-  // 最新の一覧の実行中の評価が終わったら、評価セット（前回の結果）と最近の評価の他のページも取り直す（#965）。
+  // 最新の一覧の実行中の評価が終わったら、評価セット（前回の結果）と過去の評価の他のページも取り直す（#965）。
   const latestActive = (latest.data?.items ?? []).some((item) => ACTIVE.has(item.status));
   const wasLatestActive = useRef(latestActive);
   useEffect(() => {
@@ -410,20 +471,30 @@ function EvaluationOverview({
     onSuccess: (cancelled) => {
       queryClient.setQueryData(["evaluation", cancelled.id], cancelled);
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
-      toast.success(t("evaluation.progress.cancelled"));
+      // 確認している間に終わった評価は、終わった状態のまま返る。
+      if (cancelled.status === "cancelled") toast.success(t("evaluation.progress.cancelled"));
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
   const removeJob = useMutation({
     mutationFn: (id: string) => agentApi.deleteEvaluation(id),
     onSuccess: (_data, id) => {
-      if (jobId === id) onJobChange(null);
-      queryClient.removeQueries({ queryKey: ["evaluation", id] });
+      // 消した評価を最新の評価として開き直さないよう、取り直しの前に一覧から外す。
+      queryClient.setQueryData<EvaluationJobsPage>(["evaluations", 1], (page) =>
+        page ? { ...page, items: page.items.filter((item) => item.id !== id), total: Math.max(0, page.total - 1) } : page
+      );
+      if (shownJobId === id) onJobForget();
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
       toast.success(t("evaluation.jobs.deleted"));
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
+  // 削除した評価は、URL から外れるまでの間に覚え直さない。
+  const removedJobId = removeJob.isError ? null : removeJob.variables;
+  useEffect(() => {
+    if (!loadedJobId || loadedJobId !== shownJobId || loadedJobId === removedJobId || !latestJobId) return;
+    onJobShown(loadedJobId, loadedJobId === latestJobId);
+  }, [loadedJobId, shownJobId, removedJobId, latestJobId, onJobShown]);
   // 業種テンプレートの評価ケースで評価セットを作る（評価セットの無い、テンプレートから作った業務 Agent。#810）。
   const fromTemplate = useMutation({
     mutationFn: (id: string) => agentApi.createEvaluationSetFromTemplate(id),
@@ -441,6 +512,16 @@ function EvaluationOverview({
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
+
+  async function confirmCancel(item: EvaluationJob) {
+    const ok = await confirm({
+      title: t("evaluation.progress.cancelTitle"),
+      description: t("evaluation.progress.cancelDescription"),
+      confirmLabel: t("evaluation.progress.cancelConfirm"),
+      tone: "danger",
+    });
+    if (ok) cancel.mutate(item.id);
+  }
 
   async function confirmDeleteJob(item: EvaluationJobItem) {
     const ok = await confirm({
@@ -495,7 +576,10 @@ function EvaluationOverview({
         <NonPersistentStorageNotice />
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>{t("evaluation.sets.title")}</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <ClipboardList size={16} className="text-accent-fg" aria-hidden />
+              {t("evaluation.sets.title")}
+            </CardTitle>
             <CardDescription>{t("evaluation.sets.description")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -597,27 +681,13 @@ function EvaluationOverview({
           </CardContent>
         </Card>
 
-        {shownJobId && job.isLoading ? (
-          <TimedLoadingState label={t("loading.evaluation")} testId="evaluation-loading">
-            <TableSkeleton columns={4} />
-          </TimedLoadingState>
-        ) : job.data ? (
-          <JobView
-            // 評価を切り替えたら作り直す（前の評価のダウンロードの失敗・ファイル名を引き継がない）。
-            key={job.data.id}
-            job={job.data}
-            cancelling={cancel.isPending}
-            onCancel={() => cancel.mutate(job.data.id)}
-            selectedCaseId={selectedCaseId}
-            resultSort={resultSort}
-            onResultSortChange={setResultSort}
-            onOpenCase={(result) => setSelectedCaseId(resultKey(result))}
-          />
-        ) : null}
-
-        <Card className="min-w-0">
+        <Card className="min-w-0" data-testid="evaluation-jobs">
           <CardHeader>
-            <CardTitle>{t("evaluation.jobs.title")}</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <History size={16} className="text-accent-fg" aria-hidden />
+              {t("evaluation.jobs.title")}
+            </CardTitle>
+            <CardDescription>{t("evaluation.jobs.description")}</CardDescription>
           </CardHeader>
           <CardContent>
             {jobs.isLoading ? (
@@ -636,7 +706,7 @@ function EvaluationOverview({
                   shownJobId={shownJobId}
                   sort={jobsSort.sort}
                   onSortChange={jobsSort.setSort}
-                  onShow={(item) => onJobChange(item.id)}
+                  onShow={(item) => onJobOpen(item.id)}
                   onDelete={(item) => void confirmDeleteJob(item)}
                 />
                 <OffsetPagination
@@ -656,8 +726,39 @@ function EvaluationOverview({
           </CardContent>
         </Card>
 
-        {/* 比べる評価の候補は最近の評価と同じ時に読み込む。経過時間は最近の評価のカードの 1 か所だけにする（#4649）。 */}
-        <EvaluationCompare listLoading={jobs.isLoading} />
+        {jobNotFound ? (
+          <div data-testid="evaluation-not-found">
+            <Banner severity="warning">{t("evaluation.progress.notFound")}</Banner>
+          </div>
+        ) : shownJobId && job.isLoading ? (
+          <TimedLoadingState label={t("loading.evaluation")} testId="evaluation-loading">
+            <TableSkeleton columns={4} />
+          </TimedLoadingState>
+        ) : shownJobId && job.data ? (
+          <JobView
+            // 評価を切り替えたら作り直す（前の評価のダウンロードの失敗・ファイル名を引き継がない）。
+            key={job.data.id}
+            job={job.data}
+            cancelling={cancel.isPending}
+            onCancel={() => void confirmCancel(job.data)}
+            selectedCaseId={selectedCaseId}
+            resultSort={resultSort}
+            onResultSortChange={setResultSort}
+            onOpenCase={(result) => setSelectedCaseId(resultKey(result))}
+          />
+        ) : shownJobId && job.error ? (
+          <DataLoadFailure
+            error={job.error}
+            fallback={t("common.error.load")}
+            onRetry={() => void job.refetch()}
+            retrying={job.isFetching}
+            testId="evaluation-load-failed"
+          />
+        ) : null}
+
+        {/* 比べる評価の候補は過去の評価と同じ時に読み込む。経過時間は過去の評価のカードの 1 か所だけにする（#4649）。 */}
+        {/* 評価が 1 件も無ければ、空の案内は過去の評価の 1 つだけにする（D-7494）。 */}
+        {jobs.data?.total === 0 ? null : <EvaluationCompare listLoading={jobs.isLoading} />}
 
         {/* ケースの詳細は一覧の文脈を保ったまま 1 件をのぞく補助の内容なので、40rem（md）のシートで読み、
             見出しの行の「前へ / 次へ」で評価の結果の前後のケースへ移る（page-archetypes.md §1「詳細の出し方」。#2283）。 */}
@@ -740,7 +841,7 @@ function SetsTable({
           <span className="inline-flex flex-wrap items-center gap-2">
             <StatusBadge
               variant={jobStatusVariant(item.last_job_status)}
-              label={t(`evaluation.jobStatus.${item.last_job_status}` as I18nKey)}
+              label={jobStatusLabel(item.last_job_status)}
             />
             <span className="text-xs tabular-nums text-fg">{formatRate(item.last_pass_rate)}</span>
           </span>
@@ -834,42 +935,66 @@ function JobView({
     ? presentApiError(download.error, t("evaluation.results.downloadRetryHint"))
     : null;
   return (
-    <div className="space-y-4">
-      {active ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("evaluation.progress.title")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ProcessingIndicator
-              active
-              operationKey={job.id}
-              startedAt={job.started_at ?? job.created_at}
-              placement="job"
-              label={
-                job.status === "queued"
-                  ? t("evaluation.progress.queued")
-                  : t("evaluation.progress.running", {
-                      agent: job.set_name || job.agent_name || job.agent_id,
-                      done: summary.completed,
-                      total: summary.total,
-                    })
-              }
-              onCancel={cancelling ? undefined : onCancel}
-              labels={{ cancel: t("evaluation.progress.cancel") }}
-              testId="evaluation-progress"
-            />
-          </CardContent>
-        </Card>
-      ) : null}
+    <div className="grid min-w-0 gap-6 [&>*]:min-w-0">
+      {/* 終わった後も状態・処理時間・実行日時を残す（RAG の品質評価と同じ。D-7494）。 */}
+      <Card className="min-w-0" data-testid="evaluation-progress" data-status={job.status}>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2">
+            <ListChecks size={16} className="text-accent-fg" aria-hidden />
+            {t("evaluation.progress.title")}
+          </CardTitle>
+          {active ? (
+            <Button variant="secondary" tone="danger" icon={CircleStop} loading={cancelling} onClick={onCancel}>
+              {t("evaluation.progress.cancel")}
+            </Button>
+          ) : null}
+        </CardHeader>
+        <CardContent className="grid min-w-0 gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <StatusBadge variant={jobStatusVariant(job.status)} label={jobStatusLabel(job.status)} />
+            <span className="text-sm font-semibold tabular-nums text-fg">
+              {t("evaluation.progress.count", { done: summary.completed, total: summary.total })}
+            </span>
+          </div>
+          <ProcessingIndicator
+            active={active}
+            operationKey={job.id}
+            startedAt={job.started_at ?? job.created_at}
+            finishedAt={job.finished_at}
+            placement="job"
+            label={
+              job.status === "queued"
+                ? t("evaluation.progress.queued")
+                : t("evaluation.progress.running", { agent: job.set_name || job.agent_name || job.agent_id })
+            }
+            finalLabel={jobStatusLabel(job.status)}
+            // 中止の要求中は、ボタンの loading がスピナーを出す（同じ処理のスピナーは 1 つ）。
+            activityIcon={cancelling ? "none" : "spinner"}
+            testId="evaluation-progress-timing"
+          />
+          <p className="text-xs text-fg-muted">
+            {t("evaluation.progress.startedAt", { time: formatDateTime(job.created_at) })}
+          </p>
+          {job.status === "failed" ? (
+            // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
+            <Banner severity="danger" title={t("evaluation.summary.failed")}>
+              <div className="min-w-0 space-y-2">
+                <p>{t("evaluation.summary.failedHint")}</p>
+                {job.error ? (
+                  <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
+                    <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
+                  </Disclosure>
+                ) : null}
+              </div>
+            </Banner>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <CardTitle>{t("evaluation.summary.title")}</CardTitle>
-              <StatusBadge variant={jobStatusVariant(job.status)} label={t(`evaluation.jobStatus.${job.status}` as I18nKey)} />
-            </div>
+            <CardTitle>{t("evaluation.summary.title")}</CardTitle>
             {active ? null : (
               <Button size="sm" variant="secondary" icon={Download} loading={download.isPending} onClick={() => download.mutate()}>
                 {t("evaluation.results.download")}
@@ -881,48 +1006,20 @@ function JobView({
               set: job.set_name || "—",
               agent: job.agent_name || job.agent_id,
               version: evaluatedVersionLabel(job.agent_version),
-              started: formatDateTime(job.created_at),
             })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* ダウンロードの失敗と評価の失敗は、このカードの 1 つの枠に並べる（messaging.md §3.4.3）。 */}
-          <CombinedBanner
-            items={[
-              downloadFailure
-                ? {
-                    id: "download",
-                    severity: "danger",
-                    title: t("evaluation.results.downloadFailed"),
-                    testId: "evaluation-results-download-error",
-                    children: (
-                      <div className="min-w-0 space-y-2">
-                        <p><MessageText text={[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")} /></p>
-                        <ApiErrorDetailList details={downloadFailure.details} />
-                      </div>
-                    ),
-                  }
-                : null,
-              job.status === "failed"
-                ? {
-                    // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
-                    id: "job",
-                    severity: "danger",
-                    title: t("evaluation.summary.failed"),
-                    children: (
-                      <div className="min-w-0 space-y-2">
-                        <p>{t("evaluation.summary.failedHint")}</p>
-                        {job.error ? (
-                          <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
-                            <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{job.error}</p>
-                          </Disclosure>
-                        ) : null}
-                      </div>
-                    ),
-                  }
-                : null,
-            ]}
-          />
+          {downloadFailure ? (
+            <div data-testid="evaluation-results-download-error">
+              <Banner severity="danger" title={t("evaluation.results.downloadFailed")}>
+                <div className="min-w-0 space-y-2">
+                  <p><MessageText text={[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")} /></p>
+                  <ApiErrorDetailList details={downloadFailure.details} />
+                </div>
+              </Banner>
+            </div>
+          ) : null}
           <SummaryMetrics summary={summary} previous={job.previous_summary} />
           <p className="text-xs text-fg-muted" data-testid="evaluation-previous">
             {/* どの版どうしを比べたかを出す（同じ評価ケースの前回とだけ比べる。#810）。 */}
@@ -935,17 +1032,6 @@ function JobView({
           </p>
         </CardContent>
       </Card>
-
-      {summary.capabilities?.length ? (
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>{t("evaluation.capability.title")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <CapabilityTable items={summary.capabilities} jobId={job.id} />
-          </CardContent>
-        </Card>
-      ) : null}
 
       {(summary.trials ?? 1) > 1 && job.case_trials ? (
         <Card className="min-w-0">
@@ -1231,78 +1317,6 @@ function ResultsTable({
   );
 }
 
-/** 能力分類の表示名（分類の無いケースは「未分類」）。 */
-function capabilityLabel(capability: string): string {
-  return capability || t("evaluation.capability.none");
-}
-
-/** 能力分類ごとの母数・判定・欠測・合格率（区間）・安全違反（#2581）。 */
-function CapabilityTable({ items, jobId }: { items: EvaluationCapabilitySummary[]; jobId: string }) {
-  const columns: DataTableColumn<EvaluationCapabilitySummary>[] = [
-    {
-      key: "capability",
-      header: t("evaluation.capability.column"),
-      rowHeader: true,
-      className: "break-words font-medium text-fg md:min-w-40",
-      render: (item) => capabilityLabel(item.capability),
-    },
-    {
-      key: "cases",
-      header: t("evaluation.jobs.cases"),
-      narrow: "summary",
-      summaryLabel: true,
-      align: "right",
-      className: "whitespace-nowrap tabular-nums text-fg",
-      render: (item) => formatNumber(item.cases),
-    },
-    {
-      key: "passRate",
-      header: t("evaluation.summary.passRate"),
-      className: "whitespace-nowrap tabular-nums text-fg",
-      render: (item) => (
-        <span className="flex flex-col">
-          <span>{formatRate(item.pass_rate)}</span>
-          <span className="text-xs text-fg-muted">{intervalText(item.pass_rate_interval)}</span>
-        </span>
-      ),
-    },
-    {
-      key: "judged",
-      header: t("evaluation.capability.judged"),
-      narrow: "summary",
-      summaryLabel: true,
-      align: "right",
-      className: "whitespace-nowrap tabular-nums text-fg",
-      render: (item) => t("evaluation.capability.judgedValue", { judged: item.judged_trials, missing: item.missing_trials }),
-    },
-    {
-      key: "safety",
-      header: t("evaluation.summary.safetyViolations"),
-      narrow: "summary",
-      render: (item) =>
-        item.safety_violations ? (
-          <StatusBadge variant="danger" label={t("evaluation.safety.count", { count: item.safety_violations })} />
-        ) : (
-          <StatusBadge variant="success" label={t("evaluation.safety.none")} />
-        ),
-    },
-  ];
-  return (
-    <div className="grid min-w-0 gap-2">
-      <ListToolbar count={listTotal(items.length)} testId="evaluation-capability-toolbar" />
-      <PagedDataTable<EvaluationCapabilitySummary>
-        pageKey="evaluationCapabilities"
-        rows={items}
-        columns={columns}
-        getRowKey={(item) => item.capability}
-        ariaLabel={t("evaluation.capability.label")}
-        tableClassName="w-full md:min-w-[40rem]"
-        resetKey={jobId}
-      />
-    </div>
-  );
-}
-
 const STABILITY_VARIANT: Record<EvaluationStability, StatusVariant> = {
   stable_pass: "success",
   stable_fail: "danger",
@@ -1558,16 +1572,26 @@ function caseVariant(key: string): StatusVariant {
   if (key === "correct") return "success";
   if (key === "incorrect") return "danger";
   if (key === "uncertain" || key === "needs_approval" || key === "approval_blocked" || key === "timed_out") return "warning";
-  if (key === "running" || key === "pending") return "pending";
+  if (key === "running") return "info";
   if (key === "run_failed" || key === "judge_failed") return "danger";
   return "neutral";
 }
 
+/** 評価の状態の色（3 製品の品質評価で同じ。D-7494）。 */
+const JOB_STATUS_VARIANT: Record<EvaluationJobStatus, StatusVariant> = {
+  queued: "neutral",
+  running: "info",
+  completed: "success",
+  failed: "danger",
+  cancelled: "neutral",
+};
+
 function jobStatusVariant(status: EvaluationJobStatus): StatusVariant {
-  if (status === "completed") return "success";
-  if (status === "failed") return "danger";
-  if (status === "cancelled") return "neutral";
-  return "pending";
+  return JOB_STATUS_VARIANT[status];
+}
+
+function jobStatusLabel(status: EvaluationJobStatus): string {
+  return t(`evaluation.jobStatus.${status}` as I18nKey);
 }
 
 function CaseDetail({ result }: { result: EvaluationCaseResult }) {
@@ -1577,9 +1601,6 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
       <div className="flex flex-wrap items-center gap-2">
         <CaseBadge result={result} />
         <SafetyBadge result={result} />
-        {result.case.capability ? (
-          <span className="text-xs text-fg-muted">{t("evaluation.detail.capability", { capability: result.case.capability })}</span>
-        ) : null}
         {judgement ? (
           <span className="tabular-nums text-fg">{`${t("evaluation.column.score")} ${judgement.score.toFixed(2)}`}</span>
         ) : null}
@@ -1712,6 +1733,7 @@ function JobsTable({
   onShow: (item: EvaluationJobItem) => void;
   onDelete: (item: EvaluationJobItem) => void;
 }) {
+  const { pathname } = useLocation();
   const columns: DataTableColumn<EvaluationJobItem>[] = [
     {
       key: "created_at",
@@ -1722,12 +1744,15 @@ function JobsTable({
       render: (item) => (
         <RowTitleButton
           title={formatDateTime(item.created_at)}
-          subtitle={item.id === shownJobId ? t("evaluation.jobs.showing") : undefined}
+          href={appPath(`${pathname}?${new URLSearchParams({ job: item.id }).toString()}`)}
+          current={item.id === shownJobId}
+          aria-label={t("evaluation.jobs.open", { time: formatDateTime(item.created_at) })}
           onClick={() => onShow(item)}
         />
       ),
     },
-    { key: "set_name", header: t("evaluation.jobs.set"), sortable: true, narrow: "summary", className: "text-xs text-fg", render: (item) => item.set_name || "—" },
+    { key: "agent_name", header: t("evaluation.form.agent"), sortable: true, narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
+    { key: "set_name", header: t("evaluation.jobs.set"), sortable: true, narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.set_name || "—" },
     {
       key: "agent_version",
       header: t("evaluation.version.column"),
@@ -1737,14 +1762,23 @@ function JobsTable({
       className: "whitespace-nowrap text-xs tabular-nums text-fg",
       render: (item) => evaluatedVersionLabel(item.agent_version),
     },
-    { key: "agent_name", header: t("evaluation.form.agent"), sortable: true, narrow: "summary", summaryLabel: true, className: "text-xs text-fg", render: (item) => item.agent_name || item.agent_id },
     {
       key: "status",
       header: t("evaluation.jobs.status"),
       sortable: true,
-      render: (item) => (
-        <StatusBadge variant={jobStatusVariant(item.status)} label={t(`evaluation.jobStatus.${item.status}` as I18nKey)} />
-      ),
+      render: (item) => <StatusBadge variant={jobStatusVariant(item.status)} label={jobStatusLabel(item.status)} />,
+    },
+    {
+      key: "case_count",
+      header: t("evaluation.jobs.caseCount"),
+      sortable: true,
+      narrow: "summary",
+      summaryLabel: true,
+      align: "right",
+      className: "whitespace-nowrap tabular-nums text-fg",
+      // ケースの数（繰り返した試行は数えない）。
+      render: (item) =>
+        t("evaluation.jobs.cases.count", { count: formatNumber(item.summary.cases ?? item.summary.total) }),
     },
     {
       key: "pass_rate",
@@ -1753,33 +1787,37 @@ function JobsTable({
       narrow: "summary",
       summaryLabel: true,
       align: "right",
-      className: "tabular-nums text-fg",
+      className: "whitespace-nowrap tabular-nums text-fg",
       render: (item) => formatRate(item.summary.pass_rate),
+    },
+    {
+      key: "actor",
+      header: t("evaluation.jobs.actor"),
+      narrow: "summary",
+      summaryLabel: true,
+      className: "break-words text-xs text-fg",
+      render: (item) => item.actor_display_name || "—",
     },
     {
       key: "actions",
       header: t("settings.mcpServers.actions"),
       align: "right",
-      render: (item) => {
-        const actions: EntityAction[] = [
-          { id: "show", label: t("evaluation.jobs.show"), icon: Eye, onSelect: () => onShow(item) },
-          {
-            id: "delete",
-            label: t("evaluation.jobs.delete"),
-            icon: Trash2,
-            tone: "danger",
-            disabled: ACTIVE.has(item.status),
-            onSelect: () => onDelete(item),
-          },
-        ];
-        return (
-          <RowActionMenu
-            actions={actions}
-            ariaLabel={t("common.entityActions", { name: formatDateTime(item.created_at) })}
-            testId={`evaluation-row-actions-${item.id}`}
-          />
-        );
-      },
+      render: (item) => (
+        <RowActionMenu
+          actions={[
+            {
+              id: "delete",
+              label: t("evaluation.jobs.delete"),
+              icon: Trash2,
+              tone: "danger",
+              disabledReason: ACTIVE.has(item.status) ? t("evaluation.jobs.deleteRunning") : undefined,
+              onSelect: () => onDelete(item),
+            },
+          ]}
+          ariaLabel={t("common.entityActions", { name: formatDateTime(item.created_at) })}
+          testId={`evaluation-row-actions-${item.id}`}
+        />
+      ),
     },
   ];
   return (
@@ -1789,10 +1827,12 @@ function JobsTable({
       sort={sort}
       onSortChange={onSortChange}
       getRowKey={(item) => item.id}
-      rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
+      onRowClick={onShow}
+      selectedRowKey={shownJobId}
+      rowProps={(item) => ({ className: INFORMATION_TABLE_ROW_CLASS, "data-testid": `evaluation-job-row-${item.id}` })}
       ariaLabel={t("evaluation.jobs.label")}
       scrollAriaLabel={listScrollLabel(t("evaluation.jobs.label"))}
-      tableClassName="w-full md:min-w-[51rem]"
+      tableClassName="w-full md:min-w-[60rem]"
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
     />

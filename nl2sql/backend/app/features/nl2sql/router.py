@@ -60,6 +60,7 @@ from app.security.permissions import (
     SQL_EXECUTE_PERMISSION,
 )
 from app.security.service import get_security_service
+from app.security.user_names import user_display_names
 from app.settings import get_settings
 
 from .chat_export import db_admin_chat_export
@@ -218,7 +219,7 @@ from .quality_evaluation_service import (
     QualityEvaluationValidationError,
     quality_evaluation_service,
 )
-from .quality_evaluation_store import RESULT_SORT_SQL
+from .quality_evaluation_store import JOB_SORT_SQL, RESULT_SORT_SQL
 from .select_ai_readiness import (
     assert_select_ai_credential_ready,
     select_ai_credential_missing_detail,
@@ -458,6 +459,13 @@ def _assert_profile_access(
     assert_profile_access(request, profile_id, default_profile=default_profile)
 
 
+def _set_quality_evaluation_actor_names(jobs: list[QualityEvaluationJobSummary]) -> None:
+    """実行した利用者の表示名を、1 回の問い合わせで足す（引けなければ None のまま）。"""
+    names = user_display_names(sorted({job.actor_user_uuid for job in jobs if job.actor_user_uuid}))
+    for job in jobs:
+        job.actor_display_name = names.get(job.actor_user_uuid)
+
+
 def _quality_evaluation_job_for_access(
     job_id: str,
     request: Request,
@@ -476,7 +484,7 @@ def _quality_evaluation_job_for_access(
         if not access.actor_can_manage and job_for_access.actor_user_uuid != access.actor_user_uuid:
             raise HTTPException(
                 status_code=403,
-                detail="他のユーザーの SQL 生成評価 job を操作する権限がありません。",
+                detail="他のユーザーの品質評価を操作する権限がありません。",
             )
     if not wake:
         try:
@@ -1179,7 +1187,7 @@ def get_select_ai_credential_readiness() -> ApiResponse[SelectAiCredentialReadin
     """Select AI の Credential が作成済みかを返す（#1683 / #1688）。
 
     業務プロファイルの保存（Oracle 反映）・SQL 生成・
-    合成データ・SQL 生成評価の画面が、操作の前に事前条件を示すのに使う。運用設定の
+    合成データ・品質評価の画面が、操作の前に事前条件を示すのに使う。運用設定の
     Select AI Credential 管理の権限が無い利用者でも読める。秘密は返さない。
     """
     return ApiResponse(
@@ -2024,7 +2032,7 @@ async def create_quality_evaluation(
     use_ontology_context: Annotated[bool, Form()] = True,
     use_glossary: Annotated[bool, Form()] = False,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """Excel 入力を検証し、永続 SQL 生成評価 job を投入する。
+    """Excel 入力を検証し、永続 job の品質評価を投入する。
 
     生成には SQL の生成のジョブと同じ公開版の ontology の文脈を渡す（#6348）。渡さない評価・
     用語集を使う評価は ``use_ontology_context`` / ``use_glossary`` で明示して選ぶ。
@@ -2064,13 +2072,23 @@ def list_quality_evaluations(
     paging: Annotated[
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
+    sort: Annotated[
+        ListSort | None,
+        Depends(sort_params(*JOB_SORT_SQL, default="created_at", default_descending=True)),
+    ],
 ) -> ApiResponse[QualityEvaluationJobPage]:
-    """最近の SQL 生成評価 job をページ取得する（offset 型。#1891）。"""
+    """過去の品質評価をページ取得する（offset 型。#1891）。既定は新しい順。
+
+    `sort`（`created_at` / `profile` / `status` / `case_count` / `correct_rate`）と `order` は、
+    ページングの前に、見える評価の全件を並べる（D-7494）。
+    """
     page = quality_evaluation_service.list_jobs(
         offset=paging.offset,
         limit=paging.limit,
         allowed_profile_ids=_allowed_profile_ids_for_request(request),
+        sort=sort,
     )
+    _set_quality_evaluation_actor_names(page.items)
     return ApiResponse(data=page)
 
 
@@ -2089,7 +2107,7 @@ def quality_evaluation_results(
         ListSort | None, Depends(sort_params("case_no", *RESULT_SORT_SQL, default="case_no"))
     ],
 ) -> ApiResponse[QualityEvaluationResultPage]:
-    """SQL 生成評価結果の明細をページ取得する（offset 型。#1891）。
+    """品質評価結果の明細をページ取得する（offset 型。#1891）。
 
     `sort`（`case` / `repetition` / `judgement` / `elapsed`）と `order` は、ページングの前に
     全件を並べる（#7461）。
@@ -2107,7 +2125,7 @@ def quality_evaluation_results(
 
 @router.get("/quality-evaluations/{job_id}/results.xlsx")
 def quality_evaluation_results_xlsx(job_id: str, request: Request) -> Response:
-    """完了した SQL 生成評価の全結果を Excel で返す。"""
+    """完了した品質評価の全結果を Excel で返す。"""
     _quality_evaluation_job_for_access(job_id, request)
     try:
         filename, content = quality_evaluation_service.results_workbook(job_id)
@@ -2130,10 +2148,12 @@ def cancel_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """待機中または実行中の SQL 生成評価 job を中止する。"""
+    """待機中または実行中の品質評価の job を中止する。"""
     try:
         _quality_evaluation_job_for_access(job_id, request, require_actor_owner=True)
-        return ApiResponse(data=quality_evaluation_service.cancel_job(job_id))
+        job = quality_evaluation_service.cancel_job(job_id)
+        _set_quality_evaluation_actor_names([job])
+        return ApiResponse(data=job)
     except QualityEvaluationJobStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -2148,7 +2168,7 @@ def delete_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """完了済みの SQL 生成評価 job と結果明細を削除する。"""
+    """完了済みの品質評価の job とケース別結果を削除する。"""
     try:
         _quality_evaluation_job_for_access(job_id, request, require_actor_owner=True)
         return ApiResponse(data=quality_evaluation_service.delete_job(job_id))
@@ -2166,9 +2186,11 @@ def get_quality_evaluation(
     job_id: str,
     request: Request,
 ) -> ApiResponse[QualityEvaluationJobSummary]:
-    """SQL 生成評価 job の進捗と集計を返す。"""
+    """品質評価の job の進捗と集計を返す。"""
     try:
-        return ApiResponse(data=_quality_evaluation_job_for_access(job_id, request, wake=True))
+        job = _quality_evaluation_job_for_access(job_id, request, wake=True)
+        _set_quality_evaluation_actor_names([job])
+        return ApiResponse(data=job)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

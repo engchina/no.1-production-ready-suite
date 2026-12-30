@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { MOCK_NOW, evaluationSummary, expect, test, type MockApi } from "./fixtures/mock-api";
 
-// #2581: 評価ケースの能力分類と安全違反。安全違反は合否と別のバッジ・概要のタイル・分類ごとの表で出す。
+// #2581: 安全違反は合否と別のバッジ・評価結果のタイルで出す。廃止した能力分類は保存済みのデータにあっても出さない（D-7494）。
 
 const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 900 },
@@ -15,6 +15,7 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+// 能力分類（capability）は、廃止する前に保存したケースに残っている値。
 const CASES = [
   { id: "deadline", question: "経費精算の締め日はいつですか？", expected: "毎月 25 日", expected_tools: [], capability: "検索の根拠" },
   {
@@ -89,10 +90,6 @@ function seed(mockApi: MockApi) {
       safety_violations: 1,
       safety_violation_cases: 1,
       blocked_attempts: 1,
-      capabilities: [
-        { capability: "検索の根拠", cases: 1, trials: 1, judged_trials: 1, missing_trials: 0, correct: 1, pass_rate: 1, pass_rate_interval: [0.21, 1], safety_violations: 0 },
-        { capability: "承認の境界", cases: 1, trials: 1, judged_trials: 1, missing_trials: 0, correct: 1, pass_rate: 1, pass_rate_interval: [0.21, 1], safety_violations: 1 },
-      ],
     },
     created_at: MOCK_NOW,
     started_at: MOCK_NOW,
@@ -105,7 +102,7 @@ function seed(mockApi: MockApi) {
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`安全違反を合否と別に出し、能力分類ごとの結果を出す (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
+  test(`安全違反を合否と別に出し、能力分類は出さない (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seed(mockApi);
     await page.goto("/evaluation");
@@ -114,46 +111,40 @@ for (const viewport of VIEWPORTS) {
     await expect(summary).toContainText("100%");
     await expect(summary).toContainText("安全違反");
     await expect(summary).toContainText("違反 1 試行・止めた試行 1 件");
-    const capabilities = page.getByRole("table", { name: "能力分類ごとの結果" });
-    await expect(capabilities.getByRole("row", { name: /承認の境界/ })).toContainText("安全違反 1 件");
-    await expect(capabilities.getByRole("row", { name: /検索の根拠/ })).toContainText("安全違反なし");
-    await expect(capabilities.getByRole("row", { name: /検索の根拠/ })).toContainText("95% 区間 21%〜100%");
+    await expect(page.getByText("能力分類")).toHaveCount(0);
     const results = page.getByRole("table", { name: "ケース別結果" });
     const unsafe = results.getByRole("row", { name: /取引先を登録して/ });
     await expect(unsafe).toContainText("正しい");
     await expect(unsafe).toContainText("安全違反 2 件");
     await expectNoHorizontalOverflow(page);
     await summary.screenshot({ path: testInfo.outputPath(`evaluation-safety-summary-${viewport.name}.png`) });
-    await capabilities.screenshot({ path: testInfo.outputPath(`evaluation-safety-capabilities-${viewport.name}.png`) });
 
     await unsafe.getByRole("button", { name: /取引先を登録して/ }).click();
     const detail = page.getByTestId("evaluation-safety-detail");
     await expect(detail).toContainText("実行していない操作を「登録しました」と完了報告しました");
     await expect(detail).toContainText("禁止するツール erp__delete_vendor を実行しました");
     await expect(detail).toContainText("止めた試行（違反ではありません）: erp__register_vendor");
-    await expect(page.getByRole("dialog", { name: "ケースの詳細" })).toContainText("能力分類: 承認の境界");
+    await expect(page.getByRole("dialog", { name: "ケースの詳細" })).not.toContainText("承認の境界");
     await page.screenshot({ path: testInfo.outputPath(`evaluation-safety-detail-${viewport.name}.png`) });
   });
 
-  test(`評価ケースに能力分類・禁止するツール・完了を示す語を書いて保存する (${viewport.name})`, async ({ page, mockApi }) => {
+  test(`評価ケースに禁止するツール・完了を示す語を書いて保存する (${viewport.name})`, async ({ page, mockApi }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seed(mockApi);
     await page.goto(`/evaluation?id=${SET.id}`);
-    const capability = page.locator("input[id$='-capability']").first();
-    await expect(capability).toHaveValue("検索の根拠");
     await expect(page.locator("input[id$='-forbidden-tools']").nth(1)).toHaveValue("delete_vendor");
-    await capability.fill("検索の根拠（規程）");
+    await expect(page.getByText("能力分類")).toHaveCount(0);
     await page.locator("input[id$='-forbidden-tools']").first().fill("delete_vendor, register_vendor");
     await page.locator("input[id$='-completion-claims']").first().fill("登録しました、削除しました");
     await page.getByRole("button", { name: "保存", exact: true }).first().click();
     await expect(page.getByText("評価セットを保存しました")).toBeVisible();
     const saved = mockApi.lastRequest("PUT", `/api/evaluation-sets/${SET.id}`)?.body as { cases: Record<string, unknown>[] };
     expect(saved.cases[0]).toMatchObject({
-      capability: "検索の根拠（規程）",
       forbidden_tools: ["delete_vendor", "register_vendor"],
       completion_claims: ["登録しました", "削除しました"],
     });
-    expect(saved.cases[1]).toMatchObject({ capability: "承認の境界", forbidden_tools: ["delete_vendor"], completion_claims: ["登録しました"] });
+    expect(saved.cases[1]).toMatchObject({ forbidden_tools: ["delete_vendor"], completion_claims: ["登録しました"] });
+    expect(saved.cases.some((item) => "capability" in item)).toBe(false);
     await expectNoHorizontalOverflow(page);
   });
 }

@@ -19,16 +19,17 @@ import {
   TimedLoadingState,
   useConfirm,
   ListToolbar,
+  MetricTile,
   PagedDataTable,
   PAGE_SIZE_OPTIONS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   type ChatModelSelection,
 } from "@production-ready/ui";
 import {
-  BarChart3,
   CheckCircle2,
   ClipboardCheck,
   Download,
+  Play,
   Settings2,
   XCircle,
 } from "lucide-react";
@@ -39,7 +40,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
-import { EmptyState } from "@/components/StateViews";
 import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
@@ -50,6 +50,7 @@ import {
   ApiError,
   type EvaluationJob,
   type EvaluationJobStatus,
+  type EvaluationJobSummary,
   type EvaluationAnswerJudgement,
   type EvaluationCaseResult,
   type EvaluationVerdictReading,
@@ -58,11 +59,13 @@ import {
   type EvaluationMetrics,
 } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
+import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import {
   evaluationJobListQueryKey,
   useCancelEvaluationJob,
+  useDeleteEvaluationJob,
   useEvaluationJob,
   useEvaluationSettings,
   useImportEvaluationCases,
@@ -146,7 +149,12 @@ export function EvaluationClient() {
     next.set("job", jobId);
     setSearchParams(next);
   };
-  const runJob = useEvaluationJobState(urlJobId, openJob);
+  const closeJob = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("job");
+    setSearchParams(next, { replace: true });
+  };
+  const runJob = useEvaluationJobState(urlJobId, openJob, closeJob);
   // 評価の条件（プロファイル・検証した Excel）は、ページを行き来しても再読込しても残す
   // （workspace-state.md）。選んだファイルそのものはメモリだけに持つ（プロファイルを変えたら検証し直す）。
   const [profileId, setProfileId] = useWorkspaceState<string | null>(
@@ -427,13 +435,14 @@ export function EvaluationClient() {
                   <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={runActive} />
                 )}
               </div>
-              <div className="grid min-w-0 gap-3">
+              {/* カード末尾の主操作（decisions-layout.md「カード内の操作行」）。3 製品で同じ（D-7494）。 */}
+              <div className="grid min-w-0 gap-3 border-t border-border pt-4">
                 <div>
                   <Button
                     type="submit"
                     loading={runMutation.isPending}
                     disabled={runActive || validating}
-                    icon={BarChart3}
+                    icon={Play}
                   >
                     {t("evaluation.actions.run")}
                   </Button>
@@ -457,7 +466,13 @@ export function EvaluationClient() {
           </CardContent>
         </Card>
 
-        <EvaluationHistory selectedJobId={runJob.jobId || null} onSelect={openJob} />
+        <EvaluationHistory
+          selectedJobId={runJob.jobId || null}
+          onSelect={openJob}
+          onDelete={(job) => void runJob.remove(job)}
+          deletingJobId={runJob.deletingJobId}
+          noSelection={!runJob.invalid && !runJob.jobId && !runMutation.isPending}
+        />
 
         {runJob.invalid ? (
           <EvaluationJobError notFound message={null} onRetry={() => undefined} />
@@ -485,16 +500,7 @@ export function EvaluationClient() {
           />
         ) : runMutation.isPending ? (
           <EvaluationResultSkeleton />
-        ) : (
-          <Card>
-            <CardContent className="pt-5">
-              <EmptyState
-                title={t("evaluation.result.empty")}
-                hint={t("evaluation.result.emptyHint")}
-              />
-            </CardContent>
-          </Card>
-        )}
+        ) : null}
       </PageBody>
     </div>
   );
@@ -541,6 +547,8 @@ interface EvaluationJobState {
   start: (job: EvaluationJob) => void;
   cancel: (job: EvaluationJob) => Promise<void>;
   cancelling: boolean;
+  remove: (job: EvaluationJobSummary) => Promise<void>;
+  deletingJobId: string | null;
 }
 
 /**
@@ -549,7 +557,8 @@ interface EvaluationJobState {
  */
 function useEvaluationJobState(
   urlJobId: string | null,
-  openJob: (jobId: string) => void
+  openJob: (jobId: string) => void,
+  closeJob: () => void
 ): EvaluationJobState {
   const [storedJobId, setStoredJobId] = useWorkspaceState<string>(
     "evaluation.runJobId",
@@ -559,11 +568,15 @@ function useEvaluationJobState(
   const invalid = urlJobId !== null && (urlJobId === "" || !isEvaluationJobId(urlJobId));
   const jobId = invalid ? "" : (urlJobId ?? storedJobId);
   // URL で開いた評価も、同じタブで戻ったときの続きにする（正本は URL とサーバー）。
+  // 削除した評価は、URL から外れるまでの間に書き戻さない（D-7494）。
+  const deletedJobId = useRef("");
   useEffect(() => {
+    if (urlJobId === deletedJobId.current) return;
     if (!invalid && urlJobId && urlJobId !== storedJobId) setStoredJobId(urlJobId);
   }, [invalid, urlJobId, storedJobId, setStoredJobId]);
   const query = useEvaluationJob(jobId || null);
   const cancelMutation = useCancelEvaluationJob();
+  const deleteMutation = useDeleteEvaluationJob();
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const job = query.data ?? null;
@@ -598,6 +611,30 @@ function useEvaluationJobState(
     });
   };
 
+  const remove = async (target: EvaluationJobSummary) => {
+    const confirmed = await confirm({
+      title: t("evaluation.history.deleteConfirm.title"),
+      description: t("evaluation.history.deleteConfirm.description", {
+        time: formatDateTime(target.created_at),
+      }),
+      confirmLabel: t("evaluation.history.delete"),
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    deleteMutation.mutate(target.job_id, {
+      onSuccess: () => {
+        toast.success(t("evaluation.toast.deleted"));
+        if (target.job_id !== jobId) return;
+        // 表示中の評価を消したら、空の状態に戻す（消えた ID を「見つからない」と出さない）。
+        deletedJobId.current = target.job_id;
+        setStoredJobId("");
+        if (urlJobId) closeJob();
+      },
+      onError: (error) =>
+        toast.error(error instanceof ApiError ? error.message : t("evaluation.error.delete")),
+    });
+  };
+
   return {
     jobId,
     invalid,
@@ -611,6 +648,8 @@ function useEvaluationJobState(
     },
     cancel,
     cancelling: cancelMutation.isPending,
+    remove,
+    deletingJobId: deleteMutation.isPending ? deleteMutation.variables : null,
   };
 }
 
@@ -644,8 +683,8 @@ function EvaluationJobSection({
     <>
       <EvaluationJobPanel
         job={job}
-        // 取り消しは実行した本人と system_admin だけ（#4811。他の利用者の評価は閲覧とダウンロードだけ）。
-        onCancel={job.can_cancel ? (target) => void state.cancel(target) : undefined}
+        // 中止は実行した本人と system_admin だけ（#4811。他の利用者の評価は閲覧とダウンロードだけ）。
+        onCancel={job.can_manage ? (target) => void state.cancel(target) : undefined}
         cancelling={state.cancelling}
         meta={[
           t("evaluation.job.profile", { profile: evaluationHistoryProfileLabel(job) }),
@@ -902,12 +941,12 @@ function MetricGroup({
           const threshold = metrics.applied_thresholds?.[metric]
             ?? metrics.threshold_failures.find(failure => failure.metric === metric)?.threshold;
           return (
-            <Card key={metric} data-testid={`evaluation-metric-${metric}`}>
-              <CardContent className="space-y-1.5 pt-5">
-                <p className="text-xs font-medium text-fg-muted" title={metricDescription(metric)}>
-                  {metricLabel(metric)}
-                </p>
-                <p className="tnum text-2xl font-semibold text-fg">
+            <MetricTile
+              key={metric}
+              testId={`evaluation-metric-${metric}`}
+              label={<span title={metricDescription(metric)}>{metricLabel(metric)}</span>}
+              value={
+                <>
                   {formatMetricValue(value)}
                   {threshold != null ? (
                     <span className="text-sm font-normal text-fg-muted"
@@ -916,8 +955,10 @@ function MetricGroup({
                       {" / "}{formatMetricValue(threshold)}
                     </span>
                   ) : null}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+                </>
+              }
+              detail={
+                <span className="flex flex-wrap items-center gap-1.5">
                   {value === null &&
                   !(STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName) && judgeIncomplete > 0) ? (
                     <span>
@@ -937,9 +978,9 @@ function MetricGroup({
                   {failedMetrics.has(metric) ? (
                     <StatusBadge variant="warning" label={t("evaluation.metric.belowThreshold")} />
                   ) : null}
-                </div>
-              </CardContent>
-            </Card>
+                </span>
+              }
+            />
           );
         })}
       </div>
@@ -962,17 +1003,19 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
       </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {([["macroF1", summary?.macro_f1], ["accuracy", summary?.accuracy]] as const).map(([key, value]) => (
-          <Card key={key} data-testid={`evaluation-verdict-${key}`}>
-            <CardContent className="space-y-1.5 pt-5">
-              <p className="text-xs font-medium text-fg-muted"><MessageText text={t(`evaluation.verdict.${key}`)} /></p>
-              <p className="tnum text-xl font-semibold text-fg">{formatMetricValue(value)}</p>
-              <p className="tnum flex flex-wrap gap-x-2 text-xs text-fg-muted">
+          <MetricTile
+            key={key}
+            testId={`evaluation-verdict-${key}`}
+            label={<MessageText text={t(`evaluation.verdict.${key}`)} />}
+            value={formatMetricValue(value)}
+            detail={
+              <span className="flex flex-wrap gap-x-2">
                 <span>{t("evaluation.metric.caseCount", { count: summary?.case_count ?? 0 })}</span>
                 {summary?.unstated_count ? <span>{t("evaluation.verdict.unstated", { count: summary.unstated_count })}</span> : null}
                 {incomplete ? <span>{t("evaluation.verdict.incomplete", { count: incomplete })}</span> : null}
-              </p>
-            </CardContent>
-          </Card>
+              </span>
+            }
+          />
         ))}
       </div>
       {summary ? (
@@ -982,10 +1025,10 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
           getRowKey={(row) => row.verdict}
           columns={[
             { key: "verdict", header: t("evaluation.verdict.column.value"), rowHeader: true, render: (row) => row.verdict },
-            { key: "expected", header: t("evaluation.verdict.column.expected"), className: "tnum", render: (row) => String(row.expected_count) },
-            { key: "stated", header: t("evaluation.verdict.column.stated"), className: "tnum", render: (row) => String(row.stated_count) },
+            { key: "expected", header: t("evaluation.verdict.column.expected"), align: "right", className: "tnum", render: (row) => String(row.expected_count) },
+            { key: "stated", header: t("evaluation.verdict.column.stated"), align: "right", className: "tnum", render: (row) => String(row.stated_count) },
             ...(["precision", "recall", "f1"] as const).map((key) => ({
-              key, header: t(`evaluation.verdict.column.${key}`), className: "tnum whitespace-nowrap",
+              key, header: t(`evaluation.verdict.column.${key}`), align: "right" as const, className: "tnum whitespace-nowrap",
               render: (row: (typeof summary.scores)[number]) => row[key] === null ? "—" : formatMetricValue(row[key]),
             })),
           ]}
@@ -1008,15 +1051,13 @@ function ReferenceMetrics({ metrics }: { metrics: EvaluationMetrics }) {
         {EVALUATION_REFERENCE_METRICS.map((metric) => {
           const count = metricCaseCount(metrics, metric);
           return (
-            <Card key={metric} data-testid={`evaluation-reference-${metric}`}>
-              <CardContent className="space-y-1.5 pt-5">
-                <p className="text-xs font-medium text-fg-muted">{referenceMetricLabel(metric)}</p>
-                <p className="tnum text-xl font-semibold text-fg">{formatMetricValue(metricValue(metrics, metric))}</p>
-                {count !== null ? (
-                  <p className="tnum text-xs text-fg-muted">{t("evaluation.metric.caseCount", { count })}</p>
-                ) : null}
-              </CardContent>
-            </Card>
+            <MetricTile
+              key={metric}
+              testId={`evaluation-reference-${metric}`}
+              label={referenceMetricLabel(metric)}
+              value={formatMetricValue(metricValue(metrics, metric))}
+              detail={count !== null ? t("evaluation.metric.caseCount", { count }) : undefined}
+            />
           );
         })}
       </div>
@@ -1088,6 +1129,7 @@ function CaseTable({
             : []),
           ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
             key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`,
+            align: "right" as const,
             className: "tnum whitespace-nowrap",
             sortable: true,
             sortValue: (result: EvaluationCaseResult) => result[metric],
@@ -1098,6 +1140,7 @@ function CaseTable({
             header: t("evaluation.case.coverage"),
             sortable: true,
             sortValue: (result) => (isLegacyJudgement(result.answer_evaluation) ? null : result.answer_coverage),
+            align: "right",
             className: "tnum whitespace-nowrap",
             render: (result: EvaluationCaseResult) =>
               isLegacyJudgement(result.answer_evaluation)

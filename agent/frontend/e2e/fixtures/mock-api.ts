@@ -2510,6 +2510,8 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         judge_fingerprint: job.judge_fingerprint ?? null,
         status: job.status,
         summary: job.summary,
+        // 実行者の表示名（引けない利用者は null。D-7494）。
+        actor_display_name: job.actor_display_name ?? (job.created_by_user_uuid === "local" ? "ローカル利用者" : null),
         created_at: job.created_at,
         finished_at: job.finished_at,
       })),
@@ -2537,6 +2539,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       // 終わった評価は変えない（backend の EvaluationStore.cancel は実行中・待ちの評価だけを取り消す）。
       if (job.status !== "running" && job.status !== "queued") return publicJob(job);
       job.status = "cancelled";
+      job.finished_at = MOCK_NOW;
       for (const result of job.results as Json[]) {
         if (result.status === "pending" || result.status === "running") result.status = "cancelled";
       }
@@ -2545,7 +2548,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     }
     if (method === "DELETE" && at("evaluations", "*")) {
       if (job.status === "running" || job.status === "queued") {
-        throw new HttpError(409, "実行中の評価は削除できません。取り消してから削除してください。");
+        throw new HttpError(409, "実行中の評価は削除できません。中止してから削除してください。");
       }
       state.evaluations = state.evaluations.filter((item) => item !== job);
       return null;

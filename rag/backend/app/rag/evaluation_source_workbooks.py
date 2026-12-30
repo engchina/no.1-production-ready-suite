@@ -8,7 +8,8 @@
 - ファイルの中身・ファイル名はログに書かない。
 - 保存の失敗は検証を止めない（結果だけのファイルになる）。
 - 評価に使わなかったファイルは、次の保存のときに期限を過ぎたものから消す。job が使うものは
-  job と同じく残す（#3235）。job が消えれば参照が外れ（`ON DELETE SET NULL`）、同じように消える。
+  job と同じく残す（#3235）。利用者が評価を削除したら、ほかの評価が使っていないファイルは一緒に
+  消す（D-7494）。保持期間で job が消えたら参照が外れ（`ON DELETE SET NULL`）、期限の後に消える。
 """
 
 from __future__ import annotations
@@ -225,6 +226,18 @@ class EvaluationSourceWorkbookService:
         return EvaluationSourceWorkbook(
             file_name=row.file_name, content=await self.storage.get(row.object_storage_path)
         )
+
+    async def delete_released(
+        self, workbook_id: str, *, owner: tuple[str | None, str | None]
+    ) -> bool:
+        """削除した品質評価が使っていたファイルを消す（D-7494）。ほかの評価が使っていれば残す。"""
+        tenant_id_hash, user_id_hash = owner
+        store = self.store
+        row = await store.get(workbook_id, tenant_id_hash=tenant_id_hash, user_id_hash=user_id_hash)
+        if row is None or not await store.delete(workbook_id):
+            return False
+        await self.storage.delete(row.object_storage_path)
+        return True
 
     async def purge_unreferenced(
         self, *, older_than_hours: int = EVALUATION_SOURCE_WORKBOOK_UNUSED_RETENTION_HOURS

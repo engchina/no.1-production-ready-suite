@@ -1,4 +1,4 @@
-"""NL2SQL SQL 生成評価の Excel 検証、非同期実行、集計、出力。"""
+"""NL2SQL 品質評価の Excel 検証、非同期実行、集計、出力。"""
 
 from __future__ import annotations
 
@@ -60,6 +60,7 @@ from .quality_evaluation_store import (
     MemoryQualityEvaluationRepository,
     OracleQualityEvaluationRepository,
     QualityEvaluationRepository,
+    correct_rate,
 )
 from .service import GeneratedSql, Nl2SqlService, is_select_only, nl2sql_service
 from .structured_outputs import response_format
@@ -71,7 +72,7 @@ _HEADER_ALIASES = {
     "question": {"質問", "QUESTION"},
     "expected_sql": {"期待SQL", "EXPECTED_SQL", "EXPECTEDSQL"},
 }
-_JOB_NOT_FOUND = "指定された SQL 生成評価 job が見つかりません。"
+_JOB_NOT_FOUND = "指定された品質評価が見つかりません。"
 _TERMINAL_STATUSES = {
     QualityEvaluationStatus.COMPLETED,
     QualityEvaluationStatus.COMPLETED_WITH_ERRORS,
@@ -80,6 +81,23 @@ _TERMINAL_STATUSES = {
 }
 _EMPTY_ROW_STOP_THRESHOLD = 100
 _SQL_NO_SPACE_AROUND = frozenset("(),=<>+-*/")
+# 結果の Excel に出す語（画面の i18n の `qualityEvaluation.verdict.*` / `.status.*` と同じ）。
+_VERDICT_LABELS = {
+    QualityEvaluationVerdict.CORRECT: "正しい",
+    QualityEvaluationVerdict.INCORRECT: "誤り",
+    QualityEvaluationVerdict.UNCERTAIN: "判定保留",
+    QualityEvaluationVerdict.NOT_ANALYZED: "未分析",
+}
+_STATUS_LABELS = {
+    QualityEvaluationStatus.PENDING: "待機中",
+    QualityEvaluationStatus.RUNNING: "実行中",
+    QualityEvaluationStatus.COMPLETED: "完了",
+    QualityEvaluationStatus.COMPLETED_WITH_ERRORS: "一部エラーで完了",
+    QualityEvaluationStatus.FAILED: "失敗",
+    QualityEvaluationStatus.CANCELLED: "中止",
+}
+# 投入した Excel に足す列の見出しの接頭辞（3 製品で同じ。D-7494）。
+_RESULT_HEADER_PREFIX = "評価結果: "
 # 結果の Excel の、試行ごとの結果の項目（見出しと列の幅）。値は `_result_values` が同じ順で返す。
 _RESULT_COLUMNS = (
     ("生成SQL", 64),
@@ -167,7 +185,7 @@ def _result_values(result: QualityEvaluationResult) -> list[CellValue]:
         result.generation_elapsed_ms,
         result.judge_elapsed_ms,
         result.total_elapsed_ms,
-        result.verdict.value,
+        _VERDICT_LABELS[result.verdict],
         judge.confidence if judge else None,
         judge.summary if judge else "",
         "\n".join(judge.differences) if judge else "",
@@ -209,12 +227,12 @@ def _source_workbook_with_results(
     attempts = range(1, job.repeat_count + 1)
     columns: list[AppendedColumn] = []
     for repetition in attempts:
-        prefix = f"{repetition}回目: " if job.repeat_count > 1 else ""
+        prefix = _RESULT_HEADER_PREFIX + (f"{repetition}回目: " if job.repeat_count > 1 else "")
         columns.append(AppendedColumn(f"{prefix}状態", width=10))
         columns.extend(
             AppendedColumn(f"{prefix}{header}", width=width) for header, width in _RESULT_COLUMNS
         )
-    columns.append(AppendedColumn("評価条件", width=40))
+    columns.append(AppendedColumn(f"{_RESULT_HEADER_PREFIX}評価条件", width=40))
     columns.extend(AppendedColumn(header, width=width) for header, width in _REVIEW_COLUMNS)
 
     by_attempt = {(item.case_no, item.repetition_no): item for item in results}
@@ -353,11 +371,11 @@ class QualityEvaluationValidationError(ValueError):
 
 
 class QualityEvaluationJobNotFoundError(ValueError):
-    """SQL 生成評価 job が見つからない場合のエラー。"""
+    """品質評価の job が見つからない場合のエラー。"""
 
 
 class QualityEvaluationJobStateError(ValueError):
-    """SQL 生成評価 job の状態が要求された操作に合わない場合のエラー。"""
+    """品質評価の job の状態が要求された操作に合わない場合のエラー。"""
 
 
 class _QualityEvaluationWorkerFenceLost(RuntimeError):
@@ -456,7 +474,7 @@ class QualityEvaluationService:
             ]
         )
         readme = workbook.create_sheet("記入方法", 0)
-        readme.append(["NL2SQL SQL 生成評価テンプレート"])
+        readme.append(["NL2SQL 品質評価テンプレート"])
         readme.append(["必須列", "質問、期待SQL"])
         readme.append(["任意列", "ケースID（空欄時は自動付与）"])
         readme.append(["注意", "期待SQLは SELECT/WITH のみ。数式セルは使用できません。"])
@@ -706,6 +724,7 @@ class QualityEvaluationService:
         if job.status in _TERMINAL_STATUSES:
             results = self._repository.all_results(job.job_id)
             summary.result_summary = self._result_summary(results) if results else None
+            summary.correct_rate = correct_rate([item.verdict for item in results])
         return summary
 
     def peek_job(self, job_id: str) -> QualityEvaluationJobSummary:
@@ -723,17 +742,22 @@ class QualityEvaluationService:
         offset: int = 0,
         limit: int,
         allowed_profile_ids: set[str] | None = None,
+        sort: ListSort | None = None,
     ) -> QualityEvaluationJobPage:
-        """最近の job の任意のページ（offset。#1891）。"""
+        """過去の評価の任意のページ（offset。#1891）。並べ替えは全件に掛ける。"""
         jobs, total = self._repository.list_jobs(
             offset=offset,
             limit=limit,
             profile_ids=allowed_profile_ids,
+            sort=sort,
         )
-        for job in jobs:
-            self._wake_quality_evaluation_job_if_needed(job)
+        for item in jobs:
+            self._wake_quality_evaluation_job_if_needed(item.job)
         page = paginate(
-            [job_summary(item) for item in jobs], total=total, limit=limit, offset=offset
+            [job_summary(item.job, correct_rate=item.correct_rate) for item in jobs],
+            total=total,
+            limit=limit,
+            offset=offset,
         )
         return QualityEvaluationJobPage.model_validate(dict(page))
 
@@ -755,7 +779,7 @@ class QualityEvaluationService:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
         if job.status not in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
-                "実行中または待機中の SQL 生成評価 job は削除できません。完了後に削除してください。"
+                "実行中または待機中の品質評価は削除できません。中止するか、終わってから削除してください。"
             )
         deleted = self._repository.delete_job(job_id)
         if deleted is None:
@@ -770,13 +794,13 @@ class QualityEvaluationService:
             return self._summary_with_results(job)
         if job.status in _TERMINAL_STATUSES:
             raise QualityEvaluationJobStateError(
-                "この SQL 生成評価 job は既に完了しているため中止できません。"
+                "この品質評価はすでに終わっているため中止できません。"
             )
         now = _utc_now()
         cancelled = job.model_copy(
             update={
                 "status": QualityEvaluationStatus.CANCELLED,
-                "error_message": "利用者の操作で SQL 生成評価 job を中止しました。",
+                "error_message": "利用者の操作で品質評価を中止しました。",
                 "running_attempts": [],
                 "heartbeat_at": now,
                 "lease_expires_at": None,
@@ -794,10 +818,10 @@ class QualityEvaluationService:
                 return self._summary_with_results(latest)
             if latest.status in _TERMINAL_STATUSES:
                 raise QualityEvaluationJobStateError(
-                    "この SQL 生成評価 job は既に完了しているため中止できません。"
+                    "この品質評価はすでに終わっているため中止できません。"
                 )
             raise QualityEvaluationJobStateError(
-                "SQL 生成評価 job の状態が更新されたため中止できませんでした。"
+                "品質評価の状態が更新されたため中止できませんでした。"
             )
         logger.info(
             "quality_evaluation_cancelled",
@@ -1057,7 +1081,7 @@ class QualityEvaluationService:
             message = (
                 "SQL 生成が "
                 f"{timeout_seconds:.0f} 秒以内に完了しなかったため、"
-                "worker lease の再取得時にタイムアウト結果として記録しました。"
+                "タイムアウトとして記録しました。"
             )
             self._repository.save_result_if_worker_current(
                 self._timeout_result(
@@ -1938,9 +1962,9 @@ class QualityEvaluationService:
         summary.title = "概要"
         summary.append(["項目", "値"])
         summary_rows: list[list[Any]] = [
-            ["Job ID", job.job_id],
-            ["Profile", job.profile_name],
-            ["状態", job.status.value],
+            ["評価 ID", job.job_id],
+            ["業務プロファイル", job.profile_name],
+            ["状態", _STATUS_LABELS[job.status]],
             ["ケース数", len(job.cases)],
             ["繰り返し回数", job.repeat_count],
             ["総試行回数", job.total_attempts],
@@ -1953,10 +1977,7 @@ class QualityEvaluationService:
         summary.append(
             [
                 "生成成功率",
-                "correct",
-                "incorrect",
-                "uncertain",
-                "not_analyzed",
+                *_VERDICT_LABELS.values(),
                 "SQL一致性",
                 "エラー数",
             ]

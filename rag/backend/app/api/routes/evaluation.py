@@ -628,7 +628,7 @@ async def _case_answers(metrics: EvaluationMetrics) -> dict[str, str]:
 
 @router.post("/jobs/{job_id}/cancel", response_model=ApiResponse[EvaluationJob])
 async def cancel_evaluation_job(job_id: str) -> ApiResponse[EvaluationJob]:
-    """実行中の品質評価の job を取り消す（#390）。
+    """実行中の品質評価の job を中止する（#390）。
 
     見えない job は 404、見えるが実行した本人でも system_admin でもなければ 403（#4811）。
     """
@@ -642,6 +642,33 @@ async def cancel_evaluation_job(job_id: str) -> ApiResponse[EvaluationJob]:
     except EvaluationJobStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ApiResponse(data=(await _with_job_names([job]))[0])
+
+
+@router.delete("/jobs/{job_id}", response_model=ApiResponse[None])
+async def delete_evaluation_job(job_id: str) -> ApiResponse[None]:
+    """終わった品質評価を、結果・ケースの結果ごと消す（D-7494）。
+
+    見えない job は 404、見えるが実行した本人でも system_admin でもなければ 403、実行中は 409。
+    """
+    try:
+        deleted = await get_evaluation_job_service().delete(job_id)
+    except EvaluationJobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EvaluationJobForbiddenError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except EvaluationJobStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if deleted.source_workbook_id:
+        try:
+            await get_evaluation_source_workbook_service().delete_released(
+                deleted.source_workbook_id, owner=(deleted.tenant_id_hash, deleted.user_id_hash)
+            )
+        except Exception as exc:
+            # 評価は消えた。使われないファイルは後の保存で消す。
+            logger.warning(
+                "evaluation_source_workbook_delete_failed", extra=oracle_error_log_fields(exc)
+            )
+    return ApiResponse(data=None)
 
 
 async def _submit_job(

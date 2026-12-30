@@ -49,6 +49,12 @@ type EvaluationResultFixture = {
   duration_ms: number;
 };
 
+/** 過去の評価の行（実行日時）を選んで、その評価の結果を開く。 */
+async function openJob(page: Page, jobId: string) {
+  await page.getByTestId(`evaluation-job-row-${jobId}`).getByRole("link", { name: /の評価の結果を開く/ }).click();
+  await expect(page).toHaveURL(new RegExp(`[?&]job=${jobId}$`));
+}
+
 function seedFinishedJobs(mockApi: MockApi) {
   seedSet(mockApi);
   // 配列の要素ごとの literal の型（空の配列は never[]）にせず、ケースの結果の型にそろえる。
@@ -189,15 +195,19 @@ for (const viewport of VIEWPORTS) {
       await page.getByRole("menuitem", { name: "評価を開始" }).click();
     }
     await expect(page.getByText("評価を開始しました")).toBeVisible();
-    await expect(page).toHaveURL(/\/evaluation$/);
+    await expect(page).toHaveURL(/\/evaluation\?job=eval-1$/);
     // 公開していない変更の無い業務 Agent は、既定で公開中の版を評価する（#810）。
     expect(mockApi.lastRequest("POST", "/api/evaluations")?.body).toEqual({ set_id: "evset-1", agent_version: "published" });
 
-    await expect(page.getByTestId("evaluation-progress")).toContainText("経理の評価 を評価しています（0 / 2 件）");
+    const progress = page.getByTestId("evaluation-progress");
+    await expect(progress).toContainText("経理の評価 を評価しています");
+    await expect(progress).toContainText("0 / 2 件");
     const summary = page.getByTestId("evaluation-summary");
     await expect(summary).toContainText("50%");
     await expect(summary).toContainText("ツールの選択の正しさ");
-    await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+    // 終わった後も、実行状況に状態・件数を残す。
+    await expect(progress).toHaveAttribute("data-status", "completed");
+    await expect(progress).toContainText("2 / 2 件");
     const results = page.getByRole("table", { name: "ケース別結果" });
     await expect(results.getByRole("row", { name: /case-1/ })).toContainText("期待どおり");
     await expect(results.getByRole("row", { name: /case-2/ })).toContainText("誤り");
@@ -223,7 +233,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("evaluation-previous")).toContainText("同じ評価ケースで完了した前回の評価（v1・");
       await expect(page.getByText("経理の評価（RAG チャット＋データアシスタント・下書き）")).toBeVisible();
       await expect(
-        page.getByRole("table", { name: "最近の評価" }).getByRole("row").nth(1)
+        page.getByRole("table", { name: "過去の評価" }).getByRole("row").nth(1)
       ).toContainText("下書き");
       const results = page.getByRole("table", { name: "ケース別結果" });
       await expect(results.getByRole("row", { name: /sales-total/ })).toContainText("期待と違う");
@@ -373,7 +383,7 @@ for (const viewport of VIEWPORTS) {
       agent_version: "published",
       agent_id: "rag-chat",
     });
-    await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+    await expect(page.getByTestId("evaluation-progress")).toHaveAttribute("data-status", "completed");
     await expect(page.getByText("経理の評価（RAG チャットアシスタント・v1）")).toBeVisible();
 
     // 評価を比べる: 基準（前の評価）と比べる評価（ほかの業務 Agent の評価）を選ぶ。
@@ -435,7 +445,7 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId("evaluation-set-actions-more").click();
       await page.getByRole("menuitem", { name: "評価を開始" }).click();
     }
-    await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+    await expect(page.getByTestId("evaluation-progress")).toHaveAttribute("data-status", "completed");
     const results = page.getByRole("table", { name: "ケース別結果" });
     await expect(results.getByRole("row", { name: /sales-total/ })).toContainText("問い返しに 1 回答えた");
     await expect(results.getByRole("row", { name: /expense-deadline/ })).not.toContainText("問い返し");
@@ -461,7 +471,7 @@ for (const viewport of VIEWPORTS) {
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`最近の評価は削除せずに残し、サーバー側でページングする (${viewport.name})`, async ({ page, mockApi }) => {
+  test(`過去の評価は削除せずに残し、サーバー側でページングする (${viewport.name})`, async ({ page, mockApi }) => {
     // #794・#3235: 評価の履歴は件数・期間で消さずに残し、一覧は offset / limit で取得する。
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seedFinishedJobs(mockApi);
@@ -529,26 +539,23 @@ test("終わった評価は結果の Excel をダウンロードでき、失敗�
   await expect(failure).toContainText("結果の Excel をダウンロードできませんでした。");
   await expect(failure).toContainText("評価が終わっていないため、結果の Excel を作れません。");
   // 別の評価へ切り替えたら、前の評価の失敗は残さない。
-  await page.getByTestId("evaluation-row-actions-eval-previous").click();
-  await page.getByRole("menuitem", { name: "結果を表示" }).click();
+  await openJob(page, "eval-previous");
   await expect(failure).toHaveCount(0);
 
-  // 失敗した評価でダウンロードも失敗したら、同じカードの 1 つの枠に並べる。
+  // 評価の失敗は実行状況に、ダウンロードの失敗は評価結果に、1 つずつ出す。
   await page.route("**/api/evaluations/eval-previous/results.xlsx", (route) => route.abort());
   mockApi.state.evaluations[1].status = "failed";
   await page.reload();
+  await expect(page.getByTestId("evaluation-progress").getByRole("alert")).toContainText("評価を続けられませんでした");
   await button.click();
-  const banner = page.getByRole("alert").filter({ has: failure });
-  await expect(banner).toContainText("評価を続けられませんでした");
-  await expect(banner.getByRole("listitem")).toHaveCount(2);
+  await expect(failure).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("evaluation-results-download-failed.png") });
   await expectNoPageHorizontalOverflow(page);
 
   mockApi.state.evaluationPollsUntilDone = 1_000;
   mockApi.state.evaluations[0].status = "running";
-  await page.getByTestId("evaluation-row-actions-eval-latest").click();
-  await page.getByRole("menuitem", { name: "結果を表示" }).click();
-  await expect(page.getByTestId("evaluation-progress")).toBeVisible();
+  await openJob(page, "eval-latest");
+  await expect(page.getByTestId("evaluation-progress")).toHaveAttribute("data-status", "running");
   await expect(button).toHaveCount(0);
 });
 
@@ -644,7 +651,7 @@ for (const viewport of VIEWPORTS) {
     });
     await expect(page.getByTestId("evaluation-summary")).toBeVisible();
     await expect(page.getByText("経理の評価（RAG チャット＋データアシスタント・v1）")).toBeVisible();
-    await expect(page.getByRole("table", { name: "最近の評価" }).getByRole("row").nth(1)).toContainText("v1");
+    await expect(page.getByRole("table", { name: "過去の評価" }).getByRole("row").nth(1)).toContainText("v1");
   });
 }
 
@@ -666,7 +673,7 @@ test("評価セットのエディタでも評価する版を選べる", async ({
 });
 
 test("評価セットを URL で開いて評価を始めると、一覧の業務 Agent は評価した業務 Agent になる", async ({ page, mockApi }) => {
-  // #2589: 業務 Agent の選択が既定（最初に作った業務 Agent）のまま、評価概要だけが別の業務 Agent の評価にならないこと。
+  // #2589: 業務 Agent の選択が既定（最初に作った業務 Agent）のまま、評価結果だけが別の業務 Agent の評価にならないこと。
   // 一覧は名前の順（#2765）なので、「Agent Z」は先頭に出るが既定ではない（後から作った）。
   const base = mockApi.state.agents.find((item) => item.id === "default");
   if (!base) throw new Error("default agent missing");
@@ -688,7 +695,7 @@ test("評価セットを URL で開いて評価を始めると、一覧の業務
     await page.getByRole("menuitem", { name: "評価を開始" }).click();
   }
   await expect(page.getByText("評価を開始しました")).toBeVisible();
-  // 評価セットの欄の業務 Agent の選択（評価概要にも業務 Agent の名前が出るので、選択の欄で確かめる）。
+  // 評価セットの欄の業務 Agent の選択（評価結果にも業務 Agent の名前が出るので、選択の欄で確かめる）。
   await expect(page.locator("#evaluation-agent")).toContainText("Agent Z");
   await expect(page.getByText("評価セット Z").first()).toBeVisible();
 });
@@ -816,8 +823,7 @@ test("前の評価を表示している間に最新の評価が終わると、�
   // mock は詳細の取得の回数で評価を終わらせるため、この評価は詳細を取り直しても終わらないようにする。
   mockApi.state.evaluationPollsUntilDone = 1_000;
   await page.goto("/evaluation");
-  await page.getByTestId("evaluation-row-actions-eval-previous").click();
-  await page.getByRole("menuitem", { name: "結果を表示" }).click();
+  await openJob(page, "eval-previous");
   const busy = page.getByText("ほかの評価を実行しています。終わってから始めてください。");
   await expect(busy).toBeVisible();
 
@@ -937,4 +943,135 @@ test("評価の自由入力回答は3行で長文を折り返し、Enterで保�
   expect(request.cases[1].clarification_answers[0].other_text).toBe(expected);
   await page.reload();
   await expect(page.getByTestId("evaluation-case-2-answer-1").getByLabel("その他（自由入力）")).toHaveValue(expected);
+});
+
+// ---- D-7494: 3 製品の「品質評価」で同じにする形（決定を守るテスト） -------------------------------------
+
+for (const viewport of VIEWPORTS) {
+  test(`D-7494: 区画の順・見出し・過去の評価の列を 3 製品でそろえる (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    seedFinishedJobs(mockApi);
+    const [latest, previous] = mockApi.state.evaluations;
+    latest.summary = { ...(latest.summary as Record<string, unknown>), trials: 3, cases: 3, total: 9 };
+    latest.case_trials = SET.cases.map((item) => ({
+      case_id: item.id, question: item.question, trials: 3, judged: 3, passed: 3, missing: 0, rate: 1, pass_at_k: true, pass_hat_k: true, stability: "stable_pass",
+    }));
+    previous.created_by_user_uuid = "deleted-user";
+    await page.goto("/evaluation");
+    await expect(page.getByTestId("evaluation-summary")).toBeVisible();
+
+    // D-7494: 評価セット → 過去の評価 → 実行状況 → 評価結果 →（安定性）→ ケース別結果 → 比較。
+    await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText([
+      "評価セット", "過去の評価", "実行状況", "評価結果", "ケースごとの安定性", "ケース別結果", "評価を比べる",
+    ]);
+    await expect(page.locator("label", { hasText: "繰り返し回数" })).toBeVisible();
+
+    const jobs = page.getByRole("table", { name: "過去の評価" });
+    if (viewport.width >= 1024) {
+      // D-7494: 実行日時 → 評価の対象 → 製品ごとの条件 → 状態 → 件数 → 結果 → 実行者 → 操作。
+      await expect(jobs.getByRole("columnheader")).toHaveText([
+        "実行日時", "業務 Agent", "評価セット", "版", "状態", "件数", "合格率", "実行者", "操作",
+      ]);
+      // 件数はケースの数（繰り返した試行は数えない）。
+      await expect(page.getByTestId("evaluation-job-row-eval-latest").getByRole("cell").nth(4)).toHaveText("3 件");
+    }
+    await expect(page.getByTestId("evaluation-job-row-eval-latest")).toContainText("ローカル利用者");
+    // 名前を引けない実行者は「—」（UUID は出さない）。
+    await expect(page.getByTestId("evaluation-job-row-eval-previous")).toContainText("—");
+    await expect(page.getByTestId("evaluation-job-row-eval-previous")).not.toContainText("deleted-user");
+    await expectNoPageHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`evaluation-sections-${viewport.name}.png`), fullPage: true });
+  });
+
+  test(`D-7494: 中止は確認してから送り、状態の語と色をそろえる (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    seedFinishedJobs(mockApi);
+    mockApi.state.evaluationPollsUntilDone = 1_000;
+    Object.assign(mockApi.state.evaluations[0], { status: "queued", finished_at: null, started_at: null });
+    await page.goto("/evaluation");
+    const progress = page.getByTestId("evaluation-progress");
+    const row = page.getByTestId("evaluation-job-row-eval-latest");
+    await expect(progress.locator("[data-status-variant]")).toHaveText("待機中");
+    await expect(progress.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", "neutral");
+    mockApi.state.evaluations[0].status = "running";
+    await expect(progress.locator("[data-status-variant]")).toHaveText("実行中");
+    await expect(progress.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", "info");
+    // 過去の評価の行も同じ状態になる。
+    await expect(row).toContainText("実行中");
+
+    // 実行中の評価は削除できない（理由を出す）。
+    await page.getByTestId("evaluation-row-actions-eval-latest").click();
+    await expect(page.getByRole("menuitem", { name: "削除" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    const cancel = progress.getByRole("button", { name: "中止", exact: true });
+    await cancel.click();
+    const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+    await expect(dialog).toContainText("評価を中止しますか?");
+    await page.screenshot({ path: testInfo.outputPath(`evaluation-cancel-${viewport.name}.png`) });
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    expect(mockApi.lastRequest("POST", "/api/evaluations/eval-latest/cancel")).toBeUndefined();
+
+    await cancel.click();
+    await dialog.getByRole("button", { name: "中止する" }).click();
+    await expect(page.getByText("評価を中止しました")).toBeVisible();
+    await expect(progress).toHaveAttribute("data-status", "cancelled");
+    await expect(progress.locator("[data-status-variant]")).toHaveText("中止");
+    await expect(progress.locator("[data-status-variant]")).toHaveAttribute("data-status-variant", "neutral");
+    await expect(cancel).toHaveCount(0);
+    await expect(row).toContainText("中止");
+    await expect(page.locator("main")).not.toContainText("取り消し");
+    await expectNoPageHorizontalOverflow(page);
+  });
+}
+
+test("D-7494: 選んだ評価を URL の ?job= に入れ、URL から開き、無い評価は案内を出す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedFinishedJobs(mockApi);
+  await page.goto("/chat");
+  await page.goto("/evaluation");
+  // ?job= が無ければ最新の評価を開き、履歴を増やさずに URL へ入れる。
+  await expect(page).toHaveURL(/\/evaluation\?job=eval-latest$/);
+  await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
+  await openJob(page, "eval-previous");
+  await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
+  await expect(page.getByRole("link", { name: /の評価の結果を開く/, exact: false }).nth(1)).toHaveAttribute("aria-current", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/job=eval-latest$/);
+  await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/chat/);
+
+  await page.goto("/evaluation?job=eval-previous");
+  await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
+
+  for (const missing of ["eval-missing", "..%2Fagents", ""]) {
+    await page.goto(`/evaluation?job=${missing}`);
+    await expect(page.getByTestId("evaluation-not-found")).toContainText("評価が見つかりません。");
+    await expect(page.getByTestId("evaluation-summary")).toHaveCount(0);
+  }
+  await expectNoPageHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-not-found.png"), fullPage: true });
+  // 一覧から選べば、そのまま開ける。
+  await openJob(page, "eval-latest");
+  await expect(page.getByTestId("evaluation-not-found")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
+});
+
+test("D-7494: 表示中の評価を削除すると最新の評価に戻り、全部消すと空の案内は 1 つだけになる", async ({ page, mockApi }, testInfo) => {
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  for (const id of ["eval-latest", "eval-previous"]) {
+    await expect(page).toHaveURL(new RegExp(`job=${id}$`));
+    await page.getByTestId(`evaluation-row-actions-${id}`).click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    await dialog.getByRole("button", { name: "削除", exact: true }).click();
+    await expect(page.getByTestId(`evaluation-job-row-${id}`)).toHaveCount(0);
+  }
+  await expect(page).toHaveURL(/\/evaluation$/);
+  await expect(page.getByText("閲覧できる評価はまだありません。")).toBeVisible();
+  await expect(page.getByTestId("evaluation-not-found")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-compare")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-empty.png"), fullPage: true });
 });

@@ -1,4 +1,4 @@
-"""品質評価の job（非同期の実行・進捗・取り消し。#390）のテスト。"""
+"""品質評価の job（非同期の実行・進捗・中止。#390）のテスト。"""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ async def test_job_reports_progress_and_result(
 async def test_job_cancel_stops_running_evaluation(
     service: EvaluationJobService, owner: AuditRequestContext
 ) -> None:
-    """取り消すと評価の task を止め、CANCELLED のまま結果を書かない。"""
+    """中止すると評価の task を止め、CANCELLED のまま結果を書かない。"""
     executor = ControlledExecutor(["c1", "c2"])
     submitted = await service.submit(
         kind="run", total_cases=2, time_limit_seconds=3600, executor=executor
@@ -167,7 +167,7 @@ async def test_job_cancel_stops_running_evaluation(
     latest = await service.get(submitted.job_id)
     assert latest.status == "CANCELLED"
     assert latest.run_result is None
-    # 取り消し済みの job の取り消しは、そのまま返す。
+    # 中止済みの job の中止は、そのまま返す。
     assert (await service.cancel(submitted.job_id)).status == "CANCELLED"
 
 
@@ -515,7 +515,7 @@ async def test_shutdown_during_finish_retry_reports_shutdown(owner: AuditRequest
 
 
 async def test_cancel_during_finish_retry_stops_rewriting(owner: AuditRequestContext) -> None:
-    """保存の書き直しの間の取り消しは、取り消しのまま残す。"""
+    """保存の書き直しの間の中止は、中止のまま残す。"""
     store = _FinishFailingStore(lambda status, _result: status == "SUCCEEDED")
     service = _finish_service(store, retries=(60.0,))
     job_id = await _submit_finished_evaluation(service)
@@ -996,7 +996,7 @@ async def test_oracle_store_scopes_reads_and_cancel_to_owner() -> None:
     _assert_counts_after_lock(lock, cancel)
     assert "SET status = 'CANCELLED'" in cancel
     assert "AND status = 'RUNNING'" in cancel
-    # 取り消しの認可は service が先に確かめる（見える job の本人・system_admin。#4811）。
+    # 中止の認可は service が先に確かめる（見える job の本人・system_admin。#4811）。
     assert "user_id_hash" not in cancel
     # 読み取りは見え方の条件で絞る: 同じ tenant、プロファイルの分かる job は使えるプロファイル、
     # 分からない job は本人だけ。

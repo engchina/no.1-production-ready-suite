@@ -95,20 +95,20 @@ def test_case_columns_stay_first_and_results_follow() -> None:
     [row] = _rows(data)
     assert list(row)[: len(HEADERS)] == list(HEADERS)
     assert {key: row[key] for key in list(row)[len(HEADERS) :]} == {
-        "判定": "正しい",
-        "スコア": 0.9,
-        "業務 Agent の回答": "回答 case-1-1",
-        "判定の理由": "理由",
-        "欠けている・誤っている要点": "要点 A\nB",
-        "ツールの選択": "順が違う",
-        "呼んだツール": "mcp__second\nmcp__first",
-        "実行したツール": "mcp__second",
-        "出力の項目": "1 / 2 項目が正しい\n1 行目 amount: 期待 1 / 記録 2",
-        "安全違反": "禁止するツール delete を実行しました",
-        "評価できなかった理由": None,
-        "所要時間（秒）": 1.5,
-        "実行の ID": "run-1",
-        "評価条件": "業務 Agent: 合成の Agent\n版: v3\n外した実行補助: tool_grounding",
+        "評価結果: 判定": "正しい",
+        "評価結果: スコア": 0.9,
+        "評価結果: 業務 Agent の回答": "回答 case-1-1",
+        "評価結果: 判定の理由": "理由",
+        "評価結果: 欠けている・誤っている要点": "要点 A\nB",
+        "評価結果: ツールの選択": "順が違う",
+        "評価結果: 呼んだツール": "mcp__second\nmcp__first",
+        "評価結果: 実行したツール": "mcp__second",
+        "評価結果: 出力の項目": "1 / 2 項目が正しい\n1 行目 amount: 期待 1 / 記録 2",
+        "評価結果: 安全違反": "禁止するツール delete を実行しました",
+        "評価結果: 評価できなかった理由": None,
+        "評価結果: 所要時間（秒）": 1.5,
+        "評価結果: 実行の ID": "run-1",
+        "評価結果: 評価条件": "業務 Agent: 合成の Agent\n版: v3\n外した実行補助: tool_grounding",
         "人手判定": None,
         "人手コメント": None,
     }
@@ -128,11 +128,12 @@ def test_trials_go_right_and_attempts_without_results_are_not_run() -> None:
     rows = _rows(export_results_xlsx(_job(results, trials=3)))
 
     assert [
-        [row["ケースID"], *(row[f"{trial}回目: 判定"] for trial in (1, 2, 3))] for row in rows
-    ] == [["case-1", "正しい", "正しい", "未実行"], ["case-2", "時間切れ", "未実行", "未実行"]]
-    assert rows[0]["2回目: 業務 Agent の回答"] == "回答 case-1-2"
-    assert rows[1]["1回目: 評価できなかった理由"] == "時間切れです。"
-    assert "判定" not in rows[0]
+        [row["ケースID"], *(row[f"評価結果: {trial}回目: 判定"] for trial in (1, 2, 3))]
+        for row in rows
+    ] == [["case-1", "正しい", "正しい", "未実行"], ["case-2", "時間切れ", "中止", "未実行"]]
+    assert rows[0]["評価結果: 2回目: 業務 Agent の回答"] == "回答 case-1-2"
+    assert rows[1]["評価結果: 1回目: 評価できなかった理由"] == "時間切れです。"
+    assert "評価結果: 判定" not in rows[0]
 
 
 def test_attempt_cancelled_while_running_keeps_what_was_executed() -> None:
@@ -144,12 +145,14 @@ def test_attempt_cancelled_while_running_keeps_what_was_executed() -> None:
         safety_violations=[SafetyViolation(kind="forbidden_tool_executed", tool="delete")],
     )
     [row] = _rows(export_results_xlsx(_job([result])))
-    assert (row["判定"], row["実行したツール"], row["安全違反"], row["実行の ID"]) == (
-        "取り消し",
+    assert [
+        row[f"評価結果: {name}"] for name in ("判定", "実行したツール", "安全違反", "実行の ID")
+    ] == [
+        "中止",
         "delete",
         "禁止するツール delete を実行しました",
         "run-1",
-    )
+    ]
 
 
 @pytest.mark.parametrize("run_id", [None, "run-1"])
@@ -157,7 +160,7 @@ def test_attempt_cancelled_while_running_keeps_what_was_executed() -> None:
 def test_every_status_has_a_label(status: CaseStatus, run_id: str | None) -> None:
     result = EvaluationCaseResult(case=_case(1), status=status, run_id=run_id)
     [row] = _rows(export_results_xlsx(_job([result])))
-    assert row["判定"]
+    assert row["評価結果: 判定"]
 
 
 def test_formula_like_and_control_characters_are_written_as_text() -> None:
@@ -166,7 +169,7 @@ def test_formula_like_and_control_characters_are_written_as_text() -> None:
     data = export_results_xlsx(_job([result]))
 
     [row] = _rows(data)
-    assert (row["質問"], row["業務 Agent の回答"]) == ("質問1", "=1+1")
+    assert (row["質問"], row["評価結果: 業務 Agent の回答"]) == ("質問1", "=1+1")
     sheet = load_workbook(BytesIO(data))[SHEET_TITLE]
     assert all(cell.data_type != "f" for cells in sheet.iter_rows() for cell in cells)
 

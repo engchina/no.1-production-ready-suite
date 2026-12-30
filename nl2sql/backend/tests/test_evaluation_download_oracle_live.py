@@ -201,7 +201,7 @@ def test_cancelled_job_preserves_only_completed_attempts(export: _Export) -> Non
     export.append(generated_sql="SELECT 1 FROM dual")
     book = export.book()
     rows = {row[0]: row[1] for row in book["概要"].values}
-    assert rows["状態"] == "cancelled" and rows["総試行回数"] == 3
+    assert rows["状態"] == "中止" and rows["総試行回数"] == 3
     assert book["評価結果"].max_row == 2
 
 
@@ -210,7 +210,7 @@ def test_failed_empty_job_exports_no_phantom_rows(export: _Export) -> None:
     book = export.book()
     assert book["評価結果"].max_row == 1
     assert book["評価結果"].auto_filter.ref == "A1:Z1"
-    assert dict((row[0], row[1]) for row in book["概要"].values)["状態"] == "failed"
+    assert dict((row[0], row[1]) for row in book["概要"].values)["状態"] == "失敗"
 
 
 def test_all_cases_exported_across_result_pages(export: _Export) -> None:
@@ -264,7 +264,7 @@ def test_judge_notes_keep_unicode_and_line_breaks(export: _Export) -> None:
     )
     export.append(judge=judge, verdict=Verdict.UNCERTAIN, generated_sql="SELECT 2 FROM dual")
     row = export.details()[0]
-    assert (row["LLM判定"], row["確信度"], row["LLM分析概要"]) == ("uncertain", 0.75, "要確認")
+    assert (row["LLM判定"], row["確信度"], row["LLM分析概要"]) == ("判定保留", 0.75, "要確認")
     assert (row["差分"], row["LLMリスク"], row["修正提案"]) == (
         "列\n件数",
         "集計\n重複",
@@ -364,13 +364,13 @@ def test_uploaded_workbook_is_returned_with_results_on_its_rows(export: _Export)
     assert book["別のシート"].max_row == 2_000
     sheet = book["cases"]
     columns = {cell.value: cell.column for cell in sheet[1]}
-    generated = columns["1回目: 生成SQL"]
+    generated = columns["評価結果: 1回目: 生成SQL"]
     assert [sheet.cell(row, generated).value for row in (2, 3, 4)] == [
         "SELECT 'A' FROM dual",
         None,
         "SELECT 'B' FROM dual",
     ]
-    assert sheet.cell(2, columns["2回目: 状態"]).value == "未実行"
+    assert sheet.cell(2, columns["評価結果: 2回目: 状態"]).value == "未実行"
     assert [sheet.cell(row, 1).value for row in (2, 3, 4)] == ["メモA", "空の行の前", "メモB"]
 
 
