@@ -279,6 +279,21 @@ def test_evaluation_case_requires_expected_answer(monkeypatch: pytest.MonkeyPatc
     assert response.status_code == 409
 
 
+@pytest.mark.parametrize("surface", ["chat", None])
+def test_only_search_feedback_becomes_an_evaluation_case(
+    monkeypatch: pytest.MonkeyPatch, surface: str | None
+) -> None:
+    """品質評価は RAG 検索だけを測る。登録済み Q&A への反映は送信元で変えない（#7458）。"""
+    fake = FakePromotionClient(detail=_detail(source_surface=surface))
+    monkeypatch.setattr(feedback_route, "OracleClient", lambda: fake)
+
+    response = client.get("/api/feedback/feedback-1/evaluation-case")
+
+    assert response.status_code == 409
+    assert "RAG 検索の回答への評価だけ" in response.json()["error_messages"][0]
+    assert client.post("/api/feedback/feedback-1/approved-faq").status_code == 200
+
+
 def _faq_records(payload: dict[str, object]) -> list[dict[str, Any]]:
     records = payload.get("records")
     assert isinstance(records, list)

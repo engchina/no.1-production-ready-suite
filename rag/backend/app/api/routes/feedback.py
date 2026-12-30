@@ -234,9 +234,15 @@ async def feedback_evaluation_case(feedback_id: str) -> Response:
 
     品質評価の画面のテンプレートと同じ形（質問・期待する根拠・期待する回答の要点）で、利用者は評価
     リクエストの Excel に行を写して使う。期待する回答の要点は修正した回答（「役に立った」は
-    保存した回答）で、「役に立った」は引用の文書（ファイル名と、分かればページ）を期待する根拠にする。
+    保存した回答）で、「役に立った」は引用の文書（ファイル名と、分かればページ）を期待する根拠にする。品質評価は
+    RAG 検索だけを測るので、RAG 検索の回答への評価だけを受け付ける（#7458）。
     """
     detail = await _promotable_feedback(OracleClient(), feedback_id)
+    if detail.source_surface != FeedbackSourceSurface.SEARCH:
+        raise HTTPException(
+            status_code=409,
+            detail="評価ケースにできるのは、RAG 検索の回答への評価だけです。",
+        )
     helpful = detail.rating == FeedbackRating.HELPFUL
     expected_answer = ((detail.answer if helpful else detail.corrected_answer) or "").strip()
     if not detail.question or not expected_answer:
