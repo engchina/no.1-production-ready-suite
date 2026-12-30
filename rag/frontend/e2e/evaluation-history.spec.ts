@@ -79,6 +79,8 @@ function summary(job: SyntheticJob) {
     expanded: job.job_id === "jobother",
     // この評価だけ、回答を生成しないで実行した（#7469）。
     generate_answer: job.job_id !== "jobother",
+    // 生成しない評価とモデルの分からない古い評価は無い（#7472）。
+    answer_model_name: { jobmine: "回答モデル A", jobrunning: "synthetic.answer-model-b" }[job.job_id] ?? null,
     actor_display_name: job.actor,
     owned: job.owned,
     can_cancel: job.owned,
@@ -161,7 +163,7 @@ for (const viewport of [
       await expect(rows).toHaveCount(5);
       if (viewport.name === "desktop") {
         const header = history.getByRole("row").first();
-        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "状態", "件数", "全体の判定", "実行者"]) {
+        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "回答するモデル", "状態", "件数", "全体の判定", "実行者"]) {
           await expect(header.getByRole("columnheader", { name: column })).toBeVisible();
         }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("要改善");
@@ -170,6 +172,10 @@ for (const viewport of [
           await expect(page.getByTestId(`evaluation-history-row-${job}`).getByRole("cell", { name: /^オ[ンフ]$/ })).toHaveText([...values]);
         }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("利用者 B");
+        // 「回答するモデル」は「回答の生成」と「状態」の間（#7472）。
+        for (const [job, model] of [["jobmine", "回答モデル A"], ["jobrunning", "synthetic.answer-model-b"], ["jobother", "—"], ["joblegacy", "—"]] as const) {
+          await expect(page.getByTestId(`evaluation-history-row-${job}`).locator("th, td").nth(4)).toHaveText(model);
+        }
         // 実行者もプロファイルも分からない古い評価は「—」。
         await expect(page.getByTestId("evaluation-history-row-joblegacy")).toContainText("—");
         // 前の「回答の方法」の列と、比べた条件の判定は出さない（#7456）。
@@ -180,6 +186,7 @@ for (const viewport of [
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText(
           "プロファイル A · 拡張あり · 回答の生成なし · 完了 · 要改善"
         );
+        await expect(page.getByTestId("evaluation-history-row-jobmine")).toContainText("プロファイル A · 回答モデル A · 完了 · 合格");
       }
       await expectNoPageOverflow(page);
 
@@ -191,6 +198,7 @@ for (const viewport of [
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
       await expect(panel).toContainText("拡張あり: オン");
       await expect(panel).toContainText("回答の生成: オフ");
+      await expect(panel).toContainText("回答するモデル: —");
       await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
       const result = page.getByRole("region", { name: "評価結果", exact: true });
       await expect(result.getByText("要改善", { exact: true })).toBeVisible();
@@ -205,6 +213,7 @@ for (const viewport of [
       await page.getByTestId("evaluation-history-row-jobrunning").getByRole("link").click();
       await expect(page).toHaveURL(/job=jobrunning$/);
       await expect(page.getByTestId("evaluation-run-job")).toContainText("実行中");
+      await expect(page.getByTestId("evaluation-run-job")).toContainText("回答するモデル: synthetic.answer-model-b");
       await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
       await page.context().close();
 

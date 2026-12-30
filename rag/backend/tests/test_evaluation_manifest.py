@@ -31,6 +31,7 @@ from app.rag.evaluation import _judge_model_id
 from app.rag.evaluation_manifest import (
     build_run_manifest,
     comparison_differences,
+    evaluation_answer_model_id,
     with_run_check,
 )
 from app.rag.search_answer_profile_config import (
@@ -158,6 +159,31 @@ async def test_unused_verdict_and_group_keep_the_hash_of_earlier_results() -> No
     )
     after = await _manifest(FakeOracle(), _request(cases=[{**case, "expected_verdict": "可"}]))
     assert comparison_differences(before, after) == ["evaluation_set.sha256"]
+
+
+async def test_answer_model_of_a_job_matches_the_manifest(monkeypatch: MonkeyPatch) -> None:
+    """開始時に保存するモデル（#7472）は manifest と同じ解決。分からない・生成しない評価は None。"""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "oci_enterprise_ai_default_text_model", "synthetic.default")
+    oracle = FakeOracle()
+
+    async def resolve(**update: object) -> str | None:
+        request = _request(**update)
+        model_id = await evaluation_answer_model_id(request, settings=settings, oracle=oracle)
+        if request.generate_answer:
+            answer = (await _manifest(oracle, request))["models"]["answer"]
+            assert answer == (model_id or "unverified")
+        return model_id
+
+    assert await resolve() == "synthetic.default"
+    assert await resolve(search_answer_profile_id=None) == "synthetic.default"
+    oracle.profile.config = SearchAnswerProfileConfig(
+        knowledge_base_ids=["kb-1"], answer_model_id="synthetic.profile"
+    )
+    assert await resolve() == "synthetic.profile"
+    assert await resolve(answer_model_id="synthetic.requested") == "synthetic.requested"
+    assert await resolve(search_answer_profile_id="profile-missing") is None
+    assert await resolve(generate_answer=False) is None
 
 
 async def test_manifest_detects_condition_differences() -> None:

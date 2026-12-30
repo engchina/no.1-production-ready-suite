@@ -1723,7 +1723,40 @@ END;
             ),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20261230_7472_evaluation_answer_model",
+            table_name="rag_evaluation_jobs",
+            sql=evaluation_answer_model_sql(),
+        )
+    )
     return sections
+
+
+def evaluation_answer_model_sql() -> str:
+    """評価の job に回答したモデルの列を足し、終わった評価の分を結果の記録から埋める（#7472）。
+
+    回答を生成しない評価と、記録の無い評価（失敗・取り消し・古い評価）は NULL のままにする。
+    """
+    return """DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS' AND column_name = 'ANSWER_MODEL_ID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'ALTER TABLE rag_evaluation_jobs ADD (answer_model_id VARCHAR2(256 CHAR))';
+    END IF;
+    EXECUTE IMMEDIATE q'[
+        UPDATE rag_evaluation_jobs
+        SET answer_model_id =
+            NULLIF(JSON_VALUE(result_json, '$.run_manifest.models.answer'
+                RETURNING VARCHAR2(256 CHAR)), 'unverified')
+        WHERE answer_model_id IS NULL AND generate_answer = 1
+    ]';
+END;
+/"""
 
 
 def evaluation_search_only_sql() -> str:

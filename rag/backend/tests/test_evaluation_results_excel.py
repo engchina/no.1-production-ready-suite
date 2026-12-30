@@ -67,20 +67,25 @@ def inputs() -> EvaluationResultExportRequest:
 def test_export_keeps_full_inputs_scores_and_unassessed() -> None:
     book = load_workbook(BytesIO(evaluation_results_xlsx(metrics(), inputs())))
     assert book.sheetnames == ["概要", "結果"]
-    assert [[cell.value for cell in row] for row in book["概要"].iter_rows(max_row=7)] == [
+    assert [[cell.value for cell in row] for row in book["概要"].iter_rows(max_row=8)] == [
         ["指標", "値"],
         ["検索・回答プロファイル", "プロファイル A"],
         ["拡張あり", "オフ"],
         ["LLM で回答を生成する", "オン"],
+        ["回答するモデル", "—"],
         ["ケース数", 1],
         ["必要な根拠の取得率", "未評価"],
         ["正解文書の順位（MRR）", 0.5],
     ]
-    assert book["概要"]["B5"].number_format == "General"
-    assert book["概要"]["B7"].number_format == "0.0%"
+    assert book["概要"]["B6"].number_format == "General"
+    assert book["概要"]["B8"].number_format == "0.0%"
     expanded = load_workbook(
         BytesIO(evaluation_results_xlsx(metrics(), inputs(), expanded=True, generate_answer=False))
     )
+    named = load_workbook(
+        BytesIO(evaluation_results_xlsx(metrics(), inputs(), answer_model="回答モデル A"))
+    )
+    assert named["概要"]["B5"].value == "回答モデル A"
     assert [expanded["概要"][cell].value for cell in ("B3", "B4")] == ["オン", "オフ"]
     sheet = book["結果"]
     assert sheet["B2"].value == "=2+2"
