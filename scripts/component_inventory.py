@@ -712,6 +712,12 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_run_job_api_submits_and_returns_result",
         }
     ),
+    "rag/backend/tests/test_evaluation_excel_flow.py": frozenset(
+        {
+            "test_explicit_answer_model_is_registered_and_reaches_the_runner",
+            "test_imported_workbook_runs_through_the_real_runner",
+        }
+    ),
     "rag/backend/tests/test_evaluation_results_workbook.py": frozenset(
         {
             "test_export_falls_back_to_results_only_when_the_workbook_cannot_be_read",
@@ -720,21 +726,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_partial_export_marks_the_remaining_rows",
             "test_submit_rejects_a_workbook_of_another_user",
             "test_submit_rejects_cases_that_are_not_rows_of_the_workbook",
-        }
-    ),
-    "rag/backend/tests/test_evaluation_testsets.py": frozenset(
-        {
-            "test_api_owner_save_reopen_export_and_conflict",
-        }
-    ),
-    "rag/backend/tests/test_evaluation_testsets_flow.py": frozenset(
-        {
-            "test_explicit_answer_model_is_registered_and_reaches_the_runner",
-            "test_export_unmodified_import_and_real_runner_job_completion",
-            "test_manual_and_excel_create_pending_and_reject_foreign_revision",
-            "test_saved_set_run_uses_confirmed_revision_and_persists_immutable_input",
-            "test_snapshot_save_failure_prevents_evaluation",
-            "test_workbook_snapshot_preserves_all_columns_and_survives_source_deletion",
         }
     ),
     "rag/backend/tests/test_graph_http.py": frozenset(

@@ -16,13 +16,9 @@ import {
   ProcessingIndicator,
   Skeleton,
   StatusBadge,
-  TabPanel,
-  Tabs,
   TimedLoadingState,
   useConfirm,
   ListToolbar,
-  SearchableSelectField,
-  SelectField,
   PagedDataTable,
   PAGE_SIZE_OPTIONS,
   INFORMATION_TABLE_VISIBLE_ROWS,
@@ -116,9 +112,6 @@ import {
   EvaluationJobPanel,
   EvaluationResultSkeleton,
 } from "./EvaluationJobPanel";
-import { testsetApi } from "@/lib/testset-api";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { TestSetTab } from "./testsets/TestSetTab";
 import { EvaluationHistory } from "./EvaluationHistory";
 import {
   EVALUATION_UPLOAD_ID,
@@ -136,8 +129,6 @@ const ResultExportContext = createContext<{
 /** アップロードの上限（backend の `EVALUATION_EXCEL_MAX_ROWS` / `_BYTES`。検証の前の案内に出す）。 */
 const EVALUATION_EXCEL_MAX_ROWS = 200;
 const EVALUATION_EXCEL_MAX_MEGABYTES = 10;
-const PAGE_TABS_PREFIX = "evaluation-page";
-type PageTab = "run" | "testsets";
 
 /**
  * 品質評価（改善・運用 › 品質評価。#2065）。評価する検索・回答プロファイル（必須）と評価リクエストの Excel
@@ -145,15 +136,7 @@ type PageTab = "run" | "testsets";
  * 表示だけする。評価は job で動き（#390）、結果は Excel の行（質問・期待する根拠）に合わせて出す。
  */
 export function EvaluationClient() {
-  // 既存 URL は保ち、テストセットの作成を直接開ける（#4396）。
   const [searchParams, setSearchParams] = useSearchParams();
-  const pageTab: PageTab = searchParams.get("tab") === "testsets" ? "testsets" : "run";
-  const changePageTab = (value: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (value === "testsets") next.set("tab", "testsets");
-    else next.delete("tab");
-    setSearchParams(next, { replace: true });
-  };
   const runMutation = useSubmitRunEvaluationJob();
   const importMutation = useImportEvaluationCases();
   const settingsQuery = useEvaluationSettings();
@@ -163,7 +146,6 @@ export function EvaluationClient() {
   const openJob = (jobId: string) => {
     const next = new URLSearchParams(searchParams);
     next.set("job", jobId);
-    next.delete("tab");
     setSearchParams(next);
   };
   const runJob = useEvaluationJobState(urlJobId, openJob);
@@ -216,17 +198,13 @@ export function EvaluationClient() {
   const runActive = runMutation.isPending || isEvaluationJobActive(runJob.job);
   const validating = importMutation.isPending;
   // プロファイルを変えた後の検証の結果は、期待する根拠のファイル名の照合が変わるため使えない。
-  const savedTestsetId = searchParams.get("testset");
-  const testsets = useQuery({ queryKey: ["testsets"], queryFn: testsetApi.list, enabled: pageTab === "run" && Boolean(savedTestsetId) });
-  const selectedSet = useQuery({ queryKey: ["testset", savedTestsetId], queryFn: () => testsetApi.get(savedTestsetId!), enabled: Boolean(savedTestsetId && savedTestsetId !== "choose") });
-  const preparedSet = useQuery({ queryKey: ["testset-prepared", savedTestsetId, selectedSet.data?.revision, profileId], queryFn: () => testsetApi.prepare(savedTestsetId!, selectedSet.data!.revision, profileId!), enabled: Boolean(savedTestsetId && selectedSet.data && profileId) });
   const [answerModelId, setAnswerModelId] = useWorkspaceState<string>("evaluation.answerModelId", "", (value): value is string => typeof value === "string");
   const [expanded, setExpanded] = useWorkspaceState("evaluation.expanded", false);
   // オフは検索だけを測る（既定はオン。#7469）。
   const [generateAnswer, setGenerateAnswer] = useWorkspaceState("evaluation.generateAnswer", true);
-  const models = useQuery({ queryKey: ["evaluation-models"], queryFn: api.listEvaluationModels, enabled: pageTab === "run" });
+  const models = useQuery({ queryKey: ["evaluation-models"], queryFn: api.listEvaluationModels });
   // 「既定」で実際に使うモデルの名前。評価で選べるモデルは、登録済みのモデルのまま変えない。
-  const defaults = useSearchAnswerModels(profileId, pageTab === "run" && generateAnswer && Boolean(profileId));
+  const defaults = useSearchAnswerModels(profileId, generateAnswer && Boolean(profileId));
   const defaultModelName = (!defaults.isPlaceholderData && defaults.data?.default_model_name) || undefined;
   const modelSelection: ChatModelSelection = {
     modelId: answerModelId,
@@ -237,7 +215,7 @@ export function EvaluationClient() {
   };
   const importStale =
     importResult !== null && importResult.search_answer_profile_id !== profileId;
-  const shownResult = savedTestsetId ? preparedSet.data ?? null : importStale ? null : importResult;
+  const shownResult = importStale ? null : importResult;
   const uploadNotice = validating
     ? null
     : fileName && !profileId
@@ -312,7 +290,7 @@ export function EvaluationClient() {
     const nextProfileError = profileId
       ? null
       : t("evaluation.knowledgeBaseScope.required");
-    const nextUploadError = savedTestsetId ? (!preparedSet.data ? t("evaluation.testsets.choose") : null) : !fileName
+    const nextUploadError = !fileName
       ? t("evaluation.import.required")
       : !shownResult
         ? importStale && !file
@@ -343,13 +321,12 @@ export function EvaluationClient() {
     runMutation.reset();
     try {
       const job = await runMutation.mutateAsync({
-        cases: savedTestsetId ? [] : shownResult.cases,
-        ...(savedTestsetId && selectedSet.data ? { testset_id: savedTestsetId, testset_revision: selectedSet.data.revision } : {}),
+        cases: shownResult.cases,
         ...(generateAnswer ? {} : { generate_answer: false }),
         ...(generateAnswer && answerModelId ? { answer_model_id: answerModelId } : {}),
         ...(expanded ? { expanded: true } : {}),
         search_answer_profile_id: profileId,
-        ...(!savedTestsetId && shownResult.source_workbook_id ? { source_workbook_id: shownResult.source_workbook_id } : {}),
+        ...(shownResult.source_workbook_id ? { source_workbook_id: shownResult.source_workbook_id } : {}),
       });
       setRunCaseLabels(buildEvaluationCaseLabels(shownResult));
       setRunLabelsJobId(job.job_id);
@@ -364,29 +341,14 @@ export function EvaluationClient() {
     }
   };
 
-  if (pageTab === "testsets") return <TestSetTab />;
-
   return (
     <div>
       <PageHeader
         wide
         title={t("nav.evaluation")}
         subtitle={t("evaluation.subtitle")}
-        tabs={
-          <Tabs
-            idPrefix={PAGE_TABS_PREFIX}
-            ariaLabel={t("evaluation.tabs.label")}
-            value={pageTab}
-            onChange={changePageTab}
-            items={[
-              { id: "run", label: t("evaluation.tabs.run") },
-              { id: "testsets", label: t("evaluation.tabs.testsets") },
-            ]}
-          />
-        }
       />
       <PageBody wide>
-        <TabPanel id="run" value={pageTab} idPrefix={PAGE_TABS_PREFIX} className="grid min-w-0 gap-4">
         {/* 評価の基準をコンパクトな 1 行帯で示し、条件フォームと過去の評価へすぐ到達できる順にする（#3295・#6114）。 */}
         <SuiteSummary query={settingsQuery} />
         <Card className="min-w-0" data-testid="evaluation-conditions">
@@ -434,16 +396,8 @@ export function EvaluationClient() {
                   </>}
                   <p className="mt-1 text-xs text-fg-muted">{t("evaluation.knowledgeBaseScope.helper")}</p>
                 </div>
-
-                <SelectField width="lg" id="evaluation-input-source" label={t("evaluation.testsets.runData")} value={savedTestsetId ? "saved" : "excel"} disabled={runActive} options={[{ value: "excel", label: t("evaluation.testsets.inputExcel") }, { value: "saved", label: t("evaluation.testsets.inputSaved") }]} onValueChange={value => { const next = new URLSearchParams(searchParams); if (value === "excel") next.delete("testset"); else next.set("testset", "choose"); setSearchParams(next); }} />
               </FormGrid>
-              {savedTestsetId ? <>
-                {testsets.isError ? <DataLoadFailure layout="field" error={testsets.error} fallback={t("evaluation.testsets.loadError")} onRetry={() => void testsets.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-testset" label={t("evaluation.testsets.choose")} value={savedTestsetId === "choose" ? "" : savedTestsetId} disabled={runActive || testsets.isPending} options={[{ value: "", label: t("evaluation.testsets.choose") }, ...(testsets.data ?? []).map(value => ({ value: value.draft_id, label: value.name }))]} onValueChange={value => { const next = new URLSearchParams(searchParams); next.set("testset", value); setSearchParams(next); }} />}
-                {selectedSet.data ? <Banner severity="info">{t("evaluation.testsets.runHelp", { confirmed: selectedSet.data.items.filter(value => value.confirmed).length, pending: selectedSet.data.items.filter(value => !value.confirmed).length })}</Banner> : null}
-                {selectedSet.isError || preparedSet.isError ? <DataLoadFailure error={selectedSet.error ?? preparedSet.error} fallback={t("evaluation.testsets.loadError")} onRetry={() => { void selectedSet.refetch(); void preparedSet.refetch(); }} /> : null}
-                {/* 読み込んだ内容は実行の確認にだけ使い、この場所には何も出ない。Skeleton で場所を取らない（#7341）。 */}
-                {preparedSet.isFetching ? <TimedLoadingState label={t("evaluation.testsets.loading")} testId="evaluation-prepared-set-loading" /> : null}
-              </> : <EvaluationRequestUpload
+              <EvaluationRequestUpload
                 fileName={fileName}
                 result={shownResult}
                 validating={validating}
@@ -456,7 +410,7 @@ export function EvaluationClient() {
                 templateError={templateError}
                 onFiles={selectFiles}
                 onDownloadTemplate={() => void downloadTemplate()}
-              />}
+              />
               {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}
               <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="evaluation-options">
                 <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
@@ -470,7 +424,7 @@ export function EvaluationClient() {
                   disabled={runActive}
                 />
                 {!generateAnswer ? null : models.isError ? (
-                  <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} />
+                  <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.modelLoadError")} onRetry={() => void models.refetch()} />
                 ) : (
                   <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={runActive} />
                 )}
@@ -543,7 +497,6 @@ export function EvaluationClient() {
             </CardContent>
           </Card>
         )}
-        </TabPanel>
       </PageBody>
     </div>
   );

@@ -159,14 +159,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/evaluation/run"): operation(_EVALUATION, "評価を実行"),
     ("POST", "/evaluation/jobs/{job_id}/cancel"): operation(_EVALUATION, "評価を中止"),
     ("POST", "/evaluation/jobs/{job_id}/results.xlsx"): operation(_EVALUATION, "評価の結果を出力"),
-    ("POST", "/evaluation/testsets"): operation(_EVALUATION, "評価セットの下書きを作成"),
-    ("POST", "/evaluation/testsets/import"): operation(_EVALUATION, "評価セットを取り込み"),
-    ("POST", "/evaluation/testsets/sources/items"): NOT_RECORDED,
-    ("PUT", "/evaluation/testsets/{draft_id}"): operation(_EVALUATION, "評価セットを保存"),
-    ("POST", "/evaluation/testsets/{draft_id}/prepare"): operation(_EVALUATION, "評価セットを準備"),
-    ("GET", "/evaluation/testsets/{draft_id}/export.xlsx"): operation(
-        _EVALUATION, "評価セットを出力"
-    ),
     ("GET", "/feedback/{feedback_id}/evaluation-case"): operation(_FEEDBACK, "評価ケースを出力"),
     ("POST", "/feedback/{feedback_id}/approved-faq"): operation(_FEEDBACK, "登録済み Q&A に登録"),
     # ---- 権限と設定 ----

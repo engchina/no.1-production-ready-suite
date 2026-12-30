@@ -222,8 +222,6 @@ MANAGED_TABLES: tuple[str, ...] = (
     "RAG_EVALUATION_RUNS",
     # 品質評価にアップロードした Excel（#4212）。RAG_EVALUATION_JOBS が参照する。
     "RAG_EVALUATION_SOURCE_WORKBOOKS",
-    # 評価の入力から作る本人のテストセットの下書き（#4396）。
-    "RAG_EVALUATION_TESTSETS",
     # 品質評価の job（#390）。
     "RAG_EVALUATION_JOBS",
     # 品質評価の job のケースごとの結果（#4208）。RAG_EVALUATION_JOBS を参照する。
@@ -340,7 +338,6 @@ MANAGED_INDEXES: tuple[str, ...] = (
     "RAG_EVALUATION_JOBS_OWNER_CREATED_IDX",
     "RAG_EVALUATION_JOBS_SOURCE_WORKBOOK_IDX",
     "RAG_EVALUATION_SOURCE_WORKBOOKS_OWNER_IDX",
-    "RAG_EVALUATION_TESTSETS_OWNER_IDX",
     "RAG_ROLE_SEARCH_ANSWER_PROFILES_VIEW_IDX",
     "RAG_ROLE_KNOWLEDGE_BASES_KB_IDX",
     "RAG_NATIVE_INDEX_EVENTS_TIME",
@@ -413,6 +410,8 @@ RETIRED_MANAGED_OBJECTS: tuple[tuple[str, str], ...] = (
     # RAG の前のチャットの表と、残る表に張った索引（#7354）。
     *((name, "TABLE") for name in RETIRED_CHAT_TABLES),
     *((name, "INDEX") for name in RETIRED_CHAT_INDEXES),
+    # 品質評価のテストセットの表（#7476）。
+    ("RAG_EVALUATION_TESTSETS", "TABLE"),
 )
 
 DOMAIN_TABLES = frozenset(MANAGED_TABLES) - {CONTROL_TABLE, MIGRATION_TABLE}

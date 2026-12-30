@@ -12,7 +12,6 @@ from app.api.routes import (
     document_categories,
     documents,
     evaluation,
-    evaluation_testsets,
     feedback,
     figures,
     graph_config,
@@ -129,11 +128,6 @@ api_router.include_router(
 )
 api_router.include_router(
     document_categories.router, prefix="/document-categories", tags=["document-categories"]
-)
-api_router.include_router(
-    evaluation_testsets.router,
-    prefix="/evaluation/testsets",
-    tags=["evaluation"],
 )
 api_router.include_router(
     evaluation.router,

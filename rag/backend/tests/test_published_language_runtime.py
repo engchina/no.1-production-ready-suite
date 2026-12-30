@@ -35,7 +35,6 @@ from tests.support import AsgiTestClient
 # ``test_published_language_surfaces.py`` で確かめる）。
 UNBOUND_ROUTERS = {
     "app.api.routes.document_categories",
-    "app.api.routes.evaluation_testsets",
     "app.api.routes.figures",
     "app.api.routes.graph_config",
     "app.api.routes.graph_credential",

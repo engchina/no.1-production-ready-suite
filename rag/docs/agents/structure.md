@@ -22,7 +22,7 @@ backend/                  FastAPI アプリ
                           search / history / feedback /
                           search_answer_profiles / search_answer_profile_knowledge /
                           support_guides / wiki / wiki_search / wiki_graph /
-                          evaluation / evaluation_testsets / settings / language_pack /
+                          evaluation / settings / language_pack /
                           language_pack_reprocessing / services / figures / source_previews / mcp
     clients/              OCI / Oracle / Object Storage と、外部 parser・前処理サービスの clients
     mcp/                  MCP のツール(tools)と業務 Agent のデータの範囲(profile_scope)
