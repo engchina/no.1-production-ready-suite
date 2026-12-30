@@ -34,7 +34,8 @@ test("サポート終了日を警告し、使っている業務 Agent をまと�
   const sheet = page.getByRole("dialog", { name: "モデル A を使っている所" });
   await expect(sheet.getByText("公開していない変更があります。")).toBeVisible();
   await expect(sheet.getByRole("checkbox", { name: "業務 Agent C を選択" })).toHaveCount(0);
-  await sheet.getByRole("combobox", { name: "後継のモデル" }).click();
+  await expect(sheet.getByRole("link", { name: "業務 Agent C" })).toHaveAttribute("href", /\/agents\?id=c$/);
+  await sheet.getByRole("button", { name: /^後継のモデル/ }).click();
   await page.getByRole("option", { name: "モデル C" }).click();
   await sheet.getByRole("button", { name: "4 件を切り替え" }).click();
   const confirm = page.getByRole("alertdialog", { name: "4 件を「モデル C」に切り替えますか？" });

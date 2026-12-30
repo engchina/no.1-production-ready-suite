@@ -1300,8 +1300,10 @@ export interface ShortMainList {
  * `DataTable`。下に画面の余白があるのに表示行数で止まると、余白を残したまま表の中だけがスクロールする。行の数に関わらず
  * 指定の有無を見るので、行の少ない mock でも見つかる。
  *
+ * 固定の footer を持つ `SideSheet` の本文の最後の表も同じに見る（下端は footer の直上。#7430）。
+ *
  * 見ないもの（UX 契約 page-archetypes.md「一覧の型と、基準から外す例外」）: 詳細・編集の画面（「一覧へ戻る」がある）、
- * タブ・ダイアログ・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
+ * タブ・ダイアログ・footer の無い SideSheet・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
  * 表示行数を使わない表（セルの高い表の `INFORMATION_LIST_SCROLL_CLASS`）、伸ばしても行が増えない位置の表。
  */
 export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainList[]> {
@@ -1309,11 +1311,14 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
     if (!window.matchMedia("(min-width: 48rem)").matches) return [];
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     const results: { table: string; roomPx: number }[] = [];
-    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>('[data-page-body] [data-table-height="rows"]'))) {
+    const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"] > [data-side-sheet-body]:not(:last-child) [data-table-height="rows"]';
+    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>(scrollers))) {
       if (!scroller.checkVisibility()) continue;
-      if (scroller.closest('[role="tabpanel"], [role="dialog"], [data-list-detail-layout]')) continue;
-      const body = scroller.closest<HTMLElement>("[data-page-body]")!;
-      if (document.querySelector("[data-page-header-back]")?.checkVisibility()) continue;
+      const sheet = scroller.closest<HTMLElement>("[data-side-sheet-body]");
+      if (scroller.closest('[role="tabpanel"], [data-list-detail-layout]')) continue;
+      if (!sheet && scroller.closest('[role="dialog"]')) continue;
+      const body = sheet ?? scroller.closest<HTMLElement>("[data-page-body]")!;
+      if (!sheet && document.querySelector("[data-page-header-back]")?.checkVisibility()) continue;
       if (scroller.getBoundingClientRect().width < body.getBoundingClientRect().width * 0.8) continue;
       let last = true;
       for (let node: Element = scroller; last && node !== body; node = node.parentElement!) {
@@ -1330,7 +1335,8 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
       for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
         if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) pageScroll += parent.scrollTop;
       }
-      const roomPx = Math.round(window.innerHeight - scroller.getBoundingClientRect().top - pageScroll - 6 * rem);
+      const bottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
+      const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - 6 * rem);
       // 表示行数の高さ（行が足りない表は、表頭と 8 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
       const rowPx = 40;
       const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 8 * rowPx);

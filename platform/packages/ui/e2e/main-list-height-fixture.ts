@@ -5,6 +5,7 @@
  * 見られず、主な一覧かどうかは画面の配置で決まるので、すべてのテストの終わりの画面で `findShortMainLists`
  * （`layout-checks.ts`。見ない表の条件もそこに書く）を見る。
  *
+ * - 固定の footer を持つ `SideSheet` の最後の表も見る（footer の直上まで伸びる。#7430）。
  * - 見るのはテストの `page` の、終わったときの画面だけ。失敗したテストには重ねない。閉じたページ・遷移の途中は見ない。
  * - 直し方: 表に `growToViewport` を渡す（`DataTable`・`PagedDataTable`・`RunHistoryTable`）。
  *
