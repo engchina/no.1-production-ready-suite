@@ -70,9 +70,13 @@ stable JSON を返す。設定値は出力しない。終了コードが 0 以�
 
 ## Select AI の Max Tokens
 
-業務プロファイルの **Max Tokens** は 1 回の生成で要求する出力トークン数で、既定は 32,000。保存した値を Oracle に反映する際、同じモデル ID と OCI リージョンの接続が「システム設定 › モデル」に登録されていれば、その出力上限と保存値の小さい方を使用する。モデル未指定で Oracle が選ぶ場合や、対応する登録がない場合は保存値を使う。
+業務プロファイルの **Max Tokens** は 1 回の生成で要求する出力トークン数で、既定は 32,000。保存した値を Oracle に反映する際、同じモデル ID と OCI リージョンの接続が「システム設定 › モデル」に登録されていれば、その出力上限と保存値の小さい方を使用する。対応する登録がない場合は保存値を使う。
 
 モデルが出力上限を超えたと応答したら、管理者は業務プロファイルでモデルとリージョンを確認し、Max Tokens を表示された上限以下に設定して Oracle へ反映する。設定済みのモデル上限だけを更新した場合も、業務プロファイルを再度反映すると既存の Oracle 資産に適用できる。通常の質問と SQL 生成評価は、同じ Oracle 資産を使用する。[決定 D-6366](decisions/D-6366-select-ai-output-limit.md)
+
+## 既存環境の更新手順（#7441 Select AI の既定リージョンと既定モデル）
+
+`NL2SQL_SELECT_AI_REGION`・`NL2SQL_SELECT_AI_MODEL` を消した。手順は [rag/docs/deployment/updates/7441-select-ai-defaults.md](../../rag/docs/deployment/updates/7441-select-ai-defaults.md) を参照。
 
 ## 既存環境の更新手順（#566 既定のテキストモデルの必須化）
 

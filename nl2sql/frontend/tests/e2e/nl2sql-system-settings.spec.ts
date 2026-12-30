@@ -302,7 +302,6 @@ async function mockNl2sqlSettingsApi(page: Page) {
   await page.route("**/api/settings/database/select-ai-credential", async (route) => {
     if (route.request().method() === "POST") {
       const request = route.request().postDataJSON() as {
-        region: "ap-osaka-1" | "us-chicago-1";
         recreate: boolean;
       };
       selectAiCredential = {

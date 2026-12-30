@@ -294,8 +294,7 @@ function profileToForm(profile: Nl2SqlProfile): ProfileFormState {
   const normalized = normalizeProfile(profile);
   const selectAiConfig: ProfileSelectAiConfig = {
     ...normalized.select_ai_config,
-    // 空で保存されたものは、実際に使う既定を見せる（#7441）。
-    region: normalizeSelectAiRegion(normalized.select_ai_config.region),
+    // 空で保存されたものは、次の反映で使う既定を見せる（#7441）。
     model: normalized.select_ai_config.model.trim() || SELECT_AI_DEFAULT_MODEL,
     additional_instructions: mergeAdditionalInstructions(
       normalized.select_ai_config.additional_instructions,
