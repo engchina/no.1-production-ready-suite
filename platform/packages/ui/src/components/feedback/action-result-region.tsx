@@ -55,8 +55,14 @@ export function ActionResultRegion({
       : undefined;
 
   useLayoutEffect(() => {
+    if (loading) return;
+    // 入力の変更などで結果を消したら、次の実行で前の結果の高さを空けない（#7427）。
+    if (!shouldRender) {
+      setReservedMinHeight(0);
+      return;
+    }
     const element = regionRef.current;
-    if (!element || loading || !shouldRender) return;
+    if (!element) return;
     const nextHeight = Math.ceil(element.getBoundingClientRect().height);
     if (nextHeight > 0) setReservedMinHeight(nextHeight);
   }, [children, errorMessage, loading, shouldRender]);

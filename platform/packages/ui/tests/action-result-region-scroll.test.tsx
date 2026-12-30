@@ -74,3 +74,15 @@ it.each(["button", "main"])("最初の実行でも、処理中に利用者がス
   render(false, true);
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
+
+it("入力の変更で結果を消した後の再実行では、前の結果の高さを空けない", () => {
+  render(true, false);
+  render(false, true);
+  // 再実行で結果を隠す間は、高さを保つ。
+  render(true, false);
+  expect(host.querySelector<HTMLElement>("[data-action-result-region]")?.style.minHeight).toBe("40px");
+  render(false, true);
+  render(false, false);
+  render(true, false);
+  expect(host.querySelector("[data-action-result-region]")).toBeNull();
+});
