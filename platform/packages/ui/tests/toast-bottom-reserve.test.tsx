@@ -96,6 +96,39 @@ it("通知が覆う操作が無ければ、通知の表示中も空けない（#
   expect(reserve()).toBe("");
 });
 
+it("フォーカスのためだけの枠（TabPanel・表のスクロール領域）は操作に数えない（#7459）", () => {
+  // 本文の全幅・末尾までを包む TabPanel と、その中の表のスクロール領域。
+  const panel = document.createElement("div");
+  panel.setAttribute("role", "tabpanel");
+  panel.tabIndex = 0;
+  const region = document.createElement("div");
+  region.setAttribute("role", "region");
+  region.tabIndex = 0;
+  panel.append(region);
+  body.append(panel);
+  rects.set(panel, box(0, 100, 1200, 1879));
+  rects.set(region, box(20, 1400, 1160, 500));
+  showToast(72);
+  expect(reserve()).toBe("");
+});
+
+it("表の中のスクロールで隠れている行の操作は、表の枠の下端までで測る（#7459）", () => {
+  const table = document.createElement("div");
+  table.style.overflowY = "auto";
+  body.append(table);
+  // 表の枠の下端は 1900。最後の行の行メニューは、表の中のスクロールの先（11,000px）にある。
+  rects.set(table, box(20, 1400, 1160, 500));
+  const menu = addButton(box(1130, 10968, 32, 32));
+  table.append(menu);
+  showToast(72);
+  // スクロールしきると表の下端は画面の 700。要る高さ = 700 - 616 + 14 = 98。下の余白 = 21 + 98 = 119。
+  expect(reserve()).toBe("119px");
+  // 表の中を末尾までスクロールして、行メニューが枠の中に見えたら、その下端で測る。
+  rects.set(menu, box(1130, 1858, 32, 32));
+  act(() => resized());
+  expect(reserve()).toBe("109px");
+});
+
 it("スクロールしきったときに通知の範囲に入る操作があれば、その操作が通知の上に出る高さだけ空ける（#5354）", () => {
   // 本文 2000px、画面 800px。スクロールしきると 1200px 上へ動き、行メニュー（下端 1960）は画面の 760 に来る。
   const menu = addButton(box(1150, 1928, 32, 32));
