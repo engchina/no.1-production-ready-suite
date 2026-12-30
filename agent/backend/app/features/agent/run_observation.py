@@ -7,8 +7,8 @@ Run が保存した記録（step のツールの呼び出しと結果・成果�
   `evidence` と、読み取りのツール（`rag_read_source` / `rag_read_document` / `rag_read_section`）で
   読んだ chunk。同じ chunk（`document_id`・`chunk_id`）は初めて現れた位置に 1 件だけにし、その順を
   `rank` にする。本文は生成に渡した本文そのもので、後の呼び出しが同じ chunk の別の本文を
-  渡したらまだ無い本文だけを改行でつなぐ（rag の評価の CLI の `evidence_citations` と同じ
-  規則）。会話の添付の根拠（`attachment:`）・RAG の接続でないツールの結果は含めない。
+  渡したらまだ無い本文だけを改行でつなぐ。会話の添付の根拠（`attachment:`）・RAG の接続でない
+  ツールの結果は含めない。
 - **ツールの呼び出し**（`ObservedToolCallItem`）: Run の順。状態・失敗の分類（`error_code`）・
   根拠の数・旧版を含めた検索か・NL2SQL の状態と行の数・RAG の根拠のツールの縮退（縮退した任意の
   補助の処理の種類と回数・安全チェックの未完了・根拠 0 件の段。#3546）だけ。引数の本体・エラーの
@@ -262,7 +262,7 @@ def _search_pieces(output: Mapping[str, Any]) -> list[_Piece]:
 
 
 def _read_pieces(tool: str, output: Mapping[str, Any]) -> list[_Piece]:
-    """読み取りのツールの出力の chunk（rag の評価の CLI の `_read_items` と同じ規則）。"""
+    """読み取りのツールの出力の chunk。"""
     document_id = _rag_document(output.get("document_id"))
     if document_id is None:
         return []

@@ -26,7 +26,7 @@ updated: 2026-11-10
 
 ## 校正セット
 
-同梱: [`agent/evaluation/judge-calibration/agent-judge-calibration.v1.json`](../evaluation/judge-calibration/agent-judge-calibration.v1.json)（合成。業務の内容を含まない。44 項目）。項目の名前は RAG / suite の人手の判定（LabelSet）にそろえる。
+同梱: [`agent/evaluation/judge-calibration/agent-judge-calibration.v1.json`](../evaluation/judge-calibration/agent-judge-calibration.v1.json)（合成。業務の内容を含まない。44 項目）。
 
 | 項目 | 内容 |
 |---|---|
@@ -42,7 +42,7 @@ updated: 2026-11-10
 | `note` | 人の判定の根拠（必須） |
 | `origin` | `human`（既定）/ `synthetic`（コードで作った対照。合否に入れない） |
 
-区分は `pr_evaluation_scoring.assign_splits`（`aspect:perspective` の層・holdout 0.7・salt `agent-judge-calibration-v1`）で決めて固定した。
+区分は `aspect` と `perspective` の組ごとに holdout を約 7 割にして決め、固定した。項目を足すときも同じ割合にする。
 
 | 観点（`perspective`） | 見るもの |
 |---|---|

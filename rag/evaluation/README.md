@@ -44,7 +44,7 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 `reasoning_type_breakdown`・`hops_breakdown`・`split_breakdown`・`category_breakdown`も同じ指標と件数です。
 `reasoning_type`・`hops`・`conditions`・`turns`・`include_superseded`は検索と会話の条件として使います。
 実行の失敗は平均に入れず`error_count`で数え、合格にしません。評価の未完了も合格にしません。
-総合状態`passed`は残る指標から導き、CLIは未評価・不合格・実行エラーを成功扱いにしません。
+総合状態`passed`は残る指標から導き、未評価・不合格・実行エラーを合格にしません。
 
 検索・回答プロファイルの用語・同義語・回答ルール・業務ガイド・回答の設定を含めて評価するときは、`search_answer_profile_id`
 （`/run` の request）を指定します（#1249）。ケースごとに検索・回答と同じ解決（参照する
