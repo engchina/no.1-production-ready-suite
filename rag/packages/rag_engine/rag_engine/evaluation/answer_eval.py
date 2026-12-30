@@ -387,18 +387,18 @@ def score_judgement(inputs: dict[str, Any], output: AnswerCorrectnessOutput) -> 
         if verdict == "contradicted":
             cited = "".join(f"「{_quote(text)}」" for ref, text in standard.items() if ref in claim.standard_ids)
             stated = _quote(claims[-1]["claim"] or claims[-1]["answer"])
-            conflicts.append(f"{len(conflicts) + 1}. 回答: 「{stated}」\n   標準回答: {cited}")
+            conflicts.append(f"{len(conflicts) + 1}. 回答: 「{stated}」\n   期待する回答の要点: {cited}")
     returned = [point.point_id for point in output.points]
     if sorted(returned) != sorted(points):
         raise InvalidJudgeReference
     covered = {point.point_id: point.covered for point in output.points}
     supported = any(claim["verdict"] == "supported" for claim in claims)
     if conflicts:
-        reason = "\n".join([f"標準回答と食い違う主張が {len(conflicts)} 件あります。", *conflicts])
+        reason = "\n".join([f"期待する回答の要点と食い違う主張が {len(conflicts)} 件あります。", *conflicts])
     elif not supported:
-        reason = "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。"
+        reason = "期待する回答の要点と合う主張がありません（要点に具体的な答えが無いか、回答が質問に答えていません）。"
     else:
-        reason = "標準回答と矛盾する主張はありません。"
+        reason = "期待する回答の要点と矛盾する主張はありません。"
     return dict(
         answer_correctness=1.0 if supported and not conflicts else 0.0,
         answer_coverage=sum(covered.values()) / len(points) if points else None,
@@ -431,7 +431,7 @@ def evaluate_answer_payload(
         judge_diagnostics=diagnostics,
     )
     if not str(payload.get("standard_answer") or "").strip():
-        return {**base, "status": "no_standard_answer", "message": "標準回答が未入力のため、評価していません。"}
+        return {**base, "status": "no_standard_answer", "message": "期待する回答の要点が未入力のため、評価していません。"}
     inputs = judge_inputs(payload)
     try:
         check_deadline()
@@ -450,7 +450,7 @@ def evaluate_answer_payload(
         return dict(
             base,
             status="input_too_large",
-            message="質問・標準回答・生成回答が入力上限を超えています。質問や比較対象の範囲を絞ってください。回答は保存されています。",
+            message="質問・期待する回答の要点・生成回答が入力上限を超えています。質問や比較対象の範囲を絞ってください。回答は保存されています。",
         )
     except Exception as exc:
         if raise_errors:

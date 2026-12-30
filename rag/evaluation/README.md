@@ -35,11 +35,11 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 |---|---|---|
 | 検索 | `required_evidence_recall` | 必要な本文・位置を指定した `required_evidence` |
 | 検索 | `mrr` | `relevant_document_ids`。重複を除いた引用文書の最初の正解の順位 |
-| 回答 | `answer_correctness` | 標準回答または確認済みの `required_answer_points` |
+| 回答 | `answer_correctness` | 期待する回答の要点（`required_answer_points` は参考の網羅にだけ使う） |
 
 前提不足は `null`（未評価）で、0点や合格にしません。`metric_case_counts`が指標ごとの対象件数です。
-確認・保留を期待するケースは、期待する返し方（例: 資料に記載がないため答えられないと伝える）を標準回答に文で書き、
-回答の正確性で採点します。標準回答・必須要点の無いケースは採点の LLM を呼ばず、正確性は未評価です。
+確認・保留を期待するケースは、期待する返し方（例: 資料に記載がないため答えられないと伝える）を期待する回答の要点に文で書き、
+回答の正確性で採点します。期待する回答の要点の無いケースは採点の LLM を呼ばず、正確性は未評価です。
 
 `reasoning_type_breakdown`・`hops_breakdown`・`split_breakdown`・`category_breakdown`も同じ指標と件数です。
 `reasoning_type`・`hops`・`conditions`・`turns`・`include_superseded`は検索と会話の条件として使います。

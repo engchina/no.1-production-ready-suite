@@ -75,7 +75,6 @@ def workbook(standard: str = STANDARD) -> bytes:
                 question=QUESTION,
                 evidence=EVIDENCE,
                 standard_answer=standard,
-                required_answer_points=["合成の要点"],
             )
         ]
     )
@@ -309,7 +308,7 @@ async def confirm_first(flow: Flow, draft: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-async def test_workbook_snapshot_preserves_six_columns_and_survives_source_deletion(
+async def test_workbook_snapshot_preserves_all_columns_and_survives_source_deletion(
     flow: Flow,
 ) -> None:
     draft = await create_snapshot(flow, two_jobs=True)
@@ -320,7 +319,7 @@ async def test_workbook_snapshot_preserves_six_columns_and_survives_source_delet
     assert first["standard_answer"] == STANDARD
     assert second["standard_answer"] == "別の合成の標準回答"
     assert first["evidence"] == EVIDENCE
-    assert first["required_answer_points"] == ["合成の要点"]
+    assert "required_answer_points" not in first
     assert "response_decision" not in first
     assert not first["confirmed"] and not second["confirmed"]
     assert first["reference_answer"] == "未確認の参考回答"
@@ -342,7 +341,6 @@ async def test_workbook_snapshot_preserves_six_columns_and_survives_source_delet
     row = parsed.rows[0]
     assert row.question == QUESTION and row.standard_answer == STANDARD
     assert [spec.line for spec in row.evidence] == EVIDENCE
-    assert row.screen_lines == ("合成の要点",)
 
 
 async def test_export_unmodified_import_and_real_runner_job_completion(flow: Flow) -> None:
@@ -354,7 +352,7 @@ async def test_export_unmodified_import_and_real_runner_job_completion(flow: Flo
     # 出力の bytes を編集せず、既存 reader と投入 API にそのまま渡す。
     imported = await import_bytes(flow.client, download.content)
     case = imported["cases"][0]
-    assert case["standard_answer"] == STANDARD and case["required_answer_points"] == ["合成の要点"]
+    assert case["standard_answer"] == STANDARD
     assert "expected_response_decision" not in case
     assert case["required_evidence"][0]["page_start"] == 2
     assert case["required_evidence"][0]["page_end"] == 4
@@ -379,7 +377,6 @@ async def test_export_unmodified_import_and_real_runner_job_completion(flow: Flo
     assert job["status"] == "SUCCEEDED", job
     assert job["completed_cases"] == 1 and job["total_cases"] == 1
     assert len(flow.pipeline.requests) == 1 and flow.pipeline.requests[0].query == QUESTION
-    # 必須の回答要点は標準回答に結合せず、網羅の要点として渡す（#5262）。
     assert flow.judge.standards == [STANDARD]
     result = job["run_result"]
     assert result["case_count"] == 1 and result["error_count"] == 0

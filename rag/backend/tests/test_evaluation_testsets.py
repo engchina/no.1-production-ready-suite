@@ -84,10 +84,10 @@ def test_empty_standard_answer_cannot_be_confirmed() -> None:
     draft = new_draft("合成", [item()])
     updated = edited_draft(draft, body(draft, standard_answer=""))
     assert not updated.items[0].confirmed
-    with pytest.raises(ValidationError, match="標準回答"):
+    with pytest.raises(ValidationError, match="期待する回答の要点"):
         body(updated, confirmed=True)
     payload = body(updated)
-    with pytest.raises(DraftError, match="標準回答"):
+    with pytest.raises(DraftError, match="期待する回答の要点"):
         edited_draft(
             updated, payload.model_copy(update={"confirm_item_ids": [updated.items[0].item_id]})
         )
@@ -159,7 +159,6 @@ def test_all_columns_locations_and_literal_text_roundtrip() -> None:
                 question="=合成の質問",
                 evidence=[evidence, table],
                 standard_answer="=合成の回答",
-                required_answer_points=["合成の要点"],
                 expected_verdict="該当しない",
                 group="合成の分類",
             )
@@ -173,7 +172,6 @@ def test_all_columns_locations_and_literal_text_roundtrip() -> None:
     parsed = parse_evaluation_workbook(content)
     assert not parsed.issues
     row = parsed.rows[0]
-    assert row.screen_lines == ("合成の要点",)
     assert (row.expected_verdict, row.group) == ("該当しない", "合成の分類")
     restored = template_row(imported_items(content)[0])
     assert (restored.expected_verdict, restored.group) == ("該当しない", "合成の分類")
@@ -381,7 +379,6 @@ def test_import_is_pending_and_keeps_all_columns() -> None:
                 question="=合成の質問",
                 standard_answer="合成の回答",
                 evidence=[],
-                required_answer_points=["合成の要点"],
             )
         ]
     )
@@ -389,5 +386,4 @@ def test_import_is_pending_and_keeps_all_columns() -> None:
     assert len(items) == 1 and not items[0].confirmed
     assert items[0].source_kind == "excel"
     assert items[0].question == "=合成の質問"
-    assert items[0].required_answer_points == ["合成の要点"]
     assert items[0].reference_answer == ""

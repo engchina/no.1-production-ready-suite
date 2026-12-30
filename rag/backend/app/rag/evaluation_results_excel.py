@@ -56,9 +56,9 @@ FAILURE_REASONS = {
     # 次の 3 つは新しい評価では出ない。保存済みの結果に残る理由の表示のために残す（#4781）。
     "claim_unassessed": "主張の支持を確認できていない",
     "unsupported_claim": "根拠のない主張がある",
-    "missing_content": "標準回答の必要な項目が抜けている",
-    "answer_failed": "標準回答での評価が不合格",
-    "answer_evaluation_error": "標準回答で評価できなかった",
+    "missing_content": "期待する回答の要点の一部が抜けている",
+    "answer_failed": "期待する回答の要点での評価が不合格",
+    "answer_evaluation_error": "期待する回答の要点で評価できなかった",
     "answer_generation_fallback": "回答文を生成できず参考情報を返した",
     "guardrail_warning": "安全チェックの警告",
     "case_error": "ケースの実行に失敗",
@@ -256,8 +256,7 @@ def evaluation_results_xlsx(
             "ケース ID",
             "質問",
             "期待する根拠",
-            "標準回答",
-            "必須の回答要点",
+            "期待する回答の要点",
             *[label for _, _, label in METRICS],
             "この問の合否",
             "判定の理由",
@@ -282,13 +281,6 @@ def evaluation_results_xlsx(
                 "\n".join(row.evidence) if row else "\n".join(item.relevant_document_ids),
                 (case.standard_answer if case else row.standard_answer_preview if row else "")
                 or "",
-                "\n".join(
-                    case.required_answer_points
-                    if case
-                    else row.required_answer_points or []
-                    if row
-                    else []
-                ),
                 *[_metric_value(item, key) for _, key, _ in METRICS],
                 *_judgement_values(item),
                 CASE_STATUSES.get(item.status, item.status),
@@ -305,11 +297,11 @@ def evaluation_results_xlsx(
                 item.group,
             ],
         )
-        for cell in sheet[sheet.max_row][5 : 5 + len(METRICS)]:
+        for cell in sheet[sheet.max_row][4 : 4 + len(METRICS)]:
             cell.number_format = "0.0%"
     _format(
         sheet,
-        [24, 48, 40, 60, 40, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
+        [24, 48, 40, 60, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
     )
     _format(overview, [36, 36])
     for row in overview.iter_rows(min_row=first_metric_row, min_col=2):

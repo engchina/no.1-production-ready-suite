@@ -106,7 +106,7 @@ Marker / Unlimited-OCR / GLM-OCR への対応は削除した(#270)。
 - `POST /api/evaluation/run`: golden set による precision@k、recall@k、MRR、回答キーワード命中率、groundedness pass rate、case 単位の失敗理由分布を算出。
 - `/metrics`: Prometheus metrics を公開。
 
-評価結果から標準回答を整理し、テンプレート互換の Excel を作る手順は [テストセットの作成](docs/evaluation-testsets.md) を参照してください。
+評価結果から期待する回答の要点を整理し、テンプレート互換の Excel を作る手順は [テストセットの作成](docs/evaluation-testsets.md) を参照してください。
 
 `evaluation/golden-set.example.json` は評価 API のテンプレートです。実データ投入後に `evaluation/golden-set.json` へコピーして document id と期待キーワードを調整し、CI / staging gate で使います。
 

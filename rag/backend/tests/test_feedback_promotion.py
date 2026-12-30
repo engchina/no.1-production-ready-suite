@@ -226,7 +226,7 @@ def test_evaluation_case_is_an_excel_row_with_the_corrected_answer(
     assert "evaluation_case_feedback-1.xlsx" in response.headers["content-disposition"]
     rows = _excel_rows(response.content)
     # 品質評価のテンプレートと同じ見出し（#2065）。低評価の引用は期待する根拠にしない。
-    assert rows[0][:3] == ("質問", "期待する根拠", "標準回答")
+    assert rows[0][:3] == ("質問", "期待する根拠", "期待する回答の要点")
     question, evidence, standard_answer = rows[1][:3]
     assert question == "経費の承認者は？"
     assert evidence is None

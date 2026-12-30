@@ -22,3 +22,19 @@ def test_formula_like_text_round_trips_as_literal_cells() -> None:
     assert all(cell.data_type == "s" for cell in cells[:4])
     [parsed] = parse_cases_xlsx(data)
     assert parsed.model_dump() == case.model_dump()
+
+
+def test_cases_are_read_from_the_heading_used_by_the_rag_evaluation_before() -> None:
+    """RAG の品質評価の前の見出し「標準回答」の Excel も取り込める（#7457）。"""
+    case = EvaluationCase(id="c1", question="合成の質問", expected="合成の要点")
+    book = load_workbook(
+        BytesIO(export_set_xlsx(EvaluationSet(agent_id="synthetic", name="合成", cases=[case])))
+    )
+    [header] = [cell for cell in book.worksheets[0][1] if cell.value == "期待する回答の要点"]
+    header.value = "標準回答"
+    data = BytesIO()
+    book.save(data)
+
+    [parsed] = parse_cases_xlsx(data.getvalue())
+
+    assert parsed.expected == "合成の要点"

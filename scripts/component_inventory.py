@@ -734,7 +734,7 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_manual_and_excel_create_pending_and_reject_foreign_revision",
             "test_saved_set_run_uses_confirmed_revision_and_persists_immutable_input",
             "test_snapshot_save_failure_prevents_evaluation",
-            "test_workbook_snapshot_preserves_six_columns_and_survives_source_deletion",
+            "test_workbook_snapshot_preserves_all_columns_and_survives_source_deletion",
         }
     ),
     "rag/backend/tests/test_graph_http.py": frozenset(

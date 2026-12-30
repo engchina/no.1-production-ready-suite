@@ -1917,13 +1917,6 @@ export interface EvaluationCase {
   turns?: EvaluationTurn[];
   /** 最後の回答に必要な根拠（#1284）。 */
   required_evidence?: EvaluationEvidence[];
-  /** 回答が案内すべき画面（名前と別名。#2402）。 */
-}
-
-/** 回答が案内すべき画面（#2402）。名前と、同じ画面の別の呼び方。 */
-export interface EvaluationScreen {
-  name: string;
-  aliases?: string[];
 }
 
 /** 評価のケースの区分（#1284）。 */
@@ -1970,8 +1963,6 @@ export interface EvaluationImportRow {
   evidence: string[];
   standard_answer_preview: string | null;
   has_standard_answer: boolean;
-  /** 案内すべき画面（Excel に書いた元の行。#2402。古い作業状態には無い）。 */
-  required_answer_points?: string[];
   expected_verdict?: string | null;
   group?: string | null;
 }

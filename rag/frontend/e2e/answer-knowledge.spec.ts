@@ -236,7 +236,7 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "mobile", width: 375, height: 900 },
 ]) {
-  test(`回答の詳細に標準回答の評価操作を表示しない (${viewport.name})`, async ({ page }, testInfo) => {
+  test(`回答の詳細に期待する回答の要点の評価操作を表示しない (${viewport.name})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await mockCommon(page);
     await mockSearchAnswerProfileApi(page);
@@ -248,9 +248,9 @@ for (const viewport of [
     });
     await selectSearchAnswerProfileAndAsk(page, "合成の質問");
     await openAnswerProcessDetails(page, "search-run-progress");
-    await expect(page.getByRole("region", { name: "標準回答による評価" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "標準回答で評価" })).toHaveCount(0);
-    await expect(page.getByLabel("標準回答", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "期待する回答の要点による評価" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "期待する回答の要点で評価" })).toHaveCount(0);
+    await expect(page.getByLabel("期待する回答の要点", { exact: true })).toHaveCount(0);
     expect(evaluationCalls).toBe(0);
     await page.screenshot({ path: testInfo.outputPath("answer-details-without-evaluation.png") });
     await expectNoPageOverflow(page);

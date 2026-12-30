@@ -196,7 +196,7 @@ class _SupportedJudge:
             "passed": True,
             "answer_correctness": 1.0,
             "answer_coverage": 1.0,
-            "correctness_reason": "標準回答と矛盾する主張はありません。",
+            "correctness_reason": "期待する回答の要点と矛盾する主張はありません。",
             "rubric_version": 34,
         }
 
@@ -241,7 +241,7 @@ async def test_a_fallback_case_fails_even_when_the_reference_text_is_correct() -
     assert result.answer_correctness == 1.0
     assert result.answer_coverage == 1.0
     assert result.answer_evaluation.answer_correctness == 1.0
-    assert result.answer_evaluation.reason == "標準回答と矛盾する主張はありません。"
+    assert result.answer_evaluation.reason == "期待する回答の要点と矛盾する主張はありません。"
     assert result.failure_reasons == ["answer_generation_fallback"]
     # 正確性の平均は変えず、全体の判定は合格にしない（閾値は満たす）。
     assert metrics.answer_correctness == 1.0

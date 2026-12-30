@@ -41,7 +41,7 @@ export function evaluationImportIssueLocation(issue: EvaluationImportIssue): str
     : t("evaluation.import.issue.row", { row: issue.row });
 }
 
-/** 検証した Excel の件数の内訳（標準回答のある行・無い行。無い行は回答の正確性が未評価）。 */
+/** 検証した Excel の件数の内訳（期待する回答の要点のある行・無い行。無い行は回答の正確性が未評価）。 */
 export function evaluationImportCounts(result: Pick<EvaluationImportResult, "rows">) {
   const withStandardAnswer = result.rows.filter((row) => row.has_standard_answer).length;
   return {

@@ -107,12 +107,12 @@ def test_one_call_judges_claims_from_question_standard_and_answer_body(value: st
         "answer_correctness": score,
         "answer_coverage": 1.0,
         "correctness_reason": {
-            "supported": "標準回答と矛盾する主張はありません。",
+            "supported": "期待する回答の要点と矛盾する主張はありません。",
             "contradicted": (
-                "標準回答と食い違う主張が 1 件あります。\n"
-                "1. 回答: 「ログを確認して原因を特定します。」\n   標準回答: 「ログを確認して原因を特定する。」"
+                "期待する回答の要点と食い違う主張が 1 件あります。\n"
+                "1. 回答: 「ログを確認して原因を特定します。」\n   期待する回答の要点: 「ログを確認して原因を特定する。」"
             ),
-            "not_in_standard": "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。",
+            "not_in_standard": "期待する回答の要点と合う主張がありません（要点に具体的な答えが無いか、回答が質問に答えていません）。",
         }[value],
         "correctness_claims": [
             {
@@ -184,9 +184,9 @@ def test_contradiction_reason_quotes_each_cited_standard_sentence() -> None:
         )
     quoted = long_item[: REASON_QUOTE_MAX_CHARS - 1] + "…"
     assert (
-        result["correctness_reason"] == "標準回答と食い違う主張が 1 件あります。\n"
+        result["correctness_reason"] == "期待する回答の要点と食い違う主張が 1 件あります。\n"
         "1. 回答: 「書かれているのは手順 B だけである。」\n"
-        f"   標準回答: 「記載は次の手順のみです。」「{quoted}」"
+        f"   期待する回答の要点: 「記載は次の手順のみです。」「{quoted}」"
     )
     assert result["answer_correctness"] == 0.0
 

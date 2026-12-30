@@ -6,23 +6,17 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import pytest
-
 from app.main import app
 from app.rag.evaluation import EvaluationRunner, score_case_answers
 from app.rag.pipeline import SearchStageProgressCallback
 from app.schemas.evaluation import (
     EvaluationAnswerJudgement,
     EvaluationCase,
-    EvaluationScreen,
 )
 from app.schemas.search import RetrievedChunk, SearchDiagnostics, SearchRequest, SearchResponse
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
-
-SCREEN_A = EvaluationScreen(name="画面A", aliases=["エー画面"])
-SCREEN_B = EvaluationScreen(name="画面B")
 
 
 def _chunk(text: str, chunk_id: str = "doc-1:0") -> RetrievedChunk:
@@ -46,12 +40,12 @@ def _response(
     )
 
 
-def _case(*screens: EvaluationScreen, **kwargs: Any) -> EvaluationCase:
+def _case(*points: str, **kwargs: Any) -> EvaluationCase:
     return EvaluationCase(
         id=kwargs.pop("id", "case-1"),
         query="設定を変えるには？",
         relevant_document_ids=["doc-1"],
-        required_answer_points=[screen.name for screen in screens],
+        required_answer_points=list(points),
         **kwargs,
     )
 
@@ -65,7 +59,7 @@ def test_case_scoring_records_outcome_and_scores_only_correctness() -> None:
     決定 D-7147（rag/docs/decisions/D-7147-evaluation-verdict-reading.md）を確かめる。
     """
     refused = score_case_answers(
-        _case(SCREEN_A, standard_answer="画面A で設定を変えます。"),
+        _case("画面A", standard_answer="画面A で設定を変えます。"),
         [(_response("確認できません", answer_details={"outcome": "insufficient_evidence"}), {})],
         EvaluationAnswerJudgement(status="completed", answer_correctness=0),
     )
@@ -77,7 +71,7 @@ def test_case_scoring_records_outcome_and_scores_only_correctness() -> None:
         diagnostics=SearchDiagnostics(answer={"outcome": "needs_clarification"}),
     )
     asked = score_case_answers(
-        _case(SCREEN_A, standard_answer="どちらの場合かを確認してから案内します。"),
+        _case("画面A", standard_answer="どちらの場合かを確認してから案内します。"),
         [(clarification, {})],
         EvaluationAnswerJudgement(status="completed", answer_correctness=1),
     )
@@ -110,20 +104,10 @@ async def test_runner_keeps_case_when_screen_judge_fails() -> None:
 
     metrics = await EvaluationRunner(
         pipeline=_ScreenPipeline("設定を開いて変更します。"), answer_judge=judge
-    ).run(cases=[_case(SCREEN_A, standard_answer="設定の画面で変更する。")], top_k=5)
+    ).run(cases=[_case("画面A", standard_answer="設定の画面で変更する。")], top_k=5)
     result = metrics.case_results[0]
     assert result.status == "success"
     assert result.answer_correctness is None
     assert result.answer_evaluation is not None and result.answer_evaluation.status == "error"
     assert result.failure_reasons == ["answer_evaluation_error"]
     assert metrics.passed is False
-
-
-# ---- 案内すべき画面のスキーマ ----------------------------------------------------------------
-
-
-def test_screen_schema_cleans_aliases_and_rejects_blank_name() -> None:
-    screen = EvaluationScreen(name=" 画面A ", aliases=[" エー画面 ", "", "エー画面"])
-    assert screen.name == "画面A" and screen.aliases == ["エー画面"]
-    with pytest.raises(ValueError):
-        EvaluationScreen(name="  ")

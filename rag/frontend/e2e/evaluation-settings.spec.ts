@@ -23,7 +23,7 @@ for (const viewport of [
     await expect(page.getByText(/MRR は 80%、それ以外は 100%/)).toBeVisible();
 
     await expect(page.getByText(
-      "検索 2 項目・回答 1 項目の三指標で、正解の根拠と、標準回答や必須要点を使います。",
+      "検索 2 項目・回答 1 項目の三指標で、正解の根拠と、期待する回答の要点を使います。",
       { exact: true }
     )).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("ほかの三指標");
@@ -58,7 +58,7 @@ for (const viewport of [
     );
     await expect(
       page.getByTestId("settings-evaluation-metric-answer_correctness")
-    ).toContainText("標準回答が必要");
+    ).toContainText("期待する回答の要点が必要");
     await expect(page.getByRole("main")).not.toContainText("標準回答または必須要点");
     // 変更が実行済みの評価に効かないことを案内する（#1029）。品質評価の画面に基準の選択欄は無いので、
     // そこで選ぶとは案内しない（#3738）。
@@ -221,8 +221,7 @@ test("回答の品質評価だけを評価の基準で読み取れる", { tag: "
   await page.goto("/settings/evaluation");
   const stage = page.getByTestId("answer-prompt-stage-evaluation");
   await expect(stage).toContainText("回答の品質評価");
-  await expect(stage).toContainText("正確性には標準回答が必要です。");
-  await expect(stage).toContainText("必須要点は参考の網羅率に使います");
+  await expect(stage).toContainText("正確性には期待する回答の要点が必要です。");
   await expect(page.getByTestId("answer-prompt-stages-card")).toBeVisible();
   expect(await page.getByTestId("answer-prompt-stages-card").evaluate(node => parseFloat(getComputedStyle(node).borderTopWidth))).toBeGreaterThan(0);
 

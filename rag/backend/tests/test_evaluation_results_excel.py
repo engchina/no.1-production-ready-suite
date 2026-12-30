@@ -86,14 +86,16 @@ def test_export_keeps_full_inputs_scores_and_unassessed() -> None:
     assert sheet["B2"].value == "=2+2"
     assert sheet["B2"].data_type == "s"
     assert sheet["D2"].value == "合成の回答です。" * 100
-    assert sheet["F2"].value == 0
+    assert sheet["E2"].value == 0
+    assert sheet["E2"].number_format == "0.0%"
+    assert sheet["F2"].value == 0.5
     assert sheet["F2"].number_format == "0.0%"
-    assert sheet["G2"].value == 0.5
-    assert sheet["G2"].number_format == "0.0%"
-    assert sheet["H2"].value == "未評価"
-    assert sheet["Y2"].value == "trace-a"
+    assert sheet["G2"].value == "未評価"
+    assert sheet["X2"].value == "trace-a"
     assert "期待する応答の判断" not in [cell.value for cell in sheet[1]]
-    # 外した「回答の過程」（#5778）の列は出さない。
+    assert sheet["D1"].value == "期待する回答の要点"
+    # 外した「回答の過程」（#5778）・「必須の回答要点」（#7457）の列は出さない。
+    assert "必須の回答要点" not in [cell.value for cell in sheet[1]]
     assert "回答の過程" not in [cell.value for cell in sheet[1]]
     assert sheet.freeze_panes == "B2"
 
@@ -115,7 +117,7 @@ def test_export_writes_the_judge_failure_type_without_a_score() -> None:
     """判定できなかった問は「未評価」のままにし、理由に失敗の種類を添える（#6050）。"""
     failed = _judged_case(
         status="error",
-        message="標準回答による評価を完了できませんでした。",
+        message="期待する回答の要点による評価を完了できませんでした。",
         error_type="RateLimitError",
     )
     result = EvaluationMetrics(case_count=1, case_results=[failed])
@@ -124,7 +126,7 @@ def test_export_writes_the_judge_failure_type_without_a_score() -> None:
     row = {name: sheet.cell(row=2, column=headers.index(name) + 1).value for name in headers}
     assert row["回答の正確性"] == "未評価" and row["この問の合否"] == "未評価"
     assert row["判定の理由"] == (
-        "標準回答による評価を完了できませんでした。（失敗の種類: RateLimitError）"
+        "期待する回答の要点による評価を完了できませんでした。（失敗の種類: RateLimitError）"
     )
 
 
@@ -134,7 +136,7 @@ def test_export_writes_case_verdict_reason_and_coverage() -> None:
         passed=False,
         answer_correctness=0.0,
         answer_coverage=0.5,
-        reason="回答の「値は3」と標準回答の「値は5」が食い違う。",
+        reason="回答の「値は3」と期待する回答の要点の「値は5」が食い違う。",
         rubric_version=33,
     )
     legacy = _judged_case(passed=True, answer_correctness=1.0, reason="一致している。")
@@ -149,7 +151,7 @@ def test_export_writes_case_verdict_reason_and_coverage() -> None:
                 for name in ("回答の網羅（参考）", "この問の合否", "判定の理由")
             ]
         )
-    assert rows[0] == [0.5, "不合格", "回答の「値は3」と標準回答の「値は5」が食い違う。"]
+    assert rows[0] == [0.5, "不合格", "回答の「値は3」と期待する回答の要点の「値は5」が食い違う。"]
     assert rows[1] == ["旧方式", "合格", "旧方式: 一致している。"]
 
 
@@ -170,7 +172,7 @@ def test_export_explains_the_failed_verdict_of_a_fallback_case() -> None:
     """
     judged = {
         "answer_correctness": 1.0,
-        "reason": "標準回答と矛盾する主張はありません。",
+        "reason": "期待する回答の要点と矛盾する主張はありません。",
         "rubric_version": 34,
     }
     fallback = _judged_case(passed=False, **judged).model_copy(
@@ -184,14 +186,17 @@ def test_export_explains_the_failed_verdict_of_a_fallback_case() -> None:
     assert _verdict_and_reason(fallback) == [
         1.0,
         "不合格",
-        "回答文を生成できず参考情報を返した\n標準回答と矛盾する主張はありません。",
+        "回答文を生成できず参考情報を返した\n期待する回答の要点と矛盾する主張はありません。",
         "回答文を生成できず参考情報を返した",
     ]
     assert _verdict_and_reason(saved_before)[1:3] == [
         "合格",
-        "標準回答と矛盾する主張はありません。",
+        "期待する回答の要点と矛盾する主張はありません。",
     ]
-    assert _verdict_and_reason(normal)[1:3] == ["合格", "標準回答と矛盾する主張はありません。"]
+    assert _verdict_and_reason(normal)[1:3] == [
+        "合格",
+        "期待する回答の要点と矛盾する主張はありません。",
+    ]
 
 
 def test_saved_old_result_keeps_its_verdict_without_retired_columns() -> None:
@@ -231,7 +236,7 @@ def test_saved_old_result_keeps_its_verdict_without_retired_columns() -> None:
     summary = [row[0].value for row in book["概要"].iter_rows()]
     assert "回答の網羅性" not in summary
     reasons = book["結果"].cell(row=2, column=headers.index("失敗理由") + 1).value
-    assert reasons == "標準回答の必要な項目が抜けている"
+    assert reasons == "期待する回答の要点の一部が抜けている"
 
 
 @pytest.mark.parametrize(
@@ -282,7 +287,7 @@ def test_export_api_uses_authorized_job_and_rejects_unavailable_results(
     if code == 200:
         book = load_workbook(BytesIO(response.content))
         sheet = book["結果"]
-        assert sheet["G2"].value == 0.5
+        assert sheet["F2"].value == 0.5
         evidence_column = [cell.value for cell in sheet[1]].index("回答に使用した根拠") + 1
         assert sheet.cell(2, evidence_column).value == "合成資料.pdf | p.3"
         assert "evaluation_results.xlsx" in response.headers["content-disposition"]

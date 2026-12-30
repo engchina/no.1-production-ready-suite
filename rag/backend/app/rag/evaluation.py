@@ -127,10 +127,11 @@ EVALUATION_TIME_BUDGET_MESSAGE_SUFFIX = "ケースを減らすか、分けて評
 # 標準回答による評価 1 件の時間の上限(保存済みの回答の評価の API と同じ。#304)。
 ANSWER_JUDGE_TIMEOUT_SECONDS = OCI_ENTERPRISE_AI_TIMEOUT_MAX_SECONDS
 ANSWER_JUDGE_UNAVAILABLE_MESSAGE = (
-    "この回答には標準回答で評価するための記録がありません(安全ポリシーで止めた質問など)。"
+    "この回答には、期待する回答の要点で評価するための記録がありません"
+    "(安全ポリシーで止めた質問など)。"
 )
-ANSWER_JUDGE_TIMEOUT_MESSAGE = "標準回答による評価が時間内に終わりませんでした。"
-ANSWER_JUDGE_ERROR_MESSAGE = "標準回答による評価を完了できませんでした。"
+ANSWER_JUDGE_TIMEOUT_MESSAGE = "期待する回答の要点による評価が時間内に終わりませんでした。"
+ANSWER_JUDGE_ERROR_MESSAGE = "期待する回答の要点による評価を完了できませんでした。"
 VERDICT_TIMEOUT_MESSAGE = "回答の判定の読み取りが時間内に終わりませんでした。"
 VERDICT_ERROR_MESSAGE = "回答の判定を読み取れませんでした。"
 logger = logging.getLogger(__name__)
