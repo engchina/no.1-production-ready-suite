@@ -123,7 +123,7 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
     const sheet = Object.assign(document.createElement("div"), { id: "sample-sheet", role: "dialog" });
     sheet.dataset.state = "open";
     sheet.style.cssText = "position:fixed;inset:0 0 0 auto;width:800px;display:flex;flex-direction:column";
-    sheet.innerHTML = '<div data-side-sheet-body style="flex:1"></div><div id="sample-footer">操作</div>';
+    sheet.innerHTML = '<div data-side-sheet-body style="flex:1"></div><div id="sample-footer" data-side-sheet-footer>操作</div><div role="menu">行のメニュー</div>';
     const copy = node.cloneNode(true) as HTMLElement;
     copy.setAttribute("data-table-height", "rows");
     sheet.firstElementChild!.append(copy);
@@ -131,7 +131,7 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
     node.setAttribute("data-table-height", "viewport");
   });
   expect(await findShortMainLists(page)).toHaveLength(1);
-  await page.evaluate(() => document.getElementById("sample-footer")!.remove());
+  await page.evaluate(() => document.getElementById("sample-footer")!.remove()); // 行のメニューは footer ではない
   expect(await findShortMainLists(page)).toEqual([]);
   await page.evaluate(() => document.getElementById("sample-sheet")!.remove());
   await scroller.evaluate((node) => node.setAttribute("data-table-height", "rows"));

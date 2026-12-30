@@ -213,7 +213,7 @@ export function SideSheet({
           {children}
         </div>
         {footer ? (
-          <div className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>
+          <div data-side-sheet-footer="" className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>
             {footer}
           </div>
         ) : null}

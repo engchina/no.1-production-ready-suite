@@ -1311,7 +1311,7 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
     if (!window.matchMedia("(min-width: 48rem)").matches) return [];
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     const results: { table: string; roomPx: number }[] = [];
-    const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"] > [data-side-sheet-body]:not(:last-child) [data-table-height="rows"]';
+    const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"]:has(> [data-side-sheet-footer]) > [data-side-sheet-body] [data-table-height="rows"]';
     for (const scroller of Array.from(document.querySelectorAll<HTMLElement>(scrollers))) {
       if (!scroller.checkVisibility()) continue;
       const sheet = scroller.closest<HTMLElement>("[data-side-sheet-body]");
