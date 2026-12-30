@@ -1966,10 +1966,10 @@ test("登録モデルは入力の上限の隣に出力の上限を持ち、入�
   await expect(output).toHaveValue("32768");
   // 入力の上限と取り違えないよう、両方の説明に違いを書く。
   await expect(page.locator("#enterprise-model-max-output-tokens-help")).toContainText(
-    "モデルによっては推論の token を含みます"
+    "1 回に生成する token 数の上限"
   );
   await expect(page.locator("#enterprise-model-max-input-tokens-help")).toContainText(
-    "入力と出力を合わせたコンテキスト長"
+    "入力と出力を合わせた token 数の上限"
   );
   const isWide = (page.viewportSize()?.width ?? 0) >= 1536;
   if (isWide) {
