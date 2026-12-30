@@ -776,15 +776,15 @@ export function usePlaceholderFit(ref, placeholder, title): { ref; clipped: bool
 ```tsx
 import { RadioOptionGroup } from "@production-ready/ui";
 
-<RadioOptionGroup<"chat" | "search">
-  id="evaluation-answer-mode"
-  legend={t("evaluation.answerMode.legend")}
+<RadioOptionGroup<"fast" | "accurate">
+  id="sample-method"
+  legend={t("sample.method.legend")}
   options={[
-    { value: "chat", label: t("evaluation.answerMode.chat"), description: t("evaluation.answerMode.chatDescription") },
-    { value: "search", label: t("evaluation.answerMode.search"), description: t("evaluation.answerMode.searchDescription") },
+    { value: "fast", label: t("sample.method.fast"), description: t("sample.method.fastDescription") },
+    { value: "accurate", label: t("sample.method.accurate"), description: t("sample.method.accurateDescription") },
   ]}
-  value={answerMode}
-  onValueChange={setAnswerMode}
+  value={method}
+  onValueChange={setMethod}
   disabled={running}
 />
 ```

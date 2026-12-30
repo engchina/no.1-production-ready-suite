@@ -461,7 +461,7 @@ import { Search } from "lucide-react";
 | ラジオの input に付けられるのは `inputData` の `data-*` 属性だけ | 状態の印（`data-availability`）・e2e の目印を付ける。名前・説明の結び方は部品が持つ |
 | 読み込み中は `RadioOptionGroupSkeleton`（見出しと補足はそのまま、選択肢を同じ並びと 44px の `Skeleton`） | 読み込み後に下を押し下げない（#4649） |
 
-- 単体テストは `packages/ui/tests/radio-option-group.test.tsx`。最初の利用は RAG の品質評価の「回答の方法」（#5340）。RAG の設定画面・処理レシピの追加、NL2SQL の業務プロファイルの推薦、platform の API キー・アップロードの保存先・ユーザーのロールの手書きのラジオは #5343 で載せ替えた。
+- 単体テストは `packages/ui/tests/radio-option-group.test.tsx`。最初の利用は RAG の品質評価の「回答の方法」（#5340。#7456 で廃止）。RAG の設定画面・処理レシピの追加、NL2SQL の業務プロファイルの推薦、platform の API キー・アップロードの保存先・ユーザーのロールの手書きのラジオは #5343 で載せ替えた。
 
 ### 削除
 
