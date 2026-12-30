@@ -18,14 +18,13 @@ Agent は Run の利用者のサービストークンで `POST /api/mcp` を呼�
   冪等で、終わったジョブはエラーにせず `result` で返す。止められるのは本人と system_admin〔#3244 の
   運用の操作〕。Agent は Run の取消で、その Run が始めたジョブを止める。#3318）
 - `nl2sql_cancel_requirement`: SQL の生成前の確認の session を閉じる
-  （`POST /nl2sql/query-sessions/{id}/cancel`。利用者が Agent のチャットで
+  （利用者が Agent のチャットで
   「データベースの検索は不要」としたとき、Agent の Control Plane が呼ぶ）
 - `nl2sql_submit_answer_feedback`: Agent のチャットの回答への評価を、使った SQL の実行履歴に保存する
   （`POST /nl2sql/feedback` と同じ判定。Agent の backend だけが利用者の操作で呼ぶ。一覧に出さない）
 
-SQL の生成前の確認（#1439・#1441）: `nl2sql_query` は SQL を作る前に、画面の回答前の確認と同じ流れ
-（`POST /nl2sql/query-sessions` の guided・回答・`apply`・`POST /nl2sql/jobs` の
-`requirement_session_id`）で、Schema・業務プロファイル・オントロジーから SQL の要件を確かめる。
+SQL の生成前の確認（#1439・#1441）: `nl2sql_query` は SQL を作る前に、
+Schema・業務プロファイル・オントロジーから SQL の要件を確かめる。
 確認（LLM）はジョブの中で行い（#6030。`app.features.nl2sql.job_requirement`）、呼び出しは確認を
 含めて `wait_seconds` で job_id を返す。足りない情報・明確でない情報があれば SQL を作らずにジョブを
 `status=needs_clarification` で終え、確認の項目（`requirement.question`。質問・候補・理由。表・列は
@@ -266,7 +265,7 @@ class RequirementAnswerInput(_Input):
 
     @model_validator(mode="after")
     def _require_answer(self) -> RequirementAnswerInput:
-        # 画面の回答前の確認と同じく、候補を選ぶか自由入力のどちらか一方で答える。
+        # 候補を選ぶか自由入力のどちらか一方で答える。
         if bool(self.selected_candidate_ids) == bool(self.free_text.strip()):
             raise ValueError(
                 "selected_candidate_ids か free_text のどちらか一方だけを指定してください。"

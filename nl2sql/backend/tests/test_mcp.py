@@ -295,9 +295,7 @@ class _ReadyRequirementRuntime:
             summary_ja="- 使う表（FROM）: APP.EMPLOYEE",
         )
         # 画面のための profile view・graph は MCP が使わないので作らない。
-        return QuerySessionData.model_construct(  # type: ignore[call-arg]
-            session=session, requirement_state=state
-        )
+        return QuerySessionData.model_construct(session=session, requirement_state=state)
 
     def create_session(
         self,
@@ -305,11 +303,8 @@ class _ReadyRequirementRuntime:
         *,
         actor_user_uuid: str = "",
         actor_is_system_admin: bool = False,
-        profile_confirmed: bool = False,
         input_checked: bool = False,
     ) -> QuerySessionData:
-        assert profile_confirmed is True
-        assert request.clarification_mode == ClarificationMode.GUIDED
         self.created.append(request)
         session = QuerySession(
             id=f"qs-{len(self.sessions) + 1}",

@@ -127,28 +127,3 @@ test.describe("本文幅", { tag: "@responsive" }, () => {
     }
   });
 });
-
-test("回答前の確認の未入力案内は補助テキストで、無効なボタンに関連付ける", { tag: "@responsive" }, async ({ page }) => {
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ data: null, error_messages: ["e2e unmocked"], warning_messages: [] }) })
-  );
-  await mockDatabaseGateReady(page);
-  await page.goto(APP_ROUTES.query);
-  const hint = page.locator("#nl2sql-guided-query-required");
-  await expect(hint).toBeVisible();
-  await expect(hint).not.toHaveAttribute("role", "alert");
-  // 未モックの API の 404 は読み取りの失敗として alert になる。案内の文は alert にしない。
-  await expect(page.getByRole("alert").filter({ hasText: "回答前の確認を始めるには" })).toHaveCount(0);
-  const button = page.getByRole("button", { name: "回答前の確認", exact: true });
-  await expect(button).toBeDisabled();
-  await expect(button).toHaveAccessibleDescription("回答前の確認を始めるには質問を入力してください。");
-  const colors = await hint.evaluate((node) => {
-    const probe = document.createElement("span");
-    probe.style.color = "var(--color-fg-muted)";
-    document.body.append(probe);
-    const muted = getComputedStyle(probe).color;
-    probe.remove();
-    return { hint: getComputedStyle(node).color, muted };
-  });
-  expect(colors.hint).toBe(colors.muted);
-});

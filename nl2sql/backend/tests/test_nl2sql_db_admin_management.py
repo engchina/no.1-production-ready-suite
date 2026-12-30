@@ -3256,51 +3256,6 @@ def test_oracle_adapter_system_admin_select_ai_generation_uses_normal_connection
     assert any("DBMS_CLOUD_AI.GENERATE" in call for call in calls)
 
 
-def test_oracle_adapter_explain_uses_normal_connection_when_deepsec_enabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-
-    class _Cursor:
-        def __enter__(self) -> _Cursor:
-            return self
-
-        def __exit__(self, *_exc: object) -> None:
-            return None
-
-        def execute(self, sql: str, *_args: object) -> None:
-            calls.append(sql)
-
-        def __iter__(self) -> Iterator[tuple[object, ...]]:
-            return iter(())
-
-    class _Connection:
-        def cursor(self) -> _Cursor:
-            return _Cursor()
-
-        def commit(self) -> None:
-            calls.append("COMMIT")
-
-    @contextmanager
-    def normal_connection() -> Iterator[_Connection]:
-        yield _Connection()
-
-    def forbidden_data_connection() -> Iterator[_Connection]:
-        raise AssertionError("EXPLAIN must not use DeepSec data connection")
-
-    settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
-    adapter = OracleNl2SqlAdapter(settings)
-    monkeypatch.setattr(adapter, "runtime_connection", normal_connection)
-    monkeypatch.setattr(adapter, "user_data_connection", forbidden_data_connection)
-
-    with actor_scope("business-user", is_system_admin=False):
-        plan = adapter.explain_select("SELECT ID FROM T1")
-
-    assert plan.available is False
-    assert any("EXPLAIN PLAN" in sql for sql in calls)
-    assert calls[-1] == "COMMIT"
-
-
 def test_oracle_adapter_profiling_uses_actor_connection_and_restores_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

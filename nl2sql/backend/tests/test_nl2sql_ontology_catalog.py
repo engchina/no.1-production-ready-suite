@@ -18,7 +18,6 @@ from app.features.nl2sql.ontology_catalog import (
     build_schema_ontology,
     evolve_schema_ontology,
     find_bounded_shortest_paths,
-    interpret_question_deterministically,
     migrate_profile_ontology_view,
     retrieve_ontology_nodes,
 )
@@ -360,7 +359,7 @@ def test_schema_drift_preserves_missing_edge_endpoints_without_enabling_them(
     )
 
 
-def test_shortest_path_and_interpreter_use_only_approved_profile_whitelist() -> None:
+def test_shortest_path_uses_only_approved_profile_whitelist() -> None:
     ontology = build_schema_ontology(_catalog())
     profile = Nl2SqlProfile(
         id="sales",
@@ -375,50 +374,11 @@ def test_shortest_path_and_interpreter_use_only_approved_profile_whitelist() -> 
     assert len(paths) == 1
     assert paths[0].approved is True
 
-    intent = interpret_question_deterministically(
-        "顧客と注文の件数を上位10件",
-        ontology,
-        view,
-        profile=profile,
-    )
-    assert {entity.name_ja for entity in intent.entities} == {"顧客", "注文"}
-    assert intent.metrics[0].aggregation == "COUNT"
-    assert intent.limit == 10
-    assert len(intent.candidate_paths) == 1
-    assert intent.selected_path_id == intent.candidate_paths[0].id
-    assert not intent.ambiguities
-
     forbidden = view.model_copy(update={"allowed_path_ids": []})
-    blocked = interpret_question_deterministically(
-        "顧客と注文の件数",
-        ontology,
-        forbidden,
-        profile=profile,
+    assert not any(
+        path.approved
+        for path in find_bounded_shortest_paths(ontology, forbidden, customers.id, orders.id)
     )
-    assert not blocked.candidate_paths
-    assert "join_path_not_approved" in {item.code for item in blocked.ambiguities}
-
-
-def test_same_business_name_is_blocking_ambiguity_in_cross_schema_profile() -> None:
-    ontology = build_schema_ontology(_catalog())
-    profile = Nl2SqlProfile(
-        id="all-customer",
-        name="全顧客",
-        allowed_tables=["SALES.CUSTOMERS", "CRM.CUSTOMERS"],
-    )
-    view = migrate_profile_ontology_view(profile, ontology)
-
-    intent = interpret_question_deterministically(
-        "顧客の件数",
-        ontology,
-        view,
-        profile=profile,
-    )
-
-    assert not intent.entities
-    ambiguity = next(item for item in intent.ambiguities if item.code == "ontology_term_ambiguous")
-    assert ambiguity.blocking is True
-    assert ambiguity.options == ["CRM.CUSTOMERS", "SALES.CUSTOMERS"]
 
 
 def test_retrieval_uses_glossary_comment_and_optional_embedding_callback() -> None:

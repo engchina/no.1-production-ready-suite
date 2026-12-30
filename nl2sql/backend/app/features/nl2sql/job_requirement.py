@@ -14,17 +14,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from fastapi import HTTPException
 from pr_backend_core.observability.tracing import ObservedSpan, SpanDisplay, observed_span
 from pydantic import BaseModel, Field
 
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql.models import (
+    AllowedObjects,
     JobCreateRequest,
     JobRequirementOutcome,
     JobRequirementStep,
 )
 from app.features.nl2sql.ontology_models import (
-    ClarificationMode,
     QuerySessionStatus,
     RequirementPhase,
 )
@@ -34,6 +35,7 @@ from app.features.nl2sql.ontology_router import (
     QuerySessionData,
     RequirementApplyRequest,
 )
+from app.features.nl2sql.ontology_service import OntologyNotFoundError, OntologyServiceError
 from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
 from app.features.nl2sql.trace_spans import REQUIREMENT_SPAN, REQUIREMENT_STAGE
 
@@ -94,7 +96,7 @@ class RequirementQuestionOutput(BaseModel):
 
 
 class RequirementOutput(BaseModel):
-    """SQL の生成前の確認の状態（#1441。画面の回答前の確認と同じ session）。"""
+    """SQL の生成前の確認の状態（#1441）。"""
 
     session_id: str
     status: str = Field(
@@ -342,9 +344,7 @@ def decide_requirement(
         )
     if data.session.requirement is None:  # pragma: no cover - guided の session は必ず下書きを持つ
         raise RuntimeError("回答前の確認の要件がありません。")
-    from app.features.nl2sql.router import _with_requirement
-
-    # 画面と同じく、確かめた要件（構造化した要件と書き直した質問の文）で job を作る。質問の文は
+    # 確かめた要件（構造化した要件と書き直した質問の文）で job を作る。質問の文は
     # 利用者の質問のままにし、書き直した文は生成にだけ使う（`generation_question`。#1727）。
     job_request = _with_requirement(
         base.model_copy(
@@ -368,6 +368,45 @@ def decide_requirement(
     return RequirementDecision(requirement=requirement_output(data), job_request=job_request)
 
 
+def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequest:
+    """回答前の確認で反映した要件を job に入れる（#1439）。
+
+    session を検査し（本人・同じ業務プロファイル・反映済み・同じ質問の文）、構造化した要件を
+    `sql_requirement` に、要件で選んだ表を `allowed_objects` の範囲にする。
+    """
+
+    try:
+        spec = ontology_router.ontology_runtime.applied_requirement_spec(
+            req.requirement_session_id or "",
+            actor_user_uuid=str(getattr(principal, "user_uuid", "")),
+            actor_is_system_admin=principal is None
+            or bool(getattr(principal, "is_system_admin", False)),
+            profile_id=req.profile_id or "",
+            question=req.question,
+        )
+    except OntologyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.message_ja) from exc
+    except OntologyServiceError as exc:
+        raise HTTPException(status_code=409, detail=exc.message_ja) from exc
+    requested = {name for name in req.allowed_objects.table_names if name.strip()}
+    tables = [table for table in spec.tables if not requested or table in requested]
+    if not tables:
+        raise HTTPException(
+            status_code=409,
+            detail="回答前の確認で選んだ表が、今回の対象の表に含まれていません。",
+        )
+    allowed = AllowedObjects(
+        table_names=tables,
+        columns={
+            table: columns
+            for table, columns in req.allowed_objects.columns.items()
+            if table in tables
+        },
+        enforce_table_scope=True,
+    )
+    return req.model_copy(update={"sql_requirement": spec, "allowed_objects": allowed})
+
+
 def _requirement_step(
     request: JobCreateRequest,
     step: JobRequirementStep,
@@ -385,11 +424,9 @@ def _requirement_step(
                 question=request.question,
                 profile_id=request.profile_id or "",
                 row_limit=request.row_limit,
-                clarification_mode=ClarificationMode.GUIDED,
             ),
             actor_user_uuid=actor_user_uuid,
             actor_is_system_admin=actor_is_system_admin,
-            profile_confirmed=True,
             input_checked=True,
         )
     data = ontology_router.ontology_runtime.get_session(step.session_id)

@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL の機能とディレクトリ構成"
-version: 1.2.0
+version: 1.2.1
 status: approved
 owner: nl2sql
 created: 2026-10-18
@@ -19,7 +19,7 @@ updated: 2026-12-30
 
 Oracle AI Database の業務データに、自然言語で SQL を生成・検証・実行する SQL 専用の NL2SQL の参照実装。特定の業務ドメインに固定しない。
 
-- **AI 活用**: チャット（3 製品で同じ Agent のチャット。NL2SQL を MCP の `nl2sql_query` で呼ぶ。[D-7348](../../../docs/decisions/D-7348-ai-use-one-set.md)）、自然言語の質問から SQL を生成して実行する（SQL 生成。「回答前の確認」で要件を確かめてから生成できる。[../sql-generation-job.md](../sql-generation-job.md)）、SELECT SQL の直接実行、SQL から質問の生成、実行履歴。
+- **AI 活用**: チャット（3 製品で同じ Agent のチャット。NL2SQL を MCP の `nl2sql_query` で呼ぶ。[D-7348](../../../docs/decisions/D-7348-ai-use-one-set.md)）、自然言語の質問から SQL を生成して実行する（SQL 生成。[../sql-generation-job.md](../sql-generation-job.md)）、SELECT SQL の直接実行、SQL から質問の生成、実行履歴。
 - **データ準備**: DB 管理チャット（自然言語の質問から全種類の Oracle の SQL を生成し、文ごとに分類して、SELECT は押して実行、それ以外は実行確認語で実行する。複数の文は「すべて実行」で上から順に実行し、最初のエラーで止める（#2333）。会話は履歴に残す（#2319）。[../db-admin-chat.md](../db-admin-chat.md)。#2264）、管理 SQL の実行、テーブル・ビュー・データ・コメント・アノテーション・ドメインの管理、用語・同義語、共通ルール、サンプルデータ。
 - **改善・運用**: SQL 生成評価、フィードバック、業務プロファイル（SQL 生成の対象範囲）、オントロジー構築。
 

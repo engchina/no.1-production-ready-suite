@@ -1,8 +1,6 @@
-"""Ontology を利用する NL2SQL query-session API。
+"""オントロジーの API と、SQL の生成前の確認の session の runtime。
 
-既存 ``/preview`` / ``/execute`` を互換 API として残しつつ、新 UI はこの router の
-二段階確認フローを利用する。router 自体は独立しており、application root 側では
-``ontology_router.router`` を include するだけでよい。
+確認の session は MCP の ``nl2sql_query`` のジョブが使う（画面の API は無い。D-7445）。
 """
 
 from __future__ import annotations
@@ -12,47 +10,29 @@ import hashlib
 import json
 import logging
 import math
-import secrets
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
-from typing import Annotated, Any, Literal, NoReturn, cast
-from uuid import uuid4
+from typing import Annotated, Any, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from pr_backend_core import ApiResponse
-from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.observability.model_usage import RunModelUsage, collect_model_usage
-from pr_backend_core.text_match import match_key
 from pr_backend_core.timezones import local_today
-from pr_system_settings.auth.visibility import (
-    OTHERS_CONTENT_FORBIDDEN_MESSAGE,
-    OTHERS_CONTENT_FORBIDDEN_STATUS,
-    OWNER_NOT_FOUND_STATUS,
-    can_access_user_data,
-    can_add_user_content,
-    can_view_all_users_data,
-)
 from pydantic import Field, ValidationError, model_validator
 
 from app.api.concurrency import run_sync_io
 from app.security.domain import Principal
-from app.security.permissions import PROFILE_MANAGE_PERMISSION, SQL_EXECUTE_PERMISSION
-from app.security.request_actor import actor_scope
+from app.security.permissions import PROFILE_MANAGE_PERMISSION
 from app.settings import get_settings
 
-from .client_disconnect import client_disconnect_probe
 from .guardrails import GuardrailBlockedError, checked_fields
 from .models import (
     CLARIFICATION_DEFAULT_MAX_ROUNDS,
     AllowedObjects,
-    ExplainPlanData,
     Nl2SqlProfile,
-    PreviewData,
-    PreviewRequest,
-    QueryResults,
     SchemaCatalog,
     SqlRequirementSpec,
 )
@@ -66,16 +46,12 @@ from .ontology_build import (
     OntologyBuildService,
     UnsupportedOntologyBuildSource,
     build_schema_context_from_catalog,
-    qa_sql_patterns_from_markdown,
-    qa_sql_patterns_from_pairs,
-    select_qa_sql_examples_from_markdown,
 )
 from .ontology_catalog import (
     SchemaOntology,
     build_schema_ontology,
     evolve_schema_ontology,
     find_bounded_shortest_paths,
-    interpret_question_deterministically,
     migrate_profile_ontology_view,
     retrieve_ontology_nodes,
 )
@@ -85,7 +61,6 @@ from .ontology_models import (
     ClarificationMode,
     ColumnQueryPolicy,
     DisplayedGraph,
-    GraphPatch,
     MetricDefinition,
     OntologyBuildJob,
     OntologyContextHit,
@@ -107,17 +82,12 @@ from .ontology_models import (
     OntologySourceKind,
     OntologySourceRole,
     OntologySourceStatus,
-    OntologySqlGenerationContext,
     ProfileOntologyView,
-    ProfileRecommendation,
-    ProfileRecommendationCandidateV2,
     QuerySession,
     QuerySessionCreate,
     QuerySessionStatus,
-    QuestionIntentGraph,
     RequirementAnswerRecord,
     RequirementState,
-    SqlConfirmationRequest,
     utc_now,
     without_removed_fields,
 )
@@ -125,8 +95,6 @@ from .ontology_observability import (
     observe_stage,
     record_clarification,
     record_context_hits,
-    record_findings,
-    record_profile_recommendation,
     record_transition,
 )
 from .ontology_semantic_layer import SemanticLayer, parse_layer, render_layer
@@ -137,13 +105,11 @@ from .ontology_service import (
     OntologyIntegrityError,
     OntologyNotFoundError,
     OntologyQuerySessionService,
-    OntologyServiceError,
     OntologyStateConflictError,
     OntologyVersionConflictError,
 )
 from .ontology_sources import OntologySourceStorage
 from .ontology_store import (
-    IDEMPOTENCY_KEY_STORAGE_MAX_BYTES,
     InMemoryOntologyStore,
     OntologyCollection,
     OntologyStore,
@@ -170,7 +136,6 @@ from .sql_requirement import (
     generation_spec,
     unresolved_items,
 )
-from .structured_outputs import format_schema, strict_schema
 
 logger = logging.getLogger(__name__)
 
@@ -243,165 +208,6 @@ _MARKDOWN_DRAFT_ARTIFACT_TYPE = "ontology_markdown_draft"
 _MARKDOWN_PUBLISHED_ARTIFACT_TYPE = "ontology_markdown_published"
 _MARKDOWN_LLM_ARTIFACT_TYPE = "ontology_llm_markdown"
 _MARKDOWN_RENDERER_VERSION = "markdown_ontology_v1"
-_QUESTION_INTENT_SCHEMA_VERSION = "question_intent_graph_v1"
-_QUESTION_INTENT_PROMPT_VERSION = "question_intent_interpreter_v2"
-_INTENT_FALLBACK_LOG_MAX_FIELDS = 20
-_LEGACY_AMBIGUITY_KIND_CODES: Mapping[str, str] = {
-    "extract_items": "OUTPUT_UNCLEAR",
-    "output": "OUTPUT_UNCLEAR",
-    "outputs": "OUTPUT_UNCLEAR",
-    "conditions": "FILTER_VALUE_UNCLEAR",
-    "condition": "FILTER_VALUE_UNCLEAR",
-    "filter": "FILTER_VALUE_UNCLEAR",
-    "filters": "FILTER_VALUE_UNCLEAR",
-    "time_range": "TIME_RANGE_UNCLEAR",
-    "date_range": "TIME_RANGE_UNCLEAR",
-    "granularity": "GRANULARITY_UNCLEAR",
-    "relationship_path": "RELATIONSHIP_PATH_UNCLEAR",
-    "relationship": "RELATIONSHIP_PATH_UNCLEAR",
-    "business_meaning": "BUSINESS_MEANING_UNCLEAR",
-}
-
-
-def _idempotency_storage_key(request_key: str) -> str:
-    """Oracle の key 列へ収まる決定論的な storage identity を返す。"""
-
-    if len(request_key.encode("utf-8")) <= IDEMPOTENCY_KEY_STORAGE_MAX_BYTES:
-        return request_key
-    return f"sha256:{hashlib.sha256(request_key.encode('utf-8')).hexdigest()}"
-
-
-def _question_intent_json_schema() -> dict[str, Any]:
-    schema = QuestionIntentGraph.model_json_schema()
-    schema["properties"].pop("created_at", None)
-    # Any の filter 値は wire では JSON 文字列。domain へ戻す際に型を復元する。
-    fields = schema["$defs"]["IntentFilter"]["properties"]
-    fields.pop("value")
-    fields["value_json"] = {
-        "type": "string",
-        "description": "JSON encoded filter value: string, number, boolean, null, array or object.",
-    }
-    return strict_schema(schema)
-
-
-def _question_intent_response_format() -> dict[str, Any]:
-    return format_schema(_question_intent_json_schema(), _QUESTION_INTENT_SCHEMA_VERSION)
-
-
-def _decode_question_intent_output(raw: str) -> dict[str, Any]:
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("intent must be an object")
-    for item in parsed.get("filters", []):
-        if not isinstance(item, dict):
-            raise ValueError("filter must be an object")
-        if "value_json" in item:
-            item["value"] = json.loads(item.pop("value_json"))
-    return parsed
-
-
-def _question_intent_minimum_example(
-    *,
-    question: str,
-    ontology_revision_id: str,
-    profile_view_id: str,
-) -> dict[str, Any]:
-    return {
-        "version": 1,
-        "question_original": question,
-        "question_effective": question,
-        "profile_view_id": profile_view_id,
-        "ontology_revision_id": ontology_revision_id,
-        "entities": [],
-        "metrics": [],
-        "dimensions": [],
-        "filters": [],
-        "time_range": None,
-        "granularity": "",
-        "sorts": [],
-        "limit": None,
-        "candidate_paths": [],
-        "selected_path_id": None,
-        "ambiguities": [],
-        "confidence": 0.0,
-    }
-
-
-def _normalize_question_intent_payload(payload: object) -> object:
-    if not isinstance(payload, Mapping):
-        return payload
-    normalized = dict(payload)
-    ambiguities = normalized.get("ambiguities")
-    if isinstance(ambiguities, list):
-        normalized["ambiguities"] = [_normalize_intent_ambiguity(item) for item in ambiguities]
-    return normalized
-
-
-def _normalize_intent_ambiguity(value: object) -> object:
-    if not isinstance(value, Mapping):
-        return value
-    normalized = dict(value)
-    raw_kind = normalized.get("kind")
-    if isinstance(raw_kind, str):
-        kind = raw_kind.strip()
-        if kind in _LEGACY_AMBIGUITY_KIND_CODES:
-            normalized.pop("kind", None)
-            raw_code = normalized.get("code")
-            if not isinstance(raw_code, str) or not raw_code.strip():
-                normalized["code"] = _LEGACY_AMBIGUITY_KIND_CODES[kind]
-    options = normalized.get("options")
-    if isinstance(options, list):
-        normalized["options"] = [_normalize_intent_ambiguity_option(item) for item in options]
-    return normalized
-
-
-def _normalize_intent_ambiguity_option(value: object) -> object:
-    if isinstance(value, str):
-        return value
-    if not isinstance(value, Mapping):
-        return value
-    if not set(value).issubset({"label_ja", "value"}):
-        return value
-    label = value.get("label_ja")
-    if isinstance(label, str) and label.strip():
-        return label.strip()
-    return value
-
-
-def _validation_error_paths(exc: ValidationError) -> list[str]:
-    paths: list[str] = []
-    for item in exc.errors(include_input=False):
-        loc = item.get("loc", ())
-        if isinstance(loc, tuple | list):
-            paths.append(".".join(str(part) for part in loc))
-        else:
-            paths.append(str(loc))
-    return paths
-
-
-def _log_intent_enterprise_ai_fallback(
-    *,
-    reason: str,
-    model: str,
-    exc: BaseException | None = None,
-    violation_kind: str = "",
-    violation_count: int = 0,
-) -> None:
-    extra: dict[str, Any] = {
-        "fallback_reason": reason,
-        "error_type": exc.__class__.__name__ if exc is not None else "",
-        "model": model,
-        "prompt_version": _QUESTION_INTENT_PROMPT_VERSION,
-        "schema_version": _QUESTION_INTENT_SCHEMA_VERSION,
-    }
-    if isinstance(exc, ValidationError):
-        paths = _validation_error_paths(exc)
-        extra["field_error_count"] = len(paths)
-        extra["field_paths"] = paths[:_INTENT_FALLBACK_LOG_MAX_FIELDS]
-    if violation_kind:
-        extra["scope_violation_kind"] = violation_kind
-        extra["scope_violation_count"] = violation_count
-    logger.warning("ontology_intent_enterprise_ai_fallback", extra=extra)
 
 
 class QuerySessionApiCreate(OntologyContract):
@@ -409,8 +215,6 @@ class QuerySessionApiCreate(OntologyContract):
     profile_id: str = Field(min_length=1)
     allowed_objects: AllowedObjects = Field(default_factory=AllowedObjects)
     row_limit: int | None = Field(default=None, ge=1, le=5000)
-    profile_confirmation_token: str = ""
-    clarification_mode: ClarificationMode = ClarificationMode.REVIEW_ONLY
 
 
 class ClarificationAnswerRequest(OntologyContract):
@@ -426,48 +230,11 @@ class RequirementApplyRequest(OntologyContract):
     base_version: int = Field(ge=1)
 
 
-class OntologyProfileRecommendationRequest(OntologyContract):
-    question: str = Field(min_length=1)
-    limit: int = Field(default=3, ge=1, le=3)
-
-
-class OntologyProfileRecommendationData(OntologyContract):
-    recommendation: ProfileRecommendation
-
-
-class ProfileRecommendationConfirmationRequest(OntologyContract):
-    selected_profile_id: str = Field(min_length=1)
-    selected_revision_id: str = Field(min_length=1)
-
-
-class ProfileRecommendationConfirmationData(OntologyContract):
-    recommendation: ProfileRecommendation
-    confirmation_token: str = Field(min_length=1)
-
-
 class OntologyContextSearchRequest(OntologyContract):
     question: str = Field(min_length=1)
     ontology_revision_id: str = Field(min_length=1)
     top_k: int = Field(default=8, ge=1, le=24)
     max_hops: int = Field(default=2, ge=1, le=3)
-
-
-class GenerateSqlRequest(OntologyContract):
-    intent_version: int = Field(ge=1)
-    base_version: int = Field(ge=1)
-    ontology_revision_id: str = Field(min_length=1)
-    confirm_intent: Literal[True]
-
-
-class ImprovementProposalRequest(OntologyContract):
-    title_ja: str = ""
-    description_ja: str = ""
-    kind: OntologyProposalKind = OntologyProposalKind.QUERY_EXAMPLE
-    proposal_payload: OntologyProposalPayload = Field(default_factory=OntologyProposalPayload)
-    patch: GraphPatch | None = None
-    base_revision_id: str = ""
-    intent_version: int | None = Field(default=None, ge=1)
-    summary: str = ""
 
 
 class OntologyDraftRequest(OntologyContract):
@@ -507,27 +274,6 @@ class OntologyPublishRequest(OntologyContract):
     profile_id: str = ""
 
 
-class SqlBindingRequest(OntologyContract):
-    session_id: str = Field(min_length=1)
-    artifact_id: str = Field(min_length=1)
-    ontology_revision_id: str = Field(min_length=1)
-    intent_version: int = Field(ge=1)
-    sql_hash: str = Field(min_length=1)
-    validation_hash: str = Field(min_length=1)
-    generation_context_hash: str = Field(min_length=1)
-    confirm_sql: Literal[True]
-
-    def binding(self) -> SqlConfirmationRequest:
-        return SqlConfirmationRequest(
-            artifact_id=self.artifact_id,
-            ontology_revision_id=self.ontology_revision_id,
-            intent_version=self.intent_version,
-            sql_hash=self.sql_hash,
-            validation_hash=self.validation_hash,
-            generation_context_hash=self.generation_context_hash,
-        )
-
-
 class ProfileOntologyViewPatch(OntologyContract):
     """Profile view で編集可能な業務 metadata だけを更新する。"""
 
@@ -547,9 +293,6 @@ class QueryRuntimeContext(OntologyContract):
     generation_projection: bool = False
     allowed_objects: AllowedObjects
     row_limit: int | None = Field(default=None, ge=1, le=5000)
-    retrieved_node_ids: list[str] = Field(default_factory=list)
-    profile_recommendation_id: str = ""
-    profile_selection_source: str = "legacy"
     # 回答前の確認で、公開版のオントロジーの業務の概念を使うか（公開版が古ければ使わない。#1439）。
     requirement_ontology_current: bool = True
 
@@ -582,17 +325,7 @@ class ProfileOntologyViewData(OntologyContract):
 
 class QuerySessionData(OntologyContract):
     session: QuerySession
-    profile_ontology_view: ProfileOntologyView
-    ontology_graph: OntologyGraphData
-    preview: PreviewData | None = None
-    result: QueryResults | None = None
-    performance_check: ExplainPlanData | None = None
-    ontology_trace_summary: dict[str, Any] = Field(default_factory=dict)
     requirement_state: RequirementState | None = None
-
-
-class QueryExecutionData(QuerySessionData):
-    result: QueryResults
 
 
 class OntologyProposalReviewData(OntologyContract):
@@ -647,9 +380,6 @@ class OntologyApiRuntime:
         self._session_views: dict[str, ProfileOntologyView] = {}
         self._profile_view_overrides: dict[tuple[str, str], ProfileOntologyView] = {}
         self._contexts: dict[str, QueryRuntimeContext] = {}
-        self._previews: dict[str, PreviewData] = {}
-        self._results: dict[str, QueryResults] = {}
-        self._plans: dict[str, ExplainPlanData] = {}
         self._session_sweep_lock = RLock()
         self._last_session_sweep_at: float | None = None
         self._embeddings: dict[str, dict[str, list[float]]] = {}
@@ -672,9 +402,6 @@ class OntologyApiRuntime:
             self._session_views.clear()
             self._profile_view_overrides.clear()
             self._contexts.clear()
-            self._previews.clear()
-            self._results.clear()
-            self._plans.clear()
             self._embeddings.clear()
             self._query_embeddings.clear()
             self._store_etags.clear()
@@ -2318,173 +2045,6 @@ class OntologyApiRuntime:
         profile = getattr(self.legacy_service, "profile", None)
         return [profile] if isinstance(profile, Nl2SqlProfile) and not profile.archived else []
 
-    def recommend_profiles(
-        self,
-        request: OntologyProfileRecommendationRequest,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-        actor_user_uuid: str = "",
-    ) -> ProfileRecommendation:
-        with self._lock:
-            ontology = self._runtime_structure_graph()
-            question_key = match_key(request.question)
-            entries: list[tuple[Nl2SqlProfile, ProfileOntologyView, list[str], list[str]]] = []
-            revision_by_profile: dict[str, str] = {}
-            for profile in self._active_profiles():
-                if allowed_profile_ids is not None and profile.id not in allowed_profile_ids:
-                    continue
-                # Markdown 公開版がある profile は、問い合わせ(create_session)と
-                # 同じ公開版を基準にする。
-                try:
-                    profile_ontology = self._query_ontology(profile.id)
-                except OntologyGateBlockedError as exc:
-                    if exc.code != "ONTOLOGY_REBUILD_REQUIRED":
-                        raise
-                    # この旧公開版の再公開は他のプロファイルの推薦を妨げない。
-                    continue
-                revision_by_profile[profile.id] = profile_ontology.revision.id
-                view = self._base_profile_view(profile, profile_ontology)
-                profile_ontology, view, _, _ = self._profile_graph_scope(
-                    profile.id, profile_ontology, view
-                )
-                node_by_id = {node.id: node for node in profile_ontology.nodes}
-                scenario_terms = [
-                    *view.activation_scenarios_ja,
-                    *view.activation_keywords,
-                    profile.name,
-                    profile.category,
-                    profile.description,
-                    *profile.glossary.keys(),
-                ]
-                node_terms = [
-                    value
-                    for node_id in view.node_ids
-                    if (node := node_by_id.get(node_id)) is not None
-                    for value in [
-                        node.business_name_ja,
-                        node.description_ja,
-                        *node.aliases,
-                    ]
-                    if value
-                ]
-                entries.append((profile, view, scenario_terms, node_terms))
-
-            embedding_scores: dict[str, float] = {}
-            embedding_client = getattr(self.legacy_service, "_embedding_client", None)
-            configured = getattr(embedding_client, "is_configured", None)
-            embed = getattr(embedding_client, "embed_texts", None)
-            if entries and callable(configured) and configured() and callable(embed):
-                contexts = [
-                    "\n".join(
-                        item for item in [*scenario_terms, *node_terms] if item and item.strip()
-                    )
-                    for _profile, _view, scenario_terms, node_terms in entries
-                ]
-                try:
-                    vectors = cast(list[list[float]], embed([request.question, *contexts]))
-                    query_vector = vectors[0]
-
-                    def cosine(right: list[float]) -> float:
-                        denominator = math.sqrt(
-                            sum(value * value for value in query_vector)
-                        ) * math.sqrt(sum(value * value for value in right))
-                        if denominator <= 0.0:
-                            return 0.0
-                        return max(
-                            0.0,
-                            min(
-                                1.0,
-                                sum(
-                                    left * value
-                                    for left, value in zip(query_vector, right, strict=True)
-                                )
-                                / denominator,
-                            ),
-                        )
-
-                    embedding_scores = {
-                        profile.id: cosine(vector)
-                        for (profile, _view, _scenarios, _nodes), vector in zip(
-                            entries, vectors[1:], strict=True
-                        )
-                    }
-                except Exception:
-                    logger.warning(
-                        "ontology_profile_recommendation_embedding_failed", exc_info=True
-                    )
-
-            candidates: list[ProfileRecommendationCandidateV2] = []
-            for profile, view, scenario_terms, node_terms in entries:
-                matched_scenarios = sorted(
-                    {
-                        term
-                        for term in view.activation_scenarios_ja
-                        if len(match_key(term)) >= 2 and match_key(term) in question_key
-                    }
-                )
-                matched_terms = sorted(
-                    {
-                        term
-                        for term in [*scenario_terms, *node_terms]
-                        if len(match_key(term)) >= 2 and match_key(term) in question_key
-                    },
-                    key=lambda value: (-len(value), value),
-                )[:12]
-                embedding_score = embedding_scores.get(profile.id, 0.0)
-                if not matched_terms and embedding_score < 0.45:
-                    continue
-                raw_score = sum(1.5 if term in matched_scenarios else 1.0 for term in matched_terms)
-                score = max(min(1.0, raw_score / 4.0), embedding_score * 0.8)
-                reasons = []
-                if matched_scenarios:
-                    reasons.append(
-                        f"適用場面「{'、'.join(matched_scenarios[:2])}」と一致しました。"
-                    )
-                if matched_terms:
-                    reasons.append(f"用語「{'、'.join(matched_terms[:4])}」が一致しました。")
-                if embedding_score >= 0.45:
-                    reasons.append(
-                        f"場面・説明の意味類似度は {round(embedding_score * 100)}% です。"
-                    )
-                candidates.append(
-                    ProfileRecommendationCandidateV2(
-                        profile_id=profile.id,
-                        profile_name=profile.name,
-                        ontology_revision_id=revision_by_profile[profile.id],
-                        score=score,
-                        matched_scenarios_ja=matched_scenarios,
-                        matched_terms=matched_terms,
-                        reasons_ja=reasons,
-                    )
-                )
-            candidates.sort(key=lambda item: (-item.score, item.profile_id))
-            now = utc_now()
-            recommendation = ProfileRecommendation(
-                id=f"ontology_recommendation_{uuid4().hex}",
-                question_hash=hashlib.sha256(request.question.strip().encode("utf-8")).hexdigest(),
-                ontology_revision_id=ontology.revision.id,
-                candidates=candidates[: request.limit],
-                created_at=now,
-                expires_at=now
-                + timedelta(seconds=get_settings().nl2sql_ontology_confirmation_ttl_seconds),
-            )
-            self.store.save_document(
-                "recommendations",
-                {
-                    "recommendation_id": recommendation.id,
-                    "question_hash": recommendation.question_hash,
-                    "status": "pending",
-                    "payload": recommendation.model_dump(mode="json"),
-                    "confirmation_token_hash": "",  # nosec B105
-                    # 推薦を作った利用者。確定は本人だけ（#6206）。応答の payload には入れない。
-                    "actor_user_uuid": actor_user_uuid,
-                },
-            )
-            record_profile_recommendation(
-                "with_candidates" if recommendation.candidates else "no_candidates"
-            )
-            return recommendation
-
     def materialize_profile_view(self, profile_id: str) -> ProfileOntologyView:
         """互換 API から active revision のプロファイル範囲を明示的に再生成する。"""
 
@@ -2548,121 +2108,6 @@ class OntologyApiRuntime:
                 self._persist_profile_view(view)
                 views.append(view.model_copy(deep=True))
             return views
-
-    def profile_recommendation_owner(self, recommendation_id: str) -> str:
-        """推薦を作った利用者（確定の前の本人の判定に使う。#6206）。作成者の無い推薦は空文字。"""
-
-        with self._lock:
-            document = self.store.get_document(
-                "recommendations", {"recommendation_id": recommendation_id}
-            )
-        if document is None:
-            raise OntologyNotFoundError(
-                "PROFILE_RECOMMENDATION_NOT_FOUND",
-                "業務プロファイル推薦が見つかりません。",
-            )
-        return str(document.get("actor_user_uuid") or "").strip()
-
-    def confirm_profile_recommendation(
-        self,
-        recommendation_id: str,
-        request: ProfileRecommendationConfirmationRequest,
-    ) -> tuple[ProfileRecommendation, str]:
-        with self._lock:
-            document = self.store.get_document(
-                "recommendations", {"recommendation_id": recommendation_id}
-            )
-            if document is None:
-                raise OntologyNotFoundError(
-                    "PROFILE_RECOMMENDATION_NOT_FOUND",
-                    "業務プロファイル推薦が見つかりません。",
-                )
-            recommendation = ProfileRecommendation.model_validate(document["payload"])
-            if recommendation.expires_at <= utc_now():
-                raise OntologyStateConflictError(
-                    "PROFILE_RECOMMENDATION_EXPIRED",
-                    "業務プロファイル推薦の有効期限が切れました。再判定してください。",
-                )
-            profile = self._strict_profile(request.selected_profile_id)
-            # 推薦候補は profile ごとの基準 revision を持つ(Markdown 公開版がある profile は
-            # 公開版)。候補外を手動で選んだ場合は推薦全体の revision と照合し、保存は profile の
-            # 現在の基準にする。
-            candidate = next(
-                (item for item in recommendation.candidates if item.profile_id == profile.id),
-                None,
-            )
-            ontology = self._query_ontology(profile.id)
-            if candidate is not None:
-                expected_revision_id = candidate.ontology_revision_id
-                current_revision_id = ontology.revision.id
-            else:
-                expected_revision_id = recommendation.ontology_revision_id
-                current_revision_id = self._runtime_structure_graph().revision.id
-            if (
-                request.selected_revision_id != expected_revision_id
-                or request.selected_revision_id != current_revision_id
-            ):
-                raise OntologyVersionConflictError(
-                    "PROFILE_RECOMMENDATION_REVISION_CHANGED",
-                    "Ontology revision が更新されています。再判定してください。",
-                )
-            token = secrets.token_urlsafe(32)
-            confirmed = recommendation.model_copy(
-                update={
-                    "selected_profile_id": profile.id,
-                    "selected_revision_id": ontology.revision.id,
-                    "confirmed_at": utc_now(),
-                },
-                deep=True,
-            )
-            self.store.save_document(
-                "recommendations",
-                {
-                    "recommendation_id": recommendation.id,
-                    "question_hash": recommendation.question_hash,
-                    "status": "confirmed",
-                    "payload": confirmed.model_dump(mode="json"),
-                    "confirmation_token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
-                    "actor_user_uuid": str(document.get("actor_user_uuid") or ""),
-                },
-                expected_etag=str(document["etag"]),
-            )
-            recommended_profile_id = (
-                recommendation.candidates[0].profile_id if recommendation.candidates else ""
-            )
-            record_profile_recommendation(
-                "accepted" if recommended_profile_id == profile.id else "manually_changed"
-            )
-            return confirmed, token
-
-    def _validate_profile_confirmation(
-        self,
-        request: QuerySessionApiCreate,
-        ontology: SchemaOntology,
-    ) -> str:
-        if not get_settings().nl2sql_ontology_profile_confirmation_required:
-            return ""
-        token_hash = hashlib.sha256(request.profile_confirmation_token.encode("utf-8")).hexdigest()
-        question_hash = hashlib.sha256(request.question.strip().encode("utf-8")).hexdigest()
-        for document in self.store.list_documents("recommendations", {"status": "confirmed"}):
-            if not secrets.compare_digest(
-                str(document.get("confirmation_token_hash") or ""), token_hash
-            ):
-                continue
-            recommendation = ProfileRecommendation.model_validate(document["payload"])
-            if recommendation.expires_at <= utc_now():
-                break
-            if (
-                recommendation.question_hash != question_hash
-                or recommendation.selected_profile_id != request.profile_id
-                or recommendation.selected_revision_id != ontology.revision.id
-            ):
-                break
-            return recommendation.id
-        raise OntologyGateBlockedError(
-            "PROFILE_CONFIRMATION_REQUIRED",
-            "推薦された業務プロファイルを確認してから問い合わせを開始してください。",
-        )
 
     def _profile_graph_scope(
         self, profile_id: str, ontology: SchemaOntology, view: ProfileOntologyView
@@ -2942,15 +2387,13 @@ class OntologyApiRuntime:
         *,
         actor_user_uuid: str = "",
         actor_is_system_admin: bool = False,
-        profile_confirmed: bool = False,
         input_checked: bool = False,
-        cancelled: Callable[[], bool] = lambda: False,
     ) -> QuerySessionData:
-        """`profile_confirmed` は、呼び出し元が業務プロファイルを明示して選んだ（MCP の
-        `nl2sql_query` の `profile_id`。#1441）ときに、推薦の確認（確認の token）を省く。
-        `input_checked` は、入口（MCP の `nl2sql_query`）が質問の安全チェックを済ませたことを示す
-        （#5110。同じ質問を検査し直さない）。
-        `cancelled` は画面が待つのをやめたか（確認の LLM の前でやめる）。"""
+        """SQL の生成前の確認を始める（MCP の `nl2sql_query`。#1441）。
+
+        `input_checked` は、入口が質問の安全チェックを済ませたことを示す（#5110。同じ質問を
+        検査し直さない）。
+        """
 
         # 質問は LLM に入る前に安全チェックを当てる。止めた質問は保存しない（#5063）。
         if not input_checked:
@@ -2983,13 +2426,7 @@ class OntologyApiRuntime:
                     # 回答前の確認はオントロジーが「あれば使う」（#1439）。公開版が Profile・
                     # Schema の変更より古いときは、業務の概念を使わずに Schema と業務プロファイルで
                     # 確かめる。
-                    if request.clarification_mode != ClarificationMode.GUIDED:
-                        raise
                     ontology_current = False
-            # MCP の nl2sql_query は profile_id を明示する（profile_confirmed。#1441）。
-            recommendation_id = (
-                "" if profile_confirmed else self._validate_profile_confirmation(request, ontology)
-            )
             base_view = self._base_profile_view(profile, ontology)
             allowed = self.legacy_service.resolve_allowed_objects(
                 profile.id,
@@ -3004,72 +2441,17 @@ class OntologyApiRuntime:
             ontology, view, profile_scope, _ = self._profile_graph_scope(profile.id, ontology, view)
             allowed = self._permitted_query_objects(allowed, profile_scope)
             self.sessions.register_profile_view(view)
-        if request.clarification_mode == ClarificationMode.GUIDED:
-            return self._create_requirement_session(
-                request,
-                profile=profile,
-                ontology=ontology,
-                view=view,
-                allowed=allowed,
-                business_release_id=business_release_id,
-                recommendation_id=recommendation_id,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                ontology_current=ontology_current,
-                cancelled=cancelled,
-            )
-        with observe_stage("interpret"):
-            intent = self._interpret_question(
-                request.question,
-                profile,
-                ontology,
-                view,
-            )
-        with self._lock:
-            # LLM 呼び出し中に revision が公開・置換されていたら stale session を作らない
-            current_ontology = self._query_ontology(request.profile_id)
-            if current_ontology.revision.id != ontology.revision.id:
-                raise OntologyVersionConflictError(
-                    "ONTOLOGY_REVISION_CHANGED",
-                    "Ontology revision が更新されました。もう一度実行してください。",
-                )
-            row_limit = request.row_limit
-            if intent.limit is None and row_limit is not None:
-                intent.limit = row_limit
-            session = self.sessions.create_session(
-                QuerySessionCreate(
-                    question=request.question,
-                    profile_id=profile.id,
-                    profile_view_id=view.id,
-                    ontology_revision_id=ontology.revision.id,
-                    business_release_id=business_release_id,
-                    intent=intent,
-                    clarification_mode=request.clarification_mode,
-                    actor_user_uuid=actor_user_uuid,
-                    actor_is_system_admin=actor_is_system_admin,
-                )
-            )
-            context = QueryRuntimeContext(
-                generation_projection=True,
-                allowed_objects=allowed,
-                row_limit=row_limit,
-                retrieved_node_ids=sorted(
-                    {item.ontology_node_id for item in intent.entities if item.ontology_node_id}
-                    | {item.ontology_node_id for item in intent.metrics if item.ontology_node_id}
-                    | {item.ontology_node_id for item in intent.dimensions if item.ontology_node_id}
-                ),
-                profile_recommendation_id=recommendation_id,
-                profile_selection_source="confirmed" if recommendation_id else "legacy",
-            )
-            self._session_views[session.id] = view
-            self._contexts[session.id] = context
-            self._persist_session(session, context=context)
-            record_transition(
-                session_id=session.id,
-                revision_id=session.ontology_revision_id,
-                state=session.status.value,
-            )
-            return self._session_data(session)
+        return self._create_requirement_session(
+            request,
+            profile=profile,
+            ontology=ontology,
+            view=view,
+            allowed=allowed,
+            business_release_id=business_release_id,
+            actor_user_uuid=actor_user_uuid,
+            actor_is_system_admin=actor_is_system_admin,
+            ontology_current=ontology_current,
+        )
 
     # --- 回答前の確認（#1439） -------------------------------------------------
 
@@ -3162,11 +2544,9 @@ class OntologyApiRuntime:
         view: ProfileOntologyView,
         allowed: AllowedObjects,
         business_release_id: str,
-        recommendation_id: str,
         actor_user_uuid: str,
         actor_is_system_admin: bool,
         ontology_current: bool = True,
-        cancelled: Callable[[], bool] = lambda: False,
     ) -> QuerySessionData:
         """Schema・業務プロファイル・オントロジーで、LLM 1 回の SQL の要件の下書きを作る。"""
 
@@ -3178,8 +2558,6 @@ class OntologyApiRuntime:
             allowed=allowed,
             business_release_id=business_release_id if ontology_current else "",
         )
-        if cancelled():
-            raise OntologyStateConflictError("REQUIREMENT_CANCELLED", "確認を中止しました。")
         if not ontology_current:
             context.ontology_concepts = []
         if not context.tables:
@@ -3228,8 +2606,6 @@ class OntologyApiRuntime:
                 generation_projection=True,
                 allowed_objects=allowed,
                 row_limit=request.row_limit,
-                profile_recommendation_id=recommendation_id,
-                profile_selection_source="confirmed" if recommendation_id else "legacy",
                 requirement_ontology_current=ontology_current,
             )
             self._session_views[session.id] = view
@@ -3242,86 +2618,6 @@ class OntologyApiRuntime:
             )
             record_clarification(outcome="started")
             return self._session_data(session)
-
-    def create_session_idempotent(
-        self,
-        request: QuerySessionApiCreate,
-        *,
-        idempotency_key: str,
-        actor_user_uuid: str = "",
-        actor_is_system_admin: bool = False,
-        cancelled: Callable[[], bool] = lambda: False,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "create_query_session",
-            idempotency_key,
-            {
-                "request": request.model_dump(mode="json"),
-                "actor_user_uuid": actor_user_uuid,
-                "actor_is_system_admin": actor_is_system_admin,
-            },
-            lambda: self.create_session(
-                request,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                cancelled=cancelled,
-            ),
-        )
-
-    def answer_clarification_idempotent(
-        self,
-        session_id: str,
-        request: ClarificationAnswerRequest,
-        *,
-        idempotency_key: str,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "answer_query_clarification",
-            idempotency_key,
-            {"session_id": session_id, "request": request.model_dump(mode="json")},
-            lambda: self.answer_clarification(session_id, request),
-        )
-
-    def apply_requirement_idempotent(
-        self,
-        session_id: str,
-        request: RequirementApplyRequest,
-        *,
-        idempotency_key: str,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "apply_query_requirement",
-            idempotency_key,
-            {"session_id": session_id, "request": request.model_dump(mode="json")},
-            lambda: self.apply_requirement(session_id, request),
-        )
-
-    def cancel_session_idempotent(
-        self,
-        session_id: str,
-        *,
-        idempotency_key: str,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "cancel_query_session",
-            idempotency_key,
-            {"session_id": session_id},
-            lambda: self.cancel_session(session_id),
-        )
-
-    def generate_sql_idempotent(
-        self,
-        session_id: str,
-        request: GenerateSqlRequest,
-        *,
-        idempotency_key: str,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "generate_query_sql",
-            idempotency_key,
-            {"session_id": session_id, "request": request.model_dump(mode="json")},
-            lambda: self.generate_sql(session_id, request),
-        )
 
     def published_graph_snapshot_for_job(
         self,
@@ -3415,486 +2711,6 @@ class OntologyApiRuntime:
         raise OntologyNotFoundError(
             "ONTOLOGY_REBUILD_REQUIRED", "問い合わせ用の公開版で新しい質問を開始してください。"
         )
-
-    def confirm_sql_idempotent(
-        self,
-        session_id: str,
-        request: SqlConfirmationRequest,
-        *,
-        idempotency_key: str,
-    ) -> QuerySessionData:
-        return self._run_session_idempotent(
-            "confirm_query_sql",
-            idempotency_key,
-            {"session_id": session_id, "request": request.model_dump(mode="json")},
-            lambda: self.confirm_sql(session_id, request),
-        )
-
-    def execute_idempotent(
-        self,
-        session_id: str,
-        request: SqlConfirmationRequest,
-        *,
-        idempotency_key: str,
-        actor_user_uuid: str = "",
-        actor_is_system_admin: bool = False,
-    ) -> QueryExecutionData:
-        data = self._run_session_idempotent(
-            "execute_query_session",
-            idempotency_key,
-            {
-                "session_id": session_id,
-                "request": request.model_dump(mode="json"),
-                "actor_user_uuid": actor_user_uuid,
-                "actor_is_system_admin": actor_is_system_admin,
-            },
-            lambda: self.execute(
-                session_id,
-                request,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-            ),
-        )
-        payload = data.model_dump()
-        if payload.get("result") is None and self._results.get(session_id) is not None:
-            payload["result"] = self._results[session_id]
-        return QueryExecutionData.model_validate(payload)
-
-    def _run_session_idempotent(
-        self,
-        operation: str,
-        idempotency_key: str,
-        request_payload: Mapping[str, Any],
-        callback: Callable[[], QuerySessionData],
-    ) -> QuerySessionData:
-        request_key = idempotency_key.strip()
-        if not request_key:
-            raise OntologyIntegrityError(
-                "IDEMPOTENCY_KEY_REQUIRED",
-                "Idempotency-Key header を指定してください。",
-            )
-        key = _idempotency_storage_key(request_key)
-        self._ensure_store()
-        request_hash = hashlib.sha256(
-            canonical_json({"operation": operation, "payload": request_payload}).encode("utf-8")
-        ).hexdigest()
-        existing = self.store.get_document(
-            "idempotency",
-            {"operation": operation, "idempotency_key": key},
-        )
-        if existing is not None:
-            if existing.get("request_hash") != request_hash:
-                raise OntologyVersionConflictError(
-                    "IDEMPOTENCY_KEY_REUSED",
-                    "同じ Idempotency-Key が異なる payload で再利用されました。",
-                )
-            resource_id = str(existing.get("resource_id") or "")
-            if resource_id:
-                return self.get_session(resource_id)
-        data = callback()
-        self.store.save_document(
-            "idempotency",
-            {
-                "operation": operation,
-                "idempotency_key": key,
-                "request_hash": request_hash,
-                "resource_id": data.session.id,
-                "status": data.session.status.value,
-                "payload": {
-                    "operation": operation,
-                    "idempotency_key": key,
-                    "request_hash": request_hash,
-                    "resource_id": data.session.id,
-                    "status": data.session.status.value,
-                },
-            },
-            expected_etag=None,
-        )
-        return data
-
-    def _compile_sql_generation_context(
-        self,
-        *,
-        session: QuerySession,
-        intent: QuestionIntentGraph,
-        view: ProfileOntologyView,
-        ontology: SchemaOntology,
-        runtime_context: QueryRuntimeContext,
-    ) -> OntologySqlGenerationContext:
-        node_by_id = {node.id: node for node in ontology.nodes}
-        edge_by_id = {edge.id: edge for edge in ontology.edges}
-
-        allowed_object_names = sorted(
-            runtime_context.allowed_objects.table_names
-            or [
-                (f"{item.owner}.{item.object_name}" if item.owner else item.object_name)
-                for item in view.physical_objects
-            ]
-        )
-        # 列を絞った表だけ許可列で上書きし、列指定の無い表は view の全列を残す。
-        # 絞った表しか残さないと、他の許可表の公開定義が prompt から丸ごと消える。
-        allowed_column_names: dict[str, list[str]] = {}
-        for node_id in view.node_ids:
-            node = node_by_id.get(node_id)
-            if node is None or node.kind != OntologyNodeKind.COLUMN:
-                continue
-            mapping = node.physical_mappings[0] if node.physical_mappings else None
-            column = mapping.column_refs[0] if mapping and mapping.column_refs else None
-            if column is None:
-                continue
-            object_name = (
-                f"{column.owner}.{column.object_name}" if column.owner else column.object_name
-            )
-            allowed_column_names.setdefault(object_name, []).append(column.column_name)
-        allowed_column_names = {
-            key: sorted(set(values)) for key, values in allowed_column_names.items()
-        }
-        for table, columns in runtime_context.allowed_objects.columns.items():
-            if not columns:
-                continue
-            key = object_match_key(str(table))
-            for existing in [
-                name for name in allowed_column_names if object_match_key(name) == key
-            ]:
-                allowed_column_names.pop(existing)
-            allowed_column_names[str(table)] = sorted({str(column) for column in columns})
-
-        selected_path = next(
-            (path for path in intent.candidate_paths if path.id == intent.selected_path_id),
-            None,
-        )
-        selected_edge_ids = selected_path.edge_ids if selected_path is not None else []
-        join_summaries: list[str] = []
-        approved_join_edge_ids: list[str] = []
-        for edge_id in selected_edge_ids:
-            edge = edge_by_id.get(edge_id)
-            if edge is None:
-                continue
-            if (
-                edge.review_status == OntologyReviewStatus.APPROVED
-                and edge.id in view.allowed_path_ids
-            ):
-                approved_join_edge_ids.append(edge.id)
-            for condition in sorted(edge.join_conditions, key=lambda item: item.ordinal):
-                left = condition.left
-                right = condition.right
-                join_summaries.append(
-                    (
-                        f"{left.owner}.{left.object_name}.{left.column_name} "
-                        f"{condition.operator} "
-                        f"{right.owner}.{right.object_name}.{right.column_name}"
-                    ).replace("..", ".")
-                )
-
-        metric_definitions: list[MetricDefinition] = []
-        warnings: list[str] = []
-        for metric in intent.metrics:
-            node = node_by_id.get(metric.ontology_node_id)
-            if node is None:
-                warnings.append(f"指標 {metric.name_ja} の Ontology node を解決できません。")
-                continue
-            definition_raw = node.metadata.get("metric_definition")
-            typed_definition = node.metadata.get("definition")
-            if isinstance(typed_definition, Mapping) and typed_definition.get("kind") == "metric":
-                # 初期の読み取り投影は filter_sql を落としていた。公開時の完全な
-                # 型付き定義から再投影し、保存済み snapshot 自体は変更しない。
-                definition_raw = typed_definition
-            if isinstance(definition_raw, Mapping):
-                try:
-                    if definition_raw.get("kind") == "metric":
-                        # 統合初版で保存された v2 snapshot も書換えず読み取る。
-                        from .ontology_unified_model import (
-                            DEFINITIONS,
-                            metric_definition_projection,
-                            physical_node_index,
-                        )
-
-                        definition = DEFINITIONS.validate_python([definition_raw])[0]
-                        if definition.kind == "metric":
-                            metric_definitions.append(
-                                metric_definition_projection(
-                                    definition,
-                                    {n.technical_name: n.id for n in ontology.nodes},
-                                    physical_node_index(ontology.nodes),
-                                )
-                            )
-                            continue
-                    metric_definitions.append(MetricDefinition.model_validate(definition_raw))
-                    continue
-                except Exception:
-                    warnings.append(f"指標 {node.business_name_ja} の正式定義が不正です。")
-            if metric.expression_sql.strip():
-                metric_definitions.append(
-                    MetricDefinition(
-                        id=metric.metric_definition_id
-                        or stable_ontology_id("metric_definition", metric.ontology_node_id),
-                        metric_node_id=metric.ontology_node_id,
-                        expression_sql=metric.expression_sql,
-                        aggregation=(metric.aggregation or "none").lower(),
-                        grain_node_ids=metric.grain_node_ids,
-                        description_ja=metric.formula_description_ja,
-                    )
-                )
-                continue
-            mapped_columns = [
-                column for mapping in node.physical_mappings for column in mapping.column_refs
-            ]
-            if mapped_columns:
-                column = mapped_columns[0]
-                expression = (
-                    f"{column.owner}.{column.object_name}.{column.column_name}"
-                    if column.owner
-                    else f"{column.object_name}.{column.column_name}"
-                )
-                metric_definitions.append(
-                    MetricDefinition(
-                        id=stable_ontology_id("metric_definition", metric.ontology_node_id),
-                        metric_node_id=metric.ontology_node_id,
-                        expression_sql=expression,
-                        aggregation=(metric.aggregation or "none").lower(),
-                        base_column_node_ids=[column.node_id] if column.node_id else [],
-                        grain_node_ids=metric.grain_node_ids,
-                        description_ja=metric.formula_description_ja,
-                    )
-                )
-            else:
-                warnings.append(f"指標 {node.business_name_ja} に物理列 mapping がありません。")
-
-        filter_summaries = [
-            f"{item.label_ja} {item.operator} {item.value}" for item in intent.filters
-        ]
-        time_summary = ""
-        if intent.time_range is not None:
-            time_range = intent.time_range
-            if time_range.relative_expression:
-                time_summary = f"{time_range.label_ja}: {time_range.relative_expression}"
-            else:
-                time_summary = (
-                    f"{time_range.label_ja}: {time_range.start or ''} - {time_range.end or ''}"
-                )
-        sort_summaries = [f"{item.target_id} {item.direction}" for item in intent.sorts]
-        payload: dict[str, Any] = {
-            "session_id": session.id,
-            "profile_id": session.profile_id,
-            "profile_view_id": view.id,
-            "ontology_revision_id": session.ontology_revision_id,
-            "intent_version": intent.version,
-            "question_effective": intent.question_effective,
-            "allowed_object_names": allowed_object_names,
-            "allowed_column_names": allowed_column_names,
-            "entity_node_ids": [
-                item.ontology_node_id for item in intent.entities if item.ontology_node_id
-            ],
-            "metric_node_ids": [
-                item.ontology_node_id for item in intent.metrics if item.ontology_node_id
-            ],
-            "dimension_node_ids": [
-                item.ontology_node_id for item in intent.dimensions if item.ontology_node_id
-            ],
-            "filter_summaries_ja": filter_summaries,
-            "time_range_summary_ja": time_summary,
-            "granularity": intent.granularity,
-            "sort_summaries_ja": sort_summaries,
-            "limit": (intent.limit if intent.limit is not None else runtime_context.row_limit),
-            "selected_path_id": intent.selected_path_id or "",
-            "approved_join_edge_ids": approved_join_edge_ids,
-            "join_condition_summaries": join_summaries,
-            "metric_definitions": [item.model_dump(mode="json") for item in metric_definitions],
-            "warnings_ja": warnings,
-        }
-        from .ontology_published_context import published_context
-
-        published_markdown = published_context(
-            self,
-            session.profile_id,
-            session.business_release_id,
-            allowed_column_names,
-            question=intent.question_effective,
-        )
-        payload["business_release_id"] = session.business_release_id
-        qa_sql_examples = select_qa_sql_examples_from_markdown(
-            published_markdown,
-            intent.question_effective,
-        )
-        qa_sql_patterns = qa_sql_patterns_from_markdown(published_markdown)
-        if not qa_sql_patterns:
-            qa_sql_patterns = qa_sql_patterns_from_pairs(qa_sql_examples)
-        payload["qa_sql_examples"] = [item.model_dump(mode="json") for item in qa_sql_examples]
-        payload["qa_sql_patterns"] = qa_sql_patterns
-        payload["llm_context"] = published_markdown
-        payload["context_hash"] = hashlib.sha256(
-            canonical_json(payload).encode("utf-8")
-        ).hexdigest()
-        return OntologySqlGenerationContext.model_validate(payload)
-
-    def _interpret_question(
-        self,
-        question: str,
-        profile: Nl2SqlProfile,
-        ontology: SchemaOntology,
-        view: ProfileOntologyView,
-    ) -> QuestionIntentGraph:
-        """Enterprise AI structured intent。障害時は決定論 draft をそのまま返す。
-
-        確認だけの session（review_only）の解釈。回答前の確認（guided）は sql_requirement が担う
-        （#1439。規則の下書き・閾値によるあいまいさの判定を使わない）。
-        """
-
-        deterministic = interpret_question_deterministically(
-            question,
-            ontology,
-            view,
-            profile=profile,
-            embedding_callback=lambda text, candidates, limit: self._embedding_hits(
-                ontology.revision.id,
-                text,
-                candidates,
-                limit,
-            ),
-        )
-        client = getattr(self.legacy_service, "_enterprise_ai_client", None)
-        configured = getattr(client, "is_configured", None)
-        generate = getattr(client, "generate", None)
-        if not callable(configured) or not configured() or not callable(generate):
-            return deterministic
-
-        visible_nodes = [node for node in ontology.nodes if node.id in view.node_ids]
-        visible_edges = [edge for edge in ontology.edges if edge.id in view.edge_ids]
-        context_payload: dict[str, Any] = {
-            "profile_id": profile.id,
-            "ontology_revision_id": ontology.revision.id,
-            "profile_view_id": view.id,
-            "intent_contract": {
-                "schema_version": _QUESTION_INTENT_SCHEMA_VERSION,
-                "prompt_version": _QUESTION_INTENT_PROMPT_VERSION,
-                "json_schema": _question_intent_json_schema(),
-                "valid_minimum_example": _question_intent_minimum_example(
-                    question=question,
-                    ontology_revision_id=ontology.revision.id,
-                    profile_view_id=view.id,
-                ),
-            },
-            "allowed_nodes": [
-                {
-                    "id": node.id,
-                    "kind": node.kind.value,
-                    "business_name_ja": node.business_name_ja,
-                    "technical_name": node.technical_name,
-                    "aliases": node.aliases,
-                }
-                for node in visible_nodes
-            ],
-            "allowed_relationships": [
-                {
-                    "id": edge.id,
-                    "source_node_id": edge.source_node_id,
-                    "target_node_id": edge.target_node_id,
-                    "name_ja": edge.relationship_name_ja,
-                    "approved": edge.id in view.allowed_path_ids,
-                }
-                for edge in visible_edges
-            ],
-            "deterministic_draft": deterministic.model_dump(mode="json"),
-        }
-        context = json.dumps(
-            context_payload,
-            ensure_ascii=False,
-            sort_keys=True,
-        )
-        system_prompt = (
-            "## Step 1: 許可された概念を使って質問を解釈する\n"
-            "あなたは NL2SQL の質問解釈器です。QuestionIntentGraph の JSON オブジェクトだけを"
-            "返し、"
-            "説明文や Markdown を付けないでください。allowed_nodes / allowed_relationships にない "
-            "ID を作らず、業務上確定できない内容は blocking ambiguity として残してください。"
-            "profile_view_id と ontology_revision_id は入力値を厳密に維持してください。"
-            "\n\n## Step 2: 解釈を既定の形式で返す\n"
-            f"intent_contract.schema_version={_QUESTION_INTENT_SCHEMA_VERSION} の JSON Schema に"
-            "従い、"
-            "ambiguities[] は id/code/message_ja/options を必ず使ってください。"
-            "kind field は使わず、options は string 配列だけにしてください。"
-            "filters の値は value_json に JSON 文字列として格納してください。"
-        )
-        model_id = ""
-        model_id_fn = getattr(client, "model_id", None)
-        if callable(model_id_fn):
-            try:
-                model_id = str(model_id_fn())
-            except Exception:
-                model_id = ""
-        try:
-            with observe_stage("interpret_enterprise_ai"):
-                raw = call_with_model_purpose(
-                    "query.route",
-                    generate,
-                    prompt=question,
-                    context=context,
-                    system_prompt=system_prompt,
-                    response_format=_question_intent_response_format(),
-                )
-            cleaned = str(raw).strip()
-            try:
-                parsed = _decode_question_intent_output(cleaned)
-            except (ValueError, TypeError) as exc:
-                _log_intent_enterprise_ai_fallback(
-                    reason="invalid_json",
-                    model=model_id,
-                    exc=exc,
-                )
-                return deterministic
-            try:
-                intent = QuestionIntentGraph.model_validate(
-                    _normalize_question_intent_payload(parsed)
-                )
-            except ValidationError as exc:
-                _log_intent_enterprise_ai_fallback(
-                    reason="schema_validation",
-                    model=model_id,
-                    exc=exc,
-                )
-                return deterministic
-            referenced_node_ids = (
-                {item.ontology_node_id for item in intent.entities if item.ontology_node_id}
-                | {item.ontology_node_id for item in intent.metrics if item.ontology_node_id}
-                | {item.ontology_node_id for item in intent.dimensions if item.ontology_node_id}
-            )
-            node_scope_violations = referenced_node_ids - set(view.node_ids)
-            if node_scope_violations:
-                _log_intent_enterprise_ai_fallback(
-                    reason="scope_violation",
-                    model=model_id,
-                    violation_kind="node",
-                    violation_count=len(node_scope_violations),
-                )
-                return deterministic
-            referenced_edge_ids = {
-                edge_id for path in intent.candidate_paths for edge_id in path.edge_ids
-            }
-            edge_scope_violations = referenced_edge_ids - set(view.edge_ids)
-            if edge_scope_violations:
-                _log_intent_enterprise_ai_fallback(
-                    reason="scope_violation",
-                    model=model_id,
-                    violation_kind="edge",
-                    violation_count=len(edge_scope_violations),
-                )
-                return deterministic
-            return intent.model_copy(
-                update={
-                    "version": 1,
-                    "question_original": question,
-                    "profile_view_id": view.id,
-                    "ontology_revision_id": ontology.revision.id,
-                },
-                deep=True,
-            )
-        except Exception as exc:
-            _log_intent_enterprise_ai_fallback(
-                reason="enterprise_ai_error",
-                model=model_id,
-                exc=exc,
-            )
-            return deterministic
 
     def _embedding_hits(
         self,
@@ -4038,38 +2854,7 @@ class OntologyApiRuntime:
             self._contexts[session.id] = QueryRuntimeContext.model_validate(context_raw)
         else:
             self._contexts.pop(session.id, None)
-        preview_raw = document.get("preview")
-        if isinstance(preview_raw, Mapping):
-            self._previews[session.id] = PreviewData.model_validate(preview_raw)
-        else:
-            self._previews.pop(session.id, None)
-        result_raw = document.get("result")
-        if isinstance(result_raw, Mapping):
-            self._results[session.id] = QueryResults.model_validate(result_raw)
-        else:
-            self._results.pop(session.id, None)
-        plan_raw = document.get("performance_check")
-        if isinstance(plan_raw, Mapping):
-            self._plans[session.id] = ExplainPlanData.model_validate(plan_raw)
-        else:
-            self._plans.pop(session.id, None)
         return self.sessions.replace_session(session)
-
-    def patch_intent(self, session_id: str, patch: GraphPatch) -> QuerySessionData:
-        with self._lock:
-            self._ensure_store()
-            self._ensure_session_loaded(session_id)
-            session = self.sessions.apply_intent_patch(session_id, patch)
-            self._previews.pop(session_id, None)
-            self._results.pop(session_id, None)
-            self._plans.pop(session_id, None)
-            self._persist_session(session)
-            record_transition(
-                session_id=session.id,
-                revision_id=session.ontology_revision_id,
-                state=session.status.value,
-            )
-            return self._session_data(session)
 
     def answer_clarification(
         self,
@@ -4325,7 +3110,7 @@ class OntologyApiRuntime:
     def expire_idle_sessions(self, *, now: datetime | None = None) -> int:
         """最後の更新から TTL を過ぎた未完了の session を cancelled にし、件数を返す（#1274）。
 
-        画面の中止（閉じる・unmount・pagehide）が届かなかった session を残さない。保存は
+        確認の途中でやめた session を残さない。保存は
         一覧で読んだ ETag の CAS で行い、同時に更新された session は飛ばす（次の掃除で見直す）。
         """
 
@@ -4370,11 +3155,6 @@ class OntologyApiRuntime:
                 except OntologyVersionConflict:
                     continue
                 expired += 1
-                with self._lock:
-                    # この process の cache を捨てる。次の操作は store から読み直す。
-                    self._previews.pop(session.id, None)
-                    self._results.pop(session.id, None)
-                    self._plans.pop(session.id, None)
                 record_transition(
                     session_id=session.id,
                     revision_id=session.ontology_revision_id,
@@ -4385,343 +3165,6 @@ class OntologyApiRuntime:
         if expired:
             logger.info("nl2sql_query_sessions_expired", extra={"count": expired})
         return expired
-
-    def generate_sql(
-        self,
-        session_id: str,
-        request: GenerateSqlRequest,
-    ) -> QuerySessionData:
-        with self._lock:
-            self._ensure_store()
-            current = self._ensure_session_loaded(session_id)
-            if request.base_version != current.current_intent_version:
-                raise OntologyVersionConflictError(
-                    "INTENT_VERSION_CONFLICT",
-                    "質問の解釈が別の操作で更新されています。最新版を再読込してください。",
-                )
-            if request.ontology_revision_id != current.ontology_revision_id:
-                raise OntologyIntegrityError(
-                    "ONTOLOGY_REVISION_MISMATCH",
-                    "確認対象の Ontology revision が query session と一致しません。",
-                )
-            if current.clarification_mode == ClarificationMode.GUIDED:
-                # 回答前の確認の session は、反映して SQL 生成の画面の job で生成する（#1439）。
-                raise OntologyStateConflictError(
-                    "GUIDED_SESSION_GENERATES_IN_JOB",
-                    "回答前の確認の結果は、反映してから SQL 生成の画面で生成してください。",
-                )
-            confirmed = self.sessions.confirm_intent(
-                session_id,
-                intent_version=request.intent_version,
-            )
-            self._persist_session(confirmed)
-            record_transition(
-                session_id=confirmed.id,
-                revision_id=confirmed.ontology_revision_id,
-                state=confirmed.status.value,
-            )
-            intent = confirmed.intents[-1]
-            context = self._require_context(session_id)
-            view = self._session_views.get(session_id)
-            if view is None:
-                view = self.sessions.get_profile_view(confirmed.profile_view_id)
-            ontology = self._query_session_graph(confirmed)
-            ontology, view, scope, _ = self._profile_graph_scope(
-                confirmed.profile_id, ontology, view
-            )
-            if scope is not None:
-                context = context.model_copy(
-                    update={
-                        "allowed_objects": self._permitted_query_objects(
-                            context.allowed_objects, scope
-                        )
-                    }
-                )
-            generation_context = self._compile_sql_generation_context(
-                session=confirmed,
-                intent=intent,
-                view=view,
-                ontology=ontology,
-                runtime_context=context,
-            )
-
-        with observe_stage("generate_sql"):
-            preview = self.legacy_service.preview(
-                PreviewRequest(
-                    question=intent.question_effective,
-                    profile_id=confirmed.profile_id,
-                    allowed_objects=context.allowed_objects,
-                    row_limit=(intent.limit if intent.limit is not None else context.row_limit),
-                    ontology_context=generation_context,
-                )
-            )
-
-        with self._lock:
-            current = self._ensure_session_loaded(session_id)
-            if (
-                current.status != QuerySessionStatus.GENERATING_SQL
-                or current.current_intent_version != confirmed.current_intent_version
-                or current.intent_confirmed_version != request.intent_version
-            ):
-                raise OntologyVersionConflictError(
-                    "QUERY_SESSION_CHANGED_DURING_SQL_GENERATION",
-                    "SQL 生成中に query session が更新されています。最新版を再読込してください。",
-                )
-            if current.ontology_revision_id != confirmed.ontology_revision_id:
-                raise OntologyIntegrityError(
-                    "ONTOLOGY_REVISION_CHANGED_DURING_SQL_GENERATION",
-                    "SQL 生成中に Ontology revision が変更されています。再読込してください。",
-                )
-            sql = preview.executable_sql.strip() or preview.sql
-            with observe_stage("validate_sql"):
-                session = self.sessions.register_generated_sql(
-                    session_id,
-                    sql,
-                    generation_context_hash=generation_context.context_hash,
-                )
-            explain = getattr(self.legacy_service, "explain_sql", None)
-            if callable(explain):
-                with observe_stage("explain_plan"):
-                    self._plans[session_id] = ExplainPlanData.model_validate(explain(sql))
-            self._previews[session_id] = preview
-            self._persist_session(session)
-            artifact = session.sql_artifacts[-1]
-            self._persist_artifact(session.id, artifact)
-            record_findings(list(artifact.validation_report.findings))
-            record_transition(
-                session_id=session.id,
-                revision_id=session.ontology_revision_id,
-                state=session.status.value,
-            )
-            return self._session_data(session)
-
-    def confirm_sql(
-        self,
-        session_id: str,
-        request: SqlConfirmationRequest,
-    ) -> QuerySessionData:
-        with self._lock:
-            self._ensure_store()
-            self._ensure_session_loaded(session_id)
-            session = self.sessions.confirm_sql(session_id, request)
-            self._persist_session(session)
-            return self._session_data(session)
-
-    def execute(
-        self,
-        session_id: str,
-        request: SqlConfirmationRequest,
-        *,
-        actor_user_uuid: str = "",
-        actor_is_system_admin: bool = False,
-    ) -> QueryExecutionData:
-        with self._lock:
-            self._ensure_store()
-            before = self._ensure_session_loaded(session_id)
-            artifact = next(
-                (
-                    item
-                    for item in before.sql_artifacts
-                    if item.id == before.current_sql_artifact_id
-                ),
-                None,
-            )
-            if artifact is None:
-                raise OntologyStateConflictError(
-                    "SQL_ARTIFACT_NOT_GENERATED",
-                    "実行する SQL がまだ生成されていません。"
-                    "SQL を生成・確認してから実行してください。",
-                )
-            context = self._require_context(session_id)
-            confirmed_intent_version = before.intent_confirmed_version
-            current_intent = next(
-                (item for item in before.intents if item.version == confirmed_intent_version),
-                before.intents[-1] if before.intents else None,
-            )
-            execution_row_limit = (
-                current_intent.limit
-                if current_intent is not None and current_intent.limit is not None
-                else context.row_limit
-            )
-            self.sessions.authorize_execution(session_id, request, sql=artifact.sql)
-            executing = self.sessions.get_session(session_id)
-            self._persist_session(executing)
-            record_transition(
-                session_id=executing.id,
-                revision_id=executing.ontology_revision_id,
-                state=executing.status.value,
-            )
-
-        try:
-            with observe_stage("execute"):
-                allowed = self.legacy_service.resolve_allowed_objects(
-                    executing.profile_id,
-                    context.allowed_objects,
-                )
-                with actor_scope(
-                    actor_user_uuid,
-                    is_system_admin=actor_is_system_admin,
-                ):
-                    safety, executable_sql, result = self.legacy_service.execute_sql(
-                        sql=artifact.sql,
-                        allowed=allowed,
-                        row_limit=execution_row_limit,
-                    )
-            if not safety.is_safe:
-                with self._lock:
-                    failed = self.sessions.fail_session(
-                        session_id,
-                        code="LEGACY_SAFETY_BLOCKED",
-                        message_ja=(
-                            safety.blocked_reason or "既存 SQL safety gate が実行を阻止しました。"
-                        ),
-                    )
-                    self._persist_session(failed)
-                raise OntologyGateBlockedError(
-                    "LEGACY_SAFETY_BLOCKED",
-                    safety.blocked_reason or "既存 SQL safety gate が実行を阻止しました。",
-                )
-        except OntologyServiceError:
-            raise
-        except Exception as exc:
-            with self._lock:
-                failed = self.sessions.fail_session(
-                    session_id,
-                    code="SQL_EXECUTION_FAILED",
-                    message_ja="SQL の実行に失敗しました。",
-                )
-                self._persist_session(failed)
-            raise OntologyGateBlockedError(
-                "SQL_EXECUTION_FAILED",
-                "SQL の実行に失敗しました。",
-            ) from exc
-
-        with self._lock:
-            current = self._ensure_session_loaded(session_id)
-            if (
-                current.status != QuerySessionStatus.EXECUTING
-                or current.current_sql_artifact_id != artifact.id
-            ):
-                raise OntologyStateConflictError(
-                    "QUERY_SESSION_CHANGED_DURING_SQL_EXECUTION",
-                    "SQL 実行中に query session が更新されています。最新版を再読込してください。",
-                )
-            session = self.sessions.complete_execution(
-                session_id,
-                row_count=result.total,
-                result_ref=f"query-session:{session_id}",
-            )
-            self._results[session_id] = result
-            self._persist_session(session, result=result)
-            record_transition(
-                session_id=session.id,
-                revision_id=session.ontology_revision_id,
-                state=session.status.value,
-            )
-            data = self._session_data(session)
-
-        record_history = getattr(self.legacy_service, "record_ontology_history", None)
-        if callable(record_history):
-            elapsed_ms: int | None = None
-            if session.execution is not None and session.execution.finished_at is not None:
-                elapsed_ms = max(
-                    0,
-                    int(
-                        (
-                            session.execution.finished_at - session.execution.started_at
-                        ).total_seconds()
-                        * 1000
-                    ),
-                )
-            generation_elapsed_ms: int | None = None
-            stage_timings: list[object] = []
-            preview = self._previews.get(session.id)
-            if preview is not None:
-                raw_generation_elapsed_ms = preview.engine_meta.get("generation_elapsed_ms")
-                if isinstance(raw_generation_elapsed_ms, int):
-                    generation_elapsed_ms = raw_generation_elapsed_ms
-                if preview.timing is not None:
-                    stage_timings = list(preview.timing.stage_timings)
-            try:
-                record_history(
-                    session_id=session.id,
-                    question=session.original_question,
-                    rewritten_question=session.intents[-1].question_effective,
-                    generated_sql=artifact.sql,
-                    executable_sql=executable_sql,
-                    profile_id=session.profile_id,
-                    result=result,
-                    ontology_trace_summary=data.ontology_trace_summary,
-                    elapsed_ms=elapsed_ms,
-                    generation_elapsed_ms=generation_elapsed_ms,
-                    stage_timings=stage_timings,
-                    actor_user_uuid=actor_user_uuid,
-                )
-            except Exception:
-                # SQL は既に実行済みなので history 投影障害で結果を失わせない。
-                logger.warning(
-                    "ontology_history_projection_failed",
-                    extra={"session_id": session.id},
-                    exc_info=True,
-                )
-        payload = data.model_dump()
-        payload["result"] = result
-        return QueryExecutionData.model_validate(payload)
-
-    def create_proposal(
-        self,
-        session_id: str,
-        request: ImprovementProposalRequest,
-    ) -> tuple[OntologyProposal, QuerySessionData]:
-        with self._lock:
-            self._ensure_store()
-            session_before = self._ensure_session_loaded(session_id)
-            if request.base_revision_id and (
-                request.base_revision_id != session_before.ontology_revision_id
-            ):
-                raise OntologyIntegrityError(
-                    "PROPOSAL_REVISION_MISMATCH",
-                    "改善提案の Ontology revision が query session と一致しません。",
-                )
-            if request.intent_version and (
-                request.intent_version != session_before.current_intent_version
-            ):
-                raise OntologyVersionConflictError(
-                    "INTENT_VERSION_CONFLICT",
-                    "改善提案の元になった質問解釈が更新されています。",
-                )
-            patch = request.patch
-            if patch is None:
-                current_intent = session_before.intents[-1]
-                from .ontology_models import GraphPatchOperation
-
-                patch = GraphPatch(
-                    base_version=current_intent.version,
-                    summary_ja=request.summary or "query session からの Ontology 改善提案",
-                    operations=[
-                        GraphPatchOperation(
-                            op="replace",
-                            path="/question_effective",
-                            value=current_intent.question_effective,
-                            reason_ja="確認済みの質問解釈を改善提案として記録",
-                        )
-                    ],
-                )
-            proposal = self.sessions.create_improvement_proposal(
-                session_id,
-                title_ja=request.title_ja or request.summary or "Ontology 改善提案",
-                description_ja=request.description_ja,
-                patch=patch,
-                kind=request.kind,
-                proposal_payload=request.proposal_payload.model_copy(
-                    update={"kind": request.kind},
-                    deep=True,
-                ),
-            )
-            session = self.sessions.get_session(session_id)
-            self._persist_proposal(proposal)
-            self._persist_session(session)
-            return proposal, self._session_data(session)
 
     def get_proposal(self, proposal_id: str) -> OntologyProposal:
         with self._lock:
@@ -5435,56 +3878,17 @@ class OntologyApiRuntime:
             session.ontology_revision_id, profile_id=session.profile_id
         )
 
-    def _require_context(self, session_id: str) -> QueryRuntimeContext:
-        context = self._contexts.get(session_id)
-        if context is None:
-            raise OntologyNotFoundError(
-                "QUERY_SESSION_CONTEXT_NOT_FOUND",
-                "query session の実行 context が見つかりません。",
-            )
-        return context
-
     def _session_data(self, session: QuerySession) -> QuerySessionData:
-        view = self._session_views.get(session.id)
-        if view is None:
-            view = self.sessions.get_profile_view(session.profile_view_id)
-        ontology = self._query_session_graph(session)
-        ontology, view, _, _ = self._profile_graph_scope(session.profile_id, ontology, view)
-        artifact = session.sql_artifacts[-1] if session.sql_artifacts else None
-        report = artifact.validation_report if artifact is not None else None
-        context = self._contexts.get(session.id)
-        requirement_state = (
-            build_requirement_state(
-                session, max_review_rounds=self._requirement_max_review_rounds(session.profile_id)
-            )
-            if session.clarification_mode == ClarificationMode.GUIDED
-            else None
-        )
         return QuerySessionData(
             session=session,
-            profile_ontology_view=view,
-            ontology_graph=OntologyGraphData(
-                revision=ontology.revision,
-                nodes=[node for node in ontology.nodes if node.id in view.node_ids],
-                edges=[edge for edge in ontology.edges if edge.id in view.edge_ids],
+            requirement_state=(
+                build_requirement_state(
+                    session,
+                    max_review_rounds=self._requirement_max_review_rounds(session.profile_id),
+                )
+                if session.clarification_mode == ClarificationMode.GUIDED
+                else None
             ),
-            preview=self._previews.get(session.id),
-            result=self._results.get(session.id),
-            performance_check=self._plans.get(session.id),
-            requirement_state=requirement_state,
-            ontology_trace_summary={
-                "session_id": session.id,
-                "ontology_revision_id": session.ontology_revision_id,
-                "business_release_id": session.business_release_id,
-                "intent_version": session.current_intent_version,
-                "sql_artifact_id": session.current_sql_artifact_id,
-                "sql_hash": artifact.sql_hash if artifact else "",
-                "validation_hash": report.validation_hash if report else "",
-                "generation_context_hash": artifact.generation_context_hash if artifact else "",
-                "blocker_count": report.blocker_count if report else 0,
-                "warning_count": report.warning_count if report else 0,
-                "retrieved_node_ids": context.retrieved_node_ids if context else [],
-            },
         )
 
     def _ensure_store(self) -> None:
@@ -5717,9 +4121,6 @@ class OntologyApiRuntime:
             for session_id in self.sessions.evict_revision(evict_id):
                 self._session_views.pop(session_id, None)
                 self._contexts.pop(session_id, None)
-                self._previews.pop(session_id, None)
-                self._results.pop(session_id, None)
-                self._plans.pop(session_id, None)
 
     @staticmethod
     def _stored_payload(
@@ -5924,10 +4325,8 @@ class OntologyApiRuntime:
         session: QuerySession,
         *,
         context: QueryRuntimeContext | None = None,
-        result: QueryResults | None = None,
     ) -> None:
         resolved_context = context or self._contexts.get(session.id)
-        resolved_result = result or self._results.get(session.id)
         resolved_view = self._session_views.get(session.id)
         if resolved_view is None:
             try:
@@ -5946,21 +4345,6 @@ class OntologyApiRuntime:
                 "payload": session,
                 "runtime_context": resolved_context,
                 "profile_view_snapshot": resolved_view,
-                "preview": self._previews.get(session.id),
-                "result": resolved_result,
-                "performance_check": self._plans.get(session.id),
-            },
-        )
-
-    def _persist_artifact(self, session_id: str, artifact: Any) -> None:
-        self._save(
-            "artifacts",
-            {
-                "artifact_id": artifact.id,
-                "session_id": session_id,
-                "artifact_type": "sql_semantic_graph",
-                "content_hash": artifact.sql_hash,
-                "payload": artifact,
             },
         )
 
@@ -6066,81 +4450,6 @@ def _allowed_profile_ids_for_request(request: Request) -> set[str] | None:
     return set(principal.allowed_profile_ids)
 
 
-def _query_session_actor(request: Request) -> tuple[str, bool]:
-    principal = _principal_from_request(request)
-    if principal is None:
-        return "", True
-    return principal.user_uuid, principal.is_system_admin
-
-
-def _assert_sql_execute_permission(request: Request) -> None:
-    principal = _principal_from_request(request)
-    if principal is None or principal.has_permission(SQL_EXECUTE_PERMISSION):
-        return
-    raise HTTPException(status_code=403, detail="SQL を実行する権限がありません。")
-
-
-def _ensure_query_session_access(
-    data: QuerySessionData, request: Request, *, adding: bool = False
-) -> QuerySessionData:
-    """SQL の生成前の確認の session の判定（「AI 活用」の規則。#1889・#3244）。
-
-    system_admin は全員の session、それ以外は本人の session だけ（他人の session は 404 で、
-    存在を漏らさない）。持ち主の無い session（認証無効の期間に作ったもの）も本人の物とみなさない
-    （#1126）。`adding`（確認への回答・反映・SQL の生成と実行など、session に内容を足す操作）は
-    持ち主だけで、見える他の利用者の session（system_admin）は 403。見る・取り消すは `adding` なし。
-    """
-    principal = _principal_from_request(request)
-    if principal is None:
-        return data
-    owner = data.session.actor_user_uuid.strip()
-    if not can_access_user_data(principal, owner):
-        raise HTTPException(
-            status_code=OWNER_NOT_FOUND_STATUS,
-            detail="指定された query session が見つかりません。",
-        )
-    if adding and not can_add_user_content(principal, owner):
-        raise HTTPException(
-            status_code=OTHERS_CONTENT_FORBIDDEN_STATUS, detail=OTHERS_CONTENT_FORBIDDEN_MESSAGE
-        )
-    if not can_view_all_users_data(principal):
-        assert_profile_access(request, data.session.profile_id)
-    return data
-
-
-def _ensure_profile_recommendation_owner(recommendation_id: str, request: Request) -> None:
-    """業務プロファイルの推薦の確定は、推薦を作った本人だけ（「AI 活用」の規則。#3244・#6206）。
-
-    確定は推薦に内容（選んだ業務プロファイル）を足す操作なので、回答前の確認の session の `adding`
-    と同じ判定にする。見えない他の利用者の推薦・作成者の無い推薦は 404（存在を漏らさない）。
-    system_admin には他の利用者の推薦・作成者の無い推薦も見えるが、足せないので 403。
-    """
-    principal = _principal_from_request(request)
-    if principal is None:
-        return
-    owner = _run_runtime_sync(ontology_runtime.profile_recommendation_owner, recommendation_id)
-    if not can_access_user_data(principal, owner):
-        # 不明の id と同じ例外にして、応答（status・本文）で推薦の有無を見分けられないようにする。
-        raise OntologyNotFoundError(
-            "PROFILE_RECOMMENDATION_NOT_FOUND",
-            "業務プロファイル推薦が見つかりません。",
-        )
-    if not can_add_user_content(principal, owner):
-        raise HTTPException(
-            status_code=OTHERS_CONTENT_FORBIDDEN_STATUS, detail=OTHERS_CONTENT_FORBIDDEN_MESSAGE
-        )
-
-
-def _load_authorized_query_session(
-    session_id: str, request: Request, *, adding: bool = False
-) -> QuerySessionData:
-    return _ensure_query_session_access(
-        _run_runtime_sync(ontology_runtime.get_session, session_id),
-        request,
-        adding=adding,
-    )
-
-
 def _published_layer_json(snapshot: dict[str, Any]) -> str:
     """公開版の意味層の JSON。公開した下書きの本文（無い版は意味層から書き出す）。"""
 
@@ -6174,21 +4483,12 @@ def _raise_domain_error(exc: Exception) -> NoReturn:
         status_code = 409
     elif isinstance(exc, OntologyGateBlockedError):
         status_code = 422
-    elif isinstance(exc, RequirementAiUnavailableError):
-        status_code = 503
     else:
         status_code = 500
     # アプリ共通の exception handler が detail を error_messages[0] へ文字列化するため、
     # dict ではなく読みやすい日本語メッセージ 1 本にする(code は括弧で併記)。
     code = getattr(exc, "code", type(exc).__name__)
     message_ja = str(getattr(exc, "message_ja", "") or str(exc) or "処理に失敗しました。")
-    if isinstance(exc, RequirementAiUnavailableError) and exc.details:
-        # 回答前の確認の LLM の失敗は、理由（1 行）と「詳細」（種類・HTTP ステータス・モデル ID・
-        # 所要時間・request id）を分けて返す（#1715。code は problem の code と「詳細」に出す）。
-        raise HTTPException(
-            status_code=status_code,
-            detail={"code": code, "message_ja": message_ja, "error_details": exc.details},
-        ) from exc
     detail = f"{message_ja}({code})"
     finding_codes = getattr(exc, "finding_codes", None)
     if finding_codes:
@@ -6444,58 +4744,6 @@ def get_profile_ontology_mermaid(
 
 
 @router.post(
-    "/ontology/profile-recommendations",
-    response_model=ApiResponse[OntologyProfileRecommendationData],
-)
-def recommend_ontology_profile(
-    request: OntologyProfileRecommendationRequest,
-    http_request: Request,
-) -> ApiResponse[OntologyProfileRecommendationData]:
-    try:
-        # 質問を使う最初の処理は安全チェック（#5110。止めたら 422）。
-        request = checked_fields(request, "question")
-        return ApiResponse(
-            data=OntologyProfileRecommendationData(
-                recommendation=_run_runtime_sync(
-                    ontology_runtime.recommend_profiles,
-                    request,
-                    allowed_profile_ids=_allowed_profile_ids_for_request(http_request),
-                    actor_user_uuid=_query_session_actor(http_request)[0],
-                )
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/ontology/profile-recommendations/{recommendation_id}/confirm",
-    response_model=ApiResponse[ProfileRecommendationConfirmationData],
-)
-def confirm_ontology_profile_recommendation(
-    recommendation_id: str,
-    request: ProfileRecommendationConfirmationRequest,
-    http_request: Request,
-) -> ApiResponse[ProfileRecommendationConfirmationData]:
-    assert_profile_access(http_request, request.selected_profile_id)
-    try:
-        _ensure_profile_recommendation_owner(recommendation_id, http_request)
-        recommendation, token = _run_runtime_sync(
-            ontology_runtime.confirm_profile_recommendation,
-            recommendation_id,
-            request,
-        )
-        return ApiResponse(
-            data=ProfileRecommendationConfirmationData(
-                recommendation=recommendation,
-                confirmation_token=token,
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
     "/profiles/{profile_id}/ontology-context/search",
     response_model=ApiResponse[OntologyContextSearchResult],
 )
@@ -6553,266 +4801,6 @@ def patch_profile_ontology_view(
                 warnings_ja=warnings,
             )
         )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions",
-    response_model=ApiResponse[QuerySessionData],
-)
-def create_query_session(
-    request: QuerySessionApiCreate,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    assert_profile_access(http_request, request.profile_id)
-    try:
-        actor_user_uuid, actor_is_system_admin = _query_session_actor(http_request)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.create_session_idempotent,
-                request,
-                idempotency_key=idempotency_key,
-                actor_user_uuid=actor_user_uuid,
-                actor_is_system_admin=actor_is_system_admin,
-                cancelled=client_disconnect_probe(http_request),
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.get(
-    "/query-sessions/{session_id}",
-    response_model=ApiResponse[QuerySessionData],
-)
-def get_query_session(session_id: str, http_request: Request) -> ApiResponse[QuerySessionData]:
-    try:
-        return ApiResponse(data=_load_authorized_query_session(session_id, http_request))
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/clarification-answers",
-    response_model=ApiResponse[QuerySessionData],
-)
-def answer_query_clarification(
-    session_id: str,
-    request: ClarificationAnswerRequest,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.answer_clarification_idempotent,
-                session_id,
-                request,
-                idempotency_key=idempotency_key,
-            )
-        )
-    except OntologyVersionConflictError as exc:
-        try:
-            current = (_run_runtime_sync(ontology_runtime.get_session, session_id)).session
-        except Exception:
-            _raise_domain_error(exc)
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": exc.code,
-                "message_ja": exc.message_ja,
-                "current_version": current.current_intent_version,
-                "session": current.model_dump(mode="json"),
-            },
-        ) from exc
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/apply",
-    response_model=ApiResponse[QuerySessionData],
-)
-def apply_query_requirement(
-    session_id: str,
-    request: RequirementApplyRequest,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    """回答前の確認の結果を反映し、session を閉じる（#1439）。"""
-
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.apply_requirement_idempotent,
-                session_id,
-                request,
-                idempotency_key=idempotency_key,
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/cancel",
-    response_model=ApiResponse[QuerySessionData],
-)
-def cancel_query_session(
-    session_id: str,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    try:
-        _load_authorized_query_session(session_id, http_request)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.cancel_session_idempotent,
-                session_id,
-                idempotency_key=idempotency_key,
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.patch(
-    "/query-sessions/{session_id}/intent",
-    response_model=ApiResponse[QuerySessionData],
-)
-def patch_query_intent(
-    session_id: str,
-    patch: GraphPatch,
-    http_request: Request,
-) -> ApiResponse[QuerySessionData]:
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        return ApiResponse(data=_run_runtime_sync(ontology_runtime.patch_intent, session_id, patch))
-    except OntologyVersionConflictError as exc:
-        try:
-            current = (_run_runtime_sync(ontology_runtime.get_session, session_id)).session
-        except Exception:
-            _raise_domain_error(exc)
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": exc.code,
-                "message_ja": exc.message_ja,
-                "current_version": current.current_intent_version,
-                "session": current.model_dump(mode="json"),
-            },
-        ) from exc
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/generate-sql",
-    response_model=ApiResponse[QuerySessionData],
-)
-def generate_query_sql(
-    session_id: str,
-    request: GenerateSqlRequest,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.generate_sql_idempotent,
-                session_id,
-                request,
-                idempotency_key=idempotency_key,
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/confirm-sql",
-    response_model=ApiResponse[QuerySessionData],
-)
-def confirm_query_sql(
-    session_id: str,
-    request: SqlBindingRequest,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QuerySessionData]:
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        if request.session_id != session_id:
-            raise OntologyIntegrityError(
-                "SESSION_BINDING_MISMATCH",
-                "確認 binding の session ID が URL と一致しません。",
-            )
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.confirm_sql_idempotent,
-                session_id,
-                request.binding(),
-                idempotency_key=idempotency_key,
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/execute",
-    response_model=ApiResponse[QueryExecutionData],
-)
-def execute_query_session(
-    session_id: str,
-    payload: SqlBindingRequest,
-    http_request: Request,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-) -> ApiResponse[QueryExecutionData]:
-    try:
-        _assert_sql_execute_permission(http_request)
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        if payload.session_id != session_id:
-            raise OntologyIntegrityError(
-                "SESSION_BINDING_MISMATCH",
-                "実行 binding の session ID が URL と一致しません。",
-            )
-        principal = getattr(http_request.state, "principal", None)
-        return ApiResponse(
-            data=_run_runtime_sync(
-                ontology_runtime.execute_idempotent,
-                session_id,
-                payload.binding(),
-                idempotency_key=idempotency_key,
-                actor_user_uuid=str(getattr(principal, "user_uuid", "")),
-                actor_is_system_admin=bool(getattr(principal, "is_system_admin", False)),
-            )
-        )
-    except Exception as exc:
-        _raise_domain_error(exc)
-
-
-@router.post(
-    "/query-sessions/{session_id}/improvement-proposal",
-    response_model=ApiResponse[OntologyProposal],
-)
-def create_ontology_improvement_proposal(
-    session_id: str,
-    request: ImprovementProposalRequest,
-    http_request: Request,
-) -> ApiResponse[OntologyProposal]:
-    try:
-        _load_authorized_query_session(session_id, http_request, adding=True)
-        proposal, _session = _run_runtime_sync(
-            ontology_runtime.create_proposal,
-            session_id,
-            request,
-        )
-        return ApiResponse(data=proposal)
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -7199,16 +5187,12 @@ def list_profile_ontology_proposals(
 
 
 __all__ = [
-    "GenerateSqlRequest",
-    "ImprovementProposalRequest",
     "OntologyApiRuntime",
     "OntologyGraphData",
     "ProfileOntologyViewPatch",
     "ProfileOntologyViewData",
-    "QueryExecutionData",
     "QuerySessionApiCreate",
     "QuerySessionData",
-    "SqlBindingRequest",
     "ontology_runtime",
     "router",
 ]

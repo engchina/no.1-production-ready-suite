@@ -164,7 +164,7 @@ export interface Nl2SqlProfile {
   select_ai_config: ProfileSelectAiConfig;
   /**
    * 回答前の確認（#1839）の方針。`confirm` は曖昧な質問を確認してから SQL を生成し、`assume` は確認せずに
-   * 前提を示して生成する（Agent のチャットと MCP。SQL 生成の画面の「回答前の確認」のボタンは変えない）。
+   * 前提を示して生成する（Agent のチャットと MCP。SQL 生成の画面は使わない）。
    */
   clarification_policy?: ClarificationPolicy;
   /** 確認の上限（往復。最初の確認を 1 回目に数える）。1〜6 回（#6455）。 */
