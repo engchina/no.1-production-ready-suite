@@ -422,8 +422,8 @@ class EvaluationRunner:
 
         `search_answer_profile_id` を渡すと、ケースごとに検索・回答と同じ解決（参照 KB・回答の
         設定・用語・同義語）をしてから回答する（#1249）。渡さなければ全体の既定（#301）。
-        `flow` は回答の経路。品質評価は画面の RAG 検索と同じ基本の RAG で測る（#7456）。根拠の拡張の
-        ある経路は、開発用の CLI（`evaluation_run_cli`）だけが渡す。
+        `flow` は回答の経路。既定は RAG 検索と同じ基本の RAG で、「拡張あり」の評価は拡張の経路を
+        渡す（#7456）。
         """
         return await self._run(
             cases,

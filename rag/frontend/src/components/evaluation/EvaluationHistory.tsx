@@ -136,7 +136,8 @@ export function EvaluationHistory({
                       // 375px では列を畳み、プロファイル・状態・判定を日時の下にまとめる。
                       subtitle={
                         <span className="lg:hidden">
-                          {evaluationHistoryProfileLabel(job)} · {evaluationJobStatusLabel(job.status)}
+                          {evaluationHistoryProfileLabel(job)}
+                          {job.expanded ? ` · ${t("search.expanded.label")}` : ""} · {evaluationJobStatusLabel(job.status)}
                           {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
                         </span>
                       }
@@ -156,6 +157,14 @@ export function EvaluationHistory({
                   wideFrom: "lg",
                   className: "break-words align-top",
                   render: (job) => evaluationHistoryProfileLabel(job),
+                },
+                {
+                  key: "expanded",
+                  header: t("search.expanded.label"),
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "whitespace-nowrap align-top",
+                  render: (job) => t(job.expanded ? "search.expanded.on" : "search.expanded.off"),
                 },
                 {
                   key: "status",

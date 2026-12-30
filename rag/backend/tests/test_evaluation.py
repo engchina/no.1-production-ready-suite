@@ -1307,8 +1307,8 @@ def test_run_evaluation_request_thresholds_take_precedence_over_suite(
     assert captured["thresholds"].model_dump(exclude_none=True) == {}
 
 
-def test_run_evaluation_always_uses_the_basic_flow(monkeypatch: MonkeyPatch) -> None:
-    """API の評価は、画面の RAG 検索と同じ基本の RAG だけで答える（#7456）。"""
+def test_run_evaluation_uses_the_basic_flow_by_default(monkeypatch: MonkeyPatch) -> None:
+    """API の評価は、「拡張あり」を送らなければ基本の RAG で答える（#7456）。"""
     captured: dict[str, Any] = {}
     artifacts: list[dict[str, Any]] = []
 

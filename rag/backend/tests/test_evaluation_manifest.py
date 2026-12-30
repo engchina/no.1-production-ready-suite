@@ -182,17 +182,10 @@ async def test_manifest_detects_condition_differences() -> None:
     oracle.prompts = {"generation.role": "直したプロンプト"}
     assert comparison_differences(base, await _manifest(oracle)) == ["settings.prompt_version"]
 
-    # 回答の経路は条件の差になる（CLI の diff・compare に出る）。省略時は RAG 検索と同じ基本の RAG。
+    # 「拡張あり」は条件の差になる。省略時は RAG 検索の既定と同じ基本の RAG。
     assert base["manifest_version"] == 5
     assert base["request"]["flow"] == "basic"
-    expanded = await build_run_manifest(
-        _request(),
-        settings=get_settings(),
-        oracle=oracle,
-        as_of=date(2026, 10, 31),
-        as_of_source="run_start",
-        flow="expanded",
-    )
+    expanded = await _manifest(oracle, _request(expanded=True))
     assert comparison_differences(await _manifest(oracle), expanded) == ["request.flow"]
 
     # コードの版と外部の呼び出しの扱いは条件の差に入れない（同じ条件でコード・再生を比べる）。

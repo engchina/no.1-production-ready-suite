@@ -48,10 +48,10 @@ def _fake_run(monkeypatch: MonkeyPatch, *, live: Any, extra_call: bool = False) 
     seen_today: list[date] = []
 
     async def execute_run(
-        request: EvaluationRunRequest, *, time_budget_seconds: float, flow: str
+        request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, str | None]:
         del time_budget_seconds
-        assert flow == "basic"
+        assert request.expanded is False
         seen_today.append(settings_today())
         for _ in range(2 if extra_call else 1):
             external_call("embeddings", {"input": [request.cases[0].query]}, live)
@@ -156,21 +156,21 @@ def test_diff_reports_condition_changes_and_old_results(
 
 
 @pytest.mark.parametrize(
-    ("argv", "expected"), [([], "basic"), (["--expanded"], "expanded")], ids=["default", "flag"]
+    ("argv", "expected"), [([], False), (["--expanded"], True)], ids=["default", "flag"]
 )
 def test_run_uses_the_expanded_flow_only_with_the_flag(
-    tmp_path: Path, monkeypatch: MonkeyPatch, argv: list[str], expected: str
+    tmp_path: Path, monkeypatch: MonkeyPatch, argv: list[str], expected: bool
 ) -> None:
-    """既定は画面の RAG 検索と同じ経路で、根拠の拡張は開発用の --expanded だけが使う（#7456）。"""
+    """--expanded は、画面の「拡張あり」と同じ項目をオンにする（#7456）。"""
     from app.api.routes import evaluation as evaluation_route
 
-    seen: list[str] = []
+    seen: list[bool] = []
 
     async def execute_run(
-        _request: EvaluationRunRequest, *, time_budget_seconds: float, flow: str
+        request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, str | None]:
         del time_budget_seconds
-        seen.append(flow)
+        seen.append(request.expanded)
         return EvaluationMetrics(case_count=1, passed=True, run_manifest={}), None
 
     monkeypatch.setattr(evaluation_route, "_execute_run", execute_run)

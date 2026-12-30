@@ -40,6 +40,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { CategoryFilterFields } from "@/components/search/CategoryFilter";
 import { categoryFilterText } from "@/components/search/category-filter";
+import { ExpandedHelp, ExpandedSwitch } from "@/components/search/ExpandedSwitch";
 import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
@@ -121,6 +122,8 @@ interface SearchRequestSnapshot {
   query: string;
   searchAnswerProfileId: string;
   generateAnswer: boolean;
+  /** 「拡張あり」で検索するか（#7456）。 */
+  expanded: boolean;
   /** 自分の個人用の資料も検索するか（#7274）。 */
   includePersonal: boolean;
   filters: Record<string, string>;
@@ -143,8 +146,8 @@ interface SearchFileScope {
 
 /**
  * RAG 検索画面。基本の RAG（検索 → 融合 → rerank → 親・前後の読取）で検索し、既定は検索結果までを表示する。
- * 「LLM で回答を生成する」をオンにしたときだけ回答まで行う（#649）。登録済みQ&Aの提示・業務ガイドの照合・
- * 根拠の拡張は MCP の `rag_chat` と品質評価だけが行う（#5332）。
+ * 「LLM で回答を生成する」をオンにしたときだけ回答まで行う（#649）。「拡張あり」をオンにしたときだけ、
+ * 業務ガイドの照合と根拠の拡張も行う（#7456）。登録済みQ&Aの提示は MCP の `rag_chat` だけが行う（#5332）。
  */
 export function SearchClient() {
   // 資料を選んで検索し直すときに外している資料（文書 ID → ファイル名。#6053）。この画面は会話を持たないので
@@ -201,6 +204,7 @@ export function SearchClient() {
     undefined,
     prefill?.generateAnswer
   );
+  const [expanded, setExpanded] = useWorkspaceState("search.expanded", false, undefined, prefill?.expanded);
   const [includePersonal, setIncludePersonal] = useWorkspaceState("search.includePersonalDocuments", true);
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
   // 対象の検索・回答プロファイルは 1 つ（#635）。ID を 1 つだけ作業状態に残す。
@@ -299,6 +303,7 @@ export function SearchClient() {
       query: trimmed,
       searchAnswerProfileId,
       generateAnswer,
+      expanded,
       includePersonal,
       filters: buildSearchFilters({
         classification,
@@ -339,6 +344,7 @@ export function SearchClient() {
           query: request.query,
           search_answer_profile_id: request.searchAnswerProfileId,
           generate_answer: request.generateAnswer,
+          ...(request.expanded ? { expanded: true } : {}),
           ...(request.includePersonal ? {} : { include_personal_documents: false }),
           ...searchScopeBody(request),
         },
@@ -435,6 +441,24 @@ export function SearchClient() {
           answerOtherResponseModels(meta?.diagnostics?.answer)
         )
       : null;
+  // 回答を作らない検索では確認の質問を出さないので、業務ガイドに足りない条件を案内する（#7456）。
+  const searchGuide = parseAnswerDiagnostics(meta?.diagnostics?.answer)?.guide;
+  const guideConditionsItem: CombinedBannerItem | null = searchGuide?.needsConditions
+    ? {
+        id: "guide-conditions",
+        severity: "info",
+        title: t("search.guideConditions.title"),
+        testId: "search-guide-conditions",
+        children: (
+          <>
+            <p><MessageText text={t("search.guideConditions.body")} /></p>
+            <ul className="mt-1 list-disc pl-5">
+              {searchGuide.unknown.map((item) => <li key={item.id}>{item.label}</li>)}
+            </ul>
+          </>
+        ),
+      }
+    : null;
   const awaitingClarification = answerOutcome === "needs_clarification";
   const noResults = phase === "done" && citations.length === 0 && !awaitingClarification && answerOutcome !== "needs_human";
   const answerMode = run?.generateAnswer ?? false;
@@ -624,11 +648,13 @@ export function SearchClient() {
                       {t("search.generateAnswer.label")}
                     </label>
                   </div>
+                  <ExpandedSwitch id="search-expanded" checked={expanded} onChange={setExpanded} disabled={isStreaming} className="sm:ml-3" />
                   <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" className="sm:ml-3" />
                 </div>
                 <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
                   {t("search.generateAnswer.help")}
                 </p>
+                <ExpandedHelp id="search-expanded" />
               </div>
               {prefillProfileUnavailable && !searchAnswerProfileId ? (
                 // 選択欄の直下に出す（NL2SQL の「SQL 生成で開く」と同じ。#3355）。
@@ -927,6 +953,7 @@ export function SearchClient() {
                 <>
                     {processView}
                     {conditionChips}
+                    {phase === "done" ? <AnswerNotices diagnostics={meta?.diagnostics?.answer} extra={[guideConditionsItem]} /> : null}
                     {answer ? <Banner severity="warning">{answer}</Banner> : null}
                     {phase === "cancelled" ? <p className="text-sm text-fg-muted"><MessageText text={t("search.cancelledHint")} /></p> : null}
                 </>

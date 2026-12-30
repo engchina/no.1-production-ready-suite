@@ -120,6 +120,15 @@ def test_results_follow_the_row_number_even_when_questions_repeat() -> None:
     assert sheet.cell(2, columns["評価結果: Trace"]).value == "trace-row-2"
 
 
+def test_expanded_result_is_named_in_the_column_headers() -> None:
+    result = evaluation_workbook_with_results(
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True
+    )
+    columns = _headers(load_workbook(BytesIO(result))["評価リクエスト"])
+    assert "評価結果（拡張あり）: 状態" in columns
+    assert "評価結果: 状態" not in columns
+
+
 def test_rows_without_results_are_marked_not_run_in_a_partial_result() -> None:
     result = evaluation_workbook_with_results(_workbook(), _metrics(_case("row-2")), {})
     sheet = load_workbook(BytesIO(result))["評価リクエスト"]

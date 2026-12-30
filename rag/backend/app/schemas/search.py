@@ -272,6 +272,13 @@ class SearchRequest(BaseModel):
             "レシピの検索比較が使う(#593)。"
         ),
     )
+    expanded: bool = Field(
+        default=False,
+        description=(
+            "画面の「拡張あり」(#7456)。True なら業務ガイドと根拠の拡張(章節・参照先など)も使う。"
+            "MCP は道具ごとに経路を決めるので、この値を使わない。"
+        ),
+    )
     conditions: dict[str, str] = Field(
         default_factory=dict,
         max_length=30,

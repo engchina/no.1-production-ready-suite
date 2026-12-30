@@ -491,6 +491,60 @@ for (const viewport of [
 }
 
 
+for (const guide of [
+  { name: "失敗", answer: { guide_load_failed: true }, testId: "answer-guide-load-failed", text: "業務ガイドを読み込めませんでした" },
+  {
+    name: "条件の不足",
+    answer: { guide: { guide_id: "guide-a", title: "合成のガイド", revision: 1, decision: "clarify", unknown_conditions: [{ id: "a", label: "条件 A" }] } },
+    testId: "search-guide-conditions",
+    text: "条件 A",
+  },
+]) {
+  test(`回答を作らない「拡張あり」の検索でも、業務ガイドの${guide.name}を知らせる（#7456）`, { tag: "@responsive" }, async ({ page }) => {
+    await page.route("**/api/search/stream", (route) =>
+      fulfillStream(route, sse([
+        ["metadata", { trace_id: "guide-search", elapsed_ms: 5, guardrail_warnings: [], diagnostics: { answer: guide.answer } }],
+        ["citations", []], ["done", { trace_id: "guide-search" }],
+      ]))
+    );
+    await page.goto("/search");
+    await selectSearchAnswerProfile(page, /経理ビュー/);
+    await page.getByRole("switch", { name: "拡張あり" }).click();
+    // 回答の生成はこの spec の既定でオンになり得るので、オフにそろえる。
+    const generate = page.getByTestId("search-generate-answer");
+    if ((await generate.getAttribute("aria-checked")) === "true") await generate.click();
+    await page.locator("#search-query").fill("合成の設定 A");
+    await page.locator("#search-query").press("Enter");
+    await expect(page.getByTestId(guide.testId)).toContainText(guide.text);
+    await expectNoPageOverflow(page);
+  });
+}
+
+test("「拡張あり」をオンにした検索だけが、拡張の経路を送る（#7456）", { tag: "@responsive" }, async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await page.route("**/api/search/stream", (route) => {
+    requests.push(route.request().postDataJSON() as Record<string, unknown>);
+    return fulfillStream(route, sse([
+      ["metadata", { trace_id: "expanded-search", elapsed_ms: 5, guardrail_warnings: [], diagnostics: {} }],
+      ["citations", []], ["done", { trace_id: "expanded-search" }],
+    ]));
+  });
+  await page.goto("/search");
+  await selectSearchAnswerProfile(page, /経理ビュー/);
+  const expanded = page.getByRole("switch", { name: "拡張あり" });
+  await expect(expanded).toHaveAttribute("aria-checked", "false");
+  await search(page, "合成の設定 A");
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).not.toHaveProperty("expanded");
+  await expect(expanded).toBeEnabled();
+  await expanded.click();
+  await expect(expanded).toHaveAttribute("aria-checked", "true");
+  await expectNoPageOverflow(page);
+  await search(page, "合成の設定 B");
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({ query: "合成の設定 B", expanded: true });
+});
+
 test("RAG 検索は登録済み Q&A を使わず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const requests: Array<Record<string, unknown>> = [];
   await page.route("**/api/search/stream", (route) => {

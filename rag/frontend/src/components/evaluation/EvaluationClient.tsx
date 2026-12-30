@@ -42,6 +42,7 @@ import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
+import { ExpandedHelp, ExpandedSwitch } from "@/components/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
@@ -217,6 +218,7 @@ export function EvaluationClient() {
   const selectedSet = useQuery({ queryKey: ["testset", savedTestsetId], queryFn: () => testsetApi.get(savedTestsetId!), enabled: Boolean(savedTestsetId && savedTestsetId !== "choose") });
   const preparedSet = useQuery({ queryKey: ["testset-prepared", savedTestsetId, selectedSet.data?.revision, profileId], queryFn: () => testsetApi.prepare(savedTestsetId!, selectedSet.data!.revision, profileId!), enabled: Boolean(savedTestsetId && selectedSet.data && profileId) });
   const [answerModelId, setAnswerModelId] = useWorkspaceState<string>("evaluation.answerModelId", "", (value): value is string => typeof value === "string");
+  const [expanded, setExpanded] = useWorkspaceState("evaluation.expanded", false);
   const models = useQuery({ queryKey: ["evaluation-models"], queryFn: api.listEvaluationModels, enabled: pageTab === "run" });
   const importStale =
     importResult !== null && importResult.search_answer_profile_id !== profileId;
@@ -324,6 +326,7 @@ export function EvaluationClient() {
         cases: savedTestsetId ? [] : shownResult.cases,
         ...(savedTestsetId && selectedSet.data ? { testset_id: savedTestsetId, testset_revision: selectedSet.data.revision } : {}),
         ...(answerModelId ? { answer_model_id: answerModelId } : {}),
+        ...(expanded ? { expanded: true } : {}),
         search_answer_profile_id: profileId,
         ...(!savedTestsetId && shownResult.source_workbook_id ? { source_workbook_id: shownResult.source_workbook_id } : {}),
       });
@@ -434,6 +437,10 @@ export function EvaluationClient() {
               <FormGrid>
                 {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
               </FormGrid>
+              <div>
+                <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
+                <ExpandedHelp id="evaluation-expanded" />
+              </div>
               <div className="grid min-w-0 gap-3">
                 <div>
                   <Button
@@ -657,6 +664,7 @@ function EvaluationJobSection({
         cancelling={state.cancelling}
         meta={[
           t("evaluation.job.profile", { profile: evaluationHistoryProfileLabel(job) }),
+          t("evaluation.job.expanded", { value: t(job.expanded ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.actor", { actor: job.actor_display_name ?? "—" }),
         ]}
       />

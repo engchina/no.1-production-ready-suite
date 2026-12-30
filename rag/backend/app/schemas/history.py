@@ -38,6 +38,8 @@ class RunSearchConditions(BaseModel):
     top_k: int | None = None
     # 文書の分類・基準日・抽出項目の値（`filters` のキー → 値。画面が送れる条件だけ）。
     filters: dict[str, str] = Field(default_factory=dict)
+    # 「拡張あり」で実行したか（#7456）。
+    expanded: bool = False
 
 
 class RunWikiSearch(BaseModel):

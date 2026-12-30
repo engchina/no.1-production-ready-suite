@@ -74,6 +74,7 @@ describe("RAG 検索の画面に入れる初期値（Issue 3309）", () => {
       question: "q",
       searchAnswerProfileId: null,
       generateAnswer: false,
+      expanded: false,
       classification: EMPTY_CLASSIFICATION_FILTERS,
       extractionRows: [],
     });

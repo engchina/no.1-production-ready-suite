@@ -80,13 +80,18 @@ def search_run_conditions(request: SearchRequest) -> dict[str, object]:
     """RAG 検索の実行の条件（件数と画面の絞り込み）。詳細の「RAG 検索で開く」が画面に戻す（#3309）。
 
     質問・検索・回答プロファイル・回答の生成の有無は実行の行の列にあるので、ここには入れない。
+    「拡張あり」（#7456）はオンのときだけ入れる。
     """
     filters = {
         key: value
         for key in SEARCH_SCREEN_FILTER_KEYS
         if isinstance(value := request.filters.get(key), str) and value.strip()
     }
-    return {"top_k": request.top_k, **({"filters": filters} if filters else {})}
+    return {
+        "top_k": request.top_k,
+        **({"filters": filters} if filters else {}),
+        **({"expanded": True} if request.expanded else {}),
+    }
 
 
 @dataclass

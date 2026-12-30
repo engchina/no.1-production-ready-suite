@@ -46,6 +46,7 @@ def legacy_schema(oracle_db: None) -> Iterator[tuple[Any, str]]:
         try:
             for name in _LEGACY_MIGRATIONS:
                 _apply(cursor, name)
+            cursor.execute("ALTER TABLE rag_evaluation_jobs DROP COLUMN expanded")
             yield cursor, prefix
         finally:
             connection.rollback()
@@ -131,3 +132,9 @@ def test_migration_keeps_only_search_evaluations_without_comparison(
             "AND column_name IN ('ANSWER_MODE', 'COMPARE_SEARCH_ANSWER_PROFILE_ID')"
         )
         assert cursor.fetchone()[0] == 0
+        # 残した評価は「拡張あり」がオフの評価になる。
+        cursor.execute(
+            "SELECT DISTINCT expanded FROM rag_evaluation_jobs WHERE job_id LIKE :prefix",
+            {"prefix": f"{prefix}%"},
+        )
+        assert cursor.fetchall() == [(0,)]

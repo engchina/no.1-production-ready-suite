@@ -75,6 +75,8 @@ function summary(job: SyntheticJob) {
     passed: job.passed,
     search_answer_profile_id: job.profile ? "profile-base" : null,
     search_answer_profile_name: job.profile,
+    // 他の利用者の評価だけ「拡張あり」で実行した（#7456）。
+    expanded: job.job_id === "jobother",
     actor_display_name: job.actor,
     owned: job.owned,
     can_cancel: job.owned,
@@ -157,20 +159,22 @@ for (const viewport of [
       await expect(rows).toHaveCount(5);
       if (viewport.name === "desktop") {
         const header = history.getByRole("row").first();
-        for (const column of ["実行日時", "検索・回答プロファイル", "状態", "件数", "全体の判定", "実行者"]) {
+        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "状態", "件数", "全体の判定", "実行者"]) {
           await expect(header.getByRole("columnheader", { name: column })).toBeVisible();
         }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("要改善");
+        await expect(page.getByTestId("evaluation-history-row-jobother").getByRole("cell", { name: "オン", exact: true })).toBeVisible();
+        await expect(page.getByTestId("evaluation-history-row-jobmine").getByRole("cell", { name: "オフ", exact: true })).toBeVisible();
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("利用者 B");
         // 実行者もプロファイルも分からない古い評価は「—」。
         await expect(page.getByTestId("evaluation-history-row-joblegacy")).toContainText("—");
-        // 評価は RAG 検索だけなので、回答の方法の列と、比べた条件の判定は出さない（#7456）。
+        // 前の「回答の方法」の列と、比べた条件の判定は出さない（#7456）。
         await expect(header.getByRole("columnheader", { name: "回答の方法" })).toHaveCount(0);
         await expect(history).not.toContainText("比較");
       } else {
         // 375px は列を畳み、日時の下にプロファイル・状態・判定をまとめる。
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText(
-          "プロファイル A · 完了 · 要改善"
+          "プロファイル A · 拡張あり · 完了 · 要改善"
         );
       }
       await expectNoPageOverflow(page);
@@ -181,7 +185,7 @@ for (const viewport of [
       const panel = page.getByTestId("evaluation-run-job");
       await expect(panel).toContainText("実行者: 利用者 B");
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
-      await expect(panel).not.toContainText("回答の方法");
+      await expect(panel).toContainText("拡張あり: オン");
       await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
       const result = page.getByRole("region", { name: "評価結果", exact: true });
       await expect(result.getByText("要改善", { exact: true })).toBeVisible();

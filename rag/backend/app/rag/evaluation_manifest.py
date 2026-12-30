@@ -38,7 +38,7 @@ from app.config import (
 from app.rag.answer_provenance import answer_prompt_version, search_answer_profile_revision
 from app.rag.diagnostics import rag_config_fingerprint
 from app.rag.evaluation import evaluation_settings
-from app.rag.pipeline import BASIC_FLOW, AnswerFlow
+from app.rag.pipeline import answer_flow
 from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND
 from app.schemas.evaluation import EvaluationCase, EvaluationRunRequest
 
@@ -81,7 +81,6 @@ async def build_run_manifest(
     oracle: ManifestOracle,
     as_of: date,
     as_of_source: str,
-    flow: AnswerFlow = BASIC_FLOW,
 ) -> dict[str, Any]:
     """評価の実行条件の manifest を作る（``as_of_source`` は request / run_start / recording）。"""
     profile_id = request.search_answer_profile_id
@@ -107,8 +106,8 @@ async def build_run_manifest(
             "knowledge_base_ids": sorted(request.knowledge_base_ids),
             "search_answer_profile_id": request.search_answer_profile_id,
             "answer_model_id": request.answer_model_id,
-            # 回答の経路（basic は画面の RAG 検索と同じ、expanded は根拠の拡張あり）。
-            "flow": flow,
+            # 回答の経路（basic は RAG 検索の既定と同じ、expanded は「拡張あり」）。
+            "flow": answer_flow(request.expanded),
             "rag_overrides": (
                 request.rag_overrides.model_dump(mode="json", exclude_none=True)
                 if request.rag_overrides is not None

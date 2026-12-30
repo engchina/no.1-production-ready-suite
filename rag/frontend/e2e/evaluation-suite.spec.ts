@@ -118,9 +118,10 @@ for (const viewport of [
       const conditions = page.getByRole("form", { name: "評価の条件" });
       await expect(conditions.getByText("必須", { exact: true })).toHaveCount(2);
       await expect(page.getByRole("button", { name: "テンプレートをダウンロード" })).toBeVisible();
-      // 評価は RAG 検索だけで、回答の方法とプロファイルの比較は持たない（#7456）。
+      // 「拡張あり」のスイッチだけを持ち（既定はオフ）、前の「回答の方法」とプロファイルの比較は持たない（#7456）。
       await expect(conditions.getByRole("radiogroup")).toHaveCount(0);
-      await expect(conditions.getByRole("switch")).toHaveCount(0);
+      await expect(conditions.getByRole("switch")).toHaveCount(1);
+      await expect(conditions.getByRole("switch", { name: "拡張あり" })).toHaveAttribute("aria-checked", "false");
       await expect(conditions).not.toContainText("比較");
       // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
       const guide = page.getByTestId("evaluation-excel-guide");
@@ -416,13 +417,17 @@ for (const viewport of [
       await expect(preview.getByRole("row", { name: /社員食堂/ })).toContainText("必要な根拠の取得率は未評価");
       await expectNoPageOverflow(page);
 
+      await page.getByRole("switch", { name: "拡張あり" }).click();
       await page.getByRole("button", { name: "評価実行" }).click();
       // 評価の基準は設定の既定（suite を送らない）、検索の対象は選んだ KB、ケースは検証の結果。
       await expect.poll(() => jobs.runPayloads.length).toBe(1);
+      // 「拡張あり」はオンのときだけ送り、実行状況に出す（#7456）。
       expect(jobs.runPayloads[0]).toEqual({
         cases: evaluationImportResult().cases,
         search_answer_profile_id: "profile-base",
+        expanded: true,
       });
+      await expect(page.getByTestId("evaluation-run-job")).toContainText("拡張あり: オン");
 
       // 実行状況（#390）: 状態・件数・今の行・経過時間（placement="job"）と取り消し。
       const panel = page.getByTestId("evaluation-run-job");

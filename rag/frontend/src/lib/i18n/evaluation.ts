@@ -150,6 +150,7 @@ export const evaluationJa = {
   "evaluation.job.notFound":
     "評価が見つかりません。削除されたか、閲覧できない評価です。過去の評価の一覧から選び直してください。",
   "evaluation.job.profile": "検索・回答プロファイル: {profile}",
+  "evaluation.job.expanded": "拡張あり: {value}",
   "evaluation.job.actor": "実行者: {actor}",
   "evaluation.history.title": "過去の評価",
   "evaluation.history.description":

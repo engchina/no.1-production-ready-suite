@@ -576,6 +576,10 @@ async def test_search_recorder_keeps_the_screen_conditions() -> None:
     assert _search_run_recorder(request.model_copy(update={"retrieval_only": True})) is None
     # 絞り込みの無い実行は件数だけ。
     assert search_run_conditions(SearchRequest(query="q")) == {"top_k": 50}
+    assert search_run_conditions(SearchRequest(query="q", expanded=True)) == {
+        "top_k": 50,
+        "expanded": True,
+    }
 
     store = RecordingStore()
     recorder.store = store
@@ -601,7 +605,7 @@ async def test_search_recorder_keeps_the_screen_conditions() -> None:
                     "filters": {"as_of": "2026-04-01", "middle_category": ""},
                 }
             },
-            {"top_k": 10, "filters": {"as_of": "2026-04-01"}},
+            {"top_k": 10, "filters": {"as_of": "2026-04-01"}, "expanded": False},
         ),
         # この機能より前の記録・壊れた記録は、質問とプロファイルだけを戻す（条件は None）。
         ("search", {"trace": {}}, None),
@@ -609,12 +613,17 @@ async def test_search_recorder_keeps_the_screen_conditions() -> None:
         (
             "search",
             {"conditions": {"top_k": True, "filters": ["x"]}},
-            {"top_k": None, "filters": {}},
+            {"top_k": None, "filters": {}, "expanded": False},
+        ),
+        (
+            "search",
+            {"conditions": {"top_k": 10, "expanded": True}},
+            {"top_k": 10, "filters": {}, "expanded": True},
         ),
         # ほかの検索の実行は、RAG 検索の条件を返さない。
         ("wiki", {"conditions": {"total": 10}}, None),
     ],
-    ids=["search", "legacy", "broken", "wrong-types", "wiki"],
+    ids=["search", "legacy", "broken", "wrong-types", "expanded", "wiki"],
 )
 def test_detail_api_returns_the_search_conditions(
     monkeypatch: MonkeyPatch,

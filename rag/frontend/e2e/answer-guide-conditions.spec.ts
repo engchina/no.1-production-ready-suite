@@ -180,7 +180,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(failed).toHaveCount(1);
     await expect(panel.getByTestId("answer-guide-load-failed")).toHaveCount(0);
     await expect(failed).toContainText("業務ガイドを読み込めませんでした");
-    await expect(failed).toContainText("業務ガイドの条件を確かめずに、資料だけで回答しました。");
+    await expect(failed).toContainText("業務ガイドの条件を確かめずに、資料だけを使いました。");
     await expect(panel.getByTestId("answer-guide-badge")).toHaveCount(0);
     await expect(panel.getByRole("region", { name: "業務ガイドの条件" })).toHaveCount(0);
     await expect(page.locator("[data-testid=citation-main] dd").filter({ hasText: /^p\./ })).toHaveText([

@@ -1653,6 +1653,8 @@ export interface SearchRequestBody {
   retrieval_only?: boolean;
   /** false なら回答を生成しない（RAG 検索の画面。回答の LLM を使わない。#649）。 */
   generate_answer?: boolean;
+  /** 「拡張あり」。業務ガイドと根拠の拡張も使う（省略時は false。#7456）。 */
+  expanded?: boolean;
   /** 回答のモデル（既定のテキストモデルか既定の Vision モデル。未指定はテキスト。#675）。 */
   model_id?: string;
   /** 利用者が選んだ登録済みQ&Aの id。付けると検索も回答の生成もせず、Q&A の回答を原文のまま返す（#5107）。 */
@@ -2014,6 +2016,8 @@ export interface EvaluationRunRequestBody {
   testset_id?: string;
   testset_revision?: number;
   answer_model_id?: string;
+  /** 「拡張あり」で評価する（省略時は false。#7456）。 */
+  expanded?: boolean;
   cases: EvaluationCase[];
   search_answer_profile_id: string;
   /** アップロードした Excel（#4212）。 */
@@ -2188,6 +2192,8 @@ export interface EvaluationJob {
   /** 使った検索・回答プロファイルと名前（#4811。記録の無い古い job は null）。 */
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
+  /** 「拡張あり」で実行したか（#7456）。 */
+  expanded: boolean;
   /** 実行した利用者の表示名（分からない古い job は null）。 */
   actor_display_name: string | null;
   /** 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。 */
@@ -2206,6 +2212,7 @@ export interface EvaluationJobSummary {
   passed: boolean | null;
   search_answer_profile_id: string | null;
   search_answer_profile_name: string | null;
+  expanded: boolean;
   actor_display_name: string | null;
   owned: boolean;
   can_cancel: boolean;
@@ -4931,6 +4938,8 @@ export interface RunWikiSearch {
 /** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */
 export interface RunSearchConditions {
   top_k: number | null;
+  /** 「拡張あり」で実行したか（#7456）。 */
+  expanded?: boolean;
   filters: Record<string, string>;
 }
 

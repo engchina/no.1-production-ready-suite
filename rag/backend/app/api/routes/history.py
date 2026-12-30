@@ -163,6 +163,7 @@ def _search_conditions(value: object) -> RunSearchConditions | None:
     return RunSearchConditions(
         top_k=top_k if isinstance(top_k, int) and not isinstance(top_k, bool) else None,
         filters=_text_values(value.get("filters")),
+        expanded=value.get("expanded") is True,
     )
 
 

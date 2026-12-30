@@ -278,13 +278,18 @@ def _observe_engine_call(operation: str, model: str) -> Iterator[CallObservation
 # 選び、入口の解決（``app.api.routes.search._resolve_query_context``）と ``RagPipeline`` に同じ値を
 # 渡す。
 # - basic: 基本の RAG。⑤ 検索（vector / keyword / native hybrid）→ 融合（RRF）→ rerank ＋
-#   ⑥ 親・前後の読取 → ⑧ 回答。画面の RAG 検索・検索だけ（retrieval_only）・staging の確かめ。
+#   ⑥ 親・前後の読取 → ⑧ 回答。RAG 検索と品質評価の既定・検索だけ・staging の確かめ。
 # - expanded: 登録済みQ&A・③ 業務ガイドの照合と ⑦ 根拠の拡張（章節の拡張・参照の展開・目次から
 #   の章節の選択・実体・検索上限の要求別補完・業務ガイドの手順ごとの検索）あり。
-#   業務ガイドの下書きの試答・MCP・開発用の評価の CLI（拡張あり）。
+#   RAG 検索と品質評価の「拡張あり」・業務ガイドの下書きの試答・MCP の rag_chat。
 AnswerFlow = Literal["basic", "expanded"]
 BASIC_FLOW: AnswerFlow = "basic"
 EXPANDED_FLOW: AnswerFlow = "expanded"
+
+
+def answer_flow(expanded: bool) -> AnswerFlow:
+    """画面の「拡張あり」（RAG 検索・品質評価。#7456）から、回答の経路を決める。"""
+    return EXPANDED_FLOW if expanded else BASIC_FLOW
 
 
 class RagPipeline:
@@ -621,7 +626,8 @@ class RagPipeline:
                     "診断": result.diagnostics,
                 },
             )
-            if guide and request.generate_answer:
+            if guide:
+                # 回答を作らない検索でも、使ったガイド・読めなかったことを残す（#7456）。
                 apply_guide_to_diagnostics(outcome.diagnostics, guide)
         outcome = replace(outcome, citations=await self._mark_personal(outcome.citations))
         if personal_documents_in_scope() or self._history_used_personal_documents:

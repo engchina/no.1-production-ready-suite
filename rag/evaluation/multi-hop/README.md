@@ -247,7 +247,7 @@ uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop
 足しません。
 
 **実体の拡張は `rag_chat` の拡張の経路だけで動くので、`evaluation_run_cli run` に `--expanded` を付けて流します。**
-品質評価の画面・API・`evaluation_cli` は RAG 検索の基本の経路だけを測り、拡張の上書きを渡しても結果は変わりません（#7456）。
+品質評価の画面では「拡張あり」をオンにし、API と `evaluation_cli` では評価セットに `"expanded": true` を入れます。オフのままだと、拡張の上書きを渡しても結果は変わりません（#7456）。
 
 ```bash
 cd rag/backend

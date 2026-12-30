@@ -549,14 +549,27 @@ def _run_body(**extra: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.parametrize(
+    ("body", "flow", "label"),
+    [({}, "basic", "オフ"), ({"expanded": True}, "expanded", "オン")],
+    ids=["default", "expanded"],
+)
 async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     api_client: httpx.AsyncClient,
     api_service: EvaluationJobService,
     monkeypatch: pytest.MonkeyPatch,
+    body: dict[str, object],
+    flow: str,
+    label: str,
 ) -> None:
-    """API の経路: 全ケースの後の失敗でも、途中までの結果の API と Excel で読める。"""
+    """API の経路: 全ケースの後の失敗でも、途中までの結果の API と Excel で読める。
+
+    「拡張あり」（#7456）は回答の経路を決め、一覧・詳細・Excel に残る。
+    """
+    flows: list[object] = []
 
     async def fake_run(self: EvaluationRunner, **kwargs: Any) -> Any:
+        flows.append(kwargs["flow"])
         for index, case in enumerate(kwargs["cases"]):
             await kwargs["on_case_result"](
                 case_index=index,
@@ -579,10 +592,15 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     monkeypatch.setattr(OracleClient, "save_evaluation_artifact", fake_save)
     monkeypatch.setattr("app.api.routes.evaluation.build_run_manifest", manifest)
 
-    job = (await api_client.post("/api/evaluation/jobs/run", json=_run_body())).json()["data"]
+    job = (await api_client.post("/api/evaluation/jobs/run", json={**_run_body(), **body})).json()[
+        "data"
+    ]
     await api_service.wait_for(job["job_id"])
+    assert flows == [flow]
+    listed = (await api_client.get("/api/evaluation/jobs")).json()["data"]["items"]
 
     done = (await api_client.get(f"/api/evaluation/jobs/{job['job_id']}")).json()["data"]
+    assert [listed[0]["expanded"], done["expanded"]] == [flow == "expanded"] * 2
     assert done["status"] == "FAILED"
     assert done["run_result"] is None
     assert done["partial_result"]["case_count"] == 2
@@ -593,4 +611,5 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     assert book["結果"]["A2"].value == "row-2"
     assert book["結果"]["A3"].value == "row-3"
     assert [row[0].value for row in book["概要"].iter_rows()][-1] == "途中までの結果"
-    assert book["概要"]["B19"].value == "全 2 ケースのうち 2 ケース"
+    assert book["概要"]["B3"].value == label
+    assert book["概要"]["B20"].value == "全 2 ケースのうち 2 ケース"

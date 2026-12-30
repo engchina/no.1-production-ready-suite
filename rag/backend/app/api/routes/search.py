@@ -71,6 +71,7 @@ from app.rag.pipeline import (
     AnswerFlow,
     RagPipeline,
     SearchStageProgress,
+    answer_flow,
 )
 from app.rag.profile_language import profile_language_scope
 from app.rag.rate_limit import enforce_rate_limit
@@ -290,9 +291,9 @@ async def search(
     """
     enforce_rate_limit("search", http_request)
     _ensure_file_scope_within_limit(request)
-    # 画面の RAG 検索は基本の RAG（登録済みQ&A・業務ガイド・根拠の拡張をしない。#5332）。
+    # 「拡張あり」がオフなら基本の RAG（業務ガイド・根拠の拡張をしない。#5332・#7456）。
     result = await _run_search_with_timeout(
-        request, flow=BASIC_FLOW, run_recorder=_search_run_recorder(request)
+        request, flow=answer_flow(request.expanded), run_recorder=_search_run_recorder(request)
     )
     return ApiResponse(data=result)
 
@@ -338,13 +339,12 @@ async def stream_search(
     # 検索・回答プロファイル・KB の解決（404 / 403）は s
     # tream を始める前に行い、HTTP の status で返す。
     #
-    resolved, query_guardrail = await _checked_query_context(
-        request, get_settings(), flow=BASIC_FLOW
-    )
+    flow = answer_flow(request.expanded)
+    resolved, query_guardrail = await _checked_query_context(request, get_settings(), flow=flow)
     return StreamingResponse(
         _stream_search_events_with_timeout(
             resolved,
-            flow=BASIC_FLOW,
+            flow=flow,
             query_guardrail=query_guardrail,
             run_recorder=_search_run_recorder(request),
         ),

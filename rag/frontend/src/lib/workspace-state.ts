@@ -28,6 +28,7 @@ export type WorkspaceField =
   | "search.extractionFields"
   | "search.advancedOpen"
   | "search.generateAnswer"
+  | "search.expanded"
   | "search.includePersonalDocuments"
   | "fileList.view"
   | "knowledgeBases.view"
@@ -38,6 +39,7 @@ export type WorkspaceField =
   // 品質評価（#2065）: 検証した評価リクエストの Excel（ケースとプレビュー。200,000 文字を超えると
   // 保存しない）、KB スコープ、評価の job id と、その評価のケースの見出し（結果の表の質問・根拠）。
   | "evaluation.answerModelId"
+  | "evaluation.expanded"
   | "evaluation.import"
   | "evaluation.profileId"
   | "evaluation.runProfileName"
