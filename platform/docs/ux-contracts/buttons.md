@@ -145,7 +145,7 @@ updated: 2026-12-30
   - **選択の有無で表の位置を動かさない**（次に押す行が指の下から逃げない）。案内の行は、操作のボタンの 1 行と同じ高さ（`min-h-[var(--button-height-sm)]`）を確保する（#6202）。操作のボタンが 1 行に収まらない狭い幅では、バーが折り返して伸びる分だけ表が下がる（空の行を先に確保しない）。
   - 枠・地・内側の余白は持たない（操作をまとめる入れ物。[decisions-layout.md](../design-system/decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」。#6182・#6199）。選択の件数・進み具合を左、操作を右に置く。件数は操作のラベルに `（n）` で添える。
 - **アクセシビリティ**：メニューの trigger は `aria-haspopup="menu"` / `aria-expanded` / `aria-controls`、メニューは `role="menu"`、項目は `role="menuitem"`。Esc で閉じ、ArrowUp/Down/Home/End で移動し、Esc の後は trigger にフォーカスを戻す。
-- **配置**：行内の trigger は右寄せの icon-only ghost、詳細の操作バーはヘッダーの右側で `secondary` + overflow。danger の項目はメニュー内で区切り線を置く。メニューの面は scroll container の中に absolute で置かず、viewport 基準の fixed / portal で表示する。
+- **配置**：行内の trigger は右寄せの icon-only ghost、詳細の操作バーはヘッダーの右側で `secondary` + overflow。danger の項目は、通常の操作の後に続くときだけ、前に区切り線を置く（danger だけのメニューには置かない。#7444）。メニューの面は scroll container の中に absolute で置かず、viewport 基準の fixed / portal で表示する。
 - **メニューの表示方向**：方向は trigger に最も近い実スクロール祖先を優先して判定し、なければ viewport を使う。下の空きが足りなければ上へ反転する。上下どちらも足りなければ、空きが大きい側を選び `max-height` + 内部スクロールにする。件数が少なく container が実際にはスクロールしていない場合は、メニューを container に閉じ込めず viewport 内に表示する。左右は trigger の端にそろえる（既定は右端）。そろえた端で viewport（左右 8px の余白の内側）に入らず、反対の端なら入るときは反対の端にそろえる（375px で左端に来た trigger は左端揃え）。どちらの端でも入らなければ viewport の内側にずらす（#363）。
 
 ---
