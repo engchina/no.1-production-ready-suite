@@ -1,6 +1,8 @@
 "use client";
 
 
+import { useQueryClient } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
 import { searchProcessSteps } from "@/lib/answer-process";
 import {
   MessageText,
@@ -10,7 +12,9 @@ import {
   PageBody,
   PageHeader,
   Banner,
+  ChatModelSelect,
   CombinedBanner,
+  type ChatModelSelection,
   type CombinedBannerItem,
   Button,
   FieldActionRow,
@@ -21,7 +25,6 @@ import {
   ChatAnswerBody,
   ExcludedSources,
   fileScopeLabel,
-  Switch,
   TextField,
   TimedLoadingState,
   Skeleton,
@@ -31,7 +34,7 @@ import {
 import {
   FileSearch,
   Plus,
-  Search as SearchIcon,
+  SendHorizontal,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -40,6 +43,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { CategoryFilterFields } from "@/components/search/CategoryFilter";
 import { categoryFilterText } from "@/components/search/category-filter";
+import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
@@ -62,7 +66,9 @@ import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import {
   useAllSearchAnswerProfiles,
+  useSearchAnswerModels,
   useSearchExtractionFields,
+  queryKeys,
 } from "@/lib/queries";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import { AnswerNotices } from "./AnswerDetailsPanel";
@@ -121,6 +127,10 @@ interface SearchRequestSnapshot {
   query: string;
   searchAnswerProfileId: string;
   generateAnswer: boolean;
+  /** 選んだ回答のモデル（空は「既定」）。 */
+  modelId: string;
+  /** 「拡張あり」で検索するか（#7456）。 */
+  expanded: boolean;
   /** 自分の個人用の資料も検索するか（#7274）。 */
   includePersonal: boolean;
   filters: Record<string, string>;
@@ -143,8 +153,8 @@ interface SearchFileScope {
 
 /**
  * RAG 検索画面。基本の RAG（検索 → 融合 → rerank → 親・前後の読取）で検索し、既定は検索結果までを表示する。
- * 「LLM で回答を生成する」をオンにしたときだけ回答まで行う（#649）。登録済みQ&Aの提示・業務ガイドの照合・
- * 根拠の拡張は MCP の `rag_chat` と品質評価だけが行う（#5332）。
+ * 「LLM で回答を生成する」をオンにしたときだけ回答まで行う（#649）。「拡張あり」をオンにしたときだけ、
+ * 業務ガイドの照合と根拠の拡張も行う（#7456）。登録済みQ&Aの提示は MCP の `rag_chat` だけが行う（#5332）。
  */
 export function SearchClient() {
   // 資料を選んで検索し直すときに外している資料（文書 ID → ファイル名。#6053）。この画面は会話を持たないので
@@ -166,6 +176,7 @@ export function SearchClient() {
   const [citations, setCitations] = useState<RetrievedChunk[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   // 検索の失敗（要約・次の操作・「詳細」の trace_id などを出す。#2023）。
+  const queryClient = useQueryClient();
   const [searchError, setSearchError] = useState<unknown>(null);
   const [classification, setClassification] = useWorkspaceState<ClassificationFilterValues>(
     "search.classification",
@@ -201,6 +212,9 @@ export function SearchClient() {
     undefined,
     prefill?.generateAnswer
   );
+  const [expanded, setExpanded] = useWorkspaceState("search.expanded", false, undefined, prefill?.expanded);
+  // 回答するモデル（空は「既定」）。チャットで選べるモデルから選ぶ（#7469）。
+  const [modelId, setModelId] = useWorkspaceState("search.modelId", "", undefined, prefill?.modelId);
   const [includePersonal, setIncludePersonal] = useWorkspaceState("search.includePersonalDocuments", true);
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
   // 対象の検索・回答プロファイルは 1 つ（#635）。ID を 1 つだけ作業状態に残す。
@@ -273,6 +287,19 @@ export function SearchClient() {
   const classificationVisible = classificationOpen;
   const hasAdvancedSettings = hasFilters;
 
+  const answerModels = useSearchAnswerModels(confirmedSearchAnswerProfileId, generateAnswer);
+  // プロファイルを替えた直後は、前のプロファイルの「既定」の名前を出さない。
+  const defaultModelName = (!answerModels.isPlaceholderData && answerModels.data?.default_model_name) || undefined;
+  const modelSelection: ChatModelSelection = {
+    modelId,
+    setModelId,
+    modelIdOf: (choice) => choice.modelId,
+    options: answerModels.data?.models ?? [],
+    unavailable: Boolean(
+      modelId && answerModels.data && !answerModels.data.models.some((model) => model.model_id === modelId)
+    ),
+  };
+
   const required = useRequiredSearchInputs({
     profileId: searchAnswerProfileId,
     profileInputId: SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID,
@@ -293,12 +320,19 @@ export function SearchClient() {
       requestAnimationFrame(() => document.getElementById(`${firstFieldError.key}-name`)?.focus());
       return;
     }
+    // 選んだモデルが使えなくなったら、別のモデルに切り替えず、選び直してもらう（#7469）。
+    if (generateAnswer && modelSelection.unavailable) {
+      document.getElementById("chat-model")?.focus();
+      return;
+    }
     // 入力欄からの検索は新しい質問。前の質問で外した資料は持ち越さない。
     setExcluded({});
     await runRequest({
       query: trimmed,
       searchAnswerProfileId,
       generateAnswer,
+      modelId: generateAnswer ? modelId : "",
+      expanded,
       includePersonal,
       filters: buildSearchFilters({
         classification,
@@ -339,6 +373,8 @@ export function SearchClient() {
           query: request.query,
           search_answer_profile_id: request.searchAnswerProfileId,
           generate_answer: request.generateAnswer,
+          ...(request.modelId ? { model_id: request.modelId } : {}),
+          ...(request.expanded ? { expanded: true } : {}),
           ...(request.includePersonal ? {} : { include_personal_documents: false }),
           ...searchScopeBody(request),
         },
@@ -377,6 +413,8 @@ export function SearchClient() {
     } catch (error) {
       if (controller.signal.aborted) return;
       setSearchError(error);
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（チャットと同じ。#7469）。
+      void queryClient.invalidateQueries({ queryKey: queryKeys.searchAnswerModels });
       finishRun();
       setPhase("error");
     } finally {
@@ -402,7 +440,16 @@ export function SearchClient() {
   const resubmit = () =>
     guardSubmit(async () => {
       if (!lastRequest) return;
-      await runRequest(lastRequest);
+      // 送ったモデルが使えなくなっていたら、同じ条件のまま、今選んでいるモデルで送り直す（#7469）。
+      const modelGone =
+        lastRequest.modelId && !modelSelection.options.some((model) => model.model_id === lastRequest.modelId);
+      if (modelGone && modelSelection.unavailable) {
+        // 回答の生成をオフにした後でも、選択欄を出して選び直せるようにする。
+        flushSync(() => setGenerateAnswer(true));
+        document.getElementById("chat-model")?.focus();
+        return;
+      }
+      await runRequest(modelGone ? { ...lastRequest, modelId } : lastRequest);
     });
 
   const cancel = () => {
@@ -435,6 +482,24 @@ export function SearchClient() {
           answerOtherResponseModels(meta?.diagnostics?.answer)
         )
       : null;
+  // 回答を作らない検索では確認の質問を出さないので、業務ガイドに足りない条件を案内する（#7456）。
+  const searchGuide = parseAnswerDiagnostics(meta?.diagnostics?.answer)?.guide;
+  const guideConditionsItem: CombinedBannerItem | null = searchGuide?.needsConditions
+    ? {
+        id: "guide-conditions",
+        severity: "info",
+        title: t("search.guideConditions.title"),
+        testId: "search-guide-conditions",
+        children: (
+          <>
+            <p><MessageText text={t("search.guideConditions.body")} /></p>
+            <ul className="mt-1 list-disc pl-5">
+              {searchGuide.unknown.map((item) => <li key={item.id}>{item.label}</li>)}
+            </ul>
+          </>
+        ),
+      }
+    : null;
   const awaitingClarification = answerOutcome === "needs_clarification";
   const noResults = phase === "done" && citations.length === 0 && !awaitingClarification && answerOutcome !== "needs_human";
   const answerMode = run?.generateAnswer ?? false;
@@ -580,8 +645,7 @@ export function SearchClient() {
             </Card>
           ) : (
             <>
-          {/* 検索条件。Wiki 検索と同じ compact ツールバー行でプロファイルと回答生成スイッチを並べ、
-              詳細条件と質問入力欄を 1 カードへ収める（#1778・#6115）。 */}
+          {/* 検索条件。プロファイル・詳細条件・入力欄の上の設定・質問の入力欄を 1 カードへ収める（#1778・#7469）。 */}
           <Card>
             <CardContent className="space-y-3 pt-4">
               <div className="space-y-1.5">
@@ -603,32 +667,7 @@ export function SearchClient() {
                       }
                     />
                   </div>
-                  <div
-                    className="flex min-h-9 shrink-0 items-center gap-2.5"
-                    data-testid="search-generate-answer-control"
-                  >
-                    <Switch
-                      id="search-generate-answer-switch"
-                      checked={generateAnswer}
-                      onCheckedChange={setGenerateAnswer}
-                      disabled={isStreaming}
-                      aria-labelledby="search-generate-answer-label"
-                      aria-describedby="search-generate-answer-help"
-                      data-testid="search-generate-answer"
-                    />
-                    <label
-                      htmlFor="search-generate-answer-switch"
-                      id="search-generate-answer-label"
-                      className="cursor-pointer text-sm font-medium text-fg"
-                    >
-                      {t("search.generateAnswer.label")}
-                    </label>
-                  </div>
-                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" className="sm:ml-3" />
                 </div>
-                <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
-                  {t("search.generateAnswer.help")}
-                </p>
               </div>
               {prefillProfileUnavailable && !searchAnswerProfileId ? (
                 // 選択欄の直下に出す（NL2SQL の「SQL 生成で開く」と同じ。#3355）。
@@ -765,6 +804,23 @@ export function SearchClient() {
                   Enter で検索、Shift+Enter で改行（IME の変換を確定する Enter では検索しない。#459）。
                   実行中の Enter は submit が無視し、停止しない。 */}
               <div className="space-y-2 border-t border-border pt-3">
+                {/* 入力欄の上の設定の行。並びと「回答するモデル」はチャットと同じ（#7469）。 */}
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="search-options">
+                  <ExpandedSwitch id="search-expanded" checked={expanded} onChange={setExpanded} disabled={isStreaming} />
+                  <SearchOptionSwitch
+                    id="search-generate-answer"
+                    label={t("search.generateAnswer.label")}
+                    help={t("search.generateAnswer.help")}
+                    helpLabel={t("search.generateAnswer.helpLabel")}
+                    checked={generateAnswer}
+                    onChange={setGenerateAnswer}
+                    disabled={isStreaming}
+                  />
+                  {generateAnswer ? (
+                    <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={isStreaming} />
+                  ) : null}
+                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" />
+                </div>
                 <FieldActionRow
                   footer={required.questionError}
                   actions={
@@ -772,9 +828,9 @@ export function SearchClient() {
                       running={isStreaming}
                       onRun={() => void submit()}
                       onStop={cancel}
-                      runLabel={t("search.button")}
+                      runLabel={t("search.send")}
                       stopLabel={t("search.cancel")}
-                      runIcon={SearchIcon}
+                      runIcon={SendHorizontal}
                       size="lg"
                       testId="search-run-stop"
                     />
@@ -796,7 +852,7 @@ export function SearchClient() {
                     }}
                     // 質問の入力欄は 3 製品で 3.5 行（チャット・NL2SQL の質問・Agent の実行の目標と同じ。#2008）。
                     rows={3.5}
-                    placeholder={t("search.placeholder")}
+                    placeholder={t("search.sendPlaceholder")}
                     // ラベルは読み上げだけ（sr-only）なので、欄の上に余白を空けない。
                     className="space-y-0"
                   />
@@ -809,7 +865,7 @@ export function SearchClient() {
           {phase === "idle" ? (
             <Card>
               <CardContent className="pt-5">
-                <EmptyState title={t("search.initialPrompt")} />
+                <EmptyState title={t("search.sendPrompt")} />
               </CardContent>
             </Card>
           ) : phase === "error" ? (
@@ -927,6 +983,7 @@ export function SearchClient() {
                 <>
                     {processView}
                     {conditionChips}
+                    {phase === "done" ? <AnswerNotices diagnostics={meta?.diagnostics?.answer} extra={[guideConditionsItem]} /> : null}
                     {answer ? <Banner severity="warning">{answer}</Banner> : null}
                     {phase === "cancelled" ? <p className="text-sm text-fg-muted"><MessageText text={t("search.cancelledHint")} /></p> : null}
                 </>

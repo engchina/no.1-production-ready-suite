@@ -696,7 +696,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "rag/backend/tests/test_evaluation_case_results.py": frozenset(
         {
-            "test_compared_pass_is_saved_with_its_own_index_and_profile",
             "test_run_api_saves_cases_and_exports_partial_excel_after_failure",
         }
     ),

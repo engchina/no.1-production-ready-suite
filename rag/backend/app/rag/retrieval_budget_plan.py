@@ -1,7 +1,7 @@
 """品質評価の比較要求と環境差分を、通信せずに準備する。
 
-流すときは ``evaluation_run_cli run <対照名>.json --expanded`` を使う。拡張は ``rag_chat`` の
-経路だけで動くので、API と ``evaluation_cli``（RAG 検索の経路）では差が出ない（#7456）。
+流すときは ``evaluation_run_cli run <対照名>.json --expanded`` を使う。拡張は「拡張あり」
+（``expanded``）の経路だけで動くので、オンにしないと差が出ない（#7456）。
 """
 
 import argparse

@@ -330,9 +330,9 @@ def test_cli_replays_rerank_from_recording_file(tmp_path: Path, monkeypatch: Mon
     client = {"current": _client(Sdk(_rerank_response()))}
 
     async def execute_run(
-        request: EvaluationRunRequest, *, time_budget_seconds: float, flow: str
+        request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, None]:
-        del request, time_budget_seconds, flow
+        del request, time_budget_seconds
         seen.append(await client["current"].rerank(QUERY, DOCUMENTS, 3))
         manifest = {"as_of": "2026-10-31", "code_version": "abc", "comparable": True}
         return EvaluationMetrics(case_count=1, passed=True, run_manifest=manifest), None

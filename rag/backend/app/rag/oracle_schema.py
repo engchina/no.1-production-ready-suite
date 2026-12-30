@@ -1713,7 +1713,7 @@ END;
             table_name="rag_evaluation_jobs",
             sql=evaluation_search_only_sql(),
             destructive_note=(
-                "RAG の品質評価を、RAG 検索だけを測る形にしました。回答の方法が「チャット」か"
+                "RAG の品質評価を、RAG 検索を測る形にしました。回答の方法が「チャット」か"
                 "「未記録」の過去の評価と、別の検索・回答プロファイルと比較した過去の評価を、"
                 "結果ごと削除します（RAG_EVALUATION_JOBS・RAG_EVALUATION_JOB_CASE_RESULTS・"
                 "RAG_EVALUATION_RUNS）。比較していない RAG 検索の評価・テストセット・"
@@ -1727,7 +1727,9 @@ END;
 
 
 def evaluation_search_only_sql() -> str:
-    """RAG 検索以外の評価と比較した評価を消し、使わない 2 つの列を外す（#7456）。
+    """RAG 検索以外の評価と比較した評価を消し、列を入れ替える（#7456）。
+
+    回答の方法と比較の 2 つの列を外し、「拡張あり」の列を足す。
 
     2 つの列は 1 文で外すので、途中で止まっても流し直せる（列が残っていれば最初から）。消した評価の
     元の Excel は、使われていないファイルの片付け（``purge_unreferenced``）が、Object Storage の
@@ -1753,6 +1755,22 @@ BEGIN
             || 'WHERE {retired}';
         EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs '
             || 'DROP (answer_mode, compare_search_answer_profile_id)';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS' AND column_name = 'EXPANDED';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs ADD (expanded NUMBER(1) '
+            || 'DEFAULT 0 NOT NULL CONSTRAINT rag_evaluation_jobs_expanded_ck '
+            || 'CHECK (expanded IN (0, 1)))';
+    END IF;
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS' AND column_name = 'GENERATE_ANSWER';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs ADD (generate_answer NUMBER(1) '
+            || 'DEFAULT 1 NOT NULL CONSTRAINT rag_evaluation_jobs_generate_ck '
+            || 'CHECK (generate_answer IN (0, 1)))';
     END IF;
 END;
 /"""

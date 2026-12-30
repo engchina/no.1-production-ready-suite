@@ -170,6 +170,7 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
       revision: 2,
       known: [],
       unknown: [],
+      needsConditions: false,
     });
     expect(parsed?.guideLoadFailed).toBe(false);
     expect(parseAnswerDiagnostics({ outcome: "other", guide: { title: "x" } })).toMatchObject({
@@ -204,6 +205,7 @@ describe("回答の対応と業務ガイド（issue 1252）", () => {
         { id: "tenant", label: "テナント", value: "本社", source: "user" },
       ],
       unknown: [{ id: "plan", label: "契約プラン" }],
+      needsConditions: false,
     });
   });
 

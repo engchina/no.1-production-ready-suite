@@ -498,7 +498,7 @@ export async function openSearchAnswer(
   await selectSearchAnswerProfile(page, profile.name);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   const text = page.getByTestId("answer-text");
   await expect(text).toBeVisible();
   return text;

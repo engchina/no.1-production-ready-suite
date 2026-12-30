@@ -168,7 +168,7 @@ async function selectSearchAnswerProfileAndAsk(page: Page, question: string) {
   await selectSearchAnswerProfile(page, /受注サポート/);
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill(question);
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 }
 
 test("質問履歴の候補を取得せず、質問欄から検索できる", async ({ page }) => {

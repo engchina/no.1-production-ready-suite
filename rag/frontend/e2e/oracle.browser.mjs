@@ -46,7 +46,7 @@ export async function check({ page, dir, expect, login, shot }) {
   const query = page.getByRole("textbox", { name: "RAG 検索" });
   await expect(query).toHaveValue("Synthetic", { timeout: 60000 });
   const response = page.waitForResponse("**/api/search/stream");
-  await page.getByRole("button", { name: "検索", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "送信", exact: true }).press("Enter");
   expect((await response).status()).toBe(200);
   const cards = page.getByTestId("evidence-card");
   await expect(cards.filter({ hasText: run + "-A.pdf" }).first()).toBeVisible();
@@ -176,6 +176,6 @@ export async function check({ page, dir, expect, login, shot }) {
   await page.goto("/search?question=Synthetic&search_answer_profile_id=" + profile);
   await expect(query).toHaveValue("Synthetic");
   await query.fill(email + "。");
-  await page.getByRole("button", { name: "検索", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "送信", exact: true }).press("Enter");
   await expect(page.getByTestId("search-guardrail-warning")).toContainText("質問し直してください");
 }

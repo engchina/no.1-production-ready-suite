@@ -1,4 +1,4 @@
-"""チャットで利用者が選べる回答のモデル（3 製品共通。#7234）。
+"""チャットと RAG 検索で利用者が選べる回答のモデル（3 製品共通。#7234・#7469）。
 
 - 選べるのは、モデルの設定で「チャットで選べる」をオンにした登録モデルだけ（既定はオフ）。
 - 画面が選ばなければ、これまでどおり検索・回答プロファイル / 業務 Agent / 既定のモデルを使う。
@@ -34,16 +34,14 @@ def chat_model_options(settings: Any) -> list[ChatModelOption]:
 
 
 def ensure_chat_model_selectable(settings: Any, model_id: str | None) -> None:
-    """選んだモデルをチャットで使えるか確かめる。使えなければ 422（未指定は何もしない）。
+    """選んだモデルを利用者が使えるか確かめる。使えなければ 422（未指定は何もしない）。
 
     質問を保存する前・モデルを呼ぶ前に呼ぶ。
     """
     if model_id and model_id not in {item.model_id for item in chat_model_options(settings)}:
         raise HTTPException(
             status_code=422,
-            detail=(
-                f"モデル「{model_id}」はチャットで選べません。別のモデルを選んで送信してください。"
-            ),
+            detail=(f"モデル「{model_id}」は選べません。別のモデルを選んでください。"),
         )
 
 

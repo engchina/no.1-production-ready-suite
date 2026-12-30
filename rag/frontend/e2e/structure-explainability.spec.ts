@@ -317,7 +317,7 @@ test("RAG 検索は文書の分類と基準日を filters に入れて送る", a
   await page.getByRole("option", { name: "10_業務A" }).click();
   await page.getByLabel("基準日").fill("2026-04-01");
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("料金表を確認");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect
     .poll(() => (searchBody?.filters as Record<string, string> | undefined) ?? null)
@@ -344,7 +344,7 @@ test("検索引用で構造 metadata chip を確認できる", async ({ page }) 
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("料金表を確認");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: /検索結果/ })).toBeVisible();
   // 以前の検索の内訳（診断の詳細メトリクス）は出さない（#595）。

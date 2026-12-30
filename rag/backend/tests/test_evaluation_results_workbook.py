@@ -120,6 +120,26 @@ def test_results_follow_the_row_number_even_when_questions_repeat() -> None:
     assert sheet.cell(2, columns["評価結果: Trace"]).value == "trace-row-2"
 
 
+def test_expanded_result_is_named_in_the_column_headers() -> None:
+    result = evaluation_workbook_with_results(
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True
+    )
+    columns = _headers(load_workbook(BytesIO(result))["評価リクエスト"])
+    assert "評価結果（拡張あり）: 状態" in columns
+    assert "評価結果: 状態" not in columns
+
+
+def test_result_without_answers_leaves_the_answer_blank() -> None:
+    """回答を生成しない評価（#7469）は、見出しに書き、回答を「記録が無い」と出さない。"""
+    result = evaluation_workbook_with_results(
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True, generate_answer=False
+    )
+    sheet = load_workbook(BytesIO(result))["評価リクエスト"]
+    columns = _headers(sheet)
+    assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 状態"]).value == "成功"
+    assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 回答"]).value is None
+
+
 def test_rows_without_results_are_marked_not_run_in_a_partial_result() -> None:
     result = evaluation_workbook_with_results(_workbook(), _metrics(_case("row-2")), {})
     sheet = load_workbook(BytesIO(result))["評価リクエスト"]

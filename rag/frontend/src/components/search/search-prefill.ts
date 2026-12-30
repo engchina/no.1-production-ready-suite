@@ -28,6 +28,8 @@ export const EMPTY_CLASSIFICATION_FILTERS: ClassificationFilterValues = {
 const QUESTION_PARAM = "question";
 const PROFILE_PARAM = "search_answer_profile_id";
 const GENERATE_ANSWER_PARAM = "generate_answer";
+const MODEL_PARAM = "model_id";
+const EXPANDED_PARAM = "expanded";
 // 廃止した URL の値は読み取らず、他の初期値と合わせて除く。
 const RETIRED_TOP_K_PARAM = "top_k";
 
@@ -36,6 +38,8 @@ export const SEARCH_PREFILL_KEYS = [
   QUESTION_PARAM,
   PROFILE_PARAM,
   GENERATE_ANSWER_PARAM,
+  MODEL_PARAM,
+  EXPANDED_PARAM,
   RETIRED_TOP_K_PARAM,
   ...CLASSIFICATION_FILTER_KEYS,
   EXTRACTION_FIELD_FILTER_KEY,
@@ -46,6 +50,9 @@ export interface SearchPrefill {
   question: string;
   searchAnswerProfileId: string | null;
   generateAnswer: boolean;
+  /** 選んだ回答のモデル（空は「既定」）。 */
+  modelId: string;
+  expanded: boolean;
   classification: ClassificationFilterValues;
   extractionRows: ExtractionFieldFilterRow[];
 }
@@ -54,6 +61,10 @@ export interface SearchPrefillInput {
   question: string;
   searchAnswerProfileId: string | null;
   generateAnswer: boolean;
+  /** 利用者が選んだ回答のモデル（選んだときだけ URL に入れる。#7469）。 */
+  modelId?: string | null;
+  /** 「拡張あり」で実行した（オンのときだけ URL に入れる。#7456）。 */
+  expanded?: boolean;
   /** 記録の絞り込み（`filters` のキー → 値）。画面が送れない条件は URL に入れない。 */
   filters?: Record<string, string>;
 }
@@ -64,6 +75,8 @@ export function searchPrefillHref(input: SearchPrefillInput): string {
   params.set(QUESTION_PARAM, input.question);
   if (input.searchAnswerProfileId) params.set(PROFILE_PARAM, input.searchAnswerProfileId);
   params.set(GENERATE_ANSWER_PARAM, input.generateAnswer ? "true" : "false");
+  if (input.modelId) params.set(MODEL_PARAM, input.modelId);
+  if (input.expanded) params.set(EXPANDED_PARAM, "true");
   for (const key of [...CLASSIFICATION_FILTER_KEYS, EXTRACTION_FIELD_FILTER_KEY]) {
     const value = input.filters?.[key]?.trim();
     if (value) params.set(key, value);
@@ -81,6 +94,8 @@ export function searchPrefillFromParams(params: URLSearchParams): SearchPrefill 
     question,
     searchAnswerProfileId: params.get(PROFILE_PARAM) || null,
     generateAnswer: params.get(GENERATE_ANSWER_PARAM) === "true",
+    modelId: params.get(MODEL_PARAM) ?? "",
+    expanded: params.get(EXPANDED_PARAM) === "true",
     classification,
     extractionRows: extractionFieldFilterRowsFromConditions(
       parseExtractionFieldFilterValue(params.get(EXTRACTION_FIELD_FILTER_KEY) ?? undefined)

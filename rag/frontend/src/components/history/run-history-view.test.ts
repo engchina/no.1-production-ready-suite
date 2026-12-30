@@ -87,6 +87,10 @@ describe("実行履歴の表示の対応表", () => {
       "/search?question=%E5%90%88%E6%88%90%E3%81%AE%E8%B3%AA%E5%95%8F+A&search_answer_profile_id=profile-a" +
         "&generate_answer=false&middle_category=%E5%88%86%E9%A1%9E+B"
     );
+    // 「拡張あり」・選んだモデルは、実行に使ったときだけ入れる（#7456・#7469）。
+    expect(
+      runSearchHref({ ...run, search_conditions: { top_k: 100, filters: {}, expanded: true, model_id: "model-a" } }, { canOpenSearch: true })
+    ).toContain("&generate_answer=false&model_id=model-a&expanded=true");
     // 条件の記録の無い古い実行は、質問・プロファイル・回答の生成の有無だけ。
     expect(runSearchHref({ ...run, search_conditions: null }, { canOpenSearch: true })).toBe(
       "/search?question=%E5%90%88%E6%88%90%E3%81%AE%E8%B3%AA%E5%95%8F+A&search_answer_profile_id=profile-a&generate_answer=false"

@@ -210,9 +210,6 @@ export const commonJa = {
   "contactInheritance.placeholder": "未設定（{contact} を継承）",
   "contactInheritance.placeholderNone": "未設定（窓口の案内なし）",
   "contactInheritance.loadError": "継承するシステム設定の窓口を読み込めませんでした。",
-  "answerModel.text": "{name}（テキスト）",
-  "answerModel.vision": "{name}（画像対応）",
-  "answerModel.text_vision": "{name}（テキスト・画像対応）",
 
   // 入力欄の検証の共通の文言（UX 契約 messaging.md §3.2.1。{field} は欄のラベル。#541）
   "validation.required": "{field}を入力してください。",

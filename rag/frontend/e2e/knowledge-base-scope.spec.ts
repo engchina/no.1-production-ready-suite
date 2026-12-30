@@ -24,7 +24,7 @@ test("狭い画面幅(375px)でも検索ページがページを横スクロー�
   // 検索前(結果カラムが空)の初期表示で横はみ出しが無いこと。
   await expectNoPageOverflow(page);
   // 足りない欄は「検索」を押したときに欄の下で知らせ、先の欄へフォーカスを移す（Wiki 検索・Graph 検索と同じ。#7159）。
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(page.getByText("対象の検索・回答プロファイルを選択してください。")).toBeVisible();
   await expect(page.getByText("質問を入力してください。")).toBeVisible();
   await expect(page.getByRole("button", { name: /検索・回答プロファイルを選択/ })).toBeFocused();
@@ -35,7 +35,7 @@ test("狭い画面幅(375px)でも検索ページがページを横スクロー�
 
   // 検索実行後(結果・引用カードが出た状態)でも横はみ出しが無いこと。
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("経費申請の承認フロー");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expectNoPageOverflow(page);
 });
 

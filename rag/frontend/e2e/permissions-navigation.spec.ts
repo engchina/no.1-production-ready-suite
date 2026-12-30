@@ -213,7 +213,7 @@ test("検索・回答プロファイルの KB を利用できない検索の 403
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /人事 FAQ/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("育休の申請期限");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect(
     page.getByRole("main").getByText("この検索・回答プロファイルのナレッジベースを利用する権限がありません。管理者に権限を依頼してください。")
