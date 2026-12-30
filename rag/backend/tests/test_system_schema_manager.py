@@ -818,6 +818,16 @@ def test_update_retires_audit_tables_only_with_approval() -> None:
     assert ("RAG_RUN_HISTORY", "TABLE") in database.objects
 
 
+@pytest.mark.parametrize("confirmation", ["wrong", "RECREATE_RAG_SYSTEM_TABLES"])
+def test_recreate_accepts_only_the_common_confirmation_word(confirmation: str) -> None:
+    """固定の確認語は ADMIN_EXECUTE だけ（D-7448）。"""
+    assert RECREATE_CONFIRMATION == "ADMIN_EXECUTE"
+    manager = SystemSchemaManager(lambda: pytest.fail("database must not be accessed"))
+    with pytest.raises(SystemSchemaError) as error:
+        manager.initialize(recreate=True, confirmation=confirmation)
+    assert error.value.code == "SCHEMA_RECREATE_CONFIRMATION_REQUIRED"
+
+
 def test_recreate_drops_retired_audit_tables() -> None:
     """全再作成は migration を記録だけするので、監査の表は退役一覧から消す（#7232）。"""
     database = _FakeDatabase()

@@ -115,7 +115,7 @@ async function open(target: string | null, userImport: Partial<UserImportApi>, u
       settings: () =>
         Promise.resolve({
           columns: ["職員番号", "氏名"],
-          confirmation: "無効化",
+          confirmation: "ADMIN_EXECUTE",
           disable_confirm_percent: 10,
           delete_after_days: 30,
         }),
@@ -200,13 +200,13 @@ describe("CSV からの取り込み（#7233）", () => {
     expect(byId("user-import-result")?.textContent).toContain("変更前: 部門 A / グループ 1");
     expect(document.activeElement).toBe(byId("user-import-result"));
     expect(byId<HTMLButtonElement>("user-import-apply")?.disabled).toBe(true);
-    await type(host.querySelector("#user-import-confirmation"), "無効化");
+    await type(host.querySelector("#user-import-confirmation"), "ADMIN_EXECUTE");
     await click(byId("user-import-apply"));
     const form = apply.mock.calls[0]?.[0];
     expect([form?.get("role_id"), form?.get("digest"), form?.get("confirmation")]).toEqual([
       "role-1",
       "digest-1",
-      "無効化",
+      "ADMIN_EXECUTE",
     ]);
     expect(list).toHaveBeenCalledTimes(2);
     expect(byId("security-users-list")).not.toBeNull();

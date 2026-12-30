@@ -139,7 +139,7 @@ export interface SystemTablesCardProps {
   api: SystemTablesApi;
   /** 作成・更新と全再作成ができるか（状態の確認と再取得は誰でもできる）。 */
   canManage: boolean;
-  /** 全再作成の確認語（製品ごと。例: `RECREATE_RAG_SYSTEM_TABLES`）。backend も完全一致で検証する。 */
+  /** 全再作成の確認語（3 製品とも `ADMIN_EXECUTE`。D-7448）。backend も完全一致で検証する。 */
   recreateConfirmation: string;
   /** 状態を取得できないときの DB の案内（banner）の導線と文言。 */
   databaseRoutes: DatabaseGateRoutes;

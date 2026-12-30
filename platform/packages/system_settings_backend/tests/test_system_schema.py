@@ -376,7 +376,7 @@ class _DemoManager(SystemSchemaManagerBase):
     migration_table = "DEMO_SCHEMA_MIGRATIONS"
     migration_key_column = "MIGRATION_NAME"
     managed_tables = ("DEMO_SCHEMA_OPERATIONS", "DEMO_SCHEMA_MIGRATIONS", "DEMO_ITEMS")
-    recreate_confirmation = "RECREATE_DEMO_SYSTEM_TABLES"
+    recreate_confirmation = "ADMIN_EXECUTE"
     log_prefix = "demo"
     lock_timeout_guidance = "デモの job を止めてから、"
     guards_destructive_migrations = True
@@ -476,7 +476,7 @@ def test_recreate_checks_confirmation_before_touching_the_database() -> None:
     assert database.statements == []
 
     manager.initialize()
-    recreated = manager.initialize(recreate=True, confirmation="RECREATE_DEMO_SYSTEM_TABLES")
+    recreated = manager.initialize(recreate=True, confirmation="ADMIN_EXECUTE")
     assert recreated["operation"] == "recreated"
     assert recreated["dropped_object_count"] == 1
     assert recreated["operation_state"]["schema_epoch"] == 2
@@ -519,7 +519,7 @@ def test_recreate_does_not_ask_for_destructive_approval() -> None:
     manager.initialize()
     manager.pending_destructive = [{"name": "002_drop_items", "description": "items を消す"}]
 
-    recreated = manager.initialize(recreate=True, confirmation="RECREATE_DEMO_SYSTEM_TABLES")
+    recreated = manager.initialize(recreate=True, confirmation="ADMIN_EXECUTE")
     assert recreated["operation"] == "recreated"
 
 

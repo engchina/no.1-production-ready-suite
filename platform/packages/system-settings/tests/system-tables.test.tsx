@@ -25,7 +25,7 @@ import {
 } from "../src";
 import { withoutMessageSpans } from "./message-html";
 
-const PHRASE = "RECREATE_DEMO_SYSTEM_TABLES";
+const PHRASE = "ADMIN_EXECUTE";
 const routes = { databaseSettings: "/settings/database#adb-management", systemTables: "/settings/system-tables" };
 const api: SystemTablesApi = {
   getSystemTablesStatus: () => new Promise<never>(() => undefined),
@@ -107,7 +107,7 @@ describe("判定の helper", () => {
     expect(isSystemTableRecreateConfirmationValid(PHRASE, PHRASE)).toBe(true);
     expect(isSystemTableRecreateConfirmationValid(`  ${PHRASE} `, PHRASE)).toBe(true);
     expect(isSystemTableRecreateConfirmationValid(PHRASE.toLowerCase(), PHRASE)).toBe(false);
-    expect(isSystemTableRecreateConfirmationValid("ADMIN_EXECUTE", PHRASE)).toBe(false);
+    expect(isSystemTableRecreateConfirmationValid("RECREATE_DEMO_SYSTEM_TABLES", PHRASE)).toBe(false);
     expect(isSystemTableRecreateConfirmationValid("", PHRASE)).toBe(false);
   });
 

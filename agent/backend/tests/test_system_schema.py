@@ -684,8 +684,11 @@ def test_recreate_requires_confirmation_and_keeps_shared_auth_tables() -> None:
     database = _FakeDatabase()
     manager = _manager(database)
     manager.initialize()
-    with pytest.raises(SystemSchemaError):
-        manager.initialize(recreate=True, confirmation="wrong")
+    # 固定の確認語は ADMIN_EXECUTE だけ（D-7448）。
+    assert RECREATE_CONFIRMATION == "ADMIN_EXECUTE"
+    for wrong in ("wrong", "RECREATE_AGENT_SYSTEM_TABLES"):
+        with pytest.raises(SystemSchemaError):
+            manager.initialize(recreate=True, confirmation=wrong)
 
     result = manager.initialize(recreate=True, confirmation=RECREATE_CONFIRMATION)
 

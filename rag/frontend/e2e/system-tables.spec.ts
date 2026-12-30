@@ -301,7 +301,7 @@ test("全再作成は確認語と ConfirmDialog の二段階で保護する", as
   const recreate = card.getByRole("button", { name: "すべて再作成" });
   await expect(recreate).toBeDisabled();
 
-  await card.getByRole("textbox", { name: "実行確認語" }).fill("RECREATE_RAG_SYSTEM_TABLES");
+  await card.getByRole("textbox", { name: "実行確認語" }).fill("ADMIN_EXECUTE");
   await expect(recreate).toBeEnabled();
   await recreate.click();
 
@@ -313,7 +313,7 @@ test("全再作成は確認語と ConfirmDialog の二段階で保護する", as
   await expect(card.getByText("初期化済み", { exact: true })).toBeVisible();
   expect(mock.recreatePayload()).toEqual({
     recreate: true,
-    confirmation: "RECREATE_RAG_SYSTEM_TABLES",
+    confirmation: "ADMIN_EXECUTE",
   });
 });
 
@@ -626,7 +626,7 @@ for (const viewport of [
     await mockSettings(page, { initialStatus: "ready", initializeFails: true });
     await page.goto("/settings/system-tables");
     const card = page.locator("#system-tables");
-    await card.getByRole("textbox", { name: "実行確認語" }).fill("RECREATE_RAG_SYSTEM_TABLES");
+    await card.getByRole("textbox", { name: "実行確認語" }).fill("ADMIN_EXECUTE");
     const recreate = card.getByRole("button", { name: "すべて再作成" });
     await recreate.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "すべて再作成" }).click();

@@ -124,7 +124,6 @@ type ScrollPositionSnapshot = {
 };
 
 const ADMIN_EXECUTE_CONFIRMATION = "ADMIN_EXECUTE";
-const ADMIN_RESET_CONFIRMATION = "ADMIN_RESET";
 const TARGET_OBJECT_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 function loadErrorMessage(cause: unknown) {
@@ -951,7 +950,7 @@ export function SecurityDeepSecPage() {
   const resetAvailable = Boolean(
     plan?.steps.some((step) => step.status === "APPLIED" || step.status === "FAILED")
   );
-  const resetConfirmed = resetConfirmation.trim() === ADMIN_RESET_CONFIRMATION;
+  const resetConfirmed = resetConfirmation.trim() === ADMIN_EXECUTE_CONFIRMATION;
   const hasSavedDataUserPassword = Boolean(status?.has_data_user_password ?? plan?.has_data_user_password);
   const passwordSyncDisabled = Boolean(
     !hasSavedDataUserPassword || dataUserPassword || configSaving || configSyncing
@@ -1345,7 +1344,7 @@ export function SecurityDeepSecPage() {
 
   const handleReset = async () => {
     if (!plan || actionBlocked) return;
-    if (resetConfirmation.trim() !== ADMIN_RESET_CONFIRMATION) {
+    if (resetConfirmation.trim() !== ADMIN_EXECUTE_CONFIRMATION) {
       setResetError(t("security.deepsec.resetConfirmationRequired"));
       return;
     }
@@ -1970,10 +1969,10 @@ export function SecurityDeepSecPage() {
                         setResetError("");
                       }}
                       confirmed={resetConfirmed}
-                      placeholder={ADMIN_RESET_CONFIRMATION}
-                      expectedLabel={ADMIN_RESET_CONFIRMATION}
+                      placeholder={ADMIN_EXECUTE_CONFIRMATION}
+                      expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
                       helper={t("security.deepsec.resetHelper", {
-                        phrase: ADMIN_RESET_CONFIRMATION,
+                        phrase: ADMIN_EXECUTE_CONFIRMATION,
                       })}
                       disabled={resetting}
                       actions={

@@ -13,7 +13,7 @@ import { isI18nKey, t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 
 /** 全再作成の確認語（backend の `RECREATE_CONFIRMATION` と同じ）。 */
-const RECREATE_AGENT_SYSTEM_TABLES_CONFIRMATION = "RECREATE_AGENT_SYSTEM_TABLES";
+const RECREATE_CONFIRMATION = "ADMIN_EXECUTE";
 
 /** 共通のカードの文言を、Agent の辞書にある値で上書きする（製品名が入る文言など）。 */
 function systemTablesMessages(): Partial<SystemTablesMessages> {
@@ -38,7 +38,7 @@ export function SystemTablesCard() {
     <SharedSystemTablesCard
       api={api}
       canManage={canManage}
-      recreateConfirmation={RECREATE_AGENT_SYSTEM_TABLES_CONFIRMATION}
+      recreateConfirmation={RECREATE_CONFIRMATION}
       databaseRoutes={DATABASE_GATE_ROUTES}
       databaseMessages={databaseGateMessages()}
       messages={systemTablesMessages()}

@@ -81,7 +81,7 @@ async function renderCard(props: Pick<SystemTablesCardProps, "api"> & Partial<Sy
         <MemoryRouter>
           <SystemTablesCard
             canManage
-            recreateConfirmation="RECREATE_DEMO_SYSTEM_TABLES"
+            recreateConfirmation="ADMIN_EXECUTE"
             databaseRoutes={{ databaseSettings: "/settings/database", systemTables: "/settings/system-tables" }}
             {...props}
           />

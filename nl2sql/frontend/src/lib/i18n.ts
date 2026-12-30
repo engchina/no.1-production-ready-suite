@@ -574,7 +574,7 @@ const nl2sqlJa = {
   "security.deepsec.resetSectionDescription": "適用済みの DeepSec の DB 構成を解除します。",
   "security.deepsec.resetWarning": "DeepSec V001 の Data Grants、Data Grants Only、コンテキスト、共有 DATA USER、関連ロールを DB から削除します。保存済み設定とパスワード、ロール別ポリシーは保持します。",
   "security.deepsec.resetHelper": "解除するには {phrase} を入力してください。",
-  "security.deepsec.resetConfirmationRequired": "DeepSec 構成の解除には ADMIN_RESET を入力してください。",
+  "security.deepsec.resetConfirmationRequired": "DeepSec 構成の解除には ADMIN_EXECUTE を入力してください。",
   "security.deepsec.resetDone": "DeepSec 構成を解除しました。",
   "security.deepsec.verify": "Data Grant を検証",
   "security.deepsec.progress.applyingFoundation": "DeepSec の基盤を適用しています",

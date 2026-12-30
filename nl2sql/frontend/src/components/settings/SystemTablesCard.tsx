@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { queryKeys } from "@/lib/queries";
 
 /** 全再作成の確認語（backend の `RECREATE_CONFIRMATION` と同じ）。 */
-const RECREATE_CONFIRMATION = "RECREATE_NL2SQL_SYSTEM_TABLES";
+const RECREATE_CONFIRMATION = "ADMIN_EXECUTE";
 
 /** 作成・更新の後に捨てる NL2SQL の cache（保存領域・スキーマ・NL2SQL の業務データ）。 */
 const INVALIDATE_ON_SUCCESS = [

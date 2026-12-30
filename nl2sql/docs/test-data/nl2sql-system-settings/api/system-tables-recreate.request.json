@@ -1,5 +1,5 @@
 {
   "recreate": true,
-  "confirmation": "RECREATE_NL2SQL_SYSTEM_TABLES"
+  "confirmation": "ADMIN_EXECUTE"
 }
 

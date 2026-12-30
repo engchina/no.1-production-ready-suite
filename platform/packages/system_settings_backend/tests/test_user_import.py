@@ -203,7 +203,7 @@ def test_nothing_changes_when_one_row_is_wrong() -> None:
             _csv(*_people(range(5, 30)), "S1,,部門 A,"),
             role_id=ROLE_ID,
             digest="",
-            confirmation="無効化",
+            confirmation="ADMIN_EXECUTE",
             actor=admin,
         )
 
@@ -233,12 +233,14 @@ def test_disabling_more_than_ten_percent_needs_the_confirmation_word() -> None:
         _csv(*_people(range(2, 20))), role_id=ROLE_ID, actor=admin
     ).confirmation_required
     content = _csv(*_people(range(3, 20)))
-    with pytest.raises(SecurityApiError) as raised:
-        _import(service, admin, content)
-    assert raised.value.code == "SECURITY_USER_IMPORT_CONFIRMATION_REQUIRED"
+    # 固定の確認語は ADMIN_EXECUTE だけ（D-7448）。
+    for wrong in ("", "無効化"):
+        with pytest.raises(SecurityApiError) as raised:
+            _import(service, admin, content, confirmation=wrong)
+        assert raised.value.code == "SECURITY_USER_IMPORT_CONFIRMATION_REQUIRED"
     assert _user(store, "S00000").status == "ACTIVE"
 
-    assert _import(service, admin, content, confirmation="無効化")["disable"] == 3
+    assert _import(service, admin, content, confirmation="ADMIN_EXECUTE")["disable"] == 3
 
 
 def test_a_change_after_the_preview_stops_the_import() -> None:
