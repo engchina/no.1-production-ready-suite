@@ -973,7 +973,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
 }
 
 for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",width:375,height:812}]) {
- test(`三指標の閾値未達・対象件数・分類別内訳を表示する (${viewport.name})`,async({page})=>{
+ test(`三指標の閾値未達・対象件数を表示する (${viewport.name})`,async({page})=>{
   await page.setViewportSize({width:viewport.width,height:viewport.height});
   const base=evaluationMetrics("standard");
   const values={required_evidence_recall:0.5,mrr:0.5,answer_correctness:0};

@@ -1124,6 +1124,23 @@ async def test_profile_evaluation_resolves_each_case_through_the_profile() -> No
     assert seen == []
 
 
+async def test_settings_saved_during_a_run_do_not_change_the_remaining_cases() -> None:
+    """評価の途中で設定を保存しても、全ケースが開始時の設定で答える（#7479）。"""
+    settings = Settings(rag_rrf_k=60, rag_search_top_k_default=50)
+    seen: list[tuple[int, int]] = []
+
+    async def resolver(request: Any, resolved: Any) -> tuple[Any, Any]:
+        seen.append((resolved.rag_rrf_k, request.top_k))
+        settings.rag_rrf_k = 10
+        settings.rag_search_top_k_default = 20
+        return request, resolved
+
+    runner = EvaluationRunner(settings=settings, pipeline=StubPipeline(), profile_resolver=resolver)
+    cases = [EvaluationCase(id="a", query="承認条件"), EvaluationCase(id="b", query="期限")]
+    await runner.run(cases=cases, search_answer_profile_id="bv-1")
+    assert seen == [(60, 50), (60, 50)]
+
+
 async def test_profile_resolution_failure_fails_only_that_case() -> None:
     from fastapi import HTTPException
 

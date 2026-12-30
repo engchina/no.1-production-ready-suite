@@ -413,7 +413,10 @@ class EvaluationRunner:
             thresholds = thresholds.model_copy(update={"answer_correctness": None})
         deadline = _deadline(time_budget_seconds)
         cases = await self._with_same_text_equivalents(cases)
-        pipeline = self._pipeline or RagPipeline(settings=self._settings, flow=flow)
+        # 設定の保存は get_settings() の実体をその場で書き換える。途中で変えても、1 回の評価の
+        # 全ケースが開始時の設定で答えるよう、写しを使う（#7479）。
+        settings = self._settings.model_copy()
+        pipeline = self._pipeline or RagPipeline(settings=settings, flow=flow)
         verdicts = verdict_options(cases)
 
         concurrency = evaluation_concurrency(self._settings)
@@ -436,6 +439,7 @@ class EvaluationRunner:
                         raise _EvaluationStopped from None
                 case_result = await self._run_case(
                     case,
+                    settings=settings,
                     caller=caller,
                     pipeline=pipeline,
                     deadline=deadline,
@@ -495,6 +499,7 @@ class EvaluationRunner:
         self,
         case: EvaluationCase,
         *,
+        settings: Settings,
         caller: BoundedCaller,
         pipeline: Any,
         deadline: float | None,
@@ -519,13 +524,14 @@ class EvaluationRunner:
             return _case_skipped_result(case=case, trace_id=trace_id)
         case_started_at = perf_counter()
         # 回答に使った設定（プロファイルの pass はプロファイルの回答のモデルを当てた設定。#3574）。
-        answer_settings = self._settings
+        answer_settings = settings
         request = SearchRequest(
             query=case.query,
+            top_k=settings.rag_search_top_k_default,
             model_id=answer_model_id if generate_answer else None,
             generate_answer=generate_answer,
         )
-        case_limit = answer_timeout_seconds(self._settings)
+        case_limit = answer_timeout_seconds(settings)
         limited_by_budget = remaining is not None and remaining < case_limit
         attempt_trace_ids = [trace_id]
         try:
@@ -539,7 +545,7 @@ class EvaluationRunner:
                     request.model_copy(
                         update={"search_answer_profile_id": search_answer_profile_id}
                     ),
-                    self._settings,
+                    settings,
                 )
                 case_pipeline = self._pipeline or RagPipeline(settings=answer_settings, flow=flow)
 
@@ -550,7 +556,7 @@ class EvaluationRunner:
                 # 工程を記録する tracker は、3 番目の引数（progress_callback）として渡る。
                 answer: SearchResponse = await run_answer_with_timeout(
                     partial(case_pipeline.run, request, attempt_trace_ids[-1]),
-                    self._settings,
+                    settings,
                     timeout_seconds=_remaining_seconds(deadline) if limited_by_budget else None,
                 )
                 return answer
@@ -567,7 +573,7 @@ class EvaluationRunner:
                 elapsed=elapsed,
                 # 監査と結果の error_type は、従来どおり元の TimeoutError にする。
                 error=exc.original_error,
-                settings=self._settings,
+                settings=settings,
                 error_stage="timeout",
             )
             return _case_error_result(
@@ -590,7 +596,7 @@ class EvaluationRunner:
                 request=request,
                 elapsed=elapsed,
                 error=exc,
-                settings=self._settings,
+                settings=settings,
                 error_stage="evaluation",
             )
             # LLM の応答が送り直しても未完了なら、理由と直し方の文と工程を残す（#2023）。

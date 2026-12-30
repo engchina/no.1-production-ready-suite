@@ -397,16 +397,6 @@ npm run test:e2e
 
 RAG 品質:
 
-```bash
-cp evaluation/golden-set.example.json evaluation/golden-set.json
-# document id と期待キーワードを対象環境に合わせて編集してから実行する
-# 評価は job で動く（#390）。投入して返った job_id で、終わるまで状態を取得する。
-curl -X POST http://localhost:8000/api/evaluation/jobs/run \
-  -H 'Content-Type: application/json' \
-  -d @evaluation/golden-set.json
-curl http://localhost:8000/api/evaluation/jobs/<job_id>
-```
-
 品質評価は「品質評価」の画面で実行する。検索の負荷と取込の検査は、次の CLI の結果の JSON を artifact として保存する。
 
 ```bash
