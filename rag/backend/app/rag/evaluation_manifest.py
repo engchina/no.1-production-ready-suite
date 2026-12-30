@@ -4,7 +4,7 @@
 回答プロファイルの版・検索に出る chunk_set と内容の版・コードの版）を 1 つの JSON にして、評価の
 結果（``EvaluationMetrics.run_manifest``）に残す。終わった後にもう一度作って比べ、実行中に変わった条件を
 ``changed_during_run`` に出す（変わったら ``comparable`` を false にする）。2 つの結果の条件の差は
-``comparison_differences`` で求める（評価の CLI の ``diff``）。
+``comparison_differences`` で求める。
 
 - 既存の追跡を使う: 設定の fingerprint（``rag_config_fingerprint``）・プロンプトの版
   （``answer_prompt_version``）・プロファイルの版（``search_answer_profile_revision``）。

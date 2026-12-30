@@ -1,6 +1,6 @@
 name: RAG Evaluation Nightly
 
-# 評価の本体（evaluation_cli・search_load_cli）は RAG_EVALUATION_API_BASE_URL（repo の variable か手動の入力）が
+# 検索の負荷の測定（search_load_cli）は RAG_EVALUATION_API_BASE_URL（repo の variable か手動の入力）が
 # あるときだけ動く。未設定の定期の実行は fixture / contract の gate（parser adapter の契約・file-processing の
 # golden set。決定論で約 1 分）だけで、manifest の構造は PR の RAG / Backend の pytest
 # （test_file_processing_evaluation.py・test_parser_adapter_contract.py）も確かめるため、定期の実行は
@@ -14,11 +14,6 @@ on:
       api_base_url:
         description: "評価対象 API base URL。未指定時は repo variable RAG_EVALUATION_API_BASE_URL を使います。"
         required: false
-        type: string
-      golden_set_path:
-        description: "評価 JSON path。未指定時は evaluation/golden-set.example.json を使います。"
-        required: false
-        default: "evaluation/golden-set.example.json"
         type: string
       search_load_path:
         description: "検索 load JSON path。空文字なら search load gate を skip します。"
@@ -188,7 +183,6 @@ jobs:
         env:
           INPUT_API_BASE_URL: ${{ github.event.inputs.api_base_url }}
           DEFAULT_API_BASE_URL: ${{ vars.RAG_EVALUATION_API_BASE_URL }}
-          INPUT_GOLDEN_SET_PATH: ${{ github.event.inputs.golden_set_path }}
           INPUT_SEARCH_LOAD_PATH: ${{ github.event.inputs.search_load_path }}
           INPUT_FILE_PROCESSING_MANIFEST_PATH: ${{ github.event.inputs.file_processing_manifest_path }}
           INPUT_FILE_PROCESSING_TREND_BASELINE_PATH: ${{ github.event.inputs.file_processing_trend_baseline_path }}
@@ -203,9 +197,6 @@ jobs:
           # 通常実行は parser サービスを起動しないため、選択済み adapter の missing は記録だけになる。
           # strict(real-world staging を含む)では、前の step で起動した Docling のサービスで判定する(#366)。
           RAG_PARSER_READINESS_PROBE_ENABLED: "true"
-          # 評価 CLI は評価 job を投入して終わるまで待つ(#390)。job の既定の上限(1 時間)ではこの job の
-          # timeout-minutes(40 分)を超えるため、15 分で待つのをやめて job を取り消し、gate を失敗にする。
-          RAG_EVALUATION_TIMEOUT_SECONDS: "900"
           RAG_EVALUATION_TENANT_ID: ${{ vars.RAG_EVALUATION_TENANT_ID }}
           RAG_EVALUATION_USER_ID: ${{ vars.RAG_EVALUATION_USER_ID }}
           RAG_SEARCH_LOAD_TENANT_ID: ${{ vars.RAG_SEARCH_LOAD_TENANT_ID }}
@@ -213,7 +204,6 @@ jobs:
         run: |
           set -euo pipefail
           api_base_url="${INPUT_API_BASE_URL:-${DEFAULT_API_BASE_URL:-}}"
-          golden_set_path="${INPUT_GOLDEN_SET_PATH:-evaluation/golden-set.example.json}"
           search_load_path="${INPUT_SEARCH_LOAD_PATH:-evaluation/search-load.example.json}"
           file_processing_manifest_path="${INPUT_FILE_PROCESSING_MANIFEST_PATH:-docs/evaluation/file-processing-golden-set.json}"
           file_processing_trend_baseline_path="${INPUT_FILE_PROCESSING_TREND_BASELINE_PATH:-}"
@@ -307,7 +297,7 @@ jobs:
           fi
 
           if [ -z "$api_base_url" ]; then
-            echo "RAG_EVALUATION_API_BASE_URL が未設定のため nightly evaluation を skip します。"
+            echo "RAG_EVALUATION_API_BASE_URL が未設定のため search load gate を skip します。"
             if [ "$parser_adapter_contract_status" -ne 0 ]; then
               echo "::error::parser adapter contract gate failed with exit code ${parser_adapter_contract_status}"
               exit "$parser_adapter_contract_status"
@@ -332,13 +322,6 @@ jobs:
           fi
           export RAG_SEARCH_LOAD_TENANT_ID="${RAG_SEARCH_LOAD_TENANT_ID:-${RAG_EVALUATION_TENANT_ID:-}}"
           export RAG_SEARCH_LOAD_USER_ID="${RAG_SEARCH_LOAD_USER_ID:-${RAG_EVALUATION_USER_ID:-}}"
-
-          evaluation_status=0
-          uv run python -m app.rag.evaluation_cli \
-            "../${golden_set_path}" \
-            --api-base-url "$api_base_url" \
-            --output ../artifacts/evaluation-result.json \
-            --trend-output ../artifacts/evaluation-trend.json || evaluation_status=$?
 
           search_load_status=0
           if [ -n "$search_load_path" ]; then
@@ -370,10 +353,6 @@ jobs:
           if [ "$parser_adapter_contract_status" -ne 0 ]; then
             echo "::error::parser adapter contract gate failed with exit code ${parser_adapter_contract_status}"
             exit "$parser_adapter_contract_status"
-          fi
-          if [ "$evaluation_status" -ne 0 ]; then
-            echo "::error::evaluation gate failed with exit code ${evaluation_status}"
-            exit "$evaluation_status"
           fi
           if [ "$search_load_status" -ne 0 ]; then
             echo "::error::search load gate failed with exit code ${search_load_status}"

@@ -16,8 +16,7 @@
 - 判定（`decision`）: `adopt`（外すと品質が確かに下がる。補助を続ける）、`reconsider`（外すと
   品質が確かに上がる）、`undetermined`（区間が 0 をまたぐ。小標本で差が見えないことは不要の
   証明ではない。手間・遅延の差だけを添える）、`not_applicable`、`not_comparable`（条件が違う）。
-- RAG の検索の工程の寄与（MRR・再現率）は RAG の除去実験
-  （`rag/backend/app/rag/evaluation_ablation.py`）が別に出す。ここでは Agent の完了品質と RAG の
+- RAG の検索の指標（MRR・再現率）は RAG の「品質評価」が別に出す。ここでは Agent の完了品質と RAG の
   呼び出しの手間（`rag_calls`）を出し、検索が良くなっただけで最終の判断も良くなったとみなさない。
 """
 

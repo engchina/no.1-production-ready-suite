@@ -9,8 +9,6 @@ import importlib
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -23,11 +21,8 @@ from rag_engine.resources.external_calls import (
 )
 from rag_engine.resources.rerank_diagnostics import bind_rerank_context
 
-from app import config as config_module
 from app.clients.oci_genai import OciGenAiClient
-from app.config import Settings, get_settings
-from app.rag import evaluation_run_cli
-from app.schemas.evaluation import EvaluationMetrics, EvaluationRunRequest
+from app.config import Settings
 
 ServiceError = importlib.import_module("oci.exceptions").ServiceError
 QUERY = "合成の質問"
@@ -304,61 +299,3 @@ async def test_embedding_replay_repeats_retry_of_recorded_service_error() -> Non
     with use_external_calls(replay):
         assert await _client().embed(["合成の本文"]) == recorded
     assert replay.unused() == [] and replay.mismatches == []
-
-
-@pytest.fixture
-def _restore_cli_settings(monkeypatch: MonkeyPatch) -> None:
-    settings = get_settings()
-    names = ["rag_evaluation_concurrency"] + [
-        f"oci_enterprise_ai_{slot}{field}"
-        for slot in ("", "secondary_", "tertiary_")
-        for field in ("api_key", "endpoint")
-    ]
-    for name in names:
-        monkeypatch.setattr(settings, name, getattr(settings, name))
-
-
-@pytest.mark.usefixtures("_restore_cli_settings")
-def test_cli_replays_rerank_from_recording_file(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
-    """``evaluation_run_cli`` の記録のファイルから、SDK の client なしで再ランクを再生する。"""
-    from app.api.routes import evaluation as evaluation_route
-
-    golden = tmp_path / "golden.json"
-    golden.write_text(json.dumps({"cases": [{"id": "c1", "query": "q"}]}), encoding="utf-8")
-    monkeypatch.setattr(config_module, "local_today", lambda settings: date(2026, 10, 31))
-    seen: list[list[tuple[int, float]]] = []
-    client = {"current": _client(Sdk(_rerank_response()))}
-
-    async def execute_run(
-        request: EvaluationRunRequest, *, time_budget_seconds: float
-    ) -> tuple[EvaluationMetrics, None]:
-        del request, time_budget_seconds
-        seen.append(await client["current"].rerank(QUERY, DOCUMENTS, 3))
-        manifest = {"as_of": "2026-10-31", "code_version": "abc", "comparable": True}
-        return EvaluationMetrics(case_count=1, passed=True, run_manifest=manifest), None
-
-    monkeypatch.setattr(evaluation_route, "_execute_run", execute_run)
-    recording = tmp_path / "recording.json"
-    live = tmp_path / "live.json"
-    assert (
-        evaluation_run_cli.main(
-            ["run", str(golden), "--record", str(recording), "--output", str(live)]
-        )
-        == 0
-    )
-    assert json.loads(recording.read_text(encoding="utf-8"))["entries"][0]["kind"] == "rerank"
-
-    client["current"] = _client()
-    output = tmp_path / "replay.json"
-    assert (
-        evaluation_run_cli.main(
-            ["run", str(golden), "--replay", str(recording), "--output", str(output)]
-        )
-        == 0
-    )
-    assert seen == [RANKS, RANKS]
-    external = json.loads(output.read_text(encoding="utf-8"))["data"]["run_manifest"][
-        "external_calls"
-    ]
-    assert external["mode"] == "replay" and external["calls"] == 1
-    assert external["mismatches"] == 0 and external["unused"] == 0

@@ -43,7 +43,7 @@
 #   - root の GitHub Actions と .github/actions/* の composite action。
 version: 2
 updates:
-  # 3 製品の backend と製品横断の評価（suite/evaluation。#3240）: uv ecosystem は pyproject.toml と uv.lock を
+  # 3 製品の backend: uv ecosystem は pyproject.toml と uv.lock を
   # 直接扱う（PR はディレクトリごと）。
   # 注意: pyproject.toml に version 制約が無い依存は lock 更新の PR が作られない。
   - package-ecosystem: uv
@@ -51,7 +51,6 @@ updates:
       - /rag/backend
       - /nl2sql/backend
       - /agent/backend
-      - /suite/evaluation
     schedule:
       interval: weekly
       day: monday

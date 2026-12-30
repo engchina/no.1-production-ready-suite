@@ -1,4 +1,4 @@
-import structuredSource from "./fixtures/structured-source-reader.json";
+import structuredSource from "./fixtures/structured-source-reader.json" with { type: "json" };
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 import { mockDatabaseReady, mockLocalAuth, expectNoPageOverflow } from "./_helpers";

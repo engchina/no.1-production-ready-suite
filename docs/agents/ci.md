@@ -25,7 +25,7 @@ updated: 2026-12-29
 - **実 Oracle の結合テスト**（Oracle AI Database Free。 `.github/workflows/oracle-integration.yml`）は、3 製品を毎晩実行する。PR と main では DB 層と各製品の `backend/tests/**/*.py` の変更で該当製品を、共通の検査処理の変更で全製品を実行する。DB 層の追加時は `ci.yml` の filter も確認する。各 backend で実行するファイルは repo 直下から `python3 scripts/oracle_inventory.py rag`（または `agent` / `nl2sql`）で確認できる。新しい実 DB 用の環境変数や専用環境のテストを追加するときは分類とテストを更新する。
 - **実 Oracle のテストは skip のまま成功にしない**（#1595）。RAG は `RAG_TEST_REQUIRE_ORACLE=1` を設定する。分割前に全対象ファイルの収集を確認し、分割後は `.github/scripts/pytest-skip-gate.py` が JUnit の実行数、成否、xfail、skip と理由を報告する。実行 0 件、失敗、未許可の skip は失敗とする。NL2SQL の専用環境の 2 件だけは名前と理由を照合する。混在ファイルには単体テストも含むため、ジョブの実行数を DB に接続した件数として扱わない。
 - **RAG の実 Oracle 結合テストは、独立した runner / DB container の 2 shard で全件を分担する。** 収集した node ID の安定した hash で配分し、各 shard で migration の冪等確認と skip gate を実行する。同じ schema 内は既存の `xdist_group("oracle")` で直列に保つ（cleanup が他のテストの行を消すため）。所要時間は job の各 step と `--durations=20` で確認する。標準 image 用の disk cleanup は RAG だけで行う。
-- 製品横断の評価（`suite/evaluation`）は `Suite / Evaluation`、platform の採点の部品（`platform/packages/evaluation_scoring`）は `Platform / evaluation_scoring` が確かめる（部品の変更では使う側の `RAG / Backend`・`Suite / Evaluation` も動く。#3240）。suite のテストが読む platform の契約・製品の評価セットは `changes` の `suite_evaluation` の filter に足す。RAG の job（`RAG / Engine`・`RAG / Backend`）は、契約のうち RAG が読むもの（`rag_contracts`: `rag-tools.json`・RAG の出力の合成の例 `fixtures/rag-tool-outputs.json` と、Agent の回答の節の事例を除く `answer-passages`）の変更でだけ動く。RAG のテストが新しい契約を読むなら `rag_contracts` に足す（Agent・NL2SQL の契約を読まないことは `rag/backend/tests/test_product_boundaries.py`、Agent が RAG・NL2SQL・suite の内部に依存しないことは `agent/backend/tests/test_product_boundaries.py` が確かめる）。
+- platform の採点の部品（`platform/packages/evaluation_scoring`）は `Platform / evaluation_scoring` が確かめる（部品の変更では使う側の `RAG / Backend`・`Agent / Backend` も動く。#3240）。RAG の job（`RAG / Engine`・`RAG / Backend`）は、契約のうち RAG が読むもの（`rag_contracts`: `rag-tools.json`・RAG の出力の合成の例 `fixtures/rag-tool-outputs.json` と `answer-passages`）の変更でだけ動く。RAG のテストが新しい契約を読むなら `rag_contracts` に足す（Agent・NL2SQL の契約を読まないことは `rag/backend/tests/test_product_boundaries.py`、Agent が RAG・NL2SQL の内部に依存しないことは `agent/backend/tests/test_product_boundaries.py` が確かめる）。
 - OCI / Oracle / LLM を呼ぶ層は CI では決定論スタブ / 録画応答でテストし、実サービスは手動 / ステージングで確かめる。
 - backend の pytest は CI で並列（`-n auto`）に実行する。**テストは並列でも直列でも通るように書く**（`tmp_path`・`parametrize` の `ids=`・差し替えられる待ち・`xdist_group`。[backend-standard.md](../../platform/docs/backend-standard.md)「テストの並列実行」）。
 - `pip-audit` はその backend の `uv.lock` / `pyproject.toml`（か `ci.yml`）が変わったときだけ、`bandit` は毎回。`npm audit` は PR では実行しない。全件は `dependency-audit-nightly.yml` が毎晩（pip-audit と、4 つの `package-lock.json` の `npm audit --include=dev --audit-level=high`。ビルドとテストの開発依存も対象にする。high 以上で失敗する（#6886））。
@@ -56,7 +56,7 @@ updated: 2026-12-29
 
 ## 依存を含む全件型検査（#6946）
 
-リポジトリ直下で `python3 -m scripts.mypy_full` を実行する。CI では `--shard engine`、`--shard parser`、`--shard other` に分け、3 件すべてを必須とする。専用の全件検査がある 3 製品の backend と suite/evaluation はそちらで判定する。ほかの追跡中の .py と .pyi は配備単位ごとに strict で検査する。軽量の差分検査と違い、依存の不足や既存の診断も失敗になる。
+リポジトリ直下で `python3 -m scripts.mypy_full` を実行する。CI では `--shard engine`、`--shard parser`、`--shard other` に分け、3 件すべてを必須とする。専用の全件検査がある 3 製品の backend はそちらで判定する。ほかの追跡中の .py と .pyi は配備単位ごとに strict で検査する。軽量の差分検査と違い、依存の不足や既存の診断も失敗になる。
 
 Python 3.12 と uv の隔離環境を使い、各パッケージの uv.lock、追加の利用先依存、`scripts/mypy-stubs.txt`（#6914）で型情報をそろえる。共有基盤のモデルには専用検査と同じ Pydantic プラグインを使う。公開の型情報が不足するライブラリは、利用する範囲だけを `scripts/mypy_stubs` に記述する。依存を更新したら、実際の引数と戻り値に合うか確かめる。型定義は実行環境に組み込まない。
 

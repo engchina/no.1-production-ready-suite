@@ -108,7 +108,7 @@ Marker / Unlimited-OCR / GLM-OCR への対応は削除した(#270)。
 
 評価結果から期待する回答の要点を整理し、テンプレート互換の Excel を作る手順は [テストセットの作成](docs/evaluation-testsets.md) を参照してください。
 
-`evaluation/golden-set.example.json` は評価 API のテンプレートです。実データ投入後に `evaluation/golden-set.json` へコピーして document id と期待キーワードを調整し、CI / staging gate で使います。
+`evaluation/golden-set.example.json` は評価 API のテンプレートです。実データ投入後に `evaluation/golden-set.json` へコピーして document id と期待キーワードを調整して使います。評価は「品質評価」の画面で実行します。
 
 Backend は常に OCI Enterprise AI、OCI Generative AI、Oracle AI Database を前提に動作します。開発・staging・本番のいずれも OCI / Oracle 接続情報を共通 `.env`（リポジトリの `platform/.env`、`PLATFORM_*`）または設定画面から注入してください。RAG 固有の設定は `backend/.env`（`RAG_*`）に置きます（#211。詳細は [docs/deployment.md](docs/deployment.md)、既存環境の移行は [docs/deployment/updates/211-shared-env.md](docs/deployment/updates/211-shared-env.md)）。
 

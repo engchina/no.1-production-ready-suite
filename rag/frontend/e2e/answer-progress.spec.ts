@@ -1,6 +1,6 @@
 import { progressCardLayout } from "../../../platform/packages/ui/e2e/progress-card-checks";
-import stageOutcomes from "./fixtures/stage-outcomes.json";
-import diversityStages from "./fixtures/diversity-stage-trace.json";
+import stageOutcomes from "./fixtures/stage-outcomes.json" with { type: "json" };
+import diversityStages from "./fixtures/diversity-stage-trace.json" with { type: "json" };
 import { inspectTraceStep } from "../../../platform/packages/ui/e2e/trace-explorer";
 import { expect, type Page, test } from "./fixtures/test";
 

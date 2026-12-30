@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.rag.search_load_cli import SearchLoadScenario
 from app.schemas.evaluation import EvaluationRunRequest
+from tests.evaluation_set_support import referenced_files
 
 
 def test_golden_set_example_matches_evaluation_run_schema() -> None:
@@ -47,8 +48,6 @@ def test_search_load_example_matches_load_schema() -> None:
 
 def test_business_support_set_covers_every_category_and_its_corpus_exists() -> None:
     """業務支援の合成の評価セット（#1231）は 5 分類をすべて持ち、参照する資料が同梱されている。"""
-    from app.rag.evaluation_corpus_cli import referenced_files
-
     corpus = Path(__file__).resolve().parents[2] / "evaluation/business-support"
     payload = json.loads((corpus / "business-support.json").read_text(encoding="utf-8"))
     request = EvaluationRunRequest.model_validate(payload)

@@ -14,7 +14,7 @@
 合成の fail は「壊したので不合格のはず」というコードの仮定で、人の判定ではない。壊した結果が誤りに
 ならない回答もあり得るので、記入用のブックで人が除外できる。
 
-suite の `label-template` が、この壊し方と選び方（`perturb_items`）を使う。
+選び方は `perturb_items`。
 """
 
 from __future__ import annotations
