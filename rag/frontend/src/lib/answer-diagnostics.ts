@@ -58,8 +58,6 @@ export type AnswerDiagnostics = {
     question: string;
     answer: string;
   } | null;
-  /** 会話の履歴から書き換えた質問(書き換えなしは空)。 */
-  rewrittenQuestion: string;
   generatedQueries: string[];
   /**
    * 使ったモデル（#649）。LLM（選んだ回答モデル）は質問の理解・拡張・回答の生成のすべてに使う（#3444）。
@@ -190,7 +188,6 @@ export function parseAnswerDiagnostics(
             answer: String(raw.approved_faq_answer ?? ""),
           }
         : null,
-    rewrittenQuestion: String(raw.rewritten_question ?? ""),
     generatedQueries: list(raw.generated_queries).map(String).filter(Boolean),
     models: parseModels(raw.models),
     degradedSteps: parseDegradedSteps(raw.degraded_steps),

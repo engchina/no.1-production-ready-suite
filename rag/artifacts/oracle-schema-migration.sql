@@ -5887,3 +5887,24 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261230_7456_evaluation_search_only
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS'
+      AND column_name IN ('ANSWER_MODE', 'COMPARE_SEARCH_ANSWER_PROFILE_ID');
+    IF v_count = 2 THEN
+        EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_runs r '
+            || 'WHERE JSON_VALUE(r.request_json, ''$.answer_mode'') IS NULL '
+            || 'OR JSON_VALUE(r.request_json, ''$.answer_mode'') <> ''search'' '
+            || 'OR JSON_VALUE(r.request_json, ''$.compare_search_answer_profile_id'') IS NOT NULL';
+        EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_jobs '
+            || 'WHERE answer_mode IS NULL OR answer_mode <> ''search'' OR compare_search_answer_profile_id IS NOT NULL';
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs '
+            || 'DROP (answer_mode, compare_search_answer_profile_id)';
+    END IF;
+END;
+/

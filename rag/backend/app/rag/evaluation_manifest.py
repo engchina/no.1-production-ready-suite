@@ -10,7 +10,7 @@
   （``answer_prompt_version``）・プロファイルの版（``search_answer_profile_revision``）。
 - 秘密（API キー・接続の情報）・質問や根拠の原文は入れない。条件の値（filters）は hash だけを残す。
 - 回答のモデルは検索・回答プロファイルの解決後の値を残し、全体の既定と ``answer_source`` で
-  区別する。比較のプロファイルの pass のモデルは ``models.compare`` に残す。
+  区別する。
 - モデルの snapshot（提供側の重みの版）は API から取れないため ``unverified`` と書く。
 - 読めなかった条件は ``unverified`` にし、評価は止めない（条件の差として現れる）。
 """
@@ -38,12 +38,15 @@ from app.config import (
 from app.rag.answer_provenance import answer_prompt_version, search_answer_profile_revision
 from app.rag.diagnostics import rag_config_fingerprint
 from app.rag.evaluation import evaluation_settings
+from app.rag.pipeline import BASIC_FLOW, AnswerFlow
 from app.rag.search_answer_profile_knowledge import RUNTIME_KNOWLEDGE_KIND
 from app.schemas.evaluation import EvaluationCase, EvaluationRunRequest
 
 # 3: request.answer_mode（回答の方法。#5340）を足した。
 # 4: profiles から domain_keywords_sha256 を外した（#7057）。
-MANIFEST_VERSION = 4
+# 5: request.answer_mode と、比べるプロファイルの項目（request・models.compare）を外し、request.flow
+#    （回答の経路）を足した（#7456）。
+MANIFEST_VERSION = 5
 UNVERIFIED = "unverified"
 ANSWER_MODEL_FROM_PROFILE = "search_answer_profile"
 ANSWER_MODEL_FROM_GLOBAL_DEFAULT = "global_default"
@@ -78,32 +81,16 @@ async def build_run_manifest(
     oracle: ManifestOracle,
     as_of: date,
     as_of_source: str,
+    flow: AnswerFlow = BASIC_FLOW,
 ) -> dict[str, Any]:
     """評価の実行条件の manifest を作る（``as_of_source`` は request / run_start / recording）。"""
-    profile_ids = [
-        profile_id
-        for profile_id in (
-            request.search_answer_profile_id,
-            request.compare_search_answer_profile_id,
-        )
-        if profile_id
-    ]
-    profiles = {profile_id: await _profile(oracle, profile_id) for profile_id in profile_ids}
+    profile_id = request.search_answer_profile_id
+    profiles = {profile_id: await _profile(oracle, profile_id)} if profile_id else {}
     knowledge_base_ids = set(request.knowledge_base_ids)
     for profile in profiles.values():
         knowledge_base_ids.update(profile.get("knowledge_base_ids") or [])
     answer_models = _answer_models(
-        settings, profiles.get(request.search_answer_profile_id or ""), request.answer_model_id
-    )
-    compare_profile_id = request.compare_search_answer_profile_id
-    compare_models = (
-        {
-            "compare": _answer_models(
-                settings, profiles.get(compare_profile_id), request.answer_model_id
-            )
-        }
-        if compare_profile_id
-        else {}
+        settings, profiles.get(profile_id or ""), request.answer_model_id
     )
     return {
         "manifest_version": MANIFEST_VERSION,
@@ -119,10 +106,9 @@ async def build_run_manifest(
             "filters_sha256": _sha256(request.filters),
             "knowledge_base_ids": sorted(request.knowledge_base_ids),
             "search_answer_profile_id": request.search_answer_profile_id,
-            "compare_search_answer_profile_id": request.compare_search_answer_profile_id,
             "answer_model_id": request.answer_model_id,
-            # 回答の方法（#5340。chat は MCP の rag_chat と同じ経路、search は基本の RAG）。
-            "answer_mode": request.answer_mode,
+            # 回答の経路（basic は画面の RAG 検索と同じ、expanded は根拠の拡張あり）。
+            "flow": flow,
             "rag_overrides": (
                 request.rag_overrides.model_dump(mode="json", exclude_none=True)
                 if request.rag_overrides is not None
@@ -138,7 +124,6 @@ async def build_run_manifest(
         },
         "models": {
             **answer_models,
-            **compare_models,
             "embedding": settings.oci_genai_embedding_model or UNVERIFIED,
             "embedding_dim": settings.oci_genai_embedding_dim,
             "rerank": settings.oci_genai_rerank_model or UNVERIFIED,
@@ -155,7 +140,7 @@ async def build_run_manifest(
 def _answer_models(
     settings: Settings, profile: Mapping[str, Any] | None, model_id: str | None = None
 ) -> dict[str, str]:
-    """1 つの pass の回答のモデルとその出所、判定のモデル（評価のケースの解決と同じ規則）。
+    """回答のモデルとその出所、判定のモデル（評価のケースの解決と同じ規則）。
 
     プロファイルの指定はプロファイルの回答のモデルを優先し、未指定は全体の既定を継承する。プロファイルが
     読めなければ実際のモデルが分からないので、全体の既定を書かず ``unverified`` にする。

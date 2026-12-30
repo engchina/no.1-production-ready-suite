@@ -123,60 +123,52 @@ async def source_items(
         result = job.get("result")
         if not isinstance(result, Mapping):
             continue
-        passes = [result]
-        comparison = result.get("comparison")
-        if isinstance(comparison, Mapping) and isinstance(comparison.get("metrics"), Mapping):
-            passes.append(comparison["metrics"])
-        for pass_index, metrics in enumerate(passes):
-            cases = metrics.get("case_results")
-            if not isinstance(cases, list):
+        cases = result.get("case_results")
+        if not isinstance(cases, list):
+            continue
+        seen: set[str] = set()
+        for case in cases:
+            if not isinstance(case, Mapping) or not case.get("case_id"):
                 continue
-            seen: set[str] = set()
-            for case in cases:
-                if not isinstance(case, Mapping) or not case.get("case_id"):
-                    continue
-                case_id = str(case["case_id"])
-                if case_id in seen:
-                    continue
-                seen.add(case_id)
-                item_id = uuid5(NAMESPACE_URL, f"evaluation:{job_id}:{pass_index}:{case_id}").hex
-                if item_ids is not None and item_id not in item_ids:
-                    continue
-                trace_id = str(case.get("trace_id") or "")
-                # 選択一覧は元の入力だけで足りる。選んだ項目の参考だけを下書き作成時に読む。
-                read_answer = include_references or case_id not in rows
-                record = await reader.answer(trace_id) if trace_id and read_answer else None
-                record = record or {}
-                original = (
-                    _fields(rows[case_id])
-                    if case_id in rows
-                    else TestSetFields(
-                        question=str(record.get("question") or ""),
-                    )
+            case_id = str(case["case_id"])
+            if case_id in seen:
+                continue
+            seen.add(case_id)
+            item_id = uuid5(NAMESPACE_URL, f"evaluation:{job_id}:0:{case_id}").hex
+            if item_ids is not None and item_id not in item_ids:
+                continue
+            trace_id = str(case.get("trace_id") or "")
+            # 選択一覧は元の入力だけで足りる。選んだ項目の参考だけを下書き作成時に読む。
+            read_answer = include_references or case_id not in rows
+            record = await reader.answer(trace_id) if trace_id and read_answer else None
+            record = record or {}
+            original = (
+                _fields(rows[case_id])
+                if case_id in rows
+                else TestSetFields(
+                    question=str(record.get("question") or ""),
                 )
-                citations = record.get("citations_json")
-                reference = (
-                    [dict(value) for value in citations if isinstance(value, dict)]
-                    if isinstance(citations, list)
-                    else []
+            )
+            citations = record.get("citations_json")
+            reference = (
+                [dict(value) for value in citations if isinstance(value, dict)]
+                if isinstance(citations, list)
+                else []
+            )
+            items.append(
+                TestSetItem(
+                    **original.model_dump(),
+                    item_id=item_id,
+                    source_job_id=job_id,
+                    source_case_id=case_id,
+                    original=original,
+                    reference_answer=str(record.get("answer") or ""),
+                    reference_evidence=reference,
+                    source_notice=(notice or "元の入力が見つかりません。各入力を確認してください。")
+                    if case_id not in rows
+                    else None,
                 )
-                items.append(
-                    TestSetItem(
-                        **original.model_dump(),
-                        item_id=item_id,
-                        source_job_id=job_id,
-                        source_case_id=case_id,
-                        source_pass=pass_index,
-                        original=original,
-                        reference_answer=str(record.get("answer") or ""),
-                        reference_evidence=reference,
-                        source_notice=(
-                            notice or "元の入力が見つかりません。各入力を確認してください。"
-                        )
-                        if case_id not in rows
-                        else None,
-                    )
-                )
+            )
     return items
 
 

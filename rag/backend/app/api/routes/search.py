@@ -364,7 +364,6 @@ async def _resolve_query_context(
     request: SearchRequest,
     global_settings: Settings,
     *,
-    guide_context: Sequence[str] = (),
     interactive: bool = False,
     guide_preview: GuidePreview | None = None,
     question_gate: QuestionGate | None = None,
@@ -381,7 +380,7 @@ async def _resolve_query_context(
     KB はナレッジ構築設定だけを持つため、KB query legacy 値は検索 runtime へ反映しない。
     戻り値は (有効 request, 有効 Settings, 適用 KB id, 適用 Search Answer Profile id)。
 
-    業務ガイド（#1238）は ``guide_context``（品質評価の往復の、前の質問）と質問で選ぶ。
+    業務ガイド（#1238）は 質問で選ぶ。
     ``interactive``（MCP の ``skip_clarification``）なら、残った確認は場合ごとに分けて答える。
 
     ``guide_preview``（下書きで試す。#1288）は、そのガイドの公開の版の代わりに下書きを、この
@@ -528,7 +527,7 @@ async def _resolve_query_context(
             with defer_model_calls():
                 selected = await select_guide(
                     guides,
-                    "\n".join([*guide_context, request.query]),
+                    request.query,
                     request.conditions,
                     settings,
                     interactive=interactive,

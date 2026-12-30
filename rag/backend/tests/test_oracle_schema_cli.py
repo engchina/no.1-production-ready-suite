@@ -433,7 +433,9 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "'ALTER TABLE rag_ingestion_jobs ADD (progress_json CLOB)'" in progress_migration
     assert "DROP" not in progress_migration
     # 品質評価の設定比較（#2088 で削除）の名残を消す（#2099）。表・列・索引・制約があるときだけ。
-    compare_migration = sql.split("-- migration: 20261016_001_retire_evaluation_compare", 1)[1]
+    compare_migration = sql.split("-- migration: 20261016_001_retire_evaluation_compare", 1)[
+        1
+    ].split("-- migration: ", 1)[0]
     assert "'DELETE FROM rag_evaluation_jobs WHERE kind <> ''run'''" in compare_migration
     assert "constraint_name = 'RAG_EVALUATION_JOBS_KIND_CK'" in compare_migration
     assert "'CHECK (kind IN (''run''))'" in compare_migration
@@ -515,7 +517,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 225
+    assert len(statements) == 226
     assert all(
         statement.startswith(
             (
@@ -733,6 +735,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261227_7300_conversation_deleted_at",
         "20261228_7352_feedback_agent_answer",
         "20261228_7354_retire_rag_chat",
+        "20261230_7456_evaluation_search_only",
     ]
 
 

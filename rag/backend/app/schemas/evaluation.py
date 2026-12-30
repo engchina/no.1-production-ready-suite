@@ -54,11 +54,6 @@ EVALUATION_UNCATEGORIZED = "uncategorized"
 # holdout は調整に使わず最後の確認だけに使うケース。同じ業務の流れ・資料の族のケースは同じ区分に
 # する（言い換えの漏れを防ぐ）。区分の無いケースは内訳で unassigned にする。
 EvaluationCaseSplit = Literal["dev", "holdout"]
-# 品質評価の回答の方法（#5340）。chat は MCP の rag_chat と同じ経路（登録済みQ&A・業務ガイド・根拠の
-# 拡張あり）、search は基本の RAG（画面の RAG 検索と同じ。拡張なし）。
-EvaluationAnswerMode = Literal["chat", "search"]
-EVALUATION_ANSWER_MODES: tuple[EvaluationAnswerMode, ...] = ("chat", "search")
-DEFAULT_EVALUATION_ANSWER_MODE: EvaluationAnswerMode = "chat"
 EVALUATION_UNASSIGNED_SPLIT = "unassigned"
 
 # 多段の質問（multi-hop）の種類（#1335）。複数の根拠をつないで初めて答えられる質問を、つなぎ方で
@@ -219,9 +214,8 @@ class EvaluationHandlingExpectation(BaseModel):
 class EvaluationTurn(EvaluationHandlingExpectation):
     """確認の質問への返答の 1 往復（#1284。handoff §14.1「允许的澄清回应」）。
 
-    ランナーは `reply` を次の質問にし、前の往復（質問と回答）を会話の履歴として
-    渡す。`conditions` は返答で分かった条件の値で、前までの条件に足して渡す（MCP の `conditions` と
-    同じ）。期待（手順・条件）は、この往復の回答だけを採点する。
+    ランナーは最初の質問と `reply` を改行でつないだ 1 問を送る（#7456）。`conditions` は返答で
+    分かった条件の値で、前までの条件に足して渡す（MCP の `conditions` と同じ）。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -769,7 +763,6 @@ class EvaluationMetrics(BaseModel):
     reasoning_type_breakdown: dict[str, EvaluationReasoningSummary] = Field(default_factory=dict)
     hops_breakdown: dict[str, EvaluationReasoningSummary] = Field(default_factory=dict)
     case_results: list[EvaluationCaseResult] = Field(default_factory=list)
-    comparison: "EvaluationComparison | None" = None
     # 評価の実行条件（#59。`app.rag.evaluation_manifest`）。#59 より前の結果は None。
     run_manifest: dict[str, Any] | None = None
     # 各ケースの回答の診断（`diagnostics.answer`）を外して保存した（#4107）。診断は回答の記録に
@@ -842,18 +835,6 @@ class EvaluationPairedComparison(BaseModel):
     target_threshold_failures: list[EvaluationThresholdFailure] = Field(default_factory=list)
 
 
-class EvaluationComparison(BaseModel):
-    """比べるために、検索・回答プロファイルの範囲で流した評価の結果（#2402）。"""
-
-    search_answer_profile_id: str
-    metrics: EvaluationMetrics
-    # 全体の既定（base）とプロファイル（target）の、同じケースの対応のある比較（#2576）。
-    paired: EvaluationPairedComparison | None = None
-
-
-EvaluationMetrics.model_rebuild()
-
-
 class EvaluationThresholds(BaseModel):
     """現行の指標にだけ適用する最低値。"""
 
@@ -914,8 +895,6 @@ class EvaluationRunRequest(BaseModel):
     testset_id: str | None = Field(default=None, min_length=1, max_length=64)
     testset_revision: int | None = Field(default=None, ge=1)
     answer_model_id: str | None = Field(default=None, min_length=1, max_length=200)
-    # 回答の方法（#5340）。省略時は MCP の rag_chat と同じ経路。
-    answer_mode: EvaluationAnswerMode = DEFAULT_EVALUATION_ANSWER_MODE
 
     @model_validator(mode="after")
     def input_source(self) -> Self:
@@ -942,8 +921,6 @@ class EvaluationRunRequest(BaseModel):
     rag_overrides: EvaluationRagOverrides | None = None
     # 検索・回答プロファイル（任意。#1249）。指定しなければ全体の既定で評価する（#301）。
     search_answer_profile_id: str | None = Field(default=None, max_length=128)
-    # 同じケースを別の検索・回答プロファイルでも評価する。
-    compare_search_answer_profile_id: str | None = Field(default=None, max_length=128)
     # アップロードした Excel（`POST /cases/import` が返す ID。#4212）。結果をこのファイルに足して
     # ダウンロードする。ケースの id はこのファイルの行（`row-<行番号>`）でなければならない。
     source_workbook_id: str | None = Field(default=None, max_length=64)
@@ -964,17 +941,8 @@ class EvaluationRunRequest(BaseModel):
     def validate_search_options(self) -> Self:
         """SearchRequest と同じ KB 指定制約を適用し、ケースの id の重複を拒否する。"""
         _reject_duplicate_case_ids(self.cases)
-        if self.compare_search_answer_profile_id is not None:
-            self.compare_search_answer_profile_id = (
-                self.compare_search_answer_profile_id.strip() or None
-            )
         if self.search_answer_profile_id is not None:
             self.search_answer_profile_id = self.search_answer_profile_id.strip() or None
-        if (
-            self.compare_search_answer_profile_id
-            and self.compare_search_answer_profile_id == self.search_answer_profile_id
-        ):
-            raise ValueError("比べる検索・回答プロファイルは、評価するものと別にしてください。")
         self.filters, self.knowledge_base_ids = _sync_knowledge_base_filter(
             self.filters,
             self.knowledge_base_ids,
@@ -1042,13 +1010,9 @@ class EvaluationJob(BaseModel):
     partial_result: EvaluationMetrics | None = None
     # アップロードした Excel（#4212）。無い job の結果のファイルは、結果だけのファイルになる。
     source_workbook_id: str | None = None
-    # 使った検索・回答プロファイル（主・比べる）と名前（#4811。記録の無い古い job は None）。
+    # 使った検索・回答プロファイルと名前（#4811。記録の無い古い job は None）。
     search_answer_profile_id: str | None = None
-    compare_search_answer_profile_id: str | None = None
     search_answer_profile_name: str | None = None
-    compare_search_answer_profile_name: str | None = None
-    # 回答の方法（#5340。記録の無い古い job は None＝未記録）。
-    answer_mode: EvaluationAnswerMode | None = None
     # 実行した利用者の表示名（分からない古い job・引けない利用者は None）。UUID は表示名を引く
     # ためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
@@ -1063,22 +1027,14 @@ class EvaluationJobSummary(BaseModel):
 
     job_id: str
     status: EvaluationJobStatus
-    # 評価したケースの数（比べるプロファイルの 2 回目は数えない）。
-    case_count: int
     total_cases: int
     completed_cases: int
     created_at: UtcDatetime
     finished_at: UtcDatetime | None = None
     # 全体の判定（成功した job だけ。閾値の判定が無い・終わっていない job は None）。
     passed: bool | None = None
-    # 比べた検索・回答プロファイルの判定（比べた成功の job だけ。#5074）。
-    compare_passed: bool | None = None
     search_answer_profile_id: str | None = None
-    compare_search_answer_profile_id: str | None = None
     search_answer_profile_name: str | None = None
-    compare_search_answer_profile_name: str | None = None
-    # 回答の方法（#5340。記録の無い古い job は None＝未記録）。
-    answer_mode: EvaluationAnswerMode | None = None
     # 実行した利用者の UUID は表示名を引くためだけに使い、応答には出さない。
     actor_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None
@@ -1146,4 +1102,3 @@ class EvaluationResultExportRequest(BaseModel):
     rows: list[EvaluationImportRow] = Field(default_factory=list, max_length=200)
     cases: list[EvaluationCase] = Field(default_factory=list, max_length=200)
     profile_name: str | None = Field(default=None, max_length=256)
-    compare_profile_name: str | None = Field(default=None, max_length=256)

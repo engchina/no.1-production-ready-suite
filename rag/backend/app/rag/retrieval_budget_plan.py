@@ -1,4 +1,8 @@
-"""既存の品質評価へ渡す比較要求と環境差分を、通信せずに準備する。"""
+"""品質評価の比較要求と環境差分を、通信せずに準備する。
+
+流すときは ``evaluation_run_cli run <対照名>.json --expanded`` を使う。拡張は ``rag_chat`` の
+経路だけで動くので、API と ``evaluation_cli``（RAG 検索の経路）では差が出ない（#7456）。
+"""
 
 import argparse
 import hashlib
@@ -34,8 +38,6 @@ class ComparisonPlan(TypedDict):
 
 def prepare_plan(request: EvaluationRunRequest) -> ComparisonPlan:
     """ケース・範囲・モデル以外の既存入力を保ち、一度に一項目だけ変える。"""
-    if request.compare_search_answer_profile_id:
-        raise ValueError("別プロファイルとの同時比較を外してから準備してください。")
     baseline = request.model_dump(mode="json", exclude_none=True)
     variants: list[PlanVariant] = [
         {"id": "baseline", "request": baseline, "environment_overlay": {}}

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest import MonkeyPatch
 
 from app.rag import evaluation_run_cli
 from app.rag.evaluation_paired import compare_paired
@@ -20,7 +19,6 @@ from app.schemas.evaluation import (
     EvaluationMetrics,
     EvaluationPairedComparison,
     EvaluationPairedMetric,
-    EvaluationRunRequest,
     EvaluationThresholdFailure,
 )
 
@@ -186,29 +184,3 @@ def test_cli_compare_prints_table_and_exit_code(
     assert json.loads(output.read_text(encoding="utf-8"))["status"] == "compared"
     # 逆向き（悪化）は終了コード 1。
     assert evaluation_run_cli.main(["compare", str(right), str(left)]) == 1
-
-
-async def test_profile_comparison_in_job_has_paired_result(monkeypatch: MonkeyPatch) -> None:
-    from app.api.routes import evaluation as evaluation_route
-
-    class Runner:
-        async def run(self, **kwargs: object) -> EvaluationMetrics:
-            value = 1.0 if kwargs.get("search_answer_profile_id") else 0.0
-            cases = [_case(f"c{i}", answer_correctness=value) for i in range(12)]
-            return EvaluationMetrics(case_count=12, passed=True, case_results=cases)
-
-    monkeypatch.setattr(evaluation_route, "EvaluationRunner", Runner)
-    monkeypatch.setattr(evaluation_route, "OracleClient", object)
-    request = EvaluationRunRequest.model_validate(
-        {
-            "cases": [{"id": f"c{i}", "query": "q"} for i in range(12)],
-            "compare_search_answer_profile_id": "p",
-        }
-    )
-
-    metrics, _ = await evaluation_route._execute_run(request, time_budget_seconds=60)
-
-    assert metrics.comparison is not None
-    paired = metrics.comparison.paired
-    assert paired is not None
-    assert _metric(paired, "answer_correctness").verdict == "improved"

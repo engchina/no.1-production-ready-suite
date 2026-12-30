@@ -6804,9 +6804,7 @@ class OracleClient:
                     time_limit_seconds,
                     source_workbook_id,
                     search_answer_profile_id,
-                    compare_search_answer_profile_id,
                     user_uuid,
-                    answer_mode,
                     created_at,
                     started_at,
                     updated_at
@@ -6823,9 +6821,7 @@ class OracleClient:
                     :time_limit_seconds,
                     :source_workbook_id,
                     :search_answer_profile_id,
-                    :compare_search_answer_profile_id,
                     :user_uuid,
-                    :answer_mode,
                     SYSTIMESTAMP,
                     SYSTIMESTAMP,
                     SYSTIMESTAMP
@@ -6841,9 +6837,7 @@ class OracleClient:
                     "time_limit_seconds": job["time_limit_seconds"],
                     "source_workbook_id": job.get("source_workbook_id"),
                     "search_answer_profile_id": job.get("search_answer_profile_id"),
-                    "compare_search_answer_profile_id": job.get("compare_search_answer_profile_id"),
                     "user_uuid": job.get("user_uuid"),
-                    "answer_mode": job.get("answer_mode"),
                 },
             )
         )
@@ -6872,16 +6866,15 @@ class OracleClient:
     ) -> tuple[list[dict[str, object]], int]:
         """見る利用者が見られる品質評価の job を新しい順に返す（#4811）。
 
-        結果の本体（`result_json`）は読まず、全体の判定（`$.passed`）と比べた条件の判定
-        （`$.comparison.metrics.passed`。#5074）だけを読む。件数も返す。
+        結果の本体（`result_json`）は読まず、全体の判定（`$.passed`）だけを
+        読む。件数も返す。
         """
         visible, binds = evaluation_job_visibility_sql(viewer)
         rows = await self._fetch_all(
             f"""
             SELECT
                 {_EVALUATION_JOB_COLUMNS},
-                JSON_VALUE(result_json, '$.passed') AS passed,
-                JSON_VALUE(result_json, '$.comparison.metrics.passed') AS compare_passed
+                JSON_VALUE(result_json, '$.passed') AS passed
             FROM rag_evaluation_jobs
             WHERE {visible}
             ORDER BY created_at DESC, job_id DESC
@@ -7012,7 +7005,6 @@ class OracleClient:
         job_id: str,
         *,
         lease_owner: str,
-        pass_index: int,
         case_index: int,
         case_id: str,
         search_answer_profile_id: str | None,
@@ -7037,7 +7029,7 @@ class OracleClient:
                 )
                 SELECT
                     job_id,
-                    :pass_index,
+                    0,
                     :case_index,
                     :case_id,
                     :search_answer_profile_id,
@@ -7051,7 +7043,6 @@ class OracleClient:
                 {
                     "job_id": job_id,
                     "lease_owner": lease_owner,
-                    "pass_index": pass_index,
                     "case_index": case_index,
                     "case_id": case_id,
                     "search_answer_profile_id": search_answer_profile_id,
@@ -7070,14 +7061,13 @@ class OracleClient:
         rows = await self._fetch_all(
             """
             SELECT
-                pass_index,
                 case_index,
                 case_id,
                 search_answer_profile_id,
                 result_json
             FROM rag_evaluation_job_case_results
             WHERE job_id = :job_id
-            ORDER BY pass_index, case_index
+            ORDER BY case_index
             """,
             {"job_id": job_id},
         )
@@ -12029,9 +12019,7 @@ _EVALUATION_JOB_COLUMNS = """job_id,
                 evaluation_run_id,
                 source_workbook_id,
                 search_answer_profile_id,
-                compare_search_answer_profile_id,
                 user_uuid,
-                answer_mode,
                 created_at,
                 started_at,
                 finished_at,
@@ -12064,8 +12052,8 @@ def evaluation_job_visibility_sql(viewer: EvaluationJobVisibility) -> tuple[str,
     """品質評価の job を見られる条件と bind（#4811。`EvaluationJobViewer.can_view` と同じ規則）。
 
     - 同じ tenant の job だけ（hash が無い開発環境は、hash の無い job だけ）。
-    - 使った検索・回答プロファイルの分かる job は、そのプロファイル（主と、あれば比べる方）を
-      すべて今使える利用者が見られる（対象範囲の制限の無い system_admin は全部）。
+    - 使った検索・回答プロファイルの分かる job は、そのプロファイルを今使える利用者が見られる
+      （対象範囲の制限の無い system_admin は全部）。
     - プロファイルの分からない job は、実行した本人（user の hash の一致）と system_admin だけ。
     """
     binds: dict[str, object] = {"viewer_tenant_id_hash": viewer.tenant_id_hash}
@@ -12090,11 +12078,7 @@ def evaluation_job_visibility_sql(viewer: EvaluationJobVisibility) -> tuple[str,
         names = [f"viewer_profile_id_{index}" for index in range(len(allowed))]
         binds.update(zip(names, sorted(allowed), strict=True))
         placeholders = ", ".join(f":{name}" for name in names)
-        known = (
-            f"search_answer_profile_id IN ({placeholders}) "
-            "AND (compare_search_answer_profile_id IS NULL "
-            f"OR compare_search_answer_profile_id IN ({placeholders}))"
-        )
+        known = f"search_answer_profile_id IN ({placeholders})"
     return (
         f"{tenant} AND ((search_answer_profile_id IS NOT NULL AND {known}) "
         f"OR (search_answer_profile_id IS NULL AND {unknown}))",
@@ -17773,9 +17757,7 @@ CREATE TABLE {table_name} (
     evaluation_run_id       VARCHAR2(64),
     source_workbook_id      VARCHAR2(64),
     search_answer_profile_id VARCHAR2(128),
-    compare_search_answer_profile_id VARCHAR2(128),
     user_uuid               VARCHAR2(64),
-    answer_mode             VARCHAR2(16),
     created_at              TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     started_at              TIMESTAMP WITH TIME ZONE,
     finished_at             TIMESTAMP WITH TIME ZONE,
@@ -17783,7 +17765,6 @@ CREATE TABLE {table_name} (
     CONSTRAINT {table_name}_source_workbook_fk FOREIGN KEY (source_workbook_id)
         REFERENCES rag_evaluation_source_workbooks (workbook_id) ON DELETE SET NULL,
     CONSTRAINT {table_name}_kind_ck CHECK (kind IN ('run')),
-    CONSTRAINT {table_name}_answer_mode_ck CHECK (answer_mode IN ('chat', 'search')),
     CONSTRAINT {table_name}_status_ck
         CHECK (status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'))
 );
@@ -17806,7 +17787,7 @@ def oracle_evaluation_job_case_result_schema_sql(
     """品質評価の job のケースごとの結果（#4208）の table DDL を返す。
 
     ケースが終わるたびに 1 行を書き、最後の保存の失敗・プロセスの停止でも終わったケースを残す。
-    `pass_index` は同じケースを流す回（0 は主条件、1 は比べる検索・回答プロファイル）、
+    `pass_index` は常に 0（1 だった比較の回は #7456 で消した。主キーの列なので表には残す）、
     `case_index` は評価のケースの位置。回答の診断は外すので、質問・回答・根拠の本文は
     保存しない（#4107）。
     job を消せば行も消える。

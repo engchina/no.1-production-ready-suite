@@ -15,6 +15,7 @@ import {
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { useStickyScrollPadding } from "../app-shell/sticky-scroll-padding";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
+import { INFORMATION_LIST_MAX_HEIGHT } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { SelectField } from "../ui/select-field";
 import { SKELETON_CLASS } from "../ui/skeleton";
@@ -109,7 +110,10 @@ export interface DataTableProps<T> {
    * 2 行セルなどで行高が変わっても N 行ちょうどが見える（固定 rem の計算は行高が変わると行数がずれる）。
    */
   visibleRows?: DataTableVisibleRows;
-  /** desktop では後ろのページ送りなどを残し、表示行数の高さから画面（SideSheet の中では本文）の下端まで拡張する。 */
+  /**
+   * desktop では後ろのページ送りなどを残し、表示行数の高さから画面（SideSheet の中では本文）の下端まで拡張する。
+   * `visibleRows` の無い表（長いセルの `viewport="bounded"`）は、共通の一覧の高さの上限から拡張する（#7462）。
+   */
   growToViewport?: boolean;
   /** 縦横のスクロールを親に任せる（全高のシートの本文など）。 */
   scrollWithinParent?: boolean;
@@ -492,8 +496,13 @@ export function DataTable<T>({
   const measure = useCallback(() => {
     const scroller = scrollRef.current;
     const table = tableRef.current;
-    if (!scroller || !table || rowLimit == null) {
+    if (!scroller || !table || (rowLimit == null && !(growToViewport && isMd))) {
       setMeasuredHeight(undefined);
+      return;
+    }
+    if (rowLimit == null) {
+      measuredRoom.current = roomToBottom(scroller);
+      setMeasuredHeight((current) => stabilizeMeasuredHeight(current, measuredRoom.current));
       return;
     }
     const tableTop = table.getBoundingClientRect().top;
@@ -530,7 +539,7 @@ export function DataTable<T>({
 
   useLayoutEffect(() => {
     measure();
-    if (rowLimit == null || typeof ResizeObserver === "undefined") return;
+    if ((rowLimit == null && !growToViewport) || typeof ResizeObserver === "undefined") return;
     const scroller = scrollRef.current;
     // 自分で書いた高さの変化（スクロール領域の高さだけの変化）では測り直さない（#1232）。
     const widths: { scroller?: number } = {};
@@ -574,9 +583,11 @@ export function DataTable<T>({
   const scrollStyle: CSSProperties | undefined =
     measuredHeight == null
       ? undefined
-      : fillVisibleRows
-        ? { height: measuredHeight, maxHeight: measuredHeight }
-        : { maxHeight: measuredHeight };
+      : rowLimit == null
+        ? { maxHeight: `max(${INFORMATION_LIST_MAX_HEIGHT}, ${measuredHeight}px)` }
+        : fillVisibleRows
+          ? { height: measuredHeight, maxHeight: measuredHeight }
+          : { maxHeight: measuredHeight };
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
@@ -624,7 +635,7 @@ export function DataTable<T>({
       )}
       data-data-table=""
       // 高さの決め方。rows: 表示行数で止まる / viewport: 画面・シートの本文の下端まで伸びる（e2e の共通の検査が、伸びない主な一覧を見つける。#7055）。
-      data-table-height={rowLimit == null ? undefined : growToViewport ? "viewport" : "rows"}
+      data-table-height={growToViewport ? "viewport" : rowLimit == null ? undefined : "rows"}
       data-narrow-layout={narrowLayout}
     >
       <table

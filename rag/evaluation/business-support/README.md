@@ -40,7 +40,7 @@ uv run python -m app.rag.evaluation_cli /tmp/business-support.resolved.json \
 ```
 
 同じナレッジベースへ取り込み直すときは `--knowledge-base-id` を渡します。質問ごとに回答（モデルの呼び出し 3〜5 回）を
-作るため、19 問（往復は返答ごとに回答を作る）で 20 分前後かかります。
+作るため、19 問で 20 分前後かかります。
 
 ## A / C / D を比べる（handoff §14.3。#1289・#3417）
 
@@ -89,9 +89,10 @@ A / C は RAG の公開の MCP（`rag_search`）だけを、D は業務 Agent �
 （採点の規則と版は suite の README）。API キーの上限（1 分あたりの呼び出し・直近 24 時間の Run の数。
 `platform/docs/mcp-api-keys.md`）に数えられます。評価は 1 回 5 問ずつ流します（`--case`）。
 
-RAG 自身の評価（`evaluation_cli` に `--output` / `--guided-output` の評価セット。評価の job・LLM による回答の判定・
-`rag_overrides` を含む）は、RAG の設定の調整のために使えます（閾値を下回ると終了コード 1 を返しますが、結果の JSON は
-書きます）。その結果は suite の `compare` には渡しません（採点器が違うため）。
+RAG 自身の評価（`evaluation_cli` に `--output` の評価セット。評価の job・LLM による回答の判定・`rag_overrides` を含む）は、
+RAG の設定の調整のために使えます（閾値を下回ると終了コード 1 を返しますが、結果の JSON は書きます）。画面・API・
+`evaluation_cli` は RAG 検索の経路だけを測り、業務ガイドを使いません。業務ガイドありの RAG を測るときは、
+`evaluation_run_cli run --expanded` に `--guided-output` の評価セットを渡します（#7456）。その結果は suite の `compare` には渡しません（採点器が違うため）。
 
 ## 採点の考え方
 
@@ -115,10 +116,10 @@ RAG 自身の評価（`evaluation_cli` に `--output` / `--guided-output` の評
 | `acceptable_alternatives` | `expected_steps` と同等の別の手順の列（例: 「ログアウト → ログインし直す」と「再ログイン」）。いちばん点の高い列で採点します |
 | `required_evidence` | 最後の回答に必要な根拠（`id`・`document_id`・`text`）。引用のうち、その文書の chunk の本文が `text` を含めば取れたとみなし、ケースの `evidence_recall` と全体の `required_evidence_recall`（参考の集計。閾値には使わない）を出します |
 
-- 往復のあるケースは、チャットと同じく返答を次の質問にし、前の往復（質問と回答）を会話の履歴として順に実行します。
-  検索・回答プロファイルを指定した評価では、前の質問も業務ガイドの選択に使います。ケースの直下の手順・危険な
-  表現・条件の期待は最初の回答を、各往復の期待はその往復の回答を採点し、正解の文書・期待する語・必要な根拠は最後の
-  回答で採点します。往復ごとの採点は結果の `turn_results` にあります。
+- 往復のあるケースは、RAG 自身の評価では、最初の質問と返答を改行でつないだ 1 問として送り、回答を 1 回だけ採点します
+  （RAG は会話を持たないため。返答までに分かった `conditions` も一緒に渡します。#7456）。標準回答は、最初に確認してから
+  答える 2 回の回答を前提に書いてあるので、この 3 問の正確性は低く出ることがあります。確認と返答のやり取りは、上の D
+  （業務 Agent）で測ります。
 - 渡した条件を確認の質問でもう一度聞いたら（回答の記録の `clarifications` の `condition_id`）、失敗理由
   `known_condition_reasked` を付けます。
 - `conditions` の id は、業務ガイド（#1238）の確認の id に合わせます（`evaluation_corpus_cli --guides` が、作ったガイドの id を

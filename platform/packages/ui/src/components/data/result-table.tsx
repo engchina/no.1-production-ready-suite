@@ -542,9 +542,12 @@ export function ResultTable({
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <p className="text-sm text-fg">{summary}</p>
               </div>
+              {/* 表をシートの下端まで伸ばすので、打ち切りの注記は表の前に置く（#7462）。 */}
+              {truncated ? <p className="text-xs text-fg-muted"><MessageText text={notice} /></p> : null}
               {/* ページで描く行を絞る（仮想化はしない。読み上げ・ブラウザの検索・印刷がそのまま使える）。 */}
               <PagedDataTable<IndexedRow>
                 viewport="bounded"
+                growToViewport
                 horizontalScroll
                 columns={fullColumns}
                 rows={indexedRows}
@@ -569,7 +572,6 @@ export function ResultTable({
                 showSinglePagePagination
                 paginationTestId={testIdOf("all-pagination")}
               />
-              {truncated ? <p className="text-xs text-fg-muted"><MessageText text={notice} /></p> : null}
             </>
           ) : null}
         </SideSheet>

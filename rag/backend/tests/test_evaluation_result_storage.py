@@ -86,28 +86,12 @@ def test_saved_result_omits_only_answer_diagnostics() -> None:
 def test_saved_result_has_no_source_text_of_answer_diagnostics() -> None:
     """質問・根拠の文は、固定の項目にも工程の表示の文にも残らない（#4107）。"""
     result = _result_with_source_text()
-    result["comparison"] = {"search_answer_profile_id": "p", "metrics": _result_with_source_text()}
     assert QUESTION_MARKER in json.dumps(result, ensure_ascii=False)
 
     saved = json.dumps(without_answer_diagnostics(result), ensure_ascii=False)
 
     assert QUESTION_MARKER not in saved
     assert EVIDENCE_MARKER not in saved
-
-
-def test_comparison_metrics_also_omit_answer_diagnostics() -> None:
-    result = {
-        **_result(),
-        "comparison": {"search_answer_profile_id": "profile-a", "metrics": _result()},
-    }
-
-    compact = without_answer_diagnostics(result)
-
-    assert compact["comparison"]["search_answer_profile_id"] == "profile-a"
-    metrics = compact["comparison"]["metrics"]
-    assert metrics["answer_diagnostics_omitted"] is True
-    assert metrics["case_results"][0]["diagnostics"]["answer"] is None
-    assert metrics["case_results"][0]["answer_correctness"] == 0.75
 
 
 def test_result_without_cases_is_accepted() -> None:
@@ -137,7 +121,7 @@ def test_excel_question_comes_from_inputs_not_saved_result() -> None:
 
     content = evaluation_results_xlsx(metrics, EvaluationResultExportRequest(cases=[case]))
 
-    rows = list(load_workbook(BytesIO(content))["主条件の結果"].values)
+    rows = list(load_workbook(BytesIO(content))["結果"].values)
     assert rows[0][:2] == ("ケース ID", "質問")
     assert rows[1][:2] == ("c1", QUESTION_MARKER)
 

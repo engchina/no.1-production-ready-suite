@@ -37,7 +37,7 @@ async def test_records_root_stage_and_answer_steps_as_a_span_tree() -> None:
     """実行の全体・パイプラインの段・回答フローの工程を、親子つきの段として記録する。"""
     tracker = RecordingTrace(MESSAGE_ID, model_id="m1")
     with answer_trace(tracker):
-        await pipeline_stage("history_rewrite")
+        await pipeline_stage("query_guardrail")
 
         async def answer() -> None:
             with answer_step("質問の理解"):
@@ -50,7 +50,7 @@ async def test_records_root_stage_and_answer_steps_as_a_span_tree() -> None:
 
     assert span_rows(tracker.events) == [
         # 始まった順（包む段の後に中の工程）。
-        ("rag.history_rewrite", "history_rewrite", None, "done"),
+        ("rag.query_guardrail", "query_guardrail", None, "done"),
         ("rag.answer", "", None, "done"),
         ("rag.engine.stage", ANSWER_STEP_KIND, "質問の理解", "done"),
         ("rag.engine.stage", ANSWER_STEP_KIND, "文書検索", "done"),
@@ -64,7 +64,7 @@ async def test_records_root_stage_and_answer_steps_as_a_span_tree() -> None:
     by_name = {(event.params or {}).get("name") or event.name: event for event in steps.values()}
     # 入れ子は span の親子（Rerank は文書検索の子、段は実行の全体の子）。
     assert by_name["Rerank"].parent_id == by_name["文書検索"].step_id
-    assert by_name["rag.history_rewrite"].parent_id == root.step_id
+    assert by_name["rag.query_guardrail"].parent_id == root.step_id
     # 段の値に深さ（depth）を入れない（入れ子は親子で決まる）。
     assert "depth" not in (by_name["Rerank"].params or {})
     # 製品の記録に置く trace id は root の span の trace id。
@@ -111,7 +111,7 @@ async def test_pipeline_step_details_and_failure_summary_are_attached() -> None:
     tracker = RecordingTrace(MESSAGE_ID)
     with answer_trace(tracker):
         await pipeline_stage(
-            "history_rewrite",
+            "query_guardrail",
             result="書き換えた質問",
             result_details=lambda value: {"fields": [{"label": "書き換えた質問", "value": value}]},
         )

@@ -16,7 +16,7 @@ from pr_system_settings.guardrails import GuardrailResult
 
 from app.config import Settings
 from app.rag.answer_engine import AnswerEngine, AnswerOutcome
-from app.rag.pipeline import ChatTurn, RagPipeline
+from app.rag.pipeline import RagPipeline
 from app.schemas.search import RetrievedChunk, SearchRequest
 from tests.test_answer_engine import FakeGenAi, SavingOracle
 from tests.test_validation_stage_io import call_of
@@ -39,10 +39,6 @@ async def test_pipeline_parent_steps_keep_actual_values(
     chunk = RetrievedChunk(document_id="doc-a", chunk_id="chunk-a", text="合成の根拠", score=0.8)
     seen: dict[str, Any] = {}
 
-    async def rewrite(self: Any, question: str, history: Any, **kwargs: Any) -> str:
-        seen["rewrite"] = question
-        return "合成の補完質問"
-
     async def answer(self: Any, request: Any, **kwargs: Any) -> AnswerOutcome:
         seen["engine"] = request.query
         return AnswerOutcome(
@@ -52,11 +48,10 @@ async def test_pipeline_parent_steps_keep_actual_values(
             diagnostics={},
         )
 
-    monkeypatch.setattr(RagPipeline, "_safe_rewritten_query", rewrite)
     monkeypatch.setattr(AnswerEngine, "run", answer)
     oracle = SavingOracle()
     pipeline = RagPipeline(
-        settings=Settings(_env_file=None, rag_history_rewrite_enabled=True),
+        settings=Settings(_env_file=None),
         oracle=cast(Any, oracle),
         genai=cast(Any, FakeGenAi()),
     )
@@ -75,15 +70,10 @@ async def test_pipeline_parent_steps_keep_actual_values(
                 allowed=True, sanitized_text=request.query, findings=[]
             ),
             token_callback=None,
-            history=[ChatTurn(role="USER", content="合成の履歴")],
         )
-    assert seen == {
-        "rewrite": "合成の元質問",
-        "engine": "合成の補完質問",
-    }
+    assert seen == {"engine": "合成の元質問"}
     assert len(response.citations) == 1
     for stage in [
-        "history_rewrite",
         "answer" if generate else "evidence",
         *(["answer_record_save"] if generate else []),
     ]:
@@ -94,10 +84,7 @@ async def test_pipeline_parent_steps_keep_actual_values(
             continue
         assert call.visibility == "system_admin"
         input_data, output = json.loads(call.input.text), json.loads(call.output.text)
-        if stage == "history_rewrite":
-            assert input_data["渡した会話履歴"][0]["content"] == "合成の履歴"
-            assert output["返却された補完質問"] == seen["engine"]
-        elif stage in {"answer", "evidence"}:
+        if stage in {"answer", "evidence"}:
             assert input_data["検索要求"]["query"] == seen["engine"]
             assert output["回答"] == response.answer
             assert output["根拠本文"] == "合成の根拠本文"

@@ -3,9 +3,8 @@
 import asyncio
 import hashlib
 import logging
-import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import PurePath
@@ -64,19 +63,16 @@ from app.rag.evaluation_excel import (
     template_xlsx,
 )
 from app.rag.evaluation_jobs import (
-    EVALUATION_COMPARE_PASS_INDEX,
     EvaluationJobExecutor,
     EvaluationJobForbiddenError,
     EvaluationJobLimitError,
     EvaluationJobNotFoundError,
     EvaluationJobOutcome,
     EvaluationJobStateError,
-    evaluation_answer_runs,
     evaluation_job_time_limit_seconds,
     get_evaluation_job_service,
 )
 from app.rag.evaluation_manifest import build_run_manifest, with_run_check
-from app.rag.evaluation_paired import compare_paired
 from app.rag.evaluation_result_storage import without_answer_diagnostics
 from app.rag.evaluation_results_excel import (
     evaluation_results_xlsx,
@@ -86,13 +82,12 @@ from app.rag.evaluation_source_workbooks import (
     EvaluationSourceWorkbookNotFoundError,
     get_evaluation_source_workbook_service,
 )
+from app.rag.pipeline import BASIC_FLOW, AnswerFlow
 from app.rag.rate_limit import enforce_rate_limit
 from app.schemas.common import ApiResponse, Page
 from app.schemas.evaluation import (
-    EvaluationAnswerMode,
     EvaluationCase,
     EvaluationCaseResult,
-    EvaluationComparison,
     EvaluationImportIssue,
     EvaluationImportResult,
     EvaluationImportRow,
@@ -115,7 +110,7 @@ logger = logging.getLogger(__name__)
 # 待ち時間（1260 秒。`platform/deploy/suite-nginx.sh` が生成する設定）はこれより長くし、
 # 打ち切った結果を呼び出し元に届ける。
 # 画面と評価 CLI は job の API（`/jobs/run`。#390）に移した。job の全体の上限は
-# 回答の回数に比例させる（`evaluation_job_time_limit_seconds`。#1430）。同期の API は、外部から
+# ケースの数に比例させる（`evaluation_job_time_limit_seconds`。#1430）。同期の API は、外部から
 # 直接呼ぶ利用のために残す。
 EVALUATION_RUN_TIMEOUT_SECONDS = RAG_ANSWER_TIMEOUT_MAX_SECONDS
 
@@ -174,29 +169,21 @@ async def submit_run_evaluation_job(
     source_workbook_id = (
         request.source_workbook_id if from_testset else await _usable_source_workbook_id(request)
     )
-    # 比べる検索・回答プロファイルがあれば、同じケースを 2 回流す（#2402）。
-    passes = 2 if request.compare_search_answer_profile_id else 1
-    time_limit = evaluation_job_time_limit_seconds(
-        get_settings(), answer_runs=evaluation_answer_runs(request.cases) * passes
-    )
+    time_limit = evaluation_job_time_limit_seconds(get_settings(), case_count=len(request.cases))
 
     job_id = uuid.uuid4().hex
 
-    def case_saver(pass_index: int, profile_id: str | None) -> EvaluationCaseResultCallback:
-        async def save(*, case_index: int, result: EvaluationCaseResult) -> None:
-            await get_evaluation_job_service().save_case_result(
-                job_id,
-                pass_index=pass_index,
-                case_index=case_index,
-                search_answer_profile_id=profile_id,
-                result=result,
-            )
-
-        return save
+    async def save_case(*, case_index: int, result: EvaluationCaseResult) -> None:
+        await get_evaluation_job_service().save_case_result(
+            job_id,
+            case_index=case_index,
+            search_answer_profile_id=request.search_answer_profile_id,
+            result=result,
+        )
 
     async def execute(progress: EvaluationProgressCallback) -> EvaluationJobOutcome:
         metrics, evaluation_run_id = await _execute_run(
-            request, time_budget_seconds=time_limit, progress=progress, case_saver=case_saver
+            request, time_budget_seconds=time_limit, progress=progress, on_case_result=save_case
         )
         return EvaluationJobOutcome(
             result=metrics.model_dump(mode="json"), evaluation_run_id=evaluation_run_id
@@ -204,14 +191,12 @@ async def submit_run_evaluation_job(
 
     job = await _submit_job(
         kind="run",
-        total_cases=len(request.cases) * passes,
+        total_cases=len(request.cases),
         time_limit=time_limit,
         executor=execute,
         job_id=job_id,
         source_workbook_id=source_workbook_id,
         search_answer_profile_id=request.search_answer_profile_id,
-        compare_search_answer_profile_id=request.compare_search_answer_profile_id,
-        answer_mode=request.answer_mode,
     )
     return ApiResponse(data=(await _with_job_names([job]))[0])
 
@@ -489,12 +474,7 @@ async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
     名前は表示の補助なので、引けなければ空のまま返す（画面は ID・「—」を出す）。
     """
     profile_ids = sorted(
-        {
-            profile_id
-            for job in jobs
-            for profile_id in (job.search_answer_profile_id, job.compare_search_answer_profile_id)
-            if profile_id
-        }
+        {job.search_answer_profile_id for job in jobs if job.search_answer_profile_id}
     )
     profile_names = await evaluation_profile_names(profile_ids) if profile_ids else {}
     user_uuids = sorted({job.actor_user_uuid for job in jobs if job.actor_user_uuid})
@@ -503,9 +483,6 @@ async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
         job.model_copy(
             update={
                 "search_answer_profile_name": profile_names.get(job.search_answer_profile_id or ""),
-                "compare_search_answer_profile_name": profile_names.get(
-                    job.compare_search_answer_profile_id or ""
-                ),
                 "actor_display_name": user_names.get(job.actor_user_uuid or ""),
             }
         )
@@ -573,7 +550,6 @@ async def export_evaluation_results(job_id: str, body: EvaluationResultExportReq
         body,
         partial_of_total=job.total_cases if job.run_result is None else None,
         evidence=evidence,
-        answer_mode=job.answer_mode,
     )
     return Response(
         content,
@@ -609,7 +585,6 @@ async def _results_on_source_workbook(
             metrics,
             answers,
             evidence=evidence,
-            answer_mode=job.answer_mode,
         )
     except Exception as exc:  # noqa: BLE001 - 結果だけのファイルを返す
         logger.warning(
@@ -623,12 +598,9 @@ async def _results_on_source_workbook(
 
 async def _case_evidence(metrics: EvaluationMetrics) -> dict[str, str]:
     """最終回答の採用済み引用だけを整形する。取得できない旧記録は空欄。"""
-    results = [*metrics.case_results]
-    if metrics.comparison:
-        results.extend(metrics.comparison.metrics.case_results)
     try:
         citations = await OracleClient().evaluation_citations_by_trace_ids(
-            [result.trace_id for result in results]
+            [result.trace_id for result in metrics.case_results]
         )
         return {trace_id: used_evidence_lines(items) for trace_id, items in citations.items()}
     except Exception as exc:  # noqa: BLE001 - 指標は出す
@@ -640,12 +612,9 @@ async def _case_evidence(metrics: EvaluationMetrics) -> dict[str, str]:
 
 async def _case_answers(metrics: EvaluationMetrics) -> dict[str, str]:
     """結果のケースの回答の本文。読めなければ空（回答の列だけが空になる）。"""
-    results = [*metrics.case_results]
-    if metrics.comparison:
-        results.extend(metrics.comparison.metrics.case_results)
     try:
         return await OracleClient().evaluation_answers_by_trace_ids(
-            [result.trace_id for result in results]
+            [result.trace_id for result in metrics.case_results]
         )
     except Exception as exc:  # noqa: BLE001 - 指標は出す
         logger.warning("evaluation_results_answers_unavailable", extra=oracle_error_log_fields(exc))
@@ -679,8 +648,6 @@ async def _submit_job(
     job_id: str | None = None,
     source_workbook_id: str | None = None,
     search_answer_profile_id: str | None = None,
-    compare_search_answer_profile_id: str | None = None,
-    answer_mode: EvaluationAnswerMode | None = None,
 ) -> EvaluationJob:
     try:
         return await get_evaluation_job_service().submit(
@@ -691,8 +658,6 @@ async def _submit_job(
             job_id=job_id,
             source_workbook_id=source_workbook_id,
             search_answer_profile_id=search_answer_profile_id,
-            compare_search_answer_profile_id=compare_search_answer_profile_id,
-            answer_mode=answer_mode,
         )
     except EvaluationJobLimitError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -703,11 +668,13 @@ async def _execute_run(
     *,
     time_budget_seconds: float,
     progress: EvaluationProgressCallback | None = None,
-    case_saver: Callable[[int, str | None], EvaluationCaseResultCallback] | None = None,
+    on_case_result: EvaluationCaseResultCallback | None = None,
+    flow: AnswerFlow = BASIC_FLOW,
 ) -> tuple[EvaluationMetrics, str | None]:
     """評価を実行し、評価 artifact を保存する。artifact の id（保存できなければ None）も返す。
 
-    `case_saver` は pass の番号とプロファイルの ID から、ケースごとの結果の保存先を作る（#4208）。
+    `on_case_result` はケースごとの結果の保存先（#4208）。`flow` は回答の経路で、API は基本の RAG
+    だけを使う（#7456。根拠の拡張のある経路は開発用の `evaluation_run_cli` だけが渡す）。
     """
     suite_name = await _resolve_evaluation_suite_name(request.suite, request.knowledge_base_ids)
     effective_thresholds = (
@@ -728,11 +695,11 @@ async def _execute_run(
             oracle=OracleClient(),
             as_of=as_of,
             as_of_source="request" if explicit_as_of else "run_start",
+            flow=flow,
         )
 
     started_manifest = await manifest()
     with fixed_today(as_of):
-        started = time.monotonic()
         metrics = await EvaluationRunner().run(
             cases=request.cases,
             top_k=request.top_k,
@@ -741,53 +708,18 @@ async def _execute_run(
             thresholds=effective_thresholds,
             rag_overrides=request.rag_overrides,
             answer_model_id=request.answer_model_id,
-            answer_mode=request.answer_mode,
+            flow=flow,
             search_answer_profile_id=request.search_answer_profile_id,
             time_budget_seconds=time_budget_seconds,
-            progress=_offset_progress(progress, offset=0, final=False)
-            if request.compare_search_answer_profile_id
-            else progress,
-            on_case_result=case_saver(0, request.search_answer_profile_id) if case_saver else None,
+            progress=progress,
+            on_case_result=on_case_result,
         )
-        metrics = metrics.model_copy(update={"evaluation_suite": suite_name})
-        if request.compare_search_answer_profile_id:
-            # 同じケースを検索・回答プロファイルの範囲（参照 KB・業務ガイド・ルール）でも流す
-            # （#2402）。範囲はプロファイルが決めるため、ナレッジベースの指定は渡さない。
-            compared = await EvaluationRunner().run(
-                cases=request.cases,
-                top_k=request.top_k,
-                filters={
-                    key: value
-                    for key, value in request.filters.items()
-                    if key != "knowledge_base_id"
-                },
-                knowledge_base_ids=[],
-                thresholds=effective_thresholds,
-                rag_overrides=request.rag_overrides,
-                answer_model_id=request.answer_model_id,
-                answer_mode=request.answer_mode,
-                search_answer_profile_id=request.compare_search_answer_profile_id,
-                time_budget_seconds=max(0.0, time_budget_seconds - (time.monotonic() - started)),
-                progress=_offset_progress(progress, offset=len(request.cases), final=True),
-                on_case_result=case_saver(
-                    EVALUATION_COMPARE_PASS_INDEX, request.compare_search_answer_profile_id
-                )
-                if case_saver
-                else None,
-            )
-            metrics = metrics.model_copy(
-                update={
-                    "comparison": EvaluationComparison(
-                        search_answer_profile_id=request.compare_search_answer_profile_id,
-                        metrics=compared.model_copy(update={"evaluation_suite": suite_name}),
-                        # 同じケースの対応のある差と区間（#2576。全体の既定 → プロファイル）。
-                        paired=compare_paired(metrics, compared),
-                    )
-                }
-            )
     # 実行中に変わった条件（プロファイル・chunk_set・権限・削除など）があれば比較不能の印を付ける。
     metrics = metrics.model_copy(
-        update={"run_manifest": with_run_check(started_manifest, await manifest())}
+        update={
+            "evaluation_suite": suite_name,
+            "run_manifest": with_run_check(started_manifest, await manifest()),
+        }
     )
     evaluation_run_id = await _save_evaluation_artifact(
         request_summary=_run_request_summary(request),
@@ -796,24 +728,6 @@ async def _execute_run(
         passed=_metrics_passed(metrics),
     )
     return metrics, evaluation_run_id
-
-
-def _offset_progress(
-    progress: EvaluationProgressCallback | None, *, offset: int, final: bool
-) -> EvaluationProgressCallback | None:
-    """2 回流す評価（#2402）の進捗を、job 全体（ケース × 2）の数にする。
-
-    1 回目の最後の通知（今のケース無し）は、2 回目が始まる前なので job へ渡さない（`final=False`）。
-    """
-    if progress is None:
-        return None
-
-    async def report(*, completed_cases: int, current_case_id: str | None) -> None:
-        if current_case_id is None and not final:
-            return
-        await progress(completed_cases=offset + completed_cases, current_case_id=current_case_id)
-
-    return report
 
 
 async def _save_evaluation_artifact(
@@ -850,8 +764,6 @@ def _run_request_summary(request: EvaluationRunRequest) -> dict[str, Any]:
         "filter_keys": sorted(request.filters),
         "knowledge_base_ids": request.knowledge_base_ids,
         "search_answer_profile_id": request.search_answer_profile_id,
-        "compare_search_answer_profile_id": request.compare_search_answer_profile_id,
-        "answer_mode": request.answer_mode,
         "thresholds": (
             request.thresholds.model_dump(mode="json", exclude_none=True)
             if request.thresholds is not None

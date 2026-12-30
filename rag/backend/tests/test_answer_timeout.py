@@ -97,9 +97,9 @@ def test_shortest_answer_limit_skips_reading_and_expansion(choice: int) -> None:
 
 
 def test_answer_timeout_message_names_stage_and_retry() -> None:
-    message = answer_timeout_message("history_rewrite", 300)
+    message = answer_timeout_message("evidence", 300)
     assert "5 分" in message
-    assert "質問を補い、検索が要るかを分ける" in message
+    assert "質問の条件を整理して根拠を探す" in message
     assert "もう一度送信してください" in message
     assert "90 秒" in answer_timeout_message("answer", 90)
     assert "質問の条件を整理して回答を作る" in answer_timeout_message("answer", 90)
@@ -120,15 +120,13 @@ def test_answer_timeout_message_names_stage_and_retry() -> None:
 
 
 def test_stage_labels_cover_answer_stages() -> None:
-    """進捗の工程は回答の工程・回答側の安全チェック(#1146)・保存(#2342)・検索の要らない発話への
-    応答(#4787)・選んだ登録済みQ&Aの回答(#5107)と検索だけの工程。
+    """進捗の工程は回答の工程・回答側の安全チェック(#1146)・保存(#2342)・
+    選んだ登録済みQ&Aの回答(#5107)と検索だけの工程。
 
     旧 standard の工程は #595 で削除した。
     """
     assert set(ANSWER_STAGE_LABELS) == {
         "retrieval",
-        "history_rewrite",
-        "small_talk_reply",
         "approved_faq_answer",
         "answer",
         # 回答を作らない RAG 検索の全体（#3506）。
@@ -164,16 +162,16 @@ async def test_run_answer_with_timeout_reports_last_stage() -> None:
     settings = Settings().model_copy(update={"rag_answer_timeout_seconds": 0.05})
 
     async def slow(tracker: StageTracker) -> str:
-        await tracker(_progress("history_rewrite", "started"))
+        await tracker(_progress("evidence", "started"))
         await asyncio.sleep(1)
         return "done"
 
     with pytest.raises(AnswerTimeoutError) as caught:
         await run_answer_with_timeout(slow, settings)
 
-    assert caught.value.stage == "history_rewrite"
+    assert caught.value.stage == "evidence"
     assert caught.value.timeout_seconds == 0.05
-    assert "質問を補い、検索が要るかを分ける" in caught.value.user_message
+    assert "質問の条件を整理して根拠を探す" in caught.value.user_message
     assert isinstance(caught.value, TimeoutError)
     assert isinstance(caught.value.original_error, TimeoutError)
 
