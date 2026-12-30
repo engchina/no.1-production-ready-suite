@@ -751,7 +751,7 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
-test("結果明細は見出し（狭い画面は選択）で並べ替え、サーバーに sort / order を送って 1 ページ目に戻る (#7461)", { tag: "@responsive" }, async ({
+test("結果明細は見出しで並べ替え、サーバーに sort / order を送って 1 ページ目に戻る (#7461)", { tag: "@responsive" }, async ({
   page,
 }, testInfo) => {
   await mockQualityApi(page, { fixedStatus: "completed_with_errors" });
@@ -772,15 +772,10 @@ test("結果明細は見出し（狭い画面は選択）で並べ替え、サ�
   await pagination.getByRole("button", { name: "次へ" }).click();
   await expect(pagination).toContainText("101–120 / 120 件");
 
-  const select = page.getByRole("combobox", { name: "並べ替え" });
   if (testInfo.project.name === "mobile-375") {
-    await chooseSelectFieldOption(select, "elapsed:desc");
-    await expect(pagination).toContainText("1–100 / 120 件");
-    expect(requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
-    await page.reload();
-    await expect(select).toContainText("（降順）");
+    // カードには見出しが無いので並べ替えない（選択欄も置かない）。
+    await expect(page.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
   } else {
-    await expect(select).toBeHidden();
     const table = page.getByTestId("quality-evaluation-results-table");
     await expect(table.locator('th[aria-sort="none"]')).toHaveCount(4);
     const header = table.locator("th[aria-sort]").last();
@@ -792,8 +787,8 @@ test("結果明細は見出し（狭い画面は選択）で並べ替え、サ�
     await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
     await page.reload();
     await expect(header).toHaveAttribute("aria-sort", "descending");
+    await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
   }
-  await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   await pagination.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("evaluation-sort.png"), fullPage: true });

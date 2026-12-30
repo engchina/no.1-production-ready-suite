@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 import { formatChatProgressDuration } from "../feedback/chat-progress-format";
 import { EmptyState } from "../feedback/state-views";
 import { Button } from "../ui/button";
-import { DataTable, DataTableSortSelect, type DataTableColumn, type DataTableSort } from "./data-table";
+import { DataTable, type DataTableColumn, type DataTableSort } from "./data-table";
 import { FilterSelect, isFilterActive } from "./list-filters";
 import type { ListCountProps } from "./list-count";
 import { ListToolbar, type ListToolbarLabels } from "./list-toolbar";
@@ -828,15 +828,6 @@ export function RunHistoryTable<T>({
 
   return (
     <div className={cn("@container min-w-0", className)} data-run-history-table="">
-      {/* 列を置き場所の幅で隠すので、見出しの代わりの選択もここで置き場所の幅に合わせて出す。 */}
-      {onSortChange && rows.length ? (
-        <DataTableSortSelect
-          columns={columns.filter((column) => column.sortable)}
-          sort={sort}
-          onSortChange={onSortChange}
-          className="mb-2 @4xl:hidden"
-        />
-      ) : null}
       <DataTable
         sort={sort}
         onSortChange={onSortChange}

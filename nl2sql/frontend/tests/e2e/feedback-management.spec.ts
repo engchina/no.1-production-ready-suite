@@ -392,16 +392,17 @@ test("フィードバック履歴は見出し（狭い画面は選択）で全�
   await expect(pagination).toContainText("2 / 2 ページ");
 
   const wide = (page.viewportSize()?.width ?? 0) >= 1024;
-  const select = pane.getByRole("combobox", { name: "並べ替え" });
+  await expect(pane.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
   const ratedAt = pane.getByRole("columnheader", { name: "フィードバック日時" });
   if (wide) {
-    await expect(select).toBeHidden();
     await expect(pane.getByRole("columnheader", { name: "対象履歴" })).toHaveAttribute("aria-sort", "none");
     await expect(ratedAt).toHaveAttribute("aria-sort", "none");
     await ratedAt.getByRole("button").click();
     await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
   } else {
-    await chooseSelectFieldOption(select, "rated_at:asc");
+    // 狭い画面で並べ替えられるのは、見出しが見えている「対象履歴」だけ。
+    await expect(ratedAt).toHaveCount(0);
+    await pane.getByRole("columnheader", { name: "対象履歴" }).getByRole("button").click();
   }
   await expect(pagination).toContainText("1 / 2 ページ");
   expect(lastSort()).toEqual(["rated_at", "asc", "0"]);

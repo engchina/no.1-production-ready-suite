@@ -913,33 +913,26 @@ test("列見出しで明細を並べ替え、1 ページ目へ戻し、既定の
   await expect(page).toHaveURL(/order=desc/);
   await expect(page.getByTestId("feedback-row-feedback-answer")).toBeVisible();
   expect(lastList().has("sort")).toBe(false);
-  await expect(page.getByRole("combobox", { name: "並び順" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: /並び順|並べ替え/ })).toHaveCount(0);
 
-  const choose = async (header: string, label: string) => {
-    if (testInfo.project.name === "desktop") {
-      await page.getByRole("columnheader", { name: header }).getByRole("button").click();
-    } else {
-      // 評価・日時の列を質問の下に畳む幅では、表の上の「並べ替え」で選ぶ。
-      await page.getByRole("combobox", { name: "並べ替え" }).click();
-      await page.getByRole("option", { name: label, exact: true }).click();
-    }
-  };
+  const choose = (header: string) => page.getByRole("columnheader", { name: header }).getByRole("button").click();
   if (testInfo.project.name === "desktop") {
     await expect(page.getByRole("columnheader", { name: "日時" })).toHaveAttribute("aria-sort", "descending");
     // 文章の列（理由・コメント）には並べ替えを付けない。
     await expect(page.getByRole("columnheader").getByRole("button")).toHaveCount(3);
-  } else {
-    await expect(page.getByRole("combobox", { name: "並べ替え" })).toContainText("日時（降順）");
-  }
 
-  await choose("評価", "評価（昇順）");
-  await expect(page).toHaveURL(/page=1/);
-  await expect.poll(() => [lastList().get("sort"), lastList().get("order"), lastList().get("offset")]).toEqual(["rating", "asc", "0"]);
-  await page.reload();
-  await expect(page.getByTestId("feedback-row-feedback-answer")).toBeVisible();
-  await choose("評価", "評価（降順）");
-  await expect.poll(() => [lastList().get("sort"), lastList().get("order")]).toEqual(["rating", "desc"]);
-  await choose("質問", "質問（昇順）");
+    await choose("評価");
+    await expect(page).toHaveURL(/page=1/);
+    await expect.poll(() => [lastList().get("sort"), lastList().get("order"), lastList().get("offset")]).toEqual(["rating", "asc", "0"]);
+    await page.reload();
+    await expect(page.getByTestId("feedback-row-feedback-answer")).toBeVisible();
+    await choose("評価");
+    await expect.poll(() => [lastList().get("sort"), lastList().get("order")]).toEqual(["rating", "desc"]);
+  } else {
+    // 評価・日時の列を質問の下に畳む幅で並べ替えられるのは、見出しが見えている「質問」だけ。
+    await expect(page.getByRole("columnheader").getByRole("button")).toHaveCount(1);
+  }
+  await choose("質問");
   await expect.poll(() => [lastList().get("sort"), lastList().get("order")]).toEqual(["question", "asc"]);
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath(`feedback-sort-${testInfo.project.name}.png`) });

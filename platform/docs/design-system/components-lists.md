@@ -72,20 +72,19 @@ updated: 2026-12-30
 > | `rowProps` | 行の `className` / `aria-label` / `data-testid` |
 > | `renderRowDetail` | 行の直後に全幅の補足行（分析結果など）。`visibleRows` の計測では直前の行に含める |
 > | `columns[].rowHeader` | `<th scope="row">` で描画する |
-> | `columns[].narrow` / `wideFrom` / `renderSummary` / `summaryLabel` | 狭い画面の見せ方（#6297）。`narrow: "summary"` は `wideFrom`（既定 `md`。`lg` / `xl`）未満で列を隠し、値（`renderSummary` があればそれ）を主な列の下の補足に「·」で区切って出す。`summaryLabel` で見出しを添える。`narrow: "hidden"` は隠すだけ。列と補足は今の幅で片方だけを描く（隠した側は DOM に無い）。並べ替えできる列を畳んだ幅では、表の上に「並べ替え」の選択を出し、補足の基準の項目に向きの印を付ける（文言は `sortLabels`）。規則は decisions-lists-chat.md「一覧の表の狭い画面の見せ方」 |
+> | `columns[].narrow` / `wideFrom` / `renderSummary` / `summaryLabel` | 狭い画面の見せ方（#6297）。`narrow: "summary"` は `wideFrom`（既定 `md`。`lg` / `xl`）未満で列を隠し、値（`renderSummary` があればそれ）を主な列の下の補足に「·」で区切って出す。`summaryLabel` で見出しを添える。`narrow: "hidden"` は隠すだけ。列と補足は今の幅で片方だけを描く（隠した側は DOM に無い）。並べ替えできる列を畳んだ幅では、補足の基準の項目に向きの印を付ける。規則は decisions-lists-chat.md「一覧の表の狭い画面の見せ方」 |
 > | `horizontalScroll` | 列を見比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず横にスクロールさせる（`data-narrow-layout="scroll"`） |
 > | `tableClassName` / `loadingRows` | `table-fixed` や `min-w-*`、スケルトン行数 |
 >
 > 並べ替えヘッダーは折り返さず（`white-space: nowrap`）、当たり判定の高さは `--button-height-sm`（タッチ端末では 44px）です。
 >
-> **列見出しの並べ替え（#7461）**: 管理と履歴の一覧は、列見出しで並べ替える。並び順の選択欄を別に置かない。
+> **列見出しの並べ替え（#7461）**: 管理と履歴の一覧は、列見出しで並べ替える。並び順の選択欄は、狭い画面にも置かない。狭い画面で並べ替えられるのは、見出しが見えている列だけ（畳んだ列は広い画面で並べ替える）。
 >
 > - **列**: 名前・質問、状態・評価・種類、数値、日時に `sortable` を付ける。文章の列（コメント・説明・理由）、複数の値を並べた列、操作の列には付けない。件数が増え続ける実行履歴と監査ログは、日時と所要時間だけ。
 > - **対象外**: 順番に意味がある表（指標・設定の固定の表・取り込み前のプレビュー・比較・SQL の結果・版の履歴）と、文書ごとの状態の一覧（D-5481）。
 > - **クライアント側の一覧**: 列に `sortValue` を付けて `PagedDataTable` に渡す（`DataTable` + `usePagination` の一覧は `sortTableRows`）。全件を並べてからページに分ける。`rows` の元の並びは `defaultSort` で見出しに出す。
 > - **サーバー側でページングする一覧**: 読み込んだページだけを並べない。API の `sort` / `order` に渡し、ページングの前に全件を並べる（[backend-standard.md](../backend-standard.md)）。既定の並びのときは送らない。
 > - 値の無い行は、どちらの向きでも末尾に置く。並べ替えたら 1 ページ目へ戻し、ページ番号を作業状態に残す一覧は並べ替えも残す（`isDataTableSort` で確かめ、使えない値は既定に戻す）。
-> - 列を選んでいないときの「並べ替え」の欄は「既定の順」と出す。枠の無い表（`border-0`）を箱の端まで置くときは `sortSelectClassName` で欄に余白を付ける。
 
 ---
 

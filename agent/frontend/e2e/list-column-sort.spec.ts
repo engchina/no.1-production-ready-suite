@@ -1,14 +1,13 @@
 /**
  * 一覧を列見出しで並べ替える（#7461）。
  *
- * - 広い画面は見出しのボタン、列を畳む狭い画面（375px）は表の上の「並べ替え」の選択で並べ替える。
+ * - 見出しのボタンで並べ替える。狭い画面（375px）で並べ替えられるのは見出しが見えている列だけで、選択欄は置かない。
  * - クライアント側の一覧は全件を並べてからページに分け、サーバー側でページングする一覧は `sort` / `order` を送る。
  * - 並べ替えると 1 ページ目に戻り、作業状態に残る。壊れた値・知らない列は既定の並びに戻す。
  */
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import { evaluationSummary, expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
-import { chooseSelectFieldOption } from "./fixtures/select-field";
 import { measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
 const SORT_STORAGE = "production-ready-agent.workspace.v1:listSort.";
@@ -17,15 +16,9 @@ test.beforeEach(({ page: _page }, testInfo) => {
   testInfo.annotations.push({ type: "issue", description: "#7461" });
 });
 
-/** 見出し（狭い画面は「並べ替え」の選択）で並べ替える。`direction` は、並べ替えた後の向き。 */
+/** 見出しで並べ替える。`direction` は、並べ替えた後の向き。 */
 async function sortBy(scope: Locator, header: string, direction: "昇順" | "降順") {
-  const select = scope.getByRole("combobox", { name: "並べ替え" });
   const heading = scope.getByRole("columnheader", { name: header, exact: true });
-  await expect(select.or(heading).first()).toBeVisible();
-  if (await select.isVisible()) {
-    await chooseSelectFieldOption(select, { label: `${header}（${direction}）` });
-    return;
-  }
   await heading.getByRole("button").click();
   await expect(heading).toHaveAttribute("aria-sort", direction === "昇順" ? "ascending" : "descending");
 }
@@ -52,6 +45,7 @@ function seedAgents(mockApi: MockApi) {
 }
 
 test("業務 Agent は全件を並べ替えて 1 ページ目に戻り、再読込しても同じ並びにする", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  const wide = page.viewportSize()!.width >= 768;
   seedAgents(mockApi);
   await page.goto("/agents");
   const main = page.getByRole("main");
@@ -62,6 +56,16 @@ test("業務 Agent は全件を並べ替えて 1 ページ目に戻り、再読�
   await expect(pager).toContainText("101–150 / 150 件");
 
   // 2 ページ目の行も含めて並べる（スキルの数が最も多い行は最後の Agent）。
+  if (!wide) {
+    // 狭い画面で並べ替えられるのは、見出しが見えている「名前」と「状態」だけ。選択欄は置かない。
+    await expect(main.getByRole("columnheader").getByRole("button")).toHaveText(["名前", "状態"]);
+    await expect(main.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
+    await sortBy(main, "名前", "降順");
+    await expect(pager).toContainText("1–100 / 150 件");
+    await expect(rows.first()).toHaveAttribute("data-testid", "agent-row-agent-149");
+    expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(0);
+    return;
+  }
   await sortBy(main, "スキル数", "昇順");
   await expect(pager).toContainText("1–100 / 150 件");
   await sortBy(main, "スキル数", "降順");
@@ -132,6 +136,8 @@ test("フィードバックの 2 つの一覧は、並べ替えを API に送っ
   expect(sortQuery(mockApi, "/api/feedback/signals")).toEqual(["question", "asc", "0"]);
   await page.screenshot({ path: testInfo.outputPath("signals-sorted.png") });
 
+  // 「評価」の見出しは広い画面だけに出る。
+  if (page.viewportSize()!.width < 1024) return;
   await page.getByRole("tab", { name: "利用者の評価" }).click();
   const ratings = page.getByTestId("list-detail-feedback-ratings");
   await expect(page.getByTestId("feedback-row-run-0")).toBeVisible();
@@ -171,17 +177,14 @@ function seedEvaluations(mockApi: MockApi) {
   });
 }
 
-/** 表と、狭い画面の「並べ替え」の選択。 */
-const tableGroup = (page: Page, name: string) =>
-  page.locator("[data-data-table-group]").filter({ has: page.getByRole("table", { name, exact: true }) });
-
-test("品質評価は結果を並べ替えた順に「次へ」で進み、最近の評価は並べ替えを API に送る", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+test("品質評価は結果を並べ替えた順に「次へ」で進み、最近の評価は並べ替えを API に送る", async ({ page, mockApi }, testInfo) => {
+  test.skip(page.viewportSize()!.width < 768, "スコアと合格率の見出しは広い画面だけに出る");
   seedEvaluations(mockApi);
   await page.goto("/evaluation");
   const results = page.getByRole("table", { name: "ケース別結果" });
   await expect(results).toBeVisible();
   const questions = results.getByRole("button", { name: /合成の質問/ });
-  await sortBy(tableGroup(page, "ケース別結果"), "スコア", "昇順");
+  await sortBy(results, "スコア", "昇順");
   await expect(questions).toContainText(["合成の質問 3", "合成の質問 1", "合成の質問 2"]);
   await results.screenshot({ path: testInfo.outputPath("evaluation-results-sorted.png") });
   await questions.first().click();
@@ -193,7 +196,7 @@ test("品質評価は結果を並べ替えた順に「次へ」で進み、最�
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
 
-  await sortBy(tableGroup(page, "最近の評価"), "合格率", "昇順");
+  await sortBy(page.getByRole("table", { name: "最近の評価", exact: true }), "合格率", "昇順");
   await expect.poll(() => sortQuery(mockApi, "/api/evaluations")).toEqual(["pass_rate", "asc", "0"]);
   // 表示する評価（最新の評価）は、一覧の並べ替えで変えない。
   await expect(page.getByTestId("evaluation-summary")).toBeVisible();

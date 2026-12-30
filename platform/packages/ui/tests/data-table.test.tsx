@@ -12,7 +12,6 @@ import {
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
   type DataTableColumn,
-  type DataTableSort,
 } from "../src/components/data/data-table";
 
 type Row = { id: string; name: string; count: number };
@@ -352,7 +351,7 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     }
   });
 
-  it("並べ替えできる列を畳んだ幅では、表の上に今の並べ替えを出す選択を置き、補足の項目に向きの印を付ける", () => {
+  it("並べ替えできる列を畳んだ幅でも並べ替えの選択を出さず、補足の項目に向きの印を付ける（#7461）", () => {
     let width = 375;
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
@@ -369,41 +368,29 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    const draw = (sort: DataTableSort | null = { key: "size", direction: "desc" }) =>
+    const draw = () =>
       act(() =>
         root.render(
           <DataTable
             columns={[...sortable]}
             rows={items}
             getRowKey={(item) => item.id}
-            sort={sort}
+            sort={{ key: "size", direction: "desc" }}
             onSortChange={(next) => changes.push(next)}
           />
         )
       );
     try {
       draw();
-      const control = host.querySelector("[data-table-narrow-sort]");
-      expect(control?.textContent).toContain("件数（降順）");
-      // 選択と表は 1 つのかたまり（表の直上に置く失敗の文などは、かたまりの直上に来る）。
-      const group = host.querySelector("[data-data-table-group]");
-      expect(group?.firstElementChild).toBe(control);
-      expect(group?.querySelector("[data-data-table]")).not.toBeNull();
+      expect(host.querySelector("[role='combobox'], select")).toBeNull();
+      // 見えている列は見出しで並べ替える。
+      expect(Array.from(host.querySelectorAll("th button")).map((button) => button.textContent)).toEqual(["名前"]);
       expect(host.querySelector("[data-table-narrow-summary-item='size'] [data-table-narrow-sort-mark]")?.getAttribute("data-table-narrow-sort-mark")).toBe("desc");
-      // 選択肢から選ぶと、列と向きを onSortChange に渡す。
-      act(() => (control?.querySelector("button") as HTMLButtonElement).click());
-      const option = Array.from(document.querySelectorAll("[role='option']")).find((element) => element.textContent?.includes("件数（昇順）"));
-      act(() => (option as HTMLElement).click());
-      expect(changes).toEqual([{ key: "size", direction: "asc" }]);
-      // 列を選んでいなければ「既定の順」と出す（ラベルを 2 回出さない）。
-      draw(null);
-      expect(host.querySelector("[data-table-narrow-sort] button")?.textContent).toContain("既定の順");
-      // 列が見える幅では選択を出さない（見出しで並べ替える）。
+      act(() => (host.querySelector("th button") as HTMLButtonElement).click());
+      expect(changes).toEqual([{ key: "name", direction: "asc" }]);
       width = 1440;
       draw();
-      expect(host.querySelector("[data-table-narrow-sort]")).toBeNull();
-      // かたまりは幅に関わらず置く（幅が変わっても表を作り直さない）。
-      expect(host.querySelector("[data-data-table-group] [data-data-table]")).not.toBeNull();
+      expect(host.querySelectorAll("th button")).toHaveLength(2);
     } finally {
       act(() => root.unmount());
       host.remove();

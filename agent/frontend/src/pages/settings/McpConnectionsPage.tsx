@@ -11,7 +11,6 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
-  DataTableSortSelect,
   DEFAULT_PAGE_SIZE,
   EmptyState,
   FormSkeleton,
@@ -449,13 +448,7 @@ function McpToolsList({
     <div className="grid min-w-0 gap-2">
       <ListToolbar count={listTotal(tools.length)} testId="mcp-tools-toolbar" />
       {/* md 以上は表、md 未満はカード。どちらも同じページを出し、Pagination は 1 つにする。カードには見出しが無いので、
-          並べ替えは選択で行う。 */}
-      <DataTableSortSelect
-        className="md:hidden"
-        columns={mcpToolColumns.filter((column) => column.sortable)}
-        sort={sort}
-        onSortChange={setSort}
-      />
+          並べ替えは広い画面だけ。 */}
       <DataTable
         className="hidden md:block"
         rows={pageItems}

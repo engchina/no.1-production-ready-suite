@@ -250,7 +250,7 @@ function toItem(row: ProductRow): RunHistoryItem {
 }
 
 describe("RunHistoryTable", () => {
-  it("並べ替えられる列は開始日時と所要時間だけで、狭い置き場所では選択で並べ替える（#7461）", () => {
+  it("並べ替えられる列は開始日時と所要時間だけ（#7461）", () => {
     const onSortChange = vi.fn();
     act(() =>
       root.render(
@@ -268,11 +268,9 @@ describe("RunHistoryTable", () => {
     expect(headers[0].closest("th")!.getAttribute("aria-sort")).toBe("descending");
     act(() => headers[1].click());
     expect(onSortChange).toHaveBeenCalledWith({ key: "duration", direction: "asc" });
-    const narrow = container.querySelector("[data-table-narrow-sort]")!;
-    expect(narrow.className).toContain("@4xl:hidden");
-    expect(narrow.textContent).toContain("開始日時（降順）");
+    expect(container.querySelector("[role='combobox'], select")).toBeNull();
     act(() => root.render(<RunHistoryTable rows={ROWS} toItem={toItem} onOpen={() => undefined} />));
-    expect(container.querySelector("th button, [data-table-narrow-sort]")).toBeNull();
+    expect(container.querySelector("th button")).toBeNull();
   });
 
   it("列の順は 質問 → 状態 → 種類 → 実行者 → 開始日時 → 所要時間 → 製品の列 → 操作", () => {

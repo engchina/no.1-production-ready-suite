@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useId,
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent,
@@ -18,7 +17,6 @@ import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { compareNames } from "../../lib/name-collation";
 import { INFORMATION_LIST_MAX_HEIGHT } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
-import { SelectField } from "../ui/select-field";
 import { SKELETON_CLASS } from "../ui/skeleton";
 
 export type SortDirection = "asc" | "desc";
@@ -138,10 +136,6 @@ export interface DataTableProps<T> {
   scrollAriaLabel?: string;
   /** スクロール領域（外枠）の data-testid。 */
   scrollTestId?: string;
-  /** 狭い画面で畳んだ列を並べ替える選択の文言（既定 `DEFAULT_DATA_TABLE_SORT_LABELS`）。 */
-  sortLabels?: Partial<DataTableSortLabels>;
-  /** 表の上の「並べ替え」の欄の class。枠の無い表（`border-0`）を箱の端まで置くときの余白に使う。 */
-  sortSelectClassName?: string;
   /**
    * 列を比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず、表の中で横にスクロールさせる（#6297）。
    * 一覧の表は渡さず、列の `narrow` で畳む。
@@ -198,22 +192,6 @@ const SELECTED_ROW_CLASS = "bg-accent-subtle [&>:first-child]:shadow-[inset_0.25
 /** 行クリックを発火させない行内の操作要素。 */
 const INTERACTIVE_SELECTOR =
   'a,button,input,select,textarea,label,summary,[role="button"],[role="checkbox"],[role="link"],[role="menuitem"],[role="switch"],[contenteditable="true"],[data-row-action]';
-
-/** 狭い画面の並べ替えの選択の文言（#6297）。製品の i18n で上書きする。 */
-export interface DataTableSortLabels {
-  /** 欄のラベル（既定「並べ替え」）。 */
-  label: string;
-  /** 列を選んでいないとき（一覧の既定の並び）の表示。 */
-  unsorted: string;
-  /** 選択肢の文言（列の見出しと向き）。 */
-  option: (header: string, direction: SortDirection) => string;
-}
-
-export const DEFAULT_DATA_TABLE_SORT_LABELS: DataTableSortLabels = {
-  label: "並べ替え",
-  unsorted: "既定の順",
-  option: (header, direction) => `${header}（${direction === "asc" ? "昇順" : "降順"}）`,
-};
 
 /**
  * 列を出し始める幅ごとの class（#6297）。Tailwind が class を見つけられるよう、文字列のまま書く。
@@ -292,49 +270,6 @@ export function narrowSummaryColumns<T>(columns: readonly DataTableColumn<T>[]) 
         BREAKPOINT_ORDER[b.column.wideFrom ?? "md"] - BREAKPOINT_ORDER[a.column.wideFrom ?? "md"] || a.index - b.index
     )
     .map(({ column }) => column);
-}
-
-/**
- * 見出しの代わりに並べ替える選択（列と向き）。`DataTable` が並べ替えの列を畳む幅で出す。列を置き場所の幅
- * （container query）で隠す表（`RunHistoryTable`）だけが、自分で置く。
- */
-export function DataTableSortSelect<T>({
-  columns,
-  sort,
-  onSortChange,
-  labels,
-  className,
-}: {
-  columns: readonly DataTableColumn<T>[];
-  sort?: DataTableSort | null;
-  onSortChange: (sort: DataTableSort) => void;
-  labels?: Partial<DataTableSortLabels>;
-  className?: string;
-}) {
-  const id = useId();
-  const resolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...labels };
-  return (
-    <div data-table-narrow-sort="" className={className}>
-      <SelectField
-        id={id}
-        label={resolved.label}
-        labelPlacement="inline"
-        width="full"
-        value={sort ? `${sort.key}:${sort.direction}` : ""}
-        placeholder={resolved.unsorted}
-        options={columns.flatMap((column) =>
-          (["asc", "desc"] as const).map((direction) => ({
-            value: `${column.key}:${direction}`,
-            label: resolved.option(typeof column.header === "string" ? column.header : column.key, direction),
-          }))
-        )}
-        onValueChange={(next) => {
-          const separator = next.lastIndexOf(":");
-          onSortChange({ key: next.slice(0, separator), direction: next.slice(separator + 1) as SortDirection });
-        }}
-      />
-    </div>
-  );
 }
 
 /** md ブレークポイント（Tailwind v4 の md = 48rem。メディアクエリの rem はルート文字サイズに依存しない）。 */
@@ -503,8 +438,6 @@ export function DataTable<T>({
   testId,
   scrollAriaLabel,
   scrollTestId,
-  sortLabels: sortLabelOverrides,
-  sortSelectClassName,
   horizontalScroll = false,
 }: DataTableProps<T>) {
   // 行の高さはトークンの最小の高さで決め、上下の余白は詰める（#6150）。`<td>` の height は最小の高さとして働く。
@@ -529,13 +462,6 @@ export function DataTable<T>({
   // 今の幅で出す列と、補足に畳む列（隠した側は描かない）。
   const visibleColumns = columns.filter(columnShown);
   const summaryColumns = summaryKey ? narrowSummaryColumns(columns).filter(inSummary) : [];
-  // 並べ替えできる列を畳んだ幅では、見出しの代わりに表の上の選択で並べ替える（今の並べ替えもここに出す）。
-  const sortableColumns = onSortChange ? columns.filter((column) => column.sortable) : [];
-  const showSortSelect = sortableColumns.some((column) => !columnShown(column));
-  // 選択を出しうる表（並べ替えできる列を畳む表）は、選択と表を 1 つのかたまり（`data-data-table-group`）に入れる。
-  // 選択は表の見出しの代わりなので、表の直上に置く失敗の文などはかたまりの直上に来る。かたまりは幅に関わらず置き、
-  // 幅が変わっても表を作り直さない。
-  const narrowSortGroup = sortableColumns.some((column) => column.narrow);
   // 補足は、畳む列のうち最も広い幅で出し始める列が見える幅から隠す（並びの先頭がその列）。
   const summaryHideClass = summaryColumns[0] ? WIDE_FROM_CLASS[summaryColumns[0].wideFrom ?? "md"].summary : undefined;
 
@@ -677,12 +603,7 @@ export function DataTable<T>({
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
-  const sortControl =
-    showSortSelect && onSortChange ? (
-      <DataTableSortSelect columns={sortableColumns} sort={sort} onSortChange={onSortChange} labels={sortLabelOverrides} className={cn("shrink-0", sortSelectClassName)} />
-    ) : null;
-
-  const table = (
+  return (
     <div
       ref={scrollRef}
       role={scrollAriaLabel ? "region" : undefined}
@@ -844,15 +765,6 @@ export function DataTable<T>({
         </tbody>
       </table>
     </div>
-  );
-  return narrowSortGroup ? (
-    // 高さの決まった列（ListDetailLayout）の中では、表と同じように縮む（縮まないと表の中でスクロールせず、表頭が固定されない）。
-    <div className="flex min-h-0 min-w-0 flex-col gap-2" data-data-table-group="">
-      {sortControl}
-      {table}
-    </div>
-  ) : (
-    table
   );
 }
 

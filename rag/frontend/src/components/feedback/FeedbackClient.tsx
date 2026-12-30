@@ -374,7 +374,7 @@ export function FeedbackClient() {
                 detailLabel={t("feedback.detail.title")}
                 storagePrefix={RAG_LIST_DETAIL_STORAGE_PREFIX}
                 listHeader={
-                  // 並べ替えは表の列見出し（狭い画面は表の上の「並べ替え」。#7461）。件数は上のツールバーの ListCount 1 か所。今のページの範囲と表示件数はページ送り（列の下）が出す。
+                  // 並べ替えは表の列見出し（#7461）。件数は上のツールバーの ListCount 1 か所。今のページの範囲と表示件数はページ送り（列の下）が出す。
                   <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
                     {t("feedback.list.title")}
                   </h2>
@@ -523,7 +523,6 @@ function FeedbackList({
       scrollTestId="feedback-scroll-region"
       // 一覧の列の高さの中で縦にスクロールし、表頭を固定する。列の枠と二重にしない。
       className="min-h-0 rounded-none border-0"
-      sortSelectClassName="px-3 pt-3"
       tableClassName="w-full table-fixed"
       ariaLabel={t("feedback.list.title")}
     />

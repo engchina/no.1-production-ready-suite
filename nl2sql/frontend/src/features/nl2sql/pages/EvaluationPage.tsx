@@ -4,7 +4,6 @@ import {
   Button,
   Banner,
   DataTable,
-  DataTableSortSelect,
   DEFAULT_PAGE_SIZE,
   Disclosure,
   EmptyState,
@@ -1215,8 +1214,7 @@ const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
     render: (result) => `${result.total_elapsed_ms} ms`,
   },
 ];
-const SORTABLE_RESULT_COLUMNS = RESULT_COLUMNS.filter((column) => column.sortable);
-const RESULT_SORT_KEYS = SORTABLE_RESULT_COLUMNS.map((column) => column.key);
+const RESULT_SORT_KEYS = RESULT_COLUMNS.filter((column) => column.sortable).map((column) => column.key);
 
 function ResultTable({
   results,
@@ -1229,13 +1227,6 @@ function ResultTable({
 }) {
   return (
     <>
-      {/* md 未満はカードで見出しが無いので、並べ替えは選択で出す。 */}
-      <DataTableSortSelect
-        columns={SORTABLE_RESULT_COLUMNS}
-        sort={sort}
-        onSortChange={onSortChange}
-        className="md:hidden"
-      />
       {/* 高さは固定の 30.5rem（className。page-archetypes.md の例外「LLM 判定の結果明細」。#4636）。 */}
       {/* eslint-disable-next-line design-system/list-height -- 固定の高さの例外（className の max-h） */}
       <DataTable
