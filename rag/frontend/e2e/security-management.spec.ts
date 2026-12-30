@@ -653,16 +653,12 @@ async function runRowAction(page: Page, triggerTestId: string, action: string, c
   }
 }
 
-/**
- * 失敗の表示が、一覧のツールバーの下・表の上（表の直上）にあり、表の幅に収まること。
- * 表は、狭い画面で見出しの代わりに出す「並べ替え」の選択と 1 つのかたまり（`data-data-table-group`）なので、
- * かたまりの上端で測る（#6297）。
- */
+/** 失敗の表示が、一覧のツールバーの下・表の上（表の直上）にあり、表の幅に収まること。 */
 async function expectFailureAboveTable(page: Page, kind: "users" | "roles") {
   const [toolbar, failure, grid] = await Promise.all([
     page.getByTestId(`security-${kind}-toolbar`).boundingBox(),
     page.getByTestId(`security-${kind}-action-error`).boundingBox(),
-    page.locator("[data-data-table-group]").filter({ has: page.getByTestId(`security-${kind}-scroll-region`) }).boundingBox(),
+    page.getByTestId(`security-${kind}-scroll-region`).boundingBox(),
   ]);
   expect(toolbar && failure && grid).toBeTruthy();
   expect(failure!.y).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height);

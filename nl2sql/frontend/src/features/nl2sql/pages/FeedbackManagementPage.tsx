@@ -33,6 +33,7 @@ import {
   TableSkeleton,
   toast,
   type DataTableColumn,
+  type DataTableSort,
   StatusBadge,
   PageHeader,
   PageBody,
@@ -96,6 +97,7 @@ import {
   adminFeedbackReviewBadgeLabel,
   feedbackRatingLabel,
   userFeedbackRatingBadgeLabel,
+  userFeedbackRatingVariant,
 } from "../feedbackLabels";
 import type {
   AdminFeedbackReviewData,
@@ -120,8 +122,10 @@ type AppFeedbackFilters = {
   rating?: AppFeedbackFilter;
   profileId?: string;
   query?: string;
+  /** 見出しでの並べ替え（サーバー側。#7461）。 */
+  sort?: DataTableSort;
 };
-/** 取り直しの契機。reset: 絞り込みの変更（先頭のページへ）、page: ページ送り、current: 同じページを取り直す。 */
+/** 取り直しの契機。reset: 絞り込み・並べ替えの変更（先頭のページへ）、page: ページ送り、current: 同じページを取り直す。 */
 type AppFeedbackRefreshDirection = "reset" | "page" | "current";
 /** 一覧（フィードバック履歴・Select AI feedback）の取得の位置（offset 型のページング。#1891）。 */
 type ListPosition = { offset: number; limit: number };
@@ -143,6 +147,11 @@ type ActionResult = { origin: ActionResultOrigin; tone: FeedbackTone; message: s
 const DEFAULT_FEEDBACK_MANAGEMENT_VIEW: FeedbackManagementView = "appFeedback";
 /** フィードバック履歴の一覧 + 詳細（ListDetailLayout）の識別子（幅の保存 key と data-testid。#2283）。 */
 const APP_FEEDBACK_LIST_DETAIL_ID = "feedback-management";
+/**
+ * フィードバック履歴の並べ替えられる列（API の `sort` と同じ名前。#7461）。既定は実行日時の新しい順で、「日時」の列（評価した
+ * 日時）では表せないので、見出しの矢印なしから始める。
+ */
+const APP_FEEDBACK_SORT_KEYS = ["question", "rating", "rated_at"];
 /** Select AI feedback の既定の表示件数（一覧の既定は 100 件。選択肢は 10 / 25 / 50 / 100。#1891）。 */
 const SELECT_AI_FEEDBACK_PAGE_SIZE: number = DEFAULT_PAGE_SIZE;
 
@@ -203,12 +212,15 @@ export function FeedbackManagementPage() {
   const [feedbackFilter, setFeedbackFilter] = useWorkspaceState<AppFeedbackFilter>("appFeedbackRating", "all");
   const [feedbackSearch, setFeedbackSearch] = useWorkspaceState("appFeedbackSearch", "");
   const appFeedbackLoadSequence = useRef(0);
+  // 応答を待っている絞り込み・並べ替え。続けて変えたとき、後の要求に重ねる（先の応答は捨てるので、重ねないと消える。#7461）。
+  const pendingAppFeedbackFilters = useRef<AppFeedbackFilters>({});
+  const [pendingAppFeedbackSort, setPendingAppFeedbackSort] = useState<DataTableSort | null>(null);
   const [appProfileFilter, setAppProfileFilter] = useWorkspaceState("appFeedbackProfile", "");
   const [feedbackTotal, setFeedbackTotal] = useState(0);
   // 絞り込む前の全件（「N 件（全 M 件）」の M。#1891）。
   const [feedbackUnfilteredTotal, setFeedbackUnfilteredTotal] = useState(0);
-  // ページ番号と表示件数（offset 型。作業状態に残す。#1764 / #1891）。
-  const feedbackPaging = useWorkspacePaging("appFeedbackPaging");
+  // ページ番号・表示件数・並べ替え（offset 型。作業状態に残す。#1764 / #1891 / #7461）。
+  const feedbackPaging = useWorkspacePaging("appFeedbackPaging", DEFAULT_PAGE_SIZE, APP_FEEDBACK_SORT_KEYS);
   // Select AI feedback のページ番号と表示件数（サーバー側の offset 型。作業状態に残す。#1891）。
   const entriesPaging = useWorkspacePaging("selectAiFeedbackEntriesPaging", SELECT_AI_FEEDBACK_PAGE_SIZE);
   const [savedReview, setSavedReview] = useState("");
@@ -347,6 +359,7 @@ export function FeedbackManagementPage() {
     const rating = filters.rating ?? feedbackFilter;
     const profileId = filters.profileId ?? appProfileFilter;
     const query = filters.query ?? feedbackSearch;
+    const sort = filters.sort ?? feedbackPaging.sort;
     const params = new URLSearchParams({
       limit: String(position.limit),
       offset: String(position.offset),
@@ -354,6 +367,10 @@ export function FeedbackManagementPage() {
     });
     if (profileId) params.set("profile_id", profileId);
     if (query.trim()) params.set("q", query.trim());
+    if (sort) {
+      params.set("sort", sort.key);
+      params.set("order", sort.direction);
+    }
     return apiGet<FeedbackListData>(`/api/nl2sql/feedback?${params.toString()}`, {
       signal,
     });
@@ -378,16 +395,19 @@ export function FeedbackManagementPage() {
   };
 
   /**
-   * フィードバック履歴を取り直す。reset: 絞り込みの変更（先頭のページ）、page: ページ送り・表示件数の変更、
+   * フィードバック履歴を取り直す。reset: 絞り込み・並べ替えの変更（先頭のページ）、page: ページ送り・表示件数の変更、
    * current: 同じページを取り直す。成功したらページの位置を残して `onLoaded` を呼び、true を返す。
    */
   const refreshAppFeedback = async (
     position: ListPosition = { offset: 0, limit: feedbackPaging.pageSize },
     direction: AppFeedbackRefreshDirection = "reset",
-    filters: AppFeedbackFilters = {},
+    changes: AppFeedbackFilters = {},
     onLoaded?: () => void
   ): Promise<boolean> => {
     if (direction === "reset" && reviewDirty && !(await confirmDiscard())) return true;
+    const filters = { ...pendingAppFeedbackFilters.current, ...changes };
+    pendingAppFeedbackFilters.current = filters;
+    setPendingAppFeedbackSort(filters.sort ?? null);
     // 条件を続けて変えたとき、遅れて返った古い条件の応答で新しい条件の一覧を上書きしない（#535）。
     const sequence = ++appFeedbackLoadSequence.current;
     setLoading("app-feedback-load");
@@ -398,6 +418,7 @@ export function FeedbackManagementPage() {
       reviewDirtyRef.current = false;
       if (filters.rating !== undefined) setFeedbackFilter(filters.rating);
       if (filters.profileId !== undefined) setAppProfileFilter(filters.profileId);
+      if (filters.sort) feedbackPaging.setSort(filters.sort);
       setHistory(data.items);
       setFeedbackTotal(data.total);
       setFeedbackUnfilteredTotal(data.unfiltered_total ?? data.total);
@@ -409,7 +430,11 @@ export function FeedbackManagementPage() {
       showActionError("appFeedbackList", err, t("feedbackManagement.error.load"));
       return false;
     } finally {
-      if (sequence === appFeedbackLoadSequence.current) setLoading("");
+      if (sequence === appFeedbackLoadSequence.current) {
+        pendingAppFeedbackFilters.current = {};
+        setPendingAppFeedbackSort(null);
+        setLoading("");
+      }
     }
   };
 
@@ -433,7 +458,7 @@ export function FeedbackManagementPage() {
     return fetchAppFeedback({ offset: 0, limit: position.limit }, signal);
   };
 
-  // 絞り込みを変えたら先頭のページから取り直す（成功したらページの位置も先頭に残す）。
+  // 絞り込み・並べ替えを変えたら先頭のページから取り直す（成功したらページの位置も先頭に残す）。
   const applyAppFeedbackFilters = (filters: AppFeedbackFilters) =>
     void refreshAppFeedback({ offset: 0, limit: feedbackPaging.pageSize }, "reset", filters);
 
@@ -1238,12 +1263,10 @@ export function FeedbackManagementPage() {
                   </div>
                 }
                 list={
-                  <fieldset
-                    disabled={loading === "app-feedback-load"}
-                    aria-busy={loading === "app-feedback-load"}
-                    className="m-0 flex min-h-0 min-w-0 flex-col border-0 p-0"
-                  >
-                    <div data-fieldset-body className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  // 見出しの並べ替えが読み込みを始めるので、一覧を包んで無効にしない（フォーカスが外れる。buttons.md §8）。
+                  // 読み込み中は行だけを無効にする（読み込みの後に対象の履歴が変わることがあるため）。
+                  <div aria-busy={loading === "app-feedback-load"} className="flex min-h-0 min-w-0 flex-col">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                       {initialLoading ? (
                         // 最初の読み込みは一覧の領域を一覧の形の Skeleton で覆う（文言と経過時間は作業領域の先頭）。
                         <div className="p-3">
@@ -1254,6 +1277,9 @@ export function FeedbackManagementPage() {
                           items={appFeedbackItems}
                           selectedId={selectedFeedbackId}
                           onSelect={(id) => void selectReview(id)}
+                          rowsDisabled={loading === "app-feedback-load"}
+                          sort={pendingAppFeedbackSort ?? feedbackPaging.sort}
+                          onSortChange={(sort) => applyAppFeedbackFilters({ sort })}
                         />
                       ) : loadFailed ? (
                         <p className="p-3 text-sm text-fg-muted" data-testid="app-feedback-load-failed">{t("common.list.loadUnavailable")}</p>
@@ -1273,7 +1299,7 @@ export function FeedbackManagementPage() {
                         </div>
                       )}
                     </div>
-                  </fieldset>
+                  </div>
                 }
                 listFooter={
                   initialLoading ? undefined : (
@@ -1353,7 +1379,7 @@ export function FeedbackManagementPage() {
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.userRating")}</p>
                           <div className="mt-2">
                             <StatusBadge
-                              variant={selectedAppFeedback.feedback_rating ? "success" : "neutral"}
+                              variant={userFeedbackRatingVariant(selectedAppFeedback.feedback_rating)}
                               label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
                             />
                             {selectedAppFeedback.feedback_agent_answer ? (
@@ -1906,16 +1932,22 @@ function FeedbackHistoryList({
   items,
   selectedId,
   onSelect,
+  rowsDisabled,
+  sort,
+  onSortChange,
 }: {
   items: HistoryItem[];
   selectedId: string;
   onSelect: (id: string) => void;
+  rowsDisabled: boolean;
+  sort: DataTableSort | null;
+  onSortChange: (sort: DataTableSort) => void;
 }) {
   const ratedAt = (item: HistoryItem) => formatDateTime(item.feedback_updated_at || item.created_at);
   const badges = (item: HistoryItem) => (
     <>
       <StatusBadge
-        variant={item.feedback_rating ? "success" : "neutral"}
+        variant={userFeedbackRatingVariant(item.feedback_rating)}
         label={userFeedbackRatingBadgeLabel(item.feedback_rating)}
       />
       <StatusBadge
@@ -1933,6 +1965,7 @@ function FeedbackHistoryList({
         {
           key: "question",
           header: t("feedbackManagement.appFeedback.history"),
+          sortable: true,
           rowHeader: true,
           className: "py-2.5 align-top",
           headerClassName: "lg:w-[50%]",
@@ -1950,6 +1983,7 @@ function FeedbackHistoryList({
               current={item.id === selectedId}
               aria-label={t("feedbackManagement.appFeedback.selectNamed", { question: item.question })}
               onClick={() => onSelect(item.id)}
+              disabled={rowsDisabled}
               data-testid="feedback-history-row"
             />
           ),
@@ -1957,6 +1991,7 @@ function FeedbackHistoryList({
         {
           key: "rating",
           header: t("feedbackManagement.appFeedback.rating"),
+          sortable: true,
           // 狭い画面（lg 未満）は質問の列の補足に出すので、列は隠す（#6297）。
           narrow: "hidden",
           wideFrom: "lg",
@@ -1965,8 +2000,9 @@ function FeedbackHistoryList({
           render: (item) => <span className="flex flex-wrap gap-1">{badges(item)}</span>,
         },
         {
-          key: "createdAt",
+          key: "rated_at",
           header: t("feedbackManagement.appFeedback.createdAt"),
+          sortable: true,
           narrow: "hidden",
           wideFrom: "lg",
           headerClassName: "lg:w-[18%]",
@@ -1975,6 +2011,8 @@ function FeedbackHistoryList({
         },
       ]}
       rows={items}
+      sort={sort}
+      onSortChange={onSortChange}
       getRowKey={(item) => item.id}
       onRowClick={(item) => onSelect(item.id)}
       selectedRowKey={selectedId || null}

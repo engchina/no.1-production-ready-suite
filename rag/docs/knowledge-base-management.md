@@ -1,10 +1,10 @@
 ---
 title: "ナレッジベース管理"
-version: 1.2.0
+version: 1.2.1
 status: approved
 owner: rag
 created: 2026-06-15
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # ナレッジベース管理
@@ -129,7 +129,7 @@ KB が持つのは所属（スコープ）と名前・説明だけとする。�
 
 > 形式別の既定（`/settings/file-type-defaults`。#4732）は全体の設定で、解決の順は文書のレシピ > 形式別の既定 > 全体の既定。KB には取り込みの設定を持たせない。
 
-一覧はKBを絞り込み・並べ替え・ページングしてから、そのページの文書数を集計する。`searchable_chunk_count` は一覧では未集計の `null` を返し、0件とみなさない。正確な検索対象Chunk数は詳細APIで取得する。一覧の値を数値と仮定した外部クライアントは `null` に対応する必要がある。
+一覧はKBを絞り込み・並べ替え・ページングしてから、そのページの文書数を集計する。並べ替えは `sort`（`name` / `status` / `document_count` / `indexed_document_count` / `updated_at`）と `order`（`asc` / `desc`）で指定し、省略すると DEFAULT を先頭にした名前の順。文書数・索引済みの件数で並べるときだけ、並べ替えのために全件の件数を先に数える（#7461）。`searchable_chunk_count` は一覧では未集計の `null` を返し、0件とみなさない。正確な検索対象Chunk数は詳細APIで取得する。一覧の値を数値と仮定した外部クライアントは `null` に対応する必要がある。
 
 `GET /api/knowledge-bases/count` は一覧と同じ閲覧範囲・`status`/`q`/`ids`条件で総数だけを返す（`data` は整数）。文書・Chunkの統計は集計しない。
 

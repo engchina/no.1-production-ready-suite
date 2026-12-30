@@ -84,6 +84,21 @@ for (const [tab, paginationId, kind] of [
     await pagination.getByRole("button", { name: "前へ", exact: true }).click();
     await expect(pagination).toContainText("1–10 / 210 件");
     await page.screenshot({ path: testInfo.outputPath(`${kind}-paging.png`) });
+    // 名前・質問の見出しで全件を並べ替え、1 ページ目へ戻す。再読込しても残る（#7461）。
+    const nameHeader = panel.getByRole("columnheader").first();
+    await pagination.getByRole("button", { name: "次へ", exact: true }).click();
+    if (kind !== "guides") {
+      await expect(nameHeader).toHaveAttribute("aria-sort", "none");
+      await nameHeader.getByRole("button").click();
+    }
+    await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+    await nameHeader.getByRole("button").click();
+    await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(pagination).toContainText("1–10 / 210 件");
+    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 210/);
+    await page.reload();
+    await open();
+    await expect(panel.getByRole("rowheader").first()).toHaveText(/^項目 210/);
     await expectNoPageOverflow(page);
 
     count = 1;
@@ -1647,6 +1662,27 @@ test("言語資源の全体再取得は継承欄だけを更新し、編集中�
     .toEqual({ answer_check_cues: { sentence_line_endings: ["過去"], quote_sentence_end_chars: ["将来"] } });
   await expectNoPageOverflow(page);
   await page.screenshot({ path: test.info().outputPath("inherited-language-refresh.png"), fullPage: true });
+});
+
+test("一覧は列見出しの並べ替えをサーバーへ送り、再読込しても残す（#7461）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "見出しは広い画面だけに出る（狭い画面の選択は feedback.spec）");
+  await mockSearchAnswerProfiles(page, Array.from({ length: 210 }, (_, i) => ({ ...accountingView, id: `sort-${i}`, name: `プロファイル ${i}` })));
+  const requests: URLSearchParams[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/search-answer-profiles" && url.searchParams.get("limit") === "100") requests.push(url.searchParams);
+  });
+  await page.goto("/search-answer-profiles");
+  const pagination = page.getByTestId("search-answer-profiles-pagination");
+  await jumpToPage(pagination, 2);
+  await expect(page.getByRole("columnheader", { name: "名前" })).toHaveAttribute("aria-sort", "ascending");
+  expect(requests.every((params) => !params.has("sort"))).toBe(true);
+  await page.getByRole("columnheader", { name: "参照 KB" }).getByRole("button").click();
+  await expect.poll(() => requests.at(-1)?.toString()).toContain("sort=knowledge_base_count&order=asc");
+  expect(requests.at(-1)?.get("offset")).toBe("0");
+  await expect(pagination).toContainText("1–100 / 210 件");
+  await page.reload();
+  await expect(page.getByRole("columnheader", { name: "参照 KB" })).toHaveAttribute("aria-sort", "ascending");
 });
 
 test("主一覧は高い画面の余白へ拡張し、ページ送りを維持する", { tag: "@responsive" }, async ({ page }, testInfo) => {

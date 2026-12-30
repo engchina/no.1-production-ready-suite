@@ -7,6 +7,7 @@ import {
   Card,
   DataTable,
   type DataTableColumn,
+  type DataTableSort,
   type EntityAction,
   ClearActionButton,
   RowActionMenu,
@@ -15,6 +16,7 @@ import {
   TimedLoadingState,
   ClampedText,
   FilterChipGroup,
+  isDataTableSort,
   isFilterActive,
   DEFAULT_PAGE_SIZE,
   INFORMATION_TABLE_ROW_CLASS,
@@ -36,7 +38,7 @@ import { api, type KnowledgeBaseStatus, type KnowledgeBaseSummary } from "@/lib/
 import { useEditorRoute } from "@/lib/editor-route";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { isPageSize, listCountProps } from "@/lib/list-paging";
+import { isPageSize, listCountProps, listSortParams } from "@/lib/list-paging";
 import { listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { useKnowledgeBases, useListTotal } from "@/lib/queries";
@@ -55,7 +57,12 @@ interface KnowledgeBaseListView {
   offset: number;
   /** 1 ページの件数（表示件数。#1891）。 */
   limit: number;
+  /** 見出しで選んだ並べ替え（選んでいなければ無い。#7461）。 */
+  sort?: DataTableSort;
 }
+/** 並べ替えられる列（API の `sort` の値）と、既定の並び（DEFAULT を先頭にした名前の順）。 */
+const SORT_KEYS = ["name", "status", "document_count", "indexed_document_count", "updated_at"];
+const DEFAULT_SORT: DataTableSort = { key: "name", direction: "asc" };
 const INITIAL_VIEW: KnowledgeBaseListView = { filter: "ACTIVE", q: "", offset: 0, limit: DEFAULT_PAGE_SIZE };
 
 function isKnowledgeBaseListView(value: unknown): value is KnowledgeBaseListView {
@@ -121,12 +128,13 @@ function KnowledgeBaseList({
   // 絞り込み・検索・ページは、ページを行き来しても再読込しても残す（workspace-state.md）。
   const [view, setView] = useWorkspaceState("knowledgeBases.view", INITIAL_VIEW, isKnowledgeBaseListView);
   const { filter, q, offset, limit } = view;
+  const sort = isDataTableSort(view.sort, SORT_KEYS) ? view.sort : DEFAULT_SORT;
   const setFilter = (next: KnowledgeBaseStatus | "ALL") => setView((current) => ({ ...current, filter: next }));
   const setQ = (next: string) => setView((current) => ({ ...current, q: next }));
   const setOffset = (next: number) => setView((current) => ({ ...current, offset: next }));
 
   const status = filter === "ALL" ? undefined : filter;
-  const query = useKnowledgeBases({ status, q: q || undefined, limit, offset });
+  const query = useKnowledgeBases({ status, q: q || undefined, limit, offset, ...listSortParams(sort, DEFAULT_SORT) });
   // 件数の「N 件（全 M 件）」の M（状態・検索語を外した全件）。絞り込み中だけ、統計を含まない件数専用 API で数える。
   const filtered = q !== "" || filter !== "ALL";
   const allTotal = useListTotal(
@@ -249,6 +257,8 @@ function KnowledgeBaseList({
           <div className="grid gap-2">
             <DataTable<KnowledgeBaseSummary>
               columns={knowledgeBaseColumns({ actionsFor: knowledgeBaseActions })}
+              sort={sort}
+              onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
               rows={items}
               // アーカイブなどで件数が減り、保存したページが範囲外になったら OffsetPagination が最後のページへ戻す。
               // 戻る間は「ナレッジベースがありません」を出さず、表の形の読み込み中にする。
@@ -328,6 +338,7 @@ function knowledgeBaseColumns({
     {
       key: "name",
       header: t("knowledgeBases.col.name"),
+      sortable: true,
       rowHeader: true,
       className: "md:max-w-[18rem]",
       render: (knowledgeBase) => (
@@ -349,11 +360,13 @@ function knowledgeBaseColumns({
     {
       key: "status",
       header: t("knowledgeBases.col.status"),
+      sortable: true,
       render: (knowledgeBase) => <KnowledgeBaseStatusPill status={knowledgeBase.status} />,
     },
     {
-      key: "documents",
+      key: "document_count",
       header: t("knowledgeBases.col.documents"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -361,8 +374,9 @@ function knowledgeBaseColumns({
       render: (knowledgeBase) => formatNumber(knowledgeBase.document_count),
     },
     {
-      key: "indexed",
+      key: "indexed_document_count",
       header: t("knowledgeBases.col.indexed"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -370,8 +384,9 @@ function knowledgeBaseColumns({
       render: (knowledgeBase) => formatNumber(knowledgeBase.indexed_document_count),
     },
     {
-      key: "updated",
+      key: "updated_at",
       header: t("knowledgeBases.col.updated"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       className: "tnum text-fg-muted",

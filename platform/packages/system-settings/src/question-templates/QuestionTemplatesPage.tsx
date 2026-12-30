@@ -13,6 +13,7 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   isFilterActive,
   ListToolbar,
+  isDataTableSort,
   OffsetPagination,
   PAGE_SIZE_OPTIONS,
   PageBody,
@@ -26,6 +27,7 @@ import {
   toast,
   useConfirm,
   type DataTableColumn,
+  type DataTableSort,
   type EntityAction,
 } from "@production-ready/ui";
 
@@ -92,6 +94,9 @@ export interface QuestionTemplatesPageProps {
  * 質問テンプレート（「AI 活用」の下。3 製品共通。#7273）。全幅の一覧 → 全幅のエディタ（A 型）。
  * 開いている対象は URL の `?template=`（`new` は新規作成、`copy-<id>` は引用して新規作成）が唯一の情報源。
  */
+const SORT_KEYS = ["name", "kind", "updated_at"];
+const DEFAULT_SORT: DataTableSort = { key: "name", direction: "asc" };
+
 export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
@@ -101,7 +106,9 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
   const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
   // 作成した後も同じエディタに残る（読み直しで入力欄とフォーカスを失わない）。
   const [created, setCreated] = useState<{ id: string; editorKey: string } | null>(null);
-  const { page, pageSize, setPage, setPageSize } = usePersistedListPaging("questionTemplates");
+  const paging = usePersistedListPaging("questionTemplates");
+  const { page, pageSize, setPage, setPageSize } = paging;
+  const sort = isDataTableSort(paging.sort, SORT_KEYS) ? paging.sort : DEFAULT_SORT;
   const offset = (page - 1) * pageSize;
 
   const apiFilters = {
@@ -109,7 +116,12 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
     kind: filters.kind === "all" ? undefined : filters.kind,
     product: filters.product === "all" ? undefined : filters.product,
   };
-  const listPath = questionTemplatePath("", { ...apiFilters, limit: pageSize, offset });
+  const listPath = questionTemplatePath("", {
+    ...apiFilters,
+    ...(sort === DEFAULT_SORT ? {} : { sort: sort.key, order: sort.direction }),
+    limit: pageSize,
+    offset,
+  });
   const list = useQuery({
     queryKey: [...QUESTION_TEMPLATE_QUERY_KEY, "list", listPath],
     queryFn: ({ signal }) => api.get<QuestionTemplatePageData>(listPath, { signal }),
@@ -269,6 +281,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
     {
       key: "name",
       header: m.name,
+      sortable: true,
       rowHeader: true,
       className: "align-top md:min-w-56",
       render: (item) => (
@@ -287,6 +300,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
     {
       key: "kind",
       header: m.kind,
+      sortable: true,
       narrow: "summary",
       className: "align-top whitespace-nowrap",
       render: (item) => (
@@ -320,6 +334,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
     {
       key: "updated_at",
       header: m.updatedAt,
+      sortable: true,
       narrow: "summary",
       className: "align-top whitespace-nowrap text-xs tabular-nums text-fg-muted",
       render: (item) => (item.updated_at ? dateTimeFormat.format(item.updated_at) : m.none),
@@ -442,6 +457,8 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
           <>
             <DataTable
               columns={columns}
+              sort={sort}
+              onSortChange={paging.setSort}
               rows={list.data?.items ?? []}
               getRowKey={(item) => item.template_id}
               onRowClick={(item) => selection.open(item.template_id)}

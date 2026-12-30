@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 from fastapi import HTTPException
-from pr_backend_core.api import OffsetParams
+from pr_backend_core.api import ListSort, OffsetParams
 
 from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.incremental_store import (
@@ -529,6 +530,114 @@ async def test_offset_list_routes_reject_out_of_range_paging(path: str, query: s
         separator = "&" if "?" in path else "?"
         response = await client.get(f"{path}{separator}{query}")
     assert response.status_code == 422, response.text
+
+
+def _rated(index: int, question: str, rating: str | None, rated_at: str = "") -> HistoryItem:
+    return _history(index, "user-1").model_copy(
+        update={
+            "question": question,
+            "feedback_rating": FeedbackRating(rating) if rating else None,
+            "feedback_updated_at": rated_at,
+        }
+    )
+
+
+# 評価した日時は実行の順と変える。評価の無い行（3・5）の日時は、画面と同じく実行日時。
+_FEEDBACK_ITEMS = [
+    _rated(1, "かきの在庫", "good", "2026-09-04T00:00:00+00:00"),
+    _rated(2, "アイスの売上", "bad", "2026-09-03T00:00:00+00:00"),
+    _rated(3, "顧客の確認", None),
+    _rated(4, "abc の売上", "good", "2026-09-05T00:00:00+00:00"),
+    _rated(5, "注文の数", None),
+]
+
+
+@pytest.mark.parametrize("factory", [_memory_service, _incremental_service])
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (None, "54321"),
+        (ListSort("question", False), "42135"),
+        (ListSort("question", True), "53124"),
+        # 評価の無い行はどちらの向きでも末尾。同じ評価の行は既定の順（実行日時の新しい順）。
+        (ListSort("rating", False), "24153"),
+        (ListSort("rating", True), "41253"),
+        (ListSort("rated_at", False), "35214"),
+        (ListSort("rated_at", True), "41253"),
+    ],
+)
+def test_list_feedback_sorts_all_rows_before_paging(
+    factory: Callable[[list[HistoryItem]], Nl2SqlService], sort: ListSort | None, expected: str
+) -> None:
+    """フィードバックの一覧は、列見出しの並べ替えをページングの前の全件に掛ける（#7461）。"""
+    service = factory(_FEEDBACK_ITEMS)
+    ids: list[str] = []
+    for offset in range(0, len(_FEEDBACK_ITEMS), 2):
+        page = service.list_feedback(
+            offset=offset, limit=2, rating="all", profile_id="", query="", sort=sort
+        )
+        assert page.total == len(_FEEDBACK_ITEMS)
+        ids.extend(item.id for item in page.items)
+    assert ids == [f"hist-00{number}" for number in expected]
+
+
+def test_oracle_feedback_sort_is_the_order_by_with_the_default_tiebreak() -> None:
+    connection = MagicMock()
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (0,)
+    cursor.fetchall.return_value = []
+    context = MagicMock()
+    context.__enter__.return_value = connection
+    repository = OracleIncrementalNl2SqlRepository(connection_factory=lambda: context)
+
+    def order_by(sort: ListSort | None) -> str:
+        cursor.execute.reset_mock()
+        repository.list_documents_page("history", cursor=None, offset=0, limit=10, list_sort=sort)
+        page_sql = cursor.execute.call_args_list[1].args[0]
+        return str(page_sql.split(" ORDER BY ", 1)[1].split(" OFFSET ", 1)[0])
+
+    default = order_by(None)
+    assert default.endswith(" DESC, ENTITY_ID DESC")
+    rating = (
+        "JSON_VALUE(PAYLOAD_JSON, '$.feedback_rating' RETURNING VARCHAR2(128 CHAR) "
+        "TRUNCATE NULL ON ERROR)"
+    )
+    assert order_by(ListSort("rating", True)) == f"{rating} DESC NULLS LAST, {default}"
+    question = order_by(ListSort("question", False))
+    assert question.startswith("NLSSORT(SUBSTR(JSON_VALUE(PAYLOAD_JSON, '$.question' ")
+    assert question.endswith(f"'NLS_SORT=JAPANESE_M') ASC NULLS LAST, {default}")
+    rated_at = order_by(ListSort("rated_at", False))
+    assert rated_at.startswith("COALESCE(JSON_VALUE(PAYLOAD_JSON, '$.feedback_updated_at' ")
+    assert rated_at.endswith(f" ASC NULLS LAST, {default}")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/nl2sql/feedback", "/api/nl2sql/quality-evaluations/missing-job/results"],
+    ids=["feedback", "quality-results"],
+)
+@pytest.mark.parametrize("query", ["sort=comment", "sort=question&order=up"])
+async def test_sortable_list_routes_reject_unknown_sort(path: str, query: str) -> None:
+    from app.main import app
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(f"{path}?{query}")
+    assert response.status_code == 422, response.text
+
+
+async def test_feedback_route_passes_the_sort(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.main import app
+
+    service = _memory_service(_FEEDBACK_ITEMS)
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/nl2sql/feedback?sort=rated_at&order=desc&limit=2")
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["data"]["items"]] == ["hist-004", "hist-001"]
 
 
 async def test_select_ai_feedback_route_returns_the_offset_page_with_default_limit() -> None:

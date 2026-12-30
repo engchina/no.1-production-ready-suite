@@ -61,7 +61,7 @@ from uuid import uuid4
 
 from agents import Agent, Runner
 from pr_backend_core import Page
-from pr_backend_core.api import DEFAULT_PAGE_LIMIT, paginate
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT, ListSort, paginate, sort_rows
 from pr_backend_core.bounded_calls import (
     Attempt,
     BoundedCallAborted,
@@ -69,6 +69,7 @@ from pr_backend_core.bounded_calls import (
     BoundedCallFailed,
     ErrorKind,
 )
+from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.text_match import match_key
 from pr_evaluation_scoring import (
     CaseTrials,
@@ -928,6 +929,24 @@ class EvaluationJobItem(BaseModel):
     finished_at: datetime | None
 
 
+def _version_sort_value(version: AgentVersionRef) -> float | None:
+    """評価した版の並び（番号の順。下書きは公開した版より後）。"""
+    if isinstance(version, int):
+        return version
+    return float("inf") if version else None
+
+
+# 評価の履歴の列見出しでの並べ替え（#7461）。
+EVALUATION_JOB_SORT_VALUES: dict[str, Callable[[EvaluationJobItem], Any]] = {
+    "created_at": lambda job: job.created_at,
+    "set_name": lambda job: natural_name_key(job.set_name) if job.set_name else None,
+    "agent_version": lambda job: _version_sort_value(job.agent_version),
+    "agent_name": lambda job: natural_name_key(job.agent_name or job.agent_id),
+    "status": lambda job: job.status.value,
+    "pass_rate": lambda job: job.summary.pass_rate,
+}
+
+
 class EvaluationJobsData(Page[EvaluationJobItem]):
     """評価の履歴の 1 ページ（共通の `Page`。`total` は絞り込みに合う job の件数。#1266）。"""
 
@@ -1207,15 +1226,21 @@ class EvaluationStore:
         allowed: Callable[[str], bool] = lambda _agent_id: True,
         offset: int = 0,
         limit: int = EVALUATION_JOBS_PAGE_SIZE,
+        sort: ListSort | None = None,
     ) -> EvaluationJobsData:
-        """評価の履歴の 1 ページ（新しい順。`allowed` は業務 Agent の対象範囲）。"""
+        """評価の履歴の 1 ページ（既定は新しい順。`allowed` は業務 Agent の対象範囲）。"""
         with self._lock:
             matched = [
                 job
                 for job in reversed(self._jobs.values())
                 if (set_id is None or job.set_id == set_id) and allowed(job.agent_id)
             ]
-            items = [job_item(job) for job in matched[offset : offset + limit]]
+            if sort is None:
+                items = [job_item(job) for job in matched[offset : offset + limit]]
+            else:
+                # 概要（合格率）は読むたびに数えるので、行にしてから並べる（1 job 1 回）。
+                rows = sort_rows(map(job_item, matched), sort, EVALUATION_JOB_SORT_VALUES)
+                items = rows[offset : offset + limit]
         return EvaluationJobsData(
             **dict(paginate(items, total=len(matched), limit=limit, offset=offset))
         )

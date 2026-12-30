@@ -23,7 +23,14 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pr_backend_core.api import DEFAULT_PAGE_LIMIT, OffsetParams, offset_params, paginate
+from pr_backend_core.api import (
+    DEFAULT_PAGE_LIMIT,
+    ListSort,
+    OffsetParams,
+    offset_params,
+    paginate,
+    sort_params,
+)
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.search import (
@@ -438,6 +445,20 @@ async def list_evaluation_jobs(
     paging: Annotated[
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
+    sort: Annotated[
+        ListSort | None,
+        Depends(
+            sort_params(
+                "created_at",
+                "profile",
+                "status",
+                "case_count",
+                "passed",
+                default="created_at",
+                default_descending=True,
+            )
+        ),
+    ],
 ) -> ApiResponse[Page[EvaluationJobSummary]]:
     """見られる過去の品質評価を新しい順に返す（#4811。offset 型）。
 
@@ -445,7 +466,7 @@ async def list_evaluation_jobs(
     分からない job は実行した本人と system_admin）。結果の本体は返さず、全体の判定だけを返す。
     """
     items, total = await get_evaluation_job_service().list_jobs(
-        offset=paging.offset, limit=paging.limit
+        offset=paging.offset, limit=paging.limit, sort=sort
     )
     return ApiResponse(
         data=paginate(

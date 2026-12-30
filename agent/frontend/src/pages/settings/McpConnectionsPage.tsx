@@ -37,6 +37,8 @@ import {
   toast,
   useConfirm,
   type DataTableColumn,
+  type DataTableSort,
+  type StatusVariant,
   visibleEntityActions,
   type EntityAction,
   PageBody,
@@ -47,6 +49,7 @@ import {
   type SelectFieldOption,
   dataLoadView,
   sortByName,
+  sortTableRows,
 } from "@production-ready/ui";
 import {
   SettingsTestResultPanel,
@@ -329,6 +332,30 @@ function McpToolsFailure({
   );
 }
 
+/** 承認の扱いのバッジ（表の並べ替えにも同じ文言を使う）。 */
+function mcpToolApproval(
+  tool: ExternalMcpToolInfo,
+  trusted: boolean,
+  protocol: McpConnectionProtocol
+): { variant: StatusVariant; label: string } {
+  // readOnlyHint の無いツールは、ツール権限で許可しない限り実行の前に承認を求める。注釈を信頼しない接続では
+  // readOnlyHint のツールも承認を求める（#1832）。標準の接続の nl2sql_query のように backend の既定で
+  // 承認なしのツールは、backend の判定（default_decision）に従う。信頼した A2A の接続の Agent も既定で
+  // 承認なし（#5932）。
+  if (!tool.read_only && tool.default_decision === "allow") {
+    return {
+      variant: "neutral",
+      label: t(protocol === "a2a" ? "settings.mcpConnections.autoTrustedConnection" : "settings.mcpConnections.autoByDefault"),
+    };
+  }
+  if (tool.read_only && !trusted) {
+    return { variant: "warning", label: t("settings.mcpConnections.readOnlyUntrusted") };
+  }
+  return tool.read_only
+    ? { variant: "neutral", label: t("settings.mcpConnections.readOnly") }
+    : { variant: "warning", label: t("settings.mcpConnections.needsApproval") };
+}
+
 function McpToolApprovalBadge({
   tool,
   trusted,
@@ -338,29 +365,7 @@ function McpToolApprovalBadge({
   trusted: boolean;
   protocol: McpConnectionProtocol;
 }) {
-  // readOnlyHint の無いツールは、ツール権限で許可しない限り実行の前に承認を求める。注釈を信頼しない接続では
-  // readOnlyHint のツールも承認を求める（#1832）。標準の接続の nl2sql_query のように backend の既定で
-  // 承認なしのツールは、backend の判定（default_decision）に従う。信頼した A2A の接続の Agent も既定で
-  // 承認なし（#5932）。
-  if (!tool.read_only && tool.default_decision === "allow") {
-    return (
-      <StatusBadge
-        variant="neutral"
-        label={t(
-          protocol === "a2a" ? "settings.mcpConnections.autoTrustedConnection" : "settings.mcpConnections.autoByDefault"
-        )}
-        icon={false}
-      />
-    );
-  }
-  if (tool.read_only && !trusted) {
-    return <StatusBadge variant="warning" label={t("settings.mcpConnections.readOnlyUntrusted")} icon={false} />;
-  }
-  return tool.read_only ? (
-    <StatusBadge variant="neutral" label={t("settings.mcpConnections.readOnly")} icon={false} />
-  ) : (
-    <StatusBadge variant="warning" label={t("settings.mcpConnections.needsApproval")} icon={false} />
-  );
+  return <StatusBadge {...mcpToolApproval(tool, trusted, protocol)} icon={false} />;
 }
 
 /** 「ツールを取得」で読んだ Agent card（A2A の接続。名前・説明・版を読める形で出す。#5932）。 */
@@ -395,14 +400,14 @@ function McpToolsList({
 }) {
   // 表示件数（10 / 25 / 50 / 100。#1891）。接続ごとの一覧なので、開いている間だけ保つ。
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  // 取り直した一覧は別の結果なので、そのときと表示件数を変えたときだけ 1 ページ目へ戻す。
-  const resetKey = useMemo(() => ({ tools, pageSize }), [tools, pageSize]);
-  const { page, setPage, totalPages, pageItems, range } = usePagination(tools, pageSize, { resetKey });
+  const [sort, setSort] = useState<DataTableSort | null>(null);
   const labels = agentPaginationLabels();
   const mcpToolColumns: DataTableColumn<ExternalMcpToolInfo>[] = [
     {
       key: "name",
       header: t("settings.mcpDiscovery.tool"),
+      sortable: true,
+      sortValue: (tool) => tool.name,
       rowHeader: true,
       render: (tool) => (
         <div className="min-w-0 space-y-0.5">
@@ -422,6 +427,8 @@ function McpToolsList({
     {
       key: "approval",
       header: t("settings.mcpConnections.approval"),
+      sortable: true,
+      sortValue: (tool) => mcpToolApproval(tool, trusted, protocol).label,
       render: (tool) => <McpToolApprovalBadge tool={tool} trusted={trusted} protocol={protocol} />,
     },
     {
@@ -431,15 +438,23 @@ function McpToolsList({
       render: (tool) => schemaSummary(tool.input_schema),
     },
   ];
+  // 並べ替えは全件に行ってからページに分ける（#7461）。
+  const sortedTools = sortTableRows(tools, mcpToolColumns, sort);
+  // 取り直した一覧は別の結果なので、そのときと表示件数・並べ替えを変えたときだけ 1 ページ目へ戻す。
+  const resetKey = useMemo(() => ({ tools, pageSize, sort }), [tools, pageSize, sort]);
+  const { page, setPage, totalPages, pageItems, range } = usePagination(sortedTools, pageSize, { resetKey });
 
   return (
     <div className="grid min-w-0 gap-2">
       <ListToolbar count={listTotal(tools.length)} testId="mcp-tools-toolbar" />
-      {/* md 以上は表、md 未満はカード。どちらも同じページを出し、Pagination は 1 つにする。 */}
+      {/* md 以上は表、md 未満はカード。どちらも同じページを出し、Pagination は 1 つにする。カードには見出しが無いので、
+          並べ替えは広い画面だけ。 */}
       <DataTable
         className="hidden md:block"
         rows={pageItems}
         columns={mcpToolColumns}
+        sort={sort}
+        onSortChange={setSort}
         getRowKey={(tool) => tool.name}
         rowProps={() => ({ className: `align-top ${INFORMATION_TABLE_ROW_CLASS}` })}
         tableClassName="w-full min-w-[46rem]"
@@ -1289,6 +1304,8 @@ function McpConnectionTable({
     {
       key: "server_id",
       header: t("settings.mcpConnections.serverId"),
+      sortable: true,
+      sortValue: (connection) => connection.label || connection.server_id,
       rowHeader: true,
       render: (connection) => (
         <RowTitleButton
@@ -1310,6 +1327,8 @@ function McpConnectionTable({
     {
       key: "protocol",
       header: t("settings.mcpConnections.protocol"),
+      sortable: true,
+      sortValue: (connection) => mcpProtocolLabel(connection.protocol),
       narrow: "summary",
       render: (connection) => (
         <StatusBadge variant="neutral" label={mcpProtocolLabel(connection.protocol)} icon={false} />
@@ -1318,6 +1337,8 @@ function McpConnectionTable({
     {
       key: "auth_mode",
       header: t("settings.mcpServers.auth"),
+      sortable: true,
+      sortValue: (connection) => mcpAuthLabel(connection.auth_mode),
       narrow: "summary",
       summaryLabel: true,
       className: "text-fg-muted",
@@ -1326,6 +1347,8 @@ function McpConnectionTable({
     {
       key: "source",
       header: t("settings.mcpConnections.source"),
+      sortable: true,
+      sortValue: (connection) => mcpSourceLabel(connection.source),
       narrow: "summary",
       render: (connection) => (
         <StatusBadge variant="neutral" label={mcpSourceLabel(connection.source)} icon={false} />
@@ -1334,6 +1357,8 @@ function McpConnectionTable({
     {
       key: "status",
       header: t("common.status"),
+      sortable: true,
+      sortValue: (connection) => (connection.configured ? t("common.configured") : t("common.notConfigured")),
       render: (connection) => (
         <StatusBadge
           variant={connection.configured ? "success" : "warning"}
@@ -1360,6 +1385,7 @@ function McpConnectionTable({
   return (
     <PagedDataTable
       pageKey="mcpServers"
+      defaultSort={{ key: "server_id", direction: "asc" }}
       resetKey={resetKey}
       rows={connections}
       columns={columns}

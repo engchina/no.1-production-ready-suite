@@ -199,6 +199,7 @@ updated: 2026-12-30
 ## 6.1 並べ替え列頭
 
 - 並べ替えの列頭は `DataTable` の `sort`（`sortable` な列の列頭）を正とする。通常のアクションの `Button` や選択トグルの見た目を使わない。
+- どの一覧のどの列を並べ替えられるようにするかは [components-lists.md](../design-system/components-lists.md)「列見出しの並べ替え」。
 - 文字と並べ替えアイコンだけを表示し、どの状態でも外枠・角丸・影・塗りの背景を付けない。選択中の方向は矢印とアクセシブルな状態で示す。
 - 操作領域は desktop 32px / touch 44px を保ち、一覧の見える行数を変えない。
 - Enter / Space / Tab とネイティブの disabled を保つため、内部は意味上の `<button type="button">` を使う。これは列頭専用の構造コントロールとしての明示的な適用除外である。

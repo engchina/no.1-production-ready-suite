@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
+from pr_backend_core.api import ListSort, sort_order_by_sql, sort_rows
 from pr_backend_core.text_match import contains_match, match_contains_sql, match_terms
 
 from ..auth.errors import SecurityApiError
@@ -184,7 +185,7 @@ _SEARCH_COLUMNS = (
 class AuditLogStore(Protocol):
     def append(self, entries: Sequence[AuditLogEntry]) -> None: ...
     def search(
-        self, query: AuditLogQuery, *, limit: int, offset: int
+        self, query: AuditLogQuery, *, limit: int, offset: int, sort: ListSort | None = None
     ) -> tuple[list[AuditLogEntry], int]: ...
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]: ...
     def get(self, log_id: str) -> AuditLogEntry | None: ...
@@ -230,9 +231,16 @@ class InMemoryAuditLogStore:
         )
 
     def search(
-        self, query: AuditLogQuery, *, limit: int, offset: int
+        self, query: AuditLogQuery, *, limit: int, offset: int, sort: ListSort | None = None
     ) -> tuple[list[AuditLogEntry], int]:
-        matched = list(self.iterate(query))
+        matched = sort_rows(
+            self.iterate(query),
+            sort,
+            {
+                "occurred_at": lambda entry: entry.occurred_at,
+                "duration": lambda entry: entry.detail.get("duration_ms"),
+            },
+        )
         return matched[offset : offset + limit], len(matched)
 
     def get(self, log_id: str) -> AuditLogEntry | None:
@@ -330,15 +338,30 @@ class OracleAuditLogStore:
                 retryable=True,
             ) from exc
 
-    def _select(self, cursor: Any, query: AuditLogQuery, suffix: str, extra: dict[str, int]) -> Any:
+    def _select(
+        self,
+        cursor: Any,
+        query: AuditLogQuery,
+        suffix: str,
+        extra: dict[str, int],
+        sort: ListSort | None = None,
+    ) -> Any:
         where, binds = _where(query)
+        order_by = sort_order_by_sql(
+            sort,
+            {
+                "occurred_at": "OCCURRED_AT",
+                "duration": "JSON_VALUE(DETAIL_JSON, '$.duration_ms' RETURNING NUMBER)",
+            },
+            default="OCCURRED_AT DESC, LOG_ID DESC",
+        )
         cursor.setinputsizes(
             **_timestamp_sizes(name for name in binds if name.startswith("occurred_"))
         )
         cursor.execute(
             f"SELECT {_SELECT_LIST} "  # nosec B608
             f"FROM {AUDIT_LOG_TABLE} WHERE {where} "
-            f"ORDER BY OCCURRED_AT DESC, LOG_ID DESC{suffix}",
+            f"ORDER BY {order_by}{suffix}",
             {**binds, **extra},
             fetch_lobs=False,  # 行ごとに CLOB を取りに行かない
         )
@@ -355,7 +378,7 @@ class OracleAuditLogStore:
         return AuditLogEntry(**values)
 
     def search(
-        self, query: AuditLogQuery, *, limit: int, offset: int
+        self, query: AuditLogQuery, *, limit: int, offset: int, sort: ListSort | None = None
     ) -> tuple[list[AuditLogEntry], int]:
         where, binds = _where(query)
         with self._reading() as cursor:
@@ -372,6 +395,7 @@ class OracleAuditLogStore:
                 query,
                 " OFFSET :page_offset ROWS FETCH NEXT :page_limit ROWS ONLY",
                 {"page_offset": offset, "page_limit": limit},
+                sort,
             )
             return [self._entry(row) for row in cursor.fetchall()], total
 

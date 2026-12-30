@@ -203,3 +203,26 @@ it("画面を開いた記録は権限が変わったときだけ送り、失敗�
   expect(record.mock.calls.map(([permission]) => permission)).toEqual(["menu.chat", "menu.history", "rag.documents.view"]);
   expect(host.textContent).toBe("本文");
 });
+
+// #7461
+it("日時と所要時間の見出しで、サーバーに並べ替えを頼む。所要時間の無いタブでは新しい順に戻す", async () => {
+  const list = vi.fn(async (_path: string) => ({ items: [ITEM], total: 1 }));
+  await render(<AuditLogPage api={{ list, get: vi.fn(), exportCsv: vi.fn() }} />, "/?tab=ai");
+  const sortable = () => [...host.querySelectorAll("thead th button")].map((button) => button.textContent);
+  expect(sortable()).toEqual(["日時", "所要時間"]);
+  const press = async (text: string) => {
+    await act(async () =>
+      [...host.querySelectorAll<HTMLButtonElement>("thead th button")].find((button) => button.textContent === text)!.click()
+    );
+    await flush();
+  };
+  await press("所要時間");
+  await press("所要時間");
+  expect(params(list.mock.calls.at(-1)![0])).toMatchObject({ sort: "duration", order: "desc", offset: "0" });
+
+  await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0].click());
+  await flush();
+  expect(params(list.mock.calls.at(-1)![0])).not.toHaveProperty("sort");
+  expect(sortable()).toEqual(["日時"]);
+  expect(host.querySelector("thead th")!.getAttribute("aria-sort")).toBe("descending");
+});

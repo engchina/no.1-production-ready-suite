@@ -1883,7 +1883,8 @@ export interface FeedbackListParams {
   reason?: CitationFeedbackReason;
   period_days?: number | null;
   q?: string;
-  sort_order?: "newest" | "oldest";
+  sort?: string;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 }
@@ -3889,6 +3890,9 @@ export const api = {
     params: {
       status?: KnowledgeBaseStatus;
       q?: string;
+      /** 並べ替える列と向き（既定の並びのときは送らない。#7461）。 */
+      sort?: string;
+      order?: "asc" | "desc";
       limit?: number;
       offset?: number;
       /** 指定した ID の KB だけを返す（選択済みの名前・状態の解決用。#302）。 */
@@ -3899,6 +3903,8 @@ export const api = {
     if (params.status) search.set("status", params.status);
     if (params.q) search.set("q", params.q);
     for (const id of params.ids ?? []) search.append("ids", id);
+    if (params.sort) search.set("sort", params.sort);
+    if (params.order) search.set("order", params.order);
     if (params.limit != null) search.set("limit", String(params.limit));
     if (params.offset != null) search.set("offset", String(params.offset));
     const qs = search.toString();
@@ -3990,6 +3996,8 @@ export const api = {
     params: {
       status?: SearchAnswerProfileStatus;
       q?: string;
+      sort?: string;
+      order?: "asc" | "desc";
       limit?: number;
       offset?: number;
     } = {},
@@ -3997,6 +4005,8 @@ export const api = {
     const search = new URLSearchParams();
     if (params.status) search.set("status", params.status);
     if (params.q) search.set("q", params.q);
+    if (params.sort) search.set("sort", params.sort);
+    if (params.order) search.set("order", params.order);
     if (params.limit != null) search.set("limit", String(params.limit));
     if (params.offset != null) search.set("offset", String(params.offset));
     const qs = search.toString();
@@ -4176,7 +4186,8 @@ export const api = {
     if (params.period_days != null)
       search.set("period_days", String(params.period_days));
     if (params.q) search.set("q", params.q);
-    if (params.sort_order) search.set("sort_order", params.sort_order);
+    if (params.sort) search.set("sort", params.sort);
+    if (params.order) search.set("order", params.order);
     if (params.limit != null) search.set("limit", String(params.limit));
     if (params.offset != null) search.set("offset", String(params.offset));
     const qs = search.toString();
@@ -4225,9 +4236,9 @@ export const api = {
     profile_name: string | null;
   }) => requestFile(`/api/evaluation/jobs/${encodeURIComponent(jobId)}/results.xlsx`, "evaluation_results.xlsx", jsonBody(body)),
   /** 見られる過去の品質評価（新しい順。offset 型。#4811）。 */
-  listEvaluationJobs: (offset: number, limit: number) =>
+  listEvaluationJobs: (offset: number, limit: number, sort: { sort?: string; order?: "asc" | "desc" } = {}) =>
     request<Page<EvaluationJobSummary>>(
-      `/api/evaluation/jobs?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`
+      `/api/evaluation/jobs?${new URLSearchParams({ offset: String(offset), limit: String(limit), ...sort })}`
     ),
   getEvaluationJob: (jobId: string) =>
     request<EvaluationJob>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`),

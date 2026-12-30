@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pr_backend_core import ApiResponse
-from pr_backend_core.api import OffsetParams, offset_params
+from pr_backend_core.api import ListSort, OffsetParams, offset_params, sort_params
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.schemas import Page
 from pr_backend_core.timezones import UtcDatetime, configured_timezone
@@ -283,10 +283,13 @@ def build_question_templates_router(
         paging: Annotated[
             OffsetParams, Depends(offset_params(default=MAX_PAGE_SIZE, max_limit=MAX_PAGE_SIZE))
         ],
+        sort: Annotated[
+            ListSort | None, Depends(sort_params("name", "kind", "updated_at", default="name"))
+        ],
     ) -> ApiResponse[QuestionTemplatePage]:
         principal = current_principal(request)
         templates, total = get_service().question_templates.search(
-            query_from(principal, filters), limit=paging.limit, offset=paging.offset
+            query_from(principal, filters), limit=paging.limit, offset=paging.offset, sort=sort
         )
         return ApiResponse(
             data=QuestionTemplatePage(

@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort, sort_rows
 
 from app.api.routes import documents as documents_route
 from app.api.routes import knowledge_bases as knowledge_bases_route
@@ -116,8 +117,13 @@ class FakeKnowledgeBaseOracle:
         limit: int | None = None,
         offset: int = 0,
         knowledge_base_ids: list[str] | None = None,
+        sort: ListSort | None = None,
     ) -> list[KnowledgeBaseDetail]:
-        items = list(self.knowledge_bases.values())
+        items = sort_rows(
+            self.knowledge_bases.values(),
+            sort,
+            {"document_count": lambda item: item.document_count},
+        )
         if knowledge_base_ids is not None:
             items = [item for item in items if item.id in knowledge_base_ids]
         if status is not None:
@@ -391,6 +397,27 @@ def test_create_and_list_knowledge_bases(fake_oracle: FakeKnowledgeBaseOracle) -
     page = list_resp.json()["data"]
     assert page["total"] == 1
     assert page["items"][0]["name"] == "社内規程"
+
+
+def test_list_sorts_all_rows_before_paging(fake_oracle: FakeKnowledgeBaseOracle) -> None:
+    """並べ替えはページングの前に全件へ行い、知らない列は 422（#7461）。"""
+    for name, count in (("A", 2), ("B", 30), ("C", 1)):
+        created = client.post(
+            "/api/knowledge-bases", json={"name": name, "description": "説明"}
+        ).json()["data"]
+        fake_oracle.knowledge_bases[created["id"]] = fake_oracle.knowledge_bases[
+            created["id"]
+        ].model_copy(update={"document_count": count})
+
+    def names(offset: int, order: str) -> list[str]:
+        response = client.get(
+            f"/api/knowledge-bases?sort=document_count&order={order}&limit=2&offset={offset}"
+        )
+        return [item["name"] for item in response.json()["data"]["items"]]
+
+    assert (names(0, "desc"), names(2, "desc")) == (["B", "A"], ["C"])
+    assert (names(0, "asc"), names(2, "asc")) == (["C", "A"], ["B"])
+    assert client.get("/api/knowledge-bases?sort=description").status_code == 422
 
 
 @pytest.mark.parametrize("reserved_name", ["DEFAULT", "default", " DEFAULT "])

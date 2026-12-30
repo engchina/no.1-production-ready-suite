@@ -154,7 +154,7 @@ async def test_dashboard_list_count_and_summaries_share_the_owner_scope() -> Non
             reason=None,
             period_days=30,
             search_query=None,
-            sort_order="newest",
+            sort=None,
             limit=50,
             offset=0,
         )
@@ -201,7 +201,7 @@ async def test_detail_joins_only_the_senders_run() -> None:
             reason=None,
             period_days=30,
             search_query=None,
-            sort_order="newest",
+            sort=None,
             limit=50,
             offset=0,
         )

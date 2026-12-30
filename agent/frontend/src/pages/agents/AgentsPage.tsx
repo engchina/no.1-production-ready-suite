@@ -481,6 +481,8 @@ function AgentTable({
     {
       key: "name",
       header: t("agent.name"),
+      sortable: true,
+      sortValue: (agent) => agent.name,
       rowHeader: true,
       render: (agent) => (
         <RowTitleButton title={agent.name} subtitle={agent.id} href={hrefFor(agent)} onClick={() => onOpen(agent)} />
@@ -497,6 +499,8 @@ function AgentTable({
     {
       key: "skills",
       header: t("agent.skillCount"),
+      sortable: true,
+      sortValue: (agent) => agent.skill_ids.length,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -506,6 +510,8 @@ function AgentTable({
     {
       key: "model",
       header: t("agent.model"),
+      sortable: true,
+      sortValue: (agent) => agent.model_id || t("agent.modelDefault"),
       narrow: "summary",
       summaryLabel: true,
       // モデルの ID の代表的な長さ（30 文字ほど）の幅。表が狭いときは縮んで、ID の省略が増える。
@@ -524,6 +530,8 @@ function AgentTable({
     {
       key: "enabled",
       header: t("common.status"),
+      sortable: true,
+      sortValue: (agent) => (agent.enabled ? t("agent.enabled") : t("agent.disabled")),
       render: (agent) => (
         <StatusBadge
           variant={agent.enabled ? "success" : "neutral"}
@@ -534,6 +542,9 @@ function AgentTable({
     {
       key: "version",
       header: t("agent.version.column"),
+      sortable: true,
+      // 公開中の版の番号の順。未公開は末尾。
+      sortValue: (agent) => agent.published_version,
       narrow: "summary",
       render: (agent) => <AgentVersionBadges agent={agent} />,
     },
@@ -554,6 +565,7 @@ function AgentTable({
   return (
     <PagedDataTable
       pageKey="agents"
+      defaultSort={{ key: "name", direction: "asc" }}
       growToViewport
       scrollTestId="agents-scroll-region"
       resetKey={resetKey}

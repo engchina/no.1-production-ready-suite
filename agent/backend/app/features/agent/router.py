@@ -38,9 +38,11 @@ from fastapi.responses import Response, StreamingResponse
 from pr_backend_core import ApiResponse
 from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
+    ListSort,
     OffsetParams,
     offset_params,
     paginate_slice,
+    sort_params,
 )
 from pr_backend_core.bounded_calls import BoundedCallAborted
 from pr_backend_core.chat_history_search import ChatHistorySearchRequest
@@ -195,6 +197,7 @@ from app.features.agent.evaluation import (
     ACTIVE_JOB_STATUSES,
     EVALUATION_EXPECTED_MAX_CHARS,
     EVALUATION_EXPECTED_TOOLS_MAX,
+    EVALUATION_JOB_SORT_VALUES,
     EVALUATION_JOBS_PAGE_SIZE,
     EVALUATION_JOBS_PAGE_SIZE_MAX,
     EVALUATION_MAX_CASES,
@@ -249,6 +252,7 @@ from app.features.agent.feedback import (
     FEEDBACK_PAGE_SIZE,
     FEEDBACK_PAGE_SIZE_MAX,
     FEEDBACK_PERIOD_DAYS,
+    FEEDBACK_SORT_VALUES,
     FeedbackReport,
     build_feedback_report,
 )
@@ -272,6 +276,7 @@ from app.features.agent.run_facts import fact_from_run
 from app.features.agent.run_signals import (
     SIGNAL_PAGE_SIZE,
     SIGNAL_PAGE_SIZE_MAX,
+    SIGNAL_SORT_VALUES,
     SignalKind,
     SignalReport,
     build_signal_report,
@@ -2670,12 +2675,14 @@ async def put_run_admin_review(
 
 # 一覧のページング（`limit` / `offset`。上限を超えると 422。#1266）。
 _feedback_paging = offset_params(default=FEEDBACK_PAGE_SIZE, max_limit=FEEDBACK_PAGE_SIZE_MAX)
+_feedback_sort = sort_params(*FEEDBACK_SORT_VALUES, default="updated_at", default_descending=True)
 
 
 @router.get("/feedback", response_model=ApiResponse[FeedbackReport])
 async def get_feedback_report(
     request: Request,
     paging: Annotated[OffsetParams, Depends(_feedback_paging)],
+    sort: Annotated[ListSort | None, Depends(_feedback_sort)],
     days: int = Query(default=30),
     agent_id: str | None = Query(default=None, max_length=200),
     rating: FeedbackRating | None = None,
@@ -2708,6 +2715,7 @@ async def get_feedback_report(
                     limit=paging.limit,
                     agent_names=agent_names,
                     user_names=user_display_names,
+                    sort=sort,
                 )
             )
         except run_facts_store.RunFactsUnavailableError:
@@ -2725,6 +2733,7 @@ async def get_feedback_report(
         reason=reason,
         agent_names=agent_names,
         user_names=user_display_names,
+        sort=sort,
         offset=paging.offset,
         limit=paging.limit,
     )
@@ -2732,12 +2741,14 @@ async def get_feedback_report(
 
 
 _signal_paging = offset_params(default=SIGNAL_PAGE_SIZE, max_limit=SIGNAL_PAGE_SIZE_MAX)
+_signal_sort = sort_params(*SIGNAL_SORT_VALUES, default="created_at", default_descending=True)
 
 
 @router.get("/feedback/signals", response_model=ApiResponse[SignalReport])
 async def get_feedback_signals(
     request: Request,
     paging: Annotated[OffsetParams, Depends(_signal_paging)],
+    sort: Annotated[ListSort | None, Depends(_signal_sort)],
     days: int = Query(default=30),
     agent_id: str | None = Query(default=None, max_length=200),
     kind: SignalKind | None = None,
@@ -2769,6 +2780,7 @@ async def get_feedback_signals(
                     limit=paging.limit,
                     agent_names=agent_names,
                     user_names=user_display_names,
+                    sort=sort,
                 )
             )
         except run_facts_store.RunFactsUnavailableError:
@@ -2785,6 +2797,7 @@ async def get_feedback_signals(
         kind=kind,
         agent_names=agent_names,
         user_names=user_display_names,
+        sort=sort,
         offset=paging.offset,
         limit=paging.limit,
     )
@@ -3309,21 +3322,26 @@ async def create_evaluation(
 _evaluation_jobs_paging = offset_params(
     default=EVALUATION_JOBS_PAGE_SIZE, max_limit=EVALUATION_JOBS_PAGE_SIZE_MAX
 )
+_evaluation_jobs_sort = sort_params(
+    *EVALUATION_JOB_SORT_VALUES, default="created_at", default_descending=True
+)
 
 
 @router.get("/evaluations", response_model=ApiResponse[EvaluationJobsData])
 async def list_evaluations(
     request: Request,
     paging: Annotated[OffsetParams, Depends(_evaluation_jobs_paging)],
+    sort: Annotated[ListSort | None, Depends(_evaluation_jobs_sort)],
     set_id: str | None = Query(default=None, max_length=100),
 ) -> ApiResponse[EvaluationJobsData]:
-    """評価の履歴（新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。"""
+    """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。"""
     return ApiResponse(
         data=evaluation_store.page(
             set_id=set_id or None,
             allowed=lambda agent_id: _agent_allowed(request, agent_id),
             offset=paging.offset,
             limit=paging.limit,
+            sort=sort,
         )
     )
 

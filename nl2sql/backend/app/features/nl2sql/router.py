@@ -25,10 +25,12 @@ from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
     CursorParams,
     InvalidCursorError,
+    ListSort,
     OffsetParams,
     cursor_params,
     empty_page,
     offset_params,
+    sort_params,
 )
 from pr_backend_core.chat_history_search import ChatHistorySearchRequest
 from pr_backend_core.chat_history_window import chat_history_days
@@ -68,6 +70,7 @@ from .enterprise_ai_client import (
 )
 from .guardrails import GuardrailBlockedError, check_job_input, checked_fields
 from .incremental_store import (
+    HISTORY_LIST_SORT_SQL,
     HISTORY_SORT_DIRECTIONS,
     HISTORY_SORT_KEYS,
     IncrementalVersionConflict,
@@ -215,6 +218,7 @@ from .quality_evaluation_service import (
     QualityEvaluationValidationError,
     quality_evaluation_service,
 )
+from .quality_evaluation_store import RESULT_SORT_SQL
 from .select_ai_readiness import (
     assert_select_ai_credential_ready,
     select_ai_credential_missing_detail,
@@ -1834,11 +1838,24 @@ def list_feedback(
     paging: Annotated[
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
+    # 既定は実行日時の新しい順（画面の「日時」の列は評価した日時なので、列では表せない。#7461）。
+    sort: Annotated[
+        ListSort | None,
+        Depends(
+            sort_params(
+                "created_at", *HISTORY_LIST_SORT_SQL, default="created_at", default_descending=True
+            )
+        ),
+    ],
     rating: str = "all",
     profile_id: str = "",
     q: str = "",
 ) -> ApiResponse[FeedbackListData]:
-    """アプリ内 SQL feedback を Profile/評価/キーワードで一覧する（offset 型。#1891）。"""
+    """アプリ内 SQL feedback を Profile/評価/キーワードで一覧する（offset 型。#1891）。
+
+    `sort`（`question` / `rating` / `rated_at`）と `order` は、ページングの前に全件を並べる
+    （#7461）。
+    """
     if rating not in {"all", "good", "bad", "unrated"}:
         raise HTTPException(status_code=422, detail="rating が不正です。")
     if profile_id.strip():
@@ -1851,6 +1868,7 @@ def list_feedback(
             profile_id=profile_id.strip(),
             query=q.strip(),
             allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            sort=sort,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -2066,13 +2084,21 @@ def quality_evaluation_results(
     paging: Annotated[
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
+    # 既定は評価の Excel の行の順（ケース → 繰り返し）。ケースID の列の順とは限らない（#7461）。
+    sort: Annotated[
+        ListSort | None, Depends(sort_params("case_no", *RESULT_SORT_SQL, default="case_no"))
+    ],
 ) -> ApiResponse[QualityEvaluationResultPage]:
-    """SQL 生成評価結果の明細をページ取得する（offset 型。#1891）。"""
+    """SQL 生成評価結果の明細をページ取得する（offset 型。#1891）。
+
+    `sort`（`case` / `repetition` / `judgement` / `elapsed`）と `order` は、ページングの前に
+    全件を並べる（#7461）。
+    """
     _quality_evaluation_job_for_access(job_id, request)
     try:
         return ApiResponse(
             data=quality_evaluation_service.list_results(
-                job_id=job_id, offset=paging.offset, limit=paging.limit
+                job_id=job_id, offset=paging.offset, limit=paging.limit, sort=sort
             )
         )
     except QualityEvaluationJobNotFoundError as exc:
