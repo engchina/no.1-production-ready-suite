@@ -755,6 +755,34 @@ function EvaluationResult({
   answerGenerated: boolean;
   caseLabels: EvaluationCaseLabels;
 }) {
+  const exportContext = useContext(ResultExportContext);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const download = async () => {
+    if (!exportContext || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const input = exportContext.input;
+      const fallbackRows = Object.entries(caseLabels).map(([case_id, label]) => ({
+        row: Number(case_id.replace("row-", "")) || 0, case_id,
+        question: label.question, evidence: label.evidence.map(item => item.label),
+        standard_answer_preview: null, has_standard_answer: false,
+      }));
+      const file = await api.downloadEvaluationResults(exportContext.jobId, {
+        rows: input?.rows ?? fallbackRows, cases: input?.cases ?? [],
+        profile_name: exportContext.profileName,
+      });
+      saveDownloadedFile(file);
+      if (exportContext.hasSourceWorkbook && file.resultsSource !== "uploaded") {
+        toast.warning(t("evaluation.export.fallback"));
+      } else {
+        toast.success(t("evaluation.export.done"));
+      }
+    } catch (error) {
+      setDownloadError(error instanceof ApiError ? error.message : t("evaluation.export.error"));
+    } finally { setDownloading(false); }
+  };
   const failedMetrics = new Set(metrics.threshold_failures.map((failure) => failure.metric));
   const failureReasons = Object.entries(metrics.failure_reason_counts).filter(
     (entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0
@@ -781,9 +809,26 @@ function EvaluationResult({
             />
           ) : null}
           <PassedBadge passed={metrics.passed} />
+          {/* 評価全体の結果のファイル。位置と文言は Agent・NL2SQL の評価と同じ（#7475）。 */}
+          {exportContext ? (
+            <Button type="button" size="sm" variant="secondary" icon={Download}
+              loading={downloading} onClick={() => void download()}>
+              {t("evaluation.export.action")}
+            </Button>
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {exportContext ? (
+          <p className="text-xs text-fg-muted" data-testid="evaluation-export-helper">
+            <MessageText text={t(
+              exportContext.hasSourceWorkbook
+                ? "evaluation.export.helperUploaded"
+                : "evaluation.export.helperGenerated"
+            )} />
+          </p>
+        ) : null}
+        {downloadError ? <Banner severity="danger">{downloadError}</Banner> : null}
         {EVALUATION_PERSPECTIVES.filter((perspective) => isPerspectiveShown(metrics, perspective)).map((perspective) => (
           <MetricGroup
             key={perspective.id}
@@ -954,17 +999,15 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
   );
 }
 
-/** 合否と閾値に使わない参考の指標。閾値・未達の印は持たない。 */
+/** 合否と閾値に使わない参考の指標。閾値・未達の印は持たず、既定で閉じる（#7475）。 */
 function ReferenceMetrics({ metrics }: { metrics: EvaluationMetrics }) {
-  const titleId = "evaluation-perspective-reference";
   return (
-    <section aria-labelledby={titleId} className="space-y-2" data-testid={titleId}>
-      <div>
-        <h3 id={titleId} className="text-sm font-semibold text-fg">
-          {t("evaluation.reference.title")}
-        </h3>
-        <p className="text-xs text-fg-muted">{t("evaluation.reference.description")}</p>
-      </div>
+    <Disclosure
+      surface="sunken"
+      summary={t("evaluation.reference.title")}
+      data-testid="evaluation-perspective-reference"
+    >
+      <p className="text-xs text-fg-muted">{t("evaluation.reference.description")}</p>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {EVALUATION_REFERENCE_METRICS.map((metric) => {
           const count = metricCaseCount(metrics, metric);
@@ -981,7 +1024,7 @@ function ReferenceMetrics({ metrics }: { metrics: EvaluationMetrics }) {
           );
         })}
       </div>
-    </section>
+    </Disclosure>
   );
 }
 
@@ -992,34 +1035,6 @@ function CaseTable({
   metrics: EvaluationMetrics;
   caseLabels: EvaluationCaseLabels;
 }) {
-  const exportContext = useContext(ResultExportContext);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const download = async () => {
-    if (!exportContext || downloading) return;
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      const input = exportContext.input;
-      const fallbackRows = Object.entries(caseLabels).map(([case_id, label]) => ({
-        row: Number(case_id.replace("row-", "")) || 0, case_id,
-        question: label.question, evidence: label.evidence.map(item => item.label),
-        standard_answer_preview: null, has_standard_answer: false,
-      }));
-      const file = await api.downloadEvaluationResults(exportContext.jobId, {
-        rows: input?.rows ?? fallbackRows, cases: input?.cases ?? [],
-        profile_name: exportContext.profileName,
-      });
-      saveDownloadedFile(file);
-      if (exportContext.hasSourceWorkbook && file.resultsSource !== "uploaded") {
-        toast.warning(t("evaluation.export.fallback"));
-      } else {
-        toast.success(t("evaluation.export.done"));
-      }
-    } catch (error) {
-      setDownloadError(error instanceof ApiError ? error.message : t("evaluation.export.error"));
-    } finally { setDownloading(false); }
-  };
   const results = metrics.case_results;
   // 評価の結果ごとに 1 ページ目から。結果は trace の ID（ケースごとに一意）で見分ける（#1891）。
   const paging = useClientListPaging(
@@ -1039,27 +1054,9 @@ function CaseTable({
           // 見出しの残りの幅を持たせる（ListToolbar は container query の箱なので、幅を内容から決めない）。
           // 狭い幅では見出しの下の行に回す。
           className="min-w-0 grow basis-64"
-          actions={
-            exportContext ? (
-              <Button type="button" variant="secondary" icon={Download}
-                loading={downloading} onClick={() => void download()}>
-                {t("evaluation.export.action")}
-              </Button>
-            ) : undefined
-          }
           testId="evaluation-case-toolbar"
         />
       </div>
-      {exportContext ? (
-        <p className="mb-2 text-xs text-fg-muted" data-testid="evaluation-export-helper">
-          <MessageText text={t(
-            exportContext.hasSourceWorkbook
-              ? "evaluation.export.helperUploaded"
-              : "evaluation.export.helperGenerated"
-          )} />
-        </p>
-      ) : null}
-      {downloadError ? <Banner severity="danger">{downloadError}</Banner> : null}
       <PagedDataTable<EvaluationCaseResult>
         viewport="bounded"
         paginationLabels={paginationLabels()}

@@ -668,8 +668,9 @@ test("失敗した評価でも、終わったケースの結果を表示して�
     });
   });
   const downloaded = page.waitForEvent("download");
-  // 出力はほかの一覧と同じく、一覧のツールバーの中に置く（#7262）。
-  await page.getByTestId("evaluation-case-toolbar").getByRole("button", { name: "Excel をダウンロード" }).click();
+  // 評価全体の結果のファイルは、Agent・NL2SQL と同じく結果の見出しの行に置く。一覧の右は件数だけ（#7475）。
+  await expect(page.getByTestId("evaluation-case-toolbar").getByRole("button")).toHaveCount(0);
+  await page.getByTestId("evaluation-result-card").getByRole("button", { name: "結果 Excel をダウンロード" }).click();
   expect((await downloaded).suggestedFilename()).toBe("evaluation_results.xlsx");
   expect(exportRequests).toHaveLength(1);
 });
@@ -708,13 +709,13 @@ test("アップロードした Excel に結果の列を足してダウンロー�
   };
   await respond("uploaded");
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Excel をダウンロード", exact: true }).click();
+  await page.getByRole("button", { name: "結果 Excel をダウンロード", exact: true }).click();
   expect((await downloaded).suggestedFilename()).toBe("cases_results.xlsx");
   await expect(page.getByText("評価結果の Excel をダウンロードしました。")).toBeVisible();
 
   await respond("generated");
   const fallback = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Excel をダウンロード", exact: true }).click();
+  await page.getByRole("button", { name: "結果 Excel をダウンロード", exact: true }).click();
   await fallback;
   await expect(
     page.getByText("アップロードした Excel を読めなかったため、結果だけの Excel をダウンロードしました。")
@@ -913,7 +914,10 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   await page.goto("/evaluation");await prepareEvaluationRun(page);
   await page.getByRole("button",{name:"評価実行"}).click();
   const group=page.getByTestId("evaluation-perspective-reference");
-  await expect(group.getByRole("heading",{name:"参考の指標",exact:true})).toBeVisible();
+  // 既定で閉じ、キーボードで開ける（#7475）。
+  await expect(page.getByTestId("evaluation-reference-precision_at_10")).toBeHidden();
+  await group.locator("summary").filter({hasText:"参考の指標"}).press("Enter");
+  await expect(page.getByTestId("evaluation-reference-precision_at_10")).toBeVisible();
   await expect(group.locator("[data-testid^='evaluation-reference-']")).toHaveCount(11);
   await expect(page.getByTestId("evaluation-reference-answer_coverage")).toContainText("未評価");
   await expect(page.getByTestId("evaluation-reference-precision_at_10")).toContainText("50%");
@@ -1105,7 +1109,7 @@ test("Excel の三列を全幅で表示し、長い 1 行も表の中で縦横�
   await uploadEvaluationExcel(page,"replacement.xlsx");
   await expect(page.getByTestId("evaluation-import-ready")).toContainText("replacement.xlsx");
   const downloaded=page.waitForEvent("download");
-  await page.getByRole("button",{name:"Excel をダウンロード",exact:true}).click();
+  await page.getByRole("button",{name:"結果 Excel をダウンロード",exact:true}).click();
   expect((await downloaded).suggestedFilename()).toBe("evaluation_results.xlsx");
   expect(exportRequests[0]).toMatchObject({cases:[{query:"合成の質問",standard_answer:standard}],
     rows:[{question:"合成の質問"}],profile_name:"プロファイル A"});

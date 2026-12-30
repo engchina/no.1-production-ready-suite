@@ -71,7 +71,7 @@ export const evaluationJa = {
   "evaluation.ingestionQuality.warning.unsupportedOdtRtf": "ODT・RTF(要変換)",
   "evaluation.ingestionQuality.parser.legacy": "旧形式",
   "evaluation.thresholdFailures": "閾値未達",
-  "evaluation.export.action": "Excel をダウンロード",
+  "evaluation.export.action": "結果 Excel をダウンロード",
   "evaluation.export.done": "評価結果の Excel をダウンロードしました。",
   "evaluation.export.helperUploaded": "アップロードした Excel の各行の右に結果の列を足してダウンロードします。元のシートとセルは変えません。",
   "evaluation.export.helperGenerated": "アップロードした Excel が無い評価は、結果だけの Excel をダウンロードします。",
