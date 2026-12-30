@@ -1184,7 +1184,6 @@ def score_case_answers(
 
     `answers` は最初の質問から順の（回答, その発話までに渡した既知の条件）。採点（回答の正確性・
     正解の文書・必要な根拠）は `EvaluationRunner.run` のケースと同じ関数で行う。
-    製品横断の評価（業務 Agent の Run の採点）は suite（`suite/evaluation`。#3240）が持ち、ここは
     RAG の回答（`SearchResponse`）だけを扱う。
     """
     if not answers:

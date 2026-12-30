@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from scripts.python_quality import PYTHON, git, paths
 
 # 同名の app と tests が複数あるので配備単位で検査する。
-FULL = {"rag/backend", "nl2sql/backend", "agent/backend", "suite/evaluation"}
+FULL = {"rag/backend", "nl2sql/backend", "agent/backend"}
 # 専用の必須 job が、依存をそろえて src と tests の全件を strict で検査する共有 package。
 # 軽量環境には pydantic が無く、BaseModel を継ぐ正しい class も新しい違反と数えてしまう（#7013）。
 DEDICATED = FULL | {

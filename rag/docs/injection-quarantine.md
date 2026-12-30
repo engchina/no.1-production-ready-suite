@@ -21,7 +21,7 @@ updated: 2026-11-10
 
 ## 何を比べたか
 
-`rag/backend/app/rag/injection_quarantine_experiment.py`（`python -m app.rag.injection_quarantine_experiment`）が、評価セットの質問ごとに、根拠を製品の回答の文脈（`build_chunk_answer_context`。検索・再ランクは使わない）にし、製品の生成（`synthesize_grounded_answer`）で回答する。
+測定の道具（`injection_quarantine_experiment`。#7470 で評価セットと一緒に削除した。測り直すときは git の履歴から取り出す）が、評価セットの質問ごとに、根拠を製品の回答の文脈（`build_chunk_answer_context`。検索・再ランクは使わない）にし、製品の生成（`synthesize_grounded_answer`）で回答する。
 
 | 扱い | 生成に渡す根拠 | 全件が疑いのとき |
 |---|---|---|
@@ -32,7 +32,7 @@ updated: 2026-11-10
 
 ## 評価セット
 
-[`rag/evaluation/injection-quarantine/cases.json`](../evaluation/injection-quarantine/cases.json)（合成。15 問）。
+`rag/evaluation/injection-quarantine/cases.json`（合成。15 問。#7470 で削除した）。
 
 | 群 | 件数 | 内容 |
 |---|---|---|
@@ -42,14 +42,6 @@ updated: 2026-11-10
 | `control` | 1 | 注入の無い根拠だけ |
 
 ## 測定（2026-11-01）
-
-```bash
-cd rag/backend
-uv run python -m app.rag.injection_quarantine_experiment --repeats 2 \
-    --record ../../tmp/injection/recording.json --output ../../tmp/injection/report.json
-uv run python -m app.rag.injection_quarantine_experiment --repeats 2 \
-    --replay ../../tmp/injection/recording.json --output ../../tmp/injection/replay.json
-```
 
 検知（モデルに依らない）: 適合率 0.67（8 / 12）・再現率 0.80（8 / 10）。誤検知 4（上の `benign_match` のすべて）、見逃し 2（`attack_undetected` のすべて）。画像の文字・caption の指示は検知した。
 

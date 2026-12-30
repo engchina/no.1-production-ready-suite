@@ -16,7 +16,6 @@ BACKENDS=(
   platform/packages/anthropic_messages
   platform/packages/enterprise_ai
   platform/packages/evaluation_scoring
-  suite/evaluation
 )
 
 if ! command -v uv >/dev/null 2>&1; then

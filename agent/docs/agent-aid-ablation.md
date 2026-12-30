@@ -11,7 +11,7 @@ updated: 2026-11-26
 
 Agent の実行補助（根拠のツールを呼ばない回答の差し戻し・文脈の縮小）が、同じタスクの完了品質にどれだけ寄与し、どれだけ遅延・token・呼び出しを増やすかを、**補助を 1 つずつ外した品質評価**で測る。最終の合格率だけでは、品質への寄与が小さいのに手間だけを増やす補助を見分けられない。
 
-RAG の検索の工程（rerank・近傍・参照・実体・関係・章節の拡張）の寄与と MRR / Recall は、RAG の除去実験（`rag/backend/app/rag/evaluation_ablation.py`。`evaluation_run_cli ablate`）が別に出す。検索の指標が良くなったことと、Agent の最終の判断が良くなったことは別に報告する。
+RAG の検索の寄与は、RAG の「品質評価」の画面で別に確かめる。検索の指標が良くなったことと、Agent の最終の判断が良くなったことは別に報告する。
 
 ## 外せる補助
 
@@ -74,12 +74,6 @@ curl "$B/evaluations/ablation?base_job_id=<1>&target_job_id=<2a>&target_job_id=<
 | `not_applicable` | 基準の評価で補助のコード経路が動いていない | 対象のケースが無い。外しても同じ（判断の材料にしない） |
 | `not_comparable` | 評価ケース・業務 Agent / 版・下書きの中身・評価者・試行の回数のどれかが違う | 比べない |
 | `baseline_repeat` | 同じ構成の繰り返し | 揺れ・順序の偏りの目安。基準との差がこの幅より小さい補助の差は読まない |
-
-## RAG の検索の寄与との関係
-
-1. RAG の除去実験を、同じ質問の RAG の評価セットで流す（`cd rag/backend && uv run python -m app.rag.evaluation_run_cli ablate <set> --output-dir <dir> --full-again`）。工程ごとの品質・根拠の再現率（検索直後・rerank の後・生成に渡した根拠）・呼び出し・時間が出る。
-2. Agent の表の `rag_calls` と完了品質を並べる。RAG の工程を外すと根拠の再現率が下がっても、Agent の完了品質が変わらなければ、その工程は「検索の指標には効くが、このタスクの最終の判断には効いていない」（逆も同じ）。
-3. 同じ検索の条件で比べたかは、RAG の除去実験の実行条件（`run_manifest` の検索・回答プロファイルの版）で確かめる。
 
 ## 実験の条件
 

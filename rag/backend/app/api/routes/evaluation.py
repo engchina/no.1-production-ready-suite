@@ -116,7 +116,7 @@ logger = logging.getLogger(__name__)
 # = 1200 秒。#5280）で打ち切り、上限に達した後のケースは実行せずに失敗として返す。Nginx の
 # 待ち時間（1260 秒。`platform/deploy/suite-nginx.sh` が生成する設定）はこれより長くし、
 # 打ち切った結果を呼び出し元に届ける。
-# 画面と評価 CLI は job の API（`/jobs/run`。#390）に移した。job の全体の上限は
+# 画面は job の API（`/jobs/run`。#390）に移した。job の全体の上限は
 # ケースの数に比例させる（`evaluation_job_time_limit_seconds`。#1430）。同期の API は、外部から
 # 直接呼ぶ利用のために残す。
 EVALUATION_RUN_TIMEOUT_SECONDS = RAG_ANSWER_TIMEOUT_MAX_SECONDS
@@ -151,7 +151,7 @@ async def run_evaluation(
 ) -> ApiResponse[EvaluationMetrics]:
     """golden set を使って RAG 評価を実行する（同期。互換のため残す）。
 
-    評価全体を `EVALUATION_RUN_TIMEOUT_SECONDS` で打ち切る。画面・評価 CLI は job の API
+    評価全体を `EVALUATION_RUN_TIMEOUT_SECONDS` で打ち切る。画面は job の API
     （`POST /jobs/run`。#390）を使う。
     """
     enforce_rate_limit("evaluation", http_request)
