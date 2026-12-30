@@ -5994,7 +5994,7 @@ test("DeepSec は基盤構成からDB構成を確認語つきで解除する", {
 
   const resetConfirmationField = resetSection
     .getByTestId("execution-confirmation-field")
-    .filter({ hasText: "ADMIN_RESET" });
+    .filter({ hasText: "ADMIN_EXECUTE" });
   const resetInput = resetConfirmationField.getByRole("textbox", { name: "実行確認語" });
   const resetButton = resetConfirmationField.getByRole("button", { name: "DeepSec 構成を解除" });
   await expect(resetButton).toBeDisabled();
@@ -6003,7 +6003,7 @@ test("DeepSec は基盤構成からDB構成を確認語つきで解除する", {
   await expect(resetButton).toBeDisabled();
   expect(resetRequests).toBe(0);
 
-  await resetInput.fill("ADMIN_RESET");
+  await resetInput.fill("ADMIN_EXECUTE");
   await expect(resetConfirmationField.getByText("確認済み")).toBeVisible();
   await expect(resetButton).toBeEnabled();
   await resetButton.click();
@@ -6012,7 +6012,7 @@ test("DeepSec は基盤構成からDB構成を確認語つきで解除する", {
   await expect(foundationPanel.getByText("未適用", { exact: true }).first()).toBeVisible();
   await expect(foundationPanel.getByTestId("security-deepsec-reset-section")).toHaveCount(0);
   expect(resetRequests).toBe(1);
-  expect(resetPayload).toEqual({ confirmation: "ADMIN_RESET" });
+  expect(resetPayload).toEqual({ confirmation: "ADMIN_EXECUTE" });
   expect(statusRequests).toBeGreaterThanOrEqual(2);
   expect(planRequests).toBeGreaterThanOrEqual(2);
   expect(entitlementRequests).toBeGreaterThanOrEqual(2);

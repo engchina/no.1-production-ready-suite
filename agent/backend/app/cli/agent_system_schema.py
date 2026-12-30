@@ -4,7 +4,7 @@
     uv run python -m app.cli.agent_system_schema --check
     uv run python -m app.cli.agent_system_schema --initialize [--allow-destructive]
     uv run python -m app.cli.agent_system_schema --recreate \
-        --confirmation RECREATE_AGENT_SYSTEM_TABLES
+        --confirmation ADMIN_EXECUTE
 
 共通 `.env`（platform/.env）の `PLATFORM_ORACLE_*` で接続する。作成・更新は、3 製品共通の
 `PLATFORM_*` と組み込み SYSTEM_ADMIN ロールを先に冪等に用意してから、`AGENT_*` の不足分と

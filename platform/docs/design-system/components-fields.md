@@ -238,7 +238,7 @@ import { DEFAULT_ROADMAP_LABEL, RoadmapBadge, SelectField } from "@production-re
 | 一致しない語を入れたときだけ `aria-invalid="true"`、説明文とバッジを danger 色にする | 空白だけの入力は未入力として扱う |
 | 入力欄は下の操作行（実行・取消）と同じ lg（`--control-height-lg` の 40px、タッチ端末は 44px。#613 で 44px 固定から変更）、`required` / `aria-required`、説明を `aria-describedby`。自動補完・自動修正・スペルチェックをしない。フォーカス中は枠線を `--color-danger-fg` にする（ring は重ねない） | 操作行と同じ高さの段にそろえる（README §4「操作部品の高さと幅」）。確認語は手で入力させる |
 | 実行 / キャンセル等の操作は `actions` で渡し、区切り線（`border-t`）の下に置く。640px 未満は縦に並べる | 確認語と実行を 1 つの区画にまとめる（README §4「カード内の操作行」） |
-| **一致の判定は呼び出し側**（`confirmed`）。前後の空白を許すかどうか・確認語の値は製品が決める | backend の確認と同じ規則で判定するため。`packages/ui` は業務の語を知らない |
+| **一致の判定は呼び出し側**（`confirmed`）。前後の空白を許すかどうかは製品が決める。**確認語の値は、固定なら `ADMIN_EXECUTE`、対象が 1 つでその名前を入れさせる操作は対象の名前**（[D-7448](../../../docs/decisions/D-7448-one-confirmation-word.md)） | backend の確認と同じ規則で判定するため。`packages/ui` は業務の語を知らない |
 | 文言は `labels` で差し替える。未指定の項目は既定（`DEFAULT_EXECUTION_CONFIRMATION_LABELS`：実行確認語 / 必須 / 入力条件: {phrase} / 未入力 / 不一致 / 確認済み） | 3 製品で同じ語をそろえる。製品固有の見出し（Agent の「確認入力」）や system-settings の上書き可能な文言は `labels` で渡す |
 
 ```tsx

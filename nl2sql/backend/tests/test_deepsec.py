@@ -2430,7 +2430,8 @@ def test_apply_application_context_compile_error_marks_step_failed(
     assert "compile error" in plan["steps"][1]["error_message"]  # type: ignore[index]
 
 
-@pytest.mark.parametrize("confirmation", ["", "ADMIN_EXECUTE", "admin_reset"])
+# 固定の確認語は ADMIN_EXECUTE だけ（D-7448）。
+@pytest.mark.parametrize("confirmation", ["", "ADMIN_RESET", "admin_execute"])
 def test_reset_requires_confirmation_before_oracle_or_state(
     monkeypatch: pytest.MonkeyPatch,
     confirmation: str,
@@ -2450,14 +2451,14 @@ def test_reset_requires_confirmation_before_oracle_or_state(
 
     def fail_if_executed(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
         executed.append(True)
-        raise AssertionError("Oracle executor must not run without ADMIN_RESET confirmation")
+        raise AssertionError("Oracle executor must not run without ADMIN_EXECUTE confirmation")
 
     monkeypatch.setattr(
         "app.security.deepsec.oracle_statement_executor.execute",
         fail_if_executed,
     )
 
-    with pytest.raises(SecurityApiError, match="confirmation=ADMIN_RESET"):
+    with pytest.raises(SecurityApiError, match="confirmation=ADMIN_EXECUTE"):
         service.reset("V001", confirmation, _principal())
 
     assert executed == []

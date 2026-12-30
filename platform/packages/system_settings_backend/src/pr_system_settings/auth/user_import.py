@@ -28,7 +28,7 @@ from .domain import FIXED_ADMIN_LOGIN_USER_ID, REGISTRATION_SOURCE_CSV, UserReco
 USER_IMPORT_DELETE_AFTER_DAYS: Final = 30
 # CSV で登録した有効なユーザーのうち、この割合（%）を超えて無効にするときは確認の語を求める。
 USER_IMPORT_DISABLE_CONFIRM_PERCENT: Final = 10
-USER_IMPORT_CONFIRMATION: Final = "無効化"
+USER_IMPORT_CONFIRMATION: Final = "ADMIN_EXECUTE"
 USER_IMPORT_MAX_BYTES: Final = 5 * 1024 * 1024
 
 # 列名の並びは、ログインユーザー ID・表示名・所属部門・所属グループ。

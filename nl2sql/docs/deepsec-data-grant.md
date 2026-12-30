@@ -139,7 +139,7 @@ rollback できないため、どの文で止まっても「SELECT があり、D
 |---|---|
 | Data Grant の作成・更新 | `SET USE DATA GRANTS ONLY ... ENABLED` → `DROP DATA GRANT IF EXISTS` → `CREATE OR REPLACE DATA GRANT` → `GRANT SELECT ... TO NL2SQL_APP_DB_ROLE` |
 | 対象を使う最後の Data Grant の削除 | SELECT の REVOKE（REVOKE 後も `DBA_TAB_PRIVS` に残っていたら ORA-20003 で止める）→ `DROP DATA GRANT` → `SET USE DATA GRANTS ONLY ... DISABLED` |
-| DeepSec 構成の解除（`ADMIN_RESET`） | 管理対象の SELECT の REVOKE → DATA GRANTS ONLY の無効化 → Data Grant の DROP → …… → `DROP ROLE NL2SQL_APP_DB_ROLE` |
+| DeepSec 構成の解除 | 管理対象の SELECT の REVOKE → DATA GRANTS ONLY の無効化 → Data Grant の DROP → …… → `DROP ROLE NL2SQL_APP_DB_ROLE` |
 
 Data Grant の適用が Oracle の文の途中で止まった場合は、そのロールの保存済み Data Grant を
 `APPLY_STATUS = 'FAILED'`（`APPLY_ERROR_MESSAGE` に失敗の文）にする。predicate は

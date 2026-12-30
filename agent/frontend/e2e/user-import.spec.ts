@@ -10,7 +10,7 @@ test("CSV からユーザーを取り込み、一時パスワードを発行す�
   });
   await page.getByRole("radio", { name: "一般利用" }).check();
   await page.getByTestId("user-import-check").click();
-  await page.locator("#user-import-confirmation").fill("無効化");
+  await page.locator("#user-import-confirmation").fill("ADMIN_EXECUTE");
   await page.getByTestId("user-import-apply").click();
   await expect(page.getByTestId("security-users-count")).toContainText("1,500");
   expect(received.applied[0]).toContain("synthetic-digest");

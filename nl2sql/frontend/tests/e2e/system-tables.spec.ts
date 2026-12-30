@@ -584,22 +584,32 @@ test("全再作成は実行確認語の完全一致まで実行できない", { 
   }
   const field = card.getByRole("textbox", { name: "実行確認語" });
 
-  // 未入力・不一致(ADMIN_EXECUTE を含む)では実行できない。
+  // 未入力・不一致（前の製品ごとの語を含む。D-7448）では実行できない。
   await expect(trigger).toBeDisabled();
-  await field.fill("ADMIN_EXECUTE");
+  await field.fill("RECREATE_NL2SQL_SYSTEM_TABLES");
   await expect(confirmationField.getByText("不一致")).toBeVisible();
   await expect(trigger).toBeDisabled();
   expect(recreateRequests).toBe(0);
 
-  await field.fill("RECREATE_NL2SQL_SYSTEM_TABLES");
+  await field.fill("ADMIN_EXECUTE");
   await expect(confirmationField.getByText("確認済み")).toBeVisible();
   await expect(trigger).toBeEnabled();
   await trigger.click();
+
+  // 確認語の後に、消す内容を確認ダイアログでも承認させる（D-7448）。やめると実行しない。
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("NL2SQL の DB データを削除しますか？");
+  await expectNoPageHorizontalOverflow(page);
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(recreateRequests).toBe(0);
+  await trigger.click();
+  await dialog.getByRole("button", { name: "すべて再作成" }).click();
   await expect(page.getByText("システムテーブルをすべて再作成しました。")).toBeVisible();
   expect(recreateRequests).toBe(1);
   expect(requestBody).toEqual({
     recreate: true,
-    confirmation: "RECREATE_NL2SQL_SYSTEM_TABLES",
+    confirmation: "ADMIN_EXECUTE",
   });
   // 成功後は確認語がクリアされ再度実行不可に戻る。
   await expect(trigger).toBeDisabled();
@@ -707,13 +717,14 @@ test("再作成確認は再取得・失敗時に解除し、取得失敗中は�
   const card = page.locator("#system-tables");
   const field = card.getByRole("textbox", { name: "実行確認語" });
   const recreate = card.getByRole("button", { name: "すべて再作成" });
-  await field.fill("RECREATE_NL2SQL_SYSTEM_TABLES");
+  await field.fill("ADMIN_EXECUTE");
   await recreate.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "すべて再作成" }).click();
   await expect.poll(() => operations).toBe(1);
   await expect(field).toHaveValue("");
   await expect(recreate).toBeDisabled();
   await expect(field).toBeEnabled();
-  await field.fill("RECREATE_NL2SQL_SYSTEM_TABLES");
+  await field.fill("ADMIN_EXECUTE");
   failStatus = true;
   await card.getByRole("button", { name: "最新情報を取得" }).click();
   await expect(field).toHaveValue("");

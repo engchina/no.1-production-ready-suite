@@ -26,7 +26,7 @@ afterEach(() => {
   host.remove();
 });
 
-const PHRASE = "RECREATE_DEMO_SYSTEM_TABLES";
+const PHRASE = "ADMIN_EXECUTE";
 
 const ORPHANED = {
   name: "DEMO_ITEMS_PARENT_FK",

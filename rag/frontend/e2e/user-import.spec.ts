@@ -48,7 +48,7 @@ test("CSV を確認してから取り込み、一時パスワードをまとめ�
   await result.getByRole("button", { name: /^更新/ }).click();
   await expect(result).toContainText("変更前: 部門 Z / グループ 1");
   await expect(page.getByTestId("user-import-apply")).toBeDisabled();
-  await page.locator("#user-import-confirmation").fill("無効化");
+  await page.locator("#user-import-confirmation").fill("ADMIN_EXECUTE");
   await noOverflow();
   await page.screenshot({ path: testInfo.outputPath("user-import-review.png"), fullPage: true });
   await page.getByTestId("user-import-apply").click();

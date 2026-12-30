@@ -107,7 +107,7 @@ export async function mockUserImport(page: MockPage) {
     } else if (pathname.endsWith("/import")) {
       await json({
         columns: ["職員番号", "氏名", "所属部門", "所属グループ"],
-        confirmation: "無効化",
+        confirmation: "ADMIN_EXECUTE",
         disable_confirm_percent: 10,
         delete_after_days: 30,
       });

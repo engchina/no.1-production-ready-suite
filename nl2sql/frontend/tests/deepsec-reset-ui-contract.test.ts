@@ -79,7 +79,7 @@ test("DeepSec reset confirmation は大きな赤い外枠で実行計画前に�
   assert.doesNotMatch(foundationPanel, /rounded-md border border-danger-border bg-danger-subtle p-3/u);
 
   const planTitleIndex = foundationPanel.indexOf("security-deepsec-foundation-plan-title");
-  const resetConfirmationIndex = foundationPanel.indexOf("ADMIN_RESET_CONFIRMATION");
+  const resetConfirmationIndex = foundationPanel.indexOf("resetConfirmation");
 
   assert.notEqual(planTitleIndex, -1);
   assert.notEqual(resetConfirmationIndex, -1);

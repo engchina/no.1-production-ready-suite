@@ -26,6 +26,7 @@ from app.features.settings.system_schema import (
     MANAGED_TABLES,
     MIGRATIONS,
     PRESERVED_TABLES,
+    RECREATE_CONFIRMATION,
     SystemSchemaActiveJobsError,
     SystemSchemaBusyError,
     SystemSchemaError,
@@ -526,11 +527,14 @@ def test_database_lease_rejects_concurrency_and_allows_expired_takeover() -> Non
     assert state.owner == "second"
 
 
-def test_recreate_requires_exact_confirmation_before_database_access() -> None:
+@pytest.mark.parametrize("confirmation", ["wrong", "RECREATE_NL2SQL_SYSTEM_TABLES"])
+def test_recreate_requires_exact_confirmation_before_database_access(confirmation: str) -> None:
+    """固定の確認語は ADMIN_EXECUTE だけ（D-7448）。"""
+    assert RECREATE_CONFIRMATION == "ADMIN_EXECUTE"
     manager = SystemSchemaManager(lambda: pytest.fail("database must not be accessed"))
 
     with pytest.raises(SystemSchemaError) as error:
-        manager.initialize(recreate=True, confirmation="wrong")
+        manager.initialize(recreate=True, confirmation=confirmation)
 
     assert error.value.code == "SCHEMA_RECREATE_CONFIRMATION_REQUIRED"
     assert error.value.status_code == 422

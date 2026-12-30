@@ -35,7 +35,7 @@ test(
     await expect(recreate).toBeDisabled();
     expect(mockApi.lastRequest("POST", "/api/settings/database/system-tables/initialize")).toBeUndefined();
 
-    await confirmation.fill("RECREATE_AGENT_SYSTEM_TABLES");
+    await confirmation.fill("ADMIN_EXECUTE");
     await expect(recreateSection.getByText("確認済み", { exact: true })).toBeVisible();
     await expect(recreate).toBeEnabled();
     await expectNoPageHorizontalOverflow(page);
