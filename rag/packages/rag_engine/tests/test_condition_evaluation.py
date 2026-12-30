@@ -227,7 +227,8 @@ def test_reason_lists_each_contradiction_with_the_original_text() -> None:
     ]
     scores = score_judgement(inputs, _output(claims, [{"point_id": "P1", "covered": True}, {"point_id": "P2", "covered": True}]))
     assert (
-        scores["correctness_reason"] == "標準回答と食い違う主張が 1 件あります。\n1. 回答: 「項目Aは3です。」\n   標準回答: 「項目Aは5。」"
+        scores["correctness_reason"] == "期待する回答の要点と食い違う主張が 1 件あります。\n1. 回答: 「項目Aは3です。」\n"
+        "   期待する回答の要点: 「項目Aは5。」"
     )
     assert scores["correctness_claims"][0] == {
         "verdict": "contradicted",
@@ -342,7 +343,10 @@ def test_reservation_only_answer_scores_zero_without_calling_it_a_contradiction(
     )
     scores = score_judgement(inputs, output)
     assert scores["answer_correctness"] == 0.0
-    assert scores["correctness_reason"] == "標準回答と合う主張がありません（標準回答に具体的な答えが無いか、回答が質問に答えていません）。"
+    assert (
+        scores["correctness_reason"]
+        == "期待する回答の要点と合う主張がありません（要点に具体的な答えが無いか、回答が質問に答えていません）。"
+    )
     assert "食い違う" not in scores["correctness_reason"]
 
 
@@ -381,7 +385,7 @@ def test_coverage_does_not_override_correctness(standard_answer: str, verdict: s
     scores = score_judgement(inputs, output)
     assert (scores["answer_correctness"], scores["answer_coverage"]) == (correctness, 1.0)
     if verdict == "not_in_standard":
-        assert "標準回答に具体的な答えが無いか" in scores["correctness_reason"]
+        assert "要点に具体的な答えが無いか" in scores["correctness_reason"]
 
 
 def test_contradiction_reason_quotes_the_claim_with_its_condition() -> None:
@@ -407,9 +411,9 @@ def test_contradiction_reason_quotes_the_claim_with_its_condition() -> None:
     scores = score_judgement(inputs, output)
     assert scores["answer_correctness"] == 0.0
     assert scores["correctness_reason"] == (
-        "標準回答と食い違う主張が 1 件あります。\n"
+        "期待する回答の要点と食い違う主張が 1 件あります。\n"
         "1. 回答: 「全体を再起動する場合、サービスAの確認は不要。」\n"
-        "   標準回答: 「全体を再起動したときは、サービスAの起動を確かめる。」"
+        "   期待する回答の要点: 「全体を再起動したときは、サービスAの起動を確かめる。」"
     )
     assert scores["correctness_claims"][0]["answer"] == "全体を再起動する場合について説明します。 サービスAの確認は不要です。"
 

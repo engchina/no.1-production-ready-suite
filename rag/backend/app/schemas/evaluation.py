@@ -336,45 +336,6 @@ class EvaluationEvidence(BaseModel):
         return self
 
 
-# 案内すべき画面の数・別名の数・名前の長さの上限（#2402）。
-EVALUATION_MAX_SCREENS = 20
-EVALUATION_MAX_SCREEN_ALIASES = 10
-EVALUATION_SCREEN_NAME_MAX_CHARS = 200
-
-
-class EvaluationScreen(BaseModel):
-    """回答が案内すべき画面（#2402）。名前と、同じ画面の別の呼び方（別名）。
-
-    回答の手順の見出しに名前か別名が出れば、その画面を案内したとみなす（文字の比較は NFKC・
-    大小文字・空白を無視する）。
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(..., min_length=1, max_length=EVALUATION_SCREEN_NAME_MAX_CHARS)
-    aliases: list[str] = Field(default_factory=list, max_length=EVALUATION_MAX_SCREEN_ALIASES)
-
-    @field_validator("name")
-    @classmethod
-    def validate_name(cls, value: str) -> str:
-        """前後の空白を除き、空の名前を拒否する。"""
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("画面の名前を入力してください。")
-        return cleaned
-
-    @field_validator("aliases")
-    @classmethod
-    def validate_aliases(cls, value: list[str]) -> list[str]:
-        """前後の空白を除き、空の別名・長すぎる別名を拒否する。"""
-        cleaned = _clean_phrase_list(value)
-        if any(len(item) > EVALUATION_SCREEN_NAME_MAX_CHARS for item in cleaned):
-            raise ValueError(
-                f"画面の別名は {EVALUATION_SCREEN_NAME_MAX_CHARS} 文字以内にしてください。"
-            )
-        return list(dict.fromkeys(cleaned))
-
-
 class EvaluationCase(EvaluationHandlingExpectation):
     """評価入力。本文・位置の根拠、正解文書、標準回答・必須要点を持つ。
 
@@ -1106,7 +1067,6 @@ class EvaluationImportRow(BaseModel):
     evidence: list[str] = Field(default_factory=list)
     standard_answer_preview: str | None = None
     has_standard_answer: bool = False
-    required_answer_points: list[str] = Field(default_factory=list)
     expected_verdict: str | None = None
     group: str | None = None
 

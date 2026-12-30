@@ -362,12 +362,6 @@ function EvaluationImportPreview({ rows, cases }: { rows: EvaluationImportRow[];
           className: "min-w-[16rem] whitespace-pre-wrap break-words text-xs text-fg-muted",
           render: row => answers.get(row.case_id) ?? row.standard_answer_preview ?? "—",
         },
-        {
-          key: "screens",
-          header: t("evaluation.import.column.screens"),
-          className: "min-w-[12rem] whitespace-pre-wrap break-words text-xs text-fg-muted",
-          render: row => row.required_answer_points?.join("\n") || "—",
-        },
         // 任意の列は、書いた行があるときだけ出す（#7147）。
         ...(["expected_verdict", "group"] as const).filter(key => rows.some(row => row[key])).map(key => ({
           key,

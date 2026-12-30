@@ -1,4 +1,4 @@
-"""品質評価の Excel 入力。質問・根拠・標準回答・必須要点を読む。
+"""品質評価の Excel 入力。質問・根拠・期待する回答の要点を読む。
 
 本文と位置を指定した根拠は取得率、文書だけの指定は MRR の評価入力にする。
 構造の検証とナレッジベース内の文書の解決を分ける。
@@ -31,7 +31,6 @@ from app.schemas.evaluation import (
     EvaluationCase,
     EvaluationEvidence,
     EvaluationImportIssue,
-    EvaluationScreen,
 )
 
 # アップロードの上限。評価は 1 行ごとに回答を生成するため、行数は job の時間の上限
@@ -57,8 +56,7 @@ _AUXILIARY_SHEET_TITLES = frozenset(
 )
 QUESTION_HEADER = "質問"
 EVIDENCE_HEADER = "期待する根拠"
-STANDARD_ANSWER_HEADER = "標準回答"
-SCREENS_HEADER = "必須の回答要点"
+STANDARD_ANSWER_HEADER = "期待する回答の要点"
 # 質問への答えになる判定（正しい / 誤り など）と、自由な分類（#7147）。
 VERDICT_HEADER = "期待する判定"
 GROUP_HEADER = "分類"
@@ -68,7 +66,6 @@ HEADERS = (
     QUESTION_HEADER,
     EVIDENCE_HEADER,
     STANDARD_ANSWER_HEADER,
-    SCREENS_HEADER,
     VERDICT_HEADER,
     GROUP_HEADER,
     PROCESS_HEADER,
@@ -90,6 +87,8 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     "standard_answer": (
         STANDARD_ANSWER_HEADER,
+        # 前の見出し（#7457）。手元の Excel をそのまま使えるように読む。
+        "標準回答",
         "回答",
         "期待する回答",
         "reference",
@@ -97,7 +96,6 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
         "expected_answer",
         "standard_answer",
     ),
-    "screens": (SCREENS_HEADER, "required_answer_points"),
     "verdict": (VERDICT_HEADER, "expected_verdict"),
     "group": (GROUP_HEADER,),
 }
@@ -105,13 +103,9 @@ _COLUMN_LABELS = {
     "question": QUESTION_HEADER,
     "evidence": EVIDENCE_HEADER,
     "standard_answer": STANDARD_ANSWER_HEADER,
-    "screens": SCREENS_HEADER,
     "verdict": VERDICT_HEADER,
     "group": GROUP_HEADER,
 }
-# 画面の別名の接頭辞と、別名の区切り（読点・カンマ）。
-_ALIAS_PREFIXES = ("別名", "alias", "aliases")
-_ALIAS_SEPARATOR = re.compile(r"\s*[、,，]\s*")
 # 見出しの末尾の注記（「質問（必須）」など）は無視する。
 _HEADER_NOTE = re.compile(r"[（(][^）)]*[）)]\s*$")
 _PART_SEPARATOR = re.compile(r"\s*[|｜]\s*")
@@ -222,9 +216,6 @@ class EvaluationExcelRow:
     question: str
     evidence: tuple[EvidenceSpec, ...] = ()
     standard_answer: str | None = None
-    # 案内すべき画面と、書いた元の行（#2402）。
-    screens: tuple[EvaluationScreen, ...] = ()
-    screen_lines: tuple[str, ...] = ()
     expected_verdict: str | None = None
     group: str | None = None
 
@@ -361,7 +352,7 @@ def parse_evaluation_workbook(data: bytes) -> EvaluationExcelParse:
                     column=None,
                     message=(
                         f"1 行目に「{QUESTION_HEADER}」の見出しがありません。"
-                        "テンプレートの見出し（質問・期待する根拠・標準回答）を使ってください。"
+                        "テンプレートの見出し（質問・期待する根拠・期待する回答の要点）を使ってください。"
                     ),
                 )
             )
@@ -444,7 +435,7 @@ def _parse_row(
     if standard_answer is not None and len(standard_answer) > STANDARD_ANSWER_MAX_CHARS:
         issue(
             "standard_answer",
-            f"標準回答は {STANDARD_ANSWER_MAX_CHARS} 文字以内にしてください"
+            f"期待する回答の要点は {STANDARD_ANSWER_MAX_CHARS} 文字以内にしてください"
             f"（{len(standard_answer)} 文字）。",
         )
     for column in ("verdict", "group"):
@@ -454,8 +445,6 @@ def _parse_row(
                 f"{_COLUMN_LABELS[column]}は {EVALUATION_LABEL_MAX_CHARS} 文字以内にしてください"
                 f"（{len(cells[column])} 文字）。",
             )
-    screen_lines = [line.strip() for line in cells.get("screens", "").split("\n") if line.strip()]
-    screens: list[EvaluationScreen] = []
     lines = [line.strip() for line in cells.get("evidence", "").split("\n") if line.strip()]
     if len(lines) > EVALUATION_EVIDENCE_MAX_LINES:
         issue(
@@ -479,34 +468,11 @@ def _parse_row(
             question=question,
             evidence=tuple(evidence),
             standard_answer=standard_answer,
-            screens=tuple(screens),
-            screen_lines=tuple(screen_lines),
             expected_verdict=cells.get("verdict") or None,
             group=cells.get("group") or None,
         ),
         [],
     )
-
-
-def parse_screen_line(line: str) -> EvaluationScreen | str:
-    """「案内すべき画面」の 1 行（`<名前> | 別名: <別名>、<別名>`）を読む。読めなければ理由の文。"""
-    head, *parts = _PART_SEPARATOR.split(line.strip())
-    aliases: list[str] = []
-    for raw in parts:
-        part = raw.strip()
-        if not part:
-            continue
-        value = _labelled_value(part, _ALIAS_PREFIXES)
-        if value is None:
-            return (
-                f"「{part}」を読めません。"
-                "別名は「画面の名前 | 別名: 呼び方、呼び方」と書いてください。"
-            )
-        aliases.extend(item for item in _ALIAS_SEPARATOR.split(value) if item.strip())
-    try:
-        return EvaluationScreen(name=head, aliases=aliases)
-    except ValidationError as exc:
-        return _validation_message(exc)
 
 
 def parse_evidence_line(line: str) -> EvidenceSpec | str:
@@ -790,7 +756,6 @@ def build_evaluation_cases(
                     equivalent_document_ids=equivalents,
                     required_evidence=required,
                     standard_answer=row.standard_answer,
-                    required_answer_points=list(row.screen_lines),
                     expected_verdict=row.expected_verdict,
                     group=row.group,
                 )
@@ -921,10 +886,6 @@ _HEADER_NOTES = {
         "確認や保留を期待するときも、期待する返し方を文で書きます"
         "（例: 資料に記載がないため答えられないと伝える）。空欄の行の正確性は未評価です。"
     ),
-    SCREENS_HEADER: (
-        "任意。回答で説明すべき必須要点を 1 行に 1 つ書きます。"
-        "標準回答がある行の参考の網羅率に使い、正確性の採点や合否には使いません。"
-    ),
     VERDICT_HEADER: (
         "任意。答えが決まった値の 1 つになる質問で、期待する値を書きます（例: 正しい、誤り）。"
         "同じ意味には同じ語を使い、期待する値の全種類の行を入れます。合否には使いません。"
@@ -935,7 +896,7 @@ _HEADER_NOTES = {
         "担当者の記録用で、評価・取り込みでは読みません。"
     ),
 }
-_COLUMN_WIDTHS = (48, 56, 64, 48, 18, 18, 64)
+_COLUMN_WIDTHS = (48, 56, 64, 18, 18, 64)
 _GUIDE_HEADINGS = frozenset(
     {
         "指標と必要な入力",
@@ -977,12 +938,6 @@ _GUIDE_ROWS: tuple[tuple[str, ...], ...] = (
         "空欄の行の正確性は未評価です。",
     ),
     (
-        SCREENS_HEADER,
-        "任意",
-        "回答で説明すべき必須要点を 1 行に 1 つ書きます。条件・例外・手順も含められます。",
-        "意味上の正確性の比較に使います。",
-    ),
-    (
         VERDICT_HEADER,
         "任意",
         "「正しい / 誤り」「該当する / しない」のように、答えが決まった値の 1 つになる質問の答え。"
@@ -1022,14 +977,14 @@ _GUIDE_ROWS: tuple[tuple[str, ...], ...] = (
     (
         "回答",
         "回答の正確性",
-        "標準回答。必須の回答要点は参考の網羅率に使います。",
-        "標準回答と意味上合うかを判定します。"
-        "100% でも回答の完全性や標準回答にない補足の正しさは保証しません。",
+        "期待する回答の要点。",
+        "期待する回答の要点と意味上合うかを判定します。"
+        "100% でも回答の完全性や期待する回答の要点にない補足の正しさは保証しません。",
     ),
     (
         "回答",
         "判定の正解率・F1（参考）",
-        "期待する判定。標準回答が無くても測ります。",
+        "期待する判定。期待する回答の要点が無くても測ります。",
         "回答が述べた判定と期待する判定の一致。F1 は判定の値ごとに計算し、その平均も出します。"
         "どの判定も述べていない回答は不一致です。合否には使いません。",
     ),
@@ -1079,9 +1034,9 @@ _GUIDE_ROWS: tuple[tuple[str, ...], ...] = (
         "例: 製品マニュアル.pdf | p.3-4 | 章節: 初期設定 | 抜粋: 電源を入れる",
     ),
     (
-        "根拠も標準回答も空",
+        "「期待する根拠」も「期待する回答の要点」も空",
         "",
-        "前提情報がない指標は未評価です。保留を期待するなら、その返し方を標準回答に書きます。",
+        "前提情報がない指標は未評価です。保留を期待するなら、その返し方を「期待する回答の要点」に書きます。",
         "例: 来月の天気を教えてください。",
     ),
     (),
@@ -1159,15 +1114,13 @@ _EXAMPLE_ROWS: tuple[tuple[str, ...], ...] = (
         "初期設定の手順を教えてください。",
         "製品マニュアル.pdf | p.12 | 章節: 初期設定",
         "電源を入れ、画面の案内に従って言語と時刻を設定します。",
-        "PDF の位置、標準回答と必須要点を指定する例。",
-        "電源を入れる\n言語と時刻を設定する",
+        "PDF の位置と、期待する回答の要点を指定する例。",
     ),
     (
         "通知が表示されないときはどうすればよいですか？",
         "操作手順.docx | p.8",
         "",
-        "必須要点と回答の過程を書く例。回答の過程は記録用で、評価には使いません。",
-        "設定画面を開く\n通知を有効にする",
+        "回答の過程を書く例。回答の過程は記録用で、評価には使いません。",
         "",
         "",
         "【回答の手順】\n1. 設定画面を開く\n2. 通知を有効にする\n"
@@ -1178,7 +1131,6 @@ _EXAMPLE_ROWS: tuple[tuple[str, ...], ...] = (
         "製品マニュアル.pdf | p.20",
         "誤りです。保証の期間は納品日から数えます。",
         "正誤を判定する質問の例。期待する判定と分類を書きます。",
-        "",
         "誤り",
         "保証",
     ),
@@ -1186,50 +1138,43 @@ _EXAMPLE_ROWS: tuple[tuple[str, ...], ...] = (
         "操作対象を指定せずに変更を依頼した場合はどうしますか？",
         "",
         "どの対象を変更するかを利用者に確認してから案内します。",
-        "先に確認すべき質問の例。確認を期待する返し方を標準回答に書きます。",
-        "",
+        "先に確認すべき質問の例。確認を期待する返し方を「期待する回答の要点」に書きます。",
     ),
     (
         "申請の前に確かめることは何ですか？",
         "操作手順.docx | p.3 | 抜粋: 申請の前に",
         "",
         "Word（PDF にしたもの）のページと本文の抜粋。",
-        "",
     ),
     (
         "新しい機能の概要を教えてください。",
         "説明資料.pptx | スライド: 3",
         "",
         "PowerPoint のスライドの番号。",
-        "",
     ),
     (
         "プラン B の月額はいくらですか？",
         "料金表.xlsx | シート: 料金 | 行: 10-12",
         "",
         "表計算のシートと行。",
-        "",
     ),
     (
         "対象となる方を教えてください。",
         "よくある質問.md | 章節: はじめに\nよくある質問.md | 抜粋: 対象となる方",
         "",
         "Markdown の章節と抜粋。セル内の改行で根拠を二つ指定します。",
-        "",
     ),
     (
         "保証の期間はどれくらいですか？",
         "文書ID: 0123456789abcdef | p.5",
         "",
         "文書 ID で同じ名前の文書を区別します。実際の ID は文書一覧で確認してください。",
-        "",
     ),
     (
         "来月の天気を教えてください。",
         "",
         "資料に記載がないため答えられないと伝えます。",
-        "保留を期待する例。答えられない旨の返し方を標準回答に書きます。",
-        "",
+        "保留を期待する例。答えられない旨の返し方を「期待する回答の要点」に書きます。",
     ),
 )
 _DOCUMENT_HEADERS = ("ファイル名", "文書 ID", "形式", "ページ数 / シート名", "アップロード日")
@@ -1251,7 +1196,6 @@ class EvaluationTemplateRow:
     question: str
     evidence: Sequence[str] = ()
     standard_answer: str | None = None
-    required_answer_points: Sequence[str] = ()
     expected_verdict: str | None = None
     group: str | None = None
 
@@ -1261,7 +1205,10 @@ def evaluation_cases_xlsx(
     *,
     documents: Sequence[EvaluationDocumentRef] = (),
 ) -> bytes:
-    """評価リクエストの Excel（テンプレートと同じ形）。`rows` は（質問, 根拠の行, 標準回答）。"""
+    """評価リクエストの Excel（テンプレートと同じ形）。
+
+    `rows` は（質問, 根拠の行, 期待する回答の要点）。
+    """
     book = Workbook()
     sheet = book.active or book.create_sheet()
     sheet.title = CASES_SHEET_TITLE
@@ -1274,7 +1221,6 @@ def evaluation_cases_xlsx(
                 row.question,
                 "\n".join(row.evidence),
                 row.standard_answer or "",
-                "\n".join(row.required_answer_points),
                 row.expected_verdict or "",
                 row.group or "",
             ],

@@ -89,7 +89,7 @@ for (const viewport of [
       await expect(guide).toHaveAttribute("data-state", "closed");
       await guide.locator("summary").click();
       await expect(guide).toHaveAttribute("data-state", "open");
-      await expect(guide).toContainText("標準回答には期待する答えの結論・数値・手順を書きます");
+      await expect(guide).toContainText("期待する回答の要点には、結論・数値・手順を書きます");
       if (viewport.name === "desktop") {
         const suiteBox = await suite.boundingBox();
         expect(suiteBox && suiteBox.height).toBeLessThan(120);
@@ -372,7 +372,7 @@ for (const viewport of [
 
       const ready = page.getByTestId("evaluation-import-ready");
       await expect(ready).toContainText("cases.xlsx: 2 件のケースを評価できます。");
-      await expect(ready).toContainText("標準回答あり 1 件・標準回答なし 1 件（回答の正確性は未評価）");
+      await expect(ready).toContainText("期待する回答の要点あり 1 件・なし 1 件（回答の正確性は未評価）");
       const preview = page.getByTestId("evaluation-import-preview");
       await expect(preview.getByRole("row", { name: /経費精算の締め日/ })).toContainText("経費精算規程.pdf | p.3");
       await expect(preview.getByRole("row", { name: /社員食堂/ })).toContainText("必要な根拠の取得率は未評価");
@@ -423,7 +423,7 @@ for (const viewport of [
       await expect(evidence.getByRole("listitem").filter({ hasText: "出張旅費規程.docx" })).toContainText(
         "見つからない"
       );
-      // 応答の判断の列は無い（保留・確認の期待は標準回答に書き、回答の正確性で採点する。#5068）。
+      // 応答の判断の列は無い（保留・確認の期待は期待する回答の要点に書き、回答の正確性で採点する。#5068）。
       await expect(table.getByRole("columnheader", {name:/応答の判断/})).toHaveCount(0);
       await expectNoPageOverflow(page);
     }
@@ -785,7 +785,7 @@ function evaluationMetricsWithTimedOutCase() {
   };
 }
 
-test("標準回答があっても判定を完了できなければ「標準回答が必要」ではなく判定できなかった件数を出す (#5781)", async ({page}, testInfo)=>{
+test("期待する回答の要点があっても判定を完了できなければ「期待する回答の要点が必要」ではなく判定できなかった件数を出す (#5781)", async ({page}, testInfo)=>{
   const base=evaluationMetrics("standard");
   const failed={status:"error",message:"評価を完了できませんでした。回答は保存されています。",answer_correctness:null,answer_coverage:null,passed:null,claims:[],points:[]};
   const metrics={...base,answer_correctness:null,metric_case_counts:{...base.metric_case_counts,answer_correctness:0},
@@ -796,7 +796,7 @@ test("標準回答があっても判定を完了できなければ「標準回�
   const card=page.getByTestId("evaluation-metric-answer_correctness");
   await expect(card).toContainText("未評価");
   await expect(card.getByTestId("evaluation-judge-incomplete-answer_correctness")).toHaveText(`判定できなかった ${base.case_results.length} 件`);
-  await expect(card).not.toContainText("標準回答が必要");
+  await expect(card).not.toContainText("期待する回答の要点が必要");
   await page.getByTestId("evaluation-perspective-answer").scrollIntoViewIfNeeded();
   await page.getByTestId("evaluation-result-card").screenshot({path:testInfo.outputPath("judge-incomplete.png")});
 });
@@ -816,7 +816,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   }
   await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("未評価");
   await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("対象 0 件");
-  await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("標準回答が必要");
+  await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("期待する回答の要点が必要");
   await expect(page.getByTestId("evaluation-metric-answer_correctness")).not.toContainText("必須要点が必要");
   await expect(page.getByTestId("evaluation-metric-claim_support_rate")).toHaveCount(0);
   await expect(page.getByTestId("evaluation-perspective-grounding")).toHaveCount(0);
@@ -855,13 +855,13 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   const base=evaluationMetrics("standard");
   const [row]=base.case_results;
   const judged={...row,answer_correctness:0,answer_coverage:0.5,answer_evaluation:{status:"completed",passed:false,answer_correctness:0,answer_coverage:0.5,message:null,rubric_version:33,
-   reason:"標準回答と食い違う主張が 1 件あります。\n1. 回答: 「合成の値は3です。」\n   標準回答: 「合成の値は5。」",
+   reason:"期待する回答の要点と食い違う主張が 1 件あります。\n1. 回答: 「合成の値は3です。」\n   期待する回答の要点: 「合成の値は5。」",
    claims:[{verdict:"contradicted",answer:"合成の値は3です。",standard:"合成の値は5。"}],
    points:[{point:"合成の要点 A",covered:true},{point:"合成の要点 B",covered:false}]}};
   const legacy={...row,case_id:"row-3",trace_id:"trace-legacy",answer_correctness:1,answer_evaluation:{status:"completed",passed:true,answer_correctness:1,message:null,reason:"一致している。"}};
   // 回答文を生成できず参考情報へ退避した問は、正確性が 1 でも不合格で、その理由を先頭に出す（#5320）。
   const fallback={...row,case_id:"row-4",trace_id:"trace-fallback",answer_correctness:1,failure_reasons:["answer_generation_fallback"],answer_evaluation:{status:"completed",passed:false,answer_correctness:1,message:null,rubric_version:34,
-   reason:"標準回答と矛盾する主張はありません。",claims:[{verdict:"supported",answer:"合成の原文。",standard:"合成の値は5。"}],points:[]}};
+   reason:"期待する回答の要点と矛盾する主張はありません。",claims:[{verdict:"supported",answer:"合成の原文。",standard:"合成の値は5。"}],points:[]}};
   await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>({...base,case_results:[judged,legacy,fallback]})});
   await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
   const table=page.getByTestId("evaluation-case-scroll-region");
@@ -869,8 +869,8 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   await expect(first).toContainText("不合格");
   await expect(first.getByTestId("evaluation-case-judgement-reason")).toBeHidden();
   await first.getByTestId("evaluation-case-judgement-toggle").click();
-  // 件数の行、番号つきの「回答」、字下げした「標準回答」の 3 行に分かれる（#6100）。
-  await expect(first.getByTestId("evaluation-case-judgement-reason").getByRole("listitem")).toHaveText(["標準回答と食い違う主張が 1 件あります。","1. 回答: 「合成の値は3です。」","標準回答: 「合成の値は5。」"]);
+  // 件数の行、番号つきの「回答」、字下げした「期待する回答の要点」の 3 行に分かれる（#6100）。
+  await expect(first.getByTestId("evaluation-case-judgement-reason").getByRole("listitem")).toHaveText(["期待する回答の要点と食い違う主張が 1 件あります。","1. 回答: 「合成の値は3です。」","期待する回答の要点: 「合成の値は5。」"]);
   const points=first.getByTestId("evaluation-case-judgement-points").getByRole("listitem");
   await expect(points).toHaveText(["述べた: 合成の要点 A","述べていない: 合成の要点 B"]);
   await expect(second).toContainText("合格");await expect(second).toContainText("旧方式");
@@ -879,7 +879,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
   await expect(second.getByTestId("evaluation-case-judgement-points")).toHaveCount(0);
   await expect(third).toContainText("不合格");
   await third.getByTestId("evaluation-case-judgement-toggle").click();
-  await expect(third.getByTestId("evaluation-case-judgement-reason").getByRole("listitem")).toHaveText(["回答文を生成できず参考情報を返した","標準回答と矛盾する主張はありません。"]);
+  await expect(third.getByTestId("evaluation-case-judgement-reason").getByRole("listitem")).toHaveText(["回答文を生成できず参考情報を返した","期待する回答の要点と矛盾する主張はありません。"]);
   const headers=await table.getByRole("columnheader").allTextContents();
   const coverage=headers.indexOf("回答: 網羅（参考）");
   expect(coverage).toBeGreaterThan(-1);
@@ -974,13 +974,13 @@ test("失敗の理由のチップは長い理由を「…」で切らず、カ�
   await expectNoPageOverflow(page);
 });
 
-test("Excel の四列を全幅で表示し、長い 1 行も表の中で縦横スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("Excel の三列を全幅で表示し、長い 1 行も表の中で縦横スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const evidence = Array.from({length:30}, (_, i) => ({id:`e-${i}`,document_id:"doc-a",label:`資料 A.pdf | p.${i+1}`,page_start:i+1}));
   const standard = "合成の標準回答です。\n".repeat(60) + "標準回答の末尾";
   await mockEvaluationImport(page, () => evaluationImportResult({
     row_count:1,
     cases:[{id:"row-2",query:"合成の質問",relevant_document_ids:["doc-a"],required_evidence:evidence,standard_answer:standard}],
-    rows:[{row:2,case_id:"row-2",question:"合成の質問",evidence:evidence.map(e=>e.label),standard_answer_preview:"短いプレビュー",has_standard_answer:true,required_answer_points:["合成の要点"]}],
+    rows:[{row:2,case_id:"row-2",question:"合成の質問",evidence:evidence.map(e=>e.label),standard_answer_preview:"短いプレビュー",has_standard_answer:true}],
     document_names:{"doc-a":"資料 A.pdf"},
   }));
   const metrics = evaluationMetrics("standard");
@@ -990,11 +990,12 @@ test("Excel の四列を全幅で表示し、長い 1 行も表の中で縦横�
   await uploadEvaluationExcel(page);
   const preview=page.getByTestId("evaluation-import-preview");
   await expect(preview).toBeVisible();
-  for(const name of ["質問","期待する根拠","標準回答","必須の回答要点"]) {
+  for(const name of ["質問","期待する根拠","期待する回答の要点"]) {
     await expect(preview.getByRole("columnheader",{name,exact:true})).toBeAttached();
   }
-  await expect(preview.getByRole("columnheader")).toHaveCount(5);
-  // 外した「回答の過程」の列（#5778）は出さない。
+  await expect(preview.getByRole("columnheader")).toHaveCount(4);
+  // 外した「回答の過程」（#5778）・「必須の回答要点」（#7457）の列は出さない。
+  await expect(preview.getByRole("columnheader",{name:"必須の回答要点",exact:true})).toHaveCount(0);
   await expect(preview.getByRole("columnheader",{name:"回答の過程",exact:true})).toHaveCount(0);
   await expect(preview).toContainText("標準回答の末尾");
   const uploadBox=await page.getByTestId("evaluation-request-upload").boundingBox();

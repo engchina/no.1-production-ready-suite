@@ -391,7 +391,6 @@ def _preview_row(row: EvaluationExcelRow) -> EvaluationImportRow:
             else None
         ),
         has_standard_answer=answer is not None,
-        required_answer_points=list(row.screen_lines),
         expected_verdict=row.expected_verdict,
         group=row.group,
     )

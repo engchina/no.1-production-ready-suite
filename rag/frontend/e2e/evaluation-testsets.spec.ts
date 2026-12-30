@@ -69,7 +69,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("#testset-standard")).toHaveValue("");
     await expect(page.getByRole("button", { name: "保存して確認し、次へ" })).toBeDisabled();
     await referenceTab(page);
-    await page.getByRole("button", { name: "標準回答に使う", exact: true }).click();
+    await page.getByRole("button", { name: "期待する回答の要点に使う", exact: true }).click();
     await page.locator("#testset-standard").fill("人が確認した合成回答");
     await page.getByRole("button", { name: "下書きだけ保存", exact: true }).click();
     await expect.poll(() => state.getSaved()?.items[0].standard_answer).toBe("人が確認した合成回答");
@@ -124,7 +124,7 @@ test("空のセットへ項目を追加し、変更を保持して参考と編�
   await expect.poll(() => state.getSaved()?.items.length).toBe(0);
 });
 
-test("標準回答が空欄の項目は、個別でも一括でも確認済みにできない", { tag: "@responsive" }, async ({ page }) => {
+test("期待する回答の要点が空欄の項目は、個別でも一括でも確認済みにできない", { tag: "@responsive" }, async ({ page }) => {
   const state = await mockTestSetPage(page);
   await page.goto("/evaluation?tab=testsets&set=new");
   await page.locator("#testset-name").fill("手入力の合成セット");
@@ -132,7 +132,7 @@ test("標準回答が空欄の項目は、個別でも一括でも確認済み�
   await page.getByRole("button", { name: "テストセットを保存", exact: true }).click();
   await page.getByRole("button", { name: "質問を追加", exact: true }).click();
   await page.locator("#testset-question").fill("手入力した合成の質問");
-  // 標準回答はすべての項目で必須（#5068）。
+  // 期待する回答の要点はすべての項目で必須（#5068）。
   await expect(page.locator("#testset-standard")).toHaveAttribute("aria-required", "true");
   await expect(page.getByText("結論・数値・手順を書きます", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存して確認し、次へ" })).toBeDisabled();
@@ -142,7 +142,7 @@ test("標準回答が空欄の項目は、個別でも一括でも確認済み�
   await expect.poll(() => state.getSaved()?.items.length).toBe(1);
   await chooseSelectFieldOption(page.locator("#testset-batch-picker"), /1\./);
   await page.getByRole("button", { name: "選んだ項目を確認済みにする", exact: true }).click();
-  await expect(page.getByText("選んだ項目すべてに、質問と標準回答を入力してください。")).toBeVisible();
+  await expect(page.getByText("選んだ項目すべてに、質問と期待する回答の要点を入力してください。")).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(state.getSaved()?.items.every(value => !value.confirmed)).toBe(true);
   await page.locator("#testset-standard").fill("資料に記載がないため答えられないと示す。");
@@ -227,7 +227,7 @@ test("携帯の編集と参考の読み取り位置を戻し、入力を保持�
   expect(position).toBeGreaterThan(0);
   await page.getByRole("tab", { name: "参考", exact: true }).evaluate(element => (element as HTMLElement).click());
   await expect(page.getByRole("tabpanel", { name: "参考", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "標準回答に使う", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "期待する回答の要点に使う", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "編集", exact: true }).evaluate(element => (element as HTMLElement).click());
   await expect(page.locator("#testset-standard")).toHaveValue("未保存の合成回答");
   await expect.poll(() => page.getByRole("main").evaluate(element => element.scrollTop)).toBe(position);

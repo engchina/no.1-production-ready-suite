@@ -469,7 +469,7 @@ export const settingsJa = {
   "settings.vectorIndex.reindexSql.copy": "SQL をコピー",
   "settings.evaluation.subtitle": "合格基準を選び、評価用プロンプトを確認します。",
   "settings.evaluation.overview.title": "評価の基準",
-  "settings.evaluation.overview.description": "検索 2 項目・回答 1 項目の三指標で、正解の根拠と、標準回答や必須要点を使います。",
+  "settings.evaluation.overview.description": "検索 2 項目・回答 1 項目の三指標で、正解の根拠と、期待する回答の要点を使います。",
   "settings.evaluation.suite": "評価の基準",
   "settings.evaluation.thresholds": "閾値",
   "settings.evaluation.metrics.title": "{suite}の指標と閾値",

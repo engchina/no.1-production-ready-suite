@@ -92,7 +92,6 @@ def _fields(row: EvaluationExcelRow) -> TestSetFields:
         question=row.question,
         standard_answer=row.standard_answer or "",
         evidence=[value.line for value in row.evidence],
-        required_answer_points=list(row.screen_lines),
         expected_verdict=row.expected_verdict or "",
         group=row.group or "",
     )
@@ -225,7 +224,6 @@ def template_row(item: TestSetFields) -> EvaluationTemplateRow:
         question=item.question,
         evidence=item.evidence,
         standard_answer=item.standard_answer,
-        required_answer_points=item.required_answer_points,
         expected_verdict=item.expected_verdict,
         group=item.group,
     )

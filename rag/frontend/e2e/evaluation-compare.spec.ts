@@ -123,7 +123,7 @@ function importWithPoints() {
       base.cases[1],
     ],
     rows: [
-      { ...base.rows[0], required_answer_points: ["設定画面A"] },
+      base.rows[0],
       base.rows[1],
     ],
   });
@@ -223,8 +223,6 @@ for (const viewport of [
     await chooseEvaluationProfile(page);
     await uploadEvaluationExcel(page);
     await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
-    // 案内すべき画面の列をプレビューに出す。
-    await expect(page.getByTestId("evaluation-import-preview")).toContainText("設定画面A");
 
     // 回答の過程から作る期待の下書きの欄は無い（#5778）。
     await expect(page.getByTestId("evaluation-process")).toHaveCount(0);

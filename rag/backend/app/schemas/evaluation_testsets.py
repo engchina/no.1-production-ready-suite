@@ -19,7 +19,6 @@ class TestSetFields(BaseModel):
     question: str = Field(default="", max_length=2000)
     standard_answer: str = Field(default="", max_length=STANDARD_ANSWER_MAX_CHARS)
     evidence: list[str] = Field(default_factory=list, max_length=30)
-    required_answer_points: list[str] = Field(default_factory=list, max_length=30)
     expected_verdict: str = Field(default="", max_length=EVALUATION_LABEL_MAX_CHARS)
     group: str = Field(default="", max_length=EVALUATION_LABEL_MAX_CHARS)
 
@@ -32,13 +31,13 @@ class TestSetFields(BaseModel):
 
 
 def confirmation_issue(question: str, standard_answer: str) -> str | None:
-    """収録を確認できない理由。確認には質問と標準回答の両方が要る。"""
+    """収録を確認できない理由。確認には質問と期待する回答の要点の両方が要る。"""
     if not question.strip():
         return "収録の確認には質問が必要です。"
     if not standard_answer.strip():
         return (
-            "収録の確認には標準回答が必要です。"
-            "確認や保留を期待する項目も、期待する返し方を標準回答に書いてください。"
+            "収録の確認には期待する回答の要点が必要です。"
+            "確認や保留を期待する項目も、期待する返し方を「期待する回答の要点」に書いてください。"
         )
     return None
 
@@ -57,7 +56,8 @@ class TestSetEdit(TestSetFields):
 class TestSetItem(TestSetEdit):
     """保存済みの項目。今の列に無い項目は読み捨て、確認の条件を満たさない項目は未確認で読む。
 
-    外した列（「回答の過程」の ``answer_process``。#5778）を持つ保存済みの JSON も、項目と
+    外した列（「回答の過程」の ``answer_process``。#5778。「必須の回答要点」の
+    ``required_answer_points``。#7457）を持つ保存済みの JSON も、項目と
     ``original`` の両方で読み捨てる（DB の migration はせず、次の保存で消える）。
     """
 

@@ -79,8 +79,7 @@ def test_template_has_headers_guide_examples_and_document_sheets() -> None:
     assert [cell.value for cell in cases[1]] == [
         "質問",
         "期待する根拠",
-        "標準回答",
-        "必須の回答要点",
+        "期待する回答の要点",
         "期待する判定",
         "分類",
         "回答の過程",
@@ -323,7 +322,7 @@ def test_parse_reports_row_and_column_errors() -> None:
         (2, "質問"),
         (3, "質問"),
         (4, "期待する根拠"),
-        (5, "標準回答"),
+        (5, "期待する回答の要点"),
     ]
     assert "質問を入力してください" in parsed.issues[0].message
     assert "2000 文字以内" in parsed.issues[1].message
@@ -726,7 +725,6 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
                 "合成の質問",
                 "経費精算規程.pdf",
                 "合成の標準回答",
-                "合成の要点",
                 "",
                 "",
                 long_process,
@@ -744,7 +742,6 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
     assert data["errors"] == [] and data["error_count"] == 0
     assert data["warnings"] == [] and data["warning_count"] == 0
     assert [case["id"] for case in data["cases"]] == ["row-2"]
-    assert data["cases"][0]["required_answer_points"] == ["合成の要点"]
     assert "answer_process" not in data["rows"][0]
 
 
@@ -939,18 +936,16 @@ def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     cases = book[CASES_SHEET_TITLE]
     assert tuple(cell.value for cell in cases[1]) == HEADERS
     assert all(cell.comment and cell.comment.text for cell in cases[1])
-    assert "参考の網羅率" in cases["D1"].comment.text
     guide = "\n".join(
         str(cell.value) for row in book[GUIDE_SHEET_TITLE] for cell in row if cell.value
     )
     assert "100% でも回答の完全性" in guide
-    assert "必須の回答要点は参考の網羅率" in guide
     # 回答の過程は記録用の列として残し、評価には使わないと書く（#5789）。
-    assert "評価・取り込みでは読みません" in cases["G1"].comment.text
+    assert "評価・取り込みでは読みません" in cases["F1"].comment.text
     examples = book[EXAMPLES_SHEET_TITLE]
     assert tuple(cell.value for cell in examples[1]) == (*HEADERS[:3], "この例の説明", *HEADERS[3:])
     rows = list(examples.iter_rows(min_row=2, values_only=True))
-    assert any(row[4] for row in rows)
+    assert all(len(row) == len(HEADERS) + 1 for row in rows)
     assert not any("別名:" in str(value) for row in rows for value in row if value)
     for row in rows:
         cases.append([*row[:3], *row[4:]])
@@ -961,7 +956,6 @@ def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     assert len(parsed.rows) == len(rows)
     # 確認・保留の期待は標準回答の文で書く例がある。
     assert sum(bool(row.standard_answer) for row in parsed.rows) >= 3
-    assert any(row.screen_lines for row in parsed.rows)
     assert any(row.expected_verdict and row.group for row in parsed.rows)
     documents = [
         EvaluationDocumentRef(document_id=f"synthetic-{index}", file_name=name)
@@ -978,7 +972,38 @@ def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     built = build_evaluation_cases(parsed.rows, documents)
     assert built.issues == []
     assert len(built.cases) == len(rows)
-    assert any(case.required_answer_points for case in built.cases)
+
+
+def test_import_reads_the_previous_heading_and_ignores_the_required_points_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """前の見出し「標準回答」の Excel を読み、外した「必須の回答要点」の列は読まない（#7457）。"""
+    monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
+    header: list[object] = ["質問", "期待する根拠", "標準回答", "必須の回答要点", "分類"]
+    content = _workbook(
+        [["合成の質問", "経費精算規程.pdf", "合成の回答", "合成の要点", "甲"]], header=header
+    )
+
+    data = _upload(content).json()["data"]
+
+    assert data["errors"] == [] and data["warnings"] == []
+    [case] = data["cases"]
+    assert (case["standard_answer"], case["group"]) == ("合成の回答", "甲")
+    assert case["required_answer_points"] == []
+    assert "合成の要点" not in str(data)
+
+
+def test_written_workbooks_use_only_the_new_heading() -> None:
+    """テンプレートのどのシート・注記にも、前の名前と外した列の名前を書かない（#7457）。"""
+    book = load_workbook(BytesIO(template_xlsx()))
+    cells = [cell for sheet in book for row in sheet.iter_rows() for cell in row]
+    written = "\n".join(
+        [str(cell.value) for cell in cells if cell.value]
+        + [cell.comment.text for cell in cells if cell.comment]
+    )
+    assert "期待する回答の要点" in written
+    for word in ("標準回答", "必須の回答要点", "必須要点"):
+        assert word not in written
 
 
 def test_template_guide_describes_current_metrics_and_unassessed_results() -> None:

@@ -60,7 +60,7 @@ IN_ORDER_VALUES = frozenset({IN_ORDER_LABEL, "順番どおり", "はい", "yes",
 _ALIASES: dict[str, tuple[str, ...]] = {
     "id": ("ケースid", "ケース id", "id", "case_id"),
     "question": ("質問", "question"),
-    "expected": ("期待する回答の要点", "期待する回答", "expected"),
+    "expected": ("期待する回答の要点", "期待する回答", "標準回答", "expected"),
     "expected_tools": ("期待するツール", "expected_tools", "tools"),
     "expected_tools_in_order": ("ツールの順", "期待するツールの順", "expected_tools_in_order"),
     "clarification_answers": ("問い返しへの答え", "clarification_answers"),

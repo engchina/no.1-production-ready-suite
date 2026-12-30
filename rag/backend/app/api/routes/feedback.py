@@ -226,9 +226,9 @@ async def promote_feedback_to_approved_faq(
 async def feedback_evaluation_case(feedback_id: str) -> Response:
     """回答 feedback から品質評価のケースを作り、評価リクエストの Excel の 1 行で返す（#2065）。
 
-    品質評価の画面のテンプレートと同じ形（質問・期待する根拠・標準回答）で、利用者は評価
-    リクエストの Excel に行を写して使う。標準回答は修正した回答（「役に立った」は保存した回答）で、
-    「役に立った」は引用の文書（ファイル名と、分かればページ）を期待する根拠にする。
+    品質評価の画面のテンプレートと同じ形（質問・期待する根拠・期待する回答の要点）で、利用者は評価
+    リクエストの Excel に行を写して使う。期待する回答の要点は修正した回答（「役に立った」は
+    保存した回答）で、「役に立った」は引用の文書（ファイル名と、分かればページ）を期待する根拠にする。
     """
     detail = await _promotable_feedback(OracleClient(), feedback_id)
     helpful = detail.rating == FeedbackRating.HELPFUL

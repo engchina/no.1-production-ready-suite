@@ -1153,8 +1153,8 @@ function MetricGroup({
   failedMetrics: ReadonlySet<string>;
 }) {
   const titleId = `evaluation-perspective-${groupId}`;
-  // 標準回答はあるのに判定を完了できなかったケース（接続の誤り・時間切れなど。#5781）。
-  // 「標準回答が必要」と分けて出す。保存済みの結果もケースの結果から数える。
+  // 期待する回答の要点はあるのに判定を完了できなかったケース（接続の誤り・時間切れなど。#5781）。
+  // 「期待する回答の要点が必要」と分けて出す。保存済みの結果もケースの結果から数える。
   const judgeIncomplete = metrics.case_results.filter(
     (item) => item.answer_evaluation != null && item.answer_evaluation.status !== "completed"
   ).length;
@@ -1570,7 +1570,7 @@ function CaseJudgement({
             {legacy ? <p><MessageText text={t("evaluation.case.judgement.legacyNote")} /></p> : null}
             {reasons.length ? (
               <ul className="grid gap-1" data-testid="evaluation-case-judgement-reason">
-                {/* 食い違いの項目は「N. 回答: …」の次の行に字下げした「標準回答: …」が続く。字下げを保つ（#6100）。 */}
+                {/* 食い違いの項目は「N. 回答: …」の次の行に字下げした「期待する回答の要点: …」が続く。字下げを保つ（#6100）。 */}
                 {reasons.map((line, index) => (
                   <li key={`${index}:${line}`} className="whitespace-pre-wrap break-words">{line}</li>
                 ))}
