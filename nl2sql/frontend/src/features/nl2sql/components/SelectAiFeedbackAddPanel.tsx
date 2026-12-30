@@ -19,7 +19,7 @@ import {
 import { apiPost } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { t } from "@/lib/i18n";
-import { userFeedbackRatingBadgeLabel } from "../feedbackLabels";
+import { userFeedbackRatingBadgeLabel, userFeedbackRatingVariant } from "../feedbackLabels";
 import type {
   GeneratedSqlPanelData,
   HistoryItem,
@@ -126,7 +126,7 @@ export function SelectAiFeedbackAddPanel({
         {history?.feedback_rating && (
           <div className="flex flex-wrap justify-end gap-2">
             <StatusBadge
-              variant="neutral"
+              variant={userFeedbackRatingVariant(history.feedback_rating)}
               label={userFeedbackRatingBadgeLabel(history.feedback_rating)}
             />
           </div>
