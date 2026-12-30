@@ -9,8 +9,6 @@ guards:
   - rag/backend/tests/test_answer_flows.py
   - rag/frontend/e2e/evaluation-suite.spec.ts
   - rag/frontend/e2e/search-review.spec.ts
-  - rag/backend/tests/test_evaluation_answer_model_oracle.py
-  - rag/frontend/e2e/evaluation-history.spec.ts
 ---
 
 # D-7456 RAG の品質評価は RAG 検索を測り、「拡張あり」はスイッチで選ぶ
@@ -22,7 +20,6 @@ guards:
 - 「拡張あり」でも登録済み Q&A の候補は出さない（候補を出すのは `rag_chat` の入口だけ）。ファイルか分類で絞った質問に業務ガイドを当てないことは変えない（[D-7271](./D-7271-category-multi-select.md)）。
 - 「品質評価」にも「LLM で回答を生成する」と「回答するモデル」を置き、「RAG 検索」と同じ並びにする（2026-12-30 の利用者の決定。#7469）。既定はオン。オフでは回答を作らず、必要な根拠の取得率と MRR だけで合否を決め、回答の正確性は測らない。オフの検索の指標は、回答の引用ではなく、集めた根拠で数える。評価で選べるモデルは、登録済みのモデルのまま変えない。
 - 「拡張あり」で実行したか・回答を生成したかは、過去の評価・評価の結果・結果の Excel と、RAG 検索の実行履歴の詳細に出す。
-- 過去の評価・評価の実行状況・結果の Excel に、使った「回答するモデル」を出す（2026-12-30 の利用者の決定。#7472）。判定のモデルは出さない。「既定」で実行した評価も、始めたときに決まったモデルを残す。名前は選択欄と同じ登録名で、登録が無くなったら ID。回答を生成しない評価と、分からない古い評価は「—」（元の Excel に足す列では空欄）。
 - Agent と RAG を合わせた回答は、Agent の「品質評価」で測る。RAG の画面に Agent の評価へのリンクは置かない。Agent の評価に、RAG の根拠の取得率と MRR は足さない。
 - 1 回の評価で 2 つの検索・回答プロファイルを比べる機能は持たず、代わりも用意しない。
 - 往復のケースは、最初の質問と返答をつないだ 1 問として送る。会話の履歴で質問を書き換える処理と、挨拶・雑談への応答は持たない。評価セットの JSON の形は変えない。
@@ -53,4 +50,3 @@ RAG のチャットは Agent のチャットに移り（[D-7348](../../../docs/d
 - `test_oracle_schema_cli.py` で、migration の順と内容を固定する。
 - `evaluation-suite.spec.ts` で、画面に回答の方法と比較が無いこと、「拡張あり」の既定がオフで、オンにした評価だけが `expanded` を送ることを確かめる。
 - `test_answer_flows.py` と `search-review.spec.ts` で、RAG 検索が「拡張あり」のときだけ拡張の経路を使うことを確かめる。
-- `test_evaluation_answer_model_oracle.py` と `evaluation-history.spec.ts` で、評価に使った「回答するモデル」が残り、「回答の生成」と「状態」の間に出ることを確かめる。
