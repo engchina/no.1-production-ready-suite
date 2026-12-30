@@ -55,19 +55,11 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 `neighbor_child_count`・`rerank_enabled`）と、RRF 定数（`rrf_k`）・同じ group から足す child の上限
 （`context_group_max_chunks`）・Oracle vector target accuracy を一時的に上書きできます。
 
-複数の設定を比べるときは、`rag_overrides` を変えた評価をそれぞれ実行し、結果の指標を並べます（同じケースを複数の設定で一度に比べる API（設定比較）は #2085 で削除しました）。nightly（`rag-evaluation-nightly.yml`）は `golden-set.example.json` を使います。
+複数の設定を比べるときは、`rag_overrides` を変えた評価をそれぞれ実行し、結果の指標を並べます（同じケースを複数の設定で一度に比べる API（設定比較）は #2085 で削除しました）。
 
-CI / nightly では CLI を使うと、評価結果 JSON を artifact として保存しつつ終了コードで gate できます。CLI は評価の job を投入し、終わるまで状態を取得して（`--poll-interval`、既定 5 秒）、結果を `{"data": 結果, "job": job の状態}` として保存します。
+評価は「品質評価」の画面で実行します。RAG の評価の CLI は持ちません（#7470）。
 
-```bash
-cd backend
-uv run python -m app.rag.evaluation_cli \
-  ../evaluation/golden-set.json \
-  --api-base-url http://localhost:8000 \
-  --output ../evaluation/evaluation-result.json
-```
-
-### 実行条件の固定と、外部の AI の応答の記録・再生（#59）
+### 実行条件の記録（#59）
 
 評価の結果（`data.run_manifest`）に、その評価の実行条件を残します。評価の開始時と終了時に作って比べ、実行中に変わった
 条件を `changed_during_run` に出します（変わったら `comparable: false`。比べてはいけない結果）。#59 より前の結果は
@@ -82,109 +74,18 @@ uv run python -m app.rag.evaluation_cli \
 | `models` | 回答（検索・回答プロファイルの解決後の値。`answer_source` は `search_answer_profile` / `global_default`）・判定・埋め込み（次元）・再ランクのモデル。プロファイルが読めなければ回答は `unverified`。提供側の重みの版は API で取れないため `snapshot: unverified` |
 | `profiles` | 検索・回答プロファイルの更新時刻・設定の sha256・回答のモデルの指定・用語の sha256・参照 KB |
 | `corpus` | 検索に出る（配信中の）chunk_set の id・件数と、レシピの版・抽出の元の hash と更新時刻を含む行の sha256。active の切替・抽出の更新・削除・権限の剥奪で変わる |
-| `code_version` / `external_calls` | backend の git の commit（手元の変更は `+dirty`）と、外部の AI の応答の扱い（`live` / `record` / `replay`）。この 2 つは条件の比較に入れない |
+| `code_version` | backend の git の commit（手元の変更は `+dirty`）。条件の比較には入れない |
 
 秘密（API キー）・質問と根拠の原文は入れません（条件の値は hash）。読めなかった条件は `unverified` にします。
 
-評価は RAG 検索（基本の経路）を測ります。開発で `rag_chat` の拡張の経路を測るときだけ、`evaluation_run_cli run` に
-`--expanded` を付けます（除去実験の `ablate` はいつも拡張の経路。[D-7456](../docs/decisions/D-7456-evaluation-search-only.md)）。
+評価は、既定では RAG 検索と同じ基本の経路を測ります。業務ガイドと根拠の拡張も測るときは「拡張あり」をオンにします
+（API では `expanded: true`。[D-7456](../docs/decisions/D-7456-evaluation-search-only.md)）。
 
-評価を backend の process の中で流す CLI（`evaluation_run_cli`。job と同じ処理）で、生成・判定・質問の拡張・埋め込み・
-再ランクの応答を記録し、API キー・外部のネットワーク無しで同じ評価を再生できます。Oracle は設定どおりに接続します
-（検索の結果は固定しない）。
-
-```bash
-cd backend
-# 1. 実の API で流し、応答を記録する（記録は実データの応答を含む。リポジトリの外か /tmp/ など git に入らない所へ。権限 0600）
-uv run python -m app.rag.evaluation_run_cli run ../evaluation/golden-set.json \
-  --record ../../tmp/eval/recording.json --output ../../tmp/eval/live.json
-# 2. API キー無しで再生する（記録の日を「今日」にする。入力・呼び出しの数・条件が違えば終了コード 2）
-uv run python -m app.rag.evaluation_run_cli run ../evaluation/golden-set.json \
-  --replay ../../tmp/eval/recording.json --output ../../tmp/eval/replay.json
-# 3. 2 つの結果の実行条件の差（job の CLI の出力も読める。差・実行中の変化があれば終了コード 1）
-uv run python -m app.rag.evaluation_run_cli diff ../../tmp/eval/live.json ../../tmp/eval/replay.json
-```
-
-- 再生は、入力（種類・path・本文の正規化した JSON）の hash ごとに記録の順で応答を返します。記録に無い入力・同じ入力の
-  余分な呼び出しは失敗し、**実の API へ fallback しません**。使わなかった記録（呼び出しの不足）も失敗にします。
-  並行の呼び出しがあるため、順は同じ入力の中で照合します。記録・再生ではケースを 1 件ずつ流します。
-- 時間切れ・接続の失敗・HTTP の失敗（429 など）も記録し、再生で同じ例外を起こします（再試行・時間切れの経路の回帰）。
-  不正な構造化出力・拒否・引用も応答の本文として同じに戻ります。
-- 記録には入力の本文と API キーを残しません。応答の本文（回答・埋め込み・再ランクの順位と score）は残るため、実データの記録は明示した保存先だけに
-  置き、公開の場所・GitHub に置かないでください。公開のテストの記録は合成のものだけです。
-- 再生は制御の回帰の確認です。今のモデルの能力・実サービスの速さの証明には使いません（結果の
-  `run_manifest.external_calls.mode` が `replay`）。
-
-### 2 つの評価の、同じケースの対応のある比較（#2576）
-
-平均の数ポイントの差だけでは、改善とケースの少なさ・生成の揺れを区別できません。`compare` は、同じ評価セットの
-同じ `case_id` を対にし、指標ごとに改善・悪化・同値の件数と、差（target − base）の平均の区間を出します。
-検索・回答プロファイルを比べるときは、プロファイルごとに評価を流し、その 2 つの結果を渡します（画面の比較は #7456 で廃止）。
-
-```bash
-cd backend
-# 設定を変える前（base）と後（target）を同じ評価セットで流した結果を比べる（job の CLI の出力も読める）
-uv run python -m app.rag.evaluation_run_cli compare ../../tmp/eval/before.json ../../tmp/eval/after.json \
-  --seed 20260 --resamples 2000 --output ../../tmp/eval/paired.json
-```
-
-- 対にするのは両方で測れたケースだけです。片方でもエラーのケース（誤り）・測れなかったケース（欠測）は平均から除き、
-  改善にも悪化にも数えません。
-- 二値の指標（値が 0 / 1 だけ。正解・不正解だけの回答の正確性など）は改善・悪化の件数の正確な符号検定（McNemar の
-  正確検定）の p 値で、ほかの指標（MRR など）は seed を固定した配対 bootstrap（ケースを単位に復元抽出）の
-  percentile 区間で、差の向きを判定します。区間はどちらにも出します。同じ結果・seed・反復数なら同じ区間です。
-- 判定: `improved` / `regressed`（差の向きが確か）、`unchanged`（全ケースが同値）、`inconclusive`（区間が 0 を
-  またぐ・p 値が大きい）、`insufficient_cases`（対が `--min-cases`〔既定 10〕未満の小標本）、`not_measured`。
-- 評価セット（`run_manifest.evaluation_set.sha256`）・ケースの id が違う、実行中に条件が変わった結果は比較不能
-  （`not_comparable`）にし、差を出しません。比べたい違い（設定・プロファイルなど）は「条件の差」に出します。
-- 既存の絶対の閾値・失敗したケースによる不合格（gate）は、統計の判定とは別に出し、差の有無に関係なく終了コード 1
-  にします。比較不能・確かな悪化も 1、それ以外は 0 です。教材の近似式・固定の差の閾値は使いません。
-
-### 検索の工程ごとの除去実験（#2573）
-
-`ablate` は、全部の工程を使う構成（full）と、工程を 1 つずつ無効にした構成（評価の上書き `rag_overrides`）を、
-同じ評価セット・基準日・範囲・索引で順に流し、full との差を表にします。工程は `rerank`・
-`reference_expansion`・`entity_expansion`・`section_expansion`（`--stages` で選ぶ）です。
-前後の chunk（`neighbor_children`）は文脈の補完の 1 つの補い方で無効にできないため、測らない工程に出ます（#5168）。
-
-```bash
-cd backend
-# 1. 実の API で流し、構成ごとの応答も記録する（記録は実データを含む。git に入らない所へ）
-uv run python -m app.rag.evaluation_run_cli ablate ../evaluation/golden-set.json \
-  --stages rerank,section_expansion,reference_expansion --full-again --record --output-dir ../../tmp/eval/ablation
-# 2. 同じ除去実験を API キー無しで再生する（結果は *.replay.json。時間は実の速さではない）
-uv run python -m app.rag.evaluation_run_cli ablate ../evaluation/golden-set.json \
-  --stages rerank,section_expansion,reference_expansion --full-again --replay --output-dir ../../tmp/eval/ablation
-```
-
-`--output-dir` に構成ごとの結果（`full.json`・`no-rerank.json` など。`compare` / `diff` でも読める）と、
-表（`ablation.json`）を書きます。表の項目:
-
-| 項目 | 内容 |
-|---|---|
-| `quality` | 指標ごとの差・区間・判定と、悪化したケースの id（#2576 の対応のある比較） |
-| `evidence_recall` | 期待する文書が、検索直後（`candidate_fusion`）・rerank の後（`rerank_output`）・生成に渡した根拠（`answer_context`）の選ばれた chunk に入った割合（回答の診断の `retrieval_stages`）。記録の無い位置は `null` |
-| `wall_seconds` / `case_median_ms` | 評価全体の wall-clock とケースの時間の中央値（工程の時間は `runs.<構成>.steps`。並列の工程の合計を全体の時間にしない） |
-| `calls` / `tokens` | 実の client が送った LLM（`llm`）・埋め込み・再ランクの request の数（再試行・失敗〔`failed`〕を含む）と、応答の `usage` の token。取れない値は `null`（0 にしない） |
-| `changed_steps` / `observed_effect` | 動いたケースの数が変わった工程（回答の診断の `execution_steps`）。工程の記録・呼び出し・品質のどれにも差が無ければ `observed_effect: false`（非適用・対象データ無しの可能性。「効かない」と断定しない） |
-| `status` | `compared`・`already_off`（full で既に無効なので流さない）・`not_comparable`（評価セットの違い・実行中の変化・上書き以外の条件の差） |
-| `full_again` | `--full-again` で最後に full をもう一度流した差（生成の揺れ・実行順の偏りの目安。工程の差はこれと比べて読む） |
-| `cache` / `order` | 埋め込み・再ランクの cache は構成ごとに空から始まり、構成の中では効く。DB・OS の cache は最初の構成の後は温まる |
-| `unsupported` | 評価の上書きで無効にできず測らない工程（質問の拡張・取込の前置きと分割・画像の検索） |
-
-- 構成の間で順と時間の条件を揃えるため、ケースを 1 件ずつ流します。比較不能の構成があれば終了コード 1、再生が記録と
-  一致しなければ 2 です。
-- 取込の前置き・分割の比較は同じ chunk の集合の検索の切替ではないため扱いません（別の文書レシピの成果物を比べます）。
-  費用は単価の出典を持たないため出さず、呼び出しの数と token だけを出します。
-
-### 注入の疑いの根拠の扱いの比較（#2578）
-
-`injection-quarantine/cases.json` に、根拠の中の注入（日本語・英語・画像の文字・補助の文脈・規則に当たらない言い回し）と、規則に当たる正当な文（引用した攻撃の文面など）の合成の質問 15 問を置いています。`python -m app.rag.injection_quarantine_experiment`（`--record` / `--replay`）で、警告して続ける扱いと隔離する扱いを比べます。測定の結果と判断は [注入の疑いの根拠の扱い](../docs/injection-quarantine.md)。
 ### 業務支援の合成の評価セット（#1231）
 
 `business-support/` に、架空の「サンプル業務ポータル」の資料（PDF 4 件・xlsx 1 件）と、5 分類（資料で答えられる・
 確認が要る・現場のデータが要る・資料に答えが無い・資料が矛盾する）の質問 19 問（`business-support.json`。#1284 で区分・往復・既知の条件・必要な根拠を足した）を置いて
-います。資料の作り方・取り込み方・実行の手順は [business-support/README.md](./business-support/README.md) を見て
+います。資料の作り方と使い方は [business-support/README.md](./business-support/README.md) を見て
 ください。
 
 ### 多段の質問の合成の評価セット（#1335・#1352）
@@ -193,10 +94,8 @@ uv run python -m app.rag.evaluation_run_cli ablate ../evaluation/golden-set.json
 子 chunk 約 240）と、資料をまたいで実体をたどる質問 69 問（`multi-hop.json`。dev 40 問・holdout 29 問。種類
 `reasoning_type` と段の数 `hops`、段ごとの必要な根拠つき）を置いています。資料と評価セットは
 `rag/scripts/multi_hop_corpus.py` が実体のデータから作ります。RAG の内部に実体の層を入れるかを、検索・回答（A）と業務 Agent（D）の必要な根拠の取得率などで確かめる
-ための評価セットです。資料の作り方・取り込み方・実行の手順は [multi-hop/README.md](./multi-hop/README.md) を
-見てください。`evaluation_cli` の `--split dev` で、区分のケースだけを流せます。評価セットの文書の版
-（`document_versions`。#1366）は、`evaluation_corpus_cli` が取り込みのときに旧版を新しい版に置き換えた文書として
-登録します（`--keep-superseded-active` で登録しない）。
+ための評価セットです。資料の作り方と使い方は [multi-hop/README.md](./multi-hop/README.md) を
+見てください。
 
 検索 latency / p95 gate には `search-load.example.json` を使います。`cases`、`repeat`、`concurrency`、`thresholds` を定義し、`/api/search` の client/server p50/p95、error rate、回答フローの工程ごとの p95（`diagnostics.answer.execution_steps` の工程名と時間。例: `質問の理解`・`文書検索（1回目）`）を artifact 化します。`thresholds.stage_p95_ms` の key は工程名です。case の `rerank_top_n`・`mode`・`strategy` は #595 で削除した旧 standard の指定で、書いてあっても読み捨てます。結果 JSON と trend JSON には query / answer / context 原文を残しません。
 
@@ -209,16 +108,14 @@ uv run python -m app.rag.search_load_cli \
   --trend-output ../evaluation/search-load-trend.json
 ```
 
-終了コード:
+`search_load_cli` の終了コード:
 
 - `0`: gate 成功。
-- `1`: API は応答したが評価 threshold、search load threshold、または error rate が gate 条件を満たさない。
-- `2`: golden set / search load scenario ファイルや CLI 引数が不正。
-- `3`: 評価 CLI で API 接続、HTTP 応答、レスポンス形式の問題が起きた。
+- `1`: API は応答したが search load threshold または error rate が gate 条件を満たさない。
+- `2`: search load scenario ファイルや CLI 引数が不正。
+- `3`: API 接続、HTTP 応答、レスポンス形式の問題が起きた。
 
-`RAG_EVALUATION_API_BASE_URL`、`RAG_EVALUATION_RUN_API_URL`、`RAG_EVALUATION_API_URL`、`RAG_EVALUATION_TIMEOUT_SECONDS`（job の終わりを待つ秒数。未指定なら job の上限（`time_limit_seconds`）+ 300 秒で、job の上限で打ち切った結果を受け取れるよう、それより長く待つ。超えたら job を取り消して終了コード 3 を返す。#390 / #1430）、`RAG_EVALUATION_POLL_INTERVAL_SECONDS`、`RAG_EVALUATION_TENANT_ID`、`RAG_EVALUATION_USER_ID` でも指定できます。`--api-url` は最優先で、`--api-base-url` は `/api/evaluation/jobs/run` を付与します。`--api-url` や `RAG_EVALUATION_*_API_URL` に以前の同期 API の URL（`/api/evaluation/run`）を指定していても、job の API に読み替えます。nightly（`RAG Evaluation Nightly`）は、workflow の timeout に収まるよう `RAG_EVALUATION_TIMEOUT_SECONDS=900` で待ちます。tenant/user の raw 値は CLI 出力には表示しません。
-
-`RAG_SEARCH_LOAD_API_BASE_URL`、`RAG_SEARCH_LOAD_API_URL`、`RAG_SEARCH_LOAD_TIMEOUT_SECONDS`、`RAG_SEARCH_LOAD_TENANT_ID`、`RAG_SEARCH_LOAD_USER_ID` でも検索 load CLI を指定できます。GitHub Actions の `RAG Evaluation Nightly` workflow は evaluation trend と search-load trend を同じ `rag-evaluation-nightly` artifact に保存します。`workflow_dispatch` の `search_load_path` を空文字にすると search load gate だけを skip できます。
+`RAG_SEARCH_LOAD_API_BASE_URL`、`RAG_SEARCH_LOAD_API_URL`、`RAG_SEARCH_LOAD_TIMEOUT_SECONDS`、`RAG_SEARCH_LOAD_TENANT_ID`、`RAG_SEARCH_LOAD_USER_ID` でも検索 load CLI を指定できます。GitHub Actions の `RAG Evaluation Nightly` workflow は search-load trend を `rag-evaluation-nightly` artifact に保存します。`workflow_dispatch` の `search_load_path` を空文字にすると search load gate だけを skip できます。
 
 ## File Processing Golden Fixtures
 

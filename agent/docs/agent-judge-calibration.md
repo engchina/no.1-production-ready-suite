@@ -81,12 +81,10 @@ uv run python -m app.cli.judge_calibration $SET --judgements $W/agent.json --out
 ```
 
 - 稼働中の配備のモデル設定を使うときは、その共通 `.env` を指す（`PLATFORM_ENV_FILE=<repo>/platform/.env`）。校正は Run を作らず、DB に書かない（`AGENT_RUNTIME_REPOSITORY_BACKEND=memory` で十分）。
-- 閾値は RAG / suite と同じ `CalibrationThresholds`（holdout の件数 50・判定率 0.95・κ 0.6・誤合格の率 0.1。`--min-items` などで変えられ、`provenance.thresholds` に残る）。
+- 閾値は platform の `CalibrationThresholds`（holdout の件数 50・判定率 0.95・κ 0.6・誤合格の率 0.1。`--min-items` などで変えられ、`provenance.thresholds` に残る）。
 - 終了コード: 結果を書けたら 0（合否は結果の `passed`）、校正セット・前の結果の誤り・モデルの設定の誤りは 2。
 
 ## 結果の読み方
-
-形は suite の判定の校正（`suite-evaluation calibrate`）にそろえ、観点の内訳を足した。
 
 | key | 内容 |
 |---|---|
@@ -114,5 +112,5 @@ uv run python -m app.cli.judge_calibration $SET --judgements $W/agent.json --out
 
 - 固定できるのはモデルの ID・設定・指示の hash まで。provider がモデルの snapshot を公開しなければ、同じ ID の中身の変更は検出できない（変更の疑いは基線との比較の `flipped` で見る）。
 - `output_meaning` は品質評価の job ではケースの項目をまとめて 1 回で判定するが、校正では 1 項目ずつ判定する（項目の間の影響は測らない）。
-- 同梱のセットは評価者の誤りの形を見るための小さな合成のセットで、閾値の件数に届かない。合否に使う校正は、業務の評価セットに近い合成のケースで holdout を 50 件以上集めて行う（記入・裁定の手順は [suite の手順](../../suite/evaluation/docs/judge-calibration.md)）。
+- 同梱のセットは評価者の誤りの形を見るための小さな合成のセットで、閾値の件数に届かない。合否に使う校正は、業務の評価セットに近い合成のケースで holdout を 50 件以上集めて行う。
 - 校正の結果は品質評価の job・公開前の門に自動では結び付けない。job の `judge_fingerprint` と校正の結果の `provenance.evaluator.judge_fingerprint` が一致するかで、その評価者が校正済みかを人が確かめる。

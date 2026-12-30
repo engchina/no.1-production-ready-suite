@@ -36,20 +36,9 @@ Rerank の入力の件数では切らない（融合後の基本候補の上限�
 
 ## 同一条件の比較
 
-検索の工程（rerank・参照の展開・実体の拡張・章節の拡張）を 1 つずつ無効にして full と比べる除去実験は、`python -m app.rag.evaluation_run_cli ablate`（#2573。`app/rag/evaluation_ablation.py`）で実行できる。使い方と表の項目は [rag/evaluation/README.md](../evaluation/README.md)「検索の工程ごとの除去実験」にある。1 つの評価を流す入口は `backend/app/rag/evaluation_cli.py`（`python -m app.rag.evaluation_cli <EvaluationRunRequest.json>`）と `POST /api/evaluation/jobs/run`。認証済みの環境の権限・CSRF などは既存の API の要件に従う。CLI の接続先の指定だけで認証を迂回できるわけではない。
+比較は「品質評価」の画面か `POST /api/evaluation/jobs/run` で、変える設定だけを変えて 1 つずつ流し、結果を並べる（比較の準備・除去実験の CLI は #7470 で削除した）。参照・実体・章節の拡張は拡張の経路だけで動くので、「拡張あり」（API では `expanded: true`）をオンにする（#7456）。
 
-件数の予算の対照（下の表）を、通信せずに準備するのは `backend/app/rag/retrieval_budget_plan.py`。既存の `EvaluationRunRequest` の JSON を検証し、ケース・対象・範囲・既存の回答設定を保った対照ごとの JSON（`baseline`・`without-reference`・`without-entity`・`without-section`・`with-anchor-document-cap`）と環境の差分、manifest を新しいディレクトリへ書く。実サービスを呼ばず、設定も配備も変更しない。
-
-```bash
-# repo直下で、合成ケースの既存評価JSONを準備してから実行する。
-cd rag/backend
-uv run python -m app.rag.retrieval_budget_plan ../../tmp/retrieval-ab/input.json \
-  --output-dir ../../tmp/retrieval-ab/prepared
-```
-
-`prepared/<対照名>.json` は `python -m app.rag.evaluation_run_cli run <対照名>.json --expanded` の入力になる。参照・実体・章節の拡張は 拡張の経路だけで動くので、`--expanded` を付けないと（画面では「拡張あり」、API と `evaluation_cli` では `"expanded": true` が無いと）、どの対照も同じ経路を測る（#7456）。今の対照はどれも要求の `rag_overrides` だけで切り替えるので、`<対照名>.env`（環境全体の差分）は空になる。環境の差分がある対照を足したときは、この CLI は backend の処理を自分のプロセスで流すので、その環境変数を付けて実行する。実行・費用・配備の承認を得るまで投入しない。manifestの `executed=false` は準備だけを表し、実行結果の代わりにはしない。入力JSONと出力には評価の原文が入るため、`tmp/` 等のローカル領域だけに置き、公開しない。
-
-設定ごとに同じ合成ケース・索引・artifact・scope・モデル・採点版を固定し、プロファイルを含む実際の有効設定を別途snapshotする。manifestの入力hashは実際の索引・設定が同じことまでは証明しない。結果では記録の `retrieval_stages` と有効設定を照合する。
+設定ごとに同じ合成ケース・索引・artifact・scope・モデル・採点版を固定し、プロファイルを含む実際の有効設定を別途 snapshot する。結果では記録の `retrieval_stages` と有効設定を照合する。
 
 | 対照 | 変更する設定だけ | 判断対象 |
 |---|---|---|
@@ -59,7 +48,7 @@ uv run python -m app.rag.retrieval_budget_plan ../../tmp/retrieval-ab/input.json
 
 実行には単一文書の複数手順、複数文書比較、親子/非親子、重複、別artifact、明示参照、権限外を含める。各段で必要根拠の ID の残存率/順位を測り、最終回答は正確性・必要事項・引用の支持で評価する。呼出数・使用量・p50/p95・キャッシュ条件・失敗/未完了の分母も残す。機能のための成果物が無いケースを「効果なし」に数えない。
 
-決定論 stub の回帰（`rag/backend/tests/test_retrieval_budget_plan.py`）は、準備の契約を確かめるもので、品質を証明しない。起点の文書ごとの上限の既定は WeKnora と同じ上限なしである（#5443）。既定の値の見直しと各拡張の採否は、測定の結果を #3682 に記録して決める（決めた値は `decisions/` に置く）。
+起点の文書ごとの上限の既定は WeKnora と同じ上限なしである（#5443）。既定の値の見直しと各拡張の採否は、測定の結果を #3682 に記録して決める（決めた値は `decisions/` に置く）。
 
 ## 明示されたページ範囲（#3700）
 

@@ -129,7 +129,7 @@
 - 必要な根拠（`required_evidence`）は同じ章の別々のページの文で、テストが原稿の改ページ（`multi_hop_corpus.py` の
   `Document.pages`）と同梱の PDF のページで照合します（`test_section_read_cases_need_every_page_of_one_section`）。
 - 見る値: `reasoning_type=section_read` の `required_evidence_recall`（必要な箇所の取得率）と
-  `requirement_coverage`（suite の採点の指標）。A（RAG の回答）は検索の上位に章節の全部のページが入らないと欠け、D（業務 Agent）は根拠の
+  `requirement_coverage`。A（RAG の回答）は検索の上位に章節の全部のページが入らないと欠け、D（業務 Agent）は根拠の
   `section`（属する章節の頁の範囲・文字数）を見て `rag_read_section` で章節を読み切ると取れます（読んだ chunk は D の引用
   に入る）。章節の読み切りが効いたかは、D の Run の `rag_read_section` の呼び出しと、`sr-inspection-equipment-values` で
   `up` を使ったか（節から親の章へ上がったか）で確かめます。
@@ -183,9 +183,8 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 
 旧版の 2 文書は、製品で旧版を扱うときと同じく、**新しい版に置き換えた文書（旧版）**として取り込みます。評価セットの
 `document_versions` に旧版と新しい版を書き（`{"document_id": "file:<旧版>", "superseded_by": "file:<新しい版>"}`。
-`multi_hop_corpus.py` の `DOCUMENT_VERSIONS` から作る）、`evaluation_corpus_cli` が索引の後に、文書詳細の「版」と同じ
-API（`PUT /api/documents/{document_id}/superseded-by`）で登録します。旧版は既定で回答の検索から外れるため、今の版を
-尋ねる問に旧版の期限・保守枠が混ざりません（#1335 の再評価では、登録していなかったために旧版を使った誤答が A 2 件・
+`multi_hop_corpus.py` の `DOCUMENT_VERSIONS` から作る）、画面で評価するときは、索引の後に
+文書詳細の「版」で登録します。旧版は既定で回答の検索から外れるため、今の版を尋ねる問に旧版の期限・保守枠が混ざりません（#1335 の再評価では、登録していなかったために旧版を使った誤答が A 2 件・
 D 2 件あった）。
 
 - 旧版の文を根拠にする問（版の比較: `cmp-approval-deadline-versions`・`cmp-hrm-maintenance-versions`）は
@@ -194,122 +193,30 @@ D 2 件あった）。
   `rag_search` の真偽値の引数 `include_superseded: true` を自分で渡す必要があります（渡さなければ旧版の
   根拠が欠けます。#1392 より前は `filters` に真偽値を渡して入力の検証で拒否されていました）。旧版を含めない検索の
   結果には当たった文書の旧版（`older_versions`）が出て、質問の年度・版が旧版のタイトル・文書名に当たると、Agent が
-  旧版も含めた検索し直しを案内します（`superseded_versions`。#1405）。D の結果の `agent.superseded_cases` に、このケースのうち旧版も検索したケース（`searched_case_ids`）と、検索しなかった
-  ケース（`missed_case_ids`）を出します（Run ごとの回数は `runs[].superseded_searches`）。
-- **旧版を除かない評価（紛らわしさの測定）**: `evaluation_corpus_cli` に `--keep-superseded-active` を渡すと、版を
-  登録せずに取り込み、旧版も今有効な文書のまま検索させます（書き出す評価セットから `document_versions` を外す）。
-  版の登録が無い運用（旧版を置き換えずに残した資料）で、旧版に検索が引かれる度合いを見るためのもので、判断の基準
-  （下の「実体の層を入れるかの判断」）は既定（版を登録する）の結果で決めます。両方を流すときは、別のナレッジベース
-  に取り込みます（同じナレッジベースに 2 回取り込むと、同じ内容の文書が 2 組入るため。`--knowledge-base-id` で
-  既存のナレッジベースを渡さない）。
+  旧版も含めた検索し直しを案内します（`superseded_versions`。#1405）。
 - **前の評価のナレッジベースとの分離（#1381）**: 前の評価と同じ資料を別のナレッジベースに取り込むと、文書は前の
-  文書の重複（同じ内容のアップロード。`duplicate_of_document_id`）になりますが、`evaluation_corpus_cli` は取込を
-  進めて自前の索引を作ります。自前の索引を持つ重複の検索は自分の chunk だけで、前の評価の文書（重複の元。旧版の
+  文書の重複（同じ内容のアップロード。`duplicate_of_document_id`）になりますが、取込を進めると自前の索引ができます。自前の索引を持つ重複の検索は自分の chunk だけで、前の評価の文書（重複の元。旧版の
   登録の無い文書）は検索の範囲に入りません（#1381 の前は入り、旧版の登録が効かず、採点で別の文書 ID の引用が
   欠けになっていた）。採点は評価セットの文書 ID で照合し、同じ内容の別の文書の引用は数えません（範囲の漏れを
   隠さないため）。
 
-## 取り込んで評価する（A: RAG の回答）
+## 取り込んで評価する
 
-業務支援の評価セット（[../business-support/README.md](../business-support/README.md)）と同じ道具を使います。
-`evaluation_corpus_cli` がナレッジベースを作り、資料をアップロードして索引まで待ち（確認待ちのゲートは承認する。
-Excel は前処理 `excel_to_jsonl`）、旧版を新しい版に置き換えた文書として登録し（上の「旧版の扱い」）、`file:` の参照を
-文書 ID に置き換えた評価セットを書き出します。A は全体の既定の
-設定とナレッジベースの指定で回答します。判断の基準は dev で決めるため、まず `--split dev` で流します。
+`multi-hop.json` は決定論のテストが読む合成の評価セットです。実環境で評価するときは画面を使います（#7470）。手順は
+[業務支援の評価セット](../business-support/README.md#取り込んで評価する)と同じで、索引の後に旧版の 2 文書を文書詳細の
+「版」で登録します（上の「旧版の扱い」）。
 
-```bash
-cd rag/backend
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop.json \
-  --api-base-url http://127.0.0.1:8000 --output /tmp/multi-hop.resolved.json \
-  --document-map-output /tmp/multi-hop.document-map.json
-uv run python -m app.rag.evaluation_cli /tmp/multi-hop.resolved.json --split dev \
-  --api-base-url http://127.0.0.1:8000 --output /tmp/multi-hop.a.json
-# 旧版を除かない評価（紛らわしさの測定）。別のナレッジベースに取り込む。
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop.json \
-  --api-base-url http://127.0.0.1:8000 --keep-superseded-active \
-  --output /tmp/multi-hop.keep-superseded.resolved.json
-```
-
-`evaluation_cli` は、終わったときに標準エラーへ全体の指標と、`required_evidence`・`reasoning_type=<種類>`・
-`hops=<段の数>` の行（指標と対象件数）を
-出します。閾値を下回ると終了コード 1 を返しますが、結果の JSON は書きます。質問ごとに回答（モデルの呼び出し
-3〜5 回）を作るため、dev の 40 問で 40 分前後かかります（#1335 の 33 問の実測から見積もり）。
-
-## 実体の層の有り / 無しで比べる（#1362）
-
-実体の層（文書レシピの「実体の抽出」（既定 on。#1388）と、回答の検索の 1 段の拡張（既定 on。#1402）。
-[../../docs/rag-engine.md](../../docs/rag-engine.md) の `RAG_ENTITY_INDEX_ENABLED`）の効果は、同じ資料を
-**別のナレッジベース**に、レシピの有り / 無しで取り込んで A を流して比べます（同じ文書を両方に入れると、
-実体を持つ文書が両方の検索範囲に入るため）。拡張は検索方法の全体設定（`RAG_ENTITY_EXPANSION_ENABLED`。既定 OFF）で選び、
-検索・回答プロファイルでは上書きしない（#1388 / #3053）。`--entity-index` で書き出す評価セットには、既定に頼らず `rag_overrides` の
-`entity_expansion_enabled: true` が入ります（評価の実行だけの上書きで、全体設定は変わりません）。実体の抽出は全体の既定で on のため、
-無しの側は `--no-entity-index` でレシピの実体の抽出を無効にします。実体を持たないナレッジベースでは何も
-足しません。
-
-**実体の拡張は `rag_chat` の拡張の経路だけで動くので、`evaluation_run_cli run` に `--expanded` を付けて流します。**
-品質評価の画面では「拡張あり」をオンにし、API と `evaluation_cli` では評価セットに `"expanded": true` を入れます。オフのままだと、拡張の上書きを渡しても結果は変わりません（#7456）。
-
-```bash
-cd rag/backend
-# レシピ無し（すべての文書のレシピで実体の抽出を無効にする。実体の抽出は全体の既定で on。#1388）
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop.json \
-  --api-base-url http://127.0.0.1:8000 --knowledge-base-name "評価: 多段 実体なし" --no-entity-index \
-  --output /tmp/multi-hop.plain.json
-# レシピ有り（すべての文書のレシピで実体の抽出を選ぶ）
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop.json \
-  --api-base-url http://127.0.0.1:8000 --knowledge-base-name "評価: 多段 実体あり" --entity-index \
-  --output /tmp/multi-hop.entity.json
-for variant in plain entity; do
-  for split in dev holdout; do
-    uv run python -m app.rag.evaluation_run_cli run /tmp/multi-hop.$variant.json --expanded \
-      --split $split --output /tmp/multi-hop.a.$variant.$split.json
-  done
-done
-```
-
-- 見る値: dev の `bridge` の `required_evidence_recall`（選んだ評価の基準の閾値で判定）と、1 段の対照
-  （`single_hop`）が下がらないこと。足した根拠は回答の診断の `entity_expansion`（足した chunk・実体・段・起点・
-  `ambiguous`）で確かめます。
-- 同じ実体のナレッジベースで拡張だけを外して比べるときは、品質評価の `rag_overrides` の
-  `entity_expansion_enabled: false` を使います。
+- 実体の層（[rag-engine.md](../../docs/rag-engine.md) の `RAG_ENTITY_INDEX_ENABLED`）の効果は、文書レシピの「実体の抽出」の
+  有り / 無しで別のナレッジベースに取り込み、「拡張あり」をオンにして比べます（同じナレッジベースに両方を入れると、
+  実体を持つ文書が両方の検索範囲に入る。オフのままでは拡張が動かない。#1362・#7456）。
+- 見る値は、dev の `bridge` の `required_evidence_recall` と、1 段の対照（`single_hop`）が下がらないことです。足した根拠は
+  回答の診断の `entity_expansion` で確かめます。
 - 決定論の確認（CI）: `rag/backend/tests/test_entity_layer.py` が、この資料の原稿から作った chunk で、bridge の
-  全問の台帳の行・組織規程の略号と承認者の根拠が 1 段の拡張で足されることを確かめます（上位の候補には、台帳・
-  組織規程以外の必要な根拠の chunk を置く）。取れないのは、運用要領の連携元から 2 段たどる 1 件
-  （`br-wms-link-department` の受発注管理システムの行）です。組織規程の第 4 章（承認者の代理）は実体では
-  つながらない（同じ文書の中の参照）ため、実体の層の対象にしていません。
+  全問の台帳の行・組織規程の略号と承認者の根拠が 1 段の拡張で足されることを確かめます。取れないのは、運用要領の連携元から
+  2 段たどる 1 件（`br-wms-link-department`）です。組織規程の第 4 章（承認者の代理）は実体ではつながらない（同じ文書の
+  中の参照）ため、対象にしていません。
 
-## 業務 Agent と比べる（D）
-
-D は、同じナレッジベースを参照する検索・回答プロファイルを使う業務 Agent（スキル `rag-chat`）の Run です。
-この評価セットには業務ガイドが無いため（`evaluation_corpus_cli --guides` は業務ガイドの無いファイルを受け付けない）、
-画面の「検索・回答プロファイル」で、取り込んだナレッジベース（`evaluation_corpus_cli` の `--output` の
-`knowledge_base_ids`）だけを参照するプロファイルを作って公開し、そのプロファイルをデータの範囲にした業務 Agent を
-Agent の画面で作って公開しておきます（評価の CLI は業務 Agent を作らない。#3240）。D は製品横断の評価
-（`suite/evaluation`。#3240）で流し、評価セットの `file:` は `evaluation_corpus_cli --document-map-output` の
-対応表で解決します。
-
-比べるときは A も suite の RAG の Target（公開の MCP の `rag_search`）で流し、同じ採点器で採点します（#3417。上の
-`evaluation_cli` の A は、RAG の設定の調整に使う RAG 自身の評価で、suite の `compare` には渡しません）。
-
-```bash
-cd suite/evaluation
-export SUITE_EVALUATION_API_KEY=prak_...   # 使える製品に rag と agent を含む API キー
-SET=../../rag/evaluation/multi-hop/multi-hop.json
-uv run suite-evaluation run "$SET" --split dev --document-map /tmp/multi-hop.document-map.json \
-  --target rag-mcp --mcp-url http://127.0.0.1:8000/api/mcp --knowledge-base-id <ナレッジベース> \
-  --output /tmp/multi-hop.suite-a.json
-uv run suite-evaluation run "$SET" --split dev --document-map /tmp/multi-hop.document-map.json \
-  --target agent-mcp --mcp-url http://127.0.0.1:8020/api/mcp --agent-id <公開済みの業務 Agent> \
-  --output /tmp/multi-hop.d.json
-# 比べる表（種類別・段の数別・区分ごとの種類別の根拠の連鎖の完全率の行を含む）
-uv run suite-evaluation compare A=/tmp/multi-hop.suite-a.json D=/tmp/multi-hop.d.json
-```
-
-- D の引用は、公開の Agent MCP の観測（`agent_get_run_observation` の `evidence[]`）の根拠で、その Run の
-  `rag_search` / `rag_chat` が返した根拠と読み取りのツールで読んだ chunk の全件です。本文は生成に渡した
-  本文そのものなので、必要な根拠はその本文で照合します（業務支援の評価と同じ）。
-- 文書の構成・続きを読む MCP のツール（#1332）がある Agent では、ツールの有る / 無いの 2 回を流して D と D' として
-  比べます。
+業務 Agent（以下の D）の回答は、Agent の「品質評価」で確かめます。以下の A は RAG の回答です。
 
 ## 実体の層を入れるかの判断
 
@@ -326,9 +233,3 @@ uv run suite-evaluation compare A=/tmp/multi-hop.suite-a.json D=/tmp/multi-hop.d
   まぎらわしい実体（似た名前・略称の衝突・旧版）に検索が引かれています。
 - 1 段の対照（`single_hop`）も低いときは、多段ではなく検索そのものの問題として先に切り分けます。表記ゆれ（全角 /
   半角・略称）を含むケースだけが低いときは、名寄せ（NFKC・別名）の効果を見込めます。
-
-## nightly で流さない理由
-
-業務支援の評価セットと同じく、配備先に資料を取り込み（parser と OCI / Oracle が要る）、`file:` の参照を文書 ID に
-置き換えてからでないと採点できず、回答も 1 問 3〜5 回のモデルの呼び出しがかかるため、nightly には入れず手動 /
-ステージングで流します。

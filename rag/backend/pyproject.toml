@@ -33,7 +33,7 @@ dependencies = [
     "rag-engine[japanese,excel,pdf]",
     "production-ready-backend-core",
     "production-ready-system-settings-backend",
-    # 製品の評価と suite の評価が共有する決定的な採点の部品（#3240）。
+    # RAG と Agent の評価が共有する決定的な採点の部品（#3240）。
     "production-ready-evaluation-scoring",
     # クォータナリ接続（Anthropic Claude の Messages API）のモデルを呼ぶ共通の部品（#5546）。
     # rag_parser_core・rag_engine の Messages API の経路（rag_parser_core.anthropic_responses）が使う。

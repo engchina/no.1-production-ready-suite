@@ -140,7 +140,6 @@ async def test_manifest_identifies_conditions_without_secrets(monkeypatch: Monke
     assert manifest["profiles"]["profile-1"]["updated_at"] == "2026-10-01T00:00:00+00:00"
     assert manifest["models"]["snapshot"] == "unverified"
     assert manifest["settings"]["prompt_version"].startswith("prompt-")
-    assert manifest["external_calls"] == {"mode": "live"}
     text = json.dumps(manifest, ensure_ascii=False)
     assert "sk-test-secret-value" not in text
     assert "社外秘キーワード" not in text
@@ -183,7 +182,7 @@ async def test_manifest_detects_condition_differences() -> None:
     assert comparison_differences(base, await _manifest(oracle)) == ["settings.prompt_version"]
 
     # 「拡張あり」は条件の差になる。省略時は RAG 検索の既定と同じ基本の RAG。
-    assert base["manifest_version"] == 5
+    assert base["manifest_version"] == 6
     assert base["request"]["flow"] == "basic"
     expanded = await _manifest(oracle, _request(expanded=True))
     assert comparison_differences(await _manifest(oracle), expanded) == ["request.flow"]
@@ -192,8 +191,8 @@ async def test_manifest_detects_condition_differences() -> None:
         "request.generate_answer"
     ]
 
-    # コードの版と外部の呼び出しの扱いは条件の差に入れない（同じ条件でコード・再生を比べる）。
-    other_code = {**base, "code_version": "other", "external_calls": {"mode": "replay"}}
+    # コードの版は条件の差に入れない（同じ条件でコードを比べる）。
+    other_code = {**base, "code_version": "other"}
     assert comparison_differences(base, other_code) == []
 
 

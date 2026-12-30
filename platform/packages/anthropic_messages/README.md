@@ -8,7 +8,7 @@ Anthropic Claude の Messages API を、公式の Python SDK（`anthropic`）で
 
 ## 置き場所
 
-`pr_enterprise_ai` は標準 library だけ（suite の評価が FastAPI なしで使う）なので入れない。`pr_backend_core` は RAG の前処理・parser のサービス（9 個の独立した venv）も依存するので、`anthropic` をそこへ足すと使わない venv にも入る。そのため独立の package にし、呼ぶ層（3 製品の backend・RAG の package）だけが path で依存する。
+`pr_enterprise_ai` は標準 library だけなので入れない。`pr_backend_core` は RAG の前処理・parser のサービス（9 個の独立した venv）も依存するので、`anthropic` をそこへ足すと使わない venv にも入る。そのため独立の package にし、呼ぶ層（3 製品の backend・RAG の package）だけが path で依存する。
 
 ## 使い方
 

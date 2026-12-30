@@ -4,7 +4,7 @@
 （表の原稿。シートごとの前書き・表頭・行）を openpyxl で xlsx にして、`<資料のフォルダ>/` に置く。
 資料はすべて架空の内容で、実在の顧客・製品の内容は入れない。
 
-作った PDF / xlsx は commit する（評価の CLI はこのファイルをそのまま取り込む）。原稿を直したら、
+作った PDF / xlsx は commit する。原稿を直したら、
 リポジトリ直下から次で作り直す（PDF の生成には LibreOffice と日本語のフォントが要る）::
 
     uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py \\

@@ -268,8 +268,8 @@ class EvaluationEvidence(BaseModel):
     - `text`: chunk の本文が `text` を含む。
 
     文字の比較は NFKC・大小文字・空白を無視する。文書だけの根拠（条件の無い根拠）は書かず、正解の
-    文書（`relevant_document_ids`）に書く。文書 ID は評価セットでは `file:<ファイル名>` で書き、
-    `evaluation_corpus_cli` が配備先の ID に置き換える。`label` は利用者が書いた元の文（Excel の
+    文書（`relevant_document_ids`）に書く。文書は ID で書く（評価の Excel の
+    ファイル名は、取り込みのときに ID にする）。`label` は利用者が書いた元の文（Excel の
     「期待する根拠」の 1 行）で、採点には使わない。
     """
 

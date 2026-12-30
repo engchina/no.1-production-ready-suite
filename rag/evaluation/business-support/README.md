@@ -27,72 +27,15 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 
 ## 取り込んで評価する
 
-評価セットの `file:` の参照は、配備先で取り込んだ文書の ID に置き換えてから実行します。`evaluation_corpus_cli` が
-ナレッジベースを作り、資料をアップロードして索引まで待ち（確認待ちのゲートは承認する。Excel は前処理
-`excel_to_jsonl`）、置き換えた評価セットを書き出します。
+`business-support.json` は決定論のテストが読む合成の評価セットです。実環境で評価するときは画面を使います（#7470）。
 
-```bash
-cd rag/backend
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/business-support/business-support.json \
-  --api-base-url http://127.0.0.1:8000 --output /tmp/business-support.resolved.json
-uv run python -m app.rag.evaluation_cli /tmp/business-support.resolved.json \
-  --api-base-url http://127.0.0.1:8000 --output /tmp/business-support.result.json
-```
+1. 「アップロード」で、同梱の PDF と xlsx を評価用のナレッジベースに取り込みます。
+2. 「検索・回答プロファイル」で、そのナレッジベースを参照するプロファイルを作ります。業務ガイドも測るときは
+   `support-guides.json` の内容で業務ガイドを作ります。
+3. 「品質評価」のテンプレートに、質問・期待する根拠（ファイル名）・期待する回答の要点を書いて取り込み、実行します。
+   業務ガイドも測るときは「拡張あり」をオンにします。
 
-同じナレッジベースへ取り込み直すときは `--knowledge-base-id` を渡します。質問ごとに回答（モデルの呼び出し 3〜5 回）を
-作るため、19 問で 20 分前後かかります。
-
-## A / C / D を比べる（handoff §14.3。#1289・#3417）
-
-A・C・D は製品横断の評価（`suite/evaluation`。[README](../../../suite/evaluation/README.md)）で、同じ評価セットを
-同じ採点器（Evaluator）で採点して比べます。
-
-| 経路 | 内容 | 実行 |
-|---|---|---|
-| A | 業務ガイドなし（ナレッジベースの指定） | `suite-evaluation run --target rag-mcp --knowledge-base-id` |
-| C | 業務ガイドあり（検索・回答プロファイルを指定。#1249） | `suite-evaluation run --target rag-mcp --search-answer-profile-id` |
-| D | C と同じ検索・回答プロファイルを使う業務 Agent（スキル `rag-chat`）の Run | `suite-evaluation run --target agent-mcp --agent-id` |
-
-`evaluation_corpus_cli` に `--guides` を渡すと、資料を取り込んだナレッジベースを参照する検索・回答プロファイルを作り、
-`support-guides.json`（参照の `file:` は取り込んだ文書の ID に置き換える）を取り込んで公開します（出力にナレッジベースと
-検索・回答プロファイルの ID が出ます）。`--document-map-output` は、取り込んだファイル名 → 文書 ID の対応表を書きます
-（suite の評価が評価セットの `file:` を解決する）。
-
-```bash
-cd rag/backend
-uv run python -m app.rag.evaluation_corpus_cli ../evaluation/business-support/business-support.json \
-  --api-base-url http://127.0.0.1:8000 --output ../../tmp/eval/bs.resolved.json \
-  --document-map-output ../../tmp/eval/document-map.json \
-  --guides ../evaluation/business-support/support-guides.json --guided-output ../../tmp/eval/bs.guided.json
-cd ../../suite/evaluation
-export SUITE_EVALUATION_API_KEY=prak_...   # アカウントの画面の「API キー」のタブで発行したキー（使える製品に rag と agent）
-SET=../../rag/evaluation/business-support/business-support.json
-MAP=../../tmp/eval/document-map.json
-# A / C（RAG の公開の MCP の rag_search）
-uv run suite-evaluation run "$SET" --document-map "$MAP" --target rag-mcp \
-  --mcp-url http://127.0.0.1:8000/api/mcp --knowledge-base-id <ナレッジベース> --output ../../tmp/eval/a.json
-uv run suite-evaluation run "$SET" --document-map "$MAP" --target rag-mcp \
-  --mcp-url http://127.0.0.1:8000/api/mcp --search-answer-profile-id <検索・回答プロファイル> --output ../../tmp/eval/c.json
-# D（業務 Agent の Run。公開済みの業務 Agent を ID で指定する。業務 Agent は画面で、C と同じ検索・回答プロファイルを
-# データの範囲にしてスキル rag-chat を付けて作り、公開しておく）
-uv run suite-evaluation run "$SET" --document-map "$MAP" --target agent-mcp \
-  --mcp-url http://127.0.0.1:8020/api/mcp --agent-id <公開済みの業務 Agent> \
-  --guides ../../rag/evaluation/business-support/support-guides.json --output ../../tmp/eval/d.json
-# 比べる表を出す
-uv run suite-evaluation compare A=../../tmp/eval/a.json C=../../tmp/eval/c.json D=../../tmp/eval/d.json
-```
-
-A / C は RAG の公開の MCP（`rag_search`）だけを、D は業務 Agent の公開の MCP（`agent_chat`・`agent_get_run`・
-`agent_answer_confirmation`・`agent_get_run_observation`・`agent_cancel_run`）だけを、利用者が発行した API キーで呼びます。
-採点は suite の評価器で行い、照合・順位・判断は platform の採点の部品（`pr_evaluation_scoring`）を RAG 自身の評価と共有します。
-回答の対応（`outcome`）の無い Run・本文を省かれた根拠・見られない根拠は推測で埋めず「評価不能」と理由を残します
-（採点の規則と版は suite の README）。API キーの上限（1 分あたりの呼び出し・直近 24 時間の Run の数。
-`platform/docs/mcp-api-keys.md`）に数えられます。評価は 1 回 5 問ずつ流します（`--case`）。
-
-RAG 自身の評価（`evaluation_cli` に `--output` の評価セット。評価の job・LLM による回答の判定・`rag_overrides` を含む）は、
-RAG の設定の調整のために使えます（閾値を下回ると終了コード 1 を返しますが、結果の JSON は書きます）。画面・API・
-`evaluation_cli` は RAG 検索の経路だけを測り、業務ガイドを使いません。業務ガイドありの RAG を測るときは、
-`evaluation_run_cli run --expanded` に `--guided-output` の評価セットを渡します（#7456）。その結果は suite の `compare` には渡しません（採点器が違うため）。
+業務 Agent の回答は、Agent の「品質評価」で確かめます。
 
 ## 採点の考え方
 
@@ -118,12 +61,11 @@ RAG の設定の調整のために使えます（閾値を下回ると終了コ�
 
 - 往復のあるケースは、RAG 自身の評価では、最初の質問と返答を改行でつないだ 1 問として送り、回答を 1 回だけ採点します
   （RAG は会話を持たないため。返答までに分かった `conditions` も一緒に渡します。#7456）。期待する回答の要点は、最初に確認してから
-  答える 2 回の回答を前提に書いてあるので、この 3 問の正確性は低く出ることがあります。確認と返答のやり取りは、上の D
-  （業務 Agent）で測ります。
+  答える 2 回の回答を前提に書いてあるので、この 3 問の正確性は低く出ることがあります。確認と返答のやり取りは、
+  Agent の「品質評価」で測ります。
 - 渡した条件を確認の質問でもう一度聞いたら（回答の記録の `clarifications` の `condition_id`）、失敗理由
   `known_condition_reasked` を付けます。
-- `conditions` の id は、業務ガイド（#1238）の確認の id に合わせます（`evaluation_corpus_cli --guides` が、作ったガイドの id を
-  付けた `guide:<業務ガイドの id>:<確認の id>` に置き換えた評価セットを `--guided-output` に書きます。#7229）。この評価セットは、付与先を `target`（個別 /
+- `conditions` の id は、業務ガイド（#1238）の確認の id に合わせます（実行のときの id は `guide:<業務ガイドの id>:<確認の id>`。#7229）。この評価セットは、付与先を `target`（個別 /
   グループ）、部門長の承認を `approved`（はい / いいえ）とする業務ガイドを前提にしています（業務ガイドは
   `support-guides.json`。#1289）。業務ガイドを使わない評価（検索・回答プロファイルを指定しない評価）では、条件は回答に
   影響しません。
@@ -134,12 +76,3 @@ RAG の設定の調整のために使えます（閾値を下回ると終了コ�
   値を足していません）。業務ガイドの「どんなときに使うか」には、評価セットの質問（特に holdout）を写していません（handoff
   §14.1「指南の生成・設定に使った質問は未見のテストにしない」）。アカウントの削除の業務ガイドは holdout の族に当たる
   ため、holdout の結果を見て業務ガイドを直したら、そのケースは dev に移します。
-
-## nightly で流さない理由
-
-nightly（`.github/workflows/rag-evaluation-nightly.yml`）の評価は、repo variable の `RAG_EVALUATION_API_BASE_URL`
-が指す配備先の API に評価セットを送るだけで、variable が無ければ skip します（2026-10-08 の時点で未設定）。この
-評価セットは、配備先に資料を取り込み（`evaluation_corpus_cli`。parser と OCI / Oracle が要る）、`file:` の参照を
-文書 ID に置き換えてからでないと採点できず、回答も 1 問 3〜5 回のモデルの呼び出しで 20 分前後かかります（nightly
-の評価の待ちの上限は 15 分）。新しい secret・変数（取り込んだナレッジベースの ID など）と実環境が要るため、nightly
-には入れず、手動（上の「取り込んで評価する」）で流します。

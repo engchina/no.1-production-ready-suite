@@ -59,11 +59,11 @@ def test_openai_client_drops_temperature_and_remembers(monkeypatch: pytest.Monke
 
     # _openai_client は記録・再生の包み（#2574）を通すので、そちらを差し替える。
     # 差し替える前の class を取っておく（lambda の中で引くと差し替え後を見てしまう）。
-    recording_client = oci._RecordingHttpClient
+    original_client = oci.ParameterDroppingClient
     monkeypatch.setattr(
         oci,
-        "_RecordingHttpClient",
-        lambda **kwargs: recording_client(transport=httpx.MockTransport(handler), **kwargs),
+        "ParameterDroppingClient",
+        lambda **kwargs: original_client(transport=httpx.MockTransport(handler), **kwargs),
     )
     # provider ごとの cache を通さずに作る（テストの間で client を持ち越さない）。
     client = oci._openai_client.__wrapped__("provider-a", ENDPOINT, "test-key", "", 30)

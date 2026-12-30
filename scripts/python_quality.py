@@ -164,7 +164,6 @@ def has_full_lint(path: Path) -> bool:
             "agent/backend/",
             "rag/backend/",
             "nl2sql/backend/",
-            "suite/evaluation/",
             "platform/packages/backend_core/",
             "platform/packages/system_settings_backend/",
             "platform/packages/anthropic_messages/",

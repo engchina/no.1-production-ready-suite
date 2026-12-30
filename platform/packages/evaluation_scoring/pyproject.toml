@@ -1,11 +1,11 @@
 [project]
 name = "production-ready-evaluation-scoring"
 version = "0.1.0"
-description = "Deterministic scoring primitives shared by the product evaluations and the suite evaluation (text matching, evidence location, retrieval rank, outcome vocabulary, metric aggregation) for the No.1 Production Ready product family."
+description = "Deterministic scoring primitives shared by the product evaluations (text matching, evidence location, retrieval rank, outcome vocabulary, metric aggregation) for the No.1 Production Ready product family."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }
-# 採点の部品は標準 library だけで書く（製品・suite のどちらの venv にも依存を足さない。#3240）。
+# 採点の部品は標準 library だけで書く（製品の venv に依存を足さない。#3240）。
 dependencies = []
 
 [dependency-groups]

@@ -38,4 +38,4 @@ Oracle Text の式は語の上限（`RAG_TEXT_SEARCH_MAX_TOKENS`。既定 24 語
 - 章節の拡張で読む原文は検索ではないので、追加の検索の回数の枠（`ExtraRetrievalBudget`）から数えない（足した後の根拠の全体が、1 回の生成の原文の予算に入る範囲で読む。[rag-engine.md の「文脈の補完」](./rag-engine.md#文脈の補完5168)）。
 - 入力の予算の全体と、段ごとの上限の整理は #3682 に残る。
 
-決定論テスト（`rag/packages/rag_engine/tests/test_query_overflow.py`・`test_required_retrieval_budget.py`・`test_summary_hit_research.py`）は範囲・回数・期限・記録の契約を確かめるもので、検索品質を証明しない。実 Oracle と同一条件のモデル比較による Recall・呼び出し数・負荷・p95 の検証は、検索の工程ごとの除去実験（`evaluation_run_cli ablate`。[rag/evaluation/README.md](../evaluation/README.md)「検索の工程ごとの除去実験」）で別に行う。
+決定論テスト（`rag/packages/rag_engine/tests/test_query_overflow.py`・`test_required_retrieval_budget.py`・`test_summary_hit_research.py`）は範囲・回数・期限・記録の契約を確かめるもので、検索品質を証明しない。実 Oracle と同一条件のモデル比較による Recall・呼び出し数・負荷・p95 の検証は、「品質評価」の画面で別に行う。

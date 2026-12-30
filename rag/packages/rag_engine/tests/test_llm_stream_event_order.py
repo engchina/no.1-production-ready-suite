@@ -202,9 +202,9 @@ def send(monkeypatch: pytest.MonkeyPatch) -> _Send:
             bodies.append(json.loads(request.content))
             return _sse(remaining.pop(0))
 
-        recording_client = oci._RecordingHttpClient
+        original_client = oci.ParameterDroppingClient
         monkeypatch.setattr(
-            oci, "_RecordingHttpClient", lambda **kwargs: recording_client(transport=httpx.MockTransport(handler), **kwargs)
+            oci, "ParameterDroppingClient", lambda **kwargs: original_client(transport=httpx.MockTransport(handler), **kwargs)
         )
         client = oci._openai_client.__wrapped__("provider-a", "https://enterprise-ai.example/openai/v1", "test-key", "", 30)
         monkeypatch.setattr(oci, "_openai_client_for_provider", lambda *_: client)

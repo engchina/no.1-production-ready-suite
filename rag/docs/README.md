@@ -56,7 +56,7 @@ updated: 2026-12-17
 |---|---|---|
 | [evaluation-observability-guardrails.md](./evaluation-observability-guardrails.md) | 品質評価の指標・閾値・API・判定の形、Prometheus と監査ログ、安全チェックの仕様 | 評価の指標・判定・metrics・安全チェックを変える前 |
 | [evaluation-testsets.md](./evaluation-testsets.md) | 品質評価のテストセットの作成・確認・評価の実行・Excel の入出力の使い方と保存の規則 | テストセットの画面・保存・Excel の列を変える前 |
-| [retrieval-budget-evaluation.md](./retrieval-budget-evaluation.md) | 検索の段ごとの件数の予算（取得・文書ごとの上限・rerank・起点・回答本文）の設定の対応と、同じ条件での比較の準備の方法 | 検索の件数の既定・上限を変える前、比較するとき |
+| [retrieval-budget-evaluation.md](./retrieval-budget-evaluation.md) | 検索の段ごとの件数の予算（取得・文書ごとの上限・rerank・起点・回答本文）の設定の対応と、同じ条件での比較の方法 | 検索の件数の既定・上限を変える前、比較するとき |
 
 ## 運用（配備・監視・復旧・更新手順）
 

@@ -42,7 +42,7 @@ repos:
         entry: bash .github/scripts/pre-commit-ruff.sh
         language: system
         types: [python]
-        files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/(backend_core|system_settings_backend|anthropic_messages|enterprise_ai|evaluation_scoring)|suite/evaluation)/
+        files: ^(rag/backend|nl2sql/backend|agent/backend|platform/packages/(backend_core|system_settings_backend|anthropic_messages|enterprise_ai|evaluation_scoring))/
 
       # 文書の先頭の項目・リンク・大きさ・目次（#6139。CI の Docs check と同じ検査）。
       # Markdown を変えない commit でも、文書がリンクするファイルを消す・改名するとリンクが切れるので、毎回動かす（約 1 秒）。

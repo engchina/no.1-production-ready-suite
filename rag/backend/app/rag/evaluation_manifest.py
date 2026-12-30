@@ -3,8 +3,8 @@
 評価の開始時に、結果に効く条件（基準日・評価セット・解決した設定とプロンプトの版・モデル・検索・
 回答プロファイルの版・検索に出る chunk_set と内容の版・コードの版）を 1 つの JSON にして、評価の
 結果（``EvaluationMetrics.run_manifest``）に残す。終わった後にもう一度作って比べ、実行中に変わった条件を
-``changed_during_run`` に出す（変わったら ``comparable`` を false にする）。2 つの結果の条件の差は
-``comparison_differences`` で求める（評価の CLI の ``diff``）。
+``changed_during_run`` に出す（変わったら ``comparable`` を false にする）。条件の差は
+``comparison_differences`` で求める。
 
 - 既存の追跡を使う: 設定の fingerprint（``rag_config_fingerprint``）・プロンプトの版
   （``answer_prompt_version``）・プロファイルの版（``search_answer_profile_revision``）。
@@ -28,7 +28,6 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel
-from rag_engine.resources.external_calls import external_call_mode
 
 from app.config import (
     Settings,
@@ -46,13 +45,14 @@ from app.schemas.evaluation import EvaluationCase, EvaluationRunRequest
 # 4: profiles から domain_keywords_sha256 を外した（#7057）。
 # 5: request.answer_mode と、比べるプロファイルの項目（request・models.compare）を外し、request.flow
 #    （回答の経路）を足した（#7456）。
-MANIFEST_VERSION = 5
+# 6: external_calls（記録・再生の区別）を外した（#7470）。
+MANIFEST_VERSION = 6
 UNVERIFIED = "unverified"
 ANSWER_MODEL_FROM_PROFILE = "search_answer_profile"
 ANSWER_MODEL_FROM_GLOBAL_DEFAULT = "global_default"
 # 2 つの結果の条件の比較に入れない項目（同じ条件で別の実行・別のコードの版を比べるため）。
 NON_CONDITION_KEYS = frozenset(
-    {"code_version", "external_calls", "changed_during_run", "comparable", "manifest_version"}
+    {"code_version", "changed_during_run", "comparable", "manifest_version"}
 )
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 logger = logging.getLogger(__name__)
@@ -132,8 +132,6 @@ async def build_run_manifest(
         "profiles": profiles,
         "corpus": await _corpus(oracle, sorted(knowledge_base_ids)),
         "code_version": code_version(),
-        # 外部の AI の応答を実の API で得たか、記録・再生したか（再生は live の評価と区別する）。
-        "external_calls": {"mode": external_call_mode()},
     }
 
 
