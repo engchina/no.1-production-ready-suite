@@ -140,7 +140,7 @@ export const evaluationJa = {
   "evaluation.history.delete": "削除",
   "evaluation.history.deleteRunning": "実行中の評価は、中止してから削除します。",
   "evaluation.history.deleteConfirm.title": "評価を削除しますか？",
-  "evaluation.history.deleteConfirm.description": "{time} の評価の結果を削除します。元に戻せません。",
+  "evaluation.history.deleteConfirm.description": "{time} の評価の結果と、この評価だけが使う Excel を削除します。元に戻せません。",
   "evaluation.toast.deleted": "評価を削除しました。",
   "evaluation.error.delete": "評価を削除できませんでした。再試行してください。",
   "evaluation.history.cases": "{count} 件",

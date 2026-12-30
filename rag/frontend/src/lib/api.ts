@@ -2119,13 +2119,13 @@ export interface EvaluationJob {
   can_manage: boolean;
 }
 
-/** 過去の品質評価の一覧の行（#4811）。結果の本体は持たず、全体の判定（成功した job だけ）を持つ。 */
 /** 過去の評価の削除の結果（D-7494）。 */
 export interface EvaluationJobDeletion {
   /** 一緒に消した Excel の ID（消していなければ null）。 */
   deleted_source_workbook_id: string | null;
 }
 
+/** 過去の品質評価の一覧の行（#4811）。結果の本体は持たず、全体の判定（成功した job だけ）を持つ。 */
 export interface EvaluationJobSummary {
   job_id: string;
   status: EvaluationJobStatus;

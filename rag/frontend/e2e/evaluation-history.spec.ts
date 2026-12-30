@@ -362,7 +362,7 @@ test("過去の評価を確認してから削除し、表示中の評価を消�
     await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
     await page.getByRole("menuitem", { name: "削除" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("評価を削除しますか？");
+    await expect(dialog).toContainText("この評価だけが使う Excel を削除します。");
     await dialog.getByRole("button", { name: button }).click();
     await expect(dialog).toHaveCount(0);
   };
