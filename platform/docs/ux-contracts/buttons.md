@@ -1,10 +1,10 @@
 ---
 title: "ボタンの役割・配置・命名（Button）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-23
+updated: 2026-12-30
 ---
 
 # ボタンの役割・配置・命名（Button）
@@ -94,7 +94,7 @@ updated: 2026-12-23
 ## 4.1 ボタン押下後のスクロール / フォーカス
 
 - **ナビゲーション以外のボタン押下では、ページ全体を自動で先頭へ戻さない。** ローカルな実行・保存・更新・コピーは、今のスクロール位置と作業文脈を保つ。
-- 実行結果・エラー・処理中表示は、影響を受ける最小の領域に置く。結果 / エラーが表示範囲の外に出る場合だけ `scrollIntoView({ block: "nearest", inline: "nearest" })` で最小限誘導する。
+- 実行結果・エラー・処理中表示は、影響を受ける最小の領域に置く。結果 / エラーが表示範囲の外に出る場合（一部だけ見える場合を含む。#7427）だけ `scrollIntoView({ block: "nearest", inline: "nearest" })` で最小限誘導する（`ActionResultRegion` が受け持つ）。
 - 処理中に利用者が手動でスクロールした場合、その処理の完了時に自動で誘導しない。利用者の移動を優先する。
 - 既存の結果を再実行で一時的に消す画面は、`ActionResultRegion` で直前の結果領域の高さを保ち、ページ高さの急な縮小による `scrollTop` のクランプを防ぐ。
 - `prefers-reduced-motion: reduce` ではスクロールを `auto` にする。通常時の誘導は必要最小限の smooth scroll を許す。

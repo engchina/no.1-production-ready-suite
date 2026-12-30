@@ -938,7 +938,50 @@ test("アップロード保存先は OCI の region と namespace 不足を保�
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("システム設定のテスト成功結果を共通パネルで表示する", async ({ page }, testInfo) => {
+test("テストの結果は、ボタンが画面の下端にあっても見える位置に出す（#7427）", { tag: "@responsive" }, async ({ page }) => {
+  // ボタンを画面の下端に置いて押す（結果はボタンの直下なので、誘導が無いと画面の外に出る）。
+  // スクロールの端数（1px 未満）で欠けることがあるので、見えている割合は 0.95 以上にする。
+  const pressAtBottom = async (button: Locator) => {
+    await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
+    await button.click();
+  };
+  await page.goto("/settings/database");
+  await pressAtBottom(page.getByRole("button", { name: "DB 接続テスト" }));
+  await expect(page.getByTestId("settings-database-test-result")).toBeInViewport({ ratio: 0.95 });
+
+  await page.goto("/settings/model");
+  const results = page.locator("[data-settings-test-result]");
+  for (const model of ["enterprise-nl2sql-vlm", "cohere.embed-v4.0", "cohere.rerank-v4.0-fast"]) {
+    await pressAtBottom(page.getByRole("button", { name: `${model} をテスト`, exact: true }));
+    await expect(results.filter({ hasText: `${model} の設定を確認しました。` })).toBeInViewport({ ratio: 0.95 });
+  }
+});
+
+test("テストの処理中に利用者がスクロールしたら、結果へ動かさない（#7427）", { tag: "@responsive" }, async ({ page }) => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/settings/database/test", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/settings/database");
+  const button = page.getByRole("button", { name: "DB 接続テスト" });
+  await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
+  await button.click();
+  await expect(page.getByTestId("settings-database-test-processing")).toBeAttached();
+  const main = page.locator("#pr-main");
+  await main.evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
+  release();
+  await expect(page.getByTestId("settings-database-test-result")).toBeAttached();
+  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  // 誘導は次の描画で始まるので、2 回の描画を待ってから位置を確かめる。
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
+test("システム設定のテスト成功結果を 1 行で表示する", async ({ page }, testInfo) => {
   await page.goto("/settings/oci");
   const ociTestButton = page.getByRole("button", { name: /接続テスト/ });
   await ociTestButton.focus();
@@ -952,6 +995,9 @@ test("システム設定のテスト成功結果を共通パネルで表示す�
     "OCI へ認証付きで接続できました（Object Storage GetNamespace）。"
   );
   await expect(ociResult).toContainText("所要時間: 7 ms");
+  // 成功は 1 行で出し、段階は閉じた「詳細」の中に入れる（#7427）。
+  await expect(ociResult.locator("details")).not.toHaveAttribute("open", "");
+  await ociResult.getByText("詳細", { exact: true }).click();
   const ociStagesList = ociResult.getByRole("list", { name: "確認段階" });
   await expect(ociStagesList.getByRole("listitem")).toHaveCount(4);
   await expect(ociStagesList.locator('[data-stage-status="success"]')).toHaveCount(4);

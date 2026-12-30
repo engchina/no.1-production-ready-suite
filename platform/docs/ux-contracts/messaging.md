@@ -1,10 +1,10 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # ユーザーへのメッセージの提示（Messaging）
@@ -252,7 +252,7 @@ DB ゲートは、DB が使えない理由を利用者が取り違えないよ�
 - **枠はカードの縁・見出し・隣の部品から空ける**（#7059）: `CardContent` などの余白のある領域に置く。余白の無い `Card` の直下に置くときは `className="m-3"`（0.75rem）で四方を空ける（`p-5` のように余白を付けた `Card` では要らない）。
 - **新しい処理の実行中は、前の結果の案内を残さない**（#7059）: 前の結果を出したまま取り直すときは、案内の枠・空の状態（「ありません」）の場所に `ProcessingIndicator` をすぐ出し（入れ替えなので `revealDelayMs` で待たせない）、結果が届いたら新しい案内に替える（今の処理の失敗と読み違えさせない）。入れ替える相手が無い取り直しは、これまでどおり 300ms 待つ。案内の中のボタンで始めた処理（`RetryPageNotice`・`SchemaSyncNotice` など）は例外で、案内を残し、同じ枠のボタンの直下に進行を出す（§10.2）。
 - **lint の `banners/placement`**（[banner-contract.mjs](../design-system/banner-contract.mjs)）が、続けて並べた枠と `Card` の縁に接した枠を止める。操作の失敗の枠（`ApiErrorBanner`・`OperationErrorBanner` など。起点の操作の直下に出す。§10.1）は「続けて並べない」の検査では数えない。別の部品の中の枠と、条件が重なるかどうかは検査できないので、レビューで確かめる。
-- **例外**（別の枠のままでよい）: §9「適用のパターン」の重複・設定ドリフトの警告と状態メッセージの枠（役割が違う）、`FieldError`・`FormStatus`・`SaveErrorBanner`・テストの結果パネル（§10.2。起点ごとの結果の面で、案内の枠ではない）、`BlockedPageNotice`（区画の代わりに出す）、Toast。
+- **例外**（別の枠のままでよい）: §9「適用のパターン」の重複・設定ドリフトの警告と状態メッセージの枠（役割が違う）、`FieldError`・`FormStatus`・`SaveErrorBanner`・テストの結果（§10.2。起点ごとの結果の面で、案内の枠ではない）、`BlockedPageNotice`（区画の代わりに出す）、Toast。
 
 ### 3.5 ConfirmDialog
 
@@ -401,7 +401,8 @@ if (!query.data?.length) return <EmptyState title={…} hint={…} />;          
 |---|---|---|---|
 | 保存 / 作成 / 更新 / 削除 / 取込 / 出力 / 起動 / 停止 / 再作成 | `<Button loading>` + 二重実行の防止 | 原則 `toast.success` | FieldError / FormStatus / PageNotice。固定面がない場合だけ danger Toast |
 | コピー | 押してから取得する内容だけ `loading`（共有の `CopyButton`） | ボタンのアイコンが一時的に `Check` になり、`aria-live` で読み上げる（成功の Toast は出さない。#2099） | 既定は danger Toast。固定面・秘密の欄は同じ場所（`onCopyError` → `FormStatus`）|
-| 利用者が押した更新 / 再試行 / 接続確認 | `<Button loading>` | 差分がなくても完了の Toast | 原因と復旧方法を近くに残す |
+| 利用者が押した更新 / 再試行 | `<Button loading>` | 差分がなくても完了の Toast | 原因と復旧方法を近くに残す |
+| テスト / 接続確認（接続テスト・モデルのテスト・ツールの取得など） | `<Button loading>` + 結果の位置の `ProcessingIndicator` | 起点の直下の 1 行（§10.2）。Toast は出さない | 起点の直下の結果パネル（§10.2） |
 | 長時間の job | 開始の info Toast + 常設の状態表示 | 終端への遷移で 1 回だけ success Toast | 終端への遷移で 1 回だけ danger の通知 |
 | 生成 / 実行 / 評価などの主な結果 | Skeleton / 進行状態 | 結果の領域そのものを完了の通知にする | FormStatus / Banner / ErrorState |
 | ナビゲーション / タブ / フィルター / 展開 / 選択 | 見える状態 + ARIA | Toast を出さない | — |
@@ -597,6 +598,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 - 結果は**起点の操作の直下**に出す。起点は、操作の行（`FormActionBar`）・表の行・入力欄の行（入力欄の横のテスト・取得のボタン）。ページの先頭や別のカードへ送らない。
 - 幅は**そのカード・表の全幅**にする。入力欄が段組みの grid の 1 列にあっても、結果はその列の中に描かず、grid の下（grid の中なら `col-span-full`）に出す。同じカードの中で結果の幅をそろえる。
 - 同じ起点の結果は 1 か所だけに出す（Toast と面を重ねない。§4.2）。
+- **結果が画面の外（一部だけ見える場合を含む）に出たら、見える位置まで最小限動かす**（#7427）。結果を `ActionResultRegion` で包み、`loading` に処理中を渡す。処理中に利用者がスクロールしたら動かさない。画面より長い結果は先頭が見えていれば動かさない（[buttons.md](./buttons.md) §4.1）。
 - **操作の失敗と入力の検証を、ページの先頭の案内（一覧の読み込みの失敗と「再試行」＝一覧の取り直しを出す `PageNotice` / `RetryPageNotice`）へ送らない**（#6213）。操作ごとに state を分け、要約は失敗した操作の文、理由は本文に出す（NL2SQL は `OperationErrorBanner`。`nl2sql/frontend/src/components/page-notice.tsx`）。押すと次の段（タブ・区画）へ移るボタンの失敗は、移った先の区画の先頭（読込表示と同じ位置）に出す。入力の検証（選べる数の上限など）は失敗ではないので、選択の欄の直下に `FormStatus` で出す。
 - Toast は起点の直下ではなく、画面幅ごとに決まった 1 か所（desktop は画面の右下、375px は上端のバー。§3.1）に出す。起点の直下に出すのは固定の面（結果パネル・`FormStatus`・`Banner`）で、Toast の位置を画面・起点に合わせて動かさない（#1728）。
 - チャットの「新しい会話」の結果（会話を作れなかった）は、上端の行の直下（`ChatLayout` の `newConversation.result`）に出し、要約は会話の作成の文にする。入力欄の下に送信の失敗の文で出さない（何も送っていない。#6207）。
@@ -608,11 +610,12 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
 
 | 結果・状態 | 部品 | 例 |
 |---|---|---|
-| テスト・接続確認の結果（成功も失敗も） | 結果パネル（`SettingsTestResultPanel`。Banner の面） | モデルのテスト、DB / OCI / parser の接続テスト |
+| テスト・接続確認の結果 | `SettingsTestResultPanel`。**成功は塗りの面の無い 1 行**（要約・所要時間・確認時刻・閉じた「詳細」。段階ごとの結果も「詳細」の中）、**失敗と警告は結果パネル**（Banner の面。確認ポイントと「詳細」） | モデルのテスト、DB / OCI / parser の接続テスト |
 | 保存・作成の結果 | 成功は Toast、失敗は操作の行の `FormStatus`（§3.3） | 設定の保存 |
 | 処理・ジョブの失敗 | danger の `Banner`（原因 + 対処。§9） | 文書の抽出の失敗 |
 | 対象・リソースの状態 | カード・ページの見出しの `StatusBadge`（§9 P1） | ADB の起動済み、システムテーブルの作成済み、サービスの稼働 |
 
+- テスト・接続確認の結果は、成功でも Toast にしない（#7427）。Toast は 4 秒で消えて押した場所からも離れるので、続けてテストしたモデルのどれが成功したかが残らない。成功は利用者のすることが無いので 1 行、失敗と警告は次の行動があるので面にする。
 - 状態は常設の success の面（全幅の緑の帯など）で出さない。状態の面を手書きしない（`StatusBadge` を使う）。
   - 設定がそろっていて利用者のすることが無いときは、何も出さない。そろっていないときだけ warning の `Banner` で原因と直す画面への導線を出す（RAG の「Graph の構築」。#7068）。
   - 図の全画面（Fullscreen API）では `body` 直下の Toast が見えない。全画面でも使う編集の面の保存の結果は、面の中の `FormStatus` で出す。

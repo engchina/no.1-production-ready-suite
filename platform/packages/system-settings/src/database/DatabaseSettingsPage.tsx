@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   MessageText,
   displayDateTimeFormat,
   Button,
@@ -763,11 +764,15 @@ export function DatabaseSettingsPage({
                 />
               ) : null}
 
-              <DatabaseTestResultPanel
-                result={testResult}
-                error={test.error}
-                errorMessage={errorMessage}
-              />
+              <ActionResultRegion loading={test.isPending} operationKey="database-test">
+                {testResult || test.error ? (
+                  <DatabaseTestResultPanel
+                    result={testResult}
+                    error={test.error}
+                    errorMessage={errorMessage}
+                  />
+                ) : null}
+              </ActionResultRegion>
             </CardContent>
           </Card>
         </form>

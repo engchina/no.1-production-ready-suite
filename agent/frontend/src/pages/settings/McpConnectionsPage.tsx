@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlugZap, Plus, RotateCcw, RefreshCw, Save, Trash2 } from "lucide-react";
 import {
+  ActionResultRegion,
   MessageText,
   Banner,
   Button,
@@ -240,10 +241,11 @@ function McpConnectionToolsPanel({ connection }: { connection: McpConnectionSett
             >
               <TableSkeleton columns={4} />
             </TimedLoadingState>
-          ) : fetchTools.error ? (
-            <McpToolsFailure connection={connection} error={fetchTools.error} elapsedMs={elapsedMs} checkedAt={checkedAt} />
-          ) : fetchTools.data ? (
-            <>
+          ) : null}
+          <ActionResultRegion loading={fetchTools.isPending} operationKey="mcp-tools">
+            {fetchTools.error ? (
+              <McpToolsFailure connection={connection} error={fetchTools.error} elapsedMs={elapsedMs} checkedAt={checkedAt} />
+            ) : fetchTools.data ? (
               <SettingsTestResultPanel
                 tone={tools.length ? "success" : "warning"}
                 message={
@@ -268,6 +270,10 @@ function McpConnectionToolsPanel({ connection }: { connection: McpConnectionSett
                 })}
                 testId="mcp-tools-result"
               />
+            ) : null}
+          </ActionResultRegion>
+          {fetchTools.data ? (
+            <>
               {agentCard ? <A2aAgentCardSummary card={agentCard} /> : null}
               {tools.length ? (
                 <McpToolsList

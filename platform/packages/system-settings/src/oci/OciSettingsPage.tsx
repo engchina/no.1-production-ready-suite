@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  ActionResultRegion,
   MessageText,
   toast,
   Banner,
@@ -728,21 +729,28 @@ function SectionActions({
 }
 
 function ConfigTestContent({ state }: { state: ConfigTestState }) {
-  if (state.phase === "idle") return null;
-  if (state.phase === "loading") {
-    // OCI への認証の確認は通信を伴い数秒かかる。スピナーは接続テストのボタンが担う（messaging.md §3.7）。
-    return (
-      <ProcessingIndicator
-        active
-        label={t("settings.oci.configTest.running")}
-        operationKey="oci-config-test"
-        placement="action"
-        activityIcon="none"
-        testId="settings-oci-test-processing"
-      />
-    );
-  }
+  const loading = state.phase === "loading";
+  return (
+    <>
+      {loading ? (
+        // OCI への認証の確認は通信を伴い数秒かかる。スピナーは接続テストのボタンが担う（messaging.md §3.7）。
+        <ProcessingIndicator
+          active
+          label={t("settings.oci.configTest.running")}
+          operationKey="oci-config-test"
+          placement="action"
+          activityIcon="none"
+          testId="settings-oci-test-processing"
+        />
+      ) : null}
+      <ActionResultRegion loading={loading} operationKey="oci-config-test">
+        {state.phase === "success" || state.phase === "error" ? <ConfigTestResult state={state} /> : null}
+      </ActionResultRegion>
+    </>
+  );
+}
 
+function ConfigTestResult({ state }: { state: Extract<ConfigTestState, { phase: "success" | "error" }> }) {
   if (state.phase === "error") {
     return (
       <SettingsTestResultPanel
