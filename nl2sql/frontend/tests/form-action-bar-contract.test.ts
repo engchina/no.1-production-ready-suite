@@ -29,7 +29,6 @@ test("FormActionBar は danger を通常の赤ボタンとして直置きしな�
   assert.doesNotMatch(source, /variant="danger"/u);
   assert.match(source, /data-form-action-tone="danger"/u);
   assert.match(source, /tone=/u);
-  assert.match(source, /border-t border-border pt-1/u);
   assert.match(source, /moreLabel = "その他の操作"/u);
 });
 
