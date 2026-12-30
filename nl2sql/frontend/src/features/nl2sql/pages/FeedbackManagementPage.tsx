@@ -97,6 +97,7 @@ import {
   adminFeedbackReviewBadgeLabel,
   feedbackRatingLabel,
   userFeedbackRatingBadgeLabel,
+  userFeedbackRatingVariant,
 } from "../feedbackLabels";
 import type {
   AdminFeedbackReviewData,
@@ -1378,7 +1379,7 @@ export function FeedbackManagementPage() {
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.userRating")}</p>
                           <div className="mt-2">
                             <StatusBadge
-                              variant={selectedAppFeedback.feedback_rating ? "success" : "neutral"}
+                              variant={userFeedbackRatingVariant(selectedAppFeedback.feedback_rating)}
                               label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
                             />
                             {selectedAppFeedback.feedback_agent_answer ? (
@@ -1946,7 +1947,7 @@ function FeedbackHistoryList({
   const badges = (item: HistoryItem) => (
     <>
       <StatusBadge
-        variant={item.feedback_rating ? "success" : "neutral"}
+        variant={userFeedbackRatingVariant(item.feedback_rating)}
         label={userFeedbackRatingBadgeLabel(item.feedback_rating)}
       />
       <StatusBadge
