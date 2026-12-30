@@ -36,7 +36,7 @@ import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import { useRequestScope } from "@/lib/useRequestScope";
-import { feedbackRatingLabel, userFeedbackRatingBadgeLabel } from "../feedbackLabels";
+import { feedbackRatingLabel, userFeedbackRatingBadgeLabel, userFeedbackRatingVariant } from "../feedbackLabels";
 import {
   historyCancellation,
   historyExecutor,
@@ -135,7 +135,7 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
             badges={
               item.feedback_rating ? (
                 <StatusBadge
-                  variant={item.feedback_rating === "good" ? "success" : "warning"}
+                  variant={userFeedbackRatingVariant(item.feedback_rating)}
                   label={userFeedbackRatingBadgeLabel(item.feedback_rating)}
                 />
               ) : null

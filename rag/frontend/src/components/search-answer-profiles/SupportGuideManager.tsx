@@ -114,12 +114,15 @@ function SupportGuideList({
           showSinglePagePagination
           paginationLabels={paginationLabels()}
           {...paging}
+          defaultSort={{ key: "title", direction: "asc" }}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           paginationAriaLabel={t("supportGuides.paginationLabel")}
           columns={[
             {
               key: "title",
               header: t("supportGuides.column.title"),
+              sortable: true,
+              sortValue: (row) => row.title,
               rowHeader: true,
               render: (row) => (
                 <RowTitleButton
@@ -132,6 +135,8 @@ function SupportGuideList({
             {
               key: "status",
               header: t("supportGuides.column.status"),
+              sortable: true,
+              sortValue: (row) => t(`supportGuides.state.${supportGuideState(row)}` as I18nKey),
               render: (row) => {
                 const state = supportGuideState(row);
                 return (
@@ -145,6 +150,8 @@ function SupportGuideList({
             {
               key: "published",
               header: t("supportGuides.column.published"),
+              sortable: true,
+              sortValue: (row) => row.published_revision,
               narrow: "summary",
               render: (row) => (
                 <span className="tnum text-sm">
@@ -157,6 +164,8 @@ function SupportGuideList({
             {
               key: "updated",
               header: t("supportGuides.column.updated"),
+              sortable: true,
+              sortValue: (row) => Date.parse(row.updated_at),
               narrow: "summary",
               render: (row) => (
                 <span className="tnum text-xs text-fg-muted">

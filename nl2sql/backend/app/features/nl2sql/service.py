@@ -33,10 +33,12 @@ from charset_normalizer import from_bytes
 from dotenv import dotenv_values
 from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
+    ListSort,
     decode_offset_cursor,
     empty_page,
     next_offset_cursor,
     paginate,
+    sort_rows,
 )
 from pr_backend_core.chat_progress import (
     ChatProgressParamValue,
@@ -169,6 +171,7 @@ from .incremental_observability import (
     set_persistence_circuit_state,
 )
 from .incremental_store import (
+    HISTORY_LIST_SORT_VALUES,
     MANAGEMENT_SAMPLE_COLLECTION,
     PROFILE_NAMESPACE,
     SCHEMA_NAMESPACE,
@@ -9521,6 +9524,7 @@ class Nl2SqlService:
         allowed_profile_ids: set[str] | None = None,
         sort_key: str = "created_at",
         direction: str = "desc",
+        list_sort: ListSort | None = None,
     ) -> tuple[list[HistoryItem], str | None, int]:
         """実行履歴の 1 ページ・続きのカーソル・条件に合う全件数。
 
@@ -9528,6 +9532,7 @@ class Nl2SqlService:
         渡さないときは `cursor` で続きを返す（全件を順に読む内部の処理）。
         見え方（実行した人）は `payload_any_filters`、「他の人が実行」は
         `payload_exclude_filters`（`history_visibility_filters`。#1954）。
+        `list_sort` は列見出しでの並べ替え（フィードバックの一覧。`offset` のときだけ。#7461）。
         """
         sort_key, direction = normalize_state_document_sort("history", sort_key, direction)
         if allowed_profile_ids is not None and not allowed_profile_ids:
@@ -9541,6 +9546,8 @@ class Nl2SqlService:
             range_filters["payload_present_filters"] = payload_present_filters
         if created_since:
             range_filters["created_since"] = created_since
+        if list_sort is not None:
+            range_filters["list_sort"] = list_sort
         repository = self._incremental_repository
         if repository is not None:
             try:
@@ -9599,6 +9606,11 @@ class Nl2SqlService:
                     sort_key,
                 ),
                 reverse=direction == "desc",
+            )
+        if list_sort is not None:
+            sort_value = HISTORY_LIST_SORT_VALUES[list_sort.key]
+            items = sort_rows(
+                items, list_sort, {list_sort.key: lambda item: sort_value(item.model_dump())}
             )
         total = len(items)
         selected = items[start : start + limit]
@@ -10091,6 +10103,7 @@ class Nl2SqlService:
         profile_id: str,
         query: str,
         allowed_profile_ids: set[str] | None = None,
+        sort: ListSort | None = None,
     ) -> FeedbackListData:
         """フィードバックの任意のページ（offset。#1891）。
 
@@ -10108,6 +10121,7 @@ class Nl2SqlService:
             query=query,
             payload_present_filters=_HISTORY_EXECUTED_FILTER,
             allowed_profile_ids=allowed_profile_ids,
+            list_sort=sort,
         )
         filtered = bool(status or profile_id or query.strip())
         unfiltered_total = (

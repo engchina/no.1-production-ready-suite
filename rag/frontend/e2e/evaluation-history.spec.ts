@@ -265,3 +265,32 @@ test("過去の評価の一覧は 100 件ずつページを送れる", async ({ 
   await expect(history.getByRole("row")).toHaveCount(31);
   expect(offsets).toEqual(["0:100", "100:100"]);
 });
+
+test("過去の評価とケース別の結果を列見出しで並べ替える（#7461）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "見出しは広い画面だけに出る（狭い画面の選択は feedback.spec）");
+  await mockEvaluationScreen(page);
+  const requests: URLSearchParams[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (isEvaluationJobListUrl(url)) requests.push(url.searchParams);
+  });
+  await page.goto("/evaluation?job=jobmine");
+  const history = page.getByTestId("evaluation-history");
+  const header = (name: string) => history.getByRole("columnheader", { name });
+  await expect(header("実行日時")).toHaveAttribute("aria-sort", "descending");
+  expect(requests.every((params) => !params.has("sort"))).toBe(true);
+  for (const name of ["拡張あり", "回答の生成"]) await expect(header(name).getByRole("button")).toHaveCount(0);
+  await header("件数").getByRole("button").click();
+  await expect.poll(() => requests.at(-1)?.toString()).toContain("sort=case_count&order=asc");
+  await page.reload();
+  await expect(header("件数")).toHaveAttribute("aria-sort", "ascending");
+
+  // ケース別の結果は手元の全件を並べる。既定（評価リクエストの順）では、どの見出しにも今の並びを出さない。
+  const cases = page.getByTestId("evaluation-case-scroll-region");
+  const question = cases.getByRole("columnheader", { name: "質問" });
+  await expect(question).toHaveAttribute("aria-sort", "none");
+  await question.getByRole("button").click();
+  await expect(cases.getByRole("rowheader").first()).toContainText("2 行目");
+  await question.getByRole("button").click();
+  await expect(cases.getByRole("rowheader").first()).toContainText("3 行目");
+});

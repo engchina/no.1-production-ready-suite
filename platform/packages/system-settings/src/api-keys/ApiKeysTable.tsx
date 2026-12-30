@@ -70,6 +70,8 @@ export function ApiKeysTable({
     {
       key: "name",
       header: t("apiKeys.column.name"),
+      sortable: true,
+      sortValue: (key) => key.name,
       rowHeader: true,
       className: "md:min-w-48",
       render: (key) => (
@@ -84,6 +86,8 @@ export function ApiKeysTable({
     columns.push({
       key: "owner",
       header: t("apiKeys.column.owner"),
+      sortable: true,
+      sortValue: (key) => key.owner_display_name,
       narrow: "summary",
       className: "text-xs text-fg",
       render: (key) => key.owner_display_name || t("apiKeys.deletedUser"),
@@ -108,6 +112,8 @@ export function ApiKeysTable({
     {
       key: "expires",
       header: t("apiKeys.column.expires"),
+      sortable: true,
+      sortValue: (key) => (key.expires_at ? Date.parse(key.expires_at) : null),
       narrow: "summary",
       summaryLabel: true,
       render: (key) =>
@@ -122,6 +128,8 @@ export function ApiKeysTable({
     {
       key: "lastUsed",
       header: t("apiKeys.column.lastUsed"),
+      sortable: true,
+      sortValue: (key) => (key.last_used_at ? Date.parse(key.last_used_at) : null),
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
@@ -130,6 +138,8 @@ export function ApiKeysTable({
     {
       key: "created",
       header: t("apiKeys.column.created"),
+      sortable: true,
+      sortValue: (key) => Date.parse(key.created_at),
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
@@ -153,6 +163,9 @@ export function ApiKeysTable({
   return (
     <PagedDataTable
       resetKey={resetKey}
+      defaultSort={{ key: "name", direction: "asc" }}
+      sort={paging.sort}
+      onSortChange={paging.setSort}
       page={paging.page}
       onPageChange={paging.setPage}
       pageSize={paging.pageSize}

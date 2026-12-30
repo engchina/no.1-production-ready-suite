@@ -24,6 +24,7 @@ import {
   StatusBadge,
   TableSkeleton,
   type DataTableColumn,
+  type DataTableSort,
   type StatusVariant,
   adjacentListItems,
   MetricTile,
@@ -104,6 +105,8 @@ export function SignalsContent({
   onClearFilters,
   selectedId,
   onSelect,
+  sort,
+  onSortChange,
   onPageChange,
   onPageSizeChange,
 }: {
@@ -113,6 +116,8 @@ export function SignalsContent({
   /** 選んだ実行（URL の `?signal=`。#2283）。 */
   selectedId: string | null;
   onSelect: (runId: string) => void;
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -198,7 +203,13 @@ export function SignalsContent({
           }
           list={
             report.items.length ? (
-              <SignalList items={report.items} selectedId={selectedId} onSelect={onSelect} />
+              <SignalList
+                items={report.items}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                sort={sort}
+                onSortChange={onSortChange}
+              />
             ) : (
               <div className="p-3">
                 <EmptyState title={t("feedback.signals.noMatch.title")} />
@@ -293,15 +304,20 @@ function SignalList({
   items,
   selectedId,
   onSelect,
+  sort,
+  onSortChange,
 }: {
   items: SignalItem[];
   selectedId: string | null;
   onSelect: (runId: string) => void;
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
 }) {
   const columns: DataTableColumn<SignalItem>[] = [
     {
       key: "question",
       header: t("feedback.column.question"),
+      sortable: true,
       rowHeader: true,
       className: "py-2.5 align-top",
       headerClassName: "lg:w-[50%]",
@@ -340,6 +356,7 @@ function SignalList({
     {
       key: "created_at",
       header: t("feedback.signals.column.createdAt"),
+      sortable: true,
       narrow: "hidden",
       wideFrom: "lg",
       headerClassName: "lg:w-[18%]",
@@ -351,6 +368,8 @@ function SignalList({
     <DataTable<SignalItem>
       rows={items}
       columns={columns}
+      sort={sort}
+      onSortChange={onSortChange}
       getRowKey={(item) => item.run_id}
       onRowClick={(item) => onSelect(item.run_id)}
       selectedRowKey={selectedId}

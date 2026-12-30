@@ -30,6 +30,7 @@ import {
   TabPanel,
   Tabs,
   type DataTableColumn,
+  type DataTableSort,
   adjacentListItems,
   useActionPending,
   useUrlSelection,
@@ -50,7 +51,7 @@ import {
 } from "@production-ready/system-settings/agent-chat";
 import { AGENT_LIST_DETAIL_STORAGE_PREFIX } from "@/components/EntityLayout";
 import { listCount } from "@/components/ListFilters";
-import { listScrollLabel, listToolbarLabels, QueryState, usePersistedServerPaging } from "@/components/ListViews";
+import { listScrollLabel, listToolbarLabels, QueryState, usePersistedServerPaging, usePersistedServerSort } from "@/components/ListViews";
 import {
   agentApi,
   FEEDBACK_REASONS,
@@ -85,6 +86,11 @@ import { signalLabel, SignalsContent, SignalsSkeleton } from "@/pages/FeedbackSi
 const PERIODS: readonly FeedbackPeriodDays[] = REPORT_PERIOD_DAYS;
 const DEFAULT_PERIOD: FeedbackPeriodDays = 30;
 const RATINGS: readonly FeedbackRating[] = ["helpful", "not_helpful"];
+// 並べ替えられる列（API の `sort` と同じ）と既定の並び（#7461）。
+const RATING_SORT_COLUMNS = ["question", "ratings", "updated_at"];
+const RATING_DEFAULT_SORT: DataTableSort = { key: "updated_at", direction: "desc" };
+const SIGNAL_SORT_COLUMNS = ["question", "created_at"];
+const SIGNAL_DEFAULT_SORT: DataTableSort = { key: "created_at", direction: "desc" };
 const VIEWS = ["signals", "ratings"] as const;
 type FeedbackView = (typeof VIEWS)[number];
 
@@ -126,6 +132,10 @@ export function FeedbackPage() {
   const signalPaging = usePersistedServerPaging("feedbackSignals");
   const setPage = ratingPaging.setPage;
   const setSignalPage = signalPaging.setPage;
+  const ratingSort = usePersistedServerSort("feedback", RATING_SORT_COLUMNS, RATING_DEFAULT_SORT, () => setPage(1));
+  const signalSort = usePersistedServerSort("feedbackSignals", SIGNAL_SORT_COLUMNS, SIGNAL_DEFAULT_SORT, () =>
+    setSignalPage(1)
+  );
   // 一覧 + 詳細の選択は URL が唯一の情報源。利用者の評価は `?feedback=`、
   // 確かめるべき実行は `?signal=`（どちらも Run の ID）。先頭の行を自動で選ばない。どちらも全幅の一覧から
   // 全幅の詳細へ入るときは履歴に積み、「一覧へ戻る」とブラウザの「戻る」で一覧へ戻る（#5071）。
@@ -141,20 +151,22 @@ export function FeedbackPage() {
       agentId: agentId || undefined,
       rating: (rating || undefined) as FeedbackRating | undefined,
       reason: (reason || undefined) as FeedbackReason | undefined,
+      sort: ratingSort.query,
       offset: ratingPaging.offset,
       limit: ratingPaging.limit,
     }),
-    [days, agentId, rating, reason, ratingPaging.offset, ratingPaging.limit]
+    [days, agentId, rating, reason, ratingSort.query, ratingPaging.offset, ratingPaging.limit]
   );
   const signalFilters = useMemo(
     () => ({
       days,
       agentId: agentId || undefined,
       kind: (signalKind || undefined) as SignalKind | undefined,
+      sort: signalSort.query,
       offset: signalPaging.offset,
       limit: signalPaging.limit,
     }),
-    [days, agentId, signalKind, signalPaging.offset, signalPaging.limit]
+    [days, agentId, signalKind, signalSort.query, signalPaging.offset, signalPaging.limit]
   );
   // 見ている見方だけを取得する。
   const report = useQuery({
@@ -340,6 +352,8 @@ export function FeedbackPage() {
                 onClearFilters={() => changeSignalKind("")}
                 selectedId={signalSelection.selectedId}
                 onSelect={signalSelection.select}
+                sort={signalSort.sort}
+                onSortChange={signalSort.setSort}
                 onPageChange={setSignalPage}
                 onPageSizeChange={signalPaging.setPageSize}
               />
@@ -404,6 +418,8 @@ export function FeedbackPage() {
                   // 評価ケースの下書きは管理者のコメントを使う（#810）。
                   void queryClient.invalidateQueries({ queryKey: ["evaluation-case-draft", run.id] });
                 }}
+                sort={ratingSort.sort}
+                onSortChange={ratingSort.setSort}
                 onPageChange={setPage}
                 onPageSizeChange={ratingPaging.setPageSize}
               />
@@ -441,6 +457,8 @@ function FeedbackContent({
   selectedId,
   onSelect,
   onReviewed,
+  sort,
+  onSortChange,
   onPageChange,
   onPageSizeChange,
 }: {
@@ -450,6 +468,8 @@ function FeedbackContent({
   selectedId: string | null;
   onSelect: (runId: string) => void;
   onReviewed: (run: RunState) => void;
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -539,7 +559,13 @@ function FeedbackContent({
           }
           list={
             report.items.length ? (
-              <FeedbackList items={report.items} selectedId={selectedId} onSelect={onSelect} />
+              <FeedbackList
+                items={report.items}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                sort={sort}
+                onSortChange={onSortChange}
+              />
             ) : (
               <div className="p-3">
                 <EmptyState title={t("feedback.noMatch.title")} />
@@ -626,15 +652,20 @@ function FeedbackList({
   items,
   selectedId,
   onSelect,
+  sort,
+  onSortChange,
 }: {
   items: FeedbackItem[];
   selectedId: string | null;
   onSelect: (runId: string) => void;
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
 }) {
   const columns: DataTableColumn<FeedbackItem>[] = [
     {
       key: "question",
       header: t("feedback.column.question"),
+      sortable: true,
       rowHeader: true,
       className: "py-2.5 align-top",
       headerClassName: "lg:w-[50%]",
@@ -657,6 +688,7 @@ function FeedbackList({
     {
       key: "ratings",
       header: t("feedback.column.ratings"),
+      sortable: true,
       // 狭い画面（lg 未満）は質問の列の補足に出すので、列は隠す（#6297）。
       narrow: "hidden",
       wideFrom: "lg",
@@ -671,6 +703,7 @@ function FeedbackList({
     {
       key: "updated_at",
       header: t("feedback.column.ratedAt"),
+      sortable: true,
       narrow: "hidden",
       wideFrom: "lg",
       headerClassName: "lg:w-[18%]",
@@ -682,6 +715,8 @@ function FeedbackList({
     <DataTable<FeedbackItem>
       rows={items}
       columns={columns}
+      sort={sort}
+      onSortChange={onSortChange}
       getRowKey={(item) => item.run_id}
       onRowClick={(item) => onSelect(item.run_id)}
       selectedRowKey={selectedId}

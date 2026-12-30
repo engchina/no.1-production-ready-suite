@@ -11,7 +11,15 @@ from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any, Protocol
 
-from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.api import (
+    ListSort,
+    offset_fetch_binds,
+    offset_fetch_clause,
+    sort_order_by_sql,
+    sort_rows,
+)
+from pr_backend_core.name_order import natural_name_key
+from pr_backend_core.oracle_name_order import natural_name_order_sql
 
 from .oracle_lob import configure_clob_fetch_as_text
 from .quality_evaluation_models import (
@@ -143,10 +151,26 @@ class QualityEvaluationRepository(Protocol):
     def has_result(self, *, job_id: str, case_no: int, repetition_no: int) -> bool: ...
 
     def list_results(
-        self, *, job_id: str, offset: int, limit: int
+        self, *, job_id: str, offset: int, limit: int, sort: ListSort | None = None
     ) -> tuple[list[QualityEvaluationResult], int]: ...
 
     def all_results(self, job_id: str) -> list[QualityEvaluationResult]: ...
+
+
+_CASE_ID_SQL = "JSON_VALUE(PAYLOAD_JSON, '$.case_id' RETURNING VARCHAR2(4000) NULL ON ERROR)"
+# 結果明細の、列見出しでの並べ替え（#7461。`GET /quality-evaluations/{job_id}/results`）。
+RESULT_SORT_SQL: dict[str, str | tuple[str, ...]] = {
+    "case": (natural_name_order_sql(_CASE_ID_SQL), _CASE_ID_SQL),
+    "repetition": "REPETITION_NO",
+    "judgement": "VERDICT",
+    "elapsed": "JSON_VALUE(PAYLOAD_JSON, '$.total_elapsed_ms' RETURNING NUMBER NULL ON ERROR)",
+}
+_RESULT_SORT_VALUES: dict[str, Callable[[QualityEvaluationResult], Any]] = {
+    "case": lambda item: natural_name_key(item.case_id),
+    "repetition": lambda item: item.repetition_no,
+    "judgement": lambda item: item.verdict.value,
+    "elapsed": lambda item: item.total_elapsed_ms,
+}
 
 
 class MemoryQualityEvaluationRepository:
@@ -310,13 +334,14 @@ class MemoryQualityEvaluationRepository:
             return (job_id, case_no, repetition_no) in self._results
 
     def list_results(
-        self, *, job_id: str, offset: int, limit: int
+        self, *, job_id: str, offset: int, limit: int, sort: ListSort | None = None
     ) -> tuple[list[QualityEvaluationResult], int]:
         with self._lock:
             results = sorted(
                 (item for key, item in self._results.items() if key[0] == job_id),
                 key=lambda item: (item.case_no, item.repetition_no),
             )
+            results = sort_rows(results, sort, _RESULT_SORT_VALUES)
             return [item.model_copy(deep=True) for item in results[offset : offset + limit]], len(
                 results
             )
@@ -707,7 +732,7 @@ class OracleQualityEvaluationRepository:
             return cursor.fetchone() is not None
 
     def list_results(
-        self, *, job_id: str, offset: int, limit: int
+        self, *, job_id: str, offset: int, limit: int, sort: ListSort | None = None
     ) -> tuple[list[QualityEvaluationResult], int]:
         with self._connection_factory() as connection, connection.cursor() as cursor:
             configure_clob_fetch_as_text(cursor)
@@ -716,10 +741,11 @@ class OracleQualityEvaluationRepository:
                 {"job_id": job_id},
             )
             total = int(cursor.fetchone()[0])
+            order_by = sort_order_by_sql(sort, RESULT_SORT_SQL, default="CASE_NO, REPETITION_NO")
             cursor.execute(
-                # offset_fetch_clause は bind 名だけの定数の文（利用者の入力は bind で渡す）。
+                # 並びと offset_fetch_clause は定数の文（利用者の入力は bind で渡す）。
                 "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_RESULTS WHERE JOB_ID = :job_id "  # nosec B608
-                "ORDER BY CASE_NO, REPETITION_NO " + offset_fetch_clause(),
+                f"ORDER BY {order_by} " + offset_fetch_clause(),
                 {"job_id": job_id, **offset_fetch_binds(offset=offset, limit=limit)},
             )
             rows = cursor.fetchall()

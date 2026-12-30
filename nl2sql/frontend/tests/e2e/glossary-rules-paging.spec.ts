@@ -106,6 +106,45 @@ for (const list of LISTS) {
   });
 }
 
+test("用語・同義語は見出しで全件を並べ替え、番号は取り込んだ順のまま、並べ替えを作業状態に残す (#7461)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockMaterial(page);
+  await page.goto("/glossary-rules");
+  const pagination = page.getByTestId("glossary-terms-pagination");
+  const numbers = page.getByTestId("glossary-terms-row-number");
+  const terms = page.getByTestId("glossary-term-preview-cell");
+  const number = page.getByRole("columnheader", { name: "No." });
+  const term = page.getByRole("columnheader", { name: "TERM" });
+  // 既定は取り込んだファイルの順（番号の昇順）。
+  await expect(number).toHaveAttribute("aria-sort", "ascending");
+  await jumpToPage(pagination, 2);
+  await expect(numbers.first()).toHaveText("101");
+
+  // 用語の降順: 数字は数値の順で比べ、1 ページ目に戻る。番号はファイルの順の位置のまま。
+  await term.getByRole("button").click();
+  await expect(term).toHaveAttribute("aria-sort", "ascending");
+  await term.getByRole("button").click();
+  await expect(term).toHaveAttribute("aria-sort", "descending");
+  await expect(pagination).toContainText(`1–100 / ${TERM_COUNT} 件`);
+  await expect(terms.first()).toHaveText(`用語${TERM_COUNT}`);
+  await expect(numbers.first()).toHaveText(String(TERM_COUNT));
+  await page.reload();
+  await expect(term).toHaveAttribute("aria-sort", "descending");
+  await expect(terms.first()).toHaveText(`用語${TERM_COUNT}`);
+
+  // 壊れた・知らない列の並べ替えは、既定の並びに戻す。
+  await page.evaluate(() => {
+    for (const key of Object.keys(sessionStorage)) {
+      const value = sessionStorage.getItem(key) ?? "";
+      sessionStorage.setItem(key, value.replaceAll('"key":"term"', '"key":"unknown"'));
+    }
+  });
+  await page.reload();
+  await expect(number).toHaveAttribute("aria-sort", "ascending");
+  await expect(numbers.first()).toHaveText("1");
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath("glossary-sort.png") });
+});
+
 test("用語・同義語 / 共通ルールの一覧は 1280 / 1920 / 375px・ライト / ダークで崩れない", { tag: "@responsive" }, async ({ page }) => {
   // 2 画面 × 幅 × 配色を 1 つの test で見る（画面の移動が多いので時間を延ばす）。
   test.slow();

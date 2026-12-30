@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pr_backend_core.api import ListSort
 from pr_backend_core.oracle_pool import SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
 
@@ -37,6 +38,7 @@ from app.clients.oracle import (
 )
 from app.config import Settings
 from app.rag.chunking import Chunk
+from app.rag.evaluation_jobs import EvaluationJobViewer
 from app.rag.request_context import (
     AuditRequestContext,
     reset_audit_request_context,
@@ -1853,6 +1855,65 @@ async def test_oracle_client_lists_knowledge_bases_with_counts() -> None:
     assert call.parameters["knowledge_base_query"] == "規程"
 
 
+async def test_knowledge_base_list_sorts_by_counts_before_paging() -> None:
+    """件数の並べ替えは、ページングの前に全件の件数で並べる（#7461）。"""
+    pool = FakeOraclePool(execute_results=[[], []])
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    await client.list_knowledge_bases(limit=2, sort=ListSort("indexed_document_count", True))
+    await client.list_knowledge_bases(limit=2, sort=ListSort("name", True))
+
+    selected, page = pool.connection.calls[0].statement.split("), document_counts AS")
+    order = " ".join(selected.split("ORDER BY", 1)[1].split())
+    assert order.startswith("(SELECT COUNT(DISTINCT dkb.document_id) ")
+    assert "d.status = 'INDEXED'" in order
+    assert "WHERE dkb.knowledge_base_id = kb.knowledge_base_id) DESC NULLS LAST, " in order
+    assert "ORDER BY dc.indexed_document_count DESC NULLS LAST, CASE WHEN" in " ".join(page.split())
+    # 名前の逆順は DEFAULT も名前の位置に置く。
+    by_name = pool.connection.calls[1].statement.split("ORDER BY", 1)[1]
+    assert by_name.index("kb.name DESC NULLS LAST") < by_name.index("CASE WHEN UPPER(kb.name)")
+
+
+async def test_search_answer_profile_list_sorts_before_paging() -> None:
+    pool = FakeOraclePool(execute_results=[[], [], []])
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    await client.list_search_answer_profiles(limit=2)
+    await client.list_search_answer_profiles(limit=2, sort=ListSort("updated_at", True))
+    await client.list_search_answer_profiles(limit=2, sort=ListSort("knowledge_base_count", False))
+
+    default, updated, count = (
+        " ".join(call.statement.split("ORDER BY", 1)[1].split()) for call in pool.connection.calls
+    )
+    assert default.startswith("CASE WHEN UPPER(bv.name) = 'DEFAULT' THEN 0 ELSE 1 END, ")
+    assert updated.startswith("bv.updated_at DESC NULLS LAST, CASE WHEN UPPER(bv.name)")
+    assert count.startswith("(SELECT COUNT(DISTINCT TRIM(ref.knowledge_base_id)) FROM JSON_TABLE(")
+    assert all("OFFSET :offset ROWS" in order for order in (default, updated, count))
+
+
+async def test_evaluation_job_list_sorts_before_paging() -> None:
+    pool = FakeOraclePool(execute_results=[[], [{"total": 0}]] * 3)
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+    viewer = EvaluationJobViewer(tenant_id_hash=None, user_id_hash=None)
+
+    await client.list_evaluation_jobs(viewer=viewer, offset=0, limit=2)
+    for key in ("passed", "profile"):
+        await client.list_evaluation_jobs(
+            viewer=viewer, offset=0, limit=2, sort=ListSort(key, False)
+        )
+
+    default, passed, profile = (
+        " ".join(call.statement.split("WHERE", 1)[1].split("ORDER BY", 1)[1].split())
+        for call in pool.connection.calls[::2]
+    )
+    assert default.startswith("created_at DESC, job_id DESC OFFSET")
+    assert passed.startswith(
+        "CASE WHEN status = 'SUCCEEDED' THEN JSON_VALUE(result_json, '$.passed') END "
+        "ASC NULLS LAST, created_at DESC, job_id DESC OFFSET"
+    )
+    assert profile.startswith("(SELECT NLSSORT((SELECT LISTAGG(")
+
+
 async def test_oracle_client_knowledge_base_detail_counts_chunks_from_served_chunk_sets() -> None:
     """詳細の検索対象の chunk 数は、配信中の chunk_set から chunk_set_id の索引で数える(#4553)。
 
@@ -3286,7 +3347,7 @@ async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -
             reason="not_relevant",
             period_days=30,
             search_query="規程",
-            sort_order="newest",
+            sort=None,
             limit=20,
             offset=0,
         )
@@ -3305,6 +3366,45 @@ async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -
         assert call.parameters["search_answer_profile_id"] == "bv-1"
         assert call.parameters["period_days"] == 30
         assert call.parameters["feedback_query"] == "{規程}"
+
+
+@pytest.mark.parametrize(
+    ("sort", "order"),
+    [
+        (None, "f.created_at DESC, f.feedback_id DESC"),
+        (
+            ListSort("created_at", False),
+            "f.created_at ASC NULLS LAST, f.created_at DESC, f.feedback_id DESC",
+        ),
+        (
+            ListSort("rating", True),
+            "f.rating DESC NULLS LAST, f.created_at DESC, f.feedback_id DESC",
+        ),
+        (
+            ListSort("question", False),
+            "NLSSORT(DBMS_LOB.SUBSTR(fd.question_text, 200, 1), 'NLS_SORT=JAPANESE_M') "
+            "ASC NULLS LAST, f.created_at DESC, f.feedback_id DESC",
+        ),
+    ],
+)
+async def test_feedback_list_sorts_before_paging(sort: ListSort | None, order: str) -> None:
+    pool = FakeOraclePool(execute_results=[[], [{"total": 0}], []])
+    client = OracleClient(
+        settings=Settings.model_construct(), pool=pool, db_call_runner=_run_inline
+    )
+    await client.list_feedback_dashboard_rows(
+        search_answer_profile_id=None,
+        target_type="answer",
+        rating=None,
+        reason=None,
+        period_days=None,
+        search_query=None,
+        sort=sort,
+        limit=20,
+        offset=0,
+    )
+    statement = " ".join(pool.connection.calls[0].statement.split())
+    assert f"ORDER BY {order} OFFSET :offset ROWS" in statement
 
 
 async def test_vector_search_rejects_wrong_embedding_dimension() -> None:

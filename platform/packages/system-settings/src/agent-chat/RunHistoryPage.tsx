@@ -11,6 +11,7 @@ import {
   DEFAULT_RUN_PERIOD,
   EmptyState,
   formatPaginationNumber,
+  isDataTableSort,
   notifyRefreshSuccess,
   OffsetPagination,
   offsetForPage,
@@ -28,6 +29,7 @@ import {
   SearchField,
   TableSkeleton,
   useActionPending,
+  type DataTableSort,
   type PageHeaderAction,
   type ProductId,
   type RunExecutorFilter,
@@ -93,6 +95,10 @@ const isStatusFilter = isOneOf<RunStatusFilter>(["all", ...RUN_STATUSES]);
 const isKindFilter = isOneOf<KindFilter>([DEFAULT_KIND, "all", ...RUN_HISTORY_KINDS]);
 const isPeriod = isOneOf<RunPeriod>(RUN_PERIODS);
 const isExecutorFilter = isOneOf<RunExecutorFilter>(RUN_EXECUTOR_FILTERS);
+/** 並べ替えられる列と、API の `sort` の値（#7461）。 */
+const SORT_COLUMNS: Record<string, string> = { startedAt: "started_at", duration: "elapsed_ms" };
+const DEFAULT_SORT: DataTableSort = { key: "startedAt", direction: "desc" };
+const isRunSort = (value: unknown): value is DataTableSort => isDataTableSort(value, Object.keys(SORT_COLUMNS));
 const isPageNumber = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1;
 const isPageSize = (value: unknown): value is number => (PAGE_SIZE_OPTIONS as readonly unknown[]).includes(value);
 
@@ -188,6 +194,7 @@ function RunHistoryList({
   const [kind, setKind] = useWorkspaceState("listFilter", "runsKind", DEFAULT_KIND as KindFilter, isKindFilter);
   const [period, setPeriod] = useWorkspaceState("listFilter", "runsPeriod", DEFAULT_RUN_PERIOD, isPeriod);
   const [executor, setExecutor] = useWorkspaceState("listFilter", "runsExecutor", "all" as RunExecutorFilter, isExecutorFilter);
+  const [sort, setSort] = useWorkspaceState("listSort", "runs", DEFAULT_SORT, isRunSort);
   const [page, setPage] = useWorkspaceState("lists", "runs", 1, isPageNumber);
   const [pageSize, setPageSize] = useWorkspaceState("listPageSize", "runs", DEFAULT_PAGE_SIZE, isPageSize);
 
@@ -207,6 +214,10 @@ function RunHistoryList({
   };
 
   const params = new URLSearchParams({ limit: String(pageSize), offset: String(offsetForPage(page, pageSize)) });
+  if (sort !== DEFAULT_SORT) {
+    params.set("sort", SORT_COLUMNS[sort.key]);
+    params.set("order", sort.direction);
+  }
   if (keyword.trim()) params.set("keyword", keyword.trim());
   if (status !== "all") params.set("status", status);
   if (kind !== "all") params.set("kind", kind);
@@ -351,6 +362,8 @@ function RunHistoryList({
                     rows={current.items}
                     toItem={toItem}
                     onOpen={open}
+                    sort={sort}
+                    onSortChange={change(setSort)}
                     showExecutor={current.others_visible}
                     showModels
                     showUsage

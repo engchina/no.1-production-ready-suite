@@ -1,4 +1,4 @@
-import { DEFAULT_PAGE_SIZE, offsetForPage, PAGE_SIZE_OPTIONS } from "@production-ready/ui";
+import { type DataTableSort, DEFAULT_PAGE_SIZE, isDataTableSort, offsetForPage, PAGE_SIZE_OPTIONS } from "@production-ready/ui";
 
 import type {
   CitationFeedbackRating,
@@ -7,10 +7,14 @@ import type {
   FeedbackTargetType,
 } from "@/lib/api";
 import type { I18nKey } from "@/lib/i18n";
+import { listSortParams } from "@/lib/list-paging";
 
 /** 表示件数は 3 製品の一覧と同じ段（10 / 25 / 50 / 100、既定 100（#7208）。#1891 で独自の 25 / 50 / 100 をやめた）。 */
 export const FEEDBACK_PAGE_SIZES = PAGE_SIZE_OPTIONS;
 export const FEEDBACK_PERIODS = [7, 30, 90, null] as const;
+/** 列見出しで並べ替えられる列（API の `sort` の値）と、既定の並び（日時の新しい順。#7461）。 */
+const FEEDBACK_SORT_KEYS = ["question", "rating", "created_at"];
+export const DEFAULT_FEEDBACK_SORT: DataTableSort = { key: "created_at", direction: "desc" };
 
 export interface FeedbackUrlState {
   periodDays: number | null;
@@ -19,7 +23,7 @@ export interface FeedbackUrlState {
   rating: CitationFeedbackRating | "";
   reason: CitationFeedbackReason | "";
   q: string;
-  sortOrder: "newest" | "oldest";
+  sort: DataTableSort;
   pageSize: (typeof FEEDBACK_PAGE_SIZES)[number];
   page: number;
   feedbackId: string;
@@ -72,11 +76,17 @@ export function parseFeedbackUrl(params: URLSearchParams): FeedbackUrlState {
       ? (reason as CitationFeedbackReason)
       : "",
     q: (params.get("q") ?? "").slice(0, 200),
-    sortOrder: params.get("sort") === "oldest" ? "oldest" : "newest",
+    sort: urlSort(params) ?? DEFAULT_FEEDBACK_SORT,
     pageSize,
     page: Math.max(1, integer(params.get("page"), 1)),
     feedbackId: params.get("feedback") ?? "",
   };
+}
+
+/** URL の並べ替え（`sort` = 列、`order` = 向き）。知らない列・壊れた値・前の形（`sort=newest`）は null。 */
+export function urlSort(params: URLSearchParams): DataTableSort | null {
+  const sort = { key: params.get("sort"), direction: params.get("order") };
+  return isDataTableSort(sort, FEEDBACK_SORT_KEYS) ? sort : null;
 }
 
 export function feedbackListParams(state: FeedbackUrlState): FeedbackListParams {
@@ -87,7 +97,7 @@ export function feedbackListParams(state: FeedbackUrlState): FeedbackListParams 
     reason: state.reason || undefined,
     period_days: state.periodDays,
     q: state.q || undefined,
-    sort_order: state.sortOrder,
+    ...listSortParams(state.sort, DEFAULT_FEEDBACK_SORT),
     limit: state.pageSize,
     offset: offsetForPage(state.page, state.pageSize),
   };
@@ -108,14 +118,13 @@ export function isFeedbackFiltered(state: FeedbackUrlState): boolean {
 /** 絞り込む前の全件（「全 M 件」）を数える取得の条件。1 件だけ取る。 */
 export const FEEDBACK_ALL_PARAMS: FeedbackListParams = {
   period_days: null,
-  sort_order: "newest",
   limit: 1,
   offset: 0,
 };
 
 /** 条件を初期に戻した URL（期間 30 日・新しい順・既定の表示件数・1 ページ目）。 */
 export function defaultFeedbackSearch(): string {
-  return `period=30&sort=newest&size=${DEFAULT_PAGE_SIZE}&page=1`;
+  return `period=30&sort=${DEFAULT_FEEDBACK_SORT.key}&order=${DEFAULT_FEEDBACK_SORT.direction}&size=${DEFAULT_PAGE_SIZE}&page=1`;
 }
 
 function validNumber(value: string | null, allowed: readonly number[], fallback: number): number {

@@ -7,7 +7,7 @@ KB が「文書をどう加工して索引するか」を司るのに対し、�
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
 from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.oracle import OracleClient, SearchAnswerProfileNameConflictError
@@ -30,6 +30,12 @@ router = APIRouter()
 @router.get("", response_model=ApiResponse[Page[SearchAnswerProfileSummary]])
 async def list_search_answer_profiles(
     paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
+    sort: Annotated[
+        ListSort | None,
+        Depends(
+            sort_params("name", "status", "knowledge_base_count", "updated_at", default="name")
+        ),
+    ],
     status: SearchAnswerProfileStatus | None = None,
     q: str | None = Query(default=None, min_length=1, max_length=200),
 ) -> ApiResponse[Page[SearchAnswerProfileSummary]]:
@@ -40,7 +46,7 @@ async def list_search_answer_profiles(
     async def _load() -> Page[SearchAnswerProfileSummary]:
         await oracle.ensure_default_search_answer_profile()
         items = await oracle.list_search_answer_profiles(
-            status=status, query=q, limit=paging.limit, offset=paging.offset
+            status=status, query=q, limit=paging.limit, offset=paging.offset, sort=sort
         )
         total = await oracle.count_search_answer_profiles(status=status, query=q)
         return paginate(items, total=total, limit=paging.limit, offset=paging.offset)

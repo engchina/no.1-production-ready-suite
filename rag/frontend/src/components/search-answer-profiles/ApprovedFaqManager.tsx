@@ -189,6 +189,8 @@ export function ApprovedFaqManager({
           {
             key: "question",
             header: t("searchAnswerProfiles.faq.question"),
+            sortable: true,
+            sortValue: (row) => row.question,
             rowHeader: true,
             render: (row) => (
               <div className="min-w-0" data-testid={`approved-faq-row-${row.id}`}>

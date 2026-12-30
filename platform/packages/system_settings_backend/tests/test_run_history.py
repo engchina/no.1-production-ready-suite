@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from pr_backend_core.api import ListSort
 
 from pr_system_settings.auth.domain import Principal, UserIdentity
 from pr_system_settings.auth.errors import SecurityApiError
@@ -168,6 +169,24 @@ def test_more_than_100_runs_of_three_products_are_paged_without_gaps(api: _Api) 
     assert seen == [f"{index:03}" for index in reversed(range(230))]
 
 
+def test_the_whole_list_is_sorted_before_paging(api: _Api) -> None:
+    api.store.upsert(
+        [
+            _run(name, elapsed_ms=elapsed, started_at=BASE + timedelta(seconds=index))
+            for index, (name, elapsed) in enumerate(
+                [("a", 30), ("b", None), ("c", 0), ("d", 30), ("e", 200)]
+            )
+        ]
+    )
+    # 記録の無い行は、どちらの向きでも末尾。同じ値の行は新しい順。
+    assert api.ids("a", sort="elapsed_ms", order="asc") == ["c", "d", "a", "e", "b"]
+    assert api.ids("a", sort="elapsed_ms", order="desc", limit=2, offset=1) == ["d", "a"]
+    assert api.ids("a", sort="elapsed_ms", order="desc", offset=4) == ["b"]
+    assert api.ids("a", sort="started_at", order="asc") == ["a", "b", "c", "d", "e"]
+    unknown = api.client.get("/run-history?sort=question", headers={"x-user": "a"})
+    assert unknown.status_code == 422
+
+
 def test_the_list_returns_only_the_start_of_the_question(api: _Api) -> None:
     api.store.upsert([_run("long", question="あ" * 301), _run("blocked", question=None)])
     items = {item["run_id"]: item for item in api.page("a")["items"]}
@@ -236,6 +255,7 @@ def test_oracle_search_binds_every_value_and_keeps_the_scope() -> None:
     assert all(f"{scope} AND CONVERSATION_DELETED = 0" in sql for sql, _ in cursor.calls)
     sql, binds = cursor.calls[-1]
     assert "50" not in sql
+    assert "ORDER BY STARTED_AT DESC, RUN_ID DESC OFFSET" in sql
     assert binds == {
         "viewer": "a",
         "status": "failed",
@@ -245,6 +265,17 @@ def test_oracle_search_binds_every_value_and_keeps_the_scope() -> None:
         "page_offset": 20,
         "page_limit": 10,
     }
+
+
+def test_oracle_search_sorts_before_paging() -> None:
+    cursor = _Cursor()
+    _oracle(cursor).search(
+        RunHistoryQuery("a", False), limit=10, offset=0, sort=ListSort("elapsed_ms", False)
+    )
+    assert (
+        "ORDER BY ELAPSED_MS ASC NULLS LAST, STARTED_AT DESC, RUN_ID DESC OFFSET"
+        in cursor.calls[-1][0]
+    )
 
 
 @pytest.mark.parametrize(

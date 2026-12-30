@@ -21,7 +21,7 @@ from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # type: ignore[import-untyped]
 from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore[import-untyped]
 from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
-from pr_backend_core.api import paginate
+from pr_backend_core.api import ListSort, paginate
 from pr_backend_core.bounded_calls import BoundedCallAborted, BoundedCallFailed, SyncBoundedCaller
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.observability.request_context import bind_log_context
@@ -738,12 +738,14 @@ class QualityEvaluationService:
         return QualityEvaluationJobPage.model_validate(dict(page))
 
     def list_results(
-        self, *, job_id: str, offset: int = 0, limit: int
+        self, *, job_id: str, offset: int = 0, limit: int, sort: ListSort | None = None
     ) -> QualityEvaluationResultPage:
         """結果明細の任意のページ（offset。#1891）。"""
         if self._repository.get_job(job_id) is None:
             raise QualityEvaluationJobNotFoundError(_JOB_NOT_FOUND)
-        results, total = self._repository.list_results(job_id=job_id, offset=offset, limit=limit)
+        results, total = self._repository.list_results(
+            job_id=job_id, offset=offset, limit=limit, sort=sort
+        )
         page = paginate(results, total=total, limit=limit, offset=offset)
         return QualityEvaluationResultPage.model_validate(dict(page))
 

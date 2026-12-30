@@ -376,6 +376,101 @@ test("フィードバック履歴は 101 件以上で 100 件ずつのページ�
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
+test("フィードバック履歴は見出しで全件を並べ替え、1 ページ目に戻り、並べ替えを作業状態に残す (#7461)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(102) });
+  await page.goto("/feedback-management?tab=appFeedback");
+  const pane = historyList(page);
+  const pagination = pane.getByTestId("app-feedback-pagination");
+  await expect(pagination).toContainText("1 / 2 ページ");
+  const lastSort = () => {
+    const params = state.feedbackRequests.at(-1)?.searchParams;
+    return [params?.get("sort") ?? null, params?.get("order") ?? null, params?.get("offset") ?? null];
+  };
+  // 既定（実行日時の新しい順）では並べ替えを送らない。
+  expect(lastSort()).toEqual([null, null, "0"]);
+  await pagination.getByRole("button", { name: "次へ" }).click();
+  await expect(pagination).toContainText("2 / 2 ページ");
+
+  const wide = (page.viewportSize()?.width ?? 0) >= 1024;
+  await expect(pane.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
+  const question = pane.getByRole("columnheader", { name: "対象履歴" });
+  const sortKey = wide ? "rated_at" : "question";
+  const ratedAt = pane.getByRole("columnheader", { name: "フィードバック日時" });
+  if (wide) {
+    await expect(question).toHaveAttribute("aria-sort", "none");
+    await expect(ratedAt).toHaveAttribute("aria-sort", "none");
+    await ratedAt.getByRole("button").click();
+    await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
+  } else {
+    // 狭い画面で並べ替えられるのは、見出しが見えている「対象履歴」だけ。
+    await expect(ratedAt).toHaveCount(0);
+    await question.getByRole("button").click();
+  }
+  await expect(pagination).toContainText("1 / 2 ページ");
+  expect(lastSort()).toEqual([sortKey, "asc", "0"]);
+
+  // ページ送り・再読み込みでも同じ並び。
+  await pagination.getByRole("button", { name: "次へ" }).click();
+  await expect(pagination).toContainText("2 / 2 ページ");
+  expect(lastSort()).toEqual([sortKey, "asc", "100"]);
+  await page.reload();
+  await expect(pagination).toContainText("2 / 2 ページ");
+  expect(lastSort()).toEqual([sortKey, "asc", "100"]);
+  if (wide) {
+    await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
+    // 読み込みの間も見出しは無効にしない（キーボードで続けて向きを切り替えられる）。
+    await ratedAt.getByRole("button").focus();
+    await page.keyboard.press("Enter");
+    await expect(ratedAt).toHaveAttribute("aria-sort", "descending");
+    expect(lastSort()).toEqual(["rated_at", "desc", "0"]);
+    await expect(ratedAt.getByRole("button")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
+  } else {
+    await expect(question).toHaveAttribute("aria-sort", "ascending");
+  }
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath("feedback-sort.png") });
+});
+
+test("利用者評価「違う」は、一覧と詳細のどちらでも警告の種類で出す (#7467)", { tag: "@responsive" }, async ({ page }) => {
+  // manyFeedbackItems は 1 件目が「違う」、2 件目が「良い」。
+  await mockFeedbackApi(page, { items: () => manyFeedbackItems(2) });
+  await page.goto("/feedback-management?tab=appFeedback");
+  const rows = page.getByTestId("feedback-history-row");
+  await expect(rows).toHaveCount(2);
+  const badge = (text: string) => historyList(page).locator("[data-status-variant]:visible").filter({ hasText: text });
+  await expect(badge("利用者評価: 違う")).toHaveAttribute("data-status-variant", "warning");
+  await expect(badge("利用者評価: 良い")).toHaveAttribute("data-status-variant", "success");
+
+  await rows.first().click();
+  const detail = page.getByTestId("list-detail-feedback-management-detail");
+  await expect(detail.locator("[data-status-variant]").filter({ hasText: /^違う$/ })).toHaveAttribute("data-status-variant", "warning");
+});
+
+test("フィードバック履歴は応答を待つ間に続けて変えた並べ替えと絞り込みを、どちらも残す (#7461)", async ({ page, isMobile }) => {
+  test.skip(isMobile, "見出しは広い画面だけに出る");
+  let release: (() => void) | undefined;
+  const gate: { pending?: Promise<void> } = {};
+  const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(3), feedbackGate: () => gate.pending });
+  await page.goto("/feedback-management?tab=appFeedback");
+  await expect(page.getByTestId("feedback-history-row")).toHaveCount(3);
+  gate.pending = new Promise<void>((resolve) => { release = resolve; });
+
+  const rating = historyList(page).getByRole("columnheader", { name: "評価", exact: true });
+  await rating.getByRole("button").click();
+  await expect(rating).toHaveAttribute("aria-sort", "ascending");
+  await rating.getByRole("button").click();
+  await expect(rating).toHaveAttribute("aria-sort", "descending");
+  await historyList(page).getByRole("searchbox", { name: "履歴検索" }).fill("売上");
+  await expect.poll(() => state.feedbackRequests.at(-1)?.searchParams.get("q")).toBe("売上");
+  const last = state.feedbackRequests.at(-1)?.searchParams;
+  expect([last?.get("sort"), last?.get("order")]).toEqual(["rating", "desc"]);
+  release?.();
+  await expect(page.getByTestId("app-feedback-load-processing")).toHaveCount(0);
+  await expect(rating).toHaveAttribute("aria-sort", "descending");
+});
+
 test("Select AI feedback はサーバー側で 100 件ずつのページを取り、ページと表示件数を作業状態に残す (#1891)", { tag: "@responsive" }, async ({ page }) => {
   const state = await mockFeedbackApi(page, { selectAiEntryCount: 102 });
   await page.goto("/feedback-management?tab=entries");
