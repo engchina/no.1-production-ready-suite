@@ -236,13 +236,13 @@ export async function mockEvaluationImport(
   return { requests };
 }
 
-/** 品質評価で主条件の検索・回答プロファイルを一つ選ぶ。 */
+/** 品質評価で使う検索・回答プロファイルを選ぶ。 */
 export async function chooseEvaluationProfile(page: Page, name: RegExp = /プロファイル A/) {
   await page.locator("#evaluation-profile").click();
   await page.getByRole("listbox").getByRole("option", { name }).click();
 }
 
-/** 評価ページの主条件・比較対象の合成プロファイル。 */
+/** 評価ページの合成の検索・回答プロファイル（A・B）。 */
 export async function mockEvaluationProfiles(page: Page) {
   await page.route("**/api/evaluation/models", route => route.fulfill({ json: { data: [], error_messages: [], warning_messages: [] } }));
   await page.route("**/api/search-answer-profiles**", route => route.fulfill({json: {

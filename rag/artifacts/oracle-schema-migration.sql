@@ -5901,14 +5901,8 @@ BEGIN
             || 'WHERE JSON_VALUE(r.request_json, ''$.answer_mode'') IS NULL '
             || 'OR JSON_VALUE(r.request_json, ''$.answer_mode'') <> ''search'' '
             || 'OR JSON_VALUE(r.request_json, ''$.compare_search_answer_profile_id'') IS NOT NULL';
-        EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_source_workbooks w '
-            || 'WHERE EXISTS (SELECT 1 FROM rag_evaluation_jobs j '
-            || 'WHERE j.source_workbook_id = w.workbook_id) '
-            || 'AND NOT EXISTS (SELECT 1 FROM rag_evaluation_jobs j '
-            || 'WHERE j.source_workbook_id = w.workbook_id '
-            || 'AND NOT (j.answer_mode IS NULL OR j.answer_mode <> ''search'' OR j.compare_search_answer_profile_id IS NOT NULL))';
         EXECUTE IMMEDIATE 'DELETE FROM rag_evaluation_jobs '
-            || 'WHERE (answer_mode IS NULL OR answer_mode <> ''search'' OR compare_search_answer_profile_id IS NOT NULL)';
+            || 'WHERE answer_mode IS NULL OR answer_mode <> ''search'' OR compare_search_answer_profile_id IS NOT NULL';
         EXECUTE IMMEDIATE 'ALTER TABLE rag_evaluation_jobs '
             || 'DROP (answer_mode, compare_search_answer_profile_id)';
     END IF;

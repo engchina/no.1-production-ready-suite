@@ -282,7 +282,7 @@ RAG_ANSWER_GENERATION_MAX_OUTPUT_TOKENS_RANGE = (1024, 131072)
 RAG_ANSWER_TIMEOUT_MAX_SECONDS = 1200.0
 RAG_ANSWER_TIMEOUT_CHOICES = (150, 300, 600, 1200)
 RAG_ANSWER_TIMEOUT_DEFAULT_SECONDS = 1200.0
-# 品質評価の job の全体の時間の上限の最大（秒。1 日）。job の上限は、回答の回数 × 回答の上限を
+# 品質評価の job の全体の時間の上限の最大（秒。1 日）。job の上限は、ケースの数 × 回答の上限を
 # この値で抑える（#1430。`app.rag.evaluation_jobs.evaluation_job_time_limit_seconds`）。
 RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS = 86400
 # 取込 job の全体の上限（秒。#2003）。既定は 1 文書 1,000 図を 1 件 60 秒で順に読んでも足りる
@@ -1952,7 +1952,7 @@ class Settings(
         le=RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS,
         description=(
             "品質評価の job（golden set の評価。#390）の全体の時間の上限の最小値（秒）。"
-            "job の上限は、投入時の回答の回数（ケース × 往復）× "
+            "job の上限は、投入時のケースの数 × "
             "rag_answer_timeout_seconds とこの値の大きいほうで、86400 秒を超えない（#1430）。"
             "上限に達したら実行中のケースを打ち切り、残りのケースは実行せずに失敗として記録して結果を返す。"
             "1 回の回答の上限は rag_answer_timeout_seconds。"

@@ -1125,13 +1125,13 @@
     {
       "destructive": true,
       "name": "20261230_7456_evaluation_search_only",
-      "sha256": "8bbea256179a2f8590bcef3d39a62476c357a522b329630ed568250bc62ccb6e",
+      "sha256": "b2ee00fed7a262e8deb7311778d95ca9eeb940e6775b59eb296a3ef66752747b",
       "statement_count": 1,
       "table_name": "rag_evaluation_jobs"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "c0c2c893797feaaf1c7bdb303405a5d87337f3db482e262261c8bd891d9153ce",
+  "sha256": "e50add2d4d7dd0c6dcdc6ab7e7f7c4b92bfb89f65fc7c597725905e64a1b823d",
   "statement_count": 226
 }

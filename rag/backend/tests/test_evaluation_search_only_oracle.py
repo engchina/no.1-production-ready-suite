@@ -119,7 +119,9 @@ def test_migration_keeps_only_search_evaluations_without_comparison(
         assert _ids(cursor, "rag_evaluation_jobs", "job_id", prefix) == kept
         assert _ids(cursor, "rag_evaluation_job_case_results", "job_id", prefix) == kept
         assert _ids(cursor, "rag_evaluation_runs", "evaluation_run_id", prefix) == kept
+        # 使われなくなった Excel は、ファイルと一緒に消す片付けに任せるので、行を残す。
         assert _ids(cursor, "rag_evaluation_source_workbooks", "workbook_id", prefix) == {
+            "retired",
             "kept",
             "shared",
             "unused",

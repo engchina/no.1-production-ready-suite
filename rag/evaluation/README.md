@@ -17,7 +17,7 @@ curl -X POST http://localhost:8000/api/evaluation/jobs/run \
 curl http://localhost:8000/api/evaluation/jobs/<job_id>
 ```
 
-job 全体の時間の上限は、投入時の回答の回数（ケース × 往復）× 回答生成の上限で、
+job 全体の時間の上限は、投入時のケースの数 × 回答生成の上限で、
 `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`（既定 3600 秒）を最小値、86400 秒を最大値にします（#1430。例: 20 問なら
 20 × 600 = 12000 秒）。上限は job の `time_limit_seconds` で返ります。1 ケースは回答生成の上限
 （`RAG_ANSWER_TIMEOUT_SECONDS`、既定 600 秒）で打ち切り、時間切れになった工程を `error_stage` / `error_message` に

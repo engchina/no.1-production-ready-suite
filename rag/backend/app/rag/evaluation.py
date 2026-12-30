@@ -892,14 +892,10 @@ def _actual_responses(case: EvaluationCase, runs: Sequence[_TurnRun]) -> list[di
     """評価用のモデルに渡す、実際の質問と回答の列。"""
     return [
         {
-            "question": run.question
-            if run.question is not None
-            else case.query
-            if index == 0
-            else case.turns[index - 1].reply,
+            "question": run.question if run.question is not None else case.query,
             "answer_text": run.response.answer,
         }
-        for index, run in enumerate(runs)
+        for run in runs
     ]
 
 
