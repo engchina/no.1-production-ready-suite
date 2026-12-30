@@ -1628,7 +1628,7 @@ class _PersistedModelSettings(BaseModel):
 
 
 # 設定項目ではなく、共通 .env と同じ更新で書く内部の照合用 ID（#6983）。
-_MODEL_COMMIT_ID = "PLATFORM_MODEL_SETTINGS_TRANSACTION_ID"
+MODEL_SETTINGS_TRANSACTION_ENV_KEY = "PLATFORM_MODEL_SETTINGS_TRANSACTION_ID"
 
 
 def _file_stamp(path: Path) -> tuple[int, int] | None:
@@ -1826,7 +1826,7 @@ class ModelSettingsStore:
             self.write_document(settings, payload)
             return
         transaction = uuid4().hex
-        api_key_values[_MODEL_COMMIT_ID] = transaction
+        api_key_values[MODEL_SETTINGS_TRANSACTION_ENV_KEY] = transaction
         previous = {name: current.get(name) for name in api_key_values}
         path = self.path(settings)
         pending = _pending_path(path)
@@ -1843,7 +1843,7 @@ class ModelSettingsStore:
             self.write_document(settings, payload)
         except OSError:
             # .env の置換後に失敗した場合も戻す。戻せないときは復旧情報を残す。
-            if _dotenv_values(env_file).get(_MODEL_COMMIT_ID) == transaction:
+            if _dotenv_values(env_file).get(MODEL_SETTINGS_TRANSACTION_ENV_KEY) == transaction:
                 _write_env_secrets(env_file, previous)
             pending.unlink(missing_ok=True)
             raise
@@ -1859,7 +1859,10 @@ class ModelSettingsStore:
             data = json.loads(pending.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"]:
                 raise ValueError
-            if _dotenv_values(self.env_file(settings)).get(_MODEL_COMMIT_ID) == data["id"]:
+            if (
+                _dotenv_values(self.env_file(settings)).get(MODEL_SETTINGS_TRANSACTION_ENV_KEY)
+                == data["id"]
+            ):
                 payload = ModelSettingsPayload.model_validate(data["document"])
                 if _model_settings_document(payload) != data["document"]:
                     raise ValueError

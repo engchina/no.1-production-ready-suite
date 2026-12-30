@@ -21,7 +21,10 @@ from pr_backend_core.config import (
     platform_env_name,
     settings_env_names,
 )
-from pr_system_settings.model import MODEL_SETTINGS_SECRET_FREE_DOCUMENT_VERSION
+from pr_system_settings.model import (
+    MODEL_SETTINGS_SECRET_FREE_DOCUMENT_VERSION,
+    MODEL_SETTINGS_TRANSACTION_ENV_KEY,
+)
 
 from app.settings import Settings
 
@@ -49,6 +52,8 @@ EXAMPLE_EMPTY_KEYS = frozenset(
 EXAMPLE_PLACEHOLDER_VALUES = frozenset({"TODO"})
 # 共通 `.env` に置いてよい key（3製品共通の全 key。NL2SQL が使わない key も含む）。
 PLATFORM_ENV_KEYS = frozenset(platform_env_name(name) for name in PLATFORM_SETTING_FIELDS)
+# 実際の共通 `.env` には、モデル設定の保存が照合用の ID も書く（雛形には置かない。#7453）。
+PLATFORM_ENV_ACTUAL_KEYS = PLATFORM_ENV_KEYS | {MODEL_SETTINGS_TRANSACTION_ENV_KEY}
 
 
 def settings_env_keys() -> tuple[frozenset[str], frozenset[str]]:
@@ -193,7 +198,7 @@ def audit_configuration(paths: AuditPaths) -> ConfigAuditResult:
 
     actual_values: dict[str, str] = {}
     for env_path, known_keys, prefix in (
-        (paths.platform_env_path, PLATFORM_ENV_KEYS, "PLATFORM_ENV_ACTUAL"),
+        (paths.platform_env_path, PLATFORM_ENV_ACTUAL_KEYS, "PLATFORM_ENV_ACTUAL"),
         (paths.env_path, product_keys, "ENV_ACTUAL"),
     ):
         if not env_path.is_file():
