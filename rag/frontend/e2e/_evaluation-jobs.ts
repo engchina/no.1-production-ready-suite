@@ -13,10 +13,13 @@ export async function expectEvaluationCard(page: Page, panel: Locator) {
   };
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("role", "region");
-  const actual = await panel.evaluate(frame);
-  expect(actual).toEqual(await page.getByTestId("evaluation-conditions").evaluate(frame));
-  expect(Number.parseFloat(actual.border)).toBeGreaterThan(0);
-  expect(Number.parseFloat(actual.radius)).toBeGreaterThan(0);
+  // 読み込み中のカードは job の取得の前後で入れ替わる。外れた要素の値は空なので、読み直して確かめる。
+  await expect(async () => {
+    const actual = await panel.evaluate(frame);
+    expect(actual).toEqual(await page.getByTestId("evaluation-conditions").evaluate(frame));
+    expect(Number.parseFloat(actual.border)).toBeGreaterThan(0);
+    expect(Number.parseFloat(actual.radius)).toBeGreaterThan(0);
+  }).toPass({ timeout: 5_000 });
 }
 
 type JobStatus = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";

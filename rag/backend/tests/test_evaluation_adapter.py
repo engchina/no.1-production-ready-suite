@@ -12,7 +12,7 @@ from app.schemas.evaluation import EVALUATION_METRIC_NAMES
 
 
 def test_default_suite_is_standard_with_thresholds() -> None:
-    """既定は標準。閾値を持ち、評価の結果を合格 / 要改善で判定する。"""
+    """既定は標準。閾値を持ち、評価の結果を合格 / 不合格で判定する。"""
     params = resolve_evaluation_adapter(Settings())
     assert params.suite == "standard"
     assert params.thresholds.required_evidence_recall == 0.9

@@ -199,7 +199,7 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 | NL2SQL | オントロジーの ER の詳細（列の一覧）・サンプルデータ管理（DML の文の結果） | 列のメタデータ・文ごとの状態 | 対象外（データの行ではない） |
 | NL2SQL | 品質評価・フィードバック・質問の学習・業務プロファイル・用語・共通ルールの一覧 | `DataTable` + `Pagination` / 「さらに読み込む」 | 合わない（行の操作・選択のある一覧） |
 | Agent | チャット・実行履歴の詳細の表の形のツールの結果・成果物・回答の Markdown の表 | `ChatResultTable`（#1158） | 合う（済み。`ResultTable` に名前をそろえた） |
-| Agent | 品質評価の結果明細 | `PagedDataTable`（行を開くと詳細） | 合わない（行の操作。列は画面が決める） |
+| Agent | 品質評価のケース別結果 | `PagedDataTable`（行を開くと詳細） | 合わない（行の操作。列は画面が決める） |
 | Agent | ツール実行の記録 | サーバーのページング・絞り込み・サーバーの CSV | 合わない（分析の一覧。CSV は条件に合う記録を backend が出す） |
 | Agent | 利用状況・フィードバック・そのほかの管理の一覧 | `PagedDataTable` / `DataTable` | 合わない（一覧） |
 | RAG | 検索・チャット | 表なし（回答は根拠付きの文章。#1162） | 対象外 |
