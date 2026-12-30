@@ -91,6 +91,8 @@ export function ActionResultRegion({
 
     addScrollListener(scroller, handleScroll);
     return () => {
+      // scroll イベントは次の描画で届く。その前に処理が終わっても見落とさないよう、最後に位置を確かめる（#7439）。
+      handleScroll();
       removeScrollListener(scroller, handleScroll);
       previousLoadingRef.current = false;
     };
