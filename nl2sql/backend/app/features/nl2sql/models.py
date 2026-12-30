@@ -1646,7 +1646,7 @@ class SqlRequirementSpecItem(BaseModel):
 class SqlRequirementSpec(BaseModel):
     """SQL の生成に渡す、回答前の確認の構造化した要件（#1439）。
 
-    画面からは受け取らない。job の作成の API が、反映済みの回答前の確認の session から作る。
+    API では受け取らない。`job_requirement.py` がジョブの中で、反映済みの session から作る。
     """
 
     session_id: str

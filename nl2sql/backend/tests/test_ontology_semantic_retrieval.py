@@ -422,15 +422,91 @@ def test_unverified_legacy_session_requires_a_new_question() -> None:
 
     from app.features.nl2sql.ontology_router import OntologyApiRuntime
     from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
 
     rt = _runtime(_ScriptedLlm(_output(_from_orders())))
     created = _create(rt)
-    doc = rt.store.get_query_session(created.session.id)
+    store = rt.store
+    assert isinstance(store, InMemoryOntologyStore)
+    doc = store.get_query_session(created.session.id)
     assert doc
     doc["payload"]["ontology_revision_id"] = "ontology_markdown_snapshot_shared_synthetic"
     doc["runtime_context"].pop("generation_projection")
-    rt.store.save_query_session(doc, expected_etag=doc["etag"])
-    cold = OntologyApiRuntime(legacy_service=rt.legacy_service, store=rt.store)
+    store.save_query_session(doc, expected_etag=doc["etag"])
+    cold = OntologyApiRuntime(legacy_service=rt.legacy_service, store=store)
     with pytest.raises(OntologyGateBlockedError, match="最初の質問から"):
         cold.get_session(created.session.id)
     assert not cold._contexts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("previous_model", "capacity"), [("", 512), ("another-model", 4)])
+async def test_old_release_vectors_rank_late_visible_column_without_feedback(
+    monkeypatch: pytest.MonkeyPatch, previous_model: str, capacity: int
+) -> None:
+    """D-6347: 文書ベクトルがない旧版でも後方の許可列を近傍の候補にする。"""
+    monkeypatch.setattr(get_settings(), "nl2sql_feedback_embedding_enabled", False)
+    monkeypatch.setattr(get_settings(), "oci_genai_embedding_model", f"synthetic-{previous_model}")
+    monkeypatch.setattr(
+        get_settings(), "nl2sql_ontology_document_vector_cache_max_entries", capacity
+    )
+    columns = [{"column": f"C{i}", "name": str(i), "embedding": [1.0, 0.0]} for i in range(40)]
+    columns.append({"column": "HIDDEN", "name": "非公開の列"})
+    layer = {
+        "embedding_model": previous_model,
+        "concepts": [{"table": "S.T", "name": "表", "attributes": columns}],
+        "joins": [],
+        "qa_pairs": [{"question": "非公開の質問"}],
+    }
+    batches: list[list[str]] = []
+
+    class Client(RecordingClient):
+        async def embed(self, texts: list[str], *, input_type: str) -> list[list[float]]:
+            if input_type == "SEARCH_QUERY":
+                return [[0.0, 1.0]]
+            assert input_type == "SEARCH_DOCUMENT"
+            batches.append(texts)
+            return [[0.0, 1.0] if "S.T.C39 " in text else [1.0, 0.0] for text in texts]
+
+    client = Client()
+    context = await semantic_context(
+        layer,
+        {"S.T": {f"C{i}" for i in range(40)}},
+        full_scope=False,
+        question="関連する項目",
+        client=cast(OciGenAiClient, client),
+        top_k=1,
+        max_chars=1000,
+    )
+    assert "S.T.C39" in context
+    assert [len(batch) for batch in batches] == [32, 9]
+    assert all("非公開" not in text for batch in batches for text in batch)
+    assert all("非公開" not in text for text in client.prompts)
+    again = await semantic_context(
+        layer,
+        {"S.T": {f"C{i}" for i in range(40)}},
+        full_scope=False,
+        question="別の質問",
+        client=cast(OciGenAiClient, client),
+        top_k=1,
+        max_chars=1000,
+    )
+    assert "S.T.C39" in again
+    assert sum(len(batch) for batch in batches[2:]) == max(0, 41 - capacity)
+    assert columns[-2]["embedding"] == [1.0, 0.0]
+
+
+@pytest.mark.asyncio
+async def test_blank_question_omits_all_context_without_searching() -> None:
+    client = RecordingClient()
+    result = await semantic_context(
+        _layer(),
+        {"S.A": {"ID"}},
+        full_scope=True,
+        question="  ",
+        client=cast(OciGenAiClient, client),
+        max_chars=100,
+        top_k=3,
+    )
+    assert isinstance(result, RetrievedContext)
+    assert not result and not result.references and not client.prompts

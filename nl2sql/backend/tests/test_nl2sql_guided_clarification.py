@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -51,9 +51,7 @@ from app.features.nl2sql.ontology_service import (
     OntologyVersionConflictError,
 )
 from app.features.nl2sql.ontology_store import (
-    IDEMPOTENCY_KEY_STORAGE_MAX_BYTES,
     InMemoryOntologyStore,
-    OntologyCollection,
 )
 from app.features.nl2sql.sql_requirement import (
     LlmRequirementOutput,
@@ -1955,23 +1953,6 @@ def test_correcting_inferred_item_from_summary_replaces_only_that_item() -> None
     assert items["select_total"].value_ja == "ORDERS.AMOUNT の平均を表示する"
     assert items["select_total"].columns == ["APP.ORDERS.AMOUNT"]
     assert items["where_status"].sql_hint == "ORDERS.STATUS = 'SHIPPED'"
-
-
-class _OracleSizedIdempotencyStore(InMemoryOntologyStore):
-    """Oracle schema の IDEMPOTENCY_KEY VARCHAR2(160) 制約を再現する。"""
-
-    def save_document(
-        self,
-        collection: OntologyCollection,
-        document: Mapping[str, Any] | Any,
-        *,
-        expected_etag: str | None = None,
-    ) -> dict[str, Any]:
-        if collection == "idempotency":
-            storage_key = str(document["idempotency_key"])
-            if len(storage_key.encode("utf-8")) > IDEMPOTENCY_KEY_STORAGE_MAX_BYTES:
-                raise RuntimeError("ORA-12899: value too large for IDEMPOTENCY_KEY")
-        return super().save_document(collection, document, expected_etag=expected_etag)
 
 
 # --- 11. 期限切れ・中止 ---------------------------------------------------------------

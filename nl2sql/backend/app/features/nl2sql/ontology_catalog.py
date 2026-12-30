@@ -51,7 +51,6 @@ from app.features.nl2sql.ontology_store import (
 logger = logging.getLogger(__name__)
 
 _IDENTIFIER_SEPARATOR = re.compile(r"[\s\W_]+", re.UNICODE)
-_LIMIT_PATTERN = re.compile(r"(?:上位|最大|先頭)?\s*(\d{1,5})\s*(?:件|行)")
 _PHYSICAL_NODE_KINDS = frozenset(
     {
         OntologyNodeKind.SCHEMA,

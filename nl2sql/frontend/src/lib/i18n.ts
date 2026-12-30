@@ -1195,8 +1195,6 @@ const nl2sqlJa = {
   "nl2sql.question.template.aggregate": "集計・グループ化",
   "nl2sql.question.template.topn": "上位 N 件・並び替え",
   "nl2sql.question.template.join": "複数テーブル結合",
-  // 選択肢の無い確認事項の欄（#3366）。「その他」「選択肢に無い」と言わない。
-  // 選択肢の無い欄で、確認済みの要件を直す・条件を足すとき（答えではなく直しを書く。#3366）。
   "nl2sql.questionText.expand": "全文表示",
   "nl2sql.questionText.collapse": "閉じる",
   "nl2sql.sqlRunner.description": "SELECT / WITH だけを、ログインユーザーの権限で実行できます。",

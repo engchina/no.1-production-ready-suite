@@ -658,12 +658,17 @@ test("SQL の生成の投入で安全チェックが止めた質問は、汎用�
       : route.fallback(),
   );
   await page.goto("/query");
-  await page.locator("#nl2sql-question-input").fill("今年度の受注金額の合計");
+  const question = page.locator("#nl2sql-question-input");
+  await question.fill("今年度の受注金額の合計");
   await page.getByRole("button", { name: "SQL を生成して実行", exact: true }).click();
   const notice = page.getByTestId("nl2sql-guardrail-notice");
   await expect(notice).toContainText("OCI Guardrails がプロンプト攻撃を検出しました。");
   await expect(page.getByText("SQL の生成と実行を開始できませんでした。")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "再送信" })).toHaveCount(0);
+  // 欄へフォーカスを戻し、書き換えたら案内を消す。
+  await expect(question).toBeFocused();
+  await question.fill("今年度の受注金額の平均");
+  await expect(notice).toHaveCount(0);
 });
 
 test("対象オブジェクトは業務プロファイル、構築と Markdown 下書きは専用の単一ページに分離される", async ({ page }, testInfo) => {

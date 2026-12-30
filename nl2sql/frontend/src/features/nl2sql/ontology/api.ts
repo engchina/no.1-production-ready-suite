@@ -151,6 +151,9 @@ function createIdempotencyKey(path: string, body: unknown): string {
   return `nl2sql:${path}:${bodyHint}:${random}`;
 }
 
+// --- AI オントロジー構築 ---
+
+// 大きな資料アップロードでは受付にも時間がかかるため、長時間 job と同じ猶予を使う。
 const ONTOLOGY_BUILD_START_TIMEOUT_MS = API_TIMEOUT_MS.longRunningJob;
 
 export interface OntologyBuildStartInput {

@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -61,18 +60,6 @@ logger = logging.getLogger(__name__)
 
 _ONTOLOGY_BUILD_LLM_CONTEXT_MAX_CHARS = 100_000
 _LLM_CONTEXT_HEADROOM_CHARS = 512
-_QA_SQL_EXAMPLE_SECTION_TITLE = "## Q/A SQL 例"
-_QA_SQL_PATTERN_SECTION_TITLE = "## Q/A SQL 構造パターン"
-_QA_SQL_EXAMPLE_BLOCK_RE = re.compile(
-    rf"^{re.escape(_QA_SQL_EXAMPLE_SECTION_TITLE)}\s*\n```jsonl?\s*\n(?P<body>.*?)\n```",
-    flags=re.MULTILINE | re.DOTALL,
-)
-_QA_SQL_PATTERN_BLOCK_RE = re.compile(
-    rf"^{re.escape(_QA_SQL_PATTERN_SECTION_TITLE)}\s*\n```jsonl?\s*\n(?P<body>.*?)\n```",
-    flags=re.MULTILINE | re.DOTALL,
-)
-_QA_SQL_EXAMPLE_MAX_PROMPT_COUNT = 3
-_QA_SQL_PATTERN_MAX_PROMPT_COUNT = 3
 
 
 # --- DB schema scope / profile view スコープの解決 -------------------------------------------

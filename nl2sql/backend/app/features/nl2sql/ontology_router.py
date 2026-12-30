@@ -1,8 +1,6 @@
-"""Ontology を利用する NL2SQL query-session API。
+"""オントロジーの API と、SQL の生成前の確認の session の runtime。
 
-既存 ``/preview`` / ``/execute`` を互換 API として残しつつ、新 UI はこの router の
-二段階確認フローを利用する。router 自体は独立しており、application root 側では
-``ontology_router.router`` を include するだけでよい。
+確認の session は MCP の ``nl2sql_query`` のジョブが使う（画面の API は無い。D-7445）。
 """
 
 from __future__ import annotations
@@ -210,24 +208,6 @@ _MARKDOWN_DRAFT_ARTIFACT_TYPE = "ontology_markdown_draft"
 _MARKDOWN_PUBLISHED_ARTIFACT_TYPE = "ontology_markdown_published"
 _MARKDOWN_LLM_ARTIFACT_TYPE = "ontology_llm_markdown"
 _MARKDOWN_RENDERER_VERSION = "markdown_ontology_v1"
-_QUESTION_INTENT_SCHEMA_VERSION = "question_intent_graph_v1"
-_QUESTION_INTENT_PROMPT_VERSION = "question_intent_interpreter_v2"
-_INTENT_FALLBACK_LOG_MAX_FIELDS = 20
-_LEGACY_AMBIGUITY_KIND_CODES: Mapping[str, str] = {
-    "extract_items": "OUTPUT_UNCLEAR",
-    "output": "OUTPUT_UNCLEAR",
-    "outputs": "OUTPUT_UNCLEAR",
-    "conditions": "FILTER_VALUE_UNCLEAR",
-    "condition": "FILTER_VALUE_UNCLEAR",
-    "filter": "FILTER_VALUE_UNCLEAR",
-    "filters": "FILTER_VALUE_UNCLEAR",
-    "time_range": "TIME_RANGE_UNCLEAR",
-    "date_range": "TIME_RANGE_UNCLEAR",
-    "granularity": "GRANULARITY_UNCLEAR",
-    "relationship_path": "RELATIONSHIP_PATH_UNCLEAR",
-    "relationship": "RELATIONSHIP_PATH_UNCLEAR",
-    "business_meaning": "BUSINESS_MEANING_UNCLEAR",
-}
 
 
 class QuerySessionApiCreate(OntologyContract):

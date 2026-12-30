@@ -1,4 +1,4 @@
-"""隔離プロセスで画面の確認・実行・中止を検証する。"""
+"""隔離プロセスで画面の実行・中止を検証する。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from fastapi import FastAPI
 def build_app() -> FastAPI:
     app: FastAPI = importlib.import_module("http_boundary").build_app()
     from app.features.nl2sql.models import Nl2SqlProfile
-    from app.features.nl2sql.ontology_router import ontology_runtime
     from app.features.nl2sql.service import GeneratedSql
     from app.features.nl2sql.service import nl2sql_service as service
     from app.security.request_actor import actor_scope
@@ -77,15 +76,7 @@ def build_app() -> FastAPI:
             ),
         )
 
-    guide = importlib.import_module("test_nl2sql_guided_clarification")
     patch = pytest.MonkeyPatch()
-    draft = guide._output(
-        guide._item("source", "from", "confirmed", tables=[table], value=table),
-        guide._item(
-            "number", "select", "confirmed", columns=[table + ".EMPLOYEE_ID"], value="EMPLOYEE_ID"
-        ),
-    )
-    patch.setattr(ontology_runtime, "_requirement_client", lambda: guide._ScriptedLlm(draft))
 
     def generate(*args: Any, **kwargs: Any) -> GeneratedSql:
         if (directory / "pause").exists():
@@ -95,8 +86,6 @@ def build_app() -> FastAPI:
                 if time.monotonic() > deadline:
                     raise TimeoutError("再開の合図が届きませんでした")
                 time.sleep(0.02)
-        else:
-            assert kwargs["sql_requirement"] is not None
         values = ",\n    ".join(str(i) for i in range(742001, 742021))
         sql = (
             f"SELECT r.EMPLOYEE_ID FROM {table} r WHERE r.EMPLOYEE_ID IN (\n    "

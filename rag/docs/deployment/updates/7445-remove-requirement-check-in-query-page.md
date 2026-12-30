@@ -16,7 +16,7 @@ NL2SQL の「SQL 生成」の画面から「回答前の確認」を消した。
 
 ## 更新
 
-1. `.env` に上の 2 つの変数があれば消す（残すと設定の検査が失敗する）。
+1. `nl2sql/backend/.env` に上の 2 つの変数があれば消す（残しても動くが、`python -m app.cli.config_audit` が知らない変数として失敗する）。
 2. [共通の更新手順](../../deployment.md) に従って更新する（`suite-update.sh`）。
 
 ## 確認

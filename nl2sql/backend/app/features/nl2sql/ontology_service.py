@@ -1,7 +1,7 @@
 """Versioned NL2SQL Ontology と query session の in-memory reference service。
 
 Oracle 永続化 adapter を接続する前でも同じ契約と gate を検証できるよう、状態遷移、
-optimistic concurrency、二段階確認、hash binding はこの domain service に集約する。
+optimistic concurrency はこの domain service に集約する。
 """
 
 from __future__ import annotations
@@ -9,8 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from threading import RLock
 from typing import Any
 from uuid import uuid4
@@ -18,10 +16,6 @@ from uuid import uuid4
 from pr_backend_core.observability.model_usage import RunModelUsage, add_run_usage
 from pydantic import BaseModel
 
-from .object_identity import (
-    object_match_key,
-    split_match_key,
-)
 from .ontology_models import (
     ClarificationMode,
     OntologyEdge,
@@ -138,234 +132,8 @@ def _copy_model[ModelT: BaseModel](value: ModelT) -> ModelT:
     return value.model_copy(deep=True)
 
 
-def _variants_from_tokens(owner: str, object_name: str, column_name: str) -> set[str]:
-    """照合 token の owner / object / column から、修飾の有無に依存しない比較値を作る。"""
-
-    if not column_name:
-        return set()
-    values = {column_name}
-    if object_name:
-        values.add(f"{object_name}.{column_name}")
-    if owner and object_name:
-        values.add(f"{owner}.{object_name}.{column_name}")
-    return values
-
-
-def _reference_tokens(value: str) -> list[str]:
-    """SQL の表記の参照（`SALES."Mixed_Case"."Amount"`、各部は引用可）を照合 token に分ける。"""
-
-    return split_match_key(object_match_key(value))
-
-
-def _sql_column_variants(
-    value: str,
-    aliases: Mapping[str, tuple[str, str]],
-) -> set[str]:
-    parts = _reference_tokens(value)
-    if not parts:
-        return set()
-    if len(parts) >= 3:
-        return _variants_from_tokens(parts[-3], parts[-2], parts[-1])
-    if len(parts) == 2:
-        qualifier, column_name = parts
-        if qualifier in aliases:
-            owner, object_name = aliases[qualifier]
-            return _variants_from_tokens(owner, object_name, column_name)
-        return _variants_from_tokens("", qualifier, column_name)
-    return {parts[0]}
-
-
-def _canonical_number(value: str) -> str | None:
-    try:
-        number = Decimal(value)
-    except (InvalidOperation, ValueError):
-        return None
-    if not number.is_finite():
-        return None
-    normalized = format(number.normalize(), "f")
-    return "0" if normalized in {"-0", ""} else normalized
-
-
-def _canonical_sql_literal(expression: Any) -> tuple[bool, Any]:
-    try:
-        from sqlglot import exp
-    except ImportError:  # pragma: no cover - sql parser dependency gate が先に防ぐ
-        return False, None
-
-    while isinstance(expression, exp.Paren):
-        expression = expression.this
-    if isinstance(expression, exp.Literal):
-        raw = str(expression.this)
-        if bool(expression.is_string):
-            return True, ("string", raw)
-        number = _canonical_number(raw)
-        return (True, ("number", number)) if number is not None else (False, None)
-    if isinstance(expression, exp.Neg):
-        known, value = _canonical_sql_literal(expression.this)
-        if known and isinstance(value, tuple) and value[0] == "number":
-            number = _canonical_number(f"-{value[1]}")
-            return (True, ("number", number)) if number is not None else (False, None)
-        return False, None
-    if isinstance(expression, exp.Null):
-        return True, ("null", None)
-    if isinstance(expression, exp.Boolean):
-        raw_boolean = expression.this
-        if isinstance(raw_boolean, bool):
-            return True, ("boolean", raw_boolean)
-        return True, ("boolean", str(raw_boolean).strip().upper() == "TRUE")
-    if isinstance(expression, exp.Cast):
-        return _canonical_sql_literal(expression.this)
-    return False, None
-
-
-def _canonical_intent_value(value: Any, value_type: str) -> tuple[bool, Any]:
-    if isinstance(value, (list, tuple)):
-        normalized_items: list[Any] = []
-        for item in value:
-            known, normalized = _canonical_intent_value(item, value_type)
-            if not known:
-                return False, None
-            normalized_items.append(normalized)
-        normalized_items.sort(key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
-        return True, ("list", tuple(normalized_items))
-    if value is None:
-        return True, ("null", None)
-    kind = value_type.strip().lower()
-    if kind in {"boolean", "bool"} or isinstance(value, bool):
-        if isinstance(value, str):
-            lowered = value.strip().lower()
-            if lowered not in {"true", "false"}:
-                return False, None
-            value = lowered == "true"
-        return True, ("boolean", bool(value))
-    if kind in {"number", "numeric", "integer", "float", "decimal"} or isinstance(
-        value, (int, float, Decimal)
-    ):
-        number = _canonical_number(str(value))
-        return (True, ("number", number)) if number is not None else (False, None)
-    if isinstance(value, str):
-        return True, ("string", value)
-    return False, None
-
-
-@dataclass(frozen=True)
-class _JoinPair:
-    left_columns: frozenset[str]
-    right_columns: frozenset[str]
-    operator: str
-
-
-def _direct_column_variants(
-    expression: Any,
-    aliases: Mapping[str, tuple[str, str]],
-) -> set[str]:
-    try:
-        from sqlglot import exp
-    except ImportError:  # pragma: no cover
-        return set()
-    while isinstance(expression, exp.Paren):
-        expression = expression.this
-    if not isinstance(expression, exp.Column):
-        return set()
-    return _sql_column_variants(str(expression.sql(dialect="oracle")), aliases)
-
-
-def _flatten_and(expression: Any) -> list[Any] | None:
-    try:
-        from sqlglot import exp
-    except ImportError:  # pragma: no cover
-        return None
-    if isinstance(expression, exp.And):
-        left = _flatten_and(expression.this)
-        right = _flatten_and(expression.expression)
-        if left is None or right is None:
-            return None
-        return [*left, *right]
-    if isinstance(expression, exp.Or):
-        return None
-    return [expression]
-
-
-def _parse_expression(expression_sql: str) -> Any | None:
-    try:
-        import sqlglot
-
-        return sqlglot.parse_one(expression_sql, read="oracle")
-    except Exception:
-        return None
-
-
-def _comparison_parts(expression: Any) -> tuple[Any, Any, str] | None:
-    try:
-        from sqlglot import exp
-    except ImportError:  # pragma: no cover
-        return None
-    comparison_types: list[tuple[type[Any], str]] = [
-        (exp.EQ, "="),
-        (exp.NEQ, "!="),
-        (exp.GT, ">"),
-        (exp.GTE, ">="),
-        (exp.LT, "<"),
-        (exp.LTE, "<="),
-        (exp.Like, "LIKE"),
-    ]
-    ilike = getattr(exp, "ILike", None)
-    if ilike is not None:
-        comparison_types.append((ilike, "ILIKE"))
-    for expression_type, operator in comparison_types:
-        if isinstance(expression, expression_type):
-            return expression.this, expression.expression, operator
-    return None
-
-
-def _join_pairs(
-    expression_sql: str,
-    aliases: Mapping[str, tuple[str, str]],
-) -> list[_JoinPair] | None:
-    expression = _parse_expression(expression_sql)
-    if expression is None:
-        return None
-    expressions = _flatten_and(expression)
-    if expressions is None:
-        return None
-    pairs: list[_JoinPair] = []
-    for item in expressions:
-        comparison = _comparison_parts(item)
-        if comparison is None:
-            return None
-        left, right, operator = comparison
-        left_columns = _direct_column_variants(left, aliases)
-        right_columns = _direct_column_variants(right, aliases)
-        if not left_columns or not right_columns:
-            return None
-        pairs.append(
-            _JoinPair(
-                left_columns=frozenset(left_columns),
-                right_columns=frozenset(right_columns),
-                operator=operator,
-            )
-        )
-    return pairs
-
-
 class OntologyQuerySessionService:
     """Ontology revisions と query sessions の thread-safe reference implementation。"""
-
-    _PATCHABLE_ROOTS = {
-        "question_effective",
-        "entities",
-        "metrics",
-        "dimensions",
-        "filters",
-        "time_range",
-        "granularity",
-        "sorts",
-        "limit",
-        "candidate_paths",
-        "selected_path_id",
-        "ambiguities",
-        "confidence",
-    }
 
     def __init__(self) -> None:
         self._lock = RLock()

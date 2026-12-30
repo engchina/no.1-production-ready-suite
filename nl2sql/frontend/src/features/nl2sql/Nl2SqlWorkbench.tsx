@@ -650,6 +650,10 @@ function ExecutableNl2SqlWorkbench() {
     if (previous) clearGeneratedOutput();
   }, [clearGeneratedOutput, profileId]);
   const active = isJobInFlight(job?.status) || submitting;
+  // 安全チェックで止まったら、欄の無効が解けた後に質問の欄へフォーカスを戻す（#5205）。
+  useEffect(() => {
+    if (!active && guardrailBlocked) questionTextareaRef.current?.focus();
+  }, [active, guardrailBlocked]);
   const showJobStorageWarning = jobStorageUnavailable && active;
   useTransientDraftGuard(showJobStorageWarning);
   const actionBusy = submitting;
