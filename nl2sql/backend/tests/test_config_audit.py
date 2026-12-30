@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+from pr_system_settings.model import MODEL_SETTINGS_TRANSACTION_ENV_KEY
 
 from app.config_audit import (
     ENV_ASSIGNMENT_RE,
@@ -76,6 +77,25 @@ def test_audit_reports_platform_keys_left_in_product_env(tmp_path: Path) -> None
     assert findings["ENV_ACTUAL_UNKNOWN_KEYS"].keys == ("ORACLE_DSN", "PLATFORM_ORACLE_DSN")
     assert findings["PLATFORM_ENV_ACTUAL_UNKNOWN_KEYS"].keys == ("NL2SQL_DEBUG",)
     assert "PLATFORM_ENV_ACTUAL_PERMISSIONS_NOT_0600" in findings
+
+
+def test_audit_accepts_model_settings_transaction_id_only_in_platform_env(tmp_path: Path) -> None:
+    """モデル設定の保存が共通 .env に書く照合用の ID は、共通 .env でだけ既知とする（#7453）。"""
+    line = f"{MODEL_SETTINGS_TRANSACTION_ENV_KEY}=synthetic\n"
+    env_file = tmp_path / ".env"
+    platform_env = tmp_path / "platform.env"
+    platform_env.write_text(line, encoding="utf-8")
+    platform_env.chmod(0o600)
+    paths = _paths(tmp_path, env_path=env_file, platform_env_path=platform_env)
+
+    assert audit_configuration(paths).findings == []
+
+    env_file.write_text(line, encoding="utf-8")
+    env_file.chmod(0o600)
+
+    assert [(item.code, item.keys) for item in audit_configuration(paths).findings] == [
+        ("ENV_ACTUAL_UNKNOWN_KEYS", (MODEL_SETTINGS_TRANSACTION_ENV_KEY,))
+    ]
 
 
 def test_audit_reports_unknown_duplicate_malformed_and_security_combinations(
