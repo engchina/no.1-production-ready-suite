@@ -169,7 +169,15 @@ async function expectLargeResultTable(page: Page, table: Locator, testId: string
   await expect(sheet.getByRole("button", { name: "CSV をダウンロード" })).toBeVisible();
   const allScroll = sheet.getByTestId(`${testId}-all-scroll`);
   expect(await allScroll.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
-  expect((await allScroll.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height * 0.7);
+  if (page.viewportSize()!.width >= 1024) {
+    // 広い画面では、表をシートの下端まで伸ばし、その下にページ送りだけを残す（#7462）。
+    await expect.poll(async () => {
+      const [box, pager] = [await sheet.boundingBox(), await pagination.boundingBox()];
+      return Math.round(box!.y + box!.height - pager!.y - pager!.height);
+    }).toBeLessThanOrEqual(24);
+  } else {
+    expect((await allScroll.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height * 0.7);
+  }
   const body = sheet.locator(":scope > div").last();
   expect(await body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   await sheet.focus();

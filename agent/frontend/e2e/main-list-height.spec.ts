@@ -118,7 +118,7 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
   });
   expect(await findShortMainLists(page)).toEqual([]);
   await page.evaluate(() => document.getElementById("after-list")!.remove());
-  // 固定の footer を持つ SideSheet の最後の表も見る。footer が無いシートは見ない（#7430）。
+  // SideSheet の最後の表も、固定の footer の有無に関わらず見る（#7430・#7462）。
   await scroller.evaluate((node) => {
     const sheet = Object.assign(document.createElement("div"), { id: "sample-sheet", role: "dialog" });
     sheet.dataset.state = "open";
@@ -131,8 +131,8 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
     node.setAttribute("data-table-height", "viewport");
   });
   expect(await findShortMainLists(page)).toHaveLength(1);
-  await page.evaluate(() => document.getElementById("sample-footer")!.remove()); // 行のメニューは footer ではない
-  expect(await findShortMainLists(page)).toEqual([]);
+  await page.evaluate(() => document.getElementById("sample-footer")!.remove());
+  expect(await findShortMainLists(page)).toHaveLength(1);
   await page.evaluate(() => document.getElementById("sample-sheet")!.remove());
   await scroller.evaluate((node) => node.setAttribute("data-table-height", "rows"));
   // 狭い画面は 5 行のままなので見ない。

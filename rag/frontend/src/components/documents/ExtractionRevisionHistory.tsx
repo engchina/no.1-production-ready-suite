@@ -195,7 +195,7 @@ export function ExtractionRevisionHistory({
       closeLabel={t("common.dismiss")}
       id="extraction-revision-history"
     >
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" data-testid="extraction-revision-history">
+      <div className="space-y-4" data-testid="extraction-revision-history">
         {history || !canRestore ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {history ? t("flow.review.revisions.retention", { count: history.max_revisions }) : null}
@@ -245,6 +245,8 @@ export function ExtractionRevisionHistory({
               ariaLabel={t("flow.review.revisions.title")}
               scrollAriaLabel={t("flow.review.revisions.scrollLabel")}
               scrollTestId="extraction-revision-scroll-region"
+              // 差分を下に開いている間は、差分が見えるように下端まで伸ばさない。
+              growToViewport={!viewed}
             />
           </>
         ) : null}

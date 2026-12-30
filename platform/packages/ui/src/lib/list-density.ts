@@ -30,6 +30,8 @@ export const INFORMATION_LIST_ROW_CLASS = "min-h-[3.5rem]";
 
 /** 表ではない行リストを md 未満 5 行・md 以上 10 行の高さで縦スクロールにする。低い画面では画面の高さの 70% で止める（#7437）。 */
 export const INFORMATION_LIST_SCROLL_CLASS = "max-h-[17.5rem] overflow-auto [scrollbar-gutter:stable] md:max-h-[min(35rem,70dvh)]";
+/** 上の class の、広い画面の高さの上限（下端まで伸ばす表の下限に使う。class と同じ値にする）。 */
+export const INFORMATION_LIST_MAX_HEIGHT = "min(35rem, 70dvh)";
 
 /** 本文を含む高い一覧用。md 未満26.25rem・md 以上42rem を上限とし、短い内容は伸ばさない。 */
 export const INFORMATION_CARD_LIST_SCROLL_CLASS = "information-card-list-scroll";
