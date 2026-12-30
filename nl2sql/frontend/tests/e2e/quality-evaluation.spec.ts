@@ -888,8 +888,8 @@ test("desktop constrains result details and recent jobs to internal scroll regio
       scrollHeight: node.scrollHeight,
       maxHeight: Number.parseFloat(computed.maxHeight),
       overflowY: computed.overflowY,
-      // 共通の行リストの高さ（INFORMATION_LIST_SCROLL_CLASS。md 未満 17.5rem・md 以上 28rem。#4636）。
-      expectedMaxHeight: rootFontSize * (window.innerWidth >= 768 ? 28 : 17.5),
+      // 共通の行リストの高さ（INFORMATION_LIST_SCROLL_CLASS。md 未満 17.5rem・md 以上 35rem。#4636）。
+      expectedMaxHeight: rootFontSize * (window.innerWidth >= 768 ? 35 : 17.5),
     };
   });
   expect(recentMetrics.maxHeight).toBeGreaterThanOrEqual(

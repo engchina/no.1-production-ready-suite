@@ -2988,7 +2988,7 @@ async function expectQuestionClamp(locator: Locator, fullText: string, lines: nu
 const SPLIT_PANE_RENDER_TIMEOUT_MS = 15_000;
 
 function expectedInformationRows(testInfo: TestInfo) {
-  return testInfo.project.name === "mobile-375" ? 5 : 8;
+  return testInfo.project.name === "mobile-375" ? 5 : 10;
 }
 
 async function expectInformationTableRowLimit(

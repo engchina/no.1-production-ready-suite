@@ -7,12 +7,12 @@ for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 1920, 375]) {
     test(`スキル一覧の件数とページのスクロールが変わっても幅と行高が安定する (${width}px, ${theme})`, { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
       const base = mockApi.state.skills[0];
-      const rows = Array.from({ length: 10 }, (_, index) => ({
+      const rows = Array.from({ length: 14 }, (_, index) => ({
         ...base, id: `stable-skill-${index}`, name: `業務の問い合わせに回答するスキル ${index}`,
         tags: ["ナレッジ検索", "業務問い合わせ"],
       }));
       // 表示上限ちょうど → 上限を超える件数で、表の縦 scrollbar の有無が変わる。
-      const visibleRows = width < 768 ? 5 : 8;
+      const visibleRows = width < 768 ? 5 : 10;
       mockApi.state.skills = rows.slice(0, visibleRows);
       await page.setViewportSize({ width, height: 1200 });
       await page.addInitScript((value) => {
@@ -36,7 +36,7 @@ for (const theme of ["light", "dark"] as const) {
         await page.getByRole("button", { name: "その他の操作", exact: true }).click();
         await page.getByRole("menuitem", { name: "最新情報を取得", exact: true }).click();
       }
-      await expect(page.locator("tbody tr")).toHaveCount(10);
+      await expect(page.locator("tbody tr")).toHaveCount(rows.length);
       // 一度の初期測定ではなく、連続フレームで周期的な高さの切り替わりがないことを確かめる。
       await expect.poll(async () => (await measure()).width).toBe(before.width);
       await expect.poll(async () => (await measure()).rowHeight).toBe(before.rowHeight);

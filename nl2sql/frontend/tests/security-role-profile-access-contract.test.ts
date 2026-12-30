@@ -100,7 +100,7 @@ test("permission editor saves profile access and supports bulk selection", () =>
 });
 
 test("permission editor uses the shared responsive height for an accessible profile scroll region", () => {
-  // 5 / 8 行の高さは共有 UI の INFORMATION_LIST_SCROLL_CLASS が持つ（値は platform の ui のテストで確かめる。#265 で一本化）。
+  // 5 / 10 行の高さは共有 UI の INFORMATION_LIST_SCROLL_CLASS が持つ（値は platform の ui のテストで確かめる。#265 で一本化）。
   assert.doesNotMatch(securityManagementSharedSource, /SECURITY_LIST_SCROLL_CLASS/u);
   // 一覧の高さ・スクロール・フォーカス（listbox）は共通の ListPicker が持つ（#600）。名前は対象の見出し。
   assert.match(permissionsPageSource, /id=\{`\$\{idPrefix\}-label`\}/u);

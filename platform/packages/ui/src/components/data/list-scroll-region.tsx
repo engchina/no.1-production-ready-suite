@@ -13,7 +13,7 @@ import { cn } from "../../lib/utils";
  * 件数が増える行リストは、ページ全体を伸ばさず、この領域の中だけを縦にスクロールする（`page-archetypes.md`
  * 「一覧の型と、基準から外す例外」）。高さは共通の定数で決め、製品で `max-h-*` を書かない。
  *
- * - `size="list"`（既定）: 通常の行（`INFORMATION_LIST_SCROLL_CLASS`。md 未満 17.5rem・md 以上 28rem）。
+ * - `size="list"`（既定）: 通常の行（`INFORMATION_LIST_SCROLL_CLASS`。md 未満 17.5rem・md 以上 35rem）。
  * - `size="card"`: 本文・差分・入れ子の一覧を持つ高い行（`INFORMATION_CARD_LIST_SCROLL_CLASS`。26.25rem / 42rem）。
  *
  * 領域は名前付きの `region` で、Tab でフォーカスして矢印キーで動かせる（キーボードでもスクロールできる）。

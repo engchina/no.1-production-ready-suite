@@ -8,7 +8,7 @@
  */
 export const INFORMATION_LIST_VISIBLE_ROWS = {
   mobile: 5,
-  desktop: 8,
+  desktop: 10,
   rowHeightRem: 3.5,
   headerHeightRem: 2.5,
 } as const;
@@ -28,10 +28,10 @@ export const INFORMATION_TABLE_ROW_CLASS = "h-[var(--table-row-height)]";
 /** 表ではない行リスト（カードの行）の最小高さ。 */
 export const INFORMATION_LIST_ROW_CLASS = "min-h-[3.5rem]";
 
-/** 表ではない行リストを md 未満 5 行・md 以上 8 行の高さで縦スクロールにする。 */
-export const INFORMATION_LIST_SCROLL_CLASS = "max-h-[17.5rem] overflow-auto [scrollbar-gutter:stable] md:max-h-[28rem]";
+/** 表ではない行リストを md 未満 5 行・md 以上 10 行の高さで縦スクロールにする。低い画面では画面の高さの 70% で止める（#7437）。 */
+export const INFORMATION_LIST_SCROLL_CLASS = "max-h-[17.5rem] overflow-auto [scrollbar-gutter:stable] md:max-h-[min(35rem,70dvh)]";
 
-/** 本文を含む高い一覧用。通常の一覧の1.5倍（md 未満26.25rem・md 以上42rem）を上限とし、短い内容は伸ばさない。 */
+/** 本文を含む高い一覧用。md 未満26.25rem・md 以上42rem を上限とし、短い内容は伸ばさない。 */
 export const INFORMATION_CARD_LIST_SCROLL_CLASS = "information-card-list-scroll";
 
 /** 画面幅によらず 5 行の高さで縦スクロールにする小さな行リスト。 */

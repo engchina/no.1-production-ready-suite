@@ -1090,7 +1090,7 @@ test("データ管理の対象一覧はコメントを md 以上は列に、md �
 
 for (const scenario of scenarios) {
   test(
-    `${scenario.title}は全幅の一覧を md 未満 5 行・md 以上 8 行以上（画面の高さまで）の表に収めて中をスクロールし、先頭を自動で選ばない`, { tag: "@responsive" },
+    `${scenario.title}は全幅の一覧を md 未満 5 行・md 以上 10 行以上（画面の高さまで）の表に収めて中をスクロールし、先頭を自動で選ばない`, { tag: "@responsive" },
     async ({ page }) => {
       await mockObjectManagementApi(page, scenario);
       await page.goto(scenario.path);
@@ -1104,7 +1104,7 @@ for (const scenario of scenarios) {
       await expect(detailHeader).toHaveCount(0);
       await expectCompactSortHeaders(grid);
 
-      // 表頭を固定し、md 未満 5 行・md 以上 8 行以上（画面の下端まで伸ばす）の高さの中で行がスクロールする（#4645）。
+      // 表頭を固定し、md 未満 5 行・md 以上 10 行以上（画面の下端まで伸ばす）の高さの中で行がスクロールする（#4645）。
       const fit = await list.evaluate((node) => {
         const box = node.getBoundingClientRect();
         const header = node.querySelector("thead")!.getBoundingClientRect();
@@ -1121,7 +1121,7 @@ for (const scenario of scenarios) {
       expect(fit.overflowY).toBe("auto");
       expect(fit.bottom).toBeLessThanOrEqual(fit.viewport + 1);
       if (page.viewportSize()!.width < 768) expect(fit.visibleRows).toBe(5);
-      else expect(fit.visibleRows).toBeGreaterThanOrEqual(8);
+      else expect(fit.visibleRows).toBeGreaterThanOrEqual(10);
       await list.evaluate((node) => {
         node.scrollTop = node.scrollHeight;
       });
@@ -1147,7 +1147,7 @@ for (const scenario of scenarios) {
 
       const detailColumns = page.getByTestId("db-admin-detail-columns");
       await expect(detailColumns.locator("tbody tr")).toHaveCount(30);
-      // 30 列は 8 行（md 未満 5 行）を超えるので、表の中だけが縦にスクロールする。
+      // 30 列は 10 行（md 未満 5 行）を超えるので、表の中だけが縦にスクロールする。
       await expect
         .poll(() => detailColumns.evaluate((node) => node.scrollHeight - node.clientHeight))
         .toBeGreaterThan(0);
@@ -1291,7 +1291,7 @@ for (const scenario of metadataScenarios) {
     await expectNoHorizontalScroll(page);
   });
 
-  test(`${scenario.title}は対象の一覧を 5 / 8 行の固定高さに収め、中をスクロールする`, { tag: "@responsive" }, async ({ page }) => {
+  test(`${scenario.title}は対象の一覧を 5 / 10 行の固定高さに収め、中をスクロールする`, { tag: "@responsive" }, async ({ page }) => {
     await mockMetadataManagementApi(page);
     await page.goto(scenario.path);
 
@@ -1307,10 +1307,10 @@ for (const scenario of metadataScenarios) {
         overflowY: getComputedStyle(node).overflowY,
       };
     });
-    // md 未満は 5 行（17.5rem）、md 以上は 8 行（28rem）の固定の高さ（一覧の表示密度。#265 / #600）。
-    const expectedListHeight = page.viewportSize()!.width < 768 ? 247 : 394;
+    // md 未満は 5 行（17.5rem）、md 以上は 10 行（35rem）の固定の高さ（一覧の表示密度。#265 / #600）。
+    const expectedListHeight = page.viewportSize()!.width < 768 ? 247 : 492;
     expect(Math.abs(fit.listHeight - expectedListHeight)).toBeLessThanOrEqual(4);
-    expect(fit.visibleRows).toBe(page.viewportSize()!.width < 768 ? 5 : 8);
+    expect(fit.visibleRows).toBe(page.viewportSize()!.width < 768 ? 5 : 10);
     expect(fit.scrolls).toBe(true);
     expect(fit.overflowY).toBe("auto");
   });
@@ -1471,7 +1471,7 @@ test("合成データ生成は対象テーブル一覧を5行の固定高さに�
   const syntheticPanel = page.locator("#data-management-panel-synthetic");
   await syntheticPanel.getByRole("button", { name: "テーブル一覧を取得" }).click();
 
-  // 対象の表は共通の ListPicker（#608）。md 未満は 5 行（17.5rem）、md 以上は 8 行（28rem）で中をスクロールする。
+  // 対象の表は共通の ListPicker（#608）。md 未満は 5 行（17.5rem）、md 以上は 10 行（35rem）で中をスクロールする。
   const list = page.getByTestId("data-synthetic-table-scroll-region");
   await expect(list.getByRole("option")).toHaveCount(syntheticTables.length);
   const fit = await list.evaluate((node) => ({
@@ -1479,7 +1479,7 @@ test("合成データ生成は対象テーブル一覧を5行の固定高さに�
     scrolls: node.scrollHeight > node.clientHeight,
   }));
   const narrow = page.viewportSize()!.width < 768;
-  expect(Math.abs(fit.listHeight - (narrow ? 247 : 394))).toBeLessThanOrEqual(4);
+  expect(Math.abs(fit.listHeight - (narrow ? 247 : 492))).toBeLessThanOrEqual(4);
   expect(fit.scrolls).toBe(true);
 });
 

@@ -5,7 +5,7 @@ import { jumpToPage, measureHorizontalOverflow } from "../../../platform/package
 
 // Issue 265: 読み込み中・一覧の縦スクロール・ページングを NL2SQL の基準にそろえる。
 // - 読み込み中は TimedLoadingState（文言と経過時間）+ 表の形の Skeleton で領域を予約する
-// - 一覧は表頭を固定し、md 未満 5 行・md 以上は 8 行を基準に画面高まで伸ばし、超えた行は表の中で縦スクロールする
+// - 一覧は表頭を固定し、md 未満 5 行・md 以上は 10 行を基準に画面高まで伸ばし、超えた行は表の中で縦スクロールする
 // - ページングは共通の Pagination（100 件/ページ。#7208）。ページ番号は再読込でも残る
 // desktop / mobile（375px）の両 project で動く。
 
@@ -100,7 +100,7 @@ test("検索・回答プロファイル一覧: 読み込み中は経過時間と
 /** 表頭は固定され、表示領域（md 未満 5 行・md 以上は画面高まで）を超えた行は表の中で縦スクロールする。 */
 async function expectScrollsInsideTable(page: Page, region: Locator) {
   await expect(region).toBeVisible();
-  const expectedRows = (page.viewportSize()?.width ?? 1440) < 768 ? 5 : 8;
+  const expectedRows = (page.viewportSize()?.width ?? 1440) < 768 ? 5 : 10;
   const metrics = await region.evaluate((element) => {
     const header = element.querySelector("thead")!;
     const rows = Array.from(element.querySelectorAll('tbody tr[data-row-kind="data"]'));

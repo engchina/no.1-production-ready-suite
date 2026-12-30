@@ -431,7 +431,7 @@ function GlobalPreviewTable({
         rows={visibleRows}
         getRowKey={(row, index) => `${row.term}-${start + index}`}
         tableClassName="w-full table-fixed"
-        // セルが最大 15rem まで高くなるので、実測の 8 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
+        // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
         // 「長い文章を持つ一覧」。#4636）。
         stickyHeader
         className={INFORMATION_LIST_SCROLL_CLASS}

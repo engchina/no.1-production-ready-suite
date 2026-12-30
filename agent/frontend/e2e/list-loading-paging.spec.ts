@@ -3,7 +3,7 @@
  *
  * - 読み込み中: 「〜を読み込んでいます」と経過時間（TimedLoadingState）＋ 内容の形の Skeleton。
  * - 読み込み中に「未設定」などの誤った警告を出さない。
- * - 一覧: 表頭の固定と、md 未満 5 行・md 以上 8 行で表の中の縦スクロール。
+ * - 一覧: 表頭の固定と、md 未満 5 行・md 以上 10 行で表の中の縦スクロール。
  * - ページング: 共通の Pagination（既定 100 件/ページ。#7208）。ページ番号は作業状態に残り、5 秒ごとの再取得でも戻らない。
  */
 import type { Page, Route } from "@playwright/test";
@@ -13,7 +13,7 @@ import { expectSpinnerStable } from "./fixtures/spinner-stability";
 import { jumpToPage, measureHorizontalOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 
 const VIEWPORTS = [
-  { name: "desktop", width: 1280, height: 800, visibleRows: 8 },
+  { name: "desktop", width: 1280, height: 800, visibleRows: 10 },
   { name: "mobile", width: 375, height: 812, visibleRows: 5 },
 ] as const;
 
@@ -201,7 +201,7 @@ for (const viewport of VIEWPORTS) {
       const pager = page.getByTestId("run-history-pagination");
       await expect(pager).toContainText("1–100 / 203 件");
       // 実行履歴は共通の RunHistoryTable（スクロールの領域の名前は表と同じ。#1955）。
-      await expectScrollsInsideTable(page, "実行履歴", viewport.name === "mobile" ? viewport.visibleRows : 10);
+      await expectScrollsInsideTable(page, "実行履歴", viewport.visibleRows);
       await pager.getByRole("button", { name: "次へ" }).click();
       await expect(pager).toContainText("101–200 / 203 件");
 

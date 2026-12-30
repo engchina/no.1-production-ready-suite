@@ -1179,7 +1179,7 @@ function TrainingDataTable({
         rowProps={() => ({ className: `${INFORMATION_TABLE_ROW_CLASS} hover:bg-surface-hover` })}
         testId="qcm-training-data-table"
         tableClassName="w-full min-w-[62rem] table-fixed"
-        // 高さは md 未満 5 行・md 以上 8 行の実測（#403。以前は手書きの 42rem）。
+        // 高さは md 未満 5 行・md 以上 10 行の実測（#403。以前は手書きの 42rem）。
         stickyHeader
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
       />

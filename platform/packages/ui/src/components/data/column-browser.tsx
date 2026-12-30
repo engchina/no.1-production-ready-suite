@@ -246,8 +246,8 @@ export function ColumnBrowser({
               data-testid={column.testId}
               className={cn(
                 "min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface",
-                // 下限は見出し（3.5rem）と 8 行（28rem）。項目が少なければ中身の高さのまま。
-                growToViewport && "md:max-h-[max(31.5rem,var(--column-browser-room,0px))]",
+                // 下限は見出し（3.5rem）と 10 行（35rem。低い画面は画面の高さの 70%）。項目が少なければ中身の高さのまま。
+                growToViewport && "md:max-h-[max(min(38.5rem,70dvh),var(--column-browser-room,0px))]",
                 active ? "flex" : "hidden @3xl:flex"
               )}
             >

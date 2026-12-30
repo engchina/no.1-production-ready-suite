@@ -250,7 +250,7 @@ const ITEM_ROW_LAYOUT_CLASS = cn(
   "[grid-template-areas:'check_label_reason_meta''check_description_reason_meta']",
   "@max-lg/list-picker:[grid-template-areas:'check_label_label_label''check_description_reason_meta']"
 );
-const FIXED_VIEWPORT_CLASS = "h-[17.5rem] overflow-auto md:h-[28rem]";
+const FIXED_VIEWPORT_CLASS = "h-[17.5rem] overflow-auto md:h-[min(35rem,70dvh)]";
 /**
  * 領域を埋める一覧（`fill`）。高さは候補の分（少なければ短く、空の枠を残さない）で、残りの高さを超えたら縮めて中をスクロールする。
  */

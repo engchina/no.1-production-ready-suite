@@ -19,7 +19,9 @@ export function ViewportScrollRegion({ children, className, ...props }: HTMLAttr
         if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) scroll += parent.scrollTop;
       }
       const available = window.innerHeight - node.getBoundingClientRect().top - scroll - 6 * rem;
-      setHeight(Math.max(INFORMATION_LIST_VISIBLE_ROWS.desktop * INFORMATION_LIST_VISIBLE_ROWS.rowHeightRem, available / rem));
+      // 下限は INFORMATION_LIST_SCROLL_CLASS と同じ（10 行。低い画面は画面の高さの 70%）。
+      const rows = INFORMATION_LIST_VISIBLE_ROWS.desktop * INFORMATION_LIST_VISIBLE_ROWS.rowHeightRem * rem;
+      setHeight(Math.max(Math.min(rows, window.innerHeight * 0.7), available) / rem);
     };
     measure();
     window.addEventListener("resize", measure);

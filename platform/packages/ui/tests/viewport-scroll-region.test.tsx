@@ -36,3 +36,21 @@ it("375px 相当では共有の表示密度を維持する", () => {
   act(() => root.unmount());
   host.remove();
 });
+
+it("下限は 10 行で、低い画面では画面の高さの 70% にする（#7437）", () => {
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+  // 上端が画面の下にあるので、残りの高さではなく下限で決まる。
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 5000 } as DOMRect);
+  document.documentElement.style.fontSize = "14px";
+  for (const [innerHeight, expected] of [[900, 35], [600, (600 * 0.7) / 14]] as const) {
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(innerHeight);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(<ViewportScrollRegion aria-label="合成一覧">本文</ViewportScrollRegion>));
+    expect(parseFloat((host.firstElementChild as HTMLElement).style.maxHeight)).toBeCloseTo(expected);
+    act(() => root.unmount());
+    host.remove();
+  }
+});

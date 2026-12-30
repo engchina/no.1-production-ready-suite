@@ -33,17 +33,17 @@ function count(html: string, pattern: RegExp) {
 }
 
 describe("一覧の表示密度の定数（#265、NL2SQL の基準と同じ値）", () => {
-  it("md 未満 5 行・md 以上 8 行、行リストの行 3.5rem・表の行はトークン（#6150）", () => {
-    expect(INFORMATION_LIST_VISIBLE_ROWS).toEqual({ mobile: 5, desktop: 8, rowHeightRem: 3.5, headerHeightRem: 2.5 });
-    expect(INFORMATION_TABLE_VISIBLE_ROWS).toEqual({ base: 5, md: 8 });
+  it("md 未満 5 行・md 以上 10 行、行リストの行 3.5rem・表の行はトークン（#6150）", () => {
+    expect(INFORMATION_LIST_VISIBLE_ROWS).toEqual({ mobile: 5, desktop: 10, rowHeightRem: 3.5, headerHeightRem: 2.5 });
+    expect(INFORMATION_TABLE_VISIBLE_ROWS).toEqual({ base: 5, md: 10 });
     expect(INFORMATION_TABLE_FIXED_VISIBLE_ROWS).toBe(5);
     expect(INFORMATION_TABLE_ROW_CLASS).toBe("h-[var(--table-row-height)]");
     expect(INFORMATION_LIST_ROW_CLASS).toBe("min-h-[3.5rem]");
   });
 
-  it("行リストのスクロールの高さは 5 行 / 8 行（3.5rem × 行数）に一致する", () => {
+  it("行リストのスクロールの高さは 5 行 / 10 行（3.5rem × 行数）に一致する", () => {
     const rem = (rows: number) => `${rows * INFORMATION_LIST_VISIBLE_ROWS.rowHeightRem}rem`;
-    expect(INFORMATION_LIST_SCROLL_CLASS).toBe(`max-h-[${rem(5)}] overflow-auto [scrollbar-gutter:stable] md:max-h-[${rem(8)}]`);
+    expect(INFORMATION_LIST_SCROLL_CLASS).toBe(`max-h-[${rem(5)}] overflow-auto [scrollbar-gutter:stable] md:max-h-[min(${rem(10)},70dvh)]`);
     // h-56 = 14rem = 3.5rem × 4 行 + 余白。5 行目の一部が見えてスクロールできると分かる。
     expect(INFORMATION_COMPACT_LIST_FIVE_ROW_SCROLL_CLASS).toBe("h-56 max-h-56 overflow-auto [scrollbar-gutter:stable]");
     expect(INFORMATION_TABLE_FOCUS_CLASS).toContain("focus-visible:outline-focus-ring");
@@ -94,15 +94,15 @@ describe("Skeleton の見た目の統一（#265）", () => {
 });
 
 describe("TableSkeleton", () => {
-  it("既定は表頭 + 8 行（6〜8 行目は md 以上だけ）× 4 列で、読み上げない", () => {
+  it("既定は表頭 + 10 行（6〜10 行目は md 以上だけ）× 4 列で、読み上げない", () => {
     const html = renderToStaticMarkup(<TableSkeleton testId="t" />);
     expect(html).toMatch(/^<div class="overflow-hidden rounded-md border border-border bg-surface" aria-hidden="true" data-testid="t" data-skeleton="table">/);
     expect(html).toContain('class="flex h-[var(--button-height-sm)] items-center gap-4 bg-surface-sunken px-3"');
     expect(count(html, /data-skeleton-row="base"/g)).toBe(5);
-    expect(count(html, /data-skeleton-row="md"/g)).toBe(3);
-    expect(count(html, /data-skeleton-row="md" class="h-\[var\(--table-row-height\)\] items-center gap-4 border-t border-border\/70 px-3 hidden md:flex"/g)).toBe(3);
-    // 表頭 4 本 + 8 行 × 4 列
-    expect(count(html, /bg-surface-hover/g)).toBe(4 + 8 * 4);
+    expect(count(html, /data-skeleton-row="md"/g)).toBe(5);
+    expect(count(html, /data-skeleton-row="md" class="h-\[var\(--table-row-height\)\] items-center gap-4 border-t border-border\/70 px-3 hidden md:flex"/g)).toBe(5);
+    // 表頭 4 本 + 10 行 × 4 列
+    expect(count(html, /bg-surface-hover/g)).toBe(4 + 10 * 4);
     expect(html).not.toContain('role="status"');
   });
 
@@ -121,11 +121,11 @@ describe("TableSkeleton", () => {
 });
 
 describe("ListSkeleton", () => {
-  it("既定は 3.5rem の塊を 8 個（6〜8 個目は md 以上だけ）", () => {
+  it("既定は 3.5rem の塊を 10 個（6〜10 個目は md 以上だけ）", () => {
     const html = renderToStaticMarkup(<ListSkeleton testId="l" />);
     expect(html).toMatch(/^<div class="grid gap-2" aria-hidden="true" data-testid="l" data-skeleton="list">/);
     expect(count(html, /h-\[3\.5rem\] block/g)).toBe(5);
-    expect(count(html, /h-\[3\.5rem\] hidden md:block/g)).toBe(3);
+    expect(count(html, /h-\[3\.5rem\] hidden md:block/g)).toBe(5);
   });
 
   it("rowClassName で行の高さを変えられる", () => {
