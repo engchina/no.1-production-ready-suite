@@ -902,7 +902,10 @@ function AdbManagementCard({
     stop.isPending ||
     walletEnsurePending ||
     externalBusy;
-  // 押したボタンは busy でも disabled にしない（loading の aria-disabled でフォーカスを保つ。#355 / #835）。
+  // 起動・停止は OCI に受け付けられた後も数分かかる。終わるまでは、誰が始めた操作でも ADB の設定を変えさせない
+  // （別のリージョンを保存すると、遷移中の ADB の状態を見失う。#7425）。読み取りだけの「ADB の最新情報を取得」は止めない。
+  const settingsLocked =
+    busy || lifecycle === "STARTING" || lifecycle === "STOPPING";
   const startPressed =
     activeOperation === "start" && (saveSettings.isPending || start.isPending);
   const stopPressed =
@@ -997,10 +1000,11 @@ function AdbManagementCard({
     }
   }
 
+  // loading のボタンは disabled にしない（aria-disabled でフォーカスを保つ。buttons.md §8。#355 / #835 / #7425）。
   const startButtonLoading = startPressed || lifecycle === "STARTING";
   const stopButtonLoading = stopPressed || lifecycle === "STOPPING";
 
-  // 押した操作の説明を優先する（STARTING / STOPPING の間に「保存」を押したときなど）。
+  // 押した操作の説明を優先する（「保存」の応答で、別の所で始まった STARTING / STOPPING が分かったときなど）。
   // 「ADB の最新情報を取得」は読み直すだけなので、ボタンのスピナーだけにする。
   const adbProcessingLabel =
     saveButtonLoading
@@ -1072,7 +1076,7 @@ function AdbManagementCard({
             value={region}
             options={ADB_REGION_OPTIONS}
             onValueChange={setRegion}
-            disabled={busy}
+            disabled={settingsLocked}
             width="sm"
             // 候補に無い保存値はそのまま出し、選び直すよう欄のエラーで案内する（#660。モデルの設定のリージョンと同じ）。
             // 状態で変わる文は欄の説明（helper）に出さない（docs/agents/ui.md「欄の説明」。#6308）。
@@ -1106,7 +1110,7 @@ function AdbManagementCard({
               icon: Save,
               loading: saveButtonLoading,
               // 保存は Wallet の取得し直しも兼ねるので、変更が無くても押せる（#6313 の例外）。
-              disabled: (busy && !saveButtonLoading) || !ocid.trim(),
+              disabled: (settingsLocked && !saveButtonLoading) || !ocid.trim(),
               onClick: () => void handleSave(),
             },
           ]}
@@ -1114,7 +1118,7 @@ function AdbManagementCard({
           secondaryActions={[
             discardChangesAction({
               dirty: regionDirty,
-              busy,
+              busy: settingsLocked,
               onDiscard: () => {
                 setRegion(settings.region || ADB_DEFAULT_REGION);
                 setOperationFailure(null);
@@ -1126,7 +1130,7 @@ function AdbManagementCard({
               label: t("settings.adb.action.start"),
               icon: Power,
               loading: startButtonLoading,
-              disabled: startPressed ? false : busy || !ocid.trim() || !canStart,
+              disabled: !startButtonLoading && (busy || !ocid.trim() || !canStart),
               onClick: () => void handleStart(),
             },
             {
@@ -1134,7 +1138,7 @@ function AdbManagementCard({
               label: t("settings.adb.action.stop"),
               icon: PowerOff,
               loading: stopButtonLoading,
-              disabled: stopPressed ? false : busy || !ocid.trim() || !canStop,
+              disabled: !stopButtonLoading && (busy || !ocid.trim() || !canStop),
               onClick: () => void handleStop(),
             },
           ]}

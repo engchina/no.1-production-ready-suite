@@ -424,6 +424,17 @@ async function expectAdbActionButtonsStableDuringOperation(
   await expectNoPageHorizontalOverflow(page);
 }
 
+/** 受け付けられた後も、遷移が終わるまで ADB の設定を変えられず、フォーカスは押したボタンに残る（#7425）。 */
+async function expectAdbSettingsLockedDuringTransition(page: Page, operation: "start" | "stop") {
+  await expectAdbActionButtonsStableDuringOperation(page, operation);
+  const adbCard = page.locator("#adb-management");
+  await expect(adbCard.locator("#adb-region")).toBeDisabled();
+  await expect(
+    adbCard.getByRole("button", { name: operation === "start" ? "起動" : "停止", exact: true })
+  ).toBeFocused();
+  await expect(adbCard.getByRole("button", { name: "ADB の最新情報を取得" })).toBeEnabled();
+}
+
 async function expectNoAdbWalletPendingStatus(page: Page) {
   await expect(
     page.locator("#adb-management").getByRole("status").filter({
@@ -2247,7 +2258,7 @@ test("ADB 起動中は保存ボタンを無効化して保存表示のままに�
 
   await page.unroute("**/api/settings/database/adb");
   await page.route("**/api/settings/database/adb", (route) =>
-    fulfillJson(route, adbInfoFixture({ lifecycle_state: "STOPPED" }))
+    fulfillJson(route, adbInfoFixture({ lifecycle_state: startCount > 0 ? "STARTING" : "STOPPED" }))
   );
   await page.unroute("**/api/settings/database/adb/settings");
   await page.route("**/api/settings/database/adb/settings", async (route) => {
@@ -2284,6 +2295,7 @@ test("ADB 起動中は保存ボタンを無効化して保存表示のままに�
 
   startGate.release();
   await expect(page.getByText("データベース 'NL2SQLDB' の起動を開始しました。")).toBeVisible();
+  await expectAdbSettingsLockedDuringTransition(page, "start");
   await expectNoPageHorizontalOverflow(page);
 });
 
@@ -2293,6 +2305,10 @@ test("ADB 停止中は保存ボタンを無効化して保存表示のままに�
   let settingsCount = 0;
   let stopCount = 0;
 
+  await page.unroute("**/api/settings/database/adb");
+  await page.route("**/api/settings/database/adb", (route) =>
+    fulfillJson(route, adbInfoFixture({ lifecycle_state: stopCount > 0 ? "STOPPING" : "AVAILABLE" }))
+  );
   await page.unroute("**/api/settings/database/adb/settings");
   await page.route("**/api/settings/database/adb/settings", async (route) => {
     settingsCount += 1;
@@ -2328,6 +2344,7 @@ test("ADB 停止中は保存ボタンを無効化して保存表示のままに�
 
   stopGate.release();
   await expect(page.getByText("データベース 'NL2SQLDB' の停止を開始しました。")).toBeVisible();
+  await expectAdbSettingsLockedDuringTransition(page, "stop");
   await expectNoPageHorizontalOverflow(page);
 });
 
