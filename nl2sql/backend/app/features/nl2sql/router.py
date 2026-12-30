@@ -48,7 +48,6 @@ from pr_system_settings.auth.visibility import (
     can_view_all_users_data,
 )
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
-from pr_system_settings.chat_model import ensure_chat_model_selectable
 from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
@@ -65,7 +64,7 @@ from app.settings import get_settings
 from .chat_export import db_admin_chat_export
 from .client_disconnect import client_disconnect_probe
 from .enterprise_ai_client import (
-    EnterpriseAiDirectError,
+    EnterpriseAiError,
     enterprise_ai_configuration_failure_message,
 )
 from .guardrails import GuardrailBlockedError, check_job_input, checked_fields
@@ -80,12 +79,6 @@ from .models import (
     AdminFeedbackReviewRequest,
     AgentAnswerFeedback,
     AgentAnswerKind,
-    AgentConversationCreateData,
-    AgentConversationCreateRequest,
-    AgentPrivilegeCheckData,
-    AgentTeamRunData,
-    AgentTeamRunRequest,
-    AgentToolRunRequest,
     AllowedObjects,
     AnalyzeData,
     AnalyzeRequest,
@@ -151,12 +144,8 @@ from .models import (
     FeedbackData,
     FeedbackEntriesData,
     FeedbackEntriesDeleteRequest,
-    FeedbackIndexData,
-    FeedbackIndexRequest,
     FeedbackListData,
     FeedbackRequest,
-    FeedbackSearchConfigData,
-    FeedbackSearchConfigRequest,
     HistoryCancellation,
     HistoryData,
     HistoryItem,
@@ -168,8 +157,6 @@ from .models import (
     MetadataInputsRequest,
     MetadataSqlGenerateData,
     MetadataSqlGenerateRequest,
-    Nl2SqlEngine,
-    Nl2SqlEnginesData,
     Nl2SqlProfile,
     PersistenceStatusData,
     PreviewData,
@@ -198,7 +185,6 @@ from .models import (
     SampleDataset,
     SchemaSamplingRuleData,
     SchemaSamplingRuleRequest,
-    SelectAiAgentAssetsData,
     SelectAiCredentialReadinessData,
     SelectAiDbProfileDetailData,
     SelectAiDbProfileDropRequest,
@@ -214,8 +200,6 @@ from .models import (
     SelectAiFeedbackVectorIndexRequest,
     SelectAiProfilesExportData,
     SelectAiProfilesImportRequest,
-    SimilarHistoryData,
-    SimilarHistoryRequest,
     StructureToSqlData,
     StructureToSqlRequest,
     SyntheticDataGenerateRequest,
@@ -251,7 +235,6 @@ from .select_ai_readiness import (
     assert_select_ai_credential_ready,
     select_ai_credential_missing_detail,
     select_ai_credential_readiness,
-    uses_select_ai_credential,
 )
 from .service import (
     _SCHEMA_EMPTY_MESSAGE,
@@ -294,7 +277,7 @@ _CLASSIFIER_MODEL_UPLOAD_TYPE_DETAIL = (
 )
 
 
-def _enterprise_ai_sql_generation_exception(exc: EnterpriseAiDirectError) -> HTTPException:
+def _enterprise_ai_sql_generation_exception(exc: EnterpriseAiError) -> HTTPException:
     """Enterprise AI で SQL を作れなかったときの応答。
 
     設定の誤りは「再試行」と案内しない（#1684）。
@@ -604,7 +587,7 @@ def is_select_only(sql: str) -> bool:
 
 @router.post("/preview", response_model=ApiResponse[PreviewData])
 def preview(req: PublicPreviewRequest, request: Request) -> ApiResponse[PreviewData]:
-    """自然言語から SQL を生成して実行せずに safety / engine meta を返す。"""
+    """自然言語から SQL を生成して実行せずに safety と生成の情報を返す。"""
     _assert_profile_access(request, req.profile_id, default_profile=True)
     # 質問を使う最初の処理は安全チェック（#5110。止めたら 422）。
     req = check_job_input(req)
@@ -714,7 +697,6 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
             403, "この機能を利用する権限がありません。", code=ROUTE_FORBIDDEN_CODE
         )
     _assert_profile_access(request, req.profile_id, default_profile=True)
-    ensure_chat_model_selectable(get_settings(), req.model_id)
     # 質問を使う最初の処理は安全チェック（#5110）。回答前の確認の照合（`_with_requirement`）は、
     # 確認で伏せた質問と比べるので、伏せた後の質問で行う。止めたら 422（app の exception handler）。
     req = _with_requirement(check_job_input(req), principal)
@@ -729,7 +711,7 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
             )
         )
     except SelectAiCredentialMissingError as exc:
-        # Select AI / Select AI Agent の生成は Credential が前提（#1688）。
+        # Select AI の生成は Credential が前提（#1688）。
         raise _select_ai_credential_missing_exception(exc) from exc
     except JobIdConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -948,7 +930,6 @@ def get_profile_usage_context(
                     "description",
                     "allowed_tables",
                     "allowed_views",
-                    "default_engine",
                     "clarification_policy",
                     "archived",
                     "object_scope_version",
@@ -982,18 +963,11 @@ def get_profile_detail(
     return ApiResponse(data=profile)
 
 
-@router.get("/engines", response_model=ApiResponse[Nl2SqlEnginesData])
-def list_engines() -> ApiResponse[Nl2SqlEnginesData]:
-    """この環境で使える生成の方式（業務プロファイルの既定の生成方式の選択肢。#1524）。"""
-    return ApiResponse(data=Nl2SqlEnginesData(engines=nl2sql_service.engine_availability()))
-
-
 @router.post("/profiles", response_model=ApiResponse[Nl2SqlProfile])
 def create_profile(req: ProfileUpsertRequest, response: Response) -> ApiResponse[Nl2SqlProfile]:
     """NL2SQL profile を作成する。"""
     profile = Nl2SqlProfile(id=str(uuid.uuid4()), **req.model_dump())
     try:
-        nl2sql_service.assert_engine_available(profile.default_engine)
         stored = nl2sql_service.create_profile(profile)
     except ProfileNameConflict as exc:
         raise _profile_name_conflict_exception(exc) from exc
@@ -1022,11 +996,6 @@ def update_profile(
 
         def apply_profile_patch(current: Nl2SqlProfile) -> Nl2SqlProfile:
             update = dict(patch_data)
-            # 既定の生成方式を変えるときだけ、この環境で使えるかを確かめる（#1524）。
-            # 設定を外した後も、ほかの項目の保存は止めない。
-            requested_engine = update.get("default_engine")
-            if requested_engine is not None and requested_engine != current.default_engine:
-                nl2sql_service.assert_engine_available(Nl2SqlEngine(requested_engine))
             profile_name = normalize_profile_identifier(update.get("name", current.name))
             validate_profile_identifier(profile_name)
             update["name"] = profile_name
@@ -1319,7 +1288,7 @@ def _assert_select_ai_credential_ready() -> None:
 def get_select_ai_credential_readiness() -> ApiResponse[SelectAiCredentialReadinessData]:
     """Select AI の Credential が作成済みかを返す（#1683 / #1688）。
 
-    業務プロファイルの保存（Oracle 反映）・SQL 生成の Select AI / Select AI Agent・
+    業務プロファイルの保存（Oracle 反映）・SQL 生成・
     合成データ・SQL 生成評価の画面が、操作の前に事前条件を示すのに使う。運用設定の
     Select AI Credential 管理の権限が無い利用者でも読める。秘密は返さない。
     """
@@ -1427,34 +1396,17 @@ def refresh_select_ai_profile(
         ) from exc
 
 
-@router.post("/select-ai-agent/assets/refresh", response_model=ApiResponse[AssetRefreshData])
-def refresh_select_ai_agent_assets(
-    request: Request,
-    profile_id: str | None = None,
-) -> ApiResponse[AssetRefreshData]:
-    """Oracle Select AI Agent assets を作成/更新する adapter boundary。"""
-    _assert_profile_access(request, profile_id, default_profile=True)
-    _assert_select_ai_credential_ready()
-    try:
-        return ApiResponse(data=_audited(nl2sql_service.refresh_select_ai_agent_assets(profile_id)))
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404, detail="指定された業務プロファイルが見つかりません。"
-        ) from exc
-
-
 @router.post("/select-ai/assets/cleanup", response_model=ApiResponse[list[AssetCleanupData]])
 def cleanup_select_ai_assets(
     req: AssetCleanupRequest,
     request: Request,
 ) -> ApiResponse[list[AssetCleanupData]]:
-    """Oracle Select AI / Agent assets の cleanup を実行する。"""
+    """Oracle Select AI profile を削除する。"""
     _assert_profile_access(request, req.profile_id, default_profile=True)
     return ApiResponse(
         data=_audited(
             nl2sql_service.cleanup_select_ai_assets(
                 profile_id=req.profile_id,
-                engines=req.engines,
                 confirmation=req.confirmation,
                 reason=req.reason,
             )
@@ -1645,71 +1597,6 @@ def drop_select_ai_db_profile(
             )
         )
     )
-
-
-@router.get("/select-ai-agent/assets", response_model=ApiResponse[SelectAiAgentAssetsData])
-def select_ai_agent_assets() -> ApiResponse[SelectAiAgentAssetsData]:
-    """Oracle Select AI Agent low-level asset names を返す。"""
-    return ApiResponse(data=nl2sql_service.list_select_ai_agent_assets())
-
-
-@router.post("/select-ai-agent/run-team", response_model=ApiResponse[AgentTeamRunData])
-def run_select_ai_agent_team(
-    req: AgentTeamRunRequest,
-) -> ApiResponse[AgentTeamRunData]:
-    """Oracle Select AI Agent team を実行する。"""
-    _assert_select_ai_credential_ready()
-    req = checked_fields(req, "prompt")
-    try:
-        return ApiResponse(data=nl2sql_service.run_select_ai_agent_team(req))
-    except OracleAdapterError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.post("/select-ai-agent/run-tool", response_model=ApiResponse[AgentTeamRunData])
-def run_select_ai_agent_tool(
-    req: AgentToolRunRequest,
-) -> ApiResponse[AgentTeamRunData]:
-    """Oracle Select AI Agent tool を明示名で実行する。"""
-    _assert_select_ai_credential_ready()
-    req = checked_fields(req, "prompt")
-    try:
-        return ApiResponse(data=nl2sql_service.run_select_ai_agent_tool(req))
-    except OracleAdapterError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.post(
-    "/select-ai-agent/conversations/create",
-    response_model=ApiResponse[AgentConversationCreateData],
-)
-def create_select_ai_agent_conversation(
-    req: AgentConversationCreateRequest,
-) -> ApiResponse[AgentConversationCreateData]:
-    """Oracle Select AI Agent conversation を作成する（DBMS_CLOUD_AI.CREATE_CONVERSATION）。"""
-    try:
-        return ApiResponse(data=nl2sql_service.create_select_ai_agent_conversation(req))
-    except OracleAdapterError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.post("/select-ai-agent/assets/cleanup", response_model=ApiResponse[list[AssetCleanupData]])
-def cleanup_select_ai_agent_assets(
-    req: AssetCleanupRequest,
-    request: Request,
-) -> ApiResponse[list[AssetCleanupData]]:
-    """Oracle Select AI Agent low-level assets の cleanup を実行する。"""
-    _assert_profile_access(request, req.profile_id, default_profile=True)
-    return ApiResponse(data=_audited(nl2sql_service.cleanup_select_ai_agent_assets_low_level(req)))
-
-
-@router.get(
-    "/select-ai-agent/privileges/check",
-    response_model=ApiResponse[AgentPrivilegeCheckData],
-)
-def check_select_ai_agent_privileges() -> ApiResponse[AgentPrivilegeCheckData]:
-    """Oracle Select AI Agent 実行に必要な package/view 可視性を確認する。"""
-    return ApiResponse(data=nl2sql_service.check_select_ai_agent_privileges())
 
 
 @router.get("/history", response_model=ApiResponse[HistoryData])
@@ -2002,7 +1889,7 @@ def save_user_feedback(
     agent_answer: AgentAnswerKind | None = None,
 ) -> FeedbackData:
     """本人の評価の保存（画面と、Agent のチャットの評価を受け取る MCP の内部のツール）。"""
-    # 利用者のコメントは保存の後に類似履歴の embedding へ入るので、先に安全チェック（#5110）。
+    # 利用者のコメントは、保存する前に安全チェックを通す（#5110）。
     req = checked_fields(req, "comment")
     try:
         access = _ai_use_access(request)
@@ -2135,48 +2022,6 @@ def delete_sample_data(
     return ApiResponse(data=_audited(nl2sql_service.delete_sample_data(req)))
 
 
-@router.get("/feedback-index", response_model=ApiResponse[FeedbackIndexData])
-def feedback_index_status(request: Request) -> ApiResponse[FeedbackIndexData]:
-    """Feedback learning vector index の状態を返す。"""
-    return ApiResponse(
-        data=nl2sql_service.feedback_index_status(
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
-        )
-    )
-
-
-@router.post("/feedback-index/rebuild", response_model=ApiResponse[FeedbackIndexData])
-def rebuild_feedback_index(
-    req: FeedbackIndexRequest,
-    request: Request,
-) -> ApiResponse[FeedbackIndexData]:
-    """Feedback learning vector index の再構築 plan / 実行。"""
-    return ApiResponse(
-        data=_audited(
-            nl2sql_service.rebuild_feedback_index(
-                req,
-                allowed_profile_ids=_allowed_profile_ids_for_request(request),
-            )
-        )
-    )
-
-
-@router.post("/feedback-index/clear", response_model=ApiResponse[FeedbackIndexData])
-def clear_feedback_index(
-    req: FeedbackIndexRequest,
-    request: Request,
-) -> ApiResponse[FeedbackIndexData]:
-    """Feedback learning vector index の clear plan / 実行。"""
-    return ApiResponse(
-        data=_audited(
-            nl2sql_service.clear_feedback_index(
-                req,
-                allowed_profile_ids=_allowed_profile_ids_for_request(request),
-            )
-        )
-    )
-
-
 @router.get("/feedback-entries", response_model=ApiResponse[FeedbackEntriesData])
 def feedback_entries(request: Request) -> ApiResponse[FeedbackEntriesData]:
     """Feedback learning entries を一覧する。"""
@@ -2202,20 +2047,6 @@ def delete_feedback_entries(
         )
     except PermissionError as exc:
         raise _profile_access_denied() from exc
-
-
-@router.get("/feedback-config", response_model=ApiResponse[FeedbackSearchConfigData])
-def feedback_config() -> ApiResponse[FeedbackSearchConfigData]:
-    """Feedback similar-history default config を返す。"""
-    return ApiResponse(data=nl2sql_service.feedback_search_config())
-
-
-@router.patch("/feedback-config", response_model=ApiResponse[FeedbackSearchConfigData])
-def update_feedback_config(
-    req: FeedbackSearchConfigRequest,
-) -> ApiResponse[FeedbackSearchConfigData]:
-    """Feedback similar-history default config を更新する。"""
-    return ApiResponse(data=nl2sql_service.update_feedback_search_config(req))
 
 
 @router.get("/classifier", response_model=ApiResponse[ClassifierStatusData])
@@ -2453,24 +2284,6 @@ def predict_classifier(
     return ApiResponse(data=nl2sql_service.predict_classifier(req))
 
 
-@router.post("/similar-history", response_model=ApiResponse[SimilarHistoryData])
-def similar_history(
-    req: SimilarHistoryRequest, request: Request
-) -> ApiResponse[SimilarHistoryData]:
-    """質問に近い履歴を few-shot / feedback 学習候補として返す。"""
-    if req.profile_id:
-        _assert_profile_access(request, req.profile_id)
-    # 入力途中の候補（debounce）も、質問を使う最初の処理は安全チェック（#5110。止めたら 422 で、
-    # 画面は候補を出さない）。
-    req = checked_fields(req, "question")
-    return ApiResponse(
-        data=nl2sql_service.similar_history(
-            req,
-            allowed_profile_ids=_allowed_profile_ids_for_request(request),
-        )
-    )
-
-
 @router.post("/recommend-profile", response_model=ApiResponse[ProfileRecommendationData])
 def recommend_profile(
     req: ProfileRecommendationRequest,
@@ -2533,7 +2346,7 @@ def quality_evaluation_capabilities(
     request: Request,
     profile_id: Annotated[str | None, Query()] = None,
 ) -> ApiResponse[QualityEvaluationCapabilities]:
-    """実行 engine / Judge の readiness と Excel 制限を返す。"""
+    """SQL の生成 / Judge の readiness と Excel 制限を返す。"""
     if profile_id:
         _assert_profile_access(request, profile_id)
     return ApiResponse(data=quality_evaluation_service.capabilities(profile_id=profile_id))
@@ -2561,7 +2374,6 @@ def quality_evaluation_template() -> Response:
 async def create_quality_evaluation(
     request: Request,
     profile_id: Annotated[str, Form()],
-    engines: Annotated[list[Nl2SqlEngine], Form()],
     repeat_count: Annotated[int, Form()],
     file: Annotated[UploadFile, File()],
     use_ontology_context: Annotated[bool, Form()] = True,
@@ -2577,15 +2389,12 @@ async def create_quality_evaluation(
     content = await file.read(maximum + 1)
     principal = getattr(request.state, "principal", None)
     actor_user_uuid = str(getattr(principal, "user_uuid", ""))
-    if uses_select_ai_credential(engines):
-        # Select AI / Select AI Agent の評価は Credential が前提。
-        # 評価の job を作る前に止める（#1688）。
-        await run_sync_io(_assert_select_ai_credential_ready)
+    # 評価は Select AI の Credential が前提。評価の job を作る前に止める（#1688）。
+    await run_sync_io(_assert_select_ai_credential_ready)
     try:
         data = await run_sync_io(
             quality_evaluation_service.submit,
             profile_id=profile_id,
-            engines=engines,
             repeat_count=repeat_count,
             content=content,
             filename=file.filename or "evaluation.xlsx",
@@ -2746,7 +2555,7 @@ def structure_to_sql(
     _assert_profile_access(request, req.profile_id, default_profile=True)
     try:
         return ApiResponse(data=nl2sql_service.structure_to_sql(req))
-    except EnterpriseAiDirectError as exc:
+    except EnterpriseAiError as exc:
         raise _enterprise_ai_sql_generation_exception(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2759,7 +2568,7 @@ def question_to_sql(req: QuestionToSqlRequest, request: Request) -> ApiResponse[
     req = checked_fields(req, "question")
     try:
         return ApiResponse(data=nl2sql_service.question_to_sql(req))
-    except EnterpriseAiDirectError as exc:
+    except EnterpriseAiError as exc:
         raise _enterprise_ai_sql_generation_exception(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -3296,7 +3105,7 @@ def replace_db_admin_chat_turn_sql(
 def db_admin_chat_generate(
     req: DbAdminChatGenerateRequest, request: Request
 ) -> ApiResponse[DbAdminChatSendData]:
-    """質問から Oracle の SQL を作り、会話のターンとして保存する（Enterprise AI Direct）。
+    """質問から Oracle の SQL を作り、会話のターンとして保存する（OCI Enterprise AI）。
 
     前の往復はサーバーが保存した会話から復元する。画面が停止した（待つのをやめた）生成は保存しない。
     """

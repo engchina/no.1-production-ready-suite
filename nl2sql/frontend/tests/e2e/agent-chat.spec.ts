@@ -14,11 +14,11 @@ const step = (output: Record<string, unknown>) => ({
 });
 
 for (const width of [1280, 375]) {
-  test(`失敗した SQL と使わなかったモデルを示し、SELECT SQL を実行で開ける（${width}px）`, async ({ page }, testInfo) => {
+  test(`失敗した SQL を示し、SELECT SQL を実行で開ける（${width}px）`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 812 });
     await mockDatabaseGateReady(page);
     await mockAgentChat(page, {
-      answer: step({ status: "error", generated_sql: SQL, is_safe: true, model_notice: "合成の案内: 選んだモデルは使いませんでした。" }),
+      answer: step({ status: "error", generated_sql: SQL, is_safe: true }),
     });
     await page.goto("/chat");
     await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
@@ -26,7 +26,6 @@ for (const width of [1280, 375]) {
     const conversation = page.getByTestId("chat-conversation");
     await expect(conversation.getByText(SQL)).toBeVisible();
     await expect(conversation.getByText("安全検査済み・実行に失敗")).toBeVisible();
-    await expect(conversation.getByText("合成の案内: 選んだモデルは使いませんでした。")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`agent-chat-${width}.png`), fullPage: true });
     await conversation.getByTestId("chat-open-direct-sql").click();
     await expect(page).toHaveURL(/\/direct-sql$/);

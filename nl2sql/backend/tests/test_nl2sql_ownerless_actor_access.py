@@ -15,7 +15,7 @@ from fastapi import HTTPException, Request
 
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql import router as nl2sql_router
-from app.features.nl2sql.models import FeedbackRating, HistoryItem, Nl2SqlEngine
+from app.features.nl2sql.models import FeedbackRating, HistoryItem
 from app.features.nl2sql.service import Nl2SqlService, OthersContentForbiddenError
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.security.domain import SYSTEM_ADMIN_ROLE_CODE, Principal
@@ -41,7 +41,6 @@ def _history(actor_user_uuid: str) -> HistoryItem:
     return HistoryItem(
         id="history-1",
         question="社員一覧",
-        engine=Nl2SqlEngine.SELECT_AI,
         generated_sql="SELECT EMPLOYEE_ID FROM EMPLOYEE",
         created_at="2026-10-01T00:00:00+00:00",
         profile_id="default",

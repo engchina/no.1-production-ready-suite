@@ -1,10 +1,10 @@
 ---
 title: "Agent の MCP 接続・外部への公開・A2A の設計"
-version: 1.0.0
+version: 1.0.1
 status: approved
 owner: agent
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # Agent の MCP 接続・外部への公開・A2A の設計
@@ -181,7 +181,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   `nl2sql_query` / `nl2sql_get_job` は SQL の生成前の確認〔LLM。#1441〕と SQL の生成・実行をジョブにし、1 回の呼び出しでは結果を
   最大 45 秒（`wait_seconds`）だけ待って job_id を返す〔#6030〕。600 秒は確認を呼び出しの中で行っていたとき〔確認の 480 秒 +
   45 秒 + 余裕。#1432・#2240〕の値のまま。続きの `nl2sql_get_job` は 1 回 20 秒まで待つ。
-  ジョブの完了は `AGENT_NL2SQL_JOB_WAIT_SECONDS` まで待つ。SQL の生成の方式は業務プロファイルの既定の生成方式〔#1524〕で、既定の SQL の生成〔Select AI の 1 回〕と実行は NL2SQL の DB の呼び出しの
+  ジョブの完了は `AGENT_NL2SQL_JOB_WAIT_SECONDS` まで待つ。SQL の生成〔Select AI の 1 回〕と実行は NL2SQL の DB の呼び出しの
   上限〔120 秒〕で打ち切られる。#1430）は接続 `rag` / `nl2sql` の初期値（タイムアウト秒の上限は 1500 秒。SDK の function tool の
   timeout は、接続の timeout〔`nl2sql` はジョブを待つ分を足した値〕の 2 倍）。`backend/.env.example` は両方の値を明示する（#1430）。画面で保存済みの接続はその値のまま（#1425 より前に保存した `rag` の 60 秒は、
   画面の「MCP 接続」で 1500 秒に直す。#5280 より前に保存した `rag` の 630 秒・#5352 より前の 1230 秒も同じ）。画面の「MCP 接続」で URL・タイムアウトを変更でき（保存先に残り、.env の値より優先する。#764）、署名鍵は

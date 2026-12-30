@@ -54,7 +54,6 @@ const HISTORY = [
   {
     id: "history-1",
     question: "今月の売上を確認",
-    engine: "select_ai",
     generated_sql: "SELECT SUM(AMOUNT) FROM APP.SALES",
     executable_sql: "SELECT SUM(AMOUNT) FROM APP.SALES",
     created_at: "2026-06-22T10:00:00.000Z",
@@ -71,7 +70,6 @@ const HISTORY = [
   {
     id: "history-2",
     question: "顧客を削除",
-    engine: "select_ai",
     generated_sql: "DELETE FROM APP.CUSTOMERS",
     executable_sql: "",
     created_at: "2026-06-21T10:00:00.000Z",

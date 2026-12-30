@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, cast
 
-import httpx
 import pytest
 from test_mcp import (  # noqa: F401
     _call,
@@ -20,14 +18,9 @@ from test_mcp import (  # noqa: F401
 
 from app.features.nl2sql import job_requirement as module
 from app.features.nl2sql import ontology_router
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
 from app.features.nl2sql.models import (
-    AllowedObjects,
     JobCreateRequest,
     Nl2SqlProfile,
-    SchemaCatalog,
-    SchemaColumn,
-    SchemaTable,
 )
 from app.features.nl2sql.ontology_models import (
     ClarificationMode,
@@ -38,7 +31,6 @@ from app.features.nl2sql.ontology_router import QuerySessionApiCreate, Requireme
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
 from app.features.nl2sql.store import MemoryNl2SqlStore
-from app.settings import EnterpriseAiConfiguredModel, Settings
 
 
 @pytest.mark.parametrize("choice", [None, True, False])
@@ -108,61 +100,14 @@ def test_mcp_glossary_reaches_real_generation_payload(
     job_request = service_stub.started[-1][0]
     assert job_request.use_glossary is (choice is not False)
     assert JobCreateRequest(question="合成").use_glossary is False
-    sent: list[dict[str, Any]] = []
-
-    def handler(wire: httpx.Request) -> httpx.Response:
-        sent.append(json.loads(wire.content))
-        return httpx.Response(
-            200,
-            json={
-                "output_text": json.dumps(
-                    {"sql": "SELECT VALUE_A FROM APP.SOURCE_A", "explanation": "合成の説明"}
-                )
-            },
-        )
-
-    real_client = httpx.Client
-    monkeypatch.setattr(
-        httpx,
-        "Client",
-        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    settings = Settings(
-        _env_file=None,
-        oci_enterprise_ai_endpoint="https://synthetic.invalid/v1",
-        oci_enterprise_ai_api_key="synthetic",
-        oci_enterprise_ai_default_text_model="synthetic",
-        oci_enterprise_ai_models=[EnterpriseAiConfiguredModel(model_id="synthetic")],
-    )
     service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._enterprise_ai_client = OciEnterpriseAiDirectClient(settings)
     profile = Nl2SqlProfile(
         id="synthetic",
         name="synthetic",
         allowed_tables=["APP.SOURCE_A"],
         glossary={"合成項目": "設定済みの用語定義_A"},
     )
-    catalog = SchemaCatalog(
-        refreshed_at="2026-01-01T00:00:00Z",
-        tables=[
-            SchemaTable(
-                owner="APP",
-                table_name="SOURCE_A",
-                logical_name="A",
-                columns=[SchemaColumn(column_name="VALUE_A", logical_name="A", data_type="NUMBER")],
-            )
-        ],
+    sent = service._rewrite_question_for_generation(
+        job_request.question, profile, use_glossary=job_request.use_glossary
     )
-    service._generate_enterprise_ai_direct_sql(
-        question=job_request.question,
-        profile=profile,
-        allowed=AllowedObjects(table_names=["APP.SOURCE_A"]),
-        row_limit=10,
-        fallback_messages=[],
-        meta={},
-        learning_examples=[],
-        catalog=catalog,
-        use_glossary=job_request.use_glossary,
-    )
-    assert len(sent) == 1
-    assert ("設定済みの用語定義_A" in sent[0]["input"][0]["content"]) is (choice is not False)
+    assert ("設定済みの用語定義_A" in sent) is (choice is not False)

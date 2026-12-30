@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 
 from app.features.nl2sql.models import (
-    AssetRefreshData,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     ProfileSelectAiConfig,
     ProfileSyncJobRequest,
@@ -32,7 +30,6 @@ class _FakeProfileService:
         self.profile = Nl2SqlProfile(id="profile-1", name="請求分析", etag="etag-1")
         self.oracle_calls = 0
         self.oracle_original_names: list[str] = []
-        self.agent_calls = 0
         self.fail_oracle = False
 
     def get_profile(self, profile_id: str) -> Nl2SqlProfile:
@@ -73,21 +70,6 @@ class _FakeProfileService:
             }
         )
         return self.profile.model_copy(deep=True)
-
-    def refresh_select_ai_agent_assets(
-        self,
-        profile_id: str,
-        *,
-        profile_already_synced: bool = False,
-    ) -> AssetRefreshData:
-        assert profile_id == self.profile.id
-        assert profile_already_synced is True
-        self.agent_calls += 1
-        return AssetRefreshData(
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
-            refreshed=True,
-            status="ready",
-        )
 
 
 class _ProfileSyncOracleAdapter:
@@ -146,7 +128,7 @@ def _settings() -> SimpleNamespace:
     )
 
 
-def test_profile_sync_is_idempotent_and_agent_reuses_oracle_profile(
+def test_profile_sync_is_idempotent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("app.features.nl2sql.profile_sync.get_settings", _settings)
@@ -155,7 +137,6 @@ def test_profile_sync_is_idempotent_and_agent_reuses_oracle_profile(
     sync = ProfileSyncService(service=service, store_provider=lambda: store)  # type: ignore[arg-type]
     request = ProfileSyncJobRequest(
         confirmation="ADMIN_EXECUTE",
-        rebuild_agent_assets=True,
     )
 
     first = sync.start("profile-1", request, idempotency_key="same-request")
@@ -165,7 +146,6 @@ def test_profile_sync_is_idempotent_and_agent_reuses_oracle_profile(
     completed = sync.run_persisted(first.job_id)
     assert completed.status == ProfileSyncJobStatus.SUCCEEDED
     assert service.oracle_calls == 1
-    assert service.agent_calls == 1
 
 
 def test_concurrent_profile_sync_submissions_share_one_persisted_job(
@@ -388,50 +368,6 @@ def test_profile_sync_credential_missing_uses_recoverable_code_without_oracle_st
     assert retried.retry_of_job_id == failed.job_id
 
 
-def test_profile_sync_agent_rebuild_failure_keeps_oracle_result_and_failed_phase(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """DBMS_CLOUD_AI Profile の反映後に Agent の再構築だけが失敗したら、一部の成功として残す。"""
-
-    class AgentFailureService(_FakeProfileService):
-        def refresh_select_ai_agent_assets(
-            self,
-            profile_id: str,
-            *,
-            profile_already_synced: bool = False,
-        ) -> AssetRefreshData:
-            assert profile_already_synced is True
-            self.agent_calls += 1
-            return AssetRefreshData(
-                engine=Nl2SqlEngine.SELECT_AI_AGENT,
-                refreshed=False,
-                status="error",
-                warning="ORA-20051: Agent team の作成に失敗 at line 12 private stack",
-            )
-
-    monkeypatch.setattr("app.features.nl2sql.profile_sync.get_settings", _settings)
-    store = InMemoryOntologyStore()
-    service = AgentFailureService()
-    sync = ProfileSyncService(service=service, store_provider=lambda: store)  # type: ignore[arg-type]
-    started = sync.start(
-        "profile-1",
-        ProfileSyncJobRequest(confirmation="ADMIN_EXECUTE", rebuild_agent_assets=True),
-        idempotency_key="agent-failure",
-    )
-
-    failed = sync.run_persisted(started.job_id)
-
-    assert failed.status == ProfileSyncJobStatus.FAILED
-    assert failed.failed_phase == "rebuilding_agent_assets"
-    assert failed.oracle_result is not None and failed.oracle_result.executed is True
-    assert failed.error_code == "AGENT_ASSETS_REBUILD_FAILED"
-    assert "Select AI Agent アセットを再構築できませんでした" in failed.error_message_ja
-    assert "Oracle Profile の反映に失敗" not in failed.error_message_ja
-    assert "ORA-" not in failed.error_message_ja
-    assert service.oracle_calls == 1
-    assert service.agent_calls == 1
-
-
 def test_profile_sync_oracle_failure_records_failed_phase(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -442,7 +378,7 @@ def test_profile_sync_oracle_failure_records_failed_phase(
     sync = ProfileSyncService(service=service, store_provider=lambda: store)  # type: ignore[arg-type]
     started = sync.start(
         "profile-1",
-        ProfileSyncJobRequest(confirmation="ADMIN_EXECUTE", rebuild_agent_assets=True),
+        ProfileSyncJobRequest(confirmation="ADMIN_EXECUTE"),
         idempotency_key="oracle-failure-phase",
     )
 
@@ -451,7 +387,6 @@ def test_profile_sync_oracle_failure_records_failed_phase(
     assert failed.failed_phase == "syncing_oracle_profile"
     assert failed.oracle_result is None
     assert failed.error_code == "PROFILE_SYNC_FAILED"
-    assert service.agent_calls == 0
 
 
 def test_profile_sync_can_be_cancelled_before_worker_claim(
@@ -625,7 +560,7 @@ def test_profile_sync_old_job_expires_on_read_without_oracle_replay(
 
 
 @pytest.mark.parametrize("ending", ["shutdown", "timeout", "cancel"])
-def test_profile_sync_late_oracle_return_does_not_update_state_or_start_agent(
+def test_profile_sync_late_oracle_return_does_not_update_state(
     monkeypatch: pytest.MonkeyPatch,
     ending: str,
 ) -> None:
@@ -657,7 +592,7 @@ def test_profile_sync_late_oracle_return_does_not_update_state_or_start_agent(
     sync = ProfileSyncService(service=service, store_provider=lambda: store)  # type: ignore[arg-type]
     queued = sync.start(
         "profile-1",
-        ProfileSyncJobRequest(confirmation="ADMIN_EXECUTE", rebuild_agent_assets=True),
+        ProfileSyncJobRequest(confirmation="ADMIN_EXECUTE"),
         idempotency_key=ending,
     )
     try:
@@ -685,7 +620,7 @@ def test_profile_sync_late_oracle_return_does_not_update_state_or_start_agent(
             thread.join(5)
             assert not thread.is_alive()
     assert sync.get(queued.job_id) == terminal
-    assert service.oracle_calls == 1 and service.agent_calls == 0
+    assert service.oracle_calls == 1
 
 
 def test_profile_sync_concurrent_claim_only_mutates_oracle_once(
@@ -940,7 +875,7 @@ def test_profile_sync_router_returns_409_without_credential_and_202_with_it(
     app = FastAPI()
     app.include_router(nl2sql_router.router, prefix="/api")
     app.dependency_overrides[nl2sql_router._require_persistence] = lambda: None  # noqa: SLF001
-    body = {"confirmation": "ADMIN_EXECUTE", "rebuild_agent_assets": False}
+    body = {"confirmation": "ADMIN_EXECUTE"}
 
     with TestClient(app) as client:
         readiness = client.get("/api/nl2sql/select-ai/credential-readiness")

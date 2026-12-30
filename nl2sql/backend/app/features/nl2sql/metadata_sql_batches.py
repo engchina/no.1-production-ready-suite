@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from .enterprise_ai_client import (
-    EnterpriseAiDirectError,
+    EnterpriseAiError,
     enterprise_ai_configuration_failure_message,
 )
 
@@ -31,7 +31,7 @@ def metadata_sql_output_tokens(object_count: int, column_count: int) -> int:
 
 def metadata_fallback_reason(exc: BaseException) -> str:
     """AI で作れずに規則ベースの SQL にしたときの、利用者向けの理由（1 文。詳細は別に出す）。"""
-    if isinstance(exc, EnterpriseAiDirectError):
+    if isinstance(exc, EnterpriseAiError):
         if exc.incomplete is not None and exc.incomplete.output_limit_reached:
             return (
                 "OCI Enterprise AI の応答が出力の上限に達して未完了でした。"
@@ -56,6 +56,6 @@ def metadata_fallback_reason(exc: BaseException) -> str:
 
 def metadata_fallback_detail(exc: BaseException) -> str:
     """「詳細」に出す文（失敗の元の文。設定の誤りは確かめる所も。secret は含まない）。"""
-    if isinstance(exc, EnterpriseAiDirectError) and exc.configuration_error:
+    if isinstance(exc, EnterpriseAiError) and exc.configuration_error:
         return enterprise_ai_configuration_failure_message(exc, "")
     return str(exc) or type(exc).__name__

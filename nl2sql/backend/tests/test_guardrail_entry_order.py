@@ -39,7 +39,6 @@ from app.features.nl2sql.guardrails import (
     GuardrailBlockedError,
     checked_fields,
 )
-from app.features.nl2sql.models import Nl2SqlEngine
 from app.features.nl2sql.quality_evaluation_service import QualityEvaluationValidationError
 from app.features.nl2sql.service import nl2sql_service
 from app.main import app
@@ -153,11 +152,6 @@ HTTP_ENTRIES: list[
         _service_target("preview"),
     ),
     (
-        "/api/nl2sql/similar-history",
-        lambda text: {"question": text},
-        _service_target("similar_history"),
-    ),
-    (
         "/api/nl2sql/recommend-profile",
         lambda text: {"question": text},
         _service_target("recommend_profile"),
@@ -192,16 +186,6 @@ HTTP_ENTRIES: list[
         "/api/nl2sql/select-ai/feedback/add",
         lambda text: {"question": "注文一覧", "feedback_content": text},
         _service_target("add_select_ai_feedback"),
-    ),
-    (
-        "/api/nl2sql/select-ai-agent/run-team",
-        lambda text: {"prompt": text},
-        _service_target("run_select_ai_agent_team"),
-    ),
-    (
-        "/api/nl2sql/select-ai-agent/run-tool",
-        lambda text: {"prompt": text, "tool_name": "TOOL_A"},
-        _service_target("run_select_ai_agent_tool"),
     ),
     (
         "/api/nl2sql/comments/generate-sql",
@@ -531,10 +515,11 @@ def test_mcp_recommend_profile_passes_masked_question(
 
 
 def _submit(content: bytes) -> Any:
-    evaluation = _service(engine_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge)
+    evaluation = _service(
+        generation_runner=lambda *_args: "SELECT 1 FROM dual", judge_runner=_judge
+    )
     summary = evaluation.submit(
         profile_id="default",
-        engines=[Nl2SqlEngine.SELECT_AI],
         repeat_count=1,
         content=content,
         filename="cases.xlsx",
@@ -561,15 +546,14 @@ def test_quality_evaluation_rejects_blocked_case_without_saving(
     monkeypatch.setattr(get_settings(), "nl2sql_quality_evaluation_worker_mode", "external")
     generated: list[object] = []
 
-    def engine_runner(*args: object) -> str:
+    def generation_runner(*args: object) -> str:
         generated.append(args)
         return "SELECT 1 FROM dual"
 
-    evaluation = _service(engine_runner=engine_runner, judge_runner=_judge)
+    evaluation = _service(generation_runner=generation_runner, judge_runner=_judge)
     with pytest.raises(QualityEvaluationValidationError) as error:
         evaluation.submit(
             profile_id="default",
-            engines=[Nl2SqlEngine.SELECT_AI],
             repeat_count=1,
             content=_xlsx(
                 [["A", "注文一覧", "SELECT 1 FROM dual"], ["B", BLOCKED_TEXT, "SELECT 1 FROM dual"]]

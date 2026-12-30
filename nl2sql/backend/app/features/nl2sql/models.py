@@ -49,14 +49,6 @@ def _validate_sql_row_limit(value: int | None) -> int | None:
     return value
 
 
-class Nl2SqlEngine(StrEnum):
-    """NL2SQL 実行エンジン。"""
-
-    SELECT_AI = "select_ai"
-    SELECT_AI_AGENT = "select_ai_agent"
-    ENTERPRISE_AI_DIRECT = "enterprise_ai_direct"
-
-
 class JobStatus(StrEnum):
     """非同期ジョブ状態。"""
 
@@ -117,15 +109,6 @@ class StageTiming(BaseModel):
 
     stage: str
     elapsed_ms: int
-
-
-class EngineTiming(BaseModel):
-    """SQL 生成エンジンの試行ごとの経過時間。"""
-
-    engine: str
-    elapsed_ms: int
-    status: Literal["success", "failed", "skipped"]
-    error: str = ""
 
 
 class JobStepData(BaseModel):
@@ -417,14 +400,6 @@ class Nl2SqlProfile(BaseModel):
     safety_policy: str = "select_only"
     few_shot_examples: list[dict[str, str]] = Field(default_factory=list)
     select_ai_config: ProfileSelectAiConfig = Field(default_factory=ProfileSelectAiConfig)
-    # 既定の生成方式（#1524）。生成の方式を指定しないジョブ（Agent の MCP の `nl2sql_query`・API）が
-    # 使い、SQL 生成の画面の初期の選択にもなる。
-    default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
-    # 保存（Oracle 反映）のたびに Select AI Agent アセット（tool / agent / task / team）も
-    # 再構築するか（#1690）。Select AI Agent を使う業務プロファイルの設定として保存し、
-    # 画面を開き直しても保つ。
-    # オフにしても既存のアセットは消さない（削除は Select AI Agent アセットの cleanup の操作）。
-    rebuild_agent_assets_on_save: bool = False
     # 回答前の確認（#1839。旧名「AI要件確認」）の業務プロファイルの方針。`confirm` は曖昧な質問を
     # 確認してから SQL を生成し、`assume` は確認せずに前提を示して生成する（MCP の
     # `nl2sql_query`。SQL 生成の画面の「回答前の確認」のボタンは利用者の明示の操作なので変えない）。
@@ -439,21 +414,6 @@ class Nl2SqlProfile(BaseModel):
     etag: str = ""
     updated_at: str = ""
     object_scope_version: int = Field(default=1, ge=1)
-
-
-class Nl2SqlEngineAvailability(BaseModel):
-    """生成の方式がこの環境で使えるか（業務プロファイルの既定の生成方式の選択肢。#1524）。"""
-
-    engine: Nl2SqlEngine
-    available: bool
-    # 使えない理由（利用者向けの日本語。使えるときは空）。
-    reason: str = ""
-
-
-class Nl2SqlEnginesData(BaseModel):
-    """`GET /nl2sql/engines` の応答（#1524）。"""
-
-    engines: list[Nl2SqlEngineAvailability] = Field(default_factory=list)
 
 
 class ProfileSummary(BaseModel):
@@ -482,8 +442,6 @@ class ProfileUsageContext(BaseModel):
     description: str = ""
     allowed_tables: list[str] = Field(default_factory=list)
     allowed_views: list[str] = Field(default_factory=list)
-    # 既定の生成方式（#1524）。SQL 生成の画面の初期の選択。
-    default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     # 回答前の確認の方針（#1839）。`assume` は確認事項を聞かずに作る。
     clarification_policy: ClarificationPolicy = "confirm"
     archived: bool = False
@@ -633,8 +591,6 @@ class ProfileUpsertRequest(BaseModel):
     safety_policy: str = "select_only"
     few_shot_examples: list[dict[str, str]] = Field(default_factory=list)
     select_ai_config: ProfileSelectAiConfig = Field(default_factory=ProfileSelectAiConfig)
-    default_engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
-    rebuild_agent_assets_on_save: bool = False
     clarification_policy: ClarificationPolicy = "confirm"
     clarification_max_rounds: int = Field(
         default=CLARIFICATION_DEFAULT_MAX_ROUNDS, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
@@ -679,8 +635,6 @@ class ProfilePatchRequest(BaseModel):
     safety_policy: str | None = None
     few_shot_examples: list[dict[str, str]] | None = None
     select_ai_config: ProfileSelectAiConfigPatch | None = None
-    default_engine: Nl2SqlEngine | None = None
-    rebuild_agent_assets_on_save: bool | None = None
     clarification_policy: ClarificationPolicy | None = None
     clarification_max_rounds: int | None = Field(
         default=None, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
@@ -773,9 +727,9 @@ class SafetyReport(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     referenced_tables: list[str] = Field(default_factory=list)
     referenced_columns: list[str] = Field(default_factory=list)
-    # 安全確認をしたか（#1523）。Select AI / Select AI Agent が生成した SQL は既定で SELECT 文
+    # 安全確認をしたか（#1523）。Select AI が生成した SQL は既定で SELECT 文
     # なので確かめない（False。業務プロファイルの表・列の範囲の照合も行わない）。
-    # 利用者の SQL・LLM（enterprise_ai_direct）が生成した SQL は確かめる。
+    # 利用者の SQL は確かめる。
     safety_checked: bool = True
     # 安全確認を省略した理由（利用者向けの文。省略しなかったときは空）。
     safety_check_skip_reason: str = ""
@@ -1187,7 +1141,7 @@ class DbAdminChatHistoryTurn(BaseModel):
 
 
 class DbAdminChatGenerateRequest(BaseModel):
-    """DB 管理チャットの SQL の生成（Enterprise AI Direct だけ）。
+    """DB 管理チャットの SQL の生成（OCI Enterprise AI で生成する）。
 
     前の往復は画面から受け取らず、サーバーが保存した会話から復元する（#2319）。`conversation_id` が
     空なら新しい会話を始める（会話の ID は最初のターンの ID）。`client_turn_id` は画面が送信の前に
@@ -1495,9 +1449,7 @@ class Nl2SqlResult(BaseModel):
 
     business_release_id: str = ""
     history_id: str = ""
-    engine: Nl2SqlEngine
     engine_meta: dict[str, Any] = Field(default_factory=dict)
-    fallback_reason: str = ""
     original_question: str
     rewritten_question: str
     generated_sql: str
@@ -1622,7 +1574,6 @@ class Nl2SqlShowPromptArtifact(BaseModel):
     """Select AI showprompt の表示用 artifact。"""
 
     available: bool = False
-    engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     action: str = "showprompt"
     prompt: str = ""
     unavailable_reason: str = ""
@@ -1635,32 +1586,16 @@ class SelectAiRequestOverrides(BaseModel):
     role: str = ""
     additional_instructions: str = ""
 
-    def has_values(self) -> bool:
-        return bool(self.role.strip() or self.additional_instructions.strip())
-
-
-def _validate_select_ai_request_overrides(
-    engine: Nl2SqlEngine, overrides: SelectAiRequestOverrides | None
-) -> None:
-    if overrides is not None and overrides.has_values() and engine != Nl2SqlEngine.SELECT_AI:
-        raise ValueError("select_ai_overrides は engine=select_ai の場合のみ指定できます。")
-
 
 class PublicPreviewRequest(BaseModel):
     """自然言語から SQL を生成し、実行せずに safety を返す。"""
 
     question: str = Field(min_length=1)
-    engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     profile_id: str | None = None
     allowed_objects: AllowedObjects = Field(default_factory=AllowedObjects)
     row_limit: int | None = Field(default=None, ge=1, le=5000)
     select_ai_overrides: SelectAiRequestOverrides | None = None
     use_glossary: bool = False
-
-    @model_validator(mode="after")
-    def validate_select_ai_overrides(self) -> PublicPreviewRequest:
-        _validate_select_ai_request_overrides(self.engine, self.select_ai_overrides)
-        return self
 
 
 class PreviewRequest(PublicPreviewRequest):
@@ -1679,9 +1614,7 @@ class PreviewData(BaseModel):
     is_safe: bool
     row_limit: int
     note: str
-    engine: Nl2SqlEngine = Nl2SqlEngine.SELECT_AI
     engine_meta: dict[str, Any] = Field(default_factory=dict)
-    fallback_reason: str = ""
     rewritten_question: str = ""
     executable_sql: str = ""
     safety: SafetyReport | None = None
@@ -1787,7 +1720,7 @@ class SqlRequirementSpec(BaseModel):
         return "\n".join(lines)
 
     def question_with_requirements(self, question: str) -> str:
-        """Select AI / Select AI Agent に渡す、明確な質問の文（要件を短い条件で添える）。"""
+        """Select AI に渡す、明確な質問の文（要件を短い条件で添える）。"""
 
         conditions = [f"使う表は {'、'.join(self.tables)} だけ"]
         if self.joins:
@@ -1905,14 +1838,6 @@ class JobCreateRequest(BaseModel):
     """非同期 NL2SQL job create request."""
 
     question: str
-    # 生成の方式。省略したジョブ（Agent の MCP の `nl2sql_query` など）は、ジョブの作成
-    # （`Nl2SqlService.start_job`）が業務プロファイルの既定の生成方式（`default_engine`）にする
-    # （`with_profile_default_engine`。#1524）。省略は `model_fields_set` で判定し、
-    # 保存するジョブには決めた方式が入る。
-    engine: Nl2SqlEngine = Field(
-        default=Nl2SqlEngine.SELECT_AI,
-        description="生成の方式。省略すると業務プロファイルの既定の生成方式（default_engine）",
-    )
     profile_id: str | None = None
     allowed_objects: AllowedObjects = Field(default_factory=AllowedObjects)
     row_limit: int | None = Field(default=None, ge=1, le=5000)
@@ -1923,8 +1848,6 @@ class JobCreateRequest(BaseModel):
     use_ontology_context: bool = True
     include_interpretation: bool = False
     include_show_prompt: bool = False
-    # 利用者が Agent のチャットで選んだモデル（#7234）。無ければ既定のテキストモデル。
-    model_id: str | None = Field(default=None, max_length=256)
     # 画面が送信の前に決める job ID（UUID。#900）。送信の応答が届かなかった（timeout・通信断）
     # ときも、画面はこの ID でジョブを取り直して表示を続けられる。同じ ID の再送は同じジョブを返す。
     client_job_id: UUID | None = None
@@ -1947,23 +1870,6 @@ class JobCreateRequest(BaseModel):
         if len(value) > JOB_QUESTION_MAX_LENGTH:
             raise ValueError(f"質問は {JOB_QUESTION_MAX_LENGTH} 文字以内で入力してください。")
         return value
-
-    @model_validator(mode="after")
-    def validate_select_ai_overrides(self) -> JobCreateRequest:
-        _validate_select_ai_request_overrides(self.engine, self.select_ai_overrides)
-        return self
-
-    def with_profile_default_engine(self, default_engine: Nl2SqlEngine) -> JobCreateRequest:
-        """生成の方式を省略したジョブを、業務プロファイルの既定の生成方式にする（#1524）。
-
-        方式を明示したジョブはそのまま返す。Select AI の指示の上書き（`select_ai_overrides`）は
-        Select AI だけで使えるため、既定が別の方式なら明示の方式と同じく拒否する。
-        """
-
-        if "engine" in self.model_fields_set:
-            return self
-        _validate_select_ai_request_overrides(default_engine, self.select_ai_overrides)
-        return self.model_copy(update={"engine": default_engine})
 
     @property
     def generation_question(self) -> str:
@@ -2008,10 +1914,6 @@ class JobData(BaseModel):
     # 進んだジョブ。`requirement_result` は MCP に返す確認の状態（`RequirementOutput` の形）。
     requirement_outcome: JobRequirementOutcome = ""
     requirement_result: dict[str, Any] | None = None
-    # 生成方法（#1145）。
-    engine: Nl2SqlEngine | None = None
-    # 利用者が Agent のチャットで選んだモデル（#7234。選ばなければ None）。
-    model_id: str | None = None
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
@@ -2097,12 +1999,10 @@ class HistoryItem(BaseModel):
     business_release_id: str = ""
     id: str
     question: str
-    engine: Nl2SqlEngine
     generated_sql: str
     created_at: str
     elapsed_ms: int | None = None
     generation_elapsed_ms: int | None = None
-    engine_timings: list[EngineTiming] = Field(default_factory=list)
     stage_timings: list[StageTiming] = Field(default_factory=list)
     feedback_rating: FeedbackRating | None = None
     profile_id: str = ""
@@ -2289,38 +2189,8 @@ class FeedbackListData(Page[FeedbackRecord]):
     unfiltered_total: int = 0
 
 
-class FeedbackIndexRequest(StrictMutationRequest):
-    """Feedback learning index management request."""
-
-    include_bad: bool = Field(
-        default=False,
-        deprecated=True,
-        description="互換用の非推奨フィールドです。現在は管理者レビューが良い履歴のみ索引対象です。",
-    )
-
-
-class FeedbackIndexData(BaseModel):
-    """Feedback learning vector index status / operation response."""
-
-    operation: str
-    status: str
-    executed: bool = False
-    runtime: str = "deterministic"
-    source_history_count: int = 0
-    indexable_count: int = 0
-    indexed_count: int = 0
-    vector_dimension: int = 1536
-    vector_backend: str = "oracle_26ai"
-    embedding_provider: str = "oci_genai"
-    embedding_model: str = ""
-    embedding_configured: bool = False
-    ddl: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    timing: TimingEnvelope
-
-
-class FeedbackVectorEntry(BaseModel):
-    """Feedback vector/index management row shown in Learning operations."""
+class FeedbackEntry(BaseModel):
+    """フィードバック管理の 1 行。"""
 
     history_id: str
     question: str
@@ -2333,16 +2203,14 @@ class FeedbackVectorEntry(BaseModel):
     admin_feedback_rating: FeedbackRating | None = None
     admin_feedback_content: str = ""
     admin_feedback_updated_at: str = ""
-    indexed: bool = False
     created_at: str = ""
 
 
 class FeedbackEntriesData(BaseModel):
     """Feedback management entries response."""
 
-    items: list[FeedbackVectorEntry] = Field(default_factory=list)
+    items: list[FeedbackEntry] = Field(default_factory=list)
     total: int = 0
-    indexed_count: int = 0
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -2350,24 +2218,6 @@ class FeedbackEntriesDeleteRequest(BaseModel):
     """Delete feedback/history entries from the learning store."""
 
     history_ids: list[str] = Field(default_factory=list)
-
-
-class FeedbackSearchConfigRequest(BaseModel):
-    """Similarity search defaults used when request does not override them."""
-
-    similarity_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
-    match_limit: int | None = Field(default=None, ge=1, le=20)
-
-
-# 類似検索インデックスの「最低スコア」の既定（設定を保存していないときの値。#1721）。
-DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD = 0.9
-
-
-class FeedbackSearchConfigData(BaseModel):
-    """Current feedback learning retrieval config."""
-
-    similarity_threshold: float = DEFAULT_FEEDBACK_SIMILARITY_THRESHOLD
-    match_limit: int = 3
 
 
 class DemoLearningData(BaseModel):
@@ -2378,35 +2228,6 @@ class DemoLearningData(BaseModel):
     history_ids: list[str] = Field(default_factory=list)
     profile_ids: list[str] = Field(default_factory=list)
     message: str
-
-
-class SimilarHistoryRequest(BaseModel):
-    """類似履歴検索 request."""
-
-    question: str = Field(min_length=1)
-    profile_id: str | None = None
-    engine: Nl2SqlEngine | None = None
-    limit: int | None = Field(default=None, ge=1, le=20)
-
-
-class SimilarHistoryItem(BaseModel):
-    """類似履歴の 1 件。"""
-
-    history_id: str
-    question: str
-    sql: str
-    profile_id: str = ""
-    profile_name: str = ""
-    score: float
-    reason: str
-
-
-class SimilarHistoryData(BaseModel):
-    """類似履歴検索 response."""
-
-    items: list[SimilarHistoryItem] = Field(default_factory=list)
-    used_for_generation: bool = True
-    engine: Nl2SqlEngine | None = None
 
 
 class ProfileRecommendationRequest(BaseModel):
@@ -2695,28 +2516,24 @@ class AnalyzeData(BaseModel):
 
 
 class AssetRefreshData(BaseModel):
-    """Select AI / Agent asset refresh response."""
+    """Oracle Select AI profile の作成・更新の結果。"""
 
-    engine: Nl2SqlEngine
     refreshed: bool
     status: str = "ready"
     refreshed_at: str = ""
     profile_name: str = ""
-    team_name: str = ""
     warning: str = ""
     asset_names: dict[str, str] = Field(default_factory=dict)
     engine_meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class AssetCleanupData(BaseModel):
-    """Select AI / Agent asset cleanup response."""
+    """Oracle Select AI profile の削除の結果。"""
 
-    engine: Nl2SqlEngine
     executed: bool
     status: str = "error"
     cleaned_at: str = ""
     profile_name: str = ""
-    team_name: str = ""
     warning: str = ""
     asset_names: dict[str, str] = Field(default_factory=dict)
     engine_meta: dict[str, Any] = Field(default_factory=dict)
@@ -2726,12 +2543,9 @@ class AssetCleanupData(BaseModel):
 
 
 class AssetCleanupRequest(AdminExecutionConfirmation):
-    """Select AI / Agent asset cleanup request."""
+    """Oracle Select AI profile の削除の request。"""
 
     profile_id: str | None = None
-    engines: list[Nl2SqlEngine] = Field(
-        default_factory=lambda: [Nl2SqlEngine.SELECT_AI_AGENT, Nl2SqlEngine.SELECT_AI]
-    )
 
 
 class ProfileDeleteData(BaseModel):
@@ -2884,7 +2698,6 @@ class ProfileSyncJobPhase(StrEnum):
 
     QUEUED = "queued"
     SYNCING_ORACLE_PROFILE = "syncing_oracle_profile"
-    REBUILDING_AGENT_ASSETS = "rebuilding_agent_assets"
     VERIFYING = "verifying"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -2893,9 +2706,6 @@ class ProfileSyncJobPhase(StrEnum):
 
 class ProfileSyncJobRequest(AdminExecutionConfirmation):
     """Oracle Profile 同期を受け付ける要求。確認語は job へ保存しない。"""
-
-    # 省略すると業務プロファイルの `rebuild_agent_assets_on_save` に従う（#1690）。
-    rebuild_agent_assets: bool | None = None
 
 
 class ProfileSyncJobData(BaseModel):
@@ -2907,13 +2717,11 @@ class ProfileSyncJobData(BaseModel):
     original_name: str = ""
     status: ProfileSyncJobStatus = ProfileSyncJobStatus.QUEUED
     phase: ProfileSyncJobPhase = ProfileSyncJobPhase.QUEUED
-    rebuild_agent_assets: bool = False
     oracle_result: SelectAiDbProfileMutationData | None = None
-    agent_result: AssetRefreshData | None = None
     error_code: str = ""
     error_message_ja: str = ""
     # 失敗した工程（phase は失敗時に failed へ変わるため別に残す）。
-    # DBMS_CLOUD_AI Profile の反映は済み、Agent アセットの再構築・検証だけが失敗した
+    # DBMS_CLOUD_AI Profile の反映は済み、検証だけが失敗した
     # 「一部の成功」を画面が見分けるのに使う。
     failed_phase: ProfileSyncJobPhase | None = None
     retry_of_job_id: str = ""
@@ -2926,7 +2734,7 @@ class ProfileSyncJobData(BaseModel):
 class SelectAiCredentialReadinessData(BaseModel):
     """Select AI の Credential の事前条件（#1683 / #1688）。秘密は含めない。
 
-    業務 Profile の Oracle 反映・Select AI / Select AI Agent での生成・合成データ・SQL 生成評価の
+    業務 Profile の Oracle 反映・Select AI での生成・合成データ・SQL 生成評価の
     前に、画面が Credential の有無を知るのに使う。
     """
 
@@ -3048,18 +2856,6 @@ class AdminFeedbackReviewRequest(BaseModel):
         return value
 
 
-class SimilarHistoryPublishData(BaseModel):
-    """管理者 review に連動した類似履歴公開状態。"""
-
-    history_id: str = ""
-    status: Literal["published", "unpublished", "skipped", "warning"] = "skipped"
-    runtime: str = "deterministic"
-    executed: bool = False
-    table_name: str = ""
-    index_name: str = ""
-    warnings: list[str] = Field(default_factory=list)
-
-
 class AdminFeedbackReviewData(BaseModel):
     """管理者 feedback review response."""
 
@@ -3068,7 +2864,6 @@ class AdminFeedbackReviewData(BaseModel):
     saved: bool
     feedback_content: str = ""
     select_ai_feedback: SelectAiFeedbackAddData | None = None
-    similar_history_publish: SimilarHistoryPublishData | None = None
 
 
 class SelectAiFeedbackMutationData(BaseModel):
@@ -3082,72 +2877,6 @@ class SelectAiFeedbackMutationData(BaseModel):
     table_name: str = ""
     warnings: list[str] = Field(default_factory=list)
     engine_meta: dict[str, Any] = Field(default_factory=dict)
-
-
-class AgentTeamRunRequest(BaseModel):
-    """Select AI Agent team run request."""
-
-    prompt: str = Field(min_length=1)
-    team_name: str = ""
-    profile_id: str | None = None
-    conversation_id: str = ""
-    tool_name: str = ""
-
-
-class AgentTeamRunData(BaseModel):
-    """Select AI Agent team run response."""
-
-    team_name: str
-    prompt: str
-    generated_sql: str = ""
-    conversation_id: str = ""
-    runtime: str = "deterministic"
-    warnings: list[str] = Field(default_factory=list)
-    engine_meta: dict[str, Any] = Field(default_factory=dict)
-
-
-class SelectAiAgentAsset(BaseModel):
-    """Select AI Agent asset names and attributes."""
-
-    profile_id: str = ""
-    profile_name: str = ""
-    tool_name: str = ""
-    agent_name: str = ""
-    task_name: str = ""
-    team_name: str = ""
-    source: str = "state"
-    attributes: dict[str, Any] = Field(default_factory=dict)
-
-
-class SelectAiAgentAssetsData(BaseModel):
-    """Select AI Agent assets response."""
-
-    runtime: str = "deterministic"
-    items: list[SelectAiAgentAsset] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-
-
-class AgentToolRunRequest(BaseModel):
-    """Select AI Agent tool run request."""
-
-    prompt: str = Field(min_length=1)
-    tool_name: str = Field(min_length=1)
-    conversation_id: str = ""
-
-
-class AgentConversationCreateRequest(BaseModel):
-    """Create Select AI Agent conversation request."""
-
-    profile_id: str | None = None
-    team_name: str = ""
-
-
-class AgentConversationCreateData(BaseModel):
-    """Create Select AI Agent conversation response."""
-
-    conversation_id: str = ""
-    runtime: str = "deterministic"
-    warnings: list[str] = Field(default_factory=list)
 
 
 class ReverseSqlRequest(BaseModel):
@@ -3559,15 +3288,6 @@ class DiagnosticCheck(BaseModel):
     message: str
 
 
-class AgentPrivilegeCheckData(BaseModel):
-    """Select AI Agent privilege / dictionary-view readiness check response."""
-
-    runtime: str = "deterministic"
-    status: str = "warning"
-    checks: list[DiagnosticCheck] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-
-
 class DiagnosticReadiness(BaseModel):
     """運用 readiness の集約表示。"""
 
@@ -3620,7 +3340,7 @@ class DiagnosticConfigGuide(BaseModel):
 
 
 class DiagnosticsData(BaseModel):
-    """OCI / Oracle / engine 設定診断 response."""
+    """OCI / Oracle / Select AI の設定診断 response."""
 
     checks: list[DiagnosticCheck]
     readiness: list[DiagnosticReadiness] = Field(default_factory=list)

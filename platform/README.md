@@ -302,9 +302,9 @@ API は 422 で「既定のテキストモデルを選択してください。�
   - RAG: 共有 client（`rag_parser_core.OciEnterpriseAiConfig` の `text_reasoning_effort` / `vision_reasoning_effort`。回答・要約・
     文書解析の VLM・図の読み取り・接続テスト）、回答フローの `responses.parse`（`build_engine_settings` の
     `OCI_ENTERPRISE_AI_REASONING_EFFORT` / `OCI_ENTERPRISE_AI_VLM_REASONING_EFFORT`。回答・評価・検証）。env・config で渡す値は「送る値」（`none` は空）。
-  - NL2SQL: `enterprise_ai_client`（SQL 生成・評価・オントロジーの VLM など、テキストと画像のすべての呼び出しと接続テスト）。
+  - NL2SQL: `enterprise_ai_client`（SQL の解析・評価・オントロジーの VLM など、テキストと画像のすべての呼び出しと接続テスト）。
   - Agent: 組み込み Runtime の SDK の `ModelSettings(reasoning=…)`（Run と品質評価の判定）とモデルの接続テスト。
-- NL2SQL の Select AI・Select AI Agent には効かない（AI profile（`DBMS_CLOUD_AI`）に推論の量の属性が無い。
+- NL2SQL の Select AI には効かない（AI profile（`DBMS_CLOUD_AI`）に推論の量の属性が無い。
   業務プロファイルの Select AI 設定に書いている）。
 - `max_output_tokens` は思考の token も含むので、推論の量を減らすと出力上限での未完了（#987）も減る。
 - 推論型のモデルの 1 回の呼び出しが数十秒になり、回答は LLM を複数回呼ぶ（分割読取・参照の補充）ため、RAG の回答の通しの上限

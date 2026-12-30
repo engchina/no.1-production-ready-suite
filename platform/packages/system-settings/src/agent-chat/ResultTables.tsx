@@ -1,4 +1,4 @@
-import { Info, ListChecks, SquareTerminal, Table2 } from "lucide-react";
+import { ListChecks, SquareTerminal, Table2 } from "lucide-react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -106,12 +106,6 @@ export function ToolResultTable({
           <span className="min-w-0 break-all">{name}</span>
         </p>
       )}
-      {sql?.modelNotice ? (
-        <p className="flex items-start gap-1 text-xs text-fg-muted" data-testid={testId ? `${testId}-model-notice` : undefined}>
-          <Info size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{sql.modelNotice}</span>
-        </p>
-      ) : null}
       {data ? (
         <ResultTable
           data={data}

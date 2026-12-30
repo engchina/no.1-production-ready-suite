@@ -4,7 +4,7 @@ status: approved
 decided: 2026-12-11
 issue: 6366
 guards:
-  - nl2sql/backend/tests/test_nl2sql_engine_fallback.py
+  - nl2sql/backend/tests/test_select_ai_generation_errors.py
   - nl2sql/backend/tests/test_nl2sql_legacy_absorption.py
 ---
 
@@ -28,4 +28,4 @@ guards:
 
 ## 守るテスト
 
-`test_nl2sql_legacy_absorption.py` は既定と保存値、登録モデルの照合を、`test_nl2sql_engine_fallback.py` は両エンジンの通常生成・評価での手動修正と呼び出し回数を検査する。
+`test_nl2sql_legacy_absorption.py` は既定と保存値、登録モデルの照合を、`test_select_ai_generation_errors.py` は通常生成・評価での手動修正と呼び出し回数を検査する。

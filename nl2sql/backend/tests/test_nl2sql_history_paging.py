@@ -17,7 +17,7 @@ from app.features.nl2sql.incremental_store import (
     OracleIncrementalNl2SqlRepository,
 )
 from app.features.nl2sql.japanese_collation import japanese_collation_key
-from app.features.nl2sql.models import FeedbackRating, HistoryData, HistoryItem, Nl2SqlEngine
+from app.features.nl2sql.models import FeedbackRating, HistoryData, HistoryItem
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.security.domain import SYSTEM_ADMIN_ROLE_CODE, Principal, UserIdentity, UserRecord
@@ -42,7 +42,6 @@ def _history(index: int, actor: str) -> HistoryItem:
     return HistoryItem(
         id=f"hist-{index:03d}",
         question=f"質問 {index}",
-        engine=Nl2SqlEngine.SELECT_AI,
         generated_sql=f"SELECT {index} FROM DUAL",
         created_at=f"2026-09-02T00:00:{index:02d}+00:00",
         profile_id="default",

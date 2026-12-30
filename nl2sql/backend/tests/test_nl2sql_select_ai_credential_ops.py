@@ -1,7 +1,7 @@
 """Select AI の Credential が前提の操作の事前条件（#1688）。
 
-業務プロファイルの保存（#1683）と同じ確認（`select_ai_readiness`）を、Select AI / Select AI Agent
-での SQL の生成（画面・Agent の MCP）・合成データ・SQL 生成評価・Select AI の資産の操作に使う。
+業務プロファイルの保存（#1683）と同じ確認（`select_ai_readiness`）を、SQL の生成（画面・MCP）・
+合成データ・SQL 生成評価・Select AI の資産の操作に使う。
 Credential が無いと分かったら、Oracle に触る処理（ジョブ・run・評価の job）を作る前に 409
 `SELECT_AI_CREDENTIAL_MISSING` で止める。LLM と Oracle は呼ばない。
 """
@@ -21,12 +21,11 @@ from test_nl2sql_operation_profile_access import _request as _principal_request
 
 from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql import synthetic_router
-from app.features.nl2sql.models import JobCreateRequest, Nl2SqlEngine
+from app.features.nl2sql.models import JobCreateRequest
 from app.features.nl2sql.oracle_adapter import SelectAiCredentialMissingError
 from app.features.nl2sql.select_ai_readiness import (
     check_select_ai_credential,
     is_credential_missing_oracle_error,
-    uses_select_ai_credential,
 )
 from app.features.nl2sql.service import Nl2SqlService
 from app.security.permissions import QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION
@@ -67,27 +66,18 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Nl2SqlService:
     return service
 
 
-def _job(engine: Nl2SqlEngine) -> JobCreateRequest:
-    return JobCreateRequest(
-        question="注文一覧を確認したい",
-        engine=engine,
-        profile_id=_PROFILE_ID,
-    )
+def _job() -> JobCreateRequest:
+    return JobCreateRequest(question="注文一覧を確認したい", profile_id=_PROFILE_ID)
 
 
-@pytest.mark.parametrize(
-    "engine",
-    [Nl2SqlEngine.SELECT_AI, Nl2SqlEngine.SELECT_AI_AGENT],
-    ids=["select-ai", "select-ai-agent"],
-)
 def test_select_ai_job_without_credential_returns_409_before_creating_job(
-    service: Nl2SqlService, oracle_settings: None, engine: Nl2SqlEngine
+    service: Nl2SqlService, oracle_settings: None
 ) -> None:
     adapter = _CredentialAdapter(exists=False)
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
     request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
 
-    job = _job(engine).model_copy(update={"client_job_id": uuid.uuid4()})
+    job = _job().model_copy(update={"client_job_id": uuid.uuid4()})
     with pytest.raises(HTTPException) as exc_info:
         nl2sql_router.create_job(job, request)
 
@@ -100,21 +90,15 @@ def test_select_ai_job_without_credential_returns_409_before_creating_job(
     assert service.get_job(str(job.client_job_id)) is None
 
 
-def test_select_ai_job_with_credential_and_direct_engine_are_not_blocked(
+def test_select_ai_job_with_credential_is_not_blocked(
     service: Nl2SqlService, oracle_settings: None
 ) -> None:
     adapter = _CredentialAdapter(exists=True)
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
     request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
 
-    created = nl2sql_router.create_job(_job(Nl2SqlEngine.SELECT_AI), request).data
+    created = nl2sql_router.create_job(_job(), request).data
     assert created is not None and created.job_id
-    assert adapter.calls == 1
-
-    # OCI Enterprise AI の直接の生成は Select AI の Credential を使わないので確かめない。
-    adapter.exists = False
-    direct = nl2sql_router.create_job(_job(Nl2SqlEngine.ENTERPRISE_AI_DIRECT), request).data
-    assert direct is not None and direct.job_id
     assert adapter.calls == 1
 
 
@@ -125,7 +109,7 @@ def test_select_ai_job_is_not_blocked_when_status_is_unavailable_or_runtime_is_d
     service._oracle_adapter = adapter  # type: ignore[assignment]  # noqa: SLF001
     request = _principal_request({_PROFILE_ID}, permissions=_PERMISSIONS)
     monkeypatch.setattr("app.features.nl2sql.select_ai_readiness.get_settings", _oracle_settings)
-    assert nl2sql_router.create_job(_job(Nl2SqlEngine.SELECT_AI), request).data is not None
+    assert nl2sql_router.create_job(_job(), request).data is not None
     monkeypatch.setattr(
         "app.features.nl2sql.select_ai_readiness.get_settings",
         lambda: SimpleNamespace(
@@ -133,7 +117,7 @@ def test_select_ai_job_is_not_blocked_when_status_is_unavailable_or_runtime_is_d
         ),
     )
     calls = adapter.calls
-    assert nl2sql_router.create_job(_job(Nl2SqlEngine.SELECT_AI), request).data is not None
+    assert nl2sql_router.create_job(_job(), request).data is not None
     assert adapter.calls == calls
 
 
@@ -159,7 +143,7 @@ def test_credential_readiness_api_reports_the_state(
     }
 
 
-def test_quality_evaluation_with_select_ai_engine_returns_409_before_submit(
+def test_quality_evaluation_returns_409_before_submit(
     service: Nl2SqlService, oracle_settings: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service._oracle_adapter = _CredentialAdapter(exists=False)  # type: ignore[assignment]  # noqa: SLF001
@@ -174,7 +158,7 @@ def test_quality_evaluation_with_select_ai_engine_returns_409_before_submit(
     with TestClient(_app(nl2sql_router.router)) as client:
         response = client.post(
             "/api/nl2sql/quality-evaluations",
-            data={"profile_id": _PROFILE_ID, "engines": ["select_ai_agent"], "repeat_count": "1"},
+            data={"profile_id": _PROFILE_ID, "repeat_count": "1"},
             files=files,
         )
 
@@ -209,25 +193,20 @@ def test_synthetic_run_returns_409_before_creating_run(
     assert created == []
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/api/nl2sql/select-ai/profiles/refresh", "/api/nl2sql/select-ai-agent/assets/refresh"],
-    ids=["select-ai-profile", "select-ai-agent-assets"],
-)
 def test_select_ai_asset_refresh_returns_409_without_credential(
-    service: Nl2SqlService, oracle_settings: None, monkeypatch: pytest.MonkeyPatch, path: str
+    service: Nl2SqlService, oracle_settings: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service._oracle_adapter = _CredentialAdapter(exists=False)  # type: ignore[assignment]  # noqa: SLF001
     monkeypatch.setattr(nl2sql_router, "_assert_profile_access", lambda *_a, **_k: None)
     with TestClient(_app(nl2sql_router.router)) as client:
-        response = client.post(path, params={"profile_id": _PROFILE_ID})
+        response = client.post(
+            "/api/nl2sql/select-ai/profiles/refresh", params={"profile_id": _PROFILE_ID}
+        )
     assert response.status_code == 409
     assert "SELECT_AI_CREDENTIAL_MISSING" in response.text
 
 
-def test_helpers_classify_engines_and_ora() -> None:
-    assert uses_select_ai_credential(["select_ai", "enterprise_ai_direct"]) is True
-    assert uses_select_ai_credential([Nl2SqlEngine.ENTERPRISE_AI_DIRECT]) is False
+def test_helpers_classify_ora_errors() -> None:
     error = RuntimeError("wrapped")
     error.__cause__ = RuntimeError(
         'ORA-20004: Credential "ADMIN"."NL2SQL_OCI_CRED" does not exist\nORA-06512: at line 1'

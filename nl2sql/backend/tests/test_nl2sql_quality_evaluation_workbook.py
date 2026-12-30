@@ -19,7 +19,6 @@ from test_nl2sql_quality_evaluation import (
     _service,
 )
 
-from app.features.nl2sql.models import Nl2SqlEngine
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationJudge,
     QualityEvaluationStatus,
@@ -32,8 +31,6 @@ from app.settings import get_settings
 openpyxl = importlib.import_module("openpyxl")
 styles = importlib.import_module("openpyxl.styles")
 _SQL = "SELECT 1 FROM dual"
-_DIRECT = Nl2SqlEngine.ENTERPRISE_AI_DIRECT
-_SELECT_AI = Nl2SqlEngine.SELECT_AI
 
 
 @pytest.fixture(autouse=True)
@@ -70,12 +67,10 @@ def _submit(
     service: QualityEvaluationService,
     *,
     content: bytes | None = None,
-    engines: list[Nl2SqlEngine] | None = None,
     repeat_count: int = 1,
 ) -> str:
     return service.submit(
         profile_id="default",
-        engines=engines or [_SELECT_AI],
         repeat_count=repeat_count,
         content=content if content is not None else _source(),
         filename="合成の名前.xlsx",
@@ -91,7 +86,7 @@ def _columns(sheet: Any) -> dict[str, int]:
 
 
 def test_uploaded_sheets_cells_and_formats_are_kept() -> None:
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     job_id = _submit(service)
     service.run_job(job_id=job_id)
 
@@ -111,27 +106,25 @@ def test_uploaded_sheets_cells_and_formats_are_kept() -> None:
     assert sheet.freeze_panes == "A2"
 
 
-def test_results_follow_row_numbers_for_each_engine_and_repetition() -> None:
+def test_results_follow_row_numbers_for_each_repetition() -> None:
     """同じ質問が複数の行にあっても、投入のときの行番号の行に、試行ごとの結果が付く。"""
-    calls: dict[tuple[str, str], int] = {}
+    calls: dict[str, int] = {}
 
-    def run(question: str, engine: Nl2SqlEngine, _profile_id: str) -> str:
-        key = (question, engine.value)
-        calls[key] = calls.get(key, 0) + 1
-        return f"SELECT '{question}-{engine.value}-{calls[key]}' FROM dual"
+    def run(question: str, _profile_id: str) -> str:
+        calls[question] = calls.get(question, 0) + 1
+        return f"SELECT '{question}-{calls[question]}' FROM dual"
 
-    service = _service(engine_runner=run, judge_runner=_judge)
-    job_id = _submit(service, engines=[_SELECT_AI, _DIRECT], repeat_count=2)
+    service = _service(generation_runner=run, judge_runner=_judge)
+    job_id = _submit(service, repeat_count=4)
     service.run_job(job_id=job_id)
 
     sheet = _book(service, job_id)["Cases"]
     columns = _columns(sheet)
-    names = {_SELECT_AI: "Select AI", _DIRECT: "Enterprise AI Direct"}
     results = service.list_results(job_id=job_id, limit=100).items
     assert len(results) == 12
     seen = set()
     for result in results:
-        prefix = f"{names[result.engine]}（{result.repetition_no}回目）"
+        prefix = f"{result.repetition_no}回目"
         generated = sheet.cell(result.excel_row, columns[f"{prefix}: 生成SQL"]).value
         assert generated == result.generated_sql
         assert sheet.cell(result.excel_row, columns[f"{prefix}: 状態"]).value == "完了"
@@ -140,7 +133,7 @@ def test_results_follow_row_numbers_for_each_engine_and_repetition() -> None:
     assert len(seen) == 12
     assert {result.excel_row for result in results} == {2, 4, 5}
     # 空の行・表の外の行には書かない。
-    first = columns["Select AI（1回目）: 状態"]
+    first = columns["1回目: 状態"]
     for number in (3, 9):
         assert all(sheet.cell(number, column).value is None for column in range(first, 100))
 
@@ -156,7 +149,7 @@ def test_all_result_items_are_written_for_one_attempt() -> None:
             correction_suggestion="=1+1",
         )
 
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=judge)
     job_id = _submit(service)
     service.run_job(job_id=job_id)
 
@@ -169,12 +162,10 @@ def test_all_result_items_are_written_for_one_attempt() -> None:
     items = [name for name, column in only.items() if only["生成SQL"] <= column < only["人手判定"]]
     assert len(items) == 18
     for name in items:
-        assert (
-            sheet.cell(2, columns[f"Select AI: {name}"]).value == details.cell(2, only[name]).value
-        )
-    assert sheet.cell(2, columns["Select AI: LLM判定"]).value == "incorrect"
-    assert sheet.cell(2, columns["Select AI: 差分"]).value == "差分 1\n差分 2"
-    suggestion = sheet.cell(2, columns["Select AI: 修正提案"])
+        assert sheet.cell(2, columns[f"{name}"]).value == details.cell(2, only[name]).value
+    assert sheet.cell(2, columns["LLM判定"]).value == "incorrect"
+    assert sheet.cell(2, columns["差分"]).value == "差分 1\n差分 2"
+    suggestion = sheet.cell(2, columns["修正提案"])
     assert (suggestion.value, suggestion.data_type) == ("=1+1", "s")
     # 人が書き込む欄は、最後に 1 組だけの空欄。
     assert list(columns)[-2:] == ["人手判定", "人手コメント"]
@@ -184,35 +175,35 @@ def test_all_result_items_are_written_for_one_attempt() -> None:
 def test_cancelled_job_marks_attempts_without_results_as_not_run() -> None:
     service = _service(judge_runner=_judge, readiness_provider=_ready)
 
-    def run(question: str, _engine: Nl2SqlEngine, _profile_id: str) -> str:
+    def run(question: str, _profile_id: str) -> str:
         if question == "別の質問":
             raise RuntimeError("合成の失敗")
         return _SQL
 
-    service._engine_runner = run
+    service._generation_runner = run
     job_id = _submit(service, repeat_count=2)
     service.run_job(job_id=job_id)
     # 途中で中止した job（結果が一部だけ残る）を再現する。
     repository: Any = service._repository
-    for key in [(job_id, 1, _SELECT_AI.value, 2), (job_id, 2, _SELECT_AI.value, 1)]:
+    for key in [(job_id, 1, 2), (job_id, 2, 1)]:
         repository._results.pop(key)
-    repository._results.pop((job_id, 2, _SELECT_AI.value, 2))
+    repository._results.pop((job_id, 2, 2))
     job = service.peek_job_record(job_id)
     repository.save_job(job.model_copy(update={"status": QualityEvaluationStatus.CANCELLED}))
 
     sheet = _book(service, job_id)["Cases"]
     columns = _columns(sheet)
     states = {
-        number: [sheet.cell(number, columns[f"Select AI（{i}回目）: 状態"]).value for i in (1, 2)]
+        number: [sheet.cell(number, columns[f"{i}回目: 状態"]).value for i in (1, 2)]
         for number in (2, 4, 5)
     }
     assert states == {2: ["完了", "未実行"], 4: ["未実行", "未実行"], 5: ["エラー", "エラー"]}
-    assert sheet.cell(2, columns["Select AI（2回目）: 生成SQL"]).value is None
-    assert sheet.cell(5, columns["Select AI（1回目）: 生成エラー"]).value
+    assert sheet.cell(2, columns["2回目: 生成SQL"]).value is None
+    assert sheet.cell(5, columns["1回目: 生成エラー"]).value
 
 
-def _ready(_profile_id: str | None) -> dict[Nl2SqlEngine, tuple[bool, str]]:
-    return {engine: (True, "") for engine in Nl2SqlEngine}
+def _ready(_profile_id: str | None) -> tuple[bool, str]:
+    return True, ""
 
 
 def test_active_sheet_is_used_when_no_sheet_is_named_cases() -> None:
@@ -224,19 +215,19 @@ def test_active_sheet_is_used_when_no_sheet_is_named_cases() -> None:
     book.active = 1
     output = io.BytesIO()
     book.save(output)
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     job_id = _submit(service, content=output.getvalue())
     service.run_job(job_id=job_id)
 
     result = _book(service, job_id)
 
     assert result["先頭"].max_column == 1
-    assert result["二番目"]["C1"].value == "Select AI: 状態"
+    assert result["二番目"]["C1"].value == "状態"
     assert result["二番目"]["C2"].value == "完了"
 
 
 def test_job_submitted_before_the_update_returns_the_results_only_file() -> None:
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     service._repository.save_job(_evaluation_job("old", status=QualityEvaluationStatus.COMPLETED))
     assert _book(service, "old").sheetnames == ["概要", "評価結果"]
 
@@ -252,7 +243,7 @@ def test_file_without_room_for_columns_falls_back_without_logging_its_content(
     sheet["XFD2"] = "右端の値"
     output = io.BytesIO()
     book.save(output)
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     job_id = _submit(service, content=output.getvalue())
     service.run_job(job_id=job_id)
 
@@ -276,7 +267,7 @@ def test_unexpected_failure_still_returns_the_results_only_file(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, broken: str
 ) -> None:
     """想定外の形のファイルと原本の読み出しの失敗でも、結果は取れる（中身はログに出さない）。"""
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     job_id = _submit(service)
     service.run_job(job_id=job_id)
     repository: Any = service._repository
@@ -312,7 +303,7 @@ def test_unexpected_failure_still_returns_the_results_only_file(
 
 
 def test_deleting_a_job_deletes_its_workbook() -> None:
-    service = _service(engine_runner=lambda *_args: _SQL, judge_runner=_judge)
+    service = _service(generation_runner=lambda *_args: _SQL, judge_runner=_judge)
     job_id, kept = _submit(service), _submit(service)
     service.run_job(job_id=job_id)
     assert service._repository.get_workbook(job_id) == _source_of(service, job_id)

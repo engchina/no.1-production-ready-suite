@@ -139,7 +139,7 @@ function generationSnapshot(checkStatus: "done" | "failed"): unknown[] {
     event(1, { step_id: root, name: "nl2sql.db_admin_chat", root: true, status: "done", finished_at: "2026-10-23T00:00:04Z" }),
     event(2, {
       step_id: "1".padStart(16, "0"), kind: "generate_sql", name: "nl2sql.generate_sql", parent_id: root,
-      params: { engine: "enterprise_ai_direct" }, status: "done", finished_at: "2026-10-23T00:00:03Z",
+      status: "done", finished_at: "2026-10-23T00:00:03Z",
     }),
     event(3, {
       step_id: "2".padStart(16, "0"), kind: "db_admin_check", name: "nl2sql.safety_check", parent_id: root,
@@ -166,7 +166,6 @@ test("処理の経過は生成のときの span の木（生成 → SQL の確�
       ["SQL の種類と参照範囲を検査しました", "done"],
     ],
   );
-  assert.equal(steps[0]?.detail, "Enterprise AI");
   // 止める文があっても、ほかの文は実行できる（backend が段を完了にする）。補足は文の分類ごとの数。
   assert.equal(steps[1]?.detail, "読み取り専用 1・実行できない 1");
   assert.equal(steps.some((step) => step.label.includes("実行")), false);

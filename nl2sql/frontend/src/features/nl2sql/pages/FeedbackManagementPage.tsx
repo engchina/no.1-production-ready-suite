@@ -73,7 +73,7 @@ import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui
 import { DbManagementSearchField } from "@/components/DbObjectFilterFields";
 import { PageNotice } from "@/components/page-notice";
 import { useWorkspaceState, useWorkspaceUrlSelection } from "@/components/WorkspaceState";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, isAbortError } from "@/lib/api";
+import { ApiError, apiDelete, apiGet, apiPost, isAbortError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -93,10 +93,8 @@ import { DbObjectName } from "../components/DbObjectName";
 import type { DbObjectNameSource } from "../dbObjectIdentity";
 import { HistoryRowListSkeleton } from "../components/HistoryRowList";
 import { QuestionText } from "../components/QuestionText";
-import { engineLabel } from "../labels";
 import { profileDisplayLabel, profileRecordDisplayLabel } from "../profileDisplay";
 import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
-import { feedbackSearchConfigOrDefault } from "../feedbackSearchConfig";
 import {
   adminFeedbackReviewBadgeLabel,
   feedbackRatingLabel,
@@ -108,7 +106,6 @@ import type {
   FeedbackRating,
   FeedbackListData,
   FeedbackRecord,
-  FeedbackSearchConfigData,
   ProfileSummary,
   ProfileSummaryPage,
   SelectAiDbProfile,
@@ -120,7 +117,7 @@ import type {
 import { formatElapsedDuration as formatElapsed } from "@/lib/operationTiming";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
-type FeedbackManagementView = "entries" | "vectorIndex" | "appFeedback" | "similarityIndex";
+type FeedbackManagementView = "entries" | "vectorIndex" | "appFeedback";
 type AppFeedbackFilter = "all" | FeedbackRating | "unrated";
 type AppFeedbackFilters = {
   rating?: AppFeedbackFilter;
@@ -135,7 +132,7 @@ type ListPosition = { offset: number; limit: number };
  * 操作の結果（失敗・未実行・警告）を出す位置。起点の操作の直下に出し、ページ先頭へ送らない
  * （messaging.md §10.1、#724）。ページ先頭の PageNotice は画面全体の読み込みの失敗だけにする。
  * entries = Select AI feedback の「再読み込み」の下、entryDetail = 選んだ SQL の操作の下、
- * vectorIndex / appFeedback / similarityIndex = 各タブの操作の行（FormActionBar の status）、
+ * vectorIndex / appFeedback = 各タブの操作の行（FormActionBar の status）、
  * appFeedbackList = 履歴の絞り込みの下。
  */
 type ActionResultOrigin =
@@ -143,8 +140,7 @@ type ActionResultOrigin =
   | "entryDetail"
   | "vectorIndex"
   | "appFeedbackList"
-  | "appFeedback"
-  | "similarityIndex";
+  | "appFeedback";
 type ActionResult = { origin: ActionResultOrigin; tone: FeedbackTone; message: string } | null;
 
 const DEFAULT_FEEDBACK_MANAGEMENT_VIEW: FeedbackManagementView = "appFeedback";
@@ -157,7 +153,6 @@ const FEEDBACK_MANAGEMENT_TABS: Array<DbObjectTab<FeedbackManagementView>> = [
   { id: "appFeedback", label: t("feedbackManagement.tabs.appFeedback"), icon: MessageSquareText },
   { id: "entries", label: t("feedbackManagement.tabs.entries"), icon: MessageSquareText },
   { id: "vectorIndex", label: t("feedbackManagement.tabs.vectorIndex"), icon: DatabaseZap },
-  { id: "similarityIndex", label: t("feedbackManagement.tabs.similarityIndex"), icon: DatabaseZap },
 ];
 
 function profileOptionLabel(profile: SelectAiDbProfile) {
@@ -177,7 +172,7 @@ function roundThreshold(value: number) {
 }
 
 function resolveFeedbackManagementView(tab: string | null): FeedbackManagementView {
-  if (tab === "appFeedback" || tab === "entries" || tab === "vectorIndex" || tab === "similarityIndex") {
+  if (tab === "appFeedback" || tab === "entries" || tab === "vectorIndex") {
     return tab;
   }
   return DEFAULT_FEEDBACK_MANAGEMENT_VIEW;
@@ -219,8 +214,6 @@ export function FeedbackManagementPage() {
   const feedbackPaging = useWorkspacePaging("appFeedbackPaging");
   // Select AI feedback のページ番号と表示件数（サーバー側の offset 型。作業状態に残す。#1891）。
   const entriesPaging = useWorkspacePaging("selectAiFeedbackEntriesPaging", SELECT_AI_FEEDBACK_PAGE_SIZE);
-  const [feedbackConfig, setFeedbackConfig] = useState<FeedbackSearchConfigData | null>(null);
-  const [savedFeedbackConfig, setSavedFeedbackConfig] = useState<FeedbackSearchConfigData | null>(null);
   const [savedReview, setSavedReview] = useState("");
   const reviewDirtyRef = useRef(false);
   // 初回の読込は mount 時の effect で始まるため、最初から読込中にしておく。
@@ -255,12 +248,6 @@ export function FeedbackManagementPage() {
     [selectAiFeedbackItems, selectedIndex]
   );
   const appFeedbackItems = history;
-  const feedbackConfigDirty = Boolean(
-    feedbackConfig &&
-      savedFeedbackConfig &&
-      (feedbackConfig.similarity_threshold !== savedFeedbackConfig.similarity_threshold ||
-        feedbackConfig.match_limit !== savedFeedbackConfig.match_limit)
-  );
   // 選んだ履歴が今のページに無い（絞り込み・ページ送りで外れた）ときは、別の行へ置き換えずに詳細で知らせる。
   const selectedAppFeedback = useMemo(
     () => appFeedbackItems.find((item) => item.id === selectedFeedbackId) ?? null,
@@ -284,7 +271,7 @@ export function FeedbackManagementPage() {
     tone: "danger",
     dismissOnOverlay: false,
   });
-  useUnsavedChangesGuard(reviewDirty || feedbackConfigDirty, confirmDiscard);
+  useUnsavedChangesGuard(reviewDirty, confirmDiscard);
   const selectReview = async (id: string) => {
     if (loading || id === selectedFeedbackId) return;
     if (reviewDirty && !(await confirmDiscard())) return;
@@ -474,7 +461,6 @@ export function FeedbackManagementPage() {
           dbProfileData,
           appProfileData,
           appFeedbackData,
-          configData,
         ] = await Promise.all([
           apiGet<SelectAiDbProfilesData>(BUSINESS_SELECT_AI_DB_PROFILES_URL, {
             signal,
@@ -483,7 +469,6 @@ export function FeedbackManagementPage() {
             signal,
           }),
           fetchCurrentAppFeedback(signal),
-          apiGet<FeedbackSearchConfigData>("/api/nl2sql/feedback-config", { signal }),
         ]);
         const hasCurrentProfile = dbProfileData.profiles.some(
           (profile) => profile.name === profileName
@@ -509,10 +494,6 @@ export function FeedbackManagementPage() {
         setHistory(appFeedbackData.items);
         setFeedbackTotal(appFeedbackData.total);
         setFeedbackUnfilteredTotal(appFeedbackData.unfiltered_total ?? appFeedbackData.total);
-        if (!feedbackConfigDirty) {
-          setFeedbackConfig(configData);
-          setSavedFeedbackConfig(configData);
-        }
         setLoadedOnce(true);
         setLoadUpdatedAt(Date.now());
         setLoadFailed(false);
@@ -678,14 +659,6 @@ export function FeedbackManagementPage() {
       reviewDirtyRef.current = false;
       setSavedReview(reviewSignature);
       await refreshAppFeedback(currentAppFeedbackPosition(), "current");
-      const publishWarnings = data.similar_history_publish?.warnings ?? [];
-      if (publishWarnings.length > 0) {
-        // 保存は済んでいるので、類似履歴への公開の警告は warning で操作の行に出す。
-        setActionResult({ origin: "appFeedback", tone: "warning", message: publishWarnings.join(" ") });
-      }
-      const publishStatus = data.similar_history_publish?.status ?? "published";
-      const publishedToSimilarHistory =
-        data.rating === "good" && publishStatus !== "skipped" && publishStatus !== "unpublished";
       if (data.select_ai_feedback) {
         const selectAiMessage = data.select_ai_feedback.warnings.join(" ");
         if (data.select_ai_feedback.executed) {
@@ -699,11 +672,7 @@ export function FeedbackManagementPage() {
           });
         }
       } else {
-        toast.success(
-          publishedToSimilarHistory
-            ? t("feedbackManagement.appFeedback.adminSavedAndPublished")
-            : t("feedbackManagement.appFeedback.adminSaved")
-        );
+        toast.success(t("feedbackManagement.appFeedback.adminSaved"));
       }
     } catch (err) {
       showActionError("appFeedback", err, t("feedbackManagement.error.appFeedback"));
@@ -733,23 +702,6 @@ export function FeedbackManagementPage() {
       toast.success(t("feedbackManagement.appFeedback.cleared"));
     } catch (err) {
       showActionError("appFeedback", err, t("feedbackManagement.error.appFeedback"));
-    } finally {
-      setLoading("");
-    }
-  };
-
-  const saveFeedbackConfig = async () => {
-    if (loading) return;
-    if (!feedbackConfig) return;
-    setLoading("feedback-config");
-    setActionResult(null);
-    try {
-      const nextConfig = await apiPatch<FeedbackSearchConfigData>("/api/nl2sql/feedback-config", feedbackConfig);
-      setFeedbackConfig(nextConfig);
-      setSavedFeedbackConfig(nextConfig);
-      toast.success(t("feedbackManagement.similarityIndex.configSaved"));
-    } catch (err) {
-      showActionError("similarityIndex", err, t("feedbackManagement.error.feedbackConfig"));
     } finally {
       setLoading("");
     }
@@ -1383,9 +1335,9 @@ export function FeedbackManagementPage() {
                         <div className="rounded-md border border-border bg-surface p-3">
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.createdAt")}</p>
                           <p className="mt-1 text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
-                          {/* 実行エンジンと処理時間（一覧の行には出さない。#2283）。 */}
-                          <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-engine">
-                            {engineLabel(selectedAppFeedback.engine)} · {formatElapsed(selectedAppFeedback.elapsed_ms)}
+                          {/* 処理時間（一覧の行には出さない。#2283）。 */}
+                          <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-elapsed">
+                            {formatElapsed(selectedAppFeedback.elapsed_ms)}
                           </p>
                           {selectedAppFeedback.training_status && (
                             <div className="mt-2"><StatusBadge variant="info" label={t(`qcm.candidates.status.${selectedAppFeedback.training_status}`)} /></div>
@@ -1602,86 +1554,6 @@ export function FeedbackManagementPage() {
             </DbObjectManagementPanelShell>
           )}
 
-          {activeView === "similarityIndex" && (
-            <DbObjectManagementPanelShell
-              id="feedback-management-panel-similarityIndex"
-              labelledBy="feedback-management-tab-similarityIndex"
-              ariaLabel={t("feedbackManagement.workspace.similarityIndex")}
-              idPrefix="feedback-management-similarity-index"
-              processing={refreshProcessing}
-            >
-              <DbObjectPanelHeader
-                title={t("feedbackManagement.similarityIndex.title")}
-                description={t("feedbackManagement.similarityIndex.hint")}
-                icon={DatabaseZap}
-              />
-              {initialLoading ? (
-                <SettingsFormSkeleton
-                  label={t("feedbackManagement.similarityIndex.loading")}
-                  testId="feedback-similarity-index-loading"
-                />
-              ) : (
-              <>
-              {/* 設定の欄の並びは共通の FormGrid（最大 60rem・2 列。#1891）。 */}
-              <FormGrid>
-                <SimilarityConfigField
-                  id="feedback-similarity-threshold"
-                  label={t("feedbackManagement.similarityIndex.threshold")}
-                  hint={t("feedbackManagement.similarityIndex.thresholdHint")}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={feedbackSearchConfigOrDefault(feedbackConfig).similarity_threshold}
-                  onChange={(value) => {
-                    setFeedbackConfig((current) => ({
-                      similarity_threshold: clamp(value, 0, 1),
-                      match_limit: feedbackSearchConfigOrDefault(current).match_limit,
-                    }));
-                  }}
-                />
-                <SimilarityConfigField
-                  id="feedback-similarity-match-limit"
-                  label={t("feedbackManagement.similarityIndex.matchLimit")}
-                  hint={t("feedbackManagement.similarityIndex.matchLimitHint")}
-                  min={1}
-                  max={20}
-                  step={1}
-                  value={feedbackSearchConfigOrDefault(feedbackConfig).match_limit}
-                  onChange={(value) => {
-                    setFeedbackConfig((current) => ({
-                      similarity_threshold: feedbackSearchConfigOrDefault(current).similarity_threshold,
-                      match_limit: Math.round(clamp(value, 1, 20)),
-                    }));
-                  }}
-                />
-              </FormGrid>
-              <FormActionBar
-                ariaLabel={t("feedbackManagement.similarityIndex.configActions")}
-                testId="feedback-similarity-index-actions"
-                status={
-                  actionResultFor("similarityIndex") ? (
-                    <ActionResultStatus result={actionResultFor("similarityIndex")} />
-                  ) : feedbackConfigDirty ? (
-                    <p className="text-sm text-fg-muted">
-                      {t("feedbackManagement.similarityIndex.configDirty")}
-                    </p>
-                  ) : null
-                }
-                primaryActions={[
-                  {
-                    id: "save-config",
-                    label: t("feedbackManagement.similarityIndex.saveConfig"),
-                    icon: Save,
-                    loading: loading === "feedback-config",
-                    disabled: !feedbackConfig || !feedbackConfigDirty,
-                    onClick: () => void saveFeedbackConfig(),
-                  },
-                ]}
-              />
-              </>
-              )}
-            </DbObjectManagementPanelShell>
-          )}
           </div>
         </fieldset>
       </PageBody>
@@ -1989,7 +1861,7 @@ function AppFeedbackEditorSkeleton() {
   );
 }
 
-/** 設定のタブ（ベクトルインデックス・類似検索インデックス）の最初の読み込み。欄と操作の形の Skeleton。 */
+/** ベクトルインデックスのタブの最初の読み込み。欄と操作の形の Skeleton。 */
 function SettingsFormSkeleton({ label, testId }: { label: string; testId: string }) {
   return (
     <TimedLoadingState
@@ -2047,7 +1919,7 @@ function FeedbackEntryDetailSkeleton() {
 
 /**
  * フィードバック履歴の全幅の一覧（#5071）。desktop は質問・評価（利用者評価と管理者レビュー）・フィードバック日時を
- * 列に分け、狭い画面は質問の下へ補足をまとめる。実行エンジン・処理時間・業務プロファイル・コメントは詳細で見る。
+ * 列に分け、狭い画面は質問の下へ補足をまとめる。処理時間・業務プロファイル・コメントは詳細で見る。
  */
 function FeedbackHistoryList({
   items,
@@ -2157,63 +2029,6 @@ function useNumberDraft(
     },
     onBlur: () => setDraft(null),
   };
-}
-
-function SimilarityConfigField({
-  id,
-  label,
-  hint,
-  min,
-  max,
-  step,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const hintId = `${id}-hint`;
-  const numberDraft = useNumberDraft(value, min, max, onChange);
-  return (
-    <fieldset className="grid gap-2 text-sm font-medium text-fg">
-      <legend className="mb-1">{label}</legend>
-      <input
-        type="range"
-        aria-label={`${label} slider`}
-        aria-describedby={hintId}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.currentTarget.value))}
-        className="w-full accent-accent-emphasis"
-      />
-      {/* 見出しは fieldset の legend が持つので、数値欄のラベルは読み上げだけにする（スライダーと 2 つ目のラベルを出さない。#631）。 */}
-      <TextField
-        id={id}
-        label={label}
-        labelHidden
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        inputMode="decimal"
-        aria-describedby={hintId}
-        // 数値の欄（#1891 の幅の段）。
-        width="xs"
-        {...numberDraft}
-      />
-      <span id={hintId} className="text-xs font-normal leading-5 text-fg-muted">
-        <MessageText text={hint} />
-      </span>
-    </fieldset>
-  );
 }
 
 function SliderNumberField({

@@ -1328,22 +1328,24 @@ class QueryExecutionRecord(OntologyContract):
     result_ref: str = ""
 
 
-_REMOVED_CHAT_FIELDS = frozenset(
+_REMOVED_FIELDS = frozenset(
     {
         "chat",
         "chat_previous_job_id",
         "chat_retry_conversation_id",
         "conversation_history",
         "attachment_ids",
+        # SQL の生成の方式（D-7429）。
+        "engine",
     }
 )
 
 
-def without_removed_chat_fields(value: Any) -> Any:
-    """前のチャットの項目を外す（D-7348 より前に保存した session は、値が空でも項目を持つ）。"""
+def without_removed_fields(value: Any) -> Any:
+    """消した項目を外す（消す前に保存した session は、値が空でも項目を持つ。D-7348・D-7429）。"""
     if not isinstance(value, Mapping):
         return value
-    return {key: item for key, item in value.items() if key not in _REMOVED_CHAT_FIELDS}
+    return {key: item for key, item in value.items() if key not in _REMOVED_FIELDS}
 
 
 class QuerySession(OntologyContract):
@@ -1382,7 +1384,7 @@ class QuerySession(OntologyContract):
     error_message_ja: str = ""
     cancelled_at: datetime | None = None
 
-    _drop_removed = model_validator(mode="before")(without_removed_chat_fields)
+    _drop_removed = model_validator(mode="before")(without_removed_fields)
 
     @field_validator("requirement_usage", mode="before")
     @classmethod

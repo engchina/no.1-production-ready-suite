@@ -836,7 +836,6 @@ export interface QuerySessionPreview {
   is_safe: boolean;
   row_limit: number;
   note?: string;
-  engine?: "select_ai" | "select_ai_agent" | "enterprise_ai_direct";
   engine_meta?: Record<string, OntologyJsonValue>;
   fallback_reason?: string;
   rewritten_question?: string;
@@ -901,7 +900,6 @@ export interface QuerySessionCreateRequest {
   };
   profile_confirmation_token?: string;
   row_limit?: number;
-  engine?: "select_ai" | "select_ai_agent" | "enterprise_ai_direct";
   clarification_mode?: ClarificationMode;
 }
 

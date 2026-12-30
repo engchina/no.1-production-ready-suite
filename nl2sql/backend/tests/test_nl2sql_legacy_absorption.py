@@ -24,7 +24,6 @@ from app.features.nl2sql.models import (
     DbAdminExecuteRequest,
     ExecuteRequest,
     LegacyLearningMaterialData,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     PreviewRequest,
     ProfileRecommendationRequest,
@@ -108,23 +107,6 @@ class FakeOracleGenerator:
         del profile_name, call_timeout_seconds, attributes
         self.questions.append(question)
         return "SELECT * FROM INVOICES"
-
-    def run_select_ai_agent_team(
-        self,
-        *,
-        team_name: str,
-        question: str,
-        expected_profile: str | None = None,
-        tool_name: str,
-        call_timeout_seconds: float | None = None,
-        retry_tool_selection: bool = True,
-    ) -> tuple[str, str]:
-        del team_name, tool_name, call_timeout_seconds, retry_tool_selection
-        self.questions.append(question)
-        return "SELECT * FROM INVOICES", "conversation-1"
-
-    def search_feedback_vector_index(self, **_kwargs: Any) -> list[dict[str, Any]]:
-        return []
 
 
 def test_profile_select_ai_config_max_tokens_bounds() -> None:
@@ -1877,14 +1859,12 @@ def test_oracle_runtime_does_not_append_rules_to_select_ai_questions(
     service.preview(
         PreviewRequest(
             question="売上と請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI,
             profile_id="rules",
         )
     )
     service.preview(
         PreviewRequest(
             question="売上と請求金額を確認したい",
-            engine=Nl2SqlEngine.SELECT_AI_AGENT,
             profile_id="rules",
         )
     )
@@ -1914,76 +1894,6 @@ def test_oracle_runtime_does_not_append_rules_to_select_ai_questions(
     assert "東京ルール" in built
 
 
-def test_enterprise_ai_direct_uses_global_and_profile_learning_material() -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    cast(Any, service)._catalog = SchemaCatalog(
-        refreshed_at="2026-07-11T00:00:00+00:00",
-        tables=[
-            SchemaTable(
-                table_name="INVOICES",
-                logical_name="請求",
-                columns=[
-                    SchemaColumn(
-                        column_name="TOTAL_AMOUNT",
-                        logical_name="売上",
-                        data_type="NUMBER",
-                    ),
-                    SchemaColumn(
-                        column_name="TAX_AMOUNT",
-                        logical_name="請求金額",
-                        data_type="NUMBER",
-                    ),
-                ],
-            )
-        ],
-    )
-    service.import_legacy_terms(
-        filename="terms.xlsx",
-        content=_single_sheet_workbook_bytes(
-            "terms",
-            [["TERM", "DEFINITION"], ["売上", "INVOICES.TOTAL_AMOUNT"]],
-        ),
-    )
-    service.create_profile(
-        Nl2SqlProfile(
-            id="billing-direct",
-            name="請求管理",
-            allowed_tables=["INVOICES"],
-            glossary={"請求金額": "INVOICES.TAX_AMOUNT"},
-            sql_rules=["プロファイル固有ルール"],
-        )
-    )
-    service.import_legacy_rules(
-        filename="rules.xlsx",
-        content=_single_sheet_workbook_bytes(
-            "rules",
-            [["RULE"], ["グローバルルール"]],
-        ),
-    )
-    fake = FakeEnterpriseAiClient(
-        '{"sql":"SELECT TOTAL_AMOUNT FROM INVOICES","explanation":"売上を取得します。"}'
-    )
-    cast(Any, service)._enterprise_ai_client = fake
-
-    service.preview(
-        PreviewRequest(
-            question="売上と請求金額を確認したい",
-            engine=Nl2SqlEngine.ENTERPRISE_AI_DIRECT,
-            profile_id="billing-direct",
-            use_glossary=True,
-        )
-    )
-
-    assert fake.calls
-    assert "売上=INVOICES.TOTAL_AMOUNT" in fake.calls[0]["prompt"]
-    assert "請求金額=INVOICES.TAX_AMOUNT" in fake.calls[0]["prompt"]
-    assert "- 売上: INVOICES.TOTAL_AMOUNT" in fake.calls[0]["context"]
-    assert "- 請求金額: INVOICES.TAX_AMOUNT" in fake.calls[0]["context"]
-    assert "additional_instructions:" in fake.calls[0]["context"]
-    assert "グローバルルール" in fake.calls[0]["context"]
-    assert "プロファイル固有ルール" in fake.calls[0]["context"]
-
-
 async def test_db_profile_drop_endpoint_rejects_legacy_execute_and_runs_with_confirmation(
     monkeypatch: Any,
 ) -> None:
@@ -2008,7 +1918,6 @@ async def test_db_profile_drop_endpoint_rejects_legacy_execute_and_runs_with_con
             captured["confirmation"] = confirmation
             captured["reason"] = reason
             return AssetCleanupData(
-                engine=Nl2SqlEngine.SELECT_AI,
                 executed=True,
                 status="cleaned",
                 profile_name=profile_name,
@@ -2038,7 +1947,7 @@ async def test_db_profile_drop_endpoint_rejects_legacy_execute_and_runs_with_con
     }
 
 
-def test_comment_llm_and_agent_privilege_checks_fallback_without_oracle(
+def test_comment_llm_falls_back_without_enterprise_ai(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
@@ -2053,11 +1962,6 @@ def test_comment_llm_and_agent_privilege_checks_fallback_without_oracle(
     assert comments.suggestions
     assert comments.source == "deterministic"
     assert comments.warnings
-
-    privileges = service.check_select_ai_agent_privileges()
-    assert privileges.runtime == "deterministic"
-    assert privileges.status == "warning"
-    assert privileges.checks
 
 
 def test_comment_llm_generation_uses_enterprise_ai_and_falls_back_on_bad_json() -> None:

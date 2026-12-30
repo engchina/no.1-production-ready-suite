@@ -10,7 +10,7 @@ from test_nl2sql_reverse_access import _service
 from test_nl2sql_structure_roundtrip import StagedClient
 
 from app.features.nl2sql import reverse_generation
-from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import ReverseSqlRequest
 
 
@@ -50,8 +50,8 @@ def test_structured_question_response_is_success_without_retry() -> None:
         "すべての情報を教えてください。",
         '{"question":',
         '{"question":[]}',
-        EnterpriseAiDirectError("timeout", code="timeout", retryable=True),
-        EnterpriseAiDirectError("busy", code="unavailable", retryable=True),
+        EnterpriseAiError("timeout", code="timeout", retryable=True),
+        EnterpriseAiError("busy", code="unavailable", retryable=True),
     ],
 )
 def test_only_failed_question_stage_is_retried(
@@ -104,7 +104,7 @@ def test_retry_exhaustion_keeps_completed_stages(stage: int) -> None:
 
 def test_auth_failure_is_not_retried_or_exposed() -> None:
     service = _service()
-    client = RawClient([EnterpriseAiDirectError("SECRET response", code="authentication")])
+    client = RawClient([EnterpriseAiError("SECRET response", code="authentication")])
     cast(Any, service)._enterprise_ai_client = client
     result = service.reverse_sql_deep(
         ReverseSqlRequest(sql="SELECT ID FROM APP.INVOICES", profile_id="finance")

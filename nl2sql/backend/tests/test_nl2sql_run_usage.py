@@ -3,7 +3,7 @@
 ジョブの trace の span の知らせから、LLM の呼び出しの回数と入力・出力・合計の token を集め、
 実行履歴の行（`usage`）に残すことと、一覧・詳細の API が合計と計測の状態を返すことを確かめる。
 
-- Enterprise AI Direct: OCI Enterprise AI の実の client を httpx の mock で動かす（usage は合成）。
+- ジョブの中の Enterprise AI: 実の client を httpx の mock で動かす（usage は合成）。
 - Select AI: DB の中でモデルを呼ぶので数を作らず「未計測」（DB は fake の接続）。
 - 利用量の記録の無い行（この機能より前）は、一覧・詳細とも未計測（0 にしない）。
 """
@@ -39,7 +39,6 @@ from app.features.nl2sql.models import (
     HistoryItem,
     JobCreateRequest,
     JobStatus,
-    Nl2SqlEngine,
     Nl2SqlProfile,
 )
 from app.features.nl2sql.service import Nl2SqlService
@@ -49,7 +48,7 @@ from app.settings import get_settings
 def _run_direct_job(
     monkeypatch: pytest.MonkeyPatch, responses: list[httpx.Response]
 ) -> tuple[Nl2SqlService, HistoryItem]:
-    """Enterprise AI Direct の SQL 生成のジョブを 1 回実行し、実行履歴の行を返す。"""
+    """Enterprise AI を呼ぶ SQL 生成のジョブを 1 回実行し、実行履歴の行を返す。"""
     monkeypatch.setattr(get_settings(), "nl2sql_job_worker_mode", "external")
     monkeypatch.setattr("time.sleep", lambda _seconds: None)
     pending = list(responses)
@@ -59,7 +58,7 @@ def _run_direct_job(
         return pending.pop(0)
 
     _mock_http(monkeypatch, handler)
-    client = enterprise_ai_client.OciEnterpriseAiDirectClient(_direct_settings())
+    client = enterprise_ai_client.OciEnterpriseAiHttpClient(_direct_settings())
     service = _worker(_repository(), client)  # type: ignore[arg-type]
     created = service.start_job(
         _job_request(), actor_user_uuid="user-1", actor_is_system_admin=True
@@ -138,11 +137,7 @@ def test_select_ai_job_is_unmeasured_without_numbers() -> None:
         Nl2SqlProfile(id="usage_select_ai", name="プロファイル A", allowed_tables=["INVOICES"])
     )
 
-    created = service.start_job(
-        JobCreateRequest(
-            question="合成の質問", engine=Nl2SqlEngine.SELECT_AI, profile_id=profile.id
-        )
-    )
+    created = service.start_job(JobCreateRequest(question="合成の質問", profile_id=profile.id))
     job = _wait_for_job(service, created.job_id)
 
     assert job is not None and job.status == JobStatus.DONE, job

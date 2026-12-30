@@ -47,29 +47,10 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _profile_sync_public_error(
-    exc: Exception,
-    phase: ProfileSyncJobPhase = ProfileSyncJobPhase.SYNCING_ORACLE_PROFILE,
-) -> tuple[str, str]:
-    """既知 Oracle 例外を復旧可能な日本語へ変換し、PL/SQL stack を公開しない。
-
-    Agent アセットの再構築で失敗したときは、DBMS_CLOUD_AI Profile の反映は済んでいるため
-    「Oracle Profile の反映に失敗」とは書かず、失敗した工程を示す。
-    """
+def _profile_sync_public_error(exc: Exception) -> tuple[str, str]:
+    """既知 Oracle 例外を復旧可能な日本語へ変換し、PL/SQL stack を公開しない。"""
     if isinstance(exc, SelectAiCredentialMissingError) or is_credential_missing_oracle_error(exc):
         return SelectAiCredentialMissingError.code, select_ai_credential_missing_message(exc)
-    if phase == ProfileSyncJobPhase.REBUILDING_AGENT_ASSETS:
-        message = "Select AI Agent アセットを再構築できませんでした。"
-        if isinstance(exc, OracleAdapterError) or _ORACLE_ERROR_CODE_RE.search(str(exc)):
-            return (
-                "AGENT_ASSETS_REBUILD_FAILED",
-                f"{message}データベース設定と Select AI Agent の構成を確認してから"
-                "再試行してください。",
-            )
-        detail = str(exc).strip()
-        if detail:
-            message = f"{message} {detail[:500]}"
-        return "AGENT_ASSETS_REBUILD_FAILED", f"{message} 再試行してください。"
     if isinstance(exc, OracleAdapterError) or _ORACLE_ERROR_CODE_RE.search(str(exc)):
         return (
             "PROFILE_SYNC_FAILED",
@@ -126,19 +107,12 @@ class ProfileSyncService:
             raise ValueError("実行には confirmation=ADMIN_EXECUTE が必要です。")
         profile = self._service.get_profile(profile_id)
         original_name = self._profile_original_name(profile)
-        # 要求が省略したら、業務プロファイルの設定（保存のたびに再構築するか）に従う（#1690）。
-        rebuild_agent_assets = (
-            request.rebuild_agent_assets
-            if request.rebuild_agent_assets is not None
-            else bool(getattr(profile, "rebuild_agent_assets_on_save", False))
-        )
         request_hash = hashlib.sha256(
             canonical_json(
                 {
                     "profile_id": profile.id,
                     "profile_etag": profile.etag,
                     "original_name": original_name,
-                    "rebuild_agent_assets": rebuild_agent_assets,
                 }
             ).encode("utf-8")
         ).hexdigest()
@@ -158,7 +132,6 @@ class ProfileSyncService:
                 profile_id=profile.id,
                 profile_etag=profile.etag,
                 original_name=original_name,
-                rebuild_agent_assets=rebuild_agent_assets,
                 created_at=_now(),
                 deadline_at=self._new_deadline(),
             )
@@ -264,7 +237,7 @@ class ProfileSyncService:
                 job_id,
                 "PROFILE_SYNC_TIMEOUT",
                 "Oracle 反映の実行期限を超えました。反映済みの可能性があるため、"
-                "Oracle Profile と Agent の状態を確認してから再試行してください。",
+                "Oracle Profile の状態を確認してから再試行してください。",
             )
             return self.peek(job_id)
         return job
@@ -305,7 +278,7 @@ class ProfileSyncService:
                     job_id,
                     "PROFILE_SYNC_INTERRUPTED",
                     "サーバーの停止により Oracle 反映の結果を確認できません。"
-                    "Oracle Profile と Agent の状態を確認してから再試行してください。",
+                    "Oracle Profile の状態を確認してから再試行してください。",
                 )
             except Exception as exc:
                 logger.error(
@@ -368,7 +341,6 @@ class ProfileSyncService:
             profile_id=profile.id,
             profile_etag=profile.etag,
             original_name=previous.original_name.strip() or self._profile_original_name(profile),
-            rebuild_agent_assets=previous.rebuild_agent_assets,
             retry_of_job_id=previous.job_id,
             created_at=_now(),
             deadline_at=self._new_deadline(),
@@ -474,20 +446,6 @@ class ProfileSyncService:
                 )
                 running = running.model_copy(update={"profile_etag": profile.etag})
                 document = self._save_owned(running, document)
-            if running.rebuild_agent_assets:
-                running = running.model_copy(
-                    update={"phase": ProfileSyncJobPhase.REBUILDING_AGENT_ASSETS}
-                )
-                document = self._save_owned(running, document)
-                self._assert_execution(document)
-                agent_result = self._service.refresh_select_ai_agent_assets(
-                    running.profile_id, profile_already_synced=True
-                )
-                if not agent_result.refreshed:
-                    raise RuntimeError(
-                        agent_result.warning or "Select AI Agent asset の再構築に失敗しました。"
-                    )
-                running = running.model_copy(update={"agent_result": agent_result})
             running = running.model_copy(update={"phase": ProfileSyncJobPhase.VERIFYING})
             document = self._save_owned(running, document)
             self._assert_current_profile(running)
@@ -510,7 +468,7 @@ class ProfileSyncService:
                 "中断または競合後の Oracle 反映結果を破棄しました。", extra={"job_id": job_id}
             )
         except Exception as exc:
-            code, message = _profile_sync_public_error(exc, running.phase)
+            code, message = _profile_sync_public_error(exc)
             oracle_code_match = _ORACLE_ERROR_CODE_RE.search(str(exc))
             logger.warning(
                 "Oracle Profile の反映に失敗しました。",

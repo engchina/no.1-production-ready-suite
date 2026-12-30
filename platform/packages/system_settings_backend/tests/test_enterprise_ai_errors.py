@@ -99,7 +99,7 @@ def test_model_not_found_actions_point_to_region() -> None:
 def test_model_test_404_tip_is_authorization_not_missing_model() -> None:
     """モデルの接続テストの 404 の案内は、IAM policy・Project を示す（#1684）。"""
     tips = _model_test_troubleshooting(
-        "enterprise_text", f"OCI Enterprise AI HTTP 404: {OCI_404}", "EnterpriseAiDirectError"
+        "enterprise_text", f"OCI Enterprise AI HTTP 404: {OCI_404}", "EnterpriseAiError"
     )
     joined = " ".join(tips)
     assert "generativeaiapikey" in joined

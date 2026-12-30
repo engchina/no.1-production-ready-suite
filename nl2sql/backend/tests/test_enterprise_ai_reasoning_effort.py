@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.settings import EnterpriseAiConfiguredModel, Settings
 
 ENDPOINT = "https://primary.example/openai/v1"
@@ -58,7 +58,7 @@ def payloads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def test_text_and_image_calls_send_each_model_effort(payloads: list[dict[str, Any]]) -> None:
-    client = OciEnterpriseAiDirectClient(_settings("high", "low"))
+    client = OciEnterpriseAiHttpClient(_settings("high", "low"))
 
     client.generate(prompt="質問", context="文脈", system_prompt="指示")
     client.generate_from_image(b"\x89PNG", "読んで")
@@ -71,7 +71,7 @@ def test_text_and_image_calls_send_each_model_effort(payloads: list[dict[str, An
 
 def test_none_effort_sends_no_reasoning(payloads: list[dict[str, Any]]) -> None:
     """none は「送らない」（`reasoning` を入れない）。"""
-    client = OciEnterpriseAiDirectClient(_settings("none", "none"))
+    client = OciEnterpriseAiHttpClient(_settings("none", "none"))
 
     client.generate(prompt="質問", context="文脈", system_prompt="指示")
     client.generate_from_image(b"\x89PNG", "読んで")
@@ -82,7 +82,7 @@ def test_none_effort_sends_no_reasoning(payloads: list[dict[str, Any]]) -> None:
 def test_payload_template_is_left_to_template(payloads: list[dict[str, Any]]) -> None:
     """payload template の構成では、template が送る形をそのまま使う（`reasoning` を足さない）。"""
     template = json.dumps({"model": "{{model}}", "input": "{{user_message}}"})
-    client = OciEnterpriseAiDirectClient(
+    client = OciEnterpriseAiHttpClient(
         _settings("high", oci_enterprise_ai_llm_payload_template=template)
     )
 
@@ -102,7 +102,7 @@ def test_default_effort_is_low(payloads: list[dict[str, Any]]) -> None:
         oci_enterprise_ai_max_retries=0,
     )
 
-    OciEnterpriseAiDirectClient(settings).generate(
+    OciEnterpriseAiHttpClient(settings).generate(
         prompt="質問", context="文脈", system_prompt="指示"
     )
 

@@ -528,12 +528,12 @@ def test_llm_http_failure_guidance_depends_on_kind(status: int, configuration_er
     """設定の誤り（OCI の 404 など）は「もう一度」と案内せず、確かめる所を出す（#1684）。"""
     from pr_system_settings.enterprise_ai_errors import classify_enterprise_ai_http_failure
 
-    from app.features.nl2sql.enterprise_ai_client import EnterpriseAiDirectError
+    from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 
     class _FailingLlm(_ScriptedLlm):
         def generate(self, **kwargs: Any) -> str:
             failure = classify_enterprise_ai_http_failure(status, "synthetic")
-            raise EnterpriseAiDirectError(
+            raise EnterpriseAiError(
                 f"OCI Enterprise AI HTTP {status}: synthetic",
                 code=failure.kind,
                 retryable=failure.retryable,
@@ -2244,7 +2244,6 @@ class _McpJobs:
         from app.features.nl2sql.models import (
             JobData,
             JobStatus,
-            Nl2SqlEngine,
             Nl2SqlResult,
             QueryResults,
             SafetyReport,
@@ -2273,7 +2272,6 @@ class _McpJobs:
             requirement_result=requirement,
             result=Nl2SqlResult(
                 history_id="history-1",
-                engine=Nl2SqlEngine.SELECT_AI,
                 original_question=request.question,
                 rewritten_question=request.question,
                 generated_sql="SELECT SUM(AMOUNT) FROM APP.ORDERS WHERE STATUS = 'SHIPPED'",

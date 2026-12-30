@@ -96,7 +96,7 @@ test("工程の span に名前を付け、実行の全体は行にしない（�
     events({
       queue: { status: "done" },
       prepare_context: { status: "done" },
-      generate_sql: { status: "running", params: { engine: "select_ai" } },
+      generate_sql: { status: "running" },
     }),
   );
   assert.deepEqual(
@@ -104,7 +104,6 @@ test("工程の span に名前を付け、実行の全体は行にしない（�
     ["処理を開始しました", "質問と参照できる表を整理しました", "SQL を生成しています"],
   );
   assert.equal(running[2].status, "running");
-  assert.equal(running[2].detail, "Select AI");
   // 始まっていない段の行は無い（span は始まったときに出る）。
   assert.ok(!running.some((step) => step.status === "pending"));
 });
@@ -112,7 +111,7 @@ test("工程の span に名前を付け、実行の全体は行にしない（�
 test("段の中の span（モデルの呼び出し）は段の下に入れ子で出る", () => {
   const list = events({
     queue: { status: "done" },
-    generate_sql: { status: "running", params: { engine: "enterprise_ai_direct" } },
+    generate_sql: { status: "running" },
     model: { status: "running", kind: null, name: "gen_ai.chat", parent: spanId(1) },
   });
   const steps = view(list);
@@ -127,7 +126,7 @@ test("完了したジョブは参照した表と取得した行数を補足す�
     {
       queue: { status: "done" },
       prepare_context: { status: "done" },
-      generate_sql: { status: "done", params: { engine: "enterprise_ai_direct" } },
+      generate_sql: { status: "done" },
       safety_check: { status: "done", params: { tables: "APP.A, APP.B, APP.C", table_count: 4 } },
       execute_sql: { status: "done", params: { rows: 1234 } },
       format_results: { status: "done" },
@@ -139,17 +138,16 @@ test("完了したジョブは参照した表と取得した行数を補足す�
     steps.map((step) => step.status),
     STEPS.map(() => "done"),
   );
-  assert.equal(steps[2].detail, "Enterprise AI");
   assert.equal(steps[3].detail, "APP.A, APP.B, APP.C ほか 1 件");
   assert.equal(steps[4].label, "SQL を実行しました");
   assert.equal(steps[4].detail, "1,234 行");
   assert.equal(steps[5].label, "SQL の実行結果を表示用に整えました");
   assert.equal(chatProgressTerminalOf(list), "done");
 
-  // 表が 3 件以下なら件数を足さない。未知の生成方法・形の違う値は出さない。
+  // 表が 3 件以下なら件数を足さない。形の違う値は出さない。
   const few = view(
     events({
-      generate_sql: { status: "running", params: { engine: "unknown" } },
+      generate_sql: { status: "running" },
       safety_check: { status: "done", params: { tables: "APP.A", table_count: 1 } },
       execute_sql: { status: "done", params: { rows: "x" } },
     }),
@@ -160,7 +158,7 @@ test("完了したジョブは参照した表と取得した行数を補足す�
 });
 
 test("backend の段の詳細（生成した SQL）を段を開いて見る詳細の先頭にする（#2294）", () => {
-  const list = events({ queue: { status: "done" }, generate_sql: { status: "running", params: { engine: "enterprise_ai_direct" } } });
+  const list = events({ queue: { status: "done" }, generate_sql: { status: "running" } });
   const details = { code: [{ label: "生成した SQL", language: "sql" as const, text: "SELECT 1 FROM DUAL" }] };
   list.push({
     schema_version: 1,
@@ -177,7 +175,6 @@ test("backend の段の詳細（生成した SQL）を段を開いて見る詳�
     status: "done",
     started_at: created,
     finished_at: created,
-    params: { engine: "enterprise_ai_direct" },
     details,
   });
   const steps = view(list);
@@ -190,7 +187,7 @@ test("失敗した段は「〜できませんでした」で、後の段は始�
       {
         queue: { status: "done" },
         prepare_context: { status: "done" },
-        generate_sql: { status: "failed", params: { engine: "select_ai" } },
+        generate_sql: { status: "failed" },
       },
       "failed",
     ),
@@ -200,13 +197,13 @@ test("失敗した段は「〜できませんでした」で、後の段は始�
   assert.equal(steps[2].name, "SQL の生成");
 });
 
-test("Select AI / Agent の SQL で省略した安全性の確認は、未実行と省略の理由（#1523）", () => {
+test("Select AI の SQL で省略した安全性の確認は、未実行と省略の理由（#1523）", () => {
   const steps = view(
     events(
       {
         queue: { status: "done" },
         prepare_context: { status: "done" },
-        generate_sql: { status: "done", params: { engine: "select_ai" } },
+        generate_sql: { status: "done" },
         safety_check: {
           status: "skipped",
           params: { tables: "APP.A", table_count: 1, safety_check_skipped: true },
@@ -257,7 +254,7 @@ test("生成だけのジョブは実行を「未実行」にして結果の整�
 test("DB 管理チャットの SQL の確認は安全性の確認と同じ名前で、補足は文の分類ごとの数", () => {
   const steps = view(
     events({
-      generate_sql: { status: "done", params: { engine: "enterprise_ai_direct" } },
+      generate_sql: { status: "done" },
       check: { status: "done", kind: "db_admin_check", params: { statements: 2, read_only: 1, change: 0, blocked: 1 } },
     }),
   );

@@ -56,7 +56,7 @@ def test_reclaimed_sql_job_discards_late_generation_and_returns_new_state(
     old = _worker(repo)
     new = old if same_service else _worker(repo)
     reached, release = threading.Event(), threading.Event()
-    original = old._generate_selected_engine
+    original = old._generate_sql
     calls: list[str] = []
 
     def blocked(**kwargs: Any) -> Any:
@@ -73,7 +73,7 @@ def test_reclaimed_sql_job_discards_late_generation_and_returns_new_state(
         calls.append(threading.current_thread().name)
         return original_execute(*args, **kwargs)
 
-    monkeypatch.setattr(old, "_generate_selected_engine", blocked)
+    monkeypatch.setattr(old, "_generate_sql", blocked)
     monkeypatch.setattr(old, "execute_sql", execute)
     job = old.start_job(_request())
     thread = threading.Thread(
@@ -125,14 +125,14 @@ def test_reclaimed_sql_job_restarts_steps_from_the_beginning(
     )
     expire(repo, job.job_id)
 
-    original = new._generate_selected_engine
+    original = new._generate_sql
     seen: dict[str, Any] = {}
 
     def generate(**kwargs: Any) -> Any:
         seen.update(repo.get_document("jobs", job.job_id) or {})
         return original(**kwargs)
 
-    monkeypatch.setattr(new, "_generate_selected_engine", generate)
+    monkeypatch.setattr(new, "_generate_sql", generate)
     assert new.run_next_nl2sql_job(job_id=job.job_id, worker_id="new")
     assert seen["attempt"] == 2
     assert [(step["stage"], step["status"]) for step in seen["steps"]] == [

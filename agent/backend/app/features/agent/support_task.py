@@ -112,7 +112,6 @@ MODEL_ID_ARGUMENT = "model_id"
 ANSWER_STYLE_ARGUMENT = "use_answer_style"
 USER_CHOICE_ARGUMENTS: dict[str, tuple[str, ...]] = {
     RAG_CHAT: (MODEL_ID_ARGUMENT, ANSWER_STYLE_ARGUMENT),
-    NL2SQL_QUERY: (MODEL_ID_ARGUMENT,),
 }
 NL2SQL_NEEDS_CLARIFICATION = "needs_clarification"
 # Sandbox でのコマンドの実行（#5128。`sandbox.SANDBOX_RUN_TOOL`）。

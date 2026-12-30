@@ -13,7 +13,6 @@ from uuid import uuid4
 import pytest
 import test_revoked_profile_oracle_live as live
 
-from app.features.nl2sql.models import Nl2SqlEngine as Engine
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationCase as Case,
@@ -58,15 +57,12 @@ class _Export:
     def update(self, **values: Any) -> None:
         self.job = self.repo.save_job(self.job.model_copy(update=values))
 
-    def append(
-        self, case: int = 1, *, engine: Engine = Engine.SELECT_AI, repeat: int = 1, **values: Any
-    ) -> None:
+    def append(self, case: int = 1, *, repeat: int = 1, **values: Any) -> None:
         item = self.job.cases[case - 1]
         row = Result(
             result_id=uuid4().hex,
             job_id=self.job.job_id,
             created_at=self.job.created_at,
-            engine=engine,
             repetition_no=repeat,
             **item.model_dump(),
             **values,
@@ -118,7 +114,7 @@ def export(access: live.Access, live_catalog_adapter: OracleNl2SqlAdapter) -> It
         repo.delete_job(job.job_id)
 
 
-def test_version_is_data_and_engine_counts_have_a_header(export: _Export) -> None:
+def test_version_is_data_and_counts_have_a_header(export: _Export) -> None:
     export.update(
         use_ontology_context=True,
         ontology_release_id=uuid4().hex,
@@ -131,7 +127,7 @@ def test_version_is_data_and_engine_counts_have_a_header(export: _Export) -> Non
     assert rows["オントロジーの公開版ID"][1].value == export.job.ontology_release_id
     assert rows["オントロジーの公開版"][1].value == 7
     assert rows["用語集"][1].value == "使う"
-    assert rows["エンジン"][0].font.bold
+    assert rows["生成成功率"][0].font.bold
     assert not rows["オントロジーの公開版"][1].font.bold
 
 
@@ -213,7 +209,7 @@ def test_failed_empty_job_exports_no_phantom_rows(export: _Export) -> None:
     export.update(status=Status.FAILED)
     book = export.book()
     assert book["評価結果"].max_row == 1
-    assert book["評価結果"].auto_filter.ref == "A1:AA1"
+    assert book["評価結果"].auto_filter.ref == "A1:Z1"
     assert dict((row[0], row[1]) for row in book["概要"].values)["状態"] == "failed"
 
 
@@ -249,7 +245,7 @@ def test_excel_formula_like_values_are_plain_text(export: _Export) -> None:
     book = export.book()
     assert not any(cell.data_type == "f" for sheet in book for row in sheet.rows for cell in row)
     assert book["概要"]["B3"].value == "=3+3"
-    assert [book["評価結果"][cell].value for cell in ("B2", "D2", "H2", "Y2")] == [
+    assert [book["評価結果"][cell].value for cell in ("B2", "D2", "G2", "X2")] == [
         "=2+2",
         "=1+1",
         "=4+4",
@@ -292,8 +288,7 @@ def test_generation_and_judgement_errors_remain_separate(export: _Export) -> Non
         "判定の失敗",
         "SELECT 2 FROM dual",
     )
-    assert next(row for row in export.book()["概要"].values if row[0] == "Select AI") == (
-        "Select AI",
+    assert list(export.book()["概要"].values)[-1][:7] == (
         0.5,
         0,
         0,
@@ -304,37 +299,18 @@ def test_generation_and_judgement_errors_remain_separate(export: _Export) -> Non
     )
 
 
-def test_checked_and_skipped_safety_checks_differ_by_engine(export: _Export) -> None:
-    export.update(engines=[Engine.SELECT_AI, Engine.ENTERPRISE_AI_DIRECT], total_attempts=2)
+def test_skipped_safety_check_is_written_as_skipped(export: _Export) -> None:
     export.append(deterministic_analysis=Analysis(safety_checked=False))
-    export.append(
-        engine=Engine.ENTERPRISE_AI_DIRECT,
-        deterministic_analysis=Analysis(
-            is_safe=True, is_select_only=True, referenced_objects=["A", "B"]
-        ),
-    )
-    rows = {row["エンジン"]: row for row in export.details()}
-    assert rows["Select AI"]["SELECTのみ"] == "省略"
-    assert rows["Enterprise AI Direct"]["SELECTのみ"] == "OK"
-    assert rows["Enterprise AI Direct"]["参照オブジェクト"] == "A\nB"
+    assert export.details()[0]["SELECTのみ"] == "省略"
 
 
-def test_repeated_sql_consistency_and_counts_are_per_engine(export: _Export) -> None:
-    export.update(
-        engines=[Engine.SELECT_AI, Engine.SELECT_AI_AGENT], repeat_count=2, total_attempts=4
-    )
-    for engine in export.job.engines:
-        for repeat in (1, 2):
-            sql = f"SELECT {repeat if engine == Engine.SELECT_AI else 1} FROM dual"
-            verdict = (
-                Verdict.CORRECT if sql == export.job.cases[0].expected_sql else Verdict.INCORRECT
-            )
-            export.append(
-                engine=engine, repeat=repeat, generated_sql=sql, normalized_sql=sql, verdict=verdict
-            )
-    summary = {row[0]: row[1:] for row in export.book()["概要"].values}
-    assert summary["Select AI"] == (1, 1, 1, 0, 0, 0.5, 0)
-    assert summary["Select AI Agent"] == (1, 2, 0, 0, 0, 1, 0)
+def test_repeated_sql_consistency_and_counts(export: _Export) -> None:
+    export.update(repeat_count=2, total_attempts=2)
+    for repeat in (1, 2):
+        sql = f"SELECT {repeat} FROM dual"
+        verdict = Verdict.CORRECT if sql == export.job.cases[0].expected_sql else Verdict.INCORRECT
+        export.append(repeat=repeat, generated_sql=sql, normalized_sql=sql, verdict=verdict)
+    assert list(export.book()["概要"].values)[-1][:7] == (1, 1, 1, 0, 0, 0.5, 0)
 
 
 def test_invalid_control_characters_are_removed_only_on_export(export: _Export) -> None:
@@ -388,13 +364,13 @@ def test_uploaded_workbook_is_returned_with_results_on_its_rows(export: _Export)
     assert book["別のシート"].max_row == 2_000
     sheet = book["cases"]
     columns = {cell.value: cell.column for cell in sheet[1]}
-    generated = columns["Select AI（1回目）: 生成SQL"]
+    generated = columns["1回目: 生成SQL"]
     assert [sheet.cell(row, generated).value for row in (2, 3, 4)] == [
         "SELECT 'A' FROM dual",
         None,
         "SELECT 'B' FROM dual",
     ]
-    assert sheet.cell(2, columns["Select AI（2回目）: 状態"]).value == "未実行"
+    assert sheet.cell(2, columns["2回目: 状態"]).value == "未実行"
     assert [sheet.cell(row, 1).value for row in (2, 3, 4)] == ["メモA", "空の行の前", "メモB"]
 
 

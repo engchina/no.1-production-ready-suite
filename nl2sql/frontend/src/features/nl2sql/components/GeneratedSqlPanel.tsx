@@ -14,7 +14,6 @@ import {
 
 import { LogicalStepsList } from "./LogicalStepsList";
 import { t } from "@/lib/i18n";
-import { engineLabel } from "../labels";
 import { QUESTION_FILTER_LABELS, QUESTION_SLOT_LABELS } from "../questionTemplates";
 import {
   groundSqlSemanticGraphOnOntologyGraph,
@@ -501,21 +500,6 @@ export function GeneratedSqlSummary({
               variant={result.safety.is_safe ? "success" : "danger"}
               label={result.safety.is_safe ? t("nl2sql.safety.safe") : t("nl2sql.safety.blocked")}
             />
-            <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-2 py-1 text-xs text-fg">
-              {engineLabel(result.engine)}
-            </span>
-            {result.fallback_reason && (
-              <span
-                data-surface-tint="warning"
-                className="rounded-md bg-warning-subtle px-2 py-1 text-xs text-warning-fg"
-                title={result.fallback_reason}
-                aria-label={t("nl2sql.result.fallbackWithReason", {
-                  reason: result.fallback_reason,
-                })}
-              >
-                {t("nl2sql.result.fallback")}
-              </span>
-            )}
           </div>
         }
         testId="generated-sql-content-actions"
@@ -548,11 +532,6 @@ export function GeneratedSqlSummary({
       >
         <code>{displayedSql}</code>
       </pre>
-      {result.fallback_reason && (
-        <Banner severity="warning" title={t("nl2sql.result.fallbackTitle")}>
-          <span className="[overflow-wrap:anywhere]">{result.fallback_reason}</span>
-        </Banner>
-      )}
       <p className="text-sm leading-6 text-fg">{result.explanation}</p>
       <InterpretationArtifactPanel artifact={result.interpretation} profileId={profileId} />
       <SqlLogicalStepsPanel artifact={result.interpretation} />

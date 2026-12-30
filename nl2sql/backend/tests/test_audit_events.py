@@ -36,11 +36,11 @@ def test_audit_screens_are_menu_names() -> None:
 @pytest.mark.parametrize(
     ("data", "failed"),
     [
-        (AssetRefreshData(engine="select_ai", refreshed=True), False),
-        (AssetRefreshData(engine="select_ai", refreshed=False), True),
-        ([AssetCleanupData(engine="select_ai", executed=True, status="cleaned")], False),
-        ([AssetCleanupData(engine="select_ai", executed=False, status="skipped")], False),
-        ([AssetCleanupData(engine="select_ai", executed=False, status="error")], True),
+        (AssetRefreshData(refreshed=True), False),
+        (AssetRefreshData(refreshed=False), True),
+        ([AssetCleanupData(executed=True, status="cleaned")], False),
+        ([AssetCleanupData(executed=False, status="skipped")], False),
+        ([AssetCleanupData(executed=False, status="error")], True),
     ],
 )
 def test_http_200_without_execution_is_audited_as_a_failure(data: object, failed: bool) -> None:

@@ -154,7 +154,6 @@ export function dbAdminChatGenerateStep(
     id: "generate_sql",
     label: stepLabel("generate_sql", status),
     status,
-    detail: t("chat.engine.enterprise"),
     startedAt: iso(startedAtMs),
     finishedAt: finishedAtMs === undefined ? undefined : iso(finishedAtMs),
   };

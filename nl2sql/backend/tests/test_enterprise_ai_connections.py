@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiDirectClient
+from app.features.nl2sql.enterprise_ai_client import OciEnterpriseAiHttpClient
 from app.main import app
 from app.settings import EnterpriseAiConfiguredModel, Settings
 
@@ -77,7 +77,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
 def test_text_and_vision_calls_use_each_model_connection(
     recorded: list[tuple[str, str, str]],
 ) -> None:
-    client = OciEnterpriseAiDirectClient(_settings())
+    client = OciEnterpriseAiHttpClient(_settings())
 
     client.generate(prompt="質問", context="", system_prompt="日本語で答える")
     client.generate_from_image(b"jpeg", "説明してください")
@@ -87,7 +87,7 @@ def test_text_and_vision_calls_use_each_model_connection(
 
 def test_text_model_on_secondary_uses_secondary(recorded: list[tuple[str, str, str]]) -> None:
     settings = _settings(oci_enterprise_ai_default_text_model="vision-b")
-    client = OciEnterpriseAiDirectClient(settings)
+    client = OciEnterpriseAiHttpClient(settings)
 
     client.generate(prompt="質問", context="", system_prompt="日本語で答える")
 
@@ -99,7 +99,7 @@ def test_text_model_on_tertiary_uses_tertiary_without_project(
 ) -> None:
     """ターシャリ接続（Project OCID なし）は Responses API を OpenAI-Project ヘッダーなしで呼ぶ。"""
     settings = _settings(oci_enterprise_ai_default_text_model="gpt-c")
-    client = OciEnterpriseAiDirectClient(settings)
+    client = OciEnterpriseAiHttpClient(settings)
 
     assert client.is_configured() is True
     client.generate(prompt="質問", context="", system_prompt="日本語で答える")
@@ -108,9 +108,9 @@ def test_text_model_on_tertiary_uses_tertiary_without_project(
 
 
 def test_is_configured_checks_text_model_connection() -> None:
-    assert OciEnterpriseAiDirectClient(_settings()).is_configured() is True
+    assert OciEnterpriseAiHttpClient(_settings()).is_configured() is True
     assert (
-        OciEnterpriseAiDirectClient(
+        OciEnterpriseAiHttpClient(
             _settings(
                 oci_enterprise_ai_default_text_model="vision-b",
                 oci_enterprise_ai_secondary_api_key="",

@@ -128,6 +128,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         31,
         32,
         33,
+        34,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -683,7 +684,12 @@ def test_selective_plan_only_applies_versions_for_missing_evaluation_objects() -
         ],
     )
 
-    assert [migration.version for migration in manager._plan_migrations(status)] == [7, 8]
+    assert [migration.version for migration in manager._plan_migrations(status)] == [
+        7,
+        8,
+        17,
+        34,
+    ]
 
 
 def test_selective_plan_replays_only_owner_of_one_missing_object() -> None:
@@ -695,6 +701,21 @@ def test_selective_plan_replays_only_owner_of_one_missing_object() -> None:
     )
 
     assert [migration.version for migration in manager._plan_migrations(status)] == [8]
+
+
+def test_selective_plan_replays_later_changes_of_a_recreated_table() -> None:
+    """作り直す表には、後の版の変更（ENGINE の列を消す 034 など）も当てる（#7429）。"""
+    status = _partial_status(
+        applied_versions=[migration.version for migration in MIGRATIONS],
+        pending_versions=[],
+        missing_objects=[
+            ("NL2SQL_EVALUATION_JOBS", "TABLE"),
+            ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
+        ],
+    )
+
+    plan = SystemSchemaManager()._plan_migrations(status)
+    assert [migration.version for migration in plan] == [8, 17, 34]
 
 
 def test_selective_plan_replays_only_checksum_mismatch() -> None:
@@ -713,7 +734,27 @@ class _IncrementalWorkflowManager(_WorkflowManager):
         super().__init__("partial")
         self.before = _partial_status(
             applied_versions=[0, 1, 2, 3, 5, 6],
-            pending_versions=[7, 8, 9, 15, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33],
+            pending_versions=[
+                7,
+                8,
+                9,
+                15,
+                17,
+                18,
+                19,
+                21,
+                23,
+                24,
+                25,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+            ],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
                 ("NL2SQL_EVALUATION_RESULTS", "TABLE"),
@@ -751,6 +792,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
         31,
         32,
         33,
+        34,
     ]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
@@ -1598,7 +1640,7 @@ class _UnapprovedManager(_WorkflowManager):
         note = {"name": "031_move_admin_audit_log", "description": "監査の行を移して消す"}
         return {
             **super()._status_on(connection),
-            "pending_versions": [] if self.ready else [31, 32, 33],
+            "pending_versions": [] if self.ready else [31, 32, 33, 34],
             "pending_destructive_migrations": [] if self.ready else [note],
         }
 
@@ -1612,12 +1654,22 @@ def test_initialize_stops_before_moving_the_audit_without_approval() -> None:
     assert error.value.status_code == 409
     assert manager.applied_migrations == []
     assert manager.initialize(allow_destructive=True)["status"] == "ready"
-    assert manager.applied_migrations == [31, 32, 33]
+    assert manager.applied_migrations == [31, 32, 33, 34]
 
 
 @pytest.mark.parametrize(
     ("missing", "expected"),
-    [(False, ["031_move_admin_audit_log", "033_remove_sql_chat_data"]), (True, [])],
+    [
+        (
+            False,
+            [
+                "031_move_admin_audit_log",
+                "033_remove_sql_chat_data",
+                "034_evaluation_select_ai_only",
+            ],
+        ),
+        (True, []),
+    ],
 )
 def test_status_asks_for_approval_only_when_rows_can_be_lost(
     missing: bool, expected: list[str], monkeypatch: pytest.MonkeyPatch

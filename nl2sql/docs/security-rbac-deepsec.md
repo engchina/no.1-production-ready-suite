@@ -1,10 +1,10 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # アプリケーション認証・RBAC・Deep Data Security 運用ガイド
@@ -30,9 +30,9 @@ schema refresh は `nl2sql.schema.refresh`、schema 参照は `nl2sql.schema.rea
 同じ方針で、SQL 生成と SELECT SQL 実行も capability を分ける。`menu.query` は
 `nl2sql.query.generate` / `nl2sql.sql.execute` / `nl2sql.feedback.write` を継承し、SQL 生成 API、
 直接実行、本人履歴への feedback 登録を利用できる。`menu.direct_sql` は `nl2sql.sql.execute` だけを
-継承し、`/api/nl2sql/jobs`、`recommend-profile`、`rewrite`、`similar-history` などの生成補助 API は
-利用できない。feedback 管理一覧、admin review、feedback index/config は `nl2sql.feedback.manage` を
-要求し、普通ユーザーは自分の履歴にだけ feedback を登録できる。Select AI / Agent の低レベル資産 API は
+継承し、`/api/nl2sql/jobs`、`recommend-profile`、`rewrite` などの生成補助 API は
+利用できない。feedback 管理一覧、admin review は `nl2sql.feedback.manage` を
+要求し、普通ユーザーは自分の履歴にだけ feedback を登録できる。Select AI の低レベル資産 API は
 `nl2sql.select_ai_assets.read` / `refresh` / `manage`、sample data は
 `nl2sql.sample_data.manage`、legacy learning material は `nl2sql.learning_material.manage`、
 diagnostics は `nl2sql.system_status.read`、persistence recover は `nl2sql.persistence.recover` で制御する。
@@ -276,7 +276,7 @@ context へ設定した data pool で実行する。
 （`PLATFORM_AUDIT_LOGS`）に残し、SQL の全文はシステム管理者だけが読める（#2264・#7232）。
 
 データ準備の `/db-admin-chat`（DB 管理チャット。#2264）は `menu.db_admin_chat` を持つ利用者（既定は
-system_admin だけ）の画面で、OCI Enterprise AI Direct で生成した SQL を、SELECT を含めて application DB
+system_admin だけ）の画面で、OCI Enterprise AI で生成した SQL を、SELECT を含めて application DB
 user の管理の接続（DeepSec の data plane ではない）で実行する。SELECT 以外は `ADMIN_EXECUTE`（1 つの対象の
 DROP / TRUNCATE は対象の名前）の確認語を要し、方針で止める文（`ALTER SYSTEM`・`DROP USER`・動的 SQL・
 外部への通信のパッケージなど）はコードの規則で止める。API は画面だけで、MCP・API キーからは使えない。
@@ -285,20 +285,17 @@ system_admin は全員の会話、それ以外は自分の会話だけ（他人�
 閲覧と削除だけで、続きの質問・実行・SQL の置き換え・名前の変更は持ち主だけ（403。#3244）。
 詳細は [db-admin-chat.md](./db-admin-chat.md)。
 
-Select AI `DBMS_CLOUD_AI.GENERATE` と Select AI Agent の
-`DBMS_CLOUD_AI_AGENT.RUN_TEAM` / `RUN_TOOL` と会話の `DBMS_CLOUD_AI.CREATE_CONVERSATION` は、非
-`system_admin` の SQL 生成でも `system_admin` と同じ Thin + mTLS の通常 Oracle user 接続で実行し、
+Select AI `DBMS_CLOUD_AI.GENERATE` は、非 `system_admin` の SQL 生成でも `system_admin` と同じ Thin + mTLS の通常 Oracle user 接続で実行し、
 DeepSec context は付けない。NL2SQL job の生成済み SELECT 実行は、非 `system_admin` では DeepSec
 context 付き data connection を使用する。`system_admin`、migration、DeepSec V001 適用、schema
 refresh、profile/credential/asset 管理は通常 Oracle user 接続で実行し、DeepSec context は付けない。
 
-Select AI / Select AI Agent が生成した SQL には、アプリの安全確認（SELECT-only guard・危険な関数・
+Select AI が生成した SQL には、アプリの安全確認（SELECT-only guard・危険な関数・
 bind の placeholder・未承認の関数・他製品のシステムの表・業務プロファイルの表と列の範囲）を掛けない
 （#1523。ユーザーの決定。生成する SQL は既定で SELECT 文）。業務プロファイルの列の制限は、Select AI の
-profile の `object_list` が表の単位のため、この 2 方式では効かない。実行は上の読み取り専用の data
-connection のままなので、非 `system_admin` の行・列は DeepSec の Data Grant で守る。OCI Enterprise AI で
-生成した SQL と、利用者が入力・編集した SQL は従来どおりすべてを確かめる（[sql-generation-job.md](./sql-generation-job.md)
-「生成の方式ごとの安全確認」）。
+profile の `object_list` が表の単位のため、生成した SQL には効かない。実行は上の読み取り専用の data
+connection のままなので、非 `system_admin` の行・列は DeepSec の Data Grant で守る。利用者が
+入力・編集した SQL は従来どおりすべてを確かめる（[sql-generation-job.md](./sql-generation-job.md)「SQL の安全確認」）。
 
 ## 主要な安全境界
 

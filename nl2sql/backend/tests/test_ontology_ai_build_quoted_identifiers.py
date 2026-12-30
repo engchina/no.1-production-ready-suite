@@ -17,7 +17,6 @@ from test_nl2sql_ontology_core import _session_ready_for_sql
 from app.features.nl2sql.models import (
     AllowedObjects,
     MetadataSqlGenerateRequest,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     SchemaCatalog,
     SchemaColumn,
@@ -298,7 +297,6 @@ def test_job_published_context_scope_does_not_uppercase_allowed_objects(
         (),
         {
             "use_ontology_context": True,
-            "engine": Nl2SqlEngine.SELECT_AI,
             "generation_question": "合成の質問",
         },
     )()

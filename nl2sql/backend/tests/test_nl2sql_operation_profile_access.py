@@ -22,11 +22,9 @@ from app.features.nl2sql.models import (
     ClassifierTrainingExampleUpdateRequest,
     ClassifierTrainRequest,
     FeedbackEntriesDeleteRequest,
-    FeedbackIndexRequest,
     FeedbackRating,
     FeedbackRequest,
     HistoryItem,
-    Nl2SqlEngine,
     Nl2SqlProfile,
     ProfileRecommendationRequest,
     ProfileSyncJobData,
@@ -101,7 +99,6 @@ def _quality_job(job_id: str, profile_id: str) -> QualityEvaluationJobSummary:
         job_id=job_id,
         profile_id=profile_id,
         profile_name=f"{profile_id} profile",
-        engines=[Nl2SqlEngine.ENTERPRISE_AI_DIRECT],
         repeat_count=1,
         case_count=1,
         total_attempts=1,
@@ -234,7 +231,6 @@ def _history_item(history_id: str, profile_id: str) -> HistoryItem:
     return HistoryItem(
         id=history_id,
         question=f"{profile_id} の質問",
-        engine=Nl2SqlEngine.SELECT_AI,
         generated_sql="SELECT 1 FROM DUAL",
         created_at=datetime(2026, 9, 3, tzinfo=UTC).isoformat(),
         feedback_rating=FeedbackRating.GOOD,
@@ -294,7 +290,7 @@ def test_quality_evaluation_cancel_delete_enforce_actor_owner(
     assert service.woken == []
 
 
-def test_feedback_learning_routes_enforce_profile_access(
+def test_feedback_routes_enforce_profile_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = Nl2SqlService(store=MemoryNl2SqlStore())
@@ -303,7 +299,6 @@ def test_feedback_learning_routes_enforce_profile_access(
             _history_item("history-a", "profile-a"),
             _history_item("history-b", "profile-b"),
         ]
-        service._feedback_indexed_ids = {"history-a", "history-b"}  # noqa: SLF001
     monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
     request = _request({"profile-a"})
 
@@ -312,12 +307,6 @@ def test_feedback_learning_routes_enforce_profile_access(
 
     entries = nl2sql_router.feedback_entries(request)
     assert [item.profile_id for item in entries.data.items] == ["profile-a"]  # type: ignore[union-attr]
-    assert entries.data.indexed_count == 1  # type: ignore[union-attr]
-
-    index_status = nl2sql_router.feedback_index_status(request)
-    assert index_status.data.source_history_count == 1  # type: ignore[union-attr]
-    assert index_status.data.indexable_count == 1  # type: ignore[union-attr]
-    assert index_status.data.indexed_count == 1  # type: ignore[union-attr]
 
     for call in (
         lambda: nl2sql_router.admin_review_feedback(
@@ -337,8 +326,6 @@ def test_feedback_learning_routes_enforce_profile_access(
             call()
         assert exc_info.value.status_code == 403
 
-    nl2sql_router.rebuild_feedback_index(FeedbackIndexRequest(), request)
-    nl2sql_router.clear_feedback_index(FeedbackIndexRequest(), request)
     assert service.list_feedback_entries().total == 2
 
 
@@ -389,14 +376,8 @@ def test_select_ai_refresh_and_cleanup_require_default_profile_access(
         refresh_select_ai_profile=lambda _profile_id=None: pytest.fail(
             "refresh should be blocked before service call"
         ),
-        refresh_select_ai_agent_assets=lambda _profile_id=None: pytest.fail(
-            "agent refresh should be blocked before service call"
-        ),
         cleanup_select_ai_assets=lambda **_kwargs: pytest.fail(
             "cleanup should be blocked before service call"
-        ),
-        cleanup_select_ai_agent_assets_low_level=lambda _req: pytest.fail(
-            "agent cleanup should be blocked before service call"
         ),
     )
     monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
@@ -404,9 +385,7 @@ def test_select_ai_refresh_and_cleanup_require_default_profile_access(
 
     for call in (
         lambda: nl2sql_router.refresh_select_ai_profile(request),
-        lambda: nl2sql_router.refresh_select_ai_agent_assets(request),
         lambda: nl2sql_router.cleanup_select_ai_assets(AssetCleanupRequest(), request),
-        lambda: nl2sql_router.cleanup_select_ai_agent_assets(AssetCleanupRequest(), request),
     ):
         with pytest.raises(HTTPException) as exc_info:
             call()

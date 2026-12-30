@@ -121,7 +121,7 @@ def _run(
     return finished, model
 
 
-def test_choices_reach_both_products_and_stay_hidden_from_the_model(
+def test_choices_reach_rag_only_and_stay_hidden_from_the_model(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:
     _, model = _run(
@@ -136,7 +136,8 @@ def test_choices_reach_both_products_and_stay_hidden_from_the_model(
     [rag] = mcp.calls_of("rag_chat")
     [sql] = mcp.calls_of("nl2sql_query")
     assert (rag["arguments"]["model_id"], rag["arguments"]["use_answer_style"]) == ("chosen", True)
-    assert sql["arguments"]["model_id"] == "chosen"
+    # SQL は業務プロファイルの LLM Model で作るので、選んだモデルは送らない（D-7429）。
+    assert "model_id" not in sql["arguments"]
     # 個人用の資料のオフは RAG の token の claim だけ（どのツールでも効く）。
     assert rag["claims"]["personal_documents"] == "off"
     assert "personal_documents" not in sql["claims"]

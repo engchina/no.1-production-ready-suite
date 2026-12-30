@@ -3,7 +3,7 @@
 // 処理の経過は実行の trace（span の木）の投影（#3226 の案 A）。span は共通の span の表にあり（開始待ち・準備・生成・
 // 安全性の確認・実行・結果の整形と、その中のモデルの呼び出しなど）、画面は記録ごとの API（`.../trace`。span の表の
 // snapshot）を共有の `useTraceProgressSnapshot` で読んで木にする。ここは工程の span（`kind`）の名前（i18n）と
-// 補足（生成方法・参照した表・行数）を付けるだけにする。状態と時刻は span の実測。
+// 補足（参照した表・行数）を付けるだけにする。状態と時刻は span の実測。
 import {
   chatProgressLabelState,
   createTraceDetailsLabels,
@@ -18,7 +18,6 @@ import {
 
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import { t } from "../../lib/i18n";
-import type { Nl2SqlEngine } from "./types";
 
 type ChatStage =
   | "queue"
@@ -68,12 +67,6 @@ const STAGE_LABELS: Record<ChatStage, Record<ChatProgressLabelState, string>> = 
   },
 };
 
-const ENGINE_LABELS: Record<Nl2SqlEngine, string> = {
-  select_ai: t("chat.engine.selectAi"),
-  select_ai_agent: t("chat.engine.selectAiAgent"),
-  enterprise_ai_direct: t("chat.engine.enterprise"),
-};
-
 /** 共通の部品の文言のうち、NL2SQL の語にそろえるもの（スキップは SQL 生成の画面と同じ「未実行」）。 */
 export const CHAT_PROGRESS_LABELS: Partial<ChatProgressLabels> = {
   summary: (count, duration) => t("chat.progress.summary", { count, duration }),
@@ -105,14 +98,6 @@ function label(stage: ChatStage) {
 
 function count(value: ChatProgressParams[string] | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-}
-
-/** 生成方法の名前（未知の値は出さない）。 */
-function engineDetail(params: ChatProgressParams): string | undefined {
-  const engine = params.engine;
-  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_LABELS, engine)
-    ? ENGINE_LABELS[engine as Nl2SqlEngine]
-    : undefined;
 }
 
 /** 参照した表を短く（backend が渡す最初の数件と「ほか N 件」）。 */
@@ -159,23 +144,20 @@ function dbAdminCheckDetail(params: ChatProgressParams): string | undefined {
  *
  * - 開始待ち（ジョブの作成から worker が処理を始めるまで）: worker が起動していない・混んでいるときに、生成では
  *   なく開始を待っていることが分かる。
- * - 生成の段階の補足は生成方法、安全性の確認（完了）は参照した表、実行（完了）は取得した行数。
- *   Select AI / Select AI Agent の SQL で省略した安全性の確認（未実行）は省略の理由。
+ * - 安全性の確認（完了）は参照した表、実行（完了）は取得した行数。
+ *   Select AI の SQL で省略した安全性の確認（未実行）は省略の理由。
  * - DB 管理チャットの SQL の確認（`db_admin_check`）は安全性の確認と同じ名前で、補足は文の分類ごとの数。
  */
 export const CHAT_PROGRESS_STEP_DEFINITIONS: ChatProgressStepDefinitions = {
   queue: { label: label("queue") },
   prepare_context: { label: label("prepare_context") },
-  generate_sql: {
-    label: label("generate_sql"),
-    detail: (_status, params) => engineDetail(params),
-  },
+  generate_sql: { label: label("generate_sql") },
   safety_check: {
     label: label("safety_check"),
     detail: (status, params) =>
       status === "done"
         ? tablesDetail(params)
-        : // Select AI / Select AI Agent の SQL で省略した（#1523）。
+        : // Select AI の SQL で省略した（#1523）。
           status === "skipped" && params.safety_check_skipped === true
           ? t("chat.progress.safety_check.safetyCheckSkipped")
           : undefined,

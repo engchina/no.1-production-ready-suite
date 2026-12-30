@@ -15,7 +15,6 @@ import pytest
 import test_nl2sql_quality_evaluation_ontology as sample
 
 from app.features.nl2sql import ontology_router
-from app.features.nl2sql.models import Nl2SqlEngine
 from app.features.nl2sql.ontology_build import OntologyBuildService
 from app.features.nl2sql.ontology_markdown_workspace import (
     MarkdownConfirmRequest,
@@ -98,12 +97,9 @@ class _Scenario:
         )
         return workspace.publish(self.profile, request, uuid4().hex, None).revision_id
 
-    def submit(
-        self, *, use: bool = True, engines: list[Nl2SqlEngine] | None = None, repeat: int = 1
-    ) -> str:
+    def submit(self, *, use: bool = True, repeat: int = 1) -> str:
         record = self.service.submit(
             profile_id=self.profile,
-            engines=engines or [Nl2SqlEngine.SELECT_AI],
             repeat_count=repeat,
             content=sample._xlsx([["A", "合成の質問", "SELECT 1 FROM dual"]]),
             filename="synthetic.xlsx",
@@ -271,18 +267,15 @@ def test_empty_pin_survives_worker_restart_after_publication(scenario: _Scenario
     assert job.ontology_release_id == "" and scenario.calls[0]["ontology_context"] is None
 
 
-def test_all_engines_and_repeats_share_publication(scenario: _Scenario) -> None:
+def test_all_repeats_share_publication(scenario: _Scenario) -> None:
     release = scenario.publish("共通の説明")
-    job = scenario.run(scenario.submit(engines=sample._ENGINES, repeat=2))
-    assert job.ontology_release_id == release and job.completed_attempts == 6
-    assert len(scenario.calls) == 6
-    assert {call["engine"] for call in scenario.calls} == set(sample._ENGINES)
+    job = scenario.run(scenario.submit(repeat=3))
+    assert job.ontology_release_id == release and job.completed_attempts == 3
+    assert len(scenario.calls) == 3
     context = scenario.calls[0]["ontology_context"]
     assert "共通の説明" in context
     assert all(call["ontology_context"] == context for call in scenario.calls)
-    assert {
-        (row.engine, row.repetition_no) for row in scenario.history.all_results(job.job_id)
-    } == {(engine, n) for engine in sample._ENGINES for n in (1, 2)}
+    assert {row.repetition_no for row in scenario.history.all_results(job.job_id)} == {1, 2, 3}
 
 
 def test_business_scope_change_blocks_stale_publication(scenario: _Scenario) -> None:

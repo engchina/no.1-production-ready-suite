@@ -21,7 +21,7 @@ import uvicorn
 from pr_system_settings.auth.domain import UserRecord
 from test_nl2sql_operation_profile_access import _history_item
 
-from app.features.nl2sql.models import Nl2SqlEngine, Nl2SqlProfile, SampleDataMutationRequest
+from app.features.nl2sql.models import Nl2SqlProfile, SampleDataMutationRequest
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationJobRecord,
@@ -162,15 +162,12 @@ def access(
                     )
                 )
                 nl2sql_service._history.append(_history_item(profile, profile))
-                nl2sql_service._feedback_indexed_ids.add(profile)
                 now = datetime.now(UTC).isoformat()
-                engine = Nl2SqlEngine.SELECT_AI
                 repo.save_job(
                     QualityEvaluationJobRecord(
                         job_id=profile,
                         profile_id=profile,
                         profile_name=profile,
-                        engines=[engine],
                         repeat_count=1,
                         cases=[],
                         total_attempts=1,
@@ -189,7 +186,6 @@ def access(
                         excel_row=2,
                         question=profile,
                         expected_sql="SELECT 1 FROM DUAL",
-                        engine=engine,
                         repetition_no=1,
                         created_at=now,
                     )
@@ -260,12 +256,6 @@ def test_feedback_list(access: Access) -> None:
 
 def test_learning_entries(access: Access) -> None:
     access.filtered("feedback-entries")
-
-
-def test_feedback_index_counts(access: Access) -> None:
-    assert access.get("feedback-index").json()["data"]["indexed_count"] == 2
-    access.revoke()
-    assert access.get("feedback-index").json()["data"]["indexed_count"] == 1
 
 
 def test_profile_picker(access: Access) -> None:
@@ -350,15 +340,18 @@ def test_profile_picker_invalidates_cache_on_scope_change(access: Access) -> Non
 
 
 def test_empty_grants_do_not_mean_unrestricted(access: Access) -> None:
-    assert access.get("feedback-index").json()["data"]["indexed_count"] == 2
+    before = access.get("feedback-entries").text
+    assert access.removed in before and access.kept in before
     empty = access.store.update_role(
         replace(access.role, allowed_profile_ids=set()), expected_version=access.role.version
     )
-    assert access.get("feedback-index").json()["data"]["indexed_count"] == 0
+    none = access.get("feedback-entries").text
+    assert access.removed not in none and access.kept not in none
     access.forbidden(f"quality-evaluations/{access.kept}/results")
     access.store.update_role(
         replace(access.role, allowed_profile_ids={access.kept}), expected_version=empty.version
     )
-    assert access.get("feedback-index").json()["data"]["indexed_count"] == 1
+    after = access.get("feedback-entries").text
+    assert access.removed not in after and access.kept in after
     access.get(f"quality-evaluations/{access.kept}/results")
     access.forbidden(f"quality-evaluations/{access.removed}/results")

@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL 設定ソース"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-11
+updated: 2026-12-30
 ---
 
 # NL2SQL 設定ソース
@@ -42,8 +42,8 @@ updated: 2026-12-11
 4. `Settings` の既定値（`.env.example` と同じ値）。
 
 secret は例外とし、`PLATFORM_OCI_ENTERPRISE_AI_API_KEY`（セカンダリ接続は `PLATFORM_OCI_ENTERPRISE_AI_SECONDARY_API_KEY`、ターシャリ接続は `PLATFORM_OCI_ENTERPRISE_AI_TERTIARY_API_KEY`、クォータナリ接続は `PLATFORM_OCI_ENTERPRISE_AI_QUATERNARY_API_KEY`）は共通 `.env`（または環境変数）だけから読み込む。
-OCI Enterprise AI の接続はプライマリ接続・セカンダリ接続・ターシャリ接続（OpenAI / OpenAI 互換 API 向け。#786）の 3 つまでで、NL2SQL の Enterprise AI Direct・接続テスト・診断は、呼ぶモデル（既定のテキストモデル・既定の Vision モデル）の接続を使う（#533 / #542 / #786。`platform/README.md` の「OCI Enterprise AI のプライマリ接続・セカンダリ接続・ターシャリ接続」）。
-クォータナリ接続（Anthropic Claude の Messages API。#5546）のモデルは、Enterprise AI Direct の全経路（`backend/app/features/nl2sql/enterprise_ai_client.py` の `_post_json`）で共通の部品 `pr_anthropic_messages` から呼び、応答を Responses API と同じ形に写す（出力の上限・推論の量・送り直し・応答の検査は同じ）。`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` / `*_RESPONSE_PATH`（VLM も同じ）は OpenAI 互換 API 用なので、この接続のモデルには使わない。
+OCI Enterprise AI の接続はプライマリ接続・セカンダリ接続・ターシャリ接続（OpenAI / OpenAI 互換 API 向け。#786）の 3 つまでで、NL2SQL の Enterprise AI の呼び出し（DB 管理チャット・SQL の解析・コメントの生成・回答前の確認・SQL 論理構造からの再生成・評価の判定など。質問からの SQL の生成は Select AI）・接続テスト・診断は、呼ぶモデル（既定のテキストモデル・既定の Vision モデル）の接続を使う（#533 / #542 / #786。`platform/README.md` の「OCI Enterprise AI のプライマリ接続・セカンダリ接続・ターシャリ接続」）。
+クォータナリ接続（Anthropic Claude の Messages API。#5546）のモデルは、Enterprise AI の全経路（`backend/app/features/nl2sql/enterprise_ai_client.py` の `_post_json`）で共通の部品 `pr_anthropic_messages` から呼び、応答を Responses API と同じ形に写す（出力の上限・推論の量・送り直し・応答の検査は同じ）。`PLATFORM_OCI_ENTERPRISE_AI_LLM_PAYLOAD_TEMPLATE` / `*_RESPONSE_PATH`（VLM も同じ）は OpenAI 互換 API 用なので、この接続のモデルには使わない。
 旧 v1 `model-settings.json` の key は環境 key がない場合に限り一時的に読み込める。
 次回のモデル設定保存で `.env` へ移し、secret を含まない v2 JSON へ更新する。
 API 応答は `has_api_key`、`secret_source`、`legacy_secret_detected` だけを返す。
@@ -68,7 +68,7 @@ stable JSON を返す。設定値は出力しない。終了コードが 0 以�
 非 local 環境は起動時に `PLATFORM_AUTH_MODE=authenticated` を必須とする。認証を有効にする場合は
 `PLATFORM_AUTH_COOKIE_SECURE=true` も必須とする。
 
-## Select AI と Select AI Agent の Max Tokens
+## Select AI の Max Tokens
 
 業務プロファイルの **Max Tokens** は 1 回の生成で要求する出力トークン数で、既定は 32,000。保存した値を Oracle に反映する際、同じモデル ID と OCI リージョンの接続が「システム設定 › モデル」に登録されていれば、その出力上限と保存値の小さい方を使用する。モデル未指定で Oracle が選ぶ場合や、対応する登録がない場合は保存値を使う。
 
