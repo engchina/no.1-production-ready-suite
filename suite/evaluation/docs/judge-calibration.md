@@ -27,7 +27,7 @@ LLM による回答の判定（`suite-evaluation judge`）を、人手の判定�
 | 6 | 運用者 | 人手の判定（LabelSet の JSON）を書く | `suite-evaluation label-import --adjudicated --output` |
 | 7 | 運用者 | 判定のモデルで校正し、結果を記録する | `suite-evaluation calibrate` |
 
-**RAG の画面に判定の校正は無い（#4781）。** 「品質評価 › テストセットの作成」は本人の評価から標準回答を整理し、既存テンプレート互換の Excel を出力する。[手順](../../../rag/docs/evaluation-testsets.md)。以前の校正データの閲覧・書き出し（`export` API）も #4781 で削除した。本 CLI の記入・校正手順と統計基準は変更しない。
+**RAG の画面に判定の校正は無い（#4781）。** 以前の校正データの閲覧・書き出し（`export` API）も #4781 で削除した。本 CLI の記入・校正手順と統計基準は変更しない。
 
 作るファイル（回答・根拠の本文を含む）は repo に commit せず、repo の直下の `./tmp/<作業の名前>/` に置く。ブックの内容（質問・回答・根拠）を Issue・チャット・repo に書き写さない。
 

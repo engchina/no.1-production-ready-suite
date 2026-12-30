@@ -1189,19 +1189,8 @@ def template_xlsx(documents: Sequence[EvaluationDocumentRef] = ()) -> bytes:
     return evaluation_cases_xlsx([], documents=documents)
 
 
-@dataclass(frozen=True)
-class EvaluationTemplateRow:
-    """テンプレートの列（回答の過程を除く）。根拠は reader が受け付ける原文行のまま保持する。"""
-
-    question: str
-    evidence: Sequence[str] = ()
-    standard_answer: str | None = None
-    expected_verdict: str | None = None
-    group: str | None = None
-
-
 def evaluation_cases_xlsx(
-    rows: Sequence[tuple[str, Sequence[str], str | None] | EvaluationTemplateRow],
+    rows: Sequence[tuple[str, Sequence[str], str | None]],
     *,
     documents: Sequence[EvaluationDocumentRef] = (),
 ) -> bytes:
@@ -1213,18 +1202,8 @@ def evaluation_cases_xlsx(
     sheet = book.active or book.create_sheet()
     sheet.title = CASES_SHEET_TITLE
     _write_header(sheet, HEADERS, notes=_HEADER_NOTES)
-    for value in rows:
-        row = value if isinstance(value, EvaluationTemplateRow) else EvaluationTemplateRow(*value)
-        _append_text_row(
-            sheet,
-            [
-                row.question,
-                "\n".join(row.evidence),
-                row.standard_answer or "",
-                row.expected_verdict or "",
-                row.group or "",
-            ],
-        )
+    for question, evidence, standard_answer in rows:
+        _append_text_row(sheet, [question, "\n".join(evidence), standard_answer or ""])
     _set_widths(sheet, _COLUMN_WIDTHS)
     _wrap(sheet, min_row=2)
     sheet.freeze_panes = "A2"

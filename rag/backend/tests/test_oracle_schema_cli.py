@@ -149,7 +149,6 @@ def test_oracle_schema_manifest_is_deterministic() -> None:
         "evaluation_source_workbooks",
         "evaluation_jobs",
         "evaluation_job_case_results",
-        "evaluation_testsets",
         "role_access",
     ]
     assert all(section["statement_count"] > 0 for section in manifest["sections"])
@@ -517,7 +516,7 @@ def test_oracle_schema_migration_sql_adds_ingestion_job_attempt_counters() -> No
     assert "SET ''$.chunk_delimiter'' = ''\\n\\n''" in jsonl_migration
     assert "= ''fixed_delimiter''" in jsonl_migration
     assert "DROP" not in jsonl_migration and "DELETE" not in jsonl_migration
-    assert len(statements) == 227
+    assert len(statements) == 228
     assert all(
         statement.startswith(
             (
@@ -737,6 +736,7 @@ def test_oracle_schema_migration_manifest_is_deterministic() -> None:
         "20261228_7354_retire_rag_chat",
         "20261230_7456_evaluation_search_only",
         "20261230_7472_evaluation_answer_model",
+        "20261230_7476_retire_evaluation_testsets",
     ]
 
 

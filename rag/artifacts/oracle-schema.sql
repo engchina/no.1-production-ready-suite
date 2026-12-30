@@ -1443,6 +1443,7 @@ CREATE TABLE rag_evaluation_jobs (
     search_answer_profile_id VARCHAR2(128),
     expanded                NUMBER(1) DEFAULT 0 NOT NULL,
     generate_answer         NUMBER(1) DEFAULT 1 NOT NULL,
+    answer_model_id         VARCHAR2(256 CHAR),
     user_uuid               VARCHAR2(64),
     created_at              TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
     started_at              TIMESTAMP WITH TIME ZONE,
@@ -1479,22 +1480,6 @@ CREATE TABLE rag_evaluation_job_case_results (
     CONSTRAINT rag_evaluation_job_case_results_job_fk FOREIGN KEY (job_id)
         REFERENCES rag_evaluation_jobs (job_id) ON DELETE CASCADE
 )
-
--- section: evaluation_testsets
-CREATE TABLE rag_evaluation_testsets (
-    draft_id VARCHAR2(64) PRIMARY KEY,
-    tenant_id_hash VARCHAR2(64),
-    user_id_hash VARCHAR2(64) NOT NULL,
-    name VARCHAR2(200 CHAR) NOT NULL,
-    revision NUMBER(10) NOT NULL,
-    item_count NUMBER(10) NOT NULL,
-    confirmed_count NUMBER(10) NOT NULL,
-    draft_json JSON NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
-);
-CREATE INDEX rag_evaluation_testsets_owner_idx
-    ON rag_evaluation_testsets (tenant_id_hash, user_id_hash, updated_at DESC)
 
 -- section: role_access
 CREATE TABLE rag_role_permissions (
