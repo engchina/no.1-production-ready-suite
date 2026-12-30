@@ -50,12 +50,8 @@ export const ja = {
   "settings.selectAiCredential.subtitle": "Select AI 用の OCI 認証情報を管理します。",
   "settings.database.loading": "データベース設定を読み込んでいます",
   "settings.database.selectAiCredential.title": "Select AI Credential",
-  "settings.database.selectAiCredential.field.region": "Select AI 既定リージョン",
-  "settings.database.selectAiCredential.field.regionHelper": "新しい業務プロファイルの初期値です。Credential の作成には使いません。",
   "settings.database.selectAiCredential.progress.creating": "Select AI の Credential を作成しています",
   "settings.database.selectAiCredential.progress.recreating": "Select AI の Credential を再作成しています",
-  "settings.database.selectAiCredential.success":
-    "Select AI Credential を作成し、既定リージョンを保存しました。",
 
   "knowledgeBasePicker.selectAll": "すべて選択",
   "knowledgeBasePicker.clear": "選択をすべて解除",

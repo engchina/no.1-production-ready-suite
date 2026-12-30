@@ -1,6 +1,6 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 2.1.0
+version: 2.2.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
@@ -30,7 +30,7 @@ schema refresh は `nl2sql.schema.refresh`、schema 参照は `nl2sql.schema.rea
 同じ方針で、SQL 生成と SELECT SQL 実行も capability を分ける。`menu.query` は
 `nl2sql.query.generate` / `nl2sql.sql.execute` / `nl2sql.feedback.write` を継承し、SQL 生成 API、
 直接実行、本人履歴への feedback 登録を利用できる。`menu.direct_sql` は `nl2sql.sql.execute` だけを
-継承し、`/api/nl2sql/jobs`、`recommend-profile`、`rewrite` などの生成補助 API は
+継承し、`/api/nl2sql/jobs`、`rewrite` などの生成補助 API は
 利用できない。feedback 管理一覧、admin review は `nl2sql.feedback.manage` を
 要求し、普通ユーザーは自分の履歴にだけ feedback を登録できる。Select AI の低レベル資産 API は
 `nl2sql.select_ai_assets.read` / `refresh` / `manage`、sample data は

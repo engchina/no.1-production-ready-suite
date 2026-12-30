@@ -132,11 +132,6 @@ const FeedbackManagementPage = lazy(() =>
     default: module.FeedbackManagementPage,
   }))
 );
-const QuestionClassifierModelsPage = lazy(() =>
-  import("@/features/nl2sql/pages/QuestionLearningPage").then((module) => ({
-    default: module.QuestionClassifierModelsPage,
-  }))
-);
 const HistoryPage = lazy(() =>
   import("@/features/nl2sql/pages/HistoryPage").then((module) => ({
     default: module.HistoryPage,
@@ -341,11 +336,6 @@ function AuthorizedApplication() {
             <Route path={APP_ROUTES.globalRules} element={<GlobalRulesPage />} />
             <Route path={APP_ROUTES.feedbackManagement} element={<FeedbackManagementPage />} />
             <Route path={APP_ROUTES.learning} element={<Navigate to={APP_ROUTES.feedbackManagement} replace />} />
-            <Route
-              path={APP_ROUTES.questionLearning}
-              element={<Navigate to={APP_ROUTES.questionClassifierModels} replace />}
-            />
-            <Route path={APP_ROUTES.questionClassifierModels} element={<QuestionClassifierModelsPage />} />
             <Route path={APP_ROUTES.history} element={<HistoryPage />} />
             <Route path={APP_ROUTES.evaluation} element={<EvaluationPage />} />
             <Route path={APP_ROUTES.settingsOci} element={<SettingsOciRoute />} />

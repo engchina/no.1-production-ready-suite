@@ -104,8 +104,10 @@ function MenuItems({
             key={action.id}
             role="none"
             className={cn(
+              // 区切り線は通常の操作との境界だけ。先頭の項目の上には引かない（#7444）。
               danger &&
-                (index === 0 || actions[index - 1]?.tone !== "danger") &&
+                index > 0 &&
+                actions[index - 1]?.tone !== "danger" &&
                 "mt-1 border-t border-border pt-1"
             )}
           >

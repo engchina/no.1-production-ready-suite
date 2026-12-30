@@ -1,6 +1,6 @@
 ---
 title: "Backend Concurrency Contract"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
@@ -135,7 +135,7 @@ client は `max_retries=0`、OCI Generative AI の SDK は `NoneRetryStrategy`�
 |---|---|---|---|
 | 業務プロファイルの AI 構築の抽出の組（Q/A・資料）と、資料の PDF の文字の無いページの OCR | `NL2SQL_ONTOLOGY_BUILD_CONCURRENCY`（既定 4） | 組・ページの順に取り込む（統合の順は変わらない）。組の再試行・二分割は今までどおり | 残りの組を呼ばずに job を失敗にする（`LLM_CALL_ABORTED`） |
 | コメント・アノテーションの SQL の生成の組（ドメインは前の組の結果を渡すため順に呼ぶ） | `NL2SQL_METADATA_SQL_CONCURRENCY`（既定 4） | 組の順 | 残りの組を呼ばず、組ごとに規則ベースへ戻す（今までと同じ案内） |
-| Embedding（96 件ずつ。質問分類の学習・オントロジーの埋め込み） | `NL2SQL_EMBEDDING_CONCURRENCY`（既定 2） | 入力の順 | `EmbeddingClientError`（呼び出し側の縮退のまま） |
+| Embedding（96 件ずつ。オントロジーの埋め込み） | `NL2SQL_EMBEDDING_CONCURRENCY`（既定 2） | 入力の順 | `EmbeddingClientError`（呼び出し側の縮退のまま） |
 | SQL生成評価の試行（ケース × 繰り返し。#2059） | `NL2SQL_QUALITY_EVALUATION_CONCURRENCY`（既定 2、1〜8） | 試行はケース・繰り返しの順に始め、結果はその位置に書く（終わる順は問わない） | 残りの試行を始めずに job を失敗にする（`error_message` に直す所） |
 
 SQL生成評価（#2059）の扱い:

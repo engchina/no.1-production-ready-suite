@@ -151,21 +151,11 @@ HTTP_ENTRIES: list[
         },
         _service_target("preview"),
     ),
-    (
-        "/api/nl2sql/recommend-profile",
-        lambda text: {"question": text},
-        _service_target("recommend_profile"),
-    ),
     ("/api/nl2sql/rewrite", lambda text: {"question": text}, _service_target("rewrite")),
     (
         "/api/nl2sql/reverse/question-sql",
         lambda text: {"question": text},
         _service_target("question_to_sql"),
-    ),
-    (
-        "/api/nl2sql/classifier/predict",
-        lambda text: {"question": text},
-        _service_target("predict_classifier"),
     ),
     (
         "/api/nl2sql/feedback",

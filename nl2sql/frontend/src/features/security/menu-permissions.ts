@@ -22,7 +22,6 @@ export const MENU_PERMISSIONS = {
   profiles: "menu.profiles",
   ontologyBuild: "menu.ontology_build",
   feedbackManagement: "menu.feedback_management",
-  questionClassifierModels: "menu.question_classifier_models",
   evaluation: "menu.evaluation",
   securityUsers: "menu.security_users",
   securityRoles: "menu.security_roles",
@@ -156,9 +155,6 @@ const PERMISSION_IMPLIES: Record<string, string[]> = {
     CAPABILITY_PERMISSIONS.selectAiAssetsRead,
     CAPABILITY_PERMISSIONS.selectAiAssetsManage,
   ],
-  [MENU_PERMISSIONS.questionClassifierModels]: [
-    CAPABILITY_PERMISSIONS.profilesRead,
-  ],
   [MENU_PERMISSIONS.evaluation]: [
     CAPABILITY_PERMISSIONS.profilesRead,
     CAPABILITY_PERMISSIONS.queryGenerate,
@@ -233,18 +229,18 @@ const LEGACY_PERMISSION_ALIASES: Record<string, string[]> = {
   "business_views.view": [MENU_PERMISSIONS.profiles],
   "business_views.manage": [MENU_PERMISSIONS.profiles],
   "business_views.use": [MENU_PERMISSIONS.profiles],
+  // 消した画面の権限（#7443）。
+  "menu.question_classifier_models": [],
   "search.view": [],
   "search.execute": [],
   "search.export": [],
   "evaluation.view": [
     MENU_PERMISSIONS.feedbackManagement,
-    MENU_PERMISSIONS.questionClassifierModels,
     MENU_PERMISSIONS.evaluation,
   ],
   "evaluation.run": [MENU_PERMISSIONS.evaluation],
   "evaluation.manage": [
     MENU_PERMISSIONS.feedbackManagement,
-    MENU_PERMISSIONS.questionClassifierModels,
     MENU_PERMISSIONS.evaluation,
   ],
   "settings.oci.view": [MENU_PERMISSIONS.settingsOci],

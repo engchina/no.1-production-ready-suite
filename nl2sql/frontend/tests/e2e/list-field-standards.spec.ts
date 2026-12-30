@@ -29,7 +29,6 @@ const NON_PAGE_ROUTES = new Set<string>([
   APP_ROUTES.forbidden,
   APP_ROUTES.home,
   APP_ROUTES.learning,
-  APP_ROUTES.questionLearning,
   APP_ROUTES.legacyNl2sqlModelLearning,
 ]);
 // 3 製品共通の画面（platform の system-settings。OCI 認証・アップロード保存先・モデル・データベース・外観・ユーザー・

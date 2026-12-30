@@ -332,13 +332,9 @@ function DangerActionsMenu({
           className="min-w-56 max-w-[calc(100vw-1rem)]"
           onKeyDown={handleMenuKeyDown}
         >
-          {actions.map((action, index) => (
-            <div
-              key={action.id}
-              role="none"
-              data-form-action-group-start={index === 0 ? "true" : undefined}
-              className={cn(index === 0 && "border-t border-border pt-1")}
-            >
+          {/* 項目は危険な操作だけなので、区切り線を引かない（#7444）。 */}
+          {actions.map((action) => (
+            <div key={action.id} role="none">
               <DangerMenuItem action={action} onInvoked={() => closeMenu(false)} />
             </div>
           ))}

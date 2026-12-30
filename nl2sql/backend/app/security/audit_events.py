@@ -26,7 +26,6 @@ _EVALUATION = "SQL 生成評価"
 _FEEDBACK = "フィードバック管理"
 _PROFILES = "業務プロファイル"
 _ONTOLOGY = "オントロジー構築"
-_CLASSIFIER = "質問分類モデル管理"
 _DEEPSEC = "Deep Data Security"
 _SYSTEM_TABLES = "システムテーブル"
 
@@ -44,7 +43,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/nl2sql/execute"): operation(_DIRECT, "SQL を実行"),
     ("POST", "/nl2sql/analyze"): NOT_RECORDED,
     ("POST", "/nl2sql/rewrite"): NOT_RECORDED,
-    ("POST", "/nl2sql/recommend-profile"): NOT_RECORDED,
     ("POST", "/nl2sql/ontology/profile-recommendations"): NOT_RECORDED,
     ("POST", "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm"): NOT_RECORDED,
     ("POST", "/nl2sql/query-sessions"): operation(_QUERY, "質問を送信"),
@@ -156,25 +154,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/nl2sql/ontology/proposals/{proposal_id}/reject"): operation(_ONTOLOGY, "提案を却下"),
     ("POST", "/nl2sql/ontology/revisions/{revision_id}/drafts"): operation(
         _ONTOLOGY, "下書きを作成"
-    ),
-    ("POST", "/nl2sql/classifier/predict"): NOT_RECORDED,
-    ("POST", "/nl2sql/classifier/train"): operation(_CLASSIFIER, "モデルを学習"),
-    ("POST", "/nl2sql/classifier/model/import"): operation(_CLASSIFIER, "モデルを取り込み"),
-    ("POST", "/nl2sql/classifier/models/import"): operation(_CLASSIFIER, "モデルを取り込み"),
-    ("POST", "/nl2sql/classifier/training-data/import"): operation(
-        _CLASSIFIER, "学習データを取り込み"
-    ),
-    ("POST", "/nl2sql/classifier/training-data/from-feedback"): operation(
-        _CLASSIFIER, "フィードバックを学習データに追加"
-    ),
-    ("GET", "/nl2sql/classifier/training-data/export.xlsx"): operation(
-        _CLASSIFIER, "学習データを出力"
-    ),
-    ("PATCH", "/nl2sql/classifier/training-data/{example_id}"): operation(
-        _CLASSIFIER, "学習データを更新"
-    ),
-    ("DELETE", "/nl2sql/classifier/training-data/{example_id}"): operation(
-        _CLASSIFIER, "学習データを削除"
     ),
     # ---- Select AI の資産 ----
     ("POST", "/nl2sql/select-ai/profiles/refresh"): operation(_PROFILES, "Select AI を更新"),

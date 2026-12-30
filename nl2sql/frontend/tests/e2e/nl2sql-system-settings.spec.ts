@@ -11,8 +11,6 @@ import { expectLargeActionButton } from "./_helpers/action-button";
 import {
   findClippedFileDropzoneTexts,
   findClippedPlaceholders,
-  findFieldsOffWidthScale,
-  measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
 
@@ -228,7 +226,6 @@ async function mockNl2sqlSettingsApi(page: Page) {
     credential_name: "NL2SQL_OCI_CRED";
     schema_name: string;
     exists: boolean;
-    region: "ap-osaka-1" | "us-chicago-1";
     oci_auth_ready: boolean;
     missing_fields: string[];
     operation: "created" | "recreated" | null;
@@ -236,7 +233,6 @@ async function mockNl2sqlSettingsApi(page: Page) {
     credential_name: "NL2SQL_OCI_CRED" as const,
     schema_name: "ADMIN",
     exists: false,
-    region: "us-chicago-1",
     oci_auth_ready: true,
     missing_fields: [] as string[],
     operation: null as "created" | "recreated" | null,
@@ -306,13 +302,11 @@ async function mockNl2sqlSettingsApi(page: Page) {
   await page.route("**/api/settings/database/select-ai-credential", async (route) => {
     if (route.request().method() === "POST") {
       const request = route.request().postDataJSON() as {
-        region: "ap-osaka-1" | "us-chicago-1";
         recreate: boolean;
       };
       selectAiCredential = {
         ...selectAiCredential,
         exists: true,
-        region: request.region,
         operation: request.recreate ? "recreated" : "created",
       };
     }
@@ -2761,7 +2755,6 @@ test("Select AI Credential を明示確認で作成し、成功状態だけを�
     credential_name: "NL2SQL_OCI_CRED",
     schema_name: "ADMIN",
     exists: false,
-    region: "ap-osaka-1",
     oci_auth_ready: true,
     missing_fields: [],
     operation: null as string | null,
@@ -2770,7 +2763,7 @@ test("Select AI Credential を明示確認で作成し、成功状態だけを�
   await page.route("**/api/settings/database/select-ai-credential", async (route) => {
     if (route.request().method() === "POST") {
       posted = route.request().postDataJSON() as Record<string, unknown>;
-      credential = { ...credential, exists: true, region: "us-chicago-1", operation: "created" };
+      credential = { ...credential, exists: true, operation: "created" };
     }
     await fulfillJson(route, credential);
   });
@@ -2780,8 +2773,8 @@ test("Select AI Credential を明示確認で作成し、成功状態だけを�
   await expect(card.getByRole("heading", { name: "Select AI Credential" })).toBeVisible();
   await expect(card.getByText("NL2SQL_OCI_CRED", { exact: true })).toBeVisible();
   await expect(card.getByText("ADMIN", { exact: true })).toBeVisible();
-  await card.getByRole("combobox", { name: "Select AI 既定リージョン" }).click();
-  await page.getByRole("option", { name: "us-chicago-1" }).click();
+  // 既定リージョンの欄は持たない（業務プロファイルの Region で選ぶ。#7441）。
+  await expect(card.getByRole("combobox")).toHaveCount(0);
   const confirmation = card.getByTestId("execution-confirmation-field").getByRole("textbox");
   const create = card.getByRole("button", { name: "Credential を作成" });
   await expect(create).toBeDisabled();
@@ -2791,7 +2784,6 @@ test("Select AI Credential を明示確認で作成し、成功状態だけを�
 
   await expect.poll(() => posted).not.toBeNull();
   expect(posted).toEqual({
-    region: "us-chicago-1",
     confirmation: "ADMIN_EXECUTE",
     recreate: false,
   });
@@ -2802,43 +2794,6 @@ test("Select AI Credential を明示確認で作成し、成功状態だけを�
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("Select AI Credential のリージョンは短い選択の幅で、placeholder が欄に収まる（#1891）", { tag: "@responsive" }, async ({ page }) => {
-  // 2 つの幅 × ライト / ダークを 1 つの test で回る。
-  test.setTimeout(90_000);
-  await page.unroute("**/api/settings/database/select-ai-credential");
-  await page.route("**/api/settings/database/select-ai-credential", (route) =>
-    fulfillJson(route, {
-      credential_name: "NL2SQL_OCI_CRED",
-      schema_name: "ADMIN",
-      exists: false,
-      region: "ap-osaka-1",
-      oci_auth_ready: true,
-      missing_fields: [],
-      operation: null,
-    })
-  );
-  const projectWidth = page.viewportSize()?.width ?? 1280;
-  const height = page.viewportSize()?.height ?? 900;
-  // 375px の project は 375px だけ、desktop は 1280px と 1920px。
-  const widths = projectWidth < 640 ? [projectWidth] : [1280, 1920];
-  for (const width of widths) {
-    await page.setViewportSize({ width, height });
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      const where = `${width}px ${colorScheme}`;
-      await page.goto("/settings/select-ai-credential");
-      const region = page.getByTestId("select-ai-credential-card").getByRole("combobox", { name: "Select AI 既定リージョン" });
-      await expect(region).toBeVisible();
-      expect(await measureHorizontalOverflow(page), where).toBeLessThanOrEqual(1);
-      expect(await findClippedPlaceholders(page), where).toEqual([]);
-      if (width < 640) continue;
-      expect(await findFieldsOffWidthScale(page), where).toEqual([]);
-      // リージョンは短い選択（sm 12rem = 168px）。
-      expect(Math.abs((await region.boundingBox())!.width - 168), where).toBeLessThanOrEqual(1);
-    }
-  }
-});
-
 test("既存 Select AI Credential の再作成は確認語だけで直接実行する", async ({
   page,
 }) => {
@@ -2847,7 +2802,6 @@ test("既存 Select AI Credential の再作成は確認語だけで直接実行�
     credential_name: "NL2SQL_OCI_CRED",
     schema_name: "ADMIN",
     exists: true,
-    region: "ap-osaka-1",
     oci_auth_ready: true,
     missing_fields: [],
     operation: null,
@@ -2872,7 +2826,6 @@ test("既存 Select AI Credential の再作成は確認語だけで直接実行�
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect.poll(() => recreateRequest).not.toBeNull();
   expect(recreateRequest).toEqual({
-    region: "ap-osaka-1",
     confirmation: "ADMIN_EXECUTE",
     recreate: true,
   });
@@ -2889,7 +2842,6 @@ test("OCI 認証材料不足を 375px で案内し、作成操作を無効化す
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: false,
-      region: "ap-osaka-1",
       oci_auth_ready: false,
       missing_fields: ["fingerprint", "key_file_permissions"],
       operation: null,
@@ -2930,7 +2882,6 @@ test("Select AI Credential 状態の取得中は経過時間付きの読み込�
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: false,
-      region: "us-chicago-1",
       oci_auth_ready: true,
       missing_fields: [],
       operation: null,
@@ -3013,7 +2964,6 @@ test("Select AI Credential 状態の再取得失敗は標準 Banner で知らせ
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: false,
-      region: "ap-osaka-1",
       oci_auth_ready: false,
       missing_fields: ["fingerprint"],
       operation: null,
@@ -3062,7 +3012,6 @@ test("Select AI Credential API 失敗は固定 alert だけに表示し Toast �
       credential_name: "NL2SQL_OCI_CRED",
       schema_name: "ADMIN",
       exists: false,
-      region: "ap-osaka-1",
       oci_auth_ready: true,
       missing_fields: [],
       operation: null,
@@ -3306,7 +3255,7 @@ test("Wallet 更新は未保存 DB ユーザーとパスワードを保持し、
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("Credential 確認は region 変更と実行失敗で解除し、処理中は region を固定する", async ({ page }) => {
+test("Credential 確認は実行失敗で解除する", async ({ page }) => {
   const gate = createRequestGate();
   let creates = 0;
   await page.route("**/api/settings/database/select-ai-credential", async (route) => {
@@ -3315,22 +3264,15 @@ test("Credential 確認は region 変更と実行失敗で解除し、処理中�
       await gate.promise;
       await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Credential 操作失敗" }) });
     } else await fulfillJson(route, { credential_name: "NL2SQL_OCI_CRED", schema_name: "ADMIN", exists: false,
-      region: "us-chicago-1", oci_auth_ready: true, missing_fields: [], operation: null });
+      oci_auth_ready: true, missing_fields: [], operation: null });
   });
   await page.goto("/settings/select-ai-credential");
   const card = page.getByTestId("select-ai-credential-card");
   const field = card.getByRole("textbox", { name: "実行確認語" });
-  const region = card.getByRole("combobox", { name: "Select AI 既定リージョン" });
   const create = card.getByRole("button", { name: "Credential を作成" });
-  await field.fill("ADMIN_EXECUTE");
-  await region.click();
-  await page.getByRole("option", { name: "ap-osaka-1" }).click();
-  await expect(field).toHaveValue("");
-  await expect(create).toBeDisabled();
   await field.fill("ADMIN_EXECUTE");
   await create.click();
   await expect.poll(() => creates).toBe(1);
-  await expect(region).toBeDisabled();
   gate.release();
   await expect(card.getByText("Credential 操作失敗", { exact: true })).toBeVisible();
   await expect(field).toHaveValue("");

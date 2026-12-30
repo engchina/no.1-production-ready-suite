@@ -134,7 +134,9 @@ type ProfileRequiredErrors = Partial<Record<ProfileRequiredField, true>>;
 
 const SELECT_AI_MAX_TOKENS_MIN = 4096;
 const SELECT_AI_MAX_TOKENS_MAX = 32000;
+// backend の models.py の SELECT_AI_DEFAULT_REGION / _MODEL と同じ値（#7441）。
 const SELECT_AI_DEFAULT_REGION = "us-chicago-1";
+const SELECT_AI_DEFAULT_MODEL = "xai.grok-4.7";
 const SELECT_AI_REGION_OPTIONS = [
   { value: "us-chicago-1", label: "us-chicago-1" },
   { value: "ap-osaka-1", label: "ap-osaka-1" },
@@ -165,7 +167,7 @@ const CLARIFICATION_DEFAULT_MAX_ROUNDS = 3;
 const DEFAULT_SELECT_AI_CONFIG: ProfileSelectAiConfig = {
   profile_name: "",
   region: SELECT_AI_DEFAULT_REGION,
-  model: "xai.grok-4.6",
+  model: SELECT_AI_DEFAULT_MODEL,
   embedding_model: "cohere.embed-v4.0",
   max_tokens: SELECT_AI_MAX_TOKENS_MAX,
   enforce_object_list: true,
@@ -292,6 +294,8 @@ function profileToForm(profile: Nl2SqlProfile): ProfileFormState {
   const normalized = normalizeProfile(profile);
   const selectAiConfig: ProfileSelectAiConfig = {
     ...normalized.select_ai_config,
+    // 空で保存されたものは、次の反映で使う既定を見せる（#7441）。
+    model: normalized.select_ai_config.model.trim() || SELECT_AI_DEFAULT_MODEL,
     additional_instructions: mergeAdditionalInstructions(
       normalized.select_ai_config.additional_instructions,
       normalized.sql_rules

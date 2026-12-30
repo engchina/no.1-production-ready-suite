@@ -196,7 +196,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_profile_training_examples_update",
             "test_public_preview_retrieves_by_question_and_ignores_historical_client_context",
             "test_ready",
-            "test_recommend_profile_returns_business_profile_and_rewrite",
             "test_reverse_comments_and_diagnostics",
             "test_sample_import_enables_preview_and_delete",
             "test_schema_catalog_returns_tables_for_picker",
@@ -268,8 +267,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "nl2sql/backend/tests/test_nl2sql_legacy_absorption.py": frozenset(
         {
-            "test_classifier_model_api_exposes_only_single_model_import",
-            "test_classifier_training_data_replace_api_returns_422_without_deleting",
             "test_db_profile_drop_endpoint_rejects_legacy_execute_and_runs_with_confirmation",
         }
     ),

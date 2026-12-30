@@ -64,8 +64,6 @@ test("読み込み中は「〜を読み込んでいます」の具体的なラ�
 test("一括選択は範囲が明確な共通文言を返す", () => {
   assert.equal(t("common.selection.selectAll"), "すべて選択");
   assert.equal(t("common.selection.clearAll"), "選択をすべて解除");
-  assert.equal(t("common.selection.selectVisible"), "表示中をすべて選択");
-  assert.equal(t("common.selection.clearVisible"), "表示中の選択をすべて解除");
   assert.equal(t("common.selection.selectGroup", { name: "APP" }), "APP をすべて選択");
   assert.equal(
     t("common.selection.clearGroup", { name: "APP" }),
