@@ -5924,3 +5924,24 @@ BEGIN
     END IF;
 END;
 /
+
+-- migration: 20261230_7472_evaluation_answer_model
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count
+    FROM user_tab_columns
+    WHERE table_name = 'RAG_EVALUATION_JOBS' AND column_name = 'ANSWER_MODEL_ID';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE
+            'ALTER TABLE rag_evaluation_jobs ADD (answer_model_id VARCHAR2(256 CHAR))';
+    END IF;
+    EXECUTE IMMEDIATE q'[
+        UPDATE rag_evaluation_jobs
+        SET answer_model_id =
+            NULLIF(JSON_VALUE(result_json, '$.run_manifest.models.answer'
+                RETURNING VARCHAR2(256 CHAR)), 'unverified')
+        WHERE answer_model_id IS NULL AND generate_answer = 1
+    ]';
+END;
+/

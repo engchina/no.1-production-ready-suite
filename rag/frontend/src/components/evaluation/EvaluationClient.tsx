@@ -700,6 +700,7 @@ function EvaluationJobSection({
           t("evaluation.job.profile", { profile: evaluationHistoryProfileLabel(job) }),
           t("evaluation.job.expanded", { value: t(job.expanded ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.generateAnswer", { value: t(job.generate_answer ? "search.expanded.on" : "search.expanded.off") }),
+          t("evaluation.job.answerModel", { model: job.answer_model_name ?? "—" }),
           t("evaluation.job.actor", { actor: job.actor_display_name ?? "—" }),
         ]}
       />
