@@ -23,8 +23,8 @@ client = AsgiTestClient(app)
             "cases[0].relevant_document_ids: 配列（[ ]）で指定してください。",
         ),
         (
-            {"cases": [{"id": "a", "query": "q"}], "testset_revision": "x"},
-            "testset_revision: 整数で入力してください。",
+            {"cases": [{"id": "a", "query": "q", "required_evidence": [{"page_start": "x"}]}]},
+            "cases[0].required_evidence[0].page_start: 整数で入力してください。",
         ),
     ],
     ids=["missing", "list-type", "int-parsing"],

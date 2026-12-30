@@ -3,78 +3,42 @@
  * `ja` への組み立てと、キーをどの module に足すかの規則は `../i18n.ts`。
  */
 export const evaluationJa = {
-  "evaluation.testsets.modelLoadError": "回答モデルの候補を読み込めませんでした。",
-  "evaluation.testsets.loadError": "テストセットを読み込めませんでした。",
+  "evaluation.modelLoadError": "回答モデルの候補を読み込めませんでした。",
 
 
-  "evaluation.testsets.pendingHelp": "内容を変更した項目は未確認に戻ります。保存と確認は別の操作です。",
 
-  "evaluation.testsets.noItems": "質問を追加してください。",
 
-  "evaluation.testsets.previous": "前の項目",
 
-  "evaluation.testsets.skip": "後で確認する",
 
-  "evaluation.testsets.referenceHelp": "参考回答は、期待する回答の要点に自動では使いません。内容を確かめてください。",
 
-  "evaluation.testsets.itemNo": "第 {count} 問",
 
-  "evaluation.testsets.itemSelector": "確認する項目",
 
-  "evaluation.testsets.referenceTab": "参考",
 
-  "evaluation.testsets.editTab": "編集",
 
-  "evaluation.testsets.invalid": "選んだ項目すべてに、質問と期待する回答の要点を入力してください。",
 
-  "evaluation.testsets.batchHelp": "質問・期待する回答の要点・根拠を確認した項目だけを評価に使ってください。",
 
-  "evaluation.testsets.batchTitle": "{count} 問を確認済みにしますか？",
 
-  "evaluation.testsets.batch": "選んだ項目を確認済みにする",
-  "evaluation.testsets.batchError": "選んだ項目を確認済みにできませんでした。",
 
-  "evaluation.testsets.deleteHelp": "保存するとこの項目を除外します。過去の評価は変わりません。",
 
-  "evaluation.testsets.deleteTitle": "項目を削除しますか？",
 
-  "evaluation.testsets.deleteItem": "この項目を削除",
 
-  "evaluation.testsets.add": "質問を追加",
 
-  "evaluation.testsets.choose": "テストセットを選ぶ",
 
-  "evaluation.testsets.inputSaved": "保存したテストセット",
 
-  "evaluation.testsets.inputExcel": "Excel をアップロード",
 
-  "evaluation.testsets.runHelp": "確認済み {confirmed} 問を使用します。未確認 {pending} 問は除きます。",
 
-  "evaluation.testsets.runData": "評価するデータ",
 
-  "evaluation.testsets.progress": "確認済み {confirmed} / {total} 問 · 未確認 {pending} 問",
 
-  "evaluation.testsets.run": "確認済み {count} 問で評価",
 
-  "evaluation.testsets.continue": "確認を続ける",
 
-  "evaluation.testsets.preview": "取込内容のプレビュー",
 
-  "evaluation.testsets.manualHelp": "空のテストセットを保存してから質問を追加します。追加時は未確認です。",
 
-  "evaluation.testsets.importPending": "{count} 問を取り込みます。すべて未確認で保存されます。",
 
-  "evaluation.testsets.importError": "Excel を取り込めませんでした。",
 
-  "evaluation.testsets.import": "評価リクエストの Excel",
 
-  "evaluation.testsets.method.manual": "空のテストセットから作る",
 
-  "evaluation.testsets.method.excel": "Excel から取り込む",
 
-  "evaluation.testsets.method.evaluation": "評価結果から作る",
 
-  "evaluation.testsets.method": "作成方法",
   "evaluation.case.scrollLabel": "ケースごとの結果。スクロールできます。",
   "evaluation.case.paginationLabel": "ケースごとの結果のページ",
   "evaluation.input.title": "評価リクエスト",
@@ -180,7 +144,7 @@ export const evaluationJa = {
   "evaluation.case.error": "エラー",
   "evaluation.case.errorStage": "工程: {stage}",
   "evaluation.case.errorUnknown": "理由は trace_id で監査ログを確認してください。",
-  "evaluation.subtitle": "テストセットや Excel で検索・根拠・回答を評価します。",
+  "evaluation.subtitle": "Excel の質問で検索・根拠・回答を評価します。",
   "evaluation.suite.title": "評価の基準",
   "evaluation.suite.thresholdsPreview": "適用される閾値",
   "evaluation.suite.noThresholds": "閾値を指定していないため、合否は失敗したケースの有無だけで判定します。",
@@ -382,62 +346,4 @@ export const evaluationJa = {
   "evaluation.metric.answer_correctness": "回答の正確性",
   "evaluation.metric.answer_correctness.description": "質問への結論・数値・条件が期待する回答の要点と意味上合うかを判定します。期待する回答の要点がなければ未評価です。",
   "evaluation.metric.unassessed": "未評価",
-  // 品質評価 › 評価の実行とテストセットの作成のタブ
-  "evaluation.tabs.label": "品質評価の表示",
-  "evaluation.tabs.run": "評価の実行",
-  "evaluation.testsets.original": "元の入力（保存した時点）",
-  "evaluation.testsets.noOriginalStandard": "元のデータに、期待する回答の要点はありません。",
-  "evaluation.testsets.back": "一覧に戻る",
-  "evaluation.testsets.title": "テストセット",
-  "evaluation.testsets.description": "確認済みの質問を繰り返し評価に使います。",
-  "evaluation.testsets.new": "テストセットを作成",
-  "evaluation.testsets.saveError": "下書きを保存できませんでした。入力内容を残したまま、接続を確認してもう一度保存してください。",
-  "evaluation.testsets.name": "テストセット名",
-  "evaluation.testsets.confirmed": "確認の進み具合",
-  "evaluation.testsets.updated": "更新日時",
-  "evaluation.testsets.empty": "保存したテストセットはありません。",
-  "evaluation.testsets.loading": "テストセットを読み込んでいます",
-  "evaluation.testsets.selectHelp": "本人の完了した評価を選び、整理する項目を選んでください。",
-  "evaluation.testsets.sources": "元にする品質評価",
-  "evaluation.testsets.noSources": "本人が実行した完了済みの評価がありません。",
-  "evaluation.testsets.select": "選択",
-  "evaluation.testsets.selectSource": "評価 {id} を選ぶ",
-  "evaluation.testsets.finished": "終わった日時",
-  "evaluation.testsets.items": "項目",
-  "evaluation.testsets.showItems": "評価の項目を表示する",
-  "evaluation.testsets.showItemsError": "評価の項目を表示できませんでした。",
-  "evaluation.testsets.sourcesLoadError": "元にする品質評価を読み込めませんでした。",
-  "evaluation.testsets.selectAll": "すべて選択",
-  "evaluation.testsets.clear": "選択を解除",
-  "evaluation.testsets.selected": "{count} 件を選択中（上限 200 件）",
-  "evaluation.testsets.candidates": "収録候補",
-  "evaluation.testsets.selectItem": "項目「{question}」を選ぶ",
-  "evaluation.testsets.question": "質問",
-  "evaluation.testsets.missingQuestion": "質問を入力してください",
-  "evaluation.testsets.source": "元の評価と項目",
-  "evaluation.testsets.create": "テストセットを保存",
-  "evaluation.testsets.edit": "期待する回答の要点と根拠を整理する",
-  "evaluation.testsets.saved": "下書きを保存しました。",
-  "evaluation.testsets.saveState.saved": "保存済みです。",
-  "evaluation.testsets.saveState.unsaved": "未保存の変更があります。",
-  "evaluation.testsets.saveState.saving": "保存しています。",
-  "evaluation.testsets.saveState.failed": "保存に失敗しました。",
-  "evaluation.testsets.downloadError": "テストデータを書き出せませんでした。",
-  "evaluation.testsets.standard": "期待する回答の要点",
-  "evaluation.testsets.standardHelp": "結論・数値・手順を書きます（「〜を提案できる」のような能力の説明は照合できません）。",
-  "evaluation.testsets.reference": "参考：生成された回答と根拠",
-  "evaluation.testsets.noReference": "参考の回答は残っていません。",
-  "evaluation.testsets.adopt": "期待する回答の要点に使う",
-  "evaluation.testsets.evidence": "期待する根拠",
-  "evaluation.testsets.evidenceHelp": "1 行に 1 件、文書名か文書 ID とページ・章節などを書きます（例：合成資料.pdf | p.2）。",
-  "evaluation.testsets.advanced": "詳細設定",
-  "evaluation.testsets.verdict": "期待する判定",
-  "evaluation.testsets.verdictHelp": "答えが決まった値の 1 つになる質問で書きます（例：正しい、誤り）。",
-  "evaluation.testsets.group": "分類",
-  "evaluation.testsets.confirmItem": "保存して確認し、次へ",
-  "evaluation.testsets.isConfirmed": "確認済み",
-  "evaluation.testsets.unconfirmed": "未確認",
-  "evaluation.testsets.save": "下書きだけ保存",
-  "evaluation.testsets.download": "テストデータをダウンロード",
-  "evaluation.tabs.testsets": "テストセット",
 } as const;

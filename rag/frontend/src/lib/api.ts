@@ -1980,8 +1980,6 @@ export type EvaluationThresholds = Partial<Record<EvaluationMetricName, number |
  * 検索・回答の設定は選んだプロファイル。ケースは評価リクエストの Excel の検証の結果。
  */
 export interface EvaluationRunRequestBody {
-  testset_id?: string;
-  testset_revision?: number;
   answer_model_id?: string;
   /** 「拡張あり」で評価する（省略時は false。#7456）。 */
   expanded?: boolean;

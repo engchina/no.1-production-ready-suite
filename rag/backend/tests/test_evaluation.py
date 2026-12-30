@@ -926,8 +926,6 @@ def test_evaluation_request_ignores_removed_fields() -> None:
     )
     assert set(request.model_dump()) == {
         "cases",
-        "testset_id",
-        "testset_revision",
         "answer_model_id",
         "search_answer_profile_id",
         "expanded",

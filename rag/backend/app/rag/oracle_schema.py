@@ -26,7 +26,7 @@ from app.clients.document_category_store import oracle_document_category_schema_
 from app.clients.document_cleanup_store import oracle_document_cleanup_schema_sql
 from app.clients.document_summary_store import oracle_document_summary_schema_sql
 from app.clients.entity_store import oracle_entity_schema_sql
-from app.clients.evaluation_testset_store import oracle_evaluation_testset_schema_sql
+from app.clients.evaluation_testset_retired_schema import RETIRED_EVALUATION_TESTSET_SCHEMA
 from app.clients.evaluation_workbook_store import oracle_evaluation_source_workbook_schema_sql
 from app.clients.extraction_revision_store import oracle_extraction_revision_schema_sql
 from app.clients.graph_build_schema import GRAPH_BUILD_SCHEMA
@@ -470,11 +470,6 @@ def oracle_schema_sections() -> list[OracleSchemaSection]:
             table_name="rag_evaluation_job_case_results",
             sql=oracle_evaluation_job_case_result_schema_sql(),
         ),
-        OracleSchemaSection(
-            name="evaluation_testsets",
-            table_name="rag_evaluation_testsets",
-            sql=oracle_evaluation_testset_schema_sql(),
-        ),
         # ロールの RAG 権限と対象範囲（#214）。
         # PLATFORM_ROLES と検索・回答プロファイル・KB を参照する。
         OracleSchemaSection(
@@ -822,7 +817,7 @@ END;
             name="20261105_4396_evaluation_testsets",
             table_name="rag_evaluation_testsets",
             sql=_create_missing_objects_sql(
-                oracle_evaluation_testset_schema_sql(), "テストセットの下書き"
+                RETIRED_EVALUATION_TESTSET_SCHEMA, "テストセットの下書き"
             ),
         )
     )
@@ -1716,7 +1711,7 @@ END;
                 "RAG の品質評価を、RAG 検索を測る形にしました。回答の方法が「チャット」か"
                 "「未記録」の過去の評価と、別の検索・回答プロファイルと比較した過去の評価を、"
                 "結果ごと削除します（RAG_EVALUATION_JOBS・RAG_EVALUATION_JOB_CASE_RESULTS・"
-                "RAG_EVALUATION_RUNS）。比較していない RAG 検索の評価・テストセット・"
+                "RAG_EVALUATION_RUNS）。比較していない RAG 検索の評価と"
                 "回答の記録は残ります。必要な結果は先に Excel でダウンロードしてください"
                 "（適用せずに旧版へ戻し、旧版の「品質評価」の「過去の評価」から取れます）。"
                 "削除後は復元できません。"
@@ -1728,6 +1723,20 @@ END;
             name="20261230_7472_evaluation_answer_model",
             table_name="rag_evaluation_jobs",
             sql=evaluation_answer_model_sql(),
+        )
+    )
+    sections.append(
+        OracleSchemaSection(
+            name="20261230_7476_retire_evaluation_testsets",
+            table_name="rag_evaluation_testsets",
+            sql=drop_tables_sql(("RAG_EVALUATION_TESTSETS",)),
+            destructive_note=(
+                "RAG の品質評価の「テストセット」を廃止し、保存済みのテストセットを"
+                "確認の状態ごと削除します（RAG_EVALUATION_TESTSETS）。過去の評価と、その結果・"
+                "元の Excel は残ります。使い続ける質問は先に Excel でダウンロードしてください"
+                "（適用せずに旧版へ戻し、旧版の「品質評価」の「テストセット」から取れます。"
+                "出るのは確認済みの質問だけです）。削除後は復元できません。"
+            ),
         )
     )
     return sections

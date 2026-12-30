@@ -499,21 +499,8 @@ class EvaluationRunRequest(BaseModel):
     評価のときだけ変える項目は持たない（#7479。前の項目を送っても無視する）。
     """
 
-    cases: list[EvaluationCase] = Field(default_factory=list)
-    testset_id: str | None = Field(default=None, min_length=1, max_length=64)
-    testset_revision: int | None = Field(default=None, ge=1)
+    cases: list[EvaluationCase] = Field(min_length=1)
     answer_model_id: str | None = Field(default=None, min_length=1, max_length=200)
-
-    @model_validator(mode="after")
-    def input_source(self) -> Self:
-        if self.testset_id:
-            if self.testset_revision is None or self.cases or self.source_workbook_id:
-                raise ValueError(
-                    "テストセットの版だけを指定してください。ケースの差し込みはできません。"
-                )
-        elif not self.cases or self.testset_revision is not None:
-            raise ValueError("評価するケースを指定してください。")
-        return self
 
     # 検索・回答プロファイル（任意。#1249）。指定しなければ全体の既定で評価する（#301）。
     search_answer_profile_id: str | None = Field(default=None, max_length=128)
