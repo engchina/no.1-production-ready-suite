@@ -5,9 +5,11 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  type DataTableSort,
   DEFAULT_PAGE_SIZE,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  isDataTableSort,
   ListToolbar,
   OffsetPagination,
   PAGE_SIZE_OPTIONS,
@@ -22,6 +24,7 @@ import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import type { EvaluationJobSummary } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { listSortParams } from "@/lib/list-paging";
 import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
 import { useEvaluationJobs } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
@@ -37,7 +40,13 @@ import {
 interface HistoryPaging {
   offset: number;
   size: number;
+  /** 見出しで選んだ並べ替え（選んでいなければ無い。#7461）。 */
+  sort?: DataTableSort;
 }
+
+/** 並べ替えられる列（API の `sort` の値）と、既定の並び（新しい順）。 */
+const SORT_KEYS = ["created_at", "profile", "status", "case_count", "passed"];
+const DEFAULT_SORT: DataTableSort = { key: "created_at", direction: "desc" };
 
 function isHistoryPaging(value: unknown): value is HistoryPaging {
   if (typeof value !== "object" || value === null) return false;
@@ -73,7 +82,8 @@ export function EvaluationHistory({
     { offset: 0, size: Number(DEFAULT_PAGE_SIZE) },
     isHistoryPaging
   );
-  const query = useEvaluationJobs(paging.offset, paging.size);
+  const sort = isDataTableSort(paging.sort, SORT_KEYS) ? paging.sort : DEFAULT_SORT;
+  const query = useEvaluationJobs(paging.offset, paging.size, listSortParams(sort, DEFAULT_SORT));
   const page = query.data;
   return (
     <Card className="min-w-0" data-testid="evaluation-history">
@@ -112,6 +122,8 @@ export function EvaluationHistory({
             />
             <DataTable<EvaluationJobSummary>
               ariaLabel={t("evaluation.history.title")}
+              sort={sort}
+              onSortChange={(next) => setPaging((current) => ({ ...current, sort: next, offset: 0 }))}
               rows={page.items}
               getRowKey={(job) => job.job_id}
               onRowClick={(job) => onSelect(job.job_id)}
@@ -129,6 +141,7 @@ export function EvaluationHistory({
                 {
                   key: "created_at",
                   header: t("evaluation.history.column.createdAt"),
+                  sortable: true,
                   rowHeader: true,
                   className: "align-top",
                   render: (job) => (
@@ -154,6 +167,7 @@ export function EvaluationHistory({
                 {
                   key: "profile",
                   header: t("evaluation.history.column.profile"),
+                  sortable: true,
                   narrow: "hidden",
                   wideFrom: "lg",
                   className: "break-words align-top",
@@ -170,6 +184,7 @@ export function EvaluationHistory({
                 {
                   key: "status",
                   header: t("evaluation.history.column.status"),
+                  sortable: true,
                   narrow: "hidden",
                   className: "whitespace-nowrap align-top",
                   render: (job) => (
@@ -180,8 +195,9 @@ export function EvaluationHistory({
                   ),
                 },
                 {
-                  key: "cases",
+                  key: "case_count",
                   header: t("evaluation.history.column.cases"),
+                  sortable: true,
                   narrow: "hidden",
                   className: "tnum whitespace-nowrap align-top",
                   render: (job) => t("evaluation.history.cases", { count: job.case_count }),
@@ -189,6 +205,7 @@ export function EvaluationHistory({
                 {
                   key: "passed",
                   header: t("evaluation.history.column.passed"),
+                  sortable: true,
                   narrow: "hidden",
                   className: "whitespace-nowrap align-top",
                   // 比べた評価は、比べた条件の判定（技術エラー・閾値の不合格）も並べる（#5074）。
@@ -229,7 +246,7 @@ export function EvaluationHistory({
                 setPaging((current) => ({ ...current, offset: (next - 1) * current.size }))
               }
               pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
-              onPageSizeChange={(size) => setPaging({ size, offset: 0 })}
+              onPageSizeChange={(size) => setPaging((current) => ({ ...current, size, offset: 0 }))}
               disabled={query.isPlaceholderData}
               labels={paginationLabels()}
               ariaLabel={t("evaluation.history.paginationLabel")}

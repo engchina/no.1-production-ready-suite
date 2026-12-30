@@ -12,6 +12,7 @@ import {
   CardTitle,
   DataTable,
   type DataTableColumn,
+  type DataTableSort,
   type EntityAction,
   FieldError,
   FormActionBar,
@@ -29,6 +30,7 @@ import {
   ToggleChip,
   Switch,
   FilterChipGroup,
+  isDataTableSort,
   isFilterActive,
   DEFAULT_PAGE_SIZE,
   INFORMATION_TABLE_ROW_CLASS,
@@ -89,7 +91,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { confirmPendingLeave } from "@/lib/leave-guard";
 import { t } from "@/lib/i18n";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { isPageSize, listCountProps } from "@/lib/list-paging";
+import { isPageSize, listCountProps, listSortParams } from "@/lib/list-paging";
 import { listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import {
@@ -123,7 +125,12 @@ interface SearchAnswerProfileListView {
   offset: number;
   /** 1 ページの件数（表示件数。#1891）。 */
   limit: number;
+  /** 見出しで選んだ並べ替え（選んでいなければ無い。#7461）。 */
+  sort?: DataTableSort;
 }
+/** 並べ替えられる列（API の `sort` の値）と、既定の並び（DEFAULT を先頭にした名前の順）。 */
+const SORT_KEYS = ["name", "status", "knowledge_base_count", "updated_at"];
+const DEFAULT_SORT: DataTableSort = { key: "name", direction: "asc" };
 const INITIAL_VIEW: SearchAnswerProfileListView = { filter: "ACTIVE", q: "", offset: 0, limit: DEFAULT_PAGE_SIZE };
 
 function isSearchAnswerProfileListView(value: unknown): value is SearchAnswerProfileListView {
@@ -321,13 +328,14 @@ function SearchAnswerProfileList({
   // 絞り込み・検索・ページは、ページを行き来しても再読込しても残す（workspace-state.md）。
   const [view, setView] = useWorkspaceState("searchAnswerProfiles.view", INITIAL_VIEW, isSearchAnswerProfileListView);
   const { filter, q, offset, limit } = view;
+  const sort = isDataTableSort(view.sort, SORT_KEYS) ? view.sort : DEFAULT_SORT;
   const setFilter = (next: SearchAnswerProfileStatus | "ALL") =>
     setView((current) => ({ ...current, filter: next, offset: 0 }));
   const setQ = (next: string) => setView((current) => ({ ...current, q: next, offset: 0 }));
   const setOffset = (next: number) => setView((current) => ({ ...current, offset: next }));
 
   const status = filter === "ALL" ? undefined : filter;
-  const query = useSearchAnswerProfiles({ status, q: q || undefined, limit, offset });
+  const query = useSearchAnswerProfiles({ status, q: q || undefined, limit, offset, ...listSortParams(sort, DEFAULT_SORT) });
   // 件数の「N 件（全 M 件）」の M（状態・検索語を外した全件）。絞り込み中だけ 1 件ぶんの取得で数える（#1891）。
   const filtered = q !== "" || filter !== "ALL";
   const allTotal = useListTotal(
@@ -492,6 +500,8 @@ function SearchAnswerProfileList({
           <div className="grid gap-2">
             <DataTable<SearchAnswerProfileSummary>
               columns={searchAnswerProfileColumns({ onOpen, itemHref, actionsFor })}
+              sort={sort}
+              onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
               rows={items}
               // アーカイブなどで件数が減り、保存したページが範囲外になったら OffsetPagination が最後のページへ戻す
               // （ナレッジベースの一覧と同じ）。戻る間は「検索・回答プロファイルがありません」を出さず、
@@ -575,6 +585,7 @@ function searchAnswerProfileColumns({
     {
       key: "name",
       header: t("searchAnswerProfiles.col.name"),
+      sortable: true,
       rowHeader: true,
       className: "md:max-w-[22rem]",
       render: (view) =>
@@ -599,6 +610,7 @@ function searchAnswerProfileColumns({
     {
       key: "status",
       header: t("searchAnswerProfiles.col.status"),
+      sortable: true,
       render: (view) => (
         <StatusBadge
           variant={view.status === "ARCHIVED" ? "neutral" : "success"}
@@ -607,8 +619,9 @@ function searchAnswerProfileColumns({
       ),
     },
     {
-      key: "knowledgeBases",
+      key: "knowledge_base_count",
       header: t("searchAnswerProfiles.col.knowledgeBases"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       align: "right",
@@ -616,8 +629,9 @@ function searchAnswerProfileColumns({
       render: (view) => knowledgeBaseCount(view, `search-answer-profile-kb-issues-${view.id}`),
     },
     {
-      key: "updated",
+      key: "updated_at",
       header: t("searchAnswerProfiles.col.updated"),
+      sortable: true,
       narrow: "summary",
       summaryLabel: true,
       className: "tnum whitespace-nowrap text-fg-muted",

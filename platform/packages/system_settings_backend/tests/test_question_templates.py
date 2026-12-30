@@ -16,6 +16,7 @@ from docx import Document
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pr_backend_core.api import ListSort
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 
 from pr_system_settings.audit_log.events import COMMON_AUDIT_EVENTS
@@ -203,6 +204,9 @@ def test_filters_paging_and_name_order(api: _Api) -> None:
     api.create("a", "Agent 用", products=["agent"])
     assert api.names("a", product="nl2sql") == ["型1", "型2", "型10"]
     assert api.names("a", keyword="型 10%") == ["型10"]
+    assert api.names("a", product="nl2sql", sort="name", order="desc") == ["型10", "型2", "型1"]
+    assert api.names("a", sort="updated_at", order="asc") == ["型10", "型2", "型1", "Agent 用"]
+    assert api.call("a", "GET", params={"sort": "body"}).status_code == 422
     page = api.call("a", "GET", params={"limit": 1, "offset": 1, "product": "rag"}).json()["data"]
     assert (page["total"], page["has_next"], page["items"][0]["name"]) == (3, True, "型2")
     assert page["items"][0]["products"] == ["rag", "nl2sql"]
@@ -315,13 +319,16 @@ def test_oracle_search_limits_the_owner_and_binds_values() -> None:
     query = QuestionTemplateQuery(
         owner_user_uuid="a", kind="personal", product="rag", keyword="50%' a_b"
     )
-    rows, total = _oracle(cursor).search(query, limit=10, offset=20)
+    rows, total = _oracle(cursor).search(
+        query, limit=10, offset=20, sort=ListSort("updated_at", True)
+    )
     assert total == 1
     assert (rows[0].kind, rows[0].products, rows[0].body) == ("shared", ("rag", "nl2sql"), BODY)
     sql, binds = cursor.calls[-1]
     assert "(OWNER_USER_UUID IS NULL OR OWNER_USER_UUID = :owner_user_uuid)" in sql
     assert "OWNER_USER_UUID IS NOT NULL" in sql
     assert "50" not in sql
+    assert "ORDER BY UPDATED_AT DESC NULLS LAST, " in sql
     assert binds == {
         "owner_user_uuid": "a",
         "product": "rag",

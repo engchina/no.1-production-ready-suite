@@ -4,12 +4,14 @@ import {
   DEFAULT_PAGE_SIZE,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  isDataTableSort,
   OffsetPagination,
   PAGE_SIZE_OPTIONS,
   PagedDataTable as SharedPagedDataTable,
   TimedLoadingState,
   cn,
   type DataTableProps,
+  type DataTableSort,
   type PagedDataTableProps as SharedPagedDataTableProps,
   type CollapsedListLabels,
   type ListCountLabels,
@@ -73,14 +75,27 @@ export function usePersistedPageSize(key: ListPageSizeKey): [number, (size: numb
   return [size, setSize];
 }
 
+const isStoredSort: WorkspaceValidator<DataTableSort | null> = (value): value is DataTableSort | null =>
+  value === null || isDataTableSort(value);
+
+/**
+ * 作業状態に残す一覧の並べ替え（`listSort` の field。#7461）。選んでいなければ null（一覧の既定の並び）。
+ * 今の一覧に無い列は、`PagedDataTable` が既定の並びに戻す。
+ */
+export function usePersistedSort(key: ListPageKey): [DataTableSort | null, (sort: DataTableSort) => void] {
+  const [sort, setSort] = useWorkspaceState<"listSort", DataTableSort | null>("listSort", key, null, isStoredSort);
+  return [sort, setSort];
+}
+
 export type PagedDataTableProps<T> = Omit<
   SharedPagedDataTableProps<T>,
   "paginationLabels" | "page" | "onPageChange" | "pageSizeOptions" | "onPageSizeChange"
 > & {
   /**
-   * ページ番号と表示件数を作業状態（このタブの sessionStorage）に残す一覧の名前（UX 契約 workspace-state.md）。
-   * 一覧 → エディタ → 一覧と移動しても、再読込しても同じページ・同じ件数に戻る。
-   * 省略すると、ページと件数は表示している間だけ保つ（開いている対象ごとに変わる一覧など）。
+   * ページ番号・表示件数・並べ替えを作業状態（このタブの sessionStorage）に残す一覧の名前（UX 契約 workspace-state.md）。
+   * 一覧 → エディタ → 一覧と移動しても、再読込しても同じページ・同じ件数・同じ並びに戻る。
+   * 省略すると、ページ・件数・並べ替えは表示している間だけ保つ（開いている対象ごとに変わる一覧など）。
+   * 並べ替えを呼び出し側が持つ一覧（`onSortChange`）では、並べ替えはここでは残さない。
    */
   pageKey?: ListPageKey;
   /** 表示件数の選択（10 / 25 / 50 / 100。#1891）を出すか（既定 true）。行が少ないと決まっている一覧だけ false にする。 */
@@ -112,21 +127,33 @@ export function PagedDataTable<T>({
     paginationLabels: agentPaginationLabels(),
     pageSizeOptions: pageSizeSelectable ? PAGE_SIZE_OPTIONS : undefined,
   };
-  return pageKey ? (
-    <PersistedPagedDataTable<T> {...shared} pageKey={pageKey} pageSizeSelectable={pageSizeSelectable} />
+  if (!pageKey) return <SharedPagedDataTable<T> {...shared} />;
+  const persisted = { ...shared, pageKey, pageSizeSelectable };
+  return props.onSortChange ? (
+    <PersistedPagedDataTable<T> {...persisted} />
   ) : (
-    <SharedPagedDataTable<T> {...shared} />
+    <PersistedSortPagedDataTable<T> {...persisted} />
   );
+}
+
+type PersistedPagedDataTableProps<T> = Omit<
+  SharedPagedDataTableProps<T>,
+  "page" | "onPageChange" | "onPageSizeChange"
+> & {
+  pageKey: ListPageKey;
+  pageSizeSelectable: boolean;
+};
+
+function PersistedSortPagedDataTable<T>(props: PersistedPagedDataTableProps<T>) {
+  const [sort, setSort] = usePersistedSort(props.pageKey);
+  return <PersistedPagedDataTable<T> {...props} sort={sort} onSortChange={setSort} />;
 }
 
 function PersistedPagedDataTable<T>({
   pageKey,
   pageSizeSelectable,
   ...props
-}: Omit<SharedPagedDataTableProps<T>, "page" | "onPageChange" | "onPageSizeChange"> & {
-  pageKey: ListPageKey;
-  pageSizeSelectable: boolean;
-}) {
+}: PersistedPagedDataTableProps<T>) {
   const [page, setPage] = useWorkspaceState("lists", pageKey, 1, isPageNumber);
   const [pageSize, setPageSize] = usePersistedPageSize(pageKey);
   return (
@@ -243,6 +270,30 @@ export function usePersistedServerPaging(pageKey: ListPageKey) {
     },
     limit: pageSize,
     offset: offsetForPage(page, pageSize),
+  };
+}
+
+/**
+ * サーバー側でページングする一覧の並べ替え（作業状態に残す。#7461）。`columns` は並べ替えられる列（API の `sort` の値と
+ * 同じ列の key）。壊れた値・知らない列は `defaultSort` に戻す。`query` は API に渡す値で、既定の並びのときは
+ * undefined（送らない）。並べ替えを変えたら `onChange` で 1 ページ目へ戻す。
+ */
+export function usePersistedServerSort(
+  pageKey: ListPageKey,
+  columns: readonly string[],
+  defaultSort: DataTableSort,
+  onChange: () => void
+) {
+  const [stored, setStored] = usePersistedSort(pageKey);
+  const sort = isDataTableSort(stored, columns) ? stored : defaultSort;
+  const isDefault = sort.key === defaultSort.key && sort.direction === defaultSort.direction;
+  return {
+    sort,
+    query: isDefault ? undefined : sort,
+    setSort: (next: DataTableSort) => {
+      setStored(next);
+      onChange();
+    },
   };
 }
 

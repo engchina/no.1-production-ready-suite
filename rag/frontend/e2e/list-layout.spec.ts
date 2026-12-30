@@ -267,7 +267,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
             }
           }
         }
-        await page.goto("/feedback?period=all&sort=newest&size=25&page=1");
+        await page.goto("/feedback?period=all&sort=created_at&order=desc&size=25&page=1");
         await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("全 120 件");
         await expect(page.getByTestId("feedback-pagination")).toContainText("1–25 / 120 件");
         await expectListLayout(page, desktop, "feedback-filters-toolbar");
@@ -328,7 +328,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
     if (sheet) await page.getByRole("button", { name: "絞り込みを閉じる" }).click();
     await expect(history).toContainText("5 件（全 210 件）");
 
-    await page.goto("/feedback?period=all&sort=newest&size=10&page=1&rating=not_helpful");
+    await page.goto("/feedback?period=all&sort=created_at&order=desc&size=10&page=1&rating=not_helpful");
     await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("40 件（全 120 件）");
   });
 });
@@ -396,7 +396,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
   });
 
   test("フィードバック: 絞り込みはツールバーに並び、狭い画面では「絞り込み（N）」のシートにまとめる", async ({ page }, testInfo) => {
-    await page.goto("/feedback?period=all&sort=oldest&size=10&page=1&rating=not_helpful");
+    await page.goto("/feedback?period=all&sort=created_at&order=asc&size=10&page=1&rating=not_helpful");
     const toolbar = page.getByTestId("feedback-filters-toolbar");
     await expect(toolbar).toContainText("40 件（全 120 件）");
 
@@ -427,7 +427,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
 
     // 条件をクリアすると絞り込みと検索語を既定（期間は 30 日）に戻し、並び順と表示件数は残す。
     await toolbar.getByRole("button", { name: "条件をクリア" }).click();
-    await expect(page).toHaveURL(/\/feedback\?period=30&sort=oldest&size=10&page=1$/);
+    await expect(page).toHaveURL(/\/feedback\?period=30&sort=created_at&order=asc&size=10&page=1$/);
     await expect(toolbar.getByRole("button", { name: "条件をクリア" })).toHaveCount(0);
   });
 });

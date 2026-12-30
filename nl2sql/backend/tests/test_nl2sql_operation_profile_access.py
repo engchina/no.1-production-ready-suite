@@ -208,7 +208,7 @@ def test_quality_evaluation_routes_enforce_profile_access(
     for call in (
         lambda: nl2sql_router.get_quality_evaluation("job-b", request),
         lambda: nl2sql_router.quality_evaluation_results(
-            "job-b", request, OffsetParams(limit=25, offset=0)
+            "job-b", request, OffsetParams(limit=25, offset=0), sort=None
         ),
         lambda: nl2sql_router.quality_evaluation_results_xlsx("job-b", request),
         lambda: nl2sql_router.cancel_quality_evaluation("job-b", request),
@@ -255,7 +255,7 @@ def test_feedback_routes_enforce_profile_access(
     monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
     request = _request({"profile-a"})
 
-    feedback = nl2sql_router.list_feedback(request, OffsetParams(limit=20, offset=0))
+    feedback = nl2sql_router.list_feedback(request, OffsetParams(limit=20, offset=0), sort=None)
     assert [item.profile_id for item in feedback.data.items] == ["profile-a"]  # type: ignore[union-attr]
 
     entries = nl2sql_router.feedback_entries(request)

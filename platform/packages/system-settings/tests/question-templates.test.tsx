@@ -239,3 +239,14 @@ it("他の利用者の個人のテンプレートは読み取り専用で、引�
 it("ファイル名に使えない文字を除く", () => {
   expect(questionTemplateFileName('A/B: "合成"?\n', "docx")).toBe("A_B_ _合成___.docx");
 });
+
+// #7461
+it("名前・種類・更新日時の見出しで、サーバーに並べ替えを頼む", async () => {
+  const client = api([SHARED, OTHERS]);
+  await render(<QuestionTemplatesPage api={client} />);
+  const headers = [...document.querySelectorAll<HTMLButtonElement>("thead th button")];
+  expect(headers.map((header) => header.textContent)).toEqual(["名前", "種類", "更新日時"]);
+  expect(client.get.mock.calls.at(-1)![0]).not.toContain("sort=");
+  await click(headers[2]);
+  expect(client.get.mock.calls.at(-1)![0]).toContain("sort=updated_at&order=asc");
+});

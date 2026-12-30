@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pr_backend_core.api import ListSort
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
@@ -71,6 +72,7 @@ def _report(runs: list[RunState], **filters: Any) -> Any:
         user_names=lambda uuids: {uuid: "Alice" for uuid in uuids if uuid == ALICE},
         offset=filters.get("offset", 0),
         limit=filters.get("limit", 10),
+        sort=filters.get("sort"),
     )
 
 
@@ -154,6 +156,27 @@ def test_report_pages_the_list_newest_first_and_counts_every_match() -> None:
     assert [item.run_id for item in third.items] == [f"r{index:02d}" for index in range(20, 25)]
     beyond = _report(runs, offset=40, limit=10)
     assert (beyond.items, beyond.total, beyond.has_next) == ([], 25, False)
+
+
+def test_report_sorts_every_match_before_paging() -> None:
+    """列見出しの並べ替えはページングの前に全件へ行う。同じ値の行は新しい順のまま（#7461）。"""
+    bad = FeedbackRating.NOT_HELPFUL
+    runs = [
+        _run("r10", rated_at=NOW - timedelta(hours=1)),
+        _run("r2", rated_at=NOW - timedelta(hours=2), rating=bad),
+        _run("r1", rated_at=NOW - timedelta(hours=3), rating=bad),
+        _run("r3", rated_at=NOW - timedelta(hours=4)),
+    ]
+
+    def ids(key: str, descending: bool, offset: int = 0) -> list[str]:
+        report = _report(runs, sort=ListSort(key, descending), offset=offset, limit=2)
+        assert report.total == 4
+        return [item.run_id for item in report.items]
+
+    # 質問は「<ID> の質問」。数字は大きさの順。
+    assert (ids("question", False), ids("question", False, 2)) == (["r1", "r2"], ["r3", "r10"])
+    assert (ids("ratings", True), ids("ratings", True, 2)) == (["r2", "r1"], ["r10", "r3"])
+    assert (ids("updated_at", False), ids("updated_at", False, 2)) == (["r3", "r1"], ["r2", "r10"])
 
 
 def test_long_periods_include_older_ratings() -> None:
@@ -263,6 +286,9 @@ def test_feedback_api_returns_the_report(seeded_runs: None) -> None:
     assert client.get("/api/feedback", params={"days": 14}).status_code == 422
     assert client.get("/api/feedback", params={"days": 365}).status_code == 200
     assert client.get("/api/feedback", params={"limit": 101}).status_code == 422
+    sorted_page = client.get("/api/feedback", params={"sort": "ratings", "order": "desc"})
+    assert sorted_page.json()["data"]["items"][0]["run_id"] == "feedback-774-done"
+    assert client.get("/api/feedback", params={"sort": "answer"}).status_code == 422
     assert client.get("/api/feedback", params={"offset": -1}).status_code == 422
     assert client.get("/api/feedback", params={"reason": "unknown"}).status_code == 422
 

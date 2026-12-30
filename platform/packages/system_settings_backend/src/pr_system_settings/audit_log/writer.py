@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
+from pr_backend_core.api import ListSort
 from pr_backend_core.observability.audit_target import audit_target_var
 from pr_backend_core.oracle_errors import is_oracle_connection_error, oracle_error_codes
 
@@ -151,9 +152,9 @@ class AuditLog:
     # ---- 読み取り ----
 
     def search(
-        self, query: AuditLogQuery, *, limit: int, offset: int
+        self, query: AuditLogQuery, *, limit: int, offset: int, sort: ListSort | None = None
     ) -> tuple[list[AuditLogEntry], int]:
-        return self.store.search(query, limit=limit, offset=offset)
+        return self.store.search(query, limit=limit, offset=offset, sort=sort)
 
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
         return self.store.iterate(query)

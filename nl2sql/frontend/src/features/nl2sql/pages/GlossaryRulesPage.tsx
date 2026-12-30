@@ -5,9 +5,13 @@ import {
   apiErrorMessage,
   Button,
   DataTable,
+  DEFAULT_PAGE_SIZE,
   EmptyState,
   toast,
   usePagination,
+  sortTableRows,
+  type DataTableColumn,
+  type DataTableSort,
   ListToolbar,
   PageHeader,
   PageBody,
@@ -370,20 +374,56 @@ function GlobalMaterialPanel({
   );
 }
 
+/** 既定は取り込んだファイルの順（番号の昇順）。見出しで並べ替えても、番号はファイルの順の位置のまま（#7461）。 */
+const TERM_DEFAULT_SORT: DataTableSort = { key: "number", direction: "asc" };
+const TERM_SORT_KEYS = ["number", "term"];
+
+type NumberedTerm = { term: string; definition: string; number: number };
+
 function GlobalPreviewTable({
   rows,
 }: {
   rows: Array<{ term: string; definition: string }>;
 }) {
-  // ページ番号と表示件数は作業状態に残す（再読込・画面の移動のあとも同じページに戻る。#1891）。
-  const paging = useWorkspacePaging("glossaryTermsPaging");
+  // ページ番号・表示件数・並べ替えは作業状態に残す（再読込・画面の移動のあとも同じページに戻る。#1891・#7461）。
+  const paging = useWorkspacePaging("glossaryTermsPaging", DEFAULT_PAGE_SIZE, TERM_SORT_KEYS);
+  const sort = paging.sort ?? TERM_DEFAULT_SORT;
+  const columns: Array<DataTableColumn<NumberedTerm>> = [
+    {
+      key: "number",
+      header: t("glossary.preview.rowNumber"),
+      sortable: true,
+      sortValue: (row) => row.number,
+      align: "right",
+      headerClassName: "w-20",
+      className: "tabular-nums text-fg-muted",
+      render: (row) => <span data-testid="glossary-terms-row-number">{row.number}</span>,
+    },
+    {
+      key: "term",
+      header: "TERM",
+      sortable: true,
+      sortValue: (row) => row.term,
+      headerClassName: "w-32 sm:w-56",
+      className: "align-middle font-sans [overflow-wrap:anywhere]",
+      render: (row) => <span data-testid="glossary-term-preview-cell">{row.term}</span>,
+    },
+    {
+      key: "definition",
+      header: "DEFINITION",
+      className: "min-w-0 align-top text-sm",
+      render: (row) => (
+        <ScrollablePreviewText testId="glossary-definition-preview-text">{row.definition}</ScrollablePreviewText>
+      ),
+    },
+  ];
+  // 番号は取り込んだファイルの順の通し番号。
+  const numberedRows = rows.map((row, index): NumberedTerm => ({ ...row, number: index + 1 }));
   const { page: currentPage, setPage, totalPages, pageItems: visibleRows, range } = usePagination(
-    rows,
+    sortTableRows(numberedRows, columns, sort),
     paging.pageSize,
     { page: paging.page, onPageChange: paging.setPage }
   );
-  // 行番号は全体の通し番号（今のページの先頭の位置から数える）。
-  const start = range.start === 0 ? 0 : range.start - 1;
 
   if (rows.length === 0) {
     return (
@@ -401,35 +441,11 @@ function GlobalPreviewTable({
         testId="glossary-terms-toolbar"
       />
       <DataTable
-        columns={[
-          {
-            key: "number",
-            header: t("glossary.preview.rowNumber"),
-            align: "right",
-            headerClassName: "w-12",
-            className: "tabular-nums text-fg-muted",
-            render: (_, index) => <span data-testid="glossary-terms-row-number">{start + index + 1}</span>,
-          },
-          {
-            key: "term",
-            header: "TERM",
-            headerClassName: "w-32 sm:w-56",
-            className: "align-middle font-sans [overflow-wrap:anywhere]",
-            render: (row) => <span data-testid="glossary-term-preview-cell">{row.term}</span>,
-          },
-          {
-            key: "definition",
-            header: "DEFINITION",
-            className: "min-w-0 align-top text-sm",
-            render: (row) => (
-              <ScrollablePreviewText testId="glossary-definition-preview-text">
-                {row.definition}
-              </ScrollablePreviewText>
-            ),
-          },
-        ]}
+        columns={columns}
         rows={visibleRows}
-        getRowKey={(row, index) => `${row.term}-${start + index}`}
+        sort={sort}
+        onSortChange={paging.setSort}
+        getRowKey={(row) => row.number}
         tableClassName="w-full table-fixed"
         // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
         // 「長い文章を持つ一覧」。#4636）。

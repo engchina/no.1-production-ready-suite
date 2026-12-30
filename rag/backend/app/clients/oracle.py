@@ -29,7 +29,13 @@ from types import MappingProxyType
 from typing import Any, Protocol, TypeVar, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause
+from pr_backend_core.api import (
+    ListSort,
+    offset_fetch_binds,
+    offset_fetch_clause,
+    sort_order_by_sql,
+    text_sort_sql,
+)
 from pr_backend_core.oracle_dsn import (
     CONNECT_TEST_RETRY_COUNT,
     apply_cli_connect_mode,
@@ -2404,6 +2410,7 @@ class OracleClient:
         limit: int | None = None,
         offset: int = 0,
         knowledge_base_ids: Sequence[str] | None = None,
+        sort: ListSort | None = None,
     ) -> list[KnowledgeBaseSummary]:
         """ナレッジベース一覧を返す。`knowledge_base_ids` を渡すとその ID に絞る(#302)。"""
         return await self._list_knowledge_bases_with_oracle(
@@ -2412,6 +2419,7 @@ class OracleClient:
             limit=limit,
             offset=offset,
             knowledge_base_ids=knowledge_base_ids,
+            sort=sort,
         )
 
     async def count_knowledge_bases(
@@ -4065,6 +4073,7 @@ class OracleClient:
         limit: int | None = None,
         offset: int = 0,
         search_answer_profile_ids: Sequence[str] | None = None,
+        sort: ListSort | None = None,
     ) -> list[SearchAnswerProfileSummary]:
         """検索・回答プロファイル一覧を返す。参照 KB の
         うちアーカイブ済み・存在しない件数も埋める(#302)。
@@ -4078,6 +4087,7 @@ class OracleClient:
             limit=limit,
             offset=offset,
             search_answer_profile_ids=search_answer_profile_ids,
+            sort=sort,
         )
         return await self._with_knowledge_base_reference_counts(stored)
 
@@ -6500,7 +6510,7 @@ class OracleClient:
         reason: str | None,
         period_days: int | None,
         search_query: str | None,
-        sort_order: str,
+        sort: ListSort | None,
         limit: int,
         offset: int,
     ) -> tuple[
@@ -6529,10 +6539,14 @@ class OracleClient:
         )
         cte = _feedback_latest_cte()
         # SQL の中に `--` のコメントを書かない（実行前に改行をつぶすため、後ろがコメントになる）。
-        order_sql = (
-            "f.created_at ASC, f.feedback_id ASC"
-            if sort_order == "oldest"
-            else "f.created_at DESC, f.feedback_id DESC"
+        order_sql = sort_order_by_sql(
+            sort,
+            {
+                "question": text_sort_sql("fd.question_text", clob=True),
+                "rating": "f.rating",
+                "created_at": "f.created_at",
+            },
+            default="f.created_at DESC, f.feedback_id DESC",
         )
         rows = await self._fetch_all(
             f"""
@@ -6868,14 +6882,22 @@ class OracleClient:
         )
 
     async def list_evaluation_jobs(
-        self, *, viewer: EvaluationJobVisibility, offset: int, limit: int
+        self,
+        *,
+        viewer: EvaluationJobVisibility,
+        offset: int,
+        limit: int,
+        sort: ListSort | None = None,
     ) -> tuple[list[dict[str, object]], int]:
-        """見る利用者が見られる品質評価の job を新しい順に返す（#4811）。
+        """見る利用者が見られる品質評価の job を新しい順（`sort` があればその順）に返す（#4811）。
 
         結果の本体（`result_json`）は読まず、全体の判定（`$.passed`）と比べた条件の判定
         （`$.comparison.metrics.passed`。#5074）だけを読む。件数も返す。
         """
         visible, binds = evaluation_job_visibility_sql(viewer)
+        order_sql = sort_order_by_sql(
+            sort, _EVALUATION_JOB_SORT_SQL, default="created_at DESC, job_id DESC"
+        )
         rows = await self._fetch_all(
             f"""
             SELECT
@@ -6884,7 +6906,7 @@ class OracleClient:
                 JSON_VALUE(result_json, '$.comparison.metrics.passed') AS compare_passed
             FROM rag_evaluation_jobs
             WHERE {visible}
-            ORDER BY created_at DESC, job_id DESC
+            ORDER BY {order_sql}
             {offset_fetch_clause()}
             """,
             {**binds, **offset_fetch_binds(offset=offset, limit=limit)},
@@ -8285,6 +8307,7 @@ class OracleClient:
         limit: int | None,
         offset: int,
         knowledge_base_ids: Sequence[str] | None = None,
+        sort: ListSort | None = None,
     ) -> list[KnowledgeBaseSummary]:
         """Oracle knowledge base table から一覧取得する。"""
         where_sql, binds = _oracle_knowledge_base_where(
@@ -8299,12 +8322,7 @@ class OracleClient:
                 SELECT kb.*
                 FROM rag_knowledge_bases kb
                 WHERE {where_sql}
-                ORDER BY
-                    CASE WHEN UPPER(kb.name) = 'DEFAULT' THEN 0 ELSE 1 END,
-                    {name_order_sql},
-                    NLSSORT(kb.name, 'NLS_SORT=JAPANESE_M'),
-                    kb.name ASC,
-                    kb.knowledge_base_id ASC
+                ORDER BY {selected_order_sql}
                 {paging_sql}
             ), document_counts AS (
                 SELECT
@@ -8329,14 +8347,22 @@ class OracleClient:
                 CAST(NULL AS NUMBER) AS searchable_chunk_count
             FROM selected_kbs kb
             LEFT JOIN document_counts dc ON dc.knowledge_base_id = kb.knowledge_base_id
-            ORDER BY
-                CASE WHEN UPPER(kb.name) = 'DEFAULT' THEN 0 ELSE 1 END,
-                {name_order_sql}
+            ORDER BY {page_order_sql}
             """,
                 where_sql=where_sql,
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
                 paging_sql=paging_sql,
-                name_order_sql=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
+                # 件数の列はページングの前に全件で数え、そのページの中では集計済みの件数で並べる。
+                selected_order_sql=_oracle_knowledge_base_order_sql(
+                    sort,
+                    document_count=_knowledge_base_sort_count_sql(),
+                    indexed_document_count=_knowledge_base_sort_count_sql(indexed=True),
+                ),
+                page_order_sql=_oracle_knowledge_base_order_sql(
+                    sort,
+                    document_count="dc.document_count",
+                    indexed_document_count="dc.indexed_document_count",
+                ),
             ),
             binds,
         )
@@ -8596,6 +8622,7 @@ class OracleClient:
         limit: int | None,
         offset: int,
         search_answer_profile_ids: Sequence[str] | None = None,
+        sort: ListSort | None = None,
     ) -> list[StoredSearchAnswerProfile]:
         """Oracle search answer profile table から一覧取得する(集計前の保存値)。"""
         where_sql, binds = _oracle_search_answer_profile_where(
@@ -8618,14 +8645,22 @@ class OracleClient:
                 bv.archived_at
             FROM rag_search_answer_profiles bv
             WHERE {where_sql}
-            ORDER BY
-                CASE WHEN UPPER(bv.name) = 'DEFAULT' THEN 0 ELSE 1 END,
-                {name_order_sql}
+            ORDER BY {order_sql}
             {paging_sql}
             """,
                 where_sql=where_sql,
                 paging_sql=paging_sql,
-                name_order_sql=name_order_by_sql("bv.name", "bv.search_answer_profile_id"),
+                order_sql=sort_order_by_sql(
+                    sort,
+                    {
+                        "name": (natural_name_order_sql("bv.name"), "bv.name"),
+                        "status": "bv.status",
+                        "knowledge_base_count": _PROFILE_KNOWLEDGE_BASE_COUNT_SQL,
+                        "updated_at": "bv.updated_at",
+                    },
+                    default="CASE WHEN UPPER(bv.name) = 'DEFAULT' THEN 0 ELSE 1 END, "
+                    + name_order_by_sql("bv.name", "bv.search_answer_profile_id"),
+                ),
             ),
             binds,
         )
@@ -12038,6 +12073,22 @@ _EVALUATION_JOB_COLUMNS = """job_id,
                 heartbeat_at"""
 
 
+# 過去の評価の一覧の並べ替え（#7461）。値は一覧の行（`evaluation_job_summary`）と同じ決め方。
+_EVALUATION_JOB_SORT_SQL = {
+    "created_at": "created_at",
+    # 見える job の主のプロファイルは、見る利用者が使えるプロファイルなので、名前の順で並べてよい。
+    "profile": (
+        f"(SELECT {natural_name_order_sql('bv.name')} FROM rag_search_answer_profiles bv "  # nosec B608
+        "WHERE bv.search_answer_profile_id = rag_evaluation_jobs.search_answer_profile_id)"
+    ),
+    "status": "status",
+    "case_count": (
+        "TRUNC(total_cases / CASE WHEN compare_search_answer_profile_id IS NULL THEN 1 ELSE 2 END)"
+    ),
+    "passed": "CASE WHEN status = 'SUCCEEDED' THEN JSON_VALUE(result_json, '$.passed') END",
+}
+
+
 # 途中で終わった品質評価の job の完了数。進捗は次のケースを始めるときに書くので、残りのケースが
 # 無くなった後に終わると、保存した結果より少ない（#7372）。結果の保存は失敗しても評価を続けるので、
 # 進捗の方が多ければ減らさない。
@@ -14326,6 +14377,47 @@ def ingestion_dispatch_order_binds(settings: Settings) -> dict[str, object]:
             settings.ingestion_queue_pipeline_priority_window_seconds
         )
     }
+
+
+# プロファイルの一覧の「ナレッジベース」の数（`normalized_knowledge_base_ids` と同じ数え方）。
+_PROFILE_KNOWLEDGE_BASE_COUNT_SQL = (
+    "(SELECT COUNT(DISTINCT TRIM(ref.knowledge_base_id)) "
+    "FROM JSON_TABLE(bv.profile_config, '$.knowledge_base_ids[*]' "
+    "COLUMNS (knowledge_base_id VARCHAR2(4000) PATH '$')) ref)"
+)
+
+
+def _knowledge_base_sort_count_sql(*, indexed: bool = False) -> str:
+    """KB の一覧を件数で並べる式。数え方は一覧の `document_counts` と同じ（#7461）。"""
+    indexed_sql = (
+        " JOIN rag_documents d ON d.document_id = dkb.document_id AND d.status = 'INDEXED' "
+        f"AND {_oracle_access_predicate_sql(alias='d')}"
+        if indexed
+        else ""
+    )
+    return (
+        "(SELECT COUNT(DISTINCT dkb.document_id) "  # nosec B608 - 固定の SQL だけ
+        f"FROM rag_document_knowledge_bases dkb{indexed_sql} "
+        "WHERE dkb.knowledge_base_id = kb.knowledge_base_id)"
+    )
+
+
+def _oracle_knowledge_base_order_sql(
+    sort: ListSort | None, *, document_count: str, indexed_document_count: str
+) -> str:
+    """KB の一覧の並び。既定は DEFAULT を先頭にした名前の順。"""
+    return sort_order_by_sql(
+        sort,
+        {
+            "name": (natural_name_order_sql("kb.name"), "kb.name"),
+            "status": "kb.status",
+            "document_count": document_count,
+            "indexed_document_count": indexed_document_count,
+            "updated_at": "kb.updated_at",
+        },
+        default="CASE WHEN UPPER(kb.name) = 'DEFAULT' THEN 0 ELSE 1 END, "
+        + name_order_by_sql("kb.name", "kb.knowledge_base_id"),
+    )
 
 
 def _oracle_document_list_order_sql(

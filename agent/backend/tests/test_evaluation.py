@@ -466,6 +466,50 @@ def test_history_is_kept_without_limit_and_listed_page_by_page(agent: None) -> N
     assert client.get(f"/api/evaluations/{oldest.id}").status_code == 200
 
 
+def test_history_is_sorted_by_column_before_paging(agent: None) -> None:
+    """列見出しの並べ替え（#7461）。値の無い行は末尾、同じ値の行は新しい順のまま。"""
+    del agent
+    now = datetime.now(UTC)
+    changes: list[dict[str, Any]] = [
+        {"set_name": "評価 10", "agent_name": "業務 B", "agent_version": 2},
+        {"set_name": "", "agent_name": "業務 A", "agent_version": None},
+        {"set_name": "評価 2", "agent_name": "業務 C", "agent_version": "draft"},
+        {"set_name": "評価 2", "agent_name": "業務 D", "agent_version": 10},
+    ]
+    names = {}
+    for index, change in enumerate(changes):
+        job = _finished_job(now - timedelta(days=10 - index), set_id="evset_sort")
+        if index == 0:
+            change = {**change, "status": JobStatus.FAILED, "results": []}
+        evaluation_store.restore(job.model_copy(update=change))
+        names[job.id] = change["agent_name"][-1]
+
+    def order(sort: str, direction: str) -> str:
+        pages = [
+            client.get(
+                "/api/evaluations",
+                params={
+                    "set_id": "evset_sort",
+                    "sort": sort,
+                    "order": direction,
+                    "limit": 2,
+                    "offset": offset,
+                },
+            ).json()["data"]
+            for offset in (0, 2)
+        ]
+        assert [page["total"] for page in pages] == [4, 4]
+        return "".join(names[item["id"]] for page in pages for item in page["items"])
+
+    assert (order("created_at", "desc"), order("created_at", "asc")) == ("DCAB", "BACD")
+    assert (order("set_name", "asc"), order("set_name", "desc")) == ("DCBA", "BDCA")
+    assert (order("agent_name", "asc"), order("agent_name", "desc")) == ("ABCD", "DCBA")
+    # 下書きは公開した版より後、版の記録の無い評価は末尾。
+    assert (order("agent_version", "asc"), order("agent_version", "desc")) == ("BDCA", "CDBA")
+    assert (order("status", "desc"), order("pass_rate", "asc")) == ("BDCA", "DCAB")
+    assert client.get("/api/evaluations", params={"sort": "trials"}).status_code == 422
+
+
 def test_history_prune_applies_only_configured_limits(
     agent: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

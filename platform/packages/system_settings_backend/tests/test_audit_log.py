@@ -18,6 +18,7 @@ import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
+from pr_backend_core.api import ListSort
 from pr_backend_core.mcp import McpServer, McpTool, McpToolError, mcp_http_response
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.observability.metrics import MetricsMiddleware
@@ -496,6 +497,13 @@ def test_search_filters_and_pages_in_the_system_timezone(harness: _Harness) -> N
     ).json()["data"]
     assert (page["total"], page["has_next"], len(page["items"])) == (3, True, 1)
     assert page["items"][0]["occurred_at"] == "2026-12-01T15:00:00Z"
+    assert names(sort="occurred_at", order="asc") == ["前日", "当日", "当日の NL2SQL"]
+    assert (
+        harness.client.get(
+            "/api/audit-logs", params={"category": "operation", "sort": "user_name"}
+        ).status_code
+        == 422
+    )
     reverse = {"category": "access", "date_from": "2026-12-03", "date_to": "2026-12-02"}
     assert harness.client.get("/api/audit-logs", params=reverse).status_code == 422
 
@@ -601,7 +609,9 @@ class _FlakyStore:
         self.purged.append(cutoff)
         return 1
 
-    def search(self, query: AuditLogQuery, *, limit: int, offset: int) -> Any:
+    def search(
+        self, query: AuditLogQuery, *, limit: int, offset: int, sort: ListSort | None = None
+    ) -> Any:
         raise NotImplementedError
 
     def iterate(self, query: AuditLogQuery) -> Iterator[AuditLogEntry]:
@@ -685,6 +695,30 @@ def test_row_fits_the_columns_in_bytes() -> None:
     assert row["occurred_at"].tzinfo is None
 
 
+def test_ai_runs_are_sorted_by_duration(harness: _Harness) -> None:
+    harness.login()
+    harness.service.audit_log.store.append(
+        [
+            _entry(category="ai", target_name=name, detail=detail)
+            for name, detail in (
+                ("遅い", {"duration_ms": 9000}),
+                ("記録なし", {}),
+                ("速い", {"duration_ms": 80}),
+            )
+        ]
+    )
+
+    def names(order: str) -> list[str]:
+        response = harness.client.get(
+            "/api/audit-logs", params={"category": "ai", "sort": "duration", "order": order}
+        )
+        assert response.status_code == 200, response.text
+        return [item["target_name"] for item in response.json()["data"]["items"]]
+
+    assert names("asc") == ["速い", "遅い", "記録なし"]
+    assert names("desc") == ["遅い", "速い", "記録なし"]
+
+
 def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> None:
     # この package の環境には oracledb が無い（製品が持つ）。型の名前だけを差し込む。
     monkeypatch.setitem(
@@ -724,11 +758,13 @@ def test_oracle_store_binds_every_condition(monkeypatch: pytest.MonkeyPatch) -> 
         ),
         limit=20,
         offset=40,
+        sort=ListSort("duration", True),
     )
     for sql, binds in statements:
         assert "1=1" not in sql and "50" not in sql
         assert binds["q_term0"] == "50%_a"
         assert {name for name in binds if f":{name}" in sql} == set(binds)
+    assert "RETURNING NUMBER) DESC NULLS LAST, OCCURRED_AT DESC, LOG_ID DESC" in statements[-1][0]
 
 
 def test_oracle_detail_reads_text_and_native_json() -> None:

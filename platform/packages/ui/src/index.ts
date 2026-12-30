@@ -836,6 +836,8 @@ export {
 } from "./components/data/object-actions";
 export {
   DataTable,
+  isDataTableSort,
+  sortTableRows,
   type DataTableProps,
   type DataTableColumn,
   type DataTableSort,
@@ -843,8 +845,6 @@ export {
   type DataTableVisibleRows,
   type DataTableNarrow,
   type DataTableBreakpoint,
-  type DataTableSortLabels,
-  DEFAULT_DATA_TABLE_SORT_LABELS,
   type SortDirection,
 } from "./components/data/data-table";
 export {

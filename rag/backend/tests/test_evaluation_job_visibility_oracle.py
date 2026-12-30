@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.rag.evaluation_jobs import (
     EvaluationJobRecord,
@@ -117,6 +118,17 @@ async def test_visibility_follows_profiles_and_owner(job_ids: list[str]) -> None
     assert listed[known].result is None
     assert listed[known].user_uuid == "owner-uuid"
     assert listed[compared].compare_search_answer_profile_id == "profile-b"
+    # 見出しの並べ替え（#7461）。判定・名前の無い job は、どちらの向きでも後ろ。
+    admin = _viewer(_OTHER, admin=True)
+    for key in ("passed", "profile", "status", "case_count"):
+        ordered, _ = await store.list_visible(
+            viewer=admin, offset=0, limit=25, sort=ListSort(key, True)
+        )
+        assert {row.job_id for row in ordered} == {known, compared, legacy}, key
+        if key == "passed":
+            assert ordered[0].job_id == known
+        if key == "case_count":
+            assert ordered[-1].job_id == compared
     # 新しい順。
     assert [row.job_id for row in rows] == sorted(
         listed, key=lambda job_id: (listed[job_id].created_at, job_id), reverse=True

@@ -432,6 +432,8 @@ UNSCOPED_SQL = [
     "clients/graph_retention.py:_TABLES",
     # 前のチャットの行を消す migration（内容を返さない）
     "clients/chat_retired_schema.py:retire_chat_sql",
+    # 見えるナレッジベースの一覧を並べる件数（一覧に出している件数と同じ数え方で、値は返さない）
+    "clients/oracle.py:_knowledge_base_sort_count_sql",
     # 分類の改名・削除（個人用の資料に分類は無い）
     "clients/document_category_store.py:delete",
     "clients/document_category_store.py:rename",

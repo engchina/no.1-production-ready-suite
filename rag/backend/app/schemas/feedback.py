@@ -61,13 +61,6 @@ class FeedbackContentSource(StrEnum):
     SEARCH_SNAPSHOT = "search_snapshot"
 
 
-class FeedbackSortOrder(StrEnum):
-    """フィードバック一覧の時刻順。"""
-
-    NEWEST = "newest"
-    OLDEST = "oldest"
-
-
 ANSWER_REASONS = {
     FeedbackReason.INCORRECT,
     FeedbackReason.INCOMPLETE,

@@ -1384,6 +1384,8 @@ function CaseTable({
           {
             key: "question",
             header: t("evaluation.case.question"),
+            sortable: true,
+            sortValue: (result) => caseLabels[result.case_id]?.question ?? evaluationCaseRowLabel(result.case_id),
             rowHeader: true,
             // 375px でも質問が 1 文字ずつ折り返さない幅（表は横にスクロールする）。
             className: "min-w-[10rem] break-words font-medium text-fg",
@@ -1406,11 +1408,15 @@ function CaseTable({
           ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
             key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`,
             className: "tnum whitespace-nowrap",
+            sortable: true,
+            sortValue: (result: EvaluationCaseResult) => result[metric],
             render: (result: EvaluationCaseResult) => formatMetricValue(result[metric]),
           }))),
           {
             key: "coverage",
             header: t("evaluation.case.coverage"),
+            sortable: true,
+            sortValue: (result) => (isLegacyJudgement(result.answer_evaluation) ? null : result.answer_coverage),
             className: "tnum whitespace-nowrap",
             render: (result: EvaluationCaseResult) =>
               isLegacyJudgement(result.answer_evaluation)

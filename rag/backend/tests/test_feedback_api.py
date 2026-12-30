@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from pr_backend_core.api import ListSort
 from pr_system_settings.auth.visibility import OTHERS_CONTENT_FORBIDDEN_MESSAGE
 from pydantic import ValidationError
 
@@ -441,15 +442,23 @@ def test_feedback_dashboard_without_period_covers_all_periods(
 
     monkeypatch.setattr(feedback_route, "OracleClient", lambda: RecordingClient())
 
-    response = client.get("/api/feedback?sort_order=newest&limit=50&offset=0")
+    response = client.get("/api/feedback?limit=50&offset=0")
 
     assert response.status_code == 200
     assert seen["period_days"] is None
+    # 既定の並び（日時の新しい順）は並べ替えなし（#7461）。
+    assert seen["sort"] is None
     assert response.json()["data"]["previous_summary"] is None
 
     response = client.get("/api/feedback?period_days=7")
     assert seen["period_days"] == 7
     assert response.json()["data"]["previous_summary"] is not None
+
+    assert client.get("/api/feedback?sort=rating&order=asc").status_code == 200
+    assert seen["sort"] == ListSort("rating", False)
+    # 文章の列・前の引数の値では並べ替えない。
+    assert client.get("/api/feedback?sort=comment").status_code == 422
+    assert client.get("/api/feedback?sort=newest").status_code == 422
 
 
 def test_feedback_detail_returns_full_context(monkeypatch: pytest.MonkeyPatch) -> None:
