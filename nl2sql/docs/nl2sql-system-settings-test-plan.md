@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL システム設定 全機能テスト仕様・テストデータ"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # NL2SQL システム設定 全機能テスト仕様・テストデータ
