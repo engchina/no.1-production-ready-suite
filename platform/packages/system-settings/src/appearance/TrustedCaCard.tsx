@@ -8,6 +8,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  ClearActionButton,
   DataTable,
   displayDateTimeFormat,
   EmptyState,
@@ -16,10 +17,12 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   ListToolbar,
   RowActionMenu,
+  SearchField,
   StatusBadge,
   TableSkeleton,
   TimedLoadingState,
   apiErrorMessage,
+  matchesQuery,
   toast,
   useConfirm,
   type DataTableColumn,
@@ -68,6 +71,12 @@ function fill(template: string, values: Record<string, string | number>): string
   return template.replace(/\{(\w+)\}/g, (match, key: string) => String(values[key] ?? match));
 }
 
+/** 主体・発行者・指紋で絞り込む。指紋は証明書を見る道具で書き方が違うので、「:」のある形と無い形の両方で当てる（#7433）。 */
+function matches(item: TrustedCaCertificate, query: string): boolean {
+  const fingerprint = item.fingerprint_sha256;
+  return matchesQuery(query, item.subject, item.issuer, fingerprint, fingerprint.replaceAll(":", ""));
+}
+
 export interface TrustedCaCardProps {
   api: TrustedCaApi;
   messages: AppearanceMessages;
@@ -82,6 +91,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
   const confirm = useConfirm();
   const [uploadError, setUploadError] = useState("");
   const [resetSignal, setResetSignal] = useState(0);
+  const [query, setQuery] = useState("");
   const certificates = useQuery({ queryKey: TRUSTED_CA_QUERY_KEY, queryFn: ({ signal }) => api.list({ signal }) });
 
   const upload = useMutation({
@@ -191,6 +201,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
   ];
 
   const rows = certificates.data ?? [];
+  const visibleRows = rows.filter((item) => matches(item, query));
   return (
     <Card className="min-w-0" data-testid="appearance-trusted-ca">
       <CardHeader>
@@ -228,12 +239,32 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
           <EmptyState title={m.trustedCaEmpty} />
         ) : (
           <div className="grid min-w-0 gap-2">
-            <ListToolbar count={{ total: rows.length }} testId="trusted-ca-list-toolbar" />
+            <ListToolbar
+              search={
+                <SearchField
+                  id="trusted-ca-search"
+                  label={m.trustedCaSearch}
+                  value={query}
+                  onSearch={setQuery}
+                  clearLabel={m.trustedCaClearSearch}
+                  resultCountLabel={fill(m.trustedCaSearchCount, { count: visibleRows.length })}
+                />
+              }
+              // 件数の読み上げは検索欄が行う（#1891）。
+              count={{ total: rows.length, matched: query ? visibleRows.length : undefined, live: false }}
+              testId="trusted-ca-list-toolbar"
+            />
             <DataTable
-              rows={rows}
+              rows={visibleRows}
               columns={columns}
               getRowKey={(item) => item.fingerprint_sha256}
               ariaLabel={m.trustedCaListLabel}
+              empty={
+                <EmptyState
+                  title={m.trustedCaNoMatch}
+                  action={<ClearActionButton label={m.trustedCaClearSearch} onClick={() => setQuery("")} />}
+                />
+              }
               stickyHeader
               visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
               // 狭い画面は主体・行の操作だけを列で出し、ほかは主体の下の補足に畳む（#6297）。
