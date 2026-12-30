@@ -1,10 +1,10 @@
 ---
 title: "フロントエンド メッセージ機構（NL2SQL の差分）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: nl2sql
 created: 2026-07-11
-updated: 2026-12-07
+updated: 2026-12-30
 ---
 
 # フロントエンド メッセージ機構（NL2SQL の差分）
@@ -104,7 +104,7 @@ src/main.tsx                         <ConfirmProvider labels navigationKey> + <T
 - `tests/messaging-source-contract.test.ts` が、業務の TSX が直接 `role="alert"` を書くことと、手書きの danger の面（`border-danger` と `bg-danger` の組）が許可した数を超えて増えることを検知する。
 - 共通規約の 6 チャネルに入れないもの（意図した例外）:
   - **状態の可視化**（`StatusBadge`・`PageHeaderStatusBadge`、`WorkflowProgressStrip`・`OperationStatusStrip` の進行の表示）: 通知ではなくデータの表示。
-  - **設定の接続テストの結果パネル**（タイトル + 詳細の一覧の複合。3 製品共通の `SettingsTestResultPanel`。`@production-ready/system-settings`）: 専用のパネルとして持つ。
+  - **設定の接続テストの結果**（要約 + 詳細の一覧の複合。3 製品共通の `SettingsTestResultPanel`。`@production-ready/system-settings`）: 専用の部品として持つ。成功は 1 行、失敗と警告はパネル（共通規約 §10.2。#7427）。
   - **中立の `role="status"` の軽い表示**（合成データの生成状況〔`syntheticRuns.tsx`〕・実行の経過〔`ExecutionActivityPanel`〕など）。
 
 ## 付録 B: 機能ごとの通知の規則

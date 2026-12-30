@@ -208,11 +208,12 @@ export function SideSheet({
           {headerActions}
           <Button type="button" variant="ghost" size="sm" iconOnly icon={X} aria-label={closeLabel} onClick={onClose} />
         </div>}
-        <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-3", bodyClassName)}>
+        {/* data-side-sheet-body: 中の最後の表が、この領域の下端（footer の直上）まで伸びる基準（DataTable の growToViewport。#7430）。 */}
+        <div data-side-sheet-body="" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-3", bodyClassName)}>
           {children}
         </div>
         {footer ? (
-          <div className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>
+          <div data-side-sheet-footer="" className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>
             {footer}
           </div>
         ) : null}

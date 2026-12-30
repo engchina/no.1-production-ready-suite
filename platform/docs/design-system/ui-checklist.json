@@ -1055,5 +1055,21 @@
       ]
     ],
     "review": "テストの終わりに開いていない画面と、対象外にした表の理由"
+  },
+  {
+    "id": "UI-073",
+    "requirement": "固定の footer を持つ `SideSheet` の最後の表に `growToViewport` があり、広い画面で footer の直上まで伸びる（同じ検査。#7430）",
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/layout-checks.ts",
+        "[data-side-sheet-footer]"
+      ],
+      [
+        "platform/packages/ui/tests/data-table.test.tsx",
+        "SideSheet の中では、表の後ろの内容を残して本文の下端"
+      ]
+    ],
+    "review": "テストの終わりに開いていないシートと、対象外にした表の理由"
   }
 ]

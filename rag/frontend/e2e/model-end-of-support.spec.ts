@@ -39,7 +39,7 @@ test("サポート終了日を保存し、使っている検索・回答プロ�
 
   await open.click();
   await sheet.getByRole("checkbox", { name: "既定のテキストモデル を選択" }).uncheck();
-  await sheet.getByRole("combobox", { name: "後継のモデル" }).click();
+  await sheet.getByRole("button", { name: /^後継のモデル/ }).click();
   await page.getByRole("option", { name: "モデル C" }).click();
   await sheet.getByRole("button", { name: "1 件を切り替え" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "切り替え" }).click();
@@ -113,7 +113,7 @@ test("下書きを残して切り替えた後にプロファイルを開き直�
   await openPath("/settings/model");
   await page.getByRole("button", { name: "モデル A を使っている所" }).click();
   const sheet = page.getByRole("dialog", { name: "モデル A を使っている所" });
-  await sheet.getByRole("combobox", { name: "後継のモデル" }).click();
+  await sheet.getByRole("button", { name: /^後継のモデル/ }).click();
   await page.getByRole("option", { name: "モデル C" }).click();
   await sheet.getByTestId("model-usage-submit").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "切り替え" }).click();

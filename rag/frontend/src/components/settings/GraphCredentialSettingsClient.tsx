@@ -1,7 +1,7 @@
 import {
   OracleCredentialCard, SettingsTestResultPanel, toSettingsTestResultDetails, type OracleCredentialCreateRequest,
 } from "@production-ready/system-settings";
-import { Button, PageBody, ProcessingIndicator } from "@production-ready/ui";
+import { ActionResultRegion, Button, PageBody, ProcessingIndicator } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 
@@ -66,18 +66,19 @@ export function GraphCredentialSettingsClient() {
               <ProcessingIndicator active label={t("settings.graphCredential.checking")}
                 operationKey="graph-credential-check" placement="action" activityIcon="none" />
             ) : null}
-            {check.isError ? (
-              <SettingsTestResultPanel tone="danger" testId="graph-credential-check-result"
-                message={failure?.message ?? t("settings.graphCredential.checkError")}
-                details={toSettingsTestResultDetails({
-                  status_code: failure?.status, error_code: failure?.errorCode, request_id: failure?.requestId,
-                })} />
-            ) : null}
-            {result ? (
-              <SettingsTestResultPanel tone={result === "OK" ? "success" : "danger"} testId="graph-credential-check-result"
-                message={t(`settings.graphCredential.check.${result}`)} elapsedMs={check.data?.elapsed_ms}
-                troubleshooting={help ? [help] : []} />
-            ) : null}
+            <ActionResultRegion loading={check.isPending} operationKey="graph-credential-check">
+              {check.isError ? (
+                <SettingsTestResultPanel tone="danger" testId="graph-credential-check-result"
+                  message={failure?.message ?? t("settings.graphCredential.checkError")}
+                  details={toSettingsTestResultDetails({
+                    status_code: failure?.status, error_code: failure?.errorCode, request_id: failure?.requestId,
+                  })} />
+              ) : result ? (
+                <SettingsTestResultPanel tone={result === "OK" ? "success" : "danger"} testId="graph-credential-check-result"
+                  message={t(`settings.graphCredential.check.${result}`)} elapsedMs={check.data?.elapsed_ms}
+                  troubleshooting={help ? [help] : []} />
+              ) : null}
+            </ActionResultRegion>
           </div>
         }
       />

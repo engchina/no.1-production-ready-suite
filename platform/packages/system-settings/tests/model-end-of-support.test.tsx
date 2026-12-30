@@ -6,7 +6,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ModelSettingsPage, type ModelSettingsApi, type ModelSettingsData, type ModelUsagesData } from "../src";
+import {
+  ModelSettingsPage,
+  type ModelSettingsApi,
+  type ModelSettingsData,
+  type ModelSettingsPageProps,
+  type ModelUsagesData,
+} from "../src";
 import { endOfSupportStatus } from "../src/model/endOfSupport";
 
 // #7235・D-7235: サポート終了日の警告・使っている所の一覧・後継への切り替え。
@@ -103,7 +109,7 @@ async function flush() {
   for (let i = 0; i < 5; i += 1) await act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
-async function render(api: Partial<ModelSettingsApi>, props: { invalidateQueryKeys?: string[][] } = {}) {
+async function render(api: Partial<ModelSettingsApi>, props: Pick<ModelSettingsPageProps, "invalidateQueryKeys" | "usageHref"> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() =>
     root.render(
@@ -138,9 +144,13 @@ describe("使っている所と後継への切り替え", () => {
       usage("2"),
       usage("3", { blocked_reason: "手で直してください。" }),
       usage("4", { model_id: "removed", registered: false }),
+      usage("5", { blocked_reason: "手で直してください。" }),
     ];
     let failures = new Set(["2"]);
+    let linksWhileSwitching: number | undefined;
     const switchModelUsages = vi.fn<ModelSettingsApi["switchModelUsages"]>(async (payload) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      linksWhileSwitching ??= document.querySelectorAll('[data-testid="model-usage-manual-list"] a').length;
       const results = payload.items.map((item) => ({
         ...item,
         status: failures.has(item.id) ? ("failed" as const) : ("switched" as const),
@@ -158,7 +168,7 @@ describe("使っている所と後継への切り替え", () => {
         listModelUsages: vi.fn(async () => ({ items, restricted_labels: ["業務 X"] })),
         switchModelUsages,
       },
-      { invalidateQueryKeys: [["choices"]] },
+      { invalidateQueryKeys: [["choices"]], usageHref: (item) => `/targets?id=${item.id}` },
     );
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
@@ -169,7 +179,13 @@ describe("使っている所と後継への切り替え", () => {
     await click(button("モデル a を使っている所"));
     const sheet = document.querySelector<HTMLElement>('[data-testid="model-usage-sheet"]')!;
     expect(sheet.textContent).toContain("業務 Xは、管理する権限がないため表示していません。");
-    expect(sheet.textContent).toContain("手で直してください。");
+    // 手で直す所は別の一覧に出し、同じ理由は 1 回だけ出す（#7430）。
+    expect(sheet.textContent?.split("手で直してください。")).toHaveLength(2);
+    const manual = () => sheet.querySelector('[data-testid="model-usage-manual-list"]')!;
+    expect(manual().textContent).toContain("対象 3");
+    expect(manual().textContent).toContain("対象 5");
+    expect(sheet.querySelector('[data-testid="model-usage-list"]')!.textContent).not.toContain("対象 3");
+    expect(manual().querySelector("a")?.getAttribute("href")).toBe("/targets?id=3");
     expect(sheet.textContent).toContain("登録に無いモデル");
     // まとめて切り替えられない所は選べない。
     expect(sheet.querySelector('input[aria-label="対象 3 を選択"]')).toBeNull();
@@ -196,6 +212,10 @@ describe("使っている所と後継への切り替え", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["choices"] });
     // 全体の既定も読み直す（画面に古いモデルを残さない）。
     expect(host.querySelector("#enterprise-default-text-model")?.textContent).toContain("モデル b");
+
+    // 処理中は、結果を見る前に画面を移らせない。
+    expect(linksWhileSwitching).toBe(0);
+    expect(manual().querySelectorAll("a")).toHaveLength(2);
 
     // 失敗した所だけが選ばれたまま残り、やり直せる。
     expect(submit.textContent).toContain("1 件を切り替え");
@@ -232,6 +252,32 @@ describe("使っている所と後継への切り替え", () => {
     // 判定モデルだけなら、回答の画像は変わらない。
     await click(sheet.querySelector<HTMLElement>('input[aria-label="対象 1 を選択"]')!);
     expect(await confirmText("モデル c")).not.toContain("画像を読まなく");
+  });
+
+  it("理由が違う所は 1 件ずつ理由を出し、切り替えに失敗して手で直す所に変わっても結果を残す", async () => {
+    let items = [usage("1"), usage("2", { blocked_reason: "理由 X。" }), usage("3", { blocked_reason: "理由 Y。" })];
+    await render({
+      getModelSettings: vi.fn(async () => data("a")),
+      listModelUsages: vi.fn(async () => ({ items, restricted_labels: [] })),
+      switchModelUsages: vi.fn<ModelSettingsApi["switchModelUsages"]>(async (payload) => {
+        items = [usage("1", { blocked_reason: "理由 X。" }), ...items.slice(1)];
+        return { results: payload.items.map((item) => ({ ...item, status: "failed" as const, message: "変更されています。" })) };
+      }),
+    });
+    await click(button("モデル a を使っている所"));
+    const sheet = document.querySelector<HTMLElement>('[data-testid="model-usage-sheet"]')!;
+    const row = (name: string) => [...sheet.querySelectorAll("tr")].find((item) => item.textContent?.includes(name))?.textContent;
+    expect(row("対象 2")).toContain("理由 X。");
+    expect(row("対象 3")).toContain("理由 Y。");
+    // 製品が URL を渡さなければ、名前だけを出す。
+    expect(sheet.querySelector('[data-testid="model-usage-manual-list"] a')).toBeNull();
+
+    await click(sheet.querySelector<HTMLElement>("#model-usage-successor")!);
+    await click(document.querySelector<HTMLElement>('[role="option"]')!);
+    await click(sheet.querySelector<HTMLElement>('[data-testid="model-usage-submit"]')!);
+    await click(button("切り替え"));
+    expect(sheet.querySelector('[data-testid="model-usage-list"]')!.textContent).toContain("変更されています。");
+    expect(sheet.querySelector('[data-testid="model-usage-manual-list"]')!.textContent).not.toContain("対象 1");
   });
 
   it("未保存の変更があるときは切り替えない", async () => {

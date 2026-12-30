@@ -9,20 +9,23 @@ import {
   MessageText,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
-  SelectField,
+  SearchableSelectField,
+  SearchField,
   SideSheet,
   Skeleton,
   StatusBadge,
   TimedLoadingState,
   apiErrorMessage,
+  matchesQuery,
   useConfirm,
 } from "@production-ready/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { endOfSupportStatus } from "./endOfSupport";
-import { t } from "./messages";
+import { searchableSelectLabels, t } from "./messages";
 import {
   MODEL_SETTINGS_QUERY_KEY,
   type EnterpriseAiConfiguredModel,
@@ -47,8 +50,10 @@ const switchable = (row: UsageRow) => !row.gone && !row.blocked_reason;
 /**
  * 登録モデルを使っている所の一覧と、後継への切り替え（#7235）。
  *
- * - 一覧はこのモデルと、登録に無いモデルを指定したままの所。まとめて切り替えられない所は理由を出す
- * - 結果は 1 件ずつ一覧の「状態」に出し、失敗した所は選んだまま残す（もう一度押せばやり直せる）
+ * - 一覧はこのモデルと、登録に無いモデルを指定したままの所
+ * - 「まとめて切り替える」は対象・後継・ボタンを 1 つの枠に置く。結果は 1 件ずつ「状態」に出し、失敗した所は
+ *   選んだまま残す（もう一度押せばやり直せる）
+ * - 「手動で変更する」はまとめて切り替えられない所。同じ理由は一覧の上に 1 回だけ出し、名前から直す画面へ移る（#7430）
  * - 開くたびに `key` で作り直す（前の選択と結果を残さない）
  */
 export function ModelUsageSheet({
@@ -60,6 +65,7 @@ export function ModelUsageSheet({
   open,
   onClose,
   onSwitched,
+  usageHref,
 }: {
   api: ModelSettingsApi;
   modelId: string;
@@ -72,11 +78,14 @@ export function ModelUsageSheet({
   onClose: () => void;
   /** 1 件以上を切り替えた後。設定を読み直し終わるまで待つ。 */
   onSwitched: () => Promise<void>;
+  /** 使っている所を直す画面の URL（製品の経路）。無ければ名前だけを出す。 */
+  usageHref?: (item: ModelUsageItem) => string | undefined;
 }) {
   const confirm = useConfirm();
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [successor, setSuccessor] = useState("");
   const [results, setResults] = useState<ReadonlyMap<string, UsageRow>>(new Map());
+  const [search, setSearch] = useState("");
   const statusRef = useRef<HTMLDivElement>(null);
   const query = useQuery({
     queryKey: [...MODEL_SETTINGS_QUERY_KEY, "usages", modelId],
@@ -92,7 +101,12 @@ export function ModelUsageSheet({
     ...current,
     ...[...results].filter(([key]) => !currentKeys.has(key)).map(([, row]) => ({ ...row, gone: true })),
   ];
-  const selectable = rows.filter(switchable);
+  // 切り替えの結果がある所は、手で直す所に変わっても、結果を出した一覧に残す。
+  const manual = rows.filter((row) => row.blocked_reason && !row.result && !row.gone);
+  const batch = rows.filter((row) => !manual.includes(row));
+  const reasons = new Set(manual.map((row) => row.blocked_reason));
+  const matched = manual.filter((row) => matchesQuery(search, row.name));
+  const selectable = batch.filter(switchable);
   const selected = selectable.filter((row) => !excluded.has(usageKey(row)));
 
   const mutation = useMutation({
@@ -154,7 +168,17 @@ export function ModelUsageSheet({
       return next;
     });
 
-  const columns: DataTableColumn<UsageRow>[] = [
+  const kindColumn: DataTableColumn<UsageRow> = {
+    key: "kind_label",
+    header: t("settings.model.usage.columnKind"),
+    narrow: "summary",
+  };
+  const stateColumn: DataTableColumn<UsageRow> = {
+    key: "state",
+    header: t("settings.model.usage.columnState"),
+    render: (row) => <UsageState row={row} reason={row.result?.message || (reasons.size > 1 || row.result ? row.blocked_reason : "")} />,
+  };
+  const batchColumns: DataTableColumn<UsageRow>[] = [
     {
       key: "select",
       className: "w-10",
@@ -181,8 +205,33 @@ export function ModelUsageSheet({
         ) : null,
     },
     { key: "name", header: t("settings.model.usage.columnName"), rowHeader: true, className: "min-w-28" },
-    { key: "kind_label", header: t("settings.model.usage.columnKind"), narrow: "summary" },
-    { key: "state", header: t("settings.model.usage.columnState"), render: (row) => <UsageState row={row} /> },
+    kindColumn,
+    // 出すことがあるときだけ列を置く。
+    ...(batch.some((row) => row.result || !row.registered) ? [stateColumn] : []),
+  ];
+  const manualColumns: DataTableColumn<UsageRow>[] = [
+    {
+      key: "name",
+      header: t("settings.model.usage.columnName"),
+      rowHeader: true,
+      className: "min-w-28",
+      render: (row) => {
+        // 結果をシートの中に出すので、処理中は画面を移らせない（閉じないのと同じ）。
+        const href = mutation.isPending ? undefined : usageHref?.(row);
+        return href ? (
+          <Link
+            to={href}
+            className="inline-flex min-h-6 items-center text-accent-fg underline underline-offset-2 [overflow-wrap:anywhere]"
+          >
+            {row.name}
+          </Link>
+        ) : (
+          row.name
+        );
+      },
+    },
+    kindColumn,
+    ...(reasons.size > 1 || manual.some((row) => !row.registered) ? [stateColumn] : []),
   ];
 
   return (
@@ -198,78 +247,8 @@ export function ModelUsageSheet({
       size="wide"
       initialFocus="dialog"
       data-testid="model-usage-sheet"
-      footer={
-        rows.length > 0 ? (
-          <div className="grid min-w-0 gap-3">
-            <div ref={statusRef} tabIndex={-1} className="min-w-0 empty:hidden">
-              {mutation.isPending ? null : mutation.isError ? (
-                <FormStatus
-                  tone="danger"
-                  message={apiErrorMessage(mutation.error, t("settings.model.usage.switchError"))}
-                />
-              ) : mutation.isSuccess ? (
-                <FormStatus
-                  tone={failed ? "warning" : "success"}
-                  message={
-                    failed
-                      ? t("settings.model.usage.partial", { count: done, failed })
-                      : t("settings.model.usage.done", { count: done })
-                  }
-                />
-              ) : unsaved ? (
-                <FormStatus tone="warning" message={t("settings.model.usage.unsaved")} />
-              ) : null}
-            </div>
-            {selectable.length > 0 ? (
-              <div
-                role="group"
-                aria-label={t("settings.model.usage.actions")}
-                className="flex min-w-0 flex-wrap items-end gap-2"
-              >
-                <SelectField
-                  id="model-usage-successor"
-                  label={t("settings.model.usage.successor")}
-                  value={successor}
-                  width="md"
-                  placeholder={t("settings.model.usage.successorPlaceholder")}
-                  options={models
-                    .filter((model) => model.model_id && model.model_id !== modelId)
-                    .map((model) => {
-                      const label = t(
-                        model.vision_enabled
-                          ? "settings.model.usage.successorVision"
-                          : "settings.model.usage.successorText",
-                        { model: nameOf(model.model_id) },
-                      );
-                      return {
-                        value: model.model_id,
-                        label:
-                          endOfSupportStatus(model.end_of_support_date, today)?.variant === "danger"
-                            ? t("settings.model.usage.successorExpired", { model: label })
-                            : label,
-                        description: model.model_id,
-                      };
-                    })}
-                  disabled={mutation.isPending}
-                  onValueChange={setSuccessor}
-                />
-                <Button
-                  type="button"
-                  icon={ArrowRightLeft}
-                  loading={mutation.isPending}
-                  disabled={!successor || selected.length === 0 || unsaved}
-                  onClick={() => void submit()}
-                  data-testid="model-usage-submit"
-                >
-                  {t("settings.model.usage.submit", { count: selected.length })}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : undefined
-      }
     >
-      <div className="space-y-4 text-sm">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 text-sm">
         <p className="text-fg-muted">
           <MessageText
             text={
@@ -285,15 +264,132 @@ export function ModelUsageSheet({
             <EmptyState title={t("settings.model.usage.empty")} />
           ) : (
             <>
-              <ListToolbar count={{ total: rows.length }} />
-              <PagedDataTable
-                rows={rows}
-                columns={columns}
-                getRowKey={usageKey}
-                ariaLabel={t("settings.model.usage.list")}
-                testId="model-usage-list"
-                pageSizeOptions={PAGE_SIZE_OPTIONS}
-              />
+              {batch.length > 0 ? (
+                <section aria-labelledby="model-usage-batch-title" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <h3 id="model-usage-batch-title" className="text-sm font-semibold text-fg">
+                      {t("settings.model.usage.batchTitle")}
+                    </h3>
+                    {selectable.length > 0 ? (
+                      <p className="tnum text-xs text-fg-muted">
+                        {t("settings.model.usage.selected", { count: selected.length, total: selectable.length })}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-md border border-border bg-surface-sunken p-3">
+                    <PagedDataTable
+                      rows={batch}
+                      columns={batchColumns}
+                      getRowKey={usageKey}
+                      ariaLabel={t("settings.model.usage.batchTitle")}
+                      testId="model-usage-list"
+                      // 後ろに「手動で変更する」が続くときは、行の数で止める。
+                      growToViewport={manual.length === 0}
+                    />
+                    <div ref={statusRef} tabIndex={-1} className="min-w-0 empty:hidden">
+                      {mutation.isPending ? null : mutation.isError ? (
+                        <FormStatus
+                          tone="danger"
+                          message={apiErrorMessage(mutation.error, t("settings.model.usage.switchError"))}
+                        />
+                      ) : mutation.isSuccess ? (
+                        <FormStatus
+                          tone={failed ? "warning" : "success"}
+                          message={
+                            failed
+                              ? t("settings.model.usage.partial", { count: done, failed })
+                              : t("settings.model.usage.done", { count: done })
+                          }
+                        />
+                      ) : unsaved ? (
+                        <FormStatus tone="warning" message={t("settings.model.usage.unsaved")} />
+                      ) : null}
+                    </div>
+                    {selectable.length > 0 ? (
+                      <div
+                        role="group"
+                        aria-label={t("settings.model.usage.actions")}
+                        className="flex min-w-0 flex-wrap items-end gap-2"
+                      >
+                        <SearchableSelectField
+                          id="model-usage-successor"
+                          label={t("settings.model.usage.successor")}
+                          value={successor}
+                          width="md"
+                          placeholder={t("settings.model.usage.successorPlaceholder")}
+                          labels={searchableSelectLabels()}
+                          options={models
+                            .filter((model) => model.model_id && model.model_id !== modelId)
+                            .map((model) => {
+                              const label = t(
+                                model.vision_enabled
+                                  ? "settings.model.usage.successorVision"
+                                  : "settings.model.usage.successorText",
+                                { model: nameOf(model.model_id) },
+                              );
+                              return {
+                                value: model.model_id,
+                                label:
+                                  endOfSupportStatus(model.end_of_support_date, today)?.variant === "danger"
+                                    ? t("settings.model.usage.successorExpired", { model: label })
+                                    : label,
+                                description: model.model_id,
+                              };
+                            })}
+                          disabled={mutation.isPending}
+                          onValueChange={setSuccessor}
+                        />
+                        <Button
+                          type="button"
+                          icon={ArrowRightLeft}
+                          loading={mutation.isPending}
+                          disabled={!successor || selected.length === 0 || unsaved}
+                          onClick={() => void submit()}
+                          data-testid="model-usage-submit"
+                        >
+                          {t("settings.model.usage.submit", { count: selected.length })}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+              {manual.length > 0 ? (
+                <section aria-labelledby="model-usage-manual-title" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+                  <h3 id="model-usage-manual-title" className="text-sm font-semibold text-fg">
+                    {t("settings.model.usage.manualTitle")}
+                  </h3>
+                  {reasons.size === 1 ? (
+                    <p className="text-xs text-fg-muted">
+                      <MessageText text={manual[0].blocked_reason} />
+                    </p>
+                  ) : null}
+                  <ListToolbar
+                    search={
+                      <SearchField
+                        id="model-usage-search"
+                        label={t("settings.model.usage.search")}
+                        placeholder={t("settings.model.usage.search")}
+                        value={search}
+                        onSearch={setSearch}
+                        clearLabel={t("searchableSelect.clearSearch")}
+                      />
+                    }
+                    count={{ total: manual.length, matched: search.trim() ? matched.length : undefined }}
+                  />
+                  <PagedDataTable
+                    rows={matched}
+                    columns={manualColumns}
+                    getRowKey={usageKey}
+                    ariaLabel={t("settings.model.usage.manualTitle")}
+                    testId="model-usage-manual-list"
+                    pageSizeOptions={PAGE_SIZE_OPTIONS}
+                    resetKey={search}
+                    growToViewport
+                    empty={<EmptyState title={t("settings.model.usage.noMatch")} />}
+                  />
+                </section>
+              ) : null}
             </>
           )
         ) : query.error ? (
@@ -312,18 +408,14 @@ export function ModelUsageSheet({
   );
 }
 
-function UsageState({ row }: { row: UsageRow }) {
+function UsageState({ row, reason }: { row: UsageRow; reason: string }) {
   const { result } = row;
   if (result?.status === "switched") {
     return <StatusBadge variant="success" label={t("settings.model.usage.switched")} />;
   }
-  const reason = result?.message || row.blocked_reason;
   return (
     <div className="space-y-1">
       {result ? <StatusBadge variant="danger" label={t("settings.model.usage.failed")} /> : null}
-      {!result && row.blocked_reason ? (
-        <StatusBadge variant="neutral" label={t("settings.model.usage.manual")} />
-      ) : null}
       {reason ? (
         <p className="text-xs text-fg-muted">
           <MessageText text={reason} />

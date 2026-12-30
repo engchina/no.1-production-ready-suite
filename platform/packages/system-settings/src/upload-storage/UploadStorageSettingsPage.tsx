@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   MessageText,
   Banner,
   Button,
@@ -426,6 +427,7 @@ export function UploadStorageSettingsPage({
                   <UploadStorageCheckContent
                     m={m}
                     pending={check.isPending}
+                    saving={save.isPending}
                     result={check.data ?? unverifiedCheck}
                     unverifiedSave={!check.data && unverifiedCheck !== null}
                     error={
@@ -469,30 +471,45 @@ function checkStatusLabel(
 function UploadStorageCheckContent({
   m,
   pending,
+  saving,
+  ...outcome
+}: {
+  pending: boolean;
+  /** 保存の応答にも確認の結果が付くので、保存の後の結果も見える位置へ誘導する。 */
+  saving: boolean;
+} & Parameters<typeof UploadStorageCheckResultPanel>[0]) {
+  return (
+    <>
+      {pending ? (
+        // OCI への確認は通信を伴い数秒かかる。スピナーは「接続を確認」のボタンが担う（messaging.md §3.7）。
+        <ProcessingIndicator
+          active
+          label={m.testRunning}
+          operationKey="upload-storage-check"
+          placement="action"
+          activityIcon="none"
+          testId="settings-upload-storage-check-processing"
+        />
+      ) : null}
+      <ActionResultRegion loading={pending || saving} operationKey="upload-storage-check">
+        {outcome.error || outcome.result ? <UploadStorageCheckResultPanel m={m} {...outcome} /> : null}
+      </ActionResultRegion>
+    </>
+  );
+}
+
+function UploadStorageCheckResultPanel({
+  m,
   result,
   unverifiedSave,
   error,
 }: {
   m: UploadStorageMessages;
-  pending: boolean;
   result: UploadStorageCheckResult | null;
   /** 保存はしたが確かめられなかった結果（保存の応答の `storage_check`）。 */
   unverifiedSave: boolean;
   error: string | null;
 }) {
-  if (pending) {
-    // OCI への確認は通信を伴い数秒かかる。スピナーは「接続を確認」のボタンが担う（messaging.md §3.7）。
-    return (
-      <ProcessingIndicator
-        active
-        label={m.testRunning}
-        operationKey="upload-storage-check"
-        placement="action"
-        activityIcon="none"
-        testId="settings-upload-storage-check-processing"
-      />
-    );
-  }
   if (error) {
     return (
       <SettingsTestResultPanel

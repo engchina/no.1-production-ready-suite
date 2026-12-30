@@ -1,10 +1,10 @@
 ---
 title: "共通の仕組みと製品固有の仕組みの分け方"
-version: 4.0.0
+version: 4.1.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # 共通の仕組みと製品固有の仕組みの分け方
@@ -37,7 +37,7 @@ updated: 2026-12-29
 - **チャットの「ダウンロード」（会話全体・1 つの回答。Word / Excel）は 2 つのチャットで 1 つ**（[D-7302](../decisions/D-7302-chat-export.md)）: ファイルを作るのは `pr_system_settings.chat_export`、ボタンは `@production-ready/ui` の `ChatDownloadMenu`。製品は中身（質問・回答・参照元・日時・モデル名・SQL）だけを渡す。本人の会話だけ（他人の会話は 404）で、画面で見ている分岐だけを入れ、参照元は画面と同じ権限の処理を通す。SQL の結果の行・グラフ・図は入れず、添付と作成したファイルは名前だけにする。監査ログには本文を残さない。
 - **会話の「共有」は 共通のチャットにある（NL2SQL の DB 管理チャットには置かない）**（[D-7303](../decisions/D-7303-share-chat-with-selected-people.md)）: 印の保存・相手の候補・見える条件・50 人の上限・API は `pr_system_settings.chat_sharing`（`build_chat_sharing_router`）、右のパネル（`ChatShareButton`）・「自分の会話 / 共有された会話」（`ChatHistoryTabs`）・閲覧の画面（`SharedChatContent`・`sharedChatLayoutProps`）は `packages/system-settings`。製品は、会話の今の状態と、見る人の権限で根拠を除いた中身（`GET /shared-chats/{conversation_id}`）と、往復の表示だけを持つ。会話のほかの API は、共有された人には開けない。
 - **チャットの会話の削除は、2 つのチャットとも見えなくするだけで、記録は DB に残す**（[D-7300](../decisions/D-7300-deleted-conversations-keep-records.md)）: 削除した会話は、本人にも system_admin にもどの操作でも出さない（404 か 0 件）。添付は消す。確認の文は platform の `DEFAULT_CHAT_HISTORY_ACTION_LABELS`。会話の表を読む処理を足すときは、削除した会話を外す共通の条件を通す。
-- **登録モデルのサポート終了日と、後継へのまとめての切り替えは 3 製品で 1 つ**（システム設定 › モデル設定。[D-7235](../decisions/D-7235-model-end-of-support.md)）: 終了日と警告・一覧と切り替えの API は `pr_system_settings.model` / `model_usage`（`/api/settings/model/usages`・`/usages/switch`）、画面は `ModelSettingsPage` と `ModelUsageSheet`。製品は、モデルを指定している所の読み取りと切り替えを `ModelUsageSource` で渡すだけ。登録モデルを指定する設定を製品に足すときは、ここにも足す。
+- **登録モデルのサポート終了日と、後継へのまとめての切り替えは 3 製品で 1 つ**（システム設定 › モデル設定。[D-7235](../decisions/D-7235-model-end-of-support.md)）: 終了日と警告・一覧と切り替えの API は `pr_system_settings.model` / `model_usage`（`/api/settings/model/usages`・`/usages/switch`）、画面は `ModelSettingsPage` と `ModelUsageSheet`。製品は、モデルを指定している所の読み取りと切り替えを `ModelUsageSource` で渡すだけ。手で直す所の名前から移る画面の URL は、製品が `ModelSettingsPage` の `usageHref` で渡す（#7430）。登録モデルを指定する設定を製品に足すときは、ここにも足す。
 - **質問テンプレートは 3 製品で 1 つ**（AI 活用 › 質問テンプレート。実行履歴の直前。[D-7273](../decisions/D-7273-question-templates.md)）: 表 `PLATFORM_QUESTION_TEMPLATES`・API・出力は `pr_system_settings.question_templates`、画面（`QuestionTemplatesPage`）と入力欄から選ぶ部品（`QuestionTemplatePicker`）は `packages/system-settings`。製品は API の client・権限の登録・選んだ本文を入力欄に入れる処理だけを持つ（NL2SQL は穴埋めの 4 つを「組み込み」として渡す）。「共通」はどの製品で作っても 3 製品で使える。
 - **軌跡の本文記録は3製品で1つの設定**（運用設定 › 軌跡の記録。監査ログの下。#3901）。既定は無効で、共有 API と `PLATFORM_TRACE_RECORDING_SETTINGS` の単一行で管理する。新しい呼び出しの開始時に判断し、入力・出力・返却された思考・Schema・本文の診断詳細を対象とする。本文を止めても時刻・状態・階層・モデル・usage は残し、既存の trace と通常の業務記録は削除しない。
 - **本人の回答の書き方は RAG だけ**（#7304・#7343・#7354。[D-7354](../decisions/D-7354-answer-style-written-by-user.md)）: 使うのは、チャットの質問に RAG が書く回答だけなので、「アカウント」の「回答の書き方」のタブ（`AnswerStylePanel`）は、共通の画面に API を渡した RAG にだけ出る。機能を使うかは `RAG_ANSWER_STYLE_ENABLED`（既定はオン）で決め、画面に設定を置かない。オフの RAG と使えない製品に、説明つきで出すことはしない。本人が書き、質問から自動では作らない。表・API は、利用者の登録と一緒に作って消すため `pr_system_settings.answer_style` に置く（どの製品で利用者を消しても消える）。

@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   MessageText,
   Banner,
   Button,
@@ -119,6 +120,7 @@ import {
   type EnterpriseAiModelSettings,
   type GenerativeAiModelSettings,
   type ModelSettingsApi,
+  type ModelUsageItem,
   type ModelSettingsData,
   type ModelSettingsPayload,
   type ModelSettingsTestRequest,
@@ -146,6 +148,8 @@ export interface ModelSettingsPageProps {
    * 画面を戻ったときに保存前のモデルを出す（`staleTime` の無い query は開き直すと取り直すので要らない）。
    */
   invalidateQueryKeys?: readonly QueryKey[];
+  /** 「使っている所」の「手動で変更する」の名前から移る、製品の画面の URL（#7430）。無ければ名前だけを出す。 */
+  usageHref?: (item: ModelUsageItem) => string | undefined;
 }
 
 /**
@@ -166,6 +170,7 @@ export function ModelSettingsPage({
   placeholders,
   draftGuardMessages,
   invalidateQueryKeys = [],
+  usageHref,
 }: ModelSettingsPageProps) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -1157,6 +1162,7 @@ export function ModelSettingsPage({
           open={usage.open}
           onClose={() => setUsage((current) => ({ ...current, open: false }))}
           onSwitched={reloadAfterSwitch}
+          usageHref={usageHref}
         />
       ) : null}
     </PageBody>
@@ -2191,31 +2197,33 @@ function ModelTestResultPanel({
   model?: string;
   className?: string;
 }) {
-  if (testing) {
-    return (
-      <ProcessingIndicator
-        active
-        label={t("settings.model.test.running", { model: model ?? "" })}
-        operationKey={model ?? null}
-        placement="action"
-        activityIcon="none"
-        className={className}
-        testId="settings-model-test-processing"
-      />
-    );
-  }
-  if (!result) return null;
+  if (!testing && !result) return null;
   return (
-    <SettingsTestResultPanel
-      tone={result.status === "success" ? "success" : "danger"}
-      message={result.message}
-      elapsedMs={result.elapsed_ms}
-      details={toSettingsTestResultDetails(result.details)}
-      troubleshooting={result.troubleshooting}
-      errorType={result.error_type}
-      rawError={result.raw_error}
-      className={className}
-    />
+    <div className={cn("min-w-0", className)}>
+      {testing ? (
+        <ProcessingIndicator
+          active
+          label={t("settings.model.test.running", { model: model ?? "" })}
+          operationKey={model ?? null}
+          placement="action"
+          activityIcon="none"
+          testId="settings-model-test-processing"
+        />
+      ) : null}
+      <ActionResultRegion loading={testing} operationKey="model-test">
+        {result ? (
+          <SettingsTestResultPanel
+            tone={result.status === "success" ? "success" : "danger"}
+            message={result.message}
+            elapsedMs={result.elapsed_ms}
+            details={toSettingsTestResultDetails(result.details)}
+            troubleshooting={result.troubleshooting}
+            errorType={result.error_type}
+            rawError={result.raw_error}
+          />
+        ) : null}
+      </ActionResultRegion>
+    </div>
   );
 }
 

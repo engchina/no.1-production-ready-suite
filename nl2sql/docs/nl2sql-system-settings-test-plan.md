@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL システム設定 全機能テスト仕様・テストデータ"
-version: 2.1.0
+version: 2.2.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
@@ -87,7 +87,7 @@ updated: 2026-12-30
 | OCI-004 | 秘密鍵アップロード成功 | 「秘密鍵」の欄で `.pem` ファイルを選択またはドロップする | 選んだ時点でアップロードされ、「秘密鍵ファイルをアップロードしました。」が通知され、「秘密鍵を読み込みました」が表示される（サーバーの中の保存先は画面に出さない。#6301）（e2e: `nl2sql-system-settings.spec.ts`） | `oci/oci_api_key.pem` |
 | OCI-005 | 秘密鍵拡張子エラー | `.txt` を選択する | 「.pem または .key ファイルを選択してください。」が出て、API が呼ばれない | `oci/oci_api_key.invalid.txt` |
 | OCI-006 | 認証設定保存 | user / fingerprint / tenancy / region を変更して「OCI 認証設定」の「保存」を押す | PATCH payload（`user`・`fingerprint`・`tenancy`・`region`）が送信され、「OCI 認証設定を保存しました。」が通知され、保存後の値が表示される。必須の欠落・形式の誤り（`ocid1.user.` / `ocid1.tenancy.` で始まらない・fingerprint の形）は保存前に欄のエラーで止まり、PATCH は送られない（e2e: `nl2sql-system-settings.spec.ts`〔検証〕） | `api/oci-settings.patch.json` |
-| OCI-007 | 接続確認成功 | config/key ありの状態で「接続テスト」を押す | 保存済みの設定で確認し（入力中の値は送らない）、成功の結果パネルに「確認段階」の 4 段階（「設定の形式」「鍵の読み取り」「リージョン到達」「認証（API 応答）」）がすべて「成功」で出る。所要時間と profile / region などの詳細も出る（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/oci-config-test.success.json` |
+| OCI-007 | 接続確認成功 | config/key ありの状態で「接続テスト」を押す | 保存済みの設定で確認し（入力中の値は送らない）、ボタンの直下の 1 行に成功の文と所要時間が出る。「詳細」を開くと、「確認段階」の 4 段階（「設定の形式」「鍵の読み取り」「リージョン到達」「認証（API 応答）」）がすべて「成功」で、profile / region などの詳細も出る（#7427）（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/oci-config-test.success.json` |
 | OCI-008 | 接続確認失敗 | key 不正または OCID 不正で「接続テスト」を押す | 失敗の結果パネルに、失敗した段階（「失敗」）と後の段階（「未実施」）、「確認ポイント」（次の対処・不足項目・権限の問題）が出る（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/oci-config-test.failed.json` |
 | OCI-009 | Namespace 取得 | 「Object Storage リージョン」を選び、「Object Storage ネームスペース」の横の「取得」を押す | 取得した namespace が欄（読み取り専用）に入り、「Object Storage namespace を取得しました。」が通知される。リージョンが未選択なら取得せず欄のエラーになる（e2e: `nl2sql-system-settings.spec.ts`） | `api/oci-namespace.request.json` |
 | OCI-010 | Object Storage 共通設定保存 | region を変更し、OCI-009 で namespace を取得して「Object Storage」のカードの「保存」を押す | `PATCH /api/settings/oci/object-storage`（`object_storage_region`・`object_storage_namespace`）が送信され、「Object Storage 設定を保存しました。」が通知される。アップロード保存先画面でも同じ値が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `api/oci-object-storage.patch.json` |
@@ -167,7 +167,7 @@ updated: 2026-12-30
 | DB-007 | wallet 拡張子エラー | `.txt` を選択する | 「ZIP 形式の Wallet ファイルを選択してください。」が出て、API が呼ばれない | `database/not-wallet.txt` |
 | DB-008 | wallet 内容不足 | 必須ファイル不足 ZIP をアップロード | backend が 400 を返し、Wallet の欄に API の文（`Wallet ZIP に … が含まれているか確認してください。`）が表示される | `database/wallet-missing-required.zip` |
 | DB-009 | wallet 自動取得 | 接続セキュリティが Wallet mTLS で Wallet が未設定、ADB OCID と region がある状態でページを開く | ページを開くたびに 1 回だけ OCI から Wallet を自動取得し、成功時は「Oracle Wallet を OCI から取得し、サーバーへ設定しました。」が通知される。失敗時は OCI 認証・ADB OCID・IAM 権限の確認を促す文と「再試行」が出る。ADB OCID が無いときは自動取得せず手動アップロードを案内する（e2e: `nl2sql-system-settings.spec.ts`） | `api/adb-settings.request.json` |
-| DB-010 | DB 接続成功 | 「DB 接続テスト」を押す | 入力中の値で接続を確かめ、成功の結果パネルに `Oracle AI Database への接続に成功しました。`、所要時間、確認時刻が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/database-test.success.json` |
+| DB-010 | DB 接続成功 | 「DB 接続テスト」を押す | 入力中の値で接続を確かめ、ボタンの直下の 1 行に `Oracle AI Database への接続に成功しました。`、所要時間、確認時刻が表示される。ボタンが画面の下端にあっても結果が見える（#7427）（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/database-test.success.json` |
 | DB-011 | DB 接続失敗 | 不正 dsn / password で「DB 接続テスト」を押す | 失敗の結果パネルに、Oracle のエラーの要約、詳細の `oracle_error_codes`、「確認ポイント」（Wallet・サービス名・認証情報などの確認の手順）が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/database-test.failed.json` |
 | DB-012 | ADB 情報更新 | 「ADB の最新情報を取得」を押す | ADB の情報だけを読み直す（設定の保存と Wallet の取得はしない。#6257）。見出しの横の状態が更新され、Toast「最新の状態に更新しました。」が出る（読み取りだけの操作なので「操作履歴」には残さない。#6454）。「保存」は ADB の設定を保存して情報を取り直し（「操作履歴」に「設定を保存し、データベース情報を取得しました。」）、使える Wallet が無ければ OCI から取得する。「データベース設定」の見出しの「OCI から Wallet を再取得」は、使える Wallet があっても OCI から取り直して置き換える（`force=true`）。ADB OCID は `platform/.env` の値をそのまま読み取り専用で表示する（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-available.json` |
 | DB-013 | ADB start | 停止済み（`STOPPED`）の状態で「起動」を押す | ADB の設定を保存してから start API が呼ばれ、「Autonomous Database を起動しています」が出る。起動中（`STARTING`）の間は「起動」が loading で、「保存」「変更を破棄」「リージョン」は押せず（#7425）、状態を定期的に取り直し、「起動済み」になると戻る。「操作履歴」に backend の文（`データベース '<名前>' の起動を開始しました。`）が残る（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-stopped.json` |
