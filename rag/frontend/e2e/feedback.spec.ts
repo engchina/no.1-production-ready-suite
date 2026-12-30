@@ -297,6 +297,7 @@ test("回答のフィードバックを詳細から 登録済み Q&A に登録�
         data: {
           ...envelope.data,
           target_type: "answer",
+          source_surface: "search",
           document_id: null,
           chunk_id: null,
           corrected_answer: "2026年版の経費規程では翌月末です。",
@@ -356,7 +357,7 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
     return route.fulfill({
-      json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null } },
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "search", document_id: null, chunk_id: null } },
     });
   });
 
@@ -1008,7 +1009,7 @@ test("登録済み Q&A への登録・品質評価のケースの書き出しの
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
     return route.fulfill({
-      json: { ...envelope, data: { ...envelope.data, target_type: "answer", document_id: null, chunk_id: null, corrected_answer: "合成の修正した回答" } },
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "search", document_id: null, chunk_id: null, corrected_answer: "合成の修正した回答" } },
     });
   });
   const failed = (status: number, messages: string[]) => ({ status, json: { data: null, error_messages: messages, warning_messages: [] } });
@@ -1052,6 +1053,8 @@ for (const [kind, label, promotable] of [
     const detail = page.getByRole("region", { name: "フィードバック詳細" });
     await expect(detail.getByText(label, { exact: true })).toBeVisible();
     await expect(detail.getByRole("button", { name: "登録済み Q&A に登録" })).toHaveCount(promotable ? 1 : 0);
+    // 品質評価は RAG 検索だけを測るので、チャットの回答への評価からはケースを作らない（#7458）。
+    await expect(detail.getByRole("button", { name: "品質評価のケースを書き出す" })).toHaveCount(0);
     await expect(detail.getByTestId("feedback-promote-unavailable")).toHaveCount(promotable ? 0 : 1);
   });
 }

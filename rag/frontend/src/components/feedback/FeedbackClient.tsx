@@ -684,6 +684,8 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
       id: "evaluation-case",
       label: t("feedback.promote.evaluation"),
       icon: ClipboardList,
+      // 品質評価は RAG 検索だけを測る（#7458。API も断る）。
+      visible: detail.source_surface === "search",
       disabled: promotionBusy && !evaluationCasePending,
       loading: evaluationCasePending,
       testId: "feedback-promote-evaluation",
