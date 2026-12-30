@@ -42,7 +42,7 @@ import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
-import { ExpandedHelp, ExpandedSwitch } from "@/components/search/ExpandedSwitch";
+import { ExpandedSwitch } from "@/components/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
@@ -437,10 +437,7 @@ export function EvaluationClient() {
               <FormGrid>
                 {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
               </FormGrid>
-              <div>
-                <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
-                <ExpandedHelp id="evaluation-expanded" />
-              </div>
+              <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
               <div className="grid min-w-0 gap-3">
                 <div>
                   <Button

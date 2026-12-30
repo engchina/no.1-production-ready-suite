@@ -91,6 +91,8 @@ def search_run_conditions(request: SearchRequest) -> dict[str, object]:
         "top_k": request.top_k,
         **({"filters": filters} if filters else {}),
         **({"expanded": True} if request.expanded else {}),
+        # 利用者が選んだモデル（選ばない実行は、画面を開き直しても「既定」にする。#7469）。
+        **({"model_id": request.model_id} if request.model_id else {}),
     }
 
 

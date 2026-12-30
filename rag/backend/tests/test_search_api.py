@@ -3,9 +3,11 @@
 import asyncio
 import json
 import logging
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pr_system_settings import chat_model
 from pydantic import ValidationError
 from pytest import LogCaptureFixture, MonkeyPatch
 
@@ -141,9 +143,9 @@ class _SlowAnswerPipeline:
 
 
 def test_search_uses_selected_answer_model_only_from_choices(monkeypatch: MonkeyPatch) -> None:
-    """RAG 検索の model_id は登録済みの候補のときだけ回答のモデルにする(#675)。
+    """RAG 検索の model_id は「チャットで選べる」モデルのときだけ回答のモデルにする（#7469）。
 
-    未指定は既定のテキストモデル（None）。
+    未指定は検索・回答プロファイルか既定のテキストモデル（None）。
     """
     answer_models: list[object] = []
 
@@ -157,37 +159,47 @@ def test_search_uses_selected_answer_model_only_from_choices(monkeypatch: Monkey
             return SearchResponse(answer="回答", trace_id=trace_id or "trace", elapsed_ms=1.0)
 
     monkeypatch.setattr(search_route, "RagPipeline", CapturingPipeline)
-    monkeypatch.setattr(search_route, "enterprise_ai_model_catalog", lambda _s: [])
     monkeypatch.setattr(search_route, "enterprise_ai_default_model_id", lambda _s: "text-m")
     monkeypatch.setattr(search_route, "enterprise_ai_vision_model_id", lambda _s: "vision-m")
 
-    for model_id in ("vision-m", None):
+    catalog = [
+        SimpleNamespace(
+            model_id=f"model-{name.lower()}",
+            display_name=f"モデル {name}",
+            chat_selectable=name == "A",
+            vision_enabled=False,
+        )
+        for name in ("A", "B")
+    ]
+    monkeypatch.setattr(chat_model, "enterprise_ai_model_catalog", lambda _s: catalog)
+    monkeypatch.setattr(search_route, "enterprise_ai_model_catalog", lambda _s: catalog)
+
+    for model_id in ("model-a", None):
         response = client.post("/api/search", json={"query": "承認条件", "model_id": model_id})
         assert response.status_code == 200
-    assert answer_models == ["vision-m", None]
+    assert answer_models == ["model-a", None]
 
-    models = client.get("/api/search/models").json()["data"]
-    assert [(m["model_id"], m["kind"]) for m in models] == [
-        ("text-m", "text"),
-        ("vision-m", "vision"),
-    ]
+    # 選択肢はチャットと同じ「チャットで選べる」モデルだけ。「既定」は実際に使うモデルの名前。
+    assert client.get("/api/search/models").json()["data"] == {
+        "models": [{"model_id": "model-a", "display_name": "モデル A"}],
+        "default_model_name": "text-m",
+    }
 
-    # 既定のテキストモデルが画像対応モデルも兼ねるときは 1 件で、kind は text_vision(#888)。
-    # 選ぶと回答のモデルになる。
-    monkeypatch.setattr(search_route, "enterprise_ai_vision_model_id", lambda _s: "text-m")
-    models = client.get("/api/search/models").json()["data"]
-    assert [(m["model_id"], m["kind"]) for m in models] == [("text-m", "text_vision")]
-    answer_models.clear()
-    response = client.post("/api/search", json={"query": "承認条件", "model_id": "text-m"})
-    assert response.status_code == 200
-    assert answer_models == ["text-m"]
+    class ProfileOracle:
+        async def get_search_answer_profile(self, _profile_id: str) -> object:
+            return SimpleNamespace(config=SimpleNamespace(answer_model_id="vision-m"))
+
+    monkeypatch.setattr(search_route, "OracleClient", ProfileOracle)
+    models = client.get("/api/search/models", params={"search_answer_profile_id": "profile-a"})
+    assert models.json()["data"]["default_model_name"] == "vision-m"
 
 
 @pytest.mark.parametrize("path", ["/api/search", "/api/search/stream"])
-def test_search_rejects_unregistered_answer_model_without_calling_default(
-    monkeypatch: MonkeyPatch, path: str
+@pytest.mark.parametrize("registered", [False, True], ids=["unregistered", "not_selectable"])
+def test_search_rejects_a_model_users_cannot_choose_without_calling_default(
+    monkeypatch: MonkeyPatch, path: str, registered: bool
 ) -> None:
-    """登録されていない model_id は 422 にし、既定のモデルへ切り替えて回答しない(#4582・#3240)。"""
+    """未登録・「チャットで選べる」がオフの model_id は 422 にし、別のモデルで答えない（#7469）。"""
     constructed: list[object] = []
 
     class CapturingPipeline:
@@ -201,8 +213,12 @@ def test_search_rejects_unregistered_answer_model_without_calling_default(
 
     class NoOracle:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
-            raise AssertionError("未登録のモデルの指定で DB を読まない")
+            raise AssertionError("選べないモデルの指定で DB を読まない")
 
+    catalog = [SimpleNamespace(model_id="removed-m", display_name="", chat_selectable=False)]
+    monkeypatch.setattr(
+        chat_model, "enterprise_ai_model_catalog", lambda _s: catalog if registered else []
+    )
     monkeypatch.setattr(search_route, "RagPipeline", CapturingPipeline)
     monkeypatch.setattr(search_route, "enterprise_ai_model_catalog", lambda _s: [])
     monkeypatch.setattr(search_route, "enterprise_ai_default_model_id", lambda _s: "text-m")
@@ -217,8 +233,7 @@ def test_search_rejects_unregistered_answer_model_without_calling_default(
 
     assert response.status_code == 422
     body = response.json()
-    assert body["error_code"] == "enterprise_ai_model_not_registered"
-    assert "removed-m" in "".join(body["error_messages"])
+    assert "モデル「removed-m」は選べません" in "".join(body["error_messages"])
     assert constructed == []
 
 

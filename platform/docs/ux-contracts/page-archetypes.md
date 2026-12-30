@@ -524,6 +524,6 @@ PageBody wide
 ### 6.3 製品ごとの違いとして残すもの
 
 - 対象の種類（共通のチャットは業務 Agent、DB 管理チャットは業務プロファイル。どちらも `SearchableSelectField`）。
-- 入力欄の上の設定の行の中身。「回答するモデル」は 3 製品で同じ `ChatModelSelect`（D-7234）、「質問テンプレート」は 3 製品で同じ `QuestionTemplatePicker`（D-7273）。
+- 入力欄の上の設定の行の中身。「回答するモデル」は 3 製品で同じ `ChatModelSelect`（D-7234。RAG 検索の入力欄の上でも使う。#7469）、「質問テンプレート」は 3 製品で同じ `QuestionTemplatePicker`（D-7273）。
 - 履歴の一覧のページングは 3 製品で同じにする（#1265）。`ChatHistoryList` の `pagination` に渡し、一覧の下に共通の `Pagination`（既定 100 件 / ページ、件数「a–b / n 件」と「前へ / N / M ページ / 次へ」。1 ページなら出さない）を常に見せる。3 製品とも offset の API（NL2SQL は #1891 でカーソル型から移した）で、`type: "offset"`（`OffsetPagination`）を渡す。ページは作業状態に残し、対象を変えたら 1 ページ目へ戻す。会話が減って今のページが空になったら、最後のページへ戻す（空の案内を出さない）。「さらに読み込む」は使わない。
 - 停止の方法（NL2SQL はジョブ、Agent は Run の中止の API。接続を切っても作成は止まらないため。#1175）。

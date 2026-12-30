@@ -29,6 +29,7 @@ export type WorkspaceField =
   | "search.advancedOpen"
   | "search.generateAnswer"
   | "search.expanded"
+  | "search.modelId"
   | "search.includePersonalDocuments"
   | "fileList.view"
   | "knowledgeBases.view"

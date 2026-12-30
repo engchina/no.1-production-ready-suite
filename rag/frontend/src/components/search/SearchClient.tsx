@@ -10,7 +10,9 @@ import {
   PageBody,
   PageHeader,
   Banner,
+  ChatModelSelect,
   CombinedBanner,
+  type ChatModelSelection,
   type CombinedBannerItem,
   Button,
   FieldActionRow,
@@ -21,7 +23,6 @@ import {
   ChatAnswerBody,
   ExcludedSources,
   fileScopeLabel,
-  Switch,
   TextField,
   TimedLoadingState,
   Skeleton,
@@ -40,7 +41,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { CategoryFilterFields } from "@/components/search/CategoryFilter";
 import { categoryFilterText } from "@/components/search/category-filter";
-import { ExpandedHelp, ExpandedSwitch } from "@/components/search/ExpandedSwitch";
+import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import { PersonalDocumentsSwitch } from "@/components/personal-documents/PersonalDocumentsSwitch";
 import { SearchAnswerProfileSelect, SearchAnswerProfileSelectSkeleton } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { AnswerCitations, CitationList } from "./CitationList";
@@ -63,6 +64,7 @@ import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import {
   useAllSearchAnswerProfiles,
+  useSearchAnswerModels,
   useSearchExtractionFields,
 } from "@/lib/queries";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
@@ -123,6 +125,8 @@ interface SearchRequestSnapshot {
   searchAnswerProfileId: string;
   generateAnswer: boolean;
   /** 「拡張あり」で検索するか（#7456）。 */
+  /** 選んだ回答のモデル（空は「既定」）。 */
+  modelId: string;
   expanded: boolean;
   /** 自分の個人用の資料も検索するか（#7274）。 */
   includePersonal: boolean;
@@ -205,6 +209,8 @@ export function SearchClient() {
     prefill?.generateAnswer
   );
   const [expanded, setExpanded] = useWorkspaceState("search.expanded", false, undefined, prefill?.expanded);
+  // 回答するモデル（空は「既定」）。チャットで選べるモデルから選ぶ（#7469）。
+  const [modelId, setModelId] = useWorkspaceState("search.modelId", "", undefined, prefill?.modelId);
   const [includePersonal, setIncludePersonal] = useWorkspaceState("search.includePersonalDocuments", true);
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
   // 対象の検索・回答プロファイルは 1 つ（#635）。ID を 1 つだけ作業状態に残す。
@@ -277,6 +283,19 @@ export function SearchClient() {
   const classificationVisible = classificationOpen;
   const hasAdvancedSettings = hasFilters;
 
+  const answerModels = useSearchAnswerModels(confirmedSearchAnswerProfileId, generateAnswer);
+  // プロファイルを替えた直後は、前のプロファイルの「既定」の名前を出さない。
+  const defaultModelName = (!answerModels.isPlaceholderData && answerModels.data?.default_model_name) || undefined;
+  const modelSelection: ChatModelSelection = {
+    modelId,
+    setModelId,
+    modelIdOf: (choice) => choice.modelId,
+    options: answerModels.data?.models ?? [],
+    unavailable: Boolean(
+      modelId && answerModels.data && !answerModels.data.models.some((model) => model.model_id === modelId)
+    ),
+  };
+
   const required = useRequiredSearchInputs({
     profileId: searchAnswerProfileId,
     profileInputId: SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID,
@@ -297,12 +316,18 @@ export function SearchClient() {
       requestAnimationFrame(() => document.getElementById(`${firstFieldError.key}-name`)?.focus());
       return;
     }
+    // 選んだモデルが使えなくなったら、別のモデルに切り替えず、選び直してもらう（#7469）。
+    if (generateAnswer && modelSelection.unavailable) {
+      document.getElementById("chat-model")?.focus();
+      return;
+    }
     // 入力欄からの検索は新しい質問。前の質問で外した資料は持ち越さない。
     setExcluded({});
     await runRequest({
       query: trimmed,
       searchAnswerProfileId,
       generateAnswer,
+      modelId: generateAnswer ? modelId : "",
       expanded,
       includePersonal,
       filters: buildSearchFilters({
@@ -344,6 +369,7 @@ export function SearchClient() {
           query: request.query,
           search_answer_profile_id: request.searchAnswerProfileId,
           generate_answer: request.generateAnswer,
+          ...(request.modelId ? { model_id: request.modelId } : {}),
           ...(request.expanded ? { expanded: true } : {}),
           ...(request.includePersonal ? {} : { include_personal_documents: false }),
           ...searchScopeBody(request),
@@ -604,8 +630,7 @@ export function SearchClient() {
             </Card>
           ) : (
             <>
-          {/* 検索条件。Wiki 検索と同じ compact ツールバー行でプロファイルと回答生成スイッチを並べ、
-              詳細条件と質問入力欄を 1 カードへ収める（#1778・#6115）。 */}
+          {/* 検索条件。プロファイル・詳細条件・入力欄の上の設定・質問の入力欄を 1 カードへ収める（#1778・#7469）。 */}
           <Card>
             <CardContent className="space-y-3 pt-4">
               <div className="space-y-1.5">
@@ -627,34 +652,7 @@ export function SearchClient() {
                       }
                     />
                   </div>
-                  <div
-                    className="flex min-h-9 shrink-0 items-center gap-2.5"
-                    data-testid="search-generate-answer-control"
-                  >
-                    <Switch
-                      id="search-generate-answer-switch"
-                      checked={generateAnswer}
-                      onCheckedChange={setGenerateAnswer}
-                      disabled={isStreaming}
-                      aria-labelledby="search-generate-answer-label"
-                      aria-describedby="search-generate-answer-help"
-                      data-testid="search-generate-answer"
-                    />
-                    <label
-                      htmlFor="search-generate-answer-switch"
-                      id="search-generate-answer-label"
-                      className="cursor-pointer text-sm font-medium text-fg"
-                    >
-                      {t("search.generateAnswer.label")}
-                    </label>
-                  </div>
-                  <ExpandedSwitch id="search-expanded" checked={expanded} onChange={setExpanded} disabled={isStreaming} className="sm:ml-3" />
-                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" className="sm:ml-3" />
                 </div>
-                <p id="search-generate-answer-help" className="text-xs leading-relaxed text-fg-muted">
-                  {t("search.generateAnswer.help")}
-                </p>
-                <ExpandedHelp id="search-expanded" />
               </div>
               {prefillProfileUnavailable && !searchAnswerProfileId ? (
                 // 選択欄の直下に出す（NL2SQL の「SQL 生成で開く」と同じ。#3355）。
@@ -791,6 +789,23 @@ export function SearchClient() {
                   Enter で検索、Shift+Enter で改行（IME の変換を確定する Enter では検索しない。#459）。
                   実行中の Enter は submit が無視し、停止しない。 */}
               <div className="space-y-2 border-t border-border pt-3">
+                {/* 入力欄の上の設定の行。並びと「回答するモデル」はチャットと同じ（#7469）。 */}
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="search-options">
+                  <ExpandedSwitch id="search-expanded" checked={expanded} onChange={setExpanded} disabled={isStreaming} />
+                  <SearchOptionSwitch
+                    id="search-generate-answer"
+                    label={t("search.generateAnswer.label")}
+                    help={t("search.generateAnswer.help")}
+                    helpLabel={t("search.generateAnswer.helpLabel")}
+                    checked={generateAnswer}
+                    onChange={setGenerateAnswer}
+                    disabled={isStreaming}
+                  />
+                  {generateAnswer ? (
+                    <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={isStreaming} />
+                  ) : null}
+                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={isStreaming} testId="search-personal-documents-switch" />
+                </div>
                 <FieldActionRow
                   footer={required.questionError}
                   actions={

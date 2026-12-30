@@ -1,4 +1,4 @@
-import type { FailureDiagnosis } from "@production-ready/ui";
+import type { ChatModelOption, FailureDiagnosis } from "@production-ready/ui";
 import type { EvidenceReadingInput, EvidenceReadingWindow, OriginalSourceInput, OriginalSourceWindow } from "@production-ready/ui";
 import type {
   GuardrailSettingsData,
@@ -4149,7 +4149,11 @@ export const api = {
   getSearchRunTrace: (runId: string, signal?: AbortSignal) =>
     request<TraceSnapshotData>(`/api/search/runs/${encodeURIComponent(runId)}/trace`, { signal }),
   listEvaluationModels: () => request<CompareModel[]>("/api/evaluation/models"),
-  listSearchAnswerModels: () => request<CompareModel[]>("/api/search/models"),
+  /** RAG 検索の「回答するモデル」（`searchAnswerProfileId` は「既定」のモデルの名前に使う。#7469）。 */
+  listSearchAnswerModels: (searchAnswerProfileId: string | null) =>
+    request<{ models: ChatModelOption[]; default_model_name: string | null }>(
+      `/api/search/models${searchAnswerProfileId ? `?search_answer_profile_id=${encodeURIComponent(searchAnswerProfileId)}` : ""}`
+    ),
   listProfileAnswerModels: () => request<CompareModel[]>("/api/search-answer-profiles/answer-models"),
 
   // 検索
@@ -4939,6 +4943,8 @@ export interface RunWikiSearch {
 export interface RunSearchConditions {
   top_k: number | null;
   /** 「拡張あり」で実行したか（#7456）。 */
+  /** 利用者が選んだ回答のモデル（#7469）。 */
+  model_id?: string | null;
   expanded?: boolean;
   filters: Record<string, string>;
 }

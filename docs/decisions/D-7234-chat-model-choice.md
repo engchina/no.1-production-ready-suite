@@ -7,9 +7,11 @@ guards:
   - platform/packages/system_settings_backend/tests/test_chat_model.py
   - platform/packages/ui/tests/chat-model-select.test.tsx
   - agent/backend/tests/test_chat_model.py
+  - rag/backend/tests/test_search_api.py
+  - rag/frontend/e2e/search-answers.spec.ts
 ---
 
-# D-7234 利用者は、チャットの質問ごとに回答のモデルを 1 つ選べる
+# D-7234 利用者は、チャットと RAG 検索で、質問ごとに回答のモデルを 1 つ選べる
 
 > チャットを 3 製品で 1 つにした後（[D-7348](./D-7348-ai-use-one-set.md)）も保つ。選んだモデルは MCP の任意の引数で RAG へも渡し、渡さない呼び出しは変えない。
 >
@@ -24,7 +26,8 @@ guards:
 - 選んだモデルが使えなくなったら、別のモデルへ切り替えず、選び直すまで送信を止める。API もオフ・未登録のモデルを 422 で拒む。
 - NL2SQL の SQL の生成には使わない。SQL は業務プロファイルの「LLM Model」で作り、回答前の確認は既定のモデルで行う。使わないことの知らせは出さない（[D-7429](../../nl2sql/docs/decisions/D-7429-select-ai-only.md)、2026-12-30）。
 - RAG の質問の書き直しなど、回答の前の処理は既定のモデルで行う（検索・回答プロファイルで回答モデルを選んだときと同じ）。
-- MCP・品質評価・RAG 検索のモデルの決め方は変えない。
+- 「RAG 検索」でも、「LLM で回答を生成する」がオンのときに同じ部品で選べる（2026-12-30 の利用者の決定で、「RAG 検索のモデルの決め方は変えない」を変えた。#7469）。選べるモデル・「既定」の名前の出し方・使えなくなったときの扱いはチャットと同じ。会話が無いので、選んだモデルは画面の作業状態に残す。
+- MCP・品質評価のモデルの決め方は変えない。
 
 ## 理由
 

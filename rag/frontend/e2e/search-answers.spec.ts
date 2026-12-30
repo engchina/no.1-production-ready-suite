@@ -270,64 +270,66 @@ for (const viewport of [
   });
 }
 
-const ANSWER_MODELS = [
-  { model_id: "text-m", display_name: "gpt-oss-120b", kind: "text" },
-  { model_id: "vision-m", display_name: "grok-4.3", kind: "vision" },
-];
-
-test("検索の入力欄に回答するモデルを表示せず既定を使う", { tag: "@responsive" }, async ({
-  page,
-}, testInfo) => {
+test("回答の生成がオンのときだけ、チャットと同じ「回答するモデル」を出して選んだモデルで検索する（#7469）", { tag: "@responsive" }, async ({ page }) => {
   const bodies: Record<string, unknown>[] = [];
+  let models = [{ model_id: "model-a", display_name: "モデル A" }, { model_id: "model-b", display_name: "モデル B" }];
   await mockAnswerHistory(page, 0);
-  await page.route("**/api/search/models", (route) => route.fulfill(envelope(ANSWER_MODELS)));
+  await page.route("**/api/search/models*", (route) => route.fulfill(envelope({ models, default_model_name: "モデル C" })));
   await page.route("**/api/search/stream", async (route) => {
     bodies.push(route.request().postDataJSON() as Record<string, unknown>);
     await route.fulfill({ status: 500, json: { data: null, error_messages: [], warning_messages: [] } });
   });
+  const send = async (question: string) => {
+    await page.getByRole("textbox", { name: "RAG 検索" }).fill(question);
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+  };
 
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
-  const modelRow = page.getByTestId("search-answer-model");
-  await expect(modelRow).toHaveCount(0);
+  const row = page.getByTestId("chat-model-row");
+  await expect(row).toHaveCount(0);
   await enableSearchAnswer(page);
-  await expect(modelRow).toHaveCount(0);
-  await expect(page.getByRole("button", {name: "回答するモデルの説明"})).toHaveCount(0);
-  await page.screenshot({path: testInfo.outputPath("search-without-model-selection.png")});
-  await page.getByRole("textbox", { name: "RAG 検索" }).fill("図の数値は？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect.poll(() => bodies.length).toBe(1);
-  expect(bodies[0]).toMatchObject({ generate_answer: true });
-  expect(bodies[0]).not.toHaveProperty("model_id");
+  await expect(row.getByRole("combobox")).toContainText("既定（モデル C）");
+  // 並びは「拡張あり」→「LLM で回答を生成する」→「回答するモデル」で、入力欄のすぐ上に置く。
+  const options = page.getByTestId("search-options");
+  await expect(options).toHaveText(/拡張あり.*LLM で回答を生成する.*回答するモデル/s);
+  const [optionsBox, inputBox] = await Promise.all([options.boundingBox(), page.locator("#search-query").boundingBox()]);
+  expect(inputBox!.y - (optionsBox!.y + optionsBox!.height)).toBeLessThan(16);
   await expectNoPageOverflow(page);
+  await send("合成の質問 A");
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).not.toHaveProperty("model_id");
 
+  await row.getByRole("combobox").click();
+  await page.getByRole("option", { name: "モデル B", exact: true }).click();
+  await send("合成の質問 B");
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1]).toMatchObject({ generate_answer: true, model_id: "model-b" });
+
+  // 使えなくなったモデルは、選び直すまで検索しない。
+  models = [models[0]];
+  await page.reload();
+  await expect(row).toContainText("前に選んだモデルは使えなくなりました");
+  await send("合成の質問 C");
+  await expect(row.getByRole("combobox")).toBeFocused();
+  expect(bodies).toHaveLength(2);
+  // 回答を作らない検索は、モデルを使わないので止めない。
+  await page.getByTestId("search-generate-answer").click();
+  await expect(row).toHaveCount(0);
+  await send("合成の質問 D");
+  await expect.poll(() => bodies.length).toBe(3);
+  expect(bodies[2]).not.toHaveProperty("model_id");
 });
 
-test("テキストと画像の既定が同じ場合もモデル選択行を表示しない", {tag: "@responsive"}, async ({
-  page,
-}, testInfo) => {
-  // 既定のテキストモデルと既定の画像対応モデルが同じ（例: xai.grok-4.3）なら 1 件で kind は text_vision。
-  const shared = [{ model_id: "xai.grok-4.3", display_name: "xai.grok-4.3", kind: "text_vision" }];
-  const bodies: Record<string, unknown>[] = [];
+test("チャットで選べるモデルが無ければ「回答するモデル」を出さない（#7469）", async ({ page }) => {
   await mockAnswerHistory(page, 0);
-  await page.route("**/api/search/models", (route) => route.fulfill(envelope(shared)));
-  await page.route("**/api/search/stream", async (route) => {
-    bodies.push(route.request().postDataJSON() as Record<string, unknown>);
-    await route.fulfill({ status: 500, json: { data: null, error_messages: [], warning_messages: [] } });
-  });
+  await page.route("**/api/search/models*", (route) => route.fulfill(envelope({ models: [], default_model_name: "モデル C" })));
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
+  const loaded = page.waitForResponse("**/api/search/models*");
   await enableSearchAnswer(page);
-  const modelRow = page.getByTestId("search-answer-model");
-  await expect(modelRow).toHaveCount(0);
-  await expect(page.getByRole("button", {name: "回答するモデルの説明"})).toHaveCount(0);
-  await page.screenshot({path: testInfo.outputPath("search-without-model-selection.png")});
-  await page.getByRole("textbox", { name: "RAG 検索" }).fill("図の数値は？");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect.poll(() => bodies.length).toBe(1);
-  expect(bodies[0]).toMatchObject({ generate_answer: true });
-  expect(bodies[0]).not.toHaveProperty("model_id");
-  await expectNoPageOverflow(page);
+  await loaded;
+  await expect(page.getByTestId("chat-model-row")).toHaveCount(0);
 });
 
 // #3739: プロファイルの選択は後続ページも検索対象にする。

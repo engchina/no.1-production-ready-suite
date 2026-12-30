@@ -38,7 +38,7 @@ updated: 2026-12-26
 
 | 画面 | 保存する内容 | 保存方法 |
 |---|---|---|
-| RAG 検索 | 質問（`search.query`）、対象の検索・回答プロファイル（`search.searchAnswerProfileId`）、詳細条件（文書の分類と基準日 `search.classification`・抽出項目の値の条件 `search.extractionFields`（#549）・開閉 `search.advancedOpen`）、「LLM で回答を生成する」のオン / オフ（`search.generateAnswer`。#649）、「拡張あり」のオン / オフ（`search.expanded`、既定はオフ。#7456）、「個人用の資料も検索」のオン / オフ（`search.includePersonalDocuments`、既定はオン。#7274） | sessionStorage |
+| RAG 検索 | 質問（`search.query`）、対象の検索・回答プロファイル（`search.searchAnswerProfileId`）、詳細条件（文書の分類と基準日 `search.classification`・抽出項目の値の条件 `search.extractionFields`（#549）・開閉 `search.advancedOpen`）、「LLM で回答を生成する」のオン / オフ（`search.generateAnswer`。#649）、選んだ回答のモデル（`search.modelId`、空は「既定」。#7469）、「拡張あり」のオン / オフ（`search.expanded`、既定はオフ。#7456）、「個人用の資料も検索」のオン / オフ（`search.includePersonalDocuments`、既定はオン。#7274） | sessionStorage |
 | Wiki 検索 | 入力（`wiki.search`。Wiki 検索の画面は入力とファイルの選択だけを保ち、戻っても検索を送り直さず、結果は初期化する。#6132）、選んだファイル（共通のチャットの作業状態 `chat.fileSelection`。#7352）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Graph 検索・チャットと共有し、検索・回答プロファイルを変えると外す（#7187・#7188） | sessionStorage |
 | Graph 検索 | 入力（`graph.search`。検索・回答プロファイル、ナレッジベース、質問。戻っても検索を送り直さず、図と一覧は残さない。ナレッジベース詳細の「Graph の図」には質問の欄が無い。#7155・#7176）、選んだファイル（共通のチャットの作業状態 `chat.fileSelection`。#7352）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Wiki 検索・チャットと共有（#7187・#7188） | sessionStorage |
 | 検索・回答プロファイル | 絞り込み・検索・ページ・表示件数（#1891） | sessionStorage |

@@ -742,27 +742,30 @@ test("旧取得件数の URL・保存値を無視し、検索・再試行に top
   await expectNoPageOverflow(page);
 });
 
-test("プロファイル選択と回答生成スイッチがコンパクトな 1 行ツールバーにまとまり、ラベルとスイッチが近接する (#6115)", { tag: "@responsive" }, async ({ page }, info) => {
+test("入力欄の上の設定は左にそろって 1 行にまとまり、ラベルとスイッチが近接して、説明はアイコンで開く (#6115・#7469)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   await page.goto("/search");
-  const profileButton = page.locator("#search-search-answer-profile-scope");
+  const expanded = page.getByTestId("search-expanded-control");
   const control = page.getByTestId("search-generate-answer-control");
   const toggle = page.getByTestId("search-generate-answer");
   const label = page.locator("#search-generate-answer-label");
-  await expect(profileButton).toBeVisible();
+  await expect(expanded).toBeVisible();
   await expect(control).toBeVisible();
-  const [profileBox, controlBox, toggleBox, labelBox] = await Promise.all([
-    profileButton.boundingBox(),
+  const [expandedBox, controlBox, toggleBox, labelBox] = await Promise.all([
+    expanded.boundingBox(),
     control.boundingBox(),
     toggle.boundingBox(),
     label.boundingBox(),
   ]);
-  expect(profileBox && controlBox && toggleBox && labelBox).toBeTruthy();
+  expect(expandedBox && controlBox && toggleBox && labelBox).toBeTruthy();
   // スイッチとラベルは画面幅によらず近接して並ぶ（跨屏分離しない）。
   expect(Math.abs(labelBox!.x - (toggleBox!.x + toggleBox!.width))).toBeLessThan(24);
   if (!phone) {
-    // デスクトップではプロファイル選択と回答生成スイッチが同じ行に並ぶ。
-    expect(Math.abs(profileBox!.y - controlBox!.y)).toBeLessThan(12);
+    // デスクトップでは「拡張あり」の右に回答の生成のスイッチが並ぶ。
+    expect(Math.abs(expandedBox!.y - controlBox!.y)).toBeLessThan(4);
+    expect(controlBox!.x).toBeGreaterThan(expandedBox!.x + expandedBox!.width);
   }
+  await page.getByRole("button", { name: "拡張ありの説明" }).click();
+  await expect(page.getByText("拡張ありでは、業務ガイドと根拠の拡張（章節・参照先など）も使います。")).toBeVisible();
   await expectNoPageOverflow(page);
 });

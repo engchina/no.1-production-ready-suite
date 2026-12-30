@@ -40,6 +40,8 @@ class RunSearchConditions(BaseModel):
     filters: dict[str, str] = Field(default_factory=dict)
     # 「拡張あり」で実行したか（#7456）。
     expanded: bool = False
+    # 利用者が選んだ回答のモデル（#7469）。
+    model_id: str | None = None
 
 
 class RunWikiSearch(BaseModel):
