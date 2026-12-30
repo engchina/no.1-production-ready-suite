@@ -293,3 +293,20 @@ test("評価の項目を表示できなかったら、押したボタンの直�
   await expectBelowOrigin(failure, show);
   await expectNoPageOverflow(page);
 });
+
+test("テストセットの一覧を列見出しで並べ替える（#7461）", async ({ page }) => {
+  await mockTestSetPage(page);
+  const row = (draft_id: string, name: string, day: number, confirmed_count: number) =>
+    ({ draft_id, name, revision: 1, updated_at: `2026-11-0${day}T00:00:00Z`, item_count: 12, confirmed_count });
+  await page.route("**/api/evaluation/testsets", (route) =>
+    route.fulfill({ json: { data: [row("a", "合成 2", 3, 10), row("b", "合成 10", 2, 2), row("c", "合成 1", 1, 5)], error_messages: [], warning_messages: [] } }));
+  await page.goto("/evaluation?tab=testsets");
+  const table = page.getByTestId("testset-drafts");
+  const names = table.getByRole("rowheader");
+  await expect(table.getByRole("columnheader", { name: "更新日時" })).toHaveAttribute("aria-sort", "descending");
+  await expect(names).toHaveText(["合成 2", "合成 10", "合成 1"]);
+  await table.getByRole("columnheader", { name: "テストセット名" }).getByRole("button").click();
+  await expect(names).toHaveText(["合成 1", "合成 2", "合成 10"]);
+  await table.getByRole("columnheader", { name: "確認の進み具合" }).getByRole("button").click();
+  await expect(names).toHaveText(["合成 10", "合成 1", "合成 2"]);
+});

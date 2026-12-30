@@ -239,6 +239,8 @@ export function ToolPolicySettingsPage() {
     {
       key: "name",
       header: t("common.tool"),
+      sortable: true,
+      sortValue: (tool) => tool.name,
       rowHeader: true,
       render: (tool) => (
         <div className="min-w-0 space-y-1">
@@ -255,6 +257,8 @@ export function ToolPolicySettingsPage() {
     {
       key: "connection",
       header: t("settings.toolPolicy.connection"),
+      sortable: true,
+      sortValue: connectionLabel,
       narrow: "summary",
       summaryLabel: true,
       className: "text-xs text-fg",
@@ -263,6 +267,8 @@ export function ToolPolicySettingsPage() {
     {
       key: "permission",
       header: t("common.permission"),
+      sortable: true,
+      sortValue: (tool) => (tool.permission_level ? permissionView(tool.permission_level).label : null),
       narrow: "summary",
       render: (tool) =>
         tool.permission_level ? <StatusBadge {...permissionView(tool.permission_level)} icon={false} /> : "-",
@@ -272,6 +278,8 @@ export function ToolPolicySettingsPage() {
     {
       key: "side_effects",
       header: t("settings.toolPolicy.sideEffects"),
+      sortable: true,
+      sortValue: (tool) => (tool.side_effects ? t("status.sideEffects") : null),
       narrow: "summary",
       render: (tool) =>
         tool.side_effects ? <StatusBadge variant="warning" label={t("status.sideEffects")} icon={false} /> : "-",
@@ -397,6 +405,7 @@ export function ToolPolicySettingsPage() {
                 <PagedDataTable<ToolPolicyTool>
                   rows={visibleTools}
                   columns={toolPolicyColumns}
+                  defaultSort={{ key: "name", direction: "asc" }}
                   getRowKey={(tool) => tool.name}
                   rowProps={() => ({ className: "align-top" })}
                   tableClassName="w-full md:min-w-[68rem]"

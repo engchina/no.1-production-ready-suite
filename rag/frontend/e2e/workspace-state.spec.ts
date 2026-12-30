@@ -288,10 +288,10 @@ test.describe("作業状態の保持", () => {
     route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
   );
 
-    await page.goto("/feedback?period=7&sort=oldest&size=50&page=1&rating=not_helpful");
+    await page.goto("/feedback?period=7&sort=created_at&order=asc&size=50&page=1&rating=not_helpful");
     await openFromSidebar(page, "RAG 検索");
     await expect(page).toHaveURL(/\/search$/);
     await openFromSidebar(page, "フィードバック");
-    await expect(page).toHaveURL(/\/feedback\?period=7&sort=oldest&size=50&page=1&rating=not_helpful$/);
+    await expect(page).toHaveURL(/\/feedback\?period=7&sort=created_at&order=asc&size=50&page=1&rating=not_helpful$/);
   });
 });

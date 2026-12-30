@@ -42,6 +42,8 @@ export function ToolsPage() {
     {
       key: "name",
       header: t("common.tool"),
+      sortable: true,
+      sortValue: (tool) => tool.name,
       rowHeader: true,
       render: (tool) => (
         <RowTitleButton
@@ -54,6 +56,8 @@ export function ToolsPage() {
     {
       key: "permission",
       header: t("common.permission"),
+      sortable: true,
+      sortValue: (tool) => permissionView(tool.permission_level).label,
       render: (tool) => (
         <StatusBadge {...permissionView(tool.permission_level)} icon={false} />
       ),
@@ -83,6 +87,7 @@ export function ToolsPage() {
                 />
                 <PagedDataTable
                   pageKey="tools"
+                  defaultSort={{ key: "name", direction: "asc" }}
                   resetKey={toolQuery}
                   rows={visibleTools}
                   columns={columns}

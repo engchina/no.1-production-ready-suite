@@ -64,6 +64,32 @@ test("ナレッジベース一覧は DEFAULT と名前の自然順をページ�
   await expectNoPageOverflow(page);
 });
 
+test("一覧は列見出しの並べ替えをサーバーへ送り、再読込しても残す（#7461）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "見出しは広い画面だけに出る（狭い画面の選択は feedback.spec）");
+  const state = createKnowledgeBaseState();
+  state.knowledgeBases = Array.from({ length: 120 }, (_, i) => makeKnowledgeBase({ id: `kb-sort-${i}`, name: `KB ${i}` }));
+  await mockKnowledgeBaseApi(page, state);
+  const requests: URLSearchParams[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/knowledge-bases") requests.push(url.searchParams);
+  });
+  await page.goto("/knowledge-bases");
+  const pagination = page.getByTestId("knowledge-bases-pagination");
+  await pagination.getByRole("button", { name: "次へ" }).click();
+  await expect(pagination).toContainText("101–120 / 120 件");
+  await expect(page.getByRole("columnheader", { name: "名前" })).toHaveAttribute("aria-sort", "ascending");
+  expect(requests.every((params) => !params.has("sort"))).toBe(true);
+  const indexed = page.getByRole("columnheader", { name: "索引済み" });
+  await indexed.getByRole("button").click();
+  await indexed.getByRole("button").click();
+  await expect.poll(() => requests.at(-1)?.toString()).toContain("sort=indexed_document_count&order=desc");
+  expect(requests.at(-1)?.get("offset")).toBe("0");
+  await expect(pagination).toContainText("1–100 / 120 件");
+  await page.reload();
+  await expect(indexed).toHaveAttribute("aria-sort", "descending");
+});
+
 test("ナレッジベース管理で作成、文書追加、文書解除、アーカイブができる", async ({ page }) => {
   const state = createKnowledgeBaseState();
   await mockKnowledgeBaseApi(page, state);

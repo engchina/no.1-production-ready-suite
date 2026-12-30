@@ -7,32 +7,39 @@ Oracle には接続しない。シグナルの SQL の条件は、Python の規�
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pr_backend_core.api import ListSort
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
 from app.features.agent import run_facts_store
+from app.features.agent.feedback import FEEDBACK_SORT_VALUES
 from app.features.agent.run_facts import (
     RUN_SOURCE_EVALUATION,
     RunFact,
     fact_from_run,
 )
 from app.features.agent.run_facts_store import (
+    FEEDBACK_SORT_SQL,
     MERGE_SQL,
+    SIGNAL_SORT_SQL,
     MemoryRunFactsStore,
     OracleRunFactsStore,
     RunFactsUnavailableError,
     fact_binds,
+    feedback_page_sql,
+    signal_page_sql,
 )
 from app.features.agent.run_signals import (
     ANY_SIGNAL_CONDITION,
     SIGNAL_CONDITIONS,
     SIGNAL_SCOPE_CONDITION,
+    SIGNAL_SORT_VALUES,
     SignalKind,
     build_signal_report,
     fact_signals,
@@ -574,6 +581,31 @@ def test_signal_report_is_aggregated_and_paged_in_sql() -> None:
     assert ANY_SIGNAL_CONDITION not in count_sql
 
 
+@pytest.mark.parametrize(
+    ("page_sql", "default"),
+    [
+        (feedback_page_sql, "RATED_AT DESC, RUN_ID DESC"),
+        (signal_page_sql, "CREATED_AT DESC, RUN_ID DESC"),
+    ],
+)
+def test_page_sql_sorts_before_paging(page_sql: Callable[..., str], default: str) -> None:
+    """列見出しの並べ替え（#7461）。同じ値の行は既定の順。"""
+
+    def order_by(sort: ListSort | None) -> str:
+        sql = page_sql("WHERE 1 = 1", sort)
+        return sql.split("ORDER BY ", 1)[1].split(" OFFSET ", 1)[0]
+
+    assert order_by(None) == default
+    question = "NLSSORT(DBMS_LOB.SUBSTR(QUESTION, 200, 1), 'NLS_SORT=JAPANESE_M')"
+    assert order_by(ListSort("question", False)) == f"{question} ASC NULLS LAST, {default}"
+    assert order_by(ListSort("question", True)) == f"{question} DESC NULLS LAST, {default}"
+
+
+def test_sort_columns_match_between_sql_and_python() -> None:
+    assert set(FEEDBACK_SORT_SQL) == set(FEEDBACK_SORT_VALUES)
+    assert set(SIGNAL_SORT_SQL) == set(SIGNAL_SORT_VALUES)
+
+
 def test_signal_report_without_allowed_agents_does_not_query() -> None:
     connection = _Connection()
     report = _oracle(connection).signal_report(
@@ -618,6 +650,18 @@ def test_signals_api_lists_runs_to_review_from_saved_facts() -> None:
     assert client.get("/api/feedback/signals", params={"days": 14}).status_code == 422
     assert client.get("/api/feedback/signals", params={"kind": "unknown"}).status_code == 422
     assert client.get("/api/feedback/signals", params={"limit": 101}).status_code == 422
+    # 列見出しの並べ替えはページングの前に全件へ行う（#7461）。
+    second = client.get(
+        "/api/feedback/signals",
+        params={"sort": "question", "order": "desc", "limit": 1, "offset": 1},
+    ).json()["data"]
+    assert (second["total"], [item["run_id"] for item in second["items"]]) == (
+        2,
+        ["signal-1822-a"],
+    )
+    oldest = client.get("/api/feedback/signals", params={"order": "asc", "limit": 1}).json()
+    assert [item["run_id"] for item in oldest["data"]["items"]] == ["signal-1822-b"]
+    assert client.get("/api/feedback/signals", params={"sort": "signals"}).status_code == 422
 
 
 def test_signals_api_falls_back_to_runs_in_memory() -> None:

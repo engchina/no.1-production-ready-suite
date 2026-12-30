@@ -21,10 +21,14 @@ from typing import Any, Protocol, cast
 
 from pr_backend_core.api import (
     InvalidCursorError,
+    ListSort,
     decode_cursor,
     encode_cursor,
     offset_fetch_binds,
     offset_fetch_clause,
+    sort_order_by_sql,
+    sort_rows,
+    text_sort_sql,
 )
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import (
@@ -375,6 +379,40 @@ def state_document_order_key(
     if collection == "history" and sort_key == "question":
         return japanese_collation_key(sort_value), entity_id
     return sort_value, entity_id
+
+
+def _state_document_text_sql(key: str, length: int = 128) -> str:
+    return (
+        f"JSON_VALUE(PAYLOAD_JSON, '$.{key}' RETURNING VARCHAR2({length} CHAR) "
+        "TRUNCATE NULL ON ERROR)"
+    )
+
+
+# フィードバックの一覧の、列見出しでの並べ替え（#7461。`GET /feedback`）。日時は画面に出す値
+# （評価した日時。無ければ実行日時）。質問は実行履歴と同じ日本語の辞書順。
+HISTORY_LIST_SORT_SQL: dict[str, str] = {
+    "question": text_sort_sql(
+        _state_document_text_sql("question", HISTORY_QUESTION_SORT_PREFIX_CHARS)
+    ),
+    "rating": _state_document_text_sql("feedback_rating"),
+    "rated_at": (
+        f"COALESCE({_state_document_text_sql('feedback_updated_at')}, "
+        f"{_state_document_text_sql('created_at')})"
+    ),
+}
+
+
+def _history_question_list_sort_value(value: Mapping[str, Any]) -> Any:
+    question = str(value.get("question") or "")[:HISTORY_QUESTION_SORT_PREFIX_CHARS]
+    return japanese_collation_key(question) if question else None
+
+
+# 同じ並べ替えの memory の store の値。
+HISTORY_LIST_SORT_VALUES: dict[str, Callable[[Mapping[str, Any]], Any]] = {
+    "question": _history_question_list_sort_value,
+    "rating": lambda value: value.get("feedback_rating"),
+    "rated_at": lambda value: value.get("feedback_updated_at") or value.get("created_at"),
+}
 
 
 def _state_document_matches_query(
@@ -1029,12 +1067,15 @@ class IncrementalNl2SqlRepository(Protocol):
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
+        list_sort: ListSort | None = None,
     ) -> tuple[list[dict[str, Any]], str | None, int]:
         """文書の 1 ページと、条件に合う全件数。
 
         `offset` を渡すと `cursor` を使わずに先頭から `offset` 件を飛ばしたページを返し
         （任意のページへ移る一覧。#1891）、`next_cursor` は None。渡さないときは keyset の
         カーソルで続きを返す（全件を順に読む内部の処理）。
+        `list_sort` は実行履歴の文書を列見出しで並べ替える（`HISTORY_LIST_SORT_SQL`。`offset` の
+        ときだけ。同じ値の行は `sort_key` / `direction` の順。#7461）。
         """
         ...
 
@@ -1804,6 +1845,7 @@ class MemoryIncrementalNl2SqlRepository:
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
+        list_sort: ListSort | None = None,
     ) -> tuple[list[dict[str, Any]], str | None, int]:
         sort_key, direction = normalize_state_document_sort(collection, sort_key, direction)
         descending = direction == "desc"
@@ -1834,6 +1876,7 @@ class MemoryIncrementalNl2SqlRepository:
             values.sort(key=order_key, reverse=descending)
             total = len(values)
             if offset is not None:
+                values = sort_rows(values, list_sort, HISTORY_LIST_SORT_VALUES)
                 selected = values[offset : offset + limit]
                 return [_memory_document_payload(value) for value in selected], None, total
             if decoded:
@@ -3243,6 +3286,7 @@ class OracleIncrementalNl2SqlRepository:
         sort_key: str = "created_at",
         direction: str = "desc",
         offset: int | None = None,
+        list_sort: ListSort | None = None,
     ) -> tuple[list[dict[str, Any]], str | None, int]:
         sort_key, direction = normalize_state_document_sort(collection, sort_key, direction)
         # offset を渡したときは任意のページを返し、カーソルは使わない（#1891）。
@@ -3288,7 +3332,9 @@ class OracleIncrementalNl2SqlRepository:
             page_binds["after_sort_key"] = decoded[0]
             page_binds["after_entity_id"] = decoded[1]
         page_predicate = " AND ".join(where)
+        order_by = f"{order_expr} {order}, ENTITY_ID {order}"
         if offset is not None:
+            order_by = sort_order_by_sql(list_sort, HISTORY_LIST_SORT_SQL, default=order_by)
             # 任意のページ: 同じ順（同じ値は ENTITY_ID で順を決める）のまま飛ばして取る。
             fetch_sql = offset_fetch_clause()
             page_binds.update(offset_fetch_binds(offset=offset, limit=limit))
@@ -3300,7 +3346,7 @@ class OracleIncrementalNl2SqlRepository:
             f"SELECT PAYLOAD_JSON, {sort_expr} AS SORT_KEY, ENTITY_ID "  # nosec B608
             "FROM NL2SQL_STATE_DOCUMENTS WHERE "
             + page_predicate
-            + f" ORDER BY {order_expr} {order}, ENTITY_ID {order} "  # nosec B608
+            + f" ORDER BY {order_by} "  # nosec B608
             + fetch_sql
         )
         with self._connection_factory() as connection, connection.cursor() as db_cursor:

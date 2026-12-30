@@ -4,6 +4,8 @@ import {
   Button,
   Banner,
   DataTable,
+  DataTableSortSelect,
+  DEFAULT_PAGE_SIZE,
   Disclosure,
   EmptyState,
   FormSkeleton,
@@ -28,6 +30,8 @@ import {
   INFORMATION_LIST_SCROLL_CLASS,
   INFORMATION_TABLE_FOCUS_CLASS,
   CombinedBanner,
+  type DataTableColumn,
+  type DataTableSort,
 } from "@production-ready/ui";
 import { useEffect, useState } from "react";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -120,9 +124,9 @@ export function EvaluationPage() {
   const [repeatCount, setRepeatCount] = useState(1);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [startError, setStartError] = useState("");
-  // 最近の job と結果明細のページ番号・表示件数（offset 型。作業状態に残す。#1266 / #1891）。
+  // 最近の job と結果明細のページ番号・表示件数（offset 型。作業状態に残す。#1266 / #1891）。結果明細は並べ替えも残す（#7461）。
   const jobPages = useWorkspacePaging("recentJobsPaging");
-  const resultPages = useWorkspacePaging("resultsPaging");
+  const resultPages = useWorkspacePaging("resultsPaging", DEFAULT_PAGE_SIZE, RESULT_SORT_KEYS);
   // どのボタンが始めたダウンロードか。スピナーは押したボタンだけが出し、もう一方は無効にするだけ（#819）。
   const [downloading, setDownloading] = useState<"template" | "results" | null>(null);
   const [jobActionError, setJobActionError] = useState<JobActionError>(null);
@@ -178,12 +182,22 @@ export function EvaluationPage() {
     recentJobsQuery.data && (recentJobs.length > 0 || jobPages.offset > 0)
   );
   const resultsQuery = useQuery({
-    queryKey: ["quality-evaluations", "results", currentJobId, resultPages.offset, resultPages.pageSize],
+    queryKey: [
+      "quality-evaluations",
+      "results",
+      currentJobId,
+      resultPages.offset,
+      resultPages.pageSize,
+      resultPages.sort?.key,
+      resultPages.sort?.direction,
+    ],
     queryFn: () =>
       apiGet<QualityEvaluationResultPage>(
         `/api/nl2sql/quality-evaluations/${encodeURIComponent(
           currentJobId
-        )}/results?limit=${resultPages.pageSize}&offset=${resultPages.offset}`
+        )}/results?limit=${resultPages.pageSize}&offset=${resultPages.offset}${
+          resultPages.sort ? `&sort=${resultPages.sort.key}&order=${resultPages.sort.direction}` : ""
+        }`
       ),
     enabled: Boolean(currentJob && TERMINAL_STATUSES.has(currentJob.status)),
     placeholderData: keepPreviousData,
@@ -766,7 +780,11 @@ export function EvaluationPage() {
                     testId: "quality-evaluation-results-count",
                   }}
                 />
-                <ResultTable results={resultsQuery.data.items} />
+                <ResultTable
+                  results={resultsQuery.data.items}
+                  sort={resultPages.sort}
+                  onSortChange={resultPages.setSort}
+                />
                 <OffsetPagination
                   offset={resultPages.offset}
                   limit={resultPages.pageSize}
@@ -1145,57 +1163,86 @@ function ResultSummary({ summary }: { summary: QualityEvaluationResultSummary })
   );
 }
 
-function ResultTable({ results }: { results: QualityEvaluationResult[] }) {
+/**
+ * 結果明細の列。並べ替えはサーバー側（#7461）。既定は評価の Excel の行の順で、どの列でも表せないので、見出しの矢印なしから
+ * 始める。
+ */
+const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
+  {
+    key: "case",
+    header: t("qualityEvaluation.details.case"),
+    sortable: true,
+    className: "max-w-56 py-3 align-top",
+    render: (result) => (
+      <>
+        <div className="break-all font-mono font-semibold text-fg">{result.case_id}</div>
+        {/* 結果の行には詳細が無いので、質問は省略せずに折り返す（decisions-lists-chat.md。#6320）。 */}
+        <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
+      </>
+    ),
+  },
+  {
+    key: "repetition",
+    header: t("qualityEvaluation.details.repetition"),
+    sortable: true,
+    className: "whitespace-nowrap py-3 align-top text-fg-muted",
+    render: (result) => `#${result.repetition_no}`,
+  },
+  {
+    key: "expectedSql",
+    header: t("qualityEvaluation.details.expectedSql"),
+    className: "max-w-72 py-3 align-top",
+    render: (result) => <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />,
+  },
+  {
+    key: "generatedSql",
+    header: t("qualityEvaluation.details.generatedSql"),
+    className: "max-w-72 py-3 align-top",
+    render: (result) => <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />,
+  },
+  {
+    key: "judgement",
+    header: t("qualityEvaluation.details.judgement"),
+    sortable: true,
+    className: "max-w-64 py-3 align-top",
+    render: (result) => <ResultJudgement result={result} showAnalysis={false} />,
+  },
+  {
+    key: "elapsed",
+    header: t("qualityEvaluation.details.elapsed"),
+    sortable: true,
+    className: "whitespace-nowrap py-3 align-top text-fg-muted",
+    render: (result) => `${result.total_elapsed_ms} ms`,
+  },
+];
+const SORTABLE_RESULT_COLUMNS = RESULT_COLUMNS.filter((column) => column.sortable);
+const RESULT_SORT_KEYS = SORTABLE_RESULT_COLUMNS.map((column) => column.key);
+
+function ResultTable({
+  results,
+  sort,
+  onSortChange,
+}: {
+  results: QualityEvaluationResult[];
+  sort: DataTableSort | null;
+  onSortChange: (sort: DataTableSort) => void;
+}) {
   return (
     <>
+      {/* md 未満はカードで見出しが無いので、並べ替えは選択で出す。 */}
+      <DataTableSortSelect
+        columns={SORTABLE_RESULT_COLUMNS}
+        sort={sort}
+        onSortChange={onSortChange}
+        className="md:hidden"
+      />
       {/* 高さは固定の 30.5rem（className。page-archetypes.md の例外「LLM 判定の結果明細」。#4636）。 */}
       {/* eslint-disable-next-line design-system/list-height -- 固定の高さの例外（className の max-h） */}
       <DataTable
-        columns={[
-          {
-            key: "case",
-            header: t("qualityEvaluation.details.case"),
-            className: "max-w-56 py-3 align-top",
-            render: (result) => (
-              <>
-                <div className="break-all font-mono font-semibold text-fg">{result.case_id}</div>
-                {/* 結果の行には詳細が無いので、質問は省略せずに折り返す（decisions-lists-chat.md。#6320）。 */}
-                <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
-              </>
-            ),
-          },
-          {
-            key: "repetition",
-            header: t("qualityEvaluation.details.repetition"),
-            className: "whitespace-nowrap py-3 align-top text-fg-muted",
-            render: (result) => `#${result.repetition_no}`,
-          },
-          {
-            key: "expectedSql",
-            header: t("qualityEvaluation.details.expectedSql"),
-            className: "max-w-72 py-3 align-top",
-            render: (result) => <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />,
-          },
-          {
-            key: "generatedSql",
-            header: t("qualityEvaluation.details.generatedSql"),
-            className: "max-w-72 py-3 align-top",
-            render: (result) => <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />,
-          },
-          {
-            key: "judgement",
-            header: t("qualityEvaluation.details.judgement"),
-            className: "max-w-64 py-3 align-top",
-            render: (result) => <ResultJudgement result={result} showAnalysis={false} />,
-          },
-          {
-            key: "elapsed",
-            header: t("qualityEvaluation.details.elapsed"),
-            className: "whitespace-nowrap py-3 align-top text-fg-muted",
-            render: (result) => `${result.total_elapsed_ms} ms`,
-          },
-        ]}
+        columns={RESULT_COLUMNS}
         rows={results}
+        sort={sort}
+        onSortChange={onSortChange}
         getRowKey={(result) => result.result_id}
         renderRowDetail={(result) =>
           hasResultAnalysis(result) ? (

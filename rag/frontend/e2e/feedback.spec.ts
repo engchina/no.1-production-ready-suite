@@ -57,7 +57,7 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   const requestedUrls: string[] = [];
   await mockFeedback(page, requestedUrls);
 
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
   const paging = page.getByTestId("feedback-pagination");
   await expect(paging.getByRole("textbox", { name: "ページ番号" })).toHaveValue("1");
   await expect(paging.getByRole("button", { name: "前へ", exact: true })).toBeDisabled();
@@ -164,7 +164,7 @@ test("全幅の 1 ペイン: 選ぶと詳細だけ、「一覧へ戻る」とブ
 
   // URL から直接開いた詳細（共有のリンク）。一覧は隠し、詳細だけを出す。
   await page.goto(
-    "/feedback?period=7&target=answer&rating=not_helpful&reason=incorrect&sort=newest&size=25&page=1&feedback=feedback-answer"
+    "/feedback?period=7&target=answer&rating=not_helpful&reason=incorrect&sort=created_at&order=desc&size=25&page=1&feedback=feedback-answer"
   );
   await expect(page.getByRole("heading", { name: "利用者フィードバック" })).toBeVisible();
   const layout = page.getByTestId("list-detail-feedback");
@@ -221,7 +221,7 @@ test("全幅の 1 ペイン: 選ぶと詳細だけ、「一覧へ戻る」とブ
 test("行の題名のボタン（共有 RowTitleButton）は Tab で届き、Enter / Space で選び、選んだ対象を aria-current で伝える", { tag: "@responsive" }, async ({ page }, testInfo) => {
   // #421: RAG の EntityLayout の RowTitleButton を packages/ui の共有部品へ移した。
   await mockFeedback(page, []);
-  await page.goto("/feedback?period=30&sort=newest&size=25&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=25&page=1");
   await expect(page.getByRole("heading", { name: "利用者フィードバック" })).toBeVisible();
   const mobile = testInfo.project.name === "mobile";
 
@@ -376,7 +376,7 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
 test("見える範囲を案内する: SYSTEM_ADMIN はすべての利用者の分、ほかのロールは自分が送った分だけ", { tag: "@responsive" }, async ({ page }) => {
   // 範囲は backend が SQL で絞る（#408）。画面は範囲の案内を、集計・一覧より前に出す。
   await mockFeedback(page, []);
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
   const allNotice = page.getByRole("status").filter({ hasText: "すべての利用者のフィードバックを表示しています" });
   await expect(allNotice).toBeVisible();
   await expect(page.getByText("自分が送ったフィードバックだけを表示しています")).toHaveCount(0);
@@ -419,7 +419,7 @@ test("絞り込みの検索・回答プロファイルを読み取れないと�
     }
     await route.fallback();
   });
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
 
   const failure = page.getByTestId("feedback-profile-filter-load-failed");
   await expect(failure).toBeVisible({ timeout: 15_000 });
@@ -448,7 +448,7 @@ for (const width of [1280, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await clearListDetailStorage(page);
     await mockFeedback(page, []);
-    await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+    await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
 
     const list = page.getByTestId("list-detail-feedback-list");
     const table = list.getByRole("table");
@@ -502,7 +502,7 @@ test("375pxの一覧の行は評価バッジや値が行の外にはみ出さな
   test.skip(testInfo.project.name !== "mobile", "mobile list contract");
   await page.setViewportSize({ width: 375, height: 812 });
   await mockFeedback(page, []);
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
 
   const rows = page.getByTestId("list-detail-feedback-list").locator("tbody tr");
   await expect(rows.first()).toBeVisible();
@@ -716,7 +716,7 @@ function feedbackDetailEnvelope() {
 // #1933: 条件は一覧のツールバー（左に検索欄、その右に絞り込み。狭い画面は「絞り込み」のシート）。
 test("検索欄は隣の絞り込みと同じ高さで、先頭アイコン・クリアボタン・Escape で入力を扱える", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockFeedback(page, []);
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
 
   const search = page.getByRole("searchbox", { name: "問題・回答・コメントを検索" });
   await expect(search).toBeVisible();
@@ -824,7 +824,7 @@ test("検索欄は隣の絞り込みと同じ高さで、先頭アイコン・�
 test("強制カラーモードでは、選んだタブだけに Highlight の下線を出す", async ({ page }) => {
   await mockFeedback(page, []);
   await page.emulateMedia({ forcedColors: "active" });
-  await page.goto("/feedback?period=30&sort=newest&size=50&page=1&feedback=feedback-answer");
+  await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1&feedback=feedback-answer");
 
   const detail = page.getByRole("region", { name: "フィードバック詳細" });
   const selected = detail.getByRole("tab", { name: "内容" });
@@ -866,6 +866,85 @@ test("強制カラーモードでは、選んだタブだけに Highlight の下
 });
 
 
+test("明細を下へ送っても、並べ替えの見出しが見えたままになる（#7461）", { tag: "@responsive" }, async ({ page }) => {
+  await page.route("**/api/feedback**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const envelope = feedbackEnvelope(Number(params.get("limit") ?? 100), Number(params.get("offset") ?? 0));
+    const [first] = envelope.data.items.items;
+    envelope.data.items.items = Array.from({ length: 60 }, (_, index) => ({ ...first, feedback_id: `row-${index}` }));
+    await route.fulfill({ json: envelope });
+  });
+  await page.goto("/feedback");
+  const region = page.getByTestId("feedback-scroll-region");
+  const header = region.getByRole("columnheader", { name: "質問" });
+  await expect(region.getByRole("row").nth(1)).toBeVisible();
+  await region.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(region.getByRole("row").nth(1)).not.toBeInViewport();
+  await expect(header).toBeInViewport({ ratio: 1 });
+});
+
+test("条件を変える移動で、応答を待つ間に前の条件の件数でページ番号を書き換えない（#7461）", async ({ page }) => {
+  await page.route("**/api/feedback**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const envelope = feedbackEnvelope(Number(params.get("limit") ?? 100), Number(params.get("offset") ?? 0));
+    // 「評価」で絞ると 1 ページ分だけになる。絞らない一覧の応答は遅らせる。
+    if (params.has("rating")) envelope.data.items = { ...envelope.data.items, total: 3, has_next: false };
+    else if (params.get("offset") === "50") await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.fulfill({ json: envelope });
+  });
+  await page.goto("/feedback?period=30&rating=helpful&sort=created_at&order=desc&size=25&page=1");
+  await expect(page.getByRole("table").getByText("最新の経費申請期限を教えて", { exact: true })).toBeVisible();
+  // ブラウザーの「戻る」と同じ移動（キャッシュに無い 3 ページ目を開く）。
+  await page.evaluate(() => {
+    window.history.pushState(null, "", "/feedback?period=30&sort=created_at&order=desc&size=25&page=3");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  });
+  await expect(page.getByTestId("feedback-pagination")).toContainText("3 / 5 ページ");
+  await expect(page).toHaveURL(/page=3/);
+});
+
+test("列見出しで明細を並べ替え、1 ページ目へ戻し、既定の並びは API へ送らない（#7461）", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const requestedUrls: string[] = [];
+  await mockFeedback(page, requestedUrls);
+  const lastList = () => new URL(requestedUrls.findLast((url) => new URL(url).searchParams.get("limit") === "25")!).searchParams;
+  // 前の形（sort=oldest）は既定（日時の新しい順）に置き換える。
+  await page.goto("/feedback?period=30&sort=oldest&size=25&page=2");
+  await expect(page).toHaveURL(/sort=created_at/);
+  await expect(page).toHaveURL(/order=desc/);
+  await expect(page.getByTestId("feedback-row-feedback-answer")).toBeVisible();
+  expect(lastList().has("sort")).toBe(false);
+  await expect(page.getByRole("combobox", { name: "並び順" })).toHaveCount(0);
+
+  const choose = async (header: string, label: string) => {
+    if (testInfo.project.name === "desktop") {
+      await page.getByRole("columnheader", { name: header }).getByRole("button").click();
+    } else {
+      // 評価・日時の列を質問の下に畳む幅では、表の上の「並べ替え」で選ぶ。
+      await page.getByRole("combobox", { name: "並べ替え" }).click();
+      await page.getByRole("option", { name: label, exact: true }).click();
+    }
+  };
+  if (testInfo.project.name === "desktop") {
+    await expect(page.getByRole("columnheader", { name: "日時" })).toHaveAttribute("aria-sort", "descending");
+    // 文章の列（理由・コメント）には並べ替えを付けない。
+    await expect(page.getByRole("columnheader").getByRole("button")).toHaveCount(3);
+  } else {
+    await expect(page.getByRole("combobox", { name: "並べ替え" })).toContainText("日時（降順）");
+  }
+
+  await choose("評価", "評価（昇順）");
+  await expect(page).toHaveURL(/page=1/);
+  await expect.poll(() => [lastList().get("sort"), lastList().get("order"), lastList().get("offset")]).toEqual(["rating", "asc", "0"]);
+  await page.reload();
+  await expect(page.getByTestId("feedback-row-feedback-answer")).toBeVisible();
+  await choose("評価", "評価（降順）");
+  await expect.poll(() => [lastList().get("sort"), lastList().get("order")]).toEqual(["rating", "desc"]);
+  await choose("質問", "質問（昇順）");
+  await expect.poll(() => [lastList().get("sort"), lastList().get("order")]).toEqual(["question", "asc"]);
+  await expectNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath(`feedback-sort-${testInfo.project.name}.png`) });
+});
+
 test("長い根拠は共通の高さでスクロールし、戻るとページと条件を保つ", { tag: "@responsive" }, async ({ page }) => {
   await mockFeedback(page, []);
   await page.route("**/api/feedback/feedback-answer", route => {
@@ -873,7 +952,7 @@ test("長い根拠は共通の高さでスクロールし、戻るとページ�
     envelope.data.citations = Array.from({length: 40}, (_, i) => ({document_id: `source-${i}`, chunk_id: `source-${i}:0`, file_name: "合成文書.pdf", section_title: `合成節 ${i + 1}`, page_number: i + 1, content_preview: "合成の根拠です。".repeat(10), rerank_score: 0.9}));
     return route.fulfill({json: envelope});
   });
-  await page.goto("/feedback?period=30&sort=oldest&size=25&page=2");
+  await page.goto("/feedback?period=30&sort=created_at&order=asc&size=25&page=2");
   await page.getByTestId("feedback-row-feedback-answer").click();
   await page.getByRole("tab", {name: "根拠", exact: true}).click();
   const list = page.getByTestId("feedback-evidence-scroll");
@@ -889,7 +968,7 @@ test("長い根拠は共通の高さでスクロールし、戻るとページ�
   await expect(list.getByText("合成節 40", {exact: false})).toBeInViewport();
   await page.getByTestId("feedback-detail-back").click();
   await expect(page).not.toHaveURL(/feedback=/);
-  await expect(page).toHaveURL(/sort=oldest/);
+  await expect(page).toHaveURL(/sort=created_at&order=asc/);
   await expect(page).toHaveURL(/page=2/);
   await expect(page.getByTestId("feedback-pagination")).toContainText("2 / 5 ページ");
 });
@@ -911,7 +990,7 @@ test("比較一覧から詳細へ移り、戻ると表内とページの読ん�
     const items = Array.from({length: 60}, (_, i) => ({...base, feedback_id: `synthetic-${i}`, question_preview: `合成の質問 ${i}`, comment_preview: `合成のコメント ${i}`, search_answer_profile_name: "プロファイル A"})).slice(offset, offset + limit);
     await route.fulfill({json: {...envelope, data: {...envelope.data, items: {...envelope.data.items, total: 60, has_next: offset + limit < 60, items}}}});
   });
-  await page.goto("/feedback?period=7&sort=oldest&size=25&page=2");
+  await page.goto("/feedback?period=7&sort=created_at&order=asc&size=25&page=2");
   const scroll = page.getByTestId("feedback-scroll-region");
   const main = page.locator("main");
   for (const back of ["button", "browser"]) {
@@ -927,7 +1006,7 @@ test("比較一覧から詳細へ移り、戻ると表内とページの読ん�
     await expect(target).toBeFocused();
     await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeCloseTo(before, 0);
     await expect.poll(() => main.evaluate(node => node.scrollTop)).toBeCloseTo(pageBefore, 0);
-    await expect(page).toHaveURL(/period=7&sort=oldest&size=25&page=2$/);
+    await expect(page).toHaveURL(/period=7&sort=created_at&order=asc&size=25&page=2$/);
   }
   await expectNoPageOverflow(page);
   await page.screenshot({path: testInfo.outputPath(`feedback-comparison-${testInfo.project.name}.png`), fullPage: true});

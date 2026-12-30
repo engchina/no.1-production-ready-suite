@@ -751,6 +751,54 @@ test("結果明細と最近の job は、offset 型の API を共通の Paginati
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
+test("結果明細は見出し（狭い画面は選択）で並べ替え、サーバーに sort / order を送って 1 ページ目に戻る (#7461)", { tag: "@responsive" }, async ({
+  page,
+}, testInfo) => {
+  await mockQualityApi(page, { fixedStatus: "completed_with_errors" });
+  const allResults = repeatedResults(120);
+  const requested: Array<[string | null, string | null, string | null]> = [];
+  await page.route(`**${basePath}/job-001/results**`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    requested.push([params.get("sort"), params.get("order"), params.get("offset")]);
+    const limit = Number(params.get("limit"));
+    const offset = Number(params.get("offset"));
+    const items = allResults.slice(offset, offset + limit);
+    return envelope(route, { items, total: 120, limit, offset, has_next: offset + items.length < 120 });
+  });
+  await page.goto("/evaluation?job=job-001");
+  const pagination = page.getByTestId("quality-evaluation-results-pagination");
+  await expect(pagination).toContainText("1–100 / 120 件");
+  expect(requested.at(-1)).toEqual([null, null, "0"]);
+  await pagination.getByRole("button", { name: "次へ" }).click();
+  await expect(pagination).toContainText("101–120 / 120 件");
+
+  const select = page.getByRole("combobox", { name: "並べ替え" });
+  if (testInfo.project.name === "mobile-375") {
+    await chooseSelectFieldOption(select, "elapsed:desc");
+    await expect(pagination).toContainText("1–100 / 120 件");
+    expect(requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
+    await page.reload();
+    await expect(select).toContainText("（降順）");
+  } else {
+    await expect(select).toBeHidden();
+    const table = page.getByTestId("quality-evaluation-results-table");
+    await expect(table.locator('th[aria-sort="none"]')).toHaveCount(4);
+    const header = table.locator("th[aria-sort]").last();
+    await header.getByRole("button").click();
+    await expect(pagination).toContainText("1–100 / 120 件");
+    await expect(header).toHaveAttribute("aria-sort", "ascending");
+    await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "asc", "0"]);
+    await header.getByRole("button").click();
+    await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
+    await page.reload();
+    await expect(header).toHaveAttribute("aria-sort", "descending");
+  }
+  await expect.poll(() => requested.at(-1)).toEqual(["elapsed", "desc", "0"]);
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await pagination.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("evaluation-sort.png"), fullPage: true });
+});
+
 test("desktop constrains result details and recent jobs to internal scroll regions", async ({
   page,
 }, testInfo) => {

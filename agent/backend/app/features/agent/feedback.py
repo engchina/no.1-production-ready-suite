@@ -1,8 +1,8 @@
 """チャットの回答へのフィードバックの集計と一覧（#774）。
 
 Run に保存した評価（`RunFeedback`）を、期間（評価の更新日時）・業務 Agent で絞って集計し、
-評価・理由でさらに絞った一覧を新しい順にページで返す。集計は RAG の「フィードバック集計」と同じく、
-前の同じ長さの期間と比べる。
+評価・理由でさらに絞った一覧をページで返す（既定は新しい順。列見出しの並べ替えは #7461）。
+集計は RAG の「フィードバック集計」と同じく、前の同じ長さの期間と比べる。
 
 - Oracle の構成は、保存した Run の事実（`AGENT_RUN_FACTS`）を SQL で集計し、一覧も SQL で
   ページングする（`run_facts_store.OracleRunFactsStore`。#794）。
@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
+from typing import Any
 
 from pr_backend_core import Page
-from pr_backend_core.api import DEFAULT_PAGE_LIMIT, paginate
+from pr_backend_core.api import DEFAULT_PAGE_LIMIT, ListSort, paginate, sort_rows
+from pr_backend_core.name_order import natural_name_key
 from pydantic import BaseModel, Field
 
 from app.features.agent.run_facts import REPORT_PERIOD_DAYS, RunFact
@@ -75,7 +77,7 @@ class FeedbackItem(BaseModel):
 class FeedbackReport(Page[FeedbackItem]):
     """フィードバックの集計と一覧（共通の `Page` に集計を足した形。#1266）。
 
-    `items` は絞り込みに合う評価のうち `offset` から `limit` 件（新しい順）、`total` は
+    `items` は絞り込みに合う評価のうち `offset` から `limit` 件（既定は新しい順）、`total` は
     絞り込みに合う評価の件数（ページングの総数。`summary.total` は期間内の評価の件数で別）。
     """
 
@@ -86,6 +88,22 @@ class FeedbackReport(Page[FeedbackItem]):
     summary: FeedbackSummary
     # 直前の同じ長さの期間（増減の比較に使う）。
     previous: FeedbackSummary
+
+
+def not_helpful_count(fact: RunFact) -> int:
+    """「解決しなかった」の評価の数（本人と管理者。0〜2）。一覧の「評価」の並べ替えに使う。"""
+    return sum(
+        item is not None and item.rating == FeedbackRating.NOT_HELPFUL
+        for item in (fact.feedback, fact.admin_review)
+    )
+
+
+# 一覧の列見出しでの並べ替え（#7461。SQL は `run_facts_store.FEEDBACK_SORT_SQL`）。
+FEEDBACK_SORT_VALUES: dict[str, Callable[[RunFact], Any]] = {
+    "question": lambda fact: natural_name_key(fact.question) if fact.question else None,
+    "ratings": not_helpful_count,
+    "updated_at": lambda fact: fact.rated_at,
+}
 
 
 def _matches(fact: RunFact, rating: FeedbackRating | None, reason: FeedbackReason | None) -> bool:
@@ -110,6 +128,7 @@ def build_feedback_report(
     user_names: Callable[[list[str]], Mapping[str, str]],
     offset: int = 0,
     limit: int = FEEDBACK_PAGE_SIZE,
+    sort: ListSort | None = None,
     source: ReportSource = "memory",
 ) -> FeedbackReport:
     since = now - timedelta(days=days)
@@ -128,6 +147,7 @@ def build_feedback_report(
     matched = [fact for fact in current if _matches(fact, rating, reason)]
     # 新しい順（同じ日時は Run の ID の降順。SQL の ORDER BY と同じ）。
     matched.sort(key=lambda fact: (fact.rated_at or now, fact.run_id), reverse=True)
+    matched = sort_rows(matched, sort, FEEDBACK_SORT_VALUES)
     return FeedbackReport(
         days=days,
         source=source,

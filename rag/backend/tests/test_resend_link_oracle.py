@@ -4,6 +4,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.api.routes.feedback import _feedback_summary
 from app.clients.oracle import OracleClient
@@ -46,7 +47,7 @@ async def test_resent_answers_link_to_the_first_answer_and_count_once() -> None:
             reason=None,
             period_days=None,
             search_query=None,
-            sort_order="newest",
+            sort=ListSort("question", True),
             limit=20,
             offset=0,
         )

@@ -8,6 +8,7 @@ import {
   Card,
   CardContent,
   DataTable,
+  type DataTableSort,
   type EntityAction,
   ObjectActionBar,
   ListDetailLayout,
@@ -19,7 +20,6 @@ import {
   RowTitleButton,
   FilterSelect,
   isFilterActive,
-  SelectField,
   type SelectFieldOption,
   StatusBadge,
   Skeleton,
@@ -96,6 +96,7 @@ import {
   feedbackListParams,
   isFeedbackFiltered,
   parseFeedbackUrl,
+  urlSort,
 } from "./FeedbackClient.logic";
 
 type DetailTab = "content" | "evidence" | "execution";
@@ -141,7 +142,6 @@ export function FeedbackClient() {
     let changed = false;
     for (const [key, value] of [
       ["period", urlState.periodDays == null ? "all" : String(urlState.periodDays)],
-      ["sort", urlState.sortOrder],
       ["size", String(urlState.pageSize)],
       ["page", String(urlState.page)],
     ] as const) {
@@ -149,6 +149,12 @@ export function FeedbackClient() {
         next.set(key, value);
         changed = true;
       }
+    }
+    // 列と向きは組で直す（前の形・壊れた値も既定に置き換える。#7461）。
+    if (!urlSort(next)) {
+      next.set("sort", urlState.sort.key);
+      next.set("order", urlState.sort.direction);
+      changed = true;
     }
     if (changed) setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, urlState]);
@@ -163,11 +169,12 @@ export function FeedbackClient() {
   }
 
   useEffect(() => {
-    if (!page || page.total === 0 || urlState.page <= totalPages) return;
+    // 取り直している間は前の条件の件数なので、範囲外と判定しない（「戻る」で開いたページを保つ）。
+    if (query.isPlaceholderData || !page || page.total === 0 || urlState.page <= totalPages) return;
     const next = new URLSearchParams(searchParams);
     next.set("page", String(totalPages));
     setSearchParams(next, { replace: true });
-  }, [page, searchParams, setSearchParams, totalPages, urlState.page]);
+  }, [page, query.isPlaceholderData, searchParams, setSearchParams, totalPages, urlState.page]);
 
   function setParam(name: string, value: string | null, resetPage = true) {
     const next = new URLSearchParams(searchParams);
@@ -177,11 +184,20 @@ export function FeedbackClient() {
     setSearchParams(next);
   }
 
+  function applySort(sort: DataTableSort) {
+    const next = new URLSearchParams(searchParams);
+    next.set("sort", sort.key);
+    next.set("order", sort.direction);
+    next.set("page", "1");
+    setSearchParams(next);
+  }
+
   // 検索語と絞り込みを既定に戻し 1 ページ目へ（並び順と表示件数は条件ではないので残す。#1933）。
   // 選んでいるフィードバックは絞り込みではないので外さない（page-archetypes.md §1 B「選択」）。
   function clearFilters() {
     const next = new URLSearchParams(defaultFeedbackSearch());
-    next.set("sort", urlState.sortOrder);
+    next.set("sort", urlState.sort.key);
+    next.set("order", urlState.sort.direction);
     next.set("size", String(urlState.pageSize));
     if (selectedId) next.set("feedback", selectedId);
     setSearchParams(next);
@@ -208,10 +224,6 @@ export function FeedbackClient() {
   const reasonOptions: SelectFieldOption[] = [
     { value: "", label: t("feedback.filters.allReasons") },
     ...FEEDBACK_REASONS.map((value) => ({ value, label: t(FEEDBACK_REASON_LABEL_KEYS[value]) })),
-  ];
-  const sortOptions: SelectFieldOption[] = [
-    { value: "newest", label: t("feedback.filters.newest") },
-    { value: "oldest", label: t("feedback.filters.oldest") },
   ];
   const items = page?.items ?? [];
   const { previous, next } = adjacentListItems(items, selectedId, (item) => item.feedback_id);
@@ -362,28 +374,14 @@ export function FeedbackClient() {
                 detailLabel={t("feedback.detail.title")}
                 storagePrefix={RAG_LIST_DETAIL_STORAGE_PREFIX}
                 listHeader={
-                  // 見出しの右に明細の並び順（集計には効かず明細だけを並べ替えるので、絞り込みとは分けて明細の上に置く。#1933）。
-                  // 件数は上のツールバーの ListCount 1 か所。今のページの範囲と表示件数はページ送り（列の下）が出す。
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
-                      {t("feedback.list.title")}
-                    </h2>
-                    {/* 並べ替えは絞り込みではないので、既定以外でも強調しない（FilterSelect にしない）。 */}
-                    <SelectField
-                      id="feedback-sort"
-                      label={t("feedback.filters.sort")}
-                      labelPlacement="inline"
-                      value={urlState.sortOrder}
-                      options={sortOptions}
-                      onValueChange={(value) => setParam("sort", value)}
-                      size="sm"
-                      width="sm"
-                    />
-                  </div>
+                  // 並べ替えは表の列見出し（狭い画面は表の上の「並べ替え」。#7461）。件数は上のツールバーの ListCount 1 か所。今のページの範囲と表示件数はページ送り（列の下）が出す。
+                  <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
+                    {t("feedback.list.title")}
+                  </h2>
                 }
                 list={
                   items.length ? (
-                    <FeedbackList items={items} selectedId={selectedId} onSelect={(id) => selection.select(id)} />
+                    <FeedbackList items={items} sort={urlState.sort} onSortChange={applySort} selectedId={selectedId} onSelect={(id) => selection.select(id)} />
                   ) : (
                     <div className="p-3">
                       <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
@@ -400,6 +398,7 @@ export function FeedbackClient() {
                       onPageChange={(nextPage) => setParam("page", String(nextPage), false)}
                       pageSizeOptions={FEEDBACK_PAGE_SIZES}
                       onPageSizeChange={(size) => setParam("size", String(size))}
+                      disabled={query.isPlaceholderData}
                       labels={paginationLabels()}
                       ariaLabel={t("feedback.pager.label")}
                       testId="feedback-pagination"
@@ -463,10 +462,14 @@ function QuestionMeta({ item }: { item: FeedbackItem }) {
  */
 function FeedbackList({
   items,
+  sort,
+  onSortChange,
   selectedId,
   onSelect,
 }: {
   items: FeedbackItem[];
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -478,6 +481,7 @@ function FeedbackList({
         {
           key: "question",
           header: t("feedback.table.question"),
+          sortable: true,
           rowHeader: true,
           className: "py-2.5 align-top",
           headerClassName: "lg:w-[28%]",
@@ -499,11 +503,13 @@ function FeedbackList({
             />
           ),
         },
-        { key: "rating", header: t("feedback.filters.rating"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <span className="flex flex-wrap gap-1"><RatingBadge rating={item.rating} /><AgentAnswerBadge item={item} /></span> },
+        { key: "rating", header: t("feedback.filters.rating"), sortable: true, narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <span className="flex flex-wrap gap-1"><RatingBadge rating={item.rating} /><AgentAnswerBadge item={item} /></span> },
         { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <ClampedText as="span" text={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])} /> : "—" },
         { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.comment_preview ? <ClampedText as="span" text={item.comment_preview} /> : (item.has_comment ? t("feedback.list.hasComment") : "—") },
-        { key: "date", header: t("feedback.table.date"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
+        { key: "created_at", header: t("feedback.table.date"), sortable: true, narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
       ]}
+      sort={sort}
+      onSortChange={onSortChange}
       rows={items}
       getRowKey={(item) => item.feedback_id}
       onRowClick={(item) => onSelect(item.feedback_id)}
@@ -517,6 +523,7 @@ function FeedbackList({
       scrollTestId="feedback-scroll-region"
       // 一覧の列の高さの中で縦にスクロールし、表頭を固定する。列の枠と二重にしない。
       className="min-h-0 rounded-none border-0"
+      sortSelectClassName="px-3 pt-3"
       tableClassName="w-full table-fixed"
       ariaLabel={t("feedback.list.title")}
     />

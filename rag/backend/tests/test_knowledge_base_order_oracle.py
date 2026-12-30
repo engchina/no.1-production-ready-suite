@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.clients.oracle import OracleClient
 from app.schemas.knowledge_base import KnowledgeBaseStatus
@@ -35,6 +36,20 @@ async def test_knowledge_base_list_uses_natural_name_order_before_paging() -> No
         await client.list_knowledge_bases(knowledge_base_ids=ids, limit=3, offset=len(expected))
         == []
     )
+    # 見出しの並べ替え（#7461）。同じ件数の KB は既定の名前の順のまま。
+    for key in ("status", "document_count", "indexed_document_count"):
+        same = await client.list_knowledge_bases(
+            knowledge_base_ids=ids[:-1], limit=3, offset=3, sort=ListSort(key, True)
+        )
+        assert [item.id for item in same] == expected[1:][3:6], key
+    reverse = await client.list_knowledge_bases(
+        knowledge_base_ids=ids[:-1], limit=3, sort=ListSort("name", True)
+    )
+    assert [item.id for item in reverse] == expected[:-4:-1]
+    latest = await client.list_knowledge_bases(
+        knowledge_base_ids=ids, limit=1, sort=ListSort("updated_at", True)
+    )
+    assert latest[0].id == created["21"].id
     archived = await client.create_knowledge_base(name=f"19_{suffix}")
     await client.archive_knowledge_base(archived.id)
     filtered = await client.list_knowledge_bases(

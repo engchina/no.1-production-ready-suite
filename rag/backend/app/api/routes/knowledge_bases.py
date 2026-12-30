@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
 from pr_backend_core.observability.audit_target import set_audit_target
 
 from app.clients.oracle import OracleClient
@@ -69,6 +69,19 @@ async def _refreshed_detail_response(
 @router.get("", response_model=ApiResponse[Page[KnowledgeBaseSummary]])
 async def list_knowledge_bases(
     paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
+    sort: Annotated[
+        ListSort | None,
+        Depends(
+            sort_params(
+                "name",
+                "status",
+                "document_count",
+                "indexed_document_count",
+                "updated_at",
+                default="name",
+            )
+        ),
+    ],
     status: KnowledgeBaseStatus | None = None,
     q: str | None = Query(default=None, min_length=1, max_length=200),
     ids: Annotated[
@@ -93,6 +106,7 @@ async def list_knowledge_bases(
             limit=paging.limit,
             offset=paging.offset,
             knowledge_base_ids=ids,
+            sort=sort,
         )
         total = await oracle.count_knowledge_bases(status=status, query=q, knowledge_base_ids=ids)
         return paginate(items, total=total, limit=paging.limit, offset=paging.offset)

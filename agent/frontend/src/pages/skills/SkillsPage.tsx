@@ -592,6 +592,8 @@ function SkillTable({
     {
       key: "name",
       header: t("skills.skill"),
+      sortable: true,
+      sortValue: (skill) => skill.name,
       rowHeader: true,
       render: (skill) => (
         <RowTitleButton title={skill.name} subtitle={skill.id} href={hrefFor(skill)} onClick={() => onOpen(skill)} />
@@ -600,6 +602,8 @@ function SkillTable({
     {
       key: "source",
       header: t("skills.source"),
+      sortable: true,
+      sortValue: (skill) => skillSourceLabel(skill.source),
       narrow: "summary",
       render: (skill) => (
         <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
@@ -608,6 +612,8 @@ function SkillTable({
     {
       key: "enabled",
       header: t("common.status"),
+      sortable: true,
+      sortValue: (skill) => (skill.enabled ? t("agent.enabled") : t("agent.disabled")),
       render: (skill) => (
         <StatusBadge
           variant={skill.enabled ? "success" : "neutral"}
@@ -640,6 +646,7 @@ function SkillTable({
   return (
     <PagedDataTable
       pageKey="skills"
+      defaultSort={{ key: "name", direction: "asc" }}
       growToViewport
       scrollTestId="skills-scroll-region"
       resetKey={resetKey}

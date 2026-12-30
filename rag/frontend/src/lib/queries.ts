@@ -89,6 +89,7 @@ import {
   type SupportGuideDetail,
 } from "./api";
 import { t } from "./i18n";
+import type { ListSortParams } from "./list-paging";
 import {
   failedUploadItem,
   formatByteSize,
@@ -162,7 +163,7 @@ export const queryKeys = {
     limit?: number;
     offset?: number;
     ids?: string[];
-  }) => ["knowledge-bases", params] as const,
+  } & ListSortParams) => ["knowledge-bases", params] as const,
   knowledgeBaseSearch: (params: { status?: KnowledgeBaseStatus; q?: string }) =>
     ["knowledge-bases", "search", params] as const,
   knowledgeBase: (id: string) => ["knowledge-bases", id] as const,
@@ -176,7 +177,7 @@ export const queryKeys = {
     q?: string;
     limit?: number;
     offset?: number;
-  }) => ["search-answer-profiles", params] as const,
+  } & ListSortParams) => ["search-answer-profiles", params] as const,
   searchAnswerProfile: (id: string) => ["search-answer-profiles", id] as const,
   inheritedAnswerContact: () => ["search-answer-profiles", "inherited-contact"] as const,
   currentFeedback: (traceId: string) =>
@@ -1195,7 +1196,7 @@ export function useKnowledgeBases(params: {
   q?: string;
   limit?: number;
   offset?: number;
-}) {
+} & ListSortParams) {
   return useQuery({
     queryKey: queryKeys.knowledgeBases(params),
     queryFn: () => api.listKnowledgeBases(params),
@@ -1463,7 +1464,7 @@ export function useSearchAnswerProfiles(params: {
   q?: string;
   limit?: number;
   offset?: number;
-}) {
+} & ListSortParams) {
   return useQuery({
     queryKey: queryKeys.searchAnswerProfiles(params),
     queryFn: () => api.listSearchAnswerProfiles(params),
@@ -1830,6 +1831,8 @@ export function useFeedbackDashboard(params: FeedbackListParams) {
   return useQuery({
     queryKey: queryKeys.feedback(params),
     queryFn: () => api.listFeedback(params),
+    // 並べ替え・ページを変えている間は、前の一覧を出したまま取り直す（見出しのフォーカスを失わない。#7461）。
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -2033,10 +2036,10 @@ export function useCancelEvaluationJob() {
  * 見られる過去の品質評価の一覧（#4811。offset 型）。ページを移る間は前のページを出したままにし、
  * 実行中の評価がある間は状態を取り直す（状態の列を進める）。
  */
-export function useEvaluationJobs(offset: number, limit: number) {
+export function useEvaluationJobs(offset: number, limit: number, sort: ListSortParams = {}) {
   return useQuery({
-    queryKey: [...evaluationJobListQueryKey, offset, limit],
-    queryFn: () => api.listEvaluationJobs(offset, limit),
+    queryKey: [...evaluationJobListQueryKey, offset, limit, sort],
+    queryFn: () => api.listEvaluationJobs(offset, limit, sort),
     placeholderData: keepPreviousData,
     refetchInterval: (query) =>
       !query.state.error && query.state.data?.items.some((job) => job.status === "RUNNING")

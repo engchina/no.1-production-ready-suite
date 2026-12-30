@@ -15,6 +15,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.features.agent.run_facts import (
     RunFact,
@@ -171,6 +172,25 @@ def test_facts_are_merged_and_runs_to_review_are_aggregated_in_oracle(agent_id: 
     )
     assert (page.total, [item.run_id for item in page.items]) == (1, [f"{agent_id}-many"])
 
+    # 質問（CLOB）での並べ替えも実際の Oracle で通る（#7461）。
+    by_question = [
+        store.signal_report(
+            days=7,
+            now=now,
+            agent_ids=scope,
+            agent_id=None,
+            kind=None,
+            offset=0,
+            limit=10,
+            agent_names={},
+            user_names=lambda uuids: {},
+            sort=ListSort("question", descending),
+        )
+        for descending in (False, True)
+    ]
+    assert [page.total for page in by_question] == [5, 5]
+    assert {item.run_id for item in by_question[0].items} == {item.run_id for item in report.items}
+
     # 同じ事実から利用状況・フィードバックの集計の SQL も通る。
     usage = store.usage_report(
         days=7,
@@ -225,6 +245,21 @@ def test_feedback_counts_owner_and_admin_union_in_oracle(agent_id: str) -> None:
         2,
     )
     assert report.total == 2
+    # 「解決しなかった」の評価の数での並べ替え（#7461）。
+    ranked = store.feedback_report(
+        days=7,
+        now=now,
+        agent_ids=frozenset({agent_id}),
+        agent_id=None,
+        rating=None,
+        reason=None,
+        offset=0,
+        limit=10,
+        agent_names={},
+        user_names=lambda uuids: {},
+        sort=ListSort("ratings", False),
+    )
+    assert [item.run_id for item in ranked.items][0] == f"{agent_id}-owner"
 
 
 @pytest.mark.parametrize(

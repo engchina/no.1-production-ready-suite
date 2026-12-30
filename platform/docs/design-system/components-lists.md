@@ -85,6 +85,7 @@ updated: 2026-12-30
 > - **クライアント側の一覧**: 列に `sortValue` を付けて `PagedDataTable` に渡す（`DataTable` + `usePagination` の一覧は `sortTableRows`）。全件を並べてからページに分ける。`rows` の元の並びは `defaultSort` で見出しに出す。
 > - **サーバー側でページングする一覧**: 読み込んだページだけを並べない。API の `sort` / `order` に渡し、ページングの前に全件を並べる（[backend-standard.md](../backend-standard.md)）。既定の並びのときは送らない。
 > - 値の無い行は、どちらの向きでも末尾に置く。並べ替えたら 1 ページ目へ戻し、ページ番号を作業状態に残す一覧は並べ替えも残す（`isDataTableSort` で確かめ、使えない値は既定に戻す）。
+> - 列を選んでいないときの「並べ替え」の欄は「既定の順」と出す。枠の無い表（`border-0`）を箱の端まで置くときは `sortSelectClassName` で欄に余白を付ける。
 
 ---
 

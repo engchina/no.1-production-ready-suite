@@ -31,7 +31,14 @@ from importlib import import_module
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from pr_backend_core.api import offset_fetch_binds, offset_fetch_clause, paginate
+from pr_backend_core.api import (
+    ListSort,
+    offset_fetch_binds,
+    offset_fetch_clause,
+    paginate,
+    sort_order_by_sql,
+    text_sort_sql,
+)
 from pr_system_settings.run_history.records import RunRecord
 
 from app.features.agent import storage_backend
@@ -123,6 +130,7 @@ class RunFactsStore(Protocol):
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> FeedbackReport: ...
 
     def signal_report(
@@ -137,6 +145,7 @@ class RunFactsStore(Protocol):
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> SignalReport: ...
 
 
@@ -196,6 +205,7 @@ class MemoryRunFactsStore:
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> FeedbackReport:
         return build_feedback_report(
             self._scoped(agent_ids),
@@ -208,6 +218,7 @@ class MemoryRunFactsStore:
             user_names=user_names,
             offset=offset,
             limit=limit,
+            sort=sort,
             source="history",
         )
 
@@ -223,6 +234,7 @@ class MemoryRunFactsStore:
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> SignalReport:
         return build_signal_report(
             self._scoped(agent_ids),
@@ -234,6 +246,7 @@ class MemoryRunFactsStore:
             user_names=user_names,
             offset=offset,
             limit=limit,
+            sort=sort,
             source="history",
         )
 
@@ -527,10 +540,22 @@ def feedback_count_sql(where: str) -> str:
     return f"SELECT COUNT(*) FROM {RUN_FACTS_TABLE} {where}"  # nosec B608 - 固定の条件と bind
 
 
-def feedback_page_sql(where: str) -> str:
+# 列見出しでの並べ替え（#7461。`feedback.FEEDBACK_SORT_VALUES` と同じ規則）。
+FEEDBACK_SORT_SQL: dict[str, str] = {
+    "question": text_sort_sql("QUESTION", clob=True),
+    "ratings": (
+        "(CASE WHEN FEEDBACK_RATING = 'not_helpful' THEN 1 ELSE 0 END"
+        " + CASE WHEN ADMIN_RATING = 'not_helpful' THEN 1 ELSE 0 END)"
+    ),
+    "updated_at": "RATED_AT",
+}
+
+
+def feedback_page_sql(where: str, sort: ListSort | None = None) -> str:
+    order_by = sort_order_by_sql(sort, FEEDBACK_SORT_SQL, default="RATED_AT DESC, RUN_ID DESC")
     return (
         f"SELECT {_FEEDBACK_ITEM_COLUMNS} FROM {RUN_FACTS_TABLE} {where} "  # nosec B608
-        "ORDER BY RATED_AT DESC, RUN_ID DESC "
+        f"ORDER BY {order_by} "
         + offset_fetch_clause(offset_bind="page_offset", limit_bind="page_limit")
     )
 
@@ -580,10 +605,18 @@ def signal_items_where(filters: str, kind: SignalKind | None) -> str:
     )
 
 
-def signal_page_sql(where: str) -> str:
+# 列見出しでの並べ替え（#7461。`run_signals.SIGNAL_SORT_VALUES` と同じ規則）。
+SIGNAL_SORT_SQL: dict[str, str] = {
+    "question": text_sort_sql("QUESTION", clob=True),
+    "created_at": "CREATED_AT",
+}
+
+
+def signal_page_sql(where: str, sort: ListSort | None = None) -> str:
+    order_by = sort_order_by_sql(sort, SIGNAL_SORT_SQL, default="CREATED_AT DESC, RUN_ID DESC")
     return (
         f"SELECT {_SIGNAL_ITEM_COLUMNS} FROM {RUN_FACTS_TABLE} {where} "  # nosec B608
-        "ORDER BY CREATED_AT DESC, RUN_ID DESC "
+        f"ORDER BY {order_by} "
         + offset_fetch_clause(offset_bind="page_offset", limit_bind="page_limit")
     )
 
@@ -833,6 +866,7 @@ class OracleRunFactsStore:
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> FeedbackReport:
         since = now - timedelta(days=days)
         previous_since = since - timedelta(days=days)
@@ -859,7 +893,7 @@ class OracleRunFactsStore:
                     (feedback_summary_sql(filters), binds),
                     (feedback_reasons_sql(filters), binds),
                     (feedback_count_sql(where), count_binds),
-                    (feedback_page_sql(where), page_binds),
+                    (feedback_page_sql(where, sort), page_binds),
                 ]
             )
             reasons: dict[int, dict[FeedbackReason, int]] = {0: {}, 1: {}}
@@ -905,6 +939,7 @@ class OracleRunFactsStore:
         limit: int,
         agent_names: Mapping[str, str],
         user_names: UserNames,
+        sort: ListSort | None = None,
     ) -> SignalReport:
         since = now - timedelta(days=days)
         previous_since = since - timedelta(days=days)
@@ -930,7 +965,7 @@ class OracleRunFactsStore:
                 [
                     (signal_summary_sql(filters), binds),
                     (feedback_count_sql(where), count_binds),
-                    (signal_page_sql(where), page_binds),
+                    (signal_page_sql(where, sort), page_binds),
                 ]
             )
             for row in summary_rows:

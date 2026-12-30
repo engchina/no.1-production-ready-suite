@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pr_backend_core.api import ListSort
 
 from app.main import app
 from app.rag import evaluation_jobs
@@ -216,6 +217,33 @@ async def test_list_shows_only_visible_jobs_newest_first(
     assert total == 4
 
 
+async def test_list_sorts_visible_jobs_before_paging(
+    service: EvaluationJobService,
+    store: MemoryEvaluationJobStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """見出しの並べ替えは、見える job の全件をページングの前に並べる（#7461）。"""
+    now = datetime.now(UTC)
+    for index, cases in enumerate((3, 1, 2)):
+        record = replace(
+            _record(f"job-{cases}", created_at=now - timedelta(hours=index)), total_cases=cases
+        )
+        await _seed(store, record, finished=cases != 2)
+
+    _as_viewer(monkeypatch, _SYSTEM_ADMIN)
+
+    async def ids(key: str, descending: bool, *, offset: int = 0) -> list[str]:
+        items, _ = await service.list_jobs(offset=offset, limit=2, sort=ListSort(key, descending))
+        return [item.job_id for item in items]
+
+    assert await ids("case_count", False) == ["job-1", "job-2"]
+    assert await ids("case_count", False, offset=2) == ["job-3"]
+    assert await ids("created_at", False) == ["job-2", "job-1"]
+    # 判定の無い（終わっていない）job は、どちらの向きでも末尾。
+    assert await ids("passed", False, offset=2) == ["job-2"]
+    assert await ids("passed", True, offset=2) == ["job-2"]
+
+
 async def test_get_hides_jobs_the_viewer_cannot_see(
     service: EvaluationJobService,
     store: MemoryEvaluationJobStore,
@@ -344,6 +372,13 @@ async def test_list_api_returns_page_with_names(
     assert "result" not in str(item.keys())
 
     assert (await api_client.get("/api/evaluation/jobs", params={"limit": 101})).status_code == 422
+    for key in ("created_at", "profile", "status", "case_count", "passed"):
+        sorted_page = await api_client.get("/api/evaluation/jobs", params={"sort": key})
+        assert sorted_page.status_code == 200, key
+    # 回答の方法・実行者の列では並べ替えない（#7461）。
+    for key in ("answer_mode", "actor"):
+        rejected = await api_client.get("/api/evaluation/jobs", params={"sort": key})
+        assert rejected.status_code == 422, key
 
 
 async def test_detail_export_and_cancel_api_follow_visibility(

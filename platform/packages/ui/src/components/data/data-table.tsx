@@ -136,6 +136,8 @@ export interface DataTableProps<T> {
   scrollTestId?: string;
   /** 狭い画面で畳んだ列を並べ替える選択の文言（既定 `DEFAULT_DATA_TABLE_SORT_LABELS`）。 */
   sortLabels?: Partial<DataTableSortLabels>;
+  /** 表の上の「並べ替え」の欄の class。枠の無い表（`border-0`）を箱の端まで置くときの余白に使う。 */
+  sortSelectClassName?: string;
   /**
    * 列を比べる表（結果の表・プレビュー・比較）。狭い画面でも列を畳まず、表の中で横にスクロールさせる（#6297）。
    * 一覧の表は渡さず、列の `narrow` で畳む。
@@ -197,12 +199,15 @@ const INTERACTIVE_SELECTOR =
 export interface DataTableSortLabels {
   /** 欄のラベル（既定「並べ替え」）。 */
   label: string;
+  /** 列を選んでいないとき（一覧の既定の並び）の表示。 */
+  unsorted: string;
   /** 選択肢の文言（列の見出しと向き）。 */
   option: (header: string, direction: SortDirection) => string;
 }
 
 export const DEFAULT_DATA_TABLE_SORT_LABELS: DataTableSortLabels = {
   label: "並べ替え",
+  unsorted: "既定の順",
   option: (header, direction) => `${header}（${direction === "asc" ? "昇順" : "降順"}）`,
 };
 
@@ -312,7 +317,7 @@ export function DataTableSortSelect<T>({
         labelPlacement="inline"
         width="full"
         value={sort ? `${sort.key}:${sort.direction}` : ""}
-        placeholder={resolved.label}
+        placeholder={resolved.unsorted}
         options={columns.flatMap((column) =>
           (["asc", "desc"] as const).map((direction) => ({
             value: `${column.key}:${direction}`,
@@ -495,6 +500,7 @@ export function DataTable<T>({
   scrollAriaLabel,
   scrollTestId,
   sortLabels: sortLabelOverrides,
+  sortSelectClassName,
   horizontalScroll = false,
 }: DataTableProps<T>) {
   // 行の高さはトークンの最小の高さで決め、上下の余白は詰める（#6150）。`<td>` の height は最小の高さとして働く。
@@ -662,7 +668,7 @@ export function DataTable<T>({
 
   const sortControl =
     showSortSelect && onSortChange ? (
-      <DataTableSortSelect columns={sortableColumns} sort={sort} onSortChange={onSortChange} labels={sortLabelOverrides} />
+      <DataTableSortSelect columns={sortableColumns} sort={sort} onSortChange={onSortChange} labels={sortLabelOverrides} className={cn("shrink-0", sortSelectClassName)} />
     ) : null;
 
   const table = (
@@ -829,7 +835,8 @@ export function DataTable<T>({
     </div>
   );
   return narrowSortGroup ? (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-data-table-group="">
+    // 高さの決まった列（ListDetailLayout）の中では、表と同じように縮む（縮まないと表の中でスクロールせず、表頭が固定されない）。
+    <div className="flex min-h-0 min-w-0 flex-col gap-2" data-data-table-group="">
       {sortControl}
       {table}
     </div>

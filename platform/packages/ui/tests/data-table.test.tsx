@@ -12,6 +12,7 @@ import {
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
   type DataTableColumn,
+  type DataTableSort,
 } from "../src/components/data/data-table";
 
 type Row = { id: string; name: string; count: number };
@@ -367,14 +368,14 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    const draw = () =>
+    const draw = (sort: DataTableSort | null = { key: "size", direction: "desc" }) =>
       act(() =>
         root.render(
           <DataTable
             columns={[...sortable]}
             rows={items}
             getRowKey={(item) => item.id}
-            sort={{ key: "size", direction: "desc" }}
+            sort={sort}
             onSortChange={(next) => changes.push(next)}
           />
         )
@@ -393,6 +394,9 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
       const option = Array.from(document.querySelectorAll("[role='option']")).find((element) => element.textContent?.includes("件数（昇順）"));
       act(() => (option as HTMLElement).click());
       expect(changes).toEqual([{ key: "size", direction: "asc" }]);
+      // 列を選んでいなければ「既定の順」と出す（ラベルを 2 回出さない）。
+      draw(null);
+      expect(host.querySelector("[data-table-narrow-sort] button")?.textContent).toContain("既定の順");
       // 列が見える幅では選択を出さない（見出しで並べ替える）。
       width = 1440;
       draw();
