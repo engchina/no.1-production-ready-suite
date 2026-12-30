@@ -179,9 +179,8 @@ export function OracleCredentialCard({
               summary
             )}
 
-            {data.oci_auth_ready ? (
-              <FormStatus tone="success" message={m("ociReady")} />
-            ) : (
+            {/* そろっているときは何も出さない。鍵の形式しか見ておらず、接続できるかは分からない（#7447）。 */}
+            {data.oci_auth_ready ? null : (
               <div className="space-y-3">
                 <FormStatus
                   tone="warning"

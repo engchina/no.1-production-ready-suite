@@ -50,7 +50,6 @@ export function GraphCredentialSettingsClient() {
         onExecute={(payload) => change.mutate(payload)}
         errorMessage={(error) => (error instanceof ApiError ? error.message : undefined)}
         messages={{
-          ociReady: t("settings.graphCredential.ociReady"),
           ociMissing: t("settings.graphCredential.ociMissing"),
           recreateHelper: t("settings.graphCredential.recreateHelper"),
         }}
