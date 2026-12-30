@@ -70,7 +70,8 @@ function summary(job: SyntheticJob) {
     total_cases: 2,
     completed_cases: job.status === "SUCCEEDED" ? 2 : 1,
     created_at: job.created_at,
-    finished_at: job.status === "SUCCEEDED" ? job.created_at : null,
+    // 開始と違う時刻にし、「実行日時」に終わった日時を出す誤りを見つける（#7490）。
+    finished_at: job.status === "SUCCEEDED" ? job.created_at.replace(":00:00Z", ":45:00Z") : null,
     passed: job.passed,
     search_answer_profile_id: job.profile ? "profile-base" : null,
     search_answer_profile_name: job.profile,
@@ -194,6 +195,11 @@ for (const viewport of [
       await expect(page).toHaveURL(/\/evaluation\?job=jobother$/);
       const panel = page.getByTestId("evaluation-run-job");
       await expect(panel).toContainText("実行者: 利用者 B");
+      // 一覧の「実行日時」と同じ、開始した日時を出す（#7490）。
+      const rowText = await page.getByTestId("evaluation-history-row-jobother").getByRole("link").innerText();
+      const executedAt = rowText.match(/\d\d\/\d\d \d\d:\d\d/)?.[0];
+      expect(executedAt).toMatch(/:00$/);
+      await expect(panel).toContainText(`実行日時 ${executedAt}`);
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
       await expect(panel).toContainText("拡張あり: オン");
       await expect(panel).toContainText("回答の生成: オフ");

@@ -119,9 +119,8 @@ export function EvaluationJobPanel({
         />
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span>{evaluationJobTimeLimitLabel(job)}</span>
-          {job.finished_at ? (
-            <span>{t("evaluation.job.finishedAt", { time: formatDateTime(job.finished_at) })}</span>
-          ) : null}
+          {/* 「過去の評価」の「実行日時」と同じ、開始した日時（#7490）。 */}
+          <span>{t("evaluation.job.createdAt", { time: formatDateTime(job.created_at) })}</span>
           {(meta ?? []).map((item) => (
             <span key={item} className="break-words">
               {item}
