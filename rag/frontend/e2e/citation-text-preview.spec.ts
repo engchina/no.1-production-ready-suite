@@ -1,4 +1,4 @@
-import structuredSource from "./fixtures/structured-source-reader.json";
+import structuredSource from "./fixtures/structured-source-reader.json" with { type: "json" };
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures/test";
