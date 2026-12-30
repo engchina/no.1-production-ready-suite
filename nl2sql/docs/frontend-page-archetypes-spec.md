@@ -1,6 +1,6 @@
 ---
 title: "ページの型の割り当て（NL2SQL の差分）"
-version: 1.0.1
+version: 1.1.0
 status: approved
 owner: nl2sql
 created: 2026-07-12
@@ -18,7 +18,7 @@ updated: 2026-12-30
 
 `ProfileManagementPage`（業務プロファイル）を参照実装とする。URL の検索パラメータは `?id=` / `?profile=` など。
 
-- **割当**: 業務プロファイル / 用語・同義語 / 検証用サンプルデータ / コメント管理 / アノテーション管理 / ドメイン管理 / 質問分類モデル管理。テーブルの管理・ビューの管理の作成・取込（`?` を持たない画面内の切り替え）もこの型の置き方（`PageHeader` の `back`）にする。
+- **割当**: 業務プロファイル / 用語・同義語 / 検証用サンプルデータ / コメント管理 / アノテーション管理 / ドメイン管理。テーブルの管理・ビューの管理の作成・取込（`?` を持たない画面内の切り替え）もこの型の置き方（`PageHeader` の `back`）にする。
 - **割当（全幅の一覧 → 全幅の詳細。#4645）**: テーブルの管理 / ビューの管理 / データの管理の「テーブル・ビューデータの表示」。部品は `components/DbObjectManagementShared.tsx` の `DbObjectListDetail`（共有の `ListDetailLayout` の `layout="single"` / `listVariant="table"`）と `DbObjectDetailPanel`。
   - 一覧: 全幅の表。テーブル「テーブル名（`OWNER.NAME`）・コメント・行数・行の操作（正確な件数を取得・XLSX・削除）」、ビュー「ビュー名・コメント・行の操作（XLSX・削除）」、データ「対象名・種別・コメント・行数（統計未取得）」（行の操作なし）。行の操作は詳細の `ObjectActionBar` と同じ操作（テーブルの「正確な件数を取得」は詳細を開いて数える）。検索・所有者の接頭辞（データは種別の `FilterSelect` も。28rem 未満は「絞り込み（N）」のシート）・件数 → 表 →「さらに読み込む」（100 件ずつ）。md 未満は名前の列だけを残し、ほかの値を名前の下の 1 行に畳む。
   - 選択: URL の `?table=` / `?view=` / `?object=<OWNER.NAME>`（`useWorkspaceUrlSelection(param, { singlePane: true })`。一覧から詳細へ入るときは履歴に積む。keep-alive の間はほかの画面の URL を読まず、サイドナビから戻ると最後の選択を URL に戻す）。先頭の行を自動で選ばない。一覧へ戻るとその行のページ・スクロール・フォーカスを戻す。データの表示は、ほかのタブへ移るときに URL から `?object=` を外し（選択は作業状態に残す）、`?object=` 付きのリンクで開くとこのタブを開く。
@@ -59,4 +59,4 @@ updated: 2026-12-30
 
 ## 4. 色の移行
 
-生のパレットの class をトークンへ置き換えるときは、重いファイルから着手する：共有 `DbObjectManagementShared`（テーブル / ビュー / SQL 分析の見た目の核）/ `DbAdminShared` / `DataManagementPage` / `EvaluationPage` / `QuestionLearningPage`。
+生のパレットの class をトークンへ置き換えるときは、重いファイルから着手する：共有 `DbObjectManagementShared`（テーブル / ビュー / SQL 分析の見た目の核）/ `DbAdminShared` / `DataManagementPage` / `EvaluationPage`。

@@ -484,7 +484,6 @@ def test_manual_integration_legacy_absorption_flags_and_report(
     def legacy_stub(**kwargs: object) -> list[script.StepResult]:
         captured.update(kwargs)
         return [
-            script.StepResult(name="legacy_classifier", ok=True, message="ready=True"),
             script.StepResult(name="legacy_db_profile_drop", ok=True, message="skipped"),
         ]
 
@@ -527,7 +526,6 @@ def test_manual_integration_legacy_absorption_flags_and_report(
             "--execute-comments",
             "--execute-annotations",
             "--execute-synthetic-data",
-            "--require-classifier-oracle-state",
             "--json-report",
             str(report_path),
         ]
@@ -535,7 +533,6 @@ def test_manual_integration_legacy_absorption_flags_and_report(
 
     assert exit_code == 0
     output = capsys.readouterr().out
-    assert "[ok] legacy_classifier:" in output
     assert "[ok] legacy_db_profile_drop:" in output
     assert captured["allowed_tables"] == ["NL2SQL_DISPOSABLE_TABLE"]
     assert captured["db_profile_drop_name"] == "NL2SQL_DISPOSABLE_PROFILE"
@@ -543,32 +540,12 @@ def test_manual_integration_legacy_absorption_flags_and_report(
     assert captured["execute_comments"] is True
     assert captured["execute_annotations"] is True
     assert captured["execute_synthetic_data"] is True
-    assert captured["require_classifier_oracle_state"] is True
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert {step["name"] for step in report["steps"]} >= {
-        "legacy_classifier",
         "legacy_db_profile_drop",
         "legacy_db_profile_drop_execute",
     }
     assert "PLATFORM_ORACLE_PASSWORD" not in output
-
-
-def test_manual_integration_legacy_classifier_requires_oracle_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class _MemoryStore:
-        mode = "memory"
-
-    monkeypatch.setattr(cast(Any, script).nl2sql_service, "_store", _MemoryStore())
-
-    result = script._legacy_classifier_smoke(
-        question="請求金額を確認したい",
-        require_oracle_state=True,
-    )
-
-    assert not result.ok
-    assert result.name == "legacy_classifier"
-    assert "persistence_mode=memory" in result.message
 
 
 def test_manual_integration_execute_db_profile_drop_requires_explicit_name() -> None:

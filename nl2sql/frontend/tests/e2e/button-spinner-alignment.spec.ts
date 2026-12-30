@@ -116,16 +116,6 @@ async function mockWorkbenchWithPendingJob(page: Page) {
     fulfillJson(route, { items: [], next_cursor: null, total: 0, catalog_version: 1 })
   );
   await page.route("**/api/nl2sql/history**", (route) => fulfillJson(route, { items: [], total: 0 }));
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "default",
-      recommended_profile_name: profile.name,
-      confidence: 0.2,
-      recommendation_source: "deterministic",
-      reasons: [],
-      recommended_allowed_objects: { table_names: [], columns: {} },
-    })
-  );
   await page.route("**/api/nl2sql/rewrite", (route) =>
     fulfillJson(route, {
       original_question: "請求金額を確認したい",

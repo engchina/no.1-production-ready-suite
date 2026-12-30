@@ -42,7 +42,6 @@ import { ListPlus,
   RotateCcw,
   Sparkles,
   UserCog,
-  Wand2,
   X,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -90,7 +89,6 @@ import type {
   HistoryItem,
   JobData,
   Nl2SqlResult,
-  ProfileRecommendationData,
   RewriteData,
   SampleDataMutationData,
   SchemaCatalog,
@@ -116,10 +114,6 @@ function lastMatchingHistory(history: HistoryItem[], result: Nl2SqlResult | null
   return history.find((item) => item.id === result.history_id) ?? null;
 }
 
-function profileRecommendationSignature(question: string, profileId: string) {
-  return `${question}\u0000${profileId}`;
-}
-
 /** 「SQL を生成して実行」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const QUERY_CREDENTIAL_PRECONDITION_ID = "nl2sql-credential-precondition";
 
@@ -136,7 +130,6 @@ type PageError = {
   jobFailed?: boolean;
 } | null;
 
-const PROFILE_RECOMMENDATION_APPLY_THRESHOLD = 0.3;
 // URL で受け取るクエリ画面の初期値（一度だけ適用して URL から消す）。
 const QUERY_PREFILL_KEYS = ["question", "profile_id"];
 /** 「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。押したボタンだけを回す。#821）。 */
@@ -225,7 +218,6 @@ function ExecutableNl2SqlWorkbench() {
   // 結果の SQL を実行して結果を整形したか（ジョブが done で終わったか）。遮断・実行の失敗のジョブも
   // 生成 SQL を確かめられるよう空の results を持つ result を返すので、結果の表はこれで出し分ける（#917）。
   const [resultExecuted, setResultExecuted] = useState(false);
-  const [recommendation, setRecommendation] = useState<ProfileRecommendationData | null>(null);
   const [rewriteData, setRewriteData] = useState<RewriteData | null>(null);
   const [rewriteUseGlossary, setRewriteUseGlossary] = useWorkspaceState("rewriteUseGlossary", false);
   const [useOntologyContext, setUseOntologyContext] = useWorkspaceState("useOntologyContext", true);
@@ -243,7 +235,6 @@ function ExecutableNl2SqlWorkbench() {
   const [pageError, setPageError] = useState<PageError>(null);
   const [actionError, setActionError] = useState("");
   const [schemaDetailError, setSchemaDetailError] = useState("");
-  const [autoDetectLowConfidence, setAutoDetectLowConfidence] = useState(false);
   const [actionOperationKey, setActionOperationKey] = useState(0);
   // サンプルデータの取込を押した場所（job の失敗の案内 / 操作の結果の案内）。進行と失敗はその案内の中だけに出し、
   // Toast とページの先頭に重ねない（messaging §10.1・§10.2、#2034）。成功は Toast だけ。
@@ -253,7 +244,6 @@ function ExecutableNl2SqlWorkbench() {
     error: string;
   } | null>(null);
   const importingSample = Boolean(sampleImport?.importing);
-  const [detecting, setDetecting] = useState(false);
   const [guidedClarificationOpen, setGuidedClarificationOpen] = useState(false);
   // 安全チェックが質問を止めた理由（#5205）。送り直しても同じなので、再試行・確認の省略を出さず、質問の欄の下に
   // 書き換えの案内を出す。質問を書き換えたら外す。
@@ -270,7 +260,6 @@ function ExecutableNl2SqlWorkbench() {
   const [pendingRequirementRun, setPendingRequirementRun] = useState("");
   const questionTextareaRef = useRef<HTMLTextAreaElement>(null);
   const schemaDetailRequests = useRef(new Set<string>());
-  const suppressedRecommendationSignaturesRef = useRef(new Set<string>());
 
   const profilesQuery = useProfileSummaries("");
   const profiles = useMemo(
@@ -496,7 +485,6 @@ function ExecutableNl2SqlWorkbench() {
     }
     setProfileId("");
     setSelection(emptySelection());
-    setRecommendation(null);
     setPageError(null);
     setPrefillProfileUnavailable(true);
   };
@@ -681,7 +669,7 @@ function ExecutableNl2SqlWorkbench() {
   const jobActive = isJobInFlight(job?.status) || submitting;
   const showJobStorageWarning = jobStorageUnavailable && jobActive;
   useTransientDraftGuard(showJobStorageWarning);
-  const active = jobActive || detecting || guidedClarificationOpen;
+  const active = jobActive || guidedClarificationOpen;
   useEffect(() => {
     if (active || !guardrailBlocked || !focusQuestionAfterBlockRef.current) return;
     focusQuestionAfterBlockRef.current = false;
@@ -788,7 +776,6 @@ function ExecutableNl2SqlWorkbench() {
   ) {
     if (noProfiles) {
       setSelection(emptySelection());
-      setRecommendation(null);
     } else if (!profileId && !prefillProfileUnavailable && !pendingPrefill) {
       // 受け取った業務プロファイルが使えないときは、先頭へ黙って切り替えず空のままにする（#3355）。
       const nextProfileId = profiles[0]?.id ?? "";
@@ -800,52 +787,8 @@ function ExecutableNl2SqlWorkbench() {
     ) {
       // 選択済み Profile の失効はエラーとして表示し、別 Profile へ黙って切り替えない。
       setSelection(emptySelection());
-      setRecommendation(null);
     }
   }
-
-  // 実行中かどうかは ref で参照し、effect の再実行トリガーにしない。
-  // active を依存に入れると job 完了(active: true → false)のたびに同じ質問で推薦 API が再実行される。
-  const activeRef = useRef(active);
-  // 最新の active を commit 時に入れる（render 中に ref を書かない）。
-  useLayoutEffect(() => { activeRef.current = active; });
-  // 質問・Profile が変わったら、自動判定の注意と（短い質問では）推薦を render 中に消す。
-  if (useValuesChanged([profileId, profiles.length, question])) {
-    setAutoDetectLowConfidence(false);
-    if (question.trim().length < 4 || profiles.length === 0) setRecommendation(null);
-  }
-  useEffect(() => {
-    const trimmed = question.trim();
-    if (trimmed.length < 4 || profiles.length === 0) {
-      suppressedRecommendationSignaturesRef.current.clear();
-      return undefined;
-    }
-    const signature = profileRecommendationSignature(trimmed, profileId);
-    if (suppressedRecommendationSignaturesRef.current.delete(signature)) {
-      return undefined;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      if (activeRef.current) return;
-      if (suppressedRecommendationSignaturesRef.current.delete(signature)) return;
-      void apiPost<ProfileRecommendationData>("/api/nl2sql/recommend-profile", {
-        question: trimmed,
-        current_profile_id: profileId || null,
-      }, { signal: controller.signal })
-        .then((data) => {
-          if (!controller.signal.aborted) setRecommendation(data);
-        })
-        .catch((cause: unknown) => {
-          if (!controller.signal.aborted && !isAbortError(cause)) {
-            setRecommendation(null);
-          }
-        });
-    }, 500);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [profileId, profiles.length, question]);
 
   const insertSchemaText = (text: string) => {
     setRewriteData(null);
@@ -905,95 +848,6 @@ function ExecutableNl2SqlWorkbench() {
     return () => controller.abort();
   }, [catalog.tables, loadSchemaDetail, schemaSearch]);
 
-  const applyRecommendation = () => {
-    if (!recommendation) return;
-    setAutoDetectLowConfidence(false);
-    const trimmed = question.trim();
-    if (trimmed) {
-      suppressedRecommendationSignaturesRef.current.add(
-        profileRecommendationSignature(trimmed, recommendation.recommended_profile_id)
-      );
-    }
-    writeDraft(`question:${recommendation.recommended_profile_id}`, question);
-    setProfileId(recommendation.recommended_profile_id);
-    setSelection(emptySelection());
-    setActionError("");
-    setSchemaDetailError("");
-  };
-
-  const detectionContext = useRef("");
-  // 最新の判定条件を commit 時に入れる（render 中に ref を書かない）。
-  useLayoutEffect(() => { detectionContext.current = profileRecommendationSignature(question, profileId); });
-
-  // 質問から業務プロファイルを自動判定（学習済み分類器 → 決定論フォールバック）して選択する。
-  const detectProfile = useCallback(async () => {
-    const trimmed = question.trim();
-    if (!trimmed || active || !profileSelectionReady) return;
-    suppressedRecommendationSignaturesRef.current.add(
-      profileRecommendationSignature(trimmed, profileId)
-    );
-    setDetecting(true);
-    const submittedContext = detectionContext.current;
-    try {
-      const data = await apiPost<ProfileRecommendationData>("/api/nl2sql/recommend-profile", {
-        question: trimmed,
-        current_profile_id: profileId || null,
-      });
-      if (detectionContext.current !== submittedContext) return;
-      setRecommendation(data);
-      const recommendedProfileLabel = profileDisplayLabel({
-        name: data.recommended_profile_name,
-        category: data.recommended_profile_category,
-      });
-      const applyThreshold =
-        data.confidence_threshold ?? PROFILE_RECOMMENDATION_APPLY_THRESHOLD;
-      if (data.confidence < applyThreshold) {
-        // 継続的な状況提示なので固定面の warning Banner に一本化する
-        // (同文の Toast と二重表示しない: messaging spec §0.6)。
-        setAutoDetectLowConfidence(true);
-        return;
-      }
-      setAutoDetectLowConfidence(false);
-      if (data.recommended_profile_id === profileId) {
-        const sourceLabel =
-          data.recommendation_source === "classifier"
-            ? t("nl2sql.recommend.sourceClassifier")
-            : t("nl2sql.recommend.sourceDeterministic");
-        toast.info(
-          t("nl2sql.recommend.autoDetectAlreadySelected", {
-            name: recommendedProfileLabel,
-            source: sourceLabel,
-            confidence: Math.round(data.confidence * 100),
-          })
-        );
-        return;
-      }
-      suppressedRecommendationSignaturesRef.current.add(
-        profileRecommendationSignature(trimmed, data.recommended_profile_id)
-      );
-      writeDraft(`question:${data.recommended_profile_id}`, question);
-      setProfileId(data.recommended_profile_id);
-      setSelection(emptySelection());
-      setActionError("");
-      setSchemaDetailError("");
-      const sourceLabel =
-        data.recommendation_source === "classifier"
-          ? t("nl2sql.recommend.sourceClassifier")
-          : t("nl2sql.recommend.sourceDeterministic");
-      toast.success(
-        t("nl2sql.recommend.autoDetectApplied", {
-          name: recommendedProfileLabel,
-          source: sourceLabel,
-          confidence: Math.round(data.confidence * 100),
-        })
-      );
-    } catch (err) {
-      toast.error(apiErrorMessage(err, t("nl2sql.recommend.autoDetectFailed")));
-    } finally {
-      setDetecting(false);
-    }
-  }, [active, profileId, profileSelectionReady, question, setProfileId, writeDraft]);
-
   // schema catalog が空（サンプル未投入）のとき、エラーからワンクリックで投入して解消する。
   const importSampleData = useCallback(async (origin: SampleImportOrigin) => {
     setSampleImport({ origin, importing: true, error: "" });
@@ -1049,7 +903,7 @@ function ExecutableNl2SqlWorkbench() {
   const submit = async (options: { closingClarification?: boolean } = {}) => {
     const trimmed = question.trim();
     // 回答前の確認のパネルから「確認せずに SQL を生成」したときは、閉じる途中のパネルを開いている扱いにしない。
-    const busy = options.closingClarification ? jobActive || detecting : active;
+    const busy = options.closingClarification ? jobActive : active;
     if (!trimmed || busy || !profileSelectionReady || selectAiCredentialBlocked) return;
     beginActionFeedback();
     clearGeneratedOutput();
@@ -1137,7 +991,6 @@ function ExecutableNl2SqlWorkbench() {
     && appliedRequirement?.sessionId === pendingRequirementRun
     && !guidedClarificationOpen
     && !jobActive
-    && !detecting
     && profileSelectionReady;
   // 同じ確定（session）で 2 回実行しない（実行の後に条件がまた揃っても、押し直すまで実行しない）。
   const requirementRunDoneRef = useRef("");
@@ -1304,15 +1157,6 @@ function ExecutableNl2SqlWorkbench() {
                     fit
                     actions={
                       <>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="md"
-                          loading={detecting}
-                          disabled={!question.trim() || active || !profileSelectionReady}
-                          onClick={() => void detectProfile()} icon={Wand2}>
-                          <span>{t("nl2sql.recommend.autoDetect")}</span>
-                        </Button>
                         {profilesQuery.hasNextPage && (
                           <Button icon={ListPlus}
                             type="button"
@@ -1329,7 +1173,7 @@ function ExecutableNl2SqlWorkbench() {
                       </>
                     }
                   >
-                    {/* 隣の「自動判定」（md）と同じ高さ（#613）。読み込み中はラベルと欄の形の Skeleton で寸法を予約する。 */}
+                    {/* 読み込み中はラベルと欄の形の Skeleton で寸法を予約する。 */}
                     {profilesQuery.isPending ? (
                       <FieldSkeleton
                         width="lg"
@@ -1347,9 +1191,7 @@ function ExecutableNl2SqlWorkbench() {
                         options={profileOptions.map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) }))}
                         onValueChange={(nextProfileId) => {
                           setProfileId(nextProfileId);
-                          suppressedRecommendationSignaturesRef.current.clear();
                           setSelection(emptySelection());
-                          setAutoDetectLowConfidence(false);
                           setActionError("");
                           setPageError(null);
                           setSchemaDetailError("");
@@ -1360,8 +1202,8 @@ function ExecutableNl2SqlWorkbench() {
                       />
                     )}
                   </FieldActionRow>
-                  {/* 業務プロファイルの選択の案内（実行履歴の業務プロファイルが使えない #3355・候補の続きの読み込みの失敗・
-                      自動判定の確信度が低い）は選択欄の直下の 1 つの枠（messaging.md §3.4.3。#5192）。 */}
+                  {/* 業務プロファイルの選択の案内（実行履歴の業務プロファイルが使えない #3355・候補の続きの読み込みの失敗）は
+                      選択欄の直下の 1 つの枠（messaging.md §3.4.3。#5192）。 */}
                   <CombinedBanner
                     testId="nl2sql-profile-notice"
                     items={[
@@ -1392,62 +1234,9 @@ function ExecutableNl2SqlWorkbench() {
                             testId: "nl2sql-prefill-profile-unavailable",
                           }
                         : null,
-                      autoDetectLowConfidence &&
-                      recommendation &&
-                      recommendation.confidence <
-                        (recommendation.confidence_threshold ?? PROFILE_RECOMMENDATION_APPLY_THRESHOLD)
-                        ? {
-                            id: "recommend-low-confidence",
-                            severity: "warning",
-                            testId: "nl2sql-recommend-low-confidence",
-                            children: t("nl2sql.recommend.autoDetectLowConfidence", {
-                              name: profileDisplayLabel({
-                                name: recommendation.recommended_profile_name,
-                                category: recommendation.recommended_profile_category,
-                              }),
-                              confidence: Math.round(recommendation.confidence * 100),
-                            }),
-                          }
-                        : null,
                     ]}
                   />
                 </div>
-                {recommendation &&
-                  recommendation.confidence >=
-                    (recommendation.confidence_threshold ??
-                      PROFILE_RECOMMENDATION_APPLY_THRESHOLD) &&
-                  recommendation.recommended_profile_id !== profileId && (
-                    <div
-                      data-surface-tint="accent"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-sm"
-                      data-testid="nl2sql-recommend-hint"
-                    >
-                      {/* 折り返しても文字の 1 行目の中心にそろえる（#2371）。 */}
-                      <span className="flex min-w-0 items-start gap-2 text-fg">
-                        <span className="pr-icon-line text-accent-fg">
-                          <Sparkles size={16} aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
-                          {t("nl2sql.recommend.switchHint", {
-                            name: profileDisplayLabel({
-                              name: recommendation.recommended_profile_name,
-                              category: recommendation.recommended_profile_category,
-                            }),
-                            confidence: Math.round(recommendation.confidence * 100),
-                          })}
-                        </span>
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={active}
-                        onClick={applyRecommendation}
-                      >
-                        {t("nl2sql.recommend.switchApply")}
-                      </Button>
-                    </div>
-                  )}
               </div>
 
                   {/* クエリ（左）× スキーマ参照（右・常時表示）: 書きながら参照して即クリック挿入。 */}
@@ -1890,10 +1679,10 @@ function ExecutableNl2SqlWorkbench() {
               </section>
         </section>
 
-        {submitting || detecting ? (
+        {submitting ? (
           <TimedLoadingState
-            label={submitting ? t("nl2sql.action.run") : t("nl2sql.recommend.autoDetect")}
-            operationKey={submitting ? "submit" : "profile-detect"}
+            label={t("nl2sql.action.run")}
+            operationKey="submit"
             placement="result"
             testId="nl2sql-foreground-processing"
             activityIcon="none"

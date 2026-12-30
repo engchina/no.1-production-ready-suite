@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import copy
 import csv
 import hashlib
@@ -34,12 +33,10 @@ from charset_normalizer import from_bytes
 from dotenv import dotenv_values
 from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
-    OffsetParams,
     decode_offset_cursor,
     empty_page,
     next_offset_cursor,
     paginate,
-    paginate_slice,
 )
 from pr_backend_core.chat_progress import (
     ChatProgressParamValue,
@@ -149,7 +146,6 @@ from .db_profiling.column_descriptions import (
 )
 from .db_profiling.pii_detector import LlmPiiClassifier, PiiDetector, PiiResponse
 from .embedding_client import (
-    EmbeddingClientError,
     FeedbackEmbeddingClient,
     OciGenAiEmbeddingClient,
 )
@@ -176,7 +172,6 @@ from .incremental_store import (
     MANAGEMENT_SAMPLE_COLLECTION,
     PROFILE_NAMESPACE,
     SCHEMA_NAMESPACE,
-    STATE_NAMESPACE,
     IncrementalNl2SqlRepository,
     IncrementalVersionConflict,
     MemoryIncrementalNl2SqlRepository,
@@ -227,22 +222,6 @@ from .models import (
     AnnotationSuggestionData,
     AssetCleanupData,
     AssetRefreshData,
-    ClassifierFeedbackImportData,
-    ClassifierFeedbackImportRequest,
-    ClassifierFeedbackImportResult,
-    ClassifierImportData,
-    ClassifierModelImportData,
-    ClassifierModelInfo,
-    ClassifierPredictionCandidate,
-    ClassifierPredictionData,
-    ClassifierPredictRequest,
-    ClassifierStatusData,
-    ClassifierTrainingCandidate,
-    ClassifierTrainingCandidatesData,
-    ClassifierTrainingDataData,
-    ClassifierTrainingExample,
-    ClassifierTrainingExampleUpdateRequest,
-    ClassifierTrainRequest,
     CommentApplyData,
     CommentApplyItem,
     CommentApplyRequest,
@@ -310,7 +289,6 @@ from .models import (
     FeedbackEntry,
     FeedbackListData,
     FeedbackRating,
-    FeedbackRecord,
     HistoryData,
     HistoryItem,
     HistoryRunStatus,
@@ -482,7 +460,6 @@ from .tabular_files import (
     normalize_workbook_scalar,
     read_workbook_sheet,
     read_workbook_sheets,
-    select_workbook_sheet,
     validate_tabular_text_signature,
 )
 from .trace_bodies import capture_trace_bodies
@@ -507,14 +484,6 @@ _SELECT_AI_DB_PROFILE_COLLECTION = "select_ai_db_profiles"
 _SCHEMA_SAMPLING_RULE_COLLECTION = "schema_sampling_rules"
 _SELECT_AI_DB_PROFILE_REFRESH_JOB_COLLECTION = "select_ai_db_profile_refresh_jobs"
 _SELECT_AI_DB_PROFILE_REFRESH_META_COLLECTION = "select_ai_db_profile_refresh_meta"
-_CLASSIFIER_MODEL_FORMAT = "logistic_regression_coefficients_v1"
-_CLASSIFIER_VECTOR_DIMENSION = 1536
-_CLASSIFIER_COUNT_METRICS = frozenset(
-    {"training_examples", "source_example_count", "category_count"}
-)
-_CLASSIFIER_TRAINING_MAX_ROWS = 10_000
-_CLASSIFIER_TRAINING_MAX_COLUMNS = 32
-_CLASSIFIER_RECOMMENDATION_CONFIDENCE_THRESHOLD = 0.3
 
 
 class Nl2SqlPersistenceUnavailable(RuntimeError):
@@ -1056,7 +1025,6 @@ _LEGACY_LEARNING_MATERIAL_SINGLETON = "legacy_learning_material"
 # 推薦信頼度の平滑化定数。strength = s/(s+K) で、確かな 2 ヒット(≒score 3)が
 # strength≈0.5 になるよう K=3 とする（散在していた除数 6 を置換する唯一の定数）。
 _RECOMMEND_CONFIDENCE_SMOOTHING = 3.0
-_PROFILE_RECOMMEND_CURRENT_PROFILE_BIAS = 0.2
 _PROFILE_RECOMMEND_DEFAULT_PROFILE_BIAS = 0.5
 # 業務プロファイルの説明・表と列の論理名と、質問の語（2 文字の区切り）の重なりの重み（#1959）。
 # 名前・用語集の一致（1〜2）より小さく、どれにも一致しないときの手がかりにする。
@@ -4754,13 +4722,6 @@ class Nl2SqlService:
         self._job_model_usage: dict[str, ModelUsageCollector] = {}
         self._history: list[HistoryItem] = []
         self._feedback: dict[str, FeedbackRating] = {}
-        self._classifier_examples: list[ClassifierTrainingExample] = []
-        self._classifier_artifact: dict[str, Any] | None = None
-        self._classifier_state_loaded = False
-        self._classifier_state_token = -1
-        self._classifier_state_checked_at = 0.0
-        self._classifier_model_payload_cache: tuple[str, str, dict[str, Any]] | None = None
-        self._classifier_import_lock = threading.RLock()
         self._select_ai_asset_meta: AssetRefreshData | None = None
         # DB 管理チャットの会話の履歴（#2319）。Oracle の永続化では表（migration 024）に残す。
         self._db_admin_chat_store = DbAdminChatStore(
@@ -4927,13 +4888,6 @@ class Nl2SqlService:
         }
         history = [HistoryItem.model_validate(item) for item in snapshot.get("history", [])]
         asset_meta = snapshot.get("asset_meta", {}).get("select_ai")
-        classifier_examples = [
-            ClassifierTrainingExample.model_validate(item)
-            for item in snapshot.get("classifier_examples", [])
-        ]
-        classifier_artifact = snapshot.get("classifier_artifact")
-        if classifier_artifact is not None and not isinstance(classifier_artifact, dict):
-            classifier_artifact = None
         legacy_learning_material = LegacyLearningMaterialData.model_validate(
             snapshot.get("legacy_learning_material", {})
         )
@@ -4950,12 +4904,6 @@ class Nl2SqlService:
                 for item in history
                 if item.feedback_rating is not None
             }
-            self._classifier_examples = classifier_examples
-            self._classifier_artifact = classifier_artifact
-            self._classifier_state_loaded = False
-            self._classifier_state_token = -1
-            self._classifier_state_checked_at = 0.0
-            self._classifier_model_payload_cache = None
             self._select_ai_asset_meta = (
                 AssetRefreshData.model_validate(asset_meta) if asset_meta else None
             )
@@ -5112,8 +5060,6 @@ class Nl2SqlService:
             self._jobs.clear()
             self._history.clear()
             self._feedback.clear()
-            self._classifier_examples.clear()
-            self._classifier_artifact = None
             self._legacy_learning_material = LegacyLearningMaterialData()
             self._legacy_learning_material_loaded = False
             self._legacy_learning_material_checked_at = 0.0
@@ -5246,7 +5192,6 @@ class Nl2SqlService:
         identities = {
             "jobs": "job_id",
             "history": "id",
-            "classifier_examples": "id",
         }
         selected = set(collections or (*identities, "singletons"))
         with self._lock:
@@ -5255,10 +5200,6 @@ class Nl2SqlService:
                 payloads["jobs"] = [self._job_to_snapshot(job) for job in self._jobs.values()]
             if "history" in selected:
                 payloads["history"] = [item.model_dump(mode="json") for item in self._history]
-            if "classifier_examples" in selected:
-                payloads["classifier_examples"] = [
-                    item.model_dump(mode="json") for item in self._classifier_examples
-                ]
             singleton_payloads: dict[str, Any] = {}
             if "singletons" in selected:
                 singleton_payloads = self._singleton_payloads_locked()
@@ -5306,7 +5247,6 @@ class Nl2SqlService:
 
     def _singleton_payloads_locked(self, entity_ids: Iterable[str] | None = None) -> dict[str, Any]:
         payloads: dict[str, Any] = {
-            "classifier_artifact": copy.deepcopy(self._classifier_artifact),
             "asset_meta": self._asset_meta_payload_locked(),
             "legacy_learning_material": self._legacy_learning_material.model_dump(mode="json"),
         }
@@ -5384,47 +5324,6 @@ class Nl2SqlService:
                 exc=exc,
                 operation_error_code="incremental_document_save_failed",
             )
-
-    def _replace_incremental_entity_collection(
-        self,
-        collection: str,
-        documents: list[tuple[str, str, dict[str, Any]]],
-    ) -> None:
-        repository = self._incremental_repository
-        if repository is None:
-            return
-        try:
-            repository.replace_documents(
-                collection,
-                [
-                    (
-                        entity_id,
-                        payload,
-                        str(payload.get("profile_id") or ""),
-                        self._document_status(collection, payload),
-                    )
-                    for _collection, entity_id, payload in documents
-                ],
-            )
-        except Exception as exc:
-            self._raise_incremental_repository_failure(
-                operation="document_replace",
-                exc=exc,
-                operation_error_code="incremental_document_replace_failed",
-            )
-        with self._lock:
-            for key in [key for key in self._incremental_hashes if key[0] == collection]:
-                self._incremental_hashes.pop(key, None)
-            for _collection, entity_id, payload in documents:
-                digest = hashlib.sha256(
-                    json.dumps(
-                        payload,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        default=str,
-                    ).encode()
-                ).hexdigest()
-                self._incremental_hashes[(collection, entity_id)] = digest
 
     def _document_status(self, collection: str, payload: dict[str, Any]) -> str:
         if collection == "history":
@@ -5798,10 +5697,6 @@ class Nl2SqlService:
             "profiles": [profile.model_dump(mode="json") for profile in self._profiles.values()],
             "jobs": [self._job_to_snapshot(job) for job in self._jobs.values()],
             "history": [item.model_dump(mode="json") for item in self._history],
-            "classifier_examples": [
-                item.model_dump(mode="json") for item in self._classifier_examples
-            ],
-            "classifier_artifact": self._classifier_artifact,
             "asset_meta": self._asset_meta_payload_locked(),
             "legacy_learning_material": self._legacy_learning_material.model_dump(mode="json"),
             "saved_at": _utc_now(),
@@ -9928,46 +9823,6 @@ class Nl2SqlService:
         self._persist_entities([("history", updated.id, updated.model_dump(mode="json"))])
         return updated
 
-    def _load_classifier_state(self) -> None:
-        repository = self._incremental_repository
-        if repository is None:
-            return
-        now = time.monotonic()
-        with self._lock:
-            if (
-                self._classifier_state_loaded
-                and now - self._classifier_state_checked_at < self._cache_token_poll_seconds
-            ):
-                return
-        token = repository.get_change_token(STATE_NAMESPACE)
-        with self._lock:
-            if self._classifier_state_loaded and token == self._classifier_state_token:
-                self._classifier_state_checked_at = now
-                return
-        documents: list[dict[str, Any]] = []
-        cursor = ""
-        while True:
-            page, cursor_value, _total = repository.list_documents_page(
-                "classifier_examples",
-                cursor=cursor or None,
-                limit=500,
-            )
-            documents.extend(page)
-            cursor = cursor_value or ""
-            if not cursor:
-                break
-        artifact_document = repository.get_document("singletons", "classifier_artifact")
-        examples = [ClassifierTrainingExample.model_validate(item) for item in documents]
-        artifact_value = artifact_document.get("value") if artifact_document else None
-        artifact = dict(artifact_value) if isinstance(artifact_value, dict) else None
-        with self._lock:
-            self._classifier_examples = examples
-            self._classifier_artifact = artifact
-            self._classifier_state_loaded = True
-            self._classifier_state_token = token
-            self._classifier_state_checked_at = now
-            self._classifier_model_payload_cache = None
-
     def list_history(
         self,
         *,
@@ -10332,7 +10187,6 @@ class Nl2SqlService:
         `unfiltered_total` は絞り込み（評価・業務プロファイル・キーワード）を掛けない、利用できる
         業務プロファイルの範囲の件数。
         """
-        self._load_classifier_state()
         status = rating if rating in {"good", "bad", "unrated"} else ""
         # 停止の行（#3348）は SQL・実行結果を持たず評価できないので、フィードバックの一覧に
         # 出さない。
@@ -10345,24 +10199,6 @@ class Nl2SqlService:
             payload_present_filters=_HISTORY_EXECUTED_FILTER,
             allowed_profile_ids=allowed_profile_ids,
         )
-        records: list[FeedbackRecord] = []
-        profiles_by_id = (
-            {profile.id: profile for profile in self.list_profiles(include_archived=False)}
-            if any(item.feedback_rating == FeedbackRating.GOOD for item in items)
-            else None
-        )
-        for item in items:
-            candidate = self._classifier_candidate_from_history(
-                item,
-                profiles_by_id=profiles_by_id,
-            )
-            records.append(
-                FeedbackRecord(
-                    **item.model_dump(mode="json"),
-                    training_status=candidate.status if candidate else "",
-                    training_example_id=candidate.training_example_id if candidate else "",
-                )
-            )
         filtered = bool(status or profile_id or query.strip())
         unfiltered_total = (
             self._history_count(
@@ -10372,109 +10208,8 @@ class Nl2SqlService:
             if filtered
             else total
         )
-        page = paginate(records, total=total, limit=limit, offset=offset)
+        page = paginate(items, total=total, limit=limit, offset=offset)
         return FeedbackListData.model_validate({**dict(page), "unfiltered_total": unfiltered_total})
-
-    def _normalize_classifier_question(self, value: str) -> str:
-        normalized = unicodedata.normalize("NFKC", value)
-        return " ".join(normalized.split()).casefold()
-
-    def _classifier_candidate_from_history(
-        self,
-        history: HistoryItem,
-        *,
-        profiles_by_id: Mapping[str, Nl2SqlProfile] | None = None,
-    ) -> ClassifierTrainingCandidate | None:
-        with self._lock:
-            examples = list(self._classifier_examples)
-        linked = next(
-            (item for item in examples if item.source_history_id == history.id),
-            None,
-        )
-        if linked is not None:
-            source_matches = (
-                history.feedback_rating == FeedbackRating.GOOD
-                and bool(history.profile_id)
-                and linked.profile_id == history.profile_id
-                and self._normalize_classifier_question(linked.text)
-                == self._normalize_classifier_question(history.question)
-            )
-            return ClassifierTrainingCandidate(
-                history_id=history.id,
-                question=history.question,
-                profile_id=history.profile_id,
-                profile_name=history.profile_name,
-                profile_category=history.profile_category,
-                feedback_rating=history.feedback_rating,
-                feedback_comment=history.feedback_comment,
-                created_at=history.feedback_updated_at or history.created_at,
-                status="added" if source_matches else "source_changed",
-                eligible=False,
-                training_example_id=linked.id,
-            )
-        if history.feedback_rating != FeedbackRating.GOOD:
-            return None
-        if profiles_by_id is None:
-            profiles_by_id = {item.id: item for item in self.list_profiles(include_archived=False)}
-        profile = profiles_by_id.get(history.profile_id)
-        if profile is None:
-            return ClassifierTrainingCandidate(
-                history_id=history.id,
-                question=history.question,
-                profile_id=history.profile_id,
-                profile_name=history.profile_name,
-                profile_category=history.profile_category,
-                feedback_rating=history.feedback_rating,
-                feedback_comment=history.feedback_comment,
-                created_at=history.feedback_updated_at or history.created_at,
-                status="profile_missing",
-            )
-        normalized_question = self._normalize_classifier_question(history.question)
-        matching = [
-            item
-            for item in examples
-            if self._normalize_classifier_question(item.text) == normalized_question
-        ]
-        if any(item.profile_id == profile.id for item in matching):
-            covered = next(item for item in matching if item.profile_id == profile.id)
-            return ClassifierTrainingCandidate(
-                history_id=history.id,
-                question=history.question,
-                profile_id=profile.id,
-                profile_name=profile.name,
-                profile_category=profile.category,
-                feedback_rating=history.feedback_rating,
-                feedback_comment=history.feedback_comment,
-                created_at=history.feedback_updated_at or history.created_at,
-                status="already_covered",
-                training_example_id=covered.id,
-            )
-        conflicts = sorted({item.profile_id for item in matching if item.profile_id})
-        if conflicts:
-            return ClassifierTrainingCandidate(
-                history_id=history.id,
-                question=history.question,
-                profile_id=profile.id,
-                profile_name=profile.name,
-                profile_category=profile.category,
-                feedback_rating=history.feedback_rating,
-                feedback_comment=history.feedback_comment,
-                created_at=history.feedback_updated_at or history.created_at,
-                status="conflict",
-                conflict_profile_ids=conflicts,
-            )
-        return ClassifierTrainingCandidate(
-            history_id=history.id,
-            question=history.question,
-            profile_id=profile.id,
-            profile_name=profile.name,
-            profile_category=profile.category,
-            feedback_rating=history.feedback_rating,
-            feedback_comment=history.feedback_comment,
-            created_at=history.feedback_updated_at or history.created_at,
-            status="pending",
-            eligible=True,
-        )
 
     def seed_demo_learning_data(self) -> DemoLearningData:
         """Legacy endpoint kept without inserting fixed business data."""
@@ -10526,7 +10261,6 @@ class Nl2SqlService:
         *,
         allowed_profile_ids: set[str] | None = None,
     ) -> FeedbackEntriesData:
-        self._load_classifier_state()
         ids = {item.strip() for item in history_ids if item.strip()}
         if not ids:
             return self.list_feedback_entries(allowed_profile_ids=allowed_profile_ids)
@@ -10538,21 +10272,11 @@ class Nl2SqlService:
         ]
         if denied:
             raise PermissionError(denied[0])
-        with self._lock:
-            classifier_example_ids = [
-                item.id for item in self._classifier_examples if item.source_history_id in ids
-            ]
         if self._incremental_repository is not None:
             try:
                 for item_id in ids:
                     self._incremental_repository.delete_document("history", item_id)
                     self._incremental_hashes.pop(("history", item_id), None)
-                for example_id in classifier_example_ids:
-                    self._incremental_repository.delete_document(
-                        "classifier_examples",
-                        example_id,
-                    )
-                    self._incremental_hashes.pop(("classifier_examples", example_id), None)
             except Exception as exc:
                 self._raise_incremental_repository_failure(
                     operation="feedback_delete",
@@ -10570,1214 +10294,9 @@ class Nl2SqlService:
             self._history = [item for item in self._history if item.id not in ids]
             for item_id in ids:
                 self._feedback.pop(item_id, None)
-            if classifier_example_ids:
-                self._classifier_examples = [
-                    item
-                    for item in self._classifier_examples
-                    if item.id not in classifier_example_ids
-                ]
-                self._classifier_model_payload_cache = None
         if self._incremental_repository is None:
             self._persist_state()
         return self.list_feedback_entries(allowed_profile_ids=allowed_profile_ids)
-
-    def classifier_status(
-        self, *, allowed_profile_ids: set[str] | None = None
-    ) -> ClassifierStatusData:
-        self._load_classifier_state()
-        with self._lock:
-            artifact = dict(self._classifier_artifact or {})
-            examples = [
-                item
-                for item in self._classifier_examples
-                if self._profile_in_allowed_profile_ids(item.profile_id, allowed_profile_ids)
-            ]
-        categories = sorted({self._classifier_training_label(item) for item in examples})
-        warnings: list[str] = []
-        artifact_payload: dict[str, Any] | None = None
-        if artifact.get("model_base64"):
-            try:
-                artifact_payload = self._cached_classifier_model_payload_from_artifact(artifact)
-            except ValueError as exc:
-                warnings.append(f"{exc} classifier は deterministic recommendation に縮退します。")
-        ready = artifact_payload is not None
-        current_fingerprint = self._classifier_training_fingerprint(examples)
-        trained_fingerprint = str(artifact.get("training_data_fingerprint") or "")
-        stale = bool(ready and trained_fingerprint != current_fingerprint)
-        metrics_warnings: list[str] = []
-        metrics = self._sanitize_classifier_metrics(
-            artifact.get("metrics"),
-            metrics_warnings,
-        )
-        trained_example_count = self._classifier_metric_count(
-            metrics,
-            "training_examples",
-            default=0,
-            warnings=metrics_warnings,
-        )
-        source_example_count = self._classifier_metric_count(
-            metrics,
-            "source_example_count",
-            default=trained_example_count,
-            warnings=metrics_warnings,
-        )
-        pending_change_count = max(1, abs(len(examples) - source_example_count)) if stale else 0
-        warnings.extend(metrics_warnings)
-        if not examples:
-            warnings.append("分類器の training data が未登録です。")
-        if not ready:
-            warnings.append("LogisticRegression classifier は未学習です。")
-        if stale:
-            warnings.append(
-                "Training data に未学習の変更があります。現在のモデルは継続利用中です。"
-            )
-        if ready and metrics.get("embedding_fallback"):
-            warnings.append(
-                "分類器は deterministic fallback embedding で学習されています。"
-                "OCI GenAI embedding とは併用できません。"
-            )
-        raw_vector_dimension = (
-            artifact_payload.get("feature_dim", _CLASSIFIER_VECTOR_DIMENSION)
-            if artifact_payload
-            else artifact.get("vector_dimension") or _CLASSIFIER_VECTOR_DIMENSION
-        )
-        try:
-            vector_dimension = int(raw_vector_dimension)
-        except (TypeError, ValueError):
-            vector_dimension = _CLASSIFIER_VECTOR_DIMENSION
-            warnings.append(
-                "classifier artifact の vector_dimension が不正なため既定値にしました。"
-            )
-        return ClassifierStatusData(
-            ready=ready,
-            trained=ready,
-            stale=stale,
-            classifier_version=str(artifact.get("version") or ""),
-            updated_at=str(artifact.get("updated_at") or ""),
-            example_count=len(examples),
-            category_count=len(categories),
-            categories=categories,
-            embedding_model=str(
-                artifact.get("embedding_model")
-                or get_settings().oci_genai_embed_model_id
-                or "deterministic-hash-1536"
-            ),
-            vector_dimension=vector_dimension,
-            persistence_mode=self._store.mode,
-            recommendation_source="classifier" if ready else "deterministic",
-            metrics=metrics,
-            trained_example_count=trained_example_count,
-            pending_change_count=pending_change_count,
-            warnings=warnings,
-        )
-
-    def import_classifier_training_data(
-        self,
-        *,
-        filename: str,
-        content: bytes,
-        replace: bool = False,
-        profile_id: str | None = None,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> ClassifierImportData:
-        _require_xlsx_template_upload(filename)
-        with self._classifier_import_lock:
-            self._load_classifier_state()
-            warnings: list[str] = []
-            parsed, skipped = self._parse_classifier_training_file(filename, content, warnings)
-            if not parsed:
-                detail = (
-                    warnings[-1]
-                    if warnings
-                    else "classifier training data に有効な行がありません。"
-                )
-                raise ValueError(detail)
-
-            now = _utc_now()
-            examples: list[ClassifierTrainingExample] = []
-            with self._lock:
-                current_examples = list(self._classifier_examples)
-            preserved_examples = (
-                [
-                    item
-                    for item in current_examples
-                    if not self._profile_in_allowed_profile_ids(
-                        item.profile_id, allowed_profile_ids
-                    )
-                ]
-                if replace and allowed_profile_ids is not None
-                else []
-            )
-            comparison_examples = preserved_examples if replace else current_examples
-            for category, text, row_profile_id in parsed:
-                resolved = self._exact_profile_for_classifier_label(
-                    profile_id or row_profile_id or category
-                )
-                if resolved is None:
-                    skipped += 1
-                    warnings.append(
-                        f"{category or row_profile_id} に対応する Profile を一意に解決できないため"
-                        "除外しました。"
-                    )
-                    continue
-                if allowed_profile_ids is not None and resolved.id not in allowed_profile_ids:
-                    skipped += 1
-                    warnings.append(
-                        f"{resolved.name} は利用権限がない Profile のため "
-                        "training data から除外しました。"
-                    )
-                    continue
-                normalized_question = self._normalize_classifier_question(text)
-                matching = [
-                    item
-                    for item in [*comparison_examples, *examples]
-                    if self._normalize_classifier_question(item.text) == normalized_question
-                ]
-                if any(item.profile_id == resolved.id for item in matching):
-                    skipped += 1
-                    warnings.append(
-                        f"{text} は同じ Profile の training data に既に存在するため除外しました。"
-                    )
-                    continue
-                if any(item.profile_id and item.profile_id != resolved.id for item in matching):
-                    skipped += 1
-                    warnings.append(
-                        f"{text} は別の Profile に対応済みのため競合として除外しました。"
-                    )
-                    continue
-                examples.append(
-                    ClassifierTrainingExample(
-                        id=str(uuid.uuid4()),
-                        category=category or resolved.category or resolved.name,
-                        text=text,
-                        profile_id=resolved.id,
-                        profile_name=resolved.name,
-                        profile_category=resolved.category,
-                        source=filename,
-                        source_type="file",
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-
-            if replace and not examples:
-                detail = (
-                    warnings[-1]
-                    if warnings
-                    else "有効な training data がないため置換を中止しました。"
-                )
-                raise ValueError(detail)
-
-            new_examples = [*preserved_examples, *examples] if replace else examples
-            documents = [
-                ("classifier_examples", item.id, item.model_dump(mode="json"))
-                for item in new_examples
-            ]
-            if replace:
-                if self._incremental_repository is not None:
-                    self._replace_incremental_entity_collection(
-                        "classifier_examples",
-                        documents,
-                    )
-                with self._lock:
-                    previous_examples = list(self._classifier_examples)
-                    self._classifier_examples = new_examples
-                if self._incremental_repository is None:
-                    try:
-                        self._persist_state(collections=("classifier_examples",))
-                    except Exception:
-                        with self._lock:
-                            self._classifier_examples = previous_examples
-                        raise
-            else:
-                if examples and self._incremental_repository is not None:
-                    self._persist_entities(documents)
-                with self._lock:
-                    self._classifier_examples.extend(examples)
-                if examples and self._incremental_repository is None:
-                    self._persist_state(collections=("classifier_examples",))
-
-            with self._lock:
-                total_examples = len(self._classifier_examples)
-                all_categories = sorted({item.category for item in self._classifier_examples})
-            return ClassifierImportData(
-                imported_count=len(examples),
-                skipped_count=skipped,
-                total_examples=total_examples,
-                categories=all_categories,
-                warnings=warnings,
-                examples=examples[:50],
-            )
-
-    def classifier_training_data(
-        self, *, allowed_profile_ids: set[str] | None = None
-    ) -> ClassifierTrainingDataData:
-        self._load_classifier_state()
-        with self._lock:
-            examples = [
-                item
-                for item in self._classifier_examples
-                if self._profile_in_allowed_profile_ids(item.profile_id, allowed_profile_ids)
-            ]
-        categories = sorted({item.category for item in examples})
-        warnings = [] if examples else ["分類器の training data が未登録です。"]
-        return ClassifierTrainingDataData(
-            total_examples=len(examples),
-            categories=categories,
-            warnings=warnings,
-            examples=examples,
-        )
-
-    def classifier_training_candidates(
-        self,
-        *,
-        offset: int = 0,
-        limit: int,
-        status: str,
-        profile_id: str,
-        query: str,
-        history_id: str = "",
-        allowed_profile_ids: set[str] | None = None,
-    ) -> ClassifierTrainingCandidatesData:
-        """training 候補の任意のページ（offset。#1891）。
-
-        `unfiltered_total` は絞り込み（状態・業務プロファイル・キーワード・履歴）を掛けない件数。
-        """
-        self._load_classifier_state()
-        candidates = [
-            candidate
-            for history in self._history_snapshot(allowed_profile_ids=allowed_profile_ids)
-            if (candidate := self._classifier_candidate_from_history(history)) is not None
-        ]
-        candidates.sort(key=lambda item: (item.created_at, item.history_id), reverse=True)
-        pending_count = sum(item.status == "pending" for item in candidates)
-        added_count = sum(item.status in {"added", "already_covered"} for item in candidates)
-        attention_count = sum(
-            item.status in {"conflict", "profile_missing", "source_changed"} for item in candidates
-        )
-        filtered = [
-            item
-            for item in candidates
-            if (not status or status == "all" or item.status == status)
-            and (not profile_id or item.profile_id == profile_id)
-            and (not history_id or item.history_id == history_id)
-            and contains_match(
-                query,
-                item.question,
-                item.profile_name,
-                item.profile_category,
-                item.feedback_comment,
-            )
-        ]
-        page = paginate_slice(filtered, OffsetParams(limit=limit, offset=offset))
-        return ClassifierTrainingCandidatesData.model_validate(
-            {
-                **dict(page),
-                "unfiltered_total": len(candidates),
-                "pending_count": pending_count,
-                "added_count": added_count,
-                "attention_count": attention_count,
-            }
-        )
-
-    def import_classifier_feedback_examples(
-        self, request: ClassifierFeedbackImportRequest
-    ) -> ClassifierFeedbackImportData:
-        self._load_classifier_state()
-        imported: list[ClassifierTrainingExample] = []
-        results: list[ClassifierFeedbackImportResult] = []
-        for selection in request.items:
-            history = self._history_by_id(selection.history_id)
-            if history is None:
-                results.append(
-                    ClassifierFeedbackImportResult(
-                        history_id=selection.history_id,
-                        status="not_found",
-                        message="対象の SQL 履歴が見つかりません。",
-                    )
-                )
-                continue
-            if history.feedback_rating != FeedbackRating.GOOD:
-                results.append(
-                    ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="source_changed",
-                        profile_id=history.profile_id,
-                        message="good feedback ではないため training data に追加できません。",
-                    )
-                )
-                continue
-            target_profile_id = selection.profile_id.strip() or history.profile_id
-            profile = self._exact_profile_for_classifier_label(target_profile_id)
-            if profile is None:
-                results.append(
-                    ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="profile_missing",
-                        profile_id=target_profile_id,
-                        message="指定された業務プロファイルが存在しないか archived です。",
-                    )
-                )
-                continue
-            normalized_question = self._normalize_classifier_question(history.question)
-            with self._lock:
-                linked = next(
-                    (
-                        item
-                        for item in self._classifier_examples
-                        if item.source_history_id == history.id
-                    ),
-                    None,
-                )
-                matching = [
-                    item
-                    for item in self._classifier_examples
-                    if self._normalize_classifier_question(item.text) == normalized_question
-                ]
-                if linked is not None:
-                    result = ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="added",
-                        training_example_id=linked.id,
-                        profile_id=linked.profile_id,
-                        message="この feedback は既に training data に追加済みです。",
-                    )
-                elif any(item.profile_id == profile.id for item in matching):
-                    existing = next(item for item in matching if item.profile_id == profile.id)
-                    result = ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="already_covered",
-                        training_example_id=existing.id,
-                        profile_id=existing.profile_id,
-                        message="同じ質問と業務プロファイルの training data が既に存在します。",
-                    )
-                elif any(item.profile_id and item.profile_id != profile.id for item in matching):
-                    result = ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="conflict",
-                        profile_id=profile.id,
-                        message="同じ質問が別の業務プロファイルに対応付けられています。",
-                    )
-                else:
-                    now = _utc_now()
-                    example = ClassifierTrainingExample(
-                        id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"nl2sql-feedback:{history.id}")),
-                        category=profile.category or profile.name,
-                        text=history.question.strip(),
-                        profile_id=profile.id,
-                        profile_name=profile.name,
-                        profile_category=profile.category,
-                        source="feedback",
-                        source_type="feedback",
-                        source_history_id=history.id,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                    self._classifier_examples.append(example)
-                    imported.append(example)
-                    result = ClassifierFeedbackImportResult(
-                        history_id=history.id,
-                        status="added",
-                        training_example_id=example.id,
-                        profile_id=profile.id,
-                        message="training data に追加しました。",
-                    )
-            results.append(result)
-        if imported:
-            self._persist_entities(
-                [
-                    ("classifier_examples", item.id, item.model_dump(mode="json"))
-                    for item in imported
-                ]
-            )
-        status_data = self.classifier_status()
-        return ClassifierFeedbackImportData(
-            imported_count=len(imported),
-            skipped_count=len(results) - len(imported),
-            total_examples=status_data.example_count,
-            stale=status_data.stale,
-            results=results,
-        )
-
-    def update_classifier_training_example(
-        self,
-        example_id: str,
-        request: ClassifierTrainingExampleUpdateRequest,
-    ) -> ClassifierTrainingExample:
-        self._load_classifier_state()
-        profile = self._exact_profile_for_classifier_label(request.profile_id)
-        if profile is None:
-            raise ValueError("指定された業務プロファイルが存在しないか archived です。")
-        normalized_question = self._normalize_classifier_question(request.text)
-        with self._lock:
-            current = next(
-                (item for item in self._classifier_examples if item.id == example_id),
-                None,
-            )
-            if current is None:
-                raise KeyError(example_id)
-            conflict = next(
-                (
-                    item
-                    for item in self._classifier_examples
-                    if item.id != example_id
-                    and self._normalize_classifier_question(item.text) == normalized_question
-                    and item.profile_id != profile.id
-                ),
-                None,
-            )
-            if conflict is not None:
-                raise ValueError("同じ質問が別の業務プロファイルに対応付けられています。")
-            updated = current.model_copy(
-                update={
-                    "category": profile.category or profile.name,
-                    "text": request.text.strip(),
-                    "profile_id": profile.id,
-                    "profile_name": profile.name,
-                    "profile_category": profile.category,
-                    "updated_at": _utc_now(),
-                }
-            )
-            self._classifier_examples = [
-                updated if item.id == example_id else item for item in self._classifier_examples
-            ]
-        self._persist_entities(
-            [("classifier_examples", updated.id, updated.model_dump(mode="json"))]
-        )
-        return updated
-
-    def delete_classifier_training_example(self, example_id: str) -> ClassifierTrainingDataData:
-        self._load_classifier_state()
-        with self._lock:
-            if not any(item.id == example_id for item in self._classifier_examples):
-                raise KeyError(example_id)
-            self._classifier_examples = [
-                item for item in self._classifier_examples if item.id != example_id
-            ]
-        if self._incremental_repository is not None:
-            self._incremental_repository.delete_document("classifier_examples", example_id)
-            self._incremental_hashes.pop(("classifier_examples", example_id), None)
-        else:
-            self._persist_state(collections=("classifier_examples",))
-        return self.classifier_training_data()
-
-    def _classifier_training_label(self, example: ClassifierTrainingExample) -> str:
-        return example.profile_id or example.category
-
-    def _classifier_training_fingerprint(
-        self, examples: Sequence[ClassifierTrainingExample]
-    ) -> str:
-        rows = sorted(
-            (
-                item.id,
-                self._normalize_classifier_question(item.text),
-                self._classifier_training_label(item),
-            )
-            for item in examples
-        )
-        return hashlib.sha256(
-            json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-
-    def _sanitize_classifier_metrics(
-        self,
-        value: Any,
-        warnings: list[str] | None = None,
-    ) -> dict[str, float | int | str]:
-        if not isinstance(value, Mapping):
-            return {}
-        metrics: dict[str, float | int | str] = {}
-        for raw_key, raw_value in value.items():
-            key = str(raw_key).strip()
-            if not key:
-                continue
-            if isinstance(raw_value, int):
-                metrics[key] = raw_value
-            elif isinstance(raw_value, float):
-                if math.isfinite(raw_value):
-                    metrics[key] = raw_value
-                elif warnings is not None:
-                    warnings.append(f"metrics.{key} は finite でないため除外しました。")
-            elif isinstance(raw_value, str):
-                metrics[key] = raw_value
-            elif warnings is not None:
-                warnings.append(f"metrics.{key} は scalar 値ではないため除外しました。")
-        return metrics
-
-    def _classifier_metric_count(
-        self,
-        metrics: dict[str, float | int | str],
-        key: str,
-        *,
-        default: int,
-        warnings: list[str],
-        reject_invalid: bool = False,
-    ) -> int:
-        if key not in metrics:
-            return default
-        raw_value = metrics[key]
-        try:
-            if isinstance(raw_value, bool):
-                raise ValueError
-            if isinstance(raw_value, int):
-                value = raw_value
-            elif isinstance(raw_value, float):
-                if not math.isfinite(raw_value) or not raw_value.is_integer():
-                    raise ValueError
-                value = int(raw_value)
-            elif isinstance(raw_value, str):
-                text = raw_value.strip()
-                if not re.fullmatch(r"[+-]?\d+", text):
-                    raise ValueError
-                value = int(text)
-            else:
-                raise ValueError
-            if value < 0:
-                raise ValueError
-        except ValueError as exc:
-            if reject_invalid:
-                raise ValueError(f"metrics.{key} は 0 以上の整数で指定してください。") from exc
-            warnings.append(f"metrics.{key} が不正なため欠落扱いにしました。")
-            metrics.pop(key, None)
-            return default
-        metrics[key] = value
-        return value
-
-    def _classifier_float_matrix(self, value: Any, field_name: str) -> list[list[float]]:
-        if hasattr(value, "tolist"):
-            value = value.tolist()
-        if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
-            raise ValueError(f"{field_name} は数値配列の配列で指定してください。")
-        rows: list[list[float]] = []
-        for row in value:
-            if hasattr(row, "tolist"):
-                row = row.tolist()
-            if not isinstance(row, Sequence) or isinstance(row, (str, bytes, bytearray)):
-                raise ValueError(f"{field_name} は数値配列の配列で指定してください。")
-            vector: list[float] = []
-            for item in row:
-                try:
-                    number = float(item)
-                except (TypeError, ValueError) as exc:
-                    raise ValueError(f"{field_name} は数値のみ指定してください。") from exc
-                if not math.isfinite(number):
-                    raise ValueError(f"{field_name} に finite でない数値が含まれています。")
-                vector.append(number)
-            rows.append(vector)
-        if not rows:
-            raise ValueError(f"{field_name} が空です。")
-        return rows
-
-    def _classifier_float_vector(self, value: Any, field_name: str) -> list[float]:
-        if hasattr(value, "tolist"):
-            value = value.tolist()
-        if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
-            raise ValueError(f"{field_name} は数値配列で指定してください。")
-        vector: list[float] = []
-        for item in value:
-            try:
-                number = float(item)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(f"{field_name} は数値のみ指定してください。") from exc
-            if not math.isfinite(number):
-                raise ValueError(f"{field_name} に finite でない数値が含まれています。")
-            vector.append(number)
-        if not vector:
-            raise ValueError(f"{field_name} が空です。")
-        return vector
-
-    def _classifier_model_payload(self, payload: Mapping[str, Any]) -> dict[str, Any]:
-        model_format = str(
-            payload.get("format") or payload.get("model_format") or _CLASSIFIER_MODEL_FORMAT
-        )
-        if model_format != _CLASSIFIER_MODEL_FORMAT:
-            raise ValueError(f"unsupported classifier model format: {model_format or 'unknown'}")
-        raw_classes = payload.get("classes", payload.get("classes_"))
-        if hasattr(raw_classes, "tolist"):
-            raw_classes = raw_classes.tolist()
-        if not isinstance(raw_classes, Sequence) or isinstance(
-            raw_classes, (str, bytes, bytearray)
-        ):
-            raise ValueError("classes は文字列配列で指定してください。")
-        classes = [str(item).strip() for item in raw_classes if str(item).strip()]
-        if len(classes) < 2:
-            raise ValueError("classes は 2 件以上必要です。")
-        if len(set(classes)) != len(classes):
-            raise ValueError("classes に重複があります。")
-
-        coef_value = payload.get("coef", payload.get("coef_"))
-        intercept_value = payload.get("intercept", payload.get("intercept_"))
-        coef = self._classifier_float_matrix(coef_value, "coef")
-        intercept = self._classifier_float_vector(intercept_value, "intercept")
-        try:
-            feature_dim = int(
-                payload.get("feature_dim") or payload.get("vector_dimension") or len(coef[0])
-            )
-        except (TypeError, ValueError) as exc:
-            raise ValueError("feature_dim は整数で指定してください。") from exc
-        if feature_dim != _CLASSIFIER_VECTOR_DIMENSION:
-            raise ValueError(
-                f"feature_dim は {_CLASSIFIER_VECTOR_DIMENSION} である必要があります。"
-            )
-        if any(len(row) != feature_dim for row in coef):
-            raise ValueError(f"coef の列数は {feature_dim} で統一してください。")
-        if len(classes) == 2:
-            if len(coef) not in {1, 2}:
-                raise ValueError("2 class model の coef 行数は 1 または 2 で指定してください。")
-        elif len(coef) != len(classes):
-            raise ValueError("multi-class model の coef 行数は classes 件数と一致させてください。")
-        if len(intercept) != len(coef):
-            raise ValueError("intercept 件数は coef 行数と一致させてください。")
-
-        normalized = {
-            "format": _CLASSIFIER_MODEL_FORMAT,
-            "classes": classes,
-            "coef": coef,
-            "intercept": intercept,
-            "feature_dim": feature_dim,
-        }
-        self._classifier_probabilities(normalized, [0.0] * feature_dim)
-        return normalized
-
-    def _classifier_model_payload_from_estimator(self, model: Any) -> dict[str, Any]:
-        return self._classifier_model_payload(
-            {
-                "classes": getattr(model, "classes_", []),
-                "coef": getattr(model, "coef_", []),
-                "intercept": getattr(model, "intercept_", []),
-                "feature_dim": _CLASSIFIER_VECTOR_DIMENSION,
-            }
-        )
-
-    def _classifier_model_payload_from_import(self, payload: Mapping[str, Any]) -> dict[str, Any]:
-        model = payload.get("model")
-        if isinstance(model, Mapping):
-            return self._classifier_model_payload(model)
-        if any(
-            key in payload
-            for key in ("classes", "classes_", "coef", "coef_", "intercept", "intercept_")
-        ):
-            return self._classifier_model_payload(payload)
-
-        raw_base64 = str(payload.get("model_base64") or "")
-        if not raw_base64:
-            raise ValueError("coef / intercept / classes を含む JSON artifact を指定してください。")
-        try:
-            raw = base64.b64decode(raw_base64, validate=True)
-            decoded = json.loads(raw.decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("model_base64 は安全な JSON model payload ではありません。") from exc
-        if not isinstance(decoded, Mapping):
-            raise ValueError("model_base64 は JSON object である必要があります。")
-        return self._classifier_model_payload(decoded)
-
-    def _classifier_model_payload_from_artifact(
-        self, artifact: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        raw_base64 = str(artifact.get("model_base64") or "")
-        if not raw_base64:
-            raise ValueError("model_base64 がありません。")
-        try:
-            raw = base64.b64decode(raw_base64, validate=True)
-            decoded = json.loads(raw.decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                "保存済み classifier artifact は安全な JSON 形式ではありません。"
-            ) from exc
-        if not isinstance(decoded, Mapping):
-            raise ValueError("保存済み classifier artifact の model payload が不正です。")
-        return self._classifier_model_payload(decoded)
-
-    def _cached_classifier_model_payload_from_artifact(
-        self, artifact: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        raw_base64 = str(artifact.get("model_base64") or "")
-        cache_key = (
-            str(artifact.get("version") or ""),
-            hashlib.sha256(raw_base64.encode("utf-8")).hexdigest(),
-        )
-        with self._lock:
-            cached = self._classifier_model_payload_cache
-            if cached is not None and cached[0] == cache_key[0] and cached[1] == cache_key[1]:
-                return copy.deepcopy(cached[2])
-        payload = self._classifier_model_payload_from_artifact(artifact)
-        with self._lock:
-            self._classifier_model_payload_cache = (cache_key[0], cache_key[1], payload)
-        return copy.deepcopy(payload)
-
-    def _classifier_model_base64(self, payload: Mapping[str, Any]) -> str:
-        content = json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        return base64.b64encode(content).decode("ascii")
-
-    def _classifier_import_warnings(self, classes: Sequence[str]) -> list[str]:
-        unresolved = [
-            label for label in classes if self._exact_profile_for_classifier_label(label) is None
-        ]
-        if not unresolved:
-            return []
-        return [
-            "classes に対応する active Profile を一意に解決できない値があります: "
-            + ", ".join(unresolved[:8])
-        ]
-
-    def _classifier_runtime_embedding_model(self) -> tuple[str, list[str]]:
-        try:
-            _vectors, warnings, embedding_model = self._classifier_vectors([""])
-        except Exception as exc:  # pragma: no cover - defensive embedding boundary
-            return (
-                "deterministic-hash-1536",
-                [f"現在の classifier embedding model 判定に失敗しました: {exc}"],
-            )
-        return embedding_model or "deterministic-hash-1536", list(warnings)
-
-    def _classifier_probabilities(
-        self, payload: Mapping[str, Any], vector: Sequence[float]
-    ) -> list[float]:
-        classes = [str(item) for item in payload.get("classes", [])]
-        coef = self._classifier_float_matrix(payload.get("coef"), "coef")
-        intercept = self._classifier_float_vector(payload.get("intercept"), "intercept")
-        if len(vector) != _CLASSIFIER_VECTOR_DIMENSION:
-            raise ValueError(
-                f"prediction vector は {_CLASSIFIER_VECTOR_DIMENSION} 次元である必要があります。"
-            )
-        if len(classes) == 2 and len(coef) == 1:
-            score = sum(left * right for left, right in zip(coef[0], vector, strict=True))
-            score += intercept[0]
-            if score >= 0:
-                scale = math.exp(-score)
-                positive = 1.0 / (1.0 + scale)
-            else:
-                scale = math.exp(score)
-                positive = scale / (1.0 + scale)
-            return [1.0 - positive, positive]
-
-        scores = [
-            sum(left * right for left, right in zip(row, vector, strict=True)) + bias
-            for row, bias in zip(coef, intercept, strict=True)
-        ]
-        max_score = max(scores)
-        exp_scores = [math.exp(score - max_score) for score in scores]
-        total = sum(exp_scores) or 1.0
-        return [score / total for score in exp_scores]
-
-    def _replace_classifier_artifact(self, artifact: dict[str, Any]) -> None:
-        """唯一の classifier artifact を永続化と一体で置き換える。"""
-        with self._lock:
-            previous_artifact = copy.deepcopy(self._classifier_artifact)
-            self._classifier_artifact = artifact
-            self._classifier_model_payload_cache = None
-            try:
-                self._persist_singletons("classifier_artifact")
-            except Exception:
-                self._classifier_artifact = previous_artifact
-                self._classifier_model_payload_cache = None
-                raise
-
-    def train_classifier(
-        self,
-        request: ClassifierTrainRequest,
-        *,
-        allowed_profile_ids: set[str] | None = None,
-    ) -> ClassifierStatusData:
-        self._load_classifier_state()
-        with self._lock:
-            examples = [
-                item
-                for item in self._classifier_examples
-                if self._profile_in_allowed_profile_ids(item.profile_id, allowed_profile_ids)
-            ]
-        warnings: list[str] = []
-        if not examples:
-            raise ValueError("分類器の training data が未登録です。")
-
-        counts: dict[str, int] = {}
-        for item in examples:
-            label = self._classifier_training_label(item)
-            counts[label] = counts.get(label, 0) + 1
-        eligible = [
-            item
-            for item in examples
-            if counts.get(self._classifier_training_label(item), 0)
-            >= request.min_examples_per_category
-        ]
-        categories = sorted({self._classifier_training_label(item) for item in eligible})
-        if len(categories) < 2:
-            raise ValueError("LogisticRegression には 2 category 以上の training data が必要です。")
-
-        try:
-            vectors, embedding_warnings, embedding_model = self._classifier_vectors(
-                [item.text for item in eligible]
-            )
-            warnings.extend(embedding_warnings)
-            linear_model = importlib.import_module("sklearn.linear_model")
-            model = linear_model.LogisticRegression(max_iter=1000, random_state=42)
-            labels = [self._classifier_training_label(item) for item in eligible]
-            model.fit(vectors, labels)
-            score = float(model.score(vectors, labels))
-            model_payload = self._classifier_model_payload_from_estimator(model)
-        except Exception as exc:
-            raise ValueError(f"分類器の学習に失敗しました: {exc}") from exc
-
-        now = _utc_now()
-        artifact = {
-            "version": str(uuid.uuid4()),
-            "updated_at": now,
-            "model_format": _CLASSIFIER_MODEL_FORMAT,
-            "model_base64": self._classifier_model_base64(model_payload),
-            "categories": model_payload["classes"],
-            "embedding_model": embedding_model,
-            "vector_dimension": _CLASSIFIER_VECTOR_DIMENSION,
-            "training_data_fingerprint": self._classifier_training_fingerprint(examples),
-            "metrics": {
-                "training_examples": len(eligible),
-                "source_example_count": len(examples),
-                "category_count": len(categories),
-                "training_accuracy": round(score, 4),
-                "embedding_fallback": embedding_model == "deterministic-hash-1536",
-            },
-        }
-        self._replace_classifier_artifact(artifact)
-        return self.classifier_status(allowed_profile_ids=allowed_profile_ids).model_copy(
-            update={"warnings": warnings}
-        )
-
-    def import_classifier_model_artifact(
-        self, *, filename: str, content: bytes
-    ) -> ClassifierModelImportData:
-        suffix = Path(filename).suffix.lower()
-        if suffix != ".json":
-            raise ValueError(
-                "pickle/joblib artifact は安全上の理由で import できません。"
-                "coef / intercept / classes を含む JSON artifact を指定してください。"
-            )
-        try:
-            payload = json.loads(content.decode("utf-8-sig"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("JSON classifier artifact を読み取れません。") from exc
-        if not isinstance(payload, Mapping):
-            raise ValueError("JSON classifier artifact は object で指定してください。")
-
-        meta = dict(payload)
-        warnings: list[str] = []
-        model_payload = self._classifier_model_payload_from_import(meta)
-        version = str(meta.get("version") or uuid.uuid4())
-        runtime_embedding_model, embedding_warnings = self._classifier_runtime_embedding_model()
-        raw_embedding_model = meta.get("embedding_model") or meta.get("embed_model")
-        embedding_model = str(raw_embedding_model or runtime_embedding_model).strip()
-        if not embedding_model:
-            embedding_model = "deterministic-hash-1536"
-        if raw_embedding_model:
-            if embedding_model != runtime_embedding_model:
-                warnings.extend(embedding_warnings)
-                warnings.append(
-                    "classifier artifact の embedding_model "
-                    f"({embedding_model}) と現在の embedding model "
-                    f"({runtime_embedding_model}) が一致しません。予測時は deterministic "
-                    "recommendation へ縮退します。"
-                )
-        else:
-            warnings.extend(embedding_warnings)
-        metrics = self._sanitize_classifier_metrics(meta.get("metrics"), warnings)
-        metrics.setdefault("category_count", len(model_payload["classes"]))
-        for metric_name in sorted(_CLASSIFIER_COUNT_METRICS):
-            self._classifier_metric_count(
-                metrics,
-                metric_name,
-                default=0,
-                warnings=warnings,
-                reject_invalid=True,
-            )
-        with self._lock:
-            examples = list(self._classifier_examples)
-        artifact = {
-            "version": version,
-            "updated_at": str(meta.get("updated_at") or _utc_now()),
-            "model_format": _CLASSIFIER_MODEL_FORMAT,
-            "model_base64": self._classifier_model_base64(model_payload),
-            "categories": model_payload["classes"],
-            "embedding_model": embedding_model,
-            "vector_dimension": model_payload["feature_dim"],
-            "training_data_fingerprint": str(
-                meta.get("training_data_fingerprint")
-                or self._classifier_training_fingerprint(examples)
-            ),
-            "metrics": metrics,
-            "source": f"json:{filename}",
-        }
-        warnings.extend(self._classifier_import_warnings(model_payload["classes"]))
-        try:
-            model_info = self._classifier_model_info(version, artifact, active_version=version)
-        except (TypeError, ValueError, ValidationError) as exc:
-            raise ValueError("classifier artifact metadata が不正です。") from exc
-        self._replace_classifier_artifact(artifact)
-        return ClassifierModelImportData(
-            imported=True,
-            active_version=version,
-            model=model_info,
-            warnings=warnings,
-        )
-
-    def export_classifier_training_data_xlsx(
-        self, *, allowed_profile_ids: set[str] | None = None
-    ) -> tuple[str, bytes]:
-        self._load_classifier_state()
-        with self._lock:
-            examples = [
-                item
-                for item in self._classifier_examples
-                if self._profile_in_allowed_profile_ids(item.profile_id, allowed_profile_ids)
-            ]
-        openpyxl = importlib.import_module("openpyxl")
-        workbook = openpyxl.Workbook()
-        sheet = workbook.active
-        sheet.title = "training_data"
-        _append_excel_text_row(
-            sheet,
-            [
-                "CATEGORY",
-                "TEXT",
-                "PROFILE_ID",
-                "SOURCE",
-                "SOURCE_TYPE",
-                "SOURCE_HISTORY_ID",
-            ],
-        )
-        for item in examples:
-            _append_excel_text_row(
-                sheet,
-                [
-                    item.category,
-                    item.text,
-                    item.profile_id,
-                    item.source,
-                    item.source_type,
-                    item.source_history_id,
-                ],
-            )
-        buffer = io.BytesIO()
-        workbook.save(buffer)
-        return "nl2sql_classifier_training_data.xlsx", buffer.getvalue()
-
-    def _classifier_model_info(
-        self, version: str, artifact: dict[str, Any], *, active_version: str
-    ) -> ClassifierModelInfo:
-        categories = [str(item) for item in artifact.get("categories", [])]
-        try:
-            vector_dimension = int(artifact.get("vector_dimension") or 1536)
-        except (TypeError, ValueError):
-            vector_dimension = 1536
-        return ClassifierModelInfo(
-            version=version,
-            active=version == active_version,
-            updated_at=str(artifact.get("updated_at") or ""),
-            category_count=len(categories),
-            categories=categories,
-            embedding_model=str(artifact.get("embedding_model") or ""),
-            vector_dimension=vector_dimension,
-            metrics=self._sanitize_classifier_metrics(artifact.get("metrics")),
-            source=str(artifact.get("source") or "oracle_state"),
-        )
-
-    def predict_classifier(self, request: ClassifierPredictRequest) -> ClassifierPredictionData:
-        prediction, warnings = self._classifier_prediction(request.question, request.top_k)
-        if prediction is None:
-            return ClassifierPredictionData(
-                recommendation_source="deterministic",
-                warnings=warnings or ["LogisticRegression classifier は未学習です。"],
-            )
-        prediction.warnings.extend(warnings)
-        return prediction
-
-    def _classifier_prediction(
-        self, question: str, top_k: int
-    ) -> tuple[ClassifierPredictionData | None, list[str]]:
-        self._load_classifier_state()
-        with self._lock:
-            artifact = dict(self._classifier_artifact or {})
-        if not artifact.get("model_base64"):
-            return None, []
-        warnings: list[str] = []
-        try:
-            model_payload = self._cached_classifier_model_payload_from_artifact(artifact)
-            artifact_embedding_model = str(artifact.get("embedding_model") or "")
-            if artifact_embedding_model == "deterministic-hash-1536":
-                vectors = [self._deterministic_embedding(question)]
-                embedding_model = artifact_embedding_model
-            else:
-                vectors, embedding_warnings, embedding_model = self._classifier_vectors([question])
-                warnings.extend(embedding_warnings)
-            if artifact_embedding_model and artifact_embedding_model != embedding_model:
-                warnings.append(
-                    "分類器の embedding model "
-                    f"({artifact_embedding_model}) と現在の embedding model "
-                    f"({embedding_model}) が一致しないため deterministic recommendation "
-                    "に切り替えました。"
-                )
-                return None, warnings
-            probabilities = self._classifier_probabilities(model_payload, vectors[0])
-            classes = [str(item) for item in model_payload["classes"]]
-        except Exception as exc:
-            return None, [f"分類器の予測に失敗しました: {exc}"]
-
-        ranked = sorted(
-            zip(classes, probabilities, strict=False),
-            key=lambda item: item[1],
-            reverse=True,
-        )
-        candidates: list[ClassifierPredictionCandidate] = []
-        for category, score in ranked[:top_k]:
-            profile = self._profile_for_classifier_category(category)
-            candidates.append(
-                ClassifierPredictionCandidate(
-                    category=category,
-                    score=round(float(score), 4),
-                    profile_id=profile.id if profile else "",
-                    profile_name=profile.name if profile else "",
-                    profile_category=profile.category if profile else "",
-                )
-            )
-        best = candidates[0] if candidates else None
-        return (
-            ClassifierPredictionData(
-                recommendation_source="classifier",
-                classifier_version=str(artifact.get("version") or ""),
-                predicted_category=best.category if best else "",
-                confidence=best.score if best else 0.0,
-                candidates=candidates,
-            ),
-            warnings,
-        )
-
-    def _parse_classifier_training_file(
-        self, filename: str, content: bytes, warnings: list[str]
-    ) -> tuple[list[tuple[str, str, str]], int]:
-        suffix = Path(filename).suffix.lower()
-        if suffix in WORKBOOK_SUFFIXES:
-            return self._parse_classifier_training_workbook(filename, content, warnings)
-        if suffix in {".csv", ".txt", ""}:
-            validate_tabular_text_signature(content)
-            text = content.decode("utf-8-sig", errors="replace")
-            return self._parse_classifier_training_csv(text, warnings)
-        raise ValueError(
-            f"{suffix} は未対応の形式です。CSV、XLSX、XLS のいずれかを指定してください。"
-        )
-
-    def _parse_classifier_training_csv(
-        self, text: str, warnings: list[str]
-    ) -> tuple[list[tuple[str, str, str]], int]:
-        reader = csv.DictReader(io.StringIO(text))
-        if not reader.fieldnames:
-            warnings.append("CSV header が見つかりません。")
-            return [], 0
-        if len(reader.fieldnames) > _CLASSIFIER_TRAINING_MAX_COLUMNS:
-            raise ValueError(
-                "classifier training data は "
-                f"{_CLASSIFIER_TRAINING_MAX_COLUMNS} 列以内で指定してください。"
-            )
-        category_key, text_key, profile_key = self._classifier_header_keys(reader.fieldnames)
-        if (not category_key and not profile_key) or not text_key:
-            warnings.append("CSV は CATEGORY または PROFILE_ID と TEXT/QUESTION 列が必要です。")
-            return [], 0
-        rows: list[tuple[str, str, str]] = []
-        skipped = 0
-        for row_number, row in enumerate(reader, start=1):
-            if row_number > _CLASSIFIER_TRAINING_MAX_ROWS:
-                raise ValueError(
-                    "classifier training data は "
-                    f"{_CLASSIFIER_TRAINING_MAX_ROWS} 行以内で指定してください。"
-                )
-            category = str(row.get(category_key) or "").strip() if category_key else ""
-            value = str(row.get(text_key) or "").strip()
-            row_profile_id = str(row.get(profile_key) or "").strip() if profile_key else ""
-            if (not category and not row_profile_id) or not value:
-                skipped += 1
-                continue
-            rows.append((category, value, row_profile_id))
-        return rows, skipped
-
-    def _parse_classifier_training_workbook(
-        self, filename: str, content: bytes, warnings: list[str]
-    ) -> tuple[list[tuple[str, str, str]], int]:
-        sheet, sheet_warnings = select_workbook_sheet(read_workbook_sheets(filename, content))
-        warnings.extend(sheet_warnings)
-        header_row_index = -1
-        headers: list[str] = []
-        for row_index, raw_row in enumerate(sheet.rows):
-            if len(raw_row) > _CLASSIFIER_TRAINING_MAX_COLUMNS:
-                raise ValueError(
-                    "classifier training data は "
-                    f"{_CLASSIFIER_TRAINING_MAX_COLUMNS} 列以内で指定してください。"
-                )
-            values = [self._normalize_classifier_workbook_scalar(value) for value in raw_row]
-            if any(values):
-                header_row_index = row_index
-                headers = values
-                break
-        if header_row_index < 0:
-            warnings.append("Excel header が見つかりません。")
-            return [], 0
-        category_key, text_key, profile_key = self._classifier_header_keys(headers)
-        if (not category_key and not profile_key) or not text_key:
-            warnings.append("Excel は CATEGORY または PROFILE_ID と TEXT/QUESTION 列が必要です。")
-            return [], 0
-        category_index = headers.index(category_key) if category_key else None
-        text_index = headers.index(text_key)
-        profile_index = headers.index(profile_key) if profile_key else None
-        rows: list[tuple[str, str, str]] = []
-        skipped = 0
-        for row_number, raw_row in enumerate(sheet.rows[header_row_index + 1 :], start=1):
-            if row_number > _CLASSIFIER_TRAINING_MAX_ROWS:
-                raise ValueError(
-                    "classifier training data は "
-                    f"{_CLASSIFIER_TRAINING_MAX_ROWS} 行以内で指定してください。"
-                )
-            if len(raw_row) > _CLASSIFIER_TRAINING_MAX_COLUMNS:
-                raise ValueError(
-                    "classifier training data は "
-                    f"{_CLASSIFIER_TRAINING_MAX_COLUMNS} 列以内で指定してください。"
-                )
-            values = [self._normalize_classifier_workbook_scalar(value) for value in raw_row]
-            category = (
-                values[category_index]
-                if category_index is not None and len(values) > category_index
-                else ""
-            )
-            value = values[text_index] if len(values) > text_index else ""
-            row_profile_id = (
-                values[profile_index]
-                if profile_index is not None and len(values) > profile_index
-                else ""
-            )
-            if (not category and not row_profile_id) or not value:
-                skipped += 1
-                continue
-            rows.append((category, value, row_profile_id))
-        return rows, skipped
-
-    def _normalize_classifier_workbook_scalar(self, value: Any) -> str:
-        if isinstance(value, float) and value.is_integer():
-            return str(int(value))
-        return normalize_workbook_scalar(value).strip()
-
-    def _classifier_header_keys(self, headers: Sequence[str]) -> tuple[str, str, str]:
-        normalized = {
-            key: header for header in headers if (key := self._normalize_training_header(header))
-        }
-        category = (
-            normalized.get("CATEGORY") or normalized.get("PROFILE") or normalized.get("LABEL")
-        )
-        text = (
-            normalized.get("TEXT")
-            or normalized.get("QUESTION")
-            or normalized.get("PROMPT")
-            or normalized.get("UTTERANCE")
-        )
-        profile_id = normalized.get("PROFILE_ID") or normalized.get("PROFILEID")
-        return category or "", text or "", profile_id or ""
 
     def _normalize_training_header(self, value: str) -> str:
         return re.sub(r"[^A-Z0-9]+", "_", value.strip().upper()).strip("_")
@@ -12032,92 +10551,6 @@ class Nl2SqlService:
             merged.append({"question": question, "sql": sql})
         return merged
 
-    def _classifier_vectors(self, texts: list[str]) -> tuple[list[list[float]], list[str], str]:
-        settings = get_settings()
-        if self._embedding_client.is_configured():
-            try:
-                return (
-                    self._embedding_client.embed_texts(texts),
-                    [],
-                    settings.oci_genai_embed_model_id,
-                )
-            except EmbeddingClientError as exc:
-                return (
-                    [self._deterministic_embedding(text) for text in texts],
-                    [
-                        "OCI GenAI embedding に失敗したため deterministic fallback "
-                        f"を使いました: {exc}"
-                    ],
-                    "deterministic-hash-1536",
-                )
-            except Exception as exc:  # pragma: no cover - defensive SDK boundary
-                return (
-                    [self._deterministic_embedding(text) for text in texts],
-                    [
-                        "OCI GenAI embedding に失敗したため deterministic fallback "
-                        f"を使いました: {exc}"
-                    ],
-                    "deterministic-hash-1536",
-                )
-        return (
-            [self._deterministic_embedding(text) for text in texts],
-            ["OCI GenAI embedding が未設定のため deterministic fallback を使いました。"],
-            "deterministic-hash-1536",
-        )
-
-    def _deterministic_embedding(self, text: str) -> list[float]:
-        vector = [0.0] * 1536
-        tokens = _similarity_tokens(text)
-        if not tokens:
-            tokens = {text.strip() or "empty"}
-        for token in tokens:
-            digest = hashlib.blake2b(token.encode("utf-8"), digest_size=12).digest()
-            index = int.from_bytes(digest[:4], "big") % len(vector)
-            sign = 1.0 if digest[4] % 2 == 0 else -1.0
-            weight = 1.0 + (digest[5] / 255.0)
-            vector[index] += sign * weight
-        norm = math.sqrt(sum(value * value for value in vector)) or 1.0
-        return [round(value / norm, 8) for value in vector]
-
-    def _profile_id_for_classifier_category(self, category: str) -> str:
-        profile = self._exact_profile_for_classifier_label(category)
-        return profile.id if profile else ""
-
-    def _exact_profile_for_classifier_label(self, label: str) -> Nl2SqlProfile | None:
-        if match_key(label) in {"標準業務プロファイル", "defaultprofile"}:
-            label = "default"
-        profiles = self.list_profiles(include_archived=False)
-        # 表記だけが違う 2 つがあるときは、書いたとおりの名前を先に当てる（#7419）。
-        for key in (lambda text: text.strip().casefold(), match_key):
-            normalized = key(label)
-            direct = [p for p in profiles if normalized in {key(p.id), key(p.name)}]
-            if len(direct) == 1:
-                return direct[0]
-            category_matches = [p for p in profiles if p.category and normalized == key(p.category)]
-            if len(category_matches) == 1:
-                return category_matches[0]
-        return None
-
-    def _profile_for_classifier_category(self, category: str) -> Nl2SqlProfile | None:
-        exact = self._exact_profile_for_classifier_label(category)
-        if exact is not None:
-            return exact
-        profiles = self.list_profiles()
-        scored = [
-            (
-                len(
-                    _similarity_tokens(category)
-                    & _similarity_tokens(f"{profile.name} {profile.category}")
-                ),
-                profile,
-            )
-            for profile in profiles
-        ]
-        scored.sort(key=lambda item: item[0], reverse=True)
-        if scored and scored[0][0] > 0:
-            return scored[0][1]
-        return None
-
     def _timing(self, created_at: str, started: float, stage: str) -> TimingEnvelope:
         elapsed = _elapsed_ms(started)
         return TimingEnvelope(
@@ -12134,99 +10567,31 @@ class Nl2SqlService:
         *,
         allowed_profile_ids: set[str] | None = None,
     ) -> ProfileRecommendationData:
-        classifier_prediction, classifier_warnings = self._classifier_prediction(
-            request.question, top_k=3
-        )
-        classifier_category_scores: dict[str, float] = {}
-        if classifier_prediction and classifier_prediction.candidates:
-            mapped_candidates: list[ProfileRecommendationCandidate] = []
-            for candidate in classifier_prediction.candidates:
-                if (
-                    allowed_profile_ids is not None
-                    and candidate.profile_id not in allowed_profile_ids
-                ):
-                    continue
-                profile = self.get_profile(candidate.profile_id) if candidate.profile_id else None
-                if profile is None:
-                    continue
-                mapped_candidates.append(
-                    ProfileRecommendationCandidate(
-                        profile_id=profile.id,
-                        profile_name=profile.name,
-                        score=candidate.score,
-                        matched_terms=[candidate.category],
-                        allowed_tables=self.profile_allowed_object_names(profile),
-                        category=profile.category or candidate.category or profile.name,
-                    )
-                )
-            if mapped_candidates:
-                best = mapped_candidates[0]
-                # category_scores は legacy 名だが、同一 category の複数 profile を潰さない。
-                classifier_category_scores = {
-                    candidate.profile_id: candidate.score for candidate in mapped_candidates
-                }
-                profile = self.get_profile(best.profile_id)
-                reason = (
-                    f"LogisticRegression classifier が category "
-                    f"{best.category or classifier_prediction.predicted_category} を"
-                    "予測しました。"
-                )
-                if classifier_warnings:
-                    reason = f"{reason} {' '.join(classifier_warnings)}"
-                return self._recommendation_from_profile(
-                    profile=profile,
-                    question=request.question,
-                    confidence=round(best.score, 3),  # predict_proba をそのまま信頼度に
-                    matched_terms=best.matched_terms,
-                    candidates=mapped_candidates,
-                ).model_copy(
-                    update={
-                        "reason": reason,
-                        "recommendation_source": "classifier",
-                        "classifier_version": classifier_prediction.classifier_version,
-                        "confidence_threshold": _CLASSIFIER_RECOMMENDATION_CONFIDENCE_THRESHOLD,
-                        "category_scores": classifier_category_scores,
-                        "warnings": classifier_warnings,
-                    }
-                )
-
         profiles = self.list_profiles()
         if allowed_profile_ids is not None:
             profiles = [profile for profile in profiles if profile.id in allowed_profile_ids]
         if not profiles:
-            profile = self.get_profile(request.current_profile_id)
+            profile = self.get_profile(None)
             if allowed_profile_ids is not None and profile.id not in allowed_profile_ids:
                 raise ValueError("この業務プロファイルを利用する権限がありません。")
-            fallback = self._recommendation_from_profile(
+            return self._recommendation_from_profile(
                 profile=profile,
                 question=request.question,
                 confidence=0.0,
-                matched_terms=[],
                 candidates=[],
             )
-            fallback_update: dict[str, Any] = {
-                "confidence_threshold": _CLASSIFIER_RECOMMENDATION_CONFIDENCE_THRESHOLD,
-            }
-            if classifier_category_scores:
-                fallback_update["category_scores"] = classifier_category_scores
-            if classifier_warnings:
-                fallback_update["reason"] = f"{fallback.reason} {' '.join(classifier_warnings)}"
-                fallback_update["warnings"] = classifier_warnings
-            return fallback.model_copy(update=fallback_update)
 
         # (rank=順序用 bias 込み, evidence=実マッチ由来, profile, matched_terms)
         scored: list[tuple[float, float, Nl2SqlProfile, list[str]]] = []
         for profile in profiles:
             evidence, matched_terms = self._score_profile_for_question(profile, request.question)
             rank = evidence
-            if profile.id == request.current_profile_id:
-                rank += _PROFILE_RECOMMEND_CURRENT_PROFILE_BIAS
             if not matched_terms and profile.id == "default":
                 rank += _PROFILE_RECOMMEND_DEFAULT_PROFILE_BIAS
             scored.append((rank, evidence, profile, matched_terms))
         # 並び順は rank（tiebreak 込み）で決め、信頼度は evidence だけで算出する。
         scored.sort(key=lambda item: item[0], reverse=True)
-        _, _, best_profile, best_terms = scored[0]
+        best_profile = scored[0][2]
         confidence = self._relative_confidence([evidence for _, evidence, _, _ in scored])
         total_evidence = sum(evidence for _, evidence, _, _ in scored) or 1.0
         candidates = [
@@ -12236,31 +10601,15 @@ class Nl2SqlService:
                 # 0..1 の相対シェア（「スコア X%」が常に 0-100% に収まる）。
                 score=round(evidence / total_evidence, 3),
                 matched_terms=terms[:8],
-                allowed_tables=self.profile_allowed_object_names(profile),
-                category=profile.category or profile.name,
             )
             for _, evidence, profile, terms in scored[:3]
         ]
-        fallback = self._recommendation_from_profile(
+        return self._recommendation_from_profile(
             profile=best_profile,
             question=request.question,
             confidence=confidence,
-            matched_terms=best_terms,
             candidates=candidates,
         )
-        if classifier_warnings:
-            fallback = fallback.model_copy(
-                update={
-                    "reason": f"{fallback.reason} {' '.join(classifier_warnings)}",
-                    "warnings": classifier_warnings,
-                }
-            )
-        deterministic_fallback_update: dict[str, Any] = {
-            "confidence_threshold": _CLASSIFIER_RECOMMENDATION_CONFIDENCE_THRESHOLD,
-        }
-        if classifier_category_scores:
-            deterministic_fallback_update["category_scores"] = classifier_category_scores
-        return fallback.model_copy(update=deterministic_fallback_update)
 
     def rewrite(self, request: RewriteRequest) -> RewriteData:
         """用語・同義語の置換だけを行う(LLM による自由な書き換えはしない)。
@@ -20715,20 +19064,12 @@ class Nl2SqlService:
         profile: Nl2SqlProfile,
         question: str,
         confidence: float,
-        matched_terms: list[str],
         candidates: list[ProfileRecommendationCandidate],
     ) -> ProfileRecommendationData:
-        confidence = round(confidence, 3)
-        allowed_tables = self.profile_allowed_object_names(profile)
-        reason_terms = "、".join(matched_terms[:4]) if matched_terms else profile.name
         return ProfileRecommendationData(
             recommended_profile_id=profile.id,
-            recommended_profile_name=profile.name,
-            recommended_profile_category=profile.category,
-            confidence=confidence,
-            reason=f"{reason_terms} に一致したため、この profile を推薦しました。",
+            confidence=round(confidence, 3),
             rewritten_question=self._rewrite_question_preserving_empty_filter(question, profile),
-            recommended_allowed_objects=AllowedObjects(table_names=allowed_tables, columns={}),
             candidates=candidates,
         )
 
@@ -20756,7 +19097,7 @@ class Nl2SqlService:
             add_match(replacement, 1.0)
         for token in re.split(r"[\s、。・/]+", f"{profile.name} {profile.category}"):
             add_match(token.strip(), 0.6)
-        # 業務プロファイルの説明と質問の語の重なり（#1959）。分類モデルが学習していない業務
+        # 業務プロファイルの説明と質問の語の重なり（#1959）。語を登録していない業務
         # プロファイルでも、説明に書いた業務の語（「顧客・商品・受注」など）で候補に入れる。
         description_overlap = sorted(
             question_tokens & _profile_recommendation_tokens(profile.description or "")

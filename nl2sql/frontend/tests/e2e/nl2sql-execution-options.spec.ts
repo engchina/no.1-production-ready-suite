@@ -178,16 +178,6 @@ async function mockNl2SqlWorkbenchApi(page: Page) {
   await page.route("**/api/nl2sql/history**", (route) =>
     fulfillJson(route, { items: [], total: 0 })
   );
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "default",
-      recommended_profile_name: "既定プロファイル",
-      confidence: 0.2,
-      recommendation_source: "deterministic",
-      reasons: [],
-      recommended_allowed_objects: { table_names: ["APP.INVOICES"], columns: {} },
-    })
-  );
   await page.route("**/api/nl2sql/rewrite", (route) => {
     state.rewritePayload = route.request().postDataJSON() as Record<string, unknown>;
     return fulfillJson(route, {

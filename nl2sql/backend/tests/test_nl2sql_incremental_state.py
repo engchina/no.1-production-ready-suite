@@ -31,7 +31,6 @@ from app.features.nl2sql.incremental_store import (
 )
 from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
-    ClassifierTrainingExample,
     FeedbackRating,
     HistoryItem,
     JobCreateRequest,
@@ -116,19 +115,6 @@ def _seed_history(
             profile_id=item.profile_id,
             status=item.feedback_rating.value if item.feedback_rating else "unrated",
         )
-
-
-class _FeedbackEmbeddingClient:
-    def is_configured(self) -> bool:
-        return True
-
-    def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for index, _text in enumerate(texts):
-            vector = [0.0] * 1536
-            vector[index % 1536] = 1.0
-            vectors.append(vector)
-        return vectors
 
 
 class _FakeEnterpriseAiClient:
@@ -477,6 +463,40 @@ def test_incremental_feedback_review_keeps_created_at_order_and_offset_page() ->
     assert second_after.items[0].admin_feedback_content == "2 ページ目で確認"
 
 
+def test_incremental_feedback_rating_filter_pages_beyond_the_recent_fifty() -> None:
+    """評価の絞り込みは検索語・ページ送りと組み合わせても、件数と行がずれない。"""
+
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    _seed_history(
+        repository,
+        [
+            _history(index).model_copy(
+                update={
+                    "feedback_rating": FeedbackRating.GOOD if index % 2 == 0 else FeedbackRating.BAD
+                }
+            )
+            for index in range(75)
+        ],
+    )
+    service = _incremental_service(repository)
+
+    def page(offset: int = 0, rating: str = "good", query: str = "請求") -> Any:
+        return service.list_feedback(
+            offset=offset, limit=20, rating=rating, profile_id="", query=query
+        )
+
+    first, second, beyond = page(), page(20), page(100)
+    assert (first.total, first.unfiltered_total, len(first.items)) == (38, 75, 20)
+    assert first.has_next is True
+    assert (len(second.items), second.has_next) == (18, False)
+    # 2 ページの間に抜け・重なりが無い。
+    assert len({item.id for item in [*first.items, *second.items]}) == 38
+    assert (beyond.items, beyond.total, beyond.has_next) == ([], 38, False)
+    assert page(rating="bad").total == 37
+    assert page(rating="all", query="").total == 75
+    assert page(query="該当なし").total == 0
+
+
 def test_incremental_feedback_list_pushes_allowed_profiles_into_page_query() -> None:
     class _ScopedPageRepository(MemoryIncrementalNl2SqlRepository):
         def __init__(self) -> None:
@@ -592,35 +612,6 @@ def test_incremental_feedback_list_pushes_allowed_profiles_into_page_query() -> 
     assert (filtered.total, filtered.unfiltered_total) == (1, 2)
     # 「全 M 件」も利用できる業務プロファイルの範囲で数える（絞り込みだけを外す）。
     assert repository.count_scopes == [({"profile-a"}, None)]
-
-
-def test_incremental_feedback_delete_removes_classifier_examples() -> None:
-    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
-    history = _history(1)
-    _seed_history(repository, [history])
-    example = ClassifierTrainingExample(
-        id="classifier-example-feedback",
-        category="default",
-        text=history.question,
-        profile_id=history.profile_id,
-        source="feedback",
-        source_type="feedback",
-        source_history_id=history.id,
-    )
-    repository.put_document(
-        "classifier_examples",
-        example.id,
-        example.model_dump(mode="json"),
-        profile_id=example.profile_id,
-        status=example.source_type,
-    )
-    service = _incremental_service(repository)
-
-    service.delete_feedback_entries([history.id])
-
-    assert repository.get_document("history", history.id) is None
-    assert repository.get_document("classifier_examples", example.id) is None
-    assert service.classifier_training_data().examples == []
 
 
 def test_incremental_generation_context_loads_global_material_without_page_read() -> None:

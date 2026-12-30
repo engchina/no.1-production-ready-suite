@@ -208,12 +208,6 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
             LEARNING_MATERIAL_MANAGE_PERMISSION,
         ),
     ),
-    _menu_permission(
-        "menu.question_classifier_models",
-        "改善・運用",
-        "質問分類モデル管理",
-        implies=(PROFILE_READ_PERMISSION,),
-    ),
     # 権限管理と DeepSec は NL2SQL 固有。ユーザー管理・ロール管理は3製品共通の画面（#206）。
     # セクション名「セキュリティ設定」は 3 製品で同じ（#658）。
     _menu_permission("menu.security_permissions", "セキュリティ設定", "権限管理"),
@@ -415,6 +409,8 @@ SCHEMA_READ_MENUS = frozenset(
 
 # 「AI 活用」の権限には対応づけない（製品の表の古いコードから、共通の権限を付けない。#7350）。
 LEGACY_PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
+    # 消した画面の権限。保存済みのロールに残っていても、何も付けない（#7443）。
+    "menu.question_classifier_models": (),
     "search.view": (),
     "search.execute": (),
     "search.export": (),
@@ -448,13 +444,11 @@ LEGACY_PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
     "business_views.use": ("menu.profiles",),
     "evaluation.view": (
         "menu.feedback_management",
-        "menu.question_classifier_models",
         "menu.evaluation",
     ),
     "evaluation.run": ("menu.evaluation",),
     "evaluation.manage": (
         "menu.feedback_management",
-        "menu.question_classifier_models",
         "menu.evaluation",
     ),
     "settings.oci.view": ("menu.settings_oci",),
@@ -642,7 +636,6 @@ _LEGACY_LEARNING_MATERIAL_READ = _GLOSSARY_RULES | _GLOBAL_RULES
 _ONTOLOGY_BUILD = _allowed("menu.ontology_build")
 _PROFILE_MANAGE = _allowed(PROFILE_MANAGE_PERMISSION)
 _QUERY_GENERATE = _allowed(QUERY_GENERATE_PERMISSION)
-_QUESTION_CLASSIFIER_MODELS = _allowed("menu.question_classifier_models")
 _SAMPLE_DATA_MANAGE = _allowed(SAMPLE_DATA_MANAGE_PERMISSION)
 _SCHEMA_READ = _allowed(SCHEMA_READ_PERMISSION)
 _SECURITY_DEEPSEC = _allowed("menu.security_deepsec")
@@ -810,7 +803,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/execute"): _SQL_EXECUTE,
     ("POST", "/nl2sql/analyze"): _SQL_EXECUTE,
     ("POST", "/nl2sql/rewrite"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/recommend-profile"): _QUERY_GENERATE,
     # ---- Ontology の query session（実行だけ SQL 実行の権限） ----
     # 回答前の確認の最初の 2 つ（業務プロファイルの推薦と確定）。呼ぶのは SQL 生成の画面だけで、
     # 続く query session と同じ権限にする（#6196。構築の権限だけでは使えない）。
@@ -1019,19 +1011,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/select-ai/profiles/export.json"): _SELECT_AI_ASSETS_MANAGE,
     ("POST", "/nl2sql/select-ai/profiles/import-json"): _SELECT_AI_ASSETS_MANAGE,
     ("POST", "/nl2sql/select-ai/profiles/refresh"): _SELECT_AI_ASSETS_REFRESH,
-    # ---- 質問分類モデル ----
-    ("GET", "/nl2sql/classifier"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/model/import"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/models/import"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/predict"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/train"): _QUESTION_CLASSIFIER_MODELS,
-    ("GET", "/nl2sql/classifier/training-candidates"): _QUESTION_CLASSIFIER_MODELS,
-    ("GET", "/nl2sql/classifier/training-data"): _QUESTION_CLASSIFIER_MODELS,
-    ("GET", "/nl2sql/classifier/training-data/export.xlsx"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/training-data/from-feedback"): _QUESTION_CLASSIFIER_MODELS,
-    ("POST", "/nl2sql/classifier/training-data/import"): _QUESTION_CLASSIFIER_MODELS,
-    ("PATCH", "/nl2sql/classifier/training-data/{example_id}"): _QUESTION_CLASSIFIER_MODELS,
-    ("DELETE", "/nl2sql/classifier/training-data/{example_id}"): _QUESTION_CLASSIFIER_MODELS,
     # ---- 品質評価 ----
     ("GET", "/nl2sql/quality-evaluations"): _EVALUATION,
     ("POST", "/nl2sql/quality-evaluations"): _EVALUATION,

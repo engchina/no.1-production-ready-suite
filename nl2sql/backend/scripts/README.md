@@ -131,8 +131,8 @@ uv run python scripts/nl2sql_manual_integration.py --require-oracle --cleanup-as
 runs the generated `SELECT` SQL and writes a history item through the normal
 NL2SQL job path. `--require-oracle` enforces Oracle runtime;
 `--require-enterprise-ai` enforces real OCI Enterprise AI readiness;
-`--require-feedback-embedding` enforces OCI GenAI embedding readiness for the
-classifier; `--require-oracle-persistence` enforces Oracle-backed NL2SQL state
+`--require-feedback-embedding` enforces OCI GenAI embedding readiness;
+`--require-oracle-persistence` enforces Oracle-backed NL2SQL state
 persistence; `--require-refreshed-assets` enforces a ready Select AI profile.
 Each diagnostics / preview / job line prints non-secret readiness metadata,
 including runtime and Select AI profile.

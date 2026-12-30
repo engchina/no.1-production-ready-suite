@@ -5,7 +5,7 @@ Agent は Run の利用者のサービストークンで `POST /api/mcp` を呼�
 入る。ここでは画面の route と同じ service 層・業務プロファイルの範囲・ジョブの所有者の判定を使う。
 
 - `nl2sql_list_profiles`: `GET /nl2sql/profiles/search` と同じ範囲の業務プロファイル一覧
-- `nl2sql_recommend_profile`: `POST /nl2sql/recommend-profile`（しきい値未満は推薦なし。
+- `nl2sql_recommend_profile`: `nl2sql_service.recommend_profile`（しきい値未満は推薦なし。
   `profile_ids` を渡すとその候補の中からだけ推薦する）
 - `nl2sql_query`: `POST /nl2sql/jobs` でジョブを作り、`wait_seconds` まで結果を待つ。
   `profile_id` を省略したとき・使えない ID のときは、既定の業務プロファイル `"default"` に黙って
@@ -793,7 +793,7 @@ def build_mcp_server(request: Request) -> McpServer:
         return await run_sync_io(run)
 
     def recommend_for(question: str, profile_ids: list[str] | None) -> RecommendProfileOutput:
-        """質問から業務プロファイルを推薦する（画面と同じしきい値。同期）。"""
+        """質問から業務プロファイルを推薦する（同期）。"""
         allowed = allowed_profile_ids()
         if profile_ids is not None:
             # 候補の一覧（#1379）。権限・claim の外の ID は候補にしない（積）。
@@ -823,7 +823,7 @@ def build_mcp_server(request: Request) -> McpServer:
             if allowed is None or candidate.profile_id in allowed
         ]
         recommended = data.recommended_profile_id or None
-        # 画面と同じく、しきい値未満の推薦は採用しない。
+        # しきい値未満の推薦は採用しない。
         if data.confidence < data.confidence_threshold:
             recommended = None
         if recommended is not None and allowed is not None and recommended not in allowed:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import io
-import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -18,15 +16,10 @@ from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
     AssetCleanupRequest,
-    ClassifierPredictRequest,
-    ClassifierTrainingExampleUpdateRequest,
-    ClassifierTrainRequest,
     FeedbackEntriesDeleteRequest,
     FeedbackRating,
     FeedbackRequest,
     HistoryItem,
-    Nl2SqlProfile,
-    ProfileRecommendationRequest,
     ProfileSyncJobData,
     ProfileSyncJobStatus,
 )
@@ -47,14 +40,6 @@ from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.security.domain import Principal
 from app.security.permissions import FEEDBACK_MANAGE_PERMISSION
-
-
-class _DisabledEmbeddingClient:
-    def is_configured(self) -> bool:
-        return False
-
-    def embed_texts(self, _texts: list[str]) -> list[list[float]]:
-        raise AssertionError("deterministic fallback should be used")
 
 
 def _principal(
@@ -199,32 +184,6 @@ class _ProfileSyncService:
     def retry(self, job_id: str) -> ProfileSyncJobData:
         self.retried.append(job_id)
         return self.jobs[job_id]
-
-
-def _classifier_artifact(*classes: str) -> bytes:
-    vector = [0.0] * 1536
-    payload = {
-        "classes": list(classes),
-        "coef": [vector],
-        "intercept": [5.0],
-        "feature_dim": 1536,
-        "embedding_model": "deterministic-hash-1536",
-    }
-    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
-
-
-def _training_xlsx(rows: list[tuple[str, str]]) -> bytes:
-    import openpyxl  # type: ignore[import-untyped]
-
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.title = "ClassifierTraining"
-    sheet.append(["PROFILE_ID", "TEXT"])
-    for profile_id, text in rows:
-        sheet.append([profile_id, text])
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
 
 
 def _history_item(history_id: str, profile_id: str) -> HistoryItem:
@@ -390,120 +349,6 @@ def test_select_ai_refresh_and_cleanup_require_default_profile_access(
         with pytest.raises(HTTPException) as exc_info:
             call()
         assert exc_info.value.status_code == 403
-
-
-def test_classifier_training_import_delete_and_scores_enforce_profile_access(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service = Nl2SqlService(store=MemoryNl2SqlStore())
-    service._embedding_client = _DisabledEmbeddingClient()  # type: ignore[assignment]  # noqa: SLF001
-    service.create_profile(
-        Nl2SqlProfile(id="profile-a", name="許可プロファイル", allowed_tables=["APP.A"])
-    )
-    service.create_profile(
-        Nl2SqlProfile(id="profile-b", name="拒否プロファイル", allowed_tables=["APP.B"])
-    )
-    service.create_profile(
-        Nl2SqlProfile(id="profile-c", name="追加許可プロファイル", allowed_tables=["APP.C"])
-    )
-    imported = service.import_classifier_training_data(
-        filename="training.xlsx",
-        content=_training_xlsx(
-            [
-                ("profile-a", "許可された質問"),
-                ("profile-b", "許可外の質問"),
-            ]
-        ),
-        replace=True,
-        allowed_profile_ids={"profile-a"},
-    )
-    assert imported.imported_count == 1
-    assert imported.skipped_count == 1
-    assert [item.profile_id for item in service.classifier_training_data().examples] == [
-        "profile-a"
-    ]
-    assert any("利用権限がない Profile" in warning for warning in imported.warnings)
-
-    unrestricted = service.import_classifier_training_data(
-        filename="training.xlsx",
-        content=_training_xlsx(
-            [
-                ("profile-b", "削除対象の質問"),
-                ("profile-c", "追加許可の質問"),
-            ]
-        ),
-    )
-    denied_example_id = next(
-        item.id for item in unrestricted.examples if item.profile_id == "profile-b"
-    )
-    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
-    listed = nl2sql_router.classifier_training_data(_request({"profile-a"}))
-    assert [item.profile_id for item in listed.data.examples] == ["profile-a"]  # type: ignore[union-attr]
-
-    response = nl2sql_router.export_classifier_training_data_xlsx(_request({"profile-a"}))
-    import openpyxl
-
-    workbook = openpyxl.load_workbook(io.BytesIO(response.body), read_only=True)
-    sheet = workbook.active
-    exported_profile_ids = [
-        row[2]
-        for row in sheet.iter_rows(min_row=2, values_only=True)
-        if row and any(value is not None for value in row)
-    ]
-    assert exported_profile_ids == ["profile-a"]
-
-    with pytest.raises(HTTPException) as patch_exc:
-        nl2sql_router.update_classifier_training_example(
-            denied_example_id,
-            ClassifierTrainingExampleUpdateRequest(
-                text="許可プロファイルへ移動したい質問",
-                profile_id="profile-a",
-            ),
-            _request({"profile-a"}),
-        )
-    assert patch_exc.value.status_code == 403
-
-    with pytest.raises(HTTPException) as exc_info:
-        nl2sql_router.delete_classifier_training_example(
-            denied_example_id,
-            _request({"profile-a"}),
-        )
-    assert exc_info.value.status_code == 403
-
-    replaced = service.import_classifier_training_data(
-        filename="training.xlsx",
-        content=_training_xlsx([("profile-a", "置換後の質問")]),
-        replace=True,
-        allowed_profile_ids={"profile-a"},
-    )
-    assert replaced.imported_count == 1
-    all_examples = service.classifier_training_data().examples
-    assert any(item.profile_id == "profile-b" for item in all_examples)
-    assert any(item.profile_id == "profile-c" for item in all_examples)
-    assert any(item.text == "置換後の質問" for item in all_examples)
-    assert all(item.text != "許可された質問" for item in all_examples)
-
-    trained_status = nl2sql_router.train_classifier(
-        ClassifierTrainRequest(),
-        _request({"profile-a", "profile-c"}),
-    )
-    assert set(trained_status.data.categories) == {"profile-a", "profile-c"}  # type: ignore[union-attr]
-    with service._lock:  # noqa: SLF001
-        trained_categories = set((service._classifier_artifact or {}).get("categories", []))  # noqa: SLF001
-    assert trained_categories == {"profile-a", "profile-c"}
-
-    service.import_classifier_model_artifact(
-        filename="classifier.json",
-        content=_classifier_artifact("profile-a", "profile-b"),
-    )
-    prediction = service.predict_classifier(ClassifierPredictRequest(question="任意の質問"))
-    assert {candidate.category for candidate in prediction.candidates} == {"profile-a", "profile-b"}
-    recommendation = service.recommend_profile(
-        ProfileRecommendationRequest(question="任意の質問"),
-        allowed_profile_ids={"profile-a"},
-    )
-    assert recommendation.recommendation_source == "classifier"
-    assert set(recommendation.category_scores) == {"profile-a"}
 
 
 def test_oracle_sync_job_routes_enforce_profile_access(

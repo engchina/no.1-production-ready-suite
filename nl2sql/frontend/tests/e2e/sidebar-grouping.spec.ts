@@ -117,8 +117,9 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   );
   // AI 活用の先頭にチャットを足した（#871）。ユーザーとロールの末尾の API キー（#1805）、データ準備の
   // DB 管理チャット（#2264）、運用設定の回答の注意書き（#2405・#2449）と軌跡の記録（#3901）、
-  // セキュリティ設定の安全チェック（#5063）、運用設定の監査ログ（#7231）、AI 活用の質問テンプレート（#7273）を足して 38 項目。
-  expect(menuIconSignatures).toHaveLength(38);
+  // セキュリティ設定の安全チェック（#5063）、運用設定の監査ログ（#7231）、AI 活用の質問テンプレート（#7273）を足し、
+  // 質問分類モデル管理（#7443）を消して 37 項目。
+  expect(menuIconSignatures).toHaveLength(37);
   expect(new Set(menuIconSignatures).size).toBe(menuIconSignatures.length);
 
   for (const section of ["データ準備", "AI 活用", "改善・運用", "セキュリティ設定", "ユーザーとロール", "運用設定", "システム設定"]) {
@@ -184,7 +185,7 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
   }
   expect(adminSqlBox.y).toBeLessThan(tableManagementBox.y);
 
-  for (const label of ["フィードバック管理", "質問分類モデル管理", "SQL 生成評価"]) {
+  for (const label of ["フィードバック管理", "SQL 生成評価"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(sidebar.getByRole("link", { name: "安全境界" })).toHaveCount(0);
@@ -360,7 +361,6 @@ test("セクション折りたたみで所属項目だけを隠し、他セク�
   await expect(sidebar.getByText("テーブルの管理", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("SQL 生成", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("フィードバック管理", { exact: true })).toBeHidden();
-  await expect(sidebar.getByText("質問分類モデル管理", { exact: true })).toBeHidden();
   await expect(sidebar.getByText("OCI 認証", { exact: true })).toBeHidden();
 
   await sidebar.getByRole("button", { name: "セキュリティ設定 を展開" }).click();

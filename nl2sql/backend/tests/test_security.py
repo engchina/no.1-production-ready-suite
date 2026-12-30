@@ -785,6 +785,24 @@ def test_dashboard_permission_is_retired_for_appearance_settings() -> None:
     assert role.permissions == {"menu.settings_appearance"}
 
 
+def test_question_classifier_permission_is_retired_without_replacement() -> None:
+    """消した権限（D-7443）を含むロールも保存でき、代わりの権限は付かない。"""
+
+    assert "menu.question_classifier_models" not in ALL_PERMISSION_CODES
+
+    service = _service()
+    actor, _, _ = _login(service)
+    role = service.create_role(
+        role_code="LEGACY_CLASSIFIER",
+        display_name="旧分類モデル",
+        description="",
+        permissions={"menu.question_classifier_models", "menu.query"},
+        entitlements=[],
+        actor=actor,
+    )
+    assert role.permissions == {"menu.query"}
+
+
 def test_stale_permission_codes_are_hidden_from_role_api_and_principals() -> None:
     service = _service()
     store = service.store
@@ -2380,8 +2398,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
     # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
     # 確かめる）。
-    assert len(mounted) == 289
-    assert len(ROUTE_PERMISSIONS) == 276
+    assert len(mounted) == 276
+    assert len(ROUTE_PERMISSIONS) == 263
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2566,11 +2584,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
         "/nl2sql/feedback/{history_id}",
         {"nl2sql.feedback.manage", "nl2sql.feedback.write"},
     ),
-    (
-        "DELETE",
-        "/nl2sql/classifier/training-data/{example_id}",
-        {"menu.question_classifier_models"},
-    ),
     ("GET", "/nl2sql/quality-evaluations/{job_id}/results.xlsx", {"menu.evaluation"}),
     ("POST", "/nl2sql/reverse/deep", {"menu.sql_to_question"}),
     ("GET", "/nl2sql/history", {"menu.history", "nl2sql.feedback.manage", "nl2sql.query.generate"}),
@@ -2584,7 +2597,6 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
     ),
     ("POST", "/nl2sql/query-sessions/{session_id}/execute", {"nl2sql.sql.execute"}),
     ("PATCH", "/nl2sql/query-sessions/{session_id}/intent", {"nl2sql.query.generate"}),
-    ("POST", "/nl2sql/recommend-profile", {"nl2sql.query.generate"}),
     (
         "POST",
         "/nl2sql/demo/learning",

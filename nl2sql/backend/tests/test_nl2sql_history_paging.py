@@ -504,7 +504,6 @@ def test_history_route_rejects_invalid_sort(sort: str, direction: str) -> None:
     [
         "/api/nl2sql/history",
         "/api/nl2sql/feedback",
-        "/api/nl2sql/classifier/training-candidates",
         "/api/nl2sql/quality-evaluations",
         "/api/nl2sql/quality-evaluations/missing-job/results",
         "/api/nl2sql/select-ai/feedback?profile_name=DEFAULT",
@@ -512,7 +511,6 @@ def test_history_route_rejects_invalid_sort(sort: str, direction: str) -> None:
     ids=[
         "history",
         "feedback",
-        "candidates",
         "quality-jobs",
         "quality-results",
         "select-ai-feedback",

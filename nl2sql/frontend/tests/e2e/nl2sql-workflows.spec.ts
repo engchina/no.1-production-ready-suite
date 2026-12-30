@@ -34,7 +34,6 @@ import { expectDbObjectToolbarLayout, withListToolbarFilters } from "./_helpers/
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
-  jumpToPage,
   measureHorizontalOverflow,
 } from "../../../../platform/packages/ui/e2e/layout-checks";
 
@@ -118,13 +117,6 @@ async function clickPageHeaderAction(page: Page, testId: string, name: string) {
     return;
   }
   await actions.getByRole("button", { name: "その他の操作" }).click();
-  await page.getByRole("menuitem", { name, exact: true }).click();
-}
-
-async function clickRowAction(page: Page, testId: string, name: string) {
-  const trigger = page.getByTestId(`${testId}-trigger`);
-  await expect(trigger).toBeVisible();
-  await trigger.click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
@@ -541,10 +533,6 @@ interface MockApiState {
   analyzePayload: Record<string, unknown> | null;
   reversePayload: Record<string, unknown> | null;
   reverseDeepPayload: Record<string, unknown> | null;
-  classifierTrainingImportBody: string | null;
-  classifierFeedbackImportPayload: Record<string, unknown> | null;
-  classifierTrainingDeleteId: string | null;
-  classifierModelListRequests: number;
 }
 
 const safety = {
@@ -709,25 +697,6 @@ const longHistoryItem = {
   admin_feedback_updated_at: "2026-06-21T10:02:00.000Z",
 };
 
-const classifierTrainingExamples = Array.from({ length: 102 }, (_, index) => {
-  const number = index + 1;
-  const paddedNumber = String(number).padStart(2, "0");
-  return {
-    id: `example-${String(number).padStart(3, "0")}`,
-    category: index % 2 === 0 ? "既定プロファイル" : "入金管理",
-    text:
-      index === 0
-        ? "ページング対象 01: 請求金額が大きい取引先を見たい"
-        : index === 1
-          ? "ページング対象 02: 未入金の請求を確認したい"
-          : `ページング対象 ${paddedNumber}: 訓練データ確認 ${number}`,
-    profile_id: index % 2 === 0 ? "default" : "payment",
-    profile_name: index % 2 === 0 ? "既定プロファイル" : "入金管理",
-    profile_category: index % 2 === 0 ? "既定プロファイル" : "入金管理",
-    source: "training_data.xlsx",
-  };
-});
-
 /**
  * ジョブの応答（`job_id`・`status`・`steps`）の処理の経過の span を、mock の backend と同じく mock の span の表に書く
  * （#3226 の案 A。画面は `.../trace` で読む）。実行履歴の行（`id` と `progress_events`）も行の ID で書く。
@@ -875,23 +844,10 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
     analyzePayload: null,
     reversePayload: null,
     reverseDeepPayload: null,
-    classifierTrainingImportBody: null,
-    classifierFeedbackImportPayload: null,
-    classifierTrainingDeleteId: null,
-    classifierModelListRequests: 0,
   };
-  let classifierExamples: Record<string, unknown>[] = [...classifierTrainingExamples];
-  let classifierIsStale = false;
-  let feedbackCandidateAdded = false;
   let appAdminFeedbackRating: "good" | "bad" | null = "good";
   let appAdminFeedbackContent = "管理者確認済み";
   let appAdminFeedbackUpdatedAt = "2026-06-21T10:03:00.000Z";
-  const classifierTrainingDataResponse = () => ({
-    total_examples: classifierExamples.length,
-    categories: Array.from(new Set(classifierExamples.map((example) => String(example.category)))),
-    warnings: [],
-    examples: classifierExamples,
-  });
   const sampleObjects = ["DEPARTMENT", "EMPLOYEE", "PROJECT", "V_EMP_DEPT", "V_DEPT_PROJECT"];
   const sampleSql = {
     tables: [
@@ -1697,8 +1653,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
           admin_feedback_rating: appAdminFeedbackRating,
           admin_feedback_content: appAdminFeedbackContent,
           admin_feedback_updated_at: appAdminFeedbackUpdatedAt,
-          training_status: feedbackCandidateAdded ? "added" : "pending",
-          training_example_id: feedbackCandidateAdded ? "feedback-hist-001" : "",
         },
         {
           ...historyItem,
@@ -1714,8 +1668,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
           admin_feedback_rating: null,
           admin_feedback_content: "",
           admin_feedback_updated_at: "",
-          training_status: "pending",
-          training_example_id: "",
         },
       ];
       const items = appFeedbackRows.filter((item) => {
@@ -1835,194 +1787,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       indexed_count: 0,
     });
   });
-  await page.route("**/api/nl2sql/classifier", (route) =>
-    fulfillJson(route, {
-      ready: true,
-      trained: true,
-      stale: classifierIsStale,
-      classifier_version: "classifier-001",
-      updated_at: "2026-06-21T10:00:00.000Z",
-      example_count: classifierExamples.length,
-      trained_example_count: classifierTrainingExamples.length,
-      pending_change_count: classifierExamples.length - classifierTrainingExamples.length,
-      category_count: 2,
-      categories: ["既定プロファイル", "入金管理"],
-      embedding_model: "deterministic-hash-1536",
-      vector_dimension: 1536,
-      persistence_mode: "memory",
-      recommendation_source: "classifier",
-      metrics: { training_accuracy: 1 },
-      warnings: [],
-    })
-  );
-  await page.route("**/api/nl2sql/classifier/models", (route) => {
-    state.classifierModelListRequests += 1;
-    return route.abort();
-  });
-  await page.route("**/api/nl2sql/classifier/training-data", (route) =>
-    fulfillJson(route, classifierTrainingDataResponse())
-  );
-  await page.route("**/api/nl2sql/classifier/training-data/*", (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.pathname.endsWith("/from-feedback") || url.pathname.endsWith("/import")) {
-      return route.fallback();
-    }
-
-    const id = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
-    if (request.method() === "PATCH") {
-      const payload = request.postDataJSON() as Record<string, unknown>;
-      const profile = profiles.find((item) => item.id === payload.profile_id);
-      classifierExamples = classifierExamples.map((example) =>
-        example.id === id
-          ? {
-              ...example,
-              text: payload.text ?? example.text,
-              profile_id: payload.profile_id ?? example.profile_id,
-              profile_name: profile?.name ?? example.profile_name,
-              profile_category: profile?.category ?? example.profile_category,
-              category: profile?.category ?? example.category,
-              updated_at: "2026-06-21T10:07:00.000Z",
-            }
-          : example
-      );
-      classifierIsStale = true;
-      return fulfillJson(route, classifierTrainingDataResponse());
-    }
-    if (request.method() === "DELETE") {
-      state.classifierTrainingDeleteId = id;
-      classifierExamples = classifierExamples.filter((example) => example.id !== id);
-      classifierIsStale = true;
-      return fulfillJson(route, classifierTrainingDataResponse());
-    }
-
-    return route.fallback();
-  });
-  await page.route("**/api/nl2sql/classifier/training-candidates*", (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          history_id: "hist-001",
-          question: "履歴から再実行したい請求金額",
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          feedback_rating: "good",
-          feedback_comment: "SQL は期待通りです",
-          created_at: historyItem.created_at,
-          status: feedbackCandidateAdded ? "added" : "pending",
-          training_example_id: feedbackCandidateAdded ? "feedback-hist-001" : "",
-          conflict_profile_ids: [],
-        },
-        {
-          history_id: "hist-conflict",
-          question: "競合している請求分類を確認したい",
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          feedback_rating: "good",
-          feedback_comment: "Profile の確認が必要です",
-          created_at: historyItem.created_at,
-          status: "conflict",
-          training_example_id: "",
-          conflict_profile_ids: ["payment"],
-        },
-        {
-          history_id: "hist-source-changed",
-          question: "元 feedback が変更された質問",
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          feedback_rating: "bad",
-          feedback_comment: "後から bad に変更",
-          created_at: historyItem.created_at,
-          status: "source_changed",
-          training_example_id: "feedback-source-changed",
-          conflict_profile_ids: [],
-        },
-      ],
-      total: 3,
-      next_cursor: "",
-      pending_count: feedbackCandidateAdded ? 0 : 1,
-      added_count: feedbackCandidateAdded ? 1 : 0,
-      attention_count: 2,
-    })
-  );
-  await page.route("**/api/nl2sql/classifier/training-data/from-feedback", (route) => {
-    state.classifierFeedbackImportPayload = route.request().postDataJSON() as Record<string, unknown>;
-    feedbackCandidateAdded = true;
-    classifierIsStale = true;
-    classifierExamples = [
-      ...classifierExamples,
-      {
-        id: "feedback-hist-001",
-        category: "既定プロファイル",
-        text: "履歴から再実行したい請求金額",
-        profile_id: "default",
-        profile_name: "既定プロファイル",
-        source: "feedback:hist-001",
-        source_type: "feedback",
-        source_history_id: "hist-001",
-        created_at: "2026-06-21T10:06:00.000Z",
-        updated_at: "2026-06-21T10:06:00.000Z",
-      },
-    ];
-    return fulfillJson(route, {
-      imported_count: 1,
-      skipped_count: 0,
-      conflict_count: 0,
-      results: [
-        {
-          history_id: "hist-001",
-          status: "added",
-          training_example_id: "feedback-hist-001",
-          profile_id: "default",
-          message: "",
-        },
-      ],
-    });
-  });
-  await page.route("**/api/nl2sql/classifier/training-data/import", (route) => {
-    state.classifierTrainingImportBody = route.request().postDataBuffer()?.toString("utf8") ?? "";
-    return fulfillJson(route, {
-      imported_count: 1,
-      skipped_count: 0,
-      total_examples: classifierTrainingExamples.length + 1,
-      categories: ["既定プロファイル", "入金管理"],
-      warnings: [],
-      examples: [],
-    });
-  });
-  await page.route("**/api/nl2sql/classifier/train", (route) => {
-    classifierIsStale = false;
-    return fulfillJson(route, {
-      ready: true,
-      trained: true,
-      stale: false,
-      classifier_version: "classifier-002",
-      updated_at: "2026-06-21T10:05:00.000Z",
-      example_count: classifierExamples.length,
-      trained_example_count: classifierExamples.length,
-      pending_change_count: 0,
-      category_count: 2,
-      categories: ["既定プロファイル", "入金管理"],
-      embedding_model: "deterministic-hash-1536",
-      vector_dimension: 1536,
-      persistence_mode: "memory",
-      recommendation_source: "classifier",
-      metrics: { training_accuracy: 1 },
-      warnings: [],
-    });
-  });
-  await page.route("**/api/nl2sql/classifier/predict", (route) =>
-    fulfillJson(route, {
-      recommendation_source: "classifier",
-      classifier_version: "classifier-002",
-      predicted_category: "既定プロファイル",
-      confidence: 0.92,
-      candidates: [
-        { category: "既定プロファイル", score: 0.92, profile_id: "default", profile_name: "既定プロファイル" },
-      ],
-      warnings: [],
-    })
-  );
   await page.route("**/api/nl2sql/select-ai/profiles/refresh**", (route) =>
     fulfillJson(route, {
       refreshed: true,
@@ -2272,30 +2036,6 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       warnings: [],
     });
   });
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "default",
-      recommended_profile_name: "既定プロファイル",
-      recommended_profile_category: "既定プロファイル",
-      confidence: 0.94,
-      reason: "請求関連の語彙に一致しました。",
-      rewritten_question: "請求金額を一覧で見たい",
-      recommended_allowed_objects: {
-        table_names: ["INVOICES"],
-        columns: { INVOICES: ["TOTAL_AMOUNT"] },
-      },
-      candidates: [
-        {
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          category: "既定プロファイル",
-          score: 0.94,
-          matched_terms: ["請求金額"],
-          allowed_tables: ["INVOICES"],
-        },
-      ],
-    })
-  );
   await page.route("**/api/nl2sql/analyze", (route) => {
     state.analyzePayload = route.request().postDataJSON() as Record<string, unknown>;
     return fulfillJson(route, {
@@ -3786,9 +3526,6 @@ test("最後のプロファイル削除後は作成案内を表示して検索�
 
   const workspace = page.getByTestId("nl2sql-workspace-shell");
   await nl2sqlQuestionInput(page).fill("未入金の請求を確認したい");
-  await expect(
-    workspace.getByRole("button", { name: "プロファイルを自動判定" })
-  ).toBeDisabled();
   await expect(workspace.getByRole("button", { name: "SQL プレビュー" })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "質問を解釈" })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "SQL を生成して実行" })).toBeDisabled();
@@ -3808,129 +3545,7 @@ test("最後のプロファイル削除後は作成案内を表示して検索�
   await expect(page).toHaveURL(/\/profiles\?profile=new$/);
 });
 
-test("質問から業務プロファイルを自動判定して選択できる", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  const paymentProfile = {
-    ...profiles[0],
-    id: "payment",
-    name: "入金管理",
-    category: "入金管理",
-    allowed_tables: ["INVOICES"],
-    allowed_views: [],
-  };
-  await page.unroute("**/api/nl2sql/profiles");
-  await page.route("**/api/nl2sql/profiles", (route) =>
-    fulfillJson(route, [profiles[0], paymentProfile])
-  );
-  await page.unroute("**/api/nl2sql/profiles/search?*");
-  await page.route("**/api/nl2sql/profiles/search?*", (route) =>
-    fulfillJson(route, {
-      items: [profiles[0]].map((profile) => ({
-        id: profile.id,
-        name: profile.name,
-        category: profile.category,
-        description: profile.description,
-        archived: false,
-        allowed_table_count: profile.allowed_tables.length,
-        allowed_view_count: profile.allowed_views.length,
-        glossary_count: Object.keys(profile.glossary).length,
-        few_shot_count: profile.few_shot_examples.length,
-        version: 1,
-        etag: `etag-${profile.id}`,
-        updated_at: "2026-06-21T10:00:00.000Z",
-      })),
-      next_cursor: null,
-      total: 1,
-      change_token: 1,
-    })
-  );
-  await page.unroute("**/api/nl2sql/profiles/*/usage-context");
-  await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => {
-    const profileId = decodeURIComponent(
-      new URL(route.request().url()).pathname.split("/").at(-2) ?? ""
-    );
-    const profile = profileId === "payment" ? paymentProfile : profiles[0];
-    return fulfillJson(route, {
-      id: profile.id,
-      name: profile.name,
-      category: profile.category,
-      description: profile.description,
-      allowed_tables: profile.allowed_tables,
-      allowed_views: profile.allowed_views,
-      archived: profile.archived,
-      object_scope_version: profileId === "payment" ? 2 : 1,
-      version: 1,
-      etag: `etag-${profile.id}`,
-      updated_at: "2026-06-21T10:00:00.000Z",
-    });
-  });
-  await page.route("**/api/nl2sql/profiles/payment", (route) => fulfillJson(route, paymentProfile));
-  let recommendRequests = 0;
-  await page.unroute("**/api/nl2sql/recommend-profile");
-  await page.route("**/api/nl2sql/recommend-profile", (route) => {
-    recommendRequests += 1;
-    return fulfillJson(route, {
-      recommended_profile_id: "payment",
-      recommended_profile_name: "入金管理",
-      recommended_profile_category: "入金管理",
-      confidence: 0.82,
-      reason: "入金関連の語彙に一致しました。",
-      rewritten_question: "",
-      recommended_allowed_objects: { table_names: ["INVOICES"], columns: {} },
-      candidates: [],
-      recommendation_source: "classifier",
-    });
-  });
-
-  await page.goto("/query");
-  const profileSelect = page.locator("#nl2sql-profile-select");
-  await expectSelectFieldValue(profileSelect, "default");
-
-  const detect = page.getByRole("button", { name: "プロファイルを自動判定" });
-  await expect(detect).toBeDisabled(); // 質問未入力では押せない
-  await nl2sqlQuestionInput(page).fill("未入金の請求を確認したい");
-  await detect.click();
-
-  await expectSelectFieldValue(profileSelect, "payment");
-  await expect(profileSelect).toHaveText("入金管理（入金管理）");
-  await expect(page.getByText(/^選択中の表/)).toHaveCount(0);
-  await expect(page.getByText(/^参照可能な表/)).toHaveCount(0);
-  await expect(page.getByText(/入金管理（入金管理） を選択しました/)).toBeVisible();
-  await page.waitForTimeout(700);
-  expect(recommendRequests).toBe(1);
-});
-
-test("業務プロファイル自動判定が現在の profile と同じなら selection を変更しない", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  await page.unroute("**/api/nl2sql/recommend-profile");
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "default",
-      recommended_profile_name: "既定プロファイル",
-      recommended_profile_category: "既定プロファイル",
-      confidence: 0.91,
-      reason: "請求関連の語彙に一致しました。",
-      rewritten_question: "",
-      recommended_allowed_objects: { table_names: ["INVOICES"], columns: {} },
-      candidates: [],
-      recommendation_source: "deterministic",
-    })
-  );
-
-  await page.goto("/query");
-  await expectSelectFieldValue(page.locator("#nl2sql-profile-select"), "default");
-  await expect(page.getByText(/^選択中の表/)).toHaveCount(0);
-
-  await nl2sqlQuestionInput(page).fill("請求金額を一覧で確認したい");
-  await page.getByRole("button", { name: "プロファイルを自動判定" }).click();
-
-  await expectSelectFieldValue(page.locator("#nl2sql-profile-select"), "default");
-  await expect(page.getByText(/^選択中の表/)).toHaveCount(0);
-  await expect(page.getByText(/既定プロファイル（既定プロファイル） は既に選択されています/)).toBeVisible();
-  await expect(page.getByText(/既定プロファイル（既定プロファイル） を選択しました/)).toHaveCount(0);
-});
-
-test("推薦適用後に手動で profile を切り替えると古い選択表を送信しない", async ({ page }) => {
+test("profile を切り替えると古い選択表を送信しない", async ({ page }) => {
   const api = await mockNl2SqlApi(page);
   const hrProfile = {
     ...profiles[0],
@@ -3991,25 +3606,11 @@ test("推薦適用後に手動で profile を切り替えると古い選択表�
       updated_at: "2026-06-21T10:00:00.000Z",
     });
   });
-  await page.unroute("**/api/nl2sql/recommend-profile");
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "hr",
-      recommended_profile_name: "人事プロファイル",
-      recommended_profile_category: "人事",
-      confidence: 0.84,
-      reason: "従業員情報に一致しました。",
-      rewritten_question: "",
-      recommended_allowed_objects: { table_names: ["APP.EMPLOYEE"], columns: {} },
-      candidates: [],
-      recommendation_source: "deterministic",
-    })
-  );
 
   await page.goto("/query");
   const profileSelect = page.locator("#nl2sql-profile-select");
   await nl2sqlQuestionInput(page).fill("従業員情報の一覧");
-  await page.getByRole("button", { name: "プロファイルを自動判定" }).click();
+  await chooseSelectFieldOption(profileSelect, "hr");
   await expectSelectFieldValue(profileSelect, "hr");
   await expect(page.getByText(/^選択中の表/)).toHaveCount(0);
 
@@ -4021,80 +3622,6 @@ test("推薦適用後に手動で profile を切り替えると古い選択表�
 
   await expect.poll(() => api.jobPayload?.profile_id).toBe("pm");
   expect(api.jobPayload?.allowed_objects).toEqual({ table_names: [], columns: {} });
-});
-
-test("低信頼度の業務プロファイル自動判定は選択を変更しない", async ({ page }) => {
-  await mockNl2SqlApi(page);
-  const paymentProfile = {
-    ...profiles[0],
-    id: "payment",
-    name: "入金管理",
-    category: "入金管理",
-    allowed_tables: ["INVOICES"],
-    allowed_views: [],
-  };
-  await page.unroute("**/api/nl2sql/profiles");
-  await page.route("**/api/nl2sql/profiles", (route) =>
-    fulfillJson(route, [profiles[0], paymentProfile])
-  );
-  await page.unroute("**/api/nl2sql/profiles/search?*");
-  await page.route("**/api/nl2sql/profiles/search?*", (route) =>
-    fulfillJson(route, {
-      items: [profiles[0], paymentProfile].map((profile) => ({
-        id: profile.id,
-        name: profile.name,
-        category: profile.category,
-        description: profile.description,
-        archived: false,
-        allowed_table_count: profile.allowed_tables.length,
-        allowed_view_count: profile.allowed_views.length,
-        glossary_count: Object.keys(profile.glossary).length,
-        few_shot_count: profile.few_shot_examples.length,
-        version: 1,
-        etag: `etag-${profile.id}`,
-        updated_at: "2026-06-21T10:00:00.000Z",
-      })),
-      next_cursor: null,
-      total: 2,
-      change_token: 1,
-    })
-  );
-  await page.route("**/api/nl2sql/profiles/payment", (route) => fulfillJson(route, paymentProfile));
-  await page.unroute("**/api/nl2sql/recommend-profile");
-  await page.route("**/api/nl2sql/recommend-profile", (route) =>
-    fulfillJson(route, {
-      recommended_profile_id: "payment",
-      recommended_profile_name: "入金管理",
-      recommended_profile_category: "入金管理",
-      confidence: 0.2,
-      reason: "入金関連の語彙に少し一致しました。",
-      rewritten_question: "",
-      recommended_allowed_objects: { table_names: ["INVOICES"], columns: {} },
-      candidates: [],
-      recommendation_source: "deterministic",
-    })
-  );
-
-  await page.goto("/query");
-  const profileSelect = page.locator("#nl2sql-profile-select");
-  await expectSelectFieldValue(profileSelect, "default");
-
-  const detect = page.getByRole("button", { name: "プロファイルを自動判定" });
-  await nl2sqlQuestionInput(page).fill("未入金の請求を確認したい");
-  await expect(detect).toBeEnabled();
-  await detect.click();
-
-  await expectSelectFieldValue(profileSelect, "default");
-  await expect(page.getByTestId("nl2sql-recommend-low-confidence")).toContainText(
-    "十分な信頼度で自動判定できませんでした"
-  );
-  // 固定面の warning Banner に一本化(同文の Toast と二重表示しない: messaging spec §0.6)。
-  await expect(page.getByText(/十分な信頼度で自動判定できませんでした/)).toHaveCount(1);
-  await expect(
-    page.getByRole("region", { name: "通知" }).getByRole("status")
-  ).toHaveCount(0);
-  await expect(page.getByText(/入金管理（入金管理） を選択しました/)).toHaveCount(0);
-  await expectNoHorizontalScroll(page);
 });
 
 for (const statusCode of [404, 410, 501, 503]) {
@@ -9438,11 +8965,6 @@ test("root route opens SQL generation and sidebar exposes feature surfaces", asy
   await expect(page.getByRole("link", { name: "管理 SQL を実行" })).toBeVisible();
   await expect(page.getByRole("link", { name: /フィードバック管理/ }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /フィードバック学習/ })).toHaveCount(0);
-  const navTexts = await page.locator("nav a").allTextContents();
-  expect(navTexts.findIndex((label) => label.includes("フィードバック管理"))).toBeLessThan(
-    navTexts.findIndex((label) => label.includes("質問分類モデル管理"))
-  );
-  await expect(page.getByRole("link", { name: /質問分類モデル管理/ }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /質問学習/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /エンジン運用/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /NL2SQL 接続診断/ })).toHaveCount(0);
@@ -10295,8 +9817,6 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   });
 
   await page.getByRole("tab", { name: "アプリ内フィードバック" }).click();
-  await expect(page.getByText("Embedding + LogisticRegression 分類器")).toHaveCount(0);
-  await expect(page.getByText("質問の学習候補")).toHaveCount(0);
   const feedbackFilters = page.getByTestId("feedback-app-filters");
   const feedbackSearch = feedbackFilters.getByRole("searchbox", { name: "履歴検索" });
   // 一覧の絞り込みは入力に合わせて適用する（「絞り込み」ボタンを置かない。#535）。
@@ -10315,26 +9835,18 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(page.getByText("既定プロファイル").last()).toBeVisible();
   await expect(page.getByLabel("生成 SQL")).toContainText("SELECT");
   await expect(page.getByTestId("app-feedback-selected-question")).toContainText("履歴から再実行したい請求金額");
-  await expect(page.getByText("確認待ち", { exact: true }).first()).toBeVisible();
   const appFeedbackActions = page.getByTestId("feedback-app-actions");
   const saveAppFeedbackButton = appFeedbackActions.getByRole("button", {
     name: "フィードバック保存",
   });
-  const openCandidateLink = appFeedbackActions.getByRole("link", { name: "学習候補で確認" });
   const appFeedbackMoreButton = appFeedbackActions.getByRole("button", { name: "その他の操作" });
   await expect(appFeedbackActions).toHaveClass(/\bborder-t\b/);
   // primary=bg-accent-emphasis / secondary=border-border-control(共有 Button)。いずれも lg。
   await expectLargeActionButton(saveAppFeedbackButton);
   await expect(saveAppFeedbackButton).toHaveClass(/\bbg-accent-emphasis\b/);
-  await expectLargeActionButton(openCandidateLink);
-  await expect(openCandidateLink).toHaveClass(/\bborder-border-control\b/);
   await expectLargeActionButton(appFeedbackMoreButton);
   await expect(appFeedbackMoreButton).toHaveClass(/\bborder-border-control\b/);
   await expect(appFeedbackActions.getByRole("button", { name: "フィードバックを解除" })).toHaveCount(0);
-  await expect(openCandidateLink).toHaveAttribute(
-    "href",
-    /question-classifier-models\?tab=candidates&history_id=hist-001/
-  );
   const appFeedbackEditorPane = page.getByTestId("app-feedback-editor-pane");
   await expect(appFeedbackEditorPane.getByText("利用者からの評価", { exact: true })).toBeVisible();
   await expect(appFeedbackEditorPane.getByText("管理者レビュー結果", { exact: true }).first()).toBeVisible();
@@ -10480,8 +9992,6 @@ test("feedback management keeps long query text contained in app feedback", asyn
       items: [
         {
           ...longHistoryItem,
-          training_status: "pending",
-          training_example_id: "",
         },
       ],
       total: 1,
@@ -10641,15 +10151,11 @@ test("app feedback uses the shared responsive pagination for offset pages", { ta
     ...historyItem,
     id: `single-page-feedback-${index + 1}`,
     question: `単一ページのフィードバック ${index + 1}`,
-    training_status: "pending",
-    training_example_id: "",
   }));
   const cursorPageItems = Array.from({ length: 201 }, (_, index) => ({
     ...historyItem,
     id: `cursor-feedback-${index + 1}`,
     question: `ページング対象 ${index + 1}`,
-    training_status: "pending",
-    training_example_id: "",
   }));
 
   await page.route(/\/api\/nl2sql\/feedback(?:\?.*)?$/, (route) => {
@@ -10816,7 +10322,6 @@ test("app feedback uses the full-width list and full-width detail at every width
   const mobileActionBar = page.getByTestId("feedback-app-actions");
   const mobileActionControls = [
     mobileActionBar.getByRole("button", { name: "フィードバック保存" }),
-    mobileActionBar.getByRole("link", { name: "学習候補で確認" }),
     mobileActionBar.getByRole("button", { name: "その他の操作" }),
   ];
   const mobileActionBarBox = await mobileActionBar.boundingBox();
@@ -10890,739 +10395,6 @@ test("legacy learning route redirects to feedback management", async ({ page }) 
   await expect(page).toHaveURL(/\/feedback-management$/);
   await expect(page.getByRole("heading", { name: "フィードバック管理" })).toBeVisible();
   await expect(page.getByRole("link", { name: /フィードバック学習/ })).toHaveCount(0);
-});
-
-test("question classifier training data follows the CATEGORY/TEXT contract", async ({ page }, testInfo) => {
-  const api = await mockNl2SqlApi(page);
-
-  await page.goto("/question-classifier-models");
-  await page.getByRole("tab", { name: "訓練データ" }).click();
-  const trainingWorkspace = page.getByRole("tabpanel", { name: "訓練データ" });
-
-  await expect(trainingWorkspace.getByRole("heading", { name: "訓練データ一覧" })).toBeVisible();
-  await expect(trainingWorkspace.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ })).toHaveCount(0);
-  await expect(trainingWorkspace.getByRole("link", { name: "Training JSONL 出力" })).toHaveCount(0);
-  await expect(trainingWorkspace.getByRole("link", { name: "Training XLSX 出力" })).toBeVisible();
-  await expect(
-    trainingWorkspace.getByText("旧モデル管理と同じ CATEGORY / TEXT 形式の訓練データを一覧・取込・出力します。")
-  ).toHaveCount(0);
-  await expect(trainingWorkspace.getByText("既存 training data を置き換える")).toBeVisible();
-  await expect(trainingWorkspace.getByTestId("qcm-training-file-field-input")).toHaveAttribute(
-    "accept",
-    ".xlsx"
-  );
-  await expect(trainingWorkspace.getByText(".XLSX", { exact: true })).toBeVisible();
-  const clearFilename = trainingWorkspace.getByRole("button", { name: "ファイル名表示を消去", exact: true });
-  await expect(clearFilename).toHaveText("ファイル名表示を消去");
-  await expect(clearFilename).toBeDisabled();
-
-  const replaceTrainingData = trainingWorkspace.getByRole("checkbox", {
-    name: "既存 training data を置き換える",
-  });
-  await replaceTrainingData.check();
-  await dropFiles(page, trainingWorkspace.getByTestId("qcm-training-file-field-dropzone"), [
-    {
-      name: "replacement.xlsx",
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      content: "mock xlsx",
-    },
-  ]);
-  const replaceDialog = page.getByRole("alertdialog");
-  await expect(replaceDialog.getByRole("heading", { name: "訓練データを置き換えますか" })).toBeVisible();
-  await expect(replaceDialog.getByText(/既存の訓練データ 102 件/u)).toBeVisible();
-  await replaceDialog.getByRole("button", { name: "キャンセル" }).click();
-  expect(api.classifierTrainingImportBody).toBeNull();
-  await expect(trainingWorkspace.getByText("選択中: replacement.xlsx")).toHaveCount(0);
-  await expect(trainingWorkspace.getByText("ページング対象 01: 請求金額が大きい取引先を見たい")).toBeVisible();
-  await replaceTrainingData.uncheck();
-
-  await dropFiles(page, trainingWorkspace.getByTestId("qcm-training-file-field-dropzone"), [
-    {
-      name: "training_data.csv",
-      type: "text/csv",
-      content: "CATEGORY,TEXT\n監査,監査ログを確認したい\n",
-    },
-  ]);
-  await expect(
-    trainingWorkspace.getByText(
-      "このファイル形式は使用できません。.XLSX ファイルを選択してください。"
-    )
-  ).toBeVisible();
-  await dropFiles(page, trainingWorkspace.getByTestId("qcm-training-file-field-dropzone"), [
-    {
-      name: "training_data.xlsx",
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      content: "mock xlsx",
-    },
-  ]);
-  await expect(page.getByText("訓練データを 1 件取り込みました（合計 103 件）。")).toBeVisible();
-  expect(api.classifierTrainingImportBody).toContain('name="file"');
-  expect(api.classifierTrainingImportBody).toContain('name="replace"');
-  expect(api.classifierTrainingImportBody).not.toContain('name="profile_id"');
-  await expect(trainingWorkspace.getByText("選択中: training_data.xlsx")).toBeVisible();
-  const mutationsAfterImport: string[] = [];
-  page.on("request", request => {
-    if (request.method() !== "GET" && request.url().includes("/classifier/training-data")) mutationsAfterImport.push(request.url());
-  });
-  await clearFilename.focus();
-  await expect(clearFilename).toBeFocused();
-  await page.screenshot({ path: testInfo.outputPath("training-filename-clear.png"), fullPage: true });
-  await clearFilename.press("Enter");
-  await expect(trainingWorkspace.getByText("選択中: training_data.xlsx")).toHaveCount(0);
-  await expect(clearFilename).toBeDisabled();
-  await expect(page.getByText("訓練データを 1 件取り込みました（合計 103 件）。")).toBeVisible();
-  await expect(trainingWorkspace.getByText("ページング対象 01: 請求金額が大きい取引先を見たい")).toBeVisible();
-  expect(mutationsAfterImport).toEqual([]);
-  await expectNoHorizontalScroll(page);
-
-  await page.setViewportSize({ width: 375, height: 900 });
-  await expect(page.getByRole("link", { name: "Training XLSX 出力" })).toBeVisible();
-  await expectNoHorizontalScroll(page);
-
-  await page.getByRole("tab", { name: "学習候補" }).click();
-  await expect(page.getByText("フィードバック学習候補", { exact: true })).toBeVisible();
-  await expect(page.getByText("履歴から再実行したい請求金額")).toBeVisible();
-  const conflictCandidate = page
-    .getByTestId("qcm-training-candidate")
-    .filter({ hasText: "競合している請求分類を確認したい" });
-  const changedCandidate = page
-    .getByTestId("qcm-training-candidate")
-    .filter({ hasText: "元 feedback が変更された質問" });
-  await expect(conflictCandidate.getByText("業務プロファイルの競合", { exact: true })).toBeVisible();
-  await expect(changedCandidate.getByText("元 feedback 変更あり", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("競合している請求分類を確認したい を選択")).toBeDisabled();
-  await expect(page.getByLabel("元 feedback が変更された質問 を選択")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "推薦・書き換え" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "類似履歴検索" })).toHaveCount(0);
-});
-
-test("question classifier model management page trains classifier and finds learning candidates", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  const api = await mockNl2SqlApi(page);
-  await page.unroute("**/api/nl2sql/classifier/predict");
-  await page.route("**/api/nl2sql/classifier/predict", (route) =>
-    fulfillJson(route, {
-      recommendation_source: "classifier",
-      classifier_version: "classifier-002",
-      predicted_category: "既定プロファイル",
-      confidence: 0.92,
-      candidates: Array.from({ length: 30 }, (_, index) => ({
-        category: index === 0 ? "既定プロファイル" : `候補カテゴリ ${index + 1}`,
-        score: index === 0 ? 0.92 : Math.max(0.1, 0.9 - index * 0.02),
-        profile_id: index === 0 ? "default" : `profile-${index + 1}`,
-        profile_name: index === 0 ? "既定プロファイル" : `候補プロファイル ${index + 1}`,
-      })),
-      warnings: [],
-    })
-  );
-
-  await page.goto("/question-learning");
-  await expect(page).toHaveURL(/\/question-classifier-models$/);
-  await expect(page.getByRole("heading", { name: "質問分類モデル管理" })).toBeVisible();
-  await expect(page.getByText("質問学習", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Model registry")).toHaveCount(0);
-  await expect(page.getByText("Legacy artifact 取込")).toHaveCount(0);
-  await expect(page.getByText("Model artifact 取込")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "モデル一覧" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "訓練データ" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "モデル学習" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "モデルテスト" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "学習候補" })).toBeVisible();
-  await expect(page.getByText("フィードバック保存")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "訓練データ一覧" })).toBeVisible();
-  const classifierStatus = page.getByTestId("qcm-model-status");
-  // PageHeaderStatusBadge は可視ラベル + sr-only 通知文の 2 重構造(意図的な a11y 設計)。
-  // 共有 StatusBadge 内のアイコン svg も aria-hidden を持つため、直下の可視ラベル wrapper に限定する。
-  await expect(classifierStatus.locator('> [aria-hidden="true"]')).toHaveText("学習済み");
-  await expect(page.getByText(/最終更新日時:/)).toBeVisible();
-  expect(api.classifierModelListRequests).toBe(0);
-
-  const trainingDataTab = page.getByRole("tab", { name: "訓練データ" });
-  await trainingDataTab.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "モデル学習" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: "モデル学習" })).toBeVisible();
-
-  await trainingDataTab.click();
-  await expect(page.getByRole("heading", { name: "訓練データ一覧" })).toBeVisible();
-  await expect(page.getByTestId("qcm-training-data-table").getByText("CATEGORY")).toBeVisible();
-  await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
-  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toHaveCount(0);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–100 / 102 件");
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1 / 2 ページ");
-  await page.getByTestId("qcm-training-data-pagination").getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toBeVisible();
-  await expect(page.getByText("請求金額が大きい取引先を見たい")).toHaveCount(0);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("101–102 / 102 件");
-  await page.getByTestId("qcm-training-data-pagination").getByRole("button", { name: "前へ" }).click();
-  await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
-  // ページ番号を入れて移る（共通の Pagination。#1891）。
-  await jumpToPage(page.getByTestId("qcm-training-data-pagination"), 2);
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("101–102 / 102 件");
-  await page.getByPlaceholder("CATEGORY / TEXT / SOURCE で絞り込み").fill("ページング対象");
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1–100 / 102 件");
-  await expect(page.getByTestId("qcm-training-data-pagination")).toContainText("1 / 2 ページ");
-  await expect(page.getByText("請求金額が大きい取引先を見たい")).toBeVisible();
-  await expect(page.getByText("ページング対象 101: 訓練データ確認 101")).toHaveCount(0);
-  // ヘッダーの「最新情報を取得」と、訓練データのパネルの「訓練データの最新情報を取得」は名前で区別できる（#1868）。
-  await expect(page.getByRole("button", { name: "最新情報を取得", exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: "訓練データの最新情報を取得" }).click();
-
-  await page.getByRole("tab", { name: "モデルテスト" }).click();
-  await page.getByRole("button", { name: "分類を試す" }).click();
-  await expect(page.getByText("信頼度 92%")).toBeVisible();
-  await expect(page.getByText("予測カテゴリ", { exact: true })).toBeVisible();
-  await expect(page.locator("td").filter({ hasText: /^92%$/ }).first()).toBeVisible();
-  const testCandidates = page.getByTestId("qcm-test-candidates-scroll-region");
-  await expect(testCandidates.locator("tbody tr")).toHaveCount(30);
-  await expectInformationTableRowLimit(
-    testCandidates,
-    "tbody tr",
-    expectedInformationRows(testInfo)
-  );
-
-  await page.getByRole("tab", { name: "学習候補" }).click();
-  await expect(page.getByText("フィードバック学習候補", { exact: true })).toBeVisible();
-  await expect(page.getByText("履歴から再実行したい請求金額")).toBeVisible();
-  await page.getByLabel("履歴から再実行したい請求金額 を選択").check();
-  await page.getByRole("button", { name: "選択した 1 件を追加" }).click();
-  const addDialog = page.getByRole("alertdialog", { name: "訓練データへ追加しますか" });
-  await expect(addDialog).toBeVisible();
-  await addDialog.getByRole("button", { name: "選択した候補を追加" }).click();
-  await expect(page.getByText("1 件を訓練データへ追加しました。")).toBeVisible();
-  expect(api.classifierFeedbackImportPayload).toEqual({
-    items: [{ history_id: "hist-001", profile_id: "default" }],
-  });
-  await expect(classifierStatus.locator('> [aria-hidden="true"]')).toHaveText("学習済み・再学習待ち");
-  await expect(page.getByRole("button", { name: "推薦・書き換え" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "類似履歴検索" })).toHaveCount(0);
-
-  await page.getByRole("tab", { name: "訓練データ" }).click();
-  await page.getByPlaceholder("CATEGORY / TEXT / SOURCE で絞り込み").fill("履歴から再実行");
-  await expect(page.getByText("SQL feedback", { exact: true })).toBeVisible();
-  await expect(page.getByText("feedback:hist-001", { exact: true })).toBeVisible();
-
-  await page.getByRole("tab", { name: "モデル学習" }).click();
-  await page.getByRole("button", { name: "Classifier 学習" }).click();
-  await expect(page.getByText("LogisticRegression classifier を学習しました。")).toBeVisible();
-  await expect(classifierStatus.locator('> [aria-hidden="true"]')).toHaveText("学習済み");
-
-  await page.setViewportSize({ width: 375, height: 900 });
-  await page.getByRole("tab", { name: "訓練データ" }).click();
-  await expect(page.getByRole("link", { name: "Training XLSX 出力" })).toBeVisible();
-  await expect(page.getByText("Legacy artifact 取込")).toHaveCount(0);
-  await expect(page.getByText("Model artifact 取込")).toHaveCount(0);
-  await expectNoHorizontalScroll(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/question-classifier-models");
-  await expect(page.getByRole("heading", { name: "訓練データ一覧" })).toBeVisible();
-  expect(api.classifierModelListRequests).toBe(0);
-  // 検索語は作業状態に残る（#1891）。画面を開き直しても前の検索語のままなので、消してから全件を見る。
-  const trainingSearch = page.getByPlaceholder("CATEGORY / TEXT / SOURCE で絞り込み");
-  await expect(trainingSearch).toHaveValue("履歴から再実行");
-  await trainingSearch.fill("");
-  await trainingSearch.press("Enter");
-
-  const firstTrainingRow = page
-    .getByTestId("qcm-training-data-table")
-    .locator("tbody tr")
-    .filter({ hasText: "請求金額が大きい取引先を見たい" });
-  await expect(firstTrainingRow).toBeVisible();
-  await expect(firstTrainingRow.getByRole("button", { name: "編集", exact: true })).toHaveCount(0);
-  await expect(firstTrainingRow.getByRole("button", { name: "削除", exact: true })).toHaveCount(0);
-  await firstTrainingRow.getByTestId("qcm-training-row-actions-example-001-trigger").click();
-  const editTrainingMenuItem = page.getByRole("menuitem", { name: "編集", exact: true });
-  const deleteTrainingMenuItem = page.getByRole("menuitem", { name: "削除", exact: true });
-  await expect(editTrainingMenuItem).toBeVisible();
-  await expect(deleteTrainingMenuItem).toBeVisible();
-  await expect(deleteTrainingMenuItem).toHaveAttribute("data-entity-action-tone", "danger");
-  await editTrainingMenuItem.click();
-  await expect(firstTrainingRow.getByRole("button", { name: "保存", exact: true })).toBeVisible();
-  await firstTrainingRow.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await clickRowAction(page, "qcm-training-row-actions-example-001", "削除");
-  const deleteTrainingDialog = page.getByRole("alertdialog", { name: "訓練データを削除しますか" });
-  await expect(deleteTrainingDialog).toBeVisible();
-  await deleteTrainingDialog.getByRole("button", { name: "削除", exact: true }).click();
-  await expect(page.getByText("訓練データを削除しました。モデルは再学習待ちです。")).toBeVisible();
-  expect(api.classifierTrainingDeleteId).toBe("example-001");
-  await expect(page.getByText("請求金額が大きい取引先を見たい")).toHaveCount(0);
-  await expectNoHorizontalScroll(page);
-});
-
-test("question classifier model management shows the training failure under the train button", { tag: "@responsive" }, async ({
-  page,
-}) => {
-  await mockNl2SqlApi(page);
-  const trainingError = "LogisticRegression には 2 category 以上の training data が必要です。";
-  await page.unroute("**/api/nl2sql/classifier/train");
-  await page.route("**/api/nl2sql/classifier/train", (route) =>
-    route.fulfill({
-      status: 422,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: null,
-        error_messages: [trainingError],
-      }),
-    })
-  );
-
-  await page.goto("/question-classifier-models");
-  await page.getByRole("tab", { name: "モデル学習" }).click();
-  await page.getByRole("button", { name: "Classifier 学習" }).click();
-
-  // 失敗は学習のボタンの直下（モデル学習のタブの中）に 1 か所だけ出し、ページ先頭・Toast に重ねない（messaging.md §10.1、#724）。
-  const trainPanel = page.getByRole("tabpanel", { name: "モデル学習" });
-  await expect(trainPanel.getByRole("alert")).toContainText(trainingError);
-  await expect(page.locator("main").getByRole("alert")).toHaveCount(1);
-  await expect(
-    page.getByRole("region", { name: "通知" }).getByRole("alert").filter({ hasText: trainingError })
-  ).toHaveCount(0);
-  const trainButtonBox = await trainPanel.getByRole("button", { name: "Classifier 学習" }).boundingBox();
-  const alertBox = await trainPanel.getByRole("alert").boundingBox();
-  expect(trainButtonBox && alertBox && alertBox.y > trainButtonBox.y).toBeTruthy();
-  await expectNoHorizontalScroll(page);
-});
-
-test("question classifier training shows the elapsed time while the model is trained", async ({
-  page,
-}) => {
-  await mockNl2SqlApi(page);
-  // 学習の応答を止めて、実行中の表示（#376）を確かめてから既定の mock へ渡す。
-  let release: () => void = () => {};
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/api/nl2sql/classifier/train", async (route) => {
-    await released;
-    await route.fallback();
-  });
-
-  await page.goto("/question-classifier-models");
-  await page.getByRole("tab", { name: "モデル学習" }).click();
-  await page.getByRole("button", { name: "Classifier 学習" }).click();
-
-  const processing = page.getByTestId("qcm-train-processing");
-  await expect(processing).toContainText("質問の embedding を作成し、分類モデルを学習しています");
-  await expect(processing.getByRole("timer")).toHaveAccessibleName(/経過時間 \d{2}:\d{2}/u);
-  await expect(processing).toHaveAttribute("data-processing-activity-icon", "none");
-  await expectNoHorizontalScroll(page);
-
-  release();
-  await expect(processing).toHaveCount(0);
-});
-
-test("learning candidates keep long query text clear of selection controls", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "desktop project covers desktop and 375px geometry");
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await mockNl2SqlApi(page);
-  await page.route("**/api/nl2sql/classifier/training-candidates*", (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          history_id: longHistoryItem.id,
-          question: longHistoryItem.question,
-          profile_id: "default",
-          profile_name: "既定プロファイル",
-          profile_category: "既定プロファイル",
-          feedback_rating: "good",
-          feedback_comment: longHistoryItem.feedback_comment,
-          created_at: longHistoryItem.created_at,
-          status: "pending",
-          training_example_id: "",
-          conflict_profile_ids: [],
-        },
-      ],
-      total: 1,
-      next_cursor: "",
-      pending_count: 1,
-      added_count: 0,
-      attention_count: 0,
-    })
-  );
-
-  await page.goto("/question-classifier-models?tab=candidates");
-  const candidate = page.getByTestId("qcm-training-candidate").first();
-  const question = candidate.getByTestId("qcm-candidate-question");
-  const checkbox = candidate.getByRole("checkbox");
-  const profile = candidate.getByRole("button", { name: /^追加する業務プロファイル(?:\s|$)/ });
-  const candidateBulkBar = page.getByTestId("qcm-candidate-bulk-actions");
-  const candidateBulkActions = page.getByTestId("qcm-candidate-page-selection-actions");
-  const addSelectedButton = page.getByRole("button", { name: "選択した 0 件を追加" });
-  const expectCandidateBulkLayout = async (expectTrailingAction: boolean) => {
-    const [barBox, actionsBox, addButtonBox] = await Promise.all([
-      candidateBulkBar.boundingBox(),
-      candidateBulkActions.boundingBox(),
-      addSelectedButton.boundingBox(),
-    ]);
-    expect(barBox).not.toBeNull();
-    expect(actionsBox).not.toBeNull();
-    expect(addButtonBox).not.toBeNull();
-    // 帯は枠も内側の余白も持たない（#6182）。操作は帯の左端から始まる。
-    expect(Math.abs(actionsBox!.x - barBox!.x)).toBeLessThanOrEqual(1);
-    if (expectTrailingAction) {
-      expect(
-        Math.abs(addButtonBox!.x + addButtonBox!.width - (barBox!.x + barBox!.width))
-      ).toBeLessThanOrEqual(1);
-    }
-  };
-  await expect(question).toContainText("対象テーブル");
-  await expectQuestionClamp(question, longHistoryItem.question, 1);
-  await expect(checkbox).toBeVisible();
-  await expect(profile).toBeVisible();
-  await expectHorizontallyContained(question, candidate);
-  await expectHorizontallyContained(profile, candidate);
-  await expectCandidateBulkLayout(true);
-  await expectNoHorizontalScroll(page);
-
-  await page.setViewportSize({ width: 375, height: 900 });
-  await expect(question).toBeVisible();
-  await expect(checkbox).toBeVisible();
-  await expect(profile).toBeVisible();
-  await expectHorizontallyContained(question, candidate);
-  await expectHorizontallyContained(profile, candidate);
-  await expectCandidateBulkLayout(false);
-  await expectNoHorizontalScroll(page);
-});
-
-test("learning candidates use the shared responsive list, filters, paging, and recovery states", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "desktop context covers both 1440px and 375px geometry");
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await mockNl2SqlApi(page);
-
-  await page.unroute("**/api/nl2sql/profiles");
-  await page.route("**/api/nl2sql/profiles", (route) =>
-    fulfillJson(route, [
-      { ...profiles[0], category: "請求カテゴリ" },
-      {
-        ...profiles[0],
-        id: "payment",
-        name: "入金管理",
-        category: "入金カテゴリ",
-      },
-    ])
-  );
-  // 候補の Profile picker は増分 API(/profiles/search)から一覧を取るため、こちらも同じ内容で上書きする。
-  await page.unroute("**/api/nl2sql/profiles/search?*");
-  await page.route("**/api/nl2sql/profiles/search?*", (route) =>
-    fulfillJson(route, {
-      items: [
-        { ...profiles[0], category: "請求カテゴリ" },
-        { ...profiles[0], id: "payment", name: "入金管理", category: "入金カテゴリ" },
-      ].map((profile, index) => ({
-        id: profile.id,
-        name: profile.name,
-        category: profile.category,
-        description: profile.description,
-        archived: false,
-        allowed_table_count: profile.allowed_tables.length,
-        allowed_view_count: profile.allowed_views.length,
-        glossary_count: Object.keys(profile.glossary).length,
-        few_shot_count: profile.few_shot_examples.length,
-        version: 1,
-        etag: `etag-search-${index}`,
-        updated_at: "2026-06-21T10:00:00.000Z",
-      })),
-      next_cursor: null,
-      total: 2,
-      change_token: 1,
-    })
-  );
-
-  const initialCandidate = {
-    history_id: "hist-001",
-    question: "履歴から再実行したい請求金額",
-    profile_id: "default",
-    profile_name: "既定プロファイル",
-    profile_category: "請求カテゴリ",
-    feedback_rating: "good",
-    feedback_comment: "SQL は期待通りです",
-    created_at: historyItem.created_at,
-    status: "pending",
-    training_example_id: "",
-    conflict_profile_ids: [],
-  };
-  const secondPageCandidate = {
-    ...initialCandidate,
-    history_id: "hist-101",
-    question: "101 件目のページング対象候補",
-    feedback_comment: "次ページの候補です",
-  };
-  const initialGate = createRequestGate();
-  let holdInitialRequests = true;
-  let holdNoResultsRequest = false;
-  let failRecoveryRequest = true;
-  const candidateRequests: URL[] = [];
-  const noResultsGate = createRequestGate();
-
-  await page.unroute("**/api/nl2sql/classifier/training-candidates*");
-  await page.route("**/api/nl2sql/classifier/training-candidates*", async (route) => {
-    const url = new URL(route.request().url());
-    candidateRequests.push(url);
-    if (holdInitialRequests) {
-      await initialGate.promise;
-    }
-    if (url.searchParams.get("q") === "error" && failRecoveryRequest) {
-      failRecoveryRequest = false;
-      return route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: null,
-          error_messages: ["学習候補を取得できません。接続状態を確認して再試行してください。"],
-        }),
-      });
-    }
-    if (url.searchParams.get("q") === "一致なし") {
-      if (holdNoResultsRequest) {
-        await noResultsGate.promise;
-      }
-      return fulfillJson(route, {
-        items: [],
-        total: 0,
-        next_cursor: "",
-        pending_count: 0,
-        added_count: 0,
-        attention_count: 0,
-      });
-    }
-    if (url.searchParams.get("offset") === "100") {
-      return fulfillJson(route, {
-        items: [secondPageCandidate],
-        total: 201,
-        pending_count: 201,
-        added_count: 0,
-        attention_count: 0,
-      });
-    }
-    return fulfillJson(route, {
-      items: [initialCandidate],
-      total: 201,
-      pending_count: 201,
-      added_count: 0,
-      attention_count: 0,
-    });
-  });
-
-  let failedImportPayload: Record<string, unknown> | null = null;
-  await page.unroute("**/api/nl2sql/classifier/training-data/from-feedback");
-  await page.route("**/api/nl2sql/classifier/training-data/from-feedback", (route) => {
-    failedImportPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: null,
-        error_messages: ["学習候補を追加できません。Profile を確認して再試行してください。"],
-      }),
-    });
-  });
-
-  const navigation = page.goto("/question-classifier-models?tab=candidates");
-  await expect(page.getByTestId("qcm-candidates-list-skeleton")).toBeVisible();
-  // 初回の読込のスピナーは PageHeader の「最新情報を取得」の 1 つだけ（候補の Skeleton は経過時間だけ。#416）。
-  await expectSingleSpinner(page, page.getByRole("button", { name: "最新情報を取得", exact: true }));
-  holdInitialRequests = false;
-  initialGate.release();
-  await navigation;
-
-  const candidateList = page.getByTestId("qcm-candidate-list");
-  const firstCandidate = page.getByTestId("qcm-training-candidate").filter({
-    hasText: initialCandidate.question,
-  });
-  await expect(candidateList).toBeVisible();
-  // 件数は一覧のツールバーの右の 1 か所（ListCount。#1891）。
-  await expect(page.getByTestId("qcm-candidate-count")).toHaveText("全 201 件");
-  await expect(page.getByTestId("qcm-candidate-pagination")).toContainText("1 / 3 ページ");
-  const candidateBulkBar = page.getByTestId("qcm-candidate-bulk-actions");
-  const candidateBulkActions = page.getByTestId("qcm-candidate-page-selection-actions");
-  const addSelectedButton = page.getByRole("button", { name: "選択した 0 件を追加" });
-  const [candidateBarBox, candidateActionsBox, addSelectedBox] = await Promise.all([
-    candidateBulkBar.boundingBox(),
-    candidateBulkActions.boundingBox(),
-    addSelectedButton.boundingBox(),
-  ]);
-  expect(candidateBarBox).not.toBeNull();
-  expect(candidateActionsBox).not.toBeNull();
-  expect(addSelectedBox).not.toBeNull();
-  // 帯は枠も内側の余白も持たない（#6182）。操作は帯の左端から始まる。
-  expect(Math.abs(candidateActionsBox!.x - candidateBarBox!.x)).toBeLessThanOrEqual(1);
-  if ((page.viewportSize()?.width ?? 0) >= 640) {
-    expect(
-      Math.abs(
-        addSelectedBox!.x + addSelectedBox!.width - (candidateBarBox!.x + candidateBarBox!.width)
-      )
-    ).toBeLessThanOrEqual(1);
-  }
-  await expect(candidateBulkActions.getByRole("button", { name: "表示中をすべて選択" })).toBeEnabled();
-  await expect(candidateBulkActions.getByRole("button", { name: "表示中の選択をすべて解除" })).toBeDisabled();
-  await candidateBulkActions.getByRole("button", { name: "表示中をすべて選択" }).click();
-  await expect(page.getByRole("button", { name: "選択した 1 件を追加" })).toBeEnabled();
-  await expect(candidateBulkActions.getByRole("button", { name: "表示中をすべて選択" })).toBeDisabled();
-  await expect(candidateBulkActions.getByRole("button", { name: "表示中の選択をすべて解除" })).toBeEnabled();
-  await candidateBulkActions.getByRole("button", { name: "表示中の選択をすべて解除" }).click();
-  await expect(page.getByRole("button", { name: "選択した 0 件を追加" })).toBeDisabled();
-
-  const candidateProfile = firstCandidate.getByRole("button", { name: /^追加する業務プロファイル(?:\s|$)/ });
-  await expect(candidateProfile).toHaveText("既定プロファイル");
-  await expect(candidateProfile).not.toContainText("default");
-  await candidateProfile.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(candidateProfile).toHaveAttribute("aria-expanded", "true");
-  // SelectField の一覧は body へ Portal で描くため、ページから引く（#352）。
-  const profileListbox = page.getByRole("listbox", { name: "追加する業務プロファイル" });
-  await expect(profileListbox.getByText("default", { exact: true })).toHaveCount(0);
-  await expect(profileListbox.getByText("payment", { exact: true })).toHaveCount(0);
-  await expect(profileListbox.getByText("請求カテゴリ", { exact: true })).toBeVisible();
-  await expect(profileListbox.getByText("入金カテゴリ", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(candidateProfile).toHaveAttribute("aria-expanded", "false");
-  await expect(candidateProfile).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  // 検索つきの選択（#5266）は開いた層の検索欄で PageDown を押し、最後の候補へ移る。
-  await page.keyboard.press("PageDown");
-  await page.keyboard.press("Enter");
-  await expect(candidateProfile).toHaveText("入金管理");
-  await expect(candidateProfile).not.toContainText("payment");
-  await expect(candidateProfile).toBeFocused();
-
-  await page.getByLabel("履歴から再実行したい請求金額 を選択").check();
-  await page.getByRole("button", { name: "選択した 1 件を追加" }).click();
-  const failedAddDialog = page.getByRole("alertdialog", { name: "訓練データへ追加しますか" });
-  await failedAddDialog.getByRole("button", { name: "選択した候補を追加" }).click();
-  await expect(
-    page.getByTestId("qcm-candidate-bulk-actions").getByText(
-      "学習候補を追加できません。Profile を確認して再試行してください。"
-    )
-  ).toBeVisible();
-  expect(failedImportPayload).toEqual({
-    items: [{ history_id: "hist-001", profile_id: "payment" }],
-  });
-
-  const search = page.getByPlaceholder("質問・コメントで絞り込み");
-  await search.fill("error");
-  await search.press("Enter");
-  const candidateError = page.getByRole("alert").filter({
-    hasText: "学習候補を取得できません。接続状態を確認して再試行してください。",
-  });
-  await expect(candidateError).toBeVisible();
-  await candidateError.getByRole("button", { name: "再試行" }).click();
-  await expect(candidateList).toBeVisible();
-
-  // 375px は検索・状態・業務プロファイルの 3 つをシート（「絞り込み」）にまとめる（#1933）。
-  const candidateToolbar = page.getByTestId("qcm-candidate-filters");
-  await withListToolbarFilters(candidateToolbar, async (filters) => {
-    await filters.getByRole("combobox", { name: "状態", exact: true }).click();
-    await page.getByRole("option", { name: "確認待ち", exact: true }).click();
-    await filters.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }).click();
-    await page.getByRole("option", { name: /入金管理/ }).click();
-  });
-  holdNoResultsRequest = true;
-  await search.fill("一致なし");
-  await search.press("Enter");
-  const filteredSkeleton = page.getByTestId("qcm-candidates-list-skeleton");
-  await expect(filteredSkeleton).toBeVisible();
-  // 絞り込みは条件を変えたらすぐ適用する（「絞り込み」ボタンを置かない。#535）。読込のスピナーは Skeleton の 1 つだけ。
-  await expect(page.locator("button:not([aria-haspopup=dialog])").filter({ hasText: /^絞り込み$/ })).toHaveCount(0); // 狭い画面のシートを開くボタン（#1933）は除く
-  await expect(filteredSkeleton.locator("svg.animate-spin")).toHaveCount(1);
-  noResultsGate.release();
-  await expect(page.getByText("条件に一致する学習候補がありません", { exact: true })).toBeVisible();
-  holdNoResultsRequest = false;
-  const lastFilteredRequest = candidateRequests.at(-1);
-  expect(lastFilteredRequest?.searchParams.get("q")).toBe("一致なし");
-  expect(lastFilteredRequest?.searchParams.get("status")).toBe("pending");
-  expect(lastFilteredRequest?.searchParams.get("profile_id")).toBe("payment");
-
-  await page.getByRole("button", { name: "絞り込みを解除" }).click();
-  await expect(search).toHaveValue("");
-  await withListToolbarFilters(candidateToolbar, async (filters) => {
-    await expect(filters.getByRole("combobox", { name: "状態", exact: true })).toContainText(/状態:\s*すべて/);
-    await expect(filters.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ })).toContainText(/業務プロファイル:\s*すべて/);
-  });
-  await expect(candidateList).toBeVisible();
-  await page.getByTestId("qcm-candidate-pagination").getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByText(secondPageCandidate.question, { exact: true })).toBeVisible();
-  await expect(page.getByTestId("qcm-candidate-pagination")).toContainText("101–101 / 201 件");
-  await page.getByTestId("qcm-candidate-pagination").getByRole("button", { name: "前へ" }).click();
-  await expect(page.getByText(initialCandidate.question, { exact: true })).toBeVisible();
-
-  await page.setViewportSize({ width: 375, height: 900 });
-  await expectNoHorizontalScroll(page);
-  const mobileCandidate = page.getByTestId("qcm-training-candidate").first();
-  const mobileProfile = mobileCandidate.getByRole("button", { name: /^追加する業務プロファイル(?:\s|$)/ });
-  await mobileProfile.click();
-  // 検索つきの選択（#5266）の候補の層は画面に重ねて開く（カードの幅ではなく、画面の余白の内側に収める）。
-  const mobileProfilePopover = page.locator("[data-searchable-select-popover]");
-  await expect(mobileProfilePopover.getByRole("listbox", { name: "追加する業務プロファイル" })).toBeVisible();
-  const popoverBox = await mobileProfilePopover.boundingBox();
-  expect(popoverBox).not.toBeNull();
-  expect(popoverBox!.x).toBeGreaterThanOrEqual(0);
-  expect(popoverBox!.x + popoverBox!.width).toBeLessThanOrEqual(375);
-  await page.keyboard.press("Escape");
-  await expect(mobileCandidate.getByRole("link", { name: "フィードバック管理で確認" })).toBeVisible();
-  await expectNoHorizontalScroll(page);
-
-  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
-  await expect(candidateList).toBeVisible();
-  await expectNoHorizontalScroll(page);
-});
-
-test("question classifier model management handles untrained, empty, and load error states", async ({ page }) => {
-  const api = await mockNl2SqlApi(page);
-  await page.unroute("**/api/nl2sql/classifier");
-  await page.route("**/api/nl2sql/classifier", (route) =>
-    fulfillJson(route, {
-      ready: false,
-      trained: false,
-      classifier_version: "",
-      updated_at: "",
-      example_count: 0,
-      category_count: 0,
-      categories: [],
-      embedding_model: "deterministic-hash-1536",
-      vector_dimension: 1536,
-      persistence_mode: "memory",
-      recommendation_source: "deterministic",
-      metrics: {},
-      warnings: ["LogisticRegression classifier は未学習です。"],
-    })
-  );
-  await page.unroute("**/api/nl2sql/classifier/training-data");
-  await page.route("**/api/nl2sql/classifier/training-data", (route) =>
-    fulfillJson(route, {
-      total_examples: 0,
-      categories: [],
-      warnings: ["分類器の training data が未登録です。"],
-      examples: [],
-    })
-  );
-
-  await page.goto("/question-classifier-models");
-  const classifierStatus = page.getByTestId("qcm-model-status");
-  await expect(classifierStatus.locator('> [aria-hidden="true"]')).toHaveText("未学習");
-  await expect(page.getByText("訓練データは未登録です")).toBeVisible();
-  await page.getByRole("tab", { name: "モデルテスト" }).click();
-  await expect(page.getByRole("button", { name: "分類を試す" })).toBeDisabled();
-  expect(api.classifierModelListRequests).toBe(0);
-
-  await page.unroute("**/api/nl2sql/classifier");
-  await page.route("**/api/nl2sql/classifier", (route) =>
-    route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: null,
-        error_messages: ["分類モデル状態を取得できません。接続を確認して再試行してください。"],
-      }),
-    })
-  );
-  await page.goto("/question-classifier-models");
-  await expect(
-    page.getByText("分類モデル状態を取得できません。接続を確認して再試行してください。")
-  ).toBeVisible();
-  await expect(
-    page.getByRole("alert").getByRole("button", { name: "再試行" })
-  ).toBeVisible();
 });
 
 test("glossary page manages global terms only", async ({ page }) => {
@@ -17352,7 +16124,6 @@ test("全 NL2SQL ルートのページヘッダーは 1440px / 375px で横方�
     "/direct-sql",
     "/admin-sql",
     "/feedback-management",
-    "/question-classifier-models",
     "/history",
     "/evaluation",
   ];
@@ -18034,58 +16805,6 @@ test("SELECT SQL の上限だけの入力をクリアでき、上限変更は未
   expect(calls).toBe(1);
 });
 
-test("自動判定中はクエリの競合操作を停止し、失敗後に再試行できる", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  await page.goto("/query");
-  const input = nl2sqlQuestionInput(page);
-  await input.fill("従業員一覧を取得");
-  await page.waitForTimeout(800);
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/nl2sql/recommend-profile", async (route) => {
-    await pending;
-    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "分類サービスを利用できません" }) });
-  });
-  await page.getByRole("button", { name: "プロファイルを自動判定", exact: true }).click();
-  await page.screenshot({ path: testInfo.outputPath("profile-detect-pending.png") });
-  try {
-    await expect(input).toBeDisabled();
-    await expect(page.getByRole("button", { name: "回答前の確認", exact: true })).toBeDisabled();
-    await expect(page.locator("#nl2sql-profile-select")).toBeDisabled();
-    await expect(page.getByRole("button", { name: "SQL を生成して実行", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "新しい質問を開始", exact: true })).toBeDisabled();
-  } finally { release(); }
-  await expect(input).toBeEnabled();
-  await expect(input).toHaveValue("従業員一覧を取得");
-  await expect(page.getByRole("button", { name: "プロファイルを自動判定", exact: true })).toBeEnabled();
-});
-
-test("分類結果は入力変更時に前回結果を明示し再予測失敗時に残さない", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  let fail = false;
-  await page.route("**/api/nl2sql/classifier/predict", async (route) => {
-    if (fail) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "予測サービスを利用できません" }) });
-    return fulfillJson(route, { recommendation_source: "classifier", classifier_version: "classifier-001", predicted_category: "確認用カテゴリ", confidence: 0.91, candidates: [], warnings: [] });
-  });
-  await page.goto("/question-classifier-models?tab=test");
-  await page.getByRole("tab", { name: "モデルテスト", exact: true }).click();
-  const input = page.getByRole("textbox", { name: "テキスト", exact: true });
-  await input.fill("最初の分類対象");
-  const predict = page.getByRole("button", { name: "分類を試す", exact: true });
-  await predict.click();
-  await expect(page.getByText("信頼度 91%", { exact: true })).toBeVisible();
-  await input.fill("次の分類対象");
-  await expect(page.getByText(/現在の入力は未実行です/)).toBeVisible();
-  await page.getByText(/現在の入力は未実行です/).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath("classifier-previous-result.png") });
-  fail = true;
-  await predict.press("Enter");
-  await expect(page.getByText(/予測サービスを利用できません/)).toBeVisible();
-  await expect(page.getByText("信頼度 91%", { exact: true })).toHaveCount(0);
-  await expect(input).toHaveValue("次の分類対象");
-  await expect(predict).toBeEnabled();
-});
-
 test("フィードバックの前ページ取得失敗後も同じボタンで再試行できる", async ({ page }, testInfo) => {
   await mockNl2SqlApi(page);
   let rejectPrevious = false;
@@ -18758,7 +17477,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   await comment.fill("未保存のレビューを保持");
   await clickPageHeaderAction(page, "feedback-management-actions", "最新情報を取得");
   await expect(comment).toHaveValue("未保存のレビューを保持");
-  await page.getByRole("link", { name: "学習候補で確認" }).click();
+  await page.getByRole("link", { name: "SQL 生成評価", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
   await expect(comment).toHaveValue("未保存のレビューを保持");
@@ -18788,197 +17507,10 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   }));
   await page.getByRole("button", { name: "フィードバック保存", exact: true }).click();
   await expect(page.getByText("管理者レビューを保存しました。", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "学習候補で確認" }).click();
-  await expect(page).toHaveURL(/question-classifier-models\?tab=candidates&history_id=hist-001/);
+  await page.getByRole("link", { name: "SQL 生成評価", exact: true }).click();
+  await expect(page).toHaveURL(/\/evaluation$/);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  // 未保存の編集が無いときのリンクは `<a>` の文書の遷移になる（FormActionBar の href）。URL が変わった直後は
-  // 新しい文書の script が未実行で styles も無いので、移動先の画面が描かれるまで待つ（afterEach の字体の確認が
-  // 読み込み途中の文書を見ないため。#1738）。
-  await expect(page.getByRole("heading", { level: 1, name: "質問分類モデル管理", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "学習候補", exact: true })).toHaveAttribute("aria-selected", "true");
-});
-
-test("learning candidate failed previous page preserves the page for retry", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  let failPrevious = false;
-  const requests: string[] = [];
-  await page.route("**/api/nl2sql/classifier/training-candidates*", (route) => {
-    const offset = new URL(route.request().url()).searchParams.get("offset") ?? "0";
-    requests.push(offset);
-    if (failPrevious && offset === "100") {
-      failPrevious = false;
-      return route.fulfill({ status: 503, json: { detail: "前ページ取得失敗" } });
-    }
-    const number = Number(offset) / 100 + 1;
-    return fulfillJson(route, {
-      items: [{ history_id: `history-${number}`, question: `候補ページ ${number}`,
-        profile_id: "default", profile_name: "既定プロファイル", profile_category: "請求",
-        feedback_rating: "good", feedback_comment: "", created_at: historyItem.created_at,
-        status: "pending", training_example_id: "", conflict_profile_ids: [] }],
-      total: 201, limit: 100, offset: Number(offset), has_next: number < 3,
-      pending_count: 201, added_count: 0, attention_count: 0,
-    });
-  });
-  await page.goto("/question-classifier-models?tab=candidates");
-  const pagination = page.getByTestId("qcm-candidate-pagination");
-  const next = pagination.getByRole("button", { name: "次へ" });
-  const previous = pagination.getByRole("button", { name: "前へ" });
-  await next.click();
-  await expect(pagination).toContainText("2 / 3 ページ");
-  await next.click();
-  await expect(pagination).toContainText("3 / 3 ページ");
-  failPrevious = true;
-  await previous.click();
-  await expect(page.getByText("前ページ取得失敗", { exact: true })).toBeVisible();
-  const retry = page.getByTestId("management-panel-shell").getByRole("button", { name: "再試行" });
-  await retry.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("qcm-training-candidate")).toContainText("候補ページ 2");
-  expect(requests.slice(-2)).toEqual(["100", "100"]);
-  await previous.click();
-  await expect(pagination).toContainText("1 / 3 ページ");
-  await expect(previous).toBeDisabled();
-  await expectNoHorizontalScroll(page);
-  await page.screenshot({ path: testInfo.outputPath("classifier-cursor-recovery.png"), fullPage: true });
-});
-
-test("classifier training save locks edits and retains draft after failure", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  await page.goto("/question-classifier-models");
-  await clickRowAction(page, "qcm-training-row-actions-example-001", "編集");
-  const input = page.getByLabel("訓練データの質問", { exact: true });
-  await input.fill("保存前の訓練データ");
-  const gate = createRequestGate();
-  await page.route("**/api/nl2sql/classifier/training-data/example-001", async (route) => {
-    await gate.promise;
-    await route.fulfill({ status: 503, json: { detail: "訓練データ保存失敗" } });
-  });
-  const row = page.getByTestId("qcm-training-data-table").locator("tbody tr").filter({ has: input });
-  await row.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(input).toBeDisabled();
-  await expect(row.getByRole("button", { name: "キャンセル", exact: true })).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "モデル学習", exact: true })).toBeDisabled();
-  await expect(page.getByTestId("management-panel-shell").getByRole("button", { name: "訓練データの最新情報を取得" })).toBeDisabled();
-  gate.release();
-  await expect(page.getByText("訓練データ保存失敗", { exact: true })).toBeVisible();
-  await expect(input).toHaveValue("保存前の訓練データ");
-  await expect(input).toBeEnabled();
-  await row.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(input).toHaveValue("保存前の訓練データ");
-  await expectNoHorizontalScroll(page);
-  await page.screenshot({ path: testInfo.outputPath("classifier-edit-protection.png"), fullPage: true });
-  await page.getByRole("tab", { name: "学習候補", exact: true }).click();
-  await page.getByRole("link", { name: "フィードバック管理で確認", exact: true }).first().click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  await page.getByRole("alertdialog").getByRole("button", { name: "キャンセル", exact: true }).click();
-  await page.getByRole("tab", { name: "訓練データ", exact: true }).click();
-  await expect(input).toHaveValue("保存前の訓練データ");
-  await page.unroute("**/api/nl2sql/classifier/training-data/example-001");
-  await page.route("**/api/nl2sql/classifier/training-data/example-001", (route) => fulfillJson(route, {}));
-  await row.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(input).toHaveCount(0);
-});
-
-for (const theme of ["light", "dark"] as const) {
-  // #535: 一覧の絞り込みは入力に合わせて適用し、「絞り込み」ボタンを置かない。IME の変換中は問い合わせない。
-  test(`learning candidate search applies as you type without a filter button and waits for IME commit (${theme})`, async ({ page }, testInfo) => {
-    await page.addInitScript((value) => {
-      localStorage.setItem("production-ready-suite.ui", JSON.stringify({
-        state: { sidebarCollapsed: false, collapsedSections: {}, theme: value }, version: 0,
-      }));
-    }, theme);
-    await mockNl2SqlApi(page);
-    const queries: string[] = [];
-    await page.route("**/api/nl2sql/classifier/training-candidates*", (route) => {
-      const url = new URL(route.request().url());
-      const q = url.searchParams.get("q") ?? "";
-      queries.push(q);
-      const all = [
-        { history_id: "history-1", question: "請求金額を確認" },
-        { history_id: "history-2", question: "人事の申請件数" },
-      ].filter((item) => !q || item.question.includes(q));
-      return fulfillJson(route, {
-        items: all.map((item) => ({ ...item,
-          profile_id: "default", profile_name: "既定プロファイル", profile_category: "請求",
-          feedback_rating: "good", feedback_comment: "", created_at: historyItem.created_at,
-          status: "pending", training_example_id: "", conflict_profile_ids: [] })),
-        total: all.length, next_cursor: "", pending_count: all.length, added_count: 0, attention_count: 0,
-      });
-    });
-    await page.goto("/question-classifier-models?tab=candidates");
-    const filters = page.getByTestId("qcm-candidate-filters");
-    const search = filters.getByRole("searchbox", { name: "候補検索" });
-    const candidates = page.getByTestId("qcm-training-candidate");
-    await expect(candidates).toHaveCount(2);
-    await expect(filters.locator("button:not([aria-haspopup=dialog])").filter({ hasText: /^絞り込み$/ })).toHaveCount(0); // 狭い画面のシートを開くボタン（#1933）は除く
-
-    // 変換中の読みでは問い合わせず、確定した値で問い合わせる。
-    await page.evaluate(() => {
-      const input = document.querySelector<HTMLInputElement>('[data-testid="qcm-candidate-filters"] input[type="search"]')!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      input.focus();
-      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-      for (const step of ["j", "じ", "じん", "じんじ", "人事"]) {
-        setter.call(input, step);
-        input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true, data: step }));
-      }
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
-    });
-    await page.waitForTimeout(700);
-    expect(queries.filter((q) => q !== "")).toEqual([]);
-    await page.evaluate(() => {
-      const input = document.querySelector<HTMLInputElement>('[data-testid="qcm-candidate-filters"] input[type="search"]')!;
-      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "人事" }));
-    });
-    await expect(candidates).toHaveCount(1);
-    await expect(candidates).toContainText("人事の申請件数");
-    expect(queries.filter((q) => q !== "")).toEqual(["人事"]);
-
-    // 入力に合わせて絞り込む（Enter もボタンも押さない）。
-    await search.fill("請求");
-    await expect(candidates).toHaveCount(1);
-    await expect(candidates).toContainText("請求金額を確認");
-    await expectNoHorizontalScroll(page);
-    await page.screenshot({ path: testInfo.outputPath(`qcm-candidate-search-${theme}.png`), fullPage: true });
-  });
-}
-
-test("classifier refresh retains the applied candidate filter and current page", async ({ page }, testInfo) => {
-  await mockNl2SqlApi(page);
-  const requests: URL[] = [];
-  await page.route("**/api/nl2sql/classifier/training-candidates*", (route) => {
-    const url = new URL(route.request().url());
-    requests.push(url);
-    const second = url.searchParams.get("offset") === "100";
-    return fulfillJson(route, {
-      items: [{ history_id: second ? "history-101" : "history-1", question: second ? "請求 101" : "請求 1",
-        profile_id: "default", profile_name: "既定プロファイル", profile_category: "請求",
-        feedback_rating: "good", feedback_comment: "", created_at: historyItem.created_at,
-        status: "pending", training_example_id: "", conflict_profile_ids: [] }],
-      total: 201, pending_count: 201, added_count: 0, attention_count: 0,
-    });
-  });
-  await page.goto("/question-classifier-models?tab=candidates");
-  await page.getByLabel("候補検索", { exact: true }).fill("請求");
-  // Enter は debounce を待たずにすぐ適用する（#535）。
-  await page.getByLabel("候補検索", { exact: true }).press("Enter");
-  await expect.poll(() => requests.at(-1)?.searchParams.get("q")).toBe("請求");
-  const pagination = page.getByTestId("qcm-candidate-pagination");
-  await pagination.getByRole("button", { name: "次へ" }).click();
-  await expect(pagination).toContainText("2 / 3 ページ");
-  await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
-  await expect(page.getByText("最新の状態に更新しました。", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("qcm-training-candidate")).toContainText("請求 101");
-  await expect(pagination).toContainText("2 / 3 ページ");
-  expect(requests.at(-1)?.searchParams.get("offset")).toBe("100");
-  expect(requests.at(-1)?.searchParams.get("q")).toBe("請求");
-  await expectNoHorizontalScroll(page);
-  await page.screenshot({ path: testInfo.outputPath("classifier-refresh-page.png"), fullPage: true });
-  await pagination.getByRole("button", { name: "前へ" }).click();
-  await expect(pagination).toContainText("1 / 3 ページ");
-  expect(requests.at(-1)?.searchParams.get("q")).toBe("請求");
+  await expect(page.getByRole("heading", { level: 1, name: "SQL 生成評価", exact: true })).toBeVisible();
 });
 
 for (const questionFailed of [false, true]) {
