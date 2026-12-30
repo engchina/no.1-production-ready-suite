@@ -28,7 +28,6 @@ export function SearchAnswerProfileSelect({
   onChange,
   disabled = false,
   error,
-  label,
   compact = false,
   placeholder = t(compact ? "searchAnswerProfileSelect.compactPlaceholder" : "searchAnswerProfileSelect.placeholder"),
 }: {
@@ -42,8 +41,6 @@ export function SearchAnswerProfileSelect({
   disabled?: boolean;
   /** 欄の直下に出す誤り（未選択・参照 KB なしなど）。 */
   error?: string;
-  /** 欄のラベル（既定は「検索・回答プロファイル」。品質評価の比べる対象など、用途を示すとき。#2402）。 */
-  label?: string;
 }) {
   const options = useMemo<SearchableSelectOption[]>(
     () =>
@@ -61,7 +58,7 @@ export function SearchAnswerProfileSelect({
       id={id}
       labelPlacement={compact ? "compact" : "top"}
       size={compact ? "sm" : "md"}
-      label={label ?? t("searchAnswerProfiles.scope.label")}
+      label={t("searchAnswerProfiles.scope.label")}
       required
       value={value ?? ""}
       options={options}

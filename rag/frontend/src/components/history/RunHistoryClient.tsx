@@ -156,6 +156,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
       { id: "modelCalls", label: t("history.detail.modelCalls"), value: usageView.modelCalls, tabular: Boolean(run.usage && run.usage.measurement !== "unmeasured" && Number.isFinite(run.usage.requests)) },
     ]),
     ...(run.personal_documents ? [{ id: "personalDocuments", label: t("personalDocuments.history"), value: t("personalDocuments.history.searched") }] : []),
+    ...(run.search_conditions?.expanded ? [{ id: "expanded", label: t("search.expanded.label"), value: t("search.expanded.on") }] : []),
     ...(modelTokens ? [{ id: "modelTokens", label: t("history.detail.modelTokens"), value: modelTokens, tabular: true }] : []),
     ...(run.surface === "graph" ? graphFacts(run, seesAllUsers) : run.surface === "wiki"
       ? wikiFacts(run)

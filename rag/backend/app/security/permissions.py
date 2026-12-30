@@ -718,8 +718,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/search/runs/{run_id}/trace/spans/{span_id}/{slot}/body"): _any(MENU_SEARCH),
     # 検索の絞り込みに使える項目（検索・回答プロファイルの KB の項目抽出の定義。#549）。
     ("GET", "/search/extraction-fields"): _any(MENU_SEARCH),
-    # RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。
-    ("GET", "/search/models"): _any(MENU_SEARCH),
+    # RAG 検索の回答に選べるモデルと「既定」のモデルの名前（名前は品質評価も使う。#7469）。
+    ("GET", "/search/models"): _any(MENU_SEARCH, MENU_EVALUATION),
     # ---- 実行履歴（#1890）----
     ("GET", "/graph/runs/{run_id}/evidence"): _any(MENU_HISTORY),
     ("GET", "/history/runs/{run_id}"): _any(MENU_HISTORY),

@@ -32,7 +32,6 @@ import { useWorkspaceState } from "@/lib/workspace-state";
 
 import {
   EVALUATION_JOB_STATUS_VARIANT,
-  evaluationAnswerModeLabel,
   evaluationJobStatusLabel,
   evaluationHistoryProfileLabel,
 } from "./evaluation-job";
@@ -150,9 +149,10 @@ export function EvaluationHistory({
                       // 375px では列を畳み、プロファイル・状態・判定を日時の下にまとめる。
                       subtitle={
                         <span className="lg:hidden">
-                          {evaluationHistoryProfileLabel(job)} · {evaluationAnswerModeLabel(job.answer_mode)} · {evaluationJobStatusLabel(job.status)}
+                          {evaluationHistoryProfileLabel(job)}
+                          {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
+                          {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`} · {evaluationJobStatusLabel(job.status)}
                           {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
-                          {job.compare_passed == null ? "" : ` · ${t("evaluation.history.comparePassed", { label: passedLabel(job.compare_passed) })}`}
                         </span>
                       }
                       href={evaluationJobHref(job.job_id)}
@@ -174,12 +174,20 @@ export function EvaluationHistory({
                   render: (job) => evaluationHistoryProfileLabel(job),
                 },
                 {
-                  key: "answerMode",
-                  header: t("evaluation.history.column.answerMode"),
+                  key: "expanded",
+                  header: t("search.expanded.label"),
                   narrow: "hidden",
                   wideFrom: "lg",
                   className: "whitespace-nowrap align-top",
-                  render: (job) => evaluationAnswerModeLabel(job.answer_mode),
+                  render: (job) => t(job.expanded ? "search.expanded.on" : "search.expanded.off"),
+                },
+                {
+                  key: "generateAnswer",
+                  header: t("evaluation.history.column.generateAnswer"),
+                  narrow: "hidden",
+                  wideFrom: "lg",
+                  className: "whitespace-nowrap align-top",
+                  render: (job) => t(job.generate_answer ? "search.expanded.on" : "search.expanded.off"),
                 },
                 {
                   key: "status",
@@ -200,7 +208,7 @@ export function EvaluationHistory({
                   sortable: true,
                   narrow: "hidden",
                   className: "tnum whitespace-nowrap align-top",
-                  render: (job) => t("evaluation.history.cases", { count: job.case_count }),
+                  render: (job) => t("evaluation.history.cases", { count: job.total_cases }),
                 },
                 {
                   key: "passed",
@@ -208,23 +216,14 @@ export function EvaluationHistory({
                   sortable: true,
                   narrow: "hidden",
                   className: "whitespace-nowrap align-top",
-                  // 比べた評価は、比べた条件の判定（技術エラー・閾値の不合格）も並べる（#5074）。
                   render: (job) =>
                     job.passed === null ? (
                       "—"
                     ) : (
-                      <span className="inline-flex flex-wrap gap-1.5">
-                        <StatusBadge
-                          variant={job.passed ? "success" : "danger"}
-                          label={passedLabel(job.passed)}
-                        />
-                        {job.compare_passed == null ? null : (
-                          <StatusBadge
-                            variant={job.compare_passed ? "success" : "danger"}
-                            label={t("evaluation.history.comparePassed", { label: passedLabel(job.compare_passed) })}
-                          />
-                        )}
-                      </span>
+                      <StatusBadge
+                        variant={job.passed ? "success" : "danger"}
+                        label={passedLabel(job.passed)}
+                      />
                     ),
                 },
                 {

@@ -53,9 +53,8 @@ from app.rag.evaluation_cli import (
     _gate_summary,
     _load_evaluation_request,
     _write_json,
-    add_answer_mode_argument,
 )
-from app.rag.evaluation_jobs import evaluation_answer_runs, evaluation_job_time_limit_seconds
+from app.rag.evaluation_jobs import evaluation_job_time_limit_seconds
 from app.rag.evaluation_manifest import comparison_differences, flatten_manifest
 from app.rag.evaluation_paired import (
     DEFAULT_MIN_CASES,
@@ -74,10 +73,6 @@ from app.schemas.evaluation import (
 REPLAY_PLACEHOLDER_KEY = "replay-without-key"  # nosec B105 - 秘密ではない固定の印
 REPLAY_PLACEHOLDER_ENDPOINT = "https://replay.invalid/v1"
 REPLAY_FAILED_EXIT_CODE = 2
-ABLATION_ANSWER_MODE_MESSAGE = (
-    "除去実験は MCP の rag_chat の経路の工程を測るため、回答の方法が chat の評価だけを流せます"
-    "（--answer-mode chat）。"
-)
 _SHOWN_VALUE_CHARS = 80
 
 
@@ -109,7 +104,11 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("golden_set", type=Path, help="EvaluationRunRequest 形式の JSON。")
     run.add_argument("--split", choices=["dev", "holdout"], help="この区分のケースだけを流す。")
     run.add_argument("--output", type=Path, help="結果の JSON の保存先（未指定は stdout）。")
-    add_answer_mode_argument(run)
+    run.add_argument(
+        "--expanded",
+        action="store_true",
+        help="画面の「拡張あり」と同じ経路で答える（未指定は評価セットの expanded）。",
+    )
     mode = run.add_mutually_exclusive_group()
     mode.add_argument("--record", type=Path, help="外部の AI の応答を残す先（実データを含む）。")
     mode.add_argument("--replay", type=Path, help="この記録の応答で、実の API を呼ばずに流す。")
@@ -140,7 +139,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"無効にする工程（カンマ区切り。既定は全部: {','.join(ABLATIONS)}）。",
     )
     ablate.add_argument("--output-dir", type=Path, required=True, help="結果と表の保存先。")
-    add_answer_mode_argument(ablate)
     ablate_mode = ablate.add_mutually_exclusive_group()
     ablate_mode.add_argument(
         "--record", action="store_true", help="構成ごとの外部の AI の応答も残す（実データを含む）。"
@@ -162,8 +160,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace) -> int:
     request = EvaluationRunRequest.model_validate(
-        _load_evaluation_request(args.golden_set, split=args.split, answer_mode=args.answer_mode)
+        _load_evaluation_request(args.golden_set, split=args.split)
     )
+    if args.expanded:
+        request = request.model_copy(update={"expanded": True})
     settings = get_settings()
     session: ExternalCallSession | None = None
     recorded_manifest: Mapping[str, Any] = {}
@@ -179,7 +179,9 @@ def _run(args: argparse.Namespace) -> int:
     # 再生は記録の日を「今日」にする（基準日・業務ガイドの期間・LLM に渡す今日を記録と揃える）。
     recorded_as_of = recorded_manifest.get("as_of")
     metrics, evaluation_run_id, _ = _execute(
-        request, session, today=date.fromisoformat(recorded_as_of) if recorded_as_of else None
+        request,
+        session,
+        today=date.fromisoformat(recorded_as_of) if recorded_as_of else None,
     )
     manifest = dict(metrics.run_manifest or {})
     problems: list[str] = []
@@ -204,14 +206,11 @@ def _run(args: argparse.Namespace) -> int:
 def _ablate(args: argparse.Namespace) -> int:
     """full と工程を 1 つずつ無効にした構成を同じ条件で流し、差の表を出す（#2573）。
 
-    除く工程（根拠の拡張）は MCP の rag_chat の経路だけが通るので、回答の方法が RAG 検索（#5340）の
-    評価は流さない。
+    除く工程は根拠の拡張のある経路だけが通るので、常に「拡張あり」で流す。
     """
     request = EvaluationRunRequest.model_validate(
-        _load_evaluation_request(args.golden_set, split=args.split, answer_mode=args.answer_mode)
+        _load_evaluation_request(args.golden_set, split=args.split)
     )
-    if request.answer_mode != "chat":
-        raise EvaluationGateError(ABLATION_ANSWER_MODE_MESSAGE)
     settings = get_settings()
     # 構成の間で呼び出しの順・時間の条件を揃える（ケースを 1 件ずつ）。
     settings.rag_evaluation_concurrency = 1
@@ -245,7 +244,9 @@ def _ablate(args: argparse.Namespace) -> int:
             session = ExternalCallSession("record")
         print(f"構成 {config.name} を流します。", file=sys.stderr)
         metrics, _, wall_seconds = _execute(
-            request.model_copy(update={"rag_overrides": config.overrides}), session, today=as_of
+            request.model_copy(update={"rag_overrides": config.overrides, "expanded": True}),
+            session,
+            today=as_of,
         )
         manifest = dict(metrics.run_manifest or {})
         if args.replay:
@@ -329,15 +330,15 @@ def _signed(value: float | None, *, digits: int = 3) -> str:
 
 
 def _execute(
-    request: EvaluationRunRequest, session: ExternalCallSession | None, *, today: date | None
+    request: EvaluationRunRequest,
+    session: ExternalCallSession | None,
+    *,
+    today: date | None,
 ) -> tuple[EvaluationMetrics, str | None, float]:
     """評価を流す（job と同じ ``_execute_run``）。結果・評価の id・wall-clock の秒を返す。"""
     from app.api.routes.evaluation import _execute_run
 
-    passes = 2 if request.compare_search_answer_profile_id else 1
-    time_limit = evaluation_job_time_limit_seconds(
-        get_settings(), answer_runs=evaluation_answer_runs(request.cases) * passes
-    )
+    time_limit = evaluation_job_time_limit_seconds(get_settings(), case_count=len(request.cases))
     started = perf_counter()
     try:
         with use_external_calls(session), fixed_today(today) if today else nullcontext():

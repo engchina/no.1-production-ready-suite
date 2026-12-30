@@ -244,7 +244,7 @@
     },
     {
       "name": "evaluation_jobs",
-      "sha256": "12235a7b5bb0277a027fc61ecec65d15c55a9efa63b5026250c67358a97f0dc0",
+      "sha256": "d862db2f0eaa28e84349fc0ae154e1de1cf872aefd791d7c5271c0f35b7a1a22",
       "statement_count": 4,
       "table_name": "rag_evaluation_jobs"
     },
@@ -267,7 +267,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "b08ea9d0056312b7d59ff262431fd8d99ad6415272dd5e3b4d1f03d96ca9990e",
+  "sha256": "7da24737d76dbf5516b65a7eb2800bd63c04f04656ff545a73c51842aef5de7d",
   "statement_count": 160,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

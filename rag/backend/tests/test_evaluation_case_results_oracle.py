@@ -70,13 +70,11 @@ async def _save(
     job_id: str,
     *,
     case_index: int,
-    pass_index: int = 0,
     lease_owner: str = _LEASE,
 ) -> bool:
     return await store.save_case_result(
         job_id,
         lease_owner=lease_owner,
-        pass_index=pass_index,
         case_index=case_index,
         case_id=f"row-{case_index + 2}",
         search_answer_profile_id="profile-a",
@@ -95,10 +93,9 @@ async def test_case_results_round_trip_in_case_order(job_ids: list[str]) -> None
 
     assert await _save(store, job_id, case_index=2)
     assert await _save(store, job_id, case_index=0)
-    assert await _save(store, job_id, case_index=0, pass_index=1)
 
     rows = await store.list_case_results(job_id)
-    assert [(row.pass_index, row.case_index) for row in rows] == [(0, 0), (0, 2), (1, 0)]
+    assert [row.case_index for row in rows] == [0, 2]
     assert rows[1].case_id == "row-4"
     assert rows[1].search_answer_profile_id == "profile-a"
     assert rows[1].result["answer_correctness"] == 0.5

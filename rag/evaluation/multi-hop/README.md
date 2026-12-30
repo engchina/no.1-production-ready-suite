@@ -246,6 +246,9 @@ uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop
 無しの側は `--no-entity-index` でレシピの実体の抽出を無効にします。実体を持たないナレッジベースでは何も
 足しません。
 
+**実体の拡張は `rag_chat` の拡張の経路だけで動くので、`evaluation_run_cli run` に `--expanded` を付けて流します。**
+品質評価の画面では「拡張あり」をオンにし、API と `evaluation_cli` では評価セットに `"expanded": true` を入れます。オフのままだと、拡張の上書きを渡しても結果は変わりません（#7456）。
+
 ```bash
 cd rag/backend
 # レシピ無し（すべての文書のレシピで実体の抽出を無効にする。実体の抽出は全体の既定で on。#1388）
@@ -258,8 +261,8 @@ uv run python -m app.rag.evaluation_corpus_cli ../evaluation/multi-hop/multi-hop
   --output /tmp/multi-hop.entity.json
 for variant in plain entity; do
   for split in dev holdout; do
-    uv run python -m app.rag.evaluation_cli /tmp/multi-hop.$variant.json --split $split \
-      --api-base-url http://127.0.0.1:8000 --output /tmp/multi-hop.a.$variant.$split.json
+    uv run python -m app.rag.evaluation_run_cli run /tmp/multi-hop.$variant.json --expanded \
+      --split $split --output /tmp/multi-hop.a.$variant.$split.json
   done
 done
 ```

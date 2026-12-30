@@ -17,7 +17,7 @@ from typing import Any
 
 
 def without_answer_diagnostics(result: Mapping[str, Any]) -> dict[str, Any]:
-    """各ケースの回答の診断を外した結果を返す（比べたプロファイルの結果も。元の値は変えない）。
+    """各ケースの回答の診断を外した結果を返す（元の値は変えない）。
 
     ケースの結果が無い結果は、外すものが無いので内容を変えない。
     """
@@ -26,12 +26,6 @@ def without_answer_diagnostics(result: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(case_results, list):
         compact["answer_diagnostics_omitted"] = True
         compact["case_results"] = [_case_without_answer_diagnostics(case) for case in case_results]
-    comparison = result.get("comparison")
-    if isinstance(comparison, Mapping) and isinstance(comparison.get("metrics"), Mapping):
-        compact["comparison"] = {
-            **comparison,
-            "metrics": without_answer_diagnostics(comparison["metrics"]),
-        }
     return compact
 
 

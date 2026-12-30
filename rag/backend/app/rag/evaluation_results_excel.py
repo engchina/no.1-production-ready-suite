@@ -23,7 +23,6 @@ from pr_backend_core.xlsx_append_columns import (
 from app.rag.evaluation_excel import evaluation_case_id, parse_evaluation_workbook
 from app.schemas.evaluation import (
     ANSWER_GENERATION_FALLBACK,
-    EvaluationAnswerMode,
     EvaluationCaseResult,
     EvaluationMetrics,
     EvaluationResultExportRequest,
@@ -72,21 +71,21 @@ FAILURE_REASONS = {
     "wrong_screen": "別の画面を案内した",
 }
 CASE_STATUSES = {"success": "成功", "error": "失敗"}
-# 回答の方法（#5340。画面の `evaluation.answerMode.*` と同じ文言）。記録の無い古い評価は「未記録」。
-ANSWER_MODE_LABELS: dict[EvaluationAnswerMode, str] = {"chat": "チャット", "search": "RAG 検索"}
-ANSWER_MODE_UNRECORDED_LABEL = "未記録"
-CONDITIONS_SHEET_TITLE = "評価の条件"
+RESULTS_SHEET_TITLE = "結果"
 BREAKDOWN_SHEET_TITLE = "判定と分類"
 VERDICT_MACRO_F1_LABEL = "判定の F1 の平均（参考）"
 STATED_VERDICT_LABEL = "回答が述べた判定"
 VERDICT_UNSTATED_LABEL = "述べていない"
 UNGROUPED_LABEL = "分類なし"
-NO_COMPARISON_LABEL = "なし"
 # この問の合否（正確性で決め、退避した問は不合格。#5262・#5320）。
 CASE_VERDICTS = {True: "合格", False: "不合格"}
 # 主張ごとの判定（#5262）の前の結果。網羅を出さない。
 LEGACY_JUDGEMENT_LABEL = "旧方式"
 NOT_RUN_LABEL = "未実行"
+# 画面のスイッチと同じ名前（#7456）。
+EXPANDED_LABEL = "拡張あり"
+# 画面の「LLM で回答を生成する」と同じ名前（#7469）。
+GENERATE_ANSWER_LABEL = "LLM で回答を生成する"
 UNASSESSED_LABEL = "未評価"
 JUDGE_ERROR_TYPE_LABEL = "失敗の種類"
 ANSWER_RECORD_MISSING_LABEL = "（回答の記録がありません）"
@@ -146,7 +145,7 @@ def _stated_verdict(item: EvaluationCaseResult) -> CellValue:
     return reading.stated or VERDICT_UNSTATED_LABEL
 
 
-def _write_breakdown(sheet: Any, groups: list[tuple[str, str, EvaluationMetrics]]) -> None:
+def _write_breakdown(sheet: Any, result: EvaluationMetrics) -> None:
     """判定の値ごとの F1 と、分類ごとの結果（#7147）。"""
 
     def rate(value: float | None) -> float | str:
@@ -154,46 +153,38 @@ def _write_breakdown(sheet: Any, groups: list[tuple[str, str, EvaluationMetrics]
 
     _append(
         sheet,
-        ["条件", "種類", "名前", "件数", "正解率・再現率", "適合率", "F1", "回答の正確性"],
+        ["種類", "名前", "件数", "正解率・再現率", "適合率", "F1", "回答の正確性"],
     )
-    for title, _profile, result in groups:
-        for score in result.verdict_summary.scores if result.verdict_summary else ():
-            _append(
-                sheet,
-                [
-                    title,
-                    "判定",
-                    score.verdict,
-                    score.expected_count,
-                    rate(score.recall),
-                    rate(score.precision),
-                    score.f1,
-                    None,
-                ],
-            )
-        for name, summary in result.group_breakdown.items():
-            _append(
-                sheet,
-                [
-                    title,
-                    "分類",
-                    name or UNGROUPED_LABEL,
-                    summary.case_count,
-                    rate(summary.metrics.get("verdict_accuracy")),
-                    None,
-                    rate(summary.verdict_macro_f1),
-                    rate(summary.metrics.get("answer_correctness")),
-                ],
-            )
-    _format(sheet, [16, 12, 36, 12, 18, 12, 12, 18])
-    for row in sheet.iter_rows(min_row=2, min_col=5):
+    for score in result.verdict_summary.scores if result.verdict_summary else ():
+        _append(
+            sheet,
+            [
+                "判定",
+                score.verdict,
+                score.expected_count,
+                rate(score.recall),
+                rate(score.precision),
+                score.f1,
+                None,
+            ],
+        )
+    for name, summary in result.group_breakdown.items():
+        _append(
+            sheet,
+            [
+                "分類",
+                name or UNGROUPED_LABEL,
+                summary.case_count,
+                rate(summary.metrics.get("verdict_accuracy")),
+                None,
+                rate(summary.verdict_macro_f1),
+                rate(summary.metrics.get("answer_correctness")),
+            ],
+        )
+    _format(sheet, [12, 36, 12, 18, 12, 12, 18])
+    for row in sheet.iter_rows(min_row=2, min_col=4):
         for cell in row:
             cell.number_format = "0.0%"
-
-
-def answer_mode_label(answer_mode: EvaluationAnswerMode | None) -> str:
-    """回答の方法の表示（記録の無い古い評価は「未記録」）。"""
-    return ANSWER_MODE_LABELS[answer_mode] if answer_mode else ANSWER_MODE_UNRECORDED_LABEL
 
 
 def _append(sheet: Any, values: list[Any]) -> None:
@@ -227,132 +218,101 @@ def evaluation_results_xlsx(
     *,
     partial_of_total: int | None = None,
     evidence: Mapping[str, str] | None = None,
-    answer_mode: EvaluationAnswerMode | None = None,
+    expanded: bool = False,
+    generate_answer: bool = True,
 ) -> bytes:
     """全ページ分の結果を出す。文字列は式として評価させない。
 
     `partial_of_total` は途中までの結果（#4208）の全ケースの数で、概要の末尾に範囲を書く。
-    「評価の条件」のシートに主条件・比較対象・回答の方法（#5340）を書く。
     """
     workbook = Workbook()
     overview = workbook.active
     assert overview is not None
     overview.title = "概要"
-    groups = [("主条件", inputs.profile_name or "主条件", metrics)]
-    if metrics.comparison:
-        groups.append(
-            (
-                "比較対象",
-                inputs.compare_profile_name or metrics.comparison.search_answer_profile_id,
-                metrics.comparison.metrics,
-            )
-        )
-    _append(overview, ["指標", *[title + ": " + profile for title, profile, _ in groups]])
-    _append(overview, ["ケース数", *[result.case_count for _, _, result in groups]])
+    _append(overview, ["指標", "値"])
+    _append(overview, ["検索・回答プロファイル", inputs.profile_name or ""])
+    _append(overview, [EXPANDED_LABEL, "オン" if expanded else "オフ"])
+    _append(overview, [GENERATE_ANSWER_LABEL, "オン" if generate_answer else "オフ"])
+    _append(overview, ["ケース数", metrics.case_count])
+    first_metric_row = overview.max_row + 1
     for key, _, title in METRICS:
-        _append(
-            overview,
-            [
-                title,
-                *[
-                    getattr(result, key) if getattr(result, key) is not None else "未評価"
-                    for _, _, result in groups
-                ],
-            ],
-        )
-    if any(result.verdict_summary for _, _, result in groups):
-        _append(
-            overview,
-            [
-                VERDICT_MACRO_F1_LABEL,
-                *[
-                    result.verdict_summary.macro_f1 if result.verdict_summary else UNASSESSED_LABEL
-                    for _, _, result in groups
-                ],
-            ],
-        )
+        value = getattr(metrics, key)
+        _append(overview, [title, UNASSESSED_LABEL if value is None else value])
+    if metrics.verdict_summary:
+        _append(overview, [VERDICT_MACRO_F1_LABEL, metrics.verdict_summary.macro_f1])
     if partial_of_total is not None:
-        saved = metrics.case_count + (
-            metrics.comparison.metrics.case_count if metrics.comparison else 0
+        _append(
+            overview,
+            ["途中までの結果", f"全 {partial_of_total} ケースのうち {metrics.case_count} ケース"],
         )
-        _append(overview, ["途中までの結果", f"全 {partial_of_total} ケースのうち {saved} ケース"])
-    conditions = workbook.create_sheet(CONDITIONS_SHEET_TITLE)
-    _append(conditions, ["項目", "値"])
-    _append(conditions, ["主条件", groups[0][1]])
-    _append(conditions, ["比較対象", groups[1][1] if len(groups) > 1 else NO_COMPARISON_LABEL])
-    _append(conditions, ["回答の方法", answer_mode_label(answer_mode)])
-    _format(conditions, [24, 48])
-    if any(result.verdict_summary or result.group_breakdown for _, _, result in groups):
-        _write_breakdown(workbook.create_sheet(BREAKDOWN_SHEET_TITLE), groups)
+    if metrics.verdict_summary or metrics.group_breakdown:
+        _write_breakdown(workbook.create_sheet(BREAKDOWN_SHEET_TITLE), metrics)
     rows = {row.case_id: row for row in inputs.rows}
     cases = {case.id: case for case in inputs.cases}
-    for title, _profile, result in groups:
-        sheet = workbook.create_sheet(title + "の結果")
+    sheet = workbook.create_sheet(RESULTS_SHEET_TITLE)
+    _append(
+        sheet,
+        [
+            "ケース ID",
+            "質問",
+            "期待する根拠",
+            "標準回答",
+            "必須の回答要点",
+            *[label for _, _, label in METRICS],
+            "この問の合否",
+            "判定の理由",
+            "状態",
+            "失敗理由",
+            "Trace",
+            "エラー",
+            "回答に使用した根拠",
+            "期待する判定",
+            STATED_VERDICT_LABEL,
+            "分類",
+        ],
+    )
+    for item in metrics.case_results:
+        row = rows.get(item.case_id)
+        case = cases.get(item.case_id)
         _append(
             sheet,
             [
-                "ケース ID",
-                "質問",
-                "期待する根拠",
-                "標準回答",
-                "必須の回答要点",
-                *[label for _, _, label in METRICS],
-                "この問の合否",
-                "判定の理由",
-                "状態",
-                "失敗理由",
-                "Trace",
-                "エラー",
-                "回答に使用した根拠",
-                "期待する判定",
-                STATED_VERDICT_LABEL,
-                "分類",
+                item.case_id,
+                row.question if row else case.query if case else "",
+                "\n".join(row.evidence) if row else "\n".join(item.relevant_document_ids),
+                (case.standard_answer if case else row.standard_answer_preview if row else "")
+                or "",
+                "\n".join(
+                    case.required_answer_points
+                    if case
+                    else row.required_answer_points or []
+                    if row
+                    else []
+                ),
+                *[_metric_value(item, key) for _, key, _ in METRICS],
+                *_judgement_values(item),
+                CASE_STATUSES.get(item.status, item.status),
+                "\n".join(FAILURE_REASONS.get(reason, reason) for reason in item.failure_reasons),
+                item.trace_id,
+                item.error_message or "",
+                (evidence or {}).get(item.trace_id, ""),
+                item.verdict_reading.expected
+                if item.verdict_reading
+                else case.expected_verdict
+                if case
+                else None,
+                _stated_verdict(item),
+                item.group,
             ],
         )
-        for item in result.case_results:
-            row = rows.get(item.case_id)
-            case = cases.get(item.case_id)
-            _append(
-                sheet,
-                [
-                    item.case_id,
-                    row.question if row else case.query if case else "",
-                    "\n".join(row.evidence) if row else "\n".join(item.relevant_document_ids),
-                    (case.standard_answer if case else row.standard_answer_preview if row else "")
-                    or "",
-                    "\n".join(
-                        case.required_answer_points
-                        if case
-                        else row.required_answer_points or []
-                        if row
-                        else []
-                    ),
-                    *[_metric_value(item, key) for _, key, _ in METRICS],
-                    *_judgement_values(item),
-                    CASE_STATUSES.get(item.status, item.status),
-                    "\n".join(
-                        FAILURE_REASONS.get(reason, reason) for reason in item.failure_reasons
-                    ),
-                    item.trace_id,
-                    item.error_message or "",
-                    (evidence or {}).get(item.trace_id, ""),
-                    item.verdict_reading.expected
-                    if item.verdict_reading
-                    else case.expected_verdict
-                    if case
-                    else None,
-                    _stated_verdict(item),
-                    item.group,
-                ],
-            )
-            for cell in sheet[sheet.max_row][5 : 5 + len(METRICS)]:
-                cell.number_format = "0.0%"
-        _format(
-            sheet,
-            [24, 48, 40, 60, 40, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
-        )
-    _format(overview, [36, *([36] * len(groups))])
-    for row in overview.iter_rows(min_row=3, min_col=2):
+        for cell in sheet[sheet.max_row][5 : 5 + len(METRICS)]:
+            cell.number_format = "0.0%"
+    _format(
+        sheet,
+        [24, 48, 40, 60, 40, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
+    )
+    _format(overview, [36, 36])
+    for row in overview.iter_rows(min_row=first_metric_row, min_col=2):
         for cell in row:
             cell.number_format = "0.0%"
     output = BytesIO()
@@ -360,7 +320,12 @@ def evaluation_results_xlsx(
     return output.getvalue()
 
 
-def _result_columns(prefix: str) -> list[AppendedColumn]:
+def _result_columns(*, expanded: bool, generate_answer: bool) -> list[AppendedColumn]:
+    options = [
+        *([EXPANDED_LABEL] if expanded else []),
+        *([] if generate_answer else ["回答の生成なし"]),
+    ]
+    prefix = f"評価結果（{'・'.join(options)}）" if options else "評価結果"
     return [
         AppendedColumn(f"{prefix}: 回答", width=_RESULT_COLUMN_WIDTHS["answer"]),
         *[
@@ -379,14 +344,18 @@ def _result_columns(prefix: str) -> list[AppendedColumn]:
 
 
 def _result_values(
-    item: EvaluationCaseResult | None, answers: Mapping[str, str], evidence: Mapping[str, str]
+    item: EvaluationCaseResult | None,
+    answers: Mapping[str, str],
+    evidence: Mapping[str, str],
+    *,
+    generate_answer: bool,
 ) -> list[CellValue]:
     if item is None:
         # 途中までの結果（#4208）で実行していない行。
         blank: list[CellValue] = [None] * (1 + len(METRICS) + 2)
         return [*blank, NOT_RUN_LABEL, None, None, None, None, None]
-    answer: str | None = answers.get(item.trace_id)
-    if answer is None and item.status == "success":
+    answer: str | None = answers.get(item.trace_id) if generate_answer else None
+    if generate_answer and answer is None and item.status == "success":
         answer = ANSWER_RECORD_MISSING_LABEL
     metrics: list[CellValue] = [_metric_value(item, key) for _, key, _ in METRICS]
     return [
@@ -408,35 +377,32 @@ def evaluation_workbook_with_results(
     answers: Mapping[str, str],
     *,
     evidence: Mapping[str, str] | None = None,
-    answer_mode: EvaluationAnswerMode | None = None,
+    expanded: bool = False,
+    generate_answer: bool = True,
 ) -> bytes:
     """アップロードした Excel のケースの行の右に、結果の列を足したファイルを返す。
 
     行はケースの ID（行番号から決まる。`evaluation_case_id`）で決め、質問の文字では探さない。結果の
-    無い行（途中までの結果）は状態を「未実行」にする。`answers` は trace の ID → 回答の本文。
-    列の見出しには回答の方法（#5340。「評価結果（チャット）」）を入れる。記録の無い古い評価は
-    方法を入れない。
+    無い行（途中までの結果）は状態を「未実行」にする。「拡張あり」・回答を
+    生成しなかった結果は、列の見出しに書く。
+    `answers` は trace の ID → 回答の本文。
     """
     parsed = parse_evaluation_workbook(data)
     if parsed.sheet_title is None or not parsed.rows:
         raise XlsxAppendError("ケースのシートを読めません。")
-    groups = [("主条件", metrics)]
-    if metrics.comparison:
-        groups.append(("比較対象", metrics.comparison.metrics))
-    mode = ANSWER_MODE_LABELS[answer_mode] if answer_mode else None
-    columns: list[AppendedColumn] = []
-    for title, _result in groups:
-        labels = [label for label in (title if metrics.comparison else None, mode) if label]
-        columns.extend(
-            _result_columns(f"評価結果（{'・'.join(labels)}）" if labels else "評価結果")
+    results = {item.case_id: item for item in metrics.case_results}
+    rows = {
+        row.row: _result_values(
+            results.get(evaluation_case_id(row.row)),
+            answers,
+            evidence or {},
+            generate_answer=generate_answer,
         )
-    by_case = [{item.case_id: item for item in result.case_results} for _, result in groups]
-    rows: dict[int, list[CellValue]] = {}
-    for row in parsed.rows:
-        case_id = evaluation_case_id(row.row)
-        rows[row.row] = [
-            value
-            for results in by_case
-            for value in _result_values(results.get(case_id), answers, evidence or {})
-        ]
-    return append_columns(data, sheet_title=parsed.sheet_title, columns=columns, rows=rows)
+        for row in parsed.rows
+    }
+    return append_columns(
+        data,
+        sheet_title=parsed.sheet_title,
+        columns=_result_columns(expanded=expanded, generate_answer=generate_answer),
+        rows=rows,
+    )

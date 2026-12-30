@@ -753,7 +753,7 @@ test("RAG 検索は検索・回答プロファイルを 1 つ選び、search_ans
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await selectSearchAnswerProfile(page, /人事ビュー/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("経費精算の上限");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect.poll(() => searchPayload?.search_answer_profile_id).toBe("bv-2");
   expect(searchPayload).not.toHaveProperty("search_answer_profile_ids");
@@ -818,7 +818,7 @@ test("RAG 検索は検索・回答プロファイル未選択だと必須エラ�
 
   // 検索・回答プロファイルを選ばずに検索すると必須エラー。
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("経費精算の上限");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect(page.getByText("対象の検索・回答プロファイルを選択してください。")).toBeVisible();
   expect(searchCalled).toBe(false);
@@ -843,7 +843,7 @@ test("RAG 検索は DEFAULT を候補表示するが自動選択しない", asyn
   await expect(page.getByRole("option", { name: /DEFAULT/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("全社規程");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect(page.getByText("対象の検索・回答プロファイルを選択してください。")).toBeVisible();
 });

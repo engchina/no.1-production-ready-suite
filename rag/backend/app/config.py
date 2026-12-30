@@ -16,16 +16,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, get_args
 
-from pr_backend_core.chat_history import (
-    CHAT_HISTORY_DEFAULT_MAX_CHARS,
-    CHAT_HISTORY_DEFAULT_MAX_CHARS_PER_TURN,
-    CHAT_HISTORY_DEFAULT_MAX_TURNS,
-    CHAT_HISTORY_MAX_CHARS_LIMIT,
-    CHAT_HISTORY_MAX_CHARS_PER_TURN_LIMIT,
-    CHAT_HISTORY_MAX_TURNS_LIMIT,
-    CHAT_HISTORY_MIN_CHARS,
-    CHAT_HISTORY_MIN_CHARS_PER_TURN,
-)
 from pr_backend_core.config import (
     GuardrailSettings,
     PlatformEnvSourcesMixin,
@@ -292,7 +282,7 @@ RAG_ANSWER_GENERATION_MAX_OUTPUT_TOKENS_RANGE = (1024, 131072)
 RAG_ANSWER_TIMEOUT_MAX_SECONDS = 1200.0
 RAG_ANSWER_TIMEOUT_CHOICES = (150, 300, 600, 1200)
 RAG_ANSWER_TIMEOUT_DEFAULT_SECONDS = 1200.0
-# 品質評価の job の全体の時間の上限の最大（秒。1 日）。job の上限は、回答の回数 × 回答の上限を
+# 品質評価の job の全体の時間の上限の最大（秒。1 日）。job の上限は、ケースの数 × 回答の上限を
 # この値で抑える（#1430。`app.rag.evaluation_jobs.evaluation_job_time_limit_seconds`）。
 RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS = 86400
 # 取込 job の全体の上限（秒。#2003）。既定は 1 文書 1,000 図を 1 件 60 秒で順に読んでも足りる
@@ -646,21 +636,6 @@ class Settings(
     oci_enterprise_ai_max_retries: int = Field(default=3, ge=0, le=5)
     # 出力の上限は登録モデルごとの `max_output_tokens`(#1719。platform の
     # `enterprise_ai_output_token_budget`)。共通の LLM / VLM の出力の上限は持たない。
-    # 同じ会話の前のターンを LLM に渡す予算（品質評価の往復。共通の設定。#1818）。
-    # 解釈は pr_backend_core.chat_history（新しいターンから詰め、古いターンを落とす）。
-    chat_history_max_turns: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_TURNS, ge=0, le=CHAT_HISTORY_MAX_TURNS_LIMIT
-    )
-    chat_history_max_chars_per_turn: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_CHARS_PER_TURN,
-        ge=CHAT_HISTORY_MIN_CHARS_PER_TURN,
-        le=CHAT_HISTORY_MAX_CHARS_PER_TURN_LIMIT,
-    )
-    chat_history_max_chars: int = Field(
-        default=CHAT_HISTORY_DEFAULT_MAX_CHARS,
-        ge=CHAT_HISTORY_MIN_CHARS,
-        le=CHAT_HISTORY_MAX_CHARS_LIMIT,
-    )
     # 監査ログを残す日数（共通の設定。#7231）。0 は無期限。
     audit_log_retention_days: int = Field(
         default=AUDIT_LOG_DEFAULT_RETENTION_DAYS, ge=0, le=AUDIT_LOG_RETENTION_DAYS_LIMIT
@@ -1513,16 +1488,6 @@ class Settings(
         le=10,
         description="回答の前に出す登録済み Q&A の候補の最大件数(#5107)。",
     )
-    # 回答は rag_poc の根拠付き回答だけ
-    # にした(#594)。回答エンジンの選択(旧 RAG_ANSWER_ENGINE)は読まない。
-    rag_history_rewrite_enabled: bool = Field(
-        default=True,
-        description=(
-            "前の往復がある質問(品質評価の往復)で、毎回 LLM を 1 回呼び、前の往復から最新の質問を"
-            "単独の質問へ書き換え、検索の要らない発話(挨拶・雑談)かを分ける(#4787)。"
-            "1 回目(履歴なし)の発話でも呼ぶ。挨拶・雑談は検索を飛ばして根拠なしの短い応答にする。"
-        ),
-    )
     rag_search_top_k_default: int = Field(
         default=SEARCH_TOP_K_DEFAULT,
         ge=SEARCH_TOP_K_DEFAULT_MIN,
@@ -1987,7 +1952,7 @@ class Settings(
         le=RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS,
         description=(
             "品質評価の job（golden set の評価。#390）の全体の時間の上限の最小値（秒）。"
-            "job の上限は、投入時の回答の回数（ケース × 往復）× "
+            "job の上限は、投入時のケースの数 × "
             "rag_answer_timeout_seconds とこの値の大きいほうで、86400 秒を超えない（#1430）。"
             "上限に達したら実行中のケースを打ち切り、残りのケースは実行せずに失敗として記録して結果を返す。"
             "1 回の回答の上限は rag_answer_timeout_seconds。"

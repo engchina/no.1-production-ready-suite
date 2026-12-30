@@ -31,6 +31,8 @@ export type AnswerGuide = {
   known: { id: string; label: string; value: string; source: "user" | "question" | null }[];
   /** 分からなかった条件。 */
   unknown: { id: string; label: string }[];
+  /** 条件が足りず、手順を使う前に確認が要る。 */
+  needsConditions: boolean;
 };
 
 export type AnswerDiagnostics = {
@@ -58,8 +60,6 @@ export type AnswerDiagnostics = {
     question: string;
     answer: string;
   } | null;
-  /** 会話の履歴から書き換えた質問(書き換えなしは空)。 */
-  rewrittenQuestion: string;
   generatedQueries: string[];
   /**
    * 使ったモデル（#649）。LLM（選んだ回答モデル）は質問の理解・拡張・回答の生成のすべてに使う（#3444）。
@@ -190,7 +190,6 @@ export function parseAnswerDiagnostics(
             answer: String(raw.approved_faq_answer ?? ""),
           }
         : null,
-    rewrittenQuestion: String(raw.rewritten_question ?? ""),
     generatedQueries: list(raw.generated_queries).map(String).filter(Boolean),
     models: parseModels(raw.models),
     degradedSteps: parseDegradedSteps(raw.degraded_steps),
@@ -261,6 +260,7 @@ function parseGuide(value: unknown): AnswerGuide | null {
     revision,
     known,
     unknown,
+    needsConditions: raw.decision === "clarify",
   };
 }
 

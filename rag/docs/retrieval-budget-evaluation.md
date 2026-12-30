@@ -47,7 +47,7 @@ uv run python -m app.rag.retrieval_budget_plan ../../tmp/retrieval-ab/input.json
   --output-dir ../../tmp/retrieval-ab/prepared
 ```
 
-`prepared/<対照名>.json` は既存の評価 CLI の入力になる。今の対照はどれも要求の `rag_overrides` だけで切り替えるので、`<対照名>.env`（環境全体の差分）は空になる。環境の差分がある対照を足したときは、CLI のプロセスへ渡すだけでは常駐の backend の設定は変わらないため、対象の環境で適用・再起動してから、その環境の API へ対応する JSON を投入する。実行・費用・配備の承認を得るまで投入しない。manifestの `executed=false` は準備だけを表し、実行結果の代わりにはしない。入力JSONと出力には評価の原文が入るため、`tmp/` 等のローカル領域だけに置き、公開しない。
+`prepared/<対照名>.json` は `python -m app.rag.evaluation_run_cli run <対照名>.json --expanded` の入力になる。参照・実体・章節の拡張は 拡張の経路だけで動くので、`--expanded` を付けないと（画面では「拡張あり」、API と `evaluation_cli` では `"expanded": true` が無いと）、どの対照も同じ経路を測る（#7456）。今の対照はどれも要求の `rag_overrides` だけで切り替えるので、`<対照名>.env`（環境全体の差分）は空になる。環境の差分がある対照を足したときは、この CLI は backend の処理を自分のプロセスで流すので、その環境変数を付けて実行する。実行・費用・配備の承認を得るまで投入しない。manifestの `executed=false` は準備だけを表し、実行結果の代わりにはしない。入力JSONと出力には評価の原文が入るため、`tmp/` 等のローカル領域だけに置き、公開しない。
 
 設定ごとに同じ合成ケース・索引・artifact・scope・モデル・採点版を固定し、プロファイルを含む実際の有効設定を別途snapshotする。manifestの入力hashは実際の索引・設定が同じことまでは証明しない。結果では記録の `retrieval_stages` と有効設定を照合する。
 

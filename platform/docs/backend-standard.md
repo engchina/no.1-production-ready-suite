@@ -201,10 +201,9 @@ Agent が RAG / NL2SQL を呼ぶときは、呼び先の `POST /api/mcp`（MCP �
 
 | 製品 | 1 往復の中身（`ChatHistoryTurn` の部分） | 使う所 |
 |---|---|---|
-| RAG | 質問（`question`）・回答（`answer`。出典は渡さない） | 質問の書き換え（`history_rewrite`。会話は持たず、品質評価の往復のケースだけが渡す。#7354） |
 | Agent | 質問・回答（`kind="answer"` の成果物）・使ったツールの名前（`tools`。結果は渡さない） | 組み込み Runtime の入力（質問の前の利用者のメッセージ） |
 
-- **予算（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_HISTORY_MAX_TURNS`（既定 **8** 往復。0〜50、0 で渡さない）・`PLATFORM_CHAT_HISTORY_MAX_CHARS_PER_TURN`（既定 **4,000** 文字。200〜32,000）・`PLATFORM_CHAT_HISTORY_MAX_CHARS`（既定 **16,000** 文字。1,000〜200,000）。RAG と Agent が同じ値を読む。
+- **予算（共通の設定。`platform/.env`）**: `PLATFORM_CHAT_HISTORY_MAX_TURNS`（既定 **8** 往復。0〜50、0 で渡さない）・`PLATFORM_CHAT_HISTORY_MAX_CHARS_PER_TURN`（既定 **4,000** 文字。200〜32,000）・`PLATFORM_CHAT_HISTORY_MAX_CHARS`（既定 **16,000** 文字。1,000〜200,000）。読むのは Agent だけ（RAG は会話の履歴を持たない。#7456）。
 - **詰め方**: 新しい往復から順に、1 往復を上限まで切り詰めて詰め、ターン数か合計の文字数を超えるところで止める（入らない古い往復は落とし、途中を飛ばして古い往復を入れない）。1 往復の切り詰めは、短い部分（質問・ツールの名前・状態）を全文で残し、長い部分（回答・SQL）の末尾を「…（以下省略）」にする。
 - **未信頼のデータ**: 前の往復は `<conversation_history untrusted="true"><turn><question>…</question>…</turn></conversation_history>` に入れ、中のタグに見える `<`（`</`・`<a`・`<!`・`<?`）を `&lt;` にする（囲みを閉じて外へ指示を書けない。SQL の `<`・`<>`・`<=` は変えない）。指示ではないことを `CHAT_HISTORY_UNTRUSTED_NOTE` で伝える。Agent も前の回答を assistant の発話としては渡さない（回答はツールの結果＝文書・SQL の結果に由来する文を含む）。
 - **値の根拠**:

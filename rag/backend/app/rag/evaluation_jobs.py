@@ -17,7 +17,7 @@ golden set の評価（`/run`）は、ケースごとに回答生成（最長
   取得・投入のときに失敗にする（別のプロセスは引き継がない。評価はやり直せばよいため）。
 - 取り消しは job の行を CANCELLED にする。実行中のプロセスは、次の heartbeat か進捗の更新で
   RUNNING でなくなったことを知り、評価の task を止める（同じプロセスならすぐに止める）。
-- job 全体の時間の上限は、投入時の回答の回数（ケース × 往復）×
+- job 全体の時間の上限は、投入時のケースの数 ×
   `rag_answer_timeout_seconds` と `rag_evaluation_job_timeout_seconds`（最小値。既定 3600 秒）の
   大きいほうで、`RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS`（86400 秒）を超えない（#1430。
   `evaluation_job_time_limit_seconds`）。評価はケースを 1 件ずつ回答するため、固定の上限では
@@ -31,8 +31,8 @@ golden set の評価（`/run`）は、ケースごとに回答生成（最長
   返す。ケースの保存の失敗は評価を止めない（最後の結果には入る）。
 
 見え方（#4811）:
-- job に使った検索・回答プロファイル（主・比べる）と実行した利用者の UUID を記録する。
-  プロファイルの分かる job は、そのプロファイルをすべて今使える利用者が見られる（NL2SQL の
+- job に使った検索・回答プロファイルと実行した利用者の UUID を記録する。
+  プロファイルの分かる job は、そのプロファイルを今使える利用者が見られる（NL2SQL の
   品質評価と同じ。system_admin は対象範囲の制限が無いので全部）。見えない job は 404。
 - プロファイルの分からない job（プロファイルを使わない評価と、記録の無い古い行）は、実行した本人
   （tenant と user の hash の一致）と system_admin だけが見られる。
@@ -59,15 +59,10 @@ from pr_backend_core.bounded_calls import BoundedCallAborted
 from app.clients.oracle import OracleClient, oracle_error_log_fields
 from app.config import RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS, Settings
 from app.rag.evaluation import EvaluationProgressCallback, summarize_case_results
-from app.rag.evaluation_paired import compare_paired
 from app.rag.evaluation_result_storage import case_result_for_storage, without_answer_diagnostics
 from app.rag.request_context import current_audit_request_context
 from app.schemas.evaluation import (
-    EVALUATION_ANSWER_MODES,
-    EvaluationAnswerMode,
-    EvaluationCase,
     EvaluationCaseResult,
-    EvaluationComparison,
     EvaluationJob,
     EvaluationJobKind,
     EvaluationJobStatus,
@@ -112,20 +107,15 @@ EVALUATION_JOB_CANCEL_FORBIDDEN_MESSAGE = (
 EVALUATION_JOB_ALREADY_FINISHED_MESSAGE = "この品質評価は既に終わっているため、取り消せません。"
 
 
-def evaluation_answer_runs(cases: Iterable[EvaluationCase]) -> int:
-    """評価で回答を作る回数。ケースごとに最初の質問と確認の質問への返答（#1284）を 1 回ずつ。"""
-    return sum(1 + len(case.turns) for case in cases)
-
-
-def evaluation_job_time_limit_seconds(settings: Settings, *, answer_runs: int) -> int:
+def evaluation_job_time_limit_seconds(settings: Settings, *, case_count: int) -> int:
     """評価 job の全体の時間の上限（秒。#1430）。
 
-    回答の回数 × 1 回の回答の上限（`rag_answer_timeout_seconds`）にし、設定の
+    ケースの数 × 1 回の回答の上限（`rag_answer_timeout_seconds`）にし、設定の
     `rag_evaluation_job_timeout_seconds` を最小値、`RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS` を
     最大値にする。どの回答も上限まで掛かっても、各回答はそれぞれの上限で打ち切られて結果に残り、
     job の上限が先に残りのケースを打ち切らない。
     """
-    proportional = math.ceil(max(answer_runs, 0) * settings.rag_answer_timeout_seconds)
+    proportional = math.ceil(max(case_count, 0) * settings.rag_answer_timeout_seconds)
     return min(
         RAG_EVALUATION_JOB_TIMEOUT_MAX_SECONDS,
         max(settings.rag_evaluation_job_timeout_seconds, proportional),
@@ -203,7 +193,6 @@ EvaluationJobExecutor = Callable[[EvaluationProgressCallback], Awaitable[Evaluat
 class EvaluationJobCaseRow:
     """保存した 1 ケースの結果（#4208。回答の診断は外してある）。"""
 
-    pass_index: int
     case_index: int
     case_id: str
     search_answer_profile_id: str | None
@@ -234,15 +223,15 @@ class EvaluationJobRecord:
     finished_at: datetime | None = None
     # アップロードした Excel（#4212）。
     source_workbook_id: str | None = None
-    # 使った検索・回答プロファイル（主・比べる）と実行した利用者の UUID（#4811）。古い行は None。
+    # 使った検索・回答プロファイルと実行した利用者の UUID（#4811）。古い行は None。
     search_answer_profile_id: str | None = None
-    compare_search_answer_profile_id: str | None = None
     user_uuid: str | None = None
-    # 回答の方法（#5340。chat / search）。記録の無い古い行は None（未記録）。
-    answer_mode: EvaluationAnswerMode | None = None
+    # 「拡張あり」で実行したか（#7456）。
+    expanded: bool = False
+    # 回答を生成したか（オフは検索だけを測る。#7469）。
+    generate_answer: bool = True
     # 一覧の行だけが持つ全体の判定（結果の本体は読まない。#4811）。
     passed: bool | None = None
-    compare_passed: bool | None = None
     # 終わった job を読むときだけ入れる、保存したケースの結果（#4208）。
     case_rows: list[EvaluationJobCaseRow] = field(default_factory=list, repr=False)
 
@@ -276,10 +265,7 @@ class EvaluationJobViewer:
         allowed = self.allowed_search_answer_profile_ids
         if allowed is None:
             return True
-        compare = record.compare_search_answer_profile_id
-        return record.search_answer_profile_id in allowed and (
-            compare is None or compare in allowed
-        )
+        return record.search_answer_profile_id in allowed
 
     def can_cancel(self, record: EvaluationJobRecord) -> bool:
         """取り消せるか（見える job のうち、実行した本人と system_admin）。"""
@@ -342,7 +328,6 @@ class EvaluationJobStore(Protocol):
         job_id: str,
         *,
         lease_owner: str,
-        pass_index: int,
         case_index: int,
         case_id: str,
         search_answer_profile_id: str | None,
@@ -405,7 +390,7 @@ class MemoryEvaluationJobStore:
                 "created_at": lambda record: record.created_at,
                 "profile": lambda record: record.search_answer_profile_id,
                 "status": lambda record: record.status,
-                "case_count": evaluation_job_case_count,
+                "case_count": lambda record: record.total_cases,
                 "passed": lambda record: evaluation_job_summary(record, viewer).passed,
             },
         )
@@ -482,7 +467,6 @@ class MemoryEvaluationJobStore:
         job_id: str,
         *,
         lease_owner: str,
-        pass_index: int,
         case_index: int,
         case_id: str,
         search_answer_profile_id: str | None,
@@ -492,7 +476,6 @@ class MemoryEvaluationJobStore:
             return False
         self._case_rows.setdefault(job_id, []).append(
             EvaluationJobCaseRow(
-                pass_index=pass_index,
                 case_index=case_index,
                 case_id=case_id,
                 search_answer_profile_id=search_answer_profile_id,
@@ -502,9 +485,7 @@ class MemoryEvaluationJobStore:
         return True
 
     async def list_case_results(self, job_id: str) -> list[EvaluationJobCaseRow]:
-        return sorted(
-            self._case_rows.get(job_id, []), key=lambda row: (row.pass_index, row.case_index)
-        )
+        return sorted(self._case_rows.get(job_id, []), key=lambda row: row.case_index)
 
     async def cancel(self, job_id: str, *, error_message: str) -> bool:
         record = self._jobs.get(job_id)
@@ -566,9 +547,9 @@ class OracleEvaluationJobStore:
                 "time_limit_seconds": record.time_limit_seconds,
                 "source_workbook_id": record.source_workbook_id,
                 "search_answer_profile_id": record.search_answer_profile_id,
-                "compare_search_answer_profile_id": record.compare_search_answer_profile_id,
+                "expanded": record.expanded,
+                "generate_answer": record.generate_answer,
                 "user_uuid": record.user_uuid,
-                "answer_mode": record.answer_mode,
             }
         )
 
@@ -633,7 +614,6 @@ class OracleEvaluationJobStore:
         job_id: str,
         *,
         lease_owner: str,
-        pass_index: int,
         case_index: int,
         case_id: str,
         search_answer_profile_id: str | None,
@@ -642,7 +622,6 @@ class OracleEvaluationJobStore:
         return await self._client.save_evaluation_job_case_result(
             job_id,
             lease_owner=lease_owner,
-            pass_index=pass_index,
             case_index=case_index,
             case_id=case_id,
             search_answer_profile_id=search_answer_profile_id,
@@ -653,7 +632,6 @@ class OracleEvaluationJobStore:
         rows = await self._client.list_evaluation_job_case_results(job_id)
         return [
             EvaluationJobCaseRow(
-                pass_index=int(str(row["pass_index"])),
                 case_index=int(str(row["case_index"])),
                 case_id=str(row["case_id"]),
                 search_answer_profile_id=_optional_str(row.get("search_answer_profile_id")),
@@ -697,19 +675,10 @@ _STATUSES: dict[str, EvaluationJobStatus] = {
 }
 
 
-def _answer_mode(value: object) -> EvaluationAnswerMode | None:
-    """表の回答の方法（#5340）。記録の無い行・知らない値は None（未記録）。"""
-    for mode in EVALUATION_ANSWER_MODES:
-        if value == mode:
-            return mode
-    return None
-
-
 def _record_from_row(row: Mapping[str, object]) -> EvaluationJobRecord:
     """表の行を job にする。一覧の行は結果の本体を読まず、全体の判定（`passed`）だけを持つ。"""
     result = row.get("result_json")
     passed = row.get("passed")
-    compare_passed = row.get("compare_passed")
     return EvaluationJobRecord(
         job_id=str(row["job_id"]),
         kind="run",
@@ -728,49 +697,26 @@ def _record_from_row(row: Mapping[str, object]) -> EvaluationJobRecord:
         evaluation_run_id=_optional_str(row.get("evaluation_run_id")),
         source_workbook_id=_optional_str(row.get("source_workbook_id")),
         search_answer_profile_id=_optional_str(row.get("search_answer_profile_id")),
-        compare_search_answer_profile_id=_optional_str(row.get("compare_search_answer_profile_id")),
         user_uuid=_optional_str(row.get("user_uuid")),
-        answer_mode=_answer_mode(row.get("answer_mode")),
+        expanded=bool(row.get("expanded")),
+        generate_answer=bool(row.get("generate_answer", True)),
         passed=None if passed is None else passed in (True, 1, "true"),
-        compare_passed=None if compare_passed is None else compare_passed in (True, 1, "true"),
         started_at=_optional_datetime(row.get("started_at")),
         finished_at=_optional_datetime(row.get("finished_at")),
     )
 
 
-# 比べる検索・回答プロファイルの pass（`rag_evaluation_job_case_results.pass_index`）。
-EVALUATION_COMPARE_PASS_INDEX = 1
-
-
-def _partial_summary(rows: Iterable[EvaluationJobCaseRow]) -> EvaluationMetrics:
-    return summarize_case_results(
-        [EvaluationCaseResult.model_validate(row.result) for row in rows]
-    ).model_copy(update={"passed": None, "answer_diagnostics_omitted": True})
-
-
 def partial_evaluation_result(rows: Iterable[EvaluationJobCaseRow]) -> EvaluationMetrics | None:
     """保存したケースの結果から、途中までの結果を組み立てる（#4208）。
 
-    閾値は渡さない（途中までの結果を合格・不合格にしない）。実行条件（`run_manifest`）も無いので、
-    比べる pass の対応のある比較は比較不能になる。主条件の行が 1 つも無ければ None。
+    閾値は渡さない（途中までの結果を合格・不合格にしない）。実行条件（`run_manifest`）も持たない。
+    行が 1 つも無ければ None。
     """
-    saved = list(rows)
-    base_rows = [row for row in saved if row.pass_index != EVALUATION_COMPARE_PASS_INDEX]
-    if not base_rows:
+    results = [EvaluationCaseResult.model_validate(row.result) for row in rows]
+    if not results:
         return None
-    metrics = _partial_summary(base_rows)
-    compare_rows = [row for row in saved if row.pass_index == EVALUATION_COMPARE_PASS_INDEX]
-    if not compare_rows:
-        return metrics
-    compared = _partial_summary(compare_rows)
-    return metrics.model_copy(
-        update={
-            "comparison": EvaluationComparison(
-                search_answer_profile_id=compare_rows[0].search_answer_profile_id or "",
-                metrics=compared,
-                paired=compare_paired(metrics, compared),
-            )
-        }
+    return summarize_case_results(results).model_copy(
+        update={"passed": None, "answer_diagnostics_omitted": True}
     )
 
 
@@ -806,18 +752,12 @@ def evaluation_job_response(
         partial_result=partial_result,
         source_workbook_id=record.source_workbook_id,
         search_answer_profile_id=record.search_answer_profile_id,
-        compare_search_answer_profile_id=record.compare_search_answer_profile_id,
-        answer_mode=record.answer_mode,
+        expanded=record.expanded,
+        generate_answer=record.generate_answer,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record) if viewer is not None else True,
         can_cancel=viewer.can_cancel(record) if viewer is not None else True,
     )
-
-
-def evaluation_job_case_count(record: EvaluationJobRecord) -> int:
-    """評価したケースの数（比べるプロファイルがあれば同じケースを 2 回流すので半分。#2402）。"""
-    passes = 2 if record.compare_search_answer_profile_id else 1
-    return record.total_cases // passes
 
 
 def evaluation_job_summary(
@@ -828,30 +768,17 @@ def evaluation_job_summary(
     if passed is None and record.result is not None:
         value = record.result.get("passed")
         passed = value if isinstance(value, bool) else None
-    # 比べた条件の判定は主条件の判定と分けて返す（技術エラー・閾値の不合格を一覧で見せる。#5074）。
-    compare_passed = record.compare_passed
-    if compare_passed is None and record.result is not None:
-        comparison = record.result.get("comparison")
-        metrics = comparison.get("metrics") if isinstance(comparison, Mapping) else None
-        value = metrics.get("passed") if isinstance(metrics, Mapping) else None
-        compare_passed = value if isinstance(value, bool) else None
     return EvaluationJobSummary(
         job_id=record.job_id,
         status=record.status,
-        case_count=evaluation_job_case_count(record),
         total_cases=record.total_cases,
         completed_cases=record.completed_cases,
         created_at=record.created_at,
         finished_at=record.finished_at,
         passed=passed if record.status == "SUCCEEDED" else None,
-        compare_passed=(
-            compare_passed
-            if record.status == "SUCCEEDED" and record.compare_search_answer_profile_id
-            else None
-        ),
         search_answer_profile_id=record.search_answer_profile_id,
-        compare_search_answer_profile_id=record.compare_search_answer_profile_id,
-        answer_mode=record.answer_mode,
+        expanded=record.expanded,
+        generate_answer=record.generate_answer,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record),
         can_cancel=viewer.can_cancel(record),
@@ -932,8 +859,8 @@ class EvaluationJobService:
         job_id: str | None = None,
         source_workbook_id: str | None = None,
         search_answer_profile_id: str | None = None,
-        compare_search_answer_profile_id: str | None = None,
-        answer_mode: EvaluationAnswerMode | None = None,
+        expanded: bool = False,
+        generate_answer: bool = True,
     ) -> EvaluationJob:
         """job を作り、このプロセスの task で実行を始める。
 
@@ -966,9 +893,9 @@ class EvaluationJobService:
             lease_owner=self.worker_id,
             source_workbook_id=source_workbook_id,
             search_answer_profile_id=search_answer_profile_id,
-            compare_search_answer_profile_id=compare_search_answer_profile_id,
+            expanded=expanded,
+            generate_answer=generate_answer,
             user_uuid=user_uuid,
-            answer_mode=answer_mode,
         )
         await store.create(record)
         logger.info(
@@ -1078,7 +1005,6 @@ class EvaluationJobService:
         self,
         job_id: str,
         *,
-        pass_index: int,
         case_index: int,
         search_answer_profile_id: str | None,
         result: EvaluationCaseResult,
@@ -1092,7 +1018,6 @@ class EvaluationJobService:
             await self._resolve_store().save_case_result(
                 job_id,
                 lease_owner=self.worker_id,
-                pass_index=pass_index,
                 case_index=case_index,
                 case_id=_truncate(result.case_id, _CASE_ID_MAX_CHARS) or "",
                 search_answer_profile_id=search_answer_profile_id,
@@ -1103,7 +1028,6 @@ class EvaluationJobService:
                 "evaluation_job_case_result_save_failed",
                 extra={
                     "job_id": job_id,
-                    "pass_index": pass_index,
                     "case_index": case_index,
                     **oracle_error_log_fields(exc),
                 },

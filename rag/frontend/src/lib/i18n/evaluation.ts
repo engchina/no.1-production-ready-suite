@@ -5,9 +5,7 @@
 export const evaluationJa = {
   "evaluation.testsets.modelLoadError": "回答モデルの候補を読み込めませんでした。",
   "evaluation.testsets.loadError": "テストセットを読み込めませんでした。",
-  "evaluation.testsets.modelDefault": "プロファイルの既定モデル",
 
-  "evaluation.testsets.model": "回答モデル",
 
   "evaluation.testsets.pendingHelp": "内容を変更した項目は未確認に戻ります。保存と確認は別の操作です。",
 
@@ -150,14 +148,12 @@ export const evaluationJa = {
   "evaluation.job.notFound":
     "評価が見つかりません。削除されたか、閲覧できない評価です。過去の評価の一覧から選び直してください。",
   "evaluation.job.profile": "検索・回答プロファイル: {profile}",
+  "evaluation.job.expanded": "拡張あり: {value}",
+  "evaluation.job.generateAnswer": "回答の生成: {value}",
+  "evaluation.generateAnswer.help": "オフでは検索だけを測り、回答の正確性は評価しません。",
+  "evaluation.history.column.generateAnswer": "回答の生成",
+  "evaluation.history.noAnswer": "回答の生成なし",
   "evaluation.job.actor": "実行者: {actor}",
-  "evaluation.job.answerMode": "回答の方法: {mode}",
-  "evaluation.answerMode.legend": "回答の方法",
-  "evaluation.answerMode.chat": "チャット",
-  "evaluation.answerMode.chatDescription": "チャットが RAG に質問するときと同じ方法で答えます（登録済み Q&A・業務ガイド・根拠の拡張を使います）。",
-  "evaluation.answerMode.search": "RAG 検索",
-  "evaluation.answerMode.searchDescription": "RAG 検索と同じ基本の方法で答えます（拡張を使わず、往復の質問は 1 問にまとめます）。",
-  "evaluation.answerMode.unrecorded": "未記録",
   "evaluation.history.title": "過去の評価",
   "evaluation.history.description":
     "行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",
@@ -174,10 +170,7 @@ export const evaluationJa = {
   "evaluation.history.column.cases": "件数",
   "evaluation.history.column.passed": "全体の判定",
   "evaluation.history.column.actor": "実行者",
-  "evaluation.history.column.answerMode": "回答の方法",
   "evaluation.history.cases": "{count} 件",
-  "evaluation.history.profileWithCompare": "{profile}（比較: {compare}）",
-  "evaluation.history.comparePassed": "比較: {label}",
   "evaluation.toast.started": "評価を開始しました。進み具合はこの画面で確認できます。",
   "evaluation.toast.succeeded": "評価が終わりました。",
   "evaluation.toast.failed": "評価を最後まで実行できませんでした。理由は実行状況を確認してください。",
@@ -333,6 +326,7 @@ export const evaluationJa = {
   "evaluation.metric.condition_coverage": "条件への言及",
   "evaluation.metric.condition_coverage.description":
     "回答が触れるべき条件（確かめる条件・適用の前提）のうち、触れた割合。",
+  "evaluation.metric.answerNotGenerated": "回答を生成していません",
   "evaluation.metric.needsStandardAnswer": "標準回答が必要",
   "evaluation.metric.judgeIncomplete": "判定できなかった {count} 件",
   "evaluation.metric.notMeasured": "未評価（対象 0 件）",
@@ -360,7 +354,7 @@ export const evaluationJa = {
   "evaluation.failureReason.known_condition_reasked": "分かっている条件を聞き直した",
   "evaluation.failureReason.screen_missing": "案内すべき画面を案内していない",
   "evaluation.failureReason.wrong_screen": "別の画面を案内した",
-  // 案内した画面と目的外の割合・検索・回答プロファイルの比較（#2402）。
+  // 案内した画面と目的外の割合（#2402）。
   "evaluation.perspective.guidance": "案内",
   "evaluation.perspective.guidance.description":
     "目的に合う画面へ案内したか・別の画面へ案内していないか・質問の目的に答えたか（参考の集計で、評価の基準の閾値には使いません）",
@@ -377,28 +371,7 @@ export const evaluationJa = {
   "evaluation.case.wrongScreens": "別の画面: {screens}",
   "evaluation.case.screenJudged": "回答に画面の名前が無いため、判定器で判定しました。",
   "evaluation.case.screenUnresolved": "回答に画面の名前が無く、判定できませんでした。",
-  "evaluation.compare.toggle": "別の検索・回答プロファイルでも評価して比較する",
-  "evaluation.compare.helper":
-    "同じケースを 2 つの検索・回答プロファイルで評価して比べます（評価は 2 回実行します）。",
-  "evaluation.compare.profileLabel": "比べる検索・回答プロファイル",
-  "evaluation.compare.profileRequired": "比べる検索・回答プロファイルを選んでください。",
-  "evaluation.compare.profilesLoadError": "検索・回答プロファイルを読み込めませんでした。",
-  "evaluation.compare.title": "検索・回答プロファイルの比較",
-  "evaluation.compare.verdict.base": "主条件「{name}」",
-  "evaluation.compare.verdict.compared": "比較対象「{name}」",
-  "evaluation.compare.description":
-    "同じ評価セットを、検索・回答プロファイル「{baseName}」と「{name}」で評価した結果です。差は比較対象 − 主条件（ポイント）です。",
-  "evaluation.compare.column.metric": "指標",
-  "evaluation.compare.column.base": "主条件: {name}",
-  "evaluation.compare.column.compared": "比較対象: {name}",
-  "evaluation.compare.column.delta": "差",
-  "evaluation.compare.better": "改善",
-  "evaluation.compare.worse": "悪化",
-  "evaluation.compare.same": "変化なし",
-  "evaluation.compare.lowerIsBetter": "低いほどよい",
-  "evaluation.compare.tabsLabel": "結果の詳細",
-  "evaluation.compare.tab.base": "主条件: {name}",
-  "evaluation.compare.tab.compared": "検索・回答プロファイル: {name}",
+  "evaluation.profilesLoadError": "検索・回答プロファイルを読み込めませんでした。",
   "evaluation.import.column.screens": "必須の回答要点",
   "evaluation.import.column.verdict": "期待する判定",
   "evaluation.import.column.group": "分類",
@@ -453,7 +426,6 @@ export const evaluationJa = {
   "evaluation.testsets.question": "質問",
   "evaluation.testsets.missingQuestion": "質問を入力してください",
   "evaluation.testsets.source": "元の評価と項目",
-  "evaluation.testsets.comparison": "（比較した結果）",
   "evaluation.testsets.create": "テストセットを保存",
   "evaluation.testsets.edit": "標準回答と根拠を整理する",
   "evaluation.testsets.saved": "下書きを保存しました。",

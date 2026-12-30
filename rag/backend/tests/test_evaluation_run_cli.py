@@ -51,6 +51,7 @@ def _fake_run(monkeypatch: MonkeyPatch, *, live: Any, extra_call: bool = False) 
         request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, str | None]:
         del time_budget_seconds
+        assert request.expanded is False
         seen_today.append(settings_today())
         for _ in range(2 if extra_call else 1):
             external_call("embeddings", {"input": [request.cases[0].query]}, live)
@@ -155,66 +156,24 @@ def test_diff_reports_condition_changes_and_old_results(
 
 
 @pytest.mark.parametrize(
-    ("golden_mode", "argv", "expected"),
-    [
-        (None, [], "chat"),
-        ("search", [], "search"),
-        ("search", ["--answer-mode", "chat"], "chat"),
-        (None, ["--answer-mode", "search"], "search"),
-    ],
-    ids=["default", "from-json", "flag-overrides-json", "flag"],
+    ("argv", "expected"), [([], False), (["--expanded"], True)], ids=["default", "flag"]
 )
-def test_run_takes_answer_mode_from_json_or_flag(
-    tmp_path: Path,
-    monkeypatch: MonkeyPatch,
-    golden_mode: str | None,
-    argv: list[str],
-    expected: str,
+def test_run_uses_the_expanded_flow_only_with_the_flag(
+    tmp_path: Path, monkeypatch: MonkeyPatch, argv: list[str], expected: bool
 ) -> None:
-    """回答の方法（#5340）は評価ファイルの answer_mode と --answer-mode（優先）で指定できる。"""
+    """--expanded は、画面の「拡張あり」と同じ項目をオンにする（#7456）。"""
     from app.api.routes import evaluation as evaluation_route
 
-    golden = tmp_path / "golden.json"
-    payload: dict[str, Any] = {"cases": [{"id": "c1", "query": "質問"}]}
-    if golden_mode:
-        payload["answer_mode"] = golden_mode
-    golden.write_text(json.dumps(payload), encoding="utf-8")
-    seen: list[str] = []
+    seen: list[bool] = []
 
     async def execute_run(
         request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, str | None]:
         del time_budget_seconds
-        seen.append(request.answer_mode)
+        seen.append(request.expanded)
         return EvaluationMetrics(case_count=1, passed=True, run_manifest={}), None
 
     monkeypatch.setattr(evaluation_route, "_execute_run", execute_run)
 
-    assert evaluation_run_cli.main(["run", str(golden), *argv]) == 0
+    assert evaluation_run_cli.main(["run", str(_golden(tmp_path)), *argv]) == 0
     assert seen == [expected]
-
-
-def test_ablate_rejects_search_answer_mode(
-    tmp_path: Path, monkeypatch: MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """除去実験は RAG チャットの経路の工程を測るので、RAG 検索の方法では流さない（#5340）。"""
-    from app.api.routes import evaluation as evaluation_route
-
-    async def execute_run(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("RAG 検索の方法で除去実験を流しました")
-
-    monkeypatch.setattr(evaluation_route, "_execute_run", execute_run)
-
-    code = evaluation_run_cli.main(
-        [
-            "ablate",
-            str(_golden(tmp_path)),
-            "--output-dir",
-            str(tmp_path / "out"),
-            "--answer-mode",
-            "search",
-        ]
-    )
-
-    assert code == 2
-    assert evaluation_run_cli.ABLATION_ANSWER_MODE_MESSAGE in capsys.readouterr().err

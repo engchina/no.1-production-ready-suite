@@ -261,6 +261,8 @@ def test_cli_records_and_replays_ablation(
         request: EvaluationRunRequest, *, time_budget_seconds: float
     ) -> tuple[EvaluationMetrics, None]:
         del time_budget_seconds
+        # 除く工程の一部は根拠の拡張にだけあるので、いつも拡張ありの経路で測る（#7456）。
+        assert request.expanded is True
         rerank = not (request.rag_overrides and request.rag_overrides.rerank_enabled is False)
 
         def call(kind: str, case: str) -> Any:

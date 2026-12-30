@@ -14,7 +14,6 @@ from app.rag.evaluation_jobs import EvaluationJobNotFoundError
 from app.rag.evaluation_results_excel import evaluation_results_xlsx
 from app.schemas.evaluation import (
     EvaluationCaseResult,
-    EvaluationComparison,
     EvaluationJob,
     EvaluationMetrics,
     EvaluationResultExportRequest,
@@ -43,7 +42,6 @@ def inputs() -> EvaluationResultExportRequest:
     return EvaluationResultExportRequest.model_validate(
         {
             "profile_name": "プロファイル A",
-            "compare_profile_name": "プロファイル B",
             "rows": [
                 {
                     "row": 2,
@@ -66,21 +64,25 @@ def inputs() -> EvaluationResultExportRequest:
     )
 
 
-def test_export_keeps_full_inputs_scores_unassessed_and_comparison() -> None:
-    result = metrics()
-    result.comparison = EvaluationComparison(
-        search_answer_profile_id="profile-b", metrics=metrics()
-    )
-    book = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs(), answer_mode="chat")))
-    assert book.sheetnames == ["概要", "評価の条件", "主条件の結果", "比較対象の結果"]
-    # 評価の条件のシート（#5340）。主条件・比較対象・回答の方法。
-    assert [[cell.value for cell in row] for row in book["評価の条件"].iter_rows()] == [
-        ["項目", "値"],
-        ["主条件", "プロファイル A"],
-        ["比較対象", "プロファイル B"],
-        ["回答の方法", "チャット"],
+def test_export_keeps_full_inputs_scores_and_unassessed() -> None:
+    book = load_workbook(BytesIO(evaluation_results_xlsx(metrics(), inputs())))
+    assert book.sheetnames == ["概要", "結果"]
+    assert [[cell.value for cell in row] for row in book["概要"].iter_rows(max_row=7)] == [
+        ["指標", "値"],
+        ["検索・回答プロファイル", "プロファイル A"],
+        ["拡張あり", "オフ"],
+        ["LLM で回答を生成する", "オン"],
+        ["ケース数", 1],
+        ["必要な根拠の取得率", "未評価"],
+        ["正解文書の順位（MRR）", 0.5],
     ]
-    sheet = book["主条件の結果"]
+    assert book["概要"]["B5"].number_format == "General"
+    assert book["概要"]["B7"].number_format == "0.0%"
+    expanded = load_workbook(
+        BytesIO(evaluation_results_xlsx(metrics(), inputs(), expanded=True, generate_answer=False))
+    )
+    assert [expanded["概要"][cell].value for cell in ("B3", "B4")] == ["オン", "オフ"]
+    sheet = book["結果"]
     assert sheet["B2"].value == "=2+2"
     assert sheet["B2"].data_type == "s"
     assert sheet["D2"].value == "合成の回答です。" * 100
@@ -94,7 +96,6 @@ def test_export_keeps_full_inputs_scores_unassessed_and_comparison() -> None:
     # 外した「回答の過程」（#5778）の列は出さない。
     assert "回答の過程" not in [cell.value for cell in sheet[1]]
     assert sheet.freeze_panes == "B2"
-    assert book["概要"]["C1"].value == "比較対象: プロファイル B"
 
 
 def _judged_case(**judgement: Any) -> EvaluationCaseResult:
@@ -118,7 +119,7 @@ def test_export_writes_the_judge_failure_type_without_a_score() -> None:
         error_type="RateLimitError",
     )
     result = EvaluationMetrics(case_count=1, case_results=[failed])
-    sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["主条件の結果"]
+    sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["結果"]
     headers = [cell.value for cell in sheet[1]]
     row = {name: sheet.cell(row=2, column=headers.index(name) + 1).value for name in headers}
     assert row["回答の正確性"] == "未評価" and row["この問の合否"] == "未評価"
@@ -140,7 +141,7 @@ def test_export_writes_case_verdict_reason_and_coverage() -> None:
     rows = []
     for case in (new, legacy):
         result = EvaluationMetrics(case_count=1, case_results=[case])
-        sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["主条件の結果"]
+        sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["結果"]
         headers = [cell.value for cell in sheet[1]]
         rows.append(
             [
@@ -154,7 +155,7 @@ def test_export_writes_case_verdict_reason_and_coverage() -> None:
 
 def _verdict_and_reason(case: EvaluationCaseResult) -> list[Any]:
     result = EvaluationMetrics(case_count=1, case_results=[case])
-    sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["主条件の結果"]
+    sheet = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))["結果"]
     headers = [cell.value for cell in sheet[1]]
     return [
         sheet.cell(row=2, column=headers.index(name) + 1).value
@@ -224,12 +225,12 @@ def test_saved_old_result_keeps_its_verdict_without_retired_columns() -> None:
     assert result.metrics_version == "six_metrics_v1"
     assert result.threshold_failures[0].metric == "requirement_coverage"
     book = load_workbook(BytesIO(evaluation_results_xlsx(result, inputs())))
-    headers = [cell.value for cell in book["主条件の結果"][1]]
+    headers = [cell.value for cell in book["結果"][1]]
     assert "回答の正確性" in headers
     assert not {"回答の網羅性", "根拠への忠実性", "根拠の網羅率（参考）"} & set(headers)
     summary = [row[0].value for row in book["概要"].iter_rows()]
     assert "回答の網羅性" not in summary
-    reasons = book["主条件の結果"].cell(row=2, column=headers.index("失敗理由") + 1).value
+    reasons = book["結果"].cell(row=2, column=headers.index("失敗理由") + 1).value
     assert reasons == "標準回答の必要な項目が抜けている"
 
 
@@ -280,7 +281,7 @@ def test_export_api_uses_authorized_job_and_rejects_unavailable_results(
     assert response.status_code == code
     if code == 200:
         book = load_workbook(BytesIO(response.content))
-        sheet = book["主条件の結果"]
+        sheet = book["結果"]
         assert sheet["G2"].value == 0.5
         evidence_column = [cell.value for cell in sheet[1]].index("回答に使用した根拠") + 1
         assert sheet.cell(2, evidence_column).value == "合成資料.pdf | p.3"
@@ -295,7 +296,7 @@ def test_export_includes_all_cases_beyond_one_page() -> None:
     result.case_count = 40
     sheet = load_workbook(
         BytesIO(evaluation_results_xlsx(result, EvaluationResultExportRequest()))
-    )["主条件の結果"]
+    )["結果"]
     assert sheet.max_row == 41
     assert sheet["A41"].value == "case-39"
 
@@ -308,58 +309,16 @@ def _empty_saved_citations(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(OracleClient, "evaluation_citations_by_trace_ids", read)
 
 
-def test_generated_export_actual_evidence_is_separate_and_blank_for_old_records() -> None:
-    result = metrics()
-    result.comparison = EvaluationComparison(
-        search_answer_profile_id="profile-b", metrics=metrics()
-    )
-    result.comparison.metrics.case_results[0].trace_id = "trace-b"
-    book = load_workbook(
-        BytesIO(
-            evaluation_results_xlsx(result, inputs(), evidence={"trace-a": "合成資料.pdf | p.3"})
+def test_generated_export_writes_actual_evidence_and_blank_for_old_records() -> None:
+    for evidence, expected in (
+        ({"trace-a": "合成資料.pdf | p.3"}, "合成資料.pdf | p.3"),
+        ({}, None),
+    ):
+        book = load_workbook(
+            BytesIO(evaluation_results_xlsx(metrics(), inputs(), evidence=evidence))
         )
-    )
-    primary = book["主条件の結果"]
-    comparison = book["比較対象の結果"]
-    headers = {cell.value: cell.column for cell in primary[1]}
-    column = headers["回答に使用した根拠"]
-    assert primary.cell(2, column).value == "合成資料.pdf | p.3"
-    assert comparison.cell(2, column).value is None
-    assert primary["C2"].value == "資料 A.pdf"
-    assert primary.cell(2, column).alignment.wrap_text is True
-
-
-async def test_export_reads_only_final_trace_citations_and_does_not_mix_profiles(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[list[str]] = []
-
-    async def read(self: Any, trace_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
-        calls.append(trace_ids)
-        return {
-            "trace-a": [
-                {"source": "合成資料.pdf", "metadata": {"page": 3, "evidence_model_used": True}}
-            ],
-            "trace-b": [
-                {"source": "比較資料.pdf", "metadata": {"page": 5, "evidence_model_used": True}}
-            ],
-        }
-
-    monkeypatch.setattr(OracleClient, "evaluation_citations_by_trace_ids", read)
-    result = metrics()
-    result.comparison = EvaluationComparison(
-        search_answer_profile_id="profile-b", metrics=metrics()
-    )
-    result.comparison.metrics.case_results[0].trace_id = "trace-b"
-    assert await route._case_evidence(result) == {
-        "trace-a": "合成資料.pdf | p.3",
-        "trace-b": "比較資料.pdf | p.5",
-    }
-    assert calls == [["trace-a", "trace-b"]]
-
-
-def test_export_writes_unrecorded_answer_mode_for_old_jobs() -> None:
-    """回答の方法の記録の無い古い評価（#5340）は「未記録」と書く。"""
-    book = load_workbook(BytesIO(evaluation_results_xlsx(metrics(), inputs())))
-    conditions = {row[0].value: row[1].value for row in book["評価の条件"].iter_rows(min_row=2)}
-    assert conditions == {"主条件": "プロファイル A", "比較対象": "なし", "回答の方法": "未記録"}
+        sheet = book["結果"]
+        column = {cell.value: cell.column for cell in sheet[1]}["回答に使用した根拠"]
+        assert sheet.cell(2, column).value == expected
+        assert sheet["C2"].value == "資料 A.pdf"
+        assert sheet.cell(2, column).alignment.wrap_text is True

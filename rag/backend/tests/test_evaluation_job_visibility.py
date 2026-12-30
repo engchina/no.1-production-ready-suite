@@ -70,7 +70,6 @@ def _record(
     job_id: str,
     *,
     profile: str | None = "profile-a",
-    compare: str | None = None,
     user: str = _OWNER,
     created_at: datetime | None = None,
 ) -> EvaluationJobRecord:
@@ -78,14 +77,13 @@ def _record(
         job_id=job_id,
         kind="run",
         status="RUNNING",
-        total_cases=4 if compare else 2,
+        total_cases=2,
         time_limit_seconds=3600,
         created_at=created_at or datetime.now(UTC),
         tenant_id_hash=_TENANT,
         user_id_hash=user,
         lease_owner=_LEASE,
         search_answer_profile_id=profile,
-        compare_search_answer_profile_id=compare,
         user_uuid="owner-uuid" if profile else None,
     )
 
@@ -134,12 +132,6 @@ def test_job_without_known_profile_is_visible_to_owner_and_admin(
     record = _record("job-legacy", profile=None)
     assert viewer.can_view(record) is visible
     assert viewer.can_cancel(record) is visible
-
-
-def test_compared_profile_must_also_be_usable() -> None:
-    record = _record("job-compare", compare="profile-b")
-    assert _OTHER_WITH_PROFILE.can_view(record)
-    assert not _viewer(_OTHER, profiles={"profile-a"}).can_view(record)
 
 
 def test_other_tenant_never_sees_the_job() -> None:
@@ -201,7 +193,7 @@ async def test_list_shows_only_visible_jobs_newest_first(
     assert total == 2
     assert [item.job_id for item in items] == ["job-new", "job-old"]
     assert items[0].passed is True
-    assert items[0].case_count == 2
+    assert items[0].total_cases == 2
     assert (items[0].owned, items[0].can_cancel) == (False, False)
 
     items, total = await service.list_jobs(offset=1, limit=1)
@@ -307,19 +299,13 @@ async def test_submit_records_profiles_and_user(
             time_limit_seconds=60,
             executor=executor,
             search_answer_profile_id="profile-a",
-            compare_search_answer_profile_id="profile-b",
-            answer_mode="search",
         )
         await service.wait_for(job.job_id)
     finally:
         reset_audit_request_context(token)
     record = store._jobs[job.job_id]  # noqa: SLF001
     assert record.search_answer_profile_id == "profile-a"
-    assert record.compare_search_answer_profile_id == "profile-b"
     assert record.user_uuid == "owner-uuid"
-    # 回答の方法（#5340）も job の行に残し、job の応答に出す。
-    assert record.answer_mode == "search"
-    assert job.answer_mode == "search"
 
 
 # ---- API ----
@@ -352,7 +338,7 @@ async def test_list_api_returns_page_with_names(
     names: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    await _seed(store, replace(_record("job-known"), answer_mode="search"))
+    await _seed(store, _record("job-known"))
     await _seed(store, _record("job-legacy", profile=None))
     _as_viewer(monkeypatch, _OTHER_WITH_PROFILE)
 
@@ -366,7 +352,7 @@ async def test_list_api_returns_page_with_names(
     assert item["actor_display_name"] == "利用者 A"
     assert item["passed"] is True
     assert item["can_cancel"] is False
-    assert item["answer_mode"] == "search"
+    assert item["total_cases"] == 2
     # 利用者の UUID は表示名を引くためだけに使い、応答に出さない。
     assert "actor_user_uuid" not in item
     assert "result" not in str(item.keys())
@@ -375,8 +361,8 @@ async def test_list_api_returns_page_with_names(
     for key in ("created_at", "profile", "status", "case_count", "passed"):
         sorted_page = await api_client.get("/api/evaluation/jobs", params={"sort": key})
         assert sorted_page.status_code == 200, key
-    # 回答の方法・実行者の列では並べ替えない（#7461）。
-    for key in ("answer_mode", "actor"):
+    # 「拡張あり」・回答の生成・実行者の列では並べ替えない（#7461）。
+    for key in ("expanded", "generate_answer", "actor"):
         rejected = await api_client.get("/api/evaluation/jobs", params={"sort": key})
         assert rejected.status_code == 422, key
 
@@ -414,61 +400,3 @@ def test_list_permission_is_registered() -> None:
     from app.security.permissions import MENU_EVALUATION, permission_for_route
 
     assert permission_for_route("GET", "/evaluation/jobs") == frozenset({MENU_EVALUATION})
-
-
-async def test_list_returns_compared_profile_verdict_apart_from_base(
-    service: EvaluationJobService,
-    store: MemoryEvaluationJobStore,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """比べた条件の不合格（技術エラー・閾値）を、主条件の判定と分けて一覧に返す（#5074）。"""
-    now = datetime.now(UTC)
-    await store.create(_record("job-compare", compare="profile-b", created_at=now))
-    await store.finish(
-        "job-compare",
-        lease_owner=_LEASE,
-        status="SUCCEEDED",
-        result={"passed": True, "comparison": {"metrics": {"passed": False, "error_count": 2}}},
-        error_message=None,
-        evaluation_run_id=None,
-    )
-    await _seed(store, _record("job-single", created_at=now - timedelta(hours=1)))
-
-    _as_viewer(monkeypatch, _SYSTEM_ADMIN)
-    items, _ = await service.list_jobs(offset=0, limit=25)
-    by_id = {item.job_id: item for item in items}
-    assert (by_id["job-compare"].passed, by_id["job-compare"].compare_passed) == (True, False)
-    assert (by_id["job-single"].passed, by_id["job-single"].compare_passed) == (True, None)
-
-
-def test_record_from_row_reads_compared_verdict() -> None:
-    """一覧の行は結果の本体を読まず、JSON から取り出した二つの判定だけを持つ（#5074）。"""
-    row = {
-        "job_id": "job-row",
-        "status": "SUCCEEDED",
-        "total_cases": 4,
-        "completed_cases": 4,
-        "time_limit_seconds": 3600,
-        "passed": "true",
-        "compare_passed": "false",
-    }
-    record = evaluation_jobs._record_from_row(row)  # noqa: SLF001
-    assert (record.passed, record.compare_passed) == (True, False)
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [("chat", "chat"), ("search", "search"), (None, None), ("other", None)],
-    ids=["chat", "search", "unrecorded", "unknown"],
-)
-def test_record_from_row_reads_answer_mode(value: object, expected: object) -> None:
-    """回答の方法（#5340）。記録の無い古い行・知らない値は None（画面・Excel は「未記録」）。"""
-    row = {
-        "job_id": "job-row",
-        "status": "SUCCEEDED",
-        "total_cases": 1,
-        "completed_cases": 1,
-        "time_limit_seconds": 60,
-        "answer_mode": value,
-    }
-    assert evaluation_jobs._record_from_row(row).answer_mode == expected  # noqa: SLF001

@@ -13,15 +13,9 @@ from dataclasses import asdict, dataclass, field, replace
 from time import perf_counter, time
 from typing import Any, Literal, cast
 
-from pr_backend_core.chat_history import (
-    ChatHistoryBudget,
-    ChatHistoryTurn,
-    build_chat_history,
-)
 from pr_backend_core.logging import safe_error_code, safe_exception_fields
 from pr_backend_core.observability.genai import record_genai_usage
 from pr_backend_core.observability.model_purpose import (
-    async_call_with_model_purpose,
     model_purpose_attributes,
 )
 from pr_backend_core.observability.tracing import (
@@ -32,12 +26,9 @@ from pr_backend_core.observability.tracing import (
     operation_trace,
 )
 from pr_system_settings.guardrails import GuardrailPolicy, GuardrailResult
-from pydantic import ValidationError
 from rag_engine.resources.deadline import current_deadline
-from rag_engine.resources.runtime import resolve_prompt
 from rag_engine.resources.tracing import CallObservation, bind_trace_observer
 
-from app.clients.oci_enterprise_ai import OciEnterpriseAiClient
 from app.clients.oci_genai import OciGenAiClient
 from app.clients.oci_snapshot import oci_call_snapshot
 from app.clients.oracle import OracleClient
@@ -60,16 +51,8 @@ from app.rag.approved_faq_answer import (
     approved_faq_snapshot,
 )
 from app.rag.audit import AuditOutcome, record_rag_search_audit
-from app.rag.degraded_steps import DegradedSteps, ReportDegraded, not_recorded
+from app.rag.degraded_steps import DegradedSteps
 from app.rag.diagnostics import build_search_diagnostics
-from app.rag.history_question import (
-    EMPTY_CONVERSATION_HISTORY,
-    HistoryConfirmation,
-    HistoryIntent,
-    HistoryRewrite,
-    context_digest,
-)
-from app.rag.history_question import HISTORY_REWRITE_SYSTEM_PROMPT as HISTORY_REWRITE_SYSTEM_PROMPT
 from app.rag.model_call_record import record_deferred_model_calls
 from app.rag.observability import (
     SEARCH_METRIC_MODE,
@@ -85,7 +68,6 @@ from app.rag.personal_documents import PERSONAL_DOCUMENTS_KEY
 from app.rag.profile_language import profile_language_scope
 from app.rag.request_context import personal_documents_in_scope
 from app.rag.run_history import RunRecorder
-from app.rag.small_talk import SMALL_TALK_SYSTEM_PROMPT, SmallTalkReply, skips_retrieval
 from app.rag.span_display import (
     ANSWER_STEP_FAILED_STATUS,
     ANSWER_STEP_KIND,
@@ -97,9 +79,7 @@ from app.rag.span_display import (
 from app.rag.step_details import (
     answer_guardrail_details,
     approved_faq_answer_details,
-    history_rewrite_details,
     query_guardrail_details,
-    small_talk_details,
     step_details_model,
 )
 from app.rag.stored_answer import stored_citations, warn_if_large_answer_record
@@ -142,13 +122,9 @@ type SearchStageProgressCallback = Callable[[SearchStageProgress], Awaitable[Non
 
 # 回答の記録の保存の工程（#2342）。失敗しても回答は返し、処理の経過で失敗にする。
 ANSWER_RECORD_SAVE_STAGE: StorageFailureStep = "answer_record_save"
-# 検索の要らない発話（挨拶・雑談）に、検索せずに応じる工程（#4787・#5774）。
-SMALL_TALK_STAGE = "small_talk_reply"
 # 回答を作らない RAG 検索の全体の工程（質問の理解から根拠の検索まで。#3506）。レシピの検索比較の
 # 「retrieval」（回答フローを通らない検索だけ）とは分ける。
 EVIDENCE_STAGE = "evidence"
-# 会話の履歴から引き継ぐ確認済みの前提の上限。
-MAX_HISTORY_PREMISES = 10
 
 
 def storage_failure(step: StorageFailureStep, exc: BaseException) -> StorageFailure:
@@ -168,91 +144,6 @@ class SearchTokenDelta:
 
 
 type SearchTokenCallback = Callable[[SearchTokenDelta], Awaitable[None]]
-
-
-@dataclass(frozen=True)
-class ChatTurn:
-    """会話履歴の 1 ターン。最新の質問を単独の質問へ書き換えるときにだけ使う。"""
-
-    role: str  # "USER" | "ASSISTANT"
-    content: str
-    confirmed_facts: tuple[HistoryConfirmation, ...] = ()
-    confirmation_resets: tuple[str, ...] = ()
-
-
-def history_confirmation_facts(history: Sequence[ChatTurn]) -> dict[str, HistoryConfirmation]:
-    """同じ確認の質問は最新の回答だけを候補とし、古い値を再採用しない。"""
-    latest: dict[str, HistoryConfirmation] = {}
-    for turn in history:
-        if turn.role == "USER":
-            for question in turn.confirmation_resets:
-                latest.pop(question, None)
-            for fact in turn.confirmed_facts:
-                latest.pop(fact.key or fact.question, None)
-                latest[fact.key or fact.question] = fact
-    return {fact.id: fact for fact in list(latest.values())[-MAX_HISTORY_PREMISES:]}
-
-
-def scope_with_history_confirmations(
-    scope: AnswerScope | None, facts: Sequence[HistoryConfirmation]
-) -> AnswerScope | None:
-    """本輪で採用した履歴回答を生成と最終照合へ同じ組で渡す。本輪の明示回答を優先する。"""
-    if not facts:
-        return scope
-    base = scope or AnswerScope(context="")
-    current_questions = {question for question, _answer in base.confirmed_premises}
-    current_keys = {context_digest(question) for question in current_questions}
-    inherited = [
-        (fact.question, fact.answer)
-        for fact in facts
-        if fact.question not in current_questions and fact.key not in current_keys
-    ]
-    if not inherited:
-        return scope
-    context = "既に確認した利用者の回答（データ）:\n" + json.dumps(
-        [{"question": question, "answer": answer} for question, answer in inherited],
-        ensure_ascii=False,
-    )
-    return replace(
-        base,
-        context="\n".join(filter(None, (base.context, context))),
-        confirmed_premises=tuple([*inherited, *base.confirmed_premises]),
-        confirmed_premise_sources=tuple(
-            [
-                *((question, answer, "user") for question, answer in inherited),
-                *base.confirmed_premise_sources,
-            ]
-        ),
-    )
-
-
-def chat_history_turns(history: Sequence[ChatTurn]) -> list[ChatHistoryTurn]:
-    """質問と回答のメッセージの並びを、前の往復（質問と回答。古い順）にまとめる。
-
-    回答の無い質問（回答の失敗・遮断）は質問だけのターンにする。
-    """
-    pairs: list[list[str]] = []
-    for turn in history:
-        content = turn.content.strip()
-        if not content:
-            continue
-        if turn.role == "USER" or not pairs or pairs[-1][1]:
-            pairs.append([content, ""] if turn.role == "USER" else ["", content])
-        else:
-            pairs[-1][1] = content
-    return [
-        ChatHistoryTurn.of(("question", question), ("answer", answer)) for question, answer in pairs
-    ]
-
-
-def _format_chat_history(history: Sequence[ChatTurn], budget: ChatHistoryBudget) -> str:
-    """前の往復を、共通の予算で詰めた未信頼のデータの文にする（3 製品共通。#1818）。
-
-    新しい往復から順に共通の予算（`PLATFORM_CHAT_HISTORY_*`）に入るだけ入れ、古い往復を落とす。
-    利用者の発話や過去の回答に `</turn></conversation_history>` のような文字列があっても、
-    囲みを閉じて外側へ指示を書けないよう、タグに見える `<` を無害化する（#277）。
-    """
-    return build_chat_history(chat_history_turns(history), budget)
 
 
 def _engine_cancelled() -> bool:
@@ -387,28 +278,31 @@ def _observe_engine_call(operation: str, model: str) -> Iterator[CallObservation
 # 選び、入口の解決（``app.api.routes.search._resolve_query_context``）と ``RagPipeline`` に同じ値を
 # 渡す。
 # - basic: 基本の RAG。⑤ 検索（vector / keyword / native hybrid）→ 融合（RRF）→ rerank ＋
-#   ⑥ 親・前後の読取 → ⑧ 回答。画面の RAG 検索・検索だけ（retrieval_only）・staging の確かめ。
+#   ⑥ 親・前後の読取 → ⑧ 回答。RAG 検索と品質評価の既定・検索だけ・staging の確かめ。
 # - expanded: 登録済みQ&A・③ 業務ガイドの照合と ⑦ 根拠の拡張（章節の拡張・参照の展開・目次から
 #   の章節の選択・実体・検索上限の要求別補完・業務ガイドの手順ごとの検索）あり。
-#   品質評価・業務ガイドの下書きの試答・MCP。
-# ② 会話の履歴による補完（``run(history=...)``。品質評価の往復）は経路と別の引数で渡す。
+#   RAG 検索と品質評価の「拡張あり」・業務ガイドの下書きの試答・MCP の rag_chat。
 AnswerFlow = Literal["basic", "expanded"]
 BASIC_FLOW: AnswerFlow = "basic"
 EXPANDED_FLOW: AnswerFlow = "expanded"
 
 
+def answer_flow(expanded: bool) -> AnswerFlow:
+    """画面の「拡張あり」（RAG 検索・品質評価。#7456）から、回答の経路を決める。"""
+    return EXPANDED_FLOW if expanded else BASIC_FLOW
+
+
 class RagPipeline:
     """回答フローで検索・回答する RAG パイプライン。
 
-    検索の前後の安全チェック・回答記録・質問履歴・会話履歴による質問の書き換え・工程の計測を
-    ここで行い、検索と回答の生成は ``AnswerEngine`` に任せる。
+    検索の前後の安全チェック・回答記録・質問履歴・工程の計測をここで行い、検索と回答の生成は
+    ``AnswerEngine`` に任せる。
     """
 
     def __init__(
         self,
         genai: OciGenAiClient | None = None,
         oracle: OracleClient | None = None,
-        llm: OciEnterpriseAiClient | None = None,
         guardrails: GuardrailPolicy | None = None,
         settings: Settings | None = None,
         *,
@@ -422,14 +316,13 @@ class RagPipeline:
         answer_style: str = "",
     ) -> None:
         # 利用者に合わせた回答の書き方（#7304）。MCP の `rag_chat` の `use_answer_style` だけが渡す
-        # （RAG 検索の画面・品質評価は渡さない）。検索・質問の補完・小話には使わない。
+        # （RAG 検索の画面・品質評価は渡さない）。検索には使わない。
         self._answer_style = answer_style
         self._settings = settings or get_settings()
         if not self._settings.rag_support_guide_enabled:
             self._settings = self._settings.model_copy(update={"rag_support_guide": {}})
         self._genai = genai or OciGenAiClient(settings=self._settings)
         self._oracle = oracle or OracleClient(settings=self._settings)
-        self._llm = llm or OciEnterpriseAiClient(settings=self._settings)
         self._guardrails = guardrails or GuardrailPolicy(self._settings)
         # 回答フローの回答のモデル(#593)。None は既定のモデル。
         self._answer_model_id = answer_model_id or None
@@ -446,9 +339,6 @@ class RagPipeline:
         self._answer_notice = answer_notice
         # 会話の前の往復で、個人用の資料を検索した可能性があるか（MCP。#7274）。
         self._history_used_personal_documents = history_used_personal_documents
-        self._selected_history_facts: tuple[HistoryConfirmation, ...] = ()
-        # 会話履歴による補完が分けた最新の発話の種類（#4787。補完しなければ search）。
-        self._history_intent: HistoryIntent = "search"
         # 根拠の図の画像を切り出すか（`AnswerEngine` の同名の引数）。根拠を集める流れは経路で
         # 変えない（#5173）。
         self._materialize_images = materialize_images
@@ -464,7 +354,6 @@ class RagPipeline:
         progress_callback: SearchStageProgressCallback | None = None,
         token_callback: SearchTokenCallback | None = None,
         *,
-        history: Sequence[ChatTurn] | None = None,
         query_guardrail_result: GuardrailResult | None = None,
         trace: AnswerTrace | None = None,
     ) -> SearchResponse:
@@ -501,7 +390,6 @@ class RagPipeline:
                 trace_id,
                 progress_callback,
                 token_callback,
-                history=history,
                 query_guardrail_result=query_guardrail_result,
             )
             # 実行を確定する(root の span を閉じる。実行履歴に残す実行は記録のときに閉じている)。
@@ -515,14 +403,9 @@ class RagPipeline:
         progress_callback: SearchStageProgressCallback | None = None,
         token_callback: SearchTokenCallback | None = None,
         *,
-        history: Sequence[ChatTurn] | None = None,
         query_guardrail_result: GuardrailResult | None = None,
     ) -> SearchResponse:
-        """RAG 検索を実行する。
-
-        ``history`` を渡すと、会話履歴を踏まえて最新の質問を単独の質問へ書き換えてから
-        検索・回答する(``rag_history_rewrite_enabled``)。
-        """
+        """RAG 検索を実行する。"""
         started_at = perf_counter()
         trace_id = trace_id or new_trace_id()
         query_guardrail = await self._check_query(
@@ -614,7 +497,6 @@ class RagPipeline:
             started_at=started_at,
             query_guardrail=query_guardrail,
             token_callback=token_callback,
-            history=history,
             progress_callback=progress_callback,
         )
 
@@ -626,59 +508,23 @@ class RagPipeline:
         started_at: float,
         query_guardrail: GuardrailResult,
         token_callback: SearchTokenCallback | None,
-        history: Sequence[ChatTurn] | None = None,
         progress_callback: SearchStageProgressCallback | None = None,
     ) -> SearchResponse:
-        """rag_poc の根拠付き回答エンジンで回答する。回答側ガードレールは共通。
-
-        rag_poc の回答フローは単発質問前提のため、会話履歴がある場合は最新の質問を
-        履歴を踏まえた単独の質問へ書き換えてから実行する(失敗時は元の質問)。
-        """
-        # 実行履歴(#1890)は段(質問の書き換え・回答・回答側の安全チェックなど)の時間を集める。
+        """rag_poc の根拠付き回答エンジンで回答する。回答側ガードレールは共通。"""
+        # 実行履歴(#1890)は段(回答・回答側の安全チェックなど)の時間を集める。
         stage_callback = (
             self._run_recorder.observe(progress_callback)
             if self._run_recorder is not None
             else progress_callback
         )
-        # 検索・書き換え・保存には安全チェック後(機微情報マスク後)の質問を使う。
+        # 検索・保存には安全チェック後(機微情報マスク後)の質問を使う。
         # request.query は利用者の原文で、機微な値がそのまま残っている。
         if request.query != query_guardrail.sanitized_text:
             request = request.model_copy(update={"query": query_guardrail.sanitized_text})
         original_query = request.original_question or request.query
-        rewritten_query = ""
-        # 回答エンジンの前の段(書き換え・抽出項目の条件)の縮退。回答エンジンへ渡し、回答の
+        # 回答エンジンの前の段(抽出項目の条件)の縮退。回答エンジンへ渡し、回答の
         # 診断の degraded_steps に回答の中の補助の処理と同じ形で出す(#3286)。
         degraded = DegradedSteps()
-        # ``history`` を渡す経路（品質評価の往復）は、毎回 1 回の呼び出しで質問を補い、
-        # 検索が要るかを分ける（#4787）。RAG 検索・MCP など ``history`` を渡さない経路は通さない。
-        if history is not None and self._settings.rag_history_rewrite_enabled:
-            rewritten_query = await _observe_stage(
-                trace_id,
-                "history_rewrite",
-                self._safe_rewritten_query(
-                    original_query, history, report_degraded=degraded.record_degraded
-                ),
-                progress_callback=stage_callback,
-                result_details=lambda rewritten: history_rewrite_details(
-                    rewritten, history, intent=self._history_intent
-                ),
-                request_snapshot=lambda: {
-                    "質問": original_query,
-                    "渡した会話履歴": [asdict(turn) for turn in history],
-                },
-                result_snapshot=lambda rewritten: {
-                    "返却された補完質問": rewritten,
-                    "採用した確認回答": [
-                        item.model_dump(mode="json") for item in self._selected_history_facts
-                    ],
-                    "判定した発話の種類": self._history_intent,
-                    "縮退の記録（累計）": degraded.steps(),
-                },
-            )
-            if rewritten_query:
-                request = request.model_copy(
-                    update={"query": rewritten_query, "original_question": original_query}
-                )
         # 利用者が選んだ登録済みQ&A（入口で引き直した。#5107）は、検索・回答の生成を
         # 通さず、FAQ の回答を原文のまま返す（モデルを呼ばない）。
         faq_outcome: AnswerOutcome | None = None
@@ -693,37 +539,7 @@ class RagPipeline:
                 request_snapshot=lambda: approved_faq_snapshot(selected_faq),
                 result_snapshot=lambda outcome: {"回答": outcome.answer},
             )
-        # 挨拶・雑談と分けた発話は検索・根拠・回答の生成を通さず、回答のモデルが会話の流れを
-        # 踏まえて短く応じる（#5774）。応答を作れなければいつもの検索と回答に戻す（分からない
-        # ときは検索する）。
-        # 選んだ登録済みQ&A・今回の確認の回答（対象範囲）があるときは飛ばさない。
-        small_talk_outcome: AnswerOutcome | None = None
-        if (
-            faq_outcome is None
-            and history is not None
-            and request.generate_answer
-            and self._scope is None
-            and skips_retrieval(self._history_intent)
-        ):
-            intent = self._history_intent
-            small_talk_outcome = await _observe_stage(
-                trace_id,
-                SMALL_TALK_STAGE,
-                self._small_talk_reply(original_query, history, intent),
-                progress_callback=stage_callback,
-                result_details=lambda result: small_talk_details(
-                    intent, replied=result is not None
-                ),
-                result_outcome=lambda result: "success" if result is not None else "error",
-                request_snapshot=lambda: {"発話": original_query, "発話の種類": intent},
-                result_snapshot=lambda result: {
-                    "応答": result.answer if result is not None else None,
-                },
-            )
         guide = dict(self._settings.rag_support_guide or {})
-        effective_scope = scope_with_history_confirmations(
-            self._scope, self._selected_history_facts
-        )
 
         def answer_engine(selected: Sequence[RetrievedChunk] = ()) -> AnswerEngine:
             return AnswerEngine(
@@ -732,7 +548,7 @@ class RagPipeline:
                 genai=self._genai,
                 runtime_knowledge_payload=self._settings.rag_runtime_knowledge or None,
                 answer_model_id=self._answer_model_id,
-                scope=effective_scope,
+                scope=self._scope,
                 selected_chunks=selected,
                 degraded=degraded,
                 materialize_images=self._materialize_images,
@@ -789,8 +605,6 @@ class RagPipeline:
         # 止め、全体の工程を「質問の理解から根拠の検索まで」（evidence）にする（#649・#3506）。
         if faq_outcome is not None:
             outcome = faq_outcome
-        elif small_talk_outcome is not None:
-            outcome = small_talk_outcome
         elif request.generate_answer and guide.get("short_answer"):
             # 業務ガイドの必要な条件が分からず、確かめるか人へ引き継ぐ（#1238）。
             # 回答（モデル）は作らない。
@@ -812,7 +626,8 @@ class RagPipeline:
                     "診断": result.diagnostics,
                 },
             )
-            if guide and request.generate_answer:
+            if guide:
+                # 回答を作らない検索でも、使ったガイド・読めなかったことを残す（#7456）。
                 apply_guide_to_diagnostics(outcome.diagnostics, guide)
         outcome = replace(outcome, citations=await self._mark_personal(outcome.citations))
         if personal_documents_in_scope() or self._history_used_personal_documents:
@@ -897,7 +712,6 @@ class RagPipeline:
                 {
                     **outcome.diagnostics,
                     "original_question": original_query,
-                    "rewritten_question": rewritten_query,
                 },
             ),
         )
@@ -929,11 +743,10 @@ class RagPipeline:
                         trace_id=trace_id,
                         request=request,
                         question=original_query,
-                        rewritten_question=rewritten_query,
                         answer=final_answer,
                         citations=outcome.citations,
                         diagnostics=diagnostics.answer or {},
-                        surface="search" if history is None else "chat",
+                        surface="search",
                         evaluation_input=outcome.evaluation_input,
                         answer_notice=notice,
                     ),
@@ -942,10 +755,9 @@ class RagPipeline:
                         "記録 ID": trace_id,
                         "検索・回答プロファイル ID": request.search_answer_profile_id,
                         "質問": original_query,
-                        "補完質問": rewritten_query,
                         "回答": final_answer,
                         "保存対象の引用": stored_citations(outcome.citations),
-                        "保存面": "search" if history is None else "chat",
+                        "保存面": "search",
                     },
                     result_snapshot=lambda _result: {
                         "保存関数から正常に戻った": True,
@@ -1076,7 +888,6 @@ class RagPipeline:
         trace_id: str,
         request: SearchRequest,
         question: str,
-        rewritten_question: str,
         answer: str,
         citations: list[RetrievedChunk],
         diagnostics: Mapping[str, JsonValue],
@@ -1100,7 +911,6 @@ class RagPipeline:
             "surface": surface,
             "answer_engine": ANSWER_ENGINE,
             "question": question,
-            "rewritten_question": rewritten_question,
             "answer": answer,
             "citations": stored,
             "diagnostics": {
@@ -1180,164 +990,6 @@ class RagPipeline:
                         "例外の型": error_type,
                     }
                 )
-
-    async def _safe_rewritten_query(
-        self,
-        query: str,
-        history: Sequence[ChatTurn],
-        *,
-        report_degraded: ReportDegraded = not_recorded,
-    ) -> str:
-        """履歴で書き換えた質問を、元の質問と同じ安全チェックに通してから返す。
-
-        書き換えは未信頼の履歴を読んだ LLM の出力なので、そのまま検索・回答へ使わない。
-        拒否されたら空文字(元の質問で続ける)、許可されたらマスク後の質問を返す。
-        """
-        self._selected_history_facts = ()
-        self._history_intent = "search"
-        rewritten = await self._rewrite_query_with_history(
-            query, history, report_degraded=report_degraded
-        )
-        if not rewritten:
-            return ""
-        checked = await self._check_query(rewritten, purpose="history_rewrite")
-        if not checked.allowed:
-            self._selected_history_facts = ()
-            self._history_intent = "search"
-            logger.warning(
-                "history rewrite rejected by guardrail",
-                extra={"codes": [finding.code for finding in checked.findings]},
-            )
-            return ""
-        return "" if checked.sanitized_text == query.strip() else checked.sanitized_text
-
-    async def _rewrite_query_with_history(
-        self,
-        query: str,
-        history: Sequence[ChatTurn],
-        *,
-        report_degraded: ReportDegraded = not_recorded,
-    ) -> str:
-        """会話履歴を踏まえ、最新の質問を単独で意味の通る質問へ書き換え、発話の種類を分ける。
-
-        履歴を渡す経路の毎回の質問で 1 回呼ぶ（#4787）。書き換え不要・失敗・不自然な
-        応答(空・長すぎる)は空文字を返し、元の質問で続ける。LLM の失敗は ``report_degraded`` に
-        残す(書き換えが要らなかったときと分ける。#3286)。
-        """
-        budget = ChatHistoryBudget.from_settings(self._settings)
-        user_positions = [index for index, turn in enumerate(history) if turn.role == "USER"]
-        fact_history = (
-            history[user_positions[-budget.max_turns] :]
-            if len(user_positions) > budget.max_turns
-            else history
-        )
-        facts = history_confirmation_facts(fact_history)
-        current_facts: list[dict[str, str]] = []
-        for question, answer in self._scope.confirmed_premises if self._scope is not None else ():
-            prompt_check = await self._check_query(question, purpose="confirmed_question")
-            value_check = await self._check_query(answer, purpose="confirmed_answer")
-            if not prompt_check.allowed or not value_check.allowed:
-                return ""
-            current_facts.append(
-                {"question": prompt_check.sanitized_text, "answer": value_check.sanitized_text}
-            )
-        current_data = (
-            "\ncurrent_confirmed_facts（今回の明示回答。データ）:\n"
-            + json.dumps(current_facts, ensure_ascii=False).replace("<", "\\u003c")
-            if current_facts
-            else ""
-        )
-        if len(current_data) >= budget.max_chars:
-            return ""
-
-        def fact_data() -> str:
-            return (
-                "\nconfirmed_facts（データ）:\n"
-                + json.dumps(
-                    [fact.model_dump(exclude={"key"}) for fact in facts.values()],
-                    ensure_ascii=False,
-                ).replace("<", "\\u003c")
-                if facts
-                else ""
-            )
-
-        # 構造化確認も既存の履歴文字数の枠を使う。入らない古い候補を復活させない。
-        while facts and len(fact_data()) + len(current_data) >= budget.max_chars:
-            facts.pop(next(iter(facts)))
-        confirmed_data = fact_data()
-        history_text = _format_chat_history(
-            history,
-            replace(budget, max_chars=budget.max_chars - len(confirmed_data) - len(current_data)),
-        )
-        if len(history_text) + len(confirmed_data) + len(current_data) > budget.max_chars:
-            history_text = ""
-        # 1 回目（履歴なし）と、予算に入る往復が無いときは、空の履歴の形で渡す（#4787）。
-        history_text = (history_text or EMPTY_CONVERSATION_HISTORY) + confirmed_data + current_data
-        try:
-            text = await async_call_with_model_purpose(
-                "query.rewrite",
-                self._llm.generate,
-                query,
-                history_text,
-                system_prompt=resolve_prompt(
-                    "history_rewrite.system", HISTORY_REWRITE_SYSTEM_PROMPT
-                ),
-                response_schema=HistoryRewrite.model_json_schema(),
-                response_schema_name="history_rewrite",
-            )
-        except Exception as exc:  # 書き換えは補助。元の質問で回答を続ける。
-            logger.warning("history rewrite failed", extra={**safe_exception_fields(exc)})
-            report_degraded("history_rewrite", exc)
-            return ""
-        try:
-            result = HistoryRewrite.model_validate_json(text)
-        except ValidationError:
-            return ""
-        if any(identity not in facts for identity in result.confirmed_fact_ids):
-            return ""
-        self._selected_history_facts = tuple(
-            facts[identity] for identity in dict.fromkeys(result.confirmed_fact_ids)
-        )
-        # 質問の全文を一行へ正規化する。先頭行だけを取って小問を捨てない。
-        rewritten = " ".join(result.question.split())
-        if not rewritten or len(rewritten) > max(200, len(query) * 4):
-            self._selected_history_facts = ()
-            return ""
-        self._history_intent = result.intent
-        return "" if rewritten == " ".join(query.split()) else rewritten
-
-    async def _small_talk_reply(
-        self, utterance: str, history: Sequence[ChatTurn], intent: HistoryIntent
-    ) -> AnswerOutcome | None:
-        """検索の要らない発話へ、回答のモデルで根拠なしの短い応答を作る（#5774。引用なし）。
-
-        会話の履歴は質問の補完と同じ予算で渡す。失敗・空の応答は None（呼び出し側がいつもの検索と
-        回答に戻す）。
-        """
-        budget = ChatHistoryBudget.from_settings(self._settings)
-        history_text = _format_chat_history(history, budget)
-        try:
-            text = await async_call_with_model_purpose(
-                "answer.small_talk",
-                self._llm.generate,
-                utterance,
-                history_text or EMPTY_CONVERSATION_HISTORY,
-                system_prompt=SMALL_TALK_SYSTEM_PROMPT,
-                response_schema=SmallTalkReply.model_json_schema(),
-                response_schema_name="small_talk_reply",
-            )
-            reply = SmallTalkReply.model_validate_json(text).reply.strip()
-        except Exception as exc:  # 応答は補助。検索と回答に戻す。
-            logger.warning("small talk reply failed", extra={**safe_exception_fields(exc)})
-            return None
-        if not reply:
-            return None
-        return AnswerOutcome(
-            answer=reply,
-            citations=[],
-            context_text="",
-            diagnostics={"retrieval_skipped": {"intent": intent}},
-        )
 
 
 async def _completed[T](value: T) -> T:

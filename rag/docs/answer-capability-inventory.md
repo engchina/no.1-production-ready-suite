@@ -20,7 +20,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 #3284・#3286 で、例外の文を診断に残していた経路と、`DS` に入っていなかった縮退を直し、該当の行を更新した（コードの静的確認と決定論のスタブの pytest。実 Oracle・実 LLM では未確認）。
 
-#5332 で経路を 2 つに分けた: RAG 検索（`POST /api/search`・`/stream`・検索だけ）は基本の経路で、登録済みQ&A・業務ガイドの照合・根拠の拡張（参照の展開・目次からの章節の選択・実体・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）の行の能力を使わない。チャット（MCP の `rag_chat` を含む）は拡張の経路で、下の行の能力をすべて使う。MCP の `rag_search` は基本の経路。品質評価は回答の方法（#5340）で経路を選ぶ（チャット＝拡張、RAG 検索＝基本）。
+#5332 で経路を 2 つに分けた: RAG 検索（`POST /api/search`・`/stream`・検索だけ）は基本の経路で、登録済みQ&A・業務ガイドの照合・根拠の拡張（参照の展開・目次からの章節の選択・実体・章節の拡張・検索上限の要求別補完・業務ガイドの手順ごとの検索）の行の能力を使わない。チャット（MCP の `rag_chat` を含む）は拡張の経路で、下の行の能力をすべて使う。MCP の `rag_search` は基本の経路。RAG 検索と品質評価は、画面の「拡張あり」（`expanded`）をオンにすると拡張の経路を使う（登録済みQ&A の候補は出さない。#7456）。
 
 この文書は現状の一覧。公開の契約（MCP の `degraded_steps`・`zero_evidence`・`guardrail_degraded`・行とセルの座標）は #3340・#3408・#3432・#3550・#3553 で入れ、完了条件との照合は #3262 で終えた（2026-12-24。静的な照合と決定論のテスト）。
 
@@ -48,8 +48,6 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 |---|---|---|---|---|---|
 | 質問の安全チェック（OCI Guardrails） | 任意（設定 `PLATFORM_GUARDRAILS_INPUT_ENABLED`）。有効なら必須 | 有効で OCI の検査が失敗 → **拒否**（fail-closed。「安全検査を完了できない」で止め、検索しない）。無効なら検査を省く | `GD`・finding `guardrail_backend_unavailable`・監査の outcome `blocked`。pipeline の入口では工程の span を作らない（chat の入口の span は未確認） | 見せない（拒否の応答） | `platform/packages/system_settings_backend/src/pr_system_settings/guardrails.py::GuardrailPolicy._inspect`・`rag/backend/app/rag/pipeline.py::RagPipeline.run` |
 | 回答の安全チェック（OCI Guardrails） | 任意（設定 `PLATFORM_GUARDRAILS_OUTPUT_ENABLED`）。有効なら必須 | 有効で検査が失敗 → **拒否**（回答を止める文に置き換える） | `GD`・`SP`（`answer_guardrail` が `error`。`guardrail_stage_outcome`） | 見せない | `rag/backend/app/rag/pipeline.py::guardrail_stage_outcome` |
-| 会話の履歴での質問の書き換えと発話の種類の判定（チャットの毎回の発話で 1 回。#4787） | 任意（設定 `RAG_HISTORY_REWRITE_ENABLED`） | LLM の失敗・書き換えの安全チェックの拒否 → 元の質問で続ける | LLM の失敗: `DS`（`history_rewrite`）。安全チェックの拒否は `LOG` だけ（例外ではないので `DS` に入れない）。`SP` の `history_rewrite` は成功のまま | 見せない（元の質問で答える） | `rag/backend/app/rag/pipeline.py::_rewrite_query_with_history`・`_safe_rewritten_query` |
-| 挨拶・雑談への根拠なしの短い応答（検索を飛ばす。#5774） | 任意（上の書き換えが発話を挨拶・雑談と分けたとき。選んだ登録済みQ&A・今回の確認への回答（対象範囲）があるときは飛ばさない。送信の前の登録済みQ&Aの候補と確認の提案も出さない） | 発話の種類が無い・不明・書き換えの失敗 → 検索する。応答の LLM の失敗・空の応答 → いつもの検索と回答に戻す | 応答の失敗: `LOG` と `SP` の `small_talk_reply` を失敗にする。飛ばしたことは診断の `retrieval_skipped` | 見せる（処理の経過に「検索せずに短く応じる」と理由） | `rag/backend/app/rag/pipeline.py::_small_talk_reply`・`rag/backend/app/rag/small_talk.py` |
 | 選んだ登録済みQ&Aの回答をそのまま返す（検索を飛ばす。#5107） | 任意（「回答の前に関連するQ&Aを提示する」がオンのプロファイルで、利用者が候補から Q&A を選んだ送信。入口が補完の後に Q&A を引き直す） | Q&A が無い・提示がオフ → 送信を 422 で断る（発話は保存しない）。候補の照会の失敗 → 候補なしで送る | 段 `approved_faq_answer`（選んだ Q&A）。回答の診断の `answer_source`・`approved_faq_id` | 見せる（処理の経過に「選んだ登録済みQ&Aの回答を返す」。回答の見出しを「登録済みQ&Aの回答」にし、検索と回答の生成をしていない案内） | `rag/backend/app/api/routes/search.py::_resolve_query_context`・`rag/backend/app/rag/approved_faq_answer.py`・`rag/backend/app/rag/pipeline.py::RagPipeline._run_engine` |
 | 保存した回答の指示の読み取り（#1276） | 必須（未編集の空設定は有効） | 読めない → 通常回答の生成前に例外で停止。固定済みの要求snapshotは再読しない | 例外を呼び出し元へ伝播し、`DS` にしない | 見せない（生成前に停止） | `rag/backend/app/rag/answer_engine.py::AnswerEngine._run` |
 
@@ -149,7 +147,6 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 | `reference_rerank` | 参照先の chunk の rerank | `rag/backend/app/rag/answer_engine.py::AnswerEngine._reference_relevance` |
 | `section_outline` | 章節の目録 | `rag/backend/app/rag/answer_engine.py::AnswerEngine._section_outline` |
 | `section_chunks` | 章節の chunk の読み込み | `rag/backend/app/rag/answer_engine.py::AnswerEngine._section_chunks` |
-| `history_rewrite` | 会話の履歴での質問の書き換えの LLM（回答エンジンの前の段） | `rag/backend/app/rag/pipeline.py::_rewrite_query_with_history` |
 | `text_search_tokenizer` | 全文検索の語の分割（Sudachi。rag_engine） | `rag/packages/rag_engine/rag_engine/retrieval/text_search_tokenizer.py::_content_terms`・`rag/packages/rag_engine/rag_engine/generation/answering.py::answer_question_result` |
 | `runtime_knowledge` | 用語・同義語の読み込み（rag_engine） | `rag/packages/rag_engine/rag_engine/generation/answering.py::answer_question_result` |
 | `rerank` | 原質問の rerank（rag_engine） | `rag/packages/rag_engine/rag_engine/generation/answering.py::_rerank_records` |
@@ -159,7 +156,7 @@ RAG の検索・回答の経路（`POST /api/search`・チャット・MCP の `r
 
 - **必須の能力**（失敗すると回答がエラー・拒否になる）: 有効なときの安全チェック（入力・出力。fail-closed）、vector 検索（embedding を作れたとき）、全文検索の SQL、前後の文脈・1 頁目の読み込み、派生の chunk の原文の読み込み、入力の正規化、回答の生成（期限切れ・出力の形の誤り・入力の予算の超過を除く）。主の検索（Oracle の SQL）がすべて失敗したら 0 件にせずエラーにし、一部の一覧だけの失敗は残りで続けて `retrieval` を記録する（#3259・#3262 のテスト）。質問の embedding の失敗はエラーにせず全文検索へ縮退する（#4663）。
 - **任意の能力**は、上の表のとおり縮退して回答を続ける。縮退した結果を「確かめた」「精密な位置」として見せる経路は、静的確認の範囲では見当たらない。`models.rerank` は rerank が失敗したとき空にした（#3286）。
-- **記録が足りない縮退**: #3286 の表の処理（rerank・追加の検索文の rerank・会話の書き換え・Sudachi・章節の子の並べ替え）は `DS` に入れた。例外ではない縮退（書き換えの安全チェックの拒否・呼び出し元の検索文の拒否）は `DS` に入れない。
+- **記録が足りない縮退**: #3286 の表の処理（rerank・追加の検索文の rerank・Sudachi・章節の子の並べ替え）は `DS` に入れた。例外ではない縮退（呼び出し元の検索文の拒否）は `DS` に入れない。
 - **診断に例外の文が残る経路**: 要求ごとの根拠の探し直しと、用語・同義語の読み込みは、例外の型の名前だけにした（#3284）。
 - **呼び出し元が判断できない点**: MCP の応答は `DS`（種類と回数）・`ZE`（段と件数）・`GD` を出す（#3262・#3546）。
 

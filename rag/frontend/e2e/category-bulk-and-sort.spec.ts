@@ -107,7 +107,7 @@ test("RAG 検索で同じ段の分類を複数選び、上の段を外すと下�
   await chooseCategories(area, "大分類", "経理", "人事");
   await chooseCategories(area, "中分類", "経理 > 申請", "人事 > 申請");
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("合成の質問");
-  const run = page.getByRole("button", { name: "検索", exact: true });
+  const run = page.getByRole("button", { name: "送信", exact: true });
   await run.click();
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0].filters).toMatchObject({ large_category: '[["経理"],["人事"]]', middle_category: '[["経理","申請"],["人事","申請"]]' });

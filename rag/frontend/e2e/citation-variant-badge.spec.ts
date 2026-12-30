@@ -115,7 +115,7 @@ test("引用カードに variant(chunk_set)バッジが出る", { tag: "@respons
 
 
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect.poll(() => searchRequests.length).toBe(1);
   for (const removed of ["mode", "strategy", "rerank_top_n", "generation_profile", "top_k"]) {
     expect(removed in searchRequests[0], removed).toBe(false);
@@ -266,7 +266,7 @@ for (const item of [
     await selectSearchAnswerProfile(page, /経理ビュー/);
     await page.keyboard.press("Escape");
     await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限");
-    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await page.getByRole("button", { name: "送信", exact: true }).click();
 
     // 印は 1 つの並びに、決まった順で出る（無い経路の印は出ない）。
     await expect(page.getByTestId("evidence-route-badges").locator("span")).toHaveText(item.badges);
@@ -302,7 +302,7 @@ test("旧版の文書の根拠には、引用カードに旧版の印を出す�
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("交通費の上限");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   const citation = page.getByTestId("citation-main");
   await expect(citation.getByText("旧版", { exact: true })).toBeVisible();

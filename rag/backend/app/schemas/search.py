@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Self
 
 from pr_backend_core.api.validation import validation_error_messages
 from pr_backend_core.timezones import UtcDatetime
+from pr_system_settings.chat_model import ChatModelOption
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -218,6 +219,13 @@ class SearchMode(StrEnum):
     KEYWORD = "keyword"
 
 
+class SearchAnswerModels(BaseModel):
+    """RAG 検索の「回答するモデル」の選択肢（#7469）。"""
+
+    models: list[ChatModelOption]
+    default_model_name: str | None = None
+
+
 class SearchRequest(BaseModel):
     """RAG 検索リクエスト。
 
@@ -272,6 +280,13 @@ class SearchRequest(BaseModel):
             "レシピの検索比較が使う(#593)。"
         ),
     )
+    expanded: bool = Field(
+        default=False,
+        description=(
+            "画面の「拡張あり」(#7456)。True なら業務ガイドと根拠の拡張(章節・参照先など)も使う。"
+            "MCP は道具ごとに経路を決めるので、この値を使わない。"
+        ),
+    )
     conditions: dict[str, str] = Field(
         default_factory=dict,
         max_length=30,
@@ -321,9 +336,9 @@ class SearchRequest(BaseModel):
         default=None,
         max_length=256,
         description=(
-            "回答のモデル(RAG 検索の画面で選ぶ既定のテキストモデルか既定の Vision モデル。#675)。"
-            "未指定なら既定のテキストモデル。登録されていないモデルは 422"
-            "(error_code: enterprise_ai_model_not_registered。既定のモデルへ切り替えない。#4582)。"
+            "回答のモデル(「チャットで選べる」をオンにした登録モデル。#7469)。"
+            "未指定なら検索・回答プロファイルのモデル(無ければ既定のテキストモデル)。"
+            "選べないモデルは 422(別のモデルへ切り替えない。#4582)。"
         ),
     )
 

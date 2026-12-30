@@ -1,4 +1,5 @@
 import {
+  ChatModelSelect,
   MessageText,
   InfoChip,
   PageBody,
@@ -7,7 +8,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   DataTable,
@@ -16,7 +16,6 @@ import {
   ProcessingIndicator,
   Skeleton,
   StatusBadge,
-  Switch,
   TabPanel,
   Tabs,
   TimedLoadingState,
@@ -27,17 +26,14 @@ import {
   PagedDataTable,
   PAGE_SIZE_OPTIONS,
   INFORMATION_TABLE_VISIBLE_ROWS,
-  RadioOptionGroup,
+  type ChatModelSelection,
 } from "@production-ready/ui";
 import {
   BarChart3,
   CheckCircle2,
   ClipboardCheck,
   Download,
-  Minus,
   Settings2,
-  TrendingDown,
-  TrendingUp,
   XCircle,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
@@ -48,6 +44,7 @@ import { listCountProps, useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { EmptyState } from "@/components/StateViews";
+import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
@@ -55,8 +52,6 @@ import {
 import {
   api,
   ApiError,
-  EVALUATION_ANSWER_MODES,
-  type EvaluationAnswerMode,
   type EvaluationJob,
   type EvaluationJobStatus,
   type EvaluationAnswerJudgement,
@@ -78,13 +73,13 @@ import {
   useEvaluationSettings,
   useImportEvaluationCases,
   useAllSearchAnswerProfiles,
+  useSearchAnswerModels,
   useSubmitRunEvaluationJob,
 } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { toast } from "@/lib/toast";
 
 import {
-  evaluationAnswerModeLabel,
   evaluationCaseErrorSummary,
   evaluationHistoryProfileLabel,
   evaluationJobShownResult,
@@ -99,13 +94,8 @@ import {
   type EvaluationCaseLabels,
 } from "./evaluation-input";
 import {
-  comparisonRows,
   EVALUATION_PERSPECTIVES,
-  formatMetricDelta,
   isPerspectiveShown,
-  LOWER_IS_BETTER_METRICS,
-  type ComparisonDirection,
-  type EvaluationComparisonRow,
   STANDARD_ANSWER_METRICS,
   failureReasonLabel,
   formatMetricValue,
@@ -141,11 +131,8 @@ const ResultExportContext = createContext<{
   hasSourceWorkbook: boolean;
   input: EvaluationImportResult | null;
   profileName: string | null;
-  compareProfileName: string | null;
 } | null>(null);
 
-const COMPARE_SWITCH_ID = "evaluation-compare-switch";
-const COMPARE_PROFILE_ID = "evaluation-compare-profile";
 /** アップロードの上限（backend の `EVALUATION_EXCEL_MAX_ROWS` / `_BYTES`。検証の前の案内に出す）。 */
 const EVALUATION_EXCEL_MAX_ROWS = 200;
 const EVALUATION_EXCEL_MAX_MEGABYTES = 10;
@@ -208,29 +195,12 @@ export function EvaluationClient() {
     "",
     isEvaluationJobId
   );
-  // 検索・回答プロファイルでも評価して比較するか（#2402）。条件と同じく作業状態に残す。
-  const [compareEnabled, setCompareEnabled] = useWorkspaceState<boolean>(
-    "evaluation.compareEnabled",
-    false,
-    isBoolean
-  );
-  const [compareProfileId, setCompareProfileId] = useWorkspaceState<string | null>(
-    "evaluation.compareProfileId",
-    null,
-    isNullableString
-  );
-  // 実行した評価の比べたプロファイルの名前（結果の見出し。条件を変えても結果と合う）。
+  // 実行した評価のプロファイルの名前（結果の Excel。条件を変えても結果と合う）。
   const [runProfileName, setRunProfileName] = useWorkspaceState<string | null>(
     "evaluation.runProfileName",
     null,
     isNullableString
   );
-  const [runCompareName, setRunCompareName] = useWorkspaceState<string | null>(
-    "evaluation.runCompareName",
-    null,
-    isNullableString
-  );
-  const [compareError, setCompareError] = useState<string | null>(null);
   const profilesQuery = useAllSearchAnswerProfiles({ status: "ACTIVE" });
   const profiles = profilesQuery.data?.items ?? [];
   // 選んだファイル（プロファイルを変えたときに検証し直す）。再読込の後は無い（検証の結果だけが残る）。
@@ -251,9 +221,20 @@ export function EvaluationClient() {
   const selectedSet = useQuery({ queryKey: ["testset", savedTestsetId], queryFn: () => testsetApi.get(savedTestsetId!), enabled: Boolean(savedTestsetId && savedTestsetId !== "choose") });
   const preparedSet = useQuery({ queryKey: ["testset-prepared", savedTestsetId, selectedSet.data?.revision, profileId], queryFn: () => testsetApi.prepare(savedTestsetId!, selectedSet.data!.revision, profileId!), enabled: Boolean(savedTestsetId && selectedSet.data && profileId) });
   const [answerModelId, setAnswerModelId] = useWorkspaceState<string>("evaluation.answerModelId", "", (value): value is string => typeof value === "string");
-  // 回答の方法（#5340）。既定は MCP の `rag_chat` と同じ経路（チャット）。
-  const [answerMode, setAnswerMode] = useWorkspaceState<EvaluationAnswerMode>("evaluation.answerMode", "chat", isAnswerMode);
+  const [expanded, setExpanded] = useWorkspaceState("evaluation.expanded", false);
+  // オフは検索だけを測る（既定はオン。#7469）。
+  const [generateAnswer, setGenerateAnswer] = useWorkspaceState("evaluation.generateAnswer", true);
   const models = useQuery({ queryKey: ["evaluation-models"], queryFn: api.listEvaluationModels, enabled: pageTab === "run" });
+  // 「既定」で実際に使うモデルの名前。評価で選べるモデルは、登録済みのモデルのまま変えない。
+  const defaults = useSearchAnswerModels(profileId, pageTab === "run" && generateAnswer && Boolean(profileId));
+  const defaultModelName = (!defaults.isPlaceholderData && defaults.data?.default_model_name) || undefined;
+  const modelSelection: ChatModelSelection = {
+    modelId: answerModelId,
+    setModelId: setAnswerModelId,
+    modelIdOf: (choice) => choice.modelId,
+    options: models.data ?? [],
+    unavailable: Boolean(answerModelId && models.data && !models.data.some((model) => model.model_id === answerModelId)),
+  };
   const importStale =
     importResult !== null && importResult.search_answer_profile_id !== profileId;
   const shownResult = savedTestsetId ? preparedSet.data ?? null : importStale ? null : importResult;
@@ -306,7 +287,6 @@ export function EvaluationClient() {
     importSequence.current += 1;
     setProfileId(id);
     setProfileError(null);
-    if (compareProfileId === id) setCompareProfileId(null);
     if (file) validate(file, id);
   };
 
@@ -343,13 +323,8 @@ export function EvaluationClient() {
         : shownResult.error_count > 0
           ? t("evaluation.import.fixErrors")
           : null;
-    const nextCompareError =
-      compareEnabled && (!compareProfileId || compareProfileId === profileId)
-        ? t("evaluation.compare.profileRequired")
-        : null;
     setProfileError(nextProfileError);
     setUploadError(nextUploadError);
-    setCompareError(nextCompareError);
     if (nextProfileError) {
       document.getElementById("evaluation-profile")?.focus();
       return;
@@ -358,35 +333,34 @@ export function EvaluationClient() {
       document.getElementById(EVALUATION_UPLOAD_ID)?.focus();
       return;
     }
-    if (nextCompareError) {
-      document.getElementById(COMPARE_PROFILE_ID)?.focus();
+    if (!profileId) return;
+    // 選んだモデルが使えなくなったら、別のモデルに切り替えず、選び直してもらう（RAG 検索と同じ）。
+    if (generateAnswer && modelSelection.unavailable) {
+      document.getElementById("chat-model")?.focus();
       return;
     }
-    if (!profileId) return;
-    const compareId = compareEnabled ? compareProfileId : null;
     setRunError("");
     runMutation.reset();
     try {
       const job = await runMutation.mutateAsync({
         cases: savedTestsetId ? [] : shownResult.cases,
         ...(savedTestsetId && selectedSet.data ? { testset_id: savedTestsetId, testset_revision: selectedSet.data.revision } : {}),
-        ...(answerModelId ? { answer_model_id: answerModelId } : {}),
-        answer_mode: answerMode,
+        ...(generateAnswer ? {} : { generate_answer: false }),
+        ...(generateAnswer && answerModelId ? { answer_model_id: answerModelId } : {}),
+        ...(expanded ? { expanded: true } : {}),
         search_answer_profile_id: profileId,
         ...(!savedTestsetId && shownResult.source_workbook_id ? { source_workbook_id: shownResult.source_workbook_id } : {}),
-        ...(compareId ? { compare_search_answer_profile_id: compareId } : {}),
       });
       setRunCaseLabels(buildEvaluationCaseLabels(shownResult));
       setRunLabelsJobId(job.job_id);
       setRunInputSnapshot(shownResult);
       setRunProfileName(profiles.find((profile) => profile.id === profileId)?.name ?? profileId);
-      setRunCompareName(
-        compareId ? (profiles.find((profile) => profile.id === compareId)?.name ?? compareId) : null
-      );
       runJob.start(job);
       toast.info(t("evaluation.toast.started"));
     } catch (error) {
       setRunError(error instanceof ApiError ? error.message : t("evaluation.error.run"));
+      // 選んだモデルが使えなくなった失敗なら、選び直しを求める（RAG 検索と同じ）。
+      void models.refetch();
     }
   };
 
@@ -451,7 +425,7 @@ export function EvaluationClient() {
                     // 候補を読み取れなかったことを、候補なしと分けて再試行と一緒に出す（#4222）。
                     <DataLoadFailure
                       error={profilesQuery.error}
-                      fallback={t("evaluation.compare.profilesLoadError")}
+                      fallback={t("evaluation.profilesLoadError")}
                       onRetry={() => void profilesQuery.refetch()}
                       layout="field"
                       testId="evaluation-profiles-load-failed"
@@ -483,39 +457,24 @@ export function EvaluationClient() {
                 onFiles={selectFiles}
                 onDownloadTemplate={() => void downloadTemplate()}
               />}
-              {/* 回答の方法（#5340）。回答のモデルの真上に置き、実行中は変えられない。 */}
-              <RadioOptionGroup<EvaluationAnswerMode>
-                id="evaluation-answer-mode"
-                legend={t("evaluation.answerMode.legend")}
-                options={EVALUATION_ANSWER_MODES.map((mode) => ({
-                  value: mode,
-                  label: evaluationAnswerModeLabel(mode),
-                  description: t(`evaluation.answerMode.${mode}Description`),
-                }))}
-                value={answerMode}
-                onValueChange={setAnswerMode}
-                disabled={runActive}
-                testId="evaluation-answer-mode"
-              />
-              <FormGrid>
-                {models.isError ? <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} /> : <SearchableSelectField labels={searchableSelectLabels()} width="lg" id="evaluation-answer-model" label={t("evaluation.testsets.model")} value={answerModelId} disabled={runActive || models.isPending} options={[{ value: "", label: t("evaluation.testsets.modelDefault") }, ...(models.data ?? []).map(value => ({ value: value.model_id, label: value.display_name }))]} onValueChange={setAnswerModelId} />}
-                <CompareOption
-                  enabled={compareEnabled}
-                  onEnabledChange={(enabled) => {
-                    setCompareEnabled(enabled);
-                    setCompareError(null);
-                  }}
-                  profileId={compareProfileId}
-                  onProfileChange={(id) => {
-                    setCompareProfileId(id);
-                    setCompareError(null);
-                  }}
-                  query={profilesQuery}
-                  baseProfileId={profileId}
-                  error={compareError}
-                  disabled={runMutation.isPending}
+              {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="evaluation-options">
+                <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
+                <SearchOptionSwitch
+                  id="evaluation-generate-answer"
+                  label={t("search.generateAnswer.label")}
+                  help={t("evaluation.generateAnswer.help")}
+                  helpLabel={t("search.generateAnswer.helpLabel")}
+                  checked={generateAnswer}
+                  onChange={setGenerateAnswer}
+                  disabled={runActive}
                 />
-              </FormGrid>
+                {!generateAnswer ? null : models.isError ? (
+                  <DataLoadFailure layout="field" error={models.error} fallback={t("evaluation.testsets.modelLoadError")} onRetry={() => void models.refetch()} />
+                ) : (
+                  <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={runActive} />
+                )}
+              </div>
               <div className="grid min-w-0 gap-3">
                 <div>
                   <Button
@@ -557,8 +516,6 @@ export function EvaluationClient() {
               // この画面で実行した評価だけ、残した見出し・入力を使う。別の評価は保存済みの結果だけで出す。
               const local = job.job_id === runLabelsJobId;
               const baseName = job.search_answer_profile_name ?? (local ? runProfileName : null);
-              const comparedName =
-                job.compare_search_answer_profile_name ?? (local ? runCompareName : null);
               const caseLabels = local ? runCaseLabels : {};
               return (
                 <ResultExportContext.Provider
@@ -567,19 +524,9 @@ export function EvaluationClient() {
                     hasSourceWorkbook: Boolean(job.source_workbook_id),
                     input: local ? runInputSnapshot : null,
                     profileName: baseName,
-                    compareProfileName: comparedName,
                   }}
                 >
-                  {metrics.comparison ? (
-                    <EvaluationComparisonResult
-                      metrics={metrics}
-                      baseName={baseName}
-                      comparedName={comparedName}
-                      caseLabels={caseLabels}
-                    />
-                  ) : (
-                    <EvaluationResult metrics={metrics} caseLabels={caseLabels} />
-                  )}
+                  <EvaluationResult metrics={metrics} caseLabels={caseLabels} answerGenerated={job.generate_answer} />
                 </ResultExportContext.Provider>
               );
             }}
@@ -600,14 +547,6 @@ export function EvaluationClient() {
       </PageBody>
     </div>
   );
-}
-
-function isAnswerMode(value: unknown): value is EvaluationAnswerMode {
-  return EVALUATION_ANSWER_MODES.includes(value as EvaluationAnswerMode);
-}
-
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -759,7 +698,8 @@ function EvaluationJobSection({
         cancelling={state.cancelling}
         meta={[
           t("evaluation.job.profile", { profile: evaluationHistoryProfileLabel(job) }),
-          t("evaluation.job.answerMode", { mode: evaluationAnswerModeLabel(job.answer_mode) }),
+          t("evaluation.job.expanded", { value: t(job.expanded ? "search.expanded.on" : "search.expanded.off") }),
+          t("evaluation.job.generateAnswer", { value: t(job.generate_answer ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.actor", { actor: job.actor_display_name ?? "—" }),
         ]}
       />
@@ -852,222 +792,13 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
   );
 }
 
-/**
- * 検索・回答プロファイルでも評価して比較する選択（#2402）。オンにしたときだけ、比べる
- * プロファイルの欄を出す（段階的に開く）。
- */
-function CompareOption({
-  enabled,
-  onEnabledChange,
-  profileId,
-  onProfileChange,
-  query,
-  baseProfileId,
-  error,
-  disabled,
-}: {
-  enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
-  profileId: string | null;
-  onProfileChange: (id: string) => void;
-  query: ReturnType<typeof useAllSearchAnswerProfiles>;
-  baseProfileId: string | null;
-  error: string | null;
-  disabled: boolean;
-}) {
-  return (
-    <div className="grid min-w-0 gap-3" data-testid="evaluation-compare">
-      <div className="flex items-start gap-3">
-        <Switch
-          id={COMPARE_SWITCH_ID}
-          checked={enabled}
-          disabled={disabled}
-          aria-describedby={`${COMPARE_SWITCH_ID}-help`}
-          onCheckedChange={onEnabledChange}
-        />
-        <div className="min-w-0">
-          <label htmlFor={COMPARE_SWITCH_ID} className="cursor-pointer text-sm font-medium text-fg">
-            {t("evaluation.compare.toggle")}
-          </label>
-          <p id={`${COMPARE_SWITCH_ID}-help`} className="text-xs text-fg-muted">
-            {t("evaluation.compare.helper")}
-          </p>
-        </div>
-      </div>
-      {enabled ? (
-        query.isPending ? (
-          // RAG 検索と同じく、先頭に文言と経過時間の行、その下に欄の形の Skeleton（#2510）。
-          <TimedLoadingState
-            label={t("searchAnswerProfiles.loading")}
-            operationKey="evaluation-compare-profiles-load"
-            testId="evaluation-compare-profiles-loading"
-          >
-            <SearchAnswerProfileSelectSkeleton />
-          </TimedLoadingState>
-        ) : <>
-          {(!query.isError || query.data) ? <SearchAnswerProfileSelect
-            id={COMPARE_PROFILE_ID}
-            label={t("evaluation.compare.profileLabel")}
-            items={(query.data?.items ?? []).filter((profile) => profile.id !== baseProfileId)}
-            value={profileId}
-            onChange={onProfileChange}
-            disabled={disabled}
-            error={error ?? undefined}
-          /> : null}
-          {query.isError ? (
-          <DataLoadFailure
-            error={query.error}
-            fallback={t("evaluation.compare.profilesLoadError")}
-            onRetry={() => void query.refetch()}
-            layout="field"
-            testId="evaluation-compare-profiles-load-failed"
-          />
-          ) : null}
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * 二つの検索・回答プロファイルの結果を並べる（#2402）。指標の表（差はポイントと
- * 改善・悪化の文言とアイコンで示し、色だけに頼らない）と、どちらの結果の詳細を見るかのタブ。
- */
-function EvaluationComparisonResult({
-  metrics,
-  baseName,
-  comparedName,
-  caseLabels,
-}: {
-  metrics: EvaluationMetrics;
-  baseName: string | null;
-  comparedName: string | null;
-  caseLabels: EvaluationCaseLabels;
-}) {
-  const [tab, setTab] = useState("base");
-  const compared = metrics.comparison?.metrics;
-  if (!compared) return null;
-  const name = comparedName ?? metrics.comparison?.search_answer_profile_id ?? "";
-  const rows = comparisonRows(metrics, compared);
-  const tabs = [
-    { id: "base", label: t("evaluation.compare.tab.base", { name: baseName ?? "" }) },
-    { id: "compared", label: t("evaluation.compare.tab.compared", { name }) },
-  ];
-  return (
-    <div className="min-w-0 space-y-4">
-      <Card className="min-w-0" role="region" aria-labelledby="evaluation-compare-title" data-testid="evaluation-comparison-card">
-        <CardHeader>
-          <CardTitle id="evaluation-compare-title">
-            {t("evaluation.compare.title")}
-          </CardTitle>
-          <CardDescription>
-            {t("evaluation.compare.description", { name, baseName: baseName ?? "" })}
-          </CardDescription>
-          {/* 指標の差は技術エラーを除いて計算するので、各条件の判定と技術エラーを見出しに分けて示す（#5074）。 */}
-          <div className="flex flex-wrap items-center gap-2" data-testid="evaluation-compare-verdicts">
-            <ComparisonVerdict label={t("evaluation.compare.verdict.base", { name: baseName ?? "" })} metrics={metrics} />
-            <ComparisonVerdict label={t("evaluation.compare.verdict.compared", { name })} metrics={compared} />
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div data-testid="evaluation-compare-table">
-            <DataTable<EvaluationComparisonRow> visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} stickyHeader
-              ariaLabel={t("evaluation.compare.title")}
-              rows={rows}
-              getRowKey={(row) => row.metric}
-              columns={[
-                {
-                  key: "metric",
-                  header: t("evaluation.compare.column.metric"),
-                  rowHeader: true,
-                  className: "min-w-[9rem] font-medium text-fg",
-                  render: (row) => (
-                    <span className="grid gap-0.5">
-                      <span>{metricLabel(row.metric)}</span>
-                      {LOWER_IS_BETTER_METRICS.has(row.metric) ? (
-                        <span className="text-xs font-normal text-fg-muted">
-                          {t("evaluation.compare.lowerIsBetter")}
-                        </span>
-                      ) : null}
-                    </span>
-                  ),
-                },
-                {
-                  key: "base",
-                  header: t("evaluation.compare.column.base", { name: baseName ?? "" }),
-                  className: "tnum whitespace-nowrap",
-                  render: (row) => formatMetricValue(row.base),
-                },
-                {
-                  key: "compared",
-                  header: t("evaluation.compare.column.compared", { name }),
-                  className: "tnum whitespace-nowrap",
-                  render: (row) => formatMetricValue(row.compared),
-                },
-                {
-                  key: "delta",
-                  header: t("evaluation.compare.column.delta"),
-                  className: "whitespace-nowrap",
-                  render: (row) => <DeltaCell delta={row.delta} direction={row.direction} />,
-                },
-              ]}
-            />
-          </div>
-          <Tabs
-            items={tabs}
-            value={tab}
-            onChange={setTab}
-            ariaLabel={t("evaluation.compare.tabsLabel")}
-            idPrefix="evaluation-compare"
-          />
-        </CardContent>
-      </Card>
-      <TabPanel id="base" value={tab} idPrefix="evaluation-compare">
-        <EvaluationResult metrics={metrics} caseLabels={caseLabels} />
-      </TabPanel>
-      <TabPanel id="compared" value={tab} idPrefix="evaluation-compare">
-        <EvaluationResult metrics={compared} caseLabels={caseLabels} />
-      </TabPanel>
-    </div>
-  );
-}
-
-const DIRECTION_KEYS = {
-  better: "evaluation.compare.better",
-  worse: "evaluation.compare.worse",
-  same: "evaluation.compare.same",
-} as const;
-
-/** 差（ポイント）と向き。向きはアイコンと文言で示す（色だけに頼らない）。 */
-function DeltaCell({
-  delta,
-  direction,
-}: {
-  delta: number | null;
-  direction: ComparisonDirection | null;
-}) {
-  if (direction === null) return <span className="text-fg-muted">—</span>;
-  const Icon = direction === "better" ? TrendingUp : direction === "worse" ? TrendingDown : Minus;
-  const tone =
-    direction === "better"
-      ? "text-success-fg"
-      : direction === "worse"
-        ? "text-danger-fg"
-        : "text-fg-muted";
-  return (
-    <span className="inline-flex items-center gap-1.5" data-testid="evaluation-compare-delta">
-      <Icon size={14} className={`shrink-0 ${tone}`} aria-hidden />
-      <span className="tnum">{formatMetricDelta(delta)}</span>
-      <span className="text-xs text-fg-muted">{t(DIRECTION_KEYS[direction])}</span>
-    </span>
-  );
-}
-
 function EvaluationResult({
   metrics,
   caseLabels,
+  answerGenerated,
 }: {
   metrics: EvaluationMetrics;
+  answerGenerated: boolean;
   caseLabels: EvaluationCaseLabels;
 }) {
   const failedMetrics = new Set(metrics.threshold_failures.map((failure) => failure.metric));
@@ -1108,6 +839,7 @@ function EvaluationResult({
             metricNames={perspective.metrics}
             metrics={metrics}
             failedMetrics={failedMetrics}
+            answerGenerated={answerGenerated}
           />
         ))}
 
@@ -1144,8 +876,10 @@ function MetricGroup({
   metricNames,
   metrics,
   failedMetrics,
+  answerGenerated,
 }: {
   groupId: string;
+  answerGenerated: boolean;
   title: string;
   description: string;
   metricNames: readonly EvaluationMetricName[];
@@ -1193,7 +927,7 @@ function MetricGroup({
                   !(STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName) && judgeIncomplete > 0) ? (
                     <span>
                       {STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName)
-                        ? t("evaluation.metric.needsStandardAnswer")
+                        ? t(answerGenerated ? "evaluation.metric.needsStandardAnswer" : "evaluation.metric.answerNotGenerated")
                         : t("evaluation.metric.notMeasured")}
                     </span>
                   ) : null}
@@ -1320,7 +1054,7 @@ function CaseTable({
       }));
       const file = await api.downloadEvaluationResults(exportContext.jobId, {
         rows: input?.rows ?? fallbackRows, cases: input?.cases ?? [],
-        profile_name: exportContext.profileName, compare_profile_name: exportContext.compareProfileName,
+        profile_name: exportContext.profileName,
       });
       saveDownloadedFile(file);
       if (exportContext.hasSourceWorkbook && file.resultsSource !== "uploaded") {
@@ -1666,22 +1400,6 @@ function EvidenceCell({
  * 業務支援の採点（#1231）。回答の対応と期待どおりか（アイコンと文言）、不足の手順・危険な表現・
  * 触れていない条件。推定した対応は「（推定）」を付ける。
  */
-/** 比較の 1 条件の判定と技術エラー（見出しの状態。色だけでなく文字で示す。#5074）。 */
-function ComparisonVerdict({ label, metrics }: { label: string; metrics: EvaluationMetrics }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
-      <span>{label}</span>
-      <PassedBadge passed={metrics.passed} />
-      {metrics.error_count > 0 ? (
-        <StatusBadge
-          variant="danger"
-          label={t("evaluation.errors", { count: metrics.error_count, total: metrics.case_count })}
-        />
-      ) : null}
-    </span>
-  );
-}
-
 function PassedBadge({ passed }: { passed: boolean | null }) {
   if (passed === null) return <StatusBadge variant="neutral" label={t("evaluation.metric.unassessed")} />;
   return (

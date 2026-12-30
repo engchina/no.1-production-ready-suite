@@ -674,13 +674,11 @@ async def test_query_embedding_failure_without_hits_is_zero_evidence(
 async def test_retrieval_only_reports_query_embedding_failure(fail: bool) -> None:
     """検索だけの経路は全文のみの結果を返し、応答の診断で縮退が分かる(成功なら診断を足さない)。"""
     from app.rag.pipeline import RagPipeline
-    from tests.test_answer_engine import RewriteLlm
 
     pipeline = RagPipeline(
         settings=Settings(),
         oracle=_SearchLog(),  # type: ignore[arg-type]
         genai=(_EmbedFails() if fail else FakeGenAi()),  # type: ignore[arg-type]
-        llm=RewriteLlm("unused"),  # type: ignore[arg-type]
     )
 
     response = await pipeline.run(SearchRequest(query="原質問", top_k=5, retrieval_only=True))
@@ -688,34 +686,6 @@ async def test_retrieval_only_reports_query_embedding_failure(fail: bool) -> Non
     assert [chunk.chunk_id for chunk in response.citations] == ["doc-1:c1"]
     expected = {"degraded_steps": [{"kind": "query_embedding", "count": 1, "exc_type": "Boom"}]}
     assert response.diagnostics.answer == (expected if fail else None)
-
-
-# ---- 回答エンジンの前の段(会話の書き換え。#3286) ----
-
-
-@pytest.mark.parametrize("fail", [True, False], ids=["error", "not-needed"])
-async def test_history_rewrite_failure_reaches_answer_diagnostics(
-    monkeypatch: pytest.MonkeyPatch, fail: bool
-) -> None:
-    """書き換えの失敗は元の質問で回答を続け、回答の診断の degraded_steps に出す。
-
-    書き換えが要らなかった(書き換えの結果が元の質問と同じ)ときは失敗にしない。
-    """
-    from tests.test_answer_engine import RewriteLlm, _run_chat
-
-    llm = RewriteLlm(Boom(SECRET) if fail else json.dumps({"question": "それの登録方法は？"}))
-
-    response, oracle = await _run_chat(monkeypatch, llm, history=True)
-
-    assert llm.calls
-    assert oracle.queries[0] == "それの登録方法は?"
-    answer = cast(dict[str, Any], response.diagnostics.answer)
-    assert answer["rewritten_question"] == ""
-    assert response.answer
-    steps = cast(list[dict[str, Any]], answer.get("degraded_steps", []))
-    expected = {"kind": "history_rewrite", "count": 1, "exc_type": "Boom"}
-    assert (expected in steps) is fail
-    assert SECRET not in json.dumps(answer, ensure_ascii=False, default=str)
 
 
 @pytest.mark.parametrize("fail", [True, False], ids=["error", "ok"])

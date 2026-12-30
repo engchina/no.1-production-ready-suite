@@ -23,6 +23,43 @@ test.beforeEach(async ({ page }) => {
   await mockEvaluationJobList(page);
 });
 
+test("候補の後続ページの失敗から再試行し、末尾を選べる", { tag: "@responsive" }, async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const items = Array.from({ length: 52 }, (_, index) => ({
+    id: `synthetic-profile-${index}`, name: `合成プロファイル ${String(index + 1).padStart(3, "0")}`,
+    description: "", status: "ACTIVE", knowledge_base_count: 1,
+    created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", archived_at: null,
+  }));
+  let failing = true;
+  const offsets: number[] = [];
+  await page.route("**/api/search-answer-profiles**", route => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    offsets.push(offset);
+    if (failing && offset > 0) return route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の後続ページの失敗"] } });
+    return route.fulfill({ json: { data: { items: items.slice(offset, offset + limit), offset, limit, total: items.length, has_next: offset + limit < items.length }, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/evaluation");
+  const failure = page.getByTestId("evaluation-profiles-load-failed");
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  failing = false;
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await page.locator("#evaluation-profile").click();
+  await page.getByRole("listbox").getByRole("option", { name: /合成プロファイル 052/ }).click();
+  expect(offsets).toContain(50);
+  await expect(page.locator("#evaluation-profile")).toContainText("合成プロファイル 052");
+  await page.screenshot({ path: info.outputPath("all-profile-choices.png"), fullPage: true });
+  failing = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#evaluation-profile")).toContainText("合成プロファイル 052");
+  failing = false;
+  await failure.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`評価結果と読み込み中を共有カードへ収める (${theme})`, { tag: "@responsive" }, async ({ page }, info) => {
     await page.addInitScript((value) => {
@@ -81,9 +118,12 @@ for (const viewport of [
       const conditions = page.getByRole("form", { name: "評価の条件" });
       await expect(conditions.getByText("必須", { exact: true })).toHaveCount(2);
       await expect(page.getByRole("button", { name: "テンプレートをダウンロード" })).toBeVisible();
-      await expect(conditions).toContainText("評価は 2 回実行します");
-      await expect(conditions).not.toContainText("約 2 倍");
-      await expect(conditions.getByRole("switch", { name: "別の検索・回答プロファイルでも評価して比較する" })).toBeVisible();
+      // 「拡張あり」（既定はオフ）と「LLM で回答を生成する」（既定はオン）のスイッチを持ち、前の「回答の方法」とプロファイルの比較は持たない（#7456）。
+      await expect(conditions.getByRole("radiogroup")).toHaveCount(0);
+      await expect(conditions.getByRole("switch")).toHaveCount(2);
+      await expect(conditions.getByRole("switch", { name: "拡張あり" })).toHaveAttribute("aria-checked", "false");
+      await expect(conditions.getByRole("switch", { name: "LLM で回答を生成する" })).toHaveAttribute("aria-checked", "true");
+      await expect(conditions).not.toContainText("比較");
       // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
       const guide = page.getByTestId("evaluation-excel-guide");
       await expect(guide).toHaveAttribute("data-state", "closed");
@@ -378,15 +418,22 @@ for (const viewport of [
       await expect(preview.getByRole("row", { name: /社員食堂/ })).toContainText("必要な根拠の取得率は未評価");
       await expectNoPageOverflow(page);
 
+      // 設定は RAG 検索と同じ並び（拡張あり → LLM で回答を生成する → 回答するモデル。#7469）。
+      const options = page.getByTestId("evaluation-options");
+      await expect(options).toHaveText(/拡張あり.*LLM で回答を生成する/s);
+      await expect(options.getByRole("switch", { name: "LLM で回答を生成する" })).toBeChecked();
+      await page.getByRole("switch", { name: "拡張あり" }).click();
       await page.getByRole("button", { name: "評価実行" }).click();
       // 評価の基準は設定の既定（suite を送らない）、検索の対象は選んだ KB、ケースは検証の結果。
       await expect.poll(() => jobs.runPayloads.length).toBe(1);
+      // 「拡張あり」はオンのときだけ送り、実行状況に出す（#7456）。
       expect(jobs.runPayloads[0]).toEqual({
         cases: evaluationImportResult().cases,
-        // 回答の方法の既定はチャット（#5340）。
-        answer_mode: "chat",
         search_answer_profile_id: "profile-base",
+        expanded: true,
       });
+      await expect(page.getByTestId("evaluation-run-job")).toContainText("拡張あり: オン");
+      await expect(page.getByTestId("evaluation-run-job")).toContainText("回答の生成: オン");
 
       // 実行状況（#390）: 状態・件数・今の行・経過時間（placement="job"）と取り消し。
       const panel = page.getByTestId("evaluation-run-job");
@@ -445,7 +492,7 @@ for (const viewport of [
     await expect(error).toContainText("エラー");
     await expect(error).toContainText("工程: 質問の条件を整理して回答を作る");
     await expect(error).toContainText(
-      "評価ケースの回答生成が上限の 10 分以内に終わりませんでした（時間切れになった工程: 質問の理解から回答の作成まで）。"
+      "評価ケースの処理が上限の 10 分以内に終わりませんでした（時間切れになった工程: 質問の理解から回答の作成まで）。"
     );
     await expectNoPageOverflow(page);
   });
@@ -499,6 +546,39 @@ for (const viewport of [
     await expectNoPageOverflow(page);
   });
 }
+
+test("回答を生成しない評価は、モデルを選ばず検索だけを測る（#7469）", { tag: "@responsive" }, async ({ page }) => {
+  const jobs = await mockEvaluationJobs(page, {
+    runResult: () => ({ ...evaluationMetrics("standard"), answer_correctness: null }),
+  });
+  await page.route("**/api/search/models*", (route) =>
+    route.fulfill({ json: { data: { models: [], default_model_name: "モデル C" }, error_messages: [], warning_messages: [] } })
+  );
+  await page.goto("/evaluation");
+  await prepareEvaluationRun(page);
+  // 準備の mock（候補なし）を上書きして読み直す。検証した Excel は残る。
+  await page.route("**/api/evaluation/models", (route) =>
+    route.fulfill({ json: { data: [{ model_id: "model-a", display_name: "モデル A", kind: "text" }], error_messages: [], warning_messages: [] } })
+  );
+  await page.reload();
+  const options = page.getByTestId("evaluation-options");
+  await expect(options).toHaveText(/拡張あり.*LLM で回答を生成する.*回答するモデル/s);
+  const model = options.getByRole("combobox", { name: "回答するモデル" });
+  await expect(model).toContainText("既定（モデル C）");
+  await model.click();
+  await page.getByRole("option", { name: "モデル A", exact: true }).click();
+  await options.getByRole("switch", { name: "LLM で回答を生成する" }).click();
+  await expect(model).toHaveCount(0);
+  await expectNoPageOverflow(page);
+
+  await page.getByRole("button", { name: "評価実行" }).click();
+  await expect.poll(() => jobs.runPayloads.length).toBe(1);
+  expect(jobs.runPayloads[0]).toMatchObject({ generate_answer: false });
+  expect(jobs.runPayloads[0]).not.toHaveProperty("answer_model_id");
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("回答の生成: オフ");
+  jobs.complete();
+  await expect(page.getByTestId("evaluation-metric-answer_correctness")).toContainText("回答を生成していません");
+});
 
 test("実行中の評価は確認してから取り消せる", async ({ page }) => {
   const jobs = await mockEvaluationJobs(page, { runResult: () => evaluationMetrics("standard") });
@@ -778,7 +858,7 @@ function evaluationMetricsWithTimedOutCase() {
         error_type: "TimeoutError",
         error_stage: "answer",
         error_message:
-          "評価ケースの回答生成が上限の 10 分以内に終わりませんでした（時間切れになった工程: 質問の理解から回答の作成まで）。trace_id で監査ログを確認してください。",
+          "評価ケースの処理が上限の 10 分以内に終わりませんでした（時間切れになった工程: 質問の理解から回答の作成まで）。trace_id で監査ログを確認してください。",
       },
       refusal,
     ],

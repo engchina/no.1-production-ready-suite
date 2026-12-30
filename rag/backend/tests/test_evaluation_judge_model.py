@@ -8,7 +8,7 @@
 """
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
@@ -111,9 +111,7 @@ class _Judge:
 
 
 def _profile_resolver(answer_model: str | None) -> Any:
-    async def resolve(
-        request: SearchRequest, settings: Settings, _context: Sequence[str]
-    ) -> tuple[SearchRequest, Settings]:
+    async def resolve(request: SearchRequest, settings: Settings) -> tuple[SearchRequest, Settings]:
         if answer_model:
             settings = settings.model_copy(
                 update={"oci_enterprise_ai_default_text_model": answer_model}

@@ -18,7 +18,6 @@ export const EVALUATION_REFERENCE_METRICS: readonly EvaluationReferenceMetricNam
   "answer_coverage", "precision_at_10", "ndcg_at_3", "ndcg_at_10", "map",
   "bleu_1", "bleu_2", "bleu_4", "rouge_1", "rouge_2", "rouge_l",
 ];
-export const LOWER_IS_BETTER_METRICS: ReadonlySet<string> = new Set();
 export const STANDARD_ANSWER_METRICS: ReadonlySet<EvaluationMetricName> = new Set(["answer_correctness"]);
 export const EVALUATION_SUITE_NAMES: readonly EvaluationSuiteName[] = ["standard", "strict"];
 const METRIC_KEYS = Object.fromEntries(EVALUATION_METRIC_NAMES.map(name => [name, {
@@ -149,46 +148,3 @@ export function orderedThresholdEntries(
  * （期待する対応・手順を持たない評価セットに「対象のケースなし」の欄を並べない。#1231）。
  */
 export function isPerspectiveShown(_metrics: EvaluationMetrics, _perspective: (typeof EVALUATION_PERSPECTIVES)[number]): boolean { return true; }
-
-
-
-export type ComparisonDirection = "better" | "worse" | "same";
-
-/** 比べる表の 1 行（#2402）。差はプロファイル − ナレッジベース（0..1）。 */
-export interface EvaluationComparisonRow {
-  metric: EvaluationMetricName;
-  base: number | null;
-  compared: number | null;
-  delta: number | null;
-  direction: ComparisonDirection | null;
-}
-
-/**
- * ナレッジベースの範囲と検索・回答プロファイルの範囲の結果を、指標ごとに並べる（#2402）。
- * 両側とも未評価でも三指標を表示し、差を未評価として扱う。
- */
-export function comparisonRows(
-  base: EvaluationMetrics,
-  compared: EvaluationMetrics
-): EvaluationComparisonRow[] {
-  const names = EVALUATION_METRIC_NAMES;
-  return names.flatMap((metric) => {
-    const left = metricValue(base, metric);
-    const right = metricValue(compared, metric);
-    const delta = left !== null && right !== null ? Math.round((right - left) * 10000) / 10000 : null;
-    let direction: ComparisonDirection | null = null;
-    if (delta !== null) {
-      const improved = LOWER_IS_BETTER_METRICS.has(metric) ? delta < 0 : delta > 0;
-      direction = delta === 0 ? "same" : improved ? "better" : "worse";
-    }
-    return [{ metric, base: left, compared: right, delta, direction }];
-  });
-}
-
-/** 差を百分率のポイントで表示する（+12.5pt / −3pt / ±0pt。測れなければ「—」）。 */
-export function formatMetricDelta(delta: number | null): string {
-  if (delta === null || Number.isNaN(delta)) return t("evaluation.metric.unassessed");
-  const points = Math.round(delta * 1000) / 10;
-  if (points === 0) return "±0pt";
-  return `${points > 0 ? "+" : "−"}${Math.abs(points)}pt`;
-}

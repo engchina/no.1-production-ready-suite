@@ -28,6 +28,8 @@ export type WorkspaceField =
   | "search.extractionFields"
   | "search.advancedOpen"
   | "search.generateAnswer"
+  | "search.expanded"
+  | "search.modelId"
   | "search.includePersonalDocuments"
   | "fileList.view"
   | "knowledgeBases.view"
@@ -38,8 +40,8 @@ export type WorkspaceField =
   // 品質評価（#2065）: 検証した評価リクエストの Excel（ケースとプレビュー。200,000 文字を超えると
   // 保存しない）、KB スコープ、評価の job id と、その評価のケースの見出し（結果の表の質問・根拠）。
   | "evaluation.answerModelId"
-  // 品質評価の回答の方法（#5340。チャット / RAG 検索）
-  | "evaluation.answerMode"
+  | "evaluation.expanded"
+  | "evaluation.generateAnswer"
   | "evaluation.import"
   | "evaluation.profileId"
   | "evaluation.runProfileName"
@@ -49,9 +51,6 @@ export type WorkspaceField =
   // 見出し・実行時の入力を残した評価の job id と、過去の評価の一覧のページ（#4811）
   | "evaluation.runLabelsJobId"
   | "evaluation.historyPaging"
-  | "evaluation.compareEnabled"
-  | "evaluation.compareProfileId"
-  | "evaluation.runCompareName"
   | "feedback.search"
   | "history.view"
   | "language-releases.paging"

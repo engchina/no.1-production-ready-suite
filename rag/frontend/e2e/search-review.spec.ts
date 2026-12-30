@@ -84,7 +84,7 @@ async function fulfillStream(route: Route, body: string) {
 async function search(page: Page, query: string) {
   await enableSearchAnswer(page);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill(query);
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 }
 
 test("stream の途中の timeout は該当なしではなくエラーとして再試行を出す", async ({ page }) => {
@@ -278,7 +278,7 @@ test("質問から条件を読み取らず、「自動」の条件のチップ�
   await page.goto("/search");
   await selectSearchAnswerProfile(page, /経理ビュー/);
   await page.getByRole("textbox", { name: "RAG 検索" }).fill("2025年以降の10万円以上の契約");
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
 
   await expect.poll(() => requests.length).toBe(1);
   await expect(page.getByText("自動: 金額 ≥ 100000")).toHaveCount(0);
@@ -337,7 +337,7 @@ test("詳細条件は条件を設定したままでも閉じられ、閉じる�
   await expectNoPageOverflow(page);
 });
 
-test("検索のボタンは詳細条件の下にあり、実行中は同じ位置・同じ要素のまま「停止」になる（#413）", { tag: "@responsive" }, async ({ page }) => {
+test("「送信」のボタンは詳細条件の下にあり、実行中は同じ位置・同じ要素のまま「停止」になる（#413）", { tag: "@responsive" }, async ({ page }) => {
   let calls = 0;
   let aborted = 0;
   page.on("requestfailed", (request) => {
@@ -380,7 +380,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   await expect(input).toHaveValue("交通費の上限\n");
   expect(calls).toBe(0);
   await input.fill("交通費の上限");
-  await expect(button).toHaveAccessibleName("検索");
+  await expect(button).toHaveAccessibleName("送信");
   await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
 
   // キーボードで実行 → 同じ要素のまま「停止」になり、フォーカスと位置が変わらない。
@@ -400,7 +400,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   expect(runningBox?.y).toBe(buttonBox.y);
   expect(runningBox?.width).toBe(buttonBox.width);
   // 実行中に押せる操作は 1 つだけ（押せない「検索」が並ばない）。
-  await expect(page.getByRole("button", { name: "検索", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "送信", exact: true })).toHaveCount(0);
   expect(calls).toBe(1);
 
   // 実行中の質問欄の Enter では停止しない（二重に送信もしない）。
@@ -413,7 +413,7 @@ test("検索のボタンは詳細条件の下にあり、実行中は同じ位�
   // 停止で中断する。フォーカスはボタンに残る。
   await button.focus();
   await page.keyboard.press("Enter");
-  await expect(button).toHaveAccessibleName("検索");
+  await expect(button).toHaveAccessibleName("送信");
   await expect(button).toBeFocused();
   await expect(page.getByText("検索ストリームを停止しました。")).toBeVisible();
   await expect.poll(() => aborted).toBe(1);
@@ -491,6 +491,60 @@ for (const viewport of [
 }
 
 
+for (const guide of [
+  { name: "失敗", answer: { guide_load_failed: true }, testId: "answer-guide-load-failed", text: "業務ガイドを読み込めませんでした" },
+  {
+    name: "条件の不足",
+    answer: { guide: { guide_id: "guide-a", title: "合成のガイド", revision: 1, decision: "clarify", unknown_conditions: [{ id: "a", label: "条件 A" }] } },
+    testId: "search-guide-conditions",
+    text: "条件 A",
+  },
+]) {
+  test(`回答を作らない「拡張あり」の検索でも、業務ガイドの${guide.name}を知らせる（#7456）`, { tag: "@responsive" }, async ({ page }) => {
+    await page.route("**/api/search/stream", (route) =>
+      fulfillStream(route, sse([
+        ["metadata", { trace_id: "guide-search", elapsed_ms: 5, guardrail_warnings: [], diagnostics: { answer: guide.answer } }],
+        ["citations", []], ["done", { trace_id: "guide-search" }],
+      ]))
+    );
+    await page.goto("/search");
+    await selectSearchAnswerProfile(page, /経理ビュー/);
+    await page.getByRole("switch", { name: "拡張あり" }).click();
+    // 回答の生成はこの spec の既定でオンになり得るので、オフにそろえる。
+    const generate = page.getByTestId("search-generate-answer");
+    if ((await generate.getAttribute("aria-checked")) === "true") await generate.click();
+    await page.locator("#search-query").fill("合成の設定 A");
+    await page.locator("#search-query").press("Enter");
+    await expect(page.getByTestId(guide.testId)).toContainText(guide.text);
+    await expectNoPageOverflow(page);
+  });
+}
+
+test("「拡張あり」をオンにした検索だけが、拡張の経路を送る（#7456）", { tag: "@responsive" }, async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await page.route("**/api/search/stream", (route) => {
+    requests.push(route.request().postDataJSON() as Record<string, unknown>);
+    return fulfillStream(route, sse([
+      ["metadata", { trace_id: "expanded-search", elapsed_ms: 5, guardrail_warnings: [], diagnostics: {} }],
+      ["citations", []], ["done", { trace_id: "expanded-search" }],
+    ]));
+  });
+  await page.goto("/search");
+  await selectSearchAnswerProfile(page, /経理ビュー/);
+  const expanded = page.getByRole("switch", { name: "拡張あり" });
+  await expect(expanded).toHaveAttribute("aria-checked", "false");
+  await search(page, "合成の設定 A");
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).not.toHaveProperty("expanded");
+  await expect(expanded).toBeEnabled();
+  await expanded.click();
+  await expect(expanded).toHaveAttribute("aria-checked", "true");
+  await expectNoPageOverflow(page);
+  await search(page, "合成の設定 B");
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({ query: "合成の設定 B", expanded: true });
+});
+
 test("RAG 検索は登録済み Q&A を使わず、そのまま資料を検索する（#5332）", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const requests: Array<Record<string, unknown>> = [];
   await page.route("**/api/search/stream", (route) => {
@@ -528,8 +582,8 @@ test("RAG 検索の処理の経過は span の木で、2 つ目の「トレー�
     "synthetic-a",
     [
       { key: "root", spec: ragSpan.root(), at: [0, 2] },
-      { key: "rewrite", spec: ragSpan.stage("history_rewrite"), at: [0, 2] },
-      { key: "chat", spec: ragSpan.technical("gen_ai.chat", "rewrite", { "gen_ai.request.model": "synthetic-model", "pr.gen_ai.purpose": "query.rewrite" }), at: [0, 2] },
+      { key: "understand", spec: ragSpan.step("質問の理解", "root"), at: [0, 2] },
+      { key: "chat", spec: ragSpan.technical("gen_ai.chat", "understand", { "gen_ai.request.model": "synthetic-model", "pr.gen_ai.purpose": "query.subjects" }), at: [0, 2] },
     ],
     { terminal: "done", base: "2026-01-01T00:00:00Z" }
   );
@@ -544,7 +598,7 @@ test("RAG 検索の処理の経過は span の木で、2 つ目の「トレー�
   await page.getByTestId("search-run-progress-summary").click();
   const process = page.getByTestId("search-run-progress");
   // 段の名前と技術の span の日本語の名前・モデル名。入れ子は span の親子（root は行にしない）。
-  await expect(process.locator("[data-run-timeline-label]")).toHaveText(["質問を補い、検索が要るかを分ける", "質問を書き換え、検索が要るかを分ける"]);
+  await expect(process.locator("[data-run-timeline-label]")).toHaveText(["質問から対象と条件を読み取る", "質問から対象の名前を取り出す"]);
   await expect(process.locator("[data-run-timeline-step]").nth(1)).toHaveAttribute("data-level", "1");
   await expect(process.locator("[data-run-timeline-step]").nth(1)).toContainText("2.0 秒");
   const modelStep = process.locator("[data-run-timeline-step]").nth(1);
@@ -675,7 +729,7 @@ test("旧取得件数の URL・保存値を無視し、検索・再試行に top
   await expect(page.locator("#search-query")).toHaveValue("sample");
   await page.getByTestId("search-advanced-toggle").click();
   await expect(page.locator("#search-top-k")).toHaveCount(0);
-  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: "送信", exact: true }).click();
   const alert = page.getByRole("alert").filter({ hasText: "タイムアウトしました" });
   await expect(alert).toBeVisible();
   await alert.getByRole("button", { name: "再試行" }).click();
@@ -688,27 +742,30 @@ test("旧取得件数の URL・保存値を無視し、検索・再試行に top
   await expectNoPageOverflow(page);
 });
 
-test("プロファイル選択と回答生成スイッチがコンパクトな 1 行ツールバーにまとまり、ラベルとスイッチが近接する (#6115)", { tag: "@responsive" }, async ({ page }, info) => {
+test("入力欄の上の設定は左にそろって 1 行にまとまり、ラベルとスイッチが近接して、説明はアイコンで開く (#6115・#7469)", { tag: "@responsive" }, async ({ page }, info) => {
   const phone = info.project.name === "mobile";
   await page.goto("/search");
-  const profileButton = page.locator("#search-search-answer-profile-scope");
+  const expanded = page.getByTestId("search-expanded-control");
   const control = page.getByTestId("search-generate-answer-control");
   const toggle = page.getByTestId("search-generate-answer");
   const label = page.locator("#search-generate-answer-label");
-  await expect(profileButton).toBeVisible();
+  await expect(expanded).toBeVisible();
   await expect(control).toBeVisible();
-  const [profileBox, controlBox, toggleBox, labelBox] = await Promise.all([
-    profileButton.boundingBox(),
+  const [expandedBox, controlBox, toggleBox, labelBox] = await Promise.all([
+    expanded.boundingBox(),
     control.boundingBox(),
     toggle.boundingBox(),
     label.boundingBox(),
   ]);
-  expect(profileBox && controlBox && toggleBox && labelBox).toBeTruthy();
+  expect(expandedBox && controlBox && toggleBox && labelBox).toBeTruthy();
   // スイッチとラベルは画面幅によらず近接して並ぶ（跨屏分離しない）。
   expect(Math.abs(labelBox!.x - (toggleBox!.x + toggleBox!.width))).toBeLessThan(24);
   if (!phone) {
-    // デスクトップではプロファイル選択と回答生成スイッチが同じ行に並ぶ。
-    expect(Math.abs(profileBox!.y - controlBox!.y)).toBeLessThan(12);
+    // デスクトップでは「拡張あり」の右に回答の生成のスイッチが並ぶ。
+    expect(Math.abs(expandedBox!.y - controlBox!.y)).toBeLessThan(4);
+    expect(controlBox!.x).toBeGreaterThan(expandedBox!.x + expandedBox!.width);
   }
+  await page.getByRole("button", { name: "拡張ありの説明" }).click();
+  await expect(page.getByText("拡張ありでは、業務ガイドと根拠の拡張（章節・参照先など）も使います。")).toBeVisible();
   await expectNoPageOverflow(page);
 });

@@ -17,6 +17,7 @@ from pr_backend_core.observability.trace_bodies import BodyPage
 from pr_backend_core.observability.trace_body_reader import CallBodySlot
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_system_settings.auth.errors import SecurityApiError
+from pr_system_settings.chat_model import chat_model_options, ensure_chat_model_selectable
 from pr_system_settings.guardrails import GuardrailResult
 from starlette.concurrency import run_in_threadpool
 
@@ -71,6 +72,7 @@ from app.rag.pipeline import (
     AnswerFlow,
     RagPipeline,
     SearchStageProgress,
+    answer_flow,
 )
 from app.rag.profile_language import profile_language_scope
 from app.rag.rate_limit import enforce_rate_limit
@@ -114,6 +116,7 @@ from app.schemas.common import ApiResponse, Page
 from app.schemas.search import (
     AnswerRecordDetail,
     AnswerRecordSummary,
+    SearchAnswerModels,
     SearchRequest,
     SearchResponse,
     format_search_id_filter,
@@ -266,15 +269,27 @@ def _run_model_id(answer_model_id: str | None, settings: Settings) -> str | None
     return answer_model_id or enterprise_ai_default_model_id(settings) or None
 
 
-@router.get("/models", response_model=ApiResponse[list[dict[str, str]]])
-async def list_answer_models() -> ApiResponse[list[dict[str, str]]]:
-    """RAG 検索の回答に選べるモデル(先頭が未選択のときの既定。#675)。"""
-    models = answer_model_choices(get_settings())
+@router.get("/models", response_model=ApiResponse[SearchAnswerModels])
+async def list_answer_models(
+    search_answer_profile_id: Annotated[str | None, Query(max_length=64)] = None,
+) -> ApiResponse[SearchAnswerModels]:
+    """RAG 検索の回答に選べるモデルと、選ばないときに使うモデルの名前（チャットと同じ。#7469）。"""
+    settings = get_settings()
+    profile = (
+        await OracleClient().get_search_answer_profile(search_answer_profile_id)
+        if search_answer_profile_id
+        else None
+    )
+    default_id = _run_model_id(profile.config.answer_model_id if profile else None, settings)
+    names = {
+        choice["model_id"]: choice["display_name"]
+        for choice in registered_answer_model_choices(settings)
+    }
     return ApiResponse(
-        data=models,
-        warning_messages=(
-            [] if models else ["生成モデルが未設定です。システム設定 > モデルで登録してください。"]
-        ),
+        data=SearchAnswerModels(
+            models=chat_model_options(settings),
+            default_model_name=names.get(default_id or ""),
+        )
     )
 
 
@@ -290,9 +305,10 @@ async def search(
     """
     enforce_rate_limit("search", http_request)
     _ensure_file_scope_within_limit(request)
-    # 画面の RAG 検索は基本の RAG（登録済みQ&A・業務ガイド・根拠の拡張をしない。#5332）。
+    ensure_chat_model_selectable(get_settings(), _answer_model_id(request))
+    # 「拡張あり」がオフなら基本の RAG（業務ガイド・根拠の拡張をしない。#5332・#7456）。
     result = await _run_search_with_timeout(
-        request, flow=BASIC_FLOW, run_recorder=_search_run_recorder(request)
+        request, flow=answer_flow(request.expanded), run_recorder=_search_run_recorder(request)
     )
     return ApiResponse(data=result)
 
@@ -335,16 +351,16 @@ async def stream_search(
     """RAG 検索結果を SSE 形式でストリーミングする。"""
     enforce_rate_limit("search", http_request)
     _ensure_file_scope_within_limit(request)
+    ensure_chat_model_selectable(get_settings(), _answer_model_id(request))
     # 検索・回答プロファイル・KB の解決（404 / 403）は s
     # tream を始める前に行い、HTTP の status で返す。
     #
-    resolved, query_guardrail = await _checked_query_context(
-        request, get_settings(), flow=BASIC_FLOW
-    )
+    flow = answer_flow(request.expanded)
+    resolved, query_guardrail = await _checked_query_context(request, get_settings(), flow=flow)
     return StreamingResponse(
         _stream_search_events_with_timeout(
             resolved,
-            flow=BASIC_FLOW,
+            flow=flow,
             query_guardrail=query_guardrail,
             run_recorder=_search_run_recorder(request),
         ),
@@ -364,7 +380,6 @@ async def _resolve_query_context(
     request: SearchRequest,
     global_settings: Settings,
     *,
-    guide_context: Sequence[str] = (),
     interactive: bool = False,
     guide_preview: GuidePreview | None = None,
     question_gate: QuestionGate | None = None,
@@ -381,7 +396,7 @@ async def _resolve_query_context(
     KB はナレッジ構築設定だけを持つため、KB query legacy 値は検索 runtime へ反映しない。
     戻り値は (有効 request, 有効 Settings, 適用 KB id, 適用 Search Answer Profile id)。
 
-    業務ガイド（#1238）は ``guide_context``（品質評価の往復の、前の質問）と質問で選ぶ。
+    業務ガイド（#1238）は 質問で選ぶ。
     ``interactive``（MCP の ``skip_clarification``）なら、残った確認は場合ごとに分けて答える。
 
     ``guide_preview``（下書きで試す。#1288）は、そのガイドの公開の版の代わりに下書きを、この
@@ -528,7 +543,7 @@ async def _resolve_query_context(
             with defer_model_calls():
                 selected = await select_guide(
                     guides,
-                    "\n".join([*guide_context, request.query]),
+                    request.query,
                     request.conditions,
                     settings,
                     interactive=interactive,

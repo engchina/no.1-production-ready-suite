@@ -1263,6 +1263,16 @@ export function useSearchExtractionFields(searchAnswerProfileId: string | null, 
   });
 }
 
+/** RAG 検索の「回答するモデル」。プロファイルを替えている間は前の選択肢を残す（欄を消さない。#7469）。 */
+export function useSearchAnswerModels(searchAnswerProfileId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.searchAnswerModels, searchAnswerProfileId],
+    queryFn: () => api.listSearchAnswerModels(searchAnswerProfileId),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** KB 詳細の Wiki の図の総覧（#5502）。開いたときだけ読む（`id` が null の間は読まない）。 */
 export function useWikiGraphOverview(id: string | null, offset: number) {
   return useQuery({
@@ -1845,19 +1855,11 @@ export function useFeedbackDetail(id: string | null) {
   });
 }
 
-/** RAG 検索の回答に選べるモデル（既定のテキストモデルと Vision モデル。#675）。候補は今の既定のモデルから作るので、cache を長く使わない（#1416）。 */
+/** 検索・回答プロファイルに保存できる登録モデル。 */
 export function useProfileAnswerModels() {
   return useQuery({
     queryKey: ["search-answer-profiles", "answer-models"],
     queryFn: () => api.listProfileAnswerModels(),
-  });
-}
-
-export function useSearchAnswerModels(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.searchAnswerModels,
-    queryFn: () => api.listSearchAnswerModels(),
-    enabled,
   });
 }
 

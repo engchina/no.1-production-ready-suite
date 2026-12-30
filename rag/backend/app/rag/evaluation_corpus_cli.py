@@ -20,7 +20,8 @@
    ``RAG_ENTITY_INDEX_ENABLED``）。
    `--entity-index` は索引の構築を明示し、比較用の評価セットの `rag_overrides` に
    `entity_expansion_enabled: true` を入れる（既存の明示値は変えない）。
-   `--no-entity-index` は構築を無効にし、未指定は全体の既定に従う。
+   拡張は `rag_chat` の経路だけで動くので、比べるときは `evaluation_run_cli run --expanded` で
+   流す（#7456）。`--no-entity-index` は構築を無効にし、未指定は全体の既定に従う。
    検索・回答プロファイルには拡張の個別設定を保存しない。
 7. `--document-map-output` を渡したとき（#3240）は、取り込んだファイル名 → 文書 ID の対応表
    （`{"documents": {"<ファイル名>": "<document_id>"}}`）を書く。製品横断の

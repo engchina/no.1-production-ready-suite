@@ -62,15 +62,12 @@ def _service(
     )
 
 
-async def _save_cases(
-    service: EvaluationJobService, job_id: str, count: int, *, pass_index: int = 0
-) -> None:
+async def _save_cases(service: EvaluationJobService, job_id: str, count: int) -> None:
     for index in range(count):
         await service.save_case_result(
             job_id,
-            pass_index=pass_index,
             case_index=index,
-            search_answer_profile_id=f"profile-{pass_index}",
+            search_answer_profile_id="profile-0",
             result=_case_result(f"row-{index + 2}"),
         )
 
@@ -219,7 +216,6 @@ async def test_saved_case_result_omits_answer_diagnostics(owner: AuditRequestCon
     with_diagnostics.diagnostics.answer = {"original_question": "合成の質問"}
     await service.save_case_result(
         job_id,
-        pass_index=0,
         case_index=0,
         search_answer_profile_id=None,
         result=with_diagnostics,
@@ -295,28 +291,6 @@ async def test_partial_result_is_hidden_from_other_users(owner: AuditRequestCont
         reset_audit_request_context(token)
 
 
-async def test_partial_result_includes_the_compared_profile(owner: AuditRequestContext) -> None:
-    """比べるプロファイルの pass の結果は `comparison` に入れる。"""
-    service = _service()
-
-    async def executor(_progress: Any) -> EvaluationJobOutcome:
-        await _save_cases(service, "job-a", 2)
-        await _save_cases(service, "job-a", 1, pass_index=1)
-        raise RuntimeError("合成の失敗")
-
-    job_id = await _submit(service, executor, total=4)
-    await service.wait_for(job_id)
-
-    partial = (await service.get(job_id)).partial_result
-    assert partial is not None
-    assert partial.case_count == 2
-    assert partial.comparison is not None
-    assert partial.comparison.search_answer_profile_id == "profile-1"
-    assert partial.comparison.metrics.case_count == 1
-    assert partial.comparison.paired is not None
-    assert partial.comparison.paired.status == "not_comparable"
-
-
 async def test_partial_result_keeps_case_order_when_saved_out_of_order(
     owner: AuditRequestContext,
 ) -> None:
@@ -327,7 +301,6 @@ async def test_partial_result_keeps_case_order_when_saved_out_of_order(
         for index in (2, 0, 1):
             await service.save_case_result(
                 "job-a",
-                pass_index=0,
                 case_index=index,
                 search_answer_profile_id=None,
                 result=_case_result(f"row-{index + 2}"),
@@ -376,7 +349,6 @@ async def test_oracle_store_writes_case_result_only_under_own_lease() -> None:
             assert kwargs == {}
             return [
                 {
-                    "pass_index": 1,
                     "case_index": 4,
                     "case_id": "row-6",
                     "search_answer_profile_id": None,
@@ -388,7 +360,6 @@ async def test_oracle_store_writes_case_result_only_under_own_lease() -> None:
     assert await store.save_case_result(
         "job-a",
         lease_owner="worker-a",
-        pass_index=1,
         case_index=4,
         case_id="row-6",
         search_answer_profile_id=None,
@@ -396,7 +367,6 @@ async def test_oracle_store_writes_case_result_only_under_own_lease() -> None:
     )
     assert Client.statements[0][1]["lease_owner"] == "worker-a"
     rows = await store.list_case_results("job-a")
-    assert rows[0].pass_index == 1
     assert rows[0].case_index == 4
     assert rows[0].result == {"case_id": "row-6"}
 
@@ -488,7 +458,6 @@ async def _run_until_last_case_waits(
     async def on_case_result(*, case_index: int, result: EvaluationCaseResult) -> None:
         await service.save_case_result(
             "job-a",
-            pass_index=0,
             case_index=case_index,
             search_answer_profile_id=None,
             result=result,
@@ -580,14 +549,32 @@ def _run_body(**extra: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.parametrize(
+    ("body", "flow", "label", "generate_answer"),
+    [
+        ({}, "basic", "オフ", True),
+        ({"expanded": True}, "expanded", "オン", True),
+        ({"generate_answer": False}, "basic", "オフ", False),
+    ],
+    ids=["default", "expanded", "search_only"],
+)
 async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     api_client: httpx.AsyncClient,
     api_service: EvaluationJobService,
     monkeypatch: pytest.MonkeyPatch,
+    body: dict[str, object],
+    flow: str,
+    label: str,
+    generate_answer: bool,
 ) -> None:
-    """API の経路: 全ケースの後の失敗でも、途中までの結果の API と Excel で読める。"""
+    """API の経路: 全ケースの後の失敗でも、途中までの結果の API と Excel で読める。
+
+    「拡張あり」（#7456）と回答を生成したか（#7469）は実行に渡り、一覧・詳細・Excel に残る。
+    """
+    runs: list[object] = []
 
     async def fake_run(self: EvaluationRunner, **kwargs: Any) -> Any:
+        runs.append((kwargs["flow"], kwargs["generate_answer"]))
         for index, case in enumerate(kwargs["cases"]):
             await kwargs["on_case_result"](
                 case_index=index,
@@ -610,10 +597,16 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     monkeypatch.setattr(OracleClient, "save_evaluation_artifact", fake_save)
     monkeypatch.setattr("app.api.routes.evaluation.build_run_manifest", manifest)
 
-    job = (await api_client.post("/api/evaluation/jobs/run", json=_run_body())).json()["data"]
+    job = (await api_client.post("/api/evaluation/jobs/run", json={**_run_body(), **body})).json()[
+        "data"
+    ]
     await api_service.wait_for(job["job_id"])
+    assert runs == [(flow, generate_answer)]
+    listed = (await api_client.get("/api/evaluation/jobs")).json()["data"]["items"]
 
     done = (await api_client.get(f"/api/evaluation/jobs/{job['job_id']}")).json()["data"]
+    assert [listed[0]["expanded"], done["expanded"]] == [flow == "expanded"] * 2
+    assert [listed[0]["generate_answer"], done["generate_answer"]] == [generate_answer] * 2
     assert done["status"] == "FAILED"
     assert done["run_result"] is None
     assert done["partial_result"]["case_count"] == 2
@@ -621,45 +614,9 @@ async def test_run_api_saves_cases_and_exports_partial_excel_after_failure(
     exported = await api_client.post(f"/api/evaluation/jobs/{job['job_id']}/results.xlsx", json={})
     assert exported.status_code == 200
     book = load_workbook(BytesIO(exported.content))
-    assert book["主条件の結果"]["A2"].value == "row-2"
-    assert book["主条件の結果"]["A3"].value == "row-3"
+    assert book["結果"]["A2"].value == "row-2"
+    assert book["結果"]["A3"].value == "row-3"
     assert [row[0].value for row in book["概要"].iter_rows()][-1] == "途中までの結果"
-    assert book["概要"]["B18"].value == "全 2 ケースのうち 2 ケース"
-
-
-async def test_compared_pass_is_saved_with_its_own_index_and_profile(
-    api_client: httpx.AsyncClient,
-    api_service: EvaluationJobService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """比べるプロファイルの pass は別の pass_index で、そのプロファイルの ID と一緒に保存する。"""
-
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> Any:
-        await kwargs["on_case_result"](case_index=0, result=_case_result("row-2"))
-        if kwargs["search_answer_profile_id"] == "profile-b":
-            raise RuntimeError("合成の失敗")
-        return EvaluationMetrics.model_validate({"case_count": 1})
-
-    async def manifest(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        return {}
-
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
-    monkeypatch.setattr("app.api.routes.evaluation.build_run_manifest", manifest)
-
-    job = (
-        await api_client.post(
-            "/api/evaluation/jobs/run",
-            json=_run_body(
-                search_answer_profile_id="profile-a",
-                compare_search_answer_profile_id="profile-b",
-            ),
-        )
-    ).json()["data"]
-    await api_service.wait_for(job["job_id"])
-
-    partial = (await api_client.get(f"/api/evaluation/jobs/{job['job_id']}")).json()["data"][
-        "partial_result"
-    ]
-    assert partial["case_count"] == 1
-    assert partial["comparison"]["search_answer_profile_id"] == "profile-b"
-    assert partial["comparison"]["metrics"]["case_count"] == 1
+    assert book["概要"]["B3"].value == label
+    assert book["概要"]["B4"].value == ("オン" if generate_answer else "オフ")
+    assert book["概要"]["B21"].value == "全 2 ケースのうち 2 ケース"

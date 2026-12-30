@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import type {EvaluationMetrics} from "@/lib/api";
-import {EVALUATION_METRIC_NAMES, EVALUATION_PERSPECTIVES, STANDARD_ANSWER_METRICS, comparisonRows, metricCaseCount, metricValue, metricLabel, formatMetricValue, orderedThresholdEntries} from "./evaluation-metrics";
+import {EVALUATION_METRIC_NAMES, EVALUATION_PERSPECTIVES, STANDARD_ANSWER_METRICS, metricCaseCount, metricValue, metricLabel, formatMetricValue, orderedThresholdEntries} from "./evaluation-metrics";
 const result = (values:Partial<EvaluationMetrics>={}):EvaluationMetrics => ({case_count:1,error_count:0,evaluation_suite:"standard",passed:null,threshold_failures:[],failure_reason_counts:{},case_results:[],...values});
 describe("三指標の共通契約",()=>{
  it("両ページで検索二・回答一の順を使う",()=>{
@@ -13,26 +13,13 @@ describe("三指標の共通契約",()=>{
   expect(metricValue(result(),"answer_correctness")).toBeNull();
   expect(metricCaseCount(result({metric_case_counts:{mrr:0}}),"mrr")).toBe(0);
  });
- it("削除した指標を閾値や比較に戻さない",()=>{
+ it("削除した指標を閾値に戻さない",()=>{
   expect(orderedThresholdEntries({mrr:0.8,faithfulness:1,answer_pass_rate:1,requirement_coverage:1,claim_support_rate:1})).toEqual([["mrr",0.8]]);
   // 保存済みの古い結果の指標の名前は、表示名に置き換えずそのまま返す（列としては出さない）。
   expect(metricLabel("requirement_coverage")).toBe("requirement_coverage");
-  const rows=comparisonRows(result({mrr:0.5}),result({mrr:1}));
-  expect(rows.filter(row=>row.metric==="mrr")).toEqual([{metric:"mrr",base:0.5,compared:1,delta:0.5,direction:"better"}]);
  });
 });
 
-it("比較は三指標の順で差と向きを計算する",()=>{
- const a=result({required_evidence_recall:0.5,mrr:0.8,answer_correctness:1});
- const b=result({required_evidence_recall:0.75,mrr:0.4,answer_correctness:1});
- expect(comparisonRows(a,b).filter(row=>row.delta!==null).map(row=>[row.metric,row.delta,row.direction])).toEqual([["required_evidence_recall",0.25,"better"],["mrr",-0.4,"worse"],["answer_correctness",0,"same"]]);
-});
-it("片側だけ未評価なら差も改善判定も付けない",()=>{
- expect(comparisonRows(result(),result({answer_correctness:0})).filter(row=>row.metric==="answer_correctness")).toEqual([{metric:"answer_correctness",base:null,compared:0,delta:null,direction:null}]);
-});
-it("両側とも未評価でも三指標を表示する",()=>{
- const rows=comparisonRows(result(),result()); expect(rows).toHaveLength(3);expect(rows.every(row=>row.base===null && row.compared===null && row.direction===null)).toBe(true);
-});
 it("全閾値を共通の表示順に並べる",()=>{
  expect(orderedThresholdEntries(Object.fromEntries([...EVALUATION_METRIC_NAMES].reverse().map(name=>[name,0.9]))).map(([name])=>name)).toEqual(EVALUATION_METRIC_NAMES);
 });

@@ -182,12 +182,15 @@ async def test_manifest_detects_condition_differences() -> None:
     oracle.prompts = {"generation.role": "直したプロンプト"}
     assert comparison_differences(base, await _manifest(oracle)) == ["settings.prompt_version"]
 
-    # 回答の方法（#5340）は条件の差になる（CLI の diff・compare に出る）。省略時はチャット。
-    assert base["manifest_version"] == 4
-    assert base["request"]["answer_mode"] == "chat"
-    search = await _manifest(oracle, _request(answer_mode="search"))
-    assert search["request"]["answer_mode"] == "search"
-    assert comparison_differences(await _manifest(oracle), search) == ["request.answer_mode"]
+    # 「拡張あり」は条件の差になる。省略時は RAG 検索の既定と同じ基本の RAG。
+    assert base["manifest_version"] == 5
+    assert base["request"]["flow"] == "basic"
+    expanded = await _manifest(oracle, _request(expanded=True))
+    assert comparison_differences(await _manifest(oracle), expanded) == ["request.flow"]
+    search_only = await _manifest(oracle, _request(generate_answer=False))
+    assert comparison_differences(await _manifest(oracle), search_only) == [
+        "request.generate_answer"
+    ]
 
     # コードの版と外部の呼び出しの扱いは条件の差に入れない（同じ条件でコード・再生を比べる）。
     other_code = {**base, "code_version": "other", "external_calls": {"mode": "replay"}}
@@ -285,7 +288,6 @@ async def test_manifest_keeps_global_default_when_profile_inherits_model() -> No
 
     assert models["answer"] == "model-default"
     assert models["answer_source"] == "global_default"
-    assert "compare" not in models
 
 
 async def test_manifest_detects_profile_answer_model_change() -> None:
@@ -307,30 +309,6 @@ async def test_manifest_detects_profile_answer_model_change() -> None:
         "profiles.profile-1.answer_model_id",
         "profiles.profile-1.config_sha256",
     } <= set(comparison_differences(before, after))
-
-
-async def test_manifest_records_compare_profile_answer_model() -> None:
-    class TwoProfiles(FakeOracle):
-        async def get_search_answer_profile(self, search_answer_profile_id: str) -> object | None:
-            if search_answer_profile_id == "profile-2":
-                return SimpleNamespace(
-                    id="profile-2",
-                    updated_at=datetime(2026, 10, 1, tzinfo=UTC),
-                    config=SearchAnswerProfileConfig(
-                        knowledge_base_ids=["kb-1"], answer_model_id="model-compare"
-                    ),
-                )
-            return await super().get_search_answer_profile(search_answer_profile_id)
-
-    models = await _models(
-        TwoProfiles(),
-        _model_settings(),
-        _request(compare_search_answer_profile_id="profile-2"),
-    )
-
-    assert models["answer"] == "model-default"
-    assert models["compare"]["answer"] == "model-compare"
-    assert models["compare"]["answer_source"] == "search_answer_profile"
 
 
 @pytest.mark.parametrize("readable", [False, True], ids=["unreadable", "not_found"])

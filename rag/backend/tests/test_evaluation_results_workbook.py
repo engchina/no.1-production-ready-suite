@@ -34,7 +34,7 @@ from app.rag.request_context import (
     set_audit_request_context,
     user_id_hash_for,
 )
-from app.schemas.evaluation import EvaluationCaseResult, EvaluationComparison, EvaluationMetrics
+from app.schemas.evaluation import EvaluationCaseResult, EvaluationMetrics
 from tests.support import TEST_REQUEST_HEADERS, TEST_TENANT_ID, TEST_USER_ID
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -120,6 +120,26 @@ def test_results_follow_the_row_number_even_when_questions_repeat() -> None:
     assert sheet.cell(2, columns["評価結果: Trace"]).value == "trace-row-2"
 
 
+def test_expanded_result_is_named_in_the_column_headers() -> None:
+    result = evaluation_workbook_with_results(
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True
+    )
+    columns = _headers(load_workbook(BytesIO(result))["評価リクエスト"])
+    assert "評価結果（拡張あり）: 状態" in columns
+    assert "評価結果: 状態" not in columns
+
+
+def test_result_without_answers_leaves_the_answer_blank() -> None:
+    """回答を生成しない評価（#7469）は、見出しに書き、回答を「記録が無い」と出さない。"""
+    result = evaluation_workbook_with_results(
+        _workbook(), _metrics(_case("row-2")), {}, expanded=True, generate_answer=False
+    )
+    sheet = load_workbook(BytesIO(result))["評価リクエスト"]
+    columns = _headers(sheet)
+    assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 状態"]).value == "成功"
+    assert sheet.cell(2, columns["評価結果（拡張あり・回答の生成なし）: 回答"]).value is None
+
+
 def test_rows_without_results_are_marked_not_run_in_a_partial_result() -> None:
     result = evaluation_workbook_with_results(_workbook(), _metrics(_case("row-2")), {})
     sheet = load_workbook(BytesIO(result))["評価リクエスト"]
@@ -151,49 +171,6 @@ def test_failed_case_shows_reason_and_unassessed_metrics() -> None:
     assert sheet.cell(2, columns["評価結果: 回答の正確性"]).value == "未評価"
     assert sheet.cell(2, columns["評価結果: 失敗理由"]).value == "ケースの実行に失敗"
     assert sheet.cell(2, columns["評価結果: エラー"]).value == "合成の失敗"
-
-
-def test_comparison_adds_columns_for_both_profiles() -> None:
-    metrics = _metrics(_case("row-2"))
-    metrics.comparison = EvaluationComparison(
-        search_answer_profile_id="profile-b",
-        metrics=_metrics(_case("row-2", score=0.125)),
-    )
-    sheet = load_workbook(
-        BytesIO(evaluation_workbook_with_results(_workbook(), metrics, {"trace-row-2": "回答"}))
-    )["評価リクエスト"]
-    columns = _headers(sheet)
-    assert sheet.cell(2, columns["評価結果（主条件）: 回答の正確性"]).value == 0.5
-    assert sheet.cell(2, columns["評価結果（比較対象）: 回答の正確性"]).value == 0.125
-
-
-@pytest.mark.parametrize(
-    ("answer_mode", "with_comparison", "prefixes"),
-    [
-        ("chat", False, ["評価結果（チャット）"]),
-        ("search", True, ["評価結果（主条件・RAG 検索）", "評価結果（比較対象・RAG 検索）"]),
-    ],
-    ids=["chat", "search-comparison"],
-)
-def test_result_column_headers_name_the_answer_mode(
-    answer_mode: Any, with_comparison: bool, prefixes: list[str]
-) -> None:
-    """足す列の見出しに回答の方法を入れる（#5340。2 つの評価のファイルを並べても区別できる）。"""
-    metrics = _metrics(_case("row-2"))
-    if with_comparison:
-        metrics.comparison = EvaluationComparison(
-            search_answer_profile_id="profile-b", metrics=_metrics(_case("row-2", score=0.125))
-        )
-    sheet = load_workbook(
-        BytesIO(
-            evaluation_workbook_with_results(
-                _workbook(), metrics, {"trace-row-2": "回答"}, answer_mode=answer_mode
-            )
-        )
-    )["評価リクエスト"]
-    columns = _headers(sheet)
-    for prefix in prefixes:
-        assert f"{prefix}: 回答の正確性" in columns
 
 
 # ---- API ----
@@ -425,8 +402,6 @@ async def test_export_uses_the_uploaded_workbook_and_names_the_file(
         )
     ).json()["data"]
     assert job["source_workbook_id"] == workbook_id
-    # 回答の方法の既定はチャット（#5340）。足す列の見出しに方法を入れる。
-    assert job["answer_mode"] == "chat"
     await job_service.wait_for(job["job_id"])
 
     response = await api_client.post(f"/api/evaluation/jobs/{job['job_id']}/results.xlsx", json={})
@@ -438,10 +413,10 @@ async def test_export_uses_the_uploaded_workbook_and_names_the_file(
     assert book.sheetnames == ["評価リクエスト", "別のシート", "空のシート"]
     sheet = book["評価リクエスト"]
     columns = _headers(sheet)
-    assert sheet.cell(3, columns["評価結果（チャット）: 回答"]).value == "合成の回答 trace-row-3"
+    assert sheet.cell(3, columns["評価結果: 回答"]).value == "合成の回答 trace-row-3"
     assert sheet.cell(3, 3).value == "メモ B"
     assert (
-        sheet.cell(3, columns["評価結果（チャット）: 回答に使用した根拠"]).value
+        sheet.cell(3, columns["評価結果: 回答に使用した根拠"]).value
         == "合成資料.xlsx | シート: Sheet1 | 行: 10-12"
     )
 
@@ -468,8 +443,8 @@ async def test_partial_export_marks_the_remaining_rows(
     assert response.headers["x-evaluation-results-source"] == "uploaded"
     sheet = load_workbook(BytesIO(response.content))["評価リクエスト"]
     columns = _headers(sheet)
-    assert sheet.cell(2, columns["評価結果（チャット）: 状態"]).value == "成功"
-    assert sheet.cell(3, columns["評価結果（チャット）: 状態"]).value == "未実行"
+    assert sheet.cell(2, columns["評価結果: 状態"]).value == "成功"
+    assert sheet.cell(3, columns["評価結果: 状態"]).value == "未実行"
 
 
 async def test_job_without_workbook_exports_the_results_only_file(
@@ -484,11 +459,10 @@ async def test_job_without_workbook_exports_the_results_only_file(
     job = (
         await api_client.post(
             "/api/evaluation/jobs/run",
-            json={**_run_body(None, "case-a"), "answer_mode": "search"},
+            json=_run_body(None, "case-a"),
         )
     ).json()["data"]
     assert job["source_workbook_id"] is None
-    assert job["answer_mode"] == "search"
     await job_service.wait_for(job["job_id"])
 
     response = await api_client.post(f"/api/evaluation/jobs/{job['job_id']}/results.xlsx", json={})
@@ -496,11 +470,7 @@ async def test_job_without_workbook_exports_the_results_only_file(
     assert response.headers["x-evaluation-results-source"] == "generated"
     assert "evaluation_results.xlsx" in response.headers["content-disposition"]
     book = load_workbook(BytesIO(response.content))
-    assert book.sheetnames == ["概要", "評価の条件", "主条件の結果"]
-    # 回答の方法は job の記録から書く（#5340）。
-    conditions = {row[0].value: row[1].value for row in book["評価の条件"].iter_rows(min_row=2)}
-    assert conditions["回答の方法"] == "RAG 検索"
-    assert conditions["比較対象"] == "なし"
+    assert book.sheetnames == ["概要", "結果"]
 
 
 async def test_export_falls_back_to_results_only_when_the_workbook_cannot_be_read(
@@ -564,36 +534,6 @@ def _empty_saved_citations(monkeypatch: pytest.MonkeyPatch) -> None:
         return {}
 
     monkeypatch.setattr(OracleClient, "evaluation_citations_by_trace_ids", read)
-
-
-def test_uploaded_workbook_has_separate_actual_evidence_for_each_condition() -> None:
-    primary = _case("row-2")
-    comparison = _case("row-2")
-    comparison.trace_id = "trace-comparison"
-    metrics = _metrics(primary)
-    metrics.comparison = EvaluationComparison(
-        search_answer_profile_id="profile-b", metrics=_metrics(comparison)
-    )
-    result = evaluation_workbook_with_results(
-        _workbook(),
-        metrics,
-        {},
-        evidence={
-            primary.trace_id: "合成資料.xlsx | シート: Sheet1 | 行: 10-12",
-            comparison.trace_id: "合成資料.pdf | p.4",
-        },
-    )
-    sheet = load_workbook(BytesIO(result))["評価リクエスト"]
-    columns = _headers(sheet)
-    assert (
-        sheet.cell(2, columns["評価結果（主条件）: 回答に使用した根拠"]).value
-        == "合成資料.xlsx | シート: Sheet1 | 行: 10-12"
-    )
-    assert (
-        sheet.cell(2, columns["評価結果（比較対象）: 回答に使用した根拠"]).value
-        == "合成資料.pdf | p.4"
-    )
-    assert sheet.cell(3, columns["評価結果（主条件）: 回答に使用した根拠"]).value is None
 
 
 def test_actual_evidence_is_literal_text_and_does_not_modify_template_input() -> None:
