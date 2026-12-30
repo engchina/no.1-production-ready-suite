@@ -1,4 +1,4 @@
-"""評価の job に回答したモデルを残す migration と読み書きの実 Oracle のテスト（#7472）。
+"""評価の job に回答したモデルを残す migration と読み書きの実 Oracle のテスト（#7472・D-7456）。
 
 未到達なら oracle_db fixture が skip する（CI の実 Oracle の job は skip を失敗にする）。
 内容はすべて合成の値。

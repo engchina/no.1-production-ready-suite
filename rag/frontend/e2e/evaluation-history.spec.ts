@@ -172,7 +172,7 @@ for (const viewport of [
           await expect(page.getByTestId(`evaluation-history-row-${job}`).getByRole("cell", { name: /^オ[ンフ]$/ })).toHaveText([...values]);
         }
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("利用者 B");
-        // 「回答するモデル」は「回答の生成」と「状態」の間（#7472）。
+        // 「回答するモデル」は「回答の生成」と「状態」の間（#7472・D-7456）。
         for (const [job, model] of [["jobmine", "回答モデル A"], ["jobrunning", "synthetic.answer-model-b"], ["jobother", "—"], ["joblegacy", "—"]] as const) {
           await expect(page.getByTestId(`evaluation-history-row-${job}`).locator("th, td").nth(4)).toHaveText(model);
         }
