@@ -1898,9 +1898,8 @@ export interface EvaluationCase {
   equivalent_document_ids?: Record<string, string[]>;
   /** 標準回答。あるケースは回答を標準回答と LLM で比較する（#591）。 */
   standard_answer?: string | null;
-  /** 質問への答えになる判定と、自由な分類（#7147）。 */
+  /** 質問への答えになる判定（#7147）。 */
   expected_verdict?: string | null;
-  group?: string | null;
   /** 回答に必要な根拠（#1284）。 */
   required_evidence?: EvaluationEvidence[];
 }
@@ -1939,7 +1938,6 @@ export interface EvaluationImportRow {
   standard_answer_preview: string | null;
   has_standard_answer: boolean;
   expected_verdict?: string | null;
-  group?: string | null;
 }
 
 /**
@@ -2024,15 +2022,6 @@ export interface EvaluationCoveredPoint {
   covered: boolean;
 }
 
-/** 自由な分類ごとの結果（#7147）。 */
-export interface EvaluationGroupSummary {
-  case_count: number;
-  error_count: number;
-  metric_case_counts: Partial<Record<EvaluationMetricName, number>>;
-  metrics: Partial<Record<EvaluationMetricName | "verdict_accuracy", number | null>>;
-  verdict_macro_f1: number | null;
-}
-
 /** 判定の一致の集計（#7147）。率は分母が 0 のとき null。 */
 export interface EvaluationVerdictSummary {
   case_count: number;
@@ -2065,7 +2054,7 @@ export interface EvaluationCaseResult extends Partial<Record<EvaluationMetricNam
   retrieved_document_ids: string[]; relevant_document_ids:string[]; hit_document_ids:string[];
   observed_outcome?: EvaluationOutcome|null; outcome_source?:string|null;
   missing_evidence?:string[]; answer_evaluation?:EvaluationAnswerJudgement|null; answer_coverage?:number|null;
-  group?:string|null; verdict_reading?:EvaluationVerdictReading|null;
+  verdict_reading?:EvaluationVerdictReading|null;
   guardrail_warnings:string[]; failure_reasons:string[]; diagnostics:SearchDiagnostics;
   elapsed_ms:number; error_type:string|null; error_stage?:string|null; error_message:string|null;
 }
@@ -2085,7 +2074,6 @@ export type EvaluationMetrics = Partial<Record<EvaluationMetricName | Evaluation
  applied_thresholds?:Partial<Record<EvaluationMetricName,number>>;
  threshold_failures:EvaluationThresholdFailure[]; failure_reason_counts:Partial<Record<string,number>>;
  verdict_summary?:EvaluationVerdictSummary|null;
- group_breakdown?:Partial<Record<string,EvaluationGroupSummary>>;
  case_results:EvaluationCaseResult[];
 };
 

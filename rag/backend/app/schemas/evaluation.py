@@ -97,11 +97,11 @@ EVALUATION_REPORT_ONLY_METRIC_NAMES: tuple[str, ...] = (
 
 
 def _clean_label(value: str | None) -> str | None:
-    """期待する判定・分類の表記をそろえる（NFKC・空白）。空なら無いものとして扱う。"""
+    """期待する判定の表記をそろえる（NFKC・空白）。空なら無いものとして扱う。"""
     return " ".join(unicodedata.normalize("NFKC", value or "").split()) or None
 
 
-# 期待する判定・分類（どちらも自由に書ける短い語。#7147）。
+# 期待する判定（自由に書ける短い語。#7147）。
 EVALUATION_LABEL_MAX_CHARS = 100
 EvaluationLabel = Annotated[
     str | None, Field(max_length=EVALUATION_LABEL_MAX_CHARS), AfterValidator(_clean_label)
@@ -203,7 +203,7 @@ class EvaluationEvidence(BaseModel):
 
 
 class EvaluationCase(BaseModel):
-    """評価入力。質問と、評価の Excel の列（期待する根拠・標準回答・期待する判定・分類）を持つ。
+    """評価入力。質問と、評価の Excel の列（期待する根拠・標準回答・期待する判定）を持つ。
 
     評価情報がない指標は未評価とする（標準回答の無いケースは回答の正確性を採点しない）。
     """
@@ -221,8 +221,6 @@ class EvaluationCase(BaseModel):
     # 質問への答えになる判定（任意。#7147）。「正しい」「該当しない」など、値は自由に書く。あれば、
     # 回答がどの判定を述べたかを読んで比べる（合否には使わない）。
     expected_verdict: EvaluationLabel = None
-    # 業務の分野などの自由な分類（任意。#7147）。結果の分類ごとの内訳に使う。
-    group: EvaluationLabel = None
     # 回答に必要な根拠（#1284）。根拠ごとの再現率を求める。
     required_evidence: list[EvaluationEvidence] = Field(default_factory=list, max_length=30)
 
@@ -356,7 +354,6 @@ class EvaluationCaseResult(BaseModel):
 
     case_id: str
     trace_id: str
-    group: str | None = None
     status: Literal["success", "error"] = "success"
     retrieved_document_ids: list[str] = Field(default_factory=list)
     relevant_document_ids: list[str] = Field(default_factory=list)
@@ -399,16 +396,6 @@ class EvaluationThresholdFailure(BaseModel):
     metric: str
     actual: float
     threshold: float
-
-
-class EvaluationGroupSummary(BaseModel):
-    """自由な分類ごとの指標と、判定の macro-F1（#7147。判定を読めたケースが無ければ None）。"""
-
-    case_count: int
-    error_count: int = 0
-    metrics: dict[str, float | None] = Field(default_factory=dict)
-    metric_case_counts: dict[str, int] = Field(default_factory=dict)
-    verdict_macro_f1: float | None = None
 
 
 class EvaluationVerdictScore(BaseModel):
@@ -464,9 +451,8 @@ class EvaluationMetrics(BaseModel):
     applied_thresholds: dict[str, float] = Field(default_factory=dict)
     threshold_failures: list[EvaluationThresholdFailure] = Field(default_factory=list)
     failure_reason_counts: dict[str, int] = Field(default_factory=dict)
-    # 期待する判定のあるケースの一致の集計と、自由な分類ごとの内訳（#7147。無ければ None・空）。
+    # 期待する判定のあるケースの一致の集計（#7147。無ければ None）。
     verdict_summary: EvaluationVerdictSummary | None = None
-    group_breakdown: dict[str, EvaluationGroupSummary] = Field(default_factory=dict)
     case_results: list[EvaluationCaseResult] = Field(default_factory=list)
     # 評価の実行条件（#59。`app.rag.evaluation_manifest`）。#59 より前の結果は None。
     run_manifest: dict[str, Any] | None = None
@@ -623,7 +609,6 @@ class EvaluationImportRow(BaseModel):
     standard_answer_preview: str | None = None
     has_standard_answer: bool = False
     expected_verdict: str | None = None
-    group: str | None = None
 
 
 class EvaluationImportResult(BaseModel):

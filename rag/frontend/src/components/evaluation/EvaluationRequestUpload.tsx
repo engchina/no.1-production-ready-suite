@@ -363,12 +363,12 @@ function EvaluationImportPreview({ rows, cases }: { rows: EvaluationImportRow[];
           render: row => answers.get(row.case_id) ?? row.standard_answer_preview ?? "—",
         },
         // 任意の列は、書いた行があるときだけ出す（#7147）。
-        ...(["expected_verdict", "group"] as const).filter(key => rows.some(row => row[key])).map(key => ({
-          key,
-          header: t(key === "group" ? "evaluation.import.column.group" : "evaluation.import.column.verdict"),
+        ...(rows.some(row => row.expected_verdict) ? [{
+          key: "expected_verdict",
+          header: t("evaluation.import.column.verdict"),
           className: "min-w-[6rem] break-words text-xs text-fg-muted",
-          render: (row: EvaluationImportRow) => row[key] || "—",
-        })),
+          render: (row: EvaluationImportRow) => row.expected_verdict || "—",
+        }] : []),
       ]}
     />
   );

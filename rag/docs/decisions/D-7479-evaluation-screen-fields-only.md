@@ -1,20 +1,14 @@
 ---
 id: D-7479
-status: approved
+status: superseded
 decided: 2026-12-30
 issue: 7479
-guards:
-  - rag/backend/tests/test_evaluation_search_only_oracle.py
-  - rag/backend/tests/test_oracle_schema_cli.py
-  - rag/backend/tests/test_answer_flows.py
-  - rag/backend/tests/test_evaluation.py
-  - rag/frontend/e2e/evaluation-suite.spec.ts
-  - rag/frontend/e2e/search-review.spec.ts
+guards: []
 ---
 
 # D-7479 RAG の品質評価は、画面で使う項目だけを持つ
 
-> [D-7456](./D-7456-evaluation-search-only.md) を置き換えた。変えたのは、評価セットと実行の項目を画面で使うものだけにし、往復のケースと同期の API を無くしたこと。ほかの規則は D-7456 から全部引き継ぐ。
+> この決定は [D-7492](./D-7492-evaluation-no-category.md) に置き換えた（評価のケースから「分類」を外した。ほかの規則は D-7492 が引き継ぐ）。[D-7456](./D-7456-evaluation-search-only.md) を置き換えたもの。
 
 ## 決定
 
