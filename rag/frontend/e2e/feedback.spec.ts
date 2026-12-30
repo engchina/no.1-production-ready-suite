@@ -374,6 +374,31 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
   await expect(evidence.getByRole("button", { name: /の根拠を表示$/ })).toHaveCount(0);
 });
 
+test("権限が無い利用者のチャットの回答への評価では、操作の行を出さず余白も残さない (#7458)", async ({ page }) => {
+  await mockFeedback(page, []);
+  await mockAuthUser(page, { permissions: ["menu.feedback"], allowed_search_answer_profile_ids: ["bv-1"] });
+  await page.route("**/api/feedback/feedback-answer", (route) => {
+    const envelope = feedbackDetailEnvelope();
+    return route.fulfill({
+      json: { ...envelope, data: { ...envelope.data, target_type: "answer", source_surface: "chat", document_id: null, chunk_id: null } },
+    });
+  });
+
+  await page.goto("/feedback?period=30&feedback=feedback-answer");
+  const detail = page.getByRole("region", { name: "フィードバック詳細" });
+  const tabs = detail.getByRole("tablist");
+  await expect(tabs).toBeVisible();
+  await expect(detail.getByTestId("feedback-detail-actions")).toHaveCount(0);
+  // タブの直前は見出しで、間に空の枠が無い。
+  expect(
+    await tabs.evaluate((node) => {
+      let block: Element = node;
+      while (block.previousElementSibling === null && block.parentElement) block = block.parentElement;
+      return block.previousElementSibling?.textContent?.trim() ?? "";
+    })
+  ).not.toBe("");
+});
+
 test("見える範囲を案内する: SYSTEM_ADMIN はすべての利用者の分、ほかのロールは自分が送った分だけ", { tag: "@responsive" }, async ({ page }) => {
   // 範囲は backend が SQL で絞る（#408）。画面は範囲の案内を、集計・一覧より前に出す。
   await mockFeedback(page, []);

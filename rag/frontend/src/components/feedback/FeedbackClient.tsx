@@ -692,6 +692,8 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
       onSelect: handleEvaluationCase,
     },
   ];
+  // 出せる操作が無いときは、空の枠の分の余白も残さない（#7458）。
+  if (!actions.some((action) => action.visible)) return null;
   return (
     <div className="space-y-1">
       <ObjectActionBar
