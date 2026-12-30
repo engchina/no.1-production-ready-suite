@@ -371,6 +371,10 @@ class MemoryEvaluationJobStore:
             record, status="RUNNING", created_at=now, started_at=now, heartbeat_at=now
         )
 
+    def uses_source_workbook(self, workbook_id: str) -> bool:
+        """アップロードした Excel を使う job が残っているか。"""
+        return any(job.source_workbook_id == workbook_id for job in self._jobs.values())
+
     async def get(self, job_id: str, *, viewer: EvaluationJobViewer) -> EvaluationJobRecord | None:
         record = self._jobs.get(job_id)
         if record is None or not viewer.can_view(record):
@@ -854,6 +858,13 @@ class EvaluationJobService:
             self._worker_id = new_evaluation_worker_id()
             self._worker_pid = os.getpid()
         return self._worker_id
+
+    def memory_uses_source_workbook(self, workbook_id: str) -> bool:
+        """memory の job がアップロードした Excel を使うか（Oracle では表の参照で確かめる）。"""
+        store = self._resolve_store()
+        return isinstance(store, MemoryEvaluationJobStore) and store.uses_source_workbook(
+            workbook_id
+        )
 
     def _resolve_store(self) -> EvaluationJobStore:
         if self._store is not None:

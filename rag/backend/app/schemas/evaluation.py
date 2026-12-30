@@ -561,6 +561,14 @@ class EvaluationJob(BaseModel):
     can_manage: bool = True
 
 
+class EvaluationJobDeletion(BaseModel):
+    """過去の評価の削除の結果（D-7494）。"""
+
+    # 一緒に消した Excel の ID（ほかの評価が使っている・ファイルが無いときは None）。
+    # 検証済みの Excel を手元に残している画面が、もう使えないことを知るために返す。
+    deleted_source_workbook_id: str | None = None
+
+
 class EvaluationJobSummary(BaseModel):
     """過去の品質評価の一覧の行（#4811）。結果の本体は持たず、全体の判定だけを持つ。"""
 

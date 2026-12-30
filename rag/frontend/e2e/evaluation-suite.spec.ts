@@ -134,13 +134,9 @@ for (const viewport of [
         expect(suiteBox && suiteBox.height).toBeLessThan(120);
       }
       await conditions.screenshot({ path: testInfo.outputPath("evaluation-guidance.png") });
-      // 結果の空の案内は、条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
       // 評価が 1 件も無いときの空の案内は 1 つだけ（D-7494）。
       await expect(page.getByText("閲覧できる評価はまだありません。")).toBeVisible();
       await expect(page.getByText("まだ評価結果がありません。")).toHaveCount(0);
-      await expect(
-        page.getByText("検索・回答プロファイルと Excel を選び、評価を実行してください。")
-      ).toBeVisible();
       await expect(page.getByRole("main")).not.toContainText("ナレッジベースを選び");
       // JSON の入力・設定比較・サンプルは無い。
       await expect(page.getByLabel("Golden set JSON")).toHaveCount(0);

@@ -26,6 +26,7 @@ from app.clients.evaluation_workbook_store import OracleEvaluationWorkbookStore,
 from app.clients.object_storage import ObjectStorageClient
 from app.clients.oracle import OracleClient, oracle_error_log_fields
 from app.rag.evaluation_excel import XLSX_MEDIA_TYPE
+from app.rag.evaluation_jobs import get_evaluation_job_service
 from app.rag.request_context import current_audit_request_context
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,6 @@ class MemoryEvaluationSourceWorkbookStore:
 
     def __init__(self) -> None:
         self._rows: dict[str, SourceWorkbookRow] = {}
-        self._used: set[str] = set()
 
     async def find_by_content(
         self, *, tenant_id_hash: str | None, user_id_hash: str | None, content_sha256: str
@@ -102,9 +102,10 @@ class MemoryEvaluationSourceWorkbookStore:
             return None
         return row
 
-    def mark_used(self, workbook_id: str) -> None:
-        """job が使う（Oracle では `rag_evaluation_jobs.source_workbook_id` の参照）。"""
-        self._used.add(workbook_id)
+    @staticmethod
+    def _in_use(workbook_id: str) -> bool:
+        """残っている job が使うか。"""
+        return get_evaluation_job_service().memory_uses_source_workbook(workbook_id)
 
     async def list_unused(
         self, *, tenant_id_hash: str | None, user_id_hash: str | None, older_than_hours: int
@@ -113,13 +114,15 @@ class MemoryEvaluationSourceWorkbookStore:
         return [
             row
             for row in self._rows.values()
-            if row.workbook_id not in self._used
+            if not self._in_use(row.workbook_id)
             and row.tenant_id_hash == tenant_id_hash
             and row.user_id_hash == user_id_hash
             and (row.created_at or datetime.now(UTC)) <= threshold
         ]
 
     async def delete(self, workbook_id: str) -> bool:
+        if self._in_use(workbook_id):
+            return False
         return self._rows.pop(workbook_id, None) is not None
 
 
@@ -232,11 +235,22 @@ class EvaluationSourceWorkbookService:
     ) -> bool:
         """削除した品質評価が使っていたファイルを消す（D-7494）。ほかの評価が使っていれば残す。"""
         tenant_id_hash, user_id_hash = owner
+        row = await self.store.get(
+            workbook_id, tenant_id_hash=tenant_id_hash, user_id_hash=user_id_hash
+        )
+        return row is not None and await self._delete_file(row)
+
+    async def _delete_file(self, row: SourceWorkbookRow) -> bool:
+        """使われていないファイルを消す。ファイルを消せなければ行を戻し、後の保存で消し直す。"""
         store = self.store
-        row = await store.get(workbook_id, tenant_id_hash=tenant_id_hash, user_id_hash=user_id_hash)
-        if row is None or not await store.delete(workbook_id):
+        # 表から先に消す（消す間に job が使い始めた行は残り、ファイルも残る）。
+        if not await store.delete(row.workbook_id):
             return False
-        await self.storage.delete(row.object_storage_path)
+        try:
+            await self.storage.delete(row.object_storage_path)
+        except Exception:
+            await store.create(row)
+            raise
         return True
 
     async def purge_unreferenced(
@@ -244,17 +258,14 @@ class EvaluationSourceWorkbookService:
     ) -> int:
         """持ち主の、評価に使わなかった期限切れのファイルを消す。消した数を返す。"""
         tenant_id_hash, user_id_hash = self._owner()
-        store = self.store
-        rows = await store.list_unused(
+        rows = await self.store.list_unused(
             tenant_id_hash=tenant_id_hash,
             user_id_hash=user_id_hash,
             older_than_hours=older_than_hours,
         )
         removed = 0
         for row in rows:
-            # 表から先に消す（消す間に job が使い始めた行は残り、ファイルも残る）。
-            if await store.delete(row.workbook_id):
-                await self.storage.delete(row.object_storage_path)
+            if await self._delete_file(row):
                 removed += 1
         return removed
 

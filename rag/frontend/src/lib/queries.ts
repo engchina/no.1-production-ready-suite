@@ -2027,7 +2027,13 @@ export function useDeleteEvaluationJob() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (jobId: string) => api.deleteEvaluationJob(jobId),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: evaluationJobListQueryKey }),
+    onSuccess: (_, jobId) => {
+      // 表示していない評価の結果は手元からも消す（「戻る」で消えた結果を出さない）。表示中のものは
+      // 消すと読み直しになるので、次に開いたときに確かめ直す印だけを付ける。
+      qc.removeQueries({ queryKey: evaluationJobQueryKey(jobId), type: "inactive" });
+      void qc.invalidateQueries({ queryKey: evaluationJobQueryKey(jobId), refetchType: "none" });
+      void qc.invalidateQueries({ queryKey: evaluationJobListQueryKey });
+    },
   });
 }
 

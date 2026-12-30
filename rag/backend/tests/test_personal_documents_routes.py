@@ -179,6 +179,7 @@ HIDDEN = [
     "GET /evaluation/cases/template",
     "GET /evaluation/jobs",
     "POST /evaluation/jobs/run",
+    "DELETE /evaluation/jobs/{job_id}",
     "GET /evaluation/jobs/{job_id}",
     "POST /evaluation/jobs/{job_id}/cancel",
     "POST /evaluation/jobs/{job_id}/results.xlsx",

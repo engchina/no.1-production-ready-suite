@@ -2120,6 +2120,12 @@ export interface EvaluationJob {
 }
 
 /** 過去の品質評価の一覧の行（#4811）。結果の本体は持たず、全体の判定（成功した job だけ）を持つ。 */
+/** 過去の評価の削除の結果（D-7494）。 */
+export interface EvaluationJobDeletion {
+  /** 一緒に消した Excel の ID（消していなければ null）。 */
+  deleted_source_workbook_id: string | null;
+}
+
 export interface EvaluationJobSummary {
   job_id: string;
   status: EvaluationJobStatus;
@@ -4166,7 +4172,7 @@ export const api = {
   getEvaluationJob: (jobId: string) =>
     request<EvaluationJob>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`),
   deleteEvaluationJob: (jobId: string) =>
-    request<null>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
+    request<EvaluationJobDeletion>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
   cancelEvaluationJob: (jobId: string) =>
     request<EvaluationJob>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: "POST",

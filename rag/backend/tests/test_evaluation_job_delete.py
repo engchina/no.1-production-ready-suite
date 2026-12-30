@@ -183,8 +183,48 @@ async def test_system_admin_deletes_the_workbook_of_the_owner(
     storage.fail = storage_fails
     _as(monkeypatch, _viewer("x" * 64, admin=True))
 
-    assert (await client.delete(_PATH)).status_code == 200
-    assert storage.deleted == ([] if storage_fails else ["evaluation-workbooks/book-a/source.xlsx"])
+    response = await client.delete(_PATH)
+    assert response.status_code == 200
+    path = "evaluation-workbooks/book-a/source.xlsx"
+    assert storage.deleted == ([] if storage_fails else [path])
+    # 一緒に消したときだけ ID を返す（画面が検証済みの Excel を外す）。
+    assert response.json()["data"] == {
+        "deleted_source_workbook_id": None if storage_fails else "book-a"
+    }
+    if storage_fails:
+        # 行を戻すので、保存先が直れば、残ったファイルを後から消せる。
+        storage.fail = False
+        rows = await workbooks.list_unused(
+            tenant_id_hash=_TENANT, user_id_hash=_OWNER, older_than_hours=0
+        )
+        assert [row.workbook_id for row in rows] == ["book-a"]
+        service = EvaluationSourceWorkbookService(workbooks, storage=storage)
+        assert await service.delete_released("book-a", owner=(_TENANT, _OWNER))
+        assert storage.deleted == [path]
+
+
+async def test_workbook_used_by_another_evaluation_is_kept(
+    client: httpx.AsyncClient,
+    store: MemoryEvaluationJobStore,
+    storage: _Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workbooks = MemoryEvaluationSourceWorkbookStore()
+    set_evaluation_source_workbook_service(
+        EvaluationSourceWorkbookService(workbooks, storage=storage)
+    )
+    await workbooks.create(_workbook("book-a"))
+    for job_id in ("job-a", "job-b"):
+        await store.create(_record(job_id, "book-a"))
+        await store.cancel(job_id, error_message="合成の中止")
+    _as(monkeypatch, _viewer())
+
+    first = await client.delete(_PATH)
+    assert first.json()["data"] == {"deleted_source_workbook_id": None}
+    assert storage.deleted == []
+    second = await client.delete("/api/evaluation/jobs/job-b")
+    assert second.json()["data"] == {"deleted_source_workbook_id": "book-a"}
+    assert len(storage.deleted) == 1
 
 
 def test_delete_has_a_permission_and_an_audit_event() -> None:
@@ -205,6 +245,7 @@ def _workbook(workbook_id: str) -> SourceWorkbookRow:
         content_sha256=uuid4().hex,
         byte_size=10,
         object_storage_path=f"evaluation-workbooks/{workbook_id}/source.xlsx",
+        created_at=datetime.now(UTC),
     )
 
 

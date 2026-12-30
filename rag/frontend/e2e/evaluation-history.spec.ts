@@ -5,7 +5,15 @@ import { withoutFields } from "./_fixture-fields";
  */
 import { expect, type Browser, type Page, test, type TestInfo } from "./fixtures/test";
 
-import { evaluationJobPage, isEvaluationJobListUrl, mockEvaluationProfiles } from "./_evaluation-jobs";
+import {
+  chooseEvaluationProfile,
+  evaluationImportResult,
+  evaluationJobPage,
+  isEvaluationJobListUrl,
+  mockEvaluationImport,
+  mockEvaluationProfiles,
+  uploadEvaluationExcel,
+} from "./_evaluation-jobs";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -196,6 +204,10 @@ for (const viewport of [
       const headings = page.locator("main").getByRole("heading", { level: 2 });
       await expect(headings).toHaveText(["評価の基準", "評価の条件", "過去の評価"]);
       await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
+      // 条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
+      await expect(
+        page.getByText("検索・回答プロファイルと Excel を選び、評価を実行してください。")
+      ).toBeVisible();
 
       // 他の利用者の評価を選ぶ: URL が変わり、指標・全体の判定・ケース別の結果を出す。中止は出さない。
       await page.getByTestId("evaluation-history-row-jobother").getByRole("link").click();
@@ -331,7 +343,7 @@ test("過去の評価を確認してから削除し、表示中の評価を消�
       return route.fallback();
     }
     deleted.push("jobmine");
-    return route.fulfill({ json: envelope(null) });
+    return route.fulfill({ json: envelope({ deleted_source_workbook_id: null }) });
   });
   await page.goto("/evaluation?job=jobmine");
   const history = page.getByTestId("evaluation-history");
@@ -363,4 +375,57 @@ test("過去の評価を確認してから削除し、表示中の評価を消�
   await expect(page.getByText("評価が見つかりません。")).toHaveCount(0);
   // 消した評価を読みに行かない。
   expect(readsAfterDelete).toBe(0);
+});
+
+test("別の評価を見ている間に消した評価は「戻る」で結果を出さず、一緒に消えた Excel は選び直す（D-7494）", async ({ page }) => {
+  await mockEvaluationScreen(page);
+  let deleted = false;
+  await page.route("**/api/evaluation/jobs/jobmine", (route) => {
+    if (route.request().method() === "DELETE") {
+      deleted = true;
+      return route.fulfill({ json: envelope({ deleted_source_workbook_id: "book-1" }) });
+    }
+    if (deleted) return route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価が見つかりません。"] } });
+    return route.fallback();
+  });
+  const imports = await mockEvaluationImport(page, () =>
+    evaluationImportResult({ source_workbook_id: deleted ? "book-2" : "book-1" })
+  );
+  await page.goto("/evaluation?job=jobmine");
+  await chooseEvaluationProfile(page);
+  await uploadEvaluationExcel(page);
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await page.getByTestId("evaluation-history-row-jobother").getByRole("link").click();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("利用者 B");
+
+  const remove = async () => {
+    await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  };
+  // 選んだファイルが手元にあれば、検証し直して新しい Excel で評価できる。
+  await remove();
+  await expect.poll(() => imports.requests.length).toBe(2);
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/job=jobmine$/);
+  await expect(page.getByText("評価が見つかりません。")).toBeVisible();
+  await expect(page.getByTestId("evaluation-run-job")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-case-scroll-region")).toHaveCount(0);
+
+  // 再読込の後はファイルが無いので、検証の結果を外して選び直してもらう。
+  deleted = false;
+  await page.unroute("**/api/evaluation/jobs/jobmine");
+  await page.route("**/api/evaluation/jobs/jobmine", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ json: envelope({ deleted_source_workbook_id: "book-2" }) })
+      : route.fallback()
+  );
+  await page.goto("/evaluation?job=jobother");
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+  await remove();
+  await expect(page.getByText("評価と一緒に Excel を削除しました。もう一度アップロードしてください。")).toBeVisible();
+  await expect(page.getByTestId("evaluation-import-ready")).toHaveCount(0);
 });

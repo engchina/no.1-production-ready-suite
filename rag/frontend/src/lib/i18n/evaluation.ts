@@ -181,6 +181,8 @@ export const evaluationJa = {
     "検索・回答プロファイルを選ぶと、参照する文書で Excel の期待する根拠を照合します。",
   "evaluation.import.staleKnowledgeBase":
     "検索・回答プロファイルを変えたため、Excel をもう一度アップロードしてください。",
+  "evaluation.import.workbookDeleted":
+    "評価と一緒に Excel を削除しました。もう一度アップロードしてください。",
   "evaluation.import.invalidType": "Excel（.xlsx）のファイルを選んでください。",
   "evaluation.import.multiple": "ファイルは 1 つだけ選んでください。",
   "evaluation.import.ready": "{file}: {total} 件のケースを評価できます。",
