@@ -92,3 +92,51 @@ def test_run_and_its_replay_keep_personal_documents_off(
 def test_chat_models_lists_only_selectable_models(agent: str) -> None:
     data = client.get("/api/chat-models").json()["data"]
     assert data == [{"model_id": "chosen", "display_name": "chosen"}]
+
+
+@pytest.mark.parametrize(
+    ("agent_model", "names"),
+    [
+        ("agent-model", {"": "既定のモデル", "agent-model": "Agent のモデル"}),
+        # 未設定なら既定のテキストモデル。
+        ("", {"": "既定のモデル"}),
+        # 登録に無いモデルの名前は返さない。
+        ("removed", {"": "既定のモデル"}),
+    ],
+)
+def test_agent_list_names_the_model_a_run_uses(
+    agent: str, monkeypatch: MonkeyPatch, agent_model: str, names: dict[str, str]
+) -> None:
+    """D-7234 の「既定」の名前（#7432）。公開中の版のモデルで、実行の決め方と同じ。"""
+    settings = get_settings()
+    monkeypatch.setattr(
+        settings,
+        "oci_enterprise_ai_models",
+        [
+            EnterpriseAiConfiguredModel(model_id="agent-model", display_name="Agent のモデル"),
+            EnterpriseAiConfiguredModel(model_id="text", display_name="既定のモデル"),
+            EnterpriseAiConfiguredModel(model_id="draft-model", display_name="下書きのモデル"),
+        ],
+    )
+    monkeypatch.setattr(settings, "oci_enterprise_ai_default_text_model", "text")
+    for model_id in (agent_model, "draft-model"):
+        body = {"name": "Agent A", "instructions": "指示", "model_id": model_id}
+        assert client.patch(f"/api/agents/{agent}", json=body).status_code == 200
+        if model_id == agent_model:
+            published = client.post(f"/api/agents/{agent}/publish", json={})
+            assert published.status_code == 200, published.text
+
+    data = client.get("/api/agents").json()["data"]
+    listed = next(item for item in data["agents"] if item["id"] == agent)
+    version = next(
+        item for item in listed["versions"] if item["version"] == listed["published_version"]
+    )
+    assert version["model_id"] == agent_model
+    # 下書きのモデルの名前は「試す」で使う。
+    assert data["model_display_names"] == {**names, "draft-model": "下書きのモデル"}
+
+    created = client.post("/api/runs", json={"goal": "質問", "agent_id": agent})
+    assert created.status_code == 200, created.text
+    started = runtime_repository.begin_builtin_run(created.json()["data"]["id"])
+    assert started is not None
+    assert started[1].model_id == version["model_id"]

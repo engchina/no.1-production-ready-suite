@@ -23,7 +23,7 @@ test("サポート終了日を保存し、使っている検索・回答プロ�
     ],
   });
   await page.goto("/settings/model");
-  await page.getByLabel("サポート終了日 3").fill("2027-01-01");
+  await page.getByLabel("モデル 3 のサポート終了日").fill("2027-01-01");
   await expect(page.getByText("今日で終了", { exact: true })).toBeVisible();
   // 保存していない変更があるあいだは、一覧だけを見られる。
   const open = page.getByRole("button", { name: "モデル A を使っている所" });

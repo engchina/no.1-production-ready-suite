@@ -100,17 +100,20 @@ const UNAVAILABLE = "前に選んだモデルは使えなくなりました。�
 /**
  * 入力欄の上の「回答するモデル」（`ChatComposer` の `options`。3 製品共通。#7234）。
  *
- * 選べるモデルが 2 つ以上のときだけ出す。選んだモデルが使えなくなったときは、選び直せるよう 1 つ以下でも出す。
+ * 選べるモデルが 1 つ以上のときに出す（#7432）。選んだモデルが使えなくなったときは、選び直せるよう 0 でも出す。
  */
 export function ChatModelSelect({
   selection,
+  defaultModelName,
   disabled,
 }: {
   selection: ChatModelSelection;
+  /** 「既定」で実際に使うモデルの表示名。分からない間は渡さない（「既定」とだけ出す）。 */
+  defaultModelName?: string;
   disabled?: boolean;
 }) {
   const { modelId, setModelId, options, unavailable } = selection;
-  if (options.length < 2 && !unavailable) return null;
+  if (options.length === 0 && !unavailable) return null;
   return (
     <ChatComposerOption label={LABEL} labelDecorative testId="chat-model-row">
       <SelectField
@@ -118,13 +121,14 @@ export function ChatModelSelect({
         label={LABEL}
         labelHidden
         size="sm"
-        width="sm"
+        // 「既定（モデルの名前）」が切れない幅。
+        width="md"
         value={modelId}
         disabled={disabled}
         error={unavailable ? UNAVAILABLE : undefined}
         onValueChange={setModelId}
         options={[
-          { value: "", label: DEFAULT_OPTION },
+          { value: "", label: defaultModelName ? `${DEFAULT_OPTION}（${defaultModelName}）` : DEFAULT_OPTION },
           ...options.map((model) => ({ value: model.model_id, label: model.display_name })),
           ...(unavailable ? [{ value: modelId, label: modelId, disabled: true }] : []),
         ]}

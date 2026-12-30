@@ -1505,6 +1505,9 @@ class AgentsData(BaseModel):
     max_published_versions: int = DEFAULT_MAX_PUBLISHED_VERSIONS
     # 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523。画面は持ち主を表示名で出す）。
     owner_display_names: dict[str, str] = Field(default_factory=dict)
+    # 一覧の業務 Agent（下書き・公開中の版）の model_id → 登録モデルの表示名。空の model_id は
+    # 既定のテキストモデル。登録に無いモデルは入れない（チャットの「既定」に出す。#7432）。
+    model_display_names: dict[str, str] = Field(default_factory=dict)
 
 
 class ArtifactsData(BaseModel):

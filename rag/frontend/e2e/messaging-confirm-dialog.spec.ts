@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
 
 test("削除はキャンセルするとモデルを残す", async ({ page }) => {
   await page.goto("/settings/model");
-  await expect(page.getByLabel("モデル ID 2")).toHaveValue("enterprise-vision");
+  await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveValue("enterprise-vision");
 
   await page.getByRole("button", { name: "モデルを削除 2" }).click();
 
@@ -64,19 +64,19 @@ test("削除はキャンセルするとモデルを残す", async ({ page }) => 
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toHaveCount(0);
   // キャンセルしたのでモデルは 2 件のまま。
-  await expect(page.getByLabel("モデル ID 2")).toHaveValue("enterprise-vision");
+  await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveValue("enterprise-vision");
 });
 
 test("削除を確定するとモデルが取り除かれる", async ({ page }) => {
   await page.goto("/settings/model");
-  await expect(page.getByLabel("モデル ID 2")).toHaveValue("enterprise-vision");
+  await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveValue("enterprise-vision");
 
   await page.getByRole("button", { name: "モデルを削除 2" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByLabel("モデル ID 2")).toHaveCount(0);
-  await expect(page.getByLabel("モデル ID 1")).toHaveValue("enterprise-llm");
+  await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveCount(0);
+  await expect(page.getByLabel("モデル 1 のモデル ID")).toHaveValue("enterprise-llm");
 });
 
 test("Esc キーで確認ダイアログを閉じる（キャンセル扱い）", async ({ page }) => {
@@ -86,5 +86,5 @@ test("Esc キーで確認ダイアログを閉じる（キャンセル扱い）"
 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByLabel("モデル ID 2")).toHaveValue("enterprise-vision");
+  await expect(page.getByLabel("モデル 2 のモデル ID")).toHaveValue("enterprise-vision");
 });

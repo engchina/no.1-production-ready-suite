@@ -804,6 +804,7 @@ function createState() {
     chatHistoryDays: null as number | null,
     // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `user_display_names`。#1696）。
     // ここに無いログイン ID は削除済みの利用者として扱う。
+    modelDisplayNames: {} as Record<string, string>,
     userDisplayNames: {
       local: "ローカル利用者",
       system_admin: "システム管理者",
@@ -2708,6 +2709,8 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         max_published_versions: MAX_PUBLISHED_VERSIONS,
         // 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
         owner_display_names: state.creatorDisplayNames,
+        // 業務 Agent のモデル（空は既定のテキストモデル）→ 表示名（#7432）。
+        model_display_names: state.modelDisplayNames,
       };
     // 説明から下書きを提案する（#2519。保存しない）。
     if (method === "POST" && at("agents", "draft-suggestion")) {
