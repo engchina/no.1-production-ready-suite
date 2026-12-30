@@ -15,6 +15,7 @@ import {
 import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
 import { useStickyScrollPadding } from "../app-shell/sticky-scroll-padding";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
+import { compareNames } from "../../lib/name-collation";
 import { cn } from "../../lib/utils";
 import { SelectField } from "../ui/select-field";
 import { SKELETON_CLASS } from "../ui/skeleton";
@@ -34,6 +35,12 @@ export interface DataTableColumn<T> {
   /** セル描画。省略時は row[key] を文字列化。 */
   render?: (row: T, index: number) => ReactNode;
   sortable?: boolean;
+  /**
+   * 並べ替えに使う値（#7461）。`PagedDataTable` / `sortTableRows` が全件をこの値で並べる。文字は名前の順（`compareNames`）、
+   * 数は大きさの順、日時は `Date.parse` の値を返す。null・空文字・NaN は、どちらの向きでも末尾に置く。
+   * サーバー側で並べ替える一覧（`DataTable` + `OffsetPagination`）は、これを渡さず `sortable` だけを付ける。
+   */
+  sortValue?: (row: T) => string | number | null | undefined;
   align?: "left" | "right" | "center";
   /** td/th 共通の追加 class。 */
   className?: string;
@@ -134,6 +141,38 @@ export interface DataTableProps<T> {
    * 一覧の表は渡さず、列の `narrow` で畳む。
    */
   horizontalScroll?: boolean;
+}
+
+/** 保存していた並べ替え（作業状態）が、今の一覧の列で使えるか。 */
+export function isDataTableSort(value: unknown, keys?: readonly string[]): value is DataTableSort {
+  if (!value || typeof value !== "object") return false;
+  const { key, direction } = value as Partial<DataTableSort>;
+  return typeof key === "string" && (direction === "asc" || direction === "desc") && (!keys || keys.includes(key));
+}
+
+const isEmptySortValue = (value: string | number | null | undefined) =>
+  value == null || value === "" || Number.isNaN(value);
+
+/** 列の `sortValue` で全件を並べた新しい配列。並べ替えが無い・列に `sortValue` が無いときは元の配列のまま（#7461）。 */
+export function sortTableRows<T>(
+  rows: readonly T[],
+  columns: readonly DataTableColumn<T>[],
+  sort: DataTableSort | null | undefined
+): readonly T[] {
+  const sortValue = sort ? columns.find((column) => column.key === sort.key)?.sortValue : undefined;
+  if (!sort || !sortValue) return rows;
+  return rows
+    .map((row) => ({ row, value: sortValue(row) }))
+    .sort((left, right) => {
+      const leftEmpty = isEmptySortValue(left.value);
+      const rightEmpty = isEmptySortValue(right.value);
+      if (leftEmpty || rightEmpty) return Number(leftEmpty) - Number(rightEmpty);
+      if (typeof left.value === "number" && typeof right.value === "number") {
+        return sort.direction === "asc" ? left.value - right.value : right.value - left.value;
+      }
+      return compareNames(String(left.value), String(right.value), sort.direction);
+    })
+    .map(({ row }) => row);
 }
 
 const ALIGN_CLASS: Record<NonNullable<DataTableColumn<unknown>["align"]>, string> = {
@@ -244,6 +283,49 @@ export function narrowSummaryColumns<T>(columns: readonly DataTableColumn<T>[]) 
         BREAKPOINT_ORDER[b.column.wideFrom ?? "md"] - BREAKPOINT_ORDER[a.column.wideFrom ?? "md"] || a.index - b.index
     )
     .map(({ column }) => column);
+}
+
+/**
+ * 見出しの代わりに並べ替える選択（列と向き）。`DataTable` が並べ替えの列を畳む幅で出す。列を置き場所の幅
+ * （container query）で隠す表（`RunHistoryTable`）だけが、自分で置く。
+ */
+export function DataTableSortSelect<T>({
+  columns,
+  sort,
+  onSortChange,
+  labels,
+  className,
+}: {
+  columns: readonly DataTableColumn<T>[];
+  sort?: DataTableSort | null;
+  onSortChange: (sort: DataTableSort) => void;
+  labels?: Partial<DataTableSortLabels>;
+  className?: string;
+}) {
+  const id = useId();
+  const resolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...labels };
+  return (
+    <div data-table-narrow-sort="" className={className}>
+      <SelectField
+        id={id}
+        label={resolved.label}
+        labelPlacement="inline"
+        width="full"
+        value={sort ? `${sort.key}:${sort.direction}` : ""}
+        placeholder={resolved.label}
+        options={columns.flatMap((column) =>
+          (["asc", "desc"] as const).map((direction) => ({
+            value: `${column.key}:${direction}`,
+            label: resolved.option(typeof column.header === "string" ? column.header : column.key, direction),
+          }))
+        )}
+        onValueChange={(next) => {
+          const separator = next.lastIndexOf(":");
+          onSortChange({ key: next.slice(0, separator), direction: next.slice(separator + 1) as SortDirection });
+        }}
+      />
+    </div>
+  );
 }
 
 /** md ブレークポイント（Tailwind v4 の md = 48rem。メディアクエリの rem はルート文字サイズに依存しない）。 */
@@ -438,8 +520,6 @@ export function DataTable<T>({
   const visibleColumns = columns.filter(columnShown);
   const summaryColumns = summaryKey ? narrowSummaryColumns(columns).filter(inSummary) : [];
   // 並べ替えできる列を畳んだ幅では、見出しの代わりに表の上の選択で並べ替える（今の並べ替えもここに出す）。
-  const sortSelectId = useId();
-  const sortLabelsResolved = { ...DEFAULT_DATA_TABLE_SORT_LABELS, ...sortLabelOverrides };
   const sortableColumns = onSortChange ? columns.filter((column) => column.sortable) : [];
   const showSortSelect = sortableColumns.some((column) => !columnShown(column));
   // 選択を出しうる表（並べ替えできる列を畳む表）は、選択と表を 1 つのかたまり（`data-data-table-group`）に入れる。
@@ -580,28 +660,10 @@ export function DataTable<T>({
   // sticky の表頭はスクロールすると tbody の上罫線が離れるため、罫線を th の内側に持たせる。
   const headerCellSticky = stickyHeader ? "shadow-[inset_0_-1px_0_var(--color-border)]" : undefined;
 
-  const sortControl = showSortSelect ? (
-    <div data-table-narrow-sort="">
-      <SelectField
-        id={sortSelectId}
-        label={sortLabelsResolved.label}
-        labelPlacement="inline"
-        width="full"
-        value={sort ? `${sort.key}:${sort.direction}` : ""}
-        placeholder={sortLabelsResolved.label}
-        options={sortableColumns.flatMap((column) =>
-          (["asc", "desc"] as const).map((direction) => ({
-            value: `${column.key}:${direction}`,
-            label: sortLabelsResolved.option(typeof column.header === "string" ? column.header : column.key, direction),
-          }))
-        )}
-        onValueChange={(next) => {
-          const separator = next.lastIndexOf(":");
-          onSortChange?.({ key: next.slice(0, separator), direction: next.slice(separator + 1) as SortDirection });
-        }}
-      />
-    </div>
-  ) : null;
+  const sortControl =
+    showSortSelect && onSortChange ? (
+      <DataTableSortSelect columns={sortableColumns} sort={sort} onSortChange={onSortChange} labels={sortLabelOverrides} />
+    ) : null;
 
   const table = (
     <div

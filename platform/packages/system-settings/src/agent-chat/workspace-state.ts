@@ -37,6 +37,8 @@ export const WORKSPACE_FIELDS = {
   lists: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage"],
   // 一覧の表示件数（10 / 25 / 50 / 100。#1891）。ページ番号と同じ一覧の名前。
   listPageSize: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage"],
+  // 一覧の並べ替え（列見出しで選んだ列と向き。#7461）。ページ番号と同じ一覧の名前。
+  listSort: ["skillUpdates", "agents", "runs", "approvals", "tools", "mcpServers", "skills", "evaluationSets", "evaluationResults", "evaluationStability", "evaluationCapabilities", "evaluationJobs", "evaluationCompare", "automations", "feedback", "feedbackSignals", "usage"],
   // 一覧の絞り込みの検索語（SearchField が確定した値。#535 / #808）。
   listSearch: ["agents", "runs", "approvals", "tools", "mcpServers", "skills", "toolPolicy", "automations"],
   // 一覧の状態の絞り込み（実行履歴の状態・承認の保留中 / 判断済み。#808）と、実行履歴の実行者の絞り込み

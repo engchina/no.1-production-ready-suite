@@ -836,6 +836,9 @@ export {
 } from "./components/data/object-actions";
 export {
   DataTable,
+  DataTableSortSelect,
+  isDataTableSort,
+  sortTableRows,
   type DataTableProps,
   type DataTableColumn,
   type DataTableSort,

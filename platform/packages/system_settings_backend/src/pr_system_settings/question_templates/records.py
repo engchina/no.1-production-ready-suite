@@ -10,8 +10,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
+from pr_backend_core.api import ListSort, sort_order_by_sql, sort_rows
 from pr_backend_core.name_order import natural_name_key
-from pr_backend_core.oracle_name_order import name_order_by_sql
+from pr_backend_core.oracle_name_order import name_order_by_sql, natural_name_order_sql
 from pr_backend_core.text_match import contains_match, match_contains_sql, match_terms
 
 from ..auth.errors import SecurityApiError
@@ -83,7 +84,12 @@ class QuestionTemplateQuery:
 
 class QuestionTemplateStore(Protocol):
     def search(
-        self, query: QuestionTemplateQuery, *, limit: int | None = None, offset: int = 0
+        self,
+        query: QuestionTemplateQuery,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        sort: ListSort | None = None,
     ) -> tuple[list[QuestionTemplate], int]: ...
     def get(self, template_id: str) -> QuestionTemplate | None: ...
     def create(self, template: QuestionTemplate) -> None: ...
@@ -108,11 +114,24 @@ class InMemoryQuestionTemplateStore:
         )
 
     def search(
-        self, query: QuestionTemplateQuery, *, limit: int | None = None, offset: int = 0
+        self,
+        query: QuestionTemplateQuery,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        sort: ListSort | None = None,
     ) -> tuple[list[QuestionTemplate], int]:
         with self._lock:
             rows = [row for row in self._rows.values() if self._matches(row, query)]
-        rows.sort(key=lambda row: (natural_name_key(row.name), row.template_id))
+        rows = sort_rows(
+            sorted(rows, key=lambda row: (natural_name_key(row.name), row.template_id)),
+            sort,
+            {
+                "name": lambda row: natural_name_key(row.name),
+                "kind": lambda row: row.kind,
+                "updated_at": lambda row: row.updated_at,
+            },
+        )
         return rows[offset : None if limit is None else offset + limit], len(rows)
 
     def get(self, template_id: str) -> QuestionTemplate | None:
@@ -210,9 +229,24 @@ class OracleQuestionTemplateStore:
             ) from exc
 
     def search(
-        self, query: QuestionTemplateQuery, *, limit: int | None = None, offset: int = 0
+        self,
+        query: QuestionTemplateQuery,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        sort: ListSort | None = None,
     ) -> tuple[list[QuestionTemplate], int]:
         where, binds = _where(query)
+        order_by = sort_order_by_sql(
+            sort,
+            {
+                "name": (natural_name_order_sql("NAME"), "NAME"),
+                # 種類の値（personal / shared）の順。
+                "kind": "CASE WHEN OWNER_USER_UUID IS NULL THEN 1 ELSE 0 END",
+                "updated_at": "UPDATED_AT",
+            },
+            default=name_order_by_sql("NAME", "TEMPLATE_ID"),
+        )
         page = ""
         page_binds: dict[str, int] = {}
         if limit is not None:
@@ -226,7 +260,7 @@ class OracleQuestionTemplateStore:
             total = int(cursor.fetchone()[0])
             cursor.execute(
                 f"SELECT {_COLUMNS} FROM {QUESTION_TEMPLATE_TABLE} WHERE {where} "  # nosec B608
-                f"ORDER BY {name_order_by_sql('NAME', 'TEMPLATE_ID')}{page}",
+                f"ORDER BY {order_by}{page}",
                 {**binds, **page_binds},
                 fetch_lobs=False,  # 行ごとに CLOB を取りに行かない
             )
