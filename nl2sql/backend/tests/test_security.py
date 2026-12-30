@@ -785,6 +785,24 @@ def test_dashboard_permission_is_retired_for_appearance_settings() -> None:
     assert role.permissions == {"menu.settings_appearance"}
 
 
+def test_question_classifier_permission_is_retired_without_replacement() -> None:
+    """消した権限（D-7443）を含むロールも保存でき、代わりの権限は付かない。"""
+
+    assert "menu.question_classifier_models" not in ALL_PERMISSION_CODES
+
+    service = _service()
+    actor, _, _ = _login(service)
+    role = service.create_role(
+        role_code="LEGACY_CLASSIFIER",
+        display_name="旧分類モデル",
+        description="",
+        permissions={"menu.question_classifier_models", "menu.query"},
+        entitlements=[],
+        actor=actor,
+    )
+    assert role.permissions == {"menu.query"}
+
+
 def test_stale_permission_codes_are_hidden_from_role_api_and_principals() -> None:
     service = _service()
     store = service.store
