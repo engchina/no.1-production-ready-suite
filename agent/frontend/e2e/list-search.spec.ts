@@ -314,7 +314,7 @@ test("/agents の主一覧は表示領域に合わせて伸び、小画面は標
   const scroll = page.getByTestId("agents-scroll-region");
   await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
-    const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
+    const count = window.matchMedia("(min-width: 768px)").matches ? 10 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;
   });
   if (mobile) await expect.poll(async () => Math.abs(await delta())).toBeLessThanOrEqual(3);
@@ -338,7 +338,7 @@ test("/skills の主一覧は表示領域に合わせて伸び、小画面は標
   const scroll = page.getByTestId("skills-scroll-region");
   await expect(scroll.locator("tbody tr")).toHaveCount(35);
   const delta = () => scroll.evaluate((node) => {
-    const count = window.matchMedia("(min-width: 768px)").matches ? 8 : 5;
+    const count = window.matchMedia("(min-width: 768px)").matches ? 10 : 5;
     return node.getBoundingClientRect().bottom - node.querySelectorAll("tbody tr")[count - 1].getBoundingClientRect().bottom;
   });
   if (mobile) await expect.poll(async () => Math.abs(await delta())).toBeLessThanOrEqual(3);

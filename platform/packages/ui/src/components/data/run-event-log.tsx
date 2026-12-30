@@ -20,7 +20,7 @@ import { StatusBadge, type StatusVariant } from "./status-badge";
  *
  * - 行は「時刻・種類の印・要約・状態のバッジ・処理時間」だけ。詳細（イベントの種類のコード・ステップ ID・payload・
  *   警告）は行を開いて見る（`button[aria-expanded][aria-controls]` + `DisclosureChevron`。`RunTimeline` と同じ）。
- * - 一覧は表ではない行リストの高さ（`INFORMATION_LIST_SCROLL_CLASS`。md 未満 17.5rem・md 以上 28rem）で止め、
+ * - 一覧は表ではない行リストの高さ（`INFORMATION_LIST_SCROLL_CLASS`。md 未満 17.5rem・md 以上 35rem）で止め、
  *   内側だけを縦にスクロールする（件数でページを伸ばさない）。あふれたときだけ、スクロール領域を Tab で
  *   フォーカスでき（矢印キーで動かせる）、「最初へ」「最新へ」を出す。
  * - 最新の行を見ている（末尾にいる）間に増えたイベントは、末尾に付いて行く（ログの追尾）。途中を読んでいる間は動かさない。

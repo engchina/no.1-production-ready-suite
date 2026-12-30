@@ -278,10 +278,10 @@ async function chooseFilter(page: Page, name: string, option: string) {
   if (sheet) await page.getByRole("button", { name: "絞り込みを閉じる" }).click();
 }
 
-/** 表頭は固定され、表示行数（md 未満 5 行・md 以上 8 行）を超えた行は表の中で縦スクロールする。 */
+/** 表頭は固定され、表示行数（md 未満 5 行・md 以上 10 行）を超えた行は表の中で縦スクロールする。 */
 async function expectScrollsInsideTable(page: Page, region: Locator) {
   await expect(region).toBeVisible();
-  const expectedRows = isNarrow(page) ? 5 : 8;
+  const expectedRows = isNarrow(page) ? 5 : 10;
   const metrics = await region.evaluate((element) => {
     const header = element.querySelector("thead")!;
     const rows = Array.from(element.querySelectorAll('tbody tr[data-row-kind="data"]'));

@@ -64,7 +64,7 @@ export interface ColumnBrowserProps {
   /** 狭い置き場所で上の段へ戻る（製品は `index - 1` の列の選択を外す）。 */
   onBack?: (index: number) => void;
   /**
-   * 広い画面（md 以上）で、列の高さを 8 行から画面の下端まで拡張する（`DataTable` の `growToViewport` と同じ規則。#7065）。
+   * 広い画面（md 以上）で、列の高さを 10 行から画面の下端まで拡張する（`DataTable` の `growToViewport` と同じ規則。#7065）。
    * 画面の本文（`PageBody`）の最後に置くカラムブラウザに渡す。
    */
   growToViewport?: boolean;
@@ -133,7 +133,7 @@ function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: bool
 /**
  * 階層の一覧を列で見るカラムブラウザ（Miller columns。#2141）。段（大分類 → 中分類 → 小分類など）を
  * 左から列に並べ、選んだ項目の下の段を右の列に出す。各列は見出し（段の名前・件数・追加）と、中で縦に
- * スクロールする行の一覧（一覧の表示密度の 5 / 8 行。`growToViewport` は画面の下端まで）を持ち、ページ全体を伸ばさない。
+ * スクロールする行の一覧（一覧の表示密度の 5 / 10 行。`growToViewport` は画面の下端まで）を持ち、ページ全体を伸ばさない。
  *
  * - 置き場所（コンテナ）が 48rem 以上は全列を横に並べる。狭いと表示中の列（`activeColumnId`。省略時は案内の
  *   無い一番右の列）だけを出し、見出しの上の戻るボタンで上の段へ戻る（`onBack`）。
@@ -246,8 +246,8 @@ export function ColumnBrowser({
               data-testid={column.testId}
               className={cn(
                 "min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface",
-                // 下限は見出し（3.5rem）と 8 行（28rem）。項目が少なければ中身の高さのまま。
-                growToViewport && "md:max-h-[max(31.5rem,var(--column-browser-room,0px))]",
+                // 下限は見出し（3.5rem）と 10 行（35rem。低い画面は画面の高さの 70%）。項目が少なければ中身の高さのまま。
+                growToViewport && "md:max-h-[max(min(38.5rem,70dvh),var(--column-browser-room,0px))]",
                 active ? "flex" : "hidden @3xl:flex"
               )}
             >

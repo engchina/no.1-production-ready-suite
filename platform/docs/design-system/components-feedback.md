@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 通知・エラー・読み込み中"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # 共有 UI の部品の参照: 通知・エラー・読み込み中
@@ -193,17 +193,17 @@ export declare function BlockedPageNotice(props: BlockedPageNoticeProps): JSX.El
 
 ```ts
 // packages/ui/src/lib/list-density.ts（NL2SQL の src/lib/list-density.ts から移した。値は同じ）
-INFORMATION_TABLE_VISIBLE_ROWS       // { base: 5, md: 8 } — DataTable の visibleRows
+INFORMATION_TABLE_VISIBLE_ROWS       // { base: 5, md: 10 } — DataTable の visibleRows
 INFORMATION_TABLE_FIXED_VISIBLE_ROWS // 5 — 幅によらず 5 行の一覧
 INFORMATION_TABLE_ROW_CLASS          // "h-[var(--table-row-height)]"（40px。#6150）— DataTable の rowProps の className（行の最小高さ）
 INFORMATION_LIST_ROW_CLASS           // "min-h-[3.5rem]" — 表ではない行リストの行
-INFORMATION_LIST_SCROLL_CLASS        // "max-h-[17.5rem] overflow-auto md:max-h-[28rem]" — 表ではない行リストの 5 / 8 行
-INFORMATION_CARD_LIST_SCROLL_CLASS   // 通常の一覧の1.5倍（md 未満26.25rem・md 以上42rem）
+INFORMATION_LIST_SCROLL_CLASS        // "max-h-[17.5rem] overflow-auto md:max-h-[min(35rem,70dvh)]" — 表ではない行リストの 5 / 10 行
+INFORMATION_CARD_LIST_SCROLL_CLASS   // 長い本文の一覧（md 未満26.25rem・md 以上42rem）
 INFORMATION_COMPACT_LIST_FIVE_ROW_SCROLL_CLASS // "h-56 max-h-56 overflow-auto"
 INFORMATION_TABLE_FOCUS_CLASS        // Tab で到達できるスクロール領域のフォーカスの表示（outline）
 ```
 
-一覧の高さは内容に合わせて使い分けます。短い行は `INFORMATION_LIST_SCROLL_CLASS`（md 未満 17.5rem・md 以上 28rem）、原本プレビュー・本文テキスト・章節ナビゲーション・構造化要素・Chunk の閲覧領域は `INFORMATION_CARD_LIST_SCROLL_CLASS`（md 未満26.25rem・md 以上42rem）を使用します。後者は共有 CSS `information-card-list-scroll` に高さを集約し、通常の一覧の上限の1.5倍とし、画面の高さでは縮めず、短い内容の高さは固定しません。親のペインに収まらない内容は親のスクロールで閲覧します。カードごとには縦の上限を重ねず、一覧全体を 1 つのスクロール領域にします。領域に `tabIndex={0}`・内容を表す `aria-label` と `INFORMATION_TABLE_FOCUS_CLASS` を付け、キーボードでも末尾まで読めるようにします。
+一覧の高さは内容に合わせて使い分けます。短い行は `INFORMATION_LIST_SCROLL_CLASS`（md 未満 17.5rem・md 以上 35rem。低い画面では画面の高さの 70% で止める）、原本プレビュー・本文テキスト・章節ナビゲーション・構造化要素・Chunk の閲覧領域は `INFORMATION_CARD_LIST_SCROLL_CLASS`（md 未満26.25rem・md 以上42rem）を使用します。後者は共有 CSS `information-card-list-scroll` に高さを集約し、通常の一覧より高い上限とし、画面の高さでは縮めず、短い内容の高さは固定しません。親のペインに収まらない内容は親のスクロールで閲覧します。カードごとには縦の上限を重ねず、一覧全体を 1 つのスクロール領域にします。領域に `tabIndex={0}`・内容を表す `aria-label` と `INFORMATION_TABLE_FOCUS_CLASS` を付け、キーボードでも末尾まで読めるようにします。
 
 ```tsx
 /** 見た目は 1 つ: 地は --color-surface-hover、prefers-reduced-motion では点滅しない。 */
@@ -211,7 +211,7 @@ export const SKELETON_CLASS = "animate-pulse rounded-md bg-surface-hover motion-
 export function Skeleton({ className, testId }: { className?: string; testId?: string });
 
 /** 表の形。DataTable と同じ形（外枠と角丸を持つ白い箱。#6241）・表頭（`--button-height-sm`）・行（`--table-row-height`）に列ごとの棒（#6150）。
- *  rows の既定は { base: 5, md: 8 }。md 以上だけの行は CSS（hidden md:flex）で出し分け、最初の描画で高さが決まる。 */
+ *  rows の既定は { base: 5, md: 10 }。md 以上だけの行は CSS（hidden md:flex）で出し分け、最初の描画で高さが決まる。 */
 export function TableSkeleton({ rows, columns = 4, className, testId }: TableSkeletonProps);
 
 /** 表ではない行リスト（カードの行・履歴）の形。角丸の塊を gap-2 で並べる。 */
@@ -267,7 +267,7 @@ export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps
 )}
 ```
 
-`PagedDataTable` の `viewport="bounded"` は、長いセルで 1 行が高くなる表を共通のカード一覧の上限（md 未満 17.5rem、md 以上 28rem）で止めます。表頭固定・ページ送り・縦横スクロールは維持します。既定の `list` は実測の 5 / 8 行、`page` は親でスクロールする全高の表です。
+`PagedDataTable` の `viewport="bounded"` は、長いセルで 1 行が高くなる表を共通のカード一覧の上限（md 未満 17.5rem、md 以上 35rem）で止めます。表頭固定・ページ送り・縦横スクロールは維持します。既定の `list` は実測の 5 / 10 行、`page` は親でスクロールする全高の表です。
 
 クライアント側で全件を持つ一覧は、上の組み合わせを 1 つにした `PagedDataTable` を使います（#265。RAG・Agent が使う）。
 
@@ -312,7 +312,7 @@ const pages = useCursorPages({ resetKey: filters });     // pages.cursor を API
 ```
 
 - 1 ページの件数を選べる一覧は `PageSizeSelect`（`value` / `onValueChange` / `options`（既定 `PAGE_SIZE_OPTIONS` = 10 / 50 / 100）/ `labels`（既定「1 ページの件数」「{n} 件」）。幅は `sm`、`ResultTable` は `xs`）。件数の範囲の文言は `paginationRange(page, pageSize, count, total)`、「さらに読み込む」の失敗の文言は `loadMoreErrorMessage(error, { timeoutMessage, fallback })`。
-- 表ではない行リスト（カードの行・選択と連動する一覧）は `INFORMATION_LIST_SCROLL_CLASS` で 5 / 8 行の高さにし、中をスクロールします。行が表より高くても手書きの `max-h-[…]` にしません（NL2SQL の実行履歴、RAG の chunk・抽出セグメント、#403）。
+- 表ではない行リスト（カードの行・選択と連動する一覧）は `INFORMATION_LIST_SCROLL_CLASS` で 5 / 10 行の高さにし、中をスクロールします。行が表より高くても手書きの `max-h-[…]` にしません（NL2SQL の実行履歴、RAG の chunk・抽出セグメント、#403）。
 - 基準から外す一覧（選択と連動する一覧・カーソル型の「さらに読み込む」・分析の一覧の件数の切り替え）と理由は、UX 契約 `page-archetypes.md` の「一覧の型と、基準から外す例外」にあります。
 
 ---

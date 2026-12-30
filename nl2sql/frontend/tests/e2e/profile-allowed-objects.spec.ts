@@ -483,7 +483,7 @@ async function mockProfileApi(
 
 /**
  * 一覧の高さは手書きの rem ではなく、DataTable の visibleRows（狭い画面は 5 行）の実測で決まる（#403）。
- * 広い画面は 8 行を下限に画面の下端まで伸びる（#7055。main-list-height.spec.ts）。
+ * 広い画面は 10 行を下限に画面の下端まで伸びる（#7055。main-list-height.spec.ts）。
  * 行が表示行数より少なければ、その行数ぶんの高さになる。
  */
 async function expectVisibleRowsMaxHeight(region: Locator, rows: number) {
@@ -1199,7 +1199,7 @@ test("業務プロファイルは表とビューを固定高リストで管理�
   await expect(pickerOption(tableList, "APP.TABLE_01")).toBeChecked();
   await expect(pickerOption(viewList, "APP.VIEW_02")).toBeChecked();
 
-  // 行は共通の ListPicker の選択肢（role=option。#600）。表とビューの一覧は同じ高さ（28rem）で中をスクロールする。
+  // 行は共通の ListPicker の選択肢（role=option。#600）。表とビューの一覧は同じ高さ（35rem）で中をスクロールする。
   const tableScrollRegion = page.getByTestId("profile-allowed-table-list-scroll-region");
   const viewScrollRegion = page.getByTestId("profile-allowed-view-list-scroll-region");
   const [tablePanelBox, viewPanelBox] = await Promise.all([tableList.boundingBox(), viewList.boundingBox()]);
@@ -1221,8 +1221,8 @@ test("業務プロファイルは表とビューを固定高リストで管理�
     scrollHeight: node.scrollHeight,
     overflowY: window.getComputedStyle(node).overflowY,
   }));
-  // md 未満は 5 行（17.5rem）、md 以上は 8 行（28rem）の高さ（一覧の表示密度。#265 / #600）。
-  const expectedListHeight = page.viewportSize()!.width < 768 ? 247 : 394;
+  // md 未満は 5 行（17.5rem）、md 以上は 10 行（35rem）の高さ（一覧の表示密度。#265 / #600）。
+  const expectedListHeight = page.viewportSize()!.width < 768 ? 247 : 492;
   expect(Math.abs(fit.listHeight - expectedListHeight)).toBeLessThanOrEqual(4);
   expect(fit.visibleRows).toBeGreaterThan(0);
   expect(fit.visibleRows).toBeLessThan(fit.totalRows);
@@ -2567,7 +2567,7 @@ test("業務プロファイルの対象オブジェクト空状態はExcelプレ
   await expect(tableList.getByRole("option")).toHaveCount(0);
   await expect(viewList.getByRole("option")).toHaveCount(0);
 
-  // 空の案内は一覧の領域（28rem）の中に出す（候補があるときと同じ高さ。#600）。
+  // 空の案内は一覧の領域（35rem）の中に出す（候補があるときと同じ高さ。#600）。
   const surface = await page.getByTestId("profile-allowed-table-list-scroll-region").evaluate((node) => {
     const style = window.getComputedStyle(node);
     return {
@@ -2578,7 +2578,7 @@ test("業務プロファイルの対象オブジェクト空状態はExcelプレ
       noHorizontalOverflow: node.scrollWidth <= node.clientWidth + 1,
     };
   });
-  const expectedSurfaceHeight = page.viewportSize()!.width < 768 ? 247 : 394;
+  const expectedSurfaceHeight = page.viewportSize()!.width < 768 ? 247 : 492;
   expect(Math.abs(surface.height - expectedSurfaceHeight)).toBeLessThanOrEqual(4);
   expect(surface.borderStyle).toBe("solid");
   expect(surface.backgroundColor).toBe("rgb(255, 255, 255)");

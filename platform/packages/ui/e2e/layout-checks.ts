@@ -1337,9 +1337,9 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
       }
       const bottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
       const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - 6 * rem);
-      // 表示行数の高さ（行が足りない表は、表頭と 8 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
+      // 表示行数の高さ（行が足りない表は、表頭と 10 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
       const rowPx = 40;
-      const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 8 * rowPx);
+      const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 10 * rowPx);
       if (roomPx < cap + rowPx) continue;
       const name =
         table.getAttribute("aria-label") ??

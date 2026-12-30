@@ -1,7 +1,7 @@
 /**
  * テストの終わりに、広い画面の主な一覧の表が画面の下端まで伸びる指定（`growToViewport`）を持つことを確かめる（#7055）。
  *
- * 主な一覧の表に `visibleRows` だけを渡すと、画面の下に余白を残したまま 8 行で止まる。lint は「高さの指定があるか」しか
+ * 主な一覧の表に `visibleRows` だけを渡すと、画面の下に余白を残したまま 10 行で止まる。lint は「高さの指定があるか」しか
  * 見られず、主な一覧かどうかは画面の配置で決まるので、すべてのテストの終わりの画面で `findShortMainLists`
  * （`layout-checks.ts`。見ない表の条件もそこに書く）を見る。
  *
@@ -45,7 +45,7 @@ export function withMainListHeightCheck<T>(base: T): T {
       }
       if (found.length === 0) return;
       throw new Error(
-        "広い画面の主な一覧の表が、下に余白があるのに 8 行で止まります（#7055）。表に growToViewport を渡してください" +
+        "広い画面の主な一覧の表が、下に余白があるのに 10 行で止まります（#7055）。表に growToViewport を渡してください" +
           "（docs/agents/ui.md「一覧」。後ろに保存などの操作がある表・詳細の中の小さな表は対象外）: " +
           JSON.stringify(found)
       );

@@ -2695,7 +2695,7 @@ async function expectQuestionClamp(locator: Locator, fullText: string, lines: nu
 const SPLIT_PANE_RENDER_TIMEOUT_MS = 15_000;
 
 function expectedInformationRows(testInfo: TestInfo) {
-  return testInfo.project.name === "mobile-375" ? 5 : 8;
+  return testInfo.project.name === "mobile-375" ? 5 : 10;
 }
 
 async function expectInformationTableRowLimit(
@@ -17563,7 +17563,7 @@ for (const targetCount of [1, 12]) {
       rem: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
       desktop: matchMedia("(min-width: 768px)").matches,
     }));
-    expect(metrics.maxHeight).toBeCloseTo((metrics.desktop ? 28 : 17.5) * metrics.rem, 0);
+    expect(metrics.maxHeight).toBeCloseTo((metrics.desktop ? 35 : 17.5) * metrics.rem, 0);
     expect(metrics.height).toBeLessThanOrEqual(metrics.maxHeight + 1);
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.width + 1);
     await expectNoHorizontalScroll(page);

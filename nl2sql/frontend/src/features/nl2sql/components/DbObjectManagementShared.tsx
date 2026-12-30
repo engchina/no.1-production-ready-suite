@@ -187,7 +187,7 @@ export function dbAdminExecuteFailureMessage(result: DbAdminExecuteData, fallbac
 
 export type DbManagementLoadingSkeletonVariant = "list" | "detail" | "compact";
 
-// 一覧の行の最小高さ。表示行数（5/8 行）は DataTable の visibleRows が表頭と行の実測から決める。
+// 一覧の行の最小高さ。表示行数（5/10 行）は DataTable の visibleRows が表頭と行の実測から決める。
 export const DB_OBJECT_GRID_ROW_CLASS = INFORMATION_TABLE_ROW_CLASS;
 
 /** 読込スケルトンの棒の data-testid（e2e が形と数を確かめる）。棒は共有の Skeleton をそのまま使う。 */
@@ -596,7 +596,7 @@ export function DbSingleObjectPickerList({
   noResultsTitle: string;
   noResultsHint: string;
   dataTestId?: string;
-  /** 表示行数（既定: モバイル 5 行・md 以上 8 行）。 */
+  /** 表示行数（既定: モバイル 5 行・md 以上 10 行）。 */
   visibleRows?: DataTableVisibleRows;
   onSelect: (item: DbObjectPickerItem) => void;
   selectAriaLabel?: (item: DbObjectPickerItem) => string;
@@ -1041,7 +1041,7 @@ export function DbObjectListDetail({
             />
           </div>
         ) : (
-          // 全幅の表。表頭を固定し、md 未満 5 行・md 以上 8 行（画面の高さまで伸ばす）の中で縦にスクロールする（#4645）。
+          // 全幅の表。表頭を固定し、md 未満 5 行・md 以上 10 行（画面の高さまで伸ばす）の中で縦にスクロールする（#4645）。
           <div className="grid min-w-0 gap-2">
             {refreshIndicator}
             {actionResult}

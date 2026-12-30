@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 根拠・原文のプレビュー"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-26
+updated: 2026-12-30
 ---
 
 # 共有 UI の部品の参照: 根拠・原文のプレビュー
@@ -130,7 +130,7 @@ const focus = evidencePreviewFocus(chunkMetadata);   // 最初のページ・bbo
 
 ### `ViewportScrollRegion`
 
-カードの主一覧を標準の 5 / 8 行相当の上限で縦スクロールにする。desktop では主一覧の `DataTable.growToViewport` と同様に、スクロール位置を差し引いた表示領域の下余白まで上限を伸ばす。小さな画面では標準密度を維持する。`RunHistoryTable.growToViewport` は同じ指定を内側の `DataTable` に渡す。
+カードの主一覧を標準の 5 / 10 行相当の上限で縦スクロールにする。desktop では主一覧の `DataTable.growToViewport` と同様に、スクロール位置を差し引いた表示領域の下余白まで上限を伸ばす。小さな画面では標準密度を維持する。`RunHistoryTable.growToViewport` は同じ指定を内側の `DataTable` に渡す。
 
 ### TraceExplorer
 

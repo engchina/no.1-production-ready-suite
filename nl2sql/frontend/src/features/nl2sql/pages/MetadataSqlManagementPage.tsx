@@ -35,6 +35,8 @@ import {
   isFilterActive,
   useActionPending,
   matchesQuery,
+  INFORMATION_TABLE_FIXED_VISIBLE_ROWS,
+  INFORMATION_TABLE_VISIBLE_ROWS,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
@@ -1332,7 +1334,7 @@ function SamplingRulesTable({
         scrollAriaLabel={t("metadataSql.sampling.scrollLabel")}
         scrollTestId={`${pageId}-sampling-table`}
         stickyHeader
-        visibleRows={8}
+        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
         dense
       />
     </section>
@@ -1400,7 +1402,7 @@ function annotationOverwritesItem(pageId: string, overwrites: AnnotationOverwrit
           getRowKey={(row) => `${row.object_name}.${row.column_name}.${row.annotation_name}`}
           tableClassName="w-full min-w-[36rem] table-fixed"
           scrollAriaLabel={t("metadataSql.overwrites.scrollLabel")}
-          visibleRows={6}
+          visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS}
           dense
         />
       </div>

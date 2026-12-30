@@ -625,7 +625,7 @@ const WIDE_ONLY = "hidden @4xl:table-cell";
  *   キーボードの導線（Tab → Enter）と新しいタブで開く導線を持つ。行のクリックは補助。
  * - 置き場所が 56rem 未満（375px・狭いパネル・タブレット）は、題名と操作の 2 列にし、状態・日時・所要時間・実行者を
  *   題名の下の 1 行にまとめる（container query。横スクロールさせない）。
- * - 表頭の固定と 5 / 8 行の高さ（`stickyHeader` + `visibleRows`）は一覧の基準どおり。ページ送りは表の直下に製品が置く
+ * - 表頭の固定と 5 / 10 行の高さ（`stickyHeader` + `visibleRows`）は一覧の基準どおり。ページ送りは表の直下に製品が置く
  *   （サーバーの offset 型 `OffsetPagination`。既定の件数は `DEFAULT_PAGE_SIZE`）。
  */
 export function RunHistoryTable<T>({

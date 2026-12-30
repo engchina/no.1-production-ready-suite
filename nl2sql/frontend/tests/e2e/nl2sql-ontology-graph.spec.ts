@@ -1717,7 +1717,7 @@ test("サーバ検索結果のヒット一覧は最大高さを超えると縦�
 
   const hitList = playground.getByTestId("ontology-playground-server-hits");
   await expect(hitList.locator("li")).toHaveCount(12);
-  // 共通の行リストの高さ（ListScrollRegion。md 未満 17.5rem・md 以上 28rem）で、一覧の中だけをスクロールする（#4636）。
+  // 共通の行リストの高さ（ListScrollRegion。md 未満 17.5rem・md 以上 35rem）で、一覧の中だけをスクロールする（#4636）。
   const hits = hitList.locator("xpath=ancestor::*[@data-list-scroll-region][1]");
   const metrics = await hits.evaluate((el) => ({
     clientHeight: el.clientHeight,
@@ -1728,7 +1728,7 @@ test("サーバ検索結果のヒット一覧は最大高さを超えると縦�
     wide: innerWidth >= 768,
   }));
   expect(metrics.overflowY).toBe("auto");
-  expect(metrics.maxHeightPx).toBeCloseTo((metrics.wide ? 28 : 17.5) * metrics.remPx, 0);
+  expect(metrics.maxHeightPx).toBeCloseTo((metrics.wide ? 35 : 17.5) * metrics.remPx, 0);
   expect(metrics.clientHeight).toBeLessThanOrEqual(metrics.maxHeightPx + 1);
   expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
   await hits.evaluate((el) => {

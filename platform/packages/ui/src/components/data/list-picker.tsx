@@ -197,7 +197,7 @@ export interface ListPickerProps {
    * （design-system README §4「カード内の操作行」: 区切り線の下に左寄せ、primary → secondary）。
    */
   actions?: ReactNode;
-  /** 一覧の高さを 5 / 8 行に固定する（並べた 2 つの一覧の高さをそろえるとき）。既定は候補の数に合わせて 5 / 8 行まで。 */
+  /** 一覧の高さを 5 / 10 行に固定する（並べた 2 つの一覧の高さをそろえるとき）。既定は候補の数に合わせて 5 / 10 行まで。 */
   fixedHeight?: boolean;
   /**
    * 置かれた縦の領域を埋める（#5279。一覧から選んで追加するシートの中）。一覧の高さを行数で決めず、候補の分の高さで
@@ -250,7 +250,7 @@ const ITEM_ROW_LAYOUT_CLASS = cn(
   "[grid-template-areas:'check_label_reason_meta''check_description_reason_meta']",
   "@max-lg/list-picker:[grid-template-areas:'check_label_label_label''check_description_reason_meta']"
 );
-const FIXED_VIEWPORT_CLASS = "h-[17.5rem] overflow-auto md:h-[28rem]";
+const FIXED_VIEWPORT_CLASS = "h-[17.5rem] overflow-auto md:h-[min(35rem,70dvh)]";
 /**
  * 領域を埋める一覧（`fill`）。高さは候補の分（少なければ短く、空の枠を残さない）で、残りの高さを超えたら縮めて中をスクロールする。
  */
@@ -271,7 +271,7 @@ function rootFontSize() {
  * - **一覧**: 選択肢の listbox（`aria-multiselectable`、`aria-checked`）。グループごとに見出し（一括選択のボタン）と listbox を置く。
  *   Tab で listbox に入り、↑↓ / Home / End / PageUp / PageDown で移動、Space（Enter）で選択を切り替える。
  *   グループの端で ↑↓ を押すと、隣のグループへ移る。
- *   表示は 5 / 8 行の高さで中をスクロールし、読み込んだ候補が 100 行を超えると見えている行だけを描く（仮想スクロール）。
+ *   表示は 5 / 10 行の高さで中をスクロールし、読み込んだ候補が 100 行を超えると見えている行だけを描く（仮想スクロール）。
  * - **フッター**: 「N / M 件を表示、選択 K 件」と「さらに読み込む」（読み込みの失敗は再試行付きの Banner）。
  *
  * 少数（数十件まで）から選ぶ場合はこの部品ではなく、検索できる選択欄（combobox）を使う（UX 契約 page-archetypes.md）。

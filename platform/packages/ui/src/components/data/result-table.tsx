@@ -481,7 +481,7 @@ export function ResultTable({
           getRowKey={(row) => row.index}
           rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
           ariaLabel={labels.tableLabel}
-          // 表頭を固定し、md 未満 5 行・md 以上 8 行を超える行と横に広い列は表の中でスクロールする
+          // 表頭を固定し、md 未満 5 行・md 以上 10 行を超える行と横に広い列は表の中でスクロールする
           // （吹き出し・会話の欄を伸ばさない）。
           stickyHeader
           // 列を比べる表なので、狭い画面でも列を畳まない（#6297）。

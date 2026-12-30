@@ -2,18 +2,18 @@
  * 一覧の表示密度（3 製品で共通。NL2SQL の基準、#265）。
  *
  * 件数が多い一覧は DataTable の `stickyHeader` + `visibleRows` で表の中を縦スクロールにし、
- * ページ全体を伸ばさない。表示行数は md（48rem）未満 5 行・md 以上 8 行。行の最小高さは、表が `--table-row-height`（40px。#6150）、
+ * ページ全体を伸ばさない。表示行数は md（48rem）未満 5 行・md 以上 10 行。行の最小高さは、表が `--table-row-height`（40px。#6150）、
  * 表ではない行リストが 3.5rem。
  * 製品で行数や高さの数値を書かず、ここの定数を使う。
  */
 export const INFORMATION_LIST_VISIBLE_ROWS = {
   mobile: 5,
-  desktop: 8,
+  desktop: 10,
   rowHeightRem: 3.5,
   headerHeightRem: 2.5,
 } as const;
 
-/** 共有 DataTable の visibleRows に渡す一覧の表示行数（md 未満 5 行・md 以上 8 行）。高さは表頭と行の実測で決まる。 */
+/** 共有 DataTable の visibleRows に渡す一覧の表示行数（md 未満 5 行・md 以上 10 行）。高さは表頭と行の実測で決まる。 */
 export const INFORMATION_TABLE_VISIBLE_ROWS = {
   base: INFORMATION_LIST_VISIBLE_ROWS.mobile,
   md: INFORMATION_LIST_VISIBLE_ROWS.desktop,
@@ -28,10 +28,10 @@ export const INFORMATION_TABLE_ROW_CLASS = "h-[var(--table-row-height)]";
 /** 表ではない行リスト（カードの行）の最小高さ。 */
 export const INFORMATION_LIST_ROW_CLASS = "min-h-[3.5rem]";
 
-/** 表ではない行リストを md 未満 5 行・md 以上 8 行の高さで縦スクロールにする。 */
-export const INFORMATION_LIST_SCROLL_CLASS = "max-h-[17.5rem] overflow-auto [scrollbar-gutter:stable] md:max-h-[28rem]";
+/** 表ではない行リストを md 未満 5 行・md 以上 10 行の高さで縦スクロールにする。低い画面では画面の高さの 70% で止める（#7437）。 */
+export const INFORMATION_LIST_SCROLL_CLASS = "max-h-[17.5rem] overflow-auto [scrollbar-gutter:stable] md:max-h-[min(35rem,70dvh)]";
 
-/** 本文を含む高い一覧用。通常の一覧の1.5倍（md 未満26.25rem・md 以上42rem）を上限とし、短い内容は伸ばさない。 */
+/** 本文を含む高い一覧用。md 未満26.25rem・md 以上42rem を上限とし、短い内容は伸ばさない。 */
 export const INFORMATION_CARD_LIST_SCROLL_CLASS = "information-card-list-scroll";
 
 /** 画面幅によらず 5 行の高さで縦スクロールにする小さな行リスト。 */

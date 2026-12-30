@@ -299,7 +299,7 @@ export function DbObjectColumnsTable({
       tableClassName={showComment ? "w-full min-w-[44rem] table-fixed" : "w-full min-w-[36rem] table-fixed"}
       scrollAriaLabel={t("dbAdmin.detail.columnsScrollLabel")}
       scrollTestId="db-admin-detail-columns"
-      // 列が数百あってもページ全体を伸ばさない。表頭を固定し、8 行以上・画面の下端までの高さで表の中をスクロールする
+      // 列が数百あってもページ全体を伸ばさない。表頭を固定し、10 行以上・画面の下端までの高さで表の中をスクロールする
       // （#4636。以前は詳細と一緒にページがスクロールした。#2281）。
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}

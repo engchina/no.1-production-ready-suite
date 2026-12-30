@@ -3320,7 +3320,7 @@ test("SYSTEM_ADMIN は権限管理で業務プロファイル利用権限を設�
   await expect(profileListbox).toHaveAttribute("tabindex", "0");
   const desktopScrollState = await readProfileAccessScrollState();
   expect(desktopScrollState.maxHeight).toBeCloseTo(
-    28 * desktopScrollState.rootFontSize,
+    35 * desktopScrollState.rootFontSize,
     0
   );
   expect(desktopScrollState.clientHeight).toBeLessThanOrEqual(
@@ -4985,7 +4985,7 @@ test("DeepSec は構造化データ権限をロール別に編集する", { tag:
         comment: "",
         sample_values: [],
       },
-      // 列の選択の格子が共通の行リストの高さ（md 以上 28rem）を超えてスクロールする数（#4636）。
+      // 列の選択の格子が共通の行リストの高さ（md 以上 35rem）を超えてスクロールする数（#4636）。
       ...Array.from({ length: 45 }, (_, index) => ({
         column_name: `AUDIT_COLUMN_${String(index + 1).padStart(2, "0")}`,
         logical_name: `監査列${index + 1}`,
@@ -5141,10 +5141,10 @@ test("DeepSec は構造化データ権限をロール別に編集する", { tag:
     .poll(() =>
       roleList.evaluate((node) => ({
         scrolls: node.scrollHeight > node.clientHeight + 1,
-        // 共通の行リストの高さ（md 未満 17.5rem・md 以上 28rem。#4636）。
+        // 共通の行リストの高さ（md 未満 17.5rem・md 以上 35rem。#4636）。
         bounded:
           node.clientHeight <=
-          (window.innerWidth >= 768 ? 28 : 17.5) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize) + 1,
+          (window.innerWidth >= 768 ? 35 : 17.5) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize) + 1,
       }))
     )
     .toEqual({ scrolls: true, bounded: true });
@@ -6069,6 +6069,12 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
           passed: true,
           detail: "ADMIN.DEPARTMENT: enabled VPD/RLS policies are not present.",
         },
+        // 一覧の高さ（10 行ぶん）を超えてスクロールする件数にする。
+        {
+          key: "vpd_policy:employee",
+          passed: true,
+          detail: "ADMIN.EMPLOYEE: enabled VPD/RLS policies are not present.",
+        },
         {
           key: "data_grant:department",
           passed: true,
@@ -6178,9 +6184,9 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
       wide: window.innerWidth >= 768,
     };
   });
-  // 共通の行リストの高さ（md 未満 17.5rem・md 以上 28rem。#4636）。
+  // 共通の行リストの高さ（md 未満 17.5rem・md 以上 35rem。#4636）。
   expect(verificationScrollState.maxHeight).toBeCloseTo(
-    (verificationScrollState.wide ? 28 : 17.5) * verificationScrollState.rootFontSize,
+    (verificationScrollState.wide ? 35 : 17.5) * verificationScrollState.rootFontSize,
     0
   );
   expect(verificationScrollState.clientHeight).toBeLessThanOrEqual(

@@ -1002,7 +1002,7 @@ test("Excel の四列を全幅で表示し、長い 1 行も表の中で縦横�
   expect(Math.abs((uploadBox?.width ?? 0)-(formBox?.width ?? 0))).toBeLessThanOrEqual(1);
   const checkBounds = async (region: Locator) => {
     const box=await region.evaluate(node=>({height:node.clientHeight,content:node.scrollHeight,
-      cap:parseFloat(getComputedStyle(document.documentElement).fontSize)*(matchMedia("(min-width: 48rem)").matches?28:17.5)}));
+      cap:parseFloat(getComputedStyle(document.documentElement).fontSize)*(matchMedia("(min-width: 48rem)").matches?35:17.5)}));
     expect(Math.abs(box.height-box.cap)).toBeLessThanOrEqual(2);
     expect(box.content).toBeGreaterThan(box.height);
     await region.evaluate(node=>node.scrollTo({top:node.scrollHeight,left:node.scrollWidth}));

@@ -95,7 +95,7 @@ async function mockDatabasePage(page: Page, user = systemAdminMe) {
 }
 
 function expectedInformationRows(testInfo: TestInfo) {
-  return testInfo.project.name === "mobile-375" ? 5 : 8;
+  return testInfo.project.name === "mobile-375" ? 5 : 10;
 }
 
 test.beforeEach(async ({ page }) => {
@@ -296,7 +296,7 @@ test("Oracle RDF Network 管理カードと API 呼び出しを表示しない",
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("詳細表はデスクトップ8行・モバイル5行の高さに収め、次行から内部スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("詳細表はデスクトップ10行・モバイル5行の高さに収め、次行から内部スクロールする", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const expectedRows = expectedInformationRows(testInfo);
   let objectCount = expectedRows;
   await page.route("**/api/settings/database/system-tables", (route) =>

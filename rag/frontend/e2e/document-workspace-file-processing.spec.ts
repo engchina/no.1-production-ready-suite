@@ -2421,7 +2421,7 @@ test("chunk が多い場合は高カード用の上限で中をスクロール�
   await expect(list.getByRole("button")).toHaveCount(25);
   const metrics = await list.evaluate((element) => ({
     maxHeight: Number.parseFloat(getComputedStyle(element).maxHeight),
-    expected: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * (matchMedia("(min-width: 48rem)").matches ? 28 : 17.5) * 1.5,
+    expected: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * (matchMedia("(min-width: 48rem)").matches ? 42 : 26.25),
     scrollable: element.scrollHeight > element.clientHeight + 1,
   }));
   expect(Math.abs(metrics.maxHeight - metrics.expected)).toBeLessThanOrEqual(1);
