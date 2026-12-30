@@ -609,7 +609,7 @@ async def test_job_records_timed_out_case_with_stage_and_continues(
             seen.append((completed_cases, current_case_id))
             await progress(completed_cases=completed_cases, current_case_id=current_case_id)
 
-        metrics = await runner.run(cases=cases, top_k=3, time_budget_seconds=3600, progress=spy)
+        metrics = await runner.run(cases=cases, time_budget_seconds=3600, progress=spy)
         return EvaluationJobOutcome(result=metrics.model_dump(mode="json"))
 
     submitted = await service.submit(
@@ -639,13 +639,12 @@ async def api_client(service: EvaluationJobService) -> AsyncIterator[httpx.Async
         yield client
 
 
-def _case(case_id: str, *, replies: int = 0) -> EvaluationCase:
+def _case(case_id: str) -> EvaluationCase:
     return EvaluationCase.model_validate(
         {
             "id": case_id,
             "query": "承認条件は?",
             "relevant_document_ids": [],
-            "turns": [{"reply": f"返答 {index}"} for index in range(replies)],
         }
     )
 
@@ -690,7 +689,6 @@ def _run_body() -> dict[str, Any]:
             {"id": "c1", "query": "承認条件は?", "relevant_document_ids": []},
             {"id": "c2", "query": "申請期限は?", "relevant_document_ids": []},
         ],
-        "top_k": 5,
     }
 
 

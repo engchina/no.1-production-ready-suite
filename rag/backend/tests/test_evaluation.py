@@ -9,9 +9,9 @@ import pytest
 from pydantic import ValidationError
 from pytest import LogCaptureFixture, MonkeyPatch
 
+from app.api.routes.evaluation import _execute_run
 from app.config import (
     OCI_ENTERPRISE_AI_TIMEOUT_MAX_SECONDS,
-    RAG_ANSWER_TIMEOUT_MAX_SECONDS,
     Settings,
     get_settings,
 )
@@ -19,7 +19,6 @@ from app.main import app
 from app.rag.evaluation import (
     EVALUATION_CASE_ERROR_MESSAGE,
     EvaluationRunner,
-    evaluation_settings,
     is_abstained,
     summarize_answer_judgement,
 )
@@ -34,7 +33,7 @@ from app.schemas.evaluation import (
     EvaluationCase,
     EvaluationEvidence,
     EvaluationMetrics,
-    EvaluationRagOverrides,
+    EvaluationRunRequest,
     EvaluationThresholds,
 )
 from app.schemas.search import (
@@ -155,8 +154,6 @@ async def test_evaluation_runner_computes_metrics_by_perspective() -> None:
                 standard_answer="合成の標準回答",
             )
         ],
-        top_k=5,
-        filters={"status": "indexed"},
     )
     assert metrics.required_evidence_recall == 1.0
     assert metrics.mrr == 1.0
@@ -184,9 +181,6 @@ async def test_evaluation_runner_computes_metrics_by_perspective() -> None:
         *EVALUATION_METRIC_NAMES,
         *EVALUATION_REPORT_ONLY_METRIC_NAMES,
     }
-    assert metrics.reasoning_type_breakdown == {}
-    assert metrics.hops_breakdown == {}
-    assert metrics.split_breakdown == {}
     assert metrics.passed is True
     assert metrics.threshold_failures == []
     assert metrics.failure_reason_counts == {}
@@ -201,8 +195,9 @@ async def test_evaluation_runner_computes_metrics_by_perspective() -> None:
     assert result.answer_correctness == 1.0
     assert result.answer_evaluation is not None
     assert result.failure_reasons == []
-    assert pipeline.requests[0].top_k == 5
-    assert pipeline.requests[0].filters == {"status": "INDEXED"}
+    # 検索の件数は RAG 検索と同じ全体設定の既定で、絞り込みは付けない（#7479）。
+    assert pipeline.requests[0].top_k == get_settings().rag_search_top_k_default
+    assert pipeline.requests[0].filters == {}
 
 
 async def test_search_only_evaluation_measures_retrieval_without_judging() -> None:
@@ -219,7 +214,7 @@ async def test_search_only_evaluation_measures_retrieval_without_judging() -> No
     runner = EvaluationRunner(pipeline=pipeline, answer_judge=judge)
 
     result = await runner.run(
-        cases=[case], top_k=5, thresholds=thresholds, answer_model_id="m", generate_answer=False
+        cases=[case], thresholds=thresholds, answer_model_id="m", generate_answer=False
     )
 
     assert [(item.generate_answer, item.model_id) for item in pipeline.requests] == [(False, None)]
@@ -228,42 +223,6 @@ async def test_search_only_evaluation_measures_retrieval_without_judging() -> No
     assert result.mrr is not None
     assert result.applied_thresholds == {"mrr": 0.1}
     assert result.passed is True
-
-
-async def test_evaluation_runner_passes_knowledge_base_scope_to_search_request() -> None:
-    """評価 runner は KB スコープを SearchRequest へ伝播する。"""
-    pipeline = StubPipeline()
-    runner = EvaluationRunner(pipeline=pipeline)
-
-    await runner.run(
-        cases=[EvaluationCase(id="case-1", query="承認条件")],
-        top_k=5,
-        knowledge_base_ids=["kb-1", "kb-2"],
-    )
-
-    request = pipeline.requests[0]
-    assert request.knowledge_base_ids == ["kb-1", "kb-2"]
-    assert request.filters["knowledge_base_id"] == "kb-1,kb-2"
-
-
-async def test_evaluation_runner_includes_superseded_documents_only_for_marked_cases() -> None:
-    """旧版も検索するケース（版の比較。#1366）だけ include_superseded=true を足す。"""
-    pipeline = StubPipeline()
-    runner = EvaluationRunner(pipeline=pipeline)
-
-    await runner.run(
-        cases=[
-            EvaluationCase(id="current", query="今の承認の期限"),
-            EvaluationCase(id="versions", query="旧版との違い", include_superseded=True),
-        ],
-        top_k=5,
-        filters={"status": "indexed"},
-    )
-
-    assert [request.filters for request in pipeline.requests] == [
-        {"status": "INDEXED"},
-        {"status": "INDEXED", "include_superseded": "true"},
-    ]
 
 
 async def test_metrics_skip_cases_without_expectations() -> None:
@@ -278,7 +237,6 @@ async def test_metrics_skip_cases_without_expectations() -> None:
             ),
             EvaluationCase(id="document-only", query="合成の質問", relevant_document_ids=["doc-2"]),
         ],
-        top_k=5,
     )
     assert metrics.metric_case_counts["required_evidence_recall"] == 1
     assert metrics.required_evidence_recall == 1
@@ -324,7 +282,6 @@ async def test_retrieval_metrics_are_document_level_not_chunk_level() -> None:
 
     metrics = await runner.run(
         cases=[EvaluationCase(id="case-duplicate", query="A", relevant_document_ids=["doc-a"])],
-        top_k=3,
     )
 
     assert metrics.mrr is not None
@@ -372,7 +329,6 @@ async def test_evaluation_case_result_exposes_miss_diagnostics() -> None:
                 ],
             )
         ],
-        top_k=5,
     )
     assert metrics.required_evidence_recall == metrics.mrr == 0
     assert metrics.answer_correctness is None
@@ -399,7 +355,6 @@ async def test_evaluation_runner_reports_threshold_failures() -> None:
                 ],
             )
         ],
-        top_k=5,
         thresholds=resolve_evaluation_suite("standard"),
     )
     assert metrics.passed is False
@@ -445,7 +400,6 @@ async def test_expected_refusal_case_passes_every_suite(suite: str) -> None:
                 standard_answer="資料に記載がないため答えられないと伝える。",
             )
         ],
-        top_k=5,
         thresholds=EvaluationThresholds(
             answer_correctness=resolve_evaluation_suite(suite).answer_correctness
         ),
@@ -475,7 +429,6 @@ async def test_answerable_case_with_no_results_counts_unexpected_refusal() -> No
                 standard_answer="合成の標準回答",
             )
         ],
-        top_k=5,
     )
     assert metrics.mrr == 0
     assert metrics.answer_correctness == 0
@@ -494,57 +447,9 @@ async def test_unanswerable_case_answered_counts_unexpected_answer() -> None:
                 standard_answer="資料に記載がないため答えられないと伝える。",
             )
         ],
-        top_k=5,
     )
     assert metrics.answer_correctness == 0
     assert metrics.case_results[0].failure_reasons == ["answer_failed"]
-
-
-async def test_category_breakdown_summarizes_results_per_category() -> None:
-    metrics = await EvaluationRunner(
-        pipeline=StubPipeline(),
-        answer_judge=FakeJudge(
-            [_completed_judgement(), {**_completed_judgement(), "answer_correctness": 0}]
-        ),
-    ).run(
-        cases=[
-            EvaluationCase(
-                id="answer",
-                query="合成の質問",
-                category="document_answerable",
-                standard_answer="合成の標準回答",
-            ),
-            EvaluationCase(
-                id="hold",
-                query="合成の質問",
-                category="knowledge_missing",
-                standard_answer="資料に記載がないため答えられないと伝える。",
-            ),
-            EvaluationCase(id="none", query="合成の質問"),
-        ],
-        top_k=5,
-    )
-    assert [result.category for result in metrics.case_results] == [
-        "document_answerable",
-        "knowledge_missing",
-        None,
-    ]
-    assert metrics.category_breakdown["document_answerable"].case_count == 1
-    assert metrics.category_breakdown["document_answerable"].metrics["answer_correctness"] == 1
-    assert metrics.category_breakdown["knowledge_missing"].metrics["answer_correctness"] == 0
-    assert metrics.category_breakdown["uncategorized"].metrics["answer_correctness"] is None
-    assert set(metrics.category_breakdown["uncategorized"].metrics) == {
-        *EVALUATION_METRIC_NAMES,
-        *EVALUATION_REPORT_ONLY_METRIC_NAMES,
-    }
-
-
-async def test_category_breakdown_is_empty_without_categories() -> None:
-    runner = EvaluationRunner(pipeline=StubPipeline())
-    metrics = await runner.run(cases=[EvaluationCase(id="c", query="承認条件")], top_k=5)
-    assert metrics.category_breakdown == {}
-    with pytest.raises(ValidationError):
-        EvaluationCase.model_validate({"id": "c", "query": "q", "category": "unknown"})
 
 
 def test_is_abstained_uses_answer_record_insufficient_reason() -> None:
@@ -570,16 +475,6 @@ def test_is_abstained_uses_answer_record_insufficient_reason() -> None:
     assert is_abstained(partial) is False
 
 
-def test_expects_answer_is_inferred_from_expectations() -> None:
-    assert EvaluationCase(id="a", query="q").expects_answer is False
-    assert EvaluationCase(id="b", query="q", required_answer_points=["x"]).expects_answer
-    assert EvaluationCase(id="c", query="q", standard_answer="答え").expects_answer
-    assert not EvaluationCase(id="d", query="q", standard_answer="   ").expects_answer
-    assert not EvaluationCase(
-        id="e", query="q", relevant_document_ids=["doc"], answerable=False
-    ).expects_answer
-
-
 async def test_standard_answer_case_is_judged_with_answer_record() -> None:
     judge = FakeJudge(_completed_judgement())
     pipeline = StubPipeline()
@@ -595,10 +490,8 @@ async def test_standard_answer_case_is_judged_with_answer_record() -> None:
                 id="no-standard",
                 query="合成の質問",
                 relevant_document_ids=["doc-1"],
-                required_answer_points=["合成の必須要点"],
             ),
         ],
-        top_k=5,
         thresholds=resolve_evaluation_suite("strict"),
     )
     # 標準回答の無いケースは LLM で判定しない（#4781）。
@@ -610,7 +503,6 @@ async def test_standard_answer_case_is_judged_with_answer_record() -> None:
         "actual_responses": [
             {"question": "合成の質問", "answer_text": EVALUATION_INPUT["answer_text"]}
         ],
-        "answer_points": [],
     }
     assert call["standard_answer"] == "合成の標準回答"
     assert call["timeout_seconds"] == OCI_ENTERPRISE_AI_TIMEOUT_MAX_SECONDS
@@ -636,7 +528,6 @@ async def test_incorrect_judgement_fails_the_case_and_the_threshold() -> None:
                 standard_answer="承認者は部長です。",
             )
         ],
-        top_k=5,
         thresholds=resolve_evaluation_suite("standard"),
     )
 
@@ -670,7 +561,6 @@ async def test_incomplete_judgement_is_not_counted_and_fails_the_gate(
                 standard_answer="承認者は部長です。",
             )
         ],
-        top_k=5,
     )
 
     judgement = metrics.case_results[0].answer_evaluation
@@ -689,7 +579,6 @@ async def test_judgement_is_unavailable_without_answer_record_input() -> None:
         cases=[
             EvaluationCase(id="synthetic", query="合成の質問", standard_answer="合成の標準回答")
         ],
-        top_k=5,
     )
     judgement = metrics.case_results[0].answer_evaluation
     assert judgement is not None and judgement.status == "completed"
@@ -701,7 +590,6 @@ async def test_judgement_is_unavailable_without_answer_record_input() -> None:
         "question",
         "answer_text",
         "actual_responses",
-        "answer_points",
     }
     assert metrics.metric_case_counts["answer_correctness"] == 1
 
@@ -725,10 +613,37 @@ def test_saved_legacy_metrics_still_validate() -> None:
         }
         & payload.keys()
     )
+    # 画面で使えない項目（区分・種類・往復など。#7479）のある保存済みの結果も開ける。
     legacy = EvaluationMetrics.model_validate(
-        {"case_count": 1, "response_decision_accuracy": 1.0, "decision_breakdown": {}}
+        {
+            "case_count": 1,
+            "mrr": 0.5,
+            "response_decision_accuracy": 1.0,
+            "decision_breakdown": {},
+            "category_breakdown": {"knowledge_missing": {"case_count": 1}},
+            "split_breakdown": {"dev": {"case_count": 1}},
+            "hops_breakdown": {"2": {"case_count": 1}},
+            "case_results": [
+                {
+                    "case_id": "c",
+                    "trace_id": "t",
+                    "category": "knowledge_missing",
+                    "split": "dev",
+                    "reasoning_type": "bridge",
+                    "hops": 2,
+                    "turn_results": [{"turn": 0, "trace_id": "t", "elapsed_ms": 1.0}],
+                    "failure_reasons": ["condition_missing"],
+                    "elapsed_ms": 1.0,
+                }
+            ],
+        }
     )
-    assert "response_decision_accuracy" not in legacy.model_dump()
+    assert (legacy.mrr, legacy.case_results[0].case_id) == (0.5, "c")
+    assert legacy.case_results[0].failure_reasons == ["condition_missing"]
+    assert (
+        not {"response_decision_accuracy", "category_breakdown", "split_breakdown"}
+        & legacy.model_dump().keys()
+    )
     assert metrics.case_results == []
     assert metrics.threshold_failures == []
 
@@ -758,16 +673,13 @@ async def test_evaluation_runner_isolates_case_errors(caplog: LogCaptureFixture)
                     id="case-ok",
                     query="承認条件",
                     relevant_document_ids=["doc-1"],
-                    required_answer_points=["120000"],
                 ),
                 EvaluationCase(
                     id="case-error",
                     query="INV-SECRET の失敗ケース",
                     relevant_document_ids=["doc-2"],
-                    required_answer_points=["999"],
                 ),
             ],
-            top_k=5,
         )
 
     assert metrics.case_count == 2
@@ -813,7 +725,6 @@ async def test_evaluation_runner_records_case_metrics(monkeypatch: MonkeyPatch) 
             EvaluationCase(id="case-ok", query="承認条件", relevant_document_ids=["doc-1"]),
             EvaluationCase(id="case-error", query="失敗ケース", relevant_document_ids=["doc-2"]),
         ],
-        top_k=5,
     )
 
     assert [(mode, status) for mode, status, _ in observed] == [
@@ -884,7 +795,6 @@ async def test_evaluation_runner_records_timeout_audit(
                     relevant_document_ids=["doc-timeout"],
                 )
             ],
-            top_k=5,
         )
 
     assert metrics.error_count == 1
@@ -916,7 +826,7 @@ async def test_evaluation_case_is_limited_by_answer_timeout() -> None:
     pipeline = StagedSlowPipeline(sleep_seconds=1.0)
     runner = EvaluationRunner(pipeline=pipeline, settings=settings)
 
-    metrics = await runner.run(cases=_timeout_cases(), top_k=5)
+    metrics = await runner.run(cases=_timeout_cases())
 
     slow, fast = metrics.case_results
     assert slow.status == "error"
@@ -939,7 +849,7 @@ async def test_evaluation_time_budget_stops_remaining_cases() -> None:
     pipeline = StagedSlowPipeline(sleep_seconds=1.0)
     runner = EvaluationRunner(pipeline=pipeline, settings=settings)
 
-    metrics = await runner.run(cases=_timeout_cases(), top_k=5, time_budget_seconds=0.05)
+    metrics = await runner.run(cases=_timeout_cases(), time_budget_seconds=0.05)
 
     slow, skipped = metrics.case_results
     assert slow.status == "error"
@@ -951,88 +861,8 @@ async def test_evaluation_time_budget_stops_remaining_cases() -> None:
     assert metrics.error_count == 2
 
 
-def test_evaluation_settings_map_overrides() -> None:
-    """評価は全体の既定のまま動かし、評価の上書き（rag_overrides）だけを一時適用する。"""
-    base = Settings(
-        rag_neighbor_child_count=3,
-        rag_rerank_enabled=True,
-        rag_rrf_k=60,
-        rag_context_group_max_chunks=4,
-        oracle_vector_target_accuracy=95,
-    )
-
-    default = evaluation_settings(base, None)
-    overridden = evaluation_settings(
-        base,
-        EvaluationRagOverrides(
-            neighbor_child_count=1,
-            rerank_enabled=False,
-            rrf_k=30,
-            context_group_max_chunks=2,
-            oracle_vector_target_accuracy=90,
-        ),
-    )
-
-    assert default.rag_neighbor_child_count == 3
-    assert overridden.rag_neighbor_child_count == 1
-    assert overridden.rag_rerank_enabled is False
-    assert overridden.rag_rrf_k == 30
-    assert overridden.rag_context_group_max_chunks == 2
-    assert overridden.oracle_vector_target_accuracy == 90
-    # 元の Settings は変えない。
-    assert base.rag_rrf_k == 60
-
-
-def test_evaluation_settings_map_llm_latency_overrides() -> None:
-    """回答の LLM の時間の短縮(#1499)の設定を評価の上書きで指定できる。"""
-    base = Settings()
-    overridden = evaluation_settings(
-        base,
-        EvaluationRagOverrides(generation_reasoning_effort="low"),
-    )
-
-    assert overridden.rag_generation_reasoning_effort == "low"
-    assert base.rag_generation_reasoning_effort == "model"
-
-
-async def test_evaluation_run_applies_rag_overrides(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """評価の上書き（rag_overrides）を一時 Settings として pipeline へ渡す。"""
-    observed_settings: list[Settings] = []
-
-    class CapturingRagPipeline:
-        def __init__(self, settings: Settings, flow: str = "basic") -> None:
-            observed_settings.append(settings)
-
-        async def run(
-            self,
-            request: SearchRequest,
-            trace_id: str | None = None,
-            progress_callback: SearchStageProgressCallback | None = None,
-        ) -> SearchResponse:
-            return _approval_response(request, trace_id or "trace")
-
-    monkeypatch.setattr("app.rag.evaluation.RagPipeline", CapturingRagPipeline)
-    runner = EvaluationRunner(
-        settings=Settings(rag_answer_timeout_seconds=300.0, rag_rrf_k=60),
-        answer_judge=FakeJudge(_completed_judgement()),
-        same_text_documents=SameTextDocuments({}),
-    )
-
-    cases = [EvaluationCase(id="case", query="承認条件", relevant_document_ids=["doc-1"])]
-    await runner.run(cases=cases, top_k=3)
-    await runner.run(
-        cases=cases,
-        top_k=3,
-        rag_overrides=EvaluationRagOverrides(rrf_k=10),
-    )
-
-    assert [settings.rag_rrf_k for settings in observed_settings] == [60, 10]
-
-
 def test_evaluation_api_rejects_empty_cases() -> None:
-    response = client.post("/api/evaluation/run", json={"cases": [], "top_k": 5})
+    response = client.post("/api/evaluation/jobs/run", json={"cases": []})
 
     assert response.status_code == 422
     body = response.json()
@@ -1040,64 +870,6 @@ def test_evaluation_api_rejects_empty_cases() -> None:
     assert body["error_messages"]
 
 
-@pytest.mark.parametrize(
-    "thresholds",
-    [{"context_recall": 1.1}, {"precision_at_k": 0.5}, {"groundedness_pass_rate": 0.9}],
-    ids=["out-of-range", "removed-precision", "removed-groundedness"],
-)
-def test_evaluation_api_rejects_invalid_thresholds(thresholds: dict[str, float]) -> None:
-    """範囲外の値と、削除した指標の閾値は受け付けない(gate が効かないまま通さない)。"""
-    response = client.post(
-        "/api/evaluation/run",
-        json={"cases": [{"id": "c", "query": "承認条件"}], "thresholds": thresholds},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error_messages"]
-
-
-def test_evaluation_api_ignores_removed_run_fields(monkeypatch: MonkeyPatch) -> None:
-    """以前の golden set の mode / rerank_top_n / 削除した期待値の欄は無視して評価する。"""
-    captured: dict[str, Any] = {}
-
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        captured.update(kwargs)
-        return EvaluationMetrics(case_count=1)
-
-    class NoopOracleClient:
-        async def save_evaluation_artifact(self, artifact: dict[str, Any]) -> str:
-            return "eval-1"
-
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
-    monkeypatch.setattr("app.api.routes.evaluation.OracleClient", NoopOracleClient)
-
-    response = client.post(
-        "/api/evaluation/run",
-        json={
-            "cases": [
-                {
-                    "id": "c",
-                    "query": "承認条件",
-                    "expected_content_kind": "table",
-                    "expected_section_paths": ["経費 > 承認"],
-                }
-            ],
-            "mode": "keyword",
-            "rerank_top_n": 3,
-        },
-    )
-
-    assert response.status_code == 200
-    assert "mode" not in captured
-    # 省略時はチャット・RAG 検索と同じ既定（#3512）。
-    assert captured["top_k"] == 50
-
-
-@pytest.mark.parametrize(
-    "path",
-    ["/api/evaluation/jobs/run", "/api/evaluation/run"],
-    ids=["jobs-run", "run"],
-)
 @pytest.mark.parametrize(
     ("cases", "expected"),
     [
@@ -1111,79 +883,107 @@ def test_evaluation_api_ignores_removed_run_fields(monkeypatch: MonkeyPatch) -> 
     ids=["duplicate", "blank", "too-long"],
 )
 def test_evaluation_api_rejects_invalid_case_ids(
-    path: str, cases: list[dict[str, str]], expected: str
+    cases: list[dict[str, str]], expected: str
 ) -> None:
     """結果のケースを id で区別できるよう、重複・空・長すぎる id を投入前に拒否する（#977）。"""
-    response = client.post(path, json={"cases": cases})
+    response = client.post("/api/evaluation/jobs/run", json={"cases": cases})
 
     assert response.status_code == 422
     assert any(expected in message for message in response.json()["error_messages"])
 
 
-@pytest.mark.parametrize(
-    "rag_overrides",
-    [
-        {"context_window_chars": 4096},
-        {"neighbor_child_count": 21},
-    ],
-    ids=["removed-override", "bad-neighbors"],
-)
-def test_evaluation_api_rejects_invalid_rag_overrides(rag_overrides: dict[str, Any]) -> None:
-    """削除した上書きのキーと、範囲外・未知の値は受け付けない。"""
-    response = client.post(
-        "/api/evaluation/jobs/run",
-        json={"cases": [{"id": "case-1", "query": "承認条件"}], "rag_overrides": rag_overrides},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error_messages"]
-
-
 def test_evaluation_api_rejects_blank_case_query() -> None:
     response = client.post(
-        "/api/evaluation/run",
-        json={"cases": [{"id": "blank-query", "query": "   "}], "top_k": 5},
+        "/api/evaluation/jobs/run",
+        json={"cases": [{"id": "blank-query", "query": "   "}]},
     )
 
     assert response.status_code == 422
     assert response.json()["error_messages"]
 
 
-def test_evaluation_api_persists_redacted_artifact(monkeypatch: MonkeyPatch) -> None:
-    """評価 API は query・期待語・標準回答の原文を除いた artifact summary を保存する。"""
-    artifacts: list[dict[str, Any]] = []
-
-    class FakeEvaluationRunner:
-        async def run(self, **kwargs: object) -> EvaluationMetrics:
-            del kwargs
-            return EvaluationMetrics(case_count=1, passed=True)
-
-    class FakeOracleClient:
-        async def save_evaluation_artifact(self, artifact: dict[str, Any]) -> str:
-            artifacts.append(artifact)
-            return "eval-1"
-
-    monkeypatch.setattr("app.api.routes.evaluation.EvaluationRunner", FakeEvaluationRunner)
-    monkeypatch.setattr("app.api.routes.evaluation.OracleClient", FakeOracleClient)
-
-    response = client.post(
-        "/api/evaluation/run",
-        json={
+def test_evaluation_request_ignores_removed_fields() -> None:
+    """画面が送らない項目は持たず、送られても無視する（#591・#7479）。"""
+    request = EvaluationRunRequest.model_validate(
+        {
             "cases": [
                 {
-                    "id": "secret-case",
-                    "query": "社外秘キーワード ABC-123 の承認条件",
-                    "relevant_document_ids": ["doc-1"],
-                    "required_answer_points": ["ABC-123"],
-                    "standard_answer": "承認者は XYZ-999 部長です。",
+                    "id": "c",
+                    "query": "承認条件",
+                    "split": "dev",
+                    "include_superseded": True,
+                    "turns": [{"reply": "はい"}],
                 }
             ],
-            "top_k": 1,
+            "mode": "keyword",
+            "top_k": 3,
+            "filters": {"status": "INDEXED"},
             "knowledge_base_ids": ["kb-1"],
-        },
+            "thresholds": {"mrr": 0.1},
+            "suite": "strict",
+            "rag_overrides": {"rrf_k": 1},
+        }
+    )
+    assert set(request.model_dump()) == {
+        "cases",
+        "testset_id",
+        "testset_revision",
+        "answer_model_id",
+        "search_answer_profile_id",
+        "expanded",
+        "generate_answer",
+        "source_workbook_id",
+    }
+    assert set(request.cases[0].model_dump()) == {
+        "id",
+        "query",
+        "relevant_document_ids",
+        "equivalent_document_ids",
+        "standard_answer",
+        "expected_verdict",
+        "group",
+        "required_evidence",
+    }
+
+
+def _stub_run(monkeypatch: MonkeyPatch) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """評価ランナーと保存を差し替え、ランナーへの引数と保存した要約を返す。"""
+    captured: dict[str, Any] = {}
+    artifacts: list[dict[str, Any]] = []
+
+    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
+        captured.update(kwargs)
+        return EvaluationMetrics(case_count=1, passed=True)
+
+    async def save(self: Any, artifact: dict[str, Any]) -> str:
+        artifacts.append(artifact)
+        return "eval-1"
+
+    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
+    monkeypatch.setattr(
+        "app.api.routes.evaluation.OracleClient.save_evaluation_artifact", save, raising=False
+    )
+    return captured, artifacts
+
+
+async def test_evaluation_run_persists_redacted_artifact(monkeypatch: MonkeyPatch) -> None:
+    """評価の実行は、質問・標準回答の原文を除いた要約を保存する。"""
+    _captured, artifacts = _stub_run(monkeypatch)
+
+    await _execute_run(
+        EvaluationRunRequest(
+            cases=[
+                EvaluationCase(
+                    id="secret-case",
+                    query="社外秘キーワード ABC-123 の承認条件",
+                    relevant_document_ids=["doc-1"],
+                    standard_answer="承認者は XYZ-999 部長です。",
+                )
+            ]
+        ),
+        time_budget_seconds=60,
     )
 
-    assert response.status_code == 200
     assert len(artifacts) == 1
     artifact_text = str(artifacts[0])
     assert "社外秘キーワード" not in artifact_text
@@ -1192,39 +992,11 @@ def test_evaluation_api_persists_redacted_artifact(monkeypatch: MonkeyPatch) -> 
     case_summary = artifacts[0]["request_summary"]["cases"][0]
     assert case_summary["query_hash"]
     assert case_summary["standard_answer_hash"]
-    assert artifacts[0]["knowledge_base_ids"] == ["kb-1"]
-
-
-def test_evaluation_api_limits_whole_run_by_time_budget(monkeypatch: MonkeyPatch) -> None:
-    """評価 API は、評価全体を Nginx の待ちより短い上限（1200 秒。#5280）で打ち切らせる（#383）。"""
-    from app.api.routes import evaluation as evaluation_route
-
-    observed: dict[str, object] = {}
-
-    class CapturingEvaluationRunner:
-        async def run(self, **kwargs: object) -> EvaluationMetrics:
-            observed["run"] = kwargs.get("time_budget_seconds")
-            return EvaluationMetrics(case_count=0)
-
-    class NoopOracleClient:
-        async def save_evaluation_artifact(self, artifact: dict[str, Any]) -> str:
-            del artifact
-            return "eval-1"
-
-    monkeypatch.setattr("app.api.routes.evaluation.EvaluationRunner", CapturingEvaluationRunner)
-    monkeypatch.setattr("app.api.routes.evaluation.OracleClient", NoopOracleClient)
-    case = {"id": "case-1", "query": "承認条件は？", "relevant_document_ids": ["doc-1"]}
-
-    run_response = client.post("/api/evaluation/run", json={"cases": [case]})
-
-    assert run_response.status_code == 200
-    assert evaluation_route.EVALUATION_RUN_TIMEOUT_SECONDS == RAG_ANSWER_TIMEOUT_MAX_SECONDS
-    assert observed == {"run": evaluation_route.EVALUATION_RUN_TIMEOUT_SECONDS}
 
 
 @pytest.mark.usefixtures("oracle_db")
-def test_evaluation_api_runs_against_local_pipeline(monkeypatch: MonkeyPatch) -> None:
-    """API 経由でも、回答エンジンの回答の記録から指標を返す(実 Oracle。LLM はスタブ)。"""
+async def test_evaluation_run_against_local_pipeline(monkeypatch: MonkeyPatch) -> None:
+    """回答エンジンの回答の記録から指標を返す(実 Oracle。LLM はスタブ)。"""
     from app.rag.answer_engine import AnswerEngine, AnswerOutcome
 
     async def refuse(
@@ -1243,157 +1015,61 @@ def test_evaluation_api_runs_against_local_pipeline(monkeypatch: MonkeyPatch) ->
     monkeypatch.setattr(
         "app.rag.evaluation._settings_judge", lambda settings: FakeJudge(_completed_judgement())
     )
-    response = client.post(
-        "/api/evaluation/run",
-        json={
-            "cases": [
-                {
-                    "id": "empty-store",
-                    "query": "合成の質問",
-                    "standard_answer": "資料に記載がないため答えられないと伝える。",
-                }
-            ],
-            "thresholds": {"answer_correctness": 1},
-            "top_k": 5,
-            "knowledge_base_ids": ["kb-eval-empty-isolated"],
-            "suite": "strict",
-        },
-    )
-
-    assert response.status_code == 200
-    data = response.json()["data"]
-    assert data["case_count"] == 1
-    assert data["evaluation_suite"] == "strict"
-    # 答えるべきでない質問に答えなかったので合格(#301)。
-    assert data["answer_correctness"] == 1.0
-    assert data["required_evidence_recall"] is None
-    assert data["passed"] is True
-    assert data["threshold_failures"] == []
-    result = data["case_results"][0]
-    assert result["observed_outcome"] == "insufficient_evidence"
-    assert result["failure_reasons"] == []
-
-
-def _eval_run_body() -> dict[str, Any]:
-    return {
-        "cases": [
-            {
-                "id": "c1",
-                "query": "承認条件は?",
-                "relevant_document_ids": ["doc-1"],
-                "required_answer_points": ["承認"],
-            }
-        ]
-    }
-
-
-def test_run_evaluation_applies_suite_thresholds_when_request_omits(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """request に thresholds 未指定なら設定の基準の閾値を適用し、基準を stamp する。"""
-    captured: dict[str, Any] = {}
-
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        captured["thresholds"] = kwargs.get("thresholds")
-        return EvaluationMetrics(case_count=1)
-
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
     monkeypatch.setattr(get_settings(), "rag_evaluation_suite", "strict")
 
-    resp = client.post("/api/evaluation/run", json=_eval_run_body())
+    metrics, _run_id = await _execute_run(
+        EvaluationRunRequest(
+            cases=[
+                EvaluationCase(
+                    id="empty-store",
+                    query="合成の質問",
+                    standard_answer="資料に記載がないため答えられないと伝える。",
+                )
+            ]
+        ),
+        time_budget_seconds=60,
+    )
 
-    assert resp.status_code == 200
-    assert resp.json()["data"]["evaluation_suite"] == "strict"
+    assert metrics.case_count == 1
+    assert metrics.evaluation_suite == "strict"
+    # 答えるべきでない質問に答えなかったので正しい(#301)。
+    assert metrics.answer_correctness == 1.0
+    assert metrics.required_evidence_recall is None
+    assert metrics.threshold_failures == []
+    [result] = metrics.case_results
+    assert result.observed_outcome == "insufficient_evidence"
+    assert result.failure_reasons == []
+
+
+async def test_evaluation_run_applies_suite_thresholds_from_settings(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """設定の基準の閾値で合否を決め、使った基準を結果に残す。"""
+    captured, _artifacts = _stub_run(monkeypatch)
+    monkeypatch.setattr(get_settings(), "rag_evaluation_suite", "strict")
+
+    metrics, _run_id = await _execute_run(_run_request(), time_budget_seconds=60)
+
+    assert metrics.evaluation_suite == "strict"
     assert captured["thresholds"].answer_correctness == 1.0
 
 
-def test_run_evaluation_request_thresholds_take_precedence_over_suite(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """request の thresholds は基準より優先される(空の thresholds で判定を行わない)。"""
-    captured: dict[str, Any] = {}
+async def test_evaluation_run_uses_the_basic_flow_by_default(monkeypatch: MonkeyPatch) -> None:
+    """「拡張あり」を送らなければ基本の RAG で答える（#7456）。"""
+    captured, artifacts = _stub_run(monkeypatch)
 
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        captured["thresholds"] = kwargs.get("thresholds")
-        return EvaluationMetrics(case_count=1)
+    metrics, _run_id = await _execute_run(_run_request(), time_budget_seconds=60)
 
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
-
-    body = {**_eval_run_body(), "thresholds": {"mrr": 0.42}, "suite": "strict"}
-    resp = client.post("/api/evaluation/run", json=body)
-
-    assert resp.status_code == 200
-    assert resp.json()["data"]["evaluation_suite"] == "strict"
-    assert captured["thresholds"].mrr == 0.42
-    assert captured["thresholds"].answer_correctness is None
-
-    resp = client.post("/api/evaluation/run", json={**_eval_run_body(), "thresholds": {}})
-    assert resp.status_code == 200
-    assert captured["thresholds"].model_dump(exclude_none=True) == {}
-
-
-def test_run_evaluation_uses_the_basic_flow_by_default(monkeypatch: MonkeyPatch) -> None:
-    """API の評価は、「拡張あり」を送らなければ基本の RAG で答える（#7456）。"""
-    captured: dict[str, Any] = {}
-    artifacts: list[dict[str, Any]] = []
-
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        captured.update(kwargs)
-        return EvaluationMetrics(case_count=1)
-
-    async def save(self: Any, artifact: dict[str, Any]) -> str:
-        artifacts.append(artifact)
-        return "eval-1"
-
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
-    monkeypatch.setattr(
-        "app.api.routes.evaluation.OracleClient.save_evaluation_artifact", save, raising=False
-    )
-
-    resp = client.post("/api/evaluation/run", json=_eval_run_body())
-
-    assert resp.status_code == 200
     assert captured["flow"] == "basic"
-    data = resp.json()["data"]
-    assert data["run_manifest"]["request"]["flow"] == "basic"
-    assert "comparison" not in data
-    assert not {"answer_mode", "compare_search_answer_profile_id"} & set(
-        artifacts[0]["request_summary"]
+    assert metrics.run_manifest is not None
+    assert metrics.run_manifest["request"]["flow"] == "basic"
+    assert artifacts[0]["request_summary"]["expanded"] is False
+
+
+def _run_request() -> EvaluationRunRequest:
+    return EvaluationRunRequest(
+        cases=[EvaluationCase(id="c1", query="承認条件は?", relevant_document_ids=["doc-1"])]
     )
-
-
-def test_run_evaluation_rejects_removed_suite_name() -> None:
-    """削除した基準の名前は request では受け付けない(設定値は後継へ寄せる)。"""
-    resp = client.post("/api/evaluation/run", json={**_eval_run_body(), "suite": "strict_ci"})
-
-    assert resp.status_code == 422
-
-
-def test_run_evaluation_ignores_kb_legacy_evaluation_suite_when_request_omits(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    """単一 KB 指定時も KB legacy evaluation_suite は使わずグローバル既定が効く。"""
-    from app.api.routes import evaluation as evaluation_route
-
-    async def fake_run(self: EvaluationRunner, **kwargs: Any) -> EvaluationMetrics:
-        return EvaluationMetrics(case_count=1)
-
-    class FakeOracleClient:
-        async def get_knowledge_base(self, knowledge_base_id: str) -> None:
-            raise AssertionError("KB legacy query は評価の基準の解決で参照しない")
-
-        async def save_evaluation_artifact(self, artifact: dict[str, Any]) -> str:
-            return "eval-1"
-
-    monkeypatch.setattr(EvaluationRunner, "run", fake_run)
-    monkeypatch.setattr(evaluation_route, "OracleClient", FakeOracleClient)
-    monkeypatch.setattr(get_settings(), "rag_evaluation_suite", "standard")
-
-    body = {**_eval_run_body(), "knowledge_base_ids": ["kb-1"]}
-    resp = client.post("/api/evaluation/run", json=body)
-
-    assert resp.status_code == 200
-    assert resp.json()["data"]["evaluation_suite"] == "standard"
 
 
 def test_threshold_skips_unmeasured_metrics() -> None:
@@ -1425,50 +1101,6 @@ def test_observed_outcome_prefers_explicit_and_infers_from_details() -> None:
     assert observed_outcome({"outcome": "other"}, abstained=False).source == "inferred"
 
 
-async def test_business_support_cases_score_handling_metrics_and_reasons() -> None:
-    cases = [
-        EvaluationCase(
-            id="answer",
-            query="合成の質問",
-            category="document_answerable",
-            standard_answer="合成の標準回答。",
-            required_answer_points=["合成の要点"],
-            required_conditions=["合成の条件"],
-        ),
-        EvaluationCase(
-            id="clarify",
-            query="合成の質問",
-            category="clarification_required",
-            standard_answer="条件を確認してから案内する。",
-        ),
-    ]
-    judge = FakeJudge(
-        [
-            _completed_judgement(passed=False),
-            {**_completed_judgement(), "answer_correctness": 0},
-        ]
-    )
-    metrics = await EvaluationRunner(pipeline=StubPipeline(), answer_judge=judge).run(
-        cases=cases, top_k=5
-    )
-    first, second = metrics.case_results
-    assert (first.observed_outcome, first.outcome_source) == ("answered", "inferred")
-    assert first.answer_correctness == 0
-    assert "answer_failed" in first.failure_reasons
-    # 確認の期待は標準回答の文として正確性で採点する。
-    assert second.answer_correctness == 0
-    assert "answer_failed" in second.failure_reasons
-    assert judge.calls[1]["standard_answer"] == "条件を確認してから案内する。"
-    # 必須の回答要点と条件は標準回答に結合せず、網羅の要点として渡す（#5262）。
-    assert judge.calls[0]["standard_answer"] == "合成の標準回答。"
-    first_input = judge.calls[0]["evaluation_input"]
-    assert isinstance(first_input, dict)
-    assert first_input["answer_points"] == ["合成の要点", "合成の条件"]
-    assert metrics.answer_correctness == 0
-    assert metrics.metric_case_counts["answer_correctness"] == 2
-    assert metrics.category_breakdown["clarification_required"].metrics["answer_correctness"] == 0
-
-
 # ---- 検索・回答プロファイルを指定した評価（#1249） ------------------------------------------
 
 
@@ -1482,13 +1114,13 @@ async def test_profile_evaluation_resolves_each_case_through_the_profile() -> No
     pipeline = StubPipeline()
     runner = EvaluationRunner(pipeline=pipeline, profile_resolver=resolver)
     cases = [EvaluationCase(id="a", query="承認条件"), EvaluationCase(id="b", query="期限")]
-    metrics = await runner.run(cases=cases, top_k=5, search_answer_profile_id="bv-1")
+    metrics = await runner.run(cases=cases, search_answer_profile_id="bv-1")
     assert seen == [("bv-1", "承認条件"), ("bv-1", "期限")]
     assert metrics.error_count == 0
 
     # 指定しなければ解決しない（全体の既定。#301）。
     seen.clear()
-    await runner.run(cases=cases, top_k=5)
+    await runner.run(cases=cases)
     assert seen == []
 
 
@@ -1500,7 +1132,7 @@ async def test_profile_resolution_failure_fails_only_that_case() -> None:
 
     runner = EvaluationRunner(pipeline=StubPipeline(), profile_resolver=resolver)
     metrics = await runner.run(
-        cases=[EvaluationCase(id="a", query="承認条件")], top_k=5, search_answer_profile_id="bv-x"
+        cases=[EvaluationCase(id="a", query="承認条件")], search_answer_profile_id="bv-x"
     )
     assert metrics.error_count == 1
     assert metrics.case_results[0].status == "error"
@@ -1598,7 +1230,7 @@ async def test_document_with_same_extracted_text_counts_as_the_expected_document
     same_text = SameTextDocuments({"doc-md": ["doc-1"]})
     runner = EvaluationRunner(pipeline=StubPipeline(), same_text_documents=same_text)
 
-    metrics = await runner.run(cases=[_evidence_case()], top_k=5)
+    metrics = await runner.run(cases=[_evidence_case()])
 
     result = metrics.case_results[0]
     assert same_text.calls == [["doc-md"]]
@@ -1626,7 +1258,7 @@ async def test_document_without_same_extracted_text_stays_a_miss(
         pipeline=StubPipeline(), same_text_documents=SameTextDocuments(same_text)
     )
 
-    result = (await runner.run(cases=[_evidence_case()], top_k=5)).case_results[0]
+    result = (await runner.run(cases=[_evidence_case()])).case_results[0]
 
     assert result.retrieved_document_ids == ["doc-1"]
     assert result.mrr == 0.0
@@ -1640,9 +1272,7 @@ async def test_same_file_name_equivalents_still_count_and_extend_by_text() -> No
     """同じファイル名の同一視（#2086）は今どおりで、その文書と本文が同じ文書も同じ文書とみなす。"""
     by_name = EvaluationRunner(pipeline=StubPipeline(), same_text_documents=SameTextDocuments({}))
     name_result = (
-        await by_name.run(
-            cases=[_evidence_case(equivalent_document_ids={"doc-md": ["doc-1"]})], top_k=5
-        )
+        await by_name.run(cases=[_evidence_case(equivalent_document_ids={"doc-md": ["doc-1"]})])
     ).case_results[0]
     assert name_result.required_evidence_recall == 1.0
     assert name_result.equated_document_ids == {"doc-md": ["doc-1"]}
@@ -1651,7 +1281,7 @@ async def test_same_file_name_equivalents_still_count_and_extend_by_text() -> No
     by_text = EvaluationRunner(pipeline=StubPipeline(), same_text_documents=same_text)
     text_result = (
         await by_text.run(
-            cases=[_evidence_case(equivalent_document_ids={"doc-md": ["doc-md-copy"]})], top_k=5
+            cases=[_evidence_case(equivalent_document_ids={"doc-md": ["doc-md-copy"]})]
         )
     ).case_results[0]
     assert same_text.calls == [["doc-md", "doc-md-copy"]]
@@ -1730,217 +1360,27 @@ def test_default_runner_looks_up_same_text_documents_only_in_the_real_pipeline()
     assert EvaluationRunner(pipeline=StubPipeline())._same_text_documents is None
 
 
-# ---- 既知の条件・往復・別解・区分・必要な根拠（#1284） --------------------------------------
-
-
-def test_case_schema_accepts_conditions_turns_alternatives_split_and_evidence() -> None:
+def test_case_schema_cleans_evidence_and_rejects_duplicate_ids() -> None:
     case = EvaluationCase.model_validate(
         {
-            "id": "mt",
-            "query": "アクセス権限を付与したい",
-            "split": "holdout",
-            "conditions": {" target ": " 個別 ", "empty": " "},
-            "required_answer_points": ["詳細画面", "付与"],
+            "id": "c",
+            "query": "合成の質問",
             "required_evidence": [
                 {"id": "e1", "document_id": "file:manual.pdf", "text": " 個別の利用者 "},
                 {"id": "e2", "document_id": " ", "text": "付与"},
             ],
-            "turns": [
-                {
-                    "reply": "  個別の利用者です ",
-                    "conditions": {"approved": "はい"},
-                }
-            ],
         }
     )
-    assert case.split == "holdout"
-    assert case.conditions == {"target": "個別"}
-    assert case.required_answer_points == ["詳細画面", "付与"]
-    assert case.turns[0].reply == "個別の利用者です"
     assert case.required_evidence[0].text == "個別の利用者"
     assert case.required_evidence[1].document_id is None
-    assert case.all_condition_ids() == {"target", "approved"}
-    # 根拠だけのケースも答えるべき質問とみなす。
-    assert EvaluationCase(
-        id="e", query="q", required_evidence=[{"id": "e1", "text": "x"}]
-    ).expects_answer
-    # 既存の評価セット（新しい欄なし）はそのまま読める。
-    legacy = EvaluationCase(id="old", query="q")
-    assert (legacy.split, legacy.conditions, legacy.turns, legacy.required_evidence) == (
-        None,
-        {},
-        [],
-        [],
-    )
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"split": "train"},
-        {"turns": [{"reply": "はい", "expected_outcomes": ["answered"]}]},
-        {"turns": [{"reply": "はい", "unknown": 1}]},
-        {"turns": [{"reply": " "}]},
-        {"turns": [{"reply": "はい"}] * 6},
-        {"required_evidence": [{"id": "e", "text": "a"}, {"id": "e", "text": "b"}]},
-        {
-            "conditions": {f"c{i}": "v" for i in range(20)},
-            "turns": [{"reply": "r", "conditions": {f"t{i}": "v" for i in range(11)}}],
-        },
-    ],
-    ids=[
-        "unknown-split",
-        "turn-removed-outcomes",
-        "turn-extra-field",
-        "blank-reply",
-        "too-many-turns",
-        "duplicate-evidence",
-        "too-many-conditions",
-    ],
-)
-def test_case_schema_rejects_invalid_contract(payload: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError):
-        EvaluationCase.model_validate({"id": "x", "query": "q", **payload})
-
-
-def _turn_response(
-    request: SearchRequest,
-    trace_id: str,
-    *,
-    answer: str,
-    outcome: str,
-    citations: Sequence[RetrievedChunk] = (),
-    clarifications: Sequence[str] = (),
-) -> SearchResponse:
-    details: dict[str, Any] = {"outcome": outcome, "insufficient_reason": ""}
-    if clarifications:
-        details["envelope"] = {
-            "clarifications": [{"condition_id": item} for item in clarifications]
-        }
-    return SearchResponse(
-        answer=answer,
-        citations=list(citations),
-        trace_id=trace_id,
-        elapsed_ms=10.0,
-        diagnostics=SearchDiagnostics(answer=details),
-    )
-
-
-def _multi_turn_case(**overrides: Any) -> EvaluationCase:
-    payload: dict[str, Any] = {
-        "id": "mt-grant",
-        "query": "アクセス権限を付与したい",
-        "category": "clarification_required",
-        "split": "dev",
-        "relevant_document_ids": ["doc-manual"],
-        "conditions": {"scope": "本番"},
-        "standard_answer": "個別の利用者には権限タブで付与する。",
-        "required_conditions": ["個別", "グループ"],
-        "required_evidence": [
-            {"id": "grant-individual", "document_id": "doc-manual", "text": "個別の利用者に付与"},
-            {"id": "other-doc", "document_id": "doc-other", "text": "個別の利用者"},
-        ],
-        "turns": [
+    with pytest.raises(ValidationError, match="根拠の id が重複"):
+        EvaluationCase.model_validate(
             {
-                "reply": "個別の利用者に付けます",
-                "conditions": {"target": "個別"},
-                "required_answer_points": ["権限タブ", "付与"],
+                "id": "c",
+                "query": "q",
+                "required_evidence": [{"id": "e", "text": "a"}, {"id": "e", "text": "b"}],
             }
-        ],
-    }
-    payload.update(overrides)
-    return EvaluationCase.model_validate(payload)
-
-
-async def test_runner_sends_one_joined_question_for_a_multi_turn_case() -> None:
-    """往復のケースは最初の質問と返答をつないだ 1 問で送り、その回答だけを採点する（#7456）。"""
-    calls: list[tuple[str, dict[str, str], str | None]] = []
-
-    class Pipeline:
-        async def run(
-            self,
-            request: SearchRequest,
-            trace_id: str | None = None,
-            progress_callback: SearchStageProgressCallback | None = None,
-        ) -> SearchResponse:
-            assert trace_id
-            calls.append((request.query, dict(request.conditions), trace_id))
-            return _turn_response(
-                request,
-                trace_id,
-                answer="利用者の詳細画面の「権限」タブで付与します。",
-                outcome="answered",
-                citations=[
-                    RetrievedChunk(
-                        document_id="doc-manual",
-                        chunk_id="doc-manual:3",
-                        text="個別の利用者に付与する場合: 利用者の詳細画面の「権限」タブ",
-                        score=1.0,
-                    )
-                ],
-            )
-
-    judge = FakeJudge(_completed_judgement())
-    metrics = await EvaluationRunner(pipeline=Pipeline(), answer_judge=judge).run(
-        cases=[_multi_turn_case()], top_k=5
-    )
-
-    [(query, conditions, trace_id)] = calls
-    assert query == "アクセス権限を付与したい\n個別の利用者に付けます"
-    assert conditions == {"scope": "本番", "target": "個別"}
-    result = metrics.case_results[0]
-    assert result.status == "success"
-    assert [turn.turn for turn in result.turn_results] == [0]
-    assert result.observed_outcome == "answered"
-    assert result.answer_correctness == 1.0
-    assert result.trace_id == trace_id
-    assert result.mrr == 1.0
-    assert (result.required_evidence_recall, result.missing_evidence) == (0.5, ["other-doc"])
-    assert result.failure_reasons == ["evidence_miss"]
-
-
-async def test_split_breakdown_reports_metrics_per_split() -> None:
-    cases = [
-        EvaluationCase(id=identifier, query="合成の質問", split=split, standard_answer=answer)
-        for identifier, split, answer in [
-            ("d1", "dev", "合成の標準回答"),
-            ("d2", "dev", "資料に記載がないため答えられないと伝える。"),
-            ("h1", "holdout", "合成の標準回答"),
-            ("u1", None, "資料に記載がないため答えられないと伝える。"),
-        ]
-    ]
-    metrics = await EvaluationRunner(
-        pipeline=StubPipeline(),
-        answer_judge=FakeJudge(
-            [
-                _completed_judgement(),
-                {**_completed_judgement(), "answer_correctness": 0},
-                _completed_judgement(),
-                {**_completed_judgement(), "answer_correctness": 0},
-            ]
-        ),
-    ).run(cases=cases, top_k=5)
-    assert set(metrics.split_breakdown) == {"dev", "holdout", "unassigned"}
-    dev = metrics.split_breakdown["dev"]
-    assert (dev.case_count, dev.error_count) == (2, 0)
-    assert dev.metrics["answer_correctness"] == 0.5
-    assert dev.metric_case_counts["answer_correctness"] == 2
-    assert dev.failure_reason_counts == {"answer_failed": 1}
-    assert metrics.split_breakdown["holdout"].metrics["answer_correctness"] == 1
-    assert metrics.split_breakdown["unassigned"].metrics["answer_correctness"] == 0
-    assert [result.split for result in metrics.case_results] == ["dev", "dev", "holdout", None]
-    plain = await EvaluationRunner(
-        pipeline=StubPipeline(),
-        answer_judge=FakeJudge(
-            [
-                _completed_judgement(),
-                {**_completed_judgement(), "answer_correctness": 0},
-                _completed_judgement(),
-                {**_completed_judgement(), "answer_correctness": 0},
-            ]
-        ),
-    ).run(cases=[EvaluationCase(id="p", query="合成の質問")], top_k=5)
-    assert plain.split_breakdown == {}
+        )
 
 
 def test_summarize_answer_judgement_keeps_judge_diagnostics() -> None:

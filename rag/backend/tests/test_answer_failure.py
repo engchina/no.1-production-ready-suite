@@ -182,7 +182,6 @@ async def test_evaluation_case_error_keeps_the_reason(
         cases=[
             EvaluationCase(id="case-a", query="条件の多い質問", relevant_document_ids=["doc-1"])
         ],
-        top_k=5,
     )
 
     [result] = metrics.case_results

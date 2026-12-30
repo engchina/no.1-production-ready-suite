@@ -157,7 +157,6 @@ async def test_large_artifact_is_saved(job_ids: list[str]) -> None:
     run_id = await _save_evaluation_artifact(
         request_summary={"kind": "run"},
         result_summary=_large_result(),
-        knowledge_base_ids=[],
         passed=False,
     )
     assert run_id is not None

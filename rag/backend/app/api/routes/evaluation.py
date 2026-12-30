@@ -6,7 +6,6 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
 from pathlib import PurePath
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -42,18 +41,16 @@ from app.api.routes.search import (
 )
 from app.clients.oracle import OracleClient, oracle_error_log_fields
 from app.config import (
-    RAG_ANSWER_TIMEOUT_MAX_SECONDS,
     fixed_today,
     get_settings,
     settings_today,
 )
-from app.rag.answer_engine import AS_OF_FILTER_KEY
 from app.rag.evaluation import (
     EvaluationCaseResultCallback,
     EvaluationProgressCallback,
     EvaluationRunner,
 )
-from app.rag.evaluation_adapter import normalize_evaluation_suite, resolve_evaluation_suite
+from app.rag.evaluation_adapter import resolve_evaluation_adapter
 from app.rag.evaluation_evidence import used_evidence_lines
 from app.rag.evaluation_excel import (
     EVALUATION_EXCEL_MAX_BYTES,
@@ -114,31 +111,6 @@ from app.security.user_names import user_display_names
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-# 同期の品質評価（golden set。`/run`）の全体の時間の上限（秒。#383）。評価は同期の
-# HTTP で、1 ケースごとに回答生成（`rag_answer_timeout_seconds`）を行うため、ケース数 × 上限では
-# Nginx の待ちを超える。回答生成の通しの上限の最大（`RAG_ANSWER_TIMEOUT_MAX_SECONDS`
-# = 1200 秒。#5280）で打ち切り、上限に達した後のケースは実行せずに失敗として返す。Nginx の
-# 待ち時間（1260 秒。`platform/deploy/suite-nginx.sh` が生成する設定）はこれより長くし、
-# 打ち切った結果を呼び出し元に届ける。
-# 画面は job の API（`/jobs/run`。#390）に移した。job の全体の上限は
-# ケースの数に比例させる（`evaluation_job_time_limit_seconds`。#1430）。同期の API は、外部から
-# 直接呼ぶ利用のために残す。
-EVALUATION_RUN_TIMEOUT_SECONDS = RAG_ANSWER_TIMEOUT_MAX_SECONDS
-
-
-async def _resolve_evaluation_suite_name(
-    request_suite: str | None,
-    knowledge_base_ids: Sequence[str],
-) -> str:
-    """評価スイート名を request > グローバル既定で決める。
-
-    KB はナレッジ構築設定だけを持つため、KB に残る legacy query 設定は評価にも反映しない。
-    ``knowledge_base_ids`` は signature 互換のため受け取る。
-    """
-    _ = knowledge_base_ids
-    if request_suite:
-        return normalize_evaluation_suite(request_suite)
-    return normalize_evaluation_suite(get_settings().rag_evaluation_suite)
 
 
 @router.get("/models")
@@ -146,22 +118,6 @@ async def evaluation_models() -> ApiResponse[list[dict[str, str]]]:
     from app.api.routes.search import registered_answer_model_choices
 
     return ApiResponse(data=registered_answer_model_choices(get_settings()))
-
-
-@router.post("/run", response_model=ApiResponse[EvaluationMetrics])
-async def run_evaluation(
-    http_request: Request,
-    request: EvaluationRunRequest,
-) -> ApiResponse[EvaluationMetrics]:
-    """golden set を使って RAG 評価を実行する（同期。互換のため残す）。
-
-    評価全体を `EVALUATION_RUN_TIMEOUT_SECONDS` で打ち切る。画面は job の API
-    （`POST /jobs/run`。#390）を使う。
-    """
-    enforce_rate_limit("evaluation", http_request)
-    request = await _testset_run_request(request)
-    metrics, _ = await _execute_run(request, time_budget_seconds=EVALUATION_RUN_TIMEOUT_SECONDS)
-    return ApiResponse(data=metrics)
 
 
 @router.post(
@@ -173,7 +129,7 @@ async def submit_run_evaluation_job(
     http_request: Request,
     request: EvaluationRunRequest,
 ) -> ApiResponse[EvaluationJob]:
-    """golden set の評価を job として投入する（#390）。進捗は `GET /jobs/{job_id}` で取得する。"""
+    """品質評価を job として投入する（#390）。進捗は `GET /jobs/{job_id}` で取得する。"""
     enforce_rate_limit("evaluation", http_request)
     from_testset = request.testset_id is not None
     request = await _testset_run_request(request)
@@ -733,17 +689,12 @@ async def _execute_run(
 
     `on_case_result` はケースごとの結果の保存先（#4208）。回答の経路は `request.expanded` で決める。
     """
-    suite_name = await _resolve_evaluation_suite_name(request.suite, request.knowledge_base_ids)
-    effective_thresholds = (
-        request.thresholds
-        if request.thresholds is not None
-        else resolve_evaluation_suite(suite_name)
-    )
-    # 評価の実行条件（#59）。基準日は明示が無ければ開始時の今日にし、評価の間は固定する
-    # （日付を跨いでも全ケースが同じ日で検索・業務ガイドの期間を判定する。通常の質問は変えない）。
-    explicit_as_of = (request.filters.get(AS_OF_FILTER_KEY) or "").strip()
-    as_of = date.fromisoformat(explicit_as_of) if explicit_as_of else settings_today()
     settings = get_settings()
+    # 合格基準は設定画面の「評価の基準」。
+    suite = resolve_evaluation_adapter(settings)
+    # 評価の実行条件（#59）。基準日は開始時の今日にし、評価の間は固定する
+    # （日付を跨いでも全ケースが同じ日で検索・業務ガイドの期間を判定する。通常の質問は変えない）。
+    as_of = settings_today()
 
     async def manifest() -> dict[str, Any]:
         return await build_run_manifest(
@@ -751,18 +702,13 @@ async def _execute_run(
             settings=settings,
             oracle=OracleClient(),
             as_of=as_of,
-            as_of_source="request" if explicit_as_of else "run_start",
         )
 
     started_manifest = await manifest()
     with fixed_today(as_of):
         metrics = await EvaluationRunner().run(
             cases=request.cases,
-            top_k=request.top_k,
-            filters=request.filters,
-            knowledge_base_ids=request.knowledge_base_ids,
-            thresholds=effective_thresholds,
-            rag_overrides=request.rag_overrides,
+            thresholds=suite.thresholds,
             answer_model_id=request.answer_model_id,
             flow=answer_flow(request.expanded),
             generate_answer=request.generate_answer,
@@ -774,14 +720,13 @@ async def _execute_run(
     # 実行中に変わった条件（プロファイル・chunk_set・権限・削除など）があれば比較不能の印を付ける。
     metrics = metrics.model_copy(
         update={
-            "evaluation_suite": suite_name,
+            "evaluation_suite": suite.suite,
             "run_manifest": with_run_check(started_manifest, await manifest()),
         }
     )
     evaluation_run_id = await _save_evaluation_artifact(
         request_summary=_run_request_summary(request),
         result_summary=metrics.model_dump(mode="json"),
-        knowledge_base_ids=request.knowledge_base_ids,
         passed=_metrics_passed(metrics),
     )
     return metrics, evaluation_run_id
@@ -791,7 +736,6 @@ async def _save_evaluation_artifact(
     *,
     request_summary: dict[str, Any],
     result_summary: dict[str, Any],
-    knowledge_base_ids: Sequence[str],
     passed: bool,
 ) -> str | None:
     """評価 artifact を best-effort で Oracle へ保存し、id を返す（保存できなければ None）。"""
@@ -800,7 +744,6 @@ async def _save_evaluation_artifact(
             {
                 "request_summary": request_summary,
                 "result_summary": without_answer_diagnostics(result_summary),
-                "knowledge_base_ids": list(knowledge_base_ids),
                 "passed": passed,
             }
         )
@@ -817,22 +760,9 @@ def _run_request_summary(request: EvaluationRunRequest) -> dict[str, Any]:
         "kind": "run",
         "case_count": len(request.cases),
         "cases": [_case_summary(case) for case in request.cases],
-        "top_k": request.top_k,
-        "filter_keys": sorted(request.filters),
-        "knowledge_base_ids": request.knowledge_base_ids,
         "search_answer_profile_id": request.search_answer_profile_id,
         "expanded": request.expanded,
         "generate_answer": request.generate_answer,
-        "thresholds": (
-            request.thresholds.model_dump(mode="json", exclude_none=True)
-            if request.thresholds is not None
-            else {}
-        ),
-        "rag_overrides": (
-            request.rag_overrides.model_dump(mode="json", exclude_none=True)
-            if request.rag_overrides is not None
-            else {}
-        ),
     }
 
 
@@ -842,7 +772,6 @@ def _case_summary(case: EvaluationCase) -> dict[str, Any]:
         "query_hash": _hash_text(case.query),
         "query_chars": len(case.query),
         "relevant_document_ids": case.relevant_document_ids,
-        "required_answer_point_count": len(case.required_answer_points),
         # 期待する判定・分類の文字は残さない（#7147）。
         "has_expected_verdict": case.expected_verdict is not None,
         "has_group": case.group is not None,
@@ -850,12 +779,8 @@ def _case_summary(case: EvaluationCase) -> dict[str, Any]:
         "standard_answer_hash": (
             _hash_text(case.standard_answer) if case.standard_answer is not None else None
         ),
-        # 区分・往復・条件・必要な根拠（#1284）。返答・条件の値・根拠の語句は残さない。
-        "split": case.split,
-        "turn_count": len(case.turns),
-        "condition_ids": sorted(case.all_condition_ids()),
+        # 根拠の語句は残さない（#1284）。
         "required_evidence_ids": [evidence.id for evidence in case.required_evidence],
-        # 案内すべき画面の数（#2402。画面の名前は残さない）。
     }
 
 

@@ -2285,7 +2285,7 @@ class AnswerEngine:
         schema など)は足さずに回答を続ける。LLM は呼ばない。
         """
         if not self._settings.rag_entity_expansion_enabled:
-            # 検索方法の全体設定で選ぶ(既定 OFF)。評価では rag_overrides で比較できる。
+            # 検索方法の全体設定で選ぶ(既定 OFF)。
             return []
         scope = _expansion_scope(request.filters)
         seeds = list(anchors[:ENTITY_SEED_ANCHORS])

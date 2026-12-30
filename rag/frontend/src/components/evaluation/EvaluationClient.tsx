@@ -56,7 +56,6 @@ import {
   type EvaluationJobStatus,
   type EvaluationAnswerJudgement,
   type EvaluationCaseResult,
-  type EvaluationCategorySummary,
   type EvaluationGroupSummary,
   type EvaluationVerdictReading,
   type EvaluationImportResult,
@@ -847,7 +846,6 @@ function EvaluationResult({
         <VerdictMetrics metrics={metrics} />
         <ReferenceMetrics metrics={metrics} />
         <GroupBreakdown metrics={metrics} />
-        <CategoryBreakdown metrics={metrics} />
 
         {failureReasons.length ? (
           <div className="text-sm">
@@ -1427,7 +1425,7 @@ function GroupBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
         getRowKey={(row) => row.name}
         columns={[
           { key: "group", header: t("evaluation.group.column"), rowHeader: true, render: (row) => row.name || t("evaluation.group.none") },
-          { key: "count", header: t("evaluation.category.column.count"), className: "tnum", render: breakdownCount },
+          { key: "count", header: t("evaluation.group.count"), className: "tnum", render: breakdownCount },
           ...(rows.some((row) => row.verdict_macro_f1 !== null)
             ? [
                 { key: "accuracy", header: t("evaluation.verdict.accuracy"), className, render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics.verdict_accuracy) },
@@ -1444,57 +1442,8 @@ function GroupBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
   );
 }
 
-function breakdownCount(row: EvaluationCategorySummary): string {
+function breakdownCount(row: EvaluationGroupSummary): string {
   return row.error_count
-    ? t("evaluation.category.countWithErrors", { count: row.case_count, errors: row.error_count })
+    ? t("evaluation.group.countWithErrors", { count: row.case_count, errors: row.error_count })
     : String(row.case_count);
-}
-
-/** 質問の種類（固定の 5 種）ごとの結果（#1226）。ケースに種類があるときだけ出す。 */
-function CategoryBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
-  const rows = Object.entries(metrics.category_breakdown ?? {})
-    .filter((entry): entry is [string, EvaluationCategorySummary] => Boolean(entry[1]))
-    .map(([category, summary]) => ({ category, ...summary }));
-  if (!rows.length) return null;
-  return (
-    <div className="space-y-2" data-testid="evaluation-category-breakdown">
-      <p className="text-sm font-medium text-fg">{t("evaluation.category.title")}</p>
-      <DataTable visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} stickyHeader
-        ariaLabel={t("evaluation.category.title")}
-        rows={rows}
-        getRowKey={(row) => row.category}
-        columns={[
-          {
-            key: "category",
-            header: t("evaluation.category.column.category"),
-            render: (row) => categoryLabel(row.category),
-          },
-          {
-            key: "count",
-            header: t("evaluation.category.column.count"),
-            className: "tnum",
-            render: breakdownCount,
-          },
-          ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
-            key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`,
-            className: "tnum whitespace-nowrap",
-            render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics[metric]),
-          }))),
-        ]}
-      />
-    </div>
-  );
-}
-
-const CATEGORY_KEYS = {
-  document_answerable: "evaluation.category.document_answerable",
-  clarification_required: "evaluation.category.clarification_required",
-  environment_data_required: "evaluation.category.environment_data_required",
-  knowledge_missing: "evaluation.category.knowledge_missing",
-  conflicting_sources: "evaluation.category.conflicting_sources",
-  uncategorized: "evaluation.category.uncategorized",
-} as const;
-
-function categoryLabel(category: string): string {
-  return category in CATEGORY_KEYS ? t(CATEGORY_KEYS[category as keyof typeof CATEGORY_KEYS]) : category;
 }

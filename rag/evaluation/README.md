@@ -1,21 +1,11 @@
 # Golden Set Evaluation
 
-`golden-set.example.json` は評価（`POST /api/evaluation/jobs/run`）に渡す評価ファイルのテンプレートです。
-実データ投入後、各 `relevant_document_ids` を環境内の document id に置き換えて `golden-set.json` として管理します。
+評価は「品質評価」の画面で実行します。評価の CLI は持ちません（#7470）。
 
 評価は job で動きます（#390）。投入すると `202` で job（`job_id`・`status=RUNNING`・`total_cases`）を返し、
 `GET /api/evaluation/jobs/{job_id}` で進捗（`completed_cases` / `total_cases`・実行中のケース `current_case_id`）と、
 終わったら結果（`run_result`）を返します。実行中の job は
 `POST /api/evaluation/jobs/{job_id}/cancel` で取り消せます。job は投入した利用者だけが見られます。
-
-```bash
-cp evaluation/golden-set.example.json evaluation/golden-set.json
-curl -X POST http://localhost:8000/api/evaluation/jobs/run \
-  -H 'Content-Type: application/json' \
-  -d @evaluation/golden-set.json
-# 返った job_id で、status が RUNNING でなくなるまで取得する
-curl http://localhost:8000/api/evaluation/jobs/<job_id>
-```
 
 job 全体の時間の上限は、投入時のケースの数 × 回答生成の上限で、
 `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`（既定 3600 秒）を最小値、86400 秒を最大値にします（#1430。例: 20 問なら
@@ -23,8 +13,7 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 （`RAG_ANSWER_TIMEOUT_SECONDS`、既定 600 秒）で打ち切り、時間切れになった工程を `error_stage` / `error_message` に
 残して次のケースへ進みます。全体の上限に達したら、実行中のケースを打ち切り、残りのケースは実行せずに
 `error_type=EvaluationTimeBudgetExceeded` の失敗として結果を返します（job は `SUCCEEDED`、評価は `passed=false`）。
-同時に実行できる評価の job は 2 件までです。以前の同期の `POST /api/evaluation/run` は、外部から直接呼ぶ
-利用のために残していますが、評価全体を 1200 秒で打ち切ります（#383・#5280）。
+同時に実行できる評価の job は 2 件までです。
 
 ## 評価の指標
 
@@ -35,29 +24,23 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 |---|---|---|
 | 検索 | `required_evidence_recall` | 必要な本文・位置を指定した `required_evidence` |
 | 検索 | `mrr` | `relevant_document_ids`。重複を除いた引用文書の最初の正解の順位 |
-| 回答 | `answer_correctness` | 期待する回答の要点（`required_answer_points` は参考の網羅にだけ使う） |
+| 回答 | `answer_correctness` | 期待する回答の要点（`standard_answer`） |
 
 前提不足は `null`（未評価）で、0点や合格にしません。`metric_case_counts`が指標ごとの対象件数です。
 確認・保留を期待するケースは、期待する返し方（例: 資料に記載がないため答えられないと伝える）を期待する回答の要点に文で書き、
 回答の正確性で採点します。期待する回答の要点の無いケースは採点の LLM を呼ばず、正確性は未評価です。
 
-`reasoning_type_breakdown`・`hops_breakdown`・`split_breakdown`・`category_breakdown`も同じ指標と件数です。
-`reasoning_type`・`hops`・`conditions`・`turns`・`include_superseded`は検索と会話の条件として使います。
+結果を分けて見るときは Excel の「分類」に書きます（`group_breakdown` も同じ指標と件数です）。
 実行の失敗は平均に入れず`error_count`で数え、合格にしません。評価の未完了も合格にしません。
 総合状態`passed`は残る指標から導き、未評価・不合格・実行エラーを合格にしません。
 
 検索・回答プロファイルの用語・同義語・回答ルール・業務ガイド・回答の設定を含めて評価するときは、`search_answer_profile_id`
-（`/run` の request）を指定します（#1249）。ケースごとに検索・回答と同じ解決（参照する
+を指定します（#1249）。ケースごとに検索・回答と同じ解決（参照する
 ナレッジベース・回答の設定・業務ガイド）をしてから回答します。指定しなければ全体の既定で評価します（#301）。
 アーカイブ済み・参照するナレッジベースが無いプロファイルは、そのケースを失敗にします。
 
-単発の `/run` でも任意の `rag_overrides` を指定でき、回答エンジンの設定（
-`neighbor_child_count`・`rerank_enabled`）と、RRF 定数（`rrf_k`）・同じ group から足す child の上限
-（`context_group_max_chunks`）・Oracle vector target accuracy を一時的に上書きできます。
-
-複数の設定を比べるときは、`rag_overrides` を変えた評価をそれぞれ実行し、結果の指標を並べます（同じケースを複数の設定で一度に比べる API（設定比較）は #2085 で削除しました）。
-
-評価は「品質評価」の画面で実行します。RAG の評価の CLI は持ちません（#7470）。
+検索の件数・絞り込み・合格の基準・一時的な設定の上書きは、評価の要求では指定できません（#7479）。複数の設定を比べるときは、
+設定を変えて 1 回ずつ評価し、結果の指標を並べます。
 
 ### 実行条件の記録（#59）
 
@@ -67,32 +50,31 @@ job 全体の時間の上限は、投入時のケースの数 × 回答生成の
 
 | 項目 | 内容 |
 |---|---|
-| `as_of` / `as_of_source` | 検索の基準日。`filters.as_of` が無ければ評価の開始時の今日（`run_start`）にし、評価の間は固定する（日付を跨いでも全ケースが同じ日。通常の質問は今日のまま） |
+| `as_of` | 検索の基準日。評価の開始時の今日にし、評価の間は固定する（日付を跨いでも全ケースが同じ日。通常の質問は今日のまま） |
 | `evaluation_set` | 評価セット（ケース）の sha256 と件数 |
-| `request` | top_k・条件の key と値の hash・ナレッジベース・検索・回答プロファイル・`rag_overrides` |
+| `request` | 検索・回答プロファイル・「拡張あり」・回答の生成・回答するモデル |
 | `settings` | 検索・回答の結果に効く全体設定（候補の上限などの検索の予算を含む）の fingerprint（`rag_config_fingerprint`）・プロンプトの版（`answer_prompt_version`） |
 | `models` | 回答（検索・回答プロファイルの解決後の値。`answer_source` は `search_answer_profile` / `global_default`）・判定・埋め込み（次元）・再ランクのモデル。プロファイルが読めなければ回答は `unverified`。提供側の重みの版は API で取れないため `snapshot: unverified` |
 | `profiles` | 検索・回答プロファイルの更新時刻・設定の sha256・回答のモデルの指定・用語の sha256・参照 KB |
 | `corpus` | 検索に出る（配信中の）chunk_set の id・件数と、レシピの版・抽出の元の hash と更新時刻を含む行の sha256。active の切替・抽出の更新・削除・権限の剥奪で変わる |
-| `code_version` / `external_calls` | backend の git の commit（手元の変更は `+dirty`）と、外部の AI の応答の扱い（画面・API の評価は `live`）。この 2 つは条件の比較に入れない |
+| `code_version` | backend の git の commit（手元の変更は `+dirty`）。条件の比較には入れない |
 
-秘密（API キー）・質問と根拠の原文は入れません（条件の値は hash）。読めなかった条件は `unverified` にします。
+秘密（API キー）・質問と根拠の原文は入れません。読めなかった条件は `unverified` にします。
 
 評価は、既定では RAG 検索と同じ基本の経路を測ります。業務ガイドと根拠の拡張も測るときは「拡張あり」をオンにします
-（API では `expanded: true`。[D-7456](../docs/decisions/D-7456-evaluation-search-only.md)）。
+（[D-7479](../docs/decisions/D-7479-evaluation-screen-fields-only.md)）。
 
 ### 業務支援の合成の評価セット（#1231）
 
 `business-support/` に、架空の「サンプル業務ポータル」の資料（PDF 4 件・xlsx 1 件）と、5 分類（資料で答えられる・
-確認が要る・現場のデータが要る・資料に答えが無い・資料が矛盾する）の質問 19 問（`business-support.json`。#1284 で区分・往復・既知の条件・必要な根拠を足した）を置いて
+確認が要る・現場のデータが要る・資料に答えが無い・資料が矛盾する）の質問 19 問（`business-support.json`）を置いて
 います。資料の作り方と使い方は [business-support/README.md](./business-support/README.md) を見て
 ください。
 
 ### 多段の質問の合成の評価セット（#1335・#1352）
 
 `multi-hop/` に、架空の「サンプル社」（と子会社）の業務文書（PDF 13 件・xlsx 2 件。旧版・別の会社・似た規程を含む
-子 chunk 約 240）と、資料をまたいで実体をたどる質問 69 問（`multi-hop.json`。dev 40 問・holdout 29 問。種類
-`reasoning_type` と段の数 `hops`、段ごとの必要な根拠つき）を置いています。資料と評価セットは
+子 chunk 約 240）と、資料をまたいで実体をたどる質問 77 問（`multi-hop.json`。段ごとの必要な根拠つき）を置いています。資料と評価セットは
 `rag/scripts/multi_hop_corpus.py` が実体のデータから作ります。RAG の内部に実体の層を入れるかを、検索・回答（A）と業務 Agent（D）の必要な根拠の取得率などで確かめる
 ための評価セットです。資料の作り方と使い方は [multi-hop/README.md](./multi-hop/README.md) を
 見てください。

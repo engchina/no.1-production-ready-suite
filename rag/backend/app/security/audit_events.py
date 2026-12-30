@@ -156,7 +156,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     # ---- 改善・運用 ----
     ("POST", "/evaluation/cases/import"): NOT_RECORDED,
     ("POST", "/evaluation/jobs/run"): operation(_EVALUATION, "評価を開始"),
-    ("POST", "/evaluation/run"): operation(_EVALUATION, "評価を実行"),
     ("POST", "/evaluation/jobs/{job_id}/cancel"): operation(_EVALUATION, "評価を中止"),
     ("POST", "/evaluation/jobs/{job_id}/results.xlsx"): operation(_EVALUATION, "評価の結果を出力"),
     ("POST", "/evaluation/testsets"): operation(_EVALUATION, "評価セットの下書きを作成"),

@@ -183,7 +183,6 @@ HIDDEN = [
     "POST /evaluation/jobs/{job_id}/cancel",
     "POST /evaluation/jobs/{job_id}/results.xlsx",
     "GET /evaluation/models",
-    "POST /evaluation/run",
     "GET /evaluation/testsets",
     "POST /evaluation/testsets",
     "POST /evaluation/testsets/import",

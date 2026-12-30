@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.rag.evaluation import EvaluationRunner, score_case_answers, summarize_case_results
+from app.rag.evaluation import EvaluationRunner, _case_result, summarize_case_results
 from app.schemas.evaluation import (
     EVALUATION_METRIC_NAMES,
     EVALUATION_REPORT_ONLY_METRIC_NAMES,
@@ -43,7 +43,7 @@ def test_required_fragments_and_document_ranks_are_independent() -> None:
             EvaluationEvidence(id="e2", document_id="correct", text="見つからない事実"),
         ],
     )
-    scored = score_case_answers(case, [(response(), {})])
+    scored = _case_result(case, response(), None)
     assert scored.required_evidence_recall == scored.mrr == 0.5
     assert scored.missing_evidence == ["e2"]
     metrics = summarize_case_results([scored])
@@ -65,7 +65,7 @@ def test_correctness_uses_independent_body_judgement_not_declared_label(
     judgement = EvaluationAnswerJudgement(
         status="completed", answer_correctness=quality, reason="本文と標準回答を比較"
     )
-    scored = score_case_answers(case, [(response(outcome), {})], judgement)
+    scored = _case_result(case, response(outcome), judgement)
     assert scored.answer_correctness == quality
     assert scored.observed_outcome == outcome
     metrics = summarize_case_results([scored])
@@ -101,7 +101,6 @@ async def test_hold_expectation_in_standard_answer_is_judged_as_correctness() ->
                 standard_answer="資料に記載がないため答えられないと伝える。",
             )
         ],
-        top_k=3,
     )
     assert len(captured) == 1
     assert captured[0]["standard_answer"] == "資料に記載がないため答えられないと伝える。"
@@ -114,9 +113,7 @@ async def test_hold_expectation_in_standard_answer_is_judged_as_correctness() ->
 
 
 def test_missing_materials_are_not_zero_or_passed() -> None:
-    scored = score_case_answers(
-        EvaluationCase(id="synthetic", query="合成の質問"), [(response(), {})]
-    )
+    scored = _case_result(EvaluationCase(id="synthetic", query="合成の質問"), response(), None)
     metrics = summarize_case_results(
         [scored], thresholds=EvaluationThresholds(answer_correctness=1)
     )
@@ -127,9 +124,7 @@ def test_missing_materials_are_not_zero_or_passed() -> None:
 
 def test_incorrect_answer_fails_the_correctness_threshold() -> None:
     judgement = EvaluationAnswerJudgement(status="completed", answer_correctness=0)
-    scored = score_case_answers(
-        EvaluationCase(id="synthetic", query="合成の質問"), [(response(), {})], judgement
-    )
+    scored = _case_result(EvaluationCase(id="synthetic", query="合成の質問"), response(), judgement)
     metrics = summarize_case_results(
         [scored], thresholds=EvaluationThresholds(answer_correctness=0.9)
     )
@@ -153,7 +148,7 @@ async def test_case_without_standard_answer_is_not_judged() -> None:
 
     result = await EvaluationRunner(
         pipeline=Pipeline(), answer_judge=judge, settings=Settings()
-    ).run([EvaluationCase(id="synthetic", query="合成の質問")], top_k=3)
+    ).run([EvaluationCase(id="synthetic", query="合成の質問")])
     assert captured == []
     assert result.answer_correctness is None
     assert result.metric_case_counts["answer_correctness"] == 0
@@ -265,7 +260,7 @@ def test_retrieval_scores_preserve_precision_before_aggregation() -> None:
             for index, text in enumerate(["必要な事実", "合成の不足 A", "合成の不足 B"])
         ],
     )
-    result = score_case_answers(case, [(answer, {})])
+    result = _case_result(case, answer, None)
     assert result.mrr == 1 / 3
     assert result.required_evidence_recall == 1 / 3
 

@@ -98,7 +98,6 @@ def _cases(count: int, *, standard_answer: str | None = None) -> list[Evaluation
             id=f"case-{index}",
             query=f"承認条件 {index}",
             relevant_document_ids=["doc-1"],
-            required_answer_points=["120000"],
             standard_answer=standard_answer,
         )
         for index in range(1, count + 1)
@@ -112,7 +111,7 @@ async def test_cases_run_with_bounded_concurrency_and_429_is_retried(
     pipeline = _ThrottledPipeline([_HttpError(429), _HttpError(429)])
     runner = EvaluationRunner(pipeline=pipeline)
 
-    metrics = await runner.run(cases=_cases(4), top_k=5)
+    metrics = await runner.run(cases=_cases(4))
 
     assert [result.case_id for result in metrics.case_results] == [
         "case-1",
@@ -177,9 +176,7 @@ async def test_engine_judge_429_is_retried_and_recorded(
         pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
     )
 
-    metrics = await runner.run(
-        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
-    )
+    metrics = await runner.run(cases=_cases(1, standard_answer="承認条件は 120000 円です。"))
 
     judgement = metrics.case_results[0].answer_evaluation
     assert judgement is not None and judgement.status == "completed", judgement
@@ -221,9 +218,7 @@ async def test_engine_judge_stream_rate_limit_is_retried_and_recorded(
         pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
     )
 
-    metrics = await runner.run(
-        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
-    )
+    metrics = await runner.run(cases=_cases(1, standard_answer="承認条件は 120000 円です。"))
 
     judgement = metrics.case_results[0].answer_evaluation
     assert judgement is not None and judgement.status == "completed", judgement
@@ -245,9 +240,7 @@ async def test_engine_judge_failure_keeps_the_error_type_and_is_not_scored(
         pipeline=_ThrottledPipeline(), answer_judge=evaluation._settings_judge(Settings())
     )
 
-    metrics = await runner.run(
-        cases=_cases(1, standard_answer="承認条件は 120000 円です。"), top_k=5
-    )
+    metrics = await runner.run(cases=_cases(1, standard_answer="承認条件は 120000 円です。"))
 
     result = metrics.case_results[0]
     judgement = result.answer_evaluation
@@ -274,7 +267,7 @@ async def test_engine_judge_authentication_failure_stops_the_evaluation(
     )
 
     with pytest.raises(BoundedCallAborted):
-        await runner.run(cases=_cases(2, standard_answer="承認条件は 120000 円です。"), top_k=5)
+        await runner.run(cases=_cases(2, standard_answer="承認条件は 120000 円です。"))
 
 
 async def test_judge_429_is_retried_with_the_same_caller(concurrency: list[int]) -> None:
@@ -282,7 +275,7 @@ async def test_judge_429_is_retried_with_the_same_caller(concurrency: list[int])
     runner = EvaluationRunner(pipeline=_ThrottledPipeline(), answer_judge=judge)
 
     cases = _cases(2, standard_answer="承認条件は 120000 円です。")
-    metrics = await runner.run(cases=cases, top_k=5)
+    metrics = await runner.run(cases=cases)
 
     assert judge.calls == 3
     judgements = [result.answer_evaluation for result in metrics.case_results]
@@ -294,7 +287,7 @@ async def test_timeout_is_not_retried(concurrency: list[int], monkeypatch: Monke
     pipeline = _ThrottledPipeline([TimeoutError("slow")])
     runner = EvaluationRunner(pipeline=pipeline)
 
-    metrics = await runner.run(cases=_cases(1), top_k=5)
+    metrics = await runner.run(cases=_cases(1))
 
     assert metrics.error_count == 1
     assert len(pipeline.queries) == 1
@@ -307,7 +300,7 @@ async def test_permission_error_stops_remaining_cases(concurrency: list[int]) ->
     runner = EvaluationRunner(pipeline=pipeline)
 
     with pytest.raises(BoundedCallAborted) as exc_info:
-        await runner.run(cases=_cases(3), top_k=5)
+        await runner.run(cases=_cases(3))
 
     assert len(pipeline.queries) == 1
     message = evaluation_job_failed_message(exc_info.value)
@@ -322,7 +315,7 @@ async def test_concurrency_shortens_total_time(concurrency: list[int]) -> None:
         concurrency[0] = value
         pipeline = _ThrottledPipeline(delay=0.05)
         started = perf_counter()
-        metrics = await EvaluationRunner(pipeline=pipeline).run(cases=_cases(8), top_k=5)
+        metrics = await EvaluationRunner(pipeline=pipeline).run(cases=_cases(8))
         elapsed[value] = perf_counter() - started
         assert pipeline.peak == value
         assert [result.case_id for result in metrics.case_results] == [

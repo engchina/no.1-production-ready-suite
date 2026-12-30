@@ -366,7 +366,7 @@ async def test_short_aliases_in_other_words_come_after_named_entities() -> None:
 
 def _bridge_cases() -> list[dict[str, Any]]:
     cases = json.loads((MULTI_HOP_DIR / "multi-hop.json").read_text(encoding="utf-8"))["cases"]
-    return [case for case in cases if case["reasoning_type"] == "bridge"]
+    return [case for case in cases if case["id"].startswith("br-")]
 
 
 _BRIDGE_DOCUMENTS = {LEDGER, ORG, LOGISTICS_LEDGER, LOGISTICS_ORG}

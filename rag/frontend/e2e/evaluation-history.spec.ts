@@ -39,7 +39,6 @@ function metrics(passed: boolean) {
     metric_case_counts: { required_evidence_recall: 2, mrr: 2, answer_correctness: 2 },
     threshold_failures: passed ? [] : ["answer_correctness"],
     failure_reason_counts: {},
-    category_breakdown: {},
     case_results: [
       { ...base, case_id: "row-2" },
       { ...base, case_id: "row-3", trace_id: "trace-2" },

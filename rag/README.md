@@ -103,12 +103,11 @@ Marker / Unlimited-OCR / GLM-OCR への対応は削除した(#270)。
 - `POST /api/documents/upload`: 原本を Object Storage 境界へ保存し、SHA-256 / サイズ / 重複元を記録してドキュメント行を作成。
 - `POST /api/documents/{id}/ingestion-jobs`（文書の既定レシピ）/ `POST /api/documents/{id}/recipes/{recipe_id}/ingestion-jobs`（レシピ単位）: 取込 job を投入し、worker がファイル準備 → OCI Enterprise AI 境界での OCR/構造化要素抽出 → ページ・章節・表・リスト感知 chunking → embedding → Oracle AI Database 境界への索引を工程ごとに実行する。確認待ちの工程は `POST /api/documents/{id}/recipes/{recipe_id}/approve` で次へ進め、抽出の修正は `PATCH /api/documents/{id}/recipes/{recipe_id}/review-edits` で保存する。
 - `POST /api/search`: 質問の安全チェックと検索範囲（Business Context Pack）の確定の後、回答フロー（質問の理解・Oracle AI Vector Search と Oracle Text の hybrid 検索（RRF）・Cohere Rerank・small-to-big・回答の生成）で citation-grounded 回答を作り、回答側の安全チェック・trace ID・guardrail warning・回答フローの実行記録を返却。
-- `POST /api/evaluation/run`: golden set による precision@k、recall@k、MRR、回答キーワード命中率、groundedness pass rate、case 単位の失敗理由分布を算出。
+- `POST /api/evaluation/jobs/run`: 品質評価を job として実行し、必要な根拠の取得率・MRR・回答の正確性と、ケースごとの結果を返す（画面は「品質評価」）。
 - `/metrics`: Prometheus metrics を公開。
 
 評価結果から期待する回答の要点を整理し、テンプレート互換の Excel を作る手順は [テストセットの作成](docs/evaluation-testsets.md) を参照してください。
 
-`evaluation/golden-set.example.json` は評価 API のテンプレートです。実データ投入後に `evaluation/golden-set.json` へコピーして document id と期待キーワードを調整して使います。評価は「品質評価」の画面で実行します。
 
 Backend は常に OCI Enterprise AI、OCI Generative AI、Oracle AI Database を前提に動作します。開発・staging・本番のいずれも OCI / Oracle 接続情報を共通 `.env`（リポジトリの `platform/.env`、`PLATFORM_*`）または設定画面から注入してください。RAG 固有の設定は `backend/.env`（`RAG_*`）に置きます（#211。詳細は [docs/deployment.md](docs/deployment.md)、既存環境の移行は [docs/deployment/updates/211-shared-env.md](docs/deployment/updates/211-shared-env.md)）。
 

@@ -23,7 +23,7 @@ from app.rag import evaluation as evaluation_module
 from app.rag.answer_engine import AnswerEngine
 from app.rag.pipeline import BASIC_FLOW, EXPANDED_FLOW, AnswerFlow
 from app.rag.support_guide_runtime import GUIDE_LOAD_FAILED_KEY
-from app.schemas.evaluation import EvaluationCase, EvaluationTurn
+from app.schemas.evaluation import EvaluationCase
 from app.schemas.search import SearchRequest, SearchResponse
 from tests.support import AsgiTestClient
 from tests.test_answer_engine import SavingOracle, _doc_chunk, _run_with_progress
@@ -160,7 +160,6 @@ async def test_evaluation_uses_one_flow_and_defaults_to_basic(
     runner = evaluation_module.EvaluationRunner(same_text_documents=no_same_text)
     metrics = await runner.run(
         cases=[EvaluationCase(id="row-2", query=QUESTION)],
-        top_k=5,
         search_answer_profile_id="bv-1",
         **options,
     )
@@ -169,29 +168,6 @@ async def test_evaluation_uses_one_flow_and_defaults_to_basic(
     assert {flow for _, flow in captured} == {expected_flow}
     assert ("resolve", expected_flow) in captured
     assert ("pipeline", expected_flow) in captured
-
-
-async def test_evaluation_joins_turns_into_one_question() -> None:
-    """RAG 検索は往復を持たないので、最初の質問と返答をつないで 1 問で送る。"""
-    sent: list[tuple[str, dict[str, str]]] = []
-
-    class Pipeline:
-        async def run(self, request: SearchRequest, *_args: Any, **_kwargs: Any) -> SearchResponse:
-            sent.append((request.query, dict(request.conditions)))
-            return _response()
-
-    case = EvaluationCase(
-        id="row-2",
-        query=QUESTION,
-        conditions={"region": "A"},
-        turns=[EvaluationTurn(reply="合成の返答", conditions={"period": "B"})],
-    )
-    metrics = await evaluation_module.EvaluationRunner(pipeline=Pipeline()).run(
-        cases=[case], top_k=5
-    )
-
-    assert sent == [(f"{QUESTION}\n合成の返答", {"region": "A", "period": "B"})]
-    assert len(metrics.case_results[0].turn_results) == 1
 
 
 async def test_basic_flow_entry_does_not_match_business_guides(monkeypatch: MonkeyPatch) -> None:

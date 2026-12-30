@@ -418,7 +418,7 @@ async def test_runner_reports_each_finished_case_with_its_position() -> None:
     callback: EvaluationCaseResultCallback = on_case_result
     pipeline = cast(SearchPipeline, _Pipeline(fail_query="合成の質問 1"))
     metrics = await EvaluationRunner(pipeline=pipeline).run(
-        cases=cases, top_k=5, progress=progress, on_case_result=callback
+        cases=cases, progress=progress, on_case_result=callback
     )
 
     assert sorted(reported) == [
@@ -467,7 +467,7 @@ async def _run_until_last_case_waits(
 
     async def executor(progress: Any) -> EvaluationJobOutcome:
         await EvaluationRunner(pipeline=cast(SearchPipeline, Pipeline())).run(
-            cases=cases, top_k=5, progress=progress, on_case_result=on_case_result
+            cases=cases, progress=progress, on_case_result=on_case_result
         )
         raise AssertionError("途中で終わるはず")
 
@@ -545,7 +545,6 @@ def _run_body(**extra: Any) -> dict[str, Any]:
             {"id": "row-2", "query": "合成の質問 1", "relevant_document_ids": []},
             {"id": "row-3", "query": "合成の質問 2", "relevant_document_ids": []},
         ],
-        "top_k": 5,
         **extra,
     }
 

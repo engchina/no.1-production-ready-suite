@@ -2918,10 +2918,7 @@ def test_mcp_evidence_carries_references_and_origin() -> None:
 # ---- 設定 ----
 
 
-def test_reference_expansion_settings_and_evaluation_override() -> None:
-    from app.rag.evaluation import evaluation_settings
-    from app.schemas.evaluation import EvaluationRagOverrides
-
+def test_reference_expansion_settings() -> None:
     settings = Settings()
     assert settings.rag_reference_expansion_enabled is True
     assert settings.rag_reference_expansion_max_targets == 20
@@ -2930,20 +2927,11 @@ def test_reference_expansion_settings_and_evaluation_override() -> None:
     with pytest.raises(ValueError):
         Settings(rag_reference_expansion_max_targets=121)
 
-    overridden = evaluation_settings(
-        settings, EvaluationRagOverrides(reference_expansion_enabled=False)
-    )
-    assert overridden.rag_reference_expansion_enabled is False
-
 
 def test_reference_expansion_chunk_cap_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """足す参照先の chunk の個数の上限は削除した(#5243)。旧変数・評価の上書きのキーは読まない。"""
-    from app.schemas.evaluation import EvaluationRagOverrides
-
+    """足す参照先の chunk の個数の上限は削除した(#5243)。旧変数は読まない。"""
     monkeypatch.setenv("RAG_REFERENCE_EXPANSION_MAX_CHUNKS", "2")
     assert not hasattr(Settings(_env_file=None), "rag_reference_expansion_max_chunks")
-    with pytest.raises(ValueError):
-        EvaluationRagOverrides.model_validate({"reference_expansion_max_chunks": 2})
 
 
 def test_abbreviation_references_point_to_the_base_document(

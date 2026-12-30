@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.main import app
-from app.rag.evaluation import EvaluationRunner, score_case_answers
+from app.rag.evaluation import EvaluationRunner, _case_result
 from app.rag.pipeline import SearchStageProgressCallback
 from app.schemas.evaluation import (
     EvaluationAnswerJudgement,
@@ -45,7 +45,6 @@ def _case(*points: str, **kwargs: Any) -> EvaluationCase:
         id=kwargs.pop("id", "case-1"),
         query="設定を変えるには？",
         relevant_document_ids=["doc-1"],
-        required_answer_points=list(points),
         **kwargs,
     )
 
@@ -58,9 +57,9 @@ def test_case_scoring_records_outcome_and_scores_only_correctness() -> None:
 
     決定 D-7147（rag/docs/decisions/D-7147-evaluation-verdict-reading.md）を確かめる。
     """
-    refused = score_case_answers(
+    refused = _case_result(
         _case("画面A", standard_answer="画面A で設定を変えます。"),
-        [(_response("確認できません", answer_details={"outcome": "insufficient_evidence"}), {})],
+        _response("確認できません", answer_details={"outcome": "insufficient_evidence"}),
         EvaluationAnswerJudgement(status="completed", answer_correctness=0),
     )
     clarification = SearchResponse(
@@ -70,9 +69,9 @@ def test_case_scoring_records_outcome_and_scores_only_correctness() -> None:
         elapsed_ms=1,
         diagnostics=SearchDiagnostics(answer={"outcome": "needs_clarification"}),
     )
-    asked = score_case_answers(
+    asked = _case_result(
         _case("画面A", standard_answer="どちらの場合かを確認してから案内します。"),
-        [(clarification, {})],
+        clarification,
         EvaluationAnswerJudgement(status="completed", answer_correctness=1),
     )
     assert refused.answer_correctness == 0
@@ -104,7 +103,7 @@ async def test_runner_keeps_case_when_screen_judge_fails() -> None:
 
     metrics = await EvaluationRunner(
         pipeline=_ScreenPipeline("設定を開いて変更します。"), answer_judge=judge
-    ).run(cases=[_case("画面A", standard_answer="設定の画面で変更する。")], top_k=5)
+    ).run(cases=[_case("画面A", standard_answer="設定の画面で変更する。")])
     result = metrics.case_results[0]
     assert result.status == "success"
     assert result.answer_correctness is None

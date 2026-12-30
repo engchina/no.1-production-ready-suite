@@ -49,7 +49,6 @@ def inputs() -> EvaluationResultExportRequest:
                     "question": "=2+2",
                     "evidence": ["資料 A.pdf"],
                     "standard_answer_preview": "短いプレビュー",
-                    "required_answer_points": ["要点 A"],
                 }
             ],
             "cases": [
@@ -57,7 +56,6 @@ def inputs() -> EvaluationResultExportRequest:
                     "id": "row-2",
                     "query": "=2+2",
                     "standard_answer": "合成の回答です。" * 100,
-                    "required_answer_points": ["要点 A"],
                 }
             ],
         }

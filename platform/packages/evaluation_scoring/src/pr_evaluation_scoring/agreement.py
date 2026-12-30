@@ -108,7 +108,7 @@ def agreement(
 
 @dataclass(frozen=True)
 class CalibrationThresholds:
-    """評価器の校正の合否の閾値（holdout の観点ごと）。
+    """評価器の校正の合否の閾値（holdout の観点ごと。suite と製品の判定器で同じ基準を使う）。
 
     件数（人手の判定の数）・判定率・Cohen の κ・誤合格の率を見る。誤合格（人手は不合格・評価器は
     合格）は評価器を合否に使うときにいちばん害が大きいので、κ と別に上限を置く。

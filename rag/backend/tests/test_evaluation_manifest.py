@@ -107,7 +107,6 @@ class FakeOracle:
 def _request(**update: object) -> EvaluationRunRequest:
     payload: dict[str, object] = {
         "cases": [{"id": "c1", "query": _SECRET_QUERY, "relevant_document_ids": ["doc-1"]}],
-        "top_k": 3,
         "search_answer_profile_id": "profile-1",
         **update,
     }
@@ -122,7 +121,6 @@ async def _manifest(
         settings=get_settings(),
         oracle=oracle,
         as_of=date(2026, 10, 31),
-        as_of_source="run_start",
     )
 
 
@@ -141,7 +139,6 @@ async def test_manifest_identifies_conditions_without_secrets(monkeypatch: Monke
     assert manifest["profiles"]["profile-1"]["updated_at"] == "2026-10-01T00:00:00+00:00"
     assert manifest["models"]["snapshot"] == "unverified"
     assert manifest["settings"]["prompt_version"].startswith("prompt-")
-    assert manifest["external_calls"] == {"mode": "live"}
     text = json.dumps(manifest, ensure_ascii=False)
     assert "sk-test-secret-value" not in text
     assert "社外秘キーワード" not in text
@@ -150,13 +147,9 @@ async def test_manifest_identifies_conditions_without_secrets(monkeypatch: Monke
     assert comparison_differences(manifest, await _manifest(oracle)) == []
 
 
-async def test_unused_verdict_and_group_keep_the_hash_of_earlier_results() -> None:
-    """任意の 2 項目（#7147）を書いていない評価セットの hash は、足す前の版と同じ値になる。"""
+async def test_verdict_changes_the_evaluation_set_hash() -> None:
     case = {"id": "c1", "query": "合成の質問", "standard_answer": "合成の標準回答"}
     before = await _manifest(FakeOracle(), _request(cases=[case]))
-    assert before["evaluation_set"]["sha256"] == (
-        "b173cdc1153291192e133837daac472fa064a66accd2a62139827be614c16b11"
-    )
     after = await _manifest(FakeOracle(), _request(cases=[{**case, "expected_verdict": "可"}]))
     assert comparison_differences(before, after) == ["evaluation_set.sha256"]
 
@@ -201,7 +194,6 @@ async def test_manifest_detects_condition_differences() -> None:
         settings=get_settings(),
         oracle=oracle,
         as_of=date(2026, 11, 1),
-        as_of_source="run_start",
     )
     assert comparison_differences(base, other_day) == ["as_of"]
 
@@ -209,7 +201,7 @@ async def test_manifest_detects_condition_differences() -> None:
     assert comparison_differences(base, await _manifest(oracle)) == ["settings.prompt_version"]
 
     # 「拡張あり」は条件の差になる。省略時は RAG 検索の既定と同じ基本の RAG。
-    assert base["manifest_version"] == 5
+    assert base["manifest_version"] == 6
     assert base["request"]["flow"] == "basic"
     expanded = await _manifest(oracle, _request(expanded=True))
     assert comparison_differences(await _manifest(oracle), expanded) == ["request.flow"]
@@ -218,8 +210,8 @@ async def test_manifest_detects_condition_differences() -> None:
         "request.generate_answer"
     ]
 
-    # コードの版と外部の呼び出しの扱いは条件の差に入れない（同じ条件でコード・再生を比べる）。
-    other_code = {**base, "code_version": "other", "external_calls": {"mode": "replay"}}
+    # コードの版は条件の差に入れない（同じ条件でコードを比べる）。
+    other_code = {**base, "code_version": "other"}
     assert comparison_differences(base, other_code) == []
 
 
@@ -283,7 +275,6 @@ async def _models(
         settings=settings,
         oracle=oracle,
         as_of=date(2026, 10, 31),
-        as_of_source="run_start",
     )
     return dict(manifest["models"])
 
@@ -320,13 +311,13 @@ async def test_manifest_detects_profile_answer_model_change() -> None:
     settings = _model_settings()
     oracle = FakeOracle()
     before = await build_run_manifest(
-        _request(), settings=settings, oracle=oracle, as_of=date(2026, 10, 31), as_of_source="x"
+        _request(), settings=settings, oracle=oracle, as_of=date(2026, 10, 31)
     )
     oracle.profile.config = SearchAnswerProfileConfig(
         knowledge_base_ids=["kb-1"], answer_model_id="model-profile"
     )
     after = await build_run_manifest(
-        _request(), settings=settings, oracle=oracle, as_of=date(2026, 10, 31), as_of_source="x"
+        _request(), settings=settings, oracle=oracle, as_of=date(2026, 10, 31)
     )
 
     assert {
@@ -369,7 +360,6 @@ async def test_manifest_fingerprint_changes_when_retrieval_limit_changes() -> No
             settings=get_settings().model_copy(update={"rag_retrieval_query_limit": limit}),
             oracle=oracle,
             as_of=date(2026, 10, 31),
-            as_of_source="run_start",
         )
 
     assert comparison_differences(await manifest(20), await manifest(100)) == [
@@ -428,29 +418,5 @@ async def test_execute_run_fixes_today_and_records_run_check(monkeypatch: Monkey
     manifest = metrics.run_manifest
     assert manifest is not None
     assert manifest["as_of"] == "2026-10-31"
-    assert manifest["as_of_source"] == "run_start"
     assert manifest["comparable"] is False
     assert "corpus.chunk_set_ids" in manifest["changed_during_run"]
-
-
-async def test_execute_run_keeps_explicit_as_of(monkeypatch: MonkeyPatch) -> None:
-    from app.api.routes import evaluation as evaluation_route
-
-    oracle = FakeOracle()
-
-    class Runner:
-        async def run(self, **kwargs: object) -> EvaluationMetrics:
-            del kwargs
-            return EvaluationMetrics(case_count=1, passed=True)
-
-    monkeypatch.setattr(evaluation_route, "EvaluationRunner", Runner)
-    monkeypatch.setattr(evaluation_route, "OracleClient", lambda: oracle)
-
-    metrics, _ = await evaluation_route._execute_run(
-        _request(filters={"as_of": "2026-04-01"}), time_budget_seconds=60
-    )
-
-    assert metrics.run_manifest is not None
-    assert metrics.run_manifest["as_of"] == "2026-04-01"
-    assert metrics.run_manifest["as_of_source"] == "request"
-    assert metrics.run_manifest["comparable"] is True
