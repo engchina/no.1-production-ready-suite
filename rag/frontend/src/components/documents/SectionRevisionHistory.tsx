@@ -178,7 +178,7 @@ export function SectionRevisionHistory({
       closeLabel={t("common.dismiss")}
       id="section-revision-history"
     >
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" data-testid="section-revision-history">
+      <div className="space-y-4" data-testid="section-revision-history">
         {history ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {t("sections.revisions.retention", { count: history.max_revisions })}
@@ -223,6 +223,8 @@ export function SectionRevisionHistory({
               ariaLabel={t("sections.revisions.title")}
               scrollAriaLabel={t("sections.revisions.scrollLabel")}
               scrollTestId="section-revision-scroll-region"
+              // 差分を下に開いている間は、差分が見えるように下端まで伸ばさない。
+              growToViewport={!viewed}
             />
           </>
         ) : null}

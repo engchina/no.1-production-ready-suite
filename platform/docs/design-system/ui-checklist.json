@@ -1058,7 +1058,7 @@
   },
   {
     "id": "UI-073",
-    "requirement": "固定の footer を持つ `SideSheet` の最後の表に `growToViewport` があり、広い画面で footer の直上まで伸びる（同じ検査。#7430）",
+    "requirement": "`SideSheet` の最後の表に `growToViewport` があり、広い画面でシートの下端（footer があればその直上）まで伸びる（同じ検査。#7430・#7462）",
     "status": "partial",
     "checks": [
       [

@@ -1300,10 +1300,10 @@ export interface ShortMainList {
  * `DataTable`。下に画面の余白があるのに表示行数で止まると、余白を残したまま表の中だけがスクロールする。行の数に関わらず
  * 指定の有無を見るので、行の少ない mock でも見つかる。
  *
- * 固定の footer を持つ `SideSheet` の本文の最後の表も同じに見る（下端は footer の直上。#7430）。
+ * `SideSheet` の本文の最後の表も同じに見る（下端は本文の下端。footer があればその直上。#7430・#7462）。
  *
  * 見ないもの（UX 契約 page-archetypes.md「一覧の型と、基準から外す例外」）: 詳細・編集の画面（「一覧へ戻る」がある）、
- * タブ・ダイアログ・footer の無い SideSheet・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
+ * タブ・ダイアログ・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
  * 表示行数を使わない表（セルの高い表の `INFORMATION_LIST_SCROLL_CLASS`）、伸ばしても行が増えない位置の表。
  */
 export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainList[]> {
@@ -1311,7 +1311,7 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
     if (!window.matchMedia("(min-width: 48rem)").matches) return [];
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     const results: { table: string; roomPx: number }[] = [];
-    const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"]:has(> [data-side-sheet-footer]) > [data-side-sheet-body] [data-table-height="rows"]';
+    const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"] > [data-side-sheet-body] [data-table-height="rows"]';
     for (const scroller of Array.from(document.querySelectorAll<HTMLElement>(scrollers))) {
       if (!scroller.checkVisibility()) continue;
       const sheet = scroller.closest<HTMLElement>("[data-side-sheet-body]");
