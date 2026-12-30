@@ -75,6 +75,17 @@ it.each(["button", "main"])("最初の実行でも、処理中に利用者がス
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
 
+it("scroll イベントが届く前に終わっても、処理中のスクロールを見落とさない（#7439）", () => {
+  host.querySelector<HTMLElement>("button")?.focus();
+  render(true, false);
+  const main = host.querySelector("main");
+  if (!main) throw new Error("main がありません");
+  // ブラウザは scroll イベントを次の描画で送る。その前に結果が返った状態。
+  main.scrollTop = 200;
+  render(false, true);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
 it("入力の変更で結果を消した後の再実行では、前の結果の高さを空けない", () => {
   render(true, false);
   render(false, true);
