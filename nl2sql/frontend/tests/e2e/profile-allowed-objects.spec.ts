@@ -1744,6 +1744,30 @@ test("保存済み Region は Osaka を保持しキーボードで変更でき�
   await expect(page.getByRole("alertdialog", { name: "変更を破棄しますか" })).toBeVisible();
 });
 
+test("LLM Model が空の保存済みプロファイルは既定のモデルを見せ、そのまま保存できる (#7441)", async ({ page }) => {
+  await mockProfileApi(page, {
+    profileItems: [
+      { ...profiles[0], name: "SALES_PROFILE", select_ai_config: { ...selectAiConfig, model: "" } },
+    ],
+  });
+  let savedPayload: { select_ai_config?: { model?: string } } = {};
+  await page.route("**/api/nl2sql/profiles/default", async (route) => {
+    if (route.request().method() === "PATCH") savedPayload = route.request().postDataJSON() as typeof savedPayload;
+    await route.fallback();
+  });
+
+  await page.goto("/profiles?profile=default");
+  await expect(page.getByLabel("LLM Model")).toHaveValue("xai.grok-4.7");
+  await page.getByRole("button", { name: "一覧へ戻る", exact: true }).click();
+  await expect(page.locator("#profile-management-panel-list")).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "変更を破棄しますか" })).toHaveCount(0);
+
+  await page.goto("/profiles?profile=default");
+  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => savedPayload.select_ai_config?.model).toBe("xai.grok-4.7");
+});
+
 test("回答前の確認の方針と確認の上限（往復）を業務プロファイルに保存する (#1839)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockProfileApi(page);
   let savedPayload: { clarification_policy?: string; clarification_max_rounds?: number } | null = null;
