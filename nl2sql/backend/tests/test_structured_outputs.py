@@ -14,11 +14,6 @@ from app.features.nl2sql.enterprise_ai_client import (
     _parse_response,
 )
 from app.features.nl2sql.ontology_models import OntologyBuildExtraction
-from app.features.nl2sql.ontology_router import (
-    _decode_question_intent_output,
-    _question_intent_minimum_example,
-    _question_intent_response_format,
-)
 from app.features.nl2sql.structured_outputs import (
     CommentsOutput,
     SqlOutput,
@@ -164,36 +159,8 @@ def test_schema_descriptions_are_sent_in_the_instructions_step_only(template: st
     assert fmt["schema"]["properties"]["sql"]["description"] == "合成の欄の書き方。"
 
 
-def test_complex_schemas_are_valid_and_intent_example_matches() -> None:
+def test_complex_schema_is_valid() -> None:
     Draft202012Validator.check_schema(response_format(OntologyBuildExtraction)["schema"])
-    fmt = _question_intent_response_format()
-    example = _question_intent_minimum_example(
-        question="件数", ontology_revision_id="r", profile_view_id="v"
-    )
-    validate_json_output(json.dumps(example), fmt)
-    fields = fmt["schema"]["$defs"]["IntentFilter"]["properties"]
-    assert fields["value_json"]["type"] == "string"
-    assert "value" not in fields
-    assert "created_at" not in fmt["schema"]["properties"]
-
-
-@pytest.mark.parametrize("value", ["001", 42, 2.5, True, None, [1, "2"], {"nested": [None]}])
-def test_intent_filter_wire_values_preserve_json_types(value: Any) -> None:
-    payload = _decode_question_intent_output(
-        json.dumps({"filters": [{"value_json": json.dumps(value)}]})
-    )
-    decoded = payload["filters"][0]["value"]
-    assert decoded == value
-    assert type(decoded) is type(value)
-    assert "value_json" not in payload["filters"][0]
-
-
-@pytest.mark.parametrize(
-    "raw", ["[]", '{"filters":[null]}', '{"filters":[{"value_json":"invalid"}]}']
-)
-def test_invalid_intent_wire_value_is_rejected(raw: str) -> None:
-    with pytest.raises(ValueError):
-        _decode_question_intent_output(raw)
 
 
 @pytest.mark.parametrize("template", ["", '{"input":"${prompt}"}'])

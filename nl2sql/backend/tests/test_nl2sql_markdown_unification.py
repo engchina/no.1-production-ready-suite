@@ -657,18 +657,15 @@ def test_edited_semantic_instructions_and_questions_survive_publication() -> Non
 
 
 @pytest.mark.usefixtures("local_ontology_ranking")
-def test_guided_confirmation_uses_the_profile_markdown_publication(
+def test_guided_session_uses_the_profile_markdown_publication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """推薦 → 確認 → session 作成が Markdown 公開版の revision で一貫する(422 にしない)。"""
+    """回答前の確認の session は、Markdown 公開版の revision で始まる(422 にしない)。"""
     from app.features.nl2sql.models import AllowedObjects
     from app.features.nl2sql.ontology_router import (
-        OntologyProfileRecommendationRequest,
-        ProfileRecommendationConfirmationRequest,
         QuerySessionApiCreate,
     )
 
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", True)
     rt, svc, _parser, preparation = prepared_workspace()
     job = svc.publish(
         "sales",
@@ -686,23 +683,10 @@ def test_guided_confirmation_uses_the_profile_markdown_publication(
         raising=False,
     )
     question = "APP.ORDERS の一覧"
-    recommendation = rt.recommend_profiles(
-        OntologyProfileRecommendationRequest(question=question, limit=3)
-    )
-    candidate = next(item for item in recommendation.candidates if item.profile_id == "sales")
-    assert candidate.ontology_revision_id == job.revision_id
-    _confirmed, token = rt.confirm_profile_recommendation(
-        recommendation.id,
-        ProfileRecommendationConfirmationRequest(
-            selected_profile_id="sales", selected_revision_id=candidate.ontology_revision_id
-        ),
-    )
     created = rt.create_session(
         QuerySessionApiCreate(
             profile_id="sales",
             question=question,
-            clarification_mode="guided",
-            profile_confirmation_token=token,
         )
     )
     assert created.session.ontology_revision_id == job.revision_id

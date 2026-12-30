@@ -803,24 +803,6 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/execute"): _SQL_EXECUTE,
     ("POST", "/nl2sql/analyze"): _SQL_EXECUTE,
     ("POST", "/nl2sql/rewrite"): _QUERY_GENERATE,
-    # ---- Ontology の query session（実行だけ SQL 実行の権限） ----
-    # 回答前の確認の最初の 2 つ（業務プロファイルの推薦と確定）。呼ぶのは SQL 生成の画面だけで、
-    # 続く query session と同じ権限にする（#6196。構築の権限だけでは使えない）。
-    ("POST", "/nl2sql/ontology/profile-recommendations"): _QUERY_GENERATE,
-    (
-        "POST",
-        "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm",
-    ): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions"): _QUERY_GENERATE,
-    ("GET", "/nl2sql/query-sessions/{session_id}"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/apply"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/cancel"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/clarification-answers"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/confirm-sql"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/execute"): _SQL_EXECUTE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/generate-sql"): _QUERY_GENERATE,
-    ("POST", "/nl2sql/query-sessions/{session_id}/improvement-proposal"): _QUERY_GENERATE,
-    ("PATCH", "/nl2sql/query-sessions/{session_id}/intent"): _QUERY_GENERATE,
     # ---- 履歴 ----
     ("GET", "/nl2sql/history"): _QUERY_HISTORY_READ,
     ("GET", "/nl2sql/history/{history_id}"): _QUERY_HISTORY_READ,

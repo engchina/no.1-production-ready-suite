@@ -1160,11 +1160,6 @@ def test_job_ontology_skips_old_profile_release_without_query_context(
     )
     monkeypatch.setattr(
         ontology_router.ontology_runtime,
-        "_interpret_question",
-        lambda *_args, **_kwargs: pytest.fail("通常 job で intent 解析してはならない"),
-    )
-    monkeypatch.setattr(
-        ontology_router.ontology_runtime,
         "_embedding_hits",
         lambda *_args, **_kwargs: pytest.fail("通常 job で embedding 検索してはならない"),
     )

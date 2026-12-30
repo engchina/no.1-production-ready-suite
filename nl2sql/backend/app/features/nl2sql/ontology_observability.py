@@ -16,11 +16,6 @@ ONTOLOGY_SESSION_TRANSITIONS = Counter(
     "Ontology query session state transitions.",
     ("state",),
 )
-ONTOLOGY_VALIDATION_FINDINGS = Counter(
-    "nl2sql_ontology_validation_findings_total",
-    "Ontology validation findings by severity and code.",
-    ("severity", "code"),
-)
 ONTOLOGY_STAGE_SECONDS = Histogram(
     "nl2sql_ontology_stage_duration_seconds",
     "Ontology query stage duration.",
@@ -36,11 +31,6 @@ ONTOLOGY_SOURCE_EXTRACTIONS = Counter(
     "nl2sql_ontology_source_extractions_total",
     "Ontology source extraction outcomes by controlled file format.",
     ("format", "status"),
-)
-ONTOLOGY_PROFILE_RECOMMENDATIONS = Counter(
-    "nl2sql_ontology_profile_recommendations_total",
-    "Ontology profile recommendation outcomes.",
-    ("outcome",),
 )
 ONTOLOGY_CONTEXT_HITS = Histogram(
     "nl2sql_ontology_context_hits",
@@ -62,9 +52,6 @@ _JOB_TYPES = frozenset({"build", "profile_sync"})
 _JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 _SOURCE_FORMATS = frozenset({"pdf", "docx", "txt", "md", "csv", "xlsx", "xls", "xlsm"})
 _SOURCE_STATUSES = frozenset({"extracted", "failed", "duplicate"})
-_RECOMMENDATION_OUTCOMES = frozenset(
-    {"with_candidates", "no_candidates", "accepted", "manually_changed"}
-)
 _CLARIFICATION_OUTCOMES = frozenset({"started", "answered", "ready", "cancelled", "expired"})
 _CLARIFICATION_CATEGORIES = frozenset(
     {"business_meaning", "relationship_path", "filter_value", "time_range", "granularity", "output"}
@@ -83,13 +70,6 @@ def record_transition(*, session_id: str, revision_id: str, state: str) -> None:
             "ontology_state": state,
         },
     )
-
-
-def record_findings(findings: list[object]) -> None:
-    for finding in findings:
-        severity = str(getattr(finding, "severity", "unknown"))
-        code = str(getattr(finding, "code", "unknown"))[:64]
-        ONTOLOGY_VALIDATION_FINDINGS.labels(severity=severity, code=code).inc()
 
 
 def record_job(*, job_type: str, status: str, error_code: str = "none") -> None:
@@ -114,11 +94,6 @@ def record_source_extraction(*, file_format: str, status: str) -> None:
         format=normalized_format,
         status=normalized_status,
     ).inc()
-
-
-def record_profile_recommendation(outcome: str) -> None:
-    normalized = outcome if outcome in _RECOMMENDATION_OUTCOMES else "unknown"
-    ONTOLOGY_PROFILE_RECOMMENDATIONS.labels(outcome=normalized).inc()
 
 
 def record_context_hits(count: int) -> None:

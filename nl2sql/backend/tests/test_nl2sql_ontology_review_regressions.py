@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from ontology_release_support import model
-from test_nl2sql_markdown_unification import all_concepts, prepared_workspace
+from test_nl2sql_markdown_unification import prepared_workspace
 from test_nl2sql_ontology_build import _FakeEnterpriseAiClient
 from test_nl2sql_ontology_definitions import runtime
 
@@ -27,15 +27,11 @@ from app.features.nl2sql.ontology_markdown_workspace import (
 from app.features.nl2sql.ontology_models import (
     BusinessRuleDefinition,
     BusinessRuleExpression,
-    IntentMetric,
     OntologyNode,
     OntologyProvenance,
-    QuerySession,
-    QuestionIntentGraph,
 )
 from app.features.nl2sql.ontology_router import (
     OntologyApiRuntime,
-    QueryRuntimeContext,
     QuerySessionApiCreate,
 )
 from app.features.nl2sql.ontology_unified_model import (
@@ -44,8 +40,6 @@ from app.features.nl2sql.ontology_unified_model import (
     project_graph,
     render_concepts,
 )
-from app.features.nl2sql.service import Nl2SqlService
-from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.settings import get_settings
 
 
@@ -90,7 +84,6 @@ def test_builds_do_not_copy_another_profiles_concepts(
 def test_published_snapshot_session_loads_without_global_revision_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
     rt, workspace, _, preparation = prepared_workspace()
     job = workspace.publish(
         "sales",
@@ -109,17 +102,13 @@ def test_published_snapshot_session_loads_without_global_revision_cache(
         lambda *_: AllowedObjects(table_names=["APP.ORDERS"], enforce_table_scope=True),
         raising=False,
     )
-    created = rt.create_session(
-        QuerySessionApiCreate(
-            profile_id="sales", question="受注の一覧", clarification_mode="guided"
-        )
-    )
+    created = rt.create_session(QuerySessionApiCreate(profile_id="sales", question="受注の一覧"))
     assert created.session.ontology_revision_id == job.revision_id
     assert created.requirement_state is not None
-    assert any(n.kind.value == "business_entity" for n in created.ontology_graph.nodes)
+    assert any(n.kind.value == "business_entity" for n in rt._query_ontology("sales").nodes)
     restored = OntologyApiRuntime(legacy_service=rt.legacy_service, store=rt.store)
     loaded = restored.get_session(created.session.id)
-    assert loaded.ontology_graph == created.ontology_graph
+    assert loaded.requirement_state == created.requirement_state
     assert loaded.session.business_release_id == job.revision_id
     assert (
         job.revision_id not in restored._ontologies
@@ -135,86 +124,15 @@ def test_published_snapshot_session_loads_without_global_revision_cache(
         ),
         raising=False,
     )
-    concept = next(n for n in loaded.ontology_graph.nodes if n.kind.value == "business_entity")
+    concept = next(
+        n for n in restored._query_ontology("sales").nodes if n.kind.value == "business_entity"
+    )
     assert restored._embedding_hits(job.revision_id, "受注", [concept], 5)
     assert restored.store.list_documents("nodes", {"revision_id": global_id}) == global_nodes_before
     assert not restored.store.get_document(
         "nodes", {"revision_id": job.revision_id, "node_id": concept.id}
     )
     assert restored.store.get_artifact(job.revision_id) == snapshot_before
-
-
-@pytest.mark.parametrize("snapshot_format", ["current", "v2_only", "lossy_projection", "legacy"])
-def test_sql_context_retains_published_metric_contract(snapshot_format: str) -> None:
-    rt, legacy = runtime()
-    definitions, _ = merge_definitions("sales", all_concepts())
-    definition = next(d for d in definitions if d.kind == "metric")
-    definition.filter_sql = "APP.ORDERS.AMOUNT > 1000"
-    graph = project_graph(
-        rt.profile_view("sales")[1], definitions, "ontology_markdown_snapshot_test"
-    )
-    view = migrate_profile_ontology_view(legacy.profile, graph, strict=False)
-    metric = next(n for n in graph.nodes if n.kind.value == "metric")
-    if snapshot_format == "v2_only":
-        metric.metadata["metric_definition"] = metric.metadata["definition"]
-        del metric.metadata["definition"]
-    elif snapshot_format == "lossy_projection":
-        del metric.metadata["metric_definition"]["filter_sql"]
-        metric.metadata["metric_definition"]["base_column_node_ids"] = []
-    elif snapshot_format == "legacy":
-        del metric.metadata["definition"]
-    original = json.dumps(metric.metadata, sort_keys=True)
-    intent = QuestionIntentGraph(
-        profile_view_id=view.id,
-        ontology_revision_id=graph.revision.id,
-        question_original="Total",
-        question_effective="Total",
-        metrics=[IntentMetric(id="metric", ontology_node_id=metric.id, name_ja="Total")],
-    )
-    session = QuerySession(
-        id="session",
-        profile_id="sales",
-        profile_view_id=view.id,
-        ontology_revision_id=graph.revision.id,
-        original_question="Total",
-        intents=[intent],
-    )
-    context = rt._compile_sql_generation_context(
-        session=session,
-        intent=intent,
-        view=view,
-        ontology=graph,
-        runtime_context=QueryRuntimeContext(allowed_objects=AllowedObjects(), row_limit=100),
-    )
-    assert not context.warnings_ja
-    result = context.metric_definitions[0]
-    assert result.expression_sql == "COUNT(APP.ORDERS.ID)"
-    assert result.filter_sql == "APP.ORDERS.AMOUNT > 1000"
-    assert result.aggregation == "count"
-    assert result.grain_node_ids == [next(d.id for d in definitions if d.api_name == "Order.id")]
-    assert set(result.base_column_node_ids) == {
-        n.id for n in graph.nodes if n.technical_name in {"APP.ORDERS.ID", "APP.ORDERS.AMOUNT"}
-    }
-    assert json.dumps(metric.metadata, sort_keys=True) == original
-    # Markdown の後半が prompt 上限で切れても正式指標の条件は残り、別指標の
-    # 条件を全体 WHERE として合成しない。
-    context.llm_context = "x" * 13000 + "\nAPP.ORDERS.AMOUNT > 1000"
-    context.metric_definitions.append(
-        result.model_copy(
-            update={
-                "metric_node_id": "low_value",
-                "filter_sql": "APP.ORDERS.AMOUNT <= 1000",
-            }
-        )
-    )
-    prompt = Nl2SqlService(store=MemoryNl2SqlStore())._ontology_generation_context_prompt(context)
-    assert "... truncated ..." in prompt
-    metric_prompt = prompt.split("published_markdown_ontology:")[0]
-    high_prompt, low_prompt = metric_prompt.split("- low_value:")
-    assert "filter_sql: APP.ORDERS.AMOUNT > 1000" in high_prompt
-    assert "filter_sql: APP.ORDERS.AMOUNT <= 1000" in low_prompt
-    assert not context.filter_summaries_ja
-    assert "filters:" not in metric_prompt
 
 
 @pytest.mark.parametrize("unresolved", [False, True])

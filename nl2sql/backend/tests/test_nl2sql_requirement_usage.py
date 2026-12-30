@@ -25,7 +25,6 @@ from test_nl2sql_guided_clarification import (
     _ambiguous_status_output,
     _answer,
     _create,
-    _disable_profile_confirmation,
     _from_orders,
     _mcp,
     _McpJobs,
@@ -40,8 +39,7 @@ from test_nl2sql_job_runtime import _GENERATED, _PROFILE_ID, _repository, _worke
 from test_nl2sql_job_runtime import _request as _job_request
 
 import app.features.nl2sql.ontology_router as ontology_router_module
-from app.features.nl2sql import enterprise_ai_client
-from app.features.nl2sql import router as nl2sql_router
+from app.features.nl2sql import enterprise_ai_client, job_requirement
 from app.features.nl2sql.models import (
     STORED_JOB_REQUEST_CONTEXT,
     AllowedObjects,
@@ -59,7 +57,7 @@ from app.settings import get_settings
 
 # pytest の fixture を読み込む（推薦の確認を既定で外す autouse と、MCP を確認のスタブと fake の
 # ジョブで動かすもの）。
-__all__ = ["_disable_profile_confirmation", "mcp_requirement"]
+__all__ = ["mcp_requirement"]
 
 _REQUIREMENT_MODEL = "requirement-model"
 
@@ -173,7 +171,7 @@ def test_screen_requirement_usage_is_added_to_the_job_usage(
     assert runtime.get_session(applied.session.id).session.requirement_usage is not None
 
     monkeypatch.setattr(ontology_router_module, "ontology_runtime", runtime)
-    resolved = nl2sql_router._with_requirement(
+    resolved = job_requirement._with_requirement(
         JobCreateRequest(
             question="出荷済みの受注金額の合計",
             profile_id="sales",

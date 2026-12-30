@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL AI 活用 全機能テスト仕様・テストデータ"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
@@ -18,7 +18,7 @@ updated: 2026-12-30
 | メニュー | 画面 URL | 主な対象 |
 | --- | --- | --- |
 | チャット | `/chat` | **このテスト仕様の対象外**（サイドナビの導線の AI-COM-001 だけ）。3 製品で同じ Agent のチャット（[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）で、NL2SQL の画面で開けることは `frontend/tests/e2e/agent-chat.spec.ts` が確かめる |
-| SQL 生成 | `/query` | 業務プロファイルの選択と推薦、スキーマ参照からの挿入、用語の書き換え、回答前の確認、SQL の生成と実行の job、実行の中止、サンプルデータの投入、アプリ内フィードバック |
+| SQL 生成 | `/query` | 業務プロファイルの選択と推薦、スキーマ参照からの挿入、用語の書き換え、SQL の生成と実行の job、実行の中止、サンプルデータの投入、アプリ内フィードバック |
 | SELECT SQL を実行 | `/direct-sql` | SELECT / WITH の直接実行、SQL ファイル読込、取得件数上限、SELECT-only 安全境界 |
 | SQL から質問を生成 | `/sql-to-question` | SQL 分析・質問生成（deep 逆生成）、SQL 論理構造からの SQL の再生成、質問からの SQL の生成、業務プロファイル・スキーマ情報の参照 |
 | 実行履歴 | `/history` | 一覧、検索、状態・種類・期間の絞り込み、詳細、SQL 生成で開く、再読込 |
@@ -72,20 +72,13 @@ updated: 2026-12-30
 - `GET /api/nl2sql/history`
 - `POST /api/nl2sql/feedback`
 - `POST /api/nl2sql/sample-data/import`
-- `POST /api/nl2sql/ontology/profile-recommendations`
-- `POST /api/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm`
-- `POST /api/nl2sql/query-sessions`
-- `GET /api/nl2sql/query-sessions/{session_id}`
-- `POST /api/nl2sql/query-sessions/{session_id}/clarification-answers`
-- `POST /api/nl2sql/query-sessions/{session_id}/apply`
-- `POST /api/nl2sql/query-sessions/{session_id}/cancel`
 
-`jobs`・`rewrite`・`query-sessions`・`ontology/profile-recommendations` とその `confirm` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
-`/api/nl2sql/preview`・`/api/nl2sql/select-ai/feedback/add`・`query-sessions/{session_id}/intent`・`generate-sql`・`confirm-sql`・`execute` は route があるが、今の SQL 生成の画面からは呼ばない。
+`jobs`・`rewrite` は `nl2sql.query.generate`（`menu.query` が継承する）を要求する（`app/security/permissions.py`。#6196）。
+`/api/nl2sql/preview`・`/api/nl2sql/select-ai/feedback/add` は route があるが、今の SQL 生成の画面からは呼ばない。
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| QRY-001 | 初期表示 | `/query` を開く | 「業務プロファイル」、「質問」、「回答前の確認」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
+| QRY-001 | 初期表示 | `/query` を開く | 「業務プロファイル」、「質問」、「スキーマ参照」、「実行オプション」、「SQL を生成して実行」・「新しい質問を開始」が表示される | `mock-responses/profiles-search.success.json`、`mock-responses/schema-objects.success.json` |
 | QRY-002 | profile 自動選択 | profile list 取得後、既定 profile が選択される | 一覧の先頭の業務プロファイルが選ばれ、「スキーマ参照」はその業務プロファイルの表に絞られる（e2e: `nl2sql-workflows.spec.ts`〔profile id の確定を待って詳細とスキーマを取る〕） | `mock-responses/profile-detail.default.json` |
 | QRY-004 | schema 参照挿入 | 「スキーマ参照」の表を開き、表・列をクリック | 「質問」のカーソル位置へ日本語論理名が挿入され、続けて挿入すると改行で区切られる（e2e: `nl2sql-workflows.spec.ts`〔表名の挿入・連続挿入〕） | `mock-responses/schema-object-detail.orders.json` |
 | QRY-006 | Select AI override | 「今回だけの生成条件」を開き、「今回の追加条件」と「ロールを上書き」の「アシスタントロール」を入力して「SQL を生成して実行」 | job の payload に `select_ai_overrides`（`role`・`additional_instructions`）が含まれ、「条件あり」が表示される（e2e: `nl2sql-workflows.spec.ts`） | `api/preview-select-ai-overrides.request.json`（`select_ai_overrides` の形） |
@@ -97,9 +90,6 @@ updated: 2026-12-30
 | QRY-016 | sample data import | catalog empty の状態で job が失敗し、進行状況の「サンプルデータを投入」を押す（サンプルデータの管理の権限があるとき） | `POST /api/nl2sql/sample-data/import` が `step=all`・confirmation `ADMIN_EXECUTE` で呼ばれ、「サンプルデータを投入しました。」の後に参照スキーマを読み直す。権限が無いと「サンプルデータを投入」は出ない（e2e: `nl2sql-workflows.spec.ts`、`security-rbac.spec.ts`〔権限が無いとき〕） | `api/sample-data-import.request.json` |
 | QRY-017 | feedback good | 実行結果ありで「アプリ内フィードバック」の「良い」を押す | `POST /api/nl2sql/feedback`（`rating: good`）が呼ばれ、「フィードバックを保存しました。」の通知が出る（e2e: `nl2sql-workflows.spec.ts`） | `api/feedback-good.request.json`、`mock-responses/feedback-good.success.json` |
 | QRY-018 | feedback bad 必須 | 「アプリ内フィードバック」で「利用者コメント（feedback_content）」を空のまま「違う」を押す | API を呼ばず、利用者コメントの欄に必須の文（`nl2sql.selectAiFeedbackAdd.requiresContent`）が出る（e2e: `nl2sql-workflows.spec.ts`） | `api/feedback-bad.request.json` |
-| QRY-019 | 回答前の確認 profile 推薦 | 質問を入力し「回答前の確認」を押す | 「質問に合う業務プロファイルを確認しています」→「利用する業務プロファイルを確定しています」の順に進み、`POST /api/nl2sql/ontology/profile-recommendations` と、選択中の業務プロファイルでの `.../{recommendation_id}/confirm` が呼ばれる（e2e: `nl2sql-ontology.spec.ts`〔開始中の案内〕、`nl2sql-execution-options.spec.ts`） | `api/ontology-profile-recommendation.request.json`、`mock-responses/ontology-profile-recommendation.success.json`、`mock-responses/ontology-profile-confirm.success.json` |
-| QRY-020 | query session 作成 | QRY-019 の続き | 確認のトークンつきで `POST /api/nl2sql/query-sessions`（`clarification_mode: guided`）が作成され、「SQL の要件（AI の理解）」と「この内容で SQL を生成して実行」・「確認せずに SQL を生成」の確認のカードが表示される。「この内容で SQL を生成して実行」で job の payload に `requirement_session_id` が入る（e2e: `nl2sql-execution-options.spec.ts`、`nl2sql-ontology.spec.ts`） | `api/query-session-create.request.json`、`mock-responses/query-session-created.json` |
-| QRY-021 | query session 版競合 | 確認のカードで答えを「この内容で回答」で送り、`clarification-answers` が 409 を返す | 確認の内容を `GET /api/nl2sql/query-sessions/{session_id}` で取り直して表示し、409 の応答の文をカードに出す（e2e: `nl2sql-ontology.spec.ts`〔409 の期限切れ〕） | `mock-responses/query-session-conflict.error.json` |
 
 ## 5. SELECT SQL を実行
 
@@ -182,4 +172,3 @@ test("SELECT SQL を実行して結果を表示できる", async ({ page }) => {
 - 実 Oracle で検証した場合は、履歴と feedback が検証用 profile に保存されていることを確認する。
 - DML / DDL fixture は実行禁止。安全境界でブロックされることだけを確認する。
 - アプリ内フィードバックは実行履歴に評価を保存するため、専用検証 profile で実施する。
-- 回答前の確認（query session）は versioned state を作成するため、検証後に対象 session をアーカイブするか検証 DB を破棄する。
