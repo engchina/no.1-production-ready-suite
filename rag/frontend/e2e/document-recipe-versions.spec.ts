@@ -316,6 +316,36 @@ test.describe("索引の版の履歴", { tag: "@responsive" }, () => {
     await expect(sheet.getByTestId("recipe-version-scroll-region")).toBeInViewport({ ratio: 1 });
   });
 
+  test("版が多いとき、一覧はシートの下端まで伸び、比較を開くと比較の場所を空ける", async ({ page }, testInfo) => {
+    const state = newState();
+    await mockWorkspace(page, state);
+    await page.route("**/recipes/recipe-1/versions", (route) => {
+      const history = versionHistory(state);
+      const expired = history.versions.at(-1)!;
+      const older = Array.from({ length: 60 }, (_, index) => ({ ...expired, chunk_set_id: `cs-old-${index}`, version_no: -index }));
+      return route.fulfill(ok({ ...history, versions: [...history.versions, ...older] }));
+    });
+    const sheet = await openHistory(page);
+    const list = sheet.getByTestId("recipe-version-scroll-region");
+    const pager = sheet.locator("nav[data-pagination]");
+    await expect(pager).toContainText("63 件");
+    const below = async () => {
+      const [box, end] = [await sheet.boundingBox(), await pager.boundingBox()];
+      return Math.round(box!.y + box!.height - end!.y - end!.height);
+    };
+    const tall = (await list.boundingBox())!.height;
+    if (testInfo.project.name === "desktop") {
+      await expect.poll(below).toBeLessThanOrEqual(24);
+      expect(await below()).toBeGreaterThanOrEqual(0);
+    }
+    await page.screenshot({ path: testInfo.outputPath("versions-full.png") });
+    await chooseVersionAction(page, 2, "使用中の版と比べる");
+    await expect(sheet.getByTestId("recipe-version-comparison")).toBeVisible();
+    if (testInfo.project.name === "desktop") {
+      await expect.poll(async () => (await list.boundingBox())!.height).toBeLessThan(tall);
+    }
+  });
+
   test("確認の後に、見ていた版を添えて前の版に戻す", async ({ page }) => {
     const state = newState();
     await mockWorkspace(page, state);

@@ -131,8 +131,9 @@ describe("DataTable の一覧向け機能", () => {
       )?.[1];
     expect(height({ visibleRows: 8 })).toBe("rows");
     expect(height({ visibleRows: 8, growToViewport: true })).toBe("viewport");
-    // 表示行数が無ければ高さを決めない（growToViewport だけでは効かない）。
-    expect(height({ growToViewport: true })).toBeUndefined();
+    // 表示行数の無い表（長いセルの bounded）も伸びる（#7462）。
+    expect(height({ growToViewport: true })).toBe("viewport");
+    expect(height({})).toBeUndefined();
   });
 
   it("SideSheet の中では、表の後ろの内容を残して本文の下端（footer の直上）まで伸ばす（#7430）", () => {
