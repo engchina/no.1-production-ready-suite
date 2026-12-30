@@ -23,7 +23,6 @@ from app.features.nl2sql.models import (
     Nl2SqlProfile,
 )
 from app.features.nl2sql.ontology_models import (
-    ClarificationMode,
     RequirementPhase,
     RequirementState,
 )
@@ -83,10 +82,8 @@ def test_mcp_glossary_reaches_real_generation_payload(
             QuerySessionApiCreate(
                 question=arguments["question"],
                 profile_id="default",
-                clarification_mode=ClarificationMode.GUIDED,
             ),
             actor_user_uuid=user.user_uuid,
-            profile_confirmed=True,
         )
         runtime.apply_requirement(
             created.session.id,

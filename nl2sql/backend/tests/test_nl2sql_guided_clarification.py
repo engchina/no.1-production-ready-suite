@@ -29,7 +29,6 @@ from app.features.nl2sql.models import (
     SchemaTable,
 )
 from app.features.nl2sql.ontology_models import (
-    ClarificationMode,
     QuerySessionStatus,
     RequirementItem,
     RequirementPhase,
@@ -40,7 +39,6 @@ from app.features.nl2sql.ontology_models import (
 )
 from app.features.nl2sql.ontology_router import (
     ClarificationAnswerRequest,
-    GenerateSqlRequest,
     OntologyApiRuntime,
     QuerySessionApiCreate,
     QuerySessionData,
@@ -70,15 +68,9 @@ from app.features.nl2sql.sql_requirement import (
     requirement_response_format,
 )
 from app.main import app
-from app.security.dependencies import local_debug_principal
 from app.settings import get_settings
 
 TODAY = date(2026, 10, 11)
-
-
-@pytest.fixture(autouse=True)
-def _disable_profile_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
 
 
 def _catalog() -> SchemaCatalog:
@@ -373,7 +365,6 @@ def _create(
         QuerySessionApiCreate(
             question=question,
             profile_id="sales",
-            clarification_mode=ClarificationMode.GUIDED,
         ),
         actor_user_uuid=actor_user_uuid,
     )
@@ -492,12 +483,6 @@ def test_stale_published_ontology_is_skipped_but_schema_is_still_checked(
     assert any("オントロジーの業務の概念を使わずに" in warning for warning in draft.warnings_ja)
     assert llm.calls[0]["context"]["ontology"] == []
     assert _state(created).can_apply is True
-
-    # 確認だけの session（review_only）は、これまでどおり止める。
-    with pytest.raises(OntologyGateBlockedError):
-        runtime.create_session(
-            QuerySessionApiCreate(question="受注", profile_id="sales"), actor_user_uuid="user-1"
-        )
 
 
 def test_llm_not_configured_does_not_fall_back_to_rule_draft() -> None:
@@ -1885,23 +1870,6 @@ def test_apply_closes_session_and_builds_generation_spec() -> None:
         assert raised.value.code == code
 
 
-def test_guided_session_does_not_generate_sql_inside_session() -> None:
-    llm = _ScriptedLlm(_output(_from_orders(), _select_total(), _where_shipped()))
-    runtime = _runtime(llm)
-    created = _create(runtime)
-    with pytest.raises(OntologyStateConflictError) as raised:
-        runtime.generate_sql(
-            created.session.id,
-            GenerateSqlRequest(
-                base_version=1,
-                intent_version=1,
-                confirm_intent=True,
-                ontology_revision_id=created.session.ontology_revision_id,
-            ),
-        )
-    assert raised.value.code == "GUIDED_SESSION_GENERATES_IN_JOB"
-
-
 # --- 10. 回答の検査・版・二重の送信 -------------------------------------------------------
 
 
@@ -2006,52 +1974,6 @@ class _OracleSizedIdempotencyStore(InMemoryOntologyStore):
         return super().save_document(collection, document, expected_etag=expected_etag)
 
 
-async def test_answer_and_apply_are_idempotent_over_http(monkeypatch: pytest.MonkeyPatch) -> None:
-    llm = _ScriptedLlm(_ambiguous_status_output(), _output(_from_orders(), _select_total()))
-    legacy = _LegacyService()
-    legacy._enterprise_ai_client = llm
-    runtime = OntologyApiRuntime(legacy_service=legacy, store=_OracleSizedIdempotencyStore())
-    runtime._requirement_today = lambda: TODAY  # type: ignore[method-assign]
-    created = _create(runtime, actor_user_uuid=local_debug_principal().user_uuid)
-    item = _state(created).current_item
-    assert item is not None
-    monkeypatch.setattr(ontology_router_module, "ontology_runtime", runtime)
-    transport = httpx.ASGITransport(app=app)
-    key = (
-        f"nl2sql:/api/nl2sql/query-sessions/{created.session.id}/clarification-answers:"
-        "base_version.free_text.item_id.selected_candidate_ids:"
-        "00000000-0000-0000-0000-000000000000"
-    )
-    payload = {
-        "base_version": 1,
-        "item_id": item.id,
-        "selected_candidate_ids": [item.candidates[0].id],
-        "free_text": "",
-    }
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        path = f"/api/nl2sql/query-sessions/{created.session.id}"
-        response = await client.post(
-            f"{path}/clarification-answers", headers={"Idempotency-Key": key}, json=payload
-        )
-        replay = await client.post(
-            f"{path}/clarification-answers", headers={"Idempotency-Key": key}, json=payload
-        )
-        assert response.status_code == 200, response.text
-        assert replay.status_code == 200
-        data = response.json()["data"]
-        assert data["requirement_state"]["status"] == "ready"
-        assert data["requirement_state"]["can_apply"] is True
-        applied = await client.post(
-            f"{path}/apply",
-            headers={"Idempotency-Key": "apply-1"},
-            json={"base_version": data["session"]["current_intent_version"]},
-        )
-        assert applied.status_code == 200, applied.text
-        assert applied.json()["data"]["session"]["status"] == "done"
-    # 回答の後の再検査を含めて LLM は 2 回だけ（再送では呼ばない）。
-    assert len(llm.calls) == 2
-
-
 # --- 11. 期限切れ・中止 ---------------------------------------------------------------
 
 
@@ -2113,7 +2035,7 @@ def test_job_request_takes_requirement_only_from_applied_session(
 
     from fastapi import HTTPException
 
-    from app.features.nl2sql import router as nl2sql_router
+    from app.features.nl2sql import job_requirement
     from app.features.nl2sql.models import JobCreateRequest, SqlRequirementSpec
 
     llm = _ScriptedLlm(
@@ -2136,19 +2058,13 @@ def test_job_request_takes_requirement_only_from_applied_session(
         session_id="forged", profile_id="sales", clarified_question="x", tables=["APP.SECRET"]
     )
 
-    # session の無い要件の本文（画面が送ったもの）は使わない。
-    plain = nl2sql_router._with_requirement(
-        JobCreateRequest(question=question, profile_id="sales", sql_requirement=forged), principal
-    )
-    assert plain.sql_requirement is None
-
     request = JobCreateRequest(
         question=question,
         profile_id="sales",
         requirement_session_id=created.session.id,
         sql_requirement=forged,
     )
-    resolved = nl2sql_router._with_requirement(request, principal)
+    resolved = job_requirement._with_requirement(request, principal)
     assert resolved.sql_requirement is not None
     assert resolved.sql_requirement.session_id == created.session.id
     assert resolved.sql_requirement.tables == ["APP.ORDERS"]
@@ -2158,12 +2074,12 @@ def test_job_request_takes_requirement_only_from_applied_session(
     # 確かめた質問の文（書き直した文）を質問として送っても、利用者の質問と違うので受け付けない。
     rewritten = request.model_copy(update={"question": _draft(applied).clarified_question_ja})
     with pytest.raises(HTTPException) as raised:
-        nl2sql_router._with_requirement(rewritten, principal)
+        job_requirement._with_requirement(rewritten, principal)
     assert raised.value.status_code == 409
 
     changed = request.model_copy(update={"question": "書き換えた質問"})
     with pytest.raises(HTTPException) as raised:
-        nl2sql_router._with_requirement(changed, principal)
+        job_requirement._with_requirement(changed, principal)
     assert raised.value.status_code == 409
 
 

@@ -193,11 +193,6 @@ HTTP_ENTRIES: list[
         _service_target("generate_domain_sql"),
     ),
     (
-        "/api/nl2sql/ontology/profile-recommendations",
-        lambda text: {"question": text},
-        _runtime_target("recommend_profiles"),
-    ),
-    (
         "/api/nl2sql/profiles/default/ontology-context/search",
         lambda text: {"question": text, "ontology_revision_id": "revision-1"},
         _runtime_target("search_ontology_context"),
@@ -294,27 +289,22 @@ def test_http_entry_passes_masked_text_after_check(
     assert MASKED in received[0] and EMAIL not in received[0]
 
 
-def test_job_entry_checks_before_requirement_match_and_does_not_recheck(
+def test_job_entry_masks_question_and_drops_sent_requirement(
     monkeypatch: pytest.MonkeyPatch, oci: RecordedOci, events: list[str]
 ) -> None:
-    """回答前の確認の照合は、確認で伏せた質問と同じ伏せた後の質問で行う（409 にしない）。"""
-    matched: list[str] = []
+    """伏せた後の質問で job を始め、送られた SQL の要件・確認の session は使わない（D-7445）。"""
     started: list[tuple[str, str, bool]] = []
-
-    def with_requirement(req: Any, _principal: object) -> Any:
-        events.append("requirement_match")
-        matched.append(req.question)
-        return req
+    requests: list[Any] = []
 
     def start_job(req: Any, **kwargs: Any) -> object:
         events.append("start_job")
+        requests.append(req)
         overrides = req.select_ai_overrides
         started.append(
             (req.question, overrides.additional_instructions, bool(kwargs.get("input_checked")))
         )
         raise HTTPException(status_code=418, detail="後段に届いた")
 
-    monkeypatch.setattr(router, "_with_requirement", with_requirement)
     monkeypatch.setattr(nl2sql_service, "start_job", start_job)
 
     response = _post(
@@ -322,20 +312,29 @@ def test_job_entry_checks_before_requirement_match_and_does_not_recheck(
         {
             "question": PII_TEXT,
             "select_ai_overrides": {"additional_instructions": PII_TEXT},
+            "requirement_session_id": "session-1",
+            "requirement_step": {"session_id": "session-1"},
+            "sql_requirement": {
+                "session_id": "session-1",
+                "profile_id": "default",
+                "clarified_question": "x",
+                "tables": ["APP.SECRET"],
+            },
         },
     )
 
     assert response.status_code == 418, response.text
-    assert events == ["guardrail", "guardrail", "requirement_match", "start_job"]
-    assert matched == [f"{MASKED} の注文一覧"]
+    assert events == ["guardrail", "guardrail", "start_job"]
+    assert requests[0].requirement_session_id is None
+    assert requests[0].requirement_step is None
+    assert requests[0].sql_requirement is None
     assert started == [(f"{MASKED} の注文一覧", f"{MASKED} の注文一覧", True)]
 
     events.clear()
-    matched.clear()
     response = _post("/api/nl2sql/jobs", {"question": BLOCKED_TEXT})
     assert response.status_code == 422, response.text
     _assert_guardrail_blocked(response)
-    assert events == ["guardrail"] and matched == []
+    assert events == ["guardrail"] and len(requests) == 1
 
 
 def _raise_blocked(*_args: object, **_kwargs: object) -> object:
@@ -349,23 +348,13 @@ def _raise_blocked(*_args: object, **_kwargs: object) -> object:
     ("path", "body", "headers", "target"),
     [
         (
-            "/api/nl2sql/query-sessions",
-            {
-                "question": BLOCKED_TEXT,
-                "profile_id": "default",
-                "clarification_mode": "guided",
-            },
-            {"Idempotency-Key": "guardrail-blocked-1"},
-            _runtime_target("create_session_idempotent"),
-        ),
-        (
             "/api/nl2sql/db-admin-chat/generate",
             {"question": BLOCKED_TEXT, "client_turn_id": "6f1c1c1e-0000-4000-8000-000000000001"},
             {},
             _service_target("send_db_admin_chat_question"),
         ),
     ],
-    ids=["query-sessions", "db-admin-chat"],
+    ids=["db-admin-chat"],
 )
 def test_route_wrapping_keeps_guardrail_code(
     monkeypatch: pytest.MonkeyPatch,
@@ -374,7 +363,7 @@ def test_route_wrapping_keeps_guardrail_code(
     headers: dict[str, str],
     target: Callable[[], tuple[object, str]],
 ) -> None:
-    """例外を写し直す入口（回答前の確認・DB 管理のチャット）も code を落とさない（#5191）。"""
+    """例外を写し直す入口（DB 管理のチャット）も code を落とさない（#5191）。"""
     owner, name = target()
     monkeypatch.setattr(owner, name, _raise_blocked)
 

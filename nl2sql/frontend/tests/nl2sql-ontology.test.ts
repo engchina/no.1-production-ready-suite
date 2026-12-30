@@ -1,23 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { querySessionPath } from "../src/features/nl2sql/ontology/api.ts";
 import {
   boundedOntologyGraph,
-  currentIntentForSession,
-  currentIntentVersionForSession,
-  currentSqlArtifactForSession,
-  executionBindingForSession,
-  hasGraphPatchVersionConflict,
-  intentGraphToOntologyGraph,
   ontologyRelationshipRows,
   profileScopedOntologyGraph,
-  querySessionState,
   sortOntologyRelationshipRows,
   sqlSemanticGraphToOntologyGraph,
   type OntologyGraph,
-  type QuerySession,
-  type QuestionIntentGraph,
   type SqlSemanticGraph,
 } from "../src/features/nl2sql/ontology/types.ts";
 import { groundSqlSemanticGraphOnOntologyGraph } from "../src/features/nl2sql/ontology/sqlGrounding.ts";
@@ -206,42 +196,6 @@ test("profile ontology scope excludes otherwise approved nodes and relationships
 
   assert.deepEqual(scoped.nodes.map((node) => node.id), ["allowed"]);
   assert.deepEqual(scoped.edges, []);
-});
-
-test("backend intent contract converts to a readable graph including blocker ambiguity", () => {
-  const intent: QuestionIntentGraph = {
-    version: 3,
-    question_original: "先月の売上は？",
-    question_effective: "先月の受注売上合計",
-    entities: [{ id: "e1", ontology_node_id: "entity:order", name_ja: "受注", role: "target" }],
-    metrics: [{ id: "m1", ontology_node_id: "metric:sales", name_ja: "売上", aggregation: "sum" }],
-    dimensions: [{ id: "d1", ontology_node_id: "property:month", name_ja: "月" }],
-    filters: [
-      {
-        id: "f1",
-        property_node_id: "property:status",
-        label_ja: "受注状態",
-        operator: "=",
-        value: "確定",
-      },
-    ],
-    ambiguities: [
-      {
-        id: "a1",
-        code: "time_boundary",
-        message_ja: "先月の締め境界を確認してください",
-        blocking: true,
-        resolved: false,
-      },
-    ],
-  };
-
-  const graph = intentGraphToOntologyGraph(intent);
-
-  assert.ok(graph.nodes.some((node) => node.id === "entity:order" && node.business_name_ja === "受注"));
-  assert.ok(graph.nodes.some((node) => node.id === "metric:sales" && node.kind === "metric"));
-  assert.ok(graph.nodes.some((node) => node.id === "a1" && node.validation_status === "blocked"));
-  assert.ok(graph.edges.some((edge) => edge.relationship_name_ja === "要確認"));
 });
 
 test("Oracle SQL semantic graph converts AST elements and unreviewed join into graph", () => {
@@ -764,93 +718,6 @@ test("ORDER BY on a SELECT output alias is not reported as an unmatched column",
 
   assert.deepEqual(result.unmatchedColumns, []);
   assert.equal(result.status, "matched");
-});
-
-test("query session adapters restore current version and hash-bound execution request", () => {
-  const intentV1: QuestionIntentGraph = {
-    version: 1,
-    entities: [],
-    metrics: [],
-    dimensions: [],
-    filters: [],
-  };
-  const intentV2: QuestionIntentGraph = {
-    ...intentV1,
-    version: 2,
-    question_effective: "確定受注の売上",
-  };
-  const semanticGraph: SqlSemanticGraph = {
-    dialect: "oracle",
-    ctes: [],
-    tables: [],
-    columns: [],
-    joins: [],
-    filters: [],
-    aggregates: [],
-    group_by: [],
-    having: [],
-    order_by: [],
-    windows: [],
-  };
-  const session: QuerySession = {
-    id: "session-1",
-    profile_id: "finance",
-    ontology_revision_id: "ontology-r7",
-    status: "awaiting_sql_confirmation",
-    current_intent_version: 2,
-    intents: [intentV1, intentV2],
-    current_sql_artifact_id: "artifact-2",
-    sql_artifacts: [
-      {
-        id: "artifact-2",
-        intent_version: 2,
-        ontology_revision_id: "ontology-r7",
-        sql: "SELECT 1 FROM DUAL",
-        sql_hash: "sql-hash-2",
-        generation_context_hash: "context-hash-2",
-        semantic_graph: semanticGraph,
-        validation_report: {
-          id: "validation-2",
-          is_valid: true,
-          findings: [],
-          intent_coverage: 1,
-          validation_hash: "validation-hash-2",
-        },
-      },
-    ],
-  };
-
-  assert.equal(querySessionState(session), "awaiting_sql_confirmation");
-  assert.equal(currentIntentVersionForSession(session), 2);
-  assert.equal(currentIntentForSession(session)?.question_effective, "確定受注の売上");
-  assert.equal(currentSqlArtifactForSession(session)?.id, "artifact-2");
-  assert.deepEqual(executionBindingForSession(session), {
-    session_id: "session-1",
-    artifact_id: "artifact-2",
-    ontology_revision_id: "ontology-r7",
-    intent_version: 2,
-    sql_hash: "sql-hash-2",
-    validation_hash: "validation-hash-2",
-    generation_context_hash: "context-hash-2",
-  });
-});
-
-test("patch conflict and query-session path helpers are deterministic", () => {
-  assert.equal(hasGraphPatchVersionConflict(2, 3), true);
-  assert.equal(hasGraphPatchVersionConflict(3, 3), false);
-  assert.equal(querySessionPath(), "/api/nl2sql/query-sessions");
-  assert.equal(
-    querySessionPath("session/with spaces", "generate-sql"),
-    "/api/nl2sql/query-sessions/session%2Fwith%20spaces/generate-sql"
-  );
-  assert.equal(
-    querySessionPath("guided-1", "clarification-answers"),
-    "/api/nl2sql/query-sessions/guided-1/clarification-answers"
-  );
-  assert.equal(
-    querySessionPath("guided-1", "cancel"),
-    "/api/nl2sql/query-sessions/guided-1/cancel"
-  );
 });
 
 test("SQL 接地の表ラベルは backend が current schema で補った所有者付き名前を使う (#556)", () => {

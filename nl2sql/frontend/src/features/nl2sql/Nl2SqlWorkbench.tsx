@@ -8,17 +8,14 @@ import {
   isGuardrailBlockedError,
   Banner,
   toast,
-  StatusBadge,
   PageHeader,
   PageBody,
   useConfirm,
   ActionResultRegion,
   TimedLoadingState,
-  Disclosure,
   DisclosureChevron,
   FieldActionRow,
   FormGrid,
-  InfoTip,
   TextareaField,
   SearchableSelectField,
   FormStatus,
@@ -30,7 +27,6 @@ import {
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,7 +38,6 @@ import { ListPlus,
   RotateCcw,
   Sparkles,
   UserCog,
-  X,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
@@ -60,7 +55,6 @@ import { formatDateTime } from "@/lib/format";
 import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { DbObjectPanelHeader } from "./components/DbObjectManagementShared";
-import { GuidedClarificationPanel } from "./components/GuidedClarificationPanel";
 import { Nl2SqlExecutionOptionsPanel } from "./components/Nl2SqlExecutionOptionsPanel";
 import { QueryResultCard } from "./components/QueryResultTable";
 import { OperationStatusStrip } from "./components/OperationStatusStrip";
@@ -244,20 +238,9 @@ function ExecutableNl2SqlWorkbench() {
     error: string;
   } | null>(null);
   const importingSample = Boolean(sampleImport?.importing);
-  const [guidedClarificationOpen, setGuidedClarificationOpen] = useState(false);
-  // 安全チェックが質問を止めた理由（#5205）。送り直しても同じなので、再試行・確認の省略を出さず、質問の欄の下に
+  // 安全チェックが質問を止めた理由（#5205）。送り直しても同じなので、再試行を出さず、質問の欄の下に
   // 書き換えの案内を出す。質問を書き換えたら外す。
   const [guardrailBlocked, setGuardrailBlocked] = useState<unknown>(null);
-  // 回答前の確認の検査で止まったら、パネルを閉じて欄の無効が解けた後に質問の欄へフォーカスを戻す。
-  const focusQuestionAfterBlockRef = useRef(false);
-  // 回答前の確認で反映した要件（#1439）。質問の文（利用者の入力）と業務プロファイルが確かめた時のままなら、
-  // job の作成で session の ID を送り、サーバーが構造化した要件と確かめた質問の文を SQL の生成に渡す。
-  // 確かめた質問の文（clarifiedQuestion）は要件の表示にだけ出し、質問の欄は書き換えない（#1727）。
-  const [appliedRequirement, setAppliedRequirement] = useState<
-    { sessionId: string; question: string; clarifiedQuestion: string; profileId: string } | null
-  >(null);
-  // 「この内容で SQL を生成して実行」で確定し、まだ実行していない要件の session の ID（#1761）。
-  const [pendingRequirementRun, setPendingRequirementRun] = useState("");
   const questionTextareaRef = useRef<HTMLTextAreaElement>(null);
   const schemaDetailRequests = useRef(new Set<string>());
 
@@ -666,15 +649,9 @@ function ExecutableNl2SqlWorkbench() {
     // 初回の自動選択では再読込から復元した進行中 job を消さない。
     if (previous) clearGeneratedOutput();
   }, [clearGeneratedOutput, profileId]);
-  const jobActive = isJobInFlight(job?.status) || submitting;
-  const showJobStorageWarning = jobStorageUnavailable && jobActive;
+  const active = isJobInFlight(job?.status) || submitting;
+  const showJobStorageWarning = jobStorageUnavailable && active;
   useTransientDraftGuard(showJobStorageWarning);
-  const active = jobActive || guidedClarificationOpen;
-  useEffect(() => {
-    if (active || !guardrailBlocked || !focusQuestionAfterBlockRef.current) return;
-    focusQuestionAfterBlockRef.current = false;
-    questionTextareaRef.current?.focus();
-  }, [active, guardrailBlocked]);
   const actionBusy = submitting;
   const beginActionFeedback = useCallback(() => {
     setActionError("");
@@ -695,17 +672,9 @@ function ExecutableNl2SqlWorkbench() {
     };
   }, [selectAiInstructionsOverride, selectAiRoleOverride]);
   // 送信 payload と結果の比較条件を同じ値から作り、実行条件の追加漏れを防ぐ。
-  const requirementActive = Boolean(
-    appliedRequirement
-      && appliedRequirement.profileId === profileId
-      && appliedRequirement.question === question.trim()
-  );
   const generationRequest = {
     question: question.trim(),
     profile_id: profileId || null,
-    ...(requirementActive && appliedRequirement
-      ? { requirement_session_id: appliedRequirement.sessionId }
-      : {}),
     allowed_objects: toAllowedObjects(selection),
     select_ai_overrides: selectAiOverrides,
     use_glossary: rewriteUseGlossary,
@@ -900,11 +869,9 @@ function ExecutableNl2SqlWorkbench() {
   const rewriteChanged =
     !!rewriteData && rewriteData.rewritten_question.trim() !== question.trim();
 
-  const submit = async (options: { closingClarification?: boolean } = {}) => {
+  const submit = async () => {
     const trimmed = question.trim();
-    // 回答前の確認のパネルから「確認せずに SQL を生成」したときは、閉じる途中のパネルを開いている扱いにしない。
-    const busy = options.closingClarification ? jobActive : active;
-    if (!trimmed || busy || !profileSelectionReady || selectAiCredentialBlocked) return;
+    if (!trimmed || active || !profileSelectionReady || selectAiCredentialBlocked) return;
     beginActionFeedback();
     clearGeneratedOutput();
     setGuardrailBlocked(null);
@@ -935,70 +902,6 @@ function ExecutableNl2SqlWorkbench() {
       setSubmitting(false);
     }
   };
-
-  // 回答前の確認の「確認せずに SQL を生成」（#1715）。パネルを閉じ、入力した質問のまま生成する。
-  const skipGuidedClarification = () => {
-    setGuidedClarificationOpen(false);
-    void submit({ closingClarification: true });
-  };
-  // 回答前の確認の検査で安全チェックが質問を止めた（#5205）。パネルを閉じて質問の欄を書けるようにし、欄へ戻す。
-  const blockGuidedClarification = (cause: unknown) => {
-    focusQuestionAfterBlockRef.current = true;
-    setGuidedClarificationOpen(false);
-    setGuardrailBlocked(cause);
-  };
-  // 「回答前の確認」を押せない理由（未入力）。操作前の案内なので赤いエラーにしない。質問が SQL の文でも押せる
-  // （利用者の明示の操作なので確かめる。#1727）。
-  const guidedClarificationHintId = !question.trim() ? "nl2sql-guided-query-required" : undefined;
-
-  // 回答前の確認の「この内容で SQL を生成して実行」（#1761）。確定した要件で SQL を生成して実行
-  // する（反映の後に「SQL を生成して実行」を押し直させない）。利用者が入力した質問（質問の欄の値）は書き換えない
-  // （#1727）。確かめた質問の文は要件の表示に出し、生成にだけ使う。業務プロファイルが変わるときは、切り替えた
-  // 業務プロファイルの選択の準備ができてから実行する（下の effect）。
-  const handleApplyRequirement = useCallback((
-    sourceQuestion: string,
-    clarifiedQuestion: string,
-    confirmedProfileId: string,
-    sessionId: string,
-  ): boolean => {
-    if (confirmedProfileId !== profileId) {
-      // 業務プロファイルの草稿へ、利用者の質問をそのまま先に書く（切替時の復元が質問の欄を別の文にしない）。
-      // 保存できなかった失敗は、起点の確認のパネルが出す（false を返す。実行ボタンの下には出さない。#6213）。
-      if (!writeDraft(`question:${confirmedProfileId}`, sourceQuestion)) return false;
-      setProfileId(confirmedProfileId);
-    }
-    setAppliedRequirement({
-      sessionId,
-      question: sourceQuestion.trim(),
-      clarifiedQuestion: clarifiedQuestion.trim(),
-      profileId: confirmedProfileId,
-    });
-    setRewriteData(null);
-    setActionError("");
-    setGuidedClarificationOpen(false);
-    setPendingRequirementRun(sessionId);
-    return true;
-  }, [profileId, setProfileId, writeDraft]);
-  // 確定した要件での実行は、その要件が今の質問・業務プロファイルに当たり、パネルが閉じて実行できる状態になって
-  // から、確定ごとに 1 回だけ行う（最新の submit を commit 時に ref へ入れて呼ぶ）。
-  const submitRef = useRef(submit);
-  useLayoutEffect(() => {
-    submitRef.current = submit;
-  });
-  const pendingRequirementReady =
-    Boolean(pendingRequirementRun)
-    && requirementActive
-    && appliedRequirement?.sessionId === pendingRequirementRun
-    && !guidedClarificationOpen
-    && !jobActive
-    && profileSelectionReady;
-  // 同じ確定（session）で 2 回実行しない（実行の後に条件がまた揃っても、押し直すまで実行しない）。
-  const requirementRunDoneRef = useRef("");
-  useEffect(() => {
-    if (!pendingRequirementReady || requirementRunDoneRef.current === pendingRequirementRun) return;
-    requirementRunDoneRef.current = pendingRequirementRun;
-    void submitRef.current();
-  }, [pendingRequirementReady, pendingRequirementRun]);
 
   return (
     <>
@@ -1277,99 +1180,12 @@ function ExecutableNl2SqlWorkbench() {
                           textareaClassName="max-h-[16.625rem]"
                           placeholder={t("nl2sql.question.placeholder")}
                         />
-                        {guardrailBlocked && !guidedClarificationOpen ? (
+                        {guardrailBlocked ? (
                           <ChatGuardrailNotice
                             message={guardrailBlocked instanceof Error ? guardrailBlocked.message : null}
                             labels={{ guidance: t("nl2sql.guardrail.queryGuidance") }}
                             testId="nl2sql-guardrail-notice"
                           />
-                        ) : null}
-                        {guidedClarificationOpen ? (
-                          <GuidedClarificationPanel
-                            question={question.trim()}
-                            profileId={profileId}
-                            allowedObjects={toAllowedObjects(selection)}
-                            onApplyRequirement={handleApplyRequirement}
-                            onSkip={skipGuidedClarification}
-                            onBlocked={blockGuidedClarification}
-                          />
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="md"
-
-                              disabled={!question.trim() || active || !profileSelectionReady}
-                              aria-describedby={guidedClarificationHintId}
-                              onClick={() => {
-                                setActionError("");
-                                setGuardrailBlocked(null);
-                                setGuidedClarificationOpen(true);
-                              }} icon={Sparkles}>
-                              <span>{t("nl2sql.clarification.start")}</span>
-                            </Button>
-                            {/* 補足の説明は常設せず、ボタンの横の info アイコンから出す（#901）。 */}
-                            <InfoTip
-                              label={t("nl2sql.clarification.infoLabel")}
-                              content={t("nl2sql.clarification.description")}
-                              contentTestId="nl2sql-clarification-description"
-                              data-testid="nl2sql-clarification-info"
-                            />
-                          </div>
-                        )}
-                        {appliedRequirement && !guidedClarificationOpen ? (
-                          requirementActive ? (
-                            <div className="grid gap-1" data-testid="nl2sql-requirement-active">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <StatusBadge
-                                  variant="info"
-                                  label={t("nl2sql.clarification.requirementActive")}
-                                />
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  icon={X}
-                                  disabled={active}
-                                  onClick={() => setAppliedRequirement(null)}
-                                >
-                                  {t("nl2sql.clarification.requirementRemove")}
-                                </Button>
-                              </div>
-                              {/* 確かめた質問の文は質問の欄に入れず、ここに出す（畳んだ詳細。#1727）。 */}
-                              {appliedRequirement.clarifiedQuestion ? (
-                                <Disclosure
-                                  variant="plain"
-                                  size="sm"
-                                  summary={t("chat.requirement.applied")}
-                                  summaryProps={{ "data-testid": "nl2sql-requirement-question" }}
-                                  // ラベルと値の 2 行なので詰める（既定の 0.75rem にしない。#6265）。
-                                  contentClassName="space-y-1"
-                                >
-                                  <p className="text-xs leading-5 text-fg-muted">
-                                    {t("nl2sql.clarification.clarifiedQuestion")}
-                                  </p>
-                                  <p className="break-words text-sm leading-6 text-fg">
-                                    {appliedRequirement.clarifiedQuestion}
-                                  </p>
-                                </Disclosure>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <p
-                              className="text-xs leading-5 text-fg-muted"
-                              data-testid="nl2sql-requirement-dropped"
-                            >
-                              {t("nl2sql.clarification.requirementDropped")}
-                            </p>
-                          )
-                        ) : null}
-                        {/* 未入力はエラーではなく「ボタンが使えない理由」の案内。操作前に赤字や alert の読み上げで出さない。 */}
-                        {!question.trim() && !guidedClarificationOpen ? (
-                          <p id="nl2sql-guided-query-required" className="text-xs leading-5 text-fg-muted">
-                            {t("nl2sql.clarification.queryRequired")}
-                          </p>
                         ) : null}
                         <section className="overflow-hidden rounded-md border border-dashed border-border bg-surface">
                           <Button className="w-full justify-between"
@@ -1641,8 +1457,6 @@ function ExecutableNl2SqlWorkbench() {
                         setSchemaDetailError("");
                         setActionError("");
                         setGuardrailBlocked(null);
-                        setGuidedClarificationOpen(false);
-                        setAppliedRequirement(null);
                       }} icon={RotateCcw}>
                       <span>{t("nl2sql.query.actions.startNew")}</span>
                     </Button>

@@ -17,7 +17,7 @@ from test_nl2sql_job_runtime import _repository, _request, _worker
 
 from app.features.nl2sql import ontology_router
 from app.features.nl2sql.incremental_store import MemoryIncrementalNl2SqlRepository
-from app.features.nl2sql.models import JobCreateRequest, JobStatus, QueryResults
+from app.features.nl2sql.models import JobCreateRequest, JobStatus
 from app.features.nl2sql.ontology_markdown_workspace import MarkdownOntologyWorkspace
 from app.features.nl2sql.ontology_router import OntologyApiRuntime
 from app.features.nl2sql.ontology_store import InMemoryOntologyStore
@@ -227,33 +227,6 @@ def test_job_stage_logs_cover_every_stage(
         for record in [*accepted, *started, *finished, *completed]
         for value in record.__dict__.values()
     )
-
-
-def test_ontology_history_reads_profile_outside_service_lock(
-    monkeypatch: pytest.MonkeyPatch, service: Nl2SqlService
-) -> None:
-    """Query Session の履歴の記録は、業務プロファイルの読み取り（DB）を lock の外で行う。"""
-
-    original_get_profile = service.get_profile
-    held_during_read: list[bool] = []
-
-    def get_profile(profile_id: str | None, **kwargs: Any) -> Any:
-        held_during_read.append(bool(service._lock._is_owned()))  # type: ignore[attr-defined]  # noqa: SLF001
-        return original_get_profile(profile_id, **kwargs)
-
-    monkeypatch.setattr(service, "get_profile", get_profile)
-    item = service.record_ontology_history(
-        session_id="session-lock",
-        question="注文一覧",
-        rewritten_question="注文一覧",
-        generated_sql="SELECT ID FROM APP.ORDERS",
-        executable_sql="SELECT ID FROM APP.ORDERS",
-        profile_id=_request().profile_id or "default",
-        result=QueryResults(columns=["ID"], rows=[], total=0),
-        ontology_trace_summary={},
-    )
-    assert item.session_id == "session-lock"
-    assert held_during_read == [False]
 
 
 def test_job_steps_carry_start_and_finish_times(service: Nl2SqlService) -> None:

@@ -167,7 +167,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
         {
             "test_http_entry_blocks_before_downstream",
             "test_http_entry_passes_masked_text_after_check",
-            "test_job_entry_checks_before_requirement_match_and_does_not_recheck",
             "test_mcp_blocked_question_reaches_nothing",
             "test_mcp_query_checks_question_before_profile_recommendation",
             "test_mcp_recommend_profile_passes_masked_question",
@@ -196,7 +195,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
             "test_profile_training_examples_update",
             "test_public_preview_retrieves_by_question_and_ignores_historical_client_context",
             "test_ready",
-            "test_recommend_profile_returns_business_profile_and_rewrite",
             "test_reverse_comments_and_diagnostics",
             "test_sample_import_enables_preview_and_delete",
             "test_schema_catalog_returns_tables_for_picker",
@@ -236,7 +234,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "nl2sql/backend/tests/test_nl2sql_guided_clarification.py": frozenset(
         {
-            "test_answer_and_apply_are_idempotent_over_http",
             "test_mcp_cancel_requirement_closes_session_and_rejects_answers",
             "test_mcp_query_answer_requires_session_and_an_answer",
             "test_mcp_query_asks_one_question_then_generates_after_answer",
@@ -279,7 +276,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     ),
     "nl2sql/backend/tests/test_nl2sql_ontology_router.py": frozenset(
         {
-            "test_http_contract_accepts_frontend_confirmation_and_draft_payloads",
             "test_http_delete_profile_source_document_removes_only_matching_profile_file",
             "test_http_ontology_build_cleans_uploaded_sources_when_start_fails",
             "test_http_ontology_build_idempotent_replay_discards_new_uploads",
@@ -303,11 +299,6 @@ COMPONENTS: dict[str, frozenset[str]] = {
     "nl2sql/backend/tests/test_nl2sql_quality_evaluation.py": frozenset(
         {
             "test_quality_evaluation_http_statuses_for_missing_workbook_and_bad_paging",
-        }
-    ),
-    "nl2sql/backend/tests/test_nl2sql_requirement_failures.py": frozenset(
-        {
-            "test_api_returns_reason_and_details",
         }
     ),
     "nl2sql/backend/tests/test_nl2sql_row_limit_contract.py": frozenset(

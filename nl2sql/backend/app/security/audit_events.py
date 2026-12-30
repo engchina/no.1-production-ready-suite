@@ -29,7 +29,6 @@ _ONTOLOGY = "オントロジー構築"
 _DEEPSEC = "Deep Data Security"
 _SYSTEM_TABLES = "システムテーブル"
 
-_SESSION = "/nl2sql/query-sessions/{session_id}"
 _DB_CHAT_ITEM = "/nl2sql/db-admin-chat/conversations/{conversation_id}"
 _PROFILE = "/nl2sql/profiles/{profile_id}"
 _DB_PROFILE = "/nl2sql/select-ai/db-profiles/{profile_name}"
@@ -43,17 +42,6 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/nl2sql/execute"): operation(_DIRECT, "SQL を実行"),
     ("POST", "/nl2sql/analyze"): NOT_RECORDED,
     ("POST", "/nl2sql/rewrite"): NOT_RECORDED,
-    ("POST", "/nl2sql/ontology/profile-recommendations"): NOT_RECORDED,
-    ("POST", "/nl2sql/ontology/profile-recommendations/{recommendation_id}/confirm"): NOT_RECORDED,
-    ("POST", "/nl2sql/query-sessions"): operation(_QUERY, "質問を送信"),
-    ("POST", f"{_SESSION}/apply"): NOT_RECORDED,
-    ("POST", f"{_SESSION}/cancel"): operation(_QUERY, "SQL の生成・実行を中止"),
-    ("POST", f"{_SESSION}/clarification-answers"): operation(_QUERY, "確認に回答"),
-    ("POST", f"{_SESSION}/confirm-sql"): operation(_QUERY, "SQL を確定"),
-    ("POST", f"{_SESSION}/execute"): operation(_QUERY, "生成した SQL を実行"),
-    ("POST", f"{_SESSION}/generate-sql"): operation(_QUERY, "SQL を生成"),
-    ("POST", f"{_SESSION}/improvement-proposal"): operation(_QUERY, "改善の提案を作成"),
-    ("PATCH", f"{_SESSION}/intent"): operation(_QUERY, "質問の解釈を修正"),
     ("POST", "/nl2sql/feedback"): operation(_QUERY, "回答を評価"),
     ("DELETE", "/nl2sql/feedback/{history_id}"): operation(_QUERY, "回答の評価を取り消す"),
     ("POST", "/nl2sql/reverse"): operation(_REVERSE, "説明を生成"),

@@ -338,58 +338,6 @@ def test_runtime_query_scope_respects_requested_table_subset() -> None:
     assert result.table_names == ["APP.A"] and result.columns == {"APP.A": ["ID"]}
 
 
-def test_session_restores_profile_scope_independently_of_execution_grants(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from types import SimpleNamespace
-
-    from test_nl2sql_ontology_router import _FakeLegacyNl2SqlService, _generate_request
-
-    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
-    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
-    from app.security import service as security
-    from app.security.domain import DataEntitlementRecord
-    from app.security.request_actor import actor_scope
-
-    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    grant = DataEntitlementRecord(
-        "g",
-        "r",
-        "APP.ORDERS",
-        "*",
-        "SELECT",
-        target_owner="APP",
-        target_object="ORDERS",
-        column_names=["ID"],
-        apply_status="APPLIED",
-    )
-    principal = SimpleNamespace(is_system_admin=False, data_entitlements=[grant])
-    monkeypatch.setattr(
-        security,
-        "get_security_service",
-        lambda: SimpleNamespace(principal_for_worker=lambda _: principal),
-    )
-    legacy = _FakeLegacyNl2SqlService()
-    store = InMemoryOntologyStore()
-    api = OntologyApiRuntime(legacy_service=legacy, store=store)
-    request = QuerySessionApiCreate(question="ORDERS の件数", profile_id="sales")
-    with actor_scope("restricted"):
-        created = api.create_session(request, profile_confirmed=True)
-        sid = created.session.id
-        expected = {"APP.ORDERS": ["AMOUNT", "CUSTOMER_ID", "ID"]}
-        assert api._require_context(sid).allowed_objects.columns == expected
-        cold = OntologyApiRuntime(legacy_service=legacy, store=store)
-        recovered = cold.get_session(sid)
-        assert recovered.session.ontology_revision_id == created.session.ontology_revision_id
-        cold.generate_sql(sid, _generate_request(recovered))
-        ctx = legacy.preview_requests[-1].ontology_context
-        assert ctx and ctx.allowed_column_names == expected
-        assert not ctx.mermaid_er
-        principal.data_entitlements.clear()
-        second = cold.create_session(request, profile_confirmed=True)
-        assert cold._require_context(second.session.id).allowed_objects.columns == expected
-
-
 def test_guided_answer_uses_profile_columns_independently_of_execution_grants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -410,7 +358,6 @@ def test_guided_answer_uses_profile_columns_independently_of_execution_grants(
     from app.security.request_actor import actor_scope
 
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
     grant = DataEntitlementRecord(
         "g",
         "r",
@@ -459,103 +406,31 @@ def test_guided_answer_uses_profile_columns_independently_of_execution_grants(
         assert "AMOUNT" in llm.calls[-1]["raw_context"]
         principal.data_entitlements.clear()
         assert (
-            runtime._require_context(created.session.id).allowed_objects.columns
+            runtime._contexts[created.session.id].allowed_objects.columns
             == seen[-1]["allowed"].columns
         )
 
 
 def test_unverified_legacy_session_requires_a_new_question() -> None:
-    from test_nl2sql_ontology_router import _FakeLegacyNl2SqlService
-
-    from app.features.nl2sql.ontology_router import OntologyApiRuntime, QuerySessionApiCreate
-    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
-    from app.features.nl2sql.ontology_store import InMemoryOntologyStore
-
-    legacy = _FakeLegacyNl2SqlService()
-    store = InMemoryOntologyStore()
-    rt = OntologyApiRuntime(legacy_service=legacy, store=store)
-    created = rt.create_session(
-        QuerySessionApiCreate(profile_id="sales", question="ORDERS"), profile_confirmed=True
+    from test_nl2sql_guided_clarification import (
+        _create,
+        _from_orders,
+        _output,
+        _runtime,
+        _ScriptedLlm,
     )
-    doc = store.get_query_session(created.session.id)
+
+    from app.features.nl2sql.ontology_router import OntologyApiRuntime
+    from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+
+    rt = _runtime(_ScriptedLlm(_output(_from_orders())))
+    created = _create(rt)
+    doc = rt.store.get_query_session(created.session.id)
     assert doc
     doc["payload"]["ontology_revision_id"] = "ontology_markdown_snapshot_shared_synthetic"
     doc["runtime_context"].pop("generation_projection")
-    store.save_query_session(doc, expected_etag=doc["etag"])
-    cold = OntologyApiRuntime(legacy_service=legacy, store=store)
+    rt.store.save_query_session(doc, expected_etag=doc["etag"])
+    cold = OntologyApiRuntime(legacy_service=rt.legacy_service, store=rt.store)
     with pytest.raises(OntologyGateBlockedError, match="最初の質問から"):
         cold.get_session(created.session.id)
-    assert not cold._contexts and not legacy.preview_requests
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("previous_model", "capacity"), [("", 512), ("another-model", 4)])
-async def test_old_release_vectors_rank_late_visible_column_without_feedback(
-    monkeypatch: pytest.MonkeyPatch, previous_model: str, capacity: int
-) -> None:
-    """D-6347: 文書ベクトルがない旧版でも後方の許可列を近傍の候補にする。"""
-    monkeypatch.setattr(get_settings(), "nl2sql_feedback_embedding_enabled", False)
-    monkeypatch.setattr(get_settings(), "oci_genai_embedding_model", f"synthetic-{previous_model}")
-    monkeypatch.setattr(
-        get_settings(), "nl2sql_ontology_document_vector_cache_max_entries", capacity
-    )
-    columns = [{"column": f"C{i}", "name": str(i), "embedding": [1.0, 0.0]} for i in range(40)]
-    columns.append({"column": "HIDDEN", "name": "非公開の列"})
-    layer = {
-        "embedding_model": previous_model,
-        "concepts": [{"table": "S.T", "name": "表", "attributes": columns}],
-        "joins": [],
-        "qa_pairs": [{"question": "非公開の質問"}],
-    }
-    batches: list[list[str]] = []
-
-    class Client(RecordingClient):
-        async def embed(self, texts: list[str], *, input_type: str) -> list[list[float]]:
-            if input_type == "SEARCH_QUERY":
-                return [[0.0, 1.0]]
-            assert input_type == "SEARCH_DOCUMENT"
-            batches.append(texts)
-            return [[0.0, 1.0] if "S.T.C39 " in text else [1.0, 0.0] for text in texts]
-
-    client = Client()
-    context = await semantic_context(
-        layer,
-        {"S.T": {f"C{i}" for i in range(40)}},
-        full_scope=False,
-        question="関連する項目",
-        client=cast(OciGenAiClient, client),
-        top_k=1,
-        max_chars=1000,
-    )
-    assert "S.T.C39" in context
-    assert [len(batch) for batch in batches] == [32, 9]
-    assert all("非公開" not in text for batch in batches for text in batch)
-    assert all("非公開" not in text for text in client.prompts)
-    again = await semantic_context(
-        layer,
-        {"S.T": {f"C{i}" for i in range(40)}},
-        full_scope=False,
-        question="別の質問",
-        client=cast(OciGenAiClient, client),
-        top_k=1,
-        max_chars=1000,
-    )
-    assert "S.T.C39" in again
-    assert sum(len(batch) for batch in batches[2:]) == max(0, 41 - capacity)
-    assert columns[-2]["embedding"] == [1.0, 0.0]
-
-
-@pytest.mark.asyncio
-async def test_blank_question_omits_all_context_without_searching() -> None:
-    client = RecordingClient()
-    result = await semantic_context(
-        _layer(),
-        {"S.A": {"ID"}},
-        full_scope=True,
-        question="  ",
-        client=cast(OciGenAiClient, client),
-        max_chars=100,
-        top_k=3,
-    )
-    assert isinstance(result, RetrievedContext)
-    assert not result and not result.references and not client.prompts
+    assert not cold._contexts

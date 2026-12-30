@@ -78,7 +78,6 @@ from .models import (
     AdminFeedbackReviewRequest,
     AgentAnswerFeedback,
     AgentAnswerKind,
-    AllowedObjects,
     AnalyzeData,
     AnalyzeRequest,
     AnnotationApplyData,
@@ -567,52 +566,6 @@ def execute(req: ExecuteRequest, request: Request) -> ApiResponse[QueryResults]:
     return ApiResponse(data=results)
 
 
-def _with_requirement(req: JobCreateRequest, principal: object) -> JobCreateRequest:
-    """回答前の確認で反映した要件を job に入れる（#1439。画面が送った要件の本文は使わない）。
-
-    session を検査し（本人・同じ業務プロファイル・反映済み・同じ質問の文）、構造化した要件を
-    `sql_requirement` に、要件で選んだ表を `allowed_objects` の範囲にする。
-    """
-
-    req = req.model_copy(update={"sql_requirement": None})
-    session_id = (req.requirement_session_id or "").strip()
-    if not session_id:
-        return req
-    from .ontology_router import ontology_runtime
-    from .ontology_service import OntologyNotFoundError, OntologyServiceError
-
-    try:
-        spec = ontology_runtime.applied_requirement_spec(
-            session_id,
-            actor_user_uuid=str(getattr(principal, "user_uuid", "")),
-            actor_is_system_admin=principal is None
-            or bool(getattr(principal, "is_system_admin", False)),
-            profile_id=req.profile_id or "",
-            question=req.question,
-        )
-    except OntologyNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=exc.message_ja) from exc
-    except OntologyServiceError as exc:
-        raise HTTPException(status_code=409, detail=exc.message_ja) from exc
-    requested = {name for name in req.allowed_objects.table_names if name.strip()}
-    tables = [table for table in spec.tables if not requested or table in requested]
-    if not tables:
-        raise HTTPException(
-            status_code=409,
-            detail="回答前の確認で選んだ表が、今回の対象の表に含まれていません。",
-        )
-    allowed = AllowedObjects(
-        table_names=tables,
-        columns={
-            table: columns
-            for table, columns in req.allowed_objects.columns.items()
-            if table in tables
-        },
-        enforce_table_scope=True,
-    )
-    return req.model_copy(update={"sql_requirement": spec, "allowed_objects": allowed})
-
-
 @router.post("/jobs", response_model=ApiResponse[JobCreateData])
 def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreateData]:
     """NL2SQL の SQL 生成・実行の job を開始する。
@@ -621,17 +574,18 @@ def create_job(req: JobCreateRequest, request: Request) -> ApiResponse[JobCreate
     決める。
     """
     principal = getattr(request.state, "principal", None)
-    # ジョブの中の SQL の生成前の確認は MCP の入口だけが使う（入口が範囲を確かめる。#6030）。
-    req = req.model_copy(update={"requirement_step": None})
+    # SQL の生成前の確認は MCP の入口だけが使う（入口が範囲を確かめる。#6030・D-7445）。
+    req = req.model_copy(
+        update={"requirement_step": None, "requirement_session_id": None, "sql_requirement": None}
+    )
     # job は生成に加えて SQL を実行する。manifest（生成）に加えて実行の権限も要求する（#242）。
     if isinstance(principal, Principal) and not principal.has_permission(SQL_EXECUTE_PERMISSION):
         raise SecurityApiError(
             403, "この機能を利用する権限がありません。", code=ROUTE_FORBIDDEN_CODE
         )
     _assert_profile_access(request, req.profile_id, default_profile=True)
-    # 質問を使う最初の処理は安全チェック（#5110）。回答前の確認の照合（`_with_requirement`）は、
-    # 確認で伏せた質問と比べるので、伏せた後の質問で行う。止めたら 422（app の exception handler）。
-    req = _with_requirement(check_job_input(req), principal)
+    # 質問を使う最初の処理は安全チェック（#5110）。止めたら 422（app の exception handler）。
+    req = check_job_input(req)
     try:
         actor_user_uuid = str(getattr(principal, "user_uuid", ""))
         return ApiResponse(

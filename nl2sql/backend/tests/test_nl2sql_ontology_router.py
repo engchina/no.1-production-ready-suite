@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -13,12 +12,10 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import HTTPException
 
 import app.features.nl2sql.ontology_router as ontology_router_module
 from app.features.nl2sql.models import (
     AllowedObjects,
-    ExplainPlanData,
     Nl2SqlProfile,
     PreviewData,
     PreviewRequest,
@@ -34,8 +31,6 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.ontology_build import OntologyBuildService
 from app.features.nl2sql.ontology_models import (
     ColumnQueryPolicy,
-    GraphPatch,
-    GraphPatchOperation,
     OntologyEdge,
     OntologyEdgeKind,
     OntologyNode,
@@ -48,27 +43,19 @@ from app.features.nl2sql.ontology_models import (
     OntologySourceRole,
     OntologySourceStatus,
     PhysicalMapping,
-    QuerySessionStatus,
-    SqlConfirmationRequest,
 )
 from app.features.nl2sql.ontology_router import (
-    GenerateSqlRequest,
-    ImprovementProposalRequest,
     OntologyApiRuntime,
     OntologyContextSearchRequest,
     OntologyDraftRequest,
-    OntologyProfileRecommendationRequest,
     OntologyPublishRequest,
     ProfileOntologyViewPatch,
-    ProfileRecommendationConfirmationRequest,
     QuerySessionApiCreate,
-    SqlBindingRequest,
     router,
 )
 from app.features.nl2sql.ontology_service import (
     OntologyGateBlockedError,
     OntologyNotFoundError,
-    OntologyStateConflictError,
     OntologyVersionConflictError,
 )
 from app.features.nl2sql.ontology_sources import OntologySourceStorage
@@ -78,9 +65,9 @@ from app.features.nl2sql.ontology_store import (
     OntologyVersionConflict,
     stable_physical_id,
 )
+from app.features.nl2sql.sql_requirement import RequirementAiUnavailableError
 from app.main import app
 from app.security.domain import Principal
-from app.security.permissions import QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION
 from app.settings import get_settings
 
 
@@ -125,7 +112,6 @@ class _FakeLegacyNl2SqlService:
         self.preview_requests: list[PreviewRequest] = []
         self.executed_sql: list[str] = []
         self.executed_row_limits: list[int | None] = []
-        self.recorded_history: list[dict[str, Any]] = []
 
     def _use_oracle_runtime(self) -> bool:
         return False
@@ -202,16 +188,6 @@ class _FakeLegacyNl2SqlService:
             sql,
             QueryResults(columns=["ORDER_COUNT"], rows=[{"ORDER_COUNT": 3}], total=1),
         )
-
-    def explain_sql(self, _sql: str) -> ExplainPlanData:
-        return ExplainPlanData(
-            available=True,
-            total_cost=7,
-            estimated_cardinality=3,
-        )
-
-    def record_ontology_history(self, **payload: Any) -> None:
-        self.recorded_history.append(payload)
 
 
 class _IncrementalCatalogLegacyService(_FakeLegacyNl2SqlService):
@@ -309,31 +285,9 @@ def runtime(
 ) -> tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService]:
     # 既存の query-session 単体テストは Profile 確認以外を検証する。確認ゲートは専用テストで
     # 既定 true のまま検証する。
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
     store = InMemoryOntologyStore()
     legacy = _FakeLegacyNl2SqlService()
     return OntologyApiRuntime(legacy_service=legacy, store=store), store, legacy
-
-
-def _confirmation(data: Any) -> SqlConfirmationRequest:
-    artifact = data.session.sql_artifacts[-1]
-    return SqlConfirmationRequest(
-        artifact_id=artifact.id,
-        ontology_revision_id=artifact.ontology_revision_id,
-        intent_version=artifact.intent_version,
-        sql_hash=artifact.sql_hash,
-        validation_hash=artifact.validation_report.validation_hash,
-        generation_context_hash=artifact.generation_context_hash,
-    )
-
-
-def _generate_request(data: Any) -> GenerateSqlRequest:
-    return GenerateSqlRequest(
-        base_version=data.session.current_intent_version,
-        intent_version=data.session.current_intent_version,
-        ontology_revision_id=data.session.ontology_revision_id,
-        confirm_intent=True,
-    )
 
 
 def _principal_with_permissions(permissions: set[str]) -> Principal:
@@ -377,15 +331,10 @@ def _source_document(
     )
 
 
-def test_router_declares_complete_query_session_and_profile_view_api() -> None:
+def test_router_declares_complete_profile_view_api() -> None:
     declared_paths = {str(getattr(route, "path", "")) for route in router.routes}
-    assert "/nl2sql/query-sessions" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}/intent" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}/generate-sql" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}/confirm-sql" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}/execute" in declared_paths
-    assert "/nl2sql/query-sessions/{session_id}/improvement-proposal" in declared_paths
+    # 「回答前の確認」の画面専用の API は無い（D-7445）。
+    assert not any("query-sessions" in path for path in declared_paths)
     assert "/nl2sql/profiles/{profile_id}/ontology-view" in declared_paths
     assert "/nl2sql/profiles/{profile_id}/ontology-view/materialize" in declared_paths
     assert "/nl2sql/ontology/revisions" in declared_paths
@@ -804,20 +753,16 @@ def test_published_revision_pins_queries_until_reviewed_draft_is_published(
         ),
     )
 
-    before_publish = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    assert before_publish.session.ontology_revision_id != published_base.revision.id
+    before_publish = api._query_ontology("sales")
+    assert before_publish.revision.id != published_base.revision.id
 
     published_draft = api.publish_ontology_revision(
         draft.revision.id,
         OntologyPublishRequest(etag=draft.revision.etag),
     )
-    after_publish = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    assert after_publish.session.ontology_revision_id == before_publish.session.ontology_revision_id
-    assert not any(node.id == business_node.id for node in after_publish.ontology_graph.nodes)
+    after_publish = api._query_ontology("sales")
+    assert after_publish.revision.id == before_publish.revision.id
+    assert not any(node.id == business_node.id for node in after_publish.nodes)
 
     # schema drift は新 draft を作るが、公開済み query scope を自動で置換しない。
     legacy.catalog = legacy.catalog.model_copy(
@@ -845,14 +790,8 @@ def test_published_revision_pins_queries_until_reviewed_draft_is_published(
     active_view, active_ontology = api.management_profile_view("sales")
     assert active_view.ontology_revision_id == published_draft.revision.id
     assert active_ontology.revision.id == published_draft.revision.id
-    pinned = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    assert pinned.session.ontology_revision_id != after_publish.session.ontology_revision_id
-    assert (
-        api.get_session(after_publish.session.id).session.ontology_revision_id
-        == after_publish.session.ontology_revision_id
-    )
+    pinned = api._query_ontology("sales")
+    assert pinned.revision.id != after_publish.revision.id
 
 
 def test_publish_blocks_unreviewed_business_definition(
@@ -888,104 +827,6 @@ def test_publish_blocks_unreviewed_business_definition(
     assert exc_info.value.code == "ONTOLOGY_REVIEW_REQUIRED"
 
 
-def test_runtime_executes_two_confirmation_flow_and_persists_every_artifact(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の件数を表示",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-    assert created.session.status.value == "awaiting_intent_confirmation"
-    assert created.session.intents[-1].ambiguities == []
-
-    generated = api.generate_sql(
-        created.session.id,
-        _generate_request(created),
-    )
-    assert generated.preview is not None
-    assert generated.session.status.value == "awaiting_sql_confirmation"
-    assert generated.session.sql_artifacts[-1].validation_report.is_valid is True
-    confirmation = _confirmation(generated)
-
-    confirmed = api.confirm_sql(created.session.id, confirmation)
-    assert confirmed.session.sql_confirmation is not None
-    executed = api.execute(created.session.id, confirmation, actor_user_uuid="user-1")
-    assert executed.session.status.value == "done"
-    assert executed.result.rows == [{"ORDER_COUNT": 3}]
-    assert legacy.executed_sql == [generated.session.sql_artifacts[-1].sql]
-    assert legacy.recorded_history[0]["session_id"] == created.session.id
-    assert legacy.recorded_history[0]["actor_user_uuid"] == "user-1"
-    assert legacy.recorded_history[0]["ontology_trace_summary"]["validation_hash"]
-    assert legacy.recorded_history[0]["generation_elapsed_ms"] == 42
-    assert legacy.recorded_history[0]["stage_timings"][0].stage == "generate"
-
-    structure = store.get_artifact(generated.session.ontology_revision_id)
-    assert structure and structure["artifact_type"] == "ontology_query_structure"
-    assert len(json.loads(structure["content"])["nodes"]) >= 4
-    persisted_session = store.get_query_session(created.session.id)
-    assert persisted_session is not None
-    assert persisted_session["profile_view_snapshot"]["profile_id"] == "sales"
-    assert store.get_query_session(created.session.id) is not None
-    assert store.get_artifact(generated.session.sql_artifacts[-1].id) is not None
-
-
-def test_runtime_keeps_unspecified_row_limit_out_of_intent_preview_and_execute(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の件数を表示",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-
-    assert created.session.intents[-1].limit is None
-
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    confirmation = _confirmation(generated)
-    api.confirm_sql(created.session.id, confirmation)
-    executed = api.execute(created.session.id, confirmation, actor_user_uuid="user-1")
-
-    assert generated.preview is not None
-    assert generated.preview.row_limit == 0
-    assert legacy.preview_requests[-1].row_limit is None
-    assert legacy.executed_row_limits == [None]
-    assert executed.result.has_more is False
-    assert executed.result.truncated is False
-
-
-def test_runtime_propagates_explicit_intent_limit_to_preview_and_execute(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の件数を上位 10 件表示",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-
-    assert created.session.intents[-1].limit == 10
-
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    confirmation = _confirmation(generated)
-    api.confirm_sql(created.session.id, confirmation)
-    api.execute(created.session.id, confirmation, actor_user_uuid="user-1")
-
-    assert generated.preview is not None
-    assert generated.preview.row_limit == 10
-    assert "FETCH FIRST 10 ROWS ONLY" in generated.preview.sql
-    assert legacy.preview_requests[-1].row_limit == 10
-    assert legacy.executed_row_limits == [10]
-
-
 def _save_legacy_published_markdown(
     api: OntologyApiRuntime, revision_id: str, draft_artifact: dict[str, Any]
 ) -> None:
@@ -1002,318 +843,6 @@ def _save_legacy_published_markdown(
         ),
     )
     assert api.ontology_markdown_state("sales").published_layer_json
-
-
-def test_generate_sql_omits_unverified_legacy_qa_sql_examples(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    example_sql = "SELECT AMOUNT FROM APP.ORDERS ORDER BY ID"
-    markdown = "\n".join(
-        [
-            "# Confirmed Markdown",
-            "",
-            "## Q/A SQL 例",
-            "```jsonl",
-            json.dumps(
-                {
-                    "question": "ORDERS の AMOUNT を確認したい",
-                    "sql": example_sql,
-                    "note_ja": "回帰テスト用の標準 SQL",
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            "```",
-            "",
-        ]
-    )
-    base = api.current_ontology().revision
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=markdown,
-        note="QA SQL example context test",
-    )
-    api.publish_ontology_revision(
-        draft.revision.id,
-        OntologyPublishRequest(etag=draft.revision.etag),
-    )
-    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
-
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の AMOUNT を確認したい",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    context = legacy.preview_requests[-1].ontology_context
-
-    assert generated.session.status == QuerySessionStatus.AWAITING_SQL_CONFIRMATION
-    assert context is not None
-    assert context.qa_sql_examples == []
-    assert context.qa_sql_patterns == []
-    assert context.context_hash == generated.session.sql_artifacts[-1].generation_context_hash
-
-
-@pytest.mark.parametrize("narrowing", ["columns", "tables"])
-def test_legacy_published_markdown_is_not_sent_to_narrowed_session(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    narrowing: str,
-) -> None:
-    """旧形式の公開 Markdown は概念単位に絞れないため、範囲を絞った問い合わせには渡さない。"""
-    api, _store, legacy = runtime
-    markdown = "\n".join(
-        [
-            "# Confirmed Markdown",
-            "",
-            "## Q/A SQL 例",
-            "```jsonl",
-            json.dumps(
-                {
-                    "question": "ORDERS の AMOUNT を確認したい",
-                    "sql": "SELECT AMOUNT FROM APP.ORDERS",
-                },
-                ensure_ascii=False,
-            ),
-            "```",
-            "",
-        ]
-    )
-    base = api.current_ontology().revision
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=markdown,
-        note="legacy scope test",
-    )
-    api.publish_ontology_revision(
-        draft.revision.id,
-        OntologyPublishRequest(etag=draft.revision.etag),
-    )
-    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
-    if narrowing == "columns":
-        allowed = AllowedObjects(table_names=["APP.ORDERS"], columns={"APP.ORDERS": ["ID"]})
-    else:
-        # Profile は 2 表を許可し、今回は 1 表だけに絞る。
-        legacy.profile = legacy.profile.model_copy(
-            update={"allowed_tables": ["APP.ORDERS", "APP.SALARY"]}
-        )
-        allowed = AllowedObjects(table_names=["APP.ORDERS"])
-
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の AMOUNT を確認したい", profile_id="sales", allowed_objects=allowed
-        )
-    )
-    api.generate_sql(created.session.id, _generate_request(created))
-    context = legacy.preview_requests[-1].ontology_context
-
-    assert context is not None
-    assert context.qa_sql_examples == []
-
-
-def test_generate_sql_omits_unverified_legacy_qa_sql_patterns(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    pattern = {
-        "pattern_id": "qa_pattern_orders_amount",
-        "source_role": "qa_sql_structure",
-        "parse_complete": True,
-        "statement_type": "select",
-        "physical_tables": ["APP.ORDERS"],
-        "filters": ["STATUS = 'ACTIVE'"],
-        "order_by": ["ID asc"],
-        "generation_rules_ja": [
-            "使用表候補は APP.ORDERS を優先して確認する。",
-            "WHERE/HAVING 条件候補は STATUS = 'ACTIVE' を業務制約として確認する。",
-        ],
-    }
-    markdown = "\n".join(
-        [
-            "# Confirmed Markdown",
-            "",
-            "## Q/A 由来 SQL 生成ルール",
-            "- 使用表候補は APP.ORDERS を優先して確認する。",
-            "",
-            "## Q/A SQL 構造パターン",
-            "```jsonl",
-            json.dumps(pattern, ensure_ascii=False, separators=(",", ":")),
-            "```",
-            "",
-        ]
-    )
-    base = api.current_ontology().revision
-    draft, _artifact = api.create_build_markdown_draft(
-        profile_id="sales",
-        base_revision_id=base.id,
-        payloads=[],
-        titles=[],
-        markdown=markdown,
-        note="QA SQL pattern context test",
-    )
-    api.publish_ontology_revision(
-        draft.revision.id,
-        OntologyPublishRequest(etag=draft.revision.etag),
-    )
-    _save_legacy_published_markdown(api, draft.revision.id, _artifact)
-
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の AMOUNT を確認したい",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    context = legacy.preview_requests[-1].ontology_context
-
-    assert generated.session.status == QuerySessionStatus.AWAITING_SQL_CONFIRMATION
-    assert context is not None
-    assert context.qa_sql_examples == []
-    assert context.qa_sql_patterns == []
-    assert context.context_hash == generated.session.sql_artifacts[-1].generation_context_hash
-
-
-def test_stale_session_cache_reloads_store_state_before_execute(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api_a, store, legacy = runtime
-    created = api_a.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の件数を表示",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        )
-    )
-    api_b = OntologyApiRuntime(legacy_service=legacy, store=store)
-    stale = api_b.get_session(created.session.id)
-    assert stale.session.status == QuerySessionStatus.AWAITING_INTENT_CONFIRMATION
-
-    generated = api_a.generate_sql(created.session.id, _generate_request(created))
-    confirmation = _confirmation(generated)
-    api_a.confirm_sql(created.session.id, confirmation)
-
-    executed = api_b.execute(created.session.id, confirmation)
-
-    assert executed.session.status == QuerySessionStatus.DONE
-    assert executed.result.rows == [{"ORDER_COUNT": 3}]
-
-
-def test_execute_query_session_route_requires_sql_execute_permission(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, legacy = runtime
-    monkeypatch.setattr(ontology_router_module, "ontology_runtime", api)
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="ORDERS の件数を表示",
-            profile_id="sales",
-            allowed_objects=AllowedObjects(table_names=["APP.ORDERS"]),
-        ),
-        # 持ち主の無い session は本人以外に開かない（#1126）。route を呼ぶ利用者の session にする。
-        actor_user_uuid="user-1",
-    )
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    confirmation = _confirmation(generated)
-    api.confirm_sql(created.session.id, confirmation)
-    payload = SqlBindingRequest(
-        session_id=created.session.id,
-        confirm_sql=True,
-        **confirmation.model_dump(mode="python"),
-    )
-
-    with pytest.raises(HTTPException) as denied:
-        ontology_router_module.execute_query_session(
-            created.session.id,
-            payload,
-            _request_with_principal(_principal_with_permissions({QUERY_GENERATE_PERMISSION})),
-            idempotency_key="route-execute-denied",
-        )
-
-    assert denied.value.status_code == 403
-    assert "SQL を実行する権限" in str(denied.value.detail)
-    assert legacy.executed_sql == []
-
-    permitted = ontology_router_module.execute_query_session(
-        created.session.id,
-        payload,
-        _request_with_principal(
-            _principal_with_permissions({QUERY_GENERATE_PERMISSION, SQL_EXECUTE_PERMISSION})
-        ),
-        idempotency_key="route-execute-permitted",
-    )
-    assert permitted.data is not None
-    assert permitted.data.result.rows == [{"ORDER_COUNT": 3}]
-    assert legacy.executed_sql == [generated.session.sql_artifacts[-1].sql]
-
-
-def test_runtime_rehydrates_complete_query_trace_and_profile_draft_after_restart(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, store, legacy = runtime
-    current_view, source_ontology = api.management_profile_view("sales")
-    table_id = current_view.physical_objects[0].node_id
-    updated_view, _ = api.patch_profile_view(
-        "sales",
-        ProfileOntologyViewPatch(
-            base_etag=current_view.etag,
-            table_usages_ja={table_id: "再起動後も保持する受注用途"},
-            node_overrides=[{"node_id": table_id, "business_name_ja": "受注業務"}],
-        ),
-    )
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    generated = api.generate_sql(
-        created.session.id,
-        _generate_request(created),
-    )
-    assert generated.preview is not None
-    confirmation = _confirmation(generated)
-    api.confirm_sql(created.session.id, confirmation)
-    api.execute(created.session.id, confirmation)
-    proposal, proposal_data = api.create_proposal(
-        created.session.id,
-        ImprovementProposalRequest(
-            title_ja="受注別名の改善",
-            summary="受注語彙を保持",
-        ),
-    )
-
-    restarted = OntologyApiRuntime(legacy_service=legacy, store=store)
-    restored = restarted.get_session(created.session.id)
-    restored_view, restored_ontology = restarted.management_profile_view("sales")
-
-    assert restored.session == proposal_data.session
-    assert restored.preview is not None
-    assert restored.preview.executable_sql == generated.preview.executable_sql
-    assert restored.result is not None
-    assert restored.result.rows == [{"ORDER_COUNT": 3}]
-    assert restored.performance_check is not None
-    assert restored.performance_check.total_cost == 7
-    assert restored.ontology_trace_summary["retrieved_node_ids"]
-    assert restored.profile_ontology_view.id == created.profile_ontology_view.id
-    assert restored_view.etag == updated_view.etag
-    assert restored_view.table_usages_ja[table_id] == "再起動後も保持する受注用途"
-    assert restored_view.draft_node_overrides[0]["business_name_ja"] == "受注業務"
-    assert restored_ontology.revision.id == source_ontology.revision.id
-    assert restarted.profile_view("sales")[1].revision.id == created.session.ontology_revision_id
-    assert {node.id for node in restored_ontology.nodes} == {
-        node.id for node in source_ontology.nodes
-    }
-    assert {edge.id for edge in restored_ontology.edges} == {
-        edge.id for edge in source_ontology.edges
-    }
-    assert restarted.get_proposal(proposal.id) == proposal
 
 
 def test_rehydrated_revision_is_parent_for_drift_and_preserves_orphan_mapping(
@@ -1509,15 +1038,12 @@ def test_ontology_embedding_uses_oci_boundary_and_stays_in_query_cache(
     api, store, legacy = runtime
     legacy._embedding_client = _FakeOntologyEmbeddingClient()  # type: ignore[attr-defined]
 
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
+    ontology = api._query_ontology("sales")
+    api._embedding_hits(ontology.revision.id, "ORDERS の件数を表示", ontology.nodes, 5)
 
-    vectors = api._query_embeddings[created.session.ontology_revision_id]
+    vectors = api._query_embeddings[ontology.revision.id]
     assert vectors and all(len(v) == 1536 for v in vectors.values())
-    assert not any(
-        row.get("embedding") for row in store.list_nodes(created.session.ontology_revision_id)
-    )
+    assert not any(row.get("embedding") for row in store.list_nodes(ontology.revision.id))
 
 
 def test_profile_view_patch_only_updates_business_metadata_and_checks_etag(
@@ -1549,173 +1075,6 @@ def test_profile_view_patch_only_updates_business_metadata_and_checks_etag(
     with pytest.raises(OntologyVersionConflictError) as exc_info:
         api.patch_profile_view("sales", request)
     assert exc_info.value.code == "PROFILE_VIEW_ETAG_MISMATCH"
-
-
-def test_improvement_proposal_is_bound_to_session_and_persisted(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, store, _legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    proposal, session_data = api.create_proposal(
-        created.session.id,
-        ImprovementProposalRequest(
-            title_ja="受注の別名追加",
-            description_ja="質問で使われる語彙を提案する",
-            patch=GraphPatch(
-                base_version=1,
-                operations=[
-                    GraphPatchOperation(
-                        op="add",
-                        path="/entities/0",
-                        value=created.session.intents[-1].entities[0].model_dump(),
-                    )
-                ],
-            ),
-        ),
-    )
-
-    assert proposal.session_id == created.session.id
-    assert proposal.id in session_data.session.proposal_ids
-    assert store.get_proposal(proposal.id) is not None
-
-
-def test_query_session_proposal_rehydrates_without_preloaded_session(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    proposal, _session_data = api.create_proposal(
-        created.session.id,
-        ImprovementProposalRequest(
-            title_ja="受注別名の改善",
-            summary="問い合わせから抽出した語彙を改善提案にする",
-        ),
-    )
-    broken = proposal.model_copy(
-        update={
-            "id": "ontology_proposal_missing_session",
-            "session_id": "query_session_missing",
-        },
-        deep=True,
-    )
-    store.save_proposal(
-        {
-            "proposal_id": broken.id,
-            "session_id": broken.session_id,
-            "ontology_revision_id": broken.base_revision_id,
-            "profile_id": broken.profile_id,
-            "status": broken.status.value,
-            "payload": broken.model_dump(mode="json"),
-        }
-    )
-
-    get_runtime = OntologyApiRuntime(legacy_service=legacy, store=store)
-    list_runtime = OntologyApiRuntime(legacy_service=legacy, store=store)
-    accept_runtime = OntologyApiRuntime(legacy_service=legacy, store=store)
-    restored = get_runtime.get_proposal(proposal.id)
-    listed = list_runtime.list_profile_proposals("sales")
-    review = accept_runtime.accept_proposal(proposal.id)
-
-    assert restored.id == proposal.id
-    assert {item.id for item in listed} == {proposal.id}
-    assert review.proposal.status.value == "accepted"
-    assert review.draft is not None
-
-
-@pytest.mark.asyncio
-async def test_http_contract_accepts_frontend_confirmation_and_draft_payloads(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(ontology_router_module, "ontology_runtime", api)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        created_response = await client.post(
-            "/api/nl2sql/query-sessions",
-            headers={"Idempotency-Key": "test-create-session"},
-            json={
-                "question": "ORDERS の件数を表示",
-                "profile_id": "sales",
-                "allowed_objects": {"table_names": ["APP.ORDERS"], "columns": {}},
-            },
-        )
-        assert created_response.status_code == 200
-        created = created_response.json()["data"]["session"]
-
-        generated_response = await client.post(
-            f"/api/nl2sql/query-sessions/{created['id']}/generate-sql",
-            headers={"Idempotency-Key": "test-generate-sql"},
-            json={
-                "base_version": 1,
-                "intent_version": 1,
-                "ontology_revision_id": created["ontology_revision_id"],
-                "confirm_intent": True,
-            },
-        )
-        assert generated_response.status_code == 200
-        generated = generated_response.json()["data"]["session"]
-        artifact = generated["sql_artifacts"][-1]
-        binding = {
-            "session_id": created["id"],
-            "artifact_id": artifact["id"],
-            "ontology_revision_id": artifact["ontology_revision_id"],
-            "intent_version": artifact["intent_version"],
-            "sql_hash": artifact["sql_hash"],
-            "validation_hash": artifact["validation_report"]["validation_hash"],
-            "generation_context_hash": artifact["generation_context_hash"],
-            "confirm_sql": True,
-        }
-
-        unbound_response = await client.post(
-            f"/api/nl2sql/query-sessions/{created['id']}/confirm-sql",
-            json={key: value for key, value in binding.items() if key != "session_id"},
-        )
-        assert unbound_response.status_code == 422
-
-        confirmed_response = await client.post(
-            f"/api/nl2sql/query-sessions/{created['id']}/confirm-sql",
-            headers={"Idempotency-Key": "test-confirm-sql"},
-            json=binding,
-        )
-        assert confirmed_response.status_code == 200
-        executed_response = await client.post(
-            f"/api/nl2sql/query-sessions/{created['id']}/execute",
-            headers={"Idempotency-Key": "test-execute-sql"},
-            json={**binding, "confirm_sql": True},
-        )
-        assert executed_response.status_code == 200
-        assert executed_response.json()["data"]["result"]["rows"] == [{"ORDER_COUNT": 3}]
-
-        view_response = await client.get("/api/nl2sql/profiles/sales/ontology-view")
-        view = view_response.json()["data"]["profile_ontology_view"]
-        draft_response = await client.patch(
-            "/api/nl2sql/profiles/sales/ontology-view",
-            json={
-                "base_etag": view["etag"],
-                "node_overrides": [
-                    {
-                        "node_id": "business:APP:TABLE:ORDERS",
-                        "business_name_ja": "受注",
-                        "table_usage": "受注件数の分析",
-                    }
-                ],
-                "edge_overrides": [],
-                "schema_fingerprint": "client-draft",
-                "physical_scope": {"table_names": ["APP.ORDERS"], "view_names": []},
-            },
-        )
-        assert draft_response.status_code == 200
-        assert (
-            draft_response.json()["data"]["profile_ontology_view"]["draft_node_overrides"][0][
-                "business_name_ja"
-            ]
-            == "受注"
-        )
 
 
 @pytest.mark.asyncio
@@ -2294,134 +1653,6 @@ def test_profile_view_warnings_report_unresolved_objects(
     assert "公開済みオントロジー(スキーマ情報)" in warnings[0]
 
 
-def test_profile_recommendation_keeps_creator_for_owner_check(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    """推薦は作った利用者を持ち、確定の後も保つ。応答の推薦には入れない（#6206）。"""
-    api, _store, _legacy = runtime
-    recommendation = api.recommend_profiles(
-        OntologyProfileRecommendationRequest(question="販売分析でORDERS の件数を表示"),
-        actor_user_uuid="user-1",
-    )
-    assert api.profile_recommendation_owner(recommendation.id) == "user-1"
-    assert "actor_user_uuid" not in recommendation.model_dump()
-
-    confirmed, _token = api.confirm_profile_recommendation(
-        recommendation.id,
-        ProfileRecommendationConfirmationRequest(
-            selected_profile_id="sales",
-            selected_revision_id=recommendation.candidates[0].ontology_revision_id,
-        ),
-    )
-    assert api.profile_recommendation_owner(confirmed.id) == "user-1"
-
-    # 作成者を渡さずに作った推薦は、持ち主が無い（route は本人の物とみなさない）。
-    ownerless = api.recommend_profiles(
-        OntologyProfileRecommendationRequest(question="販売分析でORDERS の件数を表示")
-    )
-    assert api.profile_recommendation_owner(ownerless.id) == ""
-    with pytest.raises(OntologyNotFoundError):
-        api.profile_recommendation_owner("ontology_recommendation_unknown")
-
-
-def test_profile_recommendation_requires_explicit_confirmation_and_binds_token(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", True)
-    recommendation = api.recommend_profiles(
-        OntologyProfileRecommendationRequest(question="販売分析でORDERS の件数を表示")
-    )
-    assert recommendation.candidates[0].profile_id == "sales"
-
-    with pytest.raises(OntologyGateBlockedError) as missing_confirmation:
-        api.create_session(
-            QuerySessionApiCreate(question="販売分析でORDERS の件数を表示", profile_id="sales")
-        )
-    assert missing_confirmation.value.code == "PROFILE_CONFIRMATION_REQUIRED"
-
-    with pytest.raises(OntologyVersionConflictError):
-        api.confirm_profile_recommendation(
-            recommendation.id,
-            ProfileRecommendationConfirmationRequest(
-                selected_profile_id="sales",
-                selected_revision_id="stale-revision",
-            ),
-        )
-    confirmed, token = api.confirm_profile_recommendation(
-        recommendation.id,
-        ProfileRecommendationConfirmationRequest(
-            selected_profile_id="sales",
-            selected_revision_id=recommendation.ontology_revision_id,
-        ),
-    )
-    assert confirmed.selected_profile_id == "sales"
-    assert token
-
-    created = api.create_session(
-        QuerySessionApiCreate(
-            question="販売分析でORDERS の件数を表示",
-            profile_id="sales",
-            profile_confirmation_token=token,
-        )
-    )
-    assert created.session.profile_id == "sales"
-    persisted = api.store.get_document("query_sessions", {"session_id": created.session.id})
-    assert persisted is not None
-    assert persisted["runtime_context"]["profile_selection_source"] == "confirmed"
-
-    with pytest.raises(OntologyGateBlockedError):
-        api.create_session(
-            QuerySessionApiCreate(
-                question="同じ token を別の質問に使用",
-                profile_id="sales",
-                profile_confirmation_token=token,
-            )
-        )
-
-
-def test_zero_match_recommendation_can_be_confirmed_manually(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    api, _store, _legacy = runtime
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", True)
-    recommendation = api.recommend_profiles(
-        OntologyProfileRecommendationRequest(question="完全に無関係な質問")
-    )
-    assert recommendation.candidates == []
-    confirmed, token = api.confirm_profile_recommendation(
-        recommendation.id,
-        ProfileRecommendationConfirmationRequest(
-            selected_profile_id="sales",
-            selected_revision_id=recommendation.ontology_revision_id,
-        ),
-    )
-    assert confirmed.selected_profile_id == "sales"
-    assert token
-
-
-def test_profile_recommendation_uses_existing_oci_embedding_boundary(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-
-    class _MatchingEmbeddingClient:
-        def is_configured(self) -> bool:
-            return True
-
-        def embed_texts(self, texts: list[str]) -> list[list[float]]:
-            return [[1.0, 0.0, 0.0] for _text in texts]
-
-    legacy._embedding_client = _MatchingEmbeddingClient()  # type: ignore[attr-defined]
-    recommendation = api.recommend_profiles(
-        OntologyProfileRecommendationRequest(question="語彙一致のない意味検索")
-    )
-    assert recommendation.candidates[0].profile_id == "sales"
-    assert any("意味類似度" in reason for reason in recommendation.candidates[0].reasons_ja)
-
-
 def test_context_search_is_revision_pinned_profile_scoped_and_deterministic(
     runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
 ) -> None:
@@ -2454,7 +1685,6 @@ def test_context_search_is_revision_pinned_profile_scoped_and_deterministic(
 def test_publish_refreshes_persisted_published_header_before_atomic_switch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(get_settings(), "nl2sql_ontology_profile_confirmation_required", False)
     store = _OnePublishedEnforcingStore()
     legacy = _FakeLegacyNl2SqlService()
     api = OntologyApiRuntime(legacy_service=legacy, store=store)
@@ -2550,9 +1780,11 @@ def test_create_session_does_not_hold_global_lock_during_llm_call(
     session_done = threading.Event()
 
     def create() -> None:
-        api.create_session(
-            QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-        )
+        # 応答（{}）は要件として使えないので、最後は失敗する。
+        with pytest.raises(RequirementAiUnavailableError):
+            api.create_session(
+                QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
+            )
         session_done.set()
 
     worker = threading.Thread(target=create, daemon=True)
@@ -2572,182 +1804,3 @@ def test_create_session_does_not_hold_global_lock_during_llm_call(
     finally:
         llm_release.set()
     assert session_done.wait(timeout=10)
-
-
-def test_generate_sql_does_not_hold_global_lock_during_preview(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    preview_started = threading.Event()
-    preview_release = threading.Event()
-    original_preview = legacy.preview
-
-    def blocking_preview(request: PreviewRequest) -> PreviewData:
-        preview_started.set()
-        assert preview_release.wait(timeout=10)
-        return original_preview(request)
-
-    legacy.preview = blocking_preview  # type: ignore[method-assign]
-    generated: list[Any] = []
-    errors: list[BaseException] = []
-
-    def generate() -> None:
-        try:
-            generated.append(api.generate_sql(created.session.id, _generate_request(created)))
-        except BaseException as exc:  # pragma: no cover - surfaced by assertion below
-            errors.append(exc)
-
-    worker = threading.Thread(target=generate, daemon=True)
-    worker.start()
-    try:
-        assert preview_started.wait(timeout=5), "SQL preview 呼び出しに到達しなかった"
-        read_done = threading.Event()
-        statuses: list[QuerySessionStatus] = []
-
-        def read_session() -> None:
-            statuses.append(api.get_session(created.session.id).session.status)
-            read_done.set()
-
-        reader = threading.Thread(target=read_session, daemon=True)
-        reader.start()
-        assert read_done.wait(timeout=2), "SQL 生成中に他の ontology API がブロックされた"
-        assert statuses == [QuerySessionStatus.GENERATING_SQL]
-    finally:
-        preview_release.set()
-    worker.join(timeout=10)
-    assert not errors
-    assert generated and generated[0].session.status == QuerySessionStatus.AWAITING_SQL_CONFIRMATION
-
-
-def test_execute_does_not_hold_global_lock_during_sql_execution(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-    generated = api.generate_sql(created.session.id, _generate_request(created))
-    confirmation = _confirmation(generated)
-    api.confirm_sql(created.session.id, confirmation)
-    execution_started = threading.Event()
-    execution_release = threading.Event()
-    original_execute_sql = legacy.execute_sql
-
-    def blocking_execute_sql(
-        sql: str,
-        allowed: AllowedObjects,
-        row_limit: int | None,
-    ) -> tuple[SafetyReport, str, QueryResults]:
-        execution_started.set()
-        assert execution_release.wait(timeout=10)
-        return original_execute_sql(sql, allowed, row_limit)
-
-    legacy.execute_sql = blocking_execute_sql  # type: ignore[method-assign]
-    executed: list[Any] = []
-    errors: list[BaseException] = []
-
-    def execute() -> None:
-        try:
-            executed.append(api.execute(created.session.id, confirmation))
-        except BaseException as exc:  # pragma: no cover - surfaced by assertion below
-            errors.append(exc)
-
-    worker = threading.Thread(target=execute, daemon=True)
-    worker.start()
-    try:
-        assert execution_started.wait(timeout=5), "SQL 実行呼び出しに到達しなかった"
-        read_done = threading.Event()
-        statuses: list[QuerySessionStatus] = []
-
-        def read_session() -> None:
-            statuses.append(api.get_session(created.session.id).session.status)
-            read_done.set()
-
-        reader = threading.Thread(target=read_session, daemon=True)
-        reader.start()
-        assert read_done.wait(timeout=2), "SQL 実行中に他の ontology API がブロックされた"
-        assert statuses == [QuerySessionStatus.EXECUTING]
-    finally:
-        execution_release.set()
-    worker.join(timeout=10)
-    assert not errors
-    assert executed and executed[0].session.status == QuerySessionStatus.DONE
-
-
-def test_execute_without_generated_sql_raises_state_conflict(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    api, _store, _legacy = runtime
-    created = api.create_session(
-        QuerySessionApiCreate(question="ORDERS の件数を表示", profile_id="sales")
-    )
-
-    with pytest.raises(OntologyStateConflictError) as exc_info:
-        api.execute(
-            created.session.id,
-            SqlConfirmationRequest(
-                artifact_id="missing-artifact",
-                ontology_revision_id=created.session.ontology_revision_id,
-                intent_version=created.session.current_intent_version,
-                sql_hash="missing-sql-hash",
-                validation_hash="missing-validation-hash",
-                generation_context_hash="missing-context-hash",
-            ),
-        )
-
-    assert exc_info.value.code == "SQL_ARTIFACT_NOT_GENERATED"
-
-
-def test_independent_business_release_does_not_override_markdown_context(
-    runtime: tuple[OntologyApiRuntime, InMemoryOntologyStore, _FakeLegacyNl2SqlService],
-) -> None:
-    from app.features.nl2sql.ontology_definition_workspace import ProfileOntologyWorkspaceService
-    from app.features.nl2sql.ontology_definitions import (
-        BusinessDefinition,
-        DefinitionMapping,
-        ObjectTypeDefinition,
-        PropertyDefinition,
-    )
-
-    api, _, legacy = runtime
-    svc = ProfileOntologyWorkspaceService(api)
-    definitions: list[BusinessDefinition] = [
-        ObjectTypeDefinition(
-            api_name="Contract",
-            name_ja="顧客契約",
-            primary_key=["Contract.id"],
-            properties=["Contract.id"],
-            grain_ja="契約",
-            mappings=[DefinitionMapping(owner="APP", object_name="ORDERS")],
-        ),
-        PropertyDefinition(
-            api_name="Contract.id",
-            name_ja="契約番号",
-            object_type="Contract",
-            data_type="integer",
-            required=True,
-            mappings=[DefinitionMapping(owner="APP", object_name="ORDERS", column_name="ID")],
-        ),
-    ]
-
-    def publish(job: str) -> dict[str, Any]:
-        from ontology_release_support import publish_release
-
-        return publish_release(svc, "sales", definitions, job_id=job)[0]
-
-    first = publish("first")
-    session = api.create_session(
-        QuerySessionApiCreate(profile_id="sales", question="ORDERS を表示")
-    )
-    # 旧独立 release は Markdown 正本を上書きしない。
-    assert session.session.business_release_id == ""
-    second = publish("second")
-    assert second["id"] != first["id"]
-    api.generate_sql(session.session.id, _generate_request(session))
-    context = legacy.preview_requests[-1].ontology_context
-    assert context is not None and context.business_release_id == ""
-    assert "顧客契約" not in context.llm_context
-    assert second["id"] not in context.llm_context

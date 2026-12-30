@@ -1,12 +1,5 @@
 import { expect, test, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
-import { expectSelectFieldValue } from "./_helpers/select-field";
-import {
-  REQUIREMENT_CLARIFIED_QUESTION,
-  REQUIREMENT_QUESTION,
-  REQUIREMENT_SESSION_ID,
-  requirementSessionData,
-} from "./_helpers/requirement-session";
 
 const safety = {
   is_safe: true,
@@ -301,34 +294,6 @@ async function expectNoHorizontalOverflow(page: Page) {
     .toBeLessThanOrEqual(2);
 }
 
-const guidedRevision = {
-  id: "ontology-guided-r1",
-  version: 1,
-  status: "published",
-  schema_fingerprint: "schema-fixture",
-  etag: "ontology-etag",
-};
-
-const guidedRecommendation = {
-  id: "recommendation-guided-1",
-  question_hash: "question-hash-guided",
-  ontology_revision_id: guidedRevision.id,
-  candidates: [
-    {
-      profile_id: "default",
-      profile_name: "既定プロファイル",
-      ontology_revision_id: guidedRevision.id,
-      score: 0.95,
-      matched_scenarios_ja: ["受注分析"],
-      matched_terms: ["受注"],
-      reasons_ja: ["質問が既定プロファイルの受注分析に一致します。"],
-    },
-  ],
-  selected_profile_id: "default",
-  selected_revision_id: guidedRevision.id,
-  expires_at: "2026-09-06T00:10:00.000Z",
-};
-
 test("unified execute button runs SQL and renders execution artifacts", async ({ page }) => {
   const api = await mockNl2SqlWorkbenchApi(page);
   await page.goto("/query");
@@ -465,99 +430,6 @@ test("unified execute button runs SQL and renders execution artifacts", async ({
   await expect(page.getByLabel("処理手順を表示")).toBeChecked();
   await expect(page.getByLabel("Show Prompt を表示")).not.toBeChecked();
   await expectNoHorizontalOverflow(page);
-});
-
-test("回答前の確認は「この内容で SQL を生成して実行」で、構造化した要件を SQL の生成と実行の job に渡す (#1761)", async ({ page }) => {
-  const api = await mockNl2SqlWorkbenchApi(page);
-  const calls: Record<string, Record<string, unknown> | null> = {
-    recommendationPayload: null,
-    confirmationPayload: null,
-    createPayload: null,
-    answerPayload: null,
-    applyPayload: null,
-  };
-
-  await page.route("**/api/nl2sql/ontology/profile-recommendations", (route) => {
-    calls.recommendationPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return fulfillJson(route, { recommendation: guidedRecommendation });
-  });
-  await page.route(
-    "**/api/nl2sql/ontology/profile-recommendations/recommendation-guided-1/confirm",
-    (route) => {
-      calls.confirmationPayload = route.request().postDataJSON() as Record<string, unknown>;
-      return fulfillJson(route, {
-        recommendation: guidedRecommendation,
-        confirmation_token: "profile-confirmation-token",
-      });
-    }
-  );
-  await page.route("**/api/nl2sql/query-sessions", (route) => {
-    calls.createPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return fulfillJson(route, requirementSessionData("needs_answer"));
-  });
-  await page.route(`**/api/nl2sql/query-sessions/${REQUIREMENT_SESSION_ID}/clarification-answers`, (route) => {
-    calls.answerPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return fulfillJson(route, requirementSessionData("ready", 2));
-  });
-  await page.route(`**/api/nl2sql/query-sessions/${REQUIREMENT_SESSION_ID}/apply`, (route) => {
-    calls.applyPayload = route.request().postDataJSON() as Record<string, unknown>;
-    return fulfillJson(route, requirementSessionData("applied", 2));
-  });
-
-  await page.goto("/query");
-  await expectSelectFieldValue(page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "default");
-  await page.locator("#nl2sql-question-input").fill(REQUIREMENT_QUESTION);
-  const startButton = page.getByRole("button", { name: "回答前の確認", exact: true });
-  await expect(startButton).toBeEnabled();
-  await startButton.click();
-
-  const panel = page.getByTestId("nl2sql-guided-clarification");
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole("heading", { name: "「今年度」は、どの期間ですか？" })).toBeVisible();
-  await panel.getByRole("radio", { name: /2026-04-01〜2027-03-31/ }).check();
-  await panel.getByRole("button", { name: "この内容で回答" }).click();
-
-  await expect(
-    panel.locator('[data-status-variant="success"]').filter({ hasText: "確認完了" })
-  ).toBeVisible();
-  await expect(panel.getByTestId("nl2sql-clarification-skeleton")).toContainText("FROM APP.ORDERS");
-  // 押すまで要件を生成に渡さない（#1761）。
-  expect(api.jobPayload).toBeNull();
-  // 確定した要件で SQL を生成して実行する（押し直させない。#1761）。
-  await panel.getByRole("button", { name: "この内容で SQL を生成して実行" }).click();
-
-  const questionInput = page.locator("#nl2sql-question-input");
-  await expect(panel).toHaveCount(0);
-  await expect.poll(() => api.jobPayload).not.toBeNull();
-  expect(api.jobPayload).toMatchObject({
-    question: REQUIREMENT_QUESTION,
-    requirement_session_id: REQUIREMENT_SESSION_ID,
-  });
-  // 利用者が入力した質問は書き換えない（#1727）。
-  await expect(questionInput).toHaveValue(REQUIREMENT_QUESTION);
-  // 確かめた質問の文は質問の欄でなく、要件の表示に出す。
-  await page.getByTestId("nl2sql-requirement-question").click();
-  await expect(page.getByTestId("nl2sql-requirement-active")).toContainText(REQUIREMENT_CLARIFIED_QUESTION);
-  await expectNoHorizontalOverflow(page);
-
-  expect(calls.recommendationPayload).toMatchObject({ question: REQUIREMENT_QUESTION, limit: 3 });
-  expect(calls.confirmationPayload).toMatchObject({
-    selected_profile_id: "default",
-    selected_revision_id: guidedRevision.id,
-  });
-  expect(calls.createPayload).toMatchObject({
-    question: REQUIREMENT_QUESTION,
-    profile_id: "default",
-    profile_confirmation_token: "profile-confirmation-token",
-    clarification_mode: "guided",
-  });
-  expect(calls.answerPayload).toEqual({
-    base_version: 1,
-    item_id: "item-period",
-    selected_candidate_ids: ["candidate-fy-april"],
-    free_text: "",
-  });
-  expect(calls.applyPayload).toEqual({ base_version: 2 });
 });
 
 test("glossary option off skips rewrite and sends the original question", async ({ page }) => {

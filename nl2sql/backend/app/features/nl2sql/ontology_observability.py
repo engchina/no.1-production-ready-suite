@@ -16,11 +16,6 @@ ONTOLOGY_SESSION_TRANSITIONS = Counter(
     "Ontology query session state transitions.",
     ("state",),
 )
-ONTOLOGY_VALIDATION_FINDINGS = Counter(
-    "nl2sql_ontology_validation_findings_total",
-    "Ontology validation findings by severity and code.",
-    ("severity", "code"),
-)
 ONTOLOGY_STAGE_SECONDS = Histogram(
     "nl2sql_ontology_stage_duration_seconds",
     "Ontology query stage duration.",
@@ -36,11 +31,6 @@ ONTOLOGY_SOURCE_EXTRACTIONS = Counter(
     "nl2sql_ontology_source_extractions_total",
     "Ontology source extraction outcomes by controlled file format.",
     ("format", "status"),
-)
-ONTOLOGY_PROFILE_RECOMMENDATIONS = Counter(
-    "nl2sql_ontology_profile_recommendations_total",
-    "Ontology profile recommendation outcomes.",
-    ("outcome",),
 )
 ONTOLOGY_CONTEXT_HITS = Histogram(
     "nl2sql_ontology_context_hits",
@@ -85,13 +75,6 @@ def record_transition(*, session_id: str, revision_id: str, state: str) -> None:
     )
 
 
-def record_findings(findings: list[object]) -> None:
-    for finding in findings:
-        severity = str(getattr(finding, "severity", "unknown"))
-        code = str(getattr(finding, "code", "unknown"))[:64]
-        ONTOLOGY_VALIDATION_FINDINGS.labels(severity=severity, code=code).inc()
-
-
 def record_job(*, job_type: str, status: str, error_code: str = "none") -> None:
     """永続 job の終端結果だけを、制御済み label で記録する。"""
 
@@ -114,11 +97,6 @@ def record_source_extraction(*, file_format: str, status: str) -> None:
         format=normalized_format,
         status=normalized_status,
     ).inc()
-
-
-def record_profile_recommendation(outcome: str) -> None:
-    normalized = outcome if outcome in _RECOMMENDATION_OUTCOMES else "unknown"
-    ONTOLOGY_PROFILE_RECOMMENDATIONS.labels(outcome=normalized).inc()
 
 
 def record_context_hits(count: int) -> None:

@@ -280,7 +280,6 @@ from .models import (
     DomainDefinition,
     DomainInventoryData,
     DomainInventoryRequest,
-    ExplainPlanData,
     FeedbackClearData,
     FeedbackData,
     FeedbackEntriesData,
@@ -3078,18 +3077,6 @@ _SELECT_AI_VALUE_COMPARISON = (
     "- 質問や業務プロファイルで大文字と小文字を区別しない照合が求められた場合は、"
     "その指定に従って比較してください。"
 )
-
-
-def _normalize_stage_timings(raw: object) -> list[StageTiming]:
-    if not isinstance(raw, list):
-        return []
-    timings: list[StageTiming] = []
-    for item in raw:
-        try:
-            timings.append(StageTiming.model_validate(item))
-        except ValidationError:
-            continue
-    return timings
 
 
 def _generation_elapsed_ms_from_meta(meta: Mapping[str, Any]) -> int | None:
@@ -9319,22 +9306,6 @@ class Nl2SqlService:
             )
         return analysis.safety, executable, self._mock_execute(executable, row_limit)
 
-    def explain_sql(self, sql: str) -> ExplainPlanData:
-        """意味 validation を代替しない Oracle performance check。"""
-
-        semantic = parse_oracle_sql(sql)
-        if semantic.graph is None:
-            return ExplainPlanData(
-                available=False,
-                warning="SQL AST を解析できないため EXPLAIN PLAN を実行しません。",
-            )
-        if not self._use_oracle_runtime():
-            return ExplainPlanData(
-                available=False,
-                warning="deterministic runtime では Oracle EXPLAIN PLAN を実行しません。",
-            )
-        return self._oracle_adapter.explain_select(sql)
-
     def analyze_sql(
         self,
         sql: str,
@@ -9979,67 +9950,6 @@ class Nl2SqlService:
             dropped_spans=item.trace_dropped_spans,
             legacy=True,
         )
-
-    def record_ontology_history(
-        self,
-        *,
-        session_id: str,
-        question: str,
-        rewritten_question: str,
-        generated_sql: str,
-        executable_sql: str,
-        profile_id: str,
-        result: QueryResults,
-        ontology_trace_summary: dict[str, Any],
-        elapsed_ms: int | None = None,
-        generation_elapsed_ms: int | None = None,
-        stage_timings: list[StageTiming | dict[str, Any]] | None = None,
-        actor_user_uuid: str = "",
-    ) -> HistoryItem:
-        """Query Session 実行を legacy history へ一度だけ投影する。"""
-
-        def existing_locked() -> HistoryItem | None:
-            return next(
-                (item for item in self._history if item.session_id == session_id),
-                None,
-            )
-
-        with self._lock:
-            existing = existing_locked()
-            if existing is not None:
-                return existing.model_copy(deep=True)
-        # 業務プロファイルの読み取り（DB の往復を伴う）は service の lock の外で行う。lock を持った
-        # まま DB を待つと、ジョブの投入・取得など lock を使うほかの要求を全部止める。
-        profile = self.get_profile(profile_id)
-        with self._lock:
-            existing = existing_locked()
-            if existing is not None:
-                return existing.model_copy(deep=True)
-            item = HistoryItem(
-                business_release_id=str(ontology_trace_summary.get("business_release_id") or ""),
-                id=str(uuid.uuid4()),
-                question=question,
-                generated_sql=generated_sql,
-                created_at=_utc_now(),
-                elapsed_ms=elapsed_ms,
-                generation_elapsed_ms=generation_elapsed_ms,
-                stage_timings=_normalize_stage_timings(stage_timings or []),
-                profile_id=profile.id,
-                profile_name=profile.name,
-                profile_category=profile.category,
-                rewritten_question=rewritten_question,
-                executable_sql=executable_sql,
-                safety_is_safe=True,
-                result_row_count=result.total,
-                result_columns=result.columns,
-                session_id=session_id,
-                actor_user_uuid=actor_user_uuid,
-                ontology_trace_summary=dict(ontology_trace_summary),
-            )
-            self._history.append(item)
-            self._prune_history_locked()
-        self._persist_entities([("history", item.id, item.model_dump(mode="json"))])
-        return item.model_copy(deep=True)
 
     def save_feedback(
         self,

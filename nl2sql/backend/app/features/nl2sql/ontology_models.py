@@ -1212,28 +1212,6 @@ class OntologyPublishJob(OntologyContract):
     finished_at: datetime | None = None
 
 
-class ProfileRecommendationCandidateV2(OntologyContract):
-    profile_id: str = Field(min_length=1)
-    profile_name: str = Field(min_length=1)
-    ontology_revision_id: str = Field(min_length=1)
-    score: float = Field(ge=0.0, le=1.0)
-    matched_scenarios_ja: list[str] = Field(default_factory=list)
-    matched_terms: list[str] = Field(default_factory=list)
-    reasons_ja: list[str] = Field(default_factory=list)
-
-
-class ProfileRecommendation(OntologyContract):
-    id: str = Field(min_length=1)
-    question_hash: str = Field(min_length=64, max_length=64)
-    ontology_revision_id: str = Field(min_length=1)
-    candidates: list[ProfileRecommendationCandidateV2] = Field(default_factory=list)
-    selected_profile_id: str = ""
-    selected_revision_id: str = ""
-    confirmed_at: datetime | None = None
-    expires_at: datetime
-    created_at: datetime = Field(default_factory=utc_now)
-
-
 class OntologyContextHit(OntologyContract):
     node: OntologyNode
     score: float = Field(ge=0.0, le=1.0)
@@ -1337,12 +1315,16 @@ _REMOVED_FIELDS = frozenset(
         "attachment_ids",
         # SQL の生成の方式（D-7429）。
         "engine",
+        # 画面の「回答前の確認」（D-7445）。
+        "profile_recommendation_id",
+        "profile_selection_source",
+        "retrieved_node_ids",
     }
 )
 
 
 def without_removed_fields(value: Any) -> Any:
-    """消した項目を外す（消す前に保存した session は、値が空でも項目を持つ。D-7348・D-7429）。"""
+    """消した項目を外す（消す前に保存した session は、項目を持つ。D-7348・D-7429・D-7445）。"""
     if not isinstance(value, Mapping):
         return value
     return {key: item for key, item in value.items() if key not in _REMOVED_FIELDS}
@@ -1405,12 +1387,3 @@ class QuerySessionCreate(OntologyContract):
     clarification_mode: ClarificationMode = ClarificationMode.REVIEW_ONLY
     actor_user_uuid: str = ""
     actor_is_system_admin: bool = False
-
-
-class SqlConfirmationRequest(OntologyContract):
-    artifact_id: str = Field(min_length=1)
-    ontology_revision_id: str = Field(min_length=1)
-    intent_version: int = Field(ge=1)
-    sql_hash: str = Field(min_length=1)
-    validation_hash: str = Field(min_length=1)
-    generation_context_hash: str = Field(min_length=1)

@@ -45,8 +45,6 @@ from app.settings import Settings
 from .db_profiling.profiling import QueryFunction
 from .models import (
     CsvImportColumn,
-    ExplainPlanData,
-    ExplainPlanOperation,
     QueryResults,
     SchemaAnnotation,
     SchemaCatalog,
@@ -2075,74 +2073,6 @@ class OracleNl2SqlAdapter:
                 {columns[index]: _coerce_result_value(value) for index, value in enumerate(row)}
             )
         return columns, rows, has_more
-
-    def explain_select(self, sql: str) -> ExplainPlanData:
-        """Oracle PLAN_TABLE から cost/cardinality と full scan を要約する。"""
-
-        statement_id = f"NL2SQL_{hashlib.sha256(sql.encode()).hexdigest()[:20].upper()}"
-        normalized = sql.strip().rstrip(";")
-        try:
-            with self.runtime_connection() as conn, conn.cursor() as cursor:
-                cursor.execute(
-                    "DELETE FROM PLAN_TABLE WHERE statement_id = :statement_id",
-                    {"statement_id": statement_id},
-                )
-                # EXPLAIN PLAN は DDL のため bind 変数を受け付けない。statement_id は
-                # SHA-256 由来の英数字だけに限定し、SQL 本体は sqlglot の read-only
-                # gate 通過後だけ渡される。
-                cursor.execute(  # nosec B608
-                    f"EXPLAIN PLAN SET STATEMENT_ID = '{statement_id}' FOR {normalized}",
-                )
-                cursor.execute(
-                    """
-                    SELECT operation, options, object_owner, object_name,
-                           cost, cardinality, bytes
-                    FROM plan_table
-                    WHERE statement_id = :statement_id
-                    ORDER BY id
-                    """,
-                    {"statement_id": statement_id},
-                )
-                operations = [
-                    ExplainPlanOperation(
-                        operation=str(row[0] or ""),
-                        options=str(row[1] or ""),
-                        owner=str(row[2] or ""),
-                        object_name=str(row[3] or ""),
-                        cost=int(row[4]) if row[4] is not None else None,
-                        cardinality=int(row[5]) if row[5] is not None else None,
-                        bytes=int(row[6]) if row[6] is not None else None,
-                    )
-                    for row in cursor
-                ]
-                cursor.execute(
-                    "DELETE FROM PLAN_TABLE WHERE statement_id = :statement_id",
-                    {"statement_id": statement_id},
-                )
-                conn.commit()
-        except Exception as exc:
-            return ExplainPlanData(
-                available=False,
-                warning=f"Oracle EXPLAIN PLAN を利用できません: {exc}",
-            )
-        root = operations[0] if operations else None
-        full_scans = sorted(
-            {
-                operation.object_name
-                for operation in operations
-                if operation.operation.upper() == "TABLE ACCESS"
-                and "FULL" in operation.options.upper()
-                and operation.object_name
-            }
-        )
-        return ExplainPlanData(
-            available=bool(operations),
-            total_cost=root.cost if root else None,
-            estimated_cardinality=root.cardinality if root else None,
-            full_table_scans=full_scans,
-            operations=operations,
-            warning="" if operations else "PLAN_TABLE に実行計画が生成されませんでした。",
-        )
 
     def list_db_admin_objects(self, object_type: str) -> list[dict[str, Any]]:
         """List visible tables or views for the DB admin console."""

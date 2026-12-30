@@ -1,24 +1,14 @@
 import type {
-  ClarificationAnswerRequest,
-  GraphPatch,
   OntologyBuildJob,
   OntologyContextSearchResult,
   OntologyGraph,
-  OntologyImprovementProposalRequest,
   OntologyMarkdownDraftPatch,
   OntologyMarkdownState,
   OntologyProposal,
   OntologyProposalReviewData,
-  OntologyProfileRecommendation,
   OntologyPublishJob,
   OntologyRevision,
   OntologySourceDocument,
-  QuerySession,
-  QuerySessionCreateRequest,
-  QuerySessionExecuteRequest,
-  QuerySessionGenerateSqlRequest,
-  QuerySessionSqlConfirmationRequest,
-  RequirementApplyRequest,
 } from "./types";
 import {
   apiErrorDetail,
@@ -31,7 +21,6 @@ import {
 
 import { apiFetch } from "../../../lib/api.ts";
 import { API_TIMEOUT_MS } from "../../../lib/requestPolicy.ts";
-import { requirementFailureDetails } from "../requirementFailure.ts";
 
 interface ApiEnvelope<T> {
   data?: T;
@@ -43,16 +32,12 @@ interface RequestOptions {
   signal?: AbortSignal;
   idempotencyKey?: string;
   ifMatch?: string;
-  // ページを離れる（再読込・タブを閉じる）ときも送り切る。
-  keepalive?: boolean;
 }
 
-/** 失敗の応答の、画面の「詳細」に出す値（problem の code・request ID、回答前の確認の LLM の失敗。#1715）。 */
+/** 失敗の応答の、画面の「詳細」に出す値（problem の code・request ID）。 */
 export interface ApiErrorMeta {
   errorCode?: string;
   requestId?: string;
-  /** backend の `error_details`（回答前の確認の LLM の失敗の種類・HTTP ステータス・モデル ID・所要時間など）。 */
-  errorDetails?: unknown;
 }
 
 // HTTP status を保持するエラー(ポーリング側で 404 = job 消失を判別するため)
@@ -60,7 +45,6 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly status: number;
   readonly errorCode?: string;
   readonly requestId?: string;
-  readonly errorDetails?: unknown;
 
   constructor(message: string, status: number, meta: ApiErrorMeta = {}) {
     super(message);
@@ -68,12 +52,10 @@ export class ApiError extends Error implements ApiErrorPresentable {
     this.status = status;
     this.errorCode = meta.errorCode;
     this.requestId = meta.requestId;
-    this.errorDetails = meta.errorDetails;
   }
 
   /**
-   * 失敗の面の要約（backend の利用者向けの文）と「詳細」（HTTP ステータス・エラーコード・回答前の確認の LLM の
-   * 失敗の値・request ID）。共通の `ApiErrorBanner` が使う（messaging.md §10.3）。
+   * 失敗の面の要約（backend の利用者向けの文）と「詳細」（HTTP ステータス・エラーコード・request ID）。共通の `ApiErrorBanner` が使う（messaging.md §10.3）。
    */
   toApiErrorPresentation(labels?: ApiErrorDetailLabels): ApiErrorPresentation {
     const resolved = labels ?? DEFAULT_API_ERROR_DETAIL_LABELS;
@@ -85,7 +67,6 @@ export class ApiError extends Error implements ApiErrorPresentable {
       summary: base.summary,
       details: [
         ...base.details,
-        ...requirementFailureDetails(this.errorDetails),
         ...apiErrorDetail(resolved.requestId, this.requestId),
       ],
     };
@@ -100,57 +81,11 @@ function errorMeta(payload: ApiEnvelope<unknown>): ApiErrorMeta {
   return {
     errorCode: typeof code === "string" && code ? code : undefined,
     requestId: typeof requestId === "string" && requestId ? requestId : undefined,
-    errorDetails: isRecord(record.error_details) ? record.error_details : undefined,
   };
-}
-
-export class QuerySessionVersionConflictError extends Error {
-  readonly status = 409;
-  readonly currentVersion: number | null;
-  readonly session: QuerySession | null;
-
-  constructor(message: string, currentVersion: number | null, session: QuerySession | null) {
-    super(message);
-    this.name = "QuerySessionVersionConflictError";
-    this.currentVersion = currentVersion;
-    this.session = session;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function normalizeQuerySession(value: unknown): QuerySession {
-  if (!isRecord(value)) return value as QuerySession;
-  if (!isRecord(value.session)) return value as unknown as QuerySession;
-  const graphData = isRecord(value.ontology_graph) ? value.ontology_graph : null;
-  const revision = graphData && isRecord(graphData.revision) ? graphData.revision : null;
-  const ontologyGraph = graphData
-    ? {
-        revision_id: typeof revision?.id === "string" ? revision.id : undefined,
-        nodes: Array.isArray(graphData.nodes) ? graphData.nodes : [],
-        edges: Array.isArray(graphData.edges) ? graphData.edges : [],
-      }
-    : null;
-  const profileView = isRecord(value.profile_ontology_view)
-    ? { ...value.profile_ontology_view, graph: ontologyGraph }
-    : null;
-  return {
-    ...(value.session as unknown as QuerySession),
-    profile_ontology_view: profileView as QuerySession["profile_ontology_view"],
-    ontology_graph: ontologyGraph as QuerySession["ontology_graph"],
-    result: isRecord(value.result) ? (value.result as QuerySession["result"]) : null,
-    preview: isRecord(value.preview)
-      ? (value.preview as unknown as QuerySession["preview"])
-      : null,
-    performance_check: isRecord(value.performance_check)
-      ? (value.performance_check as unknown as QuerySession["performance_check"])
-      : null,
-    requirement_state: isRecord(value.requirement_state)
-      ? (value.requirement_state as unknown as QuerySession["requirement_state"])
-      : null,
-  };
 }
 
 function payloadMessage(payload: ApiEnvelope<unknown>, status: number): string {
@@ -165,21 +100,7 @@ function payloadMessage(payload: ApiEnvelope<unknown>, status: number): string {
     const message = payload.detail.message_ja ?? payload.detail.message ?? payload.detail.error;
     if (typeof message === "string") return message;
   }
-  return `質問の解釈を処理できませんでした（HTTP ${status}）。`;
-}
-
-function conflictDetails(payload: ApiEnvelope<unknown>): {
-  currentVersion: number | null;
-  session: QuerySession | null;
-} {
-  const detail = isRecord(payload.detail) ? payload.detail : {};
-  const data = isRecord(payload.data) ? payload.data : {};
-  const rawVersion = detail.current_version ?? data.current_version;
-  const rawSession = detail.session ?? data.session;
-  return {
-    currentVersion: typeof rawVersion === "number" ? rawVersion : null,
-    session: isRecord(rawSession) ? (rawSession as unknown as QuerySession) : null,
-  };
+  return `オントロジーの操作を処理できませんでした（HTTP ${status}）。`;
 }
 
 async function request<T>(
@@ -195,7 +116,6 @@ async function request<T>(
   const response = await apiFetch(path, {
     method,
     signal: options.signal,
-    keepalive: options.keepalive,
     headers: {
       Accept: "application/json",
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -212,10 +132,6 @@ async function request<T>(
   }
   if (!response.ok) {
     const message = payloadMessage(payload, response.status);
-    if (response.status === 409) {
-      const { currentVersion, session } = conflictDetails(payload);
-      throw new QuerySessionVersionConflictError(message, currentVersion, session);
-    }
     throw new ApiError(message, response.status, errorMeta(payload));
   }
   if (payload.data !== undefined) return payload.data;
@@ -235,96 +151,6 @@ function createIdempotencyKey(path: string, body: unknown): string {
   return `nl2sql:${path}:${bodyHint}:${random}`;
 }
 
-export function querySessionPath(sessionId?: string, action?: string): string {
-  const root = "/api/nl2sql/query-sessions";
-  if (!sessionId) return root;
-  const sessionPath = `${root}/${encodeURIComponent(sessionId)}`;
-  return action ? `${sessionPath}/${action}` : sessionPath;
-}
-
-export function createQuerySession(
-  payload: QuerySessionCreateRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(), "POST", payload, options).then(normalizeQuerySession);
-}
-
-export function getQuerySession(sessionId: string, options?: RequestOptions): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId), "GET", undefined, options).then(normalizeQuerySession);
-}
-
-export function patchQuerySessionIntent(
-  sessionId: string,
-  patch: GraphPatch,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "intent"), "PATCH", patch, options).then(normalizeQuerySession);
-}
-
-export function answerQuerySessionClarification(
-  sessionId: string,
-  payload: ClarificationAnswerRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "clarification-answers"), "POST", payload, options).then(
-    normalizeQuerySession
-  );
-}
-
-export function applyQuerySessionRequirement(
-  sessionId: string,
-  payload: RequirementApplyRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "apply"), "POST", payload, options).then(
-    normalizeQuerySession
-  );
-}
-
-export function cancelQuerySession(
-  sessionId: string,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "cancel"), "POST", undefined, options).then(
-    normalizeQuerySession
-  );
-}
-
-export function generateQuerySessionSql(
-  sessionId: string,
-  payload: QuerySessionGenerateSqlRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "generate-sql"), "POST", payload, options).then(normalizeQuerySession);
-}
-
-export function confirmQuerySessionSql(
-  sessionId: string,
-  payload: QuerySessionSqlConfirmationRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "confirm-sql"), "POST", payload, options).then(normalizeQuerySession);
-}
-
-export function executeQuerySession(
-  sessionId: string,
-  payload: QuerySessionExecuteRequest,
-  options?: RequestOptions
-): Promise<QuerySession> {
-  return request<unknown>(querySessionPath(sessionId, "execute"), "POST", payload, options).then(normalizeQuerySession);
-}
-
-export function createOntologyImprovementProposal(
-  sessionId: string,
-  payload: OntologyImprovementProposalRequest,
-  options?: RequestOptions
-): Promise<OntologyProposal> {
-  return request(querySessionPath(sessionId, "improvement-proposal"), "POST", payload, options);
-}
-
-// --- AI オントロジー構築 ---
-
-// 大きな資料アップロードでは受付にも時間がかかるため、長時間 job と同じ猶予を使う。
 const ONTOLOGY_BUILD_START_TIMEOUT_MS = API_TIMEOUT_MS.longRunningJob;
 
 export interface OntologyBuildStartInput {
@@ -603,33 +429,4 @@ export function getOntologyPublishJob(
     undefined,
     options
   ).then((data) => data.job);
-}
-
-export function recommendOntologyProfiles(
-  question: string,
-  options?: RequestOptions
-): Promise<OntologyProfileRecommendation> {
-  return request<{ recommendation: OntologyProfileRecommendation }>(
-    "/api/nl2sql/ontology/profile-recommendations",
-    "POST",
-    { question, limit: 3 },
-    options
-  ).then((data) => data.recommendation);
-}
-
-export function confirmOntologyProfileRecommendation(
-  recommendationId: string,
-  selectedProfileId: string,
-  selectedRevisionId: string,
-  options?: RequestOptions
-): Promise<{ recommendation: OntologyProfileRecommendation; confirmation_token: string }> {
-  return request(
-    `/api/nl2sql/ontology/profile-recommendations/${encodeURIComponent(recommendationId)}/confirm`,
-    "POST",
-    {
-      selected_profile_id: selectedProfileId,
-      selected_revision_id: selectedRevisionId,
-    },
-    options
-  );
 }

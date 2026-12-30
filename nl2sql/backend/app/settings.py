@@ -262,8 +262,6 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # Oracle Profile 同期は永続 job で実行し、DB round-trip と job 全体を別々に制限する。
     nl2sql_oracle_call_timeout_seconds: float = 120.0
     nl2sql_profile_sync_job_timeout_seconds: float = 300.0
-    nl2sql_ontology_profile_confirmation_required: bool = True
-    nl2sql_ontology_confirmation_ttl_seconds: int = 900
     # SQL の生成は Oracle Select AI だけを使う（D-7429）。
     # local / CI では deterministic adapter、実運用では Oracle DB adapter に差し替える。
     nl2sql_select_ai_profile_prefix: str = "NL2SQL"
@@ -291,7 +289,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 操作が途絶えた未完了の query session（回答前の確認など）を中止するまでの時間（秒）。
     # 画面の中止・再読込の後始末が届かなかった session（ブラウザの異常終了・通信断）を残さない。
     nl2sql_query_session_idle_ttl_seconds: int = Field(default=86_400, ge=600, le=2_592_000)
-    # 回答前の確認の LLM の呼び出し（#1715）。利用者が画面で待つので、共通の LLM の設定
+    # 回答前の確認の LLM の呼び出し（#1715）。利用者がチャットで待つので、共通の LLM の設定
     # （待ち時間 600 秒・再試行 3 回）より短くする。出力の上限は、推論（reasoning）の token も
     # 上限に数えるモデル（openai.gpt-oss-120b など）で推論と JSON が収まる量（2026-10-13 の実測。
     # 推論は 800〜2000 token、要件の JSON は 1000〜2500 token）。

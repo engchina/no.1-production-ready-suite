@@ -27,7 +27,6 @@ from app.features.nl2sql.models import (
 from app.features.nl2sql.ontology_build import (
     OntologyBuildService,
     build_schema_context_from_catalog,
-    select_qa_sql_examples_from_markdown,
 )
 from app.features.nl2sql.ontology_catalog import SchemaOntology, catalog_schema_fingerprint
 from app.features.nl2sql.ontology_definitions import DefinitionPhase
@@ -579,51 +578,6 @@ def test_build_schema_context_fails_ambiguous_unqualified_profile_object() -> No
 
 
 # --- job → Markdown 下書き ---------------------------------------------------------------------
-
-
-def test_legacy_markdown_qa_sql_examples_remain_readable() -> None:
-    primary_sql = (
-        "WITH CURRENT_FACTS AS ("
-        "SELECT A.RESOURCE_ID, SUM(A.AMOUNT) AS TOTAL_AMOUNT "
-        "FROM APP.FACT_VALUES A WHERE A.STATUS_CODE = 'ACTIVE' GROUP BY A.RESOURCE_ID"
-        ") SELECT A.RESOURCE_ID, B.RESOURCE_NAME, A.TOTAL_AMOUNT "
-        "FROM CURRENT_FACTS A, APP.RESOURCES B "
-        "WHERE B.RESOURCE_ID = A.RESOURCE_ID ORDER BY A.RESOURCE_ID"
-    )
-    markdown = "\n".join(
-        [
-            "# Confirmed Markdown",
-            "",
-            "## Q/A SQL 例",
-            "```jsonl",
-            json.dumps(
-                {
-                    "question": "有効な金額集計を確認したい",
-                    "sql": primary_sql,
-                    "note_ja": "旧 Markdown 互換",
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            json.dumps(
-                {
-                    "question": "リソース一覧",
-                    "sql": "SELECT RESOURCE_ID FROM APP.RESOURCES",
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            "```",
-            "",
-        ]
-    )
-
-    selected = select_qa_sql_examples_from_markdown(markdown, "有効金額の集計を見たい")
-
-    assert selected[0].question == "有効な金額集計を確認したい"
-    assert "APP.FACT_VALUES" in selected[0].sql
-    assert "ACTIVE" in selected[0].sql
-    assert select_qa_sql_examples_from_markdown(markdown, "別件", min_score=0.9) == []
 
 
 @pytest.mark.parametrize(
