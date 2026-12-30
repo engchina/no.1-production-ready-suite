@@ -49,7 +49,7 @@ export const evaluationJa = {
   "evaluation.result.title": "評価結果",
   "evaluation.result.empty": "まだ評価結果がありません。",
   "evaluation.result.emptyHint":
-    "検索・回答プロファイルと評価するデータを選び、評価を実行してください。",
+    "検索・回答プロファイルと Excel を選び、評価を実行してください。",
   "evaluation.ingestionQuality.warning.table": "表構造確認",
   "evaluation.ingestionQuality.warning.figure": "画像 OCR 確認",
   "evaluation.ingestionQuality.warning.longDocument": "長文書",
@@ -93,7 +93,7 @@ export const evaluationJa = {
   "evaluation.job.timeLimit": "全体の上限 {minutes} 分",
   "evaluation.job.timeLimitHint":
     "上限に達したら、実行中のケースを打ち切り、残りのケースは失敗として記録します。",
-  "evaluation.job.finishedAt": "実行日時 {time}",
+  "evaluation.job.createdAt": "実行日時 {time}",
   "evaluation.job.cancel": "取り消し",
   "evaluation.job.cancelConfirm.title": "評価を取り消しますか？",
   "evaluation.job.cancelConfirm.description":

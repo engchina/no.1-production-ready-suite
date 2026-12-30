@@ -137,7 +137,7 @@ for (const viewport of [
       // 結果の空の案内は、条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
       await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
       await expect(
-        page.getByText("検索・回答プロファイルと評価するデータを選び、評価を実行してください。")
+        page.getByText("検索・回答プロファイルと Excel を選び、評価を実行してください。")
       ).toBeVisible();
       await expect(page.getByRole("main")).not.toContainText("ナレッジベースを選び");
       // JSON の入力・設定比較・サンプルは無い。
