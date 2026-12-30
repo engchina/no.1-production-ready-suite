@@ -386,6 +386,8 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
       // 見えている列は見出しで並べ替える。
       expect(Array.from(host.querySelectorAll("th button")).map((button) => button.textContent)).toEqual(["名前"]);
       expect(host.querySelector("[data-table-narrow-summary-item='size'] [data-table-narrow-sort-mark]")?.getAttribute("data-table-narrow-sort-mark")).toBe("desc");
+      // 見出しが無い列の並びは、補足の中で読み上げる。
+      expect(host.querySelector("[data-table-narrow-summary-item='size'] .sr-only")?.textContent).toBe("（降順）");
       act(() => (host.querySelector("th button") as HTMLButtonElement).click());
       expect(changes).toEqual([{ key: "name", direction: "asc" }]);
       width = 1440;

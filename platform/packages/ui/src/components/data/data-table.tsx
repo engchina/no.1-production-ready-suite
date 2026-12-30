@@ -493,7 +493,7 @@ export function DataTable<T>({
             {itemIndex > 0 ? <span aria-hidden="true">{" · "}</span> : null}
             {column.summaryLabel ? <>{column.header}{" "}</> : null}
             {value}
-            {/* 並べ替えの基準の列は、向きの印を添える（読み上げは表の上の選択が持つ）。 */}
+            {/* 並べ替えの基準の列は、向きの印と、読み上げの向きを添える（畳んだ幅では `aria-sort` を持つ見出しが無い）。 */}
             {sort?.key === column.key ? (
               <SortMark direction={sort.direction} />
             ) : null}
@@ -771,5 +771,10 @@ export function DataTable<T>({
 /** 補足の中の並べ替えの向きの印。 */
 function SortMark({ direction }: { direction: SortDirection }) {
   const Icon = direction === "asc" ? ArrowUp : ArrowDown;
-  return <Icon size={12} className="ml-0.5 inline-block align-[-2px]" aria-hidden="true" data-table-narrow-sort-mark={direction} />;
+  return (
+    <>
+      <Icon size={12} className="ml-0.5 inline-block align-[-2px]" aria-hidden="true" data-table-narrow-sort-mark={direction} />
+      <span className="sr-only">（{direction === "asc" ? "昇順" : "降順"}）</span>
+    </>
+  );
 }

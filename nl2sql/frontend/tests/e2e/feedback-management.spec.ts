@@ -376,7 +376,7 @@ test("フィードバック履歴は 101 件以上で 100 件ずつのページ�
   expect(await findClippedPlaceholders(page)).toEqual([]);
 });
 
-test("フィードバック履歴は見出し（狭い画面は選択）で全件を並べ替え、1 ページ目に戻り、並べ替えを作業状態に残す (#7461)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("フィードバック履歴は見出しで全件を並べ替え、1 ページ目に戻り、並べ替えを作業状態に残す (#7461)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const state = await mockFeedbackApi(page, { items: () => manyFeedbackItems(102) });
   await page.goto("/feedback-management?tab=appFeedback");
   const pane = historyList(page);
@@ -393,27 +393,29 @@ test("フィードバック履歴は見出し（狭い画面は選択）で全�
 
   const wide = (page.viewportSize()?.width ?? 0) >= 1024;
   await expect(pane.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
+  const question = pane.getByRole("columnheader", { name: "対象履歴" });
+  const sortKey = wide ? "rated_at" : "question";
   const ratedAt = pane.getByRole("columnheader", { name: "フィードバック日時" });
   if (wide) {
-    await expect(pane.getByRole("columnheader", { name: "対象履歴" })).toHaveAttribute("aria-sort", "none");
+    await expect(question).toHaveAttribute("aria-sort", "none");
     await expect(ratedAt).toHaveAttribute("aria-sort", "none");
     await ratedAt.getByRole("button").click();
     await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
   } else {
     // 狭い画面で並べ替えられるのは、見出しが見えている「対象履歴」だけ。
     await expect(ratedAt).toHaveCount(0);
-    await pane.getByRole("columnheader", { name: "対象履歴" }).getByRole("button").click();
+    await question.getByRole("button").click();
   }
   await expect(pagination).toContainText("1 / 2 ページ");
-  expect(lastSort()).toEqual(["rated_at", "asc", "0"]);
+  expect(lastSort()).toEqual([sortKey, "asc", "0"]);
 
   // ページ送り・再読み込みでも同じ並び。
   await pagination.getByRole("button", { name: "次へ" }).click();
   await expect(pagination).toContainText("2 / 2 ページ");
-  expect(lastSort()).toEqual(["rated_at", "asc", "100"]);
+  expect(lastSort()).toEqual([sortKey, "asc", "100"]);
   await page.reload();
   await expect(pagination).toContainText("2 / 2 ページ");
-  expect(lastSort()).toEqual(["rated_at", "asc", "100"]);
+  expect(lastSort()).toEqual([sortKey, "asc", "100"]);
   if (wide) {
     await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
     // 読み込みの間も見出しは無効にしない（キーボードで続けて向きを切り替えられる）。
@@ -425,7 +427,7 @@ test("フィードバック履歴は見出し（狭い画面は選択）で全�
     await page.keyboard.press("Enter");
     await expect(ratedAt).toHaveAttribute("aria-sort", "ascending");
   } else {
-    await expect(select).toContainText("フィードバック日時（昇順）");
+    await expect(question).toHaveAttribute("aria-sort", "ascending");
   }
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath("feedback-sort.png") });
