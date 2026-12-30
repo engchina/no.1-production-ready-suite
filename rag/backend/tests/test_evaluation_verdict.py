@@ -1,4 +1,4 @@
-"""判定の一致（期待する判定と、回答が述べた判定）と分類ごとの結果（#7147）。"""
+"""判定の一致（期待する判定と、回答が述べた判定。#7147）。"""
 
 from __future__ import annotations
 
@@ -91,8 +91,8 @@ async def _run(
 async def test_reversed_conclusion_changes_the_verdict_match_but_not_the_pass() -> None:
     """結論だけを逆にすると一致が 1 から 0 に変わる。合否・閾値には入らない。"""
     cases = [
-        _case("a", expected_verdict="可", standard_answer="可。届出が済んでいるため。", group="甲"),
-        _case("b", expected_verdict="否", group="乙"),
+        _case("a", expected_verdict="可", standard_answer="可。届出が済んでいるため。"),
+        _case("b", expected_verdict="否"),
     ]
     thresholds = EvaluationThresholds()
     right = await _run(
@@ -116,9 +116,6 @@ async def test_reversed_conclusion_changes_the_verdict_match_but_not_the_pass() 
     assert wrong.verdict_summary.macro_f1 == pytest.approx((0 + 2 / 3) / 2)
     assert (right.passed, right.failure_reason_counts) == (wrong.passed, {})
     assert "verdict_accuracy" not in wrong.applied_thresholds
-    assert list(wrong.group_breakdown) == ["乙", "甲"]
-    assert wrong.group_breakdown["甲"].metrics["verdict_accuracy"] == 0.0
-    assert wrong.group_breakdown["乙"].verdict_macro_f1 == 1.0
 
 
 async def test_reader_never_receives_the_expected_verdict_or_standard_answer() -> None:
@@ -211,9 +208,9 @@ def test_kana_in_the_question_keeps_the_japanese_tokens(monkeypatch: pytest.Monk
     assert seen == ["毎月末日", "毎月末日"]
 
 
-async def test_results_workbook_shows_verdicts_and_groups() -> None:
+async def test_results_workbook_shows_verdicts() -> None:
     cases = [
-        _case("a", expected_verdict="可", group="甲"),
+        _case("a", expected_verdict="可"),
         _case("b", expected_verdict="否"),
         _case("c", expected_verdict="否"),
     ]
@@ -226,30 +223,34 @@ async def test_results_workbook_shows_verdicts_and_groups() -> None:
     sheet = book["結果"]
     headers = [cell.value for cell in sheet[1]]
     first = headers.index("期待する判定")
-    assert headers[first:] == ["期待する判定", "回答が述べた判定", "分類"]
+    assert headers[first:] == ["期待する判定", "回答が述べた判定"]
     assert [tuple(cell.value for cell in row[first:]) for row in sheet.iter_rows(min_row=2)] == [
-        ("可", "可", "甲"),
-        ("否", "可", None),
-        ("否", "述べていない", None),
+        ("可", "可"),
+        ("否", "可"),
+        ("否", "述べていない"),
     ]
     overview = {row[0].value: row[1].value for row in book["概要"].iter_rows()}
     assert overview["判定の正解率（参考）"] == pytest.approx(1 / 3)
     assert overview["判定の F1 の平均（参考）"] == pytest.approx(1 / 3)
-    rows = [tuple(cell.value for cell in row[:3]) for row in book["判定と分類"].iter_rows()]
-    assert rows[1:] == [
-        ("判定", "可", 1),
-        ("判定", "否", 2),
-        ("分類", "甲", 1),
-        ("分類", "分類なし", 2),
+    rows = [tuple(cell.value for cell in row) for row in book["判定の一致"].iter_rows()]
+    assert rows == [
+        ("判定の値", "期待した件数", "回答した件数", "適合率", "再現率", "F1"),
+        ("可", 1, 2, 0.5, 1, pytest.approx(2 / 3)),
+        ("否", 2, 0, "未評価", 0, 0),
     ]
 
 
 def test_stored_results_without_the_new_fields_still_load() -> None:
-    """保存済みの結果（新しい項目が無い）は読めて、判定・分類は出さない。"""
-    saved = EvaluationMetrics.model_validate({"case_count": 1, "mrr": 0.5})
-    assert saved.verdict_summary is None and saved.group_breakdown == {}
+    """保存済みの結果は、判定の項目が無くても、消した「分類」の項目（#7492）があっても読める。"""
+    group = {"case_count": 1, "metrics": {"mrr": 0.5}, "verdict_macro_f1": None}
+    case = {"case_id": "a", "trace_id": "t", "elapsed_ms": 1, "group": "甲"}
+    saved = EvaluationMetrics.model_validate(
+        {"case_count": 1, "mrr": 0.5, "group_breakdown": {"甲": group}, "case_results": [case]}
+    )
+    assert saved.verdict_summary is None
+    assert "甲" not in saved.model_dump_json()
     assert summarize_case_results([]).verdict_summary is None
     book = openpyxl.load_workbook(
         BytesIO(evaluation_results_xlsx(saved, EvaluationResultExportRequest()))
     )
-    assert "判定と分類" not in book.sheetnames
+    assert "判定の一致" not in book.sheetnames

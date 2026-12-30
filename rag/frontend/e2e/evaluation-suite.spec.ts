@@ -993,7 +993,7 @@ for (const viewport of [{name:"desktop",width:1280,height:900},{name:"mobile",wi
 
 
 for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",width:375,height:812}]) {
- test(`判定の一致を値ごと・分類ごと・問ごとに出し、期待する判定の無い評価では出さない (#7147, ${viewport.name})`, async ({page}, testInfo)=>{
+ test(`判定の一致を値ごと・問ごとに出し、分類ごとの表は出さない (#7147・#7492, ${viewport.name})`, async ({page}, testInfo)=>{
   await page.setViewportSize({width:viewport.width,height:viewport.height});
   const base=evaluationMetrics("standard");
   const [row]=base.case_results;
@@ -1004,13 +1004,14 @@ for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",wi
    {...row,case_id:"row-4",trace_id:"trace-c",group:null,verdict_reading:reading("誤り",null)},
    {...row,case_id:"row-5",trace_id:"trace-d",group:null,verdict_reading:reading("誤り",null,{status:"error",message:"回答の判定を読み取れませんでした。"})},
   ];
-  const group=(accuracy:number,f1:number)=>({case_count:2,error_count:0,metrics:{verdict_accuracy:accuracy,mrr:0.5},metric_case_counts:{},verdict_macro_f1:f1});
+  // 消した「分類」（#7492）のある過去の結果。
+  const group={case_count:2,error_count:0,metrics:{verdict_accuracy:0.5,mrr:0.5},metric_case_counts:{},verdict_macro_f1:1/3};
   let withVerdict=true;
   await mockEvaluationJobs(page,{autoComplete:true,runResult:()=>withVerdict?{...base,case_count:4,case_results:cases,
    verdict_summary:{case_count:3,unstated_count:1,accuracy:1/3,macro_f1:1/3,scores:[
     {verdict:"正しい",expected_count:1,stated_count:2,correct_count:1,precision:0.5,recall:1,f1:2/3},
     {verdict:"誤り",expected_count:2,stated_count:0,correct_count:0,precision:null,recall:0,f1:0}]},
-   group_breakdown:{"分類 A":group(0.5,1/3),"":group(0,0)}}:base});
+   group_breakdown:{"分類 A":group,"":group}}:base});
   await page.goto("/evaluation");await prepareEvaluationRun(page);await page.getByRole("button",{name:"評価実行"}).click();
   const section=page.getByTestId("evaluation-perspective-verdict");
   await expect(section.getByRole("heading",{name:"判定の一致（参考）",exact:true})).toBeVisible();
@@ -1019,9 +1020,7 @@ for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",wi
   await expect(page.getByTestId("evaluation-verdict-accuracy")).toContainText("判定を述べていない 1 件");
   await expect(page.getByTestId("evaluation-verdict-accuracy")).toContainText("読み取れず 1 件");
   await expect(section.getByRole("row",{name:/誤り/})).toContainText("—");
-  const groups=page.getByTestId("evaluation-group-breakdown");
-  await expect(groups.getByRole("row",{name:/分類 A/})).toContainText("50%");
-  await expect(groups.getByRole("row",{name:/分類なし/})).toBeVisible();
+  await expect(page.getByTestId("evaluation-result-card")).not.toContainText("分類");
   const verdicts=page.getByTestId("evaluation-case-verdict");
   await expect(verdicts.nth(0)).toContainText("一致");
   await expect(verdicts.nth(1)).toContainText("不一致");
@@ -1033,7 +1032,6 @@ for (const viewport of [{name:"desktop",width:1440,height:900},{name:"mobile",wi
   withVerdict=false;
   await page.getByRole("button",{name:"評価実行"}).click();
   await expect(section).toHaveCount(0);
-  await expect(groups).toHaveCount(0);
   await expect(verdicts).toHaveCount(0);
  });
 }

@@ -52,7 +52,6 @@ import {
   type EvaluationJobStatus,
   type EvaluationAnswerJudgement,
   type EvaluationCaseResult,
-  type EvaluationGroupSummary,
   type EvaluationVerdictReading,
   type EvaluationImportResult,
   type EvaluationMetricName,
@@ -843,7 +842,6 @@ function EvaluationResult({
 
         <VerdictMetrics metrics={metrics} />
         <ReferenceMetrics metrics={metrics} />
-        <GroupBreakdown metrics={metrics} />
 
         {failureReasons.length ? (
           <div className="text-sm">
@@ -1357,43 +1355,4 @@ function PassedBadge({ passed }: { passed: boolean | null }) {
       label={passed ? t("evaluation.status.passed") : t("evaluation.status.failed")}
     />
   );
-}
-
-/** 自由な分類ごとの結果（#7147）。ケースに分類があるときだけ出す。判定の列は測れた分類があるときだけ。 */
-function GroupBreakdown({ metrics }: { metrics: EvaluationMetrics }) {
-  const rows = Object.entries(metrics.group_breakdown ?? {})
-    .filter((entry): entry is [string, EvaluationGroupSummary] => Boolean(entry[1]))
-    .map(([name, summary]) => ({ name, ...summary }));
-  if (!rows.length) return null;
-  const className = "tnum whitespace-nowrap";
-  return (
-    <div className="space-y-2" data-testid="evaluation-group-breakdown">
-      <p className="text-sm font-medium text-fg">{t("evaluation.group.title")}</p>
-      <DataTable visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} stickyHeader
-        ariaLabel={t("evaluation.group.title")}
-        rows={rows}
-        getRowKey={(row) => row.name}
-        columns={[
-          { key: "group", header: t("evaluation.group.column"), rowHeader: true, render: (row) => row.name || t("evaluation.group.none") },
-          { key: "count", header: t("evaluation.group.count"), className: "tnum", render: breakdownCount },
-          ...(rows.some((row) => row.verdict_macro_f1 !== null)
-            ? [
-                { key: "accuracy", header: t("evaluation.verdict.accuracy"), className, render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics.verdict_accuracy) },
-                { key: "macroF1", header: t("evaluation.verdict.macroF1"), className, render: (row: (typeof rows)[number]) => formatMetricValue(row.verdict_macro_f1) },
-              ]
-            : []),
-          ...EVALUATION_PERSPECTIVES.flatMap(group => group.metrics.map(metric => ({
-            key: metric, header: `${perspectiveLabel(group.id)}: ${metricLabel(metric)}`, className,
-            render: (row: (typeof rows)[number]) => formatMetricValue(row.metrics[metric]),
-          }))),
-        ]}
-      />
-    </div>
-  );
-}
-
-function breakdownCount(row: EvaluationGroupSummary): string {
-  return row.error_count
-    ? t("evaluation.group.countWithErrors", { count: row.case_count, errors: row.error_count })
-    : String(row.case_count);
 }

@@ -81,7 +81,6 @@ def test_template_has_headers_guide_examples_and_document_sheets() -> None:
         "期待する根拠",
         "期待する回答の要点",
         "期待する判定",
-        "分類",
         "回答の過程",
     ]
     # 見出しのセルに意味・必須か任意か・書き方を注記する（形式ごとの位置の書き方も短く）。
@@ -745,31 +744,29 @@ def test_import_ignores_answer_process_column_like_other_unknown_columns(
     assert "answer_process" not in data["rows"][0]
 
 
-def test_import_ignores_generic_label_and_group_columns(monkeypatch: pytest.MonkeyPatch) -> None:
-    """管理用に使われやすい見出しの列を、判定・分類として読まない。"""
+def test_import_ignores_generic_label_and_removed_group_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """管理用に使われやすい見出しの列と、外した「分類」の列（#7492）を読まない。"""
     monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
     header: list[object] = ["質問", "label", "group", "期待する判定", "分類"]
     book = _workbook([["質問 A", "A-001", "G-1", "可", "甲"]], header=header)
     data = _upload(book).json()["data"]
-    assert (data["cases"][0]["expected_verdict"], data["cases"][0]["group"]) == ("可", "甲")
+    assert data["errors"] == [] and data["warnings"] == []
+    assert data["cases"][0]["expected_verdict"] == "可"
+    assert "甲" not in str(data)
 
 
-def test_import_reads_expected_verdict_and_group_as_free_text(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """期待する判定と分類は自由な語で、空白・全角半角だけをそろえる。空欄と長すぎる値も確かめる。"""
+def test_import_reads_expected_verdict_as_free_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """期待する判定は自由な語で、空白・全角半角だけをそろえる。空欄と長すぎる値も確かめる。"""
     monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
-    header: list[object] = ["質問", "期待する判定", "分類"]
+    header: list[object] = ["質問", "期待する判定"]
     data = _upload(
-        _workbook([["質問 A", " 該当　しない ", "ＡＢＣ"], ["質問 B", None, None]], header=header)
+        _workbook([["質問 A", " ＡＢ　しない "], ["質問 B", None]], header=header)
     ).json()["data"]
-    assert [(case["expected_verdict"], case["group"]) for case in data["cases"]] == [
-        ("該当 しない", "ABC"),
-        (None, None),
-    ]
-    assert data["rows"][0]["group"] == "ＡＢＣ"
+    assert [case["expected_verdict"] for case in data["cases"]] == ["AB しない", None]
 
-    parsed = parse_evaluation_workbook(_workbook([["質問", "可" * 101, ""]], header=header))
+    parsed = parse_evaluation_workbook(_workbook([["質問", "可" * 101]], header=header))
     assert [(issue.row, issue.column) for issue in parsed.issues] == [(2, "期待する判定")]
 
 
@@ -941,7 +938,7 @@ def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     )
     assert "100% でも回答の完全性" in guide
     # 回答の過程は記録用の列として残し、評価には使わないと書く（#5789）。
-    assert "評価・取り込みでは読みません" in cases["F1"].comment.text
+    assert "評価・取り込みでは読みません" in cases["E1"].comment.text
     examples = book[EXAMPLES_SHEET_TITLE]
     assert tuple(cell.value for cell in examples[1]) == (*HEADERS[:3], "この例の説明", *HEADERS[3:])
     rows = list(examples.iter_rows(min_row=2, values_only=True))
@@ -956,7 +953,7 @@ def test_template_examples_keep_all_case_columns_and_round_trip() -> None:
     assert len(parsed.rows) == len(rows)
     # 確認・保留の期待は標準回答の文で書く例がある。
     assert sum(bool(row.standard_answer) for row in parsed.rows) >= 3
-    assert any(row.expected_verdict and row.group for row in parsed.rows)
+    assert any(row.expected_verdict for row in parsed.rows)
     documents = [
         EvaluationDocumentRef(document_id=f"synthetic-{index}", file_name=name)
         for index, name in enumerate(
@@ -979,16 +976,16 @@ def test_import_reads_the_previous_heading_and_ignores_the_required_points_colum
 ) -> None:
     """前の見出し「標準回答」の Excel を読み、外した「必須の回答要点」の列は読まない（#7457）。"""
     monkeypatch.setattr(evaluation_route, "OracleClient", _FakeOracle)
-    header: list[object] = ["質問", "期待する根拠", "標準回答", "必須の回答要点", "分類"]
+    header: list[object] = ["質問", "期待する根拠", "標準回答", "必須の回答要点"]
     content = _workbook(
-        [["合成の質問", "経費精算規程.pdf", "合成の回答", "合成の要点", "甲"]], header=header
+        [["合成の質問", "経費精算規程.pdf", "合成の回答", "合成の要点"]], header=header
     )
 
     data = _upload(content).json()["data"]
 
     assert data["errors"] == [] and data["warnings"] == []
     [case] = data["cases"]
-    assert (case["standard_answer"], case["group"]) == ("合成の回答", "甲")
+    assert case["standard_answer"] == "合成の回答"
     assert "合成の要点" not in str(data)
 
 

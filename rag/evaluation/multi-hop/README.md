@@ -153,7 +153,7 @@
 
 [../README.md](../README.md#評価の指標)と同じ指標だけを使います。
 必要な根拠は `required_evidence_recall`、回答の要点は意味上の正確性で測ります。
-種類ごとに見るときは、Excel の「分類」に書きます（下の「取り込んで評価する」）。
+種類ごとに見るときは、種類ごとに Excel を分けて評価します。
 
 ## 資料を作り直す
 
@@ -199,7 +199,7 @@ uv run --project rag/backend python rag/scripts/generate_evaluation_corpus.py ra
 [業務支援の評価セット](../business-support/README.md#取り込んで評価する)と同じで、索引の後に旧版の 2 文書を文書詳細の
 「文書の置き換え」で登録します（上の「旧版の扱い」）。
 
-- 種類ごとに見るときは、Excel の「分類」の列に `bridge` のように書きます。結果に分類ごとの指標が出ます。
+- 種類（`bridge` など）ごとに見るときは、種類ごとに Excel を分けて評価します。
 - 版の比較の 2 問は、旧版を検索に含められないため外します（上の「旧版の扱い」）。
 - 実体の層（[rag-engine.md](../../docs/rag-engine.md) の `RAG_ENTITY_INDEX_ENABLED`）の効果は、文書レシピの「実体の抽出」の
   有り / 無しで別のナレッジベースに取り込み、「拡張あり」をオンにして比べます（同じナレッジベースに両方を入れると、

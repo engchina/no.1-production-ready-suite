@@ -346,7 +346,6 @@ def _preview_row(row: EvaluationExcelRow) -> EvaluationImportRow:
         ),
         has_standard_answer=answer is not None,
         expected_verdict=row.expected_verdict,
-        group=row.group,
     )
 
 
@@ -769,9 +768,8 @@ def _case_summary(case: EvaluationCase) -> dict[str, Any]:
         "query_hash": _hash_text(case.query),
         "query_chars": len(case.query),
         "relevant_document_ids": case.relevant_document_ids,
-        # 期待する判定・分類の文字は残さない（#7147）。
+        # 期待する判定の文字は残さない（#7147）。
         "has_expected_verdict": case.expected_verdict is not None,
-        "has_group": case.group is not None,
         # 標準回答の本文は残さない(有無と hash だけ。#591)。
         "standard_answer_hash": (
             _hash_text(case.standard_answer) if case.standard_answer is not None else None

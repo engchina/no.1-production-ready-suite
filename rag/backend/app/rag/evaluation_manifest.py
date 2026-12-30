@@ -47,7 +47,9 @@ from app.schemas.evaluation import EvaluationRunRequest
 # 6: external_calls（記録・再生の区別）・as_of_source と、画面から送れない項目（request の top_k・
 #    filters・knowledge_base_ids・rag_overrides）を外した。ケースの項目も減り、同じ評価セットでも
 #    evaluation_set.sha256 は前の版と変わる（#7479）。
-MANIFEST_VERSION = 6
+# 7: ケースから group（分類）を外した。同じ評価セットでも evaluation_set.sha256 は前の版と変わる
+#    （#7492）。
+MANIFEST_VERSION = 7
 UNVERIFIED = "unverified"
 ANSWER_MODEL_FROM_PROFILE = "search_answer_profile"
 ANSWER_MODEL_FROM_GLOBAL_DEFAULT = "global_default"

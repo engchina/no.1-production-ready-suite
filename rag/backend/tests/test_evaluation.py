@@ -939,7 +939,6 @@ def test_evaluation_request_ignores_removed_fields() -> None:
         "equivalent_document_ids",
         "standard_answer",
         "expected_verdict",
-        "group",
         "required_evidence",
     }
 

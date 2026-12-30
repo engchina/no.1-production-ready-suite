@@ -91,7 +91,6 @@ from app.schemas.evaluation import (
     EvaluationCaseResult,
     EvaluationCoveredPoint,
     EvaluationEvidence,
-    EvaluationGroupSummary,
     EvaluationJudgedClaim,
     EvaluationJudgeDiagnostics,
     EvaluationMetrics,
@@ -1034,7 +1033,6 @@ def summarize_case_results(
         case_count=len(results),
         error_count=error_count,
         verdict_summary=_verdict_summary(results),
-        group_breakdown=group_breakdown(results),
         # 回答文を生成できず参考情報へ退避したケース（この問は不合格。#5320）があれば、
         # 全体も合格にしない。
         passed=overall_passed(
@@ -1162,7 +1160,6 @@ def _case_result(
     return EvaluationCaseResult(
         case_id=case.id,
         trace_id=response.trace_id,
-        group=case.group,
         retrieved_document_ids=retrieved_ids,
         relevant_document_ids=list(case.relevant_document_ids),
         hit_document_ids=unique_in_order(hits),
@@ -1306,7 +1303,6 @@ def _case_error_result(
     """評価 case の失敗を query 本文なしの診断結果に変換する。"""
     return EvaluationCaseResult(
         case_id=case.id,
-        group=case.group,
         trace_id=trace_id,
         status="error",
         relevant_document_ids=list(case.relevant_document_ids),
@@ -1323,7 +1319,6 @@ def _case_skipped_result(*, case: EvaluationCase, trace_id: str) -> EvaluationCa
     skipped = "このケースは実行していません。"
     return EvaluationCaseResult(
         case_id=case.id,
-        group=case.group,
         trace_id=trace_id,
         status="error",
         relevant_document_ids=list(case.relevant_document_ids),
@@ -1387,20 +1382,6 @@ def _optional_float(value: object) -> float | None:
         return None
 
 
-def _metric_breakdown(members: Sequence[EvaluationCaseResult]) -> dict[str, Any]:
-    """内訳の 1 行の件数と指標。"""
-    aggregate = _aggregate()
-    for item in members:
-        if item.status == "success":
-            _accumulate_case_metrics(aggregate, item)
-    return {
-        "case_count": len(members),
-        "error_count": sum(item.status == "error" for item in members),
-        "metrics": aggregate.means(),
-        "metric_case_counts": aggregate.counts(),
-    }
-
-
 def _verdict_summary(results: Sequence[EvaluationCaseResult]) -> EvaluationVerdictSummary | None:
     """判定を読めたケースの一致の集計（#7147）。読めたケースが無ければ None。"""
     report = verdict_report(
@@ -1411,19 +1392,3 @@ def _verdict_summary(results: Sequence[EvaluationCaseResult]) -> EvaluationVerdi
         ]
     )
     return EvaluationVerdictSummary.model_validate(report) if report is not None else None
-
-
-def group_breakdown(results: Sequence[EvaluationCaseResult]) -> dict[str, EvaluationGroupSummary]:
-    """自由な分類ごとの結果（#7147）。名前の順で、分類の無いケースは空の名前で最後に置く。"""
-    if not any(item.group for item in results):
-        return {}
-    grouped: dict[str, list[EvaluationCaseResult]] = {}
-    for item in sorted(results, key=lambda item: (item.group is None, item.group or "")):
-        grouped.setdefault(item.group or "", []).append(item)
-    breakdown: dict[str, EvaluationGroupSummary] = {}
-    for name, members in grouped.items():
-        verdicts = _verdict_summary(members)
-        breakdown[name] = EvaluationGroupSummary(
-            **_metric_breakdown(members), verdict_macro_f1=verdicts.macro_f1 if verdicts else None
-        )
-    return breakdown

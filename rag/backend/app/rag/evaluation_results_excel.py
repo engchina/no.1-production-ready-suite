@@ -26,6 +26,7 @@ from app.schemas.evaluation import (
     EvaluationCaseResult,
     EvaluationMetrics,
     EvaluationResultExportRequest,
+    EvaluationVerdictSummary,
 )
 
 METRICS = (
@@ -72,11 +73,10 @@ FAILURE_REASONS = {
 }
 CASE_STATUSES = {"success": "成功", "error": "失敗"}
 RESULTS_SHEET_TITLE = "結果"
-BREAKDOWN_SHEET_TITLE = "判定と分類"
+VERDICT_SHEET_TITLE = "判定の一致"
 VERDICT_MACRO_F1_LABEL = "判定の F1 の平均（参考）"
 STATED_VERDICT_LABEL = "回答が述べた判定"
 VERDICT_UNSTATED_LABEL = "述べていない"
-UNGROUPED_LABEL = "分類なし"
 # この問の合否（正確性で決め、退避した問は不合格。#5262・#5320）。
 CASE_VERDICTS = {True: "合格", False: "不合格"}
 # 主張ごとの判定（#5262）の前の結果。網羅を出さない。
@@ -147,43 +147,26 @@ def _stated_verdict(item: EvaluationCaseResult) -> CellValue:
     return reading.stated or VERDICT_UNSTATED_LABEL
 
 
-def _write_breakdown(sheet: Any, result: EvaluationMetrics) -> None:
-    """判定の値ごとの F1 と、分類ごとの結果（#7147）。"""
+def _write_verdict_scores(sheet: Any, summary: EvaluationVerdictSummary) -> None:
+    """判定の値ごとの適合率・再現率・F1（#7147）。"""
 
     def rate(value: float | None) -> float | str:
         return UNASSESSED_LABEL if value is None else value
 
-    _append(
-        sheet,
-        ["種類", "名前", "件数", "正解率・再現率", "適合率", "F1", "回答の正確性"],
-    )
-    for score in result.verdict_summary.scores if result.verdict_summary else ():
+    _append(sheet, ["判定の値", "期待した件数", "回答した件数", "適合率", "再現率", "F1"])
+    for score in summary.scores:
         _append(
             sheet,
             [
-                "判定",
                 score.verdict,
                 score.expected_count,
-                rate(score.recall),
+                score.stated_count,
                 rate(score.precision),
+                rate(score.recall),
                 score.f1,
-                None,
             ],
         )
-    for name, summary in result.group_breakdown.items():
-        _append(
-            sheet,
-            [
-                "分類",
-                name or UNGROUPED_LABEL,
-                summary.case_count,
-                rate(summary.metrics.get("verdict_accuracy")),
-                None,
-                rate(summary.verdict_macro_f1),
-                rate(summary.metrics.get("answer_correctness")),
-            ],
-        )
-    _format(sheet, [12, 36, 12, 18, 12, 12, 18])
+    _format(sheet, [36, 18, 18, 12, 12, 12])
     for row in sheet.iter_rows(min_row=2, min_col=4):
         for cell in row:
             cell.number_format = "0.0%"
@@ -249,8 +232,8 @@ def evaluation_results_xlsx(
             overview,
             ["途中までの結果", f"全 {partial_of_total} ケースのうち {metrics.case_count} ケース"],
         )
-    if metrics.verdict_summary or metrics.group_breakdown:
-        _write_breakdown(workbook.create_sheet(BREAKDOWN_SHEET_TITLE), metrics)
+    if metrics.verdict_summary:
+        _write_verdict_scores(workbook.create_sheet(VERDICT_SHEET_TITLE), metrics.verdict_summary)
     rows = {row.case_id: row for row in inputs.rows}
     cases = {case.id: case for case in inputs.cases}
     sheet = workbook.create_sheet(RESULTS_SHEET_TITLE)
@@ -271,7 +254,6 @@ def evaluation_results_xlsx(
             "回答に使用した根拠",
             "期待する判定",
             STATED_VERDICT_LABEL,
-            "分類",
         ],
     )
     for item in metrics.case_results:
@@ -298,14 +280,13 @@ def evaluation_results_xlsx(
                 if case
                 else None,
                 _stated_verdict(item),
-                item.group,
             ],
         )
         for cell in sheet[sheet.max_row][4 : 4 + len(METRICS)]:
             cell.number_format = "0.0%"
     _format(
         sheet,
-        [24, 48, 40, 60, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24, 18],
+        [24, 48, 40, 60, *([20] * len(METRICS)), 12, 60, 12, 36, 36, 48, 60, 18, 24],
     )
     _format(overview, [36, 36])
     for row in overview.iter_rows(min_row=first_metric_row, min_col=2):
