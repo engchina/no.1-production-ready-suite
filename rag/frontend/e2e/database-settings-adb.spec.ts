@@ -292,9 +292,16 @@ test("起動後に lifecycle がポーリングで自動更新される(STARTING
   await expect(page.getByText("OCI ADB: 停止済み")).toBeVisible();
   await page.getByRole("button", { name: "起動", exact: true }).click();
   await expect(page.getByText("OCI ADB: 起動中")).toBeVisible();
+  // 起動が終わるまで ADB の設定は変えられない（#7425）。
+  const card = page.locator("#adb-management");
+  const save = card.getByRole("button", { name: "Autonomous Database 管理: 保存" });
+  await expect(save).toBeDisabled();
+  await expect(card.locator("#adb-region")).toBeDisabled();
 
   // クリックや「ADB の最新情報を取得」なしで、ポーリングにより起動済みへ更新される。
   await expect(page.getByText("OCI ADB: 起動済み")).toBeVisible({ timeout: 15000 });
+  await expect(save).toBeEnabled();
+  await expect(card.locator("#adb-region")).toBeEnabled();
 });
 
 test("起動済み ADB を停止操作できる", async ({ page }) => {

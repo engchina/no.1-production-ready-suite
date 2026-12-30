@@ -1,10 +1,10 @@
 ---
 title: "NL2SQL システム設定 全機能テスト仕様・テストデータ"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-08-12
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # NL2SQL システム設定 全機能テスト仕様・テストデータ
@@ -170,8 +170,8 @@ updated: 2026-12-28
 | DB-010 | DB 接続成功 | 「DB 接続テスト」を押す | 入力中の値で接続を確かめ、成功の結果パネルに `Oracle AI Database への接続に成功しました。`、所要時間、確認時刻が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/database-test.success.json` |
 | DB-011 | DB 接続失敗 | 不正 dsn / password で「DB 接続テスト」を押す | 失敗の結果パネルに、Oracle のエラーの要約、詳細の `oracle_error_codes`、「確認ポイント」（Wallet・サービス名・認証情報などの確認の手順）が表示される（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/database-test.failed.json` |
 | DB-012 | ADB 情報更新 | 「ADB の最新情報を取得」を押す | ADB の情報だけを読み直す（設定の保存と Wallet の取得はしない。#6257）。見出しの横の状態が更新され、Toast「最新の状態に更新しました。」が出る（読み取りだけの操作なので「操作履歴」には残さない。#6454）。「保存」は ADB の設定を保存して情報を取り直し（「操作履歴」に「設定を保存し、データベース情報を取得しました。」）、使える Wallet が無ければ OCI から取得する。「データベース設定」の見出しの「OCI から Wallet を再取得」は、使える Wallet があっても OCI から取り直して置き換える（`force=true`）。ADB OCID は `platform/.env` の値をそのまま読み取り専用で表示する（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-available.json` |
-| DB-013 | ADB start | 停止済み（`STOPPED`）の状態で「起動」を押す | ADB の設定を保存してから start API が呼ばれ、「Autonomous Database を起動しています」が出る。起動中（`STARTING`）の間はボタンが loading で、状態を定期的に取り直し、「起動済み」になると戻る。「操作履歴」に backend の文（`データベース '<名前>' の起動を開始しました。`）が残る（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-stopped.json` |
-| DB-014 | ADB stop | 起動済み（`AVAILABLE`）の状態で「停止」を押す | 確認のダイアログは出さず、ADB の設定を保存してから stop API が呼ばれ、「Autonomous Database を停止しています」が出て状態が更新される。「停止」は起動済みのときだけ押せる（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-available.json` |
+| DB-013 | ADB start | 停止済み（`STOPPED`）の状態で「起動」を押す | ADB の設定を保存してから start API が呼ばれ、「Autonomous Database を起動しています」が出る。起動中（`STARTING`）の間は「起動」が loading で、「保存」「変更を破棄」「リージョン」は押せず（#7425）、状態を定期的に取り直し、「起動済み」になると戻る。「操作履歴」に backend の文（`データベース '<名前>' の起動を開始しました。`）が残る（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-stopped.json` |
+| DB-014 | ADB stop | 起動済み（`AVAILABLE`）の状態で「停止」を押す | 確認のダイアログは出さず、ADB の設定を保存してから stop API が呼ばれ、「Autonomous Database を停止しています」が出て状態が更新される。停止中（`STOPPING`）の間は「停止」が loading で、「保存」「変更を破棄」「リージョン」は押せない（#7425）。「停止」は起動済みのときだけ押せる（e2e: `nl2sql-system-settings.spec.ts`） | `mock-responses/adb-available.json` |
 
 ## 8. システムテーブル
 
