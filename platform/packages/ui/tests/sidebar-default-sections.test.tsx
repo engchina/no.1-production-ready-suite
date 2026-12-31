@@ -121,8 +121,8 @@ describe("Sidebar のセクションの既定の開閉", () => {
     act(() =>
       root.render(<Harness path="/chat" saved={{ use: true, build: false }} onSave={(next) => saves.push(next)} />)
     );
-    // 今のページ（/chat）を含む use は開く（既存の振る舞い）。build は保存値の「展開」を保つ。
-    expect(expanded("AI 活用")).toBe(true);
+    // 今のページ（/chat）を含む use も、保存値の「閉じる」を保つ（#7517）。build は保存値の「展開」を保つ。
+    expect(expanded("AI 活用")).toBe(false);
     expect(expanded("構築")).toBe(true);
     expect(expanded("システム設定")).toBe(false);
 
@@ -134,5 +134,24 @@ describe("Sidebar のセクションの既定の開閉", () => {
     act(() => toggle("システム設定").click());
     expect(expanded("システム設定")).toBe(false);
     expect(saves.at(-1)).toMatchObject({ settings: true });
+  });
+
+  it("読み込んだ直後は閉じたセクションを開かず、別のセクションの画面へ移ったら開く（#7517）", () => {
+    const saved = { use: true, settings: true };
+    // `/` は読み込みの後に最初の画面へ移る。どのセクションにも無い path からの移動も、読み込んだ直後と同じに扱う。
+    act(() => root.render(<Harness path="/" saved={saved} />));
+    act(() => root.render(<Harness path="/chat" saved={saved} />));
+    expect(expanded("AI 活用")).toBe(false);
+
+    act(() => root.render(<Harness path="/settings" saved={saved} />));
+    expect(expanded("システム設定")).toBe(true);
+    expect(expanded("AI 活用")).toBe(false);
+
+    // 今いるセクションを閉じた後、同じセクションの中で移っても閉じたまま。
+    act(() => root.render(<Harness path="/chat" saved={saved} />));
+    expect(expanded("AI 活用")).toBe(true);
+    act(() => toggle("AI 活用").click());
+    act(() => root.render(<Harness path="/search" saved={saved} />));
+    expect(expanded("AI 活用")).toBe(false);
   });
 });

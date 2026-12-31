@@ -131,7 +131,7 @@ test("セクション見出しクリックで配下項目を開閉できる", { 
   await expect(parserLink).toBeHidden();
 });
 
-test("アクティブ経路のセクションは折りたたみ状態でも自動展開する", { tag: "@responsive" }, async ({ page }) => {
+test("閉じたセクションは、開き直しても閉じたままで、別のセクションから移ると自動展開する（#7517）", { tag: "@responsive" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockApi(page);
   await page.goto("/settings/oci");
@@ -142,8 +142,18 @@ test("アクティブ経路のセクションは折りたたみ状態でも自�
   await sidebar.getByRole("button", { name: "取込・検索・回答設定 を折りたたむ" }).click();
   await expect(sidebar.getByText("文書解析", { exact: true })).toBeHidden();
 
-  // 取込・検索・回答設定配下のページへ遷移すると、保存状態に関わらず自動展開して現在地を表示する。
+  // 開き直した直後は、現在地を含んでいても、閉じたセクションを開かない。
   await page.goto("/settings/retrieval");
+  const expandToggle = sidebar.getByRole("button", { name: /^取込・検索・回答設定 を展開/ });
+  await expect(expandToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(expandToggle).toHaveAccessibleName(/現在のページを含む/);
+
+  // 画面の中で別のセクションから移ると、保存状態に関わらず自動展開して現在地を表示する。
+  const ociLink = sidebar.getByRole("link", { name: "OCI 認証", exact: false });
+  await ociLink.click();
+  // URL は画面より先に変わる。ナビが移ったことを確かめてから戻る。
+  await expect(ociLink).toHaveAttribute("aria-current", "page");
+  await page.goBack();
   await expect(sidebar.getByText("検索方法", { exact: true })).toBeVisible();
   await expect(
     sidebar.getByRole("button", { name: "取込・検索・回答設定 を折りたたむ" })
