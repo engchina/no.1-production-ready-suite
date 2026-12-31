@@ -3255,6 +3255,7 @@ def test_oracle_adapter_materializes_select_ai_feedback_lobs_before_disconnect()
                 '{"sql_id":"sql-001","sql_text":"SELECT TOTAL_AMOUNT FROM INVOICES"}',
                 fake_db,
             ),
+            "ROWID-001",
         )
     ]
     adapter = _FakeRuntimeOracleAdapter(fake_db)
@@ -3264,6 +3265,7 @@ def test_oracle_adapter_materializes_select_ai_feedback_lobs_before_disconnect()
     assert fake_db.connection_open is False
     assert result["items"] == [
         {
+            "entry_id": "ROWID-001",
             "content": "select ai showsql 請求金額を確認したい",
             "sql_id": "sql-001",
             "sql_text": "SELECT TOTAL_AMOUNT FROM INVOICES",

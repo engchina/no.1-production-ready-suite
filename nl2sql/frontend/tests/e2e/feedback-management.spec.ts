@@ -58,6 +58,7 @@ function selectAiEntry(index: number) {
   const sqlId = `sql-${String(index).padStart(3, "0")}`;
   return {
     content: `select ai showsql 確認 ${index}`,
+    entry_id: `ROW-${index}`,
     sql_id: sqlId,
     sql_text: `SELECT ${index} FROM DUAL`,
     attributes: { sql_id: sqlId },
@@ -477,7 +478,6 @@ test("Select AI feedback はサーバー側で 100 件ずつのページを取�
   const table = page.getByTestId("feedback-management-entries-scroll-region");
   const rows = table.locator("tbody tr");
   const pagination = page.getByTestId("feedback-management-entries-pagination");
-  const detail = page.getByTestId("feedback-management-entry-detail");
   await expect(rows).toHaveCount(100);
   // API には 1 ページ分だけを求める（以前は先頭の 50 件を取り、画面の中でページを送っていた）。既定は 100 件。
   const first = state.selectAiFeedbackRequests.at(-1);
@@ -488,12 +488,12 @@ test("Select AI feedback はサーバー側で 100 件ずつのページを取�
   await expect(pagination).toContainText("1–100 / 102 件");
   await expect(pagination).toContainText("1 / 2 ページ");
 
-  // ページ番号を入れて移ると、そのページを API から取り、先頭の行を選ぶ。
+  // ページ番号を入れて移ると、そのページを API から取る。
   await jumpToPage(pagination, 2);
   await expect(rows).toHaveCount(2);
   await expect(pagination).toContainText("101–102 / 102 件");
   expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("offset")).toBe("100");
-  await expect(detail).toContainText("select ai showsql 確認 101");
+  await expect(rows.first()).toContainText("select ai showsql 確認 101");
 
   // 再読込のあとも同じページに戻る（作業状態）。
   await page.reload();
@@ -693,17 +693,19 @@ test("Select AI feedback の削除が成功し、その後の取り直しだけ�
   await page.goto("/feedback-management?tab=entries");
   const detail = page.getByTestId("feedback-management-entry-detail");
   await expect(page.getByTestId("feedback-management-entries-scroll-region").locator("tbody tr")).toHaveCount(3);
+  await page.getByRole("button", { name: "select ai showsql 確認 1 の feedback を選択" }).click();
   await expect(detail).toContainText("select ai showsql 確認 1");
 
   await page.getByTestId("feedback-selected-sql-actions").getByRole("button", { name: "その他の操作" }).click();
   await page.getByRole("menuitem", { name: "選択したフィードバックを削除" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "選択したフィードバックを削除" }).click();
 
-  // 削除は成功している。取り直しの失敗は一覧の読み込みの失敗として一覧の上に出し、削除の結果の場所（詳細）には出さない
+  // 削除は成功している。一覧へ戻り、取り直しの失敗は一覧の読み込みの失敗として一覧の上に出す
   // （以前は詳細に削除の失敗として出て、もう一度削除を促す形になっていた）。
   await expect(page.getByText("Select AI feedback を削除しました。")).toBeVisible();
   await expect(page.getByText("合成の失敗: 一覧を取得できません。")).toBeVisible();
-  await expect(detail).not.toContainText("合成の失敗: 一覧を取得できません。");
+  await expect(detail).toBeHidden();
+  await expect(page).not.toHaveURL(/entry=/);
   await expect(page.getByText("Select AI feedback の削除に失敗しました。")).toHaveCount(0);
 });
 
@@ -722,37 +724,87 @@ for (const tab of ["アプリ内フィードバック", "Select AI feedback"]) {
     const list = (await measureMainList(page))!;
     expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
     // 表の下に残すのは、ページ送り（4.625rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
-    // 左右に並ぶ「Select AI feedback」は、狭い列でページ送りが 2 行に折り返す分（ボタン 32px と行の間 8px まで）も残す（#7535）。
-    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2 + (tab === "Select AI feedback" ? 40 : 0));
+    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
     expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
     expect(await page.locator("#pr-main").evaluate((main) => main.scrollHeight - main.clientHeight), "本文がはみ出さない").toBeLessThanOrEqual(1);
   });
 }
 
-// 1280px は画面の幅だけなら左右に並ぶ境目だが、サイドバーを除いた置き場所が足りず縦に並ぶ（#7533）。
-for (const width of [1024, 1280]) {
-  test(`縦に並ぶ幅（${width}px）の Select AI feedback は、一覧を伸ばさず、下の詳細を画面の中に残す（#7524・#7533）`, async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
-    await page.setViewportSize({ width, height: 1366 });
-    await mockFeedbackApi(page, { selectAiEntryCount: 40 });
-    await page.goto("/feedback-management?tab=entries");
-    const split = page.getByTestId("fixed-split-pane-feedback-management-entries-split");
-    const list = page.getByTestId("feedback-management-entries-scroll-region");
-    const detail = page.getByTestId("feedback-management-entry-detail");
-    await list.locator("tbody tr").first().waitFor();
-    await page.screenshot({ path: testInfo.outputPath("stacked.png") });
-    await expect(split).toHaveAttribute("data-split-layout", "stacked");
-    await expect(list).toHaveAttribute("data-table-height", "rows");
-    // 上端の数十 px だけでなく、詳細の中身が見える。
-    await expect(detail).toBeInViewport({ ratio: 0.5 });
+// D-7570: 「Select AI feedback」も、ほかのフィードバックの一覧と同じ全幅の一覧 → 全幅の詳細。
+test("Select AI feedback は全幅の一覧から詳細を開き、URL・戻る・前後の移動・再読み込みで同じ行に戻る（D-7570）", { tag: "@responsive" }, async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  await page.goto("/feedback-management?tab=entries");
+  const list = page.getByTestId("feedback-management-entries-scroll-region");
+  const detail = page.getByTestId("feedback-management-entry-detail");
+  const row = (index: number) => page.getByRole("button", { name: `select ai showsql 確認 ${index} の feedback を選択` });
+  // 先頭の行を自動で選ばない。
+  await expect(row(1)).toBeVisible();
+  await expect(detail).toBeHidden();
 
-    // 左右に並ぶ幅へ広げると下端まで伸び、戻すと 10 行に戻る。
-    await page.setViewportSize({ width: 1440, height: 1366 });
-    await expect(split).toHaveAttribute("data-split-layout", "split");
-    await expect(list).toHaveAttribute("data-table-height", "viewport");
-    await page.screenshot({ path: testInfo.outputPath("split.png") });
-    await page.setViewportSize({ width, height: 1366 });
-    await expect(split).toHaveAttribute("data-split-layout", "stacked");
-    await expect(list).toHaveAttribute("data-table-height", "rows");
-  });
-}
+  await row(2).click();
+  await expect(page).toHaveURL(/entry=ROW-2/);
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+  await expect(list).toBeHidden();
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect(detail).toContainText("SELECT 3 FROM DUAL");
+  await page.reload();
+  await expect(detail).toContainText("SELECT 3 FROM DUAL");
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+  // 「一覧へ戻る」で、開いていた行にフォーカスが戻る。
+  await page.getByTestId("feedback-entry-detail-back").click();
+  await expect(page).not.toHaveURL(/entry=/);
+  await expect(row(3)).toBeFocused();
+  // ブラウザの「戻る」でも一覧へ戻る。
+  await row(1).click();
+  await expect(detail).toContainText("SELECT 1 FROM DUAL");
+  await page.goBack();
+  await expect(row(1)).toBeVisible();
+  await expect(detail).toBeHidden();
+});
+
+test("Select AI feedback の行が今のページに無ければ、別の行に置き換えずに知らせる（D-7570）", async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  await page.goto("/feedback-management?tab=entries&entry=ROW-99");
+  const detail = page.getByTestId("feedback-management-entry-detail");
+  await expect(detail).toContainText("選んだフィードバックは今の一覧にありません");
+  await expect(page.getByTestId("feedback-selected-sql-actions")).toHaveCount(0);
+
+  // 業務プロファイルは一覧で変える。前のプロファイルの行の選択は残らない。
+  await page.getByTestId("feedback-entry-detail-back").click();
+  await expect(page.getByTestId("feedback-management-entries-toolbar")).toBeVisible();
+  await expect(page).not.toHaveURL(/entry=/);
+});
+
+test("Select AI feedback の削除は、できなければ詳細に理由を出し、できたら一覧へ戻る（D-7570）", async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  let executed = false;
+  await page.route("**/api/nl2sql/select-ai/feedback/delete", (route) =>
+    envelope(route, executed
+      ? { runtime: "oracle", executed: true, status: "deleted", warnings: [] }
+      : { runtime: "oracle", executed: false, status: "error", warnings: ["合成の失敗: 削除できません。"] })
+  );
+  await page.goto("/feedback-management?tab=entries&entry=ROW-2");
+  const detail = page.getByTestId("feedback-management-entry-detail");
+  const remove = async () => {
+    await page.getByTestId("feedback-selected-sql-actions").getByRole("button", { name: "その他の操作" }).click();
+    await page.getByRole("menuitem", { name: "選択したフィードバックを削除" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "選択したフィードバックを削除" }).click();
+  };
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+  await remove();
+  await expect(detail).toContainText("合成の失敗: 削除できません。");
+  await expect(page).toHaveURL(/entry=ROW-2/);
+  // 別の行に、前の行の失敗を残さない。
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect(detail).toContainText("SELECT 3 FROM DUAL");
+  await expect(detail).not.toContainText("合成の失敗: 削除できません。");
+  await page.getByRole("button", { name: "前へ" }).click();
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+
+  executed = true;
+  await remove();
+  await expect(page.getByText("Select AI feedback を削除しました。")).toBeVisible();
+  await expect(page).not.toHaveURL(/entry=/);
+  await expect(page.getByTestId("feedback-management-entries-scroll-region")).toBeVisible();
+});

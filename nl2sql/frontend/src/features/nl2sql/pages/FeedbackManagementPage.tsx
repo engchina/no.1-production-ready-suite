@@ -46,7 +46,6 @@ import {
   TimedLoadingState,
   ObjectActionBar,
   type EntityAction,
-  FixedSplitPane,
   ListDetailLayout,
   ListDetailPager,
   adjacentListItems,
@@ -56,6 +55,7 @@ import {
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   lastPageOffset,
+  ListCount,
   ListToolbar,
   FilterSelect,
   isFilterActive,
@@ -71,7 +71,7 @@ import {
   ServerPagedDataTable,
 } from "@production-ready/ui";
 
-import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
+import { LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
 
 import { DbManagementSearchField } from "@/components/DbObjectFilterFields";
 import { PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
@@ -195,7 +195,6 @@ export function FeedbackManagementPage() {
   const [dbProfiles, setDbProfiles] = useState<SelectAiDbProfilesData | null>(null);
   const [profileName, setProfileName] = useState("");
   const [feedback, setFeedback] = useState<SelectAiFeedbackEntriesData | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
   const [similarityThreshold, setSimilarityThreshold] = useState(0.9);
   const [matchLimit, setMatchLimit] = useState(3);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -205,6 +204,9 @@ export function FeedbackManagementPage() {
   // すべての幅で全幅の一覧 → 全幅の詳細（ユーザー管理・Agent / RAG のフィードバックと同じ。#5071）。
   const selection = useWorkspaceUrlSelection("feedback", { singlePane: true });
   const selectedFeedbackId = selection.selectedId ?? "";
+  // Select AI feedback で選んだ行も同じ形で URL の `?entry=` に持つ（D-7570）。
+  const entrySelection = useWorkspaceUrlSelection("entry", { singlePane: true });
+  const selectedEntryId = entrySelection.selectedId ?? "";
   const [adminFeedbackRating, setAdminFeedbackRating] = useState<FeedbackRating>("good");
   const [adminFeedbackContent, setAdminFeedbackContent] = useState("");
   const [registerSelectAiFeedback, setRegisterSelectAiFeedback] = useState(false);
@@ -243,6 +245,12 @@ export function FeedbackManagementPage() {
   const [actionResult, setActionResult] = useState<ActionResult>(null);
   const showActionError = (origin: ActionResultOrigin, err: unknown, fallback: string) =>
     setActionResult({ origin, tone: "danger", message: apiErrorMessage(err, fallback) });
+  // 別の行へ移ったら、前の行の削除の失敗を残さない。
+  const [resultEntryId, setResultEntryId] = useState(selectedEntryId);
+  if (resultEntryId !== selectedEntryId) {
+    setResultEntryId(selectedEntryId);
+    if (actionResult?.origin === "entryDetail") setActionResult(null);
+  }
   const actionResultFor = (origin: ActionResultOrigin) =>
     actionResult?.origin === origin ? actionResult : null;
   const loadSequence = useRef(0);
@@ -255,9 +263,12 @@ export function FeedbackManagementPage() {
   const profiles = dbProfiles?.profiles ?? [];
   // feedback が変わったときだけ新しい配列になるよう、空配列の既定値も useMemo で持つ。
   const selectAiFeedbackItems = useMemo(() => feedback?.items ?? [], [feedback]);
-  const selectedSelectAiFeedback = useMemo(
-    () => selectAiFeedbackItems[selectedIndex] ?? selectAiFeedbackItems[0] ?? null,
-    [selectAiFeedbackItems, selectedIndex]
+  // 今のページに無い行は、別の行へ置き換えずに詳細で知らせる（アプリ内フィードバックと同じ）。
+  const selectedSelectAiFeedback = selectAiFeedbackItems.find((entry) => entry.entry_id === selectedEntryId) ?? null;
+  const { previous: previousEntry, next: nextEntry } = adjacentListItems(
+    selectAiFeedbackItems,
+    selectedEntryId || null,
+    (entry) => entry.entry_id
   );
   const appFeedbackItems = history;
   // 選んだ履歴が今のページに無い（絞り込み・ページ送りで外れた）ときは、別の行へ置き換えずに詳細で知らせる。
@@ -344,10 +355,9 @@ export function FeedbackManagementPage() {
     );
   };
 
-  // 表示した Select AI feedback のページを作業状態に残し、そのページの先頭の行を選ぶ（取得に成功したときだけ）。
+  // 表示した Select AI feedback のページを作業状態に残す（取得に成功したときだけ）。
   const showSelectAiFeedback = (data: SelectAiFeedbackEntriesData | null) => {
     setFeedback(data);
-    setSelectedIndex(0);
     if (!data) return;
     const limit = data.limit || entriesPaging.pageSize;
     if (limit !== entriesPaging.pageSize) entriesPaging.setPageSize(limit);
@@ -575,6 +585,7 @@ export function FeedbackManagementPage() {
 
   const changeProfile = (nextProfile: string) => {
     setProfileName(nextProfile);
+    entrySelection.clear();
     // 前の profile のエントリを、切り替えた profile の見出しの下に出したままにしない。
     setFeedback(null);
     void refreshSelectAiFeedback(nextProfile, false, null, { offset: 0, limit: entriesPaging.pageSize });
@@ -612,8 +623,10 @@ export function FeedbackManagementPage() {
         sql_text: selectedSelectAiFeedback.sql_text,
       });
       const resultMessage = data.warnings.join(" ") || t("feedbackManagement.deleted");
-      if (data.executed) toast.success(resultMessage);
-      else setActionResult({ origin: "entryDetail", tone: "danger", message: resultMessage });
+      if (data.executed) {
+        toast.success(resultMessage);
+        entrySelection.removed(selectedSelectAiFeedback.entry_id);
+      } else setActionResult({ origin: "entryDetail", tone: "danger", message: resultMessage });
       await reloadSelectAiFeedbackAfterChange();
     } catch (err) {
       showActionError("entryDetail", err, t("feedbackManagement.error.delete"));
@@ -817,7 +830,7 @@ export function FeedbackManagementPage() {
     <>
       <PageHeader
         title={t("nav.feedbackManagement")}
-        // フィードバック履歴の詳細を開いているときだけ、左上に「一覧へ戻る」（#2283・#5071）。
+        // 詳細を開いているときだけ、左上に「一覧へ戻る」（#2283・#5071）。
         back={
           activeView === "appFeedback" && selectedFeedbackId
             ? {
@@ -825,7 +838,13 @@ export function FeedbackManagementPage() {
                 onClick: () => void backToFeedbackList(),
                 testId: "app-feedback-detail-back",
               }
-            : undefined
+            : activeView === "entries" && selectedEntryId
+              ? {
+                  label: t("common.backToList"),
+                  onClick: entrySelection.clear,
+                  testId: "feedback-entry-detail-back",
+                }
+              : undefined
         }
         actionsTestId="feedback-management-actions"
         actions={[
@@ -912,79 +931,8 @@ export function FeedbackManagementPage() {
               labelledBy="feedback-management-tab-entries"
               ariaLabel={t("feedbackManagement.workspace.entries")}
               idPrefix="feedback-management-entries"
-              processing={refreshProcessing}
-            >
-              <section className="grid min-w-0 gap-4" data-testid="feedback-management-entries-workspace">
-                <DbObjectPanelHeader
-                  title={t("feedbackManagement.entries.title")}
-                  description={t("feedbackManagement.entries.hint")}
-                  icon={MessageSquareText}
-                />
-
-                {/* profile の選択（1）と実行環境の情報（2）を、広い画面では同じ行に置く。 */}
-                <section
-                  className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-6"
-                  aria-label={t("feedbackManagement.entries.context")}
-                  data-testid="feedback-management-entries-toolbar"
-                >
-                  <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-                    {entriesProfileSelect}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      // 隣の業務プロファイルの選択（md）と同じ高さ（#613）。
-                      size="md"
-                      className="w-full whitespace-nowrap sm:w-auto"
-                      // 押したときの取り直しだけ回す。業務プロファイルの切り替え・保存の後は下の領域の表示だけ（#819）。
-                      loading={loading === "feedback" && refreshOrigin === "entries"}
-                      disabled={
-                        !profileName.trim() ||
-                        (Boolean(loading) && !(loading === "feedback" && refreshOrigin === "entries"))
-                      }
-                      onClick={() => void refreshSelectAiFeedback(profileName, true, "entries")} icon={RefreshCw}>
-                      <span>{t("feedbackManagement.action.refresh")}</span>
-                    </Button>
-                  </div>
-
-                  <dl
-                    className="grid min-w-0 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
-                    aria-label={t("feedbackManagement.entries.runtimeInfo")}
-                    data-testid="feedback-management-entries-runtime-info"
-                  >
-                    <div className="min-w-0 self-start">
-                      <dt className="sr-only">{t("feedbackManagement.entries.runtime")}</dt>
-                      <dd>
-                        <StatusBadge
-                          icon={false}
-                          variant={feedback?.runtime === "oracle" ? "success" : "neutral"}
-                          label={t("feedbackManagement.entries.runtimeBadge", {
-                            value: feedback?.runtime || dbProfiles?.runtime || "-",
-                          })}
-                        />
-                      </dd>
-                    </div>
-                    <TechnicalRuntimeFact
-                      label={t("feedbackManagement.entries.vectorIndex")}
-                      value={feedback?.index_name || "-"}
-                    />
-                    <TechnicalRuntimeFact
-                      label={t("feedbackManagement.entries.vectorTable")}
-                      value={feedback?.table_name || "-"}
-                      objectName={
-                        feedback?.table_name
-                          ? {
-                              owner: feedback.table_owner,
-                              name: feedback.table_name,
-                              qualified_name: feedback.table_qualified_name,
-                            }
-                          : undefined
-                      }
-                    />
-                  </dl>
-                </section>
-
-                <FeedbackWarnings result={actionResultFor("entries")} warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
-                {loading === "feedback" ? (
+              processing={
+                loading === "feedback" ? (
                   <ProcessingIndicator
                     active
                     label={t(feedback ? "feedbackManagement.entries.refreshing" : "feedbackManagement.entries.loading")}
@@ -995,8 +943,7 @@ export function FeedbackManagementPage() {
                     activityIcon={refreshOrigin === "entries" ? "none" : "spinner"}
                   />
                 ) : initialLoading ? (
-                  // 最初の読み込みも業務プロファイルの切り替えと同じく、分割の上に全幅で経過時間を 1 か所だけ出し、
-                  // 一覧と詳細の両方を形の Skeleton で覆う。押したボタンが無いので、この表示がスピナーを出す（#1777・#4649）。
+                  // 最初の読み込みは、文言と経過時間をここに 1 か所だけ出し、一覧を形の Skeleton で覆う（#1777・#4649）。
                   <ProcessingIndicator
                     active
                     label={t("feedbackManagement.entries.loading")}
@@ -1004,57 +951,155 @@ export function FeedbackManagementPage() {
                     placement="workspace"
                     testId="feedback-management-entries-loading"
                   />
-                ) : null}
+                ) : (
+                  refreshProcessing
+                )
+              }
+              // 一覧と詳細がそれぞれ枠を持つ。
+              framed={false}
+            >
+              {/* 全幅の一覧 → 全幅の詳細（ほかのフィードバックの一覧と同じ。D-7570）。 */}
+              <ListDetailLayout
+                id="feedback-entries"
+                layout="single"
+                listVariant="table"
+                listLabel={t("feedbackManagement.entries.listAria")}
+                detailLabel={t("feedbackManagement.entries.selectedSql")}
+                storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
+                listHeader={
+                  <div className="grid gap-4" data-testid="feedback-management-entries-workspace">
+                    {/* profile の選択（1）と実行環境の情報（2）を、広い画面では同じ行に置く。 */}
+                    <section
+                      className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-6"
+                      aria-label={t("feedbackManagement.entries.context")}
+                      data-testid="feedback-management-entries-toolbar"
+                    >
+                      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                        {entriesProfileSelect}
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          // 隣の業務プロファイルの選択（md）と同じ高さ（#613）。
+                          size="md"
+                          className="w-full whitespace-nowrap sm:w-auto"
+                          // 押したときの取り直しだけ回す。業務プロファイルの切り替え・保存の後は下の領域の表示だけ（#819）。
+                          loading={loading === "feedback" && refreshOrigin === "entries"}
+                          disabled={
+                            !profileName.trim() ||
+                            (Boolean(loading) && !(loading === "feedback" && refreshOrigin === "entries"))
+                          }
+                          onClick={() => void refreshSelectAiFeedback(profileName, true, "entries")} icon={RefreshCw}>
+                          <span>{t("feedbackManagement.action.refresh")}</span>
+                        </Button>
+                      </div>
 
-                <FixedSplitPane
-                  storagePrefix={FIXED_SPLIT_STORAGE_PREFIX}
-                  splitId="feedback-management-entries-split"
-                  minLeftPaneWidthPx={560}
-                  minRightPaneWidthPx={400}
-                  left={(sideBySide) =>
-                    initialEntriesLoading ? (
-                      <FeedbackEntriesListSkeleton />
-                    ) : feedback?.read_failed || (loadFailed && !feedback) ? (
-                      // 読み取れなかった（理由はページの先頭）。「Select AI feedback はありません」と出さない（#4217）。
-                      <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
-                    ) : (
-                      <FeedbackEntriesList
-                        sideBySide={sideBySide}
-                        entries={selectAiFeedbackItems}
-                        total={feedback?.total ?? selectAiFeedbackItems.length}
-                        offset={feedback?.offset ?? entriesPaging.offset}
-                        limit={feedback?.limit || entriesPaging.pageSize}
-                        // 取り直しの間（ページ送り・削除の後など）は、ページ送りを押せない。
-                        pagingDisabled={Boolean(loading)}
-                        onPageChange={(offset) =>
-                          void refreshSelectAiFeedback(profileName, false, null, {
-                            offset,
-                            limit: feedback?.limit || entriesPaging.pageSize,
-                          })
-                        }
-                        onPageSizeChange={(limit) =>
-                          void refreshSelectAiFeedback(profileName, false, null, { offset: 0, limit })
-                        }
-                        selectedIndex={selectedSelectAiFeedback ? selectedIndex : null}
-                        onSelect={setSelectedIndex}
-                      />
-                    )
-                  }
-                  right={
-                    initialEntriesLoading ? (
-                      <FeedbackEntryDetailSkeleton />
-                    ) : (
-                      <FeedbackEntryDetail
-                        entry={selectedSelectAiFeedback}
-                        profileName={feedback?.profile_name || profileName}
-                        deleting={loading === "delete"}
-                        result={actionResultFor("entryDetail")}
-                        onDelete={() => void deleteSelectedFeedback()}
-                      />
-                    )
-                  }
-                />
-              </section>
+                      <dl
+                        className="grid min-w-0 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+                        aria-label={t("feedbackManagement.entries.runtimeInfo")}
+                        data-testid="feedback-management-entries-runtime-info"
+                      >
+                        <div className="min-w-0 self-start">
+                          <dt className="sr-only">{t("feedbackManagement.entries.runtime")}</dt>
+                          <dd>
+                            <StatusBadge
+                              icon={false}
+                              variant={feedback?.runtime === "oracle" ? "success" : "neutral"}
+                              label={t("feedbackManagement.entries.runtimeBadge", {
+                                value: feedback?.runtime || dbProfiles?.runtime || "-",
+                              })}
+                            />
+                          </dd>
+                        </div>
+                        <TechnicalRuntimeFact
+                          label={t("feedbackManagement.entries.vectorIndex")}
+                          value={feedback?.index_name || "-"}
+                        />
+                        <TechnicalRuntimeFact
+                          label={t("feedbackManagement.entries.vectorTable")}
+                          value={feedback?.table_name || "-"}
+                          objectName={
+                            feedback?.table_name
+                              ? {
+                                  owner: feedback.table_owner,
+                                  name: feedback.table_name,
+                                  qualified_name: feedback.table_qualified_name,
+                                }
+                              : undefined
+                          }
+                        />
+                      </dl>
+                    </section>
+                    <FeedbackWarnings result={actionResultFor("entries")} warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                        <MessageSquareText size={16} aria-hidden="true" />
+                        {t("feedbackManagement.entries.listTitle")}
+                      </h2>
+                      {/* 件数は見出しと同じ行の右端（D-7513）。総数は API の total（サーバー側のページング）。 */}
+                      {feedback?.total ? (
+                        <ListCount total={feedback.total} labels={listCountLabels()} testId="feedback-management-entry-count" />
+                      ) : null}
+                    </div>
+                  </div>
+                }
+                list={
+                  initialEntriesLoading ? (
+                    <div data-testid="feedback-management-entries-list-skeleton">
+                      <TableSkeleton columns={2} />
+                    </div>
+                  ) : feedback?.read_failed || (loadFailed && !feedback) ? (
+                    // 読み取れなかった（理由はページの先頭）。「Select AI feedback はありません」と出さない（#4217）。
+                    <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
+                  ) : (
+                    <FeedbackEntriesList
+                      entries={selectAiFeedbackItems}
+                      total={feedback?.total ?? selectAiFeedbackItems.length}
+                      offset={feedback?.offset ?? entriesPaging.offset}
+                      limit={feedback?.limit || entriesPaging.pageSize}
+                      // 取り直しの間（ページ送り・削除の後など）は、ページ送りを押せない。
+                      pagingDisabled={Boolean(loading)}
+                      onPageChange={(offset) =>
+                        void refreshSelectAiFeedback(profileName, false, null, {
+                          offset,
+                          limit: feedback?.limit || entriesPaging.pageSize,
+                        })
+                      }
+                      onPageSizeChange={(limit) =>
+                        void refreshSelectAiFeedback(profileName, false, null, { offset: 0, limit })
+                      }
+                      selectedId={selectedEntryId}
+                      onSelect={(id) => entrySelection.select(id)}
+                    />
+                  )
+                }
+                hasSelection={Boolean(selectedEntryId)}
+                detail={
+                  initialEntriesLoading ? (
+                    <FeedbackEntryDetailSkeleton />
+                  ) : (
+                    <FeedbackEntryDetail
+                      entry={selectedSelectAiFeedback}
+                      profileName={feedback?.profile_name || profileName}
+                      deleting={loading === "delete"}
+                      result={actionResultFor("entryDetail")}
+                      onDelete={() => void deleteSelectedFeedback()}
+                    />
+                  )
+                }
+                emptyDetail={null}
+                detailToolbar={
+                  selectedEntryId ? (
+                    <ListDetailPager
+                      onPrevious={previousEntry ? () => entrySelection.select(previousEntry.entry_id) : null}
+                      onNext={nextEntry ? () => entrySelection.select(nextEntry.entry_id) : null}
+                      disabled={Boolean(loading)}
+                      labels={{ previous: t("listDetail.previous"), next: t("listDetail.next") }}
+                      testId="feedback-entry-detail-pager"
+                    />
+                  ) : undefined
+                }
+                labels={{ resize: t("listDetail.resize"), resizeHint: t("listDetail.resizeHint") }}
+              />
             </DbObjectManagementPanelShell>
           )}
 
@@ -1622,12 +1667,7 @@ function FeedbackWarnings({ warnings, result = null }: { warnings: string[]; res
   );
 }
 
-function feedbackEntryRowKey(entry: SelectAiFeedbackEntry, index: number) {
-  return `${entry.sql_id || entry.sql_text || "feedback"}-${index}`;
-}
-
 function FeedbackEntriesList({
-  sideBySide,
   entries,
   total,
   offset,
@@ -1635,22 +1675,18 @@ function FeedbackEntriesList({
   pagingDisabled,
   onPageChange,
   onPageSizeChange,
-  selectedIndex,
+  selectedId,
   onSelect,
 }: {
-  /** 詳細と左右に並んでいるか（`FixedSplitPane` の実際の並び。#7533）。 */
-  sideBySide: boolean;
-  /** 今のページの行（サーバー側の offset 型のページング。#1891）。 */
   entries: SelectAiFeedbackEntry[];
-  /** Select AI の feedback の全件（API の total）。 */
   total: number;
   offset: number;
   limit: number;
   pagingDisabled: boolean;
   onPageChange: (offset: number) => void;
   onPageSizeChange: (limit: number) => void;
-  selectedIndex: number | null;
-  onSelect: (index: number) => void;
+  selectedId: string;
+  onSelect: (id: string) => void;
 }) {
   const columns: Array<DataTableColumn<SelectAiFeedbackEntry>> = [
     {
@@ -1661,16 +1697,13 @@ function FeedbackEntriesList({
       render: (entry) => (
         <RowTitleButton
           title={entry.content || "-"}
-          // 長い質問は 3 行で切り詰め、全文はホバー・フォーカスの Tooltip と右の詳細で見せる。
+          // 長い質問は 3 行で切り詰め、全文はホバー・フォーカスの Tooltip と詳細で見せる。
           maxLines={3}
-          current={entries.indexOf(entry) === selectedIndex}
+          current={entry.entry_id === selectedId}
           aria-label={t("feedbackManagement.entries.select", {
             content: entry.content || entry.sql_text || "-",
           })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onSelect(entries.indexOf(entry));
-          }}
+          onClick={() => onSelect(entry.entry_id)}
         />
       ),
     },
@@ -1680,63 +1713,37 @@ function FeedbackEntriesList({
       className: "align-top",
       headerClassName: "w-[58%] uppercase",
       render: (entry) => (
-        // 3 行で省略する。全文は行を選んだ右の詳細の SQL で読める（#6320）。
+        // 3 行で省略する。全文は詳細の SQL で読める（#6320）。
         <ClampedText text={entry.sql_text || "-"} maxLines={3} className="font-mono text-xs leading-5 text-fg" />
       ),
     },
   ];
 
   return (
-    <section className="grid min-w-0 content-start gap-3" aria-labelledby="feedback-entries-list-heading">
-      <DbObjectPanelHeader
-        headingId="feedback-entries-list-heading"
-        title={t("feedbackManagement.entries.listTitle")}
-        icon={MessageSquareText}
-      />
-      {/* 件数は一覧の上の 1 か所（ListCount。#1891）。総数は API の total（サーバー側のページング）。 */}
-      {total > 0 ? (
-        <ListToolbar
-          count={{ total: Math.max(total, offset + entries.length), labels: listCountLabels(), testId: "feedback-management-entry-count" }}
+    <ServerPagedDataTable<SelectAiFeedbackEntry>
+      page={{ items: entries, total, limit, offset }}
+      onPageChange={(_page, nextOffset) => onPageChange(nextOffset)}
+      onPageSizeChange={onPageSizeChange}
+      stale={pagingDisabled}
+      columns={columns}
+      getRowKey={(entry) => entry.entry_id}
+      selectedRowKey={selectedId || null}
+      onRowClick={(entry) => onSelect(entry.entry_id)}
+      dense
+      empty={
+        <EmptyState
+          title={t("feedbackManagement.entries.emptyTitle")}
+          hint={t("feedbackManagement.entries.emptyHint")}
         />
-      ) : null}
-      <ServerPagedDataTable<SelectAiFeedbackEntry>
-        page={{ items: entries, total, limit, offset }}
-        onPageChange={(_page, nextOffset) => onPageChange(nextOffset)}
-        onPageSizeChange={onPageSizeChange}
-        stale={pagingDisabled}
-        columns={columns}
-        getRowKey={(entry) => feedbackEntryRowKey(entry, entries.indexOf(entry))}
-        selectedRowKey={
-          selectedIndex == null || !entries[selectedIndex]
-            ? null
-            : feedbackEntryRowKey(entries[selectedIndex], selectedIndex)
-        }
-        onRowClick={(entry) => {
-          const index = entries.indexOf(entry);
-          if (index >= 0) onSelect(index);
-        }}
-        rowProps={(entry) => ({
-          "aria-label": t("feedbackManagement.entries.select", {
-            content: entry.content || entry.sql_text || "-",
-          }),
-        })}
-        dense
-        empty={
-          <EmptyState
-            title={t("feedbackManagement.entries.emptyTitle")}
-            hint={t("feedbackManagement.entries.emptyHint")}
-          />
-        }
-        ariaLabel={t("feedbackManagement.entries.listAria")}
-        testId="feedback-management-entries-table"
-        scrollTestId="feedback-management-entries-scroll-region"
-        tableClassName="w-full table-fixed md:min-w-[640px]"
-        // 縦積みでは、下の詳細を画面の外へ押し出さない。
-        growToViewport={sideBySide}
-        paginationAriaLabel={t("feedbackManagement.entries.pagination")}
-        paginationTestId="feedback-management-entries-pagination"
-      />
-    </section>
+      }
+      ariaLabel={t("feedbackManagement.entries.listAria")}
+      testId="feedback-management-entries-table"
+      scrollTestId="feedback-management-entries-scroll-region"
+      tableClassName="w-full table-fixed"
+      growToViewport
+      paginationAriaLabel={t("feedbackManagement.entries.pagination")}
+      paginationTestId="feedback-management-entries-pagination"
+    />
   );
 }
 
@@ -1768,7 +1775,7 @@ function FeedbackEntryDetail({
 
   return (
     <section
-      className="grid min-w-0 content-start gap-3 rounded-md border border-border bg-surface p-4"
+      className="grid min-w-0 content-start gap-4"
       aria-labelledby="feedback-entry-detail-heading"
       data-testid="feedback-management-entry-detail"
     >
@@ -1815,27 +1822,11 @@ function FeedbackEntryDetail({
           data-testid="feedback-management-entry-detail-empty"
         >
           <EmptyState
-            title={t("feedbackManagement.entries.detailEmptyTitle")}
-            hint={t("feedbackManagement.entries.detailEmptyHint")}
+            title={t("feedbackManagement.entries.notInListTitle")}
+            hint={t("feedbackManagement.entries.notInListHint")}
           />
         </div>
       )}
-    </section>
-  );
-}
-
-/** Select AI feedback の一覧の Skeleton。読み込み中の文言と経過時間は分割の上の ProcessingIndicator が 1 か所だけ出す。 */
-function FeedbackEntriesListSkeleton() {
-  return (
-    <section
-      className="grid min-w-0 content-start gap-3"
-      aria-label={t("feedbackManagement.entries.loading")}
-      aria-busy="true"
-      data-testid="feedback-management-entries-list-skeleton"
-    >
-      <Skeleton className="h-6 w-44" />
-      <Skeleton className="h-5 w-72 max-w-full" />
-      <TableSkeleton columns={2} />
     </section>
   );
 }
@@ -1900,7 +1891,7 @@ function TechnicalRuntimeFact({
 function FeedbackEntryDetailSkeleton() {
   return (
     <section
-      className="grid min-w-0 content-start gap-3 rounded-md border border-border bg-surface p-4"
+      className="grid min-w-0 content-start gap-4"
       aria-label={t("feedbackManagement.entries.loading")}
       aria-busy="true"
       data-testid="feedback-management-entry-detail-skeleton"
