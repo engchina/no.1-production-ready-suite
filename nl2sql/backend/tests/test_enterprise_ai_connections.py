@@ -94,6 +94,19 @@ def test_text_model_on_secondary_uses_secondary(recorded: list[tuple[str, str, s
     assert recorded == [SECONDARY_CONNECTION]
 
 
+def test_chosen_model_uses_its_own_connection(recorded: list[tuple[str, str, str]]) -> None:
+    """選んだモデル（D-7510）は、既定のテキストモデルでなくその接続で呼ぶ。"""
+    client = OciEnterpriseAiHttpClient(_settings(), "vision-b")
+    assert client.model_id() == "vision-b"
+
+    client.generate(prompt="質問", context="", system_prompt="日本語で答える")
+
+    assert recorded == [SECONDARY_CONNECTION]
+    without_key = _settings(oci_enterprise_ai_secondary_api_key="")
+    assert OciEnterpriseAiHttpClient(without_key, "vision-b").is_configured() is False
+    assert OciEnterpriseAiHttpClient(without_key).is_configured() is True
+
+
 def test_text_model_on_tertiary_uses_tertiary_without_project(
     recorded: list[tuple[str, str, str]],
 ) -> None:
