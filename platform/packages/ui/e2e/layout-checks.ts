@@ -1303,19 +1303,26 @@ export interface ShortMainList {
  * `SideSheet` の本文の最後の表も同じに見る（下端は本文の下端。固定の footer〔`[data-side-sheet-footer]`〕があればその直上。#7430・#7462）。
  *
  * 見ないもの（UX 契約 page-archetypes.md「一覧の型と、基準から外す例外」）: 詳細・編集の画面（「一覧へ戻る」がある）、
- * タブ・ダイアログ・一覧 + 詳細（`ListDetailLayout`）の中、左右に分けた列の中、後ろに操作や別の区画がある表、
+ * ダイアログの中、左右に分けた列の中（`ListDetailLayout` の 2 ペインを含む）、後ろに操作や別の区画がある表、
  * 表示行数を使わない表（セルの高い表の `INFORMATION_LIST_SCROLL_CLASS`）、伸ばしても行が増えない位置の表。
+ * タブの中と、1 ペインの `ListDetailLayout`（詳細を開くと一覧と入れ替わる）の一覧は見る（#7524）。
  */
 export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainList[]> {
   return page.evaluate(() => {
     if (!window.matchMedia("(min-width: 48rem)").matches) return [];
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     const results: { table: string; roomPx: number }[] = [];
+    // ページ送り・「さらに読み込む」だけの要素（それだけを包む枠を含む）。
+    const onlyPager = (node: Element): boolean => {
+      if (node.matches("[data-pagination], [data-load-more-footer]")) return true;
+      const shown = Array.from(node.children).filter((child) => (child as HTMLElement).checkVisibility());
+      return shown.length > 0 && shown.every(onlyPager);
+    };
     const scrollers = '[data-page-body] [data-table-height="rows"], [data-state="open"] > [data-side-sheet-body] [data-table-height="rows"]';
     for (const scroller of Array.from(document.querySelectorAll<HTMLElement>(scrollers))) {
       if (!scroller.checkVisibility()) continue;
       const sheet = scroller.closest<HTMLElement>("[data-side-sheet-body]");
-      if (scroller.closest('[role="tabpanel"], [data-list-detail-layout]')) continue;
+      if (scroller.closest('[data-list-detail-layout="split"]')) continue;
       if (!sheet && scroller.closest('[role="dialog"]')) continue;
       const body = sheet ?? scroller.closest<HTMLElement>("[data-page-body]")!;
       if (!sheet && document.querySelector("[data-page-header-back]")?.checkVisibility()) continue;
@@ -1324,7 +1331,7 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
       for (let node: Element = scroller; last && node !== body; node = node.parentElement!) {
         for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
           if (!(next as HTMLElement).checkVisibility() || next.getBoundingClientRect().height <= 1) continue;
-          if (!next.matches("[data-pagination], [data-load-more-footer]")) last = false;
+          if (!onlyPager(next)) last = false;
         }
       }
       if (!last) continue;

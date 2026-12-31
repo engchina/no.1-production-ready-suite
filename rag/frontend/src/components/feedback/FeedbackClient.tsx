@@ -35,6 +35,7 @@ import {
   useEvidenceSource,
   useUrlSelection,
   INFORMATION_TABLE_ROW_CLASS,
+  INFORMATION_TABLE_VISIBLE_ROWS,
   SourceVersionStaleNotice,
   isSourceVersionStale,
   MetricTile,
@@ -382,6 +383,7 @@ export function FeedbackClient() {
               // 長い質問と根拠を読むため、すべての幅で一覧から全幅の詳細へ切り替える。
               <ListDetailLayout
                 layout="single"
+                listVariant="table"
                 id={LIST_DETAIL_ID}
                 listLabel={t("feedback.list.title")}
                 detailLabel={t("feedback.detail.title")}
@@ -391,9 +393,7 @@ export function FeedbackClient() {
                   items.length ? (
                     <FeedbackList items={items} sort={urlState.sort} onSortChange={applySort} selectedId={selectedId} onSelect={(id) => selection.select(id)} />
                   ) : (
-                    <div className="p-3">
-                      <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
-                    </div>
+                    <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
                   )
                 }
                 listFooter={
@@ -482,8 +482,6 @@ function FeedbackList({
   onSelect: (id: string) => void;
 }) {
   return (
-    // 一覧 + 詳細（ListDetailLayout）の一覧の列の表で、高さは列の残りの高さ（page-archetypes.md の例外。#4636）。
-    // eslint-disable-next-line no-restricted-syntax -- 一覧 + 詳細の一覧の列（高さは列が決める）
     <DataTable<FeedbackItem>
       columns={[
         {
@@ -529,8 +527,8 @@ function FeedbackList({
       stickyHeader
       scrollAriaLabel={t("feedback.list.scrollLabel")}
       scrollTestId="feedback-scroll-region"
-      // 一覧の列の高さの中で縦にスクロールし、表頭を固定する。列の枠と二重にしない。
-      className="min-h-0 rounded-none border-0"
+      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      growToViewport
       tableClassName="w-full table-fixed"
       ariaLabel={t("feedback.list.title")}
     />

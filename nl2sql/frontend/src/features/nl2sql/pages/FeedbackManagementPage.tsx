@@ -39,6 +39,7 @@ import {
   PageHeader,
   PageBody,
   useConfirm,
+  useMediaQuery,
   SearchableSelectField,
   targetOptions,
   SelectField,
@@ -1648,6 +1649,7 @@ function FeedbackEntriesList({
   selectedIndex: number | null;
   onSelect: (index: number) => void;
 }) {
+  const sideBySide = useMediaQuery("(min-width: 1280px)", false);
   const columns: Array<DataTableColumn<SelectAiFeedbackEntry>> = [
     {
       key: "content",
@@ -1727,6 +1729,8 @@ function FeedbackEntriesList({
         testId="feedback-management-entries-table"
         scrollTestId="feedback-management-entries-scroll-region"
         tableClassName="w-full table-fixed md:min-w-[640px]"
+        // 縦積みの幅では、下の詳細を画面の外へ押し出さない（FixedSplitPane が左右に並べるのは 1280px から）。
+        growToViewport={sideBySide}
         paginationAriaLabel={t("feedbackManagement.entries.pagination")}
         paginationTestId="feedback-management-entries-pagination"
       />
@@ -2008,6 +2012,7 @@ function FeedbackHistoryList({
       scrollTestId="feedback-history-list"
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      growToViewport
       tableClassName="w-full table-fixed"
     />
   );
