@@ -58,7 +58,11 @@ export const DEFAULT_FIXED_SPLIT_PANE_LABELS: FixedSplitPaneLabels = {
 
 export interface FixedSplitPaneProps {
   splitId: string;
-  left: ReactNode;
+  /**
+   * 左の中身。関数を渡すと、今の実際の並び（true = 左右、false = 縦積み）を受け取る（#7533）。
+   * 並びは画面の幅だけでなく置き場所の幅でも決まるので、呼び出し元で media query から推測しない。
+   */
+  left: ReactNode | ((sideBySide: boolean) => ReactNode);
   right: ReactNode;
   className?: string;
   leftClassName?: string;
@@ -341,7 +345,7 @@ export function FixedSplitPane({
         data-split-pane-side="left"
         data-testid={`fixed-split-pane-${splitId}-left`}
       >
-        {left}
+        {typeof left === "function" ? left(splitLayout) : left}
       </div>
       <Tooltip content={labels.hint}>
         <div
