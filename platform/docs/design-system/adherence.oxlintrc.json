@@ -158,6 +158,10 @@
             "message": "詳細・作成・編集の画面の確定（作成・保存）と「変更を破棄」を PageHeader の actions に入れない。フォームの末尾の FormActionBar（primaryActions に作成・保存、secondaryActions に変更を破棄。長いフォームは sticky）に置き、入力欄の左端にそろえる。一覧の「新規作成」（作成の画面を開く）は PageHeader のまま（docs/design-system/README.md §4「詳細・作成・編集の画面の操作」、#1786）。"
           },
           {
+            "selector": "JSXOpeningElement[name.name='pre']",
+            "message": "<pre> を手書きしない。SQL・DDL・JSON・コマンドなどのコードの表示は @production-ready/ui の CodeBlock を使う（文字の大きさ・面・折り返し・スクロールが出る高さは CodeBlock が決める）。例外は表のセルの中の短い SQL と、見出しと操作を持つ枠の中のログだけで、理由を添えて局所的に除外する（docs/design-system/components-layout.md「CodeBlock」、#7509）。"
+          },
+          {
             "selector": "JSXOpeningElement[name.name=/^(?:table|thead|tbody|tfoot|tr|th|td|colgroup)$/]",
             "message": "<table> を手書きしない。@production-ready/ui の DataTable（stickyHeader / visibleRows / selectedRowKey 等）を使う。固定表頭・表示行数・行の選択状態・aria-sort は DataTable が持つ（#129 / #530）。例外は元の文書の表を再現して編集するグリッド（見出し行がなく列数が表ごとに変わるもの）だけで、理由を添えて局所的に除外する。"
           },

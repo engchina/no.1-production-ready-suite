@@ -2,6 +2,7 @@ import { lazy, Suspense, useId, useMemo, useState } from "react";
 import { FileText, ListOrdered, Network, Play } from "lucide-react";
 
 import {
+  CodeBlock,
   CopyButton, GraphInspector, useGraphFullscreen, useMediaQuery,
   Button,
   Banner,
@@ -459,15 +460,7 @@ function ShowPromptArtifactPanel({
       summary={t("nl2sql.showPrompt.title")}
       data-testid="nl2sql-show-prompt-panel"
     >
-      {/* スクロール領域はキーボードでも操作できるよう focus 可能にする(WCAG 2.1.1)。 */}
-      <pre data-surface="code"
-        tabIndex={0}
-        role="region"
-        aria-label={t("nl2sql.showPrompt.title")}
-        className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface p-3 text-xs leading-5 text-fg"
-      >
-        <code>{artifact.prompt}</code>
-      </pre>
+      <CodeBlock label={t("nl2sql.showPrompt.title")}>{artifact.prompt}</CodeBlock>
     </Disclosure>
   );
 }
@@ -523,15 +516,7 @@ export function GeneratedSqlSummary({
           failedMessage={t("common.action.copyFailed")}
         />
       </ContentActionBar>
-      {/* スクロール領域はキーボードでも操作できるよう focus 可能にする(WCAG 2.1.1)。 */}
-      <pre data-surface="code"
-        tabIndex={0}
-        role="region"
-        aria-label={t("nl2sql.sql.region")}
-        className="max-h-72 overflow-auto rounded-md border border-border bg-surface p-4 text-sm leading-6 text-fg"
-      >
-        <code>{displayedSql}</code>
-      </pre>
+      <CodeBlock language="sql" label={t("nl2sql.sql.region")}>{displayedSql}</CodeBlock>
       <p className="text-sm leading-6 text-fg">{result.explanation}</p>
       <InterpretationArtifactPanel artifact={result.interpretation} profileId={profileId} />
       <SqlLogicalStepsPanel artifact={result.interpretation} />

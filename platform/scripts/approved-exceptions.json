@@ -47,5 +47,19 @@
     "reason": "図と選択の詳細を幅で並べ替える前からの除外を、共通の詳細の部品へ移す（除外の数は変わらない）",
     "file": "nl2sql/frontend/src/features/nl2sql/components/GeneratedSqlPanel.tsx",
     "hash": "b125542f18b38226e4f8f9db72e6491716b944f854b90d6f828dfafdb716d8cb"
+  },
+  {
+    "issue": 7509,
+    "date": "2026-12-31",
+    "reason": "表のセルの中の短い SQL は、行を高くしない低い枠のままにする（CodeBlock の例外）",
+    "file": "nl2sql/frontend/src/features/nl2sql/pages/EvaluationPage.tsx",
+    "hash": "7acefd68cbaf9d78d78dbf300455c46a027a1c09e7cb4682ab0c361a6639e5ea"
+  },
+  {
+    "issue": 7509,
+    "date": "2026-12-31",
+    "reason": "見出しと操作を持つ暗い枠の中のログは、枠を重ねない（CodeBlock の例外）",
+    "file": "rag/frontend/src/components/settings/ServicesManagementClient.tsx",
+    "hash": "09ee511aacc185934ebc0b10ee19a8b799f325028baae9dff13916ab3d44c65d"
   }
 ]

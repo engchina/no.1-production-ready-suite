@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: ページの骨格
@@ -395,6 +395,30 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - 共通のユーザー・ロール・権限管理（`@production-ready/system-settings`）はこの部品を使わず、全幅の一覧 → 全幅のエディタ（A 型。#4635）。開いている対象は `useSecurityEditorSelection`（`users-roles/shared.tsx`。共有の `useUrlSelection` を 1 ペインで使い、`?user=` / `?role=`、`new` は新規作成。「一覧へ戻る」の履歴の戻りは router の `navigate(-1)`）。
 - NL2SQL のテーブル・ビューの管理とデータの表示（`DbObjectListDetail`）は `layout="single"` / `listVariant="table"` の全幅の一覧 → 全幅の詳細（A 型。#4645）。前へ / 次へは詳細の操作の行の右端（`detail` を関数で渡す）。
 - 単体テストは `packages/ui/tests/list-detail-layout.test.tsx`・`url-selection.test.tsx`。実ブラウザは、2 ペイン（幅・開閉・↑ / ↓・一覧の列の高さ。1280px / 1920px で本文がスクロールしない・詳細が長いと列の高さが変わらず見出しの下に貼り付く。判定は `tests/e2e/_helpers/list-detail-fit.ts`。#2330）が NL2SQL の `tests/e2e/feedback-management.spec.ts`、`layout="single"` / `listVariant="table"`（全幅の表・戻るとページとフォーカス・前へ / 次へ）が `table-management-list-detail.spec.ts`・`data-management-list-detail.spec.ts`。
+
+## CodeBlock — **新規**（#7509）
+
+SQL・DDL・JSON・コマンドなど、書かれたとおりに見せる文字の枠。文字の大きさ・余白・折り返し・スクロールが出る高さを部品が決め、画面ごとに変えない（`className` と高さの引数は無い）。
+
+```tsx
+<CodeBlock language="sql" label={t("nl2sql.sql.region")}>{sql}</CodeBlock>
+<CodeBlock surface="sunken" language="json" label={t("run.rawJson")}>{json}</CodeBlock>
+```
+
+| prop | 型 | 既定 | 使い方 |
+|---|---|---|---|
+| `children` | `string` | 必須 | 表示する文字。空のときの「-」は呼び出し元が渡す |
+| `label` | `string` | 必須 | 領域の読み上げ名（翻訳済み） |
+| `surface` | `"code"` / `"sunken"` | `"code"` | `code` は画面の主な内容として読む SQL・DDL・プロンプト・Markdown の原文（両テーマで暗い面・14px）。`sunken` は詳細の中で補助として見る JSON・コマンド・例（灰色の面・12px） |
+| `language` | `string` | — | 内容の言語。`data-language` に出す |
+| `testId` | `string` | — | e2e 用 |
+
+- 長い行は折り返す。横のスクロールは出さない。
+- 高さは内容に合わせ、`min(24rem, 70dvh)` を超えたときだけ縦にスクロールする。
+- いつも `tabIndex={0}`・`role="region"`・`aria-label` を持つ（WCAG 2.1.1。#6293）。
+- 外側の余白は、呼び出し元が包む要素の `space-y-*` / `gap-*` / `mt-*` で付ける。
+- 製品で `<pre>` を手書きすると lint が止める。使わない所: 会話の流れの中のコード（`MarkdownText`・`ChatSqlBlock`）・文書の原文のプレビュー・表のセルの中の短い SQL・見出しと操作を持つ枠の中のログ。製品側の例外は理由を添えて行ごとに除外する。
+- 確かめ方: L（lint）・U（`packages/ui/tests/code-block.test.tsx`）。
 
 ## 見た目の順と DOM の順 — 規則（WCAG 2.2 の 1.3.2・2.4.3。#6303）
 

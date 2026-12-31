@@ -494,7 +494,7 @@ export interface RunProcessDetailsProps {
  *
  * チャット・RAG 検索の処理の経過（`ChatProgress` の `footer`）と、実行の詳細の「処理の経過」の節（`RunTimeline` の後ろ）で
  * 同じ名前・同じ形・同じ位置にする。処理の経過の外（回答・根拠の後ろやページの末尾）に別の節として置かない
- * （回答の補足と読み違える。ユーザーの指摘）。生の JSON などさらに深い内容は、中で `<pre data-surface="code">` や
+ * （回答の補足と読み違える。ユーザーの指摘）。生の JSON などさらに深い内容は、中で共有の `CodeBlock` や
  * 入れ子の `Disclosure` に畳む。
  */
 export function RunProcessDetails({
