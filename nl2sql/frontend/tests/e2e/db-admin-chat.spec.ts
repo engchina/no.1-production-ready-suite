@@ -7,6 +7,7 @@
 // LLM・Oracle・会話の保存は page.route の決定論の mock に置き換える（表・列の名前は合成のもの）。
 // 各 test は playwright.config の desktop（1280px）と mobile-375 の両方で動く。
 import { checkChatHistorySearch, mockChatHistorySearch } from "../../../../platform/packages/ui/e2e/chat-history-search-scenario";
+import { chooseChatModel } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
 import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
 import { expect, test, type Page, type Request, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
@@ -232,6 +233,7 @@ async function setup(
     analyze,
     conversations = [],
     historyDays = 0,
+    models = [],
   }: {
     responses?: Generated[];
     /** 1 文の実行の結果（その文だけの管理 SQL の実行の結果）。 */
@@ -242,6 +244,8 @@ async function setup(
     conversations?: StoredConversation[];
     /** 一覧を絞った期間（0 は絞らない。#2340）。 */
     historyDays?: number;
+    /** 選べる「回答するモデル」（空なら欄を出さない）。 */
+    models?: { model_id: string; display_name: string }[];
   } = {},
 ): Promise<ChatMock> {
   await mockDatabaseGateReady(page);
@@ -257,10 +261,15 @@ async function setup(
     id: item.id,
     title: item.title,
     created_at: item.created_at,
+    updated_at: item.created_at,
+    turn_count: item.turns.length,
     owned: item.owned,
     actor_display_name: item.actor_display_name,
   });
   const find = (id: string) => mock.conversations.find((item) => item.id === id);
+  await page.route("**/api/nl2sql/db-admin-chat/models", (route) =>
+    route.fulfill({ json: { data: { models, default_model_name: "既定のモデル" } } }),
+  );
   await page.route("**/api/nl2sql/db-admin-chat/conversations**", (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -318,6 +327,7 @@ async function setup(
       mock.conversations.unshift(conversation);
     }
     const turn = storedTurn(turnId, String(request.question), next);
+    turn.chat_model_id = String(request.model_id ?? "");
     conversation.turns.push(turn);
     return route.fulfill({ json: { data: { conversation: summary(conversation), turn } } });
   });
@@ -717,7 +727,7 @@ test("会話の履歴の検索はチャットと同じ部品で、期間の外�
     page,
     "/api/nl2sql/db-admin-chat/conversations",
     {
-      表領域: [{ item: { id: outside.id, title: outside.title, created_at: outside.created_at, owned: true }, excerpt, excerptRanges: [[0, 3]], itemId: "turn-old" }],
+      表領域: [{ item: { id: outside.id, title: outside.title, created_at: outside.created_at, updated_at: outside.created_at, turn_count: 1, owned: true }, excerpt, excerptRanges: [[0, 3]], itemId: "turn-old" }],
       表: [],
     },
     { 表: 1_500 },
@@ -1344,5 +1354,80 @@ test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）"
   expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
   const base = "/api/nl2sql/db-admin-chat/conversations/conversation-a";
   expect(downloads.requests).toEqual([`${base}/export?format=docx`, `${base}/turns/turn-a2/export?format=xlsx`]);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("空の会話でも「新しい会話」を押せて入力欄に移り、生成中だけ押せない（#7510）", { tag: "@responsive" }, async ({ page }) => {
+  await setup(page, { responses: [generated(plan("SELECT 1 FROM DUAL"))] });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/nl2sql/db-admin-chat/generate", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/db-admin-chat");
+  const newConversation = page.getByRole("button", { name: "新しい会話", exact: true });
+  await newConversation.click();
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeFocused();
+
+  await ask(page, "版を見る");
+  await expect(newConversation).toBeDisabled();
+  answer();
+  await expect(page.getByTestId("db-admin-chat-turn")).toBeVisible();
+  await newConversation.click();
+  await expect(page.getByTestId("db-admin-chat-turn")).toHaveCount(0);
+});
+
+test("回答するモデルはチャットと同じ欄で選び、生成とエラーの分析に使い、会話の次の質問に引き継ぐ（D-7510）", { tag: "@responsive" }, async ({ page }) => {
+  const mock = await setup(page, {
+    responses: [generated(plan("SELECT 1 FROM DUAL")), generated(plan([["SELECT X FROM T", "列が存在しません: X", ["X"]]]))],
+    models: [{ model_id: "model-b", display_name: "モデル B" }],
+    analyze: { cause: "原因", fix: "直し方", conclusion: "結論", corrected_plan: null, source: "x", model: "model-b", warnings: [], previous_attempts: [] },
+  });
+  await page.goto("/db-admin-chat");
+  const model = page.getByTestId("chat-model-row").getByRole("combobox");
+  await expect(model).toContainText("既定（既定のモデル）");
+  await chooseChatModel(page, "モデル B");
+  await ask(page, "版を見る");
+  await expect(page.getByTestId("db-admin-chat-turn")).toHaveCount(1);
+  expect(mock.generateBodies[0]).toMatchObject({ model_id: "model-b" });
+
+  // 会話を開き直しても、最後の質問で選んだモデルのまま。新しい会話は「既定」に戻る。
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(model).toContainText("既定");
+  await openFromHistory(page, "版を見る");
+  await expect(model).toContainText("モデル B");
+  await ask(page, "続き");
+  await expect(page.getByTestId("db-admin-chat-turn")).toHaveCount(2);
+  expect(mock.generateBodies[1]).toMatchObject({ model_id: "model-b" });
+  await page.getByTestId("db-admin-chat-analyze").click();
+  await expect(page.getByTestId("db-admin-chat-analysis")).toContainText("原因");
+  expect(mock.analyzeBodies[0]).toMatchObject({ model_id: "model-b" });
+
+  // 選んだモデルが選べなくなったら、別のモデルに替えずに選び直しを求め、送信を止める。
+  await page.unroute("**/api/nl2sql/db-admin-chat/models");
+  await page.route("**/api/nl2sql/db-admin-chat/models", (route) =>
+    route.fulfill({ json: { data: { models: [], default_model_name: "既定のモデル" } } }),
+  );
+  await page.reload();
+  await expect(page.getByText("前に選んだモデルは使えなくなりました。選び直してください。")).toBeVisible();
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("次の質問");
+  await expect(page.getByTestId("db-admin-chat-send")).toBeDisabled();
+  await chooseChatModel(page, "既定（既定のモデル）");
+  await expect(page.getByTestId("db-admin-chat-send")).toBeEnabled();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("会話の履歴の行は「日時・N 往復」を 1 行で出す（#7510）", { tag: "@responsive" }, async ({ page }) => {
+  await setup(page, {
+    conversations: [savedConversation("c-1", "とても長い会話の名前".repeat(6), [storedTurn("t-1", "質問", generated(plan("SELECT 1 FROM DUAL")))])],
+  });
+  await page.goto("/db-admin-chat");
+  await historyToggle(page).click();
+  const meta = page.getByTestId("db-admin-chat-history").getByText("・1 往復");
+  await expect(meta).toHaveText(/^2026\/10\/17 \d{2}:30・1 往復$/);
+  expect(await meta.evaluate((node) => node.getClientRects().length)).toBe(1);
   await expectNoHorizontalOverflow(page);
 });

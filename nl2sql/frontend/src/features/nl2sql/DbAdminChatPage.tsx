@@ -11,6 +11,7 @@ import {
   Button,
   ChatAnswer,
   ChatAnswerBody,
+  ChatModelSelect,
   ChatProgress,
   RunUsedModels,
   RunProcessDetails,
@@ -29,6 +30,9 @@ import {
   useTraceDetailsLabels,
   useChatHistoryActions,
   useChatHistoryPanel,
+  useChatModelSelection,
+  isChatModelChoice,
+  NO_CHAT_MODEL_CHOICE,
   withOptimisticChatStatus,
   isGuardrailBlockedError,
   type OptimisticChatMessage,
@@ -84,6 +88,7 @@ import type {
   DbAdminChatConversation,
   DbAdminChatData,
   DbAdminChatExecuteData,
+  DbAdminChatModels,
   DbAdminChatPlan,
   DbAdminChatSendData,
   DbAdminChatStatementPlan,
@@ -100,6 +105,7 @@ interface PendingGenerate {
 }
 
 const TEST_ID = "db-admin-chat";
+const CHAT_MODELS_KEY = ["nl2sql", "db-admin-chat-models"] as const;
 const conversationPath = (id: string) =>
   `/api/nl2sql/db-admin-chat/conversations/${encodeURIComponent(id)}`;
 
@@ -158,10 +164,31 @@ export function DbAdminChatPage() {
   const readOnly =
     seesAllUsers && Boolean(conversationId) && conversation.data?.conversation.owned === false;
   const conversationLoading = Boolean(conversationId) && conversation.isPending && !pending;
+  // 「回答するモデル」（チャットと同じ部品・同じ選択肢。D-7510）。選んだ値はターンに残り、次の質問に引き継ぐ。
+  const chatModels = useQuery({
+    queryKey: CHAT_MODELS_KEY,
+    enabled: active,
+    queryFn: ({ signal }) =>
+      apiGet<DbAdminChatModels>("/api/nl2sql/db-admin-chat/models", {
+        signal,
+        timeoutMs: API_TIMEOUT_MS.interactiveDetail,
+      }),
+  });
+  const [storedChoice, setModelChoice] = useWorkspaceState("modelChoice", NO_CHAT_MODEL_CHOICE);
+  const lastTurn = turns.at(-1);
+  const modelSelection = useChatModelSelection({
+    choice: isChatModelChoice(storedChoice) ? storedChoice : NO_CHAT_MODEL_CHOICE,
+    setChoice: setModelChoice,
+    conversationId: conversationId || null,
+    models: chatModels.data?.models,
+    lastModelId: lastTurn && (lastTurn.chat_model_id || null),
+  });
+  const { modelId } = modelSelection;
   const atLimit = turns.length >= DB_ADMIN_CHAT_TURN_LIMIT;
   const blocked =
     generating ||
     atLimit ||
+    modelSelection.unavailable ||
     (Boolean(conversationId) && (conversation.isPending || conversation.isError));
 
   const autoScroll = useChatAutoScroll({
@@ -192,7 +219,12 @@ export function DbAdminChatPage() {
         // 前の往復は送らない（サーバーが保存した会話から復元する。#2319）。
         const data = await apiPost<DbAdminChatSendData>(
           "/api/nl2sql/db-admin-chat/generate",
-          { question, conversation_id: conversationId, client_turn_id: turnId },
+          {
+            question,
+            conversation_id: conversationId,
+            client_turn_id: turnId,
+            ...(modelId ? { model_id: modelId } : {}),
+          },
           { signal: controller.signal, timeoutMs: API_TIMEOUT_MS.longRunningJob },
         );
         const id = data.conversation.id;
@@ -213,6 +245,8 @@ export function DbAdminChatPage() {
           setDraft(question);
           return;
         }
+        // 選んだモデルが使えなくなった失敗なら、選び直しを求める。
+        void queryClient.invalidateQueries({ queryKey: CHAT_MODELS_KEY });
         // 安全チェックが止めた質問は送信の失敗ではない（送り直しても同じ）。再送信を出さず、書き換えられるよう
         // 空の入力欄に質問を戻す（書き始めた次の質問は上書きしない。messaging.md §11.3。#5191）。
         const guardrailBlocked = isGuardrailBlockedError(error);
@@ -226,7 +260,7 @@ export function DbAdminChatPage() {
         if (abortRef.current === controller) abortRef.current = null;
       }
     },
-    [chatKey, conversationId, queryClient, setConversationId, setDraft],
+    [chatKey, conversationId, modelId, queryClient, setConversationId, setDraft],
   );
 
   const submit = () => {
@@ -238,7 +272,7 @@ export function DbAdminChatPage() {
   };
 
   const resend = () => {
-    if (!pending || generating) return;
+    if (!pending || generating || modelSelection.unavailable) return;
     // 同じターンの ID で送るので、応答が届かなかっただけならサーバーは保存したターンを返す（二重に生成しない）。
     void generate(
       pending.message.content,
@@ -251,6 +285,7 @@ export function DbAdminChatPage() {
     if (generating) return;
     setConversationId("");
     setPending(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     composerRef.current?.focus();
   };
 
@@ -258,6 +293,7 @@ export function DbAdminChatPage() {
     if (generating) return;
     setConversationId(item.id);
     setPending(null);
+    setModelChoice(NO_CHAT_MODEL_CHOICE);
     historyPanel.closeSheet();
   };
 
@@ -339,7 +375,8 @@ export function DbAdminChatPage() {
           history.clearSearch();
           resetConversation();
         }}
-        newConversationDisabled={generating || (!conversationId && !pending)}
+        // 生成は画面が応答を待つので、生成中だけは移らせない（先に停止する。#7510）。
+        newConversationDisabled={generating}
         autoScroll={autoScroll}
         testIdPrefix={TEST_ID}
         composer={
@@ -358,6 +395,13 @@ export function DbAdminChatPage() {
               textareaRef={composerRef}
               submitBlocked={blocked}
               sendTestId={`${TEST_ID}-send`}
+              options={
+                <ChatModelSelect
+                  selection={modelSelection}
+                  defaultModelName={chatModels.data?.default_model_name ?? undefined}
+                  disabled={generating}
+                />
+              }
               footer={atLimit ? <Banner severity="info">{t("chat.limit")}</Banner> : null}
             />
           )
@@ -393,6 +437,7 @@ export function DbAdminChatPage() {
             conversationId={conversationId}
             turn={turn}
             readOnly={readOnly}
+            modelId={modelId}
             onReplaceTurn={replaceTurn}
             onExecuted={refreshConversation}
           />
@@ -404,7 +449,7 @@ export function DbAdminChatPage() {
             error={pending.message.status === "sending" ? null : pending.error}
             fallback={t("dbAdminChat.sendFailed")}
             onResend={resend}
-            resendDisabled={generating}
+            resendDisabled={generating || modelSelection.unavailable}
             steps={[dbAdminChatGenerateStep("running", pending.message.sentAtMs)]}
             testIdPrefix={TEST_ID}
           />
@@ -536,6 +581,7 @@ function DbAdminChatTurn({
   conversationId,
   turn,
   readOnly,
+  modelId,
   onReplaceTurn,
   onExecuted,
 }: {
@@ -543,6 +589,8 @@ function DbAdminChatTurn({
   turn: DbAdminChatTurnData;
   /** 他の利用者の会話を見ている（system_admin）。実行・分析・置き換えを出さない（持ち主だけ。#3244）。 */
   readOnly: boolean;
+  /** 入力欄で選んでいるモデル（エラーの分析に使う。空は既定）。 */
+  modelId: string;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
   onExecuted: () => void;
 }) {
@@ -778,6 +826,7 @@ function DbAdminChatTurn({
               execution={executions.statements[statement.index] ?? null}
               busy={running}
               readOnly={readOnly}
+              modelId={modelId}
               onRun={(confirmation) =>
                 void execute({ mode: "statement", statement_index: statement.index }, confirmation)
               }
@@ -884,6 +933,7 @@ function DbAdminChatStatement({
   execution,
   busy,
   readOnly,
+  modelId,
   onRun,
   onReplaceTurn,
 }: {
@@ -896,6 +946,7 @@ function DbAdminChatStatement({
   busy: boolean;
   /** 他の利用者の会話を見ている（実行・分析を出さない。#3244）。 */
   readOnly: boolean;
+  modelId: string;
   onRun: (confirmation: string) => void;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
 }) {
@@ -929,7 +980,7 @@ function DbAdminChatStatement({
       // 失敗した文だけを分析に渡す（直した SQL はこの文だけを置き換える。#2333）。
       const data = await apiPost<DbAdminChatAnalyzeData>(
         `${conversationPath(conversationId)}/turns/${encodeURIComponent(turn.turn_id)}/analyze-error`,
-        { statement_index: statement.index },
+        { statement_index: statement.index, ...(modelId ? { model_id: modelId } : {}) },
         { timeoutMs: API_TIMEOUT_MS.longRunningJob },
       );
       setAnalysis({ status: "done", data });

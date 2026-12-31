@@ -1,4 +1,4 @@
-import type { ChatHistoryMatch, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
+import type { ChatHistoryMatch, ChatModelOption, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
 
 import type { OntologyGraph } from "./ontology/types";
 
@@ -1198,7 +1198,10 @@ export interface DbAdminChatTurn {
   explanation: string;
   warnings: string[];
   context_tables: string[];
+  /** 生成に使ったモデル。 */
   model: string;
+  /** 利用者が選んだモデル（空・この機能より前のターンは「既定」）。次の質問に引き継ぐ（D-7510）。 */
+  chat_model_id?: string;
   plan: DbAdminChatPlan;
   /** AI のエラー分析で直した SQL に置き換えると進む。 */
   revision: number;
@@ -1224,13 +1227,22 @@ export interface DbAdminChatConversation {
   id: string;
   title: string;
   created_at: string;
-  updated_at?: string;
+  /** 最後に質問した時刻。 */
+  updated_at: string;
+  /** 往復の数。 */
+  turn_count: number;
   /** 見ている利用者の会話か（system_admin が他の利用者の会話を見るときは false）。 */
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名。 */
   actor_display_name?: string;
   /** 検索で一致した所（検索の応答だけ。#7301）。 */
   match?: ChatHistoryMatch | null;
+}
+
+/** 選べる「回答するモデル」と、選ばないときに使うモデルの名前（D-7510）。 */
+export interface DbAdminChatModels {
+  models: ChatModelOption[];
+  default_model_name: string | null;
 }
 
 /** DB 管理チャットの会話の内容。 */

@@ -265,6 +265,7 @@ function HistoryBody({
                   data-surface-tint={current ? "accent" : undefined}
                   className={cn(
                     "grid grid-cols-[minmax(0,1fr)_auto] rounded-md transition-colors",
+                    // 1 行目は会話名と操作、2 行目から下は幅いっぱい（日時と往復の数を折り返さない。#7510）。
                     INFORMATION_LIST_ROW_CLASS,
                     current ? "bg-accent-subtle text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
                   )}
@@ -275,15 +276,17 @@ function HistoryBody({
                     disabled={disabled}
                     aria-current={current ? "true" : undefined}
                     className={cn(
-                      "min-w-0 gap-y-0.5 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60",
-                      excerpt ? "col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid" : "flex flex-col justify-center"
+                      "min-w-0 rounded-md px-3 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60",
+                      actions || excerpt
+                        ? "col-span-2 col-start-1 row-span-3 row-start-1 grid grid-cols-subgrid grid-rows-subgrid pb-2 pt-1"
+                        : "col-span-2 flex flex-col justify-center gap-y-0.5 py-2"
                     )}
                   >
-                    <span className="col-start-1 truncate font-medium" title={item.title}>
+                    <span className="col-start-1 self-center truncate font-medium" title={item.title}>
                       {item.match ? <CodepointHighlight text={item.title} ranges={item.match.title_ranges} /> : item.title}
                     </span>
                     {item.meta || item.badge ? (
-                      <span className="col-start-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
+                      <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
                         {item.meta ? <span>{item.meta}</span> : null}
                         {item.badge}
                       </span>
@@ -297,8 +300,7 @@ function HistoryBody({
                   {actions ? (
                     <div
                       className={cn(
-                        "mr-1 flex items-center gap-1 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
-                        excerpt ? "col-start-2 row-start-1 mt-2.5 self-start" : "self-center",
+                        "col-start-2 row-start-1 mr-1 mt-1 flex items-center gap-1 self-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
                         current && "sm:opacity-100"
                       )}
                     >

@@ -22,6 +22,7 @@ from pr_backend_core.observability.model_usage import (
     UsageMeasurement,
     parse_run_usage,
 )
+from pr_system_settings.chat_model import ChatModelOption
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -1135,6 +1136,8 @@ class DbAdminChatGenerateRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     conversation_id: str = Field(default="", max_length=64)
     client_turn_id: UUID
+    # 利用者が選んだ「回答するモデル」（空は既定のテキストモデル。D-7510）。
+    model_id: str = Field(default="", max_length=256)
 
 
 class DbAdminChatStatementPlan(BaseModel):
@@ -1245,6 +1248,8 @@ class DbAdminChatAnalyzeRequest(BaseModel):
     """DB 管理チャットの失敗の AI 分析。"""
 
     statement_index: int = Field(ge=1)
+    # 入力欄で選んでいる「回答するモデル」（空は既定のテキストモデル。D-7510）。
+    model_id: str = Field(default="", max_length=256)
 
 
 class DbAdminChatCorrectionAttempt(BaseModel):
@@ -1359,6 +1364,9 @@ class DbAdminChatTurn(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     context_tables: list[str] = Field(default_factory=list)
     model: str = ""
+    # 利用者が選んだモデル（空は「既定」）。会話の次の質問に引き継ぐ（D-7510）。
+    # 実際に使ったモデルは `model`。
+    chat_model_id: str = ""
     plan: DbAdminChatPlan
     # AI のエラー分析で直した SQL に置き換えると進む（画面の実行の状態を版ごとに分ける）。
     revision: int = 0
@@ -1386,7 +1394,9 @@ class DbAdminChatSummary(BaseModel):
     id: str
     title: str
     created_at: str
+    # 最後にターンを足した時刻（名前の変更では動かない）。
     updated_at: str = ""
+    turn_count: int = 0
     # 会話の持ち主（応答には出さない。表示名の解決と本人の会話の判定に使う）。
     actor_user_uuid: str = Field(default="", exclude=True)
     owned: bool = True
@@ -1396,8 +1406,15 @@ class DbAdminChatSummary(BaseModel):
     match: ChatHistoryMatch | None = None
 
 
+class DbAdminChatModels(BaseModel):
+    """DB 管理チャットで選べる「回答するモデル」と、選ばないときに使うモデルの名前（D-7510）。"""
+
+    models: list[ChatModelOption]
+    default_model_name: str | None = None
+
+
 class DbAdminChatPage(ChatHistoryPage[DbAdminChatSummary]):
-    """DB 管理チャットの会話の履歴の 1 ページ（新しい順。offset 型）。
+    """DB 管理チャットの会話の履歴の 1 ページ（最後の更新の順。offset 型）。
 
     期間（最後の更新が直近 N 日）は `history_days`（#2340）。
     """
