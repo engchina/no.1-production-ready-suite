@@ -2408,10 +2408,10 @@ export function SecurityDeepSecPage() {
                                           }
                                         />
                                         <fieldset className="grid gap-action">
-                                          <FieldLegend className="pb-text text-xs font-medium" required>
+                                          <FieldLegend className="text-xs font-medium" required>
                                             {t("security.deepsec.entitlements.columns")}
                                           </FieldLegend>
-                                          <div className="flex min-w-0 justify-start">
+                                          <div className="flex min-w-0 justify-start pt-text">
                                             <BulkSelectionActions
                                               selectLabel={t("common.selection.selectAll")}
                                               clearLabel={t("common.selection.clearAll")}
