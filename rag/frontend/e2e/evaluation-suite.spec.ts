@@ -368,6 +368,12 @@ test("Excel の形式でないファイルは検証に送らず欄の直下に�
     /Excel（.xlsx）のファイルを選んでください。/
   );
   expect(imports.requests).toHaveLength(0);
+
+  // 受け付けないファイルに選び直したら、前の Excel では評価を始めない。
+  await uploadEvaluationExcel(page, "cases.xlsx");
+  await expect(page.getByTestId("evaluation-request")).toContainText("cases.xlsx を選択中");
+  await uploadEvaluationExcel(page, "cases.csv");
+  await expect(page.getByTestId("evaluation-request")).not.toContainText("cases.xlsx");
 });
 
 test("プロファイルより先に Excel を選ぶと、選んだ時点で検証し、変えたら検証し直す", async ({ page }) => {

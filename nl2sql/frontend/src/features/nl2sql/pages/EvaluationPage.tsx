@@ -544,7 +544,8 @@ export function EvaluationPage() {
                   required
                   disabled={conditionsLocked}
                   dataTestId="quality-evaluation-file"
-                  onReject={(reason) =>
+                  onReject={(reason) => {
+                    importMutation.reset();
                     setFormErrors((current) => ({
                       ...current,
                       file:
@@ -553,8 +554,8 @@ export function EvaluationPage() {
                               formats: XLSX_TEMPLATE_FILE_FORMATS.formatLabel,
                             })
                           : t("qualityEvaluation.file.invalidExtension"),
-                    }))
-                  }
+                    }));
+                  }}
                   onFiles={([selected]) => {
                     const code = validateQualityEvaluationInput({
                       profileId,

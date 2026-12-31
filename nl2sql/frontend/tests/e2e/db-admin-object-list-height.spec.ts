@@ -2920,6 +2920,14 @@ test("Excel/CSV 取込フォームは取込方法を表示せずファイル選�
 
   const fileFieldBox = await fileField.boundingBox();
   const filePickerBox = await fileField.getByTestId("table-import-file-field-dropzone").boundingBox();
+  const fillsAvailableWidth = await fileField.evaluate((element) => {
+    const parent = element.parentElement;
+    return Boolean(
+      parent &&
+        Math.abs(element.getBoundingClientRect().width - parent.getBoundingClientRect().width) <= 1
+    );
+  });
+  expect(fillsAvailableWidth).toBe(true);
   // 大きい枠は欄の幅いっぱい。クリアは、選んだときだけラベルの行の右に出す（D-7500）。
   expect(fileFieldBox).not.toBeNull();
   expect(filePickerBox).not.toBeNull();

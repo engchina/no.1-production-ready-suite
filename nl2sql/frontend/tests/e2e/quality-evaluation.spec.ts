@@ -1360,7 +1360,12 @@ test("受け付けないファイルに選び直したら、前の Excel では�
   await input.setInputFiles({ name: "quality-cases.xlsx", mimeType, buffer: Buffer.from("mock xlsx") });
   await expect(page.getByTestId("quality-evaluation-file")).toContainText("quality-cases.xlsx を選択中");
   await input.setInputFiles({ name: "too-large.xlsx", mimeType, buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
-  await expect(input).toHaveAccessibleDescription(/10 ?MB/);
+  await expect(input).toHaveAccessibleDescription(/上限 10 MiB を超えています/);
+  await expect(page.getByTestId("quality-evaluation-file")).not.toContainText("quality-cases.xlsx");
+  // 形式の違うファイルでも同じ。
+  await input.setInputFiles({ name: "quality-cases.xlsx", mimeType, buffer: Buffer.from("mock xlsx") });
+  await expect(page.getByTestId("quality-evaluation-file")).toContainText("quality-cases.xlsx を選択中");
+  await input.setInputFiles({ name: "cases.csv", mimeType: "text/csv", buffer: Buffer.from("a") });
   await expect(page.getByTestId("quality-evaluation-file")).not.toContainText("quality-cases.xlsx");
   await page.getByRole("button", { name: "評価を開始" }).click();
   await expect(input).toBeFocused();
