@@ -92,7 +92,7 @@ export function KnowledgeBaseScopePicker({
   const noKnowledgeBases = !choices.isPending && !choices.isError && choices.total === 0;
 
   return (
-    <div className={cn("space-y-2", className)} data-testid="knowledge-base-scope-picker">
+    <div className={cn("space-y-action", className)} data-testid="knowledge-base-scope-picker">
       {choices.loadFailed ? (
         // 候補を読み取れないまま「有効なナレッジベースがありません」と見せず、欄の位置に失敗と再試行を出す（#4817）。
         <DataLoadFailure
@@ -105,7 +105,7 @@ export function KnowledgeBaseScopePicker({
       ) : choices.isPending ? (
         // 欄と同じ高さを確保し、読み込みの後に下の内容を動かさない（#7089）。
         <>
-          <div className="space-y-1.5">
+          <div className="space-y-action">
             <FieldSkeleton
               searchable
               fieldLabel={label}

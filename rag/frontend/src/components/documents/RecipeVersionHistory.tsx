@@ -96,7 +96,7 @@ export function ServingVersionNotice({
   const candidate = history.data?.versions.find((version) => version.state === "candidate");
   const building = buildingVersionText(recipe);
   return (
-    <div className="space-y-1">
+    <div className="space-y-text">
       <p>
         {serving
           ? t("documents.versions.servingNow", {
@@ -205,8 +205,8 @@ export function RecipeVersionHistory({
       render: (version) => {
         const badge = STATE_BADGE[version.state];
         return (
-          <span className="block space-y-1">
-            <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="block space-y-text">
+            <span className="inline-flex flex-wrap items-center gap-action">
               <span className="tnum font-medium text-fg">{versionLabel(version)}</span>
               <StatusBadge variant={badge.variant} label={t(badge.label)} />
             </span>
@@ -335,7 +335,7 @@ export function RecipeVersionHistory({
       closeLabel={t("common.dismiss")}
       id="recipe-version-history"
     >
-      <div className="space-y-4" data-testid="recipe-version-history">
+      <div className="space-y-block" data-testid="recipe-version-history">
         {data ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {data.retained_versions > 0 && data.retention_days > 0
@@ -358,7 +358,7 @@ export function RecipeVersionHistory({
           <ApiErrorState error={discard.error} fallback={t("documents.versions.discardError")} />
         ) : null}
         {open && history.isPending ? (
-          <div className="space-y-2">
+          <div className="space-y-action">
             <TimedLoadingState
               label={t("documents.versions.loading")}
               operationKey={`recipe-versions:${recipeId}`}
@@ -431,7 +431,7 @@ function VersionComparison({
   return (
     <section
       ref={sectionRef}
-      className="min-w-0 space-y-3 border-t border-border pt-4"
+      className="min-w-0 space-y-block border-t border-border pt-block"
       aria-labelledby="recipe-version-comparison"
       data-testid="recipe-version-comparison"
     >

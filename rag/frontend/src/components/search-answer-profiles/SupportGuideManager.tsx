@@ -81,7 +81,7 @@ function SupportGuideList({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-block">
       <p className="text-xs leading-relaxed text-fg-muted">
         <MessageText text={t("supportGuides.hint")} />
       </p>

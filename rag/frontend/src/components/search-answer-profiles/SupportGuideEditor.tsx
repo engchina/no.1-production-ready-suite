@@ -151,7 +151,7 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
   if (failure.kind === "refused") {
     return (
       <Banner severity="danger" title={failure.message}>
-        <ul className="list-disc space-y-1 pl-5" data-testid="support-guide-refused-issues">
+        <ul className="list-disc space-y-text pl-5" data-testid="support-guide-refused-issues">
           {failure.details.map((detailText, index) => (
             <li key={`${index}-${detailText}`} className="break-words">
               <MessageText text={detailText} />
@@ -162,10 +162,10 @@ function SupportGuideFailure({ failure, onReload }: { failure: Failure; onReload
     );
   }
   return (
-    <div className="space-y-1">
+    <div className="space-y-text">
       <FormStatus tone="danger" message={failure.message} />
       {failure.details.length > 0 ? (
-        <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
+        <ul className="list-disc space-y-text pl-5 text-sm text-fg">
           {failure.details.map((detailText, index) => (
             <li key={`${index}-${detailText}`} className="break-words">
               <MessageText text={detailText} />
@@ -190,11 +190,11 @@ function SupportGuideHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       <BackButton disabled={backDisabled} onClick={() => void onBack()}>
         {t("supportGuides.editor.back")}
       </BackButton>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-action">
         <h4
           id="support-guide-editor-title"
           ref={focusOnMount}
@@ -245,7 +245,7 @@ export function SupportGuideEditor({
   const loadError = guideId ? initialLoadError(query) : null;
   if (guideId && (loadError || !query.data)) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-block">
         <SupportGuideHeader title={t("supportGuides.title")} onBack={onClose} />
         <ErrorState
           message={errorMessage(loadError, t("supportGuides.editor.loadError"))}
@@ -444,7 +444,7 @@ function SupportGuideForm({
 
   return (
     <section
-      className="min-w-0 space-y-5"
+      className="min-w-0 space-y-block"
       aria-labelledby="support-guide-editor-title"
       data-testid="support-guide-editor"
     >
@@ -464,7 +464,7 @@ function SupportGuideForm({
       </SupportGuideHeader>
 
       <fieldset disabled={busy} className="min-w-0">
-        <div data-fieldset-body className="space-y-6">
+        <div data-fieldset-body className="space-y-section">
           <FormGrid columns={1}>
             <TextField
               id={fieldId("title")}
@@ -493,7 +493,7 @@ function SupportGuideForm({
 
           <FormSection title={t("supportGuides.section.questions")} help={t("supportGuides.section.questionsHelp")}>
             {form.questions.length > 0 ? (
-              <ol className="space-y-3" data-testid="support-guide-questions">
+              <ol className="space-y-block" data-testid="support-guide-questions">
                 {form.questions.map((row, index) => (
                   <Row
                     key={row.key}
@@ -512,11 +512,11 @@ function SupportGuideForm({
                         onChange={(event) => updateQuestion(row.key, { question: event.target.value })}
                       />
                       <Fieldset legend={t("supportGuides.field.options")} required>
-                        <div className="space-y-2">
+                        <div className="space-y-action">
                           {row.options.map((option, optionIndex) => {
                             const name = t("supportGuides.field.option", { n: optionIndex + 1 });
                             return (
-                              <div key={option.key} className="flex items-start gap-2">
+                              <div key={option.key} className="flex items-start gap-action">
                                 <TextField
                                   id={fieldId("option", option.key)}
                                   width="md"
@@ -575,7 +575,7 @@ function SupportGuideForm({
           </FormSection>
 
           <FormSection title={t("supportGuides.section.steps")}>
-            <ol className="space-y-3" data-testid="support-guide-steps">
+            <ol className="space-y-block" data-testid="support-guide-steps">
               {form.steps.map((row, index) => (
                 <Row
                   key={row.key}
@@ -608,13 +608,13 @@ function SupportGuideForm({
                     />
                     {cases.length > 0 ? (
                       <Fieldset legend={t("supportGuides.field.cases")} helper={t("supportGuides.field.casesHelp")}>
-                        <div className="space-y-2">
+                        <div className="space-y-action">
                           {cases.map((question) => (
                             <div
                               key={question.key}
                               role="group"
                               aria-label={question.question}
-                              className="flex flex-wrap items-center gap-2"
+                              className="flex flex-wrap items-center gap-action"
                             >
                               <span className="text-xs text-fg-muted">{question.question}</span>
                               {question.options.map((option) => {
@@ -649,20 +649,20 @@ function SupportGuideForm({
                       legend={t("supportGuides.field.references")}
                       helper={t("supportGuides.field.referencesHelp")}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-action">
                         {row.references.map((reference) => {
                           const sheets = isSpreadsheet(reference);
                           const location = fieldId("location", reference.key);
                           return (
                             <div
                               key={reference.key}
-                              className="flex flex-col gap-2 rounded-md border border-border p-2 sm:flex-row sm:items-end"
+                              className="flex flex-col gap-action rounded-md border border-border p-frame sm:flex-row sm:items-end"
                               data-testid="support-guide-reference"
                             >
                               <p className="min-w-0 flex-1 break-words text-sm text-fg sm:self-center">
                                 {reference.title || reference.documentId}
                               </p>
-                              <div className="flex items-end gap-2">
+                              <div className="flex items-end gap-action">
                                 <TextField
                                   id={location}
                                   width={sheets ? "md" : "sm"}
@@ -743,7 +743,7 @@ function SupportGuideForm({
         </div>
       </fieldset>
 
-      <div className="space-y-3">
+      <div className="space-y-block">
         <FormActionBar
           ariaLabel={t("supportGuides.editor.formActions")}
           testId="support-guide-form-actions"
@@ -775,7 +775,7 @@ function SupportGuideForm({
       </div>
 
       {detail ? (
-        <div className="space-y-3">
+        <div className="space-y-block">
           <Disclosure summary={t("supportGuides.try.title")} data-testid="support-guide-try-panel">
             <SupportGuideDraftTry
               searchAnswerProfileId={searchAnswerProfileId}
@@ -828,8 +828,8 @@ function SupportGuideForm({
 
 function FormSection({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
   return (
-    <section className="min-w-0 space-y-3">
-      <div className="space-y-0.5">
+    <section className="min-w-0 space-y-block">
+      <div className="space-y-text">
         <h5 className="text-sm font-semibold text-fg">{title}</h5>
         {help ? <p className="text-xs leading-relaxed text-fg-muted">{help}</p> : null}
       </div>
@@ -873,8 +873,8 @@ function Row({
     },
   ];
   return (
-    <li className="min-w-0 space-y-3 rounded-md border border-border bg-surface p-3" aria-label={name}>
-      <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-2">
+    <li className="min-w-0 space-y-block rounded-md border border-border bg-surface p-frame" aria-label={name}>
+      <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-action">
         <p className="min-w-0 flex-1 text-sm font-medium text-fg">{name}</p>
         {/* 手順が 1 つだけのときは、できる操作が無いのでメニューを出さない。 */}
         {actions.some((action) => !action.disabled) ? (
@@ -914,7 +914,7 @@ function SupportGuideHistory({
   // ガイドごとに 1 ページ目から。ページと表示件数は作業状態に残す（#1891）。
   const paging = useClientListPaging("supportGuides.revisionsPaging", `${searchAnswerProfileId}:${detail.guide_id}`);
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-block">
       <div>
         {/* 公開の履歴は直近 N 版（RAG_SUPPORT_GUIDE_MAX_PUBLISHED_REVISIONS。公開中の版は常に残る。#2356）。 */}
         {detail.max_published_revisions ? (
@@ -998,15 +998,15 @@ function SupportGuideHistory({
       {tableResult ? <div data-testid="support-guide-history-result">{tableResult}</div> : null}
       {viewRevision != null ? (
         <section
-          className="min-w-0 space-y-3"
+          className="min-w-0 space-y-block"
           aria-labelledby="support-guide-revision-view"
           data-testid="support-guide-revision-view"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-action">
             <h5 id="support-guide-revision-view" className="text-sm font-semibold text-fg">
               {t("supportGuides.history.viewTitle", { revision: viewRevision })}
             </h5>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-action">
               {viewRevision !== detail.published_revision ? (
                 <Button
                   size="sm"

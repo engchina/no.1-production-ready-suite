@@ -65,8 +65,8 @@ export function LanguagePackRecipeSummary({ documentId, fileName, use, recipe, c
   const status = languagePackRecipeSummaryStatus(use, state);
   const version = languagePackDisplayVersion(state);
   const needsAction = languagePackNeedsAction(status);
-  return <div className="mt-3 space-y-1 border-t border-border pt-3" data-testid="document-language-pack" data-state={state.kind} data-status={status}>
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+  return <div className="space-y-text border-t border-border pt-block" data-testid="document-language-pack" data-state={state.kind} data-status={status}>
+    <div className="flex flex-wrap items-center gap-x-action gap-y-text">
       <span className="text-sm font-medium text-fg">{version === null ? t("settings.language.release.summary") : t("settings.language.release.summaryVersion", { version })}</span>
       <LanguagePackStatusBadge status={status} />
       {!canManage && needsAction ? <span className="text-xs text-fg-muted" data-testid="document-language-pack-ask-admin">{t("settings.language.release.askAdmin")}</span> : null}
@@ -76,9 +76,9 @@ export function LanguagePackRecipeSummary({ documentId, fileName, use, recipe, c
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="min-w-0">
+  return <div className="space-y-text min-w-0">
     <dt className="text-xs text-fg-muted">{label}</dt>
-    <dd className="mt-0.5 break-words text-sm text-fg">{children}</dd>
+    <dd className="break-words text-sm text-fg">{children}</dd>
   </div>;
 }
 
@@ -122,7 +122,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
   };
   const recorded = state.kind !== "unrecorded" && state.kind !== "firstBuild" && active?.release_id ? active : null;
   return <Disclosure variant="plain" size="sm" summary={t("settings.language.release.detailsToggle")} open={open} onOpenChange={setOpen} summaryProps={{ "data-testid": "document-language-pack-details-toggle" }} data-testid="document-language-pack-details">
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+    <dl className="grid grid-cols-1 gap-block sm:grid-cols-2 xl:grid-cols-3">
       <Fact label={t("settings.language.release.activeIndex")}>{active ? state.kind === "unrecorded" ? t("settings.language.release.unrecordedActive") : `v${active.version}` : t("settings.language.release.notBuilt")}</Fact>
       {state.kind === "built" ? <Fact label={t("settings.language.release.relationLabel")}>{t(`settings.language.release.relation.${state.relation}`)}</Fact> : null}
       {target ? <Fact label={t("settings.language.release.targetVersionLabel")}>{target.version === null ? t("settings.language.release.versionUnknown") : `v${target.version}`}</Fact> : null}
@@ -135,7 +135,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
     {reviewable ? <div><Button variant="secondary" size="sm" onClick={() => setReview(reviewKey)}>{t(pair ? "settings.language.release.review" : "settings.language.release.reviewReprocess")}</Button></div> : null}
     {reviewed && !pair ? <Banner severity="warning" title={t("settings.language.release.unrecordedActive")}>{t("settings.language.release.unrecordedHelp")}</Banner>
       : reviewed && pair ? comparison.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="document-language-diff"><Skeleton className="h-20 w-full" /></TimedLoadingState> : comparison.isError ? unreadable ? <Banner severity="warning" title={t("settings.language.release.unreadableTitle")}>{t("settings.language.release.unreadableHelp")}</Banner> : <ApiErrorState error={comparison.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparison.refetch()} /> : <LanguagePackComparison comparison={comparison.data} /> : null}
-    {canReprocess ? <div className="space-y-3">
+    {canReprocess ? <div className="space-y-block">
       <SelectField id={`recipe-${recipe.recipe_id}-language-phase`} label={t("settings.language.release.startPhase")} value={startPhase} required width="md" options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...(unreadable ? UNREADABLE_START_PHASES : ALL_START_PHASES).map((value) => ({ value, label: t(phaseLabelKey(value)) }))]} onValueChange={(value) => setPhase(value as IngestionJobPhase)} helper={t("settings.language.release.processingHelp")} />
       <Button variant="secondary" icon={RefreshCw} disabled={!startPhase || processing || (comparison.isError && !unreadable) || comparison.isFetching} loading={enqueue.isPending} onClick={() => void execute()}>{t("flow.reprocess.confirm")}</Button>
     </div> : null}

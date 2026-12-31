@@ -136,11 +136,11 @@ export function EvaluationSettingsClient() {
     <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-action">
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <ClipboardCheck size={20} aria-hidden />
             </div>
-            <div>
+            <div className="space-y-text">
               <CardTitle>{t("settings.evaluation.overview.title")}</CardTitle>
               <CardDescription>{t("settings.evaluation.overview.description")}</CardDescription>
             </div>
@@ -218,25 +218,27 @@ function SuiteMetrics({ suite }: { suite: EvaluationSuiteStatusData | null }) {
   return (
     <section
       aria-labelledby="settings-evaluation-metrics-title"
-      className="min-w-0"
+      className="space-y-block min-w-0"
       data-testid="settings-evaluation-metrics"
     >
       <h2 id="settings-evaluation-metrics-title" className="text-sm font-semibold text-fg">
         {t("settings.evaluation.metrics.title", { suite: suiteLabel(suite.name) })}
       </h2>
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-block lg:grid-cols-2">
         {EVALUATION_PERSPECTIVES.map((perspective) => (
-          <div key={perspective.id} className="min-w-0">
-            <h3 className="text-sm font-semibold text-fg">{perspectiveLabel(perspective.id)}</h3>
-            <p className="text-xs text-fg-muted">{perspectiveDescription(perspective.id)}</p>
-            <dl className="mt-2 space-y-2">
+          <div key={perspective.id} className="min-w-0 space-y-action">
+            <div className="space-y-text">
+              <h3 className="text-sm font-semibold text-fg">{perspectiveLabel(perspective.id)}</h3>
+              <p className="text-xs text-fg-muted">{perspectiveDescription(perspective.id)}</p>
+            </div>
+            <dl className="space-y-action">
               {perspective.metrics.map((metric) => (
                 <div
                   key={metric}
-                  className="rounded-md border border-border bg-surface px-3 py-2"
+                  className="space-y-text rounded-md border border-border bg-surface px-frame py-action"
                   data-testid={`settings-evaluation-metric-${metric}`}
                 >
-                  <dt className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="flex flex-wrap items-center justify-between gap-action">
                     <span className="text-sm font-medium text-fg">{metricLabel(metric)}</span>
                     <span className="tnum text-sm font-semibold text-accent-fg">
                       {t("evaluation.metric.threshold", {
@@ -244,7 +246,7 @@ function SuiteMetrics({ suite }: { suite: EvaluationSuiteStatusData | null }) {
                       })}
                     </span>
                   </dt>
-                  <dd className="mt-1 space-y-1.5 text-xs leading-relaxed text-fg-muted">
+                  <dd className="space-y-action text-xs leading-relaxed text-fg-muted">
                     <p><MessageText text={metricDescription(metric)} /></p>
                     {STANDARD_ANSWER_METRICS.has(metric) ? (
                       <StatusBadge

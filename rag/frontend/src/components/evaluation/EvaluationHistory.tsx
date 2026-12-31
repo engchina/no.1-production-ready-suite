@@ -94,7 +94,7 @@ export function EvaluationHistory({
     <>
       <Card className="min-w-0" data-testid="evaluation-history">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-action">
             <History size={16} className="text-accent-fg" aria-hidden />
             {t("evaluation.history.title")}
           </CardTitle>

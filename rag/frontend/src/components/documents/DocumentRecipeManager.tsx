@@ -244,11 +244,10 @@ export function DocumentRecipeManager({
         if (event.target === event.currentTarget) dialogRef.current?.close();
       }}
     >
-      <div className="p-5">
+      <div className="space-y-block p-card">
         <h2 className="text-base font-semibold">{t("documents.recipes.addTitle")}</h2>
         <RadioOptionGroup<AddMode>
           id="recipe-add-mode"
-          className="mt-4"
           legend={t("documents.recipes.addDescription")}
           options={[
             ...(selected
@@ -265,7 +264,7 @@ export function DocumentRecipeManager({
             message={operationErrorMessage(createRecipe.error, t("documents.recipes.createFailed"))}
           />
         ) : null}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="flex justify-end gap-action">
           <Button type="button" variant="ghost" onClick={() => dialogRef.current?.close()}>
             {t("common.cancel")}
           </Button>
@@ -279,14 +278,14 @@ export function DocumentRecipeManager({
 
   if (loading) {
     return (
-      <section aria-label={t("documents.recipes.title")} className="space-y-3">
+      <section aria-label={t("documents.recipes.title")} className="space-y-block">
         <TimedLoadingState
           label={t("documents.recipes.loading")}
           operationKey="document-recipes-load"
           testId="document-recipes-loading"
         >
           <Skeleton className="h-9 w-48" />
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-block sm:grid-cols-2 xl:grid-cols-3">
             <Skeleton className="h-28" />
             <Skeleton className="hidden h-28 sm:block" />
           </div>
@@ -298,7 +297,7 @@ export function DocumentRecipeManager({
   if (error) {
     return (
       <Banner severity="warning" title={t("documents.recipes.loadError")}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-block">
           <p><MessageText text={error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")} /></p>
           <Button type="button" variant="secondary" size="sm" onClick={onRetry} icon={RotateCcw}>
             {t("common.retry")}
@@ -310,8 +309,8 @@ export function DocumentRecipeManager({
 
   if (!selected) {
     return (
-      <section aria-label={t("documents.recipes.title")} className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section aria-label={t("documents.recipes.title")} className="space-y-block">
+        <div className="flex flex-wrap items-center justify-between gap-block">
           <FormStatus tone="info" message={t("documents.recipes.empty")} />
           <Button type="button" variant="secondary" size="sm" onClick={openAddDialog} icon={Plus}>
             {t("documents.recipes.add")}
@@ -376,19 +375,19 @@ export function DocumentRecipeManager({
   ];
 
   return (
-    <section aria-label={t("documents.recipes.title")} className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
+    <section aria-label={t("documents.recipes.title")} className="space-y-block">
+      <div className="flex flex-wrap items-start justify-between gap-block">
+        <div className="space-y-text">
+          <div className="flex items-center gap-action">
             <Settings2 size={16} className="text-accent-fg" aria-hidden />
             <h2 className="text-sm font-semibold text-fg">
               {t("documents.recipes.title")}
             </h2>
-            <span data-surface-tint="neutral" className="tnum rounded-md bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted">
+            <span data-surface-tint="neutral" className="tnum rounded-md bg-surface-hover px-action py-text text-xs font-medium text-fg-muted">
               {t("documents.recipes.count", { count: recipes.length })}
             </span>
           </div>
-          <p className="mt-1 text-xs text-fg-muted">
+          <p className="text-xs text-fg-muted">
             {atMaximum ? t("documents.recipes.max") : t("documents.recipes.subtitle")}
           </p>
         </div>
@@ -417,7 +416,7 @@ export function DocumentRecipeManager({
         />
       </div>
 
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-3">
+      <div className="hidden gap-block sm:grid sm:grid-cols-2 xl:grid-cols-3">
         {recipes.map((recipe) => (
           <RecipeCard
             key={recipe.recipe_id}
@@ -428,16 +427,16 @@ export function DocumentRecipeManager({
         ))}
       </div>
 
-      <div className="rounded-lg border border-border bg-surface p-3 sm:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-block rounded-lg border border-border bg-surface p-frame">
+        <div className="flex flex-wrap items-start justify-between gap-block">
+          <div className="space-y-text">
+            <div className="flex flex-wrap items-center gap-action">
               <h3 className="text-sm font-semibold text-fg">{recipeName(selected)}</h3>
               {/* 実行中の工程のスピナーは下の工程の丸が出す（同じ処理のスピナーは 1 つ。#416）。 */}
               <RecipeStatusBadge recipe={selected} spin={false} />
               {selected.needs_reprocessing ? (
-                <span className="inline-flex items-center gap-1">
-                  <span data-surface-tint="warning" className="rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-medium text-warning-fg">
+                <span className="inline-flex items-center gap-text">
+                  <span data-surface-tint="warning" className="rounded-full bg-warning-subtle px-action py-text text-xs font-medium text-warning-fg">
                     {t("documents.recipes.reprocess")}
                   </span>
                   <InfoTip label={t("documents.recipes.reprocess.info")} content={recipeReprocessingReason(selected)} />
@@ -445,7 +444,7 @@ export function DocumentRecipeManager({
               ) : null}
             </div>
             <RecipeLayerStatusChips statuses={layerStatuses} />
-            <p className="mt-1 text-xs text-fg-muted">
+            <p className="text-xs text-fg-muted">
               {t("documents.recipes.updated", { time: formatDateTime(selected.updated_at) })}
             </p>
           </div>
@@ -468,7 +467,6 @@ export function DocumentRecipeManager({
             失敗の原因本文は上部の状態メッセージスロット(DocumentWorkspace)が正本(messaging-spec §9 P2)。
             再処理の job が順番待ち・実行中の間は、前回の失敗を出さない(#2687)。 */}
         <CombinedBanner
-          className="mt-3"
           items={[
             recipeHasVersionInProgress(selected)
               ? {
@@ -525,7 +523,7 @@ export function DocumentRecipeManager({
         ) : null}
         {reprocessResult ? <div data-testid="document-recipe-reprocess-result">{reprocessResult}</div> : null}
 
-        <div className="mt-4">
+        <div>
           <DocumentProcessingConfigPanel
             documentId={documentId}
             recipeId={selected.recipe_id}
@@ -576,22 +574,22 @@ function RecipeCard({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "min-w-0 rounded-lg border p-3 text-left transition-colors",
+        "min-w-0 space-y-action rounded-lg border p-frame text-left transition-colors",
         selected
           ? "border-accent-emphasis bg-accent-subtle shadow-sm"
           : "border-border bg-surface hover:border-accent-emphasis hover:bg-surface-hover"
       )}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-action">
         <span className="font-semibold text-fg">{recipeName(recipe)}</span>
         <span className="tnum text-xs font-medium text-fg-muted">{completed}/4</span>
       </div>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="flex items-center gap-action">
         {/* 選んでいるレシピは、下の詳細の工程の丸がスピナーを出す（同じ処理のスピナーは 1 つ。#416）。 */}
         <RecipeStatusBadge recipe={recipe} spin={!selected} />
       </div>
       {/* 完了した工程の数は上の「{completed}/4」で読める（role のない div の aria-label は読み上げられない）。 */}
-      <div className="mt-3 grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-4 gap-text">
         {PHASES.map(({ phase }) => {
           const step = recipe.steps.find((item) => item.phase === phase);
           return (
@@ -619,11 +617,11 @@ function RecipeCard({
 
 function RecipeSteps({ recipe }: { recipe: DocumentRecipeView }) {
   return (
-    <ol className="mt-4 grid grid-cols-4 gap-1" aria-label={t("documents.recipes.title")}>
+    <ol className="grid grid-cols-4 gap-text" aria-label={t("documents.recipes.title")}>
       {PHASES.map(({ phase, label, shortLabel }, index) => {
         const step = recipe.steps.find((item) => item.phase === phase);
         return (
-          <li key={phase} className="relative min-w-0 text-center">
+          <li key={phase} className="space-y-action relative min-w-0 text-center">
             {index > 0 ? (
               <span className="absolute right-1/2 top-3 h-px w-full bg-border" aria-hidden />
             ) : null}
@@ -635,7 +633,7 @@ function RecipeSteps({ recipe }: { recipe: DocumentRecipeView }) {
             >
               <StepIcon step={step} />
             </span>
-            <span className="mt-1.5 block min-h-7 px-0.5 text-xs leading-3 text-fg-muted sm:text-xs sm:leading-4">
+            <span className="block min-h-7 px-text text-xs leading-3 text-fg-muted sm:text-xs sm:leading-4">
               <span className="sm:hidden">{t(shortLabel)}</span>
               <span className="hidden sm:inline">{t(label)}</span>
             </span>
@@ -664,7 +662,7 @@ function QueueWaitNote({ wait }: { wait: QueueWaitView }) {
   const elapsed = queueElapsedText(wait, nowMs);
   return (
     <p
-      className="mt-3 flex items-start gap-1.5 text-xs text-fg-muted"
+      className="flex items-start gap-action text-xs text-fg-muted"
       data-testid="recipe-queue-wait"
     >
       <span className="pr-icon-line text-info-fg">
@@ -711,7 +709,7 @@ function RecipeStatusBadge({ recipe, spin = true }: { recipe: DocumentRecipeView
   return (
     <span
       data-surface-tint={surfaceTintFor(status.className)}
-      className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", status.className)}
+      className={cn("inline-flex items-center gap-text rounded-full px-action py-text text-xs font-medium", status.className)}
     >
       {/* 回すアイコンは共有の Spinner（全周トラック・180 度対称のアーク・reduced-motion 対応。#395 / #1180） */}
       {/* eslint-disable-next-line no-restricted-syntax -- 実行の状態の badge の印（読み込みの表示ではない）。 */}
@@ -746,7 +744,7 @@ const LAYER_STATUS_TONES: Record<DocumentLayerStatusName, string> = {
 function RecipeLayerStatusChips({ statuses }: { statuses: RecipeLayerStatusView[] }) {
   if (!statuses.length) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="recipe-layer-statuses">
+    <div className="flex flex-wrap items-center gap-action" data-testid="recipe-layer-statuses">
       {statuses.map((entry) => (
         <span
           key={entry.layer}
@@ -755,7 +753,7 @@ function RecipeLayerStatusChips({ statuses }: { statuses: RecipeLayerStatusView[
           data-testid={`recipe-layer-${entry.layer}`}
           data-rebuild-required={entry.rebuildRequired ? "true" : undefined}
           className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+            "inline-flex items-center gap-text rounded-full px-action py-text text-xs font-medium",
             entry.rebuildRequired
               ? "bg-warning-subtle text-warning-fg"
               : LAYER_STATUS_TONES[entry.status]
@@ -916,7 +914,7 @@ function RecipeComparison({
       : []
   );
   return (
-    <div className="mt-4 border-t border-border pt-4">
+    <div className="space-y-action border-t border-border pt-block">
       <Button
         type="button"
         variant="ghost"
@@ -926,10 +924,10 @@ function RecipeComparison({
         {t("documents.experiment.compare.title")}
       </Button>
       {targets.length < 2 ? (
-        <p className="mt-1 text-xs text-fg-muted">{t("documents.recipes.compareNeedsTwo")}</p>
+        <p className="text-xs text-fg-muted">{t("documents.recipes.compareNeedsTwo")}</p>
       ) : null}
       {open ? (
-        <div className="mt-3">
+        <div>
           <RetrievalComparison
             idPrefix="recipe-compare"
             documentId={documentId}

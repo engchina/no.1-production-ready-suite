@@ -157,9 +157,11 @@ export function SectionRulesEditor() {
   ];
 
   return (
-    <div className="space-y-4" data-testid="section-rules-editor">
-      <p className="text-xs text-fg-muted">{t("sectionRules.description")}</p>
-      <p className="text-xs text-fg-muted">{t("sectionRules.scopeHint")}</p>
+    <div className="space-y-block" data-testid="section-rules-editor">
+      <div className="space-y-text">
+        <p className="text-xs text-fg-muted">{t("sectionRules.description")}</p>
+        <p className="text-xs text-fg-muted">{t("sectionRules.scopeHint")}</p>
+      </div>
       {/* 方式と規則の行はフォームの最大幅まで（パターンの欄が 1920px で伸びすぎない。#1891）。 */}
       <FormGrid columns={1}>
         <SelectField
@@ -175,11 +177,11 @@ export function SectionRulesEditor() {
         {current.mode === "parser" ? (
           <p className="text-sm text-fg-muted"><MessageText text={t("sectionRules.parserHint")} /></p>
         ) : current.mode !== "custom" ? (
-          <div className="space-y-2">
+          <div className="space-y-action">
             <p className="text-sm text-fg-muted">{t("sectionRules.presetHint")}</p>
             <ul className="divide-y divide-border rounded-md border border-border bg-surface">
               {presetRules.map((rule) => (
-                <li key={rule.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                <li key={rule.name} className="flex flex-wrap items-center gap-x-block gap-y-text px-frame py-action text-sm">
                   <span className="font-medium text-fg">{rule.name}</span>
                   <span className="text-xs text-fg-muted">{t("sectionRules.level", { level: rule.level })}</span>
                   <code className="break-all text-xs text-fg-muted">{rule.pattern}</code>
@@ -198,14 +200,14 @@ export function SectionRulesEditor() {
           </div>
         ) : (
           <Disclosure summary={t("sectionRules.customDetails")} defaultOpen>
-          <div className="space-y-2">
+          <div className="space-y-action">
             <p className="text-sm text-fg-muted"><MessageText text={t("sectionRules.customHint")} /></p>
             {current.rules.length > 0 ? (
               // 1 行に 1 規則の欄を並べる表の形の編集の行（名前 sm・パターンは残りの幅・階層 xs）なので、欄の幅の段の
               // 検査（findFieldsOffWidthScale）の対象から外す（表の中の欄と同じ扱い。#1891）。
               // 規則の数に上限が無いので、高い行の一覧の高さで止める（上限の無いフォームの繰り返し。#4636）。
               <ListScrollRegion size="card" label={listScrollLabel(t("sectionRules.list.label"))}>
-              <ol className="space-y-2" aria-label={t("sectionRules.list.label")} data-field-width-exempt="">
+              <ol className="space-y-action" aria-label={t("sectionRules.list.label")} data-field-width-exempt="">
                 {current.rules.map((rule, index) => {
                   const rowErrors = submitted ? errors[index] : undefined;
                   const name = rule.name.trim() || t("sectionRules.untitled");
@@ -213,7 +215,7 @@ export function SectionRulesEditor() {
                     // 並べ替えで行が動くので、位置と名前を key にする（同じ名前の規則も並べられる）。
                     <li
                       key={`${index}-${rule.name}`}
-                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2 rounded-md border border-border bg-surface p-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_8rem_auto_auto]"
+                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-action rounded-md border border-border bg-surface p-frame sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_8rem_auto_auto]"
                     >
                       <div className="col-span-3 sm:col-span-1">
                         <TextField
@@ -247,7 +249,7 @@ export function SectionRulesEditor() {
                         options={LEVEL_OPTIONS}
                         onValueChange={(value) => updateRule(index, { level: Number(value) })}
                       />
-                      <label className="flex items-center gap-2 pt-6 text-xs text-fg-muted">
+                      <label className="flex items-center gap-action pt-section text-xs text-fg-muted">
                         <Switch
                           checked={rule.enabled}
                           aria-label={t("sectionRules.field.enabledAria", { name })}
@@ -255,7 +257,7 @@ export function SectionRulesEditor() {
                         />
                         {t("sectionRules.field.enabled")}
                       </label>
-                      <div className="pt-6">
+                      <div className="pt-section">
                         <RowActionMenu
                           actions={rowActions(index)}
                           ariaLabel={t("sectionRules.actions.aria", { name })}

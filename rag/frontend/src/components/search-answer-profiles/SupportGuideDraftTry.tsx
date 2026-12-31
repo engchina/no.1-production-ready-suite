@@ -61,7 +61,7 @@ export function SupportGuideDraftTry({
   };
 
   return (
-    <div className="min-w-0 space-y-3" data-testid="support-guide-try">
+    <div className="min-w-0 space-y-block" data-testid="support-guide-try">
       <FieldActionRow
         actions={
           <Button
@@ -110,7 +110,7 @@ export function SupportGuideDraftTry({
         />
       </FieldActionRow>
 
-      <div aria-live="polite" className="space-y-3" data-testid="support-guide-try-result">
+      <div aria-live="polite" className="space-y-block" data-testid="support-guide-try-result">
         {run.isPending ? (
           <ProcessingIndicator
             active
@@ -143,16 +143,16 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
       ? t("supportGuides.try.usedOther", { title: guide.title })
       : t("supportGuides.try.unused");
   return (
-    <div className="min-w-0 space-y-3" data-testid="support-guide-try-answer">
+    <div className="min-w-0 space-y-block" data-testid="support-guide-try-answer">
       <Banner severity={result.guide_used ? "info" : "warning"} title={title}>
-        <div className="space-y-1">
+        <div className="space-y-text">
           {result.guide_used ? null : <p>{t("supportGuides.try.unusedHint")}</p>}
           <p className="tnum">{t("supportGuides.try.duration", { seconds })}</p>
         </div>
       </Banner>
 
       {guide && result.guide_used ? (
-        <dl className="grid min-w-0 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+        <dl className="grid min-w-0 gap-x-block gap-y-action text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
           {guide.known_conditions.length > 0 ? (
             <>
               <dt className="text-xs font-medium text-fg-muted">{t("supportGuides.try.known")}</dt>
@@ -178,26 +178,26 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
         </dl>
       ) : null}
 
-      <section className="min-w-0 rounded-md border border-border bg-surface p-3">
-        <h5 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-fg">
+      <section className="min-w-0 space-y-action rounded-md border border-border bg-surface p-frame">
+        <h5 className="flex items-center gap-action text-sm font-semibold text-fg">
           <Sparkles size={16} className="text-accent-fg" aria-hidden />
           {t("supportGuides.try.answer")}
         </h5>
         <AnswerText text={result.answer} citations={result.citations} />
         {result.notice ? (
-          <Banner severity="info" title={t("answer.notice.label")} className="mt-3">
+          <Banner severity="info" title={t("answer.notice.label")}>
             <p className="whitespace-pre-wrap break-words">{result.notice}</p>
           </Banner>
         ) : null}
       </section>
 
       {result.citations.length > 0 ? (
-        <section className="min-w-0 space-y-2">
+        <section className="min-w-0 space-y-action">
           <h5 className="text-sm font-semibold text-fg">
             {citationCountLabel(result.citations)}
           </h5>
           {/* trace_id を渡さない（試した回答にはフィードバックを付けない）。 */}
-          <ul className="bounded-scroll-area-lg space-y-2 pr-1">
+          <ul className="bounded-scroll-area-lg space-y-action pr-text">
             {result.citations.map((chunk, index) => (
               <CitationCard key={chunk.chunk_id} chunk={chunk} index={index} sourceKind="answer" />
             ))}

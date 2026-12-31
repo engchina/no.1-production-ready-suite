@@ -59,7 +59,7 @@ export function AnswerPromptPanel({
     );
   }
   return (
-    <div className="space-y-4">
+    <div className="space-y-block">
       <AnswerPromptEditor prompt={prompt} fieldLabel={fieldLabel} onDirtyChange={onDirtyChange} />
     </div>
   );
@@ -127,7 +127,7 @@ function AnswerPromptEditor({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       {/* 空のままでは保存できない（既定へ戻すのは「既定に戻す」）ので必須（#531）。 */}
       {/* prompt は所属するカード・パネルの可用幅を使う。 */}
       <FormGrid columns={1} width="full">

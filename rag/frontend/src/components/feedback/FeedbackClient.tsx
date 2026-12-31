@@ -143,7 +143,7 @@ export function FeedbackClient() {
   // 並べ替えは表の列見出し（#7461）。件数は見出しの右の 1 か所。今のページの範囲と表示件数はページ送り（表の下）が出す。
   // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
   const listHeader = (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
       <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
         {t("feedback.list.title")}
       </h2>
@@ -367,7 +367,7 @@ export function FeedbackClient() {
             testId="feedback-loading"
           >
             {/* 集計パネル（4 指標）と一覧の列の寸法を予約する。 */}
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-block sm:grid-cols-2 xl:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => (
                 <Skeleton key={index} className="h-24" />
               ))}
@@ -451,12 +451,12 @@ function questionSummary(item: FeedbackItem) {
 /** 一覧の行の補足 1 行（評価・評価の日時・コメントの有無）。対象・理由・プロファイル・モデルは詳細で見る。 */
 function QuestionMeta({ item }: { item: FeedbackItem }) {
   return (
-    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span className="flex flex-wrap items-center gap-x-action gap-y-text">
       <RatingBadge rating={item.rating} />
       <AgentAnswerBadge item={item} />
       <span className="tabular-nums">{formatDateTime(item.created_at)}</span>
       {item.has_comment ? (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-text">
           <MessageSquareText size={14} aria-hidden />
           {t("feedback.list.hasComment")}
         </span>
@@ -489,7 +489,7 @@ function FeedbackList({
           header: t("feedback.table.question"),
           sortable: true,
           rowHeader: true,
-          className: "py-2.5 align-top",
+          className: "align-top",
           headerClassName: "lg:w-[28%]",
           render: (item) => (
             <RowTitleButton
@@ -497,9 +497,9 @@ function FeedbackList({
               maxLines={2}
               subtitle={<>
                 <span className="hidden text-xs text-fg-muted lg:block">{item.search_answer_profile_name ?? t("feedback.list.unknownSearchAnswerProfile")}</span>
-                <span className="lg:hidden"><QuestionMeta item={item} />
-                  <span className="mt-1 block text-xs text-fg-muted">{item.reason ? t(FEEDBACK_REASON_LABEL_KEYS[item.reason]) : ""}</span>
-                  {item.comment_preview ? <ClampedText as="span" text={item.comment_preview} className="mt-1 text-xs text-fg-muted" /> : null}
+                <span className="space-y-text lg:hidden"><QuestionMeta item={item} />
+                  <span className="block text-xs text-fg-muted">{item.reason ? t(FEEDBACK_REASON_LABEL_KEYS[item.reason]) : ""}</span>
+                  {item.comment_preview ? <ClampedText as="span" text={item.comment_preview} className="text-xs text-fg-muted" /> : null}
                 </span>
               </>}
               current={item.feedback_id === selectedId}
@@ -509,7 +509,7 @@ function FeedbackList({
             />
           ),
         },
-        { key: "rating", header: t("feedback.filters.rating"), sortable: true, narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <span className="flex flex-wrap gap-1"><RatingBadge rating={item.rating} /><AgentAnswerBadge item={item} /></span> },
+        { key: "rating", header: t("feedback.filters.rating"), sortable: true, narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[18%]", className: "align-top", render: (item) => <span className="flex flex-wrap gap-text"><RatingBadge rating={item.rating} /><AgentAnswerBadge item={item} /></span> },
         { key: "reason", header: t("feedback.detail.reason"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.reason ? <ClampedText as="span" text={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])} /> : "—" },
         { key: "comment", header: t("feedback.detail.comment"), narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[16%]", className: "align-top", render: (item) => item.comment_preview ? <ClampedText as="span" text={item.comment_preview} /> : (item.has_comment ? t("feedback.list.hasComment") : "—") },
         { key: "created_at", header: t("feedback.table.date"), sortable: true, narrow: "hidden", wideFrom: "lg", headerClassName: "lg:w-[14%]", className: "align-top tabular-nums", render: (item) => formatDateTime(item.created_at) },
@@ -545,12 +545,12 @@ function FeedbackDetailPanel({ feedbackId }: { feedbackId: string }) {
   if (feedbackChanged) setTab("content");
 
   return (
-    <div className="grid min-w-0 gap-4" data-testid="feedback-detail">
-      <header className="min-w-0">
+    <div className="grid min-w-0 gap-block" data-testid="feedback-detail">
+      <header className="space-y-text min-w-0">
         <h2 id="feedback-detail-title" className="text-base font-semibold text-fg">
           {t("feedback.detail.title")}
         </h2>
-        <p className="mt-0.5 truncate font-mono text-xs text-fg-muted" title={feedbackId}>{shortId(feedbackId)}</p>
+        <p className="truncate font-mono text-xs text-fg-muted" title={feedbackId}>{shortId(feedbackId)}</p>
       </header>
       {query.data ? <FeedbackPromotionActions detail={query.data} /> : null}
       <Tabs
@@ -586,20 +586,20 @@ function SummaryPanel({ summary, previous }: { summary: FeedbackSummary; previou
   return (
     <Card>
       <CardContent>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <section aria-labelledby="feedback-summary-heading">
-            <h2 id="feedback-summary-heading" className="mb-2 text-sm font-semibold text-fg">
+        <div className="grid gap-block lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <section className="space-y-action" aria-labelledby="feedback-summary-heading">
+            <h2 id="feedback-summary-heading" className="text-sm font-semibold text-fg">
               {t("feedback.summary.title")}
             </h2>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-block gap-y-action sm:grid-cols-4">
               <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous?.total)} />
               <MetricTile label={t("feedback.summary.questionRate")} value={summary.question_total ? formatRate((summary.resolved_questions ?? 0)/summary.question_total) : "—"} detail={summary.question_total && previous?.question_total ? rateDelta((summary.resolved_questions ?? 0)/summary.question_total,(previous.resolved_questions ?? 0)/previous.question_total) : null} />
               <MetricTile label={t("feedback.summary.unretried")} value={formatNumber(summary.unretried_unresolved ?? 0)} />
               <MetricTile label={t("feedback.summary.retryRate")} value={summary.regenerated_questions ? formatRate((summary.resolved_after_retry ?? 0)/summary.regenerated_questions) : "—"} />
             </div>
           </section>
-          <section aria-labelledby="feedback-reasons-heading">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <section className="space-y-action" aria-labelledby="feedback-reasons-heading">
+            <div className="flex items-center justify-between gap-action">
               <h2 id="feedback-reasons-heading" className="text-sm font-semibold text-fg">
                 {t("feedback.reasons.title")}
               </h2>
@@ -608,11 +608,11 @@ function SummaryPanel({ summary, previous }: { summary: FeedbackSummary; previou
               </span>
             </div>
             {summary.reason_counts.length ? (
-              <div className="space-y-2">
+              <div className="space-y-action">
                 {summary.reason_counts.map((item) => {
                   const ratio = summary.not_helpful_count ? item.count / summary.not_helpful_count : 0;
                   return (
-                    <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(5rem,1fr)_auto] items-center gap-2 text-xs">
+                    <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(5rem,1fr)_auto] items-center gap-action text-xs">
                       <span className="truncate text-fg" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span>
                       <span data-surface-tint="neutral" className="h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
                         <span className="block h-full rounded-full bg-danger-emphasis" style={{ width: `${Math.round(ratio * 100)}%` }} />
@@ -709,7 +709,7 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
   // 出せる操作が無いときは、空の枠の分の余白も残さない（#7458）。
   if (!actions.some((action) => action.visible)) return null;
   return (
-    <div className="space-y-1">
+    <div className="space-y-text">
       <ObjectActionBar
         actions={actions}
         ariaLabel={t("common.objectActions.aria", { name: t("feedback.detail.title") })}
@@ -734,14 +734,14 @@ function DetailPanel({ detail, tab }: { detail: FeedbackDetail; tab: DetailTab }
 function ContentTab({ detail }: { detail: FeedbackDetail }) {
   const hasSavedText = Boolean(detail.question || detail.answer || detail.comment);
   return (
-    <div id="feedback-panel-content" role="tabpanel" aria-labelledby="feedback-tab-content" className="space-y-4">
+    <div id="feedback-panel-content" role="tabpanel" aria-labelledby="feedback-tab-content" className="space-y-block">
       <DetailSummary detail={detail} />
       {!hasSavedText ? <LegacyNotice /> : null}
       <TextSection title={t("feedback.detail.question")} value={detail.question} />
       <TextSection title={t("feedback.detail.answer")} value={detail.answer} />
-      <section>
+      <section className="space-y-text">
         <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.detail.reason")}</h3>
-        <p className="mt-1 text-sm text-fg">{detail.reason ? t(FEEDBACK_REASON_LABEL_KEYS[detail.reason]) : "—"}</p>
+        <p className="text-sm text-fg">{detail.reason ? t(FEEDBACK_REASON_LABEL_KEYS[detail.reason]) : "—"}</p>
       </section>
       <TextSection title={t("feedback.detail.comment")} value={detail.comment} empty={t("feedback.detail.noComment")} />
       {detail.target_type === "answer" ? (
@@ -768,18 +768,18 @@ function EvidenceTab({ detail }: { detail: FeedbackDetail }) {
   });
   return (
     <>
-    <ViewportScrollRegion id="feedback-panel-evidence" role="tabpanel" aria-labelledby="feedback-tab-evidence" data-testid="feedback-evidence-scroll" className="space-y-3">
+    <ViewportScrollRegion id="feedback-panel-evidence" role="tabpanel" aria-labelledby="feedback-tab-evidence" data-testid="feedback-evidence-scroll" className="space-y-block">
       {detail.citations.length ? detail.citations.map((citation, index) => {
         return (
-          <article key={`${citation.chunk_id}-${index}`} className="rounded-lg border border-border p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
+          <article key={`${citation.chunk_id}-${index}`} className="space-y-action rounded-lg border border-border p-frame">
+            <div className="flex items-start justify-between gap-action">
+              <div className="space-y-text min-w-0">
                 <p className={cn("truncate text-sm font-medium text-fg", !citation.file_name && "font-mono")}>{citation.file_name ?? citation.document_id}</p>
-                <p className="mt-0.5 text-xs text-fg-muted">{[citation.section_title, citation.page_number ? t("feedback.detail.page", { count: citation.page_number }) : null].filter(Boolean).join(" / ") || "—"}</p>
+                <p className="text-xs text-fg-muted">{[citation.section_title, citation.page_number ? t("feedback.detail.page", { count: citation.page_number }) : null].filter(Boolean).join(" / ") || "—"}</p>
               </div>
             </div>
-            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-fg/90">{citation.content_preview ?? t("feedback.detail.noCitationPreview")}</p>
-            {canOpenDetail ? <div className="mt-3"><EvidenceSourceButton fileName={citation.file_name ?? citation.document_id} onOpen={() => source.open(citation)} labels={EVIDENCE_LABELS} /></div> : null}
+            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-fg/90">{citation.content_preview ?? t("feedback.detail.noCitationPreview")}</p>
+            {canOpenDetail ? <div><EvidenceSourceButton fileName={citation.file_name ?? citation.document_id} onOpen={() => source.open(citation)} labels={EVIDENCE_LABELS} /></div> : null}
           </article>
         );
       }) : (
@@ -801,9 +801,9 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
     [t("feedback.detail.citationCount"), numberOrDash(detail.execution.citation_count)],
   ];
   return (
-    <div id="feedback-panel-execution" role="tabpanel" aria-labelledby="feedback-tab-execution" className="space-y-4">
+    <div id="feedback-panel-execution" role="tabpanel" aria-labelledby="feedback-tab-execution" className="space-y-block">
       <dl className="divide-y divide-border rounded-lg border border-border">
-        {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 px-3 py-2.5 text-sm"><dt className="text-fg-muted">{label}</dt><dd className="break-all font-mono text-xs leading-5 text-fg">{value}</dd></div>)}
+        {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-block px-frame py-action text-sm"><dt className="text-fg-muted">{label}</dt><dd className="break-all font-mono text-xs leading-5 text-fg">{value}</dd></div>)}
       </dl>
     </div>
   );
@@ -811,7 +811,7 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
 
 function DetailSummary({ detail }: { detail: FeedbackDetail }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-action">
       <RatingBadge rating={detail.rating} />
       <AgentAnswerBadge item={detail} />
       <span className="text-xs text-fg-muted">{formatDateTime(detail.created_at)}</span>
@@ -821,11 +821,11 @@ function DetailSummary({ detail }: { detail: FeedbackDetail }) {
 }
 
 function LegacyNotice() {
-  return <div data-surface-tint="warning" className="rounded-lg border border-warning-border bg-warning-subtle p-3 text-sm text-warning-fg" role="status"><div className="flex items-start gap-2"><span className="pr-icon-line"><FileText size={16} aria-hidden /></span><div><p className="font-medium">{t("feedback.detail.legacyTitle")}</p><p className="mt-1 text-xs leading-5">{t("feedback.detail.legacyHint")}</p></div></div></div>;
+  return <div data-surface-tint="warning" className="rounded-lg border border-warning-border bg-warning-subtle p-frame text-sm text-warning-fg" role="status"><div className="flex items-start gap-action"><span className="pr-icon-line"><FileText size={16} aria-hidden /></span><div className="space-y-text"><p className="font-medium">{t("feedback.detail.legacyTitle")}</p><p className="text-xs leading-5">{t("feedback.detail.legacyHint")}</p></div></div></div>;
 }
 
 function TextSection({ title, value, empty = "—" }: { title: string; value: string | null; empty?: string }) {
-  return <section><h3 className="text-xs font-semibold text-fg-muted">{title}</h3><p className="mt-1 whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-sunken p-3 text-sm leading-6 text-fg">{value ?? empty}</p></section>;
+  return <section className="space-y-text"><h3 className="text-xs font-semibold text-fg-muted">{title}</h3><p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-sunken p-frame text-sm leading-6 text-fg">{value ?? empty}</p></section>;
 }
 
 /** 利用者の評価は状態（良し悪しの判断）なので、色だけに頼らずサムズアップ / ダウンで冗長に符号化する。 */

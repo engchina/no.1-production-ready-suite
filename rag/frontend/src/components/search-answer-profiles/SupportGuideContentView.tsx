@@ -10,14 +10,14 @@ export function SupportGuideContentView({ content }: { content: SupportGuideCont
     ),
   );
   return (
-    <dl className="min-w-0 space-y-3 text-sm text-fg" data-testid="support-guide-content">
+    <dl className="min-w-0 space-y-block text-sm text-fg" data-testid="support-guide-content">
       <Item label={t("supportGuides.field.title")}>{content.title}</Item>
       {content.when_to_use ? (
         <Item label={t("supportGuides.field.whenToUse")}>{content.when_to_use}</Item>
       ) : null}
       {content.questions.length > 0 ? (
         <Item label={t("supportGuides.section.questions")}>
-          <ul className="list-disc space-y-1 pl-5">
+          <ul className="list-disc space-y-text pl-5">
             {content.questions.map((question) => (
               <li key={question.id}>
                 {question.question}（{question.options.map((option) => option.label).join("／")}）
@@ -27,7 +27,7 @@ export function SupportGuideContentView({ content }: { content: SupportGuideCont
         </Item>
       ) : null}
       <Item label={t("supportGuides.section.steps")}>
-        <ol className="list-decimal space-y-2 pl-5">
+        <ol className="list-decimal space-y-action pl-5">
           {content.steps.map((step) => (
             <li key={step.id}>
               {step.instruction}
@@ -56,9 +56,9 @@ export function SupportGuideContentView({ content }: { content: SupportGuideCont
 
 function Item({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
+    <div className="space-y-text min-w-0">
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-wrap break-words">{children}</dd>
+      <dd className="whitespace-pre-wrap break-words">{children}</dd>
     </div>
   );
 }

@@ -114,7 +114,7 @@ export function LanguagePackOverridesFieldset({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-block">
       <EmptyEvidenceResponseSettings
         idPrefix="profile-language"
         fields={fields}
@@ -132,7 +132,7 @@ export function LanguagePackOverridesFieldset({
         contentClassName="border-t border-border"
         data-testid="search-answer-profile-language-pack"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.languagePack.helper")}</p>
           {count > 0 ? (
             <StatusBadge

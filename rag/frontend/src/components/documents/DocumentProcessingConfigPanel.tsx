@@ -375,15 +375,15 @@ export function DocumentProcessingConfigPanel({
   return (
     <section
       aria-label={t("flow.buildConfig.title")}
-      className="border-t border-border pt-4"
+      className="space-y-block border-t border-border pt-block"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <div className="space-y-text min-w-0">
+          <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
             <SlidersHorizontal size={16} className="text-accent-fg" aria-hidden />
             {t("flow.buildConfig.title")}
           </h3>
-          <p className="mt-1 text-xs text-fg-muted">{t("documents.processingConfig.subtitle")}</p>
+          <p className="text-xs text-fg-muted">{t("documents.processingConfig.subtitle")}</p>
         </div>
         <Button
           type="button"
@@ -404,14 +404,13 @@ export function DocumentProcessingConfigPanel({
         <TimedLoadingState
           label={t("flow.buildConfig.loading")}
           operationKey="document-build-config-load"
-          className="mt-3"
           testId="document-build-config-loading"
         >
           <Skeleton className="h-20 w-full" />
         </TimedLoadingState>
       ) : error ? (
-        <Banner severity="warning" title={t("flow.buildConfig.loadError")} className="mt-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <Banner severity="warning" title={t("flow.buildConfig.loadError")}>
+          <div className="flex flex-col gap-action sm:flex-row sm:items-center sm:justify-between">
             <p><MessageText text={error instanceof ApiError ? error.message : t("flow.buildConfig.loadErrorHint")} /></p>
             <Button type="button" variant="secondary" size="sm" onClick={onRetry} icon={RotateCcw}>
               {t("common.retry")}
@@ -421,10 +420,10 @@ export function DocumentProcessingConfigPanel({
       ) : configs ? (
         <>
           {/* 要約も上書きの一覧も CONFIG_GROUPS（処理順）だけから作る(#523)。 */}
-          <div className="mt-3 space-y-3" data-testid="document-processing-config-summary">
+          <div className="space-y-block" data-testid="document-processing-config-summary">
             {CONFIG_GROUPS.map((group) => (
               <PhaseGroup key={group.phase} group={group} idPrefix={`summary-${documentId}`}>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid grid-cols-1 gap-action sm:grid-cols-2 lg:grid-cols-5">
                   {group.items.map((item) => {
                     const overridden = form[item.field] != null;
                     return (
@@ -433,19 +432,19 @@ export function DocumentProcessingConfigPanel({
                         data-surface-tint={overridden ? "info" : undefined}
                         data-config-field={item.field}
                         className={cn(
-                          "min-w-0 rounded-md border px-2.5 py-2",
+                          "min-w-0 space-y-text rounded-md border px-frame py-action",
                           overridden ? "border-info-border bg-info-subtle" : "border-border bg-surface"
                         )}
                       >
-                        <div className="flex min-w-0 items-start justify-between gap-1">
+                        <div className="flex min-w-0 items-start justify-between gap-text">
                           <span className="min-w-0 text-xs leading-4 text-fg-muted">{t(item.label)}</span>
                           {overridden ? (
-                            <span data-surface-tint="info" className="shrink-0 rounded-sm bg-info-subtle px-1 text-xs font-medium text-info-fg">
+                            <span data-surface-tint="info" className="shrink-0 rounded-sm bg-info-subtle px-text text-xs font-medium text-info-fg">
                               {t("knowledgeBases.adapter.ribbon.overrideBadge")}
                             </span>
                           ) : null}
                         </div>
-                        <span className="mt-0.5 block break-words text-xs font-medium text-fg">
+                        <span className="block break-words text-xs font-medium text-fg">
                           {recipeConfigValueLabel(item, configs.effective)}
                         </span>
                       </div>
@@ -457,10 +456,10 @@ export function DocumentProcessingConfigPanel({
           </div>
 
           {expanded ? (
-            <div id="document-processing-config-editor" className="mt-4 space-y-4 border-t border-border pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div id="document-processing-config-editor" className="space-y-block border-t border-border pt-block">
+              <div className="flex flex-wrap items-center justify-between gap-action">
                 <p className="text-xs text-fg-muted"><MessageText text={t("documents.processingConfig.editHint")} /></p>
-                <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-2 py-1 text-xs font-medium text-fg-muted">
+                <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-action py-text text-xs font-medium text-fg-muted">
                   {overrideCount > 0
                     ? t("knowledgeBases.adapter.overrideCount", {
                         count: overrideCount,
@@ -482,11 +481,11 @@ export function DocumentProcessingConfigPanel({
                 />
               ) : null}
 
-              <div className="space-y-4" data-testid="document-processing-config-editor-items">
+              <div className="space-y-block" data-testid="document-processing-config-editor-items">
                 {CONFIG_GROUPS.map((group) => (
                   <PhaseGroup key={group.phase} group={group} idPrefix={`editor-${documentId}`}>
                     {/* 2 列でも左から右・上から下で処理順に読める(#523)。 */}
-                    <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="grid gap-block lg:grid-cols-2">
                       {group.items.map((item) => (
                         <Fragment key={item.field}>
                           {renderEditorRow(item)}
@@ -545,7 +544,7 @@ export function DocumentProcessingConfigPanel({
                 />
               ) : null}
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-action">
                 <Button
                   type="button"
                   variant="ghost"
@@ -583,8 +582,8 @@ function PhaseGroup({
 }) {
   const headingId = `${idPrefix}-phase-${group.phase.toLowerCase()}`;
   return (
-    <section aria-labelledby={headingId} data-config-phase={group.phase}>
-      <h4 id={headingId} className="mb-1.5 text-xs font-medium text-fg-muted">
+    <section className="space-y-action" aria-labelledby={headingId} data-config-phase={group.phase}>
+      <h4 id={headingId} className="text-xs font-medium text-fg-muted">
         {t("documents.processingConfig.phaseHeading", {
           index: group.index,
           phase: t(group.label),
@@ -630,11 +629,11 @@ function SelectRow<T extends string>({
   return (
     <div
       data-config-field={field}
-      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <span className="text-sm font-medium text-fg">{label}</span>
-        <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+        <div className="flex flex-wrap gap-action" role="group" aria-label={label}>
           <ToggleChip selected={!overriding} disabled={disabled} onClick={() => onChange(null)}>
             {t("knowledgeBases.adapter.inherit")}
           </ToggleChip>
@@ -702,13 +701,13 @@ function BooleanRow({
   return (
     <div
       data-config-field={field}
-      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <span id={id} className="text-sm font-medium text-fg">
           {label}
         </span>
-        <div className="flex flex-wrap gap-1" role="group" aria-labelledby={id}>
+        <div className="flex flex-wrap gap-action" role="group" aria-labelledby={id}>
           <ToggleChip selected={!overriding} disabled={disabled} onClick={() => onChange(null)}>
             {t("knowledgeBases.adapter.inherit")}
           </ToggleChip>
@@ -722,7 +721,7 @@ function BooleanRow({
         </div>
       </div>
       {overriding ? (
-        <div className="flex flex-wrap gap-1" role="group" aria-labelledby={id}>
+        <div className="flex flex-wrap gap-action" role="group" aria-labelledby={id}>
           <ToggleChip selected={value === true} disabled={disabled} onClick={() => onChange(true)}>
             {t("knowledgeBases.adapter.bool.enabled")}
           </ToggleChip>
@@ -763,11 +762,11 @@ function ChunkDelimiterRow({
   return (
     <div
       data-config-field="chunk_delimiter"
-      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <span className="text-sm font-medium text-fg">{label}</span>
-        <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+        <div className="flex flex-wrap gap-action" role="group" aria-label={label}>
           <ToggleChip selected={!overriding} disabled={disabled} onClick={() => onChange(null)}>
             {t("knowledgeBases.adapter.inherit")}
           </ToggleChip>
@@ -811,7 +810,7 @@ function InheritResolved({
   globalHref: string | null;
 }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+    <p className="flex flex-wrap items-center gap-x-block gap-y-text text-xs text-fg-muted">
       <span>{t("knowledgeBases.adapter.inheritResolved", { value })}</span>
       {globalHref ? (
         <Link

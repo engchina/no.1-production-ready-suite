@@ -30,18 +30,18 @@ export function ContactInheritanceHelper({
   testId: string;
 }) {
   return (
-    <>
-      {helper}
+    <span className="block space-y-text">
+      {helper ? <span className="block">{helper}</span> : null}
       {effective ? (
-        <span className="mt-1 block text-fg" data-testid={`${testId}-effective`}>
+        <span className="block text-fg" data-testid={`${testId}-effective`}>
           <MessageText text={effective} />
         </span>
       ) : null}
       {sameAs ? (
-        <span className="mt-1 block" data-testid={`${testId}-same`}>
+        <span className="block" data-testid={`${testId}-same`}>
           <MessageText text={sameAs} />
         </span>
       ) : null}
-    </>
+    </span>
   );
 }

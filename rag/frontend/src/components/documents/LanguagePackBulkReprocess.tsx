@@ -61,7 +61,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
   return <>
     <Button variant="secondary" size="sm" icon={ListRestart} disabled={disabled || !expectedReleaseId || execute.isPending} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); if (!prepare.data) { execute.reset(); prepare.mutate(); } }}>{t("settings.language.release.prepareTargets")}</Button>
     <SideSheet open={open} onClose={() => setOpen(false)} side="right" size="wide" initialFocus="dialog" title={t("settings.language.release.prepareTargets")} closeLabel={t("common.dismiss")} bodyClassName="flex min-h-0 flex-col overflow-hidden" data-testid="language-pack-bulk-reprocess">
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+    <div className="min-h-0 flex-1 space-y-block overflow-y-auto">
     {prepare.isPending ? <TimedLoadingState label={t("settings.language.release.loadingTargets")} operationKey="language-reprocessing-targets"><Skeleton className="h-32 w-full" /></TimedLoadingState> : null}
     <OperationErrorBanner error={prepare.isError ? prepare.error : null} operation={t("settings.language.release.prepareError")} onRetry={() => prepare.mutate()} testId="language-pack-bulk-prepare-error" />
     {prepare.data ? <Card>
@@ -81,13 +81,15 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
         {reviewedKey === reviewKey && comparisons.isError ? <ApiErrorState error={comparisons.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparisons.refetch()} /> : null}
         {reviewed ? <>{/* 見比べた結果の案内は 1 つの枠（messaging.md §3.4.3。#5183）。 */}<CombinedBanner items={[
           selectedRows.some(row => !row.used_release_id) ? { id: "unrecorded", severity: "warning", title: t("settings.language.release.relation.unrecorded"), children: t("settings.language.release.unrecordedHelp") } : null,
-          unreadableRows.length ? { id: "unreadable", severity: "warning", title: t("settings.language.release.unreadableBulkTitle", { count: unreadableRows.length }), children: <>
+          unreadableRows.length ? { id: "unreadable", severity: "warning", title: t("settings.language.release.unreadableBulkTitle", { count: unreadableRows.length }), children: <div className="space-y-action">
             <p><MessageText text={t("settings.language.release.unreadableBulkHelp")} /></p>
-            <p className="mt-2 break-words text-xs">{unreadableRows.map(row => `${row.file_name} / ${t("documents.recipes.name", { slot: row.slot_no })}`).join("、")}</p>
-          </> } : null,
-        ]} />{comparisons.data?.results.map(comparison => <section key={comparison.before_id} className="space-y-3" aria-label={t("settings.language.release.diff")}>
-          <h3 className="text-sm font-semibold">{t("settings.language.release.sameVersionTargets", { count: selectedRows.filter(row => row.used_release_id === comparison.before_id).length })}</h3>
-          <p className="break-words text-xs text-fg-muted">{selectedRows.filter(row => row.used_release_id === comparison.before_id).map(row => `${row.file_name} / ${t("documents.recipes.name", { slot: row.slot_no })}`).join("、")}</p>
+            <p className="break-words text-xs">{unreadableRows.map(row => `${row.file_name} / ${t("documents.recipes.name", { slot: row.slot_no })}`).join("、")}</p>
+          </div> } : null,
+        ]} />{comparisons.data?.results.map(comparison => <section key={comparison.before_id} className="space-y-block" aria-label={t("settings.language.release.diff")}>
+          <div className="space-y-text">
+            <h3 className="text-sm font-semibold">{t("settings.language.release.sameVersionTargets", { count: selectedRows.filter(row => row.used_release_id === comparison.before_id).length })}</h3>
+            <p className="break-words text-xs text-fg-muted">{selectedRows.filter(row => row.used_release_id === comparison.before_id).map(row => `${row.file_name} / ${t("documents.recipes.name", { slot: row.slot_no })}`).join("、")}</p>
+          </div>
           <LanguagePackComparison comparison={comparison} />
         </section>)}</> : null}
         <SelectField id="language-bulk-start-phase" label={t("settings.language.release.startPhase")} value={phase} required options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...ALL_START_PHASES.map(value => ({ value, label: t(phaseLabelKey(value)) }))]} onValueChange={value => setPhase(value as IngestionJobPhase)} disabled={execute.isPending} />
@@ -95,7 +97,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
       </CardContent>
     </Card> : null}
     </div>
-    {prepare.data ? <div className="shrink-0 space-y-3 border-t border-border pt-4">        <Button icon={RefreshCw} variant="secondary" loading={execute.isPending} disabled={!phase || selection.count === 0 || !reviewed} onClick={() => void submit()}>{t("flow.reprocess.confirm")} ({selection.count})</Button>
+    {prepare.data ? <div className="shrink-0 space-y-block border-t border-border pt-block">        <Button icon={RefreshCw} variant="secondary" loading={execute.isPending} disabled={!phase || selection.count === 0 || !reviewed} onClick={() => void submit()}>{t("flow.reprocess.confirm")} ({selection.count})</Button>
         <OperationErrorBanner error={execute.isError ? execute.error : null} operation={t("settings.language.release.reprocessError")} testId="language-pack-bulk-reprocess-error" />
         {execute.data ? <><FormStatus tone={execute.data.rejected_count ? "warning" : "success"} message={t("settings.language.release.bulkResult", { accepted: execute.data.accepted_count, rejected: execute.data.rejected_count })} />{execute.data.items.filter(item => item.outcome === "rejected").map(item => <p key={`${item.document_id}:${item.recipe_id}`} className="text-sm text-fg-muted">{rows.find(row => row.document_id === item.document_id && row.recipe_id === item.recipe_id)?.file_name ?? item.document_id}: {item.reason}</p>)}</> : null}
 </div> : null}

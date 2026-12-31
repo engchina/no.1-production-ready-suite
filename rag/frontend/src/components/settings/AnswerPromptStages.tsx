@@ -24,7 +24,7 @@ export function AnswerPromptStages({
   return (
     <Card role="region" aria-labelledby="answer-prompt-stages-title" data-testid="answer-prompt-stages-card">
       <CardHeader>
-        <CardTitle id="answer-prompt-stages-title" className="flex items-center gap-2">
+        <CardTitle id="answer-prompt-stages-title" className="flex items-center gap-action">
           <FileText size={16} className="text-accent-fg" aria-hidden />
           {t(titleKey)}
         </CardTitle>
@@ -34,7 +34,7 @@ export function AnswerPromptStages({
       {groupStagesByPhase(stages).map((group, index) => {
         const headingId = `answer-prompt-phase-${index}`;
         return (
-          <section key={`${group.phase}-${index}`} className="space-y-2" aria-labelledby={headingId}>
+          <section key={`${group.phase}-${index}`} className="space-y-action" aria-labelledby={headingId}>
             <h3 id={headingId} className="text-sm font-semibold text-fg">
               {t(`settings.answerPrompts.phase.${group.phase}` as I18nKey)}
             </h3>

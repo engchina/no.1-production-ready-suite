@@ -1527,7 +1527,7 @@ export function DocumentWorkspace({
       statusEnqueueError != null ||
       showSubmittedResult ||
       queuedJobFailure) ? (
-      <div className="min-w-0 space-y-2" data-testid="document-action-result">
+      <div className="min-w-0 space-y-action" data-testid="document-action-result">
         {visibleApproveError != null ? (
           <FormStatus tone="danger" message={approveErrorText} />
         ) : null}
@@ -1574,7 +1574,7 @@ export function DocumentWorkspace({
         ? {
             severity: "info",
             body: languagePackBuild ? (
-              <div className="space-y-1" data-testid="document-language-pack-building">
+              <div className="space-y-text" data-testid="document-language-pack-building">
                 {processingWatchVisible ? <p><MessageText text={t(phaseRunningMessageKey(currentProcessingPhase))} /></p> : null}
                 <p><MessageText text={languagePackBuildText(languagePackBuild)} /></p>
               </div>
@@ -1606,8 +1606,8 @@ export function DocumentWorkspace({
     <Card>
       {showTitle ? (
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="flex min-w-0 flex-1 items-center gap-2 text-base">
+          <div className="flex flex-wrap items-center justify-between gap-block">
+            <CardTitle className="flex min-w-0 flex-1 items-center gap-action text-base">
               <FileText size={20} className="text-accent-fg" aria-hidden />
               <span className="truncate" title={doc.file_name}>
                 {doc.file_name}
@@ -1620,7 +1620,7 @@ export function DocumentWorkspace({
       <CardContent>
         {doc.duplicate_of_document_id ? (
           <Banner severity="warning">
-            <div className="space-y-1">
+            <div className="space-y-text">
               <p><MessageText text={duplicateMessage} /></p>
               <p className="text-xs">{t("upload.duplicateForceHint")}</p>
             </div>
@@ -1689,9 +1689,9 @@ export function DocumentWorkspace({
             </Banner>
           </div>
         ) : documentActionButtons || documentActionResult ? (
-          <div className="space-y-3" data-testid="document-status-actions">
+          <div className="space-y-block" data-testid="document-status-actions">
             {documentActionButtons ? (
-              <div className="flex flex-wrap items-center gap-2">{documentActionButtons}</div>
+              <div className="flex flex-wrap items-center gap-action">{documentActionButtons}</div>
             ) : null}
             {documentActionResult}
           </div>
@@ -1710,13 +1710,13 @@ export function DocumentWorkspace({
         <DocumentVersionEditor document={doc} />
 
         {/* 左右の閲覧領域は共有の高い一覧の標準を使う。幅は xl でほぼ半分、2xl で2:1にする。上の欄と同じ区切りの線を付ける（#5440）。 */}
-        <div className="grid grid-cols-1 items-start gap-5 border-t border-border pt-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,2fr)_minmax(35rem,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-section border-t border-border pt-block xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,2fr)_minmax(35rem,1fr)]">
           <section
             ref={previewPane}
             data-testid="document-preview-pane"
-            className="flex min-w-0 flex-col"
+            className="flex min-w-0 flex-col gap-block"
           >
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-action">
               <h3 className="text-sm font-semibold text-fg">{t("flow.preview")}</h3>
               <a
                 href={selectedPreviewDownloadUrl}
@@ -1735,7 +1735,7 @@ export function DocumentWorkspace({
             <Tabs
               idPrefix="preview"
               ariaLabel={t("flow.preview")}
-              className="mb-2 shrink-0"
+              className="shrink-0"
               value={selectedPreviewVariant}
               onChange={(value) => setPreviewVariant(value === "prepared" ? "prepared" : "original")}
               items={[
@@ -1789,12 +1789,11 @@ export function DocumentWorkspace({
           {/* 右ペインの各内容も同じ共通上限でスクロールし、左の内容の長さに高さを依存させない。 */}
           <section
             data-testid="document-inspector-pane"
-            className="min-w-0 xl:flex xl:flex-col"
+            className="min-w-0 space-y-block xl:flex xl:flex-col"
           >
             <Tabs
               idPrefix="inspector"
               ariaLabel={t("flow.inspector.tabs")}
-              className="mb-3"
               value={inspectorTab}
               onChange={(value) => {
                 setFocusDerivedLink(false);
@@ -1815,16 +1814,16 @@ export function DocumentWorkspace({
             />
 
             {currentInspectorPage !== null && showScope ? (
-              <p className="mb-2 text-xs text-fg-muted" data-testid="inspector-current-page">
+              <p className="text-xs text-fg-muted" data-testid="inspector-current-page">
                 {t("flow.inspector.currentPage", { page: currentInspectorPage })}
               </p>
             ) : null}
 
             {currentTextRange && showScope ? (
-              <p className="mb-2 text-xs text-fg-muted" data-testid="inspector-current-range" aria-live="polite">{t("flow.inspector.currentRange", {start: currentTextRange.offset + 1, total: currentTextRange.total})}</p>
+              <p className="text-xs text-fg-muted" data-testid="inspector-current-range" aria-live="polite">{t("flow.inspector.currentRange", {start: currentTextRange.offset + 1, total: currentTextRange.total})}</p>
             ) : null}
-            {unaligned && showScope ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"} className="mb-2">{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
-            {inspectorTab === "navigation" ? <div role="tabpanel" id="inspector-panel-navigation" aria-labelledby="inspector-tab-navigation" tabIndex={0} className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
+            {unaligned && showScope ? <Banner severity={scopeStatus === "version_mismatch" ? "warning" : "info"}>{t(scopeStatus === "version_mismatch" ? "flow.inspector.versionMismatch" : "flow.inspector.unmapped")}</Banner> : null}
+            {inspectorTab === "navigation" ? <div role="tabpanel" id="inspector-panel-navigation" aria-labelledby="inspector-tab-navigation" tabIndex={0} className="space-y-action relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]">
               <HeadingLevelInferenceNote record={parsedExtraction.headingLevelInference} />
               <DocumentSectionsPanel documentId={documentId} recipeId={selectedRecipeId} onPageSelect={selectPage}
                 onSectionSelect={section => {
@@ -1840,7 +1839,7 @@ export function DocumentWorkspace({
                 id="inspector-panel-text"
                 aria-labelledby="inspector-tab-text"
                 tabIndex={0}
-                className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]"
+                className="space-y-action relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]"
               >
                 {extractionState(unaligned ? null : <DocumentRawText extraction={pageExtraction} emptyMessage={currentTextRange || currentInspectorPage ? t("flow.inspector.noStarts") : undefined} />)}
                 {extractionPaging}
@@ -1854,10 +1853,10 @@ export function DocumentWorkspace({
                 id="inspector-panel-extraction"
                 aria-labelledby="inspector-tab-extraction"
                 tabIndex={0}
-                className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]"
+                className="space-y-action relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]"
               >
                 {status !== "REVIEW" && revisionCount > 0 ? (
-                  <div className="mb-2 flex justify-end">
+                  <div className="flex justify-end">
                     <ExtractionRevisionHistoryButton
                       count={revisionCount}
                       onOpen={() => setRevisionHistoryOpen(true)}
@@ -1865,14 +1864,14 @@ export function DocumentWorkspace({
                   </div>
                 ) : null}
                 {status === "REVIEW" && selectedRecipeId ? (
-                  <div className="mb-2 xl:sticky xl:top-0 xl:z-10 xl:bg-surface xl:pb-2">
+                  <div className="space-y-action xl:sticky xl:top-0 xl:z-10 xl:bg-surface xl:pb-action">
                     {revisionHistory.data?.reparsed_since_last_revision ? (
-                      <div className="mb-2">
+                      <div>
                         <ReparsedNotice />
                       </div>
                     ) : null}
                     {editingReview ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-action">
                         <div>
                           {hasReviewEdits ? (
                             <Button
@@ -1895,7 +1894,7 @@ export function DocumentWorkspace({
                             </Button>
                           ) : null}
                         </div>
-                        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                        <div className="ml-auto flex flex-wrap items-center justify-end gap-action">
                           <ExtractionRevisionHistoryButton
                             count={revisionCount}
                             onOpen={() => setRevisionHistoryOpen(true)}
@@ -1935,7 +1934,7 @@ export function DocumentWorkspace({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap justify-end gap-2">
+                      <div className="flex flex-wrap justify-end gap-action">
                         <ExtractionRevisionHistoryButton
                           count={revisionCount}
                           onOpen={() => setRevisionHistoryOpen(true)}
@@ -1949,7 +1948,7 @@ export function DocumentWorkspace({
                       </div>
                     )}
                     {editingReview && saveReviewEdits.isError ? (
-                      <div className="mt-2">
+                      <div>
                         <FormStatus tone="danger" message={saveReviewErrorText} />
                       </div>
                     ) : null}
@@ -1984,7 +1983,7 @@ export function DocumentWorkspace({
                   />
                 ))}
                 {extractionPaging}
-                {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.text_total && extractionJsonQuery.data.text_total > 8192 ? <section aria-label={t("flow.inspector.longElement")}>
+                {!extractionJsonQuery.data?.complete && extractionJsonQuery.data?.text_total && extractionJsonQuery.data.text_total > 8192 ? <section className="space-y-action" aria-label={t("flow.inspector.longElement")}>
                   <p className="text-xs text-fg-muted"><MessageText text={t("flow.inspector.longElement")} /></p>
                   <InspectionContinuation offset={elementTextOffset} total={extractionJsonQuery.data.text_total} limit={8192} disabled={hasReviewEdits} onOffset={setElementTextOffset} />
                 </section> : null}
@@ -2001,9 +2000,9 @@ export function DocumentWorkspace({
                 id="inspector-panel-chunks"
                 aria-labelledby="inspector-tab-chunks"
                 tabIndex={0}
-                className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]"
+                className="relative xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]"
               >
-                <div className="space-y-3">
+                <div className="space-y-block">
                   {inspectionChunkSet && inspectionChunkSet !== selectedRecipe?.active_chunk_set_id ? <Banner severity="info">{t("flow.chunks.pendingVersion")}</Banner> : null}
                   {selectedRecipeId && (status === "REVIEW" || status === "CHUNKED") ? (
                     <ChunkPreviewControls
@@ -2051,9 +2050,11 @@ export function DocumentWorkspace({
                     onSelect={selectInspectorChunk}
                   />
                   {!chunkPreview.data && (chunkWindowQuery.data?.unlocated_total ?? 0) > 0 ? (
-                    <section aria-labelledby="unlocated-chunks-title" data-testid="document-unlocated-chunks" className="space-y-3">
-                      <h3 id="unlocated-chunks-title" className="text-sm font-semibold">{t("flow.chunks.unlocatedTitle")}</h3>
-                      <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.unlocatedDescription")} /></p>
+                    <section aria-labelledby="unlocated-chunks-title" data-testid="document-unlocated-chunks" className="space-y-block">
+                      <div className="space-y-text">
+                        <h3 id="unlocated-chunks-title" className="text-sm font-semibold">{t("flow.chunks.unlocatedTitle")}</h3>
+                        <p className="text-sm text-fg-muted"><MessageText text={t("flow.chunks.unlocatedDescription")} /></p>
+                      </div>
                       <InspectionContinuation offset={unlocatedOffset} total={chunkWindowQuery.data!.unlocated_total!} limit={25} rangeLabel={t("flow.chunks.unlocatedRange", {start: unlocatedOffset + 1, end: Math.min(unlocatedOffset + 25, chunkWindowQuery.data!.unlocated_total!), total: chunkWindowQuery.data!.unlocated_total!})} disabled={chunkWindowQuery.isFetching} onOffset={setUnlocatedOffset} />
                       <DocumentChunksPanel chunks={unlocatedChunks} loading={false} error={false}
                         selectedChunkId={selectedChunkId} testId="document-unlocated-chunk-list"
@@ -2067,7 +2068,7 @@ export function DocumentWorkspace({
             {inspectorTab === "derived" ? (
               <div role="tabpanel" id="inspector-panel-derived" aria-labelledby="inspector-tab-derived"
                 ref={inspectorPanelRef} tabIndex={0} data-testid="document-derived-chunks"
-                className="relative space-y-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]">
+                className="relative space-y-block xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]">
                 {inspectionChunkSet && inspectionChunkSet !== selectedRecipe?.active_chunk_set_id ? <Banner severity="info">{t("flow.chunks.pendingVersion")}</Banner> : null}
                 {chunkCounts}
                 {chunkWindowQuery.isLoading ? (
@@ -2099,7 +2100,7 @@ export function DocumentWorkspace({
                 id="inspector-panel-export"
                 aria-labelledby="inspector-tab-export"
                 tabIndex={0}
-                className="relative xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]"
+                className="relative xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:overflow-y-auto xl:pr-text xl:[scrollbar-gutter:stable]"
               >
                 <DocumentExtractionExportPanel
                   documentId={documentId}
@@ -2251,7 +2252,7 @@ function IngestionJobsPanel({
         testId="document-jobs-loading"
       >
         {/* 読み込み後の形（見出しの行と、工程ごとの行）で寸法を予約する（#4649）。 */}
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <Skeleton className="h-5 w-40" />
           <ListSkeleton rows={INGESTION_PHASE_ORDER.length} rowClassName="h-10" />
         </div>
@@ -2278,9 +2279,9 @@ function IngestionJobsPanel({
     segmentsWithProgress(segments, stageProgressJob?.progress)
   );
   return (
-    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+    <section className="space-y-block border-t border-border pt-block first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
           <Clock3 size={16} className="text-accent-fg" aria-hidden />
           {t("flow.jobs.title")}
         </h3>
@@ -2288,7 +2289,7 @@ function IngestionJobsPanel({
           {t("flow.jobs.count", { count: jobs.length })}
         </span>
       </div>
-      <ol className="mt-3 space-y-2" aria-label={t("flow.jobs.title")}>
+      <ol className="space-y-action" aria-label={t("flow.jobs.title")}>
         {rows.map(({ phase, step, job }) => (
           <PhaseJobRow
             key={phase}
@@ -2364,7 +2365,7 @@ function PhaseJobRow({
     if (!step || step.status === "PENDING") {
       // PENDING で古いジョブ行が残っていても表示しない(前 revision の成果で現状態と矛盾する)。
       return (
-        <li className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-border bg-surface px-3 py-2 text-xs text-fg-muted">
+        <li className="flex flex-wrap items-center gap-action rounded-md border border-dashed border-border bg-surface px-frame py-action text-xs text-fg-muted">
           <span className="font-medium text-fg">{t(jobPhaseKey(phase))}</span>
           <span>{t("flow.jobs.notStarted")}</span>
         </li>
@@ -2384,8 +2385,8 @@ function PhaseJobRow({
           })()
         : null;
     return (
-      <li className="rounded-md border border-border bg-surface p-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <li className="space-y-action rounded-md border border-border bg-surface p-frame">
+        <div className="flex flex-wrap items-center gap-action">
           <span className="text-xs font-semibold text-fg">{t(jobPhaseKey(phase))}</span>
           <span
             data-surface-tint={surfaceTintFor(recipeStepStatusClass(step.status))}
@@ -2399,12 +2400,12 @@ function PhaseJobRow({
         ) : inlineSummary ? (
           <IngestionProgressSummaryView summary={inlineSummary} strip={segmentStrip} />
         ) : step.status === "FAILED" && segmentStrip ? (
-          <div className="mt-3">
+          <div>
             <IngestionSegmentStrip view={segmentStrip} />
           </div>
         ) : null}
         {stepErrorMessage ? (
-          <Banner severity="danger" title={t("flow.jobs.errorReason")} className="mt-2">
+          <Banner severity="danger" title={t("flow.jobs.errorReason")}>
             <FailureMessage message={stepErrorMessage} />
           </Banner>
         ) : null}
@@ -2426,8 +2427,8 @@ function PhaseJobRow({
     active && stageProgress != null && (step == null || step.status === "RUNNING");
   const showAttempt = job.attempt_count > 1 || job.status === "FAILED";
   return (
-    <li className="rounded-md border border-border bg-surface p-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <li className="space-y-action rounded-md border border-border bg-surface p-frame">
+      <div className="flex flex-wrap items-center gap-action">
         <span className="text-xs font-semibold text-fg">{t(jobPhaseKey(phase))}</span>
         <span
           data-surface-tint={surfaceTintFor(step ? recipeStepStatusClass(step.status) : jobStatusClass(job.status))}
@@ -2462,7 +2463,7 @@ function PhaseJobRow({
           {t("flow.jobs.jobId", { id: shortJobId(job.id) })}
         </span>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-block text-xs sm:grid-cols-4">
         <JobMetric label={t("flow.jobs.startedAt")} value={formatDateTime(job.started_at)} />
         <JobMetric label={t("flow.jobs.finishedAt")} value={formatDateTime(job.finished_at)} />
         <JobMetric
@@ -2484,7 +2485,6 @@ function PhaseJobRow({
         <FormStatus
           tone="warning"
           size="xs"
-          className="mt-2"
           message={ingestionSkipReasonLabel(job.skip_reason)}
         />
       ) : null}
@@ -2495,12 +2495,12 @@ function PhaseJobRow({
         <ExtractStageProgressView progress={stageProgress} nowMs={nowMs} strip={segmentStrip} />
       ) : null}
       {!progressSummary && !showStageProgress && failed && segmentStrip ? (
-        <div className="mt-3">
+        <div>
           <IngestionSegmentStrip view={segmentStrip} />
         </div>
       ) : null}
       {errorMessageText ? (
-        <Banner severity="danger" title={t("flow.jobs.errorReason")} className="mt-2">
+        <Banner severity="danger" title={t("flow.jobs.errorReason")}>
           <FailureMessage message={errorMessageText} />
         </Banner>
       ) : null}
@@ -2527,12 +2527,12 @@ function ExtractStageProgressView({
   if (!view) return null;
   return (
     <div
-      className="mt-3 space-y-2 rounded-md border border-border bg-surface-sunken px-3 py-2"
+      className="space-y-action rounded-md border border-border bg-surface-sunken px-frame py-action"
       data-testid="extract-stage-progress"
     >
-      <ol className="space-y-2" aria-label={t("flow.stages.title")}>
+      <ol className="space-y-action" aria-label={t("flow.stages.title")}>
         {view.stages.map((stage) => (
-          <li key={stage.key} className="space-y-1.5">
+          <li key={stage.key} className="space-y-action">
             <p
               className={cn(
                 "tnum text-xs",
@@ -2590,7 +2590,7 @@ function IngestionProgressSummaryView({
 }) {
   const label = ingestionProgressLabel(summary);
   return (
-    <div className="mt-3 space-y-1.5 rounded-md border border-border bg-surface-sunken px-3 py-2">
+    <div className="space-y-action rounded-md border border-border bg-surface-sunken px-frame py-action">
       <p className="text-xs font-medium text-fg">{label}</p>
       {summary.kind === "determinate" ? (
         <progress
@@ -2669,9 +2669,9 @@ function JobMetric({
   testId?: string;
 }) {
   return (
-    <div data-testid={testId}>
+    <div className="space-y-text" data-testid={testId}>
       <dt className="text-fg-muted">{label}</dt>
-      <dd className="tnum mt-0.5 font-medium text-fg">{value}</dd>
+      <dd className="tnum font-medium text-fg">{value}</dd>
     </div>
   );
 }
@@ -2701,7 +2701,7 @@ function IngestionSegmentsPanel({
     // 段の一覧は閉じた折りたたみ（見出しと説明の行）で出るので、その形で寸法を予約する。直上の工程ごとの実行状況と
     // 同時に読むときは、経過時間をそちらの 1 か所にまとめ、ここは形だけにする（1 つの領域に経過時間は 1 か所。#4649）。
     const skeleton = (
-      <div className="grid gap-1.5" data-testid={timerShownAbove ? "document-segments-skeleton" : undefined}>
+      <div className="grid gap-action" data-testid={timerShownAbove ? "document-segments-skeleton" : undefined}>
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-4 w-full max-w-md" />
       </div>
@@ -2755,7 +2755,7 @@ function IngestionSegmentsPanel({
       data-testid="document-segments"
     >
       {showRetry ? (
-        <div className="min-w-0 space-y-2" data-testid="document-segments-retry">
+        <div className="min-w-0 space-y-action" data-testid="document-segments-retry">
           <p className="text-xs leading-relaxed text-fg-muted">{t("flow.segments.errorRecovery")}</p>
           <div>
             <Button
@@ -2784,7 +2784,7 @@ function IngestionSegmentsPanel({
           aria-label={t("flow.segments.title")}
           data-testid="document-segment-list"
           className={cn(
-            "grid grid-cols-1 content-start gap-2 rounded-md border border-border bg-surface p-2 [scrollbar-gutter:stable] lg:grid-cols-2",
+            "grid grid-cols-1 content-start gap-action rounded-md border border-border bg-surface p-frame [scrollbar-gutter:stable] lg:grid-cols-2",
             INFORMATION_LIST_SCROLL_CLASS
           )}
         >
@@ -2799,11 +2799,11 @@ function IngestionSegmentsPanel({
             return (
               <li
                 key={segment.segment_id}
-                className="rounded-md border border-border bg-surface p-3 text-sm"
+                className="space-y-action rounded-md border border-border bg-surface p-frame text-sm"
                 data-testid="document-segment"
                 data-status={segment.status}
               >
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-action">
                   <span
                     data-surface-tint={surfaceTintFor(segmentStatusClass(segment.status))}
                     className={segmentStatusClass(segment.status)}
@@ -2825,7 +2825,7 @@ function IngestionSegmentsPanel({
                     <span className="text-xs text-fg-muted">{t("flow.segments.reused")}</span>
                   ) : null}
                 </div>
-                <p className="mt-2 break-all text-xs text-fg-muted">
+                <p className="break-all text-xs text-fg-muted">
                   {parserBackendLabel(segment.parser_backend)}
                   {!isSameParserBackend(segment.parser_profile, segment.parser_backend)
                     ? ` / ${segment.parser_profile}`
@@ -2833,12 +2833,12 @@ function IngestionSegmentsPanel({
                 </p>
                 {/* 失敗は danger の Banner、エラーコードは「詳細」に畳む（失敗のときだけ開く。messaging.md §10）。 */}
                 {segmentErrorMessage ? (
-                  <Banner severity="danger" title={t("flow.segments.errorReason")} className="mt-2">
+                  <Banner severity="danger" title={t("flow.segments.errorReason")}>
                     <FailureMessage message={segmentErrorMessage} code={segment.error_code} />
                   </Banner>
                 ) : null}
                 {segment.status === "CANCELLED" && segment.error_message ? (
-                  <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+                  <p className="text-xs leading-relaxed text-fg-muted">
                     {segment.error_message}
                   </p>
                 ) : null}
@@ -2847,7 +2847,6 @@ function IngestionSegmentsPanel({
                   <ErrorCodeDetails
                     code={segment.error_code}
                     open={segment.status === "FAILED"}
-                    className="mt-1"
                   />
                 ) : null}
               </li>
@@ -2897,7 +2896,7 @@ function recipeStepStatusKey(status: DocumentRecipeStepStatus): I18nKey {
 }
 
 function recipeStepStatusClass(status: DocumentRecipeStepStatus): string {
-  const base = "rounded-full px-2 py-0.5 text-xs font-medium";
+  const base = "rounded-full px-action py-text text-xs font-medium";
   switch (status) {
     case "QUEUED":
     case "RUNNING":
@@ -2921,7 +2920,7 @@ function jobPhaseKey(phase: IngestionJob["phase"]): I18nKey {
 }
 
 function jobStatusClass(status: IngestionJob["status"]): string {
-  const base = "rounded-full px-2 py-0.5 text-xs font-medium";
+  const base = "rounded-full px-action py-text text-xs font-medium";
   switch (status) {
     case "QUEUED":
     case "RUNNING":
@@ -3014,15 +3013,15 @@ function ChunkPreviewControls({
   return (
     <section
       aria-label={t("flow.chunkPreview.title")}
-      className="space-y-3"
+      className="space-y-block"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h4 className="flex items-center gap-2 text-sm font-semibold text-fg">
+      <div className="flex flex-wrap items-start justify-between gap-block">
+        <div className="space-y-text min-w-0">
+          <h4 className="flex items-center gap-action text-sm font-semibold text-fg">
             <FileSearch size={16} className="text-accent-fg" aria-hidden />
             {t("flow.chunkPreview.title")}
           </h4>
-          <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+          <p className="text-xs leading-relaxed text-fg-muted">
             <MessageText text={t("flow.chunkPreview.description")} />
           </p>
         </div>
@@ -3098,7 +3097,7 @@ function ChunkPreviewControls({
                 surface="sunken"
                 className="col-span-full"
               >
-                <p className="mb-3 text-xs leading-relaxed text-fg-muted">
+                <p className="text-xs leading-relaxed text-fg-muted">
                   <MessageText text={t(
                     form.chunking_strategy === "markdown_heading"
                       ? "settings.chunking.params.headingDescription"
@@ -3135,7 +3134,7 @@ function ChunkPreviewControls({
 
       {result ? (
         <>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-action sm:grid-cols-3">
             <PreviewStat
               label={t("flow.chunkPreview.stats.count")}
               value={result.stats.chunk_count}
@@ -3214,9 +3213,9 @@ function PreviewStat({
   chars?: boolean;
 }) {
   return (
-    <div className="rounded-md border border-border bg-surface p-2">
+    <div className="space-y-text rounded-md border border-border bg-surface px-frame py-action">
       <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className="tnum mt-0.5 text-sm font-semibold text-fg">
+      <dd className="tnum text-sm font-semibold text-fg">
         {chars
           ? t("flow.chunkPreview.stats.chars", { count: formatNumber(value) })
           : formatNumber(value)}
@@ -3314,7 +3313,7 @@ function DocumentChunksPanel({
       data-testid={testId}
       tabIndex={0}
       className={cn(
-        "space-y-3 rounded-lg border border-border bg-surface p-3 [scrollbar-gutter:stable]",
+        "space-y-block rounded-lg border border-border bg-surface p-frame [scrollbar-gutter:stable]",
         INFORMATION_CARD_LIST_SCROLL_CLASS
       )}
     >
@@ -3326,21 +3325,21 @@ function DocumentChunksPanel({
               data-surface-tint={selected ? "accent" : undefined}
               ref={selected ? selectedChunkRef : undefined}
               type="button"
-              className={`w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+              className={`w-full space-y-action rounded-md border p-frame text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                 selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface hover:bg-surface-hover"
               }`}
               aria-pressed={selected}
               onClick={() => onSelect(chunk)}
             >
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 <IndexBadge>#{chunk.chunk_index + 1}</IndexBadge>
                 {chunk.content_kind ? (
-                  <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+                  <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-action py-text text-xs font-medium text-accent-fg">
                     {contentKindLabel(chunk.content_kind)}
                   </span>
                 ) : null}
                 {chunk.page_start ? (
-                  <span data-surface-tint="info" className="tnum rounded-full bg-info-subtle px-2 py-0.5 text-xs text-info-fg">
+                  <span data-surface-tint="info" className="tnum rounded-full bg-info-subtle px-action py-text text-xs text-info-fg">
                     {progressRangeLabel(
                       "flow.segments.pageSingle",
                       "flow.segments.pageRange",
@@ -3350,21 +3349,21 @@ function DocumentChunksPanel({
                   </span>
                 ) : null}
                 {chunk.bbox ? (
-                  <span data-surface-tint="success" className="inline-flex items-center gap-1 rounded-full bg-success-subtle px-2 py-0.5 text-xs text-success-fg">
+                  <span data-surface-tint="success" className="inline-flex items-center gap-text rounded-full bg-success-subtle px-action py-text text-xs text-success-fg">
                     <LocateFixed size={14} aria-hidden />
                     bbox
                   </span>
                 ) : null}
               </div>
               {chunk.section_path ? (
-                <div className="mt-2 flex">
+                <div className="flex">
                   <InfoChip icon={Route}>{chunk.section_path}</InfoChip>
                 </div>
               ) : null}
-              <div className="mt-2">
+              <div>
                 <ExtractedText text={chunk.text} clamp={!showFullText} />
               </div>
-              <div className="mt-2 flex">
+              <div className="flex">
                 {/* 要素 ID は識別子なので、ID の間と区切りの位置でだけ折る（IdentifierList。ボタンの読み上げ名は元の値〔inAccessibleName〕。#6344・#6353）。 */}
                 <InfoChip icon={ListTree}>
                   {chunk.element_ids.length ? (
@@ -3383,7 +3382,7 @@ function DocumentChunksPanel({
   if (!fellBackToStructure) return list;
   // 以前の版で親子階層（small-to-big）の代わりに構造認識で分割した chunk(#300)。作り直しを案内する(#3377)。
   return (
-    <div className="space-y-3">
+    <div className="space-y-block">
       <Banner severity="warning" title={t("flow.chunks.smallToBigFallbackTitle")}>
         {t("flow.chunks.smallToBigFallback")}
       </Banner>
@@ -3408,28 +3407,28 @@ function SourceDerivationPanel({
     ? derivation.warnings.filter((warning) => !omitWarning(warning))
     : derivation.warnings;
   return (
-    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+    <section className="space-y-block border-t border-border pt-block first:border-t-0 first:pt-0">
+      <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
         <GitBranch size={16} className="text-accent-fg" aria-hidden />
         {t("provenance.title")}
       </h3>
       {/* 原本 → 処理後ファイル → 抽出 の対応(画面では「変換の記録」)。原本は保全され、処理後ファイルから追跡できる。 */}
-      <ol className="mt-3 space-y-2 text-sm">
-        <li className="rounded-md border border-border bg-surface px-3 py-2">
+      <ol className="space-y-action text-sm">
+        <li className="space-y-text rounded-md border border-border bg-surface px-frame py-action">
           <div className="text-xs text-fg-muted">{t("provenance.original")}</div>
-          <div className="mt-0.5 break-all font-medium text-fg">{originalFileName}</div>
+          <div className="break-all font-medium text-fg">{originalFileName}</div>
         </li>
-        <li className="rounded-md border border-border bg-surface px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
+        <li className="space-y-text rounded-md border border-border bg-surface px-frame py-action">
+          <div className="flex items-center justify-between gap-action">
             <div className="text-xs text-fg-muted">{t("provenance.canonical")}</div>
-            <span data-surface-tint="info" className="rounded-sm bg-info-subtle px-1.5 py-0.5 text-xs font-medium text-info-fg">
+            <span data-surface-tint="info" className="rounded-sm bg-info-subtle px-action py-text text-xs font-medium text-info-fg">
               {t(`settings.preprocess.profile.${derivation.preprocessProfile}` as I18nKey)}
             </span>
           </div>
-          <div className="mt-0.5 break-all font-medium text-fg">
+          <div className="break-all font-medium text-fg">
             {derivation.derivedObjectPath ?? derivation.derivedContentType ?? "-"}
           </div>
-          <div className="tnum mt-0.5 break-all text-xs text-fg-muted">
+          <div className="tnum break-all text-xs text-fg-muted">
             {derivation.converterName} {derivation.converterVersion}
             {derivation.derivedSha256
               ? ` · sha256: ${derivation.derivedSha256.slice(0, 16)}…`
@@ -3439,7 +3438,7 @@ function SourceDerivationPanel({
         </li>
       </ol>
       {warnings.length > 0 ? (
-        <ul className="mt-3 space-y-1 text-xs text-warning-fg">
+        <ul className="space-y-text text-xs text-warning-fg">
           {warnings.map((warning) => (
             <li key={warning}>{excelWarningLabel(warning) ?? warning}</li>
           ))}
@@ -3456,15 +3455,15 @@ function SourceDerivationPanel({
 function SourceProfilePanel({ documentId, profile }: { documentId: string; profile: SourceProfile }) {
   const warnings = visibleSourceWarningKeys(profile.quality_warnings ?? [], profile.unsupported_reason);
   return (
-    <section className="border-t border-border pt-4 first:border-t-0 first:pt-0">
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+    <section className="space-y-block border-t border-border pt-block first:border-t-0 first:pt-0">
+      <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
         <FileSearch size={16} className="text-accent-fg" aria-hidden />
         {t("sourceProfile.documentWorkspaceTitle")}
       </h3>
-      <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-        <div className="sm:col-span-3" data-testid="document-id">
+      <dl className="grid grid-cols-1 gap-block text-sm sm:grid-cols-3">
+        <div className="space-y-text sm:col-span-3" data-testid="document-id">
           <dt className="text-xs text-fg-muted">{t("sourceProfile.documentId")}</dt>
-          <dd className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text">
             <span className="break-all font-mono text-xs font-medium text-fg">{documentId}</span>
             <CopyButton
               text={documentId}
@@ -3477,21 +3476,21 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
             />
           </dd>
         </div>
-        <div>
+        <div className="space-y-text">
           <dt className="text-xs text-fg-muted">{t("sourceProfile.parser")}</dt>
-          <dd className="mt-0.5 font-medium text-fg">
+          <dd className="font-medium text-fg">
             {t(parserProfileKey(profile.parser_profile))}
           </dd>
         </div>
-        <div>
+        <div className="space-y-text">
           <dt className="text-xs text-fg-muted">{t("sourceProfile.contentType")}</dt>
-          <dd className="mt-0.5 break-all font-medium text-fg">
+          <dd className="break-all font-medium text-fg">
             {profile.content_type}
           </dd>
         </div>
-        <div>
+        <div className="space-y-text">
           <dt className="text-xs text-fg-muted">{t("sourceProfile.hash")}</dt>
-          <dd className="tnum mt-0.5 font-medium text-fg">
+          <dd className="tnum font-medium text-fg">
             {profile.content_sha256.slice(0, 12)}
           </dd>
         </div>
@@ -3500,12 +3499,11 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
         <FormStatus
           tone="warning"
           size="xs"
-          className="mt-3"
           message={`${t("sourceProfile.unsupportedReason")}: ${unsupportedReasonLabel(profile.unsupported_reason)}`}
         />
       ) : null}
       {warnings.length > 0 ? (
-        <ul className="mt-3 space-y-1 text-xs text-warning-fg">
+        <ul className="space-y-text text-xs text-warning-fg">
           {warnings.map((warning) => (
             <li key={warning}><MessageText text={t(warning)} /></li>
           ))}
@@ -3516,7 +3514,7 @@ function SourceProfilePanel({ documentId, profile }: { documentId: string; profi
 }
 
 function segmentStatusClass(status: string): string {
-  const base = "rounded-full px-2 py-0.5 text-xs font-medium";
+  const base = "rounded-full px-action py-text text-xs font-medium";
   switch (status) {
     case "SUCCEEDED":
       return `${base} bg-success-subtle text-success-fg`;
@@ -3593,7 +3591,7 @@ function DocumentKnowledgeBaseEditor({
 
   return (
     <section
-      className="space-y-3 border-t border-border pt-4"
+      className="space-y-block border-t border-border pt-block"
       aria-labelledby="document-knowledge-bases-title"
       data-testid="document-knowledge-bases"
     >
@@ -3603,7 +3601,7 @@ function DocumentKnowledgeBaseEditor({
 
       {membership.isError ? (
         // 欄の値（今の所属先）を読み取れなかった。欄は文書詳細に含まれる所属情報で出し、失敗と再試行を添える（#4817）。
-        <div className="space-y-1">
+        <div className="space-y-text">
           <DataLoadFailure
             error={membership.error}
             fallback={t("documents.knowledgeBases.loadError")}
@@ -3615,7 +3613,7 @@ function DocumentKnowledgeBaseEditor({
         </div>
       ) : null}
 
-      <div id={DOCUMENT_KB_PICKER_ID}>
+      <div className="space-y-text" id={DOCUMENT_KB_PICKER_ID}>
         <KnowledgeBaseScopePicker
           selectedIds={selectedIds}
           onChange={(ids) => {
@@ -3631,10 +3629,10 @@ function DocumentKnowledgeBaseEditor({
           emptySelectionText={t("documents.knowledgeBases.noneSelected")}
           width="lg"
         />
-        <FieldError id={DOCUMENT_KB_REQUIRED_ERROR_ID} message={requiredError} className="mt-1" />
+        <FieldError id={DOCUMENT_KB_REQUIRED_ERROR_ID} message={requiredError} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-block">
         <Button
           type="button"
           size="md"
@@ -3709,7 +3707,7 @@ function DocumentClassificationEditor({
           setPeriodError(null);
         }}
       />
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-block">
         <Button
           type="button"
           size="md"
@@ -3755,7 +3753,7 @@ function FailureMessage({ message, code: explicitCode }: { message: string; code
   const { message: text, code: embeddedCode } = splitErrorCode(message);
   const code = explicitCode || embeddedCode;
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       <p className="break-words"><MessageText text={text} /></p>
       {code ? <ErrorCodeDetails code={code} open /> : null}
     </div>
@@ -3788,7 +3786,7 @@ function ErrorCodeDetails({
 /** 左の表示範囲内だけを有界に継続取得する。文書全体の別ページには移動しない。 */
 function InspectionContinuation({offset, total, limit, onOffset, disabled = false, rangeLabel}: {offset: number; total: number; limit: number; onOffset: (offset: number) => void; disabled?: boolean; rangeLabel?: string}) {
   if (total <= limit) return null;
-  return <div className="my-2 flex flex-wrap items-center gap-2">
+  return <div className="flex flex-wrap items-center gap-action">
     <p className="text-xs text-fg-muted" role="status">{rangeLabel ?? t("flow.inspector.withinRange", {start: offset + 1, end: Math.min(offset + limit, total), total})}</p>
     {offset + limit < total ? <Button variant="secondary" size="sm" icon={ArrowDown} disabled={disabled} onClick={() => onOffset(offset + limit)}>{t("flow.inspector.continue")}</Button> : null}
     {offset > 0 ? <Button variant="ghost" size="sm" icon={RotateCcw} disabled={disabled} onClick={() => onOffset(0)}>{t("flow.inspector.restart")}</Button> : null}
@@ -3809,11 +3807,11 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
   return (
     <article ref={card} tabIndex={-1} aria-current={selected || undefined}
       data-surface-tint={selected ? "accent" : undefined}
-      className={`space-y-2 rounded-md border p-3 ${selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface"}`}>
+      className={`space-y-action rounded-md border p-frame ${selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface"}`}>
       {children ?? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <div className="flex flex-wrap items-center justify-between gap-action">
+            <h3 className="flex items-center gap-action text-sm font-semibold">
               <IndexBadge>#{item.chunk_index + 1}</IndexBadge>
               {contentKindLabel(item.content_kind)}
             </h3>
@@ -3830,13 +3828,13 @@ function DerivedChunkCard({ item, selected, focusOnOpen, onSource, children }: {
               {item.sources.length < item.source_total ? (
                 <p className="text-sm text-fg-muted">{t("flow.chunks.partialSource", {verified: item.sources.length, total: item.source_total})}</p>
               ) : null}
-              <ul className="space-y-1">
+              <ul className="space-y-text">
                 {item.sources.map(source => {
                   const label = source.page_number
                     ? t("flow.chunks.sourcePage", {page: source.page_number, ordinal: source.ordinal})
                     : t("flow.chunks.sourceElement", {ordinal: source.ordinal});
                   return (
-                    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" key={source.element_id}>
+                    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-action" key={source.element_id}>
                       <span className="text-balance text-sm text-fg-muted">{label}</span>
                       <Button size="sm" variant="secondary" icon={FileSearch}
                         aria-label={`${t("flow.chunks.showSource")} ${label}`} onClick={() => onSource(source)}>

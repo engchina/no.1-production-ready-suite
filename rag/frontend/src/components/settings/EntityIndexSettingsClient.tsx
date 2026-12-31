@@ -54,11 +54,11 @@ export function EntityIndexSettingsClient() {
     <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-action">
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <Tags size={20} aria-hidden />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-text">
               <CardTitle>{t("settings.entityIndex.title")}</CardTitle>
               <CardDescription>{t("settings.entityIndex.description")}</CardDescription>
             </div>

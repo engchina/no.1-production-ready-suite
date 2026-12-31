@@ -130,8 +130,8 @@ export function ExtractionRevisionHistory({
       rowHeader: true,
       // 375px でも読めるよう、種類と日時は版の下に置く（列を増やさない）。
       render: (row) => (
-        <span className="block space-y-1">
-          <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="block space-y-text">
+          <span className="inline-flex flex-wrap items-center gap-action">
             <span className="tnum font-medium text-fg">{revisionLabel(row.revision_no)}</span>
             {row.is_current ? (
               <StatusBadge variant="success" label={t("flow.review.revisions.current")} />
@@ -194,7 +194,7 @@ export function ExtractionRevisionHistory({
       closeLabel={t("common.dismiss")}
       id="extraction-revision-history"
     >
-      <div className="space-y-4" data-testid="extraction-revision-history">
+      <div className="space-y-block" data-testid="extraction-revision-history">
         {history || !canRestore ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {history ? t("flow.review.revisions.retention", { count: history.max_revisions }) : null}
@@ -209,7 +209,7 @@ export function ExtractionRevisionHistory({
           <ApiErrorState error={restore.error} fallback={t("flow.review.revisions.restoreError")} />
         ) : null}
         {loading && !history ? (
-          <div className="space-y-2">
+          <div className="space-y-action">
             <TimedLoadingState
               label={t("flow.review.revisions.loading")}
               operationKey={`extraction-revisions:${recipeId}`}
@@ -285,7 +285,7 @@ function RevisionNote({ row }: { row: ExtractionRevisionSummary }) {
     notes.push(t("flow.review.revisions.baseChanged"));
   }
   return (
-    <span className="block min-w-[9rem] space-y-0.5 text-xs">
+    <span className="block min-w-[9rem] space-y-text text-xs">
       {notes.map((note) => (
         <span key={note} className="block break-words">
           <MessageText text={note} />
@@ -325,7 +325,7 @@ function RevisionDiff({
   return (
     <section
       ref={sectionRef}
-      className="min-w-0 space-y-3 border-t border-border pt-4"
+      className="min-w-0 space-y-block border-t border-border pt-block"
       aria-labelledby="extraction-revision-diff"
       data-testid="extraction-revision-diff"
     >
@@ -351,7 +351,7 @@ function RevisionDiff({
         }}
       />
       {diff.isPending ? (
-        <div className="space-y-2">
+        <div className="space-y-action">
           <TimedLoadingState
             label={t("flow.review.revisions.diffLoading")}
             operationKey={`extraction-revision-diff:${recipeId}:${revision.revision_no}`}
@@ -374,7 +374,7 @@ function RevisionDiff({
       ) : null}
       {data && data.total > 0 ? (
         <>
-          <ul className="space-y-3">
+          <ul className="space-y-block">
             {data.changes.map((change) => (
               <RevisionChange key={change.element_id} change={change} />
             ))}
@@ -401,8 +401,8 @@ function RevisionDiff({
 
 function RevisionChange({ change }: { change: ExtractionRevisionElementChange }) {
   return (
-    <li className="min-w-0 space-y-2 rounded-md border border-border bg-surface p-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+    <li className="min-w-0 space-y-action rounded-md border border-border bg-surface p-frame">
+      <div className="flex flex-wrap items-center gap-action text-xs text-fg-muted">
         <StatusBadge
           variant={change.change === "removed" ? "warning" : "info"}
           label={t(CHANGE_LABEL[change.change])}
@@ -412,7 +412,7 @@ function RevisionChange({ change }: { change: ExtractionRevisionElementChange })
         ) : null}
         <span className="break-all font-mono">{change.element_id}</span>
       </div>
-      <div className="grid min-w-0 gap-2 md:grid-cols-2">
+      <div className="grid min-w-0 gap-action md:grid-cols-2">
         <RevisionText label={t("flow.review.revisions.before")} text={change.before} />
         <RevisionText label={t("flow.review.revisions.after")} text={change.after} />
       </div>
@@ -425,7 +425,7 @@ function RevisionChange({ change }: { change: ExtractionRevisionElementChange })
 
 function RevisionText({ label, text }: { label: string; text: string | null }) {
   return (
-    <div className="min-w-0 space-y-1">
+    <div className="min-w-0 space-y-text">
       <p className="text-xs font-medium text-fg-muted">{label}</p>
       {text == null ? (
         <p className="text-sm text-fg-muted">{t("flow.review.revisions.noText")}</p>

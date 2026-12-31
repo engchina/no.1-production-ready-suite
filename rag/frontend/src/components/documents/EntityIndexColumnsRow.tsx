@@ -90,13 +90,13 @@ export function EntityIndexColumnsRow({
     <div
       data-config-field="entity_columns"
       data-testid="document-entity-columns"
-      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <span id={labelId} className="text-sm font-medium text-fg">
           {t("documents.entityIndex.columns.title")}
         </span>
-        <div className="flex flex-wrap gap-1" role="group" aria-labelledby={labelId}>
+        <div className="flex flex-wrap gap-action" role="group" aria-labelledby={labelId}>
           <ToggleChip
             selected={!overriding}
             disabled={disabled}

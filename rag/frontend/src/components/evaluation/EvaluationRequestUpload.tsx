@@ -58,7 +58,7 @@ export function EvaluationRequestUpload({
   onDownloadTemplate: () => void;
 }) {
   return (
-    <div className="grid min-w-0 gap-2.5" data-testid="evaluation-request-upload">
+    <div className="grid min-w-0 gap-action" data-testid="evaluation-request-upload">
       <FileDropzone
         id={EVALUATION_UPLOAD_ID}
         label={t("evaluation.import.label")}
@@ -124,7 +124,7 @@ function fileImportIssues(issues: readonly EvaluationImportIssue[]) {
 function EvaluationImportSummary({ result }: { result: EvaluationImportResult }) {
   if (result.error_count > 0) {
     return (
-      <div className="grid min-w-0 gap-2" data-testid="evaluation-import-errors">
+      <div className="grid min-w-0 gap-action" data-testid="evaluation-import-errors">
         <FileImportIssues
           fileName={result.file_name}
           issues={fileImportIssues(result.errors)}
@@ -138,8 +138,8 @@ function EvaluationImportSummary({ result }: { result: EvaluationImportResult })
   const warnings = result.warnings ?? [];
   const warningCount = result.warning_count ?? warnings.length;
   return (
-    <div className="grid min-w-0 gap-2" data-testid="evaluation-import-ready">
-      <div className="grid gap-0.5">
+    <div className="grid min-w-0 gap-action" data-testid="evaluation-import-ready">
+      <div className="grid gap-text">
         <FormStatus
           tone="success"
           message={t("evaluation.import.ready", { file: result.file_name, total: counts.total })}
@@ -152,7 +152,7 @@ function EvaluationImportSummary({ result }: { result: EvaluationImportResult })
         ) : null}
       </div>
       {warningCount > 0 ? (
-        <div className="grid min-w-0 gap-2" data-testid="evaluation-import-warnings">
+        <div className="grid min-w-0 gap-action" data-testid="evaluation-import-warnings">
           <FileImportIssues
             fileName={result.file_name}
             issues={fileImportIssues(warnings)}
@@ -207,7 +207,7 @@ function EvaluationImportPreview({ rows, cases }: { rows: EvaluationImportRow[];
           className: "min-w-[12rem] break-words text-xs text-fg-muted",
           render: (row) =>
             row.evidence.length ? (
-              <ul className="grid gap-0.5">
+              <ul className="grid gap-text">
                 {row.evidence.map((line, index) => (
                   <li key={`${index}:${line}`} className="break-all">
                     {line}

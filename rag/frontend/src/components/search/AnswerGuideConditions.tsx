@@ -12,11 +12,11 @@ export function AnswerGuideConditions({ guide }: { guide: AnswerGuide }) {
   if (!guide.known.length && !guide.unknown.length) return null;
   return (
     <section
-      className="space-y-3 rounded-md border border-border bg-surface p-3"
+      className="space-y-block rounded-md border border-border bg-surface p-frame"
       aria-label={t("search.answerDetails.guideConditions.title")}
       data-testid="answer-guide-conditions"
     >
-      <p className="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
+      <p className="flex items-center gap-action text-xs font-medium text-fg-muted">
         <ListChecks size={14} aria-hidden />
         {t("search.answerDetails.guideConditions.title")}
       </p>
@@ -74,13 +74,13 @@ function ConditionGroup({
   children: ReactNode;
 }) {
   return (
-    <div data-testid={testId} className="space-y-1">
+    <div data-testid={testId} className="space-y-text">
       {/* 状態は色だけでなく、アイコンと見出しの文で示す。 */}
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-fg">
+      <p className="flex items-center gap-action text-xs font-semibold text-fg">
         <Icon size={14} className={`shrink-0 ${iconClassName}`} aria-hidden />
         {title}
       </p>
-      <ul className="space-y-1 pl-5 text-sm leading-relaxed">{children}</ul>
+      <ul className="space-y-text pl-5 text-sm leading-relaxed">{children}</ul>
     </div>
   );
 }

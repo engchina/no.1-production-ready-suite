@@ -535,7 +535,7 @@ function knowledgeBaseCount(view: SearchAnswerProfileSummary, testId?: string) {
     return formatNumber(view.knowledge_base_count);
   }
   return (
-    <span className="inline-flex items-center justify-end gap-2" data-testid={testId}>
+    <span className="inline-flex items-center justify-end gap-action" data-testid={testId}>
       <StatusBadge variant="warning" label={t("searchAnswerProfiles.knowledgeBaseIssues.badge")} />
       <span aria-hidden>{formatNumber(view.knowledge_base_count)}</span>
       <span className="sr-only">
@@ -567,11 +567,11 @@ function searchAnswerProfileColumns({
       className: "md:max-w-[22rem]",
       render: (view) =>
         view.status === "ARCHIVED" ? (
-          <div className="min-w-0">
+          <div className="space-y-text min-w-0">
             <p className="break-words font-medium text-fg-muted">{view.name}</p>
             {view.description ? (
               // アーカイブ済みは行を開けず、ほかで説明を読めないので省略せずに折り返す（#6320）。
-              <p className="mt-0.5 text-xs text-fg-muted [overflow-wrap:anywhere]">{view.description}</p>
+              <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{view.description}</p>
             ) : null}
           </div>
         ) : (
@@ -847,7 +847,7 @@ function SearchAnswerProfileEditor({
         subtitle={initial ? initial.description || t("searchAnswerProfiles.subtitle") : t("searchAnswerProfiles.subtitle")}
         meta={
           initial ? (
-            <span className="tnum flex flex-wrap gap-x-3 gap-y-1" data-testid="search-answer-profile-meta">
+            <span className="tnum flex flex-wrap gap-x-block gap-y-text" data-testid="search-answer-profile-meta">
               <span>
                 {t("searchAnswerProfiles.meta.knowledgeBases", {
                   count: formatNumber(initial.knowledge_base_count),
@@ -875,8 +875,8 @@ function SearchAnswerProfileEditor({
           />
         )}
         <Card>
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <CardTitle className="flex items-center gap-2">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+            <CardTitle className="flex items-center gap-action">
               <Sparkles size={20} aria-hidden />
               {t("searchAnswerProfiles.form.title")}
             </CardTitle>
@@ -890,7 +890,7 @@ function SearchAnswerProfileEditor({
             ) : null}
           </CardHeader>
           <CardContent>
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+            <form ref={formRef} onSubmit={handleSubmit} className="space-y-block">
               {editor.restored ? (
                 <FormStatus tone="info" message={t("editor.draftRestored")} />
               ) : null}
@@ -931,7 +931,7 @@ function SearchAnswerProfileEditor({
                 />
               </FormGrid>
 
-              <div>
+              <div className="space-y-text">
                 <KnowledgeBaseScopePicker
                   knownKnowledgeBases={initial?.knowledge_bases}
                   knownMissingIds={initial?.missing_knowledge_base_ids}
@@ -946,104 +946,106 @@ function SearchAnswerProfileEditor({
                   required={!isDefault}
                   errorId={scopeError ? SCOPE_ERROR_ID : undefined}
                 />
-                <FieldError id={SCOPE_ERROR_ID} message={scopeError} className="mt-1" />
+                <FieldError id={SCOPE_ERROR_ID} message={scopeError} />
               </div>
 
-              <fieldset className="space-y-3">
+              <fieldset className="space-y-text">
                 <legend className="text-sm font-semibold text-fg">
                   {t("searchAnswerProfiles.query.title")}
                 </legend>
-                <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.query.helper")}</p>
-                <div className="space-y-3">
-                  {/* 「1 つの文書から採る根拠の上限」（query.max_anchors_per_document）は画面に出さない（#5443。
-                      全体設定の既定は上限なし）。保存済みの値は config に残し、そのまま保存し直す。 */}
-                  <QuerySelectRow
-                    id="search-answer-profile-answer-model"
-                    width="md"
-                    searchable
-                    label={t("searchAnswerProfiles.field.answerModel")}
-                    helper={t("searchAnswerProfiles.field.answerModelHelper")}
-                    failure={
-                      answerModelsFailed ? (
-                        <DataLoadFailure
-                          error={answerModels.error}
-                          fallback={t("searchAnswerProfiles.field.answerModelLoadError")}
-                          onRetry={() => void answerModels.refetch()}
-                          layout="field"
-                          testId="search-answer-profile-answer-model-load-failed"
-                        />
-                      ) : null
-                    }
-                    value={config.answer_model_id ?? null}
-                    options={[
-                      ...registeredModels.map((model) => ({ value: model.model_id, label: model.display_name })),
-                      ...(config.answer_model_id && !registeredModels.some((model) => model.model_id === config.answer_model_id)
-                        ? [{ value: config.answer_model_id, label: t("searchAnswerProfiles.field.unavailableModel", { model: config.answer_model_id }) }]
-                        : []),
-                    ]}
-                    defaultOnOverride={registeredModels[0]?.model_id ?? ""}
-                    disabled={locked || (!config.answer_model_id && !registeredModels.length)}
-                    onChange={(value) => setConfig((current) => ({ ...current, answer_model_id: value || null }))}
-                  />
-                  <div
-                    className="flex items-start justify-between gap-4 rounded-lg border border-border p-3"
-                    data-testid="search-answer-profile-guide-matching"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <h3 className="text-sm font-medium text-fg">
-                        {t("searchAnswerProfiles.field.guideEnabled")}
-                      </h3>
-                      <p id="search-answer-profile-guide-enabled-helper" className="text-xs leading-relaxed text-fg-muted">
-                        <MessageText text={t("searchAnswerProfiles.field.guideEnabledHelper")} />
-                      </p>
-                    </div>
-                    <Switch
-                      aria-label={t("searchAnswerProfiles.field.guideEnabled")}
-                      aria-describedby="search-answer-profile-guide-enabled-helper"
-                      checked={config.query.support_guide_enabled === true}
-                      disabled={locked}
-                      onCheckedChange={(value) => updateQuery({ support_guide_enabled: value })}
-                      className="shrink-0"
+                <div data-fieldset-body className="space-y-block">
+                  <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.query.helper")}</p>
+                  <div className="space-y-block">
+                    {/* 「1 つの文書から採る根拠の上限」（query.max_anchors_per_document）は画面に出さない（#5443。
+                        全体設定の既定は上限なし）。保存済みの値は config に残し、そのまま保存し直す。 */}
+                    <QuerySelectRow
+                      id="search-answer-profile-answer-model"
+                      width="md"
+                      searchable
+                      label={t("searchAnswerProfiles.field.answerModel")}
+                      helper={t("searchAnswerProfiles.field.answerModelHelper")}
+                      failure={
+                        answerModelsFailed ? (
+                          <DataLoadFailure
+                            error={answerModels.error}
+                            fallback={t("searchAnswerProfiles.field.answerModelLoadError")}
+                            onRetry={() => void answerModels.refetch()}
+                            layout="field"
+                            testId="search-answer-profile-answer-model-load-failed"
+                          />
+                        ) : null
+                      }
+                      value={config.answer_model_id ?? null}
+                      options={[
+                        ...registeredModels.map((model) => ({ value: model.model_id, label: model.display_name })),
+                        ...(config.answer_model_id && !registeredModels.some((model) => model.model_id === config.answer_model_id)
+                          ? [{ value: config.answer_model_id, label: t("searchAnswerProfiles.field.unavailableModel", { model: config.answer_model_id }) }]
+                          : []),
+                      ]}
+                      defaultOnOverride={registeredModels[0]?.model_id ?? ""}
+                      disabled={locked || (!config.answer_model_id && !registeredModels.length)}
+                      onChange={(value) => setConfig((current) => ({ ...current, answer_model_id: value || null }))}
                     />
-                  </div>
-                  {/* Wiki の検索の経路（#4941）。KB で構築した案内をチャットで使うかの指定。 */}
-                  <div
-                    className="flex items-start justify-between gap-4 rounded-lg border border-border p-3"
-                    data-testid="search-answer-profile-wiki-search"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.wikiSearch")}</h3>
-                      <p id="search-answer-profile-wiki-search-helper" className="text-xs leading-relaxed text-fg-muted">
-                        <MessageText text={t("searchAnswerProfiles.field.wikiSearchHelper")} />
-                      </p>
+                    <div
+                      className="flex items-start justify-between gap-block rounded-lg border border-border p-frame"
+                      data-testid="search-answer-profile-guide-matching"
+                    >
+                      <div className="min-w-0 space-y-text">
+                        <h3 className="text-sm font-medium text-fg">
+                          {t("searchAnswerProfiles.field.guideEnabled")}
+                        </h3>
+                        <p id="search-answer-profile-guide-enabled-helper" className="text-xs leading-relaxed text-fg-muted">
+                          <MessageText text={t("searchAnswerProfiles.field.guideEnabledHelper")} />
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label={t("searchAnswerProfiles.field.guideEnabled")}
+                        aria-describedby="search-answer-profile-guide-enabled-helper"
+                        checked={config.query.support_guide_enabled === true}
+                        disabled={locked}
+                        onCheckedChange={(value) => updateQuery({ support_guide_enabled: value })}
+                        className="shrink-0"
+                      />
                     </div>
-                    <Switch
-                      aria-label={t("searchAnswerProfiles.field.wikiSearch")}
-                      aria-describedby="search-answer-profile-wiki-search-helper"
-                      checked={config.query.wiki_search_enabled === true}
-                      disabled={locked}
-                      onCheckedChange={(value) => updateQuery({ wiki_search_enabled: value })}
-                      className="shrink-0"
-                    />
-                  </div>
-                  <div
-                    className="flex items-start justify-between gap-4 rounded-lg border border-border p-3"
-                    data-testid="search-answer-profile-graph-search"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.graphSearch")}</h3>
-                      <p id="search-answer-profile-graph-search-helper" className="text-xs leading-relaxed text-fg-muted">
-                        <MessageText text={t("searchAnswerProfiles.field.graphSearchHelper")} />
-                      </p>
+                    {/* Wiki の検索の経路（#4941）。KB で構築した案内をチャットで使うかの指定。 */}
+                    <div
+                      className="flex items-start justify-between gap-block rounded-lg border border-border p-frame"
+                      data-testid="search-answer-profile-wiki-search"
+                    >
+                      <div className="min-w-0 space-y-text">
+                        <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.wikiSearch")}</h3>
+                        <p id="search-answer-profile-wiki-search-helper" className="text-xs leading-relaxed text-fg-muted">
+                          <MessageText text={t("searchAnswerProfiles.field.wikiSearchHelper")} />
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label={t("searchAnswerProfiles.field.wikiSearch")}
+                        aria-describedby="search-answer-profile-wiki-search-helper"
+                        checked={config.query.wiki_search_enabled === true}
+                        disabled={locked}
+                        onCheckedChange={(value) => updateQuery({ wiki_search_enabled: value })}
+                        className="shrink-0"
+                      />
                     </div>
-                    <Switch
-                      aria-label={t("searchAnswerProfiles.field.graphSearch")}
-                      aria-describedby="search-answer-profile-graph-search-helper"
-                      checked={config.query.graph_search_enabled === true}
-                      disabled={locked}
-                      onCheckedChange={(value) => updateQuery({ graph_search_enabled: value })}
-                      className="shrink-0"
-                    />
+                    <div
+                      className="flex items-start justify-between gap-block rounded-lg border border-border p-frame"
+                      data-testid="search-answer-profile-graph-search"
+                    >
+                      <div className="min-w-0 space-y-text">
+                        <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.field.graphSearch")}</h3>
+                        <p id="search-answer-profile-graph-search-helper" className="text-xs leading-relaxed text-fg-muted">
+                          <MessageText text={t("searchAnswerProfiles.field.graphSearchHelper")} />
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label={t("searchAnswerProfiles.field.graphSearch")}
+                        aria-describedby="search-answer-profile-graph-search-helper"
+                        checked={config.query.graph_search_enabled === true}
+                        disabled={locked}
+                        onCheckedChange={(value) => updateQuery({ graph_search_enabled: value })}
+                        className="shrink-0"
+                      />
+                    </div>
                   </div>
                 </div>
               </fieldset>
@@ -1058,28 +1060,30 @@ function SearchAnswerProfileEditor({
               />
               {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。ルールごとの確認は下の「プロファイルの知識」。 */}
               <fieldset
-                className="space-y-3"
+                className="space-y-text"
                 data-testid="search-answer-profile-clarification"
               >
                 <legend className="text-sm font-semibold text-fg">
                   {t("searchAnswerProfiles.clarification.title")}
                 </legend>
-                <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.clarification.helper")}</p>
-                <div className="grid gap-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
-                  <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.clarification.policy")}</h3>
-                  <SelectField
-                    id="search-answer-profile-clarification-policy"
-                    label={t("searchAnswerProfiles.clarification.policy")}
-                    value={config.clarification_policy ?? "confirm"}
-                    options={CLARIFICATION_POLICY_OPTIONS}
-                    helper={t("searchAnswerProfiles.clarification.policyHelper")}
-                    disabled={locked}
-                    onValueChange={(value) =>
-                      setConfig((current) => ({ ...current, clarification_policy: value }))
-                    }
-                    width="md"
-                    className="min-w-0 [&>label]:sr-only"
-                  />
+                <div data-fieldset-body className="space-y-block">
+                  <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.clarification.helper")}</p>
+                  <div className="grid gap-block md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+                    <h3 className="text-sm font-medium text-fg">{t("searchAnswerProfiles.clarification.policy")}</h3>
+                    <SelectField
+                      id="search-answer-profile-clarification-policy"
+                      label={t("searchAnswerProfiles.clarification.policy")}
+                      value={config.clarification_policy ?? "confirm"}
+                      options={CLARIFICATION_POLICY_OPTIONS}
+                      helper={t("searchAnswerProfiles.clarification.policyHelper")}
+                      disabled={locked}
+                      onValueChange={(value) =>
+                        setConfig((current) => ({ ...current, clarification_policy: value }))
+                      }
+                      width="md"
+                      className="min-w-0 [&>label]:sr-only"
+                    />
+                  </div>
                 </div>
               </fieldset>
               {/* 回答の末尾の窓口の案内（#2400。回答の注意書きの窓口を、このプロファイルの回答だけ上書きする）。 */}
@@ -1173,7 +1177,7 @@ function KnowledgeBaseIssuesBanner({
       severity="warning"
       title={t("searchAnswerProfiles.knowledgeBaseIssues.title")}
     >
-      <div className="space-y-1" data-testid="search-answer-profile-kb-issues">
+      <div className="space-y-text" data-testid="search-answer-profile-kb-issues">
         {archived.length > 0 ? (
           <p className="break-words">
             {t("searchAnswerProfiles.knowledgeBaseIssues.archived", {
@@ -1245,10 +1249,10 @@ function QuerySelectRow<T extends string>({
 }) {
   const overriding = value !== null;
   return (
-    <div className="grid gap-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+    <div className="grid gap-block md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
       <h3 className="text-sm font-medium text-fg">{label}</h3>
-      <div className="min-w-0 space-y-2">
-        <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+      <div className="min-w-0 space-y-action">
+        <div className="flex flex-wrap gap-action" role="group" aria-label={label}>
           <ToggleChip selected={!overriding} disabled={disabled} onClick={() => onChange(null)}>
             {t("searchAnswerProfiles.inherit")}
           </ToggleChip>

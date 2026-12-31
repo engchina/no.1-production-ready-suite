@@ -159,7 +159,7 @@ export function LanguagePackSettingsClient() {
       ]} /> : null}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-action">
             <Languages size={16} className="text-accent-fg" aria-hidden />
             {t("settings.language.fields.title")}
           </CardTitle>
@@ -232,7 +232,7 @@ function PreviewCard({ data, texts }: { data: LanguagePackData; texts: LanguageP
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-action">
           <FlaskConical size={16} className="text-accent-fg" aria-hidden />
           {t("settings.language.preview.title")}
         </CardTitle>
@@ -264,7 +264,7 @@ function PreviewCard({ data, texts }: { data: LanguagePackData; texts: LanguageP
         </div>
         {preview.isError ? <FormStatus tone="danger" message={t("settings.language.preview.error")} /> : null}
         {preview.data ? (
-          <div className="grid gap-4 md:grid-cols-2" data-testid="language-preview-result">
+          <div className="grid gap-block md:grid-cols-2" data-testid="language-preview-result">
             <PreviewResult title={t("settings.language.preview.saved")} result={preview.data.saved} />
             <PreviewResult title={t("settings.language.preview.draft")} result={preview.data.draft} />
           </div>
@@ -284,9 +284,9 @@ function PreviewResult({ title, result }: { title: string; result: LanguagePackP
     [t("settings.language.preview.titleKeys"), result.title_keys],
   ];
   return (
-    <section className="min-w-0 space-y-2 rounded-lg border border-border p-3" aria-label={title}>
+    <section className="min-w-0 space-y-action rounded-lg border border-border p-frame" aria-label={title}>
       <h3 className="text-sm font-semibold text-fg">{title}</h3>
-      <dl className="space-y-2 text-sm">
+      <dl className="space-y-action text-sm">
         {rows.map(([label, items]) => (
           <div key={label}>
             <dt className="text-xs text-fg-muted">{label}</dt>

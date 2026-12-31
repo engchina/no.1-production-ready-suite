@@ -103,18 +103,18 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
     [t("knowledgeBases.graph.embedModel"), data.embedding_model ?? t("knowledgeBases.graph.unset")],
     [t("knowledgeBases.graph.mode"), t(`knowledgeBases.graph.${config.mode}`)],
   ];
-  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-    <section aria-label={t("knowledgeBases.graph.target")} className="space-y-3 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap items-center gap-2">
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-block">
+    <section aria-label={t("knowledgeBases.graph.target")} className="space-y-block rounded-lg border border-border p-frame">
+      <div className="flex flex-wrap items-center gap-action">
         <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.target")}</h3>
         <Button type="button" variant="secondary" size="sm" className="sm:ml-auto" icon={RefreshCw} disabled={start.isPending || noticeRetry.pending}
           loading={manualRefresh.pending}
           onClick={refresh(manualRefresh)}>{t("knowledgeBases.graph.recheck")}</Button>
       </div>
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {summary.map(([label, value]) => <div key={label} className="min-w-0">
+      <dl className="grid grid-cols-1 gap-block sm:grid-cols-2 lg:grid-cols-3">
+        {summary.map(([label, value]) => <div key={label} className="space-y-text min-w-0">
           <dt className="text-xs text-fg-muted">{label}</dt>
-          <dd className="mt-1 break-all text-sm font-medium">{value}</dd>
+          <dd className="break-all text-sm font-medium">{value}</dd>
         </div>)}
       </dl>
     </section>
@@ -135,7 +135,7 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
         { id: "cost", severity: "warning", title: t(diff ? "knowledgeBases.graph.diffCost" : "knowledgeBases.graph.costWarning") },
         start.isError && { id: "error", severity: "danger", title: t("knowledgeBases.graph.startError") },
       ]} />}
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-action">
       {diff && <Button type="button" icon={retry ? RotateCcw : GitCompareArrows} disabled={disabled || why === "NO_CHANGE" || pending("full")} loading={pending("diff")}
         aria-describedby={reason ? (stale ? undefined : reasonId) : why ? unchangedId : undefined}
         onClick={() => start.mutate({ ...data, kind: "diff" })}>{t(retry ? "knowledgeBases.graph.retryDiff" : "knowledgeBases.graph.applyDiff")}</Button>}

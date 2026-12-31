@@ -16,9 +16,9 @@ function UsageDetails({ row }: { row: Build }) {
   const date = formatDateTime(row.created_at);
   const { usage } = row;
   const missing = t("knowledgeBases.graph.usageUnavailable");
-  return <div className="min-h-0 space-y-4 overflow-auto p-4 text-sm">
+  return <div className="min-h-0 space-y-block overflow-auto p-card text-sm">
     <p className="tnum text-fg-muted">{t("knowledgeBases.graph.usageBuild", { date, revision: row.config_revision, attempt: row.attempt })}</p>
-    <dl className="space-y-3">
+    <dl className="space-y-block">
       {usage && <>
         <div><dt className="text-xs text-fg-muted">{t("knowledgeBases.graph.usageDocs")}</dt>
           <dd className="tnum">{usage.document_count == null ? missing : formatNumber(usage.document_count)}</dd></div>

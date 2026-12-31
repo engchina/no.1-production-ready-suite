@@ -20,7 +20,7 @@ export function HeadingLevelInferenceNote({
   const WarningIcon = toneIcon.warning;
   return (
     <p
-      className={`mb-2 flex items-start gap-1.5 text-xs ${warning ? toneText.warning : "text-fg-muted"}`}
+      className={`flex items-start gap-action text-xs ${warning ? toneText.warning : "text-fg-muted"}`}
       data-testid="heading-level-inference"
       data-tone={notice.tone}
     >

@@ -42,11 +42,11 @@ export function ContactGuidanceFieldset({
   const inheritance = profileContactInheritance(contactOverride, system.data);
   return (
     <fieldset
-      className="space-y-3"
+      className="space-y-text"
       data-testid="search-answer-profile-contact"
     >
       <legend className="text-sm font-semibold text-fg">{t("searchAnswerProfiles.contact.title")}</legend>
-      <div data-fieldset-body className="space-y-3">
+      <div data-fieldset-body className="space-y-block">
         <p className="text-xs text-fg-muted">{t("searchAnswerProfiles.contact.helper")}</p>
         <div>
           {/* 1 行の普通の欄なので、フォームの読みやすい最大幅（FormGrid。60rem）で止める（説明の欄と同じ。#1891）。 */}

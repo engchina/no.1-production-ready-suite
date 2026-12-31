@@ -121,11 +121,11 @@ export function PreprocessSettingsClient() {
     <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-action">
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <Shuffle size={20} aria-hidden />
             </div>
-            <div>
+            <div className="space-y-text">
               <CardTitle>{t("settings.preprocess.overview.title")}</CardTitle>
               <CardDescription>{t("settings.preprocess.overview.description")}</CardDescription>
             </div>
@@ -145,7 +145,7 @@ export function PreprocessSettingsClient() {
             onValueChange={choose}
             disabled={save.isPending}
           />
-          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-block md:grid-cols-2">
             <RuntimeFact
               label={t("settings.preprocess.serviceEnabled")}
               value={
@@ -216,7 +216,7 @@ function Badge({ tone, children }: { tone: "info" | "muted" | "warning"; childre
         ? "bg-warning-subtle text-warning-fg"
         : "bg-surface-hover text-fg-muted";
   return (
-    <span data-surface-tint={surfaceTintFor(toneClass)} className={cn("rounded-sm px-1.5 py-0.5 text-xs font-medium", toneClass)}>
+    <span data-surface-tint={surfaceTintFor(toneClass)} className={cn("rounded-sm px-action py-text text-xs font-medium", toneClass)}>
       {children}
     </span>
   );
@@ -224,9 +224,9 @@ function Badge({ tone, children }: { tone: "info" | "muted" | "warning"; childre
 
 function RuntimeFact({ label, value }: { label: string; value: string }) {
   return (
-    <div data-surface-tint="neutral" className="rounded-md border border-border bg-surface-hover p-3">
+    <div data-surface-tint="neutral" className="space-y-text rounded-md border border-border bg-surface-hover p-frame">
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold text-fg">{value}</dd>
+      <dd className="break-words text-sm font-semibold text-fg">{value}</dd>
     </div>
   );
 }

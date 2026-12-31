@@ -71,13 +71,13 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
   const targets = (counts.NOT_BUILT ?? 0) + (counts.STALE ?? 0) + failed;
   const progressLabel = failed > 0 ? t("wiki.progressFailed", { ready, total, failed }) : t("wiki.progress", { ready, total });
   return <Card data-testid="knowledge-base-wiki">
-    <CardHeader><CardTitle className="flex items-center gap-2 text-base"><BookOpen className="size-4 text-fg-muted" aria-hidden />{t("wiki.title")}</CardTitle></CardHeader>
+    <CardHeader><CardTitle className="flex items-center gap-action text-base"><BookOpen className="size-4 text-fg-muted" aria-hidden />{t("wiki.title")}</CardTitle></CardHeader>
     <CardContent>
       {!data && query.isPending ? <TimedLoadingState label={t("wiki.loading")}><FormSkeleton fields={1} actions={false} /></TimedLoadingState> : null}
       {!data && query.isError ? <DataLoadFailure error={query.error} fallback={t("wiki.loadError")} onRetry={() => void query.refetch()} retrying={query.isFetching} /> : null}
       {data ? <>
-        <div className="space-y-2">
-          <div id={`wiki-build-help-${id}`} className="space-y-1 text-xs text-fg-muted">
+        <div className="space-y-action">
+          <div id={`wiki-build-help-${id}`} className="space-y-text text-xs text-fg-muted">
             <p>{t("wiki.buildHelp")}</p>
             {canBuild ? null : <p>{t("wiki.buildDenied")}</p>}
             {total > 0 ? <p className="tnum"><MessageText text={targets > 0 ? t("wiki.buildTargets", { count: targets }) : t(activeCount(data) > 0 ? "wiki.buildActive" : "wiki.buildNoTargets")} /></p> : null}
@@ -89,10 +89,10 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
           {build.isError ? <FormStatus tone="danger" message={operationErrorMessage(build.error, t("wiki.buildError"))} /> : null}
         </div>
         {total === 0 ? <p className="text-sm text-fg-muted">{t("wiki.empty")}</p> : (
-          <div className="space-y-2 rounded-md border border-border bg-surface-sunken px-3 py-2" data-testid="knowledge-base-wiki-progress">
+          <div className="space-y-action rounded-md border border-border bg-surface-sunken px-frame py-action" data-testid="knowledge-base-wiki-progress">
             <p aria-live="polite" className="tnum text-xs font-medium text-fg">{progressLabel}</p>
             <progress className="h-2 w-full" value={ready} max={total} aria-label={progressLabel} />
-            <ul aria-label={t("wiki.legend")} className="flex flex-wrap gap-1.5">
+            <ul aria-label={t("wiki.legend")} className="flex flex-wrap gap-action">
               {WIKI_STATUSES.filter(({ status }) => (counts[status] ?? 0) > 0).map(({ status }) => <li key={status}><WikiStatusBadge status={status} count={counts[status]} /></li>)}
             </ul>
           </div>
