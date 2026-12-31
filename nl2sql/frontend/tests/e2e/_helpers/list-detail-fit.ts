@@ -65,7 +65,7 @@ export async function expectListColumnFitsViewport(page: Page, id: string, optio
   const fit = await measureListDetailFit(page, id);
   expect(fit.documentOverflow).toBeLessThanOrEqual(0);
   expect(fit.columnBottom).toBeLessThanOrEqual(fit.viewportBottom + 0.5);
-  // 下の帯は中身が無ければ出さない（1 ページの Pagination。#2283）。出すなら画面の中に見える。
+  // 下の帯は中身が無ければ出さない（0 件の Pagination など。#2283）。出すなら画面の中に見える。
   if (options.requireFooter !== false) expect(fit.footerBottom).not.toBeNull();
   if (fit.footerBottom !== null) {
     expect(fit.footerTop!).toBeGreaterThan(fit.columnTop);

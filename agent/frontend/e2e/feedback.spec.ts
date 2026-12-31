@@ -287,6 +287,9 @@ test("評価・理由で絞り込み、合う評価が無ければ絞り込み�
     await page.getByRole("option", { name: "解決しなかった" }).click();
   });
   await expect(page.getByText("条件に合う評価はありません")).toBeVisible();
+  // 0 件でも見出しの右に全件数を出し、ページ送りは出さない（#7513）。
+  await expect(page.getByTestId("feedback-list-count")).toHaveText(/^0 件（全 \d+ 件）$/);
+  await expect(page.getByRole("navigation", { name: "フィードバックの一覧のページ" })).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/feedback")?.searchParams.get("rating")).toBe("not_helpful");
 
   await page.getByRole("button", { name: "絞り込みをクリア" }).click();

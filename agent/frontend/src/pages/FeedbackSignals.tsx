@@ -137,6 +137,15 @@ export function SignalsContent({
       </Card>
     );
   }
+  // 件数: 種類の絞り込み中は「N 件（全 M 件）」。M は期間・業務 Agent の確かめるべき実行の全件（#1891）。
+  // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
+  const listHeader = (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-semibold text-fg">{t("feedback.signals.list.title")}</h2>
+      <ListCount {...listCount(summary.flagged, report.total, filtered)} testId="signals-list-count" />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <Card className={selectedId ? "hidden" : undefined}>
@@ -169,7 +178,8 @@ export function SignalsContent({
 
       {report.total === 0 && !selectedId ? (
         <Card className="min-w-0">
-          <CardContent className="pt-4">
+          <CardContent className="space-y-4 pt-4">
+            {listHeader}
             {filtered ? (
               <EmptyState
                 title={t("feedback.signals.noMatch.title")}
@@ -193,13 +203,7 @@ export function SignalsContent({
           listLabel={t("feedback.signals.list.title")}
           detailLabel={t("feedback.signals.detail.title")}
           storagePrefix={AGENT_LIST_DETAIL_STORAGE_PREFIX}
-          listHeader={
-            // 件数: 種類の絞り込み中は「N 件（全 M 件）」。M は期間・業務 Agent の確かめるべき実行の全件（#1891）。
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-fg">{t("feedback.signals.list.title")}</h2>
-              <ListCount {...listCount(summary.flagged, report.total, filtered)} testId="signals-list-count" />
-            </div>
-          }
+          listHeader={listHeader}
           list={
             report.items.length ? (
               <SignalList

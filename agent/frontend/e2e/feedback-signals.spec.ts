@@ -243,6 +243,9 @@ test("選んだシグナルの実行が無ければ絞り込みをクリアで�
     await page.getByRole("option", { name: "承認の却下" }).click();
   });
   await expect(page.getByText("選んだシグナルの実行はありません")).toBeVisible();
+  // 0 件でも見出しの右に全件数を出し、ページ送りは出さない（#7513）。
+  await expect(page.getByTestId("signals-list-count")).toHaveText(/^0 件（全 \d+ 件）$/);
+  await expect(page.getByTestId("signals-pagination")).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/feedback/signals")?.searchParams.get("kind")).toBe("approval_rejected");
   await page.getByRole("button", { name: "絞り込みをクリア" }).click();
   await withListFilters(page.getByTestId("signals-filters"), async (filters) => {
