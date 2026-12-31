@@ -614,7 +614,6 @@ export function ViewManagementPage() {
       {
         id: "export",
         label: t("viewMgmt.export"),
-        ariaLabel: t("viewMgmt.exportColumns"),
         icon: Download,
         loading: loading === "view-export",
         onSelect: () => void downloadColumnsXlsx(name),
@@ -817,7 +816,6 @@ export function ViewManagementPage() {
                       columns: t("viewMgmt.detailTabs.columns"),
                       ddl: t("viewMgmt.detailTabs.ddl"),
                       export: t("viewMgmt.export"),
-                      exportAria: t("viewMgmt.exportColumns"),
                       drop: t("viewMgmt.grid.drop"),
                     }}
                     onTabChange={handleDetailTabChange}

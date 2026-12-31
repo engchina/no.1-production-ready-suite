@@ -287,7 +287,7 @@ test("行の題名のボタン（共有 RowTitleButton）は Tab で届き、Ent
   await page.screenshot({ path: testInfo.outputPath(`feedback-row-title-${testInfo.project.name}.png`), fullPage: true });
 });
 
-test("回答のフィードバックを詳細から 登録済み Q&A に登録し、品質評価のケースを Excel に書き出せる", async ({ page }) => {
+test("回答のフィードバックを詳細から 登録済み Q&A に登録し、評価ケース Excel をダウンロードできる", async ({ page }) => {
   await mockFeedback(page, []);
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
@@ -340,9 +340,9 @@ test("回答のフィードバックを詳細から 登録済み Q&A に登録�
   expect(promoted).toBe(true);
 
   const download = page.waitForEvent("download");
-  await actions.getByRole("button", { name: "品質評価のケースを書き出す" }).click();
+  await actions.getByRole("button", { name: "評価ケース Excel をダウンロード" }).click();
   expect((await download).suggestedFilename()).toBe("evaluation_case_feedback-answer.xlsx");
-  await expect(page.getByText("品質評価のケースを Excel に書き出しました。", { exact: false })).toBeVisible();
+  await expect(page.getByText("評価ケース Excel をダウンロードしました。", { exact: false })).toBeVisible();
   // 画面は移らない（行を評価リクエストの Excel に写して使う）。
   await expect(page).toHaveURL(/\/feedback/);
 });
@@ -364,7 +364,7 @@ test("承認 FAQ への反映の権限が無い利用者には 登録済み Q&A 
   await page.goto("/feedback?period=30&feedback=feedback-answer");
   const detail = page.getByRole("region", { name: "フィードバック詳細" });
   const actions = detail.getByTestId("feedback-detail-actions");
-  await expect(actions.getByRole("button", { name: "品質評価のケースを書き出す" })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "評価ケース Excel をダウンロード" })).toBeVisible();
   await expect(actions.getByRole("button", { name: "登録済み Q&A に登録" })).toHaveCount(0);
 
   // 文書の詳細を開けない利用者には、根拠から引用元（文書の詳細）へのリンクを出さない（#303）。
@@ -1101,7 +1101,7 @@ test("現在は閲覧できない根拠を別の文書や引用へ置き換え�
   await expect(sheet.getByTestId("bbox-content-overlay")).toHaveCount(0);
 });
 
-test("登録済み Q&A への登録・品質評価のケースの書き出しの失敗は、失敗した操作の文で操作の直下に出す（#6212）", async ({ page }) => {
+test("登録済み Q&A への登録・評価ケース Excel のダウンロードの失敗は、失敗した操作の文で操作の直下に出す（#6212）", async ({ page }) => {
   await mockFeedback(page, []);
   await page.route("**/api/feedback/feedback-answer", (route) => {
     const envelope = feedbackDetailEnvelope();
@@ -1126,8 +1126,8 @@ test("登録済み Q&A への登録・品質評価のケースの書き出しの
   expect(failureBox && actionsBox && failureBox.y >= actionsBox.y + actionsBox.height - 1).toBeTruthy();
 
   // 別の操作の失敗は、その操作の文に入れ替わる（1 つの汎用の文にしない）。
-  await actions.getByRole("button", { name: "品質評価のケースを書き出す" }).click();
-  await expect(failure.getByRole("alert")).toContainText("品質評価のケースを書き出せませんでした。");
+  await actions.getByRole("button", { name: "評価ケース Excel をダウンロード" }).click();
+  await expect(failure.getByRole("alert")).toContainText("評価ケース Excel をダウンロードできませんでした。");
   await expect(failure.locator("details")).toContainText("500");
   await expect(page.getByText("登録済み Q&A に登録できませんでした。")).toHaveCount(0);
   await expect(page.getByText("操作に失敗しました。", { exact: false })).toHaveCount(0);
@@ -1151,7 +1151,7 @@ for (const [kind, label, promotable] of [
     await expect(detail.getByText(label, { exact: true })).toBeVisible();
     await expect(detail.getByRole("button", { name: "登録済み Q&A に登録" })).toHaveCount(promotable ? 1 : 0);
     // 品質評価は RAG 検索だけを測るので、チャットの回答への評価からはケースを作らない（#7458）。
-    await expect(detail.getByRole("button", { name: "品質評価のケースを書き出す" })).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "評価ケース Excel をダウンロード" })).toHaveCount(0);
     await expect(detail.getByTestId("feedback-promote-unavailable")).toHaveCount(promotable ? 0 : 1);
   });
 }

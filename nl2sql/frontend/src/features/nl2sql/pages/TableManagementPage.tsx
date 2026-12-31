@@ -813,7 +813,6 @@ export function TableManagementPage() {
       {
         id: "export",
         label: t("tableMgmt.export"),
-        ariaLabel: t("tableMgmt.exportColumns"),
         icon: Download,
         loading: loading === "table-export",
         onSelect: () => void downloadColumnsXlsx(name),
@@ -1023,7 +1022,6 @@ export function TableManagementPage() {
                       columns: t("tableMgmt.detailTabs.columns"),
                       ddl: t("tableMgmt.detailTabs.ddl"),
                       export: t("tableMgmt.export"),
-                      exportAria: t("tableMgmt.exportColumns"),
                       exactCount: t("tableMgmt.exactCount"),
                       exactCountAria: t("tableMgmt.exactCountAria"),
                       drop: t("tableMgmt.grid.drop"),

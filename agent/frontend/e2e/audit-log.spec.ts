@@ -49,7 +49,7 @@ test("監査ログを種類と条件で絞り、CSV に出力する", { tag: "@r
   await page.screenshot({ path: testInfo.outputPath("audit-log-operation.png") });
 
   const download = page.waitForEvent("download");
-  await toolbar.getByRole("button", { name: "CSV を出力" }).click();
+  await toolbar.getByRole("button", { name: "CSV をダウンロード" }).click();
   expect((await download).suggestedFilename()).toMatch(/^audit-log-operation-\d{4}-\d{2}-\d{2}\.csv$/);
   expect(received.exports[0].get("result")).toBe("failure");
   expect(received.exports[0].has("limit")).toBe(false);

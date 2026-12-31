@@ -138,7 +138,6 @@ export interface DbObjectDetailLabels {
   columns: string;
   ddl: string;
   export?: string;
-  exportAria?: string;
   exactCount?: string;
   exactCountAria?: string;
   drop: string;
@@ -1216,6 +1215,7 @@ export function DbObjectHeaderBadges({ detail }: { detail: DbAdminObjectDetail }
 
 /**
  * 全幅の詳細の操作の行（#4645）。対象の操作（`ObjectActionBar`）は右寄せで折り返し、前へ / 次へは行の右上に固定する。
+ * 狭い画面では前へ / 次へを上の行に置き、操作の文言が長くても押し出されないようにする（#7529）。
  * 読み込み中・失敗（操作が無い）でも前へ / 次へは同じ位置に出る（続けて押しても押す位置が動かない）。
  */
 export function DbObjectDetailActionRow({
@@ -1228,9 +1228,9 @@ export function DbObjectDetailActionRow({
   testId?: string;
 }) {
   return (
-    <div className="flex items-start gap-3" data-testid={testId}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-3">{actions}</div>
-      {pager ? <div className="shrink-0">{pager}</div> : null}
+    <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start" data-testid={testId}>
+      {actions ? <div className="flex min-w-0 flex-wrap items-center justify-end gap-3 sm:flex-1">{actions}</div> : null}
+      {pager ? <div className="ml-auto shrink-0">{pager}</div> : null}
     </div>
   );
 }
@@ -1359,9 +1359,8 @@ export function DbObjectDetailPanel({
     {
       id: "export",
       label: labels.export ?? "",
-      ariaLabel: labels.exportAria,
       icon: Download,
-      visible: Boolean(onExport && labels.export && labels.exportAria),
+      visible: Boolean(onExport && labels.export),
       loading: exporting,
       onSelect: () => {
         if (onExport) onExport(detailQualifiedName);
@@ -1394,7 +1393,7 @@ export function DbObjectDetailPanel({
         }
       />
       {countingRows || exporting ? (
-        // 大きな表の COUNT(*) と Excel 出力は数十秒かかる。スピナーは操作の loading が担う（messaging.md §3.7）。
+        // 大きな表の COUNT(*) と Excel の作成は数十秒かかる。スピナーは操作の loading が担う（messaging.md §3.7）。
         <ProcessingIndicator
           active
           label={t(countingRows ? "dbAdmin.detail.progress.counting" : "dbAdmin.detail.progress.exporting", {

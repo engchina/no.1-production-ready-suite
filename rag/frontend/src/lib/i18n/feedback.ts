@@ -96,11 +96,11 @@ export const feedbackJa = {
   "feedback.promote.faqConfirmDescription":
     "「解決した」回答はそのまま、それ以外は修正した回答を登録します。同じ質問の Q&A があれば置き換えます。",
   "feedback.promote.faqDone": "Q&A に登録しました（{question}）。",
-  "feedback.promote.evaluation": "品質評価のケースを書き出す",
+  "feedback.promote.evaluation": "評価ケース Excel をダウンロード",
   "feedback.promote.evaluationDone":
-    "品質評価のケースを Excel に書き出しました。行を評価リクエストの Excel にコピーし、品質評価でアップロードしてください。",
+    "評価ケース Excel をダウンロードしました。行を評価リクエストの Excel にコピーし、品質評価でアップロードしてください。",
   "feedback.promote.faqError": "登録済み Q&A に登録できませんでした。",
-  "feedback.promote.evaluationError": "品質評価のケースを書き出せませんでした。",
+  "feedback.promote.evaluationError": "評価ケース Excel をダウンロードできませんでした。",
   "feedback.detail.legacyTitle": "本文は保存されていません",
   "feedback.detail.legacyHint": "分類情報と実行情報を確認してください。",
   "feedback.detail.page": "{count}ページ",
