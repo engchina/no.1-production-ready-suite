@@ -66,14 +66,16 @@ export function PublicationChanges({ differences, findings, definitions }: {
 }) {
   const summary = summarizeChanges(differences, findings, definitions);
   return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-frame" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
-    <h4 className="text-sm font-semibold">{t("markdownOntology.changes.title")}</h4>
-    <p className="tnum break-words text-sm" data-testid="ontology-publication-change-summary">
-      <MessageText text={summary.total === 0
-        ? t("markdownOntology.changes.nothing")
-        : summary.first
-          ? t("markdownOntology.changes.first", { count: summary.total })
-          : t("markdownOntology.changes.summary", summary.counts)} />
-    </p>
+    <div className="space-y-text">
+      <h4 className="text-sm font-semibold">{t("markdownOntology.changes.title")}</h4>
+      <p className="tnum break-words text-sm" data-testid="ontology-publication-change-summary">
+        <MessageText text={summary.total === 0
+          ? t("markdownOntology.changes.nothing")
+          : summary.first
+            ? t("markdownOntology.changes.first", { count: summary.total })
+            : t("markdownOntology.changes.summary", summary.counts)} />
+      </p>
+    </div>
     {summary.total > 0 && <div className="grid min-w-0 gap-action">
       <h5 className="text-sm font-semibold">{t("markdownOntology.changes.review")}</h5>
       {/* 定義の差分の数だけ増えるので、件数はツールバー、一覧は高い行の一覧の高さで止める（#4636）。 */}

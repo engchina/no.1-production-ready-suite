@@ -562,12 +562,14 @@ function SelectAiConfigFields({
       tabIndex={-1}
     >
       {/* 区画は枠・地を持たず、見出しと間隔で示す（#6182）。 */}
-      <h3 id="profile-select-ai-heading" className="text-sm font-semibold text-fg">{t("profiles.editor.selectAi")}</h3>
-      {/* 共通のモデル設定のうち Select AI に効くもの・効かないものの違い（#1434）。保存の影響なので常設する
-          （messaging.md §3.8）。推論の量は AI profile に属性がなく効かない。 */}
-      <p className="text-xs leading-relaxed text-fg-muted" data-testid="profile-select-ai-reasoning-note">
-        <MessageText text={t("profiles.selectAi.reasoningNote")} />
-      </p>
+      <div className="space-y-text">
+        <h3 id="profile-select-ai-heading" className="text-sm font-semibold text-fg">{t("profiles.editor.selectAi")}</h3>
+        {/* 共通のモデル設定のうち Select AI に効くもの・効かないものの違い（#1434）。保存の影響なので常設する
+            （messaging.md §3.8）。推論の量は AI profile に属性がなく効かない。 */}
+        <p className="text-xs leading-relaxed text-fg-muted" data-testid="profile-select-ai-reasoning-note">
+          <MessageText text={t("profiles.selectAi.reasoningNote")} />
+        </p>
+      </div>
       {/* 欄は値の種類の幅（リージョン sm・モデル lg・数値 xs。#1891）で、FormGrid（最大 60rem）に並べる。 */}
       <FormGrid>
         <SelectField
@@ -1091,8 +1093,10 @@ function ProfileEditor({
 
             {selectedProfile && profileAccessProfile ? (
               <section className="grid gap-action">
-                <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
-                <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
+                <div className="space-y-text">
+                  <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
+                  <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
+                </div>
                 {profileAccessProfile.allowed_roles.length > 0 ? (
                   // ロールはロール名で出す。ID（UUID）・コードは出さない（#1682）。
                   <RoleNameBadges
