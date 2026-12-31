@@ -822,7 +822,7 @@ import { RadioOptionGroup } from "@production-ready/ui";
 - props: `legend`・`helper`・`error`・`required`（`Fieldset` と同じ）、`options`、`value`（未選択は `null`）、`onValueChange`、`disabled`（群の全体）、`id`（各ラジオの id は `${id}-${value}`）、`name`（省略時は `id`）、`testId`（選択肢の並びの要素）。
 - `options` の項目: `value`・`label`（読み上げの名前はこれだけ）・`description`（複数の行・選べない理由を含めてよい）・`disabled`（この選択肢だけ）・`icon`（名前の左の lucide）・`badges`（名前の横。説明の前に `aria-describedby` で結ぶ）・`trailing`（行の右の独立した操作。label の外で、押しても選ばない）・`inputData`（input の `data-*`）（#5343）。
 - 読み込み中は `<RadioOptionGroupSkeleton legend helper count />`（`aria-busy` と名前は置く側の要素に付ける）。
-- 製品でラジオの行・選んだ行の枠と地・44px を手書きしない。
+- 製品でラジオの行・選んだ行の枠と地・44px・列の数を手書きしない（1 枚は 20〜40rem で、列の数は置き場所の幅で決まる。#7523）。
 
 ---
 
