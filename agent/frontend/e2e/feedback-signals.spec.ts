@@ -218,13 +218,15 @@ for (const viewport of VIEWPORTS) {
     await expect(selected).toBeFocused();
     await expect(pager).toContainText("101–200 / 203 件");
 
-    // 種類で絞ると 1 ページ目から読み直す（1 ページなら pager を出さない）。
+    // 種類で絞ると 1 ページ目から読み直す。
     await withListFilters(page.getByTestId("signals-filters"), async (filters) => {
       await filters.locator("#feedback-signal").click();
       await page.getByRole("option", { name: "実行の失敗・取り消し" }).click();
     });
     await expect(table.getByRole("row", { name: /run-202/ })).toBeVisible();
     await expect(table.getByRole("row", { name: /run-000/ })).toHaveCount(0);
+    // 1 ページに収まってもページ送りは残る（D-7513）。
+    await expect(page.getByTestId("signals-pagination")).toContainText("/ 1 ページ");
     request = mockApi.lastRequest("GET", "/api/feedback/signals");
     expect([request?.searchParams.get("kind"), request?.searchParams.get("offset")]).toEqual(["run_failed", null]);
     await expectNoHorizontalOverflow(page);

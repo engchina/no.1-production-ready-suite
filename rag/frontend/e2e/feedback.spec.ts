@@ -557,6 +557,18 @@ test("375pxの一覧の行は評価バッジや値が行の外にはみ出さな
   await expectNoPageOverflow(page);
 });
 
+test("絞り込みで 0 件になっても、見出しの右に全件数を出し、ページ送りは出さない", { tag: "@responsive" }, async ({ page }) => {
+  await page.route("**/api/feedback**", async (route) => {
+    const body = feedbackEnvelope(100, 0);
+    if (new URL(route.request().url()).searchParams.get("rating")) body.data.items = { ...body.data.items, items: [], total: 0 };
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/feedback?period=all&rating=not_helpful");
+  await expect(page.getByTestId("feedback-list-count")).toHaveText("0 件（全 120 件）");
+  await expect(page.getByTestId("feedback-pagination")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
 async function mockFeedback(page: Page, requestedUrls: string[]) {
   await page.route("**/api/feedback**", async (route) => {
     requestedUrls.push(route.request().url());

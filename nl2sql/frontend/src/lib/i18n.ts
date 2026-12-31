@@ -288,7 +288,7 @@ const nl2sqlJa = {
   "common.action.retry": "再試行",
   "common.action.copied": "コピーしました",
   "common.action.copyFailed": "コピーできませんでした。",
-  // 一覧のページ送りの共通の文言（3 製品で同じ形。#1266）。一覧ごとの aria-label は各画面のキーで上書きする。
+  // 一覧の件数の文言（3 製品で同じ形。#1891）。
   "listCount.total": "全 {total} 件",
   "listCount.filtered": "{matched} 件（全 {total} 件）",
   "collapsedList.showAll": "すべて表示（全 {total} 件）",

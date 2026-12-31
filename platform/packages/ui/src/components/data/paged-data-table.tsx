@@ -13,7 +13,7 @@ export type PagedDataTableProps<T> = Omit<DataTableProps<T>, "stickyHeader" | "v
    * `rows` の順のまま出す（「標準」を先頭に置く一覧などの並びを崩さない）。
    */
   defaultSort?: DataTableSort;
-  /** Pagination の文言（省略時は共通の既定 `DEFAULT_PAGINATION_LABELS`。製品は i18n の文字列を渡す）。 */
+  /** Pagination の文言（省略時は共通の既定 `DEFAULT_PAGINATION_LABELS`。製品の画面は渡さない。#7513）。 */
   paginationLabels?: Partial<PaginationLabels>;
   /** 1 ページの件数（既定 100 件）。`onPageSizeChange` と一緒に渡すと制御式の表示件数になる。 */
   pageSize?: number;

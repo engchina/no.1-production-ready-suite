@@ -139,6 +139,16 @@ export function FeedbackClient() {
   const data = query.data;
   const page = data?.items;
   const listCount = listCountProps({ matchedTotal: page?.total, filtered, allTotal: allTotal.data });
+  // 並べ替えは表の列見出し（#7461）。件数は見出しの右の 1 か所。今のページの範囲と表示件数はページ送り（表の下）が出す。
+  // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
+  const listHeader = (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
+        {t("feedback.list.title")}
+      </h2>
+      {listCount ? <ListCount {...listCount} testId="feedback-list-count" /> : null}
+    </div>
+  );
   const totalPages = Math.max(1, Math.ceil((page?.total ?? 0) / urlState.pageSize));
 
   useEffect(() => {
@@ -376,15 +386,7 @@ export function FeedbackClient() {
                 listLabel={t("feedback.list.title")}
                 detailLabel={t("feedback.detail.title")}
                 storagePrefix={RAG_LIST_DETAIL_STORAGE_PREFIX}
-                listHeader={
-                  // 並べ替えは表の列見出し（#7461）。件数は見出しの右の 1 か所。今のページの範囲と表示件数はページ送り（表の下）が出す。
-                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
-                      {t("feedback.list.title")}
-                    </h2>
-                    {listCount ? <ListCount {...listCount} testId="feedback-list-count" /> : null}
-                  </div>
-                }
+                listHeader={listHeader}
                 list={
                   items.length ? (
                     <FeedbackList items={items} sort={urlState.sort} onSortChange={applySort} selectedId={selectedId} onSelect={(id) => selection.select(id)} />
@@ -429,7 +431,8 @@ export function FeedbackClient() {
               />
             ) : (
               <Card>
-                <CardContent className="pt-5">
+                <CardContent className="space-y-4 pt-5">
+                  {listHeader}
                   <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
                 </CardContent>
               </Card>

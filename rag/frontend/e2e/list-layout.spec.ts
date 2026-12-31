@@ -398,7 +398,7 @@ test.describe("一覧の絞り込みの部品と条件のクリア (#1933)", { t
   test("フィードバック: 絞り込みはツールバーに並び、狭い画面では「絞り込み（N）」のシートにまとめる", async ({ page }, testInfo) => {
     await page.goto("/feedback?period=all&sort=created_at&order=asc&size=10&page=1&rating=not_helpful");
     const toolbar = page.getByTestId("feedback-filters-toolbar");
-    await expect(toolbar).toContainText("40 件（全 120 件）");
+    await expect(page.getByTestId("feedback-list-count")).toHaveText("40 件（全 120 件）");
 
     if (testInfo.project.name === "mobile") {
       await expect(toolbar).toHaveAttribute("data-list-toolbar-filters-layout", "sheet");

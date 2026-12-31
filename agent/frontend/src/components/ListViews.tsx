@@ -97,8 +97,8 @@ export type PagedDataTableProps<T> = Omit<
 
 /**
  * クライアント側で全件を持つ一覧の標準形（#265、NL2SQL が基準）。
- * 共有の PagedDataTable（表頭の固定・md 未満 5 行 / md 以上 10 行の縦スクロール・既定 100 件/ページ・表示件数の選択）に
- * Agent の文言を渡す。定期的な再取得（Run・承認の 5 秒ごと）で行が変わってもページを戻さない
+ * 共有の PagedDataTable（表頭の固定・md 未満 5 行 / md 以上 10 行の縦スクロール・既定 100 件/ページ・表示件数の選択）に、
+ * ページ番号を作業状態に残す `pageKey` を足す。定期的な再取得（Run・承認の 5 秒ごと）で行が変わってもページを戻さない
  * （戻すのは `resetKey` か表示件数が変わったときだけ）。
  */
 export function PagedDataTable<T>({
