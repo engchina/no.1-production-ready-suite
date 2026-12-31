@@ -390,7 +390,7 @@ test("手動で展開したセクションは再読み込み後も保存状態�
   await expect(sidebar.getByText("フィードバック管理", { exact: true })).toBeHidden();
 });
 
-test("アクティブ経路のセクションは保存済み折りたたみ状態から自動展開する", { tag: "@responsive" }, async ({ page }) => {
+test("保存値の無いセクションは、今のページを含めば自動展開する", { tag: "@responsive" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
