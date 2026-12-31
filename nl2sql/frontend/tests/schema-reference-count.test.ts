@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { schemaReferenceListCount } from "../src/features/nl2sql/schemaReferenceCount.ts";
+import { schemaReferenceListCount } from "@production-ready/system-settings/sql-screens/schemaReferenceCount";
 
 const base = {
   loading: false,

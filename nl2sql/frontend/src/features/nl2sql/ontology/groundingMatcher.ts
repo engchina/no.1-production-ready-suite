@@ -1,4 +1,4 @@
-import type { OntologyGraph, OntologyNode } from "./types";
+import type { OntologyGraph, OntologyNode } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 /**
  * 決定論の日本語質問→オントロジーノード照合エンジン(LLM なし・依存追加なし)。

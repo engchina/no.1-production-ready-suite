@@ -1,4 +1,4 @@
-import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } from "@/components/WorkspaceState";
+import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
@@ -55,9 +55,9 @@ import {
 } from "lucide-react";
 
 
-import { PageHeaderStatusBadge } from "@/components/PageHeaderStatusBadge";
-import { DataLoadFailure } from "@/components/DataLoadStates";
-import { OperationErrorBanner } from "@/components/page-notice";
+import { PageHeaderStatusBadge } from "@production-ready/system-settings/sql-screens/components/PageHeaderStatusBadge";
+import { DataLoadFailure } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
+import { OperationErrorBanner } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { ErrorState } from "@/components/StateViews";
 import {
   ManagementPanelHeader,
@@ -66,11 +66,11 @@ import {
   WorkSection,
 } from "@/features/nl2sql/components/DbAdminShared";
 import { isAbortError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
-import { listCountLabels } from "@/lib/pagination-labels";
-import { useRequestScope } from "@/lib/useRequestScope";
+import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
+import { useRequestScope } from "@production-ready/system-settings/sql-screens/lib/useRequestScope";
 import { cn } from "@/lib/utils";
 import { selectedVisibleKey } from "@/lib/visible-selection";
 import {
@@ -79,10 +79,10 @@ import {
   formatEntitlementTargetName,
   normalizeDbIdentifierToken,
 } from "@/features/nl2sql/dbObjectIdentity";
-import { DbObjectName } from "@/features/nl2sql/components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { DbManagementSearchField } from "@/components/DbObjectFilterFields";
 import { useAuth } from "./AuthProvider";
-import { MENU_PERMISSIONS } from "./menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import {
   compareRoleDisplayNames,
   roleDisplayName,

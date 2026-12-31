@@ -50,7 +50,8 @@ backend/                  FastAPI アプリ（uv の venv。pyproject.toml に r
   tests/                  pytest
 frontend/                 Vite + React Router + Tailwind v4 + 共有 UI
   src/App.tsx             ルート定義
-  src/features/nl2sql/    NL2SQL の画面・状態・ロジック（ontology/ はオントロジーの画面）
+  src/features/nl2sql/    NL2SQL の画面・状態・ロジック（ontology/ はオントロジーの画面）。「AI 活用」の 3 画面と、
+                          ほかの画面と共有する部品・文言・権限は platform の `sql-screens`（Agent でも開く。#7519）
   src/features/security/  ログイン・権限管理・Deep Data Security の画面
   src/components/         layout（AppSidebar・nav-config.ts）/ settings / system（DatabaseGate）
   src/lib/                api / routes / i18n / 作業状態・未保存変更のガード

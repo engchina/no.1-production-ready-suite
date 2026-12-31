@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const root = new URL("../src/", import.meta.url).pathname;
 function files(dir: string): string[] {
@@ -12,7 +13,7 @@ function files(dir: string): string[] {
 
 test("アクションは共有 UI パッケージの Button を使い、raw button は選択・ナビ・入力部品に限定する", () => {
   const violations: string[] = [];
-  for (const file of files(root)) {
+  for (const file of [root, SQL_SCREENS_ROOT.pathname].flatMap(files)) {
     const path = relative(root, file);
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     function visit(node: ts.Node) {

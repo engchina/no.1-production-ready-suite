@@ -5,9 +5,9 @@ import {
   isChatHistorySearchState,
 } from "@production-ready/ui";
 
-import { useWorkspaceState } from "@/components/WorkspaceState";
+import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { apiGet, apiPost } from "@/lib/api";
-import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
 import { normalizeHistoryOffset, type Nl2SqlConversationItem } from "./components/ChatScaffold";
 import type { ChatHistoryOffsetPage } from "./types";

@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 const processingSource = readFileSync(
   new URL("../../../platform/packages/ui/src/components/feedback/processing-state.tsx", import.meta.url),
   "utf8",
 );
-const managementShellSource = readFileSync(
-  new URL("../src/features/nl2sql/components/DbObjectManagementShared.tsx", import.meta.url),
-  "utf8",
-);
+const managementShellSource = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
 const stateViewsSource = readFileSync(
   new URL("../src/components/StateViews.tsx", import.meta.url),
   "utf8",

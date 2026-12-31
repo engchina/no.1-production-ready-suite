@@ -2,7 +2,7 @@ import { buildEventStage, orderedBuildProgress } from "./unifiedConcepts";
 import { MarkdownPublication } from "./MarkdownPublication";
 import { appendToBusinessText } from "./publicationSummary";
 import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
-import { useWorkspaceState } from "@/components/WorkspaceState";
+import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import {
   CodeBlock,
@@ -52,13 +52,13 @@ import {
 
 
 import { FileDropzone } from "@production-ready/system-settings";
-import { OperationErrorBanner, PageNotice, usePageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice, usePageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { isAbortError, isTimeoutError } from "@/lib/api";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { t } from "@/lib/i18n";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { elapsedMsBetween, formatElapsedClock } from "@/lib/operationTiming";
-import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import {
   tabularFileFormatConfig,
 } from "@/lib/tabular-file-formats";
@@ -92,8 +92,8 @@ import type {
   OntologyPublishJob,
   OntologyRevision,
   OntologySourceDocument,
-} from "./types";
-import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
+import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 const POLL_INTERVAL_MS = 1000;
 /**

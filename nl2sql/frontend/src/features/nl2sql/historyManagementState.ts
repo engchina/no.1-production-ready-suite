@@ -12,7 +12,7 @@ import {
 
 import { t } from "../../lib/i18n";
 import { APP_ROUTES } from "../../lib/routes";
-import { querySqlGenerationUrl } from "./queryPrefillState";
+import { querySqlGenerationUrl } from "@production-ready/system-settings/sql-screens/queryPrefillState";
 import type { HistoryItem } from "./types";
 
 /** 行の種類（SQL 生成 / MCP / 品質評価。backend の `HistoryItem.kind`。#1986）。 */

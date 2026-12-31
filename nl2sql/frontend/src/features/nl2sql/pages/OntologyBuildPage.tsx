@@ -8,33 +8,33 @@ import {
   TargetSelectField,
 } from "@production-ready/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { ListPlus, RefreshCw, Target } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
 import { ErrorState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
-import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader } from "../components/DbObjectManagementShared";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,
 } from "../components/SchemaRefreshFeedback";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   useProfileDetail,
   useProfileOntologyView,
   useProfileSummaries,
 } from "../incrementalQueries";
 import { classifyOntologyWorkspaceError, ontologyWorkspaceErrorPresentation } from "../ontologyWorkspaceError";
-import { profileDisplayLabel, profileTarget } from "../profileDisplay";
+import { profileDisplayLabel, profileTarget } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import { ONTOLOGY_SCHEMA_REFRESH_BUILD, OntologyBuildSection } from "../ontology/OntologyBuildSection";
 import {
   ONTOLOGY_SCHEMA_REFRESH_PLAYGROUND,
   OntologyQueryPlayground,
 } from "../ontology/OntologyQueryPlayground";
-import type { OntologyMarkdownState } from "../ontology/types";
+import type { OntologyMarkdownState } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 /**
  * 案内の中の「DB 構造を再取得」の起点。その再取得の進行と失敗は案内の中だけに出し、ページの先頭に重ねない

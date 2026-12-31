@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { deriveOntologyErDetails } from "../src/features/nl2sql/ontology/erDetails.ts";
-import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
+import { deriveOntologyErDetails } from "@production-ready/system-settings/sql-screens/ontology/erDetails";
+import type { OntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 const graph: OntologyGraph = {
   nodes: [

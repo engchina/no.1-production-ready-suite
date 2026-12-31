@@ -18,7 +18,6 @@ import {
   ThumbsUp,
   type LucideIcon,
 } from "lucide-react";
-import type { ProductId } from "@production-ready/ui";
 
 import {
   ANSWER_NOTICE_NAV_ITEM,
@@ -46,8 +45,6 @@ export interface NavItem {
   icon: LucideIcon;
   /** 画面を開くのに必要なメニュー権限（ナビの表示とルートの保護に使う。#215）。 */
   permission: string;
-  /** ほかの製品の画面（`href` はその製品の中の path。Agent の route には無い。#7351）。 */
-  product?: ProductId;
 }
 
 export interface NavSection {
@@ -77,8 +74,7 @@ const USER_ROLE_MENU_PERMISSIONS = {
 } satisfies Record<UserRoleKey, string>;
 
 /**
- * 「AI 活用」に出す RAG と NL2SQL の画面。Agent だけは 3 製品の項目を全部出す（#7351）。RAG の 4 画面は Agent の中で開く
- * （#7518。D-7516）。NL2SQL の 3 画面は、移すまでは NL2SQL の画面へ移る（#7519）。
+ * 「AI 活用」に出す RAG と NL2SQL の画面。Agent だけは 3 製品の項目を全部出し（#7351）、Agent の中で開く（#7518・#7519。D-7516）。
  * 名前・アイコン・権限は、その製品の nav-config と同じにする。
  */
 const AI_USE_ITEMS: NavItem[] = [
@@ -86,9 +82,9 @@ const AI_USE_ITEMS: NavItem[] = [
   { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
   { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
   { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
-  { product: "nl2sql", href: "/query", labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
-  { product: "nl2sql", href: "/direct-sql", labelKey: "nav.directSql", icon: FileCode2, permission: MENU_PERMISSIONS.directSql },
-  { product: "nl2sql", href: "/sql-to-question", labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
+  { href: APP_ROUTES.query, labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
+  { href: APP_ROUTES.directSql, labelKey: "nav.directSql", icon: FileCode2, permission: MENU_PERMISSIONS.directSql },
+  { href: APP_ROUTES.sqlToQuestion, labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },
 ];
 
 /**
@@ -247,8 +243,8 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Agent の画面のナビの全項目（並び順どおり）。ルートの権限と既定の入口の判定に使う（ほかの製品の画面は除く）。 */
-export const NAV_ITEMS: readonly NavItem[] = NAV_SECTIONS.flatMap((section) => section.items).filter((item) => !item.product);
+/** Agent の画面のナビの全項目（並び順どおり）。ルートの権限と既定の入口の判定に使う。 */
+export const NAV_ITEMS: readonly NavItem[] = NAV_SECTIONS.flatMap((section) => section.items);
 
 /** 利用者に権限のある項目だけを残したナビ構成。項目が 0 件になったセクションは除く（#215）。 */
 export function visibleNavSections(

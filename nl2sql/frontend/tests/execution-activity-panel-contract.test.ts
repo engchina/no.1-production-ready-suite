@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 const panelSource = readFileSync(
-  new URL("../src/components/ExecutionActivityPanel.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/ExecutionActivityPanel.tsx", import.meta.url),
   "utf8",
 );
-const i18nSource = readFileSync(new URL("../src/lib/i18n.ts", import.meta.url), "utf8");
+const i18nSource = readWithShared("lib/i18n.ts");
 
 test("execution activity panel owns execution status and elapsed timing", () => {
   assert.match(panelSource, /export function ExecutionActivityPanel/u);

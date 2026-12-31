@@ -1,6 +1,6 @@
-import { useResetExecutionConsent, useWorkspaceActivation, useWorkspaceState } from "@/components/WorkspaceState";
+import { useResetExecutionConsent, useWorkspaceActivation, useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { Database, FileSpreadsheet, RefreshCw, Trash2 } from "lucide-react";
 
 import {
@@ -19,13 +19,13 @@ import {
   ListToolbar,
 } from "@production-ready/ui";
 
-import { PageNotice } from "@/components/page-notice";
+import { PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { apiGet, apiPost, isAbortError } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { useRequestScope } from "@/lib/useRequestScope";
+import { useRequestScope } from "@production-ready/system-settings/sql-screens/lib/useRequestScope";
 import { DbAdminExecutionResult } from "../components/DbAdminShared";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import {
   DbManagementLoadingSkeleton,
   DbObjectManagementPanelShell,
@@ -38,10 +38,10 @@ import {
   SchemaRefreshProcessing,
   SchemaSyncNotice,
 } from "../components/SchemaRefreshFeedback";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import { useMutationSchemaSync } from "../useMutationSchemaSync";
 import type { SampleDataInfo, SampleDataMutationData, SampleDataset } from "../types";
-import { listCountLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 type SampleStep = "tables" | "views" | "data" | "all";
 type SampleAction = "import" | "delete";

@@ -1,10 +1,10 @@
 import { WarningsBanner } from "@/components/WarningsBanner";
 import { DbProfileListSyncNotice } from "../components/DbProfileListSyncNotice";
 import { useDbProfileListSync, type DbProfileListSync } from "../useDbProfileListSync";
-import { useWorkspaceActive, useWorkspaceState, useWorkspaceRevalidation, useResetExecutionConsent, useTransientDraftGuard, useWorkspaceUrlSelection } from "@/components/WorkspaceState";
+import { useWorkspaceActive, useWorkspaceState, useWorkspaceRevalidation, useResetExecutionConsent, useTransientDraftGuard, useWorkspaceUrlSelection } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { syntheticRunPollingInterval } from "../syntheticRunPolling";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Database, Download, Eye, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
@@ -43,35 +43,35 @@ import {
 } from "@production-ready/ui";
 
 import { SyntheticRunPanel, useSyntheticRuns, reviewExpired, type SyntheticRun } from "../syntheticRuns";
-import { SelectAiCredentialPrecondition } from "../components/SelectAiCredentialPrecondition";
-import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
+import { SelectAiCredentialPrecondition } from "@production-ready/system-settings/sql-screens/components/SelectAiCredentialPrecondition";
+import { useSelectAiCredentialReadiness } from "@production-ready/system-settings/sql-screens/useSelectAiCredentialReadiness";
 import { SyntheticReview } from "../SyntheticReview";
 
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
 import { ErrorState } from "@/components/StateViews";
-import { OperationErrorBanner } from "@/components/page-notice";
+import { OperationErrorBanner } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import { randomUuid } from "@/lib/randomUuid";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
+import { randomUuid } from "@production-ready/system-settings/sql-screens/lib/randomUuid";
 import { t } from "@/lib/i18n";
-import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
+import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import { APP_ROUTES } from "@/lib/routes";
 import { CORE_TABULAR_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { selectedVisibleStringKey } from "@/lib/visible-selection";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 import {
   DbAdminErrorNotice,
   downloadBlob,
   fileToBase64,
   runtimeLabel,
 } from "../components/DbAdminShared";
-import { QueryResultTable } from "../components/QueryResultTable";
+import { QueryResultTable } from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
 import {
   DEFAULT_SQL_ROW_LIMIT,
   RowLimitField,
   parseSqlRowLimit,
-} from "../components/SqlRowLimitControls";
+} from "@production-ready/system-settings/sql-screens/components/SqlRowLimitControls";
 import {
   DbManagementLoadingSkeleton,
   DropDbObjectDialog,
@@ -99,10 +99,10 @@ import {
   type DbObjectTab,
   type DbObjectPickerItem,
 } from "../components/DbObjectManagementShared";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { formatDbAdminObjectPart } from "../dbObjectIdentity";
 import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,

@@ -14,7 +14,7 @@ import {
   confirmDatabaseUnavailable,
   isDatabaseReadinessRequest,
   supersedeDatabaseUnavailableProbe,
-} from "../src/lib/database-load-error.ts";
+} from "@production-ready/system-settings/sql-screens/lib/database-load-error";
 import { resolveFrontendBasePath } from "../vite.config.ts";
 
 // 1 台の Compute で `/nl2sql/` の前置きで配信するとき（#1316）、backend への要求と、ブラウザが直接開く URL

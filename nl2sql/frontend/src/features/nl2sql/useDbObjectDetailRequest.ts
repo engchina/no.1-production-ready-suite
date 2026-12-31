@@ -8,7 +8,7 @@ import {
 } from "react";
 
 import { apiGet, isAbortError, isTimeoutError } from "@/lib/api";
-import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import { parseDbAdminObjectTarget } from "./components/DbObjectManagementShared";
 import type { DbAdminObjectDetail } from "./types";
 

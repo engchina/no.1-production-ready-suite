@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   isSelectAiCredentialMissing,
   isSelectAiCredentialMissingError,
-} from "../src/features/nl2sql/selectAiCredentialReadiness.ts";
+} from "@production-ready/system-settings/sql-screens/selectAiCredentialReadiness";
 import { ApiError } from "../src/lib/api.ts";
 
 // Select AI の Credential の事前条件（#1683 / #1688）。

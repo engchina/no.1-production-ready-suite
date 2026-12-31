@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { edgeStroke, graphStatusEdge } from "../src/features/nl2sql/ontology/graphPalette.ts";
-import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
+import { edgeStroke, graphStatusEdge } from "@production-ready/system-settings/sql-screens/ontology/graphPalette";
+import type { OntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/types";
 import {
   cardinalityShortLabel,
   changeConcept,
@@ -15,7 +15,7 @@ import {
   nextConceptNodes,
   ontologyGraphForViewMode,
   ontologyGraphWithDetailVisibility,
-} from "../src/features/nl2sql/ontology/graphView.ts";
+} from "@production-ready/system-settings/sql-screens/ontology/graphView";
 
 const graph: OntologyGraph = {
   nodes: [

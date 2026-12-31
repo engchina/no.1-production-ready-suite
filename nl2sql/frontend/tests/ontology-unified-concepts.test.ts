@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { conceptGraph, conceptGraphHas, conceptKinds } from "../src/features/nl2sql/ontology/conceptModel.ts";
+import { conceptGraph, conceptGraphHas, conceptKinds } from "@production-ready/system-settings/sql-screens/ontology/conceptModel";
 import { matchQuestionToNodes } from "../src/features/nl2sql/ontology/groundingMatcher.ts";
-import { layoutOntologyGraphSemanticMatrix } from "../src/features/nl2sql/ontology/graphLayout.ts";
-import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
+import { layoutOntologyGraphSemanticMatrix } from "@production-ready/system-settings/sql-screens/ontology/graphLayout";
+import type { OntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 const graph: OntologyGraph = {
   nodes: [

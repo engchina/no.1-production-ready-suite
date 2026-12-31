@@ -1,7 +1,7 @@
 """オントロジーの用語の訳の対応表（`ontology_terms.json`）。
 
 記述は日本語を主にし、専門用語は「日本語（英語）」で併記する（#1729）。Markdown の生成・診断の
-文・画面の i18n（`nl2sql/frontend/src/lib/i18n.ts` の `ontologyResults.kind.*` と
+文・画面の i18n（platform の `sql-screens/lib/i18n.ts` の `ontologyResults.kind.*` と
 `ontologyResults.field.*`）が同じ訳を使う。一致は
 `tests/test_nl2sql_ontology_unify_links.py` が確かめる。
 """

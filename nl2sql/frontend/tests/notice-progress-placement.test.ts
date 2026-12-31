@@ -129,11 +129,11 @@ test("案内の中のボタンの進行は同じ案内の中に出し、ペー�
   // 構築の失敗の警告は案内の中に 1 か所だけ出す。
   assert.match(buildSection, /!schemaScopeFailure \? buildWarningsDisclosure/u);
 
-  const coordinator = source("../src/features/nl2sql/SchemaRefreshCoordinator.tsx");
+  const coordinator = source("../../../platform/packages/system-settings/src/sql-screens/SchemaRefreshCoordinator.tsx");
   assert.match(coordinator, /setJobOrigin\(origin\)/u);
 
   // 取得の失敗の案内の「再試行」は、押したボタンだけを回し、進行を案内の中に出す。
-  const pageNotice = source("../src/components/page-notice.tsx");
+  const pageNotice = source("../../../platform/packages/system-settings/src/sql-screens/components/page-notice.tsx");
   assert.match(pageNotice, /export function RetryPageNotice/u);
   assert.match(pageNotice, /progress=\{progress\}/u);
   for (const path of [
@@ -150,7 +150,7 @@ test("案内の中のボタンの進行は同じ案内の中に出し、ペー�
   assert.match(deepSec, /loadStatus\(\{ keepError: true \}\)/u);
 
   // サンプルデータの取込の失敗は押した案内の中だけに出す（Toast とページの先頭に重ねない）。
-  const workbench = source("../src/features/nl2sql/Nl2SqlWorkbench.tsx");
+  const workbench = source("../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx");
   const importSample = workbench.slice(
     workbench.indexOf("const importSampleData = useCallback("),
     workbench.indexOf("const sampleImportProgress"),

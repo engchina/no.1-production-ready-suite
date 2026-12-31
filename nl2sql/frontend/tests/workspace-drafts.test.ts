@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindWorkspaceOwner, clearWorkspaceDrafts, draftKey, draftValueOnScopeChange, readDraft, writeDraft, WORKSPACE_DRAFT_TTL_MS, type DraftCarryOver, type DraftStorage } from "../src/lib/workspace-drafts";
+import { bindWorkspaceOwner, clearWorkspaceDrafts, draftKey, draftValueOnScopeChange, readDraft, writeDraft, WORKSPACE_DRAFT_TTL_MS, type DraftCarryOver, type DraftStorage } from "@production-ready/system-settings/sql-screens/lib/workspace-drafts";
 class Storage implements DraftStorage {
   data = new Map<string, string>();
   get length() { return this.data.size; }

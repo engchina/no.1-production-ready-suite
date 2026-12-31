@@ -6,7 +6,8 @@ group / label と説明（description）は backend のカタログのままな�
 カタログもナビと同じにする。
 
 frontend の nav-config.ts（セクションと項目の並び）・i18n.ts / nl2sql-base-i18n.ts
-（サイドナビの表示名）・menu-permissions.ts（MENU_PERMISSIONS）を読み、メニュー権限の
+（サイドナビの表示名）と、共通の画面（platform の sql-screens。#7519）の i18n.ts・
+permissions.ts（MENU_PERMISSIONS）を読み、メニュー権限の
 group・label・並び順がサイドナビと一致することを確かめる。
 """
 
@@ -24,6 +25,10 @@ from app.security.permissions import (
 )
 
 FRONTEND_SRC = Path(__file__).resolve().parents[2] / "frontend" / "src"
+# NL2SQL と Agent で同じ画面（#7519）の置き場所。
+SQL_SCREENS_SRC = (
+    Path(__file__).resolve().parents[3] / "platform/packages/system-settings/src/sql-screens"
+)
 
 # platform の共有パッケージ（system-settings の paths.ts）が決める共通の項目の
 # （サイドナビの表示名の i18n key, MENU_PERMISSIONS の key）。
@@ -62,12 +67,12 @@ _I18N_ENTRY = re.compile(r'^\s*"(?P<key>[^"]+)": "(?P<value>[^"]*)",?$', re.MULT
 _MENU_CODE = re.compile(r'^\s*(?P<key>\w+): "(?P<code>menu\.[a-z0-9_]+)",$', re.MULTILINE)
 
 
-def _read(relative: str) -> str:
-    return (FRONTEND_SRC / relative).read_text(encoding="utf-8")
+def _read(relative: str, root: Path = FRONTEND_SRC) -> str:
+    return (root / relative).read_text(encoding="utf-8")
 
 
-def _entries(relative: str) -> dict[str, str]:
-    return {match["key"]: match["value"] for match in _I18N_ENTRY.finditer(_read(relative))}
+def _entries(relative: str, root: Path = FRONTEND_SRC) -> dict[str, str]:
+    return {match["key"]: match["value"] for match in _I18N_ENTRY.finditer(_read(relative, root))}
 
 
 def _i18n() -> dict[str, str]:
@@ -78,7 +83,8 @@ def _i18n() -> dict[str, str]:
         for key, value in base.items()
         if key.startswith("settings.") or key.startswith("nav.settings")
     }
-    return {**base, **_entries("lib/i18n.ts"), **base_settings}
+    shared = _entries("lib/i18n.ts", SQL_SCREENS_SRC)
+    return {**base, **shared, **_entries("lib/i18n.ts"), **base_settings}
 
 
 def _nav_source() -> str:
@@ -100,7 +106,7 @@ def _sidebar_nav() -> list[tuple[str, list[tuple[str, str]]]]:
     i18n = _i18n()
     codes = {
         match["key"]: match["code"]
-        for match in _MENU_CODE.finditer(_read("features/security/menu-permissions.ts"))
+        for match in _MENU_CODE.finditer(_read("lib/permissions.ts", SQL_SCREENS_SRC))
     }
     sections: list[tuple[str, list[list[str]]]] = []
     for match in _NAV_TOKEN.finditer(_nav_source()):

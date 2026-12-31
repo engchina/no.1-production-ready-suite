@@ -14,9 +14,9 @@ export default defineConfig({
       entry: {
         index: resolve(import.meta.dirname, "src/index.ts"),
         "agent-chat/index": resolve(import.meta.dirname, "src/agent-chat/index.ts"),
-        // 「AI 活用」の RAG の画面（#7518）。画面ごとに遅延して読めるよう、ファイルごとに出す。
+        // 「AI 活用」の RAG の画面（#7518）と NL2SQL の画面（#7519）。画面ごとに遅延して読めるよう、ファイルごとに出す。
         ...Object.fromEntries(
-          globSync("src/rag-screens/**/*.{ts,tsx}", { cwd: import.meta.dirname }).map((file) => [
+          globSync("src/{rag,sql}-screens/**/*.{ts,tsx}", { cwd: import.meta.dirname }).map((file) => [
             file.slice("src/".length).replace(/\.tsx?$/, ""),
             resolve(import.meta.dirname, file),
           ])
@@ -35,6 +35,8 @@ export default defineConfig({
         "lucide-react",
         "@production-ready/ui",
         "@production-ready/ui/graph-explorer",
+        "@xyflow/react",
+        "@xyflow/react/dist/style.css",
       ],
     },
     sourcemap: true,

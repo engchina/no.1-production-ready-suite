@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { groundSqlSemanticGraphOnOntologyGraph } from "../src/features/nl2sql/ontology/sqlGrounding.ts";
+import { groundSqlSemanticGraphOnOntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/sqlGrounding";
 import type {
   OntologyGraph,
   SqlSemanticGraph,
   SqlSemanticItem,
-} from "../src/features/nl2sql/ontology/types.ts";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
 
 // 列展開（`*` / `別名.*` / `owner.表.*`）と `COUNT(*)` は列名 `*` の列の参照ではない（#1787）。
 // SQL の要素は backend の parse_oracle_sql が返す形（引用の有無・scope 付き）に合わせる。

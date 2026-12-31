@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const dbObjectSharedSource = readFileSync(
-  new URL("../src/features/nl2sql/components/DbObjectManagementShared.tsx", import.meta.url),
-  "utf8"
-);
+import { readWithShared } from "./shared-sources";
+
+const dbObjectSharedSource = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
 // ユーザー管理・ロール管理の画面は platform の共有パッケージにある（#206）。
 const securityUsersSource = readFileSync(
   new URL("../../../platform/packages/system-settings/src/users-roles/UserManagementPage.tsx", import.meta.url),

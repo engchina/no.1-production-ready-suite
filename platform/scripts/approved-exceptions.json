@@ -61,5 +61,33 @@
     "reason": "見出しと操作を持つ暗い枠の中のログは、枠を重ねない（CodeBlock の例外）",
     "file": "rag/frontend/src/components/settings/ServicesManagementClient.tsx",
     "hash": "09ee511aacc185934ebc0b10ee19a8b799f325028baae9dff13916ab3d44c65d"
+  },
+  {
+    "issue": 7519,
+    "date": "2026-12-31",
+    "reason": "図と選択の詳細を幅で並べ替える除外を、画面ごと共通の部品へ移す（除外の数は変わらない）",
+    "file": "platform/packages/system-settings/src/sql-screens/components/GeneratedSqlPanel.tsx",
+    "hash": "5e2d5b4ef1f7831bb381808151076c5aa50faa7fc5d2d710591a76e97b465767"
+  },
+  {
+    "issue": 7519,
+    "date": "2026-12-31",
+    "reason": "図と選択の詳細を幅で並べ替える除外を、画面ごと共通の部品へ移す（除外の数は変わらない）",
+    "file": "platform/packages/system-settings/src/sql-screens/components/GeneratedSqlPanel.tsx",
+    "hash": "a6ae7655699dcf3d541e938ad3a8b448c2a03a030f487fb77acb8a3bf14e6811"
+  },
+  {
+    "issue": 7519,
+    "date": "2026-12-31",
+    "reason": "図の座標の指定と、選べない種類を示す選択欄の除外を、画面ごと共通の部品へ移す（除外の数は変わらない）",
+    "file": "platform/packages/system-settings/src/sql-screens/ontology/OntologyGraphCanvas.tsx",
+    "hash": "6dacb76943f47a780a6e4833438e2a4ee480a4f9b327f2919901b5259b3fb9df"
+  },
+  {
+    "issue": 7519,
+    "date": "2026-12-31",
+    "reason": "図の座標の指定と、選べない種類を示す選択欄の除外を、画面ごと共通の部品へ移す（除外の数は変わらない）",
+    "file": "platform/packages/system-settings/src/sql-screens/ontology/OntologyGraphCanvas.tsx",
+    "hash": "12f12324629a7d0c3d394007f1bca89e605b37acb033ab8b8b8e1a77e863fb67"
   }
 ]

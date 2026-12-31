@@ -42,15 +42,15 @@ import {
   useWorkspaceActive,
   useWorkspaceIdentity,
   useWorkspaceState,
-} from "@/components/WorkspaceState";
+} from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useAuth } from "@/features/security/AuthProvider";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { randomUuid } from "@/lib/randomUuid";
-import { API_TIMEOUT_MS } from "@/lib/requestPolicy";
+import { randomUuid } from "@production-ready/system-settings/sql-screens/lib/randomUuid";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
 import { CHAT_PROGRESS_LABELS, dbAdminChatTurnTracePath, parseTraceProgressResponse } from "./chatProgress";
-import { ProgressLegacyNotice } from "./components/ProgressLegacyNotice";
+import { ProgressLegacyNotice } from "@production-ready/system-settings/sql-screens/components/ProgressLegacyNotice";
 import {
   Nl2SqlChatComposer,
   Nl2SqlChatHistoryList,
@@ -65,7 +65,7 @@ import { ChatLastExecutionText, ChatQueryResult, formatLastExecutedAt } from "./
 import { DbAdminExecutionResult } from "./components/DbAdminShared";
 import { SchemaSyncNotice } from "./components/SchemaRefreshFeedback";
 import { useChatHistoryPage } from "./useChatHistoryPage";
-import { DEFAULT_SQL_ROW_LIMIT } from "./components/SqlRowLimitControls";
+import { DEFAULT_SQL_ROW_LIMIT } from "@production-ready/system-settings/sql-screens/components/SqlRowLimitControls";
 import {
   DB_ADMIN_CHAT_TURN_LIMIT,
   dbAdminChatBlockedStatementLabels,
@@ -95,7 +95,7 @@ import type {
   DbAdminChatTurn as DbAdminChatTurnData,
 } from "./types";
 import { useMutationSchemaSync } from "./useMutationSchemaSync";
-import { collapsedListLabels } from "@/lib/pagination-labels";
+import { collapsedListLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 /** 送った質問（生成の応答の前・送れなかったとき）。ターンの ID は送信の前に決め、送り直しも同じ ID。 */
 interface PendingGenerate {

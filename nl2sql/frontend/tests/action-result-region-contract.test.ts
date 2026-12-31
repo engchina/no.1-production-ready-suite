@@ -9,6 +9,7 @@ const actionResultRegionSource = readFileSync(
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const srcRoot = new URL("../src/", import.meta.url).pathname;
 function sourceFiles(dir: string): string[] {
@@ -48,7 +49,7 @@ test("action result region uses minimal result/error scroll guidance", () => {
 
 test("共有 Button はブラウザ既定の type（submit）になるため、アプリの Button は type を明示する", () => {
   const missing: string[] = [];
-  for (const file of sourceFiles(srcRoot)) {
+  for (const file of [srcRoot, SQL_SCREENS_ROOT.pathname].flatMap(sourceFiles)) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const visit = (node: ts.Node) => {
       if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(source) === "Button") {

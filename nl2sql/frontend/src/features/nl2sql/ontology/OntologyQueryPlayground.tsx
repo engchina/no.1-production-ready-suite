@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import {
   MessageSquareText,
   Route,
@@ -34,9 +34,9 @@ import { t } from "@/lib/i18n";
 import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader } from "../components/DbObjectManagementShared";
 import { SchemaSyncNotice } from "../components/SchemaRefreshFeedback";
 import { useMutationSchemaSync } from "../useMutationSchemaSync";
-import { deriveOntologyErDetails } from "./erDetails";
-import { OntologyErDetailsPanel } from "./OntologyErDetailsPanel";
-import { ontologyNodeDisplay } from "./nodeDisplay";
+import { deriveOntologyErDetails } from "@production-ready/system-settings/sql-screens/ontology/erDetails";
+import { OntologyErDetailsPanel } from "@production-ready/system-settings/sql-screens/ontology/OntologyErDetailsPanel";
+import { ontologyNodeDisplay } from "@production-ready/system-settings/sql-screens/ontology/nodeDisplay";
 import { searchOntologyContext } from "./api";
 import {
   answerOntologyQuestion,
@@ -44,7 +44,7 @@ import {
   groundedRelationshipRows,
   type PlaygroundResult,
 } from "./queryPlayground";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { normalizeGroundingText } from "./groundingMatcher";
 import {
   type OntologyContextSearchResult,
@@ -52,17 +52,17 @@ import {
   type OntologyGraph,
   type OntologyNode,
   type OntologyRelationshipRow,
-} from "./types";
-import { isOntologyDetailNodeKind, type OntologyGraphViewMode } from "./graphView";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
+import { isOntologyDetailNodeKind, type OntologyGraphViewMode } from "@production-ready/system-settings/sql-screens/ontology/graphView";
 import {
   OntologySelectionDetailsPanel,
   OntologySelectionHeader,
   ontologyValidationLabel,
   ontologyValidationVariant,
-} from "./OntologySelectionDetails";
-import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
+} from "@production-ready/system-settings/sql-screens/ontology/OntologySelectionDetails";
+import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
-const LazyOntologyGraphCanvas = lazy(() => import("./OntologyGraphCanvas"));
+const LazyOntologyGraphCanvas = lazy(() => import("@production-ready/system-settings/sql-screens/ontology/OntologyGraphCanvas"));
 
 /**
  * 未解決の対象の案内の「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)）。進行と失敗は

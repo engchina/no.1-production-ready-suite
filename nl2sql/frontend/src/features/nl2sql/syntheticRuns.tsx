@@ -16,14 +16,14 @@ import {
   formatDisplayDateTime,
 } from "@production-ready/ui";
 import { apiGet } from "@/lib/api";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { useDatabaseStatus } from "@/lib/queries";
 import { t } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 import { useAuth } from "@/features/security/AuthProvider";
 import { syntheticRunPollingInterval } from "./syntheticRunPolling";
-import { DbObjectName } from "./components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 
 export interface SyntheticRun {
   preview?: boolean;

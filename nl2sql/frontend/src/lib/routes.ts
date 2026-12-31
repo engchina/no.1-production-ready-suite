@@ -9,6 +9,7 @@ import {
   SYSTEM_SETTINGS_PATHS,
   USER_ROLE_PATHS,
 } from "@production-ready/system-settings";
+import { SQL_SCREEN_PATHS } from "@production-ready/system-settings/sql-screens/lib/screen-paths";
 
 /** NL2SQL コンソールのルート定義。 */
 export const APP_ROUTES = {
@@ -26,13 +27,12 @@ export const APP_ROUTES = {
   commentManagement: "/comment-management",
   annotationManagement: "/annotation-management",
   domainManagement: "/domain-management",
-  query: "/query",
+  // 「AI 活用」の 3 画面（画面は platform。Agent でも同じ path。#7519）。
+  ...SQL_SCREEN_PATHS,
   profiles: "/profiles",
   ontologyBuild: "/ontology-build",
   glossaryRules: "/glossary-rules",
   globalRules: "/global-rules",
-  sqlToQuestion: "/sql-to-question",
-  directSql: "/direct-sql",
   feedbackManagement: "/feedback-management",
   learning: "/learning",
   history: "/history",

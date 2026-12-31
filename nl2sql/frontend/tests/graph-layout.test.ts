@@ -4,8 +4,8 @@ import test from "node:test";
 import {
   layoutOntologyGraphSemanticMatrix,
   ontologyGraphSemanticLaneForKind,
-} from "../src/features/nl2sql/ontology/graphLayout.ts";
-import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
+} from "@production-ready/system-settings/sql-screens/ontology/graphLayout";
+import type { OntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 test("semantic matrix レイアウトは種別を固定レーンへ配置する", () => {
   const graph: OntologyGraph = {

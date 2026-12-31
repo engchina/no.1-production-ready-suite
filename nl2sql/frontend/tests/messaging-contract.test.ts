@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import test from "node:test";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const sourceRoot = new URL("../src/", import.meta.url);
 
@@ -14,7 +15,7 @@ function sourceFiles(directory: URL): URL[] {
 }
 
 function sourceText(): string {
-  return sourceFiles(sourceRoot)
+  return [sourceRoot, SQL_SCREENS_ROOT].flatMap(sourceFiles)
     .map((file) => `\n/* ${file.pathname} */\n${readFileSync(file, "utf8")}`)
     .join("\n");
 }

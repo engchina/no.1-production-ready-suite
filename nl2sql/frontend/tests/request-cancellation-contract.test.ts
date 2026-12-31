@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import test from "node:test";
 
+import { SQL_SCREENS_ROOT, readWithShared } from "./shared-sources";
+
 const sourceRoot = new URL("../src/", import.meta.url);
 
 function sourceFiles(directory: URL): URL[] {
@@ -14,7 +16,7 @@ function sourceFiles(directory: URL): URL[] {
 }
 
 test("API helpers propagate cancellation and optional timeout signals", () => {
-  const apiSource = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  const apiSource = readWithShared("lib/api.ts");
 
   assert.match(apiSource, /timeoutMs\?: number/u);
   assert.match(apiSource, /AbortSignal\.timeout\(options\.timeoutMs\)/u);
@@ -40,7 +42,7 @@ test("table and view base detail requests use the shared 30 second state machine
     "utf8",
   );
   const policySource = readFileSync(
-    new URL("../src/lib/requestPolicy.ts", import.meta.url),
+    new URL("../../../platform/packages/system-settings/src/sql-screens/lib/requestPolicy.ts", import.meta.url),
     "utf8",
   );
   const tableSource = readFileSync(
@@ -67,11 +69,8 @@ test("table and view base detail requests use the shared 30 second state machine
 });
 
 test("interactive schema fallbacks are restricted to compatibility statuses", () => {
-  const source = readFileSync(
-    new URL("../src/features/nl2sql/incrementalQueries.ts", import.meta.url),
-    "utf8",
-  );
-  const i18nSource = readFileSync(new URL("../src/lib/i18n.ts", import.meta.url), "utf8");
+  const source = readWithShared("features/nl2sql/incrementalQueries.ts");
+  const i18nSource = readWithShared("lib/i18n.ts");
   assert.match(source, /new Set\(\[404, 410, 501\]\)/u);
   assert.match(source, /if \(!isLegacyCompatibilityError\(error\)\) throw error/u);
   assert.match(source, /timeoutMs: API_TIMEOUT_MS\.interactiveList/u);
@@ -112,7 +111,7 @@ test("direct API calls in useEffect include cancellation", () => {
   const apiCall = /\b(?:apiGet|apiPost|apiPatch|apiDelete|apiFetch|securityApi\.|api\.)/u;
   const cancellationGuard = /\b(?:AbortController|useRequestScope|signal)\b/u;
 
-  for (const file of sourceFiles(sourceRoot)) {
+  for (const file of [sourceRoot, SQL_SCREENS_ROOT].flatMap(sourceFiles)) {
     if (!file.pathname.endsWith(".tsx")) continue;
     const source = readFileSync(file, "utf8");
     const lines = source.split("\n");
