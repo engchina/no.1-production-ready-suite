@@ -197,7 +197,7 @@ for (const viewport of [
       await expect(panel).toContainText("実行者: 利用者 B");
       // 一覧の「実行日時」と同じ、開始した日時を出す（#7490）。
       const rowText = await page.getByTestId("evaluation-history-row-jobother").getByRole("link").innerText();
-      const executedAt = rowText.match(/\d\d\/\d\d \d\d:\d\d/)?.[0];
+      const executedAt = rowText.match(/\d{4}\/\d\d\/\d\d \d\d:\d\d/)?.[0];
       expect(executedAt).toMatch(/:00$/);
       await expect(panel).toContainText(`実行日時 ${executedAt}`);
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
