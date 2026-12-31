@@ -1,4 +1,49 @@
-import { useCallback, useRef } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+/**
+ * 応答を待ってから URL を変える処理（始めた対象を開く・消えた対象を閉じる）を、画面の描画が URL に追い付いてから、
+ * この画面にいるときだけ行う（#7499・#7531）。戻り値を `onSuccess` などから呼ぶ。
+ *
+ * React Router は URL を先に変え、画面は後から（transition で）描く。応答が届いた時点の描画の値は URL より古いことが
+ * あり、`useMutation` の `onSuccess` は画面を離れた後も動く。同じ transition に積むので、`run` は今の URL を描いた後の
+ * 値で動き、離れた（離れる途中の）画面では動かない。
+ */
+export function useAfterNavigation<T>(run: (value: T) => void): (value: T) => void {
+  const [queue, setQueue] = useState<readonly T[]>([]);
+  const latest = useRef(run);
+  useLayoutEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    if (queue.length === 0) return;
+    setQueue((current) => current.slice(queue.length));
+    queue.forEach((value) => latest.current(value));
+  }, [queue]);
+  return useCallback((value: T) => startTransition(() => setQueue((current) => [...current, value])), []);
+}
+
+/**
+ * 開いている対象を削除したら `close` で閉じる。応答が届いたときにほかの対象・画面へ移っていれば何もしない。
+ * 応答の後に「戻る」などで消えた対象を開いたときも閉じない（画面が「見つからない」を出す）。
+ *
+ * `removed` を削除の成功で呼ぶ。`removedId` は閉じるまでの間の、削除した対象の ID（取り直し・覚え直しをしない）。
+ */
+export function useRemovedTarget(selectedId: string | null, close: () => void) {
+  const [removedId, setRemovedId] = useState<string | null>(null);
+  const closeRemoved = useAfterNavigation(({ id, href }: { id: string; href: string }) => {
+    if (id === selectedId && href === window.location.href) close();
+    // 閉じた URL の描画と同時に外す（先に外すと、消えた対象を取りに行く）。
+    startTransition(() => setRemovedId(null));
+  });
+  const removed = useCallback(
+    (id: string) => {
+      setRemovedId(id);
+      closeRemoved({ id, href: window.location.href });
+    },
+    [closeRemoved]
+  );
+  return { removed, removedId };
+}
 
 /**
  * URL の検索パラメータを書き換える関数（React Router の `setSearchParams` と同じ形）。`packages/ui` は router に
@@ -36,6 +81,8 @@ export interface UrlSelection {
   clear: () => void;
   /** 選択を置き換える（削除の後に外す・作成の後に選ぶなど）。履歴に積まない。 */
   replace: (id: string | null) => void;
+  /** 対象を削除した。応答が届いたときにその対象を開いていれば、選択を外す（ほかの対象・画面へ移っていれば何もしない）。 */
+  removed: (id: string) => void;
 }
 
 function withParam(previous: URLSearchParams, param: string, value: string | null) {
@@ -94,5 +141,7 @@ export function useUrlSelection({
     [param, selectedId, setSearchParams]
   );
 
-  return { selectedId, select, clear, replace };
+  const { removed } = useRemovedTarget(selectedId, () => replace(null));
+
+  return { selectedId, select, clear, replace, removed };
 }

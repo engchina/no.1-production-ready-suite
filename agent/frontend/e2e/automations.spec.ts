@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 
 import { LOCAL_CURRENT_USER, dbUser } from "./fixtures/auth";
 import { MOCK_NOW, RUNTIME_STORAGE_MEMORY, expect, test, type MockApi } from "./fixtures/mock-api";
+import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
 import { chooseSelectFieldOption } from "./fixtures/select-field";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
@@ -160,6 +161,35 @@ test("一覧から今すぐ実行し、実行履歴に出す。未保存の離�
   await dialog.getByRole("button", { name: "削除", exact: true }).click();
   await expect(page.getByText("自動実行を削除しました")).toBeVisible();
   await expect(page).toHaveURL(/\/automations$/);
+});
+
+test("削除の応答を待つ間に別の画面へ移っても、一覧へ引き戻さない（#7531）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  seedAutomation(mockApi);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/automations/auto-seeded", async (route) => {
+    if (route.request().method() === "DELETE") await held;
+    return route.fallback();
+  });
+  await page.goto("/automations?id=auto-seeded");
+  const actions = page.getByTestId("automation-actions");
+  const deleteButton = actions.getByRole("button", { name: "削除" });
+  const overflow = actions.getByRole("button", { name: "その他の操作" });
+  await expect(deleteButton.or(overflow).first()).toBeVisible();
+  if (await deleteButton.isVisible()) await deleteButton.click();
+  else {
+    await overflow.click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+  }
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "削除", exact: true }).click();
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar);
+  await sidebar.locator('a[href="/runs"]').click();
+  await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
+  release();
+  await expect(page.getByText("自動実行を削除しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/runs$/);
 });
 
 test("今すぐ実行を開始できないときは、操作の見出しと backend の理由を出す（#6214）", async ({ page, mockApi }) => {

@@ -53,6 +53,8 @@ import {
   formatDisplayDateTime,
   ServerPagedDataTable,
   type ServerPagedDataTableProps,
+  useAfterNavigation,
+  useRemovedTarget,
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
@@ -63,6 +65,7 @@ import {
   isNullableString,
   isString,
   useWorkspaceState,
+  writeWorkspaceValue,
 } from "@production-ready/system-settings/agent-chat";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listTotal } from "@/components/ListFilters";
@@ -179,6 +182,9 @@ export function EvaluationPage() {
     if (urlJobId !== null) changeJob(null, { replace: true });
   }, [changeJob, setStoredJobId, urlJobId]);
 
+  // 始めた評価を開く。応答を待つ間に別の画面へ移っていれば、引き戻さない（#7499）。
+  const openStarted = useAfterNavigation((id: string) => changeJob(id));
+
   const agents = useQuery({ queryKey: ["agents"], queryFn: agentApi.listAgents });
   const usableAgents = useMemo(
     () => (agents.data?.agents ?? []).filter((agent) => agent.enabled),
@@ -214,8 +220,11 @@ export function EvaluationPage() {
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
       void queryClient.invalidateQueries({ queryKey: ["evaluation-sets"] });
       toast.success(t("evaluation.form.started"));
+      // 画面を離れた後の state は保存されないので、戻ったときに出す評価と業務 Agent を直接残す。
+      writeWorkspaceValue("evaluation", "agentId", created.agent_id);
+      writeWorkspaceValue("evaluation", "jobId", created.id);
       // 一覧へ戻り、始めた評価を開く（URL は 1 回で変える）。
-      changeJob(created.id);
+      openStarted(created.id);
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
@@ -254,7 +263,7 @@ export function EvaluationPage() {
         onStart={(set, version, evaluated) =>
           start.mutate({ setId: set.id, version, agentId: evaluated === set.agent_id ? undefined : evaluated })
         }
-        onDeleted={() => editor.backToList({ replace: true })}
+        onDeleted={editor.removed}
         starting={start.isPending}
       />
     );
@@ -297,7 +306,7 @@ export function EvaluationPage() {
         onStart={(set, version, evaluated) =>
           start.mutate({ setId: set.id, version, agentId: evaluated === set.agent_id ? undefined : evaluated })
         }
-        onDeleted={() => editor.backToList({ replace: true })}
+        onDeleted={editor.removed}
         starting={start.isPending}
       />
     );
@@ -394,6 +403,7 @@ function EvaluationOverview({
   // URL の値が ID の形でなければ問い合わせない。
   const invalidJobId = urlJobId !== null && !JOB_ID_PATTERN.test(urlJobId);
   const shownJobId = invalidJobId ? null : (urlJobId ?? storedJobId);
+  const { removed: closeRemovedJob, removedId: removedJobId } = useRemovedTarget(shownJobId, onJobForget);
   // 過去の評価のページと表示件数（作業状態。#1891）。
   const jobsPaging = usePersistedServerPaging("evaluationJobs");
   const jobsSort = usePersistedServerSort("evaluationJobs", JOB_SORT_COLUMNS, JOB_DEFAULT_SORT, () => jobsPaging.setPage(1));
@@ -422,7 +432,7 @@ function EvaluationOverview({
   const job = useQuery({
     queryKey: ["evaluation", shownJobId],
     queryFn: () => agentApi.getEvaluation(shownJobId ?? ""),
-    enabled: Boolean(shownJobId),
+    enabled: Boolean(shownJobId) && shownJobId !== removedJobId,
     retry: false,
     placeholderData: keepPreviousData,
     refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? POLL_INTERVAL_MS : false),
@@ -478,14 +488,13 @@ function EvaluationOverview({
       queryClient.setQueryData<EvaluationJobsPage>(["evaluations", 1], (page) =>
         page ? { ...page, items: page.items.filter((item) => item.id !== id), total: Math.max(0, page.total - 1) } : page
       );
-      if (shownJobId === id) onJobForget();
+      closeRemovedJob(id);
       void queryClient.invalidateQueries({ queryKey: ["evaluations"] });
       toast.success(t("evaluation.jobs.deleted"));
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
   // 削除した評価は、URL から外れるまでの間に覚え直さない。
-  const removedJobId = removeJob.isError ? null : removeJob.variables;
   useEffect(() => {
     if (!loadedJobId || loadedJobId !== shownJobId || loadedJobId === removedJobId) return;
     onJobShown(loadedJobId);

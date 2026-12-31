@@ -698,7 +698,7 @@ export function TableManagementPage() {
         setDropError("");
         toast.success(t("tableMgmt.drop.success", { name: dropped }));
         // 削除した対象を選んでいたら選択を外す（詳細の空の状態・1 ペインは一覧へ）。
-        if (dropped === selectedTableName) selection.replace(null);
+        selection.removed(dropped);
         await reloadAfterMutation(result);
         return;
       }

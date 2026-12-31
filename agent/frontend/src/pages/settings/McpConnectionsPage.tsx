@@ -616,12 +616,8 @@ export function McpConnectionsPage() {
       tone: "danger",
     });
     if (!ok) return;
-    deleteMutation.mutate(connection.server_id, {
-      // エディタから削除したら、消えた対象へ戻れないよう履歴を置き換えて一覧へ戻る。
-      onSuccess: () => {
-        if (editor.target.kind === "edit") editor.backToList({ replace: true });
-      },
-    });
+    // エディタから削除したら、消えた対象へ戻れないよう履歴を置き換えて一覧へ戻る。
+    deleteMutation.mutate(connection.server_id, { onSuccess: () => editor.removed(connection.server_id) });
   }
 
   // 一覧の行と詳細（エディタの概要）で同じ定義を使う（UX 契約 buttons.md §5.1）。

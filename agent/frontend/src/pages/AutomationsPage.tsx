@@ -169,7 +169,7 @@ export function AutomationsPage() {
         readOnly={!canManage}
         onBack={() => editor.backToList()}
         onCreated={(item) => editor.openItem(item.id, { replace: true })}
-        onDeleted={() => editor.backToList({ replace: true })}
+        onDeleted={editor.removed}
       />
     );
   }
@@ -214,7 +214,7 @@ export function AutomationsPage() {
         readOnly={!canManage}
         onBack={() => editor.backToList()}
         onCreated={() => undefined}
-        onDeleted={() => editor.backToList({ replace: true })}
+        onDeleted={editor.removed}
       />
     );
   }
@@ -248,15 +248,15 @@ function useRunNow() {
   });
 }
 
-function useDeleteAutomation(onDeleted?: () => void) {
+function useDeleteAutomation(onDeleted?: (id: string) => void) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const remove = useMutation({
     mutationFn: (id: string) => agentApi.deleteAutomation(id),
-    onSuccess: () => {
+    onSuccess: (_result, id) => {
       void queryClient.invalidateQueries({ queryKey: ["automations"] });
       toast.success(t("automation.deleted"));
-      onDeleted?.();
+      onDeleted?.(id);
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
@@ -524,7 +524,7 @@ function AutomationEditor({
   readOnly: boolean;
   onBack: () => void;
   onCreated: (item: Automation) => void;
-  onDeleted: () => void;
+  onDeleted: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [baseline, setBaseline] = useState<AutomationDraft>(() => draftOf(automation, agents));

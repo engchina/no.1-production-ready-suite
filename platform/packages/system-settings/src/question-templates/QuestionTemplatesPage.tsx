@@ -158,7 +158,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
       api.remove(questionTemplateItemPath(template.template_id), template.version),
     onSuccess: (_result, template) => {
       // 開いていた対象のエディタは閉じて一覧へ戻す。
-      if (target === template.template_id) selection.replace(null);
+      selection.removed(template.template_id);
       setLastOpenedId(null);
       toast.success(m.deleted);
     },
